@@ -1,0 +1,19 @@
+// native117.rho — D2c CUT 1's E2E witness (the DYLIB ARTIFACT):
+// rho fns compiled into a .dylib as C symbols — the export trie
+// in the linkedit, LC_ID_DYLIB, the partitioned symbol table.
+// The smoke's mac leg builds this file with
+// --target=native-mac-dylib --export=rho_add --export=rho_scale,
+// then a clang-compiled consumer dlopens the artifact and calls
+// both fns across the C ABI. The fns are deliberately trivial:
+// the E2E proves the LIBRARY lane (dyld binding the trie's
+// exports), not the arithmetic.
+// expect: the native FFI lane
+pub fn rho_add(x: i64, y: i64) -> i64 {
+  return x + y;
+}
+pub fn rho_scale(x: i64, k: i64) -> i64 {
+  return x * k;
+}
+fn main() -> i32 {
+  return 0;
+}

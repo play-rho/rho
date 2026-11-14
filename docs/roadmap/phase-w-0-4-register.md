@@ -735,6 +735,48 @@ hold.
       leg compiles the helper live) — 'helper ok'. The battery
       pins the reader and the ordinal law on a SYNTHETIC dylib
       (a hand-written trie — no toolchain dependency).]
+      [D2c CUT 1 LANDED (2026-11-14, session 161) — THE DYLIB
+      ARTIFACT: rho fns compiled into a .dylib as C symbols —
+      the --target=native-mac-dylib road (the exports ride the
+      existing --export channel; the install name is the output's
+      own path, a declared build input). The writer's own law:
+      filetype 6, LC_ID_DYLIB in LC_MAIN's place (the load-dylib
+      pad fixed to the COMMAND's own byte count, not the
+      stream's), the export trie WRITTEN
+      (backends/native/exports.rho — trie_build/trie_serialize:
+      the flat node table, the depths' widths on a monotone
+      fixpoint; THE SORTED LAW ENFORCED IN THE BUILD itself —
+      the sibling edges walk in byte order, the names and
+      addresses permuting together on the build's own copy, the
+      caller's flag-ordered rows untouched), the trie riding the
+      linkedit tail at LC_DYLD_INFO_ONLY's export seat, and the
+      PARTITIONED symbol table (locals N_SECT then extdefs
+      N_SECT|N_EXT, the dysymtab slices what ld counts). ONE
+      predicate owns the export-name law at every seat
+      (exports.export_matches: exact, or the ".<fn>" module
+      suffix) — the macho writer's resolution AND the driver's
+      reachability seeding (an fn no caller reaches still ships:
+      the exports are a root set beside the entry). The cut's
+      boundaries refuse by name, both roads' own law: an
+      extern "C" import (or a --dylib row) on the dylib road,
+      a non-mac arch, an unknown export, an ambiguous name, and
+      the CLI's own no-rows usage error. E2E: a rho module's
+      rho_add/rho_scale dlopen'd by a clang-compiled C consumer
+      (tests/ir/native117.rho + native117_consumer.c + the
+      smoke's leg) — 'dylib ok'; nm reads the table, codesign
+      --verify clean. The battery pins the writer against the
+      D2b reader (the round-trip: serialize then dylib_row finds
+      every name; the one-symbol byte pin) and the header walk
+      (filetype 6, the ID_DYLIB install name, the dysymtab
+      slices, the 14/15 partition, the sort law's byte-identity,
+      the refusals) — battery_macho 35/35. FLIGHT FINDS, healed
+      in review before any flight: the dysymtab wrote 19 fields
+      under a cmdsize of 80 (every later command 4 bytes stale),
+      the trie's export offset passed 0 to the command writer,
+      the trie was built from unsorted flag-order rows, and the
+      reachability BFS pruned uncalled exports to nothing. OPEN
+      in D2c: runtime init/shutdown, the generated header,
+      externs INSIDE the dylib, the linux rows.]
 
 ## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
 

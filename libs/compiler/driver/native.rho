@@ -78,6 +78,8 @@ use backends.native.macho_static_syms_wd;
 use backends.native.empty_dwarf;
 use backends.native.DylibRow;
 use backends.native.dylib_row;
+use backends.native.export_matches;
+use backends.native.macho_dylib_w;
 use backends.native.macho_static_syms_d;
 use backends.native.elf_static_syms;
 use backends.native.elf_static_syms_d;
@@ -133,7 +135,37 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
   let none: Vec[string] = Vec.default();
   return build_native_os_dd(path, arch, mac, dbg, none);
 }
+// D2c cut 1: the DYLIB artifact — rho fns exported as C
+// symbols. The pipeline is the mac road's own; the entry stub
+// is skipped (a dylib has no entry — the exported fns are the
+// consumers' seats) and the writer takes the export trie
+pub fn build_native_dylib_mac(path: string, exports: Vec[string], install_name: string) -> Result[[]u8, string] {
+  // the artifact is SELECTED by its exports (the exec road
+  // below keys on non-empty rows) — an empty set would silently
+  // build the executable, so the seat refuses here (the CLI's
+  // own usage row mirrors it)
+  if exports.len() == 0 {
+    return Result.Err("native: a dylib build needs --export=<fn> rows (the C symbols the consumers link)");
+  }
+  let no_dyl: Vec[string] = Vec.default();
+  return build_native_os_dl(path, "arm64", 1, false, no_dyl, exports, install_name);
+}
 pub fn build_native_os_dd(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string]) -> Result[[]u8, string] {
+  let no_exp: Vec[string] = Vec.default();
+  return build_native_os_dl(path, arch, mac, dbg, dylibs, no_exp, "");
+}
+pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], dylib_exports: Vec[string], install_name: string) -> Result[[]u8, string] {
+  // D2c cut 1's boundaries refuse by name AT THE DOOR (the
+  // silent-drop alternative writes an executable that ignores
+  // the exports, or a dylib that ignores its rows)
+  if dylib_exports.len() > 0 {
+    if mac != 1 {
+      return Result.Err("native: the dylib artifact is the mac road alone in this cut (D2c)");
+    }
+    if dylibs.len() > 0 {
+      return Result.Err("native: the dylib artifact does not link --dylib rows yet (self-contained modules alone, D2c's next cut)");
+    }
+  }
   // the debug carrier: the fn's marks with the dst snapshot the
   // remap reads (the lower's stream keyed before any edit), and
   // the newline-offset cache (one read per module)
@@ -497,6 +529,45 @@ pub fn build_native_os_dd(path: string, arch: string, mac: i32, dbg: bool, dylib
                   wi2 = wi2 + 1;
                 }
               };
+              // D2c: the dylib road seeds the EXPORTS into the
+              // walk too — a library's surface is a root set
+              // beside the entry (an fn no caller reaches still
+              // ships; the same predicate and refusals as the
+              // writer's own resolution)
+              if dylib_exports.len() > 0 {
+                let mut xi: usize = 0;
+                while xi < dylib_exports.len() {
+                  let want = dylib_exports.get(xi).get();
+                  let mut hits: i64 = 0;
+                  let mut fi3: usize = 0;
+                  while fi3 < funcs.len() {
+                    let nm3 = funcs.get(fi3).get().name;
+                    if export_matches(nm3, want) {
+                      let mut known3 = false;
+                      let mut si4: usize = 0;
+                      while si4 < seen.len() {
+                        if seen.get(si4).get() == nm3 {
+                          known3 = true;
+                        }
+                        si4 = si4 + 1;
+                      }
+                      if !known3 {
+                        seen.push(nm3);
+                        queue.push(nm3);
+                      }
+                      hits = hits + 1;
+                    }
+                    fi3 = fi3 + 1;
+                  }
+                  if hits == 0 {
+                    return Result.Err("native: --export " + want + " names no module fn (the dylib exports module fns alone)");
+                  }
+                  if hits > 1 {
+                    return Result.Err("native: --export " + want + " matches more than one module fn (the name is ambiguous)");
+                  }
+                  xi = xi + 1;
+                }
+              }
               let mut head: usize = 0;
               while head < queue.len() {
                 let want = queue.get(head).get();
@@ -1324,6 +1395,25 @@ pub fn build_native_os_dd(path: string, arch: string, mac: i32, dbg: bool, dylib
                         }
                       }
                     };
+                    // D2c cut 1: the DYLIB road — no entry stub
+                    // (no LC_MAIN, no _start): the module's own
+                    // bytes + the export trie straight to the
+                    // writer; the exported fns are the consumers'
+                    // seats
+                    if dylib_exports.len() > 0 {
+                      let mut dys3: Vec[DylibRow] = Vec.default();
+                      match macho_dylib_w(code0, syms2, empty_dwarf(), dys3, true, install_name, dylib_exports) {
+                        Result.Err(edl2) => {
+                          // the writer's errors already carry
+                          // their own "macho: " seat — no doubled
+                          // prefix on the user's console
+                          return Result.Err(edl2);
+                        },
+                        Result.Ok(imgdl) => {
+                          return Result.Ok(imgdl);
+                        },
+                      }
+                    }
                     match entry_stub_arm64_mac_env(code0, if wants_env2 {
                       1
                     } else {

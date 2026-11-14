@@ -22,6 +22,9 @@
 use std.collections.Vec;
 use exports.DylibRow;
 use exports.ordinal_of;
+use exports.trie_build;
+use exports.export_matches;
+use exports.trie_serialize;
 use std.hash.sha256;
 use emit.NativeSym;
 use dwarf.DwarfFn;
@@ -241,18 +244,30 @@ fn ffi_bind_stream_ord(sym_offs: Vec[i64], sym_names: Vec[string], ords: Vec[i64
 // 2, current/compat 0 (a helper dylib's own versions are not
 // load-bearing for the bind)
 fn w_load_dylib(mut w: W, path: string) {
-  w32le(mut w, 12);
+  w_load_dylib_cmd(mut w, 12, path);
+}
+fn w_load_dylib_cmd(mut w: W, cmd: i64, path: string) {
+  w32le(mut w, cmd);
   w32le(mut w, (24 + len(path) as i64 + 1 + 7) / 8 * 8);
   w32le(mut w, 24);
   w32le(mut w, 2);
   w32le(mut w, 0);
   w32le(mut w, 0);
   cstr(mut w, path);
-  while w.b.len() % 8 != 0 {
+  // pad to the 8-law by the COMMAND's own byte count (the
+  // stream's running length may sit at any alignment — the
+  // first flight's stream-relative pad wrote short commands)
+  let mut pads: i64 = (24 + (len(path) as i64) + 1) % 8;
+  if pads != 0 {
+    pads = 8 - pads;
+  }
+  let mut pi4: i64 = 0;
+  while pi4 < pads {
     w8(mut w, 0);
+    pi4 = pi4 + 1;
   }
 }
-fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64, symoff: i64, nsyms: i64, stroff: i64, strsize: i64, dico_off: i64, dbg_off: i64, dl: DwLens, n_ext: i64, bind_off: i64, bind_size: i64, exp_off: i64, n_dyl: i64, dyl_paths: Vec[string]) -> W {
+fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64, symoff: i64, nsyms: i64, stroff: i64, strsize: i64, dico_off: i64, dbg_off: i64, dl: DwLens, n_ext: i64, bind_off: i64, bind_size: i64, exp_off: i64, n_dyl: i64, dyl_paths: Vec[string], is_dylib: bool, install_name: string, trie_off: i64, trie_size: i64, n_local_syms: i64, n_extdef_syms: i64) -> W {
   let w = W { b: Vec.default() };
   let vmsz = le_off;
   // LC_SEGMENT_64 __PAGEZERO (4 GiB guard, nothing mapped)
@@ -314,13 +329,29 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
   w32le(mut w, nsyms);
   w32le(mut w, stroff);
   w32le(mut w, strsize);
-  // LC_DYSYMTAB (all-zero fields, 80 bytes)
+  // LC_DYSYMTAB (all-zero fields on the executable; a dylib's
+  // extdef slice is what ld counts — locals then extdefs then
+  // zero undefineds, the partitioned table's own law)
   w32le(mut w, 11);
   w32le(mut w, 80);
-  let mut zi = 0;
-  while zi < 18 {
+  if is_dylib {
     w32le(mut w, 0);
-    zi = zi + 1;
+    w32le(mut w, n_local_syms);
+    w32le(mut w, n_local_syms);
+    w32le(mut w, n_extdef_syms);
+    w32le(mut w, n_local_syms + n_extdef_syms);
+    w32le(mut w, 0);
+    let mut zi2 = 0;
+    while zi2 < 12 {
+      w32le(mut w, 0);
+      zi2 = zi2 + 1;
+    }
+  } else {
+    let mut zi = 0;
+    while zi < 18 {
+      w32le(mut w, 0);
+      zi = zi + 1;
+    }
   }
   // LC_LOAD_DYLINKER /usr/lib/dyld — THE ALIGNMENT LAW (session
   // 104): a load command's cmdsize is a MULTIPLE OF 8 (the ABI's
@@ -356,14 +387,36 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
   w32le(mut w, 1);
   w32le(mut w, 3);
   w32le(mut w, 0);
-  // LC_MAIN (the entry offset inside __TEXT)
-  w32le(mut w, LC_MAIN_CMD);
-  w32le(mut w, 24);
-  w64le(mut w, text_off);
-  w64le(mut w, 0);
+  // LC_MAIN (the entry offset inside __TEXT); a DYLIB carries
+  // LC_ID_DYLIB in its place (the install name — the loader's
+  // own identity row)
+  if is_dylib {
+    w_load_dylib_cmd(mut w, 13, install_name);
+  } else {
+    w32le(mut w, LC_MAIN_CMD);
+    w32le(mut w, 24);
+    w64le(mut w, text_off);
+    w64le(mut w, 0);
+  }
   // D2b: LC_LOAD_DYLIB (libSystem, ordinal 1) + LC_DYLD_INFO_ONLY
   // (the classical bind stream; rebase/weak/lazy empty, the export
   // trie a 1-byte empty terminal) — the extern image's imports
+  if is_dylib {
+    // a dylib's own dyld-info: no rebase, no bind (the module is
+    // self-contained in cut 1), the EXPORT trie at its seat
+    w32le(mut w, 2147483682);
+    w32le(mut w, 48);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, trie_off);
+    w32le(mut w, trie_size);
+  }
   if n_ext > 0 {
     // the --dylib rows first (ordinals 1..N, the flag's own
     // order — the first library exporting a symbol owns it),
@@ -502,10 +555,10 @@ struct MachoSeat {
   text_off: i64,
   le_off: i64,
 }
-fn macho_seat_fix(code: []u8, code_len: i64, dl: DwLens, n_ext: i64, bind_size: i64, n_dyl: i64, dyl_paths: Vec[string]) -> MachoSeat {
+fn macho_seat_fix(code: []u8, code_len: i64, dl: DwLens, n_ext: i64, bind_size: i64, n_dyl: i64, dyl_paths: Vec[string], is_dylib: bool, install_name: string, trie_size: i64) -> MachoSeat {
   let mut text_off: i64 = 32;
   let mut le_off: i64 = MACHO_PAGE;
-  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl, n_ext, le_off + 8, bind_size, le_off + 8, n_dyl, dyl_paths);
+  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl, n_ext, le_off + 8, bind_size, le_off + 8, n_dyl, dyl_paths, is_dylib, install_name, 0, trie_size, 0, 0);
   let mut guard: i64 = 0;
   while guard < 8 {
     // page-aligned (was align4): the entry image's far-pair notes
@@ -518,7 +571,7 @@ fn macho_seat_fix(code: []u8, code_len: i64, dl: DwLens, n_ext: i64, bind_size: 
     }
     text_off = want;
     le_off = (text_off + code_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl, n_ext, le_off + 8, bind_size, le_off + 8, n_dyl, dyl_paths);
+    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl, n_ext, le_off + 8, bind_size, le_off + 8, n_dyl, dyl_paths, is_dylib, install_name, 0, trie_size, 0, 0);
     guard = guard + 1;
   }
   return MachoSeat { text_off, le_off };
@@ -537,6 +590,14 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut) -> Re
 // externs its export trie names (the FIRST by flag order owns
 // the symbol), libSystem answers the rest
 pub fn macho_static_syms_wd(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[DylibRow]) -> Result[[]u8, string] {
+  return macho_dylib_w(code, syms, dw, dys, false, "", Vec.default());
+}
+// D2c cut 1: the DYLIB artifact — rho exports as C symbols. The
+// executable body below branches on is_dylib: the filetype, the
+// LC_ID_DYLIB (the install name) in place of LC_MAIN, the export
+// trie in the linkedit (LC_DYLD_INFO_ONLY's export seat), and
+// the exported rows N_EXT
+pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[DylibRow], is_dylib: bool, install_name: string, exports: Vec[string]) -> Result[[]u8, string] {
   if len(code) == 0 {
     return Result.Err("macho: empty code image");
   }
@@ -593,11 +654,104 @@ pub fn macho_static_syms_wd(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys:
     }
   };
   let n_dyl: i64 = dys.len() as i64;
+  // D2c cut 1's own boundary: the dylib artifact is
+  // SELF-CONTAINED — an extern "C" import (or a --dylib row)
+  // would write the D2b bind seat BESIDE the export trie and the
+  // two LC_DYLD_INFO_ONLY commands would disagree; refuse by
+  // name until the dylib-with-imports cut seats them together
+  if is_dylib && (n_ext > 0 || n_dyl > 0) {
+    return Result.Err("macho: the dylib artifact does not import extern \"C\" fns yet (self-contained modules alone, D2c's next cut)");
+  }
   let bind = ffi_bind_stream_ord(slot_offs, ext_names, ext_ords);
   let bind_size: i64 = bind.len() as i64;
-  let seat = macho_seat_fix(code, code_len, dl, n_ext, bind_size, n_dyl, dyl_paths);
-  let text_off: i64 = seat.text_off;
-  let le_off: i64 = seat.le_off;
+  // D2c: the dylib's export trie — the --export names RESOLVED
+  // against the syms ONCE (this pass is the single authority: the
+  // trie's names, the address bootstrap, the dynamic-table
+  // counts, and the partitioned emit all read it). The syms
+  // carry MODULE-QUALIFIED names (the root module's path dots
+  // in); an export names the BARE fn — exact, or the module
+  // suffix ".<fn>"
+  let mut exp_of: Vec[i32] = Vec.default();
+  let mut exported: Vec[bool] = Vec.default();
+  {
+    let mut si6: usize = 0;
+    while si6 < syms.len() {
+      exported.push(false);
+      si6 = si6 + 1;
+    }
+  };
+  if is_dylib {
+    let mut ei6: usize = 0;
+    while ei6 < exports.len() {
+      let want = exports.get(ei6).get();
+      let mut hit: i32 = 0 - 1;
+      let mut hits: i64 = 0;
+      let mut si6: usize = 0;
+      while si6 < syms.len() {
+        if export_matches(syms.get(si6).get().name, want) {
+          hit = si6 as i32;
+          hits = hits + 1;
+        }
+        si6 = si6 + 1;
+      }
+      if hits == 0 {
+        return Result.Err("macho: --export " + want + " names no module fn (the dylib exports module fns alone)");
+      }
+      if hits > 1 {
+        return Result.Err("macho: --export " + want + " matches more than one module fn (the name is ambiguous)");
+      }
+      exported.set(hit as usize, true);
+      exp_of.push(hit);
+      ei6 = ei6 + 1;
+    }
+  }
+  // the trie rows in FLAG ORDER (the sorted law is trie_build's
+  // own — it sorts its copy, so these rows stay aligned with
+  // exp_rows for the address bootstrap)
+  let mut exp_syms: Vec[string] = Vec.default();
+  let mut exp_rows: Vec[i32] = Vec.default();
+  let mut exp_addrs: Vec[i64] = Vec.default();
+  if is_dylib {
+    let mut ei8: usize = 0;
+    while ei8 < exports.len() {
+      exp_syms.push("_" + exports.get(ei8).get());
+      exp_rows.push(exp_of.get(ei8).get());
+      exp_addrs.push(0);
+      ei8 = ei8 + 1;
+    }
+  }
+  // the trie's size feeds the seat; the ADDRESSES need text_off
+  // — a bootstrap: size with placeholder addresses, then re-seat
+  // and rebuild once the real offsets exist (trie_size never
+  // moves the seat — LC_DYLD_INFO_ONLY stays a fixed 48 bytes —
+  // so text_off is stable and ONE re-seat covers the rare width
+  // growth)
+  let mut trie: Vec[u8] = Vec.default();
+  if is_dylib {
+    trie = trie_serialize(trie_build(exp_syms, exp_addrs));
+  }
+  let mut trie_size: i64 = trie.len() as i64;
+  let mut seat = macho_seat_fix(code, code_len, dl, n_ext, bind_size, n_dyl, dyl_paths, is_dylib, install_name, trie_size);
+  let mut text_off: i64 = seat.text_off;
+  let mut le_off: i64 = seat.le_off;
+  if is_dylib {
+    // the real addresses ride the sorted rows (each row's sym
+    // rode the insertion sort)
+    {
+      let mut ri: usize = 0;
+      while ri < exp_rows.len() {
+        exp_addrs.set(ri, text_off + syms.get(exp_rows.get(ri).get() as usize).get().off as i64);
+        ri = ri + 1;
+      }
+    };
+    trie = trie_serialize(trie_build(exp_syms, exp_addrs));
+    if trie.len() as i64 != trie_size {
+      trie_size = trie.len() as i64;
+      seat = macho_seat_fix(code, code_len, dl, n_ext, bind_size, n_dyl, dyl_paths, is_dylib, install_name, trie_size);
+      text_off = seat.text_off;
+      le_off = seat.le_off;
+    }
+  }
   // the symbol seat's own layout: symtab at le_off+8 (16-byte
   // nlist_64 rows), strtab after it ("\0" + one NUL-terminated
   // name per fn, strx = the cumulative offset), DATA_IN_CODE at
@@ -655,6 +809,17 @@ pub fn macho_static_syms_wd(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys:
       sig_off = (dico_off + 7) / 8 * 8;
     }
   }
+  // D2c: the dylib's export trie rides the linkedit tail (the
+  // DATA_IN_CODE empty seat then the trie, the signature after)
+  let mut trie_off: i64 = 0;
+  if is_dylib {
+    if nsyms > 0 {
+      trie_off = dico_off;
+    } else {
+      trie_off = le2 + 8;
+    }
+    sig_off = (trie_off + trie_size + 7) / 8 * 8;
+  }
   // the signature's exact size (fixes le_len, the datasize, the file end)
   let ncslots: i64 = (sig_off + MACHO_PAGE - 1) / MACHO_PAGE;
   let cd_len: i64 = macho_cd_len(ncslots);
@@ -671,7 +836,23 @@ pub fn macho_static_syms_wd(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys:
   // the kernel killed the exec at the signature check (small
   // images fit inside the 16KiB rounding slack and masked it)
   let le_len: i64 = (sig_off - le2 + sb_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-  let cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms + n_ext, stroff, strsize, dico_off, le2 + le_len, dl, n_ext, bind_off, bind_size, exp_off, n_dyl, dyl_paths);
+  // D2c: the dylib's dynamic-table counts (the partitioned
+  // rows: locals then extdefs) — read off the single resolution
+  // pass, not a fourth scan
+  let mut n_local_syms: i64 = 0;
+  let mut n_extdef_syms: i64 = 0;
+  if is_dylib {
+    let mut ci4: usize = 0;
+    while ci4 < exported.len() {
+      if exported.get(ci4).get() {
+        n_extdef_syms = n_extdef_syms + 1;
+      } else {
+        n_local_syms = n_local_syms + 1;
+      }
+      ci4 = ci4 + 1;
+    }
+  }
+  let cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms + n_ext, stroff, strsize, dico_off, le2 + le_len, dl, n_ext, bind_off, bind_size, exp_off, n_dyl, dyl_paths, is_dylib, install_name, trie_off, trie_size, n_local_syms, n_extdef_syms);
   // the image head: header + commands + code, padded to the page
   let mut out: Vec[u8] = Vec.default();
   // the header
@@ -679,7 +860,11 @@ pub fn macho_static_syms_wd(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys:
   w32le(mut h, MH_MAGIC_64);
   w32le(mut h, CPU_TYPE_ARM64 as i64);
   w32le(mut h, 0);
-  w32le(mut h, MH_EXECUTE as i64);
+  w32le(mut h, if is_dylib {
+    6
+  } else {
+    MH_EXECUTE as i64
+  });
   // ncmds: the historical twelve + the __DWARF segment when a
   // payload rides (CUT 3's own law — the header counts it) + the
   // C lane's dylib + dyld-info pair when externs ride
@@ -689,6 +874,10 @@ pub fn macho_static_syms_wd(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys:
     0
   } + if n_ext > 0 {
       3 + n_dyl
+    } else {
+      0
+    } + if is_dylib {
+      1
     } else {
       0
     });
@@ -777,17 +966,42 @@ pub fn macho_static_syms_wd(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys:
     }
   };
   if nsyms > 0 {
+    // D2c: the dylib's table is PARTITIONED (the dynamic-symbol
+    // table's law: locals, then the external definitions, then
+    // the undefineds) — the extdef slice is what ld counts; the
+    // exported rows read the resolution pass's own flags
     let mut si2: usize = 0;
     while si2 < syms.len() {
       let s = syms.get(si2).get();
-      v32le(mut out, strxs.get(si2).get());
-      out.push(14);
-      out.push(1);
-      out.push(0);
-      out.push(0);
-      v64le(mut out, TEXT_BASE + text_off + s.off as i64);
+      let mut is_exp = false;
+      if is_dylib {
+        is_exp = exported.get(si2).get();
+      }
+      if !is_exp {
+        v32le(mut out, strxs.get(si2).get());
+        out.push(14);
+        out.push(1);
+        out.push(0);
+        out.push(0);
+        v64le(mut out, TEXT_BASE + text_off + s.off as i64);
+      }
       si2 = si2 + 1;
     }
+    {
+      let mut si3: usize = 0;
+      while si3 < syms.len() {
+        let s = syms.get(si3).get();
+        if is_dylib && exported.get(si3).get() {
+          v32le(mut out, strxs.get(si3).get());
+          out.push(15);
+          out.push(1);
+          out.push(0);
+          out.push(0);
+          v64le(mut out, TEXT_BASE + text_off + s.off as i64);
+        }
+        si3 = si3 + 1;
+      }
+    };
     let mut ti: usize = 0;
     while ti < strtab.len() {
       out.push(strtab.get(ti).get());
@@ -802,6 +1016,17 @@ pub fn macho_static_syms_wd(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys:
     while zi2 < 4 {
       out.push(0);
       zi2 = zi2 + 1;
+    }
+  }
+  // D2c: the dylib's export trie at its seat
+  if is_dylib {
+    while out.len() as i64 < trie_off {
+      out.push(0);
+    }
+    let mut ti3: usize = 0;
+    while ti3 < trie.len() {
+      out.push(trie.get(ti3).get());
+      ti3 = ti3 + 1;
     }
   }
   // D2b: the undefined rows (N_UNDF|N_EXT, library ordinal 1 in
@@ -992,7 +1217,7 @@ pub fn macho_static_syms_d(code: []u8, syms: Vec[NativeSym], dfns: Vec[DwarfFn])
       pi3 = pi3 + 1;
     }
   };
-  let seat = macho_seat_fix(code, len(code) as i64, dw_lens(probe), n_ext2, ffi_bind_stream_ord(slot_offs2, exts2.1, probe_ords).len() as i64, 0, Vec.default());
+  let seat = macho_seat_fix(code, len(code) as i64, dw_lens(probe), n_ext2, ffi_bind_stream_ord(slot_offs2, exts2.1, probe_ords).len() as i64, 0, Vec.default(), false, "", 0);
   let base: i64 = TEXT_BASE + seat.text_off;
   let mut shifted: Vec[DwarfFn] = Vec.default();
   {

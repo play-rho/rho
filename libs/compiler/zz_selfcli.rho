@@ -13,6 +13,7 @@ use std.collections.Vec;
 use driver;
 use driver.build_native_os_d;
 use driver.build_native_mac_dy;
+use driver.build_native_dylib_mac;
 use driver.ck_ver;
 use ckcache;
 use par;
@@ -236,7 +237,7 @@ fn main() -> i32 {
         // a TARGET line with an EMPTY value is a user error (the
         // wrapper's --target= with nothing after the equals)
         if target_seen && len(target) == 0 {
-          eprintf("rho-self: target needs a value (native-amd64|native-arm64|native-mac-arm64|wasm)\n");
+          eprintf("rho-self: target needs a value (native-amd64|native-arm64|native-mac-arm64|native-mac-dylib|wasm)\n");
           return 2;
         }
         // the native lane (N1.0): TARGET:native-amd64|native-arm64
@@ -267,6 +268,32 @@ fn main() -> i32 {
         // N1.1b: the darwin lane — arm64 codegen over the mac rt
         // table, the Mach-O64 writer; the artifact is
         // <stem>.mac-arm64 (exec'd directly on the darwin host)
+        // D2c cut 1: the DYLIB artifact — the exports ride the
+        // existing --export channel; the install name is the
+        // output's own path (a declared build input)
+        if target == "native-mac-dylib" {
+          if exports.len() == 0 {
+            eprintf("rho-self: a dylib build needs --export=<fn> rows (the C symbols the consumers link)\n");
+            return 2;
+          }
+          let stemdl = drop_ext(live[0]);
+          match driver.build_native_dylib_mac(live[0], exports, stemdl + ".dylib") {
+            Result.Err(edl) => {
+              eprintf("{}: {}\n", live[0], edl);
+              return 1;
+            },
+            Result.Ok(imgdl) => {
+              match io.write_file(stemdl + ".dylib", str_from_bytes(imgdl, len(imgdl) as i32)) {
+                Result.Err(e3d) => {
+                  eprintf("rho-self: {}\n", e3d);
+                  return 1;
+                },
+                Result.Ok(_) => {},
+              }
+              return 0;
+            },
+          }
+        }
         if target == "native-mac-arm64" {
           // D2b cut 3: a --dylib-carrying build rides the
           // SEQUENTIAL road (the fork road's flag threading is its

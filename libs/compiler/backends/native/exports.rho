@@ -185,3 +185,266 @@ pub fn ordinal_of(dys: Vec[DylibRow], sym: string) -> i64 {
 fn rd32(d: string, at: i64) -> i64 {
   return d[at as usize] as i64 | d[at as usize + 1] as i64 << 8 | d[at as usize + 2] as i64 << 16 | d[at as usize + 3] as i64 << 24;
 }
+
+// ---- D2c cut 1: the EXPORT trie writer (the parser's inverse) ----
+//
+// The trie as a FLAT node table (no recursion): nodes carry the
+// terminal address (-1 = none) and sorted-by-construction edges
+// (the symbols are sorted before insertion, so each node's edge
+// list is built in order). The layout: the root at offset 0, the
+// subtrees depth-first; every child offset's ULEB WIDTH is
+// computed on a fixpoint loop (widths only grow, so it settles —
+// at most three rounds for any realistic export set)
+pub struct TNode {
+  pub term: i64,
+  pub estrs: Vec[string],
+  pub ekids: Vec[i32],
+}
+// the export-name law, ONE predicate for every seat (the macho
+// writer's resolution and the driver's reachability seeding):
+// the syms/IR names carry MODULE-QUALIFIED names (the root
+// module's path dots in); an export names the BARE fn — exact,
+// or the module suffix ".<fn>"
+pub fn export_matches(nm: string, want: string) -> bool {
+  if nm == want {
+    return true;
+  }
+  let dot_want = "." + want;
+  return len(nm) > len(dot_want) && nm[len(nm) - len(dot_want)..len(nm)] == dot_want;
+}
+// the bytewise lexicographic order (rho strings compare by
+// content alone; the trie's edge law needs the byte order)
+pub fn str_lt(a: string, b: string) -> bool {
+  let n = if len(a) < len(b) {
+    len(a)
+  } else {
+    len(b)
+  };
+  let mut i: usize = 0;
+  while i < n {
+    if a[i] != b[i] {
+      return a[i] < b[i];
+    }
+    i = i + 1;
+  }
+  return len(a) < len(b);
+}
+// build the table for a symbol/address list. THE SORTED LAW IS
+// ENFORCED HERE, not trusted from the caller: the trie's sibling
+// edges are walked in byte order (an unsorted edge list is a
+// malformed trie to dyld), so the build owns the sort — on its
+// OWN COPY (the caller's flag-ordered rows stay untouched; the
+// addresses permute with the names)
+pub fn trie_build(syms: Vec[string], addrs: Vec[i64]) -> Vec[TNode] {
+  let mut s2: Vec[string] = Vec.default();
+  let mut a2: Vec[i64] = Vec.default();
+  {
+    let mut ci: usize = 0;
+    while ci < syms.len() {
+      s2.push(syms.get(ci).get());
+      a2.push(addrs.get(ci).get());
+      ci = ci + 1;
+    }
+  };
+  {
+    let mut i: usize = 1;
+    while i < s2.len() {
+      let nm = s2.get(i).get();
+      let ad = a2.get(i).get();
+      let mut at: usize = i;
+      while at > 0 && str_lt(nm, s2.get(at - 1).get()) {
+        s2.set(at, s2.get(at - 1).get());
+        a2.set(at, a2.get(at - 1).get());
+        at = at - 1;
+      }
+      s2.set(at, nm);
+      a2.set(at, ad);
+      i = i + 1;
+    }
+  };
+  let mut nodes: Vec[TNode] = Vec.default();
+  nodes.push(TNode { term: 0 - 1, estrs: Vec.default(), ekids: Vec.default() });
+  let mut si: usize = 0;
+  while si < s2.len() {
+    let sym = s2.get(si).get();
+    let mut cur: i32 = 0;
+    let mut at: usize = 0;
+    while at < len(sym) {
+      // find the edge whose string shares the head byte
+      let mut hit: i32 = 0 - 1;
+      let mut share: usize = 0;
+      let mut ei: usize = 0;
+      while ei < nodes.get(cur as usize).get().estrs.len() {
+        let es = nodes.get(cur as usize).get().estrs.get(ei).get();
+        if len(es) > 0 && es[0] == sym[at] {
+          hit = ei as i32;
+          while share < len(es) && at + share < len(sym) && es[share] == sym[at + share] {
+            share = share + 1;
+          }
+          break;
+        }
+        ei = ei + 1;
+      }
+      if hit < 0 {
+        // a fresh edge: the whole remainder into a fresh leaf
+        let leaf = TNode { term: a2.get(si).get(), estrs: Vec.default(), ekids: Vec.default() };
+        nodes.push(leaf);
+        let kid = (nodes.len() - 1) as i32;
+        nodes.get(cur as usize).get().estrs.push(sym[at..len(sym)]);
+        nodes.get(cur as usize).get().ekids.push(kid);
+        at = len(sym);
+        break;
+      }
+      let es2 = nodes.get(cur as usize).get().estrs.get(hit as usize).get();
+      let kid = nodes.get(cur as usize).get().ekids.get(hit as usize).get();
+      if share == len(es2) {
+        // the whole edge matches — descend
+        cur = kid;
+        at = at + share;
+        if at == len(sym) {
+          nodes.get(cur as usize).get().term = a2.get(si).get();
+        }
+        continue;
+      }
+      // split the edge at share: a fresh inner node takes the
+      // tail, the old child hangs under it
+      let inner = TNode { term: 0 - 1, estrs: Vec.default(), ekids: Vec.default() };
+      nodes.push(inner);
+      let ik = (nodes.len() - 1) as i32;
+      nodes.get(ik as usize).get().estrs.push(es2[share..len(es2)]);
+      nodes.get(ik as usize).get().ekids.push(kid);
+      nodes.get(cur as usize).get().estrs.set(hit as usize, es2[0..share]);
+      nodes.get(cur as usize).get().ekids.set(hit as usize, ik);
+      cur = ik;
+      at = at + share;
+      if at == len(sym) {
+        nodes.get(cur as usize).get().term = a2.get(si).get();
+      }
+    }
+    si = si + 1;
+  }
+  return nodes;
+}
+// the terminal-info bytes for a node (flags 0x00 + the uleb
+// address); the sizes fixpoint rides the same shapes
+fn uleb_w(v: i64) -> i64 {
+  let mut n: i64 = 1;
+  let mut x = v;
+  while x >= 128 {
+    x = x >> 7;
+    n = n + 1;
+  }
+  return n;
+}
+// serialize: the root at 0, depth-first; the child offsets patch
+// on the widths fixpoint
+pub fn trie_serialize(nodes: Vec[TNode]) -> Vec[u8] {
+  // the DFS order (children pushed in REVERSE so the emission
+  // visits each node's edges in order)
+  let mut order: Vec[i32] = Vec.default();
+  {
+    let mut stack: Vec[i32] = Vec.default();
+    stack.push(0);
+    while stack.len() > 0 {
+      let id = stack.pop().get();
+      order.push(id);
+      let mut k: usize = nodes.get(id as usize).get().ekids.len();
+      while k > 0 {
+        stack.push(nodes.get(id as usize).get().ekids.get(k - 1).get());
+        k = k - 1;
+      }
+    }
+  };
+  // the node offsets in DFS emission order
+  let mut offs: Vec[i64] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < nodes.len() {
+      offs.push(1);
+      i = i + 1;
+    }
+  };
+  // the widths fixpoint: size every node, lay out depth-first,
+  // until the offsets stop moving. Monotone (widths only grow),
+  // and each round propagates exactness one level up from the
+  // leaves — the bound is the trie's DEPTH (a symbol's char
+  // count), so 256 rounds cover any C identifier while the
+  // break-on-settled ends the typical case in two or three
+  let mut guard: i64 = 0;
+  while guard < 256 {
+    let mut moved = false;
+    let mut cur: i64 = 0;
+    let mut i: usize = 0;
+    while i < order.len() {
+      let id = order.get(i).get();
+      let n = nodes.get(id as usize).get();
+      let mut sz: i64 = 0;
+      if n.term >= 0 {
+        sz = sz + uleb_w(1 + uleb_w(n.term)) + 1 + uleb_w(n.term);
+      } else {
+        sz = sz + 1;
+      }
+      sz = sz + uleb_w(n.estrs.len() as i64);
+      let mut ei: usize = 0;
+      while ei < n.estrs.len() {
+        sz = sz + (len(n.estrs.get(ei).get()) as i64) + 1 + uleb_w(offs.get(n.ekids.get(ei).get() as usize).get());
+        ei = ei + 1;
+      }
+      if offs.get(id as usize).get() != cur {
+        offs.set(id as usize, cur);
+        moved = true;
+      }
+      cur = cur + sz;
+      i = i + 1;
+    }
+    if !moved {
+      break;
+    }
+    guard = guard + 1;
+  }
+  // the emit: walk the same order, the edges patched from offs
+  let mut out: Vec[u8] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < order.len() {
+      let id = order.get(i).get();
+      let n = nodes.get(id as usize).get();
+      if n.term >= 0 {
+        push_uleb(mut out, 1 + uleb_w(n.term));
+        out.push(0);
+        push_uleb(mut out, n.term);
+      } else {
+        out.push(0);
+      }
+      push_uleb(mut out, n.estrs.len() as i64);
+      let mut ei: usize = 0;
+      while ei < n.estrs.len() {
+        let es = n.estrs.get(ei).get();
+        let mut ci: usize = 0;
+        while ci < len(es) {
+          out.push(es[ci]);
+          ci = ci + 1;
+        }
+        out.push(0);
+        push_uleb(mut out, offs.get(n.ekids.get(ei).get() as usize).get());
+        ei = ei + 1;
+      }
+      i = i + 1;
+    }
+  };
+  return out;
+}
+fn push_uleb(mut v: Vec[u8], x: i64) {
+  let mut xx = x;
+  while true {
+    let b = xx & 127;
+    xx = xx >> 7;
+    if xx != 0 {
+      v.push((b | 128) as u8);
+    } else {
+      v.push(b as u8);
+      return;
+    }
+  }
+}
+

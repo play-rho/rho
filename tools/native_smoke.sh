@@ -627,7 +627,11 @@ if [ -x ./build/rho-self ]; then
       say "leg 3 ok: native55 $arch runs the FNV hash family over every key kind (the kernel_eq twin, ±0.0 one key)"
     elif [ "$probe" = native56 ]; then
       [ "$rc" = 42 ] || fail "cli56 $arch: expected rc=42, got '${rc:-none}' ($out)"
-      printf '%s\n' "$out" | grep -q '^negz=-0$' \
+      # f3668fe's integral fast path prints -0.0 (the corpus's
+      # 013 row's own pin); the pre-fast-path '-0' was this grep's
+      # stale shape, red since the fast path landed (the D2b
+      # sessions flew leg 4 alone)
+      printf '%s\n' "$out" | grep -q '^negz=-0\.0$' \
         || fail "cli56 $arch: the -0 row is wrong ($out)"
       printf '%s\n' "$out" | grep -q '^neg=-5 not=-6 sum=-2147483650 negd=-1.5$' \
         || fail "cli56 $arch: the tail row is wrong ($out)"
@@ -852,7 +856,7 @@ if [ -x ./build/rho-self ]; then
       # against boot's reference (cvtsi2ss + the halving fixup
       # with addss on amd64; the SCVTF/UCVTF S-forms on arm64;
       # the float->int edge tail — -0.0, f32 NaN, denormal)
-      printf -- '-7.0 4000000000.0 -9.0 7.0\n9007199254740992.0 16777216.0 16777215.0\n-9223372036854775800.0 18446744073709552000.0\n3.5 0\npre\n12345678848.0\n45.0\n0 0 0\n-7.0 -7.0\nok77\n' > "$TMP/n77.$arch.exp"
+      printf -- '-7.0 4000000000.0 -9.0 7.0\n9007199254740992.0 16777216.0 16777215.0\n-9223372036854775800.0 18446744073709552000.0\n3.5 0.0\npre\n12345678848.0\n45.0\n0 0 0\n-7.0 -7.0\nok77\n' > "$TMP/n77.$arch.exp"
       printf '%s\n' "$out" | grep -v '^rc=' > "$TMP/n77.$arch.out"
       cmp -s "$TMP/n77.$arch.exp" "$TMP/n77.$arch.out" \
         || fail "cli77 $arch: the int->f32 seat's stdout diverges from boot's reference ($(cat "$TMP/n77.$arch.out" | tr '\n' ' '))"
@@ -1081,6 +1085,42 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$hout" | grep -q '^helper ok$' \
         || fail "mac116 stdout: ($hout)"
     say "leg 4 ok: the C-compiled helper dylib binds (add/scale through the export trie)"
+    # D2c cut 1: the DYLIB ARTIFACT — rho fns compiled into a
+    # .dylib as C symbols (the export trie, LC_ID_DYLIB, the
+    # partitioned table); a clang-compiled consumer dlopens the
+    # artifact and calls both exports across the C ABI
+    cp tests/ir/native117.rho "$TMP/mac117.rho"
+    cap 120 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib \
+        --export=rho_add --export=rho_scale >"$TMP/mac117.log" 2>&1 \
+        || fail "rho-self native-mac-dylib build: $(tail -1 "$TMP/mac117.log")"
+    [ -s "$TMP/mac117.dylib" ] || fail "no dylib artifact"
+    clang -arch arm64 -o "$TMP/mac117_consumer" tests/ir/native117_consumer.c \
+        || fail "the dylib consumer compile"
+    cout7=$(cap 20 "$TMP/mac117_consumer" "$TMP/mac117.dylib" 2>/dev/null)
+    crc7=$(cap 20 "$TMP/mac117_consumer" "$TMP/mac117.dylib" >/dev/null 2>&1; echo $?)
+    [ "$crc7" = 0 ] || fail "mac117 consumer: expected rc=0, got '$crc7'"
+    printf '%s\n' "$cout7" | grep -q '^dylib ok$' \
+        || fail "mac117 consumer stdout: ($cout7)"
+    say "leg 4 ok: the rho-compiled dylib dlopens and answers (add/scale through the export trie)"
+    # the artifact's refusals, by name: no --export rows (a user
+    # error, rc 2), an unknown export, and the extern-carrying
+    # module (the self-contained boundary, both roads' own law)
+    drc=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib >/dev/null 2>&1; echo $?)
+    [ "$drc" = 2 ] || fail "mac117 no-export: expected rc=2, got '$drc'"
+    dmsg=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib 2>&1)
+    printf '%s\n' "$dmsg" | grep -q "needs --export" \
+        || fail "mac117 no-export refusal name: ($dmsg)"
+    erc=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib --export=missing >/dev/null 2>&1; echo $?)
+    [ "$erc" = 1 ] || fail "mac117 unknown export: expected rc=1, got '$erc'"
+    emsg=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib --export=missing 2>&1)
+    printf '%s\n' "$emsg" | grep -q "names no module fn" \
+        || fail "mac117 unknown-export refusal name: ($emsg)"
+    xrc=$(cap 60 ./build/rho-self build "$TMP/mac115.rho" --target=native-mac-dylib --export=main >/dev/null 2>&1; echo $?)
+    [ "$xrc" = 1 ] || fail "mac117 extern module: expected rc=1, got '$xrc'"
+    xmsg=$(cap 60 ./build/rho-self build "$TMP/mac115.rho" --target=native-mac-dylib --export=main 2>&1)
+    printf '%s\n' "$xmsg" | grep -q "does not import" \
+        || fail "mac117 extern refusal name: ($xmsg)"
+    say "leg 4 ok: the dylib artifact refuses by name (no rows, unknown export, extern-carrying module)"
     # N1.1c: the printer lane — whole-string printf/eprintf over the
     # PC-relative pool (the ADR in mac.print makes the pointer)
     cp tests/ir/native49.rho "$TMP/mac49.rho"
@@ -1389,7 +1429,9 @@ if [ -x ./build/rho-self ]; then
     o56=$(cap 20 "$TMP/mac56.mac-arm64" 2>/dev/null)
     o56rc=$(cap 20 "$TMP/mac56.mac-arm64" >/dev/null 2>&1; echo $?)
     [ "$o56rc" = 42 ] || fail "mac56 exec: expected rc=42, got '$o56rc'"
-    printf '%s\n' "$o56" | grep -q '^negz=-0$' \
+    # f3668fe's integral fast path prints -0.0 (the corpus 013
+    # row's own pin; the cli56 row's mac twin)
+    printf '%s\n' "$o56" | grep -q '^negz=-0\.0$' \
         || fail "mac56 -0 row: ($o56)"
     printf '%s\n' "$o56" | grep -q '^neg=-5 not=-6 sum=-2147483650 negd=-1.5$' \
         || fail "mac56 tail row: ($o56)"
@@ -1627,7 +1669,7 @@ if [ -x ./build/rho-self ]; then
     o77=$(cap 20 "$TMP/mac77.run" 2>/dev/null)
     o77rc=$(cap 20 "$TMP/mac77.run" >/dev/null 2>&1; echo $?)
     [ "$o77rc" = 42 ] || fail "mac77 exec: expected rc=42, got '$o77rc'"
-    printf -- '-7.0 4000000000.0 -9.0 7.0\n9007199254740992.0 16777216.0 16777215.0\n-9223372036854775800.0 18446744073709552000.0\n3.5 0\npre\n12345678848.0\n45.0\n0 0 0\n-7.0 -7.0\nok77\n' > "$TMP/mac77.exp"
+    printf -- '-7.0 4000000000.0 -9.0 7.0\n9007199254740992.0 16777216.0 16777215.0\n-9223372036854775800.0 18446744073709552000.0\n3.5 0.0\npre\n12345678848.0\n45.0\n0 0 0\n-7.0 -7.0\nok77\n' > "$TMP/mac77.exp"
     printf '%s\n' "$o77" > "$TMP/mac77.out"
     cmp -s "$TMP/mac77.exp" "$TMP/mac77.out" \
         || fail "mac77 int->f32 seat: ($(cat "$TMP/mac77.out" | tr '\n' ' '))"

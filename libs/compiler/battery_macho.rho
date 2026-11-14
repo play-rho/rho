@@ -2131,3 +2131,370 @@ test "W.0.4.0 §31 (3c): the repr(C) inertness pair — every lane builds the ±
     }
   }
 }
+use backends.native.trie_build;
+use backends.native.trie_serialize;
+use backends.native.macho_dylib_w;
+
+// D2c cut 1's shared probe: wrap raw trie bytes in the synthetic
+// one-command container the D2b cut 3 row proved (header + the
+// LC_DYLD_EXPORTS_TRIE walk) and ask the READER for the wants —
+// the writer's inverse, no toolchain in sight
+fn zz_wrap_trie(trie: Vec[u8], path: string) -> bool {
+  let mut f: Vec[u8] = Vec.default();
+  f.push(207);
+  f.push(250);
+  f.push(237);
+  f.push(254);
+  f.push(12);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(6);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(1);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(16);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  // flags + reserved (the header's last 8 bytes — the command
+  // table starts at 32)
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  // LC_DYLD_EXPORTS_TRIE: cmd 0x80000033, size 16, dataoff 48
+  f.push(51);
+  f.push(0);
+  f.push(0);
+  f.push(128);
+  f.push(16);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(48);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  let tsz = trie.len() as i64;
+  f.push((tsz & 255) as u8);
+  f.push((tsz >> 8 & 255) as u8);
+  f.push((tsz >> 16 & 255) as u8);
+  f.push((tsz >> 24 & 255) as u8);
+  {
+    let mut i: usize = 0;
+    while i < trie.len() {
+      f.push(trie.get(i).get());
+      i = i + 1;
+    }
+  };
+  let fs = str_from_bytes(f.items(), f.len() as i32);
+  match io.write_file(path, fs) {
+    Result.Err(e) => {
+      printf("write failed: {}\n", e);
+      return false;
+    },
+    Result.Ok(_) => {
+      return true;
+    },
+  }
+}
+test "macho: D2c cut 1 — the export-trie writer is the D2b reader's inverse" {
+  // the shape battery: a first-byte fork (_aab vs _ab under
+  // "_a"), a PREFIX-OF symbol (_ab terminal while _abc descends —
+  // the split-edge inner-terminal case), and lone tails
+  let mut syms: Vec[string] = Vec.default();
+  syms.push("_aab");
+  syms.push("_ab");
+  syms.push("_abc");
+  syms.push("_b");
+  syms.push("_z");
+  let mut addrs: Vec[i64] = Vec.default();
+  addrs.push(4096);
+  addrs.push(8192);
+  addrs.push(12288);
+  addrs.push(16384);
+  addrs.push(20480);
+  let t1 = trie_serialize(trie_build(syms, addrs));
+  // deterministic: the same inputs, the same bytes
+  let t2 = trie_serialize(trie_build(syms, addrs));
+  assert(t1.len() == t2.len());
+  {
+    let mut i: usize = 0;
+    while i < t1.len() {
+      assert(t1.get(i).get() == t2.get(i).get());
+      i = i + 1;
+    }
+  };
+  assert(zz_wrap_trie(t1, "build/zz_synth_trie_w"));
+  let mut wants: Vec[string] = Vec.default();
+  wants.push("aab");
+  wants.push("ab");
+  wants.push("abc");
+  wants.push("b");
+  wants.push("z");
+  wants.push("miss");
+  match dylib_row("build/zz_synth_trie_w", wants) {
+    Result.Err(e) => {
+      printf("dylib_row: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(r) => {
+      // the reader found every written name, miss excluded
+      assert(r.exports.len() == 5);
+      let mut ok: i64 = 0;
+      {
+        let mut i2: usize = 0;
+        while i2 < r.exports.len() {
+          let nm = r.exports.get(i2).get();
+          if nm == "aab" || nm == "ab" || nm == "abc" || nm == "b" || nm == "z" {
+            ok = ok + 1;
+          }
+          i2 = i2 + 1;
+        }
+      };
+      assert(ok == 5);
+    },
+  }
+  // the one-symbol byte pin: root [no-term 0, 1 edge, "_a\0",
+  // child-at-6] then the child [uleb(info len)=2, flags 0,
+  // uleb(addr)=7, 0 edges] — 10 bytes, the fixpoint's own
+  // converged offsets (child at 6, width 1)
+  let mut one: Vec[string] = Vec.default();
+  one.push("_a");
+  let mut one_a: Vec[i64] = Vec.default();
+  one_a.push(7);
+  let tp = trie_serialize(trie_build(one, one_a));
+  assert(tp.len() == 10);
+  assert(tp.get(0).get() == 0);
+  assert(tp.get(1).get() == 1);
+  assert(tp.get(2).get() == 95);
+  assert(tp.get(3).get() == 97);
+  assert(tp.get(4).get() == 0);
+  assert(tp.get(5).get() == 6);
+  assert(tp.get(6).get() == 2);
+  assert(tp.get(7).get() == 0);
+  assert(tp.get(8).get() == 7);
+  assert(tp.get(9).get() == 0);
+}
+test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partitioned table, the refusals)" {
+  // module-qualified sym names exactly as the mac isel emits
+  // them; the exports deliberately UNSORTED to pin the sort law
+  let mut syms: Vec[NativeSym] = Vec.default();
+  syms.push(NativeSym { off: 0, name: "zz117.rho_add" });
+  syms.push(NativeSym { off: 8, name: "zz117.rho_scale" });
+  syms.push(NativeSym { off: 16, name: "zz117.main" });
+  let mut exps: Vec[string] = Vec.default();
+  exps.push("rho_scale");
+  exps.push("rho_add");
+  let img = match macho_dylib_w(demo_exit_mac_arm64(), syms, empty_dwarf(), Vec.default(), true, "libzz117.dylib", exps) {
+    Result.Err(e) => {
+      printf("dylib_w: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(b) => {
+      b
+    },
+  };
+  // the header: magic + filetype 6 (MH_DYLIB)
+  assert(img[0] == 207 && img[1] == 250 && img[2] == 237 && img[3] == 254);
+  let ftype = img[12] as i32 | img[13] as i32 << 8;
+  assert(ftype == 6);
+  let ncmds = img[16] as i32 | img[17] as i32 << 8;
+  let soc = img[20] as i32 | img[21] as i32 << 8;
+  // the walk: every command 8-aligned (the dysymtab off-by-one
+  // defect this row caught in review wrote 84), landing exactly
+  // at the declared end
+  let mut off: usize = 32;
+  let mut i: usize = 0;
+  let mut saw_id: i64 = 0;
+  let mut saw_info: i64 = 0;
+  let mut saw_main: i64 = 0;
+  let mut id_off: usize = 0;
+  let mut info_off: usize = 0;
+  let mut dys_off: usize = 0;
+  let mut sym_off: usize = 0;
+  while i < ncmds as usize {
+    let c = img[off] as i32 | img[off + 1] as i32 << 8 | img[off + 2] as i32 << 16 | img[off + 3] as i32 << 24;
+    let sz = img[off + 4] as i32 | img[off + 5] as i32 << 8;
+    assert(sz > 0);
+    assert(sz % 8 == 0);
+    if c == 13 {
+      saw_id = saw_id + 1;
+      id_off = off;
+    }
+    if img[off + 3] == 128 && img[off + 2] == 0 && img[off + 1] == 0 && img[off] == 34 {
+      saw_info = saw_info + 1;
+      info_off = off;
+    }
+    if c == 40 {
+      saw_main = saw_main + 1;
+    }
+    if c == 11 {
+      dys_off = off;
+    }
+    if c == 2 {
+      sym_off = off;
+    }
+    off = off + sz as usize;
+    i = i + 1;
+  }
+  assert(off == 32 + soc as usize);
+  // LC_MAIN is the executable's row alone; the dylib's identity
+  // rides LC_ID_DYLIB, and exactly one dyld-info names the trie
+  assert(saw_main == 0);
+  assert(saw_id == 1);
+  assert(saw_info == 1);
+  // the install name at the command's own lc_str offset (24)
+  let lc_off = img[id_off + 8] as usize | img[id_off + 9] as usize << 8;
+  assert(lc_off == 24);
+  let mut nmb: Vec[u8] = Vec.default();
+  {
+    let mut j: usize = id_off + 24;
+    while img[j] != 0 {
+      nmb.push(img[j]);
+      j = j + 1;
+    }
+  };
+  let nm = str_from_bytes(nmb.items(), nmb.len() as i32);
+  assert(nm == "libzz117.dylib");
+  // the trie seat: export_off/export_size name the linkedit trie
+  let exp_off = img[info_off + 40] as i64 | img[info_off + 41] as i64 << 8 | img[info_off + 42] as i64 << 16 | img[info_off + 43] as i64 << 24;
+  let exp_sz = img[info_off + 44] as i64 | img[info_off + 45] as i64 << 8 | img[info_off + 46] as i64 << 16 | img[info_off + 47] as i64 << 24;
+  assert(exp_off > 0);
+  assert(exp_sz > 0);
+  let mut trie: Vec[u8] = Vec.default();
+  {
+    let mut j2: usize = exp_off as usize;
+    while j2 < (exp_off + exp_sz) as usize {
+      trie.push(img[j2]);
+      j2 = j2 + 1;
+    }
+  };
+  assert(zz_wrap_trie(trie, "build/zz_synth_trie_w2"));
+  let mut wants2: Vec[string] = Vec.default();
+  wants2.push("rho_add");
+  wants2.push("rho_scale");
+  wants2.push("rho_main");
+  match dylib_row("build/zz_synth_trie_w2", wants2) {
+    Result.Err(e2) => {
+      printf("dylib_row2: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(r2) => {
+      assert(r2.exports.len() == 2);
+      assert(r2.exports.get(0).get() == "rho_add");
+      assert(r2.exports.get(1).get() == "rho_scale");
+    },
+  }
+  // the partitioned table: one local (main), two extdefs, no
+  // undefineds — the slices ld counts
+  let nl = img[dys_off + 12] as i32 | img[dys_off + 13] as i32 << 8;
+  let iext = img[dys_off + 16] as i32 | img[dys_off + 17] as i32 << 8;
+  let nextd = img[dys_off + 20] as i32 | img[dys_off + 21] as i32 << 8;
+  let iund = img[dys_off + 24] as i32 | img[dys_off + 25] as i32 << 8;
+  let nund = img[dys_off + 28] as i32 | img[dys_off + 29] as i32 << 8;
+  assert(nl == 1);
+  assert(iext == 1);
+  assert(nextd == 2);
+  assert(iund == 3);
+  assert(nund == 0);
+  // the nlist rows themselves: locals first (N_SECT 14), then
+  // the extdefs (N_SECT|N_EXT 15)
+  let symoff = img[sym_off + 8] as i64 | img[sym_off + 9] as i64 << 8 | img[sym_off + 10] as i64 << 16 | img[sym_off + 11] as i64 << 24;
+  let nsyms2 = img[sym_off + 12] as i32 | img[sym_off + 13] as i32 << 8;
+  assert(nsyms2 == 3);
+  assert(img[symoff as usize + 4] == 14);
+  assert(img[(symoff + 16) as usize + 4] == 15);
+  assert(img[(symoff + 32) as usize + 4] == 15);
+  // the sort law: flag order must not move a byte
+  let mut exps_r: Vec[string] = Vec.default();
+  exps_r.push("rho_add");
+  exps_r.push("rho_scale");
+  let img2 = match macho_dylib_w(demo_exit_mac_arm64(), syms, empty_dwarf(), Vec.default(), true, "libzz117.dylib", exps_r) {
+    Result.Err(e3) => {
+      printf("dylib_w2: {}\n", e3);
+      assert(false);
+      return;
+    },
+    Result.Ok(b2) => {
+      b2
+    },
+  };
+  assert(len(img2) == len(img));
+  {
+    let mut j3: usize = 0;
+    while j3 < len(img) {
+      assert(img[j3] == img2[j3]);
+      j3 = j3 + 1;
+    }
+  };
+  // the refusals, by name: an unknown export, an ambiguous one,
+  // and the extern-carrying module (the self-contained boundary)
+  let mut bad1: Vec[string] = Vec.default();
+  bad1.push("missing");
+  match macho_dylib_w(demo_exit_mac_arm64(), syms, empty_dwarf(), Vec.default(), true, "x.dylib", bad1) {
+    Result.Err(e4) => {
+      assert(text.contains(e4, "names no module fn"));
+    },
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+  }
+  let mut syms_amb: Vec[NativeSym] = Vec.default();
+  syms_amb.push(NativeSym { off: 0, name: "a1.dup" });
+  syms_amb.push(NativeSym { off: 8, name: "a2.dup" });
+  let mut bad2: Vec[string] = Vec.default();
+  bad2.push("dup");
+  match macho_dylib_w(demo_exit_mac_arm64(), syms_amb, empty_dwarf(), Vec.default(), true, "x.dylib", bad2) {
+    Result.Err(e5) => {
+      assert(text.contains(e5, "matches more than one"));
+    },
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+  }
+  let mut syms_ext: Vec[NativeSym] = Vec.default();
+  syms_ext.push(NativeSym { off: 0, name: "ffi_stub_getpid" });
+  let mut bad3: Vec[string] = Vec.default();
+  bad3.push("getpid");
+  match macho_dylib_w(demo_exit_mac_arm64(), syms_ext, empty_dwarf(), Vec.default(), true, "x.dylib", bad3) {
+    Result.Err(e6) => {
+      assert(text.contains(e6, "does not import"));
+    },
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+  }
+  // the executable road is unchanged beside the new artifact:
+  // the same syms (extern-free) still build a type-2 image
+  match macho_static_syms_wd(demo_exit_mac_arm64(), syms, empty_dwarf(), Vec.default()) {
+    Result.Err(e7) => {
+      printf("wd2: {}\n", e7);
+      assert(false);
+      return;
+    },
+    Result.Ok(img3) => {
+      let ftype3 = img3[12] as i32 | img3[13] as i32 << 8;
+      assert(ftype3 == 2);
+    },
+  }
+}
