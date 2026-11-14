@@ -148,6 +148,46 @@ which roads RUN the blocking paths.
 - The `// concurrent:` protocol's native lanes and §27's profile table
   amendment ride the implementation waves, each with its fixtures.
 
+## The native seat's shape (addendum, drafted 2026-11-15 after D2c cuts 2-4)
+
+NOT LAW — a draft refinement of the seats above, grounded in what the
+C lane landed:
+
+- **THE PER-THREAD WINDOW LAW is already proven.** D2c cut 2's thunk
+  design — reload x27 from a __DATA cell per call, never trust the
+  register across frames — is exactly the spawn law a native thread
+  needs: a thread born on a fresh stack enters through a thunk-shaped
+  trampoline (pthread's start-routine shape: one `void*` argument),
+  which establishes its own x27 from the base cell BEFORE any module
+  code runs. The initializer stores the cell once at load; every
+  thread's entry reloads it. No per-thread re-mmap, no per-thread
+  allocator state — ONE window, ONE heap, shared across threads (the
+  allocator lock below is the whole cost of that sharing).
+- **THE MAC ROAD SPAWNS THROUGH LIBSYSTEM, not raw syscalls.** Darwin
+  has no clone(2); the sanctioned thread birth is `pthread_create` —
+  and D2's C lane already imports from libSystem through the dylib and
+  executable roads alike (`extern "C"` + the bind machinery, cuts 1-4).
+  The spawn seat on mac is: `extern "C" "pthread_create"` /
+  `pthread_join` over a trampoline the compiler emits beside the
+  module's fns (the cut-2 thunk shape with the closure pair —
+  `[fnidx, box]` — arriving as pthread's single `void*` argument; the
+  wasm spawn protocol's own carrier is the same pair). Linux keeps the
+  clone/futex tails (asm-generic, the registered shape).
+- **THE FUTEX NATIVE TAIL** carries the same 50ms bound the wasm seat
+  lawed: `a.wait` maps to `__ulock_wait` on mac (libSystem, the same
+  lane) or `futex(FUTEX_WAIT_PRIVATE)` on linux; `notify_all` to
+  `__ulock_wake`/`futex(WAKE)`. The ABA discipline is unchanged (the
+  wrapper re-checks and retries; a lost wake costs one timeout cycle).
+- **THE ALLOCATOR LOCK** is the one rt change: k.alloc/k.free's
+  pop/push walks gain a spinlock (an Atomic[u32] in the window's band
+  — the class heads' own guard), the wasm road keeping h4's existing
+  lock shape. The "single-threaded child" comments in the rt files
+  retire with it. The lock is held for the pop/push alone, never
+  across user code.
+- **The one-shape law holds**: `thread_spawn/join` answer identically
+  on wasm-threads and native; `// concurrent:` gates which roads RUN;
+  a road without the capability refuses at BUILD by name.
+
 ## Acceptance (the owning wave's rows)
 
 1. The futex seat: LANDED 2026-11-13 — both compilers, §27-2 amended,
