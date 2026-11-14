@@ -574,6 +574,39 @@ pub fn low_intrinsic[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
       4096
     });
   }
+  // D2b cut 2: data_ptr(buf) — the buffer pair's data lane as
+  // the ptr class. THE MAC ROAD ALONE (road 3): the C lane's
+  // first cut seats imports there; the other native roads refuse
+  // (never a truncated pointer), the wasm road refused at check
+  // (the §19.2 split). The lane-0 read rides the mac widening
+  // (widen_buf_lane0_mac flips the pair's carriers to lane 1,
+  // the 64-bit seat — the stub's x0 arg rides the full pointer)
+  if id == 61 {
+    if lw.ck.road != 3 {
+      lw.err = "lowering: intrinsics.native.data_ptr is the mac C lane's own mint (D2b — the other roads ride their own seats)";
+      return Val.I64(0);
+    }
+    let at = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
+    match at {
+      Ty.Str => {},
+      Ty.Slice(_) => {},
+      _ => {
+        lw.err = "lowering: intrinsics.native.data_ptr wants a string or a slice";
+        return Val.I64(0);
+      },
+    }
+    let pv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let b = materialize(mut lw, pv, IrTy.Buf2);
+    let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
+    let _rp = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
+    return Val.Reg(p0);
+  }
   // W.0.2.3j (§19.1): the v128 table rides its own lowering
   if id == 54 || id == 55 {
     // W.0.2.3h h4 (§27-1): the Shared wrapper's own table (from

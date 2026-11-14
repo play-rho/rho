@@ -553,25 +553,41 @@ test "macho: D2b cut 1 — the C lane lands on mac (libSystem imports, dyld stub
   // + DYLD_INFO), flags without MH_NOUNDEFS (0x200084)
   assert(a[16] == 15 && a[17] == 0 && a[18] == 0 && a[19] == 0);
   assert(a[24] == 132 && a[25] == 0 && a[26] == 32 && a[27] == 0);
-  // the wasm road refuses the selector
+  // the wasm road refuses the C lane: the selector itself (the
+  // gen-stage "the native FFI lane") or, when a data_ptr mint
+  // rides, the facts-table road split fires first ("names native
+  // facts") — both are the family's named refusals
   match build_wasm("tests/ir/native115.rho") {
     Result.Ok(_) => {
       assert(false);
       return;
     },
     Result.Err(e2) => {
-      assert(text.contains(e2, "the native FFI lane"));
+      if !text.contains(e2, "the native FFI lane") {
+        if !text.contains(e2, "names native facts") {
+          assert(false);
+          return;
+        }
+      }
     },
   }
-  // the ELF lanes refuse the call (their C rows ride D2b's linux
-  // seats)
+  // the ELF lanes refuse the C lane (their rows ride D2b's linux
+  // seats): the ext call refuses at the isel ("outside the
+  // module"), the data_ptr mint at the lower ("the mac C lane's
+  // own mint") — the first the walk meets wins, both are the
+  // family's named refusals
   match build_native("tests/ir/native115.rho", "arm64") {
     Result.Ok(_) => {
       assert(false);
       return;
     },
     Result.Err(e3) => {
-      assert(text.contains(e3, "outside the module"));
+      if !text.contains(e3, "outside the module") {
+        if !text.contains(e3, "mac C lane") {
+          assert(false);
+          return;
+        }
+      }
     },
   }
   match build_native("tests/ir/native115.rho", "amd64") {
@@ -580,7 +596,12 @@ test "macho: D2b cut 1 — the C lane lands on mac (libSystem imports, dyld stub
       return;
     },
     Result.Err(e4) => {
-      assert(text.contains(e4, "outside the module"));
+      if !text.contains(e4, "outside the module") {
+        if !text.contains(e4, "mac C lane") {
+          assert(false);
+          return;
+        }
+      }
     },
   }
 }

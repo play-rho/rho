@@ -796,6 +796,18 @@ table on the wrong road — never silent wrong code. The safe
 wrapper surface over this table is `std.native`
 (the 0.3.0 wave's `std.native…` component, plan §2.4).
 
+**The table's one non-fact entry (D2b cut 2, 0.4.0)**:
+`native.data_ptr(buf)` answers the buffer's DATA pointer as
+`ptr[E]` (`E` = the element; a string is bytes — `ptr[u8]`). It
+is the C lane's own mint (spec.md §1.6): the pointer a
+`extern "C"` call receives, inside the same unsafe window as the
+whole intrinsics family. THE ROAD LAW: it lowers on the arm64-mac
+road alone (the C lane's first cut seats its imports there); the
+wasm roads refuse it with the facts table's own split, the other
+native roads refuse at lowering by name — never a truncated
+pointer. A rho string is never implicitly a C string: the caller
+builds the NUL-terminated bytes and hands `data_ptr` the buffer.
+
 ### 19.1 The `v128` register value (W.0.2.3j, 0.2.x additive)
 
 `v128` is a builtin **register value** type: a fixed 128-bit

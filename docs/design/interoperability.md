@@ -107,11 +107,14 @@ language parity and the native targets named by its acceptance:
   stream with `_`-prefixed symbols, an undefined-symbol row per
   import, MH_NOUNDEFS cleared — the extern-free image stays
   byte-identical). E2E: getpid/abs through libSystem
-  (tests/ir/native115.rho; the smoke's mac leg). OPEN in D2b: the
-  pointer seats (strlen through an explicit C string — the
-  data_ptr intrinsic rides D2a's buffer-representation row), the
-  C-compiled helper dylib, static linking, and the linux rows
-  (the pending linux box);
+  (tests/ir/native115.rho; the smoke's mac leg). CUT 2 LANDED
+  (same day): the pointer seats — `intrinsics.native.data_ptr`
+  (type-system §19.2's one non-fact entry, the mac road's own
+  mint, unsafe-gated) hands the buffer's data pointer to the
+  call; strlen over an explicit NUL-terminated buffer runs E2E
+  (native115's third row). OPEN in D2b: the C-compiled helper
+  dylib, static linking, and the linux rows (the pending linux
+  box);
 - **D2c** — rho exports, runtime initialization, generated headers, and a
   C consumer;
 - **D2d** — callbacks, variadics, dynamic loading, ownership, and panic

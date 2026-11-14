@@ -363,6 +363,12 @@ pub fn intrinsic_ty[WC: WalkCore](mut ck: Ck, mut e: Node, ns: string, nm: strin
   if natns && nm == "page_size" {
     id = 58;
   }
+  // D2b cut 2: the C lane's pointer mint — the buffer pair's
+  // data lane as ptr[E] (the mac road's own seat; the checker's
+  // road split below refuses the wasm side by the same law)
+  if natns && nm == "data_ptr" {
+    id = 61;
+  }
   // THE SPLIT'S OWN LAW (§19.2): each table refuses on the other
   // side's road BY NAME — a wasm build never gains a machine
   // fact, a native build never gains a linear-memory probe; never
@@ -740,8 +746,9 @@ pub fn intrinsic_ty[WC: WalkCore](mut ck: Ck, mut e: Node, ns: string, nm: strin
   }
   // 9c-2 (§19.2): the native facts — no args, the target's own
   // i32 constants (the road check already refused the wasm side;
-  // the lowering folds, they are never runtime calls)
-  if id >= 56 {
+  // the lowering folds, they are never runtime calls). Exactly
+  // the facts' own family — data_ptr (61) rides its own arm below
+  if id >= 56 && id <= 58 {
     if na != 0 {
       bail(mut ck, "intrinsics.native." + nm + " takes no args");
       return Ty.Err;
@@ -749,6 +756,39 @@ pub fn intrinsic_ty[WC: WalkCore](mut ck: Ck, mut e: Node, ns: string, nm: strin
     e.intr = id;
     ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.I32;
+  }
+  // D2b cut 2: data_ptr(buf) -> ptr[E] — the buffer's element
+  // (a string is bytes); the mac C lane's own mint, unsafe-gated
+  // with the whole intrinsics window
+  if id == 61 {
+    if na != 1 {
+      bail(mut ck, "intrinsics.native.data_ptr takes 1 arg (the buffer)");
+      return Ty.Err;
+    }
+    let at = wc.expr_ty_w(mut ck, e.args.get(0).get(), Option.None);
+    match at {
+      Ty.Str => {
+        e.intr = id;
+        ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
+        return Ty.Ptr(make([]Ty, 1, Ty.U8));
+      },
+      Ty.Slice(els) => {
+        if len(els) == 1 {
+          e.intr = id;
+          ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
+          return Ty.Ptr(els);
+        }
+        bail(mut ck, "intrinsics.native.data_ptr wants a string or a slice");
+        return Ty.Err;
+      },
+      Ty.Err => {
+        return Ty.Err;
+      },
+      _ => {
+        bail(mut ck, "intrinsics.native.data_ptr wants a string or a slice (the buffer whose data pointer crosses)");
+        return Ty.Err;
+      },
+    }
   }
   // W.0.2.3j (§19.1): the v128 minimal set's typing
   if id >= 16 && id <= 19 {

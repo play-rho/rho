@@ -843,6 +843,26 @@ boot suites 650/650; wasmtime legs 45/45 + threads 5/5 + spawn
 10/10; battery_wasm 16/16; battery_wasm_v2 12/12; fmt fixpoint
 everywhere touched.
 
+### Session 160, third wind — D2b CUT 2: the pointer seats (data_ptr + strlen E2E)
+
+The C lane's pointer mint: intrinsics.native.data_ptr(buf) ->
+ptr[E] — type-system §19.2's ONE non-fact entry (the facts'
+catch narrowed to ids 56-58; data_ptr rides 61, past the futex
+pair's 59/60). The lowering reads the buffer pair's data lane in
+slice_ptr's own shape — the mac widening flips its carriers to
+the 64-bit lane, so the stub's x0 arg rides the full pointer.
+The road law: mac alone lowers it (road 3); the wasm roads
+refuse through the facts split, the other native roads at
+lowering by name — never a truncated pointer. The family rides
+the unsafe window (ptr birth stays intrinsics-only, §19). E2E:
+strlen over an explicit NUL-terminated buffer — native115's
+third row, len 9 through libSystem; the battery's four-road row
+widened to the refusal family (the message a road meets depends
+on which seat the walk hits first). Witnesses: suites 659/659,
+battery_macho 32/32, battery_native 36/36, typarity 228/228,
+canaries byte-stable, fmt fixpoint, INC_VTAG re-keyed
+(1287172222322816440).
+
 ### Session 160, second wind — D2b CUT 1: the mac C lane's first libSystem imports land
 
 W.0.4.0h's decision closed, the session turned to D2 (the

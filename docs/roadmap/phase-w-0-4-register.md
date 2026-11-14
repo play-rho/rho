@@ -691,8 +691,31 @@ hold.
       LC_CODE_SIGNATURE off the command stream and the kernel
       SIGKILLed an unsigned image), and LC_DYLD_INFO_ONLY is
       0x80000022 (the first flight's 0x80000002 was an unknown
-      command). OPEN in D2b: the pointer seats (strlen), the
-      C-compiled helper dylib, static linking, the linux rows.]
+      command). OPEN in D2b: the C-compiled helper dylib, static
+      linking, the linux rows.]
+      [D2b CUT 2 LANDED (same session) — THE POINTER SEATS:
+      intrinsics.native.data_ptr(buf) -> ptr[E] (type-system
+      §19.2's ONE NON-FACT ENTRY — the facts' `id >= 56` catch
+      narrowed to its own family, 56-58, and data_ptr rides id
+      61 past the futex pair's 59/60): the buffer pair's data
+      lane read in slice_ptr's own shape, the mac widening
+      flipping its carriers to the 64-bit lane — the stub's x0
+      arg rides the full pointer. THE ROAD LAW: the mac road
+      alone lowers it (road 3); the wasm roads refuse through
+      the facts table's own split, the other native roads refuse
+      at lowering by name — never a truncated pointer; the whole
+      family rides the unsafe window. E2E: strlen over an
+      explicit NUL-terminated buffer (native115's third row —
+      len 9 through libSystem). Boot reserves the name in its
+      closed native set (the §19.2 mirror). The battery's
+      four-road row widened to the refusal FAMILY (the wasm road
+      may fire the facts split before the selector's own gen
+      refusal; the ELF roads meet the mint's lower refusal
+      before the isel's call refusal). Witnesses: suites 659/659,
+      battery_macho 32/32 (the row green with three externs),
+      battery_native 36/36, typarity 228/228, canaries
+      byte-stable, fmt fixpoint, INC_VTAG re-keyed
+      (1287172222322816440).]
 
 ## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
 

@@ -11,10 +11,11 @@
 // lanes refuse the CALL by name (battery_macho's D2b row pins
 // all four roads). The linux rows of D2b's acceptance ride the
 // pending linux box; the pointer seats (strlen through a C
-// string) ride the data_ptr cut.
+// string) landed with cut 2 (data_ptr, the mac road's own mint).
 // expect: the native FFI lane
 extern "C" "getpid" : fn() -> i32;
 extern "C" "abs" : fn(i32) -> i32;
+extern "C" "strlen" : fn(ptr[u8]) -> u64;
 fn main() -> i32 {
   let pid = getpid();
   let a = abs(0 - 7);
@@ -24,6 +25,27 @@ fn main() -> i32 {
   }
   if pid <= 0 {
     printf("pid bad\n");
+    return 1;
+  }
+  // the pointer seat (cut 2): the explicit C string — a
+  // NUL-terminated buffer, its data pointer through
+  // intrinsics.native.data_ptr (a rho string is never implicitly
+  // a C string)
+  let b = "hello ffi";
+  let mut cs = make([]u8, len(b) as usize + 1, 0);
+  let mut i: usize = 0;
+  while i < len(b) as usize {
+    cs[i] = b[i];
+    i = i + 1;
+  }
+  cs[len(b) as usize] = 0;
+  let mut n = 0;
+  unsafe {
+    let p: ptr[u8] = intrinsics.native.data_ptr(cs);
+    n = strlen(p) as i32;
+  }
+  if n != 9 {
+    printf("strlen wrong {}\n", n);
     return 1;
   }
   printf("pid ok\n");

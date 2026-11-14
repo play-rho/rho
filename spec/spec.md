@@ -216,7 +216,8 @@ struct rho_vtable {                 /* the walker table, widened */
   `ptr[T]`, a payload-free enum; managed seats (`string`, `[]T`,
   struct references) refuse by name (a rho object handle is
   never a C shape — pass `ptr[T]` and a length parameter; the
-  explicit C-string/buffer representation is D2a's own row). The
+  mint is `intrinsics.native.data_ptr` over the buffer,
+  type-system §19.2's one non-fact entry). The
   mac native road crosses the call through a dyld stub/GOT pair
   bound against `libSystem` (the classical bind stream, an
   undefined-symbol row per import, `MH_NOUNDEFS` cleared); the
