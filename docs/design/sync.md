@@ -1,9 +1,19 @@
 # The synchronization surface — Mutex, RwLock, Channel (E2 design RFC)
 
 **Status**: design RFC for E2's std surface, registered docs-first
-(2026-11-13). Not law: it authorizes no implementation until the owning
-rows land. Current threads law is `spec/type-system.md` §27 (Shared,
-Atomic, spawn/join). This document designs the std API shape E2 names —
+(2026-11-13). The language seat became LAW the same day — the futex on
+`Atomic` landed whole as `spec/type-system.md` §27-2 on both roads (the
+wait/notify E2E + the lane refusals), and the user wait's OWN BOUND
+landed in the same window (the 50ms law generalized from the join
+protocol: a timeout folds true — false is the entry mismatch alone;
+never a hang, at every seat). std.sync's cut 1 landed the API
+table's unit-returning shape (2026-11-13; the value-returning `with[R]`
+is deferred — registered on the method-level type parameter's emit
+heal), and the futex backing landed 2026-11-14 (the hybrid acquire +
+the per-slot-sequence ring). The RFC owns the OPEN rows alone:
+the acceptance table's remaining seats below. Current threads law is
+`spec/type-system.md` §27 (Shared, Atomic, spawn/join). This document
+designs the std API shape E2 names —
 `Mutex[T]`, `RwLock[T]`, `Channel[T]` with ONE api shape on every road —
 and the one language-seat addition it needs: the futex on `Atomic`.
 
@@ -15,20 +25,28 @@ the native roads will seat). User-level blocking needs the same two
 operations on an atomic word:
 
 ```
-a.wait(expect) -> bool     // blocks while a.load() == expect; false if
-                           // the value differs at entry (the caller
-                           // re-checks its condition and retries)
+a.wait(expect) -> bool     // bounded-parks while a.load() == expect
+                           // (the join's own 50ms law); false ONLY on
+                           // an entry mismatch — a timeout returns as
+                           // a wake; the caller re-checks and retries
 a.notify_all() -> ()       // wakes every waiter on this word
 ```
 
-- `wait` takes the element's own type (an integer or bool slot), no
-  managed values — §27-2's lane law unchanged.
+- `wait` takes the element's own type (a u32/i32 slot alone — the wait
+  compares the whole 4-byte cell; the bool and wider integer lanes
+  refuse by name), no managed values — the futex pair narrows §27-2's
+  slot lanes to the 4-byte cell.
 - The ABA discipline is the caller's: every blocking std wrapper rechecks
-  its predicate after a `false` return (the loop is the wrapper's, not
-  the user's).
+  its predicate after `wait` returns — `true` or `false` — and retries.
+  `true` only means the wait ended; another thread may already have
+  taken the state (the loop is the wrapper's, not the user's; the join
+  protocol's own loop drops the result and re-tests). The wait is
+  BOUNDED — the join's own 50ms law — so even a lost wake costs one
+  timeout cycle, never a hang.
 - Roads: wasm-threads maps to `memory.wait/notify` (the join protocol's
   tails, already emitted); the native roads map to their futex syscall
-  when E2's native seat lands; a road without the threads profile
+  when E2's native seat lands (carrying the same 50ms bound); a road
+  without the threads profile
   REFUSES at build (the capability interlock, §27-3's shape — a wait on
   a single-threaded road is a deadlock by construction, the named
   refusal beats the hang).
@@ -40,13 +58,18 @@ a.notify_all() -> ()       // wakes every waiter on this word
 
 ```
 Mutex.new(v: T) -> Mutex[T]
-Mutex.with[R](mut self, f: fn(mut T) -> R) -> R
+Mutex.with(mut self, f: fn(T))     // the landed shape (unit-returning)
+Mutex.with[R](mut self, f: fn(mut T) -> R) -> R   // DEFERRED, registered
 ```
 
 - The lock word is an `Atomic[u32]` (0 free, 1 held) beside the value.
 - `with` acquires (cas spin, futex wait on contention), runs `f` with
-  the guarded value as a mut borrow, releases (store + notify_all), and
-  returns `f`'s value. **There is no lock/unlock pair** — the scoped
+  the guarded value, releases (store + notify_all). The LANDED shape
+  returns unit; the value-returning `with[R]` is deferred (registered:
+  a method with an own gparam refuses at emit until the heal). A named
+  fn's `mut` param mutates the guarded value through the call-site
+  convention (the type erases the mut, the call applies it); a closure
+  literal reads. **There is no lock/unlock pair** — the scoped
   closure IS the guard; rho has no borrow checker to police a manual
   pair, and a leaked lock would be a silent deadlock class. The value
   never leaves the closure's parameter.
@@ -61,8 +84,8 @@ Mutex.with[R](mut self, f: fn(mut T) -> R) -> R
 
 ```
 RwLock.new(v: T) -> RwLock[T]
-RwLock.read[R](mut self, f: fn(T) -> R) -> R
-RwLock.write[R](mut self, f: fn(mut T) -> R) -> R
+RwLock.read(mut self, f: fn(T))     // the landed shape (unit-returning)
+RwLock.write(mut self, f: fn(T))    // the landed shape (unit-returning)
 ```
 
 - One `Atomic[u32]` word: the high bit is the writer, the low 31 bits
@@ -71,18 +94,21 @@ RwLock.write[R](mut self, f: fn(mut T) -> R) -> R
   on release. Writer preference on release (notify_all wakes both
   classes; each rechecks its predicate).
 - The same scoped-closure law as `Mutex.with`: no manual pairs, the
-  value stays inside.
+  value stays inside. The `[R]`/`fn(mut T)` shapes defer with
+  `Mutex.with[R]`.
 
 ## Channel[T] — the bounded MPMC queue
 
 ```
-Channel.new(cap: usize) -> Channel[T]
+Channel.new(cap: usize, fill: T) -> Channel[T]
 Channel.send(mut self, v: T) -> bool     // false only when CLOSED
 Channel.recv(mut self) -> Option[T]      // None only when closed+empty
 Channel.close(mut self)                  // wakes every waiter
 ```
 
-- Bounded only: `cap` slots ring-buffered; an unbounded queue is an
+- Bounded only: `cap` slots ring-buffered, every slot born `fill`
+  (rho has no uninitialised unit — the mint needs a value); an
+  unbounded queue is an
   allocator-under-lock story E2's allocator row owns separately.
 - `send` blocks when full (futex on the slot's sequence word),
   returns false when closed (the value is dropped — the caller's +1
@@ -124,14 +150,23 @@ which roads RUN the blocking paths.
 
 ## Acceptance (the owning wave's rows)
 
-1. The futex seat: both compilers, §27-2 amended, a wait/notify E2E
-   fixture under `// concurrent: wasi` (two threads, a handoff, the
-   final line pinned).
-2. `std.sync` lands with `Mutex`/`RwLock`/`Channel` whole: the API
-   table above verbatim; per-type fixtures (mutual exclusion under
-   contention, reader parallelism accounting, the MPMC handoff, the
-   closed-channel law) under `// concurrent: wasi`.
-3. The deadlock refusal: a wait on a capability-less road refuses by
-   name at build.
-4. The native seats (spawn/join, the allocator lock) land under E2's
-   native wave with the same fixtures per road.
+1. The futex seat: LANDED 2026-11-13 — both compilers, §27-2 amended,
+   the wait/notify E2E fixture under `// concurrent: wasi`
+   (`tests/threads/futex_seat_test.rho`: the mismatch half, the
+   cross-thread handoff, the final lines pinned; the lane refusals
+   ride `futex_lane_refusal_test`, both roads); the wait's BOUND
+   pinned by `tests/threads/futex_timeout_test.rho` (a no-notify
+   wait returns true within the bound — never a hang).
+2. `std.sync` with `Mutex`/`RwLock`/`Channel` whole: LANDED as the
+   unit-returning subset — cut 1 (2026-11-13) the API table's landed
+   shape above (`fn(T)` wrappers, `Channel.new(cap, fill)`; the
+   value-returning `with[R]` deferred, registered); the futex backing
+   (2026-11-14) the hybrid acquire + the per-slot-sequence ring (the
+   count-only Channel's claim/publish race caught by its own probe
+   and closed); the park lanes witnessed by the sync suite under
+   `// concurrent: wasi`.
+3. The deadlock refusal: LANDED — a wait on a capability-less road
+   refuses by name at build (the D19 guard); the lane refusals fire
+   identically both roads.
+4. OPEN (E2's native wave): the native seats (spawn/join, the
+   allocator lock) land with the same fixtures per road.

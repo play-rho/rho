@@ -4,12 +4,12 @@
 // notify with no waiters is a unit no-op) and the CROSS-THREAD
 // WAKE (the child stores, notify_all's, and prints its tail; the
 // main parks in wait(0), wakes with true, and the join returns).
-// The child's tail printf is LOAD-BEARING on this host's engine
-// (wasmtime 40 -S threads): without it, the child dies in the
-// narrow window after the notify when the main was parked — the
-// registered engine row (the join's own wait64 gained a bounded
-// 50ms timeout in the same flight, so the join can no longer
-// park forever even there).
+// The child's tail printf pins the proven shape: the first
+// flights' "wake lost" theory — a child dying in the post-notify
+// window — was RETIRED by the join-polarity find (the join never
+// waited; children never died), and this is the shape that flew
+// green. The join's wait64 carries a BOUNDED 50ms timeout on BOTH
+// roads, so liveness never rides the engine's wake fidelity.
 // concurrent: wasi
 // final: mismatch false
 // final: notify noop

@@ -157,7 +157,7 @@ hold.
       wave, all blocking G6; a decision alone never marks the change
       shipped. After the tag, no row may be reopened as an ordinary
       incompatible language update.
-      [EVIDENCE ARC CUT 1 LANDED (session 156, 2026-11-13): the
+      [EVIDENCE ARC CUT 1 LANDED (session 157, 2026-11-13): the
       RFC's acceptance rows 1/2/3/4/5/9 now carry executable
       current-behavior pins — tests/lang/vm_copy_alias (the
       copy/alias matrix: scalars copy; structs, fixed arrays, and
@@ -615,7 +615,7 @@ hold.
       constraint table). Acceptance: a heterogeneous-container
       fixture; the T1 white-box row re-pinned with the dyn lane;
       both compilers. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
-      [CLOSED WHOLE 2026-11-13 (session 156): every seat the
+      [CLOSED WHOLE 2026-11-13 (session 157): every seat the
       flight records name is landed — the docs (§32 whole),
       the front half (the dyn laws before the cut), the
       coercion slice + the local-row seam, the third flight's
@@ -817,7 +817,7 @@ hold.
       retire with it). Acceptance: concurrent fixtures per road;
       the `// concurrent:` protocol extended to the native
       lanes; the §27 profile table amended.
-      [DESIGN REGISTERED (session 156, 2026-11-13, docs-first):
+      [DESIGN REGISTERED (session 158, 2026-11-13, docs-first):
       [`docs/design/sync.md`](../design/sync.md) owns the std
       surface — the SCOPED-CLOSURE law (Mutex.with/RwLock.read/
       write take fn(mut T) -> R; no manual lock/unlock pairs —
@@ -832,7 +832,7 @@ hold.
       a single-threaded road is a deadlock by construction).
       Not law until the owning rows land; the acceptance table
       rides the design.]
-      [THE FUTEX SEAT LANDED (session 156, same day): §27-2's
+      [THE FUTEX SEAT LANDED (session 158, same day): §27-2's
       method list grew wait/notify_all on the lock-word class
       (u32/i32 alone — a wait compares the whole 4-byte cell;
       the wider lanes refuse by name), BOTH roads whole — boot's
@@ -871,7 +871,8 @@ hold.
       re-tests, so join liveness never again depends on the
       engine's wake fidelity), and the fixture's child-tail
       print is pinned with a load-bearing note. REGISTERED
-      OPEN: the child-death window itself (an engine-level row
+      OPEN: the child-death window itself (an engine-level row —
+      RETIRED by the second wind below
       — the engine probe or a wasmtime upgrade closes it; the
       std.sync wrappers can use the seat NOW, keeping the
       bounded-spin shape the join itself learned).]
@@ -943,6 +944,40 @@ hold.
       cross" reading is corrected by this probe — the fmt
       builder body WAS the printf-c, correctly indexed; the
       garbage was the dead value, not the wrong fn.)
+      [STD.SYNC'S FUTEX BACKING LANDED (session 159, 2026-11-14):
+      the design's own follow-on ("cas spin, futex wait on
+      contention") — every blocking method rides a bounded 64-cas
+      spin that parks on the futex seat once contention holds, the
+      holder's store + notify_all waking the parked; the Channel's
+      ring is the PER-SLOT-SEQUENCE shape (the count-only ring's
+      claim/publish race caught by its own timing probe — a value
+      dropped through both — and closed). The park lanes witnessed
+      on all three types (tests/threads/sync_park_test.rho: the
+      mutex's two concurrent 50000-fetch_add guards with the exact
+      100000, the rwlock's certain writer hold, the channel's
+      cap-1 handoffs). REPAID NOTE (2026-11-14, the docs tail):
+      "a missed notify costs one timeout cycle, never a hang" was
+      OVERCLAIM — the user-facing wait parks forever; only the
+      join's internal wait64 carries the 50ms bound (the honest
+      wording landed in lib.rho's header, the park fixture's
+      header, and the archived session-159 record — superseded
+      by the bound record directly below).]
+      [THE USER WAIT'S OWN BOUND LANDED (2026-11-14, session
+      161's tail): the 50ms law generalized from the join
+      protocol to the user seat — `a.wait`'s timeout operand is
+      50000000 on BOTH roads (lowintr's futex arm, boot's
+      emit_atomic_futex twin), and the bool fold corrected with
+      it: the old eqz mapped the wasm status 2 (timed-out) to
+      FALSE — a bounded wait would have lied "the value differed
+      at entry"; the fold is ne 1 now, so false is the entry
+      mismatch ALONE and a timeout returns as a wake (spec §27-2
+      amended; the std wrappers drop the result whole, so they
+      ride unchanged). Pinned by
+      tests/threads/futex_timeout_test.rho (the no-notify wait
+      returns true within the bound; the mismatch half rides
+      futex_seat_test); the spawn leg carries it, both roads.
+      "Never a hang" is TRUE again at every seat — the round-two
+      repayment's honest wording superseded the same day.]
       [THE TRAP ROOT-CAUSED AND HEALED (2026-11-14) — THE
       SPAWN-STATE LAW, and BOTH earlier readings DISSOLVED: the
       +1 audit walked every lane of the af4 chain (the worker's

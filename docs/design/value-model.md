@@ -119,7 +119,7 @@ integration procedure; it may not change existing program meaning.
 ## Acceptance evidence
 
 The current-behavior half of rows 1–5 and 9 is already pinned live by
-the evidence suite (session 156): `tests/lang/vm_copy_alias_test.rho`
+the evidence suite (session 157): `tests/lang/vm_copy_alias_test.rho`
 (rows 1+2+5), `tests/lang/vm_substring_test.rho` (row 3, string half),
 `tests/lang/vm_map_key_hole_test.rho` (row 4 — the hole itself),
 `tests/lang/vm_alloc_mint_test.rho` + `tests/lang/vm_alloc_alias_test.rho`

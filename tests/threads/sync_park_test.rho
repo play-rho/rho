@@ -2,9 +2,10 @@
 // spin, futex wait on contention"): the PARK LANES, witnessed on
 // all three types. Every guarded hold here runs far past the
 // 64-cas spin budget, so the losing acquire PARKS on the futex
-// seat (the holder's store + notify_all wakes it; the engine's
-// bounded wait timeout re-checks — a missed wake costs one
-// cycle, never a hang). The mutex half: two concurrent 50000-
+// seat (the holder's store + notify_all wakes it; every wake
+// re-checks — the wait is BOUNDED, the join's own 50ms law, so
+// a missed notify costs one cycle, never a hang). The mutex
+// half: two concurrent 50000-
 // fetch_add guards, the exact 100000 is the mutual-exclusion
 // witness. The rwlock half: a gate handshake makes the writer's
 // hold CERTAIN before the reader approaches (a bare race lets
