@@ -221,7 +221,14 @@ struct rho_vtable {                 /* the walker table, widened */
   mac native road crosses the call through a dyld stub/GOT pair
   bound against `libSystem` (the classical bind stream, an
   undefined-symbol row per import, `MH_NOUNDEFS` cleared); the
-  ELF lanes' C rows ride D2b's linux seats.
+  ELF lanes' C rows ride D2b's linux seats. **The library rows
+  (D2b cut 3)**: a build may carry `--dylib=<path>` flags
+  (repeatable, flag order) — each path is a declared build input
+  under the reproducible contract; the compiler reads the
+  dylib's export trie and binds each symbol to the FIRST
+  library that exports it, `libSystem` last (the implicit
+  fallback). One `LC_LOAD_DYLIB` rides per row, the bind stream
+  and the undefined-symbol ordinals per symbol.
 - **Borrow validity**: a `(ptr, len)` handed across the boundary
   is valid **until the next rho call that can allocate or grow**;
   a caller that needs it longer calls `rho_pin` for an

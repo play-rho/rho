@@ -12,6 +12,7 @@ use std.io;
 use std.collections.Vec;
 use driver;
 use driver.build_native_os_d;
+use driver.build_native_mac_dy;
 use driver.ck_ver;
 use ckcache;
 use par;
@@ -76,6 +77,9 @@ fn main() -> i32 {
       let mut flags = "";
       let mut target = "";
       let mut target_seen = false;
+      // D2b cut 3: the --dylib paths (repeatable, flag order —
+      // the FIRST library exporting a symbol owns it)
+      let mut dylibs: Vec[string] = Vec.default();
       // PARK:n — the fork-parallel native build's brood size (0 =
       // the sequential law; the wasm road's dummy anchors answer
       // -1 and any fork falls back mid-flight)
@@ -107,6 +111,7 @@ fn main() -> i32 {
         // default stays the only other legal value). A bare
         // TARGET: (no value) is the wrapper's --target= typo
         let is_target = len(l) >= 7 && l[0] == 84 && l[1] == 65 && l[2] == 82 && l[3] == 71 && l[4] == 69 && l[5] == 84 && l[6] == 58;
+        let is_dylib = len(l) >= 7 && l[0] == 68 && l[1] == 89 && l[2] == 76 && l[3] == 73 && l[4] == 66 && l[5] == 58;
         let is_park = len(l) >= 5 && l[0] == 80 && l[1] == 65 && l[2] == 82 && l[3] == 75 && l[4] == 58;
         // DEBUG:1 — N1.d2 CUT 3's knob (D=68,E=69,B=66,U=85,G=71)
         let is_debug = len(l) >= 6 && l[0] == 68 && l[1] == 69 && l[2] == 66 && l[3] == 85 && l[4] == 71 && l[5] == 58;
@@ -148,34 +153,38 @@ fn main() -> i32 {
                 if is_export {
                   exports.push(l[7..len(l) as usize]);
                 } else {
-                  if is_target {
-                    target_seen = true;
-                    if len(l) > 7 {
-                      target = l[7..len(l) as usize];
-                    }
+                  if is_dylib {
+                    dylibs.push(l[6..len(l) as usize]);
                   } else {
-                    if is_park {
-                      let pv = l[5..len(l) as usize];
-                      let mut pk: i32 = 0;
-                      for qi in 0..len(pv) {
-                        if pv[qi] >= 48 && pv[qi] <= 57 {
-                          pk = pk * 10 + (pv[qi] as i32 - 48);
-                        }
+                    if is_target {
+                      target_seen = true;
+                      if len(l) > 7 {
+                        target = l[7..len(l) as usize];
                       }
-                      park = pk;
                     } else {
-                      if is_debug {
-                        let dv = l[6..len(l) as usize];
-                        if len(dv) > 0 && dv[0] == 49 {
-                          dbg = true;
-                        } else {
-                          eprintf("rho-self: DEBUG takes 1 (DEBUG:1)\n");
-                          return 2;
+                      if is_park {
+                        let pv = l[5..len(l) as usize];
+                        let mut pk: i32 = 0;
+                        for qi in 0..len(pv) {
+                          if pv[qi] >= 48 && pv[qi] <= 57 {
+                            pk = pk * 10 + (pv[qi] as i32 - 48);
+                          }
                         }
+                        park = pk;
                       } else {
-                        if len(l) > 0 {
-                          paths[npaths as usize] = l;
-                          npaths = npaths + 1;
+                        if is_debug {
+                          let dv = l[6..len(l) as usize];
+                          if len(dv) > 0 && dv[0] == 49 {
+                            dbg = true;
+                          } else {
+                            eprintf("rho-self: DEBUG takes 1 (DEBUG:1)\n");
+                            return 2;
+                          }
+                        } else {
+                          if len(l) > 0 {
+                            paths[npaths as usize] = l;
+                            npaths = npaths + 1;
+                          }
                         }
                       }
                     }
@@ -259,6 +268,28 @@ fn main() -> i32 {
         // table, the Mach-O64 writer; the artifact is
         // <stem>.mac-arm64 (exec'd directly on the darwin host)
         if target == "native-mac-arm64" {
+          // D2b cut 3: a --dylib-carrying build rides the
+          // SEQUENTIAL road (the fork road's flag threading is its
+          // own cut; the byte law holds — par == sequential)
+          if dylibs.len() > 0 {
+            match driver.build_native_mac_dy(live[0], dylibs) {
+              Result.Err(edyl) => {
+                eprintf("{}: {}\n", live[0], edyl);
+                return 1;
+              },
+              Result.Ok(imgd) => {
+                let stemd = drop_ext(live[0]);
+                match io.write_file(stemd + ".mac-arm64", str_from_bytes(imgd, len(imgd) as i32)) {
+                  Result.Err(e3d) => {
+                    eprintf("rho-self: {}\n", e3d);
+                    return 1;
+                  },
+                  Result.Ok(_) => {},
+                }
+                return 0;
+              },
+            }
+          }
           match par.build_native_os_par(live[0], "arm64", 1, park, inc) {
             Result.Err(e) => {
               eprintf("{}: {}\n", live[0], e);

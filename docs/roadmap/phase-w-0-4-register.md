@@ -716,6 +716,25 @@ hold.
       battery_native 36/36, typarity 228/228, canaries
       byte-stable, fmt fixpoint, INC_VTAG re-keyed
       (1287172222322816440).]
+      [D2b CUT 3 LANDED (same session) — THE C-COMPILED HELPER
+      DYLIB: the --dylib=<path> build flag (repeatable, flag
+      order; each path a declared build input under the
+      reproducible contract — spec §1.6's library-rows law), the
+      compiler's OWN export-trie reader
+      (backends/native/exports.rho — the trie walk is dyld's own
+      edge shape: a NUL-terminated match string then a uleb
+      child offset, TRIE-RELATIVE), and the writer's per-symbol
+      ordinals: one LC_LOAD_DYLIB per row (libSystem LAST, the
+      implicit fallback), the bind stream and the
+      undefined-symbol n_desc ordinals per symbol. The selfcli
+      threads DYLIB: lines; a dylib-carrying build rides the
+      SEQUENTIAL road (the fork road's flag threading is its own
+      cut; the byte law holds). E2E: rho_helper_add/scale
+      through a clang-compiled dylib beside libSystem's getpid
+      (tests/ir/native116.rho + native116_helper.c; the smoke's
+      leg compiles the helper live) — 'helper ok'. The battery
+      pins the reader and the ordinal law on a SYNTHETIC dylib
+      (a hand-written trie — no toolchain dependency).]
 
 ## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
 

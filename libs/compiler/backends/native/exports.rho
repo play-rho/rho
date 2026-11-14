@@ -1,0 +1,187 @@
+// exports.rho — D2b cut 3: the dylib export-trie reader. The
+// compiler is its own linker: an extern "C" symbol binds the
+// FIRST --dylib whose export trie names it (libSystem last, the
+// implicit fallback), so the build reads the dylibs' published
+// export tries — a declared build input under the reproducible
+// contract (docs/design/interoperability.md's linking section).
+// The trie walk is the standard format: at each node a uleb
+// terminal size (a terminal carries the export's flags — any
+// kind answers present), then a uleb edge count, then edges of
+// [match char][uleb substring length][substring][uleb child
+// offset from the trie's start]
+use std.collections.Vec;
+use std.io;
+pub struct DylibRow {
+  pub path: string,
+  pub exports: Vec[string],
+}
+// does the trie at [off, len) name `sym`? (the walk never
+// recurses deeper than the symbol's own length)
+fn trie_has(d: string, base: i64, trie_root: i64, off: i64, sym: string, si: usize) -> bool {
+  let mut at = off;
+  // the uleb terminal size
+  let mut ts: i64 = 0;
+  let mut sh: i64 = 0;
+  while true {
+    if at >= base {
+      return false;
+    }
+    let b = d[at as usize];
+    at = at + 1;
+    ts = ts | (b & 127) as i64 << sh as i64;
+    sh = sh + 7;
+    if (b & 128 as u8) == 0 {
+      break;
+    }
+  }
+  if ts > 0 && si == len(sym) {
+    return true;
+  }
+  at = at + ts;
+  // the uleb edge count
+  let mut ec: i64 = 0;
+  sh = 0;
+  while true {
+    if at >= base {
+      return false;
+    }
+    let b2 = d[at as usize];
+    at = at + 1;
+    ec = ec | (b2 & 127) as i64 << sh as i64;
+    sh = sh + 7;
+    if (b2 & 128 as u8) == 0 {
+      break;
+    }
+  }
+  let mut ei: i64 = 0;
+  while ei < ec {
+    // the edge's match string: NUL-terminated bytes, then the
+    // uleb child offset (dyld's own edge shape)
+    let str_at = at;
+    let mut slen: usize = 0;
+    while at < base && d[at as usize] != 0 {
+      at = at + 1;
+      slen = slen + 1;
+    }
+    if at >= base {
+      return false;
+    }
+    at = at + 1;
+    let mut co: i64 = 0;
+    sh = 0;
+    while true {
+      if at >= base {
+        return false;
+      }
+      let b4 = d[at as usize];
+      at = at + 1;
+      co = co | (b4 & 127) as i64 << sh as i64;
+      sh = sh + 7;
+      if (b4 & 128 as u8) == 0 {
+        break;
+      }
+    }
+    // does the symbol continue with the edge's match string?
+    if si + slen <= len(sym) {
+      let mut ok = true;
+      let mut q2: usize = 0;
+      while q2 < slen {
+        if sym[si + q2] != d[(str_at + q2 as i64) as usize] {
+          ok = false;
+        }
+        q2 = q2 + 1;
+      }
+      if ok {
+        // the child offset is TRIE-relative (from the trie base)
+        if trie_has(d, base, trie_root, trie_root + co, sym, si + slen) {
+          return true;
+        }
+      }
+    }
+    ei = ei + 1;
+  }
+  return false;
+}
+// one dylib row: read the file, find its export trie (the
+// classical LC_DYLD_INFO(_ONLY) or the modern chained-fixups
+// LC_DYLD_EXPORTS_TRIE), and collect the symbols the caller
+// asks about (the query list IS the extern set — the trie is
+// walked per name, never enumerated)
+pub fn dylib_row(path: string, wants: Vec[string]) -> Result[DylibRow, string] {
+  match io.read_file(path) {
+    Result.Err(e) => {
+      return Result.Err("dylib " + path + ": " + e);
+    },
+    Result.Ok(txt) => {
+      // a rho string is byte-transparent: the file's bytes index
+      // directly (the ck store's own law)
+      let d = txt;
+      if len(d) < 32 {
+        return Result.Err("dylib " + path + ": not a mach image");
+      }
+      // the mach_header_64: magic, cputype, cpusub, filetype,
+      // ncmds, sizeofcmds, flags, reserved — then the commands
+      let magic = d[0] as i64 | d[1] as i64 << 8 | d[2] as i64 << 16 | d[3] as i64 << 24;
+      if magic != 4277009103 {
+        return Result.Err("dylib " + path + ": not a mach-o 64 image");
+      }
+      let ncmds = d[16] as i64 | d[17] as i64 << 8 | d[18] as i64 << 16 | d[19] as i64 << 24;
+      let mut at: i64 = 32;
+      let mut trie_off: i64 = 0 - 1;
+      let mut trie_len: i64 = 0;
+      let mut ci: i64 = 0;
+      while ci < ncmds {
+        if at + 8 > len(d) as i64 {
+          return Result.Err("dylib " + path + ": the command stream overruns the file");
+        }
+        let cmd = d[at as usize] as i64 | d[at as usize + 1] as i64 << 8 | d[at as usize + 2] as i64 << 16 | d[at as usize + 3] as i64 << 24;
+        let csz = d[at as usize + 4] as i64 | d[at as usize + 5] as i64 << 8 | d[at as usize + 6] as i64 << 16 | d[at as usize + 7] as i64 << 24;
+        // LC_DYLD_INFO_ONLY 0x80000022: export at +32/+36; the
+        // LC_DYLD_EXPORTS_TRIE 0x80000033: +8/+12
+        if cmd == 2147483682 {
+          trie_off = rd32(d, at + 32);
+          trie_len = rd32(d, at + 36);
+        }
+        if cmd == 2147483699 {
+          trie_off = rd32(d, at + 8);
+          trie_len = rd32(d, at + 12);
+        }
+        at = at + csz;
+        ci = ci + 1;
+      }
+      if trie_off < 0 {
+        return Result.Err("dylib " + path + ": no export trie (a chained-fixups or dyld-info build carries one)");
+      }
+      let base = trie_off + trie_len;
+      let mut rows: Vec[string] = Vec.default();
+      let mut wi: usize = 0;
+      while wi < wants.len() {
+        let nm = "_" + wants.get(wi).get();
+        if trie_has(d, base, trie_off, trie_off, nm, 0) {
+          rows.push(wants.get(wi).get());
+        }
+        wi = wi + 1;
+      }
+      return Result.Ok(DylibRow { path, exports: rows });
+    },
+  }
+}
+// the first dylib (by list order) exporting the symbol — 0 =
+// none (libSystem's implicit fallback owns it)
+pub fn ordinal_of(dys: Vec[DylibRow], sym: string) -> i64 {
+  let mut i: usize = 0;
+  while i < dys.len() {
+    let mut j: usize = 0;
+    while j < dys.get(i).get().exports.len() {
+      if dys.get(i).get().exports.get(j).get() == sym {
+        return i as i64 + 1;
+      }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+fn rd32(d: string, at: i64) -> i64 {
+  return d[at as usize] as i64 | d[at as usize + 1] as i64 << 8 | d[at as usize + 2] as i64 << 16 | d[at as usize + 3] as i64 << 24;
+}

@@ -104,6 +104,7 @@ pub use native.build_native;
 pub use native.build_native_mac;
 pub use native.build_native_os;
 pub use native.build_native_os_d;
+pub use native.build_native_mac_dy;
 pub use native.lower_into_native;
 pub use native.lower_into_native_d;
 pub use native.DbgFnMarks;

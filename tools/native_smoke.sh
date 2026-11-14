@@ -1062,6 +1062,25 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$cout" | grep -q '^pid ok$' \
         || fail "mac115 stdout: ($cout)"
     say "leg 4 ok: extern \"C\" calls libSystem on the mac host (getpid/abs through the dyld stub)"
+    # D2b cut 3: the C-compiled helper dylib — the smoke compiles
+    # the fixture's own C source, the build binds its export trie
+    # (a second LC_LOAD_DYLIB, per-symbol ordinals), and the run
+    # proves the cross-library call
+    clang -arch arm64 -dynamiclib -o "$TMP/librho_helper.dylib" \
+        tests/ir/native116_helper.c \
+        || fail "the helper dylib compile"
+    cp tests/ir/native116.rho "$TMP/mac116.rho"
+    cap 120 ./build/rho-self build "$TMP/mac116.rho" --target=native-mac-arm64 \
+        --dylib="$TMP/librho_helper.dylib" >"$TMP/mac116.log" 2>&1 \
+        || fail "rho-self native-mac C-helper build: $(tail -1 "$TMP/mac116.log")"
+    [ -s "$TMP/mac116.mac-arm64" ] || fail "no C-helper artifact"
+    chmod +x "$TMP/mac116.mac-arm64"
+    hout=$(cap 20 "$TMP/mac116.mac-arm64" 2>/dev/null)
+    hrc=$(cap 20 "$TMP/mac116.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$hrc" = 0 ] || fail "mac116 exec: expected rc=0, got '$hrc'"
+    printf '%s\n' "$hout" | grep -q '^helper ok$' \
+        || fail "mac116 stdout: ($hout)"
+    say "leg 4 ok: the C-compiled helper dylib binds (add/scale through the export trie)"
     # N1.1c: the printer lane — whole-string printf/eprintf over the
     # PC-relative pool (the ADR in mac.print makes the pointer)
     cp tests/ir/native49.rho "$TMP/mac49.rho"

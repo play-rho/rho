@@ -74,6 +74,10 @@ use backends.native.isel_module_rt_mac_g_arm64_s;
 use backends.native.GCell;
 use backends.native.NativeSym;
 use backends.native.macho_static_syms;
+use backends.native.macho_static_syms_wd;
+use backends.native.empty_dwarf;
+use backends.native.DylibRow;
+use backends.native.dylib_row;
 use backends.native.macho_static_syms_d;
 use backends.native.elf_static_syms;
 use backends.native.elf_static_syms_d;
@@ -110,6 +114,13 @@ pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
 pub fn build_native_mac(path: string) -> Result[[]u8, string] {
   return build_native_os(path, "arm64", 1);
 }
+// D2b cut 3: the --dylib-carrying mac build — each path is a
+// declared build input (the reproducible contract's own law);
+// the rows resolve against the extern set at the writer's door
+pub fn build_native_mac_dy(path: string, dylibs: Vec[string]) -> Result[[]u8, string] {
+  let none: Vec[string] = Vec.default();
+  return build_native_os_dd(path, "arm64", 1, false, dylibs);
+}
 pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, string] {
   return build_native_os_d(path, arch, mac, false);
 }
@@ -119,6 +130,10 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
 // is the historical road byte-for-byte (every seat below rides
 // the knob's own branch, the production wrappers never move)
 pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Result[[]u8, string] {
+  let none: Vec[string] = Vec.default();
+  return build_native_os_dd(path, arch, mac, dbg, none);
+}
+pub fn build_native_os_dd(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string]) -> Result[[]u8, string] {
   // the debug carrier: the fn's marks with the dst snapshot the
   // remap reads (the lower's stream keyed before any edit), and
   // the newline-offset cache (one read per module)
@@ -1350,10 +1365,55 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                             di = di + 1;
                           }
                         };
+                        // D2b cut 3: the --dylib rows resolve here —
+                        // the extern set rides the syms' ffi_stub
+                        // rows (first-seen order); each dylib's
+                        // export trie answers which symbols it owns
+                        let mut dyl_rows: Vec[DylibRow] = Vec.default();
+                        if dylibs.len() > 0 {
+                          let mut wants: Vec[string] = Vec.default();
+                          {
+                            let mut si5: usize = 0;
+                            while si5 < syms2.len() {
+                              let nm5 = syms2.get(si5).get().name;
+                              if len(nm5) > 9 {
+                                let pre5 = "ffi_stub_";
+                                let mut ok5 = true;
+                                let mut ki5: usize = 0;
+                                while ki5 < 9 {
+                                  if nm5[ki5] != pre5[ki5] {
+                                    ok5 = false;
+                                  }
+                                  ki5 = ki5 + 1;
+                                }
+                                if ok5 {
+                                  wants.push(nm5[9..len(nm5)]);
+                                }
+                              }
+                              si5 = si5 + 1;
+                            }
+                          };
+                          let mut di5: usize = 0;
+                          while di5 < dylibs.len() {
+                            match dylib_row(dylibs.get(di5).get(), wants) {
+                              Result.Ok(row) => {
+                                dyl_rows.push(row);
+                              },
+                              Result.Err(ed) => {
+                                return Result.Err("dylib: " + ed);
+                              },
+                            }
+                            di5 = di5 + 1;
+                          }
+                        }
                         let wres2 = if dbg {
                           macho_static_syms_d(stub, syms2, dfns2)
                         } else {
-                          macho_static_syms(stub, syms2)
+                          if dyl_rows.len() > 0 {
+                            macho_static_syms_wd(stub, syms2, empty_dwarf(), dyl_rows)
+                          } else {
+                            macho_static_syms(stub, syms2)
+                          }
                         };
                         match wres2 {
                           Result.Err(e) => {

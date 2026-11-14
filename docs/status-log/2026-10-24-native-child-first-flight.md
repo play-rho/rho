@@ -843,6 +843,24 @@ boot suites 650/650; wasmtime legs 45/45 + threads 5/5 + spawn
 10/10; battery_wasm 16/16; battery_wasm_v2 12/12; fmt fixpoint
 everywhere touched.
 
+### Session 160, fourth wind — D2b CUT 3: the C-compiled helper dylib
+
+D2b's original acceptance row ("a fixture calling libSystem's
+strlen AND a C-compiled helper dylib") is whole on the mac lane:
+--dylib=<path> (repeatable, flag order, a declared build input),
+the compiler's own export-trie reader (dyld's edge shape: a
+NUL-terminated match string then a TRIE-RELATIVE uleb child
+offset — the first flight's char+len+substring guess was wrong
+twice), one LC_LOAD_DYLIB per row with libSystem last, and
+per-symbol ordinals in the bind stream and the undefined rows.
+The selfcli threads DYLIB: lines; a dylib build rides the
+sequential road. E2E: rho_helper_add/scale through a
+clang-compiled dylib beside getpid — "helper ok" (native116 +
+native116_helper.c; the smoke's leg compiles the helper); the
+battery pins the reader + the ordinal law on a synthetic dylib.
+Witnesses: suites 659/659, selftest 2342/0, battery_native
+36/36, typarity 228/228, canaries byte-stable.
+
 ### Session 160, third wind — D2b CUT 2: the pointer seats (data_ptr + strlen E2E)
 
 The C lane's pointer mint: intrinsics.native.data_ptr(buf) ->

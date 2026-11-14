@@ -112,9 +112,18 @@ language parity and the native targets named by its acceptance:
   (type-system §19.2's one non-fact entry, the mac road's own
   mint, unsafe-gated) hands the buffer's data pointer to the
   call; strlen over an explicit NUL-terminated buffer runs E2E
-  (native115's third row). OPEN in D2b: the C-compiled helper
-  dylib, static linking, and the linux rows (the pending linux
-  box);
+  (native115's third row). CUT 3 LANDED (same day): the C-compiled helper dylib —
+  `--dylib=<path>` (repeatable, flag order; each path a declared
+  build input), the compiler's own export-trie reader
+  (backends/native/exports.rho — the first library exporting a
+  symbol owns it, libSystem last), one LC_LOAD_DYLIB per row,
+  per-symbol ordinals in the bind stream and the undefined
+  rows. E2E: rho_helper_add/scale through a clang-compiled
+  dylib beside libSystem's getpid (tests/ir/native116.rho +
+  native116_helper.c; the smoke's leg compiles the helper); the
+  battery pins the trie reader and the ordinal law on a
+  synthetic dylib. OPEN in D2b: static linking, the linux rows
+  (the pending linux box);
 - **D2c** — rho exports, runtime initialization, generated headers, and a
   C consumer;
 - **D2d** — callbacks, variadics, dynamic loading, ownership, and panic

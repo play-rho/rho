@@ -297,6 +297,9 @@ use backends.native.rt_emit_pt_arm64_mac;
 use backends.native.Asm;
 use backends.native.MAC_FREE_LIST;
 use std.text;
+use backends.native.dylib_row;
+use backends.native.DylibRow;
+use backends.native.macho_static_syms_wd;
 use driver.build_native_mac;
 use driver.build_native;
 use driver.build_wasm;
@@ -513,6 +516,145 @@ test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
   while i < len(a) as usize {
     assert(a[i] == b2[i]);
     i = i + 1;
+  }
+}
+test "macho: D2b cut 3 — the --dylib rows: the export-trie reader and the per-symbol ordinals" {
+  // a synthetic dylib: a mach header + one LC_DYLD_EXPORTS_TRIE
+  // command + a hand-written trie naming _synth_add (the real
+  // clang-built dylib rides the smoke's own leg — this pins the
+  // PARSER and the writer's ordinal law without a toolchain)
+  let mut t: Vec[u8] = Vec.default();
+  // node 0: terminal 0, one edge "_synth_" (7 bytes + NUL) ->
+  // the child at byte 11 (2 head bytes + the 9-byte edge)
+  t.push(0);
+  t.push(1);
+  t.push(95);
+  t.push(115);
+  t.push(121);
+  t.push(110);
+  t.push(116);
+  t.push(104);
+  t.push(95);
+  t.push(0);
+  t.push(11);
+  // node 11: terminal 0, one edge "add" (3 + NUL) -> the leaf at 18
+  t.push(0);
+  t.push(1);
+  t.push(97);
+  t.push(100);
+  t.push(100);
+  t.push(0);
+  t.push(18);
+  // node 20: terminal 1 (one info byte: a regular export), no edges
+  t.push(1);
+  t.push(0);
+  t.push(0);
+  // the container: header (ncmds 1) + the trie command + the trie
+  let mut f: Vec[u8] = Vec.default();
+  let mut hi2: usize = 0;
+  let mut hdr = make([]u8, 32, 0);
+  hdr[0] = 207;
+  hdr[1] = 250;
+  hdr[2] = 237;
+  hdr[3] = 254;
+  hdr[4] = 12;
+  hdr[12] = 0;
+  hdr[16] = 1;
+  hdr[20] = 48;
+  while hi2 < 32 {
+    f.push(hdr[hi2]);
+    hi2 = hi2 + 1;
+  }
+  // LC_DYLD_EXPORTS_TRIE: cmd 0x80000033, size 16, dataoff 48
+  f.push(51);
+  f.push(0);
+  f.push(0);
+  f.push(128);
+  f.push(16);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(48);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  // datasize: the trie's own length (21 bytes)
+  f.push(21);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  {
+    let mut ti2: usize = 0;
+    while ti2 < t.len() {
+      f.push(t.get(ti2).get());
+      ti2 = ti2 + 1;
+    }
+  };
+  let fs = str_from_bytes(f.items(), f.len() as i32);
+  match io.write_file("build/zz_synth_dylib", fs) {
+    Result.Err(e) => {
+      printf("write failed: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let mut wants: Vec[string] = Vec.default();
+  wants.push("synth_add");
+  wants.push("synth_miss");
+  match dylib_row("build/zz_synth_dylib", wants) {
+    Result.Err(e2) => {
+      printf("dylib_row: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(r) => {
+      printf("trie exports={}\n", r.exports.len() as i64);
+      assert(r.exports.len() == 1);
+      assert(r.exports.get(0).get() == "synth_add");
+    },
+  }
+  // the writer's ordinal law: a stub sym binds ordinal 1 when the
+  // row exports it, len(dys)+1 (libSystem) when it does not — the
+  // bind stream's first byte per symbol is 0x10|ord
+  let mut row_ex: Vec[string] = Vec.default();
+  row_ex.push("synth_add");
+  let mut dys: Vec[DylibRow] = Vec.default();
+  dys.push(DylibRow { path: "build/zz_synth_dylib", exports: row_ex });
+  let mut syms3: Vec[NativeSym] = Vec.default();
+  syms3.push(NativeSym { off: 0, name: "ffi_stub_synth_add" });
+  syms3.push(NativeSym { off: 12, name: "ffi_stub_synth_miss" });
+  match macho_static_syms_wd(demo_exit_mac_arm64(), syms3, empty_dwarf(), dys) {
+    Result.Err(e3) => {
+      printf("wd: {}\n", e3);
+      assert(false);
+      return;
+    },
+    Result.Ok(img) => {
+      // the bind blob sits in the linkedit tail: find the stream
+      // 0x11 '_synth_add' 0x00 0x51 0x72 ... then 0x12 for the
+      // libSystem-bound symbol — the FIRST ordinal byte after a
+      // 0x40 symbol start names the row
+      let mut found1 = false;
+      let mut found2 = false;
+      let mut i2: usize = 0;
+      while i2 + 14 < len(img) {
+        if img[i2] == 17 && img[i2 + 1] == 64 && img[i2 + 2] == 95 {
+          // 0x11 0x40 '_synth_add' 0x00 0x51 — the NUL after the
+          // 10-byte name, then the POINTER type
+          if img[i2 + 3] == 115 && img[i2 + 12] == 0 && img[i2 + 13] == 81 {
+            found1 = true;
+          }
+        }
+        if img[i2] == 18 && img[i2 + 1] == 64 && img[i2 + 2] == 95 && img[i2 + 3] == 115 {
+          found2 = true;
+        }
+        i2 = i2 + 1;
+      }
+      printf("bind found1={} found2={}\n", found1, found2);
+      assert(found1);
+      assert(found2);
+    },
   }
 }
 test "macho: D2b cut 1 — the C lane lands on mac (libSystem imports, dyld stub/GOT/bind), refuses by name on the other roads" {
