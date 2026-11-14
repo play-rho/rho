@@ -441,8 +441,11 @@ pub fn low_atomic[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> V
     return Val.Reg(d);
   }
   // E2 (docs/design/sync.md): the futex pair — memory.atomic.
-  // wait32 (subop 0x01) with a forever timeout; the status (0
-  // woken, 1 value-differed) folds to bool via eqz. notify
+  // wait32 (subop 0x01) BOUNDED — the join protocol's own 50ms
+  // law, so liveness never rides the engine's wake fidelity; the
+  // status (0 woken, 1 value-differed, 2 timed-out) folds to
+  // bool by ne 1 — false is the entry mismatch ALONE, a timeout
+  // returns as a wake and the caller's loop re-checks. notify
   // (subop 0x00) with count -1; the woken count drops. Both
   // release the receiver's read +1 (the intrinsic law)
   if id == 59 || id == 60 {
@@ -454,9 +457,11 @@ pub fn low_atomic[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> V
         return Val.I64(0);
       }
       ops.push(ex);
-      ops.push(Val.I64(0 - 1));
+      // BOUNDED: the join's own 50ms — a timeout returns as a
+      // wake (false is the entry mismatch alone)
+      ops.push(Val.I64(50000000));
       let st = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(1, 2, 16, ops));
-      let d = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(st), Val.I64(0)));
+      let d = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Ne, Val.Reg(st), Val.I64(1)));
       let _rw = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
       return Val.Reg(d);
     }
@@ -610,7 +615,7 @@ pub fn low_intrinsic[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
   // W.0.2.3j (§19.1): the v128 table rides its own lowering
   if id == 54 || id == 55 {
     // W.0.2.3h h4 (§27-1): the Shared wrapper's own table (from
-    // and get); E2's futex pair (56/57) rides the ATOMIC table —
+    // and get); E2's futex pair (59/60) rides the ATOMIC table —
     // the slot's own family
     return low_shared(mut lw, e, id, wc);
   }

@@ -1371,11 +1371,15 @@ capability, never a runtime probe**. Eight laws:
    `a.wait(expect) -> bool` and `a.notify_all()` ride the
    lock-word class alone (`T` exactly `u32` or `i32` — a wait
    compares the whole 4-byte cell; anything else refuses by
-   name). `wait` parks while the cell still equals `expect`;
-   `true` means woken by a notify, `false` means the value
-   differed at entry — the caller rechecks its condition and
-   retries (the ABA discipline is the wrapper's loop, never the
-   user's memory). `notify_all` wakes every waiter on the cell.
+   name). `wait` parks while the cell still equals `expect`,
+   BOUNDED — the join protocol's own 50ms law (liveness never
+   depends on the engine's wake fidelity; a missed notify costs
+   one timeout cycle): `false` means the value differed at
+   entry, ALONE; a timeout returns as a wake — `true` only means
+   the wait ended, so the caller rechecks its condition and
+   retries either way (the ABA discipline is the wrapper's
+   loop, never the user's memory). `notify_all` wakes every
+   waiter on the cell.
    Both refuse outside the threads target with the atomic
    family's own named refusal.
 3. **`weak` is thread-affine**: a `weak[T]` view may be used only

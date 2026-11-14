@@ -3,9 +3,10 @@
 // HYBRID: a bounded cas spin (the uncontended acquire stays a
 // cas) that parks on the futex seat once contention holds —
 // `wait(expect)` on the contended word, woken by the holder's
-// `notify_all` (the engine's bounded wait timeout makes every
-// wake re-check its predicate, so a missed notify costs one
-// timeout cycle, never a hang). The scoped-closure API: the
+// `notify_all` (every wake re-checks its predicate; the wait is
+// BOUNDED — the join protocol's own 50ms law — so a missed
+// notify costs one timeout cycle, never a hang). The
+// scoped-closure API: the
 // guard's value flows INTO the fn and never leaves it; a named
 // fn with a `mut` param mutates through the convention (the
 // type erases it, the call applies it); a closure literal reads.

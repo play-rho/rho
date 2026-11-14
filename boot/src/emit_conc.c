@@ -392,7 +392,7 @@ void emit_intrinsic(Em *em, Node *n, int id) {
 // payload offset. The D19 guard: no atomic op emits on a
 // non-threads target — a named build-time refusal, never a probe.
 // E2 (docs/design/sync.md): the futex pair — forward (defined
-// below emit_atomic; the op-8/9 routing lands after the receiver)
+// below emit_atomic; the op-9/10 routing sits after the receiver)
 static void emit_atomic_futex(Em *em, Node *n, Sem *s, Ty *el, u32 p);
 
 void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
@@ -512,9 +512,12 @@ void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
 // E2 (docs/design/sync.md): the futex pair — a.wait(expect) and
 // a.notify_all() on the lock-word class. wait: memory.atomic.
 // wait32 (subop 0x01 — the misc family seats 0x00 notify / 0x01
-// wait32 / 0x02 wait64, pinned against wat2wasm) with a forever
-// timeout; the wasm status (0 woken, 1 value-differed) folds to
-// bool via eqz — the caller rechecks its condition on false.
+// wait32 / 0x02 wait64, pinned against wat2wasm) BOUNDED — the
+// join protocol's own 50ms law, so liveness never rides the
+// engine's wake fidelity; the wasm status (0 woken, 1
+// value-differed, 2 timed-out) folds to bool by ne 1 — false is
+// the entry mismatch ALONE, a timeout returns as a wake and the
+// caller's loop re-checks (the join's own shape).
 // notify: memory.atomic.notify (subop 0x00) with count -1 (every
 // waiter); the woken count drops. Both release the receiver's
 // read +1 (the intrinsic law above).
@@ -525,9 +528,10 @@ static void emit_atomic_futex(Em *em, Node *n, Sem *s, Ty *el, u32 p) {
         emit_store_local(em, ex, el);
         e(em, OP_LOCAL_GET, p);
         e(em, OP_LOCAL_GET, ex);
-        e(em, OP_I64_CONST, (u64)-1);   // timeout: forever
+        e(em, OP_I64_CONST, 50000000);  // timeout: the join's own 50ms
         atomic(em, 0x01, K_HDR_BYTES);
-        e(em, OP_I32_EQZ, 0);           // 0 (woken) -> true
+        e(em, OP_I32_CONST, 1);
+        e(em, OP_I32_NE, 0);            // false only on the entry mismatch
         e(em, OP_LOCAL_GET, p);
         e(em, OP_CALL, k_ids.release);
         return;

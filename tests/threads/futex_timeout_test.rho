@@ -1,0 +1,26 @@
+// spec: type-system §27-2 (E2's futex seat — the user wait's own
+// bound): a wait whose cell still holds `expect`, with NO notify
+// ever coming, must RETURN within the bound — the 50ms law
+// generalized from the join protocol (liveness never rides the
+// engine's wake fidelity; a missed notify costs one timeout
+// cycle). The timeout folds TRUE: false is the entry mismatch
+// alone (that half and the cross-thread wake ride
+// futex_seat_test). rc 1 if the wait hangs (the leg's own
+// timeout) or the fold lies — a regressed fold answers false.
+// concurrent: wasi
+// final: mismatch false
+// final: timeout w=true
+fn main() -> i32 {
+  let a = Atomic.new(7);
+  if a.wait(0) {
+    printf("BAD mismatch true\n");
+    return 1;
+  }
+  printf("mismatch false\n");
+  let w = a.wait(7);
+  printf("timeout w={}\n", w);
+  if !w {
+    return 1;
+  }
+  return 0;
+}
