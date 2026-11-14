@@ -125,7 +125,43 @@ language parity and the native targets named by its acceptance:
   synthetic dylib. OPEN in D2b: static linking, the linux rows
   (the pending linux box);
 - **D2c** — rho exports, runtime initialization, generated headers, and a
-  C consumer;
+  C consumer. CUT 1 LANDED (2026-11-14): the dylib artifact —
+  `--target=native-mac-dylib` over `--export` rows (the export trie written
+  round-trip against the D2b reader, the partitioned symbol table,
+  LC_ID_DYLIB; a C consumer's dlopen E2E — tests/ir/native117.rho). CUT 2
+  LANDED (2026-11-15): THE RUNTIME INITIALIZATION SEAT — the module head IS
+  the initializer on the dylib road: dyld runs it from
+  `__TEXT,__init_offsets` (the host toolchain's modern format — one u32,
+  TEXT-relative, section type 0x16; probe-pinned against a clang
+  constructor dylib) at load, BEFORE any export can resolve. The
+  initializer establishes the heap window (the shared
+  `mn_window_establish` emission — the exec stub's own sequence), parks
+  the base in a forced `__DATA` page's slot-0 cell (zeros in the file,
+  filled at load — inside the signature's hashed band), and runs the
+  pool copy + the gcell/walker fills; it restores the consumer's
+  x27/x30 pair whole (the AAPCS64 callee-saved law) and returns. Every
+  export's C symbol is a 24-byte THUNK (park x27/x30; adrp+ldr the cell
+  — a PRE-ZEROED pair the writer patches against the final vm seats,
+  the D2b stub law; bl the fn; restore; ret): the consumer's own x27
+  survives the call, and any THREAD may call (the base reload is
+  per-call, not per-load — the documented single-threaded allocator
+  notwithstanding, which stays the law until the native threads row).
+  SHUTDOWN is the process-exit law: the library's heap lives to
+  process exit; a consumer must not dlclose while any rho value
+  outlives the call (the ownership/teardown question is D2d's row).
+  Panics in a dylib export terminate the host process (the trap
+  seats' defined death); the backtrace handler deliberately does NOT
+  install from a library (re-seating the process's signal handlers
+  is D2d's panic-boundary row). E2E: exports that USE the runtime —
+  the allocator + walker tables (a Vec sum), the fmt builder + pool
+  (a formatted length), a pool literal (tests/ir/native118.rho +
+  native118_consumer.c; the smoke's mac leg, codesign clean, the
+  init_offsets u32 pinned against __text's own offset). The battery
+  pins the section, the cell page, and the exact patch words;
+  refusals by name for a missing cell seat or a thunk/export count
+  mismatch. The exec and extern roads rebuild byte-identical
+  (verified at the same output paths). OPEN in D2c: the generated
+  header, externs INSIDE the dylib, the linux rows;
 - **D2d** — callbacks, variadics, dynamic loading, ownership, and panic
   boundaries;
 - **D2e** — package/link metadata, binding generation, cross compilation,

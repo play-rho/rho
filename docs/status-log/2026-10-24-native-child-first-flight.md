@@ -46,6 +46,76 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 163 (2026-11-15): D2c CUT 2 — the dylib's runtime initialization (the init seat, the thunks, the ARM branch law)
+
+The session opened by seating session 162's residue: tests/out.txt
+re-recorded with the futex_timeout row (661/661, byte-compared
+against a fresh run; 840e2b8). Then D2c's registered next cut.
+
+D2C CUT 2 LANDED — THE RUNTIME INITIALIZATION SEAT. Cut 1's dylib
+exported leaf arithmetic only: nothing on the dylib road ever ran
+the entry stub's setup, so any export touching the allocator, the
+walker tables, or the literal pool would land on a dead x27. The
+cut's law: THE MODULE HEAD IS THE INITIALIZER — dyld runs it at
+load from `__TEXT,__init_offsets` (the host toolchain's MODERN
+format: one u32, __TEXT-relative, section type 0x16 — probe-pinned
+against a clang constructor dylib, `__attribute__((constructor))`
+observed firing inside dlopen before any symbol resolves; the
+classic __mod_init_func pointer form was retired before it was
+ever written). The initializer parks the heap window with the
+newly-factored mn_window_establish (the exec stub's own
+mmap+diag+align sequence cut to a shared pub fn in a bytes-neutral
+pure seam — both mac artifacts byte-identical at the same paths;
+f970298), stores the base into a FORCED __DATA page's slot-0 cell
+(zeros in the file, filled at load — inside the signature's hashed
+band), runs the pool copy + gcell/walker fills, then restores the
+consumer's x27/x30 pair whole (the AAPCS64 callee-saved law — a
+library never leaks its window register into the host) and
+returns. The library deliberately does NOT install signal
+handlers (D2d's panic-boundary row; a panic in an export is the
+trap seats' defined death). SHUTDOWN is the process-exit law: the
+library's heap lives to exit, and a consumer holding rho values
+must not dlclose (D2d's ownership row).
+
+EVERY EXPORT'S C SYMBOL IS A THUNK — 24 bytes appended to the
+module image (4-ALIGNED: the first flight appended mid-word and
+the consumer SIGBUS'd ON THE THUNK'S OWN STP): park x27/x30,
+adrp+ldr the cell (a PRE-ZEROED pair the writer patches against
+the final vm seats — the D2b stub law; the markers ride the syms
+channel as dylib_cell_store/dylib_thunk_<fn> rows, the
+ffi_stub_<sym> law's own shape), bl the fn, restore, ret. The
+consumer's own x27 survives the call, and any THREAD may enter
+(per-call reload — the documented single-threaded allocator
+notwithstanding, E2-native's row).
+
+FLIGHT FINDS, healed in the landing: (1) THE ARM BRANCH LAW — a
+bl's target is its OWN pc + imm26*4, NO +4 (the x86 rel32 habit
+computed every thunk's displacement one word early; the exports
+called main's `ret` and answered as silent IDENTITY fns —
+root-caused under lldb with the system assembler as the referee:
+`bl .-976` assembles to the exact observed word). (2) The
+LC_CODE_SIGNATURE datasize's __DATA-page subtraction now guards
+the dylib road (the first cut-2 build declared a wrapped NEGATIVE
+datasize — objdump refused the file whole, codesign confirmed
+after the heal). (3) The signature/refusal ORDER: the marker
+enforcement seats AFTER the export resolution, so the user's own
+unknown/ambiguous refusals fire before the internal-contract
+ones (the battery's synthetic refusal cases caught it).
+
+E2E: tests/ir/native118.rho + native118_consumer.c — exports
+that USE the runtime (a Vec build+sum = 10000, a formatted
+length = 8, a pool literal = 12) through a clang-compiled
+consumer, codesign clean; the smoke's new mac leg also pins the
+init_offsets u32 against __text's own offset live. Cut 1's
+add/scale consumer still green THROUGH THE THUNKS. battery_macho
+36/36: cut 1's row re-seated on the marker contract (the
+partitioned counts grew — locals 4, extdefs 2), cut 2's row pins
+the section (flags 0x16, align 2^2, size 4), the cell page, and
+the EXACT patched adrp words (x10 the store, x27 the reloads),
+with both internal refusals by name. The exec and extern roads
+rebuilt byte-identical at the same output paths throughout; the
+suites 661/661.
+
 ### Session 161 (2026-11-14): D2c CUT 1 — the dylib artifact, the D2b coverage repayment, and the docs repayment
 
 D2C CUT 1 LANDED (00720ef): --target=native-mac-dylib compiles a

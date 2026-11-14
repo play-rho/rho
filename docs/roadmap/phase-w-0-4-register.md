@@ -777,6 +777,59 @@ hold.
       reachability BFS pruned uncalled exports to nothing. OPEN
       in D2c: runtime init/shutdown, the generated header,
       externs INSIDE the dylib, the linux rows.]
+      [D2c CUT 2 LANDED (2026-11-15, session 163) — THE RUNTIME
+      INITIALIZATION SEAT: the module head IS the initializer on
+      the dylib road, run by dyld at load from
+      `__TEXT,__init_offsets` (the host toolchain's MODERN
+      initializer format — one u32, __TEXT-relative, section type
+      0x16, probe-pinned against a clang constructor dylib and
+      verified live; the classic __mod_init_func pointer form is
+      retired before it was ever written) BEFORE any export can
+      resolve. The initializer: the shared mn_window_establish
+      emission (the exec stub's own mmap+diag+align sequence,
+      factored to its own pub fn in a bytes-neutral pure seam —
+      both mac artifacts rebuilt byte-identical at the same
+      paths), the base parked in a FORCED __DATA page's slot-0
+      cell (zeros in the file, inside the signature's hashed
+      band — the writer's datasize/LINKEDIT math rides the page),
+      then the pool copy + gcell/walker fills; it restores the
+      consumer's x27/x30 pair whole (the AAPCS64 callee-saved
+      law) and returns — the library never touches the process's
+      signal handlers (the panic handler + the no-panic-across-C
+      boundary are D2d's rows; a panic in an export is the trap
+      seats' defined death). EVERY EXPORT'S C SYMBOL IS A THUNK —
+      24 bytes appended to the module image, 4-aligned (arm64's
+      own grid; the first flight appended mid-word and the
+      consumer SIGBUS'd ON THE STP): park x27/x30, adrp+ldr the
+      cell (a PRE-ZEROED pair the writer patches against the
+      final vm seats — the D2b stub law, the markers riding the
+      syms channel as dylib_cell_store/dylib_thunk_<fn> rows),
+      bl the fn, restore, ret — the consumer's own x27 survives
+      the call and any THREAD may enter (per-call reload; the
+      single-threaded allocator stays the law until E2-native).
+      FLIGHT FINDS, healed in the landing: the ARM BRANCH LAW —
+      a bl's target is its OWN pc + imm26*4, no +4 (the x86
+      rel32 habit landed every export 4 bytes early: main's
+      ret, a silent IDENTITY call — root-caused under lldb with
+      the assembler as the referee); the LC_CODE_SIGNATURE
+      datasize's page subtraction now guards the dylib road too
+      (the first build declared a wrapped negative datasize and
+      objdump refused the file whole). SHUTDOWN is the
+      process-exit law (the library's heap lives to exit; a
+      consumer holding rho values must not dlclose — D2d's
+      ownership row). E2E: exports that USE the runtime — a Vec
+      build+sum (allocator + walkers), a formatted length (the
+      fmt builder + pool), a pool literal — through a
+      clang-compiled consumer, codesign clean, the init_offsets
+      u32 pinned against __text's own offset in the smoke's new
+      mac leg (tests/ir/native118.rho + native118_consumer.c);
+      cut 1's add/scale consumer still green THROUGH THE THUNKS.
+      battery_macho 36/36 (cut 1's row re-seated on the marker
+      contract — the partitioned counts grew; cut 2's row pins
+      the section, the cell page, and the EXACT patch words,
+      with both internal refusals by name). OPEN in D2c: the
+      generated header, externs INSIDE the dylib, the linux
+      rows.]
 
 ## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
 

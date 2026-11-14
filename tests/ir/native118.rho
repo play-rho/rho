@@ -1,0 +1,42 @@
+// native118.rho — D2c CUT 2's E2E witness (the RUNTIME INIT seat):
+// exports that USE the runtime — the allocator, the walker tables,
+// the literal pool — not leaf arithmetic alone. dyld runs the
+// module head from __TEXT,__init_offsets at load (the window mmap,
+// the base cell store, the pool copy); every export's thunk then
+// reloads x27 from the cell per call. Without the initializer the
+// first alloc would write through a dead x27; without the pool
+// copy the format literal would read zeros. The smoke's mac leg
+// builds this file with --target=native-mac-dylib over all three
+// exports and a clang-compiled consumer asserts the values.
+// expect: the native FFI lane
+use std.collections.Vec;
+
+pub fn rho_heap_sum(n: i64) -> i64 {
+  let mut v: Vec[i64] = Vec.default();
+  let mut i: i64 = 0;
+  while i < n {
+    v.push(2 * i + 1);
+    i = i + 1;
+  }
+  let mut s: i64 = 0;
+  let mut j: i64 = 0;
+  while j < n {
+    s = s + v.get(j as usize).get();
+    j = j + 1;
+  }
+  return s;
+}
+
+pub fn rho_fmt_len(x: i64) -> i64 {
+  let s = format("n={}", x);
+  return len(s) as i64;
+}
+
+pub fn rho_lit_len() -> i64 {
+  let s = "hello, dylib";
+  return len(s) as i64;
+}
+
+fn main() -> i32 {
+  return 0;
+}

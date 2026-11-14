@@ -571,7 +571,10 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
               return Result.Err("native: the fragment-direct road requires the isel fork (the sequential fallback would isel stubs — refuse)");
             }
             seq_fb = true;
-            isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, mut syms2)
+            // dlinit 0 — the fork road is the executable's alone; a
+            // dylib-carrying build rides the sequential road (the
+            // D2b cut-3 law, still standing under D2c cut 2)
+            isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, 0, mut syms2)
           } else {
             Result.Err(e2)
           }
@@ -581,7 +584,8 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
         },
       }
     } else {
-      isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, mut syms2)
+      // dlinit 0 — this seat is the executable's isel (above)
+      isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, 0, mut syms2)
     };
     match isel_res {
       Result.Err(e) => {

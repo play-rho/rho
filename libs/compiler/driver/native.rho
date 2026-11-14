@@ -107,6 +107,15 @@ use synth_pool.native_synth_fntramps;
 use synth_walk.native_synth_hashsteps;
 use synth_walk.native_synth_walkers;
 use synth.rt_has;
+// D2c cut 2: one little-endian u32 into a byte band (the thunk
+// band's builder — the fixed words pinned against the assembler,
+// the bl the one computed seat)
+fn push_w32(mut b: Vec[u8], w: i64) {
+  b.push((w & 255) as u8);
+  b.push((w >> 8 & 255) as u8);
+  b.push((w >> 16 & 255) as u8);
+  b.push((w >> 24 & 255) as u8);
+}
 pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
   return build_native_os(path, arch, 0);
 }
@@ -1374,9 +1383,9 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 // N1.d2 CUT 3: the debug twin's seat (the mac lane)
                 let mut lines2: Vec[FnLines] = Vec.default();
                 let ires2 = if dbg {
-                  isel_module_rt_mac_g_arm64_sd(ordered, rt, wslots, 0, pool, gcells, gseed, mut syms2, fm, mut lines2)
+                  isel_module_rt_mac_g_arm64_sd(ordered, rt, wslots, 0, pool, gcells, gseed, if dylib_exports.len() > 0 { 1 } else { 0 }, mut syms2, fm, mut lines2)
                 } else {
-                  isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, mut syms2)
+                  isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, if dylib_exports.len() > 0 { 1 } else { 0 }, mut syms2)
                 };
                 match ires2 {
                   Result.Err(e) => {
@@ -1395,14 +1404,110 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                         }
                       }
                     };
-                    // D2c cut 1: the DYLIB road — no entry stub
-                    // (no LC_MAIN, no _start): the module's own
-                    // bytes + the export trie straight to the
-                    // writer; the exported fns are the consumers'
-                    // seats
+                    // D2c: the DYLIB road — no entry stub (no
+                    // LC_MAIN, no _start): the module's own head is
+                    // the INITIALIZER (dlinit above; the writer
+                    // points __TEXT,__init_offsets at it) and every
+                    // export's C symbol is a THUNK: park the
+                    // consumer's x27/x30, reload the window base
+                    // from __DATA's cell (per call — any thread may
+                    // enter), bl the fn, restore, ret. The consumer
+                    // owns x27 by the AAPCS64 callee-saved law and
+                    // gets it back whole; the rho tree underneath
+                    // sees its own base regardless of the caller
                     if dylib_exports.len() > 0 {
+                      // resolve each export against the SYMS (the
+                      // writer's own predicate — the same refusals;
+                      // the thunk's bl and the C-visible re-point
+                      // both read this one pass)
+                      let mut trow: Vec[i64] = Vec.default();
+                      {
+                        let mut xi2: usize = 0;
+                        while xi2 < dylib_exports.len() {
+                          let want = dylib_exports.get(xi2).get();
+                          let mut hit: i64 = 0 - 1;
+                          let mut hits: i64 = 0;
+                          let mut si5: usize = 0;
+                          while si5 < syms2.len() {
+                            if export_matches(syms2.get(si5).get().name, want) {
+                              hit = si5 as i64;
+                              hits = hits + 1;
+                            }
+                            si5 = si5 + 1;
+                          }
+                          if hits == 0 {
+                            return Result.Err("native: --export " + want + " names no module fn (the dylib exports module fns alone)");
+                          }
+                          if hits > 1 {
+                            return Result.Err("native: --export " + want + " matches more than one module fn (the name is ambiguous)");
+                          }
+                          trow.push(hit);
+                          xi2 = xi2 + 1;
+                        }
+                      };
+                      // the band: 24 bytes per export (six words:
+                      // stp, adrp, ldr, bl, ldp, ret), appended to
+                      // the module image (inside __text — the fns'
+                      // own offsets never move). THE ALIGN LAW:
+                      // arm64 instructions sit on 4-byte grid —
+                      // the module's tail (the symtab/pool blobs)
+                      // can end mid-word, so the band's base
+                      // aligns UP with zero pad (never executed).
+                      // The adrp rides PRE-ZEROED (the D2b stub
+                      // law) — the writer patches the page delta
+                      // against __DATA's cell; every other word is
+                      // a fixed constant pinned against the system
+                      // assembler
+                      let base: i64 = (len(code0) as i64 + 3) / 4 * 4;
+                      let mut band: Vec[u8] = Vec.default();
+                      {
+                        let mut bi: usize = 0;
+                        while bi < trow.len() {
+                          let t0: i64 = base + 24 * bi as i64;
+                          let fn_off: i64 = syms2.get(trow.get(bi).get() as usize).get().off as i64;
+                          // THE ARM BRANCH LAW: target = the bl's OWN
+                          // pc + imm26*4 — no +4 (x86 rel32's next-instr
+                          // base does not ride here; the first flight's
+                          // (t0+16) landed every export 4 bytes early —
+                          // main's ret, an identity call)
+                          let disp: i64 = fn_off - (t0 + 12);
+                          push_w32(mut band, 2847898619); // stp x27, x30, [sp, #-16]!
+                          push_w32(mut band, 2415919131); // adrp x27, +0 (the writer's patch seat)
+                          push_w32(mut band, 4181721979); // ldr x27, [x27]
+                          push_w32(mut band, 2483027968 | (disp >> 2 & 67108863)); // bl fn
+                          push_w32(mut band, 2831252475); // ldp x27, x30, [sp], #16
+                          push_w32(mut band, 3596551104); // ret
+                          bi = bi + 1;
+                        }
+                      };
+                      let mut code1 = make([]u8, base as usize + band.len() as usize);
+                      {
+                        let mut ci2: usize = 0;
+                        while ci2 < len(code0) {
+                          code1[ci2] = code0[ci2];
+                          ci2 = ci2 + 1;
+                        }
+                        let mut bi2: usize = 0;
+                        while bi2 < band.len() {
+                          code1[base as usize + bi2] = band.items()[bi2];
+                          bi2 = bi2 + 1;
+                        }
+                      };
+                      // the exported rows RE-POINT at their thunks
+                      // (the C symbol's address), and one marker row
+                      // per thunk rides the syms — the writer's
+                      // adrp-patch seat (the ffi_stub_<sym> law)
+                      {
+                        let mut bi3: usize = 0;
+                        while bi3 < trow.len() {
+                          let t0b: i64 = base + 24 * bi3 as i64;
+                          syms2.get(trow.get(bi3).get() as usize).get().off = t0b as i32;
+                          syms2.push(NativeSym { off: (t0b + 4) as i32, name: "dylib_thunk_" + dylib_exports.get(bi3).get() });
+                          bi3 = bi3 + 1;
+                        }
+                      };
                       let mut dys3: Vec[DylibRow] = Vec.default();
-                      match macho_dylib_w(code0, syms2, empty_dwarf(), dys3, true, install_name, dylib_exports) {
+                      match macho_dylib_w(code1, syms2, empty_dwarf(), dys3, true, install_name, dylib_exports) {
                         Result.Err(edl2) => {
                           // the writer's errors already carry
                           // their own "macho: " seat — no doubled

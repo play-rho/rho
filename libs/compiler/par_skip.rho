@@ -1128,7 +1128,7 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
   let e0: Vec[u8] = Vec.default();
   let frag0 = e0.items();
   let mut a = Asm.new();
-  match isel_par_head_arm64(ordered, rt, wslots, 1, pool, gcells) {
+  match isel_par_head_arm64(ordered, rt, wslots, 1, pool, gcells, 0) {
     Result.Err(eh) => {
       return Result.Err(eh);
     },

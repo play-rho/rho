@@ -1121,6 +1121,36 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$xmsg" | grep -q "does not import" \
         || fail "mac117 extern refusal name: ($xmsg)"
     say "leg 4 ok: the dylib artifact refuses by name (no rows, unknown export, extern-carrying module)"
+    # D2c cut 2: the RUNTIME INIT seat — exports that USE the
+    # runtime (the allocator, the walker tables, the literal pool),
+    # not leaf arithmetic: dyld runs the module head from
+    # __TEXT,__init_offsets at load (the window mmap, the base cell
+    # store, the pool copy) and every export's thunk reloads x27
+    # from the cell per call; a clang-compiled consumer asserts
+    # the exact values (the Vec sum 10000, the fmt row 8, the
+    # literal row 12)
+    cp tests/ir/native118.rho "$TMP/mac118.rho"
+    cap 120 ./build/rho-self build "$TMP/mac118.rho" --target=native-mac-dylib \
+        --export=rho_heap_sum --export=rho_fmt_len --export=rho_lit_len \
+        >"$TMP/mac118.log" 2>&1 \
+        || fail "rho-self native-mac-dylib runtime build: $(tail -1 "$TMP/mac118.log")"
+    [ -s "$TMP/mac118.dylib" ] || fail "no runtime dylib artifact"
+    clang -arch arm64 -o "$TMP/mac118_consumer" tests/ir/native118_consumer.c \
+        || fail "the runtime dylib consumer compile"
+    rout=$(cap 20 "$TMP/mac118_consumer" "$TMP/mac118.dylib" 2>/dev/null)
+    rrc=$(cap 20 "$TMP/mac118_consumer" "$TMP/mac118.dylib" >/dev/null 2>&1; echo $?)
+    [ "$rrc" = 0 ] || fail "mac118 consumer: expected rc=0, got '$rrc'"
+    printf '%s\n' "$rout" | grep -q '^runtime ok$' \
+        || fail "mac118 consumer stdout: ($rout)"
+    codesign --verify "$TMP/mac118.dylib" 2>/dev/null \
+        || fail "mac118 dylib codesign"
+    # the initializer's own seat: __init_offsets names the head (the
+    # u32 = text_off, __TEXT-relative — the probe-pinned host format)
+    ioff=$(otool -l "$TMP/mac118.dylib" | grep -A9 "__init_offsets" | awk '$1=="offset"{print $2; exit}')
+    ival=$(od -An -tu4 -j "$ioff" -N 4 "$TMP/mac118.dylib" | tr -d ' ')
+    toff=$(otool -l "$TMP/mac118.dylib" | grep -A4 "sectname __text" | awk '$1=="offset"{print $2; exit}')
+    [ "$ival" = "$toff" ] || fail "mac118 init_offsets: u32 $ival != text off $toff"
+    say "leg 4 ok: the dylib's runtime init runs at load (the window, the cell, the pool; sum/fmt/literal green)"
     # N1.1c: the printer lane — whole-string printf/eprintf over the
     # PC-relative pool (the ADR in mac.print makes the pointer)
     cp tests/ir/native49.rho "$TMP/mac49.rho"

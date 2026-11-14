@@ -2291,11 +2291,18 @@ test "macho: D2c cut 1 — the export-trie writer is the D2b reader's inverse" {
 }
 test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partitioned table, the refusals)" {
   // module-qualified sym names exactly as the mac isel emits
-  // them; the exports deliberately UNSORTED to pin the sort law
+  // them; the exports deliberately UNSORTED to pin the sort law.
+  // CUT 2's contract rides along: the init seat's marker rows
+  // (the cell store + one thunk row per export — the ffi_stub
+  // law's channel); their offs name PRE-ZEROED adrp words inside
+  // the demo bytes (never executed, never byte-pinned here)
   let mut syms: Vec[NativeSym] = Vec.default();
   syms.push(NativeSym { off: 0, name: "zz117.rho_add" });
   syms.push(NativeSym { off: 8, name: "zz117.rho_scale" });
   syms.push(NativeSym { off: 16, name: "zz117.main" });
+  syms.push(NativeSym { off: 4, name: "dylib_cell_store" });
+  syms.push(NativeSym { off: 8, name: "dylib_thunk_rho_add" });
+  syms.push(NativeSym { off: 12, name: "dylib_thunk_rho_scale" });
   let mut exps: Vec[string] = Vec.default();
   exps.push("rho_scale");
   exps.push("rho_add");
@@ -2401,26 +2408,29 @@ test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partit
       assert(r2.exports.get(1).get() == "rho_scale");
     },
   }
-  // the partitioned table: one local (main), two extdefs, no
-  // undefineds — the slices ld counts
+  // the partitioned table: four locals (main + the three marker
+  // rows), two extdefs, no undefineds — the slices ld counts
   let nl = img[dys_off + 12] as i32 | img[dys_off + 13] as i32 << 8;
   let iext = img[dys_off + 16] as i32 | img[dys_off + 17] as i32 << 8;
   let nextd = img[dys_off + 20] as i32 | img[dys_off + 21] as i32 << 8;
   let iund = img[dys_off + 24] as i32 | img[dys_off + 25] as i32 << 8;
   let nund = img[dys_off + 28] as i32 | img[dys_off + 29] as i32 << 8;
-  assert(nl == 1);
-  assert(iext == 1);
+  assert(nl == 4);
+  assert(iext == 4);
   assert(nextd == 2);
-  assert(iund == 3);
+  assert(iund == 6);
   assert(nund == 0);
   // the nlist rows themselves: locals first (N_SECT 14), then
   // the extdefs (N_SECT|N_EXT 15)
   let symoff = img[sym_off + 8] as i64 | img[sym_off + 9] as i64 << 8 | img[sym_off + 10] as i64 << 16 | img[sym_off + 11] as i64 << 24;
   let nsyms2 = img[sym_off + 12] as i32 | img[sym_off + 13] as i32 << 8;
-  assert(nsyms2 == 3);
+  assert(nsyms2 == 6);
   assert(img[symoff as usize + 4] == 14);
-  assert(img[(symoff + 16) as usize + 4] == 15);
-  assert(img[(symoff + 32) as usize + 4] == 15);
+  assert(img[(symoff + 16) as usize + 4] == 14);
+  assert(img[(symoff + 32) as usize + 4] == 14);
+  assert(img[(symoff + 48) as usize + 4] == 14);
+  assert(img[(symoff + 64) as usize + 4] == 15);
+  assert(img[(symoff + 80) as usize + 4] == 15);
   // the sort law: flag order must not move a byte
   let mut exps_r: Vec[string] = Vec.default();
   exps_r.push("rho_add");
@@ -2494,6 +2504,145 @@ test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partit
     Result.Ok(img3) => {
       let ftype3 = img3[12] as i32 | img3[13] as i32 << 8;
       assert(ftype3 == 2);
+    },
+  }
+}
+
+test "macho: D2c cut 2 — the runtime init seat (__init_offsets, the __DATA cell page, the adrp patches, the refusals)" {
+  // the same synthetic shape as cut 1's row (the demo bytes as
+  // the module image, the marker rows naming PRE-ZEROED adrp
+  // words inside it); the writer's own three additions are pinned
+  // whole: the __TEXT,__init_offsets section (the host toolchain's
+  // modern initializer format — one u32, TEXT-relative, type
+  // 0x16), the forced __DATA page (slot 0 = the base cell, zeros
+  // in the file — the initializer's store fills it at load), and
+  // the page-delta patches at every marker's adrp
+  let mut syms: Vec[NativeSym] = Vec.default();
+  syms.push(NativeSym { off: 0, name: "zz118.rho_one" });
+  syms.push(NativeSym { off: 8, name: "zz118.rho_two" });
+  syms.push(NativeSym { off: 4, name: "dylib_cell_store" });
+  syms.push(NativeSym { off: 8, name: "dylib_thunk_rho_one" });
+  syms.push(NativeSym { off: 12, name: "dylib_thunk_rho_two" });
+  let mut exps: Vec[string] = Vec.default();
+  exps.push("rho_one");
+  exps.push("rho_two");
+  let img = match macho_dylib_w(demo_exit_mac_arm64(), syms, empty_dwarf(), Vec.default(), true, "libzz118.dylib", exps) {
+    Result.Err(e) => {
+      printf("dylib_w118: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(b) => {
+      b
+    },
+  };
+  // the command walk: __TEXT carries TWO sections now, __DATA is
+  // present with the page-sized file extent, and both seats'
+  // fields read back exact
+  let ncmds = img[16] as i32 | img[17] as i32 << 8;
+  let mut off: usize = 32;
+  let mut i: usize = 0;
+  let mut text_seg: usize = 0;
+  let mut data_seg: usize = 0;
+  while i < ncmds as usize {
+    let c = img[off] as i32 | img[off + 1] as i32 << 8 | img[off + 2] as i32 << 16 | img[off + 3] as i32 << 24;
+    let sz = img[off + 4] as i32 | img[off + 5] as i32 << 8;
+    if c == 25 {
+      if img[off + 8] == 95 && img[off + 9] == 95 && img[off + 10] == 84 && img[off + 11] == 69 && img[off + 12] == 88 && img[off + 13] == 84 {
+        text_seg = off;
+      }
+      if img[off + 8] == 95 && img[off + 9] == 95 && img[off + 10] == 68 && img[off + 11] == 65 && img[off + 12] == 84 && img[off + 13] == 65 {
+        data_seg = off;
+      }
+    }
+    off = off + sz as usize;
+    i = i + 1;
+  }
+  assert(text_seg > 0);
+  assert(data_seg > 0);
+  // __TEXT: two sections — __text then __init_offsets
+  let nsects = img[text_seg + 64] as i32 | img[text_seg + 65] as i32 << 8;
+  assert(nsects == 2);
+  let init_sect = text_seg + 72 + 80;
+  // the name: "__init_offsets" — TWO leading underscores (the
+  // Mach-O section-name convention), 14 chars
+  assert(img[init_sect] == 95 && img[init_sect + 1] == 95 && img[init_sect + 2] == 105 && img[init_sect + 3] == 110 && img[init_sect + 4] == 105 && img[init_sect + 5] == 116 && img[init_sect + 6] == 95);
+  assert(img[init_sect + 7] == 111 && img[init_sect + 8] == 102 && img[init_sect + 9] == 102 && img[init_sect + 10] == 115 && img[init_sect + 11] == 101 && img[init_sect + 12] == 116 && img[init_sect + 13] == 115);
+  let isz = img[init_sect + 40] as i64 | img[init_sect + 41] as i64 << 8 | img[init_sect + 42] as i64 << 16 | img[init_sect + 43] as i64 << 24;
+  assert(isz == 4);
+  let ialign = img[init_sect + 52] as i32 | img[init_sect + 53] as i32 << 8;
+  assert(ialign == 2);
+  let iflags = img[init_sect + 64] as i32 | img[init_sect + 65] as i32 << 8 | img[init_sect + 66] as i32 << 16 | img[init_sect + 67] as i32 << 24;
+  assert(iflags == 22);
+  // the u32 = the init head's TEXT-relative offset (the module's
+  // first byte — the head IS the initializer on the dylib road)
+  let ioff = img[init_sect + 48] as usize | img[init_sect + 49] as usize << 8 | img[init_sect + 50] as usize << 16 | img[init_sect + 51] as usize << 24;
+  let toff = img[text_seg + 72 + 48] as i64 | img[text_seg + 72 + 49] as i64 << 8 | img[text_seg + 72 + 50] as i64 << 16 | img[text_seg + 72 + 51] as i64 << 24;
+  let iu32 = img[ioff] as i64 | img[ioff + 1] as i64 << 8 | img[ioff + 2] as i64 << 16 | img[ioff + 3] as i64 << 24;
+  assert(iu32 == toff);
+  // __DATA: page-sized, no sections — the cell page (slot 0 the
+  // base cell, zeros in the file)
+  let dfileoff = img[data_seg + 40] as i64 | img[data_seg + 41] as i64 << 8 | img[data_seg + 42] as i64 << 16 | img[data_seg + 43] as i64 << 24;
+  let dfilesize = img[data_seg + 48] as i64 | img[data_seg + 49] as i64 << 8 | img[data_seg + 50] as i64 << 16 | img[data_seg + 51] as i64 << 24;
+  assert(dfilesize == MACHO_PAGE);
+  assert(img[dfileoff as usize] == 0);
+  // the patches: each marker's adrp word now names the __DATA
+  // page (the lo12 is 0 by construction — the cell is the page's
+  // slot 0); the register differs by seat (x10 the store, x27
+  // the reloads). TEXT_BASE cancels — file coordinates alone
+  {
+    let mut psi: usize = 0;
+    let mut offs5 = make([]i64, 3);
+    offs5[0] = 4;
+    offs5[1] = 8;
+    offs5[2] = 12;
+    while psi < 3 {
+      let so = offs5[psi];
+      let at = (toff + so) as usize;
+      let w = img[at] as i64 | img[at + 1] as i64 << 8 | img[at + 2] as i64 << 16 | img[at + 3] as i64 << 24;
+      let pdisp = (dfileoff & -4096) - ((toff + so) & -4096) >> 12;
+      let wbase2: i64 = if psi == 0 {
+        2415919114
+      } else {
+        2415919131
+      };
+      let want = wbase2 | (pdisp & 3) << 29 | (pdisp >> 2 & 524287) << 5;
+      assert(w == want);
+      psi = psi + 1;
+    }
+  };
+  // the refusals, by name: no cell marker, and a thunk count
+  // that disagrees with the exports (internal-contract errors —
+  // the artifact's own roads always carry both)
+  let mut no_cell: Vec[NativeSym] = Vec.default();
+  no_cell.push(NativeSym { off: 0, name: "zz118.rho_one" });
+  no_cell.push(NativeSym { off: 8, name: "dylib_thunk_rho_one" });
+  let mut e1x: Vec[string] = Vec.default();
+  e1x.push("rho_one");
+  match macho_dylib_w(demo_exit_mac_arm64(), no_cell, empty_dwarf(), Vec.default(), true, "x.dylib", e1x) {
+    Result.Err(r1) => {
+      assert(text.contains(r1, "needs the init head's cell seat"));
+    },
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+  }
+  let mut one_thunk: Vec[NativeSym] = Vec.default();
+  one_thunk.push(NativeSym { off: 0, name: "zz118.rho_one" });
+  one_thunk.push(NativeSym { off: 0, name: "zz118.rho_two" });
+  one_thunk.push(NativeSym { off: 4, name: "dylib_cell_store" });
+  one_thunk.push(NativeSym { off: 8, name: "dylib_thunk_rho_one" });
+  let mut e2x: Vec[string] = Vec.default();
+  e2x.push("rho_one");
+  e2x.push("rho_two");
+  match macho_dylib_w(demo_exit_mac_arm64(), one_thunk, empty_dwarf(), Vec.default(), true, "x.dylib", e2x) {
+    Result.Err(r2) => {
+      assert(text.contains(r2, "thunk rows must pair"));
+    },
+    Result.Ok(_) => {
+      assert(false);
+      return;
     },
   }
 }

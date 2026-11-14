@@ -944,11 +944,11 @@ pub fn isel_module_rt_wpg_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
 }
 // N1.d1: the syms twins (the driver's seat on both arm64 lanes)
 pub fn isel_module_rt_wpg_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed, mut syms);
+  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed, 0, mut syms);
 }
 // N1.d2 CUT 3: the debug twin (the linux arm64 lane's seat)
 pub fn isel_module_rt_wpg_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed, mut syms, marks, mut lines);
+  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed, 0, mut syms, marks, mut lines);
 }
 // N1.1b: the darwin lane — the same instruction selection (the
 // ISA is OS-uniform), only the rt table's syscall bytes differ;
@@ -957,12 +957,14 @@ pub fn isel_module_rt_wpg_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
 pub fn isel_module_rt_mac_g_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed);
 }
-pub fn isel_module_rt_mac_g_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed, mut syms);
+pub fn isel_module_rt_mac_g_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed, dlinit, mut syms);
 }
-// N1.d2 CUT 3: the debug twin (the darwin arm64 lane's seat)
-pub fn isel_module_rt_mac_g_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed, mut syms, marks, mut lines);
+// N1.d2 CUT 3: the debug twin (the darwin arm64 lane's seat; the
+// dylib road rides the plain arm — dbg false — its dlinit seats
+// through for the symmetric law anyway)
+pub fn isel_module_rt_mac_g_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed, dlinit, mut syms, marks, mut lines);
 }
 pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8) -> Result[[]u8, string] {
   let none: Vec[GCell] = Vec.default();
@@ -972,21 +974,21 @@ pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
 }
 pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   let mut dead: Vec[NativeSym] = Vec.default();
-  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, mac, vpool, gcells, gseed, mut dead);
+  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, mac, vpool, gcells, gseed, 0, mut dead);
 }
 // N1.d1: the syms-carrying twin — the driver's seat (the symbol
 // list feeds the container writers: macho's LC_SYMTAB, elf's
 // .symtab; the offsets are module-buffer coordinates, the entry
 // stub's tail offset rides the driver's side)
-pub fn isel_module_rt_wpx_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
+pub fn isel_module_rt_wpx_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
   let nomarks: Vec[FnMarks] = Vec.default();
   let mut nolines: Vec[FnLines] = Vec.default();
-  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, mac, vpool, gcells, gseed, mut syms, nomarks, mut nolines);
+  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, mac, vpool, gcells, gseed, dlinit, mut syms, nomarks, mut nolines);
 }
 // N1.d2 CUT 3: the debug twin — the same law as the amd64 arm
 // (marks in name-keyed, the joined notes out; an EMPTY marks vec
 // is the plain road whole)
-pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
+pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
   // N1.1d: the mac lane rides the lane-0 widening FIRST (after
   // every driver rewrite — the SlotGets the rewrites emit are the
   // pass's own input); the linux lane's bytes stay untouched
@@ -1021,12 +1023,18 @@ pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       i = i + 1;
     }
   };
-  match isel_par_head_arm64(funcs, rt, walkers, mac, vpool, gcells) {
+  match isel_par_head_arm64(funcs, rt, walkers, mac, vpool, gcells, dlinit) {
     Result.Err(eh) => {
       return Result.Err(eh);
     },
     Result.Ok(ah) => {
+      // D2c CUT 2: the dylib road's patch anchor rides the syms
+      // (the ffi_stub_<sym> law's own channel) — one marker row at
+      // the head's PRE-ZEROED adrp, the writer's cell patch seat
       let mut a = ah;
+      if dlinit == 1 {
+        syms.push(NativeSym { off: a.label_offset("dylib_cell_store").get(), name: "dylib_cell_store" });
+      }
       let mut fnames: Vec[string] = Vec.default();
       for f in funcs.items() {
         fnames.push(f.name);
@@ -1079,8 +1087,29 @@ pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
 // the entry branch to the first fn. EXTRACTED VERBATIM from
 // isel_module_rt_wpx_arm64 (the pure-seam law: bytes-neutral,
 // pinned by the artifact diff).
-pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], mac: i32, vpool: []u8, gcells: Vec[GCell]) -> Result[Asm, string] {
+pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], mac: i32, vpool: []u8, gcells: Vec[GCell], dlinit: i32) -> Result[Asm, string] {
   let mut a = Asm.new();
+  // D2c CUT 2 — THE DYLIB INIT HEAD: on the dylib road the head IS
+  // the runtime initializer (dyld runs it from __TEXT,__init_offsets
+  // at load, before any export can be called — the C-native law, no
+  // consumer cooperation). The prologue stands the window up (the
+  // shared mn_window_establish — the stub's own sequence) and parks
+  // the base in __DATA's cell: every export's thunk reloads x27
+  // from that cell per call, so the initializer may restore the
+  // consumer's own x27 (a callee-saved register the ABI promised
+  // it) and any THREAD may call the exports. The str rides a
+  // PRE-ZEROED adrp (the D2b stub law): the writer alone owns both
+  // final seats and patches the page delta at text-off; the cell is
+  // __DATA's page base, so the store's lo12 is 0 by construction
+  if dlinit == 1 {
+    // stp x27, x30, [sp, #-16]! — the park (the return restores
+    // the consumer's pair whole; pinned against the assembler)
+    a.emit32le(2847898619 as u32);
+    mn_window_establish(mut a, "dl_winfail");
+    a.label("dylib_cell_store");
+    a.emit32le(2415919114 as u32); // adrp x10, +0 (the writer's patch seat)
+    a.emit32le(4177527131 as u32); // str x27, [x10]
+  }
   // THE NATIVE ENV SEAT's ELF capture (the arm64 twin — the
   // stack block's shape is ISA-independent; LINUX ONLY, this
   // head serves both lanes and the darwin lane keeps its own
@@ -1132,7 +1161,11 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
   // seat law (mac's page grid vs linux's CODE_OFF debt).
   // THE X30 PARK: the head's BLs would eat the stub's return
   // site (the entry fn's RET is the process exit!) — the pair
-  // parks/restores x30 around the whole install
+  // parks/restores x30 around the whole install. The dylib road
+  // SKIPS the install whole (dlinit: a library never re-seats the
+  // process's signal handlers — D2d's panic boundary owns that
+  // row; the head there makes no BLs, its x30 is the park's own)
+  if dlinit == 0 {
   mn_str_x30_pre(mut a);
   mn_sub_imm(mut a, 31, 31, 32);
   mn_str_x_imm(mut a, 31, 31, 0);
@@ -1163,6 +1196,7 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
   mn_bl(mut a, "fn_k.sigaction");
   mn_add_imm(mut a, 31, 31, 32);
   mn_ldr_x30_post(mut a);
+  }
   // N1.1e: THE POOL-IN-WINDOW LAW — before anything else runs, the
   // image-tail pool copies into the window at [x27+32MiB, +len):
   // literal Consts ride as window-relative values (32MiB+off),
@@ -1260,7 +1294,24 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
       }
     }
   };
-  if walkers.len() > 0 && funcs.len() > 0 {
+  if dlinit == 1 {
+    // the initializer RETURNS to dyld (dlopen runs it before any
+    // symbol resolves): restore the consumer's x27/x30 pair — the
+    // ABI's own law — and ret. The exports never read the
+    // register's residue: each thunk reloads the base from the
+    // cell per call
+    a.emit32le(2831252475 as u32); // ldp x27, x30, [sp], #16
+    mn_ret64(mut a);
+    // the loud-exit tail: a failed window mmap exits 9 (the
+    // winfail law's own code) — the consumer sees the load die at
+    // dlopen, never a wild x27 at first call
+    a.label("dl_winfail");
+    mn_movz(mut a, 0, 9);
+    mn_movz(mut a, 16, 1);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+  }
+  if dlinit == 0 && walkers.len() > 0 && funcs.len() > 0 {
     mn_b(mut a, "fn_" + funcs.get(0).get().name);
   }
   return Result.Ok(a);
