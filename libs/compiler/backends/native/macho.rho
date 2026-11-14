@@ -360,7 +360,9 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
   w32le(mut w, strsize);
   // LC_DYSYMTAB (all-zero fields on the executable; a dylib's
   // extdef slice is what ld counts — locals then extdefs then
-  // zero undefineds, the partitioned table's own law)
+  // the undefineds; cut 4: with externs riding beside the
+  // exports the undefined slice is real (the bind stream's own
+  // rows, n_ext of them after the extdefs))
   w32le(mut w, 11);
   w32le(mut w, 80);
   if is_dylib {
@@ -369,7 +371,7 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
     w32le(mut w, n_local_syms);
     w32le(mut w, n_extdef_syms);
     w32le(mut w, n_local_syms + n_extdef_syms);
-    w32le(mut w, 0);
+    w32le(mut w, n_ext);
     let mut zi2 = 0;
     while zi2 < 12 {
       w32le(mut w, 0);
@@ -427,58 +429,63 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
     w64le(mut w, text_off);
     w64le(mut w, 0);
   }
-  // D2b: LC_LOAD_DYLIB (libSystem, ordinal 1) + LC_DYLD_INFO_ONLY
-  // (the classical bind stream; rebase/weak/lazy empty, the export
-  // trie a 1-byte empty terminal) — the extern image's imports
-  if is_dylib {
-    // a dylib's own dyld-info: no rebase, no bind (the module is
-    // self-contained in cut 1), the EXPORT trie at its seat
-    w32le(mut w, 2147483682);
-    w32le(mut w, 48);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, trie_off);
-    w32le(mut w, trie_size);
-  }
-  if n_ext > 0 {
+  // D2b + D2c cut 4: ONE LC_DYLD_INFO_ONLY carries whichever
+  // spans ride — the classical bind stream when externs ride
+  // (rebase/weak/lazy empty), the export trie when the dylib
+  // rides (the extern-only road's 1-byte empty terminal kept).
+  // The two roads' historical single-command shapes are
+  // byte-identical under the merge; BOTH at once is cut 4's own
+  // shape (bind + the real trie — the old second command was the
+  // boundary this cut retires)
+  if is_dylib || n_ext > 0 {
     // the --dylib rows first (ordinals 1..N, the flag's own
     // order — the first library exporting a symbol owns it),
-    // libSystem LAST (the implicit fallback)
-    let mut di2: usize = 0;
-    while di2 < dyl_paths.len() {
-      w_load_dylib(mut w, dyl_paths.get(di2).get());
-      di2 = di2 + 1;
+    // libSystem LAST (the implicit fallback) — externs only
+    if n_ext > 0 {
+      let mut di2: usize = 0;
+      while di2 < dyl_paths.len() {
+        w_load_dylib(mut w, dyl_paths.get(di2).get());
+        di2 = di2 + 1;
+      }
+      w32le(mut w, 12);
+      w32le(mut w, 56);
+      w32le(mut w, 24);
+      w32le(mut w, 2);
+      w32le(mut w, 88866816);
+      w32le(mut w, 65536);
+      cstr(mut w, "/usr/lib/libSystem.B.dylib");
+      w8(mut w, 0);
+      w8(mut w, 0);
+      w8(mut w, 0);
+      w8(mut w, 0);
+      w8(mut w, 0);
     }
-    w32le(mut w, 12);
-    w32le(mut w, 56);
-    w32le(mut w, 24);
-    w32le(mut w, 2);
-    w32le(mut w, 88866816);
-    w32le(mut w, 65536);
-    cstr(mut w, "/usr/lib/libSystem.B.dylib");
-    w8(mut w, 0);
-    w8(mut w, 0);
-    w8(mut w, 0);
-    w8(mut w, 0);
-    w8(mut w, 0);
     w32le(mut w, 2147483682);
     w32le(mut w, 48);
     w32le(mut w, 0);
     w32le(mut w, 0);
-    w32le(mut w, bind_off);
-    w32le(mut w, bind_size);
+    // the bind seats name their pair only when externs ride (an
+    // empty stream still carries its terminator byte — size 1 —
+    // which dyld would parse as a bind at file 0; the extern-free
+    // roads write the honest zero pair, the historical shape)
+    if n_ext > 0 {
+      w32le(mut w, bind_off);
+      w32le(mut w, bind_size);
+    } else {
+      w32le(mut w, 0);
+      w32le(mut w, 0);
+    }
     w32le(mut w, 0);
     w32le(mut w, 0);
     w32le(mut w, 0);
     w32le(mut w, 0);
-    w32le(mut w, exp_off);
-    w32le(mut w, 1);
+    if is_dylib {
+      w32le(mut w, trie_off);
+      w32le(mut w, trie_size);
+    } else {
+      w32le(mut w, exp_off);
+      w32le(mut w, 1);
+    }
   }
   // LC_FUNCTION_STARTS (an 8-byte blob: one uleb run, terminated)
   w32le(mut w, 38);
@@ -736,14 +743,15 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     }
   };
   let n_dyl: i64 = dys.len() as i64;
-  // D2c cut 1's own boundary: the dylib artifact is
-  // SELF-CONTAINED — an extern "C" import (or a --dylib row)
-  // would write the D2b bind seat BESIDE the export trie and the
-  // two LC_DYLD_INFO_ONLY commands would disagree; refuse by
-  // name until the dylib-with-imports cut seats them together
-  if is_dylib && (n_ext > 0 || n_dyl > 0) {
-    return Result.Err("macho: the dylib artifact does not import extern \"C\" fns yet (self-contained modules alone, D2c's next cut)");
-  }
+  // D2c cut 4 RETIRES cut 1's own boundary: the dylib artifact
+  // may now IMPORT (extern "C" + --dylib rows) beside its
+  // exports — the bind stream and the export trie chain in ONE
+  // LC_DYLD_INFO_ONLY (bind first, trie after), the GOT slots
+  // and the runtime-base cell share __DATA's page (the cell at
+  // slot n_ext, the externs' D2b slot law untouched), and the
+  // initializer still runs at load beside dyld's binds. The old
+  // refusal ("does not import") is gone; the battery's cut-1
+  // row re-pins the new contract
   let bind = ffi_bind_stream_ord(slot_offs, ext_names, ext_ords);
   let bind_size: i64 = bind.len() as i64;
   // D2c: the dylib's export trie — the --export names RESOLVED
@@ -912,13 +920,20 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     }
   }
   // D2c: the dylib's export trie rides the linkedit tail (the
-  // DATA_IN_CODE empty seat then the trie, the signature after)
+  // DATA_IN_CODE empty seat then the trie, the signature after);
+  // cut 4: with externs riding too, the chain is dico → bind →
+  // trie (the real trie REPLACES the extern road's 1-byte empty
+  // seat — one LC_DYLD_INFO_ONLY names both spans)
   let mut trie_off: i64 = 0;
   if is_dylib {
-    if nsyms > 0 {
-      trie_off = dico_off;
+    if n_ext > 0 {
+      trie_off = exp_off;
     } else {
-      trie_off = le2 + 8;
+      if nsyms > 0 {
+        trie_off = dico_off;
+      } else {
+        trie_off = le2 + 8;
+      }
     }
     sig_off = (trie_off + trie_size + 7) / 8 * 8;
   }
@@ -971,7 +986,10 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
   // payload rides (CUT 3's own law — the header counts it) + the
   // __DATA page when it rides (externs, or the dylib road's cell
   // page — D2c cut 2) + the C lane's dyld-info + libSystem pair
-  // when externs ride + the dylib's own LC_ID_DYLIB
+  // when externs ride + the dylib's dyld-info when it rides
+  // ALONE (cut 4's merge law: with externs beside the exports
+  // ONE command carries both spans — the dylib's +1 folds into
+  // the extern term's own dyld-info, never doubled)
   w32le(mut h, 12 + if dl.total > 0 {
     1
   } else {
@@ -984,7 +1002,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
         2 + n_dyl
       } else {
         0
-      } + if is_dylib {
+      } + if is_dylib && n_ext == 0 {
           1
         } else {
           0
@@ -1059,15 +1077,16 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       ei2 = ei2 + 1;
     }
   }
-  // D2c cut 2: the runtime-init patches — every pre-zeroed adrp
-  // (the head's cell store, each thunk's reload) gets the page
-  // delta to __DATA's base cell. The store/load lo12 is 0 by
-  // construction (the cell is the page's slot 0 and le_off is
-  // page-rounded), so only the adrp word moves; the register
-  // differs by seat (x10 the store, x27 the reload — the paired
-  // STR/LDR words are fixed constants at the sites)
+  // D2c cut 2 + cut 4: the runtime-init patches — every marker's
+  // PRE-ZEROED pair (the head's adrp+str, each thunk's adrp+ldr)
+  // gets BOTH words against the base cell's final seat: the cell
+  // rides __DATA's page at slot n_ext (the externs' D2b slot law
+  // untouched — cut 4 seats the two families on one page), so
+  // the lo12 is n_ext*8 and the load/store word carries it in
+  // imm12 (the same patch shape the D2b stub pairs ride). The
+  // register differs by seat (x10 the store, x27 the reloads)
   if is_dylib {
-    let cell_vm2: i64 = TEXT_BASE + le_off;
+    let cell_vm2: i64 = TEXT_BASE + le_off + n_ext * 8;
     let mut patch_sites: Vec[i64] = Vec.default();
     patch_sites.push(cell_off);
     {
@@ -1091,11 +1110,23 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
           2415919131
         };
         let w3: i64 = wbase | (pdisp2 & 3) << 29 | (pdisp2 >> 2 & 524287) << 5;
+        // the pair word: str x27,[x10,#lo12] (site 0) or
+        // ldr x27,[x27,#lo12] (the thunks) — imm12 = lo12>>3
+        let w2base: i64 = if psi == 0 {
+          4177527131
+        } else {
+          4181721979
+        };
+        let w4: i64 = w2base | (cell_vm2 & 4095) >> 3 << 10;
         let at2: usize = (text_off + off2) as usize;
         out.set(at2, (w3 & 255) as u8);
         out.set(at2 + 1, (w3 >> 8 & 255) as u8);
         out.set(at2 + 2, (w3 >> 16 & 255) as u8);
         out.set(at2 + 3, (w3 >> 24 & 255) as u8);
+        out.set(at2 + 4, (w4 & 255) as u8);
+        out.set(at2 + 5, (w4 >> 8 & 255) as u8);
+        out.set(at2 + 6, (w4 >> 16 & 255) as u8);
+        out.set(at2 + 7, (w4 >> 24 & 255) as u8);
         psi = psi + 1;
       }
     };
@@ -1183,20 +1214,11 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       zi2 = zi2 + 1;
     }
   }
-  // D2c: the dylib's export trie at its seat
-  if is_dylib {
-    while out.len() as i64 < trie_off {
-      out.push(0);
-    }
-    let mut ti3: usize = 0;
-    while ti3 < trie.len() {
-      out.push(trie.get(ti3).get());
-      ti3 = ti3 + 1;
-    }
-  }
   // D2b: the undefined rows (N_UNDF|N_EXT, library ordinal 1 in
   // n_desc's high byte — the two-level namespace's own shape),
-  // then the bind stream and the 1-byte empty export trie
+  // then the bind stream. The extern road's 1-byte empty export
+  // trie rides ONLY when no real trie follows (cut 4: the dylib
+  // trie REPLACES the empty seat — one command, both spans)
   if n_ext > 0 {
     let mut ei3: usize = 0;
     while ei3 < ext_names.len() {
@@ -1214,7 +1236,22 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       out.push(bind.get(bi2).get());
       bi2 = bi2 + 1;
     }
-    out.push(0);
+    if !is_dylib {
+      out.push(0);
+    }
+  }
+  // D2c: the dylib's export trie at its seat — AFTER the bind
+  // chain (cut 4's one-command law; the sole-dylib road's seat
+  // is unchanged, dico_off or the bare head)
+  if is_dylib {
+    while out.len() as i64 < trie_off {
+      out.push(0);
+    }
+    let mut ti3: usize = 0;
+    while ti3 < trie.len() {
+      out.push(trie.get(ti3).get());
+      ti3 = ti3 + 1;
+    }
   }
   while out.len() as i64 < sig_off {
     out.push(0);

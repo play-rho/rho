@@ -319,11 +319,14 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
   let none: Vec[string] = Vec.default();
   return build_native_os_dd(path, arch, mac, dbg, none);
 }
-// D2c cut 1: the DYLIB artifact — rho fns exported as C
-// symbols. The pipeline is the mac road's own; the entry stub
-// is skipped (a dylib has no entry — the exported fns are the
-// consumers' seats) and the writer takes the export trie
-pub fn build_native_dylib_mac(path: string, exports: Vec[string], install_name: string) -> Result[[]u8, string] {
+// D2c cut 1 + cut 4: the DYLIB artifact — rho fns exported as C
+// symbols, and (cut 4) IMPORTS riding beside them (extern "C" +
+// the --dylib rows; the bind stream and the export trie chain in
+// one LC_DYLD_INFO_ONLY). The pipeline is the mac road's own; the
+// entry stub is skipped (a dylib has no entry — the initializer
+// head and the exported thunks are the consumers' seats) and the
+// writer takes the export trie
+pub fn build_native_dylib_mac(path: string, dylibs: Vec[string], exports: Vec[string], install_name: string) -> Result[[]u8, string] {
   // the artifact is SELECTED by its exports (the exec road
   // below keys on non-empty rows) — an empty set would silently
   // build the executable, so the seat refuses here (the CLI's
@@ -331,23 +334,20 @@ pub fn build_native_dylib_mac(path: string, exports: Vec[string], install_name: 
   if exports.len() == 0 {
     return Result.Err("native: a dylib build needs --export=<fn> rows (the C symbols the consumers link)");
   }
-  let no_dyl: Vec[string] = Vec.default();
-  return build_native_os_dl(path, "arm64", 1, false, no_dyl, exports, install_name);
+  return build_native_os_dl(path, "arm64", 1, false, dylibs, exports, install_name);
 }
 pub fn build_native_os_dd(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string]) -> Result[[]u8, string] {
   let no_exp: Vec[string] = Vec.default();
   return build_native_os_dl(path, arch, mac, dbg, dylibs, no_exp, "");
 }
 pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], dylib_exports: Vec[string], install_name: string) -> Result[[]u8, string] {
-  // D2c cut 1's boundaries refuse by name AT THE DOOR (the
+  // D2c cut 1's boundary keeps its OS refusal AT THE DOOR (the
   // silent-drop alternative writes an executable that ignores
-  // the exports, or a dylib that ignores its rows)
+  // the exports); cut 4 RETIRED the self-contained boundary —
+  // imports ride beside the exports now (one command, one page)
   if dylib_exports.len() > 0 {
     if mac != 1 {
       return Result.Err("native: the dylib artifact is the mac road alone in this cut (D2c)");
-    }
-    if dylibs.len() > 0 {
-      return Result.Err("native: the dylib artifact does not link --dylib rows yet (self-contained modules alone, D2c's next cut)");
     }
   }
   // the debug carrier: the fn's marks with the dst snapshot the
@@ -1590,6 +1590,50 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                     // owns x27 by the AAPCS64 callee-saved law and
                     // gets it back whole; the rho tree underneath
                     // sees its own base regardless of the caller
+                    // D2b cut 3 + D2c cut 4: the --dylib rows
+                    // resolve ONCE here (the ffi_stub scan reads
+                    // syms by NAME — position-independent, so the
+                    // resolution serves the dylib branch AND the
+                    // exec road's writer seat below alike); each
+                    // dylib's export trie answers which symbols it
+                    // owns
+                    let mut dyl_rows: Vec[DylibRow] = Vec.default();
+                    if dylibs.len() > 0 {
+                      let mut wants: Vec[string] = Vec.default();
+                      {
+                        let mut si5: usize = 0;
+                        while si5 < syms2.len() {
+                          let nm5 = syms2.get(si5).get().name;
+                          if len(nm5) > 9 {
+                            let pre5 = "ffi_stub_";
+                            let mut ok5 = true;
+                            let mut ki5: usize = 0;
+                            while ki5 < 9 {
+                              if nm5[ki5] != pre5[ki5] {
+                                ok5 = false;
+                              }
+                              ki5 = ki5 + 1;
+                            }
+                            if ok5 {
+                              wants.push(nm5[9..len(nm5) as usize]);
+                            }
+                          }
+                          si5 = si5 + 1;
+                        }
+                      };
+                      let mut di5: usize = 0;
+                      while di5 < dylibs.len() {
+                        match dylib_row(dylibs.get(di5).get(), wants) {
+                          Result.Ok(row) => {
+                            dyl_rows.push(row);
+                          },
+                          Result.Err(ed) => {
+                            return Result.Err("dylib: " + ed);
+                          },
+                        }
+                        di5 = di5 + 1;
+                      }
+                    }
                     if dylib_exports.len() > 0 {
                       // resolve each export against the SYMS (the
                       // writer's own predicate — the same refusals;
@@ -1681,8 +1725,10 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                           bi3 = bi3 + 1;
                         }
                       };
-                      let mut dys3: Vec[DylibRow] = Vec.default();
-                      match macho_dylib_w(code1, syms2, empty_dwarf(), dys3, true, install_name, dylib_exports) {
+                      // cut 4: the resolved --dylib rows ride the
+                      // writer beside the exports (one command,
+                      // one page)
+                      match macho_dylib_w(code1, syms2, empty_dwarf(), dyl_rows, true, install_name, dylib_exports) {
                         Result.Err(edl2) => {
                           // the writer's errors already carry
                           // their own "macho: " seat — no doubled
@@ -1765,47 +1811,9 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                             di = di + 1;
                           }
                         };
-                        // D2b cut 3: the --dylib rows resolve here —
-                        // the extern set rides the syms' ffi_stub
-                        // rows (first-seen order); each dylib's
-                        // export trie answers which symbols it owns
-                        let mut dyl_rows: Vec[DylibRow] = Vec.default();
-                        if dylibs.len() > 0 {
-                          let mut wants: Vec[string] = Vec.default();
-                          {
-                            let mut si5: usize = 0;
-                            while si5 < syms2.len() {
-                              let nm5 = syms2.get(si5).get().name;
-                              if len(nm5) > 9 {
-                                let pre5 = "ffi_stub_";
-                                let mut ok5 = true;
-                                let mut ki5: usize = 0;
-                                while ki5 < 9 {
-                                  if nm5[ki5] != pre5[ki5] {
-                                    ok5 = false;
-                                  }
-                                  ki5 = ki5 + 1;
-                                }
-                                if ok5 {
-                                  wants.push(nm5[9..len(nm5)]);
-                                }
-                              }
-                              si5 = si5 + 1;
-                            }
-                          };
-                          let mut di5: usize = 0;
-                          while di5 < dylibs.len() {
-                            match dylib_row(dylibs.get(di5).get(), wants) {
-                              Result.Ok(row) => {
-                                dyl_rows.push(row);
-                              },
-                              Result.Err(ed) => {
-                                return Result.Err("dylib: " + ed);
-                              },
-                            }
-                            di5 = di5 + 1;
-                          }
-                        }
+                        // the --dylib rows rode the HOISTED
+                        // resolution above the branch fork (the
+                        // ffi_stub scan is position-independent)
                         let wres2 = if dbg {
                           macho_static_syms_d(stub, syms2, dfns2)
                         } else {

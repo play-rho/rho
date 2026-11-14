@@ -1,0 +1,26 @@
+// native119.rho — D2c CUT 4's E2E witness (EXTERNS INSIDE THE
+// DYLIB): a library that both IMPORTS (extern "C" over libSystem
+// and a --dylib row's helper) and EXPORTS — the bind stream and
+// the export trie chain in ONE LC_DYLD_INFO_ONLY, the GOT slots
+// and the runtime-base cell share __DATA's page (the cell after
+// the externs' slots), and the initializer still runs at load
+// beside dyld's binds. The smoke's mac leg builds this file with
+// --target=native-mac-dylib --dylib=<the clang-compiled helper>
+// --export=rho_sum_via; the generated header seats the consumer;
+// dlopen loads the helper transitively and the export answers
+// through BOTH imports (the helper's add + libSystem's getpid).
+// expect: the native FFI lane
+extern "C" "getpid" : fn() -> i32;
+extern "C" "rho_helper_add" : fn(i64, i64) -> i64;
+
+pub fn rho_sum_via(x: i64, y: i64) -> i64 {
+  let p = getpid();
+  if p <= 0 {
+    return 0 - 1;
+  }
+  return rho_helper_add(x, y);
+}
+
+fn main() -> i32 {
+  return 0;
+}

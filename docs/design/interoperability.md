@@ -179,8 +179,27 @@ language parity and the native targets named by its acceptance:
   wrong-signature header). E2E: the smoke's consumer compiles
   `-include` the generated header (the compiler type-checks
   every call against the library's own contract), and the
-  non-scalar export's refusal is pinned with its name. OPEN in
-  D2c: externs INSIDE the dylib, the linux rows;
+  non-scalar export's refusal is pinned with its name. CUT 4
+  LANDED (2026-11-15): EXTERNS INSIDE THE DYLIB — a library that
+  both imports and exports: ONE LC_DYLD_INFO_ONLY carries the
+  bind stream AND the export trie (bind first, trie after; the
+  extern-only road's 1-byte empty trie seat retired when the real
+  trie rides), the --dylib rows and libSystem seat as
+  LC_LOAD_DYLIBs beside LC_ID_DYLIB, the dysymtab's undefined
+  slice is real, and the runtime-base cell moves to __DATA's slot
+  n_ext (the externs' D2b slot law untouched; the patched
+  adrp+str/ldr PAIRS carry the slot's lo12 in imm12 — the same
+  patch shape the stub pairs ride). The --dylib rows resolve once
+  above the branch fork (the ffi_stub scan is name-keyed,
+  position-independent) and serve the dylib road AND the exec
+  road's writer seat alike. E2E: native119 — an export answering
+  through BOTH imports (a clang-compiled helper dylib pulled in
+  transitively at dlopen + libSystem's getpid guard), the
+  generated header seating the consumer, codesign clean; the
+  battery pins the merged command, the chain (trie at the bind's
+  end), and the cell-slot patch words; the exec and pure-dylib
+  roads rebuild byte-identical. OPEN in D2c: the linux rows (the
+  pending linux box);
 - **D2d** — callbacks, variadics, dynamic loading, ownership, and panic
   boundaries;
 - **D2e** — package/link metadata, binding generation, cross compilation,

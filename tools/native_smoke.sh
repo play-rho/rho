@@ -1103,8 +1103,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac117 consumer stdout: ($cout7)"
     say "leg 4 ok: the rho-compiled dylib dlopens and answers (add/scale through the export trie)"
     # the artifact's refusals, by name: no --export rows (a user
-    # error, rc 2), an unknown export, and the extern-carrying
-    # module (the self-contained boundary, both roads' own law)
+    # error, rc 2) and an unknown export. CUT 4 RETIRED the third
+    # boundary (the extern-carrying module): imports ride beside
+    # the exports now — the mac119 leg below is that row's
+    # positive witness
     drc=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib >/dev/null 2>&1; echo $?)
     [ "$drc" = 2 ] || fail "mac117 no-export: expected rc=2, got '$drc'"
     dmsg=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib 2>&1)
@@ -1115,12 +1117,7 @@ if [ -x ./build/rho-self ]; then
     emsg=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib --export=missing 2>&1)
     printf '%s\n' "$emsg" | grep -q "names no module fn" \
         || fail "mac117 unknown-export refusal name: ($emsg)"
-    xrc=$(cap 60 ./build/rho-self build "$TMP/mac115.rho" --target=native-mac-dylib --export=main >/dev/null 2>&1; echo $?)
-    [ "$xrc" = 1 ] || fail "mac117 extern module: expected rc=1, got '$xrc'"
-    xmsg=$(cap 60 ./build/rho-self build "$TMP/mac115.rho" --target=native-mac-dylib --export=main 2>&1)
-    printf '%s\n' "$xmsg" | grep -q "does not import" \
-        || fail "mac117 extern refusal name: ($xmsg)"
-    say "leg 4 ok: the dylib artifact refuses by name (no rows, unknown export, extern-carrying module)"
+    say "leg 4 ok: the dylib artifact refuses by name (no rows, unknown export)"
     # D2c cut 2: the RUNTIME INIT seat — exports that USE the
     # runtime (the allocator, the walker tables, the literal pool),
     # not leaf arithmetic: dyld runs the module head from
@@ -1170,6 +1167,34 @@ if [ -x ./build/rho-self ]; then
     toff=$(otool -l "$TMP/mac118.dylib" | grep -A4 "sectname __text" | awk '$1=="offset"{print $2; exit}')
     [ "$ival" = "$toff" ] || fail "mac118 init_offsets: u32 $ival != text off $toff"
     say "leg 4 ok: the dylib's runtime init runs at load (the window, the cell, the pool; sum/fmt/literal green)"
+    # D2c cut 4: EXTERNS INSIDE THE DYLIB — a library that both
+    # imports (extern "C" over libSystem + a --dylib row's helper)
+    # and exports: the bind stream and the export trie chain in
+    # ONE LC_DYLD_INFO_ONLY, the GOT slots and the runtime-base
+    # cell share __DATA's page, dlopen pulls the helper dylib in
+    # transitively, and the generated header seats the consumer
+    clang -arch arm64 -dynamiclib -o "$TMP/librho_helper119.dylib" \
+        tests/ir/native116_helper.c \
+        || fail "the cut-4 helper dylib compile"
+    cp tests/ir/native119.rho "$TMP/mac119.rho"
+    cap 120 ./build/rho-self build "$TMP/mac119.rho" --target=native-mac-dylib \
+        --dylib="$TMP/librho_helper119.dylib" --export=rho_sum_via \
+        >"$TMP/mac119.log" 2>&1 \
+        || fail "rho-self cut-4 dylib build: $(tail -1 "$TMP/mac119.log")"
+    [ -s "$TMP/mac119.dylib" ] || fail "no cut-4 dylib artifact"
+    [ -s "$TMP/mac119.h" ] || fail "no cut-4 generated header"
+    clang -arch arm64 -include "$TMP/mac119.h" -o "$TMP/mac119_consumer" tests/ir/native119_consumer.c \
+        || fail "the cut-4 consumer compile"
+    eout=$(cap 20 "$TMP/mac119_consumer" "$TMP/mac119.dylib" 2>/dev/null)
+    erc=$(cap 20 "$TMP/mac119_consumer" "$TMP/mac119.dylib" >/dev/null 2>&1; echo $?)
+    [ "$erc" = 0 ] || fail "mac119 consumer: expected rc=0, got '$erc'"
+    printf '%s\n' "$eout" | grep -q '^extern-in-dylib ok$' \
+        || fail "mac119 consumer stdout: ($eout)"
+    codesign --verify "$TMP/mac119.dylib" 2>/dev/null \
+        || fail "mac119 dylib codesign"
+    otool -L "$TMP/mac119.dylib" | grep -q "librho_helper119.dylib" \
+        || fail "mac119 helper load row missing"
+    say "leg 4 ok: externs inside the dylib (bind + export trie in one command, the helper pulled in transitively)"
     # N1.1c: the printer lane — whole-string printf/eprintf over the
     # PC-relative pool (the ADR in mac.print makes the pointer)
     cp tests/ir/native49.rho "$TMP/mac49.rho"

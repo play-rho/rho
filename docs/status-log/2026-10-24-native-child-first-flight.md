@@ -142,6 +142,31 @@ G1-G5, D1, E3) moved VERBATIM by line-slice to
 register 1,501 -> 794 with one pointer per cut row; the proof:
 zero missing non-blank lines across the two files.
 
+### Session 163, third wind — D2c CUT 4: externs inside the dylib (the merged command, the shared page)
+
+CUT 4 LANDED: cut 1's self-contained boundary retired — a rho
+dylib that both IMPORTS and EXPORTS. ONE LC_DYLD_INFO_ONLY
+carries the bind stream and the export trie (dico → bind → trie;
+the emit walk reordered, the extern-only road's 1-byte empty
+trie retired when the real one rides); the LOAD_DYLIB rows seat
+beside LC_ID_DYLIB; the dysymtab's undefined slice is real; and
+the runtime-base cell moved to __DATA's slot n_ext (the externs'
+slot law untouched; the patched adrp+str/ldr pairs carry the
+slot's lo12). The --dylib rows resolve once above the branch
+fork, serving both roads' writer seats. FLIGHT FINDS: the ncmds
+formula double-counted the merged command (dyld's "malformed
+load command 17 of 17"), and the extern-free dylib wrote
+bind_size 1 — the empty stream's terminator byte, which dyld
+parsed as a bind at file 0 ("malformed uleb128"; the honest zero
+pair rides when no externs do). The battery's synthetic rows
+taught the pair-patch discipline: the marker sites must be
+disjoint pairs (a 32-byte padded demo seats three). E2E:
+native119 — an export answering through BOTH imports (a
+clang-compiled helper pulled in transitively at dlopen +
+libSystem's getpid guard), the generated header seating the
+consumer, codesign clean. battery_macho 37/37; the exec,
+extern-exec, and pure-dylib roads byte-identical; suites 661/661.
+
 ### Session 161 (2026-11-14): D2c CUT 1 — the dylib artifact, the D2b coverage repayment, and the docs repayment
 
 D2C CUT 1 LANDED (00720ef): --target=native-mac-dylib compiles a
