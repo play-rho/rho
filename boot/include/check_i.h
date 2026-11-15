@@ -287,6 +287,10 @@ void ck_repr_c_law(Ck *c, Node *d);
 bool ck_c_lane_seat(Ck *c, Module *m, Ty *t);
 void ck_repr_c_crossing(Ck *c, Module *m, Node *d, Ty *t);
 
+// the thread-spawn pre-pass's own TU (emit_spawn.c, cut from
+// emit_stmt.c at the size law's demand)
+bool fn_uses_thread_spawn(Node *fn);
+
 // the comparability family's own TU (check_cmp.c, cut from
 // check_expr.c at the size law's demand); the shared leaves stay
 // in check_expr.c and dropped static here
