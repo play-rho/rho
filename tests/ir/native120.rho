@@ -1,0 +1,21 @@
+// native120.rho — session 164's audit witness (THE POOL-TAIL
+// BAND): the fourth wind's thunk-band analysis ("code0 is ALWAYS
+// 4-aligned by the tail's 8-alignment law — the guard is
+// defensive, no fixture constructible") was WRONG, and this file
+// is the counterexample it said could not exist. The 5-byte
+// literal parks a 5-byte pool; the pool rides the module image's
+// tail as a raw string-length sum (the 8-law pads the symtab's
+// ANCHOR, not the tail), so code0 lands at ≡1 (mod 4) and the
+// driver's 4-align band guard PADS — 3 zero bytes before the
+// first thunk's stp. The guard is load-bearing. The smoke's row
+// byte-inspects the artifact (the pool tail at ≡1 mod 4, the
+// band's stp 4-aligned, the 3 zero pad bytes between) and the
+// consumer proves the export still answers across the pad.
+// expect: the native FFI lane
+pub fn rho_len5() -> i64 {
+  let s = "abcde";
+  return len(s) as i64;
+}
+fn main() -> i32 {
+  return 0;
+}

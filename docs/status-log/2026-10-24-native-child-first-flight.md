@@ -46,7 +46,37 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
-### Session 163 (2026-11-15): D2c CUT 2 — the dylib's runtime initialization (the init seat, the thunks, the ARM branch law)
+### Session 164 (2026-11-15): the audit round's own error caught; the gate's NINE-file size-law debt
+
+THE FOURTH WIND'S ANALYSIS ERROR, caught by re-audit: the claim
+"code0 is ALWAYS 4-aligned by the tail's 8-alignment law (the
+guard is defensive, no fixture constructible)" was WRONG — the
+8-law pads the symtab's ANCHOR, not the tail; the darwin pool
+rides the image tail as a raw string-length sum. A 5-byte literal
+(native120) lands code0 at ≡1 mod 4 and the band's 4-align guard
+PADS — load-bearing. Pinned as a smoke row (the pool-tail band
+byte-inspected: 3 zero bytes, the stp 4-aligned, the consumer
+answering across the pad). The fourth-wind entry above stands
+corrected in place. The review round's two dangling notes seated
+as code comments: the header join's deliberate quadratic fold at
+header scale, and the mac-only dylib refusal's CLI-unreachability
+(the battery's synthetic rows its one witness).
+
+THE GATE RE-FLIGHT'S VERDICT: FAIL — the docs structural guard
+(leg 14) caught NINE files over the 2,000-line source law: the
+smoke (2,075), check/lib (2,067), battery_macho (2,760),
+driver/native (2,208), kernel_flt (2,104), and boot's check.c
+(2,150), check_expr.c (2,055), emit_stmt.c (2,107), emit_str.c
+(2,046) — the register's "repo-wide" close had eroded quietly
+under the D2 rows. THE FIRST THREE REPAYMENTS LANDED the same
+hour, each a pure move with its witnesses: the smoke's D2b/D2c
+legs to tools/native_smoke_dylib.sh (all rows green standalone);
+the repr(C) §31 family to check/reprc.rho (the self canary
+BYTE-IDENTICAL through the move, batteries 50/50 + 37/37); the
+D2 battery rows to battery_macho_dylib.rho (31/31 + 6/6 — the
+same 37 rows). The remaining six ride this session's next winds.
+
+### Session 163, fourth wind — the review round, the smokes, and the gate's fmt catch
 
 The session opened by seating session 162's residue: tests/out.txt
 re-recorded with the futex_timeout row (661/661, byte-compared
@@ -166,6 +196,42 @@ clang-compiled helper pulled in transitively at dlopen +
 libSystem's getpid guard), the generated header seating the
 consumer, codesign clean. battery_macho 37/37; the exec,
 extern-exec, and pure-dylib roads byte-identical; suites 661/661.
+
+### Session 163, fourth wind — the review round, the smokes, and the gate's fmt catch
+
+THE FULL NATIVE SMOKE ran twice: PASS over the cut-2 tree, then PASS
+over the cut-4 tree (every leg — the six dylib rows among them: the
+dlopen E2E through the thunks, the refusals, the generated header with
+the consumer compiling -include it, the runtime init at load with the
+init_offsets u32 pinned, and externs inside the dylib with the helper
+pulled in transitively).
+
+THE REVIEW ROUND (the session's own audit): the return-side scalar
+refusal pinned (both c_ty arms — b43f28f); the header's O(n^2)
+string join noted at trivial scale; the driver's mac-only dylib
+refusal documented as CLI-unreachable. The E2 native-seat design
+addendum drafted in sync.md (the per-thread window law = cut 2's
+thunks generalized; pthreads through the C lane on mac).
+
+THE AUDIT'S OWN ERROR, CAUGHT NEXT SESSION (164's re-audit): the
+fourth wind's thunk-band analysis — "code0 is ALWAYS 4-aligned by
+the tail's 8-alignment law (the guard is defensive, no fixture
+constructible)" — was WRONG. The 8-law pads the symtab's ANCHOR
+(lib.rho's `while bytes % 8` seat), but the darwin pool rides the
+image TAIL as a raw string-length sum with NO trailing alignment;
+a module whose pool length is off the 4-grid (a 5-byte literal)
+lands code0 at ≡1 mod 4 and the band's 4-align guard PADS — it is
+load-bearing. The fixture is two minutes to construct (pinned by
+session 164 as a smoke row: the pool-tail dylib, its band base
+asserted 4-aligned in the artifact bytes).
+
+THE GATE'S CATCH: the first full-gate flight failed leg 4 (fmt
+fixpoint, tier B) on all four session-touched files — the session's
+fmt invocations redirected the verb's STDOUT away (fmt prints; it
+does not write in place), so the hand-written blocks never seated.
+Seated by copy from the output (4bc6cf8), every witness re-verified
+after (the battery 37/37, the exec byte-identity, the cut-4 E2E),
+and the gate re-flown.
 
 ### Session 161 (2026-11-14): D2c CUT 1 — the dylib artifact, the D2b coverage repayment, and the docs repayment
 

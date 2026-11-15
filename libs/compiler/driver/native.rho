@@ -277,7 +277,12 @@ fn dylib_header_mac(funcs: Vec[IrFunc], exports: Vec[string], install_name: stri
   };
   h.push("");
   h.push("#endif");
-  // join with newlines by hand (no join helper rides this module)
+  // join with newlines by hand (no join helper rides this module).
+  // The quadratic `out = out + piece` fold is DELIBERATE at header
+  // scale: a header is tens of lines (one row per export), so the
+  // re-copy cost is noise; a join helper rides the day a real
+  // consumer grows this past a few hundred rows (session 164's
+  // audit note, seated with the find)
   let mut out: string = "";
   {
     let mut li: usize = 0;
@@ -344,7 +349,11 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
   // D2c cut 1's boundary keeps its OS refusal AT THE DOOR (the
   // silent-drop alternative writes an executable that ignores
   // the exports); cut 4 RETIRED the self-contained boundary —
-  // imports ride beside the exports now (one command, one page)
+  // imports ride beside the exports now (one command, one page).
+  // NB the refusal is WRITER-REACHABLE alone: the CLI's only
+  // dylib target is native-mac-dylib, which passes mac=1 by
+  // construction — the battery's synthetic rows are the refusal's
+  // one witness (session 164's audit note, seated with the find)
   if dylib_exports.len() > 0 {
     if mac != 1 {
       return Result.Err("native: the dylib artifact is the mac road alone in this cut (D2c)");

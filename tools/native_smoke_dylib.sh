@@ -169,3 +169,35 @@ TMP=$1
     otool -L "$TMP/mac119.dylib" | grep -q "librho_helper119.dylib" \
         || fail "mac119 helper load row missing"
     say "leg 4 ok: externs inside the dylib (bind + export trie in one command, the helper pulled in transitively)"
+
+    # session 164's audit witness — THE POOL-TAIL BAND: the fourth
+    # wind's "code0 is ALWAYS 4-aligned (no fixture constructible)"
+    # analysis was WRONG; a 5-byte pool string lands code0 at ≡1
+    # (mod 4) and the band guard PADS. Byte-inspected here + the
+    # consumer proves the export answers across the pad
+    cp tests/ir/native120.rho "$TMP/mac120.rho"
+    cap 120 ./build/rho-self build "$TMP/mac120.rho" --target=native-mac-dylib \
+        --export=rho_len5 >"$TMP/mac120.log" 2>&1 \
+        || fail "rho-self pool-tail dylib build: $(tail -1 "$TMP/mac120.log")"
+    [ -s "$TMP/mac120.dylib" ] || fail "no pool-tail dylib artifact"
+    python3 - "$TMP/mac120.dylib" <<'PYEOF' || fail "mac120 band alignment inspection"
+import struct, sys
+data = open(sys.argv[1], 'rb').read()
+i = data.find(b'abcde')
+assert i >= 0, 'pool string missing'
+assert (i + 5) % 4 == 1, 'pool tail not at mod-4 == 1 (fixture rotted)'
+pat = struct.pack('<I', 2847898619)  # the band's first stp x27,x30,[sp,#-16]!
+j = data.find(pat, i + 5)
+assert j >= 0, 'thunk band stp missing'
+assert j % 4 == 0, 'band base not 4-aligned'
+assert j - (i + 5) == 3, 'expected exactly 3 pad bytes (the guard padded)'
+assert data[i+5:j] == b'\x00\x00\x00', 'pad bytes not zero'
+PYEOF
+    clang -arch arm64 -o "$TMP/mac120_consumer" tests/ir/native120_consumer.c \
+        || fail "the pool-tail consumer compile"
+    pout=$(cap 20 "$TMP/mac120_consumer" "$TMP/mac120.dylib" 2>/dev/null)
+    prc=$(cap 20 "$TMP/mac120_consumer" "$TMP/mac120.dylib" >/dev/null 2>&1; echo $?)
+    [ "$prc" = 0 ] || fail "mac120 consumer: expected rc=0, got '$prc'"
+    printf '%s\n' "$pout" | grep -q '^pooltail ok$' \
+        || fail "mac120 consumer stdout: ($pout)"
+    say "leg 4 ok: the pool-tail band pads (code0 at mod-4 == 1, 3 zero bytes, the export answers)"
