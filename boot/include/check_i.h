@@ -279,8 +279,13 @@ struct Local {
 typedef struct Ck Ck;
 
 // W.0.4.0 §31.4 (3b): the by-value repr(C) call-seat refusal
-// (check.c; check_call.c's extern lane rides it)
+// (check_reprc.c — the §31 family's own TU, cut from check.c at
+// the size law's demand; check_call.c's extern lane rides it)
 void ck_repr_c_call_seat(Ck *c, Module *home, Sym fname, Ty *t);
+void rewrite_seats(Ck *c, Node *tr, Ty *t);
+void ck_repr_c_law(Ck *c, Node *d);
+bool ck_c_lane_seat(Ck *c, Module *m, Ty *t);
+void ck_repr_c_crossing(Ck *c, Module *m, Node *d, Ty *t);
 
 // W.0.2.4a: the open-binding freeze at demand sites (check_stmt.c).
 // Tri-state: 0 frozen, 1 blocked (the ordinary refusal stands),
