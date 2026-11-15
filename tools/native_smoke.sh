@@ -1989,6 +1989,19 @@ if [ -x ./build/rho-self ]; then
     grep -q "amd64 lane rides E2's linux window" "$TMP/mac121a.log" \
         || fail "the amd64 refusal's name: $(tail -1 "$TMP/mac121a.log")"
     say "leg 4 ok: the futex pair + the amd64 lane refuse by name (the honest boundaries)"
+    # E2 native cut 3 — THE ALLOCATOR LOCK: the window word at
+    # [x27+33464] (the class heads' first byte past, the gcells
+    # seeded 33472 now) guards k.alloc/k.free whole — the CASAL
+    # spin and STLR release decoded in the counted-block kernel's
+    # own artifact; the single-threaded behavior unchanged (51's
+    # exit 42 above proves it)
+    otool -tV "$TMP/mac51.mac-arm64" | awk '/k\.alloc:/,/ret/' \
+        | grep -q casal || fail "the allocator lock's acquire missing from k.alloc"
+    otool -tV "$TMP/mac51.mac-arm64" | awk '/k\.alloc:/,/ret/' \
+        | grep -q stlr || fail "the allocator lock's release missing from k.alloc"
+    otool -tV "$TMP/mac51.mac-arm64" | awk '/k\.free:/,/ret/' \
+        | grep -q stlr || fail "the allocator lock's release missing from k.free"
+    say "leg 4 ok: the allocator lock rides whole (CASAL spin + STLR release, both rt fns decoded)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

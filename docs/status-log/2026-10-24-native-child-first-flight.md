@@ -114,6 +114,14 @@ served stale checks twice mid-flight (content-keyed, blind to
 the compiler's own changes — REGISTERED as the cache's own row;
 both incidents healed by content bumps or cache clears).
 
+CUT 3 — THE ALLOCATOR LOCK: the window word [x27+33464]
+(gcells seeded 33472) guards k.alloc/k.free whole — CASAL spin
+in, STLR out, every exit covered; the single-threaded behavior
+unchanged, every native fixture re-flown green. THE FLIGHT'S
+FIND: the linux bss cells are the ELF road's — the mac lane's
+first seat (bss 0x604080) faulted at the CASAL; the window band
+is the mac road's only static home.
+
 ALSO THIS SESSION: the gate's second flight (after the nine
 repayments + E2 cut 1 + the arm carve) ran every leg green
 EXCEPT the native ring's --skip-child leg — the parked child

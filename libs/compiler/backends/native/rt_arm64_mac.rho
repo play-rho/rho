@@ -117,6 +117,39 @@ use rt_arm64_os.emit_unlink_arm64;
 use rt_arm64_os.emit_waitpid_arm64;
 use rt_arm64_os.exec_row_arm64;
 use rt_arm64_pt.rt_emit_pt_arm64;
+// E2 native cut 3 — THE ALLOCATOR LOCK: one word in the WINDOW
+// band at [x27+33464] — the byte ABOVE the class heads
+// ([33184, 33464)) and BELOW the gcells (whose seed default
+// moves to 33472 in the same cut, reserving the word whole —
+// the fresh mmap is zero-filled, the lock starts free; the
+// linux bss cells 0x604070+ are the ELF road's own, NOT the
+// mac lane's — the first flight's find). Acquired by a CASAL
+// spin (the seat truth cut 1 pinned: Rs keeps the expected on
+// success, takes the old on failure — the spin retries on the
+// stolen word), released by STLR xzr. Held for the pop/push
+// alone, never across user code; every allocation path funnels
+// through k.alloc (buf_alloc's bl included), so the two sites
+// below are the whole law. The rc words' atomicity is NOT this
+// lock's business — the spawn protocol's +1-move law keeps the
+// fixtures safe, and the concurrent wave registers the row.
+// The spin's CASAL/STLR words pinned against the system
+// assembler
+fn rt_alock_addr(mut a: Asm) {
+  mn_movz(mut a, 9, 33464);
+  mn_add_rr(mut a, 9, 27, 9);
+}
+fn rt_alock_acq(mut a: Asm, site: string) {
+  rt_alock_addr(mut a);
+  mn_movz(mut a, 14, 1);
+  a.label(site + "_lk");
+  mn_movz(mut a, 15, 0);
+  a.emit32le(3371171118 as u32);
+  mn_cbnz(mut a, 15, site + "_lk");
+}
+fn rt_alock_rel(mut a: Asm) {
+  rt_alock_addr(mut a);
+  a.emit32le(3365928255 as u32);
+}
 pub fn mac_class_at(i: i32) -> i64 {
   match i {
     0 => {
@@ -394,9 +427,12 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // total and their frees leak in place (k.free's span guard:
     // the stored size must equal the class size — the pre-fill
     // first block and every raw span stay off the lists). NO
-    // LOCK — the native child is single-threaded; the wasm
-    // kernel's h4 allocator lock joins when the native road
-    // grows threads
+    // E2 native cut 3: THE ALLOCATOR LOCK rides whole — the
+    // pop and the bump both hold it (nalloc's window-top store
+    // included), releasing at every exit; the single-threaded
+    // child keeps its behavior, the threaded child keeps its
+    // lists (the wasm kernel's h4 lock law, seated natively)
+    rt_alock_acq(mut a, "rt_mkal");
     mn_add_imm(mut a, 0, 0, 23);
     mn_movz(mut a, 10, 7);
     mn_bic(mut a, 0, 0, 10);
@@ -451,12 +487,14 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
       mn_str_w_imm(mut a, 31, 11, 4);
       mn_str_w_imm(mut a, 31, 11, 8);
       mn_mov_x(mut a, 0, 11);
+      rt_alock_rel(mut a);
       mn_ret64(mut a);
       a.label("rt_mkal_bump");
       mn_str_x30_pre(mut a);
       mn_bl(mut a, "fn_nalloc");
       mn_str_w_imm(mut a, 14, 0, 12);
       mn_ldr_x30_post(mut a);
+      rt_alock_rel(mut a);
       mn_ret64(mut a);
       return Result.Ok(0);
     }
@@ -467,6 +505,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     mn_bl(mut a, "fn_nalloc");
     mn_str_w_imm(mut a, 13, 0, 12);
     mn_ldr_x30_post(mut a);
+    rt_alock_rel(mut a);
     mn_ret64(mut a);
     return Result.Ok(0);
   }
@@ -491,6 +530,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // leak in place, the wasm leak guard's own law). A leaf — the
     // class walk is inlined, no x30 park
     mn_cbz(mut a, 0, "rt_mkf_ret");
+    rt_alock_acq(mut a, "rt_mkf");
     mn_mov_x(mut a, 12, 0);
     mn_ldr_w_imm(mut a, 9, 12, 12);
     mn_mov_x(mut a, 13, 9);
@@ -514,6 +554,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     mn_ldr_x(mut a, 10, 9);
     mn_str_x_imm(mut a, 10, 12, 16);
     mn_str_x(mut a, 12, 9);
+    rt_alock_rel(mut a);
     a.label("rt_mkf_ret");
     mn_ret64(mut a);
     return Result.Ok(0);

@@ -48,7 +48,7 @@ use rt_arm64_mac.rt_emit_pt_arm64_mac_seed;
 pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   // the default seed clears the class ladder's bands (GCELL_BASE's
   // own law — the mac twins' 32904 default died with them)
-  return rt_emit_pt_arm64_mac_seed(name, mut a, pool_top, 33464);
+  return rt_emit_pt_arm64_mac_seed(name, mut a, pool_top, 33472);
 }
 // THE FREE-LIST GATE (the commit gate's own law): the ladder is
 // built and proven — the churn probe plateaus 562.7MiB of bump

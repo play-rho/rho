@@ -584,6 +584,28 @@ hold.
       par road — the selfcli rides the par), and the rt tables
       in both; the stale-ckcache flakiness bit twice (registered
       below).]
+      [E2 NATIVE CUT 3 LANDED (2026-11-15, session 164) —
+      THE ALLOCATOR LOCK: one word in the WINDOW band at
+      [x27+33464] (the byte above the class heads, the gcells'
+      seed default moved to 33472 to reserve it) guards
+      k.alloc/k.free WHOLE — a CASAL spin acquires (cut 1's own
+      seat truth), STLR xzr releases at every exit; held for
+      the pop/push alone, never across user code; every
+      allocation path funnels through k.alloc (buf_alloc's bl
+      included). The rt files' "single-threaded child" comments
+      retire with it (E2's acceptance row's own words); the rc
+      words' atomicity stays REGISTERED to the concurrent wave
+      (the spawn protocol's +1-move law keeps the fixtures
+      safe). THE FIRST FLIGHT'S FIND: the linux bss cells
+      (0x604070+) are the ELF road's own — the mac lane has no
+      such segment, and the first lock seat (bss 0x604080)
+      faulted at the CASAL; the window band is the mac road's
+      only static home (the fix rode the same hour). The
+      single-threaded behavior unchanged (every native fixture
+      re-flown green); the self canary byte-identical (the
+      seed's module never calls k.* — the lock's bytes are the
+      kernel-bearing artifacts' own, pinned by the smoke's
+      otool decode of both rt fns).]
       [THE FUTEX SEAT LANDED (session 158, same day): §27-2's
       method list grew wait/notify_all on the lock-word class
       (u32/i32 alone — a wait compares the whole 4-byte cell;
