@@ -1,0 +1,226 @@
+// driver/native_lower.rho — the lower plumbing cut from
+// native.rho at a pure seam (session 164's size-law repayment):
+// lower_into_t (the H3 lane-flag wrapper), join_dwarf, the
+// lower_into_native twins, and the wasm road's lower_into.
+// Bodies moved VERBATIM; every seat but lower_into_t went pub at
+// the cut (the pipeline and par_serial call them through the
+// driver facade's re-exports).
+use std.collections.Vec;
+use backends.native.FnMarks;
+use backends.native.FnLines;
+use backends.native.DwarfFn;
+use backends.native.LineNote;
+use ir.LineMark;
+use ir.remap_line_marks;
+use ir.newline_offsets;
+use ir.ELay;
+use ir.Layouts;
+use ir.IrFunc;
+use ir;
+use check.Ck;
+use std.io;
+use modsys.Module;
+use parse.Node;
+use backends.native.NativeSym;
+fn lower_into_t(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string, native: bool) -> string {
+  match ir.lower_fn_all_t(ck, mut ls, es, m, d, native) {
+    Result.Err(e) => {
+      return "lower " + m.path + "." + who + ": " + e;
+    },
+    Result.Ok(all) => {
+      let mut i: usize = 0;
+      while i < all.len() {
+        let pl = ir.default_pipeline();
+        match pl.apply(all.get(i).get()) {
+          Result.Err(e2) => {
+            return "pass " + m.path + "." + who + ": " + e2;
+          },
+          Result.Ok(pf) => {
+            funcs.push(pf);
+          },
+        }
+        i = i + 1;
+      }
+      return "";
+    },
+  }
+  return "";
+}
+// N1.d2 CUT 3: the debug carrier — the fn's marks with the dst
+// snapshot (the lower's stream keyed before any edit, the
+// remap's own input at the isel's door)
+pub struct DbgFnMarks {
+  pub name: string,
+  pub file: string,
+  pub dseq: Vec[i32],
+  pub marks: Vec[LineMark],
+}
+// N1.d2 CUT 3: the DWARF join — the isel's FnLines rows keyed to
+// the syms' fn starts (module coordinates = the notes' own), the
+// notes rebased onto each fn's start (the advance_pc deltas ride
+// translation-invariant), the rows carrying the post-shift seats
+pub fn join_dwarf(syms: Vec[NativeSym], lines: Vec[FnLines], fm: Vec[FnMarks], toff: i32) -> Vec[DwarfFn] {
+  let mut out: Vec[DwarfFn] = Vec.default();
+  for lrow in lines.items() {
+    // the fn's start in module coordinates and its source file
+    let mut start: i32 = 0;
+    let mut found = false;
+    {
+      let mut si: usize = 0;
+      while si < syms.len() {
+        if syms.get(si).get().name == lrow.name {
+          start = syms.get(si).get().off - toff;
+          found = true;
+        }
+        si = si + 1;
+      }
+    };
+    let mut file = "";
+    {
+      let mut fi: usize = 0;
+      while fi < fm.len() {
+        if fm.get(fi).get().name == lrow.name {
+          file = fm.get(fi).get().file;
+        }
+        fi = fi + 1;
+      }
+    };
+    if found && file != "" && lrow.notes.len() > 0 {
+      let mut notes: Vec[LineNote] = Vec.default();
+      {
+        for n in lrow.notes.items() {
+          notes.push(LineNote { off: n.off - start, line: n.line });
+        }
+      };
+      // THE HIGH-PC LAW: the fn's end is the NEXT seat's start
+      // (the module emits contiguously — fns then rt leaves, so
+      // the least seat strictly above this fn's start closes it;
+      // absent one, the last note's seat plus a tail covers the
+      // epilogue — the subprogram DIE's high_pc, module coords)
+      let mut end: i64 = start as i64 + notes.get(notes.len() - 1).get().off as i64 + 32;
+      {
+        let mut ei: usize = 0;
+        while ei < syms.len() {
+          let so = (syms.get(ei).get().off - toff) as i64;
+          if so > start as i64 && so < end {
+            end = so;
+          }
+          ei = ei + 1;
+        }
+      };
+      let seat0 = (start + toff) as i64;
+      out.push(DwarfFn { addr: seat0, slo: seat0, end: end + toff as i64, name: lrow.name, file, notes });
+    }
+  }
+  return out;
+}
+// the debug twin of the lower's door: the module's newline
+// offsets (cached by path — one read per module), the marks
+// recorded under the knob, the dst snapshot taken BEFORE any
+// edit (the pipeline mutates in place — rho structs are refs)
+pub fn lower_into_native_d(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string, dbg: bool, mut nlp: Vec[string], mut nlv: Vec[Vec[u32]], mut fmarks: Vec[DbgFnMarks]) -> string {
+  if !dbg {
+    return lower_into_native(mut funcs, ck, mut ls, es, m, d, who);
+  }
+  // the embedded prelude has no source on disk — its fns ride
+  // without marks (their lines are not the user's source)
+  if m.path == "<prelude>" {
+    return lower_into_native(mut funcs, ck, mut ls, es, m, d, who);
+  }
+  let mut nl: Vec[u32] = Vec.default();
+  {
+    let mut hi: usize = 0;
+    let mut hit = false;
+    while hi < nlp.len() {
+      if nlp.get(hi).get() == m.path {
+        nl = nlv.get(hi).get();
+        hit = true;
+      }
+      hi = hi + 1;
+    }
+    if !hit {
+      match io.read_file(m.path) {
+        Result.Err(e) => {
+          return "debug lines: cannot read " + m.path + ": " + e;
+        },
+        Result.Ok(txt) => {
+          nl = newline_offsets(txt);
+          nlp.push(m.path);
+          nlv.push(nl);
+        },
+      }
+    }
+  };
+  let mut marks: Vec[LineMark] = Vec.default();
+  let mut wl: Vec[WDelta] = Vec.default();
+  let mut sl: Vec[SDelta] = Vec.default();
+  let mut cl: Vec[CDelta] = Vec.default();
+  let mut el: Vec[EDelta] = Vec.default();
+  match ir.lower_fn_all_t2_d(ck, mut ls, es, m, d, true, false, mut wl, mut sl, mut cl, mut el, nl, true, mut marks) {
+    Result.Err(e) => {
+      return "lower " + m.path + "." + who + ": " + e;
+    },
+    Result.Ok(all) => {
+      // the dst snapshot rides home BEFORE the pipeline (the
+      // alignment law's own input)
+      if all.len() > 0 {
+        let mut dseq: Vec[i32] = Vec.default();
+        {
+          let f0 = all.get(0).get();
+          for b0 in f0.blocks.items() {
+            let mut ii: usize = 0;
+            while ii < b0.insts.len() {
+              dseq.push(b0.insts.get(ii).get().dst as i32);
+              ii = ii + 1;
+            }
+          }
+        };
+        fmarks.push(DbgFnMarks { name: all.get(0).get().name, file: m.path, dseq, marks });
+      }
+      let mut i: usize = 0;
+      while i < all.len() {
+        let pl = ir.default_pipeline();
+        match pl.apply(all.get(i).get()) {
+          Result.Err(e2) => {
+            return "pass " + m.path + "." + who + ": " + e2;
+          },
+          Result.Ok(pf) => {
+            funcs.push(pf);
+          },
+        }
+        i = i + 1;
+      }
+      return "";
+    },
+  }
+  return "";
+}
+pub fn lower_into_native(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string) -> string {
+  return lower_into_t(mut funcs, ck, mut ls, es, m, d, who, true);
+}
+pub fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string, threads: bool) -> string {
+  match ir.lower_fn_all_t2(ck, mut ls, es, m, d, false, threads) {
+    Result.Err(e) => {
+      return "lower " + m.path + "." + who + ": " + e;
+    },
+    Result.Ok(all) => {
+      let mut i: usize = 0;
+      while i < all.len() {
+        let pl = ir.default_pipeline();
+        match pl.apply(all.get(i).get()) {
+          Result.Err(e2) => {
+            return "pass " + m.path + "." + who + ": " + e2;
+          },
+          Result.Ok(pf) => {
+            funcs.push(pf);
+          },
+        }
+        i = i + 1;
+      }
+      return "";
+    },
+  }
+  return "";
+}
+// the self pipeline (H1.15): load, check, lower every fn, run the
+// default pass list, generate the wasm module, write the bytes.

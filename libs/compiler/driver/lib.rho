@@ -106,9 +106,9 @@ pub use native.build_native_os;
 pub use native.build_native_os_d;
 pub use native.build_native_mac_dy;
 pub use native.build_native_dylib_mac;
-pub use native.lower_into_native;
-pub use native.lower_into_native_d;
-pub use native.DbgFnMarks;
+pub use native_lower.lower_into_native;
+pub use native_lower.lower_into_native_d;
+pub use native_lower.DbgFnMarks;
 pub use synth_pool.mac_pool_off;
 pub use synth.native_fixup_calls;
 pub use synth_pool.native_lower_pool;
@@ -133,7 +133,7 @@ pub use synth.rt_has;
 pub use native.dump_ir;
 // the wasm road's own calls into the split
 use native.build_native_os;
-use native.lower_into;
+use native_lower.lower_into;
 // THE CACHE VERSION TAG (incremental.md §1 key element 3,
 // check-cache.md §2(3)): the one `pub const` every cache refuses
 // on — the check-side digest mint (ckcache) reads it as a key
