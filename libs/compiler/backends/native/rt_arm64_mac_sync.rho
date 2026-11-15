@@ -1,0 +1,209 @@
+// rt_arm64_mac_sync.rho — E2's SYNCHRONIZATION FAMILY carved out of
+// rt_arm64_mac.rho at the 2,000-line law's demand (session 165;
+// the repo's own carve precedent: bytes-neutral, pinned by the
+// artifacts). The carve owns cut 3's allocator-lock helpers and
+// the E2 seats' rt emitters whole — k.futex_wait/k.futex_wake
+// (cut 2's darwin ulock tail) and k.thread_entry/spawn/join
+// (cut 4's pthread seat). The dispatcher (rt_sync_emit_mac)
+// answers ONLY its five names; rt_arm64_mac's own dispatcher
+// consults rt_sync_is_mac first, so the rt band's order and
+// bytes stand unchanged
+use emit.Asm;
+use iselh_f32.emit_arm64_trap_seq_mac;
+use mn.mn_add_rr;
+use mn.mn_bcond;
+use mn.mn_bl;
+use mn.mn_cbnz;
+use mn.mn_cmp_reg;
+use mn.mn_ldr_x30_post;
+use mn.mn_mov_x;
+use mn.mn_movk16;
+use mn.mn_movz;
+use mn.mn_ret64;
+use mn.mn_str_x30_pre;
+use mn.mn_svc;
+
+// E2 native cut 3 — THE ALLOCATOR LOCK: one word in the WINDOW
+// band at [x27+33464] — the byte ABOVE the class heads
+// ([33184, 33464)) and BELOW the thread table ([33472, 33992),
+// E2 cut 4's seat; the gcells' base moved past both — GCELL_BASE
+// 33992 — in the same repayment, reserving the word whole —
+// the fresh mmap is zero-filled, the lock starts free; the
+// linux bss cells 0x604070+ are the ELF road's own, NOT the
+// mac lane's — the first flight's find). Acquired by a CASAL
+// spin (the seat truth cut 1 pinned: Rs keeps the expected on
+// success, takes the old on failure — the spin retries on the
+// stolen word), released by STLR xzr. Held for the pop/push
+// alone, never across user code; every allocation path funnels
+// through k.alloc (buf_alloc's bl included), so the two sites
+// below are the whole law. The rc words' atomicity is NOT this
+// lock's business — the spawn protocol's +1-move law keeps the
+// fixtures safe, and the concurrent wave registers the row.
+// The spin's CASAL/STLR words pinned against the system
+// assembler
+pub fn rt_alock_addr(mut a: Asm) {
+  mn_movz(mut a, 9, 33464);
+  mn_add_rr(mut a, 9, 27, 9);
+}
+pub fn rt_alock_acq(mut a: Asm, site: string) {
+  rt_alock_addr(mut a);
+  mn_movz(mut a, 14, 1);
+  a.label(site + "_lk");
+  mn_movz(mut a, 15, 0);
+  a.emit32le(3371171118 as u32);
+  mn_cbnz(mut a, 15, site + "_lk");
+}
+pub fn rt_alock_rel(mut a: Asm) {
+  rt_alock_addr(mut a);
+  a.emit32le(3365928255 as u32);
+}
+
+// the family's own membership test (the dispatcher's gate)
+pub fn rt_sync_is_mac(name: string) -> i32 {
+  if name == "k.thread_entry" || name == "k.thread_spawn" || name == "k.thread_join" || name == "k.futex_wait" || name == "k.futex_wake" {
+    return 1;
+  }
+  return 0;
+}
+// the family's dispatcher — the five seats' emitters, verbatim
+// from rt_arm64_mac.rho's own dispatch (the pure-seam law)
+pub fn rt_sync_emit_mac(name: string, mut a: Asm) -> Result[i32, string] {
+  if name == "k.thread_entry" {
+    // E2 native cut 4 — THE TRAMPOLINE (pthread's start routine):
+    // x0 = the pair box ([fnaddr@+16, env@+24] — the spawn's
+    // carrier, the +1s MOVED in per the protocol). Park the
+    // consumer's x27/x30 and x19 (the box seat — callee-saved,
+    // the closure preserves it), establish THIS thread's window
+    // from the base cell (the entry stub stored it at startup;
+    // the writer patches the pre-zeroed adrp/ldr pair against
+    // the cell's seat — the D2c thunk shape generalized), call
+    // the closure with its env, release the env's +1 and the
+    // box's own (the entry owns both — the wasm law), answer
+    // pthread's void* with 0. The words pinned against the
+    // system assembler
+    a.emit32le(2847833083 as u32);
+    a.emit32le(4177529843 as u32);
+    a.label("thread_base_load");
+    a.emit32le(2415919131 as u32);
+    a.emit32le(4181721979 as u32);
+    a.emit32le(2852127731 as u32);
+    a.emit32le(4181723755 as u32);
+    a.emit32le(4181724768 as u32);
+    a.emit32le(3594453344 as u32);
+    a.emit32le(4181724768 as u32);
+    mn_bl(mut a, "fn_k.release");
+    a.emit32le(2853372896 as u32);
+    mn_bl(mut a, "fn_k.release");
+    a.emit32le(2854159328 as u32);
+    a.emit32le(4181724147 as u32); // ldr x19, [sp, #0x10] (the park's seat — 0x10, the first flight's 0x100 restored garbage)
+    a.emit32le(2831318011 as u32);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.thread_spawn" {
+    // E2 native cut 4 — THE SPAWN: (x0 = the pair box) -> i32.
+    // pthread_create(&slot, NULL, k.thread_entry, the pair)
+    // through the module's own ffi stub (bl stub_pthread_create
+    // — the D2b machinery binds libSystem); the trampoline's
+    // address rides the label-resolved ADRP+ADD far pair (the
+    // FnRef law's own widths). THE HANDLE-TABLE LAW (the wasm
+    // road's own protocol mirrored): darwin's pthread_t is a
+    // 47-bit TCB POINTER (0x16xx… — "mach ports under 2^32" was
+    // the first flight's wrong reading; a w-load truncated it
+    // and join answered ESRCH without waiting), so the FULL
+    // 64-bit value parks in the window band's slot table
+    // ([x27+33472, +64*8), demand-zero — the seat law's reserved
+    // band, clear of the walker/eq/hash seats the first flight
+    // collided with) and the spawn answers the SLOT as the i32
+    // handle — the same small-index shape the wasm road's tid
+    // answers. The slot claims atomically (LDADDAL on the claim
+    // word at [x27+33984]); the 65th claim is the defined panic
+    // (the wasm bound). x19/x20 park under the frame (the
+    // caller's pair is callee-saved); x20 carries slot*8 across
+    // the call
+    mn_str_x30_pre(mut a); // stp x29,x30,[sp,#-16]! (x29 frame — calls ride)
+    a.emit32le(2847888371 as u32); // stp x19, x20, [sp, #-16]! (the pair's park)
+    a.emit32le(2852127715 as u32); // mov x3, x0 (the pair — pthread's arg)
+    a.emit32le(3532691465 as u32); // movz x9, #33984 (&claim)
+    mn_add_rr(mut a, 9, 27, 9);
+    a.emit32le(3531604010 as u32); // mov x10, #1
+    a.emit32le(4176085291 as u32); // ldaddal x10, x11, [x9] (x11 = the slot)
+    a.emit32le(3531606026 as u32); // mov x10, #64
+    mn_cmp_reg(mut a, 11, 10);
+    mn_bcond(mut a, "rt_thr_full", 2); // b.hs (65th claim)
+    a.emit32le(3548246388 as u32); // lsl x20, x11, #3 (slot*8 — lives across the call)
+    a.emit32le(3532675081 as u32); // movz x9, #33472 (the table's base)
+    a.emit32le(3548246380 as u32); // lsl x12, x11, #3
+    a.emit32le(2332623731 as u32); // add x19, x27, x9 (&table — x9 the base, NOT x10: the bounds check's 64 still lives there)
+    a.emit32le(2332820083 as u32); // add x19, x19, x12 (&slot — survives the call)
+    a.emit32le(2853372896 as u32); // mov x0, x19 (&tid = &slot)
+    a.emit32le(2854159329 as u32); // mov x1, xzr (attr NULL)
+    a.note_branch("fn_k.thread_entry", 2415919106 as u32, 22);
+    a.note_branch("fn_k.thread_entry", 2432696386 as u32, 12);
+    mn_bl(mut a, "stub_pthread_create");
+    a.emit32le(3544448640 as u32); // lsr x0, x20, #3 (the slot — the i32 handle)
+    a.emit32le(2831242227 as u32); // ldp x19, x20, [sp], #16
+    mn_ldr_x30_post(mut a); // ldp x29,x30,[sp],#16
+    mn_ret64(mut a);
+    a.label("rt_thr_full");
+    emit_arm64_trap_seq_mac(mut a, "thread: the spawn slot table is full", "rt_thr_full_msg");
+    return Result.Ok(0);
+  }
+  if name == "k.thread_join" {
+    // E2 native cut 4 — THE JOIN: (x0 = the i32 slot handle) ->
+    // i32. The slot masks to the table's own 63 (the wasm
+    // road's tid&63 shape), the FULL 64-bit pthread_t loads
+    // from the band, and pthread_join(tid, NULL) parks the
+    // caller through the module's stub until the child's
+    // trampoline rets — the wasm road's done-mask protocol
+    // replaced by pthread's own contract (join IS the futex).
+    // Each handle joins once (the wasm road's own implicit law)
+    mn_str_x30_pre(mut a); // stp x29,x30,[sp,#-16]!
+    a.emit32le(2453672960 as u32); // and x0, x0, #63 (the handle's mask)
+    a.emit32le(3548246016 as u32); // lsl x0, x0, #3
+    a.emit32le(3532675081 as u32); // movz x9, #33472 (the table's base)
+    mn_add_rr(mut a, 9, 27, 9);
+    a.emit32le(2332033312 as u32); // add x0, x9, x0 (&slot)
+    a.emit32le(4181721088 as u32); // ldr x0, [x0] (the full pthread_t)
+    a.emit32le(2854159329 as u32); // mov x1, xzr
+    mn_bl(mut a, "stub_pthread_join");
+    a.emit32le(2854159328 as u32); // mov x0, xzr (0 = ok)
+    mn_ldr_x30_post(mut a); // ldp x29,x30,[sp],#16
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.futex_wait" {
+    // E2's futex tail (the §27-2 wait) — the darwin ulock, RAW:
+    // (addr, expect, us) in x0-x2 shuffle to the kernel's
+    // (operation=ULF_WAIT, addr, value, timeout). The raw word
+    // out: 0 the entry mismatch (the caller's != 1 fold reads
+    // false — never a park), EINTR a wake, ETIMEDOUT the bound's
+    // own return (both true — a lost wake costs one timeout
+    // cycle, never a hang). The words pinned against the system
+    // assembler; syscall 515 + the 0x2000000 class
+    mn_mov_x(mut a, 3, 2);
+    mn_mov_x(mut a, 2, 1);
+    mn_mov_x(mut a, 1, 0);
+    mn_movz(mut a, 0, 1);
+    mn_movz(mut a, 16, 515);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+
+  if name == "k.futex_wake" {
+    // E2's futex tail (the §27-2 notify_all) — ULF_WAKE|
+    // ULF_WAKE_ALL (0x102) over the payload addr; the raw word
+    // drops (the woken count is the kernel's business — the
+    // wrapper's loop re-checks). Syscall 516 + the class bits
+    mn_mov_x(mut a, 1, 0);
+    mn_movz(mut a, 0, 258);
+    mn_movz(mut a, 16, 516);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_sync: unreachable (the gate owns the five names)");
+}

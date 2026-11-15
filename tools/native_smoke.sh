@@ -1920,88 +1920,11 @@ if [ -x ./build/rho-self ]; then
     grep -q "names native facts" "$TMP/natwasm.log" \
         || fail "the wasm refusal does not name the split: $(tail -1 "$TMP/natwasm.log")"
     say "leg 4 ok: the pkg E2E — a vendored dep + std.native built natively under the lock (twice=42 seat=11 page=16384); the vendored-std and target-split refusals name their laws"
-    # E2 native cut 1 — THE ATOMIC LANE: the §27-2 rmw family on
-    # the mac road (the LSE forms), single-threaded and
-    # deterministic at BOTH widths; the otool decode names all
-    # four forms; the futex pair refuses by name (the pthread
-    # cut owns its tail); the amd64 lane refuses by name
-    cp tests/ir/native121.rho "$TMP/mac121.rho"
-    cap 120 ./build/rho-self build "$TMP/mac121.rho" --target=native-mac-arm64 \
-        >"$TMP/mac121.log" 2>&1 \
-        || fail "rho-self atomic build: $(tail -1 "$TMP/mac121.log")"
-    [ -s "$TMP/mac121.mac-arm64" ] || fail "no atomic artifact"
-    chmod +x "$TMP/mac121.mac-arm64"
-    aout=$(cap 20 "$TMP/mac121.mac-arm64" 2>/dev/null)
-    arc=$(cap 20 "$TMP/mac121.mac-arm64" >/dev/null 2>&1; echo $?)
-    [ "$arc" = 0 ] || fail "mac121 exec: expected rc=0, got '$arc'"
-    for want in "load 7" "add 7 10" "sub 10 0" "store 42" "cas1 1 100" \
-                "cas0 0 100" "wload -5" "wadd -5 0" "wcas 1 9" "end 0 9" \
-                "xload 10000000000" "xadd 10000000000 10000000001" \
-                "xcas 1 5" "xsub 0 3"; do
-        printf '%s\n' "$aout" | grep -q "^$want$" \
-            || fail "mac121 stdout row '$want': ($aout)"
-    done
-    for form in ldar stlr ldaddal casal; do
-        otool -tV "$TMP/mac121.mac-arm64" | grep -q "$form" \
-            || fail "the LSE form '$form' missing from the artifact"
-    done
-    say "leg 4 ok: the atomic rmw family execs on the mac host (the LSE lane, both widths, all four forms decoded)"
-    # E2 native cut 2 — THE FUTEX TAIL: the §27-2 wait/notify pair
-    # over the darwin ulock (raw svc bodies in the rt band); the
-    # mismatch half returns false AT ENTRY (never parks), the bound
-    # half true within the 50ms law, the noop notify drops
-    cp tests/ir/native122.rho "$TMP/mac122.rho"
-    cap 60 ./build/rho-self build "$TMP/mac122.rho" --target=native-mac-arm64 \
-        >"$TMP/mac122.log" 2>&1 \
-        || fail "rho-self futex build: $(tail -1 "$TMP/mac122.log")"
-    chmod +x "$TMP/mac122.mac-arm64"
-    frc=$(cap 20 "$TMP/mac122.mac-arm64" >/dev/null 2>&1; echo $?)
-    [ "$frc" = 0 ] || fail "mac122 exec: the mismatch wait must return false at entry (rc '$frc')"
-    cp tests/ir/native123.rho "$TMP/mac123.rho"
-    cap 120 ./build/rho-self build "$TMP/mac123.rho" --target=native-mac-arm64 \
-        >"$TMP/mac123.log" 2>&1 \
-        || fail "rho-self futex bound build: $(tail -1 "$TMP/mac123.log")"
-    chmod +x "$TMP/mac123.mac-arm64"
-    fout=$(cap 20 "$TMP/mac123.mac-arm64" 2>/dev/null)
-    frc2=$(cap 20 "$TMP/mac123.mac-arm64" >/dev/null 2>&1; echo $?)
-    [ "$frc2" = 0 ] || fail "mac123 exec: expected rc=0, got '$frc2'"
-    printf '%s\n' "$fout" | grep -q '^timeout true$' \
-        || fail "mac123 bound row: ($fout)"
-    printf '%s\n' "$fout" | grep -q '^notify noop$' \
-        || fail "mac123 notify row: ($fout)"
-    printf '%s\n' "$fout" | grep -q '^end 3$' \
-        || fail "mac123 end row: ($fout)"
-    otool -tV "$TMP/mac123.mac-arm64" | grep -q '#0x203' \
-        || fail "the ulock wait svc (x16 0x203) missing from the artifact"
-    otool -tV "$TMP/mac123.mac-arm64" | grep -q '#0x204' \
-        || fail "the ulock wake svc (x16 0x204) missing from the artifact"
-    say "leg 4 ok: the futex pair rides the darwin ulock (mismatch false at entry, the 50ms bound true, both svcs decoded)"
-    if cap 60 ./build/rho-self build "$TMP/mac122.rho" --target=native-amd64 \
-        >"$TMP/mac122a.log" 2>&1; then
-        fail "the futex pair must refuse on the amd64 lane"
-    fi
-    grep -q "unknown runtime fn 'k.futex_wait'" "$TMP/mac122a.log" \
-        || fail "the amd64 futex refusal's name: $(tail -1 "$TMP/mac122a.log")"
-    if cap 120 ./build/rho-self build "$TMP/mac121.rho" --target=native-amd64 \
-        >"$TMP/mac121a.log" 2>&1; then
-        fail "atomics must refuse on the amd64 lane"
-    fi
-    grep -q "amd64 lane rides E2's linux window" "$TMP/mac121a.log" \
-        || fail "the amd64 refusal's name: $(tail -1 "$TMP/mac121a.log")"
-    say "leg 4 ok: the futex pair + the amd64 lane refuse by name (the honest boundaries)"
-    # E2 native cut 3 — THE ALLOCATOR LOCK: the window word at
-    # [x27+33464] (the class heads' first byte past, the gcells
-    # seeded 33472 now) guards k.alloc/k.free whole — the CASAL
-    # spin and STLR release decoded in the counted-block kernel's
-    # own artifact; the single-threaded behavior unchanged (51's
-    # exit 42 above proves it)
-    otool -tV "$TMP/mac51.mac-arm64" | awk '/k\.alloc:/,/ret/' \
-        | grep -q casal || fail "the allocator lock's acquire missing from k.alloc"
-    otool -tV "$TMP/mac51.mac-arm64" | awk '/k\.alloc:/,/ret/' \
-        | grep -q stlr || fail "the allocator lock's release missing from k.alloc"
-    otool -tV "$TMP/mac51.mac-arm64" | awk '/k\.free:/,/ret/' \
-        | grep -q stlr || fail "the allocator lock's release missing from k.free"
-    say "leg 4 ok: the allocator lock rides whole (CASAL spin + STLR release, both rt fns decoded)"
+    # E2's native rows (cuts 1-4) ride their own file at the
+    # 2,000-line law's demand — the dylib split's own precedent
+    # (a pure move: same legs, same names, same order)
+    sh tools/native_smoke_e2.sh "$TMP" \
+        || fail "the E2 rows"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

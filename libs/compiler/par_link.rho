@@ -34,6 +34,7 @@ use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.entry_stub_amd64;
 use backends.native.entry_stub_arm64;
+use backends.native.entry_stub_arm64_mac_env_t;
 use backends.native.isel_module_rt_wpg_amd64_s;
 use backends.native.isel_module_rt_wpg_arm64_s;
 use backends.native.isel_module_rt_mac_g_arm64_s;
@@ -225,7 +226,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
             match b8.insts.get(ii8).get().op {
               IrOp.Call(tn8, _) => {
                 if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                  if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.open_dir" && tn8 != "k.getdents" && tn8 != "k.env_sizes" && tn8 != "k.env_get" && tn8 != "k.arg_sizes" && tn8 != "k.arg_get" && tn8 != "k.slice_copy" && tn8 != "k.futex_wait" && tn8 != "k.futex_wake" && bad == "" {
+                  if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.open_dir" && tn8 != "k.getdents" && tn8 != "k.env_sizes" && tn8 != "k.env_get" && tn8 != "k.arg_sizes" && tn8 != "k.arg_get" && tn8 != "k.slice_copy" && tn8 != "k.futex_wait" && tn8 != "k.futex_wake" && tn8 != "k.thread_spawn" && tn8 != "k.thread_join" && tn8 != "k.thread_entry" && bad == "" {
                     bad = tn8;
                   }
                 }
@@ -603,7 +604,21 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
             }
           }
         };
-        match entry_stub_arm64_mac_env(code0, if wants_env2 {
+        // E2 native cut 4: the threads knob derives from the rt
+        // list (the link-side fold, wants_env's own law)
+        let mut wants_thr2 = false;
+        {
+          for rn3 in rt.items() {
+            if rn3 == "k.thread_spawn" {
+              wants_thr2 = true;
+            }
+          }
+        };
+        match entry_stub_arm64_mac_env_t(code0, if wants_env2 {
+          1
+        } else {
+          0
+        }, if wants_thr2 {
           1
         } else {
           0
@@ -615,6 +630,33 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
             // N1.d1: the symbol seat rides the stub's
             // own coordinates (the driver's twin law)
             let mut toff2: i32 = len(stub) as i32 - len(code0) as i32;
+            // E2 native cut 4: the BASE-CELL store's marker (the
+            // pattern-found pre-zeroed pair; the writer patches
+            // it against __DATA slot n_ext). The push rides AFTER
+            // the shift — the module rows net +toff2 into final
+            // coordinates while the pattern-found pair already
+            // sits there (the prefix is the buffer's own head)
+            let mut cell_mark3: i64 = 0 - 1;
+            if wants_thr2 {
+              let wantw1: u32 = 2415919114;
+              let wantw2: u32 = 4177527131;
+              let mut found: i64 = 0 - 1;
+              {
+                let mut qi: usize = 0;
+                while qi + 8 <= toff2 as usize && found < 0 {
+                  let w1: u32 = stub[qi] as u32 | stub[qi + 1] as u32 << 8 | stub[qi + 2] as u32 << 16 | stub[qi + 3] as u32 << 24;
+                  let w2: u32 = stub[qi + 4] as u32 | stub[qi + 5] as u32 << 8 | stub[qi + 6] as u32 << 16 | stub[qi + 7] as u32 << 24;
+                  if w1 == wantw1 && w2 == wantw2 {
+                    found = qi as i64;
+                  }
+                  qi = qi + 4;
+                }
+              };
+              if found < 0 {
+                return Result.Err("native: the base-cell store pair missing from the threads stub (internal)");
+              }
+              cell_mark3 = found;
+            }
             {
               let mut si2: usize = 0;
               while si2 < syms2.len() {
@@ -622,6 +664,9 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
                 si2 = si2 + 1;
               }
             };
+            if cell_mark3 >= 0 {
+              syms2.push(NativeSym { off: cell_mark3 as i32, name: "dylib_cell_store" });
+            }
             match macho_static_syms(stub, syms2) {
               Result.Err(e) => {
                 return Result.Err("macho: " + e);

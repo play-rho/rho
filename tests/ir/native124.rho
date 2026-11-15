@@ -1,0 +1,23 @@
+// native124.rho — E2 NATIVE CUT 4's E2E witness (THE PTHREAD
+// SEAT, arm64 mac): thread_spawn/join over pthread — the
+// trampoline reloads its window from __DATA's base cell, the
+// closure pair moves its +1s across (no counting, the wasm
+// law), the allocator lock keeps the lists whole under the
+// child's allocs, and pthread_join parks the parent in the
+// kernel. Deterministic END STATE (the interleaving is not —
+// the join fences): the child's fetch_add lands before the
+// parent's read.
+// expect: the native FFI lane
+fn main() -> i32 {
+  let counter = Atomic.new(0);
+  let t = thread_spawn(fn() {
+    counter.fetch_add(41);
+  });
+  thread_join(t);
+  if counter.load() == 41 {
+    printf("spawned ok\n");
+    return 0;
+  }
+  printf("BAD {}\n", counter.load());
+  return 1;
+}

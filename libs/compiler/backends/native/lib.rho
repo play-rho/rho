@@ -553,6 +553,7 @@ pub use amd64_isel.isel_one_amd64;
 pub use arm64_isel.isel_one_mac_arm64;
 pub use iselh_sel.entry_stub_arm64_mac;
 pub use iselh_sel.entry_stub_arm64_mac_env;
+pub use iselh_sel.entry_stub_arm64_mac_env_t;
 pub use iselh_sel.mn_window_establish;
 // the module + rt + THE WALKER TABLE FILL (H2a): the fill rides
 // the image HEAD (lea/ADR + the bss store per walker, then a jump
@@ -970,10 +971,11 @@ pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
   let none: Vec[GCell] = Vec.default();
   // the default seed clears the class ladder's bands (the table
   // [32904, 33184) + the heads [33184, 33464)) — GCELL_BASE's own;
-  // E2 native cut 3 reserves [33464, 33472) for the ALLOCATOR
-  // LOCK's word (the spin's seat — see rt_arm64_mac's helpers),
-  // so the gcells seed at 33472 now
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, none, 33472);
+  // E2 cut 3 reserves [33464, 33472) for the ALLOCATOR LOCK's word
+  // and E2 cut 4 the THREAD TABLE [33472, 33992) (the slot table
+  // + its claim word — the seat law in driver/synth.rho), so the
+  // gcells seed at GCELL_BASE (33992) now
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, none, 33992);
 }
 pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   let mut dead: Vec[NativeSym] = Vec.default();
@@ -1388,6 +1390,34 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       }
     }
   }
+  // E2 native cut 4: the trampoline's reload pair rides the syms
+  // (the ffi_stub_<sym> law's own channel) — when the rt band
+  // carries k.thread_entry its PRE-ZEROED adrp x27 + ldr x27
+  // pair (the label thread_base_load) is a writer patch site
+  // against __DATA's base cell, exactly the dylib thunk shape.
+  // The exec road's stub-store marker comes from the driver (the
+  // pattern search); this one is the band's own seat, so both
+  // roads see one marker channel
+  {
+    let mut has_entry = false;
+    {
+      for rn2 in rt.items() {
+        if rn2 == "k.thread_entry" {
+          has_entry = true;
+        }
+      }
+    };
+    if has_entry {
+      match a.label_offset("thread_base_load") {
+        Option.Some(to2) => {
+          syms.push(NativeSym { off: to2, name: "thread_base_load" });
+        },
+        Option.None => {
+          return Result.Err("isel: the thread entry seat lost its base-load label (internal)");
+        },
+      }
+    }
+  };
   // N1.d1: the runtime symtab — BETWEEN the rt band and the
   // pool: rt.btw (the band's last fn) reaches the anchor with
   // one ADR on BOTH lanes (the pool that follows cannot wedge

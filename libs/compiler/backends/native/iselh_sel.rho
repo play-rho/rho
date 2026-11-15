@@ -1854,6 +1854,15 @@ pub fn entry_stub_arm64_mac(code: []u8) -> Result[[]u8, string] {
 // stub byte-identical (every standing artifact unmoved — the
 // emission-inert-by-construction law)
 pub fn entry_stub_arm64_mac_env(code: []u8, wants_env: i32) -> Result[[]u8, string] {
+  return entry_stub_arm64_mac_env_t(code, wants_env, 0);
+}
+// E2 native cut 4: the THREADS twin — after the window stands,
+// the stub parks x27 into __DATA's BASE CELL (the pre-zeroed
+// adrp x10 + str pair; the driver finds the pair by its pattern
+// and the writer patches the page delta against the cell's
+// seat — the D2c cell law generalized to the exec road). Every
+// spawned thread's trampoline reloads its window from the cell
+pub fn entry_stub_arm64_mac_env_t(code: []u8, wants_env: i32, wants_threads: i32) -> Result[[]u8, string] {
   let mut a = Asm.new();
   if wants_env == 1 {
     // the park captures BOTH entry blocks: envp in x2 AND argv in
@@ -1867,6 +1876,13 @@ pub fn entry_stub_arm64_mac_env(code: []u8, wants_env: i32) -> Result[[]u8, stri
   // N1.1d: park X27 = the heap window (the shared emission —
   // mn_window_establish's own law; the fail tail is the stub's)
   mn_window_establish(mut a, "entry_winfail");
+  if wants_threads == 1 {
+    // the base-cell store: adrp x10, +0 (the writer's patch
+    // seat) + str x27, [x10] — the trampoline's reload pair's
+    // own mirror (both patched against __DATA slot n_ext)
+    a.emit32le(2415919114 as u32);
+    a.emit32le(4177527131 as u32);
+  }
   if wants_env == 1 {
     // the cells' stores — x9's mask value is dead here; the cells
     // ride the guard band's top-16: argv at 0x7EFFFF0 (the parked

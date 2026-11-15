@@ -606,6 +606,80 @@ hold.
       seed's module never calls k.* — the lock's bytes are the
       kernel-bearing artifacts' own, pinned by the smoke's
       otool decode of both rt fns).]
+      [E2 NATIVE CUT 4 LANDED (2026-11-15, session 165) — THE
+      PTHREAD SEAT (arm64 mac): thread_spawn/join whole through
+      libSystem. THE SHAPE: the entry stub stores the window
+      base into __DATA's base cell (slot n_ext on the externs'
+      page — the D2c cell law generalized to the exec road; the
+      driver pattern-finds the stub's pre-zeroed adrp x10 + str
+      pair, the writer patches it, and the push rides AFTER the
+      sym shift — the marker is already in final-buffer
+      coordinates while the module rows net +toff2); every
+      spawned thread's TRAMPOLINE (k.thread_entry, pthread's
+      start routine) reloads its x27 from that cell before any
+      module code (the rt tail pushes its own marker,
+      thread_base_load, through the ffi_stub_<sym> channel, and
+      the writer's patch block is now MARKER-GATED on both
+      roads); k.thread_spawn parks x19/x20 (the first flight
+      ate the caller's x19), passes the pair as pthread's arg,
+      and k.thread_join parks in pthread_join through the D2b
+      stubs. THE HANDLE-TABLE LAW: darwin's pthread_t is a
+      47-bit TCB pointer (0x16xx… — the first flight's "mach
+      ports under 2^32" read a w-load truncated it and join
+      answered ESRCH without waiting), so the full word parks
+      in the window band's 64-slot table ([x27+33472, +512),
+      demand-zero — the SEAT LAW's reserved band, clear of the
+      walker/eq/hash seats the first flight collided with; the
+      claim word at 33984 counts by LDADDAL; the 65th spawn is
+      the defined panic) and spawn answers
+      the SLOT — the small-i32 shape the wasm road's tid
+      answers, one spawn surface both roads. THE +1 MOVE LAW:
+      the carrier box ([fnaddr@+16, env@+24], BOTH lanes at
+      the I64 width — the first flight's I32 stores truncated
+      64-bit pointers) moves its +1s to the trampoline whole;
+      the parent releases nothing (the first flight freed the
+      carrier under the child's reads). FOUR FLIGHT FINDS
+      healed in the landing, each pinned: the trampoline's x19
+      restore read [sp,#0x100] (garbage; #0x10 is the park's
+      seat), the spawn's ADRP+ADD far pair carried a wrong-base
+      ADD word (add x2, X0 — the FnRef precedent's pre-zeroed
+      word mis-copied), and TWO LATENT DEFECTS the E2E
+      surfaced: the writer seated the UNDEFINED nlist rows
+      AFTER the strtab (stroff counts them — every extern-road
+      name read shifted 16*n_ext late; nm/lldb misread every
+      symbol; the rows now ride inside the nlist family where
+      their seat always said), and CUT 2's futex rt push rode
+      UNCONDITIONALLY — every kcalls-bearing amd64/linux build
+      refused whole at the rt table since cut 2 landed (the
+      docker-less smoke legs had skipped the lane; caught by
+      the §31 repr(C) inertness row's lane walk — the push is
+      mac-gated in both drivers now), AND CUT 3'S OWN SEAT
+      DEBT: the lock landed at [x27+33464] while GCELL_BASE
+      stayed there — every gcell-bearing build wrote its first
+      static ON the lock word and k.alloc's CASAL spun forever
+      (the io suite's fixture hung at its first write; cut 3
+      moved the no-gcells BUMP seed alone, not the cells' base;
+      the seat law now reserves the lock, the thread table
+      [33472, 33992), and seeds the gcells at 33992), AND CUT
+      3'S LOCK-LEAK: k.free's class-walk exhaustion and
+      span-guard exits branched past the lock release — the
+      first non-class-sized free left the lock held and the
+      next k.alloc spun forever (native74's stamped-walker E2E,
+      hung at its third Drop's printf; every held exit now
+      lands at the release). E2E: native124 (spawn +
+      join park, the counter's fetch_add end state) and
+      native125 (the child PRINTS through the reloaded window,
+      the join fencing the line order); the otool decode pins
+      both pthread binds, the LDADDAL claim, and the
+      trampoline's reload pair; the non-mac roads refuse by
+      name (session 166's re-flight catch: the mac-gate moved
+      the refusal from the rt table's text to the isels'
+      generic outside-module — both isel call doors now name
+      the sync family's law, the linux arm64 twin row with it).
+      The remaining E2 open rows: the
+      linux threads tails, the `// concurrent:` native lanes,
+      §27's table amendment, and std.sync's native E2E
+      (the wrappers' futex backing rides cuts 1-2's seats).]
       [THE FUTEX SEAT LANDED (session 158, same day): §27-2's
       method list grew wait/notify_all on the lock-word class
       (u32/i32 alone — a wait compares the whole 4-byte cell;

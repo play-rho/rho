@@ -1,0 +1,17 @@
+// native125.rho — E2 NATIVE CUT 4's second witness (THE PTHREAD
+// SEAT's cross-thread window): the child PRINTS — printf rides the
+// pooled strings, the walker table and k.alloc through the
+// trampoline's RELOADED x27 (the base cell's own law), not the
+// parent's register. Deterministic ORDER: the child's line lands
+// before the parent's (the join fences — pthread's contract).
+// The fixture carries NO Atomic, so the amd64 lane's refusal names
+// the pthread seat itself (the rt table's own row).
+// expect: the native FFI lane
+fn main() -> i32 {
+  let t = thread_spawn(fn() {
+    printf("from the child\n");
+  });
+  thread_join(t);
+  printf("joined\n");
+  return 0;
+}

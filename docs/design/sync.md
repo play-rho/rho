@@ -143,15 +143,22 @@ which roads RUN the blocking paths.
 ## E2's remaining seats (not this document's)
 
 - `thread_spawn/join` on the native roads (clone/futex syscall tails).
+  The MAC road LANDED 2026-11-15 (E2 native cut 4 — the pthread seat
+  over libSystem; the register's E2 row owns the record). The linux
+  rows keep their clone/futex tails.
 - The allocator lock's native seat (the rt files' single-threaded
-  comments retire with it).
+  comments retire with it). LANDED 2026-11-15 (E2 native cut 3).
 - The `// concurrent:` protocol's native lanes and §27's profile table
   amendment ride the implementation waves, each with its fixtures.
 
 ## The native seat's shape (addendum, drafted 2026-11-15 after D2c cuts 2-4)
 
-NOT LAW — a draft refinement of the seats above, grounded in what the
-C lane landed:
+DRAFTED, then LANDED WHOLE by E2's native cuts 1-4 (2026-11-15) —
+the addendum below is the record of the shape as it now stands in
+the tree, with the pthread seat's own law seated by cut 4: the
+spawn answers a small i32 SLOT HANDLE (the window band's 64-slot
+table parks the full 64-bit pthread_t — darwin's is a 47-bit TCB
+pointer, not a mach port), one spawn surface with the wasm road:
 
 - **THE PER-THREAD WINDOW LAW is already proven.** D2c cut 2's thunk
   design — reload x27 from a __DATA cell per call, never trust the

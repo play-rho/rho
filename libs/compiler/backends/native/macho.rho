@@ -622,6 +622,20 @@ pub fn dylib_thunks_of(syms: Vec[NativeSym]) -> Vec[i64] {
   };
   return offs;
 }
+// E2 native cut 4: the trampoline's reload anchor — the rt tail
+// pushes one "thread_base_load" row when the band carries
+// k.thread_entry (the pre-zeroed adrp x27 + ldr x27 pair the
+// writer patches against the same base cell)
+pub fn thread_load_of(syms: Vec[NativeSym]) -> i64 {
+  {
+    for s5 in syms.items() {
+      if s5.name == "thread_base_load" {
+        return s5.off as i64;
+      }
+    }
+  };
+  return 0 - 1;
+}
 // the __init_offsets content seat: the u32 rides the post-code gap,
 // 4-aligned (inside __TEXT's file extent; the section header and
 // the seat fixpoint read this one law)
@@ -1077,60 +1091,97 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       ei2 = ei2 + 1;
     }
   }
-  // D2c cut 2 + cut 4: the runtime-init patches — every marker's
-  // PRE-ZEROED pair (the head's adrp+str, each thunk's adrp+ldr)
-  // gets BOTH words against the base cell's final seat: the cell
+  // D2c cut 2 + E2 cut 4: the runtime-init patches — every
+  // marker's PRE-ZEROED pair (the head's or the exec stub's
+  // adrp+str, each thunk's or the trampoline's adrp+ldr) gets
+  // BOTH words against the base cell's final seat: the cell
   // rides __DATA's page at slot n_ext (the externs' D2b slot law
   // untouched — cut 4 seats the two families on one page), so
   // the lo12 is n_ext*8 and the load/store word carries it in
   // imm12 (the same patch shape the D2b stub pairs ride). The
-  // register differs by seat (x10 the store, x27 the reloads)
-  if is_dylib {
-    let cell_vm2: i64 = TEXT_BASE + le_off + n_ext * 8;
-    let mut patch_sites: Vec[i64] = Vec.default();
-    patch_sites.push(cell_off);
-    {
-      let mut ti2: usize = 0;
-      while ti2 < thunk_offs.len() {
-        patch_sites.push(thunk_offs.get(ti2).get());
-        ti2 = ti2 + 1;
+  // register differs by seat (x10 the store, x27 the reloads).
+  // CUT 4's OWN LAW: the marker IS the knob — the exec road's
+  // stub-store marker (the driver's pattern search) and the
+  // trampoline's reload marker (the rt tail's own push) gate the
+  // patch on BOTH roads; the dylib refusal pair above still
+  // demands its own rows
+  {
+    let thr_off: i64 = thread_load_of(syms);
+    // the gate's own law: the dylib road patches its sites whole
+    // (the refusal pair above guarantees them); the EXEC road's
+    // knob is the TRAMPOLINE marker alone — the stub-store row
+    // only ever rides beside it (threads seat the externs), and
+    // a dylib marker list on an exec build stays inert (the
+    // synthetic batteries' own law: the same rows build a type-2
+    // image untouched)
+    if is_dylib || thr_off >= 0 {
+      if thr_off >= 0 && cell_off < 0 {
+        return Result.Err("macho: the threads stub's base-cell store is missing (internal — spawn seats the stub marker)");
       }
-    };
-    {
-      let mut psi: usize = 0;
-      while psi < patch_sites.len() {
-        let off2 = patch_sites.get(psi).get();
-        let insn_vm: i64 = TEXT_BASE + text_off + off2;
-        let pdisp2: i64 = (cell_vm2 & -4096) - (insn_vm & -4096) >> 12;
-        // adrp x10 for the store (site 0), adrp x27 for the
-        // thunks (the rest) — the rd bits ride the base word
-        let wbase: i64 = if psi == 0 {
-          2415919114
-        } else {
-          2415919131
-        };
-        let w3: i64 = wbase | (pdisp2 & 3) << 29 | (pdisp2 >> 2 & 524287) << 5;
-        // the pair word: str x27,[x10,#lo12] (site 0) or
-        // ldr x27,[x27,#lo12] (the thunks) — imm12 = lo12>>3
-        let w2base: i64 = if psi == 0 {
-          4177527131
-        } else {
-          4181721979
-        };
-        let w4: i64 = w2base | (cell_vm2 & 4095) >> 3 << 10;
-        let at2: usize = (text_off + off2) as usize;
-        out.set(at2, (w3 & 255) as u8);
-        out.set(at2 + 1, (w3 >> 8 & 255) as u8);
-        out.set(at2 + 2, (w3 >> 16 & 255) as u8);
-        out.set(at2 + 3, (w3 >> 24 & 255) as u8);
-        out.set(at2 + 4, (w4 & 255) as u8);
-        out.set(at2 + 5, (w4 >> 8 & 255) as u8);
-        out.set(at2 + 6, (w4 >> 16 & 255) as u8);
-        out.set(at2 + 7, (w4 >> 24 & 255) as u8);
-        psi = psi + 1;
+      if n_ext <= 0 && !is_dylib {
+        return Result.Err("macho: the base-cell patches need the __DATA page (internal — the thread seats always bind their externs)");
+      }
+      if (n_ext + 1) * 8 > MACHO_PAGE {
+        return Result.Err("macho: the base cell's slot rides past the __DATA page (the extern count leaves no seat)");
+      }
+      let cell_vm2: i64 = TEXT_BASE + le_off + n_ext * 8;
+      // kind 0 = the store pair (adrp x10 + str x27,[x10,#lo12]),
+      // kind 1 = a reload pair (adrp x27 + ldr x27,[x27,#lo12])
+      let mut patch_sites: Vec[i64] = Vec.default();
+      let mut patch_kinds: Vec[i32] = Vec.default();
+      if cell_off >= 0 {
+        patch_sites.push(cell_off);
+        patch_kinds.push(0);
+      }
+      {
+        let mut ti2: usize = 0;
+        while ti2 < thunk_offs.len() {
+          patch_sites.push(thunk_offs.get(ti2).get());
+          patch_kinds.push(1);
+          ti2 = ti2 + 1;
+        }
+      };
+      if thr_off >= 0 {
+        patch_sites.push(thr_off);
+        patch_kinds.push(1);
+      }
+      {
+        let mut psi: usize = 0;
+        while psi < patch_sites.len() {
+          let off2 = patch_sites.get(psi).get();
+          let kind2 = patch_kinds.get(psi).get();
+          let insn_vm: i64 = TEXT_BASE + text_off + off2;
+          let pdisp2: i64 = (cell_vm2 & -4096) - (insn_vm & -4096) >> 12;
+          // adrp x10 for the store, adrp x27 for the reloads —
+          // the rd bits ride the base word
+          let wbase: i64 = if kind2 == 0 {
+            2415919114
+          } else {
+            2415919131
+          };
+          let w3: i64 = wbase | (pdisp2 & 3) << 29 | (pdisp2 >> 2 & 524287) << 5;
+          // the pair word: str x27,[x10,#lo12] or
+          // ldr x27,[x27,#lo12] — imm12 = lo12>>3
+          let w2base: i64 = if kind2 == 0 {
+            4177527131
+          } else {
+            4181721979
+          };
+          let w4: i64 = w2base | (cell_vm2 & 4095) >> 3 << 10;
+          let at2: usize = (text_off + off2) as usize;
+          out.set(at2, (w3 & 255) as u8);
+          out.set(at2 + 1, (w3 >> 8 & 255) as u8);
+          out.set(at2 + 2, (w3 >> 16 & 255) as u8);
+          out.set(at2 + 3, (w3 >> 24 & 255) as u8);
+          out.set(at2 + 4, (w4 & 255) as u8);
+          out.set(at2 + 5, (w4 >> 8 & 255) as u8);
+          out.set(at2 + 6, (w4 >> 16 & 255) as u8);
+          out.set(at2 + 7, (w4 >> 24 & 255) as u8);
+          psi = psi + 1;
+        }
       }
     }
-  }
+  };
   while out.len() as i64 < le_off {
     out.push(0);
   }
@@ -1198,6 +1249,25 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
         si3 = si3 + 1;
       }
     };
+    // D2b's undefined rows seat BEFORE the strtab (the nlist
+    // family is CONTIGUOUS: stroff = symoff + 16*(nsyms+n_ext)
+    // counts them — the first flight wrote them after the strtab,
+    // shifting every name read 16*n_ext bytes late; a pre-existing
+    // defect on the whole extern road, caught by cut 4's nm/lldb
+    // witness. N_UNDF|N_EXT, library ordinal in n_desc's high
+    // byte — the two-level namespace's own shape
+    if n_ext > 0 {
+      let mut ei3: usize = 0;
+      while ei3 < ext_names.len() {
+        v32le(mut out, ext_strxs.get(ei3).get());
+        out.push(1);
+        out.push(0);
+        out.push(0);
+        out.push(ext_ords.get(ei3).get() as u8);
+        v64le(mut out, 0);
+        ei3 = ei3 + 1;
+      }
+    }
     let mut ti: usize = 0;
     while ti < strtab.len() {
       out.push(strtab.get(ti).get());
@@ -1214,23 +1284,11 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       zi2 = zi2 + 1;
     }
   }
-  // D2b: the undefined rows (N_UNDF|N_EXT, library ordinal 1 in
-  // n_desc's high byte — the two-level namespace's own shape),
-  // then the bind stream. The extern road's 1-byte empty export
+  // D2b: the bind stream (the undefined rows seat earlier, with
+  // the nlist family). The extern road's 1-byte empty export
   // trie rides ONLY when no real trie follows (cut 4: the dylib
   // trie REPLACES the empty seat — one command, both spans)
   if n_ext > 0 {
-    let mut ei3: usize = 0;
-    while ei3 < ext_names.len() {
-      v32le(mut out, ext_strxs.get(ei3).get());
-      out.push(1);
-      out.push(0);
-      // n_desc's high byte: the symbol's library ordinal
-      out.push(0);
-      out.push(ext_ords.get(ei3).get() as u8);
-      v64le(mut out, 0);
-      ei3 = ei3 + 1;
-    }
     let mut bi2: usize = 0;
     while bi2 < bind.len() {
       out.push(bind.get(bi2).get());

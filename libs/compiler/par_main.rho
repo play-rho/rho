@@ -1041,6 +1041,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   // then the image grows the RW bss window the kernel
   // allocates over
   let mut kcalls = false;
+  let mut kthreads = false;
   let mut kfirst = "";
   {
     for f3 in ordered.items() {
@@ -1068,6 +1069,9 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
               if kfirst == "" {
                 kfirst = en5;
               }
+              if en5 == "k.thread_spawn" || en5 == "k.thread_join" {
+                kthreads = true;
+              }
             }
           }
         }
@@ -1079,6 +1083,9 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             IrOp.Call(tn, _) => {
               if len(tn) as i32 >= 2 && tn[0] == 107 && tn[1] == 46 {
                 kcalls = true;
+                if tn == "k.thread_spawn" || tn == "k.thread_join" {
+                  kthreads = true;
+                }
                 if kfirst == "" {
                   kfirst = tn;
                 }
@@ -1105,9 +1112,25 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     rt.push("k.rn_norm");
     // E2 native cut 2: the futex tail's two seats (the darwin
     // ulock — the mac road alone; the linux rows ride their
-    // futex(2) when the box seats their E2E)
-    rt.push("k.futex_wait");
-    rt.push("k.futex_wake");
+    // futex(2) when the box seats their E2E). MAC-GATED (the
+    // landing's own repayment — the driver's twin law: the first
+    // flight pushed unconditionally and every kcalls-bearing
+    // amd64/linux build refused whole at the rt table)
+    if mac == 1 {
+      rt.push("k.futex_wait");
+      rt.push("k.futex_wake");
+    }
+    // E2 native cut 4: the pthread trampoline + the spawn/join
+    // seats (the ffi stubs bind libSystem through the module's
+    // own stub table). MAC-GATED with the futex pair (the
+    // re-flight's catch: the ungated push refused at the linux
+    // rt tables' generic text — the whole sync family names its
+    // law at the isel call doors now)
+    if kthreads && mac == 1 {
+      rt.push("k.thread_spawn");
+      rt.push("k.thread_join");
+      rt.push("k.thread_entry");
+    }
     // THE WEAK FAMILY (the wasm kernel_core twin — the
     // ledger's kernel-surface law: every family the
     // lower can emit needs its native seats)

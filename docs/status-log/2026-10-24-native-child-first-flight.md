@@ -46,6 +46,95 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 165 (2026-11-15): E2 native cut 4 — THE PTHREAD SEAT landed whole; two latent defects the E2E surfaced
+
+The draft tree session 164 left in flight (threads: the lower's
+native arm, the rt trampoline/spawn/join, the stub's base-cell
+store, the driver/par marker wiring) SIGBUS'd at the entry
+stub's unpatched adrp on its first exec — the writer's patch
+block was dylib-only. The cut landed whole after seven root
+causes, each pinned by the E2E, the assembler, or the smoke:
+
+1. THE PATCH CHANNEL: the writer's runtime-init patch block
+   generalized to BOTH roads, marker-gated — the exec road's
+   stub-store marker (the driver's pattern search; the push now
+   rides AFTER the sym shift: the found pair is already in
+   final-buffer coordinates while the module rows net +toff2 —
+   the draft's pre-shift push double-counted) and the rt tail's
+   own `thread_base_load` marker (the ffi_stub_<sym> channel)
+   gate it; a dylib marker list on an exec build stays inert
+   (the synthetic batteries' law — the first gate draft refused
+   the §31 row's exec build and the battery caught it).
+2. THE TRAMPOLINE'S x19 RESTORE read [sp,#0x100] (garbage —
+   #0x10 is the park's seat), and the spawn's ADRP+ADD far pair
+   carried a wrong-base ADD (add x2, x0 — the FnRef precedent's
+   pre-zeroed word mis-copied; x2 = pair+2236 reached
+   pthread_create as the start routine).
+3. THE TID WIDTH: darwin's pthread_t is a 47-bit TCB POINTER
+   (0x16xx…), not a mach port — the draft's `ldr w0` truncated
+   it and join answered ESRCH without waiting ("BAD 41" outside
+   lldb, "BAD 0" under it — the race the broken join masked).
+   THE HANDLE-TABLE LAW: the window band's 64-slot table
+   ([x27+33472, +512), demand-zero — the SEAT LAW's reserved
+   band, clear of the walker/eq/hash seats the first draft
+   collided with; LDADDAL claim at 33984; the 65th spawn the
+   defined panic) parks the full word and spawn answers the
+   SLOT — the small-i32 handle the wasm road's tid answers, one
+   surface both roads. join masks &63 and loads the full word
+   (the wasm road's own mask shape).
+4. THE +1 MOVE + WIDTH: the carrier box's two lanes stored at
+   I32 truncated the 64-bit fnaddr/env pointers; the parent's
+   Release of the carrier freed it under the child's reads.
+   Both lanes now I64; the parent releases nothing — the
+   trampoline's two k.release calls consume the moved +1s
+   (the wasm protocol whole). The spawn parks x19/x20 (the
+   draft ate the caller's x19 unparked).
+5. FOUR LATENT DEFECTS, pre-existing on landed rows: the writer
+   seated the UNDEFINED nlist rows AFTER the strtab (stroff
+   counts them — every extern-road name read shifted 16*n_ext
+   late; nm/lldb misread every symbol since D2b; the rows now
+   ride inside the nlist family), CUT 2's futex rt push rode
+   UNCONDITIONALLY — every kcalls-bearing amd64/linux build
+   refused whole at the rt table since cut 2 landed (the
+   docker-less smoke legs skipped the lane; the §31 repr(C)
+   inertness row's lane walk caught it; the push is mac-gated
+   in both drivers now, with the repayment named in the code) —
+   CUT 3'S SEAT DEBT: the allocator lock landed at
+   [x27+33464] while GCELL_BASE stayed there, so every
+   gcell-bearing build wrote its first static ON the lock word
+   and k.alloc's CASAL spun forever (the full smoke's io-suite
+   leg caught it — the fixture hung at its first file write;
+   cut 3's "seed default moved to 33472" moved the no-gcells
+   BUMP seed alone. The seat law now reads: lock [33464,
+   33472), thread table [33472, 33984) + claim [33984, 33992),
+   gcells from GCELL_BASE = 33992 — the whole fixed band of the
+   window named in one law, synth.rho's own comment) — and
+   CUT 3'S LOCK-LEAK: k.free's class-walk exhaustion and
+   span-guard exits branched STRAIGHT to the ret, past the
+   lock release — the first non-class-sized free (a raw-spanned
+   block, the leak guard's own case) left the lock HELD and
+   the next k.alloc spun forever (native74's stamped-walker
+   E2E hung at its third Drop's printf; every exit now lands
+   at the release — "the pop/push alone" law whole).
+
+WITNESSES: native124 (spawn + join park; the counter's
+fetch_add end state; 8/8 stable; codesign clean) + native125
+(the child PRINTS through the reloaded window — the pool/walker
+lanes cross-thread — the join fencing the line order); the
+smoke's cut-4 rows pin the otool decodes (both pthread binds,
+the LDADDAL claim, the trampoline's reload pair) and the
+non-mac roads' by-name refusal (session 166's re-flight catch:
+the mac-gate changed the amd64/linux refusal from the rt
+table's text to the isels' generic outside-module — BOTH isel
+call doors now name the sync family's law, and the linux arm64
+road's twin got its own row); battery_macho 31/31 (the §31
+row green again on the mac-gate) + battery_macho_dylib 6/6;
+fmt fixpoint on every touched file. The register's E2 row and
+the sync design addendum carry the landed records; the
+addendum's "NOT LAW" marker retired with the seat. OPEN on E2:
+the linux threads tails, the `// concurrent:` native lanes,
+§27's table amendment, std.sync's native E2E.
+
 ### Session 164 (2026-11-15): the audit round's own error caught; the gate's NINE-file size-law debt
 
 THE FOURTH WIND'S ANALYSIS ERROR, caught by re-audit: the claim

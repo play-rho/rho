@@ -92,7 +92,7 @@ use backends.native.macho_static_syms_d;
 use backends.native.elf_static_syms;
 use backends.native.elf_static_syms_d;
 use backends.native.entry_stub_arm64_mac;
-use backends.native.entry_stub_arm64_mac_env;
+use backends.native.entry_stub_arm64_mac_env_t;
 use backends.native.WalkerSlot;
 use backends.wasm.write;
 use backends.wasm.load;
@@ -664,6 +664,7 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
               // then the image grows the RW bss window the kernel
               // allocates over
               let mut kcalls = false;
+              let mut kthreads = false;
               let mut kfirst = "";
               {
                 for f3 in ordered.items() {
@@ -676,6 +677,11 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                             kcalls = true;
                             if kfirst == "" {
                               kfirst = tn;
+                            }
+                            // E2 native cut 4: the pthread seats
+                            // ride only when a spawn/join rides
+                            if tn == "k.thread_spawn" || tn == "k.thread_join" {
+                              kthreads = true;
                             }
                           }
                         },
@@ -700,9 +706,29 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 rt.push("k.rn_norm");
                 // E2 native cut 2: the futex tail's two seats (the
                 // darwin ulock — the mac road alone; the linux rows
-                // ride their futex(2) when the box seats their E2E)
-                rt.push("k.futex_wait");
-                rt.push("k.futex_wake");
+                // ride their futex(2) when the box seats their E2E).
+                // MAC-GATED (the landing's own repayment): the first
+                // flight pushed the pair unconditionally and every
+                // kcalls-bearing amd64/linux build refused whole at
+                // the rt table ("unknown runtime fn 'k.futex_wait'")
+                // — caught by the §31 repr(C) inertness row's lane
+                // walk, which the docker-less smoke legs had skipped
+                if mac == 1 {
+                  rt.push("k.futex_wait");
+                  rt.push("k.futex_wake");
+                }
+                // E2 native cut 4: the pthread trampoline + the
+                // spawn/join seats (the ffi stubs bind libSystem
+                // through the module's own stub table). MAC-GATED
+                // with the futex pair (the re-flight's catch: the
+                // ungated push refused at the linux rt tables'
+                // generic text — the whole sync family names its
+                // law at the isel call doors now)
+                if kthreads && mac == 1 {
+                  rt.push("k.thread_spawn");
+                  rt.push("k.thread_join");
+                  rt.push("k.thread_entry");
+                }
                 // THE WEAK FAMILY (the wasm kernel_core twin — the
                 // ledger's kernel-surface law: every family the
                 // lower can emit needs its native seats)
@@ -1367,7 +1393,7 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                         match b8.insts.get(ii8).get().op {
                           IrOp.Call(tn8, _) => {
                             if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.open_dir" && tn8 != "k.getdents" && tn8 != "k.env_sizes" && tn8 != "k.env_get" && tn8 != "k.arg_sizes" && tn8 != "k.arg_get" && tn8 != "k.slice_copy" && tn8 != "k.futex_wait" && tn8 != "k.futex_wake" && bad == "" {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.open_dir" && tn8 != "k.getdents" && tn8 != "k.env_sizes" && tn8 != "k.env_get" && tn8 != "k.arg_sizes" && tn8 != "k.arg_get" && tn8 != "k.slice_copy" && tn8 != "k.futex_wait" && tn8 != "k.futex_wake" && tn8 != "k.thread_spawn" && tn8 != "k.thread_join" && tn8 != "k.thread_entry" && bad == "" {
                                 bad = tn8;
                               }
                             }
@@ -1620,7 +1646,15 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                         },
                       }
                     }
-                    match entry_stub_arm64_mac_env(code0, if wants_env2 {
+                    // E2 native cut 4: the stub-store marker's find
+                    // (staged — the push rides AFTER the sym shift,
+                    // the marker's own coordinate law)
+                    let mut cell_mark2: i64 = 0 - 1;
+                    match entry_stub_arm64_mac_env_t(code0, if wants_env2 {
+                      1
+                    } else {
+                      0
+                    }, if kthreads {
                       1
                     } else {
                       0
@@ -1632,6 +1666,32 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                         // the symbol seat rides the stub's own
                         // coordinates (the macho LC_SYMTAB twin)
                         let mut toff2: i32 = len(stub) as i32 - len(code0) as i32;
+                        // E2 native cut 4: the BASE-CELL store's
+                        // marker — the pre-zeroed adrp x10 + str
+                        // pair found by pattern in the stub
+                        // prefix (the writer patches it against
+                        // __DATA slot n_ext, the D2c cell law on
+                        // the exec road)
+                        if kthreads {
+                          let wantw1: u32 = 2415919114;
+                          let wantw2: u32 = 4177527131;
+                          let mut found: i64 = 0 - 1;
+                          {
+                            let mut qi: usize = 0;
+                            while qi + 8 <= toff2 as usize && found < 0 {
+                              let w1: u32 = stub[qi] as u32 | stub[qi + 1] as u32 << 8 | stub[qi + 2] as u32 << 16 | stub[qi + 3] as u32 << 24;
+                              let w2: u32 = stub[qi + 4] as u32 | stub[qi + 5] as u32 << 8 | stub[qi + 6] as u32 << 16 | stub[qi + 7] as u32 << 24;
+                              if w1 == wantw1 && w2 == wantw2 {
+                                found = qi as i64;
+                              }
+                              qi = qi + 4;
+                            }
+                          };
+                          if found < 0 {
+                            return Result.Err("native: the base-cell store pair missing from the threads stub (internal)");
+                          }
+                          cell_mark2 = found;
+                        }
                         // the DWARF join rides the pre-shift starts
                         let dfns2: Vec[DwarfFn] = if dbg {
                           join_dwarf(syms2, lines2, fm, toff2)
@@ -1645,6 +1705,16 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                             si2 = si2 + 1;
                           }
                         };
+                        // E2 cut 4's own seat law: the marker rides
+                        // AFTER the shift — the module rows net
+                        // +toff2 into final-buffer coordinates while
+                        // the pattern-found pair is ALREADY there
+                        // (the prefix is the buffer's own head); a
+                        // pre-shift push would double-count toff2
+                        // and patch off the end of the pair
+                        if cell_mark2 >= 0 {
+                          syms2.push(NativeSym { off: cell_mark2 as i32, name: "dylib_cell_store" });
+                        }
                         // THE SUBPROGRAM SEAT LAW: the DIE seats ride
                         // the syms' own post-shift coordinates — the
                         // stub PREPENDS on this road and the line

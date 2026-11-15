@@ -887,10 +887,41 @@ pub fn low_intrinsic_v128[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: 
 // W.R10's law; the module's wasi_thread_start entry loads the pair
 // back and releases the box after the call)
 pub fn low_thread_spawn[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val {
-  if !lw.threads {
+  if !lw.threads && !lw.native {
     lw.f.set_term(lw.cur, Term.Trap("thread: spawn refused by host"));
     lw.dead = true;
     return Val.I64(0);
+  }
+  // E2 native cut 4: pthread through the rt band — the closure
+  // pair parks in a k.alloc'd box ([fnaddr@+16, env@+24], BOTH
+  // LANES AT THE I64 WIDTH — a code pointer and a heap ref are
+  // full words on arm64; the first flight's I32 stores truncated
+  // them), and k.thread_spawn does pthread_create through the
+  // module's own ffi stub (the D2b machinery binds libSystem).
+  // THE +1 MOVE LAW (the wasm protocol whole): the carrier's own
+  // +1 and the env's +1 BOTH move to the trampoline — the parent
+  // releases NOTHING (the first flight released the carrier at
+  // spawn, freeing the box under the child's reads); the
+  // trampoline's two k.release calls consume them. THE HANDLE
+  // ANSWER: darwin's pthread_t is a 47-bit TCB pointer, so the
+  // rt seat parks the full word in the window's slot table and
+  // answers the SLOT — the small-i32 shape the wasm road's tid
+  // answers (one spawn surface, both roads); the join rides
+  // k.thread_join over the handle — pthread's contract replaces
+  // the wasm done-mask protocol whole
+  if lw.native {
+    let pvn = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let pairn = materialize(mut lw, pvn, IrTy.Fn2);
+    let fin = lw.f.emit(lw.cur, IrTy.I64, IrOp.SlotGet(0, Val.Reg(pairn), 0));
+    let bxn = lw.f.emit(lw.cur, IrTy.I64, IrOp.SlotGet(0, Val.Reg(pairn), 1));
+    let pbn = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(32))));
+    let _s1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I64, Val.Reg(pbn), Val.Reg(fin), 16));
+    let _s2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I64, Val.Reg(pbn), Val.Reg(bxn), 24));
+    let tidn = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.thread_spawn", vec1(Val.Reg(pbn))));
+    return Val.Reg(tidn);
   }
   let pv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
   if lw.err != "" || lw.dead {
@@ -928,9 +959,21 @@ pub fn low_thread_spawn[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val 
 // never reaches the threads tail (the conc:wasi law — build +
 // validate only)
 pub fn low_thread_join[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val {
-  if !lw.threads {
+  if !lw.threads && !lw.native {
     lw.f.set_term(lw.cur, Term.Trap("thread: spawn refused by host"));
     lw.dead = true;
+    return Val.I64(0);
+  }
+  // E2 native cut 4: pthread_join through the rt band's own ffi
+  // stub — the kernel parks the caller until the child's
+  // trampoline rets; the futex machinery joins nothing
+  if lw.native {
+    let tvn = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I32));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let tn = materialize(mut lw, tvn, IrTy.I32);
+    let _j = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.thread_join", vec1(Val.Reg(tn))));
     return Val.I64(0);
   }
   let tv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I32));

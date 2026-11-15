@@ -854,10 +854,20 @@ pub fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string 
 // walker table [0, 32768), eq state 32768, hash state 32832, the
 // nalloc bump cell 32896, THE CLASS LADDER'S TABLE
 // [32904, 33184) (35 u64 seats — nalloc's seed branch fills it)
-// and ITS HEADS [33184, 33464) (demand-zero), the statics' gcells
-// from GCELL_BASE — the bump seed (gseed = GCELL_BASE + gbytes)
-// clears every band before the first block lands
-pub const GCELL_BASE: i64 = 33464;
+// and ITS HEADS [33184, 33464) (demand-zero), THE ALLOCATOR LOCK's
+// reserved word [33464, 33472) (E2 cut 3 — the mac lane's spin
+// seat; the other roads keep it reserved), THE THREAD TABLE
+// [33472, 33984) (E2 cut 4 — 64 pthread_t slots, demand-zero)
+// with its LDADDAL claim word at [33984, 33992), and the statics'
+// gcells from GCELL_BASE — the bump seed (gseed = GCELL_BASE +
+// gbytes) clears every band before the first block lands.
+// CUT 3'S OWN REPAYMENT (session 165's find): the lock landed at
+// 33464 while GCELL_BASE stayed there — every gcell-bearing mac
+// build wrote its first static ON the lock word and k.alloc's
+// CASAL spun forever (the io suite fixture hung at its first
+// write; cut 3's "seed default moved to 33472" moved the
+// no-gcells BUMP seed alone, not the cells' base)
+pub const GCELL_BASE: i64 = 33992;
 fn gcell_lane_is_float(t: IrTy) -> bool {
   if t == IrTy.F64 {
     return true;

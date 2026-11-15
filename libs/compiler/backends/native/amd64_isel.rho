@@ -1216,6 +1216,14 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
               ki = ki + 1;
             }
             if !hit {
+              // E2's sync family (the futex pair + the pthread
+              // seats) rides the mac lane — the mac-gated rt push
+              // (session 165's repayment) keeps the names out of
+              // this road's rt list, so the named refusal beats
+              // the generic outside-module text at this door
+              if name == "k.futex_wait" || name == "k.futex_wake" || name == "k.thread_spawn" || name == "k.thread_join" || name == "k.thread_entry" {
+                return Result.Err("isel_amd64: the sync family (the futex pair + the pthread seats) rides the mac lane (E2's native cuts 2+4) — the amd64 lane rides E2's linux window");
+              }
               return Result.Err("isel_amd64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
             }
           },
