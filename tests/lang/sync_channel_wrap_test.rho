@@ -1,0 +1,111 @@
+// spec: E2's std.sync (docs/design/sync.md) — THE WRAP LAW: the
+// bounded ring reuses its cells — a sender on slot s (cell s%cap)
+// waits for the cell's round free word 2s, and the reader that
+// took slot s recycles the cell by storing the NEXT round's free
+// word 2(s+cap) — the per-slot sequence law's own arithmetic. The
+// landed row never sent past the cap (the fixture that pinned the
+// closed law filled the ring exactly), so the recycle word's
+// defect class was untested: a store of 2s+2 (the NEXT SLOT's
+// free word — a different cell at every cap but 1) parks the
+// first wrapping sender on a word nobody will ever write. This
+// fixture drives TWO full wraps (5 values through a cap-2 ring,
+// FIFO order value-checked) in the park-free serial shape — every
+// send finds its free word, every recv its publish word; a broken
+// marker law parks the wrap sender (the runner's cap answers red)
+// while the closed law still holds at the end.
+// concurrent: true
+// final: v0=10
+// final: v1=20
+// final: v2=30
+// final: v3=40
+// final: v4=50
+// final: closed-send=false
+// final: closed-recv=none
+use std.sync.Channel;
+fn main() -> i32 {
+  let mut ch: Channel[i32] = Channel.new(2usize, 0);
+  if !ch.send(10) {
+    printf("BAD open send\n");
+    return 1;
+  }
+  if !ch.send(20) {
+    printf("BAD open send2\n");
+    return 1;
+  }
+  match ch.recv() {
+    Option.Some(a) => {
+      printf("v0={}\n", a);
+    },
+    Option.None => {
+      printf("BAD drain0\n");
+      return 1;
+    },
+  }
+  // THE WRAP: slot 2 reuses cell 0 — the recycle after v0 must
+  // have stored cell 0's round-1 free word 4
+  if !ch.send(30) {
+    printf("BAD wrap send\n");
+    return 1;
+  }
+  match ch.recv() {
+    Option.Some(b) => {
+      printf("v1={}\n", b);
+    },
+    Option.None => {
+      printf("BAD drain1\n");
+      return 1;
+    },
+  }
+  if !ch.send(40) {
+    printf("BAD wrap send2\n");
+    return 1;
+  }
+  match ch.recv() {
+    Option.Some(c) => {
+      printf("v2={}\n", c);
+    },
+    Option.None => {
+      printf("BAD drain2\n");
+      return 1;
+    },
+  }
+  // THE SECOND WRAP: slot 4 reuses cell 0 again — round 2's free
+  // word 8
+  if !ch.send(50) {
+    printf("BAD wrap send3\n");
+    return 1;
+  }
+  ch.close();
+  match ch.recv() {
+    Option.Some(d) => {
+      printf("v3={}\n", d);
+    },
+    Option.None => {
+      printf("BAD drain3\n");
+      return 1;
+    },
+  }
+  match ch.recv() {
+    Option.Some(e) => {
+      printf("v4={}\n", e);
+    },
+    Option.None => {
+      printf("BAD drain4\n");
+      return 1;
+    },
+  }
+  if ch.send(60) {
+    printf("BAD send-after-close\n");
+    return 1;
+  }
+  printf("closed-send=false\n");
+  match ch.recv() {
+    Option.Some(_) => {
+      printf("BAD recv-after-close\n");
+      return 1;
+    },
+    Option.None => {},
+  }
+  printf("closed-recv=none\n");
+  return 0;
+}

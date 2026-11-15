@@ -223,8 +223,12 @@ pub fn Channel.recv(mut self) -> Option[T] {
   }
   let v = self.buf.get((slot % (self.cap as u32)) as usize);
   // the recycle marker: the cell is free for round slot+cap —
-  // 2(slot+cap) = the next sender's free word
-  cell.store(published + 1);
+  // the store IS the law's own word, 2(slot+cap), the next
+  // sender's free word (the first flight stored published+1 =
+  // 2s+2, the NEXT SLOT's free word — a different cell at every
+  // cap but 1 — parking the first wrapping sender on a word
+  // nobody writes; healed with the wrap fixture, session 166)
+  cell.store((slot + self.cap as u32) * 2);
   cell.notify_all();
   return v;
 }

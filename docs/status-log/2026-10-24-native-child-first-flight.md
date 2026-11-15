@@ -46,6 +46,51 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 166 (2026-11-15): cut 4's commit round — the re-flight's two catches; THE CHANNEL WRAP HEAL
+
+Session 165 landed E2 cut 4 whole but uncommitted (its smoke
+flight died with the session). The commit round re-flew the
+smoke and the re-flight caught TWO loose ends in the tree
+before anything landed, both refusal-side:
+
+1. THE REFUSAL-NAME DRIFT, twice over: the mac-gate (cut 4's
+   own repayment) kept the futex names out of the non-mac rt
+   lists, so the amd64 refusal moved from the rt table's
+   "unknown runtime fn" to the isel's GENERIC outside-module
+   text — both isel call doors (amd64 + arm64) now name the
+   sync family's law, and the linux arm64 road's twin got its
+   own smoke row (a named refusal without a witness is dead
+   code). The SECOND catch: the pthread names' rt push was
+   still ungated — kthreads pushed k.thread_* on every road,
+   so the amd64 pthread refusal surfaced at the rt emitter's
+   generic text instead of the named door; the push is
+   mac-gated in both drivers now (the link-side fold reads the
+   gated list, wants_env's own law).
+2. THE DECODE OVERFIT: the cut-4 row's trampoline-reload grep
+   demanded a bare `ldr x27, [x27]` — but the reload's lo12 IS
+   the base cell's seat (n_ext*8 = #0x10 for pthread_create +
+   pthread_join) and otool prints the immediate. The exec rows
+   passed every flight (the seat works — the artifact rebuilt
+   by hand says "spawned ok" twice); the pattern pins the PAIR
+   now, immediate and all.
+
+THE CHANNEL WRAP HEAL, found drafting std.sync's native E2E
+(the next row): Channel.recv's recycle store wrote
+published+1 = 2s+2 — the NEXT SLOT's free word, a different
+cell at every cap but 1 — where the per-slot sequence law (the
+code's own comment) demands the next ROUND's word 2(s+cap): the
+first sender past the cap parks on a word nobody writes (the
+50ms bound makes it a poll-forever, never a hang). The landed
+wasm row never sent past the cap — the closed-law fixture
+filled the ring exactly — so the wrap path was untested the day
+it landed; the boot runner's fuel cap answers RED on the
+current tree ("instruction budget exhausted" — the probe ran
+before the heal) and GREEN after: tests/lang/
+sync_channel_wrap_test.rho — five values through a cap-2 ring,
+TWO full wraps, FIFO order value-checked, the closed law total
+at the end; the park-free serial shape is deterministic on
+every road that seats it.
+
 ### Session 165 (2026-11-15): E2 native cut 4 — THE PTHREAD SEAT landed whole; two latent defects the E2E surfaced
 
 The draft tree session 164 left in flight (threads: the lower's
