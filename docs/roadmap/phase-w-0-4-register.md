@@ -530,6 +530,35 @@ hold.
       a single-threaded road is a deadlock by construction).
       Not law until the owning rows land; the acceptance table
       rides the design.]
+      [E2 NATIVE CUT 1 LANDED (2026-11-15, session 164) —
+      THE ATOMIC LANE (arm64 mac, the LSE forms): the §27-2 rmw
+      family — new/load/store/fetch_add/fetch_sub/cas, both
+      widths — seats on the mac road. The lower's native arm
+      unlocks the family ALONE (the futex pair keeps its named
+      build refusal — the wait/notify tail is the pthread cut's
+      own row; Shared and spawn keep theirs — spawn answers the
+      D19 runtime trap as §27-5 designs). The isel maps the
+      family to single-instruction LSE words PINNED against the
+      system assembler (LDAR/STLR the acquire/release pair —
+      wasm's seqcst mapping, the wasmtime shape; LDADDAL add;
+      NEG+LDADDAL sub; CASAL cas), the amd64 lane refusing by
+      name (its window rides E2's linux row). TWO FLIGHT FINDS,
+      both healed in the landing: THE USE LAW (the interval
+      pre-pass never recorded the Atomic operands as uses, so
+      the coloring handed the receiver's home to the dst and
+      fetch_add faulted at address 19 — x1 held the addend, not
+      the box ref; the operands now extend their intervals at
+      the op, Load/Store's own law), and THE CASAL SEAT TRUTH
+      (Rt is a PURE INPUT that keeps the new value; Rs keeps the
+      expected on success and takes the memory's old value on
+      failure — pinned by the C twin on this host, the doc-
+      memory had it backwards; the expected now seats in the dst
+      home so the lower's Cmp(Eq) fold reads exactly "success").
+      E2E: native121 — every old-value row pinned at both widths
+      (i64 X-form included), otool naming all four LSE forms;
+      the futex refusal (native122) + the amd64 refusal pinned
+      in the same smoke row. The self canary BYTE-IDENTICAL (the
+      emission change is purely additive); fmt fixpoint seated.]
       [THE FUTEX SEAT LANDED (session 158, same day): §27-2's
       method list grew wait/notify_all on the lock-word class
       (u32/i32 alone — a wait compares the whole 4-byte cell;

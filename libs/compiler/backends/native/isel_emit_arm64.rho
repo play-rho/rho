@@ -1053,6 +1053,290 @@ pub fn isel_emit_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
             },
           }
         },
+        IrOp.Atomic(sub, wide, off, ops) => {
+          // E2 NATIVE CUT 1 — THE ATOMIC LANE (arm64, the LSE
+          // forms; Apple silicon is armv8.2+ — the LDXR/STXR
+          // loop never rides this lane). The wasm seat's rmw
+          // family maps to single instructions PINNED against
+          // the system assembler (the field checks rode the cut
+          // itself): LDAR/STLR the plain pair (the acquire/
+          // release forms — wasm's seqcst maps through, the
+          // wasmtime shape), LDADDAL add, NEG+LDADDAL sub (the
+          // two's-complement wrap is the defined fold), CASAL
+          // the compare-swap (Rt carries the NEW value in and
+          // the OLD out — the lower's Cmp fold reads it after).
+          // The futex pair (wide==2) refuses BY NAME: its tail
+          // is __ulock_wait/__ulock_wake through the C lane,
+          // E2's pthread cut owns that row
+          if wide == 2 {
+            return Result.Err("isel_arm64: the futex pair (wait/notify_all) rides E2's pthread cut on the native roads — the atomic rmw lane alone seats today");
+          }
+          if lane_is_flty(lane_at(f, ins.dst as i32)) {
+            return Result.Err("isel_arm64: an atomic dst is an integer lane (the rmw family seats the 4/8-byte cells alone)");
+          }
+          let sfb: i64 = if wide == 1 {
+            1073741824
+          } else {
+            0
+          };
+          // THE SEAT LAW (the two shared scratches): sel_opnd64
+          // parks consts in x17 and spill reloads in x10, so a
+          // second seating clobbers the first — every value is
+          // CAPTURED into its final LSE seat before the next
+          // operand seats, and the addr fold rides LAST (its
+          // x17 is dead to everything already captured)
+          if sub == 16 || sub == 17 {
+            // load — LDAR Rt, [addr]. The base seats first (no
+            // value lanes); the const law of every ref boundary
+            // rides the base (a mac const below 2GiB is
+            // window-relative and rebuilds through x27)
+            let mut base_is_const_win = false;
+            match ops.get(0).get() {
+              Val.I64(x0) => {
+                if mac == 1 && x0 < 2147483648 {
+                  arm64_load_imm(mut a, 17, x0);
+                  mn_add_rr(mut a, 17, 17, 27);
+                  base_is_const_win = true;
+                }
+              },
+              _ => {},
+            }
+            let sel_base: Result[string, string] = if base_is_const_win {
+              Result.Ok("x17")
+            } else {
+              sel_opnd64(mut sel, mut a, ops.get(0).get())
+            };
+            match sel_base {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(bs0) => {
+                let h = sel_home2(mut sel, ins.dst, "x11", "v31");
+                match arm64_regcode(h.reg) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(dr) => {
+                    match arm64_regcode(bs0) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(bc) => {
+                        let mut rn: i64 = 0;
+                        if off == 0 {
+                          rn = bc as i64;
+                        } else {
+                          let addw: i64 = 2432696320 | off as i64 << 10 | bc as i64 << 5 | 17;
+                          a.emit32le(addw as u32);
+                          rn = 17;
+                        }
+                        let ldw: i64 = 2296380416 + sfb | rn << 5 | dr as i64;
+                        a.emit32le(ldw as u32);
+                        if h.scratch {
+                          sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          } else {
+            if sub == 23 || sub == 24 {
+              // store — STLR Rs, [addr]; unit (the IR's dst is a
+              // dummy). The value seats first, captured into x10
+              // (nothing else is seated); the base follows
+              match sel_opnd64(mut sel, mut a, ops.get(1).get()) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(vs0) => {
+                  match arm64_regcode(vs0) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(vc) => {
+                      mn_mov_x(mut a, 10, vc);
+                      match sel_opnd64(mut sel, mut a, ops.get(0).get()) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(bs1) => {
+                          match arm64_regcode(bs1) {
+                            Result.Err(e) => {
+                              return Result.Err(e);
+                            },
+                            Result.Ok(bc1) => {
+                              let mut rn1: i64 = 0;
+                              if off == 0 {
+                                rn1 = bc1 as i64;
+                              } else {
+                                let addw1: i64 = 2432696320 | off as i64 << 10 | bc1 as i64 << 5 | 17;
+                                a.emit32le(addw1 as u32);
+                                rn1 = 17;
+                              }
+                              let stw: i64 = 2292186112 + sfb | rn1 << 5 | 10;
+                              a.emit32le(stw as u32);
+                            },
+                          }
+                        },
+                      }
+                    },
+                  }
+                },
+              }
+            } else {
+              if sub == 30 || sub == 31 || sub == 37 || sub == 38 {
+                // fetch_add / fetch_sub — LDADDAL Rs, Rt, [addr];
+                // the OLD value yields in Rt. The addend seats
+                // first, is captured into the dst home (the
+                // chained law: the allocator sees it live, so the
+                // home cannot steal it), then NEG'd in place for
+                // sub (Rs==Rt is architecturally fine — Rs reads
+                // before Rt writes)
+                match sel_opnd64(mut sel, mut a, ops.get(1).get()) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(vs1) => {
+                    match arm64_regcode(vs1) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(vc1) => {
+                        let h1 = sel_home2(mut sel, ins.dst, "x11", "v31");
+                        match arm64_regcode(h1.reg) {
+                          Result.Err(e) => {
+                            return Result.Err(e);
+                          },
+                          Result.Ok(dr1) => {
+                            mn_mov_x(mut a, dr1, vc1);
+                            if sub == 37 || sub == 38 {
+                              if wide == 1 {
+                                mn_sub_x(mut a, dr1, 31, dr1);
+                              } else {
+                                let negw: i64 = 1258291200 | dr1 as i64 << 16 | 31 << 5 | dr1 as i64;
+                                a.emit32le(negw as u32);
+                              }
+                            }
+                            match sel_opnd64(mut sel, mut a, ops.get(0).get()) {
+                              Result.Err(e) => {
+                                return Result.Err(e);
+                              },
+                              Result.Ok(bs2) => {
+                                match arm64_regcode(bs2) {
+                                  Result.Err(e) => {
+                                    return Result.Err(e);
+                                  },
+                                  Result.Ok(bc2) => {
+                                    let mut rn2: i64 = 0;
+                                    if off == 0 {
+                                      rn2 = bc2 as i64;
+                                    } else {
+                                      let addw2: i64 = 2432696320 | off as i64 << 10 | bc2 as i64 << 5 | 17;
+                                      a.emit32le(addw2 as u32);
+                                      rn2 = 17;
+                                    }
+                                    let rmww: i64 = 3101687808 + sfb | dr1 as i64 << 16 | rn2 << 5 | dr1 as i64;
+                                    a.emit32le(rmww as u32);
+                                    if h1.scratch {
+                                      sel_store_back64(mut sel, mut a, ins.dst, h1.reg);
+                                    }
+                                  },
+                                }
+                              },
+                            }
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              } else {
+                if sub == 72 || sub == 73 {
+                  // cas — CASAL Rs(expected), Rt(new), [addr]. THE
+                  // SEAT TRUTH (the first flight's find, pinned by
+                  // the C twin on this host): Rt is a PURE INPUT —
+                  // it keeps the new value; Rs KEEPS the expected
+                  // on success and takes the memory's OLD value on
+                  // failure. The lower's only consumer of the dst
+                  // is the Cmp(Eq, dst, expect) fold, so seating
+                  // the EXPECTED in the dst home makes the fold
+                  // read exactly "success": equal iff the swap
+                  // landed. The NEW captures into x10 first (its
+                  // seat may be x17), the base seats last
+                  match sel_opnd64(mut sel, mut a, ops.get(2).get()) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(ws0) => {
+                      match arm64_regcode(ws0) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(wc0) => {
+                          mn_mov_x(mut a, 10, wc0);
+                          match sel_opnd64(mut sel, mut a, ops.get(1).get()) {
+                            Result.Err(e) => {
+                              return Result.Err(e);
+                            },
+                            Result.Ok(es0) => {
+                              match arm64_regcode(es0) {
+                                Result.Err(e) => {
+                                  return Result.Err(e);
+                                },
+                                Result.Ok(ec0) => {
+                                  let h2 = sel_home2(mut sel, ins.dst, "x11", "v31");
+                                  match arm64_regcode(h2.reg) {
+                                    Result.Err(e) => {
+                                      return Result.Err(e);
+                                    },
+                                    Result.Ok(dr2) => {
+                                      mn_mov_x(mut a, dr2, ec0);
+                                      match sel_opnd64(mut sel, mut a, ops.get(0).get()) {
+                                        Result.Err(e) => {
+                                          return Result.Err(e);
+                                        },
+                                        Result.Ok(bs3) => {
+                                          match arm64_regcode(bs3) {
+                                            Result.Err(e) => {
+                                              return Result.Err(e);
+                                            },
+                                            Result.Ok(bc3) => {
+                                              let mut rn3: i64 = 0;
+                                              if off == 0 {
+                                                rn3 = bc3 as i64;
+                                              } else {
+                                                let addw3: i64 = 2432696320 | off as i64 << 10 | bc3 as i64 << 5 | 17;
+                                                a.emit32le(addw3 as u32);
+                                                rn3 = 17;
+                                              }
+                                              let casw: i64 = 2296445952 + sfb | dr2 as i64 << 16 | rn3 << 5 | 10;
+                                              a.emit32le(casw as u32);
+                                              if h2.scratch {
+                                                sel_store_back64(mut sel, mut a, ins.dst, h2.reg);
+                                              }
+                                            },
+                                          }
+                                        },
+                                      }
+                                    },
+                                  }
+                                },
+                              }
+                            },
+                          }
+                        },
+                      }
+                    },
+                  }
+                } else {
+                  return Result.Err("isel_arm64: the atomic subop " + format("{}", sub as i64) + " is not the LSE lane's (load/store/fetch_add/fetch_sub/cas alone seat)");
+                }
+              }
+            }
+          }
+        },
         IrOp.SlotGet(_, b2, i2) => {
           match b2 {
             Val.Reg(r) => {

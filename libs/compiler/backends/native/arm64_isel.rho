@@ -198,6 +198,34 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
               return Result.Err("isel_arm64: " + f.name + ": store " + ir_ty_name(sw9) + " at +" + format("{}", off as i64) + " is width-misaligned for the imm12 scaling");
             }
           },
+          IrOp.Atomic(_, wide2, off2, ops2) => {
+            // E2 native cut 1 — THE ATOMIC LANE: the LSE forms
+            // (Apple silicon is armv8.2+; no LDXR/STXR loop rides
+            // this lane). The futex marker (wide==2) and the
+            // offset's reach refuse HERE, at the door — the
+            // emission arm carries the same names (defense in
+            // depth, the house law). THE USE LAW (the flight's
+            // own find): every operand is a live use at this pos
+            // — without the interval extension the coloring
+            // hands the receiver's home to the dst and the
+            // emission's base read sees the captured value (the
+            // first flight's fetch_add faulted at address 19:
+            // x1 held the addend 3, not the box ref)
+            if wide2 == 2 {
+              return Result.Err("isel_arm64: the futex pair (wait/notify_all) rides E2's pthread cut on the native roads — the atomic rmw lane alone seats today");
+            }
+            if off2 as i64 < 0 || off2 as i64 > 4095 {
+              return Result.Err("isel_arm64: " + f.name + ": an atomic at +" + format("{}", off2 as i64) + " rides past the addr fold's imm12 (the rc payload seats at +16)");
+            }
+            let asc: i64 = if wide2 == 1 {
+              8
+            } else {
+              4
+            };
+            if off2 as i64 % asc != 0 {
+              return Result.Err("isel_arm64: " + f.name + ": an atomic at +" + format("{}", off2 as i64) + " is width-misaligned (the LSE forms demand natural alignment)");
+            }
+          },
           IrOp.SlotGet(k2, b2, i2) => {
             if !slot_row_ok(f, b2, i2) {
               return Result.Err("isel_arm64: " + f.name + ": slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind " + format("{}", k2 as i64) + ") at base " + base_diag(f, b2) + " idx " + format("{}", i2 as i64));
@@ -1015,6 +1043,26 @@ fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
                 }
               },
               _ => {},
+            }
+          },
+          IrOp.Atomic(_, _, _, ops2) => {
+            // the use law (E2's cut 1, the first flight's find):
+            // every operand is a live use at this pos — without
+            // the extension the coloring hands the receiver's
+            // home to the dst and the emission's base read sees
+            // the captured value (fetch_add faulted at 19: x1
+            // held the addend, not the box ref)
+            let mut oi: usize = 0;
+            while oi < ops2.len() {
+              match ops2.get(oi).get() {
+                Val.Reg(r) => {
+                  if ivs.get(r as usize).get().end < pos {
+                    ivs.get(r as usize).get().end = pos;
+                  }
+                },
+                _ => {},
+              }
+              oi = oi + 1;
             }
           },
           IrOp.Store(_, base, val, _) => {

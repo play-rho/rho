@@ -315,12 +315,19 @@ pub fn low_weak_get[WC: LowExprCore](mut lw: Lower, e: Node, recv: Node, elem: T
 // the element's own width. The D19 guard rides the Lower's threads
 // flag — a build-time refusal, never a probe.
 pub fn low_atomic[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> Val {
-  if !lw.threads {
-    if lw.native {
-      lw.err = "atomics outside the wasm32-wasi-threads target (the native atomic seat rides Phase N)";
-    } else {
-      lw.err = "atomics ride the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)";
-    }
+  // E2 native cut 1: the ATOMIC family unlocks on the native
+  // roads (§27-7's profile — native answers atomics): the rmw
+  // class alone (new/load/store/fetch_add/fetch_sub/cas). The
+  // futex pair keeps a named refusal — its wait/notify tail is
+  // the pthread cut's own row (__ulock through the C lane); the
+  // Shared wrapper and spawn keep theirs (they ride lw.threads,
+  // which the native road still clears)
+  if !lw.threads && !lw.native {
+    lw.err = "atomics ride the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)";
+    return Val.I64(0);
+  }
+  if !lw.threads && (id == 59 || id == 60) {
+    lw.err = "the futex pair (wait/notify_all) rides E2's pthread cut on the native roads — the atomic rmw lane alone seats today";
     return Val.I64(0);
   }
   let recv = e.lhs.get();

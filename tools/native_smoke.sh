@@ -1920,6 +1920,46 @@ if [ -x ./build/rho-self ]; then
     grep -q "names native facts" "$TMP/natwasm.log" \
         || fail "the wasm refusal does not name the split: $(tail -1 "$TMP/natwasm.log")"
     say "leg 4 ok: the pkg E2E — a vendored dep + std.native built natively under the lock (twice=42 seat=11 page=16384); the vendored-std and target-split refusals name their laws"
+    # E2 native cut 1 — THE ATOMIC LANE: the §27-2 rmw family on
+    # the mac road (the LSE forms), single-threaded and
+    # deterministic at BOTH widths; the otool decode names all
+    # four forms; the futex pair refuses by name (the pthread
+    # cut owns its tail); the amd64 lane refuses by name
+    cp tests/ir/native121.rho "$TMP/mac121.rho"
+    cap 120 ./build/rho-self build "$TMP/mac121.rho" --target=native-mac-arm64 \
+        >"$TMP/mac121.log" 2>&1 \
+        || fail "rho-self atomic build: $(tail -1 "$TMP/mac121.log")"
+    [ -s "$TMP/mac121.mac-arm64" ] || fail "no atomic artifact"
+    chmod +x "$TMP/mac121.mac-arm64"
+    aout=$(cap 20 "$TMP/mac121.mac-arm64" 2>/dev/null)
+    arc=$(cap 20 "$TMP/mac121.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$arc" = 0 ] || fail "mac121 exec: expected rc=0, got '$arc'"
+    for want in "load 7" "add 7 10" "sub 10 0" "store 42" "cas1 1 100" \
+                "cas0 0 100" "wload -5" "wadd -5 0" "wcas 1 9" "end 0 9" \
+                "xload 10000000000" "xadd 10000000000 10000000001" \
+                "xcas 1 5" "xsub 0 3"; do
+        printf '%s\n' "$aout" | grep -q "^$want$" \
+            || fail "mac121 stdout row '$want': ($aout)"
+    done
+    for form in ldar stlr ldaddal casal; do
+        otool -tV "$TMP/mac121.mac-arm64" | grep -q "$form" \
+            || fail "the LSE form '$form' missing from the artifact"
+    done
+    say "leg 4 ok: the atomic rmw family execs on the mac host (the LSE lane, both widths, all four forms decoded)"
+    cp tests/ir/native122.rho "$TMP/mac122.rho"
+    if cap 60 ./build/rho-self build "$TMP/mac122.rho" --target=native-mac-arm64 \
+        >"$TMP/mac122.log" 2>&1; then
+        fail "the futex pair must refuse on the native road"
+    fi
+    grep -q "pthread cut" "$TMP/mac122.log" \
+        || fail "the futex refusal's name: $(tail -1 "$TMP/mac122.log")"
+    if cap 120 ./build/rho-self build "$TMP/mac121.rho" --target=native-amd64 \
+        >"$TMP/mac121a.log" 2>&1; then
+        fail "atomics must refuse on the amd64 lane"
+    fi
+    grep -q "amd64 lane rides E2's linux window" "$TMP/mac121a.log" \
+        || fail "the amd64 refusal's name: $(tail -1 "$TMP/mac121a.log")"
+    say "leg 4 ok: the futex pair + the amd64 lane refuse by name (the honest boundaries)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

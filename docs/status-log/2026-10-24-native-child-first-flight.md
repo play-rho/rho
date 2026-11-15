@@ -76,6 +76,30 @@ BYTE-IDENTICAL through the move, batteries 50/50 + 37/37); the
 D2 battery rows to battery_macho_dylib.rho (31/31 + 6/6 — the
 same 37 rows). The remaining six ride this session's next winds.
 
+THE SIX REPAID THE SAME SESSION (each a pure move, its canary
+byte-identical through the cut): driver/native's dylib-header and
+lower-plumbing families (native_hdr.rho + native_lower.rho); the
+wasm kernel's sprint family (kernel_sprint.rho); boot's repr(C)
+§31 family (check_reprc.c — the self road's reprc.rho seam taken
+an hour earlier on the C side); boot's comparability family
+(check_cmp.c); boot's thread-spawn pre-pass (emit_spawn.c); and
+boot's make/slice-literal family (emit_make.c). Every source
+file under the law again; the register's "repo-wide" close
+restored the same day the guard caught its erosion.
+
+THEN E2 NATIVE CUT 1 — THE ATOMIC LANE (arm64 mac, the LSE
+forms), the session's own product cut: the §27-2 rmw family
+seats on the mac road (the register's E2 row owns the full
+record). The cut's two flight finds are the session's lessons:
+the interval pre-pass's use law (operands unrecorded as uses →
+the coloring poached the receiver's home → fetch_add faulted at
+address 19), and the CASAL seat truth (Rt is a pure input; Rs
+keeps the expected on success, takes the old on failure — the
+doc memory had it backwards, the C twin on this host pinned it).
+E2E: native121's every old-value row green at both widths, the
+four LSE forms named by otool; the futex pair and the amd64 lane
+refuse by name; the self canary byte-identical.
+
 ### Session 163, fourth wind — the review round, the smokes, and the gate's fmt catch
 
 The session opened by seating session 162's residue: tests/out.txt

@@ -1,0 +1,55 @@
+// native121.rho — E2 NATIVE CUT 1's E2E witness (THE ATOMIC
+// LANE, arm64 mac): the §27-2 rmw family — load/store/
+// fetch_add/fetch_sub/cas at BOTH widths (the i64 cell rides the
+// X-form LSE words, the i32 cell the W-form), single-threaded
+// and deterministic (the old-value semantics alone; the
+// cross-thread fixtures ride the pthread cut, E2's next row).
+// The smoke builds this with --target=native-mac-arm64 and pins
+// every stdout line + exit 0; the same row pins the futex pair's
+// by-name refusal (the wait/notify tail is the pthread cut's
+// own row) and the amd64 lane's refusal.
+// expect: the native FFI lane
+fn main() -> i32 {
+  let a = Atomic.new(7);
+  printf("load {}\n", a.load());
+  printf("add {} {}\n", a.fetch_add(3), a.load());
+  printf("sub {} {}\n", a.fetch_sub(10), a.load());
+  a.store(42);
+  printf("store {}\n", a.load());
+  let ok1 = a.cas(42, 100);
+  printf("cas1 {} {}\n", if ok1 {
+    1
+  } else {
+    0
+  }, a.load());
+  let ok2 = a.cas(41, 200);
+  printf("cas0 {} {}\n", if ok2 {
+    1
+  } else {
+    0
+  }, a.load());
+  let w = Atomic.new(-5);
+  printf("wload {}\n", w.load());
+  printf("wadd {} {}\n", w.fetch_add(5), w.load());
+  let ok3 = w.cas(0, 9);
+  printf("wcas {} {}\n", if ok3 {
+    1
+  } else {
+    0
+  }, w.load());
+  a.store(0);
+  printf("end {} {}\n", a.load(), w.load());
+  let big: i64 = 10000000000;
+  let b = Atomic.new(big);
+  printf("xload {}\n", b.load());
+  printf("xadd {} {}\n", b.fetch_add(1), b.load());
+  let okx = b.cas(10000000001, 5);
+  printf("xcas {} {}\n", if okx {
+    1
+  } else {
+    0
+  }, b.load());
+  b.store(0);
+  printf("xsub {} {}\n", b.fetch_sub(0 - 3), b.load());
+  return 0;
+}

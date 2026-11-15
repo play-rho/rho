@@ -210,3 +210,6 @@ C lane landed:
    identically both roads.
 4. OPEN (E2's native wave): the native seats (spawn/join, the
    allocator lock) land with the same fixtures per road.
+   [CUT 1 LANDED 2026-11-15: the atomic rmw family on the mac
+   road — the LSE lane, both widths, the futex pair still
+   refusing by name; the register's E2 row owns the record.]
