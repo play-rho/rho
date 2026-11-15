@@ -100,6 +100,28 @@ E2E: native121's every old-value row green at both widths, the
 four LSE forms named by otool; the futex pair and the amd64 lane
 refuse by name; the self canary byte-identical.
 
+CUT 2 THE SAME HOUR — THE FUTEX TAIL (the darwin ulock, raw):
+the §27-2 wait/notify pair seats as RT CALLS (the lower's native
+arm → k.futex_wait/wake, hand-emitted svc bodies in the rt
+band), the fold `!= 0` (the raw kernel word's own space — the
+first flight's wasm `!= 1` fold inverted the mismatch half), the
+bound 50ms in µs. native122 (the cut-1 refusal witness) FLIPPED
+to the mismatch E2E; native123 pins the bound; the amd64 lane
+refuses by name. TWO FLIGHT FINDS: the allow-lists and rt tables
+live in BOTH drivers (the selfcli rides the par road — the
+sequential edit alone served a stale refusal), and the ckcache
+served stale checks twice mid-flight (content-keyed, blind to
+the compiler's own changes — REGISTERED as the cache's own row;
+both incidents healed by content bumps or cache clears).
+
+ALSO THIS SESSION: the gate's second flight (after the nine
+repayments + E2 cut 1 + the arm carve) ran every leg green
+EXCEPT the native ring's --skip-child leg — the parked child
+predates the session's 15 compiler commits, and the re-park is
+the 2-4h native self-build (ring78's own scale). REGISTERED as
+the session's open debt: the ring re-park + final gate flight
+ride the session's tail or the next window.
+
 ### Session 163, fourth wind — the review round, the smokes, and the gate's fmt catch
 
 The session opened by seating session 162's residue: tests/out.txt

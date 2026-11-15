@@ -1946,13 +1946,42 @@ if [ -x ./build/rho-self ]; then
             || fail "the LSE form '$form' missing from the artifact"
     done
     say "leg 4 ok: the atomic rmw family execs on the mac host (the LSE lane, both widths, all four forms decoded)"
+    # E2 native cut 2 — THE FUTEX TAIL: the §27-2 wait/notify pair
+    # over the darwin ulock (raw svc bodies in the rt band); the
+    # mismatch half returns false AT ENTRY (never parks), the bound
+    # half true within the 50ms law, the noop notify drops
     cp tests/ir/native122.rho "$TMP/mac122.rho"
-    if cap 60 ./build/rho-self build "$TMP/mac122.rho" --target=native-mac-arm64 \
-        >"$TMP/mac122.log" 2>&1; then
-        fail "the futex pair must refuse on the native road"
+    cap 60 ./build/rho-self build "$TMP/mac122.rho" --target=native-mac-arm64 \
+        >"$TMP/mac122.log" 2>&1 \
+        || fail "rho-self futex build: $(tail -1 "$TMP/mac122.log")"
+    chmod +x "$TMP/mac122.mac-arm64"
+    frc=$(cap 20 "$TMP/mac122.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$frc" = 0 ] || fail "mac122 exec: the mismatch wait must return false at entry (rc '$frc')"
+    cp tests/ir/native123.rho "$TMP/mac123.rho"
+    cap 120 ./build/rho-self build "$TMP/mac123.rho" --target=native-mac-arm64 \
+        >"$TMP/mac123.log" 2>&1 \
+        || fail "rho-self futex bound build: $(tail -1 "$TMP/mac123.log")"
+    chmod +x "$TMP/mac123.mac-arm64"
+    fout=$(cap 20 "$TMP/mac123.mac-arm64" 2>/dev/null)
+    frc2=$(cap 20 "$TMP/mac123.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$frc2" = 0 ] || fail "mac123 exec: expected rc=0, got '$frc2'"
+    printf '%s\n' "$fout" | grep -q '^timeout true$' \
+        || fail "mac123 bound row: ($fout)"
+    printf '%s\n' "$fout" | grep -q '^notify noop$' \
+        || fail "mac123 notify row: ($fout)"
+    printf '%s\n' "$fout" | grep -q '^end 3$' \
+        || fail "mac123 end row: ($fout)"
+    otool -tV "$TMP/mac123.mac-arm64" | grep -q '#0x203' \
+        || fail "the ulock wait svc (x16 0x203) missing from the artifact"
+    otool -tV "$TMP/mac123.mac-arm64" | grep -q '#0x204' \
+        || fail "the ulock wake svc (x16 0x204) missing from the artifact"
+    say "leg 4 ok: the futex pair rides the darwin ulock (mismatch false at entry, the 50ms bound true, both svcs decoded)"
+    if cap 60 ./build/rho-self build "$TMP/mac122.rho" --target=native-amd64 \
+        >"$TMP/mac122a.log" 2>&1; then
+        fail "the futex pair must refuse on the amd64 lane"
     fi
-    grep -q "pthread cut" "$TMP/mac122.log" \
-        || fail "the futex refusal's name: $(tail -1 "$TMP/mac122.log")"
+    grep -q "unknown runtime fn 'k.futex_wait'" "$TMP/mac122a.log" \
+        || fail "the amd64 futex refusal's name: $(tail -1 "$TMP/mac122a.log")"
     if cap 120 ./build/rho-self build "$TMP/mac121.rho" --target=native-amd64 \
         >"$TMP/mac121a.log" 2>&1; then
         fail "atomics must refuse on the amd64 lane"

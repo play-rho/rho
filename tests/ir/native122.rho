@@ -1,12 +1,11 @@
-// native122.rho — E2 native cut 1's refusal witness (THE FUTEX
-// PAIR): a.wait on the native road refuses BY NAME at build —
-// the wait/notify tail is __ulock_wait/__ulock_wake through the
-// C lane, and that row belongs to E2's pthread cut (the atomic
-// rmw lane alone seats in cut 1). The smoke builds this with
-// --target=native-mac-arm64 and pins the refusal text; the same
-// module builds green on wasm32-wasi-threads (the wasm seat has
-// flown since session 158).
-// expect: the native FFI lane
+// native122.rho — E2 native cut 2's MISMATCH witness (THE FUTEX
+// TAIL, arm64 mac): a.wait on a differing cell returns false AT
+// ENTRY and never parks — the darwin ulock's own compare (the
+// raw kernel word 0 folds false through the lower's != 0). The
+// cut-1 era refusal witness FLIPPED to the E2E seat when the
+// tail landed; the bound half rides native123, the cross-thread
+// wake the pthread cut.
+// expect: the native FFI lane (cut 2: the mismatch E2E seat)
 fn main() -> i32 {
   let gate = Atomic.new(0);
   if gate.wait(1) {

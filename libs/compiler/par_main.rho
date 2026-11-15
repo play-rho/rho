@@ -1103,6 +1103,11 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     // the A-class elision's leaf (every road: mac
     // normalizes, the others ride the identity twin)
     rt.push("k.rn_norm");
+    // E2 native cut 2: the futex tail's two seats (the darwin
+    // ulock — the mac road alone; the linux rows ride their
+    // futex(2) when the box seats their E2E)
+    rt.push("k.futex_wait");
+    rt.push("k.futex_wake");
     // THE WEAK FAMILY (the wasm kernel_core twin — the
     // ledger's kernel-surface law: every family the
     // lower can emit needs its native seats)

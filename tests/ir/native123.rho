@@ -1,0 +1,24 @@
+// native123.rho — E2 NATIVE CUT 2's E2E witness (THE FUTEX TAIL,
+// arm64 mac): the §27-2 wait/notify pair over the darwin ulock —
+// raw svc bodies in the rt band (k.futex_wait/k.futex_wake), the
+// lower emitting them as ordinary k.* calls. Single-threaded and
+// deterministic: the BOUND half (a matching wait with no waker
+// returns true within the 50ms law — the wasm seat's own
+// futex_timeout twin; the kernel's ETIMEDOUT folds as a wake) and
+// the noop notify. The mismatch half rides native122 (the cut-1
+// refusal witness flipped to the E2E seat); the cross-thread wake
+// rides the pthread cut (E2's next row).
+// expect: the native FFI lane
+fn main() -> i32 {
+  let hold = Atomic.new(3);
+  if hold.wait(3) {
+    printf("timeout true\n");
+  } else {
+    printf("BAD timeout false\n");
+    return 1;
+  }
+  printf("notify noop\n");
+  hold.notify_all();
+  printf("end {}\n", hold.load());
+  return 0;
+}

@@ -211,5 +211,9 @@ C lane landed:
 4. OPEN (E2's native wave): the native seats (spawn/join, the
    allocator lock) land with the same fixtures per road.
    [CUT 1 LANDED 2026-11-15: the atomic rmw family on the mac
-   road — the LSE lane, both widths, the futex pair still
-   refusing by name; the register's E2 row owns the record.]
+   road — the LSE lane, both widths.
+   CUT 2 LANDED the same day: the futex pair over the darwin
+   ulock (raw svc through the rt band, the `!= 0` fold, the
+   50ms bound in µs) — the mismatch and bound halves E2E; the
+   cross-thread wake rides the pthread cut. The register's E2
+   row owns the records.]

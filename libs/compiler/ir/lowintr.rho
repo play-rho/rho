@@ -326,10 +326,6 @@ pub fn low_atomic[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> V
     lw.err = "atomics ride the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)";
     return Val.I64(0);
   }
-  if !lw.threads && (id == 59 || id == 60) {
-    lw.err = "the futex pair (wait/notify_all) rides E2's pthread cut on the native roads — the atomic rmw lane alone seats today";
-    return Val.I64(0);
-  }
   let recv = e.lhs.get();
   let mut elem = Ty.Err;
   if id == 48 {
@@ -354,6 +350,46 @@ pub fn low_atomic[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> V
   }
   if same(elem, Ty.Err) {
     lw.err = "lowering: an atomic op without its element";
+    return Val.I64(0);
+  }
+  // E2 native cut 2: THE FUTEX TAIL — the §27-2 wait/notify pair
+  // rides the darwin ulock as RT CALLS (k.futex_wait/wake — the
+  // raw svc bodies in the rt band, the same on-demand seat as
+  // every other k.* family; no inline svc in the isel: the call
+  // discipline owns the caller-save law). The bound is 50ms in
+  // MICROSECONDS (the kernel's own unit; the wasm seat's ns law
+  // is that road's). The kernel word folds through the wasm
+  // arm's own `!= 0`: 0 the entry mismatch (false — never a
+  // park), EINTR a wake, ETIMEDOUT the bound's return (both
+  // true — a lost wake costs one timeout cycle, never a hang).
+  // Pinned empirically on this host (the C twin: mismatch 0,
+  // woken 14, timeout 60)
+  if lw.native && (id == 59 || id == 60) {
+    let base2 = wc.low_expr_w(mut lw, recv, Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let addr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, base2, Val.I64(16)));
+    let mut cargs: Vec[Val] = Vec.default();
+    if id == 59 {
+      let ex2 = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(elem));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      cargs.push(Val.Reg(addr));
+      cargs.push(ex2);
+      cargs.push(Val.I64(50000));
+      let st2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.futex_wait", cargs));
+      // the fold is NATIVE's own: != 0 (0 the mismatch; EINTR a
+      // wake and ETIMEDOUT the bound both nonzero — the wasm
+      // arm's != 1 is that road's status space, not ours)
+      let d2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Ne, Val.Reg(st2), Val.I64(0)));
+      let _rw2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base2));
+      return Val.Reg(d2);
+    }
+    cargs.push(Val.Reg(addr));
+    let _n2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.futex_wake", cargs));
+    let _rn2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base2));
     return Val.I64(0);
   }
   let wide = same(elem, Ty.I64) || same(elem, Ty.U64);

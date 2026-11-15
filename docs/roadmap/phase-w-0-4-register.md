@@ -559,6 +559,31 @@ hold.
       the futex refusal (native122) + the amd64 refusal pinned
       in the same smoke row. The self canary BYTE-IDENTICAL (the
       emission change is purely additive); fmt fixpoint seated.]
+      [E2 NATIVE CUT 2 LANDED (2026-11-15, session 164) —
+      THE FUTEX TAIL (the darwin ulock, raw): the §27-2
+      wait/notify pair seats on the mac road as RT CALLS — the
+      lower's native arm emits k.futex_wait/k.futex_wake against
+      hand-emitted raw-svc bodies in the rt band (syscall 515/516
+      + the 0x2000000 class; ULF_WAIT, ULF_WAKE|ULF_WAKE_ALL),
+      the same on-demand seat as every other k.* family — no
+      inline svc in the isel, the call discipline owns the
+      caller-save law. THE FOLD IS NATIVE'S OWN: the raw kernel
+      word (0 the entry mismatch — never a park; EINTR 14 a
+      wake; ETIMEDOUT 60 the bound's return) folds through
+      `!= 0`, NOT the wasm arm's `!= 1` — the first flight
+      shipped the wasm fold and the mismatch half returned true.
+      The bound is 50ms in MICROSECONDS (the kernel's unit; the
+      wasm seat's ns law is that road's). All pinned
+      empirically by a C twin on this host. E2E: native122 (the
+      cut-1 refusal witness FLIPPED to the mismatch E2E — false
+      at entry, rc 0) + native123 (the bound true within the
+      50ms law, the noop notify, both svc numbers decoded by
+      otool); the amd64 lane refuses by name. The wasm road
+      byte-identical (the canary holds). FLIGHT FINDS: the
+      allow-lists live in TWO drivers (the sequential and the
+      par road — the selfcli rides the par), and the rt tables
+      in both; the stale-ckcache flakiness bit twice (registered
+      below).]
       [THE FUTEX SEAT LANDED (session 158, same day): §27-2's
       method list grew wait/notify_all on the lock-word class
       (u32/i32 alone — a wait compares the whole 4-byte cell;
