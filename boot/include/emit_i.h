@@ -172,6 +172,14 @@ bool ty_is_buf(Ty *t);                  // string or []T
 void emit_value_release(Em *em, Ty *t, u32 slot);
 void emit_discard_value(Em *em, Ty *t); // a stack-top value dies
 void emit_block_void(Em *em, Node *b); // a block in statement position
+// the make/slice-literal family's own TU (emit_make.c, cut from
+// emit_str.c at the size law's demand); the shared emit leaves
+// stay in emit_str.c
+void emit_stamp_slice_walker(Em *em, u32 d, Ty *el);
+u32 elem_width(Em *em, Ty *t);
+WOp elem_store(Ty *el);
+void emit_elem_addr(Em *em, u32 base, u32 idx, u32 scale);
+
 void emit_index(Em *em, Node *n);
 void emit_slice(Em *em, Node *n);
 void emit_make(Em *em, Node *n);
