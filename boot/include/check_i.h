@@ -287,6 +287,13 @@ void ck_repr_c_law(Ck *c, Node *d);
 bool ck_c_lane_seat(Ck *c, Module *m, Ty *t);
 void ck_repr_c_crossing(Ck *c, Module *m, Node *d, Ty *t);
 
+// the comparability family's own TU (check_cmp.c, cut from
+// check_expr.c at the size law's demand); the shared leaves stay
+// in check_expr.c and dropped static here
+bool ty_comparable(Ck *c, Ty *t, Node *at);
+void record_cmp_refs(Ck *c, Ty *t);
+bool slot_disables_default(Ty *t);
+
 // W.0.2.4a: the open-binding freeze at demand sites (check_stmt.c).
 // Tri-state: 0 frozen, 1 blocked (the ordinary refusal stands),
 // 2 refused (the negated/fit law already spoke — suppress)
