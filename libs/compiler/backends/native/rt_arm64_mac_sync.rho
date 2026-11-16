@@ -24,7 +24,6 @@ use mn.mn_movz;
 use mn.mn_ret64;
 use mn.mn_str_x30_pre;
 use mn.mn_svc;
-
 // E2 native cut 3 — THE ALLOCATOR LOCK: one word in the WINDOW
 // band at [x27+33464] — the byte ABOVE the class heads
 // ([33184, 33464)) and BELOW the thread table ([33472, 33992),
@@ -59,7 +58,6 @@ pub fn rt_alock_rel(mut a: Asm) {
   rt_alock_addr(mut a);
   a.emit32le(3365928255 as u32);
 }
-
 // the family's own membership test (the dispatcher's gate)
 pub fn rt_sync_is_mac(name: string) -> i32 {
   if name == "k.thread_entry" || name == "k.thread_spawn" || name == "k.thread_join" || name == "k.futex_wait" || name == "k.futex_wake" {
@@ -97,18 +95,23 @@ pub fn rt_sync_emit_mac(name: string, mut a: Asm) -> Result[i32, string] {
     a.label("thread_base_load");
     a.emit32le(2415919131 as u32);
     a.emit32le(4181721979 as u32);
-    mn_str_x_imm(mut a, 0, 31, 0x18); // str x0, [sp, #0x18] — THE PAIR PARK
+    // str x0, [sp, #0x18] — THE PAIR PARK
+    mn_str_x_imm(mut a, 0, 31, 0x18);
     a.emit32le(2852127731 as u32);
     a.emit32le(4181723755 as u32);
     a.emit32le(4181724768 as u32);
     a.emit32le(3594453344 as u32);
-    mn_ldr_x_imm(mut a, 10, 31, 0x18); // ldr x10, [sp, #0x18] — the box reload
-    mn_ldr_x_imm(mut a, 0, 10, 0x18);  // ldr x0, [x10, #0x18] — the env
+    // ldr x10, [sp, #0x18] — the box reload
+    mn_ldr_x_imm(mut a, 10, 31, 0x18);
+    // ldr x0, [x10, #0x18] — the env
+    mn_ldr_x_imm(mut a, 0, 10, 0x18);
     mn_bl(mut a, "fn_k.release");
-    mn_ldr_x_imm(mut a, 0, 31, 0x18);  // ldr x0, [sp, #0x18] — the box
+    // ldr x0, [sp, #0x18] — the box
+    mn_ldr_x_imm(mut a, 0, 31, 0x18);
     mn_bl(mut a, "fn_k.release");
     a.emit32le(2854159328 as u32);
-    a.emit32le(4181724147 as u32); // ldr x19, [sp, #0x10] (the park's seat — 0x10, the first flight's 0x100 restored garbage)
+    // ldr x19, [sp, #0x10] (the park's seat — 0x10, the first flight's 0x100 restored garbage)
+    a.emit32le(4181724147 as u32);
     a.emit32le(2831318011 as u32);
     mn_ret64(mut a);
     return Result.Ok(0);
@@ -134,29 +137,47 @@ pub fn rt_sync_emit_mac(name: string, mut a: Asm) -> Result[i32, string] {
     // (the wasm bound). x19/x20 park under the frame (the
     // caller's pair is callee-saved); x20 carries slot*8 across
     // the call
-    mn_str_x30_pre(mut a); // stp x29,x30,[sp,#-16]! (x29 frame — calls ride)
-    a.emit32le(2847888371 as u32); // stp x19, x20, [sp, #-16]! (the pair's park)
-    a.emit32le(2852127715 as u32); // mov x3, x0 (the pair — pthread's arg)
-    a.emit32le(3532691465 as u32); // movz x9, #33984 (&claim)
+    // stp x29,x30,[sp,#-16]! (x29 frame — calls ride)
+    mn_str_x30_pre(mut a);
+    // stp x19, x20, [sp, #-16]! (the pair's park)
+    a.emit32le(2847888371 as u32);
+    // mov x3, x0 (the pair — pthread's arg)
+    a.emit32le(2852127715 as u32);
+    // movz x9, #33984 (&claim)
+    a.emit32le(3532691465 as u32);
     mn_add_rr(mut a, 9, 27, 9);
-    a.emit32le(3531604010 as u32); // mov x10, #1
-    a.emit32le(4176085291 as u32); // ldaddal x10, x11, [x9] (x11 = the slot)
-    a.emit32le(3531606026 as u32); // mov x10, #64
+    // mov x10, #1
+    a.emit32le(3531604010 as u32);
+    // ldaddal x10, x11, [x9] (x11 = the slot)
+    a.emit32le(4176085291 as u32);
+    // mov x10, #64
+    a.emit32le(3531606026 as u32);
     mn_cmp_reg(mut a, 11, 10);
-    mn_bcond(mut a, "rt_thr_full", 2); // b.hs (65th claim)
-    a.emit32le(3548246388 as u32); // lsl x20, x11, #3 (slot*8 — lives across the call)
-    a.emit32le(3532675081 as u32); // movz x9, #33472 (the table's base)
-    a.emit32le(3548246380 as u32); // lsl x12, x11, #3
-    a.emit32le(2332623731 as u32); // add x19, x27, x9 (&table — x9 the base, NOT x10: the bounds check's 64 still lives there)
-    a.emit32le(2332820083 as u32); // add x19, x19, x12 (&slot — survives the call)
-    a.emit32le(2853372896 as u32); // mov x0, x19 (&tid = &slot)
-    a.emit32le(2854159329 as u32); // mov x1, xzr (attr NULL)
+    // b.hs (65th claim)
+    mn_bcond(mut a, "rt_thr_full", 2);
+    // lsl x20, x11, #3 (slot*8 — lives across the call)
+    a.emit32le(3548246388 as u32);
+    // movz x9, #33472 (the table's base)
+    a.emit32le(3532675081 as u32);
+    // lsl x12, x11, #3
+    a.emit32le(3548246380 as u32);
+    // add x19, x27, x9 (&table — x9 the base, NOT x10: the bounds check's 64 still lives there)
+    a.emit32le(2332623731 as u32);
+    // add x19, x19, x12 (&slot — survives the call)
+    a.emit32le(2332820083 as u32);
+    // mov x0, x19 (&tid = &slot)
+    a.emit32le(2853372896 as u32);
+    // mov x1, xzr (attr NULL)
+    a.emit32le(2854159329 as u32);
     a.note_branch("fn_k.thread_entry", 2415919106 as u32, 22);
     a.note_branch("fn_k.thread_entry", 2432696386 as u32, 12);
     mn_bl(mut a, "stub_pthread_create");
-    a.emit32le(3544448640 as u32); // lsr x0, x20, #3 (the slot — the i32 handle)
-    a.emit32le(2831242227 as u32); // ldp x19, x20, [sp], #16
-    mn_ldr_x30_post(mut a); // ldp x29,x30,[sp],#16
+    // lsr x0, x20, #3 (the slot — the i32 handle)
+    a.emit32le(3544448640 as u32);
+    // ldp x19, x20, [sp], #16
+    a.emit32le(2831242227 as u32);
+    // ldp x29,x30,[sp],#16
+    mn_ldr_x30_post(mut a);
     mn_ret64(mut a);
     a.label("rt_thr_full");
     emit_arm64_trap_seq_mac(mut a, "thread: the spawn slot table is full", "rt_thr_full_msg");
@@ -171,17 +192,26 @@ pub fn rt_sync_emit_mac(name: string, mut a: Asm) -> Result[i32, string] {
     // trampoline rets — the wasm road's done-mask protocol
     // replaced by pthread's own contract (join IS the futex).
     // Each handle joins once (the wasm road's own implicit law)
-    mn_str_x30_pre(mut a); // stp x29,x30,[sp,#-16]!
-    a.emit32le(2453672960 as u32); // and x0, x0, #63 (the handle's mask)
-    a.emit32le(3548246016 as u32); // lsl x0, x0, #3
-    a.emit32le(3532675081 as u32); // movz x9, #33472 (the table's base)
+    // stp x29,x30,[sp,#-16]!
+    mn_str_x30_pre(mut a);
+    // and x0, x0, #63 (the handle's mask)
+    a.emit32le(2453672960 as u32);
+    // lsl x0, x0, #3
+    a.emit32le(3548246016 as u32);
+    // movz x9, #33472 (the table's base)
+    a.emit32le(3532675081 as u32);
     mn_add_rr(mut a, 9, 27, 9);
-    a.emit32le(2332033312 as u32); // add x0, x9, x0 (&slot)
-    a.emit32le(4181721088 as u32); // ldr x0, [x0] (the full pthread_t)
-    a.emit32le(2854159329 as u32); // mov x1, xzr
+    // add x0, x9, x0 (&slot)
+    a.emit32le(2332033312 as u32);
+    // ldr x0, [x0] (the full pthread_t)
+    a.emit32le(4181721088 as u32);
+    // mov x1, xzr
+    a.emit32le(2854159329 as u32);
     mn_bl(mut a, "stub_pthread_join");
-    a.emit32le(2854159328 as u32); // mov x0, xzr (0 = ok)
-    mn_ldr_x30_post(mut a); // ldp x29,x30,[sp],#16
+    // mov x0, xzr (0 = ok)
+    a.emit32le(2854159328 as u32);
+    // ldp x29,x30,[sp],#16
+    mn_ldr_x30_post(mut a);
     mn_ret64(mut a);
     return Result.Ok(0);
   }
@@ -204,7 +234,6 @@ pub fn rt_sync_emit_mac(name: string, mut a: Asm) -> Result[i32, string] {
     mn_ret64(mut a);
     return Result.Ok(0);
   }
-
   if name == "k.futex_wake" {
     // E2's futex tail (the §27-2 notify_all) — ULF_WAKE|
     // ULF_WAKE_ALL (0x102) over the payload addr; the raw word

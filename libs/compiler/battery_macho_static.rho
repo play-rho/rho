@@ -1,0 +1,723 @@
+// battery_macho_static.rho — the D2 STATIC-LINK rows, split from
+// battery_macho_dylib.rho at a pure seam (D2b cut 4's own landing:
+// the dylib file stood at 1,605 with the cut's builders and test
+// appended — the file-size law's approach warning). The D2 lanes
+// stay sibling batteries under the same glob: the dylib lane
+// (imports/exports through dyld) here gives way to the STATIC
+// lane's family — the ar container, the ranlib table, the Mach-O
+// object, and the coming cuts' selection/placement/relocation
+// rows. Bodies moved VERBATIM.
+use backends.native.archive_read;
+use backends.native.symdef_rows;
+use backends.native.macho_obj_read;
+use std.collections.Vec;
+use std.io;
+fn push32(mut v: Vec[u8], x: i64) {
+  v.push((x & 255) as u8);
+  v.push((x >> 8 & 255) as u8);
+  v.push((x >> 16 & 255) as u8);
+  v.push((x >> 24 & 255) as u8);
+}
+// one NUL-terminated name into an object's name table
+fn push_nt(mut o: Vec[u8], nm: string) {
+  let mut i: usize = 0;
+  while i < len(nm) {
+    o.push(nm[i]);
+    i = i + 1;
+  }
+  o.push(0);
+}
+fn push64(mut v: Vec[u8], x: i64) {
+  let mut i: i64 = 0;
+  while i < 8 {
+    v.push((x >> i * 8 & 255) as u8);
+    i = i + 1;
+  }
+}
+// a NUL-padded 16-byte name field (the section/symbol name law
+// the host toolchain writes)
+fn name16(mut v: Vec[u8], nm: string) {
+  let mut i: usize = 0;
+  while i < 16 {
+    if i < len(nm) {
+      v.push(nm[i]);
+    } else {
+      v.push(0);
+    }
+    i = i + 1;
+  }
+}
+// one ar member header + content, the SHORT name form; returns
+// the member header's file offset (the ranlib table's own seat)
+fn ar_short_member(mut f: Vec[u8], nm: string, content: Vec[u8]) -> i64 {
+  let hdr = f.len() as i64;
+  let mut i: usize = 0;
+  while i < 16 {
+    if i < len(nm) {
+      f.push(nm[i]);
+    } else {
+      f.push(32);
+    }
+    i = i + 1;
+  }
+  let mut p: usize = 0;
+  while p < 12 {
+    f.push(32);
+    p = p + 1;
+  }
+  p = 0;
+  while p < 6 {
+    f.push(32);
+    p = p + 1;
+  }
+  p = 0;
+  while p < 6 {
+    f.push(32);
+    p = p + 1;
+  }
+  // mode
+  f.push(32);
+  f.push(49);
+  f.push(48);
+  f.push(48);
+  f.push(54);
+  f.push(52);
+  f.push(52);
+  f.push(32);
+  // size: decimal, space-padded (10)
+  let sz = content.len() as i64;
+  let mut digits: Vec[u8] = Vec.default();
+  let mut x = sz;
+  while true {
+    digits.push((48 as i64 + x % 10) as u8);
+    x = x / 10;
+    if x == 0 {
+      break;
+    }
+  }
+  let mut di: usize = digits.len();
+  let mut pad: usize = digits.len();
+  while pad < 10 {
+    f.push(32);
+    pad = pad + 1;
+  }
+  while di > 0 {
+    f.push(digits.get(di - 1).get());
+    di = di - 1;
+  }
+  f.push(96);
+  f.push(10);
+  let mut ci: usize = 0;
+  while ci < content.len() {
+    f.push(content.get(ci).get());
+    ci = ci + 1;
+  }
+  if (f.len() as i64 & 1) == 1 {
+    f.push(10);
+  }
+  return hdr;
+}
+// the `#1/<n>` long-name form: the name rides the content's head,
+// NUL-padded to n (the flavor the host ar writes for the symdef)
+fn ar_long_member(mut f: Vec[u8], nm: string, pad_to: i64, content: Vec[u8]) -> i64 {
+  let mut inner: Vec[u8] = Vec.default();
+  let mut ni: usize = 0;
+  while ni < len(nm) {
+    inner.push(nm[ni]);
+    ni = ni + 1;
+  }
+  while inner.len() < pad_to as usize {
+    inner.push(0);
+  }
+  let mut ci: usize = 0;
+  while ci < content.len() {
+    inner.push(content.get(ci).get());
+    ci = ci + 1;
+  }
+  let hdr = f.len() as i64;
+  let mut i: usize = 0;
+  let pre = "#1/";
+  while i < 3 {
+    f.push(pre[i]);
+    i = i + 1;
+  }
+  let nch = "0123456789";
+  let mut dsz = pad_to;
+  let mut d2: Vec[u8] = Vec.default();
+  while true {
+    d2.push(nch[(dsz % 10) as usize]);
+    dsz = dsz / 10;
+    if dsz == 0 {
+      break;
+    }
+  }
+  let mut di2: usize = d2.len();
+  while di2 > 0 {
+    f.push(d2.get(di2 - 1).get());
+    di2 = di2 - 1;
+  }
+  i = f.len() as usize - hdr as usize;
+  while i < 16 {
+    f.push(32);
+    i = i + 1;
+  }
+  let mut p: usize = 0;
+  while p < 12 {
+    f.push(32);
+    p = p + 1;
+  }
+  p = 0;
+  while p < 6 {
+    f.push(32);
+    p = p + 1;
+  }
+  p = 0;
+  while p < 6 {
+    f.push(32);
+    p = p + 1;
+  }
+  f.push(32);
+  f.push(54);
+  f.push(52);
+  f.push(52);
+  f.push(32);
+  f.push(32);
+  f.push(32);
+  f.push(32);
+  let sz = inner.len() as i64;
+  let mut digits: Vec[u8] = Vec.default();
+  let mut x2 = sz;
+  while true {
+    digits.push((48 as i64 + x2 % 10) as u8);
+    x2 = x2 / 10;
+    if x2 == 0 {
+      break;
+    }
+  }
+  let mut di3: usize = digits.len();
+  let mut pad3: usize = digits.len();
+  while pad3 < 10 {
+    f.push(32);
+    pad3 = pad3 + 1;
+  }
+  while di3 > 0 {
+    f.push(digits.get(di3 - 1).get());
+    di3 = di3 - 1;
+  }
+  f.push(96);
+  f.push(10);
+  let mut ci2: usize = 0;
+  while ci2 < inner.len() {
+    f.push(inner.get(ci2).get());
+    ci2 = ci2 + 1;
+  }
+  if (f.len() as i64 & 1) == 1 {
+    f.push(10);
+  }
+  return hdr;
+}
+// a synthetic MH_OBJECT_64 (arm64): one anonymous LC_SEGMENT_64
+// with a __text section carrying ONE extern BRANCH26 relocation
+// (the cross-reference form the probe pinned: pcrel, length 2,
+// extern, type 2, symbol 3), then the symtab. Layout: 32 hdr +
+// 152 segment + 24 symtab = 208; content 0x30 at 208; the reloc
+// table 8 bytes at 256; 4 nlist rows at 264; the name table at 328
+fn synth_obj_a() -> Vec[u8] {
+  let mut o: Vec[u8] = Vec.default();
+  push32(mut o, 4277009103);
+  push32(mut o, 16777228);
+  push32(mut o, 0);
+  push32(mut o, 1);
+  push32(mut o, 2);
+  push32(mut o, 176);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  // LC_SEGMENT_64 at 32: cmdsize 72 + 1*80 = 152
+  push32(mut o, 25);
+  push32(mut o, 152);
+  name16(mut o, "");
+  push64(mut o, 0);
+  push64(mut o, 0x30);
+  push64(mut o, 208);
+  push64(mut o, 0x30);
+  push32(mut o, 7);
+  push32(mut o, 7);
+  push32(mut o, 1);
+  push32(mut o, 0);
+  // section 0: __text/__TEXT, addr 0, size 0x30, file offset 208,
+  // align 2, reloff 256, nreloc 1, S_REGULAR flags
+  name16(mut o, "__text");
+  name16(mut o, "__TEXT");
+  push64(mut o, 0);
+  push64(mut o, 0x30);
+  push32(mut o, 208);
+  push32(mut o, 2);
+  push32(mut o, 256);
+  push32(mut o, 1);
+  push32(mut o, 2147483648);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  // LC_SYMTAB at 184: symoff 264, nsyms 4, stroff 328, strsize 39
+  push32(mut o, 2);
+  push32(mut o, 24);
+  push32(mut o, 264);
+  push32(mut o, 4);
+  push32(mut o, 328);
+  push32(mut o, 39);
+  // __text content: 0x30 bytes at 208..256
+  let mut ti: usize = 0;
+  while ti < 48 {
+    o.push(0);
+    ti = ti + 1;
+  }
+  // the relocation entry at 256: addr 0x1c, info
+  // symnum 3 | pcrel 1<<24 | length 2<<25 | extern 1<<27 | type 2<<28
+  push32(mut o, 28);
+  push32(mut o, 3 | 1 << 24 | 2 << 25 | 1 << 27 | 2 << 28);
+  // the nlist rows at 264: index 0's empty name, one defined
+  // extern fn, one local label, one undefined extern
+  let mut si: usize = 0;
+  while si < 4 {
+    push32(mut o, 0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    push64(mut o, 0);
+    si = si + 1;
+  }
+  // row 1 (_synth_a_fn): strx 1, N_EXT|N_SECT 0x0f, sect 1
+  o.set(280, 1);
+  o.set(284, 15);
+  o.set(285, 1);
+  // row 2 (_synth_a_loc): strx 13, local N_SECT 0x0e, sect 2, value 0x30
+  o.set(296, 13);
+  o.set(300, 14);
+  o.set(301, 2);
+  o.set(304, 48);
+  // row 3 (_synth_a_ext): strx 26, N_EXT 0x01 alone (undefined)
+  o.set(312, 26);
+  o.set(316, 1);
+  // the name table at 328: NUL, then each name NUL-terminated
+  o.push(0);
+  push_nt(mut o, "_synth_a_fn");
+  push_nt(mut o, "_synth_a_loc");
+  push_nt(mut o, "_synth_a_ext");
+  return o;
+}
+// the second synthetic object: TWO sections (__text + __data),
+// no relocations, a defined-extern pair + an undefined extern
+fn synth_obj_b() -> Vec[u8] {
+  let mut o: Vec[u8] = Vec.default();
+  push32(mut o, 4277009103);
+  push32(mut o, 16777228);
+  push32(mut o, 0);
+  push32(mut o, 1);
+  push32(mut o, 2);
+  push32(mut o, 256);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  // LC_SEGMENT_64 at 32: cmdsize 72 + 2*80 = 232
+  push32(mut o, 25);
+  push32(mut o, 232);
+  name16(mut o, "");
+  push64(mut o, 0);
+  push64(mut o, 0x30);
+  push64(mut o, 288);
+  push64(mut o, 0x30);
+  push32(mut o, 7);
+  push32(mut o, 7);
+  push32(mut o, 2);
+  push32(mut o, 0);
+  // section 0: __text at 288, size 0x20
+  name16(mut o, "__text");
+  name16(mut o, "__TEXT");
+  push64(mut o, 0);
+  push64(mut o, 0x20);
+  push32(mut o, 288);
+  push32(mut o, 2);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 2147483648);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  // section 1: __data at 320, size 16, addr 0x20
+  name16(mut o, "__data");
+  name16(mut o, "__DATA");
+  push64(mut o, 0x20);
+  push64(mut o, 16);
+  push32(mut o, 320);
+  push32(mut o, 3);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  // LC_SYMTAB at 264: symoff 336, nsyms 4, stroff 400, strsize 46
+  push32(mut o, 2);
+  push32(mut o, 24);
+  push32(mut o, 336);
+  push32(mut o, 4);
+  push32(mut o, 400);
+  push32(mut o, 46);
+  // __text 0x20 at 288..320, __data 16 at 320..336
+  let mut ti: usize = 0;
+  while ti < 32 {
+    o.push(0);
+    ti = ti + 1;
+  }
+  ti = 0;
+  while ti < 16 {
+    o.push(0);
+    ti = ti + 1;
+  }
+  // nlist at 336: 4 rows, patched after
+  let mut si: usize = 0;
+  while si < 4 {
+    push32(mut o, 0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    push64(mut o, 0);
+    si = si + 1;
+  }
+  // _synth_stat_add: strx 1, N_EXT|N_SECT 0x0f, sect 1, value 0
+  o.set(352, 1);
+  o.set(356, 15);
+  o.set(357, 1);
+  // _synth_stat_scale: strx 17, 0x0f, sect 1, value 0x20
+  o.set(368, 17);
+  o.set(372, 15);
+  o.set(373, 1);
+  o.set(376, 32);
+  // _synth_ext: strx 35, N_EXT 0x01, sect 0 (the undefined law)
+  o.set(384, 35);
+  o.set(388, 1);
+  // the name table at 400 (46 bytes)
+  o.push(0);
+  push_nt(mut o, "_synth_stat_add");
+  push_nt(mut o, "_synth_stat_scale");
+  push_nt(mut o, "_synth_ext");
+  return o;
+}
+// a raw member header for the refusal rows: the caller owns the
+// size field's TEXT and the end marker's first byte (the honest
+// builders above write true sizes; the refusals lie on purpose)
+fn ar_raw_member(mut f: Vec[u8], nm: string, size_str: string, end0: u8) {
+  let mut i: usize = 0;
+  while i < 16 {
+    if i < len(nm) {
+      f.push(nm[i]);
+    } else {
+      f.push(32);
+    }
+    i = i + 1;
+  }
+  let mut p: usize = 0;
+  while p < 32 {
+    f.push(32);
+    p = p + 1;
+  }
+  let mut si: usize = 0;
+  while si < len(size_str) {
+    f.push(size_str[si]);
+    si = si + 1;
+  }
+  while si < 10 {
+    f.push(32);
+    si = si + 1;
+  }
+  f.push(end0);
+  f.push(10);
+}
+fn ar_magic(mut f: Vec[u8]) {
+  f.push(33);
+  f.push(60);
+  f.push(97);
+  f.push(114);
+  f.push(99);
+  f.push(104);
+  f.push(62);
+  f.push(10);
+}
+test "macho: D2b cut 4 — the static-link reader (the ar container, the symdef table, the object, the refusals)" {
+  // a synthetic archive in the HOST's own shape (the probe that
+  // pinned the format: llvm-ar's libstat.a — symdef first with
+  // #1/20, one short-named member, one long-named member), the
+  // entries' ran_off patched to the members they define
+  let mut f: Vec[u8] = Vec.default();
+  ar_magic(mut f);
+  // the symdef payload: 2 entries x 8 bytes, strsize 32, then
+  // "_synth_stat_add\0_synth_stat_scale\0"
+  let mut sd: Vec[u8] = Vec.default();
+  push32(mut sd, 16);
+  push32(mut sd, 0);
+  push32(mut sd, 0);
+  push32(mut sd, 16);
+  push32(mut sd, 0);
+  push32(mut sd, 34);
+  push_nt(mut sd, "_synth_stat_add");
+  push_nt(mut sd, "_synth_stat_scale");
+  ar_long_member(mut f, "__.SYMDEF SORTED", 20, sd);
+  // the object members; A first so its header offset (the ranlib
+  // seat) is known before the patch
+  let mut a: Vec[u8] = synth_obj_a();
+  let a_hdr = ar_short_member(mut f, "syntha.o", a);
+  let mut b: Vec[u8] = synth_obj_b();
+  let b_hdr = ar_long_member(mut f, "synth_long.o", 20, b);
+  // the symdef entries name member A: e1.off at 96, e2.off at 104
+  // (88 payload + 4 ran_bytes + the entry's own strx word)
+  f.set(96, a_hdr as u8);
+  f.set(104, a_hdr as u8);
+  let s = str_from_bytes(f.items(), f.len() as i32);
+  match archive_read(s) {
+    Result.Err(e) => {
+      printf("archive_read: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(ar) => {
+      assert(ar.members.len() == 3);
+      assert(ar.symdef == 0);
+      let m0 = ar.members.get(0).get();
+      let m1 = ar.members.get(1).get();
+      let m2 = ar.members.get(2).get();
+      assert(m0.name == "__.SYMDEF SORTED");
+      assert(m0.hdr_off == 8);
+      assert(m0.data_off == 88);
+      assert(m0.size == 58);
+      assert(m1.name == "syntha.o");
+      assert(m1.hdr_off == 146);
+      assert(m1.data_off == 206);
+      assert(m1.size == 367);
+      assert(m2.name == "synth_long.o");
+      assert(m2.hdr_off == 574);
+      assert(m2.data_off == 654);
+      assert(m2.size == 446);
+      assert(a_hdr == 146);
+      assert(b_hdr == 574);
+      // the ranlib table: both rows name member A's HEADER
+      match symdef_rows(s, m0) {
+        Result.Err(e2) => {
+          printf("symdef_rows: {}\n", e2);
+          assert(false);
+          return;
+        },
+        Result.Ok(rows) => {
+          assert(rows.len() == 2);
+          assert(rows.get(0).get().name == "_synth_stat_add");
+          assert(rows.get(0).get().member_hdr == 146);
+          assert(rows.get(1).get().name == "_synth_stat_scale");
+          assert(rows.get(1).get().member_hdr == 146);
+        },
+      }
+      // the objects, sliced at the members' own seats
+      match macho_obj_read(s[206..573]) {
+        Result.Err(e3) => {
+          printf("obj a: {}\n", e3);
+          assert(false);
+          return;
+        },
+        Result.Ok(oa) => {
+          assert(oa.cputype == 16777228);
+          assert(oa.sections.len() == 1);
+          let sc = oa.sections.get(0).get();
+          assert(sc.sect == "__text");
+          assert(sc.seg == "__TEXT");
+          assert(sc.off == 208);
+          assert(sc.size == 48);
+          assert(sc.align == 2);
+          assert(sc.reloff == 256);
+          assert(sc.nreloc == 1);
+          assert(oa.syms.len() == 4);
+          assert(oa.syms.get(1).get().name == "_synth_a_fn");
+          assert(oa.syms.get(1).get().ntype == 15);
+          assert(oa.syms.get(1).get().sect == 1);
+          assert(oa.syms.get(2).get().name == "_synth_a_loc");
+          assert(oa.syms.get(2).get().ntype == 14);
+          assert(oa.syms.get(2).get().sect == 2);
+          assert(oa.syms.get(2).get().value == 48);
+          assert(oa.syms.get(3).get().name == "_synth_a_ext");
+          assert(oa.syms.get(3).get().ntype == 1);
+          assert(oa.syms.get(3).get().sect == 0);
+          // the cross-reference form the probe pinned: one extern
+          // BRANCH26 at 0x1c naming symbol 3
+          assert(oa.relocs.len() == 1);
+          let rl = oa.relocs.get(0).get().get(0).get();
+          assert(rl.off == 28);
+          assert(rl.symnum == 3);
+          assert(rl.pcrel);
+          assert(rl.length == 2);
+          assert(rl.ext);
+          assert(rl.rtype == 2);
+        },
+      }
+      match macho_obj_read(s[654..1100]) {
+        Result.Err(e4) => {
+          printf("obj b: {}\n", e4);
+          assert(false);
+          return;
+        },
+        Result.Ok(ob) => {
+          assert(ob.sections.len() == 2);
+          let s0 = ob.sections.get(0).get();
+          let s1 = ob.sections.get(1).get();
+          assert(s0.sect == "__text");
+          assert(s0.off == 288);
+          assert(s0.size == 32);
+          assert(s1.sect == "__data");
+          assert(s1.seg == "__DATA");
+          assert(s1.addr == 32);
+          assert(s1.off == 320);
+          assert(s1.size == 16);
+          assert(s1.align == 3);
+          assert(ob.syms.get(1).get().name == "_synth_stat_add");
+          assert(ob.syms.get(1).get().ntype == 15);
+          assert(ob.syms.get(2).get().name == "_synth_stat_scale");
+          assert(ob.syms.get(2).get().value == 32);
+          assert(ob.syms.get(3).get().name == "_synth_ext");
+          assert(ob.syms.get(3).get().ntype == 1);
+          assert(ob.syms.get(3).get().sect == 0);
+          assert(ob.relocs.get(0).get().len() == 0);
+          assert(ob.relocs.get(1).get().len() == 0);
+        },
+      }
+    },
+  }
+  // the container refusals, each by name
+  match archive_read("nope") {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e5) => {
+      assert(e5 == "not an ar archive (the BSD magic)");
+    },
+  }
+  {
+    let mut g: Vec[u8] = Vec.default();
+    ar_magic(mut g);
+    ar_raw_member(mut g, "x", "2        ", 97);
+    g.push(120);
+    g.push(120);
+    match archive_read(str_from_bytes(g.items(), g.len() as i32)) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e6) => {
+        assert(e6 == "member at 8: the end marker is corrupt");
+      },
+    }
+  };
+  {
+    let mut g: Vec[u8] = Vec.default();
+    ar_magic(mut g);
+    ar_raw_member(mut g, "x", "9999      ", 96);
+    g.push(120);
+    g.push(120);
+    match archive_read(str_from_bytes(g.items(), g.len() as i32)) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e7) => {
+        assert(e7 == "member x: the content overruns the file");
+      },
+    }
+  };
+  {
+    let mut g: Vec[u8] = Vec.default();
+    ar_magic(mut g);
+    ar_raw_member(mut g, "/", "2        ", 96);
+    g.push(120);
+    g.push(120);
+    match archive_read(str_from_bytes(g.items(), g.len() as i32)) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e8) => {
+        assert(e8 == "member /: the GNU name stub (the mac lane reads the BSD flavor)");
+      },
+    }
+  };
+  // the symdef refusal: an entry's name offset past the table
+  {
+    let mut g: Vec[u8] = Vec.default();
+    ar_magic(mut g);
+    let mut sd2: Vec[u8] = Vec.default();
+    push32(mut sd2, 8);
+    push32(mut sd2, 99);
+    push32(mut sd2, 0);
+    push32(mut sd2, 2);
+    push_nt(mut sd2, "z");
+    ar_long_member(mut g, "__.SYMDEF", 12, sd2);
+    match archive_read(str_from_bytes(g.items(), g.len() as i32)) {
+      Result.Ok(ar2) => {
+        match symdef_rows(str_from_bytes(g.items(), g.len() as i32), ar2.members.get(0).get()) {
+          Result.Ok(_) => {
+            assert(false);
+          },
+          Result.Err(e9) => {
+            assert(e9 == "symdef __.SYMDEF: an entry's name offset leaves the string table");
+          },
+        }
+      },
+      Result.Err(ea) => {
+        printf("symdef archive: {}\n", ea);
+        assert(false);
+      },
+    }
+  };
+  // the object refusals: filetype, the missing symtab, the
+  // scattered flavor, the extern symnum past the table
+  {
+    let mut o: Vec[u8] = synth_obj_a();
+    o.set(12, 6);
+    match macho_obj_read(str_from_bytes(o.items(), o.len() as i32)) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(eb) => {
+        assert(eb == "object: filetype 6 is not MH_OBJECT (a relocatable file)");
+      },
+    }
+  };
+  {
+    let mut o: Vec[u8] = synth_obj_a();
+    o.set(16, 1);
+    match macho_obj_read(str_from_bytes(o.items(), o.len() as i32)) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ec) => {
+        assert(ec == "object: no symbol table (the static lane links by symbol)");
+      },
+    }
+  };
+  {
+    let mut o: Vec[u8] = synth_obj_a();
+    o.set(259, 128);
+    match macho_obj_read(str_from_bytes(o.items(), o.len() as i32)) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ed) => {
+        assert(ed == "object: a scattered relocation (the 32-bit flavor; never on arm64)");
+      },
+    }
+  };
+  {
+    let mut o: Vec[u8] = synth_obj_a();
+    o.set(260, 9);
+    match macho_obj_read(str_from_bytes(o.items(), o.len() as i32)) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ee) => {
+        assert(ee == "object: an extern relocation names symbol 9 past the table");
+      },
+    }
+  }
+}

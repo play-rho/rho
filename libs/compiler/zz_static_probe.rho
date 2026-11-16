@@ -1,0 +1,77 @@
+// zz_static_probe.rho — D2b cut 4's LIVE witness: the static-link
+// reader against a REAL host archive. The smoke's leg compiles
+// two C sources with clang and archives them with ar into
+// build/static_probe.a (a fixed path — the language has no argv;
+// the store-directory law mints build/ its root); this probe
+// reads the archive and prints the member, symdef, and symbol
+// rows the leg then asserts. The battery pins the same laws on
+// hand-written bytes; this file pins the FORMAT truth live
+// against the host toolchain (the house method — the LSE forms,
+// the init_offsets seat, and the SYMDEF layout were all pinned
+// this way first).
+use backends.native.archive_read;
+use backends.native.symdef_rows;
+use backends.native.macho_obj_read;
+use std.collections.Vec;
+use std.io;
+fn main() {
+  match io.read_file("build/static_probe.a") {
+    Result.Err(e) => {
+      printf("static probe: {}\n", e);
+      return;
+    },
+    Result.Ok(d) => {
+      match archive_read(d) {
+        Result.Err(e2) => {
+          printf("static probe: {}\n", e2);
+          return;
+        },
+        Result.Ok(ar) => {
+          printf("archive members={} symdef={}\n", ar.members.len() as i64, ar.symdef);
+          let mut i: usize = 0;
+          while i < ar.members.len() {
+            let m = ar.members.get(i).get();
+            printf("member [{}] hdr={} size={}\n", m.name, m.hdr_off, m.size);
+            // an object member: walk its defined externs (N_EXT
+            // set at all — defined and undefined both print; the
+            // ntype bits name which)
+            if len(m.name) > 2 && m.name[len(m.name) - 2..len(m.name)] == ".o" {
+              match macho_obj_read(d[m.data_off as usize..(m.data_off + m.size) as usize]) {
+                Result.Err(eo) => {
+                  printf("  obj err: {}\n", eo);
+                },
+                Result.Ok(o) => {
+                  printf("  obj cputype={} sections={}\n", o.cputype, o.sections.len() as i64);
+                  let mut q: usize = 0;
+                  while q < o.syms.len() {
+                    let sy = o.syms.get(q).get();
+                    if len(sy.name) > 0 && (sy.ntype & 1) == 1 {
+                      printf("  sym [{}] type={}\n", sy.name, sy.ntype);
+                    }
+                    q = q + 1;
+                  }
+                },
+              }
+            }
+            i = i + 1;
+          }
+          if ar.symdef >= 0 {
+            match symdef_rows(d, ar.members.get(ar.symdef as usize).get()) {
+              Result.Err(es) => {
+                printf("symdef err: {}\n", es);
+              },
+              Result.Ok(rows) => {
+                let mut r: usize = 0;
+                while r < rows.len() {
+                  printf("symdef [{}] -> {}\n", rows.get(r).get().name, rows.get(r).get().member_hdr);
+                  r = r + 1;
+                }
+              },
+            }
+          }
+          printf("static probe done\n");
+        },
+      }
+    },
+  }
+}

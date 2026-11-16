@@ -321,6 +321,45 @@ hold.
       leg compiles the helper live) — 'helper ok'. The battery
       pins the reader and the ordinal law on a SYNTHETIC dylib
       (a hand-written trie — no toolchain dependency).]
+      [D2b CUT 4 LANDED (2026-11-16, session 168) — THE
+      STATIC-LINK READER, cut one of the static lane's three:
+      the compiler reads what the host toolchain archives. THREE
+      SHAPES, one file (backends/native/archive.rho — pure,
+      additive; no emission change rides here): the BSD ar
+      CONTAINER (`!<arch>\n`, 60-byte member headers, `#1/<n>`
+      long names with the prefix INSIDE the size field, even-pad
+      0x0A, the ragged-tail refusal; GNU `/`-stub names refuse
+      by name — the mac lane reads the BSD flavor), the RANLIB
+      table (the __.SYMDEF family: u32 ran-bytes, {strx,
+      member-header-offset} entries — 8 bytes in the u32 flavor,
+      16 in __.SYMDEF_64 — u32 string-table bytes, then the
+      NUL-separated names; SORTED and plain differ in order
+      alone), and the Mach-O OBJECT (MH_OBJECT_64: the anonymous
+      LC_SEGMENT_64's section table with 64-bit addr/size and
+      fileoff/filesize, the nlist_64 rows, the per-section
+      relocation tables — the arm64 info word's five fields:
+      type/extern/length/pcrel/symbolnum, the extern symnum
+      validated against the table, the scattered flavor refused
+      by name). FLIGHT FINDS, both format laws the live probe
+      taught: the SYMDEF SORTED layout pinned against this
+      host's ar (probe-first, then the battery), and THE
+      FIXED-SIZE NAME LAW — a section's sectname may fill all
+      16 bytes with no NUL ("__compact_unwind" is exactly 16;
+      the first cstr-based reader refused the real s1.o whole).
+      WITNESSES: the battery's synthetic archive
+      (battery_macho_static.rho — the static lane's own battery,
+      split from the dylib file at the file-size law's approach
+      warning, 1,605 → 879 + 734; hand-written bytes pin the
+      members/table/objects/BRANCH26-extern row and nine named
+      refusals) and the LIVE leg (the smoke compiles two C
+      sources + ar archives them; zz_static_probe.rho walks the
+      REAL archive — members, both objects' symbols, the ranlib
+      rows; tests/ir/native129_stat1/2.c). The self canary
+      UNCHANGED (the additive module never enters seed.rho's
+      emission). OPEN in D2b: static linking's writer cuts —
+      member selection, section placement, relocation
+      application, the prebound GOT — then the linux rows (the
+      pending linux box).]
       [D2c CUT 1 LANDED (2026-11-14, session 161) — THE DYLIB
       ARTIFACT: rho fns compiled into a .dylib as C symbols —
       the --target=native-mac-dylib road (the exports ride the

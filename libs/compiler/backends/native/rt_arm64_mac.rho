@@ -470,7 +470,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
       mn_ldr_x_imm(mut a, 10, 11, 16);
       mn_movz(mut a, 12, (32896 as i64 + gseed) as i32 & 65535);
       if 32896 as i64 + gseed > 65535 {
-        mn_movk16(mut a, 12, ((32896 as i64 + gseed) >> 16) as i32);
+        mn_movk16(mut a, 12, (32896 as i64 + gseed >> 16) as i32);
       }
       mn_add_rr(mut a, 12, 27, 12);
       mn_cmp_reg(mut a, 10, 12);
@@ -498,7 +498,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
       mn_bcond(mut a, "rt_mkal_dead", 0);
       mn_movz(mut a, 12, (32896 as i64 + gseed) as i32 & 65535);
       if 32896 as i64 + gseed > 65535 {
-        mn_movk16(mut a, 12, ((32896 as i64 + gseed) >> 16) as i32);
+        mn_movk16(mut a, 12, (32896 as i64 + gseed >> 16) as i32);
       }
       mn_add_rr(mut a, 12, 27, 12);
       mn_cmp_reg(mut a, 10, 12);
@@ -594,7 +594,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // handed-out span
     mn_movz(mut a, 9, (32896 as i64 + gseed) as i32 & 65535);
     if 32896 as i64 + gseed > 65535 {
-      mn_movk16(mut a, 9, ((32896 as i64 + gseed) >> 16) as i32);
+      mn_movk16(mut a, 9, (32896 as i64 + gseed >> 16) as i32);
     }
     mn_add_rr(mut a, 9, 27, 9);
     mn_cmp_reg(mut a, 12, 9);

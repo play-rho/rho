@@ -1,0 +1,438 @@
+// archive.rho — D2b cut 4: the static-link READER. The compiler
+// is its own linker on the dynamic lane already (the --dylib rows
+// read the dylibs' export tries); the static lane extends the same
+// law to an ar ARCHIVE the host toolchain produces: the BSD/mac
+// container (llvm-ar's `!<arch>\n`, `#1/<len>` long names, the
+// ranlib `__.SYMDEF` family) and the Mach-O OBJECT each member
+// carries (one anonymous LC_SEGMENT_64, the section table with
+// its relocation seats, the nlist symbol table). This cut reads
+// and validates BOTH shapes — member selection, section
+// placement, relocation application, and the prebound GOT are
+// the writer's rows (the next cuts); nothing here changes any
+// emission. Probe-pinned against this host's clang/ar (the
+// SYMDEF SORTED layout and the BRANCH26 extern form; the battery
+// pins the same laws on hand-written bytes — no toolchain
+// dependency, the house law).
+use std.collections.Vec;
+use std.io;
+// ---- the ar container ----
+pub struct ArMember {
+  // the RESOLVED name: `#1/<len>` long names decode to the
+  // member's own bytes; short names are the header field trimmed
+  pub name: string,
+  // the member HEADER's file offset — the ranlib ran_off field
+  // points HERE (a fresh walk re-finds the header at this seat)
+  pub hdr_off: i64,
+  // the CONTENT start: past the long-name prefix when one rides
+  pub data_off: i64,
+  // the CONTENT bytes (the header's size field minus the prefix)
+  pub size: i64,
+}
+pub struct Archive {
+  pub members: Vec[ArMember],
+  // the member index of the __.SYMDEF family, -1 = none (an
+  // unindexed archive is a legal file; the static lane's
+  // selection refuses it by name when it needs the table)
+  pub symdef: i64,
+}
+fn rd16(d: string, at: i64) -> i64 {
+  return d[at as usize] as i64 | d[at as usize + 1] as i64 << 8;
+}
+fn rd32(d: string, at: i64) -> i64 {
+  return d[at as usize] as i64 | d[at as usize + 1] as i64 << 8 | d[at as usize + 2] as i64 << 16 | d[at as usize + 3] as i64 << 24;
+}
+fn rd64(d: string, at: i64) -> i64 {
+  let mut v: i64 = 0;
+  let mut i: i64 = 7;
+  while i >= 0 {
+    v = v << 8 | d[(at + i) as usize] as i64;
+    i = i - 1;
+  }
+  return v;
+}
+// a NUL-terminated byte run as a rho string (byte-transparent —
+// the ck store's own law). Refuses a missing terminator by name
+fn cstr(d: string, at: i64, end: i64) -> Result[string, string] {
+  if at < 0 || at >= end || end > len(d) as i64 {
+    return Result.Err("byte run [" + format("{}", at) + ", " + format("{}", end) + ") leaves the file");
+  }
+  let mut bs: Vec[u8] = Vec.default();
+  let mut p = at;
+  while p < end {
+    let b = d[p as usize];
+    if b == 0 {
+      return Result.Ok(str_from_bytes(bs.items(), bs.len() as i32));
+    }
+    bs.push(b);
+    p = p + 1;
+  }
+  return Result.Err("no NUL terminator before " + format("{}", end));
+}
+// a FIXED-SIZE name field (the section/symbol name law): a NUL
+// inside bounds ends the name, a FULL field with no NUL is the
+// whole field — "__compact_unwind" is exactly 16 bytes and the
+// host toolchain writes it whole (the live probe's own find)
+fn cstr_fixed(d: string, at: i64, n: i64) -> string {
+  let mut bs: Vec[u8] = Vec.default();
+  let mut p = at;
+  while p < at + n {
+    let b = d[p as usize];
+    if b == 0 {
+      break;
+    }
+    bs.push(b);
+    p = p + 1;
+  }
+  return str_from_bytes(bs.items(), bs.len() as i32);
+}
+// a decimal ASCII field (the ar header's size and `#1/<n>` slots
+// are space-padded decimal; GNU also NUL-pads — both trim here)
+fn parse_dec(fld: string) -> Result[i64, string] {
+  let mut acc: i64 = 0;
+  let mut seen = false;
+  let mut i: usize = 0;
+  while i < len(fld) {
+    let c = fld[i];
+    if c == 32 || c == 0 {
+      i = i + 1;
+      continue;
+    }
+    if c < 48 || c > 57 {
+      return Result.Err("not a decimal field");
+    }
+    seen = true;
+    acc = acc * 10 + (c - 48) as i64;
+    i = i + 1;
+  }
+  if !seen {
+    return Result.Err("an empty decimal field");
+  }
+  return Result.Ok(acc);
+}
+// the member-name field: the header's 16 bytes, space/NUL trimmed
+fn name_field(d: string, at: i64) -> string {
+  let mut bs: Vec[u8] = Vec.default();
+  let mut i: i64 = 0;
+  while i < 16 {
+    let b = d[(at + i) as usize];
+    if b == 32 || b == 0 {
+      break;
+    }
+    bs.push(b);
+    i = i + 1;
+  }
+  return str_from_bytes(bs.items(), bs.len() as i32);
+}
+pub fn archive_read(d: string) -> Result[Archive, string] {
+  // the magic: `!<arch>\n` — eight bytes, the BSD flavor alone
+  if len(d) < 8 || d[0] != 33 || d[1] != 60 || d[2] != 97 || d[3] != 114 || d[4] != 99 || d[5] != 104 || d[6] != 62 || d[7] != 10 {
+    return Result.Err("not an ar archive (the BSD magic)");
+  }
+  let mut members: Vec[ArMember] = Vec.default();
+  let mut symdef: i64 = 0 - 1;
+  let mut at: i64 = 8;
+  while at + 60 <= len(d) as i64 {
+    // the 60-byte header: name[16] mtime[12] uid[6] gid[6]
+    // mode[8] size[10] then the `` `\n `` end marker
+    if d[(at + 58) as usize] != 96 || d[(at + 59) as usize] != 10 {
+      return Result.Err("member at " + format("{}", at) + ": the end marker is corrupt");
+    }
+    // size sits at +48..+58
+    let szfld = d[(at + 48) as usize..(at + 58) as usize];
+    let mut msize = 0;
+    match parse_dec(szfld) {
+      Result.Err(e) => {
+        return Result.Err("member at " + format("{}", at) + ": the size field: " + e);
+      },
+      Result.Ok(v) => {
+        msize = v;
+      },
+    }
+    let raw_name = name_field(d, at);
+    let data = at + 60;
+    if data + msize > len(d) as i64 {
+      return Result.Err("member " + raw_name + ": the content overruns the file");
+    }
+    let mut name = raw_name;
+    let mut content = data;
+    let mut csize = msize;
+    if len(raw_name) > 2 && raw_name[0] == 35 && raw_name[1] == 49 && raw_name[2] == 47 {
+      // `#1/<n>`: the member's own first n bytes are the name
+      match parse_dec(raw_name[3..len(raw_name) as usize]) {
+        Result.Err(e2) => {
+          return Result.Err("member at " + format("{}", at) + ": the long-name length: " + e2);
+        },
+        Result.Ok(n) => {
+          if n > msize {
+            return Result.Err("member at " + format("{}", at) + ": the long-name length exceeds the member");
+          }
+          match cstr(d, data, data + n) {
+            Result.Err(e3) => {
+              return Result.Err("member at " + format("{}", at) + ": the long name: " + e3);
+            },
+            Result.Ok(nm) => {
+              name = nm;
+            },
+          }
+          content = data + n;
+          csize = msize - n;
+        },
+      }
+    } else {
+      if len(raw_name) > 0 && raw_name[0] == 47 {
+        // the GNU flavor (`/`, `//`, `/<ordinal>` long-name stubs)
+        // — a different name law; the mac lane reads the BSD form
+        return Result.Err("member " + raw_name + ": the GNU name stub (the mac lane reads the BSD flavor)");
+      }
+    }
+    if name == "__.SYMDEF" || name == "__.SYMDEF SORTED" || name == "__.SYMDEF_64" {
+      symdef = members.len() as i64;
+    }
+    members.push(ArMember { name, hdr_off: at, data_off: content, size: csize });
+    // members pad to the even byte with 0x0A
+    let mut nxt = data + msize;
+    if (nxt & 1) == 1 {
+      nxt = nxt + 1;
+    }
+    at = nxt;
+  }
+  // a trailing ragged byte run is corruption, not a member
+  if at != len(d) as i64 {
+    return Result.Err("a ragged tail at " + format("{}", at) + " (a member header must be whole)");
+  }
+  return Result.Ok(Archive { members, symdef });
+}
+// ---- the ranlib table (the __.SYMDEF family) ----
+pub struct SymdefRow {
+  pub name: string,
+  // the DEFINING member's header offset (ran_off's own shape)
+  pub member_hdr: i64,
+}
+// the table layout, pinned against this host's ar: u32
+// ran-bytes, the {strx, member_off} entries (8 bytes in the u32
+// flavor, 16 in the _64 flavor — strx and off both widen), u32
+// string-table bytes, then the NUL-separated names. SORTED and
+// plain differ in ORDER alone (the walk tolerates either — the
+// table is keyed, never scanned in sequence)
+pub fn symdef_rows(d: string, m: ArMember) -> Result[Vec[SymdefRow], string] {
+  let wide = m.name == "__.SYMDEF_64";
+  let esz: i64 = if wide {
+    16
+  } else {
+    8
+  };
+  let p = m.data_off;
+  let end = m.data_off + m.size;
+  if p + 4 > end {
+    return Result.Err("symdef " + m.name + ": the table is empty");
+  }
+  let ran_bytes = rd32(d, p);
+  if ran_bytes % esz != 0 || p + 4 + ran_bytes + 4 > end {
+    return Result.Err("symdef " + m.name + ": the entry table leaves the member");
+  }
+  let count = ran_bytes / esz;
+  let strtab_at = p + 4 + ran_bytes;
+  let str_bytes = rd32(d, strtab_at);
+  let names_at = strtab_at + 4;
+  if names_at + str_bytes > end {
+    return Result.Err("symdef " + m.name + ": the string table leaves the member");
+  }
+  let mut rows: Vec[SymdefRow] = Vec.default();
+  let mut i: i64 = 0;
+  while i < count {
+    let e_at = p + 4 + i * esz;
+    let strx2 = if wide {
+      rd64(d, e_at)
+    } else {
+      rd32(d, e_at)
+    };
+    let moff2 = if wide {
+      rd64(d, e_at + 8)
+    } else {
+      rd32(d, e_at + 4)
+    };
+    if strx2 < 0 || names_at + strx2 >= names_at + str_bytes {
+      return Result.Err("symdef " + m.name + ": an entry's name offset leaves the string table");
+    }
+    match cstr(d, names_at + strx2, names_at + str_bytes) {
+      Result.Err(e) => {
+        return Result.Err("symdef " + m.name + ": " + e);
+      },
+      Result.Ok(nm) => {
+        rows.push(SymdefRow { name: nm, member_hdr: moff2 });
+      },
+    }
+    i = i + 1;
+  }
+  return Result.Ok(rows);
+}
+// ---- the Mach-O object ----
+pub struct ObjSection {
+  pub sect: string,
+  pub seg: string,
+  pub addr: i64,
+  pub off: i64,
+  pub size: i64,
+  pub align: i64,
+  pub reloff: i64,
+  pub nreloc: i64,
+  pub flags: i64,
+}
+pub struct ObjSym {
+  pub name: string,
+  // the raw nlist_64 fields; N_EXT 0x01, N_SECT 0x0e — the
+  // DEFINED-EXTERN predicate is the selection cut's own law
+  pub ntype: i64,
+  pub sect: i64,
+  pub ndesc: i64,
+  pub value: i64,
+}
+pub struct ObjReloc {
+  // r_address: section-relative (the section's OWN table seats it)
+  pub off: i64,
+  // r_symbolnum: a symbol table index when extern, a section
+  // ordinal otherwise — the field is one seat, the extern bit
+  // picks the reading
+  pub symnum: i64,
+  pub pcrel: bool,
+  pub length: i64,
+  pub ext: bool,
+  // the arm64 types: 0 UNSIGNED, 1 SUBTRACTOR, 2 BRANCH26,
+  // 3 PAGE21, 4 PAGEOFF12, 5/6 GOT_LOAD, 10 ADDEND (the
+  // application is the next cut's row; the reader names them)
+  pub rtype: i64,
+}
+pub struct MachoObj {
+  // 0x0100000C arm64, 0x01000007 amd64 — the static lane seats
+  // the archive's ISA against the build's own target
+  pub cputype: i64,
+  pub sections: Vec[ObjSection],
+  pub syms: Vec[ObjSym],
+  // parallel to sections (an empty Vec where nreloc is 0)
+  pub relocs: Vec[Vec[ObjReloc]],
+}
+pub fn macho_obj_read(d: string) -> Result[MachoObj, string] {
+  if len(d) < 32 {
+    return Result.Err("object: not a mach image");
+  }
+  let magic = rd32(d, 0);
+  if magic != 4277009103 {
+    return Result.Err("object: not a mach-o 64 image");
+  }
+  let cputype = rd32(d, 4);
+  let filetype = rd32(d, 12);
+  if filetype != 1 {
+    return Result.Err("object: filetype " + format("{}", filetype) + " is not MH_OBJECT (a relocatable file)");
+  }
+  let ncmds = rd32(d, 16);
+  let mut at: i64 = 32;
+  let mut sections: Vec[ObjSection] = Vec.default();
+  // the symtab seats: held until the command walk ends (the
+  // offsets are file-absolute; the parse reads them whole)
+  let mut symoff: i64 = 0 - 1;
+  let mut nsyms: i64 = 0;
+  let mut stroff: i64 = 0 - 1;
+  let mut strsize: i64 = 0;
+  let mut ci: i64 = 0;
+  while ci < ncmds {
+    if at + 8 > len(d) as i64 {
+      return Result.Err("object: the command stream overruns the file");
+    }
+    let cmd = rd32(d, at);
+    let csz = rd32(d, at + 4);
+    if csz < 8 || at + csz > len(d) as i64 {
+      return Result.Err("object: the command at " + format("{}", at) + " leaves the file");
+    }
+    if cmd == 25 {
+      // LC_SEGMENT_64: the object's one anonymous segment carries
+      // every section; sectname/segname are NUL-padded 16-byte runs
+      let nsects = rd32(d, at + 64);
+      let mut si: i64 = 0;
+      while si < nsects {
+        let s_at = at + 72 + si * 80;
+        if s_at + 80 > at + csz {
+          return Result.Err("object: the section table leaves the command");
+        }
+        let sect = cstr_fixed(d, s_at, 16);
+        let seg = cstr_fixed(d, s_at + 16, 16);
+        sections.push(ObjSection { sect, seg, addr: rd64(d, s_at + 32), off: rd32(d, s_at + 48), size: rd64(d, s_at + 40), align: rd32(d, s_at + 52), reloff: rd32(d, s_at + 56), nreloc: rd32(d, s_at + 60), flags: rd32(d, s_at + 64) });
+        si = si + 1;
+      }
+    }
+    if cmd == 2 {
+      // LC_SYMTAB
+      symoff = rd32(d, at + 8);
+      nsyms = rd32(d, at + 12);
+      stroff = rd32(d, at + 16);
+      strsize = rd32(d, at + 20);
+    }
+    at = at + csz;
+    ci = ci + 1;
+  }
+  if symoff < 0 {
+    return Result.Err("object: no symbol table (the static lane links by symbol)");
+  }
+  if symoff + nsyms * 16 > len(d) as i64 || stroff < 0 || stroff + strsize > len(d) as i64 {
+    return Result.Err("object: the symbol table leaves the file");
+  }
+  let mut syms: Vec[ObjSym] = Vec.default();
+  let mut si2: i64 = 0;
+  while si2 < nsyms {
+    let s_at = symoff + si2 * 16;
+    let strx = rd32(d, s_at);
+    let nm = "";
+    if strx == 0 {
+      // the convention seat: index 0's empty name (every name
+      // table the host toolchain writes starts with one)
+      syms.push(ObjSym { name: nm, ntype: d[(s_at + 4) as usize] as i64, sect: d[(s_at + 5) as usize] as i64, ndesc: rd16(d, s_at + 6), value: rd64(d, s_at + 8) });
+    } else {
+      if strx >= strsize {
+        return Result.Err("object: symbol " + format("{}", si2) + "'s name offset leaves the string table");
+      }
+      match cstr(d, stroff + strx, stroff + strsize) {
+        Result.Err(e3) => {
+          return Result.Err("object: symbol " + format("{}", si2) + ": " + e3);
+        },
+        Result.Ok(nm3) => {
+          syms.push(ObjSym { name: nm3, ntype: d[(s_at + 4) as usize] as i64, sect: d[(s_at + 5) as usize] as i64, ndesc: rd16(d, s_at + 6), value: rd64(d, s_at + 8) });
+        },
+      }
+    }
+    si2 = si2 + 1;
+  }
+  // the relocation tables, per section
+  let mut relocs: Vec[Vec[ObjReloc]] = Vec.default();
+  {
+    let mut xi: usize = 0;
+    while xi < sections.len() {
+      let sec = sections.get(xi).get();
+      let mut rs: Vec[ObjReloc] = Vec.default();
+      if sec.nreloc > 0 {
+        if sec.reloff < 0 || sec.reloff + sec.nreloc * 8 > len(d) as i64 {
+          return Result.Err("object: section " + sec.sect + "'s relocation table leaves the file");
+        }
+        let mut ri: i64 = 0;
+        while ri < sec.nreloc {
+          let r_at = sec.reloff + ri * 8;
+          let addr = rd32(d, r_at);
+          let info = rd32(d, r_at + 4);
+          if (addr & 2147483648 as i64) != 0 {
+            // R_SCATTERED — the 32-bit-only flavor; arm64 objects
+            // never carry one, so the reader refuses by name
+            return Result.Err("object: a scattered relocation (the 32-bit flavor; never on arm64)");
+          }
+          let ext2 = (info >> 27 & 1) == 1;
+          let symnum = info & 16777215;
+          if ext2 && symnum >= nsyms {
+            return Result.Err("object: an extern relocation names symbol " + format("{}", symnum) + " past the table");
+          }
+          rs.push(ObjReloc { off: addr, symnum, pcrel: (info >> 24 & 1) == 1, length: info >> 25 & 3, ext: ext2, rtype: info >> 28 });
+          ri = ri + 1;
+        }
+      }
+      relocs.push(rs);
+      xi = xi + 1;
+    }
+  };
+  return Result.Ok(MachoObj { cputype, sections, syms, relocs });
+}

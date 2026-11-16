@@ -136,6 +136,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | wasm | imported_memory | facade:"wasm writer: the imported memory rides the import section" | W.R10's writer tail left this row unmarked |
 | kernel | alloc_basics | facade:"kernel alloc: distinct, zero-fresh, heap-based, aligned" |  |
 | kernel | retain_release_reuse | facade:"kernel release: the freed block is reused and zeroed" |  |
+| kernel | tombstone_forged_entry |  |  |
 | kernel | weak_sentinel |  |  |
 | kernel | weak_pinning | facade:"kernel weak: a view pins a dead block until the last view dies" |  |
 | kernel | panic_exit | facade:"kernel panic: one stderr line, exit 101" |  |

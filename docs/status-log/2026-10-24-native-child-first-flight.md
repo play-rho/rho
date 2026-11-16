@@ -46,6 +46,79 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 168 (2026-11-16): D2b cut 4 — THE STATIC-LINK READER (the ar container, the ranlib table, the Mach-O object)
+
+The D2 arc's next open row after the allocator heal: STATIC
+LINKING, cut one of three. The compiler already links dynamic
+(the --dylib rows read the export tries); the static lane
+extends the same "the compiler is its own linker" law to an ar
+ARCHIVE the host toolchain produces. This cut is the READER
+alone — backends/native/archive.rho, pure and additive, no
+emission change: the BSD ar container (member headers, #1/<n>
+long names with the prefix inside the size field, even-pad
+0x0A, the ragged-tail and GNU-stub refusals), the ranlib
+__.SYMDEF family ({strx, member-header} entries in both widths
+— the SORTED table pinned against this host's ar BEFORE any
+code), and the Mach-O OBJECT (the section table with its 64-bit
+fields, the nlist rows, the per-section relocation tables with
+the arm64 info-word's five fields, the extern symnum validated,
+the scattered flavor refused by name).
+
+THE METHOD held: probe-first (a real clang/ar archive answered
+every layout question — the SYMDEF word order, the #1/12 form
+even short names ride, the BRANCH26 extern shape), then the
+battery pins the same laws on hand-written bytes
+(battery_macho_static.rho — the static lane's own battery, SPLIT
+from battery_macho_dylib.rho at the file-size law's approach
+warning, 1,605 → 879 + 734, the move restoring the dylib file
+byte-identical to HEAD), and the smoke's live leg compiles the
+C pair and walks the fresh archive (zz_static_probe.rho +
+tests/ir/native129_stat1/2.c — members, both objects' symbols,
+the ranlib rows).
+
+THE LIVE PROBE'S OWN FIND: THE FIXED-SIZE NAME LAW — a
+section's sectname may fill all 16 bytes with no NUL
+("__compact_unwind" is exactly 16); the first reader refused
+the real s1.o whole ("no NUL terminator"), and the fix is its
+own cstr_fixed law beside cstr. The debug trail to the
+battery's own green was two scaffolding bugs in the synthetic
+builders (a pad loop that reused the write loop's counter —
+digits.get(9) on a one-element Vec, the "unwrap on empty" that
+beacon-bisect ran to ground; and a strsize miscount that
+shifted every member offset by two) — both test-side, neither
+product.
+
+The self canary UNCHANGED (the additive module never enters
+seed.rho's emission — determinism is a function of the INPUT's
+reach, and the pub use alone binds nothing into a seed build).
+The dylib smoke green whole with the new leg.
+
+THE GATE'S OWN CATCH at the commit round: tier B found FOUR
+PRE-EXISTING drifts at HEAD (par_link.rho, driver/native.rho,
+rt_arm64_mac.rho, rt_arm64_mac_sync.rho — the sessions that
+landed them flew the native smokes, never the FULL gate; the
+last whole-gate green predates the E2 pthread era). The heal is
+fmt -w whole — and the biggest rewrite (the rt files'
+`((A + g) >> 16) as i32` forms stripped to `(A + g >> 16) as
+i32`) is semantically SAFE by rho's own precedence law, pinned
+by probe before the write: `+` and `>>` associate LEFT-TO-RIGHT
+(`32896 + g >> 16` answers 1, not C's 32897 — the parens were
+redundant belt-and-braces, the emitted values identical).
+THE SECOND CATCH, one flight later: the port map — session
+167's kerneltest tombstone_forged_entry row landed without the
+map's regeneration (the same no-full-gate window); regenerated
+with the portmap tool in the same commit. THE THIRD CATCH, the
+last leg: the native ring's PARKED CHILD dates to Nov 9 — a
+week stale, predating the wasm tombstone port (whose kernels
+shift EVERY wasm output; the canary re-mint says so in its own
+commit message). The --skip-child leg compared the old child's
+grandchild against the current mirror and failed the pair. The
+re-park (the full interpreted native self-build) flies in the
+background; this tree's own determinism holds — the self
+canary, the boot canary, and the editor plugins' byte-identity
+legs all green (the wasm lane never reaches archive.rho; the
+additive module cannot shift a hello fixture's bytes).
+
 ### Session 167 (2026-11-16): E2 cut 5's commit round; THE ALLOCATOR ROW HEALED — the pair-park law, the forensic resolved
 
 E2 native cut 5's tree committed whole (the join-fenced E2E,

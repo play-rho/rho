@@ -1655,10 +1655,10 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                     } else {
                       0
                     }, if kthreads {
-                      1
-                    } else {
-                      0
-                    }) {
+                        1
+                      } else {
+                        0
+                      }) {
                       Result.Err(e2) => {
                         return Result.Err("stub: " + e2);
                       },

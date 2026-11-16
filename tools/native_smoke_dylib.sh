@@ -201,3 +201,34 @@ PYEOF
     printf '%s\n' "$pout" | grep -q '^pooltail ok$' \
         || fail "mac120 consumer stdout: ($pout)"
     say "leg 4 ok: the pool-tail band pads (code0 at mod-4 == 1, 3 zero bytes, the export answers)"
+    # D2b cut 4: the STATIC-LINK READER's live witness — the REAL
+    # host archive: clang builds the two objects, ar archives them
+    # (the __.SYMDEF SORTED table, #1/<n> long names, the
+    # Mach-O objects whole), and the probe walks the container.
+    # The battery pins the law on synthetic bytes (no toolchain
+    # dependency); this leg pins the FORMAT truth live — the
+    # reader the static lane's next cuts build on
+    cap 30 clang -arch arm64 -c tests/ir/native129_stat1.c -o "$TMP/stat1.o" \
+        || fail "the static witness compile 1"
+    cap 30 clang -arch arm64 -c tests/ir/native129_stat2.c -o "$TMP/stat2.o" \
+        || fail "the static witness compile 2"
+    rm -f build/static_probe.a
+    cap 30 ar rcs build/static_probe.a "$TMP/stat1.o" "$TMP/stat2.o" \
+        || fail "the static witness archive"
+    cap 55 ./build/rho run libs/compiler/zz_static_probe.rho >"$TMP/static.out" 2>&1 \
+        || fail "the static probe did not run: $(tail -1 "$TMP/static.out")"
+    grep -q '^archive members=3 symdef=0$' "$TMP/static.out" \
+        || fail "static probe container row: $(cat "$TMP/static.out")"
+    grep -q '^member \[stat1.o\] hdr=.* size=' "$TMP/static.out" \
+        || fail "static probe member rows"
+    grep -q '^  sym \[_rho_stat_add\] type=15$' "$TMP/static.out" \
+        || fail "static probe symbol rows: $(cat "$TMP/static.out")"
+    grep -q '^  sym \[_rho_stat_helper\] type=15$' "$TMP/static.out" \
+        || fail "static probe helper symbol row"
+    grep -q '^symdef \[_rho_stat_add\] -> 1' "$TMP/static.out" \
+        || fail "static probe ranlib rows"
+    grep -q '^symdef \[_rho_stat_helper\] -> 8' "$TMP/static.out" \
+        || fail "static probe ranlib member-2 row"
+    grep -q '^static probe done$' "$TMP/static.out" \
+        || fail "static probe tail row"
+    say "leg 4 ok: the static-link reader walks a real clang/ar archive (members, objects, the ranlib table)"

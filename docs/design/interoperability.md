@@ -122,7 +122,21 @@ language parity and the native targets named by its acceptance:
   dylib beside libSystem's getpid (tests/ir/native116.rho +
   native116_helper.c; the smoke's leg compiles the helper); the
   battery pins the trie reader and the ordinal law on a
-  synthetic dylib. OPEN in D2b: static linking, the linux rows
+  synthetic dylib. CUT 4 LANDED (2026-11-16): THE STATIC-LINK
+  READER — the compiler reads an ar ARCHIVE the host toolchain
+  produces: the BSD container (member headers, `#1/<n>` long
+  names, the ragged-tail and GNU-stub refusals), the ranlib
+  __.SYMDEF family (entries {name-offset, member-header-offset}
+  in both widths, the string table), and the Mach-O OBJECT
+  (section table, nlist symbols, per-section relocation rows
+  with the arm64 info-word fields; the extern symnum validated,
+  the scattered flavor refused). Probe-pinned against this
+  host's clang/ar; the battery pins the same laws on synthetic
+  bytes and the smoke's live leg walks a freshly compiled
+  archive (zz_static_probe.rho + tests/ir/native129_stat1/2.c).
+  The reader is pure and additive — the writer's rows
+  (selection, placement, relocation, the prebound GOT) are the
+  next cuts. OPEN in D2b: the static writer cuts, the linux rows
   (the pending linux box);
 - **D2c** — rho exports, runtime initialization, generated headers, and a
   C consumer. CUT 1 LANDED (2026-11-14): the dylib artifact —
