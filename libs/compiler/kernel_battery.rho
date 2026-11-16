@@ -154,3 +154,54 @@ test "kernel bodies end cleanly and stay bisectable" {
     }
   }
 }
+test "the tombstone law rides the kernel (the ladder's seal, the mac port's own pin)" {
+  // THE TOMBSTONE LAW (the mac lane's channel twin forced it; the
+  // port's own white-box pin): the push stamps the walker seat
+  // with 0x7E12D00D, k.wrelease's linger path owns its own
+  // push and its own seal, and k.alloc's pop VERIFIES the seal
+  // (the I32Eq immediately over the const) before handing memory
+  // out — a forged or mid-block entry dies at the validation and
+  // the range-guarded link advance heals the head. The behavior
+  // row lives in boot's kerneltest (tombstone_forged_entry — the
+  // wasm interpreter can't corrupt the seal from inside); this
+  // pin walks the emitted bodies so the self kernel can never
+  // drift from the law
+  let mut m = wmod_new();
+  kernel_install(mut m, 0);
+  // the wasm road owns no standalone k.free — the ladder's push
+  // rides k.release's own death tail (and the atomic twin's when
+  // the threads profile installs it); the stamp seats are
+  // k.release, k.wrelease (the linger path's own push) and the
+  // validation seat k.alloc
+  let mut seal_rel = 0;
+  let mut seal_wrel = 0;
+  let mut seal_alloc = 0;
+  let mut alloc_validates = 0;
+  for f in m.funcs.items() {
+    if f.name == "k.release" || f.name == "k.wrelease" || f.name == "k.alloc" {
+      let mut j: usize = 0;
+      while j < f.code.len() {
+        let ins = f.code.get(j).get();
+        if ins.op == WOp.I32Const && ins.imm == 2116556557 {
+          if f.name == "k.release" {
+            seal_rel = seal_rel + 1;
+          }
+          if f.name == "k.wrelease" {
+            seal_wrel = seal_wrel + 1;
+          }
+          if f.name == "k.alloc" {
+            seal_alloc = seal_alloc + 1;
+            if j + 1 < f.code.len() && f.code.get(j + 1).get().op == WOp.I32Eq {
+              alloc_validates = alloc_validates + 1;
+            }
+          }
+        }
+        j = j + 1;
+      }
+    }
+  }
+  assert(seal_rel == 1);
+  assert(seal_wrel == 1);
+  assert(seal_alloc == 1);
+  assert(alloc_validates == 1);
+}

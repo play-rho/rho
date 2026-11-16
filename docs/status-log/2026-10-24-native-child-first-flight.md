@@ -92,6 +92,22 @@ smoke: TEN legs green. The wasm kernel's ladder keeps its
 own audit row (its link rides [p+0], a different seat — the
 tombstone port is its own cut).
 
+Session 167's SECOND WIND — THE WASM TOMBSTONE PORT, the row's
+own cut closed same day: the seal rides BOTH wasm kernels
+(boot kernel.c + the self kernel_core.rho — one law, two
+emitters). The seats: no standalone k.free on wasm — the push
+rides k.release's shared death tail (the atomic twin's under
+threads), k.wrelease's linger path owns its own seal (the
+weak_pinning catch — the first flight missed it); k.alloc's
+pop verifies the seal and on a forged entry advances the head
+through the RANGE GUARD (the wasm link rides the RC seat, so a
+dangling retain/release BENDS THE LINK — the guard heals) and
+falls to the bump lane (the one-shot advance, this road's
+shape); the vt dispatch gates on vt <u pool_top. The canary
+re-minted (every wasm output shifts). Witnesses:
+kerneltest's tombstone_forged_entry + the kernel battery's
+white-box pin; selftest 2345 whole.
+
 ### Session 166 (2026-11-15): cut 4's commit round — the re-flight's two catches; THE CHANNEL WRAP HEAL
 
 Session 165 landed E2 cut 4 whole but uncommitted (its smoke

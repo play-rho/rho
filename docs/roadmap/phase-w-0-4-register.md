@@ -797,6 +797,38 @@ hold.
       its own audit row open (the tombstone/phantom laws are
       the mac lane's port; kernel.c's push reads the link at
       [p+0], a different seat — its port is its own cut).]
+      [THE WASM TOMBSTONE PORT LANDED (2026-11-16, session 167's
+      second wind — the row above's own cut, closed same day):
+      the seal rides BOTH wasm kernels whole (boot's kernel.c
+      and the self road's kernel_core.rho — one law, two
+      emitters). THE SEATS: the wasm road owns no standalone
+      k.free — the ladder's push rides k.release's shared death
+      tail (and the atomic twin's under the threads profile) —
+      so the stamp lands THERE, in the walker seat [p+8] (the
+      dispatch already ran above it), and k.wrelease's LINGER
+      PATH owns its own push and its own seal (the weak_pinning
+      catch — the first flight missed it and the linger
+      recycle refused whole). THE POP: k.alloc verifies the
+      seal (and only the seal — the span law already reads the
+      size word at the push) and on a forged entry advances the
+      head through THE RANGE GUARD (the link must be 0 or a
+      block inside [pool_top, end) — the wasm link rides the RC
+      SEAT [p+0], so a dangling retain/release BENDS THE LINK
+      and the guard is the healing side) and falls to the bump
+      lane — the one-shot advance, this road's own shape (the
+      mac lane's bounded retry loop stays the mac lane's). THE
+      DISPATCH BOUND: the vt read in the death tail now gates
+      on vt != 0 AND vt <u pool_top — the records live below
+      the pool top, the tombstone folds into the skip lane with
+      every wrapped offset. THE CANARY re-minted with the
+      kernels (every wasm output shifts — the fresh digest
+      rides tests/canary/seed.sha256, read it there). WITNESSES:
+      boot kerneltest's
+      tombstone_forged_entry (the behavior row — a foreign word
+      over the seal, the alloc refuses, the head heals, the
+      fresh block counts clean) and the kernel battery's
+      white-box pin (the seal const in all three seats, the
+      validation compare adjacent); selftest 2345 whole.]
       [THE FUTEX SEAT LANDED (session 158, same day): §27-2's
       method list grew wait/notify_all on the lock-word class
       (u32/i32 alone — a wait compares the whole 4-byte cell;

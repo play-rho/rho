@@ -245,16 +245,47 @@ static void build_alloc(KFn *f, KCtx ctx, bool thr) {
     k(f, OP_I32_CONST, 0); k(f, OP_LOCAL_SET, 4);
     k(f, OP_END, 0);
 
-    // if class >= 0 { ptr = heads[class]; if ptr != 0 { pop; zero; return ptr } }
+    // if class >= 0 { ptr = heads[class]; if ptr != 0 { pop; zero;
+    // return ptr } } — THE TOMBSTONE LAW (the mac lane's port, the
+    // ladder's own seal): the entry is VERIFIED before it hands
+    // memory out — mem[ptr+8] must carry the push's tombstone. A
+    // forged or mid-block entry (a stale payload word the rc
+    // family's DANGLING releases can free inside a live block's
+    // span — the mac lane's channel twin forced the law) fails
+    // here: its link (the rc seat on this road — itself a foreign
+    // word for a forged entry) advances the head through the
+    // RANGE GUARD (0 or a block address inside [pool_top, end))
+    // and the walk falls to the bump lane — the ladder self-heals
+    // at the next consult, no retry loop needed (the one-shot
+    // advance is this road's own shape)
     k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 0); k(f, OP_I32_GE_S, 0);
     k_v(f, OP_IF);
     k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 4); k(f, OP_I32_MUL, 0);
     k(f, OP_I32_CONST, K_OFF_HEADS); k(f, OP_I32_ADD, 0); K_MEM_LOAD();
     k(f, OP_LOCAL_TEE, 2);
     k_v(f, OP_IF);
+    // the seal test: mem[ptr+8] == 0x7E12D00D
+    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
+    K_MEM_LOAD();
+    k(f, OP_I32_CONST, (u64)(u32)2116556557);
+    k(f, OP_I32_EQ, 0);
+    k_v(f, OP_IF);
+    // VALID: the guarded head advance — heads[class] =
+    // (link >=u pool_top && link <u end) ? link : 0 (local 5 is
+    // the link scratch; its grow-path use re-writes it first)
+    k(f, OP_LOCAL_GET, 2); K_MEM_LOAD(); k(f, OP_LOCAL_SET, 5);
     k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 4); k(f, OP_I32_MUL, 0);
     k(f, OP_I32_CONST, K_OFF_HEADS); k(f, OP_I32_ADD, 0);
-    k(f, OP_LOCAL_GET, 2); K_MEM_LOAD();
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_I32_CONST, 0);
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
+    k(f, OP_I32_GE_U, 0);
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_I32_CONST, K_OFF_END); K_MEM_LOAD();
+    k(f, OP_I32_LT_U, 0);
+    k(f, OP_I32_AND, 0);
+    k(f, OP_SELECT, 0);
     K_MEM_STORE();
     // zero the data area [ptr+16, ptr+csize); the header keeps its
     // size (word 3) for the next death; counts read zero again
@@ -280,6 +311,26 @@ static void build_alloc(KFn *f, KCtx ctx, bool thr) {
     k(f, OP_I32_CONST, K_VT_BASE); K_MEM_STORE();
     if (thr) k_thr_unlock(f);
     k(f, OP_LOCAL_GET, 2); k(f, OP_RETURN, 0);
+    k(f, OP_ELSE, 0);
+    // FORGED: the entry dies — the same guarded advance empties
+    // or advances the head, and the walk falls to the bump lane
+    // (the caller's lock still holds; the bump path rides under
+    // it, as the entry's own law)
+    k(f, OP_LOCAL_GET, 2); K_MEM_LOAD(); k(f, OP_LOCAL_SET, 5);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 4); k(f, OP_I32_MUL, 0);
+    k(f, OP_I32_CONST, K_OFF_HEADS); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_I32_CONST, 0);
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
+    k(f, OP_I32_GE_U, 0);
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_I32_CONST, K_OFF_END); K_MEM_LOAD();
+    k(f, OP_I32_LT_U, 0);
+    k(f, OP_I32_AND, 0);
+    k(f, OP_SELECT, 0);
+    K_MEM_STORE();
+    k(f, OP_END, 0);
     k(f, OP_END, 0);
     k(f, OP_END, 0);
 
@@ -386,6 +437,20 @@ static void build_release_death_tail(KFn *f, KCtx ctx, bool thr) {
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
     K_MEM_LOAD(); k(f, OP_LOCAL_SET, 1);
     if (ctx.nwalkers) {
+        // THE DISPATCH BOUND (the tombstone law's read side): a
+        // dead block's vt seat carries the TOMBSTONE (the push
+        // stamps it below) — a dangling release on a freed block
+        // must read "no walker", never load past the data
+        // segment. The vt record is a data offset; the records
+        // live below pool_top, so the range test (with the
+        // vt != 0 law of §1.6) folds the tombstone AND every
+        // wrapped offset into the skip lane
+        k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 0); k(f, OP_I32_NE, 0);
+        k(f, OP_LOCAL_GET, 1);
+        k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
+        k(f, OP_I32_LT_U, 0);
+        k(f, OP_I32_AND, 0);
+        k_v(f, OP_IF);
         // drop = mem[vt + 8]
         k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
         K_MEM_LOAD(); k(f, OP_LOCAL_SET, 1);
@@ -394,6 +459,7 @@ static void build_release_death_tail(KFn *f, KCtx ctx, bool thr) {
         k(f, OP_LOCAL_GET, 0);
         k(f, OP_LOCAL_GET, 1);
         k(f, OP_CALL_INDIRECT, ctx.walker_type);
+        k(f, OP_END, 0);
         k(f, OP_END, 0);
     }
     // if wrc == 0: free-list push (else the block lingers for weak
@@ -416,8 +482,17 @@ static void build_release_death_tail(KFn *f, KCtx ctx, bool thr) {
     k(f, OP_END, 0);
     // mem[p] = heads[class]; heads[class] = p — the free-list push
     // is allocator state: it rides the lock (the WALKER above ran
-    // outside it — a nested release would self-deadlock inside)
+    // outside it — a nested release would self-deadlock inside).
+    // THE TOMBSTONE (the mac lane's law, the port): the vt seat
+    // carries the seal 0x7E12D00D — stamped ONLY here, at a legal
+    // push, verified at k.alloc's pop; the dispatch bound above
+    // reads it as "no walker" on a dangling release (the rc seat
+    // holds the list's link on this road — a dangling retain or
+    // release bends the LINK, and the pop's range guard is the
+    // healing side)
     if (thr) k_thr_lock(f);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_CONST, (u64)(u32)2116556557); K_MEM_STORE();
     k(f, OP_LOCAL_GET, 0);
     k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 4); k(f, OP_I32_MUL, 0);
     k(f, OP_I32_CONST, K_OFF_HEADS); k(f, OP_I32_ADD, 0); K_MEM_LOAD();
@@ -642,6 +717,11 @@ static void build_wrelease(KFn *f, KCtx ctx) {
     k_v(f, OP_IF);
     k(f, OP_RETURN, 0);
     k(f, OP_END, 0);
+    // THE TOMBSTONE (the death tail's own law — the linger path
+    // owns its push here, so it owns the seal too): mem[p+8] =
+    // 0x7E12D00D, the stamp k.alloc's pop verifies
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
+    k(f, OP_I32_CONST, (u64)(u32)2116556557); K_MEM_STORE();
     k(f, OP_LOCAL_GET, 0);
     k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 4); k(f, OP_I32_MUL, 0);
     k(f, OP_I32_CONST, K_OFF_HEADS); k(f, OP_I32_ADD, 0); K_MEM_LOAD();

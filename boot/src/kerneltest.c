@@ -128,6 +128,51 @@ static void retain_release_reuse(void) {
     t_eq_i64((i64)(i32)(u32)run_one(ld, "scenario", NULL, 0), 3);
 }
 
+// THE TOMBSTONE LAW (the mac lane's port, the ladder's own
+// seal): a forged head entry — the seal word at [p+8] wrong —
+// dies at k.alloc's validation. The scenario: p dies legally
+// (pushed, sealed), a foreign write corrupts the seal, and the
+// next alloc of the class must REFUSE the entry (the bump
+// answers, never the forged block) while the head heals (the
+// link's range guard empties it — a third alloc also refuses)
+static void tombstone_forged_entry(void) {
+    diag_reset();
+    WModule *m = wmod_new();
+    kernel_install(m, 0);
+    // scenario: p = alloc(16); retain; release (pushed, sealed);
+    // mem[p+8] = 1 (the foreign word); q = alloc(16); r = alloc(16);
+    //   bit0: q != p (the forged entry refused — the bump answers)
+    //   bit1: r != p (the head healed empty — no second handout)
+    //   bit2: mem[q] == 0 (the fresh block counts clean)  -> want 7
+    {
+        Seq q = {0};
+        s(&q, OP_I32_CONST, 16); s(&q, OP_CALL, k_ids.alloc);
+        s(&q, OP_LOCAL_SET, 1);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_CALL, k_ids.retain);
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_CALL, k_ids.release);
+        // the foreign word over the seal
+        s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_CONST, 8); s(&q, OP_I32_ADD, 0);
+        s(&q, OP_I32_CONST, 1); s(&q, OP_I32_STORE, 0);
+        s(&q, OP_I32_CONST, 16); s(&q, OP_CALL, k_ids.alloc);
+        s(&q, OP_LOCAL_SET, 2);
+        s(&q, OP_I32_CONST, 16); s(&q, OP_CALL, k_ids.alloc);
+        s(&q, OP_LOCAL_SET, 3);
+        s(&q, OP_LOCAL_GET, 2); s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_NE, 0);
+        s(&q, OP_LOCAL_GET, 3); s(&q, OP_LOCAL_GET, 1); s(&q, OP_I32_NE, 0);
+        s(&q, OP_I32_CONST, 2); s(&q, OP_I32_MUL, 0);
+        s(&q, OP_I32_ADD, 0);
+        s(&q, OP_LOCAL_GET, 2); s(&q, OP_I32_LOAD, 0); s(&q, OP_I32_EQZ, 0);
+        s(&q, OP_I32_CONST, 4); s(&q, OP_I32_MUL, 0);
+        s(&q, OP_I32_ADD, 0);
+        add_test_fn(m, "scenario", &q, 0, 4);
+    }
+    WBuf *bin = wasm_write(m);
+    WModule *ld = wasm_load(bin->buf, bin->len);
+    T_CHECK(ld != NULL);
+    if (!ld) return;
+    t_eq_i64((i64)(i32)(u32)run_one(ld, "scenario", NULL, 0), 7);
+}
+
 // §24-5's runtime face: while a drop body runs, rc sits at the
 // negative sentinel and weak_get must read the block as DEAD —
 // aliveness is rc > 0, not rc == 0 (the language surface cannot
@@ -1063,6 +1108,7 @@ static Test tests[] = {
     { "kernel_exact_set", kernel_exact_set },
     { "retain_release_reuse", retain_release_reuse },
     { "weak_pinning", weak_pinning },
+    { "tombstone_forged_entry", tombstone_forged_entry },
     { "weak_sentinel", weak_sentinel },
     { "panic_exit", panic_exit },
     { "decimal_printer", decimal_printer },

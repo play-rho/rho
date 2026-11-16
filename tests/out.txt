@@ -522,6 +522,7 @@ ok   file:tests/lang/strong_cycle_leak_test.rho
 ok   file:tests/lang/struct_lit_store_test.rho
 ok   file:tests/lang/supertrait_test.rho
 ok   file:tests/lang/sync_channel_cap0_test.rho
+ok   file:tests/lang/sync_channel_wrap_test.rho
 ok   file:tests/lang/sync_mutex_test.rho
 ok   file:tests/lang/sync_rwlock_channel_test.rho
 ok   file:tests/lang/tuple_agg_release_test.rho
@@ -659,4 +660,4 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-661/661 passed
+662/662 passed
