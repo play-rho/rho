@@ -1409,7 +1409,15 @@ capability, never a runtime probe**. Eight laws:
    refusal above or a `have_threads=false` compile error.
 7. **Target profiles** (plan §4.5/D19): `wasm32-wasi` — no
    atomics; `wasm32-wasi-threads` — shared memory + atomics;
-   native — atomics. A module using atomics on a non-threads
+   native — atomics, and on the mac lane the futex pair and the
+   pthread spawn/join seats (E2's native cuts 2+4: the §27-2
+   wait/notify over the darwin `__ulock` through the rt band,
+   and `pthread_create`/`pthread_join` through libSystem — the
+   spawn answers the small-i32 SLOT HANDLE, the window band's
+   64-slot table parking the full 64-bit pthread_t, the 65th
+   spawn the defined panic; the linux rows keep their named
+   refusal until their futex(2)/clone tails land). A module
+   using atomics on a non-threads
    target fails validation, so this is known at BUILD time.
    **The threads profile's segment law (E2, the spawn-state
    law)**: a wasi-threads host re-instantiates the module for
@@ -1427,7 +1435,16 @@ capability, never a runtime probe**. Eight laws:
    floor**: interleaving is nondeterministic; `// concurrent:
    true` marks such tests (spec §12) — verified by repeat-run
    invariants (run N times, compare final state), excluded from
-   the canary and byte comparison.
+   the canary and byte comparison. The NATIVE lanes ride the
+   same marker law (E2 native cut 5): the capability seats
+   answer at the target (the wasm test verb routes the profile;
+   the native builds seat the family at their targets
+   directly), and the smoke's row is the verification — the
+   fixture runs whole on the mac host with its FINAL state
+   pinned, in the join-fenced discipline (the rc words stay
+   plain until the Shared native seat lands, so a fixture
+   never touches one struct concurrently from two threads —
+   the contended twins ride that row).
 
 ## 28. `become` and the Iterator protocol (W.0.2.3i, 0.2.x additive)
 

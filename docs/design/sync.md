@@ -149,7 +149,21 @@ which roads RUN the blocking paths.
 - The allocator lock's native seat (the rt files' single-threaded
   comments retire with it). LANDED 2026-11-15 (E2 native cut 3).
 - The `// concurrent:` protocol's native lanes and §27's profile table
-  amendment ride the implementation waves, each with its fixtures.
+  amendment. LANDED 2026-11-15 (E2 native cut 5 — §27-7 names the mac
+  lane's seats; §27-8 names the native lanes' marker law; the smoke's
+  final-state rows are the verification).
+- std.sync's native E2E: PART 1 LANDED 2026-11-15 (E2 native cut 5 —
+  Mutex/RwLock/the Atomic flag handoff in the JOIN-FENCED discipline,
+  native126; the RC LAW it seats: a fixture never touches one struct
+  concurrently from two threads — the rc words are plain on every
+  road, the contended twins ride the Shared native seat). THE CHANNEL
+  TWIN rides E2's registered allocator row: the spawn's pair-box
+  allocation (k.alloc(32) after the closure-env mint and the channel's
+  grow_to frees) can be handed a block OVERLAPPING a live Vec spine —
+  the trampoline's second release then decrements the spine's first
+  element (the v-1 corruption; the forensic trail in the register).
+  The channel's wrap law itself healed the same session (the recycle
+  word, 9812b3b) — the wasm road carries the wrap whole.
 
 ## The native seat's shape (addendum, drafted 2026-11-15 after D2c cuts 2-4)
 

@@ -1,0 +1,80 @@
+// native126.rho — E2 NATIVE CUT 5's E2E witness, part 1 (std.sync
+// on the MAC lane): Mutex + RwLock + the Atomic flag handoff
+// under the pthread seat, in the JOIN-FENCED discipline — the
+// rc words are plain (non-atomic) on every road today, so the
+// fixture never touches a shared struct CONCURRENTLY from two
+// threads (a method call's receiver +1/-1 pair on one cell from
+// two threads is a lost-update class; the contended twins — two
+// workers racing one Mutex, the MPMC ring with both sides live —
+// ride the Shared native seat, E2's registered row). What IS
+// exercised cross-thread: the ATOMIC lane whole (no call
+// convention, no rc touch — race-free by construction) — the
+// child PARKS on the flag word (the §27-2 futex under the
+// trampoline's reloaded window) and the parent's store + notify
+// wakes it; the Mutex/RwLock guards run their acquire/release
+// machinery serially on each side of the join, and the end
+// states are DETERMINISTIC: mutex 42 (child +41, parent +1),
+// rwlock 42, flag 1.
+// expect: the native FFI lane
+use std.sync.Mutex;
+use std.sync.RwLock;
+struct Count {
+  n: i32,
+}
+fn add41(mut c: Count) {
+  c.n = c.n + 41;
+  return;
+}
+fn add1(mut c: Count) {
+  c.n = c.n + 1;
+  return;
+}
+fn main() -> i32 {
+  // the flag handoff: the child parks on 0; the parent's
+  // bounded busy stretch (a few ms) holds the store back so the
+  // park is the overwhelmingly likely path — and even a
+  // store-first schedule answers the same end state (the wait
+  // folds false at entry; the loop re-checks and exits)
+  let flag = Atomic.new(0);
+  let done = Atomic.new(0);
+  let mut m = Mutex.new(Count { n: 0 });
+  let t = thread_spawn(fn() {
+    while flag.load() == 0 {
+      let _ = flag.wait(0);
+    }
+    m.with(add41);
+    done.store(1);
+  });
+  let mut spin: i32 = 0;
+  while spin < 2000000 {
+    spin = spin + 1;
+  }
+  flag.store(1);
+  flag.notify_all();
+  thread_join(t);
+  if done.load() != 1 {
+    printf("BAD flag handoff\n");
+    return 1;
+  }
+  let mo = Atomic.new(0);
+  m.with(add1);
+  m.with(fn(c: Count) {
+    mo.store(c.n);
+  });
+  let mut r = RwLock.new(Count { n: 0 });
+  let u = thread_spawn(fn() {
+    r.write(add41);
+  });
+  thread_join(u);
+  r.write(add1);
+  let ro = Atomic.new(0);
+  r.read(fn(c: Count) {
+    ro.store(c.n);
+  });
+  if mo.load() == 42 && ro.load() == 42 {
+    printf("mutex 42 rwlock 42\n");
+    return 0;
+  }
+  printf("BAD {} {}\n", mo.load(), ro.load());
+  return 1;
+}

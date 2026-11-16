@@ -91,6 +91,35 @@ TWO full wraps, FIFO order value-checked, the closed law total
 at the end; the park-free serial shape is deterministic on
 every road that seats it.
 
+std.SYNC'S NATIVE E2E, part 1 (E2 cut 5): native126 — the
+Mutex/RwLock guards and the Atomic flag handoff in the
+JOIN-FENCED discipline (THE RC LAW: the rc words are plain on
+every road — wasm's kernel twin included — so a fixture never
+touches one struct concurrently from two threads; the
+contended twins ride the Shared native seat). The child PARKS
+on the §27-2 futex through the trampoline's reloaded window —
+the first cross-thread park on the native road — and the end
+states are deterministic (mutex 42, rwlock 42). §27-7's
+profile table names the mac lane's seats; §27-8 names the
+native lanes' marker law.
+
+THE CHANNEL TWIN FOUND E2'S ALLOCATOR DEFECT (registered, the
+full trail reproducible): under the allocation sequence a real
+spawn creates (the closure-env mint + k.alloc(32) for the pair
+box after the channel's grow_to frees), the small-block class
+ladder hands the pair box a block OVERLAPPING a live Vec spine
+— the trampoline's second k.release then decrements [pair+0] =
+the spine's first element. THE v-1 LAW gave it away (sent 5
+read 4, sent 0 read -1); lldb watchpoints armed with the child
+parked mid-tail at k.futex_wake caught the stray release's x0
+= the elements address, its lr the trampoline's release site;
+the child's own stores verified byte-correct at both notifies.
+The single-thread twins all pass (the plain ring, both
+Pad-mint shapes, the closure mint without spawn, the
+do-nothing spawn) — the overlap needs the real pair-box
+allocation's class-ladder state, so the heal is an allocator
+row (the class-walk/seat audit), and native127 lands with it.
+
 ### Session 165 (2026-11-15): E2 native cut 4 — THE PTHREAD SEAT landed whole; two latent defects the E2E surfaced
 
 The draft tree session 164 left in flight (threads: the lower's

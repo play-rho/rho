@@ -680,6 +680,72 @@ hold.
       linux threads tails, the `// concurrent:` native lanes,
       §27's table amendment, and std.sync's native E2E
       (the wrappers' futex backing rides cuts 1-2's seats).]
+      [E2 NATIVE CUT 5 LANDED (2026-11-15, session 166) —
+      std.sync's NATIVE E2E, part 1 (the mac lane):
+      Mutex/RwLock/the Atomic flag handoff under the pthread
+      seat, in the JOIN-FENCED DISCIPLINE — the row's own law.
+      THE RC LAW the row seats: the rc words are plain
+      (non-atomic) on every road today (wasm's kernel twin
+      included — retain is a plain load+add+store), so a
+      fixture never touches one struct CONCURRENTLY from two
+      threads: a method call's receiver +1/-1 pair on one cell
+      from two threads is a lost-update class, and the wasm
+      contention twin's pass is schedule luck, not law — the
+      contended twins (two workers racing one Mutex, the MPMC
+      ring with both sides live) ride the SHARED native seat,
+      the rc-atomicity row cut 3 registered. What IS exercised
+      cross-thread: the ATOMIC lane whole (no call convention,
+      no rc touch) — native126's child PARKS on the §27-2 futex
+      through the trampoline's reloaded window (the parent's
+      bounded busy stretch holds the store back, so the park is
+      the overwhelmingly likely path and the end state
+      deterministic either way — the wait folds false at entry,
+      the loop re-checks and exits) and the Mutex/RwLock guards
+      run their machinery serially on each side of the join
+      (mutex 42, rwlock 42, flag 1 — the readbacks ride Atomic
+      cells, native124's own law). §27-7's profile table
+      amendment landed with the cut (the mac lane names its
+      futex + pthread seats); §27-8 names the native lanes'
+      marker law. THE CHANNEL TWIN RODE THE CUT OUT — and found
+      E2's OWN ALLOCATOR DEFECT, REGISTERED (session 166's
+      forensic trail, the whole of it reproducible): under the
+      allocation sequence a real spawn creates (the closure-env
+      mint + k.alloc(32) for the pair box after the channel's
+      grow_to frees), the small-block class ladder hands the
+      pair box a block OVERLAPPING a live Vec spine — the
+      trampoline's second k.release then decrements [pair+0] =
+      the spine's first ELEMENT (the v-1 corruption law: sent 5
+      read 4, sent 0 read -1; the ring's atomic words and the
+      child's own stores verified byte-correct by lldb
+      watchpoints armed with the child parked mid-tail at
+      k.futex_wake — the stray release's x0 IS the elements
+      address, its lr the trampoline's release site). The
+      single-thread twins all pass (the plain ring, the
+      Pad-mint shapes, the closure-mint-without-spawn, the
+      do-nothing spawn — the overlap needs the real pair-box
+      allocation's class-ladder state), so the heal is an
+      allocator row, not a std.sync row: the class-walk/seat
+      audit owns it, and the channel's native E2E (native127,
+      drafted and green on wasm) lands with that heal. THE
+      ROOT-CAUSE CHAIN (the register's own working theory,
+      every link observed): the slice borrow's
+      sretain/srelease pair runs on the slice's PTR LANE — the
+      PAYLOAD address, 16 past the block base — so the count
+      it tracks at [p+4] is the spine's SECOND ELEMENT; the
+      pair nets zero but its ZERO-CROSSING fires k.free ON THE
+      PAYLOAD POINTER, whose span-guard size read [p+12] lands
+      PAST the block — a foreign word that, when it equals a
+      class size, PASSES the guard and pushes the payload
+      pointer into the class list; the next k.alloc of that
+      class POPS it (the pair box), and the trampoline's
+      second release then decrements the box's rc seat — the
+      first element. THE OPEN QUESTION the audit owns: the
+      buf2 ptr-lane law — strings and slices must agree on ONE
+      address form (base or payload) with the sretain/srelease
+      protocol, or the borrow must retain the block, not the
+      payload word. The
+      wasm-side wrap law healed the same session (its own
+      commit, 9812b3b).]
       [THE FUTEX SEAT LANDED (session 158, same day): §27-2's
       method list grew wait/notify_all on the lock-word class
       (u32/i32 alone — a wait compares the whole 4-byte cell;

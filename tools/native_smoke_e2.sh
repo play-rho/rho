@@ -171,3 +171,23 @@ TMP=$1
     grep -q "the linux rows ride their own futex(2)/clone tails" "$TMP/mac125l.log" \
         || fail "the linux arm64 pthread refusal's name: $(tail -1 "$TMP/mac125l.log")"
     say "leg 4 ok: the sync family refuses on the linux arm64 road by name (the honest boundary)"
+    # E2 native cut 5 — std.sync's NATIVE E2E, part 1 (the
+    # JOIN-FENCED discipline): Mutex + RwLock + the Atomic flag
+    # handoff under the pthread seat — the child PARKS on the
+    # §27-2 futex through the trampoline's reloaded window, the
+    # parent's store + notify wakes it, the guards' end states
+    # deterministic (mutex 42, rwlock 42). The CHANNEL twin
+    # rides E2's registered allocator row (the pair-box overlap
+    # the channel E2E surfaced — the register's own record)
+    cp tests/ir/native126.rho "$TMP/mac126.rho"
+    cap 120 ./build/rho-self build "$TMP/mac126.rho" --target=native-mac-arm64 \
+        >"$TMP/mac126.log" 2>&1 \
+        || fail "rho-self std.sync mutex build: $(tail -1 "$TMP/mac126.log")"
+    [ -s "$TMP/mac126.mac-arm64" ] || fail "no std.sync mutex artifact"
+    chmod +x "$TMP/mac126.mac-arm64"
+    mout=$(cap 20 "$TMP/mac126.mac-arm64" 2>/dev/null)
+    mrc=$(cap 20 "$TMP/mac126.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$mrc" = 0 ] || fail "mac126 exec: expected rc=0, got '$mrc'"
+    printf '%s\n' "$mout" | grep -q '^mutex 42 rwlock 42$' \
+        || fail "mac126 stdout row: ($mout)"
+    say "leg 4 ok: std.sync's guards exec under the pthread seat (the flag handoff parks the child on the futex, the join-fenced end states)"
