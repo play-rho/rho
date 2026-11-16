@@ -746,6 +746,57 @@ hold.
       payload word. The
       wasm-side wrap law healed the same session (its own
       commit, 9812b3b).]
+      [THE ALLOCATOR ROW HEALED (2026-11-16, session 167) — and
+      the forensic trail above RESOLVED: the "overlapping pair
+      box" was never an allocator product. The engineered
+      repro (the ring holding [1,·,·,48,·] when the spawn runs)
+      replays the v-1 law deterministically (sent 1 read 0), and
+      the watchpoint trail runs it to ground: at the spawn the
+      pair box is a LEGAL bump (the class walk's own logs show
+      heads[48] empty, the top monotone, every push a legal
+      death's base form) — the corruption lands INSIDE the
+      trampoline, at its tail's second k.release, whose x19 (the
+      box seat) was CLOBBERED BY THE CLOSURE ITSELF: the
+      generated code uses x19 as its own scratch WITHOUT saving
+      the caller's word (the channel fixture's closure alone
+      carries 46 x19 references; the recv/send path parks the
+      ring's SPINE DATA there), so the tail released whatever
+      the closure left — the spine's data pointer — decrementing
+      cell 0. THE PAIR-PARK LAW (the heal): the trampoline
+      parks the box at its frame's FREE SLOT [sp,#0x18] across
+      the closure call (the consumer's x19 keeps its own [sp,
+      #0x10] park); x19 is never a preservation seat on this
+      road. LANDED WITH IT, the class-walk/seat audit's first
+      cut (the hardening the stale-release family — the link
+      seat law's own premise — has owed the ladder since the
+      free lists landed): k.free's PHANTOM GUARD (a block
+      at/above the bump top was never handed out — the bump is
+      monotonic; it leaks in place, the span guard's family),
+      THE TOMBSTONE LAW (the push stamps the walker word at
+      [p+8] with 0x7E12D00D — past every walker id — and
+      k.alloc's pop validates the seal plus the size word
+      before handing memory out; a mid-block or forged entry
+      dies at the validation, its range-guarded link advances
+      the head, and a 35-drop cap bounds the retry — a self/
+      cyclic link can never loop the walk), and k.release's
+      DISPATCH BOUND (an id ≥ 4096 — the tombstone included,
+      and every negative id through ldrsw's sign extension —
+      reads "no walker", never an index past the table). THE
+      OPEN QUESTION above RESOLVES BENIGN: the sretain/srelease
+      protocol agrees on the payload form on every road and no
+      emitter defect was needed for this chain — the payload
+      word in the stale release was the closure's x19 value,
+      not a borrow's lane. WITNESSES: native127 (the channel
+      E2E whole, join-fenced, green on wasm32-wasi-threads) and
+      native128 (the engineered v-1 shape — the pair-park law's
+      own pin: it reads BAD cell 0 want 1 got 0 on any road
+      that parks the box in a register the closure owns); the
+      smoke's E2 file carries the legs with the decode pins
+      (the frame-slot park's str/ldr pair, the #0xd00d seal in
+      both k.free and k.alloc). The wasm kernel's ladder keeps
+      its own audit row open (the tombstone/phantom laws are
+      the mac lane's port; kernel.c's push reads the link at
+      [p+0], a different seat — its port is its own cut).]
       [THE FUTEX SEAT LANDED (session 158, same day): §27-2's
       method list grew wait/notify_all on the lock-word class
       (u32/i32 alone — a wait compares the whole 4-byte cell;

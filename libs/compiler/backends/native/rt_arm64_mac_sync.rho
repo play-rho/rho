@@ -16,6 +16,8 @@ use mn.mn_bl;
 use mn.mn_cbnz;
 use mn.mn_cmp_reg;
 use mn.mn_ldr_x30_post;
+use mn.mn_ldr_x_imm;
+use mn.mn_str_x_imm;
 use mn.mn_mov_x;
 use mn.mn_movk16;
 use mn.mn_movz;
@@ -72,27 +74,38 @@ pub fn rt_sync_emit_mac(name: string, mut a: Asm) -> Result[i32, string] {
     // E2 native cut 4 — THE TRAMPOLINE (pthread's start routine):
     // x0 = the pair box ([fnaddr@+16, env@+24] — the spawn's
     // carrier, the +1s MOVED in per the protocol). Park the
-    // consumer's x27/x30 and x19 (the box seat — callee-saved,
-    // the closure preserves it), establish THIS thread's window
-    // from the base cell (the entry stub stored it at startup;
-    // the writer patches the pre-zeroed adrp/ldr pair against
-    // the cell's seat — the D2c thunk shape generalized), call
-    // the closure with its env, release the env's +1 and the
-    // box's own (the entry owns both — the wasm law), answer
-    // pthread's void* with 0. The words pinned against the
-    // system assembler
+    // consumer's x27/x30, establish THIS thread's window from
+    // the base cell (the entry stub stored it at startup; the
+    // writer patches the pre-zeroed adrp/ldr pair against the
+    // cell's seat — the D2c thunk shape generalized), call the
+    // closure with its env, release the env's +1 and the box's
+    // own (the entry owns both — the wasm law), answer pthread's
+    // void* with 0.
+    // THE PAIR-PARK LAW (the channel twin's own heal): the box
+    // rides the frame's free slot [sp,#0x18] ACROSS the closure
+    // call — x19 is NOT a preservation seat on this road (the
+    // generated code's own scratch: the channel fixture's
+    // closure alone touches x19 46 times without saving the
+    // caller's word — the first flight parked the box in x19,
+    // the closure's x19 (the recv path's spine data) came back,
+    // and the tail's second release decremented the SPINE'S
+    // FIRST CELL — the v-1 corruption law). The consumer's x19
+    // still parks at [sp,#0x10] (its own law); the words pinned
+    // against the system assembler
     a.emit32le(2847833083 as u32);
     a.emit32le(4177529843 as u32);
     a.label("thread_base_load");
     a.emit32le(2415919131 as u32);
     a.emit32le(4181721979 as u32);
+    mn_str_x_imm(mut a, 0, 31, 0x18); // str x0, [sp, #0x18] — THE PAIR PARK
     a.emit32le(2852127731 as u32);
     a.emit32le(4181723755 as u32);
     a.emit32le(4181724768 as u32);
     a.emit32le(3594453344 as u32);
-    a.emit32le(4181724768 as u32);
+    mn_ldr_x_imm(mut a, 10, 31, 0x18); // ldr x10, [sp, #0x18] — the box reload
+    mn_ldr_x_imm(mut a, 0, 10, 0x18);  // ldr x0, [x10, #0x18] — the env
     mn_bl(mut a, "fn_k.release");
-    a.emit32le(2853372896 as u32);
+    mn_ldr_x_imm(mut a, 0, 31, 0x18);  // ldr x0, [sp, #0x18] — the box
     mn_bl(mut a, "fn_k.release");
     a.emit32le(2854159328 as u32);
     a.emit32le(4181724147 as u32); // ldr x19, [sp, #0x10] (the park's seat — 0x10, the first flight's 0x100 restored garbage)

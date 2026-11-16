@@ -426,27 +426,103 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
       mn_b(mut a, "rt_mkal_bump");
       a.label("rt_mkal_hit");
       // the heads sit 280 bytes past the table (33184 = 32904+280);
-      // x10 holds the class size across the head test
+      // x10 holds the class size across the head test. THE POP
+      // VALIDATION LOOP (the tombstone law's own seat): every
+      // entry is verified before it hands memory out — [p+8]
+      // carries the push's TOMBSTONE and [p+12] the class size —
+      // a mid-block entry (a stale payload word the rc family's
+      // DANGLING releases can free inside a live block's span —
+      // the channel twin's own corruption chain: the span guard
+      // at the push reads the same foreign word, so ONLY the
+      // push-side law cannot catch it) fails here, its link
+      // (itself range-guarded) advances the head, and the retry
+      // runs — capped at 35 drops (a self/cyclic link can never
+      // loop the walk), the cap and every bad link emptying the
+      // head to the bump lane. x13 carries the caller's total
+      // across nalloc — untouched; x14 = csize lives whole
       mn_add_imm(mut a, 9, 9, 280);
-      mn_ldr_x(mut a, 11, 9);
-      mn_cbnz(mut a, 11, "rt_mkal_pop");
-      // empty list: bump by the CLASS size, the span law's own seat
-      mn_mov_x(mut a, 0, 10);
       mn_mov_x(mut a, 14, 10);
-      mn_b(mut a, "rt_mkal_bump");
-      a.label("rt_mkal_pop");
-      // pop: heads[i] = the block's link at [p+16] — THE LINK SEAT
-      // LAW: the rc family's dangling ops (a retain/release on a
-      // stale ref — the load path's standing borrow shapes, silent
-      // under the bump road's leaks) touch ONLY [p+0..8]; the link
-      // rides the dead payload head, out of their reach
+      mn_movz(mut a, 1, 0);
+      a.label("rt_mkal_retry");
+      mn_ldr_x(mut a, 11, 9);
+      mn_cbz(mut a, 11, "rt_mkal_bump_cls");
+      mn_ldr_w_imm(mut a, 12, 11, 8);
+      mn_movz(mut a, 10, 53261);
+      mn_movk16(mut a, 10, 32274);
+      mn_cmp_reg(mut a, 12, 10);
+      mn_bcond(mut a, "rt_mkal_drop", 1);
+      mn_ldr_w_imm(mut a, 12, 11, 12);
+      mn_cmp_reg(mut a, 12, 14);
+      mn_bcond(mut a, "rt_mkal_drop", 1);
+      // VALID: pop — heads[i] = the block's link at [p+16] — THE
+      // LINK SEAT LAW: the rc family's dangling ops (a
+      // retain/release on a stale ref — the load path's standing
+      // borrow shapes, silent under the bump road's leaks) touch
+      // ONLY [p+0..8]; the link rides the dead payload head, out
+      // of their reach. THE LINK GUARD (the phantom guard's pop
+      // twin): the link word is a DEAD PAYLOAD read — a foreign
+      // word (a live element the recycled block never owned)
+      // must die HERE or the next pop of this class hands out
+      // live memory. The keep-test is the phantom guard's own
+      // span: a full pointer inside [cell+gseed, cell+bump) —
+      // the handed-out span — keeps; anything else (0 included —
+      // the list's own end form) empties the head
       mn_ldr_x_imm(mut a, 10, 11, 16);
+      mn_movz(mut a, 12, (32896 as i64 + gseed) as i32 & 65535);
+      if 32896 as i64 + gseed > 65535 {
+        mn_movk16(mut a, 12, ((32896 as i64 + gseed) >> 16) as i32);
+      }
+      mn_add_rr(mut a, 12, 27, 12);
+      mn_cmp_reg(mut a, 10, 12);
+      mn_bcond(mut a, "rt_mkal_badlink", 3);
+      mn_movz(mut a, 0, 32896);
+      mn_add_rr(mut a, 0, 27, 0);
+      mn_ldr_x(mut a, 1, 0);
+      mn_add_rr(mut a, 1, 1, 0);
+      mn_cmp_reg(mut a, 10, 1);
+      mn_bcond(mut a, "rt_mkal_badlink", 2);
       mn_str_x(mut a, 10, 9);
-      // the scrub top: csize = table[i] (the seat 280 bytes back)
-      mn_sub_imm(mut a, 12, 9, 280);
-      mn_ldr_x(mut a, 12, 12);
+      mn_b(mut a, "rt_mkal_scrubtop");
+      a.label("rt_mkal_badlink");
+      mn_str_x(mut a, 31, 9);
+      mn_b(mut a, "rt_mkal_scrubtop");
+      a.label("rt_mkal_drop");
+      // the dropped entry's link advances the head (guarded, and
+      // never the entry itself — a self-link would loop); the
+      // drop cap (35, the class count) empties the head whole
+      mn_ldr_x_imm(mut a, 10, 11, 16);
+      mn_add_imm(mut a, 1, 1, 1);
+      mn_subs_imm(mut a, 31, 1, 35);
+      mn_bcond(mut a, "rt_mkal_dead", 2);
+      mn_cmp_reg(mut a, 10, 11);
+      mn_bcond(mut a, "rt_mkal_dead", 0);
+      mn_movz(mut a, 12, (32896 as i64 + gseed) as i32 & 65535);
+      if 32896 as i64 + gseed > 65535 {
+        mn_movk16(mut a, 12, ((32896 as i64 + gseed) >> 16) as i32);
+      }
+      mn_add_rr(mut a, 12, 27, 12);
+      mn_cmp_reg(mut a, 10, 12);
+      mn_bcond(mut a, "rt_mkal_dead", 3);
+      mn_movz(mut a, 0, 32896);
+      mn_add_rr(mut a, 0, 27, 0);
+      mn_ldr_x(mut a, 1, 0);
+      mn_add_rr(mut a, 1, 1, 0);
+      mn_cmp_reg(mut a, 10, 1);
+      mn_bcond(mut a, "rt_mkal_dead", 2);
+      mn_str_x(mut a, 10, 9);
+      mn_b(mut a, "rt_mkal_retry");
+      a.label("rt_mkal_dead");
+      mn_str_x(mut a, 31, 9);
+      a.label("rt_mkal_bump_cls");
+      // empty (or healed-empty) list: bump by the CLASS size,
+      // the span law's own seat
+      mn_mov_x(mut a, 0, 14);
+      mn_b(mut a, "rt_mkal_bump");
+      a.label("rt_mkal_scrubtop");
+      // the scrub top: [x11+16, x11+csize) zeroed, the counts and
+      // the tombstone word with them
       mn_add_imm(mut a, 10, 11, 16);
-      mn_add_rr(mut a, 0, 11, 12);
+      mn_add_rr(mut a, 0, 11, 14);
       a.label("rt_mkal_scrub");
       mn_cmp_reg(mut a, 10, 0);
       mn_bcond(mut a, "rt_mkal_zero", 2);
@@ -503,6 +579,32 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     mn_cbz(mut a, 0, "rt_mkf_ret");
     rt_alock_acq(mut a, "rt_mkf");
     mn_mov_x(mut a, 12, 0);
+    // THE PHANTOM GUARD (E2's allocator row, the channel twin's
+    // own heal): a block at/above the bump top was NEVER handed
+    // out — the bump is monotonic — and anything below the seed
+    // floor (the cell address + gseed) is the window's fixed band
+    // (the walker table, the ladder, the thread table, the
+    // gcells), never a block. A payload or stale word the rc
+    // family released on the wrong address form nets this class
+    // of pointer; it leaks in place (the span guard's own family)
+    // and the ladder never seats fresh memory or a band word —
+    // the pop side's link guard completes the law. Both compares
+    // ride FULL pointers: blocks hand out at cell+bump with bump
+    // >= gseed, so [cell+gseed, cell+bump-value) is exactly the
+    // handed-out span
+    mn_movz(mut a, 9, (32896 as i64 + gseed) as i32 & 65535);
+    if 32896 as i64 + gseed > 65535 {
+      mn_movk16(mut a, 9, ((32896 as i64 + gseed) >> 16) as i32);
+    }
+    mn_add_rr(mut a, 9, 27, 9);
+    mn_cmp_reg(mut a, 12, 9);
+    mn_bcond(mut a, "rt_mkf_unlk", 3);
+    mn_movz(mut a, 9, 32896);
+    mn_add_rr(mut a, 9, 27, 9);
+    mn_ldr_x(mut a, 10, 9);
+    mn_add_rr(mut a, 10, 10, 9);
+    mn_cmp_reg(mut a, 12, 10);
+    mn_bcond(mut a, "rt_mkf_unlk", 2);
     mn_ldr_w_imm(mut a, 9, 12, 12);
     mn_mov_x(mut a, 13, 9);
     mn_movz(mut a, 9, 32904);
@@ -530,6 +632,20 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // the span guard: table[i] must equal the stored size
     mn_cmp_reg(mut a, 10, 13);
     mn_bcond(mut a, "rt_mkf_unlk", 1);
+    // THE TOMBSTONE (the ladder's seal): the walker word carries
+    // the magic — a value past every walker id (k.release's
+    // dispatch bounds the table at 4096 ids, and the magic rides
+    // far above it) — stamped ONLY here, at a legal push, and
+    // verified at k.alloc's pop: a mid-block entry (a stale
+    // payload word inside a live block's span — what the rc
+    // family's DANGLING releases free when a borrow outlives its
+    // block) carries a foreign word at +8 and dies at the pop's
+    // validation. The span guard above reads the SAME foreign
+    // word at +12, so the push alone cannot catch the class —
+    // the seal is the pop's own proof of provenance
+    mn_movz(mut a, 10, 53261);
+    mn_movk16(mut a, 10, 32274);
+    mn_str_w_imm(mut a, 10, 12, 8);
     mn_add_imm(mut a, 9, 9, 280);
     mn_ldr_x(mut a, 10, 9);
     mn_str_x_imm(mut a, 10, 12, 16);
@@ -606,6 +722,14 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     mn_mov_x(mut a, 19, 0);
     mn_ldrsw_imm(mut a, 10, 0, 8);
     mn_cbz(mut a, 10, "rt_mkrel_nowalk");
+    // THE DISPATCH BOUND (the tombstone law's read side): the id
+    // word is trusted data no more — a dead block's walker seat
+    // carries the TOMBSTONE and a dangling release on it must
+    // read "no walker", not index past the table (the unsigned
+    // compare also folds every negative id — ldrsw sign-extends
+    // them into the huge-unsigned range)
+    mn_subs_imm(mut a, 31, 10, 4096);
+    mn_bcond(mut a, "rt_mkrel_nowalk", 2);
     mn_ldr_x_lsl3(mut a, 10, 27, 10);
     // THE RECURSION LAW (the walker park): the walker releases the
     // block's cells through k.srelease -> k.release and the nested

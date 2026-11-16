@@ -1,0 +1,127 @@
+// native127.rho — E2's CHANNEL E2E (the register's own witness,
+// landing with the allocator row's heal): the bounded MPMC ring
+// whole under the pthread seat, in the JOIN-FENCED discipline —
+// the rc words stay plain on every road, so the fixture never
+// touches one struct concurrently from two threads: the parent
+// fills and drains the ring on both sides of the join, the child
+// sends its row into a ring with queued slots free, and the
+// parent drains the child's row after the join. THE HEAL this
+// fixture seats: the trampoline's PAIR-PARK LAW — the spawn's
+// pair box rides the frame's [sp,#0x18] slot ACROSS the closure
+// call (x19 is the generated code's own scratch, never a
+// preservation seat — the first flight parked the box in x19,
+// the closure's x19 came back, and the tail's second release
+// decremented whatever the closure left there — the v-1
+// corruption law on the ring's live cells).
+// expect: the native FFI lane
+// concurrent: true
+use std.sync.Channel;
+
+fn main() -> i32 {
+  // cap 4: the pre-fill grows the buf spine (4->8 cells) and the
+  // seq ring with it — the grow_to frees the class ladder rides
+  let mut ch = Channel.new(4, 0);
+  // one full round through the ring (the wrap exercises every
+  // cell's sequence word)
+  let mut k: i32 = 0;
+  while k < 4 {
+    if !ch.send(k) {
+      printf("BAD warm send\n");
+      return 1;
+    }
+    k = k + 1;
+  }
+  k = 0;
+  while k < 4 {
+    match ch.recv() {
+      Option.Some(v) => {
+        if v != k {
+          printf("BAD warm drain\n");
+          return 1;
+        }
+      },
+      Option.None => {
+        printf("BAD warm none\n");
+        return 1;
+      },
+    }
+    k = k + 1;
+  }
+  // the queued handoff: two slots hold values when the spawn's
+  // allocation sequence runs (the closure-env mint + the pair
+  // box) — the exact window the first flight corrupted
+  if !ch.send(40) {
+    printf("BAD presend\n");
+    return 1;
+  }
+  if !ch.send(41) {
+    printf("BAD presend\n");
+    return 1;
+  }
+  // the child: recv the queued pair, then send its own row (the
+  // ring empties between the halves — every cell state crossed)
+  let t = thread_spawn(fn() {
+    match ch.recv() {
+      Option.Some(a) => {
+        if a != 40 {
+          printf("BAD child a {}\n", a);
+        }
+      },
+      Option.None => {
+        printf("BAD child a none\n");
+      },
+    }
+    match ch.recv() {
+      Option.Some(b) => {
+        if b != 41 {
+          printf("BAD child b {}\n", b);
+        }
+      },
+      Option.None => {
+        printf("BAD child b none\n");
+      },
+    }
+    let mut j: i32 = 0;
+    while j < 4 {
+      if !ch.send(100 + j) {
+        printf("BAD child send\n");
+      }
+      j = j + 1;
+    }
+  });
+  thread_join(t);
+  // the drain: every child value one-light-exact (the v-1 law's
+  // absence is the witness)
+  k = 0;
+  while k < 4 {
+    match ch.recv() {
+      Option.Some(v2) => {
+        if v2 != 100 + k {
+          printf("BAD cell {} got {}\n", k, v2);
+          return 1;
+        }
+      },
+      Option.None => {
+        printf("BAD drain none\n");
+        return 1;
+      },
+    }
+    k = k + 1;
+  }
+  // the closed law: send refuses, recv answers None on the empty
+  // ring
+  ch.close();
+  if ch.send(7) {
+    printf("BAD closed send\n");
+    return 1;
+  }
+  match ch.recv() {
+    Option.Some(_) => {
+      printf("BAD closed recv\n");
+      return 1;
+    },
+    Option.None => {},
+  }
+  printf("channel e2e ok\n");
+  return 0;
+}

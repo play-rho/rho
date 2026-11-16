@@ -46,6 +46,52 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 167 (2026-11-16): E2 cut 5's commit round; THE ALLOCATOR ROW HEALED — the pair-park law, the forensic resolved
+
+E2 native cut 5's tree committed whole (the join-fenced E2E,
+native126 + the smoke leg + the four docs; the E2 smoke re-flown
+green on the committed state first).
+
+Then the register's allocator row — the channel twin's defect.
+The engineered repro replays it deterministically: a ring whose
+cells hold [1,·,·,48,·] when the spawn runs reads cell 0 one
+light (sent 1 read 0 — the v-1 law). The watchpoint trail
+through four builds: the decrement is the trampoline's SECOND
+k.release; the class ladder is INNOCENT (heads[48] empty at the
+spawn, the bump top monotone, every push a legal death's base
+form — the register's overlap theory was the misread); and the
+pair box at the spawn's entry is a LEGAL block. The clobber is
+INSIDE the handoff: the trampoline parked the box in x19 across
+the closure call, and the generated code uses x19 as its own
+scratch without saving the caller's word — the channel
+fixture's closure alone carries 46 x19 references, and its
+recv/send path parks the ring's SPINE DATA there. The tail
+released the spine's data pointer: cell 0's 1 became 0.
+
+THE HEAL: THE PAIR-PARK LAW — the trampoline parks the box at
+its frame's free slot [sp,#0x18] across the closure call (the
+consumer's x19 keeps its own [sp,#0x10] park; x19 is never a
+preservation seat on this road). LANDED WITH IT, the
+class-walk/seat audit's first cut — the hardening the
+stale-release family has owed the ladder since the free lists:
+k.free's PHANTOM GUARD (at/above the bump top leaks in place),
+THE TOMBSTONE LAW (the push stamps [p+8] with 0x7E12D00D, the
+pop validates seal + size before handing memory out, the
+range-guarded link advances past a forged entry, a 35-drop cap
+bounds the retry), and k.release's DISPATCH BOUND (an id ≥ 4096
+reads "no walker" — the tombstone and every negative id fold
+into it). The register's buf2 ptr-lane open question RESOLVES
+BENIGN — no emitter defect was needed for this chain.
+
+WITNESSES: native127 (the channel E2E whole, join-fenced, green
+on wasm32-wasi-threads) and native128 (the engineered v-1
+shape — the pair-park law's own pin); the E2 smoke's tenth
+leg carries both with the decode pins (the frame-slot park's
+str/ldr pair, the #0xd00d seal in k.free and k.alloc). The E2
+smoke: TEN legs green. The wasm kernel's ladder keeps its
+own audit row (its link rides [p+0], a different seat — the
+tombstone port is its own cut).
+
 ### Session 166 (2026-11-15): cut 4's commit round — the re-flight's two catches; THE CHANNEL WRAP HEAL
 
 Session 165 landed E2 cut 4 whole but uncommitted (its smoke

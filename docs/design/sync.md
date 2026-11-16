@@ -157,11 +157,14 @@ which roads RUN the blocking paths.
   native126; the RC LAW it seats: a fixture never touches one struct
   concurrently from two threads — the rc words are plain on every
   road, the contended twins ride the Shared native seat). THE CHANNEL
-  TWIN rides E2's registered allocator row: the spawn's pair-box
-  allocation (k.alloc(32) after the closure-env mint and the channel's
-  grow_to frees) can be handed a block OVERLAPPING a live Vec spine —
-  the trampoline's second release then decrements the spine's first
-  element (the v-1 corruption; the forensic trail in the register).
+  TWIN LANDED 2026-11-16 (native127, the ring whole join-fenced; the
+  heal it forced is THE PAIR-PARK LAW — the trampoline parks the
+  spawn's pair box at its frame's [sp,#0x18] slot ACROSS the closure
+  call: x19 is the generated code's own scratch, never a preservation
+  seat, and the first flight's x19 park released whatever the closure
+  left there — the live ring's data pointer, the v-1 corruption on
+  cell 0; native128 is the engineered shape that pins it, and the
+  allocator hardening landed with it is the register's own record).
   The channel's wrap law itself healed the same session (the recycle
   word, 9812b3b) — the wasm road carries the wrap whole.
 

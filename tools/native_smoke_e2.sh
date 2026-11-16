@@ -191,3 +191,48 @@ TMP=$1
     printf '%s\n' "$mout" | grep -q '^mutex 42 rwlock 42$' \
         || fail "mac126 stdout row: ($mout)"
     say "leg 4 ok: std.sync's guards exec under the pthread seat (the flag handoff parks the child on the futex, the join-fenced end states)"
+    # E2's allocator row heal — THE CHANNEL E2E (native127): the
+    # bounded MPMC ring whole under the pthread seat, join-fenced;
+    # and THE PAIR-PARK WITNESS (native128): the engineered v-1
+    # shape (slot0 = 1, slot3 = 48 in the live ring) — the
+    # trampoline parks the spawn's pair box at [sp,#0x18] ACROSS
+    # the closure call now (x19 is the generated code's own
+    # scratch, never a preservation seat — the first flight's
+    # stale-x19 release decremented the ring's first cell)
+    cp tests/ir/native127.rho "$TMP/mac127.rho"
+    cap 120 ./build/rho-self build "$TMP/mac127.rho" --target=native-mac-arm64 \
+        >"$TMP/mac127.log" 2>&1 \
+        || fail "rho-self channel build: $(tail -1 "$TMP/mac127.log")"
+    chmod +x "$TMP/mac127.mac-arm64"
+    cout2=$(cap 25 "$TMP/mac127.mac-arm64" 2>/dev/null)
+    crc2=$(cap 25 "$TMP/mac127.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$crc2" = 0 ] || fail "mac127 exec: expected rc=0, got '$crc2'"
+    printf '%s\n' "$cout2" | grep -q '^channel e2e ok$' \
+        || fail "mac127 stdout row: ($cout2)"
+    cp tests/ir/native128.rho "$TMP/mac128.rho"
+    cap 120 ./build/rho-self build "$TMP/mac128.rho" --target=native-mac-arm64 \
+        >"$TMP/mac128.log" 2>&1 \
+        || fail "rho-self pair-park build: $(tail -1 "$TMP/mac128.log")"
+    chmod +x "$TMP/mac128.mac-arm64"
+    pout2=$(cap 25 "$TMP/mac128.mac-arm64" 2>/dev/null)
+    prc2=$(cap 25 "$TMP/mac128.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$prc2" = 0 ] || fail "mac128 exec: expected rc=0, got '$prc2'"
+    printf '%s\n' "$pout2" | grep -q '^pair park ok$' \
+        || fail "mac128 stdout row: ($pout2)"
+    # the pair-park decode: the trampoline's frame-slot pair (str
+    # x0,[sp,#0x18] before the closure call, the reloads after)
+    otool -tV "$TMP/mac128.mac-arm64" | awk '/thread_base_load:/,/ret/' \
+        | grep -q "str	x0, \[sp, #0x18\]" \
+        || fail "the pair park's frame store missing from the trampoline"
+    otool -tV "$TMP/mac128.mac-arm64" | awk '/thread_base_load:/,/ret/' \
+        | grep -q "ldr	x0, \[sp, #0x18\]" \
+        || fail "the pair park's reload missing from the trampoline"
+    # the tombstone decode: k.free stamps the seal word and
+    # k.alloc's pop validates it (the ladder's provenance law)
+    otool -tV "$TMP/mac128.mac-arm64" | awk '/k\.free:/,/ret/' \
+        | grep -q "#0xd00d" \
+        || fail "the tombstone stamp missing from k.free"
+    otool -tV "$TMP/mac128.mac-arm64" | awk '/k\.alloc:/,/ret/' \
+        | grep -q "#0xd00d" \
+        || fail "the tombstone validation missing from k.alloc"
+    say "leg 4 ok: the channel E2E + the pair-park witness exec whole (the ring's cells exact, the frame-slot park + the ladder's tombstone decoded)"
