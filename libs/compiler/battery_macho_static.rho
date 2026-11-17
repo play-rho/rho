@@ -721,3 +721,353 @@ test "macho: D2b cut 4 — the static-link reader (the ar container, the symdef 
     }
   }
 }
+// ---- D2b cut 5: the relocation engine ----
+use backends.native.LinkSym;
+use backends.native.apply_relocs;
+use backends.native.resolve_syms;
+use backends.native.ObjReloc;
+fn rrow(off: i64, symnum: i64, pcrel: bool, length: i64, ext: bool, rtype: i64) -> ObjReloc {
+  return ObjReloc { off, symnum, pcrel, length, ext, rtype };
+}
+fn wrd(b: Vec[u8], at: i64) -> i64 {
+  return b.get(at as usize).get() as i64 | b.get(at as usize + 1).get() as i64 << 8 | b.get(at as usize + 2).get() as i64 << 16 | b.get(at as usize + 3).get() as i64 << 24;
+}
+test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsigned, the goldens, the refusals)" {
+  // the pre-relocation words are the ASSEMBLER'S OWN object forms
+  // (pinned: 90000000 91000000 f9400801 94000000 14000000 from
+  // enc.o); the goldens are the patched forms, hand-computed and
+  // confirmed against the shipped writer's own adrp/ldr patch
+  // constants (the D2b stub law's encodings)
+  let mut t: Vec[u8] = Vec.default();
+  push32(mut t, 2415919104);
+  push32(mut t, 2432696320);
+  push32(mut t, 4181723137);
+  push32(mut t, 2483027968);
+  push32(mut t, 335544320);
+  let mut rs: Vec[ObjReloc] = Vec.default();
+  rs.push(rrow(0, 0, true, 2, true, 3));
+  rs.push(rrow(4, 0, false, 2, true, 4));
+  rs.push(rrow(8, 0, false, 2, true, 4));
+  rs.push(rrow(12, 0, true, 2, true, 2));
+  rs.push(rrow(16, 0, true, 2, true, 2));
+  let mut ss: Vec[LinkSym] = Vec.default();
+  ss.push(LinkSym { name: "_g", addr: 65536 });
+  // CASE 1: the target on the section's own page (base 0x10000)
+  match apply_relocs(mut t, 65536, ss, rs) {
+    Result.Err(e) => {
+      printf("apply near: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {
+      assert(wrd(t, 0) == 2415919104);
+      assert(wrd(t, 4) == 2432696320);
+      assert(wrd(t, 8) == 4181721089);
+      assert(wrd(t, 12) == 2550136829);
+      assert(wrd(t, 16) == 402653180);
+    },
+  }
+  // CASE 2: the far data target 0x12345678 — the assembler-
+  // confirmed goldens (b00919a0 9119e000 f9433c01); the branch
+  // rows take their OWN in-range symbol _b at 0x110000 (a branch
+  // to 0x12345678 spans +305MB past imm26's ±128MB — the range
+  // law's own find: the pre-law golden 948cd59b carried imm26
+  // 0x48cd59b, bit 25 set, a word that DECODES as a branch
+  // ~221MB backward; goldens 9403fffd 1403fffc, bl + b)
+  let mut t2: Vec[u8] = Vec.default();
+  push32(mut t2, 2415919104);
+  push32(mut t2, 2432696320);
+  push32(mut t2, 4181723137);
+  push32(mut t2, 2483027968);
+  push32(mut t2, 335544320);
+  let mut ss2: Vec[LinkSym] = Vec.default();
+  ss2.push(LinkSym { name: "_g", addr: 305419896 });
+  ss2.push(LinkSym { name: "_b", addr: 1114112 });
+  let mut rs2: Vec[ObjReloc] = Vec.default();
+  rs2.push(rrow(0, 0, true, 2, true, 3));
+  rs2.push(rrow(4, 0, false, 2, true, 4));
+  rs2.push(rrow(8, 0, false, 2, true, 4));
+  rs2.push(rrow(12, 1, true, 2, true, 2));
+  rs2.push(rrow(16, 1, true, 2, true, 2));
+  match apply_relocs(mut t2, 65536, ss2, rs2) {
+    Result.Err(e2) => {
+      printf("apply far: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {
+      printf("DBG c2: {} {} {} {} {}\n", wrd(t2, 0), wrd(t2, 4), wrd(t2, 8), wrd(t2, 12), wrd(t2, 16));
+      assert(wrd(t2, 0) == 2953386400);
+      assert(wrd(t2, 4) == 2434392064);
+      assert(wrd(t2, 8) == 4181933057);
+      assert(wrd(t2, 12) == 2483290109);
+      assert(wrd(t2, 16) == 335806460);
+    },
+  }
+  // CASE 2b: the 19-bit immhi law — page distances past 2^17
+  // pages (512MB) carry immhi's top bits; a 17-bit mask truncates
+  // (the flight find: this row bites — the truncated word would
+  // read 0x9007ff80, four high immhi bits lost). Forward 0x10000
+  // -> 0x90000000 = 0x8fff0 pages; backward the mirrored sign
+  // form (immhi 0x5c004, decodes -0x8fff0)
+  {
+    let mut tf: Vec[u8] = Vec.default();
+    push32(mut tf, 2415919104);
+    let mut sf: Vec[LinkSym] = Vec.default();
+    sf.push(LinkSym { name: "_g", addr: 2415919104 });
+    let mut rf: Vec[ObjReloc] = Vec.default();
+    rf.push(rrow(0, 0, true, 2, true, 3));
+    match apply_relocs(mut tf, 65536, sf, rf) {
+      Result.Err(ef) => {
+        printf("apply far fwd: {}\n", ef);
+        assert(false);
+        return;
+      },
+      Result.Ok(_) => {
+        assert(wrd(tf, 0) == 2420637568);
+      },
+    }
+    let mut tb: Vec[u8] = Vec.default();
+    push32(mut tb, 2415919104);
+    let mut sb2: Vec[LinkSym] = Vec.default();
+    sb2.push(LinkSym { name: "_g", addr: 65536 });
+    let mut rb2: Vec[ObjReloc] = Vec.default();
+    rb2.push(rrow(0, 0, true, 2, true, 3));
+    match apply_relocs(mut tb, 2415919104, sb2, rb2) {
+      Result.Err(eb) => {
+        printf("apply far bwd: {}\n", eb);
+        assert(false);
+        return;
+      },
+      Result.Ok(_) => {
+        assert(wrd(tb, 0) == 2427977856);
+      },
+    }
+  };
+  // CASE 3: UNSIGNED at quad width — the absolute pointer write
+  let mut d: Vec[u8] = Vec.default();
+  {
+    let mut zi: usize = 0;
+    while zi < 8 {
+      d.push(0);
+      zi = zi + 1;
+    }
+  };
+  let mut rs3: Vec[ObjReloc] = Vec.default();
+  rs3.push(rrow(0, 0, false, 3, true, 0));
+  match apply_relocs(mut d, 7340032, ss2, rs3) {
+    Result.Err(e3) => {
+      printf("apply unsigned: {}\n", e3);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {
+      assert(d.get(0).get() == 120);
+      assert(d.get(1).get() == 86);
+      assert(d.get(2).get() == 52);
+      assert(d.get(3).get() == 18);
+      assert(d.get(4).get() == 0);
+      assert(wrd(d, 0) == 305419896);
+    },
+  }
+  // the resolver: placed sections answer the nlist rows
+  {
+    let o = synth_obj_a();
+    match macho_obj_read(str_from_bytes(o.items(), o.len() as i32)) {
+      Result.Err(e4) => {
+        printf("resolve obj: {}\n", e4);
+        assert(false);
+        return;
+      },
+      Result.Ok(ob) => {
+        let mut sb: Vec[i64] = Vec.default();
+        sb.push(0);
+        sb.push(131072);
+        let mut ua: Vec[i64] = Vec.default();
+        ua.push(0);
+        ua.push(0);
+        ua.push(0);
+        ua.push(196608);
+        let sy = resolve_syms(ob, sb, ua);
+        assert(sy.len() == 4);
+        assert(sy.get(1).get().addr == 131072);
+        assert(sy.get(2).get().addr == 0 - 1);
+        assert(sy.get(3).get().addr == 196608);
+        assert(sy.get(1).get().name == "_synth_a_fn");
+      },
+    }
+  };
+  // the refusals, each by name
+  {
+    let mut tz: Vec[u8] = Vec.default();
+    push32(mut tz, 2415919104);
+    let mut sz: Vec[LinkSym] = Vec.default();
+    sz.push(LinkSym { name: "_u", addr: 0 - 1 });
+    let mut rz: Vec[ObjReloc] = Vec.default();
+    rz.push(rrow(0, 0, true, 2, true, 3));
+    match apply_relocs(mut tz, 65536, sz, rz) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e5) => {
+        assert(e5 == "static: the symbol _u is unresolved (the caller owes every target a seat)");
+      },
+    }
+  };
+  {
+    let mut tz2: Vec[u8] = Vec.default();
+    push32(mut tz2, 0);
+    let mut rz2: Vec[ObjReloc] = Vec.default();
+    rz2.push(rrow(0, 0, false, 2, true, 10));
+    match apply_relocs(mut tz2, 65536, ss, rz2) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e6) => {
+        assert(e6 == "static: an ADDEND pair rides (the immediate-addend family) — seat it with the family that needs it");
+      },
+    }
+  };
+  {
+    let mut tz3: Vec[u8] = Vec.default();
+    push32(mut tz3, 0);
+    let mut rz3: Vec[ObjReloc] = Vec.default();
+    rz3.push(rrow(0, 0, false, 3, true, 1));
+    match apply_relocs(mut tz3, 65536, ss, rz3) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e7) => {
+        assert(e7 == "static: relocation type 1 leaves the seated families (SUBTRACTOR/TLV/arm64e)");
+      },
+    }
+  };
+  {
+    let mut tz4: Vec[u8] = Vec.default();
+    push32(mut tz4, 0);
+    let mut rz4: Vec[ObjReloc] = Vec.default();
+    rz4.push(rrow(0, 0, true, 2, true, 5));
+    match apply_relocs(mut tz4, 65536, ss, rz4) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e8) => {
+        assert(e8 == "static: relocation type 5 (GOT_LOAD) rides the prebound-GOT cut");
+      },
+    }
+  };
+  {
+    let mut tz5: Vec[u8] = Vec.default();
+    push32(mut tz5, 0);
+    let mut rz5: Vec[ObjReloc] = Vec.default();
+    rz5.push(rrow(0, 1, false, 2, false, 4));
+    match apply_relocs(mut tz5, 65536, ss, rz5) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e9) => {
+        assert(e9 == "static: a section-ordinal relocation (the extern-symbol form is the seated law; clang's C objects carry it)");
+      },
+    }
+  };
+  {
+    let mut tz6: Vec[u8] = Vec.default();
+    push32(mut tz6, 0);
+    let mut rz6: Vec[ObjReloc] = Vec.default();
+    rz6.push(rrow(0, 9, true, 2, true, 2));
+    match apply_relocs(mut tz6, 65536, ss, rz6) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ea) => {
+        assert(ea == "static: relocation names symbol 9 past the table");
+      },
+    }
+  };
+  // the seat-bounds refusals: a relocation's address must land
+  // its whole patch width inside the content — the word row two
+  // bytes short, the quad row (UNSIGNED length 3) one byte short
+  {
+    let mut tz7: Vec[u8] = Vec.default();
+    push32(mut tz7, 2415919104);
+    tz7.push(0);
+    tz7.push(0);
+    let mut rz7: Vec[ObjReloc] = Vec.default();
+    rz7.push(rrow(6, 0, true, 2, true, 2));
+    match apply_relocs(mut tz7, 65536, ss, rz7) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(eb) => {
+        assert(eb == "static: the relocation at 6 leaves the section's 6 content bytes");
+      },
+    }
+  };
+  {
+    let mut tz8: Vec[u8] = Vec.default();
+    push32(mut tz8, 0);
+    push32(mut tz8, 0);
+    let mut rz8: Vec[ObjReloc] = Vec.default();
+    rz8.push(rrow(1, 0, false, 3, true, 0));
+    match apply_relocs(mut tz8, 65536, ss, rz8) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ec) => {
+        assert(ec == "static: the relocation at 1 leaves the section's 8 content bytes");
+      },
+    }
+  };
+  // the RANGE refusals: past the immediate's signed width the
+  // patch would silently wrap into a wrong instruction — the
+  // branch one instruction past the +128MB edge (imm26*4 max
+  // 134217724; the mirrored backward edge rides the same row
+  // with the seats swapped), the adrp one page past ±4GB
+  // (imm21 pages: 1048575 max)
+  {
+    let mut tb9: Vec[u8] = Vec.default();
+    push32(mut tb9, 2483027968);
+    let mut sb9: Vec[LinkSym] = Vec.default();
+    sb9.push(LinkSym { name: "_far", addr: 134283264 });
+    let mut rb9: Vec[ObjReloc] = Vec.default();
+    rb9.push(rrow(0, 0, true, 2, true, 2));
+    match apply_relocs(mut tb9, 65536, sb9, rb9) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ed) => {
+        assert(ed == "static: the branch at 65536 spans 134217728 past the ±128MB imm26 range");
+      },
+    }
+    let mut tb10: Vec[u8] = Vec.default();
+    push32(mut tb10, 2483027968);
+    let mut sb10: Vec[LinkSym] = Vec.default();
+    sb10.push(LinkSym { name: "_near", addr: 65532 });
+    let mut rb10: Vec[ObjReloc] = Vec.default();
+    rb10.push(rrow(0, 0, true, 2, true, 2));
+    match apply_relocs(mut tb10, 134283264, sb10, rb10) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ee) => {
+        assert(ee == "static: the branch at 134283264 spans -134217732 past the ±128MB imm26 range");
+      },
+    }
+  };
+  {
+    let mut tp: Vec[u8] = Vec.default();
+    push32(mut tp, 2415919104);
+    let mut sp: Vec[LinkSym] = Vec.default();
+    sp.push(LinkSym { name: "_pfar", addr: 4295032832 });
+    let mut rp: Vec[ObjReloc] = Vec.default();
+    rp.push(rrow(0, 0, true, 2, true, 3));
+    match apply_relocs(mut tp, 65536, sp, rp) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(eg) => {
+        assert(eg == "static: the adrp at 65536 spans 1048576 pages past the ±4GB imm21 range");
+      },
+    }
+  }
+}

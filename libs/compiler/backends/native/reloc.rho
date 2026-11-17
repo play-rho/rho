@@ -1,0 +1,189 @@
+// reloc.rho — D2b cut 5: the static-link WRITER's engine. The
+// reader (archive.rho) names the shapes; this file OWNS the
+// math that makes an archived member's bytes runnable at a new
+// address: the arm64 relocation families applied against a
+// per-symbol address map. Every encoding law here is triple-
+// pinned — the system assembler (bl/adrp/add/ldr forms), the
+// shipped writer's own ADRP/LDR patch code (the D2b stub law's
+// constants), and the tool-computed goldens the battery carries
+// (the compute-constants-with-tool law: no hand-converted hex).
+//
+// THE ARM BRANCH LAW (D2c cut 2, re-pinned): a branch's target
+// is its OWN pc + imm26*4 — no +4. THE ADRP LAW: immlo rides
+// bits 29-30, immhi bits 5-23, the page delta >> 12. THE LO12
+// LAW: add carries the raw page offset in bits 10-21; ldr/str
+// scale by the access size (the opcode's bits 24-29 = 0x39 name
+// the family, bits 30-31 the width).
+use std.collections.Vec;
+use archive.MachoObj;
+use archive.ObjReloc;
+// one member symbol's resolved seat. THE LINK-LANE NAME LAW: the
+// checker's own StaticSym (check/syms.rho — name/home/ty/val, the
+// `static mut` registry) owns the bare name; backends/native's
+// pub use rows bind inward for EVERY importer, so an exported
+// same-name struct here would shadow it at the driver's field
+// accesses (the flight find: native.rho's st2.home refused) —
+// the link lane seats under its own name
+pub struct LinkSym {
+  pub name: string,
+  // the FINAL vm address; -1 = unresolved (an undefined the
+  // caller owes a resolution — the engine refuses by name)
+  pub addr: i64,
+}
+// read a 32-bit little-endian word from a byte vec
+fn rdw(b: Vec[u8], at: i64) -> i64 {
+  return b.get(at as usize).get() as i64 | b.get(at as usize + 1).get() as i64 << 8 | b.get(at as usize + 2).get() as i64 << 16 | b.get(at as usize + 3).get() as i64 << 24;
+}
+// write one back
+fn wrw(mut b: Vec[u8], at: i64, w: i64) {
+  b.set(at as usize, (w & 255) as u8);
+  b.set(at as usize + 1, (w >> 8 & 255) as u8);
+  b.set(at as usize + 2, (w >> 16 & 255) as u8);
+  b.set(at as usize + 3, (w >> 24 & 255) as u8);
+}
+// BRANCH26: imm26 = (target - instr) >> 2, bits 0-25. THE INDEX
+// LAW: `at` names the word's seat in the CONTENT (the vec's own
+// index space) while `vm` carries the FINAL address the branch
+// math reads — two spaces, two parameters, never interchanged
+fn patch_branch26(mut b: Vec[u8], at: i64, vm: i64, target: i64) {
+  let w = rdw(b, at);
+  let imm = target - vm >> 2 & 67108863;
+  wrw(mut b, at, w & 4227858432 | imm);
+}
+// PAGE21 (adrp): the page delta's 21-bit split immediate. THE
+// KEEP-MASK LAW: op(31) + the fixed 10000(28-24) + Rd(4-0) ride
+// the word untouched — 0x9F00001F clears immlo(30-29) and
+// immhi(23-5) whole; immhi is NINETEEN bits (the shipped
+// writer's own 524287 — a 17-bit mask truncates at a 512MB
+// page distance, the flight find this cut's first red)
+fn patch_page21(mut b: Vec[u8], at: i64, vm: i64, target: i64) {
+  let w = rdw(b, at);
+  let imm = (target & -4096) - (vm & -4096) >> 12;
+  wrw(mut b, at, w & 2667577375 | (imm & 3) << 29 | (imm >> 2 & 524287) << 5);
+}
+// PAGEOFF12: add takes the raw lo12; ldr/str scale by width.
+// The opcode's bits 24-29: 0x39 = the ldr/str unsigned-offset
+// family; anything else (the add-immediate 0x11 prefix) is
+// unscaled. THE IMM12 SEAT LAW: the immediate field is bits
+// 10-21 TWELVE bits for both families — 0xFFC003FF clears it
+// whole (a bits-12-21 mask leaves the low two imm bits riding,
+// the flight's second red: 0xf9400801 kept its 0x800)
+fn patch_pageoff12(mut b: Vec[u8], at: i64, target: i64) {
+  let w = rdw(b, at);
+  let lo = target & 4095;
+  let scale = if (w >> 24 & 63) == 57 {
+    w >> 30 & 3
+  } else {
+    0 as i64
+  };
+  wrw(mut b, at, w & 4290774015 | lo >> scale << 10);
+}
+// UNSIGNED: an absolute width-2^length little-endian write (the
+// content offset; no address math rides)
+fn patch_unsigned(mut b: Vec[u8], at: i64, target: i64, length: i64) {
+  let mut v = target;
+  let mut i: i64 = 0;
+  while i < 1 << length {
+    b.set((at + i) as usize, (v & 255) as u8);
+    v = v >> 8;
+    i = i + 1;
+  }
+}
+// apply one section's relocation rows: `b` is the section's
+// content (a mutable copy), `base` its final vm address, and
+// `syms` the per-nlist resolved seats. The unsupported families
+// (SUBTRACTOR pairs, TLV, the authenticated arm64e seats) refuse
+// by name — the writer's engine cut seats the four families the
+// C fixtures carry
+pub fn apply_relocs(mut b: Vec[u8], base: i64, syms: Vec[LinkSym], relocs: Vec[ObjReloc]) -> Result[bool, string] {
+  let mut ri: usize = 0;
+  while ri < relocs.len() {
+    let r = relocs.get(ri).get();
+    let at = base + r.off;
+    if r.rtype == 10 {
+      return Result.Err("static: an ADDEND pair rides (the immediate-addend family) — seat it with the family that needs it");
+    }
+    if r.rtype == 1 || r.rtype == 7 || r.rtype == 8 || r.rtype == 9 || r.rtype > 10 {
+      return Result.Err("static: relocation type " + format("{}", r.rtype) + " leaves the seated families (SUBTRACTOR/TLV/arm64e)");
+    }
+    if !r.ext {
+      return Result.Err("static: a section-ordinal relocation (the extern-symbol form is the seated law; clang's C objects carry it)");
+    }
+    if r.symnum >= syms.len() as i64 {
+      return Result.Err("static: relocation names symbol " + format("{}", r.symnum) + " past the table");
+    }
+    // THE SEAT-BOUNDS LAW: a relocation's address must land its
+    // whole patch width inside the section's content — the reader
+    // pins the TABLE to the file, but r_address itself is the
+    // object's own claim (a hostile member would walk the vec
+    // past its end)
+    let width: i64 = if r.rtype == 0 {
+      1 << r.length
+    } else {
+      4
+    };
+    if r.off < 0 || r.off + width > b.len() as i64 {
+      return Result.Err("static: the relocation at " + format("{}", r.off) + " leaves the section's " + format("{}", b.len()) + " content bytes");
+    }
+    let s = syms.get(r.symnum as usize).get();
+    if s.addr < 0 {
+      return Result.Err("static: the symbol " + s.name + " is unresolved (the caller owes every target a seat)");
+    }
+    // THE RANGE LAW: a pc-relative family's delta must fit its
+    // immediate's SIGNED width — branch26 seats ±128MB (imm26*4),
+    // page21 ±4GB (imm21*4096). Past the edge the mask would
+    // silently wrap the top bits into a WRONG instruction, so
+    // the range refuses by name before the patch rides
+    if r.rtype == 2 {
+      let d = s.addr - at;
+      if d < -134217728 || d > 134217724 {
+        return Result.Err("static: the branch at " + format("{}", at) + " spans " + format("{}", d) + " past the ±128MB imm26 range");
+      }
+      patch_branch26(mut b, r.off, at, s.addr);
+    } else {
+      if r.rtype == 3 {
+        let dp = (s.addr & -4096) - (at & -4096) >> 12;
+        if dp < -1048576 || dp > 1048575 {
+          return Result.Err("static: the adrp at " + format("{}", at) + " spans " + format("{}", dp) + " pages past the ±4GB imm21 range");
+        }
+        patch_page21(mut b, r.off, at, s.addr);
+      } else {
+        if r.rtype == 4 {
+          patch_pageoff12(mut b, r.off, s.addr);
+        } else {
+          if r.rtype == 0 {
+            patch_unsigned(mut b, r.off, s.addr, r.length);
+          } else {
+            return Result.Err("static: relocation type " + format("{}", r.rtype) + " (GOT_LOAD) rides the prebound-GOT cut");
+          }
+        }
+      }
+    }
+    ri = ri + 1;
+  }
+  return Result.Ok(true);
+}
+// the resolver: a member's symbol address = its placed section's
+// base + the nlist value (N_SECT rows; the value is
+// section-relative in an MH_OBJECT). sect_bases: index 0 unused,
+// i maps n_sect i to the section's final address; undef_addrs:
+// the caller's map for N_UNDF rows (an embedded symbol elsewhere
+// or a prebound seat), -1 = unresolved
+pub fn resolve_syms(obj: MachoObj, sect_bases: Vec[i64], undef_addrs: Vec[i64]) -> Vec[LinkSym] {
+  let mut out: Vec[LinkSym] = Vec.default();
+  let mut si: usize = 0;
+  while si < obj.syms.len() {
+    let s = obj.syms.get(si).get();
+    let mut addr: i64 = 0 - 1;
+    if (s.ntype & 14) == 14 && s.sect > 0 && s.sect < sect_bases.len() as i64 {
+      addr = sect_bases.get(s.sect as usize).get() + s.value;
+    } else {
+      if s.sect == 0 && si < undef_addrs.len() {
+        addr = undef_addrs.get(si).get();
+      }
+    }
+    out.push(LinkSym { name: s.name, addr });
+    si = si + 1;
+  }
+  return out;
+}

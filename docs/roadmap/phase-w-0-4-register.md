@@ -360,6 +360,43 @@ hold.
       member selection, section placement, relocation
       application, the prebound GOT — then the linux rows (the
       pending linux box).]
+      [D2b CUT 5 LANDED (2026-11-17, session 169) — THE
+      RELOCATION ENGINE, cut two of the static lane: the math
+      that makes an archived member's bytes runnable at a placed
+      address (backends/native/reloc.rho — pure additive, no
+      emission change). FOUR FAMILIES seated, the four the C
+      fixtures carry: BRANCH26 (imm26 bits 0-25, the delta's own
+      >>2, NO +4), PAGE21 (adrp: immlo bits 29-30, immhi bits
+      5-23 NINETEEN bits — the shipped writer's own 524287; a
+      17-bit mask truncates past 512MB), PAGEOFF12 (add takes
+      the raw lo12; ldr/str scale by the opcode's width bits,
+      the 0xFFC003FF seat mask — a 12-at-12 mask leaves the low
+      two imm bits riding), UNSIGNED (the absolute width-2^length
+      write), each triple-pinned (system assembler forms, the
+      shipped writer's patch constants, tool-computed goldens).
+      Refusals by name: the ADDEND pair, SUBTRACTOR/TLV/arm64e
+      families, the section-ordinal row, symnum past the table,
+      THE SEAT-BOUNDS LAW (a relocation's whole patch width must
+      land inside the section's content — r_address is the
+      object's own claim), and THE RANGE LAW (branch26 ±128MB,
+      page21 ±4GB — past the signed edge the mask silently wraps
+      into a WRONG instruction; the law's own first catch: the
+      battery's pre-law branch golden to a +305MB target carried
+      imm26 0x48cd59b, bit 25 set — a word that DECODES as a
+      branch ~221MB backward). TWO FLIGHT FINDS healed in the
+      landing: THE LINK-LANE NAME LAW (an exported `StaticSym`
+      under backends/native shadowed the checker's own StaticSym
+      at the driver's field accesses — pub use binds INWARD for
+      every importer, so the lane's resolved-symbol seat renames
+      to LinkSym; the sibling dylib battery went red on the
+      driver's st2.home) and the engine test's six debug marker
+      writes struck. WITNESS: battery_macho_static.rho's engine
+      test — the assembler's own pre-relocation words, goldens
+      near/far/both sign edges, the resolver against the cut-4
+      synthetic object, nine named refusals. Self canary
+      UNCHANGED (additive). OPEN in D2b: member selection,
+      section placement, the prebound GOT — then the linux rows
+      (the pending linux box).]
       [D2c CUT 1 LANDED (2026-11-14, session 161) — THE DYLIB
       ARTIFACT: rho fns compiled into a .dylib as C symbols —
       the --target=native-mac-dylib road (the exports ride the
