@@ -397,6 +397,45 @@ hold.
       UNCHANGED (additive). OPEN in D2b: member selection,
       section placement, the prebound GOT — then the linux rows
       (the pending linux box).]
+      [D2b CUT 6 LANDED (2026-11-18, session 169) — SELECTION +
+      PLACEMENT, cut three of the static lane: WHO rides and
+      WHERE (backends/native/link.rho — pure additive). THE PULL
+      LAW: a member rides only when the link OWES a symbol it
+      defines — the caller's roots plus the pulled members' own
+      undefineds, walked FIFO to fixpoint against the ranlib
+      table; THE NO-PULL LAW: a name the caller PROVIDES (the
+      executable's own seat or a dylib bind) satisfies the debt
+      without pulling — ld's own behavior, not a collision; THE
+      DUPLICATE LAW: two PULLED members defining one extern
+      refuse by name; THE FIRST-ROW LAW: a table listing one
+      name under several members answers the pull with its first
+      row; THE ISA LAW: an amd64 member refuses before any patch
+      rides (its type numbers name other families); an extern
+      claiming a section past its own table refuses. THE
+      PLACEMENT: members in pull order, sections in object
+      order, two independent segment cursors (__TEXT at
+      text_base; __DATA and __DATA_CONST share data_base's
+      band), each seat 2^align-rounded — THE SEGMENT SEAT covers
+      exactly the three families real C objects carry, anything
+      else refuses by name; the output IS resolve_syms' own
+      sect_bases shape, and placed_syms hands the global
+      name→seat map for the callers' undef_addrs. FLIGHT FIND,
+      the second naming-law seat in two cuts: THE FIELD-TYPE
+      SCOPE LAW — a field access resolves the value's TYPE NAME
+      in the consumer's scope, so a module touching another
+      module's struct-typed values must import the name itself
+      (link.rho's sc.seg on archive's ObjSection failed in every
+      minimal graph while the fat battery graph masked it;
+      reloc.rho's own `use archive.ObjReloc` was the tell). The
+      same root as cut 5's link-lane name law — REGISTERED as a
+      module-system row: type references bind at the use site,
+      not the definition site. WITNESS: battery_macho_static's
+      cut-6 test — the consistent archive (rows name the member
+      that truly defines), pull/no-pull/alignment/first-row rows,
+      the E2E into the engine (placed seat + resolved extern +
+      patched BRANCH26 golden), eight named refusals. Self
+      canary UNCHANGED (additive). OPEN in D2b: the prebound
+      GOT + the driver's own link seat — then the linux rows.]
       [D2c CUT 1 LANDED (2026-11-14, session 161) — THE DYLIB
       ARTIFACT: rho fns compiled into a .dylib as C symbols —
       the --target=native-mac-dylib road (the exports ride the

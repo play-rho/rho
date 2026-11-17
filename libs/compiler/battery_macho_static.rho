@@ -1071,3 +1071,473 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     }
   }
 }
+// ---- D2b cut 6: selection + placement ----
+use backends.native.select_and_place;
+use backends.native.placed_syms;
+// one __.SYMDEF payload from (name, member-header) rows — the
+// u32 flavor the cut-4 builder wrote by hand, parameterized so
+// the selection fixtures point rows at the member that TRULY
+// defines each name (the cut-4 archive's rows were reader-probe
+// bytes; the pull walk needs truth)
+fn sd_build(names: Vec[string], offs: Vec[i64]) -> Vec[u8] {
+  let mut sd: Vec[u8] = Vec.default();
+  push32(mut sd, names.len() as i64 * 8);
+  let mut strxs: Vec[i64] = Vec.default();
+  let mut blk: Vec[u8] = Vec.default();
+  let mut i: usize = 0;
+  while i < names.len() {
+    strxs.push(blk.len() as i64);
+    push_nt(mut blk, names.get(i).get());
+    i = i + 1;
+  }
+  i = 0;
+  while i < names.len() {
+    push32(mut sd, strxs.get(i).get());
+    push32(mut sd, offs.get(i).get());
+    i = i + 1;
+  }
+  push32(mut sd, blk.len() as i64);
+  let mut ci: usize = 0;
+  while ci < blk.len() {
+    sd.push(blk.get(ci).get());
+    ci = ci + 1;
+  }
+  return sd;
+}
+test "macho: D2b cut 6 — selection + placement (the pull law, the no-pull law, the duplicate law, the segment seat, the E2E into the engine)" {
+  // the CONSISTENT archive: rows name the member that defines the
+  // symbol (A defines _synth_a_fn and undefs _synth_a_ext; B
+  // defines the stat pair and undefs _synth_ext); the symdef
+  // member rides LAST (the reader finds it by name — position is
+  // the container's own law, not the table's)
+  let mut f: Vec[u8] = Vec.default();
+  ar_magic(mut f);
+  let mut a: Vec[u8] = synth_obj_a();
+  let a_hdr = ar_short_member(mut f, "syntha.o", a);
+  let mut b: Vec[u8] = synth_obj_b();
+  let b_hdr = ar_long_member(mut f, "synth_long.o", 20, b);
+  {
+    let mut nms: Vec[string] = Vec.default();
+    nms.push("_synth_a_fn");
+    nms.push("_synth_stat_add");
+    nms.push("_synth_stat_scale");
+    let mut offs: Vec[i64] = Vec.default();
+    offs.push(a_hdr);
+    offs.push(b_hdr);
+    offs.push(b_hdr);
+    let sd = sd_build(nms, offs);
+    ar_long_member(mut f, "__.SYMDEF SORTED", 20, sd);
+  };
+  let s = str_from_bytes(f.items(), f.len() as i32);
+  let ar = match archive_read(s) {
+    Result.Err(e) => {
+      printf("c6 archive_read: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(x) => {
+      x
+    },
+  };
+  let mut roots: Vec[string] = Vec.default();
+  roots.push("_synth_a_fn");
+  roots.push("_synth_stat_add");
+  let mut prov: Vec[string] = Vec.default();
+  prov.push("_synth_a_ext");
+  prov.push("_synth_ext");
+  // CASE 1 — THE PULL: both members ride in root order; the
+  // placement seats A's __text at the base, B's __text after it,
+  // B's __data on the DATA base (two independent cursors)
+  match select_and_place(s, ar, roots, prov, 65536, 131072) {
+    Result.Err(e2) => {
+      printf("c6 pull: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(lay) => {
+      assert(lay.members.len() == 2);
+      assert(lay.members.get(0).get().name == "syntha.o");
+      assert(lay.members.get(1).get().name == "synth_long.o");
+      assert(lay.placed.len() == 3);
+      assert(lay.placed.get(0).get().seg == "__TEXT");
+      assert(lay.placed.get(0).get().name == "__text");
+      assert(lay.placed.get(0).get().addr == 65536);
+      assert(lay.placed.get(0).get().size == 48);
+      assert(lay.placed.get(1).get().addr == 65584);
+      assert(lay.placed.get(1).get().size == 32);
+      assert(lay.placed.get(2).get().seg == "__DATA");
+      assert(lay.placed.get(2).get().addr == 131072);
+      assert(lay.placed.get(2).get().size == 16);
+      // resolve_syms' own shape: index 0 unused
+      assert(lay.sect_bases.get(0).get().get(0).get() == 0);
+      assert(lay.sect_bases.get(0).get().len() == 2);
+      assert(lay.sect_bases.get(1).get().get(1).get() == 65584);
+      assert(lay.sect_bases.get(1).get().get(2).get() == 131072);
+      // placed_syms: the global answer across members
+      let ps = placed_syms(lay);
+      assert(ps.get("_synth_a_fn").get() == 65536);
+      assert(ps.get("_synth_stat_add").get() == 65584);
+      assert(ps.get("_synth_stat_scale").get() == 65616);
+      assert(!ps.has("_synth_a_ext"));
+      // THE E2E INTO THE ENGINE: A's __text content patched at
+      // its placed seat — the extern BRANCH26 at 0x1c names
+      // symbol 3 (_synth_a_ext, provided at 0x30000)
+      let mut content: Vec[u8] = Vec.default();
+      {
+        let mut zi: usize = 0;
+        while zi < 48 {
+          content.push(a.get(208 + zi).get());
+          zi = zi + 1;
+        }
+      };
+      let mut undefs: Vec[i64] = Vec.default();
+      undefs.push(0);
+      undefs.push(0);
+      undefs.push(0);
+      undefs.push(196608);
+      let sy = resolve_syms(lay.members.get(0).get().obj, lay.sect_bases.get(0).get(), undefs);
+      assert(sy.get(1).get().addr == 65536);
+      assert(sy.get(3).get().addr == 196608);
+      match apply_relocs(mut content, 65536, sy, lay.members.get(0).get().obj.relocs.get(0).get()) {
+        Result.Err(e3) => {
+          printf("c6 e2e reloc: {}\n", e3);
+          assert(false);
+          return;
+        },
+        Result.Ok(_) => {
+          // the patched branch word: imm26 = (0x30000 - (0x10000+0x1c)) >> 2
+          assert(wrd(content, 28) == 32761);
+        },
+      }
+    },
+  }
+  // CASE 2 — THE NO-PULL LAW: a provided name satisfies the debt
+  // without pulling (the member never rides — ld's own behavior)
+  {
+    let mut r2: Vec[string] = Vec.default();
+    r2.push("_synth_stat_add");
+    let mut p2: Vec[string] = Vec.default();
+    p2.push("_synth_stat_add");
+    p2.push("_synth_ext");
+    match select_and_place(s, ar, r2, p2, 65536, 131072) {
+      Result.Err(e4) => {
+        printf("c6 no-pull: {}\n", e4);
+        assert(false);
+        return;
+      },
+      Result.Ok(lay2) => {
+        assert(lay2.members.len() == 0);
+        assert(lay2.placed.len() == 0);
+      },
+    }
+  };
+  // CASE 3 — THE ALIGNMENT LAW: an odd text base rounds A's
+  // align-2 __text up to 65540, B's after it at 65588
+  {
+    let mut r3: Vec[string] = Vec.default();
+    r3.push("_synth_a_fn");
+    let mut p3: Vec[string] = Vec.default();
+    p3.push("_synth_a_ext");
+    match select_and_place(s, ar, r3, p3, 65537, 131072) {
+      Result.Err(e5) => {
+        printf("c6 align: {}\n", e5);
+        assert(false);
+        return;
+      },
+      Result.Ok(lay3) => {
+        assert(lay3.placed.get(0).get().addr == 65540);
+        assert(lay3.sect_bases.get(0).get().get(1).get() == 65540);
+      },
+    }
+  };
+  // CASE 4 — THE FIRST-ROW LAW: the table lists _synth_stat_add
+  // under B then A; the first row answers the pull (B rides, A
+  // never does — no duplicate fires)
+  {
+    let mut f4: Vec[u8] = Vec.default();
+    ar_magic(mut f4);
+    let mut a4: Vec[u8] = synth_obj_a();
+    let ah4 = ar_short_member(mut f4, "syntha.o", a4);
+    let mut b4: Vec[u8] = synth_obj_b();
+    let bh4 = ar_long_member(mut f4, "synth_long.o", 20, b4);
+    {
+      let mut n4: Vec[string] = Vec.default();
+      n4.push("_synth_stat_add");
+      n4.push("_synth_stat_add");
+      let mut o4: Vec[i64] = Vec.default();
+      o4.push(bh4);
+      o4.push(ah4);
+      ar_long_member(mut f4, "__.SYMDEF SORTED", 20, sd_build(n4, o4));
+    };
+    let s4 = str_from_bytes(f4.items(), f4.len() as i32);
+    let ar4 = match archive_read(s4) {
+      Result.Err(e6) => {
+        printf("c6 first-row archive: {}\n", e6);
+        assert(false);
+        return;
+      },
+      Result.Ok(x4) => {
+        x4
+      },
+    };
+    let mut r4: Vec[string] = Vec.default();
+    r4.push("_synth_stat_add");
+    let mut p4: Vec[string] = Vec.default();
+    p4.push("_synth_ext");
+    match select_and_place(s4, ar4, r4, p4, 65536, 131072) {
+      Result.Err(e7) => {
+        printf("c6 first-row: {}\n", e7);
+        assert(false);
+        return;
+      },
+      Result.Ok(lay4) => {
+        assert(lay4.members.len() == 1);
+        assert(lay4.members.get(0).get().name == "synth_long.o");
+      },
+    }
+  };
+  // the refusals, each by name
+  // the owed symbol no member defines and nothing provides
+  {
+    let mut r5: Vec[string] = Vec.default();
+    r5.push("_nowhere");
+    match select_and_place(s, ar, r5, prov, 65536, 131072) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e8) => {
+        assert(e8 == "static: no archive member defines _nowhere (the link owes it and nothing provides it)");
+      },
+    }
+  };
+  // the unindexed archive: selection reads the index, not members
+  {
+    let mut f6: Vec[u8] = Vec.default();
+    ar_magic(mut f6);
+    let mut a6: Vec[u8] = synth_obj_a();
+    ar_short_member(mut f6, "syntha.o", a6);
+    let s6 = str_from_bytes(f6.items(), f6.len() as i32);
+    let ar6 = match archive_read(s6) {
+      Result.Err(e9) => {
+        printf("c6 unindexed archive: {}\n", e9);
+        assert(false);
+        return;
+      },
+      Result.Ok(x6) => {
+        x6
+      },
+    };
+    let mut r6: Vec[string] = Vec.default();
+    r6.push("_synth_a_fn");
+    let mut p6: Vec[string] = Vec.default();
+    p6.push("_synth_a_ext");
+    match select_and_place(s6, ar6, r6, p6, 65536, 131072) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ea) => {
+        assert(ea == "static: the archive carries no __.SYMDEF table (selection reads the index, not the members)");
+      },
+    }
+  };
+  // the ISA law: an amd64 member's type numbers name other
+  // families — refuse before any patch rides
+  {
+    let mut f7: Vec[u8] = Vec.default();
+    ar_magic(mut f7);
+    let mut a7: Vec[u8] = synth_obj_a();
+    a7.set(4, 7);
+    a7.set(5, 0);
+    a7.set(6, 0);
+    a7.set(7, 1);
+    let ah7 = ar_short_member(mut f7, "synthx.o", a7);
+    {
+      let mut n7: Vec[string] = Vec.default();
+      n7.push("_synth_a_fn");
+      let mut o7: Vec[i64] = Vec.default();
+      o7.push(ah7);
+      ar_long_member(mut f7, "__.SYMDEF SORTED", 20, sd_build(n7, o7));
+    };
+    let s7 = str_from_bytes(f7.items(), f7.len() as i32);
+    let ar7 = match archive_read(s7) {
+      Result.Err(eb) => {
+        printf("c6 isa archive: {}\n", eb);
+        assert(false);
+        return;
+      },
+      Result.Ok(x7) => {
+        x7
+      },
+    };
+    let mut r7: Vec[string] = Vec.default();
+    r7.push("_synth_a_fn");
+    let mut p7: Vec[string] = Vec.default();
+    p7.push("_synth_a_ext");
+    match select_and_place(s7, ar7, r7, p7, 65536, 131072) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ec) => {
+        assert(ec == "static: member synthx.o carries cputype 16777223 (the static lane seats arm64)");
+      },
+    }
+  };
+  // THE DUPLICATE LAW: member C defines _synth_a_fn too — the
+  // second PULLED definition refuses (A rode first through the
+  // root; C rides through _synth_a_ext)
+  {
+    let mut f8: Vec[u8] = Vec.default();
+    ar_magic(mut f8);
+    let mut a8: Vec[u8] = synth_obj_a();
+    let ah8 = ar_short_member(mut f8, "syntha.o", a8);
+    let mut c8: Vec[u8] = synth_obj_a();
+    // row 3 (_synth_a_ext) becomes a DEFINED extern in sect 1
+    c8.set(316, 15);
+    c8.set(317, 1);
+    let ch8 = ar_short_member(mut f8, "synthc.o", c8);
+    {
+      let mut n8: Vec[string] = Vec.default();
+      n8.push("_synth_a_fn");
+      n8.push("_synth_a_ext");
+      let mut o8: Vec[i64] = Vec.default();
+      o8.push(ah8);
+      o8.push(ch8);
+      ar_long_member(mut f8, "__.SYMDEF SORTED", 20, sd_build(n8, o8));
+    };
+    let s8 = str_from_bytes(f8.items(), f8.len() as i32);
+    let ar8 = match archive_read(s8) {
+      Result.Err(ed) => {
+        printf("c6 dup archive: {}\n", ed);
+        assert(false);
+        return;
+      },
+      Result.Ok(x8) => {
+        x8
+      },
+    };
+    let mut r8: Vec[string] = Vec.default();
+    r8.push("_synth_a_fn");
+    r8.push("_synth_a_ext");
+    match select_and_place(s8, ar8, r8, Vec.default(), 65536, 131072) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ee) => {
+        assert(ee == "static: duplicate symbol _synth_a_fn (member synthc.o collides with an earlier seat)");
+      },
+    }
+  };
+  // THE SEGMENT SEAT: a __LD section refuses by name
+  {
+    let mut f9: Vec[u8] = Vec.default();
+    ar_magic(mut f9);
+    let mut b9: Vec[u8] = synth_obj_b();
+    b9.set(200, 95);
+    b9.set(201, 95);
+    b9.set(202, 76);
+    b9.set(203, 68);
+    b9.set(204, 0);
+    let bh9 = ar_long_member(mut f9, "synth_long.o", 20, b9);
+    {
+      let mut n9: Vec[string] = Vec.default();
+      n9.push("_synth_stat_add");
+      let mut o9: Vec[i64] = Vec.default();
+      o9.push(bh9);
+      ar_long_member(mut f9, "__.SYMDEF SORTED", 20, sd_build(n9, o9));
+    };
+    let s9 = str_from_bytes(f9.items(), f9.len() as i32);
+    let ar9 = match archive_read(s9) {
+      Result.Err(ef) => {
+        printf("c6 seg archive: {}\n", ef);
+        assert(false);
+        return;
+      },
+      Result.Ok(x9) => {
+        x9
+      },
+    };
+    let mut r9: Vec[string] = Vec.default();
+    r9.push("_synth_stat_add");
+    let mut p9: Vec[string] = Vec.default();
+    p9.push("_synth_ext");
+    match select_and_place(s9, ar9, r9, p9, 65536, 131072) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(eg) => {
+        assert(eg == "static: member synth_long.o carries section __data in segment __LD (the seat covers __TEXT/__DATA/__DATA_CONST)");
+      },
+    }
+  };
+  // an extern claiming a section past its own object's table
+  {
+    let mut fa: Vec[u8] = Vec.default();
+    ar_magic(mut fa);
+    let mut aa: Vec[u8] = synth_obj_a();
+    aa.set(300, 15);
+    let ah_a = ar_short_member(mut fa, "syntha.o", aa);
+    {
+      let mut na: Vec[string] = Vec.default();
+      na.push("_synth_a_fn");
+      let mut oa: Vec[i64] = Vec.default();
+      oa.push(ah_a);
+      ar_long_member(mut fa, "__.SYMDEF SORTED", 20, sd_build(na, oa));
+    };
+    let sa = str_from_bytes(fa.items(), fa.len() as i32);
+    let ara = match archive_read(sa) {
+      Result.Err(eh) => {
+        printf("c6 sect archive: {}\n", eh);
+        assert(false);
+        return;
+      },
+      Result.Ok(xa) => {
+        xa
+      },
+    };
+    let mut ra: Vec[string] = Vec.default();
+    ra.push("_synth_a_fn");
+    let mut pa: Vec[string] = Vec.default();
+    pa.push("_synth_a_ext");
+    match select_and_place(sa, ara, ra, pa, 65536, 131072) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ei) => {
+        assert(ei == "static: member syntha.o names section 2 for _synth_a_loc past its own 1 sections");
+      },
+    }
+  };
+  // a ranlib row naming a member header the container lacks
+  {
+    let mut fb: Vec[u8] = Vec.default();
+    ar_magic(mut fb);
+    {
+      let mut nb: Vec[string] = Vec.default();
+      nb.push("_synth_a_fn");
+      let mut ob: Vec[i64] = Vec.default();
+      ob.push(9999);
+      ar_long_member(mut fb, "__.SYMDEF SORTED", 20, sd_build(nb, ob));
+    };
+    let sb = str_from_bytes(fb.items(), fb.len() as i32);
+    let arb = match archive_read(sb) {
+      Result.Err(ej) => {
+        printf("c6 hdr archive: {}\n", ej);
+        assert(false);
+        return;
+      },
+      Result.Ok(xb) => {
+        xb
+      },
+    };
+    let mut rb: Vec[string] = Vec.default();
+    rb.push("_synth_a_fn");
+    match select_and_place(sb, arb, rb, Vec.default(), 65536, 131072) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(ek) => {
+        assert(ek == "static: the ranlib row for _synth_a_fn names member header 9999 which the container does not carry");
+      },
+    }
+  }
+}

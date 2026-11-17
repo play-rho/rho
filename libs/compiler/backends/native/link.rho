@@ -1,0 +1,247 @@
+// link.rho — D2b cut 6: the static-link WRITER's selection +
+// placement pass. The reader (archive.rho) names the archive's
+// shapes; the engine (reloc.rho) owns the patch math; this file
+// owns WHO rides and WHERE: which archive members the link pulls
+// (the ranlib closure — ld's own pull law) and the final vm seat
+// of every pulled section (segment-grouped, 2^align rounded).
+//
+// THE PULL LAW: a member rides only when the link OWES a symbol
+// it defines — roots the caller names plus the undefineds pulled
+// members themselves import, walked to fixpoint; a name the
+// caller PROVIDES (the executable's own seat or a dylib bind)
+// satisfies the debt WITHOUT pulling (the member never rides —
+// ld's own behavior, not a collision). THE DUPLICATE LAW: two
+// PULLED members defining one extern refuse by name (the
+// provided-vs-archive answer above stays a no-pull, archive-vs-
+// archive is a real conflict). THE SEGMENT SEAT: __TEXT,
+// __DATA, __DATA_CONST place (real C objects carry all three);
+// any other segment refuses by name until a fixture demands it.
+use std.collections.Vec;
+use std.collections.Map;
+use archive.Archive;
+use archive.SymdefRow;
+use archive.symdef_rows;
+use archive.MachoObj;
+use archive.ObjSection;
+use archive.macho_obj_read;
+// one PULLED member with its parsed object (the parse rides the
+// pull, never up front — unselected members cost nothing)
+pub struct SelMember {
+  pub name: string,
+  // the member header's file offset — the identity the ranlib
+  // rows name and the pull set keys on
+  pub hdr_off: i64,
+  pub obj: MachoObj,
+}
+// one placed section: the (member, section) pair's final vm seat
+pub struct PlacedSect {
+  // index into LinkLayout.members
+  pub member: usize,
+  // section index within the member's own object
+  pub sect: usize,
+  pub seg: string,
+  pub name: string,
+  pub addr: i64,
+  pub size: i64,
+}
+pub struct LinkLayout {
+  pub members: Vec[SelMember],
+  pub placed: Vec[PlacedSect],
+  // per member, resolve_syms' own sect_bases shape: index 0
+  // unused (0), i maps n_sect i to the section's final address
+  pub sect_bases: Vec[Vec[i64]],
+}
+// THE ALIGNMENT LAW: a section's align field is the exponent —
+// the seat rounds the segment's running cursor up to 2^align
+// (real __text carries align 2, __data/const aligns vary)
+fn align_up(cur: i64, exp: i64) -> i64 {
+  let a = 1 as i64 << exp;
+  return (cur + a - 1) / a * a;
+}
+// select the members and place their sections. `d` is the whole
+// archive file (the symdef table and the member bytes both read
+// from it); `roots` the names the archive owes (the link's
+// undefineds minus the provided); `provided` the names resolved
+// OUTSIDE the archive (the executable's own symbols and the
+// dylib binds — they satisfy debts, never pull); the bases seat
+// the two segment families (__DATA and __DATA_CONST share
+// data_base — they ride one contiguous band in the final image)
+pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Vec[string], text_base: i64, data_base: i64) -> Result[LinkLayout, string] {
+  if ar.symdef < 0 {
+    return Result.Err("static: the archive carries no __.SYMDEF table (selection reads the index, not the members)");
+  }
+  let rows: Vec[SymdefRow] = match symdef_rows(d, ar.members.get(ar.symdef as usize).get()) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(r) => {
+      r
+    },
+  };
+  // THE FIRST-ROW LAW: the table may list one name under several
+  // members (multiple definitions in the archive); the FIRST row
+  // is the pull's answer — a second member enters only through
+  // its own rows, and the duplicate law refuses the collision
+  // when both ride
+  let mut by_name: Map[string, i64] = Map.default();
+  let mut ri: usize = 0;
+  while ri < rows.len() {
+    let r = rows.get(ri).get();
+    if !by_name.has(r.name) {
+      by_name.put(r.name, r.member_hdr);
+    }
+    ri = ri + 1;
+  }
+  // the member-header offset -> member index (the ranlib rows
+  // name the HEADER seat, archive_read hands the members in
+  // order — the join rides hdr_off)
+  let mut by_hdr: Map[i64, usize] = Map.default();
+  let mut mi: usize = 0;
+  while mi < ar.members.len() {
+    by_hdr.put(ar.members.get(mi).get().hdr_off, mi);
+    mi = mi + 1;
+  }
+  // the walk's own state: the satisfied names (seeded with the
+  // provided — they answer debts without pulling), the pulled
+  // set keyed by header offset, and the FIFO worklist
+  let mut satisfied: Map[string, bool] = Map.default();
+  let mut pi: usize = 0;
+  while pi < provided.len() {
+    satisfied.put(provided.get(pi).get(), true);
+    pi = pi + 1;
+  }
+  let mut pulled: Map[i64, bool] = Map.default();
+  let mut work: Vec[string] = Vec.default();
+  let mut wi: usize = 0;
+  while wi < roots.len() {
+    work.push(roots.get(wi).get());
+    wi = wi + 1;
+  }
+  let mut layout = LinkLayout { members: Vec.default(), placed: Vec.default(), sect_bases: Vec.default() };
+  wi = 0;
+  while wi < work.len() {
+    let nm = work.get(wi).get();
+    wi = wi + 1;
+    if satisfied.has(nm) {
+      continue;
+    }
+    let hdr = match by_name.get(nm) {
+      Option.Some(h) => {
+        h
+      },
+      Option.None => {
+        return Result.Err("static: no archive member defines " + nm + " (the link owes it and nothing provides it)");
+      },
+    };
+    if pulled.has(hdr) {
+      continue;
+    }
+    let m_idx = match by_hdr.get(hdr) {
+      Option.Some(x) => {
+        x
+      },
+      Option.None => {
+        return Result.Err("static: the ranlib row for " + nm + " names member header " + format("{}", hdr) + " which the container does not carry");
+      },
+    };
+    let m = ar.members.get(m_idx).get();
+    let obj = match macho_obj_read(d[m.data_off as usize..(m.data_off + m.size) as usize]) {
+      Result.Err(e2) => {
+        return Result.Err("static: member " + m.name + " does not parse (" + e2 + ")");
+      },
+      Result.Ok(o) => {
+        o
+      },
+    };
+    // THE ISA LAW: the engine's families are arm64's own — an
+    // amd64 member's type numbers name different families and
+    // would patch into wrong instructions
+    if obj.cputype != 16777228 {
+      return Result.Err("static: member " + m.name + " carries cputype " + format("{}", obj.cputype) + " (the static lane seats arm64)");
+    }
+    pulled.put(hdr, true);
+    // the member's externs: N_SECT rows DEFINE (the duplicate
+    // law refuses a name another pulled member or the provided
+    // band already owns), N_UNDF rows owe
+    let nsects = obj.sections.len() as i64;
+    let mut si: usize = 0;
+    while si < obj.syms.len() {
+      let s = obj.syms.get(si).get();
+      if (s.ntype & 1) == 1 {
+        if (s.ntype & 14) == 14 {
+          if s.sect < 1 || s.sect > nsects {
+            return Result.Err("static: member " + m.name + " names section " + format("{}", s.sect) + " for " + s.name + " past its own " + format("{}", nsects) + " sections");
+          }
+          if satisfied.has(s.name) {
+            return Result.Err("static: duplicate symbol " + s.name + " (member " + m.name + " collides with an earlier seat)");
+          }
+          satisfied.put(s.name, true);
+        } else {
+          if (s.ntype & 14) == 0 {
+            work.push(s.name);
+          }
+        }
+      }
+      si = si + 1;
+    }
+    layout.members.push(SelMember { name: m.name, hdr_off: hdr, obj });
+  }
+  // THE PLACEMENT: members in pull order, sections in the
+  // object's own order; the two segment cursors advance
+  // independently (a member's __data rides between earlier
+  // members' __text bands in the ADDRESS space never — each
+  // cursor keeps its own family contiguous)
+  let mut tcur = text_base;
+  let mut dcur = data_base;
+  let mut mi2: usize = 0;
+  while mi2 < layout.members.len() {
+    let obj = layout.members.get(mi2).get().obj;
+    let mut bases: Vec[i64] = Vec.default();
+    bases.push(0);
+    let mut si2: usize = 0;
+    while si2 < obj.sections.len() {
+      let sc = obj.sections.get(si2).get();
+      if sc.seg == "__TEXT" {
+        tcur = align_up(tcur, sc.align);
+        bases.push(tcur);
+        layout.placed.push(PlacedSect { member: mi2, sect: si2, seg: sc.seg, name: sc.sect, addr: tcur, size: sc.size });
+        tcur = tcur + sc.size;
+      } else {
+        if sc.seg == "__DATA" || sc.seg == "__DATA_CONST" {
+          dcur = align_up(dcur, sc.align);
+          bases.push(dcur);
+          layout.placed.push(PlacedSect { member: mi2, sect: si2, seg: sc.seg, name: sc.sect, addr: dcur, size: sc.size });
+          dcur = dcur + sc.size;
+        } else {
+          return Result.Err("static: member " + layout.members.get(mi2).get().name + " carries section " + sc.sect + " in segment " + sc.seg + " (the seat covers __TEXT/__DATA/__DATA_CONST)");
+        }
+      }
+      si2 = si2 + 1;
+    }
+    layout.sect_bases.push(bases);
+    mi2 = mi2 + 1;
+  }
+  return Result.Ok(layout);
+}
+// the link's global answer: every pulled member's defined extern
+// at its final seat — the caller's undef_addrs source for
+// resolve_syms (an undefined in member A naming a symbol member
+// B defines resolves HERE)
+pub fn placed_syms(layout: LinkLayout) -> Map[string, i64] {
+  let mut out: Map[string, i64] = Map.default();
+  let mut mi: usize = 0;
+  while mi < layout.members.len() {
+    let bases = layout.sect_bases.get(mi).get();
+    let obj = layout.members.get(mi).get().obj;
+    let mut si: usize = 0;
+    while si < obj.syms.len() {
+      let s = obj.syms.get(si).get();
+      if (s.ntype & 1) == 1 && (s.ntype & 14) == 14 && s.sect > 0 && s.sect < bases.len() as i64 {
+        out.put(s.name, bases.get(s.sect as usize).get() + s.value);
+      }
+      si = si + 1;
+    }
+    mi = mi + 1;
+  }
+  return out;
+}
