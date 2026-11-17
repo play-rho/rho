@@ -465,6 +465,33 @@ hold.
       (additive). OPEN in D2b: the driver's own link seat (the
       image writer that consumes layout + plan + patches) —
       then the linux rows.]
+      [D2b CUT 8 LANDED (2026-11-18, session 169) — THE IMAGE
+      BANDS, cut five of the static lane: the assembler slice —
+      link.rho's build_bands turns layout + plan + seats into
+      the WRITER'S input (pure additive). Two flat bands: TEXT
+      [first placed __TEXT addr, text_end) and DATA [first
+      placed __DATA* addr, got base + got size) — every byte
+      between written or zero; THE BAND-BASE LAW (the cut's own
+      flight find): a member set with NO data section seats the
+      data band AT the got base — the band is the slots alone,
+      never a phantom gap to the image base (LinkBands carries
+      both bases for the writer's own seats). Each placed
+      section's bytes slice from its member at the section's
+      file offset (a claim past the member refuses — the reader
+      bounds the TABLE, never off+size), patch at the final
+      seat, write into the band; S_ZEROFILL rides zero, every
+      other non-S_REGULAR type refuses by name. The slots' own
+      bytes: 8-byte absolute seats from the archive's answer or
+      the provided band (a hand-built plan naming an unowned
+      symbol refuses — the pub API guard the archive walk can-
+      not reach). WITNESS: battery_macho_static's cut-8 test —
+      the cut-6 archive E2E (the branch golden rides INSIDE the
+      assembled band), the cut-7 GOT archive E2E (the pairs in
+      text, the slots' seats in data), three refusals. Self
+      canary UNCHANGED (additive). OPEN in D2b: the driver's
+      link seat — the Mach-O writer consuming the bands into a
+      final executable, the CLI surface, the smoke's live leg —
+      then the linux rows.]
       [D2c CUT 1 LANDED (2026-11-14, session 161) — THE DYLIB
       ARTIFACT: rho fns compiled into a .dylib as C symbols —
       the --target=native-mac-dylib road (the exports ride the

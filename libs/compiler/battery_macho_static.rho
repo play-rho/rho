@@ -1784,3 +1784,286 @@ test "macho: D2b cut 7 — the prebound GOT (plan_got's first-reference band, th
     }
   }
 }
+// ---- D2b cut 8: the image bands ----
+use backends.native.build_bands;
+use backends.native.GotPlan;
+use backends.native.Archive;
+use std.collections.Map;
+test "macho: D2b cut 8 — the image bands (the patched sections at their seats, the zero alignment gaps, the prebound slots' own bytes, the refusals)" {
+  // CASE 1 — the cut-6 archive E2E: A's branch patched toward its
+  // provided seat inside the assembled TEXT band, B's sections
+  // riding after it, the data band B's own
+  let mut f: Vec[u8] = Vec.default();
+  ar_magic(mut f);
+  let mut a: Vec[u8] = synth_obj_a();
+  let a_hdr = ar_short_member(mut f, "syntha.o", a);
+  let mut b: Vec[u8] = synth_obj_b();
+  let b_hdr = ar_long_member(mut f, "synth_long.o", 20, b);
+  {
+    let mut nms: Vec[string] = Vec.default();
+    nms.push("_synth_a_fn");
+    nms.push("_synth_stat_add");
+    let mut offs: Vec[i64] = Vec.default();
+    offs.push(a_hdr);
+    offs.push(b_hdr);
+    ar_long_member(mut f, "__.SYMDEF SORTED", 20, sd_build(nms, offs));
+  };
+  let s = str_from_bytes(f.items(), f.len() as i32);
+  let ar = match archive_read(s) {
+    Result.Err(e) => {
+      printf("c8: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(x) => {
+      x
+    },
+  };
+  let mut roots: Vec[string] = Vec.default();
+  roots.push("_synth_a_fn");
+  roots.push("_synth_stat_add");
+  let mut prov: Vec[string] = Vec.default();
+  prov.push("_synth_a_ext");
+  prov.push("_synth_ext");
+  let mut seats: Map[string, i64] = Map.default();
+  seats.put("_synth_a_ext", 196608);
+  seats.put("_synth_ext", 200704);
+  match select_and_place(s, ar, roots, prov, 65536, 131072) {
+    Result.Err(e2) => {
+      printf("c8: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(lay) => {
+      match plan_got(lay) {
+        Result.Err(e3) => {
+          printf("c8 plan: {}\n", e3);
+          assert(false);
+          return;
+        },
+        Result.Ok(gp) => {
+          assert(gp.size == 0);
+          match build_bands(s, ar, lay, gp, seats) {
+            Result.Err(e4) => {
+              printf("c8 bands: {}\n", e4);
+              assert(false);
+              return;
+            },
+            Result.Ok(bands) => {
+              // A's __text (48, patched) then B's __text (32) = 80
+              assert(bands.text.len() == 80);
+              // the cut-6 golden rides INSIDE the band now
+              assert(wrd(bands.text, 28) == 32761);
+              assert(wrd(bands.text, 0) == 0);
+              // B's data band: its own sixteen bytes
+              assert(bands.data.len() == 16);
+            },
+          }
+        },
+      }
+    },
+  }
+  // CASE 2 — the cut-7 GOT archive E2E: the patched pairs in the
+  // text band, the slots' OWN bytes (the symbols' seats) in the
+  // data band's tail
+  {
+    let mut f2: Vec[u8] = Vec.default();
+    ar_magic(mut f2);
+    let mut g: Vec[u8] = synth_obj_g();
+    let g_hdr = ar_short_member(mut f2, "gotsynth.o", g);
+    {
+      let mut n2: Vec[string] = Vec.default();
+      n2.push("_g_fn");
+      let mut o2: Vec[i64] = Vec.default();
+      o2.push(g_hdr);
+      ar_long_member(mut f2, "__.SYMDEF SORTED", 20, sd_build(n2, o2));
+    };
+    let s2 = str_from_bytes(f2.items(), f2.len() as i32);
+    let ar2 = match archive_read(s2) {
+      Result.Err(e5) => {
+        printf("c8 archive2: {}\n", e5);
+        assert(false);
+        return;
+      },
+      Result.Ok(x2) => {
+        x2
+      },
+    };
+    let mut r2: Vec[string] = Vec.default();
+    r2.push("_g_fn");
+    let mut p2: Vec[string] = Vec.default();
+    p2.push("_g_ext");
+    p2.push("_g2_ext");
+    let mut seats2: Map[string, i64] = Map.default();
+    seats2.put("_g_ext", 196608);
+    seats2.put("_g2_ext", 200704);
+    match select_and_place(s2, ar2, r2, p2, 65536, 131072) {
+      Result.Err(e6) => {
+        printf("c8 place2: {}\n", e6);
+        assert(false);
+        return;
+      },
+      Result.Ok(lay2) => {
+        match plan_got(lay2) {
+          Result.Err(e7) => {
+            printf("c8 plan2: {}\n", e7);
+            assert(false);
+            return;
+          },
+          Result.Ok(gp2) => {
+            match build_bands(s2, ar2, lay2, gp2, seats2) {
+              Result.Err(e8) => {
+                printf("c8 bands2: {}\n", e8);
+                assert(false);
+                return;
+              },
+              Result.Ok(b2) => {
+                assert(b2.text.len() == 16);
+                assert(wrd(b2.text, 0) == 2415919240);
+                assert(wrd(b2.text, 4) == 4181721352);
+                assert(wrd(b2.text, 8) == 2415919240);
+                assert(wrd(b2.text, 12) == 4181722376);
+                // the data band carries the slots' own bytes: the
+                // two seats as absolute 8-byte writes
+                assert(b2.data.len() == 16);
+                assert(wrd(b2.data, 0) == 196608);
+                assert(wrd(b2.data, 4) == 0);
+                assert(wrd(b2.data, 8) == 200704);
+                assert(wrd(b2.data, 12) == 0);
+              },
+            }
+          },
+        }
+      },
+    }
+  };
+  // the refusals, each by name
+  // a hand-built plan naming a symbol nothing owns (the pub API
+  // guard — an archive walk cannot reach it)
+  {
+    let mut ghost_slots: Vec[LinkSym] = Vec.default();
+    ghost_slots.push(LinkSym { name: "_ghost", addr: 131072 });
+    let ghost = GotPlan { slots: ghost_slots, base: 131072, size: 8 };
+    let empty = LinkLayout { members: Vec.default(), placed: Vec.default(), sect_bases: Vec.default(), text_end: 65536, data_end: 131072 };
+    match build_bands("", Archive { members: Vec.default(), symdef: 0 - 1 }, empty, ghost, Map.default()) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e9) => {
+        assert(e9 == "static: the GOT slot for _ghost owes a seat (neither the archive nor the provided band names it)");
+      },
+    }
+  };
+  // a section type outside the seat
+  {
+    let mut f3: Vec[u8] = Vec.default();
+    ar_magic(mut f3);
+    let mut b3: Vec[u8] = synth_obj_b();
+    b3.set(248, 2);
+    let bh3 = ar_long_member(mut f3, "synth_long.o", 20, b3);
+    {
+      let mut n3: Vec[string] = Vec.default();
+      n3.push("_synth_stat_add");
+      let mut o3: Vec[i64] = Vec.default();
+      o3.push(bh3);
+      ar_long_member(mut f3, "__.SYMDEF SORTED", 20, sd_build(n3, o3));
+    };
+    let s3 = str_from_bytes(f3.items(), f3.len() as i32);
+    let ar3 = match archive_read(s3) {
+      Result.Err(ea) => {
+        printf("c8 archive3: {}\n", ea);
+        assert(false);
+        return;
+      },
+      Result.Ok(x3) => {
+        x3
+      },
+    };
+    let mut r3: Vec[string] = Vec.default();
+    r3.push("_synth_stat_add");
+    let mut p3: Vec[string] = Vec.default();
+    p3.push("_synth_ext");
+    match select_and_place(s3, ar3, r3, p3, 65536, 131072) {
+      Result.Err(eb) => {
+        printf("c8 place3: {}\n", eb);
+        assert(false);
+        return;
+      },
+      Result.Ok(lay3) => {
+        match plan_got(lay3) {
+          Result.Err(ec) => {
+            printf("c8 plan3: {}\n", ec);
+            assert(false);
+            return;
+          },
+          Result.Ok(gp3) => {
+            match build_bands(s3, ar3, lay3, gp3, Map.default()) {
+              Result.Ok(_) => {
+                assert(false);
+              },
+              Result.Err(ed) => {
+                assert(ed == "static: member synth_long.o section __data carries type 2 (the assembler seats S_REGULAR and S_ZEROFILL)");
+              },
+            }
+          },
+        }
+      },
+    }
+  };
+  // a section claiming content past its member's bytes
+  {
+    let mut f4: Vec[u8] = Vec.default();
+    ar_magic(mut f4);
+    let mut b4: Vec[u8] = synth_obj_b();
+    b4.set(224, 255);
+    let bh4 = ar_long_member(mut f4, "synth_long.o", 20, b4);
+    {
+      let mut n4: Vec[string] = Vec.default();
+      n4.push("_synth_stat_add");
+      let mut o4: Vec[i64] = Vec.default();
+      o4.push(bh4);
+      ar_long_member(mut f4, "__.SYMDEF SORTED", 20, sd_build(n4, o4));
+    };
+    let s4 = str_from_bytes(f4.items(), f4.len() as i32);
+    let ar4 = match archive_read(s4) {
+      Result.Err(ee) => {
+        printf("c8 archive4: {}\n", ee);
+        assert(false);
+        return;
+      },
+      Result.Ok(x4) => {
+        x4
+      },
+    };
+    let mut r4: Vec[string] = Vec.default();
+    r4.push("_synth_stat_add");
+    let mut p4: Vec[string] = Vec.default();
+    p4.push("_synth_ext");
+    match select_and_place(s4, ar4, r4, p4, 65536, 131072) {
+      Result.Err(ef) => {
+        printf("c8 place4: {}\n", ef);
+        assert(false);
+        return;
+      },
+      Result.Ok(lay4) => {
+        match plan_got(lay4) {
+          Result.Err(eg) => {
+            printf("c8 plan4: {}\n", eg);
+            assert(false);
+            return;
+          },
+          Result.Ok(gp4) => {
+            match build_bands(s4, ar4, lay4, gp4, Map.default()) {
+              Result.Ok(_) => {
+                assert(false);
+              },
+              Result.Err(eh) => {
+                assert(eh == "static: member synth_long.o section __data claims [320, 575) past its 446 bytes");
+              },
+            }
+          },
+        }
+      },
+    }
+  }
+}

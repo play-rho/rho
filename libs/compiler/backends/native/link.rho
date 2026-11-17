@@ -19,12 +19,15 @@
 use std.collections.Vec;
 use std.collections.Map;
 use archive.Archive;
+use archive.ArMember;
 use archive.SymdefRow;
 use archive.symdef_rows;
 use archive.MachoObj;
 use archive.ObjSection;
 use archive.macho_obj_read;
 use reloc.LinkSym;
+use reloc.resolve_syms;
+use reloc.apply_relocs;
 // one PULLED member with its parsed object (the parse rides the
 // pull, never up front — unselected members cost nothing)
 pub struct SelMember {
@@ -303,4 +306,236 @@ pub fn plan_got(layout: LinkLayout) -> Result[GotPlan, string] {
     mi = mi + 1;
   }
   return Result.Ok(GotPlan { slots, base, size: slots.len() as i64 * 8 });
+}
+// THE IMAGE BANDS: the assembler slice — the placed sections'
+// bytes PATCHED at their final seats, the alignment gaps zero,
+// and the GOT band's slots holding the symbols' own seats. This
+// is everything the final Mach-O writer needs from the static
+// lane: two flat bands (text, data+got) plus the truth that
+// every byte between the bases is determined
+pub struct LinkBands {
+  // the band's own vm seat (the writer seats the bytes here)
+  pub text_base: i64,
+  // [text_base, text_end) — the placed __TEXT sections, patched
+  pub text: Vec[u8],
+  pub data_base: i64,
+  // [data_base, got base + got size) — __DATA/__DATA_CONST then
+  // the alignment gap then the prebound slots' 8-byte seats; a
+  // member set with NO data sections seats the band AT the got
+  // base (the band is the slots alone)
+  pub data: Vec[u8],
+}
+// assemble the bands. `d`/`ar` the archive file (the section
+// content slices ride the members' own bytes); `lay`/`gp` the
+// placement and the GOT plan; `provided_seats` the externs
+// resolved OUTSIDE the archive (the rho image's own symbols and
+// the dylib binds — the slot contents and the undef seats). An
+// unresolved extern refuses by name wherever it is read
+pub fn build_bands(d: string, ar: Archive, lay: LinkLayout, gp: GotPlan, provided_seats: Map[string, i64]) -> Result[LinkBands, string] {
+  let internal = placed_syms(lay);
+  // the per-member engine inputs: resolved syms + the per-nlist
+  // slot vec (a name with a slot in the plan seats it)
+  let mut slot_by_name: Map[string, i64] = Map.default();
+  {
+    let mut gi: usize = 0;
+    while gi < gp.slots.len() {
+      slot_by_name.put(gp.slots.get(gi).get().name, gp.slots.get(gi).get().addr);
+      gi = gi + 1;
+    }
+  };
+  let mut member_syms: Vec[Vec[LinkSym]] = Vec.default();
+  let mut member_got: Vec[Vec[i64]] = Vec.default();
+  let mut mi: usize = 0;
+  while mi < lay.members.len() {
+    let obj = lay.members.get(mi).get().obj;
+    let bases = lay.sect_bases.get(mi).get();
+    let mut undefs: Vec[i64] = Vec.default();
+    let mut gvec: Vec[i64] = Vec.default();
+    let mut si: usize = 0;
+    while si < obj.syms.len() {
+      let s = obj.syms.get(si).get();
+      let mut seat: i64 = 0 - 1;
+      let mut slot: i64 = 0 - 1;
+      if s.sect == 0 && (s.ntype & 1) == 1 && (s.ntype & 14) == 0 {
+        // an undefined extern: the archive's own answer first,
+        // then the caller's provided seat
+        if internal.has(s.name) {
+          seat = internal.get(s.name).get();
+        } else {
+          if provided_seats.has(s.name) {
+            seat = provided_seats.get(s.name).get();
+          }
+        }
+      }
+      if slot_by_name.has(s.name) {
+        slot = slot_by_name.get(s.name).get();
+      }
+      undefs.push(seat);
+      gvec.push(slot);
+      si = si + 1;
+    }
+    member_syms.push(resolve_syms(obj, bases, undefs));
+    member_got.push(gvec);
+    mi = mi + 1;
+  }
+  // the bands: every byte between the bases is written or zero.
+  // THE BAND-BASE LAW: the text band seats at the FIRST placed
+  // __TEXT address; the data band at the first placed __DATA* —
+  // or the got base when no data section rode (an all-text
+  // member set), so the band is never a phantom gap
+  let tbase = text_band_base(lay);
+  let dbase = data_band_base(lay, gp);
+  let mut text: Vec[u8] = Vec.default();
+  {
+    let mut zi: i64 = 0;
+    while zi < lay.text_end - tbase {
+      text.push(0);
+      zi = zi + 1;
+    }
+  };
+  let mut data: Vec[u8] = Vec.default();
+  {
+    let mut zi: i64 = 0;
+    while zi < gp.base + gp.size - dbase {
+      data.push(0);
+      zi = zi + 1;
+    }
+  };
+  // THE CONTENT LAW: each placed section's bytes slice from its
+  // member's own object at the section's file offset — a slice
+  // past the member refuses (the reader bounds the TABLE, not
+  // the claimed off+size); S_ZEROFILL rides zero (its content is
+  // not in the file), any other non-REGULAR type refuses by name
+  let mut pi: usize = 0;
+  while pi < lay.placed.len() {
+    let p = lay.placed.get(pi).get();
+    let obj = lay.members.get(p.member).get().obj;
+    let sc = obj.sections.get(p.sect).get();
+    let m = ar.members.get(member_index_by_hdr(ar, lay.members.get(p.member).get().hdr_off)).get();
+    let sty = sc.flags & 255;
+    if sty != 0 && sty != 1 {
+      return Result.Err("static: member " + lay.members.get(p.member).get().name + " section " + sc.sect + " carries type " + format("{}", sty) + " (the assembler seats S_REGULAR and S_ZEROFILL)");
+    }
+    if sc.seg == "__TEXT" {
+      if sty == 0 {
+        match patch_into(mut text, tbase, p.addr, d, m, sc, obj, p, member_syms, member_got) {
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+          Result.Ok(_) => {},
+        }
+      }
+    } else {
+      if sty == 0 {
+        match patch_into(mut data, dbase, p.addr, d, m, sc, obj, p, member_syms, member_got) {
+          Result.Err(e2) => {
+            return Result.Err(e2);
+          },
+          Result.Ok(_) => {},
+        }
+      }
+    }
+    pi = pi + 1;
+  }
+  // THE SLOTS' OWN BYTES: each slot holds its symbol's final
+  // seat — the archive's answer or the provided one, never both
+  {
+    let mut gi2: usize = 0;
+    while gi2 < gp.slots.len() {
+      let row = gp.slots.get(gi2).get();
+      let mut seat2: i64 = 0 - 1;
+      if internal.has(row.name) {
+        seat2 = internal.get(row.name).get();
+      } else {
+        if provided_seats.has(row.name) {
+          seat2 = provided_seats.get(row.name).get();
+        }
+      }
+      if seat2 < 0 {
+        return Result.Err("static: the GOT slot for " + row.name + " owes a seat (neither the archive nor the provided band names it)");
+      }
+      let at = row.addr - dbase;
+      let mut bi: i64 = 0;
+      while bi < 8 {
+        data.set((at + bi) as usize, (seat2 >> bi * 8 & 255) as u8);
+        bi = bi + 1;
+      }
+      gi2 = gi2 + 1;
+    }
+  };
+  return Result.Ok(LinkBands { text_base: tbase, text, data_base: dbase, data });
+}
+// the band bases: the first placed section's own base (a pull
+// with no members keeps the caller's bases)
+fn text_band_base(lay: LinkLayout) -> i64 {
+  if lay.placed.len() == 0 {
+    return lay.text_end;
+  }
+  return first_base(lay, "__TEXT");
+}
+fn data_band_base(lay: LinkLayout, gp: GotPlan) -> i64 {
+  let mut pi: usize = 0;
+  while pi < lay.placed.len() {
+    let p = lay.placed.get(pi).get();
+    if p.seg == "__DATA" || p.seg == "__DATA_CONST" {
+      return p.addr;
+    }
+    pi = pi + 1;
+  }
+  return gp.base;
+}
+fn first_base(lay: LinkLayout, seg: string) -> i64 {
+  let mut pi: usize = 0;
+  while pi < lay.placed.len() {
+    let p = lay.placed.get(pi).get();
+    if p.seg == seg {
+      return p.addr;
+    }
+    pi = pi + 1;
+  }
+  return 0;
+}
+// find the Archive member carrying a header offset (the layout
+// names members by hdr_off identity)
+fn member_index_by_hdr(ar: Archive, hdr: i64) -> usize {
+  let mut i: usize = 0;
+  while i < ar.members.len() {
+    if ar.members.get(i).get().hdr_off == hdr {
+      return i;
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+// slice one section's content from its member, patch it at its
+// final seat, and write it into the band
+fn patch_into(mut band: Vec[u8], band_base: i64, sect_addr: i64, d: string, m: ArMember, sc: ObjSection, obj: MachoObj, p: PlacedSect, member_syms: Vec[Vec[LinkSym]], member_got: Vec[Vec[i64]]) -> Result[bool, string] {
+  let mend = m.data_off + m.size;
+  if sc.off < 0 || sc.off + sc.size > m.size {
+    return Result.Err("static: member " + m.name + " section " + sc.sect + " claims [" + format("{}", sc.off) + ", " + format("{}", sc.off + sc.size) + ") past its " + format("{}", m.size) + " bytes");
+  }
+  if mend > len(d) as i64 {
+    return Result.Err("static: member " + m.name + " leaves the archive file");
+  }
+  let mut content: Vec[u8] = Vec.default();
+  {
+    let mut zi: usize = 0;
+    while zi < sc.size as usize {
+      content.push(d[(m.data_off + sc.off + zi as i64) as usize]);
+      zi = zi + 1;
+    }
+  };
+  match apply_relocs(mut content, sect_addr, member_syms.get(p.member).get(), obj.relocs.get(p.sect).get(), member_got.get(p.member).get()) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(_) => {},
+  }
+  let at = sect_addr - band_base;
+  let mut wi: usize = 0;
+  while wi < content.len() {
+    band.set(at as usize + wi, content.get(wi).get());
+    wi = wi + 1;
+  }
+  return Result.Ok(true);
 }
