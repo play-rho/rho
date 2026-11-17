@@ -1,0 +1,33 @@
+// native130.rho — D2b CUT 9B's E2E witness (the static-link
+// lane): externs bind from a C-COMPILED ARCHIVE — the --static
+// row's ranlib table answers the pull (the two-run merge: the
+// selection, the placement at the writer's own band seats, the
+// prebound GOT slots — no dyld bind for the archive's answers),
+// libSystem still binds (getpid rides the bind stream beside
+// the prebound seats). The archive's own intra-file call
+// (stat_twice → stat_add) rides the relocation engine's branch
+// law. The smoke's static leg compiles native130_stat.c, ar
+// packs it, builds this file with --static, and runs it live.
+// expect: the native FFI lane
+extern "C" "getpid" : fn() -> i32;
+extern "C" "stat_add" : fn(i32, i32) -> i32;
+extern "C" "stat_twice" : fn(i32) -> i32;
+fn main() -> i32 {
+  let s = stat_add(2, 3);
+  let t = stat_twice(21);
+  let pid = getpid();
+  if s != 5 {
+    printf("add wrong\n");
+    return 1;
+  }
+  if t != 42 {
+    printf("twice wrong\n");
+    return 1;
+  }
+  if pid <= 0 {
+    printf("pid wrong\n");
+    return 1;
+  }
+  printf("static ok\n");
+  return 0;
+}

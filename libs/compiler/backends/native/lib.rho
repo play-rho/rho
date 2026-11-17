@@ -1686,4 +1686,8 @@ pub use macho.macho_static_syms_w;
 pub use macho.macho_static_syms_d;
 pub use macho.demo_exit_mac_arm64;
 pub use macho.MACHO_PAGE;
+pub use macho.TEXT_BASE;
+pub use macho.StaticBands;
+pub use macho.BandSeats;
+pub use macho.macho_st_band_seats;
 pub use macho.MACHO_CODE_CAP;

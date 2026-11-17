@@ -209,6 +209,14 @@ pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Ve
     let mut si2: usize = 0;
     while si2 < obj.sections.len() {
       let sc = obj.sections.get(si2).get();
+      // THE BAND'S ALIGNMENT LAW: the seats cover 2^align through
+      // 16 bytes — the band's own head is 16-aligned in the final
+      // image (the __stat seat), so an align past 4 would shift
+      // the section's gap against the run-1 sizing pass (the
+      // two-run law's stability seat)
+      if sc.align < 0 || sc.align > 4 {
+        return Result.Err("static: member " + layout.members.get(mi2).get().name + " section " + sc.sect + " carries 2^" + format("{}", sc.align) + " alignment (the band seats 16-byte sections)");
+      }
       if sc.seg == "__TEXT" {
         tcur = align_up(tcur, sc.align);
         bases.push(tcur);
@@ -221,7 +229,18 @@ pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Ve
           layout.placed.push(PlacedSect { member: mi2, sect: si2, seg: sc.seg, name: sc.sect, addr: dcur, size: sc.size });
           dcur = dcur + sc.size;
         } else {
-          return Result.Err("static: member " + layout.members.get(mi2).get().name + " carries section " + sc.sect + " in segment " + sc.seg + " (the seat covers __TEXT/__DATA/__DATA_CONST)");
+          if sc.seg == "__LD" {
+            // THE LINKER-PRIVATE DROP LAW (cut 9b's live find: the
+            // real clang object carries __LD,__compact_unwind) —
+            // __LD is metadata the LINKER consumes (ld folds it
+            // into the final unwind tables), never image content;
+            // the static lane drops it whole. Its base seats 0
+            // (no symbol ever claims a __LD section — externs
+            // live in text/data alone)
+            bases.push(0);
+          } else {
+            return Result.Err("static: member " + layout.members.get(mi2).get().name + " carries section " + sc.sect + " in segment " + sc.seg + " (the seat covers __TEXT/__DATA/__DATA_CONST; __LD drops)");
+          }
         }
       }
       si2 = si2 + 1;

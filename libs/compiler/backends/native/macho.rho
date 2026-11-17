@@ -268,7 +268,7 @@ fn w_load_dylib_cmd(mut w: W, cmd: i64, path: string) {
     pi4 = pi4 + 1;
   }
 }
-fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64, symoff: i64, nsyms: i64, stroff: i64, strsize: i64, dico_off: i64, dbg_off: i64, dl: DwLens, n_ext: i64, bind_off: i64, bind_size: i64, exp_off: i64, n_dyl: i64, dyl_paths: Vec[string], is_dylib: bool, install_name: string, trie_off: i64, trie_size: i64, n_local_syms: i64, n_extdef_syms: i64, st_text_len: i64, st_data_len: i64) -> W {
+fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64, symoff: i64, nsyms: i64, stroff: i64, strsize: i64, dico_off: i64, dbg_off: i64, dl: DwLens, n_ext: i64, bind_off: i64, bind_size: i64, exp_off: i64, n_dyl: i64, dyl_paths: Vec[string], is_dylib: bool, install_name: string, trie_off: i64, trie_size: i64, n_local_syms: i64, n_extdef_syms: i64, st_text_len: i64, st_data_len: i64, rebase_off: i64, rebase_size: i64) -> W {
   let w = W { b: Vec.default() };
   let vmsz = le_off;
   // LC_SEGMENT_64 __PAGEZERO (4 GiB guard, nothing mapped)
@@ -511,8 +511,17 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
     }
     w32le(mut w, 2147483682);
     w32le(mut w, 48);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
+    // CUT 9B: THE REBASE SEAT — the prebound cells' slide stream
+    // (PIE moves the image; dyld slides every rebased pointer
+    // BEFORE the binds overwrite theirs). The historical roads
+    // write the honest zero pair
+    if rebase_size > 0 {
+      w32le(mut w, rebase_off);
+      w32le(mut w, rebase_size);
+    } else {
+      w32le(mut w, 0);
+      w32le(mut w, 0);
+    }
     // the bind seats name their pair only when externs ride (an
     // empty stream still carries its terminator byte — size 1 —
     // which dyld would parse as a bind at file 0; the extern-free
@@ -703,7 +712,7 @@ struct MachoSeat {
 fn macho_seat_fix(code: []u8, code_len: i64, dl: DwLens, n_ext: i64, bind_size: i64, n_dyl: i64, dyl_paths: Vec[string], is_dylib: bool, install_name: string, trie_size: i64, st_text_len: i64, st_data_len: i64) -> MachoSeat {
   let mut text_off: i64 = 32;
   let mut le_off: i64 = MACHO_PAGE;
-  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl, n_ext, le_off + 8, bind_size, le_off + 8, n_dyl, dyl_paths, is_dylib, install_name, 0, trie_size, 0, 0, st_text_len, st_data_len);
+  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl, n_ext, le_off + 8, bind_size, le_off + 8, n_dyl, dyl_paths, is_dylib, install_name, 0, trie_size, 0, 0, st_text_len, st_data_len, 0, 0);
   let mut guard: i64 = 0;
   while guard < 8 {
     // page-aligned (was align4): the entry image's far-pair notes
@@ -726,10 +735,44 @@ fn macho_seat_fix(code: []u8, code_len: i64, dl: DwLens, n_ext: i64, bind_size: 
       let st_end: i64 = (text_off + code_len + 15) / 16 * 16 + st_text_len;
       le_off = (st_end + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
     }
-    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl, n_ext, le_off + 8, bind_size, le_off + 8, n_dyl, dyl_paths, is_dylib, install_name, 0, trie_size, 0, 0, st_text_len, st_data_len);
+    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl, n_ext, le_off + 8, bind_size, le_off + 8, n_dyl, dyl_paths, is_dylib, install_name, 0, trie_size, 0, 0, st_text_len, st_data_len, 0, 0);
     guard = guard + 1;
   }
   return MachoSeat { text_off, le_off };
+}
+// D2b cut 9b: THE DRIVER'S BAND SEATS — the two-run law's writer
+// half: given the code image and the band LENGTHS (the run-1
+// sizes, base-independent by the page-multiple law), the seats
+// the final bands own. The archive text base = TEXT_BASE +
+// st_text_at (the __stat seat); the archive data base = TEXT_BASE
+// + le_off + MACHO_PAGE (the __sdat seat, past the GOT page).
+// The empty-dwarf call mirrors the exec road's own writer call
+// (the same seat the merge writes with)
+pub struct BandSeats {
+  pub st_text_at: i64,
+  pub le_off: i64,
+}
+pub fn macho_st_band_seats(code: []u8, n_ext: i64, n_dyl: i64, dyl_paths: Vec[string], dw: DwarfOut, st_text_len: i64, st_data_len: i64) -> BandSeats {
+  let dl = dw_lens(dw);
+  let seat = macho_seat_fix(code, len(code) as i64, dl, n_ext, 0, n_dyl, dyl_paths, false, "", 0, st_text_len, st_data_len);
+  return BandSeats { st_text_at: (seat.text_off + len(code) as i64 + 15) / 16 * 16, le_off: seat.le_off };
+}
+// D2b cut 9b: the static lane's writer bundle — the band bytes,
+// the per-extern archive answers (bare names), and the rebase
+// offsets (the __DATA-relative 8-byte cells dyld must slide for
+// PIE: the archive's own prebound GOT slots). default() is the
+// historical road whole (no band, no seats, no rebase — the
+// byte-identity law's own shape)
+pub struct StaticBands {
+  pub text: Vec[u8],
+  pub data: Vec[u8],
+  pub seats: Map[string, i64],
+  pub rebase: Vec[i64],
+}
+impl Default for StaticBands {
+  fn default() -> Self {
+    return StaticBands { text: Vec.default(), data: Vec.default(), seats: Map.default(), rebase: Vec.default() };
+  }
 }
 // the impl (N1.d2 CUT 3's writers' half): an EMPTY dwarf vec is
 // the historical road byte-for-byte (the __DWARF command absent,
@@ -739,20 +782,20 @@ fn macho_seat_fix(code: []u8, code_len: i64, dl: DwLens, n_ext: i64, bind_size: 
 // band, the debug bytes legal-unhashed
 pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut) -> Result[[]u8, string] {
   let none: Vec[DylibRow] = Vec.default();
-  return macho_static_syms_wd(code, syms, dw, none, Vec.default(), Vec.default(), Map.default());
+  return macho_static_syms_wd(code, syms, dw, none, StaticBands.default());
 }
 // D2b cut 3: the dylib-carrying twin — each --dylib binds the
 // externs its export trie names (the FIRST by flag order owns
 // the symbol), libSystem answers the rest
-pub fn macho_static_syms_wd(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[DylibRow], st_text: Vec[u8], st_data: Vec[u8], st_seats: Map[string, i64]) -> Result[[]u8, string] {
-  return macho_dylib_w(code, syms, dw, dys, false, "", Vec.default(), st_text, st_data, st_seats);
+pub fn macho_static_syms_wd(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[DylibRow], st: StaticBands) -> Result[[]u8, string] {
+  return macho_dylib_w(code, syms, dw, dys, false, "", Vec.default(), st);
 }
 // D2c cut 1: the DYLIB artifact — rho exports as C symbols. The
 // executable body below branches on is_dylib: the filetype, the
 // LC_ID_DYLIB (the install name) in place of LC_MAIN, the export
 // trie in the linkedit (LC_DYLD_INFO_ONLY's export seat), and
 // the exported rows N_EXT
-pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[DylibRow], is_dylib: bool, install_name: string, exports: Vec[string], st_text: Vec[u8], st_data: Vec[u8], st_seats: Map[string, i64]) -> Result[[]u8, string] {
+pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[DylibRow], is_dylib: bool, install_name: string, exports: Vec[string], st: StaticBands) -> Result[[]u8, string] {
   if len(code) == 0 {
     return Result.Err("macho: empty code image");
   }
@@ -762,8 +805,8 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
   // the archive lanes' patched bytes, placed by the driver's
   // two-run law (the band sizes feed the seat, the final bases
   // rebuild the bytes)
-  let st_text_len: i64 = st_text.len() as i64;
-  let st_data_len: i64 = st_data.len() as i64;
+  let st_text_len: i64 = st.text.len() as i64;
+  let st_data_len: i64 = st.data.len() as i64;
   if is_dylib && (st_text_len > 0 || st_data_len > 0) {
     return Result.Err("macho: the static bands ride the executable road alone (the dylib's own static lane is a later row)");
   }
@@ -862,9 +905,9 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     while ei9 < ext_names.len() {
       let nm9 = ext_names.get(ei9).get();
       let so9 = slot_offs.get(ei9).get();
-      if st_seats.has(nm9) {
+      if st.seats.has(nm9) {
         pre_offs.push(so9);
-        pre_seats.push(st_seats.get(nm9).get());
+        pre_seats.push(st.seats.get(nm9).get());
       } else {
         bind_offs.push(so9);
         bind_names.push(nm9);
@@ -875,6 +918,43 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
   };
   let bind = ffi_bind_stream_ord(bind_offs, bind_names, bind_ords);
   let bind_size: i64 = bind.len() as i64;
+  // CUT 9B: THE REBASE STREAM — one pointer-type set, then per
+  // prebound cell (the extern slots the archive answered + the
+  // band's own GOT slots): segment 2 (__DATA), the offset, one
+  // rebase. dyld slides these BEFORE binding; the bind rows'
+  // slots (rebased or not) end at their bound values
+  let mut rebase: Vec[u8] = Vec.default();
+  {
+    let mut cells: Vec[i64] = Vec.default();
+    {
+      let mut pi3: usize = 0;
+      while pi3 < pre_offs.len() {
+        cells.push(pre_offs.get(pi3).get());
+        pi3 = pi3 + 1;
+      }
+    };
+    {
+      let mut ri4: usize = 0;
+      while ri4 < st.rebase.len() {
+        cells.push(st.rebase.get(ri4).get());
+        ri4 = ri4 + 1;
+      }
+    };
+    if cells.len() > 0 {
+      // the DO opcode is the IMM form (0x50|count — ld's own
+      // bytes, probe-pinned against a -no_fixup_chains build)
+      rebase.push(17);
+      let mut ci5: usize = 0;
+      while ci5 < cells.len() {
+        rebase.push(34);
+        v_uleb(mut rebase, cells.get(ci5).get());
+        rebase.push(81);
+        ci5 = ci5 + 1;
+      }
+      rebase.push(0);
+    }
+  };
+  let rebase_size: i64 = rebase.len() as i64;
   // D2c: the dylib's export trie — the --export names RESOLVED
   // against the syms ONCE (this pass is the single authority: the
   // trie's names, the address bootstrap, the dynamic-table
@@ -1030,14 +1110,18 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
   // keeps the historical seat exactly (the byte-identity law)
   let mut bind_off: i64 = 0;
   let mut exp_off: i64 = 0;
+  let mut rebase_off: i64 = 0;
   if nsyms > 0 || n_ext > 0 {
     dico_off = stroff + strsize;
+    if rebase_size > 0 {
+      rebase_off = dico_off;
+    }
     if n_ext > 0 {
-      bind_off = dico_off;
+      bind_off = dico_off + rebase_size;
       exp_off = bind_off + bind_size;
       sig_off = (exp_off + 1 + 7) / 8 * 8;
     } else {
-      sig_off = (dico_off + 7) / 8 * 8;
+      sig_off = (dico_off + rebase_size + 7) / 8 * 8;
     }
   }
   // D2c: the dylib's export trie rides the linkedit tail (the
@@ -1090,7 +1174,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       ci4 = ci4 + 1;
     }
   }
-  let cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms + n_ext, stroff, strsize, dico_off, le2 + le_len, dl, n_ext, bind_off, bind_size, exp_off, n_dyl, dyl_paths, is_dylib, install_name, trie_off, trie_size, n_local_syms, n_extdef_syms, st_text_len, st_data_len);
+  let cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms + n_ext, stroff, strsize, dico_off, le2 + le_len, dl, n_ext, bind_off, bind_size, exp_off, n_dyl, dyl_paths, is_dylib, install_name, trie_off, trie_size, n_local_syms, n_extdef_syms, st_text_len, st_data_len, rebase_off, rebase_size);
   // the image head: header + commands + code, padded to the page
   let mut out: Vec[u8] = Vec.default();
   // the header
@@ -1184,8 +1268,8 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     }
     {
       let mut ti9: usize = 0;
-      while ti9 < st_text.len() {
-        out.push(st_text.get(ti9).get());
+      while ti9 < st.text.len() {
+        out.push(st.text.get(ti9).get());
         ti9 = ti9 + 1;
       }
     }
@@ -1328,8 +1412,8 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     // link-time constants
     {
       let mut si8: usize = 0;
-      while si8 < st_data.len() {
-        out.push(st_data.get(si8).get());
+      while si8 < st.data.len() {
+        out.push(st.data.get(si8).get());
         si8 = si8 + 1;
       }
     };
@@ -1442,6 +1526,13 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
   // trie REPLACES the empty seat — one command, both spans)
   if n_ext > 0 {
     let mut bi2: usize = 0;
+    {
+      let mut ri5: usize = 0;
+      while ri5 < rebase.len() {
+        out.push(rebase.get(ri5).get());
+        ri5 = ri5 + 1;
+      }
+    };
     while bi2 < bind.len() {
       out.push(bind.get(bi2).get());
       bi2 = bi2 + 1;

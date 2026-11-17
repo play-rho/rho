@@ -1427,7 +1427,10 @@ test "macho: D2b cut 6 — selection + placement (the pull law, the no-pull law,
       },
     }
   };
-  // THE SEGMENT SEAT: a __LD section refuses by name
+  // THE SEGMENT SEAT + THE LINKER-PRIVATE DROP LAW: a __LD
+  // section (the live probe's __compact_unwind) DROPS whole —
+  // linker-consumed metadata, never image content; an unknown
+  // segment still refuses by name
   {
     let mut f9: Vec[u8] = Vec.default();
     ar_magic(mut f9);
@@ -1461,11 +1464,58 @@ test "macho: D2b cut 6 — selection + placement (the pull law, the no-pull law,
     let mut p9: Vec[string] = Vec.default();
     p9.push("_synth_ext");
     match select_and_place(s9, ar9, r9, p9, 65536, 131072) {
+      Result.Err(eg) => {
+        printf("c6 drop: {}\n", eg);
+        assert(false);
+        return;
+      },
+      Result.Ok(lay9) => {
+        // only the __text rode; the __LD section dropped, its
+        // base seats 0, the data cursor never moved
+        assert(lay9.placed.len() == 1);
+        assert(lay9.sect_bases.get(0).get().get(2).get() == 0);
+        assert(lay9.data_end == 131072);
+      },
+    }
+  };
+  {
+    let mut f10: Vec[u8] = Vec.default();
+    ar_magic(mut f10);
+    let mut b10: Vec[u8] = synth_obj_b();
+    b10.set(200, 95);
+    b10.set(201, 95);
+    b10.set(202, 79);
+    b10.set(203, 79);
+    b10.set(204, 0);
+    let bh10 = ar_long_member(mut f10, "synth_long.o", 20, b10);
+    {
+      let mut n10: Vec[string] = Vec.default();
+      n10.push("_synth_stat_add");
+      let mut o10: Vec[i64] = Vec.default();
+      o10.push(bh10);
+      ar_long_member(mut f10, "__.SYMDEF SORTED", 20, sd_build(n10, o10));
+    };
+    let s10 = str_from_bytes(f10.items(), f10.len() as i32);
+    let ar10 = match archive_read(s10) {
+      Result.Err(eh2) => {
+        printf("c6 seg2 archive: {}\n", eh2);
+        assert(false);
+        return;
+      },
+      Result.Ok(x10) => {
+        x10
+      },
+    };
+    let mut r10: Vec[string] = Vec.default();
+    r10.push("_synth_stat_add");
+    let mut p10: Vec[string] = Vec.default();
+    p10.push("_synth_ext");
+    match select_and_place(s10, ar10, r10, p10, 65536, 131072) {
       Result.Ok(_) => {
         assert(false);
       },
-      Result.Err(eg) => {
-        assert(eg == "static: member synth_long.o carries section __data in segment __LD (the seat covers __TEXT/__DATA/__DATA_CONST)");
+      Result.Err(ei2) => {
+        assert(ei2 == "static: member synth_long.o carries section __data in segment __OO (the seat covers __TEXT/__DATA/__DATA_CONST; __LD drops)");
       },
     }
   };
@@ -1789,6 +1839,7 @@ use backends.native.build_bands;
 use backends.native.GotPlan;
 use backends.native.Archive;
 use std.collections.Map;
+use backends.native.StaticBands;
 test "macho: D2b cut 8 — the image bands (the patched sections at their seats, the zero alignment gaps, the prebound slots' own bytes, the refusals)" {
   // CASE 1 — the cut-6 archive E2E: A's branch patched toward its
   // provided seat inside the assembled TEXT band, B's sections
@@ -2140,7 +2191,7 @@ test "macho: D2b cut 9 — the static merge's writer half (the bands at their se
   push32(mut st_data, 0);
   push32(mut st_data, 0);
   push32(mut st_data, 0);
-  match macho_dylib_w(code, syms, empty_dwarf(), Vec.default(), false, "", Vec.default(), st_text, st_data, seats) {
+  match macho_dylib_w(code, syms, empty_dwarf(), Vec.default(), false, "", Vec.default(), StaticBands { text: st_text, data: st_data, seats, rebase: Vec.default() }) {
     Result.Err(e) => {
       printf("c9 build: {}\n", e);
       assert(false);
@@ -2192,7 +2243,7 @@ test "macho: D2b cut 9 — the static merge's writer half (the bands at their se
   {
     let mut st2: Vec[u8] = Vec.default();
     push32(mut st2, 0);
-    match macho_dylib_w(code, Vec.default(), empty_dwarf(), Vec.default(), true, "x.dylib", Vec.default(), st2, Vec.default(), Map.default()) {
+    match macho_dylib_w(code, Vec.default(), empty_dwarf(), Vec.default(), true, "x.dylib", Vec.default(), StaticBands { text: st2, data: Vec.default(), seats: Map.default(), rebase: Vec.default() }) {
       Result.Ok(_) => {
         assert(false);
       },

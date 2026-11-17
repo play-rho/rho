@@ -232,3 +232,45 @@ PYEOF
     grep -q '^static probe done$' "$TMP/static.out" \
         || fail "static probe tail row"
     say "leg 4 ok: the static-link reader walks a real clang/ar archive (members, objects, the ranlib table)"
+
+    # D2b cut 9b: THE STATIC LINK E2E — the smoke compiles the C
+    # fixture, ar archives it, rho builds the program against the
+    # archive (the two-run merge: selection, placement at the
+    # writer's band seats, the prebound GOT + the PIE rebase
+    # stream), and the RUN answers through the archive's own code
+    # (stat_twice's intra-archive branch rides the relocation
+    # engine; getpid stays dyld-bound; ASLR on — the direct exec,
+    # no lldb slide-zero luck)
+    cap 30 clang -arch arm64 -c tests/ir/native130_stat.c -o "$TMP/stat130.o" \
+        || fail "the static-link witness compile"
+    rm -f "$TMP/libstat130.a"
+    cap 30 ar rcs "$TMP/libstat130.a" "$TMP/stat130.o" \
+        || fail "the static-link witness archive"
+    cp tests/ir/native130.rho "$TMP/n130.rho"
+    cap 120 ./build/rho-self build "$TMP/n130.rho" --target=native-mac-arm64 \
+        --static="$TMP/libstat130.a" >"$TMP/n130.log" 2>&1 \
+        || fail "the static-link build: $(tail -1 "$TMP/n130.log")"
+    [ -s "$TMP/n130.mac-arm64" ] || fail "no static-link artifact"
+    chmod +x "$TMP/n130.mac-arm64"
+    nout=$(cap 20 "$TMP/n130.mac-arm64" 2>/dev/null)
+    nrc=$(cap 20 "$TMP/n130.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$nrc" = 0 ] || fail "the static-link exec: expected rc=0, got '$nrc'"
+    printf '%s\n' "$nout" | grep -q '^static ok$' \
+        || fail "the static-link stdout: ($nout)"
+    # the refusal rows: a second --static refuses by name (one
+    # container this cut), a --static build without extern "C"
+    # rows refuses whole
+    cap 120 ./build/rho-self build "$TMP/n130.rho" --target=native-mac-arm64 \
+        --static="$TMP/libstat130.a" --static="$TMP/libstat130.a" \
+        >"$TMP/n130b.log" 2>&1 \
+        && fail "the second --static row should refuse"
+    grep -q "one --static row rides this cut" "$TMP/n130b.log" \
+        || fail "the second-row refusal: $(tail -1 "$TMP/n130b.log")"
+    cp tests/ir/native115.rho "$TMP/n115s.rho" 2>/dev/null || true
+    printf 'fn main() -> i32 { return 0; }\n' > "$TMP/plain.rho"
+    cap 120 ./build/rho-self build "$TMP/plain.rho" --target=native-mac-arm64 \
+        --static="$TMP/libstat130.a" >"$TMP/plain.log" 2>&1 \
+        && fail "an extern-free --static build should refuse"
+    grep -q 'a --static build needs extern' "$TMP/plain.log" \
+        || fail "the extern-free refusal: $(tail -1 "$TMP/plain.log")"
+    say "leg 4 ok: the static link answers E2E (archive code + dyld binds + the PIE rebase, ASLR live)"
