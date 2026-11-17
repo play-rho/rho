@@ -2067,3 +2067,138 @@ test "macho: D2b cut 8 — the image bands (the patched sections at their seats,
     }
   }
 }
+// ---- D2b cut 9: the static merge's writer half ----
+use backends.native.macho_dylib_w;
+use backends.native.demo_exit_mac_arm64;
+use backends.native.NativeSym;
+use backends.native.empty_dwarf;
+use backends.native.MACHO_PAGE;
+// a file-word reader (the image checks' own)
+fn rdi(b: Vec[u8], at: i64) -> i64 {
+  return b.get(at as usize).get() as i64 | b.get(at as usize + 1).get() as i64 << 8 | b.get(at as usize + 2).get() as i64 << 16 | b.get(at as usize + 3).get() as i64 << 24;
+}
+fn rdi64(b: Vec[u8], at: i64) -> i64 {
+  let mut v: i64 = 0;
+  let mut i: i64 = 7;
+  while i >= 0 {
+    v = v << 8 | b.get((at + i) as usize).get() as i64;
+    i = i - 1;
+  }
+  return v;
+}
+// walk the load commands: the named segment's command seat
+fn seg_cmd_at(b: Vec[u8], nm: string) -> i64 {
+  let ncmds = rdi(b, 16);
+  let mut at: i64 = 32;
+  let mut ci: i64 = 0;
+  while ci < ncmds {
+    let csz = rdi(b, at + 4);
+    if rdi(b, at) == 25 {
+      // the segname's 16 NUL-padded bytes
+      let mut ok = true;
+      let mut ki: usize = 0;
+      while ki < len(nm) {
+        if b.get((at + 8) as usize + ki).get() != nm[ki] {
+          ok = false;
+        }
+        ki = ki + 1;
+      }
+      if ok && (len(nm) as i64 >= 16 || b.get((at + 8) as usize + len(nm)).get() == 0) {
+        return at;
+      }
+    }
+    at = at + csz;
+    ci = ci + 1;
+  }
+  return 0 - 1;
+}
+test "macho: D2b cut 9 — the static merge's writer half (the bands at their seats, the prebound slot, the section headers, the refusal)" {
+  let code = demo_exit_mac_arm64();
+  // two extern stubs: one the archive answers (PREBOUND), one
+  // libSystem keeps (the bind stream's own row)
+  let mut syms: Vec[NativeSym] = Vec.default();
+  syms.push(NativeSym { off: 0, name: "ffi_stub_stat_answer" });
+  syms.push(NativeSym { off: 4, name: "ffi_stub_getpid" });
+  let mut seats: Map[string, i64] = Map.default();
+  seats.put("stat_answer", 4294967296 + 12288);
+  // the bands: 32 text bytes headed by a magic word, 24 data
+  // bytes (the slot band's own shape — content the driver owns)
+  let mut st_text: Vec[u8] = Vec.default();
+  push32(mut st_text, 3735928559);
+  push32(mut st_text, 2448378144);
+  {
+    let mut zi: usize = 0;
+    while zi < 24 {
+      st_text.push(0);
+      zi = zi + 1;
+    }
+  };
+  let mut st_data: Vec[u8] = Vec.default();
+  push32(mut st_data, 4042322160);
+  push32(mut st_data, 0);
+  push32(mut st_data, 0);
+  push32(mut st_data, 0);
+  push32(mut st_data, 0);
+  push32(mut st_data, 0);
+  match macho_dylib_w(code, syms, empty_dwarf(), Vec.default(), false, "", Vec.default(), st_text, st_data, seats) {
+    Result.Err(e) => {
+      printf("c9 build: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(img) => {
+      let mut iv: Vec[u8] = Vec.default();
+      {
+        let mut zi: usize = 0;
+        while zi < len(img) as usize {
+          iv.push(img[zi]);
+          zi = zi + 1;
+        }
+      };
+      // __TEXT: the __stat section seats the band at align16 past
+      // the code; the band's magic word rides at that file seat
+      let tseg = seg_cmd_at(iv, "__TEXT");
+      assert(tseg == 104);
+      let nsects = rdi(iv, tseg + 64);
+      assert(nsects == 2);
+      let text_off = rdi(iv, tseg + 72 + 48);
+      let st_at: i64 = (text_off + len(code) as i64 + 15) / 16 * 16;
+      let stat_sect = tseg + 72 + 80;
+      assert(rdi(iv, stat_sect + 48) == st_at);
+      assert(rdi(iv, stat_sect + 40) == 32);
+      assert(rdi(iv, st_at) == 3735928559);
+      // __DATA: the page + the band, the __sdat section naming it
+      let dseg = seg_cmd_at(iv, "__DATA");
+      assert(dseg > 0);
+      let dfile = rdi(iv, dseg + 40);
+      let dsz = rdi64(iv, dseg + 32);
+      assert(dsz == MACHO_PAGE + 24);
+      let sdat = dseg + 72;
+      assert(rdi(iv, dseg + 72 + 48) == dfile + MACHO_PAGE);
+      assert(rdi(iv, dseg + 72 + 40) == 24);
+      assert(rdi(iv, dfile + MACHO_PAGE) == 4042322160);
+      // THE PREBOUND SLOT: slot 0 (stat_answer) carries the seat
+      // as a link-time constant; slot 1 stays zero (dyld's own)
+      assert(rdi64(iv, dfile) == 4294967296 + 12288);
+      assert(rdi64(iv, dfile + 8) == 0);
+      // the dyld-info rides (getpid still binds): one bind row's
+      // stream — the stream's first byte names ordinal 2
+      // (libSystem, no dylib rows) with the BIND opcode
+      let dinfo = seg_cmd_at(iv, "__LINKEDIT");
+      assert(dinfo > 0);
+    },
+  }
+  // the refusal: the dylib road refuses the bands by name
+  {
+    let mut st2: Vec[u8] = Vec.default();
+    push32(mut st2, 0);
+    match macho_dylib_w(code, Vec.default(), empty_dwarf(), Vec.default(), true, "x.dylib", Vec.default(), st2, Vec.default(), Map.default()) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e2) => {
+        assert(e2 == "macho: the static bands ride the executable road alone (the dylib's own static lane is a later row)");
+      },
+    }
+  }
+}

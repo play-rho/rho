@@ -492,6 +492,35 @@ hold.
       link seat — the Mach-O writer consuming the bands into a
       final executable, the CLI surface, the smoke's live leg —
       then the linux rows.]
+      [D2b CUT 9A LANDED (2026-11-18, session 169) — THE STATIC
+      MERGE'S WRITER HALF: macho_dylib_w grows the prebound
+      parameters (st_text/st_data band bytes + st_seats, the
+      per-extern archive answers — every historical call site
+      passes empties, the byte-identity law re-pinned by all
+      three macho batteries whole). THE PREBOUND SEAT LAW: an
+      extern the archive answers NEVER enters the bind stream —
+      its GOT slot carries the answer as a link-time constant
+      written into the page at emit; the bind rows ride for the
+      rest at their TRUE slot offsets (the stream's uleb offsets
+      name slots by address). THE BAND SEATS: the text band
+      rides a third __TEXT section __stat at align16 past the
+      code (le_off clears it — the seat fixpoint threads the
+      band lengths); the data band rides the GOT page's tail as
+      __sdat, __DATA growing PAGE + align8(band); the __DATA
+      page exists for the band alone (no externs needed). FLIGHT
+      FIND: THE STUB-PAIR BOUNDS LAW — every stub's 12-byte seat
+      rides INSIDE the code (the isel's own contract); a
+      synthetic row past the end would patch into whatever rides
+      after (the band found it first — two battery fixtures
+      carried the benign-for-years off-12 shape, now refused by
+      name and healed). The exec-only seat: the dylib road
+      refuses the bands by name (its own static lane is a later
+      row). WITNESS: battery_macho_static's cut-9 test — the
+      parsed image (the section headers, the band bytes at their
+      seats, the prebound slot vs the dyld-bound zero, the
+      refusal). Self canary UNCHANGED. OPEN: cut 9b — the
+      driver's two-run law (place, size, re-place at the final
+      bases), the STATIC CLI rows, the live smoke leg.]
       [D2c CUT 1 LANDED (2026-11-14, session 161) — THE DYLIB
       ARTIFACT: rho fns compiled into a .dylib as C symbols —
       the --target=native-mac-dylib road (the exports ride the

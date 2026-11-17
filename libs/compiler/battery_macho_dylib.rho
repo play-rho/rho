@@ -11,6 +11,7 @@
 use backends.native.empty_dwarf;
 use backends.native.NativeSym;
 use std.collections.Vec;
+use std.collections.Map;
 use std.io;
 use backends.native.demo_exit_mac_arm64;
 use backends.native.MACHO_PAGE;
@@ -126,8 +127,8 @@ test "macho: D2b cut 3 — the --dylib rows: the export-trie reader and the per-
   dys.push(DylibRow { path: "build/zz_synth_dylib", exports: row_ex });
   let mut syms3: Vec[NativeSym] = Vec.default();
   syms3.push(NativeSym { off: 0, name: "ffi_stub_synth_add" });
-  syms3.push(NativeSym { off: 12, name: "ffi_stub_synth_miss" });
-  match macho_static_syms_wd(demo_exit_mac_arm64(), syms3, empty_dwarf(), dys) {
+  syms3.push(NativeSym { off: 4, name: "ffi_stub_synth_miss" });
+  match macho_static_syms_wd(demo_exit_mac_arm64(), syms3, empty_dwarf(), dys, Vec.default(), Vec.default(), Map.default()) {
     Result.Err(e3) => {
       printf("wd: {}\n", e3);
       assert(false);
@@ -442,7 +443,7 @@ test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partit
   let mut exps: Vec[string] = Vec.default();
   exps.push("rho_scale");
   exps.push("rho_add");
-  let img = match macho_dylib_w(demo_pad32(), syms, empty_dwarf(), Vec.default(), true, "libzz117.dylib", exps) {
+  let img = match macho_dylib_w(demo_pad32(), syms, empty_dwarf(), Vec.default(), true, "libzz117.dylib", exps, Vec.default(), Vec.default(), Map.default()) {
     Result.Err(e) => {
       printf("dylib_w: {}\n", e);
       assert(false);
@@ -571,7 +572,7 @@ test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partit
   let mut exps_r: Vec[string] = Vec.default();
   exps_r.push("rho_add");
   exps_r.push("rho_scale");
-  let img2 = match macho_dylib_w(demo_pad32(), syms, empty_dwarf(), Vec.default(), true, "libzz117.dylib", exps_r) {
+  let img2 = match macho_dylib_w(demo_pad32(), syms, empty_dwarf(), Vec.default(), true, "libzz117.dylib", exps_r, Vec.default(), Vec.default(), Map.default()) {
     Result.Err(e3) => {
       printf("dylib_w2: {}\n", e3);
       assert(false);
@@ -593,7 +594,7 @@ test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partit
   // and the extern-carrying module (the self-contained boundary)
   let mut bad1: Vec[string] = Vec.default();
   bad1.push("missing");
-  match macho_dylib_w(demo_exit_mac_arm64(), syms, empty_dwarf(), Vec.default(), true, "x.dylib", bad1) {
+  match macho_dylib_w(demo_exit_mac_arm64(), syms, empty_dwarf(), Vec.default(), true, "x.dylib", bad1, Vec.default(), Vec.default(), Map.default()) {
     Result.Err(e4) => {
       assert(text.contains(e4, "names no module fn"));
     },
@@ -607,7 +608,7 @@ test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partit
   syms_amb.push(NativeSym { off: 8, name: "a2.dup" });
   let mut bad2: Vec[string] = Vec.default();
   bad2.push("dup");
-  match macho_dylib_w(demo_exit_mac_arm64(), syms_amb, empty_dwarf(), Vec.default(), true, "x.dylib", bad2) {
+  match macho_dylib_w(demo_exit_mac_arm64(), syms_amb, empty_dwarf(), Vec.default(), true, "x.dylib", bad2, Vec.default(), Vec.default(), Map.default()) {
     Result.Err(e5) => {
       assert(text.contains(e5, "matches more than one"));
     },
@@ -625,7 +626,7 @@ test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partit
   syms_ext.push(NativeSym { off: 0, name: "ffi_stub_getpid" });
   let mut bad3: Vec[string] = Vec.default();
   bad3.push("getpid");
-  match macho_dylib_w(demo_exit_mac_arm64(), syms_ext, empty_dwarf(), Vec.default(), true, "x.dylib", bad3) {
+  match macho_dylib_w(demo_exit_mac_arm64(), syms_ext, empty_dwarf(), Vec.default(), true, "x.dylib", bad3, Vec.default(), Vec.default(), Map.default()) {
     Result.Err(e6) => {
       assert(text.contains(e6, "names no module fn"));
     },
@@ -636,7 +637,7 @@ test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partit
   }
   // the executable road is unchanged beside the new artifact:
   // the same syms (extern-free) still build a type-2 image
-  match macho_static_syms_wd(demo_exit_mac_arm64(), syms, empty_dwarf(), Vec.default()) {
+  match macho_static_syms_wd(demo_exit_mac_arm64(), syms, empty_dwarf(), Vec.default(), Vec.default(), Vec.default(), Map.default()) {
     Result.Err(e7) => {
       printf("wd2: {}\n", e7);
       assert(false);
@@ -666,7 +667,7 @@ test "macho: D2c cut 2 — the runtime init seat (__init_offsets, the __DATA cel
   let mut exps: Vec[string] = Vec.default();
   exps.push("rho_one");
   exps.push("rho_two");
-  let img = match macho_dylib_w(demo_pad32(), syms, empty_dwarf(), Vec.default(), true, "libzz118.dylib", exps) {
+  let img = match macho_dylib_w(demo_pad32(), syms, empty_dwarf(), Vec.default(), true, "libzz118.dylib", exps, Vec.default(), Vec.default(), Map.default()) {
     Result.Err(e) => {
       printf("dylib_w118: {}\n", e);
       assert(false);
@@ -759,7 +760,7 @@ test "macho: D2c cut 2 — the runtime init seat (__init_offsets, the __DATA cel
   no_cell.push(NativeSym { off: 8, name: "dylib_thunk_rho_one" });
   let mut e1x: Vec[string] = Vec.default();
   e1x.push("rho_one");
-  match macho_dylib_w(demo_exit_mac_arm64(), no_cell, empty_dwarf(), Vec.default(), true, "x.dylib", e1x) {
+  match macho_dylib_w(demo_exit_mac_arm64(), no_cell, empty_dwarf(), Vec.default(), true, "x.dylib", e1x, Vec.default(), Vec.default(), Map.default()) {
     Result.Err(r1) => {
       assert(text.contains(r1, "needs the init head's cell seat"));
     },
@@ -776,7 +777,7 @@ test "macho: D2c cut 2 — the runtime init seat (__init_offsets, the __DATA cel
   let mut e2x: Vec[string] = Vec.default();
   e2x.push("rho_one");
   e2x.push("rho_two");
-  match macho_dylib_w(demo_exit_mac_arm64(), one_thunk, empty_dwarf(), Vec.default(), true, "x.dylib", e2x) {
+  match macho_dylib_w(demo_exit_mac_arm64(), one_thunk, empty_dwarf(), Vec.default(), true, "x.dylib", e2x, Vec.default(), Vec.default(), Map.default()) {
     Result.Err(r2) => {
       assert(text.contains(r2, "thunk rows must pair"));
     },
@@ -803,7 +804,7 @@ test "macho: D2c cut 4 — externs inside the dylib (one dyld-info, the shared p
   syms.push(NativeSym { off: 16, name: "ffi_stub_getpid" });
   let mut exps: Vec[string] = Vec.default();
   exps.push("rho_one");
-  let img = match macho_dylib_w(demo_pad32(), syms, empty_dwarf(), Vec.default(), true, "libzz119.dylib", exps) {
+  let img = match macho_dylib_w(demo_pad32(), syms, empty_dwarf(), Vec.default(), true, "libzz119.dylib", exps, Vec.default(), Vec.default(), Map.default()) {
     Result.Err(e) => {
       printf("dylib_w119: {}\n", e);
       assert(false);

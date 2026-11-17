@@ -1604,7 +1604,7 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                       // cut 4: the resolved --dylib rows ride the
                       // writer beside the exports (one command,
                       // one page)
-                      match macho_dylib_w(code1, syms2, empty_dwarf(), dyl_rows, true, install_name, dylib_exports) {
+                      match macho_dylib_w(code1, syms2, empty_dwarf(), dyl_rows, true, install_name, dylib_exports, Vec.default(), Vec.default(), Map.default()) {
                         Result.Err(edl2) => {
                           // the writer's errors already carry
                           // their own "macho: " seat — no doubled
@@ -1738,7 +1738,7 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                           macho_static_syms_d(stub, syms2, dfns2)
                         } else {
                           if dyl_rows.len() > 0 {
-                            macho_static_syms_wd(stub, syms2, empty_dwarf(), dyl_rows)
+                            macho_static_syms_wd(stub, syms2, empty_dwarf(), dyl_rows, Vec.default(), Vec.default(), Map.default())
                           } else {
                             macho_static_syms(stub, syms2)
                           }
