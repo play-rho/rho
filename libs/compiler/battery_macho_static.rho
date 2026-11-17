@@ -2116,6 +2116,76 @@ test "macho: D2b cut 8 — the image bands (the patched sections at their seats,
         }
       },
     }
+  };
+  // THE ZEROFILL LAW: an S_ZEROFILL section (flags & 0xff == 1)
+  // seats its span but rides NO file content — the band region
+  // stays zero, the slice never reads the member's bytes (the
+  // claim-past row above proves the REGULAR read; this row pins
+  // the no-read itself: a zerofill with an ABSURD offset still
+  // builds, its bytes zero)
+  {
+    let mut f5: Vec[u8] = Vec.default();
+    ar_magic(mut f5);
+    let mut b5: Vec[u8] = synth_obj_b();
+    // __data (section 1) becomes S_ZEROFILL with a file offset
+    // (9999) far past the member — a content read would refuse
+    b5.set(248, 1);
+    b5.set(232, 15);
+    b5.set(233, 39);
+    let bh5 = ar_long_member(mut f5, "synth_long.o", 20, b5);
+    {
+      let mut n5: Vec[string] = Vec.default();
+      n5.push("_synth_stat_add");
+      let mut o5: Vec[i64] = Vec.default();
+      o5.push(bh5);
+      ar_long_member(mut f5, "__.SYMDEF SORTED", 20, sd_build(n5, o5));
+    };
+    let s5 = str_from_bytes(f5.items(), f5.len() as i32);
+    let ar5 = match archive_read(s5) {
+      Result.Err(ei3) => {
+        printf("c8 zf archive: {}\n", ei3);
+        assert(false);
+        return;
+      },
+      Result.Ok(x5) => {
+        x5
+      },
+    };
+    let mut r5: Vec[string] = Vec.default();
+    r5.push("_synth_stat_add");
+    let mut p5: Vec[string] = Vec.default();
+    p5.push("_synth_ext");
+    match select_and_place(s5, ar5, r5, p5, 65536, 131072) {
+      Result.Err(ej3) => {
+        printf("c8 zf place: {}\n", ej3);
+        assert(false);
+        return;
+      },
+      Result.Ok(lay5) => {
+        match plan_got(lay5) {
+          Result.Err(ek3) => {
+            printf("c8 zf plan: {}\n", ek3);
+            assert(false);
+            return;
+          },
+          Result.Ok(gp5) => {
+            match build_bands(s5, ar5, lay5, gp5, Map.default()) {
+              Result.Err(el3) => {
+                printf("c8 zf bands: {}\n", el3);
+                assert(false);
+                return;
+              },
+              Result.Ok(b5b) => {
+                // the span seats (16 bytes) but rides zero
+                assert(b5b.data.len() == 16);
+                assert(wrd(b5b.data, 0) == 0);
+                assert(wrd(b5b.data, 12) == 0);
+              },
+            }
+          },
+        }
+      },
+    }
   }
 }
 // ---- D2b cut 9: the static merge's writer half ----
@@ -2239,6 +2309,71 @@ test "macho: D2b cut 9 — the static merge's writer half (the bands at their se
       assert(dinfo > 0);
     },
   }
+  // THE REBASE STREAM: the prebound cells (the extern slots the
+  // seats answered + the band's own rebase offsets) ride
+  // LC_DYLD_INFO_ONLY before the bind blob — one pointer-type
+  // set, segment 2, per cell: SET_SEG+uleb(off), DO(0x50|1) —
+  // ld's own encoding, the IMM form
+  {
+    let mut reb: Vec[i64] = Vec.default();
+    reb.push(MACHO_PAGE + 8);
+    let mut syms3: Vec[NativeSym] = Vec.default();
+    syms3.push(NativeSym { off: 0, name: "ffi_stub_stat_answer" });
+    syms3.push(NativeSym { off: 4, name: "ffi_stub_getpid" });
+    let mut seats3: Map[string, i64] = Map.default();
+    seats3.put("stat_answer", 4294967296 + 12288);
+    match macho_dylib_w(code, syms3, empty_dwarf(), Vec.default(), false, "", Vec.default(), StaticBands { text: Vec.default(), data: Vec.default(), seats: seats3, rebase: reb }) {
+      Result.Err(e3) => {
+        printf("c9 rebase build: {}\n", e3);
+        assert(false);
+        return;
+      },
+      Result.Ok(img3) => {
+        let mut iv3: Vec[u8] = Vec.default();
+        {
+          let mut zi: usize = 0;
+          while zi < len(img3) as usize {
+            iv3.push(img3[zi]);
+            zi = zi + 1;
+          }
+        };
+        // find LC_DYLD_INFO_ONLY and read the rebase pair
+        let ncmds3 = rdi(iv3, 16);
+        let mut at3: i64 = 32;
+        let mut ci3: i64 = 0;
+        let mut r_off: i64 = 0 - 1;
+        let mut r_sz: i64 = 0;
+        let mut b_off: i64 = 0 - 1;
+        while ci3 < ncmds3 {
+          let csz3 = rdi(iv3, at3 + 4);
+          if rdi(iv3, at3) == 2147483682 {
+            r_off = rdi(iv3, at3 + 8);
+            r_sz = rdi(iv3, at3 + 12);
+            b_off = rdi(iv3, at3 + 16);
+          }
+          at3 = at3 + csz3;
+          ci3 = ci3 + 1;
+        }
+        assert(r_off > 0);
+        // two cells: 1 set-type + (1 seg + uleb(off) + 1 do) x 2
+        // + done — the second off (16384+8 = 16392) needs THREE
+        // uleb bytes (128 rides two itself): 1 + 3 + 5 + 1 = 10
+        assert(r_sz == 10);
+        assert(b_off == r_off + r_sz);
+        // the stream bytes: 11 22 00 51 22 <uleb 0x4008> 51 00
+        assert(iv3.get(r_off as usize).get() == 17);
+        assert(iv3.get(r_off as usize + 1).get() == 34);
+        assert(iv3.get(r_off as usize + 2).get() == 0);
+        assert(iv3.get(r_off as usize + 3).get() == 81);
+        assert(iv3.get(r_off as usize + 4).get() == 34);
+        assert(iv3.get(r_off as usize + 5).get() == 136);
+        assert(iv3.get(r_off as usize + 6).get() == 128);
+        assert(iv3.get(r_off as usize + 7).get() == 1);
+        assert(iv3.get(r_off as usize + 8).get() == 81);
+        assert(iv3.get(r_off as usize + 9).get() == 0);
+      },
+    }
+  };
   // the refusal: the dylib road refuses the bands by name
   {
     let mut st2: Vec[u8] = Vec.default();
@@ -2251,5 +2386,173 @@ test "macho: D2b cut 9 — the static merge's writer half (the bands at their se
         assert(e2 == "macho: the static bands ride the executable road alone (the dylib's own static lane is a later row)");
       },
     }
+  }
+}
+// ---- D2b cut 9b: the in-battery merge E2E ----
+use driver.build_native_mac_st;
+// the archive fixture for the driver's merge: one member
+// defining BOTH externs (no relocations — the build needs the
+// SEATS, the run is the smoke's own leg). 32 hdr + 152 segment
+// + 24 symtab = 208; content 16 at 208; four nlist rows at 224;
+// names at 288
+fn synth_obj_stat() -> Vec[u8] {
+  let mut o: Vec[u8] = Vec.default();
+  push32(mut o, 4277009103);
+  push32(mut o, 16777228);
+  push32(mut o, 0);
+  push32(mut o, 1);
+  push32(mut o, 2);
+  push32(mut o, 176);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 25);
+  push32(mut o, 152);
+  name16(mut o, "");
+  push64(mut o, 0);
+  push64(mut o, 16);
+  push64(mut o, 208);
+  push64(mut o, 16);
+  push32(mut o, 7);
+  push32(mut o, 7);
+  push32(mut o, 1);
+  push32(mut o, 0);
+  name16(mut o, "__text");
+  name16(mut o, "__TEXT");
+  push64(mut o, 0);
+  push64(mut o, 16);
+  push32(mut o, 208);
+  push32(mut o, 2);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 2147483648);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 2);
+  push32(mut o, 24);
+  push32(mut o, 224);
+  push32(mut o, 4);
+  push32(mut o, 288);
+  push32(mut o, 26);
+  {
+    let mut zi: usize = 0;
+    while zi < 16 {
+      o.push(0);
+      zi = zi + 1;
+    }
+  };
+  let mut si: usize = 0;
+  while si < 4 {
+    push32(mut o, 0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    push64(mut o, 0);
+    si = si + 1;
+  }
+  // row 1 (_stat_add): strx 1, N_EXT|N_SECT, sect 1 (base 240)
+  o.set(240, 1);
+  o.set(244, 15);
+  o.set(245, 1);
+  // row 2 (_stat_twice): strx 11, 0x0f, sect 1, value 8 (256)
+  o.set(256, 11);
+  o.set(260, 15);
+  o.set(261, 1);
+  o.set(264, 8);
+  // row 3 (_l): strx 23, local N_SECT, sect 1 (272)
+  o.set(272, 23);
+  o.set(276, 14);
+  o.set(277, 1);
+  o.push(0);
+  push_nt(mut o, "_stat_add");
+  push_nt(mut o, "_stat_twice");
+  push_nt(mut o, "_l");
+  return o;
+}
+test "macho: D2b cut 9b — the driver's merge in-battery (the synthetic archive answers the externs, the prebound slots ride, the rebase names them)" {
+  // the synthetic archive: one member, truthful rows
+  let mut f: Vec[u8] = Vec.default();
+  ar_magic(mut f);
+  let mut obj: Vec[u8] = synth_obj_stat();
+  let oh = ar_short_member(mut f, "statb.o", obj);
+  {
+    let mut nms: Vec[string] = Vec.default();
+    nms.push("_stat_add");
+    nms.push("_stat_twice");
+    let mut offs: Vec[i64] = Vec.default();
+    offs.push(oh);
+    offs.push(oh);
+    ar_long_member(mut f, "__.SYMDEF SORTED", 20, sd_build(nms, offs));
+  };
+  let arc_bytes = str_from_bytes(f.items(), f.len() as i32);
+  match io.write_file("build/zz_bstat.a", arc_bytes) {
+    Result.Err(e) => {
+      printf("c9b archive write: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let mut statics: Vec[string] = Vec.default();
+  statics.push("build/zz_bstat.a");
+  match build_native_mac_st("tests/ir/native130.rho", Vec.default(), statics) {
+    Result.Err(e2) => {
+      printf("c9b build: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(img) => {
+      let mut iv: Vec[u8] = Vec.default();
+      {
+        let mut zi: usize = 0;
+        while zi < len(img) as usize {
+          iv.push(img[zi]);
+          zi = zi + 1;
+        }
+      };
+      // the __stat band rides beside the rho code
+      let tseg = seg_cmd_at(iv, "__TEXT");
+      assert(tseg > 0);
+      let nsects = rdi(iv, tseg + 64);
+      assert(nsects == 2);
+      // the prebound extern slots: stat_add and stat_twice carry
+      // the archive's answers (the band's own seats), getpid
+      // stays zero for dyld
+      let dseg = seg_cmd_at(iv, "__DATA");
+      assert(dseg > 0);
+      let dfile = rdi(iv, dseg + 40);
+      let s0 = rdi64(iv, dfile);
+      let s1 = rdi64(iv, dfile + 8);
+      let s2 = rdi64(iv, dfile + 16);
+      assert(s0 >= 4294967296);
+      assert(s1 == s0 + 8);
+      assert(s2 == 0);
+      // the rebase stream names BOTH prebound cells
+      let ncmds = rdi(iv, 16);
+      let mut at: i64 = 32;
+      let mut ci: i64 = 0;
+      let mut r_off: i64 = 0 - 1;
+      let mut r_sz: i64 = 0;
+      while ci < ncmds {
+        let csz = rdi(iv, at + 4);
+        if rdi(iv, at) == 2147483682 {
+          r_off = rdi(iv, at + 8);
+          r_sz = rdi(iv, at + 12);
+        }
+        at = at + csz;
+        ci = ci + 1;
+      }
+      assert(r_off > 0);
+      // two cells at offsets 0 and 8: 1 + 3 + 3 + 1 = 8 bytes
+      assert(r_sz == 8);
+      assert(iv.get(r_off as usize).get() == 17);
+      assert(iv.get(r_off as usize + 1).get() == 34);
+      assert(iv.get(r_off as usize + 3).get() == 81);
+      assert(iv.get(r_off as usize + 4).get() == 34);
+      assert(iv.get(r_off as usize + 5).get() == 8);
+      assert(iv.get(r_off as usize + 6).get() == 81);
+      assert(iv.get(r_off as usize + 7).get() == 0);
+    },
   }
 }
