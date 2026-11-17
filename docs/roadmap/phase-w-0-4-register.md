@@ -436,6 +436,35 @@ hold.
       patched BRANCH26 golden), eight named refusals. Self
       canary UNCHANGED (additive). OPEN in D2b: the prebound
       GOT + the driver's own link seat — then the linux rows.]
+      [D2b CUT 7 LANDED (2026-11-18, session 169) — THE
+      PREBOUND GOT, cut four of the static lane: a static link
+      owns its own address-of band (backends/native — link.rho's
+      plan_got + reloc.rho's seated families, pure additive).
+      PROBE-PINNED against the host clang (-fPIC, arm64): rtype
+      5 = GOT_LOAD_PAGE21 (pcrel, the adrp), rtype 6 =
+      GOT_LOAD_PAGEOFF12 (the ldr) — the extern-data pair
+      90000008/f9400108 on x8. THE PLAN: one 8-byte slot per
+      DISTINCT extern the members' GOT rows reference,
+      first-REFERENCE order, the band 8-aligned after the data
+      cursor (LinkLayout grew text_end/data_end — the layout's
+      own cursors, no-pull keeps the bases); a branch-only
+      extern owes no slot. THE LAW: a GOT row patches toward the
+      SLOT's address, never the symbol's — the slot's CONTENT
+      (the symbol's final seat, an absolute 8-byte write) is the
+      image writer's own row; apply_relocs gained the parallel
+      per-nlist `got` vec (-1/absent = no slot → refusal by
+      name), and the adrp-toward-slot rides the same ±4GB range
+      law. plan_got's bounds row guards the pub API against
+      hand-built layouts (the archive path cannot reach it — the
+      cut-4 reader validates the extern symnum at parse; the
+      battery pins it with a hand-built LinkLayout). WITNESS:
+      battery_macho_static's cut-7 test — the two-pair GOT
+      fixture (a second extern's slot at lo12 8 pins the ldr's
+      64-bit scaling: f9400508), the slot map's order, the
+      tool-computed goldens, two refusals. Self canary UNCHANGED
+      (additive). OPEN in D2b: the driver's own link seat (the
+      image writer that consumes layout + plan + patches) —
+      then the linux rows.]
       [D2c CUT 1 LANDED (2026-11-14, session 161) — THE DYLIB
       ARTIFACT: rho fns compiled into a .dylib as C symbols —
       the --target=native-mac-dylib road (the exports ride the

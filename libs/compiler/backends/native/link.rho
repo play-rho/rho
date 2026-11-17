@@ -24,6 +24,7 @@ use archive.symdef_rows;
 use archive.MachoObj;
 use archive.ObjSection;
 use archive.macho_obj_read;
+use reloc.LinkSym;
 // one PULLED member with its parsed object (the parse rides the
 // pull, never up front — unselected members cost nothing)
 pub struct SelMember {
@@ -50,6 +51,10 @@ pub struct LinkLayout {
   // per member, resolve_syms' own sect_bases shape: index 0
   // unused (0), i maps n_sect i to the section's final address
   pub sect_bases: Vec[Vec[i64]],
+  // the segment cursors' final values — plan_got's own seat
+  // (the band rides after the data)
+  pub text_end: i64,
+  pub data_end: i64,
 }
 // THE ALIGNMENT LAW: a section's align field is the exponent —
 // the seat rounds the segment's running cursor up to 2^align
@@ -117,7 +122,7 @@ pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Ve
     work.push(roots.get(wi).get());
     wi = wi + 1;
   }
-  let mut layout = LinkLayout { members: Vec.default(), placed: Vec.default(), sect_bases: Vec.default() };
+  let mut layout = LinkLayout { members: Vec.default(), placed: Vec.default(), sect_bases: Vec.default(), text_end: text_base, data_end: data_base };
   wi = 0;
   while wi < work.len() {
     let nm = work.get(wi).get();
@@ -221,6 +226,8 @@ pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Ve
     layout.sect_bases.push(bases);
     mi2 = mi2 + 1;
   }
+  layout.text_end = tcur;
+  layout.data_end = dcur;
   return Result.Ok(layout);
 }
 // the link's global answer: every pulled member's defined extern
@@ -244,4 +251,56 @@ pub fn placed_syms(layout: LinkLayout) -> Map[string, i64] {
     mi = mi + 1;
   }
   return out;
+}
+// THE PREBOUND GOT: a static link owns its own address-of band —
+// one 8-byte slot per DISTINCT extern the members reference
+// through the GOT_LOAD family (probe-pinned: rtype 5 = PAGE21 to
+// the slot, rtype 6 = PAGEOFF12 from it; adrp+ldr on x8, the
+// -fPIC extern-data pair). The slot's ADDRESS is the patch
+// target; the slot's CONTENT — the symbol's final seat, an
+// absolute 8-byte write — is the image writer's own row
+pub struct GotPlan {
+  // first-REFERENCE order (the members' reloc rows in walk
+  // order), one row per distinct extern: name + the SLOT's own
+  // address
+  pub slots: Vec[LinkSym],
+  // the band's first seat (8-aligned, after the data cursor)
+  pub base: i64,
+  pub size: i64,
+}
+// plan the band: the layout's own data_end seats it, the walk
+// collects the distinct extern names the GOT rows name — a
+// branch-only extern owes no slot, and a GOT row past its
+// member's symbol table refuses here (the plan is where the
+// name is read)
+pub fn plan_got(layout: LinkLayout) -> Result[GotPlan, string] {
+  let base = align_up(layout.data_end, 3);
+  let mut slots: Vec[LinkSym] = Vec.default();
+  let mut seen: Map[string, bool] = Map.default();
+  let mut mi: usize = 0;
+  while mi < layout.members.len() {
+    let obj = layout.members.get(mi).get().obj;
+    let mut qi: usize = 0;
+    while qi < obj.relocs.len() {
+      let rows = obj.relocs.get(qi).get();
+      let mut rj: usize = 0;
+      while rj < rows.len() {
+        let r = rows.get(rj).get();
+        if r.rtype == 5 || r.rtype == 6 {
+          if r.symnum < 0 || r.symnum >= obj.syms.len() as i64 {
+            return Result.Err("static: member " + layout.members.get(mi).get().name + " has a GOT row naming symbol " + format("{}", r.symnum) + " past its table");
+          }
+          let nm = obj.syms.get(r.symnum as usize).get().name;
+          if !seen.has(nm) {
+            seen.put(nm, true);
+            slots.push(LinkSym { name: nm, addr: base + slots.len() as i64 * 8 });
+          }
+        }
+        rj = rj + 1;
+      }
+      qi = qi + 1;
+    }
+    mi = mi + 1;
+  }
+  return Result.Ok(GotPlan { slots, base, size: slots.len() as i64 * 8 });
 }

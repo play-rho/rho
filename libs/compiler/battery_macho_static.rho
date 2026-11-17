@@ -753,7 +753,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
   let mut ss: Vec[LinkSym] = Vec.default();
   ss.push(LinkSym { name: "_g", addr: 65536 });
   // CASE 1: the target on the section's own page (base 0x10000)
-  match apply_relocs(mut t, 65536, ss, rs) {
+  match apply_relocs(mut t, 65536, ss, rs, Vec.default()) {
     Result.Err(e) => {
       printf("apply near: {}\n", e);
       assert(false);
@@ -789,7 +789,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
   rs2.push(rrow(8, 0, false, 2, true, 4));
   rs2.push(rrow(12, 1, true, 2, true, 2));
   rs2.push(rrow(16, 1, true, 2, true, 2));
-  match apply_relocs(mut t2, 65536, ss2, rs2) {
+  match apply_relocs(mut t2, 65536, ss2, rs2, Vec.default()) {
     Result.Err(e2) => {
       printf("apply far: {}\n", e2);
       assert(false);
@@ -817,7 +817,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sf.push(LinkSym { name: "_g", addr: 2415919104 });
     let mut rf: Vec[ObjReloc] = Vec.default();
     rf.push(rrow(0, 0, true, 2, true, 3));
-    match apply_relocs(mut tf, 65536, sf, rf) {
+    match apply_relocs(mut tf, 65536, sf, rf, Vec.default()) {
       Result.Err(ef) => {
         printf("apply far fwd: {}\n", ef);
         assert(false);
@@ -833,7 +833,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sb2.push(LinkSym { name: "_g", addr: 65536 });
     let mut rb2: Vec[ObjReloc] = Vec.default();
     rb2.push(rrow(0, 0, true, 2, true, 3));
-    match apply_relocs(mut tb, 2415919104, sb2, rb2) {
+    match apply_relocs(mut tb, 2415919104, sb2, rb2, Vec.default()) {
       Result.Err(eb) => {
         printf("apply far bwd: {}\n", eb);
         assert(false);
@@ -855,7 +855,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
   };
   let mut rs3: Vec[ObjReloc] = Vec.default();
   rs3.push(rrow(0, 0, false, 3, true, 0));
-  match apply_relocs(mut d, 7340032, ss2, rs3) {
+  match apply_relocs(mut d, 7340032, ss2, rs3, Vec.default()) {
     Result.Err(e3) => {
       printf("apply unsigned: {}\n", e3);
       assert(false);
@@ -905,7 +905,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sz.push(LinkSym { name: "_u", addr: 0 - 1 });
     let mut rz: Vec[ObjReloc] = Vec.default();
     rz.push(rrow(0, 0, true, 2, true, 3));
-    match apply_relocs(mut tz, 65536, sz, rz) {
+    match apply_relocs(mut tz, 65536, sz, rz, Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -919,7 +919,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz2, 0);
     let mut rz2: Vec[ObjReloc] = Vec.default();
     rz2.push(rrow(0, 0, false, 2, true, 10));
-    match apply_relocs(mut tz2, 65536, ss, rz2) {
+    match apply_relocs(mut tz2, 65536, ss, rz2, Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -933,7 +933,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz3, 0);
     let mut rz3: Vec[ObjReloc] = Vec.default();
     rz3.push(rrow(0, 0, false, 3, true, 1));
-    match apply_relocs(mut tz3, 65536, ss, rz3) {
+    match apply_relocs(mut tz3, 65536, ss, rz3, Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -947,12 +947,12 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz4, 0);
     let mut rz4: Vec[ObjReloc] = Vec.default();
     rz4.push(rrow(0, 0, true, 2, true, 5));
-    match apply_relocs(mut tz4, 65536, ss, rz4) {
+    match apply_relocs(mut tz4, 65536, ss, rz4, Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
       Result.Err(e8) => {
-        assert(e8 == "static: relocation type 5 (GOT_LOAD) rides the prebound-GOT cut");
+        assert(e8 == "static: the GOT_LOAD for _g has no planned slot (plan_got seats the band)");
       },
     }
   };
@@ -961,7 +961,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz5, 0);
     let mut rz5: Vec[ObjReloc] = Vec.default();
     rz5.push(rrow(0, 1, false, 2, false, 4));
-    match apply_relocs(mut tz5, 65536, ss, rz5) {
+    match apply_relocs(mut tz5, 65536, ss, rz5, Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -975,7 +975,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz6, 0);
     let mut rz6: Vec[ObjReloc] = Vec.default();
     rz6.push(rrow(0, 9, true, 2, true, 2));
-    match apply_relocs(mut tz6, 65536, ss, rz6) {
+    match apply_relocs(mut tz6, 65536, ss, rz6, Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -994,7 +994,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     tz7.push(0);
     let mut rz7: Vec[ObjReloc] = Vec.default();
     rz7.push(rrow(6, 0, true, 2, true, 2));
-    match apply_relocs(mut tz7, 65536, ss, rz7) {
+    match apply_relocs(mut tz7, 65536, ss, rz7, Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -1009,7 +1009,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz8, 0);
     let mut rz8: Vec[ObjReloc] = Vec.default();
     rz8.push(rrow(1, 0, false, 3, true, 0));
-    match apply_relocs(mut tz8, 65536, ss, rz8) {
+    match apply_relocs(mut tz8, 65536, ss, rz8, Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -1031,7 +1031,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sb9.push(LinkSym { name: "_far", addr: 134283264 });
     let mut rb9: Vec[ObjReloc] = Vec.default();
     rb9.push(rrow(0, 0, true, 2, true, 2));
-    match apply_relocs(mut tb9, 65536, sb9, rb9) {
+    match apply_relocs(mut tb9, 65536, sb9, rb9, Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -1045,7 +1045,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sb10.push(LinkSym { name: "_near", addr: 65532 });
     let mut rb10: Vec[ObjReloc] = Vec.default();
     rb10.push(rrow(0, 0, true, 2, true, 2));
-    match apply_relocs(mut tb10, 134283264, sb10, rb10) {
+    match apply_relocs(mut tb10, 134283264, sb10, rb10, Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -1061,7 +1061,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sp.push(LinkSym { name: "_pfar", addr: 4295032832 });
     let mut rp: Vec[ObjReloc] = Vec.default();
     rp.push(rrow(0, 0, true, 2, true, 3));
-    match apply_relocs(mut tp, 65536, sp, rp) {
+    match apply_relocs(mut tp, 65536, sp, rp, Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -1198,7 +1198,7 @@ test "macho: D2b cut 6 — selection + placement (the pull law, the no-pull law,
       let sy = resolve_syms(lay.members.get(0).get().obj, lay.sect_bases.get(0).get(), undefs);
       assert(sy.get(1).get().addr == 65536);
       assert(sy.get(3).get().addr == 196608);
-      match apply_relocs(mut content, 65536, sy, lay.members.get(0).get().obj.relocs.get(0).get()) {
+      match apply_relocs(mut content, 65536, sy, lay.members.get(0).get().obj.relocs.get(0).get(), Vec.default()) {
         Result.Err(e3) => {
           printf("c6 e2e reloc: {}\n", e3);
           assert(false);
@@ -1537,6 +1537,249 @@ test "macho: D2b cut 6 — selection + placement (the pull law, the no-pull law,
       },
       Result.Err(ek) => {
         assert(ek == "static: the ranlib row for _synth_a_fn names member header 9999 which the container does not carry");
+      },
+    }
+  }
+}
+// ---- D2b cut 7: the prebound GOT ----
+use backends.native.plan_got;
+use backends.native.MachoObj;
+use backends.native.SelMember;
+use backends.native.LinkLayout;
+// the GOT fixture: one __text of TWO adrp+ldr pairs (the -fPIC
+// extern-data form the live probe pinned: 90000008 f9400108,
+// rtype 5 PAGE21 / 6 PAGEOFF12, both extern), five nlist rows
+// (a defined fn, a local, two undefined externs). Layout: 32 hdr
+// + 152 segment + 24 symtab = 208; content 16 at 208; the four
+// reloc rows at 224; five nlist rows at 256; names at 336
+fn synth_obj_g() -> Vec[u8] {
+  let mut o: Vec[u8] = Vec.default();
+  push32(mut o, 4277009103);
+  push32(mut o, 16777228);
+  push32(mut o, 0);
+  push32(mut o, 1);
+  push32(mut o, 2);
+  push32(mut o, 176);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 25);
+  push32(mut o, 152);
+  name16(mut o, "");
+  push64(mut o, 0);
+  push64(mut o, 16);
+  push64(mut o, 208);
+  push64(mut o, 16);
+  push32(mut o, 7);
+  push32(mut o, 7);
+  push32(mut o, 1);
+  push32(mut o, 0);
+  name16(mut o, "__text");
+  name16(mut o, "__TEXT");
+  push64(mut o, 0);
+  push64(mut o, 16);
+  push32(mut o, 208);
+  push32(mut o, 2);
+  push32(mut o, 224);
+  push32(mut o, 4);
+  push32(mut o, 2147483648);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 2);
+  push32(mut o, 24);
+  push32(mut o, 256);
+  push32(mut o, 5);
+  push32(mut o, 336);
+  push32(mut o, 29);
+  // the two pairs, pre-relocation (the probe's own words)
+  push32(mut o, 2415919112);
+  push32(mut o, 4181721352);
+  push32(mut o, 2415919112);
+  push32(mut o, 4181721352);
+  // the reloc rows: (0,5,s3) (4,6,s3) (8,5,s4) (12,6,s4)
+  push32(mut o, 0);
+  push32(mut o, 1560281091);
+  push32(mut o, 4);
+  push32(mut o, 1811939331);
+  push32(mut o, 8);
+  push32(mut o, 1560281092);
+  push32(mut o, 12);
+  push32(mut o, 1811939332);
+  // five nlist rows at 256..336, patched after
+  let mut si: usize = 0;
+  while si < 5 {
+    push32(mut o, 0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    push64(mut o, 0);
+    si = si + 1;
+  }
+  // row 1 (_g_fn): strx 1, N_EXT|N_SECT, sect 1 (row base 272)
+  o.set(272, 1);
+  o.set(276, 15);
+  o.set(277, 1);
+  // row 2 (_g_loc): strx 7, local N_SECT, sect 1, value 8 (288)
+  o.set(288, 7);
+  o.set(292, 14);
+  o.set(293, 1);
+  o.set(296, 8);
+  // row 3 (_g_ext): strx 14, N_EXT alone (304)
+  o.set(304, 14);
+  o.set(308, 1);
+  // row 4 (_g2_ext): strx 21, N_EXT alone (320)
+  o.set(320, 21);
+  o.set(324, 1);
+  // the name table at 336
+  o.push(0);
+  push_nt(mut o, "_g_fn");
+  push_nt(mut o, "_g_loc");
+  push_nt(mut o, "_g_ext");
+  push_nt(mut o, "_g2_ext");
+  return o;
+}
+test "macho: D2b cut 7 — the prebound GOT (plan_got's first-reference band, the slot-addressed patches, the refusals)" {
+  // the archive: one member G, its rows truthful
+  let mut f: Vec[u8] = Vec.default();
+  ar_magic(mut f);
+  let mut g: Vec[u8] = synth_obj_g();
+  let g_hdr = ar_short_member(mut f, "gotsynth.o", g);
+  {
+    let mut nms: Vec[string] = Vec.default();
+    nms.push("_g_fn");
+    let mut offs: Vec[i64] = Vec.default();
+    offs.push(g_hdr);
+    ar_long_member(mut f, "__.SYMDEF SORTED", 20, sd_build(nms, offs));
+  };
+  let s = str_from_bytes(f.items(), f.len() as i32);
+  let ar = match archive_read(s) {
+    Result.Err(e) => {
+      printf("c7 archive_read: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(x) => {
+      x
+    },
+  };
+  let mut roots: Vec[string] = Vec.default();
+  roots.push("_g_fn");
+  let mut prov: Vec[string] = Vec.default();
+  prov.push("_g_ext");
+  prov.push("_g2_ext");
+  match select_and_place(s, ar, roots, prov, 65536, 131072) {
+    Result.Err(e2) => {
+      printf("c7 place: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(lay) => {
+      assert(lay.members.len() == 1);
+      assert(lay.placed.get(0).get().addr == 65536);
+      assert(lay.text_end == 65552);
+      assert(lay.data_end == 131072);
+      // THE PLAN: the band seats after the data cursor, one slot
+      // per DISTINCT extern in first-REFERENCE order (the row
+      // walk — _g_ext rides row 0, _g2_ext row 2)
+      match plan_got(lay) {
+        Result.Err(e3) => {
+          printf("c7 plan: {}\n", e3);
+          assert(false);
+          return;
+        },
+        Result.Ok(gp) => {
+          assert(gp.base == 131072);
+          assert(gp.size == 16);
+          assert(gp.slots.len() == 2);
+          assert(gp.slots.get(0).get().name == "_g_ext");
+          assert(gp.slots.get(0).get().addr == 131072);
+          assert(gp.slots.get(1).get().name == "_g2_ext");
+          assert(gp.slots.get(1).get().addr == 131080);
+          // THE SLOT-ADDRESSED PATCHES: resolve (the externs'
+          // SYMBOL seats are the slot contents the writer owes),
+          // then patch with the got vec naming each row's slot
+          let mut undefs: Vec[i64] = Vec.default();
+          undefs.push(0);
+          undefs.push(0);
+          undefs.push(0);
+          undefs.push(196608);
+          undefs.push(200704);
+          let sy = resolve_syms(lay.members.get(0).get().obj, lay.sect_bases.get(0).get(), undefs);
+          assert(sy.get(3).get().addr == 196608);
+          assert(sy.get(4).get().addr == 200704);
+          let mut got: Vec[i64] = Vec.default();
+          got.push(0);
+          got.push(0);
+          got.push(0);
+          got.push(131072);
+          got.push(131080);
+          let mut content: Vec[u8] = Vec.default();
+          {
+            let mut zi: usize = 0;
+            while zi < 16 {
+              content.push(g.get(208 + zi).get());
+              zi = zi + 1;
+            }
+          };
+          match apply_relocs(mut content, 65536, sy, lay.members.get(0).get().obj.relocs.get(0).get(), got) {
+            Result.Err(e4) => {
+              printf("c7 apply: {}\n", e4);
+              assert(false);
+              return;
+            },
+            Result.Ok(_) => {
+              // the adrp pages toward the slot's page (imm 0x10),
+              // the first ldr keeps its zero imm12 (lo 0), the
+              // second ldr scales its lo 8 by the 64-bit width
+              assert(wrd(content, 0) == 2415919240);
+              assert(wrd(content, 4) == 4181721352);
+              assert(wrd(content, 8) == 2415919240);
+              assert(wrd(content, 12) == 4181722376);
+            },
+          }
+        },
+      }
+    },
+  }
+  // the refusals, each by name
+  // a GOT row whose member was never planned (the empty band):
+  // apply refuses with the symbol's own name
+  {
+    let mut tz: Vec[u8] = Vec.default();
+    push32(mut tz, 2415919104);
+    let mut sz: Vec[LinkSym] = Vec.default();
+    sz.push(LinkSym { name: "_g", addr: 65536 });
+    let mut rz: Vec[ObjReloc] = Vec.default();
+    rz.push(rrow(0, 0, true, 2, true, 6));
+    match apply_relocs(mut tz, 65536, sz, rz, Vec.default()) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e5) => {
+        assert(e5 == "static: the GOT_LOAD for _g has no planned slot (plan_got seats the band)");
+      },
+    }
+  };
+  // plan_got's own bounds row: the archive path cannot reach it
+  // (the reader validates the extern symnum at parse), but the
+  // pub API takes hand-built layouts too — a programmatic row
+  // naming symbol 9 past a five-row table refuses at the plan
+  {
+    let mut bad_rows: Vec[ObjReloc] = Vec.default();
+    bad_rows.push(rrow(0, 9, true, 2, true, 5));
+    let mut rvecs: Vec[Vec[ObjReloc]] = Vec.default();
+    rvecs.push(bad_rows);
+    let bad_obj = MachoObj { cputype: 16777228, sections: Vec.default(), syms: Vec.default(), relocs: rvecs };
+    let mut bad_m: Vec[SelMember] = Vec.default();
+    bad_m.push(SelMember { name: "hand.o", hdr_off: 0, obj: bad_obj });
+    let hand = LinkLayout { members: bad_m, placed: Vec.default(), sect_bases: Vec.default(), text_end: 0, data_end: 0 };
+    match plan_got(hand) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e8) => {
+        assert(e8 == "static: member hand.o has a GOT row naming symbol 9 past its table");
       },
     }
   }

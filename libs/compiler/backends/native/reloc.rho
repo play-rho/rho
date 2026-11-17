@@ -90,12 +90,16 @@ fn patch_unsigned(mut b: Vec[u8], at: i64, target: i64, length: i64) {
   }
 }
 // apply one section's relocation rows: `b` is the section's
-// content (a mutable copy), `base` its final vm address, and
-// `syms` the per-nlist resolved seats. The unsupported families
-// (SUBTRACTOR pairs, TLV, the authenticated arm64e seats) refuse
-// by name — the writer's engine cut seats the four families the
-// C fixtures carry
-pub fn apply_relocs(mut b: Vec[u8], base: i64, syms: Vec[LinkSym], relocs: Vec[ObjReloc]) -> Result[bool, string] {
+// content (a mutable copy), `base` its final vm address, `syms`
+// the per-nlist resolved seats, and `got` the per-nlist SLOT
+// seats — parallel to syms, shorter/-1 = no slot (THE PREBOUND
+// GOT LAW: a GOT_LOAD row patches toward the SLOT's address,
+// never the symbol's; the slot's own content — the symbol's
+// final seat — is the image writer's row). The unsupported
+// families (SUBTRACTOR pairs, TLV, the authenticated arm64e
+// seats) refuse by name — the engine seats the families the C
+// fixtures carry
+pub fn apply_relocs(mut b: Vec[u8], base: i64, syms: Vec[LinkSym], relocs: Vec[ObjReloc], got: Vec[i64]) -> Result[bool, string] {
   let mut ri: usize = 0;
   while ri < relocs.len() {
     let r = relocs.get(ri).get();
@@ -154,7 +158,28 @@ pub fn apply_relocs(mut b: Vec[u8], base: i64, syms: Vec[LinkSym], relocs: Vec[O
           if r.rtype == 0 {
             patch_unsigned(mut b, r.off, s.addr, r.length);
           } else {
-            return Result.Err("static: relocation type " + format("{}", r.rtype) + " (GOT_LOAD) rides the prebound-GOT cut");
+            // THE PREBOUND GOT LAW (probe-pinned: rtype 5 = PAGE21
+            // to the slot, 6 = PAGEOFF12 from it): the patch
+            // target is the SLOT's own address — the ldr pair the
+            // -fPIC extern-data form writes, the static lane's own
+            // prebound band standing in for dyld's
+            let slot: i64 = if r.symnum < got.len() as i64 {
+              got.get(r.symnum as usize).get()
+            } else {
+              0 - 1
+            };
+            if slot < 0 {
+              return Result.Err("static: the GOT_LOAD for " + s.name + " has no planned slot (plan_got seats the band)");
+            }
+            if r.rtype == 5 {
+              let dp = (slot & -4096) - (at & -4096) >> 12;
+              if dp < -1048576 || dp > 1048575 {
+                return Result.Err("static: the adrp at " + format("{}", at) + " spans " + format("{}", dp) + " pages past the ±4GB imm21 range");
+              }
+              patch_page21(mut b, r.off, at, slot);
+            } else {
+              patch_pageoff12(mut b, r.off, slot);
+            }
           }
         }
       }
