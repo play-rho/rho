@@ -4,6 +4,10 @@
 // merge in-battery (cut 9b + the repayment rows), the merge's
 // rebase cells (cut 10), and the container concat (cut 11). The
 // synthetic builders and parse helpers live in static_fixtures.rho
+use static_fixtures.push32;
+use static_fixtures.push64;
+use static_fixtures.push_nt;
+use static_fixtures.name16;
 use static_fixtures.ar_magic;
 use static_fixtures.ar_short_member;
 use static_fixtures.ar_long_member;
@@ -380,5 +384,166 @@ test "macho: D2b cut 11 — the container concat (the order law, the first-row a
     Result.Err(e6) => {
       assert(e6 == "macho: static: build/zz_bcat_c.a carries no __.SYMDEF table (each --static row must be indexed)");
     },
+  }
+}
+// CUT 10's tail-fit boundary fixture: one member, __text 8 +
+// a parameterized __data (the page-tail law's own rows — the
+// band that FITS the GOT page's tail exactly vs the one that
+// leaves it). Layout: commands [32, 288), content [288,
+// 296+n), two nlist rows at 296+n, the names after
+fn synth_obj_big(data_size: i64) -> Vec[u8] {
+  let mut o: Vec[u8] = Vec.default();
+  push32(mut o, 4277009103);
+  push32(mut o, 16777228);
+  push32(mut o, 0);
+  push32(mut o, 1);
+  push32(mut o, 2);
+  push32(mut o, 256);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 25);
+  push32(mut o, 232);
+  name16(mut o, "");
+  push64(mut o, 0);
+  push64(mut o, 8 + data_size);
+  push64(mut o, 288);
+  push64(mut o, 8 + data_size);
+  push32(mut o, 7);
+  push32(mut o, 7);
+  push32(mut o, 2);
+  push32(mut o, 0);
+  name16(mut o, "__text");
+  name16(mut o, "__TEXT");
+  push64(mut o, 0);
+  push64(mut o, 8);
+  push32(mut o, 288);
+  push32(mut o, 2);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 2147483648);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  name16(mut o, "__data");
+  name16(mut o, "__DATA");
+  push64(mut o, 8);
+  push64(mut o, data_size);
+  push32(mut o, 296);
+  push32(mut o, 3);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  // the symtab command
+  push32(mut o, 2);
+  push32(mut o, 24);
+  push32(mut o, 296 + data_size);
+  push32(mut o, 2);
+  push32(mut o, 328 + data_size);
+  push32(mut o, 11);
+  // __text: eight zero bytes
+  {
+    let mut zi: usize = 0;
+    while zi < 8 {
+      o.push(0);
+      zi = zi + 1;
+    }
+  };
+  // __data: the parameterized zero bytes
+  {
+    let mut zi2: i64 = 0;
+    while zi2 < data_size {
+      o.push(0);
+      zi2 = zi2 + 1;
+    }
+  };
+  // two nlist rows (row 1 = _stat_ptr, ext sect 1)
+  {
+    let mut si: usize = 0;
+    while si < 2 {
+      push32(mut o, 0);
+      o.push(0);
+      o.push(0);
+      o.push(0);
+      o.push(0);
+      push64(mut o, 0);
+      si = si + 1;
+    }
+  };
+  let r1: i64 = 296 + data_size + 16;
+  o.set(r1 as usize, 1);
+  o.set(r1 as usize + 4, 15);
+  o.set(r1 as usize + 5, 1);
+  o.push(0);
+  push_nt(mut o, "_stat_ptr");
+  return o;
+}
+test "macho: D2b cut 10 — the tail-fit boundary (the band that fills the GOT page's tail exactly rides; the one past it refuses)" {
+  // the fits twin: 32 bytes of slots + 16352 of band = the page
+  // exactly — the strict-> refusal keeps it legal
+  {
+    let mut fb: Vec[u8] = Vec.default();
+    ar_magic(mut fb);
+    let mut objb: Vec[u8] = synth_obj_big(16352);
+    let ob = ar_short_member(mut fb, "bigfit.o", objb);
+    {
+      let mut nb: Vec[string] = Vec.default();
+      nb.push("_stat_ptr");
+      let mut offb: Vec[i64] = Vec.default();
+      offb.push(ob);
+      ar_long_member(mut fb, "__.SYMDEF SORTED", 20, sd_build(nb, offb));
+    };
+    match io.write_file("build/zz_bfit.a", str_from_bytes(fb.items(), fb.len() as i32)) {
+      Result.Err(e) => {
+        printf("fit write: {}\n", e);
+        assert(false);
+        return;
+      },
+      Result.Ok(_) => {},
+    }
+    let mut st: Vec[string] = Vec.default();
+    st.push("build/zz_bfit.a");
+    match build_native_mac_st("tests/ir/native130.rho", Vec.default(), st) {
+      Result.Err(e2) => {
+        printf("fit build: {}\n", e2);
+        assert(false);
+        return;
+      },
+      Result.Ok(_) => {},
+    }
+  };
+  // the refuses twin: eight bytes past the page's end
+  {
+    let mut fb2: Vec[u8] = Vec.default();
+    ar_magic(mut fb2);
+    let mut objb2: Vec[u8] = synth_obj_big(16360);
+    let ob2 = ar_short_member(mut fb2, "bigover.o", objb2);
+    {
+      let mut nb2: Vec[string] = Vec.default();
+      nb2.push("_stat_ptr");
+      let mut offb2: Vec[i64] = Vec.default();
+      offb2.push(ob2);
+      ar_long_member(mut fb2, "__.SYMDEF SORTED", 20, sd_build(nb2, offb2));
+    };
+    match io.write_file("build/zz_bover.a", str_from_bytes(fb2.items(), fb2.len() as i32)) {
+      Result.Err(e3) => {
+        printf("over write: {}\n", e3);
+        assert(false);
+        return;
+      },
+      Result.Ok(_) => {},
+    }
+    let mut st2: Vec[string] = Vec.default();
+    st2.push("build/zz_bover.a");
+    match build_native_mac_st("tests/ir/native130.rho", Vec.default(), st2) {
+      Result.Ok(_) => {
+        assert(false);
+      },
+      Result.Err(e4) => {
+        assert(e4 == "macho: the archive data band (16360 bytes past 4 slots) leaves the __DATA page's tail (the page-growth row owns the overflow)");
+      },
+    }
   }
 }

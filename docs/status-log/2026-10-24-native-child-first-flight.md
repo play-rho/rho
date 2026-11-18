@@ -128,6 +128,22 @@ batteries keep rows alone). Batteries 3/3 + 5/5 + 3/3; the
 full D2-lane smoke green; canary byte-identical; fmt fixpoint.
 OPEN in D2b: the linux rows (the pending linux box).
 
+The session's THIRD WIND — the audit round: the FULL GATE flown
+over the day's whole arc (38 legs green — the repayment, cuts
+10/11, all batteries, canary, fmt, 345 validated binaries, the
+parities, the docs guard), and the coverage review's two finds
+healed: THE TAIL-FIT BOUNDARY rows (the band that fills the GOT
+page's tail EXACTLY rides — 32 slots bytes + 16352 band = the
+page, the strict-> refusal keeps the boundary legal — and the
+eight-past twin refuses by name; cut 10's own refusal had flown
+smoke-only) and THE SINGLE-PREFIX LAW (the boundary row's first
+flight caught the writer's errors arriving DOUBLE-"macho:"-prefixed
+through the static seat — the writer's messages already carry
+the name and the call site wrapped it again; the seat now wraps
+only the bare static errors). Batteries 4/4 + 5/5 + 3/3; the
+two-container E2E re-flown green; canary byte-identical; fmt
+fixpoint.
+
 ### Session 169 (2026-11-17/18): D2b cuts 5–9b — the static WRITER whole; the merge answers E2E
 
 Six cuts in one session, the reader's whole debt: the

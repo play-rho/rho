@@ -44,6 +44,7 @@ use native_lower.lower_into_native_d;
 use native_lower.lower_into_native;
 use native_lower.lower_into;
 use std.text.ends_with;
+use std.text.starts_with;
 use check.lookup_type;
 use irser;
 use irser.rd_new;
@@ -1777,6 +1778,14 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                         };
                         match wres2 {
                           Result.Err(e) => {
+                            // THE SINGLE-PREFIX LAW (cut 10's boundary
+                            // row found the doubling): the static
+                            // merge's own errors arrive bare ("static:
+                            // ...") and take the seat's name here; the
+                            // writer's errors already carry it
+                            if starts_with(e, "macho: ") {
+                              return Result.Err(e);
+                            }
                             return Result.Err("macho: " + e);
                           },
                           Result.Ok(img) => {
