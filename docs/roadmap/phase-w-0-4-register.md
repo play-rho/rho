@@ -325,6 +325,46 @@ hold.
       parse), static 3/3 + macho 31/31 + dylib 6/6; the full
       D2-lane smoke green. OPEN in D2b: the linux rows (the
       pending linux box).]
+      [D2d CUT 2 LANDED (2026-11-18, session 171) — THE BOUNDED
+      RESOLVER: cut 1's registered defect closed — the walk's
+      hit rule lent the LAST symtab row's name to any frame
+      ABOVE the image (dyld's shared-cache frames printed as
+      rt.btw+0x96170690) and the export thunk's band (the
+      driver's append past the symtab) carried no row at all.
+      THE END ROW: the module emitters seat one synthetic LAST
+      row whose delta names the text extent's own end (patched
+      at finish — the module buffer's end on every plain road;
+      the dylib road re-patches past the band), nlen zero, the
+      row never prints; THE INDEX LAW: rt_frame parks the
+      winning index (x19 arm64, rcx amd64 — both dead through
+      the scan) and a hit on the last row refuses to ?? — a
+      foreign frame can never borrow a name, ISA-uniform; THE
+      THUNK ROWS: the mac arm64 emitter seats one row per
+      export ("rho_boom.thunk") with PRE-ZEROED deltas (the D2b
+      stub law's own shape — the fork road never carries the
+      dylib, so the par seats pass none) and the ANCHOR MARKER
+      rides the syms channel; the driver patches the thunk
+      deltas + the end row at the band's base, the count read
+      from the table's own head. E2E: native131's trace now
+      reads Option.get → rho_boom → rho_boom.thunk+0xc → ?? →
+      ?? — every row a true name or an honest refusal (the
+      smoke refuses any printed offset past seven hex digits,
+      the phantom's own shape); panicbt walks TWELVE named
+      frames to main on THREE roads (mac exe, ELF amd64, ELF
+      arm64 under docker — the amd64 resolver's first live
+      flight of the law) with the foreign tail refusing. The
+      static road's archive frames refuse whole — their code
+      rides past the module end and they are C fns, honestly
+      unnamed. Batteries: the symtab row re-pinned on the end
+      row (cnt 8→9, the ninth delta == the buffer's own end,
+      nlen zero) + the module-length re-pins (amd64 1059→1087,
+      arm64 979→1007 — the END row's 12 + the resolver's own 16
+      instruction bytes). THE SIZE-LAW REPAYMENT: driver/
+      native.rho stood past 2,000 at the cut — the export thunk
+      band + the symtab patch seats moved WHOLE to driver/
+      native_hdr.rho as dylib_thunk_band (the file's own seam
+      rhythm; the bodies verbatim, one pure seam, push_w32's
+      import retired with them).]
       [D2d CUT 1 LANDED (2026-11-18, session 170) — THE PANIC
       BOUNDARY: a panic inside a dylib export is the trap
       seats' DEFINED DEATH — the host process dies with the

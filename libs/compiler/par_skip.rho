@@ -1202,7 +1202,7 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
       }
       oiP = oiP + 1;
     }
-    match isel_par_tail_arm64(mut a, rt, 1, pool, 0, gseed, fnamesP, mut syms) {
+    match isel_par_tail_arm64(mut a, rt, 1, pool, 0, gseed, fnamesP, mut syms, Vec.default()) {
       Result.Err(et) => {
         return Result.Err(et);
       },
@@ -1356,7 +1356,7 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
       fi = fi + 1;
     }
   };
-  match isel_par_tail_arm64(mut a, rt, 1, pool, 0, gseed, fnames, mut syms) {
+  match isel_par_tail_arm64(mut a, rt, 1, pool, 0, gseed, fnames, mut syms, Vec.default()) {
     Result.Err(et) => {
       return Result.Err(et);
     },

@@ -514,6 +514,10 @@ pub fn emit_rt_btw_arm64(mut a: Asm, mac: i32) {
   mn_mov_x(mut a, 21, 26);
   mn_mov_x(mut a, 22, 24);
   mn_ldr_w_imm(mut a, 23, 25, 0);
+  // D2d cut 2: park the WINNING INDEX in x19 (rt_frame's own
+  // scratch — the walk loop holds nothing there; the panic
+  // lanes' x19 use dies at their tail into rt.btw)
+  mn_mov_x(mut a, 19, 12);
   a.label("rt_fr_nx");
   mn_ldr_w_imm(mut a, 26, 25, 0);
   // add x24, x24, w26, uxtw (0x8B204000 | Rm<<16 | Rn<<5 | Rd —
@@ -525,6 +529,14 @@ pub fn emit_rt_btw_arm64(mut a: Asm, mac: i32) {
   mn_b(mut a, "rt_fr_scan");
   a.label("rt_fr_res");
   mn_subs_imm(mut a, 31, 21, 0);
+  mn_bcond(mut a, "rt_fr_unk", 0);
+  // D2d cut 2: THE END-ROW LAW — the table's last row is the
+  // synthetic END (its delta = the text extent's own end): a
+  // hit there is a FOREIGN frame above the image (dyld's, the
+  // shared cache's) and refuses to ?? — the last real row can
+  // never lend its name to an address past the module
+  mn_subs_imm(mut a, 10, 17, 1);
+  mn_subs_rr(mut a, 31, 19, 10);
   mn_bcond(mut a, "rt_fr_unk", 0);
   // off = pc - best (the name's own offset)
   mn_sub_x(mut a, 9, 11, 21);

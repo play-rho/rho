@@ -478,6 +478,9 @@ pub fn emit_rt_btw_amd64(mut a: Asm) {
   mn_cmp_r64_r64(mut a, 6, 15);
   mn_ja(mut a, "rt_fr_nx");
   mn_mov_r64_r64(mut a, 2, 6);
+  // D2d cut 2: park the WINNING INDEX in rcx (dead through the
+  // scan; the hex loop's seat begins only at the resolve)
+  mn_mov_r64_r64(mut a, 1, 0);
   // mov edi, [r9] (41 8B 39 — the entry's nlen, zero-extended)
   a.emit8(65);
   a.emit8(139);
@@ -496,6 +499,13 @@ pub fn emit_rt_btw_amd64(mut a: Asm) {
   a.rel32("rt_fr_scan", 0);
   a.label("rt_fr_res");
   mn_test_rr(mut a, 2, 2);
+  mn_je(mut a, "rt_fr_unk");
+  // D2d cut 2: THE END-ROW LAW (the arm64 twin) — the table's
+  // last row is the synthetic END: a hit there is a FOREIGN
+  // frame above the image and refuses to ?? (r11 is dead past
+  // the scan)
+  mn_add_r_imm8(mut a, 11, -1);
+  mn_cmp_r64_r64(mut a, 1, 11);
   mn_je(mut a, "rt_fr_unk");
   // best addr -> r9, nlen -> r8 (both cursors dead post-scan;
   // the print calls clobber rdi/rsi — the stash survives them)

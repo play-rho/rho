@@ -307,6 +307,16 @@ PYEOF
         || fail "the panic backtrace: $(cat "$TMP/p131.err")"
     grep -q 'rho_boom' "$TMP/p131.err" \
         || fail "the backtrace names the export: $(cat "$TMP/p131.err")"
+    # D2d cut 2: THE BOUNDED RESOLVER — the export's own thunk is
+    # NAMED (its symtab row), and a foreign frame above the image
+    # can never borrow the last row's name: every printed offset
+    # stays small (7 hex digits = 16MiB past a fn's start — no
+    # module fn is that big; the pre-cut trace carried a
+    # rt.btw+0x96170690 phantom from dyld's frames)
+    grep -q 'rho_boom.thunk+' "$TMP/p131.err" \
+        || fail "the backtrace names the export's thunk: $(cat "$TMP/p131.err")"
+    grep -Eq '\+0x[0-9a-f]{7,}' "$TMP/p131.err" \
+        && fail "the resolver lent the last row's name to a foreign frame: $(cat "$TMP/p131.err")"
     grep -q 'UNREACHABLE' "$TMP/p131.err" \
         && fail "the boundary crossed back (the UNREACHABLE row ran)"
     rm -f "$TMP/p131.err"

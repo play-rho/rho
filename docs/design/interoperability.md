@@ -251,7 +251,15 @@ language parity and the native targets named by its acceptance:
   (the text + backtrace print from the library's own runtime,
   no handler installs; the smoke's leg 5: native131 + its
   consumer — rc=101 deterministic, the export named in the
-  trace, nothing crosses back);
+  trace, nothing crosses back). CUT 2 LANDED (2026-11-18): THE
+  BOUNDED RESOLVER — the backtrace walk's hit rule refused its
+  upper bound (any frame above the image borrowed the LAST
+  row's name with a phantom offset), and the export thunk's
+  band carried no row at all; the symtab now seats a synthetic
+  END row (the text extent's own end — a hit there is foreign
+  and prints ??) plus the thunk rows (pre-zeroed deltas the
+  driver patches at the band's base), ISA-uniform on every
+  native road;
 - **D2e** — package/link metadata, binding generation, cross compilation,
   and dependency locking;
 - **D2f** — the real-library vertical proof, sanitizers, release

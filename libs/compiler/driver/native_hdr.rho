@@ -4,11 +4,14 @@
 // C-seat type map), and dylib_header_mac (D2c cut 3's generated
 // header). Bodies moved VERBATIM; push_w32/dylib_header_mac went
 // pub at the cut (native.rho's pipeline seats call both).
+// Session 171: dylib_thunk_band joined (the export thunk band +
+// the symtab tail-row patches, D2d cut 2's own size repayment).
 use std.collections.Vec;
 use ir.IrFunc;
 use ir.IrParam;
 use ir.IrTy;
 use backends.native.export_matches;
+use backends.native.NativeSym;
 pub fn push_w32(mut b: Vec[u8], w: i64) {
   b.push((w & 255) as u8);
   b.push((w >> 8 & 255) as u8);
@@ -193,4 +196,155 @@ pub fn dylib_header_mac(funcs: Vec[IrFunc], exports: Vec[string], install_name: 
     }
   };
   return Result.Ok(out + "\n");
+}
+// D2c cut 2 + D2d cut 2: THE EXPORT THUNK BAND — resolve each
+// --export row against the module's syms (the writer's own
+// predicate and refusals), build one 24-byte body per export,
+// append the band to the module image at a 4-aligned base,
+// RE-POINT the exported syms rows at their thunks (the C
+// symbol's address), push one dylib_thunk_<export> marker per
+// row (the writer's adrp-patch seat), and PATCH the symtab's
+// synthetic tail rows in place (the thunk rows' pre-zeroed
+// deltas + the END row past the band — the bounded resolver's
+// law). Cut from native.rho's dylib road at the source-size
+// law's demand (session 171 — this file's own seam rhythm)
+pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: Vec[string]) -> Result[[]u8, string] {
+  // resolve each export against the SYMS (the writer's own
+  // predicate — the same refusals; the thunk's bl and the
+  // C-visible re-point both read this one pass)
+  let mut trow: Vec[i64] = Vec.default();
+  {
+    let mut xi2: usize = 0;
+    while xi2 < dylib_exports.len() {
+      let want = dylib_exports.get(xi2).get();
+      let mut hit: i64 = 0 - 1;
+      let mut hits: i64 = 0;
+      let mut si5: usize = 0;
+      while si5 < syms2.len() {
+        if export_matches(syms2.get(si5).get().name, want) {
+          hit = si5 as i64;
+          hits = hits + 1;
+        }
+        si5 = si5 + 1;
+      }
+      if hits == 0 {
+        return Result.Err("native: --export " + want + " names no module fn (the dylib exports module fns alone)");
+      }
+      if hits > 1 {
+        return Result.Err("native: --export " + want + " matches more than one module fn (the name is ambiguous)");
+      }
+      trow.push(hit);
+      xi2 = xi2 + 1;
+    }
+  };
+  // the band: 24 bytes per export (six words: stp, adrp, ldr,
+  // bl, ldp, ret), appended to the module image (inside __text
+  // — the fns' own offsets never move). THE ALIGN LAW: arm64
+  // instructions sit on 4-byte grid — the module's tail (the
+  // symtab/pool blobs) can end mid-word, so the band's base
+  // aligns UP with zero pad (never executed). The adrp rides
+  // PRE-ZEROED (the D2b stub law) — the writer patches the page
+  // delta against __DATA's cell; every other word is a fixed
+  // constant pinned against the system assembler
+  let base: i64 = (len(code0) as i64 + 3) / 4 * 4;
+  let mut band: Vec[u8] = Vec.default();
+  {
+    let mut bi: usize = 0;
+    while bi < trow.len() {
+      let t0: i64 = base + 24 * (bi as i64);
+      let fn_off: i64 = syms2.get(trow.get(bi).get() as usize).get().off as i64;
+      // THE ARM BRANCH LAW: target = the bl's OWN pc + imm26*4 —
+      // no +4 (x86 rel32's next-instr base does not ride here;
+      // the first flight's (t0+16) landed every export 4 bytes
+      // early — main's ret, an identity call)
+      let disp: i64 = fn_off - (t0 + 12);
+      // stp x27, x30, [sp, #-16]!
+      push_w32(mut band, 2847898619);
+      // adrp x27, +0 (the writer's patch seat)
+      push_w32(mut band, 2415919131);
+      // ldr x27, [x27]
+      push_w32(mut band, 4181721979);
+      // bl fn
+      push_w32(mut band, 2483027968 | disp >> 2 & 67108863);
+      // ldp x27, x30, [sp], #16
+      push_w32(mut band, 2831252475);
+      // ret
+      push_w32(mut band, 3596551104);
+      bi = bi + 1;
+    }
+  };
+  let mut code1 = make([]u8, base as usize + band.len() as usize);
+  {
+    let mut ci2: usize = 0;
+    while ci2 < len(code0) {
+      code1[ci2] = code0[ci2];
+      ci2 = ci2 + 1;
+    }
+    let mut bi2: usize = 0;
+    while bi2 < band.len() {
+      code1[base as usize + bi2] = band.items()[bi2];
+      bi2 = bi2 + 1;
+    }
+  };
+  // the exported rows RE-POINT at their thunks (the C symbol's
+  // address), and one marker row per thunk rides the syms — the
+  // writer's adrp-patch seat (the ffi_stub_<sym> law)
+  {
+    let mut bi3: usize = 0;
+    while bi3 < trow.len() {
+      let t0b: i64 = base + 24 * (bi3 as i64);
+      syms2.get(trow.get(bi3).get() as usize).get().off = t0b as i32;
+      syms2.push(NativeSym { off: (t0b + 4) as i32, name: "dylib_thunk_" + dylib_exports.get(bi3).get() });
+      bi3 = bi3 + 1;
+    }
+  };
+  // D2d cut 2: THE SYMTAB PATCH SEATS — the emitter seated the
+  // thunk rows with PRE-ZEROED deltas + the END row (the bounded
+  // resolver's law); the band's base is known HERE alone, so the
+  // patches land here (the D2b stub law's own shape). The anchor
+  // rides the syms channel; the count rides the table's own head
+  let mut anchor_st: i64 = 0 - 1;
+  {
+    for sm9 in syms2.items() {
+      if sm9.name == "rt_symtab_anchor" {
+        anchor_st = sm9.off as i64;
+      }
+    }
+  };
+  if anchor_st < 0 {
+    return Result.Err("native: the dylib build lost its symtab anchor (internal)");
+  }
+  let cnt_st: i64 = code1[anchor_st as usize] as i64 | code1[(anchor_st + 1) as usize] as i64 << 8 | code1[(anchor_st + 2) as usize] as i64 << 16 | code1[(anchor_st + 3) as usize] as i64 << 24;
+  let first_thunk: i64 = cnt_st - 1 - trow.len() as i64;
+  {
+    let mut pi6: usize = 0;
+    while pi6 < trow.len() {
+      let cell: usize = (anchor_st + 8 + 8 * (first_thunk + pi6 as i64)) as usize;
+      let d6: i64 = base + 24 * (pi6 as i64) - anchor_st;
+      code1[cell] = (d6 & 255) as u8;
+      code1[cell + 1] = (d6 >> 8 & 255) as u8;
+      code1[cell + 2] = (d6 >> 16 & 255) as u8;
+      code1[cell + 3] = (d6 >> 24 & 255) as u8;
+      code1[cell + 4] = (d6 >> 32 & 255) as u8;
+      code1[cell + 5] = (d6 >> 40 & 255) as u8;
+      code1[cell + 6] = (d6 >> 48 & 255) as u8;
+      code1[cell + 7] = (d6 >> 56 & 255) as u8;
+      pi6 = pi6 + 1;
+    }
+  };
+  // the END row re-patched past the band (the emitter's own
+  // patch named the module end)
+  {
+    let celle: usize = (anchor_st + 8 + 8 * (cnt_st - 1)) as usize;
+    let de6: i64 = base + band.len() as i64 - anchor_st;
+    code1[celle] = (de6 & 255) as u8;
+    code1[celle + 1] = (de6 >> 8 & 255) as u8;
+    code1[celle + 2] = (de6 >> 16 & 255) as u8;
+    code1[celle + 3] = (de6 >> 24 & 255) as u8;
+    code1[celle + 4] = (de6 >> 32 & 255) as u8;
+    code1[celle + 5] = (de6 >> 40 & 255) as u8;
+    code1[celle + 6] = (de6 >> 48 & 255) as u8;
+    code1[celle + 7] = (de6 >> 56 & 255) as u8;
+  };
+  return Result.Ok(code1);
 }

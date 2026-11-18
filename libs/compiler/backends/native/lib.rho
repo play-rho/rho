@@ -899,7 +899,12 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       ri2 = ri2 + 1;
     }
   };
-  let n: i64 = offs.len() as i64;
+  // D2d cut 2: THE END ROW rides the amd64 tail too (the
+  // bounded resolver's law is ISA-uniform — a hit on the last
+  // row is a foreign frame above the image and refuses to ??).
+  // No thunk rows here: the dylib road is the mac arm64 seat's
+  // alone. The delta is patched at finish below
+  let n: i64 = offs.len() as i64 + 1;
   a.emit32le(n as u32);
   a.emit32le(0);
   {
@@ -910,6 +915,9 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       a.emit32le((d >> 32 & 4294967295) as u32);
       di = di + 1;
     }
+    // the END row's own seat (patched at finish)
+    a.emit32le(0);
+    a.emit32le(0);
   };
   {
     let mut li: usize = 0;
@@ -922,6 +930,8 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       a.emit32le(len(nm2) as u32);
       li = li + 1;
     }
+    // the END row names nothing (its hit never prints)
+    a.emit32le(0);
   };
   {
     let mut bi2: usize = 0;
@@ -949,7 +959,30 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       si3 = si3 + 1;
     }
   };
-  return a.finish();
+  // the anchor marker (the arm64 twin's own channel)
+  syms.push(NativeSym { off: anchor, name: "rt_symtab_anchor" });
+  let mut imgb: []u8 = match a.finish() {
+    Result.Err(ef) => {
+      return Result.Err(ef);
+    },
+    Result.Ok(bb) => {
+      bb
+    },
+  };
+  // the END row's delta — the module buffer's own end
+  {
+    let cell: usize = (anchor as i64 + 8 + 8 * (n - 1)) as usize;
+    let de: i64 = len(imgb) as i64 - anchor as i64;
+    imgb[cell] = (de & 255) as u8;
+    imgb[cell + 1] = (de >> 8 & 255) as u8;
+    imgb[cell + 2] = (de >> 16 & 255) as u8;
+    imgb[cell + 3] = (de >> 24 & 255) as u8;
+    imgb[cell + 4] = (de >> 32 & 255) as u8;
+    imgb[cell + 5] = (de >> 40 & 255) as u8;
+    imgb[cell + 6] = (de >> 48 & 255) as u8;
+    imgb[cell + 7] = (de >> 56 & 255) as u8;
+  };
+  return Result.Ok(imgb);
 }
 pub fn isel_module_rt_amd64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8, string] {
   let none: Vec[WalkerSlot] = Vec.default();
@@ -969,11 +1002,11 @@ pub fn isel_module_rt_wpg_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
 }
 // N1.d1: the syms twins (the driver's seat on both arm64 lanes)
 pub fn isel_module_rt_wpg_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed, 0, mut syms);
+  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed, 0, mut syms, Vec.default());
 }
 // N1.d2 CUT 3: the debug twin (the linux arm64 lane's seat)
 pub fn isel_module_rt_wpg_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed, 0, mut syms, marks, mut lines);
+  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed, 0, mut syms, Vec.default(), marks, mut lines);
 }
 // N1.1b: the darwin lane — the same instruction selection (the
 // ISA is OS-uniform), only the rt table's syscall bytes differ;
@@ -982,14 +1015,14 @@ pub fn isel_module_rt_wpg_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
 pub fn isel_module_rt_mac_g_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed);
 }
-pub fn isel_module_rt_mac_g_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed, dlinit, mut syms);
+pub fn isel_module_rt_mac_g_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym], thunks: Vec[string]) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed, dlinit, mut syms, thunks);
 }
 // N1.d2 CUT 3: the debug twin (the darwin arm64 lane's seat; the
 // dylib road rides the plain arm — dbg false — its dlinit seats
 // through for the symmetric law anyway)
-pub fn isel_module_rt_mac_g_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed, dlinit, mut syms, marks, mut lines);
+pub fn isel_module_rt_mac_g_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym], thunks: Vec[string], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed, dlinit, mut syms, thunks, marks, mut lines);
 }
 pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8) -> Result[[]u8, string] {
   let none: Vec[GCell] = Vec.default();
@@ -1003,21 +1036,21 @@ pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
 }
 pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   let mut dead: Vec[NativeSym] = Vec.default();
-  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, mac, vpool, gcells, gseed, 0, mut dead);
+  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, mac, vpool, gcells, gseed, 0, mut dead, Vec.default());
 }
 // N1.d1: the syms-carrying twin — the driver's seat (the symbol
 // list feeds the container writers: macho's LC_SYMTAB, elf's
 // .symtab; the offsets are module-buffer coordinates, the entry
 // stub's tail offset rides the driver's side)
-pub fn isel_module_rt_wpx_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
+pub fn isel_module_rt_wpx_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym], thunks: Vec[string]) -> Result[[]u8, string] {
   let nomarks: Vec[FnMarks] = Vec.default();
   let mut nolines: Vec[FnLines] = Vec.default();
-  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, mac, vpool, gcells, gseed, dlinit, mut syms, nomarks, mut nolines);
+  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, mac, vpool, gcells, gseed, dlinit, mut syms, thunks, nomarks, mut nolines);
 }
 // N1.d2 CUT 3: the debug twin — the same law as the amd64 arm
 // (marks in name-keyed, the joined notes out; an EMPTY marks vec
 // is the plain road whole)
-pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
+pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym], thunks: Vec[string], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
   // N1.1d: the mac lane rides the lane-0 widening FIRST (after
   // every driver rewrite — the SlotGets the rewrites emit are the
   // pass's own input); the linux lane's bytes stay untouched
@@ -1097,7 +1130,7 @@ pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       if marks.len() > 0 {
         a.set_lines(Vec.default());
       }
-      match isel_par_tail_arm64(mut a, rt, mac, vpool, pool_top, gseed, fnames, mut syms) {
+      match isel_par_tail_arm64(mut a, rt, mac, vpool, pool_top, gseed, fnames, mut syms, thunks) {
         Result.Err(et) => {
           return Result.Err(et);
         },
@@ -1361,7 +1394,7 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
 // order (user fns, then the rt band) — deterministic by
 // construction, and identical PARK:4 vs PARK:0 (both lanes
 // funnel through this one tail)
-pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, pool_top: i64, gseed: i64, fnames: Vec[string], mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
+pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, pool_top: i64, gseed: i64, fnames: Vec[string], mut syms: Vec[NativeSym], thunks: Vec[string]) -> Result[[]u8, string] {
   // the panic runtime rides EVERY image (the trap seqs BL
   // rt.panic unconditionally; the head installs rt.sig) — the
   // four names join the rt band's tail, after the driver's own
@@ -1480,11 +1513,20 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       ri2 = ri2 + 1;
     }
   };
-  let n: i64 = offs.len() as i64;
+  // D2d cut 2: THE SYNTHETIC TAIL ROWS — the export thunks (the
+  // driver's band, whose base is known only after the module is
+  // finished: the deltas ride PRE-ZEROED as patch seats, the
+  // D2b stub law's own shape) and THE END ROW (the text extent's
+  // own end — the bounded resolver's law: a hit there is a
+  // foreign frame above the image and refuses to ??; the delta
+  // is patched at finish below, and the dylib road re-patches
+  // it past the band). The thunks ride the dylib road alone
+  // (the fork road never carries one — the D2b cut-3 law)
+  let n: i64 = offs.len() as i64 + thunks.len() as i64 + 1;
   a.emit32le(n as u32);
   a.emit32le(0);
-  // the deltas (i64 LE, relative to the anchor — all negative,
-  // ascending)
+  // the deltas (i64 LE, relative to the anchor — the fn/rt rows
+  // all negative, ascending; the synthetic tail rides after)
   {
     let mut di: usize = 0;
     while di < offs.len() {
@@ -1493,6 +1535,18 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       a.emit32le((d >> 32 & 4294967295) as u32);
       di = di + 1;
     }
+    // the thunk rows' pre-zeroed patch seats
+    {
+      let mut ti: usize = 0;
+      while ti < thunks.len() {
+        a.emit32le(0);
+        a.emit32le(0);
+        ti = ti + 1;
+      }
+    };
+    // the END row's own seat (patched at finish)
+    a.emit32le(0);
+    a.emit32le(0);
   };
   // the name lengths (u32 each)
   {
@@ -1506,6 +1560,15 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       a.emit32le(len(nm2) as u32);
       li = li + 1;
     }
+    {
+      let mut ti2: usize = 0;
+      while ti2 < thunks.len() {
+        a.emit32le((len(thunks.get(ti2).get()) + 6) as u32);
+        ti2 = ti2 + 1;
+      }
+    };
+    // the END row names nothing (its hit never prints)
+    a.emit32le(0);
   };
   // the names blob (concatenated, byte-packed — the reader
   // walks it with the nlens)
@@ -1522,6 +1585,16 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       }
       bi2 = bi2 + 1;
     }
+    {
+      let mut ti3: usize = 0;
+      while ti3 < thunks.len() {
+        let tn = thunks.get(ti3).get() + ".thunk";
+        for si3 in 0..len(tn) {
+          a.emit8(tn[si3]);
+        }
+        ti3 = ti3 + 1;
+      }
+    };
   };
   // the writer-side seat: module-buffer coordinates, the
   // build's own order (the entry stub's tail offset rides the
@@ -1538,6 +1611,12 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       si3 = si3 + 1;
     }
   };
+  // D2d cut 2: the ANCHOR MARKER rides the syms channel (the
+  // thread_base_load law's own shape) — the dylib road's driver
+  // reads it to patch the synthetic tail rows' deltas once the
+  // thunk band's base is known. A local symbol row; the writers
+  // seat every row they are handed
+  syms.push(NativeSym { off: anchor, name: "rt_symtab_anchor" });
   // D2b (the C lane's first cut, mac): the extern stub table —
   // every distinct stub_<sym> the fns' bl notes named gets its
   // 12-byte body here (ADRP X16,#0 + LDR X16,[X16,#0] + BR X16,
@@ -1618,7 +1697,30 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       vi = vi + 1;
     }
   }
-  return a.finish_branches();
+  let mut imgb: []u8 = match a.finish_branches() {
+    Result.Err(ef) => {
+      return Result.Err(ef);
+    },
+    Result.Ok(bb) => {
+      bb
+    },
+  };
+  // D2d cut 2: the END row's delta patched HERE — the module
+  // buffer's own end (every plain road's truth; the dylib road
+  // re-patches past the thunk band once the driver seats it)
+  {
+    let cell: usize = (anchor as i64 + 8 + 8 * (n - 1)) as usize;
+    let de: i64 = len(imgb) as i64 - anchor as i64;
+    imgb[cell] = (de & 255) as u8;
+    imgb[cell + 1] = (de >> 8 & 255) as u8;
+    imgb[cell + 2] = (de >> 16 & 255) as u8;
+    imgb[cell + 3] = (de >> 24 & 255) as u8;
+    imgb[cell + 4] = (de >> 32 & 255) as u8;
+    imgb[cell + 5] = (de >> 40 & 255) as u8;
+    imgb[cell + 6] = (de >> 48 & 255) as u8;
+    imgb[cell + 7] = (de >> 56 & 255) as u8;
+  };
+  return Result.Ok(imgb);
 }
 // the panic runtime's four seat names (the rt band's own tail;
 // k.sigaction mirrors the NATRUN syscall-seat family, the rt.*

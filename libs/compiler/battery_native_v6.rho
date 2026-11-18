@@ -216,8 +216,11 @@ test "native seam session 75b: the live-across active-set sweep pins its boundar
       // zeroes rbp before the entry fall (the process base
       // frame, +2) — the module whole 1051 -> 1059 (the span
       // guard flew briefly and was withdrawn: redundant post-
-      // disp0, and its bound rode the mac layout wrong)
-      assert(len(b) as i32 == 1059);
+      // disp0, and its bound rode the mac layout wrong).
+      // D2d cut 2 RE-PIN (measured): the symtab's END row adds
+      // its 12 bytes (the 8-byte delta + the zero nlen) and the
+      // resolver's index law grows rt_frame 16 — 1059 -> 1087
+      assert(len(b) as i32 == 1087);
       // the prologue's frame: sub rsp,32 — FOUR 8-byte slots
       // (p0 parks at call1; v2 parks at call1; v3 parks at
       // call2; the args' own seats) — the slot set the sweep
@@ -244,8 +247,10 @@ test "native seam session 75b: the live-across active-set sweep pins its boundar
       // 121/122 stub bytes — the base-frame zero and the panic-
       // walk cures live in the par/sequential builders; the
       // original pins stand, re-verified after the hash-arm64
-      // stamp-park cure)
-      assert(len(b) as i32 == 979);
+      // stamp-park cure). D2d cut 2 RE-PIN (measured): the
+      // symtab's END row adds its 12 bytes and the resolver's
+      // index law grows rt_frame 16 — 979 -> 1007
+      assert(len(b) as i32 == 1007);
       // the fn's own sub (the imm grew with the fp pair; the
       // word sits past the 72-byte install head)
       assert(wd(b, 72) == 3506504703);
@@ -1710,18 +1715,20 @@ test "N1.d1: the runtime symtab rides the module tail (the walk's own seat)" {
     },
   };
   // the anchor label rides the tail; find the table by scanning
-  // for its shape: count==6 (main,h + nwrite,nexit + 4 lanes...
-  // == 8) followed by 8 ascending i64 deltas then u32 lens whose
-  // sum + the names blob length fits the tail — the structural
-  // pin: the last four fn labels ARE the panic seats
+  // for its shape: count==9 (main,h + nwrite,nexit + 4 lanes +
+  // D2d cut 2's END row... == 9) followed by 8 ascending i64
+  // deltas then u32 lens whose sum + the names blob length fits
+  // the tail — the structural pin: the last four fn labels ARE
+  // the panic seats
   let mut found = false;
+  let mut endok = false;
   let mut i: usize = 0;
   while i + 8 < len(code) as usize {
     let cnt = code[i] as i64 | code[i + 1] as i64 << 8 | code[i + 2] as i64 << 16 | code[i + 3] as i64 << 24;
-    if cnt == 8 && code[i + 4] == 0 && code[i + 5] == 0 && code[i + 6] == 0 && code[i + 7] == 0 && i % 8 == 0 {
-      // the deltas: 8 ASCENDING small-negative i64 values (the
-      // anchor sits at the tail, past every fn) — the high word
-      // is all ones, the low words climb toward zero
+    if cnt == 9 && code[i + 4] == 0 && code[i + 5] == 0 && code[i + 6] == 0 && code[i + 7] == 0 && i % 8 == 0 {
+      // the deltas: the 8 real rows ASCENDING small-negative i64
+      // (the anchor sits at the tail, past every fn) — the high
+      // word is all ones, the low words climb toward zero
       let mut ok = true;
       let mut prev: i64 = 0;
       let mut di: usize = 0;
@@ -1734,13 +1741,25 @@ test "N1.d1: the runtime symtab rides the module tail (the walk's own seat)" {
         prev = lo;
         di = di + 1;
       }
+      // D2d cut 2: the ninth row is THE END ROW — a small
+      // POSITIVE delta naming the module buffer's own end
+      // (the bounded resolver's law: a hit there is foreign),
+      // and its nlen seats at ZERO (the row never prints)
+      let elo = code[i + 72] as i64 | code[i + 73] as i64 << 8 | code[i + 74] as i64 << 16 | code[i + 75] as i64 << 24;
+      let ehi = code[i + 76] as i64 | code[i + 77] as i64 << 8 | code[i + 78] as i64 << 16 | code[i + 79] as i64 << 24;
+      let ede = ehi << 32 | elo;
+      let enlen = code[i + 112] as i64 | code[i + 113] as i64 << 8 | code[i + 114] as i64 << 16 | code[i + 115] as i64 << 24;
       if ok {
         found = true;
+        if ehi == 0 && ede == (len(code) as i64 - i as i64) && enlen == 0 {
+          endok = true;
+        }
       }
     }
     i = i + 1;
   }
   assert(found);
+  assert(endok);
   // the four lane names ride the names blob (k.sigaction's row
   // sits in the nlens region: total name bytes == the blob)
   let mut have_lane = false;
