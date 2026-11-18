@@ -134,10 +134,25 @@ language parity and the native targets named by its acceptance:
   host's clang/ar; the battery pins the same laws on synthetic
   bytes and the smoke's live leg walks a freshly compiled
   archive (zz_static_probe.rho + tests/ir/native129_stat1/2.c).
-  The reader is pure and additive — the writer's rows
-  (selection, placement, relocation, the prebound GOT) are the
-  next cuts. OPEN in D2b: the static writer cuts, the linux rows
-  (the pending linux box);
+  The reader is pure and additive. CUTS 5–9B LANDED
+  (2026-11-17/18, sessions 169): the static WRITER whole — the
+  relocation engine (branch26/page21/pageoff12/unsigned + the
+  nlist resolver, the range law), selection + placement (the
+  pull/no-pull/duplicate/first-row laws, the segment seat), the
+  prebound GOT (plan_got's first-reference band, the
+  slot-addressed GOT_LOAD patches), the image bands
+  (build_bands' patched bands + the band-base law), and the
+  merge E2E — `--static=<archive>` beside the dyld binds: the
+  two-run law (size at a page-multiple base, place at the
+  writer's answered bases), the miss-fallback law (an extern
+  the archive lacks falls back to the dyld lane), the __LD drop
+  law, and the PIE rebase law (the classic rebase stream in
+  LC_DYLD_INFO_ONLY, one pointer cell per prebound slot + the
+  band's own GOT slots, ld's own do-opcode). E2E: the smoke's
+  static leg (clang+ar archive, native130.rho, ASLR live).
+  OPEN in D2b: multiple --static containers, the UNSIGNED
+  rebase row (a member data word an UNSIGNED row patches owes
+  the stream too), the linux rows (the pending linux box);
 - **D2c** — rho exports, runtime initialization, generated headers, and a
   C consumer. CUT 1 LANDED (2026-11-14): the dylib artifact —
   `--target=native-mac-dylib` over `--export` rows (the export trie written

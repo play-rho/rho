@@ -521,6 +521,51 @@ hold.
       refusal). Self canary UNCHANGED. OPEN: cut 9b — the
       driver's two-run law (place, size, re-place at the final
       bases), the STATIC CLI rows, the live smoke leg.]
+      [D2b CUT 9B LANDED (2026-11-18, session 169) — THE
+      DRIVER'S LINK SEAT, and the static lane answers E2E:
+      `--static=<archive>` — a rho program calls C-compiled
+      archive code beside the dyld binds. THE TWO-RUN LAW: run 1
+      sizes the bands at a page-multiple base (base-independent
+      by the alignment seat law — a section past 2^4 alignment
+      refuses at placement), the writer's band-seats helper
+      answers the final bases, run 2 places and patches at them.
+      THE MISS-FALLBACK LAW: an extern the archive lacks falls
+      back to the dyld lane (the retry loop moves the miss into
+      provided — ld's lazy-pull semantics; the --dylib rows
+      answer first); the stubs' names ride underscored, the
+      answers return bare. FLIGHT FINDS: THE __LD DROP LAW (the
+      real clang object carries `__LD,__compact_unwind` —
+      linker-consumed metadata, placement drops it whole) and
+      THE PIE REBASE LAW (prebound slots hold absolute seats;
+      PIE slides the image and an unslid slot jumps into the
+      void — lldb's slide-zero default masked it, the direct
+      exec found it; the fix is the classic rebase stream in
+      LC_DYLD_INFO_ONLY before the bind blob, one pointer cell
+      per prebound slot + the band's own GOT slots, THE
+      DO-OPCODE LAW probe-pinned against ld's own
+      -no_fixup_chains bytes: 0x50|count, the IMM form). The
+      StaticBands bundle replaces the loose writer params
+      (default() is the historical road whole). E2E: the smoke's
+      static leg — clang+ar build the archive, rho-self builds
+      native130.rho, the RUN answers through the archive's own
+      code (stat_twice's intra-archive branch, getpid
+      dyld-bound, ASLR live) + both refusals. THE COVERAGE
+      REPAYMENT (same session): the S_ZEROFILL row (a zerofill
+      section seats its span but reads no content — the battery
+      offsets its file claim to 9999 so a stray read would
+      refuse), the rebase-stream battery row (the pointer-type
+      set, segment 2, the per-cell SET_SEG+uleb+DO encoding
+      pinned byte-for-byte — ld's own 0x50|count IMM form, the
+      three-byte uleb of 16392 law), and the driver's merge
+      IN-BATTERY (a synthetic archive written to build/,
+      build_native_mac_st over tests/ir/native130.rho, the
+      prebound slots vs the dyld-bound zero, the __stat
+      section, the two-cell rebase stream) — the smoke keeps
+      the live legs, the battery owns the law rows; batteries
+      7/7 + 6/6. OPEN in D2b: multiple --static containers, the
+      UNSIGNED rebase row (a member data word an UNSIGNED row
+      patches holds an absolute seat — it owes the stream too),
+      the linux rows (the pending linux box).]
       [D2c CUT 1 LANDED (2026-11-14, session 161) — THE DYLIB
       ARTIFACT: rho fns compiled into a .dylib as C symbols —
       the --target=native-mac-dylib road (the exports ride the

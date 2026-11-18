@@ -78,6 +78,8 @@ pub use link.GotPlan;
 pub use link.plan_got;
 pub use link.LinkBands;
 pub use link.build_bands;
+pub use static_lane.StaticMerge;
+pub use static_lane.static_merge;
 pub use macho.macho_static_syms_wd;
 pub use macho.macho_dylib_w;
 pub use emit.LineNote;

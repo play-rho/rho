@@ -46,6 +46,85 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 169 (2026-11-17/18): D2b cuts 5–9b — the static WRITER whole; the merge answers E2E
+
+Six cuts in one session, the reader's whole debt: the
+static-link writer from empty module to a live `--static` run.
+CUT 5, THE RELOCATION ENGINE (backends/native/reloc.rho): the
+four families the C fixtures carry — branch26/page21/pageoff12/
+unsigned — each triple-pinned (system assembler forms, the
+shipped writer's patch constants, tool-computed goldens), with
+THE RANGE LAW (branch26 ±128MB, page21 ±4GB; past the signed
+edge the mask silently wraps into a WRONG instruction — the
+law's own first catch was the battery's pre-law golden itself,
+a branch to +305MB carrying imm26 0x48cd59b, bit 25 set) and
+THE LINK-LANE NAME LAW (an exported StaticSym under
+backends/native shadowed the checker's own — the seat renames
+to LinkSym). CUT 6, SELECTION + PLACEMENT
+(backends/native/link.rho): the pull/no-pull/duplicate/
+first-row/isa laws, the segment seat on two 2^align-rounded
+cursors; THE FIELD-TYPE SCOPE LAW (a field access resolves the
+value's type name in the CONSUMER's scope — the second
+naming-law seat in two cuts, registered as a module-system
+row). CUT 7, THE PREBOUND GOT: plan_got's first-reference
+band; THE LAW — a GOT row patches toward the SLOT's address,
+never the symbol's; rtypes 5/6 probe-pinned against the host
+clang -fPIC arm64. CUT 8, THE IMAGE BANDS: build_bands' two
+flat bands, every byte between the bases written or zero; THE
+BAND-BASE LAW (a member set with no data section seats the
+data band AT the got base, never a phantom gap). CUT 9A, the
+writer's half: macho_dylib_w's prebound parameters (every
+historical call site passes empties — the byte-identity law
+re-pinned by all three macho batteries), __stat/__sdat band
+seats, THE STUB-PAIR BOUNDS LAW (a stub's 12-byte seat rides
+inside the code or refuses). CUT 9B, the driver's link seat:
+`--static=<archive>` E2E — THE TWO-RUN LAW (run 1 sizes at a
+page-multiple base, the writer's band-seats helper answers the
+final bases, run 2 places and patches), THE MISS-FALLBACK LAW
+(an extern the archive lacks falls back to the dyld lane),
+THE __LD DROP LAW (the real clang object's __LD,
+__compact_unwind is linker-consumed metadata — placement drops
+it whole), and THE PIE REBASE LAW (prebound slots hold
+absolute seats; an unslid slot jumps into the void under ASLR
+— lldb's slide-zero default masked it, the direct exec found
+it; the classic rebase stream in LC_DYLD_INFO_ONLY, one
+pointer cell per prebound slot + the band's own GOT slots,
+THE DO-OPCODE LAW probe-pinned against ld's own
+-no_fixup_chains bytes: 0x50|count, the IMM form). The
+StaticBands bundle replaces the loose writer params. E2E:
+the smoke's static leg (clang+ar archive, rho-self builds
+native130.rho, the RUN answers through the archive's own
+code — stat_twice's intra-archive branch, getpid dyld-bound,
+ASLR live — + both refusals). The session's own close: THE
+COVERAGE REPAYMENT — the S_ZEROFILL row, the rebase-stream
+battery row (byte-for-byte, ld's own encoding), the driver's
+merge IN-BATTERY; batteries 7/7 + 6/6. Canaries
+byte-identical throughout (every cut additive). This entry is
+the repayment's own — the two closing commits rode without
+their log row and the phase-file record (caught at the next
+session's tree review; the records land with this entry's
+commit). THE REPAYMENT'S SECOND CATCH, same review: the two
+commits also sailed past the file-size law the full gate
+enforces (the arc flew the smokes + batteries, never the
+gate — session 168's own pattern): driver/native.rho stood at
+2,163 and battery_macho_static.rho at 2,558. The heal rides
+the same commit: the merge's whole block moves to its own
+module backends/native/static_lane.rho (the lane's fifth
+file — reader, engine, placement, writer, merge; a pure move,
+the StaticMerge seat going pub for the cross-package read,
+the static artifact re-flown BYTE-IDENTICAL against the
+pre-move tree), and the battery splits at the cut-5/cut-6
+seam — the shared synthetic builders (the ar members, the
+Mach-O object tables, rrow/wrd) move to static_fixtures.rho
+(a plain testless library module: the test verb collects
+test decls from EVERY module in the graph, so shared
+scaffolding cannot ride a battery), battery_macho_static.rho
+keeping the reader + engine rows and battery_macho_static_w.rho
+the writer rows (the move proven verbatim, 1,485 rows
+byte-compared against HEAD). OPEN in D2b: multiple --static
+containers, the UNSIGNED rebase row, the linux rows (the
+pending linux box).
+
 ### Session 168 (2026-11-16): D2b cut 4 — THE STATIC-LINK READER (the ar container, the ranlib table, the Mach-O object)
 
 The D2 arc's next open row after the allocator heal: STATIC
