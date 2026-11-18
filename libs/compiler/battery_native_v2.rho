@@ -1385,8 +1385,10 @@ test "isel div 8e: arm64 SDIV/UDIV three-register + the MSUB rem tail; the int b
         // rides the head +16, the unified trap tail SHRINKS the
         // region by 28 bytes, the epilogue restore adds 8 — the
         // ladder words shift whole, the CBNZ skip shrinks with
-        // the trap, the SDIV/MSUB land 12 earlier, the RET 4 in)
-        assert(len(b) as i32 == 616);
+        // the trap, the SDIV/MSUB land 12 earlier, the RET 4 in).
+        // D2d cut 2 RE-PIN (measured): rt_frame's index law grows
+        // the lanes 16 — 616 -> 632
+        assert(len(b) as i32 == 632);
         assert(wd(b, 16) == 3531604529);
         assert(wd(b, 20) == 2853241824);
         assert(wd(b, 24) == 3531604145);
@@ -1417,8 +1419,9 @@ test "isel div 8e: arm64 SDIV/UDIV three-register + the MSUB rem tail; the int b
       Result.Ok(b) => {
         // N1.d1 RE-PIN (measured; arm2's own arithmetic)
         // N1.d1 RE-PIN v2 (measured off the 608-byte build: the
-        // 76-byte fn + the lanes)
-        assert(len(b) as i32 == 608);
+        // 76-byte fn + the lanes). D2d cut 2 RE-PIN (measured):
+        // rt_frame's index law grows the lanes 16 — 608 -> 624
+        assert(len(b) as i32 == 624);
         assert(wd(b, 16) == 3531604113);
         // CBNZ X17, +2 words
         assert(wd(b, 20) == 3036676401);

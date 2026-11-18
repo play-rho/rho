@@ -359,8 +359,12 @@ hold.
       row (cnt 8→9, the ninth delta == the buffer's own end,
       nlen zero) + the module-length re-pins (amd64 1059→1087,
       arm64 979→1007 — the END row's 12 + the resolver's own 16
-      instruction bytes). THE SIZE-LAW REPAYMENT: driver/
-      native.rho stood past 2,000 at the cut — the export thunk
+      instruction bytes; the full gate's first flight caught the
+      panic-lane builder's own length pins — v2's two arm64
+      fixtures 616→632/608→624 and v3's two amd64 rows
+      580→596/679→695, the same 16). THE SIZE-LAW REPAYMENT:
+      driver/native.rho stood past 2,000 at the cut — the
+      export thunk
       band + the symtab patch seats moved WHOLE to driver/
       native_hdr.rho as dylib_thunk_band (the file's own seam
       rhythm; the bodies verbatim, one pure seam, push_w32's

@@ -725,7 +725,9 @@ test "native 9b cut 4: Term.Trap lowers inline (the panic law, both ISAs)" {
       // the prologue, the RAW 16-byte message sits behind a B +5,
       // ADR X0 names it, movz w1,#16 the length, BL rt.panic the
       // tail — measured off the live emission
-      assert(len(b) == 48 + 532);
+      // D2d cut 2 RE-PIN (measured): rt_frame's index law grows
+      // the amd64 lanes 16 — 532 -> 548
+      assert(len(b) == 48 + 548);
       assert(wd(b, 16) == 335544325);
       // "divi" LE
       assert(wd(b, 20) == 1769367908);
@@ -777,7 +779,8 @@ test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)
       // RAW 16-byte message + lea rdi + mov esi,#16 + CALL
       // rt.panic), then the division and the leave/ret; the
       // lanes ride after
-      assert(len(b) == 679);
+      // D2d cut 2 RE-PIN (measured): the lanes' 16 — 679 -> 695
+      assert(len(b) == 695);
       assert(b[16] == 72 && b[17] == 131 && b[18] == 255 && b[19] == 0);
       assert(b[20] == 15 && b[21] == 133 && b[22] == 38);
       // the RAW message at 31 (behind the 5-byte jmp-over):
