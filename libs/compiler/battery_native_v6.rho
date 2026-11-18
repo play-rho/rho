@@ -1751,7 +1751,7 @@ test "N1.d1: the runtime symtab rides the module tail (the walk's own seat)" {
       let enlen = code[i + 112] as i64 | code[i + 113] as i64 << 8 | code[i + 114] as i64 << 16 | code[i + 115] as i64 << 24;
       if ok {
         found = true;
-        if ehi == 0 && ede == (len(code) as i64 - i as i64) && enlen == 0 {
+        if ehi == 0 && ede == len(code) as i64 - i as i64 && enlen == 0 {
           endok = true;
         }
       }

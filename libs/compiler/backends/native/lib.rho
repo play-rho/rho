@@ -1594,7 +1594,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
         }
         ti3 = ti3 + 1;
       }
-    };
+    }
   };
   // the writer-side seat: module-buffer coordinates, the
   // build's own order (the entry stub's tail offset rides the
