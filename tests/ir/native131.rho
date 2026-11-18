@@ -1,0 +1,29 @@
+// native131.rho — D2d CUT 1's E2E witness (THE PANIC BOUNDARY):
+// a panic inside a dylib export is the trap seats' DEFINED
+// DEATH — the host process dies by the trap, never undefined
+// behavior, and no state crosses the boundary back (the
+// consumer observes the death; every row before it answered).
+// rho_ok proves the runtime live first; rho_boom's bounds
+// panic (the Option unwrap-on-empty law, a defined panic)
+// traps mid-export. The smoke's leg dlopens the artifact, calls
+// both, and asserts the death.
+// expect: the native FFI lane
+use std.collections.Vec;
+
+pub fn rho_ok() -> i64 {
+  let mut v: Vec[i64] = Vec.default();
+  v.push(7);
+  return v.get(0).get();
+}
+
+pub fn rho_boom() -> i64 {
+  let mut v: Vec[i64] = Vec.default();
+  v.push(1);
+  // the defined panic: index 9 on a one-element Vec — the
+  // unwrap-on-empty law, never UB
+  return v.get(9).get();
+}
+
+fn main() -> i32 {
+  return 0;
+}

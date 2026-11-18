@@ -280,3 +280,34 @@ PYEOF
     grep -q 'a --static build needs extern' "$TMP/plain.log" \
         || fail "the extern-free refusal: $(tail -1 "$TMP/plain.log")"
     say "leg 4 ok: the static link answers E2E (two containers, archive code + dyld binds + the PIE rebase, ASLR live)"
+
+    # D2d cut 1: THE PANIC BOUNDARY — a panic inside a dylib
+    # export is the trap seats' DEFINED DEATH: the host process
+    # dies with the panic text and its backtrace (the runtime's
+    # own print law — no handler installs from a library), the
+    # rows before the panic answered, and nothing crosses the
+    # boundary back (the consumer's UNREACHABLE row never runs)
+    cp tests/ir/native131.rho "$TMP/mac131.rho"
+    cap 120 ./build/rho-self build "$TMP/mac131.rho" --target=native-mac-dylib \
+        --export=rho_ok --export=rho_boom >"$TMP/mac131.log" 2>&1 \
+        || fail "rho-self panic-boundary dylib build: $(tail -1 "$TMP/mac131.log")"
+    [ -s "$TMP/mac131.dylib" ] || fail "no panic-boundary dylib artifact"
+    clang -arch arm64 -include "$TMP/mac131.h" -o "$TMP/mac131_consumer" tests/ir/native131_consumer.c \
+        || fail "the panic-boundary consumer compile"
+    pout=$(cap 20 "$TMP/mac131_consumer" "$TMP/mac131.dylib" 2>"$TMP/p131.err")
+    prc=$(cap 20 "$TMP/mac131_consumer" "$TMP/mac131.dylib" >/dev/null 2>&1; echo $?)
+    printf '%s\n' "$pout" | grep -q '^consumer ok$' \
+        || fail "the panic-boundary ok row: ($pout)"
+    # the DEFINED DEATH: the panic exit (101), the panic text +
+    # the backtrace on stderr, and the boundary never crossed
+    [ "$prc" = 101 ] || fail "the panic-boundary death: expected rc=101, got '$prc'"
+    grep -q '^panic: unwrap on empty' "$TMP/p131.err" \
+        || fail "the panic text: $(cat "$TMP/p131.err")"
+    grep -q '^backtrace:' "$TMP/p131.err" \
+        || fail "the panic backtrace: $(cat "$TMP/p131.err")"
+    grep -q 'rho_boom' "$TMP/p131.err" \
+        || fail "the backtrace names the export: $(cat "$TMP/p131.err")"
+    grep -q 'UNREACHABLE' "$TMP/p131.err" \
+        && fail "the boundary crossed back (the UNREACHABLE row ran)"
+    rm -f "$TMP/p131.err"
+    say "leg 5 ok: the panic boundary (the defined death across the ABI — the text, the backtrace, the export named, nothing crossed back)"

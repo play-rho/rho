@@ -246,7 +246,12 @@ language parity and the native targets named by its acceptance:
   roads rebuild byte-identical. OPEN in D2c: the linux rows (the
   pending linux box);
 - **D2d** — callbacks, variadics, dynamic loading, ownership, and panic
-  boundaries;
+  boundaries. CUT 1 LANDED (2026-11-18): THE PANIC BOUNDARY — a
+  panic inside a dylib export is the trap seats' defined death
+  (the text + backtrace print from the library's own runtime,
+  no handler installs; the smoke's leg 5: native131 + its
+  consumer — rc=101 deterministic, the export named in the
+  trace, nothing crosses back);
 - **D2e** — package/link metadata, binding generation, cross compilation,
   and dependency locking;
 - **D2f** — the real-library vertical proof, sanitizers, release
