@@ -846,6 +846,11 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 // the env pair's k.* calls name the capture stub
                 // (the entry park rides wants_env)
                 let mut wants_env = false;
+                // E1's linux seats: the clock + os-seed anchors
+                // (k.clock_get/k.rand_get — the lower's
+                // interception names them; both linux roads alone)
+                let mut wants_clock = false;
+                let mut wants_rand = false;
                 // R3: str_from_bytes' counted copy (the io suite
                 // reaches it through read_file's to_string)
                 let mut wants_scopy = false;
@@ -909,6 +914,12 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                           }
                           if tn2 == "k.env_sizes" || tn2 == "k.env_get" || tn2 == "k.arg_sizes" || tn2 == "k.arg_get" {
                             wants_env = true;
+                          }
+                          if tn2 == "k.clock_get" {
+                            wants_clock = true;
+                          }
+                          if tn2 == "k.rand_get" {
+                            wants_rand = true;
                           }
                           if tn2 == "k.slice_copy" {
                             wants_scopy = true;
@@ -1093,6 +1104,14 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                   rt.push("k.env_get");
                   rt.push("k.arg_sizes");
                   rt.push("k.arg_get");
+                }
+                // E1's linux seats: each anchor links its own
+                // leaf alone (the conditional-link law)
+                if wants_clock {
+                  rt.push("k.clock_get");
+                }
+                if wants_rand {
+                  rt.push("k.rand_get");
                 }
                 if wants_nflt {
                   // F3: the float text family — the sprint cores

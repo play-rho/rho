@@ -1,0 +1,39 @@
+// native132.rho — E1's linux seats' E2E witness (THE CLOCK +
+// THE OS SEED): the two anchors answer through the real
+// syscalls on both linux roads (clock_gettime/getrandom under
+// the k.clock_get/k.rand_get leaves). The properties are the
+// whole assertion — the clock's sanity window, monotonicity,
+// two os draws never colliding — no cross-runtime pin (the
+// interpreter's shims stay deterministic by their own law; the
+// mac road refuses the class by name, the raw-svc wall).
+// expect: the native linux FFI lane
+use std.time;
+use std.rand;
+
+fn main() -> i32 {
+  let t1 = time.now();
+  let s1 = time.unix_secs(t1);
+  let ns1 = time.subsec_nanos(t1);
+  // the sanity window: 2023-11 (1.7e9) .. 2096 (4e9)
+  if s1 < 1700000000 || s1 >= 4000000000 {
+    return 1;
+  }
+  if ns1 < 0 || ns1 >= 1000000000 {
+    return 2;
+  }
+  // the wall clock never runs backwards
+  let t2 = time.now();
+  if time.unix_secs(t2) < s1 {
+    return 3;
+  }
+  // the os seed: real entropy — two draws never collide
+  let mut ra = rand.seed_from_os();
+  let mut rb = rand.seed_from_os();
+  let xa = rand.next_u64(mut ra);
+  let xb = rand.next_u64(mut rb);
+  if xa == xb {
+    return 4;
+  }
+  printf("e1 linux ok\n");
+  return 0;
+}

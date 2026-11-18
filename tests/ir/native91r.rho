@@ -1,16 +1,19 @@
 // native91r.rho — THE REACH MAP'S REFUSAL REMNANT (E3's recast,
 // 2026-11-12): the E1 remainder's named-refusal witness, the old
 // native91 pin's own shape. These seats — wasi.fd_stat,
-// fs.exists, rand.seed_from_os, time.now — are wasm-legal (this
-// program builds and runs on the wasm roads) but every native
-// seat still refuses them with the one shared law:
+// fs.exists — are wasm-legal (this program builds and runs on
+// the wasm roads) but every native seat still refuses them with
+// the one shared law:
 // "ext:wasi_snapshot_preview1:* is outside the module (the wasm
-// kernel fns are not native fns)". E1's flight is BLOCKED on the
-// mac road (the raw-svc mystery: a struct-writing syscall inside
+// kernel fns are not native fns)". E1's flight is BLOCKED on
+// the mac road (the raw-svc mystery: a struct-writing syscall inside
 // a native child answers a µs-rate first lane, not wall secs;
 // every E1 mac seat rides struct-writing syscalls into the same
-// child memory, so the row waits on that root — the linux roads'
-// seats land with the pending linux box). When a seat lands its
+// child memory, so the row waits on that root). The linux roads'
+// first seats LANDED (session 171): rand.seed_from_os and
+// time.now answer through k.rand_get/k.clock_get there — their
+// E2E rides native132 (this fixture still refuses whole on
+// every native road: fd_stat leads). When a seat lands its
 // row moves to native91.rho's green table.
 use std.wasi;
 use std.fs;

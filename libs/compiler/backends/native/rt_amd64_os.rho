@@ -555,6 +555,39 @@ pub fn emit_rt_btw_amd64(mut a: Asm) {
   a.label("rt_fr_ret");
   mn_ret(mut a);
 }
+// E1's linux seats: k.clock_get — clock_gettime(228): rdi =
+// the clock id (straight), rsi = the 16-byte timespec OUT (the
+// anchor's THIRD arg rides rdx — mov rsi,rdx, 48 89 D6
+// probe-pinned), rc in rax
+pub fn emit_clock_get_amd64(mut a: Asm) {
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(214);
+  mn_mov_r32_imm(mut a, 0, 228);
+  mn_syscall(mut a);
+  mn_ret(mut a);
+}
+// k.rand_get — getrandom(318): rdi/rsi straight through, rdx =
+// flags ZEROED (garbage must not become GRND_*). THE RC LAW (the
+// arm64 twin's own): the raw syscall answers the byte COUNT —
+// test rax,rax; js past; xor eax,eax — a positive count lands 0
+// (the anchor's WASI convention), a negative errno rides through
+pub fn emit_rand_get_amd64(mut a: Asm) {
+  mn_mov_r32_imm(mut a, 2, 0);
+  mn_mov_r32_imm(mut a, 0, 318);
+  mn_syscall(mut a);
+  // test rax, rax
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(192);
+  // js +2 (past the xor)
+  a.emit8(120);
+  a.emit8(2);
+  // xor eax, eax
+  a.emit8(49);
+  a.emit8(192);
+  mn_ret(mut a);
+}
 pub fn emit_rt_panic_amd64(mut a: Asm) {
   // the pair: [rbp] = the trapping fn's rbp, [rbp+8] = the trap
   // site (the trap seq's CALL return address)

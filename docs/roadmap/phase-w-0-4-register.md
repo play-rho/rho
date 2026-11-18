@@ -436,6 +436,34 @@ hold.
       already proved (native105/106/113/114 and their gate
       legs). Acceptance: each seat's E2E fixture + leg; the
       reach map cell flips in the same commit.
+      [E1's LINUX SEATS, CUT 1 LANDED (2026-11-19, session 171)
+      — THE CLOCK + THE OS SEED: the two anchors answer through
+      the REAL syscalls on both linux roads. THE INTERCEPTION:
+      clock_time_get/random_get's extern calls rewrite to
+      k.clock_get/k.rand_get at the native LOWER (the env seat's
+      own pattern — the args ride their seats whole; the clock's
+      precision middle moves to the syscall's tp seat in the
+      leaf), roads 1/2 alone; the mac road refuses the class BY
+      NAME (the raw-svc wall — session 150's register stands:
+      every E1 mac seat rides struct-writing syscalls into the
+      same child memory). THE LEAVES: clock_gettime (113 arm64 /
+      228 amd64, the mov rsi,rdx tp seat probe-pinned) and
+      getrandom (278 / 318, flags ZEROED — garbage must never
+      become GRND_*), each its own conditional link (the
+      wants twins: driver + the Wants collector + the par_link
+      guard chain). THE RC LAW, strace-found on the row's first
+      flight: the raw getrandom answers the byte COUNT (8) while
+      the anchor's std expects the WASI lane's 0-success — the
+      leaf normalizes (a compare-and-branch past a zeroing mov;
+      a positive count lands 0, a negative errno rides through,
+      the caller's rc != 0 names it). E2E: native132 — the clock's sanity window
+      (1.7e9..4e9) + wall-monotonicity + two os draws never
+      colliding, both ELF roads under docker; the smoke pins the
+      mac refusal by name. The reach map: time.now and
+      rand.seed_from_os leave native91r's refusal table for the
+      linux roads (fd_stat/fs.exists still refuse — the E1
+      remainder's own rows); the wasm road untouched (the
+      anchors stay host imports there).]
       [BLOCKED ON THE MAC ROAD, registered 2026-11-11 (session
       150): the time.now seat flew whole through the anchor +
       k.clock_get pattern (every rt lane, the allow-lists, the

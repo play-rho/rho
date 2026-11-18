@@ -97,6 +97,8 @@ use rt_amd64_flt.emit_nflt_sprint_amd64;
 use rt_amd64_flt.emit_nflt_sprint_fix_amd64;
 use rt_amd64_flt.emit_nfltp_amd64;
 use rt_amd64_os.emit_chmod_amd64;
+use rt_amd64_os.emit_clock_get_amd64;
+use rt_amd64_os.emit_rand_get_amd64;
 use rt_amd64_os.emit_exec_amd64;
 use rt_amd64_os.emit_io_open_amd64;
 use rt_amd64_os.emit_ksigaction_amd64;
@@ -230,6 +232,16 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   }
   if name == "k.arg_get" {
     emit_arg_get_amd64(mut a);
+    return Result.Ok(0);
+  }
+  // E1's linux seats (the arm64 twin's rows — the anchors'
+  // leaves)
+  if name == "k.clock_get" {
+    emit_clock_get_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.rand_get" {
+    emit_rand_get_amd64(mut a);
     return Result.Ok(0);
   }
   if name == "k.slice_copy" {

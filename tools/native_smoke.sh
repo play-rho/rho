@@ -1238,6 +1238,39 @@ if [ -x ./build/rho-self ]; then
     pbout2=$(cap 20 "$TMP/pbt.mac-arm64" 2>&1; true)
     [ "$pbout1" = "$pbout2" ] || fail "panicbt text not deterministic"
     say "leg 4 ok: PANIC BACKTRACE — $frames resolved frames, exit 101, byte-identical text"
+    # E1's linux seats: THE CLOCK + THE OS SEED answer through
+    # the real syscalls on both ELF roads (k.clock_get /
+    # k.rand_get — the anchors' extern calls intercepted at the
+    # native lower); the mac road refuses the class by name (the
+    # raw-svc wall, E1's register). Docker IS the linux box
+    cp tests/ir/native132.rho "$TMP/e1l.rho"
+    mrc=$(cap 120 ./build/rho-self build "$TMP/e1l.rho" --target=native-mac-arm64 >/dev/null 2>&1; echo $?)
+    [ "$mrc" != 0 ] || fail "e1l mac build: expected the named refusal, got rc=0"
+    mmsg=$(cap 120 ./build/rho-self build "$TMP/e1l.rho" --target=native-mac-arm64 2>&1)
+    printf '%s\n' "$mmsg" | grep -q "ride the linux roads alone" \
+        || fail "e1l mac refusal name: ($mmsg)"
+    if command -v docker >/dev/null 2>&1 \
+       && docker image inspect docker.m.daocloud.io/library/alpine:3.20 >/dev/null 2>&1; then
+        for e1isa in amd64 arm64; do
+            cap 120 ./build/rho-self build "$TMP/e1l.rho" --target=native-$e1isa \
+                >"$TMP/e1l-$e1isa.log" 2>&1 \
+                || fail "rho-self native-$e1isa e1l build: $(tail -1 "$TMP/e1l-$e1isa.log")"
+            [ -s "$TMP/e1l.$e1isa" ] || fail "no e1l artifact ($e1isa)"
+            chmod +x "$TMP/e1l.$e1isa"
+            eout=$(cap 55 docker run --rm --platform linux/$e1isa \
+                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                   /smoke/e1l.$e1isa 2>&1; true)
+            erc=$(cap 55 docker run --rm --platform linux/$e1isa \
+                  -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                  sh -c '/smoke/e1l.'$e1isa' >/dev/null 2>&1; echo $?')
+            [ "$erc" = 0 ] || fail "e1l exec ($e1isa): expected rc=0, got '$erc'"
+            printf '%s\n' "$eout" | grep -q '^e1 linux ok$' \
+                || fail "e1l stdout ($e1isa): ($eout)"
+        done
+        say "leg 4 ok: E1's linux seats answer (the clock's sanity window + the os seed, both ELF roads)"
+    else
+        say "leg 4: (docker away — E1's linux rows SKIP)"
+    fi
     # N1.1f: string EQUALITY un-refused — k.strequal's mac seat
     # (the dual-test normalizer) execs green: every compare branch
     # rides in native53 (equal content, len mismatch, same-len

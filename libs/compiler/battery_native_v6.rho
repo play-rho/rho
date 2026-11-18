@@ -425,6 +425,42 @@ test "native 9c-3 (the review's seat): the E1 remnant refuses by name — the GR
     },
   }
 }
+test "E1's linux seats: the clock + os-seed anchors build on the linux roads (the mac refusal named)" {
+  // the anchors' leaves seat on roads 1/2 — the builds go green
+  // whole (k.clock_get/k.rand_get; the rc law — the raw count
+  // normalizes to the anchor's 0-success); the mac road refuses
+  // the class at the lower by name (the raw-svc wall, E1's
+  // register). The EXEC rows are the smoke's docker legs (the
+  // clock's sanity window + the never-colliding seeds)
+  match build_native("tests/ir/native132.rho", "amd64") {
+    Result.Err(e) => {
+      panic("e1-amd64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native132.rho", "arm64") {
+    Result.Err(e2) => {
+      panic("e1-arm64: " + e2);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native_mac("tests/ir/native132.rho") {
+    Result.Ok(_) => {
+      panic("the mac road built the anchors (the refusal law must hold)");
+    },
+    Result.Err(e3) => {
+      assert(str_contains(e3, "ride the linux roads alone"));
+    },
+  }
+  // the wasm road keeps its own kernel: the anchors stay host
+  // imports there (the module's import table carries them)
+  match build_wasm("tests/ir/native132.rho") {
+    Result.Err(e4) => {
+      panic("e1-wasm: " + e4);
+    },
+    Result.Ok(_) => {},
+  }
+}
 test "ring81: the Unreachable term seats — a no-break loop's dead exit tail traps, both isels (the byte pin)" {
   // ring81's leg-2 death: vfs_file_ancestor (the compiler's own
   // source, the first fn with the shape) hit "term not in the

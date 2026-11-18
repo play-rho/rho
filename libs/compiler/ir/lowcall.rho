@@ -966,6 +966,43 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                     ai = ai + 1;
                   }
                   let key = ext_key(it.ext_mod, it.name, it.ty_ann.get());
+                  // E1's linux seats: THE ANCHORS intercepted at the
+                  // native lower — clock_time_get/random_get's extern
+                  // calls rewrite to k.clock_get/k.rand_get on the
+                  // linux roads (the env seat's own pattern; the args
+                  // ride their seats whole — the clock's precision
+                  // middle moves to the syscall's tp seat in the
+                  // leaf); the mac road refuses the class by name
+                  // (the raw-svc wall — E1's register, session 150:
+                  // every E1 mac seat rides struct-writing syscalls
+                  // into the same child memory)
+                  if lw.native && (it.name == "clock_time_get" || it.name == "random_get") {
+                    if lw.ck.road == 1 || lw.ck.road == 2 {
+                      let callee2 = if it.name == "clock_time_get" {
+                        "k.clock_get"
+                      } else {
+                        "k.rand_get"
+                      };
+                      let mut margs: Vec[Val] = Vec.default();
+                      let mut mi2: usize = 0;
+                      while mi2 < args.len() {
+                        let mt2 = if mi2 < len(ps2) {
+                          ir_ty(ps2[mi2])
+                        } else {
+                          IrTy.I64
+                        };
+                        margs.push(Val.Reg(materialize(mut lw, args.get(mi2).get(), mt2)));
+                        mi2 = mi2 + 1;
+                      }
+                      if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {
+                        return Val.Reg(lw.f.emit(lw.cur, ir_ty(rs2[0]), IrOp.Call(callee2, margs)));
+                      }
+                      let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee2, margs));
+                      return Val.I64(0);
+                    }
+                    lw.err = "native: the clock/os-seed anchors ride the linux roads alone (the mac road's raw-svc wall — E1's register)";
+                    return Val.I64(0);
+                  }
                   if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {
                     return Val.Reg(lw.f.emit(lw.cur, ir_ty(rs2[0]), IrOp.Call(key, args)));
                   }

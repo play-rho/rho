@@ -901,3 +901,32 @@ pub fn emit_env_get_arm64(mut a: Asm) {
 pub fn emit_arg_get_arm64(mut a: Asm) {
   emit_envf_get_arm64(mut a, 16504, "arg_gv_");
 }
+// E1's linux seats: k.clock_get — clock_gettime(113), the time
+// anchor's own syscall. The anchor's arg list rides its seats:
+// x0 = the clock id (straight through), x1 = the 16-byte
+// timespec OUT (the anchor's THIRD arg — the precision middle
+// moves to the tp seat here), rc in x0
+pub fn emit_clock_get_arm64(mut a: Asm) {
+  mn_mov_x(mut a, 1, 2);
+  mn_movz(mut a, 8, 113);
+  mn_svc(mut a, 0);
+  mn_ret64(mut a);
+}
+// k.rand_get — getrandom(278): x0 = the buf (straight), x1 =
+// the len (straight), x2 = flags ZEROED (garbage must not
+// become GRND_*). THE RC LAW: the anchor's convention is the
+// WASI lane's (0 = success) but the raw syscall answers the
+// byte COUNT — the leaf normalizes (cmp x0,#0; b.le past; a
+// positive count lands 0; a negative errno rides through, the
+// caller's rc != 0 names it). Strace-found on the first flight:
+// the syscall answered 8 and std's rc != 0 panicked anyway
+pub fn emit_rand_get_arm64(mut a: Asm) {
+  mn_movz(mut a, 2, 0);
+  mn_movz(mut a, 8, 278);
+  mn_svc(mut a, 0);
+  mn_subs_imm(mut a, 31, 0, 0);
+  mn_bcond(mut a, "krg_ok_a", 13);
+  mn_movz(mut a, 0, 0);
+  a.label("krg_ok_a");
+  mn_ret64(mut a);
+}
