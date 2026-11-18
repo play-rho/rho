@@ -243,12 +243,16 @@ PYEOF
     # no lldb slide-zero luck)
     cap 30 clang -arch arm64 -c tests/ir/native130_stat.c -o "$TMP/stat130.o" \
         || fail "the static-link witness compile"
-    rm -f "$TMP/libstat130.a"
+    cap 30 clang -arch arm64 -c tests/ir/native130_ptr.c -o "$TMP/ptr130.o" \
+        || fail "the pointer-container witness compile"
+    rm -f "$TMP/libstat130.a" "$TMP/libptr130.a"
     cap 30 ar rcs "$TMP/libstat130.a" "$TMP/stat130.o" \
         || fail "the static-link witness archive"
+    cap 30 ar rcs "$TMP/libptr130.a" "$TMP/ptr130.o" \
+        || fail "the pointer-container witness archive"
     cp tests/ir/native130.rho "$TMP/n130.rho"
     cap 120 ./build/rho-self build "$TMP/n130.rho" --target=native-mac-arm64 \
-        --static="$TMP/libstat130.a" >"$TMP/n130.log" 2>&1 \
+        --static="$TMP/libstat130.a" --static="$TMP/libptr130.a" >"$TMP/n130.log" 2>&1 \
         || fail "the static-link build: $(tail -1 "$TMP/n130.log")"
     [ -s "$TMP/n130.mac-arm64" ] || fail "no static-link artifact"
     chmod +x "$TMP/n130.mac-arm64"
@@ -257,15 +261,17 @@ PYEOF
     [ "$nrc" = 0 ] || fail "the static-link exec: expected rc=0, got '$nrc'"
     printf '%s\n' "$nout" | grep -q '^static ok$' \
         || fail "the static-link stdout: ($nout)"
-    # the refusal rows: a second --static refuses by name (one
-    # container this cut), a --static build without extern "C"
+    # the refusal rows: cut 11 seats MULTIPLE containers (the
+    # order law above); a --static row that is not an archive
+    # refuses whole, and a --static build without extern "C"
     # rows refuses whole
+    printf 'not an archive\n' > "$TMP/notar.a"
     cap 120 ./build/rho-self build "$TMP/n130.rho" --target=native-mac-arm64 \
-        --static="$TMP/libstat130.a" --static="$TMP/libstat130.a" \
+        --static="$TMP/libstat130.a" --static="$TMP/notar.a" \
         >"$TMP/n130b.log" 2>&1 \
-        && fail "the second --static row should refuse"
-    grep -q "one --static row rides this cut" "$TMP/n130b.log" \
-        || fail "the second-row refusal: $(tail -1 "$TMP/n130b.log")"
+        && fail "a non-archive --static row should refuse"
+    grep -q "not an ar archive" "$TMP/n130b.log" \
+        || fail "the non-archive refusal: $(tail -1 "$TMP/n130b.log")"
     cp tests/ir/native115.rho "$TMP/n115s.rho" 2>/dev/null || true
     printf 'fn main() -> i32 { return 0; }\n' > "$TMP/plain.rho"
     cap 120 ./build/rho-self build "$TMP/plain.rho" --target=native-mac-arm64 \
@@ -273,4 +279,4 @@ PYEOF
         && fail "an extern-free --static build should refuse"
     grep -q 'a --static build needs extern' "$TMP/plain.log" \
         || fail "the extern-free refusal: $(tail -1 "$TMP/plain.log")"
-    say "leg 4 ok: the static link answers E2E (archive code + dyld binds + the PIE rebase, ASLR live)"
+    say "leg 4 ok: the static link answers E2E (two containers, archive code + dyld binds + the PIE rebase, ASLR live)"

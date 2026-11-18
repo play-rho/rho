@@ -296,6 +296,35 @@ hold.
       self canary byte-identical; fmt fixpoint. OPEN in D2b:
       multiple --static containers, the linux rows (the
       pending linux box).]
+      [D2b CUT 11 LANDED (2026-11-18, session 170) — MULTIPLE
+      --static CONTAINERS: N rows answer as ONE merged Archive
+      (the container concat — the containers' BYTES concatenate
+      with every member offset and table row re-based by its
+      file's prefix, so the single-archive law below rides
+      whole). THE ORDER LAW: the containers walk in command
+      order and the FIRST row answers a name — a duplicate
+      definition in a later container never pulls through its
+      own debt (the lazy-pull semantics), but a later member
+      PULLED for another symbol still collides with the first's
+      seat and the duplicate law refuses by name (ld's own
+      behavior — archives never auto-dedup; the [A,B]-builds /
+      [B,A]-refuses pair is the law's two halves). THE INDEXED
+      LAW: an unindexed container refuses by name whatever
+      rides beside it (the debts it looks like it answers would
+      silently fall to dyld). The Archive struct grew its PARSED
+      table seat (filled at read; the deferred symdef parse
+      selection used to own — a corrupt table now refuses AT
+      THE READ, same text; the merged container's table rides
+      the same seat). E2E: the smoke's static leg compiles TWO
+      C containers (native130_stat.c + the new native130_ptr.c
+      — the pointer row rides its own archive), the two-row
+      build answers through both, ASLR live, both orders; a
+      non-archive --static row refuses whole. Batteries: the
+      concat's order/duplicate/indexed rows (static_w 8/8; the
+      reader's symdef-refusal row re-seated on the read-side
+      parse), static 3/3 + macho 31/31 + dylib 6/6; the full
+      D2-lane smoke green. OPEN in D2b: the linux rows (the
+      pending linux box).]
       [D2c CUT 4 LANDED (2026-11-15, session 163's third wind)
       — EXTERNS INSIDE THE DYLIB: cut 1's self-contained boundary
       RETIRED — a library that both imports (extern "C" +

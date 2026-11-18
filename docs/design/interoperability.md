@@ -162,9 +162,13 @@ language parity and the native targets named by its acceptance:
   non-empty-band image; a band past the tail refuses by
   name), and resolve_syms' N_VALUE LAW (n_value is the
   object's own address space, the section's addr rides under
-  it — text fixtures had passed by coincidence). OPEN in D2b:
-  multiple --static containers, the linux rows (the pending
-  linux box);
+  it — text fixtures had passed by coincidence). CUT 11 LANDED
+  (same day): MULTIPLE --static CONTAINERS — the container
+  concat (bytes concatenated, offsets re-based; the order law
+  = ld's first-row answer, the duplicate law refuses a later
+  pulled member's collision, an unindexed container refuses by
+  name). E2E: two C containers, both orders, ASLR live. OPEN
+  in D2b: the linux rows (the pending linux box);
 - **D2c** — rho exports, runtime initialization, generated headers, and a
   C consumer. CUT 1 LANDED (2026-11-14): the dylib artifact —
   `--target=native-mac-dylib` over `--export` rows (the export trie written

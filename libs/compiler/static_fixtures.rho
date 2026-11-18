@@ -449,3 +449,568 @@ pub fn rrow(off: i64, symnum: i64, pcrel: bool, length: i64, ext: bool, rtype: i
 pub fn wrd(b: Vec[u8], at: i64) -> i64 {
   return b.get(at as usize).get() as i64 | b.get(at as usize + 1).get() as i64 << 8 | b.get(at as usize + 2).get() as i64 << 16 | b.get(at as usize + 3).get() as i64 << 24;
 }
+// ---- the D2 writer/merge batteries' shared builders (moved
+// from battery_macho_static_w.rho at cut 11's own size-law
+// cut — every synthetic object/archive builder and the parse
+// helpers live here, the batteries keep rows alone) ----
+pub fn sd_build(names: Vec[string], offs: Vec[i64]) -> Vec[u8] {
+  let mut sd: Vec[u8] = Vec.default();
+  push32(mut sd, names.len() as i64 * 8);
+  let mut strxs: Vec[i64] = Vec.default();
+  let mut blk: Vec[u8] = Vec.default();
+  let mut i: usize = 0;
+  while i < names.len() {
+    strxs.push(blk.len() as i64);
+    push_nt(mut blk, names.get(i).get());
+    i = i + 1;
+  }
+  i = 0;
+  while i < names.len() {
+    push32(mut sd, strxs.get(i).get());
+    push32(mut sd, offs.get(i).get());
+    i = i + 1;
+  }
+  push32(mut sd, blk.len() as i64);
+  let mut ci: usize = 0;
+  while ci < blk.len() {
+    sd.push(blk.get(ci).get());
+    ci = ci + 1;
+  }
+  return sd;
+}
+pub fn synth_obj_g() -> Vec[u8] {
+  let mut o: Vec[u8] = Vec.default();
+  push32(mut o, 4277009103);
+  push32(mut o, 16777228);
+  push32(mut o, 0);
+  push32(mut o, 1);
+  push32(mut o, 2);
+  push32(mut o, 176);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 25);
+  push32(mut o, 152);
+  name16(mut o, "");
+  push64(mut o, 0);
+  push64(mut o, 16);
+  push64(mut o, 208);
+  push64(mut o, 16);
+  push32(mut o, 7);
+  push32(mut o, 7);
+  push32(mut o, 1);
+  push32(mut o, 0);
+  name16(mut o, "__text");
+  name16(mut o, "__TEXT");
+  push64(mut o, 0);
+  push64(mut o, 16);
+  push32(mut o, 208);
+  push32(mut o, 2);
+  push32(mut o, 224);
+  push32(mut o, 4);
+  push32(mut o, 2147483648);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 2);
+  push32(mut o, 24);
+  push32(mut o, 256);
+  push32(mut o, 5);
+  push32(mut o, 336);
+  push32(mut o, 29);
+  // the two pairs, pre-relocation (the probe's own words)
+  push32(mut o, 2415919112);
+  push32(mut o, 4181721352);
+  push32(mut o, 2415919112);
+  push32(mut o, 4181721352);
+  // the reloc rows: (0,5,s3) (4,6,s3) (8,5,s4) (12,6,s4)
+  push32(mut o, 0);
+  push32(mut o, 1560281091);
+  push32(mut o, 4);
+  push32(mut o, 1811939331);
+  push32(mut o, 8);
+  push32(mut o, 1560281092);
+  push32(mut o, 12);
+  push32(mut o, 1811939332);
+  // five nlist rows at 256..336, patched after
+  let mut si: usize = 0;
+  while si < 5 {
+    push32(mut o, 0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    push64(mut o, 0);
+    si = si + 1;
+  }
+  // row 1 (_g_fn): strx 1, N_EXT|N_SECT, sect 1 (row base 272)
+  o.set(272, 1);
+  o.set(276, 15);
+  o.set(277, 1);
+  // row 2 (_g_loc): strx 7, local N_SECT, sect 1, value 8 (288)
+  o.set(288, 7);
+  o.set(292, 14);
+  o.set(293, 1);
+  o.set(296, 8);
+  // row 3 (_g_ext): strx 14, N_EXT alone (304)
+  o.set(304, 14);
+  o.set(308, 1);
+  // row 4 (_g2_ext): strx 21, N_EXT alone (320)
+  o.set(320, 21);
+  o.set(324, 1);
+  // the name table at 336
+  o.push(0);
+  push_nt(mut o, "_g_fn");
+  push_nt(mut o, "_g_loc");
+  push_nt(mut o, "_g_ext");
+  push_nt(mut o, "_g2_ext");
+  return o;
+}
+pub fn rdi(b: Vec[u8], at: i64) -> i64 {
+  return b.get(at as usize).get() as i64 | b.get(at as usize + 1).get() as i64 << 8 | b.get(at as usize + 2).get() as i64 << 16 | b.get(at as usize + 3).get() as i64 << 24;
+}
+pub fn rdi64(b: Vec[u8], at: i64) -> i64 {
+  let mut v: i64 = 0;
+  let mut i: i64 = 7;
+  while i >= 0 {
+    v = v << 8 | b.get((at + i) as usize).get() as i64;
+    i = i - 1;
+  }
+  return v;
+}
+// walk the load commands: the named segment's command seat
+pub fn seg_cmd_at(b: Vec[u8], nm: string) -> i64 {
+  let ncmds = rdi(b, 16);
+  let mut at: i64 = 32;
+  let mut ci: i64 = 0;
+  while ci < ncmds {
+    let csz = rdi(b, at + 4);
+    if rdi(b, at) == 25 {
+      // the segname's 16 NUL-padded bytes
+      let mut ok = true;
+      let mut ki: usize = 0;
+      while ki < len(nm) {
+        if b.get((at + 8) as usize + ki).get() != nm[ki] {
+          ok = false;
+        }
+        ki = ki + 1;
+      }
+      if ok && (len(nm) as i64 >= 16 || b.get((at + 8) as usize + len(nm)).get() == 0) {
+        return at;
+      }
+    }
+    at = at + csz;
+    ci = ci + 1;
+  }
+  return 0 - 1;
+}
+pub fn synth_obj_stat(with_ptr: bool) -> Vec[u8] {
+  // the false road is CUT 9B's own object BYTE-FOR-BYTE (the
+  // merge row's pins ride it); the true road grows cut 10's
+  // pointer row — a second section __data whose first word an
+  // UNSIGNED length-3 relocation patches with the internal
+  // cell's seat (symnum 4, the local _p_cell at data+8), and
+  // the _stat_ptr export beside the other two (the layout:
+  // commands [32, 288), content [288, 320), the relocation row
+  // [320, 328), the nlist rows [328, 424), the names at 424)
+  let nsects: i64 = if with_ptr {
+    2
+  } else {
+    1
+  };
+  let sizeofcmds: i64 = if with_ptr {
+    256
+  } else {
+    176
+  };
+  let fileoff: i64 = if with_ptr {
+    288
+  } else {
+    208
+  };
+  let fsize: i64 = if with_ptr {
+    32
+  } else {
+    16
+  };
+  let mut o: Vec[u8] = Vec.default();
+  push32(mut o, 4277009103);
+  push32(mut o, 16777228);
+  push32(mut o, 0);
+  push32(mut o, 1);
+  push32(mut o, 2);
+  push32(mut o, sizeofcmds);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 25);
+  push32(mut o, 152 + 80 * (nsects - 1));
+  name16(mut o, "");
+  push64(mut o, 0);
+  push64(mut o, fsize);
+  push64(mut o, fileoff);
+  push64(mut o, fsize);
+  push32(mut o, 7);
+  push32(mut o, 7);
+  push32(mut o, nsects);
+  push32(mut o, 0);
+  name16(mut o, "__text");
+  name16(mut o, "__TEXT");
+  push64(mut o, 0);
+  push64(mut o, 16);
+  push32(mut o, fileoff);
+  push32(mut o, 2);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 2147483648);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  if with_ptr {
+    // section 1: __data — the pointer word at 0, the cell at 8
+    name16(mut o, "__data");
+    name16(mut o, "__DATA");
+    push64(mut o, 16);
+    push64(mut o, 16);
+    push32(mut o, 304);
+    push32(mut o, 3);
+    push32(mut o, 320);
+    push32(mut o, 1);
+    push32(mut o, 0);
+    push32(mut o, 0);
+    push32(mut o, 0);
+    push32(mut o, 0);
+    // the symtab command (in the command region, before content)
+    push32(mut o, 2);
+    push32(mut o, 24);
+    push32(mut o, 328);
+    push32(mut o, 6);
+    push32(mut o, 424);
+    push32(mut o, 44);
+    // __text: sixteen zero bytes (the row never runs)
+    {
+      let mut zi: usize = 0;
+      while zi < 16 {
+        o.push(0);
+        zi = zi + 1;
+      }
+    };
+    // __data: sixteen zero bytes (the pointer word patched at
+    // build; the cell's own eight bytes ride after it)
+    {
+      let mut zi2: usize = 0;
+      while zi2 < 16 {
+        o.push(0);
+        zi2 = zi2 + 1;
+      }
+    };
+    // the relocation row: UNSIGNED length 3, extern-form,
+    // symbol 4 (info = 4 | 3<<25 | 1<<27)
+    push32(mut o, 0);
+    push32(mut o, 234881028);
+    // six nlist rows at 328..424
+    {
+      let mut si: usize = 0;
+      while si < 6 {
+        push32(mut o, 0);
+        o.push(0);
+        o.push(0);
+        o.push(0);
+        o.push(0);
+        push64(mut o, 0);
+        si = si + 1;
+      }
+    };
+    // row 1 (_stat_add): strx 1, N_EXT|N_SECT, sect 1 (base 344)
+    o.set(344, 1);
+    o.set(348, 15);
+    o.set(349, 1);
+    // row 2 (_stat_twice): strx 11, 0x0f, sect 1, value 8 (360)
+    o.set(360, 11);
+    o.set(364, 15);
+    o.set(365, 1);
+    o.set(368, 8);
+    // row 3 (_l): strx 23, local N_SECT, sect 1 (376)
+    o.set(376, 23);
+    o.set(380, 14);
+    o.set(381, 1);
+    // row 4 (_p_cell): strx 26, local N_SECT, sect 2, value 8 (392)
+    o.set(392, 26);
+    o.set(396, 14);
+    o.set(397, 2);
+    o.set(400, 8);
+    // row 5 (_stat_ptr): strx 34, N_EXT|N_SECT, sect 1, value 12 (408)
+    o.set(408, 34);
+    o.set(412, 15);
+    o.set(413, 1);
+    o.set(416, 12);
+    // the name table at 424
+    o.push(0);
+    push_nt(mut o, "_stat_add");
+    push_nt(mut o, "_stat_twice");
+    push_nt(mut o, "_l");
+    push_nt(mut o, "_p_cell");
+    push_nt(mut o, "_stat_ptr");
+    return o;
+  }
+  push32(mut o, 2);
+  push32(mut o, 24);
+  push32(mut o, 224);
+  push32(mut o, 4);
+  push32(mut o, 288);
+  push32(mut o, 26);
+  {
+    let mut zi: usize = 0;
+    while zi < 16 {
+      o.push(0);
+      zi = zi + 1;
+    }
+  };
+  let mut si: usize = 0;
+  while si < 4 {
+    push32(mut o, 0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    o.push(0);
+    push64(mut o, 0);
+    si = si + 1;
+  }
+  // row 1 (_stat_add): strx 1, N_EXT|N_SECT, sect 1 (base 240)
+  o.set(240, 1);
+  o.set(244, 15);
+  o.set(245, 1);
+  // row 2 (_stat_twice): strx 11, 0x0f, sect 1, value 8 (256)
+  o.set(256, 11);
+  o.set(260, 15);
+  o.set(261, 1);
+  o.set(264, 8);
+  // row 3 (_l): strx 23, local N_SECT, sect 1 (272)
+  o.set(272, 23);
+  o.set(276, 14);
+  o.set(277, 1);
+  o.push(0);
+  push_nt(mut o, "_stat_add");
+  push_nt(mut o, "_stat_twice");
+  push_nt(mut o, "_l");
+  return o;
+}
+// CUT 10's pointer fixture: one member, two sections — a tiny
+// __text and a __data whose first word an UNSIGNED length-3 row
+// patches with the internal cell's absolute seat (the probe's
+// own shape: `static void* pptr = &pcell`). text_abs seats the
+// SAME row in __text's table instead — the refusal's witness
+pub fn synth_obj_p(text_abs: bool) -> Vec[u8] {
+  // the layout: commands [32, 288) — the segment with its two
+  // sections then the symtab command; content [288, 312) — the
+  // 8-byte __text then the 16-byte __data; the relocation row
+  // [320, 328); the nlist rows [328, 360); the names at 360
+  let mut o: Vec[u8] = Vec.default();
+  push32(mut o, 4277009103);
+  push32(mut o, 16777228);
+  push32(mut o, 0);
+  push32(mut o, 1);
+  push32(mut o, 2);
+  push32(mut o, 256);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 25);
+  push32(mut o, 232);
+  name16(mut o, "");
+  push64(mut o, 0);
+  push64(mut o, 24);
+  push64(mut o, 288);
+  push64(mut o, 24);
+  push32(mut o, 7);
+  push32(mut o, 7);
+  push32(mut o, 2);
+  push32(mut o, 0);
+  // section 0: __text — the row rides here in the refusal twin
+  name16(mut o, "__text");
+  name16(mut o, "__TEXT");
+  push64(mut o, 0);
+  push64(mut o, 8);
+  push32(mut o, 288);
+  push32(mut o, 2);
+  if text_abs {
+    push32(mut o, 312);
+    push32(mut o, 1);
+  } else {
+    push32(mut o, 0);
+    push32(mut o, 0);
+  }
+  push32(mut o, 2147483648);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  // section 1: __data — the pointer word at 0, the cell at 8
+  name16(mut o, "__data");
+  name16(mut o, "__DATA");
+  push64(mut o, 8);
+  push64(mut o, 16);
+  push32(mut o, 296);
+  push32(mut o, 3);
+  if text_abs {
+    push32(mut o, 0);
+    push32(mut o, 0);
+  } else {
+    push32(mut o, 312);
+    push32(mut o, 1);
+  }
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  // the symtab command (in the command region, before content)
+  push32(mut o, 2);
+  push32(mut o, 24);
+  push32(mut o, 320);
+  push32(mut o, 2);
+  push32(mut o, 352);
+  push32(mut o, 15);
+  // __text: 8 bytes (a ret + a nop — the words never matter here)
+  push32(mut o, 3596444672);
+  push32(mut o, 3573751839);
+  // __data: 16 zero bytes (the pointer word patched at build)
+  {
+    let mut zi: usize = 0;
+    while zi < 16 {
+      o.push(0);
+      zi = zi + 1;
+    }
+  };
+  // the relocation row: UNSIGNED length 3, extern-form, symbol 1
+  // (info = symnum 1 | length 3<<25 | ext 1<<27)
+  push32(mut o, 0);
+  push32(mut o, 234881025);
+  // the nlist rows
+  {
+    let mut si: usize = 0;
+    while si < 2 {
+      push32(mut o, 0);
+      o.push(0);
+      o.push(0);
+      o.push(0);
+      o.push(0);
+      push64(mut o, 0);
+      si = si + 1;
+    }
+  };
+  // row 0 (_p_fn): strx 1, N_EXT|N_SECT, sect 1 (base 328)
+  o.set(320, 1);
+  o.set(324, 15);
+  o.set(325, 1);
+  // row 1 (_p_cell): strx 6, local N_SECT, sect 2, value 16
+  // (the IN-OBJECT address — __data's own addr 8 + the cell's
+  // offset 8; the n_value law seats section-relative at resolve)
+  o.set(336, 6);
+  o.set(340, 14);
+  o.set(341, 2);
+  o.set(344, 16);
+  o.push(0);
+  push_nt(mut o, "_p_fn");
+  push_nt(mut o, "_p_cell");
+  return o;
+}
+// CUT 11's ptr-only member: the disjoint container fixture —
+// __text + the pointer __data + the one export (the cross-
+// container case's own shape; the layout mirrors synth_obj_p:
+// commands [32, 288), content [288, 320), the row [320, 328),
+// two nlist rows [328, 360), the names at 360)
+pub fn synth_obj_ptr() -> Vec[u8] {
+  let mut o: Vec[u8] = Vec.default();
+  push32(mut o, 4277009103);
+  push32(mut o, 16777228);
+  push32(mut o, 0);
+  push32(mut o, 1);
+  push32(mut o, 2);
+  push32(mut o, 256);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 25);
+  push32(mut o, 232);
+  name16(mut o, "");
+  push64(mut o, 0);
+  push64(mut o, 24);
+  push64(mut o, 288);
+  push64(mut o, 24);
+  push32(mut o, 7);
+  push32(mut o, 7);
+  push32(mut o, 2);
+  push32(mut o, 0);
+  name16(mut o, "__text");
+  name16(mut o, "__TEXT");
+  push64(mut o, 0);
+  push64(mut o, 8);
+  push32(mut o, 288);
+  push32(mut o, 2);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 2147483648);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  name16(mut o, "__data");
+  name16(mut o, "__DATA");
+  push64(mut o, 8);
+  push64(mut o, 16);
+  push32(mut o, 296);
+  push32(mut o, 3);
+  push32(mut o, 312);
+  push32(mut o, 1);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 2);
+  push32(mut o, 24);
+  push32(mut o, 320);
+  push32(mut o, 2);
+  push32(mut o, 352);
+  push32(mut o, 19);
+  // __text: eight zero bytes (the row never runs)
+  {
+    let mut zi: usize = 0;
+    while zi < 8 {
+      o.push(0);
+      zi = zi + 1;
+    }
+  };
+  // __data: sixteen zero bytes (the pointer word patched at build)
+  {
+    let mut zi2: usize = 0;
+    while zi2 < 16 {
+      o.push(0);
+      zi2 = zi2 + 1;
+    }
+  };
+  // the relocation row: UNSIGNED length 3, extern-form,
+  // symbol 1 (info = 1 | 3<<25 | 1<<27)
+  push32(mut o, 0);
+  push32(mut o, 234881025);
+  // two nlist rows at 328..360
+  {
+    let mut si: usize = 0;
+    while si < 2 {
+      push32(mut o, 0);
+      o.push(0);
+      o.push(0);
+      o.push(0);
+      o.push(0);
+      push64(mut o, 0);
+      si = si + 1;
+    }
+  };
+  // row 0 (_stat_ptr): strx 1, N_EXT|N_SECT, sect 1 (base 328)
+  o.set(320, 1);
+  o.set(324, 15);
+  o.set(325, 1);
+  // row 1 (_p_cell): strx 12, local N_SECT, sect 2, value 16
+  // (the in-object address: __data's addr 8 + the cell's 8)
+  o.set(336, 12);
+  o.set(340, 14);
+  o.set(341, 2);
+  o.set(344, 16);
+  o.push(0);
+  push_nt(mut o, "_stat_ptr");
+  push_nt(mut o, "_p_cell");
+  return o;
+}

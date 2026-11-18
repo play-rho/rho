@@ -233,20 +233,15 @@ test "macho: D2b cut 4 — the static-link reader (the ar container, the symdef 
     push32(mut sd2, 2);
     push_nt(mut sd2, "z");
     ar_long_member(mut g, "__.SYMDEF", 12, sd2);
+    // CUT 11's re-seat: the table parse rides archive_read
+    // itself (the Archive.table seat the merge concatenates) —
+    // the corrupt table refuses AT THE READ now, same text
     match archive_read(str_from_bytes(g.items(), g.len() as i32)) {
-      Result.Ok(ar2) => {
-        match symdef_rows(str_from_bytes(g.items(), g.len() as i32), ar2.members.get(0).get()) {
-          Result.Ok(_) => {
-            assert(false);
-          },
-          Result.Err(e9) => {
-            assert(e9 == "symdef __.SYMDEF: an entry's name offset leaves the string table");
-          },
-        }
-      },
-      Result.Err(ea) => {
-        printf("symdef archive: {}\n", ea);
+      Result.Ok(_) => {
         assert(false);
+      },
+      Result.Err(e9) => {
+        assert(e9 == "symdef __.SYMDEF: an entry's name offset leaves the string table");
       },
     }
   };

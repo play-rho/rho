@@ -1,0 +1,384 @@
+// battery_macho_static_m.rho — the D2 STATIC-LINK merge rows,
+// split from battery_macho_static_w.rho at cut 11's landing (the
+// file-size law's hard cap): the DRIVER's lane — the two-run
+// merge in-battery (cut 9b + the repayment rows), the merge's
+// rebase cells (cut 10), and the container concat (cut 11). The
+// synthetic builders and parse helpers live in static_fixtures.rho
+use static_fixtures.ar_magic;
+use static_fixtures.ar_short_member;
+use static_fixtures.ar_long_member;
+use static_fixtures.sd_build;
+use static_fixtures.synth_obj_stat;
+use static_fixtures.synth_obj_ptr;
+use static_fixtures.rdi;
+use static_fixtures.rdi64;
+use static_fixtures.seg_cmd_at;
+use backends.native.archive_read;
+use backends.native.LinkSym;
+use backends.native.apply_relocs;
+use backends.native.resolve_syms;
+use backends.native.ObjReloc;
+use static_fixtures.rrow;
+use static_fixtures.wrd;
+use backends.native.select_and_place;
+use backends.native.placed_syms;
+use backends.native.plan_got;
+use backends.native.MachoObj;
+use backends.native.SelMember;
+use backends.native.LinkLayout;
+use backends.native.build_bands;
+use backends.native.GotPlan;
+use backends.native.Archive;
+use backends.native.StaticBands;
+use backends.native.macho_dylib_w;
+use backends.native.demo_exit_mac_arm64;
+use backends.native.NativeSym;
+use backends.native.empty_dwarf;
+use backends.native.MACHO_PAGE;
+use driver.build_native_mac_st;
+use std.collections.Vec;
+use std.collections.Map;
+use std.io;
+test "macho: D2b cut 9b — the driver's merge in-battery (the synthetic archive answers the externs, the prebound slots ride, the rebase names them)" {
+  // the synthetic archive: one member, truthful rows
+  let mut f: Vec[u8] = Vec.default();
+  ar_magic(mut f);
+  let mut obj: Vec[u8] = synth_obj_stat(false);
+  let oh = ar_short_member(mut f, "statb.o", obj);
+  {
+    let mut nms: Vec[string] = Vec.default();
+    nms.push("_stat_add");
+    nms.push("_stat_twice");
+    let mut offs: Vec[i64] = Vec.default();
+    offs.push(oh);
+    offs.push(oh);
+    ar_long_member(mut f, "__.SYMDEF SORTED", 20, sd_build(nms, offs));
+  };
+  let arc_bytes = str_from_bytes(f.items(), f.len() as i32);
+  match io.write_file("build/zz_bstat.a", arc_bytes) {
+    Result.Err(e) => {
+      printf("c9b archive write: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let mut statics: Vec[string] = Vec.default();
+  statics.push("build/zz_bstat.a");
+  match build_native_mac_st("tests/ir/native130.rho", Vec.default(), statics) {
+    Result.Err(e2) => {
+      printf("c9b build: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(img) => {
+      let mut iv: Vec[u8] = Vec.default();
+      {
+        let mut zi: usize = 0;
+        while zi < len(img) as usize {
+          iv.push(img[zi]);
+          zi = zi + 1;
+        }
+      };
+      // the __stat band rides beside the rho code
+      let tseg = seg_cmd_at(iv, "__TEXT");
+      assert(tseg > 0);
+      let nsects = rdi(iv, tseg + 64);
+      assert(nsects == 2);
+      // the prebound extern slots: stat_add and stat_twice carry
+      // the archive's answers (the band's own seats), getpid
+      // stays zero for dyld
+      let dseg = seg_cmd_at(iv, "__DATA");
+      assert(dseg > 0);
+      let dfile = rdi(iv, dseg + 40);
+      let s0 = rdi64(iv, dfile);
+      let s1 = rdi64(iv, dfile + 8);
+      let s2 = rdi64(iv, dfile + 16);
+      assert(s0 >= 4294967296);
+      assert(s1 == s0 + 8);
+      assert(s2 == 0);
+      // the rebase stream names BOTH prebound cells
+      let ncmds = rdi(iv, 16);
+      let mut at: i64 = 32;
+      let mut ci: i64 = 0;
+      let mut r_off: i64 = 0 - 1;
+      let mut r_sz: i64 = 0;
+      while ci < ncmds {
+        let csz = rdi(iv, at + 4);
+        if rdi(iv, at) == 2147483682 {
+          r_off = rdi(iv, at + 8);
+          r_sz = rdi(iv, at + 12);
+        }
+        at = at + csz;
+        ci = ci + 1;
+      }
+      assert(r_off > 0);
+      // two cells at offsets 0 and 8: 1 + 3 + 3 + 1 = 8 bytes
+      assert(r_sz == 8);
+      assert(iv.get(r_off as usize).get() == 17);
+      assert(iv.get(r_off as usize + 1).get() == 34);
+      assert(iv.get(r_off as usize + 3).get() == 81);
+      assert(iv.get(r_off as usize + 4).get() == 34);
+      assert(iv.get(r_off as usize + 5).get() == 8);
+      assert(iv.get(r_off as usize + 6).get() == 81);
+      assert(iv.get(r_off as usize + 7).get() == 0);
+    },
+  }
+}
+test "macho: D2b cut 10 — the merge's rebase cells (the pointer word rides the stream beside the prebound slots)" {
+  // the true archive: the stat member with the pointer row —
+  // the merge seats the UNSIGNED cell into the artifact's own
+  // rebase stream (the same encoding the slots ride), and the
+  // __sdat band carries the patched absolute for dyld to slide
+  let mut f: Vec[u8] = Vec.default();
+  ar_magic(mut f);
+  let mut obj: Vec[u8] = synth_obj_stat(true);
+  let oh = ar_short_member(mut f, "statp.o", obj);
+  {
+    let mut nms: Vec[string] = Vec.default();
+    nms.push("_stat_add");
+    nms.push("_stat_twice");
+    nms.push("_stat_ptr");
+    let mut offs: Vec[i64] = Vec.default();
+    offs.push(oh);
+    offs.push(oh);
+    offs.push(oh);
+    ar_long_member(mut f, "__.SYMDEF SORTED", 20, sd_build(nms, offs));
+  };
+  let arc_bytes = str_from_bytes(f.items(), f.len() as i32);
+  match io.write_file("build/zz_bstatp.a", arc_bytes) {
+    Result.Err(e) => {
+      printf("c10 archive write: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let mut statics: Vec[string] = Vec.default();
+  statics.push("build/zz_bstatp.a");
+  match build_native_mac_st("tests/ir/native130.rho", Vec.default(), statics) {
+    Result.Err(e2) => {
+      printf("c10 build: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(img) => {
+      let mut iv: Vec[u8] = Vec.default();
+      {
+        let mut zi: usize = 0;
+        while zi < len(img) as usize {
+          iv.push(img[zi]);
+          zi = zi + 1;
+        }
+      };
+      // the __DATA segment carries the __sdat band now (the
+      // pointer word's own section, beside the slots page)
+      let dseg = seg_cmd_at(iv, "__DATA");
+      assert(dseg > 0);
+      let dnsects = rdi(iv, dseg + 64);
+      assert(dnsects == 1);
+      // the section's own header: __sdat, its file offset, and
+      // the pointer word at that seat (an absolute vm address —
+      // the pre-slide value dyld slides at load)
+      let sdat_off = rdi(iv, dseg + 72 + 48);
+      let dfile = rdi(iv, dseg + 40);
+      assert(sdat_off > dfile);
+      let w = rdi64(iv, sdat_off);
+      assert(w >= 4294967296);
+      // the rebase stream: FOUR cells — the three prebound
+      // slots (stat_add, stat_twice, stat_ptr — getpid rides
+      // the bind) and the UNSIGNED cell naming the __sdat
+      // word's own offset in the segment (ld's per-cell
+      // SET_SEG+uleb+DO encoding, byte-pinned)
+      let ncmds = rdi(iv, 16);
+      let mut at: i64 = 32;
+      let mut ci: i64 = 0;
+      let mut r_off: i64 = 0 - 1;
+      let mut r_sz: i64 = 0;
+      while ci < ncmds {
+        let csz = rdi(iv, at + 4);
+        if rdi(iv, at) == 2147483682 {
+          r_off = rdi(iv, at + 8);
+          r_sz = rdi(iv, at + 12);
+        }
+        at = at + csz;
+        ci = ci + 1;
+      }
+      assert(r_off > 0);
+      // 1 (SET_TYPE) + four cells x 3 bytes + 1 (DONE) = 14
+      // (the UNSIGNED cell's offset rides the page TAIL now —
+      // 32, past the four extern slots, a one-byte uleb)
+      assert(r_sz == 14);
+      assert(iv.get(r_off as usize).get() == 17);
+      // cell 1: slot 0
+      assert(iv.get(r_off as usize + 1).get() == 34);
+      assert(iv.get(r_off as usize + 2).get() == 0);
+      assert(iv.get(r_off as usize + 3).get() == 81);
+      // cell 2: slot 1
+      assert(iv.get(r_off as usize + 4).get() == 34);
+      assert(iv.get(r_off as usize + 5).get() == 8);
+      assert(iv.get(r_off as usize + 6).get() == 81);
+      // cell 3: the third prebound slot (stat_ptr — getpid's
+      // bind row skips the stream)
+      assert(iv.get(r_off as usize + 7).get() == 34);
+      assert(iv.get(r_off as usize + 8).get() == 24);
+      assert(iv.get(r_off as usize + 9).get() == 81);
+      // cell 4: THE UNSIGNED CELL — the __sdat word's own
+      // offset within the __DATA segment: the page tail past
+      // the four extern slots (a one-byte uleb)
+      assert(iv.get(r_off as usize + 10).get() == 34);
+      assert(iv.get(r_off as usize + 11).get() as i64 == sdat_off - dfile);
+      assert(iv.get(r_off as usize + 12).get() == 81);
+      assert(iv.get(r_off as usize + 13).get() == 0);
+      // the tail seat: 32 = align8 past the four slots
+      assert(sdat_off - dfile == 32);
+    },
+  }
+}
+test "macho: D2b cut 11 — the container concat (the order law, the first-row answer, the indexed law)" {
+  // container A: the pointer-stat member — all three exports
+  // plus the UNSIGNED word (cut 10's own fixture)
+  let mut fa: Vec[u8] = Vec.default();
+  ar_magic(mut fa);
+  let mut obja: Vec[u8] = synth_obj_stat(true);
+  let oa = ar_short_member(mut fa, "statp.o", obja);
+  {
+    let mut na: Vec[string] = Vec.default();
+    na.push("_stat_add");
+    na.push("_stat_twice");
+    na.push("_stat_ptr");
+    let mut offa: Vec[i64] = Vec.default();
+    offa.push(oa);
+    offa.push(oa);
+    offa.push(oa);
+    ar_long_member(mut fa, "__.SYMDEF SORTED", 20, sd_build(na, offa));
+  };
+  match io.write_file("build/zz_bcat_a.a", str_from_bytes(fa.items(), fa.len() as i32)) {
+    Result.Err(e) => {
+      printf("c11 a write: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  // container B: the plain stat member — add + twice alone
+  let mut fb: Vec[u8] = Vec.default();
+  ar_magic(mut fb);
+  let mut objb: Vec[u8] = synth_obj_stat(false);
+  let ob = ar_short_member(mut fb, "statb.o", objb);
+  {
+    let mut nb: Vec[string] = Vec.default();
+    nb.push("_stat_add");
+    nb.push("_stat_twice");
+    let mut offb: Vec[i64] = Vec.default();
+    offb.push(ob);
+    offb.push(ob);
+    ar_long_member(mut fb, "__.SYMDEF SORTED", 20, sd_build(nb, offb));
+  };
+  match io.write_file("build/zz_bcat_b.a", str_from_bytes(fb.items(), fb.len() as i32)) {
+    Result.Err(e2) => {
+      printf("c11 b write: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  // container C: an UNINDEXED container (magic + member, no
+  // table) — the indexed law's own refusal
+  let mut fc: Vec[u8] = Vec.default();
+  ar_magic(mut fc);
+  let mut objc: Vec[u8] = synth_obj_stat(false);
+  ar_short_member(mut fc, "statc.o", objc);
+  match io.write_file("build/zz_bcat_c.a", str_from_bytes(fc.items(), fc.len() as i32)) {
+    Result.Err(e3) => {
+      printf("c11 c write: {}\n", e3);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  // CASE 1 — [A, B]: A answers all three exports; B rides
+  // unpulled (no debt reaches it). THE DUPLICATE ROW rides the
+  // same case: both containers list _stat_add/_stat_twice, and
+  // the FIRST row answers — B's member never pulls (a double
+  // pull would refuse by the duplicate law; the build's own
+  // success is the pin)
+  let mut st1: Vec[string] = Vec.default();
+  st1.push("build/zz_bcat_a.a");
+  st1.push("build/zz_bcat_b.a");
+  match build_native_mac_st("tests/ir/native130.rho", Vec.default(), st1) {
+    Result.Err(e4) => {
+      printf("c11 [a,b]: {}\n", e4);
+      assert(false);
+      return;
+    },
+    Result.Ok(img1) => {
+      assert(len(img1) > 0);
+    },
+  }
+  // container P: the ptr-only member — the DISJOINT fixture
+  let mut fp: Vec[u8] = Vec.default();
+  ar_magic(mut fp);
+  let mut objp: Vec[u8] = synth_obj_ptr();
+  let op = ar_short_member(mut fp, "ptrsynth.o", objp);
+  {
+    let mut np: Vec[string] = Vec.default();
+    np.push("_stat_ptr");
+    let mut offp: Vec[i64] = Vec.default();
+    offp.push(op);
+    ar_long_member(mut fp, "__.SYMDEF SORTED", 20, sd_build(np, offp));
+  };
+  match io.write_file("build/zz_bcat_p.a", str_from_bytes(fp.items(), fp.len() as i32)) {
+    Result.Err(ep) => {
+      printf("c11 p write: {}\n", ep);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  // CASE 2 — [B, P]: the DISJOINT pull — B answers add/twice,
+  // P answers stat_ptr (its pointer word rides the rebase
+  // stream beside B's prebound slots — the cross-container
+  // answer, the live E2E's own shape)
+  let mut st2: Vec[string] = Vec.default();
+  st2.push("build/zz_bcat_b.a");
+  st2.push("build/zz_bcat_p.a");
+  match build_native_mac_st("tests/ir/native130.rho", Vec.default(), st2) {
+    Result.Err(e5) => {
+      printf("c11 [b,p]: {}\n", e5);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  // CASE 2b — [B, A]: THE DUPLICATE LAW across containers — B's
+  // member pulls first (add/twice), then A pulls for stat_ptr
+  // and its own add/twice definitions collide with B's seat
+  // (ld's own law: a pulled member's globals are the link's —
+  // archives never auto-dedup; CASE 1's success is the same
+  // law's first-row half)
+  let mut st2b: Vec[string] = Vec.default();
+  st2b.push("build/zz_bcat_b.a");
+  st2b.push("build/zz_bcat_a.a");
+  match build_native_mac_st("tests/ir/native130.rho", Vec.default(), st2b) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e5b) => {
+      assert(e5b == "macho: static: duplicate symbol _stat_add (member statp.o collides with an earlier seat)");
+    },
+  }
+  // CASE 3 — the indexed law: an unindexed container refuses by
+  // name whatever rides beside it
+  let mut st3: Vec[string] = Vec.default();
+  st3.push("build/zz_bcat_a.a");
+  st3.push("build/zz_bcat_c.a");
+  match build_native_mac_st("tests/ir/native130.rho", Vec.default(), st3) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e6) => {
+      assert(e6 == "macho: static: build/zz_bcat_c.a carries no __.SYMDEF table (each --static row must be indexed)");
+    },
+  }
+}

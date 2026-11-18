@@ -17,6 +17,9 @@ use std.collections.Vec;
 use std.collections.Map;
 use std.io;
 use archive.archive_read;
+use archive.Archive;
+use archive.ArMember;
+use archive.SymdefRow;
 use link.select_and_place;
 use link.plan_got;
 use link.build_bands;
@@ -63,6 +66,71 @@ fn remove_root(roots: Vec[string], nm: string) -> Vec[string] {
   }
   return out;
 }
+// CUT 11: THE CONTAINER CONCAT — N --static rows answer as ONE
+// merged Archive. ld's own order law: the containers walk in
+// command-line order and the FIRST row answers a name (a
+// duplicate definition in a later container never pulls — the
+// archive's lazy semantics, not a collision). The merge
+// concatenates the containers' BYTES into one string and
+// re-bases every member offset and table row by its file's
+// prefix, so the single-archive law below rides whole (the
+// symdef member seats stay per-file; selection reads the
+// merged table the Archive itself carries)
+struct ConcatOut {
+  d: string,
+  ar: Archive,
+}
+fn archive_concat(files: Vec[string]) -> Result[ConcatOut, string] {
+  let mut d2: string = "";
+  let mut members: Vec[ArMember] = Vec.default();
+  let mut table: Vec[SymdefRow] = Vec.default();
+  let mut fi: usize = 0;
+  while fi < files.len() {
+    let raw = match io.read_file(files.get(fi).get()) {
+      Result.Err(e) => {
+        return Result.Err("static: cannot read " + files.get(fi).get() + " (" + e + ")");
+      },
+      Result.Ok(x) => {
+        x
+      },
+    };
+    let ar = match archive_read(raw) {
+      Result.Err(e2) => {
+        return Result.Err(e2);
+      },
+      Result.Ok(x2) => {
+        x2
+      },
+    };
+    // THE INDEXED LAW: each container owes its own table — an
+    // unindexed row would silently contribute nothing (the
+    // debts it looks like it answers fall to dyld instead, a
+    // silent-drop class); the concat refuses by name
+    if ar.symdef < 0 {
+      return Result.Err("static: " + files.get(fi).get() + " carries no __.SYMDEF table (each --static row must be indexed)");
+    }
+    let base = len(d2) as i64;
+    {
+      let mut mi: usize = 0;
+      while mi < ar.members.len() {
+        let m = ar.members.get(mi).get();
+        members.push(ArMember { name: m.name, hdr_off: m.hdr_off + base, data_off: m.data_off + base, size: m.size });
+        mi = mi + 1;
+      }
+    };
+    {
+      let mut ri: usize = 0;
+      while ri < ar.table.len() {
+        let r = ar.table.get(ri).get();
+        table.push(SymdefRow { name: r.name, member_hdr: r.member_hdr + base });
+        ri = ri + 1;
+      }
+    };
+    d2 = d2 + raw;
+    fi = fi + 1;
+  }
+  return Result.Ok(ConcatOut { d: d2, ar: Archive { members, symdef: 0 - 1, table } });
+}
 // D2b cut 9b: THE TWO-RUN MERGE — the archive lane's link step.
 // The extern stubs name the roots (UNDERSCORED — the archive's
 // C table carries the leading underscore the bind stream taught
@@ -78,8 +146,8 @@ pub struct StaticMerge {
   pub bands: StaticBands,
 }
 pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], statics: Vec[string]) -> Result[StaticMerge, string] {
-  if statics.len() > 1 {
-    return Result.Err("static: one --static row rides this cut (merging containers is a later row): " + statics.get(0).get() + " + " + statics.get(1).get());
+  if statics.len() == 0 {
+    return Result.Err("static: the merge needs --static rows (internal)");
   }
   // the extern stub rows name the bare symbols; the archive
   // table carries them underscored
@@ -115,23 +183,19 @@ pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], 
       di = di + 1;
     }
   };
-  // the archive
-  let raw = match io.read_file(statics.get(0).get()) {
+  // the containers, concatenated (cut 11: multiple --static
+  // rows walk in command order — the merged table's first row
+  // answers, ld's lazy-pull semantics)
+  let cat = match archive_concat(statics) {
     Result.Err(e) => {
-      return Result.Err("static: cannot read " + statics.get(0).get() + " (" + e + ")");
+      return Result.Err(e);
     },
     Result.Ok(x) => {
       x
     },
   };
-  let ar = match archive_read(raw) {
-    Result.Err(e2) => {
-      return Result.Err(e2);
-    },
-    Result.Ok(x2) => {
-      x2
-    },
-  };
+  let raw = cat.d;
+  let ar = cat.ar;
   // the miss-retry loop: an archive miss falls back to the
   // dyld-bound lane (provided) — each retry moves ONE miss
   let mut guard: i64 = 0;

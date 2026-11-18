@@ -101,6 +101,33 @@ seam (D2b cuts 1–9b + D2c cuts 1–4 moved verbatim to
 carrier — stays live). OPEN in D2b: multiple --static
 containers, the linux rows (the pending linux box).
 
+Session 170's SECOND WIND — CUT 11, MULTIPLE --static
+CONTAINERS: N rows answer as ONE merged Archive (the container
+concat — the containers' bytes concatenate with every member
+offset and table row re-based by its file's prefix, so the
+single-archive law rides whole). THE ORDER LAW: the containers
+walk in command order and the FIRST row answers a name — a
+duplicate definition in a later container never pulls through
+its own debt (the lazy-pull semantics), but a later member
+PULLED for another symbol still collides with the first's seat
+and the duplicate law refuses by name (ld's own behavior —
+archives never auto-dedup; the [A,B]-builds / [B,A]-refuses
+pair is the law's two halves, the battery's own first finding).
+THE INDEXED LAW: an unindexed container refuses by name (the
+debts it looks like it answers would silently fall to dyld).
+The Archive struct grew its PARSED table seat — filled at
+read, which re-seated the reader's corrupt-symdef row on the
+read-side refusal (same text). E2E: the smoke's static leg
+compiles TWO C containers (the pointer row rides its own
+archive, native130_ptr.c), both orders, ASLR live; a
+non-archive --static row refuses whole. The writer battery
+rode the size cap AGAIN at the cut (2,222) — the merge rows
+split to battery_macho_static_m.rho and every synthetic
+builder/parse helper re-homed in static_fixtures.rho (the
+batteries keep rows alone). Batteries 3/3 + 5/5 + 3/3; the
+full D2-lane smoke green; canary byte-identical; fmt fixpoint.
+OPEN in D2b: the linux rows (the pending linux box).
+
 ### Session 169 (2026-11-17/18): D2b cuts 5–9b — the static WRITER whole; the merge answers E2E
 
 Six cuts in one session, the reader's whole debt: the

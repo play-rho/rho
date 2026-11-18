@@ -34,6 +34,12 @@ pub struct Archive {
   // unindexed archive is a legal file; the static lane's
   // selection refuses it by name when it needs the table)
   pub symdef: i64,
+  // the PARSED ranlib rows, filled at read (cut 11: the merge
+  // concatenates containers' tables into one Archive — the
+  // symdef member seat cannot name it, so selection reads THIS
+  // seat; a real archive's rows parse once here, byte-identical
+  // to the deferred parse selection used to own)
+  pub table: Vec[SymdefRow],
 }
 fn rd16(d: string, at: i64) -> i64 {
   return d[at as usize] as i64 | d[at as usize + 1] as i64 << 8;
@@ -200,7 +206,20 @@ pub fn archive_read(d: string) -> Result[Archive, string] {
   if at != len(d) as i64 {
     return Result.Err("a ragged tail at " + format("{}", at) + " (a member header must be whole)");
   }
-  return Result.Ok(Archive { members, symdef });
+  // cut 11: the parsed table rides the struct (the merge's own
+  // seat; the deferred parse selection used to own)
+  let mut table: Vec[SymdefRow] = Vec.default();
+  if symdef >= 0 {
+    match symdef_rows(d, members.get(symdef as usize).get()) {
+      Result.Err(e2) => {
+        return Result.Err(e2);
+      },
+      Result.Ok(r) => {
+        table = r;
+      },
+    }
+  }
+  return Result.Ok(Archive { members, symdef, table });
 }
 // ---- the ranlib table (the __.SYMDEF family) ----
 pub struct SymdefRow {

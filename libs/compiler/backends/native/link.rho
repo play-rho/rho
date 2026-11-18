@@ -21,7 +21,6 @@ use std.collections.Map;
 use archive.Archive;
 use archive.ArMember;
 use archive.SymdefRow;
-use archive.symdef_rows;
 use archive.MachoObj;
 use archive.ObjSection;
 use archive.macho_obj_read;
@@ -75,17 +74,14 @@ fn align_up(cur: i64, exp: i64) -> i64 {
 // the two segment families (__DATA and __DATA_CONST share
 // data_base — they ride one contiguous band in the final image)
 pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Vec[string], text_base: i64, data_base: i64) -> Result[LinkLayout, string] {
-  if ar.symdef < 0 {
+  // cut 11: the table rides the Archive itself (a real
+  // archive's rows parsed once at read; the merged container's
+  // rows concatenated by the merge). The unindexed refusal
+  // keeps its own law: no symdef member AND no rows
+  if ar.symdef < 0 && ar.table.len() == 0 {
     return Result.Err("static: the archive carries no __.SYMDEF table (selection reads the index, not the members)");
   }
-  let rows: Vec[SymdefRow] = match symdef_rows(d, ar.members.get(ar.symdef as usize).get()) {
-    Result.Err(e) => {
-      return Result.Err(e);
-    },
-    Result.Ok(r) => {
-      r
-    },
-  };
+  let rows: Vec[SymdefRow] = ar.table;
   // THE FIRST-ROW LAW: the table may list one name under several
   // members (multiple definitions in the archive); the FIRST row
   // is the pull's answer — a second member enters only through
