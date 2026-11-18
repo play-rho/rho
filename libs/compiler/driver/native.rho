@@ -1442,20 +1442,20 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                   } else {
                     0
                   }, mut syms2, if dylib_exports.len() > 0 {
-                    dylib_exports
-                  } else {
-                    no_thunks
-                  }, fm, mut lines2)
+                      dylib_exports
+                    } else {
+                      no_thunks
+                    }, fm, mut lines2)
                 } else {
                   isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, if dylib_exports.len() > 0 {
                     1
                   } else {
                     0
                   }, mut syms2, if dylib_exports.len() > 0 {
-                    dylib_exports
-                  } else {
-                    no_thunks
-                  })
+                      dylib_exports
+                    } else {
+                      no_thunks
+                    })
                 };
                 match ires2 {
                   Result.Err(e) => {
