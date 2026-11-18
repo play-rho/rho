@@ -46,6 +46,61 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 170 (2026-11-18): the session-169 repayment; D2b cut 10 — THE UNSIGNED REBASE ROW, and two latent defects its first flight healed
+
+The tree review opened the session: clean, but session 169's
+two closing commits had ridden without their docs (the cut-9b
+phase-file record, the log entry) and past the file-size law
+(driver/native.rho 2,163; battery_macho_static.rho 2,558 —
+the arc flew the smokes + batteries, never the full gate,
+session 168's own pattern). THE REPAYMENT COMMIT: the records
+landed, the merge moved to its own module
+backends/native/static_lane.rho (the lane's fifth file), and
+the battery split at the cut-5/cut-6 seam with the shared
+synthetic builders re-homed in static_fixtures.rho — a plain
+TESTLESS library (the discovery that forced it: the test verb
+collects test decls from EVERY module in the graph, so shared
+scaffolding cannot ride a battery without running its rows
+twice). The moves proven: 1,485 rows byte-compared against
+HEAD, the static artifact re-flown byte-identical, the self
+canary pinned.
+
+CUT 10, THE UNSIGNED REBASE ROW: a width-8 UNSIGNED row's
+patched word holds an ABSOLUTE seat and owes dyld's rebase
+stream exactly as the prebound slots do — probe-pinned both
+ways (clang's `static void* gp = &cell` rides __DATA as
+UNSIGNED length 3; ld's own -no_fixup_chains link emits one
+pointer-type rebase per such word; narrower rows are
+constants). apply_relocs grew the `reb` out-vec, LinkBands
+rebase carries the cells, the merge threads them to the
+writer's stream; THE TEXT-ABSOLUTE LAW refuses a __TEXT
+absolute by name (dyld cannot slide an r-x page). THE FIRST
+EXEC FLIGHT found TWO LATENT DEFECTS, both healed in the
+landing: THE TAIL-FIT SEAT LAW — __sdat had seated a whole
+page past the GOT slots, leaving __LINKEDIT at an UNALIGNED
+vmaddr with __DATA's tail page shared between two segments'
+protections (the kernel SIGKILLed the first non-empty-band
+image; the battery rows only parse and the smoke's archive
+had carried no data section, so the seat had never flown) —
+__sdat now rides the GOT page's TAIL at align8 past the
+slots, __DATA stays one page, a band past the tail refuses by
+name, and BandSeats.st_data_at answers the driver's run-2
+base; and THE N_VALUE LAW — resolve_syms added the nlist
+row's RAW value, but n_value is the symbol's address in the
+OBJECT's own address space with the section's addr riding
+under it (text fixtures had passed by coincidence — clang
+seats __text at addr 0; the first data-symbol fixture measured
+the section's base added TWICE and the deref walked off the
+band). E2E: native130's stat_ptr answers through the
+archive's own pointer word (ASLR live, five runs); the full
+D2-lane smoke green whole. Batteries 3/3 + 7/7 + 6/6 + 31/31;
+canary byte-identical; fmt fixpoint. The register rode the
+D3 guard's 1,400 soft cap at the landing — cut at the D2
+seam (D2b cuts 1–9b + D2c cuts 1–4 moved verbatim to
+2026-11-14--11-18-d2-lane-records.md; cut 10 — the OPEN
+carrier — stays live). OPEN in D2b: multiple --static
+containers, the linux rows (the pending linux box).
+
 ### Session 169 (2026-11-17/18): D2b cuts 5–9b — the static WRITER whole; the merge answers E2E
 
 Six cuts in one session, the reader's whole debt: the

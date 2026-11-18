@@ -6,16 +6,21 @@
 // libSystem still binds (getpid rides the bind stream beside
 // the prebound seats). The archive's own intra-file call
 // (stat_twice → stat_add) rides the relocation engine's branch
-// law. The smoke's static leg compiles native130_stat.c, ar
-// packs it, builds this file with --static, and runs it live.
+// law. CUT 10's row: stat_ptr answers through the archive's own
+// __DATA pointer word (an UNSIGNED-patched absolute the rebase
+// stream slides — ASLR live is the proof). The smoke's static
+// leg compiles native130_stat.c, ar packs it, builds this file
+// with --static, and runs it live.
 // expect: the native FFI lane
 extern "C" "getpid" : fn() -> i32;
 extern "C" "stat_add" : fn(i32, i32) -> i32;
 extern "C" "stat_twice" : fn(i32) -> i32;
+extern "C" "stat_ptr" : fn() -> i32;
 fn main() -> i32 {
   let s = stat_add(2, 3);
   let t = stat_twice(21);
   let pid = getpid();
+  let p = stat_ptr();
   if s != 5 {
     printf("add wrong\n");
     return 1;
@@ -26,6 +31,10 @@ fn main() -> i32 {
   }
   if pid <= 0 {
     printf("pid wrong\n");
+    return 1;
+  }
+  if p != 7 {
+    printf("ptr wrong\n");
     return 1;
   }
   printf("static ok\n");

@@ -181,7 +181,10 @@ pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], 
         };
         let bs = macho_st_band_seats(stub, bare.len() as i64, dyl_rows.len() as i64, dyl_paths, empty_dwarf(), bands1.text.len() as i64, bands1.data.len() as i64);
         let text_base: i64 = TEXT_BASE + bs.st_text_at;
-        let data_base: i64 = TEXT_BASE + bs.le_off + MACHO_PAGE;
+        // the __sdat band seats in the GOT page's TAIL (the
+        // tail-fit law — cut 10's exec-flight heal), past the
+        // extern slots
+        let data_base: i64 = TEXT_BASE + bs.le_off + bs.st_data_at;
         // RUN 2: the final placement + patches
         match select_and_place(raw, ar, roots, provided, text_base, data_base) {
           Result.Err(e6) => {
@@ -221,13 +224,26 @@ pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], 
             // THE REBASE LAW: the archive's own GOT slots hold
             // ABSOLUTE seats — PIE slides the image, so every
             // prebound cell (the extern slots the writer knows +
-            // the band's slots) rides dyld's rebase stream
+            // the band's slots) rides dyld's rebase stream. THE
+            // UNSIGNED CELLS join it (cut 10): a width-8
+            // UNSIGNED row's patched word in the data band is
+            // an absolute the image slides the same way — the
+            // band answers dbase-relative cells, the stream
+            // wants them from the __DATA segment's own start
+            // (the same seat law the slots ride)
             let mut reb: Vec[i64] = Vec.default();
             {
               let mut gi: usize = 0;
               while gi < gp2.slots.len() {
                 reb.push(gp2.slots.get(gi).get().addr - (TEXT_BASE + bs.le_off));
                 gi = gi + 1;
+              }
+            };
+            {
+              let mut ui: usize = 0;
+              while ui < bands2.rebase.len() {
+                reb.push(bands2.rebase.get(ui).get() + bands2.data_base - (TEXT_BASE + bs.le_off));
+                ui = ui + 1;
               }
             };
             return Result.Ok(StaticMerge { bands: StaticBands { text: bands2.text, data: bands2.data, seats, rebase: reb } });

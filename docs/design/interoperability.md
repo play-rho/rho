@@ -150,9 +150,21 @@ language parity and the native targets named by its acceptance:
   LC_DYLD_INFO_ONLY, one pointer cell per prebound slot + the
   band's own GOT slots, ld's own do-opcode). E2E: the smoke's
   static leg (clang+ar archive, native130.rho, ASLR live).
-  OPEN in D2b: multiple --static containers, the UNSIGNED
-  rebase row (a member data word an UNSIGNED row patches owes
-  the stream too), the linux rows (the pending linux box);
+  CUT 10 LANDED (2026-11-18): THE UNSIGNED REBASE ROW — a
+  width-8 UNSIGNED row's patched word holds an absolute seat
+  and rides dyld's rebase stream exactly as the prebound slots
+  (probe-pinned against ld's own bytes; narrower UNSIGNED rows
+  are constants); a __TEXT absolute refuses by name (dyld
+  cannot slide an r-x page). The row's first exec flight
+  found and healed TWO latent defects: the __sdat seat now
+  rides the GOT page's TAIL (the old page-past seat left
+  __LINKEDIT unaligned — the kernel SIGKILLed the first
+  non-empty-band image; a band past the tail refuses by
+  name), and resolve_syms' N_VALUE LAW (n_value is the
+  object's own address space, the section's addr rides under
+  it — text fixtures had passed by coincidence). OPEN in D2b:
+  multiple --static containers, the linux rows (the pending
+  linux box);
 - **D2c** — rho exports, runtime initialization, generated headers, and a
   C consumer. CUT 1 LANDED (2026-11-14): the dylib artifact —
   `--target=native-mac-dylib` over `--export` rows (the export trie written

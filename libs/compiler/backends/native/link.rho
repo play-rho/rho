@@ -343,6 +343,11 @@ pub struct LinkBands {
   // member set with NO data sections seats the band AT the got
   // base (the band is the slots alone)
   pub data: Vec[u8],
+  // THE UNSIGNED REBASE CELLS: width-8 UNSIGNED rows patched
+  // into the data band hold ABSOLUTE seats (dbase-relative
+  // here; the driver re-seats them for dyld's stream) — PIE
+  // slides them or they jump into the void
+  pub rebase: Vec[i64],
 }
 // assemble the bands. `d`/`ar` the archive file (the section
 // content slices ride the members' own bytes); `lay`/`gp` the
@@ -420,6 +425,9 @@ pub fn build_bands(d: string, ar: Archive, lay: LinkLayout, gp: GotPlan, provide
       zi = zi + 1;
     }
   };
+  // the UNSIGNED rebase cells (absolute vm seats while they
+  // collect; re-seated dbase-relative at the return)
+  let mut rebase: Vec[i64] = Vec.default();
   // THE CONTENT LAW: each placed section's bytes slice from its
   // member's own object at the section's file offset — a slice
   // past the member refuses (the reader bounds the TABLE, not
@@ -437,16 +445,25 @@ pub fn build_bands(d: string, ar: Archive, lay: LinkLayout, gp: GotPlan, provide
     }
     if sc.seg == "__TEXT" {
       if sty == 0 {
-        match patch_into(mut text, tbase, p.addr, d, m, sc, obj, p, member_syms, member_got) {
+        // THE TEXT-ABSOLUTE LAW: a width-8 UNSIGNED row in a
+        // __TEXT section refuses by name — dyld cannot slide an
+        // r-x page, so the host toolchain never writes one (the
+        // probe: even `const` pointers seat in __DATA,__const);
+        // the code lane is pc-relative whole
+        let treb: Vec[i64] = Vec.default();
+        match patch_into(mut text, tbase, p.addr, d, m, sc, obj, p, member_syms, member_got, treb) {
           Result.Err(e) => {
             return Result.Err(e);
           },
           Result.Ok(_) => {},
         }
+        if treb.len() > 0 {
+          return Result.Err("static: member " + lay.members.get(p.member).get().name + " section " + sc.sect + " carries an UNSIGNED absolute in __TEXT (the code lane is pc-relative; the host toolchain seats relocated words in __DATA)");
+        }
       }
     } else {
       if sty == 0 {
-        match patch_into(mut data, dbase, p.addr, d, m, sc, obj, p, member_syms, member_got) {
+        match patch_into(mut data, dbase, p.addr, d, m, sc, obj, p, member_syms, member_got, rebase) {
           Result.Err(e2) => {
             return Result.Err(e2);
           },
@@ -482,7 +499,14 @@ pub fn build_bands(d: string, ar: Archive, lay: LinkLayout, gp: GotPlan, provide
       gi2 = gi2 + 1;
     }
   };
-  return Result.Ok(LinkBands { text_base: tbase, text, data_base: dbase, data });
+  {
+    let mut ci: usize = 0;
+    while ci < rebase.len() {
+      rebase.set(ci, rebase.get(ci).get() - dbase);
+      ci = ci + 1;
+    }
+  };
+  return Result.Ok(LinkBands { text_base: tbase, text, data_base: dbase, data, rebase });
 }
 // the band bases: the first placed section's own base (a pull
 // with no members keeps the caller's bases)
@@ -528,7 +552,7 @@ fn member_index_by_hdr(ar: Archive, hdr: i64) -> usize {
 }
 // slice one section's content from its member, patch it at its
 // final seat, and write it into the band
-fn patch_into(mut band: Vec[u8], band_base: i64, sect_addr: i64, d: string, m: ArMember, sc: ObjSection, obj: MachoObj, p: PlacedSect, member_syms: Vec[Vec[LinkSym]], member_got: Vec[Vec[i64]]) -> Result[bool, string] {
+fn patch_into(mut band: Vec[u8], band_base: i64, sect_addr: i64, d: string, m: ArMember, sc: ObjSection, obj: MachoObj, p: PlacedSect, member_syms: Vec[Vec[LinkSym]], member_got: Vec[Vec[i64]], reb: Vec[i64]) -> Result[bool, string] {
   let mend = m.data_off + m.size;
   if sc.off < 0 || sc.off + sc.size > m.size {
     return Result.Err("static: member " + m.name + " section " + sc.sect + " claims [" + format("{}", sc.off) + ", " + format("{}", sc.off + sc.size) + ") past its " + format("{}", m.size) + " bytes");
@@ -544,7 +568,7 @@ fn patch_into(mut band: Vec[u8], band_base: i64, sect_addr: i64, d: string, m: A
       zi = zi + 1;
     }
   };
-  match apply_relocs(mut content, sect_addr, member_syms.get(p.member).get(), obj.relocs.get(p.sect).get(), member_got.get(p.member).get()) {
+  match apply_relocs(mut content, sect_addr, member_syms.get(p.member).get(), obj.relocs.get(p.sect).get(), member_got.get(p.member).get(), mut reb) {
     Result.Err(e) => {
       return Result.Err(e);
     },

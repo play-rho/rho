@@ -245,446 +245,57 @@ hold.
       proofs live in [`docs/design/interoperability.md`](../design/interoperability.md).
       Witnesses: both compilers whole; parity legs 10/11/13 compare
       every new language form's tokens, AST, and types.
-      [D2b CUT 1 LANDED (2026-11-14, session 160) — THE MAC C
-      LANE'S FIRST IMPORTS: the "C" first-segment selector is law
-      (spec.md §1.6's amendment + syntax §4.3's reserved value;
-      the seats narrow to the scalar class — integers, floats,
-      bool, usize, ptr[T], a payload-free enum; managed seats
-      refuse by name, the ptr value mint rides D2a's
-      buffer-representation row). The self road's mac isel routes
-      an ext:C call through a module stub (the precheck's extern
-      arm, the bl's stub label, the tail's 4-aligned 12-byte
-      stub table), and the Mach-O writer pairs each stub with a
-      dyld-bound GOT slot: the __DATA page, LC_LOAD_DYLIB
-      (libSystem, ordinal 1), the classical LC_DYLD_INFO_ONLY
-      bind stream (the _-prefixed C symbol — dyld's first
-      "Symbol not found: getpid" taught the leading underscore),
-      an undefined-symbol nlist row per import (ordinal 1 in
-      n_desc), MH_NOUNDEFS cleared, the writer-side ADRP+LDR
-      patch against the final vm seats, and the file_end/DWARF
-      pads riding the shifted linkedit base — the extern-free
-      image stays BYTE-IDENTICAL (battery_macho 31→32 with the
-      four-road row: mac builds deterministic, wasm and BOTH ELF
-      lanes refuse by name). E2E: getpid (zero-arg) and abs
-      (the x0 scalar seat) through libSystem — pid>0, abs=7,
-      codesign --verify clean (tests/ir/native115.rho + the
-      smoke's mac leg; the wasm refusal rides the must-fail
-      expect). FLIGHT FINDS, healed in the landing: the stub
-      table must 4-ALIGN (arm64's own law — the rt band's tail
-      left the buffer at any byte and the first exec trapped
-      EXC_BAD_INSTRUCTION inside the pool), ncmds grows by THREE
-      (the __DATA segment counts — a +2 count dropped
-      LC_CODE_SIGNATURE off the command stream and the kernel
-      SIGKILLed an unsigned image), and LC_DYLD_INFO_ONLY is
-      0x80000022 (the first flight's 0x80000002 was an unknown
-      command). OPEN in D2b: the C-compiled helper dylib, static
-      linking, the linux rows.]
-      [D2b CUT 2 LANDED (same session) — THE POINTER SEATS:
-      intrinsics.native.data_ptr(buf) -> ptr[E] (type-system
-      §19.2's ONE NON-FACT ENTRY — the facts' `id >= 56` catch
-      narrowed to its own family, 56-58, and data_ptr rides id
-      61 past the futex pair's 59/60): the buffer pair's data
-      lane read in slice_ptr's own shape, the mac widening
-      flipping its carriers to the 64-bit lane — the stub's x0
-      arg rides the full pointer. THE ROAD LAW: the mac road
-      alone lowers it (road 3); the wasm roads refuse through
-      the facts table's own split, the other native roads refuse
-      at lowering by name — never a truncated pointer; the whole
-      family rides the unsafe window. E2E: strlen over an
-      explicit NUL-terminated buffer (native115's third row —
-      len 9 through libSystem). Boot reserves the name in its
-      closed native set (the §19.2 mirror). The battery's
-      four-road row widened to the refusal FAMILY (the wasm road
-      may fire the facts split before the selector's own gen
-      refusal; the ELF roads meet the mint's lower refusal
-      before the isel's call refusal). Witnesses: suites 659/659,
-      battery_macho 32/32 (the row green with three externs),
-      battery_native 36/36, typarity 228/228, canaries
-      byte-stable, fmt fixpoint, INC_VTAG re-keyed
-      (1287172222322816440).]
-      [D2b CUT 3 LANDED (same session) — THE C-COMPILED HELPER
-      DYLIB: the --dylib=<path> build flag (repeatable, flag
-      order; each path a declared build input under the
-      reproducible contract — spec §1.6's library-rows law), the
-      compiler's OWN export-trie reader
-      (backends/native/exports.rho — the trie walk is dyld's own
-      edge shape: a NUL-terminated match string then a uleb
-      child offset, TRIE-RELATIVE), and the writer's per-symbol
-      ordinals: one LC_LOAD_DYLIB per row (libSystem LAST, the
-      implicit fallback), the bind stream and the
-      undefined-symbol n_desc ordinals per symbol. The selfcli
-      threads DYLIB: lines; a dylib-carrying build rides the
-      SEQUENTIAL road (the fork road's flag threading is its own
-      cut; the byte law holds). E2E: rho_helper_add/scale
-      through a clang-compiled dylib beside libSystem's getpid
-      (tests/ir/native116.rho + native116_helper.c; the smoke's
-      leg compiles the helper live) — 'helper ok'. The battery
-      pins the reader and the ordinal law on a SYNTHETIC dylib
-      (a hand-written trie — no toolchain dependency).]
-      [D2b CUT 4 LANDED (2026-11-16, session 168) — THE
-      STATIC-LINK READER, cut one of the static lane's three:
-      the compiler reads what the host toolchain archives. THREE
-      SHAPES, one file (backends/native/archive.rho — pure,
-      additive; no emission change rides here): the BSD ar
-      CONTAINER (`!<arch>\n`, 60-byte member headers, `#1/<n>`
-      long names with the prefix INSIDE the size field, even-pad
-      0x0A, the ragged-tail refusal; GNU `/`-stub names refuse
-      by name — the mac lane reads the BSD flavor), the RANLIB
-      table (the __.SYMDEF family: u32 ran-bytes, {strx,
-      member-header-offset} entries — 8 bytes in the u32 flavor,
-      16 in __.SYMDEF_64 — u32 string-table bytes, then the
-      NUL-separated names; SORTED and plain differ in order
-      alone), and the Mach-O OBJECT (MH_OBJECT_64: the anonymous
-      LC_SEGMENT_64's section table with 64-bit addr/size and
-      fileoff/filesize, the nlist_64 rows, the per-section
-      relocation tables — the arm64 info word's five fields:
-      type/extern/length/pcrel/symbolnum, the extern symnum
-      validated against the table, the scattered flavor refused
-      by name). FLIGHT FINDS, both format laws the live probe
-      taught: the SYMDEF SORTED layout pinned against this
-      host's ar (probe-first, then the battery), and THE
-      FIXED-SIZE NAME LAW — a section's sectname may fill all
-      16 bytes with no NUL ("__compact_unwind" is exactly 16;
-      the first cstr-based reader refused the real s1.o whole).
-      WITNESSES: the battery's synthetic archive
-      (battery_macho_static.rho — the static lane's own battery,
-      split from the dylib file at the file-size law's approach
-      warning, 1,605 → 879 + 734; hand-written bytes pin the
-      members/table/objects/BRANCH26-extern row and nine named
-      refusals) and the LIVE leg (the smoke compiles two C
-      sources + ar archives them; zz_static_probe.rho walks the
-      REAL archive — members, both objects' symbols, the ranlib
-      rows; tests/ir/native129_stat1/2.c). The self canary
-      UNCHANGED (the additive module never enters seed.rho's
-      emission). OPEN in D2b: static linking's writer cuts —
-      member selection, section placement, relocation
-      application, the prebound GOT — then the linux rows (the
+      [the landed slices' records moved VERBATIM to
+      [`2026-11-14--11-18-d2-lane-records.md`](../status-log/2026-11-14--11-18-d2-lane-records.md)
+      at the 2026-11-18 soft-cap cut (the register rode the D3
+      guard's 1,400 soft cap; D2b cuts 1-9b + D2c cuts 1-4
+      live there, ids and pins untouched — `grep -rn '<id>' docs/`
+      still resolves); cut 10's record — the OPEN carrier — stays
+      live here:
+      [D2b CUT 10 LANDED (2026-11-18, session 170) — THE
+      UNSIGNED REBASE ROW: a width-8 UNSIGNED row's patched word
+      holds an ABSOLUTE seat, and it owes dyld's rebase stream
+      exactly as the prebound slots do — probe-pinned both ways
+      (`static void* gp = &cell` rides __DATA as UNSIGNED length
+      3, and ld's own -no_fixup_chains link emits one
+      pointer-type rebase per such word; narrower UNSIGNED rows
+      are constants, never addresses — they stay content).
+      apply_relocs grew the `reb` out-vec, LinkBands.rebase
+      carries the cells dbase-relative, and the merge threads
+      them into the writer's stream; THE TEXT-ABSOLUTE LAW
+      refuses a width-8 UNSIGNED in a __TEXT section by name
+      (dyld cannot slide an r-x page; the host toolchain never
+      writes the form — even `const` pointers seat in
+      __DATA,__const). TWO LATENT DEFECTS the row's first exec
+      flight found and healed: THE TAIL-FIT SEAT LAW — __sdat
+      previously seated a whole page past the GOT slots, and
+      the first NON-EMPTY-BAND exec left __LINKEDIT at an
+      UNALIGNED vmaddr with __DATA's tail page shared between
+      two segments' protections (the kernel SIGKILLed the
+      image; the battery rows only parse, and the smoke's
+      archive had carried no data section, so the seat had
+      never flown) — the heal seats __sdat in the GOT page's
+      TAIL at align8 past the extern slots, __DATA stays ONE
+      page whole, a band past the tail refuses by name (the
+      page-growth row owns the overflow), and BandSeats'
+      st_data_at answers the driver's run-2 data base; and THE
+      N_VALUE LAW — resolve_syms added the nlist row's RAW
+      value, but n_value is the symbol's address in the
+      OBJECT's own address space with the section's addr field
+      riding under it (text fixtures passed by coincidence —
+      clang seats __text at addr 0; the first data-symbol
+      fixture measured the section's base added TWICE and the
+      deref walked off the band). E2E: native130's stat_ptr
+      answers through the archive's own pointer word (ASLR
+      live, five runs green) beside the stat_twice branch and
+      the getpid bind. Batteries: the cut's engine + bands +
+      merge rows (battery_macho_static 3/3, _w 7/7 — cut 9's
+      row re-pinned on the tail seat), battery_macho 31/31 +
+      dylib 6/6 whole (every writer change guarded by
+      st_data_len > 0 — the historical roads byte-identical);
+      self canary byte-identical; fmt fixpoint. OPEN in D2b:
+      multiple --static containers, the linux rows (the
       pending linux box).]
-      [D2b CUT 5 LANDED (2026-11-17, session 169) — THE
-      RELOCATION ENGINE, cut two of the static lane: the math
-      that makes an archived member's bytes runnable at a placed
-      address (backends/native/reloc.rho — pure additive, no
-      emission change). FOUR FAMILIES seated, the four the C
-      fixtures carry: BRANCH26 (imm26 bits 0-25, the delta's own
-      >>2, NO +4), PAGE21 (adrp: immlo bits 29-30, immhi bits
-      5-23 NINETEEN bits — the shipped writer's own 524287; a
-      17-bit mask truncates past 512MB), PAGEOFF12 (add takes
-      the raw lo12; ldr/str scale by the opcode's width bits,
-      the 0xFFC003FF seat mask — a 12-at-12 mask leaves the low
-      two imm bits riding), UNSIGNED (the absolute width-2^length
-      write), each triple-pinned (system assembler forms, the
-      shipped writer's patch constants, tool-computed goldens).
-      Refusals by name: the ADDEND pair, SUBTRACTOR/TLV/arm64e
-      families, the section-ordinal row, symnum past the table,
-      THE SEAT-BOUNDS LAW (a relocation's whole patch width must
-      land inside the section's content — r_address is the
-      object's own claim), and THE RANGE LAW (branch26 ±128MB,
-      page21 ±4GB — past the signed edge the mask silently wraps
-      into a WRONG instruction; the law's own first catch: the
-      battery's pre-law branch golden to a +305MB target carried
-      imm26 0x48cd59b, bit 25 set — a word that DECODES as a
-      branch ~221MB backward). TWO FLIGHT FINDS healed in the
-      landing: THE LINK-LANE NAME LAW (an exported `StaticSym`
-      under backends/native shadowed the checker's own StaticSym
-      at the driver's field accesses — pub use binds INWARD for
-      every importer, so the lane's resolved-symbol seat renames
-      to LinkSym; the sibling dylib battery went red on the
-      driver's st2.home) and the engine test's six debug marker
-      writes struck. WITNESS: battery_macho_static.rho's engine
-      test — the assembler's own pre-relocation words, goldens
-      near/far/both sign edges, the resolver against the cut-4
-      synthetic object, nine named refusals. Self canary
-      UNCHANGED (additive). OPEN in D2b: member selection,
-      section placement, the prebound GOT — then the linux rows
-      (the pending linux box).]
-      [D2b CUT 6 LANDED (2026-11-18, session 169) — SELECTION +
-      PLACEMENT, cut three of the static lane: WHO rides and
-      WHERE (backends/native/link.rho — pure additive). THE PULL
-      LAW: a member rides only when the link OWES a symbol it
-      defines — the caller's roots plus the pulled members' own
-      undefineds, walked FIFO to fixpoint against the ranlib
-      table; THE NO-PULL LAW: a name the caller PROVIDES (the
-      executable's own seat or a dylib bind) satisfies the debt
-      without pulling — ld's own behavior, not a collision; THE
-      DUPLICATE LAW: two PULLED members defining one extern
-      refuse by name; THE FIRST-ROW LAW: a table listing one
-      name under several members answers the pull with its first
-      row; THE ISA LAW: an amd64 member refuses before any patch
-      rides (its type numbers name other families); an extern
-      claiming a section past its own table refuses. THE
-      PLACEMENT: members in pull order, sections in object
-      order, two independent segment cursors (__TEXT at
-      text_base; __DATA and __DATA_CONST share data_base's
-      band), each seat 2^align-rounded — THE SEGMENT SEAT covers
-      exactly the three families real C objects carry, anything
-      else refuses by name; the output IS resolve_syms' own
-      sect_bases shape, and placed_syms hands the global
-      name→seat map for the callers' undef_addrs. FLIGHT FIND,
-      the second naming-law seat in two cuts: THE FIELD-TYPE
-      SCOPE LAW — a field access resolves the value's TYPE NAME
-      in the consumer's scope, so a module touching another
-      module's struct-typed values must import the name itself
-      (link.rho's sc.seg on archive's ObjSection failed in every
-      minimal graph while the fat battery graph masked it;
-      reloc.rho's own `use archive.ObjReloc` was the tell). The
-      same root as cut 5's link-lane name law — REGISTERED as a
-      module-system row: type references bind at the use site,
-      not the definition site. WITNESS: battery_macho_static's
-      cut-6 test — the consistent archive (rows name the member
-      that truly defines), pull/no-pull/alignment/first-row rows,
-      the E2E into the engine (placed seat + resolved extern +
-      patched BRANCH26 golden), eight named refusals. Self
-      canary UNCHANGED (additive). OPEN in D2b: the prebound
-      GOT + the driver's own link seat — then the linux rows.]
-      [D2b CUT 7 LANDED (2026-11-18, session 169) — THE
-      PREBOUND GOT, cut four of the static lane: a static link
-      owns its own address-of band (backends/native — link.rho's
-      plan_got + reloc.rho's seated families, pure additive).
-      PROBE-PINNED against the host clang (-fPIC, arm64): rtype
-      5 = GOT_LOAD_PAGE21 (pcrel, the adrp), rtype 6 =
-      GOT_LOAD_PAGEOFF12 (the ldr) — the extern-data pair
-      90000008/f9400108 on x8. THE PLAN: one 8-byte slot per
-      DISTINCT extern the members' GOT rows reference,
-      first-REFERENCE order, the band 8-aligned after the data
-      cursor (LinkLayout grew text_end/data_end — the layout's
-      own cursors, no-pull keeps the bases); a branch-only
-      extern owes no slot. THE LAW: a GOT row patches toward the
-      SLOT's address, never the symbol's — the slot's CONTENT
-      (the symbol's final seat, an absolute 8-byte write) is the
-      image writer's own row; apply_relocs gained the parallel
-      per-nlist `got` vec (-1/absent = no slot → refusal by
-      name), and the adrp-toward-slot rides the same ±4GB range
-      law. plan_got's bounds row guards the pub API against
-      hand-built layouts (the archive path cannot reach it — the
-      cut-4 reader validates the extern symnum at parse; the
-      battery pins it with a hand-built LinkLayout). WITNESS:
-      battery_macho_static's cut-7 test — the two-pair GOT
-      fixture (a second extern's slot at lo12 8 pins the ldr's
-      64-bit scaling: f9400508), the slot map's order, the
-      tool-computed goldens, two refusals. Self canary UNCHANGED
-      (additive). OPEN in D2b: the driver's own link seat (the
-      image writer that consumes layout + plan + patches) —
-      then the linux rows.]
-      [D2b CUT 8 LANDED (2026-11-18, session 169) — THE IMAGE
-      BANDS, cut five of the static lane: the assembler slice —
-      link.rho's build_bands turns layout + plan + seats into
-      the WRITER'S input (pure additive). Two flat bands: TEXT
-      [first placed __TEXT addr, text_end) and DATA [first
-      placed __DATA* addr, got base + got size) — every byte
-      between written or zero; THE BAND-BASE LAW (the cut's own
-      flight find): a member set with NO data section seats the
-      data band AT the got base — the band is the slots alone,
-      never a phantom gap to the image base (LinkBands carries
-      both bases for the writer's own seats). Each placed
-      section's bytes slice from its member at the section's
-      file offset (a claim past the member refuses — the reader
-      bounds the TABLE, never off+size), patch at the final
-      seat, write into the band; S_ZEROFILL rides zero, every
-      other non-S_REGULAR type refuses by name. The slots' own
-      bytes: 8-byte absolute seats from the archive's answer or
-      the provided band (a hand-built plan naming an unowned
-      symbol refuses — the pub API guard the archive walk can-
-      not reach). WITNESS: battery_macho_static's cut-8 test —
-      the cut-6 archive E2E (the branch golden rides INSIDE the
-      assembled band), the cut-7 GOT archive E2E (the pairs in
-      text, the slots' seats in data), three refusals. Self
-      canary UNCHANGED (additive). OPEN in D2b: the driver's
-      link seat — the Mach-O writer consuming the bands into a
-      final executable, the CLI surface, the smoke's live leg —
-      then the linux rows.]
-      [D2b CUT 9A LANDED (2026-11-18, session 169) — THE STATIC
-      MERGE'S WRITER HALF: macho_dylib_w grows the prebound
-      parameters (st_text/st_data band bytes + st_seats, the
-      per-extern archive answers — every historical call site
-      passes empties, the byte-identity law re-pinned by all
-      three macho batteries whole). THE PREBOUND SEAT LAW: an
-      extern the archive answers NEVER enters the bind stream —
-      its GOT slot carries the answer as a link-time constant
-      written into the page at emit; the bind rows ride for the
-      rest at their TRUE slot offsets (the stream's uleb offsets
-      name slots by address). THE BAND SEATS: the text band
-      rides a third __TEXT section __stat at align16 past the
-      code (le_off clears it — the seat fixpoint threads the
-      band lengths); the data band rides the GOT page's tail as
-      __sdat, __DATA growing PAGE + align8(band); the __DATA
-      page exists for the band alone (no externs needed). FLIGHT
-      FIND: THE STUB-PAIR BOUNDS LAW — every stub's 12-byte seat
-      rides INSIDE the code (the isel's own contract); a
-      synthetic row past the end would patch into whatever rides
-      after (the band found it first — two battery fixtures
-      carried the benign-for-years off-12 shape, now refused by
-      name and healed). The exec-only seat: the dylib road
-      refuses the bands by name (its own static lane is a later
-      row). WITNESS: battery_macho_static's cut-9 test — the
-      parsed image (the section headers, the band bytes at their
-      seats, the prebound slot vs the dyld-bound zero, the
-      refusal). Self canary UNCHANGED. OPEN: cut 9b — the
-      driver's two-run law (place, size, re-place at the final
-      bases), the STATIC CLI rows, the live smoke leg.]
-      [D2b CUT 9B LANDED (2026-11-18, session 169) — THE
-      DRIVER'S LINK SEAT, and the static lane answers E2E:
-      `--static=<archive>` — a rho program calls C-compiled
-      archive code beside the dyld binds. THE TWO-RUN LAW: run 1
-      sizes the bands at a page-multiple base (base-independent
-      by the alignment seat law — a section past 2^4 alignment
-      refuses at placement), the writer's band-seats helper
-      answers the final bases, run 2 places and patches at them.
-      THE MISS-FALLBACK LAW: an extern the archive lacks falls
-      back to the dyld lane (the retry loop moves the miss into
-      provided — ld's lazy-pull semantics; the --dylib rows
-      answer first); the stubs' names ride underscored, the
-      answers return bare. FLIGHT FINDS: THE __LD DROP LAW (the
-      real clang object carries `__LD,__compact_unwind` —
-      linker-consumed metadata, placement drops it whole) and
-      THE PIE REBASE LAW (prebound slots hold absolute seats;
-      PIE slides the image and an unslid slot jumps into the
-      void — lldb's slide-zero default masked it, the direct
-      exec found it; the fix is the classic rebase stream in
-      LC_DYLD_INFO_ONLY before the bind blob, one pointer cell
-      per prebound slot + the band's own GOT slots, THE
-      DO-OPCODE LAW probe-pinned against ld's own
-      -no_fixup_chains bytes: 0x50|count, the IMM form). The
-      StaticBands bundle replaces the loose writer params
-      (default() is the historical road whole). E2E: the smoke's
-      static leg — clang+ar build the archive, rho-self builds
-      native130.rho, the RUN answers through the archive's own
-      code (stat_twice's intra-archive branch, getpid
-      dyld-bound, ASLR live) + both refusals. THE COVERAGE
-      REPAYMENT (same session): the S_ZEROFILL row (a zerofill
-      section seats its span but reads no content — the battery
-      offsets its file claim to 9999 so a stray read would
-      refuse), the rebase-stream battery row (the pointer-type
-      set, segment 2, the per-cell SET_SEG+uleb+DO encoding
-      pinned byte-for-byte — ld's own 0x50|count IMM form, the
-      three-byte uleb of 16392 law), and the driver's merge
-      IN-BATTERY (a synthetic archive written to build/,
-      build_native_mac_st over tests/ir/native130.rho, the
-      prebound slots vs the dyld-bound zero, the __stat
-      section, the two-cell rebase stream) — the smoke keeps
-      the live legs, the battery owns the law rows; batteries
-      7/7 + 6/6. OPEN in D2b: multiple --static containers, the
-      UNSIGNED rebase row (a member data word an UNSIGNED row
-      patches holds an absolute seat — it owes the stream too),
-      the linux rows (the pending linux box).]
-      [D2c CUT 1 LANDED (2026-11-14, session 161) — THE DYLIB
-      ARTIFACT: rho fns compiled into a .dylib as C symbols —
-      the --target=native-mac-dylib road (the exports ride the
-      existing --export channel; the install name is the output's
-      own path, a declared build input). The writer's own law:
-      filetype 6, LC_ID_DYLIB in LC_MAIN's place (the load-dylib
-      pad fixed to the COMMAND's own byte count, not the
-      stream's), the export trie WRITTEN
-      (backends/native/exports.rho — trie_build/trie_serialize:
-      the flat node table, the depths' widths on a monotone
-      fixpoint; THE SORTED LAW ENFORCED IN THE BUILD itself —
-      the sibling edges walk in byte order, the names and
-      addresses permuting together on the build's own copy, the
-      caller's flag-ordered rows untouched), the trie riding the
-      linkedit tail at LC_DYLD_INFO_ONLY's export seat, and the
-      PARTITIONED symbol table (locals N_SECT then extdefs
-      N_SECT|N_EXT, the dysymtab slices what ld counts). ONE
-      predicate owns the export-name law at every seat
-      (exports.export_matches: exact, or the ".<fn>" module
-      suffix) — the macho writer's resolution AND the driver's
-      reachability seeding (an fn no caller reaches still ships:
-      the exports are a root set beside the entry). The cut's
-      boundaries refuse by name, both roads' own law: an
-      extern "C" import (or a --dylib row) on the dylib road,
-      a non-mac arch, an unknown export, an ambiguous name, and
-      the CLI's own no-rows usage error. E2E: a rho module's
-      rho_add/rho_scale dlopen'd by a clang-compiled C consumer
-      (tests/ir/native117.rho + native117_consumer.c + the
-      smoke's leg) — 'dylib ok'; nm reads the table, codesign
-      --verify clean. The battery pins the writer against the
-      D2b reader (the round-trip: serialize then dylib_row finds
-      every name; the one-symbol byte pin) and the header walk
-      (filetype 6, the ID_DYLIB install name, the dysymtab
-      slices, the 14/15 partition, the sort law's byte-identity,
-      the refusals) — battery_macho 35/35. FLIGHT FINDS, healed
-      in review before any flight: the dysymtab wrote 19 fields
-      under a cmdsize of 80 (every later command 4 bytes stale),
-      the trie's export offset passed 0 to the command writer,
-      the trie was built from unsorted flag-order rows, and the
-      reachability BFS pruned uncalled exports to nothing. OPEN
-      in D2c: runtime init/shutdown, the generated header,
-      externs INSIDE the dylib, the linux rows.]
-      [D2c CUT 2 LANDED (2026-11-15, session 163) — THE RUNTIME
-      INITIALIZATION SEAT: the module head IS the initializer on
-      the dylib road, run by dyld at load from
-      `__TEXT,__init_offsets` (the host toolchain's MODERN
-      initializer format — one u32, __TEXT-relative, section type
-      0x16, probe-pinned against a clang constructor dylib and
-      verified live; the classic __mod_init_func pointer form is
-      retired before it was ever written) BEFORE any export can
-      resolve. The initializer: the shared mn_window_establish
-      emission (the exec stub's own mmap+diag+align sequence,
-      factored to its own pub fn in a bytes-neutral pure seam —
-      both mac artifacts rebuilt byte-identical at the same
-      paths), the base parked in a FORCED __DATA page's slot-0
-      cell (zeros in the file, inside the signature's hashed
-      band — the writer's datasize/LINKEDIT math rides the page),
-      then the pool copy + gcell/walker fills; it restores the
-      consumer's x27/x30 pair whole (the AAPCS64 callee-saved
-      law) and returns — the library never touches the process's
-      signal handlers (the panic handler + the no-panic-across-C
-      boundary are D2d's rows; a panic in an export is the trap
-      seats' defined death). EVERY EXPORT'S C SYMBOL IS A THUNK —
-      24 bytes appended to the module image, 4-aligned (arm64's
-      own grid; the first flight appended mid-word and the
-      consumer SIGBUS'd ON THE STP): park x27/x30, adrp+ldr the
-      cell (a PRE-ZEROED pair the writer patches against the
-      final vm seats — the D2b stub law, the markers riding the
-      syms channel as dylib_cell_store/dylib_thunk_<fn> rows),
-      bl the fn, restore, ret — the consumer's own x27 survives
-      the call and any THREAD may enter (per-call reload; the
-      single-threaded allocator stays the law until E2-native).
-      FLIGHT FINDS, healed in the landing: the ARM BRANCH LAW —
-      a bl's target is its OWN pc + imm26*4, no +4 (the x86
-      rel32 habit landed every export 4 bytes early: main's
-      ret, a silent IDENTITY call — root-caused under lldb with
-      the assembler as the referee); the LC_CODE_SIGNATURE
-      datasize's page subtraction now guards the dylib road too
-      (the first build declared a wrapped negative datasize and
-      objdump refused the file whole). SHUTDOWN is the
-      process-exit law (the library's heap lives to exit; a
-      consumer holding rho values must not dlclose — D2d's
-      ownership row). E2E: exports that USE the runtime — a Vec
-      build+sum (allocator + walkers), a formatted length (the
-      fmt builder + pool), a pool literal — through a
-      clang-compiled consumer, codesign clean, the init_offsets
-      u32 pinned against __text's own offset in the smoke's new
-      mac leg (tests/ir/native118.rho + native118_consumer.c);
-      cut 1's add/scale consumer still green THROUGH THE THUNKS.
-      battery_macho 36/36 (cut 1's row re-seated on the marker
-      contract — the partitioned counts grew; cut 2's row pins
-      the section, the cell page, and the EXACT patch words,
-      with both internal refusals by name). OPEN in D2c: the
-      generated header, externs INSIDE the dylib, the linux
-      rows.]
-      [D2c CUT 3 LANDED (2026-11-15, session 163's second wind)
-      — THE GENERATED HEADER: every dylib build writes
-      `<stem>.h` beside the artifact (a declared build output;
-      a refused build leaves no orphan — the write seats after
-      the writer's success): one C prototype per export, TYPES
-      ONLY (IrParam carries no names; a no-arg fn is C's strict
-      `(void)` form), the include guard folded from the install
-      name (deterministic), and the runtime contract stated in
-      the header itself (the initializer runs at load — no init
-      call exists; the heap lives to process exit — no dlclose
-      under live values; a panic terminates the process). The
-      type map is the SCALAR SEAT alone (the numeric lanes →
-      stdint, bool → stdbool, f32/f64 → float/double); an export
-      whose param or return leaves the class refuses BY NAME
-      whole — the honest-contract law (a managed handle has no
-      specified C shape in this cut; a wrong-signature header
-      would silently miscompile the consumer). E2E: the smoke's
-      consumer compiles `-include` the generated header (the C
-      compiler type-checks every call against the library's own
-      contract) and the non-scalar refusal is pinned by name
-      with no orphan header. WITNESSES: the full native smoke
-      PASS over the cut-2 tree (every leg, the new mac118 rows
-      included); suites 661/661. OPEN in D2c: externs INSIDE the
-      dylib, the linux rows (the pending linux box).]
       [D2c CUT 4 LANDED (2026-11-15, session 163's third wind)
       — EXTERNS INSIDE THE DYLIB: cut 1's self-contained boundary
       RETIRED — a library that both imports (extern "C" +

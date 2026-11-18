@@ -347,22 +347,36 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
   // page's tail as __sdat)
   let data_page2: bool = n_ext > 0 || is_dylib || st_data_len > 0;
   let st_pad: i64 = (st_data_len + 7) / 8 * 8;
+  // CUT 10's SEAT HEAL: the band rides the GOT page's TAIL —
+  // __sdat at align8 past the extern slots, the page NEVER
+  // growing for the band alone. The first non-empty-band exec
+  // flight found the prior seat (a whole page past the slots)
+  // leaving __LINKEDIT at an UNALIGNED vmaddr, __DATA's tail
+  // page shared between two segments' protections — the kernel
+  // SIGKILLs the image at exec. THE TAIL-FIT LAW: a band past
+  // the page's end refuses by name at the writer's door (the
+  // page-growth row owns the overflow)
+  let st_at: i64 = n_ext * 8;
   if data_page2 {
-    macho_seg(mut w, "__DATA", TEXT_BASE + vmsz, MACHO_PAGE + st_pad, le_off, MACHO_PAGE + st_pad, 3, 3, if st_data_len > 0 {
-      1
+    macho_seg(mut w, "__DATA", TEXT_BASE + vmsz, MACHO_PAGE, le_off, if st_data_len > 0 {
+      st_at + st_pad
     } else {
-      0
-    });
+      MACHO_PAGE
+    }, 3, 3, if st_data_len > 0 {
+        1
+      } else {
+        0
+      });
   }
   if st_data_len > 0 {
-    // __sdat: the archive data band + its prebound GOT slots,
-    // writable (the band's slots are link-time constants but the
-    // page's own cells are not)
+    // __sdat: the archive data band riding the slots page's
+    // tail, writable (the band's slots are link-time constants
+    // but the page's own cells are not)
     cstr16(mut w, "__sdat");
     cstr16(mut w, "__DATA");
-    w64le(mut w, TEXT_BASE + le_off + MACHO_PAGE);
+    w64le(mut w, TEXT_BASE + vmsz + st_at);
     w64le(mut w, st_data_len);
-    w32le(mut w, le_off + MACHO_PAGE);
+    w32le(mut w, le_off + st_at);
     w32le(mut w, 3);
     w32le(mut w, 0);
     w32le(mut w, 0);
@@ -372,13 +386,14 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
     w32le(mut w, 0);
   }
   // LC_SEGMENT_64 __LINKEDIT: the symbol table, the string
-  // table, the signature area, R only
+  // table, the signature area, R only — always page-aligned
+  // (the tail-fit law keeps __DATA one page)
   macho_seg(mut w, "__LINKEDIT", TEXT_BASE + vmsz + if data_page2 {
-    MACHO_PAGE + st_pad
+    MACHO_PAGE
   } else {
     0
   }, le_len, le_off + if data_page2 {
-      MACHO_PAGE + st_pad
+      MACHO_PAGE
     } else {
       0
     }, le_len, 1, 1, 0);
@@ -745,17 +760,23 @@ fn macho_seat_fix(code: []u8, code_len: i64, dl: DwLens, n_ext: i64, bind_size: 
 // sizes, base-independent by the page-multiple law), the seats
 // the final bands own. The archive text base = TEXT_BASE +
 // st_text_at (the __stat seat); the archive data base = TEXT_BASE
-// + le_off + MACHO_PAGE (the __sdat seat, past the GOT page).
+// + le_off + st_data_at (the __sdat seat in the GOT page's
+// tail, past the extern slots).
 // The empty-dwarf call mirrors the exec road's own writer call
 // (the same seat the merge writes with)
 pub struct BandSeats {
   pub st_text_at: i64,
   pub le_off: i64,
+  // the __sdat band's own seat: the offset past the extern
+  // slots in the GOT page (the tail-fit law) — the driver's
+  // run-2 data base (the comment above le_off describes the
+  // pre-cut-10 page-past seat; the tail owns it now)
+  pub st_data_at: i64,
 }
 pub fn macho_st_band_seats(code: []u8, n_ext: i64, n_dyl: i64, dyl_paths: Vec[string], dw: DwarfOut, st_text_len: i64, st_data_len: i64) -> BandSeats {
   let dl = dw_lens(dw);
   let seat = macho_seat_fix(code, len(code) as i64, dl, n_ext, 0, n_dyl, dyl_paths, false, "", 0, st_text_len, st_data_len);
-  return BandSeats { st_text_at: (seat.text_off + len(code) as i64 + 15) / 16 * 16, le_off: seat.le_off };
+  return BandSeats { st_text_at: (seat.text_off + len(code) as i64 + 15) / 16 * 16, le_off: seat.le_off, st_data_at: n_ext * 8 };
 }
 // D2b cut 9b: the static lane's writer bundle — the band bytes,
 // the per-extern archive answers (bare names), and the rebase
@@ -828,6 +849,12 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
   let n_ext: i64 = ext_names.len() as i64;
   if n_ext * 8 > MACHO_PAGE {
     return Result.Err("macho: " + format("{}", n_ext) + " extern stubs exceed the GOT page (the C lane's first cut seats at most 2048)");
+  }
+  // THE TAIL-FIT LAW: the data band seats in the GOT page's
+  // tail at align8 past the extern slots; past the page's end
+  // it refuses by name (the page-growth row owns the overflow)
+  if st_data_len > 0 && n_ext * 8 + (st_data_len + 7) / 8 * 8 > MACHO_PAGE {
+    return Result.Err("macho: the archive data band (" + format("{}", st_data_len) + " bytes past " + format("{}", n_ext) + " slots) leaves the __DATA page's tail (the page-growth row owns the overflow)");
   }
   // the __DATA page law grows: the archive data band rides the
   // page's tail, so the page exists for the band alone too
@@ -1069,8 +1096,10 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
   let nsyms: i64 = syms.len() as i64;
   // the extern image's linkedit rides AFTER the GOT page — the
   // dylib road's page too (the cell's page, D2c cut 2)
+  // the tail-fit law: __DATA stays ONE page (the band rides
+  // its tail), so the linkedit streams follow the page alone
   let le2: i64 = le_off + if data_page {
-    MACHO_PAGE + (st_data_len + 7) / 8 * 8
+    MACHO_PAGE
   } else {
     0
   };
@@ -1411,9 +1440,11 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     // bind stream; their slots carry the archive's own answer as
     // link-time constants
     {
+      // the band bytes ride the page's tail AT the extern
+      // slots' end (the tail-fit law's own seat)
       let mut si8: usize = 0;
       while si8 < st.data.len() {
-        out.push(st.data.get(si8).get());
+        out.set((le_off + n_ext * 8 + si8 as i64) as usize, st.data.get(si8).get());
         si8 = si8 + 1;
       }
     };

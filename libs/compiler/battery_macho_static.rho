@@ -327,7 +327,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
   let mut ss: Vec[LinkSym] = Vec.default();
   ss.push(LinkSym { name: "_g", addr: 65536 });
   // CASE 1: the target on the section's own page (base 0x10000)
-  match apply_relocs(mut t, 65536, ss, rs, Vec.default()) {
+  match apply_relocs(mut t, 65536, ss, rs, Vec.default(), mut Vec.default()) {
     Result.Err(e) => {
       printf("apply near: {}\n", e);
       assert(false);
@@ -363,7 +363,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
   rs2.push(rrow(8, 0, false, 2, true, 4));
   rs2.push(rrow(12, 1, true, 2, true, 2));
   rs2.push(rrow(16, 1, true, 2, true, 2));
-  match apply_relocs(mut t2, 65536, ss2, rs2, Vec.default()) {
+  match apply_relocs(mut t2, 65536, ss2, rs2, Vec.default(), mut Vec.default()) {
     Result.Err(e2) => {
       printf("apply far: {}\n", e2);
       assert(false);
@@ -391,7 +391,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sf.push(LinkSym { name: "_g", addr: 2415919104 });
     let mut rf: Vec[ObjReloc] = Vec.default();
     rf.push(rrow(0, 0, true, 2, true, 3));
-    match apply_relocs(mut tf, 65536, sf, rf, Vec.default()) {
+    match apply_relocs(mut tf, 65536, sf, rf, Vec.default(), mut Vec.default()) {
       Result.Err(ef) => {
         printf("apply far fwd: {}\n", ef);
         assert(false);
@@ -407,7 +407,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sb2.push(LinkSym { name: "_g", addr: 65536 });
     let mut rb2: Vec[ObjReloc] = Vec.default();
     rb2.push(rrow(0, 0, true, 2, true, 3));
-    match apply_relocs(mut tb, 2415919104, sb2, rb2, Vec.default()) {
+    match apply_relocs(mut tb, 2415919104, sb2, rb2, Vec.default(), mut Vec.default()) {
       Result.Err(eb) => {
         printf("apply far bwd: {}\n", eb);
         assert(false);
@@ -429,7 +429,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
   };
   let mut rs3: Vec[ObjReloc] = Vec.default();
   rs3.push(rrow(0, 0, false, 3, true, 0));
-  match apply_relocs(mut d, 7340032, ss2, rs3, Vec.default()) {
+  match apply_relocs(mut d, 7340032, ss2, rs3, Vec.default(), mut Vec.default()) {
     Result.Err(e3) => {
       printf("apply unsigned: {}\n", e3);
       assert(false);
@@ -479,7 +479,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sz.push(LinkSym { name: "_u", addr: 0 - 1 });
     let mut rz: Vec[ObjReloc] = Vec.default();
     rz.push(rrow(0, 0, true, 2, true, 3));
-    match apply_relocs(mut tz, 65536, sz, rz, Vec.default()) {
+    match apply_relocs(mut tz, 65536, sz, rz, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -493,7 +493,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz2, 0);
     let mut rz2: Vec[ObjReloc] = Vec.default();
     rz2.push(rrow(0, 0, false, 2, true, 10));
-    match apply_relocs(mut tz2, 65536, ss, rz2, Vec.default()) {
+    match apply_relocs(mut tz2, 65536, ss, rz2, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -507,7 +507,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz3, 0);
     let mut rz3: Vec[ObjReloc] = Vec.default();
     rz3.push(rrow(0, 0, false, 3, true, 1));
-    match apply_relocs(mut tz3, 65536, ss, rz3, Vec.default()) {
+    match apply_relocs(mut tz3, 65536, ss, rz3, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -521,7 +521,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz4, 0);
     let mut rz4: Vec[ObjReloc] = Vec.default();
     rz4.push(rrow(0, 0, true, 2, true, 5));
-    match apply_relocs(mut tz4, 65536, ss, rz4, Vec.default()) {
+    match apply_relocs(mut tz4, 65536, ss, rz4, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -535,7 +535,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz5, 0);
     let mut rz5: Vec[ObjReloc] = Vec.default();
     rz5.push(rrow(0, 1, false, 2, false, 4));
-    match apply_relocs(mut tz5, 65536, ss, rz5, Vec.default()) {
+    match apply_relocs(mut tz5, 65536, ss, rz5, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -549,7 +549,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz6, 0);
     let mut rz6: Vec[ObjReloc] = Vec.default();
     rz6.push(rrow(0, 9, true, 2, true, 2));
-    match apply_relocs(mut tz6, 65536, ss, rz6, Vec.default()) {
+    match apply_relocs(mut tz6, 65536, ss, rz6, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -568,7 +568,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     tz7.push(0);
     let mut rz7: Vec[ObjReloc] = Vec.default();
     rz7.push(rrow(6, 0, true, 2, true, 2));
-    match apply_relocs(mut tz7, 65536, ss, rz7, Vec.default()) {
+    match apply_relocs(mut tz7, 65536, ss, rz7, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -583,7 +583,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     push32(mut tz8, 0);
     let mut rz8: Vec[ObjReloc] = Vec.default();
     rz8.push(rrow(1, 0, false, 3, true, 0));
-    match apply_relocs(mut tz8, 65536, ss, rz8, Vec.default()) {
+    match apply_relocs(mut tz8, 65536, ss, rz8, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -605,7 +605,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sb9.push(LinkSym { name: "_far", addr: 134283264 });
     let mut rb9: Vec[ObjReloc] = Vec.default();
     rb9.push(rrow(0, 0, true, 2, true, 2));
-    match apply_relocs(mut tb9, 65536, sb9, rb9, Vec.default()) {
+    match apply_relocs(mut tb9, 65536, sb9, rb9, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -619,7 +619,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sb10.push(LinkSym { name: "_near", addr: 65532 });
     let mut rb10: Vec[ObjReloc] = Vec.default();
     rb10.push(rrow(0, 0, true, 2, true, 2));
-    match apply_relocs(mut tb10, 134283264, sb10, rb10, Vec.default()) {
+    match apply_relocs(mut tb10, 134283264, sb10, rb10, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -635,7 +635,7 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
     sp.push(LinkSym { name: "_pfar", addr: 4295032832 });
     let mut rp: Vec[ObjReloc] = Vec.default();
     rp.push(rrow(0, 0, true, 2, true, 3));
-    match apply_relocs(mut tp, 65536, sp, rp, Vec.default()) {
+    match apply_relocs(mut tp, 65536, sp, rp, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -644,4 +644,99 @@ test "macho: D2b cut 5 — the relocation engine (branch26/page21/pageoff12/unsi
       },
     }
   }
+}
+test "macho: D2b cut 10 — the UNSIGNED rebase cells (the width-8 absolutes join the stream, the narrower rows stay content)" {
+  // the probe's own shape: `static void* gp = &cell` rides
+  // __DATA,__data as UNSIGNED length 3 (extern-form naming the
+  // local nlist row) — the patched word holds the target's
+  // ABSOLUTE seat, and PIE slides the image, so the word owes
+  // the rebase stream exactly as the prebound slots do
+  let mut d: Vec[u8] = Vec.default();
+  {
+    let mut zi: usize = 0;
+    while zi < 16 {
+      d.push(0);
+      zi = zi + 1;
+    }
+  };
+  let mut ss: Vec[LinkSym] = Vec.default();
+  ss.push(LinkSym { name: "_cell", addr: 131072 });
+  let mut rs: Vec[ObjReloc] = Vec.default();
+  rs.push(rrow(0, 0, false, 3, true, 0));
+  let mut reb: Vec[i64] = Vec.default();
+  match apply_relocs(mut d, 65536, ss, rs, Vec.default(), mut reb) {
+    Result.Err(e) => {
+      printf("c10 u8: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  // the cell: the word's own vm seat (base + off)
+  assert(reb.len() == 1);
+  assert(reb.get(0).get() == 65536);
+  // the word holds the target's absolute seat, little-endian 8
+  assert(d.get(0).get() == 0);
+  assert(d.get(1).get() == 0);
+  assert(d.get(2).get() == 2);
+  assert(d.get(3).get() == 0);
+  {
+    let mut bi: usize = 4;
+    while bi < 8 {
+      assert(d.get(bi).get() == 0);
+      bi = bi + 1;
+    }
+  };
+  // CASE 2 — a NARROWER UNSIGNED row (length 2, a 32-bit
+  // absolute) patches content but owes the stream nothing: a
+  // u32 cannot seat a slid pointer, so the host toolchain never
+  // writes the form — constants alone ride it
+  let mut d2: Vec[u8] = Vec.default();
+  {
+    let mut zi2: usize = 0;
+    while zi2 < 16 {
+      d2.push(0);
+      zi2 = zi2 + 1;
+    }
+  };
+  let mut ss2: Vec[LinkSym] = Vec.default();
+  ss2.push(LinkSym { name: "_c2", addr: 197132 });
+  let mut rs2: Vec[ObjReloc] = Vec.default();
+  rs2.push(rrow(8, 0, false, 2, true, 0));
+  let mut reb2: Vec[i64] = Vec.default();
+  match apply_relocs(mut d2, 65536, ss2, rs2, Vec.default(), mut reb2) {
+    Result.Err(e2) => {
+      printf("c10 u4: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  assert(reb2.len() == 0);
+  assert(wrd(d2, 8) == 197132);
+  // CASE 3 — TWO width-8 rows collect in row order (both cells
+  // named; the stream's own order is the collection's)
+  let mut d3: Vec[u8] = Vec.default();
+  {
+    let mut zi3: usize = 0;
+    while zi3 < 16 {
+      d3.push(0);
+      zi3 = zi3 + 1;
+    }
+  };
+  let mut rs3: Vec[ObjReloc] = Vec.default();
+  rs3.push(rrow(0, 0, false, 3, true, 0));
+  rs3.push(rrow(8, 0, false, 3, true, 0));
+  let mut reb3: Vec[i64] = Vec.default();
+  match apply_relocs(mut d3, 65536, ss, rs3, Vec.default(), mut reb3) {
+    Result.Err(e3) => {
+      printf("c10 pair: {}\n", e3);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  assert(reb3.len() == 2);
+  assert(reb3.get(0).get() == 65536);
+  assert(reb3.get(1).get() == 65544);
 }

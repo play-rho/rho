@@ -152,7 +152,7 @@ test "macho: D2b cut 6 — selection + placement (the pull law, the no-pull law,
       let sy = resolve_syms(lay.members.get(0).get().obj, lay.sect_bases.get(0).get(), undefs);
       assert(sy.get(1).get().addr == 65536);
       assert(sy.get(3).get().addr == 196608);
-      match apply_relocs(mut content, 65536, sy, lay.members.get(0).get().obj.relocs.get(0).get(), Vec.default()) {
+      match apply_relocs(mut content, 65536, sy, lay.members.get(0).get().obj.relocs.get(0).get(), Vec.default(), mut Vec.default()) {
         Result.Err(e3) => {
           printf("c6 e2e reloc: {}\n", e3);
           assert(false);
@@ -726,7 +726,7 @@ test "macho: D2b cut 7 — the prebound GOT (plan_got's first-reference band, th
               zi = zi + 1;
             }
           };
-          match apply_relocs(mut content, 65536, sy, lay.members.get(0).get().obj.relocs.get(0).get(), got) {
+          match apply_relocs(mut content, 65536, sy, lay.members.get(0).get().obj.relocs.get(0).get(), got, mut Vec.default()) {
             Result.Err(e4) => {
               printf("c7 apply: {}\n", e4);
               assert(false);
@@ -756,7 +756,7 @@ test "macho: D2b cut 7 — the prebound GOT (plan_got's first-reference band, th
     sz.push(LinkSym { name: "_g", addr: 65536 });
     let mut rz: Vec[ObjReloc] = Vec.default();
     rz.push(rrow(0, 0, true, 2, true, 6));
-    match apply_relocs(mut tz, 65536, sz, rz, Vec.default()) {
+    match apply_relocs(mut tz, 65536, sz, rz, Vec.default(), mut Vec.default()) {
       Result.Ok(_) => {
         assert(false);
       },
@@ -1247,11 +1247,14 @@ test "macho: D2b cut 9 — the static merge's writer half (the bands at their se
       assert(dseg > 0);
       let dfile = rdi(iv, dseg + 40);
       let dsz = rdi64(iv, dseg + 32);
-      assert(dsz == MACHO_PAGE + 24);
+      // CUT 10's tail-fit seat: the vmsize stays ONE page (the
+      // band rides the slots page's tail, never a page past)
+      assert(dsz == MACHO_PAGE);
       let sdat = dseg + 72;
-      assert(rdi(iv, dseg + 72 + 48) == dfile + MACHO_PAGE);
+      // __sdat at align8 past the two extern slots (16 bytes)
+      assert(rdi(iv, dseg + 72 + 48) == dfile + 16);
       assert(rdi(iv, dseg + 72 + 40) == 24);
-      assert(rdi(iv, dfile + MACHO_PAGE) == 4042322160);
+      assert(rdi(iv, dfile + 16) == 4042322160);
       // THE PREBOUND SLOT: slot 0 (stat_answer) carries the seat
       // as a link-time constant; slot 1 stays zero (dyld's own)
       assert(rdi64(iv, dfile) == 4294967296 + 12288);
@@ -1349,32 +1352,60 @@ use driver.build_native_mac_st;
 // SEATS, the run is the smoke's own leg). 32 hdr + 152 segment
 // + 24 symtab = 208; content 16 at 208; four nlist rows at 224;
 // names at 288
-fn synth_obj_stat() -> Vec[u8] {
+fn synth_obj_stat(with_ptr: bool) -> Vec[u8] {
+  // the false road is CUT 9B's own object BYTE-FOR-BYTE (the
+  // merge row's pins ride it); the true road grows cut 10's
+  // pointer row — a second section __data whose first word an
+  // UNSIGNED length-3 relocation patches with the internal
+  // cell's seat (symnum 4, the local _p_cell at data+8), and
+  // the _stat_ptr export beside the other two (the layout:
+  // commands [32, 288), content [288, 320), the relocation row
+  // [320, 328), the nlist rows [328, 424), the names at 424)
+  let nsects: i64 = if with_ptr {
+    2
+  } else {
+    1
+  };
+  let sizeofcmds: i64 = if with_ptr {
+    256
+  } else {
+    176
+  };
+  let fileoff: i64 = if with_ptr {
+    288
+  } else {
+    208
+  };
+  let fsize: i64 = if with_ptr {
+    32
+  } else {
+    16
+  };
   let mut o: Vec[u8] = Vec.default();
   push32(mut o, 4277009103);
   push32(mut o, 16777228);
   push32(mut o, 0);
   push32(mut o, 1);
   push32(mut o, 2);
-  push32(mut o, 176);
+  push32(mut o, sizeofcmds);
   push32(mut o, 0);
   push32(mut o, 0);
   push32(mut o, 25);
-  push32(mut o, 152);
+  push32(mut o, 152 + 80 * (nsects - 1));
   name16(mut o, "");
   push64(mut o, 0);
-  push64(mut o, 16);
-  push64(mut o, 208);
-  push64(mut o, 16);
+  push64(mut o, fsize);
+  push64(mut o, fileoff);
+  push64(mut o, fsize);
   push32(mut o, 7);
   push32(mut o, 7);
-  push32(mut o, 1);
+  push32(mut o, nsects);
   push32(mut o, 0);
   name16(mut o, "__text");
   name16(mut o, "__TEXT");
   push64(mut o, 0);
   push64(mut o, 16);
-  push32(mut o, 208);
+  push32(mut o, fileoff);
   push32(mut o, 2);
   push32(mut o, 0);
   push32(mut o, 0);
@@ -1382,6 +1413,93 @@ fn synth_obj_stat() -> Vec[u8] {
   push32(mut o, 0);
   push32(mut o, 0);
   push32(mut o, 0);
+  if with_ptr {
+    // section 1: __data — the pointer word at 0, the cell at 8
+    name16(mut o, "__data");
+    name16(mut o, "__DATA");
+    push64(mut o, 16);
+    push64(mut o, 16);
+    push32(mut o, 304);
+    push32(mut o, 3);
+    push32(mut o, 320);
+    push32(mut o, 1);
+    push32(mut o, 0);
+    push32(mut o, 0);
+    push32(mut o, 0);
+    push32(mut o, 0);
+    // the symtab command (in the command region, before content)
+    push32(mut o, 2);
+    push32(mut o, 24);
+    push32(mut o, 328);
+    push32(mut o, 6);
+    push32(mut o, 424);
+    push32(mut o, 44);
+    // __text: sixteen zero bytes (the row never runs)
+    {
+      let mut zi: usize = 0;
+      while zi < 16 {
+        o.push(0);
+        zi = zi + 1;
+      }
+    };
+    // __data: sixteen zero bytes (the pointer word patched at
+    // build; the cell's own eight bytes ride after it)
+    {
+      let mut zi2: usize = 0;
+      while zi2 < 16 {
+        o.push(0);
+        zi2 = zi2 + 1;
+      }
+    };
+    // the relocation row: UNSIGNED length 3, extern-form,
+    // symbol 4 (info = 4 | 3<<25 | 1<<27)
+    push32(mut o, 0);
+    push32(mut o, 234881028);
+    // six nlist rows at 328..424
+    {
+      let mut si: usize = 0;
+      while si < 6 {
+        push32(mut o, 0);
+        o.push(0);
+        o.push(0);
+        o.push(0);
+        o.push(0);
+        push64(mut o, 0);
+        si = si + 1;
+      }
+    };
+    // row 1 (_stat_add): strx 1, N_EXT|N_SECT, sect 1 (base 344)
+    o.set(344, 1);
+    o.set(348, 15);
+    o.set(349, 1);
+    // row 2 (_stat_twice): strx 11, 0x0f, sect 1, value 8 (360)
+    o.set(360, 11);
+    o.set(364, 15);
+    o.set(365, 1);
+    o.set(368, 8);
+    // row 3 (_l): strx 23, local N_SECT, sect 1 (376)
+    o.set(376, 23);
+    o.set(380, 14);
+    o.set(381, 1);
+    // row 4 (_p_cell): strx 26, local N_SECT, sect 2, value 8 (392)
+    o.set(392, 26);
+    o.set(396, 14);
+    o.set(397, 2);
+    o.set(400, 8);
+    // row 5 (_stat_ptr): strx 34, N_EXT|N_SECT, sect 1, value 12 (408)
+    o.set(408, 34);
+    o.set(412, 15);
+    o.set(413, 1);
+    o.set(416, 12);
+    // the name table at 424
+    o.push(0);
+    push_nt(mut o, "_stat_add");
+    push_nt(mut o, "_stat_twice");
+    push_nt(mut o, "_l");
+    push_nt(mut o, "_p_cell");
+    push_nt(mut o, "_stat_ptr");
+    return o;
+  }
   push32(mut o, 2);
   push32(mut o, 24);
   push32(mut o, 224);
@@ -1428,7 +1546,7 @@ test "macho: D2b cut 9b — the driver's merge in-battery (the synthetic archive
   // the synthetic archive: one member, truthful rows
   let mut f: Vec[u8] = Vec.default();
   ar_magic(mut f);
-  let mut obj: Vec[u8] = synth_obj_stat();
+  let mut obj: Vec[u8] = synth_obj_stat(false);
   let oh = ar_short_member(mut f, "statb.o", obj);
   {
     let mut nms: Vec[string] = Vec.default();
@@ -1507,6 +1625,347 @@ test "macho: D2b cut 9b — the driver's merge in-battery (the synthetic archive
       assert(iv.get(r_off as usize + 5).get() == 8);
       assert(iv.get(r_off as usize + 6).get() == 81);
       assert(iv.get(r_off as usize + 7).get() == 0);
+    },
+  }
+}
+// CUT 10's pointer fixture: one member, two sections — a tiny
+// __text and a __data whose first word an UNSIGNED length-3 row
+// patches with the internal cell's absolute seat (the probe's
+// own shape: `static void* pptr = &pcell`). text_abs seats the
+// SAME row in __text's table instead — the refusal's witness
+fn synth_obj_p(text_abs: bool) -> Vec[u8] {
+  // the layout: commands [32, 288) — the segment with its two
+  // sections then the symtab command; content [288, 312) — the
+  // 8-byte __text then the 16-byte __data; the relocation row
+  // [320, 328); the nlist rows [328, 360); the names at 360
+  let mut o: Vec[u8] = Vec.default();
+  push32(mut o, 4277009103);
+  push32(mut o, 16777228);
+  push32(mut o, 0);
+  push32(mut o, 1);
+  push32(mut o, 2);
+  push32(mut o, 256);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 25);
+  push32(mut o, 232);
+  name16(mut o, "");
+  push64(mut o, 0);
+  push64(mut o, 24);
+  push64(mut o, 288);
+  push64(mut o, 24);
+  push32(mut o, 7);
+  push32(mut o, 7);
+  push32(mut o, 2);
+  push32(mut o, 0);
+  // section 0: __text — the row rides here in the refusal twin
+  name16(mut o, "__text");
+  name16(mut o, "__TEXT");
+  push64(mut o, 0);
+  push64(mut o, 8);
+  push32(mut o, 288);
+  push32(mut o, 2);
+  if text_abs {
+    push32(mut o, 312);
+    push32(mut o, 1);
+  } else {
+    push32(mut o, 0);
+    push32(mut o, 0);
+  }
+  push32(mut o, 2147483648);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  // section 1: __data — the pointer word at 0, the cell at 8
+  name16(mut o, "__data");
+  name16(mut o, "__DATA");
+  push64(mut o, 8);
+  push64(mut o, 16);
+  push32(mut o, 296);
+  push32(mut o, 3);
+  if text_abs {
+    push32(mut o, 0);
+    push32(mut o, 0);
+  } else {
+    push32(mut o, 312);
+    push32(mut o, 1);
+  }
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  push32(mut o, 0);
+  // the symtab command (in the command region, before content)
+  push32(mut o, 2);
+  push32(mut o, 24);
+  push32(mut o, 320);
+  push32(mut o, 2);
+  push32(mut o, 352);
+  push32(mut o, 15);
+  // __text: 8 bytes (a ret + a nop — the words never matter here)
+  push32(mut o, 3596444672);
+  push32(mut o, 3573751839);
+  // __data: 16 zero bytes (the pointer word patched at build)
+  {
+    let mut zi: usize = 0;
+    while zi < 16 {
+      o.push(0);
+      zi = zi + 1;
+    }
+  };
+  // the relocation row: UNSIGNED length 3, extern-form, symbol 1
+  // (info = symnum 1 | length 3<<25 | ext 1<<27)
+  push32(mut o, 0);
+  push32(mut o, 234881025);
+  // the nlist rows
+  {
+    let mut si: usize = 0;
+    while si < 2 {
+      push32(mut o, 0);
+      o.push(0);
+      o.push(0);
+      o.push(0);
+      o.push(0);
+      push64(mut o, 0);
+      si = si + 1;
+    }
+  };
+  // row 0 (_p_fn): strx 1, N_EXT|N_SECT, sect 1 (base 328)
+  o.set(320, 1);
+  o.set(324, 15);
+  o.set(325, 1);
+  // row 1 (_p_cell): strx 6, local N_SECT, sect 2, value 16
+  // (the IN-OBJECT address — __data's own addr 8 + the cell's
+  // offset 8; the n_value law seats section-relative at resolve)
+  o.set(336, 6);
+  o.set(340, 14);
+  o.set(341, 2);
+  o.set(344, 16);
+  o.push(0);
+  push_nt(mut o, "_p_fn");
+  push_nt(mut o, "_p_cell");
+  return o;
+}
+test "macho: D2b cut 10 — the bands' rebase cells (the UNSIGNED word rides the stream, the __TEXT absolute refuses)" {
+  // CASE 1 — the pointer archive: the data band's word patched
+  // with the internal cell's seat, the cell named dbase-relative
+  let mut f: Vec[u8] = Vec.default();
+  ar_magic(mut f);
+  let mut p: Vec[u8] = synth_obj_p(false);
+  let p_hdr = ar_short_member(mut f, "psynth.o", p);
+  {
+    let mut nms: Vec[string] = Vec.default();
+    nms.push("_p_fn");
+    let mut offs: Vec[i64] = Vec.default();
+    offs.push(p_hdr);
+    ar_long_member(mut f, "__.SYMDEF SORTED", 20, sd_build(nms, offs));
+  };
+  let s = str_from_bytes(f.items(), f.len() as i32);
+  let ar = match archive_read(s) {
+    Result.Err(e) => {
+      printf("c10 archive: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(x) => {
+      x
+    },
+  };
+  let mut roots: Vec[string] = Vec.default();
+  roots.push("_p_fn");
+  match select_and_place(s, ar, roots, Vec.default(), 65536, 131072) {
+    Result.Err(e2) => {
+      printf("c10 place: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(lay) => {
+      match plan_got(lay) {
+        Result.Err(e3) => {
+          assert(false);
+          return;
+        },
+        Result.Ok(gp) => {
+          assert(gp.size == 0);
+          match build_bands(s, ar, lay, gp, Map.default()) {
+            Result.Err(e4) => {
+              assert(false);
+              return;
+            },
+            Result.Ok(bands) => {
+              assert(bands.text.len() == 8);
+              assert(bands.data.len() == 16);
+              assert(rdi64(bands.data, 0) == 131080);
+              assert(bands.rebase.len() == 1);
+              assert(bands.rebase.get(0).get() == 0);
+            },
+          }
+        },
+      }
+    },
+  }
+  // CASE 2 — the refusal twin: the same UNSIGNED row riding in
+  // __TEXT's table (dyld cannot slide an r-x page; the host
+  // toolchain never writes the form)
+  {
+    let mut f2: Vec[u8] = Vec.default();
+    ar_magic(mut f2);
+    let mut p2: Vec[u8] = synth_obj_p(true);
+    let p2_hdr = ar_short_member(mut f2, "psynth.o", p2);
+    {
+      let mut n2: Vec[string] = Vec.default();
+      n2.push("_p_fn");
+      let mut o2: Vec[i64] = Vec.default();
+      o2.push(p2_hdr);
+      ar_long_member(mut f2, "__.SYMDEF SORTED", 20, sd_build(n2, o2));
+    };
+    let s2 = str_from_bytes(f2.items(), f2.len() as i32);
+    let ar2 = match archive_read(s2) {
+      Result.Err(e5) => {
+        printf("c10 archive2: {}\n", e5);
+        assert(false);
+        return;
+      },
+      Result.Ok(x2) => {
+        x2
+      },
+    };
+    let mut r2: Vec[string] = Vec.default();
+    r2.push("_p_fn");
+    match select_and_place(s2, ar2, r2, Vec.default(), 65536, 131072) {
+      Result.Err(e6) => {
+        printf("c10 place2: {}\n", e6);
+        assert(false);
+        return;
+      },
+      Result.Ok(lay2) => {
+        match plan_got(lay2) {
+          Result.Err(e7) => {
+            printf("c10 plan2: {}\n", e7);
+            assert(false);
+            return;
+          },
+          Result.Ok(gp2) => {
+            match build_bands(s2, ar2, lay2, gp2, Map.default()) {
+              Result.Ok(_) => {
+                assert(false);
+              },
+              Result.Err(e8) => {
+                assert(e8 == "static: member psynth.o section __text carries an UNSIGNED absolute in __TEXT (the code lane is pc-relative; the host toolchain seats relocated words in __DATA)");
+              },
+            }
+          },
+        }
+      },
+    }
+  }
+}
+test "macho: D2b cut 10 — the merge's rebase cells (the pointer word rides the stream beside the prebound slots)" {
+  // the true archive: the stat member with the pointer row —
+  // the merge seats the UNSIGNED cell into the artifact's own
+  // rebase stream (the same encoding the slots ride), and the
+  // __sdat band carries the patched absolute for dyld to slide
+  let mut f: Vec[u8] = Vec.default();
+  ar_magic(mut f);
+  let mut obj: Vec[u8] = synth_obj_stat(true);
+  let oh = ar_short_member(mut f, "statp.o", obj);
+  {
+    let mut nms: Vec[string] = Vec.default();
+    nms.push("_stat_add");
+    nms.push("_stat_twice");
+    nms.push("_stat_ptr");
+    let mut offs: Vec[i64] = Vec.default();
+    offs.push(oh);
+    offs.push(oh);
+    offs.push(oh);
+    ar_long_member(mut f, "__.SYMDEF SORTED", 20, sd_build(nms, offs));
+  };
+  let arc_bytes = str_from_bytes(f.items(), f.len() as i32);
+  match io.write_file("build/zz_bstatp.a", arc_bytes) {
+    Result.Err(e) => {
+      printf("c10 archive write: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let mut statics: Vec[string] = Vec.default();
+  statics.push("build/zz_bstatp.a");
+  match build_native_mac_st("tests/ir/native130.rho", Vec.default(), statics) {
+    Result.Err(e2) => {
+      printf("c10 build: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(img) => {
+      let mut iv: Vec[u8] = Vec.default();
+      {
+        let mut zi: usize = 0;
+        while zi < len(img) as usize {
+          iv.push(img[zi]);
+          zi = zi + 1;
+        }
+      };
+      // the __DATA segment carries the __sdat band now (the
+      // pointer word's own section, beside the slots page)
+      let dseg = seg_cmd_at(iv, "__DATA");
+      assert(dseg > 0);
+      let dnsects = rdi(iv, dseg + 64);
+      assert(dnsects == 1);
+      // the section's own header: __sdat, its file offset, and
+      // the pointer word at that seat (an absolute vm address —
+      // the pre-slide value dyld slides at load)
+      let sdat_off = rdi(iv, dseg + 72 + 48);
+      let dfile = rdi(iv, dseg + 40);
+      assert(sdat_off > dfile);
+      let w = rdi64(iv, sdat_off);
+      assert(w >= 4294967296);
+      // the rebase stream: FOUR cells — the three prebound
+      // slots (stat_add, stat_twice, stat_ptr — getpid rides
+      // the bind) and the UNSIGNED cell naming the __sdat
+      // word's own offset in the segment (ld's per-cell
+      // SET_SEG+uleb+DO encoding, byte-pinned)
+      let ncmds = rdi(iv, 16);
+      let mut at: i64 = 32;
+      let mut ci: i64 = 0;
+      let mut r_off: i64 = 0 - 1;
+      let mut r_sz: i64 = 0;
+      while ci < ncmds {
+        let csz = rdi(iv, at + 4);
+        if rdi(iv, at) == 2147483682 {
+          r_off = rdi(iv, at + 8);
+          r_sz = rdi(iv, at + 12);
+        }
+        at = at + csz;
+        ci = ci + 1;
+      }
+      assert(r_off > 0);
+      // 1 (SET_TYPE) + four cells x 3 bytes + 1 (DONE) = 14
+      // (the UNSIGNED cell's offset rides the page TAIL now —
+      // 32, past the four extern slots, a one-byte uleb)
+      assert(r_sz == 14);
+      assert(iv.get(r_off as usize).get() == 17);
+      // cell 1: slot 0
+      assert(iv.get(r_off as usize + 1).get() == 34);
+      assert(iv.get(r_off as usize + 2).get() == 0);
+      assert(iv.get(r_off as usize + 3).get() == 81);
+      // cell 2: slot 1
+      assert(iv.get(r_off as usize + 4).get() == 34);
+      assert(iv.get(r_off as usize + 5).get() == 8);
+      assert(iv.get(r_off as usize + 6).get() == 81);
+      // cell 3: the third prebound slot (stat_ptr — getpid's
+      // bind row skips the stream)
+      assert(iv.get(r_off as usize + 7).get() == 34);
+      assert(iv.get(r_off as usize + 8).get() == 24);
+      assert(iv.get(r_off as usize + 9).get() == 81);
+      // cell 4: THE UNSIGNED CELL — the __sdat word's own
+      // offset within the __DATA segment: the page tail past
+      // the four extern slots (a one-byte uleb)
+      assert(iv.get(r_off as usize + 10).get() == 34);
+      assert(iv.get(r_off as usize + 11).get() as i64 == sdat_off - dfile);
+      assert(iv.get(r_off as usize + 12).get() == 81);
+      assert(iv.get(r_off as usize + 13).get() == 0);
+      // the tail seat: 32 = align8 past the four slots
+      assert(sdat_off - dfile == 32);
     },
   }
 }

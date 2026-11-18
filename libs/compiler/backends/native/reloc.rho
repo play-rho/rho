@@ -16,6 +16,7 @@
 // the family, bits 30-31 the width).
 use std.collections.Vec;
 use archive.MachoObj;
+use archive.ObjSection;
 use archive.ObjReloc;
 // one member symbol's resolved seat. THE LINK-LANE NAME LAW: the
 // checker's own StaticSym (check/syms.rho — name/home/ty/val, the
@@ -98,8 +99,15 @@ fn patch_unsigned(mut b: Vec[u8], at: i64, target: i64, length: i64) {
 // final seat — is the image writer's row). The unsupported
 // families (SUBTRACTOR pairs, TLV, the authenticated arm64e
 // seats) refuse by name — the engine seats the families the C
-// fixtures carry
-pub fn apply_relocs(mut b: Vec[u8], base: i64, syms: Vec[LinkSym], relocs: Vec[ObjReloc], got: Vec[i64]) -> Result[bool, string] {
+// fixtures carry. `reb` collects THE UNSIGNED REBASE CELLS: a
+// width-8 UNSIGNED row writes an ABSOLUTE seat into the
+// section's bytes, and PIE slides the image — the word owes
+// dyld's rebase stream exactly as the prebound slots do
+// (probe-pinned: `static void* gp = &cell` rides __DATA as
+// UNSIGNED length 3, and ld's own -no_fixup_chains link emits
+// one pointer-type rebase per such word; narrower UNSIGNED rows
+// are constants, never addresses — they stay content)
+pub fn apply_relocs(mut b: Vec[u8], base: i64, syms: Vec[LinkSym], relocs: Vec[ObjReloc], got: Vec[i64], mut reb: Vec[i64]) -> Result[bool, string] {
   let mut ri: usize = 0;
   while ri < relocs.len() {
     let r = relocs.get(ri).get();
@@ -157,6 +165,12 @@ pub fn apply_relocs(mut b: Vec[u8], base: i64, syms: Vec[LinkSym], relocs: Vec[O
         } else {
           if r.rtype == 0 {
             patch_unsigned(mut b, r.off, s.addr, r.length);
+            // THE UNSIGNED REBASE CELL: width-8 absolutes join
+            // the stream (the doc law above); narrower rows are
+            // content alone
+            if r.length == 3 {
+              reb.push(base + r.off);
+            }
           } else {
             // THE PREBOUND GOT LAW (probe-pinned: rtype 5 = PAGE21
             // to the slot, 6 = PAGEOFF12 from it): the patch
@@ -201,7 +215,14 @@ pub fn resolve_syms(obj: MachoObj, sect_bases: Vec[i64], undef_addrs: Vec[i64]) 
     let s = obj.syms.get(si).get();
     let mut addr: i64 = 0 - 1;
     if (s.ntype & 14) == 14 && s.sect > 0 && s.sect < sect_bases.len() as i64 {
-      addr = sect_bases.get(s.sect as usize).get() + s.value;
+      // THE N_VALUE LAW: an nlist row's value is the symbol's
+      // address in the OBJECT'S OWN address space, never
+      // section-relative — the section's own addr field rides
+      // under it (clang seats __text at 0, so text fixtures
+      // passed by coincidence; the first data-symbol fixture —
+      // cut 10's pointer word — measured the section's base
+      // ADDED TWICE and the deref walked off the band)
+      addr = sect_bases.get(s.sect as usize).get() + s.value - obj.sections.get(s.sect as usize - 1).get().addr;
     } else {
       if s.sect == 0 && si < undef_addrs.len() {
         addr = undef_addrs.get(si).get();
