@@ -1,0 +1,64 @@
+// native135.rho — E1's linux seats' E2E witness, cut 4 (THE
+// OPEN FAMILY): the fs-layer open (path_open) answers through
+// real openat on both linux roads — append_file WHOLE (the
+// universal idiom: open CREAT|write, seek END, write), the
+// readback through io.read_file (the prelude's own io lane),
+// and the open-refusal row (a missing parent dir answers
+// "open failed"). THE END LAW'S OWN PROOF: two appends must
+// read back "abcde" — a broken END seek (a SET slip) would
+// overwrite at 0 and read back "dec". The work files live in
+// /tmp. The mac road refuses the class by name (the raw-svc
+// wall).
+// expect: the native linux FFI lane
+use std.fs;
+use std.io;
+
+fn main() -> i32 {
+  // append twice: the open (CREAT + write rights) + the END
+  // seek + the write, each time
+  match fs.append_file("/tmp/e1o.txt", "abc") {
+    Result.Err(e) => {
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match fs.append_file("/tmp/e1o.txt", "de") {
+    Result.Err(e2) => {
+      return 2;
+    },
+    Result.Ok(_) => {},
+  }
+  // the exact size and the exact bytes back (the END law's own
+  // proof — an overwrite would leave "dec")
+  match fs.size("/tmp/e1o.txt") {
+    Result.Ok(n) => {
+      if n != 5 {
+        return 3;
+      }
+    },
+    Result.Err(e3) => {
+      return 4;
+    },
+  }
+  match io.read_file("/tmp/e1o.txt") {
+    Result.Ok(s) => {
+      if s != "abcde" {
+        return 5;
+      }
+    },
+    Result.Err(e4) => {
+      return 6;
+    },
+  }
+  // the open-refusal row: a missing parent dir answers the
+  // open's own Err
+  match fs.append_file("/tmp/e1o_no_dir/x.txt", "y") {
+    Result.Ok(v) => {
+      return 7;
+    },
+    Result.Err(e5) => {},
+  }
+  let _u1 = fs.remove("/tmp/e1o.txt");
+  printf("e1 open ok\n");
+  return 0;
+}

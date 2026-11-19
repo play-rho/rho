@@ -391,44 +391,14 @@ hold.
       no symtab row at all — cut 2 seats the bounded
       resolver + the thunk rows.]
       [D2c CUT 4 LANDED (2026-11-15, session 163's third wind)
-      — EXTERNS INSIDE THE DYLIB: cut 1's self-contained boundary
-      RETIRED — a library that both imports (extern "C" +
-      --dylib rows) and exports. ONE LC_DYLD_INFO_ONLY carries
-      the bind stream AND the export trie (the chain: dico →
-      bind → trie; the emit walk reordered so the trie lands
-      AFTER the bind; the extern-only road's 1-byte empty trie
-      seat retired when the real one rides); the LOAD_DYLIB rows
-      seat beside LC_ID_DYLIB; the dysymtab's undefined slice is
-      real (n_ext after the extdefs); and the runtime-base cell
-      moves to __DATA's slot n_ext — the externs' D2b slot law
-      untouched, the patched adrp+str/ldr PAIRS carrying the
-      slot's lo12 in imm12 (the battery's synthetic rows taught
-      the lesson: the patch sites must be DISJOINT pairs, and a
-      16-byte demo cannot seat three — the rows ride a padded
-      32-byte twin). The --dylib rows resolve ONCE above the
-      branch fork (the ffi_stub scan is name-keyed,
-      position-independent) serving the dylib road AND the exec
-      road's writer seat. FLIGHT FINDS, healed in the landing:
-      the ncmds formula double-counted the merged dyld-info (the
-      walk ended past sizeofcmds — dyld's "malformed load command
-      17 of 17" named it), and the extern-free dylib wrote
-      bind_size 1 (the empty stream's terminator byte — dyld
-      parsed a bind at file 0, "malformed uleb128"; the honest
-      zero pair rides when no externs do). E2E: native119 — an
-      export answering through BOTH imports (a clang-compiled
-      helper dylib pulled in transitively at dlopen +
-      libSystem's getpid guard), the generated header seating
-      the consumer, codesign clean, otool -L naming the helper
-      row. battery_macho 37/37 (the cut-4 row pins the ONE
-      command, the bind→trie chain, the cell-slot patch words;
-      cut 1's row re-pinned on the retired refusal). The exec,
-      extern-exec, and pure-dylib roads rebuild byte-identical;
-      suites 661/661. OPEN in D2c: the linux rows (the pending
-      linux box).]
+      — EXTERNS INSIDE THE DYLIB — the full record moved verbatim to
+      [the D2 lane archive](../status-log/2026-11-14--11-18-d2-lane-records.md)
+      at the 2026-11-19 soft-cap cut; OPEN in D2c: the linux rows
+      (the pending linux box).]
 
 ## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
 
-- [ ] **E1 (0.4.0) — THE native91 REMAINDER**: time.now /
+- [x] **E1 (0.4.0) — THE native91 REMAINDER**: time.now /
       rand.seed_from_os / wasi fd_stat·fd_size·poll_read /
       fs metadata·rename·remove·seek·tell / read_dir on BOTH
       linux roads — every cell the reach map refuses today,
@@ -693,6 +663,69 @@ hold.
       Witnesses: the three E1 rows green, the 9c-3 pair 2/2,
       the canary byte-identical, the tier-B sweep clean, the
       smoke's poll legs.]
+      [E1's LINUX SEATS, CUT 4 LANDED (2026-11-19, session 173)
+      — THE OPEN FAMILY, AND THE ROW CLOSED: every fs-layer
+      open answers through the real openat (56 arm64 / 257
+      amd64) on both linux roads — THE REPACK (the lower's
+      five-register form: path, oflags, rights, fdflags, the
+      out cell — the extern's ninth arg never rides the stack
+      lane; the clock leaf's adaptation law), THE FLAG MAP
+      (oflags bit0 CREAT->0x40, bit1 DIRECTORY->0x10000, bit2
+      EXCL->0x80, bit3 TRUNC->0x200; fdflags bit0 APPEND->
+      0x400; rights bit6 fd_write -> O_WRONLY; mode 0o666),
+      and THE OUT LAW (the raw rc IS the fd: a negative errno
+      rides home — the anchor tests rc != 0 — else the fd
+      stores to the out cell as u32 and rc lands 0). TWO
+      LEAF-SIDE LAWS the flights caught, and BOTH masqueraded
+      as THE REGISTERED STAGED-ARG STAGER DEFECT — the probe
+      ladder's whole arc (IR-correct, passes-preserve,
+      seats-right, slots-distinct, homes-sane, bytes-legal,
+      the reload-set suspicion) chased a COMPILER defect that
+      never existed: the stager was innocent on every rung.
+      THE ACCUMULATOR-ORDER LAW (first flight): the rights bit
+      must park in r8d BEFORE the flags accumulator's xor —
+      the first draft computed O_WRONLY into edx and the xor
+      wiped it (a read-only CREAT open; the write failed EBADF
+      — "size-wrong: 0", the file existing but empty). THE R9
+      SOURCE LAW (the true root, second flight, disasm-pinned
+      at the leaf): the out cell rides r8 — the FIFTH repacked
+      seat — but the leaf's first park pinned mov r9,rcx (49
+      89 C9), seating FDFLAGS (the fourth) into the store
+      register; the leaf wrote the fd to the address 4 and
+      SEGV'd on EVERY open (even the single-append shape that
+      predated the pressure ladder), while the real out cell
+      in r8 was overwritten by the rights park. The pinned
+      bytes: mov r9,r8 = 4D 89 C1 (REX.R extends the reg lane,
+      REX.B the rm's — the 89 /r direction law's full form);
+      the arm64 twin's mov x9,x4 was right all along. THE
+      METHOD NOTE (the ladder's own repayment): the one-look
+      probe that names this class is the DISASM OF THE LEAF
+      ITSELF against its comment's claimed seats — a
+      hand-emitted leaf is outside every compiler invariant,
+      and its registers must be re-derived from the ABI, not
+      trusted from the draft; the three docs-only forensic
+      commits (9d5d3ed/c618c37/7bd563b) stay as the register's
+      record of the chase. THE STALE-CACHE LAW re-applied
+      (re-key before re-flights). E2E: native135 — append_file
+      WHOLE (open CREAT|write, seek END, write) twice, the
+      readback "abcde" (THE END LAW'S own proof — a SET slip
+      would read "dec"), the size row, the open-refusal row (a
+      missing parent dir answers the open's own Err) — both
+      ELF roads under docker green, plus the minimal ladder
+      (single append, append+size) green on amd64 after the
+      fix. The reach map: THE E1 LINUX REMAINDER IS EMPTY —
+      every cell the row named has flipped (cut 1 the clock +
+      os seed, cut 2 the stat family, cut 3 the write family +
+      seek pair, cut 4 the open family, cut 5 the poll window,
+      read_dir via the 0.3.x transform); native91r re-seated
+      as THE CLOSURE PIN (the program that refused yesterday
+      builds green on both linux roads; the mac road's named
+      refusal rides the battery's flipped 9c-3 row); the mac
+      road still refuses every E1 class by name (the raw-svc
+      wall, its own register below). Witnesses: the five E1
+      rows green, 9c-3 green+mac-refused, the canary
+      byte-identical, the smoke's e1o legs. E1's ROW CLOSES
+      HERE (the linux scope was the row's whole scope).]
       [BLOCKED ON THE MAC ROAD, registered 2026-11-11 (session
       150): the time.now seat flew whole through the anchor +
       k.clock_get pattern (every rt lane, the allow-lists, the

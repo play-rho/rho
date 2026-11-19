@@ -1,23 +1,18 @@
-// native91r.rho — THE REACH MAP'S REFUSAL REMNANT (E3's recast,
-// 2026-11-12; the rows re-seated at E1 cuts 2/3/5, 2026-11-19):
-// the E1 remainder's named-refusal witness, the old native91
-// pin's own shape. This seat — fs.append_file (the fs-layer
-// open, path_open) — is wasm-legal (this program builds and
-// runs on the wasm roads) but every native seat still refuses
-// it with the one shared law: "ext:wasi_snapshot_preview1:* is
-// outside the module (the wasm kernel fns are not native fns)".
-// The seats that LANDED on the linux roads moved out at their
-// own cuts: rand.seed_from_os + time.now (E1 cut 1, native132),
-// wasi.fd_stat·fd_size + the fs metadata family whole (E1 cut
-// 2, native133), the write family + the seek pair (E1 cut 3,
-// native134), wasi.poll_read (E1 cut 5, native136; read_dir had
-// answered since the 0.3.x getdents transform). THE OPEN
-// FAMILY'S row is REGISTERED-BLOCKED (cut 4): the leaf design
-// is proven on arm64; the amd64 staged-arg stager seats wrong
-// vregs under pressure — the row re-opens with that cure. The
-// MAC road still refuses every E1 class by name (the raw-svc
-// wall, session 150's register). When a seat lands its row
-// moves to native91.rho's green table.
+// native91r.rho — THE REACH MAP'S CLOSURE PIN (E3's recast,
+// 2026-11-12; the rows re-seated at every E1 cut, 2026-11-19):
+// the E1 remainder's witness, the old native91 pin's own shape.
+// The seats moved out one cut at a time — rand.seed_from_os +
+// time.now (E1 cut 1, native132), wasi.fd_stat·fd_size + the fs
+// metadata family whole (E1 cut 2, native133), the write family
+// + the seek pair (E1 cut 3, native134), the open family (E1
+// cut 4, native135 — append_file whole; read_dir had answered
+// since the 0.3.x getdents transform), wasi.poll_read (E1 cut 5,
+// native136) — until the linux roads' E1 remainder is EMPTY:
+// this program (one call into every E1 family) builds GREEN on
+// both linux roads, and that closure is what this fixture pins
+// now. The MAC road still refuses every E1 class by name (the
+// raw-svc wall, session 150's register) with the linux-roads-
+// alone law — the battery's 9c-3 row carries that half.
 use std.fs;
 use std.rand;
 use std.time;

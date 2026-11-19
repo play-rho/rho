@@ -60,6 +60,7 @@ pub struct Wants {
   lseek: bool,
   ltell: bool,
   ppoll: bool,
+  popen: bool,
   scopy: bool,
   streq: bool,
   fnv: bool,

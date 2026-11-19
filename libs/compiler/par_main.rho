@@ -1671,6 +1671,10 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     if w4.ppoll {
       rt.push("k.ppoll");
     }
+    // E1's linux seats, cut 4: the open family
+    if w4.popen {
+      rt.push("k.path_open");
+    }
     if w4.nflt {
       // F3: the float text family — the sprint cores
       // and both fmt-lane composites; the bn_* kernel
@@ -1850,7 +1854,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   return lres;
 }
 pub fn wants_new() -> Wants {
-  return Wants { nprint: false, npad: false, ndig: false, nz: false, nb: false, nbz: false, nsprint: false, nbapp: false, nflt: false, io: false, proc: false, exec: false, dir: false, env: false, clock: false, rand: false, fdstat: false, fdsize: false, pstat: false, prename: false, punlink: false, prmdir: false, lseek: false, ltell: false, ppoll: false, scopy: false, streq: false, fnv: false, eq: false, hash: false, statics: false };
+  return Wants { nprint: false, npad: false, ndig: false, nz: false, nb: false, nbz: false, nsprint: false, nbapp: false, nflt: false, io: false, proc: false, exec: false, dir: false, env: false, clock: false, rand: false, fdstat: false, fdsize: false, pstat: false, prename: false, punlink: false, prmdir: false, lseek: false, ltell: false, ppoll: false, popen: false, scopy: false, streq: false, fnv: false, eq: false, hash: false, statics: false };
 }
 // the one per-name test (a Call target on the live road; a row
 // edge name on the stub road — FnRef/CloRef targets are
@@ -1931,6 +1935,9 @@ pub fn wants_note(nm: string, mut w: Wants) {
   }
   if nm == "k.ppoll" {
     w.ppoll = true;
+  }
+  if nm == "k.path_open" {
+    w.popen = true;
   }
   if nm == "k.slice_copy" {
     w.scopy = true;

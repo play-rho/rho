@@ -1,10 +1,9 @@
-// lowcall.rho — the call/intrinsic lanes (the lower knot's third
-// threaded cut): low_call, low_method, low_intrinsic,
-// low_intrinsic_v128, low_fn_value_call — the expression core's
-// call lowering family (the A-knot's checker namesakes) — plus the
-// four private leaves (low_atomic, low_shared, low_scalar_hash,
-// low_weak_get — no other caller exists, and each carries its own
-// low_expr back-edge, so all nine thread). Carved out of lower.rho along the
+// lowcall.rho — the call lanes (the lower knot's third
+// threaded cut): low_call, low_method, low_pack_variadic — the
+// expression core's call lowering family (the A-knot's checker
+// namesakes; the intrinsic leaves live in lowintr.rho, the
+// fn-value lane in lowfnval.rho — the 2026-11-19 file-size cut
+// moved it out along its own seam, verbatim). Carved out of lower.rho along the
 // LowExprCore seam (67 low_expr back-edges + 5 low_variant_ctor
 // edges); imports neither lower.rho nor the facade. Bodies moved
 // VERBATIM (the pub markers and the capability threading aside);
@@ -32,11 +31,9 @@ use check.resolve_path;
 use check.FnSym;
 use check.method_candidates;
 use check.impl_lane_candidates;
-use lay.LHDR;
 use model.ir_fn_name;
 use lay.SDelta;
 use lay.elayout_of_inst;
-use lay.LHDR;
 use modsys.Module;
 use parse.Node;
 use parse.NodeKind;
@@ -89,6 +86,7 @@ use lowgen.ext_key;
 use lowgen.low_generic_target;
 use lowgen.impl_method_for;
 use lowret.ret_row_seats;
+use lowfnval.low_fn_value_call;
 use lowret.unbox_call_row;
 use lower_state.LowExprCore;
 use lowintr.low_intrinsic;
@@ -989,7 +987,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                   // session 150: every E1 mac seat rides
                   // struct-writing syscalls into the same child
                   // memory)
-                  if lw.native && (it.name == "clock_time_get" || it.name == "random_get" || it.name == "fd_fdstat_get" || it.name == "fd_filestat_get" || it.name == "path_filestat_get" || it.name == "path_rename" || it.name == "path_unlink_file" || it.name == "path_remove_directory" || it.name == "fd_seek" || it.name == "fd_tell" || it.name == "poll_oneoff") {
+                  if lw.native && (it.name == "clock_time_get" || it.name == "random_get" || it.name == "fd_fdstat_get" || it.name == "fd_filestat_get" || it.name == "path_filestat_get" || it.name == "path_rename" || it.name == "path_unlink_file" || it.name == "path_remove_directory" || it.name == "fd_seek" || it.name == "fd_tell" || it.name == "poll_oneoff" || it.name == "path_open") {
                     if lw.ck.road == 1 || lw.ck.road == 2 {
                       let callee2 = if it.name == "clock_time_get" {
                         "k.clock_get"
@@ -1011,19 +1009,33 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                         "k.lseek"
                       } else if it.name == "fd_tell" {
                         "k.lseek_tell"
-                      } else {
+                      } else if it.name == "poll_oneoff" {
                         "k.ppoll"
+                      } else {
+                        "k.path_open"
                       };
+                      // THE REPACK (path_open alone): the leaf seats
+                      // FIVE args — the path, oflags, rights, fdflags,
+                      // and the out cell (the extern's 3rd/5th/6th/8th/
+                      // 9th) — the clock leaf's own adaptation law
                       let mut margs: Vec[Val] = Vec.default();
-                      let mut mi2: usize = 0;
-                      while mi2 < args.len() {
-                        let mt2 = if mi2 < len(ps2) {
-                          ir_ty(ps2[mi2])
-                        } else {
-                          IrTy.I64
-                        };
-                        margs.push(Val.Reg(materialize(mut lw, args.get(mi2).get(), mt2)));
-                        mi2 = mi2 + 1;
+                      if it.name == "path_open" {
+                        margs.push(Val.Reg(materialize(mut lw, args.get(2).get(), ir_ty(ps2[2]))));
+                        margs.push(Val.Reg(materialize(mut lw, args.get(4).get(), ir_ty(ps2[4]))));
+                        margs.push(Val.Reg(materialize(mut lw, args.get(5).get(), ir_ty(ps2[5]))));
+                        margs.push(Val.Reg(materialize(mut lw, args.get(7).get(), ir_ty(ps2[7]))));
+                        margs.push(Val.Reg(materialize(mut lw, args.get(8).get(), ir_ty(ps2[8]))));
+                      } else {
+                        let mut mi2: usize = 0;
+                        while mi2 < args.len() {
+                          let mt2 = if mi2 < len(ps2) {
+                            ir_ty(ps2[mi2])
+                          } else {
+                            IrTy.I64
+                          };
+                          margs.push(Val.Reg(materialize(mut lw, args.get(mi2).get(), mt2)));
+                          mi2 = mi2 + 1;
+                        }
                       }
                       if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {
                         return Val.Reg(lw.f.emit(lw.cur, ir_ty(rs2[0]), IrOp.Call(callee2, margs)));
@@ -1883,111 +1895,6 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
         },
         Option.None => {
           return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.Call(ir_name, args)));
-        },
-      }
-    },
-  }
-  return Val.I64(0);
-}
-// g(x, y) through a fn value: evaluate the callee pair, the args
-// at their param types, then CallFn — the box rides param 0 and
-// the slot indexes the table; multi-lane rets arrive as rows
-pub fn low_fn_value_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
-  let callee = e.callee.get();
-  let ct = expr_ty(mut lw.ck, callee, Option.None);
-  if lw.ck.err != "" {
-    lw.err = "lowering: " + lw.ck.err;
-    return Val.I64(0);
-  }
-  // the param types from the fn type
-  let mut pts: Vec[Ty] = Vec.default();
-  match ct {
-    Ty.Fn(ps, rs) => {
-      for i in 0..len(ps) {
-        pts.push(ps[i]);
-      }
-    },
-    _ => {},
-  }
-  let pair = wc.low_expr_w(mut lw, callee, Option.Some(ct));
-  if lw.err != "" || lw.dead {
-    return Val.I64(0);
-  }
-  let mut args: Vec[Val] = Vec.default();
-  let mut ai: usize = 0;
-  while ai < e.args.len() {
-    let pt = pts.get(ai).get();
-    let v = wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), Option.Some(pt));
-    if lw.err != "" || lw.dead {
-      return Val.I64(0);
-    }
-    // call_indirect types off the arg lanes — park every arg in
-    // its own reg (an immediate's lane would be ambiguous)
-    let rv = materialize(mut lw, v, ir_ty(pt));
-    args.push(Val.Reg(rv));
-    ai = ai + 1;
-  }
-  let mut ret_t = Ty.Unit;
-  match ct {
-    Ty.Fn(ps, rs) => {
-      if len(rs) > 0 {
-        ret_t = rs[0];
-      }
-    },
-    _ => {},
-  }
-  if same(ret_t, Ty.Unit) {
-    let _c = lw.f.emit(lw.cur, IrTy.Bool, IrOp.CallFn(pair, args, 0));
-    // the pair's +1 (the box) dies after the call — boot's
-    // fn-value call law
-    let _r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(row_base_of(pair))));
-    return Val.I64(0);
-  }
-  match row_lanes_of(lw.ck, lw.ls, mut lw.es, ret_t) {
-    Result.Err(msg) => {
-      lw.err = "lowering: " + msg;
-      return Val.I64(0);
-    },
-    Result.Ok(re) => {
-      match re {
-        Option.Some(rel) => {
-          if lw.native && !ret_row_seats(rel, lw.ck.road) {
-            // the ret-seats law's fn-value seat (the closure call's
-            // own hole — found by ret_row_box's closure row): the
-            // callee's body boxes the wide row by the same fn-tail
-            // law (a closure body lowers through the fn seats), so
-            // the indirect call returns the box Ref ALONE — reload
-            // the lanes lane-packed from the header, k.release the
-            // box, then the pair's own +1 dies as ever (unbox_call_
-            // row's law, the indirect callee's form)
-            let bx = lw.f.emit(lw.cur, IrTy.Ref, IrOp.CallFn(pair, args, 1));
-            let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
-            let mut bo: u32 = LHDR;
-            let mut q: u32 = 0;
-            while q < rel.len() as u32 {
-              let lk = rel.get(q as usize).get();
-              let lt = ty_of_lane(lk);
-              lw.f.emit_at(lw.cur, base + q, IrOp.Load(lt, Val.Reg(bx), bo));
-              if lk == 1 || lk == 3 {
-                bo = bo + 8;
-              } else {
-                bo = bo + 4;
-              }
-              q = q + 1;
-            }
-            let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(bx))));
-            let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(row_base_of(pair))));
-            return Val.Reg(base);
-          }
-          let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
-          lw.f.emit_at(lw.cur, base, IrOp.CallFn(pair, args, rel.len() as u32));
-          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(row_base_of(pair))));
-          return Val.Reg(base);
-        },
-        Option.None => {
-          let out = lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.CallFn(pair, args, 1));
-          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(row_base_of(pair))));
-          return Val.Reg(out);
         },
       }
     },

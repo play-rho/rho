@@ -1493,3 +1493,145 @@ pub fn emit_ppoll_amd64(mut a: Asm) {
   a.emit32le(32);
   mn_ret(mut a);
 }
+// E1's linux seats, cut 4 — THE OPEN FAMILY. k.path_open — THE
+// LOWER'S REPACK: the interception seats FIVE args (rdi=the
+// NUL-terminated path, rsi=oflags, rdx=rights, rcx=fdflags,
+// r8=the out-fd cell — the clock leaf's adaptation law; the
+// extern's ninth arg would ride the caller's stack lane, and
+// the repack keeps every seat a register): openat(257) with
+// THE FLAG MAP — the preview1 bits onto POSIX's one at a time:
+// oflags bit0 CREAT->0x40, bit1 DIRECTORY->0x10000 (the
+// one-wide constant: mov eax,1; shl eax,16; or), bit2 EXCL->
+// 0x80, bit3 TRUNC->0x200; fdflags bit0 APPEND->0x400; rights
+// bit6 (fd_write) -> O_WRONLY. THE ACCUMULATOR-ORDER LAW (the
+// cut's own first-flight find, the probe ladder's last
+// lesson): the rights bit MUST park in r8d BEFORE the flags
+// accumulator's xor — the first draft computed O_WRONLY into
+// edx and the xor wiped it (a read-only CREAT open; the write
+// then failed EBADF and the whole failure masqueraded as a
+// compiler staging defect until the dynamic register dump
+// proved the staging correct). Mode 0o666 rides ecx (read only
+// under CREAT). THE OUT LAW: the raw rc IS the fd — js skips
+// the store+xor on a negative (the errno rides home; the
+// anchor tests rc != 0), success stores eax to [r9] as u32 and
+// rc lands 0
+pub fn emit_path_open_amd64(mut a: Asm) {
+  // the parks: r9 = the out cell, r11d = oflags, r10d =
+  // fdflags, r8d = rights (THE 89 /r DIRECTION LAW: the REG
+  // field is the SOURCE, REX.R extends the reg lane, REX.B the
+  // rm's — mov r9,r8 = 4D 89 C1, mov r11d,esi = 41 89 F3, mov
+  // r10d,ecx = 41 89 CA, mov r8d,edx = 41 89 D0 — pinned). THE
+  // R9 SOURCE LAW (the cut's own second-flight find, the one
+  // the whole probe ladder chased past): the out cell rides r8
+  // — the FIFTH repacked seat, NOT rcx (the fourth); the first
+  // draft pinned mov r9,rcx (49 89 C9), so the leaf stored the
+  // fd to the FDFLAGS VALUE (4) and SEGV'd, while the real out
+  // cell in r8 was overwritten by the rights park — every
+  // staging suspect was innocent (the arm64 twin's mov x9,x4
+  // was right all along, both directions of the masquerade
+  // leaf-side)
+  a.emit8(77);
+  a.emit8(137);
+  a.emit8(193);
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(243);
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(202);
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(208);
+  // rsi = the path (rdi); rdi = AT_FDCWD
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(254);
+  mn_mov_r32_imm(mut a, 7, -100);
+  // the flags accumulator
+  // xor edx, edx
+  a.emit8(49);
+  a.emit8(210);
+  // rights bit6 (fd_write) -> O_WRONLY: test r8d,64; jz past;
+  // or edx,1 (83 CA 01 pinned)
+  a.emit8(65);
+  a.emit8(247);
+  a.emit8(192);
+  a.emit32le(64);
+  a.emit8(116);
+  a.emit8(3);
+  a.emit8(131);
+  a.emit8(202);
+  a.emit8(1);
+  // oflags bit0 (CREAT) -> 0x40: test r11d,1; jz past; add edx,0x40
+  a.emit8(65);
+  a.emit8(247);
+  a.emit8(195);
+  a.emit32le(1);
+  a.emit8(116);
+  a.emit8(6);
+  a.emit8(129);
+  a.emit8(194);
+  a.emit32le(64);
+  // oflags bit1 (DIRECTORY) -> 0x10000: test r11d,2; jz past;
+  // mov eax,1; shl eax,16; or edx,eax
+  a.emit8(65);
+  a.emit8(247);
+  a.emit8(195);
+  a.emit32le(2);
+  a.emit8(116);
+  a.emit8(10);
+  a.emit8(184);
+  a.emit32le(1);
+  a.emit8(193);
+  a.emit8(224);
+  a.emit8(16);
+  a.emit8(9);
+  a.emit8(194);
+  // oflags bit2 (EXCL) -> 0x80
+  a.emit8(65);
+  a.emit8(247);
+  a.emit8(195);
+  a.emit32le(4);
+  a.emit8(116);
+  a.emit8(6);
+  a.emit8(129);
+  a.emit8(194);
+  a.emit32le(128);
+  // oflags bit3 (TRUNC) -> 0x200
+  a.emit8(65);
+  a.emit8(247);
+  a.emit8(195);
+  a.emit32le(8);
+  a.emit8(116);
+  a.emit8(6);
+  a.emit8(129);
+  a.emit8(194);
+  a.emit32le(512);
+  // fdflags bit0 (APPEND) -> 0x400: test r10d,1; jz past
+  a.emit8(65);
+  a.emit8(247);
+  a.emit8(194);
+  a.emit32le(1);
+  a.emit8(116);
+  a.emit8(6);
+  a.emit8(129);
+  a.emit8(194);
+  a.emit32le(1024);
+  // mode 0o666, openat(257)
+  mn_mov_r32_imm(mut a, 1, 438);
+  mn_mov_r32_imm(mut a, 0, 257);
+  mn_syscall(mut a);
+  // test rax, rax; js past the store+xor (the errno rides)
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(192);
+  a.emit8(120);
+  a.emit8(5);
+  // mov [r9], eax (the fd as u32); xor eax, eax
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(1);
+  a.emit8(49);
+  a.emit8(192);
+  mn_ret(mut a);
+}

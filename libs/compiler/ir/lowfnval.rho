@@ -1,0 +1,132 @@
+// lowfnval.rho — the fn-value (indirect) call lane (the 2026-11-19
+// file-size cut: lowcall.rho rode past the 2,000-line source cap
+// when E1 cut 4's repack landed; the LAST lane moved out along its
+// own seam). Body moved VERBATIM from lowcall.rho; the use block is
+// exactly the names the body references. The lane's laws live in
+// the body's own comments (the ret-seats law's fn-value seat, the
+// unbox_call_row reload, the pair's +1 death).
+use model.Val;
+use model.IrTy;
+use model.IrOp;
+use check.Ty;
+use check.same;
+use check.expr_ty;
+use lay.LHDR;
+use parse.Node;
+use std.collections.Vec;
+use lower_state.Lower;
+use lower_state.LowExprCore;
+use lower_state.materialize;
+use lower_tymap.row_lanes_of;
+use lower_tymap.ir_ty;
+use lowhelp.row_ir_ty_of;
+use lowhelp.ty_of_lane;
+use lowhelp.row_base_of;
+use lowhelp.vec1;
+use lowret.ret_row_seats;
+
+// g(x, y) through a fn value: evaluate the callee pair, the args
+// at their param types, then CallFn — the box rides param 0 and
+// the slot indexes the table; multi-lane rets arrive as rows
+pub fn low_fn_value_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  let callee = e.callee.get();
+  let ct = expr_ty(mut lw.ck, callee, Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  // the param types from the fn type
+  let mut pts: Vec[Ty] = Vec.default();
+  match ct {
+    Ty.Fn(ps, rs) => {
+      for i in 0..len(ps) {
+        pts.push(ps[i]);
+      }
+    },
+    _ => {},
+  }
+  let pair = wc.low_expr_w(mut lw, callee, Option.Some(ct));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let mut args: Vec[Val] = Vec.default();
+  let mut ai: usize = 0;
+  while ai < e.args.len() {
+    let pt = pts.get(ai).get();
+    let v = wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), Option.Some(pt));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    // call_indirect types off the arg lanes — park every arg in
+    // its own reg (an immediate's lane would be ambiguous)
+    let rv = materialize(mut lw, v, ir_ty(pt));
+    args.push(Val.Reg(rv));
+    ai = ai + 1;
+  }
+  let mut ret_t = Ty.Unit;
+  match ct {
+    Ty.Fn(ps, rs) => {
+      if len(rs) > 0 {
+        ret_t = rs[0];
+      }
+    },
+    _ => {},
+  }
+  if same(ret_t, Ty.Unit) {
+    let _c = lw.f.emit(lw.cur, IrTy.Bool, IrOp.CallFn(pair, args, 0));
+    // the pair's +1 (the box) dies after the call — boot's
+    // fn-value call law
+    let _r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(row_base_of(pair))));
+    return Val.I64(0);
+  }
+  match row_lanes_of(lw.ck, lw.ls, mut lw.es, ret_t) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(re) => {
+      match re {
+        Option.Some(rel) => {
+          if lw.native && !ret_row_seats(rel, lw.ck.road) {
+            // the ret-seats law's fn-value seat (the closure call's
+            // own hole — found by ret_row_box's closure row): the
+            // callee's body boxes the wide row by the same fn-tail
+            // law (a closure body lowers through the fn seats), so
+            // the indirect call returns the box Ref ALONE — reload
+            // the lanes lane-packed from the header, k.release the
+            // box, then the pair's own +1 dies as ever (unbox_call_
+            // row's law, the indirect callee's form)
+            let bx = lw.f.emit(lw.cur, IrTy.Ref, IrOp.CallFn(pair, args, 1));
+            let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
+            let mut bo: u32 = LHDR;
+            let mut q: u32 = 0;
+            while q < rel.len() as u32 {
+              let lk = rel.get(q as usize).get();
+              let lt = ty_of_lane(lk);
+              lw.f.emit_at(lw.cur, base + q, IrOp.Load(lt, Val.Reg(bx), bo));
+              if lk == 1 || lk == 3 {
+                bo = bo + 8;
+              } else {
+                bo = bo + 4;
+              }
+              q = q + 1;
+            }
+            let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(bx))));
+            let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(row_base_of(pair))));
+            return Val.Reg(base);
+          }
+          let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
+          lw.f.emit_at(lw.cur, base, IrOp.CallFn(pair, args, rel.len() as u32));
+          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(row_base_of(pair))));
+          return Val.Reg(base);
+        },
+        Option.None => {
+          let out = lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.CallFn(pair, args, 1));
+          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(row_base_of(pair))));
+          return Val.Reg(out);
+        },
+      }
+    },
+  }
+  return Val.I64(0);
+}

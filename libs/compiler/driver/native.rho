@@ -865,6 +865,7 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 let mut wants_lseek = false;
                 let mut wants_ltell = false;
                 let mut wants_ppoll = false;
+                let mut wants_popen = false;
                 // R3: str_from_bytes' counted copy (the io suite
                 // reaches it through read_file's to_string)
                 let mut wants_scopy = false;
@@ -961,6 +962,9 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                           }
                           if tn2 == "k.ppoll" {
                             wants_ppoll = true;
+                          }
+                          if tn2 == "k.path_open" {
+                            wants_popen = true;
                           }
                           if tn2 == "k.slice_copy" {
                             wants_scopy = true;
@@ -1185,6 +1189,10 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 // E1's linux seats, cut 5: the poll window
                 if wants_ppoll {
                   rt.push("k.ppoll");
+                }
+                // E1's linux seats, cut 4: the open family
+                if wants_popen {
+                  rt.push("k.path_open");
                 }
                 if wants_nflt {
                   // F3: the float text family — the sprint cores

@@ -385,34 +385,42 @@ test "native 9c-3: std.native wraps the facts (the module seat builds on both ar
     },
   }
 }
-test "native 9c-3 (the review's seat): the E1 remnant refuses by name — the GREEN table's row flipped" {
+test "native 9c-3 (the review's seat): the E1 remainder CLOSED on the linux roads — the mac refusal named" {
   // session 153's find: this row was RED at HEAD. Its old shape
   // asserted the refusal over native91.rho, whose seats (io,
   // process, rand PURE paths, time.from_unix, utf8, json) ALL
   // landed — the program builds and executes on both native roads
   // (arm64 ELF verified live: "reach n+=6 m+=10 x+=1... cps=5
   // j=1700000000.0"). The refusal's remnant has its own fixture
-  // (native91r.rho, E3's recast; the rows re-seated at E1 cut 2
-  // when fd_stat/exists answered on the linux roads): the
-  // path_write class (fs.rename/fs.remove) still refuses on
-  // every native seat with the one shared law, and that is what
-  // this row pins now. The green table's build is the smoke's own
-  // leg — the in-test build of native91 does not fit the
-  // runner's budget.
+  // (native91r.rho, E3's recast; the rows re-seated at every E1
+  // cut as its seats answered — cut 4 (2026-11-19) seats the
+  // LAST one, the open family): the linux roads' E1 remainder is
+  // now EMPTY — this row pins the CLOSURE (the same program that
+  // refused yesterday builds green on both linux roads), and the
+  // MAC road still refuses the whole E1 class by name (the
+  // raw-svc wall, session 150's register). The green table's
+  // build is the smoke's own leg — the in-test build of native91
+  // does not fit the runner's budget.
   match build_native("tests/ir/native91r.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the E1 remnant built on the native road amd64 (the refusal law must hold)");
-    },
     Result.Err(e) => {
-      assert(str_contains(e, "the wasm kernel fns are not native fns"));
+      panic("the E1 closure pin built red on amd64 (every seat has landed): " + e);
     },
+    Result.Ok(_) => {},
   }
   match build_native("tests/ir/native91r.rho", "arm64") {
-    Result.Ok(_) => {
-      panic("the E1 remnant built on the native road arm64 (the refusal law must hold)");
-    },
     Result.Err(e2) => {
-      assert(str_contains(e2, "the wasm kernel fns are not native fns"));
+      panic("the E1 closure pin built red on arm64 (every seat has landed): " + e2);
+    },
+    Result.Ok(_) => {},
+  }
+  // the mac road's refusal, named: every E1 class refuses there
+  // with the one shared law (the linux-roads-alone text)
+  match build_native_mac("tests/ir/native91r.rho") {
+    Result.Ok(_) => {
+      panic("the mac road built the E1 class (the refusal law must hold)");
+    },
+    Result.Err(e3) => {
+      assert(str_contains(e3, "ride the linux roads alone"));
     },
   }
   // the map's other half, pinned: the same program is LEGAL on
@@ -530,6 +538,41 @@ test "E1's linux seats, cut 3: THE WRITE FAMILY + THE SEEK PAIR build on the lin
     Result.Ok(_) => {},
   }
 }
+test "E1's linux seats, cut 4: THE OPEN FAMILY builds on the linux roads (the mac refusal named)" {
+  // the fs-layer open seats on roads 1/2 (k.path_open — THE
+  // REPACK's five-register form: the extern's ninth arg never
+  // rides the stack lane; THE FLAG MAP; THE R9 SOURCE LAW — the
+  // out cell is the FIFTH seat (r8), the leaf's park pinned mov
+  // r9,r8 = 4D 89 C1). The EXEC rows are the smoke's docker
+  // legs (append_file whole — the two-append END-law readback
+  // "abcde", the open-refusal row)
+  match build_native("tests/ir/native135.rho", "amd64") {
+    Result.Err(e13) => {
+      panic("e1-open-amd64: " + e13);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native135.rho", "arm64") {
+    Result.Err(e14) => {
+      panic("e1-open-arm64: " + e14);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native_mac("tests/ir/native135.rho") {
+    Result.Ok(_) => {
+      panic("the mac road built the open family (the refusal law must hold)");
+    },
+    Result.Err(e15) => {
+      assert(str_contains(e15, "ride the linux roads alone"));
+    },
+  }
+  match build_wasm("tests/ir/native135.rho") {
+    Result.Err(e16) => {
+      panic("e1-open-wasm: " + e16);
+    },
+    Result.Ok(_) => {},
+  }
+}
 test "E1's linux seats, cut 5: THE POLL WINDOW builds on the linux roads (the mac refusal named)" {
   // wasi.poll_read seats on roads 1/2 (k.ppoll — the
   // NONBLOCKING law, the zero timeout = the interpreted shim's
@@ -537,14 +580,14 @@ test "E1's linux seats, cut 5: THE POLL WINDOW builds on the linux roads (the ma
   // The EXEC rows are the smoke's docker legs (the /dev/null
   // ready row + the bad-fd -1 row)
   match build_native("tests/ir/native136.rho", "amd64") {
-    Result.Err(e13) => {
-      panic("e1-poll-amd64: " + e13);
+    Result.Err(e17) => {
+      panic("e1-poll-amd64: " + e17);
     },
     Result.Ok(_) => {},
   }
   match build_native("tests/ir/native136.rho", "arm64") {
-    Result.Err(e14) => {
-      panic("e1-poll-arm64: " + e14);
+    Result.Err(e18) => {
+      panic("e1-poll-arm64: " + e18);
     },
     Result.Ok(_) => {},
   }
@@ -552,13 +595,13 @@ test "E1's linux seats, cut 5: THE POLL WINDOW builds on the linux roads (the ma
     Result.Ok(_) => {
       panic("the mac road built the poll window (the refusal law must hold)");
     },
-    Result.Err(e15) => {
-      assert(str_contains(e15, "ride the linux roads alone"));
+    Result.Err(e19) => {
+      assert(str_contains(e19, "ride the linux roads alone"));
     },
   }
   match build_wasm("tests/ir/native136.rho") {
-    Result.Err(e16) => {
-      panic("e1-poll-wasm: " + e16);
+    Result.Err(e20) => {
+      panic("e1-poll-wasm: " + e20);
     },
     Result.Ok(_) => {},
   }

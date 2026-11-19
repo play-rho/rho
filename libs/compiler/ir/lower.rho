@@ -116,7 +116,7 @@ use lowcall.low_call;
 use lowcall.low_method;
 use lowintr.low_intrinsic;
 use lowintr.low_intrinsic_v128;
-use lowcall.low_fn_value_call;
+use lowfnval.low_fn_value_call;
 use lowintr.low_atomic;
 use lowintr.low_shared;
 use lowintr.low_scalar_hash;

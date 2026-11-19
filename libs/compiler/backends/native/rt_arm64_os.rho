@@ -1138,3 +1138,67 @@ pub fn emit_ppoll_arm64(mut a: Asm) {
   mn_add_imm(mut a, 31, 31, 16);
   mn_ret64(mut a);
 }
+// E1's linux seats, cut 4 — THE OPEN FAMILY (the amd64 twin's
+// rows). k.path_open — THE LOWER'S REPACK: five args (x0=the
+// NUL-terminated path, x1=oflags, x2=rights, x3=fdflags, x4=
+// the out-fd cell): openat(56) with THE FLAG MAP (each bit
+// isolated by lsl/lsr to lane 63, the accumulator in x2) and
+// the parks in x12-x14 (the path stays x0's move-to-x1 seat;
+// AT_FDCWD rides movn x0,#99). THE OUT LAW: the raw rc IS the
+// fd — the sign lane (bit 63) routes: a negative errno rides
+// home (the anchor tests rc != 0), the fd stores to [x9] as
+// u32 and rc lands 0. Mode 0o666 (read only under CREAT)
+pub fn emit_path_open_arm64(mut a: Asm) {
+  mn_mov_x(mut a, 9, 4);
+  mn_mov_x(mut a, 12, 1);
+  mn_mov_x(mut a, 13, 2);
+  mn_mov_x(mut a, 14, 3);
+  mn_mov_x(mut a, 1, 0);
+  mn_movn_x(mut a, 0, 99);
+  mn_movz(mut a, 2, 0);
+  // rights bit6 (fd_write) -> O_WRONLY
+  mn_lsr_x_imm(mut a, 10, 13, 6);
+  mn_lsl_x_imm(mut a, 10, 10, 63);
+  mn_cbz(mut a, 10, "kpo_w");
+  mn_add_imm(mut a, 2, 2, 1);
+  a.label("kpo_w");
+  // oflags bit0 (CREAT) -> O_CREAT 0x40
+  mn_lsl_x_imm(mut a, 10, 12, 63);
+  mn_cbz(mut a, 10, "kpo_c");
+  mn_add_imm(mut a, 2, 2, 64);
+  a.label("kpo_c");
+  // oflags bit1 (DIRECTORY) -> O_DIRECTORY 0x10000
+  mn_lsr_x_imm(mut a, 10, 12, 1);
+  mn_lsl_x_imm(mut a, 10, 10, 63);
+  mn_cbz(mut a, 10, "kpo_d");
+  mn_movz(mut a, 11, 1);
+  mn_lsl_x_imm(mut a, 11, 11, 16);
+  mn_orr_x(mut a, 2, 2, 11);
+  a.label("kpo_d");
+  // oflags bit2 (EXCL) -> O_EXCL 0x80
+  mn_lsr_x_imm(mut a, 10, 12, 2);
+  mn_lsl_x_imm(mut a, 10, 10, 63);
+  mn_cbz(mut a, 10, "kpo_e");
+  mn_add_imm(mut a, 2, 2, 128);
+  a.label("kpo_e");
+  // oflags bit3 (TRUNC) -> O_TRUNC 0x200
+  mn_lsr_x_imm(mut a, 10, 12, 3);
+  mn_lsl_x_imm(mut a, 10, 10, 63);
+  mn_cbz(mut a, 10, "kpo_t");
+  mn_add_imm(mut a, 2, 2, 512);
+  a.label("kpo_t");
+  // fdflags bit0 (APPEND) -> O_APPEND 0x400
+  mn_lsl_x_imm(mut a, 10, 14, 63);
+  mn_cbz(mut a, 10, "kpo_a");
+  mn_add_imm(mut a, 2, 2, 1024);
+  a.label("kpo_a");
+  mn_movz(mut a, 3, 438);
+  mn_movz(mut a, 8, 56);
+  mn_svc(mut a, 0);
+  mn_lsr_x_imm(mut a, 10, 0, 63);
+  mn_cbnz(mut a, 10, "kpo_x");
+  mn_str_w_imm(mut a, 0, 9, 0);
+  mn_movz(mut a, 0, 0);
+  a.label("kpo_x");
+  mn_ret64(mut a);
+}
