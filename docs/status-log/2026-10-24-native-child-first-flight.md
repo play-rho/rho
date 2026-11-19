@@ -46,6 +46,90 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 171 (2026-11-18/19): D2d cuts 1–2 — THE PANIC BOUNDARY + THE BOUNDED RESOLVER; E1's linux seats, cut 1 — THE CLOCK + THE OS SEED
+
+The session flew three cuts and two fmt catches; its closing commits
+rode without this entry (the repayment that opens session 172).
+
+D2D CUT 1, THE PANIC BOUNDARY: a panic inside a dylib export is
+the trap seats' DEFINED DEATH — the host process dies with the
+panic text and its backtrace from the library's own runtime (D2c
+cut 2's law holds; no handler installs from a library; every row
+before the panic answered, NOTHING crosses the boundary back).
+E2E: native131 + its consumer — rho_ok proves the runtime live,
+rho_boom's bounds panic (the unwrap-on-empty law) kills the
+consumer rc=101 deterministic, the text + backtrace on stderr
+naming the panic site and the export, the UNREACHABLE row never
+runs. The leg's first flight FOUND the resolver's foreign-frame
+defect, registered as cut 2 in the landing commit.
+
+THE GATE CATCH (the full gate's first flight over cut 2): two
+battery files the cut's own flights never reached — the
+panic-lane builder's length pins (nbat_builders'
+build_arm64_pl/build_amd64_pl seat rt.btw's resolver bytes, so
+the index law's 16 instruction bytes move them): v2's two arm64
+fixtures 616->632 and 608->624, v3's two amd64 rows 580->596 and
+679->695 — all four re-pinned MEASURED with the provenance
+comment. Two fmt fixpoints followed (the emitter edits' trailing
+semicolons in native/lib.rho and battery_native_v6's end-row
+pin; then the driver's inline if-expression args wanting the
+deeper continuation indent — the ritual this arc learns: run the
+tier-B sweep BEFORE the gate, not through it).
+
+D2D CUT 2, THE BOUNDED RESOLVER: cut 1's registered defect
+closed — the walk's hit rule had lent the LAST symtab row's name
+to any frame ABOVE the image (dyld's shared-cache frames printed
+as rt.btw+0x96170690), and the export thunk's band carried no
+row at all. THE END ROW: the module emitters seat one synthetic
+LAST row whose delta names the text extent's own end (patched at
+finish; the dylib road re-patches past the band), nlen zero, the
+row never prints. THE INDEX LAW: rt_frame parks the winning
+index (x19 arm64, rcx amd64) and a hit on the last row refuses
+to ?? — a foreign frame can never borrow a name, ISA-uniform.
+THE THUNK ROWS: the mac arm64 emitter seats one row per export
+(rho_boom.thunk) with PRE-ZEROED deltas, the ANCHOR MARKER rides
+the syms channel; the driver patches the thunk deltas + the end
+row at the band's base. E2E: native131's trace reads Option.get
+-> rho_boom -> rho_boom.thunk+0xc -> ?? -> ?? (every row a true
+name or an honest refusal); panicbt walks TWELVE named frames to
+main on THREE roads (mac exe, ELF amd64, ELF arm64 under docker
+— the amd64 resolver's first live flight of the law); the static
+road's archive frames refuse whole (honest — C fns). THE
+SIZE-LAW REPAYMENT: driver/native.rho stood past 2,000 at the
+cut — the export thunk band + the symtab patch seats moved WHOLE
+to driver/native_hdr.rho as dylib_thunk_band. Batteries re-pinned
+measured (symtab row cnt 8->9 with the ninth delta == the
+buffer's own end; module lengths amd64 1059->1087, arm64
+979->1007); v6 35/35 + macho 31/31 + dylib 6/6 + static 3/3 +
+3/4 + 5/5; the full D2-lane smoke green; canary byte-identical.
+
+E1's LINUX SEATS, CUT 1 — THE CLOCK + THE OS SEED: the two
+anchors answer through the REAL syscalls on both linux roads.
+THE INTERCEPTION: clock_time_get/random_get's extern calls
+rewrite to k.clock_get/k.rand_get at the native LOWER (the env
+seat's own pattern; the clock's precision middle moves to the
+syscall's tp seat in the leaf), roads 1/2 alone; the mac road
+refuses the class BY NAME (the raw-svc wall — session 150's
+register stands). THE LEAVES: clock_gettime (113 arm64 / 228
+amd64, the mov rsi,rdx tp seat probe-pinned against the host
+assembler) and getrandom (278 / 318, flags ZEROED — garbage must
+never become GRND_*), each its own conditional link (the wants
+twins: driver + the Wants collector + the par_link guard chain).
+THE RC LAW, strace-found on the row's first flight: the raw
+getrandom answers the byte COUNT (8) while the anchor's std
+expects the WASI lane's 0-success — the leaf normalizes (a
+compare-and-branch past a zeroing mov; a positive count lands 0,
+a negative errno rides through). E2E: native132 — the clock's
+sanity window (1.7e9..4e9) + wall-monotonicity + two os draws
+never colliding, both ELF roads under docker green; the smoke's
+new leg pins the mac refusal by name. The reach map: time.now
+and rand.seed_from_os leave native91r's refusal table for the
+linux roads (fd_stat/fs.exists still refuse — the E1
+remainder's own rows); the wasm road keeps its own kernel
+(build-only, the anchors stay host imports). v6's battery row
+builds all three roads + the wasm twin (36/36); canary
+byte-identical; the tier-B fmt sweep clean.
+
 ### Session 170 (2026-11-18): the session-169 repayment; D2b cut 10 — THE UNSIGNED REBASE ROW, and two latent defects its first flight healed
 
 The tree review opened the session: clean, but session 169's
