@@ -1,0 +1,24 @@
+// native136.rho — E1's linux seats' E2E witness, cut 5 (THE
+// POLL WINDOW): wasi.poll_read answers through the real ppoll
+// syscall on both linux roads — the NONBLOCKING LAW (the zero
+// timeout matches the interpreted shim's own timeout-0 law;
+// std's timeout_ns param is dead in the wasm lane too). The
+// rows: stdin under the smoke's </dev/null redirect is a
+// chardev and answers READY (1); a bad fd answers -1 through
+// the errno tail. The mac road refuses the class by name (the
+// raw-svc wall).
+// expect: the native linux FFI lane
+use std.wasi;
+
+fn main() -> i32 {
+  // /dev/null is always readable — the ready row
+  if wasi.poll_read(0, 0) != 1 {
+    return 1;
+  }
+  // a bad fd answers -1 (the errno rides home)
+  if wasi.poll_read(96, 0) != -1 {
+    return 2;
+  }
+  printf("e1 poll ok\n");
+  return 0;
+}

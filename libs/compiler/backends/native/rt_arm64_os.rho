@@ -1082,3 +1082,59 @@ pub fn emit_lseek_tell_arm64(mut a: Asm) {
   a.label("klt_e");
   mn_ret64(mut a);
 }
+// E1's linux seats, cut 5 — THE POLL WINDOW. k.ppoll — the
+// extern's four args ride their seats (x0=the subscription
+// cell, x1=the event cell, x2=nsubs (1), x3=the nout cell):
+// the fd reads from the subscription's own seat (u32 @+16 —
+// std's shape), a pollfd{fd, POLLIN} + a ZERO timespec build on
+// a 16-byte stack scratch, and ppoll(73) answers — THE
+// NONBLOCKING LAW: the zero timeout matches the interpreted
+// shim's own timeout-0 law (std's timeout_ns param is dead in
+// the wasm lane too — the subscription carries no clock row);
+// sigmask NULL, sigsetsize 0. THE CELL LAW: rc>0 (ready) —
+// nout lands 1 and the event's errno+type seat zeroes (std
+// reads errno @+8; four zero bytes cover it); rc 0 (timeout)
+// leaves std's own zeroed cells whole (nout 0 -> the 0 row);
+// a negative errno rides home as the rc (std's -1 row)
+pub fn emit_ppoll_arm64(mut a: Asm) {
+  mn_mov_x(mut a, 9, 3);
+  mn_mov_x(mut a, 10, 1);
+  mn_ldr_w_imm(mut a, 5, 0, 16);
+  mn_sub_imm(mut a, 31, 31, 16);
+  mn_str_w_imm(mut a, 5, 31, 0);
+  mn_movz(mut a, 6, 1);
+  mn_str_w_imm(mut a, 6, 31, 4);
+  mn_movz(mut a, 7, 0);
+  mn_str_x_imm(mut a, 7, 31, 8);
+  // mov x0, sp — the ADD form (the register form's 31 reads as
+  // XZR, the stat leaves' own law)
+  mn_add_imm(mut a, 0, 31, 0);
+  mn_movz(mut a, 1, 1);
+  mn_add_imm(mut a, 2, 31, 8);
+  mn_movz(mut a, 3, 0);
+  // THE SIGSETSIZE LAW: sys_ppoll demands sizeof(sigset_t)==8
+  // even under a NULL mask (an unconditional EINVAL at 0)
+  mn_movz(mut a, 4, 8);
+  mn_movz(mut a, 8, 73);
+  mn_svc(mut a, 0);
+  mn_subs_imm(mut a, 31, 0, 0);
+  mn_bcond(mut a, "kpp_z", 13);
+  // THE POLLNVAL LAW: poll never fails a bad fd — it marks the
+  // revents word at [sp+6]; the WASI lane answers rc=EBADF
+  // there (the 0x20 bit, isolated to lane 63)
+  mn_ldrh_imm(mut a, 12, 31, 6);
+  mn_lsr_x_imm(mut a, 12, 12, 5);
+  mn_lsl_x_imm(mut a, 12, 12, 63);
+  mn_cbnz(mut a, 12, "kpp_bad");
+  mn_movz(mut a, 11, 1);
+  mn_str_w_imm(mut a, 11, 9, 0);
+  mn_str_w_imm(mut a, 7, 10, 8);
+  mn_movz(mut a, 0, 0);
+  mn_b(mut a, "kpp_done");
+  a.label("kpp_bad");
+  mn_movz(mut a, 0, 8);
+  a.label("kpp_z");
+  a.label("kpp_done");
+  mn_add_imm(mut a, 31, 31, 16);
+  mn_ret64(mut a);
+}

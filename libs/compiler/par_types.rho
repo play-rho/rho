@@ -59,6 +59,7 @@ pub struct Wants {
   prmdir: bool,
   lseek: bool,
   ltell: bool,
+  ppoll: bool,
   scopy: bool,
   streq: bool,
   fnv: bool,

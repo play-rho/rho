@@ -1314,6 +1314,26 @@ if [ -x ./build/rho-self ]; then
                 || fail "e1w stdout ($e1isa): ($eout)"
         done
         say "leg 4 ok: E1's write family + seek pair answer (the rename/remove matrix, the seek rows, both ELF roads)"
+        # cut 5: the poll window — poll_read through the real
+        # ppoll (the NONBLOCKING law: /dev/null ready, bad fd -1)
+        cp tests/ir/native136.rho "$TMP/e1p.rho"
+        for e1isa in amd64 arm64; do
+            cap 120 ./build/rho-self build "$TMP/e1p.rho" --target=native-$e1isa \
+                >"$TMP/e1p-$e1isa.log" 2>&1 \
+                || fail "rho-self native-$e1isa e1p build: $(tail -1 "$TMP/e1p-$e1isa.log")"
+            [ -s "$TMP/e1p.$e1isa" ] || fail "no e1p artifact ($e1isa)"
+            chmod +x "$TMP/e1p.$e1isa"
+            eout=$(cap 55 docker run --rm --platform linux/$e1isa \
+                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                   sh -c '/smoke/e1p.'$e1isa' < /dev/null 2>&1'; true)
+            erc=$(cap 55 docker run --rm --platform linux/$e1isa \
+                  -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                  sh -c '/smoke/e1p.'$e1isa' </dev/null >/dev/null 2>&1; echo $?')
+            [ "$erc" = 0 ] || fail "e1p exec ($e1isa): expected rc=0, got '$erc'"
+            printf '%s\n' "$eout" | grep -q '^e1 poll ok$' \
+                || fail "e1p stdout ($e1isa): ($eout)"
+        done
+        say "leg 4 ok: E1's poll window answers (the /dev/null ready row, the bad-fd row, both ELF roads)"
     else
         say "leg 4: (docker away — E1's linux rows SKIP)"
     fi

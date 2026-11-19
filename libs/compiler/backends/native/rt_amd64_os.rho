@@ -1390,3 +1390,106 @@ pub fn emit_env_get_amd64(mut a: Asm) {
 pub fn emit_arg_get_amd64(mut a: Asm) {
   emit_envf_get_amd64(mut a, 6307960, "arg_gv_");
 }
+// E1's linux seats, cut 5 — THE POLL WINDOW (the arm64 twin's
+// rows; ppoll 271, the four-arg x86_64 shape — no sigsetsize).
+// k.ppoll — the args (rdi=the subscription cell, rsi=the event
+// cell, rdx=nsubs (1), rcx=the nout cell): the fd reads from
+// the subscription's u32 @+16, pollfd{fd, POLLIN} + a zero
+// timespec build on a 32-byte stack scratch, ppoll answers —
+// THE NONBLOCKING LAW (the zero timeout = the shim's timeout-0
+// law; std's timeout_ns is dead in the wasm lane). THE CELL
+// LAW: rc>0 — nout lands 1, the event's errno seat zeroes; rc
+// 0 — the zeroed cells answer the timeout row; a negative
+// errno rides home (std's -1)
+pub fn emit_ppoll_amd64(mut a: Asm) {
+  // mov r9, rcx (the nout cell); mov r10, rsi (the event cell)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(201);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(242);
+  // rax = the fd (u32 @sub+16)
+  mn_mov_r_mr_disp8(mut a, 0, 7, 16);
+  // sub rsp, 32; the pollfd + the zero timespec
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(236);
+  a.emit32le(32);
+  a.emit8(137);
+  a.emit8(4);
+  a.emit8(36);
+  a.emit8(199);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(4);
+  a.emit32le(1);
+  a.emit8(72);
+  a.emit8(199);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(8);
+  a.emit32le(0);
+  // rdi = the pollfd, rsi = 1, rdx = the timeout, rcx = NULL
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(231);
+  // mov esi, 1 (nfds — the B8+rd lane: esi is SIX, the first
+  // draft's r=1 landed ecx)
+  mn_mov_r32_imm(mut a, 6, 1);
+  mn_lea_r_disp8(mut a, 2, 4, 8);
+  // xor ecx, ecx (sigmask NULL)
+  a.emit8(49);
+  a.emit8(201);
+  // mov r8d, 8 (THE SIGSETSIZE LAW — x86_64's ppoll takes the
+  // fifth seat too; garbage in r8 answered EINVAL on the first
+  // flight)
+  a.emit8(65);
+  a.emit8(184);
+  a.emit32le(8);
+  mn_mov_r32_imm(mut a, 0, 271);
+  mn_syscall(mut a);
+  // test rax, rax; js/jz to the ride-home tail (errno negative
+  // or timeout zero — the zeroed cells answer the 0 row)
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(192);
+  a.emit8(120);
+  a.emit8(45);
+  a.emit8(116);
+  a.emit8(43);
+  // THE POLLNVAL LAW: poll never fails a bad fd — it marks the
+  // revents; the WASI lane answers rc=EBADF there (movzx the
+  // revents word at [rsp+6], test POLLNVAL 0x20)
+  a.emit8(15);
+  a.emit8(183);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(6);
+  a.emit8(169);
+  a.emit32le(32);
+  mn_jne(mut a, "kpp_bad");
+  // ready: nout=1, the event's errno seat zeroes, rc 0
+  a.emit8(65);
+  a.emit8(199);
+  a.emit8(1);
+  a.emit32le(1);
+  a.emit8(73);
+  a.emit8(199);
+  a.emit8(66);
+  a.emit8(8);
+  a.emit32le(0);
+  a.emit8(49);
+  a.emit8(192);
+  a.emit8(233);
+  a.rel32("kpp_z", 0);
+  a.label("kpp_bad");
+  a.emit8(184);
+  a.emit32le(8);
+  a.label("kpp_z");
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(196);
+  a.emit32le(32);
+  mn_ret(mut a);
+}

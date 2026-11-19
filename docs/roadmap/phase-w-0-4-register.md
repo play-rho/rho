@@ -585,6 +585,42 @@ hold.
       fns — open_raw out-of-line under pressure). The cure owns
       the amd64 isel's call-arg stager (the SA stack-args lane
       and the seat assignment); the row re-opens with it.]
+      [E1's LINUX SEATS, CUT 5 LANDED (2026-11-19, session 172)
+      — THE POLL WINDOW: wasi.poll_read answers through the
+      real ppoll syscall (73 arm64 / 271 amd64) on both linux
+      roads — THE NONBLOCKING LAW: the leaf polls with a ZERO
+      timespec (the interpreted shim's own timeout-0 law; std's
+      timeout_ns param is dead in the wasm lane too — the
+      subscription carries no clock row). THE SIGSETSIZE LAW,
+      flight-found on both roads: sys_ppoll demands
+      sizeof(sigset_t)==8 on its FIFTH seat even under a NULL
+      mask (arm64's x4=0 answered EINVAL; amd64's r8 held
+      caller garbage until the seat landed). THE POLLNVAL LAW:
+      poll never FAILS a bad fd — it marks the revents word;
+      the WASI lane answers rc=EBADF there, so the leaf tests
+      the 0x20 bit at the pollfd's revents seat ([sp+6]) and
+      answers 8. THE CELL LAW: rc>0 — nout lands 1 and the
+      event's errno seat zeroes; rc 0 — std's own zeroed cells
+      answer the timeout row; a negative errno rides home. THREE
+      LEAF-SIDE TRAPS the flights caught: the mov-x0-sp form
+      (the register form's 31 reads XZR — only the ADD-immediate
+      form reads SP, the stat leaves' own law), the B8+rd lane
+      (esi is SIX — an r=1 landed ecx), and the C7 /0 id
+      immediate width (imm32 is FOUR bytes — the first draft's
+      zero quartets decoded as add [rax],al and SEGVed). THE
+      STALE-CACHE LAW: same-source rebuilds serve stale
+      artifacts after compiler edits until the INC_VTAG re-keys
+      — re-key before re-flights. E2E: native136 — /dev/null
+      under </dev/null answers READY (1), the bad fd answers -1
+      through the POLLNVAL row — both ELF roads under docker
+      green. The reach map: poll_read leaves the linux refusal
+      table; the E1 linux remainder is THE OPEN FAMILY ALONE
+      (cut 4, registered-blocked); native91r re-seated on
+      append_file (path_open's refusal) with the message pin
+      verbatim; the mac road refuses every E1 class by name.
+      Witnesses: the three E1 rows green, the 9c-3 pair 2/2,
+      the canary byte-identical, the tier-B sweep clean, the
+      smoke's poll legs.]
       [BLOCKED ON THE MAC ROAD, registered 2026-11-11 (session
       150): the time.now seat flew whole through the anchor +
       k.clock_get pattern (every rt lane, the allow-lists, the

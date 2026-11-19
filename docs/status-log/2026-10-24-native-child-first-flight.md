@@ -160,6 +160,29 @@ The cut reverted whole to the cut-3 tree (the graph re-checked
 green); the row registered with the design, the finds, and the
 repro — the cure owns the amd64 isel's call-arg stager.
 
+The session's FIFTH WIND — E1's LINUX SEATS, CUT 5, THE POLL
+WINDOW: wasi.poll_read answers through the real ppoll (73/271)
+on both linux roads. THE NONBLOCKING LAW (the zero timespec =
+the interpreted shim's timeout-0 law; std's timeout_ns is dead
+in the wasm lane too). THE SIGSETSIZE LAW, flight-found twice:
+sys_ppoll demands sizeof(sigset_t)==8 on its FIFTH seat even
+under a NULL mask — arm64's x4=0 answered EINVAL, amd64's r8
+held caller garbage until the seat landed. THE POLLNVAL LAW:
+poll never fails a bad fd, it marks revents — the WASI lane
+answers rc=EBADF there, the leaf tests the 0x20 bit at [sp+6].
+THREE LEAF-SIDE TRAPS the flights caught: the mov-x0-sp form
+(the register form's 31 reads XZR — only ADD-immediate reads
+SP), the B8+rd lane (esi is SIX — an r=1 landed ecx), and C7
+/0 id's FOUR-byte immediate (the first draft's zero quartets
+decoded as add [rax],al and SEGVed). THE STALE-CACHE LAW:
+same-source rebuilds serve stale artifacts after compiler
+edits until the INC_VTAG re-keys — re-key before re-flights.
+E2E: native136 (the /dev/null READY row, the bad-fd -1 row)
+both ELF roads under docker green. The reach map: poll_read
+leaves the table — the E1 linux remainder is THE OPEN FAMILY
+ALONE (cut 4, registered-blocked); 91r re-seated on
+append_file with the message pin verbatim.
+
 ### Session 171 (2026-11-18/19): D2d cuts 1–2 — THE PANIC BOUNDARY + THE BOUNDED RESOLVER; E1's linux seats, cut 1 — THE CLOCK + THE OS SEED
 
 The session flew three cuts and two fmt catches; its closing commits

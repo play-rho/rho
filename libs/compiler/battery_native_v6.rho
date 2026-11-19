@@ -530,6 +530,39 @@ test "E1's linux seats, cut 3: THE WRITE FAMILY + THE SEEK PAIR build on the lin
     Result.Ok(_) => {},
   }
 }
+test "E1's linux seats, cut 5: THE POLL WINDOW builds on the linux roads (the mac refusal named)" {
+  // wasi.poll_read seats on roads 1/2 (k.ppoll — the
+  // NONBLOCKING law, the zero timeout = the interpreted shim's
+  // own timeout-0 law). Its own row (the 45s per-case cap law).
+  // The EXEC rows are the smoke's docker legs (the /dev/null
+  // ready row + the bad-fd -1 row)
+  match build_native("tests/ir/native136.rho", "amd64") {
+    Result.Err(e13) => {
+      panic("e1-poll-amd64: " + e13);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native136.rho", "arm64") {
+    Result.Err(e14) => {
+      panic("e1-poll-arm64: " + e14);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native_mac("tests/ir/native136.rho") {
+    Result.Ok(_) => {
+      panic("the mac road built the poll window (the refusal law must hold)");
+    },
+    Result.Err(e15) => {
+      assert(str_contains(e15, "ride the linux roads alone"));
+    },
+  }
+  match build_wasm("tests/ir/native136.rho") {
+    Result.Err(e16) => {
+      panic("e1-poll-wasm: " + e16);
+    },
+    Result.Ok(_) => {},
+  }
+}
 test "ring81: the Unreachable term seats — a no-break loop's dead exit tail traps, both isels (the byte pin)" {
   // ring81's leg-2 death: vfs_file_ancestor (the compiler's own
   // source, the first fn with the shape) hit "term not in the

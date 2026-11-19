@@ -989,7 +989,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                   // session 150: every E1 mac seat rides
                   // struct-writing syscalls into the same child
                   // memory)
-                  if lw.native && (it.name == "clock_time_get" || it.name == "random_get" || it.name == "fd_fdstat_get" || it.name == "fd_filestat_get" || it.name == "path_filestat_get" || it.name == "path_rename" || it.name == "path_unlink_file" || it.name == "path_remove_directory" || it.name == "fd_seek" || it.name == "fd_tell") {
+                  if lw.native && (it.name == "clock_time_get" || it.name == "random_get" || it.name == "fd_fdstat_get" || it.name == "fd_filestat_get" || it.name == "path_filestat_get" || it.name == "path_rename" || it.name == "path_unlink_file" || it.name == "path_remove_directory" || it.name == "fd_seek" || it.name == "fd_tell" || it.name == "poll_oneoff") {
                     if lw.ck.road == 1 || lw.ck.road == 2 {
                       let callee2 = if it.name == "clock_time_get" {
                         "k.clock_get"
@@ -1009,8 +1009,10 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                         "k.path_rmdir"
                       } else if it.name == "fd_seek" {
                         "k.lseek"
-                      } else {
+                      } else if it.name == "fd_tell" {
                         "k.lseek_tell"
+                      } else {
+                        "k.ppoll"
                       };
                       let mut margs: Vec[Val] = Vec.default();
                       let mut mi2: usize = 0;
