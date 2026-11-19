@@ -596,7 +596,42 @@ hold.
       srelease, are the live suspects; 4-arg and in-order 5-arg
       intercepted calls pass — k.ppoll and k.path_stat green).
       The next session's first probe: an IR dump of open_raw's
-      intercepted call.] [CUT 3's LATENT REGRESSION, found by session 172's closing
+      intercepted call.] [ROOT-CAUSED at the byte level (session 172's second wind,
+      the probe ladder): the IR is correct pre-isel and through
+      every pass; the isel's seat walk seats the five args
+      right (61/2/56/3/65 at gi 0-4, all scalar); the slots are
+      distinct (4/2/1/3/6) with NO reuse overlap; the homes are
+      sane (%61 rdx, %56 rax, %65 rsi) — THE DEFECT IS AN
+      UNDECLARED SCRATCH CLOBBER: the slot_get/lane-extraction
+      emission (the mov -0xa0,%r10; mov %r10,%rsi; movslq
+      %r10d,%rsi chain) writes RSI without the allocation
+      knowing, between %65's def and its park — the park's
+      mov %rsi,-0x38 stores THE PATH POINTER into %65's slot,
+      arg5 loads it, and the leaf writes the fd into the path's
+      bytes (the runtime witness whole). The cure: route the
+      lane-extraction emission's scratch through a declared
+      never-allocated register (the r10/r11 pm scratches) — the
+      next session's first hour; the probe method (the
+      seat/slot/overlap/home eprintf ladder + a cache-busted
+      worktree build) is the template.] [SECOND REFINEMENT (the probe ladder's last rung): the
+      emissions are all legal PER-POSITION (slot_park writes
+      only the dst's mapped home; the scratch registers are the
+      declared r10/r11/xmm14/xmm15) and the srelease's own
+      park/reload of the live trio is correct in the bytes —
+      the movsxd that lands the PATH's lane in rsi is %61's OWN
+      def writing its home-at-that-position. The defect is the
+      HOME MAP'S LIFETIME BOOKKEEPING: the linear scan hands rsi
+      from %61's def (%61 lives to the call) to %65's def —
+      the interval bookkeeping around the retain/slot_get/
+      release trio (two lane extractions with their rc pairs
+      between defs and the call) records one of the two as
+      ended early, so the second def writes rsi believing it
+      free while the first's consumer still expects it — OR the
+      use-extension at the intercepted call's position misses
+      one of them. The next session's probe: dump the interval
+      table (ivs) for %61/%65 alongside the home map at both
+      defs — the disagreement names the scan's bug in one
+      look.] [CUT 3's LATENT REGRESSION, found by session 172's closing
       whole-battery run and healed in the same session: the
       road-3 refusal fired inside the loader-probe shims' dead
       bodies (native_unlink et al. — wasm-only, pruned before
