@@ -46,6 +46,32 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 172 (2026-11-19): the session-171 repayment; THE SOURCE SIZE LAW REPAID — band 8 (the N1.d1 symbol-seat rows)
+
+The tree review opened the session (the law's own ritual): clean,
+but session 171's two closing commits rode without their log
+entry — the repayment commit landed it whole (2a56d79), the docs
+guard's own subchecks green. THE SECOND FIND of the same review:
+E1 cut 1's 36th row had pushed battery_native_v6 past the 2,000
+source cap (2,015) — the tree flew the cut's own flights and the
+tier-B sweep but never leg 14, session 168/170's own pattern (the
+repayment that follows a size-blind landing). THE SPLIT: the
+N1.d1 symbol-seat family — the four rows that own the debug
+register's container half (the macho LC_SYMTAB seat, the ELF
+.symtab twin, the k.sigaction leaf pins, the runtime symtab walk
++ D2d cut 2's end-row pin) — moved VERBATIM to
+battery_native_v8.rho, the native battery's band 8 (session 104's
+own law: rows alone, the builders import by bare stem from
+nbat_builders; the fuel header line rides along). The move proven
+the protocol's way: the 255-line block byte-compared against
+HEAD's v6 both directions (the extracted block and the new band's
+tail), the seam's neighbors clean. v6 stands at 1,760, v8 at 277,
+the tree lawful again (the full sweep answers empty). WITNESSES:
+v8 4/4 standalone (the fuel line's own budget), v6 32/32 — the
+split's conservation law, 36 rows before and after. The same
+commit heals the v7 header's own typo (its first line named
+"battery_native_v6" — band 7's title now names its own file).
+
 ### Session 171 (2026-11-18/19): D2d cuts 1–2 — THE PANIC BOUNDARY + THE BOUNDED RESOLVER; E1's linux seats, cut 1 — THE CLOCK + THE OS SEED
 
 The session flew three cuts and two fmt catches; its closing commits

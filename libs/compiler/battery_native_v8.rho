@@ -1,0 +1,277 @@
+// battery_native_v8 — the native battery's band 8 (the file-size law, session 172: the N1.d1 symbol-seat rows): rows moved VERBATIM out of battery_native_v6.rho (E1 cut 1's 36th row had pushed the band past 2,000); the builders import by bare stem from nbat_builders.
+// fuel: 274877906944
+// (the band's self-declared budget — the same headroom the gate's
+// ambient export gives it; the symbol-seat rows build whole images
+// through the interpreter)
+use backends.native;
+use backends.native.EM_X86_64;
+use backends.native.NativeSym;
+use backends.native.demo_exit_amd64;
+use backends.native.demo_exit_mac_arm64;
+use backends.native.elf_static_syms;
+use backends.native.macho_static;
+use backends.native.macho_static_syms;
+use backends.native.panic_rt_name;
+use backends.native.rt_fns_bytes_amd64;
+use backends.native.rt_fns_bytes_arm64;
+use backends.native.rt_fns_bytes_arm64_mac;
+use backends.native.isel_module_rt_arm64;
+use std.collections.Vec;
+use std.collections.vec_of;
+use nbat_builders.mk_call_mod;
+use nbat_builders.wd;
+test "N1.d1: the macho symbol seat — LC_SYMTAB carries every fn inside the self-sign's pages" {
+  // the container half of the symbol seat: macho_static_syms
+  // lands one local N_SECT nlist_64 row per fn (the build's own
+  // order), the strtab after it, and the signature BEYOND — the
+  // table rides [0, sig_off), so the CodeDirectory's page hashes
+  // cover it whole (the row's own law)
+  let mut syms: Vec[NativeSym] = Vec.default();
+  syms.push(NativeSym { off: 0, name: "first" });
+  syms.push(NativeSym { off: 64, name: "second" });
+  let img = match macho_static_syms(demo_exit_mac_arm64(), syms) {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      panic("macho syms: " + e);
+    },
+  };
+  // the empty-syms image keeps the historical shape (the demo
+  // batteries' own law — byte-identical delegate)
+  let plain = match macho_static(demo_exit_mac_arm64()) {
+    Result.Ok(b2) => {
+      b2
+    },
+    Result.Err(e) => {
+      panic("macho plain: " + e);
+      return;
+    },
+  };
+  let none: Vec[NativeSym] = Vec.default();
+  let empty = match macho_static_syms(demo_exit_mac_arm64(), none) {
+    Result.Ok(b3) => {
+      b3
+    },
+    Result.Err(_) => {
+      assert(false);
+      return;
+    },
+  };
+  assert(len(empty) == len(plain));
+  // walk the load commands: LC_SYMTAB (0x02) carries nsyms 2
+  let ncmds = img[16] as i64 | img[17] as i64 << 8;
+  let mut off: usize = 32;
+  let mut found = false;
+  let mut ci: i64 = 0;
+  while ci < ncmds {
+    let cmd = img[off] as i64 | img[off + 1] as i64 << 8 | img[off + 2] as i64 << 16 | img[off + 3] as i64 << 24;
+    let size = img[off + 4] as i64 | img[off + 5] as i64 << 8 | img[off + 6] as i64 << 16 | img[off + 7] as i64 << 24;
+    if cmd == 2 {
+      found = true;
+      let nsyms = img[off + 12] as i64 | img[off + 13] as i64 << 8 | img[off + 14] as i64 << 16 | img[off + 15] as i64 << 24;
+      assert(nsyms == 2);
+      let symoff = img[off + 8] as i64 | img[off + 9] as i64 << 8 | img[off + 10] as i64 << 16 | img[off + 11] as i64 << 24;
+      // the first row: type N_SECT (0x0E), sect 1, value = the
+      // __text base + text_off + off (TEXT_BASE 4294967296 — the
+      // entry image rides the page-aligned text offset 16384)
+      let ty = img[symoff as usize + 4];
+      assert(ty == 14);
+      let sect = img[symoff as usize + 5];
+      assert(sect == 1);
+      let val = img[symoff as usize + 8] as i64 | img[symoff as usize + 9] as i64 << 8 | img[symoff as usize + 10] as i64 << 16 | img[symoff as usize + 11] as i64 << 24 | img[symoff as usize + 12] as i64 << 32;
+      assert(val == 4294967296 + 16384);
+    }
+    if cmd == 29 {
+      // LC_CODE_SIGNATURE: the signature sits strictly past the
+      // strtab — the table is inside the hashed pages
+      let sig = img[off + 8] as i64 | img[off + 9] as i64 << 8 | img[off + 10] as i64 << 16 | img[off + 11] as i64 << 24;
+      assert(sig > 16400);
+    }
+    off = off + size as usize;
+    ci = ci + 1;
+  }
+  assert(found);
+}
+test "N1.d1: the ELF symbol-seat twin — the .symtab/.strtab sections ride the image tail" {
+  // five sections (null, .text, .symtab, .strtab, .shstrtab),
+  // one local row per fn, the empty list keeps the sectionless
+  // core byte-identical
+  let mut syms: Vec[NativeSym] = Vec.default();
+  syms.push(NativeSym { off: 0, name: "one" });
+  syms.push(NativeSym { off: 32, name: "two" });
+  let img = match elf_static_syms(EM_X86_64, demo_exit_amd64(), make([]u8, 0), 0, syms) {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      panic("elf syms: " + e);
+    },
+  };
+  let e_shnum = img[60] as i64 | img[61] as i64 << 8;
+  assert(e_shnum == 5);
+  let e_shentsize = img[58] as i64 | img[59] as i64 << 8;
+  assert(e_shentsize == 64);
+  let e_shstrndx = img[62] as i64 | img[63] as i64 << 8;
+  assert(e_shstrndx == 4);
+  let e_shoff = img[40] as i64 | img[41] as i64 << 8 | img[42] as i64 << 16 | img[43] as i64 << 24;
+  // .symtab is section 2: type SHT_SYMTAB (2), entsize 24, link 3
+  let so = e_shoff + 2 * 64;
+  let ty = img[so as usize + 4] as i64 | img[so as usize + 5] as i64 << 8;
+  assert(ty == 2);
+  let ent = img[so as usize + 56] as i64 | img[so as usize + 57] as i64 << 8;
+  assert(ent == 24);
+  let sz = img[so as usize + 32] as i64 | img[so as usize + 33] as i64 << 8 | img[so as usize + 34] as i64 << 16 | img[so as usize + 35] as i64 << 24;
+  assert(sz == 24 * 3);
+  // the null symbol is all zero, the first row's shndx is 1
+  let symoff = img[so as usize + 24] as i64 | img[so as usize + 25] as i64 << 8 | img[so as usize + 26] as i64 << 16 | img[so as usize + 27] as i64 << 24;
+  let mut zi: usize = 0;
+  while zi < 24 {
+    assert(img[symoff as usize + zi] == 0);
+    zi = zi + 1;
+  }
+  // the first REAL row (past the null symbol) has st_shndx 1
+  assert(img[symoff as usize + 30] == 1 && img[symoff as usize + 31] == 0);
+  // the empty list keeps the historical sectionless core
+  let none: Vec[NativeSym] = Vec.default();
+  let e2 = match elf_static_syms(EM_X86_64, demo_exit_amd64(), make([]u8, 0), 0, none) {
+    Result.Ok(b2) => {
+      b2
+    },
+    Result.Err(_) => {
+      assert(false);
+      return;
+    },
+  };
+  assert(e2[60] == 0 && e2[61] == 0);
+}
+test "N1.d1: the k.sigaction syscall seat (the NATRUN pattern's twin, all three rows)" {
+  // amd64: rt_sigaction(13) — mov eax,13; syscall; ret, the
+  // sigsetsize seat rides r10 inside the caller's act build
+  let ka = match rt_fns_bytes_amd64(vec_of(["k.sigaction"])) {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      panic("ksa-amd64: " + e);
+    },
+  };
+  assert(len(ka) >= 12);
+  assert(ka[0] == 73 && ka[1] == 199 && ka[2] == 194 && ka[3] == 8);
+  assert(ka[7] == 184 && ka[8] == 13);
+  assert(ka[12] == 15 && ka[13] == 5);
+  // arm64 linux: movz x8,#139 (0xD2808B68); svc; ret
+  let kl = match rt_fns_bytes_arm64(vec_of(["k.sigaction"])) {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      panic("ksa-arm64: " + e);
+    },
+  };
+  // movz x3,#8 (the sigsetsize seat); movz x8,#134; svc; ret —
+  // the words probe-measured off the live emission. 134 =
+  // rt_sigaction in the asm-generic table (session 121: the 139
+  // here was pwrite64 — the trap handler never installed and
+  // every arm64 ELF image died at its first SIGILL; found by
+  // strace, the smoke's rebuilt images proved the cure)
+  assert(wd(kl, 0) == 3531604227);
+  assert(wd(kl, 4) == 3531608264);
+  assert(wd(kl, 8) == 3556769793);
+  assert(wd(kl, 12) == 3596551104);
+  // arm64 mac: sigaction(46) rides x16 | 0x2000000, the BSD
+  // error law negates under C (the k.fork seat's own shape)
+  let km = match rt_fns_bytes_arm64_mac(vec_of(["k.sigaction"])) {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      panic("ksa-mac: " + e);
+    },
+  };
+  // movz x16,#46; movk x16,#0x200; svc; b.hs (the BSD error
+  // law); ret; neg x0; ret — probe-measured off the live
+  // emission
+  assert(wd(km, 0) == 3531605456);
+  assert(wd(km, 4) == 4070588432);
+  assert(wd(km, 8) == 3556769793);
+  assert(wd(km, 12) == 1409286210);
+  assert(wd(km, 16) == 3596551104);
+  assert(wd(km, 20) == 3405775840);
+  assert(wd(km, 24) == 3596551104);
+}
+test "N1.d1: the runtime symtab rides the module tail (the walk's own seat)" {
+  // a two-fn module: the tail's symtab carries BOTH user fns +
+  // the rt band + the panic lanes' four seats, the deltas ascend
+  // (the emission order), and the anchor is 8-aligned
+  let fns = mk_call_mod();
+  let code = match isel_module_rt_arm64(fns, vec_of(["nwrite", "nexit"])) {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      panic("mod-symtab: " + e);
+    },
+  };
+  // the anchor label rides the tail; find the table by scanning
+  // for its shape: count==9 (main,h + nwrite,nexit + 4 lanes +
+  // D2d cut 2's END row... == 9) followed by 8 ascending i64
+  // deltas then u32 lens whose sum + the names blob length fits
+  // the tail — the structural pin: the last four fn labels ARE
+  // the panic seats
+  let mut found = false;
+  let mut endok = false;
+  let mut i: usize = 0;
+  while i + 8 < len(code) as usize {
+    let cnt = code[i] as i64 | code[i + 1] as i64 << 8 | code[i + 2] as i64 << 16 | code[i + 3] as i64 << 24;
+    if cnt == 9 && code[i + 4] == 0 && code[i + 5] == 0 && code[i + 6] == 0 && code[i + 7] == 0 && i % 8 == 0 {
+      // the deltas: the 8 real rows ASCENDING small-negative i64
+      // (the anchor sits at the tail, past every fn) — the high
+      // word is all ones, the low words climb toward zero
+      let mut ok = true;
+      let mut prev: i64 = 0;
+      let mut di: usize = 0;
+      while di < 8 {
+        let lo = code[i + 8 + di * 8] as i64 | code[i + 9 + di * 8] as i64 << 8 | code[i + 10 + di * 8] as i64 << 16 | code[i + 11 + di * 8] as i64 << 24;
+        let hi = code[i + 12 + di * 8] as i64 | code[i + 13 + di * 8] as i64 << 8 | code[i + 14 + di * 8] as i64 << 16 | code[i + 15 + di * 8] as i64 << 24;
+        if hi != 4294967295 || lo <= prev || lo < 4294901760 {
+          ok = false;
+        }
+        prev = lo;
+        di = di + 1;
+      }
+      // D2d cut 2: the ninth row is THE END ROW — a small
+      // POSITIVE delta naming the module buffer's own end
+      // (the bounded resolver's law: a hit there is foreign),
+      // and its nlen seats at ZERO (the row never prints)
+      let elo = code[i + 72] as i64 | code[i + 73] as i64 << 8 | code[i + 74] as i64 << 16 | code[i + 75] as i64 << 24;
+      let ehi = code[i + 76] as i64 | code[i + 77] as i64 << 8 | code[i + 78] as i64 << 16 | code[i + 79] as i64 << 24;
+      let ede = ehi << 32 | elo;
+      let enlen = code[i + 112] as i64 | code[i + 113] as i64 << 8 | code[i + 114] as i64 << 16 | code[i + 115] as i64 << 24;
+      if ok {
+        found = true;
+        if ehi == 0 && ede == len(code) as i64 - i as i64 && enlen == 0 {
+          endok = true;
+        }
+      }
+    }
+    i = i + 1;
+  }
+  assert(found);
+  assert(endok);
+  // the four lane names ride the names blob (k.sigaction's row
+  // sits in the nlens region: total name bytes == the blob)
+  let mut have_lane = false;
+  let mut si: usize = 0;
+  while si + 12 < len(code) as usize {
+    if code[si] == 107 && code[si + 1] == 46 && code[si + 2] == 115 && code[si + 3] == 105 && code[si + 4] == 103 && code[si + 5] == 97 && code[si + 6] == 99 && code[si + 7] == 116 && code[si + 8] == 105 && code[si + 9] == 111 && code[si + 10] == 110 {
+      have_lane = true;
+    }
+    si = si + 1;
+  }
+  assert(have_lane);
+  assert(panic_rt_name(0) == "k.sigaction");
+  assert(panic_rt_name(1) == "rt.panic");
+  assert(panic_rt_name(2) == "rt.sig");
+  assert(panic_rt_name(3) == "rt.btw");
+}
