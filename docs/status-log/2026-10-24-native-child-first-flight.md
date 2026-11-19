@@ -134,6 +134,32 @@ name. THE RUNNER-CAP SPLIT: twelve in-case builds crossed the
 45s per-case wall — cut 3's rows seat in their OWN test (the
 cap law's own accommodation, one row per cut).
 
+The session's FOURTH WIND — CUT 4, THE OPEN FAMILY, FLOWN AND
+REVERTED (the no-leftovers law): path_open's leaf (openat with
+THE FLAG MAP — the preview1 bits onto POSIX's, mode 0o666, the
+OUT LAW's sign-lane routing) answered GREEN E2E WHOLE ON ARM64
+in both forms — append_file whole, the END-law two-append
+readback "abcde". THREE FINDS the flights carried: THE AAPCS
+NINTH-ARG LAW (gdb-caught in the alpine-gdb container: args
+1-8 ride x0-x7, the ninth rides the caller's stack at [sp] —
+x8 is the INDIRECT-RESULT register; the first draft read x8
+and SEGVed), THE 89 /r DIRECTION LAW twice-bitten (the REG
+field carries the SOURCE, only the rm's extension rides REX.B
+— mov r9,rsi = 49 89 F1, mov r11d,esi = 41 89 F3, mov r10d,
+ecx = 41 89 CA; a wrong REX drags r14/r9 in through the R
+lane), and THE BLOCKING ONE — THE AMD64 STAGED-ARG DEFECT:
+under register pressure the call site seats WRONG VREGS into
+the intercepted call's arg seats (the nine-arg form's stack
+lane gave the out cell the PATH BUFFER's ptr — the fd stored
+into the path's bytes, std's cell answered 0, the append wrote
+to STDIN: the "size-wrong: 0" witness; the five-arg repack
+STILL mis-staged while arm64 answered the same repack green).
+The repro ladder: single-append passes (11 fns), two-append
+passes, append+fs.size fails (27 fns — open_raw out-of-line).
+The cut reverted whole to the cut-3 tree (the graph re-checked
+green); the row registered with the design, the finds, and the
+repro — the cure owns the amd64 isel's call-arg stager.
+
 ### Session 171 (2026-11-18/19): D2d cuts 1–2 — THE PANIC BOUNDARY + THE BOUNDED RESOLVER; E1's linux seats, cut 1 — THE CLOCK + THE OS SEED
 
 The session flew three cuts and two fmt catches; its closing commits

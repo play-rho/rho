@@ -548,6 +548,43 @@ hold.
       12 builds green, the 9c-3 pair 2/2, the tier-B sweep
       clean, the canary byte-identical, the smoke's write-family
       legs.]
+      [E1's LINUX SEATS, CUT 4 REGISTERED — THE OPEN FAMILY,
+      BLOCKED BY THE STAGED-ARG DEFECT (2026-11-19, session
+      172): path_open would seat as k.path_open (openat 56/257)
+      with THE FLAG MAP — the preview1 bits onto POSIX's one at
+      a time (oflags bit0 CREAT->0x40, bit1 DIRECTORY->0x10000,
+      bit2 EXCL->0x80, bit3 TRUNC->0x200; fdflags bit0 APPEND->
+      0x400; rights bit6 fd_write -> O_WRONLY; mode 0o666) and
+      THE OUT LAW (the raw rc IS the fd — the sign lane routes:
+      a negative errno rides home, the fd stores to the out
+      cell as u32, rc lands 0). THE DESIGN IS PROVEN ON ARM64:
+      both leaf forms answered green E2E whole (append_file
+      whole, the END-law two-append readback "abcde"). TWO
+      LEAF-SIDE FINDS, probe-pinned before the revert: THE
+      AAPCS NINTH-ARG LAW (gdb-caught: args 1-8 ride x0-x7, the
+      ninth rides the caller's stack at [sp] — x8 is the
+      INDIRECT-RESULT register, never an arg seat; the first
+      draft read x8 and SEGVed), and THE 89 /r DIRECTION LAW
+      (twice-bitten: the REG field carries the SOURCE, the RM
+      the DESTINATION, and only the rm's extension rides REX.B —
+      mov r9,rsi = 49 89 F1; mov r11d,esi = 41 89 F3; mov
+      r10d,ecx = 41 89 CA; a 44 REX drags r14/r9 in through the
+      R lane). THE BLOCKING DEFECT — THE AMD64 STAGED-ARG
+      STAGER: under register pressure the call site seats WRONG
+      VREGS into the intercepted call's arg seats — the
+      nine-arg form's stack lane gave arg9 (the out cell) the
+      PATH BUFFER's pointer (the leaf stored the fd into the
+      path's bytes — writable, no fault — std's zeroed cell
+      answered fd=0 and the append wrote to STDIN: the
+      "size-wrong: 0" witness, the file existing but empty);
+      the five-arg repack (the clock leaf's adaptation law,
+      every seat a register) STILL mis-staged — arg5 received a
+      small integer/the slice ptr while ARM64 answered the same
+      repack green. The repro ladder: single-append passes
+      (11 fns), two-append passes, append+fs.size fails (27
+      fns — open_raw out-of-line under pressure). The cure owns
+      the amd64 isel's call-arg stager (the SA stack-args lane
+      and the seat assignment); the row re-opens with it.]
       [BLOCKED ON THE MAC ROAD, registered 2026-11-11 (session
       150): the time.now seat flew whole through the anchor +
       k.clock_get pattern (every rt lane, the allow-lists, the
