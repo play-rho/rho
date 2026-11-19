@@ -584,7 +584,19 @@ hold.
       (11 fns), two-append passes, append+fs.size fails (27
       fns — open_raw out-of-line under pressure). The cure owns
       the amd64 isel's call-arg stager (the SA stack-args lane
-      and the seat assignment); the row re-opens with it.] [CUT 3's LATENT REGRESSION, found by session 172's closing
+      and the seat assignment); the row re-opens with it.] [Session 172's closing forensic, refining the defect's
+      shape: the amd64 stager is THROUGH-MEMORY (every Call's
+      args park into frame slots; the argregs load from memory
+      — the slot_needs pre-pass at amd64_isel 340-410, the
+      loads' emit in the call walk) and the failing call sites'
+      LOADS are slot-faithful in the disasm — the wrong vregs
+      ride the margs at the IR LEVEL already (the interception's
+      materialize of a SUBSET of a wider extern's args, or the
+      vreg numbering under the double staging around the
+      srelease, are the live suspects; 4-arg and in-order 5-arg
+      intercepted calls pass — k.ppoll and k.path_stat green).
+      The next session's first probe: an IR dump of open_raw's
+      intercepted call.] [CUT 3's LATENT REGRESSION, found by session 172's closing
       whole-battery run and healed in the same session: the
       road-3 refusal fired inside the loader-probe shims' dead
       bodies (native_unlink et al. — wasm-only, pruned before
