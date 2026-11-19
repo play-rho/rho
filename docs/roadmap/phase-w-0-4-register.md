@@ -631,7 +631,21 @@ hold.
       one of them. The next session's probe: dump the interval
       table (ivs) for %61/%65 alongside the home map at both
       defs — the disagreement names the scan's bug in one
-      look.] [CUT 3's LATENT REGRESSION, found by session 172's closing
+      look.] [THE BYTE-LEVEL WITNESS (the probe ladder's final rung,
+      session 172's close): in the failing binary's open_raw,
+      %65's def lands rsi (movslq through r10 at 0x401de1); the
+      sretain call's park stores the live trio+rdi but its
+      RELOAD set (0x401e07-0f) restores only rax/rdx/rdi — RSI
+      IS MISSING FROM THE RELOAD; the sretain-result parking
+      chain then OVERWRITES rsi (0x401e24: mov
+      -0xa0,%r10; mov %r10,%rsi) — and %65 is never re-seated
+      in rsi before the next call's park trusts it. The defect
+      is the CALL RELOAD SET'S COMPLETENESS (the park stored a
+      home the reload omitted — an interval/park-set mismatch
+      on one vreg under the retain/slot_get/release trio), and
+      the one-look probe is now: diff the park set vs the
+      reload set at every k.* call in the walk — the vreg whose
+      home is stored but never reloaded IS the bug's name.] [CUT 3's LATENT REGRESSION, found by session 172's closing
       whole-battery run and healed in the same session: the
       road-3 refusal fired inside the loader-probe shims' dead
       bodies (native_unlink et al. — wasm-only, pruned before
