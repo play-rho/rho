@@ -126,3 +126,35 @@ test "E2's linux window, cut 8: STD.SYNC'S LINUX E2E — the wrappers ride the c
     },
   }
 }
+test "E2's linux window, cut 9: THE ATOMIC BUMP — the allocator seat + the contended twin" {
+  // the ELF roads' allocator has no free list (k.free is the
+  // honest no-op) — the one shared state is the bump cell, and
+  // THE XADD LAW makes the critical section a single LOCK XADD
+  // (amd64; LDADDAL on arm64) with the CAS-SEED's race-safe
+  // lazy init; THE REGISTER-CONTRACT LAW: nalloc touches
+  // rax/rcx/rdx alone (the eq scratch parks its state base in
+  // r10 across the call — an r11 draft broke every sync
+  // fixture). native139: two REAL workers racing fetch_adds
+  // with per-round allocations — the end state deterministic
+  // (400, the repeat-run invariant class)
+  match build_native("tests/ir/native139.rho", "amd64") {
+    Result.Err(e33) => {
+      panic("e2-bump-amd64: " + e33);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native139.rho", "arm64") {
+    Result.Err(e34) => {
+      panic("e2-bump-arm64: " + e34);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_wasm("tests/ir/native139.rho") {
+    Result.Ok(_) => {
+      panic("the plain wasm road built the contended twin (the threads-target refusal must hold)");
+    },
+    Result.Err(e35) => {
+      assert(str_contains(e35, "atomics ride the threads target"));
+    },
+  }
+}

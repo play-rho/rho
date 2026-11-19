@@ -1415,8 +1415,19 @@ capability, never a runtime probe**. Eight laws:
    and `pthread_create`/`pthread_join` through libSystem — the
    spawn answers the small-i32 SLOT HANDLE, the window band's
    64-slot table parking the full 64-bit pthread_t, the 65th
-   spawn the defined panic; the linux rows keep their named
-   refusal until their futex(2)/clone tails land). A module
+   spawn the defined panic; the linux roads seat the family
+   whole — E2's linux window, cuts 6-9 (2026-11-19): the §27-2
+   wait/notify over the real futex(2), the rmw family through
+   the LSE forms (arm64) and the LOCK FORMS (amd64 —
+   MOV/XCHG/LOCK XADD/LOCK CMPXCHG, the RAX law's stack bench),
+   the spawn/join through the raw clone(2) (the inline
+   trampoline, THE RAW-ORDER LAW: the x86-64 kernel's child_tid
+   rides r10; THE SENTINEL LAW: the parent writes the tid word
+   pre-clone; THE CLEARTID-BUCKET LAW: the join's plain
+   FUTEX_WAIT shares the kernel's exit-wake bucket), and the
+   allocator seat — THE ATOMIC BUMP: the ELF roads' bump cell
+   advances by one LOCK XADD/LDADDAL, the CAS-seeded lazy init
+   race-safe, the mac lane's spin guarding its lists alone). A module
    using atomics on a non-threads
    target fails validation, so this is known at BUILD time.
    **The threads profile's segment law (E2, the spawn-state

@@ -380,19 +380,40 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     // N1.1g cut 1: the cell moved past the engine state (the
     // 2048-slot table + the eq/hash blocks) — also closes the
     // old arm64 hazard where +2048 sat INSIDE the table region
+    //
+    // E2's linux window, cut 9 — THE ATOMIC BUMP (the linux
+    // allocator seat): the ELF roads' allocator has NO free
+    // list (k.free is the honest no-op) — the one shared state
+    // is the bump cell, and THE XADD LAW makes the whole
+    // critical section a single LDADDAL: the aligned size adds
+    // atomically and the OLD offset yields as the block (the
+    // mac lane's CASAL spin guards its lists; this road has
+    // none to guard). THE CAS-SEED LAW: the lazy seed rides a
+    // CASAL (expected 0 -> gseed) — two first-callers racing
+    // both write the same value at worst, and the loser's
+    // failed CAS hands back the winner's cell whole
     mn_movz(mut a, 9, 32896);
     mn_movk16(mut a, 9, 96);
     mn_ldr_x(mut a, 10, 9);
     mn_cbnz(mut a, 10, "rt_alloc_have");
-    mn_movz(mut a, 10, gseed as i32);
+    // CASAL x15(expected 0, old out), x14(gseed), [x9] — the
+    // mac lock's own word, regs pinned
+    mn_movz(mut a, 14, gseed as i32);
+    mn_movz(mut a, 15, 0);
+    a.emit32le(3371171118 as u32);
+    mn_cbnz(mut a, 15, "rt_alloc_have");
+    mn_mov_x(mut a, 10, 14);
     a.label("rt_alloc_have");
-    mn_add_rr(mut a, 11, 10, 0);
-    mn_add_imm(mut a, 11, 11, 7);
-    // 8-align through BIC: x12 = 7, x11 &= ~x12
+    // x1 = (x0 + 7) & ~7 — the aligned size
+    mn_add_imm(mut a, 1, 0, 7);
     mn_movz(mut a, 12, 7);
-    mn_bic(mut a, 11, 11, 12);
-    mn_str_x(mut a, 11, 9);
-    mn_add_rr(mut a, 0, 9, 10);
+    mn_bic(mut a, 1, 1, 12);
+    // LDADDAL x1, x2, [x9] — the atomic bump; x2 = the OLD
+    // offset (the mac spawn's own word re-fielded: Rs=x1,
+    // Rt=x2, Rn=x9)
+    a.emit32le(4175495458 as u32);
+    // x0 = the cell + the old offset (the block)
+    mn_add_rr(mut a, 0, 9, 2);
     mn_ret64(mut a);
     return Result.Ok(0);
   }

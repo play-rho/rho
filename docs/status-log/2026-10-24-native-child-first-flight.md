@@ -220,3 +220,24 @@ verbatim + the cut-8 row; the gate's glob takes the new band
 whole). The E2 remainder: the concurrent-lane rows and §27's
 amendment alone.
 
+### Session 173, sixth wind (2026-11-20, early): CUT 9 — THE ATOMIC BUMP (the allocator seat) + the contended twin + §27-7
+
+The linux allocator lock turned out better than the mac
+seat's shape: the ELF roads have NO free list (k.free is the
+honest no-op) — the one shared state is the bump cell, and
+ONE LOCK XADD (LDADDAL on arm64) is the whole critical
+section (THE XADD LAW), with the lazy seed race-safe under
+LOCK CMPXCHG + CMOVNE (THE CAS-SEED LAW). THE
+REGISTER-CONTRACT LAW was the flight's find: nalloc touches
+rax/rcx/rdx alone — the eq scratch parks its state base in
+r10 across the call, and the draft's r11 clobber broke every
+sync fixture on amd64 (arm64 survived — its scratches
+differed); the modrm field math bit twice more before the
+disasm settled it (reg rdi = 0x3A's bits, not 0x1B/0x1F).
+native139 — the contended twin (two real workers, per-round
+allocations, the deterministic 400) — 3/3 green both roads;
+§27-7's table amended with the linux seats whole. THE E2 ROW
+CLOSES: every named surface (spawn/join, Mutex/RwLock/
+Channel one api shape, the allocator seat, the concurrent
+fixtures, the §27 amendment) landed across cuts 1-9.
+

@@ -746,7 +746,7 @@ hold.
       same child memory, so the row waits on this root — the
       linux roads' seats (asm-generic numbers, real there) can
       land once the pending linux box seats their E2E.]
-- [ ] **E2 (0.4.0) — NATIVE THREADS + THE SYNCHRONIZATION
+- [x] **E2 (0.4.0) — NATIVE THREADS + THE SYNCHRONIZATION
       SURFACE**: thread_spawn/join on the native roads (the
       wasm-threads profile keeps its own lane), and
       `Mutex[T]`/`RwLock[T]`/`Channel[T]` as std types with ONE
@@ -1042,50 +1042,10 @@ hold.
       the full record moved verbatim to
       [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md)
       at the 2026-11-19 soft-cap cut.]
-      [THE FUTEX SEAT LANDED (session 158, same day): §27-2's
-      method list grew wait/notify_all on the lock-word class
-      (u32/i32 alone — a wait compares the whole 4-byte cell;
-      the wider lanes refuse by name), BOTH roads whole — boot's
-      check arm + the 0xFE misc emission (wait32 subop 0x01,
-      notify subop 0x00 — the subopcode pair PINNED against
-      wat2wasm; the first flight's 0x46/0x47 were the xchg
-      family, the validator's own decode caught it), and the
-      self road's checker arm + lower + irgen lanes (the futex
-      operand shape — wait's i64 timeout — special-cased beside
-      the element-lane loads). TWO ID-SPACE COLLISIONS found and
-      healed in flight (the seat's own lesson): boot's emit
-      dispatch once routed op ≥ 7 to Shared (wait landed in
-      emit_shared and silently degraded to a plain load — the
-      wasm-validate catch), and the self checker's ids 56/57
-      collided with intrinsics.native's isa/os (the native-gate
-      now reads exactly 56-58; the futex pair rides 59/60).
-      WITNESSES: futex_seat_test green through build + validate
-      + wasmtime — BOTH halves live: the mismatch path (wait on
-      a differing cell returns false at entry; notify with no
-      waiters a unit no-op) AND the CROSS-THREAD WAKE (the child
-      stores, notify_all's, and prints its tail; the main parks
-      in wait(0), wakes with true, the join returns); the lane
-      refusal fires identically both roads
-      (futex_lane_refusal_test); diag 311, lang 183, std 46;
-      the wasmtime legs 45/45 + threads 3/3 + spawn 8/8.
-      THE FLIGHT'S ENGINE FIND (refined by its own probes): the
-      seat's wake WORKS — the first flights' "wake lost" was
-      the JOIN's own race, not the futex: a main that was
-      parked in wait32 when the child ran races into join's
-      wait64, and in that narrow window THIS ENGINE's child
-      dies after its notify and before the done-bit OR (the
-      child demonstrably completes with one more instruction in
-      its tail — a printf; without it the join spun forever on
-      a bit that never came). TWO HARDENINGS LANDED: the join's
-      wait64 carries a BOUNDED 50ms timeout now (the loop
-      re-tests, so join liveness never again depends on the
-      engine's wake fidelity), and the fixture's child-tail
-      print is pinned with a load-bearing note. REGISTERED
-      OPEN: the child-death window itself (an engine-level row —
-      RETIRED by the second wind below
-      — the engine probe or a wasmtime upgrade closes it; the
-      std.sync wrappers can use the seat NOW, keeping the
-      bounded-spin shape the join itself learned).]
+      [THE FUTEX SEAT LANDED (session 158, same day) — the
+      §27-2 method pair — the full record moved verbatim to
+      [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md)
+      at the 2026-11-20 soft-cap cut.]
       [STD.SYNC CUT 1 + THE JOIN POLARITY FIX (session 158's
       own wind) — the full record moved verbatim to
       [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md)
@@ -1268,6 +1228,33 @@ hold.
       concurrent:` native-lane rows and §27's table amendment
       alone. Witnesses: the docker E2Es both roads, battery
       bands 6+9, the canary byte-identical.]
+      [E2's LINUX WINDOW, CUT 9 LANDED (2026-11-20, session
+      173's sixth wind) — THE ATOMIC BUMP, the allocator seat:
+      the ELF roads' allocator has NO free list (k.free is the
+      honest no-op) — the one shared state is the bump cell,
+      and THE XADD LAW makes the whole critical section a
+      single LOCK XADD (amd64; LDADDAL on arm64): the aligned
+      size adds atomically and the OLD offset yields as the
+      block; THE CAS-SEED LAW: the lazy init rides a LOCK
+      CMPXCHG (expected 0 -> gseed) with a CMOVNE unification —
+      two first-callers racing write the same value at worst,
+      the loser's failed CAS handing the winner's cell back
+      whole. THE REGISTER-CONTRACT LAW (the flight's find,
+      amd64-only): nalloc touches rax/rcx/rdx ALONE — the
+      callers park live state in the other scratch seats
+      across the call (the eq scratch parks its state base in
+      r10), so the atomic draft's r11 clobber broke every
+      sync fixture whole; the cmovne rewrite keeps the
+      contract. E2E: native139 — THE CONTENDED TWIN, two REAL
+      workers racing fetch_adds with per-round allocations
+      (thread-local strings, the rc law's discipline), the end
+      state deterministic (400 — the repeat-run invariant
+      class, §27-8's own law), 3/3 green both roads. §27-7's
+      target-profiles table amended (the linux roads' seats
+      named: the futex(2) pair, the LSE + lock forms, the
+      clone tails with the raw-order/sentinel/cleartid-bucket
+      laws, the atomic bump). Witnesses: the docker E2Es both
+      roads, battery band 9, the canary byte-identical.]
       WITNESSES: sync_mutex_test green through build + validate
       + wasmtime BOTH roads at the sequential-double-helper
       shape (300 guarded atomic increments, the named-fn mut

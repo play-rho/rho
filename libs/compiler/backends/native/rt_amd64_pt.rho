@@ -27,6 +27,7 @@ use mn.mn_test_rr;
 use mn.mn_lea_rr;
 use mn.mn_and_r_imm;
 use mn.mn_add_r_imm8;
+use mn.mn_add_r64_r64;
 use mn.mn_jne;
 use mn.mn_je;
 use mn.mn_jb;
@@ -424,28 +425,67 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   if name == "nalloc" {
     // the bump allocator over the RW bss (BSS_BASE's first
     // qword IS the next-free offset; zero on first call means
-    // uninitialized — seat 8 past the cell itself; rdi = size,
-    // rax = the 8-aligned block)
-    // N1.1g cut 1: the cell moved past the eq/hash state blocks
-    // (defect 3's child flight doubled the bands: walkers
-    // 1..2047, eq 2048..3071, hash 3072..4095; the engines'
-    // state rides +32768..32896, nalloc's cell +32896)
-    mn_movabs(mut a, 0, 6324352);
-    mn_mov_r_mr(mut a, 1, 0);
+    // uninitialized; rdi = size, rax = the 8-aligned block)
+    // N1.1g cut 1: the cell moved past the engine state (the
+    // eq/hash blocks + the engines' own) — THE REGISTER
+    // CONTRACT: nalloc touches rax/rcx/rdx (and its own rdi
+    // arg) ALONE — the callers park live state in the OTHER
+    // scratch seats across the call (the eq scratch parks its
+    // state base in r10), so the atomic rewrite below keeps
+    // the contract whole (an r11 draft broke the eq scratch's
+    // parked base and every sync fixture died with it)
+    //
+    // E2's linux window, cut 9 — THE ATOMIC BUMP (the linux
+    // allocator seat): the ELF road's allocator has NO free
+    // list (k.free is the honest no-op) — the one shared state
+    // is the bump cell, and THE XADD LAW makes the whole
+    // critical section a single LOCK XADD: the aligned size
+    // adds atomically and the OLD offset yields as the block
+    // (rdi in, the old cell out — xadd's own swap; the modrm:
+    // reg rdi=111 in bits[5:3], rm rdx=010, 00_111_010=0x3A).
+    // THE CAS-SEED LAW: the lazy seed rides a LOCK CMPXCHG
+    // (expected 0 -> gseed, reg rcx, rm rdx — 0x0A) with a
+    // CMOVNE unification (rax: 0 on success, the raced
+    // winner's value on failure — rcx takes it either way):
+    // two first-callers racing both write the same value at
+    // worst, and the loser's failed CAS hands the winner's
+    // cell back whole
+    mn_movabs(mut a, 2, 6324352);
+    mn_mov_r_mr(mut a, 1, 2);
     mn_test_rr(mut a, 1, 1);
     mn_jne(mut a, "rt_alloc_have");
+    // rax = 0 (the expected); rcx = gseed (the new)
+    a.emit8(49);
+    a.emit8(192);
     mn_mov_r64_imm32(mut a, 1, gseed as i32);
+    // lock cmpxchg [rdx], rcx — F0 48 0F B1 0A
+    a.emit8(240);
+    a.emit8(72);
+    a.emit8(15);
+    a.emit8(177);
+    a.emit8(10);
+    // rax: 0 on success, the current value on the failed race
+    mn_test_rr(mut a, 0, 0);
+    // cmovne rcx, rax (0F 45 C8) — the base unified
+    a.emit8(15);
+    a.emit8(69);
+    a.emit8(200);
     a.label("rt_alloc_have");
-    // rdi += 7 — the align-up epsilon (the review catch: the
-    // draft masked (offset+size)&-8, which rounds DOWN — an
-    // unaligned size walked next-free BACKWARD onto the block
-    // it just returned; the arm64 twin carried the +7 all along)
+    // rdi = (rdi + 7) & -8 — the aligned size (the size alone:
+    // the cell's invariant is 8-aligned, so old + align8(size)
+    // equals the old align8(old + size) whole)
     mn_add_r_imm8(mut a, 7, 7);
-    // rdx = (rcx + rdi) & -8 — the align-UP of offset+size
-    mn_lea_rr(mut a, 2, 1, 7);
-    mn_and_r_imm(mut a, 2, -8);
-    mn_mov_mr_r(mut a, 0, 2);
-    mn_lea_rr(mut a, 0, 0, 1);
+    mn_and_r_imm(mut a, 7, -8);
+    // lock xadd [rdx], rdi — F0 48 0F C1 3A — rdi = the OLD
+    // offset, the cell advanced atomically
+    a.emit8(240);
+    a.emit8(72);
+    a.emit8(15);
+    a.emit8(193);
+    a.emit8(58);
+    // rax = the cell + the old offset (the block)
+    mn_movabs(mut a, 0, 6324352);
+    mn_add_r64_r64(mut a, 0, 7);
     mn_ret(mut a);
     return Result.Ok(0);
   }

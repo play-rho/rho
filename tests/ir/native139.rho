@@ -1,0 +1,48 @@
+// native139.rho — E2's linux window, cut 9: THE CONTENDED
+// TWIN — two REAL workers racing fetch_adds on one Atomic
+// (the rc law's discipline: the cell alone is shared — every
+// string the workers build is thread-local whole, born and
+// dead inside one thread), each round ALLOCATING (the fresh
+// string's concat) so THE ATOMIC BUMP rides real contention:
+// two threads' nalloc xadds interleaving on the one cell, the
+// blocks disjoint, the end state deterministic (400 — the
+// repeat-run invariant class, §27-8's own law). The mac road
+// rides its CASAL-spin seat (the lists it guards); the wasm
+// road keeps the threads target.
+// concurrent: true
+// expect: the native FFI lane
+fn main() -> i32 {
+  let counter = Atomic.new(0);
+  let w1 = thread_spawn(fn() {
+    let mut i: i32 = 0;
+    while i < 200 {
+      let _ = counter.fetch_add(1);
+      let s = "x" + "y";
+      let n1 = len(s);
+      if n1 != 2 {
+        let _b = "bad len\n";
+      }
+      i = i + 1;
+    }
+  });
+  let w2 = thread_spawn(fn() {
+    let mut j: i32 = 0;
+    while j < 200 {
+      let _ = counter.fetch_add(1);
+      let t = "p" + "q";
+      let n2 = len(t);
+      if n2 != 2 {
+        let _b2 = "bad len\n";
+      }
+      j = j + 1;
+    }
+  });
+  thread_join(w1);
+  thread_join(w2);
+  if counter.load() != 400 {
+    printf("BAD {}\n", counter.load());
+    return 1;
+  }
+  printf("e2 contention ok\n");
+  return 0;
+}

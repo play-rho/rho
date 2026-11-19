@@ -120,3 +120,23 @@
                 || fail "n126 stdout ($e2isa): ($nout)"
         done
         say "leg 4 ok: std.sync's wrappers answer on BOTH ELF roads (the flag handoff parks on the futex, the join-fenced 42/42)"
+        # cut 9: THE ATOMIC BUMP — the allocator seat; the
+        # contended twin (two real workers, per-round
+        # allocations, the deterministic 400) on both roads
+        cp tests/ir/native139.rho "$TMP/ctr.rho"
+        for e2isa in amd64 arm64; do
+            cap 120 ./build/rho-self build "$TMP/ctr.rho" --target=native-$e2isa \
+                >"$TMP/ctr-$e2isa.log" 2>&1 \
+                || fail "rho-self native-$e2isa ctr build: $(tail -1 "$TMP/ctr-$e2isa.log")"
+            chmod +x "$TMP/ctr.$e2isa"
+            cout2=$(cap 55 docker run --rm --platform linux/$e2isa \
+                    -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                    sh -c '/smoke/ctr.'$e2isa' < /dev/null 2>&1'; true)
+            crc2=$(cap 55 docker run --rm --platform linux/$e2isa \
+                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                   sh -c '/smoke/ctr.'$e2isa' </dev/null >/dev/null 2>&1; echo $?')
+            [ "$crc2" = 0 ] || fail "ctr exec ($e2isa): expected rc=0, got '$crc2'"
+            printf '%s\n' "$cout2" | grep -q '^e2 contention ok$' \
+                || fail "ctr stdout ($e2isa): ($cout2)"
+        done
+        say "leg 4 ok: the atomic bump answers under contention (two workers, per-round allocations, the deterministic 400, both roads)"

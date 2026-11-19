@@ -1110,3 +1110,50 @@ text, byte-for-byte.
       cross" reading is corrected by this probe — the fmt
       builder body WAS the printf-c, correctly indexed; the
       garbage was the dead value, not the wrong fn.)
+
+## The futex seat (moved at the 2026-11-20 soft-cap cut)
+
+      [THE FUTEX SEAT LANDED (session 158, same day): §27-2's
+      method list grew wait/notify_all on the lock-word class
+      (u32/i32 alone — a wait compares the whole 4-byte cell;
+      the wider lanes refuse by name), BOTH roads whole — boot's
+      check arm + the 0xFE misc emission (wait32 subop 0x01,
+      notify subop 0x00 — the subopcode pair PINNED against
+      wat2wasm; the first flight's 0x46/0x47 were the xchg
+      family, the validator's own decode caught it), and the
+      self road's checker arm + lower + irgen lanes (the futex
+      operand shape — wait's i64 timeout — special-cased beside
+      the element-lane loads). TWO ID-SPACE COLLISIONS found and
+      healed in flight (the seat's own lesson): boot's emit
+      dispatch once routed op ≥ 7 to Shared (wait landed in
+      emit_shared and silently degraded to a plain load — the
+      wasm-validate catch), and the self checker's ids 56/57
+      collided with intrinsics.native's isa/os (the native-gate
+      now reads exactly 56-58; the futex pair rides 59/60).
+      WITNESSES: futex_seat_test green through build + validate
+      + wasmtime — BOTH halves live: the mismatch path (wait on
+      a differing cell returns false at entry; notify with no
+      waiters a unit no-op) AND the CROSS-THREAD WAKE (the child
+      stores, notify_all's, and prints its tail; the main parks
+      in wait(0), wakes with true, the join returns); the lane
+      refusal fires identically both roads
+      (futex_lane_refusal_test); diag 311, lang 183, std 46;
+      the wasmtime legs 45/45 + threads 3/3 + spawn 8/8.
+      THE FLIGHT'S ENGINE FIND (refined by its own probes): the
+      seat's wake WORKS — the first flights' "wake lost" was
+      the JOIN's own race, not the futex: a main that was
+      parked in wait32 when the child ran races into join's
+      wait64, and in that narrow window THIS ENGINE's child
+      dies after its notify and before the done-bit OR (the
+      child demonstrably completes with one more instruction in
+      its tail — a printf; without it the join spun forever on
+      a bit that never came). TWO HARDENINGS LANDED: the join's
+      wait64 carries a BOUNDED 50ms timeout now (the loop
+      re-tests, so join liveness never again depends on the
+      engine's wake fidelity), and the fixture's child-tail
+      print is pinned with a load-bearing note. REGISTERED
+      OPEN: the child-death window itself (an engine-level row —
+      RETIRED by the second wind below
+      — the engine probe or a wasmtime upgrade closes it; the
+      std.sync wrappers can use the seat NOW, keeping the
+      bounded-spin shape the join itself learned).]
