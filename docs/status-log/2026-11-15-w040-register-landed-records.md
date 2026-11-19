@@ -963,3 +963,79 @@ text, byte-for-byte.
       futex_seat_test); the spawn leg carries it, both roads.
       "Never a hang" is TRUE again at every seat — the round-two
       repayment's honest wording superseded the same day.]
+
+## std.sync's futex backing (moved at the 2026-11-19 soft-cap cut)
+
+      [STD.SYNC'S FUTEX BACKING LANDED (session 159, 2026-11-14):
+      the design's own follow-on ("cas spin, futex wait on
+      contention") — every blocking method rides a bounded 64-cas
+      spin that parks on the futex seat once contention holds, the
+      holder's store + notify_all waking the parked; the Channel's
+      ring is the PER-SLOT-SEQUENCE shape (the count-only ring's
+      claim/publish race caught by its own timing probe — a value
+      dropped through both — and closed). The park lanes witnessed
+      on all three types (tests/threads/sync_park_test.rho: the
+      mutex's two concurrent 50000-fetch_add guards with the exact
+      100000, the rwlock's certain writer hold, the channel's
+      cap-1 handoffs). REPAID NOTE (2026-11-14, the docs tail):
+      "a missed notify costs one timeout cycle, never a hang" was
+      OVERCLAIM — the user-facing wait parks forever; only the
+      join's internal wait64 carries the 50ms bound (the honest
+      wording landed in lib.rho's header, the park fixture's
+      header, and the archived session-159 record — superseded
+      by the bound record directly below).]
+
+## The trap root-caused: the spawn-state law (moved at the 2026-11-19 soft-cap cut)
+
+      [THE TRAP ROOT-CAUSED AND HEALED (2026-11-14) — THE
+      SPAWN-STATE LAW, and BOTH earlier readings DISSOLVED: the
+      +1 audit walked every lane of the af4 chain (the worker's
+      capture read, with's arg lane, the helper's rebind, the
+      field borrows) and EVERY LANE BALANCES — there is no
+      over-release, no crossed identity. The bisect probes
+      killed the hypotheses in order: an EMPTY spawned worker
+      traps (the child never touches the object); a spawn+join
+      with NO mutex runs clean; a plain-field visibility probe
+      shows the guarded value's CONTENT morphing into the
+      POST-JOIN PRINTF'S OWN BUILDER HEADER (len/cap at the
+      field seats — "pre 11 22 / post 5 64", the 5 tracking the
+      format string's length byte for byte); an unsafe-seat
+      allocator probe shows a POST-JOIN alloc returning the
+      FIRST heap block's address again. THE ROOT: a wasi-threads
+      host (wasmtime -S threads) RE-INSTANTIATES the module for
+      every child over the SHARED imported memory, and the
+      module's ACTIVE data segments RE-APPLY at each
+      instantiation — resetting the allocator state words
+      (bump/end/classes/heads, the whole segment-0 span) under
+      the parent's live heap. The post-spawn allocations then
+      hand out addresses INSIDE live blocks: the post-join
+      printf's builder lands ON the guarded value, the atomic
+      lane reads the builder's bytes as a pointer, "unaligned
+      atomic". (A bare wat experiment with a DEFINED memory
+      shows no replay — the child gets its own private memory,
+      which is why the import seat is the wasi-threads
+      convention — and why the rho module, which imports, pays
+      the replay.) THE HEAL: the threads profile serializes
+      every data segment PASSIVE + a DataCount section, and
+      _start carries a memory.init/data.drop prologue that
+      applies them ONCE (the child's instance never runs
+      _start) — the emit-side marker OP_DATA_INIT_ALL expands
+      at serialization against the FINAL segment table (the
+      literal pool grows in a late pass; a count snapshotted at
+      emit time would miss segments). BOTH roads whole: boot's
+      writer/loader/interpreter (the folding runner executes the
+      prologue) and the self road's std.wasm twin; the loader
+      parse covers the FC 0x08/0x09 pair (memory.init's LEB
+      order — segment index, then the reserved memidx 0 —
+      PINNED against wat2wasm), passive entries, and the
+      DataCount section. THE CONTENTION ROW LANDED WITH IT:
+      tests/threads/sync_spawn_test.rho — two REAL threads x 150
+      guarded fetch_adds through the helper's mut convention,
+      n=300 stable over repeats, BOTH roads. WITNESSES: the
+      af3/af4 repros print clean both roads (child done / n=1);
+      selftest 2342/0; boot suites 650/650; the wasmtime legs
+      45/45 + threads 5/5 + spawn 10/10; battery_wasm_v2's
+      post-pass row re-seated on the real threads build (the
+      hand-flipped shared module without the prologue is the
+      OLD shape — its segments would strand unapplied);
+      battery_wasm 16/16; fmt fixpoint held.]

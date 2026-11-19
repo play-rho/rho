@@ -149,3 +149,32 @@ more in the same session (the wasm tombstone port and the
 user-wait bound records moved verbatim to the landed-records
 archive).
 
+### Session 173, third wind (2026-11-19): E2's linux window, CUT 6B — THE AMD64 ATOMIC LANE (the lock forms)
+
+The 6a split's refused half landed the same night: the §27-2
+rmw family seats the amd64 road whole — MOV the load, XCHG
+the seqcst store (implicit lock), LOCK XADD the fetch pair
+(the addend in/old out in ONE register — the arm64 Rs==Rt
+law's twin, captured into the dst home by the chained law),
+and LOCK CMPXCHG under THE RAX LAW: the expected rides the
+accumulator and THE STACK BENCH saves/restores whatever the
+allocator had live there (the dst homed rax keeps the old
+directly; base, expected, new each pushed at their seating —
+the shared r10 never carries two). The use law rides the
+walk's interval extension (the arm64 lane's own arm). TWO
+FLIGHT FINDS, both the codebase's own older laws re-learned:
+THE PRECEDENCE LAW (rho shares C's — `x & 7 << 3` reads
+x & 56; every modrm reg field must parenthesize, the
+pre-existing emitters' law) and the u8/i32 literal widening
+(hoist the let). E2E: native121 on the amd64 ELF road — every
+old-value row exact at both widths; native137's amd64 road
+FLIPS GREEN (the 6a split closed — the futex E2E runs on
+BOTH linux roads now); nine lock forms decoded. The battery's
+row re-titled 6a+6b with all legs green; the smoke's e2f/e2a
+amd64 legs rode into their OWN extracted file
+(native_smoke_e2linux.sh — the parent's second file-size
+extraction of the night, 2005 -> 1938); the register's soft
+cap repaid three more times (the std.sync futex backing, the
+spawn-state law, and earlier the wasm tombstone port +
+user-wait bound — the archive carries them verbatim).
+

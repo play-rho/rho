@@ -116,6 +116,7 @@ use iselh_row.row_tails_ok;
 use iselh_sel.sel_home;
 use iselh_sel.sel_opnd;
 use iselh_sel.sel_store_back;
+use isel_emit_atomic_amd64.isel_am_atomic_amd64;
 use iselh.shift_ext;
 use iselh_sel.slot_park_amd64;
 use iselh_f32.sysv_fargreg;
@@ -973,6 +974,14 @@ pub fn isel_emit_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
         },
         IrOp.Cmp(k, x, y) => {
           match isel_arm_cmp_amd64(mut a, f, sel, b, ins, k, x, y) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(_) => {},
+          }
+        },
+        IrOp.Atomic(sub, wide, off, ops) => {
+          match isel_am_atomic_amd64(mut a, f, mut sel, ins, ops, sub, wide, off) {
             Result.Err(e) => {
               return Result.Err(e);
             },

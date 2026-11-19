@@ -606,17 +606,17 @@ test "E1's linux seats, cut 5: THE POLL WINDOW builds on the linux roads (the ma
     Result.Ok(_) => {},
   }
 }
-test "E2's linux window, cut 6a: THE LINUX FUTEX TAIL builds (arm64 ELF + mac; the amd64 atomic refusal named)" {
+test "E2's linux window, cuts 6a+6b: THE FUTEX TAIL + THE LOCK FORMS build on every native road" {
   // the §27-2 wait/notify pair seats on the linux roads through
   // the real futex(2) (k.futex_wait/k.futex_wake — the timespec
-  // leaf, THE FOLD LAW: -EAGAIN maps 0, woken/timeout map 1).
-  // The arm64 ELF road builds whole (the LSE atomic lane seats
-  // both arm64 roads); the mac road keeps its ulock seats (the
-  // sync dispatcher claims the names first); the AMD64 road
-  // refuses at the ATOMIC family door (the lock forms are cut
-  // 6b's row — the named refusal pins the split). The EXEC rows
-  // are the smoke's docker legs (native137: mismatch, bound,
-  // noop, the post-store pair)
+  // leaf, THE FOLD LAW: -EAGAIN maps 0, woken/timeout map 1);
+  // cut 6b seats the AMD64 ATOMIC LANE whole (the lock forms:
+  // MOV/XCHG/LOCK XADD/LOCK CMPXCHG, THE RAX LAW's stack bench)
+  // so BOTH linux roads build the fixture; the mac road keeps
+  // its ulock seats (the sync dispatcher claims the names
+  // first). The EXEC rows are the smoke's docker legs
+  // (native137: mismatch, bound, noop, the post-store pair;
+  // native121: the rmw family both widths)
   match build_native("tests/ir/native137.rho", "arm64") {
     Result.Err(e21) => {
       panic("e2-futex-arm64: " + e21);
@@ -624,12 +624,16 @@ test "E2's linux window, cut 6a: THE LINUX FUTEX TAIL builds (arm64 ELF + mac; t
     Result.Ok(_) => {},
   }
   match build_native("tests/ir/native137.rho", "amd64") {
-    Result.Ok(_) => {
-      panic("the amd64 road built the atomic lane (the lock-forms refusal must hold until cut 6b)");
-    },
     Result.Err(e22) => {
-      assert(str_contains(e22, "the atomic family seats the arm64 lanes"));
+      panic("e2-futex-amd64: " + e22);
     },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native121.rho", "amd64") {
+    Result.Err(e25) => {
+      panic("e2-atomic-amd64: " + e25);
+    },
+    Result.Ok(_) => {},
   }
   match build_native_mac("tests/ir/native137.rho") {
     Result.Err(e23) => {

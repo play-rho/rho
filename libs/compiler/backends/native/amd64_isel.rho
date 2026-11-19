@@ -698,6 +698,25 @@ fn isel_intervals_amd64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
               _ => {},
             }
           },
+          IrOp.Atomic(_, _, _, ops2) => {
+            // the use law (E2's cut 6b, the arm64 lane's own):
+            // every operand is a live use at this pos — without
+            // the extension the coloring hands the receiver's
+            // home to the dst and the emission's base read sees
+            // the captured value
+            let mut oi: usize = 0;
+            while oi < ops2.len() {
+              match ops2.get(oi).get() {
+                Val.Reg(r) => {
+                  if ivs.get(r as usize).get().end < pos {
+                    ivs.get(r as usize).get().end = pos;
+                  }
+                },
+                _ => {},
+              }
+              oi = oi + 1;
+            }
+          },
           IrOp.Not(nv) => {
             match nv {
               Val.Reg(r) => {
@@ -1105,12 +1124,30 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
           IrOp.TagOf(_) => {
             return Result.Err("isel_amd64: tag_of is the boot lane's op — the shared lower emits slot_get 0 (read the row's first lane)");
           },
-          IrOp.Atomic(_, _, _, _) => {
-            // E2 native cut 1: the atomic lane seats the arm64 mac
-            // road first (the LSE forms); the amd64 lane rides
-            // E2's linux window — the named refusal beats a
-            // silent catch-all
-            return Result.Err("isel_amd64: the atomic family seats the arm64 lanes (mac + linux, the LSE forms — E2 cut 1 and cut 6a) — the amd64 lane rides E2's linux window next (the lock forms, cut 6b)");
+          IrOp.Atomic(_, wide2, off2, ops2) => {
+            // E2's linux window, cut 6b — THE LOCK FORMS: the
+            // §27-2 rmw family seats the amd64 lane (MOV/XCHG/
+            // LOCK XADD/LOCK CMPXCHG). The futex marker (wide==2)
+            // is the wasm road's form (the native roads ride the
+            // k.futex_* calls, cut 6a); the alignment and reach
+            // laws mirror the arm64 door (defense in depth — the
+            // emission arm carries the same names)
+            if wide2 == 2 {
+              return Result.Err("isel_amd64: the futex marker (wide==2) is the wasm road's atomic form — the native roads ride the k.futex_* calls (cut 6a)");
+            }
+            if off2 as i64 % (if wide2 == 1 {
+              8
+            } else {
+              4
+            }) != 0 {
+              return Result.Err("isel_amd64: " + f.name + ": an atomic at +" + format("{}", off2 as i64) + " is width-misaligned (the lock forms demand natural alignment)");
+            }
+            if off2 > 127 {
+              return Result.Err("isel_amd64: " + f.name + ": an atomic at +" + format("{}", off2 as i64) + " rides past the disp8 seat (the rc payload seats at +16)");
+            }
+            if ops2.len() > 3 {
+              return Result.Err("isel_amd64: the atomic family seats at most three operands (base, expected, new)");
+            }
           },
           IrOp.EnumCtor(_, _) => {
             return Result.Err("isel_amd64: enum_ctor is the boot lane's op — the shared lower emits slot_set rows");

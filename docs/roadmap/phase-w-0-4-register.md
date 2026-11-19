@@ -1154,24 +1154,12 @@ hold.
       cross" reading is corrected by this probe — the fmt
       builder body WAS the printf-c, correctly indexed; the
       garbage was the dead value, not the wrong fn.)
-      [STD.SYNC'S FUTEX BACKING LANDED (session 159, 2026-11-14):
-      the design's own follow-on ("cas spin, futex wait on
-      contention") — every blocking method rides a bounded 64-cas
-      spin that parks on the futex seat once contention holds, the
-      holder's store + notify_all waking the parked; the Channel's
-      ring is the PER-SLOT-SEQUENCE shape (the count-only ring's
-      claim/publish race caught by its own timing probe — a value
-      dropped through both — and closed). The park lanes witnessed
-      on all three types (tests/threads/sync_park_test.rho: the
-      mutex's two concurrent 50000-fetch_add guards with the exact
-      100000, the rwlock's certain writer hold, the channel's
-      cap-1 handoffs). REPAID NOTE (2026-11-14, the docs tail):
-      "a missed notify costs one timeout cycle, never a hang" was
-      OVERCLAIM — the user-facing wait parks forever; only the
-      join's internal wait64 carries the 50ms bound (the honest
-      wording landed in lib.rho's header, the park fixture's
-      header, and the archived session-159 record — superseded
-      by the bound record directly below).]
+      [STD.SYNC'S FUTEX BACKING LANDED (session 159, 2026-11-14)
+      — the design's own follow-on (the bounded cas spin parking on
+      the futex seat, the per-slot-sequence ring) — the full record
+      moved verbatim to
+      [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md)
+      at the 2026-11-19 soft-cap cut.]
       [THE USER WAIT'S OWN BOUND LANDED (2026-11-14, session
       161's tail) — the 50ms law generalized to the user
       seat, the ne-1 fold corrected — the full record moved
@@ -1179,57 +1167,11 @@ hold.
       [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md)
       at the 2026-11-19 soft-cap cut.]
       [THE TRAP ROOT-CAUSED AND HEALED (2026-11-14) — THE
-      SPAWN-STATE LAW, and BOTH earlier readings DISSOLVED: the
-      +1 audit walked every lane of the af4 chain (the worker's
-      capture read, with's arg lane, the helper's rebind, the
-      field borrows) and EVERY LANE BALANCES — there is no
-      over-release, no crossed identity. The bisect probes
-      killed the hypotheses in order: an EMPTY spawned worker
-      traps (the child never touches the object); a spawn+join
-      with NO mutex runs clean; a plain-field visibility probe
-      shows the guarded value's CONTENT morphing into the
-      POST-JOIN PRINTF'S OWN BUILDER HEADER (len/cap at the
-      field seats — "pre 11 22 / post 5 64", the 5 tracking the
-      format string's length byte for byte); an unsafe-seat
-      allocator probe shows a POST-JOIN alloc returning the
-      FIRST heap block's address again. THE ROOT: a wasi-threads
-      host (wasmtime -S threads) RE-INSTANTIATES the module for
-      every child over the SHARED imported memory, and the
-      module's ACTIVE data segments RE-APPLY at each
-      instantiation — resetting the allocator state words
-      (bump/end/classes/heads, the whole segment-0 span) under
-      the parent's live heap. The post-spawn allocations then
-      hand out addresses INSIDE live blocks: the post-join
-      printf's builder lands ON the guarded value, the atomic
-      lane reads the builder's bytes as a pointer, "unaligned
-      atomic". (A bare wat experiment with a DEFINED memory
-      shows no replay — the child gets its own private memory,
-      which is why the import seat is the wasi-threads
-      convention — and why the rho module, which imports, pays
-      the replay.) THE HEAL: the threads profile serializes
-      every data segment PASSIVE + a DataCount section, and
-      _start carries a memory.init/data.drop prologue that
-      applies them ONCE (the child's instance never runs
-      _start) — the emit-side marker OP_DATA_INIT_ALL expands
-      at serialization against the FINAL segment table (the
-      literal pool grows in a late pass; a count snapshotted at
-      emit time would miss segments). BOTH roads whole: boot's
-      writer/loader/interpreter (the folding runner executes the
-      prologue) and the self road's std.wasm twin; the loader
-      parse covers the FC 0x08/0x09 pair (memory.init's LEB
-      order — segment index, then the reserved memidx 0 —
-      PINNED against wat2wasm), passive entries, and the
-      DataCount section. THE CONTENTION ROW LANDED WITH IT:
-      tests/threads/sync_spawn_test.rho — two REAL threads x 150
-      guarded fetch_adds through the helper's mut convention,
-      n=300 stable over repeats, BOTH roads. WITNESSES: the
-      af3/af4 repros print clean both roads (child done / n=1);
-      selftest 2342/0; boot suites 650/650; the wasmtime legs
-      45/45 + threads 5/5 + spawn 10/10; battery_wasm_v2's
-      post-pass row re-seated on the real threads build (the
-      hand-flipped shared module without the prologue is the
-      OLD shape — its segments would strand unapplied);
-      battery_wasm 16/16; fmt fixpoint held.]
+      SPAWN-STATE LAW (the wasi-threads re-instantiation replay,
+      the passive-segment heal, the contention row) — the full
+      record moved verbatim to
+      [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md)
+      at the 2026-11-19 soft-cap cut.]
       [E2's LINUX WINDOW, CUT 6A LANDED (2026-11-19, session
       173) — THE LINUX FUTEX TAIL: the §27-2 wait/notify pair
       seats on the linux roads through the real futex(2)
@@ -1273,6 +1215,50 @@ hold.
       green, amd64 refusal named, mac + wasm green), the
       smoke's e2f legs (the docker exec + the amd64 refusal
       row), the canary byte-identical.]
+      [E2's LINUX WINDOW, CUT 6B LANDED (2026-11-19, session
+      173's third wind) — THE AMD64 ATOMIC LANE, THE LOCK
+      FORMS: the §27-2 rmw family seats the amd64 road (the
+      isel's whole-family refusal retired) — MOV the plain
+      load, XCHG r,[m] the seqcst store (implicit lock), LOCK
+      XADD the fetch pair (the addend in, the OLD out — the
+      arm64 Rs==Rt law's exact twin, the addend capturing into
+      the DST home by the chained law, NEG'd in place for
+      sub), and LOCK CMPXCHG the cas under THE RAX LAW: the
+      expected rides the accumulator, THE STACK BENCH saving
+      whatever the allocator had live there ahead of the dance
+      and restoring it after the old value moves out (the dst
+      homed rax keeps the old directly — the save word
+      discards into the dead base register; base, expected,
+      new each PUSHED at their seating so the shared r10
+      never carries two, the pops seating base=r10,
+      expected=rax, new=r11). THE SEAT LAW (the arm64 lane's
+      own): sel_opnd's scratch is r10, sel_home's dst scratch
+      r11 — every operand captured into its final seat before
+      the next seats, the base riding LAST. THE USE LAW rides
+      the walk's interval extension (the arm64 lane's own
+      arm); the validation door keeps the futex-marker
+      refusal (wide==2 is the wasm road's form), the natural-
+      alignment law, and the disp8 reach (the +16 cell).
+      FLIGHT FINDS, healed in the landing: THE PRECEDENCE LAW
+      (rho shares C's — `x & 7 << 3` reads x & 56; every
+      modrm reg-field build must parenthesize (x & 7) << 3,
+      the pre-existing emitters' own law — the first flight
+      emitted garbage reg fields and every old-value row
+      wrong), and the u8/i32 literal widening (an inline
+      `(a | b & c) as u8` refuses at the check — hoist the
+      let, the idiv emitter's own shape). E2E: native121 on
+      the amd64 ELF road under docker — every old-value row
+      exact at BOTH widths (load 7, add 7 10, sub 10 0,
+      store 42, cas1 1 100, cas0 0 100, the W rows, the X
+      rows: xadd 10000000000 10000000001); native137's amd64
+      road FLIPS GREEN (the whole futex E2E — the 6a split
+      closed); nine lock-prefixed forms decoded in the
+      artifact. The battery's row re-titled cuts 6a+6b with
+      the amd64 legs green; the smoke's e2f/e2a amd64 legs
+      landed in their own extracted file (native_smoke_
+      e2linux.sh — the parent's second file-size extraction
+      of the session). Witnesses: the docker E2Es, battery
+      band 6, the canary byte-identical.]
       WITNESSES: sync_mutex_test green through build + validate
       + wasmtime BOTH roads at the sequential-double-helper
       shape (300 guarded atomic increments, the named-fn mut

@@ -1,0 +1,313 @@
+// isel_emit_atomic_amd64 — E2's linux window, cut 6b: THE LOCK
+// FORMS (the amd64 atomic lane), the twin of the arm64 LSE lane
+// (isel_emit_atomic_arm64 — the carve's own precedent). The §27-2
+// rmw family maps to single x86-TSO instructions: MOV the plain
+// load (amd64 loads are acquire), XCHG r, [m] the seqcst store
+// (implicit lock), LOCK XADD the fetch pair (the addend in, the
+// OLD out — the same one-register shape as arm64's Rs==Rt), and
+// LOCK CMPXCHG the cas (THE RAX LAW: the expected rides the
+// accumulator; a stack bench saves and restores whatever the
+// allocator had live there). THE SEAT LAW: sel_opnd's shared
+// scratch is r10 and sel_home's dst scratch is r11 — every
+// operand is CAPTURED into its final seat before the next seats,
+// the base riding LAST (its r10 is dead to everything captured).
+use std.collections.Vec;
+use emit.Asm;
+use ir.IrFunc;
+use ir.Inst;
+use ir.IrOp;
+use ir.Val;
+use iselh_f32.Sel;
+use iselh_f32.lane_at;
+use iselh_f32.lane_is_flty;
+use iselh.amd64_regcode;
+use iselh_sel.sel_opnd;
+use iselh_sel.sel_home;
+use iselh_sel.sel_store_back;
+use mn.mn_push;
+use mn.mn_pop;
+// mov dr, sr at the width (89 /r — the REG field the SOURCE;
+// REX.R extends the reg lane, REX.B the rm's)
+fn mov_rr_atomic(mut a: Asm, dr: i32, sr: i32, w64: bool) {
+  let mut rex = if w64 {
+    72
+  } else {
+    64
+  };
+  rex = rex | sr >> 3 << 2 | dr >> 3;
+  a.emit8(rex as u8);
+  a.emit8(137);
+  let m1 = 192 | (sr & 7) << 3 | dr & 7;
+  a.emit8(m1 as u8);
+}
+// the memory-form modrm under a two-operand opcode: the F0 lock
+// prefix, the 0F escape (0 for the one-byte forms), the opcode,
+// then mod=01 with the disp8 seat (the +16 cell law; the SIB law
+// for rsp/r12 bases — rm=100 demands the no-index SIB 0x24).
+// REX: W by the width, R the src's extension, B the base's
+fn emit_memop_atomic(mut a: Asm, pre: i32, esc: i32, opcode: i32, src: i32, base: i32, off: i32, w64: bool) {
+  if pre != 0 {
+    a.emit8(pre as u8);
+  }
+  let mut rex = if w64 {
+    72
+  } else {
+    64
+  };
+  rex = rex | src >> 3 << 2 | base >> 3;
+  a.emit8(rex as u8);
+  if esc != 0 {
+    a.emit8(esc as u8);
+  }
+  a.emit8(opcode as u8);
+  if (base & 7) == 4 {
+    let m2 = 64 | (src & 7) << 3 | 4;
+    a.emit8(m2 as u8);
+    a.emit8(36);
+  } else {
+    let m2b = 64 | (src & 7) << 3 | base & 7;
+    a.emit8(m2b as u8);
+  }
+  a.emit8(off as u8);
+}
+pub fn isel_am_atomic_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, ops: Vec[Val], sub: u64, wide: i32, off: u32) -> Result[bool, string] {
+  // the door mirrors the arm64 lane's own (defense in depth):
+  // the futex marker is the wasm road's (the native roads ride
+  // the k.* calls); the dst is an integer lane; the cell is
+  // width-aligned
+  if wide == 2 {
+    return Result.Err("isel_amd64: the futex marker (wide==2) is the wasm road's atomic form — the native roads ride the k.futex_* calls (cut 6a)");
+  }
+  if lane_is_flty(lane_at(f, ins.dst as i32)) {
+    return Result.Err("isel_amd64: an atomic dst is an integer lane (the rmw family seats the 4/8-byte cells alone)");
+  }
+  if off % (if wide == 1 {
+    8
+  } else {
+    4
+  }) != 0 {
+    return Result.Err("isel_amd64: " + f.name + ": an atomic at +" + format("{}", off as i64) + " is width-misaligned (the lock forms demand natural alignment)");
+  }
+  if off > 127 {
+    return Result.Err("isel_amd64: " + f.name + ": an atomic at +" + format("{}", off as i64) + " rides past the disp8 seat (the rc payload seats at +16)");
+  }
+  let w64 = wide == 1;
+  if sub == 16 || sub == 17 {
+    // load — MOV dst, [addr]. The base seats first (no value
+    // lanes); the dst home follows
+    match sel_opnd(mut sel, mut a, ops.get(0).get()) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(bs) => {
+        match amd64_regcode(bs) {
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+          Result.Ok(br) => {
+            let h = sel_home(mut sel, ins.dst);
+            match amd64_regcode(h.reg) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(dr) => {
+                emit_memop_atomic(mut a, 0, 0, 139, dr, br, off as i32, w64);
+                if h.scratch {
+                  sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                }
+              },
+            }
+          },
+        }
+      },
+    }
+  } else {
+    if sub == 23 || sub == 24 {
+      // store — XCHG r, [addr] (implicit lock, the seqcst
+      // store); the value seats first and captures into r11
+      // (the dummy dst never claims the scratch home), the base
+      // follows
+      match sel_opnd(mut sel, mut a, ops.get(1).get()) {
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+        Result.Ok(vs) => {
+          match amd64_regcode(vs) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(vc) => {
+              mov_rr_atomic(mut a, 11, vc, w64);
+              match sel_opnd(mut sel, mut a, ops.get(0).get()) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(bs1) => {
+                  match amd64_regcode(bs1) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(br1) => {
+                      emit_memop_atomic(mut a, 0, 0, 135, 11, br1, off as i32, w64);
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
+      }
+    } else {
+      if sub == 30 || sub == 31 || sub == 37 || sub == 38 {
+        // fetch_add / fetch_sub — LOCK XADD r, [addr]: the
+        // addend rides in and the OLD value yields in the SAME
+        // register (the arm64 Rs==Rt law's exact twin), so the
+        // addend captures into the DST home (the chained law:
+        // the allocator sees it live, the home cannot steal it),
+        // NEG'd in place for sub
+        let h1 = sel_home(mut sel, ins.dst);
+        match sel_opnd(mut sel, mut a, ops.get(1).get()) {
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+          Result.Ok(vs1) => {
+            match amd64_regcode(vs1) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(vc1) => {
+                match amd64_regcode(h1.reg) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(dr1) => {
+                    mov_rr_atomic(mut a, dr1, vc1, w64);
+                    if sub == 37 || sub == 38 {
+                      // NEG dr (F7 /3, the width's REX)
+                      let mut rex = if w64 {
+                        72
+                      } else {
+                        64
+                      };
+                      rex = rex | dr1 >> 3;
+                      a.emit8(rex as u8);
+                      a.emit8(247);
+                      let m3 = 216 | dr1 & 7;
+                      a.emit8(m3 as u8);
+                    }
+                    match sel_opnd(mut sel, mut a, ops.get(0).get()) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(bs2) => {
+                        match amd64_regcode(bs2) {
+                          Result.Err(e) => {
+                            return Result.Err(e);
+                          },
+                          Result.Ok(br2) => {
+                            emit_memop_atomic(mut a, 240, 15, 193, dr1, br2, off as i32, w64);
+                            if h1.scratch {
+                              sel_store_back(mut sel, mut a, ins.dst, h1.reg);
+                            }
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          },
+        }
+      } else {
+        if sub == 72 || sub == 73 {
+          // cas — LOCK CMPXCHG [addr], r_new. THE RAX LAW: the
+          // expected rides the accumulator; THE STACK BENCH: rax
+          // is saved ahead (whatever the allocator had live
+          // there) and restored after the old value moves out —
+          // the dst homed rax keeps the old directly (the save
+          // word discards into the dead base register). THE
+          // SEAT ORDER: base, expected, new — each pushed at its
+          // seating (the shared r10 never carries two), the pops
+          // seating base=r10, expected=rax, new=r11
+          mn_push(mut a, 0);
+          match sel_opnd(mut sel, mut a, ops.get(0).get()) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(bs3) => {
+              match amd64_regcode(bs3) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(bc3) => {
+                  mn_push(mut a, bc3);
+                },
+              }
+            },
+          }
+          match sel_opnd(mut sel, mut a, ops.get(1).get()) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(es3) => {
+              match amd64_regcode(es3) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(ec3) => {
+                  mn_push(mut a, ec3);
+                },
+              }
+            },
+          }
+          match sel_opnd(mut sel, mut a, ops.get(2).get()) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(ws3) => {
+              match amd64_regcode(ws3) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(wc3) => {
+                  mn_push(mut a, wc3);
+                },
+              }
+            },
+          }
+          // the pops: new -> r11, expected -> rax, base -> r10
+          mn_pop(mut a, 11);
+          mn_pop(mut a, 0);
+          mn_pop(mut a, 10);
+          // lock cmpxchg [r10+off], r11
+          emit_memop_atomic(mut a, 240, 15, 177, 11, 10, off as i32, w64);
+          let h2 = sel_home(mut sel, ins.dst);
+          match amd64_regcode(h2.reg) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(dr2) => {
+              if h2.reg == "rax" {
+                // the dst IS the accumulator: rax already holds
+                // the old (the fold's own value); the save word
+                // discards into the dead base
+                mn_pop(mut a, 10);
+              } else {
+                mov_rr_atomic(mut a, 10, 0, w64);
+                mn_pop(mut a, 0);
+                mov_rr_atomic(mut a, dr2, 10, w64);
+                if h2.scratch {
+                  sel_store_back(mut sel, mut a, ins.dst, h2.reg);
+                }
+              }
+            },
+          }
+        } else {
+          return Result.Err("isel_amd64: the atomic subop " + format("{}", sub as i64) + " is not the lock lane's (load/store/fetch_add/fetch_sub/cas alone seat)");
+        }
+      }
+    }
+  }
+  return Result.Ok(false);
+}
