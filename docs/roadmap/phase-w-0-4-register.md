@@ -756,7 +756,38 @@ hold.
       LANE ALREADY SEATS carry over (the C selector, the
       scalar class, the no-panic-across-C law); the ELF roads'
       own RAW-SYSCALL CORE stays untouched — the C lane rides
-      the dynamic loader beside it, never replacing it.]
+      the dynamic loader beside it, never replacing it.
+      [D2-LNX CUT 1'S FIRST FLIGHT, UNLANDED — the findings
+      map for the next session (2026-11-20 ~02:00, reverted
+      clean at the timebox per the no-leftovers law; every
+      piece below was BUILT and OBSERVED, none landed): the
+      isel door's ffi arm + the amd64 fixups-scan stub
+      emission (THE SCAN LAW: amd64 rel32 notes ride the
+      FIXUPS list, not br_labels) + the arm64 stub-table gate
+      widened + the elf dynamic family (the dyn blob builder +
+      the PT_LOAD/PT_INTERP/PT_DYNAMIC trio + the JUMP_SLOT
+      relas + the stub patches) all COMPILED and produced a
+      real dynamic ELF (readelf clean: the RW dyn PT_LOAD at
+      0x4600000, DT_STRTAB/SYMTAB/JMPREL/PLTGOT/BIND_NOW
+      whole); musl's loader still dies at a NULL deref before
+      any library open. THE LAWS the flights pinned: THE
+      FIXUPS-SCAN LAW (above); THE DYN-PT_LOAD LAW (a
+      PT_DYNAMIC outside every PT_LOAD is unreadable — the
+      blob needs its own RW PT_LOAD); THE GOT-ALIGNMENT LAW
+      (PLTGOT and every slot 8-aligned — the rela block pads);
+      THE SONAME LAW (alpine's libc IS musl — "libc.so.6"
+      does not exist there; the loader's failed lookup dies
+      at NULL before any message; the DT_NEEDED must name
+      "libc.musl-{x86_64,aarch64}.so.1" — which matches the
+      ALREADY-LOADED interp, musl's ld being libc itself);
+      THE HASH LAW (musl walks DT_HASH/DT_GNU_HASH in every
+      dso — a hashless dynsym is the NULL-deref class; the
+      single-chain form nbucket=1 was built but the crash
+      persisted — the NEXT probes: the hash CONTENTS'
+      correctness against musl's walk, and the PT_PHDR/auxv
+      channel — the loader may read the phdrs from a seat we
+      do not set). The register's estimate stands: cut 1 is
+      one focused session with this map.]
 - [x] **E2 (0.4.0) — NATIVE THREADS + THE SYNCHRONIZATION
       SURFACE**: thread_spawn/join on the native roads (the
       wasm-threads profile keeps its own lane), and
