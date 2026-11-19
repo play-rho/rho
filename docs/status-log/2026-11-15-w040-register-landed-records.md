@@ -1157,3 +1157,27 @@ text, byte-for-byte.
       — the engine probe or a wasmtime upgrade closes it; the
       std.sync wrappers can use the seat NOW, keeping the
       bounded-spin shape the join itself learned).]
+
+## D2d cut 1: the panic boundary (moved at the 2026-11-20 soft-cap cut)
+
+      [D2d CUT 1 LANDED (2026-11-18, session 170) — THE PANIC
+      BOUNDARY: a panic inside a dylib export is the trap
+      seats' DEFINED DEATH — the host process dies with the
+      panic text and its BACKTRACE (the runtime's own print
+      law rides the library; no signal handler installs from
+      one — D2c cut 2's law holds), every row before the panic
+      answered, and NOTHING crosses the boundary back. E2E:
+      native131 — rho_ok proves the runtime live, rho_boom's
+      bounds panic (the unwrap-on-empty law, a defined panic)
+      kills the consumer with rc=101, the text + backtrace on
+      stderr (the trace names the panic site and the export —
+      Option.get, then rho_boom), the UNREACHABLE row after
+      the call never runs; deterministic across runs (the
+      smoke's leg 5). The leg's first flight FOUND the
+      resolver's foreign-frame defect, REGISTERED as cut 2:
+      the walk's last-row hit has NO upper bound, so a
+      foreign frame above the image (dyld's) mis-names as
+      rt.btw+<gigantic-offset>, and the export thunk's own
+      band (appended past the symtab by the driver) carries
+      no symtab row at all — cut 2 seats the bounded
+      resolver + the thunk rows.]

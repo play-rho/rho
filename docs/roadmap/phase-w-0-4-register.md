@@ -370,26 +370,9 @@ hold.
       rhythm; the bodies verbatim, one pure seam, push_w32's
       import retired with them).]
       [D2d CUT 1 LANDED (2026-11-18, session 170) — THE PANIC
-      BOUNDARY: a panic inside a dylib export is the trap
-      seats' DEFINED DEATH — the host process dies with the
-      panic text and its BACKTRACE (the runtime's own print
-      law rides the library; no signal handler installs from
-      one — D2c cut 2's law holds), every row before the panic
-      answered, and NOTHING crosses the boundary back. E2E:
-      native131 — rho_ok proves the runtime live, rho_boom's
-      bounds panic (the unwrap-on-empty law, a defined panic)
-      kills the consumer with rc=101, the text + backtrace on
-      stderr (the trace names the panic site and the export —
-      Option.get, then rho_boom), the UNREACHABLE row after
-      the call never runs; deterministic across runs (the
-      smoke's leg 5). The leg's first flight FOUND the
-      resolver's foreign-frame defect, REGISTERED as cut 2:
-      the walk's last-row hit has NO upper bound, so a
-      foreign frame above the image (dyld's) mis-names as
-      rt.btw+<gigantic-offset>, and the export thunk's own
-      band (appended past the symtab by the driver) carries
-      no symtab row at all — cut 2 seats the bounded
-      resolver + the thunk rows.]
+      BOUNDARY — the full record moved verbatim to
+      [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md)
+      at the 2026-11-20 soft-cap cut.]
       [D2c CUT 4 LANDED (2026-11-15, session 163's third wind)
       — EXTERNS INSIDE THE DYLIB — the full record moved verbatim to
       [the D2 lane archive](../status-log/2026-11-14--11-18-d2-lane-records.md)
@@ -746,6 +729,34 @@ hold.
       same child memory, so the row waits on this root — the
       linux roads' seats (asm-generic numbers, real there) can
       land once the pending linux box seats their E2E.]
+- [ ] **D2-LNX (0.4.0, RELEASE-BLOCKING) — THE PENDING LINUX
+      BOX, registered docs-first (2026-11-20, session 173's
+      seventh wind)**: the ELF twins of the D2b/D2c machinery —
+      the C lane on the linux roads. THE SURVEY: the ELF writer
+      today emits a minimal static image (ehdr + phdr + code +
+      the bss PT_LOAD; NO sections, NO dynamic table), so the
+      whole dynamic family is new work: PT_DYNAMIC, .dynsym/
+      .dynstr, the JUMP_SLOT relocations (.rela.plt), the PLT
+      stubs + the GOT, DT_NEEDED binding against libc, and the
+      DT_SYMTAB/DT_STRTAB/DT_PLTGOT tags the loader walks. THE
+      CUT LADDER (the mac lane's own order): (1) THE FIRST
+      IMPORTS — extern "C" on the linux roads calling libc
+      strlen through the absolute-form PLT (the dynsym entry,
+      the JUMP_SLOT rela, the -4 GOT-initial lazy stub, the
+      PT_DYNAMIC table; the E2E under docker against alpine's
+      libc.so.6); (2) THE DLSYM SEAT — dlopen/dlsym/dlclose
+      through the dynamic loader's own exports (the linux twin
+      of the mac dylib row); (3) THE DYLIB ARTIFACT — emitting
+      a .so (the export side: dynsym exports, DT_SONAME, the
+      transitive DT_NEEDED); (4) THE STATIC LINK on ELF — the
+      ar container's ELF-object twin (the mac reader already
+      parses Mach-O objects; the ELF reloc rows R_X86_64_64/
+      PC32/PLT32 join the relocation engine's table); (5) the
+      generated header + the varargs tail. THE LAWS THE MAC
+      LANE ALREADY SEATS carry over (the C selector, the
+      scalar class, the no-panic-across-C law); the ELF roads'
+      own RAW-SYSCALL CORE stays untouched — the C lane rides
+      the dynamic loader beside it, never replacing it.]
 - [x] **E2 (0.4.0) — NATIVE THREADS + THE SYNCHRONIZATION
       SURFACE**: thread_spawn/join on the native roads (the
       wasm-threads profile keeps its own lane), and
