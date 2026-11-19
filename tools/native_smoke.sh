@@ -1241,6 +1241,38 @@ if [ -x ./build/rho-self ]; then
     # E1's linux seats: the five cuts answer (extracted at the
     # 2026-11-19 file-size cut — the mac refusals + the docker legs)
     . "$ROOT/tools/native_smoke_e1.sh"
+    # E2's linux window, cut 6a — THE LINUX FUTEX TAIL: the §27-2
+    # pair over the real futex(2) on the arm64 ELF road (the
+    # amd64 road keeps the atomic-family refusal until the lock
+    # forms, cut 6b — the refusal row pinned); the mac road's own
+    # ulock seats carry the darwin twin
+    if command -v docker >/dev/null 2>&1 \
+       && docker image inspect docker.m.daocloud.io/library/alpine:3.20 >/dev/null 2>&1; then
+        cp tests/ir/native137.rho "$TMP/e2f.rho"
+        cap 120 ./build/rho-self build "$TMP/e2f.rho" --target=native-arm64 \
+            >"$TMP/e2f.log" 2>&1 \
+            || fail "rho-self native-arm64 e2f build: $(tail -1 "$TMP/e2f.log")"
+        [ -s "$TMP/e2f.arm64" ] || fail "no e2f artifact"
+        chmod +x "$TMP/e2f.arm64"
+        eout=$(cap 55 docker run --rm --platform linux/arm64 \
+               -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+               sh -c '/smoke/e2f.arm64 < /dev/null 2>&1'; true)
+        erc=$(cap 55 docker run --rm --platform linux/arm64 \
+              -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+              sh -c '/smoke/e2f.arm64 </dev/null >/dev/null 2>&1; echo $?')
+        [ "$erc" = 0 ] || fail "e2f exec (arm64): expected rc=0, got '$erc'"
+        printf '%s\n' "$eout" | grep -q '^e2 futex linux ok$' \
+            || fail "e2f stdout (arm64): ($eout)"
+        # the amd64 refusal row: the lock forms are cut 6b's
+        mrc2=$(cap 120 ./build/rho-self build "$TMP/e2f.rho" --target=native-amd64 >/dev/null 2>&1; echo $?)
+        [ "$mrc2" != 0 ] || fail "e2f amd64 build: expected the atomic-family refusal, got rc=0"
+        mmsg2=$(cap 120 ./build/rho-self build "$TMP/e2f.rho" --target=native-amd64 2>&1)
+        printf '%s\n' "$mmsg2" | grep -q "the atomic family seats the arm64 lanes" \
+            || fail "e2f amd64 refusal name: ($mmsg2)"
+        say "leg 4 ok: E2's linux futex tail answers on the arm64 ELF road (mismatch/bound/noop/post-store rows); the amd64 atomic refusal named"
+    else
+        say "leg 4: (docker away — E2's linux futex rows SKIP)"
+    fi
     # N1.1f: string EQUALITY un-refused — k.strequal's mac seat
     # (the dual-test normalizer) execs green: every compare branch
     # rides in native53 (equal content, len mismatch, same-len

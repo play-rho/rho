@@ -1110,7 +1110,7 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
             // road first (the LSE forms); the amd64 lane rides
             // E2's linux window — the named refusal beats a
             // silent catch-all
-            return Result.Err("isel_amd64: the atomic family seats the arm64 mac lane first (E2's native cut 1) — the amd64 lane rides E2's linux window");
+            return Result.Err("isel_amd64: the atomic family seats the arm64 lanes (mac + linux, the LSE forms — E2 cut 1 and cut 6a) — the amd64 lane rides E2's linux window next (the lock forms, cut 6b)");
           },
           IrOp.EnumCtor(_, _) => {
             return Result.Err("isel_amd64: enum_ctor is the boot lane's op — the shared lower emits slot_set rows");
@@ -1216,13 +1216,14 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
               ki = ki + 1;
             }
             if !hit {
-              // E2's sync family (the futex pair + the pthread
-              // seats) rides the mac lane — the mac-gated rt push
-              // (session 165's repayment) keeps the names out of
-              // this road's rt list, so the named refusal beats
-              // the generic outside-module text at this door
-              if name == "k.futex_wait" || name == "k.futex_wake" || name == "k.thread_spawn" || name == "k.thread_join" || name == "k.thread_entry" {
-                return Result.Err("isel_amd64: the sync family (the futex pair + the pthread seats) rides the mac lane (E2's native cuts 2+4) — the amd64 lane rides E2's linux window");
+              // E2's pthread seats ride the mac lane alone now —
+              // cut 6a (2026-11-19) seated the futex pair on the
+              // linux roads (the futex(2) leaves), so the pair's
+              // names live in this road's rt list and never reach
+              // this door; the spawn/join/entry trio waits on the
+              // clone cut (the linux window's next row)
+              if name == "k.thread_spawn" || name == "k.thread_join" || name == "k.thread_entry" {
+                return Result.Err("isel_amd64: the pthread seats (spawn/join/entry) ride the mac lane (E2's native cut 4) — their linux tails wait on the clone cut (E2's linux window); the futex pair seats here (cut 6a)");
               }
               return Result.Err("isel_amd64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
             }

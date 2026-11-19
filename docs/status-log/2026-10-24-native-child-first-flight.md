@@ -116,3 +116,36 @@ the change touches all ran green above (battery band 6 twice,
 the E2E ladder, the canary twice, the fmt fixpoint, the D3
 guard's full body by hand).
 
+### Session 173, second wind (2026-11-19): E2's linux window opened — CUT 6A, THE LINUX FUTEX TAIL
+
+The evening's second arc rode the E1 close's momentum into
+E2's registered linux window: the §27-2 wait/notify pair now
+answers on the linux roads through the REAL futex(2) — the raw
+leaves in both rt bands (FUTEX_WAIT_PRIVATE/FUTEX_WAKE_PRIVATE,
+the TIMESPEC LAW: the syscall's timeout seat is a POINTER, the
+leaves building {0, µs*1000} on their own frames; the FOLD
+LAW: -EAGAIN maps 0, woken/timeout/EINTR map 1 — the lower's
+!= 0 contract; the 32-BIT WORD LAW registered as the darwin
+divergence edge), the drivers' mac-gated push widened (the mac
+road's sync dispatcher still claiming the names first, the
+ulock bytes standing), and both isels' five-name sync refusal
+narrowed to the pthread trio alone. THE SPLIT the cut seats:
+the arm64 ELF road answers WHOLE (the LSE atomic lane never
+carried a road gate — cut 1 seated both arm64 roads), the
+amd64 road keeps its ATOMIC-family refusal at the isel door
+(the lock forms are CUT 6B's row; the message trued), and
+native137 pins the whole surface: the mismatch half (false AT
+ENTRY — the row doubles as the EINVAL discriminator), the
+bound half (true within the 50ms law), the noop notify, the
+post-store re-wait pair — the arm64 ELF road green under
+docker, the mac road green on the host with the same fixture.
+The battery's cut-6a row carries the four-road map (arm64
+green, amd64 refusal named, mac green, the plain-wasm road's
+threads-target refusal pinned — the `// concurrent: true`
+marker is the RUNNER's seat, the build verb refuses by name
+either way); the smoke gained the e2f legs (the docker exec +
+the amd64 refusal row). The register's soft cap repaid twice
+more in the same session (the wasm tombstone port and the
+user-wait bound records moved verbatim to the landed-records
+archive).
+

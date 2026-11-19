@@ -606,6 +606,50 @@ test "E1's linux seats, cut 5: THE POLL WINDOW builds on the linux roads (the ma
     Result.Ok(_) => {},
   }
 }
+test "E2's linux window, cut 6a: THE LINUX FUTEX TAIL builds (arm64 ELF + mac; the amd64 atomic refusal named)" {
+  // the §27-2 wait/notify pair seats on the linux roads through
+  // the real futex(2) (k.futex_wait/k.futex_wake — the timespec
+  // leaf, THE FOLD LAW: -EAGAIN maps 0, woken/timeout map 1).
+  // The arm64 ELF road builds whole (the LSE atomic lane seats
+  // both arm64 roads); the mac road keeps its ulock seats (the
+  // sync dispatcher claims the names first); the AMD64 road
+  // refuses at the ATOMIC family door (the lock forms are cut
+  // 6b's row — the named refusal pins the split). The EXEC rows
+  // are the smoke's docker legs (native137: mismatch, bound,
+  // noop, the post-store pair)
+  match build_native("tests/ir/native137.rho", "arm64") {
+    Result.Err(e21) => {
+      panic("e2-futex-arm64: " + e21);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native137.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the amd64 road built the atomic lane (the lock-forms refusal must hold until cut 6b)");
+    },
+    Result.Err(e22) => {
+      assert(str_contains(e22, "the atomic family seats the arm64 lanes"));
+    },
+  }
+  match build_native_mac("tests/ir/native137.rho") {
+    Result.Err(e23) => {
+      panic("e2-futex-mac: " + e23);
+    },
+    Result.Ok(_) => {},
+  }
+  // the wasm seat's own law, pinned: atomics ride the threads
+  // target (the plain road refuses by name — the fixture's
+  // `// concurrent: true` marker is the runner's seat, the
+  // threads corpus carries the exec rows)
+  match build_wasm("tests/ir/native137.rho") {
+    Result.Ok(_) => {
+      panic("the plain wasm road built the atomic lane (the threads-target refusal must hold)");
+    },
+    Result.Err(e24) => {
+      assert(str_contains(e24, "atomics ride the threads target"));
+    },
+  }
+}
 test "ring81: the Unreachable term seats — a no-break loop's dead exit tail traps, both isels (the byte pin)" {
   // ring81's leg-2 death: vfs_file_ancestor (the compiler's own
   // source, the first fn with the shape) hit "term not in the

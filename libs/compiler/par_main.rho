@@ -1110,16 +1110,13 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     // the A-class elision's leaf (every road: mac
     // normalizes, the others ride the identity twin)
     rt.push("k.rn_norm");
-    // E2 native cut 2: the futex tail's two seats (the darwin
-    // ulock — the mac road alone; the linux rows ride their
-    // futex(2) when the box seats their E2E). MAC-GATED (the
-    // landing's own repayment — the driver's twin law: the first
-    // flight pushed unconditionally and every kcalls-bearing
-    // amd64/linux build refused whole at the rt table)
-    if mac == 1 {
-      rt.push("k.futex_wait");
-      rt.push("k.futex_wake");
-    }
+    // E2 native cut 2: the futex tail's two seats; cut 6a
+    // (2026-11-19) widens the push past the mac gate — BOTH
+    // platforms seat the pair (the darwin ulock / the linux
+    // futex(2) leaves); the pthread seats below keep the mac
+    // gate until the clone cut
+    rt.push("k.futex_wait");
+    rt.push("k.futex_wake");
     // E2 native cut 4: the pthread trampoline + the spawn/join
     // seats (the ffi stubs bind libSystem through the module's
     // own stub table). MAC-GATED with the futex pair (the

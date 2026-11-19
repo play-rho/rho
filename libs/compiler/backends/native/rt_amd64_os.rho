@@ -1635,3 +1635,80 @@ pub fn emit_path_open_amd64(mut a: Asm) {
   a.emit8(192);
   mn_ret(mut a);
 }
+
+// E2's linux window, cut 6a — THE LINUX FUTEX TAIL (the arm64
+// twin's rows). k.futex_wait — the §27-2 wait over the real
+// futex(2) (202): (rdi=the cell addr, rsi=the expect, rdx=the
+// bound in MICROSECONDS). THE TIMESPEC LAW: the timeout seat is
+// a POINTER to {s64 secs, s64 nsecs} — the leaf builds the pair
+// with two pushes (the nsecs first, the zero secs second — the
+// stack grows down, [rsp]=secs), ns = µs*1000 via the imm32
+// imul (THE IMM WIDTH LAW: 1000 does not fit imm8 — the 6B form
+// would truncate; 69 /r id it is), r10 carries the pointer (the
+// syscall convention's own 4th seat), FUTEX_WAIT_PRIVATE (128)
+// rides rsi, the expect rsi→rdx. THE FOLD LAW (the lower's
+// != 0): woken 0 → 1, -EAGAIN (-11) → 0, -ETIMEDOUT/-EINTR → 1
+// — cmp eax,-11; setne; movzx pins it in three words. THE
+// 32-BIT WORD LAW and the EINTR/timeout rows: the arm64 twin's
+// own comments carry them
+pub fn emit_futex_wait_amd64(mut a: Asm) {
+  // imul rdx, rdx, 1000 (48 69 D2 E8 03 00 00)
+  a.emit8(72);
+  a.emit8(105);
+  a.emit8(210);
+  a.emit32le(1000);
+  // sub rsp, 16; mov [rsp+8], rdx; mov qword [rsp], 0
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(236);
+  a.emit8(16);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(84);
+  a.emit8(36);
+  a.emit8(8);
+  a.emit8(72);
+  a.emit8(199);
+  a.emit8(4);
+  a.emit8(36);
+  a.emit32le(0);
+  // mov r10, rsp (49 89 E2); mov rdx, rsi (48 89 F2)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(226);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(242);
+  // mov esi, 128 (FUTEX_WAIT_PRIVATE); mov eax, 202; syscall
+  mn_mov_r32_imm(mut a, 6, 128);
+  mn_mov_r32_imm(mut a, 0, 202);
+  mn_syscall(mut a);
+  // add rsp, 16
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(196);
+  a.emit8(16);
+  // cmp eax, -11 (83 F8 F5); setne al (0F 95 C0); movzx eax, al
+  a.emit8(131);
+  a.emit8(248);
+  a.emit8(245);
+  a.emit8(15);
+  a.emit8(149);
+  a.emit8(192);
+  a.emit8(15);
+  a.emit8(182);
+  a.emit8(192);
+  mn_ret(mut a);
+}
+// E2's linux window, cut 6a — the §27-2 notify_all over the
+// real futex(2): FUTEX_WAKE_PRIVATE (129), val = -1 (the
+// mov r32,-1 sign-extended word — wake every waiter, the mac
+// twin's ULF_WAKE_ALL law); the count drops; the timeout/
+// uaddr2/val3 seats (r10/r8/r9) are FUTEX_WAKE's to ignore
+pub fn emit_futex_wake_amd64(mut a: Asm) {
+  mn_mov_r32_imm(mut a, 2, -1);
+  mn_mov_r32_imm(mut a, 6, 129);
+  mn_mov_r32_imm(mut a, 0, 202);
+  mn_syscall(mut a);
+  mn_ret(mut a);
+}

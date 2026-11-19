@@ -1037,38 +1037,11 @@ hold.
       its own audit row open (the tombstone/phantom laws are
       the mac lane's port; kernel.c's push reads the link at
       [p+0], a different seat — its port is its own cut).]
-      [THE WASM TOMBSTONE PORT LANDED (2026-11-16, session 167's
-      second wind — the row above's own cut, closed same day):
-      the seal rides BOTH wasm kernels whole (boot's kernel.c
-      and the self road's kernel_core.rho — one law, two
-      emitters). THE SEATS: the wasm road owns no standalone
-      k.free — the ladder's push rides k.release's shared death
-      tail (and the atomic twin's under the threads profile) —
-      so the stamp lands THERE, in the walker seat [p+8] (the
-      dispatch already ran above it), and k.wrelease's LINGER
-      PATH owns its own push and its own seal (the weak_pinning
-      catch — the first flight missed it and the linger
-      recycle refused whole). THE POP: k.alloc verifies the
-      seal (and only the seal — the span law already reads the
-      size word at the push) and on a forged entry advances the
-      head through THE RANGE GUARD (the link must be 0 or a
-      block inside [pool_top, end) — the wasm link rides the RC
-      SEAT [p+0], so a dangling retain/release BENDS THE LINK
-      and the guard is the healing side) and falls to the bump
-      lane — the one-shot advance, this road's own shape (the
-      mac lane's bounded retry loop stays the mac lane's). THE
-      DISPATCH BOUND: the vt read in the death tail now gates
-      on vt != 0 AND vt <u pool_top — the records live below
-      the pool top, the tombstone folds into the skip lane with
-      every wrapped offset. THE CANARY re-minted with the
-      kernels (every wasm output shifts — the fresh digest
-      rides tests/canary/seed.sha256, read it there). WITNESSES:
-      boot kerneltest's
-      tombstone_forged_entry (the behavior row — a foreign word
-      over the seal, the alloc refuses, the head heals, the
-      fresh block counts clean) and the kernel battery's
-      white-box pin (the seal const in all three seats, the
-      validation compare adjacent); selftest 2345 whole.]
+      [THE WASM TOMBSTONE PORT LANDED (2026-11-16, session
+      167) — the seal rides BOTH wasm kernels whole —
+      the full record moved verbatim to
+      [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md)
+      at the 2026-11-19 soft-cap cut.]
       [THE FUTEX SEAT LANDED (session 158, same day): §27-2's
       method list grew wait/notify_all on the lock-word class
       (u32/i32 alone — a wait compares the whole 4-byte cell;
@@ -1200,21 +1173,11 @@ hold.
       header, and the archived session-159 record — superseded
       by the bound record directly below).]
       [THE USER WAIT'S OWN BOUND LANDED (2026-11-14, session
-      161's tail): the 50ms law generalized from the join
-      protocol to the user seat — `a.wait`'s timeout operand is
-      50000000 on BOTH roads (lowintr's futex arm, boot's
-      emit_atomic_futex twin), and the bool fold corrected with
-      it: the old eqz mapped the wasm status 2 (timed-out) to
-      FALSE — a bounded wait would have lied "the value differed
-      at entry"; the fold is ne 1 now, so false is the entry
-      mismatch ALONE and a timeout returns as a wake (spec §27-2
-      amended; the std wrappers drop the result whole, so they
-      ride unchanged). Pinned by
-      tests/threads/futex_timeout_test.rho (the no-notify wait
-      returns true within the bound; the mismatch half rides
-      futex_seat_test); the spawn leg carries it, both roads.
-      "Never a hang" is TRUE again at every seat — the round-two
-      repayment's honest wording superseded the same day.]
+      161's tail) — the 50ms law generalized to the user
+      seat, the ne-1 fold corrected — the full record moved
+      verbatim to
+      [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md)
+      at the 2026-11-19 soft-cap cut.]
       [THE TRAP ROOT-CAUSED AND HEALED (2026-11-14) — THE
       SPAWN-STATE LAW, and BOTH earlier readings DISSOLVED: the
       +1 audit walked every lane of the af4 chain (the worker's
@@ -1267,6 +1230,49 @@ hold.
       hand-flipped shared module without the prologue is the
       OLD shape — its segments would strand unapplied);
       battery_wasm 16/16; fmt fixpoint held.]
+      [E2's LINUX WINDOW, CUT 6A LANDED (2026-11-19, session
+      173) — THE LINUX FUTEX TAIL: the §27-2 wait/notify pair
+      seats on the linux roads through the real futex(2)
+      (k.futex_wait/k.futex_wake — the raw leaves in both rt
+      bands; the drivers' push widened past the mac gate, the
+      mac road's sync dispatcher still claiming the names
+      first so the ulock bytes stand). THE TIMESPEC LAW: the
+      syscall's timeout seat is a POINTER to {s64 secs, s64
+      nsecs} — the leaves build the pair on their own frames
+      (arm64: sub/madd/str with the ADD-immediate SP form; amd64:
+      the imm32 imul — 1000 does not fit the 6B imm8 — then the
+      two-push pair, [rsp]=secs) and hand the frame pointer
+      (arm64 x3 / amd64 r10, the syscall convention's own 4th
+      seat). THE OPS: FUTEX_WAIT_PRIVATE (128) / FUTEX_WAKE_
+      PRIVATE (129) with val=-1 (wake every waiter — the
+      ULF_WAKE_ALL law's twin). THE FOLD LAW (the lower's != 0,
+      the wrapper's contract): the raw rc maps — woken 0 → 1,
+      -EAGAIN (-11, the entry mismatch) → 0, -ETIMEDOUT/
+      -EINTR → 1 — arm64 pins it with a movn'd -11 + SUBS +
+      b.eq, amd64 with cmp eax,-11; setne; movzx. THE 32-BIT
+      WORD LAW (registered edge): futex compares the LOW 32
+      BITS of the cell against the expect's low 32 — the
+      darwin ulock compared the full word; the seats agree on
+      every value the fixtures pin, the wide-divergence row is
+      the registered edge. THE SPLIT: the arm64 ELF road
+      answers WHOLE (the LSE atomic lane seats both arm64
+      roads since cut 1 — no road gate rode it); the AMD64
+      road keeps its ATOMIC-family refusal at the isel door
+      (the message trued: the lock forms are CUT 6B's row —
+      the futex leaves themselves seat now, but no amd64
+      program reaches them until the atomic lane lands); the
+      pthread trio's refusal narrowed to its own names (the
+      clone cut owns their linux tails). E2E: native137 — the
+      mismatch half (false AT ENTRY, -EAGAIN folding 0 — the
+      row doubles as the EINVAL discriminator: a malformed
+      timespec folds true and fails it), the bound half (true
+      within the 50ms law), the noop notify, the post-store
+      re-wait pair — the arm64 ELF road green under docker,
+      the mac road green on the host (same fixture, the ulock
+      seats). Witnesses: the battery's cut-6a row (arm64 build
+      green, amd64 refusal named, mac + wasm green), the
+      smoke's e2f legs (the docker exec + the amd64 refusal
+      row), the canary byte-identical.]
       WITNESSES: sync_mutex_test green through build + validate
       + wasmtime BOTH roads at the sequential-double-helper
       shape (300 guarded atomic increments, the named-fn mut

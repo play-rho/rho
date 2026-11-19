@@ -717,19 +717,15 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 // the A-class elision's leaf (every road: mac
                 // normalizes, the others ride the identity twin)
                 rt.push("k.rn_norm");
-                // E2 native cut 2: the futex tail's two seats (the
-                // darwin ulock — the mac road alone; the linux rows
-                // ride their futex(2) when the box seats their E2E).
-                // MAC-GATED (the landing's own repayment): the first
-                // flight pushed the pair unconditionally and every
-                // kcalls-bearing amd64/linux build refused whole at
-                // the rt table ("unknown runtime fn 'k.futex_wait'")
-                // — caught by the §31 repr(C) inertness row's lane
-                // walk, which the docker-less smoke legs had skipped
-                if mac == 1 {
-                  rt.push("k.futex_wait");
-                  rt.push("k.futex_wake");
-                }
+                // E2 native cut 2: the futex tail's two seats; cut
+                // 6a (2026-11-19) widens the push past the mac gate —
+                // BOTH platforms seat the pair now (the darwin ulock
+                // / the linux futex(2) leaves in their own rt bands;
+                // the mac road's sync dispatcher still claims the
+                // names first, so its bytes stand). The pthread seats
+                // below keep the mac gate until the clone cut
+                rt.push("k.futex_wait");
+                rt.push("k.futex_wake");
                 // E2 native cut 4: the pthread trampoline + the
                 // spawn/join seats (the ffi stubs bind libSystem
                 // through the module's own stub table). MAC-GATED

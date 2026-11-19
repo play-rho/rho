@@ -59,6 +59,7 @@ use mn.mn_add_w_imm;
 use mn.mn_cbnz;
 use mn.mn_lsr_x_imm;
 use mn.mn_lsl_x_imm;
+use mn.mn_madd;
 use mn.mn_orr_x;
 use mn.mn_movn_x;
 use mn.mn_strb_imm;
@@ -1200,5 +1201,66 @@ pub fn emit_path_open_arm64(mut a: Asm) {
   mn_str_w_imm(mut a, 0, 9, 0);
   mn_movz(mut a, 0, 0);
   a.label("kpo_x");
+  mn_ret64(mut a);
+}
+
+// E2's linux window, cut 6a — THE LINUX FUTEX TAIL. k.futex_wait
+// — the §27-2 wait over the real futex(2) (98): (x0=the cell
+// addr, x1=the expect, x2=the bound in MICROSECONDS — the
+// lower's own 50000 law, the mac twin's unit). THE TIMESPEC
+// LAW: futex's timeout seat is a POINTER to {s64 secs, s64
+// nsecs} — the leaf builds the pair on its own stack (ns =
+// µs*1000 via MADD) and hands sp; the cell stays x0, FUTEX_
+// WAIT_PRIVATE (128) rides x1 (the heap cells are this
+// process's own — the private flag skips the global hash),
+// the expect moves x1→x2. THE 32-BIT WORD LAW: futex compares
+// the LOW 32 BITS of the cell against the LOW 32 of the expect
+// (the darwin ulock compared the full word — the two seats
+// agree on every value the fixtures pin; the wide-divergence
+// row is the registered edge). THE FOLD LAW (the lower's !=
+// 0 — the wrapper's own contract): the raw rc maps — woken 0
+// → 1, -EAGAIN (-11, the entry mismatch) → 0, -ETIMEDOUT/
+// -EINTR → 1 (a lost wake costs one bound cycle, never a
+// hang) — so the leaf answers (rc == -11) ? 0 : 1 through
+// SUBS against a movn'd -11
+pub fn emit_futex_wait_arm64(mut a: Asm) {
+  // x9 = 1000; x3 = µs*1000 (ns)
+  mn_movz(mut a, 9, 1000);
+  mn_madd(mut a, 3, 2, 9, 31);
+  // the timespec at [sp-16]: {0, ns}
+  mn_sub_imm(mut a, 31, 31, 16);
+  mn_str_x_imm(mut a, 3, 31, 8);
+  mn_str_x_imm(mut a, 31, 31, 0);
+  // x2 = the expect; x1 = FUTEX_WAIT_PRIVATE; x3 = sp (the
+  // ADD-immediate form reads SP — the register form's 31 is
+  // XZR, the ppoll leaf's own law)
+  mn_mov_x(mut a, 2, 1);
+  mn_movz(mut a, 1, 128);
+  mn_add_imm(mut a, 3, 31, 0);
+  mn_movz(mut a, 8, 98);
+  mn_svc(mut a, 0);
+  mn_add_imm(mut a, 31, 31, 16);
+  // x12 = -11; Z iff rc == -EAGAIN
+  mn_movn_x(mut a, 12, 10);
+  mn_subs_rr(mut a, 31, 0, 12);
+  mn_bcond(mut a, "kfw_m", 0);
+  mn_movz(mut a, 0, 1);
+  mn_b(mut a, "kfw_x");
+  a.label("kfw_m");
+  mn_movz(mut a, 0, 0);
+  a.label("kfw_x");
+  mn_ret64(mut a);
+}
+// E2's linux window, cut 6a — the §27-2 notify_all over the
+// real futex(2): FUTEX_WAKE_PRIVATE (129) with val = -1 (wake
+// every waiter — the mac twin's ULF_WAKE_ALL law); the woken
+// count drops (the wrapper's loop re-checks, the kernel's
+// count is not its business); uaddr2/val3 (x4/x5) are
+// FUTEX_WAKE's to ignore
+pub fn emit_futex_wake_arm64(mut a: Asm) {
+  mn_movn_x(mut a, 2, 0);
+  mn_movz(mut a, 1, 129);
+  mn_movz(mut a, 8, 98);
+  mn_svc(mut a, 0);
   mn_ret64(mut a);
 }

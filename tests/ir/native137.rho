@@ -1,0 +1,41 @@
+// native137.rho — E2's linux window, cut 6a: THE LINUX FUTEX
+// TAIL (arm64 ELF) — the §27-2 wait/notify pair over the real
+// futex(2) (FUTEX_WAIT_PRIVATE / FUTEX_WAKE_PRIVATE), the
+// mac twins' own rows on the linux road: the MISMATCH half
+// (wait on a differing cell returns false AT ENTRY — the raw
+// -EAGAIN folds 0 through the lower's != 0), the BOUND half
+// (a matching wait with no waker returns true within the 50ms
+// law — the timespec leaf's own µs→ns), the NOOP notify, and
+// the post-store re-wait pair (the stale expect mismatches,
+// the fresh one bounds out). Single-threaded and
+// deterministic, the native123 shape. The cross-thread wake
+// rides the clone cut; the amd64 road keeps the atomic-family
+// refusal until the lock forms land (cut 6b).
+// concurrent: true (the marker is the runner's seat — a test
+// run compiles under the threads profile; the rows stay
+// single-threaded on every road)
+// expect: the native FFI lane
+fn main() -> i32 {
+  let hold = Atomic.new(3);
+  // the mismatch row: never parks, false at entry
+  if hold.wait(4) {
+    return 1;
+  }
+  // the bound row: true within the 50ms law
+  if !hold.wait(3) {
+    return 2;
+  }
+  // the noop notify: no waiter, returns
+  hold.notify_all();
+  // the post-store rows: the stale expect mismatches...
+  hold.store(8);
+  if hold.wait(3) {
+    return 3;
+  }
+  // ...the fresh expect bounds out true
+  if !hold.wait(8) {
+    return 4;
+  }
+  printf("e2 futex linux ok\n");
+  return 0;
+}
