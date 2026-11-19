@@ -98,3 +98,25 @@
                 || fail "thr stdout ($e2isa): ($tout)"
         done
         say "leg 4 ok: E2's clone tails answer on BOTH ELF roads (the join-fenced counter, the second spawn's slot)"
+        # cut 8: STD.SYNC'S LINUX E2E — the Mutex/RwLock wrappers'
+        # futex backing rides the clone seats whole (the flag
+        # handoff parks the child on the futex; the join-fenced
+        # end states 42/42)
+        cp tests/ir/native126.rho "$TMP/n126.rho"
+        for e2isa in amd64 arm64; do
+            cap 120 ./build/rho-self build "$TMP/n126.rho" --target=native-$e2isa \
+                >"$TMP/n126-$e2isa.log" 2>&1 \
+                || fail "rho-self native-$e2isa n126 build: $(tail -1 "$TMP/n126-$e2isa.log")"
+            [ -s "$TMP/n126.$e2isa" ] || fail "no n126 artifact ($e2isa)"
+            chmod +x "$TMP/n126.$e2isa"
+            nout=$(cap 55 docker run --rm --platform linux/$e2isa \
+                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                   sh -c '/smoke/n126.'$e2isa' < /dev/null 2>&1'; true)
+            nrc=$(cap 55 docker run --rm --platform linux/$e2isa \
+                  -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                  sh -c '/smoke/n126.'$e2isa' </dev/null >/dev/null 2>&1; echo $?')
+            [ "$nrc" = 0 ] || fail "n126 exec ($e2isa): expected rc=0, got '$nrc'"
+            printf '%s\n' "$nout" | grep -q '^mutex 42 rwlock 42$' \
+                || fail "n126 stdout ($e2isa): ($nout)"
+        done
+        say "leg 4 ok: std.sync's wrappers answer on BOTH ELF roads (the flag handoff parks on the futex, the join-fenced 42/42)"

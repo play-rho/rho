@@ -210,3 +210,13 @@ thr legs in the e2linux file; the register's cap repaid
 again (std.sync cut 1 moved verbatim, 1378 now); the battery
 file at 1990 — the next row needs the split.
 
+### Session 173, fifth wind (2026-11-19, late): CUT 8 — std.sync's linux E2E, out of the box
+
+The wrappers' futex backing needed NOTHING: native126 green
+on both ELF roads through the real clone seats (the flag
+handoff's park, the join-fenced 42/42). The battery's band 9
+rode the cut (band 6 at 1,990 — the E2 linux rows moved
+verbatim + the cut-8 row; the gate's glob takes the new band
+whole). The E2 remainder: the concurrent-lane rows and §27's
+amendment alone.
+

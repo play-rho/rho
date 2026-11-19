@@ -1253,6 +1253,21 @@ hold.
       the docker E2Es both roads, battery band 6 (the cut-7
       row: both ELF roads + mac green, the threads-target
       refusal pinned), the canary byte-identical.]
+      [E2's LINUX WINDOW, CUT 8 LANDED (2026-11-19, session
+      173's fifth wind) — STD.SYNC'S LINUX E2E: the Mutex/
+      RwLock wrappers' futex backing rides cuts 6a/7's seats
+      through the REAL clone spawn/join, OUT OF THE BOX —
+      native126 green on BOTH ELF roads unchanged (the flag
+      handoff parks the child on the §27-2 seat, the parent's
+      store + notify wake it; the join-fenced mutex/rwlock end
+      states 42/42; the join-fence discipline carries the rc
+      law). The battery's band split rode the cut (band 6 at
+      1,990 — the E2 linux rows moved verbatim to the new band
+      9 with cut 8's own row; the gate's battery glob takes it
+      whole). The E2 remainder after this cut: the `//
+      concurrent:` native-lane rows and §27's table amendment
+      alone. Witnesses: the docker E2Es both roads, battery
+      bands 6+9, the canary byte-identical.]
       WITNESSES: sync_mutex_test green through build + validate
       + wasmtime BOTH roads at the sequential-double-helper
       shape (300 guarded atomic increments, the named-fn mut
