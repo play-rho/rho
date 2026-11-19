@@ -102,6 +102,11 @@ use rt_amd64_os.emit_rand_get_amd64;
 use rt_amd64_os.emit_fd_stat_amd64;
 use rt_amd64_os.emit_fd_size_amd64;
 use rt_amd64_os.emit_path_stat_amd64;
+use rt_amd64_os.emit_path_rename_amd64;
+use rt_amd64_os.emit_path_unlink_amd64;
+use rt_amd64_os.emit_path_rmdir_amd64;
+use rt_amd64_os.emit_lseek_amd64;
+use rt_amd64_os.emit_lseek_tell_amd64;
 use rt_amd64_os.emit_exec_amd64;
 use rt_amd64_os.emit_io_open_amd64;
 use rt_amd64_os.emit_ksigaction_amd64;
@@ -259,6 +264,27 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   }
   if name == "k.path_stat" {
     emit_path_stat_amd64(mut a);
+    return Result.Ok(0);
+  }
+  // E1's linux seats, cut 3 — the write family + the seek pair
+  if name == "k.path_rename" {
+    emit_path_rename_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.path_unlink" {
+    emit_path_unlink_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.path_rmdir" {
+    emit_path_rmdir_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.lseek" {
+    emit_lseek_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.lseek_tell" {
+    emit_lseek_tell_amd64(mut a);
     return Result.Ok(0);
   }
   if name == "k.slice_copy" {

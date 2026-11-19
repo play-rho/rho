@@ -507,6 +507,47 @@ hold.
       (the raw-svc root). The INC_VTAG re-key law repaid with
       the cut (cut 1's landing had left the tag drifted);
       v6 36/36 whole; the canary byte-identical.]
+      [E1's LINUX SEATS, CUT 3 LANDED (2026-11-19, session 172)
+      — THE WRITE FAMILY + THE SEEK PAIR: fs.rename/remove/
+      remove_file/remove_dir and fs.seek/tell answer through the
+      real renameat/unlinkat/lseek syscalls on both linux roads
+      (38/264 renameat, 35/263 unlinkat, 62/8 lseek — the same
+      kernel-UAPI pins). THE ARGS RIDE WHOLE: the path leaves
+      ignore the fd/len lanes; lseek takes fd_seek's four args
+      with NO WHENCE REMAP (the WASI table IS POSIX's — 0 SET/
+      1 CUR/2 END, append_file's own proved idiom). THE
+      OFFSET-PARK LAW: the raw lseek answers the new OFFSET in
+      the return lane (errors negative) — the offset parks at
+      the out cell FIRST, then the sign test lands rc 0 on
+      success while a negative errno keeps riding; amd64's twin
+      parks the out cell in r9 BEFORE the syscall (THE RCX LAW —
+      SYSCALL CLOBBERS RCX with the return address). THE RMDIR
+      FLAGS LAW: unlinkat's AT_REMOVEDIR seat (0x200) is proven
+      by its REFUSAL row — remove_dir on an existing file must
+      answer Err AND leave the file (a degraded flag row would
+      unlink it and answer Ok). ONE BODY, ONE SEAM: the unlink
+      pair shares its leaf, the flags the only difference. THE
+      FIRST FLIGHT'S FIND (amd64, healed in the landing): mov
+      r9,rsi's modrm carries the SOURCE in the reg field (49 89
+      F1) — the first draft read it backwards (CE) and the road
+      died at its first tell. E2E: native134 — the seek pair on
+      /dev/null (tell CUR, seek SET, the bad-fd -1 rows), the
+      write matrix (write/rename/exists both ways/rename-missing
+      refuses/remove/remove-again refuses), the RMDIR row; both
+      ELF roads under docker green. THE CUT'S OWN DISCOVERY,
+      REGISTERED AS CUT 4 (the open family): fs.append_file —
+      and every fs-layer open — rides path_open, which has NO
+      native seat (only the prelude's io_open does); the lseek
+      END row and append_file's E2E ride that cut. The reach
+      map: rename/remove/seek/tell leave the linux refusal
+      table; native91r re-seated on wasi.poll_read alone (its
+      poll_oneoff window) with the message pin verbatim; read_dir
+      HAD answered since the 0.3.x getdents transform (the row's
+      own list was stale there — corrected). The mac road
+      refuses the widened class by name. Witnesses: the E1 row
+      12 builds green, the 9c-3 pair 2/2, the tier-B sweep
+      clean, the canary byte-identical, the smoke's write-family
+      legs.]
       [BLOCKED ON THE MAC ROAD, registered 2026-11-11 (session
       150): the time.now seat flew whole through the anchor +
       k.clock_get pattern (every rt lane, the allow-lists, the

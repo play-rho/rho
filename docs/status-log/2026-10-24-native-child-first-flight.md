@@ -104,6 +104,36 @@ pair 2/2, v6 36/36 whole, the canary BYTE-IDENTICAL, the fmt
 fixpoint over the thirteen touched files, the smoke's new stat
 legs (both roads + the </dev/null stdin law).
 
+The session's THIRD WIND — E1's LINUX SEATS, CUT 3, THE WRITE
+FAMILY + THE SEEK PAIR: fs.rename/remove/seek/tell answer
+through renameat(38/264)/unlinkat(35/263)/lseek(62/8) on both
+linux roads. THE OFFSET-PARK LAW: the raw lseek answers the new
+OFFSET in the return lane (errors negative) — the offset parks
+at the out cell first, the sign test lands rc 0 on success, a
+negative errno keeps riding; amd64 parks the out cell in r9
+BEFORE the syscall (THE RCX LAW — syscall clobbers rcx with
+the return address). THE RMDIR FLAGS LAW: the AT_REMOVEDIR
+seat is proven by its REFUSAL row — remove_dir on an existing
+file answers Err AND leaves it (a degraded flag row would
+unlink it and answer Ok); the unlink pair shares one leaf, the
+flags the only seam. THE FIRST FLIGHT'S FIND (amd64, healed in
+the landing): mov r9,rsi's modrm carries the SOURCE in the reg
+field (49 89 F1) — the first draft read it backwards (CE) and
+the road died at its first tell. THE CUT'S OWN DISCOVERY,
+REGISTERED AS CUT 4 (the open family): the fs-layer open
+(path_open) has NO native seat — append_file and every fs open
+rides it; the lseek END row and append's E2E wait on that cut.
+E2E: native134 (the seek pair on /dev/null, the bad-fd rows,
+the write matrix, the RMDIR row) both ELF roads under docker
+green. The reach map: four more seats leave the linux table;
+native91r re-seated on wasi.poll_read ALONE (the poll_oneoff
+window); read_dir's listing in the row's own remainder was
+stale (0.3.x's getdents transform had answered it) — corrected
+with the re-seat. The mac road refuses the widened class by
+name. THE RUNNER-CAP SPLIT: twelve in-case builds crossed the
+45s per-case wall — cut 3's rows seat in their OWN test (the
+cap law's own accommodation, one row per cut).
+
 ### Session 171 (2026-11-18/19): D2d cuts 1–2 — THE PANIC BOUNDARY + THE BOUNDED RESOLVER; E1's linux seats, cut 1 — THE CLOCK + THE OS SEED
 
 The session flew three cuts and two fmt catches; its closing commits

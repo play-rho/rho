@@ -1,0 +1,96 @@
+// native134.rho — E1's linux seats' E2E witness, cut 3 (THE
+// WRITE FAMILY + THE SEEK PAIR): fs.rename/remove (renameat/
+// unlinkat) and the seek pair (lseek — fd_seek's SET row, fd_
+// tell's CUR row) answer through the real syscalls on both
+// linux roads. THE RMDIR FLAGS LAW rides the refusal row:
+// remove_dir on an existing FILE must answer Err AND leave the
+// file in place — a leaf whose AT_REMOVEDIR seat degraded to 0
+// would delete it and answer Ok. The work files live in /tmp
+// (the container's writable scratch). The lseek END row rides
+// cut 4's open family (append_file's fs-layer open is the
+// refusing seat today). The mac road refuses the class by name
+// (the raw-svc wall).
+// expect: the native linux FFI lane
+use std.fs;
+use std.io;
+
+fn main() -> i32 {
+  // the seek pair on stdin (/dev/null — seekable, offset 0):
+  // tell = the CUR row, seek = the SET row
+  if fs.tell(0) != 0 {
+    return 1;
+  }
+  if fs.seek(0, 0) != 0 {
+    return 2;
+  }
+  // the bad-fd rows: -1 through the leaves' errno tails
+  if fs.tell(97) != -1 {
+    return 3;
+  }
+  if fs.seek(97, 0) != -1 {
+    return 4;
+  }
+  // the write family: write, rename, the exists matrix
+  match io.write_file("/tmp/e1w_a.txt", "hello") {
+    Result.Err(e) => {
+      return 5;
+    },
+    Result.Ok(_) => {},
+  }
+  match fs.rename("/tmp/e1w_a.txt", "/tmp/e1w_b.txt") {
+    Result.Err(e2) => {
+      return 6;
+    },
+    Result.Ok(_) => {},
+  }
+  if fs.exists("/tmp/e1w_a.txt") {
+    return 7;
+  }
+  if !fs.exists("/tmp/e1w_b.txt") {
+    return 8;
+  }
+  // rename of a missing path refuses
+  match fs.rename("/tmp/e1w_missing", "/tmp/e1w_c.txt") {
+    Result.Ok(v) => {
+      return 9;
+    },
+    Result.Err(e3) => {},
+  }
+  // remove the file, then the missing path refuses
+  match fs.remove("/tmp/e1w_b.txt") {
+    Result.Err(e4) => {
+      return 10;
+    },
+    Result.Ok(_) => {},
+  }
+  if fs.exists("/tmp/e1w_b.txt") {
+    return 11;
+  }
+  match fs.remove("/tmp/e1w_b.txt") {
+    Result.Ok(v2) => {
+      return 12;
+    },
+    Result.Err(e5) => {},
+  }
+  // THE RMDIR FLAGS LAW: remove_dir on a file refuses AND leaves
+  // it — the AT_REMOVEDIR seat's own proof (a degraded flag row
+  // would unlink it and answer Ok)
+  match io.write_file("/tmp/e1w_f.txt", "x") {
+    Result.Err(e6) => {
+      return 13;
+    },
+    Result.Ok(_) => {},
+  }
+  match fs.remove_dir("/tmp/e1w_f.txt") {
+    Result.Ok(v3) => {
+      return 14;
+    },
+    Result.Err(e7) => {},
+  }
+  if !fs.exists("/tmp/e1w_f.txt") {
+    return 15;
+  }
+  let _u1 = fs.remove("/tmp/e1w_f.txt");
+  printf("e1 write ok\n");
+  return 0;
+}

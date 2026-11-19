@@ -857,6 +857,13 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 let mut wants_fdstat = false;
                 let mut wants_fdsize = false;
                 let mut wants_pstat = false;
+                // E1's linux seats, cut 3: the write family + the
+                // seek pair
+                let mut wants_prename = false;
+                let mut wants_punlink = false;
+                let mut wants_prmdir = false;
+                let mut wants_lseek = false;
+                let mut wants_ltell = false;
                 // R3: str_from_bytes' counted copy (the io suite
                 // reaches it through read_file's to_string)
                 let mut wants_scopy = false;
@@ -935,6 +942,21 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                           }
                           if tn2 == "k.path_stat" {
                             wants_pstat = true;
+                          }
+                          if tn2 == "k.path_rename" {
+                            wants_prename = true;
+                          }
+                          if tn2 == "k.path_unlink" {
+                            wants_punlink = true;
+                          }
+                          if tn2 == "k.path_rmdir" {
+                            wants_prmdir = true;
+                          }
+                          if tn2 == "k.lseek" {
+                            wants_lseek = true;
+                          }
+                          if tn2 == "k.lseek_tell" {
+                            wants_ltell = true;
                           }
                           if tn2 == "k.slice_copy" {
                             wants_scopy = true;
@@ -1138,6 +1160,23 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 }
                 if wants_pstat {
                   rt.push("k.path_stat");
+                }
+                // E1's linux seats, cut 3: the write family + the
+                // seek pair (the conditional-link law)
+                if wants_prename {
+                  rt.push("k.path_rename");
+                }
+                if wants_punlink {
+                  rt.push("k.path_unlink");
+                }
+                if wants_prmdir {
+                  rt.push("k.path_rmdir");
+                }
+                if wants_lseek {
+                  rt.push("k.lseek");
+                }
+                if wants_ltell {
+                  rt.push("k.lseek_tell");
                 }
                 if wants_nflt {
                   // F3: the float text family — the sprint cores

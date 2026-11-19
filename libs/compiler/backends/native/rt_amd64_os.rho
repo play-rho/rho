@@ -768,6 +768,94 @@ pub fn emit_path_stat_amd64(mut a: Asm) {
   a.emit32le(128);
   mn_ret(mut a);
 }
+// E1's linux seats, cut 3 — THE WRITE FAMILY + THE SEEK PAIR (the
+// arm64 twin's rows; renameat 264, unlinkat 263, lseek 8 —
+// kernel-UAPI-pinned, the raw bytes assembler-pinned). k.path_
+// rename — the extern's args ride their seats (rdi=fd (ignored),
+// rsi=the old path, rdx=len (ignored), rcx=fd (ignored), r8=the
+// new path, r9=len (ignored)): rcx=new, both dirfds AT_FDCWD
+pub fn emit_path_rename_amd64(mut a: Asm) {
+  // mov rcx, r8 (the new path)
+  a.emit8(76);
+  a.emit8(137);
+  a.emit8(193);
+  mn_mov_r32_imm(mut a, 2, -100);
+  mn_mov_r32_imm(mut a, 7, -100);
+  mn_mov_r32_imm(mut a, 0, 264);
+  mn_syscall(mut a);
+  mn_ret(mut a);
+}
+// k.path_unlink / k.path_rmdir — unlinkat(263) with flags 0 /
+// AT_REMOVEDIR (0x200); one body, the flags its only seam
+fn emit_unlink_at_amd64(mut a: Asm, flags: i32) {
+  mn_mov_r32_imm(mut a, 7, -100);
+  mn_mov_r32_imm(mut a, 2, flags);
+  mn_mov_r32_imm(mut a, 0, 263);
+  mn_syscall(mut a);
+  mn_ret(mut a);
+}
+pub fn emit_path_unlink_amd64(mut a: Asm) {
+  emit_unlink_at_amd64(mut a, 0);
+}
+pub fn emit_path_rmdir_amd64(mut a: Asm) {
+  emit_unlink_at_amd64(mut a, 512);
+}
+// k.lseek — fd_seek's args (rdi=fd, rsi=off, rdx=whence, rcx=
+// the out cell): lseek(8); THE RCX LAW — SYSCALL CLOBBERS RCX
+// (the return address rides it) — the out cell parks in r9 FIRST
+// (49 89 C9 pinned), the offset answers in rax (parked at [r9]),
+// and the sign test lands rc 0 on success while a negative errno
+// keeps riding (the rand_get tail's own shape)
+pub fn emit_lseek_amd64(mut a: Asm) {
+  // mov r9, rcx (the out cell)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(201);
+  mn_mov_r32_imm(mut a, 0, 8);
+  mn_syscall(mut a);
+  // mov [r9], rax (the offset parks)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(1);
+  // test rax, rax
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(192);
+  // js +2 (past the xor)
+  a.emit8(120);
+  a.emit8(2);
+  // xor eax, eax
+  a.emit8(49);
+  a.emit8(192);
+  mn_ret(mut a);
+}
+// k.lseek_tell — fd_tell's args (rdi=fd, rsi=the out cell):
+// lseek(fd, 0, CUR), the same rcx-park + sign-test tail
+pub fn emit_lseek_tell_amd64(mut a: Asm) {
+  // mov r9, rsi (the out cell — 49 89 F1: the modrm's REG field
+  // carries the source; the first draft's CE read it backwards
+  // and the amd64 road died at its first tell)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(241);
+  // xor esi, esi (offset 0)
+  a.emit8(49);
+  a.emit8(246);
+  mn_mov_r32_imm(mut a, 2, 1);
+  mn_mov_r32_imm(mut a, 0, 8);
+  mn_syscall(mut a);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(1);
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(192);
+  a.emit8(120);
+  a.emit8(2);
+  a.emit8(49);
+  a.emit8(192);
+  mn_ret(mut a);
+}
 pub fn emit_rt_panic_amd64(mut a: Asm) {
   // the pair: [rbp] = the trapping fn's rbp, [rbp+8] = the trap
   // site (the trap seq's CALL return address)

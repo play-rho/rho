@@ -1650,6 +1650,23 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     if w4.pstat {
       rt.push("k.path_stat");
     }
+    // E1's linux seats, cut 3: the write family + the seek pair
+    // (the conditional-link law — each seat links alone)
+    if w4.prename {
+      rt.push("k.path_rename");
+    }
+    if w4.punlink {
+      rt.push("k.path_unlink");
+    }
+    if w4.prmdir {
+      rt.push("k.path_rmdir");
+    }
+    if w4.lseek {
+      rt.push("k.lseek");
+    }
+    if w4.ltell {
+      rt.push("k.lseek_tell");
+    }
     if w4.nflt {
       // F3: the float text family — the sprint cores
       // and both fmt-lane composites; the bn_* kernel
@@ -1829,7 +1846,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   return lres;
 }
 pub fn wants_new() -> Wants {
-  return Wants { nprint: false, npad: false, ndig: false, nz: false, nb: false, nbz: false, nsprint: false, nbapp: false, nflt: false, io: false, proc: false, exec: false, dir: false, env: false, clock: false, rand: false, fdstat: false, fdsize: false, pstat: false, scopy: false, streq: false, fnv: false, eq: false, hash: false, statics: false };
+  return Wants { nprint: false, npad: false, ndig: false, nz: false, nb: false, nbz: false, nsprint: false, nbapp: false, nflt: false, io: false, proc: false, exec: false, dir: false, env: false, clock: false, rand: false, fdstat: false, fdsize: false, pstat: false, prename: false, punlink: false, prmdir: false, lseek: false, ltell: false, scopy: false, streq: false, fnv: false, eq: false, hash: false, statics: false };
 }
 // the one per-name test (a Call target on the live road; a row
 // edge name on the stub road — FnRef/CloRef targets are
@@ -1892,6 +1909,21 @@ pub fn wants_note(nm: string, mut w: Wants) {
   }
   if nm == "k.path_stat" {
     w.pstat = true;
+  }
+  if nm == "k.path_rename" {
+    w.prename = true;
+  }
+  if nm == "k.path_unlink" {
+    w.punlink = true;
+  }
+  if nm == "k.path_rmdir" {
+    w.prmdir = true;
+  }
+  if nm == "k.lseek" {
+    w.lseek = true;
+  }
+  if nm == "k.lseek_tell" {
+    w.ltell = true;
   }
   if nm == "k.slice_copy" {
     w.scopy = true;

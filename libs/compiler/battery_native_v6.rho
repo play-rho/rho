@@ -495,6 +495,41 @@ test "E1's linux seats: the clock + os-seed anchors and THE STAT FAMILY build on
     Result.Ok(_) => {},
   }
 }
+test "E1's linux seats, cut 3: THE WRITE FAMILY + THE SEEK PAIR build on the linux roads (the mac refusal named)" {
+  // renameat/unlinkat/lseek seat on roads 1/2 (the offset-park
+  // law; the r9-park RCX law on amd64; the RMDIR FLAGS law).
+  // Its own row — the runner's 45s per-case cap (the eight
+  // builds of the clock/stat rows ride their own row at the
+  // same law). The EXEC rows are the smoke's docker legs
+  // (the seek pair on /dev/null, the write matrix, the RMDIR
+  // refusal row)
+  match build_native("tests/ir/native134.rho", "amd64") {
+    Result.Err(e9) => {
+      panic("e1-write-amd64: " + e9);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native134.rho", "arm64") {
+    Result.Err(e10) => {
+      panic("e1-write-arm64: " + e10);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native_mac("tests/ir/native134.rho") {
+    Result.Ok(_) => {
+      panic("the mac road built the write family (the refusal law must hold)");
+    },
+    Result.Err(e11) => {
+      assert(str_contains(e11, "ride the linux roads alone"));
+    },
+  }
+  match build_wasm("tests/ir/native134.rho") {
+    Result.Err(e12) => {
+      panic("e1-write-wasm: " + e12);
+    },
+    Result.Ok(_) => {},
+  }
+}
 test "ring81: the Unreachable term seats — a no-break loop's dead exit tail traps, both isels (the byte pin)" {
   // ring81's leg-2 death: vfs_file_ancestor (the compiler's own
   // source, the first fn with the shape) hit "term not in the

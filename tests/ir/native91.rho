@@ -13,10 +13,12 @@
 // os-adjacent seats ride their own roads: seed_from_os + now
 // (E1 cut 1) and wasi.fd_stat·fd_size + the fs metadata family
 // (E1 cut 2) answer through the real syscalls on BOTH LINUX
-// ROADS (native132/133, the docker E2E legs) while the mac road
-// refuses the classes by name (the raw-svc wall); the refusal
-// remnant — fs rename/remove/seek/tell, wasi.poll_read,
-// read_dir — stays native91r.rho, the old pin's own shape, the
+// ROADS (native132/133, the docker E2E legs), the write family
+// + the seek pair joined them at cut 3 (native134 — rename/
+// remove/seek/tell; read_dir had answered since the 0.3.x
+// getdents transform) while the mac road refuses the classes by
+// name (the raw-svc wall); the refusal remnant — wasi.poll_read
+// alone — stays native91r.rho, the old pin's own shape, the
 // E1 remainder's named-refusal witness.
 use std.process;
 use std.rand;

@@ -1019,3 +1019,66 @@ pub fn emit_path_stat_arm64(mut a: Asm) {
   mn_add_imm(mut a, 31, 31, 128);
   mn_ret64(mut a);
 }
+// E1's linux seats, cut 3 — THE WRITE FAMILY + THE SEEK PAIR.
+// k.path_rename — the extern's args ride their seats (x0=fd
+// (ignored), x1=the old path, x2=old len (ignored), x3=fd
+// (ignored), x4=the new path, x5=new len (ignored)): renameat(38)
+// with both dirfds AT_FDCWD; the rc rides home raw (the errno
+// convention the anchors test)
+pub fn emit_path_rename_arm64(mut a: Asm) {
+  mn_mov_x(mut a, 3, 4);
+  mn_movn_x(mut a, 2, 99);
+  mn_movn_x(mut a, 0, 99);
+  mn_movz(mut a, 8, 38);
+  mn_svc(mut a, 0);
+  mn_ret64(mut a);
+}
+// k.path_unlink / k.path_rmdir — the args (x0=fd (ignored), x1=
+// the path, x2=len (ignored)): unlinkat(35) with flags 0 for the
+// file row, AT_REMOVEDIR (0x200) for the empty-dir row — one
+// body, the flags its only seam
+fn emit_unlink_at_arm64(mut a: Asm, flags: i32) {
+  mn_movn_x(mut a, 0, 99);
+  mn_movz(mut a, 2, flags);
+  mn_movz(mut a, 8, 35);
+  mn_svc(mut a, 0);
+  mn_ret64(mut a);
+}
+pub fn emit_path_unlink_arm64(mut a: Asm) {
+  emit_unlink_at_arm64(mut a, 0);
+}
+pub fn emit_path_rmdir_arm64(mut a: Asm) {
+  emit_unlink_at_arm64(mut a, 512);
+}
+// k.lseek — fd_seek's args ride seats WHOLE (x0=fd, x1=offset,
+// x2=whence, x3=the newoffset OUT): lseek(62) — the WASI whence
+// table IS POSIX's (0 SET / 1 CUR / 2 END — append_file's own
+// proved idiom), no remap. THE OFFSET-PARK LAW: the raw syscall
+// answers the new offset in x0 (errors negative) — the offset
+// parks at [x3] FIRST, then the sign test lands rc 0 on success
+// while a negative errno keeps riding (b.mi, cond 4 pinned)
+pub fn emit_lseek_arm64(mut a: Asm) {
+  mn_movz(mut a, 8, 62);
+  mn_svc(mut a, 0);
+  mn_str_x_imm(mut a, 0, 3, 0);
+  mn_subs_imm(mut a, 31, 0, 0);
+  mn_bcond(mut a, "klk_e", 4);
+  mn_movz(mut a, 0, 0);
+  a.label("klk_e");
+  mn_ret64(mut a);
+}
+// k.lseek_tell — fd_tell's args (x0=fd, x1=the out cell):
+// lseek(fd, 0, CUR) with the same park tail
+pub fn emit_lseek_tell_arm64(mut a: Asm) {
+  mn_mov_x(mut a, 3, 1);
+  mn_movz(mut a, 1, 0);
+  mn_movz(mut a, 2, 1);
+  mn_movz(mut a, 8, 62);
+  mn_svc(mut a, 0);
+  mn_str_x_imm(mut a, 0, 3, 0);
+  mn_subs_imm(mut a, 31, 0, 0);
+  mn_bcond(mut a, "klt_e", 4);
+  mn_movz(mut a, 0, 0);
+  a.label("klt_e");
+  mn_ret64(mut a);
+}
