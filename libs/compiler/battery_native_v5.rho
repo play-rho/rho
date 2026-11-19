@@ -886,7 +886,8 @@ test "native rt N1.1g: the eq engine pins its law bytes (amd64 — the worklist/
       panic("eq-amd64: " + e);
     },
     Result.Ok(b) => {
-      assert(len(b) == 1455);
+      // cut 9 (2026-11-20): +20 — nalloc's atomic bump joined the blob
+      assert(len(b) == 1475);
       // k.eq parks its state base in r12 (49 BC + EQ_STATE
       // 0x608000 — defect 3's doubled table moved the block past
       // +32768; was 0x604000) and the run bottom as an OFFSET:
