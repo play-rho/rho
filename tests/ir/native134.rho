@@ -72,6 +72,44 @@ fn main() -> i32 {
     },
     Result.Err(e5) => {},
   }
+  // rename ONTO AN EXISTING target replaces it silently (the
+  // POSIX row): the old name goes, the new carries the SECOND
+  // file's bytes
+  match io.write_file("/tmp/e1w_c.txt", "second") {
+    Result.Err(e6b) => {
+      return 21;
+    },
+    Result.Ok(_) => {},
+  }
+  match io.write_file("/tmp/e1w_d.txt", "first") {
+    Result.Err(e6c) => {
+      return 22;
+    },
+    Result.Ok(_) => {},
+  }
+  match fs.rename("/tmp/e1w_c.txt", "/tmp/e1w_d.txt") {
+    Result.Err(e6d) => {
+      return 23;
+    },
+    Result.Ok(_) => {},
+  }
+  if fs.exists("/tmp/e1w_c.txt") {
+    return 24;
+  }
+  match io.read_file("/tmp/e1w_d.txt") {
+    Result.Ok(s2) => {
+      if s2 != "second" {
+        return 25;
+      }
+    },
+    Result.Err(e6e) => {
+      return 26;
+    },
+  }
+  let _u3 = fs.remove("/tmp/e1w_d.txt");
+  // (a NEGATIVE-offset seek row is deliberately absent: on
+  // /dev/null noop_llseek ACCEPTS any offset — the row needs a
+  // regular file's fd, and the pub surface seats none)
   // THE RMDIR FLAGS LAW: remove_dir on a file refuses AND leaves
   // it — the AT_REMOVEDIR seat's own proof (a degraded flag row
   // would unlink it and answer Ok)

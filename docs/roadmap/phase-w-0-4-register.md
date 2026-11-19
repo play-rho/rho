@@ -584,7 +584,18 @@ hold.
       (11 fns), two-append passes, append+fs.size fails (27
       fns — open_raw out-of-line under pressure). The cure owns
       the amd64 isel's call-arg stager (the SA stack-args lane
-      and the seat assignment); the row re-opens with it.]
+      and the seat assignment); the row re-opens with it.] [CUT 3's LATENT REGRESSION, found by session 172's closing
+      whole-battery run and healed in the same session: the
+      road-3 refusal fired inside the loader-probe shims' dead
+      bodies (native_unlink et al. — wasm-only, pruned before
+      the isel) at the LOWER, before the pruning; THE SHIM
+      EXEMPTION now skips the refusal for a call whose
+      enclosing fn's name-tail starts "native_" — the shim's
+      call lowers plain, live call sites keep the named
+      refusal. The env/args/exec anchor rows (native103/113/
+      114) are green again; native134 gains the
+      rename-onto-existing row and drops the unpinnable
+      negative-seek row (the /dev/null noop_llseek note).]
       [E1's LINUX SEATS, CUT 5 LANDED (2026-11-19, session 172)
       — THE POLL WINDOW: wasi.poll_read answers through the
       real ppoll syscall (73 arm64 / 271 amd64) on both linux

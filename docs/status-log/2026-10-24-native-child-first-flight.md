@@ -183,6 +183,30 @@ leaves the table — the E1 linux remainder is THE OPEN FAMILY
 ALONE (cut 4, registered-blocked); 91r re-seated on
 append_file with the message pin verbatim.
 
+The session's SIXTH WIND — THE CLOSING RUN'S CATCH, cut 3's
+latent regression healed: the whole-battery closing run (the
+session's last witness) found three rows RED — the env/args
+anchors and the exec family (native103/113/114) failed their
+mac builds with the class-refusal message firing inside
+std/process's native_unlink. THE ROOT: the loader-probe shims
+(native_unlink, native_dir_open, the exec family — wasm-only
+bodies by their own comments, pruned before the isel on every
+native road) carry the E1 externs in their dead bodies, and
+cut 3's road-3 refusal fires at the LOWER — before the pruning
+that would have dropped the body. The rows had not run at cut
+3's landing (its flights covered the cut's own rows alone —
+the gap the closing run closes). THE SHIM EXEMPTION: the
+refusal skips a call whose enclosing fn's name-tail starts
+"native_" (the qualified name's last segment — the first draft
+tested the prefix and missed "./std/process/lib.rho.");
+the shim's call lowers plain, the pre-class law, and LIVE call
+sites keep the named refusal. THE COVERAGE ROWS riding the
+heal: native134 gains rename-onto-existing (the silent-replace
+row: the old name goes, the target carries the second file's
+bytes, read back exact) and DROPS the negative-offset seek row
+(on /dev/null noop_llseek accepts any offset — unpinnable
+through the pub surface; the note seats the reason).
+
 ### Session 171 (2026-11-18/19): D2d cuts 1–2 — THE PANIC BOUNDARY + THE BOUNDED RESOLVER; E1's linux seats, cut 1 — THE CLOCK + THE OS SEED
 
 The session flew three cuts and two fmt catches; its closing commits
