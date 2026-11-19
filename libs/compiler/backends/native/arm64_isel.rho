@@ -85,6 +85,42 @@ use ir.Val;
 use ir.IrTy;
 use iselh_sel.pair_tail_ok;
 use isel_emit_arm64.isel_emit_arm64;
+// the E1 extern class test (the mac refusal's isel seat): one
+// shared list, the twelve classes the linux roads intercept
+fn is_e1_extern(name: string) -> bool {
+  let pre = "ext:wasi_snapshot_preview1:";
+  if len(name) < 27 {
+    return false;
+  }
+  let mut i: usize = 0;
+  while i < 26 {
+    if name[i] != pre[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  // THE TYPE-SUFFIX LAW: the extern's mangled name carries its
+  // signature tail (":ilii>i") — the class test rides a
+  // prefix match per class
+  let cls = name[27..len(name)];
+  let classes = vec_of(["clock_time_get", "random_get", "fd_fdstat_get", "fd_filestat_get", "path_filestat_get", "path_rename", "path_unlink_file", "path_remove_directory", "fd_seek", "fd_tell", "poll_oneoff", "path_open"]);
+  for c in classes.items() {
+    if len(cls) >= len(c) {
+      let mut ok = true;
+      let mut i: usize = 0;
+      while i < len(c) as usize {
+        if cls[i] != c[i] {
+          ok = false;
+        }
+        i = i + 1;
+      }
+      if ok {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
   let mut a = Asm.new();
   let no_fns: Vec[string] = Vec.default();
@@ -360,6 +396,16 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
                 }
               }
               if !ffi_ok {
+                // THE MAC E1 REFUSAL'S NEW SEAT (2026-11-20, the
+                // whole-gate run's catch): the named law moved
+                // here from the lower — the isel sees only LIVE
+                // bodies (the dead std fns pruned), so the
+                // classes refuse BY NAME exactly at the live
+                // call sites and every mac build whose std graph
+                // merely carries the externs stays green
+                if is_e1_extern(name) {
+                  return Result.Err("native: the clock/os-seed, stat, and fs-write anchors ride the linux roads alone (the mac road's raw-svc wall — E1's register)");
+                }
                 // E2's entry stub alone rides the mac lane now —
                 // cut 7 (2026-11-19) seated the clone tails on
                 // the ELF road (the raw leaves, the trampoline

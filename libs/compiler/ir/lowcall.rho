@@ -1043,33 +1043,18 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                       let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee2, margs));
                       return Val.I64(0);
                     }
-                    // THE SHIM EXEMPTION (the closing run's catch,
-                    // session 172): the loader-probe shims
-                    // (native_unlink, native_dir_open, the exec
-                    // family — wasm-only bodies by their own
-                    // comments, pruned before the isel on every
-                    // native road) carry these externs in their
-                    // dead bodies; the road-3 refusal is for LIVE
-                    // call sites alone — a shim's call lowers
-                    // plain, the pre-class law
-                    let mut dot2: i64 = -1;
-                    let mut k2: usize = 0;
-                    while k2 < len(lw.f.name) {
-                      if lw.f.name[k2] == 46 {
-                        dot2 = k2 as i64;
-                      }
-                      k2 = k2 + 1;
-                    }
-                    let tail2 = if dot2 >= 0 {
-                      lw.f.name[(dot2 + 1) as usize..len(lw.f.name)]
-                    } else {
-                      lw.f.name
-                    };
-                    let shim2 = len(tail2) >= 7 && tail2[0..7] == "native_";
-                    if !shim2 {
-                      lw.err = "native: the clock/os-seed, stat, and fs-write anchors ride the linux roads alone (the mac road's raw-svc wall — E1's register)";
-                      return Val.I64(0);
-                    }
+                    // THE MAC REFUSAL'S ISEL SEAT (the whole-gate
+                    // run's catch, 2026-11-20): the road-3 named
+                    // refusal MOVED OUT of the lower whole — the
+                    // lower walks DEAD bodies (the std packages'
+                    // E1-carrying fns, pruned at the isel per
+                    // program), and refusing there broke every mac
+                    // build whose std graph carries them
+                    // (native106's read_dir died at open_raw). The
+                    // isel sees only LIVE bodies: the named law now
+                    // fires exactly at the live call sites, the
+                    // dead bodies lower plain and drop out — the
+                    // shim/std exemption whack-a-mole retired
                   }
                   if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {
                     return Val.Reg(lw.f.emit(lw.cur, ir_ty(rs2[0]), IrOp.Call(key, args)));
