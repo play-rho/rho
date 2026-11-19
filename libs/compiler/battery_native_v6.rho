@@ -654,6 +654,43 @@ test "E2's linux window, cuts 6a+6b: THE FUTEX TAIL + THE LOCK FORMS build on ev
     },
   }
 }
+test "E2's linux window, cut 7: THE CLONE TAILS build on every native road" {
+  // thread_spawn/join through the raw clone(2) + the kernel's
+  // CLEARTID futex on BOTH ELF roads (THE RAW-ORDER LAW: the
+  // x86-64 kernel reads child_tid on r10; THE SENTINEL LAW: the
+  // parent writes 1 pre-clone; THE CLEARTID-BUCKET LAW: the
+  // join's plain FUTEX_WAIT shares the kernel's exit-wake
+  // bucket); the mac road keeps its pthread seats; the plain
+  // wasm road refuses at the threads-target door. The EXEC rows
+  // are the smoke's docker legs (native138: the join-fenced
+  // counter, the second spawn's next slot)
+  match build_native("tests/ir/native138.rho", "amd64") {
+    Result.Err(e26) => {
+      panic("e2-threads-amd64: " + e26);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native138.rho", "arm64") {
+    Result.Err(e27) => {
+      panic("e2-threads-arm64: " + e27);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native_mac("tests/ir/native138.rho") {
+    Result.Err(e28) => {
+      panic("e2-threads-mac: " + e28);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_wasm("tests/ir/native138.rho") {
+    Result.Ok(_) => {
+      panic("the plain wasm road built the spawn (the threads-target refusal must hold)");
+    },
+    Result.Err(e29) => {
+      assert(str_contains(e29, "atomics ride the threads target"));
+    },
+  }
+}
 test "ring81: the Unreachable term seats — a no-break loop's dead exit tail traps, both isels (the byte pin)" {
   // ring81's leg-2 death: vfs_file_ancestor (the compiler's own
   // source, the first fn with the shape) hit "term not in the

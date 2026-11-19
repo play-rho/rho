@@ -10,6 +10,10 @@
 // the byte pins and both canaries prove the split inert).
 use emit.Asm;
 use mn.mn_push;
+use mn.mn_pop;
+use mn.mn_mov_mr_r;
+use mn.mn_call_reg;
+use mn.mn_js;
 use mn.mn_mov_r32_imm;
 use mn.mn_mov_r64_r64;
 use mn.mn_mov_r64_imm32;
@@ -1710,5 +1714,275 @@ pub fn emit_futex_wake_amd64(mut a: Asm) {
   mn_mov_r32_imm(mut a, 6, 129);
   mn_mov_r32_imm(mut a, 0, 202);
   mn_syscall(mut a);
+  mn_ret(mut a);
+}
+
+// E2's linux window, cut 7 — THE LINUX CLONE TAILS. k.thread_
+// spawn — the raw-clone seat (no libc on this road): mmap a
+// 1MiB private-anon stack, claim a handle slot (LOCK XADD on
+// the bss claim word — the old value IS the slot, the 65th
+// claim the defined bound, exit 101 — the panic code, the
+// ELF road's message-less form this cut), park the stack base
+// in the bss table, write the PAIR BOX at [top-16] (the
+// lower's carrier: [box+16]=fnaddr, [box+24]=env, both +1s
+// MOVED in — the parent releases nothing), and clone with THE
+// THREAD FLAG SET (VM|FS|FILES|SIGHAND|THREAD|SYSVSEM|
+// CHILD_SETTID|CHILD_CLEARTID = 0x350F00) — the child_tid seat
+// IS the stack's first word, so THE KERNEL clears it and
+// FUTEX-WAKES the joiner at the child's exit (join's whole
+// contract). THE CHILD PATH (rax==0 after clone — the child
+// starts ON the new stack, every register inherited: no window
+// re-establish, CLONE_VM shares the parent's whole address
+// space): the pair from [rsp], the closure called with its env
+// (rdi=env, call [box+16]), then the trampoline's own two
+// k.release calls (the env's +1 and the box's — the +1 MOVE
+// LAW's consumers), then exit(60) — a CLONE_THREAD child must
+// NEVER take exit_group. THE PARENT answers the SLOT (the
+// small-i32 handle the wasm road's tid answers — one spawn
+// surface, every road). THE REGISTER INHERITANCE TRAP the
+// layout owns: rdi (the pair box) is clobbered by the mmap
+// syscall's OWN first arg — the box parks in r13 across it.
+// The stack size law: 1MiB (page-multiple, munmapped whole at
+// join — no leak)
+pub fn emit_thread_spawn_amd64(mut a: Asm) {
+  // parks: rbx (the stack base), r12 (the slot), r13 (the pair)
+  mn_push(mut a, 3);
+  mn_push(mut a, 12);
+  mn_push(mut a, 13);
+  // r13 = rdi (the pair box) — 49 89 FD (REX.W+B: r13 rides
+  // the RM lane, the 89 direction law's own trap)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(253);
+  // mmap(NULL, 1MiB, PROT_RW, MAP_PRIVATE|ANON, -1, 0)
+  a.emit8(49);
+  a.emit8(255);
+  mn_mov_r32_imm(mut a, 6, 1048576);
+  mn_mov_r32_imm(mut a, 2, 3);
+  // THE REX-less TRAP (the E1 leaves' own law re-learned):
+  // mn_mov_r32_imm carries NO REX — it is lawful for r0-r7
+  // alone; the high seats hand-emit (41 BA = mov r10d, imm32;
+  // 41 B8 = mov r8d)
+  a.emit8(65);
+  a.emit8(186);
+  a.emit32le(34);
+  a.emit8(65);
+  a.emit8(184);
+  a.emit32le(-1);
+  a.emit8(69);
+  a.emit8(49);
+  a.emit8(201);
+  mn_mov_r32_imm(mut a, 0, 9);
+  mn_syscall(mut a);
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(192);
+  mn_js(mut a, "thr_sp_fail");
+  // rbx = the stack base; THE SENTINEL LAW (the arm64 twin's
+  // comment owns it): 1 lands in the stack's first word BEFORE
+  // clone — the join's zero-as-dead read is the race, the
+  // sentinel closes it whole
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(195);
+  // mov dword [rbx], 1 (C7 /0 id — the imm32 law)
+  a.emit8(199);
+  a.emit8(3);
+  a.emit32le(1);
+  // the claim: rax = &claim; r12d = 1; lock xadd [rax], r12d
+  mn_movabs(mut a, 0, 6361728);
+  // mov r12d, 1 (41 BC — the REX-less trap again)
+  a.emit8(65);
+  a.emit8(188);
+  a.emit32le(1);
+  a.emit8(240);
+  a.emit8(68);
+  a.emit8(15);
+  a.emit8(193);
+  a.emit8(32);
+  // cmp r12d, 64; jae full
+  a.emit8(65);
+  a.emit8(131);
+  a.emit8(252);
+  a.emit8(64);
+  mn_jae(mut a, "thr_sp_full");
+  // table[slot] = rbx: rax = TABLE + slot*8
+  mn_movabs(mut a, 0, 6361216);
+  a.emit8(76);
+  a.emit8(137);
+  a.emit8(225);
+  mn_shl_r64_imm(mut a, 1, 3);
+  a.emit8(72);
+  a.emit8(1);
+  a.emit8(200);
+  mn_mov_mr_r(mut a, 0, 3);
+  // the pair at [top-16]: rax = rbx + 0xFFFF0; [rax] = r13
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(216);
+  mn_mov_r64_imm32(mut a, 1, 1048560);
+  a.emit8(72);
+  a.emit8(1);
+  a.emit8(200);
+  a.emit8(76);
+  a.emit8(137);
+  a.emit8(40);
+  // clone(flags, child_sp, parent_tid=NULL, CHILD_TID=rbx,
+  // tls=0) — THE RAW-ORDER LAW (the flight's root): the x86-64
+  // KERNEL reads child_tid on the FOURTH seat (r10) and tls on
+  // the FIFTH (r8) — the OPPOSITE of the glibc wrapper's
+  // parameter order; the first draft seated child_tid on r8, so
+  // no CLEARTID ever armed, join read the demand-zero stack as
+  // an already-dead child, munmapped the LIVE child's stack,
+  // and the child's late SEGV group-killed the parent (rc 139
+  // AFTER the prints — the whole timeline)
+  mn_mov_r32_imm(mut a, 7, 3477248);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(198);
+  a.emit8(49);
+  a.emit8(210);
+  // mov r10, rbx (49 89 DA — REX.W+B) — the child_tid seat
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(218);
+  // xor r8d, r8d (45 31 C0) — the unused tls seat
+  a.emit8(69);
+  a.emit8(49);
+  a.emit8(192);
+  mn_mov_r32_imm(mut a, 0, 56);
+  mn_syscall(mut a);
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(192);
+  mn_js(mut a, "thr_sp_fail2");
+  mn_jne(mut a, "thr_sp_parent");
+  // ---- the child: the pair from [rsp], call the closure ----
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(60);
+  a.emit8(36);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(119);
+  a.emit8(24);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(71);
+  a.emit8(16);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(247);
+  mn_call_reg(mut a, 0);
+  // the trampoline's two releases (the env's +1, the box's)
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(60);
+  a.emit8(36);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(127);
+  a.emit8(24);
+  mn_call(mut a, "fn_k.release");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(60);
+  a.emit8(36);
+  mn_call(mut a, "fn_k.release");
+  // exit(0) — the thread-local exit, never exit_group
+  a.emit8(49);
+  a.emit8(255);
+  mn_mov_r32_imm(mut a, 0, 60);
+  mn_syscall(mut a);
+  // ---- the parent: answer the slot ----
+  a.label("thr_sp_parent");
+  a.emit8(68);
+  a.emit8(137);
+  a.emit8(224);
+  mn_pop(mut a, 13);
+  mn_pop(mut a, 12);
+  mn_pop(mut a, 3);
+  mn_ret(mut a);
+  // clone failed: munmap, then -1
+  a.label("thr_sp_fail2");
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(223);
+  mn_mov_r32_imm(mut a, 6, 1048576);
+  mn_mov_r32_imm(mut a, 0, 11);
+  mn_syscall(mut a);
+  // mmap failed: -1
+  a.label("thr_sp_fail");
+  mn_mov_r64_imm32(mut a, 0, -1);
+  mn_pop(mut a, 13);
+  mn_pop(mut a, 12);
+  mn_pop(mut a, 3);
+  mn_ret(mut a);
+  // the 65th claim: the defined bound (exit 101, the panic
+  // code — the message-less ELF form this cut)
+  a.label("thr_sp_full");
+  mn_mov_r32_imm(mut a, 7, 101);
+  mn_mov_r32_imm(mut a, 0, 60);
+  mn_syscall(mut a);
+}
+// E2's linux window, cut 7 — k.thread_join — (rdi = the i32
+// slot handle) -> i32: the handle masks to the table's 63 (the
+// wasm road's tid&63 shape), the STACK BASE loads from the
+// table, and the join IS THE FUTEX: the child's first word is
+// the tid the kernel clears + wakes at exit (CLONE_CHILD_
+// CLEARTID — the spawn's flag word), so the leaf re-loads the
+// word and FUTEX_WAIT_PRIVATEs on the CURRENT tid until the
+// kernel's exit write lands (a spurious wake re-loops — the
+// value re-read owns the truth), then munmaps the stack whole
+// (no leak) and answers 0. Each handle joins once (the wasm
+// road's own implicit law)
+pub fn emit_thread_join_amd64(mut a: Asm) {
+  mn_push(mut a, 3);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(248);
+  a.emit8(37);
+  a.emit8(63);
+  a.emit8(0);
+  a.emit8(0);
+  mn_shl_r64_imm(mut a, 0, 3);
+  mn_movabs(mut a, 1, 6361216);
+  a.emit8(72);
+  a.emit8(1);
+  a.emit8(200);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(24);
+  a.label("thr_jn_retry");
+  a.emit8(139);
+  a.emit8(3);
+  a.emit8(133);
+  a.emit8(192);
+  mn_je(mut a, "thr_jn_done");
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(223);
+  // THE CLEARTID-BUCKET LAW (the arm64 twin's comment owns it):
+  // the plain FUTEX_WAIT shares the kernel's exit-wake bucket
+  mn_mov_r32_imm(mut a, 6, 0);
+  a.emit8(137);
+  a.emit8(194);
+  a.emit8(69);
+  a.emit8(49);
+  a.emit8(210);
+  mn_mov_r32_imm(mut a, 0, 202);
+  mn_syscall(mut a);
+  a.emit8(233);
+  a.rel32("thr_jn_retry", 0);
+  a.label("thr_jn_done");
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(223);
+  mn_mov_r32_imm(mut a, 6, 1048576);
+  mn_mov_r32_imm(mut a, 0, 11);
+  mn_syscall(mut a);
+  a.emit8(49);
+  a.emit8(192);
+  mn_pop(mut a, 3);
   mn_ret(mut a);
 }

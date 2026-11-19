@@ -360,15 +360,13 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
                 }
               }
               if !ffi_ok {
-                // E2's pthread seats ride the mac lane — the
-                // mac-gated rt push keeps the trio out of the
-                // ELF road's rt list, so the named refusal beats
-                // the generic outside-module text at this door;
-                // the futex pair seats on the linux roads since
-                // cut 6a (their names live in the rt list and
-                // never reach this door)
-                if name == "k.thread_spawn" || name == "k.thread_join" || name == "k.thread_entry" {
-                  return Result.Err("isel_arm64: the pthread seats (spawn/join/entry) ride the mac lane (E2's native cut 4) — their linux tails wait on the clone cut (E2's linux window); the futex pair seats on both lanes now (cut 6a)");
+                // E2's entry stub alone rides the mac lane now —
+                // cut 7 (2026-11-19) seated the clone tails on
+                // the ELF road (the raw leaves, the trampoline
+                // inline in the child path), so spawn/join live
+                // in the rt list and never reach this door
+                if name == "k.thread_entry" {
+                  return Result.Err("isel_arm64: the pthread entry stub rides the mac lane alone (E2's native cut 4) — the linux roads' clone tails carry the trampoline inline (cut 7), no entry fn exists here");
                 }
                 return Result.Err("isel_arm64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
               }

@@ -106,6 +106,8 @@ use rt_amd64_os.emit_ppoll_amd64;
 use rt_amd64_os.emit_path_open_amd64;
 use rt_amd64_os.emit_futex_wait_amd64;
 use rt_amd64_os.emit_futex_wake_amd64;
+use rt_amd64_os.emit_thread_spawn_amd64;
+use rt_amd64_os.emit_thread_join_amd64;
 use rt_amd64_os.emit_path_rename_amd64;
 use rt_amd64_os.emit_path_unlink_amd64;
 use rt_amd64_os.emit_path_rmdir_amd64;
@@ -289,6 +291,16 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   }
   if name == "k.futex_wake" {
     emit_futex_wake_amd64(mut a);
+    return Result.Ok(0);
+  }
+  // E2's linux window, cut 7 — the clone tails (the raw seat:
+  // no libc on this road — the trampoline rides the child path)
+  if name == "k.thread_spawn" {
+    emit_thread_spawn_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.thread_join" {
+    emit_thread_join_amd64(mut a);
     return Result.Ok(0);
   }
   // E1's linux seats, cut 3 — the write family + the seek pair

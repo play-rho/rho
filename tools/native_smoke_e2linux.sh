@@ -76,3 +76,25 @@
     else
         say "leg 4: (docker away — E2's linux futex rows SKIP)"
     fi
+        # cut 7: THE CLONE TAILS — thread_spawn/join through the
+        # real clone(2) on BOTH ELF roads (the raw-order/sentinel/
+        # cleartid-bucket laws); the join-fenced counter at both
+        # widths of use (100 fetch_adds + the second spawn's 5)
+        cp tests/ir/native138.rho "$TMP/thr.rho"
+        for e2isa in amd64 arm64; do
+            cap 120 ./build/rho-self build "$TMP/thr.rho" --target=native-$e2isa \
+                >"$TMP/thr-$e2isa.log" 2>&1 \
+                || fail "rho-self native-$e2isa thr build: $(tail -1 "$TMP/thr-$e2isa.log")"
+            [ -s "$TMP/thr.$e2isa" ] || fail "no thr artifact ($e2isa)"
+            chmod +x "$TMP/thr.$e2isa"
+            tout=$(cap 55 docker run --rm --platform linux/$e2isa \
+                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                   sh -c '/smoke/thr.'$e2isa' < /dev/null 2>&1'; true)
+            trc=$(cap 55 docker run --rm --platform linux/$e2isa \
+                  -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                  sh -c '/smoke/thr.'$e2isa' </dev/null >/dev/null 2>&1; echo $?')
+            [ "$trc" = 0 ] || fail "thr exec ($e2isa): expected rc=0, got '$trc'"
+            printf '%s\n' "$tout" | grep -q '^e2 threads linux ok$' \
+                || fail "thr stdout ($e2isa): ($tout)"
+        done
+        say "leg 4 ok: E2's clone tails answer on BOTH ELF roads (the join-fenced counter, the second spawn's slot)"

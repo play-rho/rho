@@ -728,14 +728,17 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 rt.push("k.futex_wake");
                 // E2 native cut 4: the pthread trampoline + the
                 // spawn/join seats (the ffi stubs bind libSystem
-                // through the module's own stub table). MAC-GATED
-                // with the futex pair (the re-flight's catch: the
-                // ungated push refused at the linux rt tables'
-                // generic text — the whole sync family names its
-                // law at the isel call doors now)
-                if kthreads && mac == 1 {
+                // through the module's own stub table). Cut 7
+                // (2026-11-19) splits the trio: the spawn/join
+                // pair seats on BOTH platforms now (the linux
+                // roads' raw clone leaves — the trampoline rides
+                // the child path inline, no k.thread_entry fn);
+                // the entry stub alone stays the mac road's own
+                if kthreads {
                   rt.push("k.thread_spawn");
                   rt.push("k.thread_join");
+                }
+                if kthreads && mac == 1 {
                   rt.push("k.thread_entry");
                 }
                 // THE WEAK FAMILY (the wasm kernel_core twin — the

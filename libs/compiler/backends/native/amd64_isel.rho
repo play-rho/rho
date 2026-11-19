@@ -1253,14 +1253,14 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
               ki = ki + 1;
             }
             if !hit {
-              // E2's pthread seats ride the mac lane alone now —
-              // cut 6a (2026-11-19) seated the futex pair on the
-              // linux roads (the futex(2) leaves), so the pair's
-              // names live in this road's rt list and never reach
-              // this door; the spawn/join/entry trio waits on the
-              // clone cut (the linux window's next row)
-              if name == "k.thread_spawn" || name == "k.thread_join" || name == "k.thread_entry" {
-                return Result.Err("isel_amd64: the pthread seats (spawn/join/entry) ride the mac lane (E2's native cut 4) — their linux tails wait on the clone cut (E2's linux window); the futex pair seats here (cut 6a)");
+              // E2's entry stub alone rides the mac lane now —
+              // cut 7 (2026-11-19) seated the clone tails on this
+              // road (the raw leaves: mmap/clone/futex-join, the
+              // trampoline inline in the child path — no entry fn
+              // exists here), so spawn/join live in the rt list
+              // and never reach this door
+              if name == "k.thread_entry" {
+                return Result.Err("isel_amd64: the pthread entry stub rides the mac lane alone (E2's native cut 4) — the linux roads' clone tails carry the trampoline inline (cut 7), no entry fn exists here");
               }
               return Result.Err("isel_amd64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
             }

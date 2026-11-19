@@ -1039,3 +1039,74 @@ text, byte-for-byte.
       hand-flipped shared module without the prologue is the
       OLD shape — its segments would strand unapplied);
       battery_wasm 16/16; fmt fixpoint held.]
+
+## std.sync cut 1 + the join polarity fix (moved at the 2026-11-20 soft-cap cut)
+
+      [STD.SYNC CUT 1 + THE JOIN POLARITY FIX (session 158's
+      second wind, 2026-11-13): std/sync/lib.rho lands the API
+      table — Mutex.new/with, RwLock.new/read/write,
+      Channel.new/send/recv/close — spin-cas backed, the
+      scoped-closure law whole (the guard's value flows into the
+      fn; a NAMED fn's mut param mutates through the handle —
+      the type erases the mut, the call applies it, the call
+      site marks it; closure literals read). THE FLIGHT'S
+      HEADLINE FIND — **THREAD_JOIN NEVER WAITED**: the join
+      loop's branch ran i64.eqz + br_if-exit — it exited when
+      the done bit was CLEAR, so join returned IMMEDIATELY for
+      unfinished children (a no-op join; every earlier spawn
+      fixture passed by racing — the children usually finished
+      before the parent's prints; the parked-main shapes masked
+      it completely). Root-caused by a slow-child timing probe
+      (join returned flag=0 in 9ms); fixed by branching on the
+      bit itself (wrap to i32); all three wasmtime legs green
+      again with REAL joins. The "child-death window"
+      registration above is RETIRED — children never died; the
+      join never waited. GAP (a) HEALED THE SAME NIGHT — THE BLOCK-TAIL SCAN LAW: the
+      fnref pre-scan's miss had NOTHING to do with helpers or
+      spawns — a no-return fn body's block TAIL is
+      statement-shaped (the while loop as the tail expression),
+      and scan_expr's silent default dropped it whole: every fn
+      ref and closure under that tail was never collected. The
+      default now routes the statement kinds through the
+      statement walker (guarded by an explicit kind list — the
+      two walkers' defaults route to each other, so the list is
+      the loop breaker). GAP (b) CLOSED (2026-11-14, riding the
+      spawn-state law's flight): the nested-closure mint's
+      "indirect call type mismatch" — the registered shape (a
+      closure passed into a call inside a spawned closure) runs
+      whole now, both roads; the trap family's root was the
+      per-child segment replay, not the mint (the +1 audit
+      walked every lane of the chain and they balance). Pinned
+      as tests/threads/nested_closure_test.rho (the capturing
+      inner closure through a plain fn call in the child, the
+      post-join read seeing the child's effect; r 1 / n 7 both
+      roads). REGISTERED BEHIND
+      THE CONTENTION ROW — THE UNALIGNED-ATOMIC TRAP: any atomic
+      op through the spawn capture chain (worker closure ->
+      helper -> m.with -> the guarded value's atomic field)
+      traps "unaligned atomic" on this engine — minimized to
+      af3/af4 (spawn + helper + one guarded atomic fetch_add;
+      the non-spawned twin is green; pre-existing — verified by
+      stash A/B against the fnref scan fix). THE WAT EVIDENCE
+      names the family: in the two-closure module the SPAWNED
+      worker's fn (f105) carries ANOTHER closure's body — a fmt
+      builder prologue where `body(m)` should be — and its
+      `local.get 1` then reads an unsupplied param, retains
+      garbage, and traps the atomic at an unaligned address.
+      REFINED ONE PROBE FURTHER: the spawn's
+      [fnidx, box] is CORRECT (18 = the worker; the child runs
+      the right body; the worker's chain compiles whole) — the
+      trap is the MAIN'S POST-JOIN guarded read tripping over a
+      DEAD cell: without the post-join read the same program
+      prints "joined" clean, so the worker's run over-releases
+      the guarded object. The over-release rides the
+      CAPTURE-READ-TO-ARG lane itself (the af4 probe takes a
+      NON-mut param + an inner rebind and still traps — the
+      mut-marker is not required): the capture read's +1, the
+      arg lane's own +1, and the frame/statement tails' releases
+      do not balance somewhere in the chain capture-read ->
+      plain arg -> rebind -> the guard's field read. One
+      emit-lane cycle: a +1 audit of that chain, lane by lane. (The earlier "identities
+      cross" reading is corrected by this probe — the fmt
+      builder body WAS the printf-c, correctly indexed; the
+      garbage was the dead value, not the wrong fn.)

@@ -178,3 +178,35 @@ cap repaid three more times (the std.sync futex backing, the
 spawn-state law, and earlier the wasm tombstone port +
 user-wait bound — the archive carries them verbatim).
 
+### Session 173, fourth wind (2026-11-19, late): E2's linux window, CUT 7 — THE CLONE TAILS (spawn/join on both ELF roads)
+
+The window's last big row landed before the 10-hour mark:
+thread_spawn/thread_join through the RAW clone(2) — the
+inline trampoline (no entry fn on these roads), the mmap'd
+1MiB stack, the bss slot table (64 slots + the claim word at
+0x611080/0x611280, LOCK XADD / LDADDAL claims, the 65th the
+defined bound), and the join IS the futex on the stack's
+first word (the kernel's CLEARTID seat). FIVE LAWS the
+flight ladder pinned — the probe ladder's own method (the
+empty-closure step green, the capturing step red, the child
+printf probe, the strace, the /proc syscall dump, and the
+3x-detached flake count): THE RAW-ORDER LAW (the x86-64
+KERNEL reads child_tid on r10/tls on r8 — the OPPOSITE of
+the glibc wrapper's order; ctid on r8 armed no CLEARTID, the
+join's zero-as-dead read munmapped the LIVE child's stack,
+and the group-kill 139 landed after the prints); THE
+SENTINEL LAW (the parent writes 1 pre-clone — the SETTID
+lands only at the child's first tick); THE CLEARTID-BUCKET
+LAW (the deepest: the kernel's exit wake does NOT ride the
+private bucket — FUTEX_WAIT_PRIVATE hangs whole, the plain
+WAIT shares it; strace-green vs 5/5-detached-hung was the
+tell); THE MOVABS TRAP (mn_movabs is amd64-only — the arm64
+stream wants movz/lsl); THE REX-less TRAP (mn_mov_r32_imm
+carries no REX — the r10/r8/r12 seats hand-emit). E2E:
+native138 green on BOTH roads (the join-fenced counter, the
+second spawn's slot); the battery's cut-7 row (both ELF
+roads + mac, the threads-target refusal pinned); the smoke's
+thr legs in the e2linux file; the register's cap repaid
+again (std.sync cut 1 moved verbatim, 1378 now); the battery
+file at 1990 — the next row needs the split.
+

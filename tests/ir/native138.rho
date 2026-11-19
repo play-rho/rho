@@ -1,0 +1,41 @@
+// native138.rho — E2's linux window, cut 7: THE LINUX CLONE
+// TAILS — thread_spawn/thread_join through the real clone(2) +
+// the kernel's CLONE_CHILD_CLEARTID futex on BOTH ELF roads:
+// the child mmap's stack, the inline trampoline (the closure
+// called with its env, the two k.release calls, the thread-local
+// exit), the parent's join re-loading the tid word until the
+// kernel's exit write lands. Deterministic by construction —
+// the JOIN FENCES every read (the rc law's own discipline: the
+// child alone touches the Atomic before the join, the parent's
+// reads ride after it); no shared-struct concurrent touch, no
+// cross-thread rc words. The fetch_add rides cut 6b's lock
+// forms on amd64 and cut 1's LSE lane on arm64.
+// concurrent: true (the runner's seat — the wasm road's twin)
+// expect: the native FFI lane
+fn main() -> i32 {
+  let counter = Atomic.new(0);
+  let t = thread_spawn(fn() {
+    let mut i: i32 = 0;
+    while i < 100 {
+      let _ = counter.fetch_add(1);
+      i = i + 1;
+    }
+  });
+  thread_join(t);
+  if counter.load() != 100 {
+    printf("BAD {}\n", counter.load());
+    return 1;
+  }
+  // the second spawn/join pair: the table's next slot, the
+  // stack munmap'd whole by the first join
+  let u = thread_spawn(fn() {
+    let _ = counter.fetch_add(5);
+  });
+  thread_join(u);
+  if counter.load() != 105 {
+    printf("BAD2 {}\n", counter.load());
+    return 2;
+  }
+  printf("e2 threads linux ok\n");
+  return 0;
+}

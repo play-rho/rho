@@ -60,6 +60,7 @@ use mn.mn_cbnz;
 use mn.mn_lsr_x_imm;
 use mn.mn_lsl_x_imm;
 use mn.mn_madd;
+use mn.mn_blr;
 use mn.mn_orr_x;
 use mn.mn_movn_x;
 use mn.mn_strb_imm;
@@ -1262,5 +1263,171 @@ pub fn emit_futex_wake_arm64(mut a: Asm) {
   mn_movz(mut a, 1, 129);
   mn_movz(mut a, 8, 98);
   mn_svc(mut a, 0);
+  mn_ret64(mut a);
+}
+
+// E2's linux window, cut 7 — THE LINUX CLONE TAILS (the amd64
+// twin's rows, the AAPCS shapes). k.thread_spawn — (x0 = the
+// pair box) -> i32: mmap a 1MiB stack, claim the slot (LDADDAL
+// on the bss claim word — the mac seat's own word, 4176085291
+// pinned), table it, pair at [top-16], clone(220) with THE
+// THREAD FLAG SET (0x350F00: VM|FS|FILES|SIGHAND|THREAD|SYSVSEM
+// |CHILD_SETTID|CHILD_CLEARTID) — the child_tid seat IS the
+// stack's first word (the kernel clears + futex-wakes it at
+// exit). THE CHILD (x0==0): every register inherited (CLONE_VM
+// shares the address space — x27's window included, no base
+// re-establish), the pair from [sp], the closure called with
+// its env (x0=env, blr x2), the trampoline's two k.release
+// calls (the +1 MOVE LAW's consumers), then exit(93) — never
+// the group exit. THE PARENT answers the slot (the small-i32
+// handle, the wasm road's tid shape). The 65th claim exits 101
+// (the panic code, the message-less ELF form this cut); a
+// failed clone munmaps; a failed mmap answers -1
+pub fn emit_thread_spawn_arm64(mut a: Asm) {
+  // stp x29,x30,[sp,#-16]!; stp x19,x20,[sp,#-16]!
+  mn_str_x30_pre(mut a);
+  a.emit32le(2847888371 as u32);
+  // x20 = the pair box (x0)
+  mn_mov_x(mut a, 20, 0);
+  // mmap(0, 1MiB, RW, PRIVATE|ANON, -1, 0)
+  mn_mov_x(mut a, 0, 31);
+  // x1 = 1MiB: movz 1 then lsl 20 (THE MOVABS TRAP: mn_movabs
+  // is the amd64 helper — the arm64 stream wants the shift idiom)
+  mn_movz(mut a, 1, 1);
+  mn_lsl_x_imm(mut a, 1, 1, 20);
+  mn_movz(mut a, 2, 3);
+  mn_movz(mut a, 3, 34);
+  mn_movn_x(mut a, 4, 0);
+  mn_mov_x(mut a, 5, 31);
+  mn_movz(mut a, 8, 222);
+  mn_svc(mut a, 0);
+  // the sign lane: a negative errno rides home
+  mn_lsr_x_imm(mut a, 9, 0, 63);
+  mn_cbnz(mut a, 9, "thr_sp_fail");
+  // x19 = the stack base; THE SENTINEL LAW (the flight's
+  // root): the parent writes 1 to the stack's first word
+  // BEFORE clone — the kernel's SETTID lands the real tid at
+  // the child's start, but until then the word reads 0 and a
+  // join that trusts zero-as-dead returns early, munmaps the
+  // LIVE child's stack, and the child's late death group-kills
+  // the parent (the whole rc-139-after-the-prints timeline);
+  // with the sentinel the join's wait-enter compare matches a
+  // nonzero word and the exit's CLEARTID write-0 + wake breaks
+  // it — no missed wake (the futex VALUE is the freshly-read
+  // word; the wake is keyed by ADDRESS)
+  mn_mov_x(mut a, 19, 0);
+  mn_movz(mut a, 10, 1);
+  mn_str_w_imm(mut a, 10, 19, 0);
+  // the claim: x9 = &claim (0x611280); ldaddal x10(1), x11, [x9]
+  mn_movz(mut a, 9, 4736);
+  mn_movk16(mut a, 9, 97);
+  mn_movz(mut a, 10, 1);
+  a.emit32le(4176085291 as u32);
+  mn_movz(mut a, 12, 64);
+  mn_cmp_reg(mut a, 11, 12);
+  mn_bcond(mut a, "thr_sp_full", 2);
+  // table[x11] = x19 (TABLE = 0x611080)
+  mn_movz(mut a, 9, 4224);
+  mn_movk16(mut a, 9, 97);
+  mn_lsl_x_imm(mut a, 12, 11, 3);
+  mn_add_rr(mut a, 9, 9, 12);
+  mn_str_x_imm(mut a, 19, 9, 0);
+  // the pair at [top-16]: x1 = x19 + 0xFFFF0 (movz+movk);
+  // [x1] = x20
+  mn_movz(mut a, 12, 65520);
+  mn_movk16(mut a, 12, 15);
+  mn_add_rr(mut a, 1, 19, 12);
+  mn_str_x_imm(mut a, 20, 1, 0);
+  // clone(flags, child_sp, NULL, tls=0, child_tid=x19)
+  mn_movz(mut a, 0, 3840);
+  mn_movk16(mut a, 0, 53);
+  mn_mov_x(mut a, 2, 31);
+  mn_mov_x(mut a, 3, 31);
+  mn_mov_x(mut a, 4, 19);
+  mn_movz(mut a, 8, 220);
+  mn_svc(mut a, 0);
+  mn_cbz(mut a, 0, "thr_sp_child");
+  mn_lsr_x_imm(mut a, 9, 0, 63);
+  mn_cbnz(mut a, 9, "thr_sp_fail2");
+  // the parent: x0 = the slot
+  mn_mov_x(mut a, 0, 11);
+  a.emit32le(2831242227 as u32);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+  a.label("thr_sp_child");
+  // the pair from [sp]; env; fnaddr; call
+  mn_ldr_x_imm(mut a, 0, 31, 0);
+  mn_ldr_x_imm(mut a, 1, 0, 24);
+  mn_ldr_x_imm(mut a, 2, 0, 16);
+  mn_mov_x(mut a, 0, 1);
+  mn_blr(mut a, 2);
+  // the trampoline's two releases (the env's +1, the box's)
+  mn_ldr_x_imm(mut a, 0, 31, 0);
+  mn_ldr_x_imm(mut a, 0, 0, 24);
+  mn_bl(mut a, "fn_k.release");
+  mn_ldr_x_imm(mut a, 0, 31, 0);
+  mn_bl(mut a, "fn_k.release");
+  // exit(0) — the thread-local exit
+  mn_movz(mut a, 0, 0);
+  mn_movz(mut a, 8, 93);
+  mn_svc(mut a, 0);
+  a.label("thr_sp_fail2");
+  mn_mov_x(mut a, 0, 19);
+  mn_movz(mut a, 1, 1);
+  mn_lsl_x_imm(mut a, 1, 1, 20);
+  mn_movz(mut a, 8, 215);
+  mn_svc(mut a, 0);
+  a.label("thr_sp_fail");
+  mn_movn_x(mut a, 0, 0);
+  a.emit32le(2831242227 as u32);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+  a.label("thr_sp_full");
+  mn_movz(mut a, 0, 101);
+  mn_movz(mut a, 8, 93);
+  mn_svc(mut a, 0);
+}
+// E2's linux window, cut 7 — k.thread_join — (x0 = the i32
+// slot handle) -> i32: the handle masks to 63 (the mac seat's
+// own and-word), the STACK BASE loads from the table, and the
+// join IS THE FUTEX (the child's first word — the kernel's
+// CLEARTID seat): re-load the tid word, FUTEX_WAIT_PRIVATE on
+// the CURRENT value, re-loop until the word reads 0 (a
+// spurious wake re-reads — the value owns the truth), then
+// munmap the stack whole and answer 0
+pub fn emit_thread_join_arm64(mut a: Asm) {
+  mn_str_x30_pre(mut a);
+  a.emit32le(2847888371 as u32);
+  // and x0, x0, #63 (the mac join's own word); lsl #3
+  a.emit32le(2453672960 as u32);
+  mn_lsl_x_imm(mut a, 0, 0, 3);
+  mn_movz(mut a, 9, 4224);
+  mn_movk16(mut a, 9, 97);
+  mn_add_rr(mut a, 0, 9, 0);
+  mn_ldr_x_imm(mut a, 19, 0, 0);
+  a.label("thr_jn_retry");
+  mn_ldr_w(mut a, 10, 19);
+  mn_cbz(mut a, 10, "thr_jn_done");
+  mn_mov_x(mut a, 0, 19);
+  // THE CLEARTID-BUCKET LAW (the flight's root, 3/3-green
+  // pinned): the kernel's CLONE_CHILD_CLEARTID exit wake does
+  // NOT ride the private bucket — a FUTEX_WAIT_PRIVATE (128)
+  // parks where that wake never lands and the join hangs whole;
+  // the plain FUTEX_WAIT (0) shares the kernel's bucket and the
+  // exit wake breaks it
+  mn_movz(mut a, 1, 0);
+  mn_mov_x(mut a, 2, 10);
+  mn_movz(mut a, 8, 98);
+  mn_svc(mut a, 0);
+  mn_b(mut a, "thr_jn_retry");
+  a.label("thr_jn_done");
+  mn_mov_x(mut a, 0, 19);
+  mn_movz(mut a, 1, 1);
+  mn_lsl_x_imm(mut a, 1, 1, 20);
+  mn_movz(mut a, 8, 215);
+  mn_svc(mut a, 0);
+  mn_movz(mut a, 0, 0);
+  a.emit32le(2831242227 as u32);
+  mn_ldr_x30_post(mut a);
   mn_ret64(mut a);
 }

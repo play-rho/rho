@@ -1087,73 +1087,9 @@ hold.
       std.sync wrappers can use the seat NOW, keeping the
       bounded-spin shape the join itself learned).]
       [STD.SYNC CUT 1 + THE JOIN POLARITY FIX (session 158's
-      second wind, 2026-11-13): std/sync/lib.rho lands the API
-      table — Mutex.new/with, RwLock.new/read/write,
-      Channel.new/send/recv/close — spin-cas backed, the
-      scoped-closure law whole (the guard's value flows into the
-      fn; a NAMED fn's mut param mutates through the handle —
-      the type erases the mut, the call applies it, the call
-      site marks it; closure literals read). THE FLIGHT'S
-      HEADLINE FIND — **THREAD_JOIN NEVER WAITED**: the join
-      loop's branch ran i64.eqz + br_if-exit — it exited when
-      the done bit was CLEAR, so join returned IMMEDIATELY for
-      unfinished children (a no-op join; every earlier spawn
-      fixture passed by racing — the children usually finished
-      before the parent's prints; the parked-main shapes masked
-      it completely). Root-caused by a slow-child timing probe
-      (join returned flag=0 in 9ms); fixed by branching on the
-      bit itself (wrap to i32); all three wasmtime legs green
-      again with REAL joins. The "child-death window"
-      registration above is RETIRED — children never died; the
-      join never waited. GAP (a) HEALED THE SAME NIGHT — THE BLOCK-TAIL SCAN LAW: the
-      fnref pre-scan's miss had NOTHING to do with helpers or
-      spawns — a no-return fn body's block TAIL is
-      statement-shaped (the while loop as the tail expression),
-      and scan_expr's silent default dropped it whole: every fn
-      ref and closure under that tail was never collected. The
-      default now routes the statement kinds through the
-      statement walker (guarded by an explicit kind list — the
-      two walkers' defaults route to each other, so the list is
-      the loop breaker). GAP (b) CLOSED (2026-11-14, riding the
-      spawn-state law's flight): the nested-closure mint's
-      "indirect call type mismatch" — the registered shape (a
-      closure passed into a call inside a spawned closure) runs
-      whole now, both roads; the trap family's root was the
-      per-child segment replay, not the mint (the +1 audit
-      walked every lane of the chain and they balance). Pinned
-      as tests/threads/nested_closure_test.rho (the capturing
-      inner closure through a plain fn call in the child, the
-      post-join read seeing the child's effect; r 1 / n 7 both
-      roads). REGISTERED BEHIND
-      THE CONTENTION ROW — THE UNALIGNED-ATOMIC TRAP: any atomic
-      op through the spawn capture chain (worker closure ->
-      helper -> m.with -> the guarded value's atomic field)
-      traps "unaligned atomic" on this engine — minimized to
-      af3/af4 (spawn + helper + one guarded atomic fetch_add;
-      the non-spawned twin is green; pre-existing — verified by
-      stash A/B against the fnref scan fix). THE WAT EVIDENCE
-      names the family: in the two-closure module the SPAWNED
-      worker's fn (f105) carries ANOTHER closure's body — a fmt
-      builder prologue where `body(m)` should be — and its
-      `local.get 1` then reads an unsupplied param, retains
-      garbage, and traps the atomic at an unaligned address.
-      REFINED ONE PROBE FURTHER: the spawn's
-      [fnidx, box] is CORRECT (18 = the worker; the child runs
-      the right body; the worker's chain compiles whole) — the
-      trap is the MAIN'S POST-JOIN guarded read tripping over a
-      DEAD cell: without the post-join read the same program
-      prints "joined" clean, so the worker's run over-releases
-      the guarded object. The over-release rides the
-      CAPTURE-READ-TO-ARG lane itself (the af4 probe takes a
-      NON-mut param + an inner rebind and still traps — the
-      mut-marker is not required): the capture read's +1, the
-      arg lane's own +1, and the frame/statement tails' releases
-      do not balance somewhere in the chain capture-read ->
-      plain arg -> rebind -> the guard's field read. One
-      emit-lane cycle: a +1 audit of that chain, lane by lane. (The earlier "identities
-      cross" reading is corrected by this probe — the fmt
-      builder body WAS the printf-c, correctly indexed; the
-      garbage was the dead value, not the wrong fn.)
+      own wind) — the full record moved verbatim to
+      [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md)
+      at the 2026-11-20 soft-cap cut.]
       [STD.SYNC'S FUTEX BACKING LANDED (session 159, 2026-11-14)
       — the design's own follow-on (the bounded cas spin parking on
       the futex seat, the per-slot-sequence ring) — the full record
@@ -1259,6 +1195,64 @@ hold.
       e2linux.sh — the parent's second file-size extraction
       of the session). Witnesses: the docker E2Es, battery
       band 6, the canary byte-identical.]
+      [E2's LINUX WINDOW, CUT 7 LANDED (2026-11-19, session
+      173's fourth wind) — THE CLONE TAILS: thread_spawn/
+      thread_join seat on BOTH ELF roads through the raw
+      clone(2) (56/220) — the raw seat (no libc on these
+      roads): the spawn mmap's a 1MiB private-anon stack,
+      claims a bss-table slot (LOCK XADD / LDADDAL — the old
+      value IS the slot, the 65th claim the defined bound,
+      exit 101 the message-less ELF panic form), parks the
+      stack base in the table, writes the PAIR BOX at
+      [top-16], and clones with THE THREAD FLAG SET (0x350F00:
+      VM|FS|FILES|SIGHAND|THREAD|SYSVSEM|CHILD_SETTID|CHILD_
+      CLEARTID). THE INLINE TRAMPOLINE: the child path rides
+      INSIDE the leaf (no k.thread_entry fn on these roads —
+      the entry stub stays the mac pthread seat alone): the
+      pair from [rsp], the closure called with its env, the
+      trampoline's two k.release calls (the +1 MOVE LAW's
+      consumers), then the THREAD-LOCAL exit (60/93 — never
+      exit_group). THE JOIN IS THE FUTEX: the child's first
+      word is the tid the kernel clears + wakes at exit;
+      the leaf re-reads and waits until zero, then munmaps
+      the stack whole. FOUR LAWS the flight ladder pinned
+      (the empty-closure step green, the capturing step red
+      — the probe ladder's own shape): THE RAW-ORDER LAW
+      (the x86-64 KERNEL reads child_tid on the FOURTH seat
+      (r10) and tls on the fifth — the OPPOSITE of the glibc
+      wrapper's parameter order; the first draft seated
+      ctid on r8, no CLEARTID ever armed, and the join's
+      zero-as-dead read munmapped the LIVE child's stack —
+      the group-kill 139 after the prints, the whole
+      timeline); THE SENTINEL LAW (the parent writes 1 to
+      the stack's first word BEFORE clone — the kernel's
+      SETTID lands the real tid at the child's start, but
+      until then the word reads 0 and a join that trusts
+      zero-as-dead returns early; with the sentinel the
+      wait-enter compare matches a nonzero word and the
+      exit's write-0+wake breaks it — no missed wake, the
+      VALUE the freshly-read word); THE CLEARTID-BUCKET LAW
+      (3/3-green pinned, the deepest of the four): the
+      kernel's exit wake does NOT ride the private bucket —
+      a FUTEX_WAIT_PRIVATE (128) parks where that wake never
+      lands and the join hangs whole; the plain FUTEX_WAIT
+      (0) shares the kernel's bucket; THE MOVABS TRAP
+      (mn_movabs is the amd64 helper — the arm64 stream
+      wants the movz/lsl idiom; the first draft trapped
+      "unreachable" at spawn+0x10) and THE REX-less TRAP
+      (mn_mov_r32_imm carries no REX — r10/r8/r12 seats hand-
+      emit). E2E: native138 — the join-fenced counter (100
+      child fetch_adds read back exactly, the second spawn's
+      next slot +5), deterministic by the JOIN FENCE (the rc
+      law's discipline: the child alone touches the Atomic
+      before the join); the minimal ladder (empty closure,
+      one fetch_add, child printf) green both roads. The
+      drivers' pthread push split (spawn/join both roads,
+      the entry stub mac alone); both isels' sync refusal
+      narrowed to the entry stub's own name. Witnesses:
+      the docker E2Es both roads, battery band 6 (the cut-7
+      row: both ELF roads + mac green, the threads-target
+      refusal pinned), the canary byte-identical.]
       WITNESSES: sync_mutex_test green through build + validate
       + wasmtime BOTH roads at the sequential-double-helper
       shape (300 guarded atomic increments, the named-fn mut
