@@ -1405,6 +1405,11 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
 }
 // ---- slice H1b: the counted-block kernel ------------------------------------
 test "rt H2a: the counted-block kernel pins (both ISAs, the walker table hop byte-verified)" {
+  // E2's linux window cut 9 (2026-11-20), the length re-pin:
+  // THE ATOMIC BUMP grew nalloc — amd64 +20 (the cmpxchg seed
+  // + the lock xadd, 52 -> 72), arm64 +8 (13 -> 15 words: the
+  // CASAL seed + the LDADDAL); the whole-gate run's own catch
+  // (the per-cut witnesses covered the fixtures' rows alone)
   // the WASM-SHAPE header law (H2a's revision — the layout
   // offsets bake LHDR=16 into every struct field, so the native
   // block mirrors it exactly): [rc:i32@0][wrc:i32@4][walker
@@ -1419,7 +1424,7 @@ test "rt H2a: the counted-block kernel pins (both ISAs, the walker table hop byt
       panic("k-amd64: " + e);
     },
     Result.Ok(b) => {
-      if len(b) != 309 {
+      if len(b) != 329 {
         panic("amd64 blob len=" + format("{}", len(b) as i64));
       }
       // k.alloc: lea rdi,[rdi+23] + and rdi,-8 (total =
@@ -1466,7 +1471,7 @@ test "rt H2a: the counted-block kernel pins (both ISAs, the walker table hop byt
       panic("k-arm64: " + e);
     },
     Result.Ok(b) => {
-      if len(b) != 304 {
+      if len(b) != 316 {
         panic("arm64 blob len=" + format("{}", len(b) as i64));
       }
       // k.alloc: ADD X0,X0,#23 + BIC through x10, the size@12

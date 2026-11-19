@@ -400,84 +400,88 @@ test "native 9b: the runtime lib's first cut (memcpy/memset/abort, both ISAs)" {
   }
 }
 test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
-  // nalloc amd64: movabs rax,BSS_BASE; mov rcx,[rax]; test/jne
-  // the lazy init (rcx=8, past the next-free cell itself); then
-  // THE EPSILON the review caught — add rdi,7 before the mask:
-  // the draft's (offset+size)&-8 rounds DOWN, so an unaligned
-  // size walked next-free BACKWARD onto the block it just
-  // returned (size=4: two calls give the same address); the
-  // arm64 twin carried the +7 all along
+  // nalloc amd64, E2's linux window cut 9's shape (2026-11-20,
+  // re-pinned): THE ATOMIC BUMP — the one shared state (the
+  // bump cell) advances by a single LOCK XADD (the OLD offset
+  // yields as the block, rdi in/old out), the lazy seed rides
+  // a LOCK CMPXCHG (expected 0 -> gseed) with the CMOVNE
+  // unification; THE REGISTER-CONTRACT LAW holds (rax/rcx/rdx
+  // + its own rdi alone — the callers park state in the other
+  // scratch seats across the call)
   match rt_fn_bytes_amd64("nalloc") {
     Result.Err(e) => {
       panic("rt9c-alloc-amd64: " + e);
     },
     Result.Ok(b) => {
-      assert(len(b) == 52);
-      // movabs rax, 0x608080 (LE: 80 80 60 then five zeros —
-      // defect 3's child flight moved the cell past the DOUBLED
-      // table + state blocks at +32768..32896; it was 0x604080,
-      // before that 0x600020)
-      assert(b[0] == 72 && b[1] == 184);
+      assert(len(b) == 72);
+      // movabs rdx, 0x608080 (the cell — defect 3's seat)
+      assert(b[0] == 72 && b[1] == 186);
       assert(b[2] == 128 && b[3] == 128 && b[4] == 96);
       assert(b[5] == 0 && b[6] == 0 && b[7] == 0);
       assert(b[8] == 0 && b[9] == 0);
-      // mov rcx,[rax]; test rcx,rcx
-      assert(b[10] == 72 && b[11] == 139 && b[12] == 8);
+      // mov rcx,[rdx]; test rcx,rcx; jne have
+      assert(b[10] == 72 && b[11] == 139 && b[12] == 10);
       assert(b[13] == 72 && b[14] == 133 && b[15] == 201);
-      // jne rel32 — the fixup patches to +7 (over the lazy-init mov)
-      assert(b[16] == 15 && b[17] == 133);
-      assert(b[18] == 7 && b[19] == 0 && b[20] == 0 && b[21] == 0);
-      // mov rcx,0x8088 (the first-free seat — the cell +8,
-      // 32904; was 0x4088, before that 8200)
-      assert(b[22] == 72 && b[23] == 199 && b[24] == 193 && b[25] == 136 && b[26] == 128);
-      // add rdi,7 — THE EPSILON (bytes 29..32; 26..28 the imm32 tail)
-      assert(b[29] == 72 && b[30] == 131 && b[31] == 199 && b[32] == 7);
-      // lea rdx,[rcx+rdi]; and rdx,-8 (the align-UP)
-      assert(b[33] == 72 && b[34] == 141 && b[35] == 20 && b[36] == 15);
-      assert(b[37] == 72 && b[38] == 129 && b[39] == 226 && b[40] == 248);
-      // mov [rax],rdx (the new next-free); lea rax,[rax+rcx]
-      // (SIB index=rax base=rcx = 0x01); ret
-      assert(b[44] == 72 && b[45] == 137 && b[46] == 16);
-      assert(b[47] == 72 && b[48] == 141 && b[49] == 4 && b[50] == 1);
-      assert(b[51] == 195);
+      assert(b[16] == 15 && b[17] == 133 && b[18] == 20);
+      // xor eax,eax (the expected); mov rcx, 0x84C8 (gseed)
+      assert(b[22] == 49 && b[23] == 192);
+      assert(b[24] == 72 && b[25] == 199 && b[26] == 193);
+      // the gseed rides the BATTERY road's 32904 (0x8088 — the
+      // par road's seat differs; the pin follows this road's)
+      assert(b[27] == 136 && b[28] == 128 && b[29] == 0 && b[30] == 0);
+      // lock cmpxchg [rdx], rcx (F0 48 0F B1 0A)
+      assert(b[31] == 240 && b[32] == 72 && b[33] == 15 && b[34] == 177 && b[35] == 10);
+      // test rax,rax; cmovne rcx,rax (0F 45 C8)
+      assert(b[36] == 72 && b[37] == 133 && b[38] == 192);
+      assert(b[39] == 15 && b[40] == 69 && b[41] == 200);
+      // add rdi,7 — THE EPSILON (the align-up law whole)
+      assert(b[42] == 72 && b[43] == 131 && b[44] == 199 && b[45] == 7);
+      // and rdi,-8 (the align-UP)
+      assert(b[46] == 72 && b[47] == 129 && b[48] == 231 && b[49] == 248);
+      // lock xadd [rdx], rdi (F0 48 0F C1 3A — THE XADD LAW's
+      // modrm: reg rdi=111 bits[5:3], rm rdx=010 → 0x3A)
+      assert(b[53] == 240 && b[54] == 72 && b[55] == 15 && b[56] == 193 && b[57] == 58);
+      // movabs rax, 0x608080; add rax,rdi; ret
+      assert(b[58] == 72 && b[59] == 184);
+      assert(b[60] == 128 && b[61] == 128 && b[62] == 96);
+      assert(b[68] == 72 && b[69] == 1 && b[70] == 248);
+      assert(b[71] == 195);
     },
   }
-  // nalloc arm64: x9 = the bss cell, x10 the offset, the +7/BIC
-  // align-up, x11 the new next-free, x0 the returned block
+  // nalloc arm64, cut 9's shape (re-pinned): the CASAL seed
+  // (the mac lock's own word, regs x15/x14/[x9]) + the
+  // LDADDAL bump (x1 in, the OLD offset out in x2); 15 words
   match rt_fn_bytes_arm64("nalloc") {
     Result.Err(e) => {
       panic("rt9c-alloc-arm64: " + e);
     },
     Result.Ok(b) => {
-      assert(len(b) == 48);
-      // movz x9,#0x8080 (the cell at +32896 — defect 3's doubled
-      // bands; was a bare #0 with the cell in the movk half)
+      assert(len(b) == 60);
+      // movz x9,#0x8080 (the cell — defect 3's seat)
       assert(wd(b, 0) == 3532656649);
-      // movk x9,#0x60,lsl#16 -> 0x600000
+      // movk x9,#0x60,lsl16
       assert(wd(b, 4) == 4070575113);
-      // ldr x10,[x9]
+      // ldr x10,[x9]; cbnz x10,have
       assert(wd(b, 8) == 4181721386);
-      // CBNZ x10,+2 — 0xB5 base (0xB4 is CBZ, the INVERTED
-      // test) with Rt RAW at bits 4:0 (the draft's rt<<5 smeared
-      // the register into imm19 and the word read CBZ x0):
-      // 0xB5000000 | 2<<5 | 10
-      assert(wd(b, 12) == 3036676170);
-      // movz x10,#0x8088 (the gseed seat, 32904; was 8)
-      assert(wd(b, 16) == 3532656906);
-      // add x11,x10,x0
-      assert(wd(b, 20) == 2332033355);
-      // add x11,x11,#7 (the epsilon twin)
-      assert(wd(b, 24) == 2432703851);
-      // movz x12,#7
-      assert(wd(b, 28) == 3531604204);
-      // bic x11,x11,x12
-      assert(wd(b, 32) == 2318139755);
-      // str x11,[x9]
-      assert(wd(b, 36) == 4177527083);
-      // add x0,x9,x10 (rm=10<<16)
-      assert(wd(b, 40) == 2332688672);
-      // ret
-      assert(wd(b, 44) == 3596551104);
+      assert(wd(b, 12) == 3036676298);
+      // movz x14,#gseed(0x84C8); movz x15,#0
+      // movz x14,#0x8088 (the battery road's gseed)
+      assert(wd(b, 16) == 3532656910);
+      assert(wd(b, 20) == 3531603983);
+      // CASAL x15,x14,[x9] (0xC8EFFD2E — the mac lock's word)
+      assert(wd(b, 24) == 3371171118);
+      // cbnz x15,have; mov x10,x14
+      assert(wd(b, 28) == 3036676175);
+      assert(wd(b, 32) == 2853045226);
+      // add x1,x0,#7 (the epsilon twin); movz x12,#7; bic
+      assert(wd(b, 36) == 2432703489);
+      assert(wd(b, 40) == 3531604204);
+      assert(wd(b, 44) == 2318139425);
+      // LDADDAL x1,x2,[x9] (0xF8E10122 — Rs=1, Rt=2, Rn=9)
+      assert(wd(b, 48) == 4175495458);
+      // add x0,x9,x2; ret
+      assert(wd(b, 52) == 2332164384);
+      assert(wd(b, 56) == 3596551104);
     },
   }
   // the RW bss segment law: e_phnum 2, e_entry moved to +176,
