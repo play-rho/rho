@@ -851,6 +851,12 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 // interception names them; both linux roads alone)
                 let mut wants_clock = false;
                 let mut wants_rand = false;
+                // E1's linux seats, cut 2: the stat family (the
+                // fd pair + the path row — the lower's
+                // interception names them; both linux roads alone)
+                let mut wants_fdstat = false;
+                let mut wants_fdsize = false;
+                let mut wants_pstat = false;
                 // R3: str_from_bytes' counted copy (the io suite
                 // reaches it through read_file's to_string)
                 let mut wants_scopy = false;
@@ -920,6 +926,15 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                           }
                           if tn2 == "k.rand_get" {
                             wants_rand = true;
+                          }
+                          if tn2 == "k.fd_stat" {
+                            wants_fdstat = true;
+                          }
+                          if tn2 == "k.fd_size" {
+                            wants_fdsize = true;
+                          }
+                          if tn2 == "k.path_stat" {
+                            wants_pstat = true;
                           }
                           if tn2 == "k.slice_copy" {
                             wants_scopy = true;
@@ -1112,6 +1127,17 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 }
                 if wants_rand {
                   rt.push("k.rand_get");
+                }
+                // E1's linux seats, cut 2: the stat family's
+                // leaves (the conditional-link law)
+                if wants_fdstat {
+                  rt.push("k.fd_stat");
+                }
+                if wants_fdsize {
+                  rt.push("k.fd_size");
+                }
+                if wants_pstat {
+                  rt.push("k.path_stat");
                 }
                 if wants_nflt {
                   // F3: the float text family — the sprint cores

@@ -10,9 +10,14 @@
 // environ are called and consumed but never printed (their
 // host-dependent shapes are native113/114's own pins); rand and
 // time ride their PURE paths (seeded stream, from_unix), the
-// os-adjacent seats (seed_from_os, now) stay in the refusal
-// table with wasi.fd_stat and fs.exists — native91r.rho, the
-// old pin's own shape, the E1 remainder's named-refusal witness.
+// os-adjacent seats ride their own roads: seed_from_os + now
+// (E1 cut 1) and wasi.fd_stat·fd_size + the fs metadata family
+// (E1 cut 2) answer through the real syscalls on BOTH LINUX
+// ROADS (native132/133, the docker E2E legs) while the mac road
+// refuses the classes by name (the raw-svc wall); the refusal
+// remnant — fs rename/remove/seek/tell, wasi.poll_read,
+// read_dir — stays native91r.rho, the old pin's own shape, the
+// E1 remainder's named-refusal witness.
 use std.process;
 use std.rand;
 use std.time;

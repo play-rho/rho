@@ -72,6 +72,38 @@ split's conservation law, 36 rows before and after. The same
 commit heals the v7 header's own typo (its first line named
 "battery_native_v6" — band 7's title now names its own file).
 
+The session's SECOND WIND — E1's LINUX SEATS, CUT 2, THE STAT
+FAMILY: wasi.fd_stat·fd_size and the fs metadata family whole
+(metadata/exists/is_dir/is_file/size — one path row, five
+seats) answer through the real fstat/newfstatat syscalls on
+both linux roads. The interception extends cut 1's (the three
+stat externs rewrite at the native lower; the path leaf
+ignores the fd/flags/len lanes — std's len+1 zero tail is the
+C-string law). THE STACK SCRATCH LAW: the raw struct stat is
+128/144 bytes while std's cells are 32/72 — the leaf owns a
+sub-sp,#128 frame, the caller's cell never sees a raw word;
+sub rsp rides the IMM32 form (the imm8 helper is SIGNED, 128
+wraps to -128 and ADDS — the probe round found it before it
+flew). THE MAPPING: the S_IFMT nibble becomes the preview1
+filetype into the WASI cells; the rc law — raw 0/-errno IS
+the convention, amd64 parks it in r8d across the map. The ABI
+facts kernel-UAPI-pinned (the asm-generic + x86 stat headers,
+both syscall tables), every leaf encoding host-assembler-
+pinned (two probe rounds). E2E: native133 under docker, BOTH
+ELF ROADS GREEN ON THE FIRST FLIGHT (chardev kind, the errno
+refusal, /dev/null's size 0, the path rows); the mac road
+refuses the class by name. THE REACH MAP: the six seats leave
+the linux refusal table; native91r re-seated on the path_write
+class (fs.rename/fs.remove) with the message pin verbatim; the
+E1 remainder: poll_read, rename/remove/seek/tell, read_dir —
+and every mac seat (the raw-svc root). TWO REPAYMENTS riding
+the cut: cut 1's INC_VTAG re-key miss (the tag had drifted;
+re-keyed to 13984575520779292890, the tool's own law) and the
+battery row's retitle. Witnesses: the E1 row 1/1 + the 9c-3
+pair 2/2, v6 36/36 whole, the canary BYTE-IDENTICAL, the fmt
+fixpoint over the thirteen touched files, the smoke's new stat
+legs (both roads + the </dev/null stdin law).
+
 ### Session 171 (2026-11-18/19): D2d cuts 1–2 — THE PANIC BOUNDARY + THE BOUNDED RESOLVER; E1's linux seats, cut 1 — THE CLOCK + THE OS SEED
 
 The session flew three cuts and two fmt catches; its closing commits

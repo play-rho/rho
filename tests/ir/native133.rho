@@ -1,0 +1,80 @@
+// native133.rho — E1's linux seats' E2E witness, cut 2 (THE STAT
+// FAMILY): wasi.fd_stat/wasi.fd_size and the fs path family
+// (metadata/exists/is_dir/is_file/size — one leaf, five seats)
+// answer through the real fstat/newfstatat syscalls on both
+// linux roads. The rows are the whole assertion: stdin under the
+// smoke's </dev/null is a chardev (kind 2), a bad fd refuses
+// (the errno law — rc rides through untouched), /dev/null's size
+// answers 0, / is a dir, /etc/hostname is a reg with bytes, the
+// missing path answers false. No cross-runtime pin (the
+// interpreter's shims stay deterministic by their own law; the
+// mac road refuses the class by name, the raw-svc wall).
+// expect: the native linux FFI lane
+use std.wasi;
+use std.fs;
+fn main() -> i32 {
+  // stdin: /dev/null under the smoke's redirect — a chardev
+  match wasi.fd_stat(0) {
+    Result.Ok(st) => {
+      if st.kind() != 2 {
+        return 1;
+      }
+    },
+    Result.Err(e) => {
+      return 2;
+    },
+  }
+  // a bad fd refuses through the errno law (rc != 0 -> Err)
+  match wasi.fd_stat(99) {
+    Result.Ok(st2) => {
+      return 3;
+    },
+    Result.Err(e2) => {},
+  }
+  // /dev/null's size answers 0 whole
+  match wasi.fd_size(0) {
+    Result.Ok(sz) => {
+      if sz != 0 {
+        return 4;
+      }
+    },
+    Result.Err(e3) => {
+      return 5;
+    },
+  }
+  // fd_size's own bad-fd row (the leaf's errno law named at its
+  // own seat — the fd pair shares the syscall, not the pin)
+  match wasi.fd_size(98) {
+    Result.Ok(sz2) => {
+      return 12;
+    },
+    Result.Err(e5) => {},
+  }
+  // the path family (one leaf, five seats): / is a dir, the
+  // hostname file is a reg with bytes, the missing path answers
+  // false, the present one true
+  if !fs.is_dir("/") {
+    return 6;
+  }
+  if !fs.is_file("/etc/hostname") {
+    return 7;
+  }
+  match fs.size("/etc/hostname") {
+    Result.Ok(n) => {
+      if n <= 0 {
+        return 8;
+      }
+    },
+    Result.Err(e4) => {
+      return 9;
+    },
+  }
+  if fs.exists("/no/such/path") {
+    return 10;
+  }
+  if !fs.exists("/etc/hostname") {
+    return 11;
+  }
+  printf("e1 stat ok\n");
+  return 0;
+}

@@ -930,3 +930,92 @@ pub fn emit_rand_get_arm64(mut a: Asm) {
   a.label("krg_ok_a");
   mn_ret64(mut a);
 }
+// E1's linux seats, cut 2 — THE STAT FAMILY. k.fd_stat(x0=fd,
+// x1=the WASI fdstat cell): fstat(80) into a 128-byte stack
+// scratch (the raw asm-generic struct stat is 128 bytes while
+// std's cell is 32 — the raw write would walk off it), then the
+// mapped filetype byte lands [x1's park] (S_IFMT>>12: 8->reg 4,
+// 4->dir 3, 2->chr 2, else 0 unknown — the preview1 filetype
+// law; every offset and the numbers are kernel-UAPI-pinned:
+// st_mode@16, fstat 80, the arm64 word encodings
+// assembler-pinned). rc rides x0 untouched — raw 0/-errno IS
+// the errno convention the anchor tests
+pub fn emit_fd_stat_arm64(mut a: Asm) {
+  mn_mov_x(mut a, 3, 1);
+  mn_sub_imm(mut a, 31, 31, 128);
+  mn_add_imm(mut a, 1, 31, 0);
+  mn_movz(mut a, 8, 80);
+  mn_svc(mut a, 0);
+  mn_ldr_w_imm(mut a, 4, 31, 16);
+  mn_lsr_x_imm(mut a, 4, 4, 12);
+  mn_movz(mut a, 5, 0);
+  mn_subs_imm(mut a, 31, 4, 8);
+  mn_bcond(mut a, "kfs_r", 1);
+  mn_movz(mut a, 5, 4);
+  a.label("kfs_r");
+  mn_subs_imm(mut a, 31, 4, 4);
+  mn_bcond(mut a, "kfs_d", 1);
+  mn_movz(mut a, 5, 3);
+  a.label("kfs_d");
+  mn_subs_imm(mut a, 31, 4, 2);
+  mn_bcond(mut a, "kfs_c", 1);
+  mn_movz(mut a, 5, 2);
+  a.label("kfs_c");
+  mn_strb_imm(mut a, 5, 3, 0);
+  mn_add_imm(mut a, 31, 31, 128);
+  mn_ret64(mut a);
+}
+// k.fd_size(x0=fd, x1=the filestat cell): the same scratch, the
+// size word @48 straight to the cell's size seat @32 (the WASI
+// filestat layout std reads); rc in x0 rides through untouched
+pub fn emit_fd_size_arm64(mut a: Asm) {
+  mn_mov_x(mut a, 3, 1);
+  mn_sub_imm(mut a, 31, 31, 128);
+  mn_add_imm(mut a, 1, 31, 0);
+  mn_movz(mut a, 8, 80);
+  mn_svc(mut a, 0);
+  mn_ldr_x_imm(mut a, 4, 31, 48);
+  mn_str_x_imm(mut a, 4, 3, 32);
+  mn_add_imm(mut a, 31, 31, 128);
+  mn_ret64(mut a);
+}
+// k.path_stat — the extern's args ride their seats whole (the
+// clock leaf's own law: x0=fd(ignored), x1=flags(ignored),
+// x2=the NUL-terminated path cell (std's len+1 zero tail — the
+// io_open law), x3=len(ignored), x4=the filestat cell):
+// newfstatat(79) with AT_FDCWD (movn x0,#99 = -100) and flags
+// ZERO; the WASI filestat mapping — kind u8 @16 (the S_IFMT
+// nibble), nlink u64 @24 (asm-generic nlink is u32 @20 — the W
+// load zero-extends), size u64 @32 from @48; rc untouched
+pub fn emit_path_stat_arm64(mut a: Asm) {
+  mn_mov_x(mut a, 9, 4);
+  mn_mov_x(mut a, 1, 2);
+  mn_movn_x(mut a, 0, 99);
+  mn_sub_imm(mut a, 31, 31, 128);
+  mn_add_imm(mut a, 2, 31, 0);
+  mn_movz(mut a, 3, 0);
+  mn_movz(mut a, 8, 79);
+  mn_svc(mut a, 0);
+  mn_ldr_w_imm(mut a, 5, 31, 16);
+  mn_lsr_x_imm(mut a, 5, 5, 12);
+  mn_movz(mut a, 6, 0);
+  mn_subs_imm(mut a, 31, 5, 8);
+  mn_bcond(mut a, "kps_r", 1);
+  mn_movz(mut a, 6, 4);
+  a.label("kps_r");
+  mn_subs_imm(mut a, 31, 5, 4);
+  mn_bcond(mut a, "kps_d", 1);
+  mn_movz(mut a, 6, 3);
+  a.label("kps_d");
+  mn_subs_imm(mut a, 31, 5, 2);
+  mn_bcond(mut a, "kps_c", 1);
+  mn_movz(mut a, 6, 2);
+  a.label("kps_c");
+  mn_strb_imm(mut a, 6, 9, 16);
+  mn_ldr_w_imm(mut a, 5, 31, 20);
+  mn_str_x_imm(mut a, 5, 9, 24);
+  mn_ldr_x_imm(mut a, 5, 31, 48);
+  mn_str_x_imm(mut a, 5, 9, 32);
+  mn_add_imm(mut a, 31, 31, 128);
+  mn_ret64(mut a);
+}

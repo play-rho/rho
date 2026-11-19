@@ -1241,8 +1241,12 @@ if [ -x ./build/rho-self ]; then
     # E1's linux seats: THE CLOCK + THE OS SEED answer through
     # the real syscalls on both ELF roads (k.clock_get /
     # k.rand_get — the anchors' extern calls intercepted at the
-    # native lower); the mac road refuses the class by name (the
-    # raw-svc wall, E1's register). Docker IS the linux box
+    # native lower); cut 2 joins THE STAT FAMILY (k.fd_stat /
+    # k.fd_size / k.path_stat — fstat/newfstatat into a stack
+    # scratch, the WASI-cell mapping in the leaf; stdin rides
+    # /dev/null so the chardev row is deterministic); the mac
+    # road refuses the class by name (the raw-svc wall, E1's
+    # register). Docker IS the linux box
     cp tests/ir/native132.rho "$TMP/e1l.rho"
     mrc=$(cap 120 ./build/rho-self build "$TMP/e1l.rho" --target=native-mac-arm64 >/dev/null 2>&1; echo $?)
     [ "$mrc" != 0 ] || fail "e1l mac build: expected the named refusal, got rc=0"
@@ -1268,6 +1272,27 @@ if [ -x ./build/rho-self ]; then
                 || fail "e1l stdout ($e1isa): ($eout)"
         done
         say "leg 4 ok: E1's linux seats answer (the clock's sanity window + the os seed, both ELF roads)"
+        # cut 2: the stat family's exec rows — the chardev kind on
+        # stdin, the bad-fd errno refusal, /dev/null's size, the
+        # path rows (dir/reg/exists) on both ELF roads
+        cp tests/ir/native133.rho "$TMP/e1s.rho"
+        for e1isa in amd64 arm64; do
+            cap 120 ./build/rho-self build "$TMP/e1s.rho" --target=native-$e1isa \
+                >"$TMP/e1s-$e1isa.log" 2>&1 \
+                || fail "rho-self native-$e1isa e1s build: $(tail -1 "$TMP/e1s-$e1isa.log")"
+            [ -s "$TMP/e1s.$e1isa" ] || fail "no e1s artifact ($e1isa)"
+            chmod +x "$TMP/e1s.$e1isa"
+            eout=$(cap 55 docker run --rm --platform linux/$e1isa \
+                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                   sh -c '/smoke/e1s.'$e1isa' < /dev/null 2>&1'; true)
+            erc=$(cap 55 docker run --rm --platform linux/$e1isa \
+                  -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                  sh -c '/smoke/e1s.'$e1isa' </dev/null >/dev/null 2>&1; echo $?')
+            [ "$erc" = 0 ] || fail "e1s exec ($e1isa): expected rc=0, got '$erc'"
+            printf '%s\n' "$eout" | grep -q '^e1 stat ok$' \
+                || fail "e1s stdout ($e1isa): ($eout)"
+        done
+        say "leg 4 ok: E1's stat family answers (fd kinds/size, the errno row, the path family, both ELF roads)"
     else
         say "leg 4: (docker away — E1's linux rows SKIP)"
     fi

@@ -1639,6 +1639,17 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     if w4.rand {
       rt.push("k.rand_get");
     }
+    // E1's linux seats, cut 2: the stat family's leaves (the
+    // conditional-link law — each seat links alone)
+    if w4.fdstat {
+      rt.push("k.fd_stat");
+    }
+    if w4.fdsize {
+      rt.push("k.fd_size");
+    }
+    if w4.pstat {
+      rt.push("k.path_stat");
+    }
     if w4.nflt {
       // F3: the float text family — the sprint cores
       // and both fmt-lane composites; the bn_* kernel
@@ -1818,7 +1829,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   return lres;
 }
 pub fn wants_new() -> Wants {
-  return Wants { nprint: false, npad: false, ndig: false, nz: false, nb: false, nbz: false, nsprint: false, nbapp: false, nflt: false, io: false, proc: false, exec: false, dir: false, env: false, clock: false, rand: false, scopy: false, streq: false, fnv: false, eq: false, hash: false, statics: false };
+  return Wants { nprint: false, npad: false, ndig: false, nz: false, nb: false, nbz: false, nsprint: false, nbapp: false, nflt: false, io: false, proc: false, exec: false, dir: false, env: false, clock: false, rand: false, fdstat: false, fdsize: false, pstat: false, scopy: false, streq: false, fnv: false, eq: false, hash: false, statics: false };
 }
 // the one per-name test (a Call target on the live road; a row
 // edge name on the stub road — FnRef/CloRef targets are
@@ -1872,6 +1883,15 @@ pub fn wants_note(nm: string, mut w: Wants) {
   }
   if nm == "k.rand_get" {
     w.rand = true;
+  }
+  if nm == "k.fd_stat" {
+    w.fdstat = true;
+  }
+  if nm == "k.fd_size" {
+    w.fdsize = true;
+  }
+  if nm == "k.path_stat" {
+    w.pstat = true;
   }
   if nm == "k.slice_copy" {
     w.scopy = true;

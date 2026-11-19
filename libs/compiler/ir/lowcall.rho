@@ -972,16 +972,29 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                   // linux roads (the env seat's own pattern; the args
                   // ride their seats whole — the clock's precision
                   // middle moves to the syscall's tp seat in the
-                  // leaf); the mac road refuses the class by name
-                  // (the raw-svc wall — E1's register, session 150:
-                  // every E1 mac seat rides struct-writing syscalls
-                  // into the same child memory)
-                  if lw.native && (it.name == "clock_time_get" || it.name == "random_get") {
+                  // leaf); cut 2 joins THE STAT FAMILY —
+                  // fd_fdstat_get/fd_filestat_get/path_filestat_get
+                  // rewrite to k.fd_stat/k.fd_size/k.path_stat, the
+                  // args riding their seats whole too (the path leaf
+                  // ignores the fd/flags/len lanes — the cell's
+                  // NUL-terminated path is std's own len+1 zero
+                  // tail, the io_open law); the mac road refuses the
+                  // class by name (the raw-svc wall — E1's register,
+                  // session 150: every E1 mac seat rides
+                  // struct-writing syscalls into the same child
+                  // memory)
+                  if lw.native && (it.name == "clock_time_get" || it.name == "random_get" || it.name == "fd_fdstat_get" || it.name == "fd_filestat_get" || it.name == "path_filestat_get") {
                     if lw.ck.road == 1 || lw.ck.road == 2 {
                       let callee2 = if it.name == "clock_time_get" {
                         "k.clock_get"
-                      } else {
+                      } else if it.name == "random_get" {
                         "k.rand_get"
+                      } else if it.name == "fd_fdstat_get" {
+                        "k.fd_stat"
+                      } else if it.name == "fd_filestat_get" {
+                        "k.fd_size"
+                      } else {
+                        "k.path_stat"
                       };
                       let mut margs: Vec[Val] = Vec.default();
                       let mut mi2: usize = 0;
@@ -1000,7 +1013,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                       let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee2, margs));
                       return Val.I64(0);
                     }
-                    lw.err = "native: the clock/os-seed anchors ride the linux roads alone (the mac road's raw-svc wall — E1's register)";
+                    lw.err = "native: the clock/os-seed and stat anchors ride the linux roads alone (the mac road's raw-svc wall — E1's register)";
                     return Val.I64(0);
                   }
                   if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {

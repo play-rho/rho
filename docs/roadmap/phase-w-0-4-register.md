@@ -464,6 +464,49 @@ hold.
       linux roads (fd_stat/fs.exists still refuse — the E1
       remainder's own rows); the wasm road untouched (the
       anchors stay host imports there).]
+      [E1's LINUX SEATS, CUT 2 LANDED (2026-11-19, session 172)
+      — THE STAT FAMILY: wasi.fd_stat·fd_size and the fs
+      metadata family WHOLE (metadata/exists/is_dir/is_file/
+      size — one path row, five seats) answer through the real
+      syscalls on both linux roads. THE INTERCEPTION EXTENDED:
+      fd_fdstat_get/fd_filestat_get/path_filestat_get rewrite
+      to k.fd_stat/k.fd_size/k.path_stat at the native lower,
+      the args riding their seats whole (the path leaf ignores
+      the fd/flags/len lanes — std's len+1 zero tail IS the
+      C-string law the io_open leafs already ride). THE STACK
+      SCRATCH LAW: the raw struct stat is 128 bytes (asm-generic
+      arm64) / 144 (amd64) while std's cells are 32/72 — the
+      leaf owns a sub-sp,#128 frame (sub rsp rides the IMM32
+      form: the imm8 helper is SIGNED, 128 wraps to -128 and
+      ADDS — probe-found before it flew), the caller's cell
+      never sees a raw word. THE MAPPING: st_mode's S_IFMT
+      nibble (>>12) becomes the preview1 filetype (8→reg 4,
+      4→dir 3, 2→chr 2, else unknown 0) into the WASI cells
+      (fdstat kind@0; filestat kind@16/nlink@24/size@32 — the
+      asm-generic nlink is u32@20, the W load zero-extends;
+      amd64's is the full u64@16). THE RC LAW: raw 0/-errno IS
+      the errno convention the anchors test — the rc rides home
+      untouched (amd64 parks it in r8d across the mapping; rax
+      carries the mode read mid-map). The ABI facts
+      kernel-UAPI-pinned (asm-generic stat.h + unistd.h, x86
+      stat.h, syscall_64.tbl: fstat 80/5, newfstatat 79/262,
+      st_mode@16/@24, st_size@48 both, AT_FDCWD -100), every
+      leaf encoding host-assembler-pinned (two probe rounds).
+      E2E: native133 — stdin under </dev/null is a chardev, a
+      bad fd refuses (the errno row), /dev/null's size answers
+      0, / is a dir, /etc/hostname a reg with bytes, the
+      missing path answers false — BOTH ELF roads under docker
+      green on the FIRST FLIGHT; the mac road refuses the class
+      by name (the register's wall); the wasm road keeps its
+      host imports. The reach map: fd_stat/fd_size and the
+      metadata family leave the refusal table for the linux
+      roads; native91r re-seated on the path_write class
+      (fs.rename/fs.remove) with the refusal message pinned
+      verbatim; the E1 remainder: wasi.poll_read, fs
+      rename/remove/seek/tell, read_dir — and every mac seat
+      (the raw-svc root). The INC_VTAG re-key law repaid with
+      the cut (cut 1's landing had left the tag drifted);
+      v6 36/36 whole; the canary byte-identical.]
       [BLOCKED ON THE MAC ROAD, registered 2026-11-11 (session
       150): the time.now seat flew whole through the anchor +
       k.clock_get pattern (every rt lane, the allow-lists, the

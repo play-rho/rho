@@ -392,11 +392,13 @@ test "native 9c-3 (the review's seat): the E1 remnant refuses by name — the GR
   // landed — the program builds and executes on both native roads
   // (arm64 ELF verified live: "reach n+=6 m+=10 x+=1... cps=5
   // j=1700000000.0"). The refusal's remnant has its own fixture
-  // (native91r.rho, E3's recast): wasi.fd_stat, fs.exists,
-  // rand.seed_from_os and time.now still refuse on every native
-  // seat with the one shared law, and that is what this row pins
-  // now. The green table's build is the smoke's own leg — the
-  // in-test build of native91 does not fit the runner's budget.
+  // (native91r.rho, E3's recast; the rows re-seated at E1 cut 2
+  // when fd_stat/exists answered on the linux roads): the
+  // path_write class (fs.rename/fs.remove) still refuses on
+  // every native seat with the one shared law, and that is what
+  // this row pins now. The green table's build is the smoke's own
+  // leg — the in-test build of native91 does not fit the
+  // runner's budget.
   match build_native("tests/ir/native91r.rho", "amd64") {
     Result.Ok(_) => {
       panic("the E1 remnant built on the native road amd64 (the refusal law must hold)");
@@ -425,13 +427,16 @@ test "native 9c-3 (the review's seat): the E1 remnant refuses by name — the GR
     },
   }
 }
-test "E1's linux seats: the clock + os-seed anchors build on the linux roads (the mac refusal named)" {
+test "E1's linux seats: the clock + os-seed anchors and THE STAT FAMILY build on the linux roads (the mac refusal named)" {
   // the anchors' leaves seat on roads 1/2 — the builds go green
   // whole (k.clock_get/k.rand_get; the rc law — the raw count
-  // normalizes to the anchor's 0-success); the mac road refuses
-  // the class at the lower by name (the raw-svc wall, E1's
-  // register). The EXEC rows are the smoke's docker legs (the
-  // clock's sanity window + the never-colliding seeds)
+  // normalizes to the anchor's 0-success); cut 2 joins the stat
+  // family (k.fd_stat/k.fd_size/k.path_stat — one WASI-cell
+  // mapping leaf family; the fs metadata family whole rides the
+  // path row); the mac road refuses the class at the lower by
+  // name (the raw-svc wall, E1's register). The EXEC rows are
+  // the smoke's docker legs (the clock's sanity window + the
+  // never-colliding seeds; the stat kinds/errno/size rows)
   match build_native("tests/ir/native132.rho", "amd64") {
     Result.Err(e) => {
       panic("e1-amd64: " + e);
@@ -457,6 +462,35 @@ test "E1's linux seats: the clock + os-seed anchors build on the linux roads (th
   match build_wasm("tests/ir/native132.rho") {
     Result.Err(e4) => {
       panic("e1-wasm: " + e4);
+    },
+    Result.Ok(_) => {},
+  }
+  // cut 2's rows: the stat family builds the same three-road
+  // shape (fd_stat/fd_size/path_stat; the E2E is native133's
+  // own exec — kinds, the errno refusal, sizes, the path rows)
+  match build_native("tests/ir/native133.rho", "amd64") {
+    Result.Err(e5) => {
+      panic("e1-stat-amd64: " + e5);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native133.rho", "arm64") {
+    Result.Err(e6) => {
+      panic("e1-stat-arm64: " + e6);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native_mac("tests/ir/native133.rho") {
+    Result.Ok(_) => {
+      panic("the mac road built the stat family (the refusal law must hold)");
+    },
+    Result.Err(e7) => {
+      assert(str_contains(e7, "ride the linux roads alone"));
+    },
+  }
+  match build_wasm("tests/ir/native133.rho") {
+    Result.Err(e8) => {
+      panic("e1-stat-wasm: " + e8);
     },
     Result.Ok(_) => {},
   }

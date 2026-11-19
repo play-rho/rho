@@ -588,6 +588,186 @@ pub fn emit_rand_get_amd64(mut a: Asm) {
   a.emit8(192);
   mn_ret(mut a);
 }
+// E1's linux seats, cut 2 — THE STAT FAMILY (the arm64 twin's
+// rows; offsets/numbers kernel-UAPI-pinned, every raw byte
+// assembler-pinned: x86-64 struct stat is st_mode@24 st_size@48
+// st_nlink@16 sizeof 144, fstat=5, newfstatat=262). k.fd_stat
+// (rdi=fd, rsi=the WASI fdstat cell): fstat into a 128-byte
+// stack scratch — sub rsp,128 rides the IMM32 form (the imm8
+// helper is SIGNED: 128 wraps to -128 and ADDS — probe-found);
+// the rc parks in r8d across the mapping (rax carries the mode
+// read mid-map; 41 89 C0 / 44 89 C0 pinned); the filetype byte
+// lands [rdx] (S_IFMT>>12: 8->reg 4, 4->dir 3, 2->chr 2)
+pub fn emit_fd_stat_amd64(mut a: Asm) {
+  // mov rdx, rsi (the cell)
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(242);
+  // sub rsp, 128 (imm32 form)
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(236);
+  a.emit32le(128);
+  mn_mov_r64_r64(mut a, 6, 4);
+  mn_mov_r32_imm(mut a, 0, 5);
+  mn_syscall(mut a);
+  // mov r8d, eax (the rc parks)
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(192);
+  mn_mov_r_mr_disp8(mut a, 0, 4, 24);
+  mn_shr_r64_imm(mut a, 0, 12);
+  mn_mov_r32_imm(mut a, 1, 0);
+  mn_cmp_r_imm(mut a, 0, 8);
+  mn_jne(mut a, "kfs_r");
+  a.emit8(177);
+  a.emit8(4);
+  a.label("kfs_r");
+  mn_cmp_r_imm(mut a, 0, 4);
+  mn_jne(mut a, "kfs_d");
+  a.emit8(177);
+  a.emit8(3);
+  a.label("kfs_d");
+  mn_cmp_r_imm(mut a, 0, 2);
+  mn_jne(mut a, "kfs_c");
+  a.emit8(177);
+  a.emit8(2);
+  a.label("kfs_c");
+  // mov [rdx], cl
+  a.emit8(136);
+  a.emit8(10);
+  // mov eax, r8d (the rc rides home)
+  a.emit8(68);
+  a.emit8(137);
+  a.emit8(192);
+  // add rsp, 128 (imm32 form)
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(196);
+  a.emit32le(128);
+  mn_ret(mut a);
+}
+// k.fd_size(rdi=fd, rsi=the filestat cell): the same scratch,
+// size @48 to the cell's @32 seat (49 89 41 20 pinned); the rc
+// parks in r8d (rax carries the size mid-map)
+pub fn emit_fd_size_amd64(mut a: Asm) {
+  // sub rsp, 128 (imm32 form)
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(236);
+  a.emit32le(128);
+  // mov r9, rsi (the cell)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(241);
+  mn_mov_r64_r64(mut a, 6, 4);
+  mn_mov_r32_imm(mut a, 0, 5);
+  mn_syscall(mut a);
+  // mov r8d, eax (the rc parks)
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(192);
+  mn_mov_r_mr_disp8(mut a, 0, 4, 48);
+  // mov [r9+32], rax
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(65);
+  a.emit8(32);
+  // mov eax, r8d (the rc rides home)
+  a.emit8(68);
+  a.emit8(137);
+  a.emit8(192);
+  // add rsp, 128 (imm32 form)
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(196);
+  a.emit32le(128);
+  mn_ret(mut a);
+}
+// k.path_stat — the extern's args ride their seats whole (rdi=fd
+// (ignored), rsi=flags (ignored), rdx=the NUL-terminated path
+// (std's len+1 zero tail), rcx=len (ignored), r8=the filestat
+// cell): newfstatat(262) — rdi=AT_FDCWD (mov rdi,-100), r10 =
+// flags ZEROED (45 31 D2 raw — the imm helper has no r>=8 lane);
+// the WASI filestat mapping — kind u8 @16, nlink u64 @24
+// (amd64's is the full u64 @16), size u64 @32 from @48; the rc
+// parks in r8d past the cell's own move to r9
+pub fn emit_path_stat_amd64(mut a: Asm) {
+  // mov r9, r8 (the cell)
+  a.emit8(77);
+  a.emit8(137);
+  a.emit8(193);
+  // mov rsi, rdx (the path)
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(214);
+  // mov rdi, -100 (AT_FDCWD)
+  mn_mov_r64_imm32(mut a, 7, -100);
+  // sub rsp, 128 (imm32 form)
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(236);
+  a.emit32le(128);
+  // mov rdx, rsp (the statbuf)
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(226);
+  // xor r10d, r10d (flags ZEROED)
+  a.emit8(69);
+  a.emit8(49);
+  a.emit8(210);
+  mn_mov_r32_imm(mut a, 0, 262);
+  mn_syscall(mut a);
+  // mov r8d, eax (the rc parks)
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(192);
+  mn_mov_r_mr_disp8(mut a, 0, 4, 24);
+  mn_shr_r64_imm(mut a, 0, 12);
+  mn_mov_r32_imm(mut a, 1, 0);
+  mn_cmp_r_imm(mut a, 0, 8);
+  mn_jne(mut a, "kps_r");
+  a.emit8(177);
+  a.emit8(4);
+  a.label("kps_r");
+  mn_cmp_r_imm(mut a, 0, 4);
+  mn_jne(mut a, "kps_d");
+  a.emit8(177);
+  a.emit8(3);
+  a.label("kps_d");
+  mn_cmp_r_imm(mut a, 0, 2);
+  mn_jne(mut a, "kps_c");
+  a.emit8(177);
+  a.emit8(2);
+  a.label("kps_c");
+  // mov [r9+16], cl (the kind byte)
+  a.emit8(65);
+  a.emit8(136);
+  a.emit8(73);
+  a.emit8(16);
+  // nlink u64 @16 -> the cell's @24
+  mn_mov_r_mr_disp8(mut a, 0, 4, 16);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(65);
+  a.emit8(24);
+  // size @48 -> the cell's @32
+  mn_mov_r_mr_disp8(mut a, 0, 4, 48);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(65);
+  a.emit8(32);
+  // mov eax, r8d (the rc rides home)
+  a.emit8(68);
+  a.emit8(137);
+  a.emit8(192);
+  // add rsp, 128 (imm32 form)
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(196);
+  a.emit32le(128);
+  mn_ret(mut a);
+}
 pub fn emit_rt_panic_amd64(mut a: Asm) {
   // the pair: [rbp] = the trapping fn's rbp, [rbp+8] = the trap
   // site (the trap seq's CALL return address)
