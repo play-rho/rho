@@ -455,3 +455,179 @@ pub fn macho_obj_read(d: string) -> Result[MachoObj, string] {
   };
   return Result.Ok(MachoObj { cputype, sections, syms, relocs });
 }
+// ---- the ELF OBJECT twin (D2-LNX cut 4a: the static-link
+// READER's linux half) ----
+pub struct ElfObj {
+  // e_machine: 62 x86_64, 183 aarch64 — the static lane seats
+  // the archive's ISA against the build's own target
+  pub machine: i64,
+  pub sections: Vec[ObjSection],
+  pub syms: Vec[ObjSym],
+  // parallel to sections (an empty Vec where the section has no
+  // .rela.<name> table)
+  pub relocs: Vec[Vec[ObjReloc]],
+}
+// ELF64 ET_REL: the ehdr (64 bytes), the section table (64-byte
+// rows), the symtab/strtab pair, the .rela.<name> tables. The
+// SHARED Obj structs carry the rows (ObjSym.ntype packs st_info
+// whole — STT_FUNC 2/STT_OBJECT 1/STT_SECTION 3 in the low
+// nibble, STB_GLOBAL 1 in the high; the selection cut's
+// DEFINED-EXTERN predicate reads both). ObjReloc.rtype carries
+// the ELF type number RAW (the x86_64 family: 1 R_X86_64_64,
+// 2 PC32, 4 PLT32; the aarch64 family: 257 ABS64, 275
+// PAGE21, 277 PAGEOFF12, 282/283 the CALL26s — the engine's
+// table joins them at the next cut)
+pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
+  if len(d) < 64 {
+    return Result.Err("object: not an elf image (too small)");
+  }
+  if d[0] != 127 || d[1] != 69 || d[2] != 76 || d[3] != 70 {
+    return Result.Err("object: not an elf image");
+  }
+  if d[4] != 2 || d[5] != 1 {
+    return Result.Err("object: not an elf64 little-endian image");
+  }
+  let etype = rd16(d, 16);
+  if etype != 1 {
+    return Result.Err("object: e_type " + format("{}", etype) + " is not ET_REL (a relocatable file)");
+  }
+  let machine = rd16(d, 18);
+  if machine != 62 && machine != 183 {
+    return Result.Err("object: e_machine " + format("{}", machine) + " is not an ELF static-lane ISA (x86_64 or aarch64)");
+  }
+  let shoff = rd64(d, 40);
+  let shentsize = rd16(d, 58);
+  let shnum = rd16(d, 60);
+  let shstrndx = rd16(d, 62);
+  if shnum == 0 || shstrndx >= shnum {
+    return Result.Err("object: the section table is empty or the name index is out of range");
+  }
+  if shoff + (shentsize as i64) * (shnum as i64) > len(d) as i64 {
+    return Result.Err("object: the section table leaves the file");
+  }
+  // the shstrtab (the section-name table) — every name reads
+  // through it, NUL-terminated with the walk BOUNDED at the
+  // table's own end (an unterminated name is a corrupt object,
+  // refused by name — never a panic)
+  let strtab_off = rd64(d, shoff + (shentsize as i64) * (shstrndx as i64) + 24);
+  let strtab_size = rd64(d, shoff + (shentsize as i64) * (shstrndx as i64) + 32);
+  if strtab_off + strtab_size > len(d) as i64 {
+    return Result.Err("object: the section-name table leaves the file");
+  }
+  let mut sections: Vec[ObjSection] = Vec.default();
+  // the symtab seats: held until the walk ends
+  let mut symtab_i: i64 = 0 - 1;
+  let mut strtab_i: i64 = 0 - 1;
+  {
+    let mut i: i64 = 0;
+    while i < shnum as i64 {
+      let h = shoff + (shentsize as i64) * i;
+      let sh_name = rd32(d, h);
+      let sh_type = rd32(d, h + 4);
+      let sh_offset = rd64(d, h + 24);
+      let sh_size = rd64(d, h + 32);
+      let sh_align = rd64(d, h + 48);
+      // the name: bounded at the table's end
+      let nm = elf_bounded_name(d, strtab_off + sh_name as i64, strtab_off + strtab_size);
+      if sh_type == 2 {
+        symtab_i = i;
+      }
+      if sh_type == 3 && nm != ".shstrtab" {
+        strtab_i = i;
+      }
+      sections.push(ObjSection { sect: nm, seg: "", addr: 0, off: sh_offset, size: sh_size, align: sh_align, reloff: 0, nreloc: 0, flags: rd64(d, h + 8) });
+      i = i + 1;
+    }
+  };
+  if symtab_i < 0 || strtab_i < 0 {
+    return Result.Err("object: no symtab/strtab pair (a relocatable file carries both)");
+  }
+  // the .rela.<name> tables: matched to their target sections BY
+  // NAME (the ELF convention — .rela.text relocates .text)
+  {
+    let mut i2: i64 = 0;
+    while i2 < shnum as i64 {
+      let h2 = shoff + (shentsize as i64) * i2;
+      let sh_type2 = rd32(d, h2 + 4);
+      if sh_type2 == 4 {
+        let nm2 = sections.get(i2 as usize).get().sect;
+        if len(nm2) > 5 && nm2[0] == 46 && nm2[1] == 114 && nm2[2] == 101 && nm2[3] == 108 && nm2[4] == 97 {
+          let target = nm2[5..len(nm2) as usize];
+          {
+            let mut ti: usize = 0;
+            while ti < sections.len() {
+              if sections.get(ti).get().sect == target {
+                sections.get(ti).get().reloff = rd64(d, h2 + 24);
+                sections.get(ti).get().nreloc = rd64(d, h2 + 32) / 24;
+              }
+              ti = ti + 1;
+            }
+          };
+        }
+      }
+      i2 = i2 + 1;
+    }
+  };
+  // the symbols: 24-byte rows against the strtab
+  let symoff = sections.get(symtab_i as usize).get().off;
+  let symsz = sections.get(symtab_i as usize).get().size;
+  let stroff = sections.get(strtab_i as usize).get().off;
+  let strsz = sections.get(strtab_i as usize).get().size;
+  if symoff + symsz > len(d) as i64 || stroff + strsz > len(d) as i64 {
+    return Result.Err("object: the symtab/strtab leave the file");
+  }
+  let mut syms: Vec[ObjSym] = Vec.default();
+  {
+    let mut i3: i64 = 0;
+    while i3 * 24 < symsz {
+      let s = symoff + i3 * 24;
+      let st_name = rd32(d, s);
+      let st_info = d[(s + 4) as usize] as i64;
+      let st_shndx = rd16(d, s + 6);
+      let nm3 = elf_bounded_name(d, stroff + st_name as i64, stroff + strsz);
+      syms.push(ObjSym { name: nm3, ntype: st_info, sect: st_shndx as i64, ndesc: 0, value: rd64(d, s + 8) });
+      i3 = i3 + 1;
+    }
+  };
+  // the reloc rows: per section, from its .rela table
+  let mut relocs: Vec[Vec[ObjReloc]] = Vec.default();
+  {
+    let mut si: usize = 0;
+    while si < sections.len() {
+      let sec = sections.get(si).get();
+      let mut rows: Vec[ObjReloc] = Vec.default();
+      if sec.nreloc > 0 && sec.reloff + sec.nreloc * 24 <= len(d) as i64 {
+        let mut ri: i64 = 0;
+        while ri < sec.nreloc {
+          let r = sec.reloff + ri * 24;
+          let r_info = rd64(d, r + 8);
+          let r_sym = r_info >> 32;
+          let r_type = r_info & 4294967295;
+          // the pcrel/length classes (the x86_64 + aarch64
+          // families' own seats — the engine's table rides the
+          // next cut; the reader names the rows)
+          let pcrel = r_type == 2 || r_type == 4 || r_type == 275 || r_type == 277 || r_type == 282 || r_type == 283;
+          let rlen: i64 = if r_type == 1 || r_type == 257 {
+            8
+          } else {
+            4
+          };
+          rows.push(ObjReloc { off: rd64(d, r), symnum: r_sym, pcrel, length: rlen, ext: r_sym != 0, rtype: r_type });
+          ri = ri + 1;
+        }
+      }
+      relocs.push(rows);
+      si = si + 1;
+    }
+  };
+  return Result.Ok(ElfObj { machine, sections: sections, syms: syms, relocs: relocs });
+}
+// a NUL-terminated name BOUNDED at the table's end (the reader's
+// own law: a corrupt object refuses by name, never panics)
+fn elf_bounded_name(d: string, at: i64, end: i64) -> string {
+  let mut e = at;
+  while e < end && d[e as usize] != 0 {
+    e = e + 1;
+  }
+  return d[at as usize..e as usize];
+}

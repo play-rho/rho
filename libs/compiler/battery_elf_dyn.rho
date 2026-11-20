@@ -19,6 +19,8 @@ use backends.native.NativeSym;
 use backends.native.DwarfFn;
 use backends.native.elf_road;
 use backends.native.so_sonames_of;
+use backends.native.elf_obj_read;
+use std.text;
 use backends.native.EM_X86_64;
 use std.io;
 // little-endian readers over the built image
@@ -804,6 +806,201 @@ test "elf dyn: D2-LNX cut 3b — the lazy-init thunk band + the st_value law + t
         assert(false);
         return;
       }
+    },
+  }
+}
+// D2-LNX cut 4a — THE ELF STATIC-LINK READER (the linux half of
+// D2b cut 4's reader): the ELF64 ET_REL object parse over the
+// two ISA fixtures (probe-pinned against the host gcc/readelf
+// and the mac clang before landing): the section table, the
+// symtab/strtab pair, the .rela.<name> tables matched to their
+// targets BY NAME (the ELF convention strips .rela alone — the
+// target keeps its dot), the reloc rows with the ISA type
+// numbers raw (the engine's table joins them at the next cut)
+test "elf dyn: D2-LNX cut 4a — the ELF object reader (sections, syms, the rela rows, the refusals)" {
+  // the amd64 fixture: obj.c compiled by alpine gcc (the readelf
+  // oracle in the landing's probe log)
+  match io.read_file("tests/objs/obj_amd64.o") {
+    Result.Err(e) => {
+      printf("amd64 fixture: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(d64) => {
+      match elf_obj_read(d64) {
+        Result.Err(e2) => {
+          printf("amd64 parse: {}\n", e2);
+          assert(false);
+          return;
+        },
+        Result.Ok(o64) => {
+          assert(o64.machine == 62);
+          // .text: 65 bytes at off 64, align 1, THREE rela rows
+          // (readelf's own numbers)
+          {
+            let mut ti: usize = 0;
+            let mut hit_text = false;
+            while ti < o64.sections.len() {
+              let sc = o64.sections.get(ti).get();
+              if sc.sect == ".text" {
+                hit_text = true;
+                assert(sc.off == 64);
+                assert(sc.size == 65);
+                assert(sc.align == 1);
+                assert(sc.nreloc == 3);
+              }
+              ti = ti + 1;
+            }
+            assert(hit_text);
+          };
+          // the symbols: obj_seed GLOBAL|OBJECT (info 17) at
+          // shndx 3; obj_twice/obj_caller GLOBAL|FUNC (18) at
+          // shndx 1, obj_caller's value 23; obj_ext_use UND
+          {
+            let mut si: usize = 0;
+            while si < o64.syms.len() {
+              let y = o64.syms.get(si).get();
+              if y.name == "obj_seed" {
+                assert(y.ntype == 17);
+                assert(y.sect == 3);
+              }
+              if y.name == "obj_twice" {
+                assert(y.ntype == 18);
+                assert(y.sect == 1);
+                assert(y.value == 0);
+              }
+              if y.name == "obj_caller" {
+                assert(y.ntype == 18);
+                assert(y.value == 23);
+              }
+              if y.name == "obj_ext_use" {
+                assert(y.sect == 0);
+              }
+              si = si + 1;
+            }
+          };
+          // the relocs (readelf's rows): PC32 at 15 (sym 3),
+          // PLT32 at 41 (sym 6) and 53 (sym 4) — pcrel, len 4
+          {
+            let mut ri: usize = 0;
+            let mut n_seen: i64 = 0;
+            while ri < o64.relocs.len() {
+              let rs = o64.relocs.get(ri).get();
+              let mut mi: usize = 0;
+              while mi < rs.len() {
+                let r = rs.get(mi).get();
+                if r.off == 15 {
+                  assert(r.rtype == 2 && r.symnum == 3 && r.pcrel && r.length == 4);
+                  n_seen = n_seen + 1;
+                }
+                if r.off == 41 {
+                  assert(r.rtype == 4 && r.symnum == 6);
+                  n_seen = n_seen + 1;
+                }
+                if r.off == 53 {
+                  assert(r.rtype == 4 && r.symnum == 4);
+                  n_seen = n_seen + 1;
+                }
+                mi = mi + 1;
+              }
+              ri = ri + 1;
+            }
+            assert(n_seen == 3);
+          };
+        },
+      }
+    },
+  }
+  // the arm64 fixture: PAGE21/PAGEOFF12/CALL26 (275/277/283)
+  match io.read_file("tests/objs/obj_armelf.o") {
+    Result.Err(e3) => {
+      printf("arm64 fixture: {}\n", e3);
+      assert(false);
+      return;
+    },
+    Result.Ok(da) => {
+      match elf_obj_read(da) {
+        Result.Err(e4) => {
+          printf("arm64 parse: {}\n", e4);
+          assert(false);
+          return;
+        },
+        Result.Ok(oa) => {
+          assert(oa.machine == 183);
+          {
+            let mut ri2: usize = 0;
+            let mut seen275 = false;
+            let mut seen277 = false;
+            let mut seen283 = false;
+            while ri2 < oa.relocs.len() {
+              let rs2 = oa.relocs.get(ri2).get();
+              let mut mi2: usize = 0;
+              while mi2 < rs2.len() {
+                let r2 = rs2.get(mi2).get();
+                if r2.rtype == 275 && r2.off == 16 {
+                  seen275 = true;
+                }
+                if r2.rtype == 277 && r2.off == 20 {
+                  seen277 = true;
+                }
+                if r2.rtype == 283 && (r2.off == 60 || r2.off == 72) {
+                  seen283 = true;
+                }
+                mi2 = mi2 + 1;
+              }
+              ri2 = ri2 + 1;
+            }
+            assert(seen275);
+            assert(seen277);
+            assert(seen283);
+          };
+        },
+      }
+    },
+  }
+  // the refusals: a .rho source is not an ELF image; the .so is
+  // not ET_REL; a truncated ELF header refuses whole
+  match io.read_file("tests/ir/native142.rho") {
+    Result.Err(_) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(dr) => {
+      match elf_obj_read(dr) {
+        Result.Ok(_) => {
+          assert(false);
+          return;
+        },
+        Result.Err(er1) => {
+          assert(text.contains(er1, "not an elf image"));
+        },
+      }
+    },
+  }
+  match io.read_file("/tmp/zz_n142_seat.so") {
+    Result.Err(_) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(ds) => {
+      match elf_obj_read(ds) {
+        Result.Ok(_) => {
+          assert(false);
+          return;
+        },
+        Result.Err(er2) => {
+          assert(text.contains(er2, "not ET_REL"));
+        },
+      }
+    },
+  }
+  match elf_obj_read("\x7fELF\x02\x01") {
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+    Result.Err(er3) => {
+      assert(text.contains(er3, "too small"));
     },
   }
 }

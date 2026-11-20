@@ -59,6 +59,8 @@ pub use exports.trie_serialize;
 pub use exports.export_matches;
 pub use archive.Archive;
 pub use archive.ArMember;
+pub use archive.ElfObj;
+pub use archive.elf_obj_read;
 pub use archive.SymdefRow;
 pub use archive.ObjSection;
 pub use archive.ObjSym;
