@@ -1,0 +1,10 @@
+// native146.rho — D2-LNX cut 3b's WANT-COVERAGE refusal fixture
+// (the --dylib resolution's own negative row): a consumer whose
+// extern names a symbol NO --dylib row exports refuses at BUILD
+// by name (the loader would refuse it at load — refused here
+// first, the reader's own law).
+// expect: the native FFI lane (the refusal side)
+extern "C" "rho_missing" : fn(i32) -> i32;
+fn main() -> i32 {
+  return rho_missing(1);
+}

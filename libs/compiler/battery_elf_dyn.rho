@@ -772,6 +772,24 @@ test "elf dyn: D2-LNX cut 3b — the lazy-init thunk band + the st_value law + t
       }
     },
   }
+  // THE WANT-COVERAGE REFUSAL (the reader's own law): a consumer
+  // whose extern names a symbol NO --dylib row exports refuses at
+  // BUILD by name (the loader would refuse it at load — the
+  // reader refuses first)
+  match build_native_os_dl("tests/ir/native146.rho", "arm64", 0, false, vec_of(["/tmp/zz_n142_seat.so"]), none3, none3, "") {
+    Result.Ok(_) => {
+      printf("the uncovered want built?!\n");
+      assert(false);
+      return;
+    },
+    Result.Err(enw) => {
+      if !str_contains(enw, "no --dylib row exports 'rho_missing'") {
+        printf("the want-coverage refusal: {}\n", enw);
+        assert(false);
+        return;
+      }
+    },
+  }
 }
 // the empty export set is the CLI's own usage row (the mac
 // road's own shape — the driver's door stays open for the exec

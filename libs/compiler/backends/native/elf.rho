@@ -1828,7 +1828,15 @@ pub fn so_sonames_of(paths: Vec[string], wants: Vec[string]) -> Result[Vec[strin
         if strtab2 < 0 || symtab < 0 || hash < 0 {
           return Result.Err(paths.get(ii2).get() + " carries no export table");
         }
-        let nchain = b[hash as usize] as i64 | b[hash as usize + 1] as i64 << 8 | b[hash as usize + 2] as i64 << 16 | b[hash as usize + 3] as i64 << 24;
+        // THE NCHAIN SEAT (the want-coverage sweep's catch, session
+        // 175's audit): the count rides the hash table's SECOND
+        // word (nbucket at +0, nchain at +4) — the walk read
+        // NBUCKET (17) as the count and ran past the dynsym into
+        // the dynstr bytes as st_name rows, the unbounded NUL
+        // walk panicking. Every E2E's wants matched early rows,
+        // so the defect fired only on an UNCOVERED want (the
+        // loader's own refusal panicked instead of answering)
+        let nchain = b[(hash + 4) as usize] as i64 | b[(hash + 5) as usize] as i64 << 8 | b[(hash + 6) as usize] as i64 << 16 | b[(hash + 7) as usize] as i64 << 24;
         let mut si: i64 = 1;
         while si < nchain && !hit {
           let nmo = b[(symtab + 24 * si) as usize] as i64 | b[(symtab + 24 * si) as usize + 1] as i64 << 8 | b[(symtab + 24 * si) as usize + 2] as i64 << 16 | b[(symtab + 24 * si) as usize + 3] as i64 << 24;
