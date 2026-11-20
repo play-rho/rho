@@ -17,6 +17,7 @@ use regfile.Reg;
 use regfile.Interval;
 use regfile.reg_of;
 use emit.Asm;
+use emit.ffi_sym_of;
 use mn.mn_movq_gpr_xmm;
 use ir.IrFunc;
 use ir.Inst;
@@ -873,6 +874,18 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
       }
       ci = ci + 1;
     }
+    // D2-LNX cut 1: the call's rel32 target — a module fn's own
+    // label, or the extern "C" stub's (THE FIXUPS-SCAN LAW's other
+    // half: the call rides a FIXUP row, the tail's stub scan reads
+    // them back)
+    let call_label: string = match ffi_sym_of(name) {
+      Option.Some(sym) => {
+        "stub_" + sym
+      },
+      Option.None => {
+        "fn_" + name
+      },
+    };
     if wslot.len() > 0 {
       let raw = wslot.len() as i32 * 8;
       let s = (raw + 15) / 16 * 16;
@@ -897,7 +910,7 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
         wi = wi + 1;
       }
       a.emit8(232);
-      a.rel32("fn_" + name, 0);
+      a.rel32(call_label, 0);
       // add rsp, imm32 (81 /0 — the sub's mirror)
       a.emit8(72);
       a.emit8(129);
@@ -905,7 +918,7 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
       a.emit32le(s as u32);
     } else {
       a.emit8(232);
-      a.rel32("fn_" + name, 0);
+      a.rel32(call_label, 0);
     }
   };
   // the dst: home <- rax (gpr) or xmm0 (f64); or its slot

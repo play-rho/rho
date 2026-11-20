@@ -162,13 +162,13 @@ test "macho: D2b cut 3 — the --dylib rows: the export-trie reader and the per-
     },
   }
 }
-test "macho: D2b cut 1 — the C lane lands on mac (libSystem imports, dyld stub/GOT/bind), refuses by name on the other roads" {
+test "macho: D2b cut 1 — the C lane lands on mac (libSystem imports, dyld stub/GOT/bind) and on BOTH ELF roads (D2-LNX cut 1); the wasm road refuses by name" {
   // the extern image: __DATA segment + LC_LOAD_DYLIB +
   // LC_DYLD_INFO_ONLY + the undefined rows + MH_NOUNDEFS cleared,
-  // deterministic over two builds; the wasm road and BOTH ELF
-  // lanes refuse the selector by name (the ELF C rows ride D2b's
-  // linux seats; the wasm road's two-segment extern names a wasm
-  // module)
+  // deterministic over two builds; the wasm road refuses the
+  // selector by name (the wasm road's two-segment extern names a
+  // wasm module); the ELF roads build green through the dynamic
+  // family (D2-LNX cut 1's own rows live in battery_elf_dyn)
   let a = match build_native_mac("tests/ir/native115.rho") {
     Result.Ok(b) => {
       b
@@ -218,37 +218,45 @@ test "macho: D2b cut 1 — the C lane lands on mac (libSystem imports, dyld stub
       }
     },
   }
-  // the ELF lanes refuse the C lane (their rows ride D2b's linux
-  // seats): the ext call refuses at the isel ("outside the
-  // module"), the data_ptr mint at the lower ("the mac C lane's
-  // own mint") — the first the walk meets wins, both are the
-  // family's named refusals
+  // D2-LNX cut 1: the ELF lanes CARRY the C lane now — the ext
+  // call routes through the module stub (the isel doors widened),
+  // the data_ptr mint seats on every native road (THE LINUX I32
+  // FICTION LAW), and the build takes the dynamic family whole
+  // (the shape laws pin in battery_elf_dyn; this row pins the
+  // ROUTING: both ELF roads build native115 green and
+  // deterministic, the wasm road alone still refuses)
   match build_native("tests/ir/native115.rho", "arm64") {
-    Result.Ok(_) => {
-      assert(false);
-      return;
-    },
-    Result.Err(e3) => {
-      if !text.contains(e3, "outside the module") {
-        if !text.contains(e3, "mac C lane") {
+    Result.Ok(img_a) => {
+      match build_native("tests/ir/native115.rho", "arm64") {
+        Result.Ok(img_b) => {
+          if len(img_a) != len(img_b) {
+            assert(false);
+            return;
+          }
+          let mut qi: usize = 0;
+          while qi < len(img_a) {
+            assert(img_a[qi] == img_b[qi]);
+            qi = qi + 1;
+          }
+        },
+        Result.Err(_) => {
           assert(false);
           return;
-        }
+        },
       }
+    },
+    Result.Err(e3) => {
+      printf("arm64 build failed: {}\n", e3);
+      assert(false);
+      return;
     },
   }
   match build_native("tests/ir/native115.rho", "amd64") {
-    Result.Ok(_) => {
+    Result.Ok(_) => {},
+    Result.Err(e4) => {
+      printf("amd64 build failed: {}\n", e4);
       assert(false);
       return;
-    },
-    Result.Err(e4) => {
-      if !text.contains(e4, "outside the module") {
-        if !text.contains(e4, "mac C lane") {
-          assert(false);
-          return;
-        }
-      }
     },
   }
 }

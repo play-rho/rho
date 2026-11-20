@@ -961,6 +961,63 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
   };
   // the anchor marker (the arm64 twin's own channel)
   syms.push(NativeSym { off: anchor, name: "rt_symtab_anchor" });
+  // D2-LNX cut 1: the extern stub table — THE FIXUPS-SCAN LAW
+  // (the amd64 twin of the arm64 tail's br_labels scan): the
+  // extern call rides a rel32 FIXUP row (E8 + the stub label), so
+  // the distinct stub_<sym> names ride the fixups list, not
+  // br_labels. Every stub gets its 6-byte body here (FF 25
+  // 00 00 00 00 — jmp qword [rip+0], pre-zeroed: the ELF writer
+  // patches the disp against the JUMP_SLOT GOT slot, the writer
+  // alone owning both final addresses), a ffi_stub_<sym> sym row
+  // carrying the offset. First-note order, deterministic; an
+  // extern-free build names no stub (the bytes unchanged)
+  {
+    let mut stubs: Vec[string] = Vec.default();
+    {
+      let mut ni: usize = 0;
+      while ni < a.fixups.len() {
+        let lb = a.fixups.get(ni).get().label;
+        if len(lb) > 5 {
+          let mut pre_ok = true;
+          let pre = "stub_";
+          let mut pi2: usize = 0;
+          while pi2 < 5 {
+            if lb[pi2] != pre[pi2] {
+              pre_ok = false;
+            }
+            pi2 = pi2 + 1;
+          }
+          if pre_ok {
+            let mut seen = false;
+            let mut si4: usize = 0;
+            while si4 < stubs.len() {
+              if stubs.get(si4).get() == lb {
+                seen = true;
+              }
+              si4 = si4 + 1;
+            }
+            if !seen {
+              stubs.push(lb);
+            }
+          }
+        }
+        ni = ni + 1;
+      }
+    };
+    {
+      let mut si5: usize = 0;
+      while si5 < stubs.len() {
+        let lb2 = stubs.get(si5).get();
+        a.label(lb2);
+        // jmp qword [rip+rel32] — the writer patches the disp
+        a.emit8(255);
+        a.emit8(37);
+        a.emit32le(0);
+        syms.push(NativeSym { off: a.label_offset(lb2).get(), name: "ffi_" + lb2 });
+        si5 = si5 + 1;
+      }
+    }
+  };
   let mut imgb: []u8 = match a.finish() {
     Result.Err(ef) => {
       return Result.Err(ef);
@@ -1617,15 +1674,16 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
   // thunk band's base is known. A local symbol row; the writers
   // seat every row they are handed
   syms.push(NativeSym { off: anchor, name: "rt_symtab_anchor" });
-  // D2b (the C lane's first cut, mac): the extern stub table —
-  // every distinct stub_<sym> the fns' bl notes named gets its
-  // 12-byte body here (ADRP X16,#0 + LDR X16,[X16,#0] + BR X16,
-  // pre-zeroed: the macho writer patches the pair against the
-  // dyld-bound GOT slot — the writer owns both addresses), a
-  // ffi_stub_<sym> sym row carrying the offset. First-note order,
-  // deterministic; the ELF lanes never name a stub (the precheck
-  // refuses the extern call there whole)
-  if mac == 1 {
+  // D2b (the C lane's first cut, mac) + D2-LNX cut 1 (the ELF
+  // twin): the extern stub table — every distinct stub_<sym> the
+  // fns' bl notes named gets its 12-byte body here (ADRP X16,#0 +
+  // LDR X16,[X16,#0] + BR X16, pre-zeroed: the writer patches the
+  // pair against the GOT slot — dyld-bound on mac, a JUMP_SLOT
+  // rela on the ELF roads), a ffi_stub_<sym> sym row carrying the
+  // offset. First-note order, deterministic; an extern-free road
+  // names no stub (the table is the no-op it always was)
+  {
+    let _ = mac;
     let mut stubs: Vec[string] = Vec.default();
     {
       let mut ni: usize = 0;
@@ -1660,9 +1718,13 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
     };
     {
       // the stub table is 4-aligned (arm64's own law — the rt
-      // band's tail may leave the buffer at any byte)
-      while a.bytes_len() % 4 != 0 {
-        a.emit8(0);
+      // band's tail may leave the buffer at any byte); the pad
+      // rides the non-empty table alone (an extern-free module
+      // keeps its historical bytes whole)
+      if stubs.len() > 0 {
+        while a.bytes_len() % 4 != 0 {
+          a.emit8(0);
+        }
       }
       let mut si5: usize = 0;
       while si5 < stubs.len() {
@@ -1678,7 +1740,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
         si5 = si5 + 1;
       }
     }
-  }
+  };
   // N1.1c: the darwin pool rides at the image tail — the head's
   // copy note rides the ADRP+ADD far pair since the session-84
   // find (+-4GiB): the old +-1MiB ADR image-size law on the mac
@@ -1774,6 +1836,11 @@ pub use elf.elf_static_pool;
 pub use elf.elf_static_syms;
 pub use elf.elf_static_syms_w;
 pub use elf.elf_static_syms_d;
+// D2-LNX cut 1: the dynamic family (extern "C" imports through
+// musl's loader) + the driver's road router
+pub use elf.elf_road;
+pub use elf.elf_dynamic;
+pub use elf.DYN_BASE;
 pub use elf.POOL_BASE;
 pub use elf.POOL_CAP;
 pub use elf.BSS_BASE;

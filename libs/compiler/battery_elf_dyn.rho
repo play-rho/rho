@@ -1,0 +1,378 @@
+// battery_elf_dyn.rho — the D2-LNX cut 1 rows (the pending linux
+// box's first imports): the dynamic ELF family's white-box pins —
+// the driver's road router (an ffi-carrying build takes PT_INTERP
+// + PT_DYNAMIC + the RW dyn PT_LOAD; the plain road stays the
+// historical static bytes), the musl laws the probe ladder pinned
+// (THE HASH LAW's table present, THE DYN-PT_LOAD LAW's own RW
+// mapping, THE GOT-ALIGNMENT LAW's 8-aligned slots, THE SONAME
+// LAW's libc.musl-* name, THE ISA JUMP_SLOT LAW's 7/1026), and
+// the family's named refusals (the wasm selector, the debug road).
+// fuel: 274877906944
+use std.collections.Vec;
+use std.collections.Map;
+use driver.build_native;
+use driver.build_wasm;
+use battery_stmt.str_contains;
+use backends.native.NativeSym;
+use backends.native.DwarfFn;
+use backends.native.elf_road;
+use backends.native.EM_X86_64;
+// little-endian readers over the built image
+fn u16at(b: []u8, off: usize) -> i64 {
+  return b[off] as i64 | b[off + 1] as i64 << 8;
+}
+fn u32at(b: []u8, off: usize) -> i64 {
+  return b[off] as i64 | b[off + 1] as i64 << 8 | b[off + 2] as i64 << 16 | b[off + 3] as i64 << 24;
+}
+fn u64at(b: []u8, off: usize) -> i64 {
+  let mut v: i64 = 0;
+  let mut i: usize = 0;
+  while i < 8 {
+    v = v | b[off + i] as i64 << 8 * (i as i64);
+    i = i + 1;
+  }
+  return v;
+}
+// the file offset of a vaddr, through whichever PT_LOAD covers it
+// (THE DYN-PT_LOAD LAW's own proof: the tag table must sit inside
+// a mapped segment — the helper refuses otherwise by returning -1)
+fn va_off(b: []u8, va: i64) -> i64 {
+  let phnum = u16at(b, 56);
+  let mut i: usize = 0;
+  while i < phnum as usize {
+    let at: usize = 64 + 56 * i;
+    if u32at(b, at) == 1 {
+      let vaddr = u64at(b, at + 16);
+      let fsz = u64at(b, at + 32);
+      if va >= vaddr && va < vaddr + fsz {
+        return va - vaddr + u64at(b, at + 8);
+      }
+    }
+    i = i + 1;
+  }
+  return 0 - 1;
+}
+// the .dynamic tags as a map (stops at DT_NULL)
+fn dyn_tags(b: []u8) -> Map[i64, i64] {
+  let mut m: Map[i64, i64] = Map.default();
+  let phnum = u16at(b, 56);
+  let mut i: usize = 0;
+  while i < phnum as usize {
+    let at: usize = 64 + 56 * i;
+    if u32at(b, at) == 2 {
+      let doff = va_off(b, u64at(b, at + 16));
+      let mut k: i64 = 0;
+      while k < 64 {
+        let tag = u64at(b, (doff + 16 * k) as usize);
+        if tag == 0 {
+          break;
+        }
+        m.put(tag, u64at(b, (doff + 16 * k + 8) as usize));
+        k = k + 1;
+      }
+    }
+    i = i + 1;
+  }
+  return m;
+}
+// the byte-string at a file offset (comparison by hand — a C
+// string's bytes, not a formatting lane)
+fn cstr_bytes(b: []u8, off: i64) -> Vec[u8] {
+  let mut v: Vec[u8] = Vec.default();
+  let mut i = off;
+  while b[i as usize] != 0 {
+    v.push(b[i as usize]);
+    i = i + 1;
+  }
+  return v;
+}
+fn bytes_eq_str(v: Vec[u8], s: string) -> bool {
+  if v.len() != len(s) as usize {
+    return false;
+  }
+  let mut i: usize = 0;
+  while i < v.len() {
+    if v.get(i).get() != s[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+// the PT_INTERP string (the loader's own path)
+fn interp_str(b: []u8) -> Vec[u8] {
+  let phnum = u16at(b, 56);
+  let mut i: usize = 0;
+  while i < phnum as usize {
+    let at: usize = 64 + 56 * i;
+    if u32at(b, at) == 3 {
+      let off = u64at(b, at + 8);
+      let fsz = u64at(b, at + 32);
+      let mut v: Vec[u8] = Vec.default();
+      let mut k: i64 = 0;
+      while k < fsz - 1 {
+        v.push(b[(off + k) as usize]);
+        k = k + 1;
+      }
+      return v;
+    }
+    i = i + 1;
+  }
+  return Vec.default();
+}
+// the family's shared walk: the phdr trio, the musl laws, the
+// per-ISA rela number — `want` the expected JUMP_SLOT number
+fn dyn_shape_ok(b: []u8, want_rtype: i64, want_interp: string, want_needed: string) -> string {
+  if u16at(b, 16) != 2 {
+    return "e_type is not ET_EXEC";
+  }
+  let phnum = u16at(b, 56);
+  if phnum != 6 {
+    return "e_phnum " + format("{}", phnum) + " (the bss window rides every k.* image)";
+  }
+  // PT_INTERP + PT_DYNAMIC + the RW dyn PT_LOAD all present
+  let mut has_interp = false;
+  let mut has_dyn = false;
+  let mut dyn_va: i64 = 0;
+  let mut has_rw = false;
+  let mut i: usize = 0;
+  while i < phnum as usize {
+    let at: usize = 64 + 56 * i;
+    let t = u32at(b, at);
+    if t == 3 {
+      has_interp = true;
+    }
+    if t == 2 {
+      has_dyn = true;
+      dyn_va = u64at(b, at + 16);
+    }
+    if t == 1 && u32at(b, at + 4) == 6 {
+      has_rw = true;
+    }
+    i = i + 1;
+  }
+  if !has_interp {
+    return "no PT_INTERP";
+  }
+  if !has_dyn {
+    return "no PT_DYNAMIC";
+  }
+  if !has_rw {
+    return "no RW PT_LOAD (THE DYN-PT_LOAD LAW)";
+  }
+  if !bytes_eq_str(interp_str(b), want_interp) {
+    return "the interp path";
+  }
+  let tags = dyn_tags(b);
+  // THE SONAME LAW: the NEEDED names musl's own soname
+  let strtab = tags.get(5).get_or(0 - 1);
+  let strsz = tags.get(10).get_or(0);
+  let needed_off = tags.get(1).get_or(0 - 1);
+  if strtab < 0 || needed_off < 0 {
+    return "no DT_STRTAB/DT_NEEDED";
+  }
+  if !bytes_eq_str(cstr_bytes(b, va_off(b, strtab) + needed_off), want_needed) {
+    return "the DT_NEEDED name (THE SONAME LAW)";
+  }
+  if strsz <= 0 {
+    return "DT_STRSZ";
+  }
+  if tags.get(11).get_or(0) != 24 {
+    return "DT_SYMENT";
+  }
+  // BIND_NOW present (tag 24)
+  if !tags.has(24) {
+    return "no DT_BIND_NOW";
+  }
+  // THE GOT-ALIGNMENT LAW: PLTGOT and every rela target 8-aligned
+  let pltgot = tags.get(3).get_or(1);
+  if pltgot % 8 != 0 {
+    return "PLTGOT " + format("{}", pltgot) + " is not 8-aligned";
+  }
+  if tags.get(20).get_or(0) != 7 {
+    return "DT_PLTREL is not RELA";
+  }
+  let jmprel = tags.get(23).get_or(0 - 1);
+  let pltrelsz = tags.get(2).get_or(0);
+  if jmprel < 0 {
+    return "no DT_JMPREL";
+  }
+  if pltrelsz % 24 != 0 || pltrelsz == 0 {
+    return "DT_PLTRELSZ " + format("{}", pltrelsz);
+  }
+  // THE HASH LAW: the table present, nbucket=1, nchain=1+nsyms,
+  // every chain word 0 (the import-only truth)
+  let hash = tags.get(4).get_or(0 - 1);
+  if hash < 0 {
+    return "no DT_HASH (THE HASH LAW — musl walks it in EVERY dso)";
+  }
+  let hoff = va_off(b, hash);
+  if u32at(b, hoff as usize) != 1 {
+    return "hash nbucket";
+  }
+  let nchain = u32at(b, (hoff + 4) as usize);
+  let nsyms = pltrelsz / 24;
+  let want_chain: i64 = 1 + nsyms;
+  if nchain != want_chain {
+    return "hash nchain " + format("{}", nchain) + " vs " + format("{}", want_chain) + " syms";
+  }
+  {
+    let mut k: i64 = 0;
+    while k < 1 + 1 + nsyms {
+      if u32at(b, (hoff + 8 + 4 * k) as usize) != 0 {
+        return "a nonzero hash chain word";
+      }
+      k = k + 1;
+    }
+  };
+  // THE ISA JUMP_SLOT LAW + the slot law: every rela targets its
+  // own 8-aligned GOT slot in order
+  let roff = va_off(b, jmprel);
+  let mut k2: i64 = 0;
+  while k2 < nsyms {
+    let at = (roff + 24 * k2) as usize;
+    let r_offset = u64at(b, at);
+    let r_info = u64at(b, at + 8);
+    if r_offset != pltgot + 24 + 8 * k2 {
+      return "rela " + format("{}", k2) + " target " + format("{}", r_offset);
+    }
+    if r_offset % 8 != 0 {
+      return "rela " + format("{}", k2) + " target not 8-aligned";
+    }
+    if (r_info & 4294967295) != want_rtype {
+      return "rela " + format("{}", k2) + " type " + format("{}", r_info & 4294967295) + " (THE ISA JUMP_SLOT LAW)";
+    }
+    if r_info >> 32 != 1 + k2 {
+      return "rela " + format("{}", k2) + " sym index";
+    }
+    k2 = k2 + 1;
+  }
+  // GOT[0] = &_DYNAMIC (the conventional seat)
+  let g0 = u64at(b, va_off(b, pltgot) as usize);
+  if g0 != dyn_va {
+    return "GOT[0] " + format("{}", g0) + " (want &_DYNAMIC " + format("{}", dyn_va) + ")";
+  }
+  return "";
+}
+test "elf dyn: D2-LNX cut 1 — extern C lands on both ELF roads (PT_INTERP/PT_DYNAMIC/BIND_NOW), deterministic; the shape laws hold" {
+  // amd64: three imports (getpid/abs/strlen), JUMP_SLOT type 7
+  let a = match build_native("tests/ir/native140.rho", "amd64") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("amd64 build failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  let a2 = match build_native("tests/ir/native140.rho", "amd64") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("amd64 rebuild failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  if len(a) != len(a2) {
+    assert(false);
+    return;
+  }
+  {
+    let mut i: usize = 0;
+    while i < len(a) {
+      assert(a[i] == a2[i]);
+      i = i + 1;
+    }
+  };
+  let why1 = dyn_shape_ok(a, 7, "/lib/ld-musl-x86_64.so.1", "libc.musl-x86_64.so.1");
+  if why1 != "" {
+    printf("amd64 shape: {}\n", why1);
+    assert(false);
+    return;
+  }
+  // arm64: the same laws, JUMP_SLOT type 1026
+  let r = match build_native("tests/ir/native140.rho", "arm64") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("arm64 build failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  let why2 = dyn_shape_ok(r, 1026, "/lib/ld-musl-aarch64.so.1", "libc.musl-aarch64.so.1");
+  if why2 != "" {
+    printf("arm64 shape: {}\n", why2);
+    assert(false);
+    return;
+  }
+  // THE STUB PATCH LAW, amd64: three jmp [rip+rel32] stubs whose
+  // displacements land exactly on the three GOT slots (the RX
+  // PT_LOAD maps file offset 0 at ELF_BASE, so a stub's vaddr is
+  // 4194304 + its file offset)
+  let tags = dyn_tags(a);
+  let pltgot = tags.get(3).get_or(1);
+  let phnum2 = u16at(a, 56);
+  let mut k: usize = 64 + 56 * (phnum2 as usize);
+  let mut found: i64 = 0;
+  while k + 6 <= len(a) as usize {
+    if a[k] == 255 && a[k + 1] == 37 {
+      let disp = u32at(a, k + 2);
+      let target: i64 = 4194304 + k as i64 + 6 + disp;
+      if target != pltgot + 24 + 8 * found {
+        printf("stub {} targets {} not {}\n", found, target, pltgot + 24 + 8 * found);
+        assert(false);
+        return;
+      }
+      found = found + 1;
+    }
+    k = k + 1;
+  }
+  if found != 3 {
+    printf("stub count {} (want 3)\n", found);
+    assert(false);
+    return;
+  }
+}
+test "elf dyn: the wasm road still refuses the selector by name (the two-segment extern names a wasm module)" {
+  match build_wasm("tests/ir/native140.rho") {
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+    Result.Err(e) => {
+      if !str_contains(e, "the native FFI lane") {
+        if !str_contains(e, "names native facts") {
+          assert(false);
+          return;
+        }
+      }
+    },
+  }
+}
+test "elf dyn: the debug road refuses by name (the .debug sections ride a later row)" {
+  // white-box at the router's own door: an ffi-carrying syms list
+  // plus ONE DwarfFn row refuses by name (the whole-build route
+  // through the debug chain meets the lane's own earlier marks on
+  // this fixture — the boundary this row owns is the ROUTER's)
+  let mut syms: Vec[NativeSym] = Vec.default();
+  syms.push(NativeSym { off: 0, name: "ffi_stub_getpid" });
+  let mut dfns: Vec[DwarfFn] = Vec.default();
+  dfns.push(DwarfFn { addr: 0, slo: 0, end: 8, name: "main", file: "x.rho", notes: Vec.default() });
+  match elf_road(EM_X86_64, make([]u8, 16), make([]u8, 0), 0, syms, dfns) {
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+    Result.Err(e) => {
+      if !str_contains(e, "debug seat rides a later row") {
+        assert(false);
+        return;
+      }
+    },
+  }
+}

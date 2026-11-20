@@ -622,16 +622,18 @@ pub fn low_intrinsic[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
       4096
     });
   }
-  // D2b cut 2: data_ptr(buf) — the buffer pair's data lane as
-  // the ptr class. THE MAC ROAD ALONE (road 3): the C lane's
-  // first cut seats imports there; the other native roads refuse
-  // (never a truncated pointer), the wasm road refused at check
-  // (the §19.2 split). The lane-0 read rides the mac widening
-  // (widen_buf_lane0_mac flips the pair's carriers to lane 1,
-  // the 64-bit seat — the stub's x0 arg rides the full pointer)
+  // D2b cut 2 + D2-LNX cut 1: data_ptr(buf) — the buffer pair's
+  // data lane as the ptr class. EVERY native road: the mac road's
+  // read rides the mac widening (widen_buf_lane0_mac flips the
+  // pair's carriers to lane 1, the 64-bit seat), and the linux
+  // roads ride the lane-0 form whole — THE LINUX I32 FICTION LAW
+  // (model.rho's own law: the linux bss window sits under 2GiB
+  // where the i32 carrier is lossless; the 32-bit arg moves
+  // zero-extend at the C ABI seats). The wasm road refused at
+  // check (the §19.2 split); this gate is its defense seat
   if id == 61 {
-    if lw.ck.road != 3 {
-      lw.err = "lowering: intrinsics.native.data_ptr is the mac C lane's own mint (D2b — the other roads ride their own seats)";
+    if lw.ck.road == 0 {
+      lw.err = "lowering: intrinsics.native.data_ptr reached the wasm road (the check-time refusal was bypassed)";
       return Val.I64(0);
     }
     let at = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);

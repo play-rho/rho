@@ -49,7 +49,54 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
-### Session 173 (2026-11-19): E1's linux seats, cut 4 — THE OPEN FAMILY; THE R9 SOURCE LAW closes the probe ladder's whole arc; E1's ROW CLOSED
+### Session 174 (2026-11-20): D2-LNX cut 1 — THE FIRST IMPORTS; the musl probe ladder pins the loader's laws before a line of compiler code
+
+The session opened clean (no uncommitted tree — the first
+flight's revert held). THE ORDER OF OPERATIONS is this session's
+own method: the musl crash was probed to root BEFORE rebuilding
+the flight — a hand-built minimal dynamic ELF (a python
+generator, /tmp scaffolding) walked the negative ladder under
+docker alpine until the laws were LAWS and not theories: THE
+HASH LAW is the exe's OWN table (musl resolves every JMPREL
+through the global scope starting at the exe; hashless = the
+NULL-deref class, rc=139 — the first flight's crash root), THE
+DYN-PT_LOAD LAW (a PT_DYNAMIC outside every PT_LOAD segfaults),
+the SONAME fallback (libc.so.6 LOADS on this musl via the
+shortname match — the emitted name stays the exact soname
+libc.musl-*.so.1), and nchain freedom (an import-only exe's
+chain contents are never walked). With the map exact, the
+implementation landed in one pass: the isel doors (arm64's call
+door + note_call; amd64's door + the E8 emission — THE
+FIXUPS-SCAN LAW for the amd64 stub table), the arm64 tail's
+stub block ungated (with v6's 1007 byte-pin catching the pad
+guard the very first battery run — an extern-free module must
+keep its bytes whole), data_ptr's mint widened (THE LINUX I32
+FICTION LAW — the bss window under 2GiB makes the lane-0
+carrier lossless), elf_road + elf_dynamic (the dyn blob at
+DYN_BASE 0x4600000, the bss window's own top; BIND_NOW — no
+lazy stub table, deterministic), and the driver's two writer
+seats routed. TWO FLIGHT FINDS: THE ISA JUMP_SLOT LAW (1026
+not 7 on aarch64 — musl names the refusal) and THE
+GOT-ALIGNMENT LAW'S LIVE CATCH (the rela block's missing pad
+left the slots 4-mod-8; the arm64 E2E segfaulted with x16
+holding code bytes — the LDR's imm12 truncated the half-word;
+the pad + the law's comment seated at the rela block). E2E:
+native140 — getpid/abs/strlen through the pointer mint, BOTH
+ELF roads under docker alpine, "pid ok" rc=0, deterministic
+over two builds. Witnesses: battery_elf_dyn 3/3 (the shape
+laws: the phdr trio, the soname, PLTGOT 8-aligned, the rela
+rows' ISA number + slot order, the hash shape, GOT[0] =
+&_DYNAMIC, the amd64 stub-patch law, the wasm + debug
+refusals), battery_macho_dylib's D2b row re-pinned (both ELF
+roads build green), v6 35/35, battery_native 36/36, the macho
+static batteries, the wasm canary byte-identical, INC_VTAG
+re-keyed (12572728001346605798 over 217 files), the smoke's
+new dlnx legs (tools/native_smoke_dlnx.sh — both roads under
+docker, the parent's leg-4 seam). OPEN in D2-LNX: cut 2 (the
+dlsym seat), cut 3 (the .so artifact), cut 4 (the static link
+on ELF), cut 5 (the header + varargs).
+
+---
 
 The session opened on the uncommitted cut-4 tree (the open
 family's whole implementation sitting in the working set:

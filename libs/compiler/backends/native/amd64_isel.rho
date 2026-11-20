@@ -15,6 +15,7 @@ use regfile.target_amd64_linux;
 use regfile.reg_of;
 use regfile.linear_scan;
 use emit.Asm;
+use emit.ffi_sym_of;
 use ir.IrFunc;
 use ir.OpRef;
 use ir.IrOp;
@@ -1135,11 +1136,11 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
             if wide2 == 2 {
               return Result.Err("isel_amd64: the futex marker (wide==2) is the wasm road's atomic form — the native roads ride the k.futex_* calls (cut 6a)");
             }
-            if off2 as i64 % (if wide2 == 1 {
+            if off2 as i64 % if wide2 == 1 {
               8
             } else {
               4
-            }) != 0 {
+            } != 0 {
               return Result.Err("isel_amd64: " + f.name + ": an atomic at +" + format("{}", off2 as i64) + " is width-misaligned (the lock forms demand natural alignment)");
             }
             if off2 > 127 {
@@ -1253,16 +1254,29 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
               ki = ki + 1;
             }
             if !hit {
-              // E2's entry stub alone rides the mac lane now —
-              // cut 7 (2026-11-19) seated the clone tails on this
-              // road (the raw leaves: mmap/clone/futex-join, the
-              // trampoline inline in the child path — no entry fn
-              // exists here), so spawn/join live in the rt list
-              // and never reach this door
-              if name == "k.thread_entry" {
-                return Result.Err("isel_amd64: the pthread entry stub rides the mac lane alone (E2's native cut 4) — the linux roads' clone tails carry the trampoline inline (cut 7), no entry fn exists here");
+              // D2-LNX cut 1: an extern "C" call routes through the
+              // module's 6-byte stub (jmp [rip+rel32], the tail's
+              // fixups-scan emission); the ELF writer pairs the stub
+              // with its JUMP_SLOT GOT slot
+              let mut ffi_ok = false;
+              match ffi_sym_of(name) {
+                Option.Some(_) => {
+                  ffi_ok = true;
+                },
+                Option.None => {},
               }
-              return Result.Err("isel_amd64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
+              if !ffi_ok {
+                // E2's entry stub alone rides the mac lane now —
+                // cut 7 (2026-11-19) seated the clone tails on this
+                // road (the raw leaves: mmap/clone/futex-join, the
+                // trampoline inline in the child path — no entry fn
+                // exists here), so spawn/join live in the rt list
+                // and never reach this door
+                if name == "k.thread_entry" {
+                  return Result.Err("isel_amd64: the pthread entry stub rides the mac lane alone (E2's native cut 4) — the linux roads' clone tails carry the trampoline inline (cut 7), no entry fn exists here");
+                }
+                return Result.Err("isel_amd64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
+              }
             }
           },
           IrOp.Cast(to, cv) => {

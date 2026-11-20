@@ -1244,6 +1244,9 @@ if [ -x ./build/rho-self ]; then
     # E2's linux window (extracted at the 2026-11-19 file-size
     # cut's second extraction — the futex tail + the lock forms)
     . "$ROOT/tools/native_smoke_e2linux.sh"
+    # D2-LNX (the pending linux box, cut 1: the first imports —
+    # extern "C" through musl's loader, both ELF roads)
+    . "$ROOT/tools/native_smoke_dlnx.sh"
     # N1.1f: string EQUALITY un-refused — k.strequal's mac seat
     # (the dual-test normalizer) execs green: every compare branch
     # rides in native53 (equal content, len mismatch, same-len

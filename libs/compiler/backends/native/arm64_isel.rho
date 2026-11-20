@@ -381,19 +381,18 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
               ki = ki + 1;
             }
             if !hit {
-              // D2b (the C lane's first cut): the MAC lane routes an
-              // extern "C" call through the module's stub table (the
-              // tail emits the stub; the macho writer pairs it with a
-              // dyld-bound GOT slot). The ELF lanes keep the refusal —
-              // their C row rides D2b's linux seats
+              // D2b (the C lane's first cut, mac) + D2-LNX cut 1
+              // (the linux twin): an extern "C" call routes through
+              // the module's stub table on EVERY native road here —
+              // the tail emits the 12-byte stub, and the writer
+              // pairs it with its GOT slot (dyld-bound on mac, a
+              // JUMP_SLOT rela on the ELF roads' dyn blob)
               let mut ffi_ok = false;
-              if mac == 1 {
-                match ffi_sym_of(name) {
-                  Option.Some(_) => {
-                    ffi_ok = true;
-                  },
-                  Option.None => {},
-                }
+              match ffi_sym_of(name) {
+                Option.Some(_) => {
+                  ffi_ok = true;
+                },
+                Option.None => {},
               }
               if !ffi_ok {
                 // THE MAC E1 REFUSAL'S NEW SEAT (2026-11-20, the

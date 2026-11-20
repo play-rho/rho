@@ -788,6 +788,63 @@ hold.
       channel — the loader may read the phdrs from a seat we
       do not set). The register's estimate stands: cut 1 is
       one focused session with this map.]
+      [D2-LNX CUT 1 LANDED (2026-11-20, session 174) — THE FIRST
+      IMPORTS: extern "C" calls libc on BOTH ELF roads through
+      musl's loader. THE PROBE LADDER FIRST (the crash root
+      pinned before any compiler code): a hand-built minimal
+      dynamic ELF under docker alpine answered the map's open
+      probes — the hashless image IS the NULL-deref class
+      (rc=139; musl resolves every JMPREL through the global
+      scope STARTING at the exe itself, so THE HASH LAW is the
+      EXE'S OWN table: nbucket=1, nchain=1+next, every bucket/
+      chain word 0 — the import-only truth), a PT_DYNAMIC
+      outside every PT_LOAD segfaults (rc=139, THE DYN-PT_LOAD
+      LAW), DT_NEEDED "libc.so.6" survives musl's shortname
+      fallback (rc=5 — the fallback masks the miss, never rely
+      on it; the emitted name is the exact soname
+      libc.musl-{x86_64,aarch64}.so.1), and an unaligned PLTGOT
+      loads on x86 but the arm64 road catches it live (see
+      below). THE IMPLEMENTATION: the isel doors widened (the
+      arm64 call door + note_call route ffi names to the module
+      stub on every road; the amd64 door + the E8 emission name
+      stub_<sym> — THE FIXUPS-SCAN LAW: the amd64 tail's stub
+      table reads the fixups list, not br_labels, emitting the
+      6-byte jmp [rip+rel32] with a pre-zeroed disp); the arm64
+      tail's 12-byte stub table ungated from mac (an
+      extern-free module keeps its bytes whole — the pad rides
+      the non-empty table alone, v6's 1007 pin the catch);
+      data_ptr's mint widened to every native road — THE LINUX
+      I32 FICTION LAW (model.rho's own law: the bss window under
+      2GiB makes the lane-0 carrier lossless; the 32-bit arg
+      moves zero-extend at the C ABI seats). THE WRITER:
+      elf_road routes (an ffi_stub-carrying build → the dynamic
+      family, the plain road → the historical static bytes;
+      the debug road refuses by name, a later row), elf_dynamic
+      builds the dyn blob (dynsym/dynstr/hash/rela.plt/got.plt/
+      dynamic at DYN_BASE 0x4600000 — the bss window's own top)
+      with PT_INTERP + PT_DYNAMIC + the RW dyn PT_LOAD, BIND_NOW
+      (no lazy stub table — deterministic), and patches the
+      stubs against their GOT slots (the macho pair law's own
+      ADRP/LDR math; the amd64 rel32 disp). FLIGHT FINDS: THE
+      ISA JUMP_SLOT LAW (1026 not 7 on aarch64 — musl refuses
+      the x86 number by name), THE GOT-ALIGNMENT LAW'S LIVE
+      CATCH (the rela block's missing pad left the slots
+      4-mod-8; the LDR's imm12 truncated 268>>3 and the stub
+      read four bytes off its slot — the arm64 E2E segfaulted
+      with x16 holding code bytes; the rela block pads now, the
+      law's own comment seated at the pad). E2E: native140 —
+      getpid/abs/strlen (the pointer mint through data_ptr, the
+      explicit C string) on BOTH ELF roads under docker
+      alpine, "pid ok" rc=0, deterministic over two builds.
+      Witnesses: battery_elf_dyn 3/3 (the shape laws — the
+      phdr trio, the soname, PLTGOT 8-aligned, the rela rows'
+      ISA number and slot order, the hash table's shape, GOT[0]
+      = &_DYNAMIC, the amd64 stub-patch law, the wasm refusal,
+      the debug refusal), battery_macho_dylib's D2b row
+      re-pinned (both ELF roads build green now), v6 35/35,
+      battery_native 36/36, the canary byte-identical, the
+      smoke's new dlnx legs (tools/native_smoke_dlnx.sh, both
+      roads under docker).]
 - [x] **E2 (0.4.0) — NATIVE THREADS + THE SYNCHRONIZATION
       SURFACE**: thread_spawn/join on the native roads (the
       wasm-threads profile keeps its own lane), and

@@ -1,0 +1,50 @@
+// native140.rho — D2-LNX CUT 1's E2E witness (the pending linux
+// box): extern "C" declares libc imports on the ELF roads; the
+// call routes through the module's stub (the 6-byte amd64 jmp
+// [rip+rel32] / the 12-byte arm64 ADRP+LDR+BR pair), the stub
+// pairs with a JUMP_SLOT GOT slot resolved by musl's loader at
+// load (PT_INTERP + PT_DYNAMIC + the RW dyn PT_LOAD, BIND_NOW),
+// and the image runs under alpine linux (docker) against the
+// SONAME law's own name. The wasm road refuses the selector by
+// name (the must-fail expect below); the mac road keeps its own
+// lane (native115). The pointer seat rides the same mint the mac
+// road owns — THE LINUX I32 FICTION LAW (the bss window under
+// 2GiB makes the lane-0 carrier lossless).
+// expect: the native FFI lane
+extern "C" "getpid" : fn() -> i32;
+extern "C" "abs" : fn(i32) -> i32;
+extern "C" "strlen" : fn(ptr[u8]) -> u64;
+fn main() -> i32 {
+  let pid = getpid();
+  let a = abs(0 - 7);
+  if a != 7 {
+    printf("abs wrong\n");
+    return 1;
+  }
+  if pid <= 0 {
+    printf("pid bad\n");
+    return 1;
+  }
+  // the pointer seat: the explicit C string — a NUL-terminated
+  // buffer, its data pointer through intrinsics.native.data_ptr
+  // (a rho string is never implicitly a C string)
+  let b = "hello ffi";
+  let mut cs = make([]u8, len(b) as usize + 1, 0);
+  let mut i: usize = 0;
+  while i < len(b) as usize {
+    cs[i] = b[i];
+    i = i + 1;
+  }
+  cs[len(b) as usize] = 0;
+  let mut n = 0;
+  unsafe {
+    let p: ptr[u8] = intrinsics.native.data_ptr(cs);
+    n = strlen(p) as i32;
+  }
+  if n != 9 {
+    printf("strlen wrong {}\n", n);
+    return 1;
+  }
+  printf("pid ok\n");
+  return 0;
+}

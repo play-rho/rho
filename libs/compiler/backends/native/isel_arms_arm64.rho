@@ -74,19 +74,19 @@ use iselh_sel.sel_store_back64;
 use iselh_f32.ty_sign_extends;
 use ir.Term;
 use ir.Val;
-// D2b: the call's bl target — a module fn branches to its label;
-// an extern "C" name (the mac lane alone) branches to the module's
-// STUB for the symbol (the tail emits the body; the macho writer
-// pairs it with a dyld-bound GOT slot)
+// D2b + D2-LNX cut 1: the call's bl target — a module fn branches
+// to its label; an extern "C" name branches to the module's STUB
+// for the symbol on EVERY road here (the tail emits the body; the
+// macho writer pairs it with a dyld-bound GOT slot, the ELF writer
+// with a JUMP_SLOT rela)
 fn note_call_arm64(mut a: Asm, name: string, mac: i32) {
-  if mac == 1 {
-    match ffi_sym_of(name) {
-      Option.Some(sym) => {
-        a.note_branch("stub_" + sym, 2483027968 as u32, 26);
-        return;
-      },
-      Option.None => {},
-    }
+  let _ = mac;
+  match ffi_sym_of(name) {
+    Option.Some(sym) => {
+      a.note_branch("stub_" + sym, 2483027968 as u32, 26);
+      return;
+    },
+    Option.None => {},
   }
   a.note_branch("fn_" + name, 2483027968 as u32, 26);
 }
