@@ -49,6 +49,46 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 175, second wind (2026-11-20): D2-LNX cut 3b LANDS — THE LOAD-TIME BINDING; five latent defects healed on the way
+
+The open tail's map said "the residual probe is what musl's
+do_init keys on" — the probe ladder ran and the answer is a LAW:
+musl runs NO constructors at load (exe's own or deps') unless
+the app enters through libc's __libc_start_main; a raw-syscall
+exe never triggers the ctor channel (five probes: hand-built
+INIT_ARRAY/DT_INIT pairs, a gcc ctor lib green under gcc and
+dead under a raw-entry exe, libc merely NEEDED, the exe's own
+INIT_ARRAY). THE LAZY-INIT SEAT is the cure: the export thunks
+self-initialize on first entry (cbz the cell, bl the idempotent
+module head, reload), the band 24→44 bytes with two adrp patch
+seats. The call-proof then exposed FIVE latent defects, all
+healed in the landing: the dynsym st_value rode the adrp seat
+(+4 — a frame-unbalancer no E2E had ever called through; the
+C symbol is the stp), the initializer clobbered the C argument
+registers on the cold lane (x0-x7/d0-d7 now parked — rho_scale
+answered 0, rho_add INT_MIN), the window-establish's absent
+path inherited mincore's -ENOMEM as its mmap hint AND rode one
+nibble wide on the length (5GiB, not 4GiB+64MiB — the path had
+never run: every consumer reserved the window with its own
+PT_LOAD), the winfail tail was mac-shaped on the linux road
+(x16, not x8 — THE ARM64 SYSCALL REGISTER LAW at a second
+seat), and a --dylib-carrying exec without the window
+reservation got its RW dyn segment at 0x4600000 BLASTED by the
+.so's window mmap (the core dump's PRSTATUS: PC=0, the second
+call's GOT slot zeroed). E2E: native144 'bind ok' rc=0 under
+docker arm64 — the load-time binding whole, calls crossing.
+Witnesses: battery_elf_dyn 7/7 (the new cut-3b row), 
+battery_macho_dylib 6/6, battery_macho 31/31, native140's
+exec-road regression, the dlnx smoke's new n144 leg, the canary
+879390e6 -> 64e421e2. The same session's first wind: the
+literal-bound audit closed unreproducible (the family pinned),
+the register's 1,576→545-line soft-cap cut, and both source
+hard-cap splits (driver/native.rho 2068→259+1894 at the
+dynamic-library lane; arm64_isel.rho 2010→1543+489 at the
+interval builder) — leg 14 whole GREEN.
+
+---
+
 ### Session 175 (2026-11-20): the literal-bound audit closes unreproducible — the family pinned; the load-time tail next
 
 The registered interpreter find (cut 3's battery debug: a

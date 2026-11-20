@@ -1226,6 +1226,25 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
     // stp x27, x30, [sp, #-16]! — the park (the return restores
     // the consumer's pair whole; pinned against the assembler)
     a.emit32le(2847898619 as u32);
+    // D2-LNX cut 3b — THE INIT'S OWN ABI: the initializer
+    // preserves the C argument registers (x0-x7 + d0-d7) across
+    // its body. The LAZY-INIT SEAT's cold lane calls this head
+    // from a thunk's first entry MID-CALL (musl's ctor channel
+    // rides the libc entry alone — a raw-syscall consumer never
+    // triggers it, so the thunks self-initialize); the syscall
+    // body clobbers x0-x10 freely, and without the park the
+    // export's arguments arrive destroyed (the flight's catch:
+    // rho_scale answered 0, rho_add INT_MIN). Eight stp/ldp
+    // pairs, once per artifact — never per thunk; every word
+    // pinned against the system assembler
+    a.emit32le(2847868896 as u32);
+    a.emit32le(2847870946 as u32);
+    a.emit32le(2847872996 as u32);
+    a.emit32le(2847875046 as u32);
+    a.emit32le(1841235936 as u32);
+    a.emit32le(1841237986 as u32);
+    a.emit32le(1841240036 as u32);
+    a.emit32le(1841242086 as u32);
     // D2-LNX cut 3: the road picks the window law — mac's dynamic
     // align-4GiB establish (the PIE-safe answer) or the linux
     // FIXED window (the exec road's own 0x600000 seat, the whole
@@ -1427,10 +1446,20 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
   };
   if dlinit == 1 {
     // the initializer RETURNS to dyld (dlopen runs it before any
-    // symbol resolves): restore the consumer's x27/x30 pair — the
-    // ABI's own law — and ret. The exports never read the
-    // register's residue: each thunk reloads the base from the
-    // cell per call
+    // symbol resolves) or to a thunk's cold lane (THE LAZY-INIT
+    // SEAT — mid-call): restore the C argument registers first
+    // (the mirror of the prologue's eight parks — d7..d0, then
+    // x7..x0), then the consumer's x27/x30 pair — the ABI's own
+    // law — and ret. The exports never read the register's
+    // residue: each thunk reloads the base from the cell per call
+    a.emit32le(1824595942 as u32);
+    a.emit32le(1824593892 as u32);
+    a.emit32le(1824591842 as u32);
+    a.emit32le(1824589792 as u32);
+    a.emit32le(2831228902 as u32);
+    a.emit32le(2831226852 as u32);
+    a.emit32le(2831224802 as u32);
+    a.emit32le(2831222752 as u32);
     // ldp x27, x30, [sp], #16
     a.emit32le(2831252475 as u32);
     mn_ret64(mut a);
@@ -1438,10 +1467,23 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
     // winfail law's own code) — the consumer sees the load die at
     // dlopen, never a wild x27 at first call
     a.label("dl_winfail");
-    mn_movz(mut a, 0, 9);
-    mn_movz(mut a, 16, 1);
-    mn_movk16(mut a, 16, 512);
-    mn_svc(mut a, 0);
+    // THE ARM64 SYSCALL REGISTER LAW, repaid here (D2-LNX cut
+    // 3b's flight catch): the tail was mac-shaped (x16 with the
+    // 0x2000000 class) and never flight-proven on the linux road
+    // — the window establish never failed there before the
+    // load-time binding flew. Linux rides x8: exit(9) with the
+    // plain number, and NO ret (the parks are unbalanced on this
+    // path by design — the process dies at the syscall)
+    if mac == 1 {
+      mn_movz(mut a, 0, 9);
+      mn_movz(mut a, 16, 1);
+      mn_movk16(mut a, 16, 512);
+      mn_svc(mut a, 0);
+    } else {
+      mn_movz(mut a, 0, 9);
+      mn_movz(mut a, 8, 93);
+      mn_svc(mut a, 0);
+    }
   }
   if dlinit == 0 && walkers.len() > 0 && funcs.len() > 0 {
     mn_b(mut a, "fn_" + funcs.get(0).get().name);

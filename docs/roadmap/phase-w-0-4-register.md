@@ -371,6 +371,66 @@ hold.
       cut 3's tail: the amd64 thunk family, the load-time
       --dylib binding (the consumer's DT_NEEDED rows), the
       generated header — cut 3b.]
+      [D2-LNX CUT 3B LANDED WHOLE (2026-11-20, session 175's
+      second wind) — THE LOAD-TIME BINDING: musl resolves the
+      consumer's extern "C" imports against the .so's export
+      hash before entry, and the CALLS CROSS — 'bind ok' rc=0
+      under docker arm64 (native144, the row's own witness, now
+      green). THE LOAD-TIME INIT LAW (the five-probe ladder:
+      hand-built INIT_ARRAY/DT_INIT pairs, a gcc-built ctor lib
+      green under a gcc consumer, the same lib DEAD under a
+      raw-entry exe, libc merely NEEDED, the exe's own
+      INIT_ARRAY): musl runs NO constructors at load — neither
+      the exe's own nor any dependency's — unless the
+      application enters through libc's __libc_start_main (the
+      crt1 road); a raw-syscall exe NEVER triggers the ctor
+      channel. THE LAZY-INIT SEAT (the cure): every export
+      thunk checks the cell and self-initializes on first entry
+      — the cold lane bl's the module head (offset 0, the
+      dlinit initializer, idempotent by its own mincore probe),
+      reloads the cell, and takes the fast lane; the band grew
+      to 44 bytes/export with TWO adrp patch seats (P at +4, Q
+      at +32 — three marker rows per export ride the syms
+      channel: entry, p, q). THE INIT'S OWN ABI: the
+      initializer parks/restores the C argument registers
+      (x0-x7 + d0-d7, eight stp/ldp pairs, assembler-pinned)
+      around its syscall body — the cold lane calls it
+      MID-CALL and the export's arguments must arrive whole
+      (the flight's catch: rho_scale answered 0, rho_add
+      INT_MIN before the park). THE ST_VALUE LAW (a latent
+      defect the call-proof exposed): the C symbol is the
+      thunk's TRUE entry (the stp) — never the adrp seat at
+      +4 (a symbol that skips the park unbalances the caller's
+      frame at the epilogue's ldp; no E2E had ever CALLED an
+      export before this row — dlsym non-NULL was the whole
+      proof). THE X0 RESET + THE LENGTH NIBBLE in
+      mn_window_establish_fixed_linux's absent path (never
+      flight-proven before — every consumer reserved the
+      window with its own kernel PT_LOAD, so mincore always
+      answered present): the mmap inherits mincore's -ENOMEM
+      as its address hint without the reset, and the window
+      length rode one nibble wide (5GiB, not the law's
+      4GiB+64MiB). THE WINFAIL TAIL'S LINUX SEAT: exit rides
+      x8=93 on the linux road — the tail was mac-shaped (x16
+      + the 0x2000000 class), THE ARM64 SYSCALL REGISTER LAW
+      repaid at a second seat. THE LOAD-TIME WINDOW
+      RESERVATION: a --dylib-carrying exec seats the 64MiB
+      window bss — else the .so's window mmap BLASTS the
+      exec's own RW dyn segment at 0x4600000 (the flight's
+      PC=0 catch: the second call's GOT slot read zero, the
+      core dump's PRSTATUS named it). Witnesses: battery_elf_dyn
+      7/7 (the new cut-3b row: the st_value bytes, the cbz,
+      the back-branch, the reservation phdr), battery_macho_dylib
+      6/6 (the 3-family markers, two-per-export patch seats, the
+      re-pinned symtab counts), battery_macho 31/31, the dlnx
+      smoke's new n144 leg (the load-time E2E), the exec-road
+      regression (native140 'pid ok'), the fmt fixpoint clean,
+      the embedded-wasm canary 879390e6 -> 64e421e2 (lawful
+      relocation). OPEN in cut 3b's tail: the amd64 thunk
+      family + the generated header (the registered later
+      rows); the mac dylib E2E legs re-fly at the standing
+      smoke (the band is road-agnostic; the mac battery is
+      green).]
       [THE LITERAL-BOUND AUDIT RAN (2026-11-20, session 175):
       the registered interpreter find did NOT reproduce in the
       standing tree — the probes covered the plain shape (a

@@ -1863,9 +1863,21 @@ pub fn mn_window_establish_fixed_linux(mut a: Asm, fail: string) {
   mn_movk16(mut a, 27, 96);
   mn_b(mut a, "dl_win_done");
   a.label("dl_win_absent");
-  // x1 = 4GiB + 64MiB = 0x104000000 (hw1 = 0x4000, hw2 = 1)
+  // THE X0 RESET (the load-time flight's catch): the cbnz lands
+  // here with x0 = mincore's -ENOMEM — the mmap path inherits
+  // the syscall ERROR as its address hint, and MAP_FIXED at a
+  // wrapped-negative page fails into the win tail (rc=9, the
+  // second flight's answer). The path NEVER ran before the
+  // load-time binding: every consumer until now reserved the
+  // window with its own kernel PT_LOAD, so mincore always
+  // answered present. Reset the base whole
+  mn_movz(mut a, 0, 0);
+  mn_movk16(mut a, 0, 96);
+  // x1 = 4GiB + 64MiB = 0x104000000 (hw1 = 0x400 = 64MiB, hw2 =
+  // 1 = 4GiB — the first flight's 0x4000 rode one nibble wide,
+  // seating 5GiB against the law's own number)
   mn_movz(mut a, 1, 0);
-  mn_movk16(mut a, 1, 16384);
+  mn_movk16(mut a, 1, 1024);
   mn_movk_hw(mut a, 1, 1, 2);
   // x2 = PROT_READ|WRITE = 3
   mn_movz(mut a, 2, 3);

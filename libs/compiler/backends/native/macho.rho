@@ -655,13 +655,16 @@ pub fn ffi_exts_of(syms: Vec[NativeSym]) -> (Vec[i64], Vec[string]) {
   };
   return (offs, names);
 }
-// D2c cut 2: the dylib road's patch anchors ride the same channel
-// (the ffi_stub_<sym> law) — the head's cell-store adrp
-// ("dylib_cell_store", one row, the isel's own push) and each
-// export thunk's reload adrp ("dylib_thunk_<export>", the driver's
-// band builder). Both point at PRE-ZEROED adrp words; the writer
-// alone owns the __DATA cell's final seat and patches the page
-// delta here
+// D2c cut 2 (re-seated at D2-LNX cut 3b's lazy-init): the dylib
+// road's patch anchors ride the same channel (the ffi_stub_<sym>
+// law) — the head's cell-store adrp ("dylib_cell_store", one row,
+// the isel's own push) and each export thunk's TWO lazy-init
+// reload adrps ("dylib_thunk_p_<export>" at +4 and
+// "dylib_thunk_q_<export>" at +32, the driver's band builder).
+// Both point at PRE-ZEROED adrp words; the writer alone owns the
+// __DATA cell's final seat and patches the page delta here. The
+// entry rows ("dylib_thunk_<export>", off = the thunk's stp) are
+// NOT patch sites — they seat the C symbols' true addresses
 pub fn dylib_cell_of(syms: Vec[NativeSym]) -> i64 {
   {
     for s3 in syms.items() {
@@ -677,17 +680,26 @@ pub fn dylib_thunks_of(syms: Vec[NativeSym]) -> Vec[i64] {
   {
     for s4 in syms.items() {
       let nm2 = s4.name;
-      if len(nm2) > 12 {
-        let mut pre_ok2 = true;
-        let pre2 = "dylib_thunk_";
-        let mut pi3: usize = 0;
-        while pi3 < 12 {
-          if nm2[pi3] != pre2[pi3] {
-            pre_ok2 = false;
+      if len(nm2) > 14 {
+        let mut isp2 = true;
+        let prep2 = "dylib_thunk_p_";
+        let mut pi4: usize = 0;
+        while pi4 < 14 {
+          if nm2[pi4] != prep2[pi4] {
+            isp2 = false;
           }
-          pi3 = pi3 + 1;
+          pi4 = pi4 + 1;
         }
-        if pre_ok2 {
+        let mut isq2 = true;
+        let preq2 = "dylib_thunk_q_";
+        let mut pi5: usize = 0;
+        while pi5 < 14 {
+          if nm2[pi5] != preq2[pi5] {
+            isq2 = false;
+          }
+          pi5 = pi5 + 1;
+        }
+        if isp2 || isq2 {
           offs.push(s4.off as i64);
         }
       }
@@ -1038,8 +1050,8 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     if cell_off < 0 {
       return Result.Err("macho: the dylib artifact needs the init head's cell seat (internal)");
     }
-    if thunk_offs.len() as i64 != exports.len() as i64 {
-      return Result.Err("macho: the dylib artifact's thunk rows must pair with its exports (internal)");
+    if thunk_offs.len() as i64 != 2 * exports.len() as i64 {
+      return Result.Err("macho: the dylib artifact's lazy-init patch seats must pair two-per-export with its exports (internal)");
     }
   }
   // the trie rows in FLAG ORDER (the sorted law is trie_build's

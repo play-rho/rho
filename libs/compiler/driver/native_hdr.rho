@@ -237,39 +237,61 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
       xi2 = xi2 + 1;
     }
   };
-  // the band: 24 bytes per export (six words: stp, adrp, ldr,
-  // bl, ldp, ret), appended to the module image (inside __text
-  // — the fns' own offsets never move). THE ALIGN LAW: arm64
-  // instructions sit on 4-byte grid — the module's tail (the
-  // symtab/pool blobs) can end mid-word, so the band's base
-  // aligns UP with zero pad (never executed). The adrp rides
-  // PRE-ZEROED (the D2b stub law) — the writer patches the page
-  // delta against __DATA's cell; every other word is a fixed
-  // constant pinned against the system assembler
+  // the band: 44 bytes per export (eleven words: stp, adrp, ldr,
+  // cbz, bl, ldp, ret, bl-init, adrp, ldr, b), appended to the
+  // module image (inside __text — the fns' own offsets never
+  // move). THE ALIGN LAW: arm64 instructions sit on a 4-byte
+  // grid — the module's tail (the symtab/pool blobs) can end
+  // mid-word, so the band's base aligns UP with zero pad (never
+  // executed). Both adrp words ride PRE-ZEROED (the D2b stub
+  // law) — the writer patches the page delta against __DATA's
+  // cell at BOTH seats; every other word is a fixed constant
+  // pinned against the system assembler.
+  // THE LAZY-INIT SEAT (D2-LNX cut 3b's load-time binding): the
+  // thunk never assumes the loader ran the initializer — musl's
+  // ctor channel rides the libc entry alone (a raw-syscall exe
+  // never triggers it; the five-probe ladder pinned the law), so
+  // the FIRST entry through a cold cell calls the module head
+  // (offset 0 — the dlinit initializer, idempotent by its own
+  // mincore probe) and reloads the cell before the export's bl.
+  // The dlopen road takes the fast lane (the cell already sits).
   let base: i64 = (len(code0) as i64 + 3) / 4 * 4;
   let mut band: Vec[u8] = Vec.default();
   {
     let mut bi: usize = 0;
     while bi < trow.len() {
-      let t0: i64 = base + 24 * (bi as i64);
+      let t0: i64 = base + 44 * (bi as i64);
       let fn_off: i64 = syms2.get(trow.get(bi).get() as usize).get().off as i64;
       // THE ARM BRANCH LAW: target = the bl's OWN pc + imm26*4 —
       // no +4 (x86 rel32's next-instr base does not ride here;
       // the first flight's (t0+16) landed every export 4 bytes
       // early — main's ret, an identity call)
-      let disp: i64 = fn_off - (t0 + 12);
+      let disp: i64 = fn_off - (t0 + 16);
+      // the initializer rides at MODULE OFFSET 0 (the dlinit
+      // head — the writer's INIT_ARRAY addend seats the same law)
+      let disp0: i64 = 0 - (t0 + 28);
       // stp x27, x30, [sp, #-16]!
       push_w32(mut band, 2847898619);
-      // adrp x27, +0 (the writer's patch seat)
+      // adrp x27, +0 (the writer's patch seat P)
       push_w32(mut band, 2415919131);
       // ldr x27, [x27]
       push_w32(mut band, 4181721979);
-      // bl fn
+      // cbz x27, +16 (the slow lane at t0+28)
+      push_w32(mut band, 3019899035);
+      // bl fn (the fast lane)
       push_w32(mut band, 2483027968 | disp >> 2 & 67108863);
       // ldp x27, x30, [sp], #16
       push_w32(mut band, 2831252475);
       // ret
       push_w32(mut band, 3596551104);
+      // bl init (module offset 0 — the cold lane)
+      push_w32(mut band, 2483027968 | disp0 >> 2 & 67108863);
+      // adrp x27, +0 (the writer's patch seat Q)
+      push_w32(mut band, 2415919131);
+      // ldr x27, [x27]
+      push_w32(mut band, 4181721979);
+      // b -6 (back to the export's bl at t0+16)
+      push_w32(mut band, 402653178);
       bi = bi + 1;
     }
   };
@@ -287,14 +309,22 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
     }
   };
   // the exported rows RE-POINT at their thunks (the C symbol's
-  // address), and one marker row per thunk rides the syms — the
-  // writer's adrp-patch seat (the ffi_stub_<sym> law)
+  // address — the TRUE entry at the stp, never the adrp seat:
+  // a symbol that skips the park unbalances the caller's frame
+  // at the epilogue's ldp), and THREE marker rows per thunk ride
+  // the syms (the ffi_stub_<sym> law's channel): the entry row
+  // (dylib_thunk_<n>, off = t0 — the dynsym/trie seat) and the
+  // two adrp patch seats (dylib_thunk_p_<n> at t0+4,
+  // dylib_thunk_q_<n> at t0+32 — the writer patches both against
+  // the cell's page)
   {
     let mut bi3: usize = 0;
     while bi3 < trow.len() {
-      let t0b: i64 = base + 24 * (bi3 as i64);
+      let t0b: i64 = base + 44 * (bi3 as i64);
       syms2.get(trow.get(bi3).get() as usize).get().off = t0b as i32;
-      syms2.push(NativeSym { off: (t0b + 4) as i32, name: "dylib_thunk_" + dylib_exports.get(bi3).get() });
+      syms2.push(NativeSym { off: t0b as i32, name: "dylib_thunk_" + dylib_exports.get(bi3).get() });
+      syms2.push(NativeSym { off: (t0b + 4) as i32, name: "dylib_thunk_p_" + dylib_exports.get(bi3).get() });
+      syms2.push(NativeSym { off: (t0b + 32) as i32, name: "dylib_thunk_q_" + dylib_exports.get(bi3).get() });
       bi3 = bi3 + 1;
     }
   };
@@ -320,7 +350,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
     let mut pi6: usize = 0;
     while pi6 < trow.len() {
       let cell: usize = (anchor_st + 8 + 8 * (first_thunk + pi6 as i64)) as usize;
-      let d6: i64 = base + 24 * (pi6 as i64) - anchor_st;
+      let d6: i64 = base + 44 * (pi6 as i64) - anchor_st;
       code1[cell] = (d6 & 255) as u8;
       code1[cell + 1] = (d6 >> 8 & 255) as u8;
       code1[cell + 2] = (d6 >> 16 & 255) as u8;

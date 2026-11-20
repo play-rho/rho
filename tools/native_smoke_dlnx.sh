@@ -84,7 +84,30 @@
         [ "$src" = 0 ] || fail "n143 exec (the .so consumer): expected rc=0, got '$src'"
         printf '%s\n' "$sout" | grep -q '^so ok$' \
             || fail "n143 stdout (the .so consumer): ($sout)"
-        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash)"
+        # D2-LNX cut 3b's LOAD-TIME binding (THE LAZY-INIT SEAT):
+        # the consumer DT_NEEDs the soname, musl resolves the
+        # JUMP_SLOTs before entry, and the FIRST call through a
+        # thunk self-initializes (musl's ctor channel rides the
+        # libc entry alone — a raw-syscall exe never sees it; the
+        # five-probe ladder pinned the law). The exec carries the
+        # window reservation (the 64MiB bss seat) so the .so's
+        # initializer probes present and never blasts the RW dyn
+        cp tests/ir/native144.rho "$TMP/n144.rho"
+        cap 120 ./build/rho-self build "$TMP/n144.rho" --target=native-arm64 \
+            --dylib="$TMP/n142.so" >"$TMP/n144.log" 2>&1 \
+            || fail "rho-self load-time consumer build: $(tail -1 "$TMP/n144.log")"
+        [ -s "$TMP/n144.arm64" ] || fail "no load-time consumer artifact"
+        chmod +x "$TMP/n144.arm64"
+        lout=$(cap 55 docker run --rm --platform linux/arm64 \
+               -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+               sh -c 'cp /smoke/n142.so /tmp/n142.so && LD_LIBRARY_PATH=/tmp /smoke/n144.arm64 < /dev/null 2>&1'; true)
+        lrc=$(cap 55 docker run --rm --platform linux/arm64 \
+              -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+              sh -c 'cp /smoke/n142.so /tmp/n142.so && LD_LIBRARY_PATH=/tmp /smoke/n144.arm64 </dev/null >/dev/null 2>&1; echo $?')
+        [ "$lrc" = 0 ] || fail "n144 exec (the load-time consumer): expected rc=0, got '$lrc'"
+        printf '%s\n' "$lout" | grep -q '^bind ok$' \
+            || fail "n144 stdout (the load-time consumer): ($lout)"
+        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross)"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

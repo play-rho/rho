@@ -1359,8 +1359,16 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                         // demand-zero pages (nalloc's own cap law)
                         // N1.1i: the statics' init fill writes
                         // absolute cells even in a kernel-free
-                        // program — the window rides statics too
-                        let bsssz: i64 = if kcalls || gcells.len() > 0 {
+                        // program — the window rides statics too.
+                        // D2-LNX cut 3b's load-time law: a
+                        // --dylib-carrying exec MUST own the
+                        // window seat too — the .so's initializer
+                        // probes (THE MINCORE LAW) and a consumer
+                        // with no reservation gets its own RW dyn
+                        // segment at 0x4600000 BLASTED by the
+                        // window mmap (the flight's PC=0 catch:
+                        // the second call's GOT slot read zero)
+                        let bsssz: i64 = if kcalls || gcells.len() > 0 || dylibs.len() > 0 {
                           67108864
                         } else {
                           0
@@ -1852,7 +1860,11 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                             di = di + 1;
                           }
                         };
-                        let bsssz2: i64 = if kcalls || gcells.len() > 0 {
+                        // the arm64 twin of the load-time law
+                        // above: the --dylib rows demand the
+                        // window reservation (the mincore probe's
+                        // own answer)
+                        let bsssz2: i64 = if kcalls || gcells.len() > 0 || dylibs.len() > 0 {
                           67108864
                         } else {
                           0

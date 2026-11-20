@@ -267,7 +267,7 @@ use backends.native.macho_dylib_w;
 // one-command container the D2b cut 3 row proved (header + the
 // LC_DYLD_EXPORTS_TRIE walk) and ask the READER for the wants —
 // the writer's inverse, no toolchain in sight
-fn zz_wrap_trie(trie: Vec[u8], path: string) -> bool {
+pub fn zz_wrap_trie(trie: Vec[u8], path: string) -> bool {
   let mut f: Vec[u8] = Vec.default();
   f.push(207);
   f.push(250);
@@ -435,24 +435,44 @@ fn demo_pad32() -> []u8 {
   };
   return b;
 }
+// the lazy-init thunk rows need FOUR disjoint patch pairs per
+// two exports beside the cell pair — the 64-byte demo (the
+// cut-1/cut-2 synthetic rows' own image)
+pub fn demo_pad64() -> []u8 {
+  let d = demo_exit_mac_arm64();
+  let mut b = make([]u8, 64);
+  {
+    let mut i: usize = 0;
+    while i < len(d) {
+      b[i] = d[i];
+      i = i + 1;
+    }
+  };
+  return b;
+}
 test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partitioned table, the refusals)" {
   // module-qualified sym names exactly as the mac isel emits
   // them; the exports deliberately UNSORTED to pin the sort law.
   // CUT 2's contract rides along: the init seat's marker rows
-  // (the cell store + one thunk row per export — the ffi_stub
-  // law's channel); their offs name PRE-ZEROED adrp words inside
-  // the demo bytes (never executed, never byte-pinned here)
+  // (the cell store + the lazy-init thunk rows per export — one
+  // entry row and TWO patch-seat rows, the ffi_stub law's
+  // channel); their offs name PRE-ZEROED adrp words inside the
+  // demo bytes (never executed, never byte-pinned here)
   let mut syms: Vec[NativeSym] = Vec.default();
   syms.push(NativeSym { off: 0, name: "zz117.rho_add" });
   syms.push(NativeSym { off: 8, name: "zz117.rho_scale" });
   syms.push(NativeSym { off: 16, name: "zz117.main" });
   syms.push(NativeSym { off: 0, name: "dylib_cell_store" });
   syms.push(NativeSym { off: 8, name: "dylib_thunk_rho_add" });
+  syms.push(NativeSym { off: 32, name: "dylib_thunk_p_rho_add" });
+  syms.push(NativeSym { off: 40, name: "dylib_thunk_q_rho_add" });
   syms.push(NativeSym { off: 16, name: "dylib_thunk_rho_scale" });
+  syms.push(NativeSym { off: 48, name: "dylib_thunk_p_rho_scale" });
+  syms.push(NativeSym { off: 56, name: "dylib_thunk_q_rho_scale" });
   let mut exps: Vec[string] = Vec.default();
   exps.push("rho_scale");
   exps.push("rho_add");
-  let img = match macho_dylib_w(demo_pad32(), syms, empty_dwarf(), Vec.default(), true, "libzz117.dylib", exps, StaticBands.default()) {
+  let img = match macho_dylib_w(demo_pad64(), syms, empty_dwarf(), Vec.default(), true, "libzz117.dylib", exps, StaticBands.default()) {
     Result.Err(e) => {
       printf("dylib_w: {}\n", e);
       assert(false);
@@ -554,34 +574,39 @@ test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partit
       assert(r2.exports.get(1).get() == "rho_scale");
     },
   }
-  // the partitioned table: four locals (main + the three marker
-  // rows), two extdefs, no undefineds — the slices ld counts
+  // the partitioned table: eight locals (main + the cell + the
+  // THREE marker rows per export — entry, P, Q), two extdefs,
+  // no undefineds — the slices ld counts
   let nl = img[dys_off + 12] as i32 | img[dys_off + 13] as i32 << 8;
   let iext = img[dys_off + 16] as i32 | img[dys_off + 17] as i32 << 8;
   let nextd = img[dys_off + 20] as i32 | img[dys_off + 21] as i32 << 8;
   let iund = img[dys_off + 24] as i32 | img[dys_off + 25] as i32 << 8;
   let nund = img[dys_off + 28] as i32 | img[dys_off + 29] as i32 << 8;
-  assert(nl == 4);
-  assert(iext == 4);
+  assert(nl == 8);
+  assert(iext == 8);
   assert(nextd == 2);
-  assert(iund == 6);
+  assert(iund == 10);
   assert(nund == 0);
   // the nlist rows themselves: locals first (N_SECT 14), then
   // the extdefs (N_SECT|N_EXT 15)
   let symoff = img[sym_off + 8] as i64 | img[sym_off + 9] as i64 << 8 | img[sym_off + 10] as i64 << 16 | img[sym_off + 11] as i64 << 24;
   let nsyms2 = img[sym_off + 12] as i32 | img[sym_off + 13] as i32 << 8;
-  assert(nsyms2 == 6);
+  assert(nsyms2 == 10);
   assert(img[symoff as usize + 4] == 14);
   assert(img[(symoff + 16) as usize + 4] == 14);
   assert(img[(symoff + 32) as usize + 4] == 14);
   assert(img[(symoff + 48) as usize + 4] == 14);
-  assert(img[(symoff + 64) as usize + 4] == 15);
-  assert(img[(symoff + 80) as usize + 4] == 15);
+  assert(img[(symoff + 64) as usize + 4] == 14);
+  assert(img[(symoff + 80) as usize + 4] == 14);
+  assert(img[(symoff + 96) as usize + 4] == 14);
+  assert(img[(symoff + 112) as usize + 4] == 14);
+  assert(img[(symoff + 128) as usize + 4] == 15);
+  assert(img[(symoff + 144) as usize + 4] == 15);
   // the sort law: flag order must not move a byte
   let mut exps_r: Vec[string] = Vec.default();
   exps_r.push("rho_add");
   exps_r.push("rho_scale");
-  let img2 = match macho_dylib_w(demo_pad32(), syms, empty_dwarf(), Vec.default(), true, "libzz117.dylib", exps_r, StaticBands.default()) {
+  let img2 = match macho_dylib_w(demo_pad64(), syms, empty_dwarf(), Vec.default(), true, "libzz117.dylib", exps_r, StaticBands.default()) {
     Result.Err(e3) => {
       printf("dylib_w2: {}\n", e3);
       assert(false);
@@ -672,11 +697,15 @@ test "macho: D2c cut 2 — the runtime init seat (__init_offsets, the __DATA cel
   syms.push(NativeSym { off: 8, name: "zz118.rho_two" });
   syms.push(NativeSym { off: 0, name: "dylib_cell_store" });
   syms.push(NativeSym { off: 8, name: "dylib_thunk_rho_one" });
+  syms.push(NativeSym { off: 8, name: "dylib_thunk_p_rho_one" });
+  syms.push(NativeSym { off: 16, name: "dylib_thunk_q_rho_one" });
   syms.push(NativeSym { off: 16, name: "dylib_thunk_rho_two" });
+  syms.push(NativeSym { off: 24, name: "dylib_thunk_p_rho_two" });
+  syms.push(NativeSym { off: 32, name: "dylib_thunk_q_rho_two" });
   let mut exps: Vec[string] = Vec.default();
   exps.push("rho_one");
   exps.push("rho_two");
-  let img = match macho_dylib_w(demo_pad32(), syms, empty_dwarf(), Vec.default(), true, "libzz118.dylib", exps, StaticBands.default()) {
+  let img = match macho_dylib_w(demo_pad64(), syms, empty_dwarf(), Vec.default(), true, "libzz118.dylib", exps, StaticBands.default()) {
     Result.Err(e) => {
       printf("dylib_w118: {}\n", e);
       assert(false);
@@ -742,11 +771,13 @@ test "macho: D2c cut 2 — the runtime init seat (__init_offsets, the __DATA cel
   // the reloads). TEXT_BASE cancels — file coordinates alone
   {
     let mut psi: usize = 0;
-    let mut offs5 = make([]i64, 3);
+    let mut offs5 = make([]i64, 5);
     offs5[0] = 0;
     offs5[1] = 8;
     offs5[2] = 16;
-    while psi < 3 {
+    offs5[3] = 24;
+    offs5[4] = 32;
+    while psi < 5 {
       let so = offs5[psi];
       let at = (toff + so) as usize;
       let w = img[at] as i64 | img[at + 1] as i64 << 8 | img[at + 2] as i64 << 16 | img[at + 3] as i64 << 24;
@@ -761,12 +792,15 @@ test "macho: D2c cut 2 — the runtime init seat (__init_offsets, the __DATA cel
       psi = psi + 1;
     }
   };
-  // the refusals, by name: no cell marker, and a thunk count
-  // that disagrees with the exports (internal-contract errors —
-  // the artifact's own roads always carry both)
+  // the refusals, by name: no cell marker, and a lazy-init
+  // patch-seat count that disagrees with the exports
+  // (internal-contract errors — the artifact's own roads always
+  // carry both)
   let mut no_cell: Vec[NativeSym] = Vec.default();
   no_cell.push(NativeSym { off: 0, name: "zz118.rho_one" });
   no_cell.push(NativeSym { off: 8, name: "dylib_thunk_rho_one" });
+  no_cell.push(NativeSym { off: 16, name: "dylib_thunk_p_rho_one" });
+  no_cell.push(NativeSym { off: 24, name: "dylib_thunk_q_rho_one" });
   let mut e1x: Vec[string] = Vec.default();
   e1x.push("rho_one");
   match macho_dylib_w(demo_exit_mac_arm64(), no_cell, empty_dwarf(), Vec.default(), true, "x.dylib", e1x, StaticBands.default()) {
@@ -783,12 +817,13 @@ test "macho: D2c cut 2 — the runtime init seat (__init_offsets, the __DATA cel
   one_thunk.push(NativeSym { off: 0, name: "zz118.rho_two" });
   one_thunk.push(NativeSym { off: 4, name: "dylib_cell_store" });
   one_thunk.push(NativeSym { off: 8, name: "dylib_thunk_rho_one" });
+  one_thunk.push(NativeSym { off: 12, name: "dylib_thunk_p_rho_one" });
   let mut e2x: Vec[string] = Vec.default();
   e2x.push("rho_one");
   e2x.push("rho_two");
   match macho_dylib_w(demo_exit_mac_arm64(), one_thunk, empty_dwarf(), Vec.default(), true, "x.dylib", e2x, StaticBands.default()) {
     Result.Err(r2) => {
-      assert(text.contains(r2, "thunk rows must pair"));
+      assert(text.contains(r2, "lazy-init patch seats must pair two-per-export"));
     },
     Result.Ok(_) => {
       assert(false);
@@ -804,12 +839,15 @@ test "macho: D2c cut 4 — externs inside the dylib (one dyld-info, the shared p
   // cell moves to __DATA's slot n_ext (lo12 8), and the patched
   // pairs carry it in imm12
   let mut syms: Vec[NativeSym] = Vec.default();
-  // the seats are DISJOINT pairs (cell 0-8, thunk 8-16, the
-  // D2b stub 16-24; the fn row rides 24) — overlapping markers
-  // would patch each other's words
+  // the seats are DISJOINT pairs (cell 0-8, the lazy-init P pair
+  // 8-16, the D2b stub 16-24, the Q pair 24-32; the entry row
+  // names 8 without writing — the fn row rides 24 beside Q) —
+  // overlapping WRITES would patch each other's words
   syms.push(NativeSym { off: 24, name: "zz119.rho_one" });
   syms.push(NativeSym { off: 0, name: "dylib_cell_store" });
   syms.push(NativeSym { off: 8, name: "dylib_thunk_rho_one" });
+  syms.push(NativeSym { off: 8, name: "dylib_thunk_p_rho_one" });
+  syms.push(NativeSym { off: 24, name: "dylib_thunk_q_rho_one" });
   syms.push(NativeSym { off: 16, name: "ffi_stub_getpid" });
   let mut exps: Vec[string] = Vec.default();
   exps.push("rho_one");

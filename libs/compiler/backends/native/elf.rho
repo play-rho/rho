@@ -1226,22 +1226,56 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
     return Result.Err("elf: a .so build needs export rows");
   }
   // the marker seats (the writer's own channel): the thunks'
-  // reload pairs + the head's cell-store pair
+  // entry rows (the C symbols' TRUE addresses — the stp, never
+  // the adrp) + the two lazy-init patch seats per thunk (P at
+  // +4, Q at +32) + the head's cell-store pair
   let mut thunk_offs: Vec[i64] = Vec.default();
+  let mut patch_offs: Vec[i64] = Vec.default();
   {
     for s in syms.items() {
       let nm = s.name;
-      if len(nm) > 13 {
+      let mut ok = false;
+      if len(nm) > 12 {
+        ok = true;
         let pre = "dylib_thunk_";
-        let mut ok = true;
         let mut pi: usize = 0;
-        while pi < len(pre) {
+        while pi < 12 {
           if nm[pi] != pre[pi] {
             ok = false;
           }
           pi = pi + 1;
         }
-        if ok {
+      }
+      if ok {
+        let mut isp = false;
+        let mut isq = false;
+        if len(nm) > 14 {
+          isp = true;
+          {
+            let prep = "dylib_thunk_p_";
+            let mut pi2: usize = 0;
+            while pi2 < 14 {
+              if nm[pi2] != prep[pi2] {
+                isp = false;
+              }
+              pi2 = pi2 + 1;
+            }
+          };
+          isq = true;
+          {
+            let preq = "dylib_thunk_q_";
+            let mut pi3: usize = 0;
+            while pi3 < 14 {
+              if nm[pi3] != preq[pi3] {
+                isq = false;
+              }
+              pi3 = pi3 + 1;
+            }
+          };
+        }
+        if isp || isq {
+          patch_offs.push(s.off as i64);
+        } else {
           thunk_offs.push(s.off as i64);
         }
       }
@@ -1249,6 +1283,9 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
   };
   if thunk_offs.len() as i64 != n_exp {
     return Result.Err("elf: the thunk markers do not match the export rows (internal — the driver seats one per export)");
+  }
+  if patch_offs.len() as i64 != 2 * n_exp {
+    return Result.Err("elf: the lazy-init patch seats do not match the export rows (internal — two per thunk)");
   }
   let mut cell_off: i64 = 0 - 1;
   {
@@ -1556,18 +1593,19 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
   let mut out = w.b;
   // THE CELL PATCHES — the writer alone owns the final seats (the
   // macho pair law's twin): the head's str x27,[x10,#lo12] pair at
-  // the cell_store marker, every thunk's ldr x27,[x27,#lo12] pair
-  // — the cell rides the RW page's first 8 bytes (vaddr rw_off,
-  // the page offset 0)
+  // the cell_store marker, every thunk's TWO lazy-init reload
+  // pairs (P at +4, Q at +32 — both must answer the cell for the
+  // cold lane's reload) — the cell rides the RW page's first 8
+  // bytes (vaddr rw_off, the page offset 0)
   {
     let cell_vm: i64 = rw_off;
     let mut psi: i64 = 0;
-    while psi < 1 + thunk_offs.len() as i64 {
+    while psi < 1 + patch_offs.len() as i64 {
       let is_store = psi == 0;
       let off2: i64 = if is_store {
         cell_off
       } else {
-        thunk_offs.get((psi - 1) as usize).get()
+        patch_offs.get((psi - 1) as usize).get()
       };
       // the pair rides INSIDE the code image — its file seat is
       // coff + the module-buffer offset (the amd64 stub law's

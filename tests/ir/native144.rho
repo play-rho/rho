@@ -1,10 +1,18 @@
-// native144.rho — D2-LNX CUT 3b's witness (the LOAD-TIME binding):
-// the exec's DT_NEEDED names the rho-built .so's SONAME beside
-// libc (THE SCOPE LAW), and musl resolves the extern "C" imports
-// against the library's export hash BEFORE entry — the calls ride
-// the same PLT/JUMP_SLOT machinery as cut 1, no dlopen in sight.
+// native144.rho — D2-LNX CUT 3b's witness (the LOAD-TIME binding,
+// LANDED): the exec's DT_NEEDED names the rho-built .so's SONAME
+// beside libc (THE SCOPE LAW), and musl resolves the extern "C"
+// imports against the library's export hash BEFORE entry — the
+// calls ride the same PLT/JUMP_SLOT machinery as cut 1, no dlopen
+// in sight. THE LAZY-INIT SEAT carries the first call (musl's
+// ctor channel rides the libc entry alone — this raw-syscall exe
+// never triggers it; the thunk checks the cell and self-
+// initializes, the initializer preserving the C argument
+// registers), and the exec's own build seats the 64MiB window
+// reservation (the .so's mincore probe answers present — a
+// reservation-less consumer gets its RW dyn segment at 0x4600000
+// blasted by the window mmap).
 // Built with --dylib=<the n142 artifact>; run with the .so on
-// LD_LIBRARY_PATH.
+// LD_LIBRARY_PATH under the SONAME n142.so.
 // expect: the native FFI lane
 extern "C" "rho_add" : fn(i32, i32) -> i32;
 extern "C" "rho_scale" : fn(i32) -> i32;
