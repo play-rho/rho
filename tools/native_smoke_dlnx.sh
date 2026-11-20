@@ -112,7 +112,30 @@
         [ "$lrc" = 0 ] || fail "n144 exec (the load-time consumer): expected rc=0, got '$lrc'"
         printf '%s\n' "$lout" | grep -q '^bind ok$' \
             || fail "n144 stdout (the load-time consumer): ($lout)"
-        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross)"
+        # cut 3b's amd64 tail: the SECOND ISA's load-time binding
+        # (the 23-byte lazy band, the ISA RELATIVE row 8) — the
+        # same E2E under docker amd64
+        cp tests/ir/native142.rho "$TMP/n142x.rho"
+        cp tests/ir/native144.rho "$TMP/n144x.rho"
+        cap 120 ./build/rho-self build "$TMP/n142x.rho" --target=native-linux-dylib-amd64 \
+            --export=rho_add --export=rho_scale >"$TMP/n142x.log" 2>&1 \
+            || fail "rho-self native-linux-dylib-amd64 build: $(tail -1 "$TMP/n142x.log")"
+        [ -s "$TMP/n142x.so" ] || fail "no amd64 .so artifact"
+        cap 120 ./build/rho-self build "$TMP/n144x.rho" --target=native-amd64 \
+            --dylib="$TMP/n142x.so" >"$TMP/n144x.log" 2>&1 \
+            || fail "rho-self amd64 load-time consumer build: $(tail -1 "$TMP/n144x.log")"
+        [ -s "$TMP/n144x.amd64" ] || fail "no amd64 load-time consumer artifact"
+        chmod +x "$TMP/n144x.amd64"
+        xout=$(cap 55 docker run --rm --platform linux/amd64 \
+               -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+               sh -c 'cp /smoke/n142x.so /tmp/n142x.so && LD_LIBRARY_PATH=/tmp /smoke/n144x.amd64 < /dev/null 2>&1'; true)
+        xrc=$(cap 55 docker run --rm --platform linux/amd64 \
+              -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+              sh -c 'cp /smoke/n142x.so /tmp/n142x.so && LD_LIBRARY_PATH=/tmp /smoke/n144x.amd64 </dev/null >/dev/null 2>&1; echo $?')
+        [ "$xrc" = 0 ] || fail "n144x exec (the amd64 load-time consumer): expected rc=0, got '$xrc'"
+        printf '%s\n' "$xout" | grep -q '^bind ok$' \
+            || fail "n144x stdout (the amd64 load-time consumer): ($xout)"
+        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

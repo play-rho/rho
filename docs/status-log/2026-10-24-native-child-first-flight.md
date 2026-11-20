@@ -49,6 +49,33 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 175, fourth wind (2026-11-20, late): THE AMD64 THUNK FAMILY — cut 3b's tail whole; both ISA .so roads green
+
+The 23-byte amd64 lazy band (lea rax,[rip+disp32] at one patch
+seat; cmp; jne; call init; jmp fn — no parks, no base register:
+amd64 rho statics address absolutely), the amd64 dlinit head
+(dlinit threaded through isel_module_rt_wpg_amd64[_s]d; THE
+INIT'S OWN ABI parks rdi/rsi/rdx/rcx/r8/r9 + xmm0-7; the
+sigaction install and env capture skip on the dlinit road),
+THE ISA RELATIVE LAW (the INIT-ARRAY reloc rides 8 on x86_64,
+1027 on aarch64 — musl refuses the other number by name), the
+driver's ISA gates retired, the CLI verb
+--target=native-linux-dylib-amd64. E2E 'bind ok' rc=0 under
+docker AMD64 — the second ISA, first flight green, deterministic
+over two builds. The file-size law re-fired mid-landing
+(native_dl 2002, lib 2096): the header-beside helper extracted
+to native_hdr (dylib_header_beside — one seat for all three
+branches), the amd64 head to backends/native/dlinit_amd64.rho —
+the split proven BYTE-IDENTICAL against the pre-split .so. The
+third wind: the generated header beside the ELF .so (the SONAME
+law seated at the writer; dylib_header_mac renamed
+dylib_header_c). Witnesses: battery_elf_dyn 7/7 (the amd64 row
+retired into positive pins), battery_inc 12/12 over the re-keyed
+tag, the exec-road regression both ISAs, the dlnx smoke's amd64
+leg, leg 14 whole GREEN.
+
+### Session 175, third wind: the generated header + the audit repayments (the non-scalar pin, tools/selffmt.sh, the INC_VTAG re-key, the 663/663 corpus)
+
 ### Session 175, second wind (2026-11-20): D2-LNX cut 3b LANDS — THE LOAD-TIME BINDING; five latent defects healed on the way
 
 The open tail's map said "the residual probe is what musl's

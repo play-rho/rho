@@ -1218,8 +1218,8 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
 // mmaps (the mac dylib design whole — wherever the loader maps
 // the .so, the window is its own mapping)
 pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: Vec[string], soname: string) -> Result[[]u8, string] {
-  if machine != EM_AARCH64 {
-    return Result.Err("elf: the .so artifact rides the arm64-linux road in this cut (the amd64 thunk family is D2-LNX's own later row)");
+  if machine != EM_AARCH64 && machine != EM_X86_64 {
+    return Result.Err("elf: the .so artifact rides the ELF linux roads (arm64 or amd64)");
   }
   // THE SONAME LAW at the writer's own seat: DT_SONAME is the
   // artifact's BASENAME, never a path — the loader dedups by
@@ -1302,8 +1302,13 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
   if thunk_offs.len() as i64 != n_exp {
     return Result.Err("elf: the thunk markers do not match the export rows (internal — the driver seats one per export)");
   }
-  if patch_offs.len() as i64 != 2 * n_exp {
-    return Result.Err("elf: the lazy-init patch seats do not match the export rows (internal — two per thunk)");
+  let want_patches: i64 = if machine == EM_AARCH64 {
+    2 * n_exp
+  } else {
+    n_exp
+  };
+  if patch_offs.len() as i64 != want_patches {
+    return Result.Err("elf: the lazy-init patch seats do not match the export rows (internal — two per arm64 thunk, one per amd64)");
   }
   let mut cell_off: i64 = 0 - 1;
   {
@@ -1474,8 +1479,16 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
         blob.set(at3 + 8 + bi2, 0);
         bi2 = bi2 + 1;
       }
-      blob.set(at3 + 8, 3);
-      blob.set(at3 + 9, 4);
+      // THE ISA RELATIVE LAW (the JUMP_SLOT law's own mirror):
+      // 1027 rides aarch64, 8 rides x86_64 — the loader refuses
+      // the other ISA's number by name
+      if machine == EM_X86_64 {
+        blob.set(at3 + 8, 8);
+        blob.set(at3 + 9, 0);
+      } else {
+        blob.set(at3 + 8, 3);
+        blob.set(at3 + 9, 4);
+      }
       let add2: u64 = coff as u64;
       bi2 = 0;
       while bi2 < 8 {
@@ -1614,9 +1627,33 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
   // the cell_store marker, every thunk's TWO lazy-init reload
   // pairs (P at +4, Q at +32 — both must answer the cell for the
   // cold lane's reload) — the cell rides the RW page's first 8
-  // bytes (vaddr rw_off, the page offset 0)
+  // bytes (vaddr rw_off, the page offset 0). THE AMD64 TWIN: the
+  // patches are rip-relative lea disp32s (4 bytes, disp = the
+  // target minus the NEXT instruction's own vm) — the head's cell
+  // store lea and one lea per thunk; no q seats (no reload pair —
+  // amd64 rho statics address absolutely)
   {
     let cell_vm: i64 = rw_off;
+    if machine == EM_X86_64 {
+      let mut psi: i64 = 0;
+      while psi < 1 + patch_offs.len() as i64 {
+        let is_store = psi == 0;
+        let off2: i64 = if is_store {
+          cell_off
+        } else {
+          patch_offs.get((psi - 1) as usize).get()
+        };
+        let at2: usize = (coff + off2) as usize;
+        // lea rax,[rip+disp32]: disp = cell_vm - (insn_vm + 7)
+        // (the 7-byte lea's own end — the next-instruction base)
+        let disp2: i64 = cell_vm - (off2 + 7);
+        out.set(at2, (disp2 & 255) as u8);
+        out.set(at2 + 1, (disp2 >> 8 & 255) as u8);
+        out.set(at2 + 2, (disp2 >> 16 & 255) as u8);
+        out.set(at2 + 3, (disp2 >> 24 & 255) as u8);
+        psi = psi + 1;
+      }
+    } else {
     let mut psi: i64 = 0;
     while psi < 1 + patch_offs.len() as i64 {
       let is_store = psi == 0;
@@ -1653,6 +1690,7 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
       out.set(at2 + 6, (w4 >> 16 & 255) as u8);
       out.set(at2 + 7, (w4 >> 24 & 255) as u8);
       psi = psi + 1;
+    }
     }
   };
   return Result.Ok(out.items());

@@ -579,20 +579,62 @@ test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_IN
       i3 = i3 + 1;
     }
   };
-  // the refusals: the amd64 road names its later row; the empty
-  // export set refuses at the door
-  match build_native_os_dl("tests/ir/native142.rho", "amd64", 0, false, none2, none2, vec_of(["rho_add"]), "x.so") {
-    Result.Ok(_) => {
+  // D2-LNX cut 3b's tail LANDED: the amd64 road builds (the
+  // 23-byte lazy band, the ISA RELATIVE row) — determinism over
+  // two builds, the thunk bytes at the st_value seat
+  let ax = match build_native_os_dl("tests/ir/native142.rho", "amd64", 0, false, none2, none2, vec_of(["rho_add", "rho_scale"]), "/tmp/zz_n142_amd64.so") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e4) => {
+      printf("the amd64 .so build: {}\n", e4);
       assert(false);
       return;
     },
-    Result.Err(e4) => {
-      if !str_contains(e4, "amd64 thunk family") {
-        assert(false);
-        return;
-      }
-    },
+  };
+  if u16at(ax, 18) != 62 {
+    printf("the amd64 e_machine {}\n", u16at(ax, 18));
+    assert(false);
+    return;
   }
+  {
+    let tagsx = dyn_tags(ax);
+    let symtabx = tagsx.get(6).get_or(0 - 1);
+    let symox = va_off(ax, symtabx);
+    let valx = u64at(ax, (symox + 24 + 8) as usize);
+    let atx = va_off(ax, valx) as usize;
+    // THE AMD64 BAND at the C symbol: lea rax,[rip+disp32] (48
+    // 8D 05) then cmp qword ptr [rax],0 (48 83 38 00)
+    assert(ax[atx] == 72 && ax[atx + 1] == 141 && ax[atx + 2] == 5);
+    assert(ax[atx + 7] == 72 && ax[atx + 8] == 131 && ax[atx + 9] == 56 && ax[atx + 10] == 0);
+    // THE ISA RELATIVE LAW: the INIT-ARRAY reloc rides 8 on
+    // x86_64 (1027 is the aarch64 number — the loader refuses the
+    // other ISA's by name)
+    let relx = tagsx.get(7).get_or(0 - 1);
+    let rox = va_off(ax, relx) as usize;
+    let rty = u64at(ax, rox + 8);
+    assert(rty == 8);
+  };
+  let ax2 = match build_native_os_dl("tests/ir/native142.rho", "amd64", 0, false, none2, none2, vec_of(["rho_add", "rho_scale"]), "/tmp/zz_n142_amd64.so") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(_) => {
+      assert(false);
+      return;
+    },
+  };
+  if len(ax) != len(ax2) {
+    assert(false);
+    return;
+  }
+  {
+    let mut i4: usize = 0;
+    while i4 < len(ax) {
+      assert(ax[i4] == ax2[i4]);
+      i4 = i4 + 1;
+    }
+  };
 }
 // D2-LNX cut 3b LANDED — THE LOAD-TIME BINDING's white-box laws:
 // the lazy-init thunk band's shape, THE ST_VALUE LAW (the C

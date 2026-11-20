@@ -21,7 +21,10 @@ use ty;
 use ty.Ty;
 use ty.same;
 use native_hdr.dylib_header_c;
+use native_hdr.dylib_header_beside;
+use backends.native.dlinit_head_amd64;
 use native_hdr.dylib_thunk_band;
+use native_hdr.dylib_thunk_band_amd64;
 use native_lower.join_dwarf;
 use native_lower.DbgFnMarks;
 use native_lower.lower_into_native_d;
@@ -49,6 +52,7 @@ use backends.native.elf_so_w;
 use backends.native.isel_module_rt_mac_g_arm64_s;
 use backends.native.GCell;
 use backends.native.NativeSym;
+
 use backends.native.macho_static_syms;
 use backends.native.StaticBands;
 use backends.native.static_merge;
@@ -121,9 +125,10 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
   // one witness (session 164's audit note, seated with the find)
   if dylib_exports.len() > 0 {
     // D2c cut 1 opened the mac road; D2-LNX cut 3 the arm64-linux
-    // .so twin (the amd64 thunk family rides a later row)
-    if mac != 1 && arch != "arm64" {
-      return Result.Err("native: the .so artifact rides the arm64 roads in this cut (the amd64 thunk family is D2-LNX's own later row)");
+    // .so twin; cut 3b's tail the amd64 thunk family (both ELF
+    // roads now)
+    if mac != 1 && arch != "arm64" && arch != "amd64" {
+      return Result.Err("native: the .so artifact rides the mac, arm64-linux, and amd64-linux roads in this cut");
     }
     if statics.len() > 0 {
       return Result.Err("static: the archive lane rides the executable road (the dylib's own static cut is a later row)");
@@ -1300,15 +1305,61 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 eprintf("native: debug lines ({} marked fns)\n", fm.len() as i64);
               }
               if arch == "amd64" {
+                // D2-LNX cut 3b's amd64 tail — THE .so ARTIFACT
+                // (x86_64-linux): the lazy-init thunk band (23
+                // bytes/export, one rip-relative lea patch seat),
+                // the dlinit head (the module's own head — the
+                // window establish + the cell store + THE INIT'S
+                // OWN ABI parks), the shared elf_so_w family. The
+                // debug road refuses by name (the .debug sections
+                // ride a later row, the arm64 law's twin)
+                if dylib_exports.len() > 0 {
+                  if dbg {
+                    return Result.Err("native: the .so artifact's debug seat rides a later row (D2-LNX)");
+                  }
+                  eprintf("native: isel amd64-linux .so ({} fns)\n", ordered.len() as i64);
+                  let mut symsd2: Vec[NativeSym] = Vec.default();
+                  match isel_module_rt_wpg_amd64_s(ordered, rt, wslots, pool_top, gcells, gseed, 1, mut symsd2) {
+                    Result.Err(ed2) => {
+                      return Result.Err("native: " + ed2);
+                    },
+                    Result.Ok(coded2) => {
+                      match dylib_thunk_band_amd64(coded2, mut symsd2, dylib_exports) {
+                        Result.Err(etd2) => {
+                          return Result.Err(etd2);
+                        },
+                        Result.Ok(code12) => {
+                          match elf_so_w(EM_X86_64, code12, symsd2, dylib_exports, install_name) {
+                            Result.Err(esw2) => {
+                              return Result.Err(esw2);
+                            },
+                            Result.Ok(imgso2) => {
+                              // the generated header rides BESIDE
+                              // the artifact (the shared law)
+                              match dylib_header_beside(ordered, dylib_exports, install_name) {
+                                Result.Err(eh4) => {
+                                  return Result.Err(eh4);
+                                },
+                                Result.Ok(_) => {
+                                  return Result.Ok(imgso2);
+                                },
+                              }
+                            },
+                          }
+                        },
+                      }
+                    },
+                  }
+                }
                 eprintf("native: isel amd64 ({} fns)\n", ordered.len() as i64);
                 let mut syms: Vec[NativeSym] = Vec.default();
                 // N1.d2 CUT 3: the debug twin's seat — the marks in,
                 // the joined notes out (empty on the plain road)
                 let mut lines: Vec[FnLines] = Vec.default();
                 let ires = if dbg {
-                  isel_module_rt_wpg_amd64_sd(ordered, rt, wslots, pool_top, gcells, gseed, mut syms, fm, mut lines)
+                  isel_module_rt_wpg_amd64_sd(ordered, rt, wslots, pool_top, gcells, gseed, 0, mut syms, fm, mut lines)
                 } else {
-                  isel_module_rt_wpg_amd64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms)
+                  isel_module_rt_wpg_amd64_s(ordered, rt, wslots, pool_top, gcells, gseed, 0, mut syms)
                 };
                 match ires {
                   Result.Err(e) => {
@@ -1615,26 +1666,12 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                           // header — and refusing on a non-scalar
                           // seat fails the BUILD whole (the header
                           // and the artifact are one contract)
-                          match dylib_header_c(ordered, dylib_exports, install_name) {
+                          match dylib_header_beside(ordered, dylib_exports, install_name) {
                             Result.Err(eh2) => {
                               return Result.Err(eh2);
                             },
-                            Result.Ok(hdr) => {
-                              // the header sits BESIDE the artifact:
-                              // <stem>.h for <stem>.dylib
-                              let hpath: string = if len(install_name) > 6 && ends_with(install_name, ".dylib") {
-                                install_name[0..len(install_name) - 6 as usize] + ".h"
-                              } else {
-                                install_name + ".h"
-                              };
-                              match io.write_file(hpath, hdr) {
-                                Result.Err(ew) => {
-                                  return Result.Err("native: the dylib header write failed: " + ew);
-                                },
-                                Result.Ok(_) => {
-                                  return Result.Ok(imgdl);
-                                },
-                              }
+                            Result.Ok(_) => {
+                              return Result.Ok(imgdl);
                             },
                           }
                         },
@@ -1819,24 +1856,12 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                               // export seat refuses the BUILD whole
                               // (the header and the artifact are
                               // one contract)
-                              match dylib_header_c(ordered, dylib_exports, install_name) {
+                              match dylib_header_beside(ordered, dylib_exports, install_name) {
                                 Result.Err(eh3) => {
                                   return Result.Err(eh3);
                                 },
-                                Result.Ok(hdr3) => {
-                                  let hpath3: string = if len(install_name) > 3 && ends_with(install_name, ".so") {
-                                    install_name[0..len(install_name) as usize - 3] + ".h"
-                                  } else {
-                                    install_name + ".h"
-                                  };
-                                  match io.write_file(hpath3, hdr3) {
-                                    Result.Err(ew3) => {
-                                      return Result.Err("native: the .so header write failed: " + ew3);
-                                    },
-                                    Result.Ok(_) => {
-                                      return Result.Ok(imgso);
-                                    },
-                                  }
+                                Result.Ok(_) => {
+                                  return Result.Ok(imgso);
                                 },
                               }
                             },

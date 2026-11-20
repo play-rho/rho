@@ -247,7 +247,7 @@ fn main() -> i32 {
         // a TARGET line with an EMPTY value is a user error (the
         // wrapper's --target= with nothing after the equals)
         if target_seen && len(target) == 0 {
-          eprintf("rho-self: target needs a value (native-amd64|native-arm64|native-mac-arm64|native-mac-dylib|wasm)\n");
+          eprintf("rho-self: target needs a value (native-amd64|native-arm64|native-mac-arm64|native-mac-dylib|native-linux-dylib|native-linux-dylib-amd64|wasm)\n");
           return 2;
         }
         // the native lane (N1.0): TARGET:native-amd64|native-arm64
@@ -288,7 +288,7 @@ fn main() -> i32 {
         // D2c cut 1: the DYLIB artifact — the exports ride the
         // existing --export channel; the install name is the
         // output's own path (a declared build input)
-        if target == "native-mac-dylib" || target == "native-linux-dylib" {
+        if target == "native-mac-dylib" || target == "native-linux-dylib" || target == "native-linux-dylib-amd64" {
           if exports.len() == 0 {
             eprintf("rho-self: a dylib build needs --export=<fn> rows (the C symbols the consumers link)\n");
             return 2;
@@ -299,7 +299,7 @@ fn main() -> i32 {
           // own law, like the exec lane below). D2-LNX cut 3: the
           // LINUX twin — the ET_DYN .so (the export hash, DT_INIT,
           // the fixed-window initializer), the artifact <stem>.so
-          if target == "native-linux-dylib" {
+          if target == "native-linux-dylib" || target == "native-linux-dylib-amd64" {
             let none2: Vec[string] = Vec.default();
             // THE SONAME LAW: the artifact's soname is its own
             // BASENAME (the loader dedups and the consumers'
@@ -319,7 +319,12 @@ fn main() -> i32 {
             // the full artifact path rides the build (the
             // generated header seats beside it; the writer's own
             // SONAME LAW basenames whatever it carries)
-            match driver.build_native_os_dl(live[0], "arm64", 0, false, dylibs, none2, exports, stemdl + ".so") {
+            let darch: string = if target == "native-linux-dylib-amd64" {
+              "amd64"
+            } else {
+              "arm64"
+            };
+            match driver.build_native_os_dl(live[0], darch, 0, false, dylibs, none2, exports, stemdl + ".so") {
               Result.Err(edl2) => {
                 eprintf("{}: {}\n", live[0], edl2);
                 return 1;

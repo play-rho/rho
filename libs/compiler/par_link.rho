@@ -126,7 +126,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
   if arch == "amd64" {
     eprintf("native: isel amd64 ({} fns)\n", ordered.len() as i64);
     let mut syms: Vec[NativeSym] = Vec.default();
-    match isel_module_rt_wpg_amd64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms) {
+    match isel_module_rt_wpg_amd64_s(ordered, rt, wslots, pool_top, gcells, gseed, 0, mut syms) {
       Result.Err(e) => {
         return Result.Err("native: " + e);
       },

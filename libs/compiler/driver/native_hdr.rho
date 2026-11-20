@@ -7,6 +7,8 @@
 // Session 171: dylib_thunk_band joined (the export thunk band +
 // the symtab tail-row patches, D2d cut 2's own size repayment).
 use std.collections.Vec;
+use std.io;
+use std.text.ends_with;
 use ir.IrFunc;
 use ir.IrParam;
 use ir.IrTy;
@@ -377,4 +379,153 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
     code1[celle + 7] = (de6 >> 56 & 255) as u8;
   };
   return Result.Ok(code1);
+}
+// THE AMD64 TWIN (D2-LNX cut 3b's tail): the lazy-init thunk
+// band for the x86_64 .so road — 23 bytes per export (lea rax,
+// [rip+disp32] at the cell's patch seat; cmp qword [rax],0; jne
+// fast; call init; fast: jmp fn). No parks in the thunk itself
+// (amd64 rho statics address ABSOLUTELY — no base register to
+// reload; the initializer's OWN ABI parks the C argument
+// registers on the cold lane); the cell check is rip-relative
+// and answers at any load base. THE ARM BRANCH LAW's x86 twin:
+// rel32 targets are the NEXT instruction's base. One patch seat
+// per thunk (the lea's disp32 at t0+3 — the writer alone owns
+// the cell's final seat); entry + p marker rows per export, no q
+// (the arm64 band's second reload seat has no amd64 twin)
+pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: Vec[string]) -> Result[[]u8, string] {
+  // resolve each export against the SYMS (the writer's own
+  // predicate — the same refusals as the arm64 band)
+  let mut trow: Vec[i64] = Vec.default();
+  {
+    let mut xi2: usize = 0;
+    while xi2 < dylib_exports.len() {
+      let want = dylib_exports.get(xi2).get();
+      let mut hit: i64 = 0 - 1;
+      let mut hits: i64 = 0;
+      let mut si5: usize = 0;
+      while si5 < syms2.len() {
+        if export_matches(syms2.get(si5).get().name, want) {
+          hit = si5 as i64;
+          hits = hits + 1;
+        }
+        si5 = si5 + 1;
+      }
+      if hits == 0 {
+        return Result.Err("native: --export " + want + " names no module fn (the dylib exports module fns alone)");
+      }
+      if hits > 1 {
+        return Result.Err("native: --export " + want + " matches more than one module fn (the name is ambiguous)");
+      }
+      trow.push(hit);
+      xi2 = xi2 + 1;
+    }
+  };
+  // THE ALIGN LAW's twin: the band's base on the 4-byte grid
+  let base: i64 = (len(code0) as i64 + 3) / 4 * 4;
+  let mut band: Vec[u8] = Vec.default();
+  {
+    let mut bi: usize = 0;
+    while bi < trow.len() {
+      let t0: i64 = base + 23 * (bi as i64);
+      let fn_off: i64 = syms2.get(trow.get(bi).get() as usize).get().off as i64;
+      // call init (module offset 0 — the dlinit head): rel32 from
+      // the call's NEXT instruction
+      let disp0: i64 = 0 - (t0 + 18);
+      // jmp fn: rel32 from the jmp's NEXT instruction
+      let dispf: i64 = fn_off - (t0 + 23);
+      // lea rax, [rip+0] (48 8D 05 disp32 — the writer's patch
+      // seat at t0+3)
+      band.push(72);
+      band.push(141);
+      band.push(5);
+      band.push(0);
+      band.push(0);
+      band.push(0);
+      band.push(0);
+      // cmp qword ptr [rax], 0 (48 83 38 00)
+      band.push(72);
+      band.push(131);
+      band.push(56);
+      band.push(0);
+      // jne fast (+5 — skip the init call)
+      band.push(117);
+      band.push(5);
+      // call init (E8 rel32)
+      band.push(232);
+      band.push((disp0 & 255) as u8);
+      band.push((disp0 >> 8 & 255) as u8);
+      band.push((disp0 >> 16 & 255) as u8);
+      band.push((disp0 >> 24 & 255) as u8);
+      // jmp fn (E9 rel32)
+      band.push(233);
+      band.push((dispf & 255) as u8);
+      band.push((dispf >> 8 & 255) as u8);
+      band.push((dispf >> 16 & 255) as u8);
+      band.push((dispf >> 24 & 255) as u8);
+      bi = bi + 1;
+    }
+  };
+  let mut code1 = make([]u8, base as usize + band.len() as usize);
+  {
+    let mut ci2: usize = 0;
+    while ci2 < len(code0) {
+      code1[ci2] = code0[ci2];
+      ci2 = ci2 + 1;
+    }
+    let mut bi2: usize = 0;
+    while bi2 < band.len() {
+      code1[base as usize + bi2] = band.items()[bi2];
+      bi2 = bi2 + 1;
+    }
+  };
+  // the exported rows RE-POINT at their thunks (the TRUE entry);
+  // entry + p marker rows per export (the lea's disp32 at +3)
+  {
+    let mut bi3: usize = 0;
+    while bi3 < trow.len() {
+      let t0b: i64 = base + 23 * (bi3 as i64);
+      syms2.get(trow.get(bi3).get() as usize).get().off = t0b as i32;
+      syms2.push(NativeSym { off: t0b as i32, name: "dylib_thunk_" + dylib_exports.get(bi3).get() });
+      syms2.push(NativeSym { off: (t0b + 3) as i32, name: "dylib_thunk_p_" + dylib_exports.get(bi3).get() });
+      bi3 = bi3 + 1;
+    }
+  };
+  return Result.Ok(code1);
+}
+
+// D2-LNX cut 3b: the generated header rides BESIDE the artifact
+// (the mac road's D2c cut 3 law, the ELF twins) — one shared
+// seat for every .so/.dylib branch in the driver: built after
+// the writer's success (a refused build leaves no orphan
+// header; a non-scalar export seat refuses the BUILD whole —
+// the header and the artifact are one contract), written at
+// <stem>.h for <stem>.so/.dylib
+pub fn dylib_header_beside(funcs: Vec[IrFunc], exports: Vec[string], install_name: string) -> Result[[]u8, string] {
+  match dylib_header_c(funcs, exports, install_name) {
+    Result.Err(eh) => {
+      let r: Result[[]u8, string] = Result.Err(eh);
+      r
+    },
+    Result.Ok(hdr) => {
+      let hpath: string = if len(install_name) > 3 && ends_with(install_name, ".so") {
+        install_name[0..len(install_name) as usize - 3] + ".h"
+      } else {
+        if len(install_name) > 6 && ends_with(install_name, ".dylib") {
+          install_name[0..len(install_name) as usize - 6] + ".h"
+        } else {
+          install_name + ".h"
+        }
+      };
+      match io.write_file(hpath, hdr) {
+        Result.Err(ew) => {
+          let r2: Result[[]u8, string] = Result.Err("native: the dylib header write failed: " + ew);
+          r2
+        },
+        Result.Ok(_) => {
+          let r3: Result[[]u8, string] = Result.Ok(make([]u8, 0));
+          r3
+        },
+      }
+    },
+  }
 }

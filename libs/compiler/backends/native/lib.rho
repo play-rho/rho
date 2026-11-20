@@ -29,6 +29,7 @@ use regfile.reg_of;
 use regfile.linear_scan;
 use emit.Fixup;
 use emit.Asm;
+use dlinit_amd64.dlinit_head_amd64;
 use emit.FnMarks;
 use emit.FnLines;
 use parasm;
@@ -579,6 +580,7 @@ pub use iselh_sel.entry_stub_arm64_mac;
 pub use iselh_sel.entry_stub_arm64_mac_env;
 pub use iselh_sel.entry_stub_arm64_mac_env_t;
 pub use iselh_sel.mn_window_establish;
+pub use dlinit_amd64.dlinit_head_amd64;
 use iselh_sel.mn_window_establish_fixed_linux;
 pub use iselh_sel.mn_window_establish_fixed_linux;
 // the module + rt + THE WALKER TABLE FILL (H2a): the fill rides
@@ -600,7 +602,7 @@ pub fn isel_module_rt_wp_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec
 // the rt emission so the first block never lands on a cell
 pub fn isel_module_rt_wpg_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   let mut dead: Vec[NativeSym] = Vec.default();
-  return isel_module_rt_wpg_amd64_s(funcs, rt, walkers, pool_top, gcells, gseed, mut dead);
+  return isel_module_rt_wpg_amd64_s(funcs, rt, walkers, pool_top, gcells, gseed, 0, mut dead);
 }
 // N1.d1: the syms-carrying twin — the amd64 driver's seat (the
 // arm64 _s law's own twin)
@@ -634,17 +636,17 @@ fn lines_since(dbg: bool, name: string, a: Asm, since: usize, mut lines: Vec[FnL
   }
   lines.push(FnLines { name, notes });
 }
-pub fn isel_module_rt_wpg_amd64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
+pub fn isel_module_rt_wpg_amd64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
   let nomarks: Vec[FnMarks] = Vec.default();
   let mut nolines: Vec[FnLines] = Vec.default();
-  return isel_module_rt_wpg_amd64_sd(funcs, rt, walkers, pool_top, gcells, gseed, mut syms, nomarks, mut nolines);
+  return isel_module_rt_wpg_amd64_sd(funcs, rt, walkers, pool_top, gcells, gseed, dlinit, mut syms, nomarks, mut nolines);
 }
 // N1.d2 CUT 3: the debug twin — the marks in (name-keyed, the
 // driver's join), the joined notes out (one FnLines row per fn
 // whose walk crossed a marked ordinal). An EMPTY marks vec is
 // the plain road whole (set_lines never fires, dbgl stays
 // false — the knob-off byte law)
-pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
+pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, dlinit: i32, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
   let mut names: Vec[string] = Vec.default();
   {
     let mut fi: usize = 0;
@@ -682,6 +684,9 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
     }
   };
   let mut a = Asm.new();
+  if dlinit == 1 {
+    dlinit_head_amd64(mut a, mut syms);
+  }
   // THE NATIVE ENV SEAT's ELF capture (the RHO_FUEL lever's
   // linux lane): linux enters _start with NO register ABI —
   // argc at [rsp], argv at [rsp+8..], envp right past argv's
@@ -703,7 +708,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       }
       we = we + 1;
     }
-    if wants_env {
+    if wants_env && dlinit == 0 {
       // THE CALL-FRAME LAW: the amd64 head ENTERS through a call
       // (the exit tail sits between), and x86's call PUSHES the
       // return address — [rsp] names it, not argc. The block
@@ -742,7 +747,10 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
   // seat (the amd64 road is linux-only). The act struct (the
   // kernel's asm-generic sigaction): handler@0, flags@8 =
   // SA_SIGINFO 4, restorer@16 = 0, mask@24 = 0; the sigsetsize
-  // (8) rides r10 inside the seat
+  // (8) rides r10 inside the seat. THE DYLIB ROAD SKIPS the
+  // install whole (dlinit: a library never re-seats the process's
+  // signal handlers — the arm64 head's own law)
+  if dlinit == 0 {
   mn_sub_rsp_imm8(mut a, 32);
   // xor eax, eax (31 C0)
   a.emit8(49);
@@ -775,6 +783,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
   mn_mov_r32_imm(mut a, 7, 5);
   mn_call(mut a, "fn_k.sigaction");
   mn_add_rsp_imm8(mut a, 32);
+  }
   // N1.1i cut 1: the statics' init fill (the folded initializer
   // into the absolute cell — floats ride their bits)
   {
