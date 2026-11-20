@@ -49,6 +49,25 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 175, sixth wind (2026-11-20, latest): cut 4a THE ELF STATIC-LINK READER + the NCHAIN heal (the coverage sweep's own catch)
+
+The coverage sweep earned its keep: the new want-coverage
+negative row (native146 — an extern no --dylib row exports)
+PANICKED instead of refusing. Root: so_sonames_of read NBUCKET
+(the hash table's first word, 17) as NCHAIN (the second, 3) —
+the dynsym walk ran into the dynstr bytes as st_name rows and
+the unbounded NUL walk panicked; every E2E's wants had matched
+early rows, so the defect fired only on the uncovered shape the
+new pin exercises. Healed + pinned, with the unknown-export
+refusal beside it. Then D2-LNX CUT 4A LANDED: elf_obj_read, the
+ELF64 ET_REL parse (bounded names, the .rela.<name> target law,
+the ISA reloc numbers raw), probe-pinned readelf-exact on BOTH
+ISAs before landing (the alpine-gcc fixtures ride tests/objs/) —
+the ar container and the ranlib reader reuse wholesale
+(ISA-neutral, D2b's own law). Witnesses: battery_elf_dyn 8/8,
+battery_native 36/36, the corpus 663/663, selftest 2345/2345,
+leg 14 GREEN throughout. Session total: 18 commits.
+
 ### Session 175, fourth wind (2026-11-20, late): THE AMD64 THUNK FAMILY — cut 3b's tail whole; both ISA .so roads green
 
 The 23-byte amd64 lazy band (lea rax,[rip+disp32] at one patch
