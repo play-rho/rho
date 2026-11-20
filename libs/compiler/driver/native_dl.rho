@@ -1,0 +1,1894 @@
+// driver/native_dl.rho — the DYNAMIC-LIBRARY build lane (cut from
+// native.rho at the file-size law's 2026-11-20 repayment; a PURE
+// MOVE — the body verbatim, the battery rows and the canary prove
+// the split lawful): build_native_os_dl — the .so/.dylib artifact
+// family's whole road (the dlinit module build, the thunk band,
+// the mac dylib writer, the ELF .so writer, the DEBUG:1 chain's
+// own dl seats) — with elf_needed_sos, the --dylib rows' ELF
+// resolution (the soname list the exec's DT_NEEDED carries).
+// The entry wrappers stay in native.rho and import through the
+// use seat below their own block (the module-order law: the
+// family's discovery point rides last, every seat already
+// loaded — the relocation is the family block alone).
+use std.collections.Vec;
+use std.collections.Map;
+use backends.native.FnMarks;
+use backends.native.FnLines;
+use backends.native.DwarfFn;
+use ir.remap_line_marks;
+use modsys;
+use ty;
+use ty.Ty;
+use ty.same;
+use native_hdr.dylib_header_mac;
+use native_hdr.dylib_thunk_band;
+use native_lower.join_dwarf;
+use native_lower.DbgFnMarks;
+use native_lower.lower_into_native_d;
+use native_lower.lower_into_native;
+use std.text.ends_with;
+use std.text.starts_with;
+use check.lookup_type;
+use parse.NodeKind;
+use check.CVal;
+use check;
+use ir;
+use ir.IrFunc;
+use ir.IrOp;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use backends.native.isel_module_rt_wpg_amd64_s;
+use backends.native.isel_module_rt_wpg_amd64_sd;
+use backends.native.isel_module_rt_wpg_arm64_sd;
+use backends.native.isel_module_rt_mac_g_arm64_sd;
+use backends.native.isel_module_rt_wpg_arm64_s;
+use backends.native.isel_module_rt_wpx_arm64_s;
+use backends.native.elf_so_w;
+use backends.native.isel_module_rt_mac_g_arm64_s;
+use backends.native.GCell;
+use backends.native.NativeSym;
+use backends.native.macho_static_syms;
+use backends.native.StaticBands;
+use backends.native.static_merge;
+use backends.native.macho_static_syms_wd;
+use backends.native.empty_dwarf;
+use backends.native.DylibRow;
+use backends.native.dylib_row;
+use backends.native.export_matches;
+use backends.native.macho_dylib_w;
+use backends.native.macho_static_syms_d;
+use backends.native.elf_road;
+use backends.native.elf_road_dy;
+use backends.native.so_sonames_of;
+use backends.native.entry_stub_arm64_mac_env_t;
+use backends.native.WalkerSlot;
+use backends.wasm.write;
+use backends.wasm.load;
+use std.wasm;
+use std.io;
+use std.process;
+use fmt;
+use synth.CalleeSig;
+use synth.GCELL_BASE;
+use synth.native_fixup_calls;
+use synth_pool.native_lower_pool;
+use synth.native_lower_rc;
+use synth_pool.native_mac_print_rewrite;
+use synth.native_rewrite_statics;
+use synth_walk.native_synth_eqsteps;
+use synth_pool.native_synth_fntramps;
+use synth_walk.native_synth_hashsteps;
+use synth_walk.native_synth_walkers;
+use synth.rt_has;
+// D2-LNX cut 3b: the --dylib rows' ELF resolution (the soname
+// list the exec's DT_NEEDED carries); the wants read the syms'
+// own ffi_stub channel
+fn elf_needed_sos(dylibs: Vec[string], syms: Vec[NativeSym]) -> Result[Vec[string], string] {
+  let mut wants: Vec[string] = Vec.default();
+  {
+    let mut si: usize = 0;
+    while si < syms.len() {
+      let nm = syms.get(si).get().name;
+      if len(nm) > 9 {
+        let pre = "ffi_stub_";
+        let mut ok = true;
+        let mut pi: usize = 0;
+        while pi < len(pre) {
+          if nm[pi] != pre[pi] {
+            ok = false;
+          }
+          pi = pi + 1;
+        }
+        if ok {
+          wants.push(nm[9..len(nm) as usize]);
+        }
+      }
+      si = si + 1;
+    }
+  };
+  return so_sonames_of(dylibs, wants);
+}
+pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[string], dylib_exports: Vec[string], install_name: string) -> Result[[]u8, string] {
+  // D2c cut 1's boundary keeps its OS refusal AT THE DOOR (the
+  // silent-drop alternative writes an executable that ignores
+  // the exports); cut 4 RETIRED the self-contained boundary —
+  // imports ride beside the exports now (one command, one page).
+  // NB the refusal is WRITER-REACHABLE alone: the CLI's only
+  // dylib target is native-mac-dylib, which passes mac=1 by
+  // construction — the battery's synthetic rows are the refusal's
+  // one witness (session 164's audit note, seated with the find)
+  if dylib_exports.len() > 0 {
+    // D2c cut 1 opened the mac road; D2-LNX cut 3 the arm64-linux
+    // .so twin (the amd64 thunk family rides a later row)
+    if mac != 1 && arch != "arm64" {
+      return Result.Err("native: the .so artifact rides the arm64 roads in this cut (the amd64 thunk family is D2-LNX's own later row)");
+    }
+    if statics.len() > 0 {
+      return Result.Err("static: the archive lane rides the executable road (the dylib's own static cut is a later row)");
+    }
+  }
+  // the debug carrier: the fn's marks with the dst snapshot the
+  // remap reads (the lower's stream keyed before any edit), and
+  // the newline-offset cache (one read per module)
+  let mut fmarks: Vec[DbgFnMarks] = Vec.default();
+  // the newline-offset cache's own carrier (a Vec is not a Map
+  // key — parallel rows, one read per module path)
+  let mut nlp: Vec[string] = Vec.default();
+  let mut nlv: Vec[Vec[u32]] = Vec.default();
+  match modsys.load(path) {
+    Result.Err(e) => {
+      return Result.Err("load: " + e);
+    },
+    Result.Ok(g) => {
+      match check.check_graph(g) {
+        Result.Err(e) => {
+          return Result.Err("check: " + e);
+        },
+        Result.Ok(c0) => {
+          // 9c-2 (type-system §19.2): the road flag the native
+          // facts table rides — 1 amd64/linux, 2 arm64/linux,
+          // 3 arm64/mac (0 is the wasm road's default; the
+          // checker refuses each table on the wrong road by
+          // name, the lowering folds the facts per seat)
+          let mut cn = c0;
+          cn.road = if mac == 1 {
+            3
+          } else if arch == "amd64" {
+            1
+          } else {
+            2
+          };
+          match check.check_all(cn) {
+            Result.Err(e) => {
+              return Result.Err("check: " + e);
+            },
+            Result.Ok(ck) => {
+              // THE PROGRESS MARKERS (session 76, the ring's
+              // patience question): the capped leg-2 flights die
+              // with no diagnostic — a wedge and a slow build are
+              // indistinguishable at the cap. One stderr line per
+              // phase (and per lowered module) makes the next
+              // flight's log readable at a glance; artifacts are
+              // untouched (stderr never rides the bytes)
+              eprintf("native: checked\n");
+              let ls = ir.assign_layouts(ck);
+              let es = ir.assign_es(ck);
+              let mut funcs: Vec[IrFunc] = Vec.default();
+              // the same lower walks as build_wasm_g (no test
+              // wrappers on the native road): every module, the
+              // B3 (module-system §5): the protocol wrapper (the wasm
+              // arm's own law — Ok exits 0; Err prints `error: ` +
+              // the Debug text to stderr and exits 1)
+              match check.main_is_protocol(ck.g.root) {
+                Option.Some(mfn) => {
+                  let wrap = check.mint_main_entry(mfn);
+                  let le6 = lower_into_native(mut funcs, ck, mut ls, es, ck.g.root, wrap, wrap.name);
+                  if le6 != "" {
+                    return Result.Err(le6);
+                  }
+                },
+                Option.None => {},
+              }
+              // prelude's plain fns, the generic instances
+              for m in ck.g.modules.items() {
+                eprintf("native: lower {} ({} fns)\n", m.path, funcs.len() as i64);
+                let mut di: usize = 0;
+                while di < m.pf.decls.len() {
+                  let d = m.pf.decls.get(di).get();
+                  if d.kind == NodeKind.Fn {
+                    if d.gparams.len() > 0 {
+                      di = di + 1;
+                      continue;
+                    }
+                    if d.owner != "" {
+                      match lookup_type(ck, m, d.owner) {
+                        Option.Some(ots) => {
+                          if ots.decl.gparams.len() > 0 {
+                            di = di + 1;
+                            continue;
+                          }
+                        },
+                        Option.None => {},
+                      }
+                    }
+                    let le = lower_into_native_d(mut funcs, ck, mut ls, es, m, d, d.name, dbg, mut nlp, mut nlv, mut fmarks);
+                    if le != "" {
+                      return Result.Err(le);
+                    }
+                  }
+                  if d.kind == NodeKind.ImplDecl {
+                    let mut ki: usize = 0;
+                    while ki < d.methods.len() {
+                      let mm = d.methods.get(ki).get();
+                      // W.0.4.0 2a: a seat pin lowers nothing
+                      if mm.kind == NodeKind.TypeSeat {
+                        ki = ki + 1;
+                        continue;
+                      }
+                      if mm.gparams.len() == 0 {
+                        let le2 = lower_into_native_d(mut funcs, ck, mut ls, es, m, mm, mm.owner + "." + mm.name, dbg, mut nlp, mut nlv, mut fmarks);
+                        if le2 != "" {
+                          return Result.Err(le2);
+                        }
+                      }
+                      ki = ki + 1;
+                    }
+                  }
+                  di = di + 1;
+                }
+              }
+              {
+                let pm = ck.prelude;
+                let mut di2: usize = 0;
+                while di2 < pm.pf.decls.len() {
+                  let d2 = pm.pf.decls.get(di2).get();
+                  if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
+                    di2 = di2 + 1;
+                    continue;
+                  }
+                  if d2.owner != "" {
+                    match lookup_type(ck, pm, d2.owner) {
+                      Option.Some(ots) => {
+                        if ots.decl.gparams.len() > 0 {
+                          di2 = di2 + 1;
+                          continue;
+                        }
+                      },
+                      Option.None => {},
+                    }
+                  }
+                  let le5 = lower_into_native_d(mut funcs, ck, mut ls, es, pm, d2, d2.name, dbg, mut nlp, mut nlv, mut fmarks);
+                  if le5 != "" {
+                    return Result.Err(le5);
+                  }
+                  di2 = di2 + 1;
+                }
+              };
+              {
+                // THE GROWTH LAW (the wave's seventh cut broke the
+                // wasm twin and the re-host leg died at irgen): the
+                // registry grows while a clone's body lowers, so
+                // the walk is INDEX-BASED, never a snapshot
+                let mut ii: usize = 0;
+                while ii < ck.ginsts.len() {
+                  let inst = ck.ginsts.get(ii).get();
+                  // A8: a gparam'd clone is a tvar-arg
+                  // instantiation — never lowers (the driver's
+                  // own law, the wasm arm's twin)
+                  if inst.clone.gparams.len() > 0 {
+                    ii = ii + 1;
+                    continue;
+                  }
+                  let le3 = lower_into_native_d(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name, dbg, mut nlp, mut nlv, mut fmarks);
+                  if le3 != "" {
+                    return Result.Err(le3);
+                  }
+                  ii = ii + 1;
+                }
+              };
+              // F4: the callee signature table — a float const
+              // arg materializes at the CALLEE's param lane (an
+              // f32 arg rides the S width); both fixups read it
+              let mut sigs: Vec[CalleeSig] = Vec.default();
+              {
+                for cf in funcs.items() {
+                  let mut lanes2: Vec[i32] = Vec.default();
+                  let mut pi2: usize = 0;
+                  while pi2 < cf.params.len() {
+                    let pr = cf.params.get(pi2).get().reg;
+                    let mut pln2 = 1;
+                    if pr < cf.reg_lanes.len() as u32 {
+                      pln2 = cf.reg_lanes.get(pr as usize).get() as i32;
+                    }
+                    lanes2.push(pln2);
+                    pi2 = pi2 + 1;
+                  }
+                  sigs.push(CalleeSig { name: cf.name, planes: lanes2 });
+                }
+              };
+              // N1.1c: the mac print rewrite rides BEFORE the rc
+              // rewrite — deleting the literal runs' Releases here
+              // means their k.srelease calls never exist, so the
+              // printer lane stays kernel-free (the k.* gate then
+              // only fires for real allocator users)
+              let mut pstrs: Vec[string] = Vec.default();
+              if mac == 1 {
+                pstrs = native_mac_print_rewrite(funcs);
+              }
+              eprintf("native: rewrites ({} fns)\n", funcs.len() as i64);
+              // H1b: the refcount ops rewrite onto the kernel-call
+              // surface BEFORE the const fixup (the rewrite's own
+              // operands are all registers)
+              {
+                let mut fi: usize = 0;
+                while fi < funcs.len() {
+                  let rce = native_lower_rc(mut funcs.get(fi).get(), sigs, mac);
+                  if rce != "" {
+                    return Result.Err(rce);
+                  }
+                  fi = fi + 1;
+                }
+              };
+              // N1.1i cut 1: the static cells rewrite (GGet/GSet
+              // onto k.gload/k.gstore — before the const fixup,
+              // the rc pass's own law: the rewrite's operands
+              // are registers; the off consts materialize here)
+              {
+                let mut skeys: Vec[string] = Vec.default();
+                let mut soffs: Vec[i64] = Vec.default();
+                {
+                  let mut si: usize = 0;
+                  let mut cur: i64 = GCELL_BASE;
+                  while si < ck.statics.len() {
+                    let st2 = ck.statics.get(si).get();
+                    skeys.push(st2.home.path + "." + st2.name);
+                    soffs.push(cur);
+                    let mut wdt: i64 = 8;
+                    match st2.val {
+                      CVal.VS(_) => {
+                        wdt = 16;
+                      },
+                      _ => {},
+                    }
+                    cur = cur + wdt;
+                    si = si + 1;
+                  }
+                };
+                let mut fi: usize = 0;
+                while fi < funcs.len() {
+                  let se = native_rewrite_statics(mut funcs.get(fi).get(), skeys, soffs);
+                  if se != "" {
+                    return Result.Err(se);
+                  }
+                  fi = fi + 1;
+                }
+              };
+              // const call args materialize (the type-file law:
+              // every materialization records BOTH files, and
+              // the walk's guard refuses a desync by name)
+              {
+                let mut fi: usize = 0;
+                while fi < funcs.len() {
+                  let fe = native_fixup_calls(mut funcs.get(fi).get(), sigs);
+                  if fe != "" {
+                    return Result.Err(fe);
+                  }
+                  fi = fi + 1;
+                }
+              };
+              // H2a: the walker synthesis — BEFORE the reachability
+              // walk, so the walkers' drop hooks pull their user
+              // fns into the image; the stub fills the bss walker
+              // table from the slots
+              let mut wslots: Vec[WalkerSlot] = Vec.default();
+              match native_synth_walkers(funcs, ls) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(wo) => {
+                  let mut wi: usize = 0;
+                  while wi < wo.fns.len() {
+                    funcs.push(wo.fns.get(wi).get());
+                    wi = wi + 1;
+                  }
+                  wslots = wo.slots;
+                },
+              }
+              // N1.1g cut 1: the eq step synthesis — same law as
+              // the walkers (synth before reachability; the
+              // steps' k.eq_fail/k.strequal calls pull the rt
+              // fns; the slots join the ONE bss table's fill at
+              // ids 1024+); the pass also rewrites every EqStep
+              // onto its table-id Const
+              match native_synth_eqsteps(funcs, ls) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(eo) => {
+                  let mut ei: usize = 0;
+                  while ei < eo.fns.len() {
+                    funcs.push(eo.fns.get(ei).get());
+                    ei = ei + 1;
+                  }
+                  let mut ei2: usize = 0;
+                  while ei2 < eo.slots.len() {
+                    wslots.push(eo.slots.get(ei2).get());
+                    ei2 = ei2 + 1;
+                  }
+                },
+              }
+              // N1.1h cut 1: the hash step synthesis — the same
+              // law (synth before reachability; the steps'
+              // k.fnv_*/k.h_push calls pull the rt fns; the
+              // slots join the ONE bss table's fill at ids
+              // 1536+); the pass also rewrites every HashStep
+              // onto its table-id Const
+              match native_synth_hashsteps(funcs, ls) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(ho) => {
+                  let mut hi: usize = 0;
+                  while hi < ho.fns.len() {
+                    funcs.push(ho.fns.get(hi).get());
+                    hi = hi + 1;
+                  }
+                  let mut hi2: usize = 0;
+                  while hi2 < ho.slots.len() {
+                    wslots.push(ho.slots.get(hi2).get());
+                    hi2 = hi2 + 1;
+                  }
+                },
+              }
+              // defect 3: THE FN-VALUE TRAMPOLINES — every FnRef
+              // over a plain fn (no phantom box param) rewrites
+              // onto a synthesized trampoline body, so the isel's
+              // CallFn law stays uniform (box always param 0); the
+              // pass runs before reachability so the trampolines
+              // pull their targets into the image
+              match native_synth_fntramps(funcs) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(tfs) => {
+                  let mut ti: usize = 0;
+                  while ti < tfs.len() {
+                    funcs.push(tfs.get(ti).get());
+                    ti = ti + 1;
+                  }
+                },
+              }
+              // reachability from the entry (BFS over Call
+              // targets; the prelude's dead fns drop out). The
+              // walkers seed the queue too — they ride the image's
+              // INDIRECT-call surface (the bss table), so no Call
+              // edge ever names them, but their drop hooks pull
+              // user fns
+              // B3 (module-system §5): the protocol wrapper takes
+              // main's place at the entry when a `Result[(), E]`
+              // main lowered one (the wasm arm's own law)
+              let mut entry = path + ".main";
+              {
+                let mut fi5: usize = 0;
+                while fi5 < funcs.len() {
+                  if ends_with(funcs.get(fi5).get().name, ".$main_entry") {
+                    entry = funcs.get(fi5).get().name;
+                  }
+                  fi5 = fi5 + 1;
+                }
+              };
+              let mut ordered: Vec[IrFunc] = Vec.default();
+              let mut seen: Vec[string] = Vec.default();
+              let mut queue: Vec[string] = Vec.default();
+              queue.push(entry);
+              seen.push(entry);
+              {
+                let mut wi2: usize = 0;
+                while wi2 < wslots.len() {
+                  queue.push(wslots.get(wi2).get().fn_name);
+                  seen.push(wslots.get(wi2).get().fn_name);
+                  wi2 = wi2 + 1;
+                }
+              };
+              // D2c: the dylib road seeds the EXPORTS into the
+              // walk too — a library's surface is a root set
+              // beside the entry (an fn no caller reaches still
+              // ships; the same predicate and refusals as the
+              // writer's own resolution)
+              if dylib_exports.len() > 0 {
+                let mut xi: usize = 0;
+                while xi < dylib_exports.len() {
+                  let want = dylib_exports.get(xi).get();
+                  let mut hits: i64 = 0;
+                  let mut fi3: usize = 0;
+                  while fi3 < funcs.len() {
+                    let nm3 = funcs.get(fi3).get().name;
+                    if export_matches(nm3, want) {
+                      let mut known3 = false;
+                      let mut si4: usize = 0;
+                      while si4 < seen.len() {
+                        if seen.get(si4).get() == nm3 {
+                          known3 = true;
+                        }
+                        si4 = si4 + 1;
+                      }
+                      if !known3 {
+                        seen.push(nm3);
+                        queue.push(nm3);
+                      }
+                      hits = hits + 1;
+                    }
+                    fi3 = fi3 + 1;
+                  }
+                  if hits == 0 {
+                    return Result.Err("native: --export " + want + " names no module fn (the dylib exports module fns alone)");
+                  }
+                  if hits > 1 {
+                    return Result.Err("native: --export " + want + " matches more than one module fn (the name is ambiguous)");
+                  }
+                  xi = xi + 1;
+                }
+              }
+              let mut head: usize = 0;
+              while head < queue.len() {
+                let want = queue.get(head).get();
+                head = head + 1;
+                let mut fi2: usize = 0;
+                while fi2 < funcs.len() {
+                  if funcs.get(fi2).get().name == want {
+                    let f2 = funcs.get(fi2).get();
+                    for b3 in f2.blocks.items() {
+                      let mut ii3: usize = 0;
+                      while ii3 < b3.insts.len() {
+                        match b3.insts.get(ii3).get().op {
+                          IrOp.Call(tn, _) => {
+                            let mut known2 = false;
+                            let mut si3: usize = 0;
+                            while si3 < seen.len() {
+                              if seen.get(si3).get() == tn {
+                                known2 = true;
+                              }
+                              si3 = si3 + 1;
+                            }
+                            if !known2 {
+                              seen.push(tn);
+                              queue.push(tn);
+                            }
+                          },
+                          // defect 3: the fn-value edges pull their
+                          // targets too (the FnRef names the
+                          // trampoline after the rewrite; a CloRef
+                          // names the closure body itself)
+                          IrOp.FnRef(tn) => {
+                            let mut knownf = false;
+                            let mut sf3: usize = 0;
+                            while sf3 < seen.len() {
+                              if seen.get(sf3).get() == tn {
+                                knownf = true;
+                              }
+                              sf3 = sf3 + 1;
+                            }
+                            if !knownf {
+                              seen.push(tn);
+                              queue.push(tn);
+                            }
+                          },
+                          IrOp.CloRef(tn, _) => {
+                            let mut knownc = false;
+                            let mut sc3: usize = 0;
+                            while sc3 < seen.len() {
+                              if seen.get(sc3).get() == tn {
+                                knownc = true;
+                              }
+                              sc3 = sc3 + 1;
+                            }
+                            if !knownc {
+                              seen.push(tn);
+                              queue.push(tn);
+                            }
+                          },
+                          _ => {},
+                        }
+                        ii3 = ii3 + 1;
+                      }
+                    }
+                    ordered.push(f2);
+                  }
+                  fi2 = fi2 + 1;
+                }
+              }
+              if ordered.len() == 0 {
+                return Result.Err("native: no '" + entry + "' (the entry fn must exist)");
+              }
+              let mut rt: Vec[string] = Vec.default();
+              rt.push("nwrite");
+              rt.push("nexit");
+              // H1b: the counted-block kernel links ONLY when a
+              // k.* call rides the image (the refcount rewrites
+              // emit them; a kernel-free program keeps the
+              // historical one-segment image byte-identical) — and
+              // then the image grows the RW bss window the kernel
+              // allocates over
+              let mut kcalls = false;
+              let mut kthreads = false;
+              let mut kfirst = "";
+              {
+                for f3 in ordered.items() {
+                  for b4 in f3.blocks.items() {
+                    let mut ii4: usize = 0;
+                    while ii4 < b4.insts.len() {
+                      match b4.insts.get(ii4).get().op {
+                        IrOp.Call(tn, _) => {
+                          if len(tn) as i32 >= 2 && tn[0] == 107 && tn[1] == 46 {
+                            kcalls = true;
+                            if kfirst == "" {
+                              kfirst = tn;
+                            }
+                            // E2 native cut 4: the pthread seats
+                            // ride only when a spawn/join rides
+                            if tn == "k.thread_spawn" || tn == "k.thread_join" {
+                              kthreads = true;
+                            }
+                          }
+                        },
+                        _ => {},
+                      }
+                      ii4 = ii4 + 1;
+                    }
+                  }
+                }
+              };
+              if kcalls {
+                rt.push("nalloc");
+                rt.push("k.alloc");
+                rt.push("k.free");
+                rt.push("k.retain");
+                rt.push("k.release");
+                rt.push("k.buf_alloc");
+                rt.push("k.sretain");
+                rt.push("k.srelease");
+                // the A-class elision's leaf (every road: mac
+                // normalizes, the others ride the identity twin)
+                rt.push("k.rn_norm");
+                // E2 native cut 2: the futex tail's two seats; cut
+                // 6a (2026-11-19) widens the push past the mac gate —
+                // BOTH platforms seat the pair now (the darwin ulock
+                // / the linux futex(2) leaves in their own rt bands;
+                // the mac road's sync dispatcher still claims the
+                // names first, so its bytes stand). The pthread seats
+                // below keep the mac gate until the clone cut
+                rt.push("k.futex_wait");
+                rt.push("k.futex_wake");
+                // E2 native cut 4: the pthread trampoline + the
+                // spawn/join seats (the ffi stubs bind libSystem
+                // through the module's own stub table). Cut 7
+                // (2026-11-19) splits the trio: the spawn/join
+                // pair seats on BOTH platforms now (the linux
+                // roads' raw clone leaves — the trampoline rides
+                // the child path inline, no k.thread_entry fn);
+                // the entry stub alone stays the mac road's own
+                if kthreads {
+                  rt.push("k.thread_spawn");
+                  rt.push("k.thread_join");
+                }
+                if kthreads && mac == 1 {
+                  rt.push("k.thread_entry");
+                }
+                // THE WEAK FAMILY (the wasm kernel_core twin — the
+                // ledger's kernel-surface law: every family the
+                // lower can emit needs its native seats)
+                rt.push("k.wretain");
+                rt.push("k.weak_get");
+                rt.push("k.wrelease");
+                // H3 cut 3 + N1.1e: the concat family (the N-piece
+                // walk's builder + the amortized append) + the memcpy
+                // it all rides on — BOTH lanes now (the mac twins
+                // normalize their ptr args; the literal operands ride
+                // the pool-in-window consts)
+                rt.push("nmemcpy");
+                rt.push("k.strcat2");
+                rt.push("k.buf_fill");
+                rt.push("k.append");
+              }
+              // H3: the string pool — BufLit rewrites onto two
+              // Consts (the absolute pool address + the length)
+              // over the REACHED list; the pool bytes ride their
+              // own read-only segment and the kernel guards
+              // compare the pool top
+              let mut pool: []u8 = make([]u8, 0);
+              // N1.1i cut 2: the statics' strings join the pool
+              // seed AFTER the print strings — THE PRINTS-FIRST
+              // LAW: the print rewrite's 32MiB+off consts were
+              // assigned by mac_pool_off over the prints ALONE,
+              // so the shared table must seat the prints at those
+              // same offsets (statics prepended before them
+              // shifted every printed literal onto the static's
+              // bytes — the mac-only miscompile; linux has no
+              // print rewrite, its seed is statics-only)
+              let mut pseed: Vec[string] = Vec.default();
+              if mac == 1 {
+                let mut psi: usize = 0;
+                while psi < pstrs.len() {
+                  pseed.push(pstrs.get(psi).get());
+                  psi = psi + 1;
+                }
+              }
+              {
+                let mut si: usize = 0;
+                while si < ck.statics.len() {
+                  match ck.statics.get(si).get().val {
+                    CVal.VS(sv) => {
+                      pseed.push(sv);
+                    },
+                    _ => {},
+                  }
+                  si = si + 1;
+                }
+              };
+              match native_lower_pool(ordered, if mac == 1 {
+                2130706432
+              } else {
+                5242880
+              }, pseed) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(pbytes) => {
+                  pool = pbytes;
+                },
+              }
+              // the printers the fmt walk may name — they join the
+              // rt list only when a call rides the image (the
+              // kernel's own conditional link law)
+              {
+                let mut wants_nprint = false;
+                // H3 cut 6a: the spaces pad (the width/align
+                // directives on text holes)
+                let mut wants_npad = false;
+                // H3 cut 6b: the int directive family (ndigits +
+                // the zero-fill renders)
+                let mut wants_ndig = false;
+                let mut wants_nz = false;
+                // H3 cut 6c: the base family (x/X/o/b)
+                let mut wants_nb = false;
+                let mut wants_nbz = false;
+                // H3 cut 7a: the render-into-buffer cores (the
+                // format verb's kernels)
+                let mut wants_nsprint = false;
+                // H3 cut 7c: the composite append cores (the
+                // format verb's int holes — the scratch law)
+                let mut wants_nbapp = false;
+                // F3: the float text family (the sprint cores +
+                // the two fmt-lane composites ride the bn set)
+                let mut wants_nflt = false;
+                // R3: the io syscall family (the std.io arc's
+                // kernel fns — conditional link like the rest)
+                let mut wants_io = false;
+                // the proc family (the module-parallelism arc's
+                // seat): fork/pipe/wait/exit link together when
+                // any proc anchor rides the graph
+                let mut wants_proc = false;
+                // the exec family (the native run lane's seat):
+                // exec/waitpid/chmod/mkdir travel together (the
+                // run lane needs all four; std.process's spawn
+                // surface names them)
+                let mut wants_exec = false;
+                let mut wants_dir = false;
+                // THE NATIVE ENV SEAT (the RHO_FUEL lever's row):
+                // the env pair's k.* calls name the capture stub
+                // (the entry park rides wants_env)
+                let mut wants_env = false;
+                // E1's linux seats: the clock + os-seed anchors
+                // (k.clock_get/k.rand_get — the lower's
+                // interception names them; both linux roads alone)
+                let mut wants_clock = false;
+                let mut wants_rand = false;
+                // E1's linux seats, cut 2: the stat family (the
+                // fd pair + the path row — the lower's
+                // interception names them; both linux roads alone)
+                let mut wants_fdstat = false;
+                let mut wants_fdsize = false;
+                let mut wants_pstat = false;
+                // E1's linux seats, cut 3: the write family + the
+                // seek pair
+                let mut wants_prename = false;
+                let mut wants_punlink = false;
+                let mut wants_prmdir = false;
+                let mut wants_lseek = false;
+                let mut wants_ltell = false;
+                let mut wants_ppoll = false;
+                let mut wants_popen = false;
+                // R3: str_from_bytes' counted copy (the io suite
+                // reaches it through read_file's to_string)
+                let mut wants_scopy = false;
+                // N1.1f: string equality's kernel (the span eq and
+                // the Eq walkers name it — all three native seats)
+                let mut wants_streq = false;
+                // N1.1f cut 6: the FNV hash family (hashed
+                // collections + .hash() — the kernel_eq twin)
+                let mut wants_fnv = false;
+                // N1.1g cut 1: the eq engine (struct == through
+                // the comparison steps — the kernel_eq twin)
+                let mut wants_eq = false;
+                let mut wants_hash = false;
+                // N1.1i cut 1: the static cells (GGet/GSet's
+                // consumer — the rewritten calls name the family)
+                let mut wants_statics = false;
+                for f4 in ordered.items() {
+                  for b5 in f4.blocks.items() {
+                    let mut ii5: usize = 0;
+                    while ii5 < b5.insts.len() {
+                      match b5.insts.get(ii5).get().op {
+                        IrOp.Call(tn2, _) => {
+                          if tn2 == "nprint_str" || tn2 == "nprint_str_err" || tn2 == "nprint_i64" || tn2 == "nprint_u64" || tn2 == "nprint_i64_err" || tn2 == "nprint_u64_err" {
+                            wants_nprint = true;
+                          }
+                          if tn2 == "npad" || tn2 == "npad_err" {
+                            wants_npad = true;
+                          }
+                          if tn2 == "ndigits_i64" || tn2 == "ndigits_u64" {
+                            wants_ndig = true;
+                          }
+                          if tn2 == "nprint_i64_z" || tn2 == "nprint_u64_z" || tn2 == "nprint_i64_z_err" || tn2 == "nprint_u64_z_err" {
+                            wants_nz = true;
+                          }
+                          if tn2 == "nprint_bits" || tn2 == "nprint_bits_err" || tn2 == "ndigits_base" {
+                            wants_nb = true;
+                          }
+                          if tn2 == "nprint_bits_z" || tn2 == "nprint_bits_z_err" {
+                            wants_nbz = true;
+                          }
+                          if tn2 == "nsprint_i64" || tn2 == "nsprint_u64" || tn2 == "nsprint_bits" {
+                            wants_nsprint = true;
+                          }
+                          if tn2 == "nb_appi" || tn2 == "nb_appu" || tn2 == "nb_appb" || tn2 == "nb_pads" || tn2 == "nb_appbool" {
+                            wants_nbapp = true;
+                          }
+                          if tn2 == "nflt_sprint" || tn2 == "nflt_sprint_fix" || tn2 == "nb_appflt" || tn2 == "nflt_print" {
+                            wants_nflt = true;
+                          }
+                          if tn2 == "k.io_open" || tn2 == "k.io_read" || tn2 == "k.io_write" || tn2 == "k.io_close" {
+                            wants_io = true;
+                          }
+                          if tn2 == "k.fork" || tn2 == "k.getpid" || tn2 == "k.pipe" || tn2 == "k.wait" || tn2 == "k.exit" {
+                            wants_proc = true;
+                          }
+                          if tn2 == "k.exec" || tn2 == "k.waitpid" || tn2 == "k.chmod" || tn2 == "k.mkdir" || tn2 == "k.unlink" {
+                            wants_exec = true;
+                          }
+                          if tn2 == "k.open_dir" || tn2 == "k.getdents" {
+                            wants_dir = true;
+                          }
+                          if tn2 == "k.env_sizes" || tn2 == "k.env_get" || tn2 == "k.arg_sizes" || tn2 == "k.arg_get" {
+                            wants_env = true;
+                          }
+                          if tn2 == "k.clock_get" {
+                            wants_clock = true;
+                          }
+                          if tn2 == "k.rand_get" {
+                            wants_rand = true;
+                          }
+                          if tn2 == "k.fd_stat" {
+                            wants_fdstat = true;
+                          }
+                          if tn2 == "k.fd_size" {
+                            wants_fdsize = true;
+                          }
+                          if tn2 == "k.path_stat" {
+                            wants_pstat = true;
+                          }
+                          if tn2 == "k.path_rename" {
+                            wants_prename = true;
+                          }
+                          if tn2 == "k.path_unlink" {
+                            wants_punlink = true;
+                          }
+                          if tn2 == "k.path_rmdir" {
+                            wants_prmdir = true;
+                          }
+                          if tn2 == "k.lseek" {
+                            wants_lseek = true;
+                          }
+                          if tn2 == "k.lseek_tell" {
+                            wants_ltell = true;
+                          }
+                          if tn2 == "k.ppoll" {
+                            wants_ppoll = true;
+                          }
+                          if tn2 == "k.path_open" {
+                            wants_popen = true;
+                          }
+                          if tn2 == "k.slice_copy" {
+                            wants_scopy = true;
+                          }
+                          if tn2 == "k.strequal" {
+                            wants_streq = true;
+                          }
+                          if tn2 == "k.fnv_bool" || tn2 == "k.fnv_i32" || tn2 == "k.fnv_i64" || tn2 == "k.fnv_f32" || tn2 == "k.fnv_f64" || tn2 == "k.fnv_str" {
+                            wants_fnv = true;
+                          }
+                          if tn2 == "k.eq" {
+                            wants_eq = true;
+                          }
+                          if tn2 == "k.hash" || tn2 == "k.h_push" {
+                            wants_hash = true;
+                          }
+                          if tn2 == "k.gload" || tn2 == "k.gload_f" || tn2 == "k.gstore" || tn2 == "k.gstore32" || tn2 == "k.gstore_f" {
+                            wants_statics = true;
+                          }
+                        },
+                        _ => {},
+                      }
+                      ii5 = ii5 + 1;
+                    }
+                  }
+                }
+                if wants_nprint {
+                  rt.push("nprint_str");
+                  rt.push("nprint_i64");
+                  rt.push("nprint_u64");
+                  // H3 cut 4: the eprintf-int twins (fd 2) — the
+                  // same conditional link law; defect 93 added the
+                  // string twin (the eprintf hole's runtime pair
+                  // reconstructs on the mac seat inside the rt fn)
+                  rt.push("nprint_str_err");
+                  rt.push("nprint_i64_err");
+                  rt.push("nprint_u64_err");
+                }
+                if wants_npad {
+                  rt.push("npad");
+                  rt.push("npad_err");
+                }
+                if wants_ndig {
+                  rt.push("ndigits_i64");
+                  rt.push("ndigits_u64");
+                }
+                if wants_nz {
+                  rt.push("nprint_i64_z");
+                  rt.push("nprint_u64_z");
+                  rt.push("nprint_i64_z_err");
+                  rt.push("nprint_u64_z_err");
+                }
+                if wants_nb {
+                  rt.push("ndigits_base");
+                  rt.push("nprint_bits");
+                  rt.push("nprint_bits_err");
+                }
+                if wants_nbz {
+                  rt.push("nprint_bits_z");
+                  rt.push("nprint_bits_z_err");
+                }
+                if wants_nsprint {
+                  // H3 cut 7a: the render-into-buffer twins travel
+                  // together (the family law)
+                  rt.push("nsprint_i64");
+                  rt.push("nsprint_u64");
+                  rt.push("nsprint_bits");
+                }
+                if wants_nbapp {
+                  // H3 cut 7c: the composites CALL k.append (the
+                  // scratch law) — the same k-set dep law: a
+                  // format-verb user always trips kcalls
+                  rt.push("nb_appi");
+                  rt.push("nb_appu");
+                  // H3 cut 7c-2: the base family's composite
+                  rt.push("nb_appb");
+                  // H3 cut 7c-3: the string directives' pads
+                  rt.push("nb_pads");
+                  // H3 cut 7c-4: the bool composite
+                  rt.push("nb_appbool");
+                }
+                if wants_scopy {
+                  rt.push("k.slice_copy");
+                }
+                if wants_streq {
+                  // N1.1f: the equality kernel links only when a
+                  // compare rides (the conditional-link law — the
+                  // byte pins over the kernel-free images hold)
+                  rt.push("k.strequal");
+                }
+                if wants_fnv {
+                  // N1.1f cut 6: the FNV family travels together
+                  // (the wasm kernel_eq family law — one Map user
+                  // links the whole set)
+                  rt.push("k.fnv_bool");
+                  rt.push("k.fnv_i32");
+                  rt.push("k.fnv_i64");
+                  rt.push("k.fnv_f32");
+                  rt.push("k.fnv_f64");
+                  rt.push("k.fnv_str");
+                }
+                if wants_eq {
+                  // N1.1g cut 1: the eq engine travels together
+                  // (the worklist, the memo, the sentinel law)
+                  rt.push("k.eq");
+                  rt.push("k.eq_scratch");
+                  rt.push("k.eq_push");
+                  rt.push("k.eq_grow");
+                  rt.push("k.eq_fail");
+                  rt.push("k.eq_memo_find");
+                  rt.push("k.eq_memo_grey");
+                  rt.push("k.eq_memo_grow");
+                }
+                if wants_hash {
+                  // N1.1h cut 1: the hash engine travels together
+                  // (the phase machine, the 1-key memo, the fnv
+                  // fold — the wasm kernel hash family law)
+                  rt.push("k.hash");
+                  rt.push("k.hash_scratch");
+                  rt.push("k.h_push");
+                  rt.push("k.h_grow");
+                  rt.push("k.hash_memo_find");
+                  rt.push("k.hash_memo_grey");
+                  rt.push("k.hash_memo_grow");
+                  rt.push("k.h_acc_load");
+                  rt.push("k.h_acc_store");
+                }
+                if wants_statics {
+                  // N1.1i cut 1: the static cells travel together
+                  // (the int + float load/store pairs — one
+                  // static user links the whole set)
+                  rt.push("k.gload");
+                  rt.push("k.gstore");
+                  rt.push("k.gstore32");
+                  rt.push("k.gload_f");
+                  rt.push("k.gstore_f");
+                }
+                if wants_io {
+                  // R3: the io family travels together (the
+                  // four syscalls — open reads, write writes)
+                  rt.push("k.io_open");
+                  rt.push("k.io_read");
+                  rt.push("k.io_write");
+                  rt.push("k.io_close");
+                }
+                if wants_proc {
+                  // the proc family (the parallel build's seat):
+                  // fork/pipe/wait/exit travel together (the
+                  // worker protocol needs all four; the io ride
+                  // flips wants_io through its own scan arm)
+                  rt.push("k.fork");
+                  rt.push("k.getpid");
+                  rt.push("k.pipe");
+                  rt.push("k.wait");
+                  rt.push("k.exit");
+                }
+                if wants_exec {
+                  // the exec family (the native run lane's seat):
+                  // the run cache's write-chmod-exec protocol
+                  // names all four (spawn_wait rides fork through
+                  // wants_proc's own arm)
+                  rt.push("k.exec");
+                  rt.push("k.waitpid");
+                  rt.push("k.chmod");
+                  rt.push("k.mkdir");
+                  rt.push("k.unlink");
+                }
+                if wants_dir {
+                  // the readdir family (the loader's probe law on
+                  // the child road): open_dir + getdents travel
+                  // together (the transform seats between them)
+                  rt.push("k.open_dir");
+                  rt.push("k.getdents");
+                }
+                if wants_env {
+                  // THE NATIVE ENV SEAT (the RHO_FUEL lever's row)
+                  // and the args twin riding the same capture:
+                  // sizes + get travel together (raw_list names
+                  // them as a pair; the capture stub rides the
+                  // same wants_env)
+                  rt.push("k.env_sizes");
+                  rt.push("k.env_get");
+                  rt.push("k.arg_sizes");
+                  rt.push("k.arg_get");
+                }
+                // E1's linux seats: each anchor links its own
+                // leaf alone (the conditional-link law)
+                if wants_clock {
+                  rt.push("k.clock_get");
+                }
+                if wants_rand {
+                  rt.push("k.rand_get");
+                }
+                // E1's linux seats, cut 2: the stat family's
+                // leaves (the conditional-link law)
+                if wants_fdstat {
+                  rt.push("k.fd_stat");
+                }
+                if wants_fdsize {
+                  rt.push("k.fd_size");
+                }
+                if wants_pstat {
+                  rt.push("k.path_stat");
+                }
+                // E1's linux seats, cut 3: the write family + the
+                // seek pair (the conditional-link law)
+                if wants_prename {
+                  rt.push("k.path_rename");
+                }
+                if wants_punlink {
+                  rt.push("k.path_unlink");
+                }
+                if wants_prmdir {
+                  rt.push("k.path_rmdir");
+                }
+                if wants_lseek {
+                  rt.push("k.lseek");
+                }
+                if wants_ltell {
+                  rt.push("k.lseek_tell");
+                }
+                // E1's linux seats, cut 5: the poll window
+                if wants_ppoll {
+                  rt.push("k.ppoll");
+                }
+                // E1's linux seats, cut 4: the open family
+                if wants_popen {
+                  rt.push("k.path_open");
+                }
+                if wants_nflt {
+                  // F3: the float text family — the sprint cores
+                  // and both fmt-lane composites; the bn_* kernel
+                  // set is the family's own dep chain (the wasm
+                  // lane's kernel_flt law, hand-ported in F1)
+                  rt.push("nflt_sprint");
+                  rt.push("nflt_sprint_fix");
+                  rt.push("nb_appflt");
+                  rt.push("nflt_print");
+                  rt.push("bn_digstep");
+                  rt.push("bn_set64");
+                  rt.push("bn_shl");
+                  rt.push("bn_mul10");
+                  rt.push("bn_cmp");
+                  rt.push("bn_sub");
+                  rt.push("bn_is_zero");
+                  // session 60: the float formatter APPENDS its
+                  // digit pieces through k.append -> nmemcpy ->
+                  // k.buf_alloc -> k.alloc -> nalloc — a pure
+                  // float-print program trips NO k.* user call,
+                  // so the kcalls set never seeds them and the
+                  // mac build died on the dangling fn_k.append
+                  // label (the family's own dep chain, the k-set
+                  // dep law); deduped — the module assembler
+                  // refuses duplicate fn names and a kcall-using
+                  // program already rides the whole set
+                  if !rt_has(rt, "k.append") {
+                    rt.push("k.append");
+                  }
+                  if !rt_has(rt, "nmemcpy") {
+                    rt.push("nmemcpy");
+                  }
+                  if !rt_has(rt, "k.buf_alloc") {
+                    rt.push("k.buf_alloc");
+                  }
+                  if !rt_has(rt, "k.alloc") {
+                    rt.push("k.alloc");
+                  }
+                  if !rt_has(rt, "nalloc") {
+                    rt.push("nalloc");
+                  }
+                }
+              };
+              // THE EMPTY-POOL TOP LAW (the boundary pool law's
+              // driver side): whenever the kernel rides, the top
+              // is the base + the pool length EVEN AT ZERO — the
+              // empty string of a zero-byte pool seats at the
+              // base, exactly one-past, and the guards' jbe/LS
+              // side must own it (pool_top 0 kept the dead
+              // compare for those images and the guard fell to
+              // the counted-block path — the p4 segfault). A
+              // kernel-free image keeps 0 (no guard ever runs)
+              let pool_top: i64 = if len(pool) > 0 || kcalls {
+                5242880 + len(pool) as i64
+              } else {
+                0
+              };
+              // N1.1i cut 1: the static cells — one per declared
+              // static (deterministic in ck.statics' order), the
+              // band past the nalloc cell; the seed grows so the
+              // first block never lands on a cell
+              let mut gcells: Vec[GCell] = Vec.default();
+              {
+                // the string cells need their POOL offsets — THE
+                // PRINTS-FIRST LAW's own walk: on mac the prints
+                // own the pool head (mac_pool_off's assignment),
+                // the statics seat past them — mirroring pseed's
+                // own order; linux (no print rewrite) starts at 0
+                let mut poolcur: i64 = 0;
+                if mac == 1 {
+                  let mut psi: usize = 0;
+                  while psi < pstrs.len() {
+                    poolcur = poolcur + len(pstrs.get(psi).get()) as i64;
+                    psi = psi + 1;
+                  }
+                }
+                let mut si: usize = 0;
+                let mut coff3: i64 = GCELL_BASE;
+                while si < ck.statics.len() {
+                  let st2 = ck.statics.get(si).get();
+                  let mut gc = GCell { off: coff3, is_f: 0, ival: 0, fval: 0.0 };
+                  let mut wdt: i64 = 8;
+                  match st2.val {
+                    CVal.VS(sv) => {
+                      // N1.1i cut 2: THE PAIR CELL — the ptr rides
+                      // the pool-relative const (the fill writes
+                      // it; every consumer reconstructs through the
+                      // rt boundary's dual test), the len its own
+                      // cell
+                      let pbase: i64 = if mac == 1 {
+                        2130706432
+                      } else {
+                        5242880
+                      };
+                      gc.ival = pbase + poolcur;
+                      gcells.push(gc);
+                      gcells.push(GCell { off: coff3 + 8, is_f: 0, ival: len(sv) as i64, fval: 0.0 });
+                      wdt = 16;
+                      poolcur = poolcur + len(sv) as i64;
+                    },
+                    CVal.VI(iv) => {
+                      gc.ival = iv;
+                      gcells.push(gc);
+                    },
+                    CVal.VU(uv) => {
+                      gc.ival = uv as i64;
+                      gcells.push(gc);
+                    },
+                    CVal.VF(fv) => {
+                      // the F32 static's cell carries the f32
+                      // encoding (the movss consumers)
+                      if same(st2.ty, Ty.F32) {
+                        gc.is_f = 2;
+                      } else {
+                        gc.is_f = 1;
+                      }
+                      gc.fval = fv;
+                      gcells.push(gc);
+                    },
+                    CVal.VB(bv) => {
+                      if bv {
+                        gc.ival = 1;
+                      }
+                      gcells.push(gc);
+                    },
+                  }
+                  coff3 = coff3 + wdt;
+                  si = si + 1;
+                }
+              };
+              let mut gbytes: i64 = 0;
+              {
+                let mut si: usize = 0;
+                while si < ck.statics.len() {
+                  match ck.statics.get(si).get().val {
+                    CVal.VS(sv2) => {
+                      gbytes = gbytes + 16;
+                    },
+                    _ => {
+                      gbytes = gbytes + 8;
+                    },
+                  }
+                  si = si + 1;
+                }
+              };
+              let gseed: i64 = GCELL_BASE + gbytes;
+              // N1.d2 CUT 3: THE REMAP AT THE ISEL'S DOOR — every
+              // stream edit is done (pipeline, rc, statics, call
+              // fixups, the pool rewrites); the dst snapshots
+              // realign the marks onto the final ordinals (a reused
+              // dst or a reorder refuses by name — never a guessed
+              // line), the zero-width statements dropping whole
+              let mut fm: Vec[FnMarks] = Vec.default();
+              if dbg {
+                for of in ordered.items() {
+                  let mut ri2: usize = 0;
+                  while ri2 < fmarks.len() {
+                    if fmarks.get(ri2).get().name == of.name {
+                      let re = remap_line_marks(fmarks.get(ri2).get().dseq, of, mut fmarks.get(ri2).get().marks);
+                      if re != "" {
+                        return Result.Err("native: debug lines: " + of.name + ": " + re);
+                      }
+                      if fmarks.get(ri2).get().marks.len() > 0 {
+                        fm.push(FnMarks { name: fmarks.get(ri2).get().name, file: fmarks.get(ri2).get().file, marks: fmarks.get(ri2).get().marks });
+                      }
+                    }
+                    ri2 = ri2 + 1;
+                  }
+                }
+                eprintf("native: debug lines ({} marked fns)\n", fm.len() as i64);
+              }
+              if arch == "amd64" {
+                eprintf("native: isel amd64 ({} fns)\n", ordered.len() as i64);
+                let mut syms: Vec[NativeSym] = Vec.default();
+                // N1.d2 CUT 3: the debug twin's seat — the marks in,
+                // the joined notes out (empty on the plain road)
+                let mut lines: Vec[FnLines] = Vec.default();
+                let ires = if dbg {
+                  isel_module_rt_wpg_amd64_sd(ordered, rt, wslots, pool_top, gcells, gseed, mut syms, fm, mut lines)
+                } else {
+                  isel_module_rt_wpg_amd64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms)
+                };
+                match ires {
+                  Result.Err(e) => {
+                    return Result.Err("native: " + e);
+                  },
+                  Result.Ok(code0) => {
+                    match entry_stub_amd64(code0) {
+                      Result.Err(e2) => {
+                        return Result.Err("stub: " + e2);
+                      },
+                      Result.Ok(stub) => {
+                        // the symbol seat rides the entry stub's
+                        // own coordinates (the module's tail offset
+                        // = the stub's head — len(stub)-len(code0))
+                        let mut toff: i32 = len(stub) as i32 - len(code0) as i32;
+                        // the DWARF join rides the pre-shift starts
+                        // (the notes' own buffer coordinates), the
+                        // rows carrying the post-shift seats
+                        let dfns: Vec[DwarfFn] = if dbg {
+                          join_dwarf(syms, lines, fm, toff)
+                        } else {
+                          Vec.default()
+                        };
+                        {
+                          let mut si: usize = 0;
+                          while si < syms.len() {
+                            syms.get(si).get().off = syms.get(si).get().off + toff;
+                            si = si + 1;
+                          }
+                        };
+                        // THE SUBPROGRAM SEAT LAW: the DIE seats ride
+                        // the syms' own post-shift coordinates — the
+                        // stub PREPENDS on this road and the line
+                        // rows already net the stub band through the
+                        // join's rebasing; the subprogram DIE reads
+                        // f.addr directly and must not miss it (the
+                        // mac road's page pad and the amd64 road's
+                        // 17-byte stub were both caught by the seat)
+                        {
+                          let mut di: usize = 0;
+                          while di < dfns.len() {
+                            dfns.get(di).get().slo = dfns.get(di).get().slo + toff as i64;
+                            dfns.get(di).get().end = dfns.get(di).get().end + toff as i64;
+                            di = di + 1;
+                          }
+                        };
+                        // the kernel's bss window: 64 MiB of
+                        // demand-zero pages (nalloc's own cap law)
+                        // N1.1i: the statics' init fill writes
+                        // absolute cells even in a kernel-free
+                        // program — the window rides statics too
+                        let bsssz: i64 = if kcalls || gcells.len() > 0 {
+                          67108864
+                        } else {
+                          0
+                        };
+                        // D2-LNX cut 3b: the --dylib rows ride the
+                        // exec road (the DT_NEEDED sonames)
+                        let wres = if dylibs.len() > 0 {
+                          match elf_needed_sos(dylibs, syms) {
+                            Result.Err(en) => {
+                              let r: Result[[]u8, string] = Result.Err(en);
+                              r
+                            },
+                            Result.Ok(sos) => {
+                              elf_road_dy(EM_X86_64, stub, pool, bsssz, syms, dfns, sos)
+                            },
+                          }
+                        } else {
+                          elf_road(EM_X86_64, stub, pool, bsssz, syms, dfns)
+                        };
+                        match wres {
+                          Result.Err(e) => {
+                            return Result.Err("elf: " + e);
+                          },
+                          Result.Ok(img) => {
+                            return Result.Ok(img);
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              }
+              if arch == "arm64" && mac == 1 {
+                // N1.1b's cut-1 gates: the darwin lane refuses BY
+                // NAME the surfaces whose tails wait — string
+                // literals (the pool rewrite already consumed the
+                // BufLits; a non-empty pool IS the literal surface,
+                // and it rides absolute addresses the mac kernel's
+                // enforced PIE would slide — the pool cut re-homes
+                // them PC-relative) and the k.* kernel family (the
+                // allocator's mmap flags differ on mac)
+                // N1.1c: the rewrite already ran (before the rc
+                // pass); every OTHER literal consumer (holes,
+                // directives, concat, compares) refuses below
+                {
+                  let mut mi2: usize = 0;
+                  let mut leftover = false;
+                  while mi2 < ordered.len() && !leftover {
+                    let mf = ordered.get(mi2).get();
+                    let mut bi6: usize = 0;
+                    while bi6 < mf.blocks.len() && !leftover {
+                      let b6 = mf.blocks.get(bi6).get();
+                      let mut ii6: usize = 0;
+                      while ii6 < b6.insts.len() {
+                        match b6.insts.get(ii6).get().op {
+                          IrOp.BufLit(_) => {
+                            leftover = true;
+                          },
+                          _ => {},
+                        }
+                        ii6 = ii6 + 1;
+                      }
+                      bi6 = bi6 + 1;
+                    }
+                    mi2 = mi2 + 1;
+                  }
+                  if leftover {
+                    return Result.Err("native-mac: this literal shape waits for a later darwin cut (whole-string printf/eprintf ride N1.1c)");
+                  }
+                };
+                // N1.1j: THE ONE-POOL LAW - the print strings ride
+                // the shared window pool (the seed above); the
+                // image-tail macho_pool and its bytes retire
+                // N1.1d: the counted-block kernel rides (nalloc +
+                // alloc/free/retain/release over the parked x27
+                // window); every other k.* fn still refuses by name
+                {
+                  let mut bad = "";
+                  let mut mi4: usize = 0;
+                  while mi4 < ordered.len() && bad == "" {
+                    let mf4 = ordered.get(mi4).get();
+                    let mut bi8: usize = 0;
+                    while bi8 < mf4.blocks.len() && bad == "" {
+                      let b8 = mf4.blocks.get(bi8).get();
+                      let mut ii8: usize = 0;
+                      while ii8 < b8.insts.len() {
+                        match b8.insts.get(ii8).get().op {
+                          IrOp.Call(tn8, _) => {
+                            if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.open_dir" && tn8 != "k.getdents" && tn8 != "k.env_sizes" && tn8 != "k.env_get" && tn8 != "k.arg_sizes" && tn8 != "k.arg_get" && tn8 != "k.slice_copy" && tn8 != "k.futex_wait" && tn8 != "k.futex_wake" && tn8 != "k.thread_spawn" && tn8 != "k.thread_join" && tn8 != "k.thread_entry" && bad == "" {
+                                bad = tn8;
+                              }
+                            }
+                          },
+                          _ => {},
+                        }
+                        ii8 = ii8 + 1;
+                      }
+                      bi8 = bi8 + 1;
+                    }
+                    mi4 = mi4 + 1;
+                  }
+                  if bad != "" {
+                    return Result.Err("native-mac: the kernel fn '" + bad + "' waits for a later darwin cut (N1.1f carries the counted-block kernel + the concat family + equality)");
+                  }
+                };
+                // the printers the rewrite names join the rt table
+                if pstrs.len() > 0 {
+                  rt.push("mac.print");
+                  rt.push("mac.eprint");
+                }
+                eprintf("native: isel mac-arm64 ({} fns)\n", ordered.len() as i64);
+                let mut syms2: Vec[NativeSym] = Vec.default();
+                // N1.d2 CUT 3: the debug twin's seat (the mac lane)
+                let mut lines2: Vec[FnLines] = Vec.default();
+                // D2d cut 2: the dylib road's THUNK ROWS ride the
+                // symtab (pre-zeroed patch seats); plain roads
+                // seat none
+                let no_thunks: Vec[string] = Vec.default();
+                let ires2 = if dbg {
+                  isel_module_rt_mac_g_arm64_sd(ordered, rt, wslots, 0, pool, gcells, gseed, if dylib_exports.len() > 0 {
+                    1
+                  } else {
+                    0
+                  }, mut syms2, if dylib_exports.len() > 0 {
+                      dylib_exports
+                    } else {
+                      no_thunks
+                    }, fm, mut lines2)
+                } else {
+                  isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, if dylib_exports.len() > 0 {
+                    1
+                  } else {
+                    0
+                  }, mut syms2, if dylib_exports.len() > 0 {
+                      dylib_exports
+                    } else {
+                      no_thunks
+                    })
+                };
+                match ires2 {
+                  Result.Err(e) => {
+                    return Result.Err("native: " + e);
+                  },
+                  Result.Ok(code0) => {
+                    // THE NATIVE ENV SEAT: the capture stub rides
+                    // the want — the rt names carry it (the scan's
+                    // own fold; 0 keeps every env-free image
+                    // byte-identical, the emission-inert law)
+                    let mut wants_env2 = false;
+                    {
+                      for rn2 in rt.items() {
+                        if rn2 == "k.env_sizes" || rn2 == "k.env_get" || rn2 == "k.arg_sizes" || rn2 == "k.arg_get" {
+                          wants_env2 = true;
+                        }
+                      }
+                    };
+                    // D2c: the DYLIB road — no entry stub (no
+                    // LC_MAIN, no _start): the module's own head is
+                    // the INITIALIZER (dlinit above; the writer
+                    // points __TEXT,__init_offsets at it) and every
+                    // export's C symbol is a THUNK: park the
+                    // consumer's x27/x30, reload the window base
+                    // from __DATA's cell (per call — any thread may
+                    // enter), bl the fn, restore, ret. The consumer
+                    // owns x27 by the AAPCS64 callee-saved law and
+                    // gets it back whole; the rho tree underneath
+                    // sees its own base regardless of the caller
+                    // D2b cut 3 + D2c cut 4: the --dylib rows
+                    // resolve ONCE here (the ffi_stub scan reads
+                    // syms by NAME — position-independent, so the
+                    // resolution serves the dylib branch AND the
+                    // exec road's writer seat below alike); each
+                    // dylib's export trie answers which symbols it
+                    // owns
+                    let mut dyl_rows: Vec[DylibRow] = Vec.default();
+                    if dylibs.len() > 0 {
+                      let mut wants: Vec[string] = Vec.default();
+                      {
+                        let mut si5: usize = 0;
+                        while si5 < syms2.len() {
+                          let nm5 = syms2.get(si5).get().name;
+                          if len(nm5) > 9 {
+                            let pre5 = "ffi_stub_";
+                            let mut ok5 = true;
+                            let mut ki5: usize = 0;
+                            while ki5 < 9 {
+                              if nm5[ki5] != pre5[ki5] {
+                                ok5 = false;
+                              }
+                              ki5 = ki5 + 1;
+                            }
+                            if ok5 {
+                              wants.push(nm5[9..len(nm5) as usize]);
+                            }
+                          }
+                          si5 = si5 + 1;
+                        }
+                      };
+                      let mut di5: usize = 0;
+                      while di5 < dylibs.len() {
+                        match dylib_row(dylibs.get(di5).get(), wants) {
+                          Result.Ok(row) => {
+                            dyl_rows.push(row);
+                          },
+                          Result.Err(ed) => {
+                            return Result.Err("dylib: " + ed);
+                          },
+                        }
+                        di5 = di5 + 1;
+                      }
+                    }
+                    if dylib_exports.len() > 0 {
+                      // D2c cut 2 + D2d cut 2: the band + the
+                      // symtab tail-row patches live in native_hdr's
+                      // own seat now (dylib_thunk_band — the source-
+                      // size law's repayment; the syms re-points and
+                      // the patch seats ride the call's mut seat)
+                      let code1 = match dylib_thunk_band(code0, mut syms2, dylib_exports) {
+                        Result.Err(etb) => {
+                          return Result.Err(etb);
+                        },
+                        Result.Ok(c1) => {
+                          c1
+                        },
+                      };
+                      // cut 4: the resolved --dylib rows ride the
+                      // writer beside the exports (one command,
+                      // one page)
+                      match macho_dylib_w(code1, syms2, empty_dwarf(), dyl_rows, true, install_name, dylib_exports, StaticBands.default()) {
+                        Result.Err(edl2) => {
+                          // the writer's errors already carry
+                          // their own "macho: " seat — no doubled
+                          // prefix on the user's console
+                          return Result.Err(edl2);
+                        },
+                        Result.Ok(imgdl) => {
+                          // D2c cut 3: the generated header rides
+                          // beside the artifact (a declared build
+                          // output; the consumer compiles against
+                          // it instead of hand-written prototypes).
+                          // Built HERE — after the writer's success,
+                          // so a refused build leaves no orphan
+                          // header — and refusing on a non-scalar
+                          // seat fails the BUILD whole (the header
+                          // and the artifact are one contract)
+                          match dylib_header_mac(ordered, dylib_exports, install_name) {
+                            Result.Err(eh2) => {
+                              return Result.Err(eh2);
+                            },
+                            Result.Ok(hdr) => {
+                              // the header sits BESIDE the artifact:
+                              // <stem>.h for <stem>.dylib
+                              let hpath: string = if len(install_name) > 6 && ends_with(install_name, ".dylib") {
+                                install_name[0..len(install_name) - 6 as usize] + ".h"
+                              } else {
+                                install_name + ".h"
+                              };
+                              match io.write_file(hpath, hdr) {
+                                Result.Err(ew) => {
+                                  return Result.Err("native: the dylib header write failed: " + ew);
+                                },
+                                Result.Ok(_) => {
+                                  return Result.Ok(imgdl);
+                                },
+                              }
+                            },
+                          }
+                        },
+                      }
+                    }
+                    // E2 native cut 4: the stub-store marker's find
+                    // (staged — the push rides AFTER the sym shift,
+                    // the marker's own coordinate law)
+                    let mut cell_mark2: i64 = 0 - 1;
+                    match entry_stub_arm64_mac_env_t(code0, if wants_env2 {
+                      1
+                    } else {
+                      0
+                    }, if kthreads {
+                        1
+                      } else {
+                        0
+                      }) {
+                      Result.Err(e2) => {
+                        return Result.Err("stub: " + e2);
+                      },
+                      Result.Ok(stub) => {
+                        // the symbol seat rides the stub's own
+                        // coordinates (the macho LC_SYMTAB twin)
+                        let mut toff2: i32 = len(stub) as i32 - len(code0) as i32;
+                        // E2 native cut 4: the BASE-CELL store's
+                        // marker — the pre-zeroed adrp x10 + str
+                        // pair found by pattern in the stub
+                        // prefix (the writer patches it against
+                        // __DATA slot n_ext, the D2c cell law on
+                        // the exec road)
+                        if kthreads {
+                          let wantw1: u32 = 2415919114;
+                          let wantw2: u32 = 4177527131;
+                          let mut found: i64 = 0 - 1;
+                          {
+                            let mut qi: usize = 0;
+                            while qi + 8 <= toff2 as usize && found < 0 {
+                              let w1: u32 = stub[qi] as u32 | stub[qi + 1] as u32 << 8 | stub[qi + 2] as u32 << 16 | stub[qi + 3] as u32 << 24;
+                              let w2: u32 = stub[qi + 4] as u32 | stub[qi + 5] as u32 << 8 | stub[qi + 6] as u32 << 16 | stub[qi + 7] as u32 << 24;
+                              if w1 == wantw1 && w2 == wantw2 {
+                                found = qi as i64;
+                              }
+                              qi = qi + 4;
+                            }
+                          };
+                          if found < 0 {
+                            return Result.Err("native: the base-cell store pair missing from the threads stub (internal)");
+                          }
+                          cell_mark2 = found;
+                        }
+                        // the DWARF join rides the pre-shift starts
+                        let dfns2: Vec[DwarfFn] = if dbg {
+                          join_dwarf(syms2, lines2, fm, toff2)
+                        } else {
+                          Vec.default()
+                        };
+                        {
+                          let mut si2: usize = 0;
+                          while si2 < syms2.len() {
+                            syms2.get(si2).get().off = syms2.get(si2).get().off + toff2;
+                            si2 = si2 + 1;
+                          }
+                        };
+                        // E2 cut 4's own seat law: the marker rides
+                        // AFTER the shift — the module rows net
+                        // +toff2 into final-buffer coordinates while
+                        // the pattern-found pair is ALREADY there
+                        // (the prefix is the buffer's own head); a
+                        // pre-shift push would double-count toff2
+                        // and patch off the end of the pair
+                        if cell_mark2 >= 0 {
+                          syms2.push(NativeSym { off: cell_mark2 as i32, name: "dylib_cell_store" });
+                        }
+                        // THE SUBPROGRAM SEAT LAW: the DIE seats ride
+                        // the syms' own post-shift coordinates — the
+                        // stub PREPENDS on this road and the line
+                        // rows already net the stub band through the
+                        // join's rebasing; the subprogram DIE reads
+                        // f.addr directly and must not miss it (the
+                        // mac road's page pad and the amd64 road's
+                        // 17-byte stub were both caught by the seat)
+                        {
+                          let mut di: usize = 0;
+                          while di < dfns2.len() {
+                            dfns2.get(di).get().slo = dfns2.get(di).get().slo + toff2 as i64;
+                            dfns2.get(di).get().end = dfns2.get(di).get().end + toff2 as i64;
+                            di = di + 1;
+                          }
+                        };
+                        // the --dylib rows rode the HOISTED
+                        // resolution above the branch fork (the
+                        // ffi_stub scan is position-independent)
+                        let wres2 = if dbg {
+                          if statics.len() > 0 {
+                            let es0: Result[[]u8, string] = Result.Err("static: the archive lane rides the release road (the debug build's own row)");
+                            es0
+                          } else {
+                            macho_static_syms_d(stub, syms2, dfns2)
+                          }
+                        } else {
+                          if statics.len() > 0 {
+                            // D2b cut 9b: THE TWO-RUN MERGE feeds the
+                            // writer's prebound seats — the archive's
+                            // answers ride beside the dyld binds
+                            match static_merge(stub, syms2, dyl_rows, statics) {
+                              Result.Err(es) => {
+                                let e1: Result[[]u8, string] = Result.Err(es);
+                                e1
+                              },
+                              Result.Ok(m) => {
+                                macho_static_syms_wd(stub, syms2, empty_dwarf(), dyl_rows, m.bands)
+                              },
+                            }
+                          } else {
+                            if dyl_rows.len() > 0 {
+                              macho_static_syms_wd(stub, syms2, empty_dwarf(), dyl_rows, StaticBands.default())
+                            } else {
+                              macho_static_syms(stub, syms2)
+                            }
+                          }
+                        };
+                        match wres2 {
+                          Result.Err(e) => {
+                            // THE SINGLE-PREFIX LAW (cut 10's boundary
+                            // row found the doubling): the static
+                            // merge's own errors arrive bare ("static:
+                            // ...") and take the seat's name here; the
+                            // writer's errors already carry it
+                            if starts_with(e, "macho: ") {
+                              return Result.Err(e);
+                            }
+                            return Result.Err("macho: " + e);
+                          },
+                          Result.Ok(img) => {
+                            return Result.Ok(img);
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              }
+              if arch == "arm64" {
+                // D2-LNX cut 3 — THE .so ARTIFACT (arm64-linux): the
+                // linux twin of the mac dylib road — the module head
+                // IS the initializer (DT_INIT; THE LINUX DYLIB
+                // WINDOW LAW stands the exec road's own fixed
+                // window), every export's C symbol a THUNK (the
+                // road-agnostic dylib_thunk_band), the writer the
+                // ET_DYN elf_so_w (the export hash, the cell
+                // patches, DT_SONAME). The debug road refuses by
+                // name (its .debug sections ride a later row)
+                if dylib_exports.len() > 0 {
+                  if dbg {
+                    return Result.Err("native: the .so artifact's debug seat rides a later row (D2-LNX)");
+                  }
+                  eprintf("native: isel arm64-linux .so ({} fns)\n", ordered.len() as i64);
+                  let mut symsd: Vec[NativeSym] = Vec.default();
+                  match isel_module_rt_wpx_arm64_s(ordered, rt, wslots, pool_top, 0, pool, gcells, gseed, 1, mut symsd, dylib_exports) {
+                    Result.Err(ed) => {
+                      return Result.Err("native: " + ed);
+                    },
+                    Result.Ok(coded) => {
+                      match dylib_thunk_band(coded, mut symsd, dylib_exports) {
+                        Result.Err(etd) => {
+                          return Result.Err(etd);
+                        },
+                        Result.Ok(code1) => {
+                          return elf_so_w(EM_AARCH64, code1, symsd, dylib_exports, install_name);
+                        },
+                      }
+                    },
+                  }
+                }
+                eprintf("native: isel arm64 ({} fns)\n", ordered.len() as i64);
+                let mut syms3: Vec[NativeSym] = Vec.default();
+                // N1.d2 CUT 3: the debug twin's seat (the linux
+                // arm64 lane)
+                let mut lines3: Vec[FnLines] = Vec.default();
+                let ires3 = if dbg {
+                  isel_module_rt_wpg_arm64_sd(ordered, rt, wslots, pool_top, gcells, gseed, mut syms3, fm, mut lines3)
+                } else {
+                  isel_module_rt_wpg_arm64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms3)
+                };
+                match ires3 {
+                  Result.Err(e) => {
+                    return Result.Err("native: " + e);
+                  },
+                  Result.Ok(code0) => {
+                    match entry_stub_arm64(code0) {
+                      Result.Err(e2) => {
+                        return Result.Err("stub: " + e2);
+                      },
+                      Result.Ok(stub) => {
+                        let mut toff3: i32 = len(stub) as i32 - len(code0) as i32;
+                        // the DWARF join rides the pre-shift starts
+                        let dfns3: Vec[DwarfFn] = if dbg {
+                          join_dwarf(syms3, lines3, fm, toff3)
+                        } else {
+                          Vec.default()
+                        };
+                        {
+                          let mut si3: usize = 0;
+                          while si3 < syms3.len() {
+                            syms3.get(si3).get().off = syms3.get(si3).get().off + toff3;
+                            si3 = si3 + 1;
+                          }
+                        };
+                        // THE SUBPROGRAM SEAT LAW: the DIE seats ride
+                        // the syms' own post-shift coordinates — the
+                        // stub PREPENDS on this road and the line
+                        // rows already net the stub band through the
+                        // join's rebasing; the subprogram DIE reads
+                        // f.addr directly and must not miss it (the
+                        // mac road's page pad and the amd64 road's
+                        // 17-byte stub were both caught by the seat)
+                        {
+                          let mut di: usize = 0;
+                          while di < dfns3.len() {
+                            dfns3.get(di).get().slo = dfns3.get(di).get().slo + toff3 as i64;
+                            dfns3.get(di).get().end = dfns3.get(di).get().end + toff3 as i64;
+                            di = di + 1;
+                          }
+                        };
+                        let bsssz2: i64 = if kcalls || gcells.len() > 0 {
+                          67108864
+                        } else {
+                          0
+                        };
+                        let wres3 = if dylibs.len() > 0 {
+                          match elf_needed_sos(dylibs, syms3) {
+                            Result.Err(en3) => {
+                              let r3: Result[[]u8, string] = Result.Err(en3);
+                              r3
+                            },
+                            Result.Ok(sos3) => {
+                              elf_road_dy(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3, sos3)
+                            },
+                          }
+                        } else {
+                          elf_road(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3)
+                        };
+                        match wres3 {
+                          Result.Err(e) => {
+                            return Result.Err("elf: " + e);
+                          },
+                          Result.Ok(img) => {
+                            return Result.Ok(img);
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              }
+              return Result.Err("native: unknown arch '" + arch + "' (amd64|arm64)");
+            },
+          }
+        },
+      }
+    },
+  }
+  return Result.Err("native: unreachable");
+}
