@@ -1433,11 +1433,17 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                               r
                             },
                             Result.Ok(sos) => {
-                              elf_road_dy(EM_X86_64, stub, pool, bsssz, syms, dfns, sos)
+                              if statics.len() > 0 {
+                          return Result.Err("static: the ELF archive merge rides D2-LNX cut 4c (this build would silently drop the --static rows)");
+                        }
+                        elf_road_dy(EM_X86_64, stub, pool, bsssz, syms, dfns, sos)
                             },
                           }
                         } else {
-                          elf_road(EM_X86_64, stub, pool, bsssz, syms, dfns)
+                          if statics.len() > 0 {
+                          return Result.Err("static: the ELF archive merge rides D2-LNX cut 4c (this build would silently drop the --static rows)");
+                        }
+                        elf_road(EM_X86_64, stub, pool, bsssz, syms, dfns)
                         };
                         match wres {
                           Result.Err(e) => {
@@ -1937,11 +1943,17 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                               r3
                             },
                             Result.Ok(sos3) => {
-                              elf_road_dy(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3, sos3)
+                              if statics.len() > 0 {
+                          return Result.Err("static: the ELF archive merge rides D2-LNX cut 4c (this build would silently drop the --static rows)");
+                        }
+                        elf_road_dy(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3, sos3)
                             },
                           }
                         } else {
-                          elf_road(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3)
+                          if statics.len() > 0 {
+                          return Result.Err("static: the ELF archive merge rides D2-LNX cut 4c (this build would silently drop the --static rows)");
+                        }
+                        elf_road(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3)
                         };
                         match wres3 {
                           Result.Err(e) => {

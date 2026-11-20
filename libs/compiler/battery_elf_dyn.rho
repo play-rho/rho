@@ -795,6 +795,24 @@ test "elf dyn: D2-LNX cut 3b — the lazy-init thunk band + the st_value law + t
       }
     },
   }
+  // THE SILENT-DROP REFUSAL (cut 4b's coverage find): the ELF
+  // exec road dropped --static rows whole — the archive never
+  // merged and the build answered green. The named refusal
+  // seats the hole until cut 4c's merge lands
+  match build_native_os_dl("tests/ir/native144.rho", "arm64", 0, false, none3, vec_of(["/tmp/zz_seat.a"]), none3, "") {
+    Result.Ok(_) => {
+      printf("the ELF --static road built?!\n");
+      assert(false);
+      return;
+    },
+    Result.Err(est) => {
+      if !str_contains(est, "silently drop") {
+        printf("the ELF --static refusal: {}\n", est);
+        assert(false);
+        return;
+      }
+    },
+  }
   // the unknown-export refusal (the band's own door): a --export
   // row naming no module fn
   match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none3, none3, vec_of(["no_such_fn"]), "/tmp/zz_n142_seat.so") {
