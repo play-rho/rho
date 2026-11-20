@@ -1,0 +1,13 @@
+// native145.rho — D2-LNX cut 3b's NON-SCALAR refusal fixture (the
+// generated header + the export door's own law): a --export row
+// whose fn leaves the scalar C seat (a string parameter — a
+// managed value) refuses the BUILD whole by name (the header and
+// the artifact are one contract; the dylib exports the scalar
+// class alone in this cut).
+// expect: the native FFI lane (the refusal side)
+fn wordy(s: string) -> i32 {
+  return len(s) as i32;
+}
+fn main() -> i32 {
+  return wordy("x");
+}

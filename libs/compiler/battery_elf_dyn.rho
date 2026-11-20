@@ -712,6 +712,24 @@ test "elf dyn: D2-LNX cut 3b — the lazy-init thunk band + the st_value law + t
       }
     },
   }
+  // THE NON-SCALAR REFUSAL (the header and the artifact are one
+  // contract): a --export row whose fn leaves the scalar C seat
+  // (a managed string parameter) refuses the BUILD whole by name
+  // — no orphan header, no artifact
+  match build_native_os_dl("tests/ir/native145.rho", "arm64", 0, false, none3, none3, vec_of(["wordy"]), "/tmp/zz_nonscalar.so") {
+    Result.Ok(_) => {
+      printf("the non-scalar export built?!\n");
+      assert(false);
+      return;
+    },
+    Result.Err(ens) => {
+      if !str_contains(ens, "leaves the scalar C seat") {
+        printf("the non-scalar refusal: {}\n", ens);
+        assert(false);
+        return;
+      }
+    },
+  }
 }
 // the empty export set is the CLI's own usage row (the mac
 // road's own shape — the driver's door stays open for the exec
