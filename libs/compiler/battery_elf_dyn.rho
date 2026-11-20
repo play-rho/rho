@@ -790,6 +790,22 @@ test "elf dyn: D2-LNX cut 3b — the lazy-init thunk band + the st_value law + t
       }
     },
   }
+  // the unknown-export refusal (the band's own door): a --export
+  // row naming no module fn
+  match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none3, none3, vec_of(["no_such_fn"]), "/tmp/zz_n142_seat.so") {
+    Result.Ok(_) => {
+      printf("the unknown export built?!\n");
+      assert(false);
+      return;
+    },
+    Result.Err(enn) => {
+      if !str_contains(enn, "names no module fn") {
+        printf("the unknown-export refusal: {}\n", enn);
+        assert(false);
+        return;
+      }
+    },
+  }
 }
 // the empty export set is the CLI's own usage row (the mac
 // road's own shape — the driver's door stays open for the exec
