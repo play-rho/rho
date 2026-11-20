@@ -845,6 +845,26 @@ hold.
       battery_native 36/36, the canary byte-identical, the
       smoke's new dlnx legs (tools/native_smoke_dlnx.sh, both
       roads under docker).]
+      [D2-LNX CUT 2 LANDED (2026-11-20, session 174's second
+      wind) — THE DLSYM SEAT: the dynamic loader's OWN exports
+      cross as imports — dlopen/dlsym/dlclose through the same
+      PLT/JUMP_SLOT machinery (the loader is part of
+      libc.musl-*.so.1, so the imports resolve against the
+      already-loaded interp; the SONAME stays ONE). THE HANDLE
+      LAW: the void* handle rides as the opaque u64 word it is
+      (a full 64-bit seat — musl's malloc'd handles sit in the
+      mmap region far past the 2GiB i32 fiction's reach, so no
+      lane ever truncates it); the names cross as explicit C
+      strings through the data_ptr mint. E2E: native141 —
+      dlopen(interp, RTLD_LAZY) non-NULL, dlsym("strlen")
+      non-NULL, dlclose 0, "dlsym ok" rc=0 on BOTH ELF roads
+      under docker (the library is the interp itself, deduped
+      by dev/ino — the loader's own table answering; the
+      ARTIFACT side, rho's emitted .so + a consumer calling a
+      dlsym'd fn, rides cut 3). Witnesses: battery_elf_dyn 4/4
+      (the cut-2 row: the shape walk whole + PLTRELSZ's three
+      rows + determinism), the smoke's dlnx legs (n141 both
+      roads).]
 - [x] **E2 (0.4.0) — NATIVE THREADS + THE SYNCHRONIZATION
       SURFACE**: thread_spawn/join on the native roads (the
       wasm-threads profile keeps its own lane), and

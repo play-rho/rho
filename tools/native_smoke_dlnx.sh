@@ -32,7 +32,30 @@
             printf '%s\n' "$nout" | grep -q '^pid ok$' \
                 || fail "n140 stdout ($road): ($nout)"
         done
+        # D2-LNX cut 2 — THE DLSYM SEAT: the loader's own exports
+        # (dlopen/dlsym/dlclose) cross as imports; the handle rides
+        # as the opaque u64, the names as explicit C strings. The
+        # library is the interp itself (deduped — the loader's own
+        # table answering dlsym)
+        cp tests/ir/native141.rho "$TMP/n141.rho"
+        for road in amd64 arm64; do
+            cap 120 ./build/rho-self build "$TMP/n141.rho" --target=native-$road \
+                >"$TMP/n141-$road.log" 2>&1 \
+                || fail "rho-self native-$road D2-LNX dlsym build: $(tail -1 "$TMP/n141-$road.log")"
+            [ -s "$TMP/n141.$road" ] || fail "no dlsym artifact ($road)"
+            chmod +x "$TMP/n141.$road"
+            dout=$(cap 55 docker run --rm --platform linux/$road \
+                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                   sh -c '/smoke/n141.'"$road"' < /dev/null 2>&1'; true)
+            drc=$(cap 55 docker run --rm --platform linux/$road \
+                  -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                  sh -c '/smoke/n141.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
+            [ "$drc" = 0 ] || fail "n141 exec ($road): expected rc=0, got '$drc'"
+            printf '%s\n' "$dout" | grep -q '^dlsym ok$' \
+                || fail "n141 stdout ($road): ($dout)"
+        done
         say "leg 4 ok: D2-LNX cut 1 — extern \"C\" calls libc through musl's loader (both ELF roads, PLT + JUMP_SLOT + BIND_NOW)"
+        say "leg 4 ok: D2-LNX cut 2 — the loader's own dlopen/dlsym/dlclose cross as imports (both ELF roads)"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

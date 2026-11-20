@@ -1,0 +1,61 @@
+// native141.rho — D2-LNX CUT 2's E2E witness (the dlsym seat):
+// the dynamic loader's OWN exports cross as imports — dlopen/
+// dlsym/dlclose called through the same PLT/JUMP_SLOT machinery
+// cut 1 seated (the loader is part of libc.musl-*.so.1, so the
+// imports resolve against the already-loaded interp). The handle
+// rides as the opaque u64 word it is (void* — a full 64-bit
+// seat, never a truncated lane); the names cross as explicit C
+// strings through the data_ptr mint. The library here is the
+// interp ITSELF (deduped by dev/ino, the loader's own table
+// answering dlsym) — the ARTIFACT side (rho's own emitted .so,
+// the consumer calling a dlsym'd fn) rides cut 3.
+// expect: the native FFI lane
+extern "C" "dlopen" : fn(ptr[u8], i32) -> u64;
+extern "C" "dlsym" : fn(u64, ptr[u8]) -> u64;
+extern "C" "dlclose" : fn(u64) -> i32;
+fn main() -> i32 {
+  // the interp's own path — the ISA fact folds at the driver
+  // (the fixture builds for either road)
+  let mut path = "/lib/ld-musl-x86_64.so.1";
+  unsafe {
+    if intrinsics.native.isa() == 1 {
+      path = "/lib/ld-musl-aarch64.so.1";
+    }
+  }
+  let mut pcs = make([]u8, len(path) as usize + 1, 0);
+  let mut i: usize = 0;
+  while i < len(path) as usize {
+    pcs[i] = path[i];
+    i = i + 1;
+  }
+  pcs[len(path) as usize] = 0;
+  unsafe {
+    // RTLD_LAZY = 1; the handle rides as the opaque u64 word
+    let p: ptr[u8] = intrinsics.native.data_ptr(pcs);
+    let h = dlopen(p, 1);
+    if h == 0 {
+      printf("dlopen failed\n");
+      return 1;
+    }
+    let nm = "strlen";
+    let mut ncs = make([]u8, len(nm) as usize + 1, 0);
+    let mut j: usize = 0;
+    while j < len(nm) as usize {
+      ncs[j] = nm[j];
+      j = j + 1;
+    }
+    ncs[len(nm) as usize] = 0;
+    let np: ptr[u8] = intrinsics.native.data_ptr(ncs);
+    let f = dlsym(h, np);
+    if f == 0 {
+      printf("dlsym failed\n");
+      return 2;
+    }
+    if dlclose(h) != 0 {
+      printf("dlclose failed\n");
+      return 3;
+    }
+  }
+  printf("dlsym ok\n");
+  return 0;
+}

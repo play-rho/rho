@@ -354,6 +354,71 @@ test "elf dyn: the wasm road still refuses the selector by name (the two-segment
     },
   }
 }
+test "elf dyn: D2-LNX cut 2 — the dlsym seat (the loader's own exports as imports), both roads, deterministic" {
+  // dlopen/dlsym/dlclose cross through the same machinery — the
+  // shape walk covers the new dynsym rows whole (PLTRELSZ counts
+  // the three new externs; the soname unchanged — the loader is
+  // part of the already-needed interp)
+  let a = match build_native("tests/ir/native141.rho", "amd64") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("amd64 dlsym build failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  let why1 = dyn_shape_ok(a, 7, "/lib/ld-musl-x86_64.so.1", "libc.musl-x86_64.so.1");
+  if why1 != "" {
+    printf("amd64 dlsym shape: {}\n", why1);
+    assert(false);
+    return;
+  }
+  // three imports exactly (dlopen/dlsym/dlclose)
+  let tags = dyn_tags(a);
+  if tags.get(2).get_or(0) != 3 * 24 {
+    printf("PLTRELSZ {} (want 3 rows)\n", tags.get(2).get_or(0));
+    assert(false);
+    return;
+  }
+  let a2 = match build_native("tests/ir/native141.rho", "amd64") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(_) => {
+      assert(false);
+      return;
+    },
+  };
+  if len(a) != len(a2) {
+    assert(false);
+    return;
+  }
+  {
+    let mut i: usize = 0;
+    while i < len(a) {
+      assert(a[i] == a2[i]);
+      i = i + 1;
+    }
+  };
+  let r = match build_native("tests/ir/native141.rho", "arm64") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("arm64 dlsym build failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  let why2 = dyn_shape_ok(r, 1026, "/lib/ld-musl-aarch64.so.1", "libc.musl-aarch64.so.1");
+  if why2 != "" {
+    printf("arm64 dlsym shape: {}\n", why2);
+    assert(false);
+    return;
+  }
+}
 test "elf dyn: the debug road refuses by name (the .debug sections ride a later row)" {
   // white-box at the router's own door: an ffi-carrying syms list
   // plus ONE DwarfFn row refuses by name (the whole-build route

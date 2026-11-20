@@ -49,6 +49,21 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 174, second wind (2026-11-20): D2-LNX cut 2 — THE DLSYM SEAT
+
+Zero compiler code: the loader's own exports (dlopen/dlsym/
+dlclose) cross as plain imports through cut 1's machinery —
+the whole cut is the SEATING (THE HANDLE LAW: the void*
+handle rides as the opaque u64, never a truncatable lane —
+musl's malloc'd handles sit far past the 2GiB i32 fiction)
+plus the fixture and its pins. E2E: native141, "dlsym ok"
+rc=0 both ELF roads under docker (the library is the interp
+itself, deduped by dev/ino). Witnesses: battery_elf_dyn 4/4,
+the smoke's dlnx legs (n141). The artifact side (rho's own
+.so, a consumer calling a dlsym'd fn) rides cut 3.
+
+---
+
 ### Session 174 (2026-11-20): D2-LNX cut 1 — THE FIRST IMPORTS; the musl probe ladder pins the loader's laws before a line of compiler code
 
 The session opened clean (no uncommitted tree — the first
