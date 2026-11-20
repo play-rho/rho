@@ -49,6 +49,32 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 175, seventh wind (2026-11-21, early): CUTS 4b + 4c — the ELF member through the engine, THE STATIC MERGE green (exit 62)
+
+4b: THE ELF-TO-MACH NORMALIZATION (one engine, two object
+formats — the sections keep their image content, the alignment
+converts to the exponent, the symbols re-encode as nlist rows,
+the reloc types translate to the mach families; the object
+parse routes by magic, the mac static lane byte-neutral). The
+flight's catch: the normalizer's reloc loop missed its
+increment — the row's own 45s time cap named it. 4c: THE ELF
+STATIC MERGE — static_merge_elf (bare roots, no rebase), THE
+DEAD-SEAT LAW (a miss patches to the band's own base — dead by
+the pull law, in range for every branch family), THE ELF BAND
+SEAT LAW (the worst-case-phdr-head page — one formula both
+sides), THE ELF PREBOUND LAW (the GOT slot filled at build, the
+JMPREL row skipped, PLTRELSZ counting the kept rows — the
+flight caught the count riding the old n_ext while the prefill
+fired). E2E: native147 exit 62 under docker arm64 — the
+archive's C fn, its .data, and the prebound call all crossing.
+The CLI threads --static to the exec door (the silent-drop
+hole's second seat). Also healed on the flight: the ELF flags →
+S_REGULAR, the reloc symnums over the filtered symtab, the data
+page's congruent file seat, a one-digit-wide data-base literal
+(the core dump's PC named it). Witnesses: battery_elf_dyn
+10/10, battery_macho_static 3/3, the smoke's n147 leg, leg 14
+GREEN (native_dl re-split at the shared merge entry).
+
 ### Session 175, sixth wind (2026-11-20, latest): cut 4a THE ELF STATIC-LINK READER + the NCHAIN heal (the coverage sweep's own catch)
 
 The coverage sweep earned its keep: the new want-coverage
