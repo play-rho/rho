@@ -916,6 +916,32 @@ hold.
       cut 3's tail: the amd64 thunk family, the load-time
       --dylib binding (the consumer's DT_NEEDED rows), the
       generated header — cut 3b.]
+      [THE LITERAL-BOUND AUDIT RAN (2026-11-20, session 175):
+      the registered interpreter find did NOT reproduce in the
+      standing tree — the probes covered the plain shape (a
+      25-char literal-bound mut-index string loop, byte-sum
+      pinned), the battery shape (a `rho test` block form), and
+      NUL-embedded binary content (a 1MB file read whole, the
+      literal-bound window vs the for-range control, byte-equal)
+      — and on every probe the literal-bound and len()-bound
+      forms AGREE on boot's interpreter (the registered road)
+      and on self's. The family's boundary laws are now pinned
+      as tests/lang/literal_bound_while_test.rho: the
+      literal/len agreement sums, a string counts its bytes
+      PAST an embedded NUL (byte-true indexing, never C-string
+      semantics — the .so-as-string family's own load), the
+      bounded NUL-walk with the bound BEFORE the index read
+      never traps, and the UNBOUNDED walk runs its index to len
+      and panics there (exit 101, the slice OOB family's
+      defined panic). METHOD NOTE for the next two-compiler
+      audit: `rho-self run` answers the NATIVE lane first on a
+      live host row — an io-carrying program on the mac host
+      meets the E1 raw-svc wall ("open failed") before the VM
+      lane is reached, so io-shaped audits must either force a
+      refusal into the native build or read through the test
+      verb's runner. The row closes as unreproducible-in-tree
+      with the pin standing guard; the writer's scan keeps the
+      len-bound form (idiomatic, and the guard's own control).]
 - [x] **E2 (0.4.0) — NATIVE THREADS + THE SYNCHRONIZATION
       SURFACE**: thread_spawn/join on the native roads (the
       wasm-threads profile keeps its own lane), and

@@ -49,6 +49,30 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 175 (2026-11-20): the literal-bound audit closes unreproducible — the family pinned; the load-time tail next
+
+The registered interpreter find (cut 3's battery debug: a
+literal-bound `while i < 13` under a mut-index string loop
+reported to panic in boot's interpreter where the len()-bound
+form ran) AUDITED and closed: no probe reproduces a divergence
+in the standing tree — the plain shape, the battery shape, and
+NUL-embedded binary content (a 1MB read, literal window vs
+for-range control, byte-equal) all agree on BOTH compilers. The
+family's boundary laws pinned as
+tests/lang/literal_bound_while_test.rho: literal/len agreement
+sums, byte-true indexing past an embedded NUL (`cp_to_str(0)`
+builds the content at user level), the bounded NUL-walk's
+operand-order law, and the unbounded walk's defined panic (exit
+101 at len). METHOD NOTE seated for the next two-compiler
+audit: `rho-self run` answers the NATIVE lane first — an
+io-carrying program on the mac host meets the E1 raw-svc wall
+("open failed") before the VM lane, so io-shaped audits must
+account for the lane order (a live find, not a defect: the
+wall is registered state). Witnesses: the fixture green through
+`rho run` and `rho test`; battery_elf_dyn 6/6 re-run green.
+
+---
+
 ### Session 174, fourth wind (2026-11-20): D2-LNX cut 3b — the --dylib resolution lands; the load-time tail mapped, honestly open
 
 The green half: the --dylib channel threads the exec road whole

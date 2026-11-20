@@ -1,0 +1,65 @@
+// spec: the two-compiler audit's own pin (the row registered at
+// D2-LNX cut 3, 2026-11-20: a literal-bound `while` under a
+// mut-index string loop was reported to panic in boot's
+// interpreter where the len()-bound form ran). The audit's probes
+// — the plain shape, the battery shape, and NUL-embedded binary
+// content — found NO divergence in either compiler; this fixture
+// pins that agreement byte-for-byte, plus the two boundary laws
+// the family owns: a string counts its bytes past an embedded
+// NUL (byte-true indexing, never C-string semantics), and the
+// UNBOUNDED NUL-walk runs its index to len and traps there (the
+// slice OOB family's defined panic — the operand-order note: the
+// bound before the index read never traps).
+// exit: 101
+// err: panic: index out of bounds
+// out: lit=1193
+// out: len=1193
+// out: nul=0 3
+// out: walk=2
+use std.utf8.cp_to_str;
+fn main() -> i32 {
+  // the writer's own shape (elf.rho's scan family): a LITERAL
+  // bound reads the string and writes the byte window — the sum
+  // pins every byte crossing
+  let s = "hello, world!";
+  let mut b = make([]u8, 13, 0);
+  let mut i: usize = 0;
+  let mut lit: i32 = 0;
+  while i < 13 {
+    b[i] = s[i];
+    lit = lit + b[i] as i32;
+    i = i + 1;
+  }
+  printf("lit={}\n", lit);
+  // the len()-bound control over the same window: the same sum
+  let mut k: usize = 0;
+  let mut lensum: i32 = 0;
+  while k < len(s) as usize {
+    lensum = lensum + s[k] as i32;
+    k = k + 1;
+  }
+  printf("len={}\n", lensum);
+  // NUL-embedded content: "ab\0cd" — len counts 5 (past the NUL)
+  let z = "ab" + cp_to_str(0) + "cd";
+  if len(z) != 5 {
+    printf("bad len={}\n", len(z) as i32);
+    return 1;
+  }
+  printf("nul={} {}\n", z[2] as i32, z[4] as i32 - z[0] as i32);
+  // the bounded NUL-walk (so_name_at's family with the bound
+  // BEFORE the index read): stops at the NUL, never traps
+  let mut e: usize = 0;
+  while e < 5 && z[e] != 0 {
+    e = e + 1;
+  }
+  printf("walk={}\n", e as i32);
+  // the defined-panic edge: the UNBOUNDED walk (no NUL ahead)
+  // runs the index to len and traps there — exit 101, the law
+  let t = "xyz";
+  let mut w2: usize = 0;
+  while t[w2] != 0 {
+    w2 = w2 + 1;
+  }
+  printf("never={}\n", w2 as i32);
+  return 0;
+}
