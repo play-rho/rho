@@ -56,6 +56,35 @@
         done
         say "leg 4 ok: D2-LNX cut 1 — extern \"C\" calls libc through musl's loader (both ELF roads, PLT + JUMP_SLOT + BIND_NOW)"
         say "leg 4 ok: D2-LNX cut 2 — the loader's own dlopen/dlsym/dlclose cross as imports (both ELF roads)"
+        # D2-LNX cut 3 — THE .so ARTIFACT (arm64-linux): rho fns
+        # exported as C symbols — the ET_DYN writer (the canonical
+        # export hash, DT_INIT + THE LINUX DYLIB WINDOW LAW, the
+        # cell patches), consumed through the dlopen seat (musl
+        # maps it, runs the initializer, the hash answers dlsym)
+        cp tests/ir/native142.rho "$TMP/n142.rho"
+        cap 120 ./build/rho-self build "$TMP/n142.rho" --target=native-linux-dylib \
+            --export=rho_add --export=rho_scale >"$TMP/n142.log" 2>&1 \
+            || fail "rho-self native-linux-dylib build: $(tail -1 "$TMP/n142.log")"
+        [ -s "$TMP/n142.so" ] || fail "no .so artifact"
+        # the CLI's usage row: no --export rows refuses (rc 2)
+        erc=$(cap 60 ./build/rho-self build "$TMP/n142.rho" --target=native-linux-dylib >/dev/null 2>&1; echo $?)
+        [ "$erc" = 2 ] || fail "the .so build's no-export refusal: expected rc=2, got '$erc'"
+        cp tests/ir/native143.rho "$TMP/n143.rho"
+        cap 120 ./build/rho-self build "$TMP/n143.rho" --target=native-arm64 \
+            >"$TMP/n143.log" 2>&1 \
+            || fail "rho-self .so consumer build: $(tail -1 "$TMP/n143.log")"
+        [ -s "$TMP/n143.arm64" ] || fail "no .so consumer artifact"
+        chmod +x "$TMP/n143.arm64"
+        sout=$(cap 55 docker run --rm --platform linux/arm64 \
+               -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+               sh -c 'cp /smoke/n142.so /tmp/libn142.so && /smoke/n143.arm64 < /dev/null 2>&1'; true)
+        src=$(cap 55 docker run --rm --platform linux/arm64 \
+              -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+              sh -c 'cp /smoke/n142.so /tmp/libn142.so && /smoke/n143.arm64 </dev/null >/dev/null 2>&1; echo $?')
+        [ "$src" = 0 ] || fail "n143 exec (the .so consumer): expected rc=0, got '$src'"
+        printf '%s\n' "$sout" | grep -q '^so ok$' \
+            || fail "n143 stdout (the .so consumer): ($sout)"
+        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash)"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

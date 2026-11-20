@@ -1831,6 +1831,40 @@ pub fn mn_window_establish(mut a: Asm, fail: string) {
   mn_add_rr(mut a, 10, 0, 9);
   mn_bic(mut a, 27, 10, 9);
 }
+// D2-LNX cut 3 — THE LINUX DYLIB WINDOW: the .so's initializer
+// stands THE SAME fixed window an exec's kernel PT_LOAD would
+// (MAP_FIXED at 0x600000, 4GiB+64MiB — the whole span the module
+// body's absolute seats need: the bss cells, the statics, the
+// pool copy at x27+0x7F000000). No PIE hazard: the window sits
+// far below the loader's .so mapping zone, and MAP_FIXED over
+// fresh address space always answers. x27 = the window base
+// exactly (the mac establish's align-4GiB dance retired — the
+// fixed window IS aligned)
+pub fn mn_window_establish_fixed_linux(mut a: Asm, fail: string) {
+  // x0 = 0x600000 (BSS_BASE)
+  mn_movz(mut a, 0, 0);
+  mn_movk16(mut a, 0, 96);
+  // x1 = 4GiB + 64MiB = 0x104000000 (hw1 = 0x4000, hw2 = 1)
+  mn_movz(mut a, 1, 0);
+  mn_movk16(mut a, 1, 16384);
+  mn_movk_hw(mut a, 1, 1, 2);
+  // x2 = PROT_READ|WRITE = 3
+  mn_movz(mut a, 2, 3);
+  // x3 = MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS = 0x32
+  mn_movz(mut a, 3, 50);
+  // x4 = -1 (fd), x5 = 0 (offset)
+  mn_movn_x(mut a, 4, 0);
+  mn_movz(mut a, 5, 0);
+  // x16 = 222 (linux mmap)
+  mn_movz(mut a, 16, 222);
+  mn_svc(mut a, 0);
+  // the diagnostics: the NULL and -error landings both fail
+  mn_cbz(mut a, 0, fail);
+  mn_lsr_x_imm(mut a, 9, 0, 63);
+  mn_cbnz(mut a, 9, fail);
+  // x27 = x0 (the fixed window base — 0x600000 by construction)
+  mn_add_rr(mut a, 27, 0, 31);
+}
 // N1.1b: the darwin twin — same shape, the macOS syscall seat:
 // exit rides x16 = 1 | 0x2000000 (the Unix class rides movk's
 // upper half), so the pair is movz x16,#1; movk x16,#0x200,lsl#16

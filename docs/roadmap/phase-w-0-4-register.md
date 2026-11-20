@@ -865,6 +865,57 @@ hold.
       (the cut-2 row: the shape walk whole + PLTRELSZ's three
       rows + determinism), the smoke's dlnx legs (n141 both
       roads).]
+      [D2-LNX CUT 3 LANDED (2026-11-20, session 174's third
+      wind) — THE .so ARTIFACT (arm64-linux): rho fns exported
+      as C symbols, the linux twin of the mac dylib road. THE
+      PROBE LADDER first (the hand-built .so + a clean two-import
+      consumer under docker): THE EXPORT HASH LAW (an exporting
+      dso's DT_HASH FINDS its symbols — the canonical 17-bucket
+      build, never the import-only all-zero table), THE SCOPE
+      LAW (the interp is not implicitly in the consumer's global
+      scope — the exe's DT_NEEDED names libc explicitly; the
+      load-time binding row rides cut 3b), THE PAGE-CONGRUENCE
+      LAW for .so segments (p_offset = p_vaddr mod 4096), and
+      DT_SONAME dedup. THE IMPLEMENTATION: THE LINUX DYLIB
+      WINDOW LAW — the .so's initializer (DT_INIT, the module
+      head) stands THE SAME fixed window an exec's kernel
+      PT_LOAD would (mn_window_establish_fixed_linux: MAP_FIXED
+      at 0x600000, 4GiB+64MiB — the module body's every absolute
+      seat, the statics and the pool copy, rides unmodified; the
+      mac road keeps its own align-4GiB establish); the head's
+      pool copy + the tail's pool bytes UN-GATED from mac (an
+      empty vpool keeps every road byte-identical); the driver's
+      .so branch on the arm64-linux lane (the dlinit module
+      build with thunks + the road-agnostic dylib_thunk_band +
+      elf_so_w). THE WRITER: elf_so_w — ET_DYN, three phdrs (RX
+      + RW + DYNAMIC), the cell at the RW page's first 8 bytes
+      (the head's str-pair and every thunk's ldr-pair patched
+      against it, the coff-offset law the flight caught — the
+      first draft wrote the raw module offset and clobbered the
+      RX phdr's own words), dynsym rows DEFINED shndx-1 st_value
+      = the thunk vaddr, DT_SONAME = the artifact's BASENAME
+      (never a path — the loader dedups by that name), and the
+      CLI verb --target=native-linux-dylib over --export rows.
+      THE LITERAL-BOUND INTERPRETER FIND (the battery debug's
+      own catch): a `while i < 13` LITERAL bound under a
+      mut-index string loop panics "index out of bounds" in
+      boot's interpreter where the len()-bound form runs — the
+      writer's scan rides the len-bound form; the defect is
+      REGISTERED for the two-compiler audit (self's behavior
+      untested). E2E: native142 (the artifact: rho_add/
+      rho_scale as C symbols) + native143 (the dlopen seat
+      against it — musl maps the image, runs DT_INIT, the
+      export hash answers dlsym for every row), "so ok" rc=0
+      under docker arm64. Witnesses: battery_elf_dyn 5/5 (the
+      cut-3 row: ET_DYN + the phdr trio + the soname + DT_INIT +
+      THE EXPORT HASH WALK proving both names reachable +
+      determinism + the amd64/no-export refusals), the smoke's
+      dlnx legs (the artifact build + the CLI's rc-2 usage row +
+      the consumer E2E), v6 35/35, battery_macho_dylib 6/6,
+      battery_macho 31/31, the canary byte-identical. OPEN in
+      cut 3's tail: the amd64 thunk family, the load-time
+      --dylib binding (the consumer's DT_NEEDED rows), the
+      generated header — cut 3b.]
 - [x] **E2 (0.4.0) — NATIVE THREADS + THE SYNCHRONIZATION
       SURFACE**: thread_spawn/join on the native roads (the
       wasm-threads profile keeps its own lane), and

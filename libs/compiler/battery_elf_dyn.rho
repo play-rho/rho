@@ -10,8 +10,10 @@
 // fuel: 274877906944
 use std.collections.Vec;
 use std.collections.Map;
+use std.collections.vec_of;
 use driver.build_native;
 use driver.build_wasm;
+use driver.build_native_os_dl;
 use battery_stmt.str_contains;
 use backends.native.NativeSym;
 use backends.native.DwarfFn;
@@ -74,6 +76,21 @@ fn dyn_tags(b: []u8) -> Map[i64, i64] {
     i = i + 1;
   }
   return m;
+}
+// the canonical SysV string hash (the export table's own form)
+fn sysv_hash(name: string) -> i64 {
+  let mut h: i64 = 0;
+  {
+    for ci in 0..len(name) {
+      h = (h << 4) + name[ci] as i64 & 4294967295;
+      let g = h & 4026531840;
+      if g != 0 {
+        h = h ^ g >> 24;
+      }
+      h = h & (0 - 1 ^ g);
+    }
+  };
+  return h & 4294967295;
 }
 // the byte-string at a file offset (comparison by hand — a C
 // string's bytes, not a formatting lane)
@@ -419,6 +436,157 @@ test "elf dyn: D2-LNX cut 2 — the dlsym seat (the loader's own exports as impo
     return;
   }
 }
+test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_INIT/SONAME, the cell patches), deterministic" {
+  // the artifact road through the driver's own door
+  let none2: Vec[string] = Vec.default();
+  let a = match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none2, none2, vec_of(["rho_add", "rho_scale"]), "libn142.so") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf(".so build failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  // ET_DYN, three phdrs (RX + RW + DYNAMIC), no interp
+  if u16at(a, 16) != 3 {
+    printf("e_type {} (want ET_DYN)\n", u16at(a, 16));
+    assert(false);
+    return;
+  }
+  if u16at(a, 56) != 3 {
+    printf("e_phnum {}\n", u16at(a, 56));
+    assert(false);
+    return;
+  }
+  let tags = dyn_tags(a);
+  // DT_SONAME names the artifact; DT_INIT seats the initializer
+  let strtab = tags.get(5).get_or(0 - 1);
+  let so_off = tags.get(14).get_or(0 - 1);
+  if strtab < 0 || so_off < 0 {
+    printf("no SONAME/STRTAB\n");
+    assert(false);
+    return;
+  }
+  if !bytes_eq_str(cstr_bytes(a, va_off(a, strtab) + so_off), "libn142.so") {
+    printf("the soname\n");
+    assert(false);
+    return;
+  }
+  if !tags.has(12) {
+    printf("no DT_INIT\n");
+    assert(false);
+    return;
+  }
+  // THE EXPORT HASH LAW's proof: the walk FINDS both names
+  // (bucket -> chain, comparing st_name through the strtab)
+  let mut found_add: i64 = 0;
+  let mut found_scale: i64 = 0;
+  {
+    let hash = tags.get(4).get_or(0 - 1);
+    if hash < 0 {
+      printf("no DT_HASH\n");
+      assert(false);
+      return;
+    }
+    let hoff = va_off(a, hash);
+    let nb = u32at(a, hoff as usize);
+    let nc = u32at(a, (hoff + 4) as usize);
+    if nb != 17 || nc != 3 {
+      printf("hash nb {} nc {}\n", nb, nc);
+      assert(false);
+      return;
+    }
+    let symtab = tags.get(6).get_or(0 - 1);
+    let symo = va_off(a, symtab);
+    let mut si: i64 = 1;
+    while si <= 2 {
+      let nmo = u32at(a, (symo + 24 * si) as usize);
+      let nmv = cstr_bytes(a, va_off(a, strtab) + nmo);
+      if bytes_eq_str(nmv, "rho_add") {
+        found_add = si;
+      }
+      if bytes_eq_str(nmv, "rho_scale") {
+        found_scale = si;
+      }
+      si = si + 1;
+    }
+    // the canonical walk: bucket[h % nb] -> chains, each name
+    // reachable from its own bucket
+    {
+      let mut which: i64 = 0;
+      while which < 2 {
+        let nm = if which == 0 {
+          "rho_add"
+        } else {
+          "rho_scale"
+        };
+        let b = sysv_hash(nm) % nb;
+        let mut i2 = u32at(a, (hoff + 8 + 4 * b) as usize);
+        let mut hit = false;
+        let mut guard = 0;
+        while i2 != 0 && guard < 8 {
+          let nmo2 = u32at(a, (symo + 24 * i2) as usize);
+          if bytes_eq_str(cstr_bytes(a, va_off(a, strtab) + nmo2), nm) {
+            hit = true;
+          }
+          i2 = u32at(a, (hoff + 8 + 4 * nb + 4 * i2) as usize);
+          guard = guard + 1;
+        }
+        if !hit {
+          printf("the export hash walk missed {}\n", nm);
+          assert(false);
+          return;
+        }
+        which = which + 1;
+      }
+    }
+  };
+  if found_add == 0 || found_scale == 0 {
+    printf("the dynsym rows\n");
+    assert(false);
+    return;
+  }
+  // determinism
+  let a2 = match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none2, none2, vec_of(["rho_add", "rho_scale"]), "libn142.so") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(_) => {
+      assert(false);
+      return;
+    },
+  };
+  if len(a) != len(a2) {
+    assert(false);
+    return;
+  }
+  {
+    let mut i3: usize = 0;
+    while i3 < len(a) {
+      assert(a[i3] == a2[i3]);
+      i3 = i3 + 1;
+    }
+  };
+  // the refusals: the amd64 road names its later row; the empty
+  // export set refuses at the door
+  match build_native_os_dl("tests/ir/native142.rho", "amd64", 0, false, none2, none2, vec_of(["rho_add"]), "x.so") {
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+    Result.Err(e4) => {
+      if !str_contains(e4, "amd64 thunk family") {
+        assert(false);
+        return;
+      }
+    },
+  }
+}
+// the empty export set is the CLI's own usage row (the mac
+// road's own shape — the driver's door stays open for the exec
+// road); pinned at the smoke's leg
 test "elf dyn: the debug road refuses by name (the .debug sections ride a later row)" {
   // white-box at the router's own door: an ffi-carrying syms list
   // plus ONE DwarfFn row refuses by name (the whole-build route

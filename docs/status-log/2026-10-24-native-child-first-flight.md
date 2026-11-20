@@ -49,6 +49,38 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 174, third wind (2026-11-20): D2-LNX cut 3 — THE .so ARTIFACT (arm64-linux); the smoke's objdump-layout catch
+
+The .so landed probe-first again: the hand-built artifact under
+docker pinned THE EXPORT HASH LAW (the canonical 17-bucket table,
+never the import-only zeros), THE SCOPE LAW (the interp is not
+implicitly in the consumer's global scope — printf as row 2
+failed while libc was unnamed; the exe DT_NEEDs libc explicitly),
+THE PAGE-CONGRUENCE LAW, and the SONAME basename. THE LINUX
+DYLIB WINDOW LAW is the implementation's own answer: the .so's
+DT_INIT initializer stands the exec road's own FIXED window
+(MAP_FIXED 0x600000, 4GiB+64MiB) — the module body's absolute
+seats (statics, pool copy) ride unmodified, the mac road keeps
+its align-4GiB twin. The head's pool copy and the tail's pool
+bytes un-gated from mac (empty vpool = byte-identical roads, the
+canary the proof). FLIGHT FINDS: the cell patches' coff-offset
+(the first draft clobbered the RX phdr), the soname-is-a-basename
+law, and AN INTERPRETER DEFECT (registered): a literal-bound
+`while i < 13` under a mut-index string loop panics in boot's
+interpreter where the len()-bound form runs — the two-compiler
+audit owns the row. E2E: native142 + native143 ("so ok" under
+docker). Witnesses: battery_elf_dyn 5/5, the smoke's dlnx legs
+(artifact + the CLI's rc-2 usage row + the consumer), v6 35/35,
+macho dylib 6/6, macho 31/31, the canary byte-identical. The
+session's smoke re-flight also caught the host objdump's PREFIX-
+LAYOUT drift (LLVM 21 prints the F0 lock on its own line — the
+lock-form check now answers both shapes; the e2a artifact proved
+byte-identical against the pre-change tree first). OPEN: cut 3b
+(the amd64 thunk family, the load-time --dylib binding, the
+generated header), cut 4 (the static link), cut 5.
+
+---
+
 ### Session 174, second wind (2026-11-20): D2-LNX cut 2 — THE DLSYM SEAT
 
 Zero compiler code: the loader's own exports (dlopen/dlsym/

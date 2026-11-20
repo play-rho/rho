@@ -1168,3 +1168,378 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
   };
   return Result.Ok(out.items());
 }
+// D2-LNX cut 3 — THE .so ARTIFACT: an ET_DYN shared object
+// exporting rho fns as C symbols (the linux twin of the mac dylib
+// road). `code` is the THUNK-BAND-APPENDED module image (the
+// initializer head at 0, the 24-byte thunks at the tail — the
+// driver's dylib_thunk_band, road-agnostic arm64 bytes); the syms
+// carry the dylib_thunk_<export> marker rows (the adrp-patch
+// seats) and the dylib_cell_store marker (the head's own pair).
+// THE LAWS the probe ladder pinned (the hand-built .so under
+// docker): THE EXPORT HASH LAW (an exporting dso's DT_HASH FINDS
+// its symbols — the canonical buckets/chains, never the
+// import-only all-zero table); THE PAGE-CONGRUENCE LAW (every
+// segment's p_offset = p_vaddr mod 4096); THE DYN-PT_LOAD LAW
+// (the dyn blob rides inside a PT_LOAD); DT_SONAME names the
+// artifact for the loader's dedup and the consumer's NEEDED rows.
+// NO relocations: the thunks' cell reload and the head's cell
+// store are ADRP-pc-relative (base-independent), the runtime
+// window and the pool are the initializer's own fixed-address
+// mmaps (the mac dylib design whole — wherever the loader maps
+// the .so, the window is its own mapping)
+pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: Vec[string], soname: string) -> Result[[]u8, string] {
+  if machine != EM_AARCH64 {
+    return Result.Err("elf: the .so artifact rides the arm64-linux road in this cut (the amd64 thunk family is D2-LNX's own later row)");
+  }
+  let n_exp: i64 = dylib_exports.len() as i64;
+  if n_exp == 0 {
+    return Result.Err("elf: a .so build needs export rows");
+  }
+  // the marker seats (the writer's own channel): the thunks'
+  // reload pairs + the head's cell-store pair
+  let mut thunk_offs: Vec[i64] = Vec.default();
+  {
+    for s in syms.items() {
+      let nm = s.name;
+      if len(nm) > 13 {
+        let pre = "dylib_thunk_";
+        let mut ok = true;
+        let mut pi: usize = 0;
+        while pi < len(pre) {
+          if nm[pi] != pre[pi] {
+            ok = false;
+          }
+          pi = pi + 1;
+        }
+        if ok {
+          thunk_offs.push(s.off as i64);
+        }
+      }
+    }
+  };
+  if thunk_offs.len() as i64 != n_exp {
+    return Result.Err("elf: the thunk markers do not match the export rows (internal — the driver seats one per export)");
+  }
+  let mut cell_off: i64 = 0 - 1;
+  {
+    for s in syms.items() {
+      if s.name == "dylib_cell_store" {
+        cell_off = s.off as i64;
+      }
+    }
+  };
+  if cell_off < 0 {
+    return Result.Err("elf: the initializer's cell-store pair missing (internal — the dlinit head seats it)");
+  }
+  // the layout: phnum = RX + RW + DYNAMIC (3)
+  let phnum: i64 = 3;
+  let coff: i64 = 64 + 56 * phnum;
+  // the RW page: file offset = the 4k pad past the RX bytes, its
+  // own vaddr the SAME value (congruent by identity — ET_DYN
+  // base-relative); the CELL at the page's first 8 bytes, the dyn
+  // blob after
+  let rx_filesz: i64 = coff + len(code) as i64;
+  let rw_off: i64 = (rx_filesz + 4095) / 4096 * 4096;
+  let o_cell: i64 = 0;
+  let mut off: i64 = 8;
+  // dynsym (null + N defined exports) + dynstr + hash + dynamic
+  let mut dynsym: W = W { b: Vec.default() };
+  {
+    let mut zi: usize = 0;
+    while zi < 24 {
+      dynsym.b.push(0);
+      zi = zi + 1;
+    }
+  };
+  let mut dynstr: W = W { b: Vec.default() };
+  dynstr.b.push(0);
+  let mut name_xs: Vec[u32] = Vec.default();
+  {
+    for nm in dylib_exports.items() {
+      name_xs.push(dynstr.b.len() as u32);
+      for ci in 0..len(nm) {
+        dynstr.b.push(nm[ci]);
+      }
+      dynstr.b.push(0);
+    }
+  };
+  let so_x: u32 = dynstr.b.len() as u32;
+  for ci in 0..len(soname) {
+    dynstr.b.push(soname[ci]);
+  }
+  dynstr.b.push(0);
+  // the dynsym rows: DEFINED, GLOBAL FUNC, st_value = the thunk's
+  // own vaddr (coff + the thunk row's offset — the C symbol IS
+  // the thunk), st_shndx 1 (the probe ladder's catch: SHN_UNDEF
+  // rows are skipped by lookups)
+  {
+    let mut ei: usize = 0;
+    while ei < thunk_offs.len() {
+      w32(mut dynsym, name_xs.get(ei).get() as u64);
+      w8(mut dynsym, 18);
+      w8(mut dynsym, 0);
+      w16(mut dynsym, 1);
+      w64(mut dynsym, (coff + thunk_offs.get(ei).get()) as u64);
+      w64(mut dynsym, 0);
+      ei = ei + 1;
+    }
+  };
+  // THE EXPORT HASH LAW: the canonical sysv build — 17 buckets,
+  // chains threading same-bucket syms newest-first
+  let nbucket: i64 = 17;
+  let mut buckets: Vec[i32] = Vec.default();
+  let mut chains: Vec[i32] = Vec.default();
+  {
+    let mut bi: i64 = 0;
+    while bi < nbucket {
+      buckets.push(0);
+      bi = bi + 1;
+    }
+    let mut si: i64 = 0;
+    while si <= n_exp {
+      chains.push(0);
+      si = si + 1;
+    }
+  };
+  {
+    let mut ei: i64 = 1;
+    while ei <= n_exp {
+      let nm = dylib_exports.get((ei - 1) as usize).get();
+      let h = elf64_hash(nm) % nbucket;
+      chains.set(ei as usize, buckets.get(h as usize).get());
+      buckets.set(h as usize, ei as i32);
+      ei = ei + 1;
+    }
+  };
+  let mut htab: W = W { b: Vec.default() };
+  w32(mut htab, nbucket as u64);
+  let nchain2: i64 = 1 + n_exp;
+  w32(mut htab, nchain2 as u64);
+  {
+    let mut bi: i64 = 0;
+    while bi < nbucket {
+      w32(mut htab, buckets.get(bi as usize).get() as u64 & 4294967295);
+      bi = bi + 1;
+    }
+    let mut ci2: i64 = 0;
+    while ci2 <= n_exp {
+      w32(mut htab, chains.get(ci2 as usize).get() as u64 & 4294967295);
+      ci2 = ci2 + 1;
+    }
+  };
+  let o_dynsym: i64 = off;
+  off = off + dynsym.b.len() as i64;
+  let o_dynstr: i64 = off;
+  off = off + dynstr.b.len() as i64;
+  while off % 8 != 0 {
+    off = off + 1;
+  }
+  let o_hash: i64 = off;
+  off = off + htab.b.len() as i64;
+  while off % 8 != 0 {
+    off = off + 1;
+  }
+  let o_dyn: i64 = off;
+  off = off + 9 * 16;
+  let blob_len: i64 = off;
+  let mut blob: Vec[u8] = Vec.default();
+  {
+    let mut bi: usize = 0;
+    while bi < blob_len as usize {
+      blob.push(0);
+      bi = bi + 1;
+    }
+  };
+  {
+    let mut bi: usize = 0;
+    while bi < dynsym.b.len() {
+      blob.set((o_dynsym + bi as i64) as usize, dynsym.b.get(bi).get());
+      bi = bi + 1;
+    }
+    bi = 0;
+    while bi < dynstr.b.len() {
+      blob.set((o_dynstr + bi as i64) as usize, dynstr.b.get(bi).get());
+      bi = bi + 1;
+    }
+    bi = 0;
+    while bi < htab.b.len() {
+      blob.set((o_hash + bi as i64) as usize, htab.b.get(bi).get());
+      bi = bi + 1;
+    }
+  };
+  // .dynamic: SONAME, HASH, STRTAB, SYMTAB, STRSZ, SYMENT, INIT
+  // (the initializer head at code[0]'s vaddr), NULL + pad
+  {
+    let mut d = W { b: Vec.default() };
+    w32(mut d, 14);
+    w32(mut d, 0);
+    w64(mut d, so_x as u64);
+    w32(mut d, 4);
+    w32(mut d, 0);
+    w64(mut d, (rw_off + o_hash) as u64);
+    w32(mut d, 5);
+    w32(mut d, 0);
+    w64(mut d, (rw_off + o_dynstr) as u64);
+    w32(mut d, 6);
+    w32(mut d, 0);
+    w64(mut d, (rw_off + o_dynsym) as u64);
+    w32(mut d, 10);
+    w32(mut d, 0);
+    w64(mut d, dynstr.b.len() as u64);
+    w32(mut d, 11);
+    w32(mut d, 0);
+    w64(mut d, 24);
+    w32(mut d, 12);
+    w32(mut d, 0);
+    w64(mut d, coff as u64);
+    w32(mut d, 0);
+    w32(mut d, 0);
+    w64(mut d, 0);
+    w32(mut d, 0);
+    w32(mut d, 0);
+    w64(mut d, 0);
+    let mut bi: usize = 0;
+    while bi < d.b.len() {
+      blob.set((o_dyn + bi as i64) as usize, d.b.get(bi).get());
+      bi = bi + 1;
+    }
+  };
+  // the image
+  let w = W { b: Vec.default() };
+  w8(mut w, 127);
+  w8(mut w, 69);
+  w8(mut w, 76);
+  w8(mut w, 70);
+  w8(mut w, 2);
+  w8(mut w, 1);
+  w8(mut w, 1);
+  w8(mut w, 0);
+  {
+    let mut pad = 0;
+    while pad < 8 {
+      w8(mut w, 0);
+      pad = pad + 1;
+    }
+  };
+  w16(mut w, 3);
+  w16(mut w, machine as u64);
+  w32(mut w, 1);
+  w64(mut w, 0);
+  w64(mut w, 64);
+  w64(mut w, 0);
+  w32(mut w, 0);
+  w16(mut w, 64);
+  w16(mut w, 56);
+  w16(mut w, phnum as u64);
+  w16(mut w, 0);
+  w16(mut w, 0);
+  w16(mut w, 0);
+  // PT_LOAD RX: the whole head image (ehdr + phdr + code)
+  w32(mut w, 1);
+  w32(mut w, 5);
+  w64(mut w, 0);
+  w64(mut w, 0);
+  w64(mut w, 0);
+  w64(mut w, rx_filesz as u64);
+  w64(mut w, rx_filesz as u64);
+  w64(mut w, 4096);
+  // PT_LOAD RW: the cell + the dyn blob (congruent by identity)
+  w32(mut w, 1);
+  w32(mut w, 6);
+  w64(mut w, rw_off as u64);
+  w64(mut w, rw_off as u64);
+  w64(mut w, rw_off as u64);
+  w64(mut w, blob_len as u64);
+  w64(mut w, blob_len as u64);
+  w64(mut w, 4096);
+  // PT_DYNAMIC (inside the RW load)
+  w32(mut w, 2);
+  w32(mut w, 6);
+  w64(mut w, (rw_off + o_dyn) as u64);
+  w64(mut w, (rw_off + o_dyn) as u64);
+  w64(mut w, (rw_off + o_dyn) as u64);
+  w64(mut w, 9 * 16);
+  w64(mut w, 9 * 16);
+  w64(mut w, 8);
+  {
+    let mut i: usize = 0;
+    while i < len(code) {
+      w8(mut w, code[i] as u64);
+      i = i + 1;
+    }
+  };
+  while w.b.len() as i64 < rw_off {
+    w8(mut w, 0);
+  }
+  {
+    let mut bi: usize = 0;
+    while bi < blob.len() {
+      w8(mut w, blob.get(bi).get() as u64);
+      bi = bi + 1;
+    }
+  };
+  let mut out = w.b;
+  // THE CELL PATCHES — the writer alone owns the final seats (the
+  // macho pair law's twin): the head's str x27,[x10,#lo12] pair at
+  // the cell_store marker, every thunk's ldr x27,[x27,#lo12] pair
+  // — the cell rides the RW page's first 8 bytes (vaddr rw_off,
+  // the page offset 0)
+  {
+    let cell_vm: i64 = rw_off;
+    let mut psi: i64 = 0;
+    while psi < 1 + thunk_offs.len() as i64 {
+      let is_store = psi == 0;
+      let off2: i64 = if is_store {
+        cell_off
+      } else {
+        thunk_offs.get((psi - 1) as usize).get()
+      };
+      // the pair rides INSIDE the code image — its file seat is
+      // coff + the module-buffer offset (the amd64 stub law's
+      // own twin; the first flight wrote the raw offset and the
+      // cell patch clobbered the RX phdr's own words)
+      let at2: usize = (coff + off2) as usize;
+      let insn_vm: i64 = off2;
+      let pdisp: i64 = (cell_vm & -4096) - (insn_vm & -4096) >> 12;
+      let wbase: i64 = if is_store {
+        2415919114
+      } else {
+        2415919131
+      };
+      let w3: i64 = wbase | (pdisp & 3) << 29 | (pdisp >> 2 & 524287) << 5;
+      let w2base: i64 = if is_store {
+        4177527131
+      } else {
+        4181721979
+      };
+      let w4: i64 = w2base | (cell_vm & 4095) >> 3 << 10;
+      out.set(at2, (w3 & 255) as u8);
+      out.set(at2 + 1, (w3 >> 8 & 255) as u8);
+      out.set(at2 + 2, (w3 >> 16 & 255) as u8);
+      out.set(at2 + 3, (w3 >> 24 & 255) as u8);
+      out.set(at2 + 4, (w4 & 255) as u8);
+      out.set(at2 + 5, (w4 >> 8 & 255) as u8);
+      out.set(at2 + 6, (w4 >> 16 & 255) as u8);
+      out.set(at2 + 7, (w4 >> 24 & 255) as u8);
+      psi = psi + 1;
+    }
+  };
+  return Result.Ok(out.items());
+}
+// the SysV string hash (the export table's own build — the
+// canonical form every host toolchain emits)
+fn elf64_hash(name: string) -> i64 {
+  let mut h: i64 = 0;
+  {
+    for ci in 0..len(name) {
+      h = (h << 4) + name[ci] as i64 & 4294967295;
+      let g = h & 4026531840;
+      if g != 0 {
+        h = h ^ g >> 24;
+      }
+      h = h & (0 - 1 ^ g);
+    }
+  };
+  return h & 4294967295;
+}
+// scratch probe wrapper (deleted with the cut's close)

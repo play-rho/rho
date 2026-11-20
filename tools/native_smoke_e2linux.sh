@@ -67,10 +67,19 @@
                 || fail "e2a stdout row '$want' (amd64): ($aout2)"
         done
         # the lock-form decode: XADD and CMPXCHG carry the F0
-        # prefix in the artifact (the host objdump reads the ELF)
+        # prefix in the artifact (the host objdump reads the ELF).
+        # THE PREFIX-LAYOUT LAW: objdump prints the F0 either
+        # inline ("lock xadd") or on its own line before the insn
+        # (the host's LLVM 21 form — the session-174 smoke catch:
+        # the bytes were green, the layout tripped the one-line
+        # grep); both shapes answer here
         objdump -d "$TMP/e2a.amd64" 2>/dev/null | grep -q "lock.*xadd" \
+            || objdump -d "$TMP/e2a.amd64" 2>/dev/null \
+               | grep -A1 -E "f0[[:space:]]+lock" | grep -q "xadd" \
             || fail "the lock xadd form missing from the artifact"
         objdump -d "$TMP/e2a.amd64" 2>/dev/null | grep -q "lock.*cmpxchg" \
+            || objdump -d "$TMP/e2a.amd64" 2>/dev/null \
+               | grep -A1 -E "f0[[:space:]]+lock" | grep -q "cmpxchg" \
             || fail "the lock cmpxchg form missing from the artifact"
         say "leg 4 ok: E2's linux futex tail answers on BOTH ELF roads (the arm64 + amd64 rows), and the lock-form rmw family execs on amd64 (both widths, the F0 decodes)"
     else

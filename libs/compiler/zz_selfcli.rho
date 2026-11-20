@@ -14,6 +14,7 @@ use driver;
 use driver.build_native_os_d;
 use driver.build_native_mac_dy;
 use driver.build_native_mac_st;
+use driver.build_native_os_dl;
 use driver.build_native_dylib_mac;
 use driver.ck_ver;
 use ckcache;
@@ -280,7 +281,7 @@ fn main() -> i32 {
         // D2c cut 1: the DYLIB artifact — the exports ride the
         // existing --export channel; the install name is the
         // output's own path (a declared build input)
-        if target == "native-mac-dylib" {
+        if target == "native-mac-dylib" || target == "native-linux-dylib" {
           if exports.len() == 0 {
             eprintf("rho-self: a dylib build needs --export=<fn> rows (the C symbols the consumers link)\n");
             return 2;
@@ -288,7 +289,43 @@ fn main() -> i32 {
           let stemdl = drop_ext(live[0]);
           // cut 4: the --dylib rows ride beside the exports
           // (imports inside the dylib — the sequential road's
-          // own law, like the exec lane below)
+          // own law, like the exec lane below). D2-LNX cut 3: the
+          // LINUX twin — the ET_DYN .so (the export hash, DT_INIT,
+          // the fixed-window initializer), the artifact <stem>.so
+          if target == "native-linux-dylib" {
+            let none2: Vec[string] = Vec.default();
+            // THE SONAME LAW: the artifact's soname is its own
+            // BASENAME (the loader dedups and the consumers'
+            // DT_NEEDED rows match by that name — never a path)
+            let mut base = stemdl;
+            {
+              let mut qi: usize = 0;
+              let mut last: usize = 0;
+              while qi < len(stemdl) {
+                if stemdl[qi] == 47 {
+                  last = qi + 1;
+                }
+                qi = qi + 1;
+              }
+              base = stemdl[last..len(stemdl) as usize];
+            };
+            match driver.build_native_os_dl(live[0], "arm64", 0, false, dylibs, none2, exports, base + ".so") {
+              Result.Err(edl2) => {
+                eprintf("{}: {}\n", live[0], edl2);
+                return 1;
+              },
+              Result.Ok(imgso) => {
+                match io.write_file(stemdl + ".so", str_from_bytes(imgso, len(imgso) as i32)) {
+                  Result.Err(e3s) => {
+                    eprintf("rho-self: {}\n", e3s);
+                    return 1;
+                  },
+                  Result.Ok(_) => {},
+                }
+                return 0;
+              },
+            }
+          }
           match driver.build_native_dylib_mac(live[0], dylibs, exports, stemdl + ".dylib") {
             Result.Err(edl) => {
               eprintf("{}: {}\n", live[0], edl);

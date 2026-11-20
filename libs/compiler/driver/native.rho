@@ -79,6 +79,10 @@ use backends.native.isel_module_rt_wpg_amd64_sd;
 use backends.native.isel_module_rt_wpg_arm64_sd;
 use backends.native.isel_module_rt_mac_g_arm64_sd;
 use backends.native.isel_module_rt_wpg_arm64_s;
+// D2-LNX cut 3: the .so artifact road (the dlinit module build +
+// the ET_DYN writer)
+use backends.native.isel_module_rt_wpx_arm64_s;
+use backends.native.elf_so_w;
 use backends.native.isel_module_rt_mac_g_arm64_s;
 use backends.native.GCell;
 use backends.native.NativeSym;
@@ -189,8 +193,10 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
   // construction — the battery's synthetic rows are the refusal's
   // one witness (session 164's audit note, seated with the find)
   if dylib_exports.len() > 0 {
-    if mac != 1 {
-      return Result.Err("native: the dylib artifact is the mac road alone in this cut (D2c)");
+    // D2c cut 1 opened the mac road; D2-LNX cut 3 the arm64-linux
+    // .so twin (the amd64 thunk family rides a later row)
+    if mac != 1 && arch != "arm64" {
+      return Result.Err("native: the .so artifact rides the arm64 roads in this cut (the amd64 thunk family is D2-LNX's own later row)");
     }
     if statics.len() > 0 {
       return Result.Err("static: the archive lane rides the executable road (the dylib's own static cut is a later row)");
@@ -1824,6 +1830,37 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 }
               }
               if arch == "arm64" {
+                // D2-LNX cut 3 — THE .so ARTIFACT (arm64-linux): the
+                // linux twin of the mac dylib road — the module head
+                // IS the initializer (DT_INIT; THE LINUX DYLIB
+                // WINDOW LAW stands the exec road's own fixed
+                // window), every export's C symbol a THUNK (the
+                // road-agnostic dylib_thunk_band), the writer the
+                // ET_DYN elf_so_w (the export hash, the cell
+                // patches, DT_SONAME). The debug road refuses by
+                // name (its .debug sections ride a later row)
+                if dylib_exports.len() > 0 {
+                  if dbg {
+                    return Result.Err("native: the .so artifact's debug seat rides a later row (D2-LNX)");
+                  }
+                  eprintf("native: isel arm64-linux .so ({} fns)\n", ordered.len() as i64);
+                  let mut symsd: Vec[NativeSym] = Vec.default();
+                  match isel_module_rt_wpx_arm64_s(ordered, rt, wslots, pool_top, 0, pool, gcells, gseed, 1, mut symsd, dylib_exports) {
+                    Result.Err(ed) => {
+                      return Result.Err("native: " + ed);
+                    },
+                    Result.Ok(coded) => {
+                      match dylib_thunk_band(coded, mut symsd, dylib_exports) {
+                        Result.Err(etd) => {
+                          return Result.Err(etd);
+                        },
+                        Result.Ok(code1) => {
+                          return elf_so_w(EM_AARCH64, code1, symsd, dylib_exports, install_name);
+                        },
+                      }
+                    },
+                  }
+                }
                 eprintf("native: isel arm64 ({} fns)\n", ordered.len() as i64);
                 let mut syms3: Vec[NativeSym] = Vec.default();
                 // N1.d2 CUT 3: the debug twin's seat (the linux

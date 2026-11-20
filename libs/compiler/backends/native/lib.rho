@@ -579,6 +579,8 @@ pub use iselh_sel.entry_stub_arm64_mac;
 pub use iselh_sel.entry_stub_arm64_mac_env;
 pub use iselh_sel.entry_stub_arm64_mac_env_t;
 pub use iselh_sel.mn_window_establish;
+use iselh_sel.mn_window_establish_fixed_linux;
+pub use iselh_sel.mn_window_establish_fixed_linux;
 // the module + rt + THE WALKER TABLE FILL (H2a): the fill rides
 // the image HEAD (lea/ADR + the bss store per walker, then a jump
 // to the entry fn — the entry stub's call lands on the fill).
@@ -1224,7 +1226,15 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
     // stp x27, x30, [sp, #-16]! — the park (the return restores
     // the consumer's pair whole; pinned against the assembler)
     a.emit32le(2847898619 as u32);
-    mn_window_establish(mut a, "dl_winfail");
+    // D2-LNX cut 3: the road picks the window law — mac's dynamic
+    // align-4GiB establish (the PIE-safe answer) or the linux
+    // FIXED window (the exec road's own 0x600000 seat, the whole
+    // module body's absolute addresses riding it unmodified)
+    if mac == 1 {
+      mn_window_establish(mut a, "dl_winfail");
+    } else {
+      mn_window_establish_fixed_linux(mut a, "dl_winfail");
+    }
     a.label("dylib_cell_store");
     // adrp x10, +0 (the writer's patch seat)
     a.emit32le(2415919114 as u32);
@@ -1326,7 +1336,7 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
   // outside the counted-block guard. The copy lives HERE (the
   // module's own Asm) because the macho_pool label is local to it
   // — the ADR note resolves in-builder; the stub stays untouched
-  if mac == 1 && len(vpool) > 0 {
+  if len(vpool) > 0 {
     // ADRP X9, macho_pool2 + ADD X9, X9, #:page12 — the +-4GiB
     // far pair (widths 22+12). The old bare ADR (width 21,
     // +-1MiB) wrapped once the native child crossed 1MiB of
@@ -1751,7 +1761,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
   // ONE-POOL LAW — the print strings seed this same table (the
   // old image-tail print pool and its ADR law retired; mac.print
   // reconstructs through x27 like every other pooled consumer)
-  if mac == 1 && len(vpool) > 0 {
+  if len(vpool) > 0 {
     a.label("macho_pool2");
     let mut vi: usize = 0;
     while vi < len(vpool) as usize {
@@ -1840,6 +1850,7 @@ pub use elf.elf_static_syms_d;
 // musl's loader) + the driver's road router
 pub use elf.elf_road;
 pub use elf.elf_dynamic;
+pub use elf.elf_so_w;
 pub use elf.DYN_BASE;
 pub use elf.POOL_BASE;
 pub use elf.POOL_CAP;

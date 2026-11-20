@@ -1,0 +1,20 @@
+// native142.rho — D2-LNX CUT 3's ARTIFACT-side witness (the .so):
+// rho fns exported as C symbols on the arm64-linux road — the
+// module head is the initializer (DT_INIT; THE LINUX DYLIB WINDOW
+// LAW stands the exec road's own fixed window at 0x600000), every
+// export's C symbol a THUNK (park x27/x30, reload the window base
+// from the RW cell, bl, restore), the writer elf_so_w (ET_DYN,
+// the canonical export hash, DT_SONAME). The consumer side rides
+// native143 (the dlopen seat against THIS artifact).
+// expect: the native FFI lane
+fn rho_add(a: i32, b: i32) -> i32 {
+  return a + b;
+}
+fn rho_scale(a: i32) -> i32 {
+  return a * 7;
+}
+fn main() -> i32 {
+  // the artifact road builds every pub-visible fn the --export
+  // rows name; main stays the module's own
+  return 0;
+}
