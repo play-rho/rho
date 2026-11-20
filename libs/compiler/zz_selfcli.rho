@@ -258,9 +258,11 @@ fn main() -> i32 {
         if target == "native-amd64" || target == "native-arm64" {
           let arch = target[7..len(target) as usize];
           // D2-LNX cut 3b: the --dylib rows ride the exec road
-          // (the DT_NEEDED sonames, load-time binding)
-          let built2 = if dylibs.len() > 0 {
-            driver.build_native_os_dl(live[0], arch, 0, dbg, dylibs, Vec.default(), Vec.default(), "")
+          // (the DT_NEEDED sonames, load-time binding); cut 4c:
+          // the --static rows ride the same road (the archive
+          // merge) — either row set takes the _dl door
+          let built2 = if dylibs.len() > 0 || statics.len() > 0 {
+            driver.build_native_os_dl(live[0], arch, 0, dbg, dylibs, statics, Vec.default(), "")
           } else {
             driver.build_native_os_d(live[0], arch, 0, dbg)
           };

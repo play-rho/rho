@@ -709,7 +709,10 @@ pub fn elf_obj_read_macho(d: string) -> Result[MachoObj, string] {
                 let r3: Result[MachoObj, string] = Result.Err("object: section " + nm + " carries alignment " + format("{}", sc.align) + " (the band seats 1/2/4/8/16)");
                 return r3;
               }
-              kept.push(ObjSection { sect: nm, seg, addr: 0, off: sc.off, size: sc.size, align: al, reloff: sc.reloff, nreloc: sc.nreloc, flags: sc.flags });
+              // the flags normalize to mach S_REGULAR (0) — the
+              // engine's own type law seats it; ELF sh_flags name
+              // permissions the placement never reads
+              kept.push(ObjSection { sect: nm, seg, addr: 0, off: sc.off, size: sc.size, align: al, reloff: sc.reloff, nreloc: sc.nreloc, flags: 0 });
               ord_map.put(si as i64, kept.len() as i64);
             }
             si = si + 1;
@@ -717,6 +720,11 @@ pub fn elf_obj_read_macho(d: string) -> Result[MachoObj, string] {
         };
         // the symbols: nlist-encoded over the kept ordinals
         let mut syms: Vec[ObjSym] = Vec.default();
+        // the reloc symnums name ELF indexes — the normalized
+        // table DROPS rows (locals, sections), so the rewrite
+        // rides this map (the mach engine reads the normalized
+        // table's own indexes)
+        let mut sym_ix: Map[i64, i64] = Map.default();
         {
           let mut yi: usize = 0;
           while yi < o.syms.len() {
@@ -731,12 +739,14 @@ pub fn elf_obj_read_macho(d: string) -> Result[MachoObj, string] {
                     nt = nt | 1;
                   }
                   syms.push(ObjSym { name: y.name, ntype: nt, sect: ord, ndesc: 0, value: y.value });
+                  sym_ix.put(yi as i64, syms.len() as i64 - 1);
                 },
                 Option.None => {},
               }
             } else {
               if bind == 1 && len(y.name) > 0 {
                 syms.push(ObjSym { name: y.name, ntype: 1, sect: 0, ndesc: 0, value: 0 });
+                sym_ix.put(yi as i64, syms.len() as i64 - 1);
               }
             }
             yi = yi + 1;
@@ -781,7 +791,15 @@ pub fn elf_obj_read_macho(d: string) -> Result[MachoObj, string] {
                       let r4: Result[MachoObj, string] = Result.Err("object: reloc type " + format("{}", r.rtype) + " leaves the arm64 engine families (the table joins at a later row)");
                       return r4;
                     }
-                    relocs.get((kord - 1) as usize).get().push(ObjReloc { off: r.off, symnum: r.symnum, pcrel: r.pcrel, length: r.length, ext: r.ext, rtype: mt });
+                    let sn: i64 = match sym_ix.get(r.symnum) {
+                      Option.Some(v) => {
+                        v
+                      },
+                      Option.None => {
+                        0
+                      },
+                    };
+                    relocs.get((kord - 1) as usize).get().push(ObjReloc { off: r.off, symnum: sn, pcrel: r.pcrel, length: r.length, ext: r.ext, rtype: mt });
                     ri = ri + 1;
                   }
                 },

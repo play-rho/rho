@@ -263,7 +263,7 @@ pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], 
                 g2
               },
             };
-            let provided_seats: Map[string, i64] = Map.default();
+            let mut provided_seats: Map[string, i64] = Map.default();
             let bands2 = match build_bands(raw, ar, lay2, gp2, provided_seats) {
               Result.Err(e8) => {
                 return Result.Err(e8);
@@ -318,5 +318,131 @@ pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], 
   }
   // the retry loop always returns from its arms; the seat keeps
   // the checker's own law (a tail for every body)
+  return Result.Err("static: the miss-retry loop left its seat (internal)");
+}
+// D2-LNX cut 4c: THE ELF TWIN of the two-run merge — the same
+// engine (select_and_place / plan_got / build_bands over the
+// NORMALIZED ELF members), the ELF-side differences alone: the
+// roots ride BARE (the ELF symdef table carries no underscore —
+// the mac lane's own law inverted), the band bases seat on the
+// ELF exec's own layout (the RX segment's tail for the text
+// band, the dyn RW page's tail for the data band — passed IN by
+// the driver, which owns the writer's shape), and there is no
+// rebase stream (the static ELF image never slides — the
+// prebound cells are absolute by construction)
+pub fn static_merge_elf(syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], statics: Vec[string], text_base: i64, data_base: i64) -> Result[StaticMerge, string] {
+  if statics.len() == 0 {
+    return Result.Err("static: the merge needs --static rows (internal)");
+  }
+  let mut roots: Vec[string] = Vec.default();
+  {
+    let mut si: usize = 0;
+    while si < syms2.len() {
+      let nm = syms2.get(si).get().name;
+      if len(nm) > 9 && nm[0] == 102 && nm[1] == 102 && nm[2] == 105 && nm[3] == 95 && nm[4] == 115 && nm[5] == 116 && nm[6] == 117 && nm[7] == 98 && nm[8] == 95 {
+        roots.push(nm[9..len(nm) as usize]);
+      }
+      si = si + 1;
+    }
+  };
+  if roots.len() == 0 {
+    return Result.Err("static: a --static build needs extern \"C\" rows (no archive symbol is referenced)");
+  }
+  let mut provided: Vec[string] = Vec.default();
+  {
+    let mut di: usize = 0;
+    while di < dyl_rows.len() {
+      let ex = dyl_rows.get(di).get().exports;
+      let mut ei: usize = 0;
+      while ei < ex.len() {
+        provided.push(ex.get(ei).get());
+        ei = ei + 1;
+      }
+      di = di + 1;
+    }
+  };
+  let cat = match archive_concat(statics) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(x) => {
+      x
+    },
+  };
+  let raw = cat.d;
+  let ar = cat.ar;
+  // the miss-retry loop (the mac lane's own law: an archive miss
+  // falls to the loader-bound lane — provided — one miss per
+  // retry)
+  let mut guard: i64 = 0;
+  while true {
+    match select_and_place(raw, ar, roots, provided, text_base, data_base) {
+      Result.Err(e3) => {
+        let pre = "static: no archive member defines ";
+        if starts_with_str(e3, pre) && guard < roots.len() as i64 + 1 {
+          let miss = e3[len(pre) as usize..len(e3) as usize];
+          let cut = find_cut(miss);
+          let nm2 = miss[0..cut as usize];
+          roots = remove_root(roots, nm2);
+          provided.push(nm2);
+          guard = guard + 1;
+          continue;
+        }
+        return Result.Err(e3);
+      },
+      Result.Ok(lay2) => {
+        let gp2 = match plan_got(lay2) {
+          Result.Err(e7) => {
+            return Result.Err(e7);
+          },
+          Result.Ok(g2) => {
+            g2
+          },
+        };
+        // THE DEAD-SEAT LAW (the ELF-statics cut's own boundary):
+        // a miss-fallen symbol's code is dead by the pull law
+        // (nothing the link roots reach calls it — the consumer
+        // never names it); its relocs patch to the NULL seat so
+        // the eager band build closes. Calling it would be
+        // UB-by-construction; the archive+dylib MIX row seats the
+        // misses at the loader's own GOT slots instead
+        let mut provided_seats: Map[string, i64] = Map.default();
+        {
+          let mut pi2: usize = 0;
+          while pi2 < provided.len() {
+            // the band's own base — IN RANGE for every branch
+            // family (the range law's own demand; the seat is
+            // dead by the pull law, never called)
+            provided_seats.put(provided.get(pi2).get(), text_base);
+            pi2 = pi2 + 1;
+          }
+        };
+        let bands2 = match build_bands(raw, ar, lay2, gp2, provided_seats) {
+          Result.Err(e8) => {
+            return Result.Err(e8);
+          },
+          Result.Ok(b2) => {
+            b2
+          },
+        };
+        // the archive's answers: the bare extern name -> the
+        // final seat (the driver pre-fills the exec's GOT slots
+        // with them — THE ELF PREBOUND LAW)
+        let internal = placed_syms(lay2);
+        let mut seats: Map[string, i64] = Map.default();
+        {
+          let mut bi: usize = 0;
+          while bi < roots.len() {
+            let bn = roots.get(bi).get();
+            if internal.has(bn) {
+              seats.put(bn, internal.get(bn).get());
+            }
+            bi = bi + 1;
+          }
+        };
+        return Result.Ok(StaticMerge { bands: StaticBands { text: bands2.text, data: bands2.data, seats, rebase: Vec.default() } });
+      },
+    }
+  }
   return Result.Err("static: the miss-retry loop left its seat (internal)");
 }

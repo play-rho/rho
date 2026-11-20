@@ -135,7 +135,21 @@
         [ "$xrc" = 0 ] || fail "n144x exec (the amd64 load-time consumer): expected rc=0, got '$xrc'"
         printf '%s\n' "$xout" | grep -q '^bind ok$' \
             || fail "n144x stdout (the amd64 load-time consumer): ($xout)"
-        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads"
+        # D2-LNX cut 4c — THE ELF STATIC MERGE: the archive's C
+        # fn answers a BUILD-PREBOUND GOT call (exit 62 =
+        # obj_twice(10) = 2*10 + obj_seed 42; the fixture .a
+        # rides tests/objs)
+        cp tests/ir/native147.rho "$TMP/n147.rho"
+        cap 120 ./build/rho-self build "$TMP/n147.rho" --target=native-arm64 \
+            --static="$ROOT/tests/objs/obj_armelf.a" >"$TMP/n147.log" 2>&1 \
+            || fail "rho-self static-merge build: $(tail -1 "$TMP/n147.log")"
+        [ -s "$TMP/n147.arm64" ] || fail "no static-merge artifact"
+        chmod +x "$TMP/n147.arm64"
+        src=$(cap 55 docker run --rm --platform linux/arm64 \
+              -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+              sh -c '/smoke/n147.arm64 </dev/null >/dev/null 2>&1; echo $?')
+        [ "$src" = 62 ] || fail "n147 exec (the static merge): expected rc=62, got '$src'"
+        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62)"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

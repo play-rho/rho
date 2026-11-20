@@ -25,6 +25,7 @@ use native_hdr.dylib_header_beside;
 use backends.native.dlinit_head_amd64;
 use native_hdr.dylib_thunk_band;
 use native_hdr.dylib_thunk_band_amd64;
+use native_hdr.elf_static_merge_bands;
 use native_lower.join_dwarf;
 use native_lower.DbgFnMarks;
 use native_lower.lower_into_native_d;
@@ -65,6 +66,9 @@ use backends.native.macho_dylib_w;
 use backends.native.macho_static_syms_d;
 use backends.native.elf_road;
 use backends.native.elf_road_dy;
+use backends.native.elf_road_dy_st;
+use backends.native.elf_st_text_base;
+use backends.native.static_merge_elf;
 use backends.native.so_sonames_of;
 use backends.native.entry_stub_arm64_mac_env_t;
 use backends.native.WalkerSlot;
@@ -1424,6 +1428,20 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                         } else {
                           0
                         };
+                        if statics.len() > 0 {
+                          if dylibs.len() > 0 {
+                            return Result.Err("static: the archive+dylib mix rides a later row (this cut seats the archive lane alone)");
+                          }
+                          match elf_static_merge_bands(syms, statics, len(stub) as i64) {
+                            Result.Err(em1) => {
+                              return Result.Err(em1);
+                            },
+                            Result.Ok(bands1) => {
+                              let no_sos: Vec[string] = Vec.default();
+                              return elf_road_dy_st(EM_X86_64, stub, pool, bsssz, syms, dfns, no_sos, bands1);
+                            },
+                          }
+                        }
                         // D2-LNX cut 3b: the --dylib rows ride the
                         // exec road (the DT_NEEDED sonames)
                         let wres = if dylibs.len() > 0 {
@@ -1433,17 +1451,11 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                               r
                             },
                             Result.Ok(sos) => {
-                              if statics.len() > 0 {
-                          return Result.Err("static: the ELF archive merge rides D2-LNX cut 4c (this build would silently drop the --static rows)");
-                        }
-                        elf_road_dy(EM_X86_64, stub, pool, bsssz, syms, dfns, sos)
+                              elf_road_dy(EM_X86_64, stub, pool, bsssz, syms, dfns, sos)
                             },
                           }
                         } else {
-                          if statics.len() > 0 {
-                          return Result.Err("static: the ELF archive merge rides D2-LNX cut 4c (this build would silently drop the --static rows)");
-                        }
-                        elf_road(EM_X86_64, stub, pool, bsssz, syms, dfns)
+                          elf_road(EM_X86_64, stub, pool, bsssz, syms, dfns)
                         };
                         match wres {
                           Result.Err(e) => {
@@ -1936,6 +1948,21 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                         } else {
                           0
                         };
+                        // cut 4c: THE STATIC MERGE before the road split
+                        if statics.len() > 0 {
+                          if dylibs.len() > 0 {
+                            return Result.Err("static: the archive+dylib mix rides a later row (this cut seats the archive lane alone)");
+                          }
+                          match elf_static_merge_bands(syms3, statics, len(stub) as i64) {
+                            Result.Err(em3) => {
+                              return Result.Err(em3);
+                            },
+                            Result.Ok(bands2) => {
+                              let no_sos2: Vec[string] = Vec.default();
+                              return elf_road_dy_st(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3, no_sos2, bands2);
+                            },
+                          }
+                        }
                         let wres3 = if dylibs.len() > 0 {
                           match elf_needed_sos(dylibs, syms3) {
                             Result.Err(en3) => {
@@ -1943,17 +1970,11 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                               r3
                             },
                             Result.Ok(sos3) => {
-                              if statics.len() > 0 {
-                          return Result.Err("static: the ELF archive merge rides D2-LNX cut 4c (this build would silently drop the --static rows)");
-                        }
-                        elf_road_dy(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3, sos3)
+                              elf_road_dy(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3, sos3)
                             },
                           }
                         } else {
-                          if statics.len() > 0 {
-                          return Result.Err("static: the ELF archive merge rides D2-LNX cut 4c (this build would silently drop the --static rows)");
-                        }
-                        elf_road(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3)
+                          elf_road(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3)
                         };
                         match wres3 {
                           Result.Err(e) => {

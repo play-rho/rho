@@ -13,6 +13,10 @@ use ir.IrFunc;
 use ir.IrParam;
 use ir.IrTy;
 use backends.native.export_matches;
+use backends.native.StaticBands;
+use backends.native.DylibRow;
+use backends.native.static_merge_elf;
+use backends.native.elf_st_text_base;
 use backends.native.NativeSym;
 pub fn push_w32(mut b: Vec[u8], w: i64) {
   b.push((w & 255) as u8);
@@ -523,6 +527,34 @@ pub fn dylib_header_beside(funcs: Vec[IrFunc], exports: Vec[string], install_nam
         },
         Result.Ok(_) => {
           let r3: Result[[]u8, string] = Result.Ok(make([]u8, 0));
+          r3
+        },
+      }
+    },
+  }
+}
+
+// D2-LNX cut 4c: the exec road's shared TWO-RUN merge entry —
+// run 1 sizes at page-multiple provisional bases (the band
+// sizes are base-independent by the alignment seat law), THE
+// ELF BAND SEAT LAW answers the final text base, the data band
+// its own page; both ISA branches call this one seat
+pub fn elf_static_merge_bands(syms: Vec[NativeSym], statics: Vec[string], stub_len: i64) -> Result[StaticBands, string] {
+  let none_dyl: Vec[DylibRow] = Vec.default();
+  match static_merge_elf(syms, none_dyl, statics, 4294967296, 4294971136) {
+    Result.Err(e1) => {
+      let r: Result[StaticBands, string] = Result.Err(e1);
+      r
+    },
+    Result.Ok(m1) => {
+      let tb: i64 = elf_st_text_base(stub_len);
+      match static_merge_elf(syms, none_dyl, statics, tb, 73404416) {
+        Result.Err(e2) => {
+          let r2: Result[StaticBands, string] = Result.Err(e2);
+          r2
+        },
+        Result.Ok(m2) => {
+          let r3: Result[StaticBands, string] = Result.Ok(m2.bands);
           r3
         },
       }

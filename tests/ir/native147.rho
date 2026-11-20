@@ -1,0 +1,10 @@
+// native147.rho — D2-LNX cut 4c's witness (THE ELF STATIC
+// MERGE): the archive's obj_twice answers a load-time prebound
+// call — no loader involvement, the GOT slot filled at BUILD
+// (the miss obj_ext_use falls to the loader lane, never called
+// here). Exit 62 = obj_twice(10) = 2*10 + obj_seed(42).
+// expect: the native FFI lane
+extern "C" "obj_twice" : fn(i32) -> i32;
+fn main() -> i32 {
+  return obj_twice(10);
+}

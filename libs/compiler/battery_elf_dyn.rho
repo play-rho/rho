@@ -795,19 +795,19 @@ test "elf dyn: D2-LNX cut 3b — the lazy-init thunk band + the st_value law + t
       }
     },
   }
-  // THE SILENT-DROP REFUSAL (cut 4b's coverage find): the ELF
-  // exec road dropped --static rows whole — the archive never
-  // merged and the build answered green. The named refusal
-  // seats the hole until cut 4c's merge lands
-  match build_native_os_dl("tests/ir/native144.rho", "arm64", 0, false, none3, vec_of(["/tmp/zz_seat.a"]), none3, "") {
+  // THE EXTERN-ROWS REFUSAL (the silent-drop hole's residual
+  // law, cut 4c): a --static build with no extern rows has no
+  // root to pull — the archive lane refuses by name (the old
+  // silent drop seated)
+  match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none3, vec_of(["tests/objs/obj_armelf.a"]), none3, "") {
     Result.Ok(_) => {
-      printf("the ELF --static road built?!\n");
+      printf("the no-extern --static road built?!\n");
       assert(false);
       return;
     },
     Result.Err(est) => {
-      if !str_contains(est, "silently drop") {
-        printf("the ELF --static refusal: {}\n", est);
+      if !str_contains(est, "needs extern") && !str_contains(est, "no archive symbol is referenced") {
+        printf("the no-extern --static refusal: {}\n", est);
         assert(false);
         return;
       }
@@ -1254,6 +1254,105 @@ test "elf dyn: the debug road refuses by name (the .debug sections ride a later 
     },
     Result.Err(e) => {
       if !str_contains(e, "debug seat rides a later row") {
+        assert(false);
+        return;
+      }
+    },
+  }
+}
+// D2-LNX cut 4c — THE ELF STATIC MERGE: the archive's C fn
+// answers a BUILD-PREBOUND GOT call (no loader row for it —
+// PLTRELSZ 0, the slot filled at build), the text band riding
+// the RX tail page, the data band its own RW page. The E2E's
+// white-box twin (the smoke's leg runs it: exit 62 = obj_twice(10))
+test "elf dyn: D2-LNX cut 4c — the static merge (the prebound slot, the bands, determinism)" {
+  let none4: Vec[string] = Vec.default();
+  let ex = match build_native_os_dl("tests/ir/native147.rho", "arm64", 0, false, none4, vec_of(["tests/objs/obj_armelf.a"]), none4, "") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("the static-merge build: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  {
+    let phnum4: i64 = u16at(ex, 56) as i64;
+    let mut has_data_page = false;
+    let mut rx_end: i64 = 0;
+    let mut p4: i64 = 0;
+    while p4 < phnum4 {
+      let po4 = (64 as i64) + (56 as i64) * p4;
+      if u32at(ex, po4 as usize) == 1 {
+        let fs4 = u64at(ex, (po4 + 32) as usize);
+        let va4 = u64at(ex, (po4 + 16) as usize);
+        if va4 == 73404416 {
+          has_data_page = true;
+        }
+        if va4 == 4194304 {
+          rx_end = fs4 as i64;
+        }
+      }
+      p4 = p4 + 1;
+    }
+    match io.write_file("/tmp/zz_4c_dbg.txt", "data_page=" + format("{}", if has_data_page {
+          1
+        } else {
+          0
+        }) + " rx_end=" + format("{}", rx_end) + "\n") {
+      Result.Ok(_) => {},
+      Result.Err(_) => {},
+    }
+    assert(has_data_page);
+    assert(rx_end > 4096);
+  };
+  {
+    let tags4 = dyn_tags(ex);
+    match io.write_file("/tmp/zz_4c_dbg2.txt", "PLTRELSZ=" + format("{}", tags4.get(2).get_or(0 - 1)) + "\n") {
+      Result.Ok(_) => {},
+      Result.Err(_) => {},
+    }
+    assert(tags4.get(2).get_or(0 - 1) == 0);
+    let pg4 = tags4.get(3).get_or(0 - 1);
+    let go4 = va_off(ex, pg4);
+    let slot4 = u64at(ex, (go4 + 24) as usize);
+    match io.write_file("/tmp/zz_4c_dbg3.txt", "slot=" + format("{}", slot4) + "\n") {
+      Result.Ok(_) => {},
+      Result.Err(_) => {},
+    }
+    assert(slot4 == 4198400);
+  };
+  let ex2 = match build_native_os_dl("tests/ir/native147.rho", "arm64", 0, false, none4, vec_of(["tests/objs/obj_armelf.a"]), none4, "") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(_) => {
+      assert(false);
+      return;
+    },
+  };
+  if len(ex) != len(ex2) {
+    assert(false);
+    return;
+  }
+  {
+    let mut i5: usize = 0;
+    while i5 < len(ex) {
+      assert(ex[i5] == ex2[i5]);
+      i5 = i5 + 1;
+    }
+  };
+  // the archive+dylib MIX refuses (the registered later row)
+  match build_native_os_dl("tests/ir/native147.rho", "arm64", 0, false, vec_of(["/tmp/zz_n142_seat.so"]), vec_of(["tests/objs/obj_armelf.a"]), none4, "") {
+    Result.Ok(_) => {
+      printf("the mix built?!\n");
+      assert(false);
+      return;
+    },
+    Result.Err(emx) => {
+      if !str_contains(emx, "archive+dylib mix") {
+        printf("the mix refusal: {}\n", emx);
         assert(false);
         return;
       }

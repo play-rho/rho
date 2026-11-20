@@ -18,6 +18,7 @@ use dwarf.debug_sections;
 use dwarf.dwarf_present;
 use dwarf.empty_dwarf;
 use macho.ffi_exts_of;
+use macho.StaticBands;
 use std.io;
 // e_machine codes (the two live native targets)
 pub const EM_X86_64: i32 = 62;
@@ -696,7 +697,24 @@ pub fn elf_road(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[Nati
 // D2-LNX cut 3b: the --dylib rows ride the exec road — the
 // consumer's DT_NEEDED names each library's SONAME beside libc
 // (THE SCOPE LAW: the interp is not implicitly in the scope)
+// D2-LNX cut 4c — THE ELF BAND SEAT LAW: the archive's text
+// band seats at the page after the WORST-CASE phdr head (8
+// rows — the driver and the writer compute the ONE formula, so
+// no chicken-and-egg between the merge's run-2 base and the
+// writer's layout; a smaller real phnum only lowers the gap
+// inside the same page, the band's own head unmoved)
+pub fn elf_st_text_base(code_len: i64) -> i64 {
+  let head = (64 as i64) + (56 as i64) * 8 + code_len;
+  return 4194304 + (head + 4095) / 4096 * 4096;
+}
+// the data band's own RW page — one past the dyn page (both
+// pages align: the page-congruence law holds by construction)
+pub const ST_DATA_BASE: u64 = 73404416;
 pub fn elf_road_dy(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], dfns: Vec[DwarfFn], needed_sos: Vec[string]) -> Result[[]u8, string] {
+  let none_st: StaticBands = StaticBands.default();
+  return elf_road_dy_st(machine, code, pool, bsssz, syms, dfns, needed_sos, none_st);
+}
+pub fn elf_road_dy_st(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], dfns: Vec[DwarfFn], needed_sos: Vec[string], st: StaticBands) -> Result[[]u8, string] {
   let exts = ffi_exts_of(syms);
   let ext_names = exts.1;
   if ext_names.len() == 0 {
@@ -705,7 +723,7 @@ pub fn elf_road_dy(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
   if dfns.len() > 0 {
     return Result.Err("elf: the dynamic road's debug seat rides a later row (D2-LNX)");
   }
-  return elf_dynamic(machine, code, pool, bsssz, syms, exts.0, ext_names, needed_sos);
+  return elf_dynamic_st(machine, code, pool, bsssz, syms, exts.0, ext_names, needed_sos, st);
 }
 // THE INTERP/SONAME LAW: alpine's libc IS musl — the loader's own
 // file is libc itself, its SONAME "libc.musl-<isa>.so.1", and the
@@ -756,6 +774,10 @@ fn dyn_interp_of(machine: i32) -> Result[string, string] {
 // stub law's twin). The dynamic road is SECTIONLESS (the loader
 // reads phdrs; the .symtab family is the static road's own)
 pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], ext_offs: Vec[i64], ext_names: Vec[string], needed_sos: Vec[string]) -> Result[[]u8, string] {
+  let none_st2: StaticBands = StaticBands.default();
+  return elf_dynamic_st(machine, code, pool, bsssz, syms, ext_offs, ext_names, needed_sos, none_st2);
+}
+pub fn elf_dynamic_st(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], ext_offs: Vec[i64], ext_names: Vec[string], needed_sos: Vec[string], st: StaticBands) -> Result[[]u8, string] {
   let n_ext: i64 = ext_names.len() as i64;
   let needed = match dyn_needed_of(machine) {
     Result.Err(e) => {
@@ -790,7 +812,11 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
       1
     } else {
       0
-    };
+    } + if st.data.len() > 0 {
+        1
+      } else {
+        0
+      };
   let coff: i64 = 64 + 56 * phnum;
   // the dyn blob — every block 8-aligned (THE GOT-ALIGNMENT LAW):
   // dynsym (24*(1+N)) + dynstr + hash (8 + 4*(1+1+N)) + rela.plt
@@ -944,25 +970,43 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
     } else {
       1026
     };
+    // cut 4c — THE ELF PREBOUND LAW: an archive-answered extern's
+    // GOT slot is FILLED AT BUILD (the final absolute seat — the
+    // static ELF image never slides, no rebase stream) and its
+    // JMPREL row is SKIPPED (the loader never touches what it
+    // does not own; PLTRELSZ counts the kept rows alone)
+    let mut kept_rela: i64 = 0;
     let mut ei: i64 = 0;
     while ei < n_ext {
-      let slot: u64 = got_base + 24 + 8 * (ei as u64);
-      let at: usize = (o_rela + 24 * ei) as usize;
-      let mut bi: usize = 0;
-      while bi < 8 {
-        blob.set(at + bi, (slot >> 8 * (bi as u64) & 255) as u8);
-        bi = bi + 1;
-      }
-      let info: u64 = 1 + ei as u64 << 32 | rtype;
-      bi = 0;
-      while bi < 8 {
-        blob.set(at + 8 as usize + bi, (info >> bi as u64 * 8 & 255) as u8);
-        bi = bi + 1;
-      }
-      bi = 0;
-      while bi < 8 {
-        blob.set(at + 16 as usize + bi, 0);
-        bi = bi + 1;
+      let enm = ext_names.get(ei as usize).get();
+      if st.seats.has(enm) {
+        let seat: u64 = st.seats.get(enm).get() as u64;
+        let sat: usize = (o_got + 24 + 8 * ei as i64) as usize;
+        let mut bi0: usize = 0;
+        while bi0 < 8 {
+          blob.set(sat + bi0, (seat >> 8 * (bi0 as u64) & 255) as u8);
+          bi0 = bi0 + 1;
+        }
+      } else {
+        let slot: u64 = got_base + 24 + 8 * (ei as u64);
+        let at: usize = (o_rela + 24 * kept_rela) as usize;
+        let mut bi: usize = 0;
+        while bi < 8 {
+          blob.set(at + bi, (slot >> 8 * (bi as u64) & 255) as u8);
+          bi = bi + 1;
+        }
+        let info: u64 = 1 + ei as u64 << 32 | rtype;
+        bi = 0;
+        while bi < 8 {
+          blob.set(at + 8 as usize + bi, (info >> bi as u64 * 8 & 255) as u8);
+          bi = bi + 1;
+        }
+        bi = 0;
+        while bi < 8 {
+          blob.set(at + 16 as usize + bi, 0);
+          bi = bi + 1;
+        }
+        kept_rela = kept_rela + 1;
       }
       ei = ei + 1;
     }
@@ -999,7 +1043,22 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
     w64(mut d, 24);
     w32(mut d, 2);
     w32(mut d, 0);
-    w64(mut d, 24 * (n_ext as u64));
+    {
+      // THE PREBOUND LAW's count: the archive-answered externs
+      // leave the loader's table (the skipped rows' bytes stay
+      // zero — PLTRELSZ names the kept span)
+      let mut kc: i64 = 0;
+      {
+        let mut ki: i64 = 0;
+        while ki < n_ext {
+          if !st.seats.has(ext_names.get(ki as usize).get()) {
+            kc = kc + 1;
+          }
+          ki = ki + 1;
+        }
+      };
+      w64(mut d, 24 * (kc as u64));
+    };
     w32(mut d, 20);
     w32(mut d, 0);
     w64(mut d, 7);
@@ -1023,7 +1082,30 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
   };
   // the file: RX bytes (ehdr + phdrs + code + interp), pad to the
   // page congruence, the dyn blob, then the static family's pool
-  let rx_filesz: i64 = coff + len(code) as i64 + len(interp) as i64 + 1;
+  // cut 4c: the RX filesz covers the TEXT BAND whole (the band
+  // seats at its own page — THE ELF BAND SEAT LAW — the gap
+  // between the interp string and the band zero-fills inside
+  // the one segment)
+  let st_has: bool = st.text.len() > 0;
+  let band_at: i64 = if st_has {
+    elf_st_text_base(len(code) as i64) - ELF_BASE as i64
+  } else {
+    0
+  };
+  let st_rx_end: i64 = if st_has {
+    band_at + st.text.len() as i64
+  } else {
+    0
+  };
+  let rx_filesz: i64 = if st_has {
+    if st_rx_end > coff + len(code) as i64 + len(interp) as i64 + 1 {
+      st_rx_end
+    } else {
+      coff + len(code) as i64 + len(interp) as i64 + 1
+    }
+  } else {
+    coff + len(code) as i64 + len(interp) as i64 + 1
+  };
   let dyn_off: i64 = (rx_filesz + 4095) / 4096 * 4096;
   let pool_off2: i64 = if has_pool {
     (dyn_off + blob_len + 4095) / 4096 * 4096
@@ -1097,6 +1179,18 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
   w64(mut w, blob_len as u64);
   w64(mut w, blob_len as u64);
   w64(mut w, 4096);
+  // cut 4c: the DATA BAND's own RW page (one past the dyn page —
+  // ST_DATA_BASE; both pages align, the congruence law holds)
+  if st.data.len() > 0 {
+    w32(mut w, 1);
+    w32(mut w, 6);
+    w64(mut w, dyn_off as u64 + 4096);
+    w64(mut w, ST_DATA_BASE);
+    w64(mut w, ST_DATA_BASE);
+    w64(mut w, st.data.len() as u64);
+    w64(mut w, st.data.len() as u64);
+    w64(mut w, 4096);
+  }
   // the static family's own rows ride after (pool, then bss)
   if has_pool {
     w32(mut w, 1);
@@ -1152,6 +1246,37 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
     }
   }
   let mut out = w.b;
+  // cut 4c: the band bytes — the text band at ITS OWN SEAT (the
+  // RX tail page; out grows to the band's end), the data band at
+  // the dyn page's next-page file offset
+  if st_has {
+    while out.len() as i64 < st_rx_end {
+      out.push(0);
+    }
+    {
+      let mut ti: usize = 0;
+      while ti < st.text.len() {
+        out.set(band_at as usize + ti, st.text.get(ti).get());
+        ti = ti + 1;
+      }
+    };
+  }
+  if st.data.len() > 0 {
+    // THE PAGE-CONGRUENCE LAW: p_offset = p_vaddr mod 4096 — the
+    // data page's vaddr is page-aligned, so the band's file seat
+    // pads to the page first (the flight's SIGBUS: the phdr named
+    // dyn_off+4096 while the bytes rode the unaligned tail)
+    while out.len() as i64 % 4096 != 0 {
+      out.push(0);
+    }
+    {
+      let mut di: usize = 0;
+      while di < st.data.len() {
+        out.push(st.data.get(di).get());
+        di = di + 1;
+      }
+    };
+  }
   // THE STUB PATCHES — the writer owns both final addresses. The
   // stub offsets ride the syms' ffi rows (final-image coordinates
   // — the driver shifted them past the entry stub); the GOT slot i
