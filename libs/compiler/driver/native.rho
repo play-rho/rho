@@ -100,6 +100,8 @@ use backends.native.macho_static_syms_d;
 // dynamic family (PT_INTERP + PT_DYNAMIC + the RW dyn PT_LOAD);
 // the plain road is the historical static bytes whole
 use backends.native.elf_road;
+use backends.native.elf_road_dy;
+use backends.native.so_sonames_of;
 use backends.native.entry_stub_arm64_mac;
 use backends.native.entry_stub_arm64_mac_env_t;
 use backends.native.WalkerSlot;
@@ -182,6 +184,34 @@ pub fn build_native_dylib_mac(path: string, dylibs: Vec[string], exports: Vec[st
 pub fn build_native_os_dd(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[string]) -> Result[[]u8, string] {
   let no_exp: Vec[string] = Vec.default();
   return build_native_os_dl(path, arch, mac, dbg, dylibs, statics, no_exp, "");
+}
+// D2-LNX cut 3b: the --dylib rows' ELF resolution (the soname
+// list the exec's DT_NEEDED carries); the wants read the syms'
+// own ffi_stub channel
+fn elf_needed_sos(dylibs: Vec[string], syms: Vec[NativeSym]) -> Result[Vec[string], string] {
+  let mut wants: Vec[string] = Vec.default();
+  {
+    let mut si: usize = 0;
+    while si < syms.len() {
+      let nm = syms.get(si).get().name;
+      if len(nm) > 9 {
+        let pre = "ffi_stub_";
+        let mut ok = true;
+        let mut pi: usize = 0;
+        while pi < len(pre) {
+          if nm[pi] != pre[pi] {
+            ok = false;
+          }
+          pi = pi + 1;
+        }
+        if ok {
+          wants.push(nm[9..len(nm) as usize]);
+        }
+      }
+      si = si + 1;
+    }
+  };
+  return so_sonames_of(dylibs, wants);
 }
 pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[string], dylib_exports: Vec[string], install_name: string) -> Result[[]u8, string] {
   // D2c cut 1's boundary keeps its OS refusal AT THE DOOR (the
@@ -1438,7 +1468,21 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                         } else {
                           0
                         };
-                        let wres = elf_road(EM_X86_64, stub, pool, bsssz, syms, dfns);
+                        // D2-LNX cut 3b: the --dylib rows ride the
+                        // exec road (the DT_NEEDED sonames)
+                        let wres = if dylibs.len() > 0 {
+                          match elf_needed_sos(dylibs, syms) {
+                            Result.Err(en) => {
+                              let r: Result[[]u8, string] = Result.Err(en);
+                              r
+                            },
+                            Result.Ok(sos) => {
+                              elf_road_dy(EM_X86_64, stub, pool, bsssz, syms, dfns, sos)
+                            },
+                          }
+                        } else {
+                          elf_road(EM_X86_64, stub, pool, bsssz, syms, dfns)
+                        };
                         match wres {
                           Result.Err(e) => {
                             return Result.Err("elf: " + e);
@@ -1916,7 +1960,19 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                         } else {
                           0
                         };
-                        let wres3 = elf_road(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3);
+                        let wres3 = if dylibs.len() > 0 {
+                          match elf_needed_sos(dylibs, syms3) {
+                            Result.Err(en3) => {
+                              let r3: Result[[]u8, string] = Result.Err(en3);
+                              r3
+                            },
+                            Result.Ok(sos3) => {
+                              elf_road_dy(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3, sos3)
+                            },
+                          }
+                        } else {
+                          elf_road(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3)
+                        };
                         match wres3 {
                           Result.Err(e) => {
                             return Result.Err("elf: " + e);

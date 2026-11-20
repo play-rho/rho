@@ -257,7 +257,14 @@ fn main() -> i32 {
         // g/w/export ride the wasm lane only and are ignored here
         if target == "native-amd64" || target == "native-arm64" {
           let arch = target[7..len(target) as usize];
-          match driver.build_native_os_d(live[0], arch, 0, dbg) {
+          // D2-LNX cut 3b: the --dylib rows ride the exec road
+          // (the DT_NEEDED sonames, load-time binding)
+          let built2 = if dylibs.len() > 0 {
+            driver.build_native_os_dl(live[0], arch, 0, dbg, dylibs, Vec.default(), Vec.default(), "")
+          } else {
+            driver.build_native_os_d(live[0], arch, 0, dbg)
+          };
+          match built2 {
             Result.Err(e) => {
               eprintf("{}: {}\n", live[0], e);
               return 1;

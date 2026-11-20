@@ -18,6 +18,7 @@ use dwarf.debug_sections;
 use dwarf.dwarf_present;
 use dwarf.empty_dwarf;
 use macho.ffi_exts_of;
+use std.io;
 // e_machine codes (the two live native targets)
 pub const EM_X86_64: i32 = 62;
 pub const EM_AARCH64: i32 = 183;
@@ -689,6 +690,13 @@ pub const DYN_BASE: u64 = 73400320;
 // name on the dynamic road (its .debug sections ride a later row
 // of the linux box)
 pub fn elf_road(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], dfns: Vec[DwarfFn]) -> Result[[]u8, string] {
+  let none: Vec[string] = Vec.default();
+  return elf_road_dy(machine, code, pool, bsssz, syms, dfns, none);
+}
+// D2-LNX cut 3b: the --dylib rows ride the exec road — the
+// consumer's DT_NEEDED names each library's SONAME beside libc
+// (THE SCOPE LAW: the interp is not implicitly in the scope)
+pub fn elf_road_dy(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], dfns: Vec[DwarfFn], needed_sos: Vec[string]) -> Result[[]u8, string] {
   let exts = ffi_exts_of(syms);
   let ext_names = exts.1;
   if ext_names.len() == 0 {
@@ -697,7 +705,7 @@ pub fn elf_road(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[Nati
   if dfns.len() > 0 {
     return Result.Err("elf: the dynamic road's debug seat rides a later row (D2-LNX)");
   }
-  return elf_dynamic(machine, code, pool, bsssz, syms, exts.0, ext_names);
+  return elf_dynamic(machine, code, pool, bsssz, syms, exts.0, ext_names, needed_sos);
 }
 // THE INTERP/SONAME LAW: alpine's libc IS musl — the loader's own
 // file is libc itself, its SONAME "libc.musl-<isa>.so.1", and the
@@ -747,7 +755,7 @@ fn dyn_interp_of(machine: i32) -> Result[string, string] {
 // slots — the writer alone owns both final addresses (the macho
 // stub law's twin). The dynamic road is SECTIONLESS (the loader
 // reads phdrs; the .symtab family is the static road's own)
-pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], ext_offs: Vec[i64], ext_names: Vec[string]) -> Result[[]u8, string] {
+pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], ext_offs: Vec[i64], ext_names: Vec[string], needed_sos: Vec[string]) -> Result[[]u8, string] {
   let n_ext: i64 = ext_names.len() as i64;
   let needed = match dyn_needed_of(machine) {
     Result.Err(e) => {
@@ -812,6 +820,17 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
     dynstr.b.push(needed[ci]);
   }
   dynstr.b.push(0);
+  // cut 3b: each --dylib row's SONAME joins the string table
+  let mut so_xs: Vec[u32] = Vec.default();
+  {
+    for so_nm in needed_sos.items() {
+      so_xs.push(dynstr.b.len() as u32);
+      for ci in 0..len(so_nm) {
+        dynstr.b.push(so_nm[ci]);
+      }
+      dynstr.b.push(0);
+    }
+  };
   // one UNDEF GLOBAL FUNC row per extern (the loader resolves
   // against libc's own table; the exe EXPORTS nothing here)
   {
@@ -867,9 +886,11 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
     off = off + 1;
   }
   let o_dyn: i64 = off;
-  // 13 tag rows ride (NEEDED/HASH/STRTAB/SYMTAB/STRSZ/SYMENT/
-  // PLTRELSZ/PLTREL/JMPREL/PLTGOT/BIND_NOW/NULL + one pad)
-  off = off + 13 * 16;
+  // the tag rows: NEEDED(libc) + one NEEDED per --dylib row +
+  // HASH/STRTAB/SYMTAB/STRSZ/SYMENT/PLTRELSZ/PLTREL/JMPREL/
+  // PLTGOT/BIND_NOW/NULL + one pad
+  let ndyn: i64 = 13 + needed_sos.len() as i64;
+  off = off + ndyn * 16;
   let blob_len: i64 = off;
   let mut blob: Vec[u8] = Vec.default();
   {
@@ -952,6 +973,15 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
     w32(mut d, 1);
     w32(mut d, 0);
     w64(mut d, need_x as u64);
+    {
+      let mut si2: usize = 0;
+      while si2 < so_xs.len() {
+        w32(mut d, 1);
+        w32(mut d, 0);
+        w64(mut d, so_xs.get(si2).get() as u64);
+        si2 = si2 + 1;
+      }
+    };
     w32(mut d, 4);
     w32(mut d, 0);
     w64(mut d, DYN_BASE + o_hash as u64);
@@ -1055,8 +1085,8 @@ pub fn elf_dynamic(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[N
   w64(mut w, (dyn_off + o_dyn) as u64);
   w64(mut w, DYN_BASE + o_dyn as u64);
   w64(mut w, DYN_BASE + o_dyn as u64);
-  w64(mut w, 13 * 16);
-  w64(mut w, 13 * 16);
+  w64(mut w, ndyn as u64 * 16);
+  w64(mut w, ndyn as u64 * 16);
   w64(mut w, 8);
   // PT_LOAD RW: the dyn blob whole (THE DYN-PT_LOAD LAW)
   w32(mut w, 1);
@@ -1339,8 +1369,16 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
   while off % 8 != 0 {
     off = off + 1;
   }
+  // THE INIT-ARRAY LAW (the gcc oracle's answer): musl runs
+  // constructors from DT_INIT_ARRAY alone — the slot's file
+  // bytes stay 0 and ONE R_AARCH64_RELATIVE reloc (1027) seats
+  // base+the initializer at load, before any constructor runs
+  let o_iarr: i64 = off;
+  off = off + 8;
+  let o_rela2: i64 = off;
+  off = off + 24;
   let o_dyn: i64 = off;
-  off = off + 9 * 16;
+  off = off + 13 * 16;
   let blob_len: i64 = off;
   let mut blob: Vec[u8] = Vec.default();
   {
@@ -1366,9 +1404,34 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
       blob.set((o_hash + bi as i64) as usize, htab.b.get(bi).get());
       bi = bi + 1;
     }
+    // the RELATIVE row: r_offset = the slot, r_info = 1027,
+    // r_addend = the initializer's link-time vaddr
+    {
+      let at3: usize = o_rela2 as usize;
+      let ro_ff: u64 = (rw_off + o_iarr) as u64;
+      let mut bi2: usize = 0;
+      while bi2 < 8 {
+        blob.set(at3 + bi2, (ro_ff >> 8 * (bi2 as u64) & 255) as u8);
+        bi2 = bi2 + 1;
+      }
+      bi2 = 0;
+      while bi2 < 8 {
+        blob.set(at3 + 8 + bi2, 0);
+        bi2 = bi2 + 1;
+      }
+      blob.set(at3 + 8, 3);
+      blob.set(at3 + 9, 4);
+      let add2: u64 = coff as u64;
+      bi2 = 0;
+      while bi2 < 8 {
+        blob.set(at3 + 16 + bi2, (add2 >> 8 * (bi2 as u64) & 255) as u8);
+        bi2 = bi2 + 1;
+      }
+    }
   };
-  // .dynamic: SONAME, HASH, STRTAB, SYMTAB, STRSZ, SYMENT, INIT
-  // (the initializer head at code[0]'s vaddr), NULL + pad
+  // .dynamic: SONAME, HASH, STRTAB, SYMTAB, STRSZ, SYMENT, the
+  // INIT_ARRAY family (the initializer head at code[0]) + the
+  // RELA family (the one RELATIVE row), NULL + pad
   {
     let mut d = W { b: Vec.default() };
     w32(mut d, 14);
@@ -1389,9 +1452,21 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
     w32(mut d, 11);
     w32(mut d, 0);
     w64(mut d, 24);
-    w32(mut d, 12);
+    w32(mut d, 25);
     w32(mut d, 0);
-    w64(mut d, coff as u64);
+    w64(mut d, (rw_off + o_iarr) as u64);
+    w32(mut d, 27);
+    w32(mut d, 0);
+    w64(mut d, 8);
+    w32(mut d, 7);
+    w32(mut d, 0);
+    w64(mut d, (rw_off + o_rela2) as u64);
+    w32(mut d, 8);
+    w32(mut d, 0);
+    w64(mut d, 24);
+    w32(mut d, 9);
+    w32(mut d, 0);
+    w64(mut d, 24);
     w32(mut d, 0);
     w32(mut d, 0);
     w64(mut d, 0);
@@ -1543,3 +1618,138 @@ fn elf64_hash(name: string) -> i64 {
   return h & 4294967295;
 }
 // scratch probe wrapper (deleted with the cut's close)
+// D2-LNX cut 3b: the --dylib rows' ELF resolution — read each
+// .so's DT_SONAME (the loader's own dedup name) and verify every
+// want the fns' ffi stubs name is an export of SOME row (the
+// mac road's dylib_row refusals, the loader's own errors moved
+// to build time). Refuses by name: not an ELF, no PT_DYNAMIC,
+// no soname, a want no library exports
+fn so_dyn_of(b: []u8) -> i64 {
+  let phnum = (b[56] as i64 | b[57] as i64 << 8) as i64;
+  let mut pi: usize = 0;
+  while pi < phnum as usize {
+    let at: usize = 64 + 56 * pi;
+    if (b[at] as i64 | b[at + 1] as i64 << 8 | b[at + 2] as i64 << 16 | b[at + 3] as i64 << 24) == 2 {
+      return (b[at + 8] as i64 | b[at + 9] as i64 << 8 | b[at + 10] as i64 << 16 | b[at + 11] as i64 << 24 | b[at + 12] as i64 << 32) as i64;
+    }
+    pi = pi + 1;
+  }
+  return 0 - 1;
+}
+fn so_tag(b: []u8, dyn_at: i64, want: i64) -> i64 {
+  let mut ti: i64 = 0;
+  while ti < 64 {
+    let at = dyn_at + 16 * ti;
+    let tag = b[at as usize] as i64 | b[at as usize + 1] as i64 << 8 | b[at as usize + 2] as i64 << 16 | b[at as usize + 3] as i64 << 24;
+    if tag == 0 {
+      return 0 - 1;
+    }
+    if tag == want {
+      return (b[at as usize + 8] as i64 | b[at as usize + 9] as i64 << 8 | b[at as usize + 10] as i64 << 16 | b[at as usize + 11] as i64 << 24 | b[at as usize + 12] as i64 << 32 | b[at as usize + 13] as i64 << 40 | b[at as usize + 14] as i64 << 48 | b[at as usize + 15] as i64 << 56) as i64;
+    }
+    ti = ti + 1;
+  }
+  return 0 - 1;
+}
+// the NUL-terminated name at a byte offset of the file's own
+// string form (rho strings are byte strings — the soname and the
+// dynsym names slice straight out)
+fn so_name_at(src: string, at: i64) -> string {
+  let mut e = at;
+  while src[e as usize] != 0 {
+    e = e + 1;
+  }
+  return src[at as usize..e as usize];
+}
+pub fn so_sonames_of(paths: Vec[string], wants: Vec[string]) -> Result[Vec[string], string] {
+  let mut sonames: Vec[string] = Vec.default();
+  let mut srcs: Vec[string] = Vec.default();
+  {
+    let mut pi: usize = 0;
+    while pi < paths.len() {
+      match io.read_file(paths.get(pi).get()) {
+        Result.Err(e) => {
+          return Result.Err("cannot read " + paths.get(pi).get() + ": " + e);
+        },
+        Result.Ok(src) => {
+          if len(src) < 64 {
+            return Result.Err(paths.get(pi).get() + " is not an ELF image (too small)");
+          }
+          if src[0] != 127 || src[1] != 69 || src[2] != 76 || src[3] != 70 {
+            return Result.Err(paths.get(pi).get() + " is not an ELF image");
+          }
+          srcs.push(src);
+        },
+      }
+      pi = pi + 1;
+    }
+  };
+  {
+    let mut ii: usize = 0;
+    while ii < srcs.len() {
+      let src = srcs.get(ii).get();
+      let mut b = make([]u8, len(src));
+      {
+        let mut ci: usize = 0;
+        while ci < len(src) {
+          b[ci] = src[ci];
+          ci = ci + 1;
+        }
+      };
+      let dyn_at = so_dyn_of(b);
+      if dyn_at < 0 {
+        return Result.Err(paths.get(ii).get() + " has no PT_DYNAMIC (not a shared object)");
+      }
+      let soname_off = so_tag(b, dyn_at, 14);
+      let strtab = so_tag(b, dyn_at, 5);
+      if soname_off < 0 || strtab < 0 {
+        return Result.Err(paths.get(ii).get() + " carries no SONAME table");
+      }
+      sonames.push(so_name_at(src, strtab + soname_off));
+      ii = ii + 1;
+    }
+  };
+  // every want must be SOME row's export (the dynsym walk, index
+  // 1..nchain through DT_HASH's own count)
+  {
+    let mut wi: usize = 0;
+    while wi < wants.len() {
+      let want = wants.get(wi).get();
+      let mut hit = false;
+      let mut ii2: usize = 0;
+      while ii2 < srcs.len() && !hit {
+        let src = srcs.get(ii2).get();
+        let mut b = make([]u8, len(src));
+        {
+          let mut ci2: usize = 0;
+          while ci2 < len(src) {
+            b[ci2] = src[ci2];
+            ci2 = ci2 + 1;
+          }
+        };
+        let dyn_at2 = so_dyn_of(b);
+        let strtab2 = so_tag(b, dyn_at2, 5);
+        let symtab = so_tag(b, dyn_at2, 6);
+        let hash = so_tag(b, dyn_at2, 4);
+        if strtab2 < 0 || symtab < 0 || hash < 0 {
+          return Result.Err(paths.get(ii2).get() + " carries no export table");
+        }
+        let nchain = b[hash as usize] as i64 | b[hash as usize + 1] as i64 << 8 | b[hash as usize + 2] as i64 << 16 | b[hash as usize + 3] as i64 << 24;
+        let mut si: i64 = 1;
+        while si < nchain && !hit {
+          let nmo = b[(symtab + 24 * si) as usize] as i64 | b[(symtab + 24 * si) as usize + 1] as i64 << 8 | b[(symtab + 24 * si) as usize + 2] as i64 << 16 | b[(symtab + 24 * si) as usize + 3] as i64 << 24;
+          if so_name_at(src, strtab2 + nmo) == want {
+            hit = true;
+          }
+          si = si + 1;
+        }
+        ii2 = ii2 + 1;
+      }
+      if !hit {
+        return Result.Err("no --dylib row exports '" + want + "' (the loader would refuse it at load — refused here by name)");
+      }
+      wi = wi + 1;
+    }
+  };
+  return Result.Ok(sonames);
+}

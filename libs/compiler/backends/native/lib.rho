@@ -1851,6 +1851,8 @@ pub use elf.elf_static_syms_d;
 pub use elf.elf_road;
 pub use elf.elf_dynamic;
 pub use elf.elf_so_w;
+pub use elf.so_sonames_of;
+pub use elf.elf_road_dy;
 pub use elf.DYN_BASE;
 pub use elf.POOL_BASE;
 pub use elf.POOL_CAP;

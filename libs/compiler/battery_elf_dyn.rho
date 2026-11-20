@@ -18,6 +18,7 @@ use battery_stmt.str_contains;
 use backends.native.NativeSym;
 use backends.native.DwarfFn;
 use backends.native.elf_road;
+use backends.native.so_sonames_of;
 use backends.native.EM_X86_64;
 // little-endian readers over the built image
 fn u16at(b: []u8, off: usize) -> i64 {
@@ -474,8 +475,16 @@ test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_IN
     assert(false);
     return;
   }
-  if !tags.has(12) {
-    printf("no DT_INIT\n");
+  // THE INIT-ARRAY LAW (the gcc oracle's answer): the
+  // constructor channel rides DT_INIT_ARRAY + one RELATIVE
+  // reloc (DT_RELA/RELASZ/RELAENT), never DT_INIT alone
+  if !tags.has(25) || !tags.has(27) {
+    printf("no DT_INIT_ARRAY family\n");
+    assert(false);
+    return;
+  }
+  if !tags.has(7) || !tags.has(8) || !tags.has(9) {
+    printf("no RELA family\n");
     assert(false);
     return;
   }
@@ -587,6 +596,39 @@ test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_IN
 // the empty export set is the CLI's own usage row (the mac
 // road's own shape — the driver's door stays open for the exec
 // road); pinned at the smoke's leg
+test "elf dyn: D2-LNX cut 3b — the --dylib rows' reader refuses by name (a non-ELF row, an unreadable path)" {
+  // the resolution's own refusals: a .rho source is not an ELF
+  // image; a missing path cannot be read (the want-coverage
+  // refusal rides the live-binding row, cut 3b's open tail)
+  let mut paths_r: Vec[string] = Vec.default();
+  paths_r.push("tests/ir/native142.rho");
+  match so_sonames_of(paths_r, vec_of(["rho_add"])) {
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+    Result.Err(er) => {
+      if !str_contains(er, "is not an ELF image") {
+        assert(false);
+        return;
+      }
+    },
+  }
+  let mut paths_m: Vec[string] = Vec.default();
+  paths_m.push("build/definitely-missing.so");
+  match so_sonames_of(paths_m, vec_of(["rho_add"])) {
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+    Result.Err(er2) => {
+      if !str_contains(er2, "cannot read") {
+        assert(false);
+        return;
+      }
+    },
+  }
+}
 test "elf dyn: the debug road refuses by name (the .debug sections ride a later row)" {
   // white-box at the router's own door: an ffi-carrying syms list
   // plus ONE DwarfFn row refuses by name (the whole-build route

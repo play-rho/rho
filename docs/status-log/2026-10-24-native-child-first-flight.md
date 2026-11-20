@@ -49,6 +49,27 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 174, fourth wind (2026-11-20): D2-LNX cut 3b — the --dylib resolution lands; the load-time tail mapped, honestly open
+
+The green half: the --dylib channel threads the exec road whole
+(the soname reader + the want verification + the DT_NEEDED rows +
+the CLI route; battery 6/6). The open tail's map, pinned by the
+flight: THE INIT-ARRAY LAW (the gcc oracle — musl runs
+constructors from DT_INIT_ARRAY + a RELATIVE reloc, DT_INIT alone
+never fires; the .so emits the family whole now and the DLOPEN
+consumer runs it green), but the LOAD-TIME consumer still never
+calls the initializer (the cell reads 0 at entry — the residual
+probe: what musl's do_init actually keys on); THE LD-FORMAT LAW
+(a sectionless .so links under no host ld — the section table
+rides the header row); THE MINCORE LAW + the arm64 SYSCALL
+REGISTER LAW (linux rides x8 not the mac x16 — the first window
+establish never fired; the dlopen E2E could not see it because
+no export was ever called there — the E2E lesson: a seat is
+proven when its OUTPUT crosses, not when its address resolves).
+native144 rides the tree as the open row's witness.
+
+---
+
 ### Session 174, third wind (2026-11-20): D2-LNX cut 3 — THE .so ARTIFACT (arm64-linux); the smoke's objdump-layout catch
 
 The .so landed probe-first again: the hand-built artifact under

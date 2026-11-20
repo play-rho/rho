@@ -1,0 +1,24 @@
+// native144.rho — D2-LNX CUT 3b's witness (the LOAD-TIME binding):
+// the exec's DT_NEEDED names the rho-built .so's SONAME beside
+// libc (THE SCOPE LAW), and musl resolves the extern "C" imports
+// against the library's export hash BEFORE entry — the calls ride
+// the same PLT/JUMP_SLOT machinery as cut 1, no dlopen in sight.
+// Built with --dylib=<the n142 artifact>; run with the .so on
+// LD_LIBRARY_PATH.
+// expect: the native FFI lane
+extern "C" "rho_add" : fn(i32, i32) -> i32;
+extern "C" "rho_scale" : fn(i32) -> i32;
+fn main() -> i32 {
+  let s = rho_add(2, 3);
+  if s != 5 {
+    printf("add wrong {}\n", s);
+    return 1;
+  }
+  let t = rho_scale(6);
+  if t != 42 {
+    printf("scale wrong {}\n", t);
+    return 2;
+  }
+  printf("bind ok\n");
+  return 0;
+}
