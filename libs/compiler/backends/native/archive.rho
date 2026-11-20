@@ -15,6 +15,7 @@
 // dependency, the house law).
 use std.collections.Vec;
 use std.io;
+use std.collections.Map;
 // ---- the ar container ----
 pub struct ArMember {
   // the RESOLVED name: `#1/<len>` long names decode to the
@@ -630,4 +631,170 @@ fn elf_bounded_name(d: string, at: i64, end: i64) -> string {
     e = e + 1;
   }
   return d[at as usize..e as usize];
+}
+// D2-LNX cut 4b — THE ELF-TO-MACH NORMALIZATION: one engine,
+// two object formats. elf_obj_read_macho maps the ELF64 ET_REL
+// parse onto the MachObj shape the static lane's engine already
+// consumes (select_and_place / plan_got / build_bands — D2b
+// cuts 6-8's own laws, untouched): the sections keep their
+// IMAGE content alone (.text -> __TEXT, .rodata -> __DATA_CONST,
+// .data -> __DATA; the metadata sections drop whole — the __LD
+// drop law's cousins), the alignment converts bytes to the
+// exponent (the engine's own law), the symbols re-encode as
+// nlist rows (N_EXT for STB_GLOBAL, N_SECT for defined, the
+// ordinals re-based over the KEPT sections), and the reloc
+// types TRANSLATE to the mach families (275 PAGE21 -> 3,
+// 277 PAGEOFF12 -> 4, 282/283 the CALL26s -> 2, 257 ABS64 -> 0
+// UNSIGNED — the engine's application law rides its own cut).
+// x86_64 refuses by name (the static lane seats arm64 — the mac
+// lane's own law; the amd64 engine joins at a later row)
+pub fn elf_obj_read_macho(d: string) -> Result[MachoObj, string] {
+  let raw = match elf_obj_read(d) {
+    Result.Err(e) => {
+      let r: Result[MachoObj, string] = Result.Err(e);
+      r
+    },
+    Result.Ok(o) => {
+      if o.machine != 183 {
+        let r2: Result[MachoObj, string] = Result.Err("object: e_machine " + format("{}", o.machine) + " (the static lane seats arm64 — the amd64 engine is a later row)");
+        r2
+      } else {
+        // the KEPT sections + the ordinal map (ELF shndx -> the
+        // 1-based ordinal over the kept list; 0/SHN_UNDEF and the
+        // special indexes never claim a seat)
+        let mut kept: Vec[ObjSection] = Vec.default();
+        let mut ord_map: Map[i64, i64] = Map.default();
+        {
+          let mut si: usize = 0;
+          while si < o.sections.len() {
+            let sc = o.sections.get(si).get();
+            let nm = sc.sect;
+            let mut seg = "";
+            if nm == ".text" {
+              seg = "__TEXT";
+            } else {
+              if nm == ".data" {
+                seg = "__DATA";
+              } else {
+                if nm == ".rodata" {
+                  seg = "__DATA_CONST";
+                }
+              }
+            }
+            if len(seg) > 0 {
+              // the align: bytes -> the exponent (1/2/4/8/16 —
+              // the engine's band law seats the same set)
+              let al: i64 = if sc.align == 1 {
+                0
+              } else {
+                if sc.align == 2 {
+                  1
+                } else {
+                  if sc.align == 4 {
+                    2
+                  } else {
+                    if sc.align == 8 {
+                      3
+                    } else {
+                      if sc.align == 16 {
+                        4
+                      } else {
+                        0 - 1
+                      }
+                    }
+                  }
+                }
+              };
+              if al < 0 {
+                let r3: Result[MachoObj, string] = Result.Err("object: section " + nm + " carries alignment " + format("{}", sc.align) + " (the band seats 1/2/4/8/16)");
+                return r3;
+              }
+              kept.push(ObjSection { sect: nm, seg, addr: 0, off: sc.off, size: sc.size, align: al, reloff: sc.reloff, nreloc: sc.nreloc, flags: sc.flags });
+              ord_map.put(si as i64, kept.len() as i64);
+            }
+            si = si + 1;
+          }
+        };
+        // the symbols: nlist-encoded over the kept ordinals
+        let mut syms: Vec[ObjSym] = Vec.default();
+        {
+          let mut yi: usize = 0;
+          while yi < o.syms.len() {
+            let y = o.syms.get(yi).get();
+            let bind = y.ntype >> 4;
+            let defined = y.sect > 0 && y.sect < 65280;
+            if defined {
+              match ord_map.get(y.sect) {
+                Option.Some(ord) => {
+                  let mut nt: i64 = 14;
+                  if bind == 1 {
+                    nt = nt | 1;
+                  }
+                  syms.push(ObjSym { name: y.name, ntype: nt, sect: ord, ndesc: 0, value: y.value });
+                },
+                Option.None => {},
+              }
+            } else {
+              if bind == 1 && len(y.name) > 0 {
+                syms.push(ObjSym { name: y.name, ntype: 1, sect: 0, ndesc: 0, value: 0 });
+              }
+            }
+            yi = yi + 1;
+          }
+        };
+        // the relocs: kept-parallel, the types translated to the
+        // mach families
+        let mut relocs: Vec[Vec[ObjReloc]] = Vec.default();
+        {
+          let mut ki: usize = 0;
+          while ki < kept.len() {
+            relocs.push(Vec.default());
+            ki = ki + 1;
+          }
+          {
+            let mut si2: usize = 0;
+            while si2 < o.sections.len() {
+              match ord_map.get(si2 as i64) {
+                Option.Some(kord) => {
+                  let rows = o.relocs.get(si2).get();
+                  let mut ri: usize = 0;
+                  while ri < rows.len() {
+                    let r = rows.get(ri).get();
+                    let mt: i64 = if r.rtype == 275 {
+                      3
+                    } else {
+                      if r.rtype == 277 {
+                        4
+                      } else {
+                        if r.rtype == 282 || r.rtype == 283 {
+                          2
+                        } else {
+                          if r.rtype == 257 {
+                            0
+                          } else {
+                            0 - 1
+                          }
+                        }
+                      }
+                    };
+                    if mt < 0 {
+                      let r4: Result[MachoObj, string] = Result.Err("object: reloc type " + format("{}", r.rtype) + " leaves the arm64 engine families (the table joins at a later row)");
+                      return r4;
+                    }
+                    relocs.get((kord - 1) as usize).get().push(ObjReloc { off: r.off, symnum: r.symnum, pcrel: r.pcrel, length: r.length, ext: r.ext, rtype: mt });
+                    ri = ri + 1;
+                  }
+                },
+                Option.None => {},
+              }
+              si2 = si2 + 1;
+            }
+          }
+        };
+        let r5: Result[MachoObj, string] = Result.Ok(MachoObj { cputype: 16777228, sections: kept, syms, relocs });
+        r5
+      }
+    },
+  };
+  return raw;
 }

@@ -61,6 +61,7 @@ pub use archive.Archive;
 pub use archive.ArMember;
 pub use archive.ElfObj;
 pub use archive.elf_obj_read;
+pub use archive.elf_obj_read_macho;
 pub use archive.SymdefRow;
 pub use archive.ObjSection;
 pub use archive.ObjSym;

@@ -22,6 +22,7 @@ use archive.Archive;
 use archive.ArMember;
 use archive.SymdefRow;
 use archive.MachoObj;
+use archive.elf_obj_read_macho;
 use archive.ObjSection;
 use archive.macho_obj_read;
 use reloc.LinkSym;
@@ -149,7 +150,15 @@ pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Ve
       },
     };
     let m = ar.members.get(m_idx).get();
-    let obj = match macho_obj_read(d[m.data_off as usize..(m.data_off + m.size) as usize]) {
+    // D2-LNX cut 4b: the object parse routes by MAGIC — an ELF
+    // member normalizes onto the MachObj shape (one engine, two
+    // object formats; the ISA law's seat unchanged)
+    let member_bytes = d[m.data_off as usize..(m.data_off + m.size) as usize];
+    let obj = match (if len(member_bytes) > 4 && member_bytes[0] == 127 && member_bytes[1] == 69 {
+      elf_obj_read_macho(member_bytes)
+    } else {
+      macho_obj_read(member_bytes)
+    }) {
       Result.Err(e2) => {
         return Result.Err("static: member " + m.name + " does not parse (" + e2 + ")");
       },
