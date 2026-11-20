@@ -441,7 +441,7 @@ test "elf dyn: D2-LNX cut 2 — the dlsym seat (the loader's own exports as impo
 test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_INIT/SONAME, the cell patches), deterministic" {
   // the artifact road through the driver's own door
   let none2: Vec[string] = Vec.default();
-  let a = match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none2, none2, vec_of(["rho_add", "rho_scale"]), "libn142.so") {
+  let a = match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none2, none2, vec_of(["rho_add", "rho_scale"]), "/tmp/zz_n142_seat.so") {
     Result.Ok(b) => {
       b
     },
@@ -471,7 +471,7 @@ test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_IN
     assert(false);
     return;
   }
-  if !bytes_eq_str(cstr_bytes(a, va_off(a, strtab) + so_off), "libn142.so") {
+  if !bytes_eq_str(cstr_bytes(a, va_off(a, strtab) + so_off), "zz_n142_seat.so") {
     printf("the soname\n");
     assert(false);
     return;
@@ -559,7 +559,7 @@ test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_IN
     return;
   }
   // determinism
-  let a2 = match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none2, none2, vec_of(["rho_add", "rho_scale"]), "libn142.so") {
+  let a2 = match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none2, none2, vec_of(["rho_add", "rho_scale"]), "/tmp/zz_n142_seat.so") {
     Result.Ok(b) => {
       b
     },
@@ -603,7 +603,7 @@ test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_IN
 test "elf dyn: D2-LNX cut 3b — the lazy-init thunk band + the st_value law + the load-time reservation" {
   let none3: Vec[string] = Vec.default();
   // the .so artifact (44-byte thunks, two adrp patch seats each)
-  let so = match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none3, none3, vec_of(["rho_add", "rho_scale"]), "n142.so") {
+  let so = match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none3, none3, vec_of(["rho_add", "rho_scale"]), "/tmp/zz_n142_seat.so") {
     Result.Ok(b) => {
       b
     },
@@ -684,6 +684,34 @@ test "elf dyn: D2-LNX cut 3b — the lazy-init thunk band + the st_value law + t
     }
     assert(found);
   };
+  // THE GENERATED HEADER rides beside the artifact (the mac
+  // road's D2c cut 3 law, the ELF twin): <stem>.h for
+  // <stem>.so, the scalar-seat declarations, the runtime
+  // contract's own header comment
+  match io.read_file("/tmp/zz_n142_seat.h") {
+    Result.Err(rh) => {
+      printf("no generated header: {}\n", rh);
+      assert(false);
+      return;
+    },
+    Result.Ok(hdr) => {
+      if !str_contains(hdr, "int32_t rho_add(int32_t") {
+        printf("the header's rho_add decl\n");
+        assert(false);
+        return;
+      }
+      if !str_contains(hdr, "int32_t rho_scale(int32_t") {
+        printf("the header's rho_scale decl\n");
+        assert(false);
+        return;
+      }
+      if !str_contains(hdr, "DO NOT EDIT") {
+        printf("the header's banner\n");
+        assert(false);
+        return;
+      }
+    },
+  }
 }
 // the empty export set is the CLI's own usage row (the mac
 // road's own shape — the driver's door stays open for the exec

@@ -36,7 +36,7 @@ use ty;
 use ty.Ty;
 use ty.same;
 use check.Ck;
-use native_hdr.dylib_header_mac;
+use native_hdr.dylib_header_c;
 use native_hdr.dylib_thunk_band;
 use native_lower.join_dwarf;
 use native_lower.DbgFnMarks;

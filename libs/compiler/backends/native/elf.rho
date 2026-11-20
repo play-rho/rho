@@ -1221,6 +1221,24 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
   if machine != EM_AARCH64 {
     return Result.Err("elf: the .so artifact rides the arm64-linux road in this cut (the amd64 thunk family is D2-LNX's own later row)");
   }
+  // THE SONAME LAW at the writer's own seat: DT_SONAME is the
+  // artifact's BASENAME, never a path — the loader dedups by
+  // that name and the consumers' DT_NEEDED rows match it. The
+  // callers may pass the artifact's full path (the generated
+  // header's seat derives from it); the basename happens here
+  let soname_b: string = {
+    let mut last: usize = 0;
+    {
+      let mut qi: usize = 0;
+      while qi < len(soname) {
+        if soname[qi] == 47 {
+          last = qi + 1;
+        }
+        qi = qi + 1;
+      }
+    };
+    soname[last..len(soname) as usize]
+  };
   let n_exp: i64 = dylib_exports.len() as i64;
   if n_exp == 0 {
     return Result.Err("elf: a .so build needs export rows");
@@ -1331,8 +1349,8 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
     }
   };
   let so_x: u32 = dynstr.b.len() as u32;
-  for ci in 0..len(soname) {
-    dynstr.b.push(soname[ci]);
+  for ci in 0..len(soname_b) {
+    dynstr.b.push(soname_b[ci]);
   }
   dynstr.b.push(0);
   // the dynsym rows: DEFINED, GLOBAL FUNC, st_value = the thunk's

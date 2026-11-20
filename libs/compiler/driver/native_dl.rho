@@ -20,7 +20,7 @@ use modsys;
 use ty;
 use ty.Ty;
 use ty.same;
-use native_hdr.dylib_header_mac;
+use native_hdr.dylib_header_c;
 use native_hdr.dylib_thunk_band;
 use native_lower.join_dwarf;
 use native_lower.DbgFnMarks;
@@ -1615,7 +1615,7 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                           // header — and refusing on a non-scalar
                           // seat fails the BUILD whole (the header
                           // and the artifact are one contract)
-                          match dylib_header_mac(ordered, dylib_exports, install_name) {
+                          match dylib_header_c(ordered, dylib_exports, install_name) {
                             Result.Err(eh2) => {
                               return Result.Err(eh2);
                             },
@@ -1804,7 +1804,43 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                           return Result.Err(etd);
                         },
                         Result.Ok(code1) => {
-                          return elf_so_w(EM_AARCH64, code1, symsd, dylib_exports, install_name);
+                          match elf_so_w(EM_AARCH64, code1, symsd, dylib_exports, install_name) {
+                            Result.Err(esw) => {
+                              return Result.Err(esw);
+                            },
+                            Result.Ok(imgso) => {
+                              // D2-LNX cut 3b's header tail: the
+                              // generated consumer header rides
+                              // BESIDE the artifact (the mac road's
+                              // D2c cut 3 law, the ELF twin) —
+                              // built HERE, after the writer's
+                              // success, so a refused build leaves
+                              // no orphan header; a non-scalar
+                              // export seat refuses the BUILD whole
+                              // (the header and the artifact are
+                              // one contract)
+                              match dylib_header_c(ordered, dylib_exports, install_name) {
+                                Result.Err(eh3) => {
+                                  return Result.Err(eh3);
+                                },
+                                Result.Ok(hdr3) => {
+                                  let hpath3: string = if len(install_name) > 3 && ends_with(install_name, ".so") {
+                                    install_name[0..len(install_name) as usize - 3] + ".h"
+                                  } else {
+                                    install_name + ".h"
+                                  };
+                                  match io.write_file(hpath3, hdr3) {
+                                    Result.Err(ew3) => {
+                                      return Result.Err("native: the .so header write failed: " + ew3);
+                                    },
+                                    Result.Ok(_) => {
+                                      return Result.Ok(imgso);
+                                    },
+                                  }
+                                },
+                              }
+                            },
+                          }
                         },
                       }
                     },

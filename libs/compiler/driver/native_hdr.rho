@@ -1,8 +1,8 @@
 // driver/native_hdr.rho — the dylib header family cut from
 // native.rho at a pure seam (session 164's size-law repayment):
 // push_w32 (the little-endian word band), c_ty (the scalar
-// C-seat type map), and dylib_header_mac (D2c cut 3's generated
-// header). Bodies moved VERBATIM; push_w32/dylib_header_mac went
+// C-seat type map), and dylib_header_c (D2c cut 3's generated
+// header). Bodies moved VERBATIM; push_w32/dylib_header_c went
 // pub at the cut (native.rho's pipeline seats call both).
 // Session 171: dylib_thunk_band joined (the export thunk band +
 // the symtab tail-row patches, D2d cut 2's own size repayment).
@@ -72,7 +72,7 @@ fn c_ty(t: IrTy) -> Result[string, string] {
 // consumer reads it: the initializer runs at load, the heap
 // lives to process exit (no dlclose under live values), a panic
 // terminates the process
-pub fn dylib_header_mac(funcs: Vec[IrFunc], exports: Vec[string], install_name: string) -> Result[string, string] {
+pub fn dylib_header_c(funcs: Vec[IrFunc], exports: Vec[string], install_name: string) -> Result[string, string] {
   let mut guard: Vec[u8] = Vec.default();
   {
     let mut gi: usize = 0;

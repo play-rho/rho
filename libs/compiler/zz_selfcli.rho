@@ -316,7 +316,10 @@ fn main() -> i32 {
               }
               base = stemdl[last..len(stemdl) as usize];
             };
-            match driver.build_native_os_dl(live[0], "arm64", 0, false, dylibs, none2, exports, base + ".so") {
+            // the full artifact path rides the build (the
+            // generated header seats beside it; the writer's own
+            // SONAME LAW basenames whatever it carries)
+            match driver.build_native_os_dl(live[0], "arm64", 0, false, dylibs, none2, exports, stemdl + ".so") {
               Result.Err(edl2) => {
                 eprintf("{}: {}\n", live[0], edl2);
                 return 1;

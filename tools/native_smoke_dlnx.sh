@@ -66,6 +66,11 @@
             --export=rho_add --export=rho_scale >"$TMP/n142.log" 2>&1 \
             || fail "rho-self native-linux-dylib build: $(tail -1 "$TMP/n142.log")"
         [ -s "$TMP/n142.so" ] || fail "no .so artifact"
+        # the generated consumer header rides BESIDE the artifact
+        # (the mac road's D2c cut 3 law, the ELF twin)
+        [ -s "$TMP/n142.h" ] || fail "no generated header beside the .so"
+        grep -q 'int32_t rho_add(int32_t, int32_t);' "$TMP/n142.h" \
+            || fail "the generated header's rho_add decl"
         # the CLI's usage row: no --export rows refuses (rc 2)
         erc=$(cap 60 ./build/rho-self build "$TMP/n142.rho" --target=native-linux-dylib >/dev/null 2>&1; echo $?)
         [ "$erc" = 2 ] || fail "the .so build's no-export refusal: expected rc=2, got '$erc'"
