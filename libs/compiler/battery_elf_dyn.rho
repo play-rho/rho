@@ -1571,7 +1571,7 @@ test "elf dyn: D2d cut 3 — the callback seat's refusals (the dylib gate, the a
   // both riding the image
   let mut ex6: Vec[string] = Vec.default();
   ex6.push("cmp");
-  match build_native_os_dl("tests/ir/native149.rho", "arm64", 0, false, none7, none7, ex6, "") {
+  match build_native_os_dl("tests/ir/native149.rho", "arm64", 0, false, none7, none7, ex6, "/tmp/zz_cb149.so") {
     Result.Ok(soimg) => {
       // cmp's ldrsw pair rides the image (the mint's pruning law)
       let mut saw2 = false;

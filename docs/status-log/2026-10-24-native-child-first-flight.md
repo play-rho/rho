@@ -91,6 +91,20 @@ never a decoy; the ADR's range refusal; the two-per-thunk
 re-pin), battery_elf_dyn green. D2's remaining surface: the
 mac-system-dylib row, then G6.
 
+THE SIZE LAW'S REPAYMENT rode the same hour: native_dl.rho
+(2,007 at HEAD, 2,179 after the row) split along its one real
+seam — the two ELF roads (the .so artifact + the exec/static
+roads, amd64 and arm64-linux whole branches) moved VERBATIM to
+driver/native_so.rho as build_elf_amd64/build_elf_arm64 (a pure
+move: every outer local the bodies read is the fn's own
+parameter under the same name; the mac road and the shared
+preamble stay), native_dl at 1,802. The same commit seats the
+empty-install_name guard at the beside twin's own door (a
+battery row's first successful .so callback build had written
+./.h ./.pc ./.rs at the tree root — the row's install_name was
+the empty string inherited from the refusal-era pin; the
+battery row now names /tmp/zz_cb149.so).
+
 
 
 The register's last open D2e tail: the lockfile's native rows +
