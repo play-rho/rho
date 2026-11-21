@@ -123,9 +123,17 @@ the evidence suite (session 157): `tests/lang/vm_copy_alias_test.rho`
 (rows 1+2+5), `tests/lang/vm_substring_test.rho` (row 3, string half),
 `tests/lang/vm_map_key_hole_test.rho` (row 4 — the hole itself),
 `tests/lang/vm_alloc_mint_test.rho` + `tests/lang/vm_alloc_alias_test.rho`
-(row 9); rows 6/8 ride the existing weak/shared/threads suites. Every
-pin documents current behavior, not endorsement — a decision that
-changes a pinned outcome must move its fixture in the same commit.
+(row 9); rows 6/8 ride the existing weak/shared/threads suites. ROW 7's
+executable example is the callback seat's own fixture —
+`tests/ir/native149.rho` (D2d cut 3, 2026-11-21: libc qsort calls back
+into the rho comparator through `fn_sym`'s code address on the mac road
+and both ELF roads; the code pointer's retention past the call is the
+documented LAWFUL half — code is immortal — and the data pointer's
+retention is the documented unsafe window, interop.md's
+Runtime-and-ownership rows). Row 10's audit is EXECUTED (the section
+below). Every pin documents current behavior, not endorsement — a
+decision that changes a pinned outcome must move its fixture in the
+same commit.
 
 Before W.0.4.0h can close, both the decision and its executable examples
 must cover:

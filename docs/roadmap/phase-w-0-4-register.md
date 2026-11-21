@@ -55,7 +55,7 @@ hold.
       LANDED — the full record moved verbatim to
       [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md) at the
       2026-11-15 soft-cap cut.
-- [ ] **W.0.4.0h (0.4.0, RELEASE-BLOCKING DECISION) — THE VALUE/VIEW
+- [x] **W.0.4.0h (0.4.0, RELEASE-BLOCKING DECISION) — THE VALUE/VIEW
       COMPATIBILITY AUDIT**: struct reference/value semantics, slice
       and string copies/views, `mut`, Eq/Hash and mutable Map keys,
       public error signatures, panic/Drop/main, extern grammar, and
@@ -75,6 +75,21 @@ hold.
       [the evidence arc's CUT 1 record moved VERBATIM to
       [`2026-11-13--11-20-w040-open-rows-landed-records.md`](../status-log/2026-11-13--11-20-w040-open-rows-landed-records.md)
       at the 2026-11-20 soft-cap cut.]
+      **W.0.4.0h CLOSED 2026-11-21** — the decision table was
+      EXECUTED 2026-11-14 (every compatibility-sensitive row an
+      explicit ACCEPT/REJECT/RETAIN; the one ACCEPT — the Map
+      key SNAPSHOT — landed with its migration audit), and the
+      last open acceptance cell — row 7's executable C-ownership/
+      callback-retention example — closed with D2d cut 3's
+      callback seat (`tests/ir/native149.rho`: libc qsort calls
+      back into the rho comparator on the mac road and both ELF
+      roads; the code pointer's retention is the documented
+      lawful half, the data pointer's the documented unsafe
+      window — interop.md's Runtime-and-ownership rows). Rows
+      1-6/8/9 ride the vm_* evidence suite and the weak/shared/
+      threads suites; row 10's corpus audit is executed in the
+      RFC. After the tag, no row reopens as an ordinary
+      incompatible update.
 ## Wave A — the front-end window (one boot+self window, ONE canary re-pin, one parity sweep; every row docs-first, then both compilers)
 
 - [x] **A1 (0.4.0) — `where` + PER-PARAMETER BOUNDS + SUPERTRAITS**:
