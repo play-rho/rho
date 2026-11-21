@@ -184,7 +184,7 @@ hold.
       source law + the row's closure — moved VERBATIM to
       [`2026-11-13--11-20-w040-open-rows-landed-records.md`](../status-log/2026-11-13--11-20-w040-open-rows-landed-records.md)
       at the 2026-11-20 soft-cap cut.]
-- [ ] **D2-LNX (0.4.0, RELEASE-BLOCKING) — THE PENDING LINUX
+- [x] **D2-LNX (0.4.0, RELEASE-BLOCKING) — THE PENDING LINUX
       BOX, registered docs-first (2026-11-20, session 173's
       seventh wind)**: the ELF twins of the D2b/D2c machinery —
       the C lane on the linux roads. THE SURVEY: the ELF writer
@@ -457,6 +457,48 @@ hold.
       verb's runner. The row closes as unreproducible-in-tree
       with the pin standing guard; the writer's scan keeps the
       len-bound form (idiomatic, and the guard's own control).]
+      [D2-LNX CUT 4 LANDED WHOLE (2026-11-21, session 175's
+      seventh wind + 176) — THE STATIC LINK ON ELF: 4a the ELF
+      object reader (sections, symtab, the R_X86_64_64/PC32/
+      PLT32 + AArch64 ABS/CALL26 rows — battery 4a's synthetic
+      bytes + the refusal rows); 4b THE ELF-TO-MACH
+      NORMALIZATION — one static engine, two object formats
+      (the ELF member re-encodes onto the MachObj shape; the
+      mac reader's select/place/patch walk serves both); 4c
+      THE STATIC MERGE E2E — the archive answers a build-
+      prebound call, exit 62 under docker arm64 (the smoke's
+      n147 leg). Witnesses: battery_elf_dyn's 4a/4b/4c rows,
+      the dlnx smoke leg, the exec road's --static refusal-by-
+      name rows (the silent-drop hole seated).]
+      [D2-LNX CUT 5 LANDED WHOLE (2026-11-21, session 176) —
+      THE C VARIADIC TAIL: the extern "C" annotation's LAST
+      parameter `...` (one named parameter before it, the C
+      lane alone — every other fn-type seat refuses by name in
+      BOTH compilers); the call's extras cross as C scalars by
+      the same whitelist and ride the PLATFORM's own variadic
+      classification — aarch64-linux the PCS's unified classes
+      (the call path's ordinary seating, nothing new), x86-64
+      the SysV seats with AL = the count of vector registers
+      used (THE AL LAW, mov al,imm8 immediately before the
+      call); the mac road refuses the tail BY NAME (Darwin's
+      PCS stacks the variadic args — the clang probe — its own
+      later row); the wasm road refuses the extern "C" DECL
+      even uncalled (the decl-level door — a boot/self
+      divergence the coverage sweep healed). Witnesses:
+      battery_elf_dyn 11/11 (the AL bytes, the d0 seat, the
+      refusals, determinism), the smoke's n148 legs BOTH ELF
+      roads ('ints 41 1 84' + 'mix 7 2.500000 tail' + rc=0
+      under docker, fflush(0) the deterministic stdout tail —
+      the raw-exit road never runs libc's atexit flush), the
+      mac refusal grep; battery_native_v7's dlinit re-pin
+      repaid with it.]
+      **D2-LNX CLOSED 2026-11-21** — the registered ladder (1
+      the first imports, 2 the dlsym seat, 3/3b the .so
+      artifact + the load-time binding, 4 the static link,
+      5 the header + the varargs tail) is WHOLE; the row's
+      records ride the brackets above until the next soft-cap
+      cut. D2's own remaining surface (the mac variadic row,
+      D2e/D2f) lives under the D2 row.
 - [x] **E2 (0.4.0) — NATIVE THREADS + THE SYNCHRONIZATION
       SURFACE**: thread_spawn/join on the native roads (the
       wasm-threads profile keeps its own lane), and
