@@ -84,7 +84,7 @@ use ir.ir_op_kind_name;
 use ir.Term;
 use ir.Val;
 use ir.IrTy;
-use iselh_sel.pair_tail_ok;
+use iselh_entry.pair_tail_ok;
 use isel_emit_arm64.isel_emit_arm64;
 // the E1 extern class test (the mac refusal's isel seat): one
 use arm64_isel_iv.isel_intervals_arm64;

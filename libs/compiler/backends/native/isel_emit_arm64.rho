@@ -91,7 +91,7 @@ use ir.Term;
 use ir.Val;
 use ir.BinKind;
 use ir.IrTy;
-use iselh_sel.pair_tail_ok;
+use iselh_entry.pair_tail_ok;
 use isel_arms_arm64.isel_arm_call_arm64;
 use isel_arms_arm64.CallFnArmArgs;
 use isel_arms_arm64.isel_arm_callfn_arm64;

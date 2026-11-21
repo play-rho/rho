@@ -2,7 +2,12 @@
 // lane-park conversions, the block-parallel move resolvers with
 // their edges, the operand selectors (sel_opnd/sel_opnd64/
 // sel_opndf_w), the store-backs and vmoves, the slot-reuse
-// colorer, and the wrap/entry-stub/pair-tail utilities.
+// colorer, and the wrap utilities.
+// THE ENTRY CUT (2026-11-21): the entry-stub family — the ELF
+// and mac entry stubs, the runtime window establishers, and
+// pair_tail_ok — moved VERBATIM to iselh_entry.rho (everything
+// there emits bytes through the mnemonic layer and touches no
+// selector state), and the file is back UNDER the 2,000 law.
 // THE A64 CUT (2026-11-06): the arm64 codegen helper family —
 // every fn that emits arm64 without touching selector state —
 // moved VERBATIM to iselh_a64.rho, and the file is UNDER the
@@ -19,21 +24,13 @@ use regfile.Reg;
 use regfile.Interval;
 use regfile.reg_of;
 use emit.Asm;
-use mn.mn_mov_r64_imm32;
-use mn.mn_b;
-use mn.mn_sub_imm;
-use mn.mn_syscall;
-use mn.mn_movz;
-use mn.mn_svc;
 use mn.mn_movq_xmm_gpr;
 use mn.mn_movd_gpr_xmm;
-use mn.mn_cbnz;
 use mn.mn_fmov_x_d;
 use mn.mn_fmov_d_x;
 use mn.mn_fmov_w_s;
 use mn.mn_fmov_s_w;
 use mn.mn_sxtw;
-use mn.mn_add_rr;
 use ir.IrFunc;
 use ir.IrBlock;
 use ir.IrOp;
@@ -41,15 +38,6 @@ use ir.Term;
 use ir.Val;
 use ir.BinKind;
 use ir.IrTy;
-use mn.mn_mov_r64_r64;
-use mn.mn_call;
-use mn.mn_bl;
-use mn.mn_lsr_x_imm;
-use mn.mn_movn_x;
-use mn.mn_bic;
-use mn.mn_orr_x;
-use mn.mn_str_x;
-use mn.mn_cbz;
 use iselh_f32.amd64_xmmcode;
 use iselh_f32.emit_f32_store;
 use iselh_f32.emit_f64_store;
@@ -66,8 +54,6 @@ use iselh_f32.mn_movd_xmm_gpr;
 use iselh_f32.mn_movsxd_rr;
 use iselh_row.is_row;
 use iselh_row.row_w;
-use mn.mn_movk_hw;
-use mn.mn_movk16;
 use iselh_f32.Sel;
 use iselh.SelHome;
 use iselh.emit_rr;
@@ -1743,272 +1729,3 @@ pub fn bin_f64_ok64(k: BinKind) -> bool {
   return false;
 }
 // ---- slice 6b: the tiny native runtime -----------------------------------
-//
-// The wasm kernel fns are NOT native fns; the native runtime
-// grows its own lib — exit+write first, linux raw syscalls
-// (amd64 write=1/exit=60; arm64 x8=64/93). The runtime fns are
-// module fns authored as bytes: nwrite(fd, buf, len) returns the
-// byte count, nexit(code) never returns.
-// the ELF entry stubs (the docker-up defect's fix): isel output
-// is a CALLED fn (prologue/epilogue) — a bare ret at the entry
-// pops argc as its target. The stub CALLS the first fn, then
-// exits with its result: amd64 call rel32 (the fn follows the
-// whole 17-byte stub, rel32 = 12) + mov rdi,rax + mov rax,60 +
-// syscall; arm64 bl +3 (the fn sits 12 bytes on) + MOV X8,#93 +
-// SVC #0, x30 lands on the tail
-// 9a: the stubs re-authored through the mnemonic layer — the
-// call/bl target the tail label, the fixups patch to the exact
-// positional constants the hand-authored bytes carried
-pub fn entry_stub_amd64(code: []u8) -> Result[[]u8, string] {
-  let mut a = Asm.new();
-  mn_call(mut a, "entry_tail_amd64");
-  mn_mov_r64_r64(mut a, 7, 0);
-  mn_mov_r64_imm32(mut a, 0, 60);
-  mn_syscall(mut a);
-  a.label("entry_tail_amd64");
-  let mut i = 0;
-  while i < len(code) as i32 {
-    a.emit8(code[i as usize]);
-    i = i + 1;
-  }
-  return a.finish();
-}
-pub fn entry_stub_arm64(code: []u8) -> Result[[]u8, string] {
-  let mut a = Asm.new();
-  // bl .tail (the fn 12 bytes on); movz x8,#93; svc #0 — x30
-  // lands on the tail
-  mn_bl(mut a, "entry_tail_arm64");
-  mn_movz(mut a, 8, 93);
-  mn_svc(mut a, 0);
-  a.label("entry_tail_arm64");
-  let mut i = 0;
-  while i < len(code) as i32 {
-    a.emit8(code[i as usize]);
-    i = i + 1;
-  }
-  return a.finish_branches();
-}
-// mn_window_establish — THE WINDOW LAW's own emission, shared by
-// every mac seat that must stand the heap window up from scratch:
-// one 4GiB+64MiB anon mmap, then x27 = the base aligned UP to the
-// next 4GiB boundary. PAGEZERO owns the low 4GiB (the hint probe
-// refuses any lower ask), and the I32-LANE LAW makes the alignment
-// load-bearing: pointer values ride I32 lanes through the whole IR
-// (the wasm ABI's blood), so every 32-bit truncation of a window
-// pointer (an sxtw conv, an ldr-w field lane) must be exactly the
-// window OFFSET — true iff the base is 4GiB-aligned; the rt
-// boundary (k.sretain/srelease) reconstructs the full pointer with
-// one x27 add. The failure branches name the CALLER's label — each
-// seat owns its own loud-exit tail (the exec stub and the dylib
-// init head park different exit codes beside it). Extracted from
-// entry_stub_arm64_mac_env's inline sequence (the pure-seam law:
-// bytes-neutral, pinned by the artifact diff — D2c cut 2's dylib
-// init head is the second caller)
-// `top` is the length's 32..47-bit half: 1 = the historical
-// 4GiB+1KiB mapping (every plain exec — the byte law), 2 = the
-// WIDE 8GiB+1KiB window a --dylib-carrying exec maps. THE WIDE
-// LAW (D2e cut 3's locking arc, its first flight): once a
-// rho-built dylib rides the process its own window reservation
-// breaks the kernel's aligned-placement habit — the hintless
-// mmap returned a base 0xFC000000 below the next 4GiB line and
-// the align-up x27 left the pool write [x27+0x7F000000] OUTSIDE
-// the mapping (SIGSEGV at startup, measured live). The wide
-// mapping keeps every possible align-up distance (< 4GiB) plus
-// the window's own 2GiB span inside the reservation; the
-// virtual address space is ample and nothing else reads the
-// length
-pub fn mn_window_establish(mut a: Asm, fail: string, top: i32) {
-  mn_movz(mut a, 0, 0);
-  mn_movz(mut a, 1, 0);
-  mn_movk16(mut a, 1, 1024);
-  mn_movk_hw(mut a, 1, top, 2);
-  mn_movz(mut a, 2, 3);
-  mn_movz(mut a, 3, 4098);
-  mn_movn_x(mut a, 4, 0);
-  mn_movz(mut a, 5, 0);
-  mn_movz(mut a, 16, 197);
-  mn_movk16(mut a, 16, 512);
-  mn_svc(mut a, 0);
-  // the diagnostics: a wild x27 wedges opaquely (the inode law's
-  // cousin in observability) — the NULL/low landing and the -1
-  // error both branch to the caller's fail tail
-  mn_lsr_x_imm(mut a, 9, 0, 32);
-  mn_cbz(mut a, 9, fail);
-  mn_lsr_x_imm(mut a, 9, 0, 63);
-  mn_cbnz(mut a, 9, fail);
-  // x27 = (x0 + 4GiB-1) & ~(4GiB-1) — the ADD carries into the
-  // boundary, the BIC clears the mask bits (align up; the mapping
-  // is 4GiB+64MiB so the aligned window always fits inside). The
-  // mask is the ZERO-extended low-32 word — movn's -1 is 64-bit
-  // all-ones and would zero x27 outright
-  mn_movz(mut a, 9, 65535);
-  mn_movk16(mut a, 9, 65535);
-  mn_add_rr(mut a, 10, 0, 9);
-  mn_bic(mut a, 27, 10, 9);
-}
-// D2-LNX cut 3 — THE LINUX DYLIB WINDOW: the .so's initializer
-// stands THE SAME fixed window an exec's kernel PT_LOAD would
-// (MAP_FIXED at 0x600000, 4GiB+64MiB — the whole span the module
-// body's absolute seats need: the bss cells, the statics, the
-// pool copy at x27+0x7F000000). No PIE hazard: the window sits
-// far below the loader's .so mapping zone, and MAP_FIXED over
-// fresh address space always answers. x27 = the window base
-// exactly (the mac establish's align-4GiB dance retired — the
-// fixed window IS aligned)
-pub fn mn_window_establish_fixed_linux(mut a: Asm, fail: string) {
-  // THE MINCORE LAW (the load-time find): a rho CONSUMER already
-  // owns the fixed window (its own kernel PT_LOAD) — a blind
-  // MAP_FIXED would zero its runtime state (the first E2E's
-  // SIGBUS). The initializer PROBES first: mincore(0x600000, 1
-  // page) answers 0 when the window stands, -ENOMEM when absent
-  // — present: x27 = the base whole; absent: the mmap stands it
-  // x0 = 0x600000 (BSS_BASE), x1 = 1 page, x2 = the vec scratch
-  mn_movz(mut a, 0, 0);
-  mn_movk16(mut a, 0, 96);
-  mn_movz(mut a, 1, 1);
-  mn_sub_imm(mut a, 2, 31, 16);
-  // x8 = 232 (arm64 mincore), x16 unused on arm64 (x8 carries)
-  mn_movz(mut a, 8, 232);
-  mn_svc(mut a, 0);
-  // mapped already? -> the consumer's own window; ride it
-  mn_cbnz(mut a, 0, "dl_win_absent");
-  mn_movz(mut a, 27, 0);
-  mn_movk16(mut a, 27, 96);
-  mn_b(mut a, "dl_win_done");
-  a.label("dl_win_absent");
-  // THE X0 RESET (the load-time flight's catch): the cbnz lands
-  // here with x0 = mincore's -ENOMEM — the mmap path inherits
-  // the syscall ERROR as its address hint, and MAP_FIXED at a
-  // wrapped-negative page fails into the win tail (rc=9, the
-  // second flight's answer). The path NEVER ran before the
-  // load-time binding: every consumer until now reserved the
-  // window with its own kernel PT_LOAD, so mincore always
-  // answered present. Reset the base whole
-  mn_movz(mut a, 0, 0);
-  mn_movk16(mut a, 0, 96);
-  // x1 = 4GiB + 64MiB = 0x104000000 (hw1 = 0x400 = 64MiB, hw2 =
-  // 1 = 4GiB — the first flight's 0x4000 rode one nibble wide,
-  // seating 5GiB against the law's own number)
-  mn_movz(mut a, 1, 0);
-  mn_movk16(mut a, 1, 1024);
-  mn_movk_hw(mut a, 1, 1, 2);
-  // x2 = PROT_READ|WRITE = 3
-  mn_movz(mut a, 2, 3);
-  // x3 = MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS = 0x32
-  mn_movz(mut a, 3, 50);
-  // x4 = -1 (fd), x5 = 0 (offset)
-  mn_movn_x(mut a, 4, 0);
-  mn_movz(mut a, 5, 0);
-  // x8 = 222 (linux mmap)
-  mn_movz(mut a, 8, 222);
-  mn_svc(mut a, 0);
-  // the diagnostics: the NULL and -error landings both fail
-  mn_cbz(mut a, 0, fail);
-  mn_lsr_x_imm(mut a, 9, 0, 63);
-  mn_cbnz(mut a, 9, fail);
-  // x27 = x0 (the fixed window base — 0x600000 by construction)
-  mn_add_rr(mut a, 27, 0, 31);
-  a.label("dl_win_done");
-}
-// N1.1b: the darwin twin — same shape, the macOS syscall seat:
-// exit rides x16 = 1 | 0x2000000 (the Unix class rides movk's
-// upper half), so the pair is movz x16,#1; movk x16,#0x200,lsl#16
-pub fn entry_stub_arm64_mac(code: []u8) -> Result[[]u8, string] {
-  return entry_stub_arm64_mac_env(code, 0);
-}
-// THE NATIVE ENV SEAT's capture arm (the RHO_FUEL lever's own
-// row): LC_MAIN enters with the C main convention — argc in x0,
-// argv in x1, envp in x2 — but the stub's FIRST act is the
-// window mmap, whose arg setup clobbers x0..x5 whole. When the
-// module reads the env family (wants_env — the driver's own
-// scan, k.env_sizes/k.env_get in the lowered IR), the stub
-// parks envp in the CALLEE-SAVED x19 before the mmap (the
-// syscall preserves it; nothing downstream reads x19's incoming
-// value — the process ends at the entry fn's RET) and stores it
-// into THE ENVP CELL once x27 stands: the guard band's top-8
-// [x27+0x7EFFFF8] — above the heap ceiling (the seat-baked
-// 0x7EFF8100 compare keeps every block strictly under it) and
-// below the pool base (0x7F000000, the copy starts AT the base),
-// so no lawful image can ever land there. wants_env 0 keeps the
-// stub byte-identical (every standing artifact unmoved — the
-// emission-inert-by-construction law)
-pub fn entry_stub_arm64_mac_env(code: []u8, wants_env: i32) -> Result[[]u8, string] {
-  return entry_stub_arm64_mac_env_t(code, wants_env, 0, 0);
-}
-// E2 native cut 4: the THREADS twin — after the window stands,
-// the stub parks x27 into __DATA's BASE CELL (the pre-zeroed
-// adrp x10 + str pair; the driver finds the pair by its pattern
-// and the writer patches the page delta against the cell's
-// seat — the D2c cell law generalized to the exec road). Every
-// spawned thread's trampoline reloads its window from the cell
-// wants_dl (D2e cut 3's wide-window law): a --dylib-carrying exec
-// rides the WIDE 8GiB window mapping — another rho window in the
-// process breaks the kernel's aligned placement habit and the
-// plain 4GiB reservation can leave the aligned x27 outside itself
-pub fn entry_stub_arm64_mac_env_t(code: []u8, wants_env: i32, wants_threads: i32, wants_dl: i32) -> Result[[]u8, string] {
-  let mut a = Asm.new();
-  if wants_env == 1 {
-    // the park captures BOTH entry blocks: envp in x2 AND argv in
-    // x1 (mov x20, x1 / mov x19, x2 — ORR with xzr) — the args
-    // seat reads the same capture (x18 is darwin-reserved — the
-    // thread pointer, never touched); one wants bit drives the
-    // whole family (x20/x19 callee-saved, dead at entry)
-    mn_orr_x(mut a, 20, 31, 1);
-    mn_orr_x(mut a, 19, 31, 2);
-  }
-  // N1.1d: park X27 = the heap window (the shared emission —
-  // mn_window_establish's own law; the fail tail is the stub's)
-  mn_window_establish(mut a, "entry_winfail", if wants_dl == 1 {
-    2
-  } else {
-    1
-  });
-  if wants_threads == 1 {
-    // the base-cell store: adrp x10, +0 (the writer's patch
-    // seat) + str x27, [x10] — the trampoline's reload pair's
-    // own mirror (both patched against __DATA slot n_ext)
-    a.emit32le(2415919114 as u32);
-    a.emit32le(4177527131 as u32);
-  }
-  if wants_env == 1 {
-    // the cells' stores — x9's mask value is dead here; the cells
-    // ride the guard band's top-16: argv at 0x7EFFFF0 (the parked
-    // x18), envp at 0x7EFFFF8 (the parked x19)
-    mn_movz(mut a, 9, 65520);
-    mn_movk16(mut a, 9, 32511);
-    mn_add_rr(mut a, 9, 27, 9);
-    mn_str_x(mut a, 20, 9);
-    mn_movz(mut a, 9, 65528);
-    mn_movk16(mut a, 9, 32511);
-    mn_add_rr(mut a, 9, 27, 9);
-    mn_str_x(mut a, 19, 9);
-  }
-  mn_bl(mut a, "entry_tail_arm64_mac");
-  mn_movz(mut a, 16, 1);
-  mn_movk16(mut a, 16, 512);
-  mn_svc(mut a, 0);
-  a.label("entry_winfail");
-  mn_movz(mut a, 0, 9);
-  mn_movz(mut a, 16, 1);
-  mn_movk16(mut a, 16, 512);
-  mn_svc(mut a, 0);
-  // page-align the embedded module image (see Asm.pad_to_page):
-  // the module's far-pair notes are exact iff the module's buffer
-  // page grid == the runtime vaddr page grid
-  a.pad_to_page();
-  a.label("entry_tail_arm64_mac");
-  let mut i = 0;
-  while i < len(code) as i32 {
-    a.emit8(code[i as usize]);
-    i = i + 1;
-  }
-  return a.finish_branches();
-}
-// a Buf2 VALUE occupies two adjacent Buf2-typed vregs (r, r+1)
-pub fn pair_tail_ok(f: IrFunc, r: u32) -> bool {
-  let ri = r as usize;
-  if ri + 1 >= f.reg_tys.len() {
-    return false;
-  }
-  return f.reg_tys.get(ri + 1).get() == IrTy.Buf2;
-}

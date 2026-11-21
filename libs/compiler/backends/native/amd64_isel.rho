@@ -102,7 +102,7 @@ use ir.ir_op_kind_name;
 use ir.Term;
 use ir.Val;
 use ir.IrTy;
-use iselh_sel.pair_tail_ok;
+use iselh_entry.pair_tail_ok;
 use isel_emit_amd64.isel_emit_amd64;
 pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
   let mut a = Asm.new();

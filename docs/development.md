@@ -1779,3 +1779,24 @@ Witnesses: suite 507/507, selftest 2285/0, typarity 190/190,
 BOTH canaries byte-identical through every cut, the batteries
 whole at gate fuel, inc 11/11 over the re-keyed tag
 7067084216767067028, the floor re-host green on both new rows.
+
+**THE ENTRY CUT closed iselh_sel's regrowth** (2026-11-21): the
+D2 native waves grew the selector web back over the 2,000-line
+law (2,014). The file's one self-contained seam — the
+entry-stub family: the ELF entry stubs (amd64/arm64), the mac
+entry stub trio (plain / env / env+threads+dl), the runtime
+window establishers (the callee-saved base law's prologue), and
+pair_tail_ok (the Buf2 two-vreg law's own predicate; it rides
+with the stubs because the mac env stub consults it) — moved
+VERBATIM to `iselh_entry.rho` (301 lines); iselh_sel stands at
+1,731 UNDER the law. Everything in the moved family emits bytes
+through the mnemonic layer and touches no selector state — the
+same law the A64 cut rode (the earlier pm_* seam was rejected:
+iselh_sel's own vmove twins call pm_emit_mov_amd64/pm_mov_arm64,
+so that move would have formed a use cycle). lib.rho's facade
+rows and the three pair_tail_ok importers re-pointed per-symbol;
+iselh_sel's use block pruned of the 19 mn_* rows only the stubs
+read. Witnesses: the seed self canary BYTE-IDENTICAL through the
+carve, the whole-tree self wasm rebuild green, battery_macho
+32/32 (the entry-stub surface), fmt fixpoint + at-fixpoint on
+all seven touched files.

@@ -127,7 +127,7 @@ use ir.Term;
 use ir.Val;
 use ir.BinKind;
 use ir.IrTy;
-use iselh_sel.pair_tail_ok;
+use iselh_entry.pair_tail_ok;
 use isel_arms_amd64.isel_arm_cmp_amd64;
 use isel_arms_amd64.isel_arm_call_amd64;
 use isel_arms_amd64.isel_arm_callfn_amd64;
