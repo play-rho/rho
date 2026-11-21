@@ -1189,6 +1189,11 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
         trie_off = le2 + 8;
       }
     }
+    // D2e cut 2's smoke flight: LD demands the trie 8-ALIGNED in
+    // the linkedit ("mis-aligned LINKEDIT content 'exports
+    // trie'" — the install name's length shifts the strtab and
+    // with it the chain; the seats pad to 8, the gap bytes zero)
+    trie_off = (trie_off + 7) / 8 * 8;
     sig_off = (trie_off + trie_size + 7) / 8 * 8;
   }
   // the signature's exact size (fixes le_len, the datasize, the file end)

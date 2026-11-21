@@ -125,6 +125,21 @@ pure (both stem laws); the smoke's dlnx legs assert the file
 beside the docker artifacts. rho-pkg's manifest consumption
 registers under cut 3's locking arc.
 
+THE SMOKE'S OWN CATCHES (the seventh arc, the full dylib smoke
+re-flight after the cut-2 edits): (1) LD's SECOND stricter law
+— the exports TRIE must sit 8-ALIGNED in the linkedit
+("mis-aligned LINKEDIT content 'exports trie'"; the install
+name's length shifts the strtab and with it the whole chain —
+the seats now pad to 8, the gap bytes zero); (2) a regression
+the smoke caught the minute it flew — the beside-seat refactor
+DROPPED the .h write (the .pc/.rs landed, the header did not);
+restored, and (3) the mac120 inspection's asserts had
+hardcoded the CANONICAL-path geometry (exactly 3 pad bytes) —
+the law is the guard's own (band 4-aligned, zero pads, <4);
+relaxed to it. battery_macho_dylib's chain pin moved to the
+alignment law with the seats (trie after bind, pad < 8,
+8-aligned).
+
 D2e CUT 2 — THE RUST BINDING TWIN (the sixth arc): the
 <stem>.rs module rides beside the .h/.pc (one beside-seat
 call): the #[link] extern "C" block, the link name from the

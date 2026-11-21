@@ -904,8 +904,12 @@ test "macho: D2c cut 4 — externs inside the dylib (one dyld-info, the shared p
   assert(bind_sz > 0);
   assert(trie_sz > 0);
   // the chain: the trie seats AFTER the bind (one command, both
-  // spans — cut 4's own law)
-  assert(trie_off == bind_off + bind_sz);
+  // spans — cut 4's own law), 8-ALIGNED in the linkedit (D2e
+  // cut 2's LD law — the install name's length shifts the chain
+  // and the seats pad; the gap bytes zero, the pad under 8)
+  assert(trie_off >= bind_off + bind_sz);
+  assert(trie_off - (bind_off + bind_sz) < 8);
+  assert(trie_off % 8 == 0);
   // the cell slot: __DATA's slot n_ext (one extern — lo12 8);
   // the patched pairs carry it in imm12 (the fixed words | 1<<10)
   {

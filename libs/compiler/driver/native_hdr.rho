@@ -803,6 +803,16 @@ pub fn dylib_header_beside(funcs: Vec[IrFunc], exports: Vec[string], install_nam
           }
         },
       }
+      match io.write_file(hpath, hdr) {
+        Result.Err(ew) => {
+          let r2: Result[[]u8, string] = Result.Err("native: the dylib header write failed: " + ew);
+          r2
+        },
+        Result.Ok(_) => {
+          let r4: Result[[]u8, string] = Result.Ok(make([]u8, 0));
+          r4
+        },
+      }
     },
   }
 }
