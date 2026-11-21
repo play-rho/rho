@@ -5,6 +5,19 @@
 # the leg counter belong to the parent — this file is a body, not
 # a program. The later D2-LNX cuts (the dlsym seat, the dylib
 # artifact, the static link) join here at their own seams.
+# STANDALONE-SAFE (2026-11-21, the D2f re-flight's find): when
+# run directly (not sourced) the body seats its own helpers +
+# $TMP + $ROOT — a no-docker host still exits green through the
+# SKIP row; sourced from the parent, the fallback block is inert
+if [ -z "${TMP:-}" ]; then
+    ROOT=$(cd "$(dirname "$0")/.." && pwd)
+    TMP=${1:-/tmp/rho-dlnx-smoke}
+    mkdir -p "$TMP"
+    cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+    say() { printf '%s\n' "$*"; }
+    fail() { say "native_smoke_dlnx: FAIL: $*"; exit 1; }
+    cd "$ROOT"
+fi
     # D2-LNX cut 1 — THE FIRST IMPORTS: extern "C" on the ELF
     # roads calling libc (getpid/abs/strlen) through the module
     # stub paired with a JUMP_SLOT GOT slot, resolved by musl's
