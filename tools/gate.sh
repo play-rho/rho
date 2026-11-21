@@ -789,6 +789,15 @@ leg "2j" "CLI golden rows"
 cap 120 ./tools/cli_golden.sh \
     || fail "the CLI surface drifted (deliberate? regenerate tests/cli-golden.txt with tools/cli_golden.sh --regen in the same commit)"
 
+# ---- 2m: D2e cut 3's CROSS-MATRIX leg — the two native smokes, standalone ------
+# The day's cross-target proof (the host builds every road the
+# smokes seat: mac on the host, both ELF roads under docker;
+# the dlnx body is standalone-safe — its own helper fallback).
+# Docker-less hosts ride the SKIP rows (the smokes' own law)
+leg "2m" "the native cross-matrix (the dylib + dlnx smokes)"
+cap 560 sh tools/native_smoke_dylib.sh /tmp/rho-gate-dylib     || fail "the dylib smoke (the mac C lane: the artifact, the consumers C + Rust, the generated bindings)"
+cap 560 sh tools/native_smoke_dlnx.sh /tmp/rho-gate-dlnx     || fail "the dlnx smoke (both ELF roads under docker: the loader lanes, the variadic tail, the callback seat, the real-library row)"
+
 # ---- 3: determinism canary -----------------------------------------------------------
 leg "2h" "editor plugins (fmt + build byte-identity)"
 cap 120 make packages/prettier-plugin-rho/rho.wasm >/dev/null 2>&1 \

@@ -349,9 +349,12 @@ language parity and the native targets named by its acceptance:
   exports against the artifact ("generated binding ok").
   CUT 3 — CROSS COMPILATION + LOCKING: the target matrix rows
   formalized (each host builds every target the roads seat —
-  the docker smokes' own law, one gate leg), and the lockfile's
-  native rows (the dep's path or soname + checksum — the
-  hermetic-reconstruction claim's own seat);
+  the docker smokes' own law; LANDED 2026-11-21 as gate leg
+  2m: the two standalone smokes, capped, docker-less hosts
+  riding the SKIP rows), and the lockfile's native rows (the
+  dep's path or soname + checksum — the hermetic-reconstruction
+  claim's own seat; rho-pkg's manifest consumption of the .pc
+  row rides here too — OPEN);
 - **D2f** — the real-library vertical proof, sanitizers, release
   documentation, and the compatibility matrix. CUT 1 LANDED
   (2026-11-21, session 179): THE REAL-LIBRARY ROW, first proof —
