@@ -658,7 +658,8 @@ test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_IN
 // at 0x4600000 survives the window)
 test "elf dyn: D2-LNX cut 3b — the lazy-init thunk band + the st_value law + the load-time reservation" {
   let none3: Vec[string] = Vec.default();
-  // the .so artifact (44-byte thunks, two adrp patch seats each)
+  // the .so artifact (116-byte thunks — the full callee-saved
+  // park, ten stp pairs; two adrp patch seats each)
   let so = match build_native_os_dl("tests/ir/native142.rho", "arm64", 0, false, none3, none3, vec_of(["rho_add", "rho_scale"]), "/tmp/zz_n142_seat.so") {
     Result.Ok(b) => {
       b
@@ -679,22 +680,24 @@ test "elf dyn: D2-LNX cut 3b — the lazy-init thunk band + the st_value law + t
   }
   let symo = va_off(so, symtab);
   // THE ST_VALUE LAW: each export's st_value points at the
-  // thunk's stp (0xA9BF7BFB LE: FB 7B BF A9) — never the adrp
-  // seat at +4 (a symbol that skips the park unbalances the
-  // caller's frame at the epilogue's ldp; no E2E had ever
-  // CALLED an export before the load-time row flew)
+  // thunk's FIRST park word (0xA9BF53F3 LE: F3 53 BF A9 —
+  // stp x19, x20, the full callee-saved park's opening pair)
+  // — never the adrp seat (a symbol that skips the park
+  // unbalances the caller's frame at the epilogue's ldp; no
+  // E2E had ever CALLED an export before the load-time row
+  // flew)
   {
     let mut si: i64 = 1;
     while si <= 2 {
       let val = u64at(so, (symo + 24 * (si as i64) + 8) as usize);
       let at = va_off(so, val) as usize;
-      assert(so[at] == 251 && so[at + 1] == 123 && so[at + 2] == 191 && so[at + 3] == 169);
-      // THE LAZY-INIT BAND: cbz x27,+16 at +12 (9B 00 00 B4),
+      assert(so[at] == 243 && so[at + 1] == 83 && so[at + 2] == 191 && so[at + 3] == 169);
+      // THE LAZY-INIT BAND: cbz x27,+52 at +48 (BB 01 00 B4),
       // the slow lane's bl init and the Q seat's reload pair
-      // patch (the second adrp at +32), the back-branch at +40
-      // (FA FF FF 17)
-      assert(so[at + 12] == 155 && so[at + 13] == 0 && so[at + 14] == 0 && so[at + 15] == 180);
-      assert(so[at + 40] == 250 && so[at + 41] == 255 && so[at + 42] == 255 && so[at + 43] == 23);
+      // patch (the second adrp at +104), the back-branch at
+      // +112 (F1 FF FF 17 — back to the bl at +52)
+      assert(so[at + 48] == 187 && so[at + 49] == 1 && so[at + 50] == 0 && so[at + 51] == 180);
+      assert(so[at + 112] == 241 && so[at + 113] == 255 && so[at + 114] == 255 && so[at + 115] == 23);
       si = si + 1;
     }
   };

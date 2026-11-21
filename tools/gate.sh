@@ -90,15 +90,44 @@ leg "2b" "self white-box blocks"
 # session's find: the kernel white-box pins rode sessions'
 # manual runs alone)
 KBAT="libs/compiler/battery_*.rho libs/compiler/kernel_battery.rho"
+# session 181: THE SELFRUN SOLO LAW — battery_selfrun_floor holds
+# the heaviest interpreted pools of the set (it drives the self
+# compiler's own floor tests) and its wave margin died TWICE at
+# the same block under 4-way parallel load (45/45 green alone,
+# zero FAILs — the session-58 class again, the margin thinner
+# after the tree's module count grew); it flies its own wave
 {
     tot=0; pass=0
-    set -- $KBAT
+    HEAVY="libs/compiler/battery_selfrun_floor.rho"
+    REST=""
+    for bf in $KBAT; do
+        [ "$bf" = "$HEAVY" ] && continue
+        REST="$REST $bf"
+    done
+    # the heavy file flies FIRST (the machine is freshest at the
+    # leg's start — the weak-block tail's memory spike survived
+    # every fresh-machine solo and died under post-wave pressure
+    # three times; first-is-the-only-clean-slot)
+    set -- $HEAVY $REST
     while [ $# -gt 0 ]; do
         wave=""
         n=0
+        # the heavy file flies SOLO with a LONGER LEASH — its
+        # weak-block tail holds a memory spike that dies under
+        # post-wave pressure (three gate flights, the same block,
+        # zero FAILs; every fresh-machine solo green) and crawls
+        # past the shared 550s cap besides
+        if [ "$1" = "$HEAVY" ]; then
+            maxn=1
+            hcap=1000
+        else
+            maxn=4
+            hcap=550
+        fi
         for bf in "$@"; do
-            [ $n -eq 4 ] && break
-            cap 550 ./build/rho test "$bf" \
+            [ $n -eq $maxn ] && break
+            [ "$bf" = "$HEAVY" ] && [ $maxn -gt 1 ] && break
+            cap $hcap ./build/rho test "$bf" \
                 > "/tmp/gate-2b-$(basename "$bf").log" 2>&1 &
             wave="$wave $!"
             shift
