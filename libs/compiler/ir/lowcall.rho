@@ -962,7 +962,6 @@ fn push_cand_unique(mut cands: Vec[Node], mut homes: Vec[Module], f: Node, home:
   cands.push(f);
   homes.push(home);
 }
-
 pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
   let callee = e.callee.get();
   // W.R10: a two-segment extern call — args in declaration order,
