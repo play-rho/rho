@@ -304,16 +304,36 @@ language parity and the native targets named by its acceptance:
   args — the first flight's crash taught the distinction); the
   op is its own LIVE EDGE in every reach walk (THE PRUNING
   LAW: the fn is never called from rho, the mint alone keeps
-  it on the module's fn surface). THE DYLIB ROAD refuses
-  `fn_sym` by name at the lower (the `Ck.dl_build` gate — a C
-  callback into a dylib export must cross through the export
-  thunk machinery; that seat is the export-side callback row,
-  later); the wasm road refuses the whole native table (§19.2).
+  it on the module's fn surface). THE DYLIB-CALLBACK ROW
+  LANDED (2026-11-21, session 180): the dylib road no longer
+  refuses the mint — the DRIVER'S IR SCAN collects every
+  SymAddr and the BAND BUILDER seats a CALLBACK THUNK per
+  minted fn (the export band's own shape: the park + the
+  base-cell reload + the bl, appended after the export rows;
+  a name an export row already owns rides that row's thunk),
+  and THE MINT RE-POINT rewrites the minted far-pair AT THE
+  THUNK (the isel emitted it against the fn's label — the
+  band's base is known to the builder alone; the scan matches
+  the mac ADRP+ADD far pair, the ELF single ADR — its ±1MiB
+  law refuses by name — and the amd64 lea r10 rel32, each by
+  opcode mask plus the EXACT resolved target). THE EXPORT
+  SIGNATURE SEAT widened with it: ptr[T] params now export
+  (the driver checks each export against the CHECK graph's
+  c_lane_seat_ok — the managed struct still refuses by name;
+  the IR lane alone cannot tell a ptr from a struct
+  reference), the header spelling "void *" and the Rust twin
+  "*mut core::ffi::c_void". The wasm road refuses the whole
+  native table (§19.2).
   E2E: native149 — libc qsort sorts through the rho
   comparator, rc=0 on the mac road (codesign'd) and BOTH ELF
   roads under docker; the battery pins the lea/far-pair
   bytes, the pruning law, determinism, and the refusals by
-  name. Panic inside the callback rides D2d cut 1's boundary
+  name. THE DYLIB TWIN: native152 — the exported rho_sort
+  hands its comparator to libc qsort through fn_sym INSIDE
+  the dylib; the comparator's body touches the window (a Vec
+  allocation per comparison) so a mint that skipped the
+  thunk dies in C's entry; the C consumer asserts the exact
+  sorted bytes (the smoke's leg 7, the mac host). Panic inside the callback rides D2d cut 1's boundary
   unchanged (the trap seats' death, nothing crosses back); C
   RETAINING the code pointer past the call is lawful (code is
   immortal — the address stays valid for the process lifetime;

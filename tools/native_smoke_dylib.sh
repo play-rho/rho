@@ -425,3 +425,44 @@ EOF
         || fail "the hermetic refusal name: $(cat "$TMP/pkgapp/ph.log")"
     mv "$TMP/mac117.dylib.save" "$TMP/mac117.dylib"
     say "leg 6 ok: the .pc-locking arc (the [native] row derives the --dylib through pkg build, the exec answers, rho.lock pins the bytes and the changed library refuses by name)"
+
+    # THE DYLIB-CALLBACK ROW (the export-side callback): fn_sym on
+    # the dylib road mints the fn's CALLBACK THUNK — the driver's
+    # IR scan collects every SymAddr mint and the band builder
+    # seats a thunk per fn (the park + the base-cell reload + the
+    # bl), re-pointing the mint's far-pair at it. The comparator's
+    # body TOUCHES the window (a Vec allocation per comparison) so
+    # a mint that skipped the thunk dies in C's entry; libc qsort
+    # calls back through the minted address and the C consumer
+    # asserts the exact sorted bytes
+    cp tests/ir/native152.rho "$TMP/n152.rho"
+    cap 120 ./build/rho-self build "$TMP/n152.rho" --target=native-mac-dylib \
+        --export=rho_sort >"$TMP/n152.log" 2>&1 \
+        || fail "rho-self dylib-callback build: $(tail -1 "$TMP/n152.log")"
+    [ -s "$TMP/n152.dylib" ] || fail "no dylib-callback artifact"
+    grep -q 'int32_t rho_sort(void \*, uint32_t);' "$TMP/n152.h" \
+        || fail "the export's ptr-param prototype: $(cat "$TMP/n152.h")"
+    cat > "$TMP/n152_consumer.c" <<'CEOF'
+#include <stdio.h>
+#include <dlfcn.h>
+int main(int argc, char **argv) {
+    void *h = dlopen(argv[1], RTLD_NOW);
+    if (!h) { printf("dlopen: %s\n", dlerror()); return 1; }
+    int (*sortfn)(void *, unsigned long) = dlsym(h, "rho_sort");
+    if (!sortfn) { printf("no rho_sort\n"); return 1; }
+    int xs[5] = {42, 7, 99, 1, 20};
+    sortfn(xs, 5);
+    printf("sorted:");
+    for (int i = 0; i < 5; i++) printf(" %d", xs[i]);
+    printf("\n");
+    return (xs[0]==1 && xs[1]==7 && xs[2]==20 && xs[3]==42 && xs[4]==99) ? 0 : 1;
+}
+CEOF
+    clang -arch arm64 -o "$TMP/n152_consumer" "$TMP/n152_consumer.c" \
+        || fail "the callback consumer compile"
+    cout8=$(cap 20 "$TMP/n152_consumer" "$TMP/n152.dylib" 2>/dev/null)
+    crc8=$(cap 20 "$TMP/n152_consumer" "$TMP/n152.dylib" >/dev/null 2>&1; echo $?)
+    [ "$crc8" = 0 ] || fail "the dylib-callback consumer: expected rc=0, got '$crc8'"
+    printf '%s\n' "$cout8" | grep -q '^sorted: 1 7 20 42 99$' \
+        || fail "the dylib-callback stdout: ($cout8)"
+    say "leg 7 ok: the dylib-callback row (fn_sym mints the callback thunk — qsort through the rho comparator, the window alive under C's entry)"

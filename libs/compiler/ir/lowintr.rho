@@ -674,9 +674,14 @@ pub fn low_intrinsic[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
       return Val.I64(0);
     }
     if lw.ck.dl_build {
-      lw.err = "native: fn_sym's plain-entry callback rides the exec roads (the callee-saved base law) — a dylib's C caller crosses through the export thunks (the dylib callback row)";
-      return Val.I64(0);
     }
+    // THE DYLIB-CALLBACK ROW (the export-side callback): the
+    // mint rides the same SymAddr op — the DRIVER's IR scan
+    // collects every minted name and the band builder seats a
+    // CALLBACK THUNK per fn (the park + the cell reload + the
+    // bl), re-pointing the mint's far-pair at it (native_hdr's
+    // own seat). No export requirement: C never links the
+    // callback's symbol, it receives the minted ADDRESS
     let argf = e.args.get(0).get();
     if argf.kind != NodeKind.Path || argf.segs.len() != 1 {
       lw.err = "lowering: intrinsics.native.fn_sym wants the fn's bare name";

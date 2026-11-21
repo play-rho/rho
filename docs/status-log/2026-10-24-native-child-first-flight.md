@@ -49,7 +49,49 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
-### Session 180 (2026-11-21): D2e CUT 3's LOCKING HALF — THE .pc-LOCKING ARC (rho.toml's [native] rows, rho.lock's [[native]] rows, the hermetic digest law; D2e CLOSED)
+### Session 180b (2026-11-21): THE DYLIB-CALLBACK ROW — fn_sym through the export-thunk machinery (the driver IR scan + the band's callback thunks + the mint re-point)
+
+The D2 row's first open tail after D2e closed. THE SEAT: the
+dylib road's fn_sym mint no longer refuses — the DRIVER'S IR
+SCAN collects every SymAddr mint (first-seen, deduped) and the
+BAND BUILDER seats a CALLBACK THUNK per minted fn (the export
+band's own 44/23-byte shape — the park + the base-cell reload
++ the bl — appended after the export rows, its marker rows
+riding the same channel; a name an export row already owns
+rides that row's thunk, no duplicate bytes; the fn's own symtab
+row keeps its body offset — the backtrace's names stand).
+THE MINT RE-POINT: the isel emitted the mint's far-pair
+against the fn's LABEL (the band's base is unknown at isel
+time); the builder alone knows both offsets, so the re-point
+rides beside the band — a byte scan matching the mac
+ADRP+ADD far pair, the ELF road's single ADR (its ±1MiB law
+refuses by name), and the amd64 lea r10 rel32, each by opcode
+mask plus the EXACT resolved target (walker fills and fn-value
+seats never collide). THE EXPORT SIGNATURE SEAT widened: ptr[T]
+params now export — the driver checks each export against the
+CHECK graph's c_lane_seat_ok (the managed struct still refuses
+by name, the same text; the IR lane alone cannot tell a ptr
+from a struct reference — both seat Ref), the C header
+spelling "void *" and the Rust twin "*mut core::ffi::c_void";
+the macho writer's pairing check relaxed to two-per-thunk
+(every export's pair present, the count even). FLIGHT FINDS:
+rho big literals default to i32 and truncate silently in
+bit-mask contexts (the anchors `as i64` on every 2^31+
+constant), and two hand-computed decimal masks were wrong by
+0x300/0x7C00 — the diagnostic method (a standalone probe
+feeding the helper the flight's exact bytes) settled it in
+minutes. Witnesses: native152 (the exported rho_sort hands its
+window-TOUCHING comparator — a Vec allocation per comparison —
+to libc qsort through fn_sym INSIDE the dylib; a mint that
+skipped the thunk dies in C's entry), the smoke's leg 7 (the
+C consumer asserts the exact sorted bytes on the mac host),
+battery_macho_dylib 9/9 (the mint re-point's three ISA shapes
+on synthetic bytes — the patch lands on the exact-target pair,
+never a decoy; the ADR's range refusal; the two-per-thunk
+re-pin), battery_elf_dyn green. D2's remaining surface: the
+mac-system-dylib row, then G6.
+
+
 
 The register's last open D2e tail: the lockfile's native rows +
 rho-pkg's consumption of the .pc row. THE MANIFEST: rho.toml's

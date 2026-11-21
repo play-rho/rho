@@ -1564,23 +1564,34 @@ test "elf dyn: D2d cut 3 — the callback's determinism (the same build twice, b
 // each stay under the case cap)
 test "elf dyn: D2d cut 3 — the callback seat's refusals (the dylib gate, the arg and signature laws)" {
   let none7: Vec[string] = Vec.default();
-  // THE DYLIB-ARTIFACT REFUSAL (the dl_build gate — the plain
-  // entry is the exec roads' law, a dylib's C caller crosses
-  // through the export thunks)
+  // THE DYLIB-CALLBACK ROW's flip (2026-11-21): the .so road no
+  // longer refuses fn_sym — the mint re-points at the callback
+  // thunk (the band builder's own seat); exporting cmp beside
+  // the mint builds WHOLE, the comparator's body and its thunk
+  // both riding the image
   let mut ex6: Vec[string] = Vec.default();
   ex6.push("cmp");
   match build_native_os_dl("tests/ir/native149.rho", "arm64", 0, false, none7, none7, ex6, "") {
-    Result.Ok(_) => {
-      printf("the dylib road built a plain-entry callback?!\n");
-      assert(false);
-      return;
-    },
-    Result.Err(ed) => {
-      if !str_contains(ed, "rides the exec roads") {
-        printf("the dylib refusal: {}\n", ed);
+    Result.Ok(soimg) => {
+      // cmp's ldrsw pair rides the image (the mint's pruning law)
+      let mut saw2 = false;
+      let mut k2: usize = 0;
+      while k2 + 8 <= len(soimg) {
+        if soimg[k2] == 2 && soimg[k2 + 1] == 0 && soimg[k2 + 2] == 128 && soimg[k2 + 3] == 185 && soimg[k2 + 4] == 32 && soimg[k2 + 5] == 0 && soimg[k2 + 6] == 128 && soimg[k2 + 7] == 185 {
+          saw2 = true;
+        }
+        k2 = k2 + 1;
+      }
+      if !saw2 {
+        printf("the .so callback image lost the comparator\n");
         assert(false);
         return;
       }
+    },
+    Result.Err(ed) => {
+      printf("the dylib callback build refused: {}\n", ed);
+      assert(false);
+      return;
     },
   }
   // THE CHECK-TIME REFUSALS: a non-fn argument, a non-scalar

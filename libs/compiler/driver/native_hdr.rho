@@ -66,6 +66,14 @@ fn c_ty(t: IrTy) -> Result[string, string] {
     IrTy.Bool => {
       return Result.Ok("bool");
     },
+    // THE DYLIB-CALLBACK ROW's export seat: Ty.Ptr rides the Ref
+    // lane (ir_ty's own law) and C spells it void* — the MANAGED
+    // struct refusal moved to the driver, which checks each
+    // export against the CHECK graph's c_lane_seat_ok (the IR
+    // lane alone cannot tell a ptr from a struct reference)
+    IrTy.Ref => {
+      return Result.Ok("void *");
+    },
     _ => {
       return Result.Err("non-scalar");
     },
@@ -215,7 +223,119 @@ pub fn dylib_header_c(funcs: Vec[IrFunc], exports: Vec[string], install_name: st
 // deltas + the END row past the band — the bounded resolver's
 // law). Cut from native.rho's dylib road at the source-size
 // law's demand (session 171 — this file's own seam rhythm)
-pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: Vec[string]) -> Result[[]u8, string] {
+// THE MINT RE-POINT (the dylib-callback row): fn_sym's far-pair
+// on the dylib road must land C at the EXPORT THUNK, never the
+// fn's plain entry — the isel emitted the pair against the fn's
+// own label (the band's base is unknown at isel time), and the
+// band builder ALONE knows both offsets, so the re-point rides
+// beside it. The scan recognizes the mint's arm64 shapes by
+// opcode mask — the mac ADRP X16 + ADD X16,X16,#lo12 far pair,
+// the ELF road's single ADR X16 — and the EXACT resolved target
+// (the export's own fn offset; walker fills and fn-value seats
+// target other offsets or ride the tramp pass, never colliding).
+// Returns the patch count; the ELF ADR's ±1MiB law refuses by
+// name when the band sits out of reach. (Word constants: the
+// ADRP X16 opcode 0x90000010 = 2415919120; ADR X16 = 268435472;
+// the opcode+Rd mask 0x9F00001F = 2667577375; ADD X16,X16,#imm
+// 0x91000210 = 2432696848 with the imm12 mask-off 0xFFC003FF =
+// 4290774015; the bare opcode bases 0x90000000 = 2415919104,
+// 0x91000210 above, 0x10000000 = 268435456)
+pub fn mint_repoint_arm64(mut code: []u8, fn_off: i64, to: i64) -> Result[i64, string] {
+  let mut n: i64 = 0;
+  let mut p: i64 = 0;
+  while p + 4 <= len(code) as i64 {
+    let w: i64 = code[p as usize] as i64 | code[(p + 1) as usize] as i64 << 8 | code[(p + 2) as usize] as i64 << 16 | code[(p + 3) as usize] as i64 << 24;
+    let is_adrp = (w & 2667577375 as i64) == 2415919120 as i64;
+    let is_adr = (w & 2667577375 as i64) == 268435472 as i64;
+    if is_adrp && p + 8 <= len(code) as i64 {
+      let w2: i64 = code[(p + 4) as usize] as i64 | code[(p + 5) as usize] as i64 << 8 | code[(p + 6) as usize] as i64 << 16 | code[(p + 7) as usize] as i64 << 24;
+      if (w2 & 4290774015 as i64) == 2432696848 as i64 {
+        // the resolved target: the adrp page + the add's imm12
+        let immlo = w >> 29 & 3;
+        let immhi = w >> 5 & 131071;
+        let mut imm = immhi << 2 | immlo;
+        if imm >= 1048576 {
+          imm = imm - 2097152;
+        }
+        let target = (p & -4096) + (imm << 12) + (w2 >> 10 & 4095);
+        if target == fn_off {
+          // re-encode against the thunk: the adrp page + the lo12
+          let page_delta = (to & -4096) - (p & -4096) >> 12;
+          let wn = 2415919104 as i64 | (page_delta & 3) << 29 | (page_delta >> 2 & 131071) << 5 | 16;
+          let w2n = 2432696848 as i64 | (to & 4095) << 10;
+          code[p as usize] = (wn & 255) as u8;
+          code[(p + 1) as usize] = (wn >> 8 & 255) as u8;
+          code[(p + 2) as usize] = (wn >> 16 & 255) as u8;
+          code[(p + 3) as usize] = (wn >> 24 & 255) as u8;
+          code[(p + 4) as usize] = (w2n & 255) as u8;
+          code[(p + 5) as usize] = (w2n >> 8 & 255) as u8;
+          code[(p + 6) as usize] = (w2n >> 16 & 255) as u8;
+          code[(p + 7) as usize] = (w2n >> 24 & 255) as u8;
+          n = n + 1;
+          p = p + 8;
+        } else {
+          p = p + 4;
+        }
+      } else {
+        p = p + 4;
+      }
+    } else {
+      if is_adr {
+        let immlo2 = w >> 29 & 3;
+        let immhi2 = w >> 5 & 131071;
+        let mut imm2 = immhi2 << 2 | immlo2;
+        if imm2 >= 1048576 {
+          imm2 = imm2 - 2097152;
+        }
+        if p + imm2 == fn_off {
+          // re-encode the ADR against the thunk (the ±1MiB law)
+          let d = to - p;
+          if d > 1048575 || d < 0 - 1048576 {
+            return Result.Err("native: fn_sym's mint sits over 1MiB from its export thunk (the ELF road's ADR law — move the mint or export fewer fns)");
+          }
+          let wn2 = 268435456 as i64 | (d & 3) << 29 | (d >> 2 & 131071) << 5 | 16;
+          code[p as usize] = (wn2 & 255) as u8;
+          code[(p + 1) as usize] = (wn2 >> 8 & 255) as u8;
+          code[(p + 2) as usize] = (wn2 >> 16 & 255) as u8;
+          code[(p + 3) as usize] = (wn2 >> 24 & 255) as u8;
+          n = n + 1;
+        }
+        p = p + 4;
+      } else {
+        p = p + 4;
+      }
+    }
+  }
+  return Result.Ok(n);
+}
+// the amd64 twin: the mint's lea r10, [rip+rel32] (4C 8D 15) —
+// the exact-target law rides the rel32 (site + 7 + rel32)
+pub fn mint_repoint_amd64(mut code: []u8, fn_off: i64, to: i64) -> Result[i64, string] {
+  let mut n: i64 = 0;
+  let mut p: i64 = 0;
+  while p + 7 <= len(code) as i64 {
+    if code[p as usize] == 76 && code[(p + 1) as usize] == 141 && code[(p + 2) as usize] == 21 {
+      let rel: i64 = code[(p + 3) as usize] as i64 | code[(p + 4) as usize] as i64 << 8 | code[(p + 5) as usize] as i64 << 16 | code[(p + 6) as usize] as i64 << 24;
+      let mut rels = rel;
+      if rels >= 2147483648 as i64 {
+        rels = rels - 4294967296 as i64;
+      }
+      if p + 7 + rels == fn_off {
+        let d = to - (p + 7);
+        code[(p + 3) as usize] = (d & 255) as u8;
+        code[(p + 4) as usize] = (d >> 8 & 255) as u8;
+        code[(p + 5) as usize] = (d >> 16 & 255) as u8;
+        code[(p + 6) as usize] = (d >> 24 & 255) as u8;
+        n = n + 1;
+      }
+      p = p + 7;
+    } else {
+      p = p + 1;
+    }
+  }
+  return Result.Ok(n);
+}
+pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: Vec[string], callbacks: Vec[string]) -> Result[[]u8, string] {
   // resolve each export against the SYMS (the writer's own
   // predicate — the same refusals; the thunk's bl and the
   // C-visible re-point both read this one pass)
@@ -244,6 +364,51 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
       xi2 = xi2 + 1;
     }
   };
+  // THE DYLIB-CALLBACK ROW: the minted fns (the driver's IR scan
+  // of every SymAddr) ride the SAME band as callback rows — a
+  // thunk each (the park + the cell reload + the bl), appended
+  // after the export rows. A name an export row already owns
+  // rides that row's thunk (the mint re-points at it below — no
+  // duplicate band bytes); the symtab tail rows and their names
+  // were emitted by the isel against exports-then-callbacks, the
+  // SAME order this band lays out
+  let mut crow: Vec[i64] = Vec.default();
+  {
+    let mut ci3: usize = 0;
+    while ci3 < callbacks.len() {
+      let wantc = callbacks.get(ci3).get();
+      let mut hitc: i64 = 0 - 1;
+      let mut hitsc: i64 = 0;
+      let mut si6: usize = 0;
+      while si6 < syms2.len() {
+        if export_matches(syms2.get(si6).get().name, wantc) {
+          hitc = si6 as i64;
+          hitsc = hitsc + 1;
+        }
+        si6 = si6 + 1;
+      }
+      if hitsc == 0 {
+        return Result.Err("native: fn_sym's target '" + wantc + "' names no module fn (the callback thunk)");
+      }
+      if hitsc > 1 {
+        return Result.Err("native: fn_sym's target '" + wantc + "' matches more than one module fn (the name is ambiguous)");
+      }
+      let mut owned = false;
+      {
+        let mut ei6: usize = 0;
+        while ei6 < trow.len() {
+          if trow.get(ei6).get() == hitc {
+            owned = true;
+          }
+          ei6 = ei6 + 1;
+        }
+      };
+      if !owned {
+        crow.push(hitc);
+      }
+      ci3 = ci3 + 1;
+    }
+  };
   // the band: 44 bytes per export (eleven words: stp, adrp, ldr,
   // cbz, bl, ldp, ret, bl-init, adrp, ldr, b), appended to the
   // module image (inside __text — the fns' own offsets never
@@ -263,12 +428,18 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
   // mincore probe) and reloads the cell before the export's bl.
   // The dlopen road takes the fast lane (the cell already sits).
   let base: i64 = (len(code0) as i64 + 3) / 4 * 4;
+  let nrows: i64 = trow.len() as i64 + crow.len() as i64;
   let mut band: Vec[u8] = Vec.default();
   {
     let mut bi: usize = 0;
-    while bi < trow.len() {
+    while bi < nrows as usize {
       let t0: i64 = base + 44 * (bi as i64);
-      let fn_off: i64 = syms2.get(trow.get(bi).get() as usize).get().off as i64;
+      let row_sym: i64 = if bi < trow.len() {
+        trow.get(bi).get()
+      } else {
+        crow.get(bi - trow.len()).get()
+      };
+      let fn_off: i64 = syms2.get(row_sym as usize).get().off as i64;
       // THE ARM BRANCH LAW: target = the bl's OWN pc + imm26*4 —
       // no +4 (x86 rel32's next-instr base does not ride here;
       // the first flight's (t0+16) landed every export 4 bytes
@@ -315,6 +486,29 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
       bi2 = bi2 + 1;
     }
   };
+  // THE MINT RE-POINT (the dylib-callback row): every fn_sym
+  // mint of an exported fn now targets its THUNK — the offsets
+  // are known HERE alone (the isel emitted the pair against the
+  // fn's own label); the read of the fn's offset rides BEFORE
+  // the re-point block below overwrites the row
+  {
+    let mut mi: usize = 0;
+    while mi < nrows as usize {
+      let row_sym_m: i64 = if mi < trow.len() {
+        trow.get(mi).get()
+      } else {
+        crow.get(mi - trow.len()).get()
+      };
+      let fn_off_m: i64 = syms2.get(row_sym_m as usize).get().off as i64;
+      match mint_repoint_arm64(mut code1, fn_off_m, base + 44 * (mi as i64)) {
+        Result.Err(em) => {
+          return Result.Err(em);
+        },
+        Result.Ok(_) => {},
+      }
+      mi = mi + 1;
+    }
+  };
   // the exported rows RE-POINT at their thunks (the C symbol's
   // address — the TRUE entry at the stp, never the adrp seat:
   // a symbol that skips the park unbalances the caller's frame
@@ -326,12 +520,22 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
   // the cell's page)
   {
     let mut bi3: usize = 0;
-    while bi3 < trow.len() {
+    while bi3 < nrows as usize {
       let t0b: i64 = base + 44 * (bi3 as i64);
-      syms2.get(trow.get(bi3).get() as usize).get().off = t0b as i32;
-      syms2.push(NativeSym { off: t0b as i32, name: "dylib_thunk_" + dylib_exports.get(bi3).get() });
-      syms2.push(NativeSym { off: (t0b + 4) as i32, name: "dylib_thunk_p_" + dylib_exports.get(bi3).get() });
-      syms2.push(NativeSym { off: (t0b + 32) as i32, name: "dylib_thunk_q_" + dylib_exports.get(bi3).get() });
+      // the export rows re-point at their thunks (the C symbol);
+      // the callback rows keep the fn's own row (its backtrace
+      // name and body offset — the thunk carries its own row)
+      if bi3 < trow.len() {
+        syms2.get(trow.get(bi3).get() as usize).get().off = t0b as i32;
+      }
+      let nm3: string = if bi3 < trow.len() {
+        dylib_exports.get(bi3).get()
+      } else {
+        callbacks.get(bi3 - trow.len()).get()
+      };
+      syms2.push(NativeSym { off: t0b as i32, name: "dylib_thunk_" + nm3 });
+      syms2.push(NativeSym { off: (t0b + 4) as i32, name: "dylib_thunk_p_" + nm3 });
+      syms2.push(NativeSym { off: (t0b + 32) as i32, name: "dylib_thunk_q_" + nm3 });
       bi3 = bi3 + 1;
     }
   };
@@ -352,10 +556,10 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
     return Result.Err("native: the dylib build lost its symtab anchor (internal)");
   }
   let cnt_st: i64 = code1[anchor_st as usize] as i64 | code1[(anchor_st + 1) as usize] as i64 << 8 | code1[(anchor_st + 2) as usize] as i64 << 16 | code1[(anchor_st + 3) as usize] as i64 << 24;
-  let first_thunk: i64 = cnt_st - 1 - trow.len() as i64;
+  let first_thunk: i64 = cnt_st - 1 - nrows;
   {
     let mut pi6: usize = 0;
-    while pi6 < trow.len() {
+    while pi6 < nrows as usize {
       let cell: usize = (anchor_st + 8 + 8 * (first_thunk + pi6 as i64)) as usize;
       let d6: i64 = base + 44 * (pi6 as i64) - anchor_st;
       code1[cell] = (d6 & 255) as u8;
@@ -397,7 +601,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
 // per thunk (the lea's disp32 at t0+3 — the writer alone owns
 // the cell's final seat); entry + p marker rows per export, no q
 // (the arm64 band's second reload seat has no amd64 twin)
-pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: Vec[string]) -> Result[[]u8, string] {
+pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: Vec[string], callbacks: Vec[string]) -> Result[[]u8, string] {
   // resolve each export against the SYMS (the writer's own
   // predicate — the same refusals as the arm64 band)
   let mut trow: Vec[i64] = Vec.default();
@@ -425,14 +629,65 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
       xi2 = xi2 + 1;
     }
   };
+  // THE DYLIB-CALLBACK ROW: the minted fns (the driver's IR scan
+  // of every SymAddr) ride the SAME band as callback rows — a
+  // thunk each (the park + the cell reload + the bl), appended
+  // after the export rows. A name an export row already owns
+  // rides that row's thunk (the mint re-points at it below — no
+  // duplicate band bytes); the symtab tail rows and their names
+  // were emitted by the isel against exports-then-callbacks, the
+  // SAME order this band lays out
+  let mut crow: Vec[i64] = Vec.default();
+  {
+    let mut ci3: usize = 0;
+    while ci3 < callbacks.len() {
+      let wantc = callbacks.get(ci3).get();
+      let mut hitc: i64 = 0 - 1;
+      let mut hitsc: i64 = 0;
+      let mut si6: usize = 0;
+      while si6 < syms2.len() {
+        if export_matches(syms2.get(si6).get().name, wantc) {
+          hitc = si6 as i64;
+          hitsc = hitsc + 1;
+        }
+        si6 = si6 + 1;
+      }
+      if hitsc == 0 {
+        return Result.Err("native: fn_sym's target '" + wantc + "' names no module fn (the callback thunk)");
+      }
+      if hitsc > 1 {
+        return Result.Err("native: fn_sym's target '" + wantc + "' matches more than one module fn (the name is ambiguous)");
+      }
+      let mut owned = false;
+      {
+        let mut ei6: usize = 0;
+        while ei6 < trow.len() {
+          if trow.get(ei6).get() == hitc {
+            owned = true;
+          }
+          ei6 = ei6 + 1;
+        }
+      };
+      if !owned {
+        crow.push(hitc);
+      }
+      ci3 = ci3 + 1;
+    }
+  };
   // THE ALIGN LAW's twin: the band's base on the 4-byte grid
   let base: i64 = (len(code0) as i64 + 3) / 4 * 4;
+  let nrows2: i64 = trow.len() as i64 + crow.len() as i64;
   let mut band: Vec[u8] = Vec.default();
   {
     let mut bi: usize = 0;
-    while bi < trow.len() {
+    while bi < nrows2 as usize {
       let t0: i64 = base + 23 * (bi as i64);
-      let fn_off: i64 = syms2.get(trow.get(bi).get() as usize).get().off as i64;
+      let row_sym: i64 = if bi < trow.len() {
+        trow.get(bi).get()
+      } else {
+        crow.get(bi - trow.len()).get()
+      };
+      let fn_off: i64 = syms2.get(row_sym as usize).get().off as i64;
       // call init (module offset 0 — the dlinit head): rel32 from
       // the call's NEXT instruction
       let disp0: i64 = 0 - (t0 + 18);
@@ -483,15 +738,43 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
       bi2 = bi2 + 1;
     }
   };
+  // THE MINT RE-POINT's amd64 twin: the fn_sym mint's lea now
+  // targets the thunk (the offsets known here alone — read before
+  // the re-point below overwrites the rows)
+  {
+    let mut mi: usize = 0;
+    while mi < nrows2 as usize {
+      let row_sym_m: i64 = if mi < trow.len() {
+        trow.get(mi).get()
+      } else {
+        crow.get(mi - trow.len()).get()
+      };
+      let fn_off_m: i64 = syms2.get(row_sym_m as usize).get().off as i64;
+      match mint_repoint_amd64(mut code1, fn_off_m, base + 23 * (mi as i64)) {
+        Result.Err(em) => {
+          return Result.Err(em);
+        },
+        Result.Ok(_) => {},
+      }
+      mi = mi + 1;
+    }
+  };
   // the exported rows RE-POINT at their thunks (the TRUE entry);
   // entry + p marker rows per export (the lea's disp32 at +3)
   {
     let mut bi3: usize = 0;
-    while bi3 < trow.len() {
+    while bi3 < nrows2 as usize {
       let t0b: i64 = base + 23 * (bi3 as i64);
-      syms2.get(trow.get(bi3).get() as usize).get().off = t0b as i32;
-      syms2.push(NativeSym { off: t0b as i32, name: "dylib_thunk_" + dylib_exports.get(bi3).get() });
-      syms2.push(NativeSym { off: (t0b + 3) as i32, name: "dylib_thunk_p_" + dylib_exports.get(bi3).get() });
+      if bi3 < trow.len() {
+        syms2.get(trow.get(bi3).get() as usize).get().off = t0b as i32;
+      }
+      let nm3b: string = if bi3 < trow.len() {
+        dylib_exports.get(bi3).get()
+      } else {
+        callbacks.get(bi3 - trow.len()).get()
+      };
+      syms2.push(NativeSym { off: t0b as i32, name: "dylib_thunk_" + nm3b });
+      syms2.push(NativeSym { off: (t0b + 3) as i32, name: "dylib_thunk_p_" + nm3b });
       bi3 = bi3 + 1;
     }
   };
@@ -540,6 +823,11 @@ fn rs_ty(t: IrTy) -> Result[string, string] {
     },
     IrTy.F64 => {
       return Result.Ok("f64");
+    },
+    // THE DYLIB-CALLBACK ROW's export seat, the Rust twin: the
+    // ptr lane is *mut core::ffi::c_void (fully qualified — no
+    IrTy.Ref => {
+      return Result.Ok("*mut core::ffi::c_void");
     },
     _ => {
       return Result.Err("leaves the scalar seat");
@@ -638,7 +926,6 @@ pub fn dylib_header_rs(funcs: Vec[IrFunc], exports: Vec[string], install_name: s
   };
   return Result.Ok(out);
 }
-
 // D2e cut 1: LINK METADATA — the artifact-side package row. A
 // pkgconf-shaped `<stem>.pc` beside the artifact + header: the
 // soname (the DT_NEEDED/LC_LOAD_DYLIB name the consumer links),

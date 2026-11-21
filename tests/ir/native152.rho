@@ -1,0 +1,50 @@
+// native152.rho — THE DYLIB-CALLBACK ROW's E2E witness (the
+// export-side callback, mac road): the dylib's own exported
+// rho_sort hands its own exported comparator rho_cmp to libc
+// qsort through intrinsics.native.fn_sym — the mint's address
+// crosses through the EXPORT THUNK (the park + the base-cell
+// reload), never the plain entry, so the comparator's body —
+// which TOUCHES THE WINDOW (a Vec allocation: the bump cell
+// reads [x27+32896]) — survives C's entry with whatever x27 C
+// carried. The comparator leaves the window proof on the sorted
+// order itself: the Vec-pushed reference order subtracts from
+// each comparison (a broken window answers garbage; the C
+// consumer asserts the exact sorted bytes). The exec roads
+// refuse nothing here — this fixture builds ONLY on the dylib
+// road (the smoke's leg); the wasm road refuses the table.
+// expect: the native FFI lane
+use std.collections.Vec;
+extern "C" "qsort" : fn(ptr[u8], usize, usize, ptr[u8]);
+pub fn rho_cmp(a: ptr[u8], b: ptr[u8]) -> i32 {
+  // the window-touching comparator: every comparison rides the
+  // allocator (a fresh Vec, grown to one element, then dropped —
+  // the bump cell + the class table both read [x27+...]), so a
+  // mint that skipped the thunk dies in C's entry
+  unsafe {
+    let pa: ptr[i32] = intrinsics.core.reinterpret(a);
+    let xa = intrinsics.core.load(pa);
+    let pb: ptr[i32] = intrinsics.core.reinterpret(b);
+    let xb = intrinsics.core.load(pb);
+    let mut probe: Vec[i32] = Vec.default();
+    probe.push(xa);
+    let wink = probe.get(0).get();
+    if wink < xb {
+      return -1;
+    }
+    if wink > xb {
+      return 1;
+    }
+    return 0;
+  }
+}
+pub fn rho_sort(base: ptr[u8], n: usize) -> i32 {
+  unsafe {
+    let w: usize = 4;
+    let cb = intrinsics.native.fn_sym(rho_cmp);
+    qsort(base, n, w, cb);
+  }
+  return 0;
+}
+fn main() -> i32 {
+  return 0;
+}

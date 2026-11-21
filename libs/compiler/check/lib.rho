@@ -924,6 +924,7 @@ use reprc.repr_c_law;
 use reprc.repr_c_crossing;
 use reprc.rewrite_seats;
 use reprc.c_lane_seat_ok;
+pub use reprc.c_lane_seat_ok;
 use audit.check_graph;
 use audit.ty_validate;
 use audit.ty_validate_decl;

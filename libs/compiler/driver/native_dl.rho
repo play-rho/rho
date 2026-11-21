@@ -33,6 +33,7 @@ use native_lower.lower_into_native;
 use std.text.ends_with;
 use std.text.starts_with;
 use check.lookup_type;
+use check.c_lane_seat_ok;
 use parse.NodeKind;
 use check.CVal;
 use check;
@@ -143,8 +144,9 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
           };
           // D2d cut 3: the dylib-artifact gate — fn_sym's plain
           // entry is the exec roads' law alone (a dylib's C caller
-          // crosses through the export thunks, its own later row);
-          // the lowering refuses by name under the flag
+          // crosses through the export thunks — THE DYLIB-CALLBACK
+          // ROW: the mint gates on the export set and the band
+          // builder re-points the minted far-pair at the thunk)
           if dylib_exports.len() > 0 {
             cn.dl_build = true;
           }
@@ -153,6 +155,59 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
               return Result.Err("check: " + e);
             },
             Result.Ok(ck) => {
+              // THE DYLIB-CALLBACK ROW's export gate: every export
+              // must cross as C scalars at the CHECK level —
+              // c_lane_seat_ok seats ptr[T] (the row's own law:
+              // qsort-style entries hand C pointers) while the
+              // MANAGED struct and aggregate rows refuse by name.
+              // The refusal USED to ride the IR-lane type map,
+              // which cannot tell a ptr from a struct reference
+              // (both seat Ref — the header's void* row is safe
+              // only behind this gate)
+              if dylib_exports.len() > 0 {
+                let mut ei9: usize = 0;
+                while ei9 < dylib_exports.len() {
+                  let want9 = dylib_exports.get(ei9).get();
+                  let mut found9 = false;
+                  for m9 in ck.g.modules.items() {
+                    for d9 in m9.pf.decls.items() {
+                      if d9.kind == NodeKind.Fn && export_matches(d9.name, want9) {
+                        found9 = true;
+                        let mut ok9 = true;
+                        for p9 in d9.params.items() {
+                          match p9.ty {
+                            Option.Some(pt9) => {
+                              if !c_lane_seat_ok(ck, m9, pt9) {
+                                ok9 = false;
+                              }
+                            },
+                            Option.None => {},
+                          }
+                        }
+                        let mut bad_ret = false;
+                        match d9.ret {
+                          Option.Some(rt9) => {
+                            if !same(rt9, Ty.Unit) && !c_lane_seat_ok(ck, m9, rt9) {
+                              bad_ret = true;
+                            }
+                          },
+                          Option.None => {},
+                        }
+                        if bad_ret {
+                          return Result.Err("native: --export " + want9 + " leaves the scalar C seat (a managed or row return; the dylib exports the scalar class alone in this cut)");
+                        }
+                        if !ok9 {
+                          return Result.Err("native: --export " + want9 + " leaves the scalar C seat (a managed or row parameter; the dylib exports the scalar class alone in this cut)");
+                        }
+                      }
+                    }
+                  }
+                  if !found9 {
+                    return Result.Err("native: --export " + want9 + " names no module fn (the dylib exports module fns alone)");
+                  }
+                  ei9 = ei9 + 1;
+                }
+              }
               // THE PROGRESS MARKERS (session 76, the ring's
               // patience question): the capped leg-2 flights die
               // with no diagnostic — a wedge and a slow build are
@@ -1321,13 +1376,41 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                     return Result.Err("native: the .so artifact's debug seat rides a later row (D2-LNX)");
                   }
                   eprintf("native: isel amd64-linux .so ({} fns)\n", ordered.len() as i64);
+                  // THE DYLIB-CALLBACK ROW's scan, the amd64 twin
+                  let mut cbnames3: Vec[string] = Vec.default();
+                  {
+                    for fcb3 in ordered.items() {
+                      for bcb3 in fcb3.blocks.items() {
+                        for icb3 in bcb3.insts.items() {
+                          match icb3.op {
+                            IrOp.SymAddr(nmc3) => {
+                              let mut seen3 = false;
+                              {
+                                let mut zi3: usize = 0;
+                                while zi3 < cbnames3.len() {
+                                  if cbnames3.get(zi3).get() == nmc3 {
+                                    seen3 = true;
+                                  }
+                                  zi3 = zi3 + 1;
+                                }
+                              };
+                              if !seen3 {
+                                cbnames3.push(nmc3);
+                              }
+                            },
+                            _ => {},
+                          }
+                        }
+                      }
+                    }
+                  };
                   let mut symsd2: Vec[NativeSym] = Vec.default();
                   match isel_module_rt_wpg_amd64_s(ordered, rt, wslots, pool_top, gcells, gseed, 1, mut symsd2) {
                     Result.Err(ed2) => {
                       return Result.Err("native: " + ed2);
                     },
                     Result.Ok(coded2) => {
-                      match dylib_thunk_band_amd64(coded2, mut symsd2, dylib_exports) {
+                      match dylib_thunk_band_amd64(coded2, mut symsd2, dylib_exports, cbnames3) {
                         Result.Err(etd2) => {
                           return Result.Err(etd2);
                         },
@@ -1552,17 +1635,63 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                 let mut syms2: Vec[NativeSym] = Vec.default();
                 // N1.d2 CUT 3: the debug twin's seat (the mac lane)
                 let mut lines2: Vec[FnLines] = Vec.default();
+                // THE DYLIB-CALLBACK ROW: the driver's IR scan —
+                // every SymAddr mint (fn_sym's op) names a fn
+                // that C calls back through a THUNK; the band
+                // builder seats one per name (first-seen order,
+                // deduped — the isel's thunks list and the band
+                // lay out the SAME exports-then-callbacks order)
+                let mut cbnames: Vec[string] = Vec.default();
+                {
+                  for fcb in ordered.items() {
+                    for bcb in fcb.blocks.items() {
+                      for icb in bcb.insts.items() {
+                        match icb.op {
+                          IrOp.SymAddr(nmc) => {
+                            let mut seen = false;
+                            {
+                              let mut zi: usize = 0;
+                              while zi < cbnames.len() {
+                                if cbnames.get(zi).get() == nmc {
+                                  seen = true;
+                                }
+                                zi = zi + 1;
+                              }
+                            };
+                            if !seen {
+                              cbnames.push(nmc);
+                            }
+                          },
+                          _ => {},
+                        }
+                      }
+                    }
+                  }
+                };
                 // D2d cut 2: the dylib road's THUNK ROWS ride the
                 // symtab (pre-zeroed patch seats); plain roads
                 // seat none
                 let no_thunks: Vec[string] = Vec.default();
+                let mut thunks_all: Vec[string] = Vec.default();
+                {
+                  let mut ti9: usize = 0;
+                  while ti9 < dylib_exports.len() {
+                    thunks_all.push(dylib_exports.get(ti9).get());
+                    ti9 = ti9 + 1;
+                  }
+                  let mut ti10: usize = 0;
+                  while ti10 < cbnames.len() {
+                    thunks_all.push(cbnames.get(ti10).get());
+                    ti10 = ti10 + 1;
+                  }
+                };
                 let ires2 = if dbg {
                   isel_module_rt_mac_g_arm64_sd(ordered, rt, wslots, 0, pool, gcells, gseed, if dylib_exports.len() > 0 {
                     1
                   } else {
                     0
                   }, mut syms2, if dylib_exports.len() > 0 {
-                      dylib_exports
+                      thunks_all
                     } else {
                       no_thunks
                     }, fm, mut lines2)
@@ -1572,7 +1701,7 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                   } else {
                     0
                   }, mut syms2, if dylib_exports.len() > 0 {
-                      dylib_exports
+                      thunks_all
                     } else {
                       no_thunks
                     })
@@ -1655,7 +1784,7 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                       // own seat now (dylib_thunk_band — the source-
                       // size law's repayment; the syms re-points and
                       // the patch seats ride the call's mut seat)
-                      let code1 = match dylib_thunk_band(code0, mut syms2, dylib_exports) {
+                      let code1 = match dylib_thunk_band(code0, mut syms2, dylib_exports, cbnames) {
                         Result.Err(etb) => {
                           return Result.Err(etb);
                         },
@@ -1855,13 +1984,56 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                     return Result.Err("native: the .so artifact's debug seat rides a later row (D2-LNX)");
                   }
                   eprintf("native: isel arm64-linux .so ({} fns)\n", ordered.len() as i64);
+                  // THE DYLIB-CALLBACK ROW's scan (the mac road's
+                  // own law, the .so twin): every SymAddr mint
+                  // seats a callback thunk
+                  let mut cbnames2: Vec[string] = Vec.default();
+                  {
+                    for fcb2 in ordered.items() {
+                      for bcb2 in fcb2.blocks.items() {
+                        for icb2 in bcb2.insts.items() {
+                          match icb2.op {
+                            IrOp.SymAddr(nmc2) => {
+                              let mut seen2 = false;
+                              {
+                                let mut zi2: usize = 0;
+                                while zi2 < cbnames2.len() {
+                                  if cbnames2.get(zi2).get() == nmc2 {
+                                    seen2 = true;
+                                  }
+                                  zi2 = zi2 + 1;
+                                }
+                              };
+                              if !seen2 {
+                                cbnames2.push(nmc2);
+                              }
+                            },
+                            _ => {},
+                          }
+                        }
+                      }
+                    }
+                  };
+                  let mut thunks_all2: Vec[string] = Vec.default();
+                  {
+                    let mut ti11: usize = 0;
+                    while ti11 < dylib_exports.len() {
+                      thunks_all2.push(dylib_exports.get(ti11).get());
+                      ti11 = ti11 + 1;
+                    }
+                    let mut ti12: usize = 0;
+                    while ti12 < cbnames2.len() {
+                      thunks_all2.push(cbnames2.get(ti12).get());
+                      ti12 = ti12 + 1;
+                    }
+                  };
                   let mut symsd: Vec[NativeSym] = Vec.default();
-                  match isel_module_rt_wpx_arm64_s(ordered, rt, wslots, pool_top, 0, pool, gcells, gseed, 1, mut symsd, dylib_exports) {
+                  match isel_module_rt_wpx_arm64_s(ordered, rt, wslots, pool_top, 0, pool, gcells, gseed, 1, mut symsd, thunks_all2) {
                     Result.Err(ed) => {
                       return Result.Err("native: " + ed);
                     },
                     Result.Ok(coded) => {
-                      match dylib_thunk_band(coded, mut symsd, dylib_exports) {
+                      match dylib_thunk_band(coded, mut symsd, dylib_exports, cbnames2) {
                         Result.Err(etd) => {
                           return Result.Err(etd);
                         },
