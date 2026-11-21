@@ -422,11 +422,27 @@ language parity and the native targets named by its acceptance:
   through intrinsics.core.load). The mac road's system-libz row
   is REGISTERED (zlib is not in libSystem's public symbol
   surface on modern macOS — the mac system-dylib dep row, its
-  own later cut). Witnesses: the smoke's dlnx n150 legs (the
+  own later cut). THE ROW'S DESIGN, registered docs-first with
+  the landing (2026-11-21, session 180's third arc): modern
+  macOS seats its system libraries in the dyld shared cache
+  alone — /usr/lib/libz.1.dylib has NO on-disk file (a dangling
+  symlink), so the trie-reading --dylib row cannot apply. THE
+  LAW: libSystem's own bind is ALREADY a by-name fallback with
+  no probe (the implicit last ordinal answers every unowned
+  extern "C" symbol — a miss dies at dyld load, the C lane's
+  standing contract); the --system-dylib=<load-path> row
+  GENERALIZES that fallback to a NAMED library — an
+  LC_LOAD_DYLIB row for the path verbatim, every extern no
+  earlier --dylib row owns binds at its ordinal, no file read
+  (deterministic, cache-friendly). The miss story is dyld's
+  own load refusal — identical to a misspelled libSystem
+  symbol today. Witnesses: the smoke's dlnx n150 legs (the
   libz extracted from each road's container at smoke time), the
   battery's synthetic GNU-hash fixture rows (the hit, the
   named miss refusal, the SONAME, the consumer image's
-  DT_NEEDED string).
+  DT_NEEDED string); the mac row's own E2E rides the dylib
+  smoke's system-libz leg (compress2 through the by-name row on
+  the host).
   CUT 2 LANDED (2026-11-21, session 179's second wind): THE
   RUST CONSUMER — the same rho-compiled dylib the C consumer
   dlopens, linked through Rust's ORDINARY C interoperability

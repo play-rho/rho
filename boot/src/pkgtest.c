@@ -693,6 +693,22 @@ static void native_build_rows(void) {
     t_ok(rc == 2 * 256, "--dylib is not a run flag (got %d)", rc);
     t_ok(has(rfile(arena_sprintf(g_ar, "%s/dr.out", root)), "is a build flag"),
          "the verb refusal names the law");
+
+    // the system-dylib row's CLI laws: the mac lane alone (the
+    // by-name fallback for cache-only system libraries), the
+    // wasm road and the other verbs refuse by name
+    rc = sh(arena_sprintf(g_ar,
+                          "cd '%s' && '%s' build main.rho --system-dylib=/usr/lib/libz.1.dylib "
+                          "> sd.out 2>&1", root, repo_rho()));
+    t_ok(rc == 2 * 256, "the wasm --system-dylib refusal exits 2 (got %d)", rc);
+    t_ok(has(rfile(arena_sprintf(g_ar, "%s/sd.out", root)), "rides the mac native lane"),
+         "the mac-lane refusal names the law");
+    rc = sh(arena_sprintf(g_ar,
+                          "cd '%s' && '%s' run main.rho --system-dylib=x.dylib > sr.out 2>&1",
+                          root, repo_rho()));
+    t_ok(rc == 2 * 256, "--system-dylib is not a run flag (got %d)", rc);
+    t_ok(has(rfile(arena_sprintf(g_ar, "%s/sr.out", root)), "is a build flag"),
+         "the verb refusal names the law");
 }
 
 Suite pkg_suite(void) {

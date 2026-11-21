@@ -93,7 +93,22 @@ use synth_walk.native_synth_hashsteps;
 use synth_walk.native_synth_walkers;
 use synth.rt_has;
 use backends.native.elf_needed_sos;
+// THE SYSTEM-DYLIB ROW (the by-name fallback, libSystem
+// generalized to a named cache-only library): the _s twin
+// threads the named rows; the historical 8-arg shape seats none
+// (every standing caller)
 pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[string], dylib_exports: Vec[string], install_name: string) -> Result[[]u8, string] {
+  let none_sd: Vec[string] = Vec.default();
+  return build_native_os_dl_s(path, arch, mac, dbg, dylibs, statics, none_sd, dylib_exports, install_name);
+}
+pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[string], sysdyns: Vec[string], dylib_exports: Vec[string], install_name: string) -> Result[[]u8, string] {
+  // the system-dylib row rides the MAC road alone (the ELF roads
+  // read their libraries' export tables — a named fallback has
+  // no table; the row's registered target is the cache-only mac
+  // system libraries)
+  if sysdyns.len() > 0 && mac != 1 {
+    return Result.Err("native: the --system-dylib row rides the mac road (the ELF roads bind against their libraries' export tables)");
+  }
   // D2c cut 1's boundary keeps its OS refusal AT THE DOOR (the
   // silent-drop alternative writes an executable that ignores
   // the exports); cut 4 RETIRED the self-contained boundary —
@@ -1560,7 +1575,7 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                     // dylib's export trie answers which symbols it
                     // owns
                     let mut dyl_rows: Vec[DylibRow] = Vec.default();
-                    if dylibs.len() > 0 {
+                    if dylibs.len() > 0 || sysdyns.len() > 0 {
                       let mut wants: Vec[string] = Vec.default();
                       {
                         let mut si5: usize = 0;
@@ -1594,6 +1609,48 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                           },
                         }
                         di5 = di5 + 1;
+                      }
+                      // THE SYSTEM-DYLIB ROW (the by-name fallback,
+                      // libSystem generalized): every want NO
+                      // earlier row owns binds at the named
+                      // library's ordinal — no file read (the
+                      // cache-only law; a miss dies at dyld load,
+                      // the C lane's standing contract for
+                      // libSystem symbols). A second named row
+                      // claims what the first left (the rows are
+                      // ordered, the writer seats their
+                      // LC_LOAD_DYLIBs before libSystem's own)
+                      {
+                        let mut sdi: usize = 0;
+                        while sdi < sysdyns.len() {
+                          let mut claimed: Vec[string] = Vec.default();
+                          {
+                            let mut swi: usize = 0;
+                            while swi < wants.len() {
+                              let w2 = wants.get(swi).get();
+                              let mut owned = false;
+                              {
+                                let mut ori: usize = 0;
+                                while ori < dyl_rows.len() {
+                                  let mut oei: usize = 0;
+                                  while oei < dyl_rows.get(ori).get().exports.len() {
+                                    if dyl_rows.get(ori).get().exports.get(oei).get() == w2 {
+                                      owned = true;
+                                    }
+                                    oei = oei + 1;
+                                  }
+                                  ori = ori + 1;
+                                }
+                              };
+                              if !owned {
+                                claimed.push(w2);
+                              }
+                              swi = swi + 1;
+                            }
+                          };
+                          dyl_rows.push(DylibRow { path: sysdyns.get(sdi).get(), exports: claimed });
+                          sdi = sdi + 1;
+                        }
                       }
                     }
                     if dylib_exports.len() > 0 {

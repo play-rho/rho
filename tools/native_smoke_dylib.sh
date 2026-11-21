@@ -466,3 +466,26 @@ CEOF
     printf '%s\n' "$cout8" | grep -q '^sorted: 1 7 20 42 99$' \
         || fail "the dylib-callback stdout: ($cout8)"
     say "leg 7 ok: the dylib-callback row (fn_sym mints the callback thunk — qsort through the rho comparator, the window alive under C's entry)"
+
+    # THE MAC SYSTEM-DYLIB ROW (the by-name fallback, libSystem
+    # generalized to a named cache-only library): modern macOS
+    # seats libz in the dyld shared cache alone — the on-disk
+    # file is a dangling symlink, so the trie-reading --dylib row
+    # cannot apply; the --system-dylib row binds every unowned
+    # extern at the named library's ordinal with NO file read.
+    # The vertical proof rides the standing libz fixture: the
+    # 300-byte pattern compressed and decompressed back, rc=0
+    cp tests/ir/native150.rho "$TMP/n150m.rho"
+    cap 120 ./build/rho-self build "$TMP/n150m.rho" --target=native-mac-arm64 \
+        --system-dylib=/usr/lib/libz.1.dylib >"$TMP/n150m.log" 2>&1 \
+        || fail "rho-self system-dylib build: $(tail -1 "$TMP/n150m.log")"
+    [ -s "$TMP/n150m.mac-arm64" ] || fail "no system-dylib artifact"
+    chmod +x "$TMP/n150m.mac-arm64"
+    zrc=$(cap 30 "$TMP/n150m.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$zrc" = 0 ] || fail "the system-libz roundtrip: expected rc=0, got '$zrc'"
+    # the row refuses the non-mac lanes by name (the ELF roads
+    # bind against export tables — the boot CLI's own law)
+    xrc=$(cap 30 sh -c "./build/rho build $TMP/n150m.rho --target=native-amd64 --system-dylib=/usr/lib/libz.1.dylib" 2>&1)
+    printf '%s\n' "$xrc" | grep -q "rides the mac native lane" \
+        || fail "the amd64 refusal: ($xrc)"
+    say "leg 8 ok: the mac system-dylib row (libz from the shared cache through the by-name fallback — compress2/uncompress roundtrip rc=0; the non-mac lanes refuse by name)"

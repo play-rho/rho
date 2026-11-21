@@ -128,6 +128,7 @@ use synth_walk.native_synth_walkers;
 use synth.rt_has;
 // D2c cut 2: one little-endian u32 into a byte band (the thunk
 use native_dl.build_native_os_dl;
+use native_dl.build_native_os_dl_s;
 // band's builder — the fixed words pinned against the assembler,
 // the bl the one computed seat)
 pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
@@ -142,6 +143,13 @@ pub fn build_native_mac(path: string) -> Result[[]u8, string] {
 // D2b cut 3: the --dylib-carrying mac build — each path is a
 // declared build input (the reproducible contract's own law);
 // the rows resolve against the extern set at the writer's door
+// THE SYSTEM-DYLIB ROW's threading (the by-name fallback,
+// libSystem generalized — session 180's third arc): the 2-twins
+// carry the named rows beside the file-backed --dylib rows
+pub fn build_native_mac_dy2(path: string, dylibs: Vec[string], sysdyns: Vec[string]) -> Result[[]u8, string] {
+  let none: Vec[string] = Vec.default();
+  return build_native_os_dl_s(path, "arm64", 1, false, dylibs, none, sysdyns, none, "");
+}
 pub fn build_native_mac_dy(path: string, dylibs: Vec[string]) -> Result[[]u8, string] {
   let none: Vec[string] = Vec.default();
   return build_native_os_dd(path, "arm64", 1, false, dylibs, none);
@@ -149,6 +157,10 @@ pub fn build_native_mac_dy(path: string, dylibs: Vec[string]) -> Result[[]u8, st
 // D2b cut 9b: the --static-carrying mac build — the archive lane
 // rides beside the --dylib rows (each path a declared build
 // input); the merge is the two-run law's own
+pub fn build_native_mac_st2(path: string, dylibs: Vec[string], sysdyns: Vec[string], statics: Vec[string]) -> Result[[]u8, string] {
+  let none: Vec[string] = Vec.default();
+  return build_native_os_dl_s(path, "arm64", 1, false, dylibs, statics, sysdyns, none, "");
+}
 pub fn build_native_mac_st(path: string, dylibs: Vec[string], statics: Vec[string]) -> Result[[]u8, string] {
   return build_native_os_dd(path, "arm64", 1, false, dylibs, statics);
 }
@@ -172,6 +184,10 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
 // entry stub is skipped (a dylib has no entry — the initializer
 // head and the exported thunks are the consumers' seats) and the
 // writer takes the export trie
+pub fn build_native_dylib_mac2(path: string, dylibs: Vec[string], sysdyns: Vec[string], exports: Vec[string], install_name: string) -> Result[[]u8, string] {
+  let none: Vec[string] = Vec.default();
+  return build_native_os_dl_s(path, "arm64", 1, false, dylibs, none, sysdyns, exports, install_name);
+}
 pub fn build_native_dylib_mac(path: string, dylibs: Vec[string], exports: Vec[string], install_name: string) -> Result[[]u8, string] {
   // the artifact is SELECTED by its exports (the exec road
   // below keys on non-empty rows) — an empty set would silently

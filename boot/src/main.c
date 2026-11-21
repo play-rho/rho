@@ -191,6 +191,17 @@ int cli_run(int argc, char **argv) {
             if (!*p) return refuse0("--dylib= wants a library path");
             const char *row = p;   // APUSH needs an lvalue
             APUSH(c.dylibs, row);
+        } else if (strncmp(a, "--system-dylib=", 15) == 0) {
+            // the mac system-dylib row: the by-name fallback for a
+            // cache-only system library (no file to read — the
+            // trie-reading --dylib row cannot apply); mac lane alone
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'--system-dylib=' is a build flag, not a '%s' flag",
+                               verb);
+            const char *p2 = a + 15;
+            if (!*p2) return refuse0("--system-dylib= wants a library load path");
+            const char *row2 = p2;   // APUSH needs an lvalue
+            APUSH(c.sysdyns, row2);
         } else if (strncmp(a, "--target=", 9) == 0) {
             // W.0.2.3h h4 (D19) + F5: the target profile is a
             // BUILD-TIME fact, never probed — boot seats the wasm
@@ -268,6 +279,14 @@ int cli_run(int argc, char **argv) {
         && (!c.target || strncmp(c.target, "native-", 7) != 0))
         return refuse0("--dylib= rides --target=native-* "
                        "(the wasm road has no shared-library lane)");
+
+    // the system-dylib row rides the MAC lane alone (the ELF roads
+    // bind against their libraries' export tables)
+    if (ALEN(c.sysdyns) > 0
+        && (!c.target || (strcmp(c.target, "native-mac-arm64") != 0
+                          && strcmp(c.target, "native-mac-dylib") != 0)))
+        return refuse0("--system-dylib= rides the mac native lane "
+                       "(--target=native-mac-arm64|native-mac-dylib)");
 
     if (diag_usage_hit()) {
         usage_line();

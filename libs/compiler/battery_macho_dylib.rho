@@ -1261,3 +1261,61 @@ test "macho: the dylib-callback row — the mint re-point (the mac far pair, the
     assert(0x2F as i64 + rel2 == 0x200 as i64);
   }
 }
+use driver.build_native_os_dl_s;
+test "macho: the system-dylib row — the by-name fallback (the LC_LOAD_DYLIB path, the unowned wants claimed, the ELF refusal)" {
+  // THE MAC SYSTEM-DYLIB ROW (libSystem's own fallback
+  // generalized to a NAMED cache-only library): no file read —
+  // every extern no earlier row owns binds at the named
+  // library's ordinal, the writer seats its LC_LOAD_DYLIB
+  // before libSystem's; the ELF roads refuse the row by name
+  let none1: Vec[string] = Vec.default();
+  let mut sd: Vec[string] = Vec.default();
+  sd.push("/usr/lib/libz.1.dylib");
+  let img = match build_native_os_dl_s("tests/ir/native150.rho", "arm64", 1, false, none1, none1, sd, none1, "") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("the system-dylib build refused: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  // the named library rides BEFORE libSystem (its row ordered
+  // after the --dylib rows, both before the implicit fallback):
+  // the load path string sits in the image, and libSystem's own
+  // string still rides after it
+  let hay = str_from_bytes(img, len(img) as i32);
+  assert(text.contains(hay, "/usr/lib/libz.1.dylib"));
+  assert(text.contains(hay, "/usr/lib/libSystem.B.dylib"));
+  // determinism: two builds byte-identical
+  let img2 = match build_native_os_dl_s("tests/ir/native150.rho", "arm64", 1, false, none1, none1, sd, none1, "") {
+    Result.Ok(b2) => {
+      b2
+    },
+    Result.Err(_) => {
+      assert(false);
+      return;
+    },
+  };
+  assert(len(img) == len(img2));
+  {
+    let mut qi: usize = 0;
+    while qi < len(img) {
+      assert(img[qi] == img2[qi]);
+      qi = qi + 1;
+    }
+  };
+  // the ELF roads refuse the row by name (their dep reader
+  // binds against export tables)
+  match build_native_os_dl_s("tests/ir/native150.rho", "arm64", 0, false, none1, none1, sd, none1, "") {
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+    Result.Err(e2) => {
+      printf("elf refusal: {}\n", e2);
+      assert(text.contains(e2, "rides the mac road"));
+    },
+  }
+}

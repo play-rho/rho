@@ -84,6 +84,10 @@ fn main() -> i32 {
       // the FIRST library exporting a symbol owns it)
       let mut dylibs: Vec[string] = Vec.default();
       let mut statics: Vec[string] = Vec.default();
+      // SYSTEMDYN:path — the mac system-dylib row (the by-name
+      // fallback, libSystem generalized to a named cache-only
+      // library; no file read — the row's own law)
+      let mut sysdyns: Vec[string] = Vec.default();
       // PARK:n — the fork-parallel native build's brood size (0 =
       // the sequential law; the wasm road's dummy anchors answer
       // -1 and any fork falls back mid-flight)
@@ -116,6 +120,8 @@ fn main() -> i32 {
         // TARGET: (no value) is the wrapper's --target= typo
         let is_target = len(l) >= 7 && l[0] == 84 && l[1] == 65 && l[2] == 82 && l[3] == 71 && l[4] == 69 && l[5] == 84 && l[6] == 58;
         let is_dylib = len(l) >= 7 && l[0] == 68 && l[1] == 89 && l[2] == 76 && l[3] == 73 && l[4] == 66 && l[5] == 58;
+        // SYSTEMDYN: (S=83,Y=89,S=83,T=84,E=69,M=77,D=68,Y=89,N=78)
+        let is_systemdyn = len(l) >= 11 && l[0] == 83 && l[1] == 89 && l[2] == 83 && l[3] == 84 && l[4] == 69 && l[5] == 77 && l[6] == 68 && l[7] == 89 && l[8] == 78 && l[9] == 58;
         // STATIC:path — D2b cut 9b: the archive lane's --static
         // rows (S=83,T=84,A=65,T=84,I=73,C=67)
         let is_static = len(l) >= 7 && l[0] == 83 && l[1] == 84 && l[2] == 65 && l[3] == 84 && l[4] == 73 && l[5] == 67 && l[6] == 58;
@@ -160,40 +166,44 @@ fn main() -> i32 {
                 if is_export {
                   exports.push(l[7..len(l) as usize]);
                 } else {
-                  if is_dylib {
-                    dylibs.push(l[6..len(l) as usize]);
+                  if is_systemdyn {
+                    sysdyns.push(l[10..len(l) as usize]);
                   } else {
-                    if is_static {
-                      statics.push(l[7..len(l) as usize]);
+                    if is_dylib {
+                      dylibs.push(l[6..len(l) as usize]);
                     } else {
-                      if is_target {
-                        target_seen = true;
-                        if len(l) > 7 {
-                          target = l[7..len(l) as usize];
-                        }
+                      if is_static {
+                        statics.push(l[7..len(l) as usize]);
                       } else {
-                        if is_park {
-                          let pv = l[5..len(l) as usize];
-                          let mut pk: i32 = 0;
-                          for qi in 0..len(pv) {
-                            if pv[qi] >= 48 && pv[qi] <= 57 {
-                              pk = pk * 10 + (pv[qi] as i32 - 48);
-                            }
+                        if is_target {
+                          target_seen = true;
+                          if len(l) > 7 {
+                            target = l[7..len(l) as usize];
                           }
-                          park = pk;
                         } else {
-                          if is_debug {
-                            let dv = l[6..len(l) as usize];
-                            if len(dv) > 0 && dv[0] == 49 {
-                              dbg = true;
-                            } else {
-                              eprintf("rho-self: DEBUG takes 1 (DEBUG:1)\n");
-                              return 2;
+                          if is_park {
+                            let pv = l[5..len(l) as usize];
+                            let mut pk: i32 = 0;
+                            for qi in 0..len(pv) {
+                              if pv[qi] >= 48 && pv[qi] <= 57 {
+                                pk = pk * 10 + (pv[qi] as i32 - 48);
+                              }
                             }
+                            park = pk;
                           } else {
-                            if len(l) > 0 {
-                              paths[npaths as usize] = l;
-                              npaths = npaths + 1;
+                            if is_debug {
+                              let dv = l[6..len(l) as usize];
+                              if len(dv) > 0 && dv[0] == 49 {
+                                dbg = true;
+                              } else {
+                                eprintf("rho-self: DEBUG takes 1 (DEBUG:1)\n");
+                                return 2;
+                              }
+                            } else {
+                              if len(l) > 0 {
+                                paths[npaths as usize] = l;
+                                npaths = npaths + 1;
+                              }
                             }
                           }
                         }
@@ -343,7 +353,7 @@ fn main() -> i32 {
               },
             }
           }
-          match driver.build_native_dylib_mac(live[0], dylibs, exports, stemdl + ".dylib") {
+          match driver.build_native_dylib_mac2(live[0], dylibs, sysdyns, exports, stemdl + ".dylib") {
             Result.Err(edl) => {
               eprintf("{}: {}\n", live[0], edl);
               return 1;
@@ -366,7 +376,7 @@ fn main() -> i32 {
           // ride beside it — the dyld binds and the prebound
           // seats share the writer's page)
           if statics.len() > 0 {
-            match driver.build_native_mac_st(live[0], dylibs, statics) {
+            match driver.build_native_mac_st2(live[0], dylibs, sysdyns, statics) {
               Result.Err(est) => {
                 eprintf("{}: {}\n", live[0], est);
                 return 1;
@@ -387,8 +397,8 @@ fn main() -> i32 {
           // D2b cut 3: a --dylib-carrying build rides the
           // SEQUENTIAL road (the fork road's flag threading is its
           // own cut; the byte law holds — par == sequential)
-          if dylibs.len() > 0 {
-            match driver.build_native_mac_dy(live[0], dylibs) {
+          if dylibs.len() > 0 || sysdyns.len() > 0 {
+            match driver.build_native_mac_dy2(live[0], dylibs, sysdyns) {
               Result.Err(edyl) => {
                 eprintf("{}: {}\n", live[0], edyl);
                 return 1;

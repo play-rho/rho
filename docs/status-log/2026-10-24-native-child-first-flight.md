@@ -49,6 +49,36 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 180c (2026-11-21): THE MAC SYSTEM-DYLIB ROW — the by-name fallback, libSystem generalized to a named cache-only library
+
+The D2 register's last open D2 surface (the mac road's libz
+dep). THE LAW: modern macOS seats its system libraries in the
+dyld shared cache alone — /usr/lib/libz.1.dylib has NO on-disk
+file (a dangling symlink), so the trie-reading --dylib row
+cannot apply; but libSystem's own bind is ALREADY a by-name
+fallback with no probe (the implicit last ordinal answers every
+unowned extern "C" symbol — a miss dies at dyld load). The
+--system-dylib=<load-path> row GENERALIZES that fallback to a
+NAMED library: an LC_LOAD_DYLIB row for the path verbatim
+(before libSystem's own), every extern no earlier --dylib row
+owns binds at its ordinal, NO file read (deterministic,
+cache-friendly); the miss story is dyld's own load refusal —
+identical to a misspelled libSystem symbol today. THE
+THREADING: build_native_os_dl_s (the 8-arg shape keeps its
+standing — 34 callers untouched; the 2-twin wrappers carry the
+named rows), the dyl_rows seat claims the unowned wants per
+named row in order, the SYSTEMDYN selfcli row (the wrapper's
+arm + boot's own --system-dylib flag threading the delegation;
+the wasm and ELF lanes refuse the row by name at BOTH doors).
+Witnesses: the dylib smoke's leg 8 (the standing libz vertical
+proof — native150's 300-byte pattern through compress2/
+uncompress — on the MAC HOST, rc=0, plus the amd64 lane's named
+refusal), battery_macho_dylib 10/10 (the system-dylib row: the
+named path rides before libSystem's in the image, the build
+deterministic, the ELF refusal by name). With it D2's
+registered surface is WHOLE — G6 (the release cut) is the
+register's last open row.
+
 ### Session 180b (2026-11-21): THE DYLIB-CALLBACK ROW — fn_sym through the export-thunk machinery (the driver IR scan + the band's callback thunks + the mint re-point)
 
 The D2 row's first open tail after D2e closed. THE SEAT: the
@@ -106,6 +136,8 @@ the empty string inherited from the refusal-era pin; the
 battery row now names /tmp/zz_cb149.so).
 
 
+
+### Session 180 (2026-11-21): D2e CUT 3's LOCKING HALF — THE .pc-LOCKING ARC (rho.toml's [native] rows, rho.lock's [[native]] rows, the hermetic digest law; D2e CLOSED)
 
 The register's last open D2e tail: the lockfile's native rows +
 rho-pkg's consumption of the .pc row. THE MANIFEST: rho.toml's

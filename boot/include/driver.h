@@ -47,6 +47,9 @@ typedef struct {
     const char **dylibs;    // D2e cut 3: --dylib=path (repeatable, in
                             // order) — the native lane's shared-library
                             // deps; refused on the wasm road by name
+    const char **sysdyns;   // the mac system-dylib row: --system-dylib=
+                            // (the by-name fallback for cache-only
+                            // system libraries; mac lane alone)
 } Cli;
 
 int cli_run(int argc, char **argv);   // returns the process exit code
