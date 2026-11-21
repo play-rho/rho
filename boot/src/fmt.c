@@ -202,6 +202,12 @@ static void f_string_lit(F *f, const char *s, usize len, bool triple) {
         else if (c == '\t') f_str(f, "\\t");
         else if (c == '\r') f_str(f, "\\r");
         else if (c == 0) f_str(f, "\\x00");
+        else if (c < 32 || c == 0x7f)
+            // a control byte never rides verbatim (the cut-5
+            // fixpoint pass put a raw 0x7f into battery_elf_dyn)
+            // — \xHH keeps the source printable; self's
+            // f_string_lit twin, byte for byte
+            f_fmt(f, "\\x%02x", c);
         else if (c < 128) f_fmt(f, "%c", c);
         else {
             int sz = utf8_seq_len(s, i, len);

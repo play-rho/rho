@@ -244,7 +244,7 @@ pub fn new_ckrec(mod_path: string) -> CkRec {
 // string): name + owner + home path + the decl's span offset — a
 // module cannot seat two same-named decls at one byte offset
 pub fn ck_decl_key(f: Node, home: Module) -> string {
-  return f.name + "" + f.owner + "" + home.path + "" + format("{}", f.span.off);
+  return f.name + "\x1f" + f.owner + "\x1f" + home.path + "\x1f" + format("{}", f.span.off);
 }
 // W.0.4.0 §31 (3a/3b): one repr(C) boundary layout row — the C shape
 // of a checked #[repr(C)] struct decl (declaration order, natural

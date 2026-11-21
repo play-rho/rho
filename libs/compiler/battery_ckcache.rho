@@ -345,8 +345,8 @@ test "ckcache: the record round-trips (all streams; rot refused at head/body/tai
   rec.nodes.push(CkNodeRow { decl: "twice", off: 122, kind: 2, ty: Ty.I64, aux: 0, text: "" });
   rec.nodes.push(CkNodeRow { decl: "main", off: 144, kind: 3, ty: Ty.Err, aux: 7, text: "" });
   rec.nodes.push(CkNodeRow { decl: "main", off: 166, kind: 4, ty: Ty.Err, aux: 0, text: "Some" });
-  rec.ginsts.push(CkGi { mint: true, key: "idfmbuild/x.rho9", targs: make([]Ty, 1, Ty.I32) });
-  rec.ginsts.push(CkGi { mint: false, key: "idfmbuild/x.rho9", targs: make([]Ty, 1, Ty.I32) });
+  rec.ginsts.push(CkGi { mint: true, key: "idf\x1fm\x1fbuild/x.rho\x1f9", targs: make([]Ty, 1, Ty.I32) });
+  rec.ginsts.push(CkGi { mint: false, key: "idf\x1fm\x1fbuild/x.rho\x1f9", targs: make([]Ty, 1, Ty.I32) });
   rec.statics.push(StRow { name: "S", ty: Ty.U32, val: CVal.VU(7) });
   rec.tests.push(TsRow { name: "the row", off: 404 });
   // the for-seat stream: a slice-mode seat (no annotations) and a

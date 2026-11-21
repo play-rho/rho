@@ -111,7 +111,7 @@ fn main() -> i32 {
   printf("nul={} t={} f={}\n", nul, t, f);
   printf("nulx={} truk={} fals={} truex={}\n", yes("nulx"), yes("truk"), yes("fals"), yes("truex"));
   // a raw control byte inside a string refuses
-  printf("ctrl={}\n", yes("\"ab\""));
+  printf("ctrl={}\n", yes("\"a\x01b\""));
   // an unknown escape refuses
   printf("badesc={}\n", yes("\"\\q\""));
   // a truncated or non-hex \u refuses

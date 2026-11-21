@@ -102,6 +102,47 @@ green — the no-leftovers law repaid). D2-LNX's registered
 ladder is now WHOLE (cuts 1-5); D2's own open surface beyond
 the mac variadic row rides D2d/D2e/D2f.
 
+The polish flight (the same day, the pre-commit review's
+catches — two defects the cut's own tree pass exposed):
+
+(1) THE CONTROL-BYTE ESCAPE LAW, both printers. The cut's
+fmt pass over the tree put a RAW 0x7f (and 0x02/0x01) into
+battery_elf_dyn's refusal fixture — both fmt printers emitted
+1..0x1f/0x7f string bytes verbatim, source-hygiene-hostile and
+diff-hostile. Both f_string_lit seats (boot fmt.c, self
+fmt/lib.rho) now print \xHH for every control byte (the named
+\n\t\r and the \x00 seats keep their own forms; well-formed
+UTF-8 still rides verbatim); the two printers stay byte-for-
+byte twins, probe-pinned. Four tree files re-fmted to the
+escaped spellings (battery_elf_dyn's `\x7fELF\x02\x01`
+restored; ckcache/syms/json_decode_test's raw `^A`/`^_`
+separator literals healed). Pins: boot's control_byte_law
+(fmttest) + battery_front's escape-law row (round-trip AND a
+no-raw-byte sweep over the output). (2) THE TEST RUNNER'S
+BLOCK-NAME DECODE. The collector's raw-text scan took the
+SOURCE spelling of a block's name while the child compares
+the PARSED value — any name carrying an escape (`\\xHH`,
+`\"`) died as "test block '…' not found" for a block the
+file plainly carries, and the strchr end-quote walk truncated
+at a name's escaped quote. The lookup name now decodes
+through the lexer itself (lex_normalize + lex over the quoted
+literal — ONE seat of the escape law, no mirror), the
+end-quote walk honors backslash pairs, the display name keeps
+the raw spelling; testruntest's block_name_escapes_resolve
+pins both shapes. REGISTERED (a latent edge, no fixture
+triggers it today): the AST dump printers render test names
+raw — a name with a quote or a control byte would dump broken
+text; the row rides the next fmt/dump sweep. METHOD NOTE: a
+battery run killed mid-flight can leave build/ck state that
+fails the next run's native-cache rows ("0 of 3") — the
+battery self-heals by re-minting; and battery_ckcache's gate
+row needs the RHO_FUEL ambient standalone (17/18 without it,
+18/18 with — the declared-budget law's own face). Witnesses
+at the polish commit: boot selftest 2347/0 (both new rows),
+battery_front 58/58, battery_ckcache 18/18, battery_elf_dyn
+11/11, battery_macho_dylib 6/6, battery_native 36/36,
+battery_native_v7 5/5, battery_native_v9 4/4.
+
 ### Session 175, seventh wind (2026-11-21, early): CUTS 4b + 4c — the ELF member through the engine, THE STATIC MERGE green (exit 62)
 
 4b: THE ELF-TO-MACH NORMALIZATION (one engine, two object

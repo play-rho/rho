@@ -263,6 +263,12 @@ fn f_string_lit(mut f: F, s: string, triple: bool) {
       // the mirror keeps the content and escapes it
       if c == 0 {
         put(mut f, "\\x00");
+      } else if c < 32 || c == 127 {
+        // a control byte never rides verbatim (the cut-5 fixpoint
+        // pass put a raw 0x7f into battery_elf_dyn) — \xHH keeps
+        // the source printable; boot's f_string_lit twin, byte
+        // for byte
+        put_hex_escape(mut f, c);
       } else {
         put_ch(mut f, c);
       }

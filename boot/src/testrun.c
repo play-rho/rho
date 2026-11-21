@@ -22,6 +22,7 @@
 
 
 #include "driver.h"
+#include "lex.h"
 #include "diag.h"
 #include "rho.h"
 #include "wasm.h"
@@ -146,6 +147,35 @@ static char *dupn(const char *s, usize n) {
     memcpy(c, s, n);
     c[n] = 0;
     return c;
+}
+
+// Decode a test block's quoted name through the lexer itself:
+// the collector sees the raw SOURCE spelling, the child compares
+// the PARSED value — a name carrying any escape (\\xHH, \", ...)
+// never matched raw-for-parsed ("not found" for a block the file
+// plainly carries). One seat of the escape law, no mirror: the
+// literal is lexed, its decoded value returned. On refusal (a
+// malformed escape — the load pass reports it properly) the raw
+// span rides verbatim so the row still runs and fails visibly.
+static char *decode_test_name(const char *nm, usize tl) {
+    char *probe = malloc(tl + 3);   // the quoted literal + a newline
+    probe[0] = '"';
+    memcpy(probe + 1, nm, tl);
+    probe[tl + 1] = '"';
+    probe[tl + 2] = '\n';
+    // the normalized text, the tokens, and the decoded value are
+    // all arena-owned — no frees here, the probe alone is ours
+    char *norm = lex_normalize(probe);
+    free(probe);
+    if (norm) {
+        diag_reset();
+        Token *toks = NULL;
+        Comment *cs = NULL;
+        if (lex("t.rho", norm, &toks, &cs) && toks
+            && toks[0].kind == T_STRING)
+            return dupn(toks[0].sval, toks[0].slen);
+    }
+    return dupn(nm, tl);
 }
 
 static char *read_file(const char *path) {
@@ -574,8 +604,14 @@ static void collect_file(const char *path, TCase **cases, usize *n,
                 continue;
             }
             const char *nm = p + 6;
-            const char *end = strchr(nm, '"');
-            if (!end) break;
+            // the end-quote walk honors escapes: a name containing
+            // \" keeps its quote (the strchr walk truncated there)
+            const char *end = nm;
+            while (*end && *end != '"') {
+                if (*end == '\\' && end[1]) { end += 2; continue; }
+                end++;
+            }
+            if (!*end) break;
             usize tl = (usize)(end - nm);
             TCase tc;
             memset(&tc, 0, sizeof tc);
@@ -587,7 +623,12 @@ static void collect_file(const char *path, TCase **cases, usize *n,
             tc.wall_s = file_wall;
             tc.wall_set = file_wall_set;
             tc.bad = fuel_bad ? strdup(fuel_bad) : NULL;
-            tc.test_name = dupn(nm, tl);
+            // the LOOKUP name is the parsed value (the child
+            // compares the decoded literal — a raw-text name with
+            // escapes never matched, "not found" for a block the
+            // file plainly carries); the DISPLAY name keeps the
+            // raw spelling (it names the source row)
+            tc.test_name = decode_test_name(nm, tl);
             tc.name = malloc(7 + strlen(path) + 1 + tl + 2);
             sprintf(tc.name, "block:%s:%.*s", path, (int)tl, nm);
             if (!filter || strstr(tc.name, filter)) {

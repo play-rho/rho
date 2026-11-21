@@ -91,6 +91,28 @@ static void file_pass(void) {
          out);
 }
 
+static void block_name_escapes_resolve(void) {
+    // the collector decodes the block's quoted name through the
+    // lexer: a name carrying escapes (\\xHH, \") used to mismatch
+    // the child's parsed-value lookup — "test block '…' not
+    // found" for a block the file plainly carries (the cut-5
+    // polish flight's catch). The display name keeps the raw
+    // spelling; the lookup rides the decoded value
+    const char *d = fixture("esc_name_test.rho",
+        "test \"a (the \\\\xHH law)\" {\n"
+        "  assert(1 == 1);\n"
+        "}\n"
+        "test \"q\\\"uote name\" {\n"
+        "  assert(2 == 2);\n"
+        "}\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "ok   block:") != NULL
+         && strstr(out, "3/3 passed") != NULL,   // the 2 blocks + the file case
+         "expected both escaped-name blocks to run: %s", out);
+}
+
 static void file_golden_byte_exact(void) {
     const char *d = fixture("golden_test.rho",
         "// out: only-line\n"
@@ -1006,6 +1028,7 @@ static void suites_green_fmt_clean_map_full(void) {
 
 static Test tests[] = {
     { "file pass with out/set", file_pass },
+    { "block name escapes resolve", block_name_escapes_resolve },
     { "file golden byte-exact", file_golden_byte_exact },
     { "file exit pinned", file_exit_pinned },
     { "file exit malformed refuses (B2)", file_exit_malformed_refuses },

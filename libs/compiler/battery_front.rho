@@ -187,6 +187,49 @@ test "fmt's fixpoint law over canonical text" {
   let once = "fn main() -> i32 {\n  return 0;\n}\n";
   assert(fmt.fixpoint_ok(once, once));
 }
+test "fmt escapes the control bytes (the \\xHH law, never raw)" {
+  // a string VALUE with control bytes prints as \xHH escapes —
+  // never raw (the cut-5 fixpoint pass put a raw 0x7f into
+  // battery_elf_dyn; the source file stays printable). The named
+  // \n\t\r seats and NUL keep their own forms; boot's
+  // control_byte_law twin, byte for byte
+  let canon = "fn f() -> string {\n  return \"a\\x01b\\x1fc\\x7fd\\ne\\x00g\\\"h\";\n}\n";
+  let pf1 = match parse.parse_file(canon) {
+    Result.Ok(p1) => p1,
+    Result.Err(e1) => {
+      printf("canon refused: {}\n", e1);
+      panic("canon refused");
+    },
+  };
+  let f1 = fmt.fmt_text(pf1, canon);
+  if f1 != canon {
+    printf("fmt out:\n{}canon:\n{}\n", f1, canon);
+  }
+  assert(f1 == canon);
+  // no raw control byte rides in the output (1..0x1f minus the
+  // named seats, 0x7f)
+  let mut ci: usize = 0;
+  while ci < len(f1) {
+    let cb = f1[ci];
+    let bad = cb < 32 && cb != 10 && cb != 9 && cb != 13 || cb == 127;
+    if bad {
+      printf("raw control byte {} at {}\n", cb as i64, ci as i64);
+    }
+    assert(!bad);
+    ci = ci + 1;
+  }
+  // the round-trip: the escaped text re-parses and re-prints to
+  // itself (the fixpoint over the escape law)
+  let pf2 = match parse.parse_file(f1) {
+    Result.Ok(p2) => p2,
+    Result.Err(e2) => {
+      printf("round 1 refused: {}\n", e2);
+      panic("round 1 refused");
+    },
+  };
+  let f2 = fmt.fmt_text(pf2, f1);
+  assert(f2 == f1);
+}
 test "the scanner resolves keywords against identifiers" {
   match lex.scan("fn let main") {
     Result.Ok(ts) => {

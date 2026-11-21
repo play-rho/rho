@@ -377,6 +377,43 @@ static void if_expr_statement_arms(void) {
     free(b);
 }
 
+// the control-byte escape law: a string VALUE with control bytes
+// prints as \xHH escapes — never raw (the cut-5 fixpoint pass put
+// a raw 0x7f into battery_elf_dyn; the source file stays
+// printable). The named \n\t\r seats and NUL keep their own
+// forms; the escaped output is the fixpoint
+static void control_byte_law(void) {
+    const char *src = "fn f() -> string {\n"
+                      "  return \"a\\x01b\\x1fc\\x7fd\\ne\\x00g\\\"h\";\n"
+                      "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    // the escaped spelling, exactly (lowercase hex — the two
+    // printers' shared law)
+    T_CHECK(strstr(a, "\"a\\x01b\\x1fc\\x7fd\\ne\\x00g\\\"h\"") != NULL);
+    // no raw control byte rides in the output (1..0x1f minus the
+    // named seats, 0x7f)
+    for (const char *p = a; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        T_CHECK(!(c < 32 && c != '\n' && c != '\t' && c != '\r'));
+        T_CHECK(c != 0x7f);
+        if (!(c < 32 && c != '\n' && c != '\t' && c != '\r') && c != 0x7f)
+            continue;
+        free(a);
+        return;
+    }
+    char *b = fmt_once(a);
+    T_CHECK(b != NULL);
+    if (!b) {
+        free(a);
+        return;
+    }
+    t_eq_str(b, a);
+    free(a);
+    free(b);
+}
+
 // W.R15 (spec/formatting.md §3.1): a closure body IS a block — it
 // breaks like every other block, at the carrying statement's depth;
 // the inline survival is closed. Goldens hand-written at TWO depths
@@ -492,6 +529,7 @@ static Test tests[] = {
     { "float_spelling_preservation", float_spelling_preservation },
     { "preservation_pins", preservation_pins },
     { "literal_base_law (W.FMT-BASE)", literal_base_law },
+    { "control_byte_law", control_byte_law },
     { 0, 0 },
 };
 
