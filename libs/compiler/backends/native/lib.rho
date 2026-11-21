@@ -55,6 +55,7 @@ pub use emit.NativeSym;
 pub use exports.DylibRow;
 pub use exports.dylib_row;
 pub use exports.trie_build;
+pub use exports.str_lt;
 pub use exports.trie_serialize;
 pub use exports.export_matches;
 pub use archive.Archive;

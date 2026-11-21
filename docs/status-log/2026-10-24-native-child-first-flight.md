@@ -116,6 +116,15 @@ battery_macho's direct-isel row (sub sp,#16 + str x11,[sp]),
 the smoke's mac leg flipped from the refusal grep to the full
 expected output.
 
+D2e CUT 1 — LINK METADATA (the fifth arc): the `<stem>.pc`
+twin rides beside every generated header (dylib_header_beside's
+own call — the soname, the byte-sorted exports, the toolchain
+version; the empty-install-name road keeps the whole name —
+the mac default artifacts). The battery pins the generator
+pure (both stem laws); the smoke's dlnx legs assert the file
+beside the docker artifacts. rho-pkg's manifest consumption
+registers under cut 3's locking arc.
+
 D2f CUT 2 — THE RUST CONSUMER (the same session's third arc):
 the vertical proof's fourth row — the same dylib the C
 consumer dlopens, LINKED through Rust's ordinary C path

@@ -326,11 +326,17 @@ language parity and the native targets named by its acceptance:
   the landed lanes (the generated header beside every artifact,
   the --dylib/--static rows, the --target matrix the docker
   smokes already cross-build, rho-pkg's lock verb):
-  CUT 1 — LINK METADATA: the artifact-side package row — a
-  `<stem>.pc`-shaped metadata file beside the artifact + header
-  (the soname/install name, the export list, the toolchain's
-  own version), and rho-pkg's manifest consuming a native dep
-  through it (the --dylib row derived, not hand-copied).
+  CUT 1 LANDED (2026-11-21, session 179's fifth arc): LINK
+  METADATA — the artifact-side package row: a `<stem>.pc`-shaped
+  metadata file rides BESIDE every generated header (one seat,
+  dylib_header_beside's own call): the soname (the name the
+  consumer's DT_NEEDED/LC_LOAD_DYLIB carries), the export list
+  SORTED (byte-wise, the str_lt law — cross-checkable against
+  the .h), and the toolchain's own version. The empty-install-
+  name road keeps a whole-name stem (the mac default artifact
+  names ride their own file name). rho-pkg's manifest
+  consumption of the row rides cut 3's locking arc (the --dylib
+  derivation), registered there.
   CUT 2 — BINDING GENERATION: the generated C header grows its
   Rust twin (a `<stem>.rs` module with the #[link] extern "C"
   block — the Rust-consumer row's own shape), hand-written

@@ -13,6 +13,7 @@ use std.collections.Map;
 use std.collections.vec_of;
 use driver.build_native;
 use driver.byte_str;
+use driver.dylib_pc;
 use driver.build_wasm;
 use driver.build_native_os_dl;
 use driver.build_native_os;
@@ -1774,5 +1775,47 @@ test "elf dyn: D2f cut 1 — the GNU hash dep reader (hit, miss, soname, the con
       assert(false);
       return;
     },
+  }
+}
+// D2e cut 1 — LINK METADATA: the artifact-side package row. The
+// `<stem>.pc` twin rides beside every generated header (the
+// consumer's link row: the soname the consumer names in
+// DT_NEEDED/LC_LOAD_DYLIB, the sorted export list cross-
+// checkable against the .h, the toolchain version) — a pure
+// generator, pinned here; the beside-write rides the smoke's
+// artifact legs
+test "elf dyn: D2e cut 1 — the link metadata row (the .pc twin)" {
+  let mut ex: Vec[string] = Vec.default();
+  ex.push("rho_scale");
+  ex.push("rho_add");
+  let pc = dylib_pc(ex, "/tmp/zz_meta.so");
+  if !str_contains(pc, "name=zz_meta\n") {
+    printf("the name row: {}\n", pc);
+    assert(false);
+    return;
+  }
+  if !str_contains(pc, "soname=zz_meta.so\n") {
+    printf("the soname row: {}\n", pc);
+    assert(false);
+    return;
+  }
+  // the exports ride SORTED (byte-wise, the str_lt law)
+  if !str_contains(pc, "exports=rho_add rho_scale\n") {
+    printf("the exports row: {}\n", pc);
+    assert(false);
+    return;
+  }
+  if !str_contains(pc, "version=0.4.0-dev\n") {
+    printf("the version row: {}\n", pc);
+    assert(false);
+    return;
+  }
+  // the .dylib stem strips its own suffix; a path-less name
+  // keeps itself whole
+  let pc2 = dylib_pc(ex, "libzz.dylib");
+  if !str_contains(pc2, "name=libzz\n") || !str_contains(pc2, "soname=libzz.dylib\n") {
+    printf("the dylib stem: {}\n", pc2);
+    assert(false);
+    return;
   }
 }

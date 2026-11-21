@@ -66,6 +66,13 @@
             --export=rho_add --export=rho_scale >"$TMP/n142.log" 2>&1 \
             || fail "rho-self native-linux-dylib build: $(tail -1 "$TMP/n142.log")"
         [ -s "$TMP/n142.so" ] || fail "no .so artifact"
+        # D2e cut 1: the LINK METADATA twin rides beside the
+        # header — the .pc row (the soname, the sorted exports,
+        # the version; the consumer's link row)
+        [ -s "$TMP/n142.pc" ] || fail "no .pc metadata beside the .so"
+        grep -q '^soname=' "$TMP/n142.pc" || fail "the pc soname row"
+        grep -q '^exports=rho_add rho_scale$' "$TMP/n142.pc" \
+            || fail "the pc exports row: $(cat "$TMP/n142.pc")"
         # the generated consumer header rides BESIDE the artifact
         # (the mac road's D2c cut 3 law, the ELF twin)
         [ -s "$TMP/n142.h" ] || fail "no generated header beside the .so"

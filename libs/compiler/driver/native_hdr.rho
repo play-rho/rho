@@ -13,6 +13,7 @@ use ir.IrFunc;
 use ir.IrParam;
 use ir.IrTy;
 use backends.native.export_matches;
+use backends.native.str_lt as exports_str_lt;
 use backends.native.StaticBands;
 use backends.native.DylibRow;
 use backends.native.static_merge_elf;
@@ -503,6 +504,72 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
 // header; a non-scalar export seat refuses the BUILD whole —
 // the header and the artifact are one contract), written at
 // <stem>.h for <stem>.so/.dylib
+// D2e cut 1: LINK METADATA — the artifact-side package row. A
+// pkgconf-shaped `<stem>.pc` beside the artifact + header: the
+// soname (the DT_NEEDED/LC_LOAD_DYLIB name the consumer links),
+// the export list (the consumer's declarations cross-checkable
+// against the .h), and the toolchain's own version — the
+// consumer's build integration reads fields, never guesses
+pub fn dylib_pc(exports: Vec[string], install_name: string) -> string {
+  let mut stem = install_name;
+  if len(install_name) > 0 {
+    let mut ai: i64 = len(install_name) as i64 - 1;
+    while ai >= 0 {
+      let c = install_name[ai as usize];
+      if c == 47 {
+        stem = install_name[(ai + 1) as usize..len(install_name) as usize];
+        ai = 0 - 1;
+      }
+      ai = ai - 1;
+    }
+  }
+  let mut nm = stem;
+  if len(nm) > 3 && ends_with(nm, ".so") {
+    nm = nm[0..len(nm) as usize - 3];
+  } else {
+    if len(nm) > 6 && ends_with(nm, ".dylib") {
+      nm = nm[0..len(nm) as usize - 6];
+    }
+  }
+  let mut ex: Vec[string] = Vec.default();
+  {
+    let mut xi0: usize = 0;
+    while xi0 < exports.len() {
+      ex.push(exports.get(xi0).get());
+      xi0 = xi0 + 1;
+    }
+  };
+  let mut si: usize = 0;
+  while si < ex.len() {
+    let mut sj: usize = si + 1;
+    while sj < ex.len() {
+      if exports_str_lt(ex.get(sj).get(), ex.get(si).get()) {
+        let tmp = ex.get(si).get();
+        ex.set(si, ex.get(sj).get());
+        ex.set(sj, tmp);
+      }
+      sj = sj + 1;
+    }
+    si = si + 1;
+  }
+  let mut out = "# rho native library metadata (D2e cut 1) — the consumer's link row. DO NOT EDIT.\n";
+  out = out + "name=" + nm + "\n";
+  out = out + "soname=" + stem + "\n";
+  let mut exline = "";
+  {
+    let mut xi2: usize = 0;
+    while xi2 < ex.len() {
+      if xi2 > 0 {
+        exline = exline + " ";
+      }
+      exline = exline + ex.get(xi2).get();
+      xi2 = xi2 + 1;
+    }
+  };
+  out = out + "exports=" + exline + "\n";
+  out = out + "version=0.4.0-dev\n";
+  return out;
+}
 pub fn dylib_header_beside(funcs: Vec[IrFunc], exports: Vec[string], install_name: string) -> Result[[]u8, string] {
   match dylib_header_c(funcs, exports, install_name) {
     Result.Err(eh) => {
@@ -519,6 +586,27 @@ pub fn dylib_header_beside(funcs: Vec[IrFunc], exports: Vec[string], install_nam
           install_name + ".h"
         }
       };
+      // D2e cut 1: the metadata twin rides BESIDE the header —
+      // the same stem, the .pc shape (the consumer's link row)
+      let ppath: string = if len(install_name) > 3 && ends_with(install_name, ".so") {
+        install_name[0..len(install_name) as usize - 3] + ".pc"
+      } else {
+        if len(install_name) > 6 && ends_with(install_name, ".dylib") {
+          install_name[0..len(install_name) as usize - 6] + ".pc"
+        } else {
+          install_name + ".pc"
+        }
+      };
+      match io.write_file(ppath, dylib_pc(exports, install_name)) {
+        Result.Err(ep) => {
+          let r2b: Result[[]u8, string] = Result.Err("native: the dylib metadata write failed: " + ep);
+          r2b
+        },
+        Result.Ok(_) => {
+          let ru: Result[[]u8, string] = Result.Ok(make([]u8, 0));
+          ru
+        },
+      }
       match io.write_file(hpath, hdr) {
         Result.Err(ew) => {
           let r2: Result[[]u8, string] = Result.Err("native: the dylib header write failed: " + ew);
