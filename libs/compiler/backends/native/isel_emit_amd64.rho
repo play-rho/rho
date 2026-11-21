@@ -1340,6 +1340,32 @@ pub fn isel_emit_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
             Result.Ok(_) => {},
           }
         },
+        IrOp.SymAddr(nm) => {
+          // D2d cut 3: the callback mint's ONE lane — &fn by the
+          // rip-relative lea (4C 8D 15 rel32, r10 the reload
+          // scratch), the plain entry (the tramp pass never
+          // touches this op — FnRef's k.fnt$ box convention is
+          // CallFn's own ABI, a C caller hands C args)
+          a.emit8(76);
+          a.emit8(141);
+          a.emit8(21);
+          a.rel32("fn_" + nm, 0);
+          let h0s = sel.reg_of.get(ins.dst as usize).get();
+          if h0s != "" {
+            match amd64_regcode(h0s) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(hrs) => {
+                if hrs != 10 {
+                  emit_rr(mut a, 137, 10, hrs);
+                }
+              },
+            }
+          } else {
+            emit_spill_store(mut a, 10, sel.slot_of.get(ins.dst as usize).get());
+          }
+        },
         IrOp.FnRef(nm) => {
           // THE FN2 VALUE SEAT (defect 3, the arm64 twin): lane 0
           // = the fn's own address, lane 1 = 0. &fn rides the

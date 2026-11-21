@@ -1478,3 +1478,155 @@ test "elf dyn: D2-LNX cut 5 — the C variadic tail (the AL law, the d0 seat, th
     },
   }
 }
+// D2d cut 3 — THE CALLBACK SEAT's white-box laws, one build per
+// row (the case wall cap's own law): THE PRUNING LAW (the
+// comparator rides the image — its ldrsw pair bytes present, the
+// fn is never called from rho), the mint's SymAddr bytes (the
+// amd64 rip-relative lea 4C 8D 15), the determinism pair, and the
+// refusals (the dylib gate, the arg and signature laws). The E2E
+// (native149 under docker, both ELF roads, rc=0 — qsort calls
+// back into the rho comparator) rides the smoke's dlnx legs
+test "elf dyn: D2d cut 3 — the callback's pruning law (arm64: the comparator rides the image)" {
+  let none6: Vec[string] = Vec.default();
+  let a64c = match build_native_os_dl("tests/ir/native149.rho", "arm64", 0, false, none6, none6, none6, "") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("arm64 build failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  // cmp's ldrsw pair (ldrsw x2,[x0] = B9 80 00 02 little-endian
+  // 02 00 80 B9; ldrsw x0,[x1] = 20 00 80 B9) rides the image —
+  // the mint alone keeps the fn alive (the SymAddr edge in the
+  // reach BFS)
+  let mut saw_cmp = false;
+  let mut k7: usize = 0;
+  while k7 + 8 <= len(a64c) {
+    if a64c[k7] == 2 && a64c[k7 + 1] == 0 && a64c[k7 + 2] == 128 && a64c[k7 + 3] == 185 && a64c[k7 + 4] == 32 && a64c[k7 + 5] == 0 && a64c[k7 + 6] == 128 && a64c[k7 + 7] == 185 {
+      saw_cmp = true;
+    }
+    k7 = k7 + 1;
+  }
+  assert(saw_cmp);
+}
+test "elf dyn: D2d cut 3 — the callback's mint bytes (amd64: the rip-relative lea)" {
+  let none6b: Vec[string] = Vec.default();
+  let x64c = match build_native_os_dl("tests/ir/native149.rho", "amd64", 0, false, none6b, none6b, none6b, "") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("amd64 build failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  // the lea r10, [rip+rel32] mint (4C 8D 15) — the callback
+  // address materialized as the PLAIN entry, never the k.fnt$
+  // trampoline (the first flight's crash taught the law)
+  let mut saw_lea = false;
+  let mut k8: usize = 0;
+  while k8 + 3 <= len(x64c) {
+    if x64c[k8] == 76 && x64c[k8 + 1] == 141 && x64c[k8 + 2] == 21 {
+      saw_lea = true;
+    }
+    k8 = k8 + 1;
+  }
+  assert(saw_lea);
+}
+test "elf dyn: D2d cut 3 — the callback's determinism (the same build twice, byte-identical)" {
+  let none6c: Vec[string] = Vec.default();
+  let a64c = match build_native_os_dl("tests/ir/native149.rho", "arm64", 0, false, none6c, none6c, none6c, "") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("arm64 build failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  let a64c2 = match build_native_os_dl("tests/ir/native149.rho", "arm64", 0, false, none6c, none6c, none6c, "") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("arm64 rebuild failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  assert(len(a64c) == len(a64c2));
+  let mut di9: usize = 0;
+  while di9 < len(a64c) {
+    assert(a64c[di9] == a64c2[di9]);
+    di9 = di9 + 1;
+  }
+}
+// the cut's REFUSAL rows (their own block — the wall cap's own
+// law: the byte row's three builds and this row's fast refusals
+// each stay under the case cap)
+test "elf dyn: D2d cut 3 — the callback seat's refusals (the dylib gate, the arg and signature laws)" {
+  let none7: Vec[string] = Vec.default();
+  // THE DYLIB-ARTIFACT REFUSAL (the dl_build gate — the plain
+  // entry is the exec roads' law, a dylib's C caller crosses
+  // through the export thunks)
+  let mut ex6: Vec[string] = Vec.default();
+  ex6.push("cmp");
+  match build_native_os_dl("tests/ir/native149.rho", "arm64", 0, false, none7, none7, ex6, "") {
+    Result.Ok(_) => {
+      printf("the dylib road built a plain-entry callback?!\n");
+      assert(false);
+      return;
+    },
+    Result.Err(ed) => {
+      if !str_contains(ed, "rides the exec roads") {
+        printf("the dylib refusal: {}\n", ed);
+        assert(false);
+        return;
+      }
+    },
+  }
+  // THE CHECK-TIME REFUSALS: a non-fn argument, a non-scalar
+  // signature (the C side calls the fn back — an unmanaged seat
+  // can never cross)
+  match io.write_file("/tmp/zz_cb_bad1.rho", "fn bad1() -> i32 {\n  unsafe {\n    let x = intrinsics.native.fn_sym(42);\n    return 0;\n  }\n}\n") {
+    Result.Ok(_) => {},
+    Result.Err(_) => {},
+  }
+  match build_native_os_dl("/tmp/zz_cb_bad1.rho", "arm64", 0, false, none7, none7, none7, "") {
+    Result.Ok(_) => {
+      printf("a non-fn arg built?!\n");
+      assert(false);
+      return;
+    },
+    Result.Err(e1c) => {
+      if !str_contains(e1c, "fn_sym wants the fn's bare name") {
+        printf("the non-fn refusal: {}\n", e1c);
+        assert(false);
+        return;
+      }
+    },
+  }
+  match io.write_file("/tmp/zz_cb_bad2.rho", "fn cb2(n: string) -> i32 {\n  return 0;\n}\nfn bad2() -> i32 {\n  unsafe {\n    let x = intrinsics.native.fn_sym(cb2);\n    return 0;\n  }\n}\n") {
+    Result.Ok(_) => {},
+    Result.Err(_) => {},
+  }
+  match build_native_os_dl("/tmp/zz_cb_bad2.rho", "arm64", 0, false, none7, none7, none7, "") {
+    Result.Ok(_) => {
+      printf("a non-scalar signature built?!\n");
+      assert(false);
+      return;
+    },
+    Result.Err(e2c) => {
+      if !str_contains(e2c, "cross as C scalars") {
+        printf("the signature refusal: {}\n", e2c);
+        assert(false);
+        return;
+      }
+    },
+  }
+}

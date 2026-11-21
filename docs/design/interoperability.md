@@ -276,7 +276,41 @@ language parity and the native targets named by its acceptance:
   cut's coverage sweep healed). The raw-syscall exit never
   runs libc's atexit flush (a law of the road, the C `_exit`
   twin — a gcc-compiled C probe drops the same bytes); the
-  fixture's fflush(0) is the deterministic stdout tail;
+  fixture's fflush(0) is the deterministic stdout tail.
+  CUT 3 LANDED (2026-11-21, session 178): THE CALLBACK SEAT,
+  exec roads — `intrinsics.native.fn_sym(f)` (the `data_ptr`
+  twin): ONE argument, a bare fn path to a plain top-level fn
+  (never a closure or a generic) whose params and result are
+  ALL C-lane scalars by the annotation's own whitelist; the
+  result is `ptr[u8]` — the fn's CODE ADDRESS, crossed to C as
+  any pointer. THE CALLEE-SAVED BASE LAW (why the exec roads
+  need no thunk): the arm64 roads pin the runtime window base
+  in x27 at startup — x19-x28 are CALLEE-SAVED by the PCS, so
+  the C callee chain (qsort into the comparator) preserves
+  the rho caller's x27 whole; the amd64 roads keep no base
+  register — both roads hand C the fn's OWN entry, through the
+  IR's own `SymAddr` op (distinct from the fn-value `FnRef`
+  BY LAW: the native tramp pass rewrites every FnRef onto the
+  k.fnt$ box-convention trampolines, and a C caller hands C
+  args — the first flight's crash taught the distinction); the
+  op is its own LIVE EDGE in every reach walk (THE PRUNING
+  LAW: the fn is never called from rho, the mint alone keeps
+  it on the module's fn surface). THE DYLIB ROAD refuses
+  `fn_sym` by name at the lower (the `Ck.dl_build` gate — a C
+  callback into a dylib export must cross through the export
+  thunk machinery; that seat is the export-side callback row,
+  later); the wasm road refuses the whole native table (§19.2).
+  E2E: native149 — libc qsort sorts through the rho
+  comparator, rc=0 on the mac road (codesign'd) and BOTH ELF
+  roads under docker; the battery pins the lea/far-pair
+  bytes, the pruning law, determinism, and the refusals by
+  name. Panic inside the callback rides D2d cut 1's boundary
+  unchanged (the trap seats' death, nothing crosses back); C
+  RETAINING the code pointer past the call is lawful (code is
+  immortal — the address stays valid for the process lifetime;
+  W.0.4.0h row 7's own pin); C retaining a DATA pointer past
+  the call stays the unsafe window (the buffer may release —
+  the documented boundary, row 7's second pin);
 - **D2e** — package/link metadata, binding generation, cross compilation,
   and dependency locking;
 - **D2f** — the real-library vertical proof, sanitizers, release

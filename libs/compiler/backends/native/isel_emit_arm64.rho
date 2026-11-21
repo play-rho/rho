@@ -1377,6 +1377,37 @@ pub fn isel_emit_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
             Result.Ok(_) => {},
           }
         },
+        IrOp.SymAddr(nm) => {
+          // D2d cut 3: the callback mint's ONE lane — the fn's
+          // plain entry into x16 (the intra-call scratch), the
+          // same far pair the walker fill uses (mac ADRP+ADD
+          // widths 22+12; ADR width 21 on linux under the ±1MiB
+          // law); the tramp pass never touches this op (FnRef's
+          // k.fnt$ trampolines carry the box convention — C hands
+          // C args)
+          if mac == 1 {
+            a.note_branch("fn_" + nm, 2415919120 as u32, 22);
+            a.note_branch("fn_" + nm, 2432696848 as u32, 12);
+          } else {
+            a.note_branch("fn_" + nm, 268435472 as u32, 21);
+          }
+          let h0s = sel.reg_of.get(ins.dst as usize).get();
+          if h0s != "" {
+            match arm64_regcode(h0s) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(hrs) => {
+                if hrs != 16 {
+                  let ws = 2852127712 as i64 | (16 << 16) as i64 | hrs as i64;
+                  a.emit32le(ws as u32);
+                }
+              },
+            }
+          } else {
+            arm64_spill_store(mut a, 16, sel.slot_of.get(ins.dst as usize).get() * 8);
+          }
+        },
         IrOp.FnRef(nm) => {
           // THE FN2 VALUE SEAT (defect 3): lane 0 = the fn's own
           // address, lane 1 = 0 (a named fn carries no captures).

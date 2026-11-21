@@ -220,6 +220,8 @@ use lowhelp.buf_lane;
 use lowhelp.row_base_of;
 use lowhelp.vec1;
 use lower_state.LowExprCore;
+use lowstatic.fn_value_ref;
+use parse.NodeKind;
 // a non-rc receiver's hash: scalars, strings, and enum rows
 pub fn low_scalar_hash[WC: LowExprCore](mut lw: Lower, e: Node, t: Ty, wc: WC) -> Val {
   let recv = e.lhs.get();
@@ -656,6 +658,48 @@ pub fn low_intrinsic[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
     let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
     let _rp = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
     return Val.Reg(p0);
+  }
+  // D2d cut 3: fn_sym(f) — THE CALLBACK MINT. The exec roads'
+  // own law: the fn's PLAIN entry address (the callee-saved base
+  // carries the runtime window through any C chain — x19-x28 on
+  // arm64, no base register on amd64); the dylib-artifact road
+  // refuses by name (a C caller of a dylib crosses through the
+  // export thunks — the lazy-init cell and the x27 reload are
+  // that road's own law, its later row). The pair is the fn-value
+  // seat's own shape (lane 0 the address, lane 1 zero, nothing
+  // counts) — lane 0 rides out as the ptr value, no release
+  if id == 62 {
+    if lw.ck.road == 0 {
+      lw.err = "lowering: intrinsics.native.fn_sym reached the wasm road (the check-time refusal was bypassed)";
+      return Val.I64(0);
+    }
+    if lw.ck.dl_build {
+      lw.err = "native: fn_sym's plain-entry callback rides the exec roads (the callee-saved base law) — a dylib's C caller crosses through the export thunks (the dylib callback row)";
+      return Val.I64(0);
+    }
+    let argf = e.args.get(0).get();
+    if argf.kind != NodeKind.Path || argf.segs.len() != 1 {
+      lw.err = "lowering: intrinsics.native.fn_sym wants the fn's bare name";
+      return Val.I64(0);
+    }
+    let fname = argf.segs.get(0).get();
+    match fn_value_ref(lw, fname) {
+      Option.Some(irname) => {
+        // SymAddr, NOT FnRef: the native tramp pass rewrites every
+        // FnRef onto the k.fnt$ box-convention trampolines
+        // (CallFn's own ABI — param 0 the box), and a C caller
+        // hands C args — the PLAIN ENTRY is the address that
+        // crosses (the crash that taught this: qsort's comparator
+        // received the box-shifted args and read [x1]=4)
+        let d0 = lw.f.vreg(IrTy.I64);
+        lw.f.emit_at(lw.cur, d0, IrOp.SymAddr(irname));
+        return Val.Reg(d0);
+      },
+      Option.None => {
+        lw.err = "lowering: intrinsics.native.fn_sym cannot take '" + fname + "' as a value (a plain fn in scope)";
+        return Val.I64(0);
+      },
+    }
   }
   // W.0.2.3j (§19.1): the v128 table rides its own lowering
   if id == 54 || id == 55 {

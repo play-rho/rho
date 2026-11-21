@@ -1397,6 +1397,12 @@ pub fn inc_edges_of(fns: Vec[IrFunc]) -> Vec[IncEdges] {
           IrOp.FnRef(tn2) => {
             mine.push(tn2);
           },
+          IrOp.SymAddr(tn2b) => {
+            // D2d cut 3: the callback's target is a LIVE edge —
+            // the fn is never called from rho, the mint alone
+            // keeps it on the module's fn surface
+            mine.push(tn2b);
+          },
           IrOp.CloRef(tn3, _) => {
             mine.push(tn3);
           },

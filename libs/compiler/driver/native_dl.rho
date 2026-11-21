@@ -168,6 +168,13 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
           } else {
             2
           };
+          // D2d cut 3: the dylib-artifact gate — fn_sym's plain
+          // entry is the exec roads' law alone (a dylib's C caller
+          // crosses through the export thunks, its own later row);
+          // the lowering refuses by name under the flag
+          if dylib_exports.len() > 0 {
+            cn.dl_build = true;
+          }
           match check.check_all(cn) {
             Result.Err(e) => {
               return Result.Err("check: " + e);
@@ -593,6 +600,26 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                               sc3 = sc3 + 1;
                             }
                             if !knownc {
+                              seen.push(tn);
+                              queue.push(tn);
+                            }
+                          },
+                          // D2d cut 3: the callback mint's target is
+                          // a live edge — the fn is never CALLED
+                          // from rho, the address alone keeps it on
+                          // the module's fn surface (the tramp pass
+                          // never rewrote it — the plain entry is
+                          // the address C receives)
+                          IrOp.SymAddr(tn) => {
+                            let mut knowns = false;
+                            let mut ss3: usize = 0;
+                            while ss3 < seen.len() {
+                              if seen.get(ss3).get() == tn {
+                                knowns = true;
+                              }
+                              ss3 = ss3 + 1;
+                            }
+                            if !knowns {
                               seen.push(tn);
                               queue.push(tn);
                             }

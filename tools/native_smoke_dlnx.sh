@@ -186,7 +186,27 @@
         fi
         grep -q "the C variadic tail rides the ELF roads" "$TMP/n148-mac.log" \
             || fail "the mac refusal text: $(tail -1 "$TMP/n148-mac.log")"
-        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac refusal)"
+        # D2d cut 3 — THE CALLBACK SEAT (the exec roads): libc's
+        # qsort calls back into the rho comparator through
+        # fn_sym's plain-entry address — the CALLEE-SAVED BASE
+        # law carries the runtime window through the C chain
+        # (x19-x28 on arm64; no base register on amd64). The
+        # sorted order rides rc=0 (the C _exit twin: no atexit
+        # flush to wait for); the dylib-artifact road's named
+        # refusal rides the battery's own row
+        cp tests/ir/native149.rho "$TMP/n149.rho"
+        for road in amd64 arm64; do
+            cap 120 ./build/rho-self build "$TMP/n149.rho" --target=native-$road \
+                >"$TMP/n149-$road.log" 2>&1 \
+                || fail "rho-self native-$road callback build: $(tail -1 "$TMP/n149-$road.log")"
+            [ -s "$TMP/n149.$road" ] || fail "no callback artifact ($road)"
+            chmod +x "$TMP/n149.$road"
+            crc=$(cap 55 docker run --rm --platform linux/$road \
+                  -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                  sh -c '/smoke/n149.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
+            [ "$crc" = 0 ] || fail "n149 exec ($road): qsort's callback sort failed, rc='$crc'"
+        done
+        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac refusal); D2d cut 3 — the callback seat (qsort into the rho comparator, both ELF roads, rc=0)"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

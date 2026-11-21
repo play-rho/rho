@@ -357,6 +357,10 @@ pub fn ser_op(mut b: Vec[u8], o: IrOp) {
       ser_u8(mut b, 20);
       ser_str(mut b, nm);
     },
+    IrOp.SymAddr(nm) => {
+      ser_u8(mut b, 34);
+      ser_str(mut b, nm);
+    },
     IrOp.CallFn(fv, vs, n) => {
       ser_u8(mut b, 21);
       ser_val(mut b, fv);
@@ -930,6 +934,10 @@ pub fn rd_op_into(mut r: RdRec, mut ins: Inst) -> string {
   }
   if t == 33 {
     ins.op = IrOp.FSqrt(rd_val(mut r));
+    return "";
+  }
+  if t == 34 {
+    ins.op = IrOp.SymAddr(rd_str(mut r));
     return "";
   }
   return "irser: bad op tag";

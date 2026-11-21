@@ -49,6 +49,46 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 178 (2026-11-21): D2d CUT 3 — THE CALLBACK SEAT (fn_sym, the callee-saved base law, qsort into rho on all three roads)
+
+Docs-first registered and LANDED whole in one session. THE
+SEAT: `intrinsics.native.fn_sym(f)` (the `data_ptr` twin) — ONE
+argument, a bare fn path to a plain top-level fn whose params
+and result are all C-lane scalars; the result `ptr[u8]` is the
+fn's OWN CODE ADDRESS, crossed to C as any pointer. THE
+CALLEE-SAVED BASE LAW (why the exec roads need no thunk): arm64
+pins the runtime window base in x27 at startup and x19-x28 are
+callee-saved by the PCS — the C chain (qsort into the
+comparator) preserves the rho caller's x27 whole; amd64 keeps
+no base register. THE FLIGHT'S FIND (the crash that shaped the
+design): the first cut lowered fn_sym onto the FN-VALUE seat
+(`FnRef`) — and the native tramp pass rewrites EVERY FnRef onto
+a `k.fnt$` trampoline whose param 0 is the capture box
+(CallFn's own ABI) — qsort's comparator received the box-shifted
+args and died reading [x1]=4. THE CURE: a distinct IR op,
+`SymAddr(string)` — the tramp pass never touches it, both isels
+emit the plain entry (amd64 the rip-relative lea 4C 8D 15;
+arm64 the walker fill's own ADRP+ADD far pair on mac, ADR on
+linux), and the op is its own LIVE EDGE in every reach walk
+(the dl driver's BFS, par_main's edge walk, inc_edges_of — THE
+PRUNING LAW: the fn is never CALLED from rho, the mint alone
+keeps it on the module's fn surface). The wasm road refuses the
+whole native table (the §19.2 law, boot's twin refusal name in
+the closed set); the DYLIB-ARTIFACT road refuses by name at the
+lower (the new `Ck.dl_build` flag, set beside the road flag — a
+dylib's C caller crosses through the export thunks, its own
+later row); the arg and signature refusals seat at check (a
+non-fn argument; a fn whose params/result do not cross as C
+scalars). Witnesses: the mac road E2E (codesign'd exec, rc=0 —
+qsort sorted [42,7,99,1,20] through the rho comparator), BOTH
+ELF roads under docker alpine (rc=0 each, rho-self builds), the
+battery's two rows (the ldrsw pair pins THE PRUNING LAW — the
+comparator rides the image; the lea byte pin; determinism
+byte-equal; the three refusals by name), the smoke's dlnx leg
+grows the n149 rows. Boot's side: the wasm-road refusal name
+(`fn_sym` joins the closed native set); the grammar stays
+closed (the intrinsic window is the seat).
+
 ### Session 177 (2026-11-21): THE SIZE LAW'S REPAYMENT — check_call.c at the cap, the intrinsics TU split (a pure move)
 
 The cut-5 review's close found `boot/src/check_call.c` at

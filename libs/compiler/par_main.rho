@@ -984,6 +984,12 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
               IrOp.FnRef(tn) => {
                 mine.push(tn);
               },
+              // D2d cut 3: the callback mint's target is a live
+              // edge (the fn is never called from rho — the
+              // address alone keeps it on the fn surface)
+              IrOp.SymAddr(tn) => {
+                mine.push(tn);
+              },
               IrOp.CloRef(tn, _) => {
                 mine.push(tn);
               },

@@ -553,6 +553,22 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
               return Result.Err("isel_arm64: fn value '" + nm + "' is outside the module (fn " + f.name + ")");
             }
           },
+          IrOp.SymAddr(nm) => {
+            // D2d cut 3: the callback mint's single integer lane;
+            // the target must ride the module's own fn surface
+            // (the reach BFS counted the mint as a live edge)
+            let mut hits2 = false;
+            let mut ki2b: usize = 0;
+            while ki2b < known.len() {
+              if known.get(ki2b).get() == nm {
+                hits2 = true;
+              }
+              ki2b = ki2b + 1;
+            }
+            if !hits2 {
+              return Result.Err("isel_arm64: the callback target '" + nm + "' is outside the module (fn " + f.name + ")");
+            }
+          },
           IrOp.CloRef(nm, bv) => {
             if !row_tails_ok(f, b.insts.get(ii).get().dst) {
               return Result.Err("isel_arm64: a clo_ref result needs its adjacent lane vreg (fn " + f.name + ")");

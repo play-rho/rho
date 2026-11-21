@@ -250,6 +250,9 @@ fn rc_op_names(o: IrOp, r: u32) -> bool {
     IrOp.FnRef(nm) => {
       return false;
     },
+    IrOp.SymAddr(nm) => {
+      return false;
+    },
     IrOp.CallFn(fv, args, n) => {
       if rc_val_names(fv, r) {
         return true;

@@ -337,6 +337,13 @@ pub enum IrOp {
   // a named fn referenced as a VALUE: the dst pair receives
   // (trampoline slot, 0) — capture-free, nothing counts (H1.19)
   FnRef(string),
+  // D2d cut 3: the fn's OWN code address as one lane — the
+  // callback mint (fn_sym). Distinct from FnRef BY LAW: the
+  // native tramp pass rewrites FnRef onto the k.fnt$ box-convention
+  // trampolines (CallFn's own ABI), and a C caller hands C-ABI
+  // args — the plain entry is the address that crosses; the op
+  // rides the exec roads alone (the lower's dl_build refusal)
+  SymAddr(string),
   // an indirect call through a fn-value pair: the pair's box lane
   // rides as param 0 (boot's fn-value ABI), the args follow, and
   // the pair's slot lane indexes the trampoline table; the u32 is
@@ -461,6 +468,9 @@ pub fn ir_op_kind_name(ob: OpRef) -> string {
     },
     IrOp.FnRef(n) => {
       return "FnRef(" + n + ")";
+    },
+    IrOp.SymAddr(n) => {
+      return "SymAddr(" + n + ")";
     },
     IrOp.CallFn(_, _, _) => {
       return "CallFn";

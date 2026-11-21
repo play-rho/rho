@@ -1475,6 +1475,12 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
         },
       }
     },
+    IrOp.SymAddr(nm) => {
+      // D2d cut 3: the callback mint never rides the wasm road
+      // (the check-time §19.2 refusal is the law; this gate is
+      // its defense seat — never a silent wrong constant)
+      g.err = "irgen: the callback address of '" + nm + "' rides the native roads alone (fn_sym, D2d cut 3)";
+    },
     IrOp.FnRef(nm) => {
       // (trampoline slot, 0) into the dst pair
       let slot = match g.fnslots.get(nm) {

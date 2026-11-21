@@ -11,6 +11,7 @@ use impls.ty_debuggable;
 use impls.proj_resolve;
 use impls.fmt_dir_type_ok;
 use clone;
+use reprc.c_lane_seat_ok;
 use syms.bail;
 use syms.field_visible;
 use syms.field_pkg;
@@ -368,6 +369,12 @@ pub fn intrinsic_ty[WC: WalkCore](mut ck: Ck, mut e: Node, ns: string, nm: strin
   // road split below refuses the wasm side by the same law)
   if natns && nm == "data_ptr" {
     id = 61;
+  }
+  // D2d cut 3: THE CALLBACK SEAT's mint — the fn's own code
+  // address as ptr[u8] (the exec roads' law; the typing arm and
+  // the lower's dl_build gate carry the row's own refusals)
+  if natns && nm == "fn_sym" {
+    id = 62;
   }
   // THE SPLIT'S OWN LAW (§19.2): each table refuses on the other
   // side's road BY NAME — a wasm build never gains a machine
@@ -786,6 +793,53 @@ pub fn intrinsic_ty[WC: WalkCore](mut ck: Ck, mut e: Node, ns: string, nm: strin
       },
       _ => {
         bail(mut ck, "intrinsics.native.data_ptr wants a string or a slice (the buffer whose data pointer crosses)");
+        return Ty.Err;
+      },
+    }
+  }
+  // D2d cut 3: fn_sym(f) -> ptr[u8] — the fn's own code address
+  // (THE CALLBACK MINT, the data_ptr twin). ONE argument, a BARE
+  // fn path (the fn-value law's own shape — a plain top-level fn
+  // in scope, never a closure or a generic); every param and the
+  // result must cross as C scalars by the annotation's own
+  // whitelist — the C side CALLS this fn back through the address
+  if id == 62 {
+    if na != 1 {
+      bail(mut ck, "intrinsics.native.fn_sym takes 1 arg (the fn)");
+      return Ty.Err;
+    }
+    let argf = e.args.get(0).get();
+    if argf.kind != NodeKind.Path || argf.segs.len() != 1 {
+      bail(mut ck, "intrinsics.native.fn_sym wants the fn's bare name (a single-segment path to a plain fn — closures and generics refuse)");
+      return Ty.Err;
+    }
+    let atf = wc.expr_ty_w(mut ck, argf, Option.None);
+    match atf {
+      Ty.Fn(fps, frs) => {
+        let mut cok = true;
+        let mut pi6: usize = 0;
+        while pi6 < len(fps) {
+          if !c_lane_seat_ok(ck, ck.cur_mod, fps[pi6]) {
+            cok = false;
+          }
+          pi6 = pi6 + 1;
+        }
+        if len(frs) > 1 || len(frs) == 1 && !same(frs[0], Ty.Unit) && !c_lane_seat_ok(ck, ck.cur_mod, frs[0]) {
+          cok = false;
+        }
+        if !cok {
+          bail(mut ck, "intrinsics.native.fn_sym wants a fn whose params and result cross as C scalars (integers, floats, bool, ptr[T], a payload-free enum) — C calls it back through this address");
+          return Ty.Err;
+        }
+        e.intr = id;
+        ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
+        return Ty.Ptr(make([]Ty, 1, Ty.U8));
+      },
+      Ty.Err => {
+        return Ty.Err;
+      },
+      _ => {
+        bail(mut ck, "intrinsics.native.fn_sym wants a plain fn (a fn item, never a closure or a generic — its address is the callback)");
         return Ty.Err;
       },
     }

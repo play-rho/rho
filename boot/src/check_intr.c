@@ -114,7 +114,8 @@ Ty *ck_intrinsic(Ck *c, Node *e, Ty *want) {
     else if (strcmp(ns, "native") == 0
              && (strcmp(nm, "isa") == 0 || strcmp(nm, "os") == 0
                  || strcmp(nm, "page_size") == 0
-                 || strcmp(nm, "data_ptr") == 0)) {
+                 || strcmp(nm, "data_ptr") == 0
+                 || strcmp(nm, "fn_sym") == 0)) {
         // 9c-2 (type-system §19.2, D6): intrinsics.native.* names
         // NATIVE facts — compile-time constants of the target the
         // native backends fold. Boot is the wasm-only toolchain:

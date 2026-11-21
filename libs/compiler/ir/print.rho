@@ -128,6 +128,9 @@ fn op_text(ob: OpRef) -> string {
     IrOp.FnRef(name) => {
       return "fn_ref @" + esc(name);
     },
+    IrOp.SymAddr(name) => {
+      return "sym_addr @" + esc(name);
+    },
     IrOp.CallFn(pair, args, n) => {
       return "call_fn " + render_val(pair) + "(" + args_text(args) + ") :" + format("{}", n as i64);
     },
