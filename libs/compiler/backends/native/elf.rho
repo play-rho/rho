@@ -1880,6 +1880,69 @@ fn so_name_at(src: string, at: i64) -> string {
   }
   return src[at as usize..e as usize];
 }
+// D2f cut 1: THE GNU HASH LOOKUP — real-world .so's (the musl/
+// glibc toolchains) ship DT_GNU_HASH alone, and the SysV DT_HASH
+// walk the want-coverage law rode cannot see them ("carries no
+// export table" against alpine's own libz, the first real
+// library the consumer row named). The lookup is the format's
+// own: the name's 5381/33 hash, the bucket word, then the chain
+// walk to the low-bit terminator, comparing full names (the hash
+// alone is not identity — a hit compares the string)
+fn gnu_hash_of(nm: string) -> i64 {
+  let mut h: i64 = 5381;
+  let mut i: usize = 0;
+  while i < len(nm) {
+    h = h * 33 + nm[i] as i64;
+    // 32-bit wrap (i64 lanes carry the arithmetic; the format's
+    // word is u32)
+    h = h & 4294967295;
+    i = i + 1;
+  }
+  return h;
+}
+fn rd32(b: []u8, at: i64) -> i64 {
+  return b[at as usize] as i64 | b[at as usize + 1] as i64 << 8 | b[at as usize + 2] as i64 << 16 | b[at as usize + 3] as i64 << 24;
+}
+fn so_gnu_exports(b: []u8, src: string, dyn_at: i64, symtab: i64, strtab: i64, want: string) -> bool {
+  let gnuh = so_tag(b, dyn_at, 1879047925);
+  if gnuh < 0 {
+    return false;
+  }
+  let nbucket = rd32(b, gnuh);
+  let symoff = rd32(b, gnuh + 4);
+  let bloom_size = rd32(b, gnuh + 8);
+  if nbucket <= 0 {
+    return false;
+  }
+  // the layout: 16-byte header, the bloom words (8 bytes each on
+  // ELF64), the buckets, then the chain
+  let buckets = gnuh + 16 + bloom_size * 8;
+  let chain = buckets + nbucket * 4;
+  let h = gnu_hash_of(want);
+  let bval = rd32(b, buckets + (h % nbucket) * 4);
+  if bval < symoff {
+    // 0 or below the exported band — the bucket answers miss
+    return false;
+  }
+  let mut si: i64 = bval;
+  let mut hit = false;
+  let mut live = true;
+  while live {
+    let nmo = rd32(b, symtab + 24 * si);
+    if so_name_at(src, strtab + nmo) == want {
+      hit = true;
+      live = false;
+    } else {
+      let ch = rd32(b, chain + (si - symoff) * 4);
+      if (ch & 1) == 1 {
+        live = false;
+      } else {
+        si = si + 1;
+      }
+    }
+  }
+  return hit;
+}
 pub fn so_sonames_of(paths: Vec[string], wants: Vec[string]) -> Result[Vec[string], string] {
   let mut sonames: Vec[string] = Vec.default();
   let mut srcs: Vec[string] = Vec.default();
@@ -1950,25 +2013,33 @@ pub fn so_sonames_of(paths: Vec[string], wants: Vec[string]) -> Result[Vec[strin
         let strtab2 = so_tag(b, dyn_at2, 5);
         let symtab = so_tag(b, dyn_at2, 6);
         let hash = so_tag(b, dyn_at2, 4);
-        if strtab2 < 0 || symtab < 0 || hash < 0 {
+        if strtab2 < 0 || symtab < 0 {
           return Result.Err(paths.get(ii2).get() + " carries no export table");
         }
-        // THE NCHAIN SEAT (the want-coverage sweep's catch, session
-        // 175's audit): the count rides the hash table's SECOND
-        // word (nbucket at +0, nchain at +4) — the walk read
-        // NBUCKET (17) as the count and ran past the dynsym into
-        // the dynstr bytes as st_name rows, the unbounded NUL
-        // walk panicking. Every E2E's wants matched early rows,
-        // so the defect fired only on an UNCOVERED want (the
-        // loader's own refusal panicked instead of answering)
-        let nchain = b[(hash + 4) as usize] as i64 | b[(hash + 5) as usize] as i64 << 8 | b[(hash + 6) as usize] as i64 << 16 | b[(hash + 7) as usize] as i64 << 24;
-        let mut si: i64 = 1;
-        while si < nchain && !hit {
-          let nmo = b[(symtab + 24 * si) as usize] as i64 | b[(symtab + 24 * si) as usize + 1] as i64 << 8 | b[(symtab + 24 * si) as usize + 2] as i64 << 16 | b[(symtab + 24 * si) as usize + 3] as i64 << 24;
-          if so_name_at(src, strtab2 + nmo) == want {
+        if hash >= 0 {
+          // THE NCHAIN SEAT (the want-coverage sweep's catch, session
+          // 175's audit): the count rides the hash table's SECOND
+          // word (nbucket at +0, nchain at +4) — the walk read
+          // NBUCKET (17) as the count and ran past the dynsym into
+          // the dynstr bytes as st_name rows, the unbounded NUL
+          // walk panicking. Every E2E's wants matched early rows,
+          // so the defect fired only on an UNCOVERED want (the
+          // loader's own refusal panicked instead of answering)
+          let nchain = b[(hash + 4) as usize] as i64 | b[(hash + 5) as usize] as i64 << 8 | b[(hash + 6) as usize] as i64 << 16 | b[(hash + 7) as usize] as i64 << 24;
+          let mut si: i64 = 1;
+          while si < nchain && !hit {
+            let nmo = b[(symtab + 24 * si) as usize] as i64 | b[(symtab + 24 * si) as usize + 1] as i64 << 8 | b[(symtab + 24 * si) as usize + 2] as i64 << 16 | b[(symtab + 24 * si) as usize + 3] as i64 << 24;
+            if so_name_at(src, strtab2 + nmo) == want {
+              hit = true;
+            }
+            si = si + 1;
+          }
+        } else {
+          // D2f cut 1: the GNU-hash-only band (the real-toolchain
+          // .so's) — the lookup walk, names compared in full
+          if so_gnu_exports(b, src, dyn_at2, symtab, strtab2, want) {
             hit = true;
           }
-          si = si + 1;
         }
         ii2 = ii2 + 1;
       }

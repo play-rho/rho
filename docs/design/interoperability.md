@@ -314,7 +314,29 @@ language parity and the native targets named by its acceptance:
 - **D2e** — package/link metadata, binding generation, cross compilation,
   and dependency locking;
 - **D2f** — the real-library vertical proof, sanitizers, release
-  documentation, and the compatibility matrix.
+  documentation, and the compatibility matrix. CUT 1 LANDED
+  (2026-11-21, session 179): THE REAL-LIBRARY ROW, first proof —
+  zlib itself, both ELF roads under docker: alpine's own
+  /lib/libz.so.1 (a GNU-HASH-ONLY .so — the dep reader learned
+  DT_GNU_HASH, the 5381/33 lookup with the bucket/chain walk;
+  the SysV DT_HASH nchain walk stays for the rho-built .so's,
+  the reader refuses nothing that exports its wants) rides the
+  `--dylib` row by FILE PATH (the build reads the SONAME + the
+  export table; the runtime binds DT_NEEDED libz.so.1 from the
+  container), and the fixture calls `compress2` + `uncompress`
+  through the extern "C" lane — a 300-byte pattern compressed
+  and decompressed back, byte-compared, rc=0. The uLongf*
+  out-params ride a byte buffer reinterpreted as ptr[u64] (the
+  address mint's own law: only buffers have addresses in safe
+  rho — the C side writes the length cell, the read comes back
+  through intrinsics.core.load). The mac road's system-libz row
+  is REGISTERED (zlib is not in libSystem's public symbol
+  surface on modern macOS — the mac system-dylib dep row, its
+  own later cut). Witnesses: the smoke's dlnx n150 legs (the
+  libz extracted from each road's container at smoke time), the
+  battery's synthetic GNU-hash fixture rows (the hit, the
+  named miss refusal, the SONAME, the consumer image's
+  DT_NEEDED string).
 
 No slice claims the whole C lane until all six hold. D2 is
 release-blocking under `docs/evolution.md`; an unfinished slice delays or

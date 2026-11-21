@@ -206,7 +206,27 @@
                   sh -c '/smoke/n149.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
             [ "$crc" = 0 ] || fail "n149 exec ($road): qsort's callback sort failed, rc='$crc'"
         done
-        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac refusal); D2d cut 3 — the callback seat (qsort into the rho comparator, both ELF roads, rc=0)"
+        # D2f cut 1 — THE REAL-LIBRARY VERTICAL PROOF's first row:
+        # zlib itself. alpine's libz (a GNU-hash-only .so — the
+        # reader's own new band) rides the --dylib row; compress2
+        # + uncompress roundtrip a 300-byte pattern, rc=0
+        cp tests/ir/native150.rho "$TMP/n150.rho"
+        for road in amd64 arm64; do
+            cap 55 docker run --rm --platform linux/$road \
+                docker.m.daocloud.io/library/alpine:3.20 \
+                cat /lib/libz.so.1.3.2 > "$TMP/libz-$road.so" \
+                || fail "libz extract ($road)"
+            cap 120 ./build/rho-self build "$TMP/n150.rho" --target=native-$road \
+                --dylib="$TMP/libz-$road.so" >"$TMP/n150-$road.log" 2>&1 \
+                || fail "rho-self native-$road zlib build: $(tail -1 "$TMP/n150-$road.log")"
+            [ -s "$TMP/n150.$road" ] || fail "no zlib artifact ($road)"
+            chmod +x "$TMP/n150.$road"
+            zrc=$(cap 55 docker run --rm --platform linux/$road \
+                  -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                  sh -c '/smoke/n150.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
+            [ "$zrc" = 0 ] || fail "n150 exec ($road): the zlib roundtrip failed, rc='$zrc'"
+        done
+        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac refusal); D2d cut 3 — the callback seat (qsort into the rho comparator, both ELF roads, rc=0); D2f cut 1 — the real-library row (alpine's own libz, the GNU-hash dep reader, the compress2/uncompress roundtrip rc=0 on both ELF roads)"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

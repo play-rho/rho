@@ -1,0 +1,62 @@
+// native150.rho — D2f CUT 1's E2E witness (THE REAL-LIBRARY
+// VERTICAL PROOF, first row: zlib): compress a buffer through
+// zlib's own compress2, decompress it back through uncompress,
+// and byte-compare the roundtrip — the C lane against a REAL
+// library, not a hand-built helper. On the mac road the symbols
+// ride libSystem (zlib is part of it); on the ELF roads the
+// consumer names libz.so.1 through the --dylib row (the smoke's
+// docker legs). The uLongf* out-params ride a byte buffer
+// reinterpreted as ptr[u64] (the address mint's own law: only
+// buffers have addresses in safe rho — the C side writes the
+// length cell through the pointer, the read comes back through
+// intrinsics.core.load).
+// expect: the native FFI lane
+extern "C" "compress2" : fn(ptr[u8], ptr[u8], ptr[u8], u32, u32) -> i32;
+extern "C" "uncompress" : fn(ptr[u8], ptr[u8], ptr[u8], u32) -> i32;
+fn main() -> i32 {
+  // the source: a 300-byte pattern (compresses well — the
+  // roundtrip is the witness, the ratio is not)
+  let mut src = make([]u8, 300, 0);
+  let mut i: usize = 0;
+  while i < len(src) {
+    src[i] = (i % 7 + 65) as u8;
+    i = i + 1;
+  }
+  unsafe {
+    let psrc = intrinsics.native.data_ptr(src);
+    let mut dst = make([]u8, 400, 0);
+    let pdst = intrinsics.native.data_ptr(dst);
+    let mut lcell = make([]u8, 8, 0);
+    let plen: ptr[u64] = intrinsics.core.reinterpret(intrinsics.native.data_ptr(lcell));
+    // destLen in = the capacity
+    intrinsics.core.store(plen, 400);
+    let rc1 = compress2(pdst, intrinsics.native.data_ptr(lcell), psrc, 300, 6);
+    if rc1 != 0 {
+      return 1;
+    }
+    let clen = intrinsics.core.load(plen);
+    if clen == 0 || clen >= 400 {
+      return 2;
+    }
+    // the roundtrip: uncompress into a fresh buffer
+    let mut back = make([]u8, 300, 0);
+    let pback = intrinsics.native.data_ptr(back);
+    intrinsics.core.store(plen, 300);
+    let rc2 = uncompress(pback, intrinsics.native.data_ptr(lcell), pdst, clen as u32);
+    if rc2 != 0 {
+      return 3;
+    }
+    if intrinsics.core.load(plen) != 300 {
+      return 4;
+    }
+    let mut k: usize = 0;
+    while k < 300 {
+      if back[k] != src[k] {
+        return 5;
+      }
+      k = k + 1;
+    }
+    return 0;
+  }
+  return 6;
+}

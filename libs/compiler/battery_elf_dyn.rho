@@ -12,6 +12,7 @@ use std.collections.Vec;
 use std.collections.Map;
 use std.collections.vec_of;
 use driver.build_native;
+use driver.byte_str;
 use driver.build_wasm;
 use driver.build_native_os_dl;
 use driver.build_native_os;
@@ -1627,6 +1628,166 @@ test "elf dyn: D2d cut 3 — the callback seat's refusals (the dylib gate, the a
         assert(false);
         return;
       }
+    },
+  }
+}
+// D2f cut 1 — THE REAL-LIBRARY VERTICAL PROOF's first row (zlib)
+// white-box laws: THE GNU HASH LOOKUP (real-toolchain .so's ship
+// DT_GNU_HASH alone — the synthetic fixture carries the 5381/33
+// table with two exports, the reader answers hit/miss/soname),
+// the consumer build seats DT_NEEDED libz.so.1 through it, and
+// determinism. The live E2E (alpine's own libz under docker, both
+// ELF roads, compress2/uncompress roundtrip rc=0) rides the
+// smoke's dlnx legs
+fn zz_gnu_so() -> string {
+  // a synthetic ELF64 arm64 ET_DYN with PT_DYNAMIC carrying
+  // DT_SONAME/DT_STRTAB/DT_SYMTAB/DT_GNU_HASH (NO SysV hash —
+  // the real-toolchain shape the reader had to learn)
+  let strs = "\x00libz.so.1\x00compress2\x00uncompress\x00";
+  let str_gnu = 19;
+  let strtab_off = 200;
+  let symtab_off = strtab_off + len(strs) as i64;
+  let gnuh_off = symtab_off + 24 * 3;
+  let dyn_off = gnuh_off + 32;
+  let filesz = dyn_off + 16 * 5;
+  let mut e: Vec[u8] = Vec.default();
+  let mut wi: i64 = 0;
+  while wi < filesz {
+    e.push(0);
+    wi = wi + 1;
+  }
+  let wr8 = fn(mut v: Vec[u8], at: i64, x: i64) {
+    v.set(at as usize, (x & 255) as u8);
+    v.set(at as usize + 1, (x >> 8 & 255) as u8);
+    v.set(at as usize + 2, (x >> 16 & 255) as u8);
+    v.set(at as usize + 3, (x >> 24 & 255) as u8);
+    v.set(at as usize + 4, (x >> 32 & 255) as u8);
+    v.set(at as usize + 5, (x >> 40 & 255) as u8);
+    v.set(at as usize + 6, (x >> 48 & 255) as u8);
+    v.set(at as usize + 7, (x >> 56 & 255) as u8);
+  };
+  // ehdr
+  e.set(0, 127);
+  e.set(1, 69);
+  e.set(2, 76);
+  e.set(3, 70);
+  e.set(4, 2);
+  e.set(5, 1);
+  wr8(mut e, 16, 3);
+  wr8(mut e, 18, 183);
+  wr8(mut e, 32, 64);
+  wr8(mut e, 44, 1);
+  wr8(mut e, 54, 56);
+  wr8(mut e, 56, 1);
+  // phdr: PT_DYNAMIC at 64
+  wr8(mut e, 64 + 0, 2);
+  wr8(mut e, 64 + 8, dyn_off);
+  wr8(mut e, 64 + 16, dyn_off);
+  wr8(mut e, 64 + 32, 16 * 5);
+  // strtab + symtab
+  let mut si2: usize = 0;
+  while si2 < len(strs) {
+    e.set((strtab_off + si2 as i64) as usize, strs[si2]);
+    si2 = si2 + 1;
+  }
+  // dynsym: [0] null, [1] compress2 (st_name 10), [2] uncompress (st_name 20)
+  wr8(mut e, symtab_off + 24 + 0, 11);
+  wr8(mut e, symtab_off + 48 + 0, 21);
+  // gnu hash: nbucket=1, symoffset=1, bloom_size=1, shift=0;
+  // bloom[0]; buckets[0]=1; chain[0] (sym1, continue), chain[1]
+  // (sym2, END — the low bit)
+  wr8(mut e, gnuh_off + 0, 1);
+  wr8(mut e, gnuh_off + 4, 1);
+  wr8(mut e, gnuh_off + 8, 1);
+  wr8(mut e, gnuh_off + 16, 4294967295);
+  wr8(mut e, gnuh_off + 24, 1);
+  wr8(mut e, gnuh_off + 28, 0);
+  wr8(mut e, gnuh_off + 32, 1);
+  // dynamic: SONAME(str offset 1), STRTAB, SYMTAB, GNU_HASH, NULL
+  wr8(mut e, dyn_off + 0, 14);
+  wr8(mut e, dyn_off + 8, 1);
+  wr8(mut e, dyn_off + 16, 5);
+  wr8(mut e, dyn_off + 24, strtab_off);
+  wr8(mut e, dyn_off + 32, 6);
+  wr8(mut e, dyn_off + 40, symtab_off);
+  wr8(mut e, dyn_off + 48, 1879047925);
+  wr8(mut e, dyn_off + 56, gnuh_off);
+  wr8(mut e, dyn_off + 64, 0);
+  let mut out = "";
+  let mut oi: usize = 0;
+  while oi < e.len() {
+    out = out + byte_str(e.get(oi).get());
+    oi = oi + 1;
+  }
+  return out;
+}
+test "elf dyn: D2f cut 1 — the GNU hash dep reader (hit, miss, soname, the consumer's DT_NEEDED)" {
+  let so = zz_gnu_so();
+  let mut wants: Vec[string] = Vec.default();
+  wants.push("compress2");
+  wants.push("uncompress");
+  let mut ps: Vec[string] = Vec.default();
+  ps.push("/tmp/zz_gnu_z.so");
+  match io.write_file("/tmp/zz_gnu_z.so", so) {
+    Result.Ok(_) => {},
+    Result.Err(ew) => {
+      printf("write failed: {}\n", ew);
+      assert(false);
+      return;
+    },
+  }
+  match so_sonames_of(ps, wants) {
+    Result.Ok(names) => {
+      assert(names.len() == 1);
+      assert(names.get(0).get() == "libz.so.1");
+    },
+    Result.Err(e1) => {
+      printf("gnu soname: {}\n", e1);
+      assert(false);
+      return;
+    },
+  }
+  // the MISS row: a want the table does not export refuses by
+  // name (the loader's own refusal, answered at the build)
+  let mut w2: Vec[string] = Vec.default();
+  w2.push("deflateInit_");
+  match so_sonames_of(ps, w2) {
+    Result.Ok(_) => {
+      printf("an uncovered want passed?!\n");
+      assert(false);
+      return;
+    },
+    Result.Err(e2) => {
+      if !str_contains(e2, "no --dylib row exports 'deflateInit_'") {
+        printf("the miss refusal: {}\n", e2);
+        assert(false);
+        return;
+      }
+    },
+  }
+  // the consumer build: the imports verified through the GNU
+  // table, DT_NEEDED libz.so.1 seated in the image
+  let mut dl: Vec[string] = Vec.default();
+  dl.push("/tmp/zz_gnu_z.so");
+  let none8: Vec[string] = Vec.default();
+  match build_native_os_dl("tests/ir/native150.rho", "arm64", 0, false, dl, none8, none8, "") {
+    Result.Ok(img) => {
+      let mut hay = "";
+      let mut qi: usize = 0;
+      while qi < len(img) {
+        hay = hay + byte_str(img[qi]);
+        qi = qi + 1;
+      }
+      if !str_contains(hay, "libz.so.1") {
+        printf("DT_NEEDED missing\n");
+        assert(false);
+        return;
+      }
+    },
+    Result.Err(e3) => {
+      printf("consumer build: {}\n", e3);
+      assert(false);
+      return;
     },
   }
 }

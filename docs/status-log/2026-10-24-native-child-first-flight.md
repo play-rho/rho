@@ -49,6 +49,35 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 179 (2026-11-21): D2f CUT 1 — THE REAL-LIBRARY ROW (alpine's own libz, the GNU-hash dep reader, both ELF roads)
+
+W.0.4.0h CLOSED first (row 7's executable C-ownership/callback
+pin rode the callback seat's fixture — the decision table's
+last open evidence cell). Then the C lane's first REAL library:
+zlib. THE READER'S NEW BAND: alpine's libz ships DT_GNU_HASH
+ALONE — the dep reader's want-coverage walk knew only the SysV
+DT_HASH nchain seat and answered "carries no export table";
+the reader now performs the GNU lookup itself (the name's
+5381/33 hash, the bucket word, the chain walk to the low-bit
+terminator, full names compared — the hash alone is not
+identity). THE CONSUMER: `--dylib=<path-to-libz>` — the build
+reads the SONAME (libz.so.1) + verifies the wants against the
+GNU table, the runtime binds DT_NEEDED from the container; the
+fixture compresses a 300-byte pattern through `compress2` and
+decompresses it back through `uncompress` (the uLongf*
+out-params a byte buffer reinterpreted as ptr[u64], the read
+through intrinsics.core.load), byte-compared, rc=0 on BOTH ELF
+roads under docker. FLIGHT FINDS: the first arity (compress2
+takes FIVE args — level; a garbage x4 answered Z_STREAM_ERROR
+rc=1, the fixture's own catch), and the mac row's boundary
+(zlib is NOT in libSystem's public surface on modern macOS —
+REGISTERED as the mac system-dylib dep row, its own later
+cut). Witnesses: the smoke's n150 legs (libz extracted from
+each road's container at smoke time), the battery's synthetic
+GNU-hash fixture (the hit, the named miss, the SONAME, the
+consumer image's DT_NEEDED string — hermetic, no docker at
+test time), battery_elf_dyn whole green.
+
 ### Session 178 (2026-11-21): D2d CUT 3 — THE CALLBACK SEAT (fn_sym, the callee-saved base law, qsort into rho on all three roads)
 
 Docs-first registered and LANDED whole in one session. THE
