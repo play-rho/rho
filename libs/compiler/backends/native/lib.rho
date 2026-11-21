@@ -757,38 +757,38 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
   // install whole (dlinit: a library never re-seats the process's
   // signal handlers — the arm64 head's own law)
   if dlinit == 0 {
-  mn_sub_rsp_imm8(mut a, 32);
-  // xor eax, eax (31 C0)
-  a.emit8(49);
-  a.emit8(192);
-  mn_mov_mr_r(mut a, 4, 0);
-  mn_mov_mr_r_disp8(mut a, 4, 0, 8);
-  mn_mov_mr_r_disp8(mut a, 4, 0, 16);
-  mn_mov_mr_r_disp8(mut a, 4, 0, 24);
-  // lea rax, [rip+fn_rt.sig] (48 8D 05)
-  a.emit8(72);
-  a.emit8(141);
-  a.emit8(5);
-  a.rel32("fn_rt.sig", 0);
-  mn_mov_mr_r(mut a, 4, 0);
-  // mov qword [rsp+8], 4 (48 C7 44 24 08 04 00 00 00 — pinned)
-  a.emit8(72);
-  a.emit8(199);
-  a.emit8(68);
-  a.emit8(36);
-  a.emit8(8);
-  a.emit8(4);
-  a.emit8(0);
-  a.emit8(0);
-  a.emit8(0);
-  mn_mov_r32_imm(mut a, 7, 4);
-  mn_mov_r64_r64(mut a, 6, 4);
-  a.emit8(49);
-  a.emit8(210);
-  mn_call(mut a, "fn_k.sigaction");
-  mn_mov_r32_imm(mut a, 7, 5);
-  mn_call(mut a, "fn_k.sigaction");
-  mn_add_rsp_imm8(mut a, 32);
+    mn_sub_rsp_imm8(mut a, 32);
+    // xor eax, eax (31 C0)
+    a.emit8(49);
+    a.emit8(192);
+    mn_mov_mr_r(mut a, 4, 0);
+    mn_mov_mr_r_disp8(mut a, 4, 0, 8);
+    mn_mov_mr_r_disp8(mut a, 4, 0, 16);
+    mn_mov_mr_r_disp8(mut a, 4, 0, 24);
+    // lea rax, [rip+fn_rt.sig] (48 8D 05)
+    a.emit8(72);
+    a.emit8(141);
+    a.emit8(5);
+    a.rel32("fn_rt.sig", 0);
+    mn_mov_mr_r(mut a, 4, 0);
+    // mov qword [rsp+8], 4 (48 C7 44 24 08 04 00 00 00 — pinned)
+    a.emit8(72);
+    a.emit8(199);
+    a.emit8(68);
+    a.emit8(36);
+    a.emit8(8);
+    a.emit8(4);
+    a.emit8(0);
+    a.emit8(0);
+    a.emit8(0);
+    mn_mov_r32_imm(mut a, 7, 4);
+    mn_mov_r64_r64(mut a, 6, 4);
+    a.emit8(49);
+    a.emit8(210);
+    mn_call(mut a, "fn_k.sigaction");
+    mn_mov_r32_imm(mut a, 7, 5);
+    mn_call(mut a, "fn_k.sigaction");
+    mn_add_rsp_imm8(mut a, 32);
   }
   // N1.1i cut 1: the statics' init fill (the folded initializer
   // into the absolute cell — floats ride their bits)

@@ -259,7 +259,24 @@ language parity and the native targets named by its acceptance:
   END row (the text extent's own end — a hit there is foreign
   and prints ??) plus the thunk rows (pre-zeroed deltas the
   driver patches at the band's base), ISA-uniform on every
-  native road;
+  native road. CUT 5 LANDED (2026-11-21, D2-LNX): THE C
+  VARIADIC TAIL, caller side — the extern "C" annotation's
+  LAST parameter is `...` (spec.md §1.6's law), the call's
+  extras cross as C scalars by the same whitelist, and the
+  extras ride the PLATFORM's own variadic classification
+  (aarch64-linux the PCS's unified classes — the call path's
+  ordinary seating needs nothing new; x86-64 the SysV seats
+  with AL = the count of vector registers used, `mov al,imm8`
+  immediately before the call). The mac road refuses the tail
+  by name (Darwin's PCS STACKS the variadic args — the
+  empirical clang probe — its own later row); every other
+  fn-type seat refuses `...` by name at check in both
+  compilers; the wasm road refuses the extern "C" DECL even
+  uncalled (the decl-level door — a boot/self divergence the
+  cut's coverage sweep healed). The raw-syscall exit never
+  runs libc's atexit flush (a law of the road, the C `_exit`
+  twin — a gcc-compiled C probe drops the same bytes); the
+  fixture's fflush(0) is the deterministic stdout tail;
 - **D2e** — package/link metadata, binding generation, cross compilation,
   and dependency locking;
 - **D2f** — the real-library vertical proof, sanitizers, release

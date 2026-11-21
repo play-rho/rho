@@ -10,7 +10,6 @@ use driver.build_native;
 use driver.build_native_mac;
 use driver.build_wasm;
 use battery_stmt.str_contains;
-
 test "E2's linux window, cuts 6a+6b: THE FUTEX TAIL + THE LOCK FORMS build on every native road" {
   // the §27-2 wait/notify pair seats on the linux roads through
   // the real futex(2) (k.futex_wait/k.futex_wake — the timespec

@@ -154,11 +154,11 @@ pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Ve
     // member normalizes onto the MachObj shape (one engine, two
     // object formats; the ISA law's seat unchanged)
     let member_bytes = d[m.data_off as usize..(m.data_off + m.size) as usize];
-    let obj = match (if len(member_bytes) > 4 && member_bytes[0] == 127 && member_bytes[1] == 69 {
+    let obj = match if len(member_bytes) > 4 && member_bytes[0] == 127 && member_bytes[1] == 69 {
       elf_obj_read_macho(member_bytes)
     } else {
       macho_obj_read(member_bytes)
-    }) {
+    } {
       Result.Err(e2) => {
         return Result.Err("static: member " + m.name + " does not parse (" + e2 + ")");
       },

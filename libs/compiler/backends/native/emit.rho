@@ -281,6 +281,42 @@ pub fn ffi_sym_of(name: string) -> Option[string] {
   }
   return Option.Some(name[6..j]);
 }
+// D2-LNX cut 5: the C variadic tail's own consult — the key's
+// param runes carry a 'V' (ext_key's Ty.Variad rune) when the
+// call's extras ride the platform variadic classification. The
+// amd64 AL law (AL = the count of vector registers used) and the
+// mac road's named refusal (Darwin's PCS stacks the tail) both
+// key on this parse; the arm64-linux road needs nothing (the
+// PCS's unified classes ARE the call path's own seating)
+pub fn ffi_va_of(name: string) -> bool {
+  if ffi_sym_of(name) == Option.None {
+    return false;
+  }
+  let mut k: usize = 0;
+  let mut colons = 0;
+  while k < len(name) {
+    if name[k] == 58 {
+      colons = colons + 1;
+    }
+    if colons == 3 {
+      // the sig starts past the third ':' — scan the param runes
+      // up to '>' for the marker
+      let mut s = k + 1;
+      while s < len(name) {
+        if name[s] == 62 {
+          return false;
+        }
+        if name[s] == 86 {
+          return true;
+        }
+        s = s + 1;
+      }
+      return false;
+    }
+    k = k + 1;
+  }
+  return false;
+}
 pub fn Asm.rel32(mut self, label: string, addend: i32) {
   let at = self.bytes.len() as i32;
   self.fixups.push(Fixup { at, label, addend });

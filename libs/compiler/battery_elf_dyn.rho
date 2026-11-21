@@ -14,6 +14,7 @@ use std.collections.vec_of;
 use driver.build_native;
 use driver.build_wasm;
 use driver.build_native_os_dl;
+use driver.build_native_os;
 use battery_stmt.str_contains;
 use backends.native.NativeSym;
 use backends.native.DwarfFn;
@@ -639,7 +640,7 @@ test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_IN
       assert(ax[i4] == ax2[i4]);
       i4 = i4 + 1;
     }
-  };
+  }
 }
 // D2-LNX cut 3b LANDED — THE LOAD-TIME BINDING's white-box laws:
 // the lazy-init thunk band's shape, THE ST_VALUE LAW (the C
@@ -719,7 +720,7 @@ test "elf dyn: D2-LNX cut 3b — the lazy-init thunk band + the st_value law + t
     let phnum: i64 = u16at(ex, 56) as i64;
     let mut pi: i64 = 0;
     while pi < phnum {
-      let po = (64 as i64) + (56 as i64) * pi;
+      let po = 64 as i64 + 56 as i64 * pi;
       if u32at(ex, po as usize) == 1 {
         let pv = u64at(ex, (po + 16) as usize);
         let ms = u64at(ex, (po + 40) as usize);
@@ -927,7 +928,7 @@ test "elf dyn: D2-LNX cut 4a — the ELF object reader (sections, syms, the rela
               ri = ri + 1;
             }
             assert(n_seen == 3);
-          };
+          }
         },
       }
     },
@@ -974,7 +975,7 @@ test "elf dyn: D2-LNX cut 4a — the ELF object reader (sections, syms, the rela
             assert(seen275);
             assert(seen277);
             assert(seen283);
-          };
+          }
         },
       }
     },
@@ -1053,7 +1054,7 @@ fn wr_ar_hdr(mut a: Vec[u8], name: string, size: i64) -> Vec[u8] {
     tmp = tmp / 10;
   }
   let mut di: i64 = digits.len() as i64 - 1;
-  let mut pad: i64 = 10 - (digits.len() as i64);
+  let mut pad: i64 = 10 - digits.len() as i64;
   while pad > 0 {
     a.push(32);
     pad = pad - 1;
@@ -1092,13 +1093,13 @@ test "elf dyn: D2-LNX cut 4b — the ELF member through the static engine (the n
       }
       let strs = "obj_seed\x00obj_twice\x00obj_caller\x00";
       let nrows: i64 = 3;
-      let symdef_size = (4 as i64) + (16 as i64) * nrows + 4 + len(strs) as i64;
-      let obj_hdr_off = (8 as i64) + 60 + symdef_size + (symdef_size % 2);
+      let symdef_size = 4 as i64 + 16 as i64 * nrows + 4 + len(strs) as i64;
+      let obj_hdr_off = 8 as i64 + 60 + symdef_size + symdef_size % 2;
       let mut sd: Vec[u8] = Vec.default();
       // ran_bytes (u32), the wide rows (strx + ran_off as LE
       // u64s — the reader's own wide form), the string count,
       // the strings
-      let rb = (16 as i64) * nrows;
+      let rb = 16 as i64 * nrows;
       sd.push((rb & 255 as i64) as u8);
       sd.push((rb >> 8 & 255 as i64) as u8);
       sd.push((rb >> 16 & 255 as i64) as u8);
@@ -1108,12 +1109,12 @@ test "elf dyn: D2-LNX cut 4b — the ELF member through the static engine (the n
       while ri < nrows {
         let mut bi: i64 = 0;
         while bi < 8 {
-          sd.push(((strx >> 8 * (bi as i64)) & 255 as i64) as u8);
+          sd.push((strx >> 8 * (bi as i64) & 255 as i64) as u8);
           bi = bi + 1;
         }
         bi = 0;
         while bi < 8 {
-          sd.push(((obj_hdr_off >> 8 * (bi as i64)) & 255 as i64) as u8);
+          sd.push((obj_hdr_off >> 8 * (bi as i64) & 255 as i64) as u8);
           bi = bi + 1;
         }
         if ri == 0 {
@@ -1204,7 +1205,6 @@ test "elf dyn: D2-LNX cut 4b — the ELF member through the static engine (the n
     },
   }
 }
-
 test "elf dyn: D2-LNX cut 3b — the --dylib rows' reader refuses by name (a non-ELF row, an unreadable path)" {
   // the resolution's own refusals: a .rho source is not an ELF
   // image; a missing path cannot be read (the want-coverage
@@ -1283,7 +1283,7 @@ test "elf dyn: D2-LNX cut 4c — the static merge (the prebound slot, the bands,
     let mut rx_end: i64 = 0;
     let mut p4: i64 = 0;
     while p4 < phnum4 {
-      let po4 = (64 as i64) + (56 as i64) * p4;
+      let po4 = 64 as i64 + 56 as i64 * p4;
       if u32at(ex, po4 as usize) == 1 {
         let fs4 = u64at(ex, (po4 + 32) as usize);
         let va4 = u64at(ex, (po4 + 16) as usize);
@@ -1297,10 +1297,10 @@ test "elf dyn: D2-LNX cut 4c — the static merge (the prebound slot, the bands,
       p4 = p4 + 1;
     }
     match io.write_file("/tmp/zz_4c_dbg.txt", "data_page=" + format("{}", if has_data_page {
-          1
-        } else {
-          0
-        }) + " rx_end=" + format("{}", rx_end) + "\n") {
+      1
+    } else {
+      0
+    }) + " rx_end=" + format("{}", rx_end) + "\n") {
       Result.Ok(_) => {},
       Result.Err(_) => {},
     }
@@ -1353,6 +1353,125 @@ test "elf dyn: D2-LNX cut 4c — the static merge (the prebound slot, the bands,
     Result.Err(emx) => {
       if !str_contains(emx, "archive+dylib mix") {
         printf("the mix refusal: {}\n", emx);
+        assert(false);
+        return;
+      }
+    },
+  }
+}
+// D2-LNX cut 5 — THE C VARIADIC TAIL's white-box laws: the amd64
+// AL LAW (mov al,imm8 immediately before each variadic call — 0
+// for the int-only shape, 1 for the one-xmm shape), the arm64
+// DOUBLE SEAT (the literal 2.5's bits built into x17 then fmov'd
+// into d0 — the PCS's unified classes are the call path's own
+// seating), the mac road's named refusal (Darwin's PCS stacks
+// the tail), the wasm decl-level refusal, and the determinism
+// pair. The E2E (native148 under docker, both ELF roads, 'ints
+// 41 1 84' + 'mix 7 2.500000 tail' + rc=0 after fflush(0)) rides
+// the smoke's dlnx legs
+test "elf dyn: D2-LNX cut 5 — the C variadic tail (the AL law, the d0 seat, the road refusals)" {
+  let none5: Vec[string] = Vec.default();
+  // THE AL LAW (amd64): B0 00 E8 (al=0) before the int-only call,
+  // B0 01 E8 (al=1) before the mixed call — the imm8 counts the
+  // vector registers the call itself seated
+  let x64 = match build_native_os_dl("tests/ir/native148.rho", "amd64", 0, false, none5, none5, none5, "") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("amd64 build failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  {
+    let mut al0 = 0;
+    let mut al1 = 0;
+    let mut k5: usize = 0;
+    while k5 + 7 <= len(x64) {
+      if x64[k5] == 176 && x64[k5 + 2] == 232 {
+        if x64[k5 + 1] == 0 {
+          al0 = al0 + 1;
+        }
+        if x64[k5 + 1] == 1 {
+          al1 = al1 + 1;
+        }
+      }
+      k5 = k5 + 1;
+    }
+    assert(al0 == 1);
+    assert(al1 == 1);
+  };
+  // THE DOUBLE SEAT (arm64): movk x17,#0x4004,lsl#48 (91 00 E8
+  // F2) then fmov d0,x17 (20 02 67 9E) — the double rides the vr
+  // sequence exactly as the PCS classes it
+  let a64 = match build_native_os_dl("tests/ir/native148.rho", "arm64", 0, false, none5, none5, none5, "") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("arm64 build failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  {
+    let mut saw_seat = false;
+    let mut k6: usize = 0;
+    while k6 + 8 <= len(a64) {
+      if a64[k6] == 145 && a64[k6 + 1] == 0 && a64[k6 + 2] == 232 && a64[k6 + 3] == 242 && a64[k6 + 4] == 32 && a64[k6 + 5] == 2 && a64[k6 + 6] == 103 && a64[k6 + 7] == 158 {
+        saw_seat = true;
+      }
+      k6 = k6 + 1;
+    }
+    assert(saw_seat);
+  };
+  // determinism: two builds byte-identical
+  let a64b = match build_native_os_dl("tests/ir/native148.rho", "arm64", 0, false, none5, none5, none5, "") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(_) => {
+      assert(false);
+      return;
+    },
+  };
+  {
+    assert(len(a64) == len(a64b));
+    let mut i6: usize = 0;
+    while i6 < len(a64) {
+      assert(a64[i6] == a64b[i6]);
+      i6 = i6 + 1;
+    }
+  };
+  // THE MAC ROAD'S NAMED REFUSAL: Darwin's PCS stacks the
+  // variadic args — the road refuses the tail by name until its
+  // own row seats the stack window
+  match build_native_os("tests/ir/native148.rho", "arm64", 1) {
+    Result.Ok(_) => {
+      printf("the mac road built a variadic tail?!\n");
+      assert(false);
+      return;
+    },
+    Result.Err(em) => {
+      if !str_contains(em, "the C variadic tail rides the ELF roads") {
+        printf("the mac refusal: {}\n", em);
+        assert(false);
+        return;
+      }
+    },
+  }
+  // the wasm road refuses the DECL (the decl-level door — an
+  // uncalled extern never reaches the call-key scan)
+  match build_wasm("tests/ir/native148.rho") {
+    Result.Ok(_) => {
+      printf("the wasm road built an extern C decl?!\n");
+      assert(false);
+      return;
+    },
+    Result.Err(ew) => {
+      if !str_contains(ew, "native FFI lane") {
+        printf("the wasm refusal: {}\n", ew);
         assert(false);
         return;
       }

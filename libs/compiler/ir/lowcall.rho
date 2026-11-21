@@ -953,11 +953,29 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
             if it.kind == NodeKind.ExternDecl && len(it.ext_mod) > 0 {
               match it.ty_ann {
                 Option.Some(Ty.Fn(ps2, rs2)) => {
+                  // D2-LNX cut 5: the C variadic tail — the marker
+                  // param provides no want; the extras lower bare
+                  // and the key's 'V' rune carries the tail to the
+                  // native isel (the amd64 AL law; the mac road's
+                  // named refusal)
+                  let va_tail = it.ext_mod == "C" && len(ps2) >= 2 && match ps2[len(ps2) - 1] {
+                    Ty.Variad => {
+                      true
+                    },
+                    _ => {
+                      false
+                    },
+                  };
+                  let named2 = if va_tail {
+                    len(ps2) - 1
+                  } else {
+                    len(ps2)
+                  };
                   let mut args: Vec[Val] = Vec.default();
                   let mut ai: usize = 0;
                   while ai < e.args.len() {
                     let mut pw: Option[Ty] = Option.None;
-                    if ai < len(ps2) {
+                    if ai < named2 {
                       pw = Option.Some(ps2[ai as usize]);
                     }
                     args.push(wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), pw));
@@ -1043,19 +1061,19 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                       let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee2, margs));
                       return Val.I64(0);
                     }
-                    // THE MAC REFUSAL'S ISEL SEAT (the whole-gate
-                    // run's catch, 2026-11-20): the road-3 named
-                    // refusal MOVED OUT of the lower whole — the
-                    // lower walks DEAD bodies (the std packages'
-                    // E1-carrying fns, pruned at the isel per
-                    // program), and refusing there broke every mac
-                    // build whose std graph carries them
-                    // (native106's read_dir died at open_raw). The
-                    // isel sees only LIVE bodies: the named law now
-                    // fires exactly at the live call sites, the
-                    // dead bodies lower plain and drop out — the
-                    // shim/std exemption whack-a-mole retired
                   }
+                  // THE MAC REFUSAL'S ISEL SEAT (the whole-gate
+                  // run's catch, 2026-11-20): the road-3 named
+                  // refusal MOVED OUT of the lower whole — the
+                  // lower walks DEAD bodies (the std packages'
+                  // E1-carrying fns, pruned at the isel per
+                  // program), and refusing there broke every mac
+                  // build whose std graph carries them
+                  // (native106's read_dir died at open_raw). The
+                  // isel sees only LIVE bodies: the named law now
+                  // fires exactly at the live call sites, the
+                  // dead bodies lower plain and drop out — the
+                  // shim/std exemption whack-a-mole retired
                   if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {
                     return Val.Reg(lw.f.emit(lw.cur, ir_ty(rs2[0]), IrOp.Call(key, args)));
                   }

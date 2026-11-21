@@ -222,6 +222,14 @@ fn ext_import_of(key: string) -> Result[ExtImp, string] {
     if key[at] == 62 {
       in_ret = true;
     } else {
+      // D2-LNX cut 5: the C variadic tail's rune never rides a
+      // wasm import — the checker refuses the marker outside the
+      // extern "C" lane and the C module refused above, so a 'V'
+      // here is a checker defect (the loud refusal, never a
+      // silent i32 lane)
+      if key[at] == 86 {
+        return Result.Err("irgen: the variadic tail rune rides the C lane alone ('" + key + "')");
+      }
       if in_ret {
         rs.push(rune_lane(key[at]));
       } else {

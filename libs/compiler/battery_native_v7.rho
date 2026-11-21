@@ -273,7 +273,10 @@ test "N1.d2 CUT 3: the isel debug twin joins — marks armed per fn, the notes c
   marks.push(FnMarks { name: "fa", file: "t/fa.rho", marks: mk });
   let mut syms: Vec[NativeSym] = Vec.default();
   let mut lines: Vec[FnLines] = Vec.default();
-  match isel_module_rt_wpg_amd64_sd(fns, Vec.default(), Vec.default(), 0, Vec.default(), 32904, mut syms, marks, mut lines) {
+  // session 175's dlinit split added the dlinit flag (the amd64
+  // head's own seat); 0 = the plain exec road (the .so lane alone
+  // threads 1 — the re-pin the split owed this row)
+  match isel_module_rt_wpg_amd64_sd(fns, Vec.default(), Vec.default(), 0, Vec.default(), 32904, 0, mut syms, marks, mut lines) {
     Result.Err(e) => {
       panic("sd: " + e);
     },
@@ -297,7 +300,7 @@ test "N1.d2 CUT 3: the isel debug twin joins — marks armed per fn, the notes c
       // THE KNOB-OFF LAW: an EMPTY marks vec rides the plain _s
       // road byte-for-byte
       let mut syms2: Vec[NativeSym] = Vec.default();
-      let plain = match isel_module_rt_wpg_amd64_s(fns, Vec.default(), Vec.default(), 0, Vec.default(), 32904, mut syms2) {
+      let plain = match isel_module_rt_wpg_amd64_s(fns, Vec.default(), Vec.default(), 0, Vec.default(), 32904, 0, mut syms2) {
         Result.Err(e2) => {
           panic("s: " + e2);
         },

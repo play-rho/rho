@@ -503,15 +503,15 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
   if shnum == 0 || shstrndx >= shnum {
     return Result.Err("object: the section table is empty or the name index is out of range");
   }
-  if shoff + (shentsize as i64) * (shnum as i64) > len(d) as i64 {
+  if shoff + shentsize as i64 * (shnum as i64) > len(d) as i64 {
     return Result.Err("object: the section table leaves the file");
   }
   // the shstrtab (the section-name table) — every name reads
   // through it, NUL-terminated with the walk BOUNDED at the
   // table's own end (an unterminated name is a corrupt object,
   // refused by name — never a panic)
-  let strtab_off = rd64(d, shoff + (shentsize as i64) * (shstrndx as i64) + 24);
-  let strtab_size = rd64(d, shoff + (shentsize as i64) * (shstrndx as i64) + 32);
+  let strtab_off = rd64(d, shoff + shentsize as i64 * (shstrndx as i64) + 24);
+  let strtab_size = rd64(d, shoff + shentsize as i64 * (shstrndx as i64) + 32);
   if strtab_off + strtab_size > len(d) as i64 {
     return Result.Err("object: the section-name table leaves the file");
   }
@@ -522,7 +522,7 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
   {
     let mut i: i64 = 0;
     while i < shnum as i64 {
-      let h = shoff + (shentsize as i64) * i;
+      let h = shoff + shentsize as i64 * i;
       let sh_name = rd32(d, h);
       let sh_type = rd32(d, h + 4);
       let sh_offset = rd64(d, h + 24);
@@ -548,7 +548,7 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
   {
     let mut i2: i64 = 0;
     while i2 < shnum as i64 {
-      let h2 = shoff + (shentsize as i64) * i2;
+      let h2 = shoff + shentsize as i64 * i2;
       let sh_type2 = rd32(d, h2 + 4);
       if sh_type2 == 4 {
         let nm2 = sections.get(i2 as usize).get().sect;
@@ -563,7 +563,7 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
               }
               ti = ti + 1;
             }
-          };
+          }
         }
       }
       i2 = i2 + 1;
@@ -621,7 +621,7 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
       si = si + 1;
     }
   };
-  return Result.Ok(ElfObj { machine, sections: sections, syms: syms, relocs: relocs });
+  return Result.Ok(ElfObj { machine, sections, syms, relocs });
 }
 // a NUL-terminated name BOUNDED at the table's end (the reader's
 // own law: a corrupt object refuses by name, never panics)

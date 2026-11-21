@@ -18,6 +18,7 @@ use syms;
 use syms.call_candidates;
 use syms.unify_into;
 use impls.bounds_ok;
+use reprc.c_lane_seat_ok;
 use impls.proj_resolve;
 use impls.is_drop_method;
 use impls.impl_lane_candidates;
@@ -159,13 +160,33 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
                 if it.kind == NodeKind.ExternDecl && len(it.ext_mod) > 0 {
                   match it.ty_ann {
                     Option.Some(Ty.Fn(ps2, rs2)) => {
+                      // D2-LNX cut 5: the C variadic tail — the
+                      // trailing `...` marker (lawful on the C lane
+                      // alone; the decl walk refused every other
+                      // seat) widens the call's arity law to
+                      // `>= named` and each extra must be a C scalar
+                      // by the same whitelist (boot's check_call.c
+                      // twin)
+                      let va_tail = it.ext_mod == "C" && len(ps2) >= 2 && match ps2[len(ps2) - 1] {
+                        Ty.Variad => {
+                          true
+                        },
+                        _ => {
+                          false
+                        },
+                      };
+                      let named2 = if va_tail {
+                        len(ps2) - 1
+                      } else {
+                        len(ps2)
+                      };
                       // W.0.4.0 §31.4 (3b): the by-value repr(C)
                       // crossing's CALL seat rides W.ffi-native (the
                       // dlopen row) — the signature is law, the call
                       // machinery is not built; refuse loudly, never
                       // pass a reference where C expects bytes
                       let mut ci: usize = 0;
-                      while ci < len(ps2) {
+                      while ci < named2 {
                         repr_c_call_seat(mut ck, name, ps2[ci]);
                         ci = ci + 1;
                       }
@@ -175,7 +196,7 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
                       let mut i2: usize = 0;
                       while i2 < e.args.len() {
                         let mut pw2: Option[Ty] = Option.None;
-                        if i2 < len(ps2) {
+                        if i2 < named2 {
                           pw2 = Option.Some(ps2[i2 as usize]);
                         }
                         let at2 = wc.expr_ty_w(mut ck, e.args.get(i2).get(), pw2);
@@ -183,14 +204,25 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
                         // adapts literals only — the extern lane had
                         // the want-without-compare hole in BOTH
                         // twins)
-                        if i2 < len(ps2) && !same(ps2[i2 as usize], at2) && !ty_is_err(at2) {
+                        if i2 < named2 && !same(ps2[i2 as usize], at2) && !ty_is_err(at2) {
                           bail(mut ck, "argument " + format("{}", i2 as i64 + 1) + " of '" + name + "' must be '" + render(ps2[i2 as usize]) + "', got '" + render(at2) + "'");
+                          return Ty.Err;
+                        }
+                        // the variadic extras: a C scalar each (the
+                        // same whitelist — the managed seat refuses
+                        // by name)
+                        if i2 >= named2 && va_tail && !ty_is_err(at2) && !c_lane_seat_ok(ck, ck.cur_mod, at2) {
+                          bail(mut ck, "the variadic extras of '" + name + "' cross as C scalars (integers, floats, bool, ptr[T], a payload-free enum) — '" + render(at2) + "' is managed");
                           return Ty.Err;
                         }
                         i2 = i2 + 1;
                       }
-                      if e.args.len() != len(ps2) {
-                        bail(mut ck, "'" + name + "' takes " + format("{}", len(ps2) as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
+                      if e.args.len() < named2 || !va_tail && e.args.len() > named2 {
+                        bail(mut ck, "'" + name + "' takes " + if va_tail {
+                          "at least "
+                        } else {
+                          ""
+                        } + format("{}", named2 as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
                         return Ty.Err;
                       }
                       if len(rs2) > 0 {

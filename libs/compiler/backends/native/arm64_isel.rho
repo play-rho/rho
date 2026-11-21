@@ -17,6 +17,7 @@ use regfile.reg_of;
 use regfile.linear_scan;
 use emit.Asm;
 use emit.ffi_sym_of;
+use emit.ffi_va_of;
 use mn.mn_add_imm;
 use mn.mn_add_sp_rr;
 use mn.mn_ldr_x_imm;
@@ -394,6 +395,16 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
                   ffi_ok = true;
                 },
                 Option.None => {},
+              }
+              // D2-LNX cut 5: the C variadic tail's road law —
+              // Darwin's PCS STACKS the variadic args (the
+              // empirical clang probe: named in registers, every
+              // extra at [sp], 8-byte slots), a shape the ELF
+              // roads' register classification never emits; the
+              // mac road refuses by name until its own row seats
+              // the stack window
+              if ffi_ok && mac == 1 && ffi_va_of(name) {
+                return Result.Err("native: the C variadic tail rides the ELF roads (the PCS's unified classes) — the mac road's own PCS stacks the tail (D2-LNX cut 5's register)");
               }
               if !ffi_ok {
                 // THE MAC E1 REFUSAL'S NEW SEAT (2026-11-20, the

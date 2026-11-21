@@ -1,0 +1,59 @@
+// native148.rho — D2-LNX CUT 5's E2E witness (THE C VARIADIC
+// TAIL): the extern "C" annotation's last parameter is `...` and
+// the call's extras ride the PLATFORM's own variadic
+// classification — aarch64-linux the PCS's unified classes (the
+// ints through the gr sequence, the double through the vr
+// sequence, exactly the call path's ordinary seating), x86-64
+// the SysV seats with AL = the count of vector registers used
+// (mov al, imm8 immediately before the call — the count's own
+// law; a wrong AL is silent on musl's own printf but the ABI
+// word is seated for every callee). The mac road refuses the
+// tail by name (Darwin's PCS STACKS the variadic args — the
+// clang probe: named in registers, every extra at [sp]); the
+// wasm road refuses the selector whole (the decl-level door).
+// The format string rides the same explicit C-string mint as
+// native140's strlen (a rho string is never implicitly a C
+// string).
+// expect: the native FFI lane
+extern "C" "printf" : fn(ptr[u8], ...) -> i32;
+// libc stdio buffers its output; the raw-syscall exit never runs
+// libc's atexit flush (the C _exit twin — a law of the road, the
+// C probe prints byte-identical drops). fflush(0) — the NULL
+// riding a usize seat, the ABI's flush-every-stream form — is
+// the deterministic tail; the count checks above are the ABI's
+// own witness either way
+extern "C" "fflush" : fn(usize) -> i32;
+fn cstr(s: string) -> ptr[u8] {
+  let mut cs = make([]u8, len(s) as usize + 1, 0);
+  let mut i: usize = 0;
+  while i < len(s) as usize {
+    cs[i] = s[i];
+    i = i + 1;
+  }
+  cs[len(s) as usize] = 0;
+  unsafe {
+    return intrinsics.native.data_ptr(cs);
+  }
+}
+fn main() -> i32 {
+  // the int-only shape: three extras, the gr sequence alone
+  // (AL = 0 on amd64); "ints 41 1 84\n" is 13 bytes. NOTE: the
+  // extern's module-scope name SHADOWS the prelude's printf for
+  // the whole file — the diagnostics ride eprintf (a distinct
+  // prelude name, no capture)
+  let r1 = printf(cstr("ints %d %d %d\n"), 41, 1, 84);
+  if r1 != 13 {
+    eprintf("r1 wrong {}\n", r1);
+    return 1;
+  }
+  // the mixed shape: the double rides the vr sequence on arm64,
+  // xmm0 on amd64 (AL = 1); "mix 7 2.500000 tail\n" is 20 bytes
+  let r2 = printf(cstr("mix %d %f %s\n"), 7, 2.5, cstr("tail"));
+  if r2 != 20 {
+    eprintf("r2 wrong {}\n", r2);
+    return 2;
+  }
+  fflush(0);
+  eprintf("va ok\n");
+  return 0;
+}

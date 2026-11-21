@@ -123,6 +123,12 @@ pub fn ser_ty_rho_pub(mut b: Vec[u8], t: Ty) {
       b.push((n >> 16 & 255) as u8);
       b.push((n >> 24 & 255) as u8);
     },
+    // D2-LNX cut 5: the marker serializes flat (no payload) — the
+    // extern "C" annotation's own seat; the cache producers only
+    // see it on checked C externs
+    Ty.Variad => {
+      b.push(27);
+    },
   }
 }
 fn ser_tys_rho_pub(mut b: Vec[u8], ts: []Ty) {

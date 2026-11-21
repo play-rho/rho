@@ -1289,12 +1289,22 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                 && r->item->u.konst.ext_mod) {
                 r->item->u.konst.ext_called = true;
                 Ty *ct = r->item->u.konst.ty;
+                // D2-LNX cut 5: the C variadic tail — the trailing
+                // `...` marker (lawful on the C lane alone; the
+                // decl walk refused every other seat) widens the
+                // call's arity law to `>= named` and each extra
+                // must be a C scalar by the same whitelist
+                usize named = ALEN(ct->u.fn.params);
+                bool va_tail = named >= 2
+                    && ct->u.fn.params[named - 1]->kind == TY_VARIAD;
+                if (va_tail) named--;
+                bool c_lane = strcmp(r->item->u.konst.ext_mod, "C") == 0;
                 // W.0.4.0 §31.4 (3b): the by-value repr(C) crossing's
                 // CALL seat rides W.ffi-native (the dlopen row) — the
                 // signature is law, the call machinery is not built;
                 // refuse loudly, never pass a reference where C
                 // expects bytes
-                for (usize i = 0; i < ALEN(ct->u.fn.params); i++)
+                for (usize i = 0; i < named; i++)
                     ck_repr_c_call_seat(c, r->home,
                         callee->u.path.segs[ALEN(callee->u.path.segs) - 1],
                         ct->u.fn.params[i]);
@@ -1303,8 +1313,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                         callee->u.path.segs[ALEN(callee->u.path.segs) - 1],
                         ct->u.fn.ret);
                 for (usize i = 0; i < ALEN(e->u.call.args); i++) {
-                    Ty *pw = i < ALEN(ct->u.fn.params)
-                             ? ct->u.fn.params[i] : NULL;
+                    Ty *pw = i < named ? ct->u.fn.params[i] : NULL;
                     Ty *at = ck_expr(c, e->u.call.args[i], pw);
                     // the call lane's same-type law (the want adapts
                     // literals only — the extern lane had the hole
@@ -1314,11 +1323,25 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                                  "'%s' must be '%s', got '%s'", i + 1,
                                  sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]),
                                  ty_fmt(pw), ty_fmt(at));
+                    // the variadic extras: a C scalar each (the same
+                    // whitelist — the managed seat refuses by name)
+                    if (!pw && va_tail && c_lane && !ty_is_err(at)
+                        && !ck_c_lane_seat(c, r->home, at)) {
+                        diag_err(e->u.call.args[i]->span, "the variadic "
+                                 "extras of '%s' cross as C scalars "
+                                 "(integers, floats, bool, ptr[T], a "
+                                 "payload-free enum) — '%s' is managed",
+                                 sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]),
+                                 ty_fmt(at));
+                        c->ok = false;
+                    }
                 }
-                if (ALEN(e->u.call.args) != ALEN(ct->u.fn.params)) {
-                    diag_err(e->span, "'%s' takes %zu argument(s), got %zu",
+                if (ALEN(e->u.call.args) < named
+                    || (!va_tail && ALEN(e->u.call.args) > named)) {
+                    diag_err(e->span, "'%s' takes %s%zu argument(s), got %zu",
                              sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]),
-                             ALEN(ct->u.fn.params), ALEN(e->u.call.args));
+                             va_tail ? "at least " : "",
+                             named, ALEN(e->u.call.args));
                     return sem_set(e, ty_err())->ty;
                 }
                 s->fn = r->item;

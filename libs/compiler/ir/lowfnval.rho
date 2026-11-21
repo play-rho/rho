@@ -24,7 +24,6 @@ use lowhelp.ty_of_lane;
 use lowhelp.row_base_of;
 use lowhelp.vec1;
 use lowret.ret_row_seats;
-
 // g(x, y) through a fn value: evaluate the callee pair, the args
 // at their param types, then CallFn — the box rides param 0 and
 // the slot indexes the table; multi-lane rets arrive as rows

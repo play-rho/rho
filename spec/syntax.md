@@ -175,7 +175,7 @@ builtin := i8|i16|i32|i64|u8|u16|u32|u64|usize|f32|f64|bool|string
 opt     := '?' type
 slice   := '[' ']' type
 array   := '[' type ';' int ']'
-fn_type := 'fn' '(' [types] ')' ['->' type]
+fn_type := 'fn' '(' [types [',' '...']] ')' ['->' type]
 app     := ident ['[' types ']']
 weak    := 'weak' '[' type ']'
 tuple   := '(' type ',' type (',' type)* ','? ')' | '(' type ',' ')'
@@ -427,7 +427,10 @@ alias  := 'pub'? 'type' ident '=' type ';'        (A6, 0.4.0)
   references (a reference IS the pointer; `string`/`[]T` pass
   the block pointer — one seat, with length/capacity readable
   through the published header offsets). **Refused with a named
-  diagnostic**: variadics (the parse-level refusal, standing),
+  diagnostic**: variadics (D2-LNX cut 5, 0.4.0: the fn-type
+  grammar now parses a trailing `...`, and it refuses by name
+  at check EVERYWHERE except the extern `"C"` annotation's last
+  parameter — the C variadic tail, spec.md §1.6's own law),
   tuple parameters or results (rho's by-value aggregate shape —
   pass a struct reference or separate scalars), any multi-lane
   seat — a payload enum's tag+row or a wide row (until an sret

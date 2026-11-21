@@ -531,6 +531,22 @@ pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
         ty_validate_pin(mut ck, els[0], pin_seat);
       }
     },
+    // D2-LNX cut 5: a fn TYPE's variadic marker rides the extern
+    // "C" annotation alone (the decl walk is the one accepting
+    // seat — the extern's annotation never routes here); every
+    // fn-type seat this walk serves refuses it by name. The walk
+    // keeps its existing boundary (no general recursion into fn
+    // params — only the marker law, boot's check_annotation twin)
+    Ty.Fn(fps, _) => {
+      for fi4 in 0..len(fps) {
+        match fps[fi4] {
+          Ty.Variad => {
+            bail(mut ck, "the variadic tail '...' rides the extern \"C\" annotation alone (the C lane's LAST parameter, one named parameter before it — D2-LNX cut 5)");
+          },
+          _ => {},
+        }
+      }
+    },
     Ty.Tuple(tels) => {
       // W.0.2.3j: tuple lanes refuse the register value
       for ti in 0..len(tels) {

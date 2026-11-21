@@ -81,11 +81,11 @@ pub fn isel_am_atomic_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, ops:
   if lane_is_flty(lane_at(f, ins.dst as i32)) {
     return Result.Err("isel_amd64: an atomic dst is an integer lane (the rmw family seats the 4/8-byte cells alone)");
   }
-  if off % (if wide == 1 {
+  if off % if wide == 1 {
     8
   } else {
     4
-  }) != 0 {
+  } != 0 {
     return Result.Err("isel_amd64: " + f.name + ": an atomic at +" + format("{}", off as i64) + " is width-misaligned (the lock forms demand natural alignment)");
   }
   if off > 127 {

@@ -496,7 +496,6 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
   };
   return Result.Ok(code1);
 }
-
 // D2-LNX cut 3b: the generated header rides BESIDE the artifact
 // (the mac road's D2c cut 3 law, the ELF twins) — one shared
 // seat for every .so/.dylib branch in the driver: built after
@@ -533,7 +532,6 @@ pub fn dylib_header_beside(funcs: Vec[IrFunc], exports: Vec[string], install_nam
     },
   }
 }
-
 // D2-LNX cut 4c: the exec road's shared TWO-RUN merge entry —
 // run 1 sizes at page-multiple provisional bases (the band
 // sizes are base-independent by the alignment seat law), THE

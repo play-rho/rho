@@ -149,7 +149,44 @@
               -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
               sh -c '/smoke/n147.arm64 </dev/null >/dev/null 2>&1; echo $?')
         [ "$src" = 62 ] || fail "n147 exec (the static merge): expected rc=62, got '$src'"
-        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62)"
+        # D2-LNX cut 5 — THE C VARIADIC TAIL: libc printf through
+        # the `...` annotation on BOTH ELF roads. The extras ride
+        # the platform's own variadic classification (the PCS's
+        # unified classes on arm64; the SysV seats + THE AL LAW's
+        # mov al,imm8 on amd64); the return counts (13 and 20)
+        # are the in-program witness, stdout reaches the pipe
+        # through fflush(0) — the raw-syscall exit never runs
+        # libc's atexit flush (the C _exit twin, a law of the
+        # road). The mac road refuses the tail by name (Darwin's
+        # PCS stacks it — its own later row)
+        cp tests/ir/native148.rho "$TMP/n148.rho"
+        for road in amd64 arm64; do
+            cap 120 ./build/rho-self build "$TMP/n148.rho" --target=native-$road \
+                >"$TMP/n148-$road.log" 2>&1 \
+                || fail "rho-self native-$road variadic build: $(tail -1 "$TMP/n148-$road.log")"
+            [ -s "$TMP/n148.$road" ] || fail "no variadic artifact ($road)"
+            chmod +x "$TMP/n148.$road"
+            nout8=$(cap 55 docker run --rm --platform linux/$road \
+                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                   sh -c '/smoke/n148.'"$road"' < /dev/null 2>/dev/null'; true)
+            nrc8=$(cap 55 docker run --rm --platform linux/$road \
+                  -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                  sh -c '/smoke/n148.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
+            [ "$nrc8" = 0 ] || fail "n148 exec ($road): expected rc=0, got '$nrc8'"
+            printf '%s\n' "$nout8" | grep -q '^ints 41 1 84$' \
+                || fail "n148 stdout line 1 ($road): ($nout8)"
+            printf '%s\n' "$nout8" | grep -q '^mix 7 2.500000 tail$' \
+                || fail "n148 stdout line 2 ($road): ($nout8)"
+        done
+        # the mac road's named refusal (the tail rides the ELF
+        # roads alone in this cut)
+        if cap 120 ./build/rho build "$TMP/n148.rho" --target=native-mac-arm64 \
+            -o "$TMP/n148.mac" >"$TMP/n148-mac.log" 2>&1; then
+            fail "the mac road built the variadic tail (expected the named refusal)"
+        fi
+        grep -q "the C variadic tail rides the ELF roads" "$TMP/n148-mac.log" \
+            || fail "the mac refusal text: $(tail -1 "$TMP/n148-mac.log")"
+        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac refusal)"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

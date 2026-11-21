@@ -52,6 +52,12 @@ pub enum Ty {
   // W.0.2.3c: the fixed-arity row — the element type repeated N
   // times (N a comptime literal, >=1, under the inline cap)
   Array([]Ty, u32),
+  // D2-LNX cut 5: the C variadic tail marker — a fn TYPE's last
+  // parameter `...` (the extern "C" annotation alone; every other
+  // seat refuses it by name at check). Renders "..."; it never
+  // serializes into a checked cache (the decl walk refuses it
+  // first on non-C externs, and no other annotation accepts it)
+  Variad,
   // W.0.4.0 §30.3: the projection T.Item — symbolic inside
   // generic bodies (renders by its spelling, same()s only to
   // itself, satisfies no operator). The BASE rides a one-element
@@ -237,6 +243,10 @@ pub fn render(t: Ty) -> string {
         return "[" + render(els[0]) + "; " + format("{}", n) + "]";
       }
       return "[<err>; " + format("{}", n) + "]";
+    },
+    Ty.Variad => {
+      // D2-LNX cut 5: boot's ty_fmt spelling for the `...` tail
+      return "...";
     },
   }
 }

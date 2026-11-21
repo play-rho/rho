@@ -940,6 +940,10 @@ pub fn ty_enc(mut b: Vec[u8], t: Ty) {
       };
       kb_u32(mut b, n);
     },
+    // D2-LNX cut 5: the C variadic tail marker, flat
+    Ty.Variad => {
+      kb_u8(mut b, 30);
+    },
   }
 }
 fn tys_dec(mut r: CkRd) -> []Ty {
@@ -1040,6 +1044,9 @@ pub fn ty_dec(mut r: CkRd) -> Ty {
     let els = tys_dec(mut r);
     let n = kd_u32(mut r);
     return Ty.Array(els, n);
+  }
+  if tag == 30 {
+    return Ty.Variad;
   }
   r.err = "ck: bad ty tag";
   return Ty.Err;

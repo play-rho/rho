@@ -639,6 +639,15 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
         if !p_eat(mut p, TokKind.Comma) {
           break;
         }
+        // D2-LNX cut 5: the C variadic tail marker — a trailing
+        // `, ...` parses as the last parameter (the extern "C"
+        // annotation alone; every other seat refuses it by name
+        // at check)
+        if p_at(p, TokKind.Ellipsis) {
+          p.pos = p.pos + 1;
+          ps.push(Ty.Variad);
+          break;
+        }
         // trailing comma legal in type lists
         if p_at(p, TokKind.RP) {
           break;

@@ -154,6 +154,10 @@ typedef enum {
                // — parses and renders; the check cut refuses it by
                // name (this slice seats the syntax + the named-
                // argument grammar, §32.4's only surface)
+    TY_VARIAD, // D2-LNX cut 5: the C variadic tail marker — a fn
+               // TYPE's last parameter `...` (the extern "C"
+               // annotation alone; every other seat refuses it by
+               // name at check — self's Ty.Variad twin)
 } TyKind;
 
 typedef struct Ty Ty;

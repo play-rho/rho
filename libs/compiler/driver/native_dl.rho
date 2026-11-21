@@ -53,7 +53,6 @@ use backends.native.elf_so_w;
 use backends.native.isel_module_rt_mac_g_arm64_s;
 use backends.native.GCell;
 use backends.native.NativeSym;
-
 use backends.native.macho_static_syms;
 use backends.native.StaticBands;
 use backends.native.static_merge;

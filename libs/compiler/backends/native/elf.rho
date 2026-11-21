@@ -704,7 +704,7 @@ pub fn elf_road(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[Nati
 // writer's layout; a smaller real phnum only lowers the gap
 // inside the same page, the band's own head unmoved)
 pub fn elf_st_text_base(code_len: i64) -> i64 {
-  let head = (64 as i64) + (56 as i64) * 8 + code_len;
+  let head = 64 as i64 + 56 as i64 * 8 + code_len;
   return 4194304 + (head + 4095) / 4096 * 4096;
 }
 // the data band's own RW page — one past the dyn page (both
@@ -981,7 +981,7 @@ pub fn elf_dynamic_st(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Ve
       let enm = ext_names.get(ei as usize).get();
       if st.seats.has(enm) {
         let seat: u64 = st.seats.get(enm).get() as u64;
-        let sat: usize = (o_got + 24 + 8 * ei as i64) as usize;
+        let sat: usize = (o_got + 24 + 8 * (ei as i64)) as usize;
         let mut bi0: usize = 0;
         while bi0 < 8 {
           blob.set(sat + bi0, (seat >> 8 * (bi0 as u64) & 255) as u8);
@@ -1259,7 +1259,7 @@ pub fn elf_dynamic_st(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Ve
         out.set(band_at as usize + ti, st.text.get(ti).get());
         ti = ti + 1;
       }
-    };
+    }
   }
   if st.data.len() > 0 {
     // THE PAGE-CONGRUENCE LAW: p_offset = p_vaddr mod 4096 — the
@@ -1275,7 +1275,7 @@ pub fn elf_dynamic_st(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Ve
         out.push(st.data.get(di).get());
         di = di + 1;
       }
-    };
+    }
   }
   // THE STUB PATCHES — the writer owns both final addresses. The
   // stub offsets ride the syms' ffi rows (final-image coordinates
@@ -1414,7 +1414,7 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
               }
               pi3 = pi3 + 1;
             }
-          };
+          }
         }
         if isp || isq {
           patch_offs.push(s.off as i64);
@@ -1779,43 +1779,43 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
         psi = psi + 1;
       }
     } else {
-    let mut psi: i64 = 0;
-    while psi < 1 + patch_offs.len() as i64 {
-      let is_store = psi == 0;
-      let off2: i64 = if is_store {
-        cell_off
-      } else {
-        patch_offs.get((psi - 1) as usize).get()
-      };
-      // the pair rides INSIDE the code image — its file seat is
-      // coff + the module-buffer offset (the amd64 stub law's
-      // own twin; the first flight wrote the raw offset and the
-      // cell patch clobbered the RX phdr's own words)
-      let at2: usize = (coff + off2) as usize;
-      let insn_vm: i64 = off2;
-      let pdisp: i64 = (cell_vm & -4096) - (insn_vm & -4096) >> 12;
-      let wbase: i64 = if is_store {
-        2415919114
-      } else {
-        2415919131
-      };
-      let w3: i64 = wbase | (pdisp & 3) << 29 | (pdisp >> 2 & 524287) << 5;
-      let w2base: i64 = if is_store {
-        4177527131
-      } else {
-        4181721979
-      };
-      let w4: i64 = w2base | (cell_vm & 4095) >> 3 << 10;
-      out.set(at2, (w3 & 255) as u8);
-      out.set(at2 + 1, (w3 >> 8 & 255) as u8);
-      out.set(at2 + 2, (w3 >> 16 & 255) as u8);
-      out.set(at2 + 3, (w3 >> 24 & 255) as u8);
-      out.set(at2 + 4, (w4 & 255) as u8);
-      out.set(at2 + 5, (w4 >> 8 & 255) as u8);
-      out.set(at2 + 6, (w4 >> 16 & 255) as u8);
-      out.set(at2 + 7, (w4 >> 24 & 255) as u8);
-      psi = psi + 1;
-    }
+      let mut psi: i64 = 0;
+      while psi < 1 + patch_offs.len() as i64 {
+        let is_store = psi == 0;
+        let off2: i64 = if is_store {
+          cell_off
+        } else {
+          patch_offs.get((psi - 1) as usize).get()
+        };
+        // the pair rides INSIDE the code image — its file seat is
+        // coff + the module-buffer offset (the amd64 stub law's
+        // own twin; the first flight wrote the raw offset and the
+        // cell patch clobbered the RX phdr's own words)
+        let at2: usize = (coff + off2) as usize;
+        let insn_vm: i64 = off2;
+        let pdisp: i64 = (cell_vm & -4096) - (insn_vm & -4096) >> 12;
+        let wbase: i64 = if is_store {
+          2415919114
+        } else {
+          2415919131
+        };
+        let w3: i64 = wbase | (pdisp & 3) << 29 | (pdisp >> 2 & 524287) << 5;
+        let w2base: i64 = if is_store {
+          4177527131
+        } else {
+          4181721979
+        };
+        let w4: i64 = w2base | (cell_vm & 4095) >> 3 << 10;
+        out.set(at2, (w3 & 255) as u8);
+        out.set(at2 + 1, (w3 >> 8 & 255) as u8);
+        out.set(at2 + 2, (w3 >> 16 & 255) as u8);
+        out.set(at2 + 3, (w3 >> 24 & 255) as u8);
+        out.set(at2 + 4, (w4 & 255) as u8);
+        out.set(at2 + 5, (w4 >> 8 & 255) as u8);
+        out.set(at2 + 6, (w4 >> 16 & 255) as u8);
+        out.set(at2 + 7, (w4 >> 24 & 255) as u8);
+        psi = psi + 1;
+      }
     }
   };
   return Result.Ok(out.items());

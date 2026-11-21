@@ -886,6 +886,21 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
         return;
     }
     if (t->kind == TY_FN) {
+        // D2-LNX cut 5: the variadic marker rides the extern "C"
+        // annotation alone (that decl walk is the one accepting
+        // seat — the extern's annotation never routes here);
+        // every fn-type seat this walk serves refuses it by name
+        // (self's ty_validate_pin twin)
+        for (usize i = 0; i < ALEN(t->u.fn.params); i++) {
+            if (t->u.fn.params[i]->kind == TY_VARIAD) {
+                diag_err(at->span, "the variadic tail '...' rides the "
+                         "extern \"C\" annotation alone (the C lane's "
+                         "LAST parameter, one named parameter before "
+                         "it — D2-LNX cut 5)");
+                c->ok = false;
+                return;
+            }
+        }
         for (usize i = 0; i < ALEN(t->u.fn.params); i++)
             check_annotation(c, at, t->u.fn.params[i]);
         check_annotation(c, at, t->u.fn.ret);
@@ -1215,8 +1230,32 @@ static void check_module_annotations(Ck *c, Module *m) {
             // shape (pass ptr + a length parameter)
             bool c_lane = strcmp(d->u.konst.ext_mod, "C") == 0;
             Ty *ft = d->u.konst.ty;
+            // D2-LNX cut 5: the C variadic tail — the fn type's
+            // LAST param may be `...` on the C lane alone (at
+            // least one named param before it); every other seat
+            // (non-C externs, a non-tail position) refuses by
+            // name. self's twin law rides check/lib.rho
+            bool va_tail = false;
+            if (ft && ft->kind == TY_FN) {
+                usize pn = ALEN(ft->u.fn.params);
+                for (usize p = 0; p < pn; p++) {
+                    if (ft->u.fn.params[p]->kind != TY_VARIAD) continue;
+                    if (c_lane && p == pn - 1 && pn >= 2) {
+                        va_tail = true;   // the lawful marker — walks skip it
+                        continue;
+                    }
+                    diag_err(d->span, "the variadic tail '...' rides the "
+                             "extern \"C\" annotation alone (the C lane's "
+                             "LAST parameter, one named parameter before "
+                             "it — D2-LNX cut 5)");
+                    c->ok = false;
+                }
+            }
+            usize named = ft && ft->kind == TY_FN
+                          ? ALEN(ft->u.fn.params) - (va_tail ? 1 : 0)
+                          : 0;
             if (c_lane && ft && ft->kind == TY_FN) {
-                for (usize p = 0; p < ALEN(ft->u.fn.params); p++) {
+                for (usize p = 0; p < named; p++) {
                     if (!ck_c_lane_seat(c, m, ft->u.fn.params[p])) {
                         diag_err(d->span, "extern \"C\" seats cross as C "
                                  "scalars (integers, floats, bool, ptr[T], a "
@@ -1238,7 +1277,7 @@ static void check_module_annotations(Ck *c, Module *m) {
                 }
             }
             if (!ft || ft->kind != TY_FN) break;
-            for (usize p = 0; p < ALEN(ft->u.fn.params); p++) {
+            for (usize p = 0; p < named; p++) {
                 Ty *pt = ft->u.fn.params[p];
                 if (pt->kind == TY_TUPLE || pt->kind == TY_FN
                     || pt->kind == TY_WEAK || pt->kind == TY_SHARED
@@ -1273,7 +1312,7 @@ static void check_module_annotations(Ck *c, Module *m) {
             // copy (sret by the platform rule, the CLay row's
             // classification). The class is CONCRETE: a generic
             // repr(C) decl never crosses in 0.4.0
-            for (usize p = 0; p < ALEN(ft->u.fn.params); p++)
+            for (usize p = 0; p < named; p++)
                 ck_repr_c_crossing(c, m, d, ft->u.fn.params[p]);
             if (rt && rt->kind != TY_UNIT)
                 ck_repr_c_crossing(c, m, d, rt);

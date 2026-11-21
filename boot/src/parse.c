@@ -301,6 +301,16 @@ Ty *parse_type(P *p) {
                 if (!t) return NULL;
                 APUSH(params, t);
                 if (!p_eat(p, T_COMMA)) break;
+                // D2-LNX cut 5: the C variadic tail marker — a
+                // trailing `, ...` parses as the last parameter
+                // (the extern "C" annotation alone; every other
+                // seat refuses it by name at check — self's twin)
+                if (p_at(p, T_ELLIPSIS)) {
+                    p->pos++;
+                    Ty *va = ty_new(TY_VARIAD);
+                    APUSH(params, va);
+                    break;
+                }
                 if (p_at(p, T_RP)) break;   // trailing comma legal in type lists
             }
         }

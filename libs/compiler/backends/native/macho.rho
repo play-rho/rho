@@ -1050,7 +1050,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     if cell_off < 0 {
       return Result.Err("macho: the dylib artifact needs the init head's cell seat (internal)");
     }
-    if thunk_offs.len() as i64 != 2 * exports.len() as i64 {
+    if thunk_offs.len() as i64 != 2 * (exports.len() as i64) {
       return Result.Err("macho: the dylib artifact's lazy-init patch seats must pair two-per-export with its exports (internal)");
     }
   }

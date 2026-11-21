@@ -49,6 +49,59 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 176 (2026-11-21): D2-LNX CUT 5 — THE C VARIADIC TAIL (the `...` annotation, the AL law, both ELF roads green)
+
+The cut ladder's last registered row. The extern "C"
+annotation's LAST parameter is now `...` (`extern "C" "printf"
+: fn(ptr[u8], ...) -> i32;`), the call site passes any number
+of extras — each a C scalar by the same whitelist — and the
+extras ride the platform's own variadic classification.
+THE PROBE LADDER first (the ABI is empirical, never recalled):
+aarch64-linux gcc passes variadic args through the FULL normal
+PCS classification (ints the gr sequence, doubles the vr
+sequence, overflow the stack — one unified walk over named +
+unnamed), x86-64 does the same SysV seating PLUS AL = the count
+of vector registers used, and DARWIN arm64 STACKS the tail
+(clang probe: named in registers, every extra at [sp]) — the
+mac road therefore refuses the tail BY NAME (its own later
+row). LAWS SEATED: the grammar's trailing `...` parses in fn
+types (Ty.Variad / TY_VARIAD, the marker param), every seat
+except the extern "C" annotation's last parameter refuses it
+by name at check (both compilers — the annotation walk's Fn
+arm), the extras lower bare (no want) with the key's 'V' rune
+carrying the tail (ext_key's ty_lane_rune; the wasm road's key
+parser refuses the rune loudly), and the amd64 emit seats THE
+AL LAW (mov al,imm8 after the window stores, immediately
+before the E8 — the count of xmm seats, capped at 8; arm64
+needs NOTHING: the unified classes ARE the call path's own
+seating). THE FLIGHT'S FINDS: (1) libc stdio on the raw-exit
+road drops buffered bytes — the C `_exit` twin, proven by a
+gcc-compiled C probe that drops byte-identically (NOT a rho
+defect; the fixture's fflush(0) is the deterministic tail —
+fflush(NULL) rides a usize seat); (2) a bare `fflush()` passed
+GARBAGE in the argument register — the crash taught the
+usize-seat form; (3) the coverage sweep's catch: the wasm road
+refused an extern "C" DECL only at the CALL in self (boot
+refuses at the decl) — the decl-level door now seats the named
+refusal in build_wasm_g (an UNCALLED extern refuses too, the
+boot/self divergence healed); (4) the module-scope extern name
+SHADOWS the prelude's printf for the whole file — the
+fixture's diagnostics ride eprintf. Witnesses: battery_elf_dyn
+11/11 (the cut-5 row: the AL bytes B0 00/B0 01 beside their
+E8s, the double's movk+fmov d0 seat, determinism, the mac
+refusal, the wasm decl refusal), the smoke's dlnx n148 legs
+(printf's "ints 41 1 84" + "mix 7 2.500000 tail" + rc=0 under
+docker on BOTH ELF roads, the return counts 13/20 the
+in-program witness, the mac refusal grep), battery_native
+36/36, battery_macho_dylib 6/6, battery_front 57/57, the fmt
+fixpoint clean. ALSO HEALED: battery_native_v7's STANDING RED
+(0/5 at HEAD — session 175's dlinit split added the `dlinit:
+i32` flag to isel_module_rt_wpg_amd64[_s]d and never re-pinned
+the row's two call sites; the re-pin rides this commit, 5/5
+green — the no-leftovers law repaid). D2-LNX's registered
+ladder is now WHOLE (cuts 1-5); D2's own open surface beyond
+the mac variadic row rides D2d/D2e/D2f.
+
 ### Session 175, seventh wind (2026-11-21, early): CUTS 4b + 4c — the ELF member through the engine, THE STATIC MERGE green (exit 62)
 
 4b: THE ELF-TO-MACH NORMALIZATION (one engine, two object

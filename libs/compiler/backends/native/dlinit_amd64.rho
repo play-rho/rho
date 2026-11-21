@@ -27,159 +27,159 @@ pub fn dlinit_head_amd64(mut a: Asm, mut syms: Vec[NativeSym]) {
   // .so's own RW page; rip-relative answers at any load base).
   // Every word pinned against the system assembler (the .s
   // oracle, intel syntax)
-    // push rbp (the grid pad); push rdi,rsi,rdx,rcx,r8,r9
-    a.emit8(85);
-    a.emit8(87);
-    a.emit8(86);
-    a.emit8(82);
-    a.emit8(81);
-    a.emit8(65);
-    a.emit8(80);
-    a.emit8(65);
-    a.emit8(81);
-    // sub rsp, 0x40
-    a.emit8(72);
-    a.emit8(131);
-    a.emit8(236);
-    a.emit8(64);
-    // movq [rsp+k*8], xmmk (k = 0..7) — the uniform mod01 form:
-    // 66 0F D6 (0x44+8k) 24 disp8 (the assembler's k=0 mod00
-    // shorthand is one byte shorter and semantically equal; the
-    // uniform form keeps the loop one law)
-    {
-      let mut xk: i32 = 0;
-      while xk < 8 {
-        a.emit8(102);
-        a.emit8(15);
-        a.emit8(214);
-        a.emit8(((68 + 8 * xk) as i32) as u8);
-        a.emit8(36);
-        a.emit8(((8 * xk) as i32) as u8);
-        xk = xk + 1;
-      }
-    };
-    // mov rdi, 0x600000; mov rsi, 0x1000; lea rdx,[rsp-0x10]
-    a.emit8(72);
-    a.emit8(199);
-    a.emit8(199);
-    a.emit32le(6291456);
-    a.emit8(72);
-    a.emit8(199);
-    a.emit8(198);
-    a.emit32le(4096);
-    a.emit8(72);
-    a.emit8(141);
-    a.emit8(84);
-    a.emit8(36);
-    a.emit8(240);
-    // mov eax, 27 (mincore); syscall
-    a.emit8(184);
-    a.emit32le(27);
-    a.emit8(15);
-    a.emit8(5);
-    // test rax,rax; jne absent(+2); jmp cellstore(+0x37)
-    a.emit8(72);
-    a.emit8(133);
-    a.emit8(192);
-    a.emit8(117);
-    a.emit8(2);
-    a.emit8(235);
-    a.emit8(55);
-    // absent: mov rdi,0x600000 (THE X0 RESET — mincore's -errno
-    // never rides the mmap hint); movabs rsi,0x104000000; mov
-    // edx,3; mov r10d,0x32; mov r8d,-1; xor r9d,r9d; mov eax,9
-    // (mmap); syscall
-    a.emit8(72);
-    a.emit8(199);
-    a.emit8(199);
-    a.emit32le(6291456);
-    a.emit8(72);
-    a.emit8(190);
-    let winlen: u64 = 4362076160;
-    {
-      let mut wi: i32 = 0;
-      while wi < 8 {
-        a.emit8(((winlen >> 8 * (wi as u64) & 255) as u8));
-        wi = wi + 1;
-      }
-    };
-    a.emit8(186);
-    a.emit32le(3);
-    a.emit8(65);
-    a.emit8(186);
-    a.emit32le(50);
-    a.emit8(65);
-    a.emit8(184);
-    a.emit32le(4294967295);
-    a.emit8(69);
-    a.emit8(49);
-    a.emit8(201);
-    a.emit8(184);
-    a.emit32le(9);
-    a.emit8(15);
-    a.emit8(5);
-    // test rax,rax; je winfail; shr rax,63; jne winfail (the
-    // displacements ride the uniform-form park/restore: both
-    // sides grew, the targets one byte further than the branches)
-    a.emit8(72);
-    a.emit8(133);
-    a.emit8(192);
-    a.emit8(116);
-    a.emit8(82);
-    a.emit8(72);
-    a.emit8(193);
-    a.emit8(232);
-    a.emit8(63);
-    a.emit8(117);
-    a.emit8(76);
-    // cellstore: lea rax,[rip+0] (the writer's patch seat)
-    a.label("dylib_cell_store");
-    a.emit8(72);
-    a.emit8(141);
-    a.emit8(5);
-    a.emit32le(0);
-    // mov qword ptr [rax], 0x600000 (the window base)
-    a.emit8(72);
-    a.emit8(199);
-    a.emit8(0);
-    a.emit32le(6291456);
-    // movq xmm7..0 back (reverse — F3 0F 7E (0x44+8k) 24 disp8),
-    // add rsp,0x40, pop r9..rdi+rbp, ret
-    {
-      let mut xj: i32 = 7;
-      while xj >= 0 {
-        a.emit8(243);
-        a.emit8(15);
-        a.emit8(126);
-        a.emit8(((68 + 8 * xj) as i32) as u8);
-        a.emit8(36);
-        a.emit8(((8 * xj) as i32) as u8);
-        xj = xj - 1;
-      }
-    };
-    a.emit8(72);
-    a.emit8(131);
-    a.emit8(196);
-    a.emit8(64);
-    a.emit8(65);
-    a.emit8(89);
-    a.emit8(65);
-    a.emit8(88);
-    a.emit8(89);
-    a.emit8(90);
-    a.emit8(94);
-    a.emit8(95);
-    a.emit8(93);
-    a.emit8(195);
-    // winfail: mov edi,9; mov eax,60 (exit); syscall
-    a.label("dl_winfail_amd64");
-    a.emit8(191);
-    a.emit32le(9);
-    a.emit8(184);
-    a.emit32le(60);
-    a.emit8(15);
-    a.emit8(5);
-    // the writer's patch anchor rides the syms channel (the
-    // lea's disp32 seat — the arm64 twin's own law)
-    syms.push(NativeSym { off: a.label_offset("dylib_cell_store").get(), name: "dylib_cell_store" });
+  // push rbp (the grid pad); push rdi,rsi,rdx,rcx,r8,r9
+  a.emit8(85);
+  a.emit8(87);
+  a.emit8(86);
+  a.emit8(82);
+  a.emit8(81);
+  a.emit8(65);
+  a.emit8(80);
+  a.emit8(65);
+  a.emit8(81);
+  // sub rsp, 0x40
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(236);
+  a.emit8(64);
+  // movq [rsp+k*8], xmmk (k = 0..7) — the uniform mod01 form:
+  // 66 0F D6 (0x44+8k) 24 disp8 (the assembler's k=0 mod00
+  // shorthand is one byte shorter and semantically equal; the
+  // uniform form keeps the loop one law)
+  {
+    let mut xk: i32 = 0;
+    while xk < 8 {
+      a.emit8(102);
+      a.emit8(15);
+      a.emit8(214);
+      a.emit8(((68 + 8 * xk) as i32) as u8);
+      a.emit8(36);
+      a.emit8(((8 * xk) as i32) as u8);
+      xk = xk + 1;
+    }
+  };
+  // mov rdi, 0x600000; mov rsi, 0x1000; lea rdx,[rsp-0x10]
+  a.emit8(72);
+  a.emit8(199);
+  a.emit8(199);
+  a.emit32le(6291456);
+  a.emit8(72);
+  a.emit8(199);
+  a.emit8(198);
+  a.emit32le(4096);
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(84);
+  a.emit8(36);
+  a.emit8(240);
+  // mov eax, 27 (mincore); syscall
+  a.emit8(184);
+  a.emit32le(27);
+  a.emit8(15);
+  a.emit8(5);
+  // test rax,rax; jne absent(+2); jmp cellstore(+0x37)
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(192);
+  a.emit8(117);
+  a.emit8(2);
+  a.emit8(235);
+  a.emit8(55);
+  // absent: mov rdi,0x600000 (THE X0 RESET — mincore's -errno
+  // never rides the mmap hint); movabs rsi,0x104000000; mov
+  // edx,3; mov r10d,0x32; mov r8d,-1; xor r9d,r9d; mov eax,9
+  // (mmap); syscall
+  a.emit8(72);
+  a.emit8(199);
+  a.emit8(199);
+  a.emit32le(6291456);
+  a.emit8(72);
+  a.emit8(190);
+  let winlen: u64 = 4362076160;
+  {
+    let mut wi: i32 = 0;
+    while wi < 8 {
+      a.emit8((winlen >> 8 * (wi as u64) & 255) as u8);
+      wi = wi + 1;
+    }
+  };
+  a.emit8(186);
+  a.emit32le(3);
+  a.emit8(65);
+  a.emit8(186);
+  a.emit32le(50);
+  a.emit8(65);
+  a.emit8(184);
+  a.emit32le(4294967295);
+  a.emit8(69);
+  a.emit8(49);
+  a.emit8(201);
+  a.emit8(184);
+  a.emit32le(9);
+  a.emit8(15);
+  a.emit8(5);
+  // test rax,rax; je winfail; shr rax,63; jne winfail (the
+  // displacements ride the uniform-form park/restore: both
+  // sides grew, the targets one byte further than the branches)
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(192);
+  a.emit8(116);
+  a.emit8(82);
+  a.emit8(72);
+  a.emit8(193);
+  a.emit8(232);
+  a.emit8(63);
+  a.emit8(117);
+  a.emit8(76);
+  // cellstore: lea rax,[rip+0] (the writer's patch seat)
+  a.label("dylib_cell_store");
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(5);
+  a.emit32le(0);
+  // mov qword ptr [rax], 0x600000 (the window base)
+  a.emit8(72);
+  a.emit8(199);
+  a.emit8(0);
+  a.emit32le(6291456);
+  // movq xmm7..0 back (reverse — F3 0F 7E (0x44+8k) 24 disp8),
+  // add rsp,0x40, pop r9..rdi+rbp, ret
+  {
+    let mut xj: i32 = 7;
+    while xj >= 0 {
+      a.emit8(243);
+      a.emit8(15);
+      a.emit8(126);
+      a.emit8(((68 + 8 * xj) as i32) as u8);
+      a.emit8(36);
+      a.emit8(((8 * xj) as i32) as u8);
+      xj = xj - 1;
+    }
+  };
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(196);
+  a.emit8(64);
+  a.emit8(65);
+  a.emit8(89);
+  a.emit8(65);
+  a.emit8(88);
+  a.emit8(89);
+  a.emit8(90);
+  a.emit8(94);
+  a.emit8(95);
+  a.emit8(93);
+  a.emit8(195);
+  // winfail: mov edi,9; mov eax,60 (exit); syscall
+  a.label("dl_winfail_amd64");
+  a.emit8(191);
+  a.emit32le(9);
+  a.emit8(184);
+  a.emit32le(60);
+  a.emit8(15);
+  a.emit8(5);
+  // the writer's patch anchor rides the syms channel (the
+  // lea's disp32 seat — the arm64 twin's own law)
+  syms.push(NativeSym { off: a.label_offset("dylib_cell_store").get(), name: "dylib_cell_store" });
 }

@@ -177,6 +177,10 @@ pub fn ser_ty_rho(mut b: Vec[u8], t: Ty) {
       ser_tys_rho(mut b, ts);
       ser_u32(mut b, n);
     },
+    // D2-LNX cut 5: the C variadic tail marker, flat
+    Ty.Variad => {
+      ser_u8(mut b, 27);
+    },
   }
 }
 fn ser_tys_rho(mut b: Vec[u8], ts: []Ty) {
@@ -270,6 +274,9 @@ pub fn rd_ty_rho(mut r: RdRec) -> Ty {
   if t == 26 {
     let ts = rd_tys_rho(mut r);
     return Ty.Array(ts, rd_u32(mut r));
+  }
+  if t == 27 {
+    return Ty.Variad;
   }
   r.err = "irser: bad Ty tag";
   return Ty.Err;

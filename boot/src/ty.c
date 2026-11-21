@@ -200,6 +200,7 @@ static const char *ty_kind_name(TyKind k) {
     case TY_F64:    return "f64";
     case TY_SELF:   return "Self";
     case TY_V128:   return "v128";
+    case TY_VARIAD: return "...";   // D2-LNX cut 5 — self's render twin
     default:        return NULL;
     }
 }

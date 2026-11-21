@@ -201,8 +201,11 @@ struct rho_vtable {                 /* the walker table, widened */
   references (a reference IS the pointer), and — the 0.4.0
   opening, type-system.md §31 — `#[repr(C)]` aggregates by
   value (the scalar-whitelist payload as a plain copy; sret by
-  the platform rule). **Refused**: variadics
-  (parse-level, standing), tuple parameters or results (rho's
+  the platform rule). **Refused**: variadics (the fn-type
+  grammar parses a trailing `...` and it refuses by name at
+  check everywhere except the extern `"C"` annotation's last
+  parameter — D2-LNX cut 5 opens that one seat alone), tuple
+  parameters or results (rho's
   by-value aggregate shape — pass a struct reference or separate
   scalars), any multi-lane seat (until an sret lowering exists),
   and `fn`/`weak`/`Shared`/`Atomic` types on either side —
@@ -217,7 +220,20 @@ struct rho_vtable {                 /* the walker table, widened */
   struct references) refuse by name (a rho object handle is
   never a C shape — pass `ptr[T]` and a length parameter; the
   mint is `intrinsics.native.data_ptr` over the buffer,
-  type-system §19.2's one non-fact entry). The
+  type-system §19.2's one non-fact entry). **The C variadic
+  tail (D2-LNX cut 5, 0.4.0)**: the annotation's LAST parameter
+  may be `...` (`extern "C" "printf" : fn(ptr[u8], ...) -> i32;`
+  — at least one named parameter before it); a call site passes
+  any number of extras, each a C-scalar seat by the same
+  whitelist, and the extras ride the PLATFORM's own variadic
+  classification — aarch64-linux the PCS's unified classes
+  (integers the gr sequence, floats the vr sequence, overflow
+  the stack), x86-64 the SysV seats with **AL = the count of
+  vector registers used** at the call; the mac native road
+  refuses the tail by name (Darwin's PCS stacks the variadic
+  args — its own later row), the wasm road keeps refusing the
+  selector whole, and every other fn-type seat (wasm externs,
+  fn declarations, annotations) refuses `...` by name. The
   mac native road crosses the call through a dyld stub/GOT pair
   bound against `libSystem` (the classical bind stream, an
   undefined-symbol row per import, `MH_NOUNDEFS` cleared); the

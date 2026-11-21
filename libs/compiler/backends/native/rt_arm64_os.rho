@@ -1204,7 +1204,6 @@ pub fn emit_path_open_arm64(mut a: Asm) {
   a.label("kpo_x");
   mn_ret64(mut a);
 }
-
 // E2's linux window, cut 6a — THE LINUX FUTEX TAIL. k.futex_wait
 // — the §27-2 wait over the real futex(2) (98): (x0=the cell
 // addr, x1=the expect, x2=the bound in MICROSECONDS — the
@@ -1265,7 +1264,6 @@ pub fn emit_futex_wake_arm64(mut a: Asm) {
   mn_svc(mut a, 0);
   mn_ret64(mut a);
 }
-
 // E2's linux window, cut 7 — THE LINUX CLONE TAILS (the amd64
 // twin's rows, the AAPCS shapes). k.thread_spawn — (x0 = the
 // pair box) -> i32: mmap a 1MiB stack, claim the slot (LDADDAL

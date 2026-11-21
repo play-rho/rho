@@ -270,6 +270,7 @@ static void f_ty(F *f, Ty *t) {
     case TY_F32: f_str(f, "f32"); return;
     case TY_F64: f_str(f, "f64"); return;
     case TY_V128: f_str(f, "v128"); return;
+    case TY_VARIAD: f_str(f, "..."); return;   // D2-LNX cut 5
     case TY_UNIT: f_str(f, "()"); return;
     case TY_SELF: f_str(f, "Self"); return;
     case TY_SLICE:

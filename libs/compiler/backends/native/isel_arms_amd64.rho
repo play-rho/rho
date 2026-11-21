@@ -18,6 +18,7 @@ use regfile.Interval;
 use regfile.reg_of;
 use emit.Asm;
 use emit.ffi_sym_of;
+use emit.ffi_va_of;
 use mn.mn_movq_gpr_xmm;
 use ir.IrFunc;
 use ir.Inst;
@@ -909,6 +910,22 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
         }
         wi = wi + 1;
       }
+      // D2-LNX cut 5: THE AL LAW — a variadic C call seats the
+      // count of vector registers used in AL (SysV's caller law;
+      // mov al, imm8 — emitted AFTER the window stores, which
+      // own rax as their scratch, and immediately before the
+      // call; the register-count liveness law keeps any live
+      // rax value parked across the seat; fi counts the window
+      // floats past the seats too — the cap is the law's own 8)
+      if ffi_va_of(name) {
+        let nvec = if fi > 8 {
+          8
+        } else {
+          fi
+        };
+        a.emit8(176);
+        a.emit8(nvec as u8);
+      }
       a.emit8(232);
       a.rel32(call_label, 0);
       // add rsp, imm32 (81 /0 — the sub's mirror)
@@ -917,6 +934,17 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
       a.emit8(196);
       a.emit32le(s as u32);
     } else {
+      if ffi_va_of(name) {
+        // THE AL LAW's plain path (no window — rax untouched by
+        // the seating; mov al, imm8 = B0 <n>)
+        let nvec2 = if fi > 8 {
+          8
+        } else {
+          fi
+        };
+        a.emit8(176);
+        a.emit8(nvec2 as u8);
+      }
       a.emit8(232);
       a.rel32(call_label, 0);
     }
