@@ -16,6 +16,7 @@ use driver.byte_str;
 use driver.dylib_pc;
 use driver.dylib_header_rs;
 use ir.IrFunc;
+use ir.IrParam;
 use ir.IrBlock;
 use ir.IrTy;
 use nbat_builders.iv64;
@@ -1851,6 +1852,30 @@ test "elf dyn: D2e cut 2 — the Rust binding twin (the generated .rs module)" {
       }
       if !str_contains(r, "pub fn rho_add() -> i64;") {
         printf("the proto row: {}\n", r);
+        assert(false);
+        return;
+      }
+    },
+  }
+  // the refusal row: a managed parameter never crosses (the C
+  // header's own law, the twin's text)
+  let mut p2: Vec[IrParam] = Vec.default();
+  p2.push(IrParam { reg: 0, ty: IrTy.Buf2 });
+  let mut b2x: Vec[IrBlock] = Vec.default();
+  let f2 = IrFunc { name: "zz117.rho_str", params: p2, ret: IrTy.I64, ret_void: false, blocks: b2x, next_reg: 1, reg_tys: Vec.default(), reg_lanes: iv64(1), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let mut fs2: Vec[IrFunc] = Vec.default();
+  fs2.push(f2);
+  let mut ex2: Vec[string] = Vec.default();
+  ex2.push("rho_str");
+  match dylib_header_rs(fs2, ex2, "/tmp/zz9.dylib") {
+    Result.Ok(_) => {
+      printf("a managed param crossed?\n");
+      assert(false);
+      return;
+    },
+    Result.Err(e2b) => {
+      if !str_contains(e2b, "leaves the scalar C seat") {
+        printf("the refusal: {}\n", e2b);
         assert(false);
         return;
       }
