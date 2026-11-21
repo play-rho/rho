@@ -396,16 +396,11 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
                 },
                 Option.None => {},
               }
-              // D2-LNX cut 5: the C variadic tail's road law —
-              // Darwin's PCS STACKS the variadic args (the
-              // empirical clang probe: named in registers, every
-              // extra at [sp], 8-byte slots), a shape the ELF
-              // roads' register classification never emits; the
-              // mac road refuses by name until its own row seats
-              // the stack window
-              if ffi_ok && mac == 1 && ffi_va_of(name) {
-                return Result.Err("native: the C variadic tail rides the ELF roads (the PCS's unified classes) — the mac road's own PCS stacks the tail (D2-LNX cut 5's register)");
-              }
+              // D2d's mac variadic row LANDED: the tail no longer
+              // refuses — the call window stacks every extra into
+              // the caller's save area (Darwin's PCS, the
+              // empirical clang probe; the seating rides the
+              // wslot band's own machinery in isel_arms_arm64)
               if !ffi_ok {
                 // THE MAC E1 REFUSAL'S NEW SEAT (2026-11-20, the
                 // whole-gate run's catch): the named law moved

@@ -178,14 +178,26 @@
             printf '%s\n' "$nout8" | grep -q '^mix 7 2.500000 tail$' \
                 || fail "n148 stdout line 2 ($road): ($nout8)"
         done
-        # the mac road's named refusal (the tail rides the ELF
-        # roads alone in this cut)
+        # D2d's MAC VARIADIC ROW: the tail no longer refuses —
+        # Darwin's PCS STACKS it (every extra an 8-byte [sp] slot
+        # in the caller's save area, the empirical clang probe);
+        # the mac leg builds on the HOST and runs it directly
+        # (codesign ad-hoc, the same expected output as the ELF
+        # roads)
         if cap 120 ./build/rho build "$TMP/n148.rho" --target=native-mac-arm64 \
             -o "$TMP/n148.mac" >"$TMP/n148-mac.log" 2>&1; then
-            fail "the mac road built the variadic tail (expected the named refusal)"
+            chmod +x "$TMP/n148.mac"
+            codesign -f -s - "$TMP/n148.mac" >/dev/null 2>&1
+            mout=$(cap 20 "$TMP/n148.mac" 2>/dev/null)
+            mrc=$(cap 20 "$TMP/n148.mac" >/dev/null 2>&1; echo $?)
+            [ "$mrc" = 0 ] || fail "n148 mac exec: expected rc=0, got '$mrc'"
+            printf '%s\n' "$mout" | grep -q '^ints 41 1 84$' \
+                || fail "n148 mac stdout line 1: ($mout)"
+            printf '%s\n' "$mout" | grep -q '^mix 7 2.500000 tail$' \
+                || fail "n148 mac stdout line 2: ($mout)"
+        else
+            fail "the mac variadic build: $(tail -1 "$TMP/n148-mac.log")"
         fi
-        grep -q "the C variadic tail rides the ELF roads" "$TMP/n148-mac.log" \
-            || fail "the mac refusal text: $(tail -1 "$TMP/n148-mac.log")"
         # D2d cut 3 — THE CALLBACK SEAT (the exec roads): libc's
         # qsort calls back into the rho comparator through
         # fn_sym's plain-entry address — the CALLEE-SAVED BASE
@@ -226,7 +238,7 @@
                   sh -c '/smoke/n150.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
             [ "$zrc" = 0 ] || fail "n150 exec ($road): the zlib roundtrip failed, rc='$zrc'"
         done
-        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac refusal); D2d cut 3 — the callback seat (qsort into the rho comparator, both ELF roads, rc=0); D2f cut 1 — the real-library row (alpine's own libz, the GNU-hash dep reader, the compress2/uncompress roundtrip rc=0 on both ELF roads)"
+        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac host leg — D2d mac row green); D2d cut 3 — the callback seat (qsort into the rho comparator, both ELF roads, rc=0); D2f cut 1 — the real-library row (alpine's own libz, the GNU-hash dep reader, the compress2/uncompress roundtrip rc=0 on both ELF roads)"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

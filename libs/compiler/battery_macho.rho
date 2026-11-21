@@ -34,6 +34,7 @@ fn build_demo() -> []u8 {
   };
   return img;
 }
+// cap: 200
 test "macho: the header is byte-pinned (magic, cpu, type, flags)" {
   let m = build_demo();
   // the demo image: the page-aligned __TEXT (2 pages — the header,
@@ -295,9 +296,19 @@ test "macho: refusals are by name (empty image, the sanity cap)" {
 use backends.native.entry_stub_arm64_mac;
 use backends.native.rt_emit_pt_arm64_mac;
 use backends.native.Asm;
+use backends.native.isel_one_mac_arm64;
+use nbat_builders.iv64;
+use ir.Inst;
+use ir.IrBlock;
+use ir.IrTy;
+use ir.Term;
+use ir.Val;
+use ir.IrOp;
+use ir.IrFunc;
 use backends.native.MAC_FREE_LIST;
 use std.text;
 use driver.build_native_mac;
+use driver.build_native_os;
 use driver.build_wasm;
 test "macho: the mac entry stub rides the x16 syscall seat (exit pair)" {
   let code = make([]u8, 4);
@@ -1896,5 +1907,79 @@ test "W.0.4.0 §31 (3c): the repr(C) inertness pair — every lane builds the ±
       }
       lane = lane + 1;
     }
+  }
+}
+// D2d's mac variadic row — THE STACKED BAND: Darwin's PCS puts
+// every extra in the caller's save area (the empirical clang
+// probe: named in registers, each extra an 8-byte [sp] slot, one
+// contiguous band the callee's va_start reads from the caller's
+// sp). The white-box pin rides the DIRECT isel (one hand-built
+// fn, one va call): the band's sub sp,#16 and the extra's
+// str x11,[sp] land in the emitted bytes. The full E2E (printf's
+// own output + rc=0 on the mac host, and both ELF roads under
+// docker) rides the smoke's legs
+test "macho: D2d mac row — the stacked variadic band (Darwin PCS, the direct isel pin)" {
+  let mut i1: Vec[Inst] = Vec.default();
+  let mut cargs: Vec[Val] = Vec.default();
+  cargs.push(Val.Reg(0));
+  cargs.push(Val.Reg(1));
+  i1.push(Inst { dst: 2, op: IrOp.Call("ext:C:printf:pV>", cargs) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "zzva", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec.default(), reg_lanes: iv64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let mut a = Asm.new();
+  // the stub band normally rides the writer's own image (the
+  // driver patches stub_printf at the artifact layer); the bare
+  // isel pins the CALLER-SIDE band alone — a stub seat at offset
+  // 0 satisfies the fixup resolver, the target is irrelevant to
+  // the pin
+  a.label("stub_printf");
+  match isel_one_mac_arm64(mut a, f, Vec.default(), "", 1) {
+    Result.Err(e) => {
+      eprintf("isel: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let bs = match a.finish_branches() {
+    Result.Err(e2) => {
+      eprintf("finish: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(bs) => {
+      bs
+    },
+  };
+  let mut saw_band = false;
+  let mut saw_slot = false;
+  let mut k9: usize = 0;
+  while k9 + 4 <= len(bs) {
+    // sub sp, sp, #16 = FF 43 00 D1 (the one-extra band, aligned)
+    if bs[k9] == 255 && bs[k9 + 1] == 67 && bs[k9 + 2] == 0 && bs[k9 + 3] == 209 {
+      saw_band = true;
+    }
+    // str x11, [sp] = the word F9 00 03 EB little-endian in the
+    // byte stream: EB 03 00 F9 (the extra's 8-byte slot)
+    if bs[k9] == 235 && bs[k9 + 1] == 3 && bs[k9 + 2] == 0 && bs[k9 + 3] == 249 {
+      saw_slot = true;
+    }
+    if saw_band && saw_slot {
+      break;
+    }
+    k9 = k9 + 1;
+  }
+  if !saw_band || !saw_slot {
+    eprintf("band={} slot={} len={}\n", saw_band, saw_slot, len(bs) as i64);
+    let mut dz: usize = 0;
+    let mut dline = "";
+    while dz < len(bs) && dz < 96 {
+      dline = dline + format("{:X} ", bs[dz] as i64);
+      dz = dz + 1;
+    }
+    eprintf("bytes: {}\n", dline);
+    assert(false);
+    return;
   }
 }

@@ -91,6 +91,31 @@ now pub through backends.native). elf.rho 1838, native_dl.rho
 1999; the whole tree under the cap again (swept); battery_
 elf_dyn 16/16 green through the move.
 
+D2d's MAC VARIADIC ROW LANDED (the session's fourth arc): the
+last named refusal of the C lane retired. THE EMPIRICAL LAW
+(clang -S, both sides): the callee reads EVERY va arg from the
+CALLER's stack save area (no register saves in its prologue at
+all) — named args ride the ordinary PCS windows, each extra an
+8-byte [sp] slot, ONE CONTIGUOUS band with any register-
+overflow named args. THE SEATING IS THE EXISTING MACHINERY:
+the call window's wslot band already builds exactly that shape
+for overflow args — `ffi_va_named_of` counts the named runes
+and the walk routes every extra to the band (floats through
+the band's wfp channel); the precheck's named refusal retired.
+METHOD NOTES from the row's flight: (1) a child killed
+mid-write can leave a CORRUPT ckcache record whose later read
+fails as "source is not valid UTF-8" — purge build/ck when a
+test child dies strangely; (2) the byte pins read the LITTLE-
+ENDIAN word in the stream (str x11,[sp] = EB 03 00 F9, not F9
+00 03 EB); (3) the battery row pins through the DIRECT isel
+(isel_one_mac_arm64, hand-built IR, a stub label seated at
+offset 0 — the caller-side band alone, the stub band is the
+writer's own layer). Witnesses: the mac host E2E (native148,
+printf's mixed tails byte-identical to the ELF roads, rc=0),
+battery_macho's direct-isel row (sub sp,#16 + str x11,[sp]),
+the smoke's mac leg flipped from the refusal grep to the full
+expected output.
+
 D2f CUT 2 — THE RUST CONSUMER (the same session's third arc):
 the vertical proof's fourth row — the same dylib the C
 consumer dlopens, LINKED through Rust's ordinary C path

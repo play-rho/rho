@@ -18,6 +18,7 @@ use regfile.Interval;
 use regfile.reg_of;
 use emit.Asm;
 use emit.ffi_sym_of;
+use emit.ffi_va_named_of;
 use mn.mn_add_imm;
 use mn.mn_sub_imm;
 use mn.mn_ldr_x_imm;
@@ -162,10 +163,41 @@ pub fn isel_arm_call_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
     let mut ci: usize = 0;
     let mut gi = 0;
     let mut fi = 0;
+    // D2d's mac variadic row: Darwin's PCS STACKS the tail — the
+    // callee's va_start reads one contiguous band from the
+    // caller's sp (the empirical clang probe: named in
+    // registers, every extra an 8-byte [sp] slot, in order,
+    // continuing past any register-overflow named args). The
+    // wslot band IS that band: every extra rides it instead of
+    // the register windows
+    let va_named: Option[usize] = if mac == 1 {
+      ffi_va_named_of(name)
+    } else {
+      Option.None
+    };
     while ci < cargs.len() {
       match cargs.get(ci).get() {
         Val.Reg(r2) => {
           let off = sel.slot_of.get(r2 as usize).get() * 8;
+          // the mac variadic extras: the stacked band (never a
+          // register seat — the float lanes ride their own store
+          // class through the band's wfp channel)
+          match va_named {
+            Option.Some(vn) => {
+              if ci >= vn {
+                wslot.push(off);
+                wseat.push(wseat.len() as i32);
+                if lane_is_flty(lane_at(f, r2 as i32)) {
+                  wfp.push(lane_at(f, r2 as i32));
+                } else {
+                  wfp.push(0);
+                }
+                ci = ci + 1;
+                continue;
+              }
+            },
+            Option.None => {},
+          }
           // R1: the row arg's class groups — the landing's
           // twin walk (never split within a class)
           if r2 as usize < f.reg_tys.len() && is_row(f, r2 as usize) {

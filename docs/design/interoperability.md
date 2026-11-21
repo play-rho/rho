@@ -268,9 +268,18 @@ language parity and the native targets named by its acceptance:
   ordinary seating needs nothing new; x86-64 the SysV seats
   with AL = the count of vector registers used, `mov al,imm8`
   immediately before the call). The mac road refuses the tail
-  by name (Darwin's PCS STACKS the variadic args — the
-  empirical clang probe — its own later row); every other
-  fn-type seat refuses `...` by name at check in both
+  by name in the cut's first flight — LANDED WHOLE 2026-11-21
+  (D2d's mac variadic row): Darwin's PCS STACKS the tail, and
+  the caller-side seating rides the call window's OWN stack band
+  — every extra an 8-byte [sp] slot in ONE CONTIGUOUS band with
+  any register-overflow named args (the callee's va_start reads
+  the band from the caller's sp in order, the empirical clang
+  probe; `ffi_va_named_of` counts the named runes and the walk
+  routes the extras to the band). The mac E2E runs on the HOST
+  (native148: printf's mixed tails, byte-identical output to the
+  ELF roads, rc=0); the band's shape rides battery_macho's
+  direct-isel row (sub sp,#16 + str x11,[sp] pinned). Every
+  other fn-type seat refuses `...` by name at check in both
   compilers; the wasm road refuses the extern "C" DECL even
   uncalled (the decl-level door — a boot/self divergence the
   cut's coverage sweep healed). The raw-syscall exit never
@@ -311,8 +320,27 @@ language parity and the native targets named by its acceptance:
   W.0.4.0h row 7's own pin); C retaining a DATA pointer past
   the call stays the unsafe window (the buffer may release —
   the documented boundary, row 7's second pin);
-- **D2e** — package/link metadata, binding generation, cross compilation,
-  and dependency locking;
+- **D2e** — package/link metadata, binding generation, cross
+  compilation, and dependency locking. REGISTERED docs-first
+  (2026-11-21) as three cuts over the seats that already ride
+  the landed lanes (the generated header beside every artifact,
+  the --dylib/--static rows, the --target matrix the docker
+  smokes already cross-build, rho-pkg's lock verb):
+  CUT 1 — LINK METADATA: the artifact-side package row — a
+  `<stem>.pc`-shaped metadata file beside the artifact + header
+  (the soname/install name, the export list, the toolchain's
+  own version), and rho-pkg's manifest consuming a native dep
+  through it (the --dylib row derived, not hand-copied).
+  CUT 2 — BINDING GENERATION: the generated C header grows its
+  Rust twin (a `<stem>.rs` module with the #[link] extern "C"
+  block — the Rust-consumer row's own shape), hand-written
+  bindings compared against a C compiler per the doc's law
+  (layout and signature tests, never duplicated constants).
+  CUT 3 — CROSS COMPILATION + LOCKING: the target matrix rows
+  formalized (each host builds every target the roads seat —
+  the docker smokes' own law, one gate leg), and the lockfile's
+  native rows (the dep's path or soname + checksum — the
+  hermetic-reconstruction claim's own seat);
 - **D2f** — the real-library vertical proof, sanitizers, release
   documentation, and the compatibility matrix. CUT 1 LANDED
   (2026-11-21, session 179): THE REAL-LIBRARY ROW, first proof —

@@ -1,0 +1,30 @@
+// native151.rho — D2d's MAC VARIADIC ROW's minimal witness: the
+// smallest C-variadic call (the format pointer named, one int
+// extra) on the mac road — Darwin's PCS stacks the tail into the
+// caller's save area (the empirical clang probe; the wslot
+// band's own channel). The battery pins the band's bytes over
+// this tiny fixture; the full E2E (printf's mixed tails, both
+// ELF roads + the mac host) rides the smoke's legs.
+// expect: the native FFI lane
+extern "C" "printf" : fn(ptr[u8], ...) -> i32;
+extern "C" "fflush" : fn(usize) -> i32;
+fn cstr(s: string) -> ptr[u8] {
+  let mut cs = make([]u8, len(s) as usize + 1, 0);
+  let mut i: usize = 0;
+  while i < len(s) as usize {
+    cs[i] = s[i];
+    i = i + 1;
+  }
+  cs[len(s) as usize] = 0;
+  unsafe {
+    return intrinsics.native.data_ptr(cs);
+  }
+}
+fn main() -> i32 {
+  let r = printf(cstr("%d\n"), 41);
+  fflush(0);
+  if r == 3 {
+    return 0;
+  }
+  return 1;
+}

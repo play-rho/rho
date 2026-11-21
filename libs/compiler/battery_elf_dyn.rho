@@ -1445,23 +1445,8 @@ test "elf dyn: D2-LNX cut 5 — the C variadic tail (the AL law, the d0 seat, th
       i6 = i6 + 1;
     }
   };
-  // THE MAC ROAD'S NAMED REFUSAL: Darwin's PCS stacks the
-  // variadic args — the road refuses the tail by name until its
-  // own row seats the stack window
-  match build_native_os("tests/ir/native148.rho", "arm64", 1) {
-    Result.Ok(_) => {
-      printf("the mac road built a variadic tail?!\n");
-      assert(false);
-      return;
-    },
-    Result.Err(em) => {
-      if !str_contains(em, "the C variadic tail rides the ELF roads") {
-        printf("the mac refusal: {}\n", em);
-        assert(false);
-        return;
-      }
-    },
-  }
+  // D2d's MAC VARIADIC ROW LANDED (its own row below pins the
+  // stacked band's bytes; the E2E rides the smoke's mac leg)
   // the wasm road refuses the DECL (the decl-level door — an
   // uncalled extern never reaches the call-key scan)
   match build_wasm("tests/ir/native148.rho") {
