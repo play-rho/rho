@@ -89,34 +89,7 @@ use synth_pool.native_synth_fntramps;
 use synth_walk.native_synth_hashsteps;
 use synth_walk.native_synth_walkers;
 use synth.rt_has;
-// D2-LNX cut 3b: the --dylib rows' ELF resolution (the soname
-// list the exec's DT_NEEDED carries); the wants read the syms'
-// own ffi_stub channel
-fn elf_needed_sos(dylibs: Vec[string], syms: Vec[NativeSym]) -> Result[Vec[string], string] {
-  let mut wants: Vec[string] = Vec.default();
-  {
-    let mut si: usize = 0;
-    while si < syms.len() {
-      let nm = syms.get(si).get().name;
-      if len(nm) > 9 {
-        let pre = "ffi_stub_";
-        let mut ok = true;
-        let mut pi: usize = 0;
-        while pi < len(pre) {
-          if nm[pi] != pre[pi] {
-            ok = false;
-          }
-          pi = pi + 1;
-        }
-        if ok {
-          wants.push(nm[9..len(nm) as usize]);
-        }
-      }
-      si = si + 1;
-    }
-  };
-  return so_sonames_of(dylibs, wants);
-}
+use backends.native.elf_needed_sos;
 pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[string], dylib_exports: Vec[string], install_name: string) -> Result[[]u8, string] {
   // D2c cut 1's boundary keeps its OS refusal AT THE DOOR (the
   // silent-drop alternative writes an executable that ignores

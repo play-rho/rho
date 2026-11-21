@@ -74,9 +74,22 @@ rc=1, the fixture's own catch), and the mac row's boundary
 REGISTERED as the mac system-dylib dep row, its own later
 cut). Witnesses: the smoke's n150 legs (libz extracted from
 each road's container at smoke time), the battery's synthetic
-GNU-hash fixture (the hit, the named miss, the SONAME, the
-consumer image's DT_NEEDED string — hermetic, no docker at
-test time), battery_elf_dyn whole green.
+  GNU-hash fixture (the hit, the named miss, the SONAME, the
+  consumer image's DT_NEEDED string — hermetic, no docker at
+  test time), battery_elf_dyn whole green.
+
+THE SIZE LAW'S SECOND REPAYMENT (the same session): the cut's
+own additions pushed elf.rho (2053) and driver/native_dl.rho
+(2026) OVER the 2000-line hard cap — the .so DEPENDENCY READER
+family (the so_* walk, D2f cut 1's GNU lookup, the
+elf_needed_sos resolution) moved VERBATIM to
+`backends/native/elf_dep.rho` (250 lines) along the reader/
+writer seam (the family reads OTHER .so's; elf.rho keeps the
+writer's own image machinery), the facade's re-exports carry
+the public surface unchanged (so_sonames_of, elf_needed_sos
+now pub through backends.native). elf.rho 1838, native_dl.rho
+1999; the whole tree under the cap again (swept); battery_
+elf_dyn 16/16 green through the move.
 
 ### Session 178 (2026-11-21): D2d CUT 3 — THE CALLBACK SEAT (fn_sym, the callee-saved base law, qsort into rho on all three roads)
 
