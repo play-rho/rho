@@ -881,7 +881,7 @@ TODO items (in rough value order, none scheduled yet):
   refuses on self as boot does; canaries byte-identical (the
   stamp moves no emission in a non-shadowed tree — resolution
   picks the same decl the import/closure ladder picked).
-- [ ] **W.ffi-native (0.4.0, RELEASE-BLOCKING; rides W.register's
+- [x] **W.ffi-native (0.4.0, RELEASE-BLOCKING; rides W.register's
   #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in
@@ -907,7 +907,15 @@ TODO items (in rough value order, none scheduled yet):
   [`../design/interoperability.md`](../design/interoperability.md).
   This row cannot move to 0.5 while the release mission still includes
   native production use; an unfinished row delays or narrows that
-  claim under `docs/evolution.md`.
+  claim under `docs/evolution.md`. CLOSED WHOLE 2026-11-21 with the
+  register's D2 row — imports and exports on every native target,
+  static/dynamic linking, callbacks (the callee-saved park's own
+  defect found and healed by the sanitizer row), varargs on every
+  road, generated headers + Rust bindings + link metadata, the
+  hermetic package-lock, the zlib vertical proof on all three
+  roads, Rust and C consumers, and the cross-target matrix as gate
+  leg 2m; the slice-by-slice record lives in the W.0.4 register
+  file and [`../design/interoperability.md`](../design/interoperability.md).
 - [ ] **W.ulc (0.4.x) — USER-LEVEL CONCURRENCY, PROFILE-FIRST**:
   the landed threads (0.2.3h) are OS threads; user-level
   scheduling is a different animal and gets threads' own

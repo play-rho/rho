@@ -49,6 +49,65 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 181 (2026-11-21): THE SANITIZER ROW — the design doc's item 6 lands, and its first flight heals a real ABI defect; D2 CLOSED WHOLE
+
+The day opened as G6 prep: the docs tail committed (the 0.4.0
+RELEASE.md rewrite, the syntax register synced to the landed
+truth, the cli golden re-pinned, the port map regenerated), then
+the file-size law's one standing violation — iselh_sel.rho at
+2,014 — repaid by THE ENTRY CUT: the entry-stub family moved
+VERBATIM to iselh_entry.rho (301 lines; the pm_* seam was
+measured and rejected — iselh_sel's vmove twins call into it, a
+use cycle), the seed canary byte-identical, battery_macho 32/32.
+
+Then the G6 tail-zero audit walked the checklist and found the
+design doc's item 6 — "cross-check C layout and callbacks with
+sanitizers where the host toolchain provides them" — never
+landed. THE ROW: both standing consumers (the plain export lane
+and the callback lane) re-compiled under ASan+UBSan and run
+against the same artifacts (the dylib smoke's new leg 9; UBSan
+unrecoverable so a row fails, not prints; detect_leaks=0 — leak
+attribution across an uninstrumented dylib is not this row's
+law). THE FIRST FLIGHT WENT RED — and the red was REAL: the
+callback consumer sorted nothing under ASan.
+
+THE BISECT LADDER (all reproducible, no sanitizer needed at the
+bottom): the plain lane clean under ASan; UBSan clean on both
+lanes; a pure-C control dylib clean (not an ASan artifact); the
+window-free comparator clean; a plain internal call clean;
+Vec.default alone sufficient — the allocator path is the
+carrier. THE ROOT CAUSE, measured by a C harness that reads the
+callee-saved file across one comparator call: the dylib thunk
+parked x27/x30 alone, but the module's kernel bodies treat
+x19-x28 as the runtime window's own file (the exec roads'
+callee-saved base law, where rho owns the process whole) — the
+comparator burned x19/x20 without saving them (x19 became
+window+0x10548). A plain C host that keeps no callee-saved state
+across the call never noticed; an ASan host does. The day's
+second symptom — a %p variadic call crashing inside libSystem —
+was the SAME defect (printf's internals ride x19/x20), proved by
+its disappearance after the heal.
+
+THE HEAL: the thunk parks the COMPLETE AAPCS64 callee-saved set
+(x19-x28, x30 beside xzr, d8-d15) — ten stp pairs, rows 44 ->
+116 bytes, both arm64 dylib roads (mac + the ELF .so lane, one
+band builder). The fix's own two flight finds, each healed the
+moment the disassembler answered: the cbz's cold-lane distance
+(16 -> 52) and the unpark's mirror order (x30's pair pops
+BEFORE x27's — the park pushed it after). THE OPEN TWIN: the
+amd64 .so thunk is a pure tail-jump that burns nothing itself;
+whether the amd64 isel's kernel bodies keep the SysV callee-saved
+discipline is the standing question (registered in the D2f
+record; its verification rides the docker legs).
+
+Witnesses: the register harness clean across the file, the ASan
+callback lane sorted, the full mac dylib smoke green through leg
+9, the docker dlnx smoke green on both ELF roads (the .so lane's
+thunks + callbacks under musl), battery_macho_dylib 10/10,
+battery_macho 32/32, the seed canary byte-identical (the wasm
+road never reads the band), fmt fixpoint. D2 and W.ffi-native
+CLOSED WHOLE; G6 is the register's last open row.
+
 ### Session 180c (2026-11-21): THE MAC SYSTEM-DYLIB ROW — the by-name fallback, libSystem generalized to a named cache-only library
 
 The D2 register's last open D2 surface (the mac road's libz

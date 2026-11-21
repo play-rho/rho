@@ -154,7 +154,7 @@ hold.
       LANDED — the full record moved verbatim to
       [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md) at the
       2026-11-15 soft-cap cut.
-- [ ] **D2 (0.4.0, RELEASE-BLOCKING) — `#[repr(C)]` + THE NATIVE C LANE**: §31's
+- [x] **D2 (0.4.0, RELEASE-BLOCKING) — `#[repr(C)]` + THE NATIVE C LANE**: §31's
       execution is in flight under its own slices (the attribute
       grammar, the field law, the FFI lanes) and lands with its
       own witnesses; what this row ADDS is the lane W.ffi-native
@@ -184,6 +184,27 @@ hold.
       D2d cuts 1-2, D2c cut 4 — moved VERBATIM to
       [`2026-11-13--11-20-w040-open-rows-landed-records.md`](../status-log/2026-11-13--11-20-w040-open-rows-landed-records.md)
       at the 2026-11-20 soft-cap cut (ids and pins untouched).
+      CLOSED WHOLE 2026-11-21 (session 181): the lane's last
+      registered tail — the design doc's item-6 SANITIZER ROW —
+      landed as the dylib smoke's leg 9 (both standing consumers
+      re-compiled under ASan+UBSan, run against the same
+      artifacts) and the row's first flight EXPOSED AND HEALED a
+      real ABI defect: the dylib thunk parked x27/x30 alone
+      while the kernel bodies burn x19-x28 (the exec roads'
+      callee-saved base law) — any host that keeps callee-saved
+      state across a rho callback was silently corrupted (an
+      ASan host's qsort read zeros; a %p variadic call crashed
+      inside libSystem; the C harness measured the clobber with
+      no sanitizer at all). The thunk now parks the complete
+      AAPCS64 callee-saved set (x19-x28, x30 beside xzr,
+      d8-d15; rows 44 -> 116 bytes) on BOTH arm64 dylib roads
+      (mac + the ELF .so lane) — the full record, the bisect
+      ladder, and the open amd64-twin question live in
+      [`../design/interoperability.md`](../design/interoperability.md)'s
+      D2f cut 3. Witnesses: both smokes whole (the mac 9-leg
+      dylib smoke + the docker dlnx smoke, both ELF roads),
+      battery_macho_dylib 10/10, the register harness clean,
+      the seed canary byte-identical, fmt fixpoint.
 
 ## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
 

@@ -427,13 +427,32 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
   // (offset 0 — the dlinit initializer, idempotent by its own
   // mincore probe) and reloads the cell before the export's bl.
   // The dlopen road takes the fast lane (the cell already sits).
+  // THE FULL CALLEE-SAVED PARK (the sanitizer row's own find,
+  // 2026-11-21): the old eleven-word row parked x27/x30 alone —
+  // but the module's kernel bodies treat x19-x28 as the runtime
+  // window's own file (the exec roads' callee-saved base law,
+  // where rho owns the process whole), so a dylib callback whose
+  // body touches the allocator BURNED x19/x20 without saving
+  // them (measured live: x19 = the window base + 0x10548 after
+  // one comparator call). A plain C host that keeps no
+  // callee-saved state across the call never noticed; an
+  // ASan-instrumented host does (its qsort/main frames ride
+  // x19/x20 — the comparator corrupted them silently, the sort
+  // read zeros). The thunk now parks the COMPLETE AAPCS64
+  // callee-saved set — x19-x28, x30 beside xzr, and d8-d15 —
+  // around the bl; the row grows 44 -> 116 bytes, every export
+  // and callback row the same shape (the ABI law outranks the
+  // bytes; a dylib re-enters from foreign C by construction).
+  // The x29 frame pointer needs no park (every emitted fn
+  // prologue saves its own pair); r15's band rides the kernel
+  // bodies' own prologues the same way.
   let base: i64 = (len(code0) as i64 + 3) / 4 * 4;
   let nrows: i64 = trow.len() as i64 + crow.len() as i64;
   let mut band: Vec[u8] = Vec.default();
   {
     let mut bi: usize = 0;
     while bi < nrows as usize {
-      let t0: i64 = base + 44 * (bi as i64);
+      let t0: i64 = base + 116 * (bi as i64);
       let row_sym: i64 = if bi < trow.len() {
         trow.get(bi).get()
       } else {
@@ -442,24 +461,65 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
       let fn_off: i64 = syms2.get(row_sym as usize).get().off as i64;
       // THE ARM BRANCH LAW: target = the bl's OWN pc + imm26*4 —
       // no +4 (x86 rel32's next-instr base does not ride here;
-      // the first flight's (t0+16) landed every export 4 bytes
-      // early — main's ret, an identity call)
-      let disp: i64 = fn_off - (t0 + 16);
+      // the first flight's landed every export 4 bytes early —
+      // main's ret, an identity call)
+      let disp: i64 = fn_off - (t0 + 52);
       // the initializer rides at MODULE OFFSET 0 (the dlinit
       // head — the writer's INIT_ARRAY addend seats the same law)
-      let disp0: i64 = 0 - (t0 + 28);
-      // stp x27, x30, [sp, #-16]!
-      push_w32(mut band, 2847898619);
+      let disp0: i64 = 0 - (t0 + 100);
+      // THE FULL CALLEE-SAVED PARK — ten stp pairs, pre-indexed
+      // -16 each (x30 rides beside xzr; every word pinned
+      // against the system assembler)
+      // stp x19, x20
+      push_w32(mut band, 2847888371);
+      // stp x21, x22
+      push_w32(mut band, 2847890421);
+      // stp x23, x24
+      push_w32(mut band, 2847892471);
+      // stp x25, x26
+      push_w32(mut band, 2847894521);
+      // stp x27, x28
+      push_w32(mut band, 2847896571);
+      // stp x30, xzr
+      push_w32(mut band, 2847899646);
+      // stp d8,  d9
+      push_w32(mut band, 1841244136);
+      // stp d10, d11
+      push_w32(mut band, 1841246186);
+      // stp d12, d13
+      push_w32(mut band, 1841248236);
+      // stp d14, d15
+      push_w32(mut band, 1841250286);
       // adrp x27, +0 (the writer's patch seat P)
       push_w32(mut band, 2415919131);
       // ldr x27, [x27]
       push_w32(mut band, 4181721979);
-      // cbz x27, +16 (the slow lane at t0+28)
-      push_w32(mut band, 3019899035);
+      // cbz x27, +52 (the slow lane at t0+100)
+      push_w32(mut band, 3019899323);
       // bl fn (the fast lane)
       push_w32(mut band, 2483027968 | disp >> 2 & 67108863);
-      // ldp x27, x30, [sp], #16
-      push_w32(mut band, 2831252475);
+      // the unpark — the park's exact mirror, reverse order
+      // (x30's pair pops BEFORE x27's: the park pushed it after)
+      // ldp d14, d15
+      push_w32(mut band, 1824604142);
+      // ldp d12, d13
+      push_w32(mut band, 1824602092);
+      // ldp d10, d11
+      push_w32(mut band, 1824600042);
+      // ldp d8,  d9
+      push_w32(mut band, 1824597992);
+      // ldp x30, xzr
+      push_w32(mut band, 2831253502);
+      // ldp x27, x28
+      push_w32(mut band, 2831250427);
+      // ldp x25, x26
+      push_w32(mut band, 2831248377);
+      // ldp x23, x24
+      push_w32(mut band, 2831246327);
+      // ldp x21, x22
+      push_w32(mut band, 2831244277);
+      // ldp x19, x20
+      push_w32(mut band, 2831242227);
       // ret
       push_w32(mut band, 3596551104);
       // bl init (module offset 0 — the cold lane)
@@ -468,8 +528,8 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
       push_w32(mut band, 2415919131);
       // ldr x27, [x27]
       push_w32(mut band, 4181721979);
-      // b -6 (back to the export's bl at t0+16)
-      push_w32(mut band, 402653178);
+      // b -60 (back to the export's bl at t0+52)
+      push_w32(mut band, 402653169);
       bi = bi + 1;
     }
   };
@@ -500,7 +560,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
         crow.get(mi - trow.len()).get()
       };
       let fn_off_m: i64 = syms2.get(row_sym_m as usize).get().off as i64;
-      match mint_repoint_arm64(mut code1, fn_off_m, base + 44 * (mi as i64)) {
+      match mint_repoint_arm64(mut code1, fn_off_m, base + 116 * (mi as i64)) {
         Result.Err(em) => {
           return Result.Err(em);
         },
@@ -521,7 +581,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
   {
     let mut bi3: usize = 0;
     while bi3 < nrows as usize {
-      let t0b: i64 = base + 44 * (bi3 as i64);
+      let t0b: i64 = base + 116 * (bi3 as i64);
       // the export rows re-point at their thunks (the C symbol);
       // the callback rows keep the fn's own row (its backtrace
       // name and body offset — the thunk carries its own row)
@@ -534,8 +594,8 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
         callbacks.get(bi3 - trow.len()).get()
       };
       syms2.push(NativeSym { off: t0b as i32, name: "dylib_thunk_" + nm3 });
-      syms2.push(NativeSym { off: (t0b + 4) as i32, name: "dylib_thunk_p_" + nm3 });
-      syms2.push(NativeSym { off: (t0b + 32) as i32, name: "dylib_thunk_q_" + nm3 });
+      syms2.push(NativeSym { off: (t0b + 40) as i32, name: "dylib_thunk_p_" + nm3 });
+      syms2.push(NativeSym { off: (t0b + 104) as i32, name: "dylib_thunk_q_" + nm3 });
       bi3 = bi3 + 1;
     }
   };
@@ -561,7 +621,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
     let mut pi6: usize = 0;
     while pi6 < nrows as usize {
       let cell: usize = (anchor_st + 8 + 8 * (first_thunk + pi6 as i64)) as usize;
-      let d6: i64 = base + 44 * (pi6 as i64) - anchor_st;
+      let d6: i64 = base + 116 * (pi6 as i64) - anchor_st;
       code1[cell] = (d6 & 255) as u8;
       code1[cell + 1] = (d6 >> 8 & 255) as u8;
       code1[cell + 2] = (d6 >> 16 & 255) as u8;

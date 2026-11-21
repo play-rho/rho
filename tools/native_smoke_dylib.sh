@@ -218,7 +218,7 @@ import struct, sys
 data = open(sys.argv[1], 'rb').read()
 i = data.find(b'abcde')
 assert i >= 0, 'pool string missing'
-pat = struct.pack('<I', 2847898619)  # the band's first stp x27,x30,[sp,#-16]!
+pat = struct.pack('<I', 2847888371)  # the band's first stp x19,x20,[sp,#-16]! (the full callee-saved park)
 j = data.find(pat, i + 5)
 assert j >= 0, 'thunk band stp missing'
 assert j % 4 == 0, 'band base not 4-aligned'
@@ -489,3 +489,37 @@ CEOF
     printf '%s\n' "$xrc" | grep -q "rides the mac native lane" \
         || fail "the amd64 refusal: ($xrc)"
     say "leg 8 ok: the mac system-dylib row (libz from the shared cache through the by-name fallback — compress2/uncompress roundtrip rc=0; the non-mac lanes refuse by name)"
+
+    # THE SANITIZER ROW (the design doc's item 6, the D2f tail):
+    # the SAME two consumers — the plain export lane (mac117) and
+    # the callback lane (n152) — re-compiled under the host
+    # toolchain's own instruments (ASan + UBSan, the latter
+    # unrecoverable so a row is a failure, not a print) and run
+    # against the SAME artifacts. The cross-check the instruments
+    # buy: the consumer's stack array carries ASan redzones, so a
+    # rho-side write past the bounds the ABI was handed (the
+    # comparator's qsort discipline, the export's ptr param)
+    # trips the shadow; UBSan answers for the C side's own
+    # arithmetic and casts. Leak attribution across an
+    # uninstrumented dylib is not this row's law — detect_leaks=0
+    # keeps it deterministic; a clang without the sanitizer
+    # runtime refuses AT THE LINK, loudly — never a silent skip
+    export ASAN_OPTIONS=detect_leaks=0
+    clang -arch arm64 -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -o "$TMP/mac117_consumer_san" tests/ir/native117_consumer.c \
+        || fail "the sanitizer consumer compile (plain lane)"
+    scout7=$(cap 20 "$TMP/mac117_consumer_san" "$TMP/mac117.dylib" 2>/dev/null)
+    scrc7=$(cap 20 "$TMP/mac117_consumer_san" "$TMP/mac117.dylib" >/dev/null 2>&1; echo $?)
+    [ "$scrc7" = 0 ] || fail "the sanitizer consumer (plain lane): expected rc=0, got '$scrc7'"
+    printf '%s\n' "$scout7" | grep -q '^dylib ok$' \
+        || fail "the sanitizer consumer stdout (plain lane): ($scout7)"
+    clang -arch arm64 -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -o "$TMP/n152_consumer_san" "$TMP/n152_consumer.c" \
+        || fail "the sanitizer consumer compile (callback lane)"
+    scout8=$(cap 20 "$TMP/n152_consumer_san" "$TMP/n152.dylib" 2>/dev/null)
+    scrc8=$(cap 20 "$TMP/n152_consumer_san" "$TMP/n152.dylib" >/dev/null 2>&1; echo $?)
+    [ "$scrc8" = 0 ] || fail "the sanitizer consumer (callback lane): expected rc=0, got '$scrc8'"
+    printf '%s\n' "$scout8" | grep -q '^sorted: 1 7 20 42 99$' \
+        || fail "the sanitizer consumer stdout (callback lane): ($scout8)"
+    unset ASAN_OPTIONS
+    say "leg 9 ok: the sanitizer row (both consumers under ASan+UBSan against the same artifacts — the C layout and the callback's write discipline cross-checked, the redzones clean)"

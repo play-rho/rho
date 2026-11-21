@@ -464,6 +464,47 @@ language parity and the native targets named by its acceptance:
   consumer against the artifact, "rust consumer ok" rc=0), the
   containment row, the full 12-leg smoke green.
 
+  CUT 3 LANDED (2026-11-21, session 181): THE SANITIZER ROW —
+  and the ABI defect it was born to catch. The row's law is
+  item 6 above: both standing consumers (the plain export lane
+  and the callback lane) re-compiled under the host
+  toolchain's own instruments — ASan + UBSan, the latter
+  unrecoverable so a row fails, not prints — run against the
+  SAME artifacts (the smoke's leg 9). THE FIND, a REAL ABI
+  defect the row exposed on its first flight: the dylib
+  thunk parked x27/x30 alone, but the module's kernel bodies
+  treat x19-x28 as the runtime window's own file (the exec
+  roads' callee-saved base law, where rho owns the process
+  whole) — a callback whose body touches the allocator BURNED
+  x19/x20 without saving them (measured live, no sanitizer
+  needed: a C harness reading the callee-saved file across one
+  comparator call watched x19 become window+0x10548). A plain
+  C host that keeps no callee-saved state across the call
+  never noticed; an ASan-instrumented host does — its qsort
+  and main frames ride x19/x20, the comparator corrupted them
+  silently, and the sort read zeros (the bisect ladder:
+  window-free comparator clean, plain internal call clean,
+  Vec.default alone sufficient — the allocator path is the
+  carrier; the pure-C control dylib clean — not an ASan
+  artifact but rho's). THE HEAL: the thunk now parks the
+  COMPLETE AAPCS64 callee-saved set — x19-x28, x30 beside
+  xzr, d8-d15 — ten stp pairs around the bl, the row growing
+  44 -> 116 bytes, every export and callback row the same
+  shape (the ABI law outranks the bytes; a dylib re-enters
+  from foreign C by construction). The row's first fix flight
+  carried its own lesson twice: the cbz's cold-lane distance
+  and the unpark's mirror order (x30's pair pops BEFORE
+  x27's — the park pushed it after) each healed the moment
+  the disassembler answered. THE OPEN TWIN: the amd64 .so
+  road's thunk is a pure tail-jump (r15's band rides the
+  kernel bodies' own prologues — the amd64 isel's
+  callee-saved discipline is the standing question, its
+  verification rides the docker legs). Witnesses: the
+  register harness clean across the file, the ASan callback
+  lane sorted on the rebuilt artifact, the full smoke green
+  through leg 9, the seed canary byte-identical (the wasm
+  road never reads the band), fmt fixpoint.
+
 No slice claims the whole C lane until all six hold. D2 is
 release-blocking under `docs/evolution.md`; an unfinished slice delays or
 narrows the release claim rather than silently moving native interop to a
