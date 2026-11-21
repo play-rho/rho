@@ -30,6 +30,7 @@ use regfile.linear_scan;
 use emit.Fixup;
 use emit.Asm;
 use dlinit_amd64.dlinit_head_amd64;
+use dlinit_amd64.dlinit_tail_amd64;
 use emit.FnMarks;
 use emit.FnLines;
 use parasm;
@@ -588,6 +589,7 @@ pub use iselh_entry.entry_stub_arm64_mac_env;
 pub use iselh_entry.entry_stub_arm64_mac_env_t;
 pub use iselh_entry.mn_window_establish;
 pub use dlinit_amd64.dlinit_head_amd64;
+pub use dlinit_amd64.dlinit_tail_amd64;
 use iselh_entry.mn_window_establish_fixed_linux;
 pub use iselh_entry.mn_window_establish_fixed_linux;
 // the module + rt + THE WALKER TABLE FILL (H2a): the fill rides
@@ -826,14 +828,25 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
   // (55 48 89 e5 + this = a deterministic chain end; without it
   // the stale entry rbp rode into the walk and the second frame
   // dereferenced garbage — rc 139 where 101 was owed). 31 ED =
-  // xor ebp,ebp. UNCONDITIONAL — the walkerless fall-through
-  // path needs it as much as the jmp form
-  a.emit8(49);
-  a.emit8(237);
-  if walkers.len() > 0 && funcs.len() > 0 {
-    // jmp fn_<entry> (E9 rel32)
-    a.emit8(233);
-    a.rel32("fn_" + funcs.get(0).get().name, 0);
+  // xor ebp,ebp. EXEC-ROAD ONLY (the arm64 head's own law, the
+  // amd64 twin — the amd64 twin's register harness caught the
+  // old shape's hole): a dylib initializer never becomes a
+  // process base frame — it RUNS THE FILLS above inside its own
+  // body, then returns through the tail to the loader (or a
+  // thunk's cold lane); the old head returned at its own
+  // cell-store, the fills sat dead past the ret, and the first
+  // window dispatch — the RC-drop's walker call through
+  // window[id*8] — died at call *0 on the zeroed table
+  if dlinit == 1 {
+    dlinit_tail_amd64(mut a);
+  } else {
+    a.emit8(49);
+    a.emit8(237);
+    if walkers.len() > 0 && funcs.len() > 0 {
+      // jmp fn_<entry> (E9 rel32)
+      a.emit8(233);
+      a.rel32("fn_" + funcs.get(0).get().name, 0);
+    }
   }
   let mut fnames: Vec[string] = Vec.default();
   for f in funcs.items() {

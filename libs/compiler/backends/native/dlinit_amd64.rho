@@ -1,32 +1,45 @@
 // backends/native/dlinit_amd64.rho — the x86_64 DYLIB INIT HEAD
-// (cut from lib.rho at the file-size law's demand, D2-LNX cut
-// 3b's landing; a PURE MOVE — the emission verbatim, the battery
-// rows and the E2E prove the split inert). THE INIT'S OWN ABI:
-// the C argument registers park across the body (rdi, rsi, rdx,
-// rcx, r8, r9 + xmm0-7). THE MINCORE LAW probes the fixed
-// window; THE X0-RESET LAW rides the absent path; the window is
-// 4GiB+64MiB exactly. Every word pinned against the system
-// assembler (the .s oracle, intel syntax).
+// and TAIL (cut from lib.rho at the file-size law's demand,
+// D2-LNX cut 3b's landing; a PURE MOVE — the emission verbatim,
+// the battery rows and the E2E prove the split inert). THE
+// INIT'S OWN ABI: the C argument registers park across the body
+// (rdi, rsi, rdx, rcx, r8, r9 + xmm0-7). THE MINCORE LAW probes
+// the fixed window; THE X0-RESET LAW rides the absent path; the
+// window is 4GiB+64MiB exactly. Every word pinned against the
+// system assembler (the .s oracle, intel syntax).
+//
+// THE HEAD/TAIL SPLIT (the amd64 twin's register harness, its
+// second catch): the arm64 head's own law — the initializer
+// RUNS THE FILLS. The old single head returned at its own
+// cell-store, so the statics init fill and the walker-table
+// fill (emitted after it in the module head) sat DEAD past the
+// ret, the window's walker table stayed zero, and the first
+// window dispatch — the RC-drop's walker call — died at
+// call *0. The head now ends at the cell-store; lib.rho emits
+// the fills between the halves; the tail restores, returns,
+// and carries the winfail tail. The mmap path's winfail
+// branches ride label-resolved rel32 jcc forms (the old
+// hand-pinned rel8 distances could not span the fills).
 use std.collections.Vec;
 use emit.Asm;
 use emit.NativeSym;
 pub fn dlinit_head_amd64(mut a: Asm, mut syms: Vec[NativeSym]) {
   // the head (pinned bytes): (the arm64
   // twin's law, the amd64 bytes): the module's head IS the
-  // initializer (the thunks' lazy-init cold lane calls it;
-  // DT_INIT_ARRAY seats it for the dlopen road). THE INIT'S OWN
-  // ABI: the C argument registers park across the body (rdi, rsi,
-  // rdx, rcx, r8, r9 + xmm0-7 — seven pushes keep the 16-byte
-  // grid, the qword park rides a 64-byte sub). THE MINCORE LAW
-  // probes the fixed window (a rho consumer's own PT_LOAD owns
-  // the seat); THE X0-RESET LAW rides inside (the absent path
-  // re-seats rdi = 0x600000 before the mmap — mincore's -errno
-  // must never ride the hint); the window is 4GiB+64MiB exactly
-  // (0x104000000). The cell store rides a PRE-ZEROED rip-relative
-  // lea disp32 (the writer's patch seat — the cell lives in the
-  // .so's own RW page; rip-relative answers at any load base).
-  // Every word pinned against the system assembler (the .s
-  // oracle, intel syntax)
+  // initializer's PROLOGUE (the thunks' lazy-init cold lane
+  // calls it; DT_INIT_ARRAY seats it for the dlopen road). THE
+  // INIT'S OWN ABI: the C argument registers park across the
+  // body (rdi, rsi, rdx, rcx, r8, r9 + xmm0-7 — seven pushes
+  // keep the 16-byte grid, the qword park rides a 64-byte sub).
+  // THE MINCORE LAW probes the fixed window (a rho consumer's
+  // own PT_LOAD owns the seat); THE X0-RESET LAW rides inside
+  // (the absent path re-seats rdi = 0x600000 before the mmap —
+  // mincore's -errno must never ride the hint); the window is
+  // 4GiB+64MiB exactly (0x104000000). The cell store rides a
+  // PRE-ZEROED rip-relative lea disp32 (the writer's patch
+  // seat — the cell lives in the .so's own RW page;
+  // rip-relative answers at any load base). Every word pinned
+  // against the system assembler (the .s oracle, intel syntax)
   // push rbp (the grid pad); push rdi,rsi,rdx,rcx,r8,r9
   a.emit8(85);
   a.emit8(87);
@@ -77,18 +90,29 @@ pub fn dlinit_head_amd64(mut a: Asm, mut syms: Vec[NativeSym]) {
   a.emit32le(27);
   a.emit8(15);
   a.emit8(5);
-  // test rax,rax; jne absent(+2); jmp cellstore(+0x37)
+  // test rax,rax; jne absent; jmp cellstore — BOTH branches
+  // ride the LABEL-RESOLVED rel32 forms (0F 85 / E9 + labels):
+  // the old hand-pinned rel8s (+2 / +0x37) were two more traps
+  // of the same class — the probe-absent path (mincore's
+  // -ENOMEM, the ctor's own first run) landed 2 bytes into the
+  // widened jmp, and the probe-present path (the load-time
+  // road's every entry, the exec's window reservation answering
+  // present) landed 8 bytes short of the cellstore, both
+  // mid-instruction into garbage; the mmap-success path reaches
+  // the cellstore by fall-through alone
   a.emit8(72);
   a.emit8(133);
   a.emit8(192);
-  a.emit8(117);
-  a.emit8(2);
-  a.emit8(235);
-  a.emit8(55);
+  a.emit8(15);
+  a.emit8(133);
+  a.rel32("dl_absent_amd64", 0);
+  a.emit8(233);
+  a.rel32("dylib_cell_store", 0);
   // absent: mov rdi,0x600000 (THE X0 RESET — mincore's -errno
   // never rides the mmap hint); movabs rsi,0x104000000; mov
   // edx,3; mov r10d,0x32; mov r8d,-1; xor r9d,r9d; mov eax,9
   // (mmap); syscall
+  a.label("dl_absent_amd64");
   a.emit8(72);
   a.emit8(199);
   a.emit8(199);
@@ -118,20 +142,25 @@ pub fn dlinit_head_amd64(mut a: Asm, mut syms: Vec[NativeSym]) {
   a.emit32le(9);
   a.emit8(15);
   a.emit8(5);
-  // test rax,rax; je winfail; shr rax,63; jne winfail (the
-  // displacements ride the uniform-form park/restore: both
-  // sides grew, the targets one byte further than the branches)
+  // test rax,rax; je winfail; shr rax,63; jne winfail — the
+  // winfail branches ride the LABEL-RESOLVED rel32 jcc forms
+  // (0F 84 / 0F 85): the tail (and with it the label) sits past
+  // the statics/walker fills the initializer runs before it
+  // returns, a distance the old hand-pinned rel8s could never
+  // span
   a.emit8(72);
   a.emit8(133);
   a.emit8(192);
-  a.emit8(116);
-  a.emit8(82);
+  a.emit8(15);
+  a.emit8(132);
+  a.rel32("dl_winfail_amd64", 0);
   a.emit8(72);
   a.emit8(193);
   a.emit8(232);
   a.emit8(63);
-  a.emit8(117);
-  a.emit8(76);
+  a.emit8(15);
+  a.emit8(133);
+  a.rel32("dl_winfail_amd64", 0);
   // cellstore: lea rax,[rip+0] (the writer's patch seat)
   a.label("dylib_cell_store");
   a.emit8(72);
@@ -143,6 +172,16 @@ pub fn dlinit_head_amd64(mut a: Asm, mut syms: Vec[NativeSym]) {
   a.emit8(199);
   a.emit8(0);
   a.emit32le(6291456);
+  // the writer's patch anchor rides the syms channel (the
+  // lea's disp32 seat — the arm64 twin's own law)
+  syms.push(NativeSym { off: a.label_offset("dylib_cell_store").get(), name: "dylib_cell_store" });
+}
+// the initializer's TAIL: the parks restore (the mirror of the
+// head's pushes), the return to the loader or the thunk's cold
+// lane, and the winfail tail. lib.rho seats the statics and
+// walker fills BETWEEN the halves (the arm64 head's own law,
+// the amd64 twin — the fills run inside the initializer)
+pub fn dlinit_tail_amd64(mut a: Asm) {
   // movq xmm7..0 back (reverse — F3 0F 7E (0x44+8k) 24 disp8),
   // add rsp,0x40, pop r9..rdi+rbp, ret
   {
@@ -179,7 +218,4 @@ pub fn dlinit_head_amd64(mut a: Asm, mut syms: Vec[NativeSym]) {
   a.emit32le(60);
   a.emit8(15);
   a.emit8(5);
-  // the writer's patch anchor rides the syms channel (the
-  // lea's disp32 seat — the arm64 twin's own law)
-  syms.push(NativeSym { off: a.label_offset("dylib_cell_store").get(), name: "dylib_cell_store" });
 }

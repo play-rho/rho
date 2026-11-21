@@ -198,13 +198,33 @@ hold.
       no sanitizer at all). The thunk now parks the complete
       AAPCS64 callee-saved set (x19-x28, x30 beside xzr,
       d8-d15; rows 44 -> 116 bytes) on BOTH arm64 dylib roads
-      (mac + the ELF .so lane) — the full record, the bisect
-      ladder, and the open amd64-twin question live in
+      (mac + the ELF .so lane) — the full record and the bisect
+      ladder live in
       [`../design/interoperability.md`](../design/interoperability.md)'s
       D2f cut 3. Witnesses: both smokes whole (the mac 9-leg
       dylib smoke + the docker dlnx smoke, both ELF roads),
       battery_macho_dylib 10/10, the register harness clean,
-      the seed canary byte-identical, fmt fixpoint.
+      the seed canary byte-identical, fmt fixpoint. THE AMD64
+      TWIN, CLOSED at the G6 release cut: its register harness
+      (the dlnx smoke's own leg — the C consumer pinning the
+      SysV integer callee-saved file around an allocator
+      ride) answered NO and exposed THREE latent defects on
+      the amd64 .so road — the writer's cell patches stamped
+      the head's disp32 AT the lea opcode and missed the coff
+      base (the load-time road green by accident), the dlinit
+      returned before the statics/walker fills (the window's
+      table zero, the first RC-drop at call *0), and the pure
+      tail-jump thunk burned the callee-saved file (rbx came
+      back a window pointer). All three healed in the same
+      row: the patch seats lawed (the head marker seats the
+      insn base, the P markers the field), the dlinit split
+      head/tail with the fills running INSIDE the initializer
+      (the arm64 head's own law), and the thunk parks the
+      integer file around a call through (rows 23 -> 46
+      bytes). Witnesses: the harness clean (regs ok), the full
+      dlnx smoke green on both ELF roads with the new leg,
+      battery_elf_dyn 18/18 (the re-seated pins),
+      battery_native 36/36 (the exec byte law), fmt fixpoint.
 
 ## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
 

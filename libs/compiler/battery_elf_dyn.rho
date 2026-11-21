@@ -617,10 +617,35 @@ test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_IN
     let symox = va_off(ax, symtabx);
     let valx = u64at(ax, (symox + 24 + 8) as usize);
     let atx = va_off(ax, valx) as usize;
-    // THE AMD64 BAND at the C symbol: lea rax,[rip+disp32] (48
-    // 8D 05) then cmp qword ptr [rax],0 (48 83 38 00)
-    assert(ax[atx] == 72 && ax[atx + 1] == 141 && ax[atx + 2] == 5);
-    assert(ax[atx + 7] == 72 && ax[atx + 8] == 131 && ax[atx + 9] == 56 && ax[atx + 10] == 0);
+    // THE AMD64 BAND at the C symbol (RE-SEATED on the
+    // callee-saved park — the amd64 twin's register harness
+    // caught the bodies burning rbx/rbp/r12-r15, the arm64
+    // heal's own law landed here): the park opens push rbp; push
+    // rbx (55 53) with the REX rows riding to push r15 (41 57)
+    // at +8, the 16-grid pad push rax (50) at +10, the cell lea
+    // (48 8D 05) at +11, the cmp (48 83 38 00) at +18, the
+    // CALLED body (E8 — the old pure tail-jmp burned the file)
+    // at +29, the mirror unpark's pop r15 (41 5F) at +35, and
+    // the ret (C3) at +45 — the 46-byte row
+    assert(ax[atx] == 85 && ax[atx + 1] == 83);
+    assert(ax[atx + 8] == 65 && ax[atx + 9] == 87);
+    assert(ax[atx + 10] == 80);
+    assert(ax[atx + 11] == 72 && ax[atx + 12] == 141 && ax[atx + 13] == 5);
+    assert(ax[atx + 18] == 72 && ax[atx + 19] == 131 && ax[atx + 20] == 56 && ax[atx + 21] == 0);
+    assert(ax[atx + 29] == 232);
+    assert(ax[atx + 35] == 65 && ax[atx + 36] == 95);
+    assert(ax[atx + 45] == 195);
+    // THE HEAD'S CELLSTORE PATCH LAW (the same harness's first
+    // catch, pinned): the initializer's cell-store lea at the
+    // dlinit head's own +164 (the six-byte movq stores, the
+    // three label-resolved rel32 branch pairs, and the probe's
+    // rel32 jmp all measured off the artifact) rides 48 8D 05
+    // with a LIVE disp32 — the pre-heal writer stamped the disp
+    // AT the opcode (an illegal instruction at the cellstore)
+    // and missed the coff base in both disps
+    let headx: usize = (64 + 56 * 3 + 164) as usize;
+    assert(ax[headx] == 72 && ax[headx + 1] == 141 && ax[headx + 2] == 5);
+    assert(u32at(ax, headx + 3) != 0);
     // THE ISA RELATIVE LAW: the INIT-ARRAY reloc rides 8 on
     // x86_64 (1027 is the aarch64 number — the loader refuses the
     // other ISA's by name)

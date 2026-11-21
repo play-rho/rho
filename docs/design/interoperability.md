@@ -495,15 +495,63 @@ language parity and the native targets named by its acceptance:
   carried its own lesson twice: the cbz's cold-lane distance
   and the unpark's mirror order (x30's pair pops BEFORE
   x27's — the park pushed it after) each healed the moment
-  the disassembler answered. THE OPEN TWIN: the amd64 .so
-  road's thunk is a pure tail-jump (r15's band rides the
-  kernel bodies' own prologues — the amd64 isel's
-  callee-saved discipline is the standing question, its
-  verification rides the docker legs). Witnesses: the
-  register harness clean across the file, the ASan callback
-  lane sorted on the rebuilt artifact, the full smoke green
-  through leg 9, the seed canary byte-identical (the wasm
-  road never reads the band), fmt fixpoint.
+  the disassembler answered. THE OPEN TWIN, CLOSED (the G6
+  release cut's own row — the same no-sanitizer register
+  harness, the amd64 .so seat): the answer was NO, and the
+  question's verification exposed THREE latent defects on the
+  amd64 .so road, every one healed in the same row. THE
+  HARNESS (the dlnx smoke's register-harness leg:
+  `tests/ir/native153.rho` + `native153_consumer.c`): a C
+  consumer compiled by alpine's own gcc pins the SysV
+  callee-saved INTEGER file (rbp, rbx, r12-r15 — every xmm is
+  volatile on SysV; the Win64 xmm6-15 law is not this
+  platform's) in ONE self-contained asm block around a call
+  into the rho-built .so, the export's allocator work the
+  same carrier the arm64 twin proved, the warm-up call
+  outside the window running the lazy-init lane (compile law:
+  -mno-red-zone — the block calls inside asm). THE FIRST
+  DEFECT, at dlopen itself: the writer's amd64 CELL PATCHES
+  wrote the head's disp32 AT the lea's first byte (an illegal
+  instruction at the cellstore) and computed both patches'
+  displacements without the coff base — the load-time road
+  had worked BY ACCIDENT (the mis-pointed cell read the
+  dynamic table's nonzero bytes, every thunk skipped the init
+  lane). THE SECOND: the dlinit head returned at its own
+  cell-store, so the statics and walker fills sat DEAD past
+  the ret — the window's walker table stayed zero and the
+  first RC-drop dispatch died at call *0. THE THIRD, the
+  question's own answer: the thunk was a pure tail-jump and
+  the kernel bodies burn rbx/rbp/r12-r15 as scratch (the exec
+  roads' base law — rho owns the process whole THERE) — the
+  harness measured rbx come back a window pointer and r12 a
+  kernel-live 0x80. THE HEALS: the patches seat the disp32
+  fields with the coff-based displacements (the seats' own
+  law: the head marker seats the insn base, the thunk P
+  markers seat the field itself); the dlinit splits into
+  head/tail with the FILLS RUNNING INSIDE the initializer
+  (the arm64 head's own law, the amd64 twin) and every branch
+  in the prologue rides the LABEL-RESOLVED rel32 forms — the
+  two winfail branches AND the probe's pair (the old
+  hand-pinned rel8s were two more traps of the widening
+  class: the absent path landed 2 bytes into the widened jmp,
+  the present path 8 bytes short of the cellstore — the
+  dlopen road's ctor never noticed because its own absent
+  path reached the cellstore by fall-through); the cold lane
+  (a zeroed cell, the thunk's mid-call self-init through the
+  present probe) is flight-proven by its own repro; the thunk
+  parks the integer file around a CALL through to the body
+  (the 16-grid pad push, the mirror unpark, ret to the C
+  caller's own address — the row grows 23 -> 46 bytes). The
+  fixed-window mmap, the probe, and the exec roads are
+  untouched (battery_native 36/36 — the exec byte law holds).
+  Witnesses: the register harness clean across the file
+  (regs ok, the burn sums exact), the FULL dlnx smoke green
+  on both ELF roads (the loader lanes, the load-time binding,
+  the variadic tail, the callback seat, libz, and the new
+  leg), battery_elf_dyn 18/18 (the re-seated thunk-band and
+  cellstore-patch pins), battery_macho_dylib 10/10, the seed
+  canary byte-identical (the wasm road never reads the band),
+  fmt fixpoint.
 
 No slice claims the whole C lane until all six hold. D2 is
 release-blocking under `docs/evolution.md`; an unfinished slice delays or

@@ -1760,6 +1760,20 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
   {
     let cell_vm: i64 = rw_off;
     if machine == EM_X86_64 {
+      // THE PATCH SEATS' OWN LAW (the amd64 twin's register
+      // harness caught the twin defect this comment replaces):
+      // the head's cell-store marker seats the LEA'S FIRST BYTE
+      // (its disp32 field at +3), while the thunk P markers seat
+      // the disp32 FIELD ITSELF (t0+3) — and the disp is
+      // rip-relative against the IMAGE vm, so the coff base
+      // rides the next-instruction term: disp = cell_vm -
+      // (coff + insn_rel + 7). Before the heal the head patch
+      // wrote AT the opcode (an illegal instruction at the
+      // cellstore — the dlopen road died in the init band) and
+      // BOTH disps missed the coff base (the load-time road
+      // worked by accident: the mis-pointed cell read the
+      // dynamic table's nonzero bytes and every thunk skipped
+      // the init lane)
       let mut psi: i64 = 0;
       while psi < 1 + patch_offs.len() as i64 {
         let is_store = psi == 0;
@@ -1768,10 +1782,24 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
         } else {
           patch_offs.get((psi - 1) as usize).get()
         };
-        let at2: usize = (coff + off2) as usize;
-        // lea rax,[rip+disp32]: disp = cell_vm - (insn_vm + 7)
-        // (the 7-byte lea's own end — the next-instruction base)
-        let disp2: i64 = cell_vm - (off2 + 7);
+        // the disp32 seat: the head's marker seats the insn
+        // base (+3 reaches the field), the P markers ARE the
+        // field
+        let seat2: i64 = if is_store {
+          off2 + 3
+        } else {
+          off2
+        };
+        // the lea's next-instruction vm (the P marker unwinds
+        // its own +3 to the insn base)
+        let next_vm2: i64 = if is_store {
+          coff + off2 + 7
+        } else {
+          coff + off2 + 4
+        };
+        let at2: usize = (coff + seat2) as usize;
+        // lea rax,[rip+disp32]: disp = cell_vm - the next insn's vm
+        let disp2: i64 = cell_vm - next_vm2;
         out.set(at2, (disp2 & 255) as u8);
         out.set(at2 + 1, (disp2 >> 8 & 255) as u8);
         out.set(at2 + 2, (disp2 >> 16 & 255) as u8);

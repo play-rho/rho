@@ -258,7 +258,42 @@ fi
                   sh -c '/smoke/n150.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
             [ "$zrc" = 0 ] || fail "n150 exec ($road): the zlib roundtrip failed, rc='$zrc'"
         done
-        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac host leg — D2d mac row green); D2d cut 3 — the callback seat (qsort into the rho comparator, both ELF roads, rc=0); D2f cut 1 — the real-library row (alpine's own libz, the GNU-hash dep reader, the compress2/uncompress roundtrip rc=0 on both ELF roads)"
+        # D2f cut 3's OPEN TWIN — THE AMD64 CALLEE-SAVED
+        # DISCIPLINE, closed by the same no-sanitizer measurement
+        # the arm64 defect fell to: a C consumer (compiled by the
+        # container's own gcc) pins the SysV callee-saved file
+        # (rbp, rbx, r12-r15 + the xmm8/xmm13 lanes) in ONE
+        # self-contained asm block around a call into the
+        # rho-built .so — the export's allocator work is the
+        # carrier the arm64 twin proved (Vec.default alone was
+        # sufficient there) — then reads the file back; any drift
+        # fails by register name. The warm-up call outside the
+        # window runs the lazy-init lane, so the pinned call
+        # rides the steady-state kernel. THE COMPILE LAW:
+        # -mno-red-zone — the block CALLS inside asm, and a
+        # red-zone-keeping compiler parks live state below rsp
+        # where the call's own frame lands (the first flight
+        # died at rc=132 exactly there); with the zone off
+        # nothing lives below rsp and the call is the ABI's own
+        cp tests/ir/native153.rho "$TMP/n153.rho"
+        cp tests/ir/native153_consumer.c "$TMP/n153_consumer.c"
+        cap 120 ./build/rho-self build "$TMP/n153.rho" \
+            --target=native-linux-dylib-amd64 \
+            --export=rho_burn >"$TMP/n153.log" 2>&1 \
+            || fail "rho-self amd64 register-harness .so build: $(tail -1 "$TMP/n153.log")"
+        [ -s "$TMP/n153.so" ] || fail "no register-harness .so artifact"
+        gout=$(cap 200 docker run --rm --platform linux/amd64 \
+               -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+               sh -c 'sed -i "s|dl-cdn.alpinelinux.org|mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories \
+                    && apk add --no-cache build-base >/dev/null 2>&1 \
+                    && cc -O2 -mno-red-zone -Wall -Werror -o /tmp/n153c /smoke/n153_consumer.c \
+                    && cp /smoke/n153.so /tmp/libn153.so \
+                    && { /tmp/n153c /tmp/libn153.so; echo "rc=$?"; }')
+        printf '%s\n' "$gout" | grep -q '^regs ok$' \
+            || fail "the amd64 register harness: ($gout)"
+        printf '%s\n' "$gout" | grep -q '^rc=0$' \
+            || fail "the amd64 register harness rc: ($gout)"
+        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac host leg — D2d mac row green); D2d cut 3 — the callback seat (qsort into the rho comparator, both ELF roads, rc=0); D2f cut 1 — the real-library row (alpine's own libz, the GNU-hash dep reader, the compress2/uncompress roundtrip rc=0 on both ELF roads); D2f cut 3's open twin CLOSED — the amd64 callee-saved register harness (the .so road's SysV file pinned around the allocator-carrying export, drift-free)"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

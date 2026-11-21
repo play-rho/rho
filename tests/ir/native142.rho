@@ -2,8 +2,9 @@
 // rho fns exported as C symbols on the arm64-linux road — the
 // module head is the initializer (DT_INIT; THE LINUX DYLIB WINDOW
 // LAW stands the exec road's own fixed window at 0x600000), every
-// export's C symbol a THUNK (park x27/x30, reload the window base
-// from the RW cell, bl, restore), the writer elf_so_w (ET_DYN,
+// export's C symbol a THUNK (the complete AAPCS64 callee-saved
+// park — D2f cut 3's heal — then the window-base reload from the
+// RW cell, bl, the mirror unpark), the writer elf_so_w (ET_DYN,
 // the canonical export hash, DT_SONAME). The consumer side rides
 // native143 (the dlopen seat against THIS artifact).
 // expect: the native FFI lane

@@ -137,11 +137,16 @@ the landed slices — lives in the phase file; this is the map onto them.
       the stamp law — writer + both readers, the consumer audit
       closed by measurement, the offset-law rows).
       → the Phase W file
-- [ ] **W.ffi-native (0.4.0, RELEASE-BLOCKING)** — the native C-ABI
+- [x] **W.ffi-native (0.4.0, RELEASE-BLOCKING)** — the native C-ABI
       lane riding W.register's `#[repr(C)]`: imports AND exports,
       static/dynamic linking, dlopen seats, callbacks, `extern "C"`,
       varargs, ownership/runtime rules, binding generation, and the
       capability interlock; the wasm road's W.R10 is not this.
+      CLOSED WHOLE 2026-11-21 with D2 (session 181: the lane's
+      registered surface whole through the sanitizer row; the
+      amd64 twin's register harness — the G6 release cut's own
+      leg — closed the standing callee-saved question with three
+      latent defects healed in the same row).
       → the Phase W file + [`docs/design/interoperability.md`](docs/design/interoperability.md)
 - [ ] **W.ulc (0.4.x)** — user-level concurrency, profile-first
       (threads' own §4 treatment: stack-switch seats, scheduler shape,

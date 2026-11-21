@@ -52,6 +52,78 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 182 (2026-11-21): THE AMD64 TWIN — the open question's verification heals three latent defects on the .so road; G6's cut begins
+
+G6's tail-zero audit left one standing question from session
+181: whether the amd64 isel's kernel bodies keep the SysV
+callee-saved discipline (the .so thunk a pure tail-jump, the
+bodies free to burn rbx/rbp/r12-r15 under the exec roads'
+base law). THE ROW: the dlnx smoke's register-harness leg —
+`tests/ir/native153.rho` (an allocator-carrying export, the
+arm64 twin's own carrier) + `native153_consumer.c` (alpine's
+own gcc compiles a consumer that pins the SysV integer
+callee-saved file — rbp, rbx, r12-r15; every xmm is VOLATILE
+on SysV, the Win64 xmm6-15 law is not this platform's — in
+ONE self-contained asm block around the call; compile law:
+-mno-red-zone, the block calls inside asm) — run under docker
+amd64 against the built .so.
+
+THE ANSWER WAS NO, and the verification's first flight peeled
+THREE latent defects, one per flight, every one real on the
+first touch: (1) dlopen itself SIGILL'd — the writer's amd64
+CELL PATCHES stamped the head's disp32 AT the lea's first
+byte (destroying the opcode) and computed both patches'
+displacements without the coff base — the load-time road had
+flown green BY ACCIDENT (the mis-pointed cell read the
+dynamic table's nonzero bytes and every thunk skipped the
+init lane; the bisect pair: old-exec+new-so red, new-exec+
+old-so green). (2) with the patches healed, the warm call
+died at call *0 — the dlinit head RETURNED at its own
+cell-store, so the statics and walker fills sat DEAD past
+the ret and the window's walker table stayed zero (the
+RC-drop's dispatch read window[id*8] == 0; the arm64/mac
+head never had the hole — its epilogue sits AFTER the fills,
+lib.rho's own law, now the amd64 twin: the head/tail split,
+the fills running INSIDE the initializer). (3) with the
+fills running, the harness came back red on the file itself:
+rbx returned a window pointer, r12 a kernel-live 0x80 — the
+old pure tail-jump thunk; the heal parks the integer file
+around a CALL through to the body (the 16-grid pad push, the
+mirror unpark — the first draft's final pop was a PUSH, the
+stack unwound to garbage, caught at the disassembler in
+minutes), the row 23 -> 46 bytes. THE METHOD'S OWN LESSON,
+twice more: the prologue's hand-pinned rel8 branches were
+traps of the same widening class — the probe-absent path
+landed 2 bytes into the widened winfail jmp (the CTOR's own
+first run!), the probe-present path 8 bytes short of the
+cellstore (the load-time road's every entry — the n144x exec
+spun at 99% under rosetta, the stuck container the tell) —
+every branch in the prologue now rides the LABEL-RESOLVED
+rel32 forms, and the cold lane (a zeroed cell, the thunk's
+mid-call self-init through the present probe) has its own
+repro (flight-proven green). The consumer harness itself
+learned two laws: -mno-red-zone (the first flight died at
+rc=132 — a red-zone-keeping compiler parks live state below
+rsp where the call's frame lands), and the integer-file-only
+scope (the xmm lanes of the first draft were a false-red
+class — SysV makes them volatile).
+
+Witnesses: the register harness clean (regs ok, the burn
+sums exact, warm-up 46 + pinned 261), the cold-lane repro
+green, the FULL dlnx smoke green on both ELF roads with the
+new leg (the loader lanes, the load-time binding through the
+healed thunks, the static merge, the variadic tail, the
+callback seat, libz), battery_elf_dyn 18/18 (the thunk-band
+and cellstore-patch pins re-seated on the healed bytes),
+battery_native 36/36 (the exec roads byte-identical — the
+dlinit==0 emission untouched by construction),
+battery_macho_dylib 10/10, fmt fixpoint on every touched
+file. W.ffi-native's TODO row flipped closed with D2's
+record (session 181's own landing, the index row overdue);
+the open twin's full record lives in interop.md's D2f cut 3.
+Next: G6 whole — the version flip, the final gate, the ring
+child flight, dist, the tag.
+
 ### Session 181 (2026-11-21): THE SANITIZER ROW — the design doc's item 6 lands, and its first flight heals a real ABI defect; D2 CLOSED WHOLE
 
 The day opened as G6 prep: the docs tail committed (the 0.4.0

@@ -1,0 +1,33 @@
+// native153.rho — THE AMD64 CALLEE-SAVED TWIN's E2E witness
+// (D2f cut 3's open question, closed by measurement): the .so
+// road's amd64 thunk is a pure tail-jump, so whether the kernel
+// bodies keep the SysV callee-saved file (rbp, rbx, r12-r15, the
+// xmm6-15 lanes) is a property of the bodies themselves. The
+// exported rho_burn is the arm64 twin's carrier — the allocator
+// path (a Vec grown and summed through the bump cell and the
+// class table) — and the consumer (native153_consumer.c) pins
+// the whole callee-saved file in one self-contained asm block
+// around the call, reading it back after: any drift fails by
+// register name, no sanitizer involved. Built on the
+// native-linux-dylib-amd64 road by the dlnx smoke's leg; the
+// wasm road refuses the table.
+// expect: the native FFI lane
+use std.collections.Vec;
+fn rho_burn(n: i64) -> i64 {
+  let mut probe: Vec[i64] = Vec.default();
+  let mut i: i64 = 0;
+  while i < n {
+    probe.push(i * 7 + 1);
+    i = i + 1;
+  }
+  let mut s: i64 = 0;
+  let mut j: usize = 0;
+  while j < probe.len() {
+    s = s + probe.get(j).get();
+    j = j + 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  return 0;
+}

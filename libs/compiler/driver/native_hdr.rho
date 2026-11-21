@@ -737,11 +737,28 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
   // THE ALIGN LAW's twin: the band's base on the 4-byte grid
   let base: i64 = (len(code0) as i64 + 3) / 4 * 4;
   let nrows2: i64 = trow.len() as i64 + crow.len() as i64;
+  // THE CALLEE-SAVED PARK (the amd64 twin's register harness,
+  // its third catch — the arm64 heal's own law): the kernel
+  // bodies treat rbx/rbp/r12-r15 as scratch (the exec roads'
+  // callee-saved base law — rho owns the process whole THERE),
+  // so a foreign C host keeping SysV callee-saved state across
+  // a call was silently corrupted (measured: rbx came back a
+  // window pointer, r12 a kernel-live 0x80). The thunk now
+  // PARKS the integer callee-saved file around a CALL through
+  // to the body (the old pure tail-jmp burned it): push
+  // rbp,rbx,r12,r13,r14,r15 (10 bytes — the r12-r15 rows ride
+  // their REX forms), push rax as the 16-grid pad (the body is
+  // CALLED, so it must see the ABI's own entry alignment), the
+  // lazy-init lane, call fn, pop rcx (the pad — rcx is volatile
+  // and dead), the mirror unpark, ret to the C caller's own
+  // return address. No xmm park: SysV makes every xmm register
+  // volatile (the Win64 ABI's xmm6-15 law is not this
+  // platform's) — the row is 46 bytes
   let mut band: Vec[u8] = Vec.default();
   {
     let mut bi: usize = 0;
     while bi < nrows2 as usize {
-      let t0: i64 = base + 23 * (bi as i64);
+      let t0: i64 = base + 46 * (bi as i64);
       let row_sym: i64 = if bi < trow.len() {
         trow.get(bi).get()
       } else {
@@ -749,12 +766,26 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
       };
       let fn_off: i64 = syms2.get(row_sym as usize).get().off as i64;
       // call init (module offset 0 — the dlinit head): rel32 from
-      // the call's NEXT instruction
-      let disp0: i64 = 0 - (t0 + 18);
-      // jmp fn: rel32 from the jmp's NEXT instruction
-      let dispf: i64 = fn_off - (t0 + 23);
+      // the call's NEXT instruction (the call seats at t0+24)
+      let disp0: i64 = 0 - (t0 + 29);
+      // call fn: rel32 from the call's NEXT instruction (the
+      // call seats at t0+29)
+      let dispf: i64 = fn_off - (t0 + 34);
+      // push rbp (55); push rbx (53); push r12..r15 (41 54/55/56/57)
+      band.push(85);
+      band.push(83);
+      band.push(65);
+      band.push(84);
+      band.push(65);
+      band.push(85);
+      band.push(65);
+      band.push(86);
+      band.push(65);
+      band.push(87);
+      // push rax (50) — the 16-grid pad (rax is scratch here)
+      band.push(80);
       // lea rax, [rip+0] (48 8D 05 disp32 — the writer's patch
-      // seat at t0+3)
+      // seat at t0+14)
       band.push(72);
       band.push(141);
       band.push(5);
@@ -776,12 +807,28 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
       band.push((disp0 >> 8 & 255) as u8);
       band.push((disp0 >> 16 & 255) as u8);
       band.push((disp0 >> 24 & 255) as u8);
-      // jmp fn (E9 rel32)
-      band.push(233);
+      // fast: call fn (E8 rel32 — the body is CALLED, its ret
+      // lands here, the parks still on the grid)
+      band.push(232);
       band.push((dispf & 255) as u8);
       band.push((dispf >> 8 & 255) as u8);
       band.push((dispf >> 16 & 255) as u8);
       band.push((dispf >> 24 & 255) as u8);
+      // pop rcx (59) — drop the pad into a volatile register
+      band.push(89);
+      // the mirror unpark: pop r15..r12, pop rbx, pop rbp
+      band.push(65);
+      band.push(95);
+      band.push(65);
+      band.push(94);
+      band.push(65);
+      band.push(93);
+      band.push(65);
+      band.push(92);
+      band.push(91);
+      band.push(93);
+      // ret (C3) — the C caller's return address
+      band.push(195);
       bi = bi + 1;
     }
   };
@@ -810,7 +857,7 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
         crow.get(mi - trow.len()).get()
       };
       let fn_off_m: i64 = syms2.get(row_sym_m as usize).get().off as i64;
-      match mint_repoint_amd64(mut code1, fn_off_m, base + 23 * (mi as i64)) {
+      match mint_repoint_amd64(mut code1, fn_off_m, base + 46 * (mi as i64)) {
         Result.Err(em) => {
           return Result.Err(em);
         },
@@ -820,11 +867,12 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
     }
   };
   // the exported rows RE-POINT at their thunks (the TRUE entry);
-  // entry + p marker rows per export (the lea's disp32 at +3)
+  // entry + p marker rows per export (the lea's disp32 at +14 —
+  // the callee-saved park's pushes sit before it)
   {
     let mut bi3: usize = 0;
     while bi3 < nrows2 as usize {
-      let t0b: i64 = base + 23 * (bi3 as i64);
+      let t0b: i64 = base + 46 * (bi3 as i64);
       if bi3 < trow.len() {
         syms2.get(trow.get(bi3).get() as usize).get().off = t0b as i32;
       }
@@ -834,7 +882,7 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
         callbacks.get(bi3 - trow.len()).get()
       };
       syms2.push(NativeSym { off: t0b as i32, name: "dylib_thunk_" + nm3b });
-      syms2.push(NativeSym { off: (t0b + 3) as i32, name: "dylib_thunk_p_" + nm3b });
+      syms2.push(NativeSym { off: (t0b + 14) as i32, name: "dylib_thunk_p_" + nm3b });
       bi3 = bi3 + 1;
     }
   };
