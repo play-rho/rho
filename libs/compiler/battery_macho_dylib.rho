@@ -925,3 +925,73 @@ test "macho: D2c cut 4 — externs inside the dylib (one dyld-info, the shared p
     assert(wldr == (4181721979 | 1024));
   }
 }
+test "macho: D2f cut 2 — the function-starts seat rides INSIDE __LINKEDIT (LD's own law)" {
+  // the Rust-consumer row's find: dyld accepted a dylib whose
+  // LC_FUNCTION_STARTS blob sat OUTSIDE the __LINKEDIT segment
+  // (the module's le_off, before the data page moved the segment
+  // start), and LD REFUSED the link ("LINKEDIT overlap of start
+  // of LINKEDIT and function starts"). The seat now rides at
+  // symoff - 8 on every road — this row pins the containment
+  // law against the writer's own bytes
+  let mut syms: Vec[NativeSym] = Vec.default();
+  syms.push(NativeSym { off: 0, name: "zz117.rho_add" });
+  syms.push(NativeSym { off: 8, name: "zz117.rho_scale" });
+  syms.push(NativeSym { off: 16, name: "zz117.main" });
+  syms.push(NativeSym { off: 0, name: "dylib_cell_store" });
+  syms.push(NativeSym { off: 8, name: "dylib_thunk_rho_add" });
+  syms.push(NativeSym { off: 32, name: "dylib_thunk_p_rho_add" });
+  syms.push(NativeSym { off: 40, name: "dylib_thunk_q_rho_add" });
+  syms.push(NativeSym { off: 16, name: "dylib_thunk_rho_scale" });
+  syms.push(NativeSym { off: 48, name: "dylib_thunk_p_rho_scale" });
+  syms.push(NativeSym { off: 56, name: "dylib_thunk_q_rho_scale" });
+  let mut exps: Vec[string] = Vec.default();
+  exps.push("rho_add");
+  exps.push("rho_scale");
+  let img = match macho_dylib_w(demo_pad64(), syms, empty_dwarf(), Vec.default(), true, "libzz117b.dylib", exps, StaticBands.default()) {
+    Result.Err(e) => {
+      printf("dylib_w: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(b) => {
+      b
+    },
+  };
+  let ncmds = img[16] as usize | img[17] as usize << 8;
+  let mut off: usize = 32;
+  let mut le_fileoff: i64 = -1;
+  let mut le_filesz: i64 = -1;
+  let mut fun_off: i64 = -1;
+  let mut symoff: i64 = -1;
+  let mut ci: usize = 0;
+  while ci < ncmds {
+    let cmd = img[off] as i64 | img[off + 1] as i64 << 8;
+    let sz = img[off + 4] as i64 | img[off + 5] as i64 << 8;
+    if cmd == 25 {
+      // LC_SEGMENT_64: segname at +8, fileoff at +40, filesize +48
+      if img[off + 8] == 95 && img[off + 9] == 95 && img[off + 10] == 76 && img[off + 11] == 73 {
+        le_fileoff = img[off + 40] as i64 | img[off + 41] as i64 << 8 | img[off + 42] as i64 << 16 | img[off + 43] as i64 << 24 | img[off + 44] as i64 << 32;
+        le_filesz = img[off + 48] as i64 | img[off + 49] as i64 << 8 | img[off + 50] as i64 << 16 | img[off + 51] as i64 << 24;
+      }
+    }
+    if cmd == 38 {
+      fun_off = img[off + 8] as i64 | img[off + 9] as i64 << 8 | img[off + 10] as i64 << 16 | img[off + 11] as i64 << 24;
+    }
+    if cmd == 2 {
+      symoff = img[off + 8] as i64 | img[off + 9] as i64 << 8 | img[off + 10] as i64 << 16 | img[off + 11] as i64 << 24;
+    }
+    off = off + sz as usize;
+    ci = ci + 1;
+  }
+  if le_fileoff < 0 || fun_off < 0 || symoff < 0 {
+    printf("LCs missing: le={} fun={} sym={}\n", le_fileoff, fun_off, symoff);
+    assert(false);
+    return;
+  }
+  // THE CONTAINMENT LAW (LD's own): the blob inside the segment
+  assert(fun_off >= le_fileoff);
+  assert(fun_off + 8 <= le_fileoff + le_filesz);
+  // THE SEAT LAW: directly before the symtab (the exec roads'
+  // bytes unchanged — their symoff IS le_off + 8)
+  assert(fun_off == symoff - 8);
+}

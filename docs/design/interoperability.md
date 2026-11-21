@@ -337,6 +337,22 @@ language parity and the native targets named by its acceptance:
   battery's synthetic GNU-hash fixture rows (the hit, the
   named miss refusal, the SONAME, the consumer image's
   DT_NEEDED string).
+  CUT 2 LANDED (2026-11-21, session 179's second wind): THE
+  RUST CONSUMER — the same rho-compiled dylib the C consumer
+  dlopens, linked through Rust's ORDINARY C interoperability
+  path (the `#[link]` extern "C" block + rustc's -L/-l,
+  LINK-TIME binding against the export trie). THE ROW'S FIND:
+  LD is stricter than dyld — the artifact's LC_FUNCTION_STARTS
+  blob sat OUTSIDE the __LINKEDIT segment (the module's le_off,
+  before the dylib road's data page moved the segment start)
+  and dyld's dlopen accepted what LD refused ("LINKEDIT
+  overlap of start of LINKEDIT and function starts"); the seat
+  now rides at symoff - 8 on every road (the exec roads' bytes
+  unchanged — their symoff IS le_off + 8; battery_macho's 31
+  byte-pin rows green through the move, the containment law
+  pinned in battery_macho_dylib). Witnesses: the dylib smoke's
+  leg 4b (rustc compiles the consumer against the artifact,
+  "rust consumer ok" rc=0), the containment row.
 
 No slice claims the whole C lane until all six hold. D2 is
 release-blocking under `docs/evolution.md`; an unfinished slice delays or

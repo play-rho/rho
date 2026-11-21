@@ -68,6 +68,27 @@ TMP=$1
     printf '%s\n' "$cout7" | grep -q '^dylib ok$' \
         || fail "mac117 consumer stdout: ($cout7)"
     say "leg 4 ok: the rho-compiled dylib dlopens and answers (add/scale through the export trie)"
+    # D2f cut 2: THE RUST CONSUMER — the same dylib through Rust's
+    # ordinary C interop (#[link] extern "C" + rustc -L/-l, LINK-
+    # TIME binding against the export trie — LD's own acceptance,
+    # stricter than dyld's: the function-starts blob must sit
+    # INSIDE the __LINKEDIT segment, the row's own find). Skipped
+    # with a named say when rustc is absent (the row's consumer is
+    # one-of-Rust-or-Go; Rust is the seated one)
+    if command -v rustc >/dev/null 2>&1; then
+        cp "$TMP/mac117.dylib" "$TMP/libmac117.dylib"
+        cap 60 rustc --edition 2021 -L "$TMP" -l dylib=mac117 \
+            -o "$TMP/rust117_consumer" tests/ir/native117_consumer.rs \
+            || fail "the rust consumer compile"
+        rout=$(cap 20 env DYLD_LIBRARY_PATH="$TMP" "$TMP/rust117_consumer" 2>/dev/null)
+        rrc=$(cap 20 env DYLD_LIBRARY_PATH="$TMP" "$TMP/rust117_consumer" >/dev/null 2>&1; echo $?)
+        [ "$rrc" = 0 ] || fail "rust117 consumer: expected rc=0, got '$rrc'"
+        printf '%s\n' "$rout" | grep -q '^rust consumer ok$' \
+            || fail "rust117 consumer stdout: ($rout)"
+        say "leg 4b ok: the rho-compiled dylib LINKS through Rust's ordinary C path (#[link] extern \"C\" — LD's own acceptance of the artifact)"
+    else
+        say "leg 4b SKIP: rustc absent — the Rust consumer row rides the toolchain's presence"
+    fi
     # the artifact's refusals, by name: no --export rows (a user
     # error, rc 2) and an unknown export. CUT 4 RETIRED the third
     # boundary (the extern-carrying module): imports ride beside

@@ -560,10 +560,18 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
       w32le(mut w, 1);
     }
   }
-  // LC_FUNCTION_STARTS (an 8-byte blob: one uleb run, terminated)
+  // LC_FUNCTION_STARTS (an 8-byte blob: one uleb run, terminated).
+  // D2f cut 2's law: the blob rides at symoff - 8 — the seat
+  // DIRECTLY before the symtab, INSIDE the __LINKEDIT segment on
+  // every road (the dylib road's data page moves the segment
+  // start past the module's le_off, and a function-starts blob
+  // left outside the segment made dyld's dlopen happy but LD
+  // REFUSED the link — "LINKEDIT overlap of start of LINKEDIT
+  // and function starts"; the exec roads' bytes are unchanged:
+  // their symoff IS le_off + 8)
   w32le(mut w, 38);
   w32le(mut w, 16);
-  w32le(mut w, le_off);
+  w32le(mut w, symoff - 8);
   w32le(mut w, 8);
   // LC_DATA_IN_CODE (empty — the offset rides the strtab's end)
   w32le(mut w, 41);

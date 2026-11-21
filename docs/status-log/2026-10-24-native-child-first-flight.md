@@ -91,6 +91,22 @@ now pub through backends.native). elf.rho 1838, native_dl.rho
 1999; the whole tree under the cap again (swept); battery_
 elf_dyn 16/16 green through the move.
 
+D2f CUT 2 — THE RUST CONSUMER (the same session's third arc):
+the vertical proof's fourth row — the same dylib the C
+consumer dlopens, LINKED through Rust's ordinary C path
+(#[link] extern "C" + rustc -L/-l). THE ROW'S FIND: LD is
+STRICTER than dyld — the artifact's LC_FUNCTION_STARTS blob
+sat outside the __LINKEDIT segment (the module's le_off, before
+the dylib road's data page moved the segment start) and dyld's
+dlopen accepted what LD refused ("LINKEDIT overlap of start of
+LINKEDIT and function starts"). The seat now rides at
+symoff - 8 on EVERY road — the exec roads' bytes unchanged
+(battery_macho's 31 byte-pin rows green), the containment law
+pinned in battery_macho_dylib's own row. Witnesses: the smoke's
+leg 4b (rustc compiles tests/ir/native117_consumer.rs against
+the artifact, "rust consumer ok" rc=0), battery_macho_dylib
+whole.
+
 ### Session 178 (2026-11-21): D2d CUT 3 — THE CALLBACK SEAT (fn_sym, the callee-saved base law, qsort into rho on all three roads)
 
 Docs-first registered and LANDED whole in one session. THE
