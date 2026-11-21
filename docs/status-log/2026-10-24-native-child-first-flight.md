@@ -125,6 +125,19 @@ pure (both stem laws); the smoke's dlnx legs assert the file
 beside the docker artifacts. rho-pkg's manifest consumption
 registers under cut 3's locking arc.
 
+D2e CUT 2 — THE RUST BINDING TWIN (the sixth arc): the
+<stem>.rs module rides beside the .h/.pc (one beside-seat
+call): the #[link] extern "C" block, the link name from the
+.pc's own name row, the IR's Rust type map (params ride `_`).
+FLIGHT FIND: the interpreter's stack depth — the first cut of
+the generator nested the prototype walk inline and the deep
+block nesting overflowed the wasm stack at run; the shallow
+pair (the per-export prototype its own fn) fixed it — a law
+worth remembering for the generators to come. The consumer
+proof rides the dylib smoke's leg 4b (include!'d, compiled,
+run: "generated binding ok"); the battery pins the generator
+pure.
+
 D2f CUT 2 — THE RUST CONSUMER (the same session's third arc):
 the vertical proof's fourth row — the same dylib the C
 consumer dlopens, LINKED through Rust's ordinary C path

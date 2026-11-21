@@ -14,6 +14,11 @@ use std.collections.vec_of;
 use driver.build_native;
 use driver.byte_str;
 use driver.dylib_pc;
+use driver.dylib_header_rs;
+use ir.IrFunc;
+use ir.IrBlock;
+use ir.IrTy;
+use nbat_builders.iv64;
 use driver.build_wasm;
 use driver.build_native_os_dl;
 use driver.build_native_os;
@@ -1817,5 +1822,38 @@ test "elf dyn: D2e cut 1 — the link metadata row (the .pc twin)" {
     printf("the dylib stem: {}\n", pc2);
     assert(false);
     return;
+  }
+}
+// D2e cut 2 — THE RUST BINDING TWIN: the same walk as the C
+// header (the fn row authoritative), the Rust type map, the
+// #[link] block whose name rides the .pc's own name row. A pure
+// generator pinned here (hand-IR, the 117 shape); the consumer
+// proof (include!'d, compiled by rustc, run against the
+// artifact) rides the dylib smoke's leg 4b
+test "elf dyn: D2e cut 2 — the Rust binding twin (the generated .rs module)" {
+  let mut b1: Vec[IrBlock] = Vec.default();
+  let f = IrFunc { name: "zz117.rho_add", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 0, reg_tys: Vec.default(), reg_lanes: iv64(0), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let mut fs: Vec[IrFunc] = Vec.default();
+  fs.push(f);
+  let mut ex: Vec[string] = Vec.default();
+  ex.push("rho_add");
+  match dylib_header_rs(fs, ex, "/tmp/zz9.dylib") {
+    Result.Err(e) => {
+      printf("rs gen: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(r) => {
+      if !str_contains(r, "#[link(name = \"zz9\")]") {
+        printf("the link row: {}\n", r);
+        assert(false);
+        return;
+      }
+      if !str_contains(r, "pub fn rho_add() -> i64;") {
+        printf("the proto row: {}\n", r);
+        assert(false);
+        return;
+      }
+    },
   }
 }

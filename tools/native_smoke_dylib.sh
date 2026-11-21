@@ -85,7 +85,19 @@ TMP=$1
         [ "$rrc" = 0 ] || fail "rust117 consumer: expected rc=0, got '$rrc'"
         printf '%s\n' "$rout" | grep -q '^rust consumer ok$' \
             || fail "rust117 consumer stdout: ($rout)"
-        say "leg 4b ok: the rho-compiled dylib LINKS through Rust's ordinary C path (#[link] extern \"C\" — LD's own acceptance of the artifact)"
+        # D2e cut 2: the GENERATED binding consumed as-is — the
+        # artifact's own <stem>.rs beside the consumer source
+        # (include! resolves relative to the file; the copy rides
+        # $TMP), compiled, run
+        cp tests/ir/native117_binding_consumer.rs "$TMP/bc.rs"
+        cap 60 sh -c "cd '$TMP' && rustc --edition 2021 -L '$TMP' -l dylib=mac117 -o rust_binding_consumer bc.rs" \
+            || fail "the generated-binding consumer compile"
+        bout=$(cap 20 env DYLD_LIBRARY_PATH="$TMP" "$TMP/rust_binding_consumer" 2>/dev/null)
+        brc=$(cap 20 env DYLD_LIBRARY_PATH="$TMP" "$TMP/rust_binding_consumer" >/dev/null 2>&1; echo $?)
+        [ "$brc" = 0 ] || fail "the generated-binding consumer: expected rc=0, got '$brc'"
+        printf '%s\n' "$bout" | grep -q '^generated binding ok$' \
+            || fail "the generated-binding consumer stdout: ($bout)"
+        say "leg 4b ok: the rho-compiled dylib LINKS through Rust's ordinary C path (#[link] extern \"C\" — LD's own acceptance) AND the generated <stem>.rs binding answers (include!'d, compiled, run)"
     else
         say "leg 4b SKIP: rustc absent — the Rust consumer row rides the toolchain's presence"
     fi

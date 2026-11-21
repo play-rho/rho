@@ -337,11 +337,16 @@ language parity and the native targets named by its acceptance:
   names ride their own file name). rho-pkg's manifest
   consumption of the row rides cut 3's locking arc (the --dylib
   derivation), registered there.
-  CUT 2 — BINDING GENERATION: the generated C header grows its
-  Rust twin (a `<stem>.rs` module with the #[link] extern "C"
-  block — the Rust-consumer row's own shape), hand-written
-  bindings compared against a C compiler per the doc's law
-  (layout and signature tests, never duplicated constants).
+  CUT 2 LANDED (2026-11-21, session 179's sixth arc): BINDING
+  GENERATION — the generated C header's Rust twin: a
+  `<stem>.rs` module rides beside the .h and .pc (one seat,
+  dylib_header_beside's own call) — the #[link] extern "C"
+  block whose link name is the .pc's own name row, the fn row
+  authoritative for signatures (the IR's Rust type map; params
+  ride `_` — the IR carries no names, the signature is the
+  seat). The consumer proof: the smoke's leg 4b compiles a
+  consumer that include!'s the generated module and calls both
+  exports against the artifact ("generated binding ok").
   CUT 3 — CROSS COMPILATION + LOCKING: the target matrix rows
   formalized (each host builds every target the roads seat —
   the docker smokes' own law, one gate leg), and the lockfile's

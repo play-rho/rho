@@ -267,6 +267,7 @@ pub use driver_dump.dump_tokens;
 pub use driver_dump.kind_name;
 pub use driver_dump.byte_str;
 pub use native_hdr.dylib_pc;
+pub use native_hdr.dylib_header_rs;
 use driver_dump.dump_tokens;
 use driver_dump.dump_node;
 use driver_dump.dump_types_decl_ck;
