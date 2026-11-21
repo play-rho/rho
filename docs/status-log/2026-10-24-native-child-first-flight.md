@@ -73,6 +73,29 @@ while batteries ran, 2473 idle, twice-stable — the skipped
 suite reports as absent, never as passed; a candidate row for
 the runner's own sweep (make the skip VISIBLE).
 
+THE SAME FAMILY'S SECOND SWEEP (the registered edge, closed in
+the same session): a test name carrying specials broke THREE
+more raw seats beyond the runner's collector. THE AUDIT: the
+PARSERS were already correct (both take the T_STRING token's
+decoded value; boot now also keeps the triple form on the node
+— TestNode.triple, self's n.triple twin — so fmt's replay law
+holds); the AST DUMPS were already escaped (o_string_lit /
+ast_escape); the TYPES DUMPS printed the name raw (boot
+types_decl's ND_TEST, self dump_types_decl_ck — both now ride
+the escaped literal); and FMT's test-decl print was a
+boot/SELF DIVERGENCE — self's TestDecl arm already printed
+f_string_lit (triple replay included) while boot printed the
+raw bytes, so any name with a quote or control byte produced
+output that did not re-parse (the fixture's first fmt flight
+caught it live). Both printers now agree, probe-pinned
+byte-identical over the fixture. Pins: tests/lang/
+dump_esc_test.rho (a committed fixture whose name carries a
+quote and a real 0x1f byte — it rides the runner's collection
+AND the suites' dir walk), dumptest's types_escape_test_name
+(the \x1F-uppercase dump law), battery_front's types-dump row
+(the self twin). Witnesses: boot selftest 2475/0, battery_front
+59/59.
+
 ### Session 176 (2026-11-21): D2-LNX CUT 5 — THE C VARIADIC TAIL (the `...` annotation, the AL law, both ELF roads green)
 
 The cut ladder's last registered row. The extern "C"

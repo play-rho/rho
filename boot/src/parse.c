@@ -805,6 +805,7 @@ static Node *parse_test(P *p) {
     if (!t) return n;
     n->u.test_.name = t->sval;
     n->u.test_.len = t->slen;
+    n->u.test_.triple = t->triple;
     n->u.test_.body = parse_block(p);
     p_stamp_end(p, n);
     return n;

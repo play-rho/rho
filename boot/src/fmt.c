@@ -1446,8 +1446,14 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
         }
         case ND_TEST: {
             f_indent(&f, 0);
-            f_fmt(&f, "test \"%.*s\" {\n", (int)d->u.test_.len,
-                  d->u.test_.name);
+            f_str(&f, "test ");
+            // the name rides the escaped literal (a raw print broke
+            // the output's reparse for any name carrying a quote,
+            // a backslash, or a control byte — self's TestDecl
+            // twin, byte for byte, triple replay included)
+            f_string_lit(&f, d->u.test_.name, d->u.test_.len,
+                         d->u.test_.triple);
+            f_str(&f, " {\n");
             f_block(&f, d->u.test_.body, 0);
             f_str(&f, "}\n");
             break;

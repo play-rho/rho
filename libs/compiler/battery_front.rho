@@ -28,6 +28,7 @@ use ckcache.DgRow;
 use std.io;
 use std.hash.fnv1a64;
 use std.collections.Vec;
+use battery_stmt.str_contains;
 // white-box blocks live HERE — the facade is its own root, so
 // every sibling package resolves (a subpackage standing alone
 // cannot see its siblings: the two-base law)
@@ -229,6 +230,18 @@ test "fmt escapes the control bytes (the \\xHH law, never raw)" {
   };
   let f2 = fmt.fmt_text(pf2, f1);
   assert(f2 == f1);
+}
+test "the types dump escapes the test name (the twin law)" {
+  // a test name carrying a quote and a control byte dumps
+  // ESCAPED — the raw print broke the dump's reparse (session
+  // 177's registered edge); boot's types_escape_test_name twin,
+  // byte for byte. The fixture rides tests/lang so the runner's
+  // own name-decode law covers the same name at collection
+  let out = driver.dump_types("tests/lang/dump_esc_test.rho");
+  if !str_contains(out, "test \"q\\\"uote \\x1F name\"") {
+    printf("the escaped name must dump escaped: {}\n", out);
+  }
+  assert(str_contains(out, "test \"q\\\"uote \\x1F name\""));
 }
 test "the scanner resolves keywords against identifiers" {
   match lex.scan("fn let main") {

@@ -1545,7 +1545,10 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     return o + "\n";
   }
   if k == NodeKind.TestDecl {
-    return out + "test \"" + n.test_name + "\"\n";
+    // the name rides the escaped literal (a quote or a control
+    // byte in a name printed raw broke the dump's reparse —
+    // boot's types_decl twin)
+    return out + "test " + ast_escape(n.test_name, false) + "\n";
   }
   if k == NodeKind.UseDecl {
     let mut o = out + "use ";

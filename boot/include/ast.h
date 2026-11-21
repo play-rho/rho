@@ -200,6 +200,10 @@ typedef struct {
 typedef struct {
     const char *name;    // decoded test name bytes
     usize len;
+    bool triple;         // triple-quoted source form (fmt replay —
+                         // self's TestNode twin; the name is the
+                         // one string a decl carries outside an
+                         // expression node)
     Node *body;
 } TestNode;
 

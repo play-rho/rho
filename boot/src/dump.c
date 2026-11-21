@@ -807,8 +807,12 @@ static void types_decl(Out *o, Node *n) {
               n->u.konst.ty ? ty_fmt(n->u.konst.ty) : "<inferred>");
         break;
     case ND_TEST:
-        o_fmt(o, "test \"%.*s\"\n", (int)n->u.test_.len,
-              n->u.test_.name);
+        // the name rides the escaped literal (a quote or a
+        // control byte in a name printed raw broke the dump's
+        // reparse — self's driver_dump twin)
+        o_str(o, "test ");
+        o_string_lit(o, n->u.test_.name, n->u.test_.len, false);
+        o_str(o, "\n");
         break;
     case ND_USE:
         o_str(o, "use ");

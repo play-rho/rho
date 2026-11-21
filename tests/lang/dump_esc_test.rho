@@ -1,0 +1,7 @@
+// the types-dump escape pin (session 177's registered edge): a
+// test name carrying an escaped quote and a control byte dumps
+// ESCAPED — boot's types_decl and self's dump_types_decl_ck stay
+// byte-identical (a raw print broke the dump's reparse)
+test "q\"uote \x1f name" {
+  assert(1 == 1);
+}

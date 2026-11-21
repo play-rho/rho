@@ -65,9 +65,35 @@ static void types_over_fixture(void) {
          "a ?-let prints the SUCCESS payload type");
 }
 
+static void types_escape_test_name(void) {
+    // a test name carrying a quote, a backslash, and a control
+    // byte dumps ESCAPED (the raw print broke the dump's
+    // reparse — session 177's registered edge; self's
+    // dump_types_decl_ck twin, byte for byte)
+    diag_reset();
+    ModGraph *g = mods_load("tests/lang/dump_esc_test.rho");
+    if (!g->ok) {
+        t_ok(false, "fixture must load");
+        return;
+    }
+    const char **names = NULL, **values = NULL;
+    if (!check_graph_set(g, names, values, 0)) {
+        t_ok(false, "fixture must check");
+        return;
+    }
+    const char *a = dump_types(g);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    // the value's real quote and 0x1f byte ride \" and \x%02X
+    // uppercase escapes (o_string_lit's own law)
+    t_ok(strstr(a, "test \"q\\\"uote \\x1F name\"") != NULL,
+         "the escaped name must dump escaped: %s", a);
+}
+
 static Test tests[] = {
     { "tokens_deterministic", tokens_deterministic },
     { "types_over_fixture", types_over_fixture },
+    { "types_escape_test_name", types_escape_test_name },
     { 0, 0 },
 };
 
