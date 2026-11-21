@@ -389,9 +389,13 @@ language parity and the native targets named by its acceptance:
   now rides at symoff - 8 on every road (the exec roads' bytes
   unchanged — their symoff IS le_off + 8; battery_macho's 31
   byte-pin rows green through the move, the containment law
-  pinned in battery_macho_dylib). Witnesses: the dylib smoke's
-  leg 4b (rustc compiles the consumer against the artifact,
-  "rust consumer ok" rc=0), the containment row.
+  pinned in battery_macho_dylib). LD's SECOND stricter law rode
+  the same flight: the exports TRIE sits 8-ALIGNED in the
+  linkedit (the install name's length shifts the strtab and
+  with it the chain — the seats pad, the gap bytes zero).
+  Witnesses: the dylib smoke's leg 4b (rustc compiles the
+  consumer against the artifact, "rust consumer ok" rc=0), the
+  containment row, the full 12-leg smoke green.
 
 No slice claims the whole C lane until all six hold. D2 is
 release-blocking under `docs/evolution.md`; an unfinished slice delays or
