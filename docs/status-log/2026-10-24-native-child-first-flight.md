@@ -49,6 +49,30 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 177 (2026-11-21): THE SIZE LAW'S REPAYMENT — check_call.c at the cap, the intrinsics TU split (a pure move)
+
+The cut-5 review's close found `boot/src/check_call.c` at
+EXACTLY the file-size law's 2000-line cap — zero headroom, one
+row from red. THE SPLIT: the intrinsics table's checker seats
+(W.R11, §19.1/§19.2 — the parse-shape decoder `ck_intr_parts`,
+the id table, the arity/typing walk `ck_intrinsic`, ~360 lines)
+moved VERBATIM to `boot/src/check_intr.c`; the two entry points
+dropped `static` and ride `check_i.h` (the check*.c family's
+own internals header, the check_reprc.c precedent's seat);
+`ck_call`'s dispatch (`if (ck_is_intrinsic_call(e))`) is the
+unchanged seam. check_call.c 2000 → 1639; the moved bytes
+extracted by line-range and re-attached untouched (the two
+de-static'ed signatures the only edits). Witnesses: boot
+selftest 2473/0 at the full count (the suite's dir-mode rows
+skip under concurrent battery load — a count-varying face of
+the lock law registered below), and the standing battery set
+re-green through the split's commit parent. METHOD NOTE (the
+selftest count's own law): `rho --selftest`'s tests/-tree
+suite counts vary with concurrent `rho test` load — 2347 seen
+while batteries ran, 2473 idle, twice-stable — the skipped
+suite reports as absent, never as passed; a candidate row for
+the runner's own sweep (make the skip VISIBLE).
+
 ### Session 176 (2026-11-21): D2-LNX CUT 5 — THE C VARIADIC TAIL (the `...` annotation, the AL law, both ELF roads green)
 
 The cut ladder's last registered row. The extern "C"

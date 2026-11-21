@@ -287,6 +287,11 @@ void ck_repr_c_law(Ck *c, Node *d);
 bool ck_c_lane_seat(Ck *c, Module *m, Ty *t);
 void ck_repr_c_crossing(Ck *c, Module *m, Node *d, Ty *t);
 
+// the intrinsics table's checker seats (check_intr.c, cut from
+// check_call.c at the size law's demand — a pure move)
+bool ck_is_intrinsic_call(Node *e);
+Ty *ck_intrinsic(Ck *c, Node *e, Ty *want);
+
 // the thread-spawn pre-pass's own TU (emit_spawn.c, cut from
 // emit_stmt.c at the size law's demand)
 bool fn_uses_thread_spawn(Node *fn);
