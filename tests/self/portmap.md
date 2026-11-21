@@ -161,11 +161,14 @@ carry the reason (boot-internal assertion, corpus-covered).
 | fmt | literal_base_law | facade:"fmt: the integer base law (W.FMT-BASE, formatting.md §4.1)" | landed WITH its counterpart; the §4.1 golden is boot byte output |
 | fmt | member_comment_fixpoint |  |  |
 | fmt | if_expr_statement_arms |  |  |
+| fmt | control_byte_law |  |  |
 | fmt | closure_bodies_break |  |  |
 | fmt | bare_block_control_tail |  |  |
 | dump | tokens_deterministic |  |  |
 | dump | types_over_fixture |  |  |
+| dump | types_escape_test_name |  |  |
 | testrun | file_pass |  |  |
+| testrun | block_name_escapes_resolve |  |  |
 | testrun | file_golden_byte_exact |  |  |
 | testrun | file_exit_pinned |  |  |
 | testrun | bound_call_is_direct |  |  |

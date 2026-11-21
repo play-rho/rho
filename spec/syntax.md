@@ -910,11 +910,6 @@ Registered with the 0.4.0 window (2026-11-10); the states:
 - **owned (A3, landed)** — for-head patterns (`for (k, v) in ..` —
   any irrefutable pattern where the single ident stands today;
   §5's for-head bullet carries the law)
-- struct-literal init shorthand — A4 (`Pt { x, y }` initializes
-  from same-named locals; fmt prints the shorthand exactly when
-  the spellings match)
-- the closed range `a..=b` — A5 (expression AND pattern in one
-  cut; `a..b` stays half-open forever)
 - **owned (A6, landed)** — `type Alias = T;` (non-generic; the
   generic alias is 9.2's reservation; §4.3's alias bullet carries
   the law)
@@ -924,14 +919,15 @@ Registered with the 0.4.0 window (2026-11-10); the states:
 - **owned (A8, landed)** — `trait Debug` and the `{:?}` directive
   (Show keeps `{}`; Option and Result print in the Debug lane
   alone; `type-system.md` §16.1 carries the law)
-- `trait From[T]` and `trait Error: Debug`, with the `?` ring —
-  B1 (`?` matches the channel exactly, else converts through one
-  visible From impl, never twice)
-- `dyn Trait` and the named-argument seat — D1 (`dyn Iterator`,
-  `dyn Iterator[Item = i32]`; named type arguments exist ONLY
-  inside the dyn bracket)
-- `#[repr(C)]` and `#[repr(transparent)]` — D2 (§31's
-  execution; the attribute set is closed at these two)
+- **owned (B1, landed)** — `trait From[T]` and `trait Error:
+  Debug`, with the `?` ring (`?` matches the channel exactly,
+  else converts through one visible From impl, never twice)
+- **owned (D1, landed)** — `dyn Trait` and the named-argument
+  seat (`dyn Iterator`, `dyn Iterator[Item = i32]`; named type
+  arguments exist ONLY inside the dyn bracket)
+- **owned (D2, landed)** — `#[repr(C)]` and
+  `#[repr(transparent)]` (§31's execution; the attribute set is
+  closed at these two)
 
 ### 9.2 Reserved for 0.5 (additive; the shape is fixed now)
 

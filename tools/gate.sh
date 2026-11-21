@@ -795,6 +795,7 @@ cap 120 ./tools/cli_golden.sh \
 # the dlnx body is standalone-safe — its own helper fallback).
 # Docker-less hosts ride the SKIP rows (the smokes' own law)
 leg "2m" "the native cross-matrix (the dylib + dlnx smokes)"
+mkdir -p /tmp/rho-gate-dylib /tmp/rho-gate-dlnx
 cap 560 sh tools/native_smoke_dylib.sh /tmp/rho-gate-dylib     || fail "the dylib smoke (the mac C lane: the artifact, the consumers C + Rust, the generated bindings)"
 cap 560 sh tools/native_smoke_dlnx.sh /tmp/rho-gate-dlnx     || fail "the dlnx smoke (both ELF roads under docker: the loader lanes, the variadic tail, the callback seat, the real-library row)"
 
