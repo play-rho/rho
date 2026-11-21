@@ -13,7 +13,7 @@ usage:
 faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
 [exit 0]
 == ./build/rho --version
-rho 0.4.0-dev
+rho 0.4.0
 [exit 0]
 == ./build/rho -V extra
 rho: --version takes no arguments
@@ -31,7 +31,7 @@ usage:
 faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
 [exit 2]
 == ./build/rho pkg --version
-rho 0.4.0-dev
+rho 0.4.0
 [exit 0]
 == ./build/rho pkg --help
 usage:

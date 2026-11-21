@@ -12,7 +12,7 @@ static const char *const VERBS[] = { "build", "run", "check", "fmt", "test",
 // F5 (W.0.4.0f): the version every face prints — the register's
 // own line (0.4.0-dev until the tag cuts, the tag's own commit
 // flips it)
-static const char RHO_VERSION[] = "0.4.0-dev";
+static const char RHO_VERSION[] = "0.4.0";
 
 // set when the entry came through `rho pkg build`: the build runs the
 // lock discipline check before compiling (Phase P)

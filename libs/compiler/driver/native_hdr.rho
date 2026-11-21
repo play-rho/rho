@@ -1129,7 +1129,7 @@ pub fn dylib_pc(exports: Vec[string], install_name: string) -> string {
     }
   };
   out = out + "exports=" + exline + "\n";
-  out = out + "version=0.4.0-dev\n";
+  out = out + "version=0.4.0\n";
   return out;
 }
 pub fn dylib_header_beside(funcs: Vec[IrFunc], exports: Vec[string], install_name: string) -> Result[[]u8, string] {

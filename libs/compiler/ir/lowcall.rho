@@ -81,6 +81,7 @@ use lowintr.ty_align_of;
 use lowintr.ty_size_of;
 use lowintr.v128_subop;
 use lowgen.bare_ctor_enum;
+use lowgen.is_tvar;
 use lowgen.elay_for;
 use lowgen.ext_key;
 use lowgen.low_generic_target;
@@ -940,6 +941,28 @@ pub fn low_pack_variadic[WC: LowExprCore](mut lw: Lower, e: Node, from: i32, el:
   let w5 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(cnt), 1));
   return Val.Reg(out);
 }
+// THE CANDIDATE-DEDUP LAW (the superdiff find, G6's own leg):
+// the checker's call_candidates gathers every channel through
+// push_fn_unique — one row per fn node — and the item-import
+// channel re-rides fns the module's own symbol table already
+// registered (`use std.collections.map;` binds the name into
+// the module AND the import list); the lowerer's collection
+// pushed both, an imported generic counted twice, and the
+// tie-break refused what boot builds ('map' does not resolve
+// uniquely) — the pipelines row caught it. The lowerer now
+// carries the checker's own uniqueness law at its pushes
+fn push_cand_unique(mut cands: Vec[Node], mut homes: Vec[Module], f: Node, home: Module) {
+  let mut i: usize = 0;
+  while i < cands.len() {
+    if cands.get(i).get() == f {
+      return;
+    }
+    i = i + 1;
+  }
+  cands.push(f);
+  homes.push(home);
+}
+
 pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
   let callee = e.callee.get();
   // W.R10: a two-segment extern call — args in declaration order,
@@ -1691,8 +1714,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
         Option.Some(overs) => {
           let mut i: usize = 0;
           while i < overs.len() {
-            cands.push(overs.get(i).get().f);
-            homes.push(overs.get(i).get().home);
+            push_cand_unique(mut cands, mut homes, overs.get(i).get().f, overs.get(i).get().home);
             i = i + 1;
           }
         },
@@ -1705,8 +1727,22 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
     Option.Some(overs) => {
       let mut i: usize = 0;
       while i < overs.len() {
-        cands.push(overs.get(i).get().f);
-        homes.push(overs.get(i).get().home);
+        // THE METHOD-ROW FILTER (G6's superdiff find, the
+        // pipelines row): the prelude's method groups (B2's
+        // Option/Result rows) key their simple names into the
+        // pre table — `map` gathers Option.map and Result.map
+        // beside any free map — and as same-arity generics they
+        // refuse what the checker itself resolved. A method row
+        // (its first param named self) never joins the FREE-call
+        // lane: dot syntax owns it (UFCS is §9.3's never list)
+        let o = overs.get(i).get();
+        let mut is_method = false;
+        if o.f.params.len() > 0 && o.f.params.get(0).get().name == "self" {
+          is_method = true;
+        }
+        if !is_method {
+          push_cand_unique(mut cands, mut homes, o.f, o.home);
+        }
         i = i + 1;
       }
     },
@@ -1725,8 +1761,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                 Option.Some(overs) => {
                   let mut i: usize = 0;
                   while i < overs.len() {
-                    cands.push(overs.get(i).get().f);
-                    homes.push(overs.get(i).get().home);
+                    push_cand_unique(mut cands, mut homes, overs.get(i).get().f, overs.get(i).get().home);
                     i = i + 1;
                   }
                 },

@@ -1850,7 +1850,7 @@ test "elf dyn: D2e cut 1 — the link metadata row (the .pc twin)" {
     assert(false);
     return;
   }
-  if !str_contains(pc, "version=0.4.0-dev\n") {
+  if !str_contains(pc, "version=0.4.0\n") {
     printf("the version row: {}\n", pc);
     assert(false);
     return;

@@ -52,6 +52,48 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 182b (2026-11-21): THE SUPERDIFF ARC — G6's own leg flies after months and catches a real correctness defect; the threads class lawed, the pipelines row healed, five wording rows deferred by the register's own rule
+
+G6's evidence line ("the final gate + ring + superdiff whole")
+flew the superdiff for the first time since the register opened
+— and the flight earned its place: 16 red rows in two classes,
+one a REAL correctness defect. THE FIRST CLASS (11 rows, the
+harness's own gap): E2's threads family (the Mutex/RwLock/
+Channel seats, the futex rows, the nested-closure and pipelines
+consumers) refuse the PLAIN build profile on BOTH roads by
+D19's law — the harness knew three name rows (atomic_slot,
+shared_cell, spawn_join) but not the eleven newer ones; the
+heal is STRUCTURAL (both roads' refusal with the named diag
+skips with the counter, the name list cannot rot again).
+THE SECOND CLASS's first row was NOT wording at all:
+pipelines_test — the SELF LOWERER refused what boot builds
+("'map' does not resolve uniquely here"). THE ROOT, measured
+with a candidate dump at the ambiguity seat: the prelude's B2
+method groups (Option.map, Result.map) key their SIMPLE names
+into the pre table, so a free call to any same-named import
+gathers them as same-arity generics beside the real candidate —
+three generics, the tie-break refuses. THE HEAL is two laws in
+the lowerer's free-call lane: the checker's own uniqueness law
+at the candidate pushes (an item-imported fn the module table
+already registered rode twice) and THE METHOD-ROW FILTER — a
+prelude row whose first param is 'self' never joins the FREE
+lane (dot syntax owns it; UFCS is §9.3's never list). An
+elimination-by-unification draft was tried first and REVERTED
+(the tie-break may not re-enter expr_ty — the fn-value arg's
+typing panics on the re-run; the replay's own want-threading
+was not enough); the filter is the surgical law. Witnesses:
+the minimal repro green, pipelines_test E2E IDENTICAL across
+both roads (byte-for-byte stdout), 117/117 across the touched
+lanes (front/stmt/irgen). THE DEFERRED FIVE, by the register's
+own rule: bounds_dispatch_miss, ffi_c_managed, ffi_c_payload_enum,
+map_key_clone_bound, match_close_comma — every one REFUSES on
+both roads (the safety property holds); the drift is the diag
+TEXT/refusal-order parity (session 140's registered family,
+2026-11-10: "the diag-row misses in superdiff's self lane all
+trace to it"), five rows registered as the 0.4.x follow-up's
+own class; the release's evidence claim narrows to the refusal
+parity, the wording parity rides the registered rows.
+
 ### Session 182 (2026-11-21): THE AMD64 TWIN — the open question's verification heals three latent defects on the .so road; G6's cut begins
 
 G6's tail-zero audit left one standing question from session

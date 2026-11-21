@@ -553,7 +553,7 @@ static void native_lock_rows(void) {
     wfile(arena_sprintf(g_ar, "%s/native/libdemo.so", root), "fake-demo-so-bytes");
     wfile(arena_sprintf(g_ar, "%s/native/demo.pc", root),
           "# rho native library metadata (D2e cut 1) - the consumer's link row. DO NOT EDIT.\n"
-          "name=demo\nsoname=libdemo.so\nexports=rho_add rho_scale\nversion=0.4.0-dev\n");
+          "name=demo\nsoname=libdemo.so\nexports=rho_add rho_scale\nversion=0.4.0\n");
     wfile(arena_sprintf(g_ar, "%s/native/libz.so.1", root), "fake-zlib-bytes");
     wfile(arena_sprintf(g_ar, "%s/rho.toml", root),
           "name = \"app\"\nversion = \"0.1.0\"\n"
@@ -613,7 +613,7 @@ static void native_build_rows(void) {
     must_mkdir(arena_sprintf(g_ar, "%s/native", root));
     wfile(arena_sprintf(g_ar, "%s/native/libdemo.so", root), "fake-demo-so-bytes");
     wfile(arena_sprintf(g_ar, "%s/native/demo.pc", root),
-          "name=demo\nsoname=libdemo.so\nexports=rho_add\nversion=0.4.0-dev\n");
+          "name=demo\nsoname=libdemo.so\nexports=rho_add\nversion=0.4.0\n");
     wfile(arena_sprintf(g_ar, "%s/native/libz.so.1", root), "fake-zlib-bytes");
     wfile(arena_sprintf(g_ar, "%s/main.rho", root), "fn main() { }\n");
     wfile(arena_sprintf(g_ar, "%s/rho.toml", root),

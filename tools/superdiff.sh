@@ -65,7 +65,7 @@ for f in $(find tests -name '*_test.rho' | sort); do
   sw="${f%.rho}.wasm"; rm -f "$sw"
   printf 'build\n%s\n' "$f" > build/selfcli.txt
   s_out=$(cap 120 wasmtime run --dir . mirror.wasm 2>&1); s_rc=$?
-  cap 120 "$ROOT/build/rho" build "$f" -o build/prog.boot.wasm >/dev/null 2>&1
+  b_out=$(cap 120 "$ROOT/build/rho" build "$f" -o build/prog.boot.wasm 2>&1); b_rc=$?
   if grep -q '^// expect:' "$f"; then
     # must-fail: both refuse, substrings in BOTH diagnostics
     if [ "$s_rc" = 0 ]; then
@@ -88,7 +88,22 @@ for f in $(find tests -name '*_test.rho' | sort); do
     [ $ok = 1 ] && pass=$((pass+1)) || failn=$((failn+1))
     continue
   fi
-  [ -f "$sw" ] || { echo "FAIL no artifact: $f"; failn=$((failn+1)); continue; }
+  if [ ! -f "$sw" ]; then
+    # E2's threads family (the Mutex/RwLock/Channel seats, the
+    # futex rows, the nested-closure and pipelines consumers): a
+    # fixture the plain profile refuses by D19's law (atomics
+    # ride the threads target) refuses on BOTH roads — boot's
+    # own artifact is absent with the same named refusal; the
+    # row rides the threads-profile channels (`rho test` under
+    # the profile, the selfcli/wasmtime lanes, the docker
+    # seats), the name rows above's own law, caught structurally
+    # so later threads rows cannot rot the list
+    if [ "$b_rc" != 0 ] && printf '%s\n' "$b_out" | grep -q "atomics ride the threads target"; then
+      skip=$((skip + 1))
+      continue
+    fi
+    echo "FAIL no artifact: $f"; failn=$((failn+1)); continue
+  fi
   a_out=$(cap 60 wasmtime run "$sw" 2>&1); a_rc=$?
   b_out=$(cap 60 wasmtime run build/prog.boot.wasm 2>&1); b_rc=$?
   if [ "$a_out" = "$b_out" ] && [ "$a_rc" = "$b_rc" ]; then

@@ -649,6 +649,24 @@ hold.
       rho.wasm re-minted, and the final gate + ring + superdiff
       whole. The release commit checks the tail-zero list below,
       every cell.
+      [G6's own superdiff leg flew 2026-11-21 (session 182b)
+      and earned its seat: the threads family's harness gap
+      lawed structurally (a both-roads refusal with the named
+      threads diag skips with the counter — the plain profile's
+      D19 law, the rows ride the threads-profile channels); a
+      REAL correctness defect healed in the same arc — the
+      prelude's B2 method rows (Option.map/Result.map) polluted
+      the lowerer's free-call lane as same-arity generics and
+      refused what boot builds (the pipelines row; the heal:
+      the candidate-dedup law + the method-row filter, E2E
+      identical both roads); and FIVE diag-wording parity rows
+      DEFERRED by the register's own rule — bounds_dispatch_miss,
+      ffi_c_managed, ffi_c_payload_enum, map_key_clone_bound,
+      match_close_comma: every one refuses on BOTH roads (the
+      safety property holds; the drift is the diag text or the
+      refusal order — session 140's registered family), the
+      class owns the 0.4.x follow-up, and the release's
+      evidence claim narrows to the refusal parity.]
 
 ## The no-partial-landing law (this register's own close)
 
