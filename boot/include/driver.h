@@ -44,6 +44,9 @@ typedef struct {
                             // wasm profiles: wasm32-wasi (default),
                             // wasm32-wasi-threads (shared memory; D19's
                             // build-time law, never probed)
+    const char **dylibs;    // D2e cut 3: --dylib=path (repeatable, in
+                            // order) — the native lane's shared-library
+                            // deps; refused on the wasm road by name
 } Cli;
 
 int cli_run(int argc, char **argv);   // returns the process exit code

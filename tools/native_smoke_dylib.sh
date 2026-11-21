@@ -356,3 +356,72 @@ PYEOF
         && fail "the boundary crossed back (the UNREACHABLE row ran)"
     rm -f "$TMP/p131.err"
     say "leg 5 ok: the panic boundary (the defined death across the ABI — the text, the backtrace, the export named, nothing crossed back)"
+
+    # D2e cut 3 (the locking half): THE .pc-LOCKING ARC — a consumer
+    # PACKAGE whose rho.toml [native] row consumes the artifact's own
+    # generated .pc (the soname row derives the --dylib), `rho pkg
+    # build` threads it through boot's delegation (the boot CLI's own
+    # --dylib channel), the exec calls the exports, and rho.lock's
+    # [[native]] row pins the library's bytes (the hermetic law: a
+    # changed library refuses the next build by name)
+    REPO=$(pwd)
+    [ -s "$TMP/mac117.pc" ] || fail "no .pc beside the artifact (cut 1's law)"
+    grep -q '^soname=mac117.dylib$' "$TMP/mac117.pc" \
+        || fail "the .pc soname row: $(cat "$TMP/mac117.pc")"
+    mkdir -p "$TMP/pkgapp"
+    cat > "$TMP/pkgapp/rho.toml" <<EOF
+name = "consumer"
+version = "0.1.0"
+
+[native]
+demo = { pc = "../mac117.pc" }
+EOF
+    cat > "$TMP/pkgapp/main.rho" <<'EOF'
+// expect: the native FFI lane
+extern "C" "rho_add" : fn(i64, i64) -> i64;
+extern "C" "rho_scale" : fn(i64, i64) -> i64;
+fn main() -> i32 {
+  let s = rho_add(2, 3);
+  let t = rho_scale(s, 7);
+  if s == 5 && t == 35 {
+    printf("pkg lock ok\n");
+    return 0;
+  }
+  return 1;
+}
+EOF
+    # the wasm-target refusal: [native] rows ride the native lane only
+    wrc=$(cap 60 sh -c "cd '$TMP/pkgapp' && RHO_ROOT='$REPO' '$REPO/build/rho' pkg build main.rho" 2>&1)
+    printf '%s\n' "$wrc" | grep -q "rides --target=native-\*" \
+        || fail "the wasm-target refusal: ($wrc)"
+    # the lock: the [[native]] row pins the artifact's identity
+    cap 60 sh -c "cd '$TMP/pkgapp' && RHO_ROOT='$REPO' '$REPO/build/rho' pkg lock" \
+        || fail "pkg lock"
+    grep -q '\[\[native\]\]' "$TMP/pkgapp/rho.lock" \
+        || fail "the lockfile's native row"
+    grep -q 'soname = "mac117.dylib"' "$TMP/pkgapp/rho.lock" \
+        || fail "the locked soname"
+    grep -q 'digest = "sha256:' "$TMP/pkgapp/rho.lock" \
+        || fail "the locked digest"
+    # the build: the manifest row derives the --dylib, boot delegates,
+    # the exec links the artifact and answers
+    cap 120 sh -c "cd '$TMP/pkgapp' && RHO_ROOT='$REPO' '$REPO/build/rho' pkg build '$TMP/pkgapp/main.rho' --target=native-mac-arm64 -o app" \
+        >"$TMP/pkgapp/pb.log" 2>&1 \
+        || fail "pkg build through the delegation: $(tail -2 "$TMP/pkgapp/pb.log")"
+    [ -s "$TMP/pkgapp/app" ] || fail "no pkg build artifact"
+    chmod +x "$TMP/pkgapp/app"
+    pout=$(cap 20 "$TMP/pkgapp/app" 2>/dev/null)
+    prc=$(cap 20 "$TMP/pkgapp/app" >/dev/null 2>&1; echo $?)
+    [ "$prc" = 0 ] || fail "the pkg consumer: expected rc=0, got '$prc'"
+    printf '%s\n' "$pout" | grep -q '^pkg lock ok$' \
+        || fail "the pkg consumer stdout: ($pout)"
+    # the hermetic law: the library's bytes changed since the lock —
+    # the next build refuses by name (no rebuild, exit 2)
+    cp "$TMP/mac117.dylib" "$TMP/mac117.dylib.save"
+    printf 'X' >> "$TMP/mac117.dylib"
+    hrc=$(cap 60 sh -c "cd '$TMP/pkgapp' && RHO_ROOT='$REPO' '$REPO/build/rho' pkg build '$TMP/pkgapp/main.rho' --target=native-mac-arm64 -o app2" >"$TMP/pkgapp/ph.log" 2>&1; echo $?)
+    [ "$hrc" = 2 ] || fail "the hermetic refusal: expected rc=2, got '$hrc'"
+    grep -q "digest mismatch" "$TMP/pkgapp/ph.log" \
+        || fail "the hermetic refusal name: $(cat "$TMP/pkgapp/ph.log")"
+    mv "$TMP/mac117.dylib.save" "$TMP/mac117.dylib"
+    say "leg 6 ok: the .pc-locking arc (the [native] row derives the --dylib through pkg build, the exec answers, rho.lock pins the bytes and the changed library refuses by name)"

@@ -623,7 +623,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
             1
           } else {
             0
-          }) {
+          }, 0) {
           Result.Err(e2) => {
             return Result.Err("stub: " + e2);
           },

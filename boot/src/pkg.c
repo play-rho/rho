@@ -189,7 +189,7 @@ static char *ltrim_dup(const char *s, usize n) {
 // refusal names the line.
 char *pkg_manifest_parse(const char *text, Manifest *out) {
     memset(out, 0, sizeof *out);
-    bool in_deps = false;
+    int sec = 0;   // 0 root keys, 1 [deps], 2 [native] (D2e cut 3)
     const char *line_start = text;
     usize lineno = 0;
     while (line_start && line_start[0]) {
@@ -203,7 +203,9 @@ char *pkg_manifest_parse(const char *text, Manifest *out) {
         while (*s == ' ' || *s == '\t' || *s == '\r') s++;
         if (s[0]) {
             if (strcmp(s, "[deps]") == 0) {
-                in_deps = true;
+                sec = 1;
+            } else if (strcmp(s, "[native]") == 0) {
+                sec = 2;
             } else if (s[0] == '[') {
                 return arena_sprintf(g_ar,
                                      "rho.toml: line %zu: unknown section '%s'", lineno, s);
@@ -215,7 +217,7 @@ char *pkg_manifest_parse(const char *text, Manifest *out) {
                 char *key = ltrim_dup(s, (usize)(eq - s));
                 const char *v = eq + 1;
                 while (*v == ' ' || *v == '\t') v++;
-                if (!in_deps) {
+                if (sec == 0) {
                     char *val = NULL;
                     if (!parse_quoted(&v, &val) || v[0])
                         return arena_sprintf(g_ar,
@@ -230,7 +232,7 @@ char *pkg_manifest_parse(const char *text, Manifest *out) {
                                              "rho.toml: line %zu: unknown key '%s'",
                                              lineno, key);
                     }
-                } else {
+                } else if (sec == 1) {
                     if (v[0] != '{')
                         return arena_sprintf(g_ar,
                                              "rho.toml: line %zu: dependency '%s' must be "
@@ -290,6 +292,73 @@ char *pkg_manifest_parse(const char *text, Manifest *out) {
                                              "rho.toml: line %zu: '%s' is not a package name",
                                              lineno, key);
                     APUSH(out->deps, dep);
+                } else {
+                    // [native] (D2e cut 3): exactly one of dylib/pc —
+                    // the library file itself, or rho's generated .pc
+                    // whose soname row derives it
+                    if (v[0] != '{')
+                        return arena_sprintf(g_ar,
+                                             "rho.toml: line %zu: native library '%s' must be "
+                                             "{ dylib = \"..\" } or { pc = \"..\" }",
+                                             lineno, key);
+                    v++;
+                    PkgNative nat;
+                    memset(&nat, 0, sizeof nat);
+                    nat.name = key;
+                    for (;;) {
+                        while (*v == ' ' || *v == '\t') v++;
+                        if (v[0] == '}') {
+                            v++;
+                            break;
+                        }
+                        if (!v[0])
+                            return arena_sprintf(g_ar,
+                                                 "rho.toml: line %zu: unterminated table",
+                                                 lineno);
+                        const char *kv_eq = strchr(v, '=');
+                        if (!kv_eq)
+                            return arena_sprintf(g_ar,
+                                                 "rho.toml: line %zu: bad native table",
+                                                 lineno);
+                        char *k = ltrim_dup(v, (usize)(kv_eq - v));
+                        const char *dv = kv_eq + 1;
+                        while (*dv == ' ' || *dv == '\t') dv++;
+                        char *val = NULL;
+                        if (!parse_quoted(&dv, &val))
+                            return arena_sprintf(g_ar,
+                                                 "rho.toml: line %zu: '%s' expects a quoted string",
+                                                 lineno, k);
+                        if (strcmp(k, "dylib") == 0) nat.dylib = val;
+                        else if (strcmp(k, "pc") == 0) nat.pc = val;
+                        else
+                            return arena_sprintf(g_ar,
+                                                 "rho.toml: line %zu: unknown native key '%s'",
+                                                 lineno, k);
+                        while (*dv == ' ' || *dv == '\t') dv++;
+                        if (*dv == ',') dv++;
+                        v = dv;   // advance past the consumed pair
+                    }
+                    if (v[0])
+                        return arena_sprintf(g_ar,
+                                             "rho.toml: line %zu: trailing text", lineno);
+                    if (!nat.dylib && !nat.pc)
+                        return arena_sprintf(g_ar,
+                                             "rho.toml: line %zu: native library '%s' has no "
+                                             "source (dylib or pc)",
+                                             lineno, key);
+                    if (nat.dylib && nat.pc)
+                        return arena_sprintf(g_ar,
+                                             "rho.toml: line %zu: native library '%s' is both "
+                                             "dylib and pc",
+                                             lineno, key);
+                    if (!legal_name(key))
+                        return arena_sprintf(g_ar,
+                                             "rho.toml: line %zu: '%s' is not a library name",
+                                             lineno, key);
+                    if (strcmp(key, "std") == 0)
+                        return arena_sprintf(g_ar,
+                                             "native library 'std' refuses: std is reserved");
+                    APUSH(out->natives, nat);
                 }
             }
         }
@@ -314,6 +383,21 @@ char *pkg_manifest_parse(const char *text, Manifest *out) {
         if (strcmp(out->deps[i - 1].name, out->deps[i].name) == 0)
             return arena_sprintf(g_ar, "rho.toml: duplicate dependency '%s'",
                                  out->deps[i].name);
+    // native rows ride the same sorted law (D2e cut 3)
+    usize nn = ALEN(out->natives);
+    for (usize i = 1; i < nn; i++) {
+        PkgNative t = out->natives[i];
+        usize j = i;
+        while (j > 0 && strcmp(out->natives[j - 1].name, t.name) > 0) {
+            out->natives[j] = out->natives[j - 1];
+            j--;
+        }
+        out->natives[j] = t;
+    }
+    for (usize i = 1; i < nn; i++)
+        if (strcmp(out->natives[i - 1].name, out->natives[i].name) == 0)
+            return arena_sprintf(g_ar, "rho.toml: duplicate native library '%s'",
+                                 out->natives[i].name);
     return NULL;
 }
 
@@ -321,18 +405,32 @@ char *pkg_manifest_write(const Manifest *m) {
     char *buf = arena_sprintf(g_ar, "name = \"%s\"\nversion = \"%s\"\n",
                               m->name, m->version);
     usize nd = ALEN(m->deps);
-    if (nd == 0) return buf;
-    buf = arena_sprintf(g_ar, "%s\n[deps]\n", buf);
-    for (usize i = 0; i < nd; i++) {
-        const PkgDep *d = &m->deps[i];
-        if (d->path)
-            buf = arena_sprintf(g_ar, "%s%s = { path = \"%s\" }\n", buf, d->name, d->path);
-        else if (d->git_rev)
-            buf = arena_sprintf(g_ar, "%s%s = { git = \"%s\", rev = \"%s\" }\n",
-                                buf, d->name, d->git_url, d->git_rev);
-        else
-            buf = arena_sprintf(g_ar, "%s%s = { git = \"%s\" }\n",
-                                buf, d->name, d->git_url);
+    if (nd > 0) {
+        buf = arena_sprintf(g_ar, "%s\n[deps]\n", buf);
+        for (usize i = 0; i < nd; i++) {
+            const PkgDep *d = &m->deps[i];
+            if (d->path)
+                buf = arena_sprintf(g_ar, "%s%s = { path = \"%s\" }\n", buf, d->name, d->path);
+            else if (d->git_rev)
+                buf = arena_sprintf(g_ar, "%s%s = { git = \"%s\", rev = \"%s\" }\n",
+                                    buf, d->name, d->git_url, d->git_rev);
+            else
+                buf = arena_sprintf(g_ar, "%s%s = { git = \"%s\" }\n",
+                                    buf, d->name, d->git_url);
+        }
+    }
+    usize nn = ALEN(m->natives);
+    if (nn > 0) {
+        buf = arena_sprintf(g_ar, "%s\n[native]\n", buf);
+        for (usize i = 0; i < nn; i++) {
+            const PkgNative *t = &m->natives[i];
+            if (t->dylib)
+                buf = arena_sprintf(g_ar, "%s%s = { dylib = \"%s\" }\n",
+                                    buf, t->name, t->dylib);
+            else
+                buf = arena_sprintf(g_ar, "%s%s = { pc = \"%s\" }\n",
+                                    buf, t->name, t->pc);
+        }
     }
     return buf;
 }
@@ -524,6 +622,95 @@ static char *digest_pkg(const char *dir, char hex_out[65], usize *files_out) {
     return NULL;
 }
 
+// ---- native rows (D2e cut 3: the .pc-locking arc) --------------------------
+//
+// A [native] row names a native library exactly once: dylib = the
+// file itself (system libraries), pc = rho's generated <stem>.pc
+// beside a rho-built artifact (the soname row derives the file).
+// The files are referenced in place — never vendored, never fetched
+// — and the lockfile pins their identity (soname + sha256 over the
+// content bytes, the `shasum -a 256` shape) so a build under the
+// lock reconstructs the exact bytes: the hermetic-reconstruction law.
+
+// sha256 over the file's content bytes alone.
+static char *digest_native_file(const char *path, char hex_out[65],
+                                usize *size_out) {
+    usize len;
+    char *body = read_whole(path, &len);
+    if (!body) return arena_sprintf(g_ar, "cannot read '%s'", path);
+    Sha256 s;
+    sha256_init(&s);
+    if (len > 0) sha256_update(&s, body, len);
+    u8 d[32];
+    sha256_final(&s, d);
+    sha256_hex(d, hex_out);
+    if (size_out) *size_out = len;
+    return NULL;
+}
+
+static const char *path_basename(const char *p) {
+    const char *slash = strrchr(p, '/');
+    return slash ? slash + 1 : p;
+}
+
+// rho's generated .pc (dylib_pc): name= / soname= rows. The soname
+// row is the seat — it names the library file sitting beside the .pc.
+static char *pc_read(const char *path, char **soname_out) {
+    char *text = read_whole(path, NULL);
+    if (!text) return arena_sprintf(g_ar, "cannot read '%s'", path);
+    char *soname = NULL;
+    const char *line_start = text;
+    while (line_start && line_start[0]) {
+        const char *nl = strchr(line_start, '\n');
+        usize len = nl ? (usize)(nl - line_start) : strlen(line_start);
+        char *raw = arena_strndup(g_ar, line_start, len);
+        while (*raw == ' ' || *raw == '\t' || *raw == '\r') raw++;
+        if (strncmp(raw, "soname=", 7) == 0 && raw[7]) {
+            char *e = raw + strlen(raw);
+            while (e > raw + 7 && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r'))
+                e--;
+            soname = arena_strndup(g_ar, raw + 7, (usize)(e - (raw + 7)));
+            break;   // the first soname row wins (the writer emits one)
+        }
+        line_start = nl ? nl + 1 : NULL;
+    }
+    if (!soname)
+        return arena_sprintf(g_ar, "'%s' carries no soname= row "
+                                    "(not rho's generated metadata)", path);
+    *soname_out = soname;
+    return NULL;
+}
+
+static char *path_join_root(const char *root, const char *p) {
+    if (p[0] == '/') return arena_strdup(g_ar, p);
+    return pj(root, p);
+}
+
+// Resolve one native row to (library path, soname). The soname is the
+// library's basename — through a pc row it comes from the .pc itself.
+// Errors carry the detail; the caller names the library.
+static char *native_resolve(const char *root, const char *dylib,
+                            const char *pc, char **lib_out, char **soname_out) {
+    char *lib;
+    if (dylib) {
+        lib = path_join_root(root, dylib);
+    } else {
+        char *pcp = path_join_root(root, pc);
+        char *soname = NULL;
+        char *e = pc_read(pcp, &soname);
+        if (e) return e;
+        const char *slash = strrchr(pcp, '/');
+        char *dir = slash ? arena_strndup(g_ar, pcp, (usize)(slash - pcp))
+                          : arena_strdup(g_ar, ".");
+        lib = pj(dir, soname);
+    }
+    if (!fexists(lib))
+        return arena_sprintf(g_ar, "'%s' is missing", lib);
+    *lib_out = lib;
+    *soname_out = arena_strdup(g_ar, path_basename(lib));
+    return NULL;
+}
+
 // ---- install -----------------------------------------------------------------
 
 static char *git_fetch(const PkgDep *d, const char *dst) {
@@ -645,6 +832,9 @@ char *pkg_cmd_lock(const char *root) {
     Graph g;
     char *e = graph_resolve(root, &g);
     if (e) return e;
+    Manifest mf;
+    e = load_manifest(root, &mf);
+    if (e) return e;
     char *buf = arena_strdup(g_ar,
                              "# rho lockfile v1 — generated by `rho pkg lock`; "
                              "do not edit\nversion = 1\n");
@@ -661,6 +851,27 @@ char *pkg_cmd_lock(const char *root) {
             buf = arena_sprintf(g_ar, "%svia = \"%s\"\n", buf, p->via);
         buf = arena_sprintf(g_ar, "%ssource = \"%s\"\ndigest = \"sha256:%s\"\nfiles = %zu\n",
                             buf, p->spec, hex, files);
+    }
+    // the native rows (D2e cut 3): the library's soname + the sha256
+    // over its content bytes — the hermetic-reconstruction pin
+    usize nn = ALEN(mf.natives);
+    for (usize i = 0; i < nn; i++) {
+        const PkgNative *t = &mf.natives[i];
+        char *lib = NULL, *soname = NULL;
+        char *re = native_resolve(root, t->dylib, t->pc, &lib, &soname);
+        if (re)
+            return arena_sprintf(g_ar, "native library '%s': %s", t->name, re);
+        char hex[65];
+        usize size = 0;
+        char *de = digest_native_file(lib, hex, &size);
+        if (de) return de;
+        const char *src = t->dylib
+            ? arena_sprintf(g_ar, "dylib:%s", t->dylib)
+            : arena_sprintf(g_ar, "pc:%s", t->pc);
+        buf = arena_sprintf(g_ar,
+                            "%s\n[[native]]\nname = \"%s\"\nsource = \"%s\"\n"
+                            "soname = \"%s\"\ndigest = \"sha256:%s\"\nsize = %zu\n",
+                            buf, t->name, src, soname, hex, size);
     }
     return write_file_atomic(pj(root, "rho.lock"), buf);
 }
@@ -748,40 +959,51 @@ char *pkg_cmd_add(const char *root, const char *src, const char *extra) {
 
 // ---- the build discipline check -----------------------------------------------
 
-char *pkg_build_check(const char *entry_path) {
-    // the nearest ancestor carrying rho.toml
+// the nearest ancestor carrying rho.toml (NULL when there is none)
+static char *find_pkg_root(const char *entry_path) {
     const char *slash = strrchr(entry_path, '/');
     char *dir = slash ? arena_strndup(g_ar, entry_path, (usize)(slash - entry_path))
                       : arena_strdup(g_ar, ".");
     bool absolute = entry_path[0] == '/';
-    char *root = NULL;
     char *walk = dir;
     for (;;) {
-        if (fexists(pj(walk, "rho.toml"))) {
-            root = walk;
-            break;
-        }
+        if (fexists(pj(walk, "rho.toml"))) return walk;
         const char *s = strrchr(walk, '/');
         if (!s || s == walk) {
             // the filesystem root ("/") or the cwd (".") — the last probe
             const char *last = absolute ? "/" : ".";
-            if (strcmp(walk, last) == 0) break;
+            if (strcmp(walk, last) == 0) return NULL;
             walk = (char *)last;
             continue;
         }
         walk = arena_strndup(g_ar, walk, (usize)(s - walk));
     }
+}
+
+char *pkg_build_check(const char *entry_path) {
+    char *root = find_pkg_root(entry_path);
     if (!root)
         return arena_sprintf(g_ar, "no rho.toml above '%s' — pkg build needs a package",
                              entry_path);
     if (!fexists(pj(root, "rho.lock"))) return NULL;   // nothing pinned yet
-    // every locked package must be vendored
+    // every locked package must be vendored; the [[native]] rows ride
+    // pkg_build_native_rows (their files live beside the tree, not
+    // under vendor/) — the block header tells the two apart
     char *text = read_whole(pj(root, "rho.lock"), NULL);
     if (!text) return arena_sprintf(g_ar, "cannot read '%s/rho.lock'", root);
     char *save = NULL;
+    bool in_native = false;
     for (char *line = strtok_r(text, "\n", &save); line;
          line = strtok_r(NULL, "\n", &save)) {
-        if (strncmp(line, "name = \"", 8) != 0) continue;
+        if (strcmp(line, "[[native]]") == 0) {
+            in_native = true;
+            continue;
+        }
+        if (strcmp(line, "[[package]]") == 0) {
+            in_native = false;
+            continue;
+        }
+        if (in_native || strncmp(line, "name = \"", 8) != 0) continue;
         char *end = strchr(line + 8, '"');
         if (!end) continue;
         char *nm = arena_strndup(g_ar, line + 8, (usize)(end - (line + 8)));
@@ -790,6 +1012,121 @@ char *pkg_build_check(const char *entry_path) {
                                  "package '%s' is locked but not vendored — "
                                  "run rho pkg install", nm);
     }
+    return NULL;
+}
+
+// one locked [[native]] row's hermetic check: re-resolve from the
+// recorded source (dylib:<as written> / pc:<as written>) and hash the
+// file — a moved or changed library refuses by name.
+static char *native_lock_verify(const char *root, const char *nm,
+                                const char *src, const char *dig) {
+    char *dylib = NULL, *pc = NULL;
+    if (strncmp(src, "dylib:", 6) == 0) {
+        dylib = arena_strdup(g_ar, src + 6);
+    } else if (strncmp(src, "pc:", 3) == 0) {
+        pc = arena_strdup(g_ar, src + 3);
+    } else {
+        return arena_sprintf(g_ar,
+                             "locked native '%s': unknown source '%s'", nm, src);
+    }
+    char *lib = NULL, *soname = NULL;
+    char *e = native_resolve(root, dylib, pc, &lib, &soname);
+    if (e)
+        return arena_sprintf(g_ar, "locked native '%s': %s", nm, e);
+    char hex[65];
+    char *de = digest_native_file(lib, hex, NULL);
+    if (de) return de;
+    const char *want = strncmp(dig, "sha256:", 7) == 0 ? dig + 7 : dig;
+    if (strcmp(hex, want) != 0)
+        return arena_sprintf(g_ar,
+                             "locked native '%s': '%s' changed since the lock "
+                             "(digest mismatch — relock after verifying the library)",
+                             nm, lib);
+    return NULL;
+}
+
+// D2e cut 3 — the [native] rows at build time: the --dylib derivation
+// plus the locked [[native]] rows' hermetic check. `cli` carries the
+// --dylib rows the command line already named (they win the dedup —
+// a manifest row resolving to the same file rides its CLI twin).
+char *pkg_build_native_rows(const char *entry_path, bool native_target,
+                            const char *const *cli, usize ncli,
+                            const char ***out, usize *nout) {
+    *out = NULL;
+    *nout = 0;
+    char *root = find_pkg_root(entry_path);
+    if (!root)
+        return arena_sprintf(g_ar, "no rho.toml above '%s' — pkg build needs a package",
+                             entry_path);
+    Manifest mf;
+    char *e = load_manifest(root, &mf);
+    if (e) return e;
+    usize nn = ALEN(mf.natives);
+    if (nn > 0 && !native_target)
+        return arena_sprintf(g_ar,
+                             "native library '%s' rides --target=native-* "
+                             "(the manifest's [native] rows)",
+                             mf.natives[0].name);
+    const char **rows = NULL;
+    for (usize i = 0; i < nn; i++) {
+        const PkgNative *t = &mf.natives[i];
+        char *lib = NULL, *soname = NULL;
+        char *re = native_resolve(root, t->dylib, t->pc, &lib, &soname);
+        if (re)
+            return arena_sprintf(g_ar, "native library '%s': %s", t->name, re);
+        // canonicalize for the dedup (the CLI row may spell the same
+        // file differently); the resolved spelling is what lands
+        char real[4096];
+        const char *canon = realpath(lib, real) ? arena_strdup(g_ar, real) : lib;
+        bool seen = false;
+        for (usize k = 0; k < ncli; k++) {
+            char creal[4096];
+            const char *ccanon = realpath(cli[k], creal) ? arena_strdup(g_ar, creal) : cli[k];
+            if (strcmp(ccanon, canon) == 0) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen) APUSH(rows, canon);
+    }
+    // the lock discipline: every locked [[native]] row must resolve
+    // to a file whose content hashes to the pinned digest
+    if (fexists(pj(root, "rho.lock"))) {
+        char *text = read_whole(pj(root, "rho.lock"), NULL);
+        if (!text) return arena_sprintf(g_ar, "cannot read '%s/rho.lock'", root);
+        char *save = NULL;
+        bool in_native = false;
+        char *nm = NULL, *src = NULL, *dig = NULL;
+        for (char *line = strtok_r(text, "\n", &save); line;
+             line = strtok_r(NULL, "\n", &save)) {
+            if (strcmp(line, "[[native]]") == 0 || strcmp(line, "[[package]]") == 0) {
+                if (in_native && nm && src && dig) {
+                    char *e2 = native_lock_verify(root, nm, src, dig);
+                    if (e2) return e2;
+                }
+                in_native = strcmp(line, "[[native]]") == 0;
+                nm = src = dig = NULL;
+                continue;
+            }
+            if (!in_native) continue;
+            if (strncmp(line, "name = \"", 8) == 0) {
+                char *end = strchr(line + 8, '"');
+                if (end) nm = arena_strndup(g_ar, line + 8, (usize)(end - (line + 8)));
+            } else if (strncmp(line, "source = \"", 10) == 0) {
+                char *end = strchr(line + 10, '"');
+                if (end) src = arena_strndup(g_ar, line + 10, (usize)(end - (line + 10)));
+            } else if (strncmp(line, "digest = \"", 10) == 0) {
+                char *end = strchr(line + 10, '"');
+                if (end) dig = arena_strndup(g_ar, line + 10, (usize)(end - (line + 10)));
+            }
+        }
+        if (in_native && nm && src && dig) {
+            char *e2 = native_lock_verify(root, nm, src, dig);
+            if (e2) return e2;
+        }
+    }
+    *out = rows;
+    *nout = ALEN(rows);
     return NULL;
 }
 

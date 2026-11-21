@@ -1266,7 +1266,12 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
     // FIXED window (the exec road's own 0x600000 seat, the whole
     // module body's absolute addresses riding it unmodified)
     if mac == 1 {
-      mn_window_establish(mut a, "dl_winfail");
+      // the dylib's own initializer rides the WIDE window (the
+      // wide law's other side: the dylib's reservation is what
+      // breaks a consumer's aligned placement — its own align-up
+      // deserves the same headroom; the ELF road's fixed window
+      // needs none)
+      mn_window_establish(mut a, "dl_winfail", 2);
     } else {
       mn_window_establish_fixed_linux(mut a, "dl_winfail");
     }

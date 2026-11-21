@@ -39,6 +39,14 @@ that `rho build` already consumes.
 lockfile, vendored path and git dependencies under `vendor/`.
 Installed packages are vendored in-tree — the bootstrap chain builds
 from vendored sources only; a gate run never touches a network.
+The manifest's `[native]` rows (D2e cut 3) declare native library
+dependencies — `{ dylib = "path" }` (the file itself, referenced in
+place) or `{ pc = "path.pc" }` (rho's generated metadata; the
+soname row derives the library beside it) — never vendored, never
+fetched; `rho pkg lock` pins them as `[[native]]` rows (soname +
+sha256 over the content bytes) and `rho pkg build --target=native-*`
+derives the build's `--dylib` rows from them, refusing by name when
+a locked library's bytes moved (the hermetic-reconstruction law).
 
 **Acceptance law.** Add/install/lock/vendor round-trips on a
 multi-package fixture tree; same input → byte-identical lockfile;

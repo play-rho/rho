@@ -49,7 +49,73 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
-### Session 179 (2026-11-21): D2f CUT 1 — THE REAL-LIBRARY ROW (alpine's own libz, the GNU-hash dep reader, both ELF roads)
+### Session 180 (2026-11-21): D2e CUT 3's LOCKING HALF — THE .pc-LOCKING ARC (rho.toml's [native] rows, rho.lock's [[native]] rows, the hermetic digest law; D2e CLOSED)
+
+The register's last open D2e tail: the lockfile's native rows +
+rho-pkg's consumption of the .pc row. THE MANIFEST: rho.toml's
+`[native]` section — `name = { dylib = "path" }` (the library
+file itself; system libraries referenced in place, never
+vendored or fetched — the no-network law) or `name = { pc =
+"path.pc" }` (rho's generated metadata from cut 1: THE SONAME
+ROW DERIVES the library beside the .pc — the --dylib
+derivation); sorted-by-name law, eight named refusal rows
+(unknown key, both dylib+pc, no source, illegal name, std,
+duplicate, a dep table in [native], a native table in [deps]).
+THE LOCK: `rho pkg lock` writes `[[native]]` rows — name,
+source as written (dylib:/pc:), soname (through the .pc when
+the row rides one), sha256 over the CONTENT bytes (the `shasum
+-a 256` shape — cross-checked against the system tool in the
+test), size — deterministic, the digest moves with the
+content. THE BUILD: `rho pkg build --target=native-*` resolves
+the manifest rows (absolute, realpath'd; a CLI --dylib row
+wins the dedup) and threads them through boot's delegation —
+boot's OWN `--dylib=` flag lands with this cut (repeatable,
+order-kept, forwarded as DYLIB rows on the selfcli channel;
+refused by name on the wasm road and every non-build verb).
+THE HERMETIC LAW: every locked [[native]] row re-resolves and
+re-hashes at build time — a moved, changed, or lying library
+refuses by name (exit 2, "digest mismatch"); a [native]-row
+manifest on a wasm-target build refuses ("rides
+--target=native-*"); the package discipline never mistakes a
+[[native]] row for a package (the vendor/ law keeps its own
+blocks).
+
+TWO LATENT DEFECTS the leg's first flights healed (both
+pre-existing, both exposed by the FIRST link-time exec consumer
+of a rho-built dylib — no E2E had ever ridden that road):
+(1) THE READER'S LAZY-PAIR READ — dylib_row's LC_DYLD_INFO_ONLY
+branch read the trie at +32/+36, the LAZY-BIND pair; the export
+pair rides at +40/+44. Every earlier E2E read clang-built
+libraries (which carry the modern LC_DYLD_EXPORTS_TRIE at
++8/+12 — the correct other branch) and the battery's synthetic
+fixture rode the same modern branch, so the classical branch
+answered an EMPTY export set, every symbol fell to libSystem,
+and dyld died "Symbol not found" at exec. Healed + pinned (a
+battery fixture whose lazy pair deliberately names garbage, the
+trie at the export pair). (2) THE WIDE-WINDOW LAW — the mac
+exec's window establish maps 4GiB+1KiB hintless and aligns x27
+UP to the next 4GiB line; once a rho dylib's own window rides
+the process the kernel's hintless placement stops landing
+aligned (measured live: 0x404000000, an 0xFC000000 align-up
+distance) and the pool write [x27+0x7F000000] fell OUTSIDE the
+mapping — SIGSEGV at startup. The --dylib-carrying exec (and
+the mac dylib initializer, its own second-dylib future) now
+maps the WIDE 8GiB+1KiB window (every possible align-up
+distance plus the window's 2GiB span fits); the plain exec's
+bytes are UNCHANGED (the law's top half rides the caller's
+flag — mn_window_establish's third parameter).
+
+Witnesses: pkgtest's native_manifest + native_lock_rows +
+native_build_rows (round-trip, the sorted law, the refusals,
+the system-sha256 cross-check, determinism, the CLI laws —
+selftest 2,551 green), the battery's lazy-pair fixture row, the
+dylib smoke's leg 6 (the mac117 artifact's own .pc consumed by
+a package through `rho pkg build`, the exec answering "pkg lock
+ok", the corrupted library refusing the next build by name).
+D2e CLOSED whole (cuts 1-3); D2's remaining surface: the
+dylib-callback row + the mac-system-dylib row, then G6.
+
+
 
 W.0.4.0h CLOSED first (row 7's executable C-ownership/callback
 pin rode the callback seat's fixture — the decision table's

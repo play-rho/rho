@@ -262,6 +262,10 @@ static int delegate_native(const Cli *c) {
         return 2;
     }
     fprintf(rf, "build\n%s\nTARGET:%s\n", c->paths[0], c->target);
+    // D2e cut 3: the --dylib rows ride the request (the CLI rows and
+    // the manifest's [native] derivation, in order — the selfcli law)
+    for (usize i = 0; i < ALEN(c->dylibs); i++)
+        fprintf(rf, "DYLIB:%s\n", c->dylibs[i]);
     fclose(rf);
     char cmd[8192];
     snprintf(cmd, sizeof cmd,

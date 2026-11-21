@@ -354,7 +354,35 @@ language parity and the native targets named by its acceptance:
   riding the SKIP rows), and the lockfile's native rows (the
   dep's path or soname + checksum — the hermetic-reconstruction
   claim's own seat; rho-pkg's manifest consumption of the .pc
-  row rides here too — OPEN);
+  row rides here too — LANDED 2026-11-21, the .pc-locking arc,
+  below). THE LOCKING ARC: rho.toml gains a `[native]` section —
+  `name = { dylib = "path" }` (the library file itself; system
+  libraries) or `name = { pc = "path.pc" }` (rho's generated
+  metadata — THE SONAME ROW DERIVES the library beside the .pc,
+  the --dylib derivation); native files are referenced in
+  place, never vendored or fetched (the no-network law). `rho
+  pkg lock` writes `[[native]]` rows (name, source as written,
+  soname, sha256 over the content bytes — the `shasum -a 256`
+  shape, cross-checkable — and size), sorted by name,
+  deterministic. `rho pkg build --target=native-*` resolves the
+  manifest's rows (absolute, realpath'd; a CLI --dylib row
+  wins the dedup) and threads them through boot's delegation —
+  the boot CLI's own `--dylib=` flag (repeatable, order-kept;
+  refused by name on the wasm road and on every non-build
+  verb), forwarded as DYLIB rows on the selfcli channel. THE
+  HERMETIC LAW: every locked [[native]] row re-resolves and
+  re-hashes at build — a moved, changed, or lying library
+  refuses by name (exit 2, "digest mismatch"); a [native]-row
+  manifest on a wasm-target build refuses by name ("rides
+  --target=native-*"); the package discipline (vendor/)
+  never mistakes a [[native]] row for a package. Witnesses:
+  pkgtest's native_manifest/native_lock_rows/native_build_rows
+  (round-trip, sorted law, eight refusal rows, the system-
+  sha256 cross-check, determinism, the digest moves with
+  content, the CLI laws), the dylib smoke's leg 6 (the
+  artifact's own .pc consumed by a package through `rho pkg
+  build`, the exec answering, the corrupted library refusing
+  the next build by name);
 - **D2f** — the real-library vertical proof, sanitizers, release
   documentation, and the compatibility matrix. CUT 1 LANDED
   (2026-11-21, session 179): THE REAL-LIBRARY ROW, first proof —

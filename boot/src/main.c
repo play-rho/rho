@@ -27,6 +27,7 @@ static bool known_verb(const char *v) {
 static void usage_line(void) {
     diag_say("usage:");
     diag_say("  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]");
+    diag_say("          --target=native-* [--dylib=lib.so]... [--export=f]...");
     diag_say("  rho run   <file.rho> [--set k=v]");
     diag_say("  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]");
     diag_say("  rho fmt   <file.rho>");
@@ -178,6 +179,18 @@ int cli_run(int argc, char **argv) {
                                verb);
             const char *e = argv[++i];
             APUSH(c.exports, e);
+        } else if (strncmp(a, "--dylib=", 8) == 0) {
+            // D2e cut 3: the native lane's shared-library dep rows —
+            // repeatable, flag order (the FIRST library exporting a
+            // symbol owns it, the selfcli law). Refused on the wasm
+            // road by name below (the native-lane law)
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'--dylib=' is a build flag, not a '%s' flag",
+                               verb);
+            const char *p = a + 8;
+            if (!*p) return refuse0("--dylib= wants a library path");
+            const char *row = p;   // APUSH needs an lvalue
+            APUSH(c.dylibs, row);
         } else if (strncmp(a, "--target=", 9) == 0) {
             // W.0.2.3h h4 (D19) + F5: the target profile is a
             // BUILD-TIME fact, never probed — boot seats the wasm
@@ -249,6 +262,13 @@ int cli_run(int argc, char **argv) {
     if (c.import_module && !c.import_memory)
         return refuse0("--import-module rides with --import-memory");
 
+    // D2e cut 3: --dylib rows ride the native lane only — the wasm
+    // road refuses them by name (never inert)
+    if (ALEN(c.dylibs) > 0
+        && (!c.target || strncmp(c.target, "native-", 7) != 0))
+        return refuse0("--dylib= rides --target=native-* "
+                       "(the wasm road has no shared-library lane)");
+
     if (diag_usage_hit()) {
         usage_line();
         return 2;
@@ -260,8 +280,23 @@ int cli_run(int argc, char **argv) {
 
     if (strcmp(verb, "build") == 0) {
         if (pkg_build_mode) {
-            char *e = pkg_build_check(c.paths[0]);
+            // D2e cut 3: the manifest's [native] rows derive this
+            // build's --dylib rows (the pc row's soname names the
+            // library); the locked [[native]] rows' hermetic check
+            // rides the same call, before any compilation
+            bool native_target = c.target && strncmp(c.target, "native-", 7) == 0;
+            const char **rows = NULL;
+            usize nrows = 0;
+            char *e = pkg_build_native_rows(c.paths[0], native_target,
+                                            c.dylibs, ALEN(c.dylibs),
+                                            &rows, &nrows);
             if (e) return refuse1("rho pkg: %s", e);
+            for (usize i = 0; i < nrows; i++) {
+                const char *row = rows[i];   // APUSH needs an lvalue
+                APUSH(c.dylibs, row);
+            }
+            char *e2 = pkg_build_check(c.paths[0]);
+            if (e2) return refuse1("rho pkg: %s", e2);
         }
         return drv_build(&c);
     }

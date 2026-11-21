@@ -136,11 +136,19 @@ pub fn dylib_row(path: string, wants: Vec[string]) -> Result[DylibRow, string] {
         }
         let cmd = d[at as usize] as i64 | d[at as usize + 1] as i64 << 8 | d[at as usize + 2] as i64 << 16 | d[at as usize + 3] as i64 << 24;
         let csz = d[at as usize + 4] as i64 | d[at as usize + 5] as i64 << 8 | d[at as usize + 6] as i64 << 16 | d[at as usize + 7] as i64 << 24;
-        // LC_DYLD_INFO_ONLY 0x80000022: export at +32/+36; the
-        // LC_DYLD_EXPORTS_TRIE 0x80000033: +8/+12
+        // LC_DYLD_INFO_ONLY 0x80000022: the twelve-u32 command —
+        // rebase(+8/+12) bind(+16/+20) weak(+24/+28) lazy(+32/+36)
+        // EXPORT(+40/+44); the LC_DYLD_EXPORTS_TRIE 0x80000033:
+        // +8/+12. (The first flight of D2e cut 3's locking arc —
+        // the FIRST link-time consumer of a rho-built artifact —
+        // caught the reader walking the LAZY pair: every earlier
+        // E2E read clang-built libraries, which carry the modern
+        // trie command, and the battery's synthetic fixture rode
+        // the same branch; the reader answered an empty export
+        // set and dyld died "Symbol not found" at exec.)
         if cmd == 2147483682 {
-          trie_off = rd32(d, at + 32);
-          trie_len = rd32(d, at + 36);
+          trie_off = rd32(d, at + 40);
+          trie_len = rd32(d, at + 44);
         }
         if cmd == 2147483699 {
           trie_off = rd32(d, at + 8);

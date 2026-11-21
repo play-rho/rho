@@ -1706,7 +1706,15 @@ pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylib
                         1
                       } else {
                         0
-                      }) {
+                      }, if dylibs.len() > 0 {
+                          // D2e cut 3's wide-window law: the
+                          // --dylib-carrying exec rides the wide
+                          // mapping (another rho window in the
+                          // process breaks aligned placement)
+                          1
+                        } else {
+                          0
+                        }) {
                       Result.Err(e2) => {
                         return Result.Err("stub: " + e2);
                       },

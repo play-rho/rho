@@ -38,6 +38,11 @@ void sha256_hex(const u8 digest[32], char out[65]);
 //   [deps]                      (optional section)
 //   depname = { path = "relpath" }
 //   depname = { git = "url", rev = "rev" }
+//   [native]                    (optional section, D2e cut 3)
+//   libname = { dylib = "path" }     the library file itself (system libs)
+//   libname = { pc = "path.pc" }     rho's generated metadata beside the
+//                                    artifact — the soname row derives the
+//                                    library path (the --dylib derivation)
 
 typedef struct {
     const char *name;     // vendored package name (the dep key)
@@ -46,10 +51,22 @@ typedef struct {
     const char *git_rev;  // git dep: the pinned rev (may be NULL)
 } PkgDep;
 
+// A native library dependency (D2e cut 3): exactly one of dylib/pc is
+// set — dylib names the library file directly, pc names rho's
+// generated <stem>.pc (whose soname= row resolves the library beside
+// it). Native files are referenced in place, never vendored or
+// fetched; the lockfile pins their identity (soname + sha256).
+typedef struct {
+    const char *name;     // the native row's key
+    const char *dylib;    // direct library path (relative to the root)
+    const char *pc;       // path to the .pc metadata file
+} PkgNative;
+
 typedef struct {
     const char *name;
     const char *version;
     PkgDep *deps;         // kept sorted by name (the writer's order)
+    PkgNative *natives;   // kept sorted by name (the writer's order)
 } Manifest;
 
 // Both return NULL on success or a named diagnostic (arena memory).
@@ -70,8 +87,22 @@ char *pkg_cmd_lock(const char *root);       // resolve + write rho.lock
 char *pkg_cmd_vendor(const char *root);     // rm vendor/, then install
 
 // pkg build discipline check (the CLI then runs the normal build):
-// refuses when the lock names a package vendor/ does not carry.
+// refuses when the lock names a package vendor/ does not carry
+// (the [[native]] rows ride pkg_build_native_rows below).
 char *pkg_build_check(const char *entry_path);
+
+// D2e cut 3 — the manifest's [native] rows at build time: resolves
+// each row to its library file (the --dylib derivation — a pc row's
+// soname names the library beside the .pc), refuses when rows exist
+// on a non-native target (they ride --target=native-* only), and
+// enforces the lock discipline for locked [[native]] rows (the file
+// present with the pinned sha256 — the hermetic-reconstruction law).
+// On success fills *out with the resolved absolute paths (manifest
+// order; a row whose path a CLI row already names rides that row) and
+// returns NULL.
+char *pkg_build_native_rows(const char *entry_path, bool native_target,
+                            const char *const *cli, usize ncli,
+                            const char ***out, usize *nout);
 
 // The `rho pkg <sub-verb>` CLI (argv already past "pkg"). Returns the
 // process exit code; refusals print and exit 2. `pkg build` never

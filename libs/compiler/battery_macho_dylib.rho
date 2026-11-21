@@ -162,6 +162,126 @@ test "macho: D2b cut 3 — the --dylib rows: the export-trie reader and the per-
     },
   }
 }
+test "macho: D2e cut 3 — the reader's LC_DYLD_INFO_ONLY branch: the export pair at +40/+44, never the lazy pair" {
+  // the locking arc's first flight found the reader walking the
+  // LAZY-BIND pair (+32/+36) on the classical command — every
+  // earlier E2E read clang-built libraries (the modern trie
+  // command at +8/+12) and the battery's own fixture above rode
+  // the same branch, so a rho-built artifact — the FIRST
+  // link-time consumer — answered an empty export set and dyld
+  // died "Symbol not found". This fixture pins the heal: a
+  // classical LC_DYLD_INFO_ONLY whose LAZY pair deliberately
+  // names garbage, the trie at the export pair
+  let mut t: Vec[u8] = Vec.default();
+  // node 0: terminal 0, one edge "_synth_" -> the child at 11
+  t.push(0);
+  t.push(1);
+  t.push(95);
+  t.push(115);
+  t.push(121);
+  t.push(110);
+  t.push(116);
+  t.push(104);
+  t.push(95);
+  t.push(0);
+  t.push(11);
+  // node 11: terminal 0, one edge "add" -> the leaf at 18
+  t.push(0);
+  t.push(1);
+  t.push(97);
+  t.push(100);
+  t.push(100);
+  t.push(0);
+  t.push(18);
+  // node 20: terminal 1 (a regular export), no edges
+  t.push(1);
+  t.push(0);
+  t.push(0);
+  let mut f: Vec[u8] = Vec.default();
+  let mut hdr = make([]u8, 32, 0);
+  hdr[0] = 207;
+  hdr[1] = 250;
+  hdr[2] = 237;
+  hdr[3] = 254;
+  hdr[4] = 12;
+  hdr[16] = 1;
+  hdr[20] = 48;
+  {
+    let mut hi: usize = 0;
+    while hi < 32 {
+      f.push(hdr[hi]);
+      hi = hi + 1;
+    }
+  };
+  // LC_DYLD_INFO_ONLY: cmd 0x80000022, cmdsize 48 (twelve u32),
+  // rebase/bind/weak all zero, the LAZY pair at +32/+36 naming
+  // GARBAGE (off 1000, size 999 — a reader on the lazy pair walks
+  // past the file or into junk), the EXPORT pair at +40/+44
+  // naming the trie at 80 (32 header + 48 command), 21 bytes
+  f.push(34);
+  f.push(0);
+  f.push(0);
+  f.push(128);
+  f.push(48);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  // rebase (+8/+12), bind (+16/+20), weak (+24/+28): six zero u32
+  let mut zi: usize = 0;
+  while zi < 24 {
+    f.push(0);
+    zi = zi + 1;
+  }
+  // lazy_off (+32) = 1000, lazy_size (+36) = 999 — the trap
+  f.push(232);
+  f.push(3);
+  f.push(0);
+  f.push(0);
+  f.push(231);
+  f.push(3);
+  f.push(0);
+  f.push(0);
+  // export_off (+40) = 80, export_size (+44) = 21
+  f.push(80);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  f.push(21);
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  {
+    let mut ti: usize = 0;
+    while ti < t.len() {
+      f.push(t.get(ti).get());
+      ti = ti + 1;
+    }
+  };
+  let fs = str_from_bytes(f.items(), f.len() as i32);
+  match io.write_file("build/zz_synth_dylib_di", fs) {
+    Result.Err(e) => {
+      printf("write failed: {}\n", e);
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let mut wants: Vec[string] = Vec.default();
+  wants.push("synth_add");
+  wants.push("synth_miss");
+  match dylib_row("build/zz_synth_dylib_di", wants) {
+    Result.Err(e2) => {
+      printf("dylib_row: {}\n", e2);
+      assert(false);
+      return;
+    },
+    Result.Ok(r) => {
+      printf("dyld-info exports={}\n", r.exports.len() as i64);
+      assert(r.exports.len() == 1);
+      assert(r.exports.get(0).get() == "synth_add");
+    },
+  }
+}
 test "macho: D2b cut 1 — the C lane lands on mac (libSystem imports, dyld stub/GOT/bind) and on BOTH ELF roads (D2-LNX cut 1); the wasm road refuses by name" {
   // the extern image: __DATA segment + LC_LOAD_DYLIB +
   // LC_DYLD_INFO_ONLY + the undefined rows + MH_NOUNDEFS cleared,

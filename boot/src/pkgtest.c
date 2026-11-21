@@ -456,6 +456,245 @@ static void vendor_base_e2e(void) {
          "alias re-installed");
 }
 
+// ---- D2e cut 3: the [native] manifest rows + the .pc-locking arc -------------
+
+// the manifest's [native] section: round-trip, the sorted law, the
+// named refusals
+static void native_manifest(void) {
+    Manifest m;
+    char *e = pkg_manifest_parse(
+        "name = \"app\"\nversion = \"0.1.0\"\n"
+        "\n[deps]\n"
+        "\n[native]\n"
+        "zlib = { dylib = \"/lib/libz.so.1\" }\n"
+        "demo = { pc = \"native/demo.pc\" }\n",
+        &m);
+    t_ok(e == NULL, "native manifest parses: %s", e ? e : "");
+    t_eq_i64((i64)ALEN(m.natives), 2);
+    t_eq_str(m.natives[0].name, "demo");   // the sorted law
+    t_eq_str(m.natives[0].pc, "native/demo.pc");
+    t_ok(m.natives[0].dylib == NULL, "pc row carries no dylib");
+    t_eq_str(m.natives[1].name, "zlib");
+    t_eq_str(m.natives[1].dylib, "/lib/libz.so.1");
+    char *w = pkg_manifest_write(&m);
+    t_eq_str(w,
+             "name = \"app\"\nversion = \"0.1.0\"\n"
+             "\n[native]\n"
+             "demo = { pc = \"native/demo.pc\" }\n"
+             "zlib = { dylib = \"/lib/libz.so.1\" }\n");
+
+    const char *bads[] = {
+        // unknown key
+        "name = \"a\"\nversion = \"1\"\n\n[native]\nx = { lib = \"y\" }\n",
+        "native key",
+        // both dylib and pc
+        "name = \"a\"\nversion = \"1\"\n\n[native]\nx = { dylib = \"y\", pc = \"z\" }\n",
+        "both dylib and pc",
+        // no source
+        "name = \"a\"\nversion = \"1\"\n\n[native]\nx = { }\n",
+        "has no source",
+        // illegal name
+        "name = \"a\"\nversion = \"1\"\n\n[native]\nX-y = { dylib = \"y\" }\n",
+        "not a library name",
+        // std reserved
+        "name = \"a\"\nversion = \"1\"\n\n[native]\nstd = { dylib = \"y\" }\n",
+        "std is reserved",
+        // duplicate
+        "name = \"a\"\nversion = \"1\"\n\n[native]\nx = { dylib = \"y\" }\nx = { dylib = \"z\" }\n",
+        "duplicate native",
+        // a dep table in the native section
+        "name = \"a\"\nversion = \"1\"\n\n[native]\nx = { path = \"y\" }\n",
+        "unknown native key",
+        // a native table in deps
+        "name = \"a\"\nversion = \"1\"\n\n[deps]\nx = { dylib = \"y\" }\n",
+        "unknown dep key",
+    };
+    for (usize i = 0; i < sizeof bads / sizeof bads[0]; i += 2) {
+        e = pkg_manifest_parse(bads[i], &m);
+        t_ok(has(e, bads[i + 1]), "refusal '%s': %s", bads[i + 1], e ? e : "");
+    }
+
+    // the add verb round-trips the native rows (load + rewrite)
+    char *root = troot();
+    e = pkg_cmd_init(root, "app");
+    t_ok(e == NULL, "init");
+    wfile(arena_sprintf(g_ar, "%s/rho.toml", root),
+          "name = \"app\"\nversion = \"0.1.0\"\n\n[native]\nd = { pc = \"d.pc\" }\n");
+    e = pkg_cmd_add(root, "libs/never-copied", "later");
+    t_ok(e != NULL, "add still refuses a bad path");
+    t_eq_str(rfile(arena_sprintf(g_ar, "%s/rho.toml", root)),
+             "name = \"app\"\nversion = \"0.1.0\"\n\n[native]\nd = { pc = \"d.pc\" }\n");
+}
+
+// a tiny helper: the system's own sha256 of a file (cross-checks the
+// lock's digest against an independent tool)
+static bool sys_sha256(const char *path, char out[65]) {
+    char *cmd = arena_sprintf(g_ar,
+                              "(sha256sum '%s' 2>/dev/null || shasum -a 256 '%s') "
+                              "| cut -d' ' -f1", path, path);
+    FILE *f = popen(cmd, "r");
+    if (!f) return false;
+    char buf[128];
+    usize n = fread(buf, 1, sizeof buf - 1, f);
+    buf[n] = '\0';
+    pclose(f);
+    char *nl = strchr(buf, '\n');
+    if (nl) *nl = '\0';
+    if (strlen(buf) != 64) return false;
+    memcpy(out, buf, 65);
+    return true;
+}
+
+// the lockfile's [[native]] rows: the soname through the .pc, the
+// content digest, determinism, the named refusals
+static void native_lock_rows(void) {
+    char *root = troot();
+    must_mkdir(arena_sprintf(g_ar, "%s/native", root));
+    wfile(arena_sprintf(g_ar, "%s/native/libdemo.so", root), "fake-demo-so-bytes");
+    wfile(arena_sprintf(g_ar, "%s/native/demo.pc", root),
+          "# rho native library metadata (D2e cut 1) - the consumer's link row. DO NOT EDIT.\n"
+          "name=demo\nsoname=libdemo.so\nexports=rho_add rho_scale\nversion=0.4.0-dev\n");
+    wfile(arena_sprintf(g_ar, "%s/native/libz.so.1", root), "fake-zlib-bytes");
+    wfile(arena_sprintf(g_ar, "%s/rho.toml", root),
+          "name = \"app\"\nversion = \"0.1.0\"\n"
+          "\n[native]\n"
+          "zlib = { dylib = \"native/libz.so.1\" }\n"
+          "demo = { pc = \"native/demo.pc\" }\n");
+
+    char *e = pkg_cmd_lock(root);
+    t_ok(e == NULL, "lock: %s", e ? e : "");
+    char *l1 = rfile(arena_sprintf(g_ar, "%s/rho.lock", root));
+    t_ok(has(l1, "[[native]]\nname = \"demo\""), "demo locked");
+    t_ok(has(l1, "source = \"pc:native/demo.pc\""), "the pc source as written");
+    t_ok(has(l1, "soname = \"libdemo.so\""), "the soname through the .pc");
+    t_ok(has(l1, "[[native]]\nname = \"zlib\""), "zlib locked");
+    t_ok(has(l1, "source = \"dylib:native/libz.so.1\""), "the dylib source");
+    t_ok(has(l1, "soname = \"libz.so.1\""), "the dylib soname is the basename");
+    t_ok(strstr(l1, "name = \"demo\"") < strstr(l1, "name = \"zlib\""),
+         "native rows sorted by name");
+    t_ok(has(l1, "size = 18"), "the demo size row");
+
+    // the digest cross-checks against the system's own tool
+    char hex[65];
+    t_ok(sys_sha256(arena_sprintf(g_ar, "%s/native/libdemo.so", root), hex),
+         "the system sha256 answered");
+    char *want = arena_sprintf(g_ar, "sha256:%s", hex);
+    t_ok(has(l1, want), "the digest is the file's own sha256");
+
+    // determinism: same tree -> byte-identical lock
+    e = pkg_cmd_lock(root);
+    t_ok(e == NULL, "lock 2");
+    t_eq_str(rfile(arena_sprintf(g_ar, "%s/rho.lock", root)), l1);
+
+    // the content moves -> the digest moves
+    wfile(arena_sprintf(g_ar, "%s/native/libdemo.so", root), "fake-demo-so-BYTES");
+    e = pkg_cmd_lock(root);
+    t_ok(e == NULL, "lock 3");
+    t_ok(strcmp(rfile(arena_sprintf(g_ar, "%s/rho.lock", root)), l1) != 0,
+         "digest moved with content");
+
+    // the named refusals
+    wfile(arena_sprintf(g_ar, "%s/rho.toml", root),
+          "name = \"app\"\nversion = \"0.1.0\"\n\n[native]\nx = { dylib = \"gone.so\" }\n");
+    e = pkg_cmd_lock(root);
+    t_ok(has(e, "gone.so") && has(e, "is missing"),
+         "missing library refuses: %s", e ? e : "");
+    wfile(arena_sprintf(g_ar, "%s/rho.toml", root),
+          "name = \"app\"\nversion = \"0.1.0\"\n\n[native]\nx = { pc = \"native/demo.pc\" }\n");
+    wfile(arena_sprintf(g_ar, "%s/native/demo.pc", root), "name=demo\nexports=x\n");
+    e = pkg_cmd_lock(root);
+    t_ok(has(e, "no soname= row"), "the pc without a soname refuses: %s", e ? e : "");
+}
+
+// pkg_build_native_rows: the --dylib derivation, the target law, the
+// dedup, and the locked rows' hermetic check
+static void native_build_rows(void) {
+    char *root = troot();
+    must_mkdir(arena_sprintf(g_ar, "%s/native", root));
+    wfile(arena_sprintf(g_ar, "%s/native/libdemo.so", root), "fake-demo-so-bytes");
+    wfile(arena_sprintf(g_ar, "%s/native/demo.pc", root),
+          "name=demo\nsoname=libdemo.so\nexports=rho_add\nversion=0.4.0-dev\n");
+    wfile(arena_sprintf(g_ar, "%s/native/libz.so.1", root), "fake-zlib-bytes");
+    wfile(arena_sprintf(g_ar, "%s/main.rho", root), "fn main() { }\n");
+    wfile(arena_sprintf(g_ar, "%s/rho.toml", root),
+          "name = \"app\"\nversion = \"0.1.0\"\n"
+          "\n[native]\n"
+          "zlib = { dylib = \"native/libz.so.1\" }\n"
+          "demo = { pc = \"native/demo.pc\" }\n");
+    const char *entry = arena_sprintf(g_ar, "%s/main.rho", root);
+
+    // the target law: rows exist but the build is not native-lane
+    const char **rows = NULL;
+    usize nrows = 0;
+    char *e = pkg_build_native_rows(entry, false, NULL, 0, &rows, &nrows);
+    t_ok(has(e, "rides --target=native-*"), "wasm refuses native rows: %s", e ? e : "");
+
+    // the derivation: both rows resolve, in manifest order (sorted:
+    // demo first), absolute and canonical (realpath — /tmp is
+    // /private/tmp on darwin)
+    char realroot[4096];
+    t_ok(realpath(root, realroot) != NULL, "realpath root");
+    e = pkg_build_native_rows(entry, true, NULL, 0, &rows, &nrows);
+    t_ok(e == NULL, "resolve: %s", e ? e : "");
+    t_eq_i64((i64)nrows, 2);
+    t_eq_str(rows[0], arena_sprintf(g_ar, "%s/native/libdemo.so", realroot));
+    t_eq_str(rows[1], arena_sprintf(g_ar, "%s/native/libz.so.1", realroot));
+
+    // the CLI dedup: a manifest row resolving to a file the CLI named
+    // rides its twin (out keeps only the other row)
+    const char *cli[1] = { arena_sprintf(g_ar, "%s/native/libz.so.1", root) };
+    e = pkg_build_native_rows(entry, true, cli, 1, &rows, &nrows);
+    t_ok(e == NULL, "dedup: %s", e ? e : "");
+    t_eq_i64((i64)nrows, 1);
+    t_eq_str(rows[0], arena_sprintf(g_ar, "%s/native/libdemo.so", realroot));
+
+    // the lock discipline: locked bytes changed -> the named refusal
+    e = pkg_cmd_lock(root);
+    t_ok(e == NULL, "lock: %s", e ? e : "");
+    wfile(arena_sprintf(g_ar, "%s/native/libz.so.1", root), "moved-zlib-bytes");
+    e = pkg_build_native_rows(entry, true, NULL, 0, &rows, &nrows);
+    t_ok(has(e, "locked native 'zlib'") && has(e, "digest mismatch"),
+         "the changed library refuses: %s", e ? e : "");
+
+    // a missing locked file refuses too (the manifest row's own
+    // resolution names it first — the same refusal either way)
+    sh(arena_sprintf(g_ar, "rm '%s/native/libz.so.1'", root));
+    e = pkg_build_native_rows(entry, true, NULL, 0, &rows, &nrows);
+    t_ok(has(e, "zlib") && has(e, "is missing"),
+         "the missing library refuses: %s", e ? e : "");
+
+    // an unknown locked source refuses by name
+    wfile(arena_sprintf(g_ar, "%s/rho.toml", root),
+          "name = \"app\"\nversion = \"0.1.0\"\n");
+    wfile(arena_sprintf(g_ar, "%s/rho.lock", root),
+          "# rho lockfile v1\ndummy = 1\n\n[[native]]\nname = \"x\"\n"
+          "source = \"git:nowhere\"\nsoname = \"x.so\"\n"
+          "digest = \"sha256:0000\"\nsize = 1\n");
+    e = pkg_build_native_rows(entry, true, NULL, 0, &rows, &nrows);
+    t_ok(has(e, "unknown source 'git:nowhere'"), "the unknown source refuses: %s",
+         e ? e : "");
+
+    // [[native]] rows never demand vendor/ (the package discipline
+    // keeps its own law)
+    e = pkg_build_check(entry);
+    t_ok(e == NULL, "native rows leave the vendor check alone: %s", e ? e : "");
+
+    // the CLI laws: --dylib on the wasm road refuses by name; the
+    // flag never rides the other verbs
+    int rc = sh(arena_sprintf(g_ar,
+                              "cd '%s' && '%s' build main.rho --dylib=native/libdemo.so "
+                              "> dy.out 2>&1", root, repo_rho()));
+    t_ok(rc == 2 * 256, "the wasm --dylib refusal exits 2 (got %d)", rc);
+    t_ok(has(rfile(arena_sprintf(g_ar, "%s/dy.out", root)), "rides --target=native-*"),
+         "the refusal names the law");
+    rc = sh(arena_sprintf(g_ar,
+                          "cd '%s' && '%s' run main.rho --dylib=x.so > dr.out 2>&1",
+                          root, repo_rho()));
+    t_ok(rc == 2 * 256, "--dylib is not a run flag (got %d)", rc);
+    t_ok(has(rfile(arena_sprintf(g_ar, "%s/dr.out", root)), "is a build flag"),
+         "the verb refusal names the law");
+}
+
 Suite pkg_suite(void) {
     static Test tests[] = {
         { "sha256_vectors", sha256_vectors },
@@ -466,6 +705,9 @@ Suite pkg_suite(void) {
         { "refusal_catalog", refusal_catalog },
         { "build_discipline", build_discipline },
         { "vendor_base_e2e", vendor_base_e2e },
+        { "native_manifest", native_manifest },
+        { "native_lock_rows", native_lock_rows },
+        { "native_build_rows", native_build_rows },
         { NULL, NULL },
     };
     return (Suite){ .name = "pkg", .tests = tests };

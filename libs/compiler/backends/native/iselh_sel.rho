@@ -1804,11 +1804,24 @@ pub fn entry_stub_arm64(code: []u8) -> Result[[]u8, string] {
 // entry_stub_arm64_mac_env's inline sequence (the pure-seam law:
 // bytes-neutral, pinned by the artifact diff — D2c cut 2's dylib
 // init head is the second caller)
-pub fn mn_window_establish(mut a: Asm, fail: string) {
+// `top` is the length's 32..47-bit half: 1 = the historical
+// 4GiB+1KiB mapping (every plain exec — the byte law), 2 = the
+// WIDE 8GiB+1KiB window a --dylib-carrying exec maps. THE WIDE
+// LAW (D2e cut 3's locking arc, its first flight): once a
+// rho-built dylib rides the process its own window reservation
+// breaks the kernel's aligned-placement habit — the hintless
+// mmap returned a base 0xFC000000 below the next 4GiB line and
+// the align-up x27 left the pool write [x27+0x7F000000] OUTSIDE
+// the mapping (SIGSEGV at startup, measured live). The wide
+// mapping keeps every possible align-up distance (< 4GiB) plus
+// the window's own 2GiB span inside the reservation; the
+// virtual address space is ample and nothing else reads the
+// length
+pub fn mn_window_establish(mut a: Asm, fail: string, top: i32) {
   mn_movz(mut a, 0, 0);
   mn_movz(mut a, 1, 0);
   mn_movk16(mut a, 1, 1024);
-  mn_movk_hw(mut a, 1, 1, 2);
+  mn_movk_hw(mut a, 1, top, 2);
   mn_movz(mut a, 2, 3);
   mn_movz(mut a, 3, 4098);
   mn_movn_x(mut a, 4, 0);
@@ -1920,7 +1933,7 @@ pub fn entry_stub_arm64_mac(code: []u8) -> Result[[]u8, string] {
 // stub byte-identical (every standing artifact unmoved — the
 // emission-inert-by-construction law)
 pub fn entry_stub_arm64_mac_env(code: []u8, wants_env: i32) -> Result[[]u8, string] {
-  return entry_stub_arm64_mac_env_t(code, wants_env, 0);
+  return entry_stub_arm64_mac_env_t(code, wants_env, 0, 0);
 }
 // E2 native cut 4: the THREADS twin — after the window stands,
 // the stub parks x27 into __DATA's BASE CELL (the pre-zeroed
@@ -1928,7 +1941,11 @@ pub fn entry_stub_arm64_mac_env(code: []u8, wants_env: i32) -> Result[[]u8, stri
 // and the writer patches the page delta against the cell's
 // seat — the D2c cell law generalized to the exec road). Every
 // spawned thread's trampoline reloads its window from the cell
-pub fn entry_stub_arm64_mac_env_t(code: []u8, wants_env: i32, wants_threads: i32) -> Result[[]u8, string] {
+// wants_dl (D2e cut 3's wide-window law): a --dylib-carrying exec
+// rides the WIDE 8GiB window mapping — another rho window in the
+// process breaks the kernel's aligned placement habit and the
+// plain 4GiB reservation can leave the aligned x27 outside itself
+pub fn entry_stub_arm64_mac_env_t(code: []u8, wants_env: i32, wants_threads: i32, wants_dl: i32) -> Result[[]u8, string] {
   let mut a = Asm.new();
   if wants_env == 1 {
     // the park captures BOTH entry blocks: envp in x2 AND argv in
@@ -1941,7 +1958,11 @@ pub fn entry_stub_arm64_mac_env_t(code: []u8, wants_env: i32, wants_threads: i32
   }
   // N1.1d: park X27 = the heap window (the shared emission —
   // mn_window_establish's own law; the fail tail is the stub's)
-  mn_window_establish(mut a, "entry_winfail");
+  mn_window_establish(mut a, "entry_winfail", if wants_dl == 1 {
+    2
+  } else {
+    1
+  });
   if wants_threads == 1 {
     // the base-cell store: adrp x10, +0 (the writer's patch
     // seat) + str x27, [x10] — the trampoline's reload pair's
