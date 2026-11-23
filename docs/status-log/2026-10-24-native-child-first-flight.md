@@ -214,7 +214,14 @@ contiguous 577–928 block) moved verbatim to
 2026-11-08--11-21-w-prod-closed-rows.md, slice-proved
 byte-identical; each row keeps its pointer; the intro's
 archive list and the index updated in the same commit. The
-file lands at 782 lines; the D3 guard green through.
+file lands at 782 lines. The SAME CUT took phase-n-native.md
+(1,240 → 911): its CLOSED subsections — N1.isl-lane,
+N1.elf-exec with its three closed tail rows, 337 lines —
+moved verbatim to 2026-10-31--11-05-n1-isl-elfexec-records.md,
+slice-proved; the N1.x LIVE row body stays whole (it archives
+when the row closes — the deeper restructure is the row's own
+close-out work, not a mid-hold cut). The D3 guard green
+through both.
 
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
