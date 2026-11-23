@@ -185,9 +185,10 @@ stmt 50/50, irgen 8/8, ir 14/14; astparity 332/332 (the
 refined parser AST-neutral); typarity 229/229 (the consults
 add refusals, not type shapes — --dump-types untouched);
 the CLI goldens 15/15; the conformance map no-empty-rows;
-BOTH determinism canaries byte-identical (the self canary
-wasm-valid — today's whole arc is check-side and
-error-channel, zero emission drift, no re-pin owed); and
+boot's --selftest 2555/0; fuzzleg 506/506 truncations defined
+(both compilers); BOTH determinism canaries byte-identical
+(the self canary wasm-valid — today's whole arc is check-side
+and error-channel, zero emission drift, no re-pin owed); and
 loop_audit clean over the core lanes (the no-hang guard).
 The gate's remaining legs (the threads-profile family, the
 docker seats, 15/15b/16 on the parked child) ride the next
