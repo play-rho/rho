@@ -120,6 +120,31 @@ file — and the stock superdiff re-registers the expectation
 companion fixtures, the release's
 evidence claim rides the full parity again).
 
+THE FLIGHT LEDGER's own honesty row: the first relaunch
+(18:54:14) was KILLED at ~19:00 — a coverage audit mid-flight
+found the two-row comma law needed a refinement (the block's
+close expect rides ONLY the statement-start comma; a
+mid-statement comma's boot row 2 is the form's own ';'
+expectation) and the edit touched libs/compiler/parse/pexpr.rho
+WITH THE FLIGHT IN THE AIR — the no-edits-during-flight law
+broken once, the flight uncertifiable the moment the bytes
+moved (its module reads' vintage unknowable). Killed, the
+refinement verified against boot on all four shapes + the
+rebuilt mirror (b8123ce, battery_stmt's pin intact, astparity
+332/332), and the ring relaunched from the clean committed
+tree at 19:03:07 (RHO_RING2_CAP=64800 → cap 13:03 Nov 24,
+RHO_RING2_FUEL=2^46; leg 1 green, leg 2 flying). THE LAW,
+sharpened: the flight freezes libs/ AND std/ from launch to
+park — not even uncommitted refinements; the coverage tail
+(0f6c20c's three fixtures: the managed RETURN seat, the nested
+Vec-key application, the transitive tvar-carrying bound) was
+verified through the STAGED MIRROR under wasmtime (the selfcli
+channel rides the flight's lock for its whole duration — the
+mirror is the self road's flight-safe twin) and the bench
+table re-measured on the candidate tree (G1's bars hold:
+rho/rust 1.1x–2.9x, checksums agreeing across all three
+columns).
+
 ### Session 183 (2026-11-22): G6's evidence day — gate #4 green whole, the superdiff final on its registered expectation, the release armed on the ring's park
 
 The release day, one session. Gate #4 (the post-886aeb2 tree —
