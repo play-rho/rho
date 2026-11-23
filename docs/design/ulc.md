@@ -6,9 +6,11 @@ written BEFORE any code — "the scheduler shape decided by the
 profile, not by fashion; registration only; nothing starts
 before the profile row is green." This document IS the profile
 row: the measurements (made 2026-11-23 on the release-candidate
-tree, darwin 25.2 / arm64 / 12 physical cores, tools reproducible
-via [`tools/ulc_probe_c.sh`](../../tools/ulc_probe_c.sh) and the
-staged-mirror rho probes below), the three seat finds the
+tree, darwin 25.2 / arm64 / 12 physical cores, reproducible via
+[`tools/ulc_probe_c.sh`](../../tools/ulc_probe_c.sh) — the host
+cost classes and the wake-delivery legs — and
+[`tools/ulc_probe_rho.sh`](../../tools/ulc_probe_rho.sh) — the
+shipped seats on all four roads), the three seat finds the
 profiling itself surfaced, and the five registered questions
 answered. The CODE rows — the stack-switch seats, the runner,
 the std surface — ride their own window after 0.4.0, and after
@@ -42,7 +44,7 @@ repeat-run final-state invariants.
 | leg | cost | class |
 | --- | --- | --- |
 | plain call (the floor) | 1.2 ns | call |
-| **one cooperative stack switch** (the complete AAPCS64 callee-saved park: x19–x28, fp, lr, d8–d15, sp — 21 words, the D2d callback row's own set) | **6.6 ns** | call |
+| **one cooperative stack switch** (the complete AAPCS64 callee-saved park: x19–x28, fp, lr, d8–d15, sp — 21 words, 168 bytes; the D2d callback row's own law — park the WHOLE set, never a subset) | **6.6 ns** | call |
 | `__ulock_wait` on an already-changed word (the cheapest futex-class op: entry + compare + return) | 100 ns | syscall |
 | `pthread_create` + `pthread_join` (trivial body) | 12,157 ns | syscall+ |
 
@@ -61,8 +63,9 @@ externally timed over 200 runs each, min-diff arithmetic; not
 fixtures, no registered count), built through the self mirror
 (`tools/self_mirror.sh --native`) on the mac lane — now
 REPRODUCIBLE as [`tools/ulc_probe_rho.sh`](../../tools/ulc_probe_rho.sh)
-(`--mac` default, `--docker` for both ELF roads; the handoff
-row is the find-a fix's own before/after pin):
+(`--mac` default, `--docker` for both ELF roads, `--wasm` for
+the threads road; the handoff row is the find-a fix's own
+before/after pin):
 
 - **spawn+join, trivial closure: ~94 µs end to end** — the pair
   mint, the `LDADDAL` slot claim, `pthread_create` through the
@@ -348,6 +351,12 @@ task.count() -> usize          // live tasks on this runner (the honest introspe
   determinism on one runner) is what makes most ulc tests
   CANARY-eligible — the scheduler row's own gift to the
   evidence line.
+- **The symbol-space row**: 0.4.0's syntax close means the
+  names above (`task` the module, `Task` the type, its
+  methods) are NOT free — the ulc window's first spec act is
+  `spec/syntax.md` §9 rows for every name it adds (the
+  register's own anti-relapse anchor; the docs-consistency
+  gate leg refuses grammar growth without them).
 
 ## Acceptance (the profile row's green condition — met by this document)
 
