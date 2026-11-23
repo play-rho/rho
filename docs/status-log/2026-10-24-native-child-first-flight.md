@@ -136,7 +136,12 @@ count).
 THE EVIDENCE SET RE-VERIFIED GREEN on the committed tree at the
 session's tail (environment-drift catch, all boot-road legs —
 no lock, no rebuild): boot --selftest 2555/0, the CLI goldens
-15/15, astparity 332/332, fuzzleg 506/506. The superdiff row
+15/15, astparity 332/332, fuzzleg 506/506, the conformance map
+no-empty-rows, the port map rewritten byte-identical (a clean
+git status after the run — its own green row), and both new
+probe tools clean-room re-run green (the C probe from a wiped
+build dir: consistent numbers, wake102 3001.0 vs wake101 105.0).
+The superdiff row
 was deliberately NOT re-run (it wants the self road through
 the locked channel) and stands UNMOVED at its registered
 650/0/19. Find-a's fix line pinned for the landing session:
