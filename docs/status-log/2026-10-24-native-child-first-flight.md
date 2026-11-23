@@ -151,6 +151,22 @@ The status-log soft-cap cut rode this session's commits
 1,010-line crossing, slice-reconstruction-proved; the index and
 the live header updated in the same commit).
 
+**The second coverage leg** — the std families the first leg
+did not reach, audited whole: regex/json/utf8. The verdict
+mirrors the first leg's: dense and disciplined (the 16-refusal
+compile catalog, the leftmost-longest/capture/iteration laws,
+surrogate pairs and every unpaired shape, the 2^53 edge, the
+U+FFFD replacement law). One method note: the audit first
+mis-called `is_match` as uncovered (imported, apparently
+uncalled) — re-verification found it exercised inside the
+nomatch helper; every registered gap below was grepped
+suite-wide before registration. The residual (all fixture
+additions, post-park, they move the superdiff count): regex's
+O(n·m) claim unpinned at pathological scale (no robust-family
+row, no props round), the empty pattern and the embedded NUL,
+json's 1e309-class overflow answer and the deep-nesting
+recursion edge.
+
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
 Arrived 20:54 with the ring flight healthy (relaunched 19:03,

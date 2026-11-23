@@ -1070,3 +1070,25 @@ TODO items (in rough value order, none scheduled yet):
   cross-checked against the standing law before landing (the
   panic catalog's stack text, §27-2's citation, the never-list's
   freedom, Channel's send/recv/close signatures).
+  **THE SECOND COVERAGE LEG (session 188, same window)**: the
+  std families the first leg did not reach audited whole —
+  regex/json/utf8. Verdict: dense and disciplined (regex's
+  16-refusal compile catalog, the leftmost-longest and capture
+  and iteration laws, byte semantics; json's surrogate pairs
+  AND every unpaired shape, the 2^53 precision edge, -0.0, the
+  four malformed parses; utf8's U+FFFD replacement law and the
+  4-byte boundary — `is_match` verified exercised inside the
+  nomatch helper, a gap the audit first mis-called and
+  re-verified before registering). The residual, verified
+  uncovered suite-wide, all fixture additions riding the
+  post-park window (they move the superdiff count): (1) regex
+  has NO pathological-scale row — the O(n·m) single-pass claim
+  is unpinned under stress (a long subject under an
+  alternation-nest pattern, the robust family's own form; the
+  props rounds cover sort/bs/stack/insdel/parse/utf8 but no
+  regex round); (2) the EMPTY pattern `compile("")` and an
+  embedded NUL byte in the subject — byte-semantics edges the
+  catalog does not reach; (3) json's number-overflow shape
+  (a 1e309-class literal — the f64-inf answer, refusal or
+  defined encoding, is unpinned) and the deep-nesting depth
+  (the parser's recursion answer at the stack law's own edge).
