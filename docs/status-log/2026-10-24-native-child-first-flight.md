@@ -252,6 +252,16 @@ hyphen-notation spellings of type-system's 28.1/28.2 subheads
 — a notation variance worth one line in the post-park docs
 pass, not a defect. ZERO true danglers inside spec/.
 
+**The tooling coverage census** (the audit question turned on
+the tools themselves): 25+ tools carry no dedicated *_test
+harness — and the set decomposes into the evidence-instrument
+class (gate.sh, the smoke family, the ring, superdiff's kin,
+the probes): their test IS the golden comparison every run
+performs, the repo's own law for verification instruments; the
+wrapper/utility class that needs self-tests (cap.sh, the
+selfcli harnesses, and now spec_cov) HAS them. No gap
+registered — the census is the record.
+
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
 Arrived 20:54 with the ring flight healthy (relaunched 19:03,
