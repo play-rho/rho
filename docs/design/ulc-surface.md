@@ -165,13 +165,13 @@ task.sleep_ns(n: u64)                    // yields until the deadline
 - The buffer is a plain ring owned by the Mailbox (a struct
   ref like `Channel`'s, but its words are PLAIN — no atomics:
   single-runner cross-task access is intra-thread, the
-  join-fenced discipline's own class). `send`/`recv` on an
-  empty/full/closed mailbox YIELD (round-robin through the
-  FIFO) instead of parking: the deadlock class becomes a
-  spin-with-progress class — if every task on the runner is
-  parked on a mailbox, the RUNNER detects the quiescent cycle
-  and panics defined (`task: all tasks parked`) — the
-  bounded-answer law, no hang, ever.
+  join-fenced discipline's own class). `send`/`recv` on a
+  full/empty (not closed) mailbox YIELD — the task deschedules
+  to the back of the FIFO and the runner advances its siblings;
+  nothing spins. When EVERY task on the runner sits yielded on
+  a mailbox, the RUNNER detects the quiescent cycle and panics
+  defined (`task: all tasks parked`) — the bounded-answer law,
+  no hang, ever.
 - `Option`/`bool` mirror `Channel`'s own law exactly (close is
   the one-way drain: recv drains then returns None; send
   returns false) — one mental model across both families.
