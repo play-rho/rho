@@ -157,6 +157,7 @@ ok   file:tests/diag/extern_ffi_variadic_test.rho
 ok   file:tests/diag/extern_ffi_weak_param_test.rho
 ok   file:tests/diag/f32_underflow_test.rho
 ok   file:tests/diag/facade_selfuse_miss_test.rho
+ok   file:tests/diag/ffi_c_managed_ret_test.rho
 ok   file:tests/diag/ffi_c_managed_test.rho
 ok   file:tests/diag/ffi_c_payload_enum_test.rho
 ok   file:tests/diag/field_on_scalar_test.rho
@@ -190,6 +191,7 @@ ok   file:tests/diag/forpat_variant_test.rho
 ok   file:tests/diag/futex_arity_refusal_test.rho
 ok   file:tests/diag/futex_lane_refusal_test.rho
 ok   file:tests/diag/generic_annotation_mismatch_test.rho
+ok   file:tests/diag/generic_bound_ord_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/if_arms_unify_test.rho
 ok   file:tests/diag/if_cond_bool_test.rho
@@ -441,6 +443,7 @@ ok   file:tests/lang/for_test.rho
 ok   file:tests/lang/forpat_test.rho
 ok   file:tests/lang/generic_annotation_test.rho
 ok   file:tests/lang/generic_identity_edges_test.rho
+ok   file:tests/lang/generic_key_transitive_test.rho
 ok   file:tests/lang/generic_literal_identity_test.rho
 ok   file:tests/lang/generic_trait_test.rho
 ok   file:tests/lang/generics_test.rho
@@ -621,7 +624,9 @@ ok   file:tests/std/io_fdhygiene_test.rho
 ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_decode_test.rho
 ok   file:tests/std/json_test.rho
+ok   file:tests/std/map_struct_key_test.rho
 ok   file:tests/std/map_traits_test.rho
+ok   file:tests/std/map_vec_key_test.rho
 ok   file:tests/std/parse_test.rho
 ok   file:tests/std/pipelines_test.rho
 ok   file:tests/std/process_exit_test.rho
@@ -663,4 +668,4 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-665/665 passed
+670/670 passed
