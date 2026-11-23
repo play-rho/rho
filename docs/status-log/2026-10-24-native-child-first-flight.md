@@ -206,6 +206,16 @@ OPEN markers are verbatim history (never touched); the
 belong to families (the `*at` live E2E, the ELF debug seat)
 docker does not answer — left honest.
 
+**The phase-file cut** (the same protocol law, the phase side):
+phase-w-production.md rode the ~1,000-line line through the
+0.4.0 window; the four CLOSED rows' full records (W.rm, 141
+lines; W.weak, 92; W.paystamp, 81; W.ffi-native, 34 — the
+contiguous 577–928 block) moved verbatim to
+2026-11-08--11-21-w-prod-closed-rows.md, slice-proved
+byte-identical; each row keeps its pointer; the intro's
+archive list and the index updated in the same commit. The
+file lands at 782 lines; the D3 guard green through.
+
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
 Arrived 20:54 with the ring flight healthy (relaunched 19:03,
