@@ -176,20 +176,32 @@ NOINLINE (an inlined switch parks the wrong link register —
 wedged the first draft); the mirror's native artifact needs a
 manual chmod without `--run`.
 
-THE LINUX LANES JOIN THE TABLE, measured not inspected:
-`self_mirror.sh` gained `--target=native-arm64|native-amd64`
-(the additive ELF pass-through to `driver.build_native`, the
-existing mac/wasm paths untouched, tested by the six builds +
-runs below), and the same probe shapes ran under the docker
-seats (alpine:3.20, 200 runs per variant, container startup
-amortized; amd64 under emulation on this arm64 host): arm64-
-linux spawn+join 35.0µs / handoff 37.4µs; amd64-linux 65.8µs /
-29.7µs — **the linux futex wakes DELIVER on both ELF roads**
-(µs-class, three orders under the mac lane's bound-bound
-handoff), upgrading find-a's linux exemption from inspection
-to measurement in the doc. Ring still healthy at the
-session's docs cut; the release verification on the park is
-untouched by this session.
+THE LINUX LANES AND THE WASM ROAD JOIN THE TABLE, measured not
+inspected: `self_mirror.sh` gained `--target=native-arm64|
+native-amd64` (the additive ELF pass-through to
+`driver.build_native`, the existing mac/wasm paths untouched,
+tested by the six builds + runs below), and the same probe
+shapes ran under the docker seats (alpine:3.20, 200 runs per
+variant, container startup amortized; amd64 under emulation on
+this arm64 host): arm64-linux spawn+join 35.0µs / handoff
+37.4µs; amd64-linux 65.8µs / 29.7µs — **the linux futex wakes
+DELIVER on both ELF roads** (µs-class, three orders under the
+mac lane's bound-bound handoff), upgrading find-a's linux
+exemption from inspection to measurement in the doc. The
+FOURTH road then joined: wasm-threads (boot's own
+`--target=wasm32-wasi-threads` under the external engine with
+`-S threads`) at 34.9µs / 40.1µs — the engine's
+memory.wait/notify wakes deliver too. A hypothesis TESTED AND
+RETRACTED on the way: wasmtime_leg's threads leg looked
+short an `-S threads` (the probe's spawning module cannot
+instantiate without it) — but the leg's six lang fixtures
+carry no thread-spawn import and run clean both ways
+(verified 6/6 before and after), the spawning fixtures ride
+spawn_leg which already carries the flag; NO defect, the
+tooling healthy — recorded so the next session does not
+re-chase it. Ring still healthy at the session's docs cut;
+the release verification on the park is untouched by this
+session.
 
 ### Session 186 (2026-11-23): THE RING CHILD'S FUEL-CEILING DEATH — the release held whole on the contingency's own orphan-dies branch; the deferred five land; the ring re-armed
 

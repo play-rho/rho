@@ -73,7 +73,7 @@ row is the find-a fix's own before/after pin):
   ~50 ms** — NOT a cost class. It is the bound, and it is the
   P1 defect below: on this seat the wake does not land.
 
-### The linux lanes, measured end to end (the docker seats)
+### The linux lanes and the wasm road, measured end to end
 
 The same three probe shapes built for both ELF roads
 (`self_mirror.sh --target=native-arm64|native-amd64`, the
@@ -81,18 +81,29 @@ extension this profile added) and run under alpine:3.20
 containers, 200 runs per variant with the container's own
 startup amortized into the diff (amd64 rides docker emulation
 on this arm64 host — a ~2× penalty visible in its baseline;
-the arm64-linux numbers are native):
+the arm64-linux numbers are native). The wasm road rides BOOT
+directly (`--target=wasm32-wasi-threads`, the one threads
+target boot seats) under the external engine with `-S threads`
+— a SPAWNING module imports `wasi::thread-spawn`, which only
+the wasi-threads HOST defines (`-W threads` alone validates
+but cannot instantiate; the non-spawning lang fixtures run
+either way — spawn_leg's own recorded shape):
 
 | lane | spawn+join | futex handoff |
 | --- | --- | --- |
 | arm64-linux | 35.0 µs | 37.4 µs |
 | amd64-linux | 65.8 µs | 29.7 µs |
+| wasm-threads | 34.9 µs | 40.1 µs |
 
-The linux futex wakes DELIVER — the handoff sits at the
-spawn+wake cost class, three orders of magnitude under the
-mac lane's bound-bound handoff. Find A's linux exemption is
-now measured, not inspected: the real `futex(2)` pair on both
-ELF roads answers cross-thread wakes correctly end to end.
+The linux futex wakes DELIVER and the wasm engine wakes
+DELIVER (`memory.notify` through the host) — every handoff
+sits at the spawn+wake cost class, three orders of magnitude
+under the mac lane's bound-bound handoff. Find A's exemption
+for every road but mac is now measured, not inspected: the
+real `futex(2)` pair on both ELF roads and the engine's
+`memory.wait/notify` answer cross-thread wakes correctly end
+to end. (All four roads reproduce via
+`tools/ulc_probe_rho.sh --mac|--docker|--wasm`.)
 
 ### Find A (P1, registered): the mac wake-op word never wakes
 

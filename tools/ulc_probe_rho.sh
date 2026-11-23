@@ -21,9 +21,15 @@
 #                   the fix: this row collapses to us-class the
 #                   moment rt_arm64_mac_sync.rho:243 says 257.
 #
-# Roads: --mac (default; the host binary) and --docker (both
-# ELF roads under the E2 smoke's alpine image, container
-# startup amortized into the batch). Every leg capped.
+# Roads: --mac (default; the host binary), --docker (both ELF
+# roads under the E2 smoke's alpine image, container startup
+# amortized into the batch), and --wasm (the wasm32-wasi-threads
+# road — built by BOOT directly, the one target boot seats, and
+# run under the external engine with -S threads: a SPAWNING
+# module imports wasi::thread-spawn, which only the wasi-threads
+# HOST defines; -W threads alone validates but cannot
+# instantiate — the non-spawning lang fixtures run either way,
+# spawn_leg's own recorded shape). Every leg capped.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -34,7 +40,8 @@ cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 ROAD=mac
 [ "${1:-}" = "--docker" ] && ROAD=docker
 [ "${1:-}" = "--mac" ] && ROAD=mac
-[ $# -gt 1 ] && fail "usage: tools/ulc_probe_rho.sh [--mac|--docker]"
+[ "${1:-}" = "--wasm" ] && ROAD=wasm
+[ $# -gt 1 ] && fail "usage: tools/ulc_probe_rho.sh [--mac|--docker|--wasm]"
 
 command -v wasmtime >/dev/null 2>&1 || fail "wasmtime missing"
 [ -x ./build/rho ] || fail "build/rho not built"
@@ -93,29 +100,53 @@ for v in a b c; do
     esac
 done
 
-# build every needed artifact through the mirror (its internal
-# caps own the patience; each invocation is a separate run)
-if [ "$ROAD" = "mac" ]; then
-    TARGETS="--native"
-else
-    TARGETS="--target=native-arm64 --target=native-amd64"
-fi
-for t in $TARGETS; do
+# build every needed artifact (the wasm road rides BOOT directly
+# — the one threads target boot seats; the native roads ride the
+# mirror, whose internal caps own the patience)
+if [ "$ROAD" = "wasm" ]; then
     for v in a b c; do
-        cap 120 ./tools/self_mirror.sh "$WORK/ulc_probe_$v.rho" "$t" \
-            >"$WORK/mirror-$t-$v.log" 2>&1 \
-            || fail "mirror build $t $v: $(tail -1 "$WORK/mirror-$t-$v.log")"
+        cap 60 ./build/rho build "$WORK/ulc_probe_$v.rho" \
+            --target=wasm32-wasi-threads \
+            -o "$WORK/ulc_probe_$v.threads.wasm" \
+            >"$WORK/boot-$v.log" 2>&1 \
+            || fail "boot threads build $v: $(tail -1 "$WORK/boot-$v.log")"
     done
-done
+else
+    if [ "$ROAD" = "mac" ]; then
+        TARGETS="--native"
+    else
+        TARGETS="--target=native-arm64 --target=native-amd64"
+    fi
+    for t in $TARGETS; do
+        for v in a b c; do
+            cap 120 ./tools/self_mirror.sh "$WORK/ulc_probe_$v.rho" "$t" \
+                >"$WORK/mirror-$t-$v.log" 2>&1 \
+                || fail "mirror build $t $v: $(tail -1 "$WORK/mirror-$t-$v.log")"
+        done
+    done
+fi
 chmod +x build/mirror/ulc_probe_a.* build/mirror/ulc_probe_b.* \
     build/mirror/ulc_probe_c.* 2>/dev/null
 
-# default 20 runs per variant: 20x59 = 1180 samples per leg, and
-# a BROKEN mac lane still finishes — every handoff eats the 50ms
-# bound, so 200 runs of the c-leg would run ~10 minutes there
-# (the defect is visible in the tool's own runtime; on a fixed
-# lane raise ULC_PROBE_RUNS freely)
-RUNS=${ULC_PROBE_RUNS:-20}
+# per-road run counts: 20 on the mac road (20x59 = 1180 samples
+# per leg, and a BROKEN mac lane still finishes — every handoff
+# eats the 50ms bound, so 200 runs of the c-leg would run ~10
+# minutes there; the defect is visible in the tool's own
+# runtime) — but the docker roads need the batch amortized over
+# MORE runs: the container's own startup noise is ±hundreds of
+# ms while a healthy arm64 lane's whole 20-run signal is ~2ms
+# (the first docker verification at 20 runs printed NEGATIVE
+# deltas). 200 keeps the signal 10x the noise floor; a healthy
+# lane finishes it in seconds. ULC_PROBE_RUNS overrides both.
+if [ -n "${ULC_PROBE_RUNS:-}" ]; then
+    RUNS=$ULC_PROBE_RUNS
+elif [ "$ROAD" = "docker" ]; then
+    RUNS=200
+elif [ "$ROAD" = "wasm" ]; then
+    RUNS=300
+else
+    RUNS=20
+fi
 
 time_mac() {
     perl -MTime::HiRes=time -e '
@@ -142,6 +173,18 @@ time_docker() { # $1 = variant, $2 = platform
     ' "$1" "$2" "$RUNS"
 }
 
+time_wasm() { # $1 = variant
+    perl -MTime::HiRes=time -e '
+        $SIG{ALRM} = sub { die "timeout\n" };
+        alarm 300;
+        $t0 = time;
+        for (1..$ARGV[1]) {
+            system("wasmtime run -W threads -W shared-memory -S threads build/ulc-rho-probe/ulc_probe_$ARGV[0].threads.wasm >/dev/null 2>&1");
+        }
+        printf "%.4f", time - $t0;
+    ' "$1" "$RUNS"
+}
+
 report() { # $1=label $2=sum_a $3=sum_b $4=sum_c
     sj=$(perl -e 'my ($a,$b,$n)=@ARGV; printf "%.0f", ($b-$a)/$n/59*1e9' "$2" "$3" "$RUNS")
     ho=$(perl -e 'my ($a,$c,$n)=@ARGV; printf "%.0f", ($c-$a)/$n/59*1e9' "$2" "$4" "$RUNS")
@@ -153,6 +196,11 @@ if [ "$ROAD" = "mac" ]; then
     sb=$(time_mac b) || fail "mac run b"
     sc=$(time_mac c) || fail "mac run c"
     report "mac-native:   " "$sa" "$sb" "$sc"
+elif [ "$ROAD" = "wasm" ]; then
+    sa=$(time_wasm a) || fail "wasm run a"
+    sb=$(time_wasm b) || fail "wasm run b"
+    sc=$(time_wasm c) || fail "wasm run c"
+    report "wasm-threads: " "$sa" "$sb" "$sc"
 else
     for plat in arm64 amd64; do
         sa=$(time_docker a $plat) || fail "docker $plat run a"
