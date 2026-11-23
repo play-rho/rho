@@ -145,6 +145,38 @@ table re-measured on the candidate tree (G1's bars hold:
 rho/rust 1.1x–2.9x, checksums agreeing across all three
 columns).
 
+THE CONTINGENCY NOTE, preserved verbatim (the release's
+pre-registered decision tree, written before the 02:52 cap;
+the orphan-dies branch is the one that fired):
+
+> # Ring cap-death contingency wording (the orphan truth) — v2
+>
+> If RING-EXIT!=0 at 02:52:44 AND the orphan interpreter (PID 29380)
+> keeps flying and later writes libs/compiler/zz_selfcli.mac-arm64:
+>
+> 1. DO NOT kill the orphan. Watch for the artifact + interpreter exit.
+> 2. On artifact: mv libs/compiler/zz_selfcli.mac-arm64
+>    build/ring/zz_selfcli.mac-arm64 && chmod +x, then
+>    `perl -e 'alarm shift; exec @ARGV' 1200 ./tools/native_ring.sh
+>    --skip-child` — legs 1+3+4 over the parked child (the release
+>    verification's own form, the 0.3.0 law).
+> 3. Green → proceed release; NARROW the three ring claims:
+>    - register G6 cell: "the ring child parked" → "the
+>      ring child's flight died at its 13h cap inside lower; the
+>      cap-killed interpreter flew on as the orphan the N1.x
+>      ledger names (the 0.3.0 flight's own precedent); the
+>      artifact parked at HH:MM and the ring's CI form
+>      (--skip-child, legs 1+3+4) verified it green whole"
+>    - session-183 entry: same narrowing, one sentence.
+>    - tag msg: "the ring child parked, legs 1-4 green" → "the
+>      ring child's artifact landed through the cap-killed
+>      orphan flight; the ring's CI form (legs 1+3+4) green over
+>      it"
+> 4. If the orphan DIES without artifact: HOLD the release whole;
+>    the five fixes proceed as 0.4.x-dev commits; relaunch the
+>    ring RHO_RING2_CAP=64800 before window end; the release
+>    lands next session on its park.
+
 THE CANDIDATE TREE'S OWN EVIDENCE ROW (the flight-safe set,
 every leg green on the committed tree the ring is compiling):
 the stock superdiff 647/0/19; boot's `rho test tests` 667/667;
