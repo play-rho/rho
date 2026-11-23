@@ -59,7 +59,10 @@ a wake, a thread birth) is a syscall-class event.
 Three one-file rho programs (spawn/join loops at N=1/60/60,
 externally timed over 200 runs each, min-diff arithmetic; not
 fixtures, no registered count), built through the self mirror
-(`tools/self_mirror.sh --native`) on the mac lane:
+(`tools/self_mirror.sh --native`) on the mac lane — now
+REPRODUCIBLE as [`tools/ulc_probe_rho.sh`](../../tools/ulc_probe_rho.sh)
+(`--mac` default, `--docker` for both ELF roads; the handoff
+row is the find-a fix's own before/after pin):
 
 - **spawn+join, trivial closure: ~94 µs end to end** — the pair
   mint, the `LDADDAL` slot claim, `pthread_create` through the

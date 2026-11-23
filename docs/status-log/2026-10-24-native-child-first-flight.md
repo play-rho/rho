@@ -161,10 +161,17 @@ label absence is a labeling note (its shapes pin under §7/§2
 labels), not a proven hole.
 
 The method notes for whoever lands the fixes: the rho probes
-live in `/tmp` (not fixtures — no registered count moved; the
+are now REPRODUCIBLE — `tools/ulc_probe_rho.sh` (committed with
+this session) regenerates the three variants, builds them
+through the mirror on any road (`--mac` default, `--docker` for
+both ELF lanes), and prints the per-op costs (the handoff row
+collapses from ~50,000,000ns to µs-class the moment the
+one-immediate fix lands — the fix's own before/after pin);
+earlier in the session the probes ran from /tmp by hand (not
+fixtures — no registered count moved; the
 superdiff stays 650/0/19 for the release verification); the
-probe timing fell back to external min-diff over 200 runs
-(find-c's consequence); the C probe's switch leg needs
+probe timing is external min-diff over 200 runs (find-c's
+consequence); the C probe's switch leg needs
 NOINLINE (an inlined switch parks the wrong link register —
 wedged the first draft); the mirror's native artifact needs a
 manual chmod without `--run`.
