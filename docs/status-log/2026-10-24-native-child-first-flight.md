@@ -201,6 +201,25 @@ the sequential stack. Unmeasured by law: 2b (the batteries'
 memory law keeps them off a loaded machine) and the parked-
 child family (nothing parked yet — the flight is the park).
 
+**The panic-table census** (the negative-coverage review the
+window's directive owes): 8 of the catalog's 10 rows carry
+fixtures (bounds 7, div-zero 3, eq-cycle 4, hash-cycle 3, the
+singles for OOM/stack-overflow/unwrap/separator); the two
+holes are explained, not lost — `index out of range` is the
+conversion-seat panic lawed yesterday and rides W.R19 C1's
+registered fixture migration, and `spawn refused by host` is
+the by-design backstop (the capability const prunes the path
+at compile time; only a refusing threads host can reach it).
+
+**The tier-2 smoke half verified**: 2mx (the dylib + dlnx
+cross-matrix) green in 114s through the new runner — every
+lane including the docker ELF roads and the mac system-dylib
+row. Pre-park verification now stands complete for everything
+runnable: tier 0 whole (2b and the rebuild excepted by their
+own laws), tier 1 whole, 2mx; ns re-measures on a free machine
+(its >900s was a load-16 victim at the last fixture); the
+15/15b/16 family waits for the park by definition.
+
 Ring still healthy at the docs cut; the release verification
 on the park is untouched by this session.
 
