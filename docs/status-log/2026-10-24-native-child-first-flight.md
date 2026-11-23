@@ -74,8 +74,10 @@ orphan-dies branch executes, whole: the release HELD (the
 pre-written docs rewritten to the truth — G6 open, the
 evidence line stands, the cut re-armed), leg 2's RHO_FUEL
 rides RHO_RING2_FUEL in the ring script (2^46 at the relaunch,
-4x headroom over the measured death; the dead flight's ck
-cache rides warm — its 21-minute check phase skips), the
+4x headroom over the measured death; the five's edits moved
+the vintage, so the consult re-runs cold — the ~20-minute
+check phase re-rides, observed live: ck-from-cache (0 of 169)
+at 19:26:05), the
 deferred five land as 0.4.x-dev commits (each self-side
 alone, no boot C edit; their landing re-registers the
 superdiff expectation 647/0/19 — the two companion
