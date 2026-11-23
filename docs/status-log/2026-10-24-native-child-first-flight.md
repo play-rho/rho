@@ -242,6 +242,16 @@ already prints 0.4.0 with the CLI goldens green — no version
 bump owed. No blocker found; the park session executes
 contingency branch 4 + `tools/release.sh 0.4.0` + the tag.
 
+**The spec's internal cross-reference integrity, probed
+whole**: every bare `§N-M` paragraph citation in spec/ resolves
+(the nine constant forms — §22-6, §23-6, §24-7, §26-5, §27-2/
+-3/-5 — are numbered-LIST positions inside their sections, all
+present); the two `plan §0` refs name the production-plan
+(cross-doc by intent); and syntax.md's `§28-1`/`§28-2` are
+hyphen-notation spellings of type-system's 28.1/28.2 subheads
+— a notation variance worth one line in the post-park docs
+pass, not a defect. ZERO true danglers inside spec/.
+
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
 Arrived 20:54 with the ring flight healthy (relaunched 19:03,
