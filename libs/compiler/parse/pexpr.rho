@@ -908,6 +908,14 @@ pub fn parse_block(mut p: P) -> Result[Node, string] {
     let s = match parse_stmt(mut p) {
       Result.Ok(s) => s,
       Result.Err(e) => {
+        // W.0.4x.diag5 (boot's recovery cascade, the
+        // match-close law's wording parity): a statement that
+        // fails AT a stray ',' keeps its row's seat and the
+        // block's close expect speaks behind it — boot's second
+        // row, the two-row string the harness pins
+        if p_at(p, TokKind.Comma) {
+          return Result.Err(e + "\nexpected '}', found ','");
+        }
         return Result.Err(e);
       },
     };

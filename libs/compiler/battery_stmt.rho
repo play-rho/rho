@@ -168,6 +168,17 @@ test "the B2.2 error battery is named" {
       assert(e == "expected an expression, found ';'");
     },
   }
+  // W.0.4x.diag5: the stray-comma shape carries boot's recovery
+  // row — the block's close expect speaks behind the failed
+  // statement, the two-row string (match_close_comma's law)
+  match parse.parse_file("fn f() { , }") {
+    Result.Ok(pf) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "expected an expression, found ','\nexpected '}', found ','");
+    },
+  }
 }
 // ---- H1.5: normalization + the module loader -------------------------------------------
 //
