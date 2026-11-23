@@ -635,32 +635,6 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
       return Result.Err("load: " + e);
     },
     Result.Ok(g) => {
-      // D2-LNX cut 5's coverage sweep: the DECL-level wasm
-      // refusal — boot's import walk refuses a module-"C" extern
-      // at the DECLARATION (an uncalled extern never reaches
-      // irgen's call-key scan, so the two compilers diverged on
-      // the silent shape; the named refusal is the lane's own
-      // law, the call-site scan stays as the second seat)
-      let mut mods: Vec[Module] = Vec.default();
-      mods.push(g.root);
-      let mut mi: usize = 0;
-      while mi < g.modules.len() {
-        mods.push(g.modules.get(mi).get());
-        mi = mi + 1;
-      }
-      let mut xi: usize = 0;
-      while xi < mods.len() {
-        let md = mods.get(xi).get();
-        let mut di2: usize = 0;
-        while di2 < md.pf.decls.len() {
-          let dd = md.pf.decls.get(di2).get();
-          if dd.kind == NodeKind.ExternDecl && dd.ext_mod == "C" {
-            return Result.Err("extern \"C\" is the native FFI lane (D2b) — the wasm road's two-segment extern names a wasm module");
-          }
-          di2 = di2 + 1;
-        }
-        xi = xi + 1;
-      }
       match check.check_graph(g) {
         Result.Err(e) => {
           return Result.Err("check: " + e);
@@ -739,6 +713,36 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               return Result.Err("check: " + e);
             },
             Result.Ok(ck) => {
+              // D2-LNX cut 5's coverage sweep: the DECL-level wasm
+              // refusal — boot's import walk refuses a module-"C"
+              // extern at the DECLARATION (an uncalled extern never
+              // reaches irgen's call-key scan, so the two compilers
+              // diverged on the silent shape; the named refusal is
+              // the lane's own law, the call-site scan stays as the
+              // second seat). W.0.4x.diag5: the scan rides BEHIND
+              // check_all — boot's own order, the seat check (the
+              // C-scalar narrowing, a managed seat's named refusal)
+              // answers first, the selector row second
+              let mut mods: Vec[Module] = Vec.default();
+              mods.push(g.root);
+              let mut mi: usize = 0;
+              while mi < g.modules.len() {
+                mods.push(g.modules.get(mi).get());
+                mi = mi + 1;
+              }
+              let mut xi: usize = 0;
+              while xi < mods.len() {
+                let md = mods.get(xi).get();
+                let mut di2: usize = 0;
+                while di2 < md.pf.decls.len() {
+                  let dd = md.pf.decls.get(di2).get();
+                  if dd.kind == NodeKind.ExternDecl && dd.ext_mod == "C" {
+                    return Result.Err("extern \"C\" is the native FFI lane (D2b) — the wasm road's two-segment extern names a wasm module");
+                  }
+                  di2 = di2 + 1;
+                }
+                xi = xi + 1;
+              }
               // the layout pre-passes (walker ids + field
               // offsets; the enum row table), then every fn —
               // impl methods included — lowers

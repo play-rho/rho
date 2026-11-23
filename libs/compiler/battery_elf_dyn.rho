@@ -1483,7 +1483,13 @@ test "elf dyn: D2-LNX cut 5 — the C variadic tail (the AL law, the d0 seat, th
   // D2d's MAC VARIADIC ROW LANDED (its own row below pins the
   // stacked band's bytes; the E2E rides the smoke's mac leg)
   // the wasm road refuses the DECL (the decl-level door — an
-  // uncalled extern never reaches the call-key scan)
+  // uncalled extern never reaches the call-key scan);
+  // W.0.4x.diag5: the door rides BEHIND check_all now (boot's
+  // own order — the seat check answers first), so the file's
+  // data_ptr mint makes the facts-table road split fire first
+  // ("names native facts") — both are the family's named
+  // refusals, the dual-accept the macho battery's native115
+  // row and this battery's native140 row already carry
   match build_wasm("tests/ir/native148.rho") {
     Result.Ok(_) => {
       printf("the wasm road built an extern C decl?!\n");
@@ -1492,9 +1498,11 @@ test "elf dyn: D2-LNX cut 5 — the C variadic tail (the AL law, the d0 seat, th
     },
     Result.Err(ew) => {
       if !str_contains(ew, "native FFI lane") {
-        printf("the wasm refusal: {}\n", ew);
-        assert(false);
-        return;
+        if !str_contains(ew, "names native facts") {
+          printf("the wasm refusal: {}\n", ew);
+          assert(false);
+          return;
+        }
       }
     },
   }
