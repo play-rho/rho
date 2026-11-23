@@ -707,7 +707,14 @@ TODO items (in rough value order, none scheduled yet):
   tests/ stay byte-stable through the release hold, and the
   post-park fixture-label pass owns every re-point together with
   the spec-heading decision (gain the subheadings or re-point
-  the labels).
+  the labels). The tool's third source joined the same window:
+  `--docs` scans the LIVE docs set (docs/ minus status-log/,
+  whose entries are point-in-time records) for the same
+  file-prefixed citations — 180 found, 12 dangling, all
+  registered in the expectation as `docsdangling:` rows (era
+  numbering, the ladder family again, two file confusions, one
+  self-referential registration); the re-point decision rides
+  the same post-park docs pass.
   **THE SURFACE RFC (session 188, same window)**:
   [`../design/ulc-surface.md`](../design/ulc-surface.md) settles
   what the profile's sketch left open, docs-first per the row's

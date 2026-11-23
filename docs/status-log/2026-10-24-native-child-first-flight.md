@@ -223,6 +223,15 @@ when the row closes — the deeper restructure is the row's own
 close-out work, not a mid-hold cut). The D3 guard green
 through both.
 
+**The matrix tool's third source**: `--docs` scans the LIVE
+docs set (docs/ minus status-log/ — log entries are
+point-in-time records) for file-prefixed spec citations: 180
+found, 12 dangling (era numbering in the old phase files, the
+inference-ladder family again, two file confusions, one
+self-referential registration), all registered as
+`docsdangling:` expectation rows; the harness grew to 10 rows
+green. The re-point decision rides the post-park docs pass.
+
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
 Arrived 20:54 with the ring flight healthy (relaunched 19:03,

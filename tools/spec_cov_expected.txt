@@ -86,3 +86,21 @@ dangling: type-system §31.2
 dangling: type-system §31.4
 dangling: type-system §31.5
 dangling: type-system §90     # the typo order (§type-system 90) — enum_value's tag law
+
+# --- dangling docs citations (live set: docs/ minus status-log/) ------
+# The live docs' own file-prefixed spec references that do not
+# resolve. Channels: history = a landed row's own text, true to its
+# era (re-point decision rides the post-park docs pass with the
+# fixture labels); self = names the dangling phenomenon itself.
+docsdangling: formatting §4.2 — docs/roadmap/phase-w-0-2-4.md # history (paragraph-level ref, no subheading)
+docsdangling: formatting §5.1 — docs/freeze-audit.md          # history (paragraph-level ref, no subheading)
+docsdangling: spec §19 — docs/roadmap/phase-n-native.md      # history (file confusion → type-system §19)
+docsdangling: spec §2.2 — docs/roadmap/phase-n-native.md     # history (the inference ladder family)
+docsdangling: spec §2.2 — docs/roadmap/phase-w-0-2-4.md      # history (the inference ladder family)
+docsdangling: spec §20 — docs/production-plan.md             # history (file confusion → type-system §20)
+docsdangling: spec §30 — docs/roadmap/phase-w-0-4-register.md # history (the register's own era numbering, the Map-reorder row)
+docsdangling: spec §4.2 — docs/roadmap/phase-h-self-host.md  # history (era numbering)
+docsdangling: spec §6.2 — docs/roadmap/phase-f-freeze.md     # history (era numbering)
+docsdangling: type-system §2.2 — docs/roadmap/phase-w-0-2-4.md # history (the never-landed ladder heading)
+docsdangling: type-system §2.2 — docs/roadmap/phase-w-production.md # history (same family, the audit's registration)
+docsdangling: type-system §90 — docs/roadmap/phase-w-production.md # self (the registration names the typo-order label itself)

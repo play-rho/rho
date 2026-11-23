@@ -5,7 +5,8 @@
 # minute.
 #
 #   1 the real tree: matrix prints, exit 0
-#   2 the real tree: --expect matches the registered residual
+#   2 the real tree: --expect matches the registered residual (--docs)
+#   2b docs drift: a docsdangling row deleted trips the + side
 #   3 drift + side: an uncovered row deleted from a temp expectation
 #   4 drift - side: a phantom row added to a temp expectation
 #   5 dangling drift: a dangling row deleted
@@ -29,12 +30,20 @@ out=$(tools/cap.sh -t 30 python3 tools/spec_cov.py 2>&1); rc=$?
 [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^matrix: spec section vs file-prefixed fixture labels$"
 row $? "real tree matrix prints (rc $rc)"
 
-# ---- 2: the registered expectation matches -------------------------------------------
-tools/cap.sh -t 30 python3 tools/spec_cov.py --expect tools/spec_cov_expected.txt \
+# ---- 2: the registered expectation matches, --docs included -------------------------
+tools/cap.sh -t 30 python3 tools/spec_cov.py --docs --expect tools/spec_cov_expected.txt \
     >/tmp/spec_cov_t2.log 2>&1
 rc=$?
 [ "$rc" -eq 0 ] && grep -q "residual matches the registered expectation" /tmp/spec_cov_t2.log
-row $? "registered expectation matches (rc $rc)"
+row $? "registered expectation matches, --docs included (rc $rc)"
+
+# ---- 2b: docs drift — a docsdangling row deleted trips + side -----------------------
+sed "/^docsdangling: spec §20 /d" tools/spec_cov_expected.txt > /tmp/spec_cov_t2b.txt
+tools/cap.sh -t 30 python3 tools/spec_cov.py --docs --expect /tmp/spec_cov_t2b.txt \
+    >/tmp/spec_cov_t2b.log 2>&1
+rc=$?
+[ "$rc" -eq 1 ] && grep -q "^  + docsdangling: spec §20 — docs/production-plan.md$" /tmp/spec_cov_t2b.log
+row $? "docsdangling drift trips (rc $rc)"
 
 # ---- 3: drift, + side (an uncovered row deleted) ------------------------------------
 sed "/^uncovered: type-system §18 /d" tools/spec_cov_expected.txt > /tmp/spec_cov_t3.txt

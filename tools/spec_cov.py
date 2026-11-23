@@ -18,7 +18,11 @@ against the registered residual (one `file §N` per line, `#`
 comments and blank lines ignored): any drift — a newly uncovered
 section, or one registered but since covered — exits 1 with the
 diff, the shape the gate-leg wiring (registered for the
-post-release window) will consume.
+post-release window) will consume. With --docs the LIVE docs
+set (docs/ minus status-log/, whose entries are point-in-time
+records) is scanned for the same file-prefixed citations, and
+its dangling set joins the expectation as `docsdangling:`
+lines.
 
 Deterministic by construction: every list is sorted before print.
 """
@@ -93,6 +97,32 @@ def label_blocks(tests_dir):
                 j += 1
             yield path, " ".join(parts)
             i = j
+
+
+def scan_docs(headings, docs_dir):
+    """File-prefixed spec citations in the LIVE docs set —
+    docs/*.md and docs/*/*.md, EXCLUDING docs/status-log/
+    (log entries are point-in-time records written in the same
+    commit as their work; their citations were true when
+    written and the verbatim law keeps them so). Returns the
+    dangling citations as (citation, file) pairs."""
+    out = []
+    paths = [p for p in sorted(docs_dir.rglob("*.md"))
+             if "status-log" not in p.parts]
+    for p in paths:
+        t = p.read_text(encoding="utf-8", errors="replace")
+        for m in CITE_FILE_FIRST.finditer(t):
+            token, marks, start, end = (m.group(1), m.group(2),
+                                        m.group(3), m.group(4))
+            rng = end if (marks == "§§" and end) else None
+            for num in expand_range(start, rng):
+                if (token, section_key(num)) not in headings:
+                    out.append((f"{token} §{num}", str(p)))
+        for m in CITE_FILE_AFTER.finditer(t):
+            token, num = m.group(1), m.group(2)
+            if (token, section_key(num)) not in headings:
+                out.append((f"{token} §{num}", str(p)))
+    return sorted(set(out))
 
 
 def section_key(num):
@@ -183,6 +213,10 @@ def top_level_uncovered(credited, headings):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", default=".", help="repo root (spec/, tests/)")
+    ap.add_argument("--docs", action="store_true",
+                    help="also scan the LIVE docs set (docs/ minus "
+                         "status-log/) for dangling file-prefixed spec "
+                         "citations")
     ap.add_argument("--expect", metavar="FILE",
                     help="diff the uncovered set AND the dangling citation "
                          "set against this registered residual; exit 1 on "
@@ -217,8 +251,21 @@ def main():
     for token, sec, title in uncovered:
         print(f"  {token} §{sec} {title}")
 
+    docs_dangling = []
+    if args.docs:
+        docs_dangling = scan_docs(headings, root / "docs")
+        if docs_dangling:
+            print("dangling docs citations (live set, spec section "
+                  "does not exist):")
+            for cite, path in docs_dangling:
+                print(f"  {cite} — {path}")
+        else:
+            print("docs citations: every file-prefixed spec reference "
+                  "resolves (live set)")
+
     if args.expect:
-        reg = {"uncovered": set(), "dangling": set()}
+        reg = {"uncovered": set(), "dangling": set(),
+               "docsdangling": set()}
         for line in Path(args.expect).read_text(encoding="utf-8").splitlines():
             line = line.strip()
             if line.startswith("#") or not line:
@@ -230,9 +277,10 @@ def main():
                 return 2
             reg[kind].add(rest)
         act = {"uncovered": {f"{t} §{s}" for t, s, _ in uncovered},
-               "dangling": set(dangling_set)}
+               "dangling": set(dangling_set),
+               "docsdangling": {f"{c} — {p}" for c, p in docs_dangling}}
         drift = [f"{side} {kind}: {d}"
-                 for kind in ("uncovered", "dangling")
+                 for kind in ("uncovered", "dangling", "docsdangling")
                  for side, keys in (("+", act[kind] - reg[kind]),
                                     ("-", reg[kind] - act[kind]))
                  for d in sorted(keys)]
