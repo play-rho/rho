@@ -192,6 +192,20 @@ protocol (loop_audit + the batteries consent; a rewrite
 proposes); no edit lands inside the freeze, the census
 numbers are the baseline.
 
+**The docs-honesty tail** (the sync.md repayment's own class,
+swept across docs/design): interoperability.md carried three
+stale OPEN markers — D2b cut 11's and D2c cut 3's "the linux
+rows (the pending linux box)" and D2c cut 1's header/externs/
+linux tail — all landed with D2-LNX (cuts 2-3b 2026-11-20,
+cut 4 2026-11-21); each tail now records its closing cut.
+sync.md's header still claimed "the RFC owns the OPEN rows
+alone: the acceptance table's remaining seats" with every
+item landed — reworded to the truth. The status-log archives'
+OPEN markers are verbatim history (never touched); the
+"pending linux box" rows in incremental.md and phase-n-native
+belong to families (the `*at` live E2E, the ELF debug seat)
+docker does not answer — left honest.
+
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
 Arrived 20:54 with the ring flight healthy (relaunched 19:03,

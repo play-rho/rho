@@ -167,8 +167,9 @@ language parity and the native targets named by its acceptance:
   concat (bytes concatenated, offsets re-based; the order law
   = ld's first-row answer, the duplicate law refuses a later
   pulled member's collision, an unindexed container refuses by
-  name). E2E: two C containers, both orders, ASLR live. OPEN
-  in D2b: the linux rows (the pending linux box);
+  name). E2E: two C containers, both orders, ASLR live. CLOSED
+  with D2-LNX cut 4 (2026-11-21): the ELF static-link reader +
+  the static merge E2E under docker arm64;
 - **D2c** — rho exports, runtime initialization, generated headers, and a
   C consumer. CUT 1 LANDED (2026-11-14): the dylib artifact —
   `--target=native-mac-dylib` over `--export` rows (the export trie written
@@ -205,8 +206,11 @@ language parity and the native targets named by its acceptance:
   pins the section, the cell page, and the exact patch words;
   refusals by name for a missing cell seat or a thunk/export count
   mismatch. The exec and extern roads rebuild byte-identical
-  (verified at the same output paths). OPEN in D2c: the generated
-  header, externs INSIDE the dylib, the linux rows;
+  (verified at the same output paths). CLOSED as the window
+  flew on: the generated header (CUT 3 below, 2026-11-15),
+  externs INSIDE the dylib (CUT 4, 2026-11-15), the linux
+  rows (D2-LNX cuts 2-3, 2026-11-20 — the .so artifact, the
+  load-time binding, the header's ELF twin);
   CUT 3 LANDED (2026-11-15): THE GENERATED HEADER — every dylib
   build writes `<stem>.h` beside the artifact (a declared build
   output; a refused build leaves no orphan): one C prototype per
@@ -243,8 +247,8 @@ language parity and the native targets named by its acceptance:
   generated header seating the consumer, codesign clean; the
   battery pins the merged command, the chain (trie at the bind's
   end), and the cell-slot patch words; the exec and pure-dylib
-  roads rebuild byte-identical. OPEN in D2c: the linux rows (the
-  pending linux box);
+  roads rebuild byte-identical. CLOSED with D2-LNX cut 3b
+  (2026-11-20): the generated header's ELF twin;
 - **D2d** — callbacks, variadics, dynamic loading, ownership, and panic
   boundaries. CUT 1 LANDED (2026-11-18): THE PANIC BOUNDARY — a
   panic inside a dylib export is the trap seats' defined death

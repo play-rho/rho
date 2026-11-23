@@ -10,8 +10,9 @@ never a hang, at every seat). std.sync's cut 1 landed the API
 table's unit-returning shape (2026-11-13; the value-returning `with[R]`
 is deferred — registered on the method-level type parameter's emit
 heal), and the futex backing landed 2026-11-14 (the hybrid acquire +
-the per-slot-sequence ring). The RFC owns the OPEN rows alone:
-the acceptance table's remaining seats below. Current threads law is
+the per-slot-sequence ring). The acceptance table's seats
+landed whole (every item below LANDED, item 4 closed with E2
+2026-11-20). Current threads law is
 `spec/type-system.md` §27 (Shared, Atomic, spawn/join). This document
 designs the std API shape E2 names —
 `Mutex[T]`, `RwLock[T]`, `Channel[T]` with ONE api shape on every road —
