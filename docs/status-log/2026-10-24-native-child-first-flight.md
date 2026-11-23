@@ -190,7 +190,10 @@ std/wasm cluster the textbook). Registered as the post-park
 window's modernization row under the wave's own consent
 protocol (loop_audit + the batteries consent; a rewrite
 proposes); no edit lands inside the freeze, the census
-numbers are the baseline.
+numbers are the baseline. The same census over
+tests/: 17 two-arm if-let candidates, 5 init-shorthand sites
+— the suite rode the waves closer than the compiler did; the
+same post-park row owns them.
 
 **The docs-honesty tail** (the sync.md repayment's own class,
 swept across docs/design): interoperability.md carried three
