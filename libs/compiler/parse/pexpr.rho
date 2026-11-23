@@ -905,15 +905,20 @@ pub fn parse_block(mut p: P) -> Result[Node, string] {
     },
   }
   while !p_at(p, TokKind.RBrace) && !p_at(p, TokKind.Eof) {
+    let stmt_start = p.pos;
     let s = match parse_stmt(mut p) {
       Result.Ok(s) => s,
       Result.Err(e) => {
         // W.0.4x.diag5 (boot's recovery cascade, the
         // match-close law's wording parity): a statement that
-        // fails AT a stray ',' keeps its row's seat and the
-        // block's close expect speaks behind it — boot's second
-        // row, the two-row string the harness pins
-        if p_at(p, TokKind.Comma) {
+        // fails at a stray ',' AS ITS FIRST TOKEN keeps its
+        // row's seat and the block's close expect speaks behind
+        // it — boot's second row, the two-row string the harness
+        // pins. A MID-statement comma (x + , / let a = ,) never
+        // reaches the block close in boot's cascade — its row 2
+        // is the form's own ';' expectation — so the single row
+        // stands there (pos advanced: the statement had begun)
+        if p_at(p, TokKind.Comma) && p.pos == stmt_start {
           return Result.Err(e + "\nexpected '}', found ','");
         }
         return Result.Err(e);
