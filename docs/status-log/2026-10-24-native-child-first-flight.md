@@ -179,6 +179,30 @@ the orphan-dies branch is the one that fired):
 >    ring RHO_RING2_CAP=64800 before window end; the release
 >    lands next session on its park.
 
+THE FLIGHT'S PROJECTION + THE ORPHAN-PARK RECOVERY LAW (written
+for the next session, 2026-11-23 20:30): the relaunch's lower
+progress is byte-deterministic against the dead flight's (113
+fns at ty/lib.rho on BOTH logs at the same module point); the
+dead flight averaged ~139 fns/h over its 13.1h of lower (1815
+fns, 118 modules), so the live flight projects lower-complete
+~08:40 Nov 24 and — with the 0.4.0-size isel+emit tail UNMEASURED
+(the dead flight never reached them; est. 2-4h) — a park between
+~10:40 and ~12:40, against the 13:03 cap. THE RECOVERY LAW if
+the cap fires first: the alarm kills only the sh wrapper — the
+interpreter orphan continues on the 2^46 fuel ceiling (~54h of
+headroom, four times the flight's whole budget) and WILL still
+write libs/compiler/zz_selfcli.mac-arm64; the next session's
+FIRST act is to check for the artifact (do NOT relaunch on a
+dead-wrapper log alone) — on artifact: park it
+(build/ring/zz_selfcli.mac-arm64, chmod +x) and verify with
+`tools/native_ring.sh --skip-child` (legs 1+3+4, the 0.3.0
+release-verification form, the contingency's own branch-2/3
+wording); only an orphan dead WITHOUT artifact (fuel, a wedge)
+re-enters the hold branch. The live rate's first hour read
+~113 fns/h — slower than the average through the session's own
+background verification competing for CPU; the machine quiet,
+it rides the deterministic curve.
+
 THE CANDIDATE TREE'S OWN EVIDENCE ROW (the flight-safe set,
 every leg green on the committed tree the ring is compiling):
 the stock superdiff 647/0/19; boot's `rho test tests` 667/667;
