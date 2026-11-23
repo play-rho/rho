@@ -145,6 +145,22 @@ table re-measured on the candidate tree (G1's bars hold:
 rho/rust 1.1x–2.9x, checksums agreeing across all three
 columns).
 
+THE CANDIDATE TREE'S OWN EVIDENCE ROW (the flight-safe set,
+every leg green on the committed tree the ring is compiling):
+the stock superdiff 647/0/19; boot's `rho test tests` 667/667;
+the batteries elfdyn 18/18, macho_dylib 10/10, front 59/59,
+stmt 50/50, irgen 8/8, ir 14/14; astparity 332/332 (the
+refined parser AST-neutral); typarity 229/229 (the consults
+add refusals, not type shapes — --dump-types untouched);
+the CLI goldens 15/15; the conformance map no-empty-rows;
+BOTH determinism canaries byte-identical (the self canary
+wasm-valid — today's whole arc is check-side and
+error-channel, zero emission drift, no re-pin owed); and
+loop_audit clean over the core lanes (the no-hang guard).
+The gate's remaining legs (the threads-profile family, the
+docker seats, 15/15b/16 on the parked child) ride the next
+session's release verification on the park.
+
 ### Session 183 (2026-11-22): G6's evidence day — gate #4 green whole, the superdiff final on its registered expectation, the release armed on the ring's park
 
 The release day, one session. Gate #4 (the post-886aeb2 tree —
