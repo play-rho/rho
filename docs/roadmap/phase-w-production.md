@@ -977,9 +977,18 @@ TODO items (in rough value order, none scheduled yet):
   LIFETIME (the slot claims monotonically, join never frees;
   §27-7's "65th spawn" implemented lifetime, not concurrent):
   sequential spawn/join loops die at the 65th birth — the
-  defined panic, hit by the probe mid-loop. The recycle row
-  (clear-at-join + generation bits) rides the same post-park
-  window; the ulc handle law adopts recycling by design.
+  defined panic, hit by the probe mid-loop. THE SETTLED LAW IS
+  NOT NEW: spawn_slots_test's own comment records "the counter
+  never recycles, the settled protocol's own law — a recycling
+  redesign is a recorded reconsideration item, not a defect";
+  this row's addition is the EMPIRICAL confirmation (the probe
+  hit the 65th-birth panic mid-loop) and the two missing pins:
+  the OVER-limit path itself (the fixture pins 60-within; the
+  65th birth's panic text is unpinned) and the many-thread
+  concurrent fan-out shape (no fixture runs >3 threads live).
+  The recycle row (clear-at-join + generation bits) rides the
+  same post-park window as the recorded reconsideration item;
+  the ulc handle law adopts recycling by design.
   **ulc.find-c** — `std.time` refuses on the mac native road
   (E1's raw-svc wall: the clock anchor is linux-only today);
   the ulc window's prerequisite (the scheduler tick, latency
@@ -987,3 +996,25 @@ TODO items (in rough value order, none scheduled yet):
   The ulc CODE rows (three switch seats, the runner, the std
   surface with the ulc-aware channel, the finds' fixes) open at
   the post-0.4.0 window, in that order.
+
+  **THE COVERAGE AUDIT (session 187, same window)**: the
+  threads/sync fixture family audited whole (11 fixtures) plus
+  a sampling sweep of the suite's discipline (diag 317 refusal
+  rows via `// expect:`; runtime panics via `// exit: 101` +
+  `// err: panic:` — text_span_panic's form; std/time's
+  leap/parse/negative edges cross-checked against Python;
+  std/native housed in tests/ir's 177 native fixtures; std/sync
+  housed in tests/threads by convention). The verdict: the
+  suite is dense and disciplined; the ONE systemic hole is the
+  class find-a exposed — **no row discriminates a delivered
+  wake from a timeout fold** (latency-shaped pins are absent
+  from the concurrency family entirely), which is exactly why
+  a P1 sat green through every gate. The registered pins:
+  find-a's handoff-latency row (rides the fix's commit — red
+  today by measurement, never a known-failure marker), find-b's
+  over-limit row (pinnable GREEN today via the exit-101+err
+  convention: the 65th sequential birth's panic text) and
+  >3-live-thread fan-out row; all three are tests/ additions
+  that move the superdiff count — they ride the same post-park
+  window as the fixes, registered here so the landing session
+  finds them.

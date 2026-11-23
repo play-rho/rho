@@ -104,13 +104,36 @@ ONE IMMEDIATE (258 → 257), frozen with libs/ until the park;
 the pin set (probe legs + a handoff-latency row riding the
 fix's own commit) registered. **find-b** — the spawn table is
 64 births per process LIFETIME (join never frees; the probe
-hit the defined panic mid-loop at exactly the 65th); the
-recycle row registered, and the ulc handle law adopts
-recycling by design. **find-c** — `std.time` refuses on mac
+hit the defined panic mid-loop at exactly the 65th) — the
+settled law is NOT new (spawn_slots_test's own comment records
+the no-recycle protocol and the recycling reconsideration
+item); the row adds the empirical confirmation and the two
+missing pins (the over-limit panic path; the >3-live-thread
+fan-out shape), and the ulc handle law adopts recycling by
+design. **find-c** — `std.time` refuses on mac
 native (E1's clock-anchor wall; the mirror refused the probe's
 first shape by name) — the ulc window's registered
 prerequisite. The linux lanes inspected clean (the real
 futex(2) WAIT/WAKE pair — no queue-mismatch class).
+
+THE COVERAGE AUDIT (the session's second directive): the
+threads/sync family whole (11 fixtures — park lanes, contention
+serialization, capture/mut parity, slot within-limit, timeout
+fold, mismatch half, allocator races, nested closures: dense
+and disciplined) plus the suite-wide convention sweep (diag's
+317 `// expect:` refusal rows; the runtime-panic pin form
+`// exit: 101` + `// err: panic:`; std/time's edges; std/native
+housed in tests/ir). THE ONE SYSTEMIC HOLE, named: no row
+anywhere discriminates a DELIVERED wake from a timeout fold —
+latency-shaped pins are absent from the concurrency family,
+which is exactly how a P1 sat green through every gate. Three
+pins registered on the row (handoff-latency with find-a's fix;
+the over-limit spawn panic — pinnable green today via the
+exit-101 convention; the >3-live-thread fan-out), all riding
+the post-park window with the fixes (they move the superdiff
+count). Also repaid in passing: design/sync.md's acceptance
+item 4 said OPEN for E2's native seats months after they
+landed — the doc-honesty tail closed in the same commit.
 
 The method notes for whoever lands the fixes: the rho probes
 live in `/tmp` (not fixtures — no registered count moved; the

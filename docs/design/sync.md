@@ -232,12 +232,30 @@ pointer, not a mach port), one spawn surface with the wasm road:
 3. The deadlock refusal: LANDED — a wait on a capability-less road
    refuses by name at build (the D19 guard); the lane refusals fire
    identically both roads.
-4. OPEN (E2's native wave): the native seats (spawn/join, the
-   allocator lock) land with the same fixtures per road.
+4. ~~OPEN (E2's native wave): the native seats (spawn/join, the
+   allocator lock) land with the same fixtures per road.~~
+   LANDED WHOLE — the wave closed with E2 (2026-11-20; the
+   register's own record).
    [CUT 1 LANDED 2026-11-15: the atomic rmw family on the mac
    road — the LSE lane, both widths.
    CUT 2 LANDED the same day: the futex pair over the darwin
    ulock (raw svc through the rt band, the `!= 0` fold, the
    50ms bound in µs) — the mismatch and bound halves E2E; the
    cross-thread wake rides the pthread cut. The register's E2
-   row owns the records.]
+   row owns the records.
+   CUT 3 LANDED 2026-11-15: the allocator lock's native seat.
+   CUT 4 LANDED 2026-11-15: the pthread spawn/join seat (the
+   slot-handle law, the trampoline).
+   CUT 5 LANDED 2026-11-15: the `// concurrent:` native lanes +
+   std.sync's native E2E part 1.
+   CUTS 6-9 LANDED 2026-11-19: the linux window whole (the
+   real futex(2) pair, the lock-form rmw family, the
+   clone(2) spawn/join, the ELF allocator seats).
+   THE CHANNEL TWIN LANDED 2026-11-16 (native127/128, the
+   pair-park law). ONE LATENCY DEFECT registered on this
+   surface AFTER the close, found by W.ulc's profile
+   (2026-11-23): the mac lane's `k.futex_wake` op word targets
+   the wrong ulock queue — every cross-thread wake on mac pays
+   the 50ms bound until the one-immediate fix lands (the
+   ulc.find-a row, phase-w-production; the linux roads
+   measured clean end to end).]

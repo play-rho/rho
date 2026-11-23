@@ -134,7 +134,7 @@ row registers the fix + its pins for the park: the
 today by measurement, landing with the fix, never before: no
 known-failure markers, ever).
 
-### Find B (registered): the spawn table is 64 births per process LIFETIME
+### Find B (registered, with credit): the spawn table is 64 births per process LIFETIME — the settled law, empirically confirmed, two pins missing
 
 `k.thread_spawn` claims slots by `LDADDAL` on a monotonic
 counter; `k.thread_join` masks the handle `&63`, loads the
@@ -142,16 +142,22 @@ pthread_t, joins — and never frees the slot. §27-7's "the 65th
 spawn the defined panic" is implemented as the 65th spawn
 EVER, not the 65th CONCURRENT: a program that spawns and joins
 one thread at a time dies at the 65th birth. The probe hit the
-defined panic mid-loop at exactly that point. The existing
-fixtures (2 spawns each) never cross it; the seat serves small
-fan-outs only. Two consequences: (1) a registered limitation to
-name honestly in the release docs' threads row until the
-recycle lands; (2) **the ulc handle law below recycles at
-join** — this find is why the recycling discipline is in the
-design, not an afterthought. (The recycle fix — clear the slot
-at join, claim by scan-or-generation — is a libs/ row for the
-same post-park window as Find A; the join-once-per-handle law
-stays as-is.)
+defined panic mid-loop at exactly that point. **The lifetime
+law is not a new find**: `spawn_slots_test`'s own comment
+records "the counter never recycles, the settled protocol's own
+law — a recycling redesign is a recorded reconsideration item,
+not a defect" — the profile's contribution is the empirical
+confirmation plus the two missing pins: (1) the OVER-limit
+panic path (the fixture pins 60 sequential pairs WITHIN the
+table; the 65th birth's defined panic itself is unpinned);
+(2) no fixture runs more than ~3 LIVE threads (the concurrent
+fan-out shape — the table's claim path under real contention).
+The recycle redesign (clear-at-join + generation bits) is the
+recorded reconsideration item, now scheduled with Find A's
+post-park window; **the ulc handle law below recycles at join
+by design** — the workload framing (task-shape programs need
+thousands of births) is why it moves from reconsideration to
+the ulc window's own law.
 
 ### Find C (registered prerequisite): `std.time` refuses on the mac native road
 
