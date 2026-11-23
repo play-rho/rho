@@ -938,3 +938,52 @@ TODO items (in rough value order, none scheduled yet):
   relationship to the fork-par compile lanes (process-parallel
   compilation stays fork; ulc is for programs). Registration
   only; nothing starts before the profile row is green.
+  **THE PROFILE ROW LANDED GREEN 2026-11-23** (session 187, the
+  ring-relaunch window — docs-only, the flight freeze obeyed):
+  [`../design/ulc.md`](../design/ulc.md) answers all five
+  questions on measured numbers (host cost classes via
+  `tools/ulc_probe_c.sh`: a cooperative switch parking the
+  complete AAPCS64 set is 6.6ns — call-class, ~1/15 the cheapest
+  syscall, ~1/1850 of a thread birth+death; the shipped mac
+  seats end-to-end: spawn+join ~94µs); the scheduler is DECIDED
+  cooperative, deterministic, single-runner-per-thread with
+  thread-affine tasks — work-stealing rejected by the profile's
+  own table (determinism is the mission; multicore already rides
+  OS threads; the revisit condition registered); the RC table's
+  honest answer: a switch is NOT a release point, a task DEATH
+  is; the native fuel answer is yield-points-only (no preemption
+  claim, `RHO_TASK_FUEL` a test seat in testrun's precedent
+  shape); the compile lanes stay fork, lawed; wasm-threads
+  refuses ulc by name (the interlock's shape). THE PROFILE'S
+  THREE SEAT FINDS, registered here (the profiling itself
+  surfaced them; all fixes are libs/ rows for the post-park
+  window, Find A first — every ulc parking seat rides a working
+  wake):
+  **ulc.find-a (P1)** — rt_arm64_mac_sync's `k.futex_wake` emits
+  op word `0x102` (`UL_UNFAIR_LOCK`'s queue) while
+  `k.futex_wait` parks waiters in `UL_COMPARE_AND_WAIT`'s: THE
+  WAKE NEVER DELIVERS on the mac lane — every blocked §27-2
+  wait cycle pays the full 50ms bound (correctness intact: the
+  bound folds a timeout to true, the ABA loops retry, the
+  fixtures synchronize through join; the linux lanes' real
+  futex(2) WAIT/WAKE pair has no such class). Pinned twice —
+  the rho probe's ~50ms handoff and the host raw-svc experiment
+  (probe legs `wake102_ms 3001.0` lost vs `wake101_ms 101.8`
+  delivered). The fix is ONE IMMEDIATE (movz x0, #258 → #257);
+  it lands with a rho handoff-latency row (red today by
+  measurement — no known-failure markers, so the fixture rides
+  the fix's own commit).
+  **ulc.find-b** — the mac spawn table is 64 births per process
+  LIFETIME (the slot claims monotonically, join never frees;
+  §27-7's "65th spawn" implemented lifetime, not concurrent):
+  sequential spawn/join loops die at the 65th birth — the
+  defined panic, hit by the probe mid-loop. The recycle row
+  (clear-at-join + generation bits) rides the same post-park
+  window; the ulc handle law adopts recycling by design.
+  **ulc.find-c** — `std.time` refuses on the mac native road
+  (E1's raw-svc wall: the clock anchor is linux-only today);
+  the ulc window's prerequisite (the scheduler tick, latency
+  rows) — the mac clock seat is its own registered row.
+  The ulc CODE rows (three switch seats, the runner, the std
+  surface with the ulc-aware channel, the finds' fixes) open at
+  the post-0.4.0 window, in that order.

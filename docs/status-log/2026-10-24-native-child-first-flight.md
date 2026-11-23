@@ -52,6 +52,77 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
+
+Arrived 20:54 with the ring flight healthy (relaunched 19:03,
+PID 26139 at 99.8%, mid-lower past `std/fs` into
+`check/lib.rho` at 208 fns — ON the deterministic curve, park
+projected 10:40–12:40 against the 13:03 cap); the tree CLEAN
+(nothing to review), the freeze law obeyed whole — ZERO
+libs/std edits this session, no boot rebuild (leg 3 re-execs
+`build/rho`/`rho-self`), no writes to `build/ring` or the
+selfcli channel (the lock held by the flight the whole time —
+the staged mirror, 186's own flight-safe twin, carried every
+self-road probe; the transient `zz_mirror.rho` driver verified
+gone after each use). The actionable open row inside those
+laws: W.ulc's profile-first registration — "nothing starts
+before the profile row is green."
+
+THE PROFILE LANDED as [`../design/ulc.md`](../design/ulc.md)
+(330 lines) + `tools/ulc_probe_c.sh` (the reproducible host
+probe: call 1.2ns, cooperative switch 6.6ns — the complete
+AAPCS64 park, call-class, ~1/15 the cheapest syscall, ~1/1850
+of a thread birth+death — ulock floor 100ns, pthread
+create+join 12.2µs) + three staged-mirror rho probes (spawn+join
+~94µs end-to-end on the shipped mac seat). All five registered
+questions answered on the numbers: the switch seats per lane
+(arm64's 21-word park measured; amd64's SysV set; the
+window/frame-chain laws carried), the scheduler DECIDED
+cooperative-deterministic-single-runner with thread-affine
+tasks (work-stealing rejected by the profile's table — the
+mission's determinism; the revisit condition registered), the
+RC table (a switch is NOT a release point; a task death is —
+the birth rides the +1-move law, the death tail runs drops on
+the dying stack), the native fuel answer (yield points are the
+only scheduling points; `RHO_TASK_FUEL` a test seat; no
+preemption claim), the fork relationship (compile lanes stay
+fork, lawed both directions), and the wasm answer
+(wasi-threads refuses ulc by name — the interlock's shape).
+
+THE PROFILE'S OWN FINDS, all three registered on the W.ulc row
+(ulc.find-a/b/c): **find-a (P1)** — `k.futex_wake`'s op word
+`0x102` targets `UL_UNFAIR_LOCK`'s queue while `k.futex_wait`
+parks in `UL_COMPARE_AND_WAIT`'s: the mac wake NEVER delivers,
+every blocked §27-2 cycle pays the full 50ms bound, and no
+fixture can see it (the bound folds timeout to true; the real
+sync rides join). Found by the rho probe's ~50ms handoff, then
+pinned on the host with the seat's own raw-svc shape
+(`wake102_ms 3001.0` vs `wake101_ms 101.8` — the experiment
+also re-derived the arm64 class bits `0x02000000` the seat's
+movk16 embeds, after two shim-shape false starts). The fix is
+ONE IMMEDIATE (258 → 257), frozen with libs/ until the park;
+the pin set (probe legs + a handoff-latency row riding the
+fix's own commit) registered. **find-b** — the spawn table is
+64 births per process LIFETIME (join never frees; the probe
+hit the defined panic mid-loop at exactly the 65th); the
+recycle row registered, and the ulc handle law adopts
+recycling by design. **find-c** — `std.time` refuses on mac
+native (E1's clock-anchor wall; the mirror refused the probe's
+first shape by name) — the ulc window's registered
+prerequisite. The linux lanes inspected clean (the real
+futex(2) WAIT/WAKE pair — no queue-mismatch class).
+
+The method notes for whoever lands the fixes: the rho probes
+live in `/tmp` (not fixtures — no registered count moved; the
+superdiff stays 650/0/19 for the release verification); the
+probe timing fell back to external min-diff over 200 runs
+(find-c's consequence); the C probe's switch leg needs
+NOINLINE (an inlined switch parks the wrong link register —
+wedged the first draft); the mirror's native artifact needs a
+manual chmod without `--run`. Ring still healthy at the
+session's docs cut; the release verification on the park is
+untouched by this session.
+
 ### Session 186 (2026-11-23): THE RING CHILD'S FUEL-CEILING DEATH — the release held whole on the contingency's own orphan-dies branch; the deferred five land; the ring re-armed
 
 Arrived to the armed tree (183's pre-written release docs in
