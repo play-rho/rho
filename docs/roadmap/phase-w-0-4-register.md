@@ -720,13 +720,21 @@ hold.
       on 'K')") but self ACCEPTS — satisfies()'s `_` arm
       blanket-accepts tvars; the carried consult in bounds_ok
       handles the carrying side, the non-carrying side never
-      refuses. The heal (satisfies' Var arm refuses, the
-      carried consult stays the acceptance path) + the fixture
-      ride the NEXT libs/ window — the ring's flight freezes
-      the compiler tree, and a red superdiff row must not ride
-      the release tree; the defect is PRE-EXISTING (the
-      free-fn lanes' consult had it before the arc), unpinned,
-      and unpinned is why the stock count stays green.
+      refuses. THE SWEEP MAPPED THE HOLE WHOLE: the same
+      `_`-arm acceptance answers for the UNIT key ("'unit'
+      does not satisfy 'Eq'" in boot, an artifact in self)
+      and the DYN key ("'dyn Debug' does not satisfy 'Eq'"
+      in boot, an artifact in self); the WEAK key refuses on
+      both roads but the rows drift (boot's named
+      satisfies row at check vs self's lower-phase layout
+      refusal — the wording class). The heal (satisfies'
+      Var/Unit/Dyn arms refuse, the carried consult stays
+      the acceptance path) + the fixtures ride the NEXT
+      libs/ window — the ring's flight freezes the compiler
+      tree, and a red superdiff row must not ride the
+      release tree; the defect is PRE-EXISTING (the free-fn
+      lanes' consult had it before the arc), unpinned, and
+      unpinned is why the stock count stays green.
 
 ## The no-partial-landing law (this register's own close)
 
