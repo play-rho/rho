@@ -709,8 +709,10 @@ hold.
       the positive map_struct_key_test riding); and the block's
       close expect speaks behind a failed statement at a stray
       ',' (the two-row string, battery_stmt's exact-eq pin).
-      The superdiff expectation re-registers 647/0/19 (the
-      five healed rows + the two companion fixtures) — the
+      The superdiff expectation re-registers 647/0/19 at the
+      arc's close (the five healed rows + the two companion
+      fixtures), 650/0/19 FINAL after the coverage tail's three
+      later fixtures (re-confirmed on the committed tree) — the
       release's evidence claim rides the full parity again.
       THE ARC'S OWN AUDIT registered the NEXT row (2026-11-23,
       post-relaunch, found through the staged mirror — a

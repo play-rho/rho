@@ -120,7 +120,10 @@ only, AST-neutral), fmt fixpoint clean on every touched
 file — and the stock superdiff re-registers the expectation
 647/0/19 (the five red rows now green + the two
 companion fixtures, the release's
-evidence claim rides the full parity again).
+evidence claim rides the full parity again); the
+coverage tail's three later fixtures carry the count to
+its FINAL 650/0/19 (re-confirmed on the committed tree
+at 20:40, all three new rows green both roads).
 
 THE FLIGHT LEDGER's own honesty row: the first relaunch
 (18:54:14) was KILLED at ~19:00 — a coverage audit mid-flight
