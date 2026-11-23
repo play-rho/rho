@@ -10,10 +10,11 @@
 #     LSP seats, the editor plugins, the static map guards, the
 #     native build/validate halves of the sandbox legs, and the two
 #     budget benches. Must stay under ten minutes.
+#     fmt behavior preservation rides tier 0 (measured 12s).
 #   1 — pre-commit: adds wasm-validate over every emitted binary,
 #     the wasmtime corpus, the sandbox legs' exec oracles, the self
 #     re-host/canary/symbol legs, the parities, the fuzz leg, the
-#     lldb seat, fmt behavior preservation.
+#     lldb seat.
 #   2 — release: adds the docker cross-matrix, the dylib smokes,
 #     the ELF demo smoke (ns), the ring family (15/15b/16 over
 #     the parked child).
@@ -106,9 +107,9 @@ leg_tier() {
     # tier 0 — the everyday set (TODO.md W.R20d's enumeration plus
     # the sub-second static guards 7/9/9c/14 and the sandbox legs'
     # build/validate halves, targets.md §3's native rows)
-    1|2|2b|2e|4|2jc|2kl|2h|b0|7|9|9c|14|2i|2j|2k|2l|2m|2n|2o|2p|2q) echo 0 ;;
+    1|2|2b|2e|4|2jc|2kl|2h|b0|7|9|9c|14|fb|2i|2j|2k|2l|2m|2n|2o|2p|2q) echo 0 ;;
     # tier 1 — pre-commit
-    2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17|fb) echo 1 ;;
+    2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17) echo 1 ;;
     # tier 2 — release
     2mx|15|15b|16|ns) echo 2 ;;
     *) return 1 ;;

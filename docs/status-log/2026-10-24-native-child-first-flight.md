@@ -190,6 +190,17 @@ flights also caught: RHO_GATE_ONLY with a typo answered GREEN
 selecting nothing (now refused by name), and a bench that does
 not run would have timed as a fast one (the smoke-run gate).
 
+**The tier-1 verification closed whole** (every leg through the
+new runner, ring resident): 2d 390s, 10 31s, 11 14s, 12 9s,
+13 26s, 17 3s, fb 12s — all green. The fb measurement moved it
+to TIER 0 (12s against a ten-minute budget; the everyday gate
+now guards every fmt change's behavior). The old gate's
+slowness legend dies here: the parities are seconds, the
+corpus legs are seconds — the 39m38s was 2e + the smokes +
+the sequential stack. Unmeasured by law: 2b (the batteries'
+memory law keeps them off a loaded machine) and the parked-
+child family (nothing parked yet — the flight is the park).
+
 Ring still healthy at the docs cut; the release verification
 on the park is untouched by this session.
 

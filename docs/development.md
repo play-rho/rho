@@ -220,7 +220,7 @@ which target's rows run in which tier.
 | 2e | 0 | the self `fmt` over the whole tree — **batched**: one interpreter process per 45-file chunk, four lanes (the fixpoint law whole inside `driver.fmt_file`) |
 | 4 | 0 | the fmt fixpoint |
 | 2jc / 2kl / 2h | 0 | the CLI golden rows / the LSP seats / the editor plugins |
-| 7 / 9 / 9c / 14 | 0 | the static guards: conformance map, port map, seat law, docs structure |
+| 7 / 9 / 9c / 14 / fb | 0 | the static guards: conformance map, port map, seat law, docs structure; fmt behavior preservation (12s measured) |
 | b0 | 0 | the budget benches (n-body + json against `tools/bench_gate_baseline.txt`) |
 | 2c / 2r | 1 | `wasm-validate` over self-built / every boot-built module |
 | 2d / 2f / 2g | 1 | the self re-host, the self determinism canary, the symbol policy |
@@ -228,7 +228,7 @@ which target's rows run in which tier.
 | 5 / 6 | 1 | `wasm-validate` over every emitted binary / the wasmtime corpus |
 | 6b / 6c | 1 | `std.io` / `std.fs` across both runtimes |
 | 9b / 10 / 11 / 12 / 13 | 1 | the ABI records law; self lexer / parser / checker dump parity; truncation fuzz |
-| 17 / fb | 1 | the lldb debug seat; fmt behavior preservation (run vs run(fmt) — W.R19 D1) |
+| 17 | 1 | the lldb debug seat |
 | 2mx / ns | 2 | the native cross-matrix (the dylib + dlnx smokes); the ELF demo smoke (measured >900s under load — release class) |
 | 15 / 15b / 16 | 2 | the ring family over the parked child |
 
