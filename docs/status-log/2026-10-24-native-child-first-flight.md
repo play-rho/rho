@@ -195,6 +195,16 @@ tests/: 17 two-arm if-let candidates, 5 init-shorthand sites
 — the suite rode the waves closer than the compiler did; the
 same post-park row owns them.
 
+**The lang family closed** (the biggest positive-only bucket,
+164 fixtures): 58 touch refusal-capable shapes, and the
+division of labor holds — the runtime-panic twins live in
+corpus/diag/ir (080_panic_index, 082_panic_div,
+083_stack_overflow, diag/array_oob, the ir rows), while `as`
+casts are SATURATING total functions by law (the float→int
+family's saturation; no refusal path exists to pin). The
+lang family's positive-only shape is by design; the audit's
+family sweep closes with no new gap.
+
 **The docs-honesty tail** (the sync.md repayment's own class,
 swept across docs/design): interoperability.md carried three
 stale OPEN markers — D2b cut 11's and D2c cut 3's "the linux
