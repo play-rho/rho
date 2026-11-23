@@ -15,7 +15,9 @@
 # 45-file chunk — the 2.1s parse-and-link floor rides the chunk,
 # W.R20b's own law); the scratch driver writes SELF's rendering of
 # manifest line i to <outdir>/i.rho, the shell byte-compares
-# against boot's rendering of the same line.
+# against boot's rendering of the same line. The scratch reuses
+# the 2e leg's own gitignored name — never run this tool beside a
+# gate flight of leg 2e (they would clobber each other's driver).
 set -u
 cd "$(dirname "$0")/.."
 

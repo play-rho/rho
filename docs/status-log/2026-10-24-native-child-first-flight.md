@@ -169,6 +169,27 @@ wrapper orphan law's residue; the ulc find-a pin itself lives
 in the docs, not the processes). Killed; a core recovered for
 the ring's remaining flight.
 
+**The wall-clock census (every leg measured through the new
+runner, ring resident, machine otherwise as loaded as the
+measurement says)**: 1 ~90s (make clean+make), 2 12s, 2c 16s,
+2r 19s, 3 1s, 4 3s, 5 6s, 6 25s (the wasmtime corpus + spawn
+legs), 6b/6c/9/9b/9c <1s, 7 1s, 8 14s, 14 3s, 2e 44s (batched),
+2f 7s, 2g 97s, 2h 33s, 2jc/2kl ~2s, b0 1s, the sandbox group
+97s (tier 0) / ~176s (tier 1, exec oracles on). The restructure's
+honesty holds: the old 39m38s was the SEQUENTIAL stack — 2e's
+12.5 min, the smokes, the parities, the batteries — not the
+native legs. Two flights went red for machine reasons, both
+diagnosed to closure: ns died at its own 900s cap at its LAST
+fixture (measured >15 min under load → re-tiered to 2 with cap
+1800 — it is docker-exec release verification, never an
+everyday leg historically); leg 6's spawn rows timed out two
+futex fixtures' SELF builds under load-16 (the retry, alone,
+answers 16/16 clean — load-induced, the futex family's standing
+caveat remains the registered mac-wake pin alone). The hardening
+flights also caught: RHO_GATE_ONLY with a typo answered GREEN
+selecting nothing (now refused by name), and a bench that does
+not run would have timed as a fast one (the smoke-run gate).
+
 Ring still healthy at the docs cut; the release verification
 on the park is untouched by this session.
 

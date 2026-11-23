@@ -44,7 +44,13 @@ trap 'rm -rf "$WORK"' EXIT INT TERM
 for b in nbody json; do
     cap 120 "$RHO" build "bench/rho/$b.rho" -o "$WORK/$b.wasm" -O >/dev/null 2>&1 \
         || die "rho build failed: $b"
+    # a bench that does not RUN must not time as a fast one: the
+    # smoke run is the median's own gate (a silent wasmtime failure
+    # would otherwise mediate seven near-zero walls)
+    cap 30 wasmtime "$WORK/$b.wasm" >/dev/null 2>&1 \
+        || die "the bench does not run: $b"
     ms=$(median7 wasmtime "$WORK/$b.wasm")
+    [ -n "$ms" ] || die "the median came back empty: $b"
     budget=$(awk -v b="$b" '$1 == b { print $2; exit }' "$BASE")
     [ -n "$budget" ] || die "no budget row for $b in $BASE"
     printf '  %s: %sms (budget %sms)\n' "$b" "$ms" "$budget"

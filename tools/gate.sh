@@ -13,9 +13,10 @@
 #   1 — pre-commit: adds wasm-validate over every emitted binary,
 #     the wasmtime corpus, the sandbox legs' exec oracles, the self
 #     re-host/canary/symbol legs, the parities, the fuzz leg, the
-#     lldb seat, the host native smoke.
+#     lldb seat, fmt behavior preservation.
 #   2 — release: adds the docker cross-matrix, the dylib smokes,
-#     the ring family (15/15b/16 over the parked child).
+#     the ELF demo smoke (ns), the ring family (15/15b/16 over
+#     the parked child).
 # A leg above the tier prints "SKIP (tier N) — <desc>" and passes.
 #
 # AFFORDANCES (never a CI answer — the default full-tier run is
@@ -86,6 +87,20 @@ tier_ge() { [ "$TIER" -ge "$1" ]; }
 # own which half sits where
 LEG_IDS="1 2 2b 2c 2r 2i 2j 2k 2l 2m 2n 2o 2p 2q 2d 2f 2g 2e 2kl 2jc 2mx 2h 3 4 5 6 6b 6c 7 8 9 9c 9b 10 11 12 13 14 15 15b 16 17 ns fb b0"
 
+# a typo'd RHO_GATE_ONLY would silently select nothing and answer
+# GREEN — every selection is validated against the registry first
+if [ -n "$ONLY" ]; then
+    _oldifs=$IFS
+    IFS=,
+    for _sel in $ONLY; do
+        case " $LEG_IDS " in
+          *" $_sel "*) ;;
+          *) fail "RHO_GATE_ONLY names unknown leg '$_sel' (RHO_GATE_LIST=1 prints the registry)" ;;
+        esac
+    done
+    IFS=$_oldifs
+fi
+
 leg_tier() {
     case "$1" in
     # tier 0 — the everyday set (TODO.md W.R20d's enumeration plus
@@ -93,9 +108,9 @@ leg_tier() {
     # build/validate halves, targets.md §3's native rows)
     1|2|2b|2e|4|2jc|2kl|2h|b0|7|9|9c|14|2i|2j|2k|2l|2m|2n|2o|2p|2q) echo 0 ;;
     # tier 1 — pre-commit
-    2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17|ns|fb) echo 1 ;;
+    2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17|fb) echo 1 ;;
     # tier 2 — release
-    2mx|15|15b|16) echo 2 ;;
+    2mx|15|15b|16|ns) echo 2 ;;
     *) return 1 ;;
     esac
 }
@@ -144,7 +159,7 @@ leg_desc() {
     15b) echo "child canary (N1.isl-lane: the parked child vs the interpreter)" ;;
     16) echo "the incremental pair (inc-pair over the parked child)" ;;
     17) echo "the lldb debug seat (N1.d2: breakpoints by name and by line)" ;;
-    ns) echo "the host native smoke (the ELF demo executables)" ;;
+    ns) echo "the ELF demo smoke (the writer's fixture family, both ISAs)" ;;
     fb) echo "fmt behavior preservation: run(f) vs run(fmt(f)) (W.R19 D1)" ;;
     b0) echo "the budget benches (n-body + json, phase-perf §2)" ;;
     *) return 1 ;;
@@ -1433,13 +1448,18 @@ leg_16() {
     fi
 }
 
-# ---- ns: the host native smoke (tier 1's host row) ------------------------------------
-# the ELF64 writer's demo executables through the self tree,
-# exec'd on the host (the docker halves SKIP by the smoke's own
-# law when the image is absent)
+# ---- ns: the ELF demo smoke (tier 2's release row) -------------------------------------
+# the ELF64 writer's fixture family through the self tree, exec'd
+# mostly under docker (~60 fixtures x both ISAs). Measured
+# 2026-11-24 under a resident ring flight: the smoke walks past
+# the 900s cap at its LAST fixture with zero FAILs — it is
+# release-verification class (it was never an everyday gate leg
+# historically), so it rides tier 2 with the doubled cap; tier
+# 1's host-execute row is carried by the sandbox legs' exec
+# oracles (verified green at tier 1 the same day)
 leg_ns() {
-    cap 900 ./tools/native_smoke.sh \
-        || fail "the host native smoke (tools/native_smoke.sh)"
+    cap 1800 ./tools/native_smoke.sh \
+        || fail "the ELF demo smoke (tools/native_smoke.sh)"
 }
 
 # ---- fb: fmt behavior preservation (W.R19's D1 instrument) ----------------------------
