@@ -165,7 +165,16 @@ additions, post-park, they move the superdiff count): regex's
 O(n·m) claim unpinned at pathological scale (no robust-family
 row, no props round), the empty pattern and the embedded NUL,
 json's 1e309-class overflow answer and the deep-nesting
-recursion edge.
+recursion edge. Plus the mechanical negative-coverage sweep:
+386 fixtures carry refusal/panic pins; of the 307 positive-only
+fixtures, the std family's majority assert SEMANTIC negatives
+through out: pins (json's bad1-4=false rows, the io/fs
+none/false rows) — and the four true no-negative-arm files
+(generic_show, map_vec_key, rand, vec_growth_struct) test pure
+computation with no refusal path to pin. No systemic hole. The
+onboarding surface verified green on the current tree: all
+three examples (browser-counter, native-tools/rhowc,
+wasi-handler/number_lines) pass `rho check` clean.
 
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
