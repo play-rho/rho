@@ -52,6 +52,65 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 186 (2026-11-23): THE RING CHILD'S FUEL-CEILING DEATH — the release held whole on the contingency's own orphan-dies branch; the deferred five land; the ring re-armed
+
+Arrived to the armed tree (183's pre-written release docs in
+the working tree, the ring expected parked at its 02:52 cap)
+and found the orphan truth instead: the ring child's flight
+DIED at 03:19 — `wasm trap: instruction budget exhausted`, 2^44
+instructions gone mid-lower at the LAST module
+(isel_emit_arm64, 1815 fns in), no artifact anywhere
+(build/ring/ and libs/compiler/ both bare of
+zz_selfcli.mac-arm64), dist still 0.3.0's, no v0.4.0 tag. The
+13h cap's alarm had killed only the sh wrapper at 02:52:44 —
+`cap` execs the wrapper, the wrapper runs the interpreter as a
+child — and the interpreter flew on as the orphan for 27 more
+minutes until the FUEL ceiling took it. The finding that
+matters: the fuel (2^44, hardcoded in leg 2), not the time
+cap, is the binding constraint at the 0.4.0 tree size — the
+0.3.0-flight-sized budget no longer covers the grown compiler
+(lower alone now burns past it). The contingency note's
+orphan-dies branch executes, whole: the release HELD (the
+pre-written docs rewritten to the truth — G6 open, the
+evidence line stands, the cut re-armed), leg 2's RHO_FUEL
+rides RHO_RING2_FUEL in the ring script (2^46 at the relaunch,
+4x headroom over the measured death; the dead flight's ck
+cache rides warm — its 21-minute check phase skips), the
+deferred five land as 0.4.x-dev commits (each self-side
+alone, no boot C edit; their landing re-registers the
+superdiff expectation 645/0/19), and the ring relaunches
+before the window end — the release lands on its park, next
+session.
+
+### Session 183 (2026-11-22): G6's evidence day — gate #4 green whole, the superdiff final on its registered expectation, the release armed on the ring's park
+
+The release day, one session. Gate #4 (the post-886aeb2 tree —
+the fmt fixpoint heal was #3's only red) flew GREEN WHOLE
+13:12:57→13:52:35, 39m38s, zero red legs (15/15b/16 skipping
+loud on the missing parked child, the law's own skip; leg 4 —
+the tier-B drift seat — clean through lowcall.rho's heal). The
+superdiff final landed ON ITS REGISTERED EXPECTATION: 640 pass
+/ 5 registered-red / 19 harness skips — the deferred five's
+refusal parity (the class owns the 0.4.x follow-up), and the
+pipelines heal VISIBLE in the count: 182b's 639/6 became
+640/5, pipelines_test now builds and runs byte-identical on
+both roads. The ring child re-flown the same minute
+(RHO_RING2_CAP=46800, the ~8h interpreted self-rebuild killed
+once at leg 1 for the pipelines heal, relaunched 13:52:44)
+and the release ARMED on its park: the release docs (the
+README status line 0.3.0 → 0.4.0, the TODO map row, the
+roadmap closures, G6's cell, this very entry) pre-written in
+the working tree to ride the release commit the moment the
+child parked — the contingency note registered both park
+branches (the orphan-artifact verification form and the
+orphan-dies hold) against the 02:52:44 cap. THE PARK NEVER
+CAME: the child's wrapper died at the cap's alarm, the
+interpreter orphan flew on, and the fuel ceiling took it at
+03:19 (session 186's entry above owns the forensics and the
+hold). The map's open rows stand: N1.x's linux tail, W.ulc
+(profile-first), W.0.5 (windows) — and the 0.4.x follow-up's
+diag-wording five, now landing ahead of the re-armed release.
+
 ### Session 182b (2026-11-21): THE SUPERDIFF ARC — G6's own leg flies after months and catches a real correctness defect; the threads class lawed, the pipelines row healed, five wording rows deferred by the register's own rule
 
 G6's evidence line ("the final gate + ring + superdiff whole")

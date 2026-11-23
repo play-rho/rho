@@ -413,6 +413,16 @@ defect references resolve there.
       — after native, A3. NOT SCHEDULED: automatic `Ord` derivation
       (D27 keeps `Ord` non-derived, type-system.md §15 states "no
       lexicographic auto-derive"; a reconsideration item).
+      Every in-window item landed through the W.0.4 register —
+      associated types (2a–2e), `#[repr(C)]` by-value
+      aggregates (§31), `dyn`/trait objects (the register's
+      D1), `std.regex` (the package whole);
+      `std.net`/`std.term` stay re-pointed at their own later
+      windows per the register's deferrability rule; the
+      register's own closing cell rides G6's release cut —
+      HELD 2026-11-23 on the ring child's fuel-ceiling death
+      (the W.0.4 map row's record; the ring relaunches with
+      the fuel heal and the release lands on its park).
 
 ## TEST VELOCITY (registered 2026-10-11, session 36)
 

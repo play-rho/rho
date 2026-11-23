@@ -84,7 +84,15 @@ if [ "$SKIP_CHILD" = 0 ]; then
     # the release cut re-flies with RHO_RING2_CAP raised (the
     # 0.3.0 record's own flight)
     RING2_CAP="${RHO_RING2_CAP:-10800}"
-    cap "$RING2_CAP" env RHO_FUEL=17592186044416 ./build/rho-self build \
+    # the 0.4.0 relaunch law (2026-11-23): the fuel ceiling, not
+    # the time cap, is the binding constraint at this tree size —
+    # the 46800s release flight died at 2^44 instructions 27
+    # minutes PAST its cap (the alarm kills the sh wrapper, the
+    # interpreter runs on as the orphan), mid-lower at the last
+    # module (isel_emit_arm64, 1815 fns in). RHO_RING2_FUEL rides
+    # the relaunch (2^46 = 4x headroom over the measured death).
+    RING2_FUEL="${RHO_RING2_FUEL:-17592186044416}"
+    cap "$RING2_CAP" env RHO_FUEL="$RING2_FUEL" ./build/rho-self build \
         libs/compiler/zz_selfcli.rho --target=native-mac-arm64 \
         || fail "native child build (the self compiler compiling itself natively)"
     [ -s libs/compiler/zz_selfcli.mac-arm64 ] || fail "native child artifact missing"

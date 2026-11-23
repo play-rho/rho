@@ -644,11 +644,38 @@ hold.
       LANDED — the full record moved verbatim to
       [the landed-records archive](../status-log/2026-11-15-w040-register-landed-records.md) at the
       2026-11-15 soft-cap cut.
-- [ ] **G6 (0.4.0) — THE RELEASE CUT**: RELEASE.md 0.4.0, dist
-      regenerated on all three platforms, the plugins' embedded
-      rho.wasm re-minted, and the final gate + ring + superdiff
-      whole. The release commit checks the tail-zero list below,
-      every cell.
+- [ ] **G6 (0.4.0) — THE RELEASE CUT**: HELD 2026-11-23 on the
+      ring child's death — the evidence line whole and final,
+      the cut itself re-armed. What stands: RELEASE.md 0.4.0
+      whole (committed), gate #4 GREEN WHOLE on the
+      post-fixpoint tree (2026-11-22 13:12:57→13:52:35, 39m38s
+      — the flight after 886aeb2 healed the tier-B fmt drift
+      the gate's own leg 4 caught in #3), and the superdiff
+      final on its registered expectation (640 pass / 5
+      registered-red / 19 harness skips — the deferred five's
+      refusal parity, the 0.4.x follow-up's own class; the
+      pipelines heal visible as the +1 pass against 182b's
+      639). What died: the ring child's flight
+      (RHO_RING2_CAP=46800, relaunched 13:52:44) — the cap's
+      alarm killed only the sh wrapper at 02:52:44 (the
+      wrapper runs the interpreter as a child, not an exec),
+      the interpreter flew on as the orphan the contingency
+      names and hit its wasm fuel ceiling at 03:19: 2^44
+      instructions exhausted mid-lower at the last module
+      (isel_emit_arm64, 1815 fns in), NO artifact — the fuel
+      ceiling, not the time cap, is the binding constraint at
+      this tree size. The contingency's own orphan-dies branch
+      executes: the release holds whole (no dist cut, no
+      plugins re-mint, no tag), the deferred five proceed as
+      0.4.x-dev commits (their landing re-registers the
+      superdiff expectation 645/0/19), and the ring relaunches
+      with the fuel heal — leg 2's RHO_FUEL rides
+      RHO_RING2_FUEL (2^46 at the relaunch, 4x headroom over
+      the measured death), the dead flight's ck cache rides
+      warm (its 21-minute check phase skips) — before the
+      window end; the release commit + the annotated tag v0.4.0
+      land on its park, the 0.3.0 style, the release commit
+      checking the tail-zero list below, every cell.
       [G6's own superdiff leg flew 2026-11-21 (session 182b)
       and earned its seat: the threads family's harness gap
       lawed structurally (a both-roads refusal with the named
