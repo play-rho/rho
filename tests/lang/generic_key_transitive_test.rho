@@ -1,0 +1,41 @@
+// spec: type-system §8 (the transitive arm) — a generic fn's
+// own bounded tvar CARRIES the bounds into a nested
+// instantiation: putter's [T: Eq, Hash, Clone] satisfies Map's
+// K bound at the instantiation inside the body without the
+// caller's concrete type ever appearing there (the real
+// instantiation verifies against the concrete type at the call
+// site — i32 native, the struct through its hand-written
+// family); the row pins that the instantiation-time consult
+// (W.0.4x.diag5) never falsely refuses the transitive shape
+// exit: 0
+// out: i32 1 1
+// out: struct 1 1
+use std.collections.Map;
+struct Kid {
+  n: i32,
+}
+impl Eq for Kid {
+  fn eq(self, other: Kid) -> bool {
+    return self.n == other.n;
+  }
+}
+impl Hash for Kid {
+  fn hash(self) -> u64 {
+    return self.n as u64;
+  }
+}
+impl Clone for Kid {
+  fn clone(self) -> Self {
+    return Kid { n: self.n };
+  }
+}
+fn putter[T: Eq, Hash, Clone](k: T, v: i32) -> i32 {
+  let mut m: Map[T, i32] = Map.default();
+  m.put(k, v);
+  return m.len() as i32;
+}
+fn main() -> i32 {
+  printf("i32 {} {}\n", putter(4, 10), putter(5, 1));
+  printf("struct {} {}\n", putter(Kid { n: 3 }, 7), putter(Kid { n: 8 }, 2));
+  return 0;
+}

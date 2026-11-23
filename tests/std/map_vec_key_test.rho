@@ -1,0 +1,32 @@
+// spec: type-system §8 + std.collections — a NESTED application
+// key: Vec[i32] rides Map through its generic impl family
+// (Eq/Hash bounded on the element, Clone unbounded) — the
+// instantiation-time bounds consult accepts applications whose
+// impls carry their own bounds (the map_key_clone_bound row's
+// nested edge, W.0.4x.diag5)
+// exit: 0
+// out: get 10 20
+// out: len 2
+// out: clone 10
+use std.collections.Map;
+use std.collections.Vec;
+fn main() -> i32 {
+  let mut m: Map[Vec[i32], i32] = Map.default();
+  let mut k1: Vec[i32] = Vec.default();
+  k1.push(1);
+  let mut k2: Vec[i32] = Vec.default();
+  k2.push(2);
+  k2.push(9);
+  m.put(k1, 10);
+  m.put(k2, 20);
+  let mut q1: Vec[i32] = Vec.default();
+  q1.push(1);
+  let mut q2: Vec[i32] = Vec.default();
+  q2.push(2);
+  q2.push(9);
+  printf("get {} {}\n", m.get(q1).get(), m.get(q2).get());
+  printf("len {}\n", m.len());
+  let m2 = m.clone();
+  printf("clone {}\n", m2.get(q1).get());
+  return 0;
+}

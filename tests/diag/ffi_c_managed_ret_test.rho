@@ -1,0 +1,10 @@
+// spec: spec.md §1.6 + D2b's C-lane narrowing — the RETURN seat
+// of an extern "C" crosses as a C scalar alone; a managed return
+// refuses by name (return a scalar or write through an
+// out-pointer) — the managed-argument row's twin, the seat the
+// W.0.4x.diag5 arc left unpinned
+// expect: return a scalar or write through an out-pointer
+extern "C" "frob" : fn(i32) -> string;
+fn main() -> i32 {
+  return 0;
+}
