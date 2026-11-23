@@ -131,7 +131,16 @@ pins registered on the row (handoff-latency with find-a's fix;
 the over-limit spawn panic — pinnable green today via the
 exit-101 convention; the >3-live-thread fan-out), all riding
 the post-park window with the fixes (they move the superdiff
-count). Also repaid in passing: design/sync.md's acceptance
+count).
+
+THE EVIDENCE SET RE-VERIFIED GREEN on the committed tree at the
+session's tail (environment-drift catch, all boot-road legs —
+no lock, no rebuild): boot --selftest 2555/0, the CLI goldens
+15/15, astparity 332/332, fuzzleg 506/506. The superdiff row
+was deliberately NOT re-run (it wants the self road through
+the locked channel) and stands UNMOVED at its registered
+650/0/19. Find-a's fix line pinned for the landing session:
+rt_arm64_mac_sync.rho:243. Also repaid in passing: design/sync.md's acceptance
 item 4 said OPEN for E2's native seats months after they
 landed — the doc-honesty tail closed in the same commit.
 

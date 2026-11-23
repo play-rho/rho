@@ -969,10 +969,13 @@ TODO items (in rough value order, none scheduled yet):
   futex(2) WAIT/WAKE pair has no such class). Pinned twice —
   the rho probe's ~50ms handoff and the host raw-svc experiment
   (probe legs `wake102_ms 3001.0` lost vs `wake101_ms 101.8`
-  delivered). The fix is ONE IMMEDIATE (movz x0, #258 → #257);
-  it lands with a rho handoff-latency row (red today by
-  measurement — no known-failure markers, so the fixture rides
-  the fix's own commit).
+  delivered). The fix is ONE IMMEDIATE, line-pinned:
+  rt_arm64_mac_sync.rho:243 `mn_movz(mut a, 0, 258);` → `257`
+  (both ELF roads use the matching FUTEX_WAKE_PRIVATE(129) —
+  no sibling of this defect); it lands with a rho
+  handoff-latency row (red today by measurement — no
+  known-failure markers, so the fixture rides the fix's own
+  commit).
   **ulc.find-b** — the mac spawn table is 64 births per process
   LIFETIME (the slot claims monotonically, join never frees;
   §27-7's "65th spawn" implemented lifetime, not concurrent):
