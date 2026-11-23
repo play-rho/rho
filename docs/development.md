@@ -228,7 +228,7 @@ which target's rows run in which tier.
 | 5 / 6 | 1 | `wasm-validate` over every emitted binary / the wasmtime corpus |
 | 6b / 6c | 1 | `std.io` / `std.fs` across both runtimes |
 | 9b / 10 / 11 / 12 / 13 | 1 | the ABI records law; self lexer / parser / checker dump parity; truncation fuzz |
-| 17 / ns | 1 | the lldb debug seat; the host native smoke |
+| 17 / ns / fb | 1 | the lldb debug seat; the host native smoke; fmt behavior preservation (run vs run(fmt) — W.R19 D1) |
 | 2mx | 2 | the native cross-matrix (the dylib + dlnx smokes) |
 | 15 / 15b / 16 | 2 | the ring family over the parked child |
 

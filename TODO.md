@@ -251,7 +251,27 @@ the landed slices — lives in the phase file; this is the map onto them.
       **D · measurement owed:** D1 a behavior-preservation gate leg
       (`run(f)` vs `run(fmt(f))`, stdout+exit); D2 a real printer
       comparison over tier A (none exists today; `formatting.md` §1
-      claimed one).
+      claimed one). *D1's instrument landed 2026-11-24 (cut 1 of
+      the W.R20 window, tools-only): `tools/fmt_behavior.sh` + the
+      tier-1 gate leg fb, green at registration — 307/307 across
+      corpus/lang/print/eq/params/std. The census flight also
+      PROVED A1 at the seat (`for i in 0..=4` formats to `0..4`,
+      the loop 5→4 iterations) and found the witness fixture's
+      own negative oracle exit-masked (range_closed_test.rho's
+      cancelling main returns 0 on BOTH roads — the A1 landing
+      repairs the oracle, e.g. print the sum, in the same commit
+      as the printer fix). D2's instrument landed beside it
+      (2026-11-24): `tools/fmt_compare.sh` — the direct
+      boot-vs-self byte comparison over leg 2e's own 178-file
+      set, the self side batched. Census at registration:
+      **177/178 identical; the one disagreement is A2 itself** —
+      the self printer drops the impl `where` clauses in
+      std/collections/lib.rho (3 sites). A1 cannot appear here
+      by construction (both printers drop `closed`, so they
+      AGREE on the wrong bytes — only D1's behavior compare
+      catches it); the strict form (FMT_COMPARE_STRICT=1) joins
+      the gate when A2 lands, enforcing the two-consumer law
+      cell by cell.*
       **E · adoption owed:** std and libs use the surface forms the
       language already has. The evidence: `if let` appears **3**
       times in the tree against **3,948** explicit `Option` matches,

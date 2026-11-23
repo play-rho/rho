@@ -126,6 +126,49 @@ the row's acceptance, not a claim), I6's remaining halves (leg
 surfaces, post-park), THE RENAME (28-file tools sweep + the
 CLI refusal text in both compilers, atomic, post-park).
 
+**The D1 instrument (W.R19's measurement, landed early because
+it is tools-only)**: `tools/fmt_behavior.sh` — run(f) vs
+run(fmt(f)) over the runnable suites, stdout + exit, self-
+relative (the fixture's own run is the oracle; same-dir
+.fmtbeh.rho copies so module resolution matches). Census at
+registration: **307/307 preserved** (corpus 46, lang 194, print
+6, eq 7, params 6, std 48; zero refusal rows in these classes),
+wired as the tier-1 gate leg fb — green at registration, the
+red-pin law satisfied. The flight also PROVED A1 at the exact
+seat: `for i in 0..=4` formats to `for i in 0..4` (the loop
+drops 5→4 iterations; probed with n-counters, closed s=10 n=5
+vs open s=6 n=4), and the slice/match arms rewrite to
+`1..3 + 1usize` / `__rng<N>` forms (B1's rewrites, visible in
+the same output). ONE NEW FIND registered for the A1 landing:
+the witness fixture range_closed_test.rho's own negative oracle
+is exit-masked — its cancelling main `(s-10)+(len-3)+(len-3)+hit`
+returns 0 on BOTH roads (the usize underflow path), so the
+fixture cannot witness the defect it was written for; the A1
+landing repairs the oracle (print the sum / pin a nonzero exit)
+in the same commit as the printer fix.
+
+**The D2 instrument + the census**: `tools/fmt_compare.sh` —
+the direct boot-vs-self printer comparison formatting.md §1
+says the gate lacks (the self side batched through the same
+chunked-driver shape; a first flight had every chunk's outputs
+named from 0 — the global-index lookup missed 133 files; the
+base-offset fix rode the same landing). Census:
+**177/178 identical; the one disagreement is A2 itself** — the
+self printer drops the impl `where` clauses in
+std/collections/lib.rho (3 sites: the Eq/Hash/Show impls). A1
+cannot appear in a printer-vs-printer compare BY CONSTRUCTION
+(both printers drop `closed`, so they agree on the wrong
+bytes); the division of labor is now measured: D1 owns
+semantics, D2 owns printer agreement, leg 4 tier B owns
+boot-vs-file. The strict form joins the gate at A2's landing.
+
+**Housekeeping**: four orphaned wasmtime probe processes from
+2026-11-13 were found still resident — three sleeping, one
+SPINNING A FULL CORE for 10.5 days (/tmp/sw.wasm, the capped-
+wrapper orphan law's residue; the ulc find-a pin itself lives
+in the docs, not the processes). Killed; a core recovered for
+the ring's remaining flight.
+
 Ring still healthy at the docs cut; the release verification
 on the park is untouched by this session.
 

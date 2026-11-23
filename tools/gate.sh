@@ -53,7 +53,8 @@
 #         12 truncation fuzz; 14 the docs structural guard
 #         15/15b/16 the ring family over the parked child
 #         17 the lldb debug seat; ns the host native smoke;
-#         b0 the two budget benches (phase-perf §2)
+#         fb fmt behavior preservation (W.R19 D1); b0 the two
+#         budget benches (phase-perf §2)
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -83,7 +84,7 @@ tier_ge() { [ "$TIER" -ge "$1" ]; }
 # tiers (the sandbox legs' exec oracles, the docker twins) gate
 # those halves inside their bodies with tier_ge — targets.md §3/§4
 # own which half sits where
-LEG_IDS="1 2 2b 2c 2r 2i 2j 2k 2l 2m 2n 2o 2p 2q 2d 2f 2g 2e 2kl 2jc 2mx 2h 3 4 5 6 6b 6c 7 8 9 9c 9b 10 11 12 13 14 15 15b 16 17 ns b0"
+LEG_IDS="1 2 2b 2c 2r 2i 2j 2k 2l 2m 2n 2o 2p 2q 2d 2f 2g 2e 2kl 2jc 2mx 2h 3 4 5 6 6b 6c 7 8 9 9c 9b 10 11 12 13 14 15 15b 16 17 ns fb b0"
 
 leg_tier() {
     case "$1" in
@@ -92,7 +93,7 @@ leg_tier() {
     # build/validate halves, targets.md §3's native rows)
     1|2|2b|2e|4|2jc|2kl|2h|b0|7|9|9c|14|2i|2j|2k|2l|2m|2n|2o|2p|2q) echo 0 ;;
     # tier 1 — pre-commit
-    2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17|ns) echo 1 ;;
+    2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17|ns|fb) echo 1 ;;
     # tier 2 — release
     2mx|15|15b|16) echo 2 ;;
     *) return 1 ;;
@@ -144,6 +145,7 @@ leg_desc() {
     16) echo "the incremental pair (inc-pair over the parked child)" ;;
     17) echo "the lldb debug seat (N1.d2: breakpoints by name and by line)" ;;
     ns) echo "the host native smoke (the ELF demo executables)" ;;
+    fb) echo "fmt behavior preservation: run(f) vs run(fmt(f)) (W.R19 D1)" ;;
     b0) echo "the budget benches (n-body + json, phase-perf §2)" ;;
     *) return 1 ;;
     esac
@@ -181,7 +183,7 @@ run_body() {
     9) leg_9 ;; 9c) leg_9c ;; 9b) leg_9b ;;
     10) leg_10 ;; 11) leg_11 ;; 12) leg_12 ;; 13) leg_13 ;; 14) leg_14 ;;
     15) leg_15 ;; 15b) leg_15b ;; 16) leg_16 ;; 17) leg_17 ;;
-    ns) leg_ns ;; b0) leg_b0 ;;
+    ns) leg_ns ;; fb) leg_fb ;; b0) leg_b0 ;;
     *) fail "no body for leg $1" ;;
     esac
 }
@@ -1440,6 +1442,17 @@ leg_ns() {
         || fail "the host native smoke (tools/native_smoke.sh)"
 }
 
+# ---- fb: fmt behavior preservation (W.R19's D1 instrument) ----------------------------
+# run(f) vs run(fmt(f)) over the runnable suites — stdout + exit,
+# self-relative (the fixture's own run is the oracle). GREEN at
+# registration (307/307, 2026-11-24); the A1 landing repairs the
+# range_closed fixture's exit-masked oracle in the same commit it
+# fixes the printer, and this leg keeps it dead after
+leg_fb() {
+    cap 420 ./tools/fmt_behavior.sh \
+        || fail "fmt changed a fixture's behavior (W.R19 D1: run(f) vs run(fmt(f)) diverged — see the DIVERGE lines)"
+}
+
 # ---- b0: the budget benches (phase-perf §2) -------------------------------------------
 # n-body + json, the rho column only, median of 7 under one
 # clock; the budgets live beside the stored baseline, never
@@ -1513,6 +1526,7 @@ run_leg 15b
 run_leg 16
 run_leg 17
 run_leg ns
+run_leg fb
 run_leg b0
 
 echo
