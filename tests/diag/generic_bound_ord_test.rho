@@ -1,0 +1,21 @@
+// spec: type-system §8 — the bounds verify at the
+// instantiation, every lane: an owner-grafted method (the
+// struct's own gparam bounds) verifies against the substituted
+// targ BEFORE the clone's re-check, so a bound the body never
+// exercises still refuses (the unused-bound acceptance hole —
+// self once accepted what boot refused; the map_key_clone_bound
+// row's companion, W.0.4x.diag5)
+// expect: does not satisfy 'Ord'
+struct Cell[T: Ord] {
+  v: T,
+}
+pub fn Cell.wrap(t: T) -> Cell[T] {
+  return Cell[T] { v: t };
+}
+struct Plain {
+  n: i32,
+}
+fn main() -> i32 {
+  let c = Cell.wrap(Plain { n: 1 });
+  return 0;
+}

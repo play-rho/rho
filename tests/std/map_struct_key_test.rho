@@ -1,0 +1,44 @@
+// spec: type-system §26-6 + std.collections' snapshot contract
+// (W.0.4.0h row 4) — a STRUCT key rides Map through its
+// hand-written impl family (Eq, Hash, Clone): the
+// instantiation-time bounds consult accepts what the bounds
+// name, the snapshot law stores k.clone(), and the clone copy
+// re-walks the key family (the map_key_clone_bound row's
+// positive side, W.0.4x.diag5)
+// exit: 0
+// out: get 10 20
+// out: len 2
+// out: clone 10
+// out: eq false
+use std.collections.Map;
+struct Key {
+  n: i32,
+}
+impl Eq for Key {
+  fn eq(self, other: Key) -> bool {
+    return self.n == other.n;
+  }
+}
+impl Hash for Key {
+  fn hash(self) -> u64 {
+    return self.n as u64;
+  }
+}
+impl Clone for Key {
+  fn clone(self) -> Self {
+    return Key { n: self.n };
+  }
+}
+fn main() -> i32 {
+  let mut m: Map[Key, i32] = Map.default();
+  m.put(Key { n: 1 }, 10);
+  m.put(Key { n: 2 }, 20);
+  printf("get {} {}\n", m.get(Key { n: 1 }).get(), m.get(Key { n: 2 }).get());
+  printf("len {}\n", m.len());
+  let m2 = m.clone();
+  printf("clone {}\n", m2.get(Key { n: 1 }).get());
+  let mut m3 = m.clone();
+  m3.put(Key { n: 3 }, 30);
+  printf("eq {}\n", m == m3);
+  return 0;
+}

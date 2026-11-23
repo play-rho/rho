@@ -1378,7 +1378,9 @@ pub fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> b
         }
       }
       if !satisfies(ck, ck.cur_mod, subj, b) {
-        bail(mut ck, "'" + render(subj) + "' does not satisfy '" + b + "'");
+        // boot's exact row (check2.c's ck_verify_bounds): the
+        // named tail carries the bound's own gparam
+        bail(mut ck, "'" + render(subj) + "' does not satisfy '" + b + "' (required by the bound on '" + gp.name + "')");
         return false;
       }
       bi = bi + 1;

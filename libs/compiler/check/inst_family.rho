@@ -11,6 +11,7 @@ use syms.GInst;
 use syms.CkGi;
 use syms.bail;
 use syms.ck_decl_key;
+use syms.lookup_type_closure;
 use impls;
 use impls.ImplSym;
 use impls.impl_print_method;
@@ -103,6 +104,33 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
       return f;
     }
   }
+  // W.0.4x.diag5 (§8, boot's ck_verify_bounds twin AT THE SEAM):
+  // the bounds verify at the INSTANTIATION, before the clone's
+  // re-check — a bound the body never exercises still refuses
+  // (the unused-bound acceptance hole). The fn's own gparams
+  // carry their declared bounds (the free-fn lanes' consult);
+  // an owner-grafted method (Map.put, an impl's default) rides
+  // the OWNER decl's gparams — the struct's own bounds (Map's
+  // K: Eq, Hash, Clone), the same graft boot's mfn carries
+  {
+    let mut tvec: Vec[Ty] = Vec.default();
+    for tk in 0..len(targs) {
+      tvec.push(targs[tk]);
+    }
+    if !impls.bounds_ok(mut ck, f, names, tvec) {
+      return f;
+    }
+    if f.owner != "" {
+      match lookup_type_closure(ck, ck.cur_mod, f.owner) {
+        Option.Some(ots) => {
+          if !impls.bounds_ok(mut ck, ots.decl, names, tvec) {
+            return f;
+          }
+        },
+        Option.None => {},
+      }
+    }
+  };
   let cl = build_ginst_clone(mut ck, f, names, targs);
   ck.ginsts.push(GInst { f, home, targs, clone: cl });
   // C-2a: the mint row — logged AT THE PUSH (the registry's own
