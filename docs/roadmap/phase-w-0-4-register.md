@@ -712,6 +712,21 @@ hold.
       The superdiff expectation re-registers 647/0/19 (the
       five healed rows + the two companion fixtures) — the
       release's evidence claim rides the full parity again.
+      THE ARC'S OWN AUDIT registered the NEXT row (2026-11-23,
+      post-relaunch, found through the staged mirror — a
+      generic's tvar that does NOT carry the callee's bound:
+      `fn bad[T: Clone](k: T) { m.put(k, v); }` refuses in
+      boot ("'T' does not satisfy 'Eq' (required by the bound
+      on 'K')") but self ACCEPTS — satisfies()'s `_` arm
+      blanket-accepts tvars; the carried consult in bounds_ok
+      handles the carrying side, the non-carrying side never
+      refuses. The heal (satisfies' Var arm refuses, the
+      carried consult stays the acceptance path) + the fixture
+      ride the NEXT libs/ window — the ring's flight freezes
+      the compiler tree, and a red superdiff row must not ride
+      the release tree; the defect is PRE-EXISTING (the
+      free-fn lanes' consult had it before the arc), unpinned,
+      and unpinned is why the stock count stays green.
 
 ## The no-partial-landing law (this register's own close)
 
