@@ -135,6 +135,22 @@ count). Also repaid in passing: design/sync.md's acceptance
 item 4 said OPEN for E2's native seats months after they
 landed — the doc-honesty tail closed in the same commit.
 
+THE REFUSAL-MATRIX PASS (the audit's second leg): every major
+spec section diffed against the diag family's `// spec:`
+labels (304 labeled fixtures). The residual "no diag row"
+sections all resolve to other channels on inspection — the
+panic catalog rides the exit-101+err fixtures, fmt's refusals
+ride the fmt goldens, the never-list (§9.3) is a registration
+law enforced by the gate's docs-consistency leg, the reserved
+tokens are pinned (`null_keyword_test`'s `// expect: 'null'`),
+and the protocol/policy sections (spec 10-12) law no refusals.
+One observation registered, nothing built: the label-vs-heading
+matrix this audit derived by hand (spec headings vs fixture
+labels, file-prefixed) does not exist as a tool — a candidate
+gate leg for a later window, recorded here; type-system §18's
+label absence is a labeling note (its shapes pin under §7/§2
+labels), not a proven hole.
+
 The method notes for whoever lands the fixes: the rho probes
 live in `/tmp` (not fixtures — no registered count moved; the
 superdiff stays 650/0/19 for the release verification); the
