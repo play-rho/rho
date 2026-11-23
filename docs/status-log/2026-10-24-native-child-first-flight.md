@@ -78,9 +78,47 @@ rides RHO_RING2_FUEL in the ring script (2^46 at the relaunch,
 cache rides warm — its 21-minute check phase skips), the
 deferred five land as 0.4.x-dev commits (each self-side
 alone, no boot C edit; their landing re-registers the
-superdiff expectation 645/0/19), and the ring relaunches
+superdiff expectation 647/0/19 — the two companion
+fixtures ride the count), and the ring relaunches
 before the window end — the release lands on its park, next
 session.
+
+THE DEFERRED FIVE LANDED, five commits, every fix self-side
+alone (W.0.4x.diag5): (1) bounds_dispatch_miss — the tvar
+method-miss leads with boot's generic row ("'W' has no
+methods", check_call.c's fall-through), the old "for the type
+variable" text was self's alone; (2+3) ffi_c_managed +
+ffi_c_payload_enum — the driver's decl-level wasm scan rides
+BEHIND check_all, boot's own order (the seat check answers
+first, the selector row second; the reorder makes a data_ptr
+mint's facts-table split fire first on BOTH roads — verified
+boot agrees — and the elfdyn native148 row gains the
+dual-accept the native115/native140 rows already carry);
+(4) map_key_clone_bound — the bounds verify AT THE
+INSTANTIATION: instantiate_with consults bounds_ok on the
+fn's own gparams AND the owner decl's (an owner-grafted
+method rides the struct's own bounds, boot's mfn graft
+shape) BEFORE the clone's re-check, with boot's exact named
+tail ("(required by the bound on 'K')") — closing the
+UNUSED-BOUND ACCEPTANCE HOLE (the companion
+generic_bound_ord_test: an Ord bound on a plain struct
+through the method lane — boot refused it, self once
+accepted it) and pinning the positive side
+(map_struct_key_test: a struct key through its hand-written
+Eq/Hash/Clone family); (5) match_close_comma — the block's
+close expect speaks behind a failed statement at a stray ','
+(boot's recovery cascade, the two-row string, battery_stmt's
+new exact-eq pin). Verified per the scouting note's recipe:
+the five fixtures' superdiff rows green one by one, boot's
+`rho test tests` whole (667/667, the suite's +2 the
+companion fixtures), the batteries green (elfdyn 18/18,
+macho_dylib 10/10, front 59/59, stmt 50/50, irgen 8/8, ir
+14/14), astparity 330/330 (the parser edit is error-channel
+only, AST-neutral), fmt fixpoint clean on every touched
+file — and the stock superdiff re-registers the expectation
+647/0/19 (the five red rows now green + the two
+companion fixtures, the release's
+evidence claim rides the full parity again).
 
 ### Session 183 (2026-11-22): G6's evidence day — gate #4 green whole, the superdiff final on its registered expectation, the release armed on the ring's park
 

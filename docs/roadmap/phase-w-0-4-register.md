@@ -668,7 +668,8 @@ hold.
       executes: the release holds whole (no dist cut, no
       plugins re-mint, no tag), the deferred five proceed as
       0.4.x-dev commits (their landing re-registers the
-      superdiff expectation 645/0/19), and the ring relaunches
+      superdiff expectation 647/0/19 — the two
+      companion fixtures ride the count), and the ring relaunches
       with the fuel heal — leg 2's RHO_FUEL rides
       RHO_RING2_FUEL (2^46 at the relaunch, 4x headroom over
       the measured death), the dead flight's ck cache rides
@@ -694,6 +695,23 @@ hold.
       refusal order — session 140's registered family), the
       class owns the 0.4.x follow-up, and the release's
       evidence claim narrows to the refusal parity.]
+      THE FIVE LANDED 2026-11-23 (W.0.4x.diag5, five commits,
+      every fix self-side alone — no boot C edit): the tvar
+      method-miss leads with boot's generic row; the driver's
+      decl-level wasm scan rides BEHIND check_all (boot's own
+      order, the seat check first, the selector row second —
+      the elfdyn native148 row gaining the dual-accept the
+      native115/native140 rows carry); the bounds verify at the
+      instantiation (instantiate_with consults the fn's own
+      gparams AND the owner decl's — boot's mfn graft shape —
+      with boot's exact named tail, closing the unused-bound
+      acceptance hole, the companion generic_bound_ord_test +
+      the positive map_struct_key_test riding); and the block's
+      close expect speaks behind a failed statement at a stray
+      ',' (the two-row string, battery_stmt's exact-eq pin).
+      The superdiff expectation re-registers 647/0/19 (the
+      five healed rows + the two companion fixtures) — the
+      release's evidence claim rides the full parity again.
 
 ## The no-partial-landing law (this register's own close)
 
