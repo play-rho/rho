@@ -232,6 +232,16 @@ self-referential registration), all registered as
 `docsdangling:` expectation rows; the harness grew to 10 rows
 green. The re-point decision rides the post-park docs pass.
 
+**release.sh reviewed read-only** (the park session's
+de-risk): make clean preserves build/ring (the gate's own
+registered cache law — release.sh's fresh-boot start cannot
+destroy the parked child); the child-ships condition matches
+the park protocol (`-s build/ring/zz_selfcli.mac-arm64` →
+the CI-form leg + the rho-self artifact); `rho --version`
+already prints 0.4.0 with the CLI goldens green — no version
+bump owed. No blocker found; the park session executes
+contingency branch 4 + `tools/release.sh 0.4.0` + the tag.
+
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
 Arrived 20:54 with the ring flight healthy (relaunched 19:03,
