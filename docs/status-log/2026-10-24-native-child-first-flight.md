@@ -176,6 +176,22 @@ onboarding surface verified green on the current tree: all
 three examples (browser-counter, native-tools/rhowc,
 wasi-handler/number_lines) pass `rho check` clean.
 
+**The modernization-backlog census** (the refactor-priority
+question, answered by measurement, read-only): wave A's
+if-let/init-shorthand landed after most of the tree was
+written — the census counts **694 strict two-arm matches with
+an empty `Option.None => {}` arm** (of 825 raw; the arm scan
+is payload-aware — the first draft's regex missed
+`Some(t) =>` payload arms entirely and reported zero of 825,
+the debug row: compute the count with the tool, never by
+eye), **55 empty-Err arms** (the let-else class, each message
+a per-site judgment), **25 init-shorthand sites** (the
+std/wasm cluster the textbook). Registered as the post-park
+window's modernization row under the wave's own consent
+protocol (loop_audit + the batteries consent; a rewrite
+proposes); no edit lands inside the freeze, the census
+numbers are the baseline.
+
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
 Arrived 20:54 with the ring flight healthy (relaunched 19:03,

@@ -1092,3 +1092,26 @@ TODO items (in rough value order, none scheduled yet):
   (a 1e309-class literal — the f64-inf answer, refusal or
   defined encoding, is unpinned) and the deep-nesting depth
   (the parser's recursion answer at the stack law's own edge).
+  **THE MODERNIZATION BACKLOG CENSUS (session 188, same
+  window — the refactor-priority question answered by
+  measurement, read-only through the freeze)**: wave A's
+  if-let/while-let/let-else/init-shorthand landed AFTER most
+  of std/ and the self compiler were written, and the tree
+  still carries the old forms at scale — **694 strict two-arm
+  `match` sites whose `Option.None => {}` arm is empty**
+  (of 825 raw empty-None arms; the count is the
+  payload-aware arm scan over std/ + libs/, sample-verified
+  by eye at syms.rho:514 and collections/lib.rho:1132), **55
+  empty `Result.Err` arms** (each carries a message —
+  per-site judgment, the let-else candidate class), and **25
+  init-shorthand sites** (`FuncType { params: params, ... }`
+  at std/wasm/lib.rho:273-285 the textbook cluster). The
+  rewrite rides the modernization wave's own consent
+  protocol — a pattern rewrite PROPOSES, `loop_audit.py` and
+  the batteries CONSENT (`tools/modernize_loops.py`'s
+  standing rule, learned when the wave's first batch hung a
+  real battery) — as a registered post-park window row: the
+  mechanical if-let conversion first (one converter tool +
+  its census test, the for-in wave's own shape), the Err and
+  shorthand tails by hand. No edit lands inside the freeze;
+  the census numbers are the landing session's baseline.
