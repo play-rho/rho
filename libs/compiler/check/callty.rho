@@ -1296,7 +1296,11 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
           }
         }
       }
-      bail(mut ck, "no method '" + e.name + "' for the type variable '" + n + "'");
+      // boot's fall-through row (check_call.c: the bound consult
+      // misses, the generic no-methods row speaks) — the old
+      // "for the type variable" text was self's alone, nothing
+      // pinned it; the diag parity rides boot's wording
+      bail(mut ck, "'" + render(rt) + "' has no methods");
       return Ty.Err;
     },
     _ => {},
