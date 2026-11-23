@@ -112,12 +112,14 @@ class (the RC table: a parked task pins its reachable graph), so
 the runner's exit is structured. **When the main task returns,
 the runner joins every live task in SPAWN ORDER** (the FIFO is
 already the deterministic order), then parks itself; the
-process's exit code is the main task's own (a joined task's
-panic surfaces at its implicit join exactly as at an explicit
-one — one law, two seats). A program that wants early exit
-returns; a program that wants overlap spawns; neither shape can
-strand a task. The `task.count()` introspection plus the exit
-protocol's determinism make the whole lifecycle
+process's exit code is the main task's own return value —
+UNLESS an implicit join surfaces a joined task's panic, and
+then the exit is 101 at that join exactly as an explicit one
+would be (one law, two seats; the exit code is the FIRST
+panic's, joins in spawn order). A program that wants early
+exit returns; a program that wants overlap spawns; neither
+shape can strand a task. The `task.count()` introspection plus
+the exit protocol's determinism make the whole lifecycle
 canary-eligible (below).
 
 ## The refusal matrix — build-time, by call-graph reach
@@ -173,6 +175,13 @@ task.sleep_ns(n: u64)                    // yields until the deadline
 - `Option`/`bool` mirror `Channel`'s own law exactly (close is
   the one-way drain: recv drains then returns None; send
   returns false) — one mental model across both families.
+  **Close wakes the parked**: a `close` moves every task the
+  mailbox has parked (senders waiting on full, receivers
+  waiting on empty) to the ready queue at the close's own
+  yield; each re-checks and answers its side of the law
+  (send false, recv the drain-then-None sequence). No parked
+  task outlives the mailbox's close — the quiescent-cycle
+  panic below can never fire ON a closed mailbox.
 - `Mailbox` is THREAD-AFFINE with the task family (passing one
   across a `thread_spawn` boundary is the `weak` affinity
   refusal, the same law); cross-THREAD coordination stays
