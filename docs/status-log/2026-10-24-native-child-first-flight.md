@@ -220,6 +220,16 @@ own laws), tier 1 whole, 2mx; ns re-measures on a free machine
 (its >900s was a load-16 victim at the last fixture); the
 15/15b/16 family waits for the park by definition.
 
+**The integration proof**: one contiguous tier-1 flight —
+every runnable leg together, the sandbox group concurrent, the
+selfcli-locked legs sequential — **GATE GREEN, 38 legs, 768s**
+(2d alone 446s, the rest ~5.4 min; no interference between the
+wave group and the locked legs, the report clean end to end).
+The pre-park window's deliverable stands: the tier system is
+not a sketch — it is the verified everyday (tier 0, ~5 min +
+2b pending its measurement) and pre-commit (tier 1, 12.8 min)
+gate of record.
+
 Ring still healthy at the docs cut; the release verification
 on the park is untouched by this session.
 

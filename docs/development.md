@@ -89,7 +89,7 @@ fmt-clean and gate leg 4 proves the fixpoint.
 | `libs/compiler/` | the self-hosted compiler — `lex`, `parse`, `check`, `ir`, `fmt`, `test`, `driver`, `backends/{wasm,native}`, `battery_*.rho` (the self-side white-box suites) |
 | `std/` | 12 standard packages: collections, io, json, utf8, wasm, time, rand, encoding, hash, fs, process, wasi |
 | `tests/` | suites by law-area (`corpus/`, `lang/`, `diag/`, `eq/`, `ir/`, `print/`, `modsys/`, `multiline/`, `params/`, `robust/`, `std/`, `strops/`, `self/`) + `tests/canary/` (the two pinned seeds) + `tests/self/` |
-| `tools/` | `gate.sh` (tiered; see the gate section below) plus the leg scripts it invokes (`fuzzleg.sh` as leg 12, `io_crossrt.sh`/`fs_crossrt.sh` as 6b/6c, `native_smoke.sh` as the tier-1 ns, `bench_gate.sh` as b0) and the standalone verification runners (`superdiff.sh`, `diffself.sh`, `ring.sh`, `release.sh`) + `portmap.py` / `conformance.py` |
+| `tools/` | `gate.sh` (tiered; see the gate section below) plus the leg scripts it invokes (`fuzzleg.sh` as leg 12, `io_crossrt.sh`/`fs_crossrt.sh` as 6b/6c, `native_smoke.sh` as the tier-2 ns, `bench_gate.sh` as b0, `fmt_behavior.sh` as fb, `fmt_compare.sh` as the D2 census) and the standalone verification runners (`superdiff.sh`, `diffself.sh`, `ring.sh`, `release.sh`) + `portmap.py` / `conformance.py` |
 | `parity/` | differential manifests (boot vs self host surfaces) |
 | `packages/` | `prettier-plugin-rho` (embeds one compiler generation as `rho.wasm`) |
 | `testdata/` | release-time fixtures |
