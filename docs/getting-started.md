@@ -9,7 +9,7 @@ straps everything; the toolchain checks itself at every step.
 
 ```bash
 make            # clang C11; produces build/rho (+ rho-pkg, rho-self)
-make test       # the full gate (~40 min; or start with the quick seats below)
+make test       # the everyday gate, tier 0 (budgeted under ten minutes; RHO_GATE_TIER=2 is the release form)
 ```
 
 Quick seats instead of the full gate:

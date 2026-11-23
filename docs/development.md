@@ -89,7 +89,7 @@ fmt-clean and gate leg 4 proves the fixpoint.
 | `libs/compiler/` | the self-hosted compiler — `lex`, `parse`, `check`, `ir`, `fmt`, `test`, `driver`, `backends/{wasm,native}`, `battery_*.rho` (the self-side white-box suites) |
 | `std/` | 12 standard packages: collections, io, json, utf8, wasm, time, rand, encoding, hash, fs, process, wasi |
 | `tests/` | suites by law-area (`corpus/`, `lang/`, `diag/`, `eq/`, `ir/`, `print/`, `modsys/`, `multiline/`, `params/`, `robust/`, `std/`, `strops/`, `self/`) + `tests/canary/` (the two pinned seeds) + `tests/self/` |
-| `tools/` | `gate.sh` plus the leg scripts it invokes (`fuzzleg.sh` as leg 12, `io_crossrt.sh`/`fs_crossrt.sh` as 6b/6c, `native_smoke.sh` — **not** a gate leg) and the standalone verification runners (`superdiff.sh`, `diffself.sh`, `ring.sh`, `release.sh`) + `portmap.py` / `conformance.py` |
+| `tools/` | `gate.sh` (tiered; see the gate section below) plus the leg scripts it invokes (`fuzzleg.sh` as leg 12, `io_crossrt.sh`/`fs_crossrt.sh` as 6b/6c, `native_smoke.sh` as the tier-1 ns, `bench_gate.sh` as b0) and the standalone verification runners (`superdiff.sh`, `diffself.sh`, `ring.sh`, `release.sh`) + `portmap.py` / `conformance.py` |
 | `parity/` | differential manifests (boot vs self host surfaces) |
 | `packages/` | `prettier-plugin-rho` (embeds one compiler generation as `rho.wasm`) |
 | `testdata/` | release-time fixtures |
@@ -201,28 +201,36 @@ does not re-derive them:
   parity pins only when a row's law is covered by behavior tests
   instead.
 
-## The gate — `make test` (`tools/gate.sh`, 20 legs)
+## The gate — `make test` (`tools/gate.sh`, tiered)
 
-| leg | what it holds |
-| --- | --- |
-| 1 | rebuild from C sources + `rho --selftest` |
-| 2 | `rho test tests` (the suites) |
-| 2b | the self-side white-box blocks (`battery_*.rho`) |
-| 2c | `wasm-validate` over self-built modules |
-| 2d | the self compiler re-hosts the floor suites under its own runner |
-| 2e | the self `fmt` over the whole tree (fixpoint + re-parse) |
-| 2f | the self determinism canary (byte-identical rebuild) |
-| 2g | the self symbol policy + `--emit-wat` |
-| 2h | the editor plugins (fmt + build byte-identity) |
-| 3 | the boot determinism canary |
-| 4 | the fmt fixpoint |
-| 6b | `std.io` across both runtimes (interp vs wasmtime) |
-| 6c | `std.fs` across both runtimes |
-| 7 | the conformance map (every law → a suite; no empty rows) |
-| 8 | dump determinism (tokens + types) |
-| 9 | the port map (`portmap.py` — every boot test row's self-side counterpart or a recorded skip) |
-| 10 / 11 / 13 | self lexer / parser / checker dump parity against boot |
-| 12 | truncation fuzz — corpus fixtures cut at a ladder of byte offsets must stay defined |
+The gate is tiered (W.R20): `RHO_GATE_TIER` ∈ {0, 1, 2}, default
+**0** — the everyday gate, budgeted under ten minutes. Tiers are
+cumulative; a leg above the tier prints `SKIP (tier N)` with its
+reason and passes. `RHO_GATE_ONLY="id,…"` runs exactly those legs
+(the iteration affordance — never a CI answer), and
+`RHO_GATE_LIST=1` prints the plan. `docs/targets.md` §2–§5 owns
+which target's rows run in which tier.
+
+| leg | tier | what it holds |
+| --- | --- | --- |
+| 1 | 0 | rebuild from C sources + `rho --selftest` (refuses while a native ring flight is live) |
+| 2 | 0 | `rho test tests` (the suites) |
+| 2b | 0 | the self-side white-box blocks (`battery_*.rho`) |
+| 2i–2q | 0 | the sandbox E2E legs — the self module (built **once**, shared) compiles the native fixtures through wasmtime; the exec oracles ride tier 1, the docker twins tier 2 |
+| 2e | 0 | the self `fmt` over the whole tree — **batched**: one interpreter process per 45-file chunk, four lanes (the fixpoint law whole inside `driver.fmt_file`) |
+| 4 | 0 | the fmt fixpoint |
+| 2jc / 2kl / 2h | 0 | the CLI golden rows / the LSP seats / the editor plugins |
+| 7 / 9 / 9c / 14 | 0 | the static guards: conformance map, port map, seat law, docs structure |
+| b0 | 0 | the budget benches (n-body + json against `tools/bench_gate_baseline.txt`) |
+| 2c / 2r | 1 | `wasm-validate` over self-built / every boot-built module |
+| 2d / 2f / 2g | 1 | the self re-host, the self determinism canary, the symbol policy |
+| 3 / 8 | 1 | the boot determinism canary / dump determinism |
+| 5 / 6 | 1 | `wasm-validate` over every emitted binary / the wasmtime corpus |
+| 6b / 6c | 1 | `std.io` / `std.fs` across both runtimes |
+| 9b / 10 / 11 / 12 / 13 | 1 | the ABI records law; self lexer / parser / checker dump parity; truncation fuzz |
+| 17 / ns | 1 | the lldb debug seat; the host native smoke |
+| 2mx | 2 | the native cross-matrix (the dylib + dlnx smokes) |
+| 15 / 15b / 16 | 2 | the ring family over the parked child |
 
 Every leg is time-capped; no unbounded waits. **Not gate legs, but
 run as release verification**: `tools/superdiff.sh` (the cross-

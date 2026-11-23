@@ -75,20 +75,49 @@ The gate's own runtime is part of the line:
 
 1. **Build once** — nine legs rebuild `libs/compiler/zz_selfcli.rho`
    independently (2i–2q). One artifact, reused.
+   *Landed 2026-11-24 (cut 1): one shared build into /tmp, every
+   sandbox copies it; measured, the build is 1.8s boot-native — the
+   hoist's honesty is structural (one proven module), not wall time.*
 2. **Batch per leg** — one driver process per leg instead of one per
    file (I6).
+   *Landed 2026-11-24 for the printer's leg (2e): one interpreter
+   process per 45-file chunk, four lanes, `driver.fmt_file` holding
+   the whole fixpoint law in-process — the old leg paid a measured
+   2.1s parse-and-link floor twice per file (~12.5 min over the
+   178-file tree); the batch lands the same 178/178 green in 44s.
+   Owed on I6 still: leg 4's boot-side batch verb and 2d's
+   request-channel fanout (CLI surfaces, post-park).*
 3. **Tiered execution** — `RHO_GATE_TIER` ∈ {0,1,2}, default 0; a leg
    declares its tier and a skipped leg prints `SKIP (tier N)` with the
    reason. Tier 0 is the everyday gate and must stay under ten minutes.
+   *Landed 2026-11-24 (cut 1): the leg registry, per-leg tiers,
+   honest SKIP reasons (the tier, or not-selected under
+   RHO_GATE_ONLY), RHO_GATE_LIST as the plan mirror, and the ring
+   guard on leg 1. The tier-0 wall on a free machine owes its first
+   post-park measurement — the budget is the row's acceptance.*
 4. **Leg concurrency** — independent legs run concurrently under their
    own caps; the report keeps one line per leg.
+   *Landed 2026-11-24 (cut 1): the nine sandbox legs in waves of
+   four (the 2b wave law's measured-safe width), one log per leg,
+   the report sequential; 97s under a resident ring flight — the
+   two monster fixtures are the whole cost, the seven small
+   fixtures answer in ~1s each.*
 5. **Incremental reuse** — the check cache keyed per source hash, so an
    edit re-checks what changed (the ring's "cold consult" log is the
    measurement of what this costs today).
+   *Verified already true 2026-11-24: `make clean` preserves
+   build/ck (the store law) and the interpreted legs ride it warm —
+   the residual 2.1s per-process floor is parse+link, not check;
+   the ring's cold consult was sources genuinely moving, the cache
+   working, not failing.*
 
 Gate tiers are recorded per target in
 [`../targets.md`](../targets.md); this phase owns the **bench budgets**
-and the numbers, not the tier assignment.
+and the numbers, not the tier assignment. The tier-0 bench pair
+landed 2026-11-24 as `tools/bench_gate.sh` + the baseline file
+beside it (nbody 29.2ms → budget 45, json 58.5ms → budget 90;
+recorded under a resident ring flight — conservative ceilings, the
+release cut re-measures with the full line).
 
 ## 6. Order
 

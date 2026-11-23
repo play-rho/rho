@@ -293,6 +293,34 @@ the landed slices — lives in the phase file; this is the map onto them.
       in `spec/spec.md` §7's closed table, with **no aliases** and no
       inferred `<os>/<arch>` template; a **28-file** sweep of `tools/`
       plus the CLI's refusal text lands atomically.
+      *Cut 1 landed 2026-11-24 (the tools side alone — the ring
+      flight's no-libs law held the CLI surfaces): the gate
+      restructured around a leg registry — `RHO_GATE_TIER` ∈ {0,1,2},
+      default 0, a skipped leg prints SKIP + the honest reason (the
+      tier, or not-selected under the `RHO_GATE_ONLY` iteration
+      affordance; `RHO_GATE_LIST=1` mirrors the plan); leg ids went
+      unique (the second 2j/2k/2m became 2jc/2kl/2mx); the nine
+      sandbox legs share ONE self-module build and run in waves of
+      four (exec oracles tier 1, docker twins tier 2, per
+      targets.md §3–§5; measured 97s under a resident ring flight —
+      the two monster fixtures are the whole cost, the seven small
+      fixtures ~1s each); leg 2e BATCHED — one interpreter process
+      per 45-file chunk, four lanes, `driver.fmt_file` holding the
+      whole fixpoint law in-process (178/178 green in 44s; the old
+      per-file double process paid a measured 2.1s floor ~12.5 min);
+      the budget pair landed as leg b0 (`tools/bench_gate.sh` +
+      `bench_gate_baseline.txt` beside it: nbody 29.2ms → 45, json
+      58.5ms → 90, recorded under ring load — conservative
+      ceilings); leg 1 carries THE RING GUARD (a live ring flight
+      refuses the rebuild — the session-186 law structural,
+      proven live on its first day); (e) verified already true
+      (`make clean` preserves build/ck, the interpreted legs ride
+      it warm — the 2.1s floor is parse+link, not check). Owed on
+      the row: the first free-machine tier-0 wall measurement
+      (post-park full gate — the ten-minute budget is the row's
+      acceptance), I6's remaining halves (leg 4's boot-side batch
+      verb, 2d's request-channel fanout), and THE RENAME (needs
+      the CLI refusal text in both compilers — post-park).*
 
 Sequencing of the new register (the user directive: windows last,
 the rest soon): the 0.3.0 tag closes → **N1.d1** (smallest,

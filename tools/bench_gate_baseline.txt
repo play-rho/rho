@@ -1,0 +1,13 @@
+# the tier-0 bench budgets (phase-perf §2: tier 0 = n-body + json,
+# "a budget regression is a red leg"). One row per bench:
+#   <bench> <budget_ms>
+# The budget is the recorded median x1.5 — host-noise headroom, the
+# deliberate-change margin. Recorded 2026-11-24 on the dev host
+# (darwin/arm64, a ring flight resident on one core: the medians
+# were taken under load, so the ceilings are conservative; the
+# release cut re-measures with the full four-column line,
+# tools/bench_line.sh).
+#
+# medians at record time: nbody 29.2ms, json 58.5ms
+nbody 45
+json 90

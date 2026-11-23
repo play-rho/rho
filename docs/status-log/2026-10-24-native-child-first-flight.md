@@ -55,6 +55,80 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
+
+The freeze window's third session (02:52 →, ring healthy at PID
+26139 through the night, park projection unchanged 10:40–12:40,
+fuel cap 13:03); tree CLEAN on arrival, ZERO libs/std edits, no
+boot rebuild — every landing below is tools/ + docs/ alone.
+
+**The gate restructure (W.R20 cut 1)** — the registered row's
+(a)–(d) mechanisms plus (e)'s verification, each piece
+measured before it moved:
+
+- **The leg registry + tiers**: every leg became a function under
+  a registry with its tier (0 everyday / 1 pre-commit / 2
+  release, cumulative; targets.md §2–§5 owns the cells). A leg
+  above the tier prints `SKIP (tier N) — <desc>`; the reason is
+  honest under `RHO_GATE_ONLY` too (not-selected says so — a
+  tier-0 leg must not print "SKIP (tier 0)", the display defect
+  the first flight caught). `RHO_GATE_LIST=1` mirrors the plan;
+  `RHO_GATE_ONLY` is the iteration affordance (never a CI
+  answer). Duplicate ids died: the second 2j/2k/2m (CLI goldens,
+  LSP, cross-matrix) became 2jc/2kl/2mx; the seat legs keep
+  their historical names.
+- **The ring guard on leg 1**: a live ring flight (the script or
+  its interpreter) refuses the rebuild mid-flight — the
+  session-186 law made structural. PROVEN LIVE on its first day:
+  an unguarded full-gate launch (a tracing mistake, gate with no
+  ONLY) died at leg 1 with the refusal; build/rho untouched
+  (mtime preserved), the ring child never at risk.
+- **Build once (a)**: the nine sandbox legs (2i–2q) shared one
+  self-module build (measured 1.8s boot-native; the old nine
+  independent builds were never the wall cost — the honest
+  number, recorded). The nine-run verdict: 97s under a resident
+  ring flight, waves of four, the two monster fixtures
+  (native96/97, ~42s and ~94s) the whole cost — the seven small
+  fixtures answer in ~1s each.
+- **The batch driver (b, I6's first half)**: leg 2e's
+  per-file double process (a measured 2.1s parse-and-link floor
+  per invocation — ck-warm, so the floor is parse+link, not
+  check — ~12.5 min over the 178-file tree) became one
+  interpreter process per 45-file chunk, four lanes; the whole
+  per-file fixpoint law (parse, print, re-parse, print,
+  byte-compare) rides `driver.fmt_file` IN-PROCESS — a second
+  process adds nothing to a deterministic parser. Fuel measured:
+  the whole tree fits ONE 2^36 budget (a single-process
+  178/178 green proved it before the chunking). Verdict: 44s,
+  178/178 at the fixpoint, the count check (chunk summaries ==
+  manifest) green.
+- **The budget benches (b0)**: `tools/bench_gate.sh` + the
+  baseline beside it (never inline — phase-perf §2's law):
+  nbody 29.2ms → budget 45, json 58.5ms → 90, x1.5 headroom,
+  recorded UNDER the ring's load (conservative ceilings; the
+  release cut re-measures with the full four-column line).
+- **(e) verified already true**: `make clean` preserves build/ck
+  (the Makefile's own store law) and the interpreted legs ride
+  it warm; the ring's cold consult was the five fixes moving
+  sources — the cache working, not failing.
+
+**Tested green this session** (each through the new runner):
+14/9/9c/7 (statics), 2jc (15 golden rows), 2kl (LSP), b0
+(benches under budget), the sandbox group (9 legs, 97s), 2e
+(44s, 178/178). `sh -n` clean; the docs' gate sections
+(development.md's table, getting-started's one-liner) updated
+to the tier law.
+
+**Owed on the row**: the first free-machine tier-0 wall
+measurement (the post-park full gate; the ten-minute budget is
+the row's acceptance, not a claim), I6's remaining halves (leg
+4's boot-side batch verb, 2d's request-channel fanout — CLI
+surfaces, post-park), THE RENAME (28-file tools sweep + the
+CLI refusal text in both compilers, atomic, post-park).
+
+Ring still healthy at the docs cut; the release verification
+on the park is untouched by this session.
+
 ### Session 188 (2026-11-23): THE LABEL-VS-HEADING MATRIX BECOMES A TOOL, THE ULC SURFACE RFC LANDS — the freeze window's docs-first day
 
 The flight-freeze window's second session (22:52 →, ring healthy
