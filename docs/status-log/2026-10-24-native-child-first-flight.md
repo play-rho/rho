@@ -138,10 +138,16 @@ session's tail (environment-drift catch, all boot-road legs —
 no lock, no rebuild): boot --selftest 2555/0, the CLI goldens
 15/15, astparity 332/332, fuzzleg 506/506, the conformance map
 no-empty-rows, the port map rewritten byte-identical (a clean
-git status after the run — its own green row), and both new
-probe tools clean-room re-run green (the C probe from a wiped
-build dir: consistent numbers, wake102 3001.0 vs wake101 105.0).
-The superdiff row
+git status after the run — its own green row), both new probe
+tools clean-room re-run green (the C probe from a wiped build
+dir: consistent numbers, wake102 3001.0 vs wake101 105.0), and
+the external-engine oracle whole: `wasmtime_leg` corpus 45/45,
+threads leg 6/6 (the retraction's confirmation at scale), the
+spawn leg's BOOT-road rows clean — its 8 self-road rows timed
+out on the flight's held lock, the expected flight artifact,
+not a defect (they ride the park's release verification with
+every locked-channel row; the tool correctly reports them
+not-clean while the lock is held). The superdiff row
 was deliberately NOT re-run (it wants the self road through
 the locked channel) and stands UNMOVED at its registered
 650/0/19. Find-a's fix line pinned for the landing session:
