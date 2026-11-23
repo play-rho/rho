@@ -32,10 +32,17 @@ they are distinguishable by address (below the pool top).
   and every destruction of it releases (`wrc` -= 1), the same
   pure-local counting law as `rc` (§1.4). While `wrc > 0` a dead
   block stays in place so weak views can observe death
-  (`weak.get()` returns `?T`). A block's memory becomes reusable
+  (`weak.get()` returns `T?`). A block's memory becomes reusable
   when `rc` and `wrc` have both reached 0 — the allocator
   reclaims; §1.3. Nothing is ever leaked by observation: the last
   view's release lets a dead block die.
+- **A strong reference cycle is never reclaimed.** Counting alone
+  cannot detect a cycle, and there is no collector: two structs
+  that strongly reference each other remain allocated for the life
+  of the process. Their memory stays valid and every access remains
+  checked, but the retention is unbounded and belongs to the
+  program. A graph that can contain cycles must break at least one
+  strong edge with `weak[T]` and observe it through `weak.get()`.
 - Managed values: struct references, `string`, `[]T`, weak
   views `weak[T]`, and fn values. Unmanaged: integers, floats,
   bools, inline enums.
@@ -95,18 +102,20 @@ norm; zeroing is what keeps it safe).
 A type is **zero-safe** when zeroed memory is a legal value of it:
 the scalars, bool, and enums whose first-declared variant's payload
 is zero-safe (no payload qualifies — the prelude declares `None`
-first, so `?T` of any `T` is zero-safe and reads `None`). Struct
-types, `string`, slices, `weak`, and `fn` types are not zero-safe:
-zero would violate non-null. A struct literal may leave fields of
+first, so `T?` of any `T` is zero-safe and reads `None`). Struct
+types, `string`, slices, and `fn` types are not zero-safe: zero
+would violate their representation invariants. `weak[T]` is
+zero-safe and reads `weak.none`. A struct literal may leave fields of
 zero-safe type unwritten (they read zero); fields of non-zero-safe
 type must be initialized. `make([]T, n)` requires a zero-safe `T`;
 `make([]T, n, fill)` accepts any `T` and fills every slot with
 `fill` — **shared, not cloned**: each slot receives a reference to
 the same object (one retain per slot); clone explicitly when
-distinct objects are wanted. **`make`'s count is `>= 0`** and a
-negative count is §7's DEFINED PANIC at runtime, in both the `usize`
-and the `i32` count lane — the same place `/0 %0` lands
-(`type-system.md` §20): the empty slice is reachable two ways (the
+distinct objects are wanted. **`make`'s count accepts any integer**
+and is converted to `usize` under `type-system.md` §20. A negative
+or target-unrepresentable count is the defined `index out of range`
+panic at runtime, including when the value is comptime-known; zero
+is legal. The empty slice is reachable two ways (the
 `[]` literal and `make([]T, 0)`), and the two ways own different
 memory — **the `[]` literal is the null pair**: `(0, 0)` on two
 const lanes, no counted block, the null base owned by every
@@ -114,8 +123,8 @@ boundary's zero guard (retain/release test the pool bound first, a
 length-0 walk loops zero times, a length-0 span never reads its
 base), while **`make([]T, 0)` allocates a counted block** (the
 24-byte header's class round-up) exactly as `make` of any count
-does. A comptime-known negative is a runtime panic rather than a
-compile refusal, so one check covers every way a negative can arrive.
+does. Conversion failure remains a runtime panic rather than a
+compile refusal, so comptime-known and runtime values share one law.
 
 ### 1.4 Counting = pure-local syntax insertion
 
@@ -149,7 +158,7 @@ observation can intervene; the baseline semantics are exact.
 A struct type is a **non-null reference**. Assignment and argument
 passing share the object (a retain); copies never duplicate the
 object. There is no `null`, no address-of, no dereference operator,
-and no pointer arithmetic. `?T` is `Option[T]`. Whether an object
+and no pointer arithmetic. `T?` is `Option[T]`. Whether an object
 lives in a frame slot or a heap block is unobservable — §8.
 
 ### 1.6 The object ABI (fixed, 0.2.3g)
@@ -290,7 +299,7 @@ channel.
 | panic                 | when                                        |
 | --------------------- | ------------------------------------------- |
 | `index out of bounds` | `s[i]` with `i >= len(s)`                   |
-| `make count negative` | `make([]T, n)` with `n < 0` — either count lane, `type-system.md` §20; a comptime-known negative panics HERE rather than refusing to compile, exactly as `/0 %0` does |
+| `index out of range` | an integer at a `type-system.md` §20 conversion seat is negative or cannot be represented by the target's `usize`; this remains a runtime panic when the value is comptime-known |
 | `division by zero`    | `/0`, `%0` on integers                      |
 | `out of memory`       | allocator growth failure                    |
 | `stack overflow`      | unbounded user recursion                   |
@@ -376,15 +385,27 @@ weak back-edge pattern never meets these panics.
 ## 6. Build parameters
 
 - Root-file consts are ordinary consts with **prelude status**:
-  visible in every module; shadowing them is an error
-  (`module-system.md` §9).
-- `--set name=value` overrides any root const whose type has a text
-  form: `bool`, all integer widths (`i8`…`u64`, `usize`), `f32`/
-  `f64`, `string`. Values are range-checked; a refusal (unknown
-  name, malformed value, out of range) exits with code **2** and a
-  diagnostic.
-- **Comptime folding**: conditions over comptime-known values (root
-  consts, literals, folded expressions) fold at compile time. Only
+  they are implicitly `pub`, visible in every module without a
+  `use`, and shadowing one is an error (`module-system.md` §9).
+  They are the only ambient name source outside the prelude.
+- A build parameter is a **top-level `const` addressed by its dotted
+  path**: `--set name=value` names the entry file's const, and
+  `--set mod.sub.NAME=value` names any module's top-level const by
+  its module path (lawed 2026-11-23; implementation pending, row
+  W.R19). The path must resolve to a declared `const` at compile
+  time — an unknown path, a non-`const` target (`static`, a local),
+  a malformed value, a type mismatch, or an out-of-range value
+  exits **2** with a diagnostic naming the path. Only text-form
+  types are settable: `bool`, `i8`…`u64`, `usize`, `f32`, `f64`,
+  `string`.
+- **Substitution is a source-compile act.** The value is folded into
+  the artifact at compilation; the emitted `.wasm`, `.o`, or shared
+  library carries no parameter table and no key namespace. A built
+  artifact cannot be re-substituted — changing a parameter is a
+  recompilation, never a load-time or run-time override.
+- **Comptime folding**: conditions over comptime-known values
+  (overridden top-level consts, literals, folded expressions) fold at
+  compile time. Only
   the live branch is checked and emitted; dead branches are skipped
   whole (parsed, not checked). `use` statements in dead branches are
   pruned (reachability prunes modules).
@@ -398,7 +419,31 @@ weak back-edge pattern never meets these panics.
 
 ## 7. Compilation model
 
-- **0.1.0 has exactly one backend: wasm32-wasi.** No native targets.
+- **The 0.1.0 baseline backend is `wasm32/wasi`.** Later targets
+  exist only as the explicit rows below; a reserved row is not an
+  implemented backend.
+- **Target identifiers are a closed set of canonical spellings, one
+  per row, with no aliases** (lawed 2026-11-24; implementation
+  pending, row W.R20). The whole set:
+
+  | identifier | road |
+  | --- | --- |
+  | `wasm32/wasi` | wasm, the 0.1.0 backend |
+  | `wasm32/wasi-threads` | wasm, the threads profile |
+  | `darwin/arm64` | native Mach-O |
+  | `darwin/arm64-dylib` | native Mach-O shared library |
+  | `linux/arm64` | native static ELF |
+  | `linux/amd64` | native static ELF |
+  | `windows/arm64` | reserved (W.0.5) |
+
+  Each identifier is an atomic row key, not an instance of a
+  general `<os>/<arch>` grammar; the slash and suffix text is part
+  of that row's canonical spelling. **`aarch64`, `x86_64`, `macos`,
+  `mac`, and the retired `native-*` spellings are not accepted**: an
+  unknown target refuses by name and lists the set above. The
+  canonical spelling appears in artifact names, canary names,
+  `rho.lock`'s rows, gate leg names, and error text. The table is
+  data — a new target is a new row, never a new code branch.
 - **boot** — the seed compiler written in C. Arena-allocated,
   one-shot, implements every rule in these documents, emits wasm,
   and executes it in its own in-process interpreter (`rho run`,
@@ -687,13 +732,13 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | ---- | ---------- |
 | S2.2 int literals, defaults | lang/literals |
 | S2.2 int literal WIDTH SUFFIX (11c): the type is pinned, fit is in the suffix's type, unsigned negation refuses, a suffixed literal resolves an overload uniquely, the suffix is printed | lang/{literals,int_suffix}, diag/{int_suffix_unknown_suffix,int_suffix_unsigned_neg} |
-| T20/§20 `make`'s count: minimum 0, the `i32` compat lane, a negative count panics at RUNTIME in either lane (never a silent empty slice) | lang/make_count, diag/make_count_negative_refused_at_runtime |
+| T20/§20 `make`'s count: any integer, minimum 0 after checked conversion, negative or target-unrepresentable values panic `index out of range` at runtime | lang/make_count + the W.R19 conversion fixtures |
 | S2.3 float literal fit (refusals) | diag |
 | S2.5 verbatim triple-quoted; exact escape set | multiline, lang/escapes |
 | S4.1 bounds grammar; variadic placement | lang/generics, diag |
 | S4.4 use one form / pub use four | modsys |
 | S5 inner shadowing legal; same-scope rebind error | lang/shadow, diag |
-| S5 labels; compound bitwise | lang/labels, lang/compound |
+| S5 sigil labels, labelled break/continue, loop break values; compound bitwise | lang/labels, lang/compound + the W.R19 loop-value fixtures |
 | S6.1 precedence table | lang/precedence |
 | S6.2/T18 bare variant constructors + construction inference | lang/bare_variants, diag |
 | S7 pattern forms + bare variant names + exhaustiveness + guards | lang/match, diag |
@@ -703,13 +748,13 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | T5 overload exact-match-unique | lang/overload, diag |
 | T6 method visibility import-scoped | modsys |
 | T8 bounds per instantiation | lang/generics |
-| T9 `?T` sugar, non-null; no `null` | lang/option, diag |
+| T9 `T?` sugar, non-null; no `null` | lang/option, diag |
 | T10/§15 `==` law, Eq/Ord/Hash, never-list, cycle panics | eq, corpus |
 | T12 `?` channel law | lang/qmark, diag |
 | T14 mut view (stores, receivers, markers) | lang/mut, diag |
 | §29 field privacy (package-scoped default, pub opt-out, four refusal lanes) | diag/{field_privacy_lit,field_privacy_access,field_privacy_pat,payload_field_privacy}, lang/field_pub |
 | T16/§16 Show printable law | lang/print |
-| T20/§20 `usize` index currency; index + slice-bound SITES demand `usize` exactly (slice 10); the explicit cast path wraps by §3, pinned on both faces | lang/{index_lanes,slice_lanes,index_lanes_trap,slice_lanes_trap,index_usize_lit,index_cast_wrap_trap,index_cast_wrap_inbounds,for_range_adapt}, diag/{index_bool,index_float_string,index_width_tighten,slice_bound_float,slice_bound_width} |
+| T20/§20 `usize` index currency; index, slice-bound, and named count seats accept any integer with checked conversion; other positions still require an explicit `as` cast | lang/{index_lanes,slice_lanes,index_lanes_trap,slice_lanes_trap,index_usize_lit,index_cast_wrap_trap,index_cast_wrap_inbounds,for_range_adapt}, diag/{index_bool,index_float_string,slice_bound_float} + the W.R19 conversion fixtures |
 | T22/§22 tuples: identity, projection, patterns/destructuring, defaults, comptime refusal | lang/tuple, diag |
 | T17 block/unit values, arm typing, divergence, definite-exit | lang/expr, lang/panic |
 | §1 memory: rc/weak/zeroed/counting/reclaim | corpus + lang/rc |
@@ -719,7 +764,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | §5 strings byte semantics + printable law | strops |
 | §6 --set face + folding/pruning | params |
 | §6 folds ride the operands' width; the value-if emits its live branch | params/comptime_width |
-| §7 wasm32-wasi only; in-process run | gate |
+| §7 canonical target identifiers; `wasm32/wasi` in-process run | gate |
 | §8 determinism + placement unobservable | gate (canary) |
 | §8.x environmental nondeterminism: anchors, fake-clock idiom, seed_from_os | std/time_now, std/rand_os |
 | FM-§3 fmt layout: braces always break, no width budget | gate (fmt fixpoint + leg 2e), boot fmttest, self battery |

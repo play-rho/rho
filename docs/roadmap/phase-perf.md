@@ -1,0 +1,102 @@
+# Phase PERF — the performance line
+
+**Status**: registered 2026-11-24. **Optimization rows have not
+started**, deliberately: the register's ordering law puts the syntax
+batch (`TODO.md` W.R19) before semantic optimization. A performance
+change measured on a surface that is still moving would need new
+benchmarks after every syntax landing. The platform prerequisites in
+§5 belong to W.R20 and may land first.
+
+This phase has **no end target**. It is the standing place for
+optimization rows, added as evidence demands and closed with recorded
+measurements; the phase itself remains open. "Faster" is not a row: a
+row carries the bench that witnesses it and the number it moved.
+
+## 1. The two layers
+
+Every row names its layer, because the two are optimized with different
+instruments:
+
+- **Design** — data layout, ownership traffic, algorithm choice, API
+  shape. Shows up in bytes emitted and instructions retired, and is
+  cheapest to fix before callers depend on it.
+- **Implementation** — passes, codegen choices, inlining, table
+  placement, drivers. Shows up per site, and multiplies whatever the
+  design already costs.
+
+## 2. What is measured
+
+`tools/bench_line.sh` is the evidence line: four benches (n-body,
+json, hash walk, text parse) × three columns, median of 7. The
+`README.md` table is this phase's front page. An optimization row
+that moves no cell there is unfinished; a platform row in §5 instead
+carries gate wall-time evidence.
+
+Gate integration follows the cumulative tier definitions in
+[`../targets.md`](../targets.md) §2:
+
+| tier | benches | rule |
+| --- | --- | --- |
+| 0 (default) | n-body, json | a budget regression is a red leg |
+| 1 | all four | budgets against the stored baseline |
+| 2 | all four, plus the wasm-size column | budgets plus the size ceiling |
+
+Budgets live beside the stored baseline, never inline in a script.
+
+## 3. Design rows
+
+| id | row | evidence |
+| --- | --- | --- |
+| P1 | **Escape analysis and frame slots** — a non-escaping literal that provably dies inside the function should not allocate, subject to `spec/spec.md` §8's weak/capture escape law | every struct literal is one `k.alloc` and every buffer one `k.buf_alloc` (defect L11) |
+| P2 | **Bounds-check elision** — the index and slice checks are unconditional | `emit_bounds_check` has no elision path (defect L12) |
+| P3 | **Ownership traffic** — rc/wrc pairs ride every copy; the walker table is the only type channel | the bench deltas track allocations, not arithmetic |
+| P4 | **Iteration and container access** — `while` outnumbers `for` 3,619 to 1,372, and `Map.entries()/keys()/values()` return a fresh `Vec` | std census 2026-11-23 |
+| P5 | **String building** — 3,767 `x = x + …` accumulations; `std.text` returns spans, not substrings | std census 2026-11-23 |
+| P6 | **std data structures** — grow policy, hash function, tombstone policy | defect L9 |
+
+## 4. Implementation rows
+
+| id | row |
+| --- | --- |
+| I1 | index and loop codegen: the arithmetic wrapped around a checked index |
+| I2 | inlining for one-line accessors (`Vec.get`, `Map.has`): none today |
+| I3 | walker-table placement and locality |
+| I4 | rc elision at call boundaries (the A-class elision seat is the template) |
+| I5 | the interpreter's dispatch (`dt-experiment`'s direct threading is the candidate) |
+| I6 | batch drivers: one process for N files — this is what makes the gate fast **and** what makes the compiler usable on trees |
+
+I6 is a prerequisite of the gate's tier-0 time budget (§5), not merely
+a performance idea: today the self printer pays a 1.56 s process floor
+per file, and leg 2e formats ~400 files per run.
+
+## 5. Platform work that this phase owns
+
+The gate's own runtime is part of the line:
+
+1. **Build once** — nine legs rebuild `libs/compiler/zz_selfcli.rho`
+   independently (2i–2q). One artifact, reused.
+2. **Batch per leg** — one driver process per leg instead of one per
+   file (I6).
+3. **Tiered execution** — `RHO_GATE_TIER` ∈ {0,1,2}, default 0; a leg
+   declares its tier and a skipped leg prints `SKIP (tier N)` with the
+   reason. Tier 0 is the everyday gate and must stay under ten minutes.
+4. **Leg concurrency** — independent legs run concurrently under their
+   own caps; the report keeps one line per leg.
+5. **Incremental reuse** — the check cache keyed per source hash, so an
+   edit re-checks what changed (the ring's "cold consult" log is the
+   measurement of what this costs today).
+
+Gate tiers are recorded per target in
+[`../targets.md`](../targets.md); this phase owns the **bench budgets**
+and the numbers, not the tier assignment.
+
+## 6. Order
+
+1. The tier mechanism and the build-once hoist land first: they are
+   platform, not optimization, and they shorten every later loop.
+2. W.R19 lands and stabilizes. The benches are re-taken once, as the
+   phase's baseline.
+3. P1 and P2 are the first two rows: they are design decisions that
+   later code would otherwise grow around.
+4. I6 rides the tier work (same change).
+5. Rows then enter by bench delta: the worst cell first.

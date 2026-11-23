@@ -26,7 +26,12 @@ itself, used unqualified, under its own name or the `as` name. A
 final segment matching both a module and an item is an ambiguity
 error naming both. An import binding that collides with a local
 declaration — or two import bindings of one name — is a compile
-error naming both. Item bindings never cross a package boundary: a
+error naming both. **A duplicate is a collision**: two `use` lines
+that bind one name refuse even when their target and alias are
+identical. A repeated import is a mistake to delete, never a
+silent no-op (lawed 2026-11-24; implementation pending, row W.R19
+A8 — the 42 tracked files that carry such a line are cleaned in
+the same landing). Item bindings never cross a package boundary: a
 package's items are reachable from outside only qualified through
 its facade (§4). `use geom.{a, b as c};` expands to one plain `use`
 per item, each resolved by these rules.
@@ -114,23 +119,31 @@ reserved directory; the remaining segments resolve inside it as
 Nothing outside `std/` may be named `std`. The bootstrap chain
 vendors in-tree packages only — a gate run never touches a network.
 
-## 8. Methods and impls anywhere
+## 8. Method placement, orphan rules, and coherence
 
-Methods and impl blocks may be defined in any module, regardless of
-where the type or trait lives. Coherence is enforced at call sites
-by exact-match-unique; there is no module-ownership requirement.
-Same-signature collisions between two modules in a caller's
-candidate set are a compile error naming both modules. The operator
-traits are the exception: their impls must live in the target
-type's home module (`type-system.md` §15).
+Ordinary methods may be defined in any module. A trait impl is
+legal only when its trait **or** its target type is declared in the
+impl's own package (**the orphan law**); a foreign trait on a
+foreign type refuses by name. The orphan law governs placement,
+not visibility: a legal impl must still be visible to callers that
+use it.
+
+One fully substituted `(trait, type)` pair has exactly **one** impl
+in the whole program. A second hand-written or derived impl is an
+error at its own declaration, not an ambiguity deferred until a
+call site sees both (lawed 2026-11-24; implementation pending, row
+W.R19 B7). Operator traits and the other sealed traits keep their
+stricter home-module rules (`type-system.md` §15, §24–§26, §28.2);
+those rules further restrict the placement allowed here.
 
 ## 9. Root-file constants
 
-Root-file `const`s (the entry module's) are visible in every module
-without `use` — prelude status (`spec.md` §6 for the build-parameter
-law). Shadowing a root const (by a module-level const or a local) is
-an error. Beyond root consts, modules see only what they `use` — and
-that reach holds in const initializers too: a comptime initializer
+Root-file `const`s (the entry module's) are implicitly `pub` and
+visible in every module without `use` — prelude status (`spec.md`
+§6 for the build-parameter law). Shadowing a root const (by a
+module-level const or a local) is an error. Beyond root consts,
+modules see only what they `use` — and that reach holds in const
+initializers too: a comptime initializer
 may read another module's consts through its bindings; cycles and
 unresolvable initializers are the comptime law's compile error
 (`type-system.md` §2).

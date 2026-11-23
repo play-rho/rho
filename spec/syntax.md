@@ -37,21 +37,24 @@ Reserved words:
 ```
 fn let mut const static extern struct enum trait impl for dyn test
 use pub as type where if else while loop match return defer become
-break continue panic make null true false Self weak
+break continue panic make null true false Self weak ptr
 i8 i16 i32 i64 u8 u16 u32 u64 usize f32 f64 bool string v128
 ```
 
 (The list was final for 0.1.0; the 0.2.x–0.4.0 windows added
 `type` (§30's seats), `become` (the guaranteed tail call),
-`v128` (§19.1), and `where` (A1 below) — each at its own
-breaking or additive window, each still closed: no identifier
+`v128` (§19.1), `where` (A1 below), and `ptr` (W.R19 B2) — each
+at its own breaking or additive window, each still closed: no identifier
 may spell any of them.)
 
 - `null` is reserved **and removed**: it never parses (references
-  are non-null; absence is `?T`).
-- `dyn` is reserved for a future existential mechanism; it has no
-  syntax in 0.1.0.
-- `weak` introduces the weak-view type (§3).
+  are non-null; absence is `T?`, §3).
+- `dyn` introduces the existential type form (`dyn Trait`,
+  `dyn Trait[Item = i32]`; `type-system.md` §32). It is a reserved
+  word and never names an identifier.
+- `weak` introduces the weak-view type form (§3) and `ptr` the
+  raw-address form (§3). Both are **keyword type forms**, not
+  applications of generic types.
 - `panic(e)` is the divergence expression (§6.6,
   `type-system.md` §17): not a function — none may be named
   `panic`.
@@ -92,12 +95,13 @@ the §2.2 default above still holds in full. With one, nine laws:
 3. **An unsigned literal cannot be negated.** `-1usize` refuses BY
    NAME: an unsigned type has no value to name, and the wrap would
    put a huge count exactly where the author wrote "minus one". The
-   rule also covers a negated literal that reaches an unsigned site
-   by adaptation or by the both-bare range default (a range's
-   bound, an index, a slice bound).
-   `make`'s count is the exception by §20's compat lane: a negated
-   bare literal keeps the `i32` lane there and the negative panics
-   at runtime (`type-system.md` §20). **Binary `-` on unsigned
+   rule also covers a negated literal that reaches an unsigned type
+   by adaptation, including either bound of a range. At the checked
+   conversion seats in `type-system.md` §20 there is no such
+   adaptation: `xs[-1]` has the signed `i32` index `-1`, and the
+   checked conversion panics at runtime. An explicitly unsigned
+   spelling such as `-1usize` still refuses at compile time.
+   **Binary `-` on unsigned
    operands is NOT this rule** — `a - b` keeps `spec.md` §4's wrap;
    only the unary form and the adaptive one refuse. The annotated
    let (`let x: u8 = -1`) is the operator form and wraps by §4,
@@ -170,24 +174,50 @@ An unterminated triple-quoted string is a compile error.
 ## 3. Types
 
 ```
-type    := builtin | opt | slice | array | fn_type | app | weak | tuple | 'Self'
-builtin := i8|i16|i32|i64|u8|u16|u32|u64|usize|f32|f64|bool|string
-opt     := '?' type
-slice   := '[' ']' type
-array   := '[' type ';' int ']'
-fn_type := 'fn' '(' [types [',' '...']] ')' ['->' type]
-app     := ident ['[' types ']']
-weak    := 'weak' '[' type ']'
-tuple   := '(' type ',' type (',' type)* ','? ')' | '(' type ',' ')'
-types   := type (',' type)* ','?
+type        := primary_type '?'*           (postfix; binds tightest)
+primary_type := builtin | slice | array | fn_type | app | weak | ptr
+              | tuple | dyn_type | unit | 'Self' | '(' type ')'
+builtin     := i8|i16|i32|i64|u8|u16|u32|u64|usize|f32|f64
+             | bool|string|v128
+unit        := '(' ')'
+slice       := '[' ']' type
+array       := '[' type ';' int ']'
+fn_type     := 'fn' '(' [types [',' '...']] ')' ['->' type]
+app         := path ['[' types ']']
+path        := ident ('.' ident)*
+weak        := 'weak' '[' type ']'
+ptr         := 'ptr' '[' type ']'
+tuple       := '(' type ',' type (',' type)* ','? ')' | '(' type ',' ')'
+dyn_type    := 'dyn' path ['[' namedarg (',' namedarg)* ','? ']']
+namedarg    := ident '=' type
+types       := type (',' type)* ','?
 ```
 
 - Struct types are **non-null references** to reference-counted
   objects (`spec.md` §1); enum types and the built-in scalars are
-  inline values. There is no pointer type former and no dereference
-  operator — field access, method calls, and stores go through the
-  reference directly.
-- `?T` parses as `Option[T]` — one absence mechanism.
+  inline values. Struct references have no dereference operator —
+  field access, method calls, and stores go through the reference
+  directly. The unsafe `ptr[T]` address below is not a general
+  reference or smart pointer.
+- `T?` is the postfix absence form and parses as `Option[T]` — one
+  absence mechanism, two spellings (`Option[T]` is the long form;
+  the printer emits the authored one). The operator is **postfix**
+  and binds tightest: `[]T?` is a slice of optional elements,
+  `([]T)?` is an optional slice, `T??` is `Option[Option[T]]`.
+- **Keyword type forms are not applications.** `weak[T]` and
+  `ptr[T]` are builtin constructors introduced by reserved words:
+  `weak` is the non-owning, count-aware view (`type-system.md`
+  §9), `ptr` the raw linear-memory address of the C lane
+  (`type-system.md` §19). Neither form is a general smart pointer
+  or a generic application. `ptr[T]` has no safe dereference;
+  typed loads, stores, and address arithmetic stay inside the
+  intrinsic window.
+- **`...` is a variadic marker, not a type.** In a function type it
+  is legal only after the last named parameter of an `extern "C"`
+  declaration (`spec.md` §1.6), which must have at least one named
+  parameter. Every other function-type position refuses it. The
+  `rest: T...` form on an ordinary function declaration is the
+  separate slice-variadic parameter rule in §4.1.
 - `usize` is the unsigned word type of the target (u32 on wasm32).
 - `weak[T]` is the non-owning view over a struct reference; `T` must
   be a struct type (`type-system.md` §9).
@@ -196,9 +226,9 @@ types   := type (',' type)* ','?
   exactly one type followed by a trailing comma for the 1-tuple
   `(T,)`. `()` IS the unit type's notation in type position (B3,
   0.4.0 — main's `Result[(), E]` protocol names it, module-system
-  §5) and `(T)` without a comma never parses (there is no
-  parenthesized type — write the type alone). `type-system.md`
-  §§17/22 carry the laws.
+  §5). `(T)` without a comma is a parenthesized type and means
+  exactly `T`; it also groups a composite type before postfix `?`,
+  as in `([]T)?`. `type-system.md` §§17/22 carry the laws.
 - **Array types** `[T; N]` (W.0.2.3c, 0.2.x additive) are
   fixed-arity inline aggregates — the element type, a semicolon,
   and a comptime integer literal arity. `[` therefore opens THREE
@@ -218,7 +248,7 @@ free.
 
 ```
 decl := fndecl | struct | enum | trait | impl | const | static
-      | extern | use | pub_use | test
+      | extern | use | pub_use | test | alias | derive
 ```
 
 ### 4.1 Functions
@@ -229,7 +259,7 @@ wherecl  := 'where' witem (',' witem)*
 witem    := ident ':' bound (',' bound)*
 generics := '[' gparam (',' gparam)* ']'
 gparam   := ident [':' bound (',' bound)*]
-bound    := ident
+bound    := path ['[' types ']']
 params   := param (',' param)*
 param    := 'mut'? ident ':' type '...'?
 ```
@@ -326,13 +356,18 @@ fields  := field (',' field)* ','?
 field   := 'pub'? ident ':' type
 enum    := 'enum' name generics? '{' variants '}'
 variant := name | name '(' types ')' | name '{' fields '}'
-trait    := 'trait' name generics? supers? '{' sigs '}'
-supers   := ':' ident (',' ident)*
-sigs     := member (',' member)* ','?
-member   := sig | fndecl
-sig      := 'fn' name '(' params ')' ['->' type]
-impl     := 'impl' generics? path 'for' impltype '{' fndecl* '}'
-impltype := ident ['[' ident (',' ident)* ']']
+trait         := 'trait' name generics? supers? '{' trait_entries '}'
+supers        := ':' path (',' path)*
+trait_entries := trait_entry* [sig [',']]
+trait_entry   := assoc_decl | sig ',' | fndecl
+assoc_decl    := 'type' ident ';'
+sig           := 'fn' name '(' params ')' ['->' type]
+impl          := 'impl' generics? trait_ref 'for' impltype '{' impl_item* '}'
+impl_item     := fndecl | assoc_pin
+assoc_pin     := 'type' ident '=' type ';'
+trait_ref     := path ['[' types ']']
+impltype      := ident ['[' ident (',' ident)* ']']
+derive        := 'derive' ident (',' ident)* 'for' impltype ';'
 ```
 
 - A field may carry `pub`; a bare field is **package-private**
@@ -344,9 +379,11 @@ impltype := ident ['[' ident (',' ident)* ']']
   with a body (`fndecl`) is a **default**: impls may omit it
   (`type-system.md` §4). The prelude's
   operator traits (`Eq`, `Ord`, `Hash`) and `Show` are ordinary
-  trait declarations of this shape and declare no defaults. Trait
-  type parameters are future work; `Self` is a trait's only
-  parameter.
+  trait declarations of this shape and declare no defaults.
+  **A trait takes type parameters** (`trait Conv[T]`, `trait
+  From[T]`); `Self` names the satisfying type beside them. A
+  **parameterized supertrait** (`trait Ord[T]: Eq[T]`) refuses by
+  name — that seat stays future work.
 - **Supertraits** (A1, 0.4.0): `trait Ord: Eq { .. }` — the
   declared supers sit between the (optional) generics and the
   body. Each super must resolve to a **nullary** trait (a
@@ -356,10 +393,10 @@ impltype := ident ['[' ident (',' ident)* ']']
   trait's declaration, both compilers, one text. The
   satisfaction law is `type-system.md` §4's own.
 - An impl block must provide **every** signature of the trait that
-  lacks a default body, checked at declaration; a (trait, type)
-  pair is the unit of satisfaction and has exactly one impl block
-  per module (`type-system.md` §4). Extra methods in the block are
-  ordinary methods of the target.
+  lacks a default body, checked at declaration. A fully substituted
+  (trait, type) pair is the unit of satisfaction and has exactly one
+  impl block in the whole program (`type-system.md` §4). Extra
+  methods in the block are ordinary methods of the target.
 - **Generic impls**: the target may be a generic type — the impl
   carries the parameters as its own generics prefix and repeats
   them on the target, bounds included: `impl[T: Eq, Hash] Eq for
@@ -367,13 +404,14 @@ impltype := ident ['[' ident (',' ident)* ']']
   fresh type variables — concrete type arguments in an impl target
   are not 0.1.0. Per-instantiation bound verification:
   `type-system.md` §4.
-- Impls of user traits may live in any module and may target any
-  type — structs, enums, and builtins. Impls of the **operator
-  traits** may target only structs and enums and must live in the
-  target's home module; the operator signature shapes are sealed to
-  those impls (`type-system.md` §15). Impls of `Show` may target
-  user structs and enums in any module (`type-system.md` §16).
-  Inside impl methods `Self` = the target type.
+- Impls of user traits may target structs, enums, and builtins,
+  subject to the orphan and whole-program coherence laws in
+  `module-system.md` §8. Impls of the **operator traits** have the
+  stricter struct/enum target and home-module rules; their signature
+  shapes are sealed to those impls (`type-system.md` §15). Impls of
+  `Show` may target user structs and enums outside the home module
+  when the orphan law admits them (`type-system.md` §16). Inside
+  impl methods `Self` = the target type.
 
 ### 4.3 Constants, statics, externs
 
@@ -454,11 +492,17 @@ segs    := ident ('.' ident)*
 
 A plain `use` binds one name: module (if the final segment resolves
 to a file/directory — access stays qualified) or public item (used
-unqualified, under its own or the `as` name). The brace form is pure
-sugar expanding to one plain `use` per item. Resolution order,
-package boundary, and collisions: `module-system.md` §2/§4. `pub use`
-is legal only in a facade (`lib.rho`) and keeps the re-export
-monopoly (four forms exactly).
+unqualified, under its own or the `as` name). **`as` renames either
+kind**, so `use std.collections as c;` gives `c.Vec` — the alias is
+the short form of a qualified path. The brace form is pure sugar
+expanding to one plain `use` per item and **may follow any prefix**:
+`use a.{x}`, `use a.b.{x}` and `use a.b.c.{x}` are one form; a brace
+item that resolves to a module binds the module, exactly as the
+plain form would. **A plain `use` never carries a star**: `use a.*;`
+refuses at resolution, because the star is a `pub use` form.
+Resolution order, package boundary, and collisions:
+`module-system.md` §2/§4. `pub use` is legal only in a facade
+(`lib.rho`) and keeps the re-export monopoly (four forms exactly).
 
 ### 4.5 Test blocks
 
@@ -477,9 +521,12 @@ tests, golden headers, the runner's law) is `spec.md` §12.
 ```
 block  := '{' stmt* [expr] '}'
 stmt   := letstmt | letelse | assign | if | iflet | while | whilelet
-        | loop | match | ret
-        | defer | 'break' [ident] ';' | 'continue' [ident] ';'
+        | loop | for | match | ret | become
+        | defer | 'break' [label] [expr] ';'
+        | 'continue' [label] ';'
         | expr ';'
+label  := '\'' ident                   (the sigil distinguishes a
+                                          label from a value)
 letstmt := 'let' ['mut'] ident ':' type '=' expr ';'
         | 'let' ['mut'] ident '=' expr ';'
         | 'let' tuple_pat [':' type] '=' expr ';'   (W.0.2.3b)
@@ -488,7 +535,7 @@ pat_elem  := ['mut'] (ident | '_' | tuple_pat)
 // A2 (0.4.0): the refutable-consumption trio — one cut, three
 // heads; refutable patterns are legal in these heads and nowhere
 // else in statement position
-letelse  := 'let' pat '=' expr 'else' block ';'?
+letelse  := 'let' pat '=' expr 'else' block ';'
 iflet    := 'if' 'let' pat '=' expr block ('else' (iflet | if | block))?
 whilelet := 'while' 'let' pat '=' expr block
 assign := lvalue ('=' | '+=' | '-=' | '*=' | '/=' | '%='
@@ -497,10 +544,10 @@ lvalue := ident | lvalue '.' ident | lvalue '[' expr ']'
 if     := 'if' expr block ('else' (if | block))?
 ret    := 'return' [expr] ';'
 defer  := 'defer' expr ';'
-while  := [ident ':'] 'while' expr block
-loop   := [ident ':'] 'loop' block
-for    := [ident ':'] 'for' forhead 'in' expr ['..'|'..='] expr block
-                                          (A5: ..= is the closed
+while  := [label ':'] 'while' expr block
+loop   := [label ':'] 'loop' block
+for    := [label ':'] 'for' forhead 'in' (range | expr) block
+range  := expr ('..' | '..=') expr          (A5: ..= is the closed
                                           form — the guard <=)
 forhead := ident | pat                    (A3: the plain var, or any
                                           irrefutable pattern —
@@ -509,6 +556,19 @@ forhead := ident | pat                    (A3: the plain var, or any
 become := 'become' expr ';'
 ```
 
+- **Labels carry a sigil** (`'outer: while …`). The label token is
+  an apostrophe followed immediately by an identifier, with no
+  closing apostrophe; it is not a character literal or a lifetime.
+  Thus `break x;` carries a value, `break 'outer;` targets a label,
+  and `break 'outer x;` does both. Labels are function-unique, live
+  in their own namespace (a variable may reuse the identifier), and
+  are visible only inside their loop body. There is no `goto`.
+- **`loop` is an expression**; its type is the type of its `break`
+  values and every `break` that targets it must agree. A `break`
+  without a value carries unit. `while` and `for` have type `()`: a
+  `break <expr>` targeting them refuses by name, and a `break 'l`
+  targeting a value-carrying `loop` must carry a value. `continue`
+  takes a label and nothing else.
 - **`become` (W.0.2.3i, 0.2.x additive)**: the guaranteed tail
   call — a statement legal only where a `return` could stand
   (type-system §28-1's position law); `become f(args);` reuses
@@ -527,32 +587,24 @@ become := 'become' expr ';'
   pattern machinery downstream. The plain-ident head is unchanged
   (R6's own pins).
 - **The refutable-consumption trio (A2, 0.4.0)**:
-  `if let PAT = e { a } else { b }` desugars AT PARSE to
-  `match e { PAT => a, _ => b }` (an absent else is an empty
+  `if let PAT = e { a } else { b }` lowers for checking and emission
+  to `match e { PAT => a, _ => b }` (an absent else is an empty
   block; an else-if chain nests through the same recursion);
-  `while let PAT = e { a }` desugars to
+  `while let PAT = e { a }` lowers to
   `loop { match e { PAT => a, _ => break } }` — the body's
   `continue` reaches the synthesized loop, the miss arm exits it;
-  `let PAT = e else { b }` splices AT PARSE: the statements after
-  it (and the block's tail) become the matched arm's body, the
-  else block the refuted arm's — the bindings live exactly where
-  the continuation does. THE ELSE-DIVERGENCE LAW: the else arm of
-  a let-else must diverge — `return`, `panic`, `break`, or
-  `continue` (§17's definite-exit, one refusal text on both
-  compilers); falling through is sound (the continuation lives in
-  the other arm) but the law refuses the shape. A trailing `;`
-  after the else block is consumed and fmt omits it; an else-if
-  after a let-else's `else` refuses. Because the desugar is at
-  parse, fmt and the AST dump answer with the match/loop forms
-  (both printers byte-identical across the roads, the fixpoint
-  law untouched); refutable patterns are legal in these three
-  heads and nowhere else in statement position — a
-  pattern-headed `let` without an else keeps the W.0.2.3b
-  irrefutable-tuple law and its refusals.
-- **`for x in it` over an Iterator (W.0.2.3i)**: when the
-  operand's type implements `Iterator[T]`, the statement desugars
-  to the `next()` loop (type-system §28-2); range/slice/Vec
-  operands keep the R6 index-loop lowering unchanged.
+  `let PAT = e else { b };` splices the following statements (and
+  the block's tail) into the matched arm, with the else block as the
+  refuted arm, so bindings live exactly where the continuation does.
+  The AST retains the authored surface seat for the printer
+  (`formatting.md` §8); lowering never decides the printed spelling.
+  THE ELSE-DIVERGENCE LAW: the else arm of a let-else must diverge —
+  `return`, `panic`, `break`, or `continue` (`type-system.md` §17's
+  definite-exit law). The final semicolon is required and the
+  printer emits it. An else-if after a let-else's `else` refuses.
+  Refutable patterns are legal in these three heads and nowhere else
+  in statement position — a pattern-headed `let` without an else
+  keeps the irrefutable-tuple law and its refusals.
 
 - **Every block has a value**: the optional final expression,
   written without a semicolon, is the block's value; a block with
@@ -582,26 +634,20 @@ become := 'become' expr ';'
 - **Inner shadowing is allowed**; two `let`s of one name in the same
   scope are an error. A `let` may not shadow a root build parameter.
 - Assignment is a statement, not an expression.
-- Labels: plain identifier + `:` on `while`/`loop`/`for`; `break L;` /
-  `continue L;`. Labels are function-unique, live in their own
-  namespace (may share a name with a variable). No goto.
-- **`for` (0.2.x additive, W.R6)**: `for v in a..b { body }`
-  iterates the integer range `a..b` (both bounds evaluate exactly
-  once, integers of one type — a **bare literal** bound adopts the
-  other bound's type, type-system §20; `lo >= hi` iterates zero
-  times);
-  `for v in slice { body }` iterates the slice's elements. The
-  loop variable is an **immutable per-iteration copy** (write
-  through with `for i in 0..len(s)`). The iteration snapshots the
-  sequence's length once — rebinding the iterated name inside the
-  loop does not extend it. The construct lowers to exactly the
-  handwritten index loop (leg 2f: byte-identical emission), so
-  `break`/`continue`/labels behave as on `while` and the kernel
-  grows nothing. `in` is contextual (only after `for` and a
-  variable); the range's `..` outside brackets exists only here.
-  Iterating anything but a slice or an integer range is a
-  compile-time refusal; iterating a `Vec` or an iterator protocol
-  is later 0.2.x surface.
+- **`for` takes an integer range, a slice, a `Vec`, or an
+  `Iterator`.** `for v in a..b` and `for v in a..=b` evaluate both
+  bounds exactly once. Bounds have one integer type; a bare literal
+  adopts the other bound's type, and two bare literals default to
+  `usize` (`type-system.md` §20). The half-open form stops at
+  `lo >= hi`; the closed form also includes `hi`. Slice and `Vec`
+  operands snapshot their length once and lower to the ordinary
+  index loop. An `Iterator` operand is moved into the loop and
+  lowered through `next()` (`type-system.md` §28.2); this includes a
+  `dyn Iterator[Item = T]` with its associated type pinned. The loop
+  variable is an immutable per-iteration copy. `in` is contextual to
+  the for-head, and `..`/`..=` in expression position remain limited
+  to ranges in for-heads and slice bounds. Any other operand type is
+  a compile-time refusal.
 - `defer expr;` or `defer lvalue op= expr;` runs when the enclosing
   scope exits — LIFO across defers, every exit path except panic.
   The exit order holds across a tail-position `return f(…)` too:
@@ -639,13 +685,20 @@ is no truthiness.
 
 ### 6.2 Primary expressions
 
+```
+struct_lit   := app '{' [struct_items] '}'
+struct_items := struct_item (',' struct_item)* ','?
+struct_item  := '..' expr | ident [':' expr]
+```
+
 - literals (§2); paths (`a`, `a.b` — module items and enum
   constructors); calls `f(args)` — an argument may be prefixed `mut`
   exactly when the callee's parameter is a `mut` view, and the
   argument's own binding must be `mut`; method calls `x.m(args)`;
   associated calls `T.m(args)`
 - field access `p.x` (loads through the reference); indexing `s[i]`
-  (index type `usize`); **tuple projection `t.0`** (W.0.2.3b) — a
+  (any integer index, checked and converted to `usize` under
+  `type-system.md` §20); **tuple projection `t.0`** (W.0.2.3b) — a
   non-negative integer literal after the dot names an element by
   position; the receiver must be a tuple and the index smaller
   than its arity (`type-system.md` §22). An integer after the dot
@@ -655,7 +708,9 @@ is no truthiness.
   unparenthesized `t.0.1` never parses — the lexer reads `0.1` as
   one float literal (§2.3), a law older than tuples; fmt prints
   the parenthesized form
-- slicing `s[a..b]`, either end open (`s[..n]`, `s[n..]`)
+- slicing `s[a..b]` or `s[a..=b]`, with the lower or upper end open
+  in the half-open form (`s[..n]`, `s[n..]`); bounds follow the
+  checked integer conversion in `type-system.md` §20
 - parenthesized `(e)`; **tuple literals** `(e1, e2, …)` and the
   1-tuple `(e,)` (W.0.2.3b): two or more comma-separated
   expressions, or exactly one expression followed by a trailing
@@ -664,13 +719,28 @@ is no truthiness.
   cannot be bound, §17) and `(e)` without a comma is the
   ordinary parenthesized expression
 - **struct literals** `Pt { x: 1, y: 2 }`, with optional explicit
-  generics (`Pair[i32, i64] { … }`). The literal's type is the
+  generics (`Pair[i32, i64] { … }`) and field shorthand (`Pt { x }`
+  when a local `x` supplies `x: x`). The literal's type is the
   struct type — a fresh reference to a new object. Fields of
-  non-zero-safe type (struct, string, slice, weak, fn — and enums
-  whose first variant is not zero-safe) must be present;
-  zero-safe fields (scalars, bool, zero-safe enums — `?T` of any
-  `T` qualifies) may be omitted and read zero (`spec.md` §1.3). In
-  the condition of `if`/`while` and the scrutinee of `match`, a
+  non-zero-safe type (struct, string, slice, fn — and enums whose
+  first variant is not zero-safe) must be present. Zero-safe fields
+  (scalars, bool, zero-safe enums, `T?`, and `weak[T]`) may be
+  omitted and read zero; an omitted weak field is `weak.none`
+  (`spec.md` §1.3).
+- **Record update**: one `..old` item may appear first in a struct
+  literal, as in `S { ..old, x: 1 }`; `S { ..old }` is a full copy.
+  The base is evaluated exactly once and must have exactly the
+  literal's struct type after aliases dissolve (§4.3). Every field
+  not explicitly listed is read from the base and copied into the
+  NEW object: managed fields are retained, scalar fields copied.
+  Explicit initializers then replace the corresponding copied
+  fields, releasing each replaced managed value under the ordinary
+  ownership law. This is a shallow field copy, not `Clone`. The base copy
+  does not name fields and therefore does not bypass field privacy;
+  every explicitly listed field still obeys the ordinary visibility
+  rule (`type-system.md` §29). There is no update between different
+  generic instantiations.
+- In the condition of `if`/`while` and the scrutinee of `match`, a
   struct literal must be parenthesized — the literal's braces are
   otherwise indistinguishable from the following block's
   (`if c == Pt { x: 1 } { … }` does not parse; write
@@ -679,10 +749,11 @@ is no truthiness.
   zeroed (legal only for zero-safe element types) or filled with
   `fill` (any element type, shared — one retain per slot); `make`
   is syntax, not a function — the word is reserved (§2.1), none
-  may be named `make` (`spec.md` §1.3). **The count is `>= 0`** and
-  a negative count is `spec.md` §7's defined panic AT RUNTIME, in
-  both the `usize` and the `i32` lane, exactly as `/0 %0` is
-  (`type-system.md` §20)
+  may be named `make` (`spec.md` §1.3). The count accepts any
+  integer and undergoes the checked `usize` conversion in
+  `type-system.md` §20. A negative or target-unrepresentable count
+  is the defined `index out of range` panic at runtime; zero is a
+  legal count.
 - enum variant constructors: by path (`Shape.Circle(r)`,
   `Shape.Rect(w: 7, h: 3)` — tuple or named form) or bare by the
   consumer type (`Ok(1)`, `Some(v)`, `None`; `type-system.md`
@@ -712,13 +783,16 @@ is no truthiness.
   definite-exit laws see only the block form. `let` and
   assignments are not arm bodies — use a block.
 - `if`/`match` expressions (same-type arms — branch and arm values
-  are block values, §5; `if` as an expression requires `else`)
+  are block values, §5; `if` as an expression requires `else`);
+  `loop` expressions, whose value comes from `break` (§5)
 - unary `-`, `!`, `~`
 - closures (§6.4), `?` (§6.5), `as` casts (§6.3), `panic(e)` (§6.6)
 
 ### 6.3 `as`
 
-`e as T` — the only conversion (`type-system.md` §3 for the matrix).
+`e as T` — the general explicit conversion (`type-system.md` §3 for
+  the matrix). The checked integer-to-`usize` conversions at the
+  positions in `type-system.md` §20 are the only implicit exception.
 Level 9 exactly: `(-x) as T`, but tighter than every binary operator.
 
 ### 6.4 Closures and function values
@@ -804,7 +878,8 @@ tuple_pat := '(' pattern ',' pattern (',' pattern)* ','? ')'
 literal   := int | float | bool | string (single-line)
 match     := 'match' expr '{' arm (',' arm)* ','? '}'
 arm       := arm_pat ['if' expr] '=>' (expr | block | arm_stmt)
-arm_stmt  := 'return' [expr] | 'defer' expr | 'break' [ident] | 'continue' [ident]
+arm_stmt  := 'return' [expr] | 'defer' expr
+          | 'break' [label] [expr] | 'continue' [label]
 arm_pat   := pattern ('|' pattern)*
 ```
 
@@ -892,16 +967,18 @@ Registered with the 0.4.0 window (2026-11-10); the states:
   `trait Ord: Eq`); §4.1's bounds grammar and §4.2's trait rule
   carry the law, `type-system.md` §4 the satisfaction seats
 - **owned (A2, landed)** — `if let` / `while let` / `let .. else`
-  (parse-level desugar to match and loop+match; refutable
-  patterns are legal in these heads and only there in statement
-  position; §5's trio bullet carries the law)
+  (checking/emission lower to match and loop+match while the AST
+  retains the authored form for `fmt`; refutable patterns are legal
+  in these heads and only there in statement position; §5's trio
+  bullet carries the law)
 - **owned (A5, landed)** — the closed range `a..=b` (expression
-  and pattern in one cut: the for-head guard <=, the slice bound
-  desugaring to hi+1 with §20's usize-suffixed +1, and the
-  match-arm literal-range pattern desugaring to a fresh binder
-  plus the guard `lo <= v && v <= hi`; `a..b` stays half-open
-  forever; the widen law rides — no literal adoption at the
-  pattern's comparisons, pinned by diag)
+  and pattern in one cut: the for-head guard `<=`, the checked
+  exclusive-bound calculation for slicing, and the match-arm
+  literal-range lowering to a fresh binder plus the guard
+  `lo <= v && v <= hi`; `a..b` stays half-open forever. The AST
+  retains the closed form and never exposes the synthetic binder to
+  `fmt`; the widen law rides — no literal adoption at the pattern's
+  comparisons)
 - **owned (A4, landed)** — struct-literal init shorthand
   (`Pt { x, y }` initializes from same-named locals; the desugar
   rides the value seat and fmt prints the shorthand exactly when
@@ -923,11 +1000,19 @@ Registered with the 0.4.0 window (2026-11-10); the states:
   Debug`, with the `?` ring (`?` matches the channel exactly,
   else converts through one visible From impl, never twice)
 - **owned (D1, landed)** — `dyn Trait` and the named-argument
-  seat (`dyn Iterator`, `dyn Iterator[Item = i32]`; named type
+  seat (`dyn Draw`, `dyn Iterator[Item = i32]`; named type
   arguments exist ONLY inside the dyn bracket)
 - **owned (D2, landed)** — `#[repr(C)]` and
   `#[repr(transparent)]` (§31's execution; the attribute set is
   closed at these two)
+- **registered (W.R19 B2)** — postfix `T?`, including repeated
+  application and parenthesized composite types; `ptr` joins the
+  reserved-word list as a keyword type form
+- **registered (W.R19 B3)** — apostrophe labels, value-carrying
+  `break`, and `loop` as an expression
+- **registered (W.R19 B4)** — record update `S { ..old, x: 1 }`
+- **registered (W.R19 B5)** — `derive Default` and `derive Clone`
+  join the closed derive set
 
 ### 9.2 Reserved for 0.5 (additive; the shape is fixed now)
 
@@ -956,8 +1041,9 @@ package-private field (`type-system.md` §29); `_` type holes;
 positions; trailing-closure and dot-shorthand call forms;
 call-site spread; `const fn`; `asm!`; the `async`/`await`
 keywords (ulc's 0.5 profile names its own shape, never these
-words); `try` blocks; a `char` type and `'a'` literals (and
-lifetimes with them — the reference model has none, `spec.md`
+words); `try` blocks; a `char` type and `'a'` literals; lifetime
+annotations (the apostrophe label in §5 is neither a character
+literal nor a lifetime, and the reference model has none, `spec.md`
 §1); octal
 `0o` and byte-string `b""` literals; `#[derive]` (the derive
 STATEMENT, `type-system.md` §25, is the one form); a formatted

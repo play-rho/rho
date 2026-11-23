@@ -1,24 +1,31 @@
 # Formatting (`rho fmt`)
 
-`rho fmt` prints the **canonical form**: one spelling per program,
-whatever the source wrote. This document is that form's law —
-how a block breaks, how a literal is rewritten, and what shape each
-syntactic form takes in output. `syntax.md` fixes the grammar; this
-fixes how the grammar is printed.
+`rho fmt` prints the **canonical rendering of the authored program**:
+one layout for each construct, with the surface distinctions in §8
+preserved. This document defines how a block breaks, how a literal
+is rewritten, and what shape each syntactic form takes in output.
+`syntax.md` fixes the grammar; this fixes how the grammar is printed.
 
 ## 1. Scope — and the two printers
 
-There are two printers and they are the same printer:
+There are two printers and they must implement one canonical form:
 
 - `boot/src/fmt.c` — the seed compiler's
 - `libs/compiler/fmt/lib.rho` — the self-hosted mirror
 
-They are not "kept in sync by convention". **Gate leg 2e**
-(`tools/gate.sh`) runs the self printer over the whole tree and
-byte-compares the two printers, so a rule that lands in one and
-not the other fails the gate. Every rule below therefore has
-exactly two implementations, and a change to either is a change to
-the law.
+They are not kept in sync by convention, but the current gate does
+not compare them directly either: **gate leg 2e** (`tools/gate.sh`)
+runs the self printer over the whole tree twice and checks the
+fixpoint and re-parse, while **leg 4's tier B** byte-compares
+`boot`'s output to the file for the compiler class only. The
+divergence this indirect coverage permits (an impl's `where`
+clause, a `..=` on a `for` head) is recorded in `TODO.md` W.R19,
+which adds the missing comparison.
+
+Every rule below has two implementations, and a change to either
+is a change to the law. Until the direct comparison lands, a rule
+that reaches only one printer can diverge without a dedicated
+cross-printer failure.
 
 ## 2. Invariants
 
@@ -209,14 +216,16 @@ match o {
 }
 ```
 
-**5.4 Labels.** `outer: while …`, `outer: loop …` and
-`outer: for …` print the label on the control keyword's line.
+**5.4 Labels.** `'outer: while …`, `'outer: loop …`, and
+`'outer: for …` print the sigil label on the control keyword's
+line. `break 'outer value` and `continue 'outer` preserve the same
+spelling in statement and arm positions.
 
 ## 6. Parenthesization
 
 A struct or enum literal inside an operator, or in a condition
-slot, is wrapped in parentheses — `if P { … } == …` would re-parse
-as a label:
+slot, is wrapped in parentheses — otherwise its braces would be
+read as the condition's block:
 
 ```rho
 if (P { x: 1 }) == (P { x: 1 }) {
@@ -298,3 +307,51 @@ field's comment may trail).
 The rest of this document — §1, §2, §4, §5's shape choices and §6
 — is the law as implemented, pinned by `boot/src/fmttest.c` and the
 self battery's fmt rows.
+
+## 8. Surface forms — the printer prints what the author wrote
+
+**Status**: lawed 2026-11-24; implementation pending (`TODO.md`
+W.R19 B1). This section is the policy the six sugar forms were
+missing; its absence is why `fmt` rewrote them.
+
+A form that the parser desugars is still a form the author chose,
+and the canonical text preserves it:
+
+| authored | canonical output | never printed as |
+| --- | --- | --- |
+| `T?` | `T?` | `Option[T]` |
+| `Option[T]` | `Option[T]` | `T?` |
+| `if let P = e { … } else { … }` | the same | `match e { … }` |
+| `while let P = e { … }` | the same | `loop { match … }` |
+| `let P = e else { … };` | the same | `match e { … }` |
+| `a..=b` (slice, `for` head) | `a..=b` | `a..b + 1usize` |
+| `lo..=hi =>` (match arm) | `lo..=hi =>` | `__rng<N> if lo <= N && N <= hi` |
+
+The whole desugared form remains the *checker's* and *emitter's*
+input; only the AST's surface seat is new. Two consequences follow
+and are law:
+
+- **No synthetic name reaches the text.** `__rng<N>` is parse-time
+  machinery; canonical output never contains an identifier the
+  source did not.
+- **A form's presence is stable under unrelated edits.** Canonical
+  text does not move when code elsewhere in the file changes
+  length, which is what a span-derived name would do.
+
+What the printer may still normalize is the *layout* of a form
+(§3) and the *spelling* of a literal (§4) — never its identity.
+
+## 9. The two-consumer law
+
+A language change is `landed` only when all three requirements
+exist:
+
+1. both compilers implement the semantics and, for every surface
+   form, both printers preserve and re-parse it;
+2. a behavior-preservation assertion — `run(f)` and `run(fmt(f))`
+   agree on stdout and exit code;
+3. a gate row that fails when the applicable semantic or printer
+   half is missing.
+
+A change short of that is recorded as `lands (printers pending)`
+with its row id, never as `lands whole`.

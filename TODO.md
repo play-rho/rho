@@ -27,6 +27,8 @@ still resolves (`grep -rn '<id>' docs/`).
 | Phase W.0.2.5 — the pattern-family conformance completion | 0.2.x | [`docs/roadmap/phase-w-0-2-5.md`](docs/roadmap/phase-w-0-2-5.md) | done (landed 2026-10-20) |
 | Phase W.0.4 — the 0.4.0 register: the closing window | 0.4.0 | [`docs/roadmap/phase-w-0-4-register.md`](docs/roadmap/phase-w-0-4-register.md) | **live** (registered 2026-11-10; A/B/C/F + G1–G5 + D1 landed; W.0.4.0h CLOSED 2026-11-21 — the decisions EXECUTED 2026-11-14 (the Map key SNAPSHOT, the row's one ACCEPT, landed with its migration audit) and row 7's executable C-ownership/callback pin closed with D2d cut 3's fixture; D2 OPEN — D2b cuts 1-3 landed 2026-11-14 (the mac C lane: extern "C" + the dyld stub/GOT/bind machinery; data_ptr + strlen; the --dylib rows + the C-compiled helper dylib) + D2c cut 1 landed 2026-11-14 (the dylib artifact) + D2c cuts 2-3 landed 2026-11-15 (the runtime init seat: __init_offsets at load, the __DATA base cell, per-export thunks — runtime-using exports E2E; the generated header: <stem>.h beside the artifact, the scalar-seat type map, the non-scalar refusal; externs inside the dylib: one dyld-info for bind + trie, the shared __DATA page, transitive-load E2E); D2b cut 4 landed 2026-11-16 (the static-link READER: the ar container, the ranlib table, the Mach-O object — probe-pinned against the host clang/ar, the battery's synthetic bytes + the smoke's live leg) + D2b cut 5 landed 2026-11-17 (the relocation ENGINE: branch26/page21/pageoff12/unsigned + the resolver, the range law + the link-lane name law) + D2b cut 6 landed 2026-11-18 (SELECTION + PLACEMENT: the pull/no-pull/duplicate/first-row laws, the segment seat, placed_syms, the field-type scope law registered) + D2b cut 7 landed 2026-11-18 (THE PREBOUND GOT: plan_got's first-reference band, the slot-addressed GOT_LOAD patches 5/6 probe-pinned) + D2b cut 8 landed 2026-11-18 (THE IMAGE BANDS: build_bands' patched bands + the band-base law) + D2b cuts 9a/9b landed 2026-11-18 (THE STATIC MERGE E2E: the writer's prebound seats + the driver's two-run law, the miss-fallback, the __LD drop law, the PIE rebase law with ld's own do-opcode — --static answers live through clang/ar archives beside the dyld binds) + D2b cut 10 landed 2026-11-18 (THE UNSIGNED REBASE ROW: a width-8 UNSIGNED row's word rides the rebase stream; THE TAIL-FIT SEAT LAW + THE N_VALUE LAW — two latent defects the row's first exec flight healed) + D2b cut 11 landed 2026-11-18 (MULTIPLE --static CONTAINERS: the container concat, the order law, the indexed law); E1 CLOSED 2026-11-19, E2 CLOSED 2026-11-20; D2-LNX cuts 1-3b landed 2026-11-20 (the musl imports/dlsym seat, the .so artifact + THE LOAD-TIME BINDING with the lazy-init thunks on BOTH ELF roads, the generated header — cut 3b closed; the register's open-rows' landed records archived at the 2026-11-20 soft-cap cut); D2-LNX cut 4 landed 2026-11-21 (4a the ELF static-link reader, 4b the ELF-to-mach normalization — one engine, two object formats, 4c the static merge E2E — exit 62 under docker arm64) + D2-LNX cut 5 landed 2026-11-21 (THE C VARIADIC TAIL — the extern "C" annotation's trailing `...`, the call's extras as C scalars, the platform's own variadic classification: the PCS's unified classes on arm64-linux, THE AL LAW on amd64; the mac road refuses the tail by name — Darwin's PCS stacks it, its own later row; battery_elf_dyn 11/11, the smoke's n148 legs both ELF roads); D2-LNX CLOSED 2026-11-21 — the registered ladder (cuts 1-5) whole; D2d cuts 1-2 + 5 landed (the panic boundary, the bounded resolver, the variadic tail) + D2d cut 3 landed 2026-11-21 (THE CALLBACK SEAT — `fn_sym`, the callee-saved base law, the `SymAddr` IR op its own live edge, libc qsort into the rho comparator on the mac road + both ELF roads under docker, the dylib-artifact road's named refusal) + D2d's MAC VARIADIC row landed 2026-11-21 (the stacked band — the C lane's last named refusal retired); D2f cuts 1-2 landed 2026-11-21 (the real-library row: alpine's own libz through the GNU-hash dep reader on both ELF roads; THE RUST CONSUMER — the dylib links through #[link] extern "C", LD's stricter linkedit law healed); D2e cuts 1-2 landed 2026-11-21 (LINK METADATA — the <stem>.pc twin beside every header; THE RUST BINDING TWIN — the generated <stem>.rs module, include!'d + compiled + run in the smoke's leg 4b; cut 3's cross-matrix half landed 2026-11-21 as gate leg 2m — the two standalone smokes capped) + D2e cut 3's locking half landed 2026-11-21 (THE .pc-LOCKING ARC — rho.toml's [native] rows, dylib= or pc=, the soname row deriving the library; rho.lock's [[native]] rows with the content sha256; `rho pkg build --target=native-*` threading the derived --dylib through boot's own CLI channel + the hermetic digest law; D2e CLOSED whole); + THE DYLIB-CALLBACK ROW landed 2026-11-21 (fn_sym on the dylib road — the driver IR scan + the band builder callback thunks + the mint re-point at the thunk; ptr[T] export params seated against the check graph; native152 + the smoke leg 7); + THE MAC SYSTEM-DYLIB ROW landed 2026-11-21 (the by-name fallback, libSystem generalized to a named cache-only library — --system-dylib= rides the mac lane, no file read; the libz vertical proof on the host via the smoke's leg 8; + THE SANITIZER ROW landed 2026-11-21 (session 181, D2f cut 3: the design doc's item-6 cross-check — both consumers re-compiled under ASan+UBSan as the dylib smoke's leg 9 — and the row's first flight EXPOSED AND HEALED a real ABI defect: the dylib thunk parked x27/x30 alone while the kernel bodies burn x19-x28, so any host keeping callee-saved state across a rho callback was silently corrupted; the thunk now parks the complete AAPCS64 callee-saved set, rows 44 -> 116 bytes, both arm64 dylib roads — the %p variadic crash was the same root; D2 CLOSED WHOLE); G6 OPEN — the evidence line whole and final (gate #4 GREEN on the post-fixpoint tree 2026-11-22 13:12:57→13:52:35, 39m38s, zero red legs; the superdiff on its registered expectation 640 pass / 5 registered-red / 19 harness skips), the release itself HELD 2026-11-23: the ring child's flight died at its wasm fuel ceiling — 2^44 instructions exhausted 03:19, mid-lower at the last module (isel_emit_arm64, 1815 fns in), no artifact; the 13h cap had killed only the sh wrapper at 02:52:44, the interpreter flew on as the orphan the contingency names — so per its own orphan-dies branch the deferred five LANDED as 0.4.x-dev commits (2026-11-23, W.0.4x.diag5, five commits self-side alone; the stock superdiff final 650/0/19 — the five healed + the five new fixtures) and the ring relaunches with the fuel heal (leg 2's RHO_FUEL rides RHO_RING2_FUEL, 2^46 at the relaunch; the five's edits moved the vintage, so the consult re-runs cold — its ~20-minute check phase re-rides) before the window end; the release lands on its park) |
 | Phase W.0.5 — the portability line: windows | 0.5.0 | [`docs/roadmap/phase-w-0-5-windows.md`](docs/roadmap/phase-w-0-5-windows.md) | registered (2026-10-28) |
+| Targets — identifiers, roads, gate tiers (platform) | — | [`docs/targets.md`](docs/targets.md) | registered 2026-11-24; one row per target |
+| Phase PERF — the performance line | continuous | [`docs/roadmap/phase-perf.md`](docs/roadmap/phase-perf.md) | registered 2026-11-24; **no end target**; optimization rows start after W.R19 stabilizes, while W.R20's platform prerequisites may land first (§6) |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
 | the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-24-native-child-first-flight.md`](docs/status-log/2026-10-24-native-child-first-flight.md) |
 
@@ -204,6 +206,93 @@ the landed slices — lives in the phase file; this is the map onto them.
       record; the ring relaunches with the fuel heal and
       the release lands on its park).
       → [`docs/roadmap/phase-w-0-4-register.md`](docs/roadmap/phase-w-0-4-register.md)
+- [ ] **W.R19 — the surface-law batch** (lawed in spec 2026-11-23, code
+      pending; the spec is the source of truth, this row is the
+      landing order). Every item below must land on **both**
+      compilers (boot C + self rho) and, where it is visible to
+      `fmt`, in **both** printers — the two-consumer law
+      (`spec/formatting.md` §9).
+      **A · defects, no decision needed:** A1 `..=` on a `for` head
+      prints `..` in both printers and silently halves the range
+      (`ast.h:258` carries `closed`; neither printer reads it);
+      A2 the self printer drops an impl's `where`; A3 `use a.b.{…}`
+      refuses beyond the first segment though `syntax.md` §4.4
+      admits any prefix; A4 plain `use a.*` parses and binds nothing
+      silently; A5 `use m as x` does not bind the alias;
+      A6 a native build **writes its artifact without the execute
+      bit** (mode 0644 — `tools/native_smoke.sh:105` chmods it by
+      hand; `build` should set the mode and, on darwin, sign);
+      A7 a native build **depends on the working directory**: it
+      writes `build/selfcli.txt` relative to CWD and refuses anywhere
+      without a `build/` (measured: `cannot write
+      '/private/tmp/one/build/selfcli.txt'`) — a native build must
+      work in a plain project directory;
+      A8 duplicate imports that bind the same name to the same target
+      are a collision, and the 42 tracked files carrying one migrate
+      in the same landing (`module-system.md` §2).
+      **B · lawed, needs AST or checker work:** B1 the printer emits
+      the **authored** form — `if let`, `while let`, `let else`,
+      `T?`, `a..=b`, `1..=5` (no `match` rewrite, no `__rng<N>`, no
+      `+ 1usize`); B2 postfix `T?` replaces prefix `?T`, including
+      parenthesized composite types, and `ptr` becomes reserved;
+      B3 the label sigil `'outer:` with `break [label] [expr]` and
+      `loop` as an expression; B4 record update `S { ..old, x: 1 }`;
+      B5 `derive Clone` (deep slotwise `clone()` calls) and `derive
+      Default` (struct targets with zero-safe fields only);
+      B6 generic `Drop` targets; B7 the orphan law and whole-program
+      duplicate-impl coherence (`module-system.md` §8).
+      **C · lawed, needs the position seams:** C1 indexes, slice
+      bounds and the named count seats accept any integer type with
+      a checked conversion (negative or above the target's maximum
+      `usize` → `index out of range`), with the panic catalog and
+      old `usize`-only/negative-count fixtures migrated in the same
+      landing; C2 `--set mod.sub.NAME=value` for any module's
+      top-level const, compile-time only, unknown path exits 2.
+      **D · measurement owed:** D1 a behavior-preservation gate leg
+      (`run(f)` vs `run(fmt(f))`, stdout+exit); D2 a real printer
+      comparison over tier A (none exists today; `formatting.md` §1
+      claimed one).
+      **E · adoption owed:** std and libs use the surface forms the
+      language already has. The evidence: `if let` appears **3**
+      times in the tree against **3,948** explicit `Option` matches,
+      and that is downstream of B1 — a form the printer rewrites is
+      a form nobody writes. The sweep lands after B1, and it is the
+      std-driven input the syntax backlog grows from (the 3,767
+      `x = x + …` accumulations and the span-returning `std.text`
+      API are the next two).
+      Order: A2, A1, D1 (defects + the leg that keeps them dead) →
+      B1/B2 (the printer's surface-form policy) → A3/A4/A5/A8
+      (imports, one sweep) → C1 (the cast cliff) → B3/B4/B5/B6/B7 →
+      C2 → D2.
+      → the law: `spec/syntax.md` §3/§4.4/§5/§6.2,
+      `spec/type-system.md` §17/§20/§24–§26/§28.2,
+      `spec/module-system.md` §2/§8, `spec/spec.md` §1.1/§3/§6,
+      `spec/formatting.md` §8/§9
+- [ ] **W.R20 — the gate's own runtime** (registered 2026-11-24; can
+      land before W.R19, it changes no language semantics). Measured:
+      gate #4 is **39m38s**, of which the self printer's leg alone is
+      ~10 min because it pays a **1.56 s process floor per file** over
+      ~400 file-or-rounds; nine legs (2i–2q) each rebuild the same
+      `libs/compiler/zz_selfcli.rho`; legs run strictly in sequence.
+      Five changes: (a) build that module once and reuse it; (b) one
+      driver process per leg instead of one per file; (c) legs run
+      concurrently under their own caps; (d) `RHO_GATE_TIER` ∈ {0,1,2}
+      with **tier 0 the default** and under ten minutes — tier 0 = build,
+      `--selftest`, `rho test tests`, 2b, 2e, 4, 2j, 2k, 2h, two benches;
+      tier 1 adds wasm-validate and the wasmtime corpus + host native
+      smokes; tier 2 adds the docker cross-matrix, the dylib/sanitizer
+      legs and the ring; (e) the source-hash check cache reuses
+      unchanged work. A skipped leg prints `SKIP (tier N)` and the
+      reason. The bench budgets and the row set live in
+      [`docs/roadmap/phase-perf.md`](docs/roadmap/phase-perf.md) §2/§5.
+      **Legs by target**: [`docs/targets.md`](docs/targets.md) is the one
+      record of which target runs what in which tier — one row per
+      target, three tables. The row owns the execution mechanisms and
+      the rename; `docs/targets.md` owns the individual tier cells.
+      **The rename**: `native-*` → the canonical target identifiers
+      in `spec/spec.md` §7's closed table, with **no aliases** and no
+      inferred `<os>/<arch>` template; a **28-file** sweep of `tools/`
+      plus the CLI's refusal text lands atomically.
 
 Sequencing of the new register (the user directive: windows last,
 the rest soon): the 0.3.0 tag closes → **N1.d1** (smallest,
@@ -251,7 +340,7 @@ The delivery order is fixed:
 
 1. **boot** — a complete rho → wasm compiler in C supporting the verbs
    `build` / `check` / `fmt` / `run` / `test`, with exactly one
-   backend: **wasm32-wasi**. Nothing else starts before boot is done.
+   backend: **wasm32/wasi**. Nothing else starts before boot is done.
    Boot done = tag **0.1.0**; the language surface freezes there.
 2. **standard library** (0.1.x) — the basic packages first (io,
    collections), then the rest (utf8, json, wasm). Additive only;

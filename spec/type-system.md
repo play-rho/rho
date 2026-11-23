@@ -29,8 +29,8 @@ literals always have their own type.
 `let` whose initializer is a bare integer literal (optionally
 negated; no width suffix, no annotation) starts *open*: at a
 demand site — a binary operator about to refuse the same-type
-law, an index or slice bound about to refuse `usize`, an
-assignment whose typed right side disagrees — an open binding on
+law, an assignment whose typed side disagrees, or another
+position with a determined integer type — an open binding on
 one side *freezes* to the other side's integer type, exactly as
 if the annotation had been written, and checking continues. The
 demand site may stand in any nested block of the let's own
@@ -76,10 +76,13 @@ cycle, a non-comptime form, an unresolvable name, a value that does
 not fit — is a compile error, never a silent zero. Statics fold in
 the same fixpoint under the same law.
 
-## 3. `as` is the only conversion
+## 3. `as` is the general explicit conversion
 
-One conversion operator, one semantics — constants truncate exactly
-like variables.
+One explicit conversion operator, one semantics — constants
+truncate exactly like variables. The checked integer-to-`usize`
+conversions at the positions in §20 are the only implicit
+conversion; they do not extend this matrix or any operator's
+same-type rule.
 
 | from \ to | integers                             | f32/f64                |
 | --------- | ------------------------------------ | ---------------------- |
@@ -107,12 +110,15 @@ target — its calls to the trait's other members dispatch statically
 to the target's satisfying methods. Extra methods in the block are
 ordinary methods of the target. The prelude's operator traits and
 `Show` declare no default bodies: their members are the law. Since
-coverage is total, a (trait, type) pair has exactly one impl block
-per module — a second one duplicates every method and is a
-collision error. Impls may be defined in any module; when two
-visible impls both satisfy the same (trait, type), the use is an
-ambiguity error naming both. Coherence is enforced at call sites
-(§5, §6), not by ownership.
+coverage is total, a fully substituted (trait, type) pair has
+exactly one impl block in the whole program. A duplicate is a
+declaration error naming both impls, whether it is written by hand
+or produced by `derive`. The orphan law admits an impl only when
+its trait or its target type is declared in the impl's own package;
+a foreign trait on a foreign type is a declaration error
+(`module-system.md` §8). Visibility still determines which methods
+a caller may name (§6), but it never creates a second satisfying
+impl for one pair.
 
 **Generic impls.** The target of an impl may be a generic type: the
 impl carries the parameters as its own generics prefix and repeats
@@ -204,13 +210,14 @@ closure — `T: Ord` licenses `==` through `Eq`); builtins satisfy
 the operator-trait bounds natively (§4), and `Clone` natively for
 the copy classes (§26-5).
 
-## 9. References non-null; `?T` is Option sugar; weak
+## 9. References non-null; `T?` is Option sugar; weak
 
 A struct type is a **non-null reference** to a reference-counted
 object. There is no `null` value, no address-of, and no dereference
 operator — none is needed: field access, method calls, and stores go
-through the reference directly. Absence is expressed once: `?T`
-parses as `Option[T]`. There are **no smart casts**: an `if` that
+through the reference directly. Absence has one mechanism and two
+spellings: `T?` and `Option[T]` denote the same type. There are
+**no smart casts**: an `if` that
 checked an Option does not refine the branch's types; unwrap via
 `match` or the prelude's methods (`Option.get`, `Option.get_or`,
 `Result.unwrap`, `Result.unwrap_or`). `Option[T]` and
@@ -219,7 +226,7 @@ matches on them; `?` (§12) is the propagation sugar.
 
 `weak[T]` — `T` a struct type — is the non-owning view of a
 reference: `weak.from(p)` takes the view (bumps the weak count),
-and `w.get()` yields `?T` — `Some` is a peek the consumer's
+and `w.get()` yields `T?` — `Some` is a peek the consumer's
 keep owns, `None` once the object has died. `weak.none` is the
 **null view** — the zero handle the runtimes already carry; it
 takes its `T` from context exactly as a bare enum constructor
@@ -521,16 +528,15 @@ operator traits.
 - **Builtins satisfy `Show` natively** (§4): integers, floats,
   bools, and string print directly (`string.to_str` is the value
   itself); no impl blocks exist for them and none are allowed.
-- **User structs and enums** satisfy `Show` via `impl Show for T` —
-  any module; collisions and ambiguity per §4/§6. The impl's
-  receiver follows the target's kind: a reference for structs, the
-  value for enums. Unlike the operator traits, Show impls are not
-  home-module-bound: `to_str` is presentation, not semantics. A
-  program sees exactly one impl per site (collisions are §4/§6
-  errors), so output is deterministic per program — but a type's
-  printed form is not a universal property, whereas its `==`
-  semantics are (§15 pins those in the home module because equality
-  feeds hashing and program logic in every module).
+- **User structs and enums** satisfy `Show` via `impl Show for T`,
+  subject to §4's orphan and whole-program coherence laws. The
+  impl's receiver follows the target's kind: a reference for
+  structs, the value for enums. Unlike the operator traits, Show
+  impls need not live in the home module when the trait is local to
+  the impl's package or the target is local to it. Exactly one impl
+  exists for a (trait, type) pair, so output is deterministic;
+  operator traits retain their stricter home-module rule because
+  equality feeds hashing and program logic (§15).
 - `printf`/`eprintf`/`format` placeholders accept exactly: the text
   kinds, and types with a visible `impl Show` — routed through the
   impl's `to_str`. `Option`/`Result`, slices, `weak`, and `fn`
@@ -572,9 +578,10 @@ through it.
   (`Option`/`Result` print in this lane alone — `{}` keeps them
   unprintable, §16 above unchanged).
 - **User structs and enums** satisfy `Debug` via
-  `impl Debug for T` — any module, receiver by the target's kind,
-  exactly Show's shape; the member is `debug`. Collisions are
-  §4/§6 errors; presentation, not semantics.
+  `impl Debug for T`, with Show's receiver, orphan, and coherence
+  rules; the member is `debug`. Debug is presentation, not
+  semantics, but one (trait, type) pair still has only one impl in
+  the whole program.
 - **`derive Debug for T;`** (§25) MINTS the member as ordinary
   code: the body pass appends a real `fn debug(self) -> string`
   to the derive's impl — a format-composition body checked and
@@ -633,11 +640,13 @@ Values compose:
 - `if`/`match` in expression position unify their arms; an arm's
   value is the expression's value or its block's value (literals
   adapt per §1); an `if` expression requires `else`.
-- A `loop`/`while` that completes has unit value; `break`/
-  `continue` carry no value in 0.1.0. A `loop` with no `break`
-  targeting it never completes — it is a **diverging expression**;
-  a loop containing any break may complete, and is conservatively
-  treated as completing.
+- A `while` or `for` has unit value when it completes. A `loop`
+  takes its value from the `break` statements that target it: each
+  must carry the same type, and `break;` carries unit. A value-
+  carrying `break` may target only `loop`, never `while` or `for`.
+  A `loop` with no `break` targeting it never completes — it is a
+  **diverging expression**; one with a targeting break may complete
+  and is conservatively treated as completing.
 - A block that never reaches its end never yields: it is a
   diverging expression usable as any type.
 
@@ -645,8 +654,9 @@ Values compose:
 (`syntax.md` §6.6): it never yields, is legal wherever an
 expression is expected, and does not constrain unification.
 Derived divergence: an if/match whose arms all diverge, a unary
-expression over a diverging operand, a break-free `loop`, a block
-whose tail diverges or whose end is unreachable. `e?` is not
+expression over a diverging operand, a `loop` with no break
+targeting it, a block whose tail diverges or whose end is
+unreachable. `e?` is not
 divergence: it yields `T` or propagates (§12). Note what is *not*
 an expression: `return`, `break`, `continue`, `let`, assignments,
 and `defer` are statements.
@@ -656,7 +666,8 @@ complete without a value. Define **never continues** over
 statements — a statement never continues when execution cannot
 proceed past it:
 
-- `return e;` / `return;` never continues.
+- `return e;` / `return;`, `become f(...);`, `break`, and
+  `continue` never continue.
 - A statement that always evaluates a diverging expression
   never continues: the expression statement `panic(e);`, a `let`
   or assignment whose right side is `panic(e)`.
@@ -671,8 +682,8 @@ proceed past it:
   even a conditional one (`loop { if c { break; } }`), makes the
   loop conservatively continue (it may spin forever and yet be
   escaped; reachability of the break is not analyzed). `while`
-  always continues — its condition may be false on the first
-  check.
+  always continues — its condition may be false on the first check.
+  `for` also always continues — its range or iterator may be empty.
 - Every other statement — `defer`, plain assignments, `let` with
   `?` (propagation is conditional), expression statements —
   continues.
@@ -721,7 +732,7 @@ written at the constructor**:
 
 The bare form's **enum** is the consumer's as well: `Ok(1)` in a
 position of type `Result[i32, string]` means `Result.Ok(1)`, and
-`None` in a position of type `?i32` means `Option.None`. Bare
+`None` in a position of type `i32?` means `Option.None`. Bare
 resolution is consumer-directed — the name is tried as a variant of
 the consumer's enum, after ordinary name and function resolution
 (an explicit binding or function of the same name still wins).
@@ -848,84 +859,62 @@ conversions — lanes come out as scalars and compare there (the
 minimal set's answer to masking; the follow-up wave carries the
 rest on this table's template).
 
-## 20. `usize` is the index and count currency (W.R16 + N1.0 slices 10/11)
+## 20. `usize` is the index and count currency
 
-`len` returns `usize`. An index position, a slice bound, and the
-`make` count are `usize` positions: the site's consumer type is
-`usize`, so a bare literal there adapts (`xs[3]` types `3` as
-`usize`; `make([]T, n)` accepts `i32` and `usize` counts, the
-2026-10-05 alignment).
+`len` returns `usize`. Indexing and allocation ultimately operate
+on a target-width `usize`, but the following positions accept **any
+integer type** and perform one checked conversion at the seat
+(lawed 2026-11-23; implementation pending, row W.R19 C1):
 
-`make`'s count is the one position with a COMPAT LANE, and it
-exists because the site is a want-SET rather than an overload set:
-the primary is `usize` and an `i32` count is still accepted (both
-count types compile, one site, no literal ambiguity). Two rules ride
-it, both settled 2026-10-10:
+- the operand of built-in indexing `s[i]` (a fixed array still
+  requires a literal index under §23);
+- each supplied bound of built-in slicing `s[a..b]` or `s[a..=b]`;
+- the count of `make([]T, n)` and `make([]T, n, fill)`;
+- the count of `Vec.with_capacity`.
 
-- **The count's minimum is 0.** A zero-length slice is a real value
-  in this language, so `make([]T, 0)` is a second CONSTRUCTION of the
-  value the `[]` literal already produces — not a different request.
-  (Corrected 2026-10-10: an earlier reading of this row set the
-  minimum at 1, on the theory that the literal "owns" the empty
-  slice. The tree refutes it twice over — `make([]i32, 0)` compiles
-  and runs today, and `Rd.take(0)`'s own guard ADMITS 0 and hands
-  back an empty slice.)
-- **A negative count is §7's DEFINED PANIC, at runtime, in either
-  lane** — and a comptime-known negative is deliberately NOT lifted
-  to a compile error, because the language already settled the
-  sibling case exactly that way: `1/0` panics at runtime (exit 101),
-  it is not a refusal. One runtime check, both count types, no
-  comptime rule to remember. (Measured on the tree that decided this:
-  `make([]i32, -1)` compiled, returned instantly, and handed back a
-  slice whose `len()` was `0` — silent, no diagnostic, no panic. That
-  is the hole this rule closes.)
+This list is exhaustive. The source operand is evaluated exactly
+once, then converted to `usize`. A negative value, or a positive
+value above the target's maximum `usize`, is the defined **`index
+out of range`** panic. Conversion never wraps and never selects
+from the end. It remains a runtime panic when the operand is
+comptime-known, exactly as constant division by zero remains a
+runtime panic. Thus `xs[-1]` has an `i32` index and panics at the
+check, while the explicitly unsigned literal `-1usize` remains a
+compile-time refusal under `syntax.md` §2.2.
 
-The index and bound sites demand **`usize` exactly**. The 0.2.x
-line's transitional acceptance — every integer width riding at
-the index and bound sites — and the two historical saturating
-forms it carried (a *string* receiver accepting any index lane,
-a float saturating onto the i32 lane; unchecked float *slice
-bounds* saturating the same way) were removed in the 0.3.0
-native wave's single breaking window (plan §2.2 step 4, taken
-as N1.0 slice 10, 2026-10-10): `xs[i64var]`, `s[1.5]`, and
-`xs[1.5..3.5]` are compile errors on both compilers with the one
-refusal text — `index needs usize, got '<t>'` /
-`slice bound needs usize, got '<t>'` (bool and every other
-non-`usize` type included). Widths never mix implicitly (§1 and
-§13 unchanged): an index of another width adapts only through an
-explicit cast (`xs[i as usize]`). A **negated bare literal**
-refuses outright — syntax §2.2 law 3's adaptive arm (`xs[-1]` is
-`a negated literal cannot be 'usize'`, never the wrapped huge
-index; the slice bound `xs[0..-1]` the same way — both shapes
-compiled and trapped OOB at runtime before the 2026-10-10
-closing, measured on both compilers).
+After conversion, the ordinary operation still applies: an index
+at least `len(s)` is `index out of bounds`, invalid slice bounds
+are `slice out of bounds`, and an allocation whose valid count
+cannot be satisfied is `out of memory`. A closed slice bound is
+compared inclusively; an implementation that forms an exclusive
+successor must check it, and overflow is `slice out of bounds`,
+never a wrapped empty range. `make([]T, 0)` is legal.
 
-The range position rides the same adaptation (N1.0 slice 11a,
-2026-10-10): a **bare literal** range bound — the literal or its
-negated form, against an integer-typed other bound — adopts that
-bound's type (`for i in 0..len(xs)` and `for i in n..5` with
-`n: usize` type the literals as `usize`; the loop variable follows).
-The literal must fit the adopted type (the `let`-annotation fits
-law); two computed bounds of different types still refuse (§5's
-one-type law); a **negated** literal never adopts an unsigned type
-at the range position — it refuses by name (syntax §2.2 law 3's
-adaptive arm; the wrap sentence this paragraph long carried
-predated 11c's refusal and was never the law the compilers ran).
-When **both bounds are bare literals** the range defaults to
-`usize`, not `i32` (slice 11's cut 11a-r2, the 0.3.0 breaking
-window's range tail, 2026-10-22): the zero-ceremony index loop
-`for i in 0..3 { xs[i] }` needs no suffix, an open bare-literal
-accumulator freezes to `usize` at the `+=` (§1's W.0.2.4a
-law), and the escapes stay explicit — `1..10i32` keeps the i32
-range, and a negated bound refuses by the law above.
+Float, `bool`, `string`, and every other non-integer type refuse
+at compile time. No other position converts implicitly:
+arithmetic, comparisons, ordinary function arguments, and library
+methods not named above keep their declared types. In particular,
+`Vec.get/set/insert/remove_at` and `Map.reserve` continue to take
+`usize` exactly; an explicit `as usize` conversion at those call
+sites follows §3's wrapping semantics and is checked by the
+operation that consumes the result.
 
-**A count OF things is `usize`** (N1.0 slice 11b, 2026-10-10) —
-the sentence this section needed so the next `n: i32` never
-appears: whatever counts elements, bytes, or entries — at a
-position or handed back from a library — is `usize`, never a
-signed width. The index site, the slice bound, and `make`'s count
-are the language-level rows above; the library rows are std's
-count surfaces, all landed in the one 0.3.0-window commit:
+**Range bounds have their own typing rule; they are not conversion
+seats.** Both bounds evaluate exactly once and must have one integer
+type. A bare literal bound, including its negated form, adopts the
+other bound's integer type and must fit it; two computed bounds of
+different types refuse. Two bare literal bounds default to `usize`.
+A negated literal never adopts an unsigned type (`syntax.md` §2.2).
+The loop variable has the bounds' type. A half-open range is empty
+when `lo >= hi`; a closed range is empty when `lo > hi` and includes
+`hi` otherwise. After a closed range yields `hi`, it terminates
+without evaluating a successor, so the maximum value of the integer
+type cannot wrap the loop.
+
+**A count of things is `usize`.** Element, byte, and entry counts
+use `usize` in language and library signatures, never a signed
+width. The conversion seats above do not change the declared type
+of these APIs:
 
 - `Vec.n`, `Vec.len`, `Vec.get/set/insert/remove_at` — the index
   surfaces take and return `usize` exactly;
@@ -934,26 +923,14 @@ count surfaces, all landed in the one 0.3.0-window commit:
   `utf8.Step.width` (a byte count; `Step.cp` stays `i32` — a code
   point is a VALUE, not a count), `wasm.Rd.take(n)`.
 
-The deletion the law buys is the point: a length typed signed
-admits a value no length can have, so the `if i < 0` runtime
-branches in `Vec.get`, `Vec.insert`, and `Vec.remove_at`, in
-`utf8.step`, and in `Rd.take` are GONE — deleted as dead code,
-and `Option.None` / `false` from those functions means exactly
-one thing (index ≥ length). (`Vec.set` stays PARTIAL, the
-pre-existing asymmetry: no check, the slice bounds check traps —
-the type change does not decide that; a landing that changes it
-says so.) NOT counts, and named so they stop being asked about:
-fd handles, file offsets (`fs.seek/tell`), exit codes, errno,
-read/write `ssize_t` results (a negative write count is an
-error `usize` cannot hold), and code points — all keep their
-POSIX-contract or value widths.
+File descriptors, file offsets (`fs.seek/tell`), exit codes, errno,
+read/write `ssize_t` results, and code points are values rather
+than element counts and keep their own contract widths.
 
-Every access keeps its runtime bounds check; elision covers only
-the proven forms (W.R5 — the guard proofs ride `usize` counters,
-non-negative by type). `usize` rides the i32 address lane under
-an **unsigned** runtime check: the largest `usize` index
-(`2³²−1`) traps — it never wraps to a silent negative-lane read
-(defect 93's law, carried to the `usize` lane).
+Every access keeps its runtime bounds check; elision is permitted
+only when the compiler proves the check redundant (W.R5). On a
+32-bit target the conversion rejects values above the `usize`
+ceiling before they can truncate into an address lane.
 
 ## 21. Method-level type parameters (W.0.2.3a, 0.2.x additive)
 
@@ -1214,9 +1191,10 @@ container death, process wind-down). Ten laws:
    targets, builtin targets, and slice targets refuse by name
    (enums are inline values with no death check; builtins and
    slices carry no user hook — a slice's cells die through
-   their own types' hooks). In 0.2.3's first cut the target is
-   a CONCRETE struct: a generic target (`impl[T] Drop for
-   Box[T]`) refuses by name pointing at the follow-up cut.
+   their own types' hooks). **The target may be generic**
+   (`impl[T] Drop for Box[T]`): the impl's own bounds govern
+   whether an instantiation satisfies it, and the hook runs per
+   instantiation exactly as a concrete target's does.
 7. **The shape is sealed**: a member named `drop` with the
    death shape (`mut self`, no further parameters, unit return)
    may be declared in exactly two places — the prelude's own
@@ -1265,26 +1243,33 @@ Three additive surfaces, one law each:
    `Default` impl seats no walker, hooks no death, and changes no
    zero-initialization law: `make`'s zeroed form still requires a
    zero-safe element).
-2. **`derive Eq, Hash, Debug` — the explicit default.** A
-   declaration `derive Eq, Hash for T;` (the contextual keyword
-   `derive`, legal only at declaration position) MATERIALIZES the
-   §15/§16.1 defaults as satisfactions: bounds and §4 lookup see
-   real impls of exactly the traits named, while the operators
-   keep emitting the slotwise default (a derived impl has no body
-   to call — `a == b` and `x.hash()` route natively,
-   byte-for-byte the underived default; a derived `Debug` MINTS its
-   body at the derive, §16.1's law). `derive` REFUSES by
-   name when any slot is on the trait's never-list (or disables
-   through nesting): the byte law cannot derive a
-   never-comparable value — hand-write both impls instead (the
-   retire law still binds a hand-written `Eq`). `derive Ord`
-   never parses — Ord stays non-derived (§15's no-auto-derive
-   law). A derived trait may not also be hand-implemented in the
-   same module (the duplicate-impl law); `derive` of a
-   non-operator trait or of `Show`/`Drop`/`Default` refuses by
-   name (they have no compiler-generated body — `Debug` joined
-   the derivable set in 0.4.0, A8: its compiler-generated body is
-   the minted format composition of §16.1).
+2. **`derive` — the explicit compiler-generated impl.** The
+   contextual declaration `derive Eq, Hash for T;` is legal only at
+   declaration position. The derivable set is closed: **Eq, Hash,
+   Debug, Default, and Clone**. Every derive materializes a real
+   satisfaction for §4 lookup, and a second hand-written or derived
+   impl of the same (trait, type) pair anywhere in the program is a
+   duplicate-impl error.
+
+   Derived `Eq` and `Hash` expose the §15 defaults to bounds while
+   the operators keep their native slotwise lowering. Any slot on
+   the corresponding never-list, including one reached through
+   nesting, refuses the derive; a hand-written `Eq` still retires
+   the default hash. Derived `Debug` mints the format-composition
+   body in §16.1. `Ord` and `Show` have no derive; `Drop` and every
+   trait outside the closed set also refuse by name.
+
+   **`derive Default`** (lawed 2026-11-23; implementation pending,
+   row W.R19 B5) requires a struct target whose every field is
+   zero-safe at the declaration, the same condition
+   `syntax.md` §6.2 uses for omitted literal fields. The derived
+   body is the empty struct literal. A struct with any non-zero-safe
+   field, or with a generic field whose zero-safety cannot be proved
+   at the declaration, refuses the derive and keeps a hand-written
+   `fn T.default()`. An enum has no empty struct literal and must
+   likewise hand-write its `Default` impl.
+
+   **`derive Clone`** follows the deep slotwise rule in §26-4.
 3. **Marker traits — compile-time only.** A trait may declare no
    members: `trait Sendable { }`. Satisfaction is the ordinary §4
    impl block (`impl Sendable for T { }`, empty), visible to §8
@@ -1325,10 +1310,19 @@ consult, W.0.4.0h row 4):
    the never-list does not apply (the impl is user-written and
    may compare or copy however it likes), but `weak` and `fn`
    payloads refuse at the layout as always.
-4. **No derive, no default**: `derive Clone` never parses (§25's
-   Eq/Hash-only law); the compiler generates no copy — the
-   impl's body IS the copy (typically `T { f: self.f, … }`,
-   recursing through `.clone()` on managed fields).
+4. **`derive Clone` is a deep slotwise copy** (lawed 2026-11-23;
+   implementation pending, row W.R19 B5): the derive constructs a
+   fresh struct or enum value and initializes every field or
+   payload with that slot's `clone()`. Scalars copy natively;
+   immutable strings share their buffer through the native string
+   `Clone`; nested struct references are cloned rather than merely
+   retained. Every slot must satisfy `Clone`, and a generic derived
+   impl carries the `Clone` bounds needed to prove that condition.
+   A slot without `Clone` refuses the derive; `weak` and `fn`
+   payloads refuse at the layout as always. A second hand-written
+   or derived `Clone` impl for the same target anywhere in the
+   program is a duplicate-impl error. Record update's shallow field
+   retain (`syntax.md` §6.2) is a separate operation, not `Clone`.
 5. **Builtins satisfy `Clone` natively — the copy classes ride
    the value copy** (W.0.4.0h row 4, §4's twin for the copying
    trait): integers, floats, `bool`, and `string` satisfy the
@@ -1340,7 +1334,8 @@ consult, W.0.4.0h row 4):
    collections snapshot contract: `Map`/`HashSet` keys snapshot
    at insert and on every key-returning read, so a key mutated
    after insertion can never strand its entry (a registered
-   in-window breaking change: record keys hand-write their copy).
+   in-window breaking change: record keys derive `Clone` when every
+   slot supports it, or hand-write their copy).
 6. **`Clone` interacts with no operator and no death path**: no
    `==`, no hash, no walker seat; a `Drop` impl beside a `Clone`
    impl is two independent impls (the copy is born
@@ -1404,11 +1399,11 @@ capability, never a runtime probe**. Eight laws:
    compile-time pruning for size, the runtime panic for honesty).
 6. **The spawn surface is a prelude anchor** (`thread_spawn`),
    like the io syscall anchors — call sites desugar to the
-   target's tail; on `wasm32-wasi` (no atomics — the module would
+   target's tail; on `wasm32/wasi` (no atomics — the module would
    fail validation) the anchor is inert and spawning is the
    refusal above or a `have_threads=false` compile error.
-7. **Target profiles** (plan §4.5/D19): `wasm32-wasi` — no
-   atomics; `wasm32-wasi-threads` — shared memory + atomics;
+7. **Target profiles** (plan §4.5/D19): `wasm32/wasi` — no
+   atomics; `wasm32/wasi-threads` — shared memory + atomics;
    native — atomics, and on the mac lane the futex pair and the
    pthread spawn/join seats (E2's native cuts 2+4: the §27-2
    wait/notify over the darwin `__ulock` through the rt band,
@@ -1492,28 +1487,31 @@ a fn's body (or of a block whose value is the fn's value), where a
 ### 28.2 The Iterator protocol
 
 ```
-trait Iterator[T] { fn next(mut self) -> Option[T] }
+trait Iterator {
+  type Item;
+  fn next(mut self) -> Option[Item],
+}
 ```
 
 The prelude declares it; an impl targets a user struct in its home
-module (the §15 family law). `next` advances the iterator and
-answers `Option[T]` — `Some(item)` or `None` (exhausted). The
-shape is sealed (`next` with exactly one `mut self`, an
-`Option[T]` return, declares only here and its impls — §26's twin
-seal). Five laws:
+module (the §15 family law) and pins `Item` under §30. `next`
+advances the iterator and answers `Some(item)` or `None`
+(exhausted). The shape is sealed: `next` with exactly one `mut self`
+and an `Option[Item]` return may be declared only here and in its
+impls. Five laws:
 
-1. **`for x in it` over an Iterator** desugars to `loop { match
-   it.next() { Some(x) => { body }, None => break } }` — the
-   iterator is consumed; the range/slice/Vec forms (the R6 index
-   loop, zero kernel growth) keep their existing lowering.
+1. **`for x in it` over an Iterator** lowers to `loop { match
+   it.next() { Some(x) => { body }, None => break } }`. The
+   iterator is consumed; range, slice, and `Vec` operands keep their
+   index-loop lowering.
 2. The iterator value is **moved into the loop** (a `mut` binding
-   the desugar owns); using it after the `for` is an error.
-3. The element type `T` rides the trait's generic parameter (§4's
-   ordinary machinery — associated types are 0.4.0); `for` binds
-   `x: T` fresh per iteration (an immutable copy, R6's law).
-4. **No default, no derive**: the impl's body IS the advancement
-   (§25/§26's law); marker-less — an Iterator with no impl
-   satisfies nothing.
+   the lowering owns); using it after the `for` is an error.
+3. The element type rides the impl's associated `Item` pin (§30).
+   `for` binds `x: Item` fresh per iteration as an immutable copy.
+   A trait-object operand must pin the seat explicitly, as in
+   `dyn Iterator[Item = i32]` (§32).
+4. **No default, no derive**: the impl's body is the advancement.
+   An `Iterator` impl with no `next` body is incomplete.
 5. `next` may not be called after `None` (a capacity the impl may
    assume; the prelude's adapters never do it).
 
@@ -1537,22 +1535,25 @@ encapsulation gap this law closes.
    package directory.
 2. **Touching has four lanes, all refused identically outside the
    tree**: reading `v.f`, writing `v.f = e`, naming the field in a
-   struct literal (`T { f: e }` — a struct whose fields are all
-   private is constructible only through its constructor surface),
-   and binding it in a struct pattern. Tuple projections (`.0`)
-   are not field touches; tuple-form variant payloads construct
-   through the variant constructor, not the fields.
-3. **`pub` fields** are visible wherever the struct is — exactly
-   the pre-law behavior. A struct may mix `pub` and private
-   fields; the zero-safe omitted-field law (§ of struct literals)
-   rides unchanged on whatever fields a literal may legally name.
+   struct literal (`T { f: e }`), and binding it in a struct
+   pattern. Tuple projections (`.0`) are not field touches;
+   tuple-form variant payloads construct through the variant
+   constructor, not the fields. A record-update base (`T { ..old }`)
+   copies fields without naming them and is not a field touch;
+   every explicitly listed initializer still obeys lane three
+   (`syntax.md` §6.2).
+3. **`pub` fields** are visible wherever the struct is. A struct
+   may mix `pub` and private fields; the zero-safe omitted-field
+   law (`syntax.md` §6.2) rides unchanged on whatever fields a
+   literal may legally name. Record update copies omitted fields
+   from its base rather than zero-initializing them.
 4. **The constructor surface is ordinary code**: `Default` impls,
    `new`-family associated functions, getters, and builder methods
-   are how a private-field struct meets the world. With this law
-   std moves wholesale to that surface: `Vec`/`Map`/`ByteBuf`
-   gain `Default` impls in the same cut (`Vec[string].default()`
-   is the empty-vector expression; the struct literal naming
-   `buf`/`n` is std-internal now).
+   are how a private-field struct meets the world when no existing
+   value is available. Record update from an existing value is the
+   sole exception: its base copy may carry private fields, but the
+   caller still cannot read, write, name, or pattern-bind those
+   fields directly.
 5. The refusal is a named diagnostic quoting the field, the
    struct, and the declaring package — both compilers
    byte-identically (the differential law).
@@ -1602,20 +1603,17 @@ work (the register's own discipline).
    projection syntax: pins render substituted, and the byte law
    with boot holds at every seat.
 
-5. **Iterator re-shapes (the register's breaking row).** §28.2's
-   element gparam moves onto a seat: `trait Iterator { type Item;
-   fn next(mut self) -> Option[Item]; }`. The `for` desugar types
-   the bound copy from the impl's pin; the loop's operand type
-   consults the projection at instantiation. The migration is
-   std-first (the prelude's `Iterator`, std's iterators, the
-   §28.2 fixtures re-pinned in the same cut); code spelling
-   `Iterator[T]` migrates to `Iterator` + the seat — a named
-   diagnostic quoting the old arity, both compilers identically.
+5. **Iterator uses an associated seat.** Its final declaration is
+   `trait Iterator { type Item; fn next(mut self) -> Option[Item]; }`.
+   The `for` lowering types the bound copy from the impl's pin;
+   `Iterator[T]` is an arity error rather than an alternate spelling
+   (§28.2).
 
-6. **No interaction with the reserved surface.** `dyn` stays
-   reserved (the register's item 4); projections are static. The
-   native roads lower pins as the concrete types they resolved to
-   — no runtime seat exists, the zero-UB law unchanged.
+6. **Projections and existentials are distinct.** Associated type
+   projections resolve statically at instantiation. `dyn Trait`
+   instead uses the explicit existential and associated-type pinning
+   rules in §32. Native lowering sees only the concrete pinned types;
+   no projection requires a runtime type descriptor.
 
 ## 31. `#[repr(C)]` by-value aggregates (W.0.4.0 register, docs-first)
 
@@ -1698,17 +1696,16 @@ inside the dyn bracket, this section's own §32.4).
 ### 32.1 The type and its representation
 
 ```
-typeat := ... | 'dyn' ident ('[' namedarg (',' namedarg)* ']')?
+dyn_type := 'dyn' path ['[' namedarg (',' namedarg)* ','? ']']
 namedarg := ident '=' type
 ```
 
-- `dyn Draw` — a seated trait MUST carry the bracket pinning
-  every seat (`dyn Iterator[Item = i32]`); a seatless trait takes
-  the bare form (`dyn Draw`). An unpinned seat in the bracket is a
-  compile error naming the seat; a bracket on a seatless trait is
-  a compile error naming the trait; an unknown name in the
-  bracket is a compile error naming the name. Identical text on
-  both compilers.
+- `dyn Draw` — a seated trait MUST carry a bracket pinning every
+  seat (`dyn Iterator[Item = i32]`); a seatless trait takes the bare
+  form (`dyn Draw`). A bracket that omits a declared seat is a
+  compile error naming the seat; a bracket on a seatless trait names
+  the trait in its error; an unknown or duplicate name names that
+  argument. Identical text on both compilers.
 - A value of `dyn Draw` is a non-null reference to a
   compiler-materialized PAIR object: field 0 the vtable reference,
   field 1 the object reference. The VTABLE is one
@@ -1736,12 +1733,11 @@ namedarg := ident '=' type
   bindings, params, fields, slices, `Vec[dyn Draw]`, tuples, enum
   payloads. It is NOT legal: as a generic parameter bound (bounds
   take traits, `T: Draw` stays static), as an impl target, as
-  `Self`, nested inside another dyn bracket's pin annotations
-  (pins are concrete annotations), or under `weak`/`Option`
-  interiors? — no: `Option[dyn Draw]`, `Vec[dyn Draw]`, tuples and
-  fields carry it fine (the pair is an ordinary reference);
-  `weak[dyn Draw]` refuses (weak's target law is the concrete
-  object's header; the pair is compiler-chosen).
+  `Self`, or nested inside another dyn bracket's pin annotations
+  (pins are concrete annotations). `Option[dyn Draw]`,
+  `Vec[dyn Draw]`, tuples, and fields carry it because the pair is
+  an ordinary reference; `weak[dyn Draw]` refuses because weak's
+  target law requires a concrete struct object.
 
 ### 32.2 Object safety (the dyn constraint table)
 
@@ -1765,9 +1761,10 @@ the table — all refusals name the method and the law:
    by operator syntax against static types; a dyn lane would
    fork that routing. `dyn Eq` refuses naming the operator-trait
    law.
-6. **`Drop`/`Default`-like shape**: nothing special — the trait's
-   own methods ride the vtable; the underlying object's death
-   hooks are the object's, unchanged.
+6. **Underlying object behavior is unchanged.** The excluded
+   sealed traits above never become dyn methods. The concrete
+   object's `Drop` hook still runs when the pair releases its last
+   object reference; no default constructor or clone is implicit.
 
 ### 32.3 The never-list additions
 

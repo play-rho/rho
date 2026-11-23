@@ -18,7 +18,7 @@ Every panic prints exactly `panic: <message>` on stderr and exits
 | panic | when |
 | --------------------- | ------------------------------------------- |
 | `index out of bounds` | `s[i]` with `i >= len(s)` — slices, strings, arrays; the same law for `s[a..b]` slices (`slice out of bounds`) |
-| `make count negative` | `make([]T, n)` with `n < 0` — either count lane; a comptime-known negative panics here rather than refusing to compile |
+| `index out of range` | an integer at a [`spec/type-system.md`](../spec/type-system.md) §20 conversion seat is negative or cannot be represented by the target's `usize`; comptime-known values panic here too |
 | `division by zero` | `/0`, `%0` on integers |
 | `out of memory` | allocator growth failure |
 | `stack overflow` | unbounded user recursion |
@@ -61,7 +61,7 @@ of the panic rows' anchors:
 | row | pinned by |
 | --- | --- |
 | index/slice out of bounds | `lang/array_*`, `strops/slicing`, the truncation fuzz leg (truncated sources stay defined) |
-| make count negative | `lang/make_count` + the diag row naming the runtime refusal |
+| index out of range | `lang/make_count` and the index/slice lane rows, with expectations migrated under W.R19 C1 |
 | division by zero | `lang` operator rows; the differential corpus compares the panic class across all four roads |
 | unwrap on empty | `lang/panic_test` (the one-line law), the Option/Result method rows (`lang/prelude_methods`) |
 | the std.text separator law | `std/text_panic_test` |
