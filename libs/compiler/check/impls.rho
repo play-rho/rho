@@ -1326,11 +1326,15 @@ pub fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> b
     let mut bi: usize = 0;
     while bi < gp.bounds.len() {
       let b = gp.bounds.get(bi).get();
-      // the bound's subject: the variable's substituted type
+      // the bound's subject: the variable's substituted type —
+      // a PARTIAL instantiation (targs shorter than the graft's
+      // names, the inference's intermediate seats) verifies only
+      // the params that carry a targ; the full instantiation at
+      // the real seat verifies whole
       let mut subj = Ty.Err;
       let mut si: usize = 0;
       while si < names.len() {
-        if names.get(si).get() == gp.name {
+        if si < tys.len() && names.get(si).get() == gp.name {
           subj = tys.get(si).get();
         }
         si = si + 1;
