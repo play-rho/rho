@@ -52,6 +52,67 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 188 (2026-11-23): THE LABEL-VS-HEADING MATRIX BECOMES A TOOL — and its first run surfaces 64 dangling labels the hand pass could not see whole
+
+The flight-freeze window's second session (22:52 →, ring healthy
+at PID 26139 mid-lower `check/reprc.rho`, park projection
+unchanged 10:40–12:40); tree CLEAN on arrival, ZERO libs/std
+edits, no boot rebuild, the selfcli lock untouched.
+
+**The matrix tool** (the coverage audit's own registered
+candidate — "derived by hand, does not exist as a tool"): 
+`tools/spec_cov.py` builds the matrix of spec sections (the
+numbered `##`/`###` headings under spec/) against the fixtures'
+`// spec:` label blocks, credits only file-prefixed citations
+(`type-system §19.1`, plus the rare `§type-system 90` order),
+counts the bare-§, roadmap/design-doc and no-section labels in
+their own buckets, and reports two residual sets: the UNCOVERED
+sections and the DANGLING citations — labels citing sections
+that do not exist. `tools/spec_cov_expected.txt` registers both
+sets with every row's channel annotated (fmt-goldens /
+panic-rows / gate-leg / labeled-else / policy / gap — the
+audit's own vocabulary); `--expect` diffs the live tree against
+the registration and exits 1 on drift, the exact shape the
+gate-leg wiring consumes (that wiring stays registered for the
+post-release window, per the audit's own wording — the release
+instrument is not touched mid-hold). `tools/spec_cov_test.sh`,
+9 rows green (real-tree print + match, both drift sides,
+dangling drift, malformed refusal, and a mini tree pinning the
+parser: §§ ranges, §N-M paragraph form, subheads, the typo
+order, bare-§, roadmap labels, dangling).
+
+**What the tool's first run surfaced** — the hand pass's blind
+spots, now measured: 18 distinct DANGLING section references
+across 64 fixtures, in five clusters — the inference ladder's
+`type-system §2.2` (22 fixtures: the let_infer + int_suffix
+families cite a heading that never landed in spec/type-system.md;
+syntax.md's §2.2 is Integer literals, a different file's law),
+associated types' §30.1–30.5 and `#[repr(C)]`'s §31.1–31.5
+(34 fixtures citing paragraph numbers whose subheadings never
+landed — the laws live in the §30/§31 bodies), and the file
+confusions (spec §17/§19/§20/§6.5 and syntax §20 → type-system;
+`type-system §1.1` → spec §1.1; the `§type-system 90` typo
+order). Plus three UNCOVERED rows the audit's channels did not
+name: type-system §32.4 (the named-argument seat), §32.5 (the
+T1 revision) and §32.6 (the roads) carry NO file-prefixed label
+at all — candidate labeling gaps. All registered, none healed:
+spec/ and tests/ stay byte-stable through the release hold; the
+post-park fixture-label pass owns every re-point, and the
+spec-heading decision (gain the subheadings or re-point the
+labels) rides it.
+
+The session's own lesson, recorded for the next freeze window:
+an early uncapped-argument `gate.sh` invocation ran leg 1
+(`make clean` + `make`) before being killed at the 55s alarm —
+the no-boot-rebuild discipline bent by an unverified assumption
+(the gate takes no leg argument). Damage contained and verified:
+the running ring keeps its inode (unlink-safe), the rebuild is
+byte-identical by the determinism law, git clean, ck-cache
+untouched, ring progression uninterrupted. The structural guard
+was re-run STANDALONE (its sh -c block extracted verbatim) —
+green; no whole-gate invocation happens inside a freeze window
+again.
+
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
 Arrived 20:54 with the ring flight healthy (relaunched 19:03,

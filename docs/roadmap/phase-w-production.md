@@ -1021,3 +1021,25 @@ TODO items (in rough value order, none scheduled yet):
   that move the superdiff count — they ride the same post-park
   window as the fixes, registered here so the landing session
   finds them.
+  **THE MATRIX TOOL (session 188, same window)**: the audit's
+  hand-derived label-vs-heading matrix is now `tools/spec_cov.py`
+  (+ `tools/spec_cov_expected.txt`, the registered residual with
+  every row's channel annotated, + `tools/spec_cov_test.sh`, 9
+  rows green): spec sections vs file-prefixed `// spec:` labels,
+  the uncovered set, and the DANGLING set (citations of sections
+  that do not exist) — `--expect` exits 1 on drift, the shape the
+  gate-leg wiring consumes when the post-release window arms it
+  (per the audit's own registration the gate itself is untouched
+  mid-hold). The tool's first run surfaced what the hand pass
+  could not see whole: 18 dangling section references across 64
+  fixtures — the inference ladder's `type-system §2.2` (22
+  fixtures, the heading never landed), associated types' §30.x +
+  `#[repr(C)]`'s §31.x (34 fixtures citing paragraph numbers),
+  the spec↔type-system file confusions, and the `§type-system
+  90` typo order — plus three uncovered rows the channels did
+  not name (§32.4/§32.5/§32.6 carry no label at all). All
+  registered in the expectation file, none healed: spec/ and
+  tests/ stay byte-stable through the release hold, and the
+  post-park fixture-label pass owns every re-point together with
+  the spec-heading decision (gain the subheadings or re-point
+  the labels).

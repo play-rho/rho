@@ -1,0 +1,88 @@
+# spec_cov_expected.txt — the registered residual of the
+# label-vs-heading matrix (tools/spec_cov.py --expect). One
+# `uncovered: <file> §<N>` or `dangling: <token> §<num>` per line;
+# `#` lines annotate and are ignored. Any drift — a section newly
+# without a file-prefixed label, a citation of a section that does
+# not exist, or a registered row since covered — fails the check:
+# register the new truth in the same commit that moves it.
+#
+# The channels (session 187's refusal-matrix pass, its wording):
+#   fmt-goldens   — the family's refusals ride the fmt goldens, not
+#                   diag fixtures (formatting/syntax §8)
+#   panic-rows    — the panic catalog rides exit-101 + err fixtures
+#                   under spec §3's label (syntax §6.6's class)
+#   gate-leg      — a registration law the gate's docs-consistency
+#                   leg already enforces (the §9 never-list family)
+#   labeled-else  — a labeling note: the section's shapes pin under
+#                   sibling/other-file labels (type-system §18's
+#                   class; the audit's own verdict, not a hole)
+#   policy        — protocol/policy sections law no refusals
+#                   (spec §10–§12)
+#   gap           — NO label found anywhere: a candidate labeling
+#                   gap; the post-park fixture-label pass owns the
+#                   re-point (never edit fixtures mid-flight)
+#
+# The dangling families are the pass's own finds: the inference
+# ladder (type-system §2.2, 22 fixtures), associated types (§30.x)
+# and #[repr(C)] (§31.x) cite paragraph numbers whose headings
+# never landed in spec/type-system.md — either the spec gains the
+# subheadings or the labels re-point; the stragglers are file
+# confusions (spec §20 → type-system §20 and kin). Registered, not
+# healed: spec/ and tests/ stay byte-stable through the 0.4.0
+# release hold.
+
+# --- uncovered top-level sections -------------------------------------
+uncovered: formatting §1      # fmt-goldens (scope prose)
+uncovered: formatting §2      # fmt-goldens (invariants)
+uncovered: formatting §4      # fmt-goldens (literal canonicalization)
+uncovered: formatting §5      # fmt-goldens (shapes)
+uncovered: formatting §6      # fmt-goldens (parenthesization)
+uncovered: formatting §7      # fmt-goldens (conformance)
+uncovered: module-system §3   # labeled-else (exactly-one-body pins under §2's loader labels)
+uncovered: module-system §7   # labeled-else (std reserved dir pins under §4's pkg labels)
+uncovered: module-system §8   # labeled-else (impls-anywhere pins under §5/§6 labels)
+uncovered: module-system §9   # labeled-else (root-file constants pin under §2 labels)
+uncovered: spec §1.1          # labeled-else (RC laws pin under type-system §9 labels)
+uncovered: spec §1.2          # policy (zero-UB is the mission line, no refusal shapes)
+uncovered: spec §1.4          # labeled-else (counting pins under syntax §2 labels)
+uncovered: spec §1.5          # labeled-else (references pin under type-system §9/§11)
+uncovered: spec §1.6          # labeled-else (object ABI pins under §1/§9 labels)
+uncovered: spec §10           # policy (version ladder)
+uncovered: spec §11           # policy (the conformance map itself)
+uncovered: spec §12           # policy (the test protocol)
+uncovered: syntax §1          # labeled-else (source-file law pins under module-system §1)
+uncovered: syntax §2.1        # labeled-else (reserved tokens pin via null_keyword_test → type-system §9)
+uncovered: syntax §2.3        # labeled-else (float literals pin under syntax §2.2 law labels)
+uncovered: syntax §2.4        # labeled-else (boolean literals pin under §2.2's class)
+uncovered: syntax §4.2        # labeled-else (decl shapes pin under type-system §4/§9 labels)
+uncovered: syntax §4.4        # labeled-else (use forms pin under type-system §7 labels)
+uncovered: syntax §4.5        # labeled-else (test blocks pin under spec §12's protocol)
+uncovered: syntax §6.3        # labeled-else (`as` pins under type-system §3 labels)
+uncovered: syntax §6.5        # labeled-else (`?` pins under type-system §12 labels)
+uncovered: syntax §6.6        # panic-rows (panic pins under spec §3's exit-101 rows)
+uncovered: syntax §8          # fmt-goldens (fmt verb)
+uncovered: syntax §9          # gate-leg (the register is a registration law)
+uncovered: type-system §18    # labeled-else (the audit's own note: shapes pin under §7/§2 labels)
+uncovered: type-system §32.4  # gap (the named-argument seat — no label found)
+uncovered: type-system §32.5  # gap (the T1 revision — no label found)
+uncovered: type-system §32.6  # gap (the roads — no label found)
+
+# --- dangling citations (section does not exist) ----------------------
+dangling: spec §17            # file confusion → type-system §17 (definite exit)
+dangling: spec §19            # file confusion → type-system §19 (unsafe window)
+dangling: spec §20            # file confusion → type-system §20 (usize currency, 4 fixtures)
+dangling: spec §6.5           # file confusion → type-system §12 (`?` lane)
+dangling: syntax §20          # file confusion → type-system §20
+dangling: type-system §1.1    # file confusion → spec §1.1 (fn values)
+dangling: type-system §1.6    # v128's ABI paragraph never headed
+dangling: type-system §2.2    # THE INFERENCE LADDER — 22 fixtures cite a heading that never landed
+dangling: type-system §30.1   # associated types: paragraph numbers, no subheadings
+dangling: type-system §30.2
+dangling: type-system §30.3
+dangling: type-system §30.4
+dangling: type-system §30.5
+dangling: type-system §31.1   # #[repr(C)]: paragraph numbers, no subheadings (12+ fixtures)
+dangling: type-system §31.2
+dangling: type-system §31.4
+dangling: type-system §31.5
+dangling: type-system §90     # the typo order (§type-system 90) — enum_value's tag law
