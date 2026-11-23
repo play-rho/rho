@@ -230,6 +230,13 @@ not a sketch — it is the verified everyday (tier 0, ~5 min +
 2b pending its measurement) and pre-commit (tier 1, 12.8 min)
 gate of record.
 
+**The tier-0 number**: the everyday gate minus the rebuild (the
+ring law) and 2b (the memory law) answers **GATE GREEN in
+176s** — with leg 1's ~90s rebuild the everyday gate rides
+~4.5 minutes plus whatever 2b measures on the free machine; the
+ten-minute budget has room for 2b up to five minutes and the
+row's acceptance is on track.
+
 Ring still healthy at the docs cut; the release verification
 on the park is untouched by this session.
 
