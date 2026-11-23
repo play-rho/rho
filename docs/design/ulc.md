@@ -324,6 +324,14 @@ BUILD by name, never a hang at run — the one-shape law.
 
 ## The surface sketch (registered here, spec law only at its own window)
 
+> **Superseded whole by
+> [`ulc-surface.md`](ulc-surface.md)** (session 188, same
+> window): the surface RFC settles every open point below —
+> `Task[T]` is GENERIC (results ride the join), the panic and
+> stack laws, the structured exit, the refusal matrix's
+> mechanism, and the Mailbox/timer seats. This sketch stays as
+> the profile row's own record of what was decided THEN.
+
 ```
 task.spawn(f) -> Task          // the closure pair mint; the handle RECYCLES at join
 task.join(t: Task)             // frees the handle slot (Find B's lesson), joins once
