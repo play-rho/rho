@@ -1043,3 +1043,30 @@ TODO items (in rough value order, none scheduled yet):
   post-park fixture-label pass owns every re-point together with
   the spec-heading decision (gain the subheadings or re-point
   the labels).
+  **THE SURFACE RFC (session 188, same window)**:
+  [`../design/ulc-surface.md`](../design/ulc-surface.md) settles
+  what the profile's sketch left open, docs-first per the row's
+  own law — `Task[T]` with results plumbed through the join (the
+  +1-move carrier law, generation-bit handle recycling, the
+  stale/double join a named panic); panic-in-a-task surfaced AT
+  THE JOIN (printed at the death, `task: joined a panicked task`
+  at the ask — no catch exists, no hang is added); the per-task
+  stack law extending the panic catalog's own defined
+  stack-overflow (one limit word in the context block, published
+  to the thread window at switch — no new register convention);
+  the runner's structured exit (main's return joins live tasks
+  in spawn order — no daemon class, no stranded task); the
+  refusal matrix by call-graph reach from the marked task body
+  (the §27-2 seats + thread_spawn/thread_join, the interlock's
+  shape); the lock-free single-runner seats (`Mailbox[T]` plain
+  words + the all-parked defined panic, `sleep_ns` on Find C's
+  clock, the timer wheel); the symbol-space §9 rows (task/Task/
+  Mailbox + methods, no keyword burned, one never-list row:
+  preemptive scheduling is never); §27-9's determinism wording
+  (yield-point interleaving is a pure function of the spawn and
+  yield history — canary-eligible without the concurrent
+  marker); and the cut order, the checker's reach-walk row added
+  between the surface and the Mailbox. Every claim
+  cross-checked against the standing law before landing (the
+  panic catalog's stack text, §27-2's citation, the never-list's
+  freedom, Channel's send/recv/close signatures).

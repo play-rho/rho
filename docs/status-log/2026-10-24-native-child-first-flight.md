@@ -55,7 +55,7 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
-### Session 188 (2026-11-23): THE LABEL-VS-HEADING MATRIX BECOMES A TOOL — and its first run surfaces 64 dangling labels the hand pass could not see whole
+### Session 188 (2026-11-23): THE LABEL-VS-HEADING MATRIX BECOMES A TOOL, THE ULC SURFACE RFC LANDS — the freeze window's docs-first day
 
 The flight-freeze window's second session (22:52 →, ring healthy
 at PID 26139 mid-lower `check/reprc.rho`, park projection
@@ -115,6 +115,41 @@ untouched, ring progression uninterrupted. The structural guard
 was re-run STANDALONE (its sh -c block extracted verbatim) —
 green; no whole-gate invocation happens inside a freeze window
 again.
+
+**The ulc surface RFC** (the code rows' design, docs-first per
+the row's own law — de-risking the post-0.4.0 window):
+`docs/design/ulc-surface.md` settles what the profile's sketch
+left open. The headline decisions: `Task[T]` is generic —
+results ride the join through the +1-move carrier (no new rc
+traffic); a panicked task surfaces AT the join seat (the death
+prints its own chain, the join panics `task: joined a panicked
+task` — rho has no catch, so the ask-site is where the bug
+must surface, and the runner continues past both shapes); the
+per-task stack extends the panic catalog's OWN defined
+stack-overflow law (the context block carries the limit word,
+the switch publishes it to the thread window, the runtime's
+existing check reads it — one law, no new convention); the
+runner's exit is structured (main's return joins live tasks in
+spawn order — no daemon class, nothing stranded); the §27-2
+blocking seats + thread_spawn/thread_join refuse at BUILD by
+call-graph reach from the marked task body (the capability
+interlock's shape); the single-runner seats are lock-free
+(`Mailbox[T]` on plain words with the all-parked defined panic
+— the deadlock class becomes progress-or-panic, never a hang);
+the symbol-space §9 rows enumerate every name (no keyword
+burned; the never-list gains "preemptive scheduling is never");
+and §27-9's wording makes single-runner ulc canary-eligible
+WITHOUT the concurrent marker — the scheduler decision's own
+gift to the evidence line, now spec-shaped. Every factual claim
+was verified against the tree before landing (the panic
+catalog's stack text at spec.md:296-307, §27-2's citation,
+the never-list's freedom from the task family,
+Channel's send/recv/close signatures at std/sync/lib.rho).
+
+The status-log soft-cap cut rode this session's commits
+(sessions 177–186 moved verbatim to their own archive at the
+1,010-line crossing, slice-reconstruction-proved; the index and
+the live header updated in the same commit).
 
 ### Session 187 (2026-11-23): THE W.ULC PROFILE ROW LANDS GREEN DOCS-FIRST — and the profiling itself finds the mac futex seat's lost wake (one immediate, registered for the park)
 
