@@ -14,9 +14,15 @@
 # frozen-literal width defect was visible ONLY here).
 #
 # Usage: tools/self_mirror.sh <file.rho> [--native] [--run] [--in-place] [--big]
+#           [--target=native-arm64|native-amd64]
 #   --native:   build native mac-arm64 (driver.build_native_mac)
 #               instead of wasm32-wasi; --run then execs the
 #               BINARY on the host, not wasmtime
+#   --target=:  build a NATIVE ELF target instead —
+#               native-arm64 / native-amd64 through
+#               driver.build_native (the linux roads' seats; the
+#               artifact is <stem>.arm64 / <stem>.amd64 — run it
+#               under the docker seats, not on the mac host)
 #   --in-place: no staging — build the source WHERE IT LIVES
 #               (module resolution searches the importer's dir
 #               then the root dir; a staged copy of a file with
@@ -46,17 +52,20 @@ NATIVE=0
 RUN=0
 INPLACE=0
 BIG=0
+ELFTGT=
 for a in "$@"; do
     case "$a" in
         --native) NATIVE=1 ;;
         --run) RUN=1 ;;
         --in-place) INPLACE=1 ;;
         --big) BIG=1 ;;
-        -*) echo "usage: tools/self_mirror.sh <file.rho> [--native] [--run] [--in-place] [--big]"; exit 2 ;;
+        --target=native-arm64) ELFTGT=arm64 ;;
+        --target=native-amd64) ELFTGT=amd64 ;;
+        -*) echo "usage: tools/self_mirror.sh <file.rho> [--native] [--run] [--in-place] [--big] [--target=native-arm64|native-amd64]"; exit 2 ;;
         *) [ -z "$SRC" ] && SRC=$a || { echo "usage: ..."; exit 2; } ;;
     esac
 done
-[ -n "$SRC" ] || { echo "usage: tools/self_mirror.sh <file.rho> [--native] [--run] [--in-place]"; exit 2; }
+[ -n "$SRC" ] || { echo "usage: tools/self_mirror.sh <file.rho> [--native] [--run] [--in-place] [--target=...]"; exit 2; }
 [ -f "$SRC" ] || fail "no such source: $SRC"
 command -v wasmtime >/dev/null 2>&1 || fail "wasmtime missing"
 [ -x ./build/rho ] || fail "build/rho not built"
@@ -73,12 +82,15 @@ else
     [ "$SRC" = "$STAGE" ] || cp "$SRC" "$STAGE"
 fi
 
-if [ "$NATIVE" = 1 ]; then
+if [ -n "$ELFTGT" ]; then
+    OUT="${STAGE%.rho}.$ELFTGT"
+    BUILD_CALL="driver.build_native(path, \"$ELFTGT\")"
+elif [ "$NATIVE" = 1 ]; then
     OUT="${STAGE%.rho}.mac-arm64"
-    BUILD_FN=driver.build_native_mac
+    BUILD_CALL='driver.build_native_mac(path)'
 else
     OUT="${STAGE%.rho}.wasm"
-    BUILD_FN=driver.build_wasm
+    BUILD_CALL='driver.build_wasm(path)'
 fi
 
 # the driver: the whole self compiler + the baked stage path.
@@ -93,7 +105,7 @@ use std.io;
 const path: string = "$STAGE";
 const out: string = "$OUT";
 fn main() -> i32 {
-  match $BUILD_FN(path) {
+  match $BUILD_CALL {
     Result.Err(e) => { printf("build err: {}\n", e); return 1; },
     Result.Ok(b) => {
       match io.write_file(out, str_from_bytes(b, len(b) as i32)) {

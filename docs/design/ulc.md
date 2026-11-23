@@ -70,6 +70,27 @@ fixtures, no registered count), built through the self mirror
   ~50 ms** — NOT a cost class. It is the bound, and it is the
   P1 defect below: on this seat the wake does not land.
 
+### The linux lanes, measured end to end (the docker seats)
+
+The same three probe shapes built for both ELF roads
+(`self_mirror.sh --target=native-arm64|native-amd64`, the
+extension this profile added) and run under alpine:3.20
+containers, 200 runs per variant with the container's own
+startup amortized into the diff (amd64 rides docker emulation
+on this arm64 host — a ~2× penalty visible in its baseline;
+the arm64-linux numbers are native):
+
+| lane | spawn+join | futex handoff |
+| --- | --- | --- |
+| arm64-linux | 35.0 µs | 37.4 µs |
+| amd64-linux | 65.8 µs | 29.7 µs |
+
+The linux futex wakes DELIVER — the handoff sits at the
+spawn+wake cost class, three orders of magnitude under the
+mac lane's bound-bound handoff. Find A's linux exemption is
+now measured, not inspected: the real `futex(2)` pair on both
+ELF roads answers cross-thread wakes correctly end to end.
+
 ### Find A (P1, registered): the mac wake-op word never wakes
 
 `k.futex_wake` (rt_arm64_mac_sync) emits `movz x0, #258` — op
@@ -100,7 +121,9 @@ cycle on the mac lane — a contended `Mutex.with`, an empty
 until the fix. The linux lanes have no such class: their tail
 is the real `futex(2)` pair `FUTEX_WAIT_PRIVATE(128)`/
 `FUTEX_WAKE_PRIVATE(129)` on the same word — matching queues by
-construction (verified by inspection, rt_amd64_os cut 6a).
+construction (rt_amd64_os cut 6a), and now MEASURED clean end
+to end on both ELF roads (the table above: the handoff delivers
+at the µs class).
 
 **The fix is one immediate**: `movz x0, #258` → `#257` in
 `k.futex_wake` (257 = 0x101). It sits in `libs/` — frozen until
