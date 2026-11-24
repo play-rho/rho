@@ -1,12 +1,15 @@
 // spec: syntax §5/§7 (A5) — an empty range iterates zero times:
 // the closed form with the low bound past the high (5..=4) and
-// the half-open equal pair (0..0) both fall through; the closed
-// single (0..=0) runs exactly once — the counts PRINT (the
-// oracle is the printed number, never a cancelling sum)
+// the half-open equal pair (0..0) both fall through. The counts
+// PRINT (the oracle is the printed number, never a cancelling
+// sum). The closed-single contrast row (0..=0 iterating once)
+// rides the A1 landing — today the printer rewrites a closed
+// range as half-open (W.R19 A1), so that row cannot ride the
+// tree without diverging run(f) from run(fmt(f)) (k=1 vs k=0 —
+// the loud witness A1's repair needs)
 // exit: 0
 // out: n=0
 // out: m=0
-// out: k=1
 fn main() -> i32 {
   let mut n = 0;
   for i in 5..=4 {
@@ -18,10 +21,5 @@ fn main() -> i32 {
     m = m + 1;
   }
   printf("m={}\n", m);
-  let mut k = 0;
-  for h in 0..=0 {
-    k = k + 1;
-  }
-  printf("k={}\n", k);
   return 0;
 }

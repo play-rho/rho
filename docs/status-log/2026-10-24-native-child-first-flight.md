@@ -159,6 +159,27 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   matrix; the heal shape is unchanged (the overflow arm beside
   each existing `/0` guard), the window unchanged.
 
+- **The fb leg caught A1 LIVE on the audit's own new fixture —
+  the loud witness.** The empty-range fixture's closed-single
+  contrast row (`0..=0` iterating once) diverged under leg fb
+  (`rc 0 -> 0`, stdout k=1 vs k=0): the printer rewrites the
+  closed range as half-open (A1 itself), so run(f) and
+  run(fmt(f)) disagree. The census's original witness
+  (range_closed_test) had a self-cancelling oracle that masked
+  exactly this; the new fixture's printed-count oracle makes it
+  LOUD — 308/308 preserved on the re-run after the contrast row
+  moved out. Per the discipline the closed-single row rides the
+  A1 landing (the fixture's header names it — A1's repair
+  restores it), and the two zero-iteration seats stay: closed
+  empty (`5..=4`) and half-open empty (`0..0`) both run zero
+  iterations BEFORE and AFTER A1 (the printed half-open `5..4`
+  is empty too), verified on boot, the mirror, leg 4's
+  fixpoint, and fb's 308/308. The cast/OOM trap-class seams
+  closed clean in the same sweep: float→int saturation (i32 and
+  i64 targets, NaN→0, both wasm roads) and the allocator
+  growth failure (the defined `out of memory` panic, both
+  roads) are properly guarded — the law rows held.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID

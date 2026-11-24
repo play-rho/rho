@@ -214,7 +214,11 @@ the landed slices — lives in the phase file; this is the map onto them.
       (`spec/formatting.md` §9).
       **A · defects, no decision needed:** A1 `..=` on a `for` head
       prints `..` in both printers and silently halves the range
-      (`ast.h:258` carries `closed`; neither printer reads it);
+      (`ast.h:258` carries `closed`; neither printer reads it;
+      range_empty_test's header carries the loud witness — its
+      closed-single contrast row is held out of the tree until
+      this lands, the printer rewrite flipping one iteration to
+      zero under the fb leg);
       A2 the self printer drops an impl's `where`; A3 `use a.b.{…}`
       refuses beyond the first segment though `syntax.md` §4.4
       admits any prefix; A4 plain `use a.*` parses and binds nothing
