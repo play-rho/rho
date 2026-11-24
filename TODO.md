@@ -283,6 +283,28 @@ the landed slices — lives in the phase file; this is the map onto them.
       the three shadowing locals or cast `int64_t` explicitly,
       plus the overflow arm beside self's runtime `/0` check)
       and the fixture rows ride the next libs/ window together —
+      no red row rides the release tree;
+      A11 the self compiler's WASM backend has NO runtime
+      division guard at all: `backends/wasm/irgen_base.rho`'s
+      `BinKind.DivS/RemS/DivU/RemU` seats emit the raw wasm
+      opcodes, so a runtime zero divisor escapes as the engine's
+      `integer divide by zero` trap instead of the defined
+      `division by zero` panic (spec §4), and A10's `MIN / -1`
+      arm is missing on the same seat. The comptime fold carries
+      both laws for CONSTANT divisors (`passes_fold.rho:407-417`
+      rewrites a const-zero divisor into
+      `Term.Trap("division by zero")` and refuses to fold
+      `MIN / -1`), which is why the corpus's 082 div fixture
+      passes on the self road — it folds; measured 2026-11-24
+      with a heap-loaded divisor through the staged mirror:
+      boot interpreter panics, boot wasm panics, self NATIVE
+      mac-arm64 panics (the native backend's own guard, with
+      the N1.d1 backtrace), self wasm traps. The heal is one
+      guarded lowering in the wasm backend's four div/rem seats
+      (eqz-check → the defined panic; the `MIN / -1` arm on
+      DivS), modeled on the native backend's own guard; the
+      fixture rows (divmin32/64 and a runtime-divisor /0 twin of
+      082 that does NOT fold) ride the same libs/ window —
       no red row rides the release tree.
       **B · lawed, needs AST or checker work:** B1 the printer emits
       the **authored** form — `if let`, `while let`, `let else`,

@@ -268,6 +268,27 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   red on the tree until the locals rename, and no red leg
   rides the release tree.
 
+- **A11 registered — the self wasm road has NO runtime division
+  guard at all.** The seat-reading for the self-side A10 heal
+  kept failing to find the `/0` check beside the raw
+  `irgen_base.rho` DivS seat, and the probe explained why: the
+  self's `division by zero` panic is COMPTIME ONLY — the fold
+  pass rewrites constant zero divisors into
+  `Term.Trap("division by zero")` (`passes_fold.rho:407-417`),
+  so corpus 082 (constant operands) folds and passes everywhere
+  while a RUNTIME divisor (heap-loaded, unfoldable) reaches the
+  raw `i32.div_s`. Measured through the staged mirror with
+  exactly that shape: boot interpreter panics (defined),
+  boot wasm panics (emit_divmod's /0 arm),
+  **self NATIVE mac-arm64 panics — the native backend's own
+  guard, N1.d1 backtrace and all** — and self wasm escapes into
+  `wasm trap: integer divide by zero`. Registered as A11 with
+  the full matrix: the heal is one guarded lowering across the
+  wasm backend's four div/rem seats (the native backend is the
+  template), A10's `MIN / -1` arm lands in the same function;
+  the fixture rows grow a runtime-divisor twin of 082 that does
+  NOT fold. Same libs/ window, same no-red-row law.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID
