@@ -75,7 +75,7 @@ set that must migrate before C1 may be called landed:
 | maximum closed slice bound (defect A9) | new exit-101/stderr regression required by TODO.md W.R19 A9; not currently present |
 | `make count negative` | `lang/make_negative_test`, `lang/make_negative_var_test` |
 | `index out of range` (pending C1) | current `make` anchors above plus `diag/make_count_type_test` and `diag/make_neg_unfit_test`; new conversion fixtures are registered and these anchors migrate at C1's landing |
-| `division by zero` | `corpus/082_panic_div_test.rho` pins constant `/0`; there is no current signed `%0` or non-foldable runtime matrix. A11 owes signed/unsigned i32/i64 `/0` AND `%0` rows on every backend before this coverage claim is complete; A10 separately owns the signed-MIN value rows |
+| `division by zero` | `corpus/082_panic_div_test.rho` pins constant `/0`; `lang/div_zero_unsigned_test.rho` pins the runtime unsigned seat, `lang/rem_zero_signed_test.rho` the runtime signed `%0` (boot road). A11 still owes signed/unsigned i32/i64 `/0` AND `%0` rows on EVERY backend — the non-foldable self-road matrix rides its guard landing; A10 separately owns the signed-MIN value rows |
 | `remainder by zero` | `lang/rem_zero_test.rho` pins the unsigned seat's runtime `%0` message on the boot road; the cross-road parity rows ride A11's landing with it |
 | `out of memory` | the allocator's own growth-failure stop (no fixture can force the host's memory ceiling deterministically) |
 | `stack overflow` | the interpreter's depth cap; `corpus/083_stack_overflow_test.rho` and the smoke batteries' recursion rows |

@@ -1,0 +1,16 @@
+// spec: docs/panics.md — the UNSIGNED division seat's zero divisor:
+// the ternary's division arm, so /0 on usize says "division by
+// zero" — the same message the signed seat uses; only the unsigned
+// remainder arm differs ("remainder by zero", its own row's
+// fixture).
+// exit: 101
+// err: panic: division by zero
+fn loadz() -> usize {
+  let t = (1usize, 0usize);
+  return t.1;
+}
+fn main() -> i32 {
+  let d = loadz();
+  let _ = 7usize / d;
+  return 0;
+}
