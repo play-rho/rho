@@ -20,6 +20,7 @@
 #  13  self-minted code-only: an uncatalogued Term.Trap minter trips
 #  14  internal-trap retirement: the message became a catalog row
 #  15  self nonliteral slot: an unregistered dynamic minter trips
+#  16  a concatenated slot registers AND surfaces its literal
 #
 # Output: one ok/FAIL line per row, then N/M passed; nonzero exit
 # on any FAIL.
@@ -236,6 +237,14 @@ pc "$T" > /tmp/pcov_t15.log 2>&1; rc=$?
 grep -q '^nonliteral message slot (register it with a reason): 1$' /tmp/pcov_t15.log \
     && grep -q 'native/y.rho:2' /tmp/pcov_t15.log && [ "$rc" -eq 1 ]
 row $? "self nonliteral slot trips and names the site (rc $rc)"
+
+# ---- 16: a concatenated message is dynamic AND its literal counts ----
+mini_tree "$T"
+printf 'pub fn h(s: string) -> i32 {\n  panic("part:" + s);\n  return 0;\n}\n' >> "$T/std/x/lib.rho"
+pc "$T" > /tmp/pcov_t16.log 2>&1; rc=$?
+grep -q '^nonliteral message slot (register it with a reason): 1$' /tmp/pcov_t16.log \
+    && grep -q '  part:' /tmp/pcov_t16.log && [ "$rc" -eq 1 ]
+row $? "concatenated slot registers and surfaces its literal (rc $rc)"
 
 echo "$pass/$tot passed"
 [ "$pass" -eq "$tot" ]

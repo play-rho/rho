@@ -1808,3 +1808,17 @@ read. Witnesses: the seed self canary BYTE-IDENTICAL through the
 carve, the whole-tree self wasm rebuild green, battery_macho
 32/32 (the entry-stub surface), fmt fixpoint + at-fixpoint on
 all seven touched files.
+
+**THE RING-SAFE READ LAW** (2026-11-25, session 191): a tool that
+only READS libs/std/boot rides mid-flight legally — the ring law
+bans edits and rebuilds, never scans. panic_cov's scan set (d) is
+the precedent: the self compiler's own trap minters joined the
+catalog check while the ring flew, with zero vintage movement.
+The corollary the session also proved: a 60-second per-command
+cap does NOT cap a verification CAMPAIGN — the suite splits
+cleanly along its own directory seams (lang 201 + diag 304 +
+std 49 + corpus 46 + modsys 20 + the small dirs + threads, each
+chunk under the cap), and only the sandbox monster legs (2j-2q's
+fixtures under a resident ring) genuinely exceed it — their
+standing green carries on the same vintage, the post-park full
+tier-0 stays the acceptance.

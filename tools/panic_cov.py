@@ -190,14 +190,44 @@ def arg_list(text, open_paren_end):
 
 
 def messages_in(arg):
-    """The messages one argument slot carries: a bare literal is the
-    message; a computed slot (the ternary arms) yields every literal
-    it holds; an empty slot means a dynamically built message."""
+    """(messages, dynamic) for one argument slot: a bare literal is
+    the message; a computed slot (the ternary arms) yields every
+    literal it holds; an empty slot is fully dynamic. A slot
+    concatenated at the top level is dynamic TOO — its literals
+    still surface (their catalog rows must exist) while the site
+    registers nonliteral, so the composition cannot escape the
+    allowlist's reasons."""
+    concatenated = any(True for _ in top_level_ops(arg))
+    if concatenated:
+        return LITERAL_RE.findall(arg), True
     if arg.strip().startswith('"'):
         first = LITERAL_RE.search(arg)
-        return [first.group(1)], True
+        return [first.group(1)], False
     lits = LITERAL_RE.findall(arg)
-    return lits, bool(lits)
+    return lits, not lits
+
+
+def top_level_ops(arg):
+    """The operators outside parentheses and string literals —
+    enough to see a top-level `+` without regexing inside strings."""
+    depth = 0
+    in_str = False
+    prev_backslash = False
+    for ch in arg:
+        if in_str:
+            if ch == '"' and not prev_backslash:
+                in_str = False
+            prev_backslash = ch == "\\" and not prev_backslash
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "+" and depth == 0:
+            yield ch
+        prev_backslash = False
 
 
 def scan_calls(root, pattern, call_re, arg_index, literal_only, c_side):
@@ -217,13 +247,13 @@ def scan_calls(root, pattern, call_re, arg_index, literal_only, c_side):
                 continue
             line = text.count("\n", 0, m.start()) + 1
             arg = args[arg_index] if arg_index < len(args) else ""
-            msgs, has_lits = messages_in(arg)
-            if not has_lits:
+            msgs, dynamic = messages_in(arg)
+            if dynamic:
                 if literal_only and "set_term" not in text[
                         text.rfind("\n", 0, m.start()) + 1:
                         text.find("\n", m.end())]:
                     continue  # an IR reader, never a mint
-                sites.append((rel, line, [], True))
+                sites.append((rel, line, msgs, True))
                 continue
             sites.append((rel, line, msgs, False))
     return sites
@@ -239,7 +269,6 @@ def scan_tree(root):
                 root, pattern, call_re, arg_index, literal_only, c_side):
             if empty:
                 nonliteral.append(f"{rel}:{line}")
-                continue
             sink = self_minted if rel.startswith(SELF_PREFIX) else boot
             for lit in msgs:
                 msg = lit.replace('\\"', '"').replace("\\\\", "\\")
