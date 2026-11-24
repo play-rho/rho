@@ -236,7 +236,20 @@ the landed slices — lives in the phase file; this is the map onto them.
       (measured: `a[0..=4294967295usize]` prints `len=0` and exits
       0 on wasm32). A9 owes a regression that asserts exit 101 and
       stderr on both compilers, including `a[0..=m]` and `a[..=m]`;
-      it must not reuse a self-cancelling return-value oracle.
+      it must not reuse a self-cancelling return-value oracle;
+      A10 the self compiler's wasm road lacks the division
+      overflow guard: `INT32_MIN / -1` emits a raw `i32.div_s`,
+      so the defined `MIN` wrap (spec §4) escapes as the engine's
+      `integer overflow` trap instead (measured through the
+      staged mirror 2026-11-24: boot — interpreter and wasm
+      emission — wraps; the self native mac-arm64 road wraps;
+      the self wasm road traps; the `/0` arm IS guarded on the
+      same seat and `%` needs no guard — `i32.rem_s` cannot
+      trap). Found by the coverage audit's i32 `MIN / -1`
+      fixture row on its first self-road flight; the row and the
+      heal (the overflow arm beside the existing `/0` guard)
+      ride the next libs/ window together — no red row rides
+      the release tree.
       **B · lawed, needs AST or checker work:** B1 the printer emits
       the **authored** form — `if let`, `while let`, `let else`,
       `T?`, `a..=b`, `1..=5` (no `match` rewrite, no `__rng<N>`, no

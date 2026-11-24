@@ -6,6 +6,7 @@
 // out: 90
 // out: 20
 // out: 50
+// out: 150 5
 fn main() -> i32 {
   let xs = [10, 20, 30, 40, 50];
   let a: usize = 1;
@@ -22,5 +23,16 @@ fn main() -> i32 {
   printf("{}\n", u[0]);
   let m = xs[a..3];
   printf("{}\n", m[0] + m[1]);
+  // both bounds omitted: the whole-range copy rides the same
+  // usize lane (the sum pins every element landed, len pins the
+  // window's length)
+  let w = xs[..];
+  let mut ws = 0;
+  let mut wk: usize = 0;
+  while wk < len(w) {
+    ws = ws + w[wk];
+    wk = wk + 1;
+  }
+  printf("{} {}\n", ws, len(w));
   return 0;
 }

@@ -118,6 +118,34 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   instrument and the structural guard re-run green after the
   edit.
 
+- **The coverage audit's edge-seam sweep — five seats probed,
+  three landed, ONE REAL DEFECT (A10) found and registered.**
+  The probes ran every candidate through the interpreter first
+  and the staged mirror second (the two-road law): `a[..]` /
+  `s[..]` (both bounds omitted) is legal and had ZERO coverage —
+  landed in `slice_lanes_test` (slice form, sum+length oracle)
+  and `slicing_test` (string form, bound twice for independence);
+  the empty-range law (`5..=4` and `0..0` iterate zero times,
+  `0..=0` once) had no fixture — landed as `range_empty_test`
+  with printed-count oracles (never a cancelling sum). Two
+  candidates DISSOLVED against existing pins (the 64-bit shift
+  mask is `int_form_edge`'s shl64x64/x65 + sar64x64; the i8/i16
+  `MIN / -1` wraps are its divmin8/divmin16), and comptime-known
+  `/0` proved the same seat `082_panic_div` already pins
+  (exit 101). The FIFTH candidate — the i32 `MIN / -1` wrap, the
+  one width where amd64's `idiv` hardware-traps — is green
+  through boot (interpreter + wasm emission both wrap) and green
+  on the self NATIVE mac-arm64 road, but the self WASM road
+  escapes into a raw `i32.div_s` engine trap (`wasm trap:
+  integer overflow`) — the `/0` arm IS guarded on that seat and
+  `%` cannot trap (`rem_s`), so the gap is exactly the overflow
+  arm. **Registered as W.R19 A10** with the full measured
+  matrix; per the 0edd8ef law the row and the heal ride the
+  next libs/ window together (the edit was checked out of the
+  tree — no red row rides the release tree). Suite re-run whole:
+  **671/671** through boot, out.txt refreshed (the one new
+  fixture line + the count, byte-verified).
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID

@@ -501,6 +501,7 @@ ok   file:tests/lang/q_pair_payload_test.rho
 ok   file:tests/lang/qmark_from_test.rho
 ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/range_closed_test.rho
+ok   file:tests/lang/range_empty_test.rho
 ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/repr_c_test.rho
 ok   file:tests/lang/ret_row_box_test.rho
@@ -668,4 +669,4 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-670/670 passed
+671/671 passed

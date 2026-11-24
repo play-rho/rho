@@ -2,6 +2,7 @@
 // empty ranges at both ends are legal (a fresh zero-len block)
 // exit: 0
 // out: cd abcd ef
+// out: abcdef abcdef
 // out: e1  e2  0 0
 fn main() -> i32 {
   let s = "abcdef";
@@ -9,6 +10,10 @@ fn main() -> i32 {
   let head = s[..4];
   let tail = s[4..];
   printf("{} {} {}\n", mid, head, tail);
+  // both ends omitted: the whole-range copy, bound twice here to
+  // pin that two copies of the one expression stay independent
+  let whole = s[..];
+  printf("{} {}\n", whole, s[..]);
   let e1 = s[0..0];
   let e2 = s[6..6];
   printf("e1 {} e2 {} {} {}\n", e1, e2, len(e1), len(e2));
