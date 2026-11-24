@@ -180,6 +180,18 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   growth failure (the defined `out of memory` panic, both
   roads) are properly guarded — the law rows held.
 
+- **The hold's integrity re-verified over the moved tree** (the
+  session-187 practice): tier-1 spot run — tokparity 328/328,
+  astparity **333/333** (the +1 is range_empty joining the
+  corpus), fuzzleg 506/506, typarity 230/230, all exit 0 under
+  the resident ring flight; the tier-0 fmt legs 308/308
+  preserved (fb) and leg 4's fixpoint green over the edited
+  fixtures. The `?T` prefix claim behind the B2 stamp was also
+  verified on BOTH compilers (params, returns, let annotations
+  through the staged mirror — "some 7" byte-identical), so the
+  stamp's current-tree sentence is exact. The suite's own
+  re-run stayed 671/671 with tests/out.txt byte-identical.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID
