@@ -1,0 +1,15 @@
+// spec: docs/panics.md — the SIGNED division seat's runtime zero
+// divisor: emit_divmod's guard keeps the division message for both
+// signed ops, so /0 on i64 panics by name with a runtime-loaded
+// divisor (the comptime constant case is corpus 082's pin).
+// exit: 101
+// err: panic: division by zero
+fn loadz() -> i64 {
+  let t = (1i64, 0i64);
+  return t.1;
+}
+fn main() -> i32 {
+  let d = loadz();
+  let _ = 7i64 / d;
+  return 0;
+}
