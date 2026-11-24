@@ -59,6 +59,104 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 192 (2026-11-25, from 02:39): W.R20 CUT 3 + THE EXIT-ORACLE CLASS — four commits, all tools/tests-side, the ring law obeyed whole
+
+Arrived to a CLEAN tree (session 191's five commits stood) and the
+ring flight healthy at PID 26139 (the s186 relaunch, 31h+ in, its
+measured park late Nov 25 → Nov 26) — ZERO libs/std edits, no boot
+rebuild, no writes to the ring's own seats; the session's surface is
+tools/, tests/, docs/, and the gate registry only. The selfcli lock
+answered FREE (the s189 held-lock state had stale-healed), which made
+the whole road verifiable mid-flight.
+
+**W.R20 cut 3 — 2d's request-channel fanout (f570eb3).** The 46
+re-host rows rode one rho-self REQUEST per test — each paying the
+~1.6s parse-and-link floor, all serialized on the shared channel's
+lock. The batch form rides `runner.test_paths` IN-PROCESS over chunk
+manifests (tools/selfcli_batch.sh): one interpreter per chunk, at
+most four chunks, the capped monster rows (io_buffered 240, dyn
+death 480) as single-file chunks so the wave's wall is the monster
+itself, a chunk's cap = the sum of its members' per-row caps.
+Measured under the resident ring flight: **6:32.69 → 3:40.28**,
+every row green through the batch; the request channel keeps its one
+honest row (the differential run pair still rides the wrapper, so
+wrapper + lock + selfcli.txt stay under test). The channel-free
+driver (libs/compiler/zz_gate_rehost.rho) is written and removed
+around the leg, gitignored beside zz_gate_fmt.rho, invisible to a
+running self-compile (the entry's use-graph, not the directory). The
+machinery carries its own 12-row battery riding the leg (the fb
+law). **Leg 4's ~1000-file fmt walk lanes four ways** (same lists,
+same verdicts) — and the landing's own first flight caught the day's
+sharpest class: the leg answered GREEN IN 0s because the awk splitter
+wrote `lane.a1` while the walker read `lane.a.1`. The fix carries THE
+FALSE-GREEN CATCH (the s162 exit-0-tail-mask law, leg 4's own
+shape): the walk is counted and demanded back whole, proven by two
+injected reds (a broken fmt path names the files; the naming drift
+names every never-flew lane). Leg 4's boot-side batch verb stays
+owed (post-park, with the rename).
+
+**The coverage audit (c8a709b, 89c3ac2).** Two new edge fixtures,
+both roads green, both on the differential floor (48 rows now):
+std.json's edge seats (the whitespace class, the exponent forms and
+their refusals, the mantissa-shape refusals — `+1.0`, `.5`, `1.`,
+`--1`, the trailing-document law, the duplicate-key law — last wins
+IN PLACE, the encoder's `\uXXXX` control escape round-trip; the
+leading-zero leniency `01` → 1.0 pinned as current truth) and
+std.utf8's edge seats (the well-formedness family byte by byte —
+the empty string VALID, the lone continuation, the overlong pair,
+the surrogate triple, the past-ceiling quad, the truncated tail —
+step's continuation/past-end refusals, the per-byte replacement
+walk, the scalar-width boundaries at 127/128, 2047/2048, 65535/
+65536, 1114111, and the whole parse_i64/parse_u64 boundary family:
+the MIN literal decodes, one-past refuses, plus signs and leading
+zeros decode, junk refuses). The full suite flew 680/680 green
+afterward; the b0 benches sit at their recorded budgets (nbody
+29.3ms/45, json 58.7ms/90).
+
+**The exit-oracle class becomes a checked fact (0ade79b).** The
+audit asked the A1 question tree-wide: which fixtures assert ONLY
+through the exit code? The runner's verdict law makes exit 0 the
+default demand, so a cancelling-return fixture (`return a + b -
+expected`) asserts silently — blind to balanced wrong answers, mute
+on failure. The scan found eleven; one (range_closed) is A1's own
+contracted repair and rides its exemption; **ten repaired**: seven
+lang fixtures now PRINT their counts (alias 7/4/6, closure_short
+2/23/7/5, forpat 380, if_tail_discard counted=2, iflet 5/4/7/3/2,
+init_short 18, supertrait eq=true), and three that already printed
+gained the pins their output never had (pin_confirm "7 9",
+trait_lane "6", vec_default "len=0" — whose stale 2026-10-27 STATUS
+block claimed boot still refused the row; boot's §25 want lane fires
+today and the block now says so). The lint
+(tools/exit_oracle_lint.py + 10-row battery) joined the gate as
+tier-0 leg `eo`, judged-pin vocabulary = out/err/expect/exit/test/
+concurrent, exempt self-healing on pin gain; the lint answers 649
+judged + 1 exempt.
+
+**THE UNFLOWED-LEG CATCH (the day's sharpest find).** Registering eo
+exposed that leg pc — W.R21's own tier-0 leg, "wired" 2026-11-25 —
+had NEVER FLOWN: `RHO_GATE_ONLY=pc` printed no leg row and the
+cut-2 aggregate still answered "1/47 green", because the counter
+counts from the REGISTRY and nothing compared it to actual
+flights. The flight sequence names pc and eo now, and the gate's
+end demands every unskipped leg appear in the executed ledger
+(sequential bodies record; group legs record on the parent's green
+wait — verified 4/47 through the sandbox group, park-safe). The
+catch proven on an unwired copy: `GATE FAIL: leg(s) pc counted
+green but never flew`. The false-green class answered three times
+in one session — the leg-4 lane drift, the gate's own registry
+count, and A1's cancelling oracles — all three now structurally
+red.
+
+Time accounting: the session opened 02:39 with the ring mid-flight;
+all four commits landed by 03:08, every command alarm-capped, the
+heavy flights in background under their own caps. The park window
+(artifact-first check, then the release, then the libs/ rows — A2
+first, A10/A11's fixture rows, the rename, the tier-0 measurement)
+is the next session's opening move unless the ring parks inside
+this one.
+
+---
+
 ### Session 191 (2026-11-25, from 23:48): W.R21 — THE PANIC CATALOG BECOMES A CHECKED FACT (one commit: the tool, the battery, the leg, the catalogs, the anchors)
 
 Arrived to a CLEAN tree (session 190 committed its nineteen whole)
