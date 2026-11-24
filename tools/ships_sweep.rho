@@ -10,14 +10,12 @@
 // THE ONE LAW unchanged: between run families, never mid-flight.
 use std.fs;
 use std.io;
-
 fn has_prefix(s: string, p: string) -> bool {
   if len(s) < len(p) {
     return false;
   }
   return s[0..len(p)] == p;
 }
-
 pub fn sweep_dir(path: string) -> i32 {
   match fs.read_dir(path) {
     Result.Ok(names) => {
@@ -39,7 +37,6 @@ pub fn sweep_dir(path: string) -> i32 {
     },
   }
 }
-
 fn main() -> i32 {
   let n = sweep_dir("build");
   printf("ships_sweep (rho): removed {} dead ship files\n", n);
