@@ -349,6 +349,38 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   an early exit fires the contingency's matching branch
   instead of a silent surprise).
 
+- **The panic catalog's audit closes whole.** The last
+  unprobed row — stack overflow — is specified with its own
+  convention (`docs/panics.md`: external wasm engines surface
+  the event as the native call-stack-exhausted trap; the
+  differential harness compares the event CLASS for this one
+  panic, not the exit code), and both wasm roads were probed
+  to exactly that class — `wasm trap: call stack exhausted`,
+  never a raw `unreachable` (the safe subset's own law) —
+  while the interpreter's depth cap answers the defined panic.
+  With that, every row of the panic catalog has been verified
+  against all four roads this session or its gap registered:
+  index/slice out of bounds (panics, both wasm roads, runtime
+  divisor loaded from the heap), division by zero (A10/A11 —
+  the two registered gaps, seats and heals named), out of
+  memory (the defined panic, both roads), make count negative
+  (the anchors exist, C1 pending), unwrap/separator rows
+  (anchored), stack overflow (the convention, verified). The
+  catalog is honest end to end.
+
+The session's tally at the close of this entry: 18 commits —
+the A9 docs pass (verified before landing), W.R20 cut 2, the
+B2 spec-honesty stamps, three audit seats + the A1 loud
+witness, A10 found/root-caused/registered with its class
+instrument, A11 registered, the floor's 62nd row, the tier-1
+(39/45) and tier-2 (ns + 2mx) exercises green, the
+projection corrected by measurement, and the evidence set
+re-verified green throughout. The mid-flight queue is empty:
+every remaining registered item waits on the park (measured
+Nov 26 ~00:45 CST) or its libs/ window, the artifact watch is
+armed, and the live log sits at ~930 lines — the ~1,000 cut
+(session-189 boundary) is the successor's first housekeeping.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID
