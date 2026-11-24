@@ -204,6 +204,8 @@ types       := type (',' type)* ','?
   the printer emits the authored one). The operator is **postfix**
   and binds tightest: `[]T?` is a slice of optional elements,
   `([]T)?` is an optional slice, `T??` is `Option[Option[T]]`.
+  Repeated suffixes are legal and each wraps the preceding type:
+  `T???` is `((T?)?)?`, hence `Option[Option[Option[T]]]`.
 - **Keyword type forms are not applications.** `weak[T]` and
   `ptr[T]` are builtin constructors introduced by reserved words:
   `weak` is the non-owning, count-aware view (`type-system.md`
@@ -749,11 +751,12 @@ struct_item  := '..' expr | ident [':' expr]
   zeroed (legal only for zero-safe element types) or filled with
   `fill` (any element type, shared — one retain per slot); `make`
   is syntax, not a function — the word is reserved (§2.1), none
-  may be named `make` (`spec.md` §1.3). The count accepts any
-  integer and undergoes the checked `usize` conversion in
-  `type-system.md` §20. A negative or target-unrepresentable count
-  is the defined `index out of range` panic at runtime; zero is a
-  legal count.
+  may be named `make` (`spec.md` §1.3). **W.R19 C1 (implementation
+  pending)** extends the count to any integer and applies the checked
+  `usize` conversion in `type-system.md` §20. A negative or
+  target-unrepresentable count then panics `index out of range` at
+  runtime; until C1, a negative count keeps `make count negative`.
+  Zero is legal in both states.
 - enum variant constructors: by path (`Shape.Circle(r)`,
   `Shape.Rect(w: 7, h: 3)` — tuple or named form) or bare by the
   consumer type (`Ok(1)`, `Some(v)`, `None`; `type-system.md`
@@ -768,10 +771,11 @@ struct_item  := '..' expr | ident [':' expr]
   integer literal arity, filling every position with `v`. The
   semicolon shape cannot be a slice literal, so the repeat form
   needs no consumer to disambiguate. `[v; 0]` never parses as an
-  array (arity ≥ 1). Indexing `a[k]` on an array takes an integer
-  LITERAL `k` in 0.2.x — out of bounds is a compile error naming
-  the bound; a computed index refuses by name, pointing at
-  `.as_slice()` (`type-system.md` §23)
+  array (arity ≥ 1). An integer-literal array index takes the
+  comptime fast path, with out-of-bounds reported as a compile
+  error. A computed index is also legal: it uses the bounded
+  frame-view lowering and obeys the receiver/index purity rules in
+  `type-system.md` §23; `.as_slice()` is not required for indexing
 - `weak.from(p)` — the weak view of a reference (`type-system.md` §9)
 - **Arm statements (0.2.x additive, W.R7)**: an arm body may be
   `return`, `defer`, `break`, or `continue` — written WITHOUT the
@@ -1005,14 +1009,18 @@ Registered with the 0.4.0 window (2026-11-10); the states:
 - **owned (D2, landed)** — `#[repr(C)]` and
   `#[repr(transparent)]` (§31's execution; the attribute set is
   closed at these two)
-- **registered (W.R19 B2)** — postfix `T?`, including repeated
-  application and parenthesized composite types; `ptr` joins the
-  reserved-word list as a keyword type form
-- **registered (W.R19 B3)** — apostrophe labels, value-carrying
-  `break`, and `loop` as an expression
-- **registered (W.R19 B4)** — record update `S { ..old, x: 1 }`
-- **registered (W.R19 B5)** — `derive Default` and `derive Clone`
-  join the closed derive set
+- **registered** — postfix `T?`, including repeated application and
+  parenthesized composite types; `ptr` joins the reserved-word list
+  as a keyword type form (lawed 2026-11-23; implementation pending,
+  row W.R19 B2)
+- **registered** — apostrophe labels, value-carrying `break`, and
+  `loop` as an expression (lawed 2026-11-23; implementation pending,
+  row W.R19 B3)
+- **registered** — record update `S { ..old, x: 1 }` (lawed
+  2026-11-23; implementation pending, row W.R19 B4)
+- **registered** — `derive Default` and `derive Clone` join the
+  closed derive set (lawed 2026-11-23; implementation pending, row
+  W.R19 B5)
 
 ### 9.2 Reserved for 0.5 (additive; the shape is fixed now)
 

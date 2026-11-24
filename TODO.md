@@ -229,7 +229,14 @@ the landed slices — lives in the phase file; this is the map onto them.
       work in a plain project directory;
       A8 duplicate imports that bind the same name to the same target
       are a collision, and the 42 tracked files carrying one migrate
-      in the same landing (`module-system.md` §2).
+      in the same landing (`module-system.md` §2);
+      A9 a closed slice bound is desugared to `hi + 1usize` and
+      wraps at the target's maximum `usize`, returning an empty
+      slice instead of the §20-required `slice out of bounds`
+      (measured: `a[0..=4294967295usize]` prints `len=0` and exits
+      0 on wasm32). A9 owes a regression that asserts exit 101 and
+      stderr on both compilers, including `a[0..=m]` and `a[..=m]`;
+      it must not reuse a self-cancelling return-value oracle.
       **B · lawed, needs AST or checker work:** B1 the printer emits
       the **authored** form — `if let`, `while let`, `let else`,
       `T?`, `a..=b`, `1..=5` (no `match` rewrite, no `__rng<N>`, no
@@ -246,8 +253,12 @@ the landed slices — lives in the phase file; this is the map onto them.
       a checked conversion (negative or above the target's maximum
       `usize` → `index out of range`), with the panic catalog and
       old `usize`-only/negative-count fixtures migrated in the same
-      landing; C2 `--set mod.sub.NAME=value` for any module's
-      top-level const, compile-time only, unknown path exits 2.
+      landing. Until then both panic catalogs retain the current
+      `make count negative` row and mark `index out of range` as
+      pending; C1 also reruns A9's maximum-closed-bound regression
+      after the conversion seam changes; C2
+      `--set mod.sub.NAME=value` for any module's top-level const,
+      compile-time only, unknown path exits 2.
       **D · measurement owed:** D1 a behavior-preservation gate leg
       (`run(f)` vs `run(fmt(f))`, stdout+exit); D2 a real printer
       comparison over tier A (none exists today; `formatting.md` §1
@@ -280,7 +291,7 @@ the landed slices — lives in the phase file; this is the map onto them.
       std-driven input the syntax backlog grows from (the 3,767
       `x = x + …` accumulations and the span-returning `std.text`
       API are the next two).
-      Order: A2, A1, D1 (defects + the leg that keeps them dead) →
+      Order: A2, A1, A9, D1 (defects + the leg that keeps them dead) →
       B1/B2 (the printer's surface-form policy) → A3/A4/A5/A8
       (imports, one sweep) → C1 (the cast cliff) → B3/B4/B5/B6/B7 →
       C2 → D2.
@@ -297,18 +308,23 @@ the landed slices — lives in the phase file; this is the map onto them.
       Five changes: (a) build that module once and reuse it; (b) one
       driver process per leg instead of one per file; (c) legs run
       concurrently under their own caps; (d) `RHO_GATE_TIER` ∈ {0,1,2}
-      with **tier 0 the default** and under ten minutes — tier 0 = build,
-      `--selftest`, `rho test tests`, 2b, 2e, 4, 2j, 2k, 2h, two benches;
+      with **tier 0 the default** and under ten minutes — tier 0 is the
+      everyday set in `tools/gate.sh`: build, `--selftest`, `rho test
+      tests`, the white-box blocks, formatting and behavior checks, the
+      native build/validate halves, CLI/LSP/editor/static guards, and
+      two benches. Exact leg IDs and tiers are read through
+      `RHO_GATE_LIST=1 ./tools/gate.sh`, never mirrored here;
       tier 1 adds wasm-validate and the wasmtime corpus + host native
       smokes; tier 2 adds the docker cross-matrix, the dylib/sanitizer
       legs and the ring; (e) the source-hash check cache reuses
       unchanged work. A skipped leg prints `SKIP (tier N)` and the
       reason. The bench budgets and the row set live in
       [`docs/roadmap/phase-perf.md`](docs/roadmap/phase-perf.md) §2/§5.
-      **Legs by target**: [`docs/targets.md`](docs/targets.md) is the one
-      record of which target runs what in which tier — one row per
-      target, three tables. The row owns the execution mechanisms and
-      the rename; `docs/targets.md` owns the individual tier cells.
+      **Legs by target**: [`docs/targets.md`](docs/targets.md) owns each
+      target's required build/validate/execute cells; `tools/gate.sh`
+      owns the executable leg IDs and tier registry. This row owns the
+      execution mechanisms and the rename, not a second copy of either
+      registry.
       **The rename**: `native-*` → the canonical target identifiers
       in `spec/spec.md` §7's closed table, with **no aliases** and no
       inferred `<os>/<arch>` template; a **28-file** sweep of `tools/`
@@ -339,8 +355,17 @@ the landed slices — lives in the phase file; this is the map onto them.
       the row: the first free-machine tier-0 wall measurement
       (post-park full gate — the ten-minute budget is the row's
       acceptance), I6's remaining halves (leg 4's boot-side batch
-      verb, 2d's request-channel fanout), and THE RENAME (needs
-      the CLI refusal text in both compilers — post-park).*
+      verb, 2d's request-channel fanout), an aggregate count of legs
+      skipped by tier in the final report (the RUN/SKIP registry is
+      the current audit), and THE RENAME (needs the CLI refusal text
+      in both compilers — post-park).*
+      **The one wall-clock contract**: acceptance uses one COMPLETE
+      tier-0 run including leg 1's rebuild and leg 2b, with the host
+      and concurrent workload recorded. The 97s sandbox-only number
+      and the 176s run under a resident ring flight without leg 1 or
+      2b are diagnostics, not that baseline; adding a separate ~90s
+      rebuild estimate does not turn them into a measured full run.
+      The first complete free-machine measurement remains owed.
 
 Sequencing of the new register (the user directive: windows last,
 the rest soon): the 0.3.0 tag closes → **N1.d1** (smallest,

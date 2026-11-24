@@ -111,11 +111,13 @@ type must be initialized. `make([]T, n)` requires a zero-safe `T`;
 `make([]T, n, fill)` accepts any `T` and fills every slot with
 `fill` — **shared, not cloned**: each slot receives a reference to
 the same object (one retain per slot); clone explicitly when
-distinct objects are wanted. **`make`'s count accepts any integer**
-and is converted to `usize` under `type-system.md` §20. A negative
-or target-unrepresentable count is the defined `index out of range`
-panic at runtime, including when the value is comptime-known; zero
-is legal. The empty slice is reachable two ways (the
+distinct objects are wanted. **W.R19 C1 (implementation pending)**
+extends `make`'s count to any integer and converts it to `usize`
+under `type-system.md` §20. A negative or target-unrepresentable
+count then panics `index out of range` at runtime, including when
+the value is comptime-known; until C1, a negative count keeps the
+current `make count negative` behavior in §3. Zero is legal in both
+states. The empty slice is reachable two ways (the
 `[]` literal and `make([]T, 0)`), and the two ways own different
 memory — **the `[]` literal is the null pair**: `(0, 0)` on two
 const lanes, no counted block, the null base owned by every
@@ -298,8 +300,10 @@ channel.
 
 | panic                 | when                                        |
 | --------------------- | ------------------------------------------- |
-| `index out of bounds` | `s[i]` with `i >= len(s)`                   |
-| `index out of range` | an integer at a `type-system.md` §20 conversion seat is negative or cannot be represented by the target's `usize`; this remains a runtime panic when the value is comptime-known |
+| `index out of bounds` | `s[i]` with `i >= len(s)` — slices, strings, and arrays |
+| `slice out of bounds` | invalid `s[a..b]` or `s[a..=b]` bounds, including a closed upper bound at the target's maximum `usize` whose exclusive successor cannot be represented (`type-system.md` §20; defect A9 tracks the current desugar bug) |
+| `make count negative` | **Current behavior until W.R19 C1 lands**: `make([]T, n)` with `n < 0`, including a comptime-known negative |
+| `index out of range` | **Pending W.R19 C1, not current behavior**: an integer at a `type-system.md` §20 conversion seat is negative or cannot be represented by the target's `usize`; C1 retires `make count negative` in the same landing |
 | `division by zero`    | `/0`, `%0` on integers                      |
 | `out of memory`       | allocator growth failure                    |
 | `stack overflow`      | unbounded user recursion                   |
@@ -392,7 +396,7 @@ weak back-edge pattern never meets these panics.
   path**: `--set name=value` names the entry file's const, and
   `--set mod.sub.NAME=value` names any module's top-level const by
   its module path (lawed 2026-11-23; implementation pending, row
-  W.R19). The path must resolve to a declared `const` at compile
+  W.R19 C2). The path must resolve to a declared `const` at compile
   time — an unknown path, a non-`const` target (`static`, a local),
   a malformed value, a type mismatch, or an out-of-range value
   exits **2** with a diagnostic naming the path. Only text-form
@@ -732,7 +736,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | ---- | ---------- |
 | S2.2 int literals, defaults | lang/literals |
 | S2.2 int literal WIDTH SUFFIX (11c): the type is pinned, fit is in the suffix's type, unsigned negation refuses, a suffixed literal resolves an overload uniquely, the suffix is printed | lang/{literals,int_suffix}, diag/{int_suffix_unknown_suffix,int_suffix_unsigned_neg} |
-| T20/§20 `make`'s count: any integer, minimum 0 after checked conversion, negative or target-unrepresentable values panic `index out of range` at runtime | lang/make_count + the W.R19 conversion fixtures |
+| T20/§20 **pending C1** `make`'s count: any integer, minimum 0 after checked conversion, negative or target-unrepresentable values panic `index out of range` at runtime | current anchors: `lang/make_negative_test`, `lang/make_negative_var_test`, `diag/make_count_type_test`, `diag/make_neg_unfit_test`; new C1 conversion fixtures are registered at landing and migrate these anchors in the same commit |
 | S2.3 float literal fit (refusals) | diag |
 | S2.5 verbatim triple-quoted; exact escape set | multiline, lang/escapes |
 | S4.1 bounds grammar; variadic placement | lang/generics, diag |

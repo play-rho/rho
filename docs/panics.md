@@ -17,8 +17,10 @@ Every panic prints exactly `panic: <message>` on stderr and exits
 
 | panic | when |
 | --------------------- | ------------------------------------------- |
-| `index out of bounds` | `s[i]` with `i >= len(s)` — slices, strings, arrays; the same law for `s[a..b]` slices (`slice out of bounds`) |
-| `index out of range` | an integer at a [`spec/type-system.md`](../spec/type-system.md) §20 conversion seat is negative or cannot be represented by the target's `usize`; comptime-known values panic here too |
+| `index out of bounds` | `s[i]` with `i >= len(s)` — slices, strings, and arrays |
+| `slice out of bounds` | invalid `s[a..b]` or `s[a..=b]` bounds, including a closed upper bound at the target's maximum `usize` whose exclusive successor cannot be represented ([`spec/type-system.md`](../spec/type-system.md) §20; defect A9 tracks the current desugar bug) |
+| `make count negative` | **Current behavior until W.R19 C1 lands**: `make([]T, n)` with `n < 0`, including a comptime-known negative |
+| `index out of range` | **Pending W.R19 C1, not current behavior**: an integer at a [`spec/type-system.md`](../spec/type-system.md) §20 conversion seat is negative or cannot be represented by the target's `usize`; C1 retires `make count negative` in the same landing |
 | `division by zero` | `/0`, `%0` on integers |
 | `out of memory` | allocator growth failure |
 | `stack overflow` | unbounded user recursion |
@@ -54,18 +56,22 @@ symbol-space register).
 ## Where every row is pinned
 
 The binding index from rule to suite is
-[`spec/spec.md`](../spec/spec.md) §11's conformance map — a rule
-whose test does not exist is a rule not implemented. Highlights
-of the panic rows' anchors:
+[`spec/spec.md`](../spec/spec.md) §11's conformance map. Current
+rows below name existing anchors; the pending row names the fixture
+set that must migrate before C1 may be called landed:
 
 | row | pinned by |
 | --- | --- |
 | index/slice out of bounds | `lang/array_*`, `strops/slicing`, the truncation fuzz leg (truncated sources stay defined) |
-| index out of range | `lang/make_count` and the index/slice lane rows, with expectations migrated under W.R19 C1 |
+| maximum closed slice bound (defect A9) | new exit-101/stderr regression required by TODO.md W.R19 A9; not currently present |
+| make count negative | `lang/make_negative_test`, `lang/make_negative_var_test` |
+| index out of range (pending C1) | current `make` anchors above plus `diag/make_count_type_test` and `diag/make_neg_unfit_test`; new conversion fixtures are registered and these anchors migrate at C1's landing |
 | division by zero | `lang` operator rows; the differential corpus compares the panic class across all four roads |
 | unwrap on empty | `lang/panic_test` (the one-line law), the Option/Result method rows (`lang/prelude_methods`) |
 | the std.text separator law | `std/text_panic_test` |
 | stack overflow | the interpreter's depth cap; the smoke batteries' recursion rows |
 
-A panic row without its anchor is a defect in this page — the
-catalog and the map move in the same commit or neither moves.
+A current panic row without its anchor is a defect in this page —
+the catalog and the map move in the same commit or neither moves. A
+pending row must gain its anchors before its implementation is
+recorded as landed.

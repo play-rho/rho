@@ -93,8 +93,10 @@ The gate's own runtime is part of the line:
    *Landed 2026-11-24 (cut 1): the leg registry, per-leg tiers,
    honest SKIP reasons (the tier, or not-selected under
    RHO_GATE_ONLY), RHO_GATE_LIST as the plan mirror, and the ring
-   guard on leg 1. The tier-0 wall on a free machine owes its first
-   post-park measurement — the budget is the row's acceptance.*
+   guard on leg 1. The tier-0 wall owes one COMPLETE free-machine
+   run including leg 1's rebuild and leg 2b, with host and concurrent
+   workload recorded; partial or ring-concurrent timings are not the
+   acceptance baseline (TODO.md W.R20).*
 4. **Leg concurrency** — independent legs run concurrently under their
    own caps; the report keeps one line per leg.
    *Landed 2026-11-24 (cut 1): the nine sandbox legs in waves of

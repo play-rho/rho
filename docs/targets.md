@@ -1,13 +1,16 @@
 # Targets — identifiers, roads, and gate tiers
 
 **Status**: registered 2026-11-24. This document owns the target
-namespace and the **gate tier each target's legs run in**. It is a
-platform document, not a phase: new targets add rows here, and a
-target's row is the single source of truth for what the everyday gate
-builds, validates, and executes for it.
+namespace and each target's required **build / validate / execute**
+coverage. It is a platform document, not a phase: new targets add rows
+here.
 
 The naming law itself is `spec/spec.md` §7; this file is the operational
-view of it.
+view of it. `tools/gate.sh` separately owns the executable leg IDs,
+descriptions, and tier registrations. The two sources have distinct
+jobs: these tables state the required target coverage, while
+`RHO_GATE_LIST=1 ./tools/gate.sh` prints the leg registry that
+implements it. Leg IDs are deliberately not mirrored below.
 
 ## 1. Identifiers
 
@@ -51,21 +54,27 @@ kind at this tier.
 
 ## 3. Tier 0 — the default gate
 
-| target | build | validate | execute | legs |
-| --- | --- | --- | --- | --- |
-| `wasm32/wasi` | ✓ | ✓ in-process module seats | ✓ (interp) | 2b, 2e, 4, 6 (subset), 2j, 2k |
-| `darwin/arm64` | ✓ | ✓ Mach-O seats | — | the Mach-O build/validation leg |
-| `linux/arm64` | ✓ | ✓ ELF seats | — | the cross-toolchain build leg |
-| `linux/amd64` | ✓ | ✓ ELF seats | — | the cross-toolchain build leg |
-| `wasm32/wasi-threads` | ✓ | ✓ in-process module seats | ✓ (interp) | the threads-profile legs |
-| `darwin/arm64-dylib` | — | — | — | — |
-| `windows/arm64` | — | — | — | — |
+| target | build | validate | execute |
+| --- | --- | --- | --- |
+| `wasm32/wasi` | ✓ | ✓ in-process module seats | ✓ (interp) |
+| `darwin/arm64` | ✓ | ✓ Mach-O seats | — |
+| `linux/arm64` | ✓ | ✓ ELF seats | — |
+| `linux/amd64` | ✓ | ✓ ELF seats | — |
+| `wasm32/wasi-threads` | ✓ | ✓ in-process module seats | ✓ (interp) |
+| `darwin/arm64-dylib` | — | — | — |
+| `windows/arm64` | — | — | — |
+
+The empty `darwin/arm64` execute cell is a deliberate W.R20 coverage
+trade-off: tier 0 checks the native artifact but does not detect
+execution-only native defects. Those run in tier 1. The cell should
+move back to tier 0 when the batched native driver fits the everyday
+time budget; §8 requires the measurement for that move.
 
 ## 4. Tier 1 — pre-commit / pre-push
 
 | target | build | validate | execute | harness |
 | --- | --- | --- | --- | --- |
-| `darwin/arm64` | ✓ | ✓ Mach-O seats | ✓ | host; 2m(mac) and the native smokes |
+| `darwin/arm64` | ✓ | ✓ Mach-O seats | ✓ | host; the native execution oracles |
 | `wasm32/wasi` | ✓ | ✓ wasm-validate | ✓ corpus | wasmtime, stdout+exit vs goldens |
 | `wasm32/wasi-threads` | ✓ | ✓ wasm-validate with threads | ✓ | wasmtime |
 
@@ -80,12 +89,14 @@ kind at this tier.
 | `wasm32/wasi` | ✓ | ✓ | ✓ full corpus + size ceiling | wasmtime |
 | `windows/arm64` | — | — | — | W.0.5 |
 
-## 6. Reserved
+## 6. Unregistered candidates
 
-| target | blocker |
+`windows/arm64` is registered as reserved in §1, so it has no
+duplicate row here. Candidates not yet registered are:
+
+| candidate | blocker |
 | --- | --- |
-| `windows/arm64` | W.0.5's portability line (PE writer, the Win32 ABI seats) |
-| `linux/riscv64`, `darwin/amd64`, `wasm64/*` | not registered; each needs a row here before any leg names it |
+| `linux/riscv64`, `darwin/amd64`, `wasm64/*` | each needs an identifier row here and in `spec/spec.md` §7 before any leg names it |
 
 ## 7. Adding a target
 
@@ -107,7 +118,15 @@ execute cells only as the corresponding items land:
 
 ## 8. Moving a row between tiers
 
-A tier assignment is an edit to this document, one cell at a time, and
-the commit that moves it carries the measured wall seconds that justify
-the move. Target-specific leg assignments live only here; Phase PERF
-owns benchmark tiers and budgets, which are not per-target leg rows.
+A target-coverage assignment is an edit to this document, one cell at a
+time, and the commit that moves it carries the measured wall seconds
+that justify the move. Exact leg IDs and their tier registrations live
+only in `tools/gate.sh`; a change there is reviewed through
+`RHO_GATE_LIST=1 ./tools/gate.sh`, not copied into this document.
+Phase PERF owns benchmark tiers and budgets, which are not per-target
+coverage rows.
+
+A green run means every leg selected for that tier passed; it is not
+proof that every registered leg ran. Use `RHO_GATE_LIST=1` to audit the
+RUN/SKIP set and cumulative higher-tier runs to exercise the skips.
+W.R20 also owes an aggregate skipped-leg count in the final report.

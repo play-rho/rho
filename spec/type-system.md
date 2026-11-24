@@ -866,8 +866,8 @@ on a target-width `usize`, but the following positions accept **any
 integer type** and perform one checked conversion at the seat
 (lawed 2026-11-23; implementation pending, row W.R19 C1):
 
-- the operand of built-in indexing `s[i]` (a fixed array still
-  requires a literal index under §23);
+- the operand of built-in indexing `s[i]` (fixed arrays additionally
+  follow §23's computed-index purity and frame-view rules);
 - each supplied bound of built-in slicing `s[a..b]` or `s[a..=b]`;
 - the count of `make([]T, n)` and `make([]T, n, fill)`;
 - the count of `Vec.with_capacity`.
@@ -888,7 +888,11 @@ are `slice out of bounds`, and an allocation whose valid count
 cannot be satisfied is `out of memory`. A closed slice bound is
 compared inclusively; an implementation that forms an exclusive
 successor must check it, and overflow is `slice out of bounds`,
-never a wrapped empty range. `make([]T, 0)` is legal.
+never a wrapped empty range. On wasm32,
+`a[0..=4294967295usize]` is therefore a defined
+`slice out of bounds` panic, not an empty slice (implementation
+defect A9 tracks the current nonconforming desugar).
+`make([]T, 0)` is legal.
 
 Float, `bool`, `string`, and every other non-integer type refuse
 at compile time. No other position converts implicitly:
@@ -1192,7 +1196,8 @@ container death, process wind-down). Ten laws:
    (enums are inline values with no death check; builtins and
    slices carry no user hook — a slice's cells die through
    their own types' hooks). **The target may be generic**
-   (`impl[T] Drop for Box[T]`): the impl's own bounds govern
+   (lawed 2026-11-23; implementation pending, row W.R19 B6;
+   `impl[T] Drop for Box[T]`): the impl's own bounds govern
    whether an instantiation satisfies it, and the hook runs per
    instantiation exactly as a concrete target's does.
 7. **The shape is sealed**: a member named `drop` with the
