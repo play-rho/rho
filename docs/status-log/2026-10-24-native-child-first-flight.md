@@ -177,6 +177,27 @@ pinned — the audit's systemic finds were the exit-oracle class
 fmt manifests; the walk-count catch's first live save was the
 examples glob's own red).
 
+**FOR THE PARK'S RELEASE VERIFICATION** (the superdiff runbook's
+note, registered here so the count is expected, not a surprise):
+the session's two new fixtures (tests/std/json_edges_test.rho,
+tests/std/utf8_edges_test.rho) ride superdiff.sh's whole-surface
+scan — every tests/**/_test.rho through both compilers — and both
+are green on both roads already (boot `rho test` + `rho-self test`
+under the widened fuel), so the stock expectation re-registers
+650 → **652 pass / 5 registered-red / 19 harness skips** at the
+verification. The ten repaired exit-oracle fixtures keep their
+verdicts whole (the lint's own law: their goldens pass
+byte-identical), and superdiff reads run output, never source
+bytes — the label sweep's neutrality is the tool's own shape. A
+second find registered for the post-0.4 windows: std.utf8's
+parse_i64/parse_u64 have ZERO production callers (the only
+callers are this session's edge fixture) — the real number
+parsing routes through std/text's parse_signed_core/parse_unsigned_core
+family, a second implementation of the same law with its own
+accept set; the consolidation (utf8's pair re-homed on text's
+core, or retired) is a named-window decision, not a drive-by —
+the 0.4.0 breaking window is closed.
+
 Time accounting: the session opened 02:39 with the ring mid-flight;
 the first four commits landed by 03:08, the docs/tools tail by
 03:21, every command alarm-capped, the heavy flights in background
