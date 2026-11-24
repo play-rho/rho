@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a) — a `let` whose initializer
+// spec: type-system §1 (W.0.2.4a) — a `let` whose initializer
 // is a BARE integer literal starts OPEN: the block's agreeing
 // width demands freeze the binding (no demand keeps the i32
 // default). The cursor idiom `let mut i = 0; while i < len(v)`

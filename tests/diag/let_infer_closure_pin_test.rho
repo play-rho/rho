@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a, 11a-r2) — a closure's body
+// spec: type-system §1 (W.0.2.4a, 11a-r2) — a closure's body
 // reads the outer binding at one width (the capture copies it):
 // the mention pins the open binding at the default width and a
 // later demand refuses — the walker's closure gap (a body under

@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (CUT 11c) — a suffixed literal must FIT
+// spec: type-system §1 (CUT 11c) — a suffixed literal must FIT
 // its suffix (the suffix is its own consumer; the same text as an
 // annotated let)
 // expect: integer literal 300 does not fit 'u8'

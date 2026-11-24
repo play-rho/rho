@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a, 11a-r2's tail-expr reach) —
+// spec: type-system §1 (W.0.2.4a, 11a-r2's tail-expr reach) —
 // the tail's mention scan is ORDER-INSENSITIVE (conservative,
 // the enclosing statement's own law): a mention of the open
 // binding anywhere in the tail expression outside the demand's

@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a, 11a-r2) — the match's earlier
+// spec: type-system §1 (W.0.2.4a, 11a-r2) — the match's earlier
 // arms are checked before a later arm's demand: a mention in arm
 // one blocks arm two's freeze (the prior-mention scan covers the
 // containing statement's pre-parts — the scrutinee and every

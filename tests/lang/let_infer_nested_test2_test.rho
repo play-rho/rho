@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a, 11a-r2's nested-demand
+// spec: type-system §1 (W.0.2.4a, 11a-r2's nested-demand
 // reach, the tail seats) — a demand in a block EXPRESSION'S TAIL
 // freezes an outer open let through the tail's own frame, the
 // slice-for's desugared chain (the index path: let s = seq;

@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a, 11a-r2) — the if's THEN arm
+// spec: type-system §1 (W.0.2.4a, 11a-r2) — the if's THEN arm
 // is checked before its ELSE arm: a mention in the then arm
 // blocks the else arm's demand (the prior-mention scan covers
 // the containing statement's pre-parts — everything checked

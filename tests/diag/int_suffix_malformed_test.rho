@@ -1,4 +1,4 @@
-// spec: type-system §2.2 / syntax §2.2 (CUT 11c law 8) — a run
+// spec: type-system §1 / syntax §2.2 (CUT 11c law 8) — a run
 // after the digits that is not one of the nine width names refuses
 // BY NAME (the token sequence was impossible before this cut)
 // expect: unknown integer suffix 'i33'

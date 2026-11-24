@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a, 11a-r2) — through the
+// spec: type-system §1 (W.0.2.4a, 11a-r2) — through the
 // nested frames a PRIOR mention still blocks the freeze: the
 // mention site already typed the binding at the default width,
 // and the binding must never emit at two widths. Here the

@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a) — an open bare-literal let
+// spec: type-system §1 (W.0.2.4a) — an open bare-literal let
 // freezes at its FIRST demand; a LATER site demanding a different
 // width meets the frozen binding and refuses with the ordinary
 // same-type text (the second site names both widths)

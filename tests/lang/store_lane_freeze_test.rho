@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a) — the STORE lane's own
+// spec: type-system §1 (W.0.2.4a) — the STORE lane's own
 // freeze seat: an open bare-literal binding on the RIGHT of an
 // element store freezes to the slot's element width exactly as
 // the assignment lane's lhs does (boot's oin_bin_freeze seat,

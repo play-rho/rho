@@ -10,6 +10,14 @@ ADDITIVE on the 0.2.x line (plan §0.2): programs refused today
 start compiling; nothing that compiles changes meaning; what fmt
 already preserves stays byte-identical.
 
+> THE SPEC AMENDMENT'S LANDED HOME (session 192's note): the row
+> below names "spec §2.2's one-paragraph amendment" — the law
+> landed folded into §1's own text ("Literals adapt to their
+> consumer", the open-binding freeze paragraphs) instead of a new
+> §2.2, and the 23 fixtures that cited `type-system §2.2` for it
+> re-pointed to `type-system §1` on 2026-11-25 (the spec_cov
+> residual's dangling set retired whole).
+
 - [x] **W.0.2.4a CONTEXTUAL INTEGER INFERENCE for bare-literal
       lets — the cursor idiom closes.** `let mut i = 0; while
       i < v.len()` refuses today with "operator '<' needs both

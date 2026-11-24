@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a) — the assignment lane's
+// spec: type-system §1 (W.0.2.4a) — the assignment lane's
 // mismatch refusal is NAMED by the target binding (the
 // pre-parity divergence — boot's "assignment types differ" vs
 // the self's named form — kept the blocked pins riding the

@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a) — the containing statement's
+// spec: type-system §1 (W.0.2.4a) — the containing statement's
 // mention scan is ORDER-INSENSITIVE (conservative, the law both
 // compilers have always shipped): a mention of the open binding
 // anywhere in the demand's own statement outside the nested

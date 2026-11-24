@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (the W.0.2.4a seats) — a defer body
+// spec: type-system §1 (the W.0.2.4a seats) — a defer body
 // checks AT the defer statement (both compilers, the twin law):
 // an unknown name inside refuses at CHECK, not deferred to the
 // lowering's re-walk (the deferred RUNTIME timing is the

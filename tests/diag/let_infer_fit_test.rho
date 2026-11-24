@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a) — the freeze is subject to
+// spec: type-system §1 (W.0.2.4a) — the freeze is subject to
 // §2.2's fit rule in the frozen type: 300 cannot be u8 (the same
 // text as an annotated let, never a silent wrap)
 // expect: integer literal 300 does not fit 'u8'

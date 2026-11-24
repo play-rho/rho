@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (CUT 11c) — an integer literal may carry
+// spec: type-system §1 (CUT 11c) — an integer literal may carry
 // an explicit width suffix (0usize, 0xFFu64, 0b101u8; the nine
 // widths). The suffix TYPES the literal: no i32 default, no
 // want-adaptation, the value must fit — so `let mut i = 0usize`

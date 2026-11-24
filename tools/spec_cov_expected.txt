@@ -1,4 +1,6 @@
-# spec_cov_expected.txt — the registered residual of the (spec
+# spec_cov_expected.txt — the registered residual of the (the
+# dangling class retired WHOLE 2026-11-25 — every citation lands on
+# a heading now; the uncovered set and the docsdangling history stay) (spec
 # §1.1 and spec §1.6 left the uncovered set at the 2026-11-25
 # label repairs, session 192)
 # label-vs-heading matrix (tools/spec_cov.py --expect). One
@@ -70,7 +72,6 @@ uncovered: type-system §32.5  # gap (the T1 revision — no label found)
 uncovered: type-system §32.6  # gap (the roads — no label found)
 
 # --- dangling citations (section does not exist) ----------------------
-dangling: type-system §2.2    # THE INFERENCE LADDER — 22 fixtures cite a heading that never landed
 
 # --- dangling docs citations (live set: docs/ minus status-log/) ------
 # The live docs' own file-prefixed spec references that do not

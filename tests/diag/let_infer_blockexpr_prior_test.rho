@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a, 11a-r2) — a block
+// spec: type-system §1 (W.0.2.4a, 11a-r2) — a block
 // EXPRESSION's statements are mentions like any other: a
 // statement tail under a value-position block was invisible to
 // the prior-mention scan (the walker's gap), and the mention

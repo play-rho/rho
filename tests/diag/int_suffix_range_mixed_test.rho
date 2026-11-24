@@ -1,4 +1,4 @@
-// spec: type-system §2.2+§20 (CUT 11c) — the suffix is explicit:
+// spec: type-system §1+§20 (CUT 11c) — the suffix is explicit:
 // no adaptation applies to it. A suffixed range bound against a
 // bare-literal bound of a different width refuses by the range's
 // one-type law (write the suffix on both bounds)

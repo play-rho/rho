@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a, 11a-r2) — the capture
+// spec: type-system §1 (W.0.2.4a, 11a-r2) — the capture
 // boundary: a demand INSIDE a closure body never freezes an
 // outer open binding (the capture copies the value at one
 // width — the binding is pinned at the default the moment the

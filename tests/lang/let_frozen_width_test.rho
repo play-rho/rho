@@ -1,4 +1,4 @@
-// spec: type-system §2.2 — THE FROZEN-LITERAL WIDTH BRIDGE: an
+// spec: type-system §1 — THE FROZEN-LITERAL WIDTH BRIDGE: an
 // open bare-literal let frozen to a WIDE integer at a demand site
 // emits its initializer at the SLOT's own width. The defect this
 // pins was invisible to every green lane — the lenient

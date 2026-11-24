@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a, 11a-r2's nested-demand
+// spec: type-system §1 (W.0.2.4a, 11a-r2's nested-demand
 // reach) — an open bare-literal let freezes at its first demand
 // wherever that demand stands: inside a loop body whose
 // condition never mentions the binding, inside an if arm, inside

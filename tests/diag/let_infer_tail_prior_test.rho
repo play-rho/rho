@@ -1,4 +1,4 @@
-// spec: type-system §2.2 (W.0.2.4a, 11a-r2's tail-expr reach) —
+// spec: type-system §1 (W.0.2.4a, 11a-r2's tail-expr reach) —
 // a demand inside a block nested in a block EXPRESSION'S TAIL
 // meets the tail's own mentions: the first argument named the
 // accumulator before the child block (args type left to right),
