@@ -1,0 +1,150 @@
+// std.utf8 — the edge seats the main row leaves open: the
+// well-formedness refusals byte by byte (the empty string, a lone
+// continuation, the overlong pair, the surrogate triple, the past-
+// ceiling quad, the truncated tail), step at a continuation byte,
+// the per-byte replacement walk in chars, the scalar-width
+// boundaries in cp_to_str, and the whole parse_i64/parse_u64
+// boundary family (the MIN literal, the one-past-MAX refusals,
+// the plus signs, the leading zeros, the junk refusals).
+// Every row pins CURRENT behavior (2026-11-25, session 192).
+// exit: 0
+// out: v1=true v2=false v3=false v4=false v5=false v6=true v7=false
+// out: sc1=None sc2=None
+// out: ch=65533 97
+// out: cnt=4
+// out: w1=1 w2=2 w3=2 w4=3 w5=3 w6=4 w7=4
+// out: bad=65533 65533
+// out: i1=9223372036854775807 i2=-9223372036854775808
+// out: i3=false i4=false
+// out: i5a=12 i5b=7
+// out: i6=false i7=false i8=false i9=false i10=false
+// out: u1=18446744073709551615
+// out: u2=false
+// out: u3a=1 u7=7
+// out: u4=false u5=false u6=false
+use std.utf8;
+use std.collections.ByteBuf;
+fn bs(a: i32, b: i32, c: i32, d: i32, n: i32) -> string {
+  let mut bb = ByteBuf.new();
+  if n > 0 {
+    bb.push(a as u8);
+  }
+  if n > 1 {
+    bb.push(b as u8);
+  }
+  if n > 2 {
+    bb.push(c as u8);
+  }
+  if n > 3 {
+    bb.push(d as u8);
+  }
+  return bb.to_string();
+}
+fn fits(s: string) -> bool {
+  match utf8.parse_i64(s) {
+    Result.Ok(_) => {
+      return true;
+    },
+    Result.Err(_) => {
+      return false;
+    },
+  }
+}
+fn ufits(s: string) -> bool {
+  match utf8.parse_u64(s) {
+    Result.Ok(_) => {
+      return true;
+    },
+    Result.Err(_) => {
+      return false;
+    },
+  }
+}
+fn main() -> i32 {
+  // the well-formedness family, byte by byte
+  let v1 = utf8.valid("");
+  let v2 = utf8.valid(bs(128, 0, 0, 0, 1));
+  let v3 = utf8.valid(bs(192, 128, 0, 0, 2));
+  let v4 = utf8.valid(bs(237, 160, 128, 0, 3));
+  let v5 = utf8.valid(bs(244, 144, 128, 128, 4));
+  let v6 = utf8.valid(bs(244, 143, 191, 191, 4));
+  let v7 = utf8.valid(bs(230, 150, 0, 0, 2));
+  printf("v1={} v2={} v3={} v4={} v5={} v6={} v7={}\n", v1, v2, v3, v4, v5, v6, v7);
+  // step refuses a continuation byte and a past-end seat
+  match utf8.step(bs(128, 0, 0, 0, 1), 0) {
+    Option.None => printf("sc1=None "),
+    Option.Some(_) => printf("sc1=Some "),
+  }
+  let s1 = bs(230, 150, 0, 0, 3);
+  match utf8.step(s1, 3) {
+    Option.None => printf("sc2=None\n"),
+    Option.Some(_) => printf("sc2=Some\n"),
+  }
+  // chars: the malformed walk answers one U+FFFD per bad byte,
+  // the good byte decodes whole
+  let mut bb2 = ByteBuf.new();
+  bb2.push(128);
+  let mixed = bb2.to_string() + "a";
+  let mut cs = utf8.chars(mixed);
+  printf("ch={} {}\n", cs.get(0).get(), cs.get(1).get());
+  // cp_count is the byte-width walk over a valid string: a, 异,
+  // the emoji, b
+  printf("cnt={}\n", utf8.cp_count("a异😀b"));
+  // cp_to_str's width boundaries
+  printf("w1={} w2={} w3={} w4={} w5={} w6={} w7={}\n", len(utf8.cp_to_str(127)), len(utf8.cp_to_str(128)), len(utf8.cp_to_str(2047)), len(utf8.cp_to_str(2048)), len(utf8.cp_to_str(65535)), len(utf8.cp_to_str(65536)), len(utf8.cp_to_str(1114111)));
+  // the past-ceiling and surrogate scalars render as U+FFFD
+  let r1 = utf8.cp_to_str(1114112);
+  let r2 = utf8.cp_to_str(55296);
+  let mut cs2 = utf8.chars(r1 + r2);
+  printf("bad={} {}\n", cs2.get(0).get(), cs2.get(1).get());
+  // parse_i64: the boundary literals and the one-past refusals
+  match utf8.parse_i64("9223372036854775807") {
+    Result.Ok(v) => printf("i1={} ", v),
+    Result.Err(_) => printf("i1=ERR "),
+  }
+  match utf8.parse_i64("-9223372036854775808") {
+    Result.Ok(v) => printf("i2={}\n", v),
+    Result.Err(_) => printf("i2=ERR\n"),
+  }
+  let i3 = fits("9223372036854775808");
+  let i4 = fits("-9223372036854775809");
+  printf("i3={} i4={}\n", i3, i4);
+  // the shape family: the plus sign and the leading zeros decode;
+  // empty, sign-only, whitespace, trailing junk and underscores
+  // all refuse
+  match utf8.parse_i64("+12") {
+    Result.Ok(v) => printf("i5a={} ", v),
+    Result.Err(_) => printf("i5a=ERR "),
+  }
+  match utf8.parse_i64("007") {
+    Result.Ok(v) => printf("i5b={}\n", v),
+    Result.Err(_) => printf("i5b=ERR\n"),
+  }
+  let i6 = fits("");
+  let i7 = fits("-");
+  let w8 = fits(" 1");
+  let i9 = fits("12a");
+  let i10 = fits("1_000");
+  printf("i6={} i7={} i8={} i9={} i10={}\n", i6, i7, w8, i9, i10);
+  // parse_u64: the max, the one-past refusal, the minus refusal,
+  // and the shape family
+  match utf8.parse_u64("18446744073709551615") {
+    Result.Ok(v) => printf("u1={}\n", v),
+    Result.Err(_) => printf("u1=ERR\n"),
+  }
+  let u2 = ufits("18446744073709551616");
+  printf("u2={}\n", u2);
+  match utf8.parse_u64("+1") {
+    Result.Ok(v) => printf("u3a={} ", v),
+    Result.Err(_) => printf("u3a=ERR "),
+  }
+  match utf8.parse_u64("007") {
+    Result.Ok(v) => printf("u7={}\n", v),
+    Result.Err(_) => printf("u7=ERR\n"),
+  }
+  let u4 = ufits("-1");
+  let u5 = ufits("");
+  let u6 = ufits("+");
+  printf("u4={} u5={} u6={}\n", u4, u5, u6);
+  return 0;
+}

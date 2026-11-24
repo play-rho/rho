@@ -124,3 +124,8 @@ tests/lang/range_empty_test.rho
 # place), and the encoder's control-character escape round-trip —
 # both roads agree on every cell
 tests/std/json_edges_test.rho
+# the std.utf8 edge seats (session 192): the well-formedness
+# refusals byte by byte, the replacement walk in chars, the scalar
+# width boundaries, and the whole parse_i64/parse_u64 boundary
+# family — both roads agree on every cell
+tests/std/utf8_edges_test.rho
