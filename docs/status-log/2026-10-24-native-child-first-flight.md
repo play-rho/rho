@@ -147,9 +147,40 @@ in one session — the leg-4 lane drift, the gate's own registry
 count, and A1's cancelling oracles — all three now structurally
 red.
 
+**THE SPEC_COV RESIDUAL RETIRES (97f3c1e, 1a8e3fc).** The audit's
+next question: s188's registered label residual — 18 dangling
+citations + the uncovered set. The sweep healed the whole dangling
+class: the nine cited §30.x/§31.x paragraphs gained their
+subheadings (pure structure over the existing prose; the uncited
+31.3 stayed a paragraph so the uncovered residual does not grow),
+eleven file-confusion labels re-pointed by content (the loop-exit
+pair to type-system §17 — the expected file's own "→ §12"
+annotation proved a registration guess and now says what the
+fixtures' prose means), and — the find — the ladder's 23 fixtures
+citing `type-system §2.2` were stale by ONE landing: W.0.2.4a's
+law lives folded into §1's freeze paragraphs, so the whole class
+re-pointed to §1 and the dangling set retired EMPTY. The drift
+battery re-specimen'd twice as the real tokens healed (spec §20 →
+§2.2 → the synthetic minus-side row; the mechanism unchanged).
+The mid-hold landing's honesty, recorded where s188 registered the
+pass: every touched byte is a comment or a spec heading, the
+runner's goldens pass byte-identical on all 34 touched fixtures,
+680/680 after — no superdiff verdict can move; no red row rides
+the release tree. The uncovered residual (32 rows) and the
+docsdangling history (12 rows, era numbering in point-in-time
+docs) stay registered with their channels.
+
+The coverage audit then walked the manifest families (params,
+robust, threads): all mature, their rows judged and their shapes
+pinned — the audit's systemic finds were the exit-oracle class
+(linted) and the unwalked trees (tools/ and examples/, now in the
+fmt manifests; the walk-count catch's first live save was the
+examples glob's own red).
+
 Time accounting: the session opened 02:39 with the ring mid-flight;
-all four commits landed by 03:08, every command alarm-capped, the
-heavy flights in background under their own caps. The park window
+the first four commits landed by 03:08, the docs/tools tail by
+03:21, every command alarm-capped, the heavy flights in background
+under their own caps. The park window
 (artifact-first check, then the release, then the libs/ rows — A2
 first, A10/A11's fixture rows, the rename, the tier-0 measurement)
 is the next session's opening move unless the ring parks inside
