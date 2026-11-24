@@ -323,6 +323,21 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   sandbox group, the parities, the fuzz leg, fb 308/308, and
   the budget benches.
 
+- **The tier-2 exercise minus the parked-child family: GREEN** —
+  `ns` (the ELF demo smoke) exit 0 whole through its writer,
+  seat, and D2-LNX families (docker-backed, both ELF roads,
+  under the ring's load), and `2mx` (the dylib + dlnx smokes)
+  exit 0 in 245s — the mac dylib road's dlopen row AND the
+  Rust-binding twin's `#[link] extern "C"` include! row among
+  them. With tier 1's 39/45 earlier, every registered leg this
+  tree can run without a parked child has now flown green
+  TODAY; what remains for the release cut's own full-gate run
+  is exactly the parked-child family (15/15b/16) — the ring
+  parks it. The W.R19 order line now carries A10/A11 with
+  their window's riders (d971907); the fuel ledger's second
+  reading holds the projection (55.2% remaining at 24.2h,
+  average 364M/s, park ≈ Nov 26 ~00:45 CST).
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID
