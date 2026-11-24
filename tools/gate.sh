@@ -10,7 +10,8 @@
 #     LSP seats, the editor plugins, the static map guards, the
 #     native build/validate halves of the sandbox legs, and the two
 #     budget benches. Must stay under ten minutes.
-#     fmt behavior preservation rides tier 0 (measured 12s).
+#     fmt behavior + surface preservation rides tier 0 (instrument
+#     battery plus the measured suite).
 #   1 — pre-commit: adds wasm-validate over every emitted binary,
 #     the wasmtime corpus, the sandbox legs' exec oracles, the self
 #     re-host/canary/symbol legs, the parities, the fuzz leg, the
@@ -55,7 +56,7 @@
 #         12 truncation fuzz; 14 the docs structural guard
 #         15/15b/16 the ring family over the parked child
 #         17 the lldb debug seat; ns the host native smoke;
-#         fb fmt behavior preservation (W.R19 D1); b0 the two
+#         fb fmt behavior + surface preservation (W.R19 D1); b0 the two
 #         budget benches (phase-perf §2)
 set -u
 
@@ -161,7 +162,7 @@ leg_desc() {
     16) echo "the incremental pair (inc-pair over the parked child)" ;;
     17) echo "the lldb debug seat (N1.d2: breakpoints by name and by line)" ;;
     ns) echo "the ELF demo smoke (the writer's fixture family, both ISAs)" ;;
-    fb) echo "fmt behavior preservation: run(f) vs run(fmt(f)) (W.R19 D1)" ;;
+    fb) echo "fmt behavior + surface preservation: instrument battery + run/fmt comparison (W.R19 D1)" ;;
     b0) echo "the budget benches (n-body + json, phase-perf §2)" ;;
     *) return 1 ;;
     esac
@@ -1470,8 +1471,16 @@ leg_ns() {
 # range_closed fixture's exit-masked oracle in the same commit it
 # fixes the printer, and this leg keeps it dead after
 leg_fb() {
-    cap 420 ./tools/fmt_behavior.sh \
-        || fail "fmt changed a fixture's behavior (W.R19 D1: run(f) vs run(fmt(f)) diverged — see the DIVERGE lines)"
+    # The instrument must prove its own positive and negative rows
+    # before its verdict can guard the tree.
+    cap 180 ./tools/fmt_behavior_test.sh \
+        || fail "fmt behavior instrument self-test (W.R19 D1)"
+    # STRICT (W.R19 D1): a divergence or a lost `// fmt-preserves:`
+    # marker fails the leg. The census (no STRICT) is the measuring
+    # form, never the gate's. The full gate always owns its file set;
+    # FMT_BEHAVIOR_FILES is a direct-tool targeted override only.
+    cap 420 sh -c 'unset FMT_BEHAVIOR_FILES; FMT_BEHAVIOR_STRICT=1 exec ./tools/fmt_behavior.sh' \
+        || fail "fmt changed a fixture's behavior or surface (W.R19 D1: see the DIVERGE / PRESERVE lines)"
 }
 
 # ---- b0: the budget benches (phase-perf §2) -------------------------------------------

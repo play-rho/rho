@@ -213,24 +213,57 @@ the landed slices — lives in the phase file; this is the map onto them.
       `fmt`, in **both** printers — the two-consumer law
       (`spec/formatting.md` §9).
       **A · defects, no decision needed:** A1 `..=` on a `for` head
-      prints `..` in both printers and silently halves the range
-      (`ast.h:258` carries `closed`; neither printer reads it;
-      range_empty_test's header carries the loud witness — its
-      closed-single contrast row is held out of the tree until
-      this lands, the printer rewrite flipping one iteration to
-      zero under the fb leg);
+      prints `..` in both printers and silently drops the final
+      iteration (`boot/include/ast.h:258` and
+      `libs/compiler/parse/pexpr_model.rho:161` carry `closed`;
+      `boot/src/fmt.c:1051-1053` and
+      `libs/compiler/fmt/lib.rho:1120-1124` print unconditional
+      `..`). **A1 lands as one red-pinned slice:**
+      (a) both printers preserve and re-parse the exact for-head
+      form, with direct output goldens in `boot/src/fmttest.c` and
+      `libs/compiler/battery_selfrun_floor.rho` — fb alone is boot-
+      only and cannot accept the self half;
+      (b) `range_closed_test.rho` loses its cancelling return
+      oracle: print and golden `s=10`, `len(t)=3`, `len(u)=3` and
+      `hit=0`, then return 0 explicitly (`// exit: 0` plus the
+      `// out:` rows), so fb sees the rewrite while the ordinary
+      suite independently pins the intended values;
+      (c) `range_empty_test.rho` adds the held-out
+      `for k in 0..=0` row with `// out: k=1`, and its header stops
+      saying that the row rides a future landing;
+      (d) using D1's hardened marker contract below, the two runnable
+      fixtures carry top-level, site-specific markers
+      `// fmt-preserves: for i in 0..=4`,
+      `// fmt-preserves: for i in 5..=4`, and
+      `// fmt-preserves: for k in 0..=0`. A bare
+      `// fmt-preserves: ..=` is FORBIDDEN here: ordinary comments
+      already contain that text and would satisfy the literal
+      search after every executable closed form was lost;
+      (e) red-before evidence applies the repaired fixtures and
+      goldens without the printer fixes: each printer's direct
+      golden fails, the restored closed-single behavior diverges,
+      and every site marker is independently lost. Green-after
+      evidence runs targeted STRICT over the two runnable range
+      fixtures, the equivalent behavior comparison on SELF-formatted
+      copies, both printer batteries, and `RHO_GATE_ONLY=fb`;
       A2 the self printer drops an impl's `where`; A3 `use a.b.{…}`
       refuses beyond the first segment though `syntax.md` §4.4
       admits any prefix; A4 plain `use a.*` parses and binds nothing
       silently; A5 `use m as x` does not bind the alias;
       A6 a native build **writes its artifact without the execute
       bit** (mode 0644 — `tools/native_smoke.sh:105` chmods it by
-      hand; `build` should set the mode and, on darwin, sign);
+      hand; `build` should set the mode and, on darwin, sign). Its
+      landing removes that manual chmod and adds a regression that
+      executes a freshly built artifact directly, plus darwin
+      signature verification;
       A7 a native build **depends on the working directory**: it
       writes `build/selfcli.txt` relative to CWD and refuses anywhere
       without a `build/` (measured: `cannot write
       '/private/tmp/one/build/selfcli.txt'`) — a native build must
-      work in a plain project directory;
+      work in a plain project directory. Its regression starts in a
+      fresh empty directory outside the checkout, builds with an
+      explicit output path and NO pre-created `build/`, then executes
+      the artifact;
       A8 duplicate imports that bind the same name to the same target
       are a collision, and the 42 tracked files carrying one migrate
       in the same landing (`module-system.md` §2);
@@ -241,78 +274,97 @@ the landed slices — lives in the phase file; this is the map onto them.
       0 on wasm32). A9 owes a regression that asserts exit 101 and
       stderr on both compilers, including `a[0..=m]` and `a[..=m]`;
       it must not reuse a self-cancelling return-value oracle;
-      A10 the wasm division lowering lacks the overflow guard on
-      the signed minimum divided by -1: `MIN / -1` emits a raw
-      `i32.div_s` / `i64.div_s`, so the defined `MIN` wrap
-      (spec §4) escapes as the engine's `integer overflow` trap
-      instead. The measured matrix (staged mirror + direct
-      builds, 2026-11-24): **i32** — boot interpreter wraps,
-      boot wasm wraps (guarded), self native mac-arm64 wraps,
-      self wasm TRAPS; **i64** — boot interpreter wraps, self
-      native mac-arm64 wraps, boot wasm TRAPS, self wasm TRAPS —
-      so the i64 guard is missing in BOTH compilers' wasm
-      emission and the i32 guard only in self's. The `/0` arm IS
-      guarded on every road (the defined panic) and `%` needs no
-      guard (`rem_s` cannot trap). **Boot's root cause is found
-      to the line**: `emit_divmod` names its parameter
-      `bool i64`, which SHADOWS `rho.h`'s `typedef int64_t i64`,
-      so both `-1` consts (`boot/src/emit.c:450,455`) silently
-      parse as `(i64_var - 1)` — arithmetic, not a cast. The i32
-      lane survives by coincidence (`(0 - 1)` is all-ones and
-      the writer's `(i32)` truncation lands `-1`); the i64 lane's
-      const becomes 0, so the guard re-checks `rhs == 0` and its
-      wrap arm multiplies by 0. Disassembly-verified
-      (`csel x28, xzr, x8, eq`; the fresh compile is
-      byte-identical); `-Wall -Wextra` stay clean on it (shadow
-      needs `-Wshadow`). The other two shadowing locals
-      (`bin_wop`, `emit_divmod_uns`) never cast `(i64)` —
-      unaffected; the tree-wide sweep found no other shadowed
-      typedef cast, and the class now has its instrument:
-      `tools/c_shadow_lint.py` (+ `c_shadow_lint_test.sh`, 4/4)
-      walks every boot function body for typedef-shadowed
-      locals/params and flags the `(name)` uses where the cast
-      silently became an expression — the sweep's verdict is
-      that A10 is the class's ONLY live instance, and the gate
-      leg rides the heal commit (the lint is red on the tree
-      until the locals rename, and no red leg rides the release
-      tree). Self's runtime `/0` seat carries no overflow
-      arm yet (the fold pass already refuses to fold `MIN / -1`
-      — `passes_fold.rho:117-120` — deferring to that missing
-      arm). Found by the coverage audit's `MIN / -1` fixture
-      rows on their first cross-road flight; the heals (rename
-      the three shadowing locals or cast `int64_t` explicitly,
-      plus the overflow arm beside self's runtime `/0` check)
-      and the fixture rows ride the next libs/ window together —
-      no red row rides the release tree;
+      A10 the signed MIN edges lack their required lowering guards:
+      `MIN / -1` can emit a raw `i32.div_s` / `i64.div_s`, so the
+      defined `MIN` wrap (spec §4) escapes as the engine's `integer
+      overflow` trap. The measured WASM/native matrix (staged mirror
+      + direct builds, 2026-11-24): **i32** — boot interpreter wraps,
+      boot wasm wraps (guarded), self native mac-arm64 wraps, self
+      wasm TRAPS; **i64** — boot interpreter wraps, self native
+      mac-arm64 wraps, boot wasm TRAPS, self wasm TRAPS — so the i64
+      guard is missing in BOTH compilers' wasm emission and the i32
+      guard only in self's. The zero-divisor law is a SEPARATE cell:
+      `/0` and `%0` panic, and A11 owns self wasm's runtime zero
+      guards. `MIN % -1 = 0` needs no WASM overflow arm, but it still
+      needs the zero-divisor guard; moreover AMD64's shared `idiv`
+      can trap on the quotient overflow even when the consumer wants
+      only the remainder. **Boot's root cause is found to the line**:
+      `emit_divmod` names its parameter `bool i64`, which SHADOWS
+      `rho.h`'s `typedef int64_t i64`, so both `-1` consts
+      (`boot/src/emit.c:450,455`) silently parse as `(i64_var - 1)` —
+      arithmetic, not a cast. The i32 lane survives by coincidence
+      (`(0 - 1)` is all-ones and the writer's `(i32)` truncation lands
+      `-1`); the i64 lane's const becomes 0, so the guard re-checks
+      `rhs == 0` and its wrap arm multiplies by 0. Disassembly-verified
+      (`csel x28, xzr, x8, eq`; the fresh compile is byte-identical);
+      `-Wall -Wextra` stay clean on it (shadow needs `-Wshadow`). The
+      other two shadowing locals (`bin_wop`, `emit_divmod_uns`) never
+      cast `(i64)` — unaffected; the tree-wide sweep found no other
+      shadowed typedef cast, and the class now has its instrument:
+      `tools/c_shadow_lint.py` (+ `c_shadow_lint_test.sh`, 4/4) walks
+      every boot function body for typedef-shadowed locals/params and
+      flags the `(name)` uses where the cast silently became an
+      expression. The sweep's verdict is that A10 is the class's ONLY
+      live instance, and the gate leg rides the heal commit (the lint
+      is red until the locals rename; no red leg rides the release
+      tree). **Self native AMD64 is explicitly IN SCOPE**: the
+      measured matrix above does not cover it, and
+      `libs/compiler/backends/native/iselh_f32.rho`'s
+      `emit_amd64_divrem` has only the zero check before its shared
+      signed `idiv`. A10 therefore owes the AMD64 DivS AND RemS
+      measurement before the fix, then the overflow arm at that
+      helper; mac-arm64's wrapping ISA is not acceptance evidence for
+      this seat. Self's fold pass already defers both signed MIN
+      edges to runtime (`passes_fold.rho:107-134`). The heals (rename the three
+      shadowing locals or cast `int64_t` explicitly, plus the AMD64
+      overflow arm) and NON-FOLDING `divmin32/64` + `modmin32/64`
+      fixture rows ride the next libs/ window together. Acceptance
+      executes those rows on every backend, including self native
+      AMD64 — no red row rides the release tree;
       A11 the self compiler's WASM backend has NO runtime
-      division guard at all: `backends/wasm/irgen_base.rho`'s
+      division/remainder guard at all: `backends/wasm/irgen_base.rho`'s
       `BinKind.DivS/RemS/DivU/RemU` seats emit the raw wasm
       opcodes, so a runtime zero divisor escapes as the engine's
       `integer divide by zero` trap instead of the defined
       `division by zero` panic (spec §4), and A10's `MIN / -1`
-      arm is missing on the same seat. The comptime fold carries
-      both laws for CONSTANT divisors (`passes_fold.rho:407-417`
-      rewrites a const-zero divisor into
-      `Term.Trap("division by zero")` and refuses to fold
-      `MIN / -1`), which is why the corpus's 082 div fixture
-      passes on the self road — it folds; measured 2026-11-24
-      with a heap-loaded divisor through the staged mirror:
-      boot interpreter panics, boot wasm panics, self NATIVE
-      mac-arm64 panics (the native backend's own guard, with
-      the N1.d1 backtrace), self wasm traps. The heal is one
+      arm is missing on DivS. The comptime fold carries the zero law
+      for CONSTANT divisors (`passes_fold.rho:407-417` rewrites a
+      const-zero divisor into `Term.Trap("division by zero")`) and
+      defers both signed MIN edges (`passes_fold.rho:107-134`), which
+      is why corpus 082's constant `/0` passes on the self road — it
+      folds. Measured 2026-11-24 with a heap-loaded divisor through
+      the staged mirror: boot interpreter panics, boot wasm panics,
+      self NATIVE mac-arm64 panics (the native backend's own guard,
+      with the N1.d1 backtrace), self wasm traps. The heal is one
       guarded lowering in the wasm backend's four div/rem seats
-      (eqz-check → the defined panic; the `MIN / -1` arm on
-      DivS), modeled on the native backend's own guard; the
-      fixture rows (divmin32/64 and a runtime-divisor /0 twin of
-      082 that does NOT fold) ride the same libs/ window —
-      no red row rides the release tree.
-      **B · lawed, needs AST or checker work:** B1 the printer emits
-      the **authored** form — `if let`, `while let`, `let else`,
-      `T?`, `a..=b`, `1..=5` (no `match` rewrite, no `__rng<N>`, no
-      `+ 1usize`); B2 postfix `T?` replaces prefix `?T`, including
-      parenthesized composite types, and `ptr` becomes reserved;
-      B3 the label sigil `'outer:` with `break [label] [expr]` and
-      `loop` as an expression; B4 record update `S { ..old, x: 1 }`;
+      (eqz-check → the defined panic; the `MIN / -1` arm on DivS),
+      modeled on the native backend's own guard. Its fixture matrix
+      is NON-FOLDING and covers runtime `/0` AND `%0` for signed and
+      unsigned i32/i64, so all four seats and both widths fail before
+      the heal and pass after it; A10 owns the separate divmin/modmin
+      rows. Existing 082 remains the constant-`/0` anchor, not proof
+      of runtime or `%0` coverage. The fixtures ride the same libs/
+      window — no red row rides the release tree.
+      **B · lawed, needs AST or checker work:** B1 completes the
+      printer's **authored-form** policy — `if let`, `while let`,
+      `let else`, `T?`, closed slices and closed match ranges (no
+      `match` rewrite, no `__rng<N>`, no `+ 1usize`). A1 owns the
+      early for-head closed-bit fix; B1 keeps that row green and adds
+      direct BOTH-printer goldens + behavior pins for every form in
+      `spec/formatting.md` §8. B2 postfix `T?` replaces prefix `?T`,
+      including parenthesized composite types, and `ptr` becomes
+      reserved. B1/B2 land ATOMICALLY so every emitted `T?` re-parses.
+      The same landing migrates live prefix-type uses and `ptr`
+      identifiers, refreshes printer goldens/diagnostics, retains
+      explicit old-prefix and reserved-identifier refusal rows, and
+      adds repeated-suffix + parenthesized-composite regressions on
+      both compilers/printers. B3 the label sigil `'outer:` with
+      `break [label] [expr]` and `loop` as an expression; the same
+      landing migrates live unsigiled labels and labelled
+      break/continue, refreshes golden/diagnostic text while keeping
+      explicit old-form ambiguity/refusal rows, and adds value/unit
+      loop-expression regressions on both compilers;
+      B4 record update `S { ..old, x: 1 }`;
       B5 `derive Clone` (deep slotwise `clone()` calls) and `derive
       Default` (struct targets with zero-safe fields only);
       B6 generic `Drop` targets; B7 the orphan law and whole-program
@@ -328,30 +380,70 @@ the landed slices — lives in the phase file; this is the map onto them.
       after the conversion seam changes; C2
       `--set mod.sub.NAME=value` for any module's top-level const,
       compile-time only, unknown path exits 2.
-      **D · measurement owed:** D1 a behavior-preservation gate leg
-      (`run(f)` vs `run(fmt(f))`, stdout+exit); D2 a real printer
-      comparison over tier A (none exists today; `formatting.md` §1
-      claimed one). *D1's instrument landed 2026-11-24 (cut 1 of
-      the W.R20 window, tools-only): `tools/fmt_behavior.sh` + the
-      tier-1 gate leg fb, green at registration — 307/307 across
-      corpus/lang/print/eq/params/std. The census flight also
-      PROVED A1 at the seat (`for i in 0..=4` formats to `0..4`,
-      the loop 5→4 iterations) and found the witness fixture's
-      own negative oracle exit-masked (range_closed_test.rho's
-      cancelling main returns 0 on BOTH roads — the A1 landing
-      repairs the oracle, e.g. print the sum, in the same commit
-      as the printer fix). D2's instrument landed beside it
+      **D · measurement and guard debt:** D1 a behavior-preservation
+      gate leg (`run(f)` vs `run(fmt(f))`, stdout+exit) plus precise
+      authored-surface pins; D2 a direct printer comparison over
+      leg 2e's set. *D1's behavior instrument landed 2026-11-24
+      (cut 1 of the W.R20 window, tools-only):
+      `tools/fmt_behavior.sh` + gate leg fb, tier 1 at registration
+      and tier 0 NOW. Registration was 307/307 across
+      corpus/lang/print/eq/params/std; the review flight is 308/308,
+      zero divergences, 14s. `leg_fb` scopes FMT_BEHAVIOR_STRICT=1
+      through `sh -c`; census remains the direct tool's non-STRICT
+      form. The census PROVED A1 (`for i in 0..=4` formats to
+      `0..4`, five iterations becoming four) and exposed
+      range_closed's exit-masked oracle (original and formatted
+      copies BOTH return 0); A1's contract above owns that repair.
+      The SURFACE contract is a column-0
+      `// fmt-preserves: <literal>` declaration whose literal must
+      survive outside marker lines. The 2026-11-24 review found four
+      acceptance blockers: (a) an indented marker could satisfy its
+      own check; (b) the syntax-blind literal search let ordinary
+      comments satisfy a bare operator; (c) a missing explicit path
+      or zero runnable files produced a GREEN 0/0 result, even when
+      inherited into `RHO_GATE_ONLY=fb`; (d) shared preserve files
+      and copy names raced, and targeted copies could leak on
+      interruption. **D1's hardening landed 2026-11-24**: formatted
+      marker lines are excluded after optional leading whitespace;
+      missing explicit paths and empty/no-runnable selections fail;
+      the full gate clears the direct-tool FMT_BEHAVIOR_FILES
+      override; each run owns a checked `mktemp -d` and unique same-
+      directory copy names, with exact-copy cleanup on every exit;
+      and the literal contract requires code-shaped, site-unique
+      payloads rather than pretending the search is syntax-aware.
+      `tools/fmt_behavior_test.sh` rides fb and holds 15/15 rows:
+      preserved/lost payloads in census + STRICT, indented self-match,
+      ordinary-comment false friends, missing files, empty/refusal-
+      only selections, format refusal, concurrent instances including
+      one shared fixture, signal cleanup, and workdir/copy leaks.
+      `leg_fb` runs that battery BEFORE the full suite; even an
+      inherited nonexistent FMT_BEHAVIOR_FILES path now leaves the
+      gate's full 308-file set intact. COVERAGE BOUNDARY: fb runs
+      boot's `./build/rho`; legs 2e/D2
+      cover compiler/std, not these range fixtures. Self therefore
+      needs A1's direct golden/re-parse rows and the self-formatted
+      behavior comparison — a green fb is never the whole two-
+      consumer proof. REPRODUCIBLE BASELINE: the three test sources
+      containing `..=` are `tests/lang/range_closed_test.rho`,
+      `tests/lang/range_empty_test.rho`, and
+      `tests/diag/range_unsigned_test.rho`. STRICT over exactly
+      those paths reports **2/2 preserved, 1 refusal-skipped**, not
+      three runnable rows; no fixture carries a marker yet, so this
+      is behavior-only evidence, not surface-branch validation.)
+      D2's instrument landed beside it
       (2026-11-24): `tools/fmt_compare.sh` — the direct
       boot-vs-self byte comparison over leg 2e's own 178-file
       set, the self side batched. Census at registration:
       **177/178 identical; the one disagreement is A2 itself** —
       the self printer drops the impl `where` clauses in
-      std/collections/lib.rho (3 sites). A1 cannot appear here
-      by construction (both printers drop `closed`, so they
-      AGREE on the wrong bytes — only D1's behavior compare
-      catches it); the strict form (FMT_COMPARE_STRICT=1) joins
-      the gate when A2 lands, enforcing the two-consumer law
-      cell by cell.*
+      std/collections/lib.rho (3 sites). A1 is outside this
+      manifest (the range fixtures are not in leg 2e's set); even
+      on a set that included them, both unfixed printers would
+      AGREE on the wrong bytes. D1's behavior + site-specific
+      surface pins and A1's direct SELF goldens own that defect;
+      D2 owns cross-printer agreement on its registered set. The
+      strict form (FMT_COMPARE_STRICT=1) joins the gate when A2
+      lands, enforcing the two-consumer law cell by cell.*
       **E · adoption owed:** std and libs use the surface forms the
       language already has. The evidence: `if let` appears **3**
       times in the tree against **3,948** explicit `Option` matches,
@@ -360,12 +452,15 @@ the landed slices — lives in the phase file; this is the map onto them.
       std-driven input the syntax backlog grows from (the 3,767
       `x = x + …` accumulations and the span-returning `std.text`
       API are the next two).
-      Order: A2, A1, A9, A10, A11, D1 (defects + the leg that keeps
-      them dead — A10/A11's heals carry their fixture rows and the
-      shadow-lint gate leg in the same libs/ window) →
-      B1/B2 (the printer's surface-form policy) → A3/A4/A5/A8
-      (imports, one sweep) → C1 (the cast cliff) → B3/B4/B5/B6/B7 →
-      C2 → D2.
+      Remaining order: A2 (including D2's STRICT gate wiring) →
+      A1 (fixtures + BOTH-printer rows) → A6/A7 (native artifact +
+      CWD-independent build regressions) → A9 →
+      A10/A11 (their heals carry the fixture rows and shadow-lint
+      gate leg in the same libs/ window) → B1/B2 (the printer's
+      surface-form policy) → A3/A4/A5/A8 (imports, one sweep) →
+      C1 (the cast cliff) → B3/B4/B5/B6/B7 → C2. D1/D2's
+      instruments and D1's hardening are landed; A1 owns D1's
+      fixture adoption and A2 owns D2's STRICT wiring.
       → the law: `spec/syntax.md` §3/§4.4/§5/§6.2,
       `spec/type-system.md` §17/§20/§24–§26/§28.2,
       `spec/module-system.md` §2/§8, `spec/spec.md` §1.1/§3/§6,

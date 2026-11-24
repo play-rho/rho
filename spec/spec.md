@@ -304,7 +304,7 @@ channel.
 | `slice out of bounds` | invalid `s[a..b]` or `s[a..=b]` bounds, including a closed upper bound at the target's maximum `usize` whose exclusive successor cannot be represented (`type-system.md` §20; defect A9 tracks the current desugar bug) |
 | `make count negative` | **Current behavior until W.R19 C1 lands**: `make([]T, n)` with `n < 0`, including a comptime-known negative |
 | `index out of range` | **Pending W.R19 C1, not current behavior**: an integer at a `type-system.md` §20 conversion seat is negative or cannot be represented by the target's `usize`; C1 retires `make count negative` in the same landing |
-| `division by zero`    | `/0`, `%0` on integers (defects A10/A11 track the current wasm-road guard gaps — `TODO.md` W.R19; the comptime and native roads conform) |
+| `division by zero`    | `/0`, `%0` on integers (A11 tracks self wasm's runtime zero-divisor guard gap; A10 separately tracks the signed-MIN lowering defects — `TODO.md` W.R19; the comptime and native zero-divisor guards conform) |
 | `out of memory`       | allocator growth failure                    |
 | `stack overflow`      | unbounded user recursion                   |
 | `eq cycle`            | default `==` met a strong reference cycle  |
@@ -331,9 +331,9 @@ weak back-edge pattern never meets these panics.
 ## 4. Operators and numbers
 
 - Integers are two's complement and **wrap** on overflow.
-  `MIN / -1 = MIN` (no trap); `/0` and `%0` panic. Shifts mask the
-  shift count by the left operand's width (`1 << 33` on i32 shifts
-  by 1).
+  `MIN / -1 = MIN` and `MIN % -1 = 0` (no trap); `/0` and `%0`
+  panic. Shifts mask the shift count by the left operand's width
+  (`1 << 33` on i32 shifts by 1).
 - Floats are IEEE-754: `/0.0` = ±inf, `NaN != NaN`, no trapping.
   Float *literals* are held to the fit law — out of range is a
   compile error, never a silent inf.
@@ -764,6 +764,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | §1 memory: rc/weak/zeroed/counting/reclaim | corpus + lang/rc |
 | §2/§3 panic catalog + exit codes | corpus + lang/panic |
 | §4 wrap/MIN/shift-mask/IEEE | corpus + lang/arith |
+| §4 signed-MIN and runtime-zero div/rem edges | `lang/arith` carries a `MIN % -1` value anchor and `corpus/082_panic_div_test.rho` the constant-`/0` anchor; A10 owes NON-FOLDING `divmin32/64` + `modmin32/64` cross-backend rows (including self native AMD64), and A11 owes NON-FOLDING signed/unsigned i32/i64 `/0` + `%0` runtime rows before this cell is complete |
 | §4 `f64_sqrt` — the correctly rounded root, both zeros' signs, the negative operand's NaN, the far magnitudes, the min subnormal | lang/f64_sqrt |
 | §5 strings byte semantics + printable law | strops |
 | §6 --set face + folding/pruning | params |

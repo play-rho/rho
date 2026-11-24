@@ -387,9 +387,9 @@ one operator, one meaning, no conversions.
 Comparisons on user types resolve through the operator traits (§10,
 §15): `==`/`!=` through `Eq` (slotwise default, impl overrides);
 `<`/`<=`/`>`/`>=` through `Ord` (explicit impl only). Integer
-semantics (wrap, `MIN / -1 = MIN`, `/0 %0` panic, shifts mask by the
-left width) and float semantics (IEEE-754, `/0.0` = inf) are
-`spec.md` §4.
+semantics (wrap, `MIN / -1 = MIN`, `MIN % -1 = 0`, `/0 %0` panic,
+shifts mask by the left width) and float semantics (IEEE-754,
+`/0.0` = inf) are `spec.md` §4.
 
 ## 14. The mut view
 

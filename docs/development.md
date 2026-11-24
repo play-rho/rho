@@ -89,7 +89,7 @@ fmt-clean and gate leg 4 proves the fixpoint.
 | `libs/compiler/` | the self-hosted compiler — `lex`, `parse`, `check`, `ir`, `fmt`, `test`, `driver`, `backends/{wasm,native}`, `battery_*.rho` (the self-side white-box suites) |
 | `std/` | 12 standard packages: collections, io, json, utf8, wasm, time, rand, encoding, hash, fs, process, wasi |
 | `tests/` | suites by law-area (`corpus/`, `lang/`, `diag/`, `eq/`, `ir/`, `print/`, `modsys/`, `multiline/`, `params/`, `robust/`, `std/`, `strops/`, `self/`) + `tests/canary/` (the two pinned seeds) + `tests/self/` |
-| `tools/` | `gate.sh` (tiered; see the gate section below) plus the leg scripts it invokes (`fuzzleg.sh` as leg 12, `io_crossrt.sh`/`fs_crossrt.sh` as 6b/6c, `native_smoke.sh` as the tier-2 ns, `bench_gate.sh` as b0, `fmt_behavior.sh` as fb, `fmt_compare.sh` as the D2 census) and the standalone verification runners (`superdiff.sh`, `diffself.sh`, `ring.sh`, `release.sh`) + `portmap.py` / `conformance.py` |
+| `tools/` | `gate.sh` (tiered; see the gate section below) plus the leg scripts it invokes (`fuzzleg.sh` as leg 12, `io_crossrt.sh`/`fs_crossrt.sh` as 6b/6c, `native_smoke.sh` as the tier-2 ns, `bench_gate.sh` as b0, `fmt_behavior.sh` as fb (+ `fmt_behavior_test.sh` as its instrument battery), `fmt_compare.sh` as the D2 census) and the standalone verification runners (`superdiff.sh`, `diffself.sh`, `ring.sh`, `release.sh`) + `portmap.py` / `conformance.py` |
 | `parity/` | differential manifests (boot vs self host surfaces) |
 | `packages/` | `prettier-plugin-rho` (embeds one compiler generation as `rho.wasm`) |
 | `testdata/` | release-time fixtures |
@@ -220,7 +220,7 @@ which target's rows run in which tier.
 | 2e | 0 | the self `fmt` over the whole tree — **batched**: one interpreter process per 45-file chunk, four lanes (the fixpoint law whole inside `driver.fmt_file`) |
 | 4 | 0 | the fmt fixpoint |
 | 2jc / 2kl / 2h | 0 | the CLI golden rows / the LSP seats / the editor plugins |
-| 7 / 9 / 9c / 14 / fb | 0 | the static guards: conformance map, port map, seat law, docs structure; fmt behavior preservation (12s measured) |
+| 7 / 9 / 9c / 14 / fb | 0 | the static guards: conformance map, port map, seat law, docs structure; fmt behavior + authored-surface preservation, including the instrument's positive/negative battery (14s measured) |
 | b0 | 0 | the budget benches (n-body + json against `tools/bench_gate_baseline.txt`) |
 | 2c / 2r | 1 | `wasm-validate` over self-built / every boot-built module |
 | 2d / 2f / 2g | 1 | the self re-host, the self determinism canary, the symbol policy |
