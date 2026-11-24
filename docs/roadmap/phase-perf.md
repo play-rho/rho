@@ -85,8 +85,13 @@ The gate's own runtime is part of the line:
    the whole fixpoint law in-process — the old leg paid a measured
    2.1s parse-and-link floor twice per file (~12.5 min over the
    178-file tree); the batch lands the same 178/178 green in 44s.
-   Owed on I6 still: leg 4's boot-side batch verb and 2d's
-   request-channel fanout (CLI surfaces, post-park).*
+   Landed 2026-11-25 too (cut 3, session 192): 2d's re-host rows
+   ride `runner.test_paths` in-process (tools/selfcli_batch.sh,
+   the measured wall 6:32.69 → 3:40.28 under the resident ring
+   flight), and leg 4's ~1000-file boot walk lanes four ways with
+   the walk counted back whole. Owed on I6 still: leg 4's
+   boot-side batch verb (CLI surfaces, post-park — the serial
+   wall it removes is small on the boot road).
 3. **Tiered execution** — `RHO_GATE_TIER` ∈ {0,1,2}, default 0; a leg
    declares its tier and a skipped leg prints `SKIP (tier N)` with the
    reason. Tier 0 is the everyday gate and must stay under ten minutes.
