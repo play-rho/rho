@@ -247,6 +247,27 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   exactly that arm). The heal + the divmin fixture rows stay
   queued for the libs/ window.
 
+- **The A10 class becomes an instrument**: `tools/c_shadow_lint.py`
+  (+ its 4-control test) walks every boot function body,
+  collects the file-visible typedef names, and flags
+  (a) locals/params whose NAME shadows a typedef and (b) every
+  `(name)` use inside such a scope — the site where the cast
+  silently became an expression. Its first draft learned the
+  two classic lint lessons live: a COMMENT crossing the
+  typedef regex's `[^;{}]` window (`check_reprc.c:86`'s
+  "typedef rides it) … return false;") manufactured 126 phantom
+  `false` shadows — comments and strings are now masked before
+  analysis (newlines preserved, line numbers exact); and the
+  default roots were wrong (typedefs live in `boot/include`,
+  not under `boot/src`) — one typedef collected, clean lies.
+  Fixed and pinned by four controls: clean.c rc 0, the
+  synthetic A10 shape rc 1 with the cast line named, the
+  comment trap silent, and the LIVE tree flagged at exactly
+  `emit.c:450/455` — A10 is the class's only live instance.
+  The gate leg (`shdw`) rides the heal commit: the lint is
+  red on the tree until the locals rename, and no red leg
+  rides the release tree.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID

@@ -267,7 +267,15 @@ the landed slices — lives in the phase file; this is the map onto them.
       needs `-Wshadow`). The other two shadowing locals
       (`bin_wop`, `emit_divmod_uns`) never cast `(i64)` —
       unaffected; the tree-wide sweep found no other shadowed
-      typedef cast. Self's runtime `/0` seat carries no overflow
+      typedef cast, and the class now has its instrument:
+      `tools/c_shadow_lint.py` (+ `c_shadow_lint_test.sh`, 4/4)
+      walks every boot function body for typedef-shadowed
+      locals/params and flags the `(name)` uses where the cast
+      silently became an expression — the sweep's verdict is
+      that A10 is the class's ONLY live instance, and the gate
+      leg rides the heal commit (the lint is red on the tree
+      until the locals rename, and no red leg rides the release
+      tree). Self's runtime `/0` seat carries no overflow
       arm yet (the fold pass already refuses to fold `MIN / -1`
       — `passes_fold.rho:117-120` — deferring to that missing
       arm). Found by the coverage audit's `MIN / -1` fixture
