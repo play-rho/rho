@@ -253,11 +253,29 @@ the landed slices — lives in the phase file; this is the map onto them.
       so the i64 guard is missing in BOTH compilers' wasm
       emission and the i32 guard only in self's. The `/0` arm IS
       guarded on every road (the defined panic) and `%` needs no
-      guard (`rem_s` cannot trap), so the heal is exactly the
-      overflow arm beside each existing `/0` guard. Found by the
-      coverage audit's `MIN / -1` fixture rows on their first
-      cross-road flight; the rows and the heals ride the next
-      libs/ window together — no red row rides the release tree.
+      guard (`rem_s` cannot trap). **Boot's root cause is found
+      to the line**: `emit_divmod` names its parameter
+      `bool i64`, which SHADOWS `rho.h`'s `typedef int64_t i64`,
+      so both `-1` consts (`boot/src/emit.c:450,455`) silently
+      parse as `(i64_var - 1)` — arithmetic, not a cast. The i32
+      lane survives by coincidence (`(0 - 1)` is all-ones and
+      the writer's `(i32)` truncation lands `-1`); the i64 lane's
+      const becomes 0, so the guard re-checks `rhs == 0` and its
+      wrap arm multiplies by 0. Disassembly-verified
+      (`csel x28, xzr, x8, eq`; the fresh compile is
+      byte-identical); `-Wall -Wextra` stay clean on it (shadow
+      needs `-Wshadow`). The other two shadowing locals
+      (`bin_wop`, `emit_divmod_uns`) never cast `(i64)` —
+      unaffected; the tree-wide sweep found no other shadowed
+      typedef cast. Self's runtime `/0` seat carries no overflow
+      arm yet (the fold pass already refuses to fold `MIN / -1`
+      — `passes_fold.rho:117-120` — deferring to that missing
+      arm). Found by the coverage audit's `MIN / -1` fixture
+      rows on their first cross-road flight; the heals (rename
+      the three shadowing locals or cast `int64_t` explicitly,
+      plus the overflow arm beside self's runtime `/0` check)
+      and the fixture rows ride the next libs/ window together —
+      no red row rides the release tree.
       **B · lawed, needs AST or checker work:** B1 the printer emits
       the **authored** form — `if let`, `while let`, `let else`,
       `T?`, `a..=b`, `1..=5` (no `match` rewrite, no `__rng<N>`, no
@@ -398,6 +416,43 @@ the landed slices — lives in the phase file; this is the map onto them.
       2b are diagnostics, not that baseline; adding a separate ~90s
       rebuild estimate does not turn them into a measured full run.
       The first complete free-machine measurement remains owed.
+- [ ] **W.R21 — `panic_cov`: the catalog becomes a checked fact**
+      (registered 2026-11-24). Both catalogs say **complete**
+      (`docs/panics.md`'s header, `spec/spec.md` §3's title); the
+      first run of this row's tool already finds **8 reachable
+      messages with no row** and **4 rows with no anchor**.
+      **The tool** (`tools/panic_cov.py`, wired as tier-0 leg `pc`,
+      milliseconds): extract every literal message, diff both ways
+      against the catalog, and diff the two catalogs against each
+      other. Scan sets — (a) **compiler-inserted**
+      `emit_panic(em, "…")` in `boot/src/*.c`; (b) **library-reachable**
+      `panic("…")` in `boot/prelude/prelude.rho` and `std/*/lib.rho`;
+      (c) **host**, by explicit anchor: `stack overflow`,
+      `out of memory`. Every message is a string literal today
+      (verified: no `panic(... + ...)` and no non-literal
+      `emit_panic`), so a syntactic extraction is exact; a
+      dynamically built message must be registered in the tool's
+      allowlist with a reason so it cannot escape silently.
+      Exclusions are explicit and one per line: boot's own trap
+      strings (`wasm: …`, `memory.init: …`) are toolchain defects,
+      not user behaviors.
+      Three checks per run — **(1) code-only** (a reachable message
+      with no row), **(2) doc-only** (a row with no message;
+      `index out of range` is allowlisted as pending C1 until it is
+      real), **(3) unanchored** (a current row with no entry in the
+      page's own "where every row is pinned" table, which the page
+      calls a defect in itself).
+      **Backlog for the first run** — code-only: `assertion failed`
+      and `assert_eq failed` (`boot/prelude/prelude.rho:238,243`),
+      `thread: the spawn slot table is full`
+      (`boot/src/emit_conc.c:132`; `type-system.md` §27 laws the
+      64-slot table without a panic row), the std.sync capacity row,
+      `rand: random_get failed`, `time: clock_time_get failed`,
+      `the pattern is empty`, `the span is out of bounds`.
+      Unanchored: `out of memory`, `eq cycle`, `hash cycle`,
+      `thread: spawn refused by host` (§11's map names none of
+      them). Catalog, anchor table, and tool land in one commit —
+      the page's own law.
 
 Sequencing of the new register (the user directive: windows last,
 the rest soon): the 0.3.0 tag closes → **N1.d1** (smallest,

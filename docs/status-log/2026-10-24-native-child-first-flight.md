@@ -213,6 +213,40 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   then: the no-touch laws hold, and the ring watch is
   rate-verified rather than assumed.
 
+- **A10's boot half: ROOT CAUSE to the line — a C typedef
+  shadowing defect, not a missing guard.** The follow-the-seat
+  pass (read-only, no rebuild) started from boot's guarded
+  `emit_divmod` — which SHOULD wrap both widths — and ended at
+  a silent parse flip: the function names its parameter
+  `bool i64`, shadowing `rho.h:23`'s `typedef int64_t i64`, so
+  both `-1` guard consts (`boot/src/emit.c:450,455`) compile as
+  `(i64_var - 1)` — SUBTRACTION, not a cast. For the i64 lane
+  that is `1 - 1 = 0`: the emitted guard re-checks `rhs == 0`
+  (already panicked above) and its wrap arm multiplies by 0 —
+  for `rhs == -1` neither if fires and the raw `i64.div_s`
+  escapes. The i32 lane survives by pure coincidence: there
+  `i64_var - 1` is `0 - 1 = all-ones`, the writer's
+  `(i64)(i32)(u32)` truncation lands `-1`, the guard works —
+  which is why every i32 probe wrapped while every i64 probe
+  trapped. Proven, not guessed: the emitted module's guard
+  bytes show `i64.const 0` where `-1` belongs; the fresh
+  `-O2` compile of the unchanged source is byte-identical to
+  the running `emit.o`; a standalone repro of the expression
+  (typedef restored) prints the correct `-1`; and the
+  disassembly's `csel x28, xzr, x8, eq` names the flipped arm.
+  `-Wall -Wextra -Werror` are clean — shadow detection needs
+  `-Wshadow`, which the tree does not carry. The two other
+  shadowing locals (`bin_wop`, `emit_divmod_uns`) never use
+  `(i64)` casts and are unaffected; the tree-wide sweep for
+  shadowed typedef casts found nothing else. A10's TODO row
+  now carries the mechanism, the exact lines, and the heal
+  shape (rename the three shadowing locals, or cast
+  `int64_t` explicitly; the self-side overflow arm beside its
+  runtime `/0` check — the fold pass already refuses to fold
+  `MIN / -1` at `passes_fold.rho:117-120`, deferring to
+  exactly that arm). The heal + the divmin fixture rows stay
+  queued for the libs/ window.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID
