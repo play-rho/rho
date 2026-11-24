@@ -1,0 +1,156 @@
+// std.json — the edge seats the two main rows leave open: the
+// whitespace class, the exponent forms and their refusals, the
+// mantissa-shape refusals, the trailing-document law, the
+// duplicate-key law, and the encoder's control-character escape.
+// Every row pins CURRENT behavior (2026-11-25, session 192):
+// `01` parses as 1.0 — the reader is lenient on leading zeros,
+// the row carries that truth until a register says otherwise.
+// exit: 0
+// out: ws=[1.5,2.0]
+// out: wsobj={"a":1.0}
+// out: e1=1000.0 e2=0.014999999999999999 e3=-250.0
+// out: eb1=true eb2=true eb3=true
+// out: m1=true m2=true m3=true m4=true
+// out: lz=1.0
+// out: t1=true t2=true
+// out: dup={"a":3.0,"b":2.0}
+// out: ek=1.0
+// out: s1=true s2=1.5 s3=hi
+// out: ctl="a\u0001b"
+// out: rt=true
+use std.json;
+use std.json.Json;
+use std.collections.ByteBuf;
+fn show(v: Json) -> string {
+  return json.encode(v);
+}
+fn refused(src: string) -> bool {
+  match json.parse(src) {
+    Option.None => {
+      return true;
+    },
+    Option.Some(_) => {
+      return false;
+    },
+  }
+}
+fn num_text(src: string, tag: string) {
+  match json.parse(src) {
+    Option.None => printf("{}=NONE", tag),
+    Option.Some(v) => {
+      match v {
+        Json.Num(x) => printf("{}={}", tag, x),
+        _ => printf("{}=?", tag),
+      }
+    },
+  }
+}
+fn main() -> i32 {
+  // the whitespace class: all four bytes (space, tab, LF, CR)
+  // between every token class, trailing included
+  match json.parse(" [ 1.5 ,\t\n 2.0 ] ") {
+    Option.Some(v) => printf("ws={}\n", show(v)),
+    Option.None => printf("ws=NONE\n"),
+  }
+  match json.parse("{ \"a\" :\t1.0\r\n}") {
+    Option.Some(v) => printf("wsobj={}\n", show(v)),
+    Option.None => printf("wsobj=NONE\n"),
+  }
+  // the exponent forms: e and E, minus and plus. e2's text is
+  // fmt's own 17-digit form of the double nearest 0.015 (the
+  // value is one correctly-rounded division; the PRINT is fmt's
+  // law, not the reader's)
+  num_text("1e3", "e1");
+  printf(" ");
+  num_text("1.5E-2", "e2");
+  printf(" ");
+  num_text("-2.5e+2", "e3");
+  printf("\n");
+  // the exponent refusals: no digits, a sign with no digits, a
+  // bare E
+  let eb1 = refused("1e");
+  let eb2 = refused("1e+");
+  let eb3 = refused("1E-");
+  printf("eb1={} eb2={} eb3={}\n", eb1, eb2, eb3);
+  // the mantissa-shape refusals: a leading plus, a bare dot, a
+  // dot with no fraction digits, a double sign
+  let m1 = refused("+1.0");
+  let m2 = refused(".5");
+  let m3 = refused("1.");
+  let m4 = refused("--1");
+  printf("m1={} m2={} m3={} m4={}\n", m1, m2, m3, m4);
+  // the leading-zero leniency: 01 parses, as 1.0
+  num_text("01", "lz");
+  printf("\n");
+  // the trailing-document law: bytes after the value refuse,
+  // whitespace alone does not (the s2 row below is that shape)
+  let t1 = refused("{\"a\":1.0} x");
+  let t2 = refused("1.0 2.0");
+  printf("t1={} t2={}\n", t1, t2);
+  // the duplicate-key law: last wins, IN PLACE — the pair sits at
+  // the first occurrence's position (encode prints the original
+  // order with the last value)
+  match json.parse("{\"a\":1.0,\"b\":2.0,\"a\":3.0}") {
+    Option.Some(v) => printf("dup={}\n", show(v)),
+    Option.None => printf("dup=NONE\n"),
+  }
+  // the empty key is a key like any other
+  match json.parse("{\"\":1.0}") {
+    Option.Some(v) => {
+      match v.get("") {
+        Option.Some(n) => {
+          match n {
+            Json.Num(x) => printf("ek={}\n", x),
+            _ => printf("ek=?\n"),
+          }
+        },
+        Option.None => printf("ek=MISSING\n"),
+      }
+    },
+    Option.None => printf("ek=NONE\n"),
+  }
+  // top-level scalars are documents
+  match json.parse("true") {
+    Option.Some(v) => {
+      match v {
+        Json.Bool(b) => printf("s1={} ", b),
+        _ => printf("s1=? "),
+      }
+    },
+    Option.None => printf("s1=NONE "),
+  }
+  num_text(" 1.5 ", "s2");
+  printf(" ");
+  match json.parse("\"hi\"") {
+    Option.Some(v) => {
+      match v {
+        Json.Str(s) => printf("s3={}\n", s),
+        _ => printf("s3=?\n"),
+      }
+    },
+    Option.None => printf("s3=NONE\n"),
+  }
+  // the encoder escapes a control character as \uXXXX and the
+  // document round-trips to the same string
+  let mut bb = ByteBuf.new();
+  bb.push(1);
+  let src = "a" + bb.to_string() + "b";
+  let ctl = json.encode(Json.Str(src));
+  printf("ctl={}\n", ctl);
+  match json.parse(ctl) {
+    Option.Some(v) => {
+      match v {
+        Json.Str(s2) => {
+          if s2 == src {
+            printf("rt=true\n");
+          } else {
+            printf("rt=false\n");
+          }
+        },
+        _ => printf("rt=false\n"),
+      }
+    },
+    Option.None => printf("rt=false\n"),
+  }
+  return 0;
+}

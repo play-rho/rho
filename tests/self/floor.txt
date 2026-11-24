@@ -118,3 +118,9 @@ tests/lang/f64_sqrt_test.rho
 # closed-empty and half-open-empty for heads fall through on BOTH
 # compilers — the differential pin rides the floor from its landing
 tests/lang/range_empty_test.rho
+# the std.json edge seats (session 192): the whitespace class, the
+# exponent forms and their refusals, the mantissa-shape refusals,
+# the trailing-document law, the duplicate-key law (last wins, in
+# place), and the encoder's control-character escape round-trip —
+# both roads agree on every cell
+tests/std/json_edges_test.rho
