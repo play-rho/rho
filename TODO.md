@@ -456,9 +456,12 @@ the landed slices — lives in the phase file; this is the map onto them.
       times in the tree against **3,948** explicit `Option` matches,
       and that is downstream of B1 — a form the printer rewrites is
       a form nobody writes. The sweep lands after B1, and it is the
-      std-driven input the syntax backlog grows from (the 3,767
-      `x = x + …` accumulations and the span-returning `std.text`
-      API are the next two).
+      std-driven input the syntax backlog grows from (the 3,801
+      `x = x + …` accumulations — re-counted 2026-11-25, up from
+      3,767 at registration: the accrual continues, new code pays
+      the same debt; the compound-assign forms already see 55 uses,
+      adoption at 1.4% — and the span-returning `std.text` API are
+      the next two).
       Remaining order: A2 (including D2's STRICT gate wiring) →
       A1 (fixtures + BOTH-printer rows) → A6/A7 (native artifact +
       CWD-independent build regressions) → A9 →
