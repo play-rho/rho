@@ -237,19 +237,23 @@ the landed slices — lives in the phase file; this is the map onto them.
       0 on wasm32). A9 owes a regression that asserts exit 101 and
       stderr on both compilers, including `a[0..=m]` and `a[..=m]`;
       it must not reuse a self-cancelling return-value oracle;
-      A10 the self compiler's wasm road lacks the division
-      overflow guard: `INT32_MIN / -1` emits a raw `i32.div_s`,
-      so the defined `MIN` wrap (spec §4) escapes as the engine's
-      `integer overflow` trap instead (measured through the
-      staged mirror 2026-11-24: boot — interpreter and wasm
-      emission — wraps; the self native mac-arm64 road wraps;
-      the self wasm road traps; the `/0` arm IS guarded on the
-      same seat and `%` needs no guard — `i32.rem_s` cannot
-      trap). Found by the coverage audit's i32 `MIN / -1`
-      fixture row on its first self-road flight; the row and the
-      heal (the overflow arm beside the existing `/0` guard)
-      ride the next libs/ window together — no red row rides
-      the release tree.
+      A10 the wasm division lowering lacks the overflow guard on
+      the signed minimum divided by -1: `MIN / -1` emits a raw
+      `i32.div_s` / `i64.div_s`, so the defined `MIN` wrap
+      (spec §4) escapes as the engine's `integer overflow` trap
+      instead. The measured matrix (staged mirror + direct
+      builds, 2026-11-24): **i32** — boot interpreter wraps,
+      boot wasm wraps (guarded), self native mac-arm64 wraps,
+      self wasm TRAPS; **i64** — boot interpreter wraps, self
+      native mac-arm64 wraps, boot wasm TRAPS, self wasm TRAPS —
+      so the i64 guard is missing in BOTH compilers' wasm
+      emission and the i32 guard only in self's. The `/0` arm IS
+      guarded on every road (the defined panic) and `%` needs no
+      guard (`rem_s` cannot trap), so the heal is exactly the
+      overflow arm beside each existing `/0` guard. Found by the
+      coverage audit's `MIN / -1` fixture rows on their first
+      cross-road flight; the rows and the heals ride the next
+      libs/ window together — no red row rides the release tree.
       **B · lawed, needs AST or checker work:** B1 the printer emits
       the **authored** form — `if let`, `while let`, `let else`,
       `T?`, `a..=b`, `1..=5` (no `match` rewrite, no `__rng<N>`, no

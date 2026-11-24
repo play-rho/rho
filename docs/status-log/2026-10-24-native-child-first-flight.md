@@ -146,6 +146,19 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   **671/671** through boot, out.txt refreshed (the one new
   fixture line + the count, byte-verified).
 
+- **A10's matrix completed the same hour — the i64 half makes
+  it a BOTH-compilers defect.** The immediate follow-up probe
+  (`INT64_MIN / -1` through every seat) found the self native
+  mac-arm64 road wrapping AND THE BOOT WASM EMISSION TRAPPING
+  (`wasm trap: integer overflow`, exit 134 under wasmtime) —
+  so the i64 overflow guard is missing in both compilers' wasm
+  lowering, while i32's is missing only in self's (boot's i32
+  wasm emission already wraps). Both interpreters wrap on both
+  widths; every `/0` arm produces the defined panic everywhere.
+  A10's TODO row now carries the full four-seat-by-two-width
+  matrix; the heal shape is unchanged (the overflow arm beside
+  each existing `/0` guard), the window unchanged.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID
