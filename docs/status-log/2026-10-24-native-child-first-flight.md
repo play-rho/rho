@@ -192,6 +192,27 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   stamp's current-tree sentence is exact. The suite's own
   re-run stayed 671/671 with tests/out.txt byte-identical.
 
+- **THE FLIGHT'S PROJECTION CORRECTED BY MEASUREMENT — the park
+  is NOT today.** The standing projection (park 10:40–12:40,
+  fuel ceiling 13:03 Nov 24) is dead: the orphan outlived both
+  by hours. The fuel seat read LIVE through lldb (attach, frame
+  0 = `step`, **x19 is the Exe base** — its own `ldp x8, x9,
+  [x19, #0x60]` names the VStack at +0x60 = 96; fuel rides
+  +0x7a0080 = 120 + 3904×2048 + 8, the Frame array's end plus
+  nframes' pad; nframes read 13, deep in the compile — the
+  recipe for whoever needs the next reading): fuel remaining
+  39.067e12 of 2^46 = 70.369e12 — **44.5% consumed in 23.6h**,
+  two samples ~5.6e9 apart riding the known burn
+  (~360M/s, the dead flight's own rate — the interpreter's
+  phase-stable law). Arithmetic: the ceiling is ~30h away, the
+  park lands **late Nov 25 → early Nov 26**, NOT inside this
+  session. The contingency's branch-2 (mv the artifact +
+  `native_ring.sh --skip-child`) stands ready; release.sh is
+  reviewed ready (VER-arg generic, the parked-child leg + the
+  wasm determinism rebuild + SHA256SUMS all in place). Until
+  then: the no-touch laws hold, and the ring watch is
+  rate-verified rather than assumed.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID
