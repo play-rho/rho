@@ -609,6 +609,17 @@ the landed slices — lives in the phase file; this is the map onto them.
       row that becomes code-backed, or an allowlisted dynamic site
       that goes literal or moves, trips the leg until the entry is
       retired.*
+      *Cut 2 landed 2026-11-25 (same session, read-only over libs/
+      so the ring law holds): scan set (d) — the self compiler's own
+      trap minters (`oob_trap`, literal-bearing `Term.Trap`, the
+      native trap seats' message arg; the wasm backend joins at
+      A11's heal). The census: 16 boot + 8 self-minted + 4 host =
+      22 reachable messages, every catalogued row covered. Two
+      self-minted traps are reachable ONLY through a compiler
+      defect (`match: unreachable fallthrough`, `proc: exit never
+      returns`) and carry INTERNAL_TRAP_ALLOW entries that say so
+      out loud, retiring if either ever becomes a real row; the
+      battery is 15 rows.*
 
 Sequencing of the new register (the user directive: windows last,
 the rest soon): the 0.3.0 tag closes → **N1.d1** (smallest,

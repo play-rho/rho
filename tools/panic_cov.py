@@ -16,7 +16,18 @@ Scan sets:
   (c) host — the runtime's own stops, which are not emit_panic
       calls; each is an explicit HOST_ANCHORS entry verified by a
       literal string search over boot/src so a renamed or removed
-      host message cannot keep its row green silently.
+      host message cannot keep its row green silently;
+  (d) self-minted (cut 2) — the self compiler's own trap minters,
+      read-only over libs/: `oob_trap(...)` and literal-bearing
+      `Term.Trap("...")` under libs/compiler/ir/, and the native
+      trap seats' message argument (`emit_*_trap_seq`) under
+      libs/compiler/backends/native/. The wasm backend joins this
+      set at A11's heal (its guards land there); the engine-trap
+      texts it prints today are the toolchain-defect class, out of
+      scope. A self-minted message must carry a catalog row or an
+      INTERNAL_TRAP_ALLOW entry with a reason — the two internal
+      assertion traps are reachable only through a compiler defect,
+      which is exactly what their allowlist entries say out loud.
 
 Every message is a string literal today, so a syntactic extraction
 is exact. A message slot with NO string literal (a dynamically
@@ -77,6 +88,36 @@ DOC_ONLY_ALLOW = {
         " negative` at its landing",
 }
 
+# ---- self-minted traps reachable only through a compiler defect ----
+# (an entry retires when the message becomes a catalog row — the
+# escape direction is the code-only check, which these messages do
+# not escape because their allowlist entry names them here)
+INTERNAL_TRAP_ALLOW = {
+    "proc: exit never returns":
+        "the dead tail after k.exit — nothing may ride it; reaching"
+        " this panic IS a lowering defect (the boundary's own words)",
+    "match: unreachable fallthrough":
+        "the exhaustiveness checker's backstop block; reaching this"
+        " panic IS a checker defect (the boundary's own words)",
+}
+
+# ---- dynamically built self-side message slots, by file:line ----
+SELF_NONLITERAL_ALLOW = {
+    "libs/compiler/backends/native/iselh_f32.rho:1033":
+        "the darwin twin wrapper passes its caller's message through"
+        " — the literal seats are its callers",
+    "libs/compiler/backends/native/isel_emit_amd64.rho:1744":
+        "the trap label seat builds the DWARF label's message at"
+        " runtime — the literals are label fragments",
+    "libs/compiler/backends/native/isel_emit_arm64.rho:1814":
+        "the trap label seat builds the DWARF label's message at"
+        " runtime — the literals are label fragments",
+    "libs/compiler/ir/lowidx.rho:215":
+        "the bounds seat threads the message its call sites mint",
+    "libs/compiler/ir/lower.rho:644":
+        "the generic trap re-mint threads a message built earlier",
+}
+
 # ---- boot's own engine trap text: a toolchain defect, not a row ----
 EXCLUDE_PREFIXES = {
     "wasm: ": "boot's own engine trap text (toolchain defect)",
@@ -88,7 +129,28 @@ EXCLUDE_PREFIXES = {
 # rho side matches ONLY bare `panic(` (no emit_ prefix, no method)
 C_CALL_RE = re.compile(r"\bemit_panic\s*\(")
 RHO_CALL_RE = re.compile(r"(?<![\w_])panic\s*\(")
+OOB_RE = re.compile(r"\boob_trap\s*\(")
+TRAP_RE = re.compile(r"\bTerm\.Trap\s*\(")
+SEQ_RE = re.compile(r"trap_seq\s*\(")
 LITERAL_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+# the scan shapes: (glob, call regex, message-arg index, literal-only,
+# c-side). literal-only marks the Term.Trap shape: its variable-form
+# occurrences are mostly IR READERS (match arms), so a nonliteral
+# site is registered only when the line mints (a set_term call).
+SHAPES = [
+    ("boot/src/*.c", C_CALL_RE, 1, False, True),
+    ("boot/prelude/prelude.rho", RHO_CALL_RE, 0, False, False),
+    ("std/*/lib.rho", RHO_CALL_RE, 0, False, False),
+    ("libs/compiler/ir/*.rho", OOB_RE, 1, False, False),
+    ("libs/compiler/ir/*.rho", TRAP_RE, 0, True, False),
+    ("libs/compiler/backends/native/*.rho", SEQ_RE, 1, False, False),
+    ("libs/compiler/backends/native/*.rho", TRAP_RE, 0, True, False),
+]
+
+# the scan root's libs/ prefix routes nonliteral sites to the
+# self-side allowlist
+SELF_PREFIX = "libs/"
 CATALOG_ROW_RE = re.compile(r"^\|\s*`([^`]+)`\s*\|")
 LINE_COMMENT_RE = re.compile(r"//.*")
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
@@ -101,60 +163,93 @@ def strip_comments(text, c_block):
     return "\n".join(LINE_COMMENT_RE.sub("", ln) for ln in text.split("\n"))
 
 
-def literal_args(text, open_paren_end):
-    """String literals across one call's balanced args, plus the
-    character right after the closing paren — a `{` marks the
-    function's own DEFINITION, not a call site."""
+def arg_list(text, open_paren_end):
+    """One call's top-level comma segments, plus the character after
+    the closing paren — a `{` marks the callee's DEFINITION, not a
+    call site. Unbalanced text ends the list with after == ""."""
     depth = 1
     i = open_paren_end
+    start = open_paren_end
+    args = []
     while i < len(text) and depth > 0:
         ch = text[i]
         if ch == "(":
             depth += 1
         elif ch == ")":
             depth -= 1
+            if depth == 0:
+                args.append(text[start:i])
+        elif ch == "," and depth == 1:
+            args.append(text[start:i])
+            start = i + 1
         i += 1
     while i < len(text) and text[i] in " \t\n":
         i += 1
     after = text[i] if i < len(text) else ""
-    return LITERAL_RE.findall(text[open_paren_end:i]), after
+    return args, after
 
 
-def scan_calls(root, pattern, c_side):
-    """Yield (file, line, [literals], nonliteral) for every call site."""
-    call_re = C_CALL_RE if c_side else RHO_CALL_RE
+def messages_in(arg):
+    """The messages one argument slot carries: a bare literal is the
+    message; a computed slot (the ternary arms) yields every literal
+    it holds; an empty slot means a dynamically built message."""
+    if arg.strip().startswith('"'):
+        first = LITERAL_RE.search(arg)
+        return [first.group(1)], True
+    lits = LITERAL_RE.findall(arg)
+    return lits, bool(lits)
+
+
+def scan_calls(root, pattern, call_re, arg_index, literal_only, c_side):
+    """Yield (file, line, messages, nonliteral) for every call site."""
     sites = []
     for path in sorted(root.glob(pattern)):
         rel = str(path.relative_to(root))
         text = strip_comments(path.read_text(errors="replace"), c_side)
         for m in call_re.finditer(text):
-            lits, after = literal_args(text, m.end())
-            if after == "{":
-                continue  # the callee's definition, never a call site
+            args, after = arg_list(text, m.end())
+            definition = after == "{" or (not c_side and after == "-")
+            if definition:
+                # a body-opening brace (both languages) or a rho
+                # signature's `->` return annotation; C prototypes
+                # live in headers, outside the scanned glob, so `;`
+                # stays a call in every C file
+                continue
             line = text.count("\n", 0, m.start()) + 1
-            sites.append((rel, line, lits, not lits))
+            arg = args[arg_index] if arg_index < len(args) else ""
+            msgs, has_lits = messages_in(arg)
+            if not has_lits:
+                if literal_only and "set_term" not in text[
+                        text.rfind("\n", 0, m.start()) + 1:
+                        text.find("\n", m.end())]:
+                    continue  # an IR reader, never a mint
+                sites.append((rel, line, [], True))
+                continue
+            sites.append((rel, line, msgs, False))
     return sites
 
 
 def scan_tree(root):
-    """The whole extraction: code messages, nonliteral sites, exclusions."""
-    msgs, nonliteral, excluded = set(), [], []
-    for pattern, c_side in (("boot/src/*.c", True),
-                            ("boot/prelude/prelude.rho", False),
-                            ("std/*/lib.rho", False)):
-        for rel, line, lits, empty in scan_calls(root, pattern, c_side):
+    """The whole extraction: boot messages, self-minted messages,
+    nonliteral sites, exclusions."""
+    boot, self_minted = set(), set()
+    nonliteral, excluded = [], []
+    for pattern, call_re, arg_index, literal_only, c_side in SHAPES:
+        for rel, line, msgs, empty in scan_calls(
+                root, pattern, call_re, arg_index, literal_only, c_side):
             if empty:
                 nonliteral.append(f"{rel}:{line}")
                 continue
-            for lit in lits:
+            sink = self_minted if rel.startswith(SELF_PREFIX) else boot
+            for lit in msgs:
                 msg = lit.replace('\\"', '"').replace("\\\\", "\\")
                 cut = next((p for p in EXCLUDE_PREFIXES if msg.startswith(p)),
                            None)
                 if cut is not None:
                     excluded.append(f"{msg} ({EXCLUDE_PREFIXES[cut]})")
                 else:
-                    msgs.add(msg)
-    return msgs, nonliteral, excluded
+                    sink.add(msg)
+    return boot, self_minted, nonliteral, excluded
 
 
 def parse_catalog(root, rel, start_re):
@@ -198,7 +293,8 @@ def check(root):
     """Run the whole audit; return (report_lines, exit_code)."""
     out = []
     bad = 0
-    code, nonliteral, excluded = scan_tree(root)
+    boot, self_minted, nonliteral, excluded = scan_tree(root)
+    code = boot | self_minted
     docs = parse_catalog(root, "docs/panics.md", r"^## The catalog")
     spec = parse_catalog(root, "spec/spec.md", r"^## 3\. Panic catalog")
     for label, rows in (("docs/panics.md", docs), ("spec/spec.md", spec)):
@@ -214,7 +310,8 @@ def check(root):
     full = code | set(HOST_ANCHORS)
 
     out.append(f"panic coverage: {len(full)} reachable messages"
-               f" ({len(code)} code + {len(HOST_ANCHORS)} host),"
+               f" ({len(boot)} boot + {len(self_minted)} self-minted"
+               f" + {len(HOST_ANCHORS)} host),"
                f" {len(docs)}+{len(spec)} catalog rows,"
                f" {len(anchored & union)} anchored")
     out.append(f"excluded (toolchain traps): {len(excluded)}")
@@ -232,16 +329,25 @@ def check(root):
             out.append(f"{label}: none")
 
     gap("code-only (a reachable message with no catalog row)",
-        full - union)
+        full - union - set(INTERNAL_TRAP_ALLOW))
     doc_only = union - full
+
     stale_doc = sorted(m for m in doc_only if m not in DOC_ONLY_ALLOW)
     gap("doc-only (a catalog row nothing reaches)", stale_doc)
     retired_doc = sorted(m for m in DOC_ONLY_ALLOW if m in full)
     gap("stale doc-only allowlist (the row became code-backed)", retired_doc)
-    stale_nl = sorted(s for s in NONLITERAL_ALLOW if s not in nonliteral)
+    retired_int = sorted(m for m in INTERNAL_TRAP_ALLOW if m in union)
+    gap("stale internal-trap allowlist (the row landed)", retired_int)
+    nl_allow = {**NONLITERAL_ALLOW, **SELF_NONLITERAL_ALLOW}
+    # an allowlist entry is stale only when its FILE still exists —
+    # a miniature tree without the real files leaves their entries
+    # inert, never stale
+    stale_nl = sorted(
+        s for s in nl_allow
+        if s not in nonliteral and (root / s.rsplit(":", 1)[0]).exists())
     gap("stale nonliteral allowlist (the site moved or went literal)",
         stale_nl)
-    fresh_nl = sorted(s for s in nonliteral if s not in NONLITERAL_ALLOW)
+    fresh_nl = sorted(s for s in nonliteral if s not in nl_allow)
     gap("nonliteral message slot (register it with a reason)", fresh_nl)
     if set(docs) != set(spec):
         bad = 1

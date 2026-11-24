@@ -114,6 +114,23 @@ cut tree; the registry's aggregate line intact (46 legs, tier
 buckets sum). The W.R19 surface itself untouched — A2 and the
 heals still owe their post-park libs/ window.
 
+Cut 2 landed in the same session, minutes later: scan set (d) —
+the self compiler's own trap minters, read-only over libs/ (the
+ring law holds: no source edits, the tool only reads). The census
+is exact — 16 boot + 8 self-minted + 4 host, twenty-two reachable
+messages; six self minters are catalogued rows already (division,
+both bounds, make count negative, both thread rows), and TWO are
+reachable only through a compiler defect (`match: unreachable
+fallthrough` — the exhaustiveness backstop; `proc: exit never
+returns` — the dead tail after k.exit): their INTERNAL_TRAP_ALLOW
+entries say that out loud and retire if either ever becomes a real
+row. The shape table now splits definitions from calls per class
+(the rho `->` signature versus the C body brace), the message slot
+is one argument (a bare literal is the message; a computed slot
+yields its literals — the ternary arms), and IR readers
+(`Term.Trap(msg) =>`) never register. The battery is 15 rows; the
+wasm backend joins set (d) at A11's heal.
+
 ### Session 190 (2026-11-24, from 18:15): W.R20 CUT 2 — THE SKIPPED-LEG AGGREGATE; THE A9 DOCS PASS COMMITTED (tools + docs only, the ring law holds)
 
 The freeze window's fourth session opens with the ring STILL

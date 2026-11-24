@@ -4,7 +4,8 @@
 # anti-wedge wrapper), so the whole file bounds at well under a
 # minute.
 #
-#   1  the real tree: exit 0, verdict ok
+#   1  the real tree: exit 0, verdict ok, the self-minted census in
+#      the summary (scan set d rides the real tree)
 #   2  the real tree: two runs byte-identical (determinism)
 #   3  mini tree green: code+host+catalogs+allowlists aligned
 #   4  code-only: an unreachable-by-catalog message trips, named
@@ -16,6 +17,9 @@
 #  10  unanchored: a row the anchor table does not name
 #  11  host anchor lost: the literal left boot/src
 #  12  exclusions: boot's engine trap text never becomes a row
+#  13  self-minted code-only: an uncatalogued Term.Trap minter trips
+#  14  internal-trap retirement: the message became a catalog row
+#  15  self nonliteral slot: an unregistered dynamic minter trips
 #
 # Output: one ok/FAIL line per row, then N/M passed; nonzero exit
 # on any FAIL.
@@ -75,8 +79,10 @@ pc() { python3 tools/panic_cov.py --root "$1" 2>&1; }
 
 # ---- 1: the real tree is green -----------------------------------------------
 pc . > /tmp/pcov_t1.log 2>&1; rc=$?
-grep -q "^verdict: ok$" /tmp/pcov_t1.log && [ "$rc" -eq 0 ]
-row $? "real tree green (rc $rc)"
+grep -q "^verdict: ok$" /tmp/pcov_t1.log \
+    && grep -q ' self-minted + 4 host)' /tmp/pcov_t1.log \
+    && [ "$rc" -eq 0 ]
+row $? "real tree green with the self-minted census (rc $rc)"
 
 # ---- 2: determinism, two real-tree runs byte-identical ------------------------
 pc . > /tmp/pcov_t2a.log 2>&1
@@ -193,6 +199,43 @@ grep -q '^excluded (toolchain traps): 1$' /tmp/pcov_t12.log \
     && grep -q '^code-only (a reachable message with no catalog row): none$' /tmp/pcov_t12.log \
     && [ "$rc" -eq 0 ]
 row $? "engine trap text excluded, tree stays green (rc $rc)"
+
+# ---- 13: self-minted code-only trips ------------------------------------------
+mini_tree "$T"
+mkdir -p "$T/libs/compiler/ir"
+printf 'pub fn f(mut lw: Lower) -> u32 {\n  lw.f.set_term(b, Term.Trap("qq"));\n  return b;\n}\n' > "$T/libs/compiler/ir/x.rho"
+pc "$T" > /tmp/pcov_t13.log 2>&1; rc=$?
+grep -q '^code-only (a reachable message with no catalog row): 1$' /tmp/pcov_t13.log \
+    && grep -q '  qq' /tmp/pcov_t13.log && [ "$rc" -eq 1 ]
+row $? "self-minted code-only trips and names qq (rc $rc)"
+
+# ---- 14: internal-trap retirement: the message became a row --------------------
+mini_tree "$T"
+mkdir -p "$T/libs/compiler/ir"
+printf 'pub fn f(mut lw: Lower) -> u32 {\n  lw.f.set_term(b, Term.Trap("match: unreachable fallthrough"));\n  return b;\n}\n' > "$T/libs/compiler/ir/x.rho"
+python3 - "$T" <<'EOF'
+import sys
+from pathlib import Path
+for rel in ("docs/panics.md", "spec/spec.md"):
+    p = Path(sys.argv[1]) / rel
+    t = p.read_text().replace("## The catalog (complete)",
+                              "## The catalog (complete)" if rel.endswith("panics.md") else "## 3. Panic catalog (complete)")
+    t = t.replace("| `index out of range` | when |",
+                  "| `index out of range` | when |\n| `match: unreachable fallthrough` | when |")
+    p.write_text(t)
+EOF
+pc "$T" > /tmp/pcov_t14.log 2>&1; rc=$?
+grep -q '^stale internal-trap allowlist (the row landed): 1$' /tmp/pcov_t14.log && [ "$rc" -eq 1 ]
+row $? "internal-trap allowlist retires when the row lands (rc $rc)"
+
+# ---- 15: self nonliteral slot trips --------------------------------------------
+mini_tree "$T"
+mkdir -p "$T/libs/compiler/backends/native"
+printf 'pub fn g(mut a: Asm, msg: string) {\n  emit_arm64_trap_seq(mut a, msg, "m");\n}\n' > "$T/libs/compiler/backends/native/y.rho"
+pc "$T" > /tmp/pcov_t15.log 2>&1; rc=$?
+grep -q '^nonliteral message slot (register it with a reason): 1$' /tmp/pcov_t15.log \
+    && grep -q 'native/y.rho:2' /tmp/pcov_t15.log && [ "$rc" -eq 1 ]
+row $? "self nonliteral slot trips and names the site (rc $rc)"
 
 echo "$pass/$tot passed"
 [ "$pass" -eq "$tot" ]
