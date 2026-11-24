@@ -1,6 +1,9 @@
 // spec: the pinned-annotation law (boot parity, check_stmt.c's
 // `ann`): a let's INFERRED type may name aggregates the site's own
 // use block never binds — they rode a signature, and inference
+// The pins (session 192): the printed payload was unchecked.
+// exit: 0
+// out: 7 9
 // resolved them through the home's scope. The pin the checker
 // writes for the types dump is NOT a source annotation: no confirm
 // re-walk may re-validate it as one. The if-expression initializer

@@ -1,4 +1,7 @@
 // spec: type-system §4 (A1) — supertraits: the declared impl gate
+// The bound PRINTS (the exit-oracle repair, session 192).
+// exit: 0
+// out: eq=true
 // and the bound closure (§15's Ord/Eq edge generalized)
 trait Rank2: Eq {
   fn rank(self) -> i32,
@@ -20,7 +23,9 @@ fn both[T: Rank2](a: T, b: T) -> bool {
   return a == b;
 }
 fn main() -> i32 {
-  if both(Pt { v: 1 }, Pt { v: 1 }) {
+  let eq = both(Pt { v: 1 }, Pt { v: 1 });
+  printf("eq={}\n", eq);
+  if eq {
     return 0;
   }
   return 1;

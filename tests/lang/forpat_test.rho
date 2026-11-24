@@ -1,4 +1,7 @@
 // spec: syntax §5 (A3) — for-head patterns: tuple and struct forms
+// The count PRINTS (the exit-oracle repair, session 192).
+// exit: 0
+// out: sum=380
 struct Pt {
   x: i32,
   y: i32,
@@ -16,5 +19,6 @@ fn main() -> i32 {
   for (a, _) in pairs {
     sum = sum + a;
   }
+  printf("sum={}\n", sum);
   return sum - 380;
 }

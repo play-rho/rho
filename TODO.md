@@ -557,6 +557,31 @@ the landed slices — lives in the phase file; this is the map onto them.
       dot; the leg answered GREEN in 0s) — answers RED; proven by
       two injected reds (a broken fmt path names the files; the
       drift names every never-flew lane).*
+      *Cut 4 landed 2026-11-25 (tools-only, session 192): THE
+      UNFLOWED-LEG CATCH — the aggregate counter counts from the
+      registry, so leg pc (W.R21's own tier-0 leg) had flown
+      NOWHERE while the plan said RUN (found while registering eo:
+      `RHO_GATE_ONLY=pc` printed no leg row and still answered
+      "1/47 green"). The flight sequence names pc and the new eo
+      now; an executed-leg ledger (sequential bodies and green
+      group waits both record) is checked against the registry at
+      the gate's end and an unskipped leg without a flight is RED —
+      proven on an unwired copy (`GATE FAIL: leg(s) pc counted
+      green but never flew`). eo rides
+      `tools/exit_oracle_lint.py` + a 10-row battery: every
+      runner-judged fixture must carry a judged pin (`// out:`,
+      `// err:`, an explicit `// exit:`, `// expect:`, a test
+      block, the concurrent family) — the unpinned default-exit-0
+      shape is W.R19 A1's cancelling-return class, silent on
+      failure and blind to balanced wrong answers; ten fixtures
+      repaired to printed + gilded values (alias, closure_short,
+      forpat, if_tail_discard, iflet, init_short, supertrait now
+      print their counts; pin_confirm, trait_lane, vec_default
+      gained the pins their prints never had; vec_default's stale
+      2026-10-27 STATUS block now tells the repaid truth),
+      range_closed rides its A1 exemption, the lint answers
+      **649 judged + 1 exempt**, and the exempt self-heals when
+      the file gains pins.*
       *Cut 2 landed 2026-11-24 (tools-only, mid-flight): the
       aggregate skipped-leg count — the final report and the
       `RHO_GATE_LIST=1` plan print `legs: R/T green, S skipped

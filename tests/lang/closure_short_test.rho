@@ -1,4 +1,7 @@
 // spec: syntax §6.4 (A7) — the short closure |x| e
+// The counts PRINT (the exit-oracle repair, session 192).
+// exit: 0
+// out: f=2 g=23 z=7 m=5
 fn main() -> i32 {
   let f: fn(i32) -> i32 = |x| x + 1;
   let g: fn(i32, i32) -> i32 = |a, b| a * 10 + b;
@@ -7,5 +10,6 @@ fn main() -> i32 {
     v = v + 1;
     v
   };
+  printf("f={} g={} z={} m={}\n", f(1), g(2, 3), z(), m(4));
   return f(1) + g(2, 3) + z() + m(4) - 37;
 }

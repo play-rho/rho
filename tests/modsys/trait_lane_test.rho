@@ -9,6 +9,9 @@
 // pair unique), exactly drop_impl_for's shape. The Walk family's
 // own shape (check/lib.rho's impls vs the split files' clones)
 // in miniature.
+// The pin (session 192): the printed value was unchecked.
+// exit: 0
+// out: 6
 use traitlane.apply_greet;
 use traitlane.Greeter;
 struct Shouty {

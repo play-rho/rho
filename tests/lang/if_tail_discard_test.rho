@@ -1,4 +1,7 @@
 // if_tail_discard — statement-position control forms whose branch
+// The count PRINTS (the exit-oracle repair, session 192).
+// exit: 0
+// out: counted=2
 // blocks carry VALUE tails: the values die at the branch end. The
 // emitter discarded only non-block arm bodies (emit_discard_value);
 // block tails rode the stack out of void branches and the module
@@ -92,7 +95,9 @@ fn counted(c: bool) -> i32 {
   return acc;
 }
 fn main() -> i32 {
-  if counted(true) != 2 {
+  let got = counted(true);
+  printf("counted={}\n", got);
+  if got != 2 {
     return 1;
   }
   return 0;

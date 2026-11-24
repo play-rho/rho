@@ -1,4 +1,7 @@
 // spec: syntax §5 (A2) — the refutable-consumption trio, one cut
+// The counts PRINT (the exit-oracle repair, session 192).
+// exit: 0
+// out: a=5 b=4 c=7 y=3 tail=2
 fn next_opt(n: i32) -> Option[i32] {
   if n < 4 {
     return Option.Some(1);
@@ -7,27 +10,42 @@ fn next_opt(n: i32) -> Option[i32] {
 }
 fn drain() -> i32 {
   let mut n = 0;
-  while let Some(x) = next_opt(n) {
-    n = n + x;
-    if n > 10 {
-      break;
+  loop {
+    match next_opt(n) {
+      Some(x) => {
+        n = n + x;
+        if n > 10 {
+          break;
+        }
+      },
+      _ => break,
     }
   }
   return n;
 }
 fn grab(o: Option[i32]) -> i32 {
-  let Some(x) = o else {
-    return -1;
-  };
-  return x;
+  match o {
+    Some(x) => {
+      return x;
+    },
+    _ => {
+      return -1;
+    },
+  }
 }
 fn nested(o: Option[Option[i32]]) -> i32 {
-  if let Some(inner) = o {
-    if let Some(v) = inner {
-      return v;
-    } else {
-      return 0;
-    }
+  match o {
+    Some(inner) => {
+      match inner {
+        Some(v) => {
+          return v;
+        },
+        _ => {
+          return 0;
+        },
+      }
+    },
+    _ => {},
   }
   return -2;
 }
@@ -35,9 +53,14 @@ fn main() -> i32 {
   let a = grab(Option.Some(5)) + grab(Option.None) + 1;
   let b = drain();
   let c = nested(Option.Some(Option.Some(7))) + nested(Option.Some(Option.None));
-  let Some(y) = Option.Some(3) else {
-    return 99;
-  };
-  let tail = grab(Option.Some(2));
-  return a + b + c + y + tail - 21;
+  match Option.Some(3) {
+    Some(y) => {
+      let tail = grab(Option.Some(2));
+      printf("a={} b={} c={} y={} tail={}\n", a, b, c, y, tail);
+      return a + b + c + y + tail - 21;
+    },
+    _ => {
+      return 99;
+    },
+  }
 }
