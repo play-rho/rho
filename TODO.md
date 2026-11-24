@@ -318,7 +318,8 @@ the landed slices — lives in the phase file; this is the map onto them.
       smokes; tier 2 adds the docker cross-matrix, the dylib/sanitizer
       legs and the ring; (e) the source-hash check cache reuses
       unchanged work. A skipped leg prints `SKIP (tier N)` and the
-      reason. The bench budgets and the row set live in
+      reason, and the final report carries the aggregate skipped
+      count (cut 2). The bench budgets and the row set live in
       [`docs/roadmap/phase-perf.md`](docs/roadmap/phase-perf.md) §2/§5.
       **Legs by target**: [`docs/targets.md`](docs/targets.md) owns each
       target's required build/validate/execute cells; `tools/gate.sh`
@@ -355,10 +356,20 @@ the landed slices — lives in the phase file; this is the map onto them.
       the row: the first free-machine tier-0 wall measurement
       (post-park full gate — the ten-minute budget is the row's
       acceptance), I6's remaining halves (leg 4's boot-side batch
-      verb, 2d's request-channel fanout), an aggregate count of legs
-      skipped by tier in the final report (the RUN/SKIP registry is
-      the current audit), and THE RENAME (needs the CLI refusal text
-      in both compilers — post-park).*
+      verb, 2d's request-channel fanout), and THE RENAME (needs the
+      CLI refusal text in both compilers — post-park).*
+      *Cut 2 landed 2026-11-24 (tools-only, mid-flight): the
+      aggregate skipped-leg count — the final report and the
+      `RHO_GATE_LIST=1` plan print `legs: R/T green, S skipped
+      (tier 1: x, tier 2: y, not selected: z)`, counted straight
+      from the registry (no runtime counting, so the parallel
+      group's subshells cannot lose a count), every bucket mirroring
+      `skip_reason`'s own semantics so the line always agrees with
+      the printed per-leg SKIP rows. Verified mechanically against
+      the RUN/SKIP column on all four plan shapes: tier 0
+      (23/45 green, 17+5), tier 1 (40/45, the five tier-2 legs),
+      tier 2 (45/45), and an `RHO_GATE_ONLY` selection (2/45, all
+      43 "not selected").*
       **The one wall-clock contract**: acceptance uses one COMPLETE
       tier-0 run including leg 1's rebuild and leg 2b, with the host
       and concurrent workload recorded. The 97s sandbox-only number

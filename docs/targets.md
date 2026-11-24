@@ -129,4 +129,7 @@ coverage rows.
 A green run means every leg selected for that tier passed; it is not
 proof that every registered leg ran. Use `RHO_GATE_LIST=1` to audit the
 RUN/SKIP set and cumulative higher-tier runs to exercise the skips.
-W.R20 also owes an aggregate skipped-leg count in the final report.
+The aggregate skipped-leg count landed 2026-11-24 (W.R20 cut 2): the
+final report and the `RHO_GATE_LIST=1` plan print `legs: R/T green,
+S skipped (tier 1: x, tier 2: y, not selected: z)`, counted from the
+registry so the line always agrees with the printed SKIP rows.

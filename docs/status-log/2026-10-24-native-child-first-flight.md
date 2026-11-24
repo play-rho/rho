@@ -55,6 +55,45 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 190 (2026-11-24, from 18:15): W.R20 CUT 2 — THE SKIPPED-LEG AGGREGATE; THE A9 DOCS PASS COMMITTED (tools + docs only, the ring law holds)
+
+The freeze window's fourth session opens with the ring STILL
+flying (PID 26139, 19:03 Nov 23 relaunch, ~23h CPU at the cut,
+still 99% — the 13:03 fuel projection has been passed and the
+flight outlived it; no artifact yet, so the release stays armed
+and every standing law with it: no libs/std, no src/ CLI
+surfaces, nothing that moves the vintage or the evidence counts).
+Tree arrives with ONE uncommitted docs pass from the night cut.
+
+- **The A9 docs pass committed (c6b142c)** — the night's working
+  tree (defect A9 registered in TODO.md W.R19; the panic
+  catalogs in `docs/panics.md` and `spec/spec.md` §3 split
+  honestly into current vs pending-C1 rows; the syntax/type
+  pending-state stamps; targets.md's registry split) reviewed
+  and verified before landing: the A9 claim was RE-PROBED at the
+  seat in all three forms the owed regression names —
+  `a[0..=4294967295usize]` comptime, and runtime `a[0..=m]` /
+  `a[..=m]` with m = usize max all print `len=0` and exit 0
+  through the interpreter (the wraparound empty slice), while
+  the sane `a[1..=2]` answers len=2 — the docs' measurements
+  hold byte-for-byte.
+
+- **W.R20 cut 2 (tools-only, mid-flight)**: the owed aggregate
+  skipped-leg count. The gate's final report AND the
+  `RHO_GATE_LIST=1` plan now end with one line —
+  `legs: R/T green, S skipped (tier 1: x, tier 2: y, not
+  selected: z)` — counted straight from the registry, not at
+  runtime, so the parallel group's subshells cannot lose a
+  count; the buckets read `skip_reason`'s own semantics (under
+  `RHO_GATE_ONLY` every unselected leg is "not selected",
+  exactly as its per-leg line prints). Verified mechanically
+  against the RUN/SKIP column on all four plan shapes — tier 0
+  (23/45 green, 17+5), tier 1 (40/45, the five tier-2 legs),
+  tier 2 (45/45), `RHO_GATE_ONLY="7,14"` (2/45, 43 not
+  selected) — plus one real gate run (4s wall, exit 0, the line
+  in place). TODO.md W.R20 and targets.md §8 move the owed
+  sentence to the landed record in the same commit.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID

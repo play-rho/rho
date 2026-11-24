@@ -1486,6 +1486,46 @@ leg_b0() {
 
 # ---- the runner -----------------------------------------------------------------------
 
+# the report aggregate (W.R20): RUN vs SKIP counted straight from
+# the registry, the skips split by the same reason skip_reason
+# prints, so the line always agrees with the per-leg SKIP lines.
+# Pure registry arithmetic — no runtime counting — so the parallel
+# group's subshells cannot lose a count
+PLAN_RUN=0
+PLAN_TOTAL=0
+PLAN_TIER_SKIPS=""   # the skipped legs' own tiers, space-separated
+PLAN_SEL_SKIPS=0
+count_plan() {
+    PLAN_RUN=0
+    PLAN_TOTAL=0
+    PLAN_TIER_SKIPS=""
+    PLAN_SEL_SKIPS=0
+    for id in $LEG_IDS; do
+        PLAN_TOTAL=$((PLAN_TOTAL + 1))
+        if leg_selected "$id"; then
+            PLAN_RUN=$((PLAN_RUN + 1))
+        elif [ -n "$ONLY" ]; then
+            PLAN_SEL_SKIPS=$((PLAN_SEL_SKIPS + 1))
+        else
+            PLAN_TIER_SKIPS="$PLAN_TIER_SKIPS $(leg_tier "$id")"
+        fi
+    done
+}
+
+# "legs: 24/45 green, 21 skipped (tier 1: 4, tier 2: 17, not selected: 0)"
+# — all three buckets always printed, so the shape never shifts
+plan_line() {
+    count_plan
+    _t1=0; _t2=0
+    for _lt in $PLAN_TIER_SKIPS; do
+        [ "$_lt" = 1 ] && _t1=$((_t1 + 1))
+        [ "$_lt" = 2 ] && _t2=$((_t2 + 1))
+    done
+    printf 'legs: %s/%s green, %s skipped (tier 1: %s, tier 2: %s, not selected: %s)\n' \
+        "$PLAN_RUN" "$PLAN_TOTAL" "$((PLAN_TOTAL - PLAN_RUN))" \
+        "$_t1" "$_t2" "$PLAN_SEL_SKIPS"
+}
+
 if [ "${RHO_GATE_LIST:-}" = 1 ]; then
     printf 'gate plan (tier %s):\n' "$TIER"
     for id in $LEG_IDS; do
@@ -1494,6 +1534,7 @@ if [ "${RHO_GATE_LIST:-}" = 1 ]; then
         leg_selected "$id" || mark="SKIP"
         printf '  %-4s %-4s %s\n' "$id" "$mark" "$(leg_desc "$id")"
     done
+    plan_line
     exit 0
 fi
 
@@ -1552,4 +1593,5 @@ run_leg b0
 
 echo
 echo "GATE GREEN (tier $TIER): every leg at or under the tier green, the rest SKIPped"
+plan_line
 echo "gate wall: $(( $(date +%s) - GATE_START ))s (tier $TIER)"
