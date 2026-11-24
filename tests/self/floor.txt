@@ -114,3 +114,7 @@ tests/lang/dyn_tuple_test.rho
 # roots (an irrational, the min subnormal, the n-body's own d2
 # values) must agree on the doubly-interpreted run too
 tests/lang/f64_sqrt_test.rho
+# the empty-range law (A5's zero-iteration seats, 2026-11-24): the
+# closed-empty and half-open-empty for heads fall through on BOTH
+# compilers — the differential pin rides the floor from its landing
+tests/lang/range_empty_test.rho

@@ -289,6 +289,25 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   the fixture rows grow a runtime-divisor twin of 082 that does
   NOT fold. Same libs/ window, same no-red-row law.
 
+- **range_empty_test joins the differential floor** (the 62nd
+  row): the empty-range seats are exactly the floor's class —
+  two compilers, one lowering (the A5 for-head guard), the
+  printed-count oracle making any divergence loud. Verified
+  through the floor's own runner first (`diffself.sh` over a
+  one-row manifest: green, 1/1 agree, boot rc == self rc == 0,
+  stdout identical — the first invocation's garbage output was
+  the harness's own fault, the fixture path passed where the
+  floor manifest belongs; the tool's contract is manifest-only,
+  now recorded here). The divmin32/64 and runtime-/0 rows will
+  join at the heal window — before the heal they are DESIGNED
+  divergences, and the floor may not carry a red row. Also
+  probed clean in the same sweep, both compilers
+  byte-identical: INT32_MIN/INT64_MIN printing (the classic
+  negate-then-digit overflow), -0.0 / 1e300 / inf / nan
+  formatting, unicode + empty strings, and the runtime
+  out-of-bounds panic (a heap-loaded index) — the bounds
+  guards exist on BOTH wasm roads, unlike the division seats.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID
