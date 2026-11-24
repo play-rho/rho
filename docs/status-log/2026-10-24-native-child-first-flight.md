@@ -94,6 +94,30 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   in place). TODO.md W.R20 and targets.md §8 move the owed
   sentence to the landed record in the same commit.
 
+- **The docs pass verified claim-by-claim, one gap found and
+  fixed**: every behavior claim in the night's A9/C1/§23 docs
+  pass was re-probed at the seat — computed array indexes legal
+  via the frame-view lowering (typed and inferred, literal OOB
+  still the compile error naming the bound on a typed array, the
+  inferred list literal correctly a SLICE so its OOB panics at
+  runtime), the panic catalog's named anchors all exist
+  (`lang/make_negative*`, `diag/make_count_type`,
+  `diag/make_neg_unfit`, `strops/slicing*`, `lang/array_*`,
+  `lang/panic_test`, `lang/prelude_methods_test`,
+  `std/text_panic_test`). The ONE gap: syntax.md §3 and
+  type-system.md §9 presented the POSTFIX `T?` spelling as
+  parsing today — probed, it does not (`i32?` fails at the
+  lexer; the implemented spellings are `Option[T]` and the
+  prefix `?T` sugar, and `?T` appears nowhere in the spec), and
+  the pass's new "repeated suffixes" sentence extended the
+  unstamped text. Fixed the docs-pass way: the law text kept
+  verbatim, the W.R19 B2 pending stamp + the current-tree
+  sentence added at both behavior-describing seats (the §3
+  bullet and the §9 spelling law; the grammar line stays pure
+  EBNF, the note sits in §3's prose above it). The spec_cov
+  instrument and the structural guard re-run green after the
+  edit.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID

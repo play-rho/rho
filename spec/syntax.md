@@ -173,6 +173,11 @@ An unterminated triple-quoted string is a compile error.
 
 ## 3. Types
 
+The grammar below carries the postfix `?` suffixes as law; the
+suffixes themselves are **W.R19 B2, pending** — the tree accepts
+the prefix spelling `?T` today (the bullet below names both
+states).
+
 ```
 type        := primary_type '?'*           (postfix; binds tightest)
 primary_type := builtin | slice | array | fn_type | app | weak | ptr
@@ -201,8 +206,13 @@ types       := type (',' type)* ','?
   reference or smart pointer.
 - `T?` is the postfix absence form and parses as `Option[T]` — one
   absence mechanism, two spellings (`Option[T]` is the long form;
-  the printer emits the authored one). The operator is **postfix**
-  and binds tightest: `[]T?` is a slice of optional elements,
+  the printer emits the authored one). **W.R19 B2 (implementation
+  pending)**: the postfix form — including repeated application
+  and the parenthesized composite shapes below — is lawed but not
+  in the tree yet; today the implemented spellings are the long
+  form `Option[T]` and the prefix sugar `?T` (type-system.md §9).
+  When B2 lands, the operator is **postfix** and binds tightest:
+  `[]T?` is a slice of optional elements,
   `([]T)?` is an optional slice, `T??` is `Option[Option[T]]`.
   Repeated suffixes are legal and each wraps the preceding type:
   `T???` is `((T?)?)?`, hence `Option[Option[Option[T]]]`.
