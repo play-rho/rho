@@ -131,6 +131,27 @@ yields its literals — the ternary arms), and IR readers
 (`Term.Trap(msg) =>`) never register. The battery is 15 rows; the
 wasm backend joins set (d) at A11's heal.
 
+Two verifier rows followed, then the sweep: the runtime division
+seats' boot-road matrix completed (`div_zero_signed_test.rho` —
+all four zero-divisor cells carry green anchors now, the
+self-road matrix stays A11's), and the checker's comptime
+panic-text surface was censused and found COMPLETE — `.sval`
+mints exactly `index out of bounds` (the registered pending-C1
+row) plus a diag template, so a scan set (e) would guard one
+already-covered message and earns its absence honestly. The
+session's own verification, chunked under the 60-second cap:
+lang 201 + diag 304 + std 49 + corpus 46 + modsys 20 + the small
+dirs 32 + threads 9 = 661 fixtures green; the instrument
+batteries (fb 15, spec_cov 10, shadow-lint 4, cap 5, the selfcli
+pair 2+3) green; tier-0 gate chunks (4,7,9,9c,2h,fb,b0 then 2e at
+47s then 2i at 43s) green; the fmt_compare census re-run holds its
+registered state (177/178, A2's three where-sites); tier-1 and
+tier-2 plan shapes sum whole at 46 legs. The sandbox monster
+legs (2j-2q, 2jc, 2kl) exceed the 60-second per-command cap under
+the resident ring — their standing green is session 190's
+exercise on this same vintage, and the post-park full tier-0
+remains the row's acceptance.
+
 ### Session 190 (2026-11-24, from 18:15): W.R20 CUT 2 — THE SKIPPED-LEG AGGREGATE; THE A9 DOCS PASS COMMITTED (tools + docs only, the ring law holds)
 
 The freeze window's fourth session opens with the ring STILL
