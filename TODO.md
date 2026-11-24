@@ -360,7 +360,9 @@ the landed slices — lives in the phase file; this is the map onto them.
       std-driven input the syntax backlog grows from (the 3,767
       `x = x + …` accumulations and the span-returning `std.text`
       API are the next two).
-      Order: A2, A1, A9, D1 (defects + the leg that keeps them dead) →
+      Order: A2, A1, A9, A10, A11, D1 (defects + the leg that keeps
+      them dead — A10/A11's heals carry their fixture rows and the
+      shadow-lint gate leg in the same libs/ window) →
       B1/B2 (the printer's surface-form policy) → A3/A4/A5/A8
       (imports, one sweep) → C1 (the cast cliff) → B3/B4/B5/B6/B7 →
       C2 → D2.
