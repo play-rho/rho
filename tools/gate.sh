@@ -1154,7 +1154,7 @@ for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
          libs/compiler/zz_*.rho \
          tests/ir/*.rho \
          tests/strops/*_test.rho tests/multiline/*_test.rho \
-         tests/robust/*_test.rho; do
+         tests/robust/*_test.rho tools/*.rho examples/*/*.rho; do
     echo "$f" >> /tmp/gate-fmt-tierA.txt
 done
 # tier B: the drift-audit class must sit AT the boot-fmt fixpoint
@@ -1170,7 +1170,7 @@ done
 : > /tmp/gate-fmt-tierB.txt
 for f in libs/compiler/*.rho libs/compiler/*/*.rho libs/compiler/*/*/*.rho \
          libs/compiler/battery_*.rho libs/compiler/kernel_battery.rho \
-         libs/compiler/zz_*.rho tools/*.rho; do
+         libs/compiler/zz_*.rho tools/*.rho examples/*/*.rho; do
     # zz_gate_fmt.rho / zz_gate_rehost.rho are the legs'"'"' scratches
     # (gitignored, regenerated — tier A walks them, tier B skips
     # them: a half-written scratch must never read as drift)
