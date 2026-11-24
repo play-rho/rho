@@ -308,6 +308,21 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   out-of-bounds panic (a heap-loaded index) — the bounds
   guards exist on BOTH wasm roads, unlike the division seats.
 
+- **The full tier-1 gate exercise: GREEN whole** — 39/45 legs,
+  1570s wall (26 min), exit 0, under the resident ring flight;
+  the six skips are the five tier-2 legs (2mx/15/15b/16/ns —
+  docker twins and the parked-child family the flight has not
+  parked yet) plus leg 1 (the ring guard correctly refusing the
+  rebuild over the orphan). This is targets.md §8's own
+  "cumulative higher-tier runs exercise the skips" practice,
+  now proven for tier 1 on this tree; the aggregate line rode
+  the report (`legs: 39/45 green, 6 skipped (… not selected:
+  6)` — cut 2's line in its first real service). Every leg that
+  touches what this session moved ran green: 2d re-hosted the
+  floor (391s, pre-addition), the batteries (2b, 723s), the
+  sandbox group, the parities, the fuzz leg, fb 308/308, and
+  the budget benches.
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID
