@@ -304,7 +304,7 @@ channel.
 | `slice out of bounds` | invalid `s[a..b]` or `s[a..=b]` bounds, including a closed upper bound at the target's maximum `usize` whose exclusive successor cannot be represented (`type-system.md` §20; defect A9 tracks the current desugar bug) |
 | `make count negative` | **Current behavior until W.R19 C1 lands**: `make([]T, n)` with `n < 0`, including a comptime-known negative |
 | `index out of range` | **Pending W.R19 C1, not current behavior**: an integer at a `type-system.md` §20 conversion seat is negative or cannot be represented by the target's `usize`; C1 retires `make count negative` in the same landing |
-| `division by zero`    | `/0`, `%0` on integers                      |
+| `division by zero`    | `/0`, `%0` on integers (defects A10/A11 track the current wasm-road guard gaps — `TODO.md` W.R19; the comptime and native roads conform) |
 | `out of memory`       | allocator growth failure                    |
 | `stack overflow`      | unbounded user recursion                   |
 | `eq cycle`            | default `==` met a strong reference cycle  |
