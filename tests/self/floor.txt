@@ -129,3 +129,13 @@ tests/std/json_edges_test.rho
 # width boundaries, and the whole parse_i64/parse_u64 boundary
 # family — both roads agree on every cell
 tests/std/utf8_edges_test.rho
+# the params family (session 192): the SET channel's two-consumer
+# proof (the fake-clock widths, the u64 set, the face flags), the
+# comptime-fold rows, and the unsigned negative count — every cell
+# answers identically through the batched re-host
+tests/params/comptime_width_test.rho
+tests/params/comptime_width_set_test.rho
+tests/params/comptime_width_u64_set_test.rho
+tests/params/set_face_test.rho
+tests/params/fold_prune_test.rho
+tests/params/neg_unsigned_test.rho
