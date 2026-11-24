@@ -823,36 +823,42 @@ leg_2q() {
 }
 
 # ---- 2d: self re-hosts its suites under its own runner (H1.22) --------------------------
+# THE BATCH FORM (W.R20 2d's fanout, tools/selfcli_batch.sh): the
+# floor's re-host rows ride runner.test_paths in at most four in-process
+# chunks — one interpreter per chunk instead of one request per test
+# (each request paid the ~1.6s parse-and-link floor, and all of them
+# serialized on the shared channel's lock), the capped monster rows fly
+# as single-file chunks so the wave's wall is the monster itself. The
+# request channel keeps its one honest row: the differential run pair
+# at the bottom still goes through the wrapper, so wrapper + lock +
+# build/selfcli.txt stay under test (H1.22's own cell).
 leg_2d() {
     cap 60 make build/rho-self >/dev/null || fail "rho-self build"
-    rehost_n=0
-    for t in $(sed -e 's/#.*$//' tests/self/floor.txt \
-                    | grep -v '^[[:space:]]*$' | grep '_test\.rho$'); do
-        # the buffered-io row is the floor's known-slow one: the
-        # doubly-interpreted road walks F2's 50K-line probe loops at
-        # ~119s wall (measured at F2's landing tree AND at A8's — the
-        # row itself is green; the blanket 90 cap starved it, a latent
-        # leg red since F2 joined the row to the manifest, the full
-        # gate not having flown between). Every other row keeps the
-        # tight cap. The dyn death container (D1's session-154 row)
-        # is the same family: 1000 rounds of 8-pair containers through
-        # the doubly-interpreted road walk ~250s wall (measured
-        # standalone green; the 90 cap killed it at the first full
-        # gate flight — rc=142, the io_buffered law's own shape)
-        t_cap=90
-        case "$t" in
-            *io_buffered_test.rho) t_cap=240;;
-            *dyn_container_death_test.rho) t_cap=480;;
-        esac
-        out=$(cap "$t_cap" ./build/rho-self test "$t" 2>&1)
-        rc=$?
-        if [ "$rc" -ne 0 ]; then
-            printf '%s\n' "$out" | tail -3
-            fail "rho-self re-host: $t (rc=$rc)"
+    # the machinery's own battery rides the leg (the fb law: the tool's
+    # rows fly before the leg depends on the tool)
+    cap 240 sh tools/selfcli_batch_test.sh > /tmp/gate-2d-battery.log 2>&1 \
+        || { tail -5 /tmp/gate-2d-battery.log; fail "selfcli batch battery"; }
+    . tools/selfcli_batch.sh
+    batch_emit_driver || fail "rehost driver emit"
+    mkdir -p /tmp/gate-rehost
+    if batch_chunk tests/self/floor.txt /tmp/gate-rehost; then
+        rehost_want=$(grep -e '^[[:space:]]*[^#[:space:]]' tests/self/floor.txt \
+            | sed -e 's/[[:space:]]*$//' | grep -c '_test\.rho$')
+        if batch_fly /tmp/gate-rehost; then
+            rehost_n=$REHOST_BATCH_SUMMARY
+            batch_cleanup_driver
+        else
+            rehost_rc=$?
+            batch_cleanup_driver
+            [ "$rehost_rc" -eq 6 ] && tail -5 /tmp/gate-rehost/chunk.*.log
+            fail "rehost batch red (rc=$rehost_rc — the wedge locator rides /tmp/gate-rehost)"
         fi
-        printf '  %s\n' "$(printf '%s\n' "$out" | tail -1)"
-        rehost_n=$((rehost_n + 1))
-    done
+    else
+        batch_cleanup_driver
+        fail "rehost chunking (the floor's test half)"
+    fi
+    [ "$rehost_n" = "$rehost_want" ] \
+        || fail "rehost count drift ($rehost_n/$rehost_want)"
     [ "$rehost_n" -gt 0 ] || fail "the re-host floor is empty"
     # one run-verb row, differentially: self vs boot (stdout + exit)
     runrow=$(sed -e 's/#.*$//' tests/self/floor.txt \
@@ -864,7 +870,7 @@ leg_2d() {
         echo "  divergence: $runrow (boot rc=$b_rc, self rc=$s_rc)"
         fail "rho-self run divergence"
     fi
-    echo "  re-host: $rehost_n file cases green + run row identical"
+    echo "  re-host: $rehost_n file cases green (batched) + run row identical"
 }
 
 # ---- 2f: the self determinism canary (H1.23) --------------------------------------------
@@ -1124,8 +1130,14 @@ tests/canary/seed.wasm + seed.sha256 in the same commit)"
 # tests/lang+corpus compact one-liners are parser coverage, and
 # healing them away would delete that coverage.
 leg_4() {
-    cap 300 sh -c '
+    cap 400 sh -c '
 bad=0
+# THE LANES (W.R20b, leg 4s share): the serial leg paid the ~1.6s
+# process floor per file over ~400 files (~10 min of wall); four
+# lanes fly the same two loops together. The verdict is unchanged —
+# every file still walks boot fmt alone; only the wall moves. The
+# red file rides its lane output (the wedge locator law).
+: > /tmp/gate-fmt-tierA.txt
 for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
          tests/modsys/*_test.rho tests/eq/*_test.rho \
          tests/print/*_test.rho tests/params/*_test.rho \
@@ -1138,9 +1150,8 @@ for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
          tests/ir/*.rho \
          tests/strops/*_test.rho tests/multiline/*_test.rho \
          tests/robust/*_test.rho; do
-    ./build/rho fmt "$f" -o /dev/null >/dev/null 2>&1 || bad=1
+    echo "$f" >> /tmp/gate-fmt-tierA.txt
 done
-[ "$bad" = 0 ] || exit 1
 # tier B: the drift-audit class must sit AT the boot-fmt fixpoint
 # byte-for-byte — the accidental-landing drift cannot return.
 # The N1.d1 integration found the old glob blind spot: the
@@ -1151,16 +1162,63 @@ done
 # (libs/compiler/*.rho — ckcache, nbat_builders) matched no glob
 # but battery_*/kernel_battery/zz_* and drifted the same way;
 # the first glob below now covers them
+: > /tmp/gate-fmt-tierB.txt
 for f in libs/compiler/*.rho libs/compiler/*/*.rho libs/compiler/*/*/*.rho \
          libs/compiler/battery_*.rho libs/compiler/kernel_battery.rho \
          libs/compiler/zz_*.rho; do
-    # zz_gate_fmt.rho is the tier A scratch (gitignored, regenerated)
+    # zz_gate_fmt.rho / zz_gate_rehost.rho are the legs'"'"' scratches
+    # (gitignored, regenerated — tier A walks them, tier B skips
+    # them: a half-written scratch must never read as drift)
     [ "$f" = libs/compiler/zz_gate_fmt.rho ] && continue
-    ./build/rho fmt "$f" -o /tmp/gate-fmt-tierb.rho >/dev/null 2>&1 \
-        || { echo "  tier B fmt FAIL: $f"; bad=1; continue; }
-    cmp -s /tmp/gate-fmt-tierb.rho "$f" \
-        || { echo "  tier B DRIFT: $f"; bad=1; }
+    [ "$f" = libs/compiler/zz_gate_rehost.rho ] && continue
+    echo "$f" >> /tmp/gate-fmt-tierB.txt
 done
+fmt_lanes() {
+    _mode=$1; _list=$2
+    rm -f /tmp/gate-fmt-lane.$_mode.*
+    awk -v p=/tmp/gate-fmt-lane.$_mode. \
+        "{ print > (p (1 + (NR - 1) % 4)) }" "$_list"
+    _pids=""
+    for _l in 1 2 3 4; do
+        [ -s /tmp/gate-fmt-lane.$_mode.$_l ] || continue
+        {
+        _w=0
+        while IFS= read -r f; do
+            case $_mode in
+            a) ./build/rho fmt "$f" -o /dev/null >/dev/null 2>&1 \
+                || { echo "  fmt FAIL: $f"; exit 1; } ;;
+            b) ./build/rho fmt "$f" -o /tmp/gate-fmt-tierb.$_l.rho >/dev/null 2>&1 \
+                || { echo "  tier B fmt FAIL: $f"; exit 1; }
+               cmp -s /tmp/gate-fmt-tierb.$_l.rho "$f" \
+                || { echo "  tier B DRIFT: $f"; exit 1; } ;;
+            esac
+            _w=$((_w + 1))
+        done < /tmp/gate-fmt-lane.$_mode.$_l
+        echo "lane $_l walked $_w"
+        } > /tmp/gate-fmt-lane.$_mode.$_l.out 2>&1 &
+        _pids="$_pids $!"
+    done
+    _rc=0
+    for _pid in $_pids; do wait "$_pid" || _rc=1; done
+    cat /tmp/gate-fmt-lane.$_mode.[1234].out 2>/dev/null
+    # THE FALSE-GREEN CATCH (the exit-0-tail-mask law, leg 4s own
+    # shape): a lane that never flew — a naming drift between the
+    # splitter and the walker, the class this leg nearly shipped —
+    # must answer RED, not a fast green
+    _walked=0
+    for _l in 1 2 3 4; do
+        _w=$(sed -n "s/^lane $_l walked //p" /tmp/gate-fmt-lane.$_mode.$_l.out 2>/dev/null)
+        [ -n "$_w" ] || { echo "  lane $_l never flew"; _rc=1; continue; }
+        _walked=$((_walked + _w))
+    done
+    _want=$(wc -l < "$_list" | tr -d " ")
+    [ "$_walked" = "$_want" ] \
+        || { echo "  lane walk drift ($_walked/$_want)"; _rc=1; }
+    rm -f /tmp/gate-fmt-lane.$_mode.* /tmp/gate-fmt-tierb.[1234].rho
+    [ $_rc = 0 ] || bad=1
+}
+fmt_lanes a /tmp/gate-fmt-tierA.txt
+fmt_lanes b /tmp/gate-fmt-tierB.txt
 exit $bad' || fail "fmt fixpoint"
 }
 

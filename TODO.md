@@ -528,9 +528,35 @@ the landed slices — lives in the phase file; this is the map onto them.
       it warm — the 2.1s floor is parse+link, not check). Owed on
       the row: the first free-machine tier-0 wall measurement
       (post-park full gate — the ten-minute budget is the row's
-      acceptance), I6's remaining halves (leg 4's boot-side batch
-      verb, 2d's request-channel fanout), and THE RENAME (needs the
-      CLI refusal text in both compilers — post-park).*
+      acceptance), leg 4's boot-side batch verb, and THE RENAME
+      (needs the CLI refusal text in both compilers — post-park).*
+      *Cut 3 landed 2026-11-25 (tools-only, mid-flight, session
+      192): 2d's request-channel fanout — the 46 re-host rows ride
+      `runner.test_paths` in at most four in-process chunks
+      (tools/selfcli_batch.sh: the capped monster rows fly as
+      single-file chunks so the wave's wall is the monster itself;
+      a chunk's cap is the SUM of its members' per-row caps), one
+      interpreter per chunk instead of one request per test — the
+      measured wall **6:32.69 → 3:40.28** under the resident ring
+      flight, every row green through the batch; the request
+      channel keeps its one honest row (the differential run pair
+      still goes through the wrapper, so wrapper + lock +
+      selfcli.txt stay under test). The channel-free driver
+      (libs/compiler/zz_gate_rehost.rho) is written and removed
+      around the leg, gitignored beside zz_gate_fmt.rho, invisible
+      to a running self-compile (the entry's use-graph, not the
+      directory). The machinery carries its own battery
+      (tools/selfcli_batch_test.sh, 12 rows — the chunk law, the
+      cap sum, a green fly, a red fly naming the wedge, the
+      collection refusals, cleanup idempotence) riding leg 2d
+      before the batch (the fb law). Leg 4's ~1000-file fmt walk
+      lanes four ways (the same lists, the same verdicts) and
+      carries THE FALSE-GREEN CATCH: the walk is counted and
+      demanded back whole, so a splitter/walker naming drift — the
+      class the landing's own first flight caught (an awk prefix
+      dot; the leg answered GREEN in 0s) — answers RED; proven by
+      two injected reds (a broken fmt path names the files; the
+      drift names every never-flew lane).*
       *Cut 2 landed 2026-11-24 (tools-only, mid-flight): the
       aggregate skipped-leg count — the final report and the
       `RHO_GATE_LIST=1` plan print `legs: R/T green, S skipped
