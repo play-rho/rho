@@ -338,6 +338,17 @@ Tree arrives with ONE uncommitted docs pass from the night cut.
   reading holds the projection (55.2% remaining at 24.2h,
   average 364M/s, park ≈ Nov 26 ~00:45 CST).
 
+- **The D2 instrument's registered state holds exactly**: the
+  fmt_compare re-run over the moved tree answers 177/178
+  identical, 1 differ — the disagreement set is still A2's
+  three impl-`where` sites in `std/collections/lib.rho`
+  (the strict form's waiting room, byte for byte as
+  registered). No drift, nothing new to explain at the
+  release cut. The artifact watch is armed (polls for the
+  parked child or the interpreter's exit every five minutes —
+  an early exit fires the contingency's matching branch
+  instead of a silent surprise).
+
 ### Session 189 (2026-11-24): W.R20 CUT 1 — THE GATE'S OWN RUNTIME, TIERED AND BATCHED (tools-only, the ring law held)
 
 The freeze window's third session (02:52 →, ring healthy at PID
