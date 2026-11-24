@@ -59,6 +59,61 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 191 (2026-11-25, from 23:48): W.R21 — THE PANIC CATALOG BECOMES A CHECKED FACT (one commit: the tool, the battery, the leg, the catalogs, the anchors)
+
+Arrived to a CLEAN tree (session 190 committed its nineteen whole)
+and the ring flight healthy at PID 26139 — the session-186 law
+obeyed whole: ZERO libs/std edits, no boot rebuild, no writes to
+the ring's own seats; the day's surface is tools/, docs/, spec/,
+and tests/ only.
+
+The row landed in ONE commit, as its own law demands:
+`tools/panic_cov.py` (the extraction exact — emit_panic's
+definition skipped by the brace-after-paren shape, boot's internal
+C `panic()` excluded as the toolchain defect class it is, the
+prelude's two `expect(msg)` sites allowlisted with reasons, the
+host stops verified by literal search over boot/src so a renamed
+message cannot keep its row green silently); the 12-row
+`tools/panic_cov_test.sh` (mini-tree mutations under cap.sh —
+code-only, doc-only, stale allowlists both ways, drift,
+unanchored, host-anchor loss, the exclusion law, determinism);
+gate leg `pc` (tier 0, sub-second); and the catalogs aligned.
+
+The first real-tree flight found MORE than the registered backlog,
+exactly as the row promised:
+- BOTH catalogs said COMPLETE while `the separator is empty` lived
+  only in the docs page — spec §3 never gained the row when the
+  docs page did; the drift check caught it in the first run.
+- The eight code-only messages: five carried real pins already
+  (span, channel-capacity, spawn-slot-table's law, the corpus
+  cycle rows), three gained small fresh fixtures (`assertion
+  failed`, `assert_eq failed`, `the pattern is empty` — all four
+  new fixture files green 1/1 under the ordinary suite).
+- The four unanchored rows gained their anchor rows (out of
+  memory and the spawn pair as honest mechanism anchors, eq/hash
+  cycle to their corpus pins).
+- THE SHARP FIND — `remainder by zero`: boot's UNSIGNED remainder
+  guard (emit_divmod_uns) names the panic with its own message
+  while the signed seats, the comptime fold, and the self native
+  road all say `division by zero`; the catalogs' single `/0, %0`
+  row misdescribed the boot roads. The row split truthfully in
+  both catalogs, `lang/rem_zero_test.rho` pins the boot side
+  (1/1 green), and the unification rides A11's landing — its
+  cell carries the parity sentence now.
+
+The housekeeping row of the successor list ran first: the live
+log CUT at the session-189 boundary (sessions 187–189 verbatim to
+[2026-11-23--11-24-s187-189-wr20-gate-runtime.md](2026-11-23--11-24-s187-189-wr20-gate-runtime.md),
+586 lines; live 387) — its own commit (9a048d5), the D3 guard
+green after it.
+
+Evidence: `RHO_GATE_ONLY=pc` GREEN (the report's twenty reachable
+messages, twenty-one rows per catalog, twenty-one anchored, every
+check none, verdict ok); the battery 12/12; leg 14 GREEN on the
+cut tree; the registry's aggregate line intact (46 legs, tier
+buckets sum). The W.R19 surface itself untouched — A2 and the
+heals still owe their post-park libs/ window.
+
 ### Session 190 (2026-11-24, from 18:15): W.R20 CUT 2 — THE SKIPPED-LEG AGGREGATE; THE A9 DOCS PASS COMMITTED (tools + docs only, the ring law holds)
 
 The freeze window's fourth session opens with the ring STILL

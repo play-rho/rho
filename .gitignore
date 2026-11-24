@@ -20,3 +20,5 @@ vendor/
 dist/
 packages/prettier-plugin-rho/rho.wasm
 zz_gate_fmt.rho
+__pycache__/
+*.pyc

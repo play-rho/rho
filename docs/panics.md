@@ -21,14 +21,23 @@ Every panic prints exactly `panic: <message>` on stderr and exits
 | `slice out of bounds` | invalid `s[a..b]` or `s[a..=b]` bounds, including a closed upper bound at the target's maximum `usize` whose exclusive successor cannot be represented ([`spec/type-system.md`](../spec/type-system.md) §20; defect A9 tracks the current desugar bug) |
 | `make count negative` | **Current behavior until W.R19 C1 lands**: `make([]T, n)` with `n < 0`, including a comptime-known negative |
 | `index out of range` | **Pending W.R19 C1, not current behavior**: an integer at a [`spec/type-system.md`](../spec/type-system.md) §20 conversion seat is negative or cannot be represented by the target's `usize`; C1 retires `make count negative` in the same landing |
-| `division by zero` | `/0`, `%0` on integers (A11 tracks self wasm's runtime zero-divisor guard gap; A10 separately tracks the signed-MIN lowering defects — [`TODO.md`](../TODO.md) W.R19; the comptime and native zero-divisor guards conform) |
+| `division by zero` | `/0`, and `%0` on the signed seats, at comptime, and on the self native road (A11 tracks self wasm's runtime zero-divisor guard gap; A10 separately tracks the signed-MIN lowering defects — [`TODO.md`](../TODO.md) W.R19; the comptime and native zero-divisor guards conform) |
+| `remainder by zero` | `%0` on the UNSIGNED remainder seat of the boot-emitted wasm roads — the emitted guard's own message, distinct from the signed seat's; the self native road panics `division by zero` for the same action, and the message-parity unification rides A11's backend-guard landing (found by `panic_cov`'s first flight, 2026-11-24) |
 | `out of memory` | allocator growth failure |
 | `stack overflow` | unbounded user recursion |
 | `eq cycle` | default `==` met a strong reference cycle |
 | `hash cycle` | default `hash` met a strong reference cycle |
 | `unwrap on empty` | prelude `Option.get` / `Result.unwrap` on `None`/`Err`; `Option.expect(msg)` / `Result.expect(msg)` panic with the caller's message |
-| `the separator is empty` | a `std.text` splitter with an empty separator (`split`, `split_once`, `replace`'s empty pattern) |
+| `assertion failed` | prelude `assert(cond)` on a false condition |
+| `assert_eq failed` | prelude `assert_eq(a, b)` on unequal operands |
+| `the separator is empty` | a `std.text` splitter with an empty separator (`split`, `split_once`) |
+| `the pattern is empty` | `std.text` `replace` with an empty pattern |
+| `the span is out of bounds` | a `std.text` span argument outside the string (`at > to || to > len`) |
+| `channel: the capacity is the ring's slot count — zero has no bounded meaning` | a `Channel` built with capacity 0 — the bounded ring's modulo would be undefined |
+| `rand: random_get failed` | the host's `random_get` returned failure (std.rand's seat) |
+| `time: clock_time_get failed` | the host's `clock_time_get` returned failure (std.time's seat) |
 | `thread: spawn refused by host` | a spawn reached a host with no threads (the capability const prunes the path at compile time — this panic is the honesty backstop) |
+| `thread: the spawn slot table is full` | a spawn into an exhausted 64-slot spawn table ([`spec/type-system.md`](../spec/type-system.md) §27) |
 
 ## The boundary statements behind the table
 
@@ -62,14 +71,27 @@ set that must migrate before C1 may be called landed:
 
 | row | pinned by |
 | --- | --- |
-| index/slice out of bounds | `lang/array_*`, `strops/slicing`, the truncation fuzz leg (truncated sources stay defined) |
+| `index out of bounds` / `slice out of bounds` | `lang/array_*`, `strops/slicing`, the truncation fuzz leg (truncated sources stay defined) |
 | maximum closed slice bound (defect A9) | new exit-101/stderr regression required by TODO.md W.R19 A9; not currently present |
-| make count negative | `lang/make_negative_test`, `lang/make_negative_var_test` |
-| index out of range (pending C1) | current `make` anchors above plus `diag/make_count_type_test` and `diag/make_neg_unfit_test`; new conversion fixtures are registered and these anchors migrate at C1's landing |
-| division by zero | `corpus/082_panic_div_test.rho` pins constant `/0`; there is no current `%0` or non-foldable runtime matrix. A11 owes signed/unsigned i32/i64 `/0` AND `%0` rows on every backend before this coverage claim is complete; A10 separately owns the signed-MIN value rows |
-| unwrap on empty | `lang/panic_test` (the one-line law), the Option/Result method rows (`lang/prelude_methods`) |
-| the std.text separator law | `std/text_panic_test` |
-| stack overflow | the interpreter's depth cap; the smoke batteries' recursion rows |
+| `make count negative` | `lang/make_negative_test`, `lang/make_negative_var_test` |
+| `index out of range` (pending C1) | current `make` anchors above plus `diag/make_count_type_test` and `diag/make_neg_unfit_test`; new conversion fixtures are registered and these anchors migrate at C1's landing |
+| `division by zero` | `corpus/082_panic_div_test.rho` pins constant `/0`; there is no current signed `%0` or non-foldable runtime matrix. A11 owes signed/unsigned i32/i64 `/0` AND `%0` rows on every backend before this coverage claim is complete; A10 separately owns the signed-MIN value rows |
+| `remainder by zero` | `lang/rem_zero_test.rho` pins the unsigned seat's runtime `%0` message on the boot road; the cross-road parity rows ride A11's landing with it |
+| `out of memory` | the allocator's own growth-failure stop (no fixture can force the host's memory ceiling deterministically) |
+| `stack overflow` | the interpreter's depth cap; `corpus/083_stack_overflow_test.rho` and the smoke batteries' recursion rows |
+| `eq cycle` | `corpus/084_eq_cycle_test.rho` |
+| `hash cycle` | `corpus/085_hash_cycle_test.rho` |
+| `unwrap on empty` | `lang/panic_test` (the one-line law), the Option/Result method rows (`lang/prelude_methods`) |
+| `assertion failed` | `lang/assert_panic_test.rho` |
+| `assert_eq failed` | `lang/assert_eq_panic_test.rho` |
+| `the separator is empty` | `std/text_panic_test` |
+| `the pattern is empty` | `std/text_pattern_panic_test.rho` |
+| `the span is out of bounds` | `std/text_span_panic_test`, `std/text_span_panic2_test` |
+| `channel: the capacity is the ring's slot count — zero has no bounded meaning` | `lang/sync_channel_cap0_test` |
+| `rand: random_get failed` | the wasi host contract plus the seat's own guard (a failing host is not forceable deterministically) |
+| `time: clock_time_get failed` | the wasi host contract plus the seat's own guard (same shape) |
+| `thread: spawn refused by host` | the capability const's compile-time pruning plus the emission seat — the honesty backstop no fixture can reach |
+| `thread: the spawn slot table is full` | the 64-slot table law (`spec/type-system.md` §27) plus the emission seat — forcing 64 live threads is load-dependent, not a fixture's business |
 
 A current panic row without its anchor is a defect in this page —
 the catalog and the map move in the same commit or neither moves. A

@@ -344,7 +344,14 @@ the landed slices — lives in the phase file; this is the map onto them.
       the heal and pass after it; A10 owns the separate divmin/modmin
       rows. Existing 082 remains the constant-`/0` anchor, not proof
       of runtime or `%0` coverage. The fixtures ride the same libs/
-      window — no red row rides the release tree.
+      window — no red row rides the release tree. panic_cov's first
+      flight (2026-11-25) adds the message-parity cell: boot's
+      UNSIGNED remainder guard names the panic `remainder by zero`
+      (emit_divmod_uns's own ternary) while the signed seats, the
+      comptime fold, and the self native road all say `division by
+      zero` — the unification plus the cross-road `%0` message rows
+      ride this landing (`lang/rem_zero_test.rho` pins the boot
+      side meanwhile; the catalogs carry the split truthfully).
       **B · lawed, needs AST or checker work:** B1 completes the
       printer's **authored-form** policy — `if let`, `while let`,
       `let else`, `T?`, closed slices and closed match ranges (no
@@ -543,7 +550,7 @@ the landed slices — lives in the phase file; this is the map onto them.
       2b are diagnostics, not that baseline; adding a separate ~90s
       rebuild estimate does not turn them into a measured full run.
       The first complete free-machine measurement remains owed.
-- [ ] **W.R21 — `panic_cov`: the catalog becomes a checked fact**
+- [x] **W.R21 — `panic_cov`: the catalog becomes a checked fact**
       (registered 2026-11-24). Both catalogs say **complete**
       (`docs/panics.md`'s header, `spec/spec.md` §3's title); the
       first run of this row's tool already finds **8 reachable
@@ -580,6 +587,28 @@ the landed slices — lives in the phase file; this is the map onto them.
       `thread: spawn refused by host` (§11's map names none of
       them). Catalog, anchor table, and tool land in one commit —
       the page's own law.
+      *LANDED WHOLE 2026-11-25 (session 191, one commit — the
+      page's own law held): `tools/panic_cov.py` + the 12-row
+      `tools/panic_cov_test.sh` (mini-tree mutations, cap-wrapped)
+      + gate leg `pc` (tier 0, milliseconds) + the catalogs and
+      anchors aligned. The first real-tree flight found MORE than
+      the registered backlog: both catalogs said COMPLETE while
+      `the separator is empty` lived only in the docs page (spec §3
+      had never gained it), the eight code-only messages all
+      carried real pins or gained small fixtures (`assert`,
+      `assert_eq`, `replace`'s empty pattern), the four unanchored
+      rows gained their anchor rows, and — the sharp find — boot's
+      UNSIGNED remainder guard names its panic `remainder by zero`
+      (emit_divmod_uns's own ternary) while the signed seats, the
+      comptime fold, and the self native road all say `division by
+      zero`: a cross-road message-parity gap the catalogs' single
+      `/0, %0` row misdescribed. The row split truthfully in both
+      catalogs, `lang/rem_zero_test.rho` pins the boot side, and
+      the unification rides A11's backend-guard landing (its cell
+      carries the cell now). The allowlists self-heal: a pending
+      row that becomes code-backed, or an allowlisted dynamic site
+      that goes literal or moves, trips the leg until the entry is
+      retired.*
 
 Sequencing of the new register (the user directive: windows last,
 the rest soon): the 0.3.0 tag closes → **N1.d1** (smallest,

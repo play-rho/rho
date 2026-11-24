@@ -1,0 +1,14 @@
+// spec: docs/panics.md — replace's empty-pattern arm: `from` with
+// no bytes has nothing to swap, so the seat refuses by name — the
+// same shape as split's empty separator, its own message (the
+// row's anchor, W.R21).
+// exit: 101
+// out: before
+// err: panic: the pattern is empty
+use std.text;
+fn main() -> i32 {
+  printf("before\n");
+  let out = text.replace("a,b", "", "x");
+  printf("unreachable {}\n", len(out) as i32);
+  return 0;
+}

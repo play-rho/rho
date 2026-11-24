@@ -1,0 +1,9 @@
+// spec: docs/panics.md — the prelude assert seat: a false condition
+// panics by name and exits 101 (the checked-fact receipt; the row's
+// anchor, W.R21).
+// exit: 101
+// err: panic: assertion failed
+fn main() -> i32 {
+  assert(1 == 2);
+  return 0;
+}

@@ -1,0 +1,198 @@
+#!/bin/sh
+# panic_cov_test.sh — the rows for tools/panic_cov.py (the catalog
+# becomes a checked fact). Every row rides cap.sh (the house
+# anti-wedge wrapper), so the whole file bounds at well under a
+# minute.
+#
+#   1  the real tree: exit 0, verdict ok
+#   2  the real tree: two runs byte-identical (determinism)
+#   3  mini tree green: code+host+catalogs+allowlists aligned
+#   4  code-only: an unreachable-by-catalog message trips, named
+#   5  doc-only: a row nothing reaches trips, named
+#   6  stale doc-only allowlist: the row became code-backed
+#   7  fresh nonliteral slot: an unregistered dynamic message trips
+#   8  stale nonliteral allowlist: the site moved
+#   9  catalog drift: the two tables disagree
+#  10  unanchored: a row the anchor table does not name
+#  11  host anchor lost: the literal left boot/src
+#  12  exclusions: boot's engine trap text never becomes a row
+#
+# Output: one ok/FAIL line per row, then N/M passed; nonzero exit
+# on any FAIL.
+
+cd "$(dirname "$0")/.." || exit 71
+pass=0; tot=0
+
+row() { tot=$((tot+1)); if [ "$1" = 0 ]; then pass=$((pass+1)); echo "ok $tot - $2";
+else echo "FAIL $tot - $2"; fi }
+
+# ---- the mini tree: code {a,b} + the four host stops + one pending row ----
+# prelude lines 159 and 221 carry the allowlisted dynamic sites (the
+# comment padding keeps the line numbers exact; comment stripping
+# preserves numbering).
+mini_tree() {
+    rm -rf "$1"
+    mkdir -p "$1/boot/src" "$1/boot/prelude" "$1/std/x" "$1/docs"
+    cat > "$1/boot/src/kern.c" <<'EOF'
+// the host stops' strings live in this file: stack overflow,
+// out of memory, eq cycle, hash cycle
+void f(void *em) {
+    emit_panic(em, "b");
+}
+EOF
+    python3 - "$1" <<'EOF'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]) / "boot/prelude/prelude.rho"
+lines = ["// pad"] * 159          # 1-based line 159 = index 158
+lines[158] = "  let x = panic(msg)"
+lines += ["// pad"] * (221 - len(lines))
+lines[220] = "  let y = panic(msg)"   # line 221
+p.write_text("\n".join(lines) + "\n")
+EOF
+    printf 'pub fn g() -> i32 {\n  panic("a");\n  return 0;\n}\n' > "$1/std/x/lib.rho"
+    for m in a b "stack overflow" "out of memory" "eq cycle" "hash cycle" "index out of range"; do
+        printf '| `%s` | when |\n' "$m"
+    done > "$1/catalog.rows"
+    # docs catalog + anchor table (every row named backticked)
+    {
+        printf '# t\n\n## The catalog (complete)\n\n| panic | when |\n| --- | --- |\n'
+        cat "$1/catalog.rows"
+        printf '\n## Where every row is pinned\n\n| row | pinned by |\n| --- | --- |\n'
+        awk '{ print substr($0, 1, index($0, "| when")-2) " | the seat |" }' "$1/catalog.rows"
+    } > "$1/docs/panics.md"
+    {
+        printf '# t\n\n## 3. Panic catalog (complete)\n\n| panic | when |\n| --- | --- |\n'
+        cat "$1/catalog.rows"
+        printf '\n## 4. next\n\nbody\n'
+    } > "$1/spec.md.tmp"
+    mkdir -p "$1/spec"
+    mv "$1/spec.md.tmp" "$1/spec/spec.md"
+    rm -f "$1/catalog.rows"
+}
+
+pc() { python3 tools/panic_cov.py --root "$1" 2>&1; }
+
+# ---- 1: the real tree is green -----------------------------------------------
+pc . > /tmp/pcov_t1.log 2>&1; rc=$?
+grep -q "^verdict: ok$" /tmp/pcov_t1.log && [ "$rc" -eq 0 ]
+row $? "real tree green (rc $rc)"
+
+# ---- 2: determinism, two real-tree runs byte-identical ------------------------
+pc . > /tmp/pcov_t2a.log 2>&1
+pc . > /tmp/pcov_t2b.log 2>&1
+cmp -s /tmp/pcov_t2a.log /tmp/pcov_t2b.log
+row $? "two runs byte-identical"
+
+# ---- 3: the mini tree green ----------------------------------------------------
+T=/tmp/pcov_mini
+mini_tree "$T"
+pc "$T" > /tmp/pcov_t3.log 2>&1; rc=$?
+grep -q "^verdict: ok$" /tmp/pcov_t3.log && [ "$rc" -eq 0 ]
+row $? "mini tree green (rc $rc)"
+
+# ---- 4: code-only trips, named -------------------------------------------------
+mini_tree "$T"
+printf 'void h(void *em) {\n    emit_panic(em, "zz");\n}\n' >> "$T/boot/src/kern.c"
+pc "$T" > /tmp/pcov_t4.log 2>&1; rc=$?
+grep -q '^code-only (a reachable message with no catalog row): 1$' /tmp/pcov_t4.log \
+    && grep -q 'zz' /tmp/pcov_t4.log && [ "$rc" -eq 1 ]
+row $? "code-only trips and names zz (rc $rc)"
+
+# ---- 5: doc-only trips, named ---------------------------------------------------
+mini_tree "$T"
+python3 - "$T" <<'EOF'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]) / "docs/panics.md"
+t = p.read_text().replace("## Where every row is pinned",
+                          "| `q` | when |\n\n## Where every row is pinned")
+p.write_text(t)
+EOF
+pc "$T" > /tmp/pcov_t5.log 2>&1; rc=$?
+grep -q '^doc-only (a catalog row nothing reaches): 1$' /tmp/pcov_t5.log \
+    && grep -q '  q' /tmp/pcov_t5.log && [ "$rc" -eq 1 ]
+row $? "doc-only trips and names q (rc $rc)"
+
+# ---- 6: stale doc-only allowlist ------------------------------------------------
+mini_tree "$T"
+printf 'void h(void *em) {\n    emit_panic(em, "index out of range");\n}\n' >> "$T/boot/src/kern.c"
+pc "$T" > /tmp/pcov_t6.log 2>&1; rc=$?
+grep -q '^stale doc-only allowlist (the row became code-backed): 1$' /tmp/pcov_t6.log \
+    && [ "$rc" -eq 1 ]
+row $? "stale doc-only allowlist trips (rc $rc)"
+
+# ---- 7: fresh nonliteral slot trips ----------------------------------------------
+mini_tree "$T"
+printf '  let z = panic(m)\n' >> "$T/boot/prelude/prelude.rho"
+pc "$T" > /tmp/pcov_t7.log 2>&1; rc=$?
+grep -q '^nonliteral message slot (register it with a reason): 1$' /tmp/pcov_t7.log \
+    && grep -q 'prelude.rho:222' /tmp/pcov_t7.log && [ "$rc" -eq 1 ]
+row $? "fresh nonliteral slot trips (rc $rc)"
+
+# ---- 8: stale nonliteral allowlist ------------------------------------------------
+mini_tree "$T"
+python3 - "$T" <<'EOF'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]) / "boot/prelude/prelude.rho"
+lines = p.read_text().split("\n")
+lines[158] = '  let x = panic("literal now")'
+p.write_text("\n".join(lines))
+EOF
+pc "$T" > /tmp/pcov_t8.log 2>&1; rc=$?
+grep -q '^stale nonliteral allowlist (the site moved or went literal): 1$' /tmp/pcov_t8.log \
+    && [ "$rc" -eq 1 ]
+row $? "stale nonliteral allowlist trips (rc $rc)"
+
+# ---- 9: catalog drift --------------------------------------------------------------
+mini_tree "$T"
+python3 - "$T" <<'EOF'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]) / "spec/spec.md"
+p.write_text(p.read_text().replace("| `eq cycle` | when |\n", ""))
+EOF
+pc "$T" > /tmp/pcov_t9.log 2>&1; rc=$?
+grep -Fq "docs-only ['eq cycle'], spec-only []" /tmp/pcov_t9.log \
+    && grep -q '^catalog drift' /tmp/pcov_t9.log && [ "$rc" -eq 1 ]
+row $? "catalog drift trips (rc $rc)"
+
+# ---- 10: unanchored -----------------------------------------------------------------
+mini_tree "$T"
+python3 - "$T" <<'EOF'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]) / "docs/panics.md"
+t = p.read_text().replace("| `b` | the seat |\n", "")
+p.write_text(t)
+EOF
+pc "$T" > /tmp/pcov_t10.log 2>&1; rc=$?
+grep -q '^unanchored (a row the anchor table does not name): 1$' /tmp/pcov_t10.log \
+    && grep -q '  b' /tmp/pcov_t10.log && [ "$rc" -eq 1 ]
+row $? "unanchored trips and names b (rc $rc)"
+
+# ---- 11: host anchor lost ------------------------------------------------------------
+mini_tree "$T"
+python3 - "$T" <<'EOF'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]) / "boot/src/kern.c"
+p.write_text(p.read_text().replace("eq cycle", "cycle-eq"))
+EOF
+pc "$T" > /tmp/pcov_t11.log 2>&1; rc=$?
+grep -q '^host anchor lost (a host stop'"'"'s literal left boot/src): 1$' /tmp/pcov_t11.log \
+    && grep -q '  eq cycle' /tmp/pcov_t11.log && [ "$rc" -eq 1 ]
+row $? "host anchor lost trips (rc $rc)"
+
+# ---- 12: exclusions: engine trap text is never a row ----------------------------------
+mini_tree "$T"
+printf 'void h(void *em) {\n    emit_panic(em, "wasm: fuel exhausted");\n}\n' >> "$T/boot/src/kern.c"
+pc "$T" > /tmp/pcov_t12.log 2>&1; rc=$?
+grep -q '^excluded (toolchain traps): 1$' /tmp/pcov_t12.log \
+    && grep -q '^code-only (a reachable message with no catalog row): none$' /tmp/pcov_t12.log \
+    && [ "$rc" -eq 0 ]
+row $? "engine trap text excluded, tree stays green (rc $rc)"
+
+echo "$pass/$tot passed"
+[ "$pass" -eq "$tot" ]
