@@ -703,11 +703,32 @@ TODO items (in rough value order, none scheduled yet):
   the spec↔type-system file confusions, and the `§type-system
   90` typo order — plus three uncovered rows the channels did
   not name (§32.4/§32.5/§32.6 carry no label at all). All
-  registered in the expectation file, none healed: spec/ and
-  tests/ stay byte-stable through the release hold, and the
-  post-park fixture-label pass owns every re-point together with
-  the spec-heading decision (gain the subheadings or re-point
-  the labels). The tool's third source joined the same window:
+  registered in the expectation file, none healed AT
+  REGISTRATION: spec/ and tests/ stay byte-stable through the
+  release hold, and the post-park fixture-label pass owns every
+  re-point together with the spec-heading decision (gain the
+  subheadings or re-point the labels). **THE PASS LANDED
+  2026-11-25 (session 192, mid-hold)**: the nine cited
+  §30.x/§31.x subheadings gained their headings (pure structure
+  over the existing numbered paragraphs — 30.1 Declaration, 30.2
+  The impl pins, 30.3 Projection, 30.4 Resolution is at
+  instantiation, 30.5 Iterator uses an associated seat, 31.1 The
+  attribute, 31.2 The field law, 31.4 The crossing, 31.5 The
+  ownership law; the uncited 31.3 stays a paragraph so the
+  uncovered residual does not grow), eleven fixtures re-pointed
+  by content (the file confusions to their laws' homes —
+  type-system §17 for the loop-exit pair, §19 for the unsafe
+  window's two, §20 ×4, spec §1.1/§1.6 for fn values and the FFI
+  whitelist, §3 for the `§type-system 90` typo order), the
+  expected residual retired 17 dangling + 2 uncovered rows (18 →
+  1: the ladder's §2.2, whose heading needs NEW LAW PROSE and
+  stays the registered post-park item), and the drift battery
+  re-specimen'd onto §2.2 (10/10). The mid-hold landing's
+  honesty: every touched file's change is a comment line or a
+  spec heading — the runner's goldens pass byte-identical on all
+  eleven, so no superdiff verdict can move; no red row rides the
+  release tree, the registration's own law. The tool's third
+  source joined the same window:
   `--docs` scans the LIVE docs set (docs/ minus status-log/,
   whose entries are point-in-time records) for the same
   file-prefixed citations — 180 found, 12 dangling, all
