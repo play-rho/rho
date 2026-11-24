@@ -198,10 +198,23 @@ accept set; the consolidation (utf8's pair re-homed on text's
 core, or retired) is a named-window decision, not a drive-by —
 the 0.4.0 breaking window is closed.
 
+**THE SESSION'S VERDICT FLIGHT (03:23→03:37)**: the whole flyable
+tier-0 set — 24 legs (everything but leg 1's ring-guarded rebuild
+and the parked-child family) — answered GREEN in one flight, 883s
+wall under the resident ring flight (a diagnostic shape, not the
+row's acceptance baseline: leg 1 + leg 2b ride the post-park
+complete run). Leg pc flew for the FIRST TIME in this flight —
+zero seconds, green, the unflowed-leg fix's proof at scale — and
+the catch itself answered clean across all 24 (every selected leg
+recorded its flight). 680/680 in leg 2, the floor's 54 rows green
+through the batched re-host, the benches at budget, the CLI/LSP/
+plugin/guard legs untouched and green.
+
 Time accounting: the session opened 02:39 with the ring mid-flight;
 the first four commits landed by 03:08, the docs/tools tail by
-03:21, every command alarm-capped, the heavy flights in background
-under their own caps. The park window
+03:21, the verification verdict 03:37 — sixteen commits, every
+command alarm-capped, the heavy flights in background under their
+own caps. The park window
 (artifact-first check, then the release, then the libs/ rows — A2
 first, A10/A11's fixture rows, the rename, the tier-0 measurement)
 is the next session's opening move unless the ring parks inside
