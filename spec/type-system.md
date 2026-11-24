@@ -1574,14 +1574,18 @@ type that is only knowable from the impl. This is the 0.4.0
 register's item 2; the law is settled here before any compiler
 work (the register's own discipline).
 
-1. **Declaration.** Inside a trait, `type Item;` declares a seat.
+### 30.1 Declaration
+
+Inside a trait, `type Item;` declares a seat.
    A seat has **no default** and **no bound** in 0.4.0 (both are
    additive windows; the no-defaults law is §28.2's own). A trait
    may declare several seats; seats and methods interleave freely.
    The seat's name shares the trait's member namespace: a seat and
    a method with one name is a declaration collision.
 
-2. **The impl pins.** A satisfying impl pins every seat of its
+### 30.2 The impl pins
+
+A satisfying impl pins every seat of its
    trait exactly once: `type Item = i32;`. The right side is a
    type expression over names visible at the impl, including the
    impl's own generics — `impl[K, V] MapIter[K, V] for Map[K, V] {
@@ -1591,7 +1595,9 @@ work (the register's own discipline).
    impl surface for coherence: one pin per (trait, type, seat),
    the §4 duplicate/ambiguity laws whole.
 
-3. **Projection.** Where a generic parameter is bounded by a
+### 30.3 Projection
+
+Where a generic parameter is bounded by a
    trait with a seat, the projection `T.Item` names the pinned
    type in any type position — parameter and return annotations,
    let annotations, struct fields, enum payloads, constructor
@@ -1601,7 +1607,9 @@ work (the register's own discipline).
    is not `Eq` until it is a concrete type — the bound's own law;
    bounded seats are the registered additive window).
 
-4. **Resolution is at instantiation.** A projection never reaches
+### 30.4 Resolution is at instantiation
+
+A projection never reaches
    a checked tree of concrete code: the generic-instance machinery
    (the clone mint, §21's method-parameter wave law) substitutes
    the bounded parameter for the concrete type and the projection
@@ -1611,7 +1619,9 @@ work (the register's own discipline).
    projection syntax: pins render substituted, and the byte law
    with boot holds at every seat.
 
-5. **Iterator uses an associated seat.** Its final declaration is
+### 30.5 Iterator uses an associated seat
+
+Its final declaration is
    `trait Iterator { type Item; fn next(mut self) -> Option[Item]; }`.
    The `for` lowering types the bound copy from the impl's pin;
    `Iterator[T]` is an arity error rather than an alternate spelling
@@ -1632,7 +1642,9 @@ a struct declaration may pin its payload to the C layout and cross
 the boundary as a plain value copy. The law is settled here before
 any compiler work (the register's own discipline, §30's twin).
 
-1. **The attribute.** `#[repr(C)]` precedes a struct declaration.
+### 31.1 The attribute
+
+`#[repr(C)]` precedes a struct declaration.
    rho has no attribute grammar today; the attribute seat is
    minimal and closed — exactly one attribute name exists in
    0.4.0 (`repr`), its argument is exactly `C`, and it attaches
@@ -1640,7 +1652,9 @@ any compiler work (the register's own discipline, §30's twin).
    is a parse refusal naming the attribute surface ("the
    attribute seat carries 'repr(C)' alone in 0.4.0").
 
-2. **The field law.** A `#[repr(C)]` struct's fields are the
+### 31.2 The field law
+
+A `#[repr(C)]` struct's fields are the
    scalar whitelist whole — the integer and float widths, `bool`,
    `usize`, payload-free enums (the C-enum shape), and `[N]T`
    rows of exactly those. **Managed fields refuse** — `string`,
@@ -1661,7 +1675,9 @@ any compiler work (the register's own discipline, §30's twin).
    shape, not the in-rho representation; `rho_size_of` answers
    the headered size, the boundary copy is the payload stride.
 
-4. **The crossing.** A `#[repr(C)]` struct may appear as an
+### 31.4 The crossing
+
+A `#[repr(C)]` struct may appear as an
    extern fn's parameter and result type — the C side receives
    and returns the struct by value (the sret lowering rides the
    target ABI: aggregates over the register count pass by hidden
@@ -1671,7 +1687,9 @@ any compiler work (the register's own discipline, §30's twin).
    by-value aggregate — the repr(C) struct is the spelled,
    nameable form; pass a struct reference or scalars otherwise).
 
-5. **The ownership law.** The by-value copy is a plain byte copy
+### 31.5 The ownership law
+
+The by-value copy is a plain byte copy
    — no retain, no release, no death check. A `#[repr(C)]`
    struct therefore carries no `Drop` impl (the impl refuses at
    the declaration: a value copy would skip the death check by

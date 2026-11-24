@@ -1,4 +1,4 @@
-// spec: spec §19's third target split — intrinsics.native.* names
+// spec: type-system §19's third target split — intrinsics.native.* names
 // NATIVE facts (isa/os/page_size, compile-time constants of the
 // target, D6 of the 0.3.0 wave); the wasm roads refuse the whole
 // table by name (the memory_grow twin's mirror — "grow the linear

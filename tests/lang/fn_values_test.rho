@@ -1,4 +1,4 @@
-// spec: type-system §1.1 — fn values are managed values: a named
+// spec: spec §1.1 — fn values are managed values: a named
 // fn referenced in value position pushes [table slot, 0] (defect 18)
 // exit: 0
 // out: 3 7

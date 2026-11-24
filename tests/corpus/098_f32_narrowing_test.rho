@@ -1,4 +1,4 @@
-// spec: spec §20 — THE F32 NARROWING LAW (session 58): a float
+// spec: type-system §20 — THE F32 NARROWING LAW (session 58): a float
 // literal at an f32 binding DEMOTES at the let — the value
 // stored is f32(0.1), and every promote back to f64 (the fmt
 // lane) reads the demoted bits. The self road kept the raw f64

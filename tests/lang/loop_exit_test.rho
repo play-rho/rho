@@ -1,4 +1,4 @@
-// spec: spec §6.5 — an unconditional loop exits only through a
+// spec: type-system §17 — an unconditional loop exits only through a
 // break; with none, the code after the loop is unreachable and the
 // fn's return rides the loop's own returns. The lowering once
 // resurrected the unreachable exit and fed the fn tail a

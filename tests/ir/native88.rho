@@ -1,4 +1,4 @@
-// native88.rho — THE NATIVE FACTS E2E (N1.x 9c-2, D6): spec §19's
+// native88.rho — THE NATIVE FACTS E2E (N1.x 9c-2, D6): type-system §19's
 // third target split, the memory_grow twin's mirror. The values
 // are compile-time constants of the TARGET folded by the driver
 // rewrite (never runtime calls) — so the EXPECTATION is the

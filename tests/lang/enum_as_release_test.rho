@@ -1,4 +1,4 @@
-// spec: §type-system 90 — `enum_value as i32` yields the tag; the
+// spec: type-system §3 — `enum_value as i32` yields the tag; the
 // operand row owns its payload +1s (the operand-park law the eq
 // seat joined), so the tag read — a borrow — must leave the parked
 // row's own counts dead at the seat: before this fixture the row

@@ -62,11 +62,13 @@ rc=$?
 row $? "uncovered drift - side (rc $rc)"
 
 # ---- 5: dangling drift ---------------------------------------------------------------
-sed "/^dangling: spec §20 /d" tools/spec_cov_expected.txt > /tmp/spec_cov_t5.txt
+# the specimen is the ONE still-registered dangling token (spec §20's
+# citations were repaired at the 2026-11-25 label sweep — session 192)
+sed "/^dangling: type-system §2.2 /d" tools/spec_cov_expected.txt > /tmp/spec_cov_t5.txt
 tools/cap.sh -t 30 python3 tools/spec_cov.py --expect /tmp/spec_cov_t5.txt \
     >/tmp/spec_cov_t5.log 2>&1
 rc=$?
-[ "$rc" -eq 1 ] && grep -q "^  + dangling: spec §20$" /tmp/spec_cov_t5.log
+[ "$rc" -eq 1 ] && grep -q "^  + dangling: type-system §2.2$" /tmp/spec_cov_t5.log
 row $? "dangling drift (rc $rc)"
 
 # ---- 6: malformed expectation line --------------------------------------------------

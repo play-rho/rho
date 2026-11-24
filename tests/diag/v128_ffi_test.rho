@@ -1,4 +1,4 @@
-// spec: type-system §1.6 (W.0.2.3g + W.0.2.3j) — the FFI
+// spec: spec §1.6 (W.0.2.3g + W.0.2.3j; the whitelist's home) — the FFI
 // whitelist: v128 never crosses the boundary (a register value is
 // a rho-internal shape)
 // expect: the FFI whitelist

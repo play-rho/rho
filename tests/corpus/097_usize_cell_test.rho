@@ -1,4 +1,4 @@
-// spec: spec §20 — THE USIZE CELL (session 58): a usize slice
+// spec: type-system §20 — THE USIZE CELL (session 58): a usize slice
 // element parks at EIGHT bytes in its cell (boot's elem_size
 // default law — usize rides the u32 lane only in registers; the
 // self compiler's elem_width_of missed the kind entirely and

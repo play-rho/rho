@@ -1,4 +1,4 @@
-// spec: spec §17 — the definite-exit law's loop arm: a loop with no
+// spec: type-system §17 — the definite-exit law's loop arm: a loop with no
 // break never continues, so trailing statements are dead code (the
 // checker proves it; the lowering must keep the exit dead — defect
 // 72's family). Pinned edges: dead statements AFTER the loop, a
