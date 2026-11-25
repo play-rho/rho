@@ -159,7 +159,7 @@ leg_desc() {
     14) echo "docs structure (row D3)" ;;
     pc) echo "panic catalog coverage (W.R21)" ;;
     eo) echo "the exit-oracle lint (every fixture judged by pins)" ;;
-    tb) echo "the tool batteries (c_shadow_lint + modernize_loops + loop_audit + fmt_compare)" ;;
+    tb) echo "the tool batteries (c_shadow_lint + modernize_loops + loop_audit + fmt_compare + handtail_census)" ;;
     15) echo "native ring CI form (--skip-child: legs 1+3+4 over the parked child)" ;;
     15b) echo "child canary (N1.isl-lane: the parked child vs the interpreter)" ;;
     16) echo "the incremental pair (inc-pair over the parked child)" ;;
@@ -1483,6 +1483,7 @@ leg_tb() {
     cap 60 sh tools/modernize_loops_test.sh || fail "leg tb: modernize_loops_test"
     cap 60 sh tools/loop_audit_test.sh || fail "leg tb: loop_audit_test"
     cap 60 sh tools/fmt_compare_test.sh || fail "leg tb: fmt_compare_test"
+    cap 60 sh tools/handtail_census_test.sh || fail "leg tb: handtail_census_test"
 }
 
 # ---- 15: the native ring, CI form (N1.x's time-capped step) ---------------------------
