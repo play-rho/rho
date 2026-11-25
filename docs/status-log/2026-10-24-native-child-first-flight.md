@@ -122,6 +122,32 @@ lanes ≈ 27 spilled — no call site in libs/ or std/ can plausibly
 spill past 64, so the raised cap carries the whole tree with
 headroom and this class cannot kill the flight again.
 
+**The audit window (ring-safe reads, the flight's own law
+obeyed).** With leg 2 owning libs/std/boot for the day, the
+session's remaining surface is measurement and verification:
+(1) the tier-0 bench pair answers at its record-time medians under
+the resident flight — nbody 29.3–29.4ms (budget 45), json
+58.9–59.2ms (budget 90), the Nov 24 conservative ceilings holding;
+(2) the D2 instrument re-ran whole: 177/178 identical, 1 differ,
+the disagreement set still exactly std/collections/lib.rho's three
+impl-`where` sites (A2's waiting room, byte for byte as
+registered) — no drift to explain at the release cut;
+(3) leg pc flew GREEN after the heal's line-drift was re-pointed
+(the anchor sat on the wrapper's nonliteral slot; the allowlist
+rides the site, panic_cov's verdict ok whole) — session 192's
+UNFLOWED-LEG catch now closes with a green flight of its own leg;
+(4) the PERF rows' honesty re-verified against the code: I5's
+"candidate" landed 2026-10-23 (fe676f3, computed-goto direct
+threading over the 132-op switch) — the row now records the landed
+state and re-aims at what comes after; P2's unconditional check
+re-verified at lowidx.rho:219 (Cmp+BrIf, no elision path); P4/P5's
+censuses re-counted (line-start method: while 3,411 / for 708 —
+the ratio holds; x = x + 3,761 vs 3,767 — unmoved);
+(5) the RC probe's fresh readings quantify P3's ground: hashwalk
+9.20M retain / 9.20M release pairs, json 15.69M retain / 15.54M
+release — ownership traffic outruns arithmetic by orders of
+magnitude, the row's ranking evidence now carries numbers.
+
 ### Session 192 (2026-11-25, from 02:39): W.R20 CUT 3 + THE EXIT-ORACLE CLASS — four commits, all tools/tests-side, the ring law obeyed whole
 
 Arrived to a CLEAN tree (session 191's five commits stood) and the

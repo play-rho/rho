@@ -48,10 +48,10 @@ Budgets live beside the stored baseline, never inline in a script.
 | id | row | evidence |
 | --- | --- | --- |
 | P1 | **Escape analysis and frame slots** — a non-escaping literal that provably dies inside the function should not allocate, subject to `spec/spec.md` §8's weak/capture escape law | every struct literal is one `k.alloc` and every buffer one `k.buf_alloc` (defect L11) |
-| P2 | **Bounds-check elision** — the index and slice checks are unconditional | `emit_bounds_check` has no elision path (defect L12) |
+| P2 | **Bounds-check elision** — the index and slice checks are unconditional | `bounds_check` (lowidx.rho:219) emits Cmp+BrIf with no elision path — re-verified 2026-11-25 (defect L12) |
 | P3 | **Ownership traffic** — rc/wrc pairs ride every copy; the walker table is the only type channel | the bench deltas track allocations, not arithmetic |
-| P4 | **Iteration and container access** — `while` outnumbers `for` 3,619 to 1,372, and `Map.entries()/keys()/values()` return a fresh `Vec` | std census 2026-11-23 |
-| P5 | **String building** — 3,767 `x = x + …` accumulations; `std.text` returns spans, not substrings | std census 2026-11-23 |
+| P4 | **Iteration and container access** — `while` outnumbers `for`, and `Map.entries()/keys()/values()` return a fresh `Vec` | std census 2026-11-23 (3,619/1,372 whole-file); line-start re-count 2026-11-25: 3,411 vs 708 — the ratio story holds |
+| P5 | **String building** — the `x = x + …` accumulation family; `std.text` returns spans, not substrings | std census 2026-11-23 (3,767); re-count 2026-11-25: 3,761 — unmoved |
 | P6 | **std data structures** — grow policy, hash function, tombstone policy | defect L9 |
 
 ## 4. Implementation rows
@@ -62,7 +62,7 @@ Budgets live beside the stored baseline, never inline in a script.
 | I2 | inlining for one-line accessors (`Vec.get`, `Map.has`): none today |
 | I3 | walker-table placement and locality |
 | I4 | rc elision at call boundaries (the A-class elision seat is the template) |
-| I5 | the interpreter's dispatch (`dt-experiment`'s direct threading is the candidate) |
+| I5 | the interpreter's dispatch — **the candidate LANDED before the phase was registered**: boot's `step` runs computed-goto direct threading over the 132-op table (fe676f3, 2026-10-23, the dt-experiment's shape); the row's remaining substance is what comes AFTER threading (superinstructions, hot-op inlining) and waits on bench evidence |
 | I6 | batch drivers: one process for N files — this is what makes the gate fast **and** what makes the compiler usable on trees |
 
 I6 is a prerequisite of the gate's tier-0 time budget (§5), not merely
