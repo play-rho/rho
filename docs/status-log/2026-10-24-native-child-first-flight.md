@@ -203,6 +203,17 @@ printer prints `0..4` — the silent rewrite, exactly the row's
 shape — and all four registered line references (ast.h:258,
 fmt.c:1051-1053, pexpr_model.rho:161, fmt/lib.rho:1120-1124) hold
 verbatim on today's tree.
+The audit's memory readings landed too: the interpreted self-compile
+(the canary leg's own shape) peaks at **1.355 GiB RSS** — the gate's
+"GiB-scale pools" note now carries today's number — and the
+interpreted json bench peaks at 40.4 MiB. The modernization
+census's fresh shapes: **1,351** `while x < y.len()` index walks
+across libs/ + std/ (the converter's -e candidate pool, guards
+notwithstanding) and exactly **1** `if let` site tree-wide — the
+feature-usage picture the P4-era census named, re-counted.
+A10's fold-pass reference re-verified in substance (the MIN-edge
+deferrals sit at ir/passes_fold.rho:115-120 and 134-137 now; the
+row's 107-134 still finds them).
 
 ### Session 192 (2026-11-25, from 02:39): W.R20 CUT 3 + THE EXIT-ORACLE CLASS — four commits, all tools/tests-side, the ring law obeyed whole
 
