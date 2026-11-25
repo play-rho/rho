@@ -18,6 +18,13 @@
 # against boot's rendering of the same line. The scratch reuses
 # the 2e leg's own gitignored name — never run this tool beside a
 # gate flight of leg 2e (they would clobber each other's driver).
+#
+# FMT_COMPARE_FILES overrides the manifest with an explicit list
+# (newline- or space-separated) — the batteries' affordance, the
+# fmt_behavior override's own shape. A named path that does not
+# exist, or an empty selection, FAILS (the D1 hardening law: a
+# missing explicit path must never answer a green 0/0). The gate
+# leg clears the override when it wires in (A2's STRICT landing).
 set -u
 cd "$(dirname "$0")/.."
 
@@ -29,8 +36,9 @@ cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
 [ -x "$RHO" ] || die "needs $RHO (run make first)"
 
-WORK=/tmp/fmt-cmp
-rm -rf "$WORK"
+WORK=$(mktemp -d /tmp/fmt-cmp.XXXXXX) || die "mktemp failed"
+cleanup() { rm -rf "$WORK"; rm -f libs/compiler/zz_gate_fmt.rho; }
+trap cleanup EXIT INT TERM
 mkdir -p "$WORK/boot" "$WORK/self"
 
 # the self-side dump driver — the gitignored scratch (the 2e law:
@@ -82,16 +90,22 @@ fn main() -> i32 {
   return 0;
 }
 DRV
-cleanup() { rm -f libs/compiler/zz_gate_fmt.rho; }
-trap cleanup EXIT INT TERM
 
-# the manifest — leg 2e's own set
+# the manifest — leg 2e's own set, or the explicit override
 : > "$WORK/all.txt"
-for f in libs/compiler/lib.rho libs/compiler/*/lib.rho \
-         libs/compiler/*/*.rho libs/compiler/*/*/*.rho \
-         std/*/lib.rho; do
-    [ -f "$f" ] && printf '%s\n' "$f" >> "$WORK/all.txt"
-done
+if [ -n "${FMT_COMPARE_FILES:-}" ]; then
+    printf '%s\n' "$FMT_COMPARE_FILES" | tr ' ' '\n' | grep -v '^$' > "$WORK/all.txt"
+    while IFS= read -r f; do
+        [ -f "$f" ] || die "explicit path missing: $f"
+    done < "$WORK/all.txt"
+    [ -s "$WORK/all.txt" ] || die "the explicit selection is empty"
+else
+    for f in libs/compiler/lib.rho libs/compiler/*/lib.rho \
+             libs/compiler/*/*.rho libs/compiler/*/*/*.rho \
+             std/*/lib.rho; do
+        [ -f "$f" ] && printf '%s\n' "$f" >> "$WORK/all.txt"
+    done
+fi
 total=$(wc -l < "$WORK/all.txt" | tr -d ' ')
 [ "$total" -gt 0 ] || die "the manifest is empty"
 

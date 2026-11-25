@@ -126,6 +126,39 @@ the audit clean tree-wide (rc 0, 0 findings). The ring law held:
 zero libs/std/boot edits, the flight untouched (its lower phase
 walked check/wr5 → check/decls during the session's window).
 
+**Cut 2 — the D2 instrument's own battery + hardening.** The
+coverage audit's second gap: `fmt_compare.sh` (A2's acceptance
+instrument — "fmt_compare flips 1 → 0 and STRICT becomes
+landable") carried no battery and two hygiene defects of the D1
+hardening's own classes: its fixed `/tmp/fmt-cmp` workdir raced
+concurrent instances, and it had no file-set override, so every
+run paid the full 178-file census (~4-5 min — the batteries'
+60-second world cannot afford it). The tool gained
+`FMT_COMPARE_FILES` (the fmt_behavior override's own shape:
+explicit list, a missing path or an empty selection FAILS — the
+D1 hardening law — and the gate leg clears the override when it
+wires in at A2) and an mktemp workdir with the cleanup trap
+covering both the workdir and the scratch driver. The scratch
+driver keeps its fixed gitignored name (the 2e law: moving it
+out of libs/compiler would break `use driver` resolution), so
+the SERIAL law stands — the battery header and the tool's own
+header both carry the never-beside-leg-2e rule, and the battery
+runs the tool strictly serially. The battery
+(`tools/fmt_compare_test.sh`, 8 rows): the census green over
+agreeing files, the standing divergence named EXACTLY
+(std/collections/lib.rho — the row flips in the commit that
+lands A2, control-4's shape, and the flip is pre-registered in
+the park queue), STRICT red on the divergence, STRICT green over
+agreeing files, the missing-path and empty-selection refusals,
+the scratch-driver cleanup, and the workdir file riding the
+manifest beside a real tree file. Wired as leg tb's fourth row
+(the battery ~30s under the resident flight; tier 0's budget is
+minutes). Evidence: 8/8 green, `RHO_GATE_ONLY=tb` GREEN with the
+extended battery, the override census answering
+1/2-identical-with-the-three-impl-where-sites on its first
+flight — the disagreement set byte for byte as registered, no
+drift to explain at the A2 cut.
+
 ### Session 193 (2026-11-25, from 18:16): THE ARG-WINDOW COUNT LAW GREW — the ring's first isel flight died on it, the cap 12 → 64, the refusal now names the ACTUAL need
 
 Arrived to a tree the resident ring had just killed: the s186
