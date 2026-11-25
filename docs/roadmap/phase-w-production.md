@@ -827,3 +827,11 @@ TODO items (in rough value order, none scheduled yet):
   assignment AFTER the loop passed as a false negative,
   measured). Live-tree grip re-verified after the heals:
   234 -e + 67 -r pattern matches, the audit clean tree-wide.
+  The wave's honest mechanical baseline, measured the same
+  hour over tree copies with the healed guards: **132
+  consented conversions** (-e 67 across 28 files, -r 65
+  across 23 files, run -e-then--r in the wave's own order,
+  every converted copy loop_audit-clean) of the 1,351 census
+  walks — the rest are the non-canonical shapes the converter
+  correctly refuses (guard-exit walks, nested indexes,
+  jump/step forms), the hand tail the census already names.
