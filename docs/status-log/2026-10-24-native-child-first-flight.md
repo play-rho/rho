@@ -106,17 +106,21 @@ build and RUN on the wasm lane (3240 / 505 / 41 — the sums check);
 the macho-shaped probe builds and runs green on mac-arm64 under
 the raised cap.
 
-**The ring relaunched at 18:33:58** (PID 39974, log
-/tmp/ring-child4.log): `RHO_RING2_FUEL=2^46` (the s186 relaunch
-law), `RHO_RING2_CAP=57600` — the release cut's own 16h form. The
-flight's leg 2 isel phase passing macho.rho is the heal's full-tree
-proof; the artifact lands on the park protocol the contingency
-names. The re-death sweep, run before the relaunch: the tree's
-worst signature is macho_cmds' 28 params (mostly i64 scalars plus
-the DwLens row) ≈ 35 lanes ≈ 27 spilled — no call site in libs/ or
-std/ can plausibly spill past 64, so the raised cap carries the
-whole tree with headroom and this class cannot kill the flight
-again.
+**The ring relaunched twice.** The first launch (18:33:58, PID
+39974, log /tmp/ring-child4.log) was the session's own arithmetic
+defect: `RHO_RING2_FUEL=68719476736` is 2^36, not 2^46 — 64× UNDER
+the script's default — and leg 2 burned it in ~20 minutes ("wasm
+trap: instruction budget exhausted" at 18:39). The relaunch (18:39:16,
+PID 76261, log /tmp/ring-child5.log) carries the real 2^46 =
+70368744177664 (the s186 relaunch law) and `RHO_RING2_CAP=57600` —
+the release cut's own 16h form. The flight's leg 2 isel phase
+passing macho.rho is the heal's full-tree proof; the artifact lands
+on the park protocol the contingency names. The re-death sweep, run
+before the first relaunch: the tree's worst signature is
+macho_cmds' 28 params (mostly i64 scalars plus the DwLens row) ≈ 35
+lanes ≈ 27 spilled — no call site in libs/ or std/ can plausibly
+spill past 64, so the raised cap carries the whole tree with
+headroom and this class cannot kill the flight again.
 
 ### Session 192 (2026-11-25, from 02:39): W.R20 CUT 3 + THE EXIT-ORACLE CLASS — four commits, all tools/tests-side, the ring law obeyed whole
 

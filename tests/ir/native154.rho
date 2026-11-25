@@ -1,0 +1,38 @@
+// native154.rho — THE DEEP-WINDOW EXECUTION PIN (the count law's
+// raised cap's own positive gate, session 193): the refusal side
+// is native39/107/109's; this fixture EXECUTES the far side — a
+// 24-int fn spills 16 slots past arm64's 8 seats and 18 past
+// amd64's 6, so every callee-side read lands past the disp8
+// reach on amd64 ([rbp+16+8si], disp32) and well into the
+// window's imm12 field on arm64 ([sp+fsz+8si]). Distinct-value
+// sums, a nested call feeding a spilled seat, and a value live
+// across the call (the park discipline) — the wasm lane answers
+// the same numbers (its own seat law differs).
+fn add3(a: i32, b: i32, c: i32) -> i32 {
+  return a + b + c;
+}
+fn sum24(p0: i32, p1: i32, p2: i32, p3: i32, p4: i32, p5: i32, p6: i32, p7: i32, p8: i32, p9: i32, p10: i32, p11: i32, p12: i32, p13: i32, p14: i32, p15: i32, p16: i32, p17: i32, p18: i32, p19: i32, p20: i32, p21: i32, p22: i32, p23: i32) -> i32 {
+  return p0 + p1 + p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9 + p10 + p11 + p12 + p13 + p14 + p15 + p16 + p17 + p18 + p19 + p20 + p21 + p22 + p23;
+}
+fn span24(q0: i32, q1: i32, q2: i32, q3: i32, q4: i32, q5: i32, q6: i32, q7: i32, q8: i32, q9: i32, q10: i32, q11: i32, q12: i32, q13: i32, q14: i32, q15: i32, q16: i32, q17: i32, q18: i32, q19: i32, q20: i32, q21: i32, q22: i32, q23: i32) -> i32 {
+  return q23 - q0;
+}
+fn main() -> i32 {
+  // the identity walk: every seat's value arrives (1..24 sums 300)
+  printf("{}\n", sum24(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24));
+  // a nested call feeds a DEEP spilled seat (slot 12 sits past
+  // every register)
+  printf("{}\n", sum24(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, add3(10, 20, 30), 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24));
+  // the span answers from the window's two ends (slot 23 vs slot 0)
+  printf("{}\n", span24(100, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 137));
+  // a value lives across a deep-window call (the park discipline)
+  let keep = 77;
+  let r = sum24(2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48);
+  printf("{}\n", keep + r);
+  return 0;
+}
+// exit: 0
+// out: 300
+// out: 348
+// out: 37
+// out: 677

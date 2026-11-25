@@ -437,7 +437,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88 native90 native92; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88 native90 native92 native154; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -987,6 +987,22 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^a=98 b=35 c=84 d=-7$' \
         || fail "cli92 $arch: the no-break loop's values are wrong ($out)"
       say "leg 3 ok: native92 $arch runs the no-break loop family (returns from the body, the dead tail traps — exit 42)"
+    elif [ "$probe" = native154 ]; then
+      # session 193's deep-window execution pin (the count law's
+      # raised cap's positive gate): a 24-int fn spills 16/18
+      # slots past the seats, so the callee-side reads land past
+      # amd64's disp8 reach and into arm64's window imm12 — the
+      # four answer pins prove every spilled seat's value arrives
+      [ "$rc" = 0 ] || fail "cli154 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^300$' \
+        || fail "cli154 $arch: the identity sum is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^348$' \
+        || fail "cli154 $arch: the nested-feed row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^37$' \
+        || fail "cli154 $arch: the window-end span is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^677$' \
+        || fail "cli154 $arch: the live-across row is wrong ($out)"
+      say "leg 3 ok: native154 $arch runs the deep window (24 args, 16/18 spilled, the four pins answer — exit 0)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
@@ -1806,6 +1822,25 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac92.exp" "$TMP/mac92.out" \
         || fail "mac92 no-break loop: ($(cat "$TMP/mac92.out" | tr '\n' ' '))"
     say "leg 4 ok: the no-break loop's dead tail execs on the mac host (returns fire, values check — exit 42)"
+    # session 193's deep-window execution pin, the mac twin: the
+    # 24-int fn spills 16 past arm64's 8 seats, the four pins
+    # answer byte-exact on the host (the boot-built proof flew
+    # the day the cap grew; this leg pins the SELF-built road
+    # post-park)
+    cp tests/ir/native154.rho "$TMP/mac154.rho"
+    cap 120 ./build/rho-self build "$TMP/mac154.rho" --target=native-mac-arm64 \
+        > "$TMP/mac154.log" 2>&1 \
+        || fail "rho-self native-mac deep-window build: $(tail -1 "$TMP/mac154.log")"
+    cp "$TMP/mac154.mac-arm64" "$TMP/mac154.run"
+    chmod +x "$TMP/mac154.run"
+    o154=$(cap 20 "$TMP/mac154.run" 2>/dev/null)
+    o154rc=$(cap 20 "$TMP/mac154.run" >/dev/null 2>&1; echo $?)
+    [ "$o154rc" = 0 ] || fail "mac154 exec: expected rc=0, got '$o154rc'"
+    printf '300\n348\n37\n677\n' > "$TMP/mac154.exp"
+    printf '%s\n' "$o154" > "$TMP/mac154.out"
+    cmp -s "$TMP/mac154.exp" "$TMP/mac154.out" \
+        || fail "mac154 deep window: ($(cat "$TMP/mac154.out" | tr '\n' ' '))"
+    say "leg 4 ok: the deep window's four pins exec on the mac host (24 args, 16 spilled — exit 0)"
     # the facts' arity law (the road's own): no args, ever — a
     # probe on the mac seat (the wasm road refuses the table
     # before arity; only a native road reaches this arm)

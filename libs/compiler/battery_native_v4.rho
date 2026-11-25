@@ -1202,6 +1202,25 @@ test "native seam: the stack-args slice's honest gates refuse by name" {
       assert(str_contains(e, "the arg window needs 72 slots (cap 64)"));
     },
   }
+  // native154 (session 193): the raised cap's own POSITIVE gate —
+  // the deep window EXECUTES. A 24-int fn spills 16 past arm64's
+  // 8 seats and 18 past amd64's 6, so the callee-side reads land
+  // past amd64's disp8 reach ([rbp+16+8si], disp32) and into the
+  // window's imm12 field on arm64; the fixture's four pins answer
+  // on the wasm lane and on the boot-built mac-arm64 host run,
+  // and the smoke's leg carries the self-built twin post-park
+  match build_native("tests/ir/native154.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the deep window must build (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native154.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the deep window must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
   // the honest-gates row rides its own block's budget — the
   // census pairs below get one each (the fork-per-case law: a
   // block's four extra build_native walks blew the single
