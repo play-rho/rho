@@ -1,0 +1,37 @@
+// native157.rho — THE AMD64 WINDOW'S TWO-FORM LAW red witness
+// (session 193's second find, the cap raise's own catch): the
+// outgoing window stores (emit_win_gpr/f64/f32) carry mod=01
+// disp8 ONLY — `disp as u8` truncates and mod=01 sign-extends,
+// so seat 16's store (disp 128) lands at [rsp-128] BELOW the
+// window and the callee reads stale stack. The ladder's sums are
+// triangular; the boundary sits between 15 and 16 spilled lanes
+// (disp 120 fine, 128 broken). ARGWIN_CAP=12 masked the class
+// whole (si<=11, disp<=88); the cap-64 raise exposed it the day
+// native154 first executed 18 spilled slots. The spill family's
+// own emit_slot_modrm carries the two-form law (d >= -128 ->
+// disp8, else mod=10 + disp32) — the window family owes the same
+// branch. RED on the amd64 ELF road until then — measured
+// 2026-11-25: f6/f12/f20/f22 answer their sums (f22's deepest
+// store is seat 15, disp 120, still inside disp8) and f24 answers
+// 4196807-class junk (seats 16-17, disp 128/136, truncated); the
+// arm64 road answers whole (its window stores ride imm12). The
+// wasm lane answers the pins (its own seat law).
+fn f6(a0: i32, a1: i32, a2: i32, a3: i32, a4: i32, a5: i32) -> i32 { return a0 + a1 + a2 + a3 + a4 + a5; }
+fn f12(a0: i32, a1: i32, a2: i32, a3: i32, a4: i32, a5: i32, a6: i32, a7: i32, a8: i32, a9: i32, a10: i32, a11: i32) -> i32 { return a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11; }
+fn f20(a0: i32, a1: i32, a2: i32, a3: i32, a4: i32, a5: i32, a6: i32, a7: i32, a8: i32, a9: i32, a10: i32, a11: i32, a12: i32, a13: i32, a14: i32, a15: i32, a16: i32, a17: i32, a18: i32, a19: i32) -> i32 { return a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16 + a17 + a18 + a19; }
+fn f22(a0: i32, a1: i32, a2: i32, a3: i32, a4: i32, a5: i32, a6: i32, a7: i32, a8: i32, a9: i32, a10: i32, a11: i32, a12: i32, a13: i32, a14: i32, a15: i32, a16: i32, a17: i32, a18: i32, a19: i32, a20: i32, a21: i32) -> i32 { return a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16 + a17 + a18 + a19 + a20 + a21; }
+fn f24(a0: i32, a1: i32, a2: i32, a3: i32, a4: i32, a5: i32, a6: i32, a7: i32, a8: i32, a9: i32, a10: i32, a11: i32, a12: i32, a13: i32, a14: i32, a15: i32, a16: i32, a17: i32, a18: i32, a19: i32, a20: i32, a21: i32, a22: i32, a23: i32) -> i32 { return a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16 + a17 + a18 + a19 + a20 + a21 + a22 + a23; }
+fn main() -> i32 {
+  printf("f6={}\n", f6(1, 2, 3, 4, 5, 6));
+  printf("f12={}\n", f12(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12));
+  printf("f20={}\n", f20(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20));
+  printf("f22={}\n", f22(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22));
+  printf("f24={}\n", f24(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24));
+  return 0;
+}
+// out: f6=21
+// out: f12=78
+// out: f20=210
+// out: f22=253
+// out: f24=300
+// exit: 0

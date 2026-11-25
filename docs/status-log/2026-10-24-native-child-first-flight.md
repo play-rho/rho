@@ -148,6 +148,36 @@ the ratio holds; x = x + 3,761 vs 3,767 — unmoved);
 release — ownership traffic outruns arithmetic by orders of
 magnitude, the row's ranking evidence now carries numbers.
 
+**THE SECOND FIND — L14, the amd64 window's disp8 ceiling.** The
+execution pins earned their keep within the hour: docker-running
+the amd64 ELF twins of native154/155/156 answered WRONG — 253 and
+18253 where arm64 answered 300 and 18300, both exactly the last
+two args' 47 missing, and the second rows outright stack junk.
+The depth ladder (tests/ir/native157) pinned the boundary to the
+line: f22 (16 spilled, deepest store seat 15 = disp 120) answers;
+f24 (18 spilled, seats 16–17 = disp 128/136) answers 4196807-class
+junk. The root: the outgoing window stores — `emit_win_gpr`/
+`emit_win_f64`/`emit_win_f32` (iselh_f32.rho:160–190) — carry
+mod=01 disp8 ONLY, and `disp as u8` truncates while mod=01
+sign-extends, so seat 16's store lands 128 bytes BELOW the window;
+the callee's reads are disp32 (`emit_ldarg_gpr`) and answer stale
+stack. The spill family's own `emit_slot_modrm` carries the
+two-form law (disp8 under −128, else mod=10 + disp32) — the window
+family owes the same branch. Latent whole because `ARGWIN_CAP`
+was 12 (max disp 88) and no smoke fixture ever exec'd past 14
+spilled lanes — the cap-64 raise exposed it the same day its own
+positive gate first flew. THE RING LAW HOLDS: the fix is a libs/
+edit and the flight owns the tree, so L14 registers in the
+production-plan ledger (to the line, red witness recorded) and the
+heal is the successor's first cut, post-park — the smoke's native157
+leg asserts the five correct pins (red on amd64 until then, green
+on arm64 and wasm today). One audit correction rides with it: the
+"boot-built" execs of 154/155/156 were the F5 delegation's
+SELF-built artifacts all along — boot's `--target=native-*` hands
+the build to the interpreted self compiler — so the mac-arm64
+proofs above are the self isel's own, and the amd64 red is the
+self isel's own.
+
 ### Session 192 (2026-11-25, from 02:39): W.R20 CUT 3 + THE EXIT-ORACLE CLASS — four commits, all tools/tests-side, the ring law obeyed whole
 
 Arrived to a CLEAN tree (session 191's five commits stood) and the

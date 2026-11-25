@@ -437,7 +437,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88 native90 native92 native154 native155 native156; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88 native90 native92 native154 native155 native156 native157; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -1023,6 +1023,18 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^18600$' \
         || fail "cli156 $arch: the LR-park sum b is wrong ($out)"
       say "leg 3 ok: native156 $arch runs the monster-frame LR park (call inside, both sums answer — exit 0)"
+    elif [ "$probe" = native157 ]; then
+      # L14's red witness turned regression: the depth ladder's
+      # five triangular sums — the amd64 road answers whole only
+      # once the window stores grow the two-form law (seat 16's
+      # disp 128 was the first truncated store); the arm64 road
+      # answers whole today
+      [ "$rc" = 0 ] || fail "cli157 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      for want in 'f6=21' 'f12=78' 'f20=210' 'f22=253' 'f24=300'; do
+        printf '%s\n' "$out" | grep -q "^${want}$" \
+          || fail "cli157 $arch: the ladder row $want is wrong ($out)"
+      done
+      say "leg 3 ok: native157 $arch runs the depth ladder whole (f6..f24, the two-form law holds — exit 0)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
