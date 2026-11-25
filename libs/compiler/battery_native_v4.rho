@@ -1241,6 +1241,23 @@ test "native seam: the stack-args slice's honest gates refuse by name" {
     },
     Result.Ok(_) => {},
   }
+  // native156 (session 193): the far seat's LR-PARK arm — the
+  // same 33.6KB frame with a call INSIDE, so the split-frame
+  // prologue's X30 park at [sp, #lr_at] rides a past-imm12
+  // offset beside the window reads; the inner call's return and
+  // the live-across locals answer through the restore
+  match build_native("tests/ir/native156.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the LR park must build (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native156.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the LR park must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
   // the honest-gates row rides its own block's budget — the
   // census pairs below get one each (the fork-per-case law: a
   // block's four extra build_native walks blew the single

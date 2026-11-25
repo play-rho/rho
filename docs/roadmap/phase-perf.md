@@ -62,7 +62,7 @@ Budgets live beside the stored baseline, never inline in a script.
 | I2 | inlining for one-line accessors (`Vec.get`, `Map.has`): none today |
 | I3 | walker-table placement and locality |
 | I4 | rc elision at call boundaries (the A-class elision seat is the template) |
-| I5 | the interpreter's dispatch — **the candidate LANDED before the phase was registered**: boot's `step` runs computed-goto direct threading over the 132-op table (fe676f3, 2026-10-23, the dt-experiment's shape); the row's remaining substance is what comes AFTER threading (superinstructions, hot-op inlining) and waits on bench evidence |
+| I5 | the interpreter's dispatch — **the candidate LANDED before the phase was registered**: boot's `step` runs computed-goto direct threading over the 132-op table (fe676f3, 2026-10-23, the dt-experiment's shape); the row's remaining substance is what comes AFTER threading (superinstructions, hot-op inlining). The 2026-11-25 audit's readings: the interpreted json run retires 1.2–2.15G wasm instructions, nbody 2–4.3G (fuel binary-search), and a `sample` profile puts ~92% of the wall at top-of-stack in `step` smeared across the op bodies — no single dominant op, so the superinstruction row's named prerequisite is an op-frequency instrument (an env-gated counter array in `step`; a boot-side edit awaiting a free machine) |
 | I6 | batch drivers: one process for N files — this is what makes the gate fast **and** what makes the compiler usable on trees |
 
 I6 is a prerequisite of the gate's tier-0 time budget (§5), not merely

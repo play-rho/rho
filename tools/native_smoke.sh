@@ -437,7 +437,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88 native90 native92 native154 native155; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88 native90 native92 native154 native155 native156; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -1013,6 +1013,16 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^18600$' \
         || fail "cli155 $arch: the far-seat sum b is wrong ($out)"
       say "leg 3 ok: native155 $arch runs the far seat (33.6KB frame, 16 spilled, both sums answer — exit 0)"
+    elif [ "$probe" = native156 ]; then
+      # the far seat's LR-park arm (155's twin with a call
+      # inside): the X30 park rides a past-imm12 offset beside
+      # the window reads; the inner return + live-across answer
+      [ "$rc" = 0 ] || fail "cli156 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^18300$' \
+        || fail "cli156 $arch: the LR-park sum a is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^18600$' \
+        || fail "cli156 $arch: the LR-park sum b is wrong ($out)"
+      say "leg 3 ok: native156 $arch runs the monster-frame LR park (call inside, both sums answer — exit 0)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
@@ -1870,6 +1880,23 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac155.exp" "$TMP/mac155.out" \
         || fail "mac155 far seat: ($(cat "$TMP/mac155.out" | tr '\n' ' '))"
     say "leg 4 ok: the far seat's pins exec on the mac host (33.6KB frame — exit 0)"
+    # native156, the mac twin: the LR-park arm (a call inside the
+    # monster frame — X30 parks past the imm12 reach beside the
+    # window reads)
+    cp tests/ir/native156.rho "$TMP/mac156.rho"
+    cap 120 ./build/rho-self build "$TMP/mac156.rho" --target=native-mac-arm64 \
+        > "$TMP/mac156.log" 2>&1 \
+        || fail "rho-self native-mac LR-park build: $(tail -1 "$TMP/mac156.log")"
+    cp "$TMP/mac156.mac-arm64" "$TMP/mac156.run"
+    chmod +x "$TMP/mac156.run"
+    o156=$(cap 20 "$TMP/mac156.run" 2>/dev/null)
+    o156rc=$(cap 20 "$TMP/mac156.run" >/dev/null 2>&1; echo $?)
+    [ "$o156rc" = 0 ] || fail "mac156 exec: expected rc=0, got '$o156rc'"
+    printf '18300\n18600\n' > "$TMP/mac156.exp"
+    printf '%s\n' "$o156" > "$TMP/mac156.out"
+    cmp -s "$TMP/mac156.exp" "$TMP/mac156.out" \
+        || fail "mac156 LR park: ($(cat "$TMP/mac156.out" | tr '\n' ' '))"
+    say "leg 4 ok: the LR park's pins exec on the mac host (call inside the monster frame — exit 0)"
     # the facts' arity law (the road's own): no args, ever — a
     # probe on the mac seat (the wasm road refuses the table
     # before arity; only a native road reaches this arm)
