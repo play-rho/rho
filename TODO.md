@@ -271,7 +271,10 @@ the landed slices — lives in the phase file; this is the map onto them.
       wraps at the target's maximum `usize`, returning an empty
       slice instead of the §20-required `slice out of bounds`
       (measured: `a[0..=4294967295usize]` prints `len=0` and exits
-      0 on wasm32). A9 owes a regression that asserts exit 101 and
+      0 on wasm32; **re-measured 2026-11-25, session 193: the
+      amd64 ELF road answers the same len=0/exit 0 — the wrapped
+      hi+1 rides a 32-bit len lane there too**). A9 owes a
+      regression that asserts exit 101 and
       stderr on both compilers, including `a[0..=m]` and `a[..=m]`;
       it must not reuse a self-cancelling return-value oracle;
       A10 the signed MIN edges lack their required lowering guards:
@@ -311,9 +314,15 @@ the landed slices — lives in the phase file; this is the map onto them.
       measured matrix above does not cover it, and
       `libs/compiler/backends/native/iselh_f32.rho`'s
       `emit_amd64_divrem` has only the zero check before its shared
-      signed `idiv`. A10 therefore owes the AMD64 DivS AND RemS
-      measurement before the fix, then the overflow arm at that
-      helper; mac-arm64's wrapping ISA is not acceptance evidence for
+      signed `idiv`. **The owed AMD64 measurement LANDED 2026-11-25
+      (session 193, the F5 delegation + docker)**: i64 `MIN / -1`
+      TRAPS (SIGFPE, rc 136), i64 `MIN % -1` TRAPS (rc 136 — the
+      shared idiv raises on the quotient overflow even though the
+      defined answer is 0), and i32 `MIN / -1` WRAPS (q=-2147483648,
+      rc 0 — the i32 lane already answers the defined wrap on
+      amd64). The fix still owes the overflow arm at
+      `emit_amd64_divrem` (DivS and RemS); mac-arm64's wrapping ISA
+      is not acceptance evidence for
       this seat. Self's fold pass already defers both signed MIN
       edges to runtime (`passes_fold.rho:107-134`). The heals (rename the three
       shadowing locals or cast `int64_t` explicitly, plus the AMD64

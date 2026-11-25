@@ -178,6 +178,26 @@ the build to the interpreted self compiler — so the mac-arm64
 proofs above are the self isel's own, and the amd64 red is the
 self isel's own.
 
+**The A-batch's measurement half, done ring-safe.** With the heals
+blocked on the park, the probes that the rows owe ran today through
+the delegation and docker, and their rows now carry the numbers:
+A10's owed AMD64 DivS/RemS measurement — i64 `MIN / -1` TRAPS
+(SIGFPE rc 136), i64 `MIN % -1` TRAPS too (the shared idiv raises
+on the quotient overflow though the defined answer is 0), and i32
+`MIN / -1` WRAPS (the i32 lane already answers the defined wrap on
+amd64); A9 re-measured — the closed-bound wrap answers len=0/exit 0
+on the amd64 ELF road as well (the wrapped hi+1 rides a 32-bit len
+lane there), not wasm32 alone; A3's deep-prefix braced use refuses
+at parse on boot; A4 confirmed to the letter (`use std.io.*;`
+parses and binds nothing — `write_file` stays an unknown function,
+identical to no import); A5's alias form refuses at parse on boot;
+A6's artifacts land mode 0644 on both targets (the exec bit is
+A6's debt, the smoke's manual chmods are its everyday witness); and
+A7 answered its exact registered message from a fresh directory
+(`native lane: cannot write '/private/tmp/a7probe/build/
+selfcli.txt'`, exit 2). The rows are honest; the heals land on the
+park's libs/ window with red-before evidence already in hand.
+
 ### Session 192 (2026-11-25, from 02:39): W.R20 CUT 3 + THE EXIT-ORACLE CLASS — four commits, all tools/tests-side, the ring law obeyed whole
 
 Arrived to a CLEAN tree (session 191's five commits stood) and the
