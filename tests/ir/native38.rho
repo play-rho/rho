@@ -1,11 +1,11 @@
 // native38.rho — THE MANY-ARGS SUITE (the stack-args surface,
 // unrefused on both ISAs): args past the seats (amd64 rdi..r9 +
 // xmm0..7; arm64 x0..x7 + v0..v7) ride the caller's outgoing
-// window ([rsp]/[sp], 16-aligned, disp8-capped at 12 slots) and
+// window ([rsp]/[sp], 16-aligned, the count law caps it) and
 // land in the callee at [rbp+16+8si] / [sp+fsz+8si] — the r10/
 // xmm15 and x11/d16 shuttles after the pm. Byte-identical on
 // all three roads: the int edge (7), the float edge (9), the
-// mixed spread, the 12-slot cap's edge, nested calls feeding
+// mixed spread, the 12-slot edge, nested calls feeding
 // stack args, and values live across a many-args call.
 fn sum7(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32) -> i32 {
   return a + b + c + d + e + f + g;
@@ -40,9 +40,10 @@ fn main() -> i32 {
   printf("{}\n", mixed9(10, 0.5, 20, 1.5, 30, 2.5, 40, 3.5, 50));
   // the 12-slot edge: 6 seats + 6 window slots (the disp8 cap)
   printf("{}\n", cap12(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12));
-  // the CAP'S BUILDING EDGE on amd64: 6 seats + 12 window slots
-  // (== the cap; arm64 rides 8+10) — native39 pins the refusal
-  // one past this
+  // the OLD CAP'S BUILDING EDGE on amd64: 6 seats + 12 window
+  // slots (== the cap-as-it-was, 12; the cap rides 64 since
+  // session 193) — native39 pins today's refusal one past this
+  // shape's grown twin
   printf("{}\n", cap18(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18));
   // a nested call feeding a stack arg (the window's arg computed
   // by another call)
