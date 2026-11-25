@@ -808,3 +808,22 @@ TODO items (in rough value order, none scheduled yet):
   its census test, the for-in wave's own shape), the Err and
   shorthand tails by hand. No edit lands inside the freeze;
   the census numbers are the landing session's baseline.
+  **The consent pair's own guard heals landed 2026-11-25
+  (session 194, tools-only under the ring law)**, each with
+  its red-before row in the new batteries
+  (`tools/modernize_loops_test.sh` 12 rows,
+  `tools/loop_audit_test.sh` 6 rows, wired as gate leg `tb`
+  tier 0 beside `c_shadow_lint_test.sh`'s four): the -e
+  mutator list grew push|set|insert|remove|pop → +clear|
+  retain|append|reserve (the old list let a body that clears
+  the collection through — the while form re-reads `.len()`
+  live, the for walks the snapshot, measured mis-conversion);
+  the -r guard now rejects only ASSIGNMENTS to the index (the
+  old any-reference search rejected every real range walk —
+  the reads it existed to allow — and its strip-trick silently
+  converted a double-increment walk to step-1); the audit's
+  brace count skips string literals and `//` comments (a
+  `"{"` in a fmt string swallowed the loop's close and an
+  assignment AFTER the loop passed as a false negative,
+  measured). Live-tree grip re-verified after the heals:
+  234 -e + 67 -r pattern matches, the audit clean tree-wide.

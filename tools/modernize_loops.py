@@ -15,10 +15,12 @@ Two shapes:
       continue+count walks keep their indexes) or mutates v.
   -r  the string range walk: 'while i < len(s) {...; i = i+1;}'
       becomes 'for i in 0..len(s) {...}' — the index stays (the
-      body addresses s[i]); REJECTED when the body assigns i.
-      CAUTION: any use of i's FINAL value after the loop (== len)
-      must be spelled len(...) by hand — the loop variable is
-      scoped to the body.
+      body addresses s[i]); REJECTED when the body ASSIGNS i (a
+      jump/step walk — reads pass, they are the mode's whole
+      point). CAUTION: any use of i's FINAL value after the loop
+      (== len) must be spelled len(...) by hand — the loop
+      variable is scoped to the body (the checker refuses the
+      dangling read loudly, so a missed one cannot pass silently).
 
 Comment/blank lines between the declaration and the walk ride
 through unchanged. Files that need fmt after: run rho fmt.
@@ -59,7 +61,17 @@ def convert(path, mode):
             m.group("body"),
             m.group("iv"),
         )
-        if re.search(re.escape(coll) + r"\.(push|set|insert|remove|pop)\(", body):
+        # any mutation of the collection must reject: the while form
+        # re-reads .len() (and .get()) live each iteration, the for-in
+        # form walks the snapshot items() returned — push/pop/set/
+        # insert/remove/clear/retain/append diverge (reserve is
+        # capacity-only but rides the conservative list). The old
+        # five-name list let clear/retain/append/reserve through.
+        if re.search(
+            re.escape(coll)
+            + r"\.(push|pop|set|insert|remove|clear|retain|append|reserve)\(",
+            body,
+        ):
             return m.group(0)
         if re.search(r"\b" + re.escape(iv) + r"\b", body):
             return m.group(0)
@@ -80,9 +92,17 @@ def convert(path, mode):
     def range_conv(m):
         nonlocal n
         ind, body, iv = m.group("ind"), m.group("body"), m.group("iv")
-        if re.search(r"\b" + re.escape(iv) + r"\b", body.replace(
-                iv + " = " + iv + " + 1;", "")):
-            # an assignment to i inside the body (jump/step walks)
+        # reject only an ASSIGNMENT to the index (jump/step walks);
+        # reads pass — the body addressing coll[i] is the mode's
+        # whole point. The loop's own tail increment never rides in
+        # body (the lazy capture stops before it), so any match here
+        # is a real jump. The old guard stripped the exact tail
+        # string and then searched for ANY iv reference: it rejected
+        # every real range walk (the read it meant to allow) and,
+        # on a pure double-increment body, the strip erased the
+        # mid-body copy too — converting a step-2 walk to step-1
+        # with the reassignment left inside the for body.
+        if re.search(re.escape(iv) + r" (= [^=]|\+=)", body):
             return m.group(0)
         n += 1
         return (

@@ -87,7 +87,7 @@ tier_ge() { [ "$TIER" -ge "$1" ]; }
 # tiers (the sandbox legs' exec oracles, the docker twins) gate
 # those halves inside their bodies with tier_ge — targets.md §3/§4
 # own which half sits where
-LEG_IDS="1 2 2b 2c 2r 2i 2j 2k 2l 2m 2n 2o 2p 2q 2d 2f 2g 2e 2kl 2jc 2mx 2h 3 4 5 6 6b 6c 7 8 9 9c 9b 10 11 12 13 14 pc eo 15 15b 16 17 ns fb b0"
+LEG_IDS="1 2 2b 2c 2r 2i 2j 2k 2l 2m 2n 2o 2p 2q 2d 2f 2g 2e 2kl 2jc 2mx 2h 3 4 5 6 6b 6c 7 8 9 9c 9b 10 11 12 13 14 pc eo tb 15 15b 16 17 ns fb b0"
 
 # a typo'd RHO_GATE_ONLY would silently select nothing and answer
 # GREEN — every selection is validated against the registry first
@@ -108,7 +108,7 @@ leg_tier() {
     # tier 0 — the everyday set (TODO.md W.R20d's enumeration plus
     # the sub-second static guards 7/9/9c/14 and the sandbox legs'
     # build/validate halves, targets.md §3's native rows)
-    1|2|2b|2e|4|2jc|2kl|2h|b0|7|9|9c|14|pc|eo|fb|2i|2j|2k|2l|2m|2n|2o|2p|2q) echo 0 ;;
+    1|2|2b|2e|4|2jc|2kl|2h|b0|7|9|9c|14|pc|eo|tb|fb|2i|2j|2k|2l|2m|2n|2o|2p|2q) echo 0 ;;
     # tier 1 — pre-commit
     2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17) echo 1 ;;
     # tier 2 — release
@@ -159,6 +159,7 @@ leg_desc() {
     14) echo "docs structure (row D3)" ;;
     pc) echo "panic catalog coverage (W.R21)" ;;
     eo) echo "the exit-oracle lint (every fixture judged by pins)" ;;
+    tb) echo "the tool batteries (c_shadow_lint + modernize_loops + loop_audit)" ;;
     15) echo "native ring CI form (--skip-child: legs 1+3+4 over the parked child)" ;;
     15b) echo "child canary (N1.isl-lane: the parked child vs the interpreter)" ;;
     16) echo "the incremental pair (inc-pair over the parked child)" ;;
@@ -203,6 +204,7 @@ run_body() {
     10) leg_10 ;; 11) leg_11 ;; 12) leg_12 ;; 13) leg_13 ;; 14) leg_14 ;;
     pc) leg_pc ;;
     eo) leg_eo ;;
+    tb) leg_tb ;;
     15) leg_15 ;; 15b) leg_15b ;; 16) leg_16 ;; 17) leg_17 ;;
     ns) leg_ns ;; fb) leg_fb ;; b0) leg_b0 ;;
     *) fail "no body for leg $1" ;;
@@ -1471,6 +1473,17 @@ leg_eo() {
     cap 60 python3 tools/exit_oracle_lint.py
 }
 
+# ---- tb: the tool batteries (session 194) ------------------------------------------
+# the tools' own batteries, milliseconds each — the A10 shadow lint's
+# four controls, and the modernization wave's consent pair (the
+# converter's two guards + the audit's string-aware brace counter,
+# each carrying its red-before defect row)
+leg_tb() {
+    cap 60 sh tools/c_shadow_lint_test.sh || fail "leg tb: c_shadow_lint_test"
+    cap 60 sh tools/modernize_loops_test.sh || fail "leg tb: modernize_loops_test"
+    cap 60 sh tools/loop_audit_test.sh || fail "leg tb: loop_audit_test"
+}
+
 # ---- 15: the native ring, CI form (N1.x's time-capped step) ---------------------------
 # legs 1+3+4 over the PARKED child (--skip-child, minutes): the
 # full child rebuild is the release cut's own flight with the cap
@@ -1673,6 +1686,7 @@ run_leg 13
 run_leg 14
 run_leg pc
 run_leg eo
+run_leg tb
 run_leg 15
 run_leg 15b
 run_leg 16

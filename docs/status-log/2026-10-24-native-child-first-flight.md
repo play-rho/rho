@@ -59,6 +59,73 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 194 (2026-11-25, from 22:13): THE CONSENT PAIR'S GUARD HEALS — four measured defects in the modernization wave's own instruments, two new batteries, gate leg tb
+
+Arrived to a CLEAN tree and the ring flight healthy (child5, PID
+76261, launched 18:39:16 with the real 2^46 fuel and the release
+cut's 16h cap; leg 2 mid-lower) — the flight owns libs/std/boot,
+so the session's surface is tools/ + docs/ again. The tools-battery
+coverage audit found the modernization wave's consent pair (the
+instruments the post-park while→for sweep will ride) carrying NO
+test batteries and, read closely, FOUR real defects between them —
+every one reproduced synthetically BEFORE its heal (red-before in
+hand).
+
+**The defects, to the line.** (1) `modernize_loops.py -r`'s guard
+searched for ANY reference to the index after stripping the exact
+`i = i + 1;` string — so it rejected every real range walk (the
+reads its own docstring says the mode exists to allow: `s.get(i)`
+trip it) — and worse, on a pure double-increment body the strip
+erased the mid-body copy too, converting a step-2 walk to step-1
+with the reassignment left inside the for body (measured:
+`converted 1`, the wrong shape emitted). The heal: reject only an
+ASSIGNMENT (`iv (= [^=]|+=)`, loop_audit's own advance shape —
+the lazy capture keeps the tail increment out of body, so any
+match is a real jump); reads pass. (2) `-e`'s mutator list
+(push|set|insert|remove|pop) missed the tree's real surface —
+clear (8 sites), retain (2), append (3), reserve (4) — and a body
+that clears the collection converted whole: the while form
+re-reads `.len()` live each iteration, the for walks the snapshot
+items() returned, so the two shapes answer different element
+counts (measured mis-conversion). The list grew all four. (3)
+`loop_audit.py` counted braces with `lines[j].count("{")` — a
+string literal carrying an unbalanced `{` (rho's fmt strings do
+it everywhere) swallowed the loop's close, the scan ran into the
+following code, and an assignment to the index AFTER the loop
+passed the guard as a false negative (measured: rc 0 on the
+never-advances shape). The heal: a string-aware, comment-aware
+line scanner (escapes handled, the state carried across lines),
+the battery's false-pass row pins it. (4) the diagnostic defect
+under (1): the -r contract text now says what the code does
+(reads pass, writes reject, the dangling final-value read is the
+checker's loud refusal, not a silent one).
+
+**The batteries + the leg.** `tools/modernize_loops_test.sh` (12
+rows: both modes' canonical converts, the gap-rides-through law,
+the index-reference/mutation/no-tail-increment rejects, the -r
+read-convert + double-increment/jump rejects, idempotence to the
+byte, the usage refusal, and control 12 — the LIVE tree through a
+copy: link.rho carries 10 canonical -e shapes, 9 consent, and
+loop_audit stays clean on the converted copy; the row flips when
+the wave lands, c_shadow_lint control-4's shape) and
+`tools/loop_audit_test.sh` (6 rows: clean, stuck, the false-pass
+trap, the honest brace-in-string, the binary-search move form,
+and the live tree rc 0). Both wired as gate leg `tb` (tier 0,
+milliseconds) beside `c_shadow_lint_test.sh` — the registry is
+48 legs, and the UNFLOWED-LEG CATCH earned its keep on the wire
+itself: the first tb flight answered `counted green but never
+flew` because the flight sequence lacked the call site, exactly
+the cut-4 law's shape, fixed before the green flight.
+
+**The evidence set.** Both batteries green (12/12, 6/6) with the
+shadow battery standing (4/4); `RHO_GATE_ONLY=tb` GREEN (1/48,
+the skip buckets consistent); the live-tree grip re-counted AFTER
+the heals — 234 -e + 67 -r pattern matches across libs/+std/
+(86 files), unchanged (the heals move guards, not patterns) — and
+the audit clean tree-wide (rc 0, 0 findings). The ring law held:
+zero libs/std/boot edits, the flight untouched (its lower phase
+walked check/wr5 → check/decls during the session's window).
+
 ### Session 193 (2026-11-25, from 18:16): THE ARG-WINDOW COUNT LAW GREW — the ring's first isel flight died on it, the cap 12 → 64, the refusal now names the ACTUAL need
 
 Arrived to a tree the resident ring had just killed: the s186
