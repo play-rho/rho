@@ -159,6 +159,38 @@ extended battery, the override census answering
 flight — the disagreement set byte for byte as registered, no
 drift to explain at the A2 cut.
 
+**Cut 3 — the wave's honest mechanical baseline.** With the
+consent pair healed, the question the census row could not
+answer (how many of the 1,351 `while`-index walks the
+converter mechanically consents to) measured over tree copies
+in the wave's own -e-then--r order: **132 consented
+conversions** — -e 67 across 28 files, -r 65 across 23 — every
+converted copy loop_audit-clean, zero audit failures. The rest
+of the census is the non-canonical shapes the guards correctly
+refuse (guard-exit walks, nested indexes, jump/step forms),
+the hand tail the census already names. The number rides the
+phase file's modernization paragraph as the sweep's baseline.
+
+**The park queue, verified and paste-ready.** The session's
+remaining window went to the successor's queue: every
+pre-registered site re-read on today's tree and the drafts
+extended with the verified pins — boot's `closed` field
+(ast.h:258, parse.c:923), the A1 blast radius (zero for-head
+closed ranges outside the two range fixtures — the canary
+bytes, fmt_compare's map, and selffmt are untouched by the
+fix), the A10 arm's label uniqueness (dzp carries bi/ii), the
+A11 seat's emission forms resolved to the line (I32Const
+4294967295 encodes -1 through code.rho:137's u32-truncating
+SLEB; instr()'s bt_void default means every If push needs the
+last-instr touch — model.rho:76, the writer's 0x40 under
+bt_void at code.rho:98-104), and the release mechanics read
+whole (release.sh's canary law per binary, the ring CI form
+--skip-child over the parked child, the child's vintage
+recorded honestly — the 0.3.0 land-after-tag precedent). The
+ONLY red row the current tree carries in the release gate is
+L14's smoke row (native157 on amd64) — the release truly waits
+on the park and the cuts.
+
 ### Session 193 (2026-11-25, from 18:16): THE ARG-WINDOW COUNT LAW GREW — the ring's first isel flight died on it, the cap 12 → 64, the refusal now names the ACTUAL need
 
 Arrived to a tree the resident ring had just killed: the s186
