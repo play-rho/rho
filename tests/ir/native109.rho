@@ -1,21 +1,22 @@
 // native109.rho — the WIDE-ENUM PAIR law's honest gate (the
 // re-flight's eighth peel, the lane census's own find): a single
 // wide enum VALUE is lawful anywhere (its row seats or spills
-// whole under ARGWIN_CAP) — but TWO of them in one call's window
-// group-seat their rows past the classes. WideE mirrors Ty's own
-// shape (its widest case carries string + slice + string = 6
-// payload slots; the row is tag+6 = 7 lanes): 3 singles, then
-// the two 7-lane rows spill 7 + 7 = 14 past arm64's 8 and
-// amd64's 6 alike — five params, and the comma-count scans never
-// see it. The wasm lane runs it fine (its own seat law differs).
+// whole under ARGWIN_CAP) — but a RUN of them in one call's
+// window group-seats their rows past the classes. WideE mirrors
+// Ty's own shape (its widest case carries string + slice +
+// string = 6 payload slots; the row is tag+6 = 7 lanes): 6
+// singles, then ten 7-lane rows — 76 lanes whole, 68 past
+// arm64's 8 and 70 past amd64's 6 — sixteen params, and the
+// comma-count scans never see it. The wasm lane runs it fine
+// (its own seat law differs).
 use std.collections.Vec;
 enum WideE {
   N,
   S(string, []WideE, string),
 }
-fn wide2(a: i32, b: i32, c: i32, x: WideE, y: WideE) -> i32 {
-  let mut t = a + b + c;
-  match x {
+fn wide10(a0: i32, a1: i32, a2: i32, a3: i32, a4: i32, a5: i32, x0: WideE, x1: WideE, x2: WideE, x3: WideE, x4: WideE, x5: WideE, x6: WideE, x7: WideE, x8: WideE, x9: WideE) -> i32 {
+  let mut t = a0 + a1 + a2 + a3 + a4 + a5;
+  match x0 {
     WideE.N => {
       t = t + 1;
     },
@@ -23,7 +24,71 @@ fn wide2(a: i32, b: i32, c: i32, x: WideE, y: WideE) -> i32 {
       t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
     },
   }
-  match y {
+  match x1 {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  match x2 {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  match x3 {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  match x4 {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  match x5 {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  match x6 {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  match x7 {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  match x8 {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  match x9 {
     WideE.N => {
       t = t + 1;
     },
@@ -34,8 +99,6 @@ fn wide2(a: i32, b: i32, c: i32, x: WideE, y: WideE) -> i32 {
   return t;
 }
 fn main() -> i32 {
-  let x = WideE.S("ab", [], "cd");
-  let y = WideE.N;
-  printf("{}\n", wide2(1, 2, 3, x, y));
+  printf("{}\n", wide10(1, 2, 3, 4, 5, 6, WideE.S("a", [], "b"), WideE.S("a", [], "b"), WideE.S("a", [], "b"), WideE.S("a", [], "b"), WideE.S("a", [], "b"), WideE.S("a", [], "b"), WideE.S("a", [], "b"), WideE.S("a", [], "b"), WideE.S("a", [], "b"), WideE.S("a", [], "b")));
   return 0;
 }

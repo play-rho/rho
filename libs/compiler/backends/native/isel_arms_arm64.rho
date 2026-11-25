@@ -569,9 +569,10 @@ pub fn isel_arm_call_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
 // seat as 20 lanes — lp is a string (the Buf2 pair), pair a Val
 // (the tag + the string payload's two slots, a 3-lane row) — and
 // the lane order spilled 13 past the register classes (8 seats,
-// then 9 singles + pair's 3 + cargs), one over ARGWIN_CAP. The
+// then 9 singles + pair's 3 + cargs), one over the cap-as-it-was
+// (12; the cap rides 64 since session 193). The
 // comma-count scans miss this class whole (18 args reads under
-// the 21-int shape native39 pins); the LANE model is the law —
+// the 80-int shape native39 pins); the LANE model is the law —
 // strings are 2, enums tag+payload. The state rides ONE
 // reference; the head-rebind keeps the body verbatim.
 pub struct CallFnArmArgs {

@@ -1191,7 +1191,7 @@ test "native seam: the stack-args slice's honest gates refuse by name" {
       panic("the arg window cap must refuse (amd64)");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the arg window holds 12 slots"));
+      assert(str_contains(e, "the arg window needs 74 slots (cap 64)"));
     },
   }
   match build_native("tests/ir/native39.rho", "arm64") {
@@ -1199,7 +1199,7 @@ test "native seam: the stack-args slice's honest gates refuse by name" {
       panic("the arg window cap must refuse (arm64)");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the arg window holds 12 slots"));
+      assert(str_contains(e, "the arg window needs 72 slots (cap 64)"));
     },
   }
   // the honest-gates row rides its own block's budget — the
@@ -1224,19 +1224,20 @@ test "native seam: the stack-args slice's honest gates refuse by name" {
   }
 }
 test "native seam: the LANE model's honest gates (the string pair + the enum row)" {
-  // native107 (the re-flight's seventh find): 18 params seat 21
-  // lanes — the string's Buf2 pair fits arm64's last 2 GPRs
-  // CONTIGUOUSLY, the enum-with-string payload rides its 3-lane
-  // row whole — 13 past arm64's classes, 15 past amd64's. The
-  // comma count (18) is legal under both seat+cap shapes; only
-  // the LANE model refuses. native108 is the same state bundled
-  // as ONE reference (the CallFn arm's own cure).
+  // native107 (the re-flight's seventh find): 52 params seat 80
+  // lanes — the string's Buf2 pair rides 2 int lanes, the
+  // enum-with-string payload its 3-lane row whole, the Vec its
+  // hidden reference — 72 past arm64's 8, 74 past amd64's 6. The
+  // comma count (52) is legal under every seat+cap shape; only
+  // the LANE model refuses (grown 2026-11-25, session 193, when
+  // the cap went 12 -> 64). native108 is the bundled cure's own
+  // shape (ONE reference).
   match build_native("tests/ir/native107.rho", "amd64") {
     Result.Ok(_) => {
       panic("the lane-counting cap must refuse (amd64)");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the arg window holds 12 slots"));
+      assert(str_contains(e, "the arg window needs 74 slots (cap 64)"));
     },
   }
   match build_native("tests/ir/native107.rho", "arm64") {
@@ -1244,7 +1245,7 @@ test "native seam: the LANE model's honest gates (the string pair + the enum row
       panic("the lane-counting cap must refuse (arm64)");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the arg window holds 12 slots"));
+      assert(str_contains(e, "the arg window needs 72 slots (cap 64)"));
     },
   }
   match build_native("tests/ir/native108.rho", "amd64") {
@@ -1263,17 +1264,19 @@ test "native seam: the LANE model's honest gates (the string pair + the enum row
 test "native seam: the WIDE-ENUM PAIR's honest gates (the lane census's own find)" {
   // native109 (the re-flight's eighth peel): a single wide enum
   // VALUE is lawful anywhere — its row seats or spills whole
-  // under the cap — but TWO in one window group-seat their
-  // 7-lane rows (string + slice + string payloads, Ty's own App
-  // shape mirrored) past the classes: FIVE params, spilling 14,
-  // invisible to every comma-count scan. native110 is the same
-  // state bundled as ONE reference.
+  // under the cap — but a RUN of them in one window group-seats
+  // their 7-lane rows (string + slice + string payloads, Ty's
+  // own App shape mirrored) past the classes: SIXTEEN params
+  // (6 singles + ten wide rows), spilling 70 on both ISAs,
+  // invisible to every comma-count scan (grown 2026-11-25,
+  // session 193, with the cap's 12 -> 64 move). native110 is
+  // the same state bundled as ONE reference.
   match build_native("tests/ir/native109.rho", "amd64") {
     Result.Ok(_) => {
       panic("the wide-enum pair cap must refuse (amd64)");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the arg window holds 12 slots"));
+      assert(str_contains(e, "the arg window needs 70 slots (cap 64)"));
     },
   }
   match build_native("tests/ir/native109.rho", "arm64") {
@@ -1281,7 +1284,7 @@ test "native seam: the WIDE-ENUM PAIR's honest gates (the lane census's own find
       panic("the wide-enum pair cap must refuse (arm64)");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "the arg window holds 12 slots"));
+      assert(str_contains(e, "the arg window needs 70 slots (cap 64)"));
     },
   }
   match build_native("tests/ir/native110.rho", "amd64") {

@@ -59,6 +59,60 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 193 (2026-11-25, from 18:16): THE ARG-WINDOW COUNT LAW GREW — the ring's first isel flight died on it, the cap 12 → 64, the refusal now names the ACTUAL need
+
+Arrived to a tree the resident ring had just killed: the s186
+relaunch (31h+ in, past its measured park window) died at 18:14 in
+the isel mac-arm64 phase of leg 2 — `isel_arm64: the arg window
+holds 12 slots; fn …/macho.rho.macho_dylib_w` — the FIRST flight to
+reach full-tree isel since the dylib machinery grew, so the refusal
+was latent since D2b cut 9a's 12-arg writer (2026-11-18). G6's
+release waits on exactly this leg; the heal is the session's whole
+surface (one commit, libs/ + tests/ + docs).
+
+**The diagnosis to the line.** All six refusal sites per ISA are
+CALL-SITE windows (the prologue's param shuttle is the 1402/1421
+pair), and `macho_dylib_w`'s own 8-param signature passes — big
+aggregates ride hidden references (DwarfOut/StaticBands/Vec = 1
+lane each), which is why a same-signature probe BUILDS. The trip is
+`macho_seat_fix`'s 12-scalar-arg call inside it: `dl` (dw_lens' row)
+multi-lane, 18 lanes spill past arm64's 8 seats. The old message
+printed the cap (12), never the need — a diagnostic defect of its
+own.
+
+**The heal (three rows, one commit).** (1) The message law: every
+site prints the ACTUAL need — `the arg window needs N slots (cap
+64); fn F` — with N = the walk's count at the trip (the full spill
+at the post-walk sites, si+gc/si+fc at the per-arg arms, si+1 at
+the prologue shuttle); the stray trailing `)` retired. (2) The cap:
+12 → 64 in `iselh_f32.rho` — both read paths already have the
+reach (amd64 seats window params at `[rbp+disp32]` — the old
+"disp8" comment was stale; arm64 far-seats past its imm12), so the
+cap bounds pathological windows alone; the comment now carries the
+true law and the flight's own story. (3) The honest gates: native39
+grew 21 → 80 int params, native107 to 52 params seating 80 lanes
+(30 singles + 14 Buf2 pairs + 7 enum rows + the Vec's hidden ref —
+the comma count reads legal, only the LANE model refuses), native109
+to 6 singles + ten 7-lane wide rows; the battery's six refusal rows
+pin the ACTUAL counts (39: 72/74, 107: 72/74, 109: 70/70 — arm64's
+whole-arg spillover makes the wide rows symmetric where the int
+fan is not).
+
+**The evidence set.** battery_native_v4 exit 0 whole (the six new
+pins among them); the self determinism canary BYTE-IDENTICAL (the
+cap and the strings move no emission); the three grown fixtures
+build and RUN on the wasm lane (3240 / 505 / 41 — the sums check);
+`tools/selffmt.sh -n` fixpoint clean on all eight touched files;
+the macho-shaped probe builds and runs green on mac-arm64 under
+the raised cap.
+
+**The ring relaunched at 18:37** (PID 39974, log
+/tmp/ring-child4.log): `RHO_RING2_FUEL=2^46` (the s186 relaunch
+law), `RHO_RING2_CAP=57600` — the release cut's own 16h form. The
+flight's leg 2 isel phase passing macho.rho is the heal's full-tree
+proof; the artifact lands on the park protocol the contingency
+names.
+
 ### Session 192 (2026-11-25, from 02:39): W.R20 CUT 3 + THE EXIT-ORACLE CLASS — four commits, all tools/tests-side, the ring law obeyed whole
 
 Arrived to a CLEAN tree (session 191's five commits stood) and the

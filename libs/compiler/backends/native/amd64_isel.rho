@@ -1219,7 +1219,7 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
                 ci2 = ci2 + 1;
               }
               if si2 > ARGWIN_CAP {
-                return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
+                return Result.Err("isel_amd64: the arg window needs " + format("{}", si2 as i64) + " slots (cap " + format("{}", ARGWIN_CAP as i64) + "); fn " + f.name);
               }
             };
             // H1a: a Buf2 call result defines TWO adjacent vregs
@@ -1491,7 +1491,7 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
               ci3 = ci3 + 1;
             }
             if si3 > ARGWIN_CAP {
-              return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
+              return Result.Err("isel_amd64: the arg window needs " + format("{}", si3 as i64) + " slots (cap " + format("{}", ARGWIN_CAP as i64) + "); fn " + f.name);
             }
             let fdst = b.insts.get(ii).get().dst;
             if fdst as usize < f.reg_tys.len() && is_row(f, fdst as usize) && !row_tails_ok(f, fdst) {
@@ -1676,7 +1676,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         if gc > 0 {
           if gi + gc > 6 {
             if si + gc > ARGWIN_CAP {
-              return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
+              return Result.Err("isel_amd64: the arg window needs " + format("{}", (si + gc) as i64) + " slots (cap " + format("{}", ARGWIN_CAP as i64) + "); fn " + f.name);
             }
             let mut q2: usize = 0;
             while q2 < glanes.len() {
@@ -1713,7 +1713,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         if fc > 0 {
           if fi + fc > 8 {
             if si + fc > ARGWIN_CAP {
-              return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
+              return Result.Err("isel_amd64: the arg window needs " + format("{}", (si + fc) as i64) + " slots (cap " + format("{}", ARGWIN_CAP as i64) + "); fn " + f.name);
             }
             let mut q3: usize = 0;
             while q3 < flanes.len() {
@@ -1755,7 +1755,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       if lane_is_flty(pln) {
         if fi >= 8 {
           if si >= ARGWIN_CAP {
-            return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
+            return Result.Err("isel_amd64: the arg window needs " + format("{}", (si + 1) as i64) + " slots (cap " + format("{}", ARGWIN_CAP as i64) + "); fn " + f.name);
           }
           sparams.push(vreg);
           sseat.push(si);
@@ -1783,7 +1783,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       } else {
         if gi >= 6 {
           if si >= ARGWIN_CAP {
-            return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
+            return Result.Err("isel_amd64: the arg window needs " + format("{}", (si + 1) as i64) + " slots (cap " + format("{}", ARGWIN_CAP as i64) + "); fn " + f.name);
           }
           sparams.push(vreg);
           sseat.push(si);
