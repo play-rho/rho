@@ -178,6 +178,28 @@ the build to the interpreted self compiler — so the mac-arm64
 proofs above are the self isel's own, and the amd64 red is the
 self isel's own.
 
+**The post-park cut order, pre-registered** (the successor's queue,
+every heal drafted against today's tree): (1) **L14** — the
+two-form branch in `emit_win_gpr`/`emit_win_f64`/`emit_win_f32`
+(mod=01 disp8 under the signed 127, mod=10 + SIB 0x24 + disp32
+past it; the spill family's emit_slot_modrm is the shape), canary
+byte-identity free (every disp ≤ 127 site keeps its exact bytes),
+then native154/155/156/157 through docker amd64 answer their pins
+and the smoke's native157 leg flips green; (2) **A10's arm** — the
+divisor −1 branch in `emit_amd64_divrem` after the zero check
+(RemS: xor dr,dr and skip the idiv; DivS: neg dr — exact for every
+dividend, MIN's own defined wrap included — then jump past the
+cqo/idiv), the three /tmp probes from today's matrix become the
+fixtures (i64 q=MIN, i64 r=0, i32 q=MIN); (3) **A1** — the closed
+flag prints `..=` in BOTH printers (boot fmt.c:1052 and
+fmt/lib.rho:1122), the range fixtures' goldens + the marker rows
+the row's (a)–(e) name; (4) **A2** — the impl arm's one-line
+`f_wheres` call (fmt/lib.rho:1536, before the `{\n`), fmt_compare
+flips 1 → 0 and STRICT becomes landable. Then the tier-0 COMPLETE
+free-machine run (W.R20's owed acceptance, ~40 min, host +
+workload recorded) and G6's release cut re-runs the full gate with
+zero red legs.
+
 **The A-batch's measurement half, done ring-safe.** With the heals
 blocked on the park, the probes that the rows owe ran today through
 the delegation and docker, and their rows now carry the numbers:
