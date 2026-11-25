@@ -1221,6 +1221,26 @@ test "native seam: the stack-args slice's honest gates refuse by name" {
     },
     Result.Ok(_) => {},
   }
+  // native155 (session 193): the FAR-SEAT pin — 4200 i64 locals
+  // put the frame past the STR/LDR imm12 reach (33600 > 32760)
+  // and the 24-param call spills 16, so the window reads ride
+  // x28 = sp+off register-offset whole. The build walks the emit
+  // path both ISAs; the EXECUTION proof flew the day it landed
+  // (the scratch driver's in-process build_native_mac wrote the
+  // bytes, the host ran the pins — boot-built and self-built
+  // answer 18300/18600 alike; the smoke carries the legs)
+  match build_native("tests/ir/native155.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the far seat must build (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native155.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the far seat must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
   // the honest-gates row rides its own block's budget — the
   // census pairs below get one each (the fork-per-case law: a
   // block's four extra build_native walks blew the single

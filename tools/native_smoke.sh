@@ -437,7 +437,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88 native90 native92 native154; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88 native90 native92 native154 native155; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -1003,6 +1003,16 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^677$' \
         || fail "cli154 $arch: the live-across row is wrong ($out)"
       say "leg 3 ok: native154 $arch runs the deep window (24 args, 16/18 spilled, the four pins answer — exit 0)"
+    elif [ "$probe" = native155 ]; then
+      # session 193's far-seat pin: 4200 locals put the frame past
+      # the STR/LDR imm12 reach, 24 params spill 16 — the window
+      # reads ride x28 register-offset whole; the two sums answer
+      [ "$rc" = 0 ] || fail "cli155 $arch: expected rc=0, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^18300$' \
+        || fail "cli155 $arch: the far-seat sum a is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^18600$' \
+        || fail "cli155 $arch: the far-seat sum b is wrong ($out)"
+      say "leg 3 ok: native155 $arch runs the far seat (33.6KB frame, 16 spilled, both sums answer — exit 0)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
@@ -1841,6 +1851,25 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac154.exp" "$TMP/mac154.out" \
         || fail "mac154 deep window: ($(cat "$TMP/mac154.out" | tr '\n' ' '))"
     say "leg 4 ok: the deep window's four pins exec on the mac host (24 args, 16 spilled — exit 0)"
+    # native155, the mac twin: the far-seat frame (4200 locals,
+    # 33.6KB) with 16 spilled window params — the pins answer
+    # byte-exact on the host (the scratch-driver proof flew the
+    # day the fixture landed; this leg pins the rho-self road
+    # post-park)
+    cp tests/ir/native155.rho "$TMP/mac155.rho"
+    cap 120 ./build/rho-self build "$TMP/mac155.rho" --target=native-mac-arm64 \
+        > "$TMP/mac155.log" 2>&1 \
+        || fail "rho-self native-mac far-seat build: $(tail -1 "$TMP/mac155.log")"
+    cp "$TMP/mac155.mac-arm64" "$TMP/mac155.run"
+    chmod +x "$TMP/mac155.run"
+    o155=$(cap 20 "$TMP/mac155.run" 2>/dev/null)
+    o155rc=$(cap 20 "$TMP/mac155.run" >/dev/null 2>&1; echo $?)
+    [ "$o155rc" = 0 ] || fail "mac155 exec: expected rc=0, got '$o155rc'"
+    printf '18300\n18600\n' > "$TMP/mac155.exp"
+    printf '%s\n' "$o155" > "$TMP/mac155.out"
+    cmp -s "$TMP/mac155.exp" "$TMP/mac155.out" \
+        || fail "mac155 far seat: ($(cat "$TMP/mac155.out" | tr '\n' ' '))"
+    say "leg 4 ok: the far seat's pins exec on the mac host (33.6KB frame — exit 0)"
     # the facts' arity law (the road's own): no args, ever — a
     # probe on the mac seat (the wasm road refuses the table
     # before arity; only a native road reaches this arm)

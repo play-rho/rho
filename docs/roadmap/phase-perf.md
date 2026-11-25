@@ -52,7 +52,7 @@ Budgets live beside the stored baseline, never inline in a script.
 | P3 | **Ownership traffic** — rc/wrc pairs ride every copy; the walker table is the only type channel | the bench deltas track allocations, not arithmetic |
 | P4 | **Iteration and container access** — `while` outnumbers `for`, and `Map.entries()/keys()/values()` return a fresh `Vec` | std census 2026-11-23 (3,619/1,372 whole-file); line-start re-count 2026-11-25: 3,411 vs 708 — the ratio story holds |
 | P5 | **String building** — the `x = x + …` accumulation family; `std.text` returns spans, not substrings | std census 2026-11-23 (3,767); re-count 2026-11-25: 3,761 — unmoved |
-| P6 | **std data structures** — grow policy, hash function, tombstone policy | defect L9 |
+| P6 | **std data structures** — grow policy, hash function, tombstone policy | defect L9; the 2026-11-25 audit names grow_to's two concrete seats: the make-fill writes all `want` cells before the copy overwrites the `n` live ones (up to 2× write amplification per growth — language-shaped, `make` has no uninit form), and the one-copy-step loop is the registered emitter-peephole target |
 
 ## 4. Implementation rows
 
