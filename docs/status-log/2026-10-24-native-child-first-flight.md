@@ -197,6 +197,12 @@ A7 answered its exact registered message from a fresh directory
 (`native lane: cannot write '/private/tmp/a7probe/build/
 selfcli.txt'`, exit 2). The rows are honest; the heals land on the
 park's libs/ window with red-before evidence already in hand.
+A1's two-sided red rode with them: the interpreter honors the
+closed head (the probe's `for i in 0..=4` answers n=10) while the
+printer prints `0..4` — the silent rewrite, exactly the row's
+shape — and all four registered line references (ast.h:258,
+fmt.c:1051-1053, pexpr_model.rho:161, fmt/lib.rho:1120-1124) hold
+verbatim on today's tree.
 
 ### Session 192 (2026-11-25, from 02:39): W.R20 CUT 3 + THE EXIT-ORACLE CLASS — four commits, all tools/tests-side, the ring law obeyed whole
 
