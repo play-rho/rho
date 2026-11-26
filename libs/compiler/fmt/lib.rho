@@ -1119,7 +1119,13 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
     f_expr(mut f, opt_node(n.init), 1);
     match n.hi {
       Option.Some(h) => {
-        put(mut f, "..");
+        // W.R19 A1: the closed head keeps its `..=` — the silent
+        // rewrite to `..` dropped the final iteration
+        if n.closed {
+          put(mut f, "..=");
+        } else {
+          put(mut f, "..");
+        }
         f_expr(mut f, h, 1);
       },
       Option.None => {},

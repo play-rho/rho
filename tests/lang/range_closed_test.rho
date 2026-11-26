@@ -1,5 +1,14 @@
 // spec: syntax §5/§7 (A5) — the closed range a..=b: for-head,
-// slice bound, and match-arm pattern forms
+// slice bound, and match-arm pattern forms. The counts PRINT
+// (W.R19 A1: the oracle is the printed values, never a
+// cancelling sum — the printer's ..= must round-trip for these
+// pins and the fmt behavior comparison to agree)
+// fmt-preserves: for i in 0..=4
+// exit: 0
+// out: s=10
+// out: t=3
+// out: u=3
+// out: hit=0
 fn cls(v: i32) -> i32 {
   match v {
     0 => return 100,
@@ -16,5 +25,9 @@ fn main() -> i32 {
   let t = a[1..=3];
   let u = a[..=2];
   let hit = cls(0) + cls(3) + cls(9) - 600;
-  return (s - 10) as i32 + (len(t) as i32 - 3) + (len(u) as i32 - 3) + hit;
+  printf("s={}\n", s);
+  printf("t={}\n", len(t));
+  printf("u={}\n", len(u));
+  printf("hit={}\n", hit);
+  return 0;
 }

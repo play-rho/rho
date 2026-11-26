@@ -1049,7 +1049,10 @@ static void f_stmt(F *f, Node *n, int depth) {
         }
         f_expr(f, n->u.for_.iter, 1);
         if (n->u.for_.hi) {
-            f_str(f, "..");
+            /* W.R19 A1: the closed head keeps its `..=` — the
+             * silent rewrite to `..` dropped the final iteration
+             * and re-parsed as a different program */
+            f_str(f, n->u.for_.closed ? "..=" : "..");
             f_expr(f, n->u.for_.hi, 1);
         }
         f_str(f, " {");

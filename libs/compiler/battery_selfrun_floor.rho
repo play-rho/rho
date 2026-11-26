@@ -363,6 +363,19 @@ test "fmt: the comment law — leading blocks, trailing claims, the tail" {
   }
   assert(got == want);
 }
+test "fmt: the closed for-head keeps its ..= (W.R19 A1)" {
+  // the golden is byte-identical with the input: the authored form
+  // round-trips (boot's C twin is fmttest.c's for_head_closed_range)
+  let src = "fn main() -> i32 {\n  let mut s = 0;\n  for i in 0..=4 {\n    s = s + i;\n  }\n  let _ = s;\n  return 0;\n}\n";
+  let got = fmt_once(src);
+  if got != src {
+    printf("got:\n{}\n", got);
+  }
+  assert(got == src);
+  // the negatives: never a half-open rewrite, and the fixpoint holds
+  assert(!str_contains(got, "0..4"));
+  assert(fmt_once(got) == got);
+}
 test "fmt: the integer base law (W.FMT-BASE, formatting.md §4.1)" {
   // the base, the `_` grouping, and the width suffix ride verbatim;
   // only the prefix case and the hex-digit case canonicalize. The

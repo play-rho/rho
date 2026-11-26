@@ -43,13 +43,11 @@ SCAN_DIRS = [
 
 # file -> reason (the reason must name the row that owns the repair)
 EXEMPTS = {
-    "tests/lang/range_closed_test.rho": (
-        "W.R19 A1's contracted repair: the fixture's cancelling "
-        "oracle loses the mask in A1's own landing (the golden "
-        "prints s=10, len(t)=3, len(u)=3, hit=0); pinning it now "
-        "would ride a red row — the printer still rewrites 0..= as "
-        "0.. "
-    ),
+    # empty since W.R19 A1's landing (2026-11-26): the last entry was
+    # range_closed_test's cancelling-oracle mask, retired in the same
+    # commit as the printer heal — the fixture now prints and gilds
+    # s=10/t=3/u=3/hit=0 with an explicit return, so no file rides an
+    # exempt. A new entry needs a row that owns its repair.
 }
 
 PIN_RES = [

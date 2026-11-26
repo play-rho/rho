@@ -4,14 +4,16 @@
 # pure-lint mutations (milliseconds); the leg's alarm cap wraps the
 # whole file.
 #
-#   1  the real tree: exit 0, the clean verdict
+#   1  the real tree: exit 0, the clean verdict (0 exempts — the
+#      range_closed entry retired at A1's landing)
 #   2  the real tree: two runs byte-identical (determinism)
 #   3  mini tree green: out-pinned and exit-pinned files answer clean
 #   4  the unpinned default-exit oracle trips, named
 #   5  a nothing-at-all file trips too
 #   6  the explicit // exit: pin IS a judged oracle (not flagged)
 #   7  the concurrent family is judged without stdout pins (not flagged)
-#   8  an exempt file with no pins rides its entry
+#   8  an exempt file with no pins rides its entry (a test-only entry
+#      appended to the mini lint's table — the real table is empty)
 #   9  a stale exempt: the file gained pins, the entry must retire
 #  10  a non-_test.rho file without pins is never scanned
 #
@@ -31,7 +33,7 @@ trap 'rm -rf "$T"' EXIT
 python3 tools/exit_oracle_lint.py > "$T/real1.out" 2>&1
 r1=$?
 python3 tools/exit_oracle_lint.py > "$T/real2.out" 2>&1
-if [ "$r1" = 0 ] && grep -q '^exit-oracle: clean (1 exempt' "$T/real1.out"; then
+if [ "$r1" = 0 ] && grep -q '^exit-oracle: clean (0 exempt' "$T/real1.out"; then
   row 0 "the real tree: exit 0, the clean verdict"
 else
   row 1 "the real tree: exit 0, the clean verdict"
@@ -47,14 +49,20 @@ mini() {
     printf '// exit: 20\nfn main() -> i32 {\n  return 20;\n}\n' > "$T/mt/tests/lang/exitpin_test.rho"
 }
 
-# the mini lint: the tool with EXEMPTS re-keyed to a mini file (the
-# exempt rows need an entry without touching the real table)
+# the mini lint: the tool with a TEST-ONLY entry appended to its
+# EXEMPTS table (the real table is empty since A1's retirement — the
+# exempt rows inject their own entry so the mechanism stays tested
+# without a live exempt riding the real tree)
 mini_lint() { # $1 = the mini tree; prints the lint's stdout, exits as it does
     python3 - "$1" <<'EOF'
 import sys, subprocess, pathlib
 mt = pathlib.Path(sys.argv[1])
 src = pathlib.Path("tools/exit_oracle_lint.py").read_text()
-swapped = src.replace('"tests/lang/range_closed_test.rho"', '"tests/lang/waiting_test.rho"')
+swapped = src.replace(
+    "EXEMPTS = {",
+    'EXEMPTS = {\n    "tests/lang/waiting_test.rho": (\n        "test-only entry: the exempt rows ride this",\n    ),',
+    1,
+)
 tool = mt / "lint.py"
 tool.write_text(swapped)
 r = subprocess.run([sys.executable, str(tool), "--root", str(mt)], capture_output=True, text=True)
@@ -67,7 +75,7 @@ EOF
 {
     mini
     python3 tools/exit_oracle_lint.py --root "$T/mt" > "$T/o3" 2>&1
-    grep -q '^exit-oracle: clean (1 exempt' "$T/o3"
+    grep -q '^exit-oracle: clean (0 exempt' "$T/o3"
     row $? "mini tree green: out-pinned and exit-pinned files answer clean"
 }
 
@@ -112,7 +120,7 @@ EOF
     mini
     printf '// concurrent: wasi\n// final: n 1\nfn main() -> i32 {\n  return 0;\n}\n' > "$T/mt/tests/lang/conc_test.rho"
     python3 tools/exit_oracle_lint.py --root "$T/mt" > "$T/o7" 2>&1
-    grep -q '^exit-oracle: clean (1 exempt' "$T/o7"
+    grep -q '^exit-oracle: clean (0 exempt' "$T/o7"
     row $? "the concurrent family is judged without stdout pins"
 }
 
@@ -145,7 +153,7 @@ EOF
     mini
     printf 'fn helper() -> i32 {\n  return 1;\n}\n' > "$T/mt/tests/lang/notarow.rho"
     python3 tools/exit_oracle_lint.py --root "$T/mt" > "$T/o10" 2>&1
-    grep -q '^exit-oracle: clean (1 exempt' "$T/o10"
+    grep -q '^exit-oracle: clean (0 exempt' "$T/o10"
     row $? "a non-_test.rho file without pins is never scanned"
 }
 
