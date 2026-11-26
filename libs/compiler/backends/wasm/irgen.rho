@@ -133,9 +133,7 @@ fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
   let mut out: Vec[string] = Vec.default();
   for f in funcs.items() {
     for blk in f.blocks.items() {
-      let mut ii: usize = 0;
-      while ii < blk.insts.len() {
-        let ins = blk.insts.get(ii).get();
+      for ins in blk.insts.items() {
         match ins.op {
           IrOp.Call(nm, args) => {
             if len(nm) > 4 && nm[0] == 101 && nm[1] == 120 && nm[2] == 116 && nm[3] == 58 {
@@ -154,7 +152,6 @@ fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
           },
           _ => {},
         }
-        ii = ii + 1;
       }
     }
   }

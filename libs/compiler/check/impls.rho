@@ -729,15 +729,12 @@ pub fn from_method(ck: Ck, from: Module, ftarget: Ty, ferr: Ty) -> Option[ImplSy
     },
   };
   let imps = visible_impls(ck, from);
-  let mut i: usize = 0;
-  while i < imps.len() {
-    let im = imps.get(i).get();
+  for im in imps.items() {
     if im.trait_name == "From" && im.target == fname && im.texprs.len() == 1 {
       if same(im.texprs.get(0).get(), ferr) {
         return Option.Some(im);
       }
     }
-    i = i + 1;
   }
   return Option.None;
 }
@@ -971,13 +968,10 @@ pub fn impl_print_method(ck: Ck, from: Module, t: Ty, dbg: bool) -> Option[ImplS
 // impl carries its trait's member)
 pub fn find_method_in(im: ImplSym, mname: string) -> Node {
   let mut fd = im.methods.get(0).get();
-  let mut j: usize = 0;
-  while j < im.methods.len() {
-    let mm = im.methods.get(j).get();
+  for mm in im.methods.items() {
     if mm.kind != NodeKind.TypeSeat && mm.name == mname {
       fd = mm;
     }
-    j = j + 1;
   }
   return fd;
 }
@@ -1274,9 +1268,7 @@ pub fn fmt_dir_type_ok(mut ck: Ck, d: FmtSpec, t: Ty) -> bool {
 // ck_supers_carry twin — `T: Ord` answers an `Eq` demand through
 // the prelude's own `trait Ord: Eq`)
 fn supers_carry(ck: Ck, name: string, b: string) -> bool {
-  let mut cgi: usize = 0;
-  while cgi < ck.cur_gps.len() {
-    let cgp = ck.cur_gps.get(cgi).get();
+  for cgp in ck.cur_gps.items() {
     if cgp.name == name {
       let mut cb: usize = 0;
       while cb < cgp.bounds.len() {
@@ -1294,7 +1286,6 @@ fn supers_carry(ck: Ck, name: string, b: string) -> bool {
         cb = cb + 1;
       }
     }
-    cgi = cgi + 1;
   }
   return false;
 }

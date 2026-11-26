@@ -314,10 +314,8 @@ test "elf dyn: D2-LNX cut 1 — extern C lands on both ELF roads (PT_INTERP/PT_D
     return;
   }
   {
-    let mut i: usize = 0;
-    while i < len(a) {
+    for i in 0..len(a) {
       assert(a[i] == a2[i]);
-      i = i + 1;
     }
   };
   let why1 = dyn_shape_ok(a, 7, "/lib/ld-musl-x86_64.so.1", "libc.musl-x86_64.so.1");
@@ -429,10 +427,8 @@ test "elf dyn: D2-LNX cut 2 — the dlsym seat (the loader's own exports as impo
     return;
   }
   {
-    let mut i: usize = 0;
-    while i < len(a) {
+    for i in 0..len(a) {
       assert(a[i] == a2[i]);
-      i = i + 1;
     }
   };
   let r = match build_native("tests/ir/native141.rho", "arm64") {
@@ -587,10 +583,8 @@ test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_IN
     return;
   }
   {
-    let mut i3: usize = 0;
-    while i3 < len(a) {
+    for i3 in 0..len(a) {
       assert(a[i3] == a2[i3]);
-      i3 = i3 + 1;
     }
   };
   // D2-LNX cut 3b's tail LANDED: the amd64 road builds (the
@@ -668,10 +662,8 @@ test "elf dyn: D2-LNX cut 3 — the .so artifact (ET_DYN, the export hash, DT_IN
     return;
   }
   {
-    let mut i4: usize = 0;
-    while i4 < len(ax) {
+    for i4 in 0..len(ax) {
       assert(ax[i4] == ax2[i4]);
-      i4 = i4 + 1;
     }
   }
 }
@@ -915,9 +907,7 @@ test "elf dyn: D2-LNX cut 4a — the ELF object reader (sections, syms, the rela
           // shndx 3; obj_twice/obj_caller GLOBAL|FUNC (18) at
           // shndx 1, obj_caller's value 23; obj_ext_use UND
           {
-            let mut si: usize = 0;
-            while si < o64.syms.len() {
-              let y = o64.syms.get(si).get();
+            for y in o64.syms.items() {
               if y.name == "obj_seed" {
                 assert(y.ntype == 17);
                 assert(y.sect == 3);
@@ -934,7 +924,6 @@ test "elf dyn: D2-LNX cut 4a — the ELF object reader (sections, syms, the rela
               if y.name == "obj_ext_use" {
                 assert(y.sect == 0);
               }
-              si = si + 1;
             }
           };
           // the relocs (readelf's rows): PC32 at 15 (sym 3),
@@ -944,9 +933,7 @@ test "elf dyn: D2-LNX cut 4a — the ELF object reader (sections, syms, the rela
             let mut n_seen: i64 = 0;
             while ri < o64.relocs.len() {
               let rs = o64.relocs.get(ri).get();
-              let mut mi: usize = 0;
-              while mi < rs.len() {
-                let r = rs.get(mi).get();
+              for r in rs.items() {
                 if r.off == 15 {
                   assert(r.rtype == 2 && r.symnum == 3 && r.pcrel && r.length == 4);
                   n_seen = n_seen + 1;
@@ -959,7 +946,6 @@ test "elf dyn: D2-LNX cut 4a — the ELF object reader (sections, syms, the rela
                   assert(r.rtype == 4 && r.symnum == 4);
                   n_seen = n_seen + 1;
                 }
-                mi = mi + 1;
               }
               ri = ri + 1;
             }
@@ -992,9 +978,7 @@ test "elf dyn: D2-LNX cut 4a — the ELF object reader (sections, syms, the rela
             let mut seen283 = false;
             while ri2 < oa.relocs.len() {
               let rs2 = oa.relocs.get(ri2).get();
-              let mut mi2: usize = 0;
-              while mi2 < rs2.len() {
-                let r2 = rs2.get(mi2).get();
+              for r2 in rs2.items() {
                 if r2.rtype == 275 && r2.off == 16 {
                   seen275 = true;
                 }
@@ -1004,7 +988,6 @@ test "elf dyn: D2-LNX cut 4a — the ELF object reader (sections, syms, the rela
                 if r2.rtype == 283 && (r2.off == 60 || r2.off == 72) {
                   seen283 = true;
                 }
-                mi2 = mi2 + 1;
               }
               ri2 = ri2 + 1;
             }
@@ -1122,10 +1105,8 @@ test "elf dyn: D2-LNX cut 4b — the ELF member through the static engine (the n
       // No bare block statements — straight-line writes
       let mut a: Vec[u8] = Vec.default();
       let magic = "!<arch>\n";
-      let mut mi: usize = 0;
-      while mi < len(magic) {
+      for mi in 0..len(magic) {
         a.push(magic[mi]);
-        mi = mi + 1;
       }
       let strs = "obj_seed\x00obj_twice\x00obj_caller\x00";
       let nrows: i64 = 3;
@@ -1167,10 +1148,8 @@ test "elf dyn: D2-LNX cut 4b — the ELF member through the static engine (the n
       sd.push((sb >> 8 & 255 as i64) as u8);
       sd.push((sb >> 16 & 255 as i64) as u8);
       sd.push((sb >> 24 & 255 as i64) as u8);
-      let mut si: usize = 0;
-      while si < len(strs) {
+      for si in 0..len(strs) {
         sd.push(strs[si]);
-        si = si + 1;
       }
       a = wr_ar_hdr(mut a, "__.SYMDEF_64", symdef_size);
       let mut si2: usize = 0;
@@ -1182,10 +1161,8 @@ test "elf dyn: D2-LNX cut 4b — the ELF member through the static engine (the n
         a.push(10);
       }
       a = wr_ar_hdr(mut a, "obj_armelf.o", len(o64) as i64);
-      let mut si3: usize = 0;
-      while si3 < len(o64) {
+      for si3 in 0..len(o64) {
         a.push(o64[si3]);
-        si3 = si3 + 1;
       }
       let ad = str_from_bytes(a.items(), a.len() as i32);
       // the engine: read + select + place over the ELF member
@@ -1373,10 +1350,8 @@ test "elf dyn: D2-LNX cut 4c — the static merge (the prebound slot, the bands,
     return;
   }
   {
-    let mut i5: usize = 0;
-    while i5 < len(ex) {
+    for i5 in 0..len(ex) {
       assert(ex[i5] == ex2[i5]);
-      i5 = i5 + 1;
     }
   };
   // the archive+dylib MIX refuses (the registered later row)
@@ -1474,10 +1449,8 @@ test "elf dyn: D2-LNX cut 5 — the C variadic tail (the AL law, the d0 seat, th
   };
   {
     assert(len(a64) == len(a64b));
-    let mut i6: usize = 0;
-    while i6 < len(a64) {
+    for i6 in 0..len(a64) {
       assert(a64[i6] == a64b[i6]);
-      i6 = i6 + 1;
     }
   };
   // D2d's MAC VARIADIC ROW LANDED (its own row below pins the
@@ -1589,10 +1562,8 @@ test "elf dyn: D2d cut 3 — the callback's determinism (the same build twice, b
     },
   };
   assert(len(a64c) == len(a64c2));
-  let mut di9: usize = 0;
-  while di9 < len(a64c) {
+  for di9 in 0..len(a64c) {
     assert(a64c[di9] == a64c2[di9]);
-    di9 = di9 + 1;
   }
 }
 // the cut's REFUSAL rows (their own block — the wall cap's own
@@ -1724,10 +1695,8 @@ fn zz_gnu_so() -> string {
   wr8(mut e, 64 + 16, dyn_off);
   wr8(mut e, 64 + 32, 16 * 5);
   // strtab + symtab
-  let mut si2: usize = 0;
-  while si2 < len(strs) {
+  for si2 in 0..len(strs) {
     e.set((strtab_off + si2 as i64) as usize, strs[si2]);
-    si2 = si2 + 1;
   }
   // dynsym: [0] null, [1] compress2 (st_name 10), [2] uncompress (st_name 20)
   wr8(mut e, symtab_off + 24 + 0, 11);
@@ -1812,10 +1781,8 @@ test "elf dyn: D2f cut 1 — the GNU hash dep reader (hit, miss, soname, the con
   match build_native_os_dl("tests/ir/native150.rho", "arm64", 0, false, dl, none8, none8, "") {
     Result.Ok(img) => {
       let mut hay = "";
-      let mut qi: usize = 0;
-      while qi < len(img) {
+      for qi in 0..len(img) {
         hay = hay + byte_str(img[qi]);
-        qi = qi + 1;
       }
       if !str_contains(hay, "libz.so.1") {
         printf("DT_NEEDED missing\n");

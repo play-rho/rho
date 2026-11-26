@@ -170,9 +170,7 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
       r0 = r0 + 1;
     }
   }
-  let mut bi: usize = 0;
-  while bi < f.blocks.len() {
-    let b = f.blocks.get(bi).get();
+  for b in f.blocks.items() {
     // a block carrying an unmodeled op never pools — the interval
     // analysis cannot see its operand reads
     let clean = block_clean(b);
@@ -188,7 +186,6 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
       }
       ii = ii + 1;
     }
-    bi = bi + 1;
   }
   // cross-block: any use outside the def block demotes the vreg
   // to its own local. O(vregs x insts) with an early exit — the
@@ -218,9 +215,7 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
     last.push(-1);
     i2 = i2 + 1;
   }
-  let mut bj2: usize = 0;
-  while bj2 < f.blocks.len() {
-    let b = f.blocks.get(bj2).get();
+  for b in f.blocks.items() {
     let mut ii: usize = 0;
     while ii < b.insts.len() {
       let mut rr: i32 = np;
@@ -243,7 +238,6 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
       }
       rr2 = rr2 + 1;
     }
-    bj2 = bj2 + 1;
   }
   // the per-lane first-fit pools over def order. A dead def (no
   // use) still WRITES its slot, so it owns the interval [def,def]
@@ -262,9 +256,7 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
     lane_slot.push(-1);
     i3 = i3 + 1;
   }
-  let mut bk: usize = 0;
-  while bk < f.blocks.len() {
-    let b = f.blocks.get(bk).get();
+  for b in f.blocks.items() {
     let mut ii2: usize = 0;
     while ii2 < b.insts.len() {
       let d2 = b.insts.get(ii2).get().dst as i32;
@@ -297,7 +289,6 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
       }
       ii2 = ii2 + 1;
     }
-    bk = bk + 1;
   }
   // the local layout: own locals in vreg order (the old mapping's
   // order — an all-cross fn renders byte-identically), then the

@@ -741,9 +741,7 @@ fn find_hit(re: Regex, s: string) -> Option[Hit] {
   loop {
     // record the matches the current frontier reaches: the
     // earliest birth wins, then the longest end
-    let mut li: usize = 0;
-    while li < list.len() {
-      let t = list.get(li).get();
+    for t in list.items() {
       if t.pc < plen {
         match sim.re.prog.get(t.pc).get() {
           Inst.IMatch => {
@@ -757,7 +755,6 @@ fn find_hit(re: Regex, s: string) -> Option[Hit] {
           _ => {},
         }
       }
-      li = li + 1;
     }
     if pos >= n || list.len() == 0 {
       break;
@@ -765,9 +762,7 @@ fn find_hit(re: Regex, s: string) -> Option[Hit] {
     let b = s[pos];
     gen = gen + 1;
     let next: Vec[Thread] = Vec.default();
-    let mut li2: usize = 0;
-    while li2 < list.len() {
-      let t2 = list.get(li2).get();
+    for t2 in list.items() {
       let ok: bool = match sim.re.prog.get(t2.pc).get() {
         Inst.IChr(c) => {
           c == b
@@ -785,7 +780,6 @@ fn find_hit(re: Regex, s: string) -> Option[Hit] {
       if ok {
         addpc(mut sim, t2.pc + 1, t2.born, t2.slots, gen, pos + 1, n, mut next);
       }
-      li2 = li2 + 1;
     }
     pos = pos + 1;
     if !stop_seed && pos <= n {
@@ -885,10 +879,8 @@ pub fn replace_all(re: Regex, s: string, with: string) -> string {
           out.push(s[i]);
           i = i + 1;
         }
-        let mut w: usize = 0;
-        while w < len(with) {
+        for w in 0..len(with) {
           out.push(with[w]);
-          w = w + 1;
         }
         if m.end == m.start {
           if at + m.end < n {

@@ -294,10 +294,8 @@ pub fn debug_sections(fns: Vec[DwarfFn]) -> DwarfOut {
     for f in fns.items() {
       die.push(2);
       {
-        let mut k: usize = 0;
-        while k < len(f.name) {
+        for k in 0..len(f.name) {
           die.push(f.name[k] as u8);
-          k = k + 1;
         }
       };
       die.push(0);

@@ -835,3 +835,18 @@ TODO items (in rough value order, none scheduled yet):
   walks — the rest are the non-canonical shapes the converter
   correctly refuses (guard-exit walks, nested indexes,
   jump/step forms), the hand tail the census already names.
+  **LANDED 2026-11-27 (session 197)**: 131 consented
+  conversions across 39 files (36 libs + 3 std), +132/−459 —
+  the -e-then--r order, loop_audit clean tree-wide, the two
+  tools' batteries green, the suite 688/688, boot selftest
+  2566/0, the libs files at the boot-fmt fixpoint, and the
+  whole converted set 38/38 through the cross-printer
+  comparison. The landing's own find: the self checker's
+  for-in element-type resolution needs the element's struct
+  NAME imported in the consuming file (driver/lib.rho carried
+  `use modsys.Module;` and checked; native_dl.rho imported the
+  module alone and its converted `for m9 in ck.g.modules.items()`
+  answered "'Module' is not a struct type" — one added import
+  healed it; the for-binder's type should resolve through the
+  slice's element type directly, the checker-side row rides the
+  register).

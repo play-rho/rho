@@ -108,9 +108,7 @@ fn patch_unsigned(mut b: Vec[u8], at: i64, target: i64, length: i64) {
 // one pointer-type rebase per such word; narrower UNSIGNED rows
 // are constants, never addresses — they stay content)
 pub fn apply_relocs(mut b: Vec[u8], base: i64, syms: Vec[LinkSym], relocs: Vec[ObjReloc], got: Vec[i64], mut reb: Vec[i64]) -> Result[bool, string] {
-  let mut ri: usize = 0;
-  while ri < relocs.len() {
-    let r = relocs.get(ri).get();
+  for r in relocs.items() {
     let at = base + r.off;
     if r.rtype == 10 {
       return Result.Err("static: an ADDEND pair rides (the immediate-addend family) — seat it with the family that needs it");
@@ -198,7 +196,6 @@ pub fn apply_relocs(mut b: Vec[u8], base: i64, syms: Vec[LinkSym], relocs: Vec[O
         }
       }
     }
-    ri = ri + 1;
   }
   return Result.Ok(true);
 }

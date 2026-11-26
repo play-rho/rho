@@ -423,9 +423,7 @@ pub fn macho_obj_read(d: string) -> Result[MachoObj, string] {
   // the relocation tables, per section
   let mut relocs: Vec[Vec[ObjReloc]] = Vec.default();
   {
-    let mut xi: usize = 0;
-    while xi < sections.len() {
-      let sec = sections.get(xi).get();
+    for sec in sections.items() {
       let mut rs: Vec[ObjReloc] = Vec.default();
       if sec.nreloc > 0 {
         if sec.reloff < 0 || sec.reloff + sec.nreloc * 8 > len(d) as i64 {
@@ -451,7 +449,6 @@ pub fn macho_obj_read(d: string) -> Result[MachoObj, string] {
         }
       }
       relocs.push(rs);
-      xi = xi + 1;
     }
   };
   return Result.Ok(MachoObj { cputype, sections, syms, relocs });
@@ -593,9 +590,7 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
   // the reloc rows: per section, from its .rela table
   let mut relocs: Vec[Vec[ObjReloc]] = Vec.default();
   {
-    let mut si: usize = 0;
-    while si < sections.len() {
-      let sec = sections.get(si).get();
+    for sec in sections.items() {
       let mut rows: Vec[ObjReloc] = Vec.default();
       if sec.nreloc > 0 && sec.reloff + sec.nreloc * 24 <= len(d) as i64 {
         let mut ri: i64 = 0;
@@ -618,7 +613,6 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
         }
       }
       relocs.push(rows);
-      si = si + 1;
     }
   };
   return Result.Ok(ElfObj { machine, sections, syms, relocs });
@@ -767,9 +761,7 @@ pub fn elf_obj_read_macho(d: string) -> Result[MachoObj, string] {
               match ord_map.get(si2 as i64) {
                 Option.Some(kord) => {
                   let rows = o.relocs.get(si2).get();
-                  let mut ri: usize = 0;
-                  while ri < rows.len() {
-                    let r = rows.get(ri).get();
+                  for r in rows.items() {
                     let mt: i64 = if r.rtype == 275 {
                       3
                     } else {
@@ -800,7 +792,6 @@ pub fn elf_obj_read_macho(d: string) -> Result[MachoObj, string] {
                       },
                     };
                     relocs.get((kord - 1) as usize).get().push(ObjReloc { off: r.off, symnum: sn, pcrel: r.pcrel, length: r.length, ext: r.ext, rtype: mt });
-                    ri = ri + 1;
                   }
                 },
                 Option.None => {},

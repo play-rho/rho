@@ -44,8 +44,7 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
   // concrete-arg clone stays concrete; a gparam'd clone never
   // lowers (the lowerer's own skip — the concrete outer
   // instantiation re-consults and mints fresh)
-  let mut tgi: usize = 0;
-  while tgi < len(targs) {
+  for tgi in 0..len(targs) {
     match targs[tgi] {
       Ty.Var(vn) => {
         if tgi < f.gparams.len() {
@@ -54,7 +53,6 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
       },
       _ => {},
     }
-    tgi = tgi + 1;
   }
   // W.0.3.0a: a SelfT ret/body (the Default shape — `fn default()
   // -> Self`) binds the INSTANTIATED owner through the same Self

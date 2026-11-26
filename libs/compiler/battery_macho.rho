@@ -1840,12 +1840,10 @@ test "W.0.4.0 §31 (3c): the repr(C) inertness pair — every lane builds the ±
               panic("wasm: the attribute moved the artifact length");
             }
             {
-              let mut i: usize = 0;
-              while i < len(w1) {
+              for i in 0..len(w1) {
                 if w1[i] != w2[i] {
                   panic("wasm: the attribute moved byte " + format("{}", i as i64));
                 }
-                i = i + 1;
               }
             }
           },
@@ -1893,12 +1891,10 @@ test "W.0.4.0 §31 (3c): the repr(C) inertness pair — every lane builds the ±
                 panic("native " + arch + ": the attribute moved the artifact length");
               }
               {
-                let mut j: usize = 0;
-                while j < len(b1) {
+                for j in 0..len(b1) {
                   if b1[j] != b2[j] {
                     panic("native " + arch + ": the attribute moved byte " + format("{}", j as i64));
                   }
-                  j = j + 1;
                 }
               }
             },

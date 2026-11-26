@@ -17,6 +17,7 @@ use backends.native.FnLines;
 use backends.native.DwarfFn;
 use ir.remap_line_marks;
 use modsys;
+use modsys.Module;
 use ty;
 use ty.Ty;
 use ty.same;
@@ -182,9 +183,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
               // (both seat Ref — the header's void* row is safe
               // only behind this gate)
               if dylib_exports.len() > 0 {
-                let mut ei9: usize = 0;
-                while ei9 < dylib_exports.len() {
-                  let want9 = dylib_exports.get(ei9).get();
+                for want9 in dylib_exports.items() {
                   let mut found9 = false;
                   for m9 in ck.g.modules.items() {
                     for d9 in m9.pf.decls.items() {
@@ -222,7 +221,6 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   if !found9 {
                     return Result.Err("native: --export " + want9 + " names no module fn (the dylib exports module fns alone)");
                   }
-                  ei9 = ei9 + 1;
                 }
               }
               // THE PROGRESS MARKERS (session 76, the ring's
@@ -558,9 +556,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
               // ships; the same predicate and refusals as the
               // writer's own resolution)
               if dylib_exports.len() > 0 {
-                let mut xi: usize = 0;
-                while xi < dylib_exports.len() {
-                  let want = dylib_exports.get(xi).get();
+                for want in dylib_exports.items() {
                   let mut hits: i64 = 0;
                   let mut fi3: usize = 0;
                   while fi3 < funcs.len() {
@@ -588,7 +584,6 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   if hits > 1 {
                     return Result.Err("native: --export " + want + " matches more than one module fn (the name is ambiguous)");
                   }
-                  xi = xi + 1;
                 }
               }
               let mut head: usize = 0;
@@ -1625,9 +1620,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                         while sdi < sysdyns.len() {
                           let mut claimed: Vec[string] = Vec.default();
                           {
-                            let mut swi: usize = 0;
-                            while swi < wants.len() {
-                              let w2 = wants.get(swi).get();
+                            for w2 in wants.items() {
                               let mut owned = false;
                               {
                                 let mut ori: usize = 0;
@@ -1645,7 +1638,6 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                               if !owned {
                                 claimed.push(w2);
                               }
-                              swi = swi + 1;
                             }
                           };
                           dyl_rows.push(DylibRow { path: sysdyns.get(sdi).get(), exports: claimed });

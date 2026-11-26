@@ -1214,10 +1214,8 @@ pub fn elf_dynamic_st(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Ve
   }
   // the code image, then the interp string
   {
-    let mut i: usize = 0;
-    while i < len(code) {
+    for i in 0..len(code) {
       w8(mut w, code[i] as u64);
-      i = i + 1;
     }
     for ci in 0..len(interp) {
       w8(mut w, interp[ci] as u64);
@@ -1239,10 +1237,8 @@ pub fn elf_dynamic_st(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Ve
     while w.b.len() as i64 < pool_off2 {
       w8(mut w, 0);
     }
-    let mut pi: usize = 0;
-    while pi < len(pool) {
+    for pi in 0..len(pool) {
       w8(mut w, pool[pi] as u64);
-      pi = pi + 1;
     }
   }
   let mut out = w.b;
@@ -1354,12 +1350,10 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
   let soname_b: string = {
     let mut last: usize = 0;
     {
-      let mut qi: usize = 0;
-      while qi < len(soname) {
+      for qi in 0..len(soname) {
         if soname[qi] == 47 {
           last = qi + 1;
         }
-        qi = qi + 1;
       }
     };
     soname[last..len(soname) as usize]
@@ -1730,10 +1724,8 @@ pub fn elf_so_w(machine: i32, code: []u8, syms: Vec[NativeSym], dylib_exports: V
   w64(mut w, 9 * 16);
   w64(mut w, 8);
   {
-    let mut i: usize = 0;
-    while i < len(code) {
+    for i in 0..len(code) {
       w8(mut w, code[i] as u64);
-      i = i + 1;
     }
   };
   while w.b.len() as i64 < rw_off {

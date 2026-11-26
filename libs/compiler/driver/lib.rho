@@ -730,9 +730,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 mods.push(g.modules.get(mi).get());
                 mi = mi + 1;
               }
-              let mut xi: usize = 0;
-              while xi < mods.len() {
-                let md = mods.get(xi).get();
+              for md in mods.items() {
                 let mut di2: usize = 0;
                 while di2 < md.pf.decls.len() {
                   let dd = md.pf.decls.get(di2).get();
@@ -741,7 +739,6 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   }
                   di2 = di2 + 1;
                 }
-                xi = xi + 1;
               }
               // the layout pre-passes (walker ids + field
               // offsets; the enum row table), then every fn —

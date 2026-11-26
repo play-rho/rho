@@ -282,9 +282,7 @@ fn trait_reaches(ck: Ck, from: Node, target: string, depth: i32) -> bool {
   if depth > 64 {
     return false;
   }
-  let mut si: usize = 0;
-  while si < from.supers.len() {
-    let sname = from.supers.get(si).get();
+  for sname in from.supers.items() {
     if sname == target {
       return true;
     }
@@ -298,7 +296,6 @@ fn trait_reaches(ck: Ck, from: Node, target: string, depth: i32) -> bool {
       },
       Option.None => {},
     }
-    si = si + 1;
   }
   return false;
 }
@@ -309,9 +306,7 @@ fn super_impls_here(mut ck: Ck, tr: Node, target: string, m: Module, depth: i32)
   if depth > 64 {
     return true;
   }
-  let mut si: usize = 0;
-  while si < tr.supers.len() {
-    let sname = tr.supers.get(si).get();
+  for sname in tr.supers.items() {
     match lookup_type(ck, m, sname) {
       Option.Some(s) => {
         if s.decl.kind != NodeKind.TraitDecl {
@@ -340,7 +335,6 @@ fn super_impls_here(mut ck: Ck, tr: Node, target: string, m: Module, depth: i32)
         return false;
       },
     }
-    si = si + 1;
   }
   return true;
 }
@@ -701,13 +695,10 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
             continue;
           }
           let mut pinned = false;
-          let mut j2: usize = 0;
-          while j2 < d.methods.len() {
-            let other2 = d.methods.get(j2).get();
+          for other2 in d.methods.items() {
             if other2.kind == NodeKind.TypeSeat && other2.name == sm2.name {
               pinned = true;
             }
-            j2 = j2 + 1;
           }
           if !pinned {
             bail(mut ck, "the impl does not pin the seat '" + sm2.name + "' (required by the trait)");
@@ -1051,9 +1042,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       // A1 (type-system §4): the supertrait set validates at the
       // declaration — every super resolves to a NULLARY trait and
       // the set is acyclic (boot's ND_TRAIT arm, one text)
-      let mut si2: usize = 0;
-      while si2 < d.supers.len() {
-        let sname2 = d.supers.get(si2).get();
+      for sname2 in d.supers.items() {
         match lookup_type(ck, m, sname2) {
           Option.Some(s2) => {
             if s2.decl.kind != NodeKind.TraitDecl {
@@ -1072,7 +1061,6 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
             bail(mut ck, "supertrait '" + sname2 + "' of '" + d.name + "' is not a trait");
           },
         }
-        si2 = si2 + 1;
       }
       // W.0.2.3i: member signatures reference the TRAIT's own
       // parameters — the tvar context, with Self legal
@@ -1266,8 +1254,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
             Option.Some(t) => {
               match t {
                 Ty.Fn(cps, crs) => {
-                  let mut vpi: usize = 0;
-                  while vpi < len(cps) {
+                  for vpi in 0..len(cps) {
                     match cps[vpi] {
                       Ty.Variad => {
                         if vpi == len(cps) - 1 && len(cps) >= 2 {
@@ -1278,7 +1265,6 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
                       },
                       _ => {},
                     }
-                    vpi = vpi + 1;
                   }
                   let named = if va_tail {
                     len(cps) - 1

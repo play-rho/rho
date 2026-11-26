@@ -17,10 +17,8 @@ pub fn push32(mut v: Vec[u8], x: i64) {
 }
 // one NUL-terminated name into an object's name table
 pub fn push_nt(mut o: Vec[u8], nm: string) {
-  let mut i: usize = 0;
-  while i < len(nm) {
+  for i in 0..len(nm) {
     o.push(nm[i]);
-    i = i + 1;
   }
   o.push(0);
 }
@@ -118,10 +116,8 @@ pub fn ar_short_member(mut f: Vec[u8], nm: string, content: Vec[u8]) -> i64 {
 // NUL-padded to n (the flavor the host ar writes for the symdef)
 pub fn ar_long_member(mut f: Vec[u8], nm: string, pad_to: i64, content: Vec[u8]) -> i64 {
   let mut inner: Vec[u8] = Vec.default();
-  let mut ni: usize = 0;
-  while ni < len(nm) {
+  for ni in 0..len(nm) {
     inner.push(nm[ni]);
-    ni = ni + 1;
   }
   while inner.len() < pad_to as usize {
     inner.push(0);
@@ -419,10 +415,8 @@ pub fn ar_raw_member(mut f: Vec[u8], nm: string, size_str: string, end0: u8) {
     f.push(32);
     p = p + 1;
   }
-  let mut si: usize = 0;
-  while si < len(size_str) {
+  for si in 0..len(size_str) {
     f.push(size_str[si]);
-    si = si + 1;
   }
   while si < 10 {
     f.push(32);
@@ -587,12 +581,10 @@ pub fn seg_cmd_at(b: Vec[u8], nm: string) -> i64 {
     if rdi(b, at) == 25 {
       // the segname's 16 NUL-padded bytes
       let mut ok = true;
-      let mut ki: usize = 0;
-      while ki < len(nm) {
+      for ki in 0..len(nm) {
         if b.get((at + 8) as usize + ki).get() != nm[ki] {
           ok = false;
         }
-        ki = ki + 1;
       }
       if ok && (len(nm) as i64 >= 16 || b.get((at + 8) as usize + len(nm)).get() == 0) {
         return at;

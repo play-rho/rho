@@ -313,14 +313,11 @@ pub fn analyze_cfg(mut g: Gen) {
       }
       inl.set(h, true);
       let mut work: Vec[u32] = Vec.default();
-      let mut li: usize = 0;
-      while li < ls.len() {
-        let x = ls.get(li).get();
+      for x in ls.items() {
         if !inl.get(x as usize).get() {
           inl.set(x as usize, true);
           work.push(x);
         }
-        li = li + 1;
       }
       let mut wi: usize = 0;
       while wi < work.len() {
@@ -404,16 +401,13 @@ fn loop_fits(g: Gen, h: u32, lp: Vec[u32], ids: Vec[u32]) -> bool {
   if !vec_has(ids, h) {
     return false;
   }
-  let mut i: usize = 0;
-  while i < lp.len() {
-    let x = lp.get(i).get();
+  for x in lp.items() {
     if x != h && x < h {
       return false;
     }
     if !vec_has(ids, x) {
       return false;
     }
-    i = i + 1;
   }
   return true;
 }

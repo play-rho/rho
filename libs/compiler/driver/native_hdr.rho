@@ -90,15 +90,13 @@ fn c_ty(t: IrTy) -> Result[string, string] {
 pub fn dylib_header_c(funcs: Vec[IrFunc], exports: Vec[string], install_name: string) -> Result[string, string] {
   let mut guard: Vec[u8] = Vec.default();
   {
-    let mut gi: usize = 0;
-    while gi < len(install_name) {
+    for gi in 0..len(install_name) {
       let c = install_name[gi];
       if c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 {
         guard.push(c);
       } else {
         guard.push(95);
       }
-      gi = gi + 1;
     }
   };
   let g = str_from_bytes(guard.items(), guard.len() as i32);
@@ -122,9 +120,7 @@ pub fn dylib_header_c(funcs: Vec[IrFunc], exports: Vec[string], install_name: st
   h.push("#include <stdbool.h>");
   h.push("");
   {
-    let mut ei: usize = 0;
-    while ei < exports.len() {
-      let want = exports.get(ei).get();
+    for want in exports.items() {
       // the same predicate as the artifact's own resolution; the
       // fn row is authoritative for the signature
       let mut hit: i64 = 0 - 1;
@@ -188,7 +184,6 @@ pub fn dylib_header_c(funcs: Vec[IrFunc], exports: Vec[string], install_name: st
         acc = "void";
       }
       h.push(rt + " " + want + "(" + acc + ");");
-      ei = ei + 1;
     }
   };
   h.push("");
@@ -341,9 +336,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
   // C-visible re-point both read this one pass)
   let mut trow: Vec[i64] = Vec.default();
   {
-    let mut xi2: usize = 0;
-    while xi2 < dylib_exports.len() {
-      let want = dylib_exports.get(xi2).get();
+    for want in dylib_exports.items() {
       let mut hit: i64 = 0 - 1;
       let mut hits: i64 = 0;
       let mut si5: usize = 0;
@@ -361,7 +354,6 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
         return Result.Err("native: --export " + want + " matches more than one module fn (the name is ambiguous)");
       }
       trow.push(hit);
-      xi2 = xi2 + 1;
     }
   };
   // THE DYLIB-CALLBACK ROW: the minted fns (the driver's IR scan
@@ -374,9 +366,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
   // SAME order this band lays out
   let mut crow: Vec[i64] = Vec.default();
   {
-    let mut ci3: usize = 0;
-    while ci3 < callbacks.len() {
-      let wantc = callbacks.get(ci3).get();
+    for wantc in callbacks.items() {
       let mut hitc: i64 = 0 - 1;
       let mut hitsc: i64 = 0;
       let mut si6: usize = 0;
@@ -406,7 +396,6 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
       if !owned {
         crow.push(hitc);
       }
-      ci3 = ci3 + 1;
     }
   };
   // the band: 44 bytes per export (eleven words: stp, adrp, ldr,
@@ -535,10 +524,8 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
   };
   let mut code1 = make([]u8, base as usize + band.len() as usize);
   {
-    let mut ci2: usize = 0;
-    while ci2 < len(code0) {
+    for ci2 in 0..len(code0) {
       code1[ci2] = code0[ci2];
-      ci2 = ci2 + 1;
     }
     let mut bi2: usize = 0;
     while bi2 < band.len() {
@@ -666,9 +653,7 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
   // predicate — the same refusals as the arm64 band)
   let mut trow: Vec[i64] = Vec.default();
   {
-    let mut xi2: usize = 0;
-    while xi2 < dylib_exports.len() {
-      let want = dylib_exports.get(xi2).get();
+    for want in dylib_exports.items() {
       let mut hit: i64 = 0 - 1;
       let mut hits: i64 = 0;
       let mut si5: usize = 0;
@@ -686,7 +671,6 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
         return Result.Err("native: --export " + want + " matches more than one module fn (the name is ambiguous)");
       }
       trow.push(hit);
-      xi2 = xi2 + 1;
     }
   };
   // THE DYLIB-CALLBACK ROW: the minted fns (the driver's IR scan
@@ -699,9 +683,7 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
   // SAME order this band lays out
   let mut crow: Vec[i64] = Vec.default();
   {
-    let mut ci3: usize = 0;
-    while ci3 < callbacks.len() {
-      let wantc = callbacks.get(ci3).get();
+    for wantc in callbacks.items() {
       let mut hitc: i64 = 0 - 1;
       let mut hitsc: i64 = 0;
       let mut si6: usize = 0;
@@ -731,7 +713,6 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
       if !owned {
         crow.push(hitc);
       }
-      ci3 = ci3 + 1;
     }
   };
   // THE ALIGN LAW's twin: the band's base on the 4-byte grid
@@ -834,10 +815,8 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
   };
   let mut code1 = make([]u8, base as usize + band.len() as usize);
   {
-    let mut ci2: usize = 0;
-    while ci2 < len(code0) {
+    for ci2 in 0..len(code0) {
       code1[ci2] = code0[ci2];
-      ci2 = ci2 + 1;
     }
     let mut bi2: usize = 0;
     while bi2 < band.len() {
@@ -995,9 +974,7 @@ pub fn dylib_header_rs(funcs: Vec[IrFunc], exports: Vec[string], install_name: s
   h.push("    #[link(name = \"" + pc_stem_of(install_name) + "\")]");
   h.push("    extern \"C\" {");
   {
-    let mut ei: usize = 0;
-    while ei < exports.len() {
-      let want = exports.get(ei).get();
+    for want in exports.items() {
       let mut hit: i64 = 0 - 1;
       {
         let mut fi: usize = 0;
@@ -1019,7 +996,6 @@ pub fn dylib_header_rs(funcs: Vec[IrFunc], exports: Vec[string], install_name: s
           h.push(row);
         },
       }
-      ei = ei + 1;
     }
   };
   h.push("    }");

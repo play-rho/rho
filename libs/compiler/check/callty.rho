@@ -1198,11 +1198,9 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
             // the pins substitute the seat names (Item -> i32)
             let mut dnames: Vec[string] = Vec.default();
             let mut dtys = make([]Ty, len(dpins), Ty.Err);
-            let mut pi3: usize = 0;
-            while pi3 < len(dpins) {
+            for pi3 in 0..len(dpins) {
               dnames.push(dpins[pi3].0);
               dtys[pi3] = dpins[pi3].1;
-              pi3 = pi3 + 1;
             }
             let mut ai3: usize = 0;
             while ai3 < e.args.len() {
@@ -1256,9 +1254,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
             match lookup_type(ck, ck.cur_mod, b) {
               Option.Some(ts) => {
                 if ts.decl.kind == NodeKind.TraitDecl {
-                  let mut mi: usize = 0;
-                  while mi < ts.decl.members.len() {
-                    let mem = ts.decl.members.get(mi).get();
+                  for mem in ts.decl.members.items() {
                     if mem.name == e.name && mem.params.len() == e.args.len() + 1 {
                       // boot's ck_bound_method law whole: the
                       // member's Self resolves against the RECEIVER
@@ -1287,7 +1283,6 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
                       }
                       return ty_gsub(fn_ret_of(mem), snames, recv);
                     }
-                    mi = mi + 1;
                   }
                 }
               },

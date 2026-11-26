@@ -1397,14 +1397,12 @@ fn p_ty(t: Ty) -> string {
         return "dyn " + tr;
       }
       let mut acc = "";
-      let mut i: usize = 0;
-      while i < len(pins) {
+      for i in 0..len(pins) {
         if i > 0 {
           acc = acc + ", ";
         }
         let pin = pins[i];
         acc = acc + pin.0 + " = " + p_ty(pin.1);
-        i = i + 1;
       }
       return "dyn " + tr + "[" + acc + "]";
     },

@@ -210,14 +210,12 @@ pub fn render(t: Ty) -> string {
         return "dyn " + tr;
       }
       let mut acc = "";
-      let mut i: usize = 0;
-      while i < len(pins) {
+      for i in 0..len(pins) {
         if i > 0 {
           acc = acc + ", ";
         }
         let pin = pins[i];
         acc = acc + pin.0 + " = " + render(pin.1);
-        i = i + 1;
       }
       return "dyn " + tr + "[" + acc + "]";
     },
@@ -456,12 +454,10 @@ pub fn same(a: Ty, b: Ty) -> bool {
           if t1 != t2 || len(p1) != len(p2) {
             return false;
           }
-          let mut i: usize = 0;
-          while i < len(p1) {
+          for i in 0..len(p1) {
             if p1[i].0 != p2[i].0 || !same(p1[i].1, p2[i].1) {
               return false;
             }
-            i = i + 1;
           }
           return true;
         },

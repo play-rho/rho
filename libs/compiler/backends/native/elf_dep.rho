@@ -59,13 +59,11 @@ fn so_name_at(src: string, at: i64) -> string {
 // alone is not identity — a hit compares the string)
 fn gnu_hash_of(nm: string) -> i64 {
   let mut h: i64 = 5381;
-  let mut i: usize = 0;
-  while i < len(nm) {
+  for i in 0..len(nm) {
     h = h * 33 + nm[i] as i64;
     // 32-bit wrap (i64 lanes carry the arithmetic; the format's
     // word is u32)
     h = h & 4294967295;
-    i = i + 1;
   }
   return h;
 }
@@ -141,10 +139,8 @@ pub fn so_sonames_of(paths: Vec[string], wants: Vec[string]) -> Result[Vec[strin
       let src = srcs.get(ii).get();
       let mut b = make([]u8, len(src));
       {
-        let mut ci: usize = 0;
-        while ci < len(src) {
+        for ci in 0..len(src) {
           b[ci] = src[ci];
-          ci = ci + 1;
         }
       };
       let dyn_at = so_dyn_of(b);
@@ -163,19 +159,15 @@ pub fn so_sonames_of(paths: Vec[string], wants: Vec[string]) -> Result[Vec[strin
   // every want must be SOME row's export (the dynsym walk, index
   // 1..nchain through DT_HASH's own count)
   {
-    let mut wi: usize = 0;
-    while wi < wants.len() {
-      let want = wants.get(wi).get();
+    for want in wants.items() {
       let mut hit = false;
       let mut ii2: usize = 0;
       while ii2 < srcs.len() && !hit {
         let src = srcs.get(ii2).get();
         let mut b = make([]u8, len(src));
         {
-          let mut ci2: usize = 0;
-          while ci2 < len(src) {
+          for ci2 in 0..len(src) {
             b[ci2] = src[ci2];
-            ci2 = ci2 + 1;
           }
         };
         let dyn_at2 = so_dyn_of(b);
@@ -215,7 +207,6 @@ pub fn so_sonames_of(paths: Vec[string], wants: Vec[string]) -> Result[Vec[strin
       if !hit {
         return Result.Err("no --dylib row exports '" + want + "' (the loader would refuse it at load — refused here by name)");
       }
-      wi = wi + 1;
     }
   };
   return Result.Ok(sonames);
@@ -232,12 +223,10 @@ pub fn elf_needed_sos(dylibs: Vec[string], syms: Vec[NativeSym]) -> Result[Vec[s
       if len(nm) > 9 {
         let pre = "ffi_stub_";
         let mut ok = true;
-        let mut pi: usize = 0;
-        while pi < len(pre) {
+        for pi in 0..len(pre) {
           if nm[pi] != pre[pi] {
             ok = false;
           }
-          pi = pi + 1;
         }
         if ok {
           wants.push(nm[9..len(nm) as usize]);

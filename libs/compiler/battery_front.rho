@@ -209,15 +209,13 @@ test "fmt escapes the control bytes (the \\xHH law, never raw)" {
   assert(f1 == canon);
   // no raw control byte rides in the output (1..0x1f minus the
   // named seats, 0x7f)
-  let mut ci: usize = 0;
-  while ci < len(f1) {
+  for ci in 0..len(f1) {
     let cb = f1[ci];
     let bad = cb < 32 && cb != 10 && cb != 9 && cb != 13 || cb == 127;
     if bad {
       printf("raw control byte {} at {}\n", cb as i64, ci as i64);
     }
     assert(!bad);
-    ci = ci + 1;
   }
   // the round-trip: the escaped text re-parses and re-prints to
   // itself (the fixpoint over the escape law)

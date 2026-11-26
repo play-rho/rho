@@ -253,12 +253,10 @@ pub fn get_weak[T](v: Vec[weak[T]], i: usize) -> weak[T] {
 // [T] and cannot demand Eq of it — the where clause refuses, the
 // §21 law); the slice seat serves every Vec through .items()
 pub fn contains[T: Eq](xs: []T, x: T) -> bool {
-  let mut i: usize = 0;
-  while i < len(xs) {
+  for i in 0..len(xs) {
     if xs[i] == x {
       return true;
     }
-    i = i + 1;
   }
   return false;
 }
@@ -1229,15 +1227,13 @@ pub fn WeakMap.remove(mut self, k: K) -> bool {
       let vs = self.vals.items();
       let mut nk: Vec[K] = Vec.default();
       let mut nv: Vec[weak[T]] = Vec.default();
-      let mut j: usize = 0;
-      while j < len(ks) {
+      for j in 0..len(ks) {
         if j != i {
           nk.push(ks[j]);
           if j < len(vs) {
             nv.push(vs[j]);
           }
         }
-        j = j + 1;
       }
       self.keys = nk;
       self.vals = nv;

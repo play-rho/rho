@@ -225,10 +225,8 @@ fn ffi_bind_stream_ord(sym_offs: Vec[i64], sym_names: Vec[string], ords: Vec[i64
     // strlen binds as _strlen)
     v.push(95);
     let nm = sym_names.get(i).get();
-    let mut ci: usize = 0;
-    while ci < len(nm) {
+    for ci in 0..len(nm) {
       v.push(nm[ci]);
-      ci = ci + 1;
     }
     v.push(0);
     v.push(81);
@@ -1019,9 +1017,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     }
   };
   if is_dylib {
-    let mut ei6: usize = 0;
-    while ei6 < exports.len() {
-      let want = exports.get(ei6).get();
+    for want in exports.items() {
       let mut hit: i32 = 0 - 1;
       let mut hits: i64 = 0;
       let mut si6: usize = 0;
@@ -1040,7 +1036,6 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       }
       exported.set(hit as usize, true);
       exp_of.push(hit);
-      ei6 = ei6 + 1;
     }
   }
   // D2c cut 2: the runtime-init seats' own anchors — the head's

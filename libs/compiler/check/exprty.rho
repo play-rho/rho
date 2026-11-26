@@ -1453,10 +1453,8 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           match w {
             Ty.Fn(wps, wret) => {
               if len(wps) == e.params.len() {
-                let mut ai: usize = 0;
-                while ai < len(wps) {
+                for ai in 0..len(wps) {
                   e.params.get(ai).get().ty = Option.Some(wps[ai]);
-                  ai = ai + 1;
                 }
                 ret_t = wret[0];
                 // install the ret too — the emitter's fn-table row

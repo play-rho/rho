@@ -35,23 +35,19 @@ fn starts_with_str(hay: string, pre: string) -> bool {
   if len(hay) < len(pre) {
     return false;
   }
-  let mut i: usize = 0;
-  while i < len(pre) {
+  for i in 0..len(pre) {
     if hay[i] != pre[i] {
       return false;
     }
-    i = i + 1;
   }
   return true;
 }
 // the miss name's end: " (" — symbol names never carry a paren
 fn find_cut(miss: string) -> usize {
-  let mut i: usize = 0;
-  while i < len(miss) {
+  for i in 0..len(miss) {
     if miss[i] == 32 && i + 1 < len(miss) && miss[i + 1] == 40 {
       return i;
     }
-    i = i + 1;
   }
   return len(miss);
 }
@@ -111,19 +107,13 @@ fn archive_concat(files: Vec[string]) -> Result[ConcatOut, string] {
     }
     let base = len(d2) as i64;
     {
-      let mut mi: usize = 0;
-      while mi < ar.members.len() {
-        let m = ar.members.get(mi).get();
+      for m in ar.members.items() {
         members.push(ArMember { name: m.name, hdr_off: m.hdr_off + base, data_off: m.data_off + base, size: m.size });
-        mi = mi + 1;
       }
     };
     {
-      let mut ri: usize = 0;
-      while ri < ar.table.len() {
-        let r = ar.table.get(ri).get();
+      for r in ar.table.items() {
         table.push(SymdefRow { name: r.name, member_hdr: r.member_hdr + base });
-        ri = ri + 1;
       }
     };
     d2 = d2 + raw;
@@ -276,13 +266,10 @@ pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], 
             let internal = placed_syms(lay2);
             let mut seats: Map[string, i64] = Map.default();
             {
-              let mut bi: usize = 0;
-              while bi < bare.len() {
-                let bn = bare.get(bi).get();
+              for bn in bare.items() {
                 if internal.has("_" + bn) {
                   seats.put(bn, internal.get("_" + bn).get());
                 }
-                bi = bi + 1;
               }
             };
             // THE REBASE LAW: the archive's own GOT slots hold
@@ -431,13 +418,10 @@ pub fn static_merge_elf(syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], statics:
         let internal = placed_syms(lay2);
         let mut seats: Map[string, i64] = Map.default();
         {
-          let mut bi: usize = 0;
-          while bi < roots.len() {
-            let bn = roots.get(bi).get();
+          for bn in roots.items() {
             if internal.has(bn) {
               seats.put(bn, internal.get(bn).get());
             }
-            bi = bi + 1;
           }
         };
         return Result.Ok(StaticMerge { bands: StaticBands { text: bands2.text, data: bands2.data, seats, rebase: Vec.default() } });

@@ -36,13 +36,10 @@ pub enum Json {
 pub fn Json.get(self, key: string) -> Option[Json] {
   match self {
     Json.Obj(pairs) => {
-      let mut i: usize = 0;
-      while i < pairs.len() {
-        let p = pairs.get(i).get();
+      for p in pairs.items() {
         if p.0 == key {
           return Option.Some(p.1);
         }
-        i = i + 1;
       }
       return Option.None;
     },

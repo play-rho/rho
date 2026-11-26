@@ -904,15 +904,12 @@ test "N1.d2 CUT 3: the marks' stream remap — dst-identity through fold, the ze
                           let mut dseq2: Vec[i32] = Vec.default();
                           {
                             let f2 = fs2.get(0).get();
-                            let mut bi2: usize = 0;
-                            while bi2 < f2.blocks.len() {
-                              let b2 = f2.blocks.get(bi2).get();
+                            for b2 in f2.blocks.items() {
                               let mut ii2: usize = 0;
                               while ii2 < b2.insts.len() {
                                 dseq2.push(b2.insts.get(ii2).get().dst as i32);
                                 ii2 = ii2 + 1;
                               }
-                              bi2 = bi2 + 1;
                             }
                           };
                           match ir.run_pass("fold", fs2.get(0).get()) {

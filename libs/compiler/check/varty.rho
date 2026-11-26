@@ -817,12 +817,10 @@ pub fn intrinsic_ty[WC: WalkCore](mut ck: Ck, mut e: Node, ns: string, nm: strin
     match atf {
       Ty.Fn(fps, frs) => {
         let mut cok = true;
-        let mut pi6: usize = 0;
-        while pi6 < len(fps) {
+        for pi6 in 0..len(fps) {
           if !c_lane_seat_ok(ck, ck.cur_mod, fps[pi6]) {
             cok = false;
           }
-          pi6 = pi6 + 1;
         }
         if len(frs) > 1 || len(frs) == 1 && !same(frs[0], Ty.Unit) && !c_lane_seat_ok(ck, ck.cur_mod, frs[0]) {
           cok = false;

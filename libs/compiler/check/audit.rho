@@ -56,12 +56,10 @@ fn ty_self_in(t: Ty) -> bool {
       return true;
     },
     Ty.App(_, args, _) => {
-      let mut i: usize = 0;
-      while i < len(args) {
+      for i in 0..len(args) {
         if ty_self_in(args[i]) {
           return true;
         }
-        i = i + 1;
       }
       return false;
     },
@@ -84,29 +82,23 @@ fn ty_self_in(t: Ty) -> bool {
       return len(els) > 0 && ty_self_in(els[0]);
     },
     Ty.Tuple(els) => {
-      let mut i: usize = 0;
-      while i < len(els) {
+      for i in 0..len(els) {
         if ty_self_in(els[i]) {
           return true;
         }
-        i = i + 1;
       }
       return false;
     },
     Ty.Fn(ps, rs) => {
-      let mut i: usize = 0;
-      while i < len(ps) {
+      for i in 0..len(ps) {
         if ty_self_in(ps[i]) {
           return true;
         }
-        i = i + 1;
       }
-      let mut j: usize = 0;
-      while j < len(rs) {
+      for j in 0..len(rs) {
         if ty_self_in(rs[j]) {
           return true;
         }
-        j = j + 1;
       }
       return false;
     },
@@ -126,13 +118,11 @@ pub fn dyn_laws(mut ck: Ck, t: Ty) {
   };
   // §32.2 row 5: the operator traits are never dyn-able
   let ops: []string = ["Eq", "Ord", "Hash", "Show", "Debug", "Clone", "Default", "Drop"];
-  let mut oi: usize = 0;
-  while oi < len(ops) {
+  for oi in 0..len(ops) {
     if tr_name == ops[oi] {
       bail(mut ck, "'dyn " + tr_name + "': the operator-trait law — operator traits route by operator syntax against static types; a dyn lane would fork that routing (type-system §32.2)");
       return;
     }
-    oi = oi + 1;
   }
   // §32.1: the dyn names a visible trait
   let mut ts: Option[TypeSym] = Option.None;
@@ -173,8 +163,7 @@ pub fn dyn_laws(mut ck: Ck, t: Ty) {
     bail(mut ck, "'dyn " + tr_name + "': trait '" + tr_name + "' declares no seats; the dyn bracket is the seat-pin syntax (type-system §32.1)");
     return;
   }
-  let mut pi: usize = 0;
-  while pi < len(pins) {
+  for pi in 0..len(pins) {
     let pname = pins[pi].0;
     let mut known = false;
     for mem in tr.members.items() {
@@ -186,19 +175,16 @@ pub fn dyn_laws(mut ck: Ck, t: Ty) {
       bail(mut ck, "'dyn " + tr_name + "': '" + pname + "' does not name a seat of trait '" + tr_name + "' (type-system §32.1)");
       return;
     }
-    pi = pi + 1;
   }
   for mem in tr.members.items() {
     if mem.kind != NodeKind.TypeSeat {
       continue;
     }
     let mut pinned = false;
-    let mut qi: usize = 0;
-    while qi < len(pins) {
+    for qi in 0..len(pins) {
       if pins[qi].0 == mem.name {
         pinned = true;
       }
-      qi = qi + 1;
     }
     if !pinned {
       bail(mut ck, "'dyn " + tr_name + "': seat '" + mem.name + "' of trait '" + tr_name + "' is not pinned in the bracket (type-system §32.1)");
@@ -250,12 +236,10 @@ pub fn ty_dyn_deep(t: Ty) -> bool {
       return true;
     },
     Ty.App(_, args, _) => {
-      let mut i: usize = 0;
-      while i < len(args) {
+      for i in 0..len(args) {
         if ty_dyn_deep(args[i]) {
           return true;
         }
-        i = i + 1;
       }
       return false;
     },
@@ -278,29 +262,23 @@ pub fn ty_dyn_deep(t: Ty) -> bool {
       return len(els) > 0 && ty_dyn_deep(els[0]);
     },
     Ty.Tuple(els) => {
-      let mut i: usize = 0;
-      while i < len(els) {
+      for i in 0..len(els) {
         if ty_dyn_deep(els[i]) {
           return true;
         }
-        i = i + 1;
       }
       return false;
     },
     Ty.Fn(ps, rs) => {
-      let mut i: usize = 0;
-      while i < len(ps) {
+      for i in 0..len(ps) {
         if ty_dyn_deep(ps[i]) {
           return true;
         }
-        i = i + 1;
       }
-      let mut j: usize = 0;
-      while j < len(rs) {
+      for j in 0..len(rs) {
         if ty_dyn_deep(rs[j]) {
           return true;
         }
-        j = j + 1;
       }
       return false;
     },
@@ -404,10 +382,8 @@ pub fn ty_validate_pub(mut ck: Ck, t: Ty) {
       return;
     },
     Ty.Tuple(tels) => {
-      let mut ti: usize = 0;
-      while ti < len(tels) {
+      for ti in 0..len(tels) {
         ty_validate_pub(mut ck, tels[ti]);
-        ti = ti + 1;
       }
       return;
     },

@@ -808,13 +808,10 @@ pub fn par_items(ck: Ck) -> Vec[ParItem] {
         }
       }
       if d.kind == NodeKind.ImplDecl {
-        let mut ki: usize = 0;
-        while ki < d.methods.len() {
-          let mm = d.methods.get(ki).get();
+        for mm in d.methods.items() {
           if mm.gparams.len() == 0 {
             items.push(ParItem { m, d: mm, who: mm.owner + "." + mm.name });
           }
-          ki = ki + 1;
         }
       }
     }

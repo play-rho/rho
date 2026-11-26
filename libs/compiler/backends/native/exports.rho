@@ -381,9 +381,7 @@ pub fn trie_serialize(nodes: Vec[TNode]) -> Vec[u8] {
   while guard < 256 {
     let mut moved = false;
     let mut cur: i64 = 0;
-    let mut i: usize = 0;
-    while i < order.len() {
-      let id = order.get(i).get();
+    for id in order.items() {
       let n = nodes.get(id as usize).get();
       let mut sz: i64 = 0;
       if n.term >= 0 {
@@ -402,7 +400,6 @@ pub fn trie_serialize(nodes: Vec[TNode]) -> Vec[u8] {
         moved = true;
       }
       cur = cur + sz;
-      i = i + 1;
     }
     if !moved {
       break;
@@ -412,9 +409,7 @@ pub fn trie_serialize(nodes: Vec[TNode]) -> Vec[u8] {
   // the emit: walk the same order, the edges patched from offs
   let mut out: Vec[u8] = Vec.default();
   {
-    let mut i: usize = 0;
-    while i < order.len() {
-      let id = order.get(i).get();
+    for id in order.items() {
       let n = nodes.get(id as usize).get();
       if n.term >= 0 {
         push_uleb(mut out, 1 + uleb_w(n.term));
@@ -427,16 +422,13 @@ pub fn trie_serialize(nodes: Vec[TNode]) -> Vec[u8] {
       let mut ei: usize = 0;
       while ei < n.estrs.len() {
         let es = n.estrs.get(ei).get();
-        let mut ci: usize = 0;
-        while ci < len(es) {
+        for ci in 0..len(es) {
           out.push(es[ci]);
-          ci = ci + 1;
         }
         out.push(0);
         push_uleb(mut out, offs.get(n.ekids.get(ei).get() as usize).get());
         ei = ei + 1;
       }
-      i = i + 1;
     }
   };
   return out;

@@ -867,9 +867,7 @@ fn a1_is_trait(ck: Ck, m: Module, name: string) -> bool {
 }
 fn a1_split(ck: Ck, m: Module, gps: Vec[GParam]) -> Vec[GParam] {
   let mut out: Vec[GParam] = Vec.default();
-  let mut gi: usize = 0;
-  while gi < gps.len() {
-    let g = gps.get(gi).get();
+  for g in gps.items() {
     let mut kept: Vec[string] = Vec.default();
     let mut tail: Vec[string] = Vec.default();
     let mut bi: usize = 0;
@@ -891,14 +889,11 @@ fn a1_split(ck: Ck, m: Module, gps: Vec[GParam]) -> Vec[GParam] {
       out.push(gparam(tail.get(ti).get()));
       ti = ti + 1;
     }
-    gi = gi + 1;
   }
   return out;
 }
 fn a1_fold(mut ck: Ck, d: Node) {
-  let mut wi: usize = 0;
-  while wi < d.wheres.len() {
-    let w = d.wheres.get(wi).get();
+  for w in d.wheres.items() {
     let mut gi: usize = 0;
     let mut found = false;
     while gi < d.gparams.len() {
@@ -929,7 +924,6 @@ fn a1_fold(mut ck: Ck, d: Node) {
     if !found {
       bail(mut ck, "the where clause names '" + w.name + "', which is not a generic parameter of this function");
     }
-    wi = wi + 1;
   }
 }
 fn a1_normalize_decl(mut ck: Ck, m: Module, mut d: Node) {
@@ -953,9 +947,7 @@ fn a1_normalize_decl(mut ck: Ck, m: Module, mut d: Node) {
     // the impl's own where fold (A8: the where clause rides impls
     // — the grafted method bounds read the folded list). The fn
     // fold's message names the fn; the impl names the impl
-    let mut wi: usize = 0;
-    while wi < d.wheres.len() {
-      let w = d.wheres.get(wi).get();
+    for w in d.wheres.items() {
       let mut gi: usize = 0;
       let mut found = false;
       while gi < d.gparams.len() {
@@ -985,7 +977,6 @@ fn a1_normalize_decl(mut ck: Ck, m: Module, mut d: Node) {
       if !found {
         bail(mut ck, "the where clause names '" + w.name + "', which is not a generic parameter of this impl");
       }
-      wi = wi + 1;
     }
     for mm in d.methods.items() {
       if mm.kind as i32 == NodeKind.Fn as i32 {
@@ -1060,10 +1051,8 @@ pub fn ty_expand_aliases(ck: Ck, t: Ty) -> Ty {
         return t;
       }
       let mut ex: Vec[Ty] = Vec.default();
-      let mut i: usize = 0;
-      while i < len(args) {
+      for i in 0..len(args) {
         ex.push(ty_expand_aliases(ck, args[i]));
-        i = i + 1;
       }
       return Ty.App(name, ex.items(), stamp);
     },

@@ -230,11 +230,8 @@ pub fn print_func(f: IrFunc) -> string {
       out = out + ")";
     }
     out = out + ":\n";
-    let mut ii: usize = 0;
-    while ii < b.insts.len() {
-      let ins = b.insts.get(ii).get();
+    for ins in b.insts.items() {
       out = out + "  %" + format("{}", ins.dst as i64) + " = " + op_text(OpRef { op: ins.op }) + "\n";
-      ii = ii + 1;
     }
     // a void function's ret carries a placeholder value that never
     // prints (the unit law)

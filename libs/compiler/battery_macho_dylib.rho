@@ -310,10 +310,8 @@ test "macho: D2b cut 1 — the C lane lands on mac (libSystem imports, dyld stub
   };
   assert(len(a) == len(b2));
   {
-    let mut i: usize = 0;
-    while i < len(a) {
+    for i in 0..len(a) {
       assert(a[i] == b2[i]);
-      i = i + 1;
     }
   };
   // the header: ncmds 15 (the historical 12 + __DATA + LOAD_DYLIB
@@ -353,10 +351,8 @@ test "macho: D2b cut 1 — the C lane lands on mac (libSystem imports, dyld stub
             assert(false);
             return;
           }
-          let mut qi: usize = 0;
-          while qi < len(img_a) {
+          for qi in 0..len(img_a) {
             assert(img_a[qi] == img_b[qi]);
-            qi = qi + 1;
           }
         },
         Result.Err(_) => {
@@ -505,13 +501,10 @@ test "macho: D2c cut 1 — the export-trie writer is the D2b reader's inverse" {
       assert(r.exports.len() == 5);
       let mut ok: i64 = 0;
       {
-        let mut i2: usize = 0;
-        while i2 < r.exports.len() {
-          let nm = r.exports.get(i2).get();
+        for nm in r.exports.items() {
           if nm == "aab" || nm == "ab" || nm == "abc" || nm == "b" || nm == "z" {
             ok = ok + 1;
           }
-          i2 = i2 + 1;
         }
       };
       assert(ok == 5);
@@ -547,10 +540,8 @@ fn demo_pad32() -> []u8 {
   let d = demo_exit_mac_arm64();
   let mut b = make([]u8, 32);
   {
-    let mut i: usize = 0;
-    while i < len(d) {
+    for i in 0..len(d) {
       b[i] = d[i];
-      i = i + 1;
     }
   };
   return b;
@@ -562,10 +553,8 @@ pub fn demo_pad64() -> []u8 {
   let d = demo_exit_mac_arm64();
   let mut b = make([]u8, 64);
   {
-    let mut i: usize = 0;
-    while i < len(d) {
+    for i in 0..len(d) {
       b[i] = d[i];
-      i = i + 1;
     }
   };
   return b;
@@ -738,10 +727,8 @@ test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partit
   };
   assert(len(img2) == len(img));
   {
-    let mut j3: usize = 0;
-    while j3 < len(img) {
+    for j3 in 0..len(img) {
       assert(img[j3] == img2[j3]);
-      j3 = j3 + 1;
     }
   };
   // the refusals, by name: an unknown export, an ambiguous one,
@@ -1300,10 +1287,8 @@ test "macho: the system-dylib row — the by-name fallback (the LC_LOAD_DYLIB pa
   };
   assert(len(img) == len(img2));
   {
-    let mut qi: usize = 0;
-    while qi < len(img) {
+    for qi in 0..len(img) {
       assert(img[qi] == img2[qi]);
-      qi = qi + 1;
     }
   };
   // the ELF roads refuse the row by name (their dep reader

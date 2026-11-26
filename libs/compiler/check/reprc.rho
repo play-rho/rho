@@ -150,13 +150,10 @@ pub fn c_lane_seat_ok(ck: Ck, m: Module, t: Ty) -> bool {
       match lookup_type(ck, m, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
-            let mut vi: usize = 0;
-            while vi < ts.decl.variants.len() {
-              let vd = ts.decl.variants.get(vi).get();
+            for vd in ts.decl.variants.items() {
               if vd.tuple_tys.len() > 0 || vd.fields.len() > 0 {
                 return false;
               }
-              vi = vi + 1;
             }
             return true;
           }
@@ -374,13 +371,10 @@ pub fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
           // dedupe by the enum's name (the decl text ends
           // "<name>;" — compare the suffix)
           let mut seen = false;
-          let mut di: usize = 0;
-          while di < edecls.len() {
-            let e2 = edecls.get(di).get();
+          for e2 in edecls.items() {
             if len(e2) >= len(sh.enum_name) + 1 && e2[len(e2) - len(sh.enum_name) - 1..len(e2)] == " " + sh.enum_name + ";" {
               seen = true;
             }
-            di = di + 1;
           }
           if !seen {
             match lookup_type(ck, m, sh.enum_name) {
