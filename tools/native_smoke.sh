@@ -1939,6 +1939,45 @@ if [ -x ./build/rho-self ]; then
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi
 fi
+# ---- leg 5: the user seat — rho build --target=native-* (W.R19 A6+A7) --------
+# A6: the artifact carries its own exec bit (0755) and, on darwin,
+# the ad-hoc signature — the runner's chmod-by-hand retires (the
+# internal channel's rows above keep theirs: rho-self rides the
+# interpreted stub law, the USER seat owns the mode). A7: the
+# build works from a PLAIN directory (no build/, explicit -o) with
+# the toolchain home derived from the executable and the source
+# riding absolute — the artifact lands beside the source without
+# -o, and a relative -o lands in the caller's cwd
+if [ -x ./build/rho ] && [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ]; then
+  printf 'fn main() -> i32 {\n  return 6;\n}\n' > "$TMP/a67.rho"
+  cap 120 ./build/rho build "$TMP/a67.rho" --target=native-mac-arm64 \
+      >"$TMP/a67.log" 2>&1 \
+      || fail "user-seat mac build: $(tail -1 "$TMP/a67.log")"
+  [ -x "$TMP/a67.mac-arm64" ] || fail "the artifact does not carry its exec bit (A6)"
+  arc=$(cap 20 "$TMP/a67.mac-arm64" >/dev/null 2>&1; echo $?)
+  [ "$arc" = 6 ] || fail "direct exec: expected rc=6, got '$arc'"
+  if command -v codesign >/dev/null 2>&1; then
+    codesign --verify "$TMP/a67.mac-arm64" 2>/dev/null \
+      || fail "the user-seat signature: codesign --verify refuses"
+  fi
+  say "leg 5 ok: the user seat's artifact execs bare (x-bit + signing)"
+  PD="$TMP/plain"
+  mkdir -p "$PD"
+  printf 'fn main() -> i32 {\n  return 6;\n}\n' > "$PD/app.rho"
+  ( cd "$PD" && cap 120 "$ROOT/build/rho" build app.rho \
+        --target=native-mac-arm64 -o tool >"$PD/build.log" 2>&1 ) \
+      || fail "plain-dir build: $(tail -1 "$PD/build.log")"
+  prc=$(cap 20 "$PD/tool" >/dev/null 2>&1; echo $?)
+  [ "$prc" = 6 ] || fail "plain-dir exec: expected rc=6, got '$prc'"
+  ( cd "$PD" && cap 120 "$ROOT/build/rho" build app.rho \
+        --target=native-mac-arm64 >"$PD/build2.log" 2>&1 ) \
+      || fail "plain-dir no--o build: $(tail -1 "$PD/build2.log")"
+  prc2=$(cap 20 "$PD/app.mac-arm64" >/dev/null 2>&1; echo $?)
+  [ "$prc2" = 6 ] || fail "beside-source exec: expected rc=6, got '$prc2'"
+  say "leg 5 ok: the plain directory builds (no build/, the toolchain home from the executable)"
+else
+  say "native_smoke: SKIP leg 5 (not darwin/arm64 with ./build/rho; the user-seat rows need the mac host)"
+fi
 window_elf_legs
 window_mac_legs
 say "native_smoke: PASS"

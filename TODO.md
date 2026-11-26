@@ -471,18 +471,23 @@ the landed slices — lives in the phase file; this is the map onto them.
       the same debt; the compound-assign forms already see 55 uses,
       adoption at 1.4% — and the span-returning `std.text` API are
       the next two).
-      Remaining order: A6/A7 (native artifact +
-      CWD-independent build regressions) → A9 →
+      Remaining order: A9 →
       B1/B2 (the printer's
       surface-form policy) → A3/A4/A5/A8 (imports, one sweep) →
       C1 (the cast cliff) → B3/B4/B5/B6/B7 → C2. D1/D2's
       instruments and D1's hardening are landed. Landed
       2026-11-26/27: A1 (16ba5fa — owns D1's fixture adoption),
-      A10 (851a9e8), A11 (80bf269 — owns W.R21's message
+      A10 (851a9e8; the arm's signed-only scope + the stale div
+      pins repaired bb33ce8 — the tier-0 gate's first free-machine
+      flight caught both), A11 (80bf269 — owns W.R21's message
       unification), A2 (the impl arm's where clauses + the
       printer's own type walker, the authored `()` everywhere;
       owns D2's STRICT gate wiring — the whole-set census joined
-      the gate under FMT_COMPARE_STRICT=1 and answers 179/179).
+      the gate under FMT_COMPARE_STRICT=1 and answers 179/179),
+      A6+A7 (the user seat's artifact carries 0755 + the darwin
+      signature, the toolchain home derives from the executable —
+      never the CWD — the source rides absolute, the smoke's leg
+      5 owns the regression).
       → the law: `spec/syntax.md` §3/§4.4/§5/§6.2,
       `spec/type-system.md` §17/§20/§24–§26/§28.2,
       `spec/module-system.md` §2/§8, `spec/spec.md` §1.1/§3/§6,

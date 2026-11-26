@@ -8,6 +8,9 @@
 
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>   // _NSGetExecutablePath — the A7 root law
+#endif
 #include "driver.h"
 #include "diag.h"
 #include "parse.h"
@@ -236,17 +239,41 @@ static int delegate_native(const Cli *c) {
     if (root_env) {
         snprintf(root, sizeof root, "%s", root_env);
     } else {
+        // W.R19 A7: the toolchain's HOME, never the CWD — the
+        // request file lives in <home>/build and the interpreter
+        // runs from there, so a plain project directory builds
+        // (the getcwd fallback was the defect: it demanded a
+        // build/ under the user's directory and broke with an
+        // explicit -o from anywhere else)
         ssize_t n = readlink("/proc/self/exe", root, sizeof root - 1);
-        if (n <= 0) {
-            // no /proc on darwin: derive from the cwd law (build/
-            // sits at the root; the driver resolves module paths
-            // relative to the invocation today, so the same here)
-            if (!getcwd(root, sizeof root)) return 2;
-        } else {
+        if (n > 0) {
             root[n] = 0;
-            char *slash = strrchr(root, '/');
-            if (slash && strcmp(slash + 1, "rho") == 0) *slash = 0;
+        } else {
+            // no /proc on darwin: the dyld seat
+            uint32_t xsz = sizeof root;
+            if (_NSGetExecutablePath(root, &xsz) != 0) {
+                diag_usage("native lane: cannot locate the executable");
+                return 2;
+            }
         }
+        char real[4096];
+        const char *rp = realpath(root, real) ? real : root;
+        snprintf(root, sizeof root, "%s", rp);
+        char *slash = strrchr(root, '/');
+        if (slash && strcmp(slash + 1, "rho") == 0) *slash = 0;
+        // the executable may sit at <home>/build/rho (the tree's
+        // own layout) — strip that build/ too, else the request
+        // lands in <home>/build/build
+        slash = strrchr(root, '/');
+        if (slash && strcmp(slash + 1, "build") == 0) *slash = 0;
+    }
+    // the source rides ABSOLUTE (A7's other half): the
+    // interpreter's cwd is root, so a relative path would resolve
+    // there; the artifact lands beside the source either way
+    char src_abs[4096];
+    if (!realpath(c->paths[0], src_abs)) {
+        diag_usage("cannot read '%s': %s", c->paths[0], strerror(errno));
+        return 2;
     }
     char lockdir[4200], req[4200];
     snprintf(lockdir, sizeof lockdir, "%s/build/selfcli.lock", root);
@@ -261,7 +288,7 @@ static int delegate_native(const Cli *c) {
         diag_usage("native lane: cannot write '%s'", req);
         return 2;
     }
-    fprintf(rf, "build\n%s\nTARGET:%s\n", c->paths[0], c->target);
+    fprintf(rf, "build\n%s\nTARGET:%s\n", src_abs, c->target);
     // D2e cut 3: the --dylib rows ride the request (the CLI rows and
     // the manifest's [native] derivation, in order — the selfcli law);
     // the mac system-dylib row rides after them (the by-name fallback)
@@ -281,12 +308,14 @@ static int delegate_native(const Cli *c) {
         diag_usage("native lane: the self compiler's build failed");
         return 1;
     }
-    // the artifact lands beside the source as <stem>.<arch>; move
-    // it to -o when the user named a path
+    // the artifact lands beside the (absolute) source as
+    // <stem>.<arch>; move it to -o when the user named one — a
+    // relative -o lands in the USER's cwd (the rename runs here,
+    // before any chdir), never beside the source (A7)
     const char *arch = c->target + 7;   // past "native-"
     if (strcmp(c->target, "native-mac-arm64") == 0) arch = "mac-arm64";
-    usize n = strlen(c->paths[0]);
-    char *base = arena_strndup(g_ar, c->paths[0], n);
+    usize n = strlen(src_abs);
+    char *base = arena_strndup(g_ar, src_abs, n);
     char *dot = strrchr(base, '.');
     if (dot) *dot = 0;
     const char *art = arena_sprintf(g_ar, "%s.%s", base, arch);
@@ -298,6 +327,19 @@ static int delegate_native(const Cli *c) {
         }
     } else if (!c->out) {
         diag_say("rho: %s", art);
+    }
+    // W.R19 A6: the exec bit rides the artifact itself (the self
+    // lane's io_open writes 0644, and the interpreted channel's
+    // process.chmod is the designed -1 stub — the user seat's C
+    // world owns the mode); the darwin signing already rides IN
+    // the image (the mac writer's ad-hoc signature, the smoke's
+    // codesign --verify row)
+    const char *final_art = (c->out && strcmp(art, c->out) != 0)
+                            ? c->out : art;
+    if (chmod(final_art, 0755) != 0) {
+        diag_usage("native lane: cannot chmod '%s': %s",
+                   final_art, strerror(errno));
+        return 1;
     }
     return 0;
 }
