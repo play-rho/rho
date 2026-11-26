@@ -359,6 +359,17 @@ static bool step_simd(Exe *x, u64 sub, u32 lane) {
     }
 }
 
+// PERF I5's op-frequency instrument (the superinstruction row's
+// named prerequisite): RHO_OP_PROFILE=1 makes every interpreted
+// run dump its opcode histogram to stderr at the run's end. Off by
+// default — one predictable increment per dispatch when on, the
+// trace_on law's read-once shape for the env. The table resets per
+// wasm_run (each run answers its own histogram, so concurrent
+// batteries never blend), the rows ride opcode order (the WOp enum
+// IS the name map, deterministic by construction), nonzero only.
+static long op_prof_on = -1;
+static u64 op_prof[(int)OP_DATA_INIT_ALL + 1];
+
 static bool step(Exe *x) {
     static void *const dispatch[] = {
     [OP_UNREACHABLE] = &&L_OP_UNREACHABLE,
@@ -514,6 +525,7 @@ next_instr: ;
         return false;
     }
     u64 a, b;
+    if (op_prof_on > 0) op_prof[in->op]++;
     goto *dispatch[in->op];
     L_OP_UNREACHABLE:
         trap(x, "unreachable executed");
@@ -1350,6 +1362,10 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
         memcpy(x->mem + m->data[i].offset, m->data[i].bytes, m->data[i].len);
     }
     x->fuel = fuel ? fuel : UINT64_MAX;
+    // the instrument's read-once + per-run reset (the dump at the
+    // run's tail, beside the rc-probe's own env-gated stderr row)
+    if (op_prof_on < 0) op_prof_on = getenv("RHO_OP_PROFILE") ? 1 : 0;
+    if (op_prof_on) memset(op_prof, 0, sizeof op_prof);
     // 64 MiB of locals pool: the frame depth is hard-capped at
     // MAX_DEPTH (2048), so the pool only ever needs MAX_DEPTH
     // frames' worth of (nlocals + 1) * 8 bytes. The 1 MiB birth
@@ -1443,6 +1459,17 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
         fprintf(stderr, "rc: retain=%llu release=%llu\n",
                 (unsigned long long)x->rc_retains,
                 (unsigned long long)x->rc_releases);
+    // PERF I5's dump: opcode-order rows + the total, deterministic
+    if (op_prof_on) {
+        u64 total = 0;
+        for (u32 op = 0; op <= (u32)OP_DATA_INIT_ALL; op++) {
+            if (op_prof[op])
+                fprintf(stderr, "op %u %llu\n", op,
+                        (unsigned long long)op_prof[op]);
+            total += op_prof[op];
+        }
+        fprintf(stderr, "optotal %llu\n", (unsigned long long)total);
+    }
     bool exited = x->exited;
     int code = x->exit_code;
     bool trapped = x->trapped;

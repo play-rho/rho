@@ -1493,6 +1493,7 @@ leg_tb() {
     cap 60 sh tools/loop_audit_test.sh || fail "leg tb: loop_audit_test"
     cap 60 sh tools/fmt_compare_test.sh || fail "leg tb: fmt_compare_test"
     cap 60 sh tools/handtail_census_test.sh || fail "leg tb: handtail_census_test"
+    cap 60 sh tools/opfreq_test.sh || fail "leg tb: opfreq_test"
 }
 
 # ---- 15: the native ring, CI form (N1.x's time-capped step) ---------------------------
