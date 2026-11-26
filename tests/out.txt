@@ -381,6 +381,8 @@ ok   file:tests/lang/array_dyn_cap_test.rho
 ok   file:tests/lang/array_dyn_index_test.rho
 ok   file:tests/lang/array_test.rho
 ok   file:tests/lang/as_test.rho
+ok   file:tests/lang/assert_eq_panic_test.rho
+ok   file:tests/lang/assert_panic_test.rho
 ok   file:tests/lang/atomic_slot_test.rho
 ok   file:tests/lang/bare_variants_test.rho
 ok   file:tests/lang/become_test.rho
@@ -402,6 +404,11 @@ ok   file:tests/lang/default_test.rho
 ok   file:tests/lang/defer_test.rho
 ok   file:tests/lang/derive_test.rho
 ok   file:tests/lang/discard_release_test.rho
+ok   file:tests/lang/div_zero_s32_test.rho
+ok   file:tests/lang/div_zero_signed_test.rho
+ok   file:tests/lang/div_zero_u64_test.rho
+ok   file:tests/lang/div_zero_unsigned_test.rho
+ok   file:tests/lang/divmin_test.rho
 ok   file:tests/lang/drop_generic_test.rho
 ok   file:tests/lang/drop_panic_test.rho
 ok   file:tests/lang/drop_test.rho
@@ -481,6 +488,7 @@ ok   file:tests/lang/marker_test.rho
 ok   file:tests/lang/match_arm_stmt_test.rho
 ok   file:tests/lang/match_test.rho
 ok   file:tests/lang/method_gparams_test.rho
+ok   file:tests/lang/modmin_test.rho
 ok   file:tests/lang/mut_param_test.rho
 ok   file:tests/lang/mut_test.rho
 ok   file:tests/lang/nested_enum_pat_test.rho
@@ -503,6 +511,10 @@ ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/range_closed_test.rho
 ok   file:tests/lang/range_empty_test.rho
 ok   file:tests/lang/rc_test.rho
+ok   file:tests/lang/rem_zero_s32_test.rho
+ok   file:tests/lang/rem_zero_signed_test.rho
+ok   file:tests/lang/rem_zero_test.rho
+ok   file:tests/lang/rem_zero_u64_test.rho
 ok   file:tests/lang/repr_c_test.rho
 ok   file:tests/lang/ret_row_box_test.rho
 ok   file:tests/lang/ret_tail_audit_test.rho
@@ -624,6 +636,7 @@ ok   file:tests/std/io_buffered_test.rho
 ok   file:tests/std/io_fdhygiene_test.rho
 ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_decode_test.rho
+ok   file:tests/std/json_edges_test.rho
 ok   file:tests/std/json_test.rho
 ok   file:tests/std/map_struct_key_test.rho
 ok   file:tests/std/map_traits_test.rho
@@ -641,12 +654,14 @@ ok   file:tests/std/rand_test.rho
 ok   file:tests/std/regex_test.rho
 ok   file:tests/std/sweep_test.rho
 ok   file:tests/std/text_panic_test.rho
+ok   file:tests/std/text_pattern_panic_test.rho
 ok   file:tests/std/text_span_panic2_test.rho
 ok   file:tests/std/text_span_panic_test.rho
 ok   file:tests/std/text_test.rho
 ok   file:tests/std/time_now_test.rho
 ok   file:tests/std/time_test.rho
 ok   file:tests/std/usize_counts_test.rho
+ok   file:tests/std/utf8_edges_test.rho
 ok   file:tests/std/utf8_test.rho
 ok   file:tests/std/vec_growth_struct_test.rho
 ok   file:tests/std/wasi_test.rho
@@ -669,4 +684,4 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-671/671 passed
+686/686 passed

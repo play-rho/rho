@@ -35,6 +35,10 @@
 // out: shl64x65=6
 // out: sar64x64=-1
 // out: divmin16=-32768
+// out: divhuge64=0
+// out: modhuge64=10
+// out: divhuge32=0
+// out: modhuge32=10
 enum Carrier {
   Med(i16),
 }
@@ -115,6 +119,40 @@ fn sar64(v: i64, n: i64) -> i64 {
 fn div16(a: i16, b: i16) -> i16 {
   return a / b;
 }
+// the unsigned huge-divisor seats (the A10 re-pin's own rows): the
+// divisors ride helper fns so no road folds them — u64 2^64-1 and
+// u32 2^32-1 answer q=0 r=x (unsigned division has no
+// quotient-overflow edge; the amd64 MIN/-1 arm is signed-only and
+// must never fire here — the unguarded arm answered neg(10)/0 on
+// docker amd64, measured 2026-11-27)
+fn hu64() -> u64 {
+  let v: u64 = 18446744073709551615;
+  return v;
+}
+fn ten64() -> u64 {
+  let v: u64 = 10;
+  return v;
+}
+fn divu64(a: u64, b: u64) -> u64 {
+  return a / b;
+}
+fn modu64(a: u64, b: u64) -> u64 {
+  return a % b;
+}
+fn hu32() -> u32 {
+  let v: u32 = 4294967295;
+  return v;
+}
+fn ten32() -> u32 {
+  let v: u32 = 10;
+  return v;
+}
+fn divu32(a: u32, b: u32) -> u32 {
+  return a / b;
+}
+fn modu32(a: u32, b: u32) -> u32 {
+  return a % b;
+}
 fn main() -> i32 {
   // the unsigned right shift: logical, over the full u32 domain
   printf("ushr={}\n", ushift(4294967295, 1) as i64);
@@ -174,5 +212,11 @@ fn main() -> i32 {
   printf("sar64x64={}\n", sar64(0 - 1, 64));
   // the i16 divrem wrap: MIN / -1 keeps MIN (the width's own law)
   printf("divmin16={}\n", div16(m16(), n16()) as i32);
+  // the unsigned huge divisors: the defined answers q=0 r=x —
+  // never the MIN/-1 arm's wrap (its answers are signed-only law)
+  printf("divhuge64={}\n", divu64(ten64(), hu64()));
+  printf("modhuge64={}\n", modu64(ten64(), hu64()));
+  printf("divhuge32={}\n", divu32(ten32(), hu32()));
+  printf("modhuge32={}\n", modu32(ten32(), hu32()));
   return 0;
 }

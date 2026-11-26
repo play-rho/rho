@@ -1266,13 +1266,19 @@ test "isel div 8e: amd64 idiv/div ride the seat law (cqo|xor edx; the dividend r
         panic("divs-rr: " + e);
       },
       Result.Ok(b) => {
-        // N1.d1 RE-PIN (the unified trap): the 80-byte fn — the
+        // N1.d1 RE-PIN (the unified trap): the 98-byte fn — the
         // argreg parks, the zero check (jne +38 around the RAW
         // 16-byte message + lea rdi + mov esi,#16 + CALL
-        // rt.panic), then the division and the leave/ret; the
-        // panic lanes ride after (pinned by their own rows)
-        let mut want = vec_of([85u8, 72u8, 137u8, 229u8, 73u8, 137u8, 251u8, 72u8, 137u8, 247u8, 76u8, 137u8, 222u8, 73u8, 137u8, 240u8, 72u8, 131u8, 255u8, 0u8, 15u8, 133u8, 38u8, 0u8, 0u8, 0u8, 233u8, 16u8, 0u8, 0u8, 0u8, 100u8, 105u8, 118u8, 105u8, 115u8, 105u8, 111u8, 110u8, 32u8, 98u8, 121u8, 32u8, 122u8, 101u8, 114u8, 111u8, 72u8, 141u8, 61u8, 233u8, 255u8, 255u8, 255u8, 190u8, 16u8, 0u8, 0u8, 0u8, 232u8, 16u8, 0u8, 0u8, 0u8, 76u8, 137u8, 192u8, 72u8, 153u8, 72u8, 247u8, 255u8, 73u8, 137u8, 192u8, 76u8, 137u8, 192u8, 201u8, 195u8]);
-        assert(eq_bytes(b[0..80], want.items()));
+        // rt.panic), THEN A10's signed MIN/-1 arm at .div (cmp
+        // rdi,-1; jne +8; neg r8; jmp +11 around the m1 division),
+        // then the division and the leave/ret; the panic lanes
+        // ride after (pinned by their own rows). The arm is
+        // SIGNED-only (the A10 re-pin: the unguarded arm answered
+        // neg(x)/0 for the runtime u64 divisor 2^64-1 where the
+        // defined answers are 0/x — measured docker amd64
+        // 2026-11-27; the DivU shape below pins the arm's absence)
+        let mut want = vec_of([85u8, 72u8, 137u8, 229u8, 73u8, 137u8, 251u8, 72u8, 137u8, 247u8, 76u8, 137u8, 222u8, 73u8, 137u8, 240u8, 72u8, 131u8, 255u8, 0u8, 15u8, 133u8, 38u8, 0u8, 0u8, 0u8, 233u8, 16u8, 0u8, 0u8, 0u8, 100u8, 105u8, 118u8, 105u8, 115u8, 105u8, 111u8, 110u8, 32u8, 98u8, 121u8, 32u8, 122u8, 101u8, 114u8, 111u8, 72u8, 141u8, 61u8, 233u8, 255u8, 255u8, 255u8, 190u8, 16u8, 0u8, 0u8, 0u8, 232u8, 34u8, 0u8, 0u8, 0u8, 72u8, 131u8, 255u8, 255u8, 15u8, 133u8, 8u8, 0u8, 0u8, 0u8, 73u8, 247u8, 216u8, 233u8, 11u8, 0u8, 0u8, 0u8, 76u8, 137u8, 192u8, 72u8, 153u8, 72u8, 247u8, 255u8, 73u8, 137u8, 192u8, 76u8, 137u8, 192u8, 201u8, 195u8]);
+        assert(eq_bytes(b[0..98], want.items()));
       },
     }
   };
@@ -1293,8 +1299,12 @@ test "isel div 8e: amd64 idiv/div ride the seat law (cqo|xor edx; the dividend r
         panic("rems-ll: " + e);
       },
       Result.Ok(b) => {
-        let mut want = vec_of([85u8, 72u8, 137u8, 229u8, 73u8, 186u8, 17u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 76u8, 137u8, 214u8, 73u8, 186u8, 5u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 73u8, 131u8, 250u8, 0u8, 15u8, 133u8, 38u8, 0u8, 0u8, 0u8, 233u8, 16u8, 0u8, 0u8, 0u8, 100u8, 105u8, 118u8, 105u8, 115u8, 105u8, 111u8, 110u8, 32u8, 98u8, 121u8, 32u8, 122u8, 101u8, 114u8, 111u8, 72u8, 141u8, 61u8, 233u8, 255u8, 255u8, 255u8, 190u8, 16u8, 0u8, 0u8, 0u8, 232u8, 16u8, 0u8, 0u8, 0u8, 72u8, 137u8, 240u8, 72u8, 153u8, 73u8, 247u8, 250u8, 72u8, 137u8, 214u8, 72u8, 137u8, 240u8, 201u8, 195u8]);
-        assert(eq_bytes(b[0..91], want.items()));
+        // the A10 re-pin: the same signed-only MIN/-1 arm rides
+        // .div (cmp r10,-1; jne +8; xor rsi,rsi — the remainder is
+        // 0; jmp +11), then the division; 91 -> 109 bytes, the
+        // call rel32 16 -> 34 (the fn's growth moves rt.panic)
+        let mut want = vec_of([85u8, 72u8, 137u8, 229u8, 73u8, 186u8, 17u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 76u8, 137u8, 214u8, 73u8, 186u8, 5u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 73u8, 131u8, 250u8, 0u8, 15u8, 133u8, 38u8, 0u8, 0u8, 0u8, 233u8, 16u8, 0u8, 0u8, 0u8, 100u8, 105u8, 118u8, 105u8, 115u8, 105u8, 111u8, 110u8, 32u8, 98u8, 121u8, 32u8, 122u8, 101u8, 114u8, 111u8, 72u8, 141u8, 61u8, 233u8, 255u8, 255u8, 255u8, 190u8, 16u8, 0u8, 0u8, 0u8, 232u8, 34u8, 0u8, 0u8, 0u8, 73u8, 131u8, 250u8, 255u8, 15u8, 133u8, 8u8, 0u8, 0u8, 0u8, 72u8, 49u8, 246u8, 233u8, 11u8, 0u8, 0u8, 0u8, 72u8, 137u8, 240u8, 72u8, 153u8, 73u8, 247u8, 250u8, 72u8, 137u8, 214u8, 72u8, 137u8, 240u8, 201u8, 195u8]);
+        assert(eq_bytes(b[0..109], want.items()));
       },
     }
   };
@@ -1315,6 +1325,12 @@ test "isel div 8e: amd64 idiv/div ride the seat law (cqo|xor edx; the dividend r
         panic("divu-rl: " + e);
       },
       Result.Ok(b) => {
+        // the unsigned seat pins the arm's ABSENCE: unsigned
+        // division has no quotient-overflow edge (x/y <= x for
+        // every y >= 1), so no MIN/-1 check rides — the bytes are
+        // the pre-A10 shape exactly (the unguarded arm answered
+        // neg(x)/0 for the runtime u64 divisor 2^64-1; measured
+        // docker amd64 2026-11-27, healed in the same commit)
         let mut want = vec_of([85u8, 72u8, 137u8, 229u8, 72u8, 137u8, 254u8, 72u8, 137u8, 247u8, 73u8, 186u8, 4u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 73u8, 131u8, 250u8, 0u8, 15u8, 133u8, 38u8, 0u8, 0u8, 0u8, 233u8, 16u8, 0u8, 0u8, 0u8, 100u8, 105u8, 118u8, 105u8, 115u8, 105u8, 111u8, 110u8, 32u8, 98u8, 121u8, 32u8, 122u8, 101u8, 114u8, 111u8, 72u8, 141u8, 61u8, 233u8, 255u8, 255u8, 255u8, 190u8, 16u8, 0u8, 0u8, 0u8, 232u8, 16u8, 0u8, 0u8, 0u8, 72u8, 137u8, 248u8, 49u8, 210u8, 73u8, 247u8, 242u8, 72u8, 137u8, 199u8, 72u8, 137u8, 248u8, 201u8, 195u8]);
         assert(eq_bytes(b[0..84], want.items()));
       },

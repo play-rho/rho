@@ -775,16 +775,16 @@ test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)
       panic("dz-amd64: " + e);
     },
     Result.Ok(b) => {
-      // N1.d1 RE-PIN: the same 80-byte fn shape as the div row
-      // (jne +38 around the RAW-message unified trap, then the
-      // division); the lanes ride after
-      // N1.d1 RE-PIN (the unified trap, measured): the 80-byte
-      // fn — the argreg parks, the zero check (jne +38 around the
-      // RAW 16-byte message + lea rdi + mov esi,#16 + CALL
-      // rt.panic), then the division and the leave/ret; the
-      // lanes ride after
+      // A10 RE-PIN (measured 2026-11-27): the 98-byte fn — the
+      // argreg parks, the zero check (jne +38 around the RAW
+      // 16-byte message + lea rdi + mov esi,#16 + CALL rt.panic,
+      // the call rel32 16 -> 34 with the fn's growth), THEN the
+      // SIGNED MIN/-1 arm at .div (cmp rdi,-1; jne +8; neg r8;
+      // jmp +11), then the division and the leave/ret; the lanes
+      // ride after
       // D2d cut 2 RE-PIN (measured): the lanes' 16 — 679 -> 695
-      assert(len(b) == 695);
+      // -> 713
+      assert(len(b) == 713);
       assert(b[16] == 72 && b[17] == 131 && b[18] == 255 && b[19] == 0);
       assert(b[20] == 15 && b[21] == 133 && b[22] == 38);
       // the RAW message at 31 (behind the 5-byte jmp-over):
@@ -795,11 +795,22 @@ test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)
       assert(b[47] == 72 && b[48] == 141 && b[49] == 61 && b[50] == 233 && b[51] == 255);
       assert(b[54] == 190 && b[55] == 16);
       assert(b[59] == 232);
-      // the division after the trap: mov rax,r8; cqo; idiv rdi;
+      // the SIGNED-only MIN/-1 arm at .div: cmp rdi,-1; jne +8
+      // (the m1 division); neg r8; jmp +11 (the don tail) — the
+      // arm answers the DEFINED wrap for every signed dividend
+      // and is absent from the unsigned seats (the DivU row in
+      // battery_native_v2 pins that absence)
+      assert(b[64] == 72 && b[65] == 131 && b[66] == 255 && b[67] == 255);
+      assert(b[68] == 15 && b[69] == 133 && b[70] == 8);
+      assert(b[74] == 73 && b[75] == 247 && b[76] == 216);
+      assert(b[77] == 233 && b[78] == 11);
+      // the division after the arm: mov rax,r8; cqo; idiv rdi;
       // the pair of result moves; leave; ret
-      assert(b[64] == 76 && b[65] == 137 && b[66] == 192);
-      assert(b[67] == 72 && b[68] == 153);
-      assert(b[69] == 72 && b[70] == 247 && b[71] == 255);
+      assert(b[82] == 76 && b[83] == 137 && b[84] == 192);
+      assert(b[85] == 72 && b[86] == 153);
+      assert(b[87] == 72 && b[88] == 247 && b[89] == 255);
+      assert(b[90] == 73 && b[91] == 137 && b[92] == 192);
+      assert(b[93] == 76 && b[94] == 137 && b[95] == 192);
     },
   }
 }

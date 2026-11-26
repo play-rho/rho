@@ -1002,32 +1002,43 @@ pub fn emit_amd64_divrem(mut a: Asm, signed: bool, rem: bool, yr: i32, dr: i32, 
   // widths ride this 64-bit seat (the lane-0 operands are
   // movsxd'd upstream), so one arm carries the law; arm64's sdiv
   // is defined for the edge and needs no arm.
-  let c3 = 72 | yr >> 3;
-  a.emit8(c3 as u8);
-  a.emit8(131);
-  let c4 = 248 | yr & 7;
-  a.emit8(c4 as u8);
-  a.emit8(255);
-  a.emit8(15);
-  a.emit8(133);
-  a.rel32(dzp + "m1", 0);
-  if rem {
-    // xor dr,dr — the remainder is 0
-    let xr = 72 | (dr >> 3) << 2 | dr >> 3;
-    a.emit8(xr as u8);
-    a.emit8(49);
-    let x2 = 192 | (dr & 7) << 3 | (dr & 7);
-    a.emit8(x2 as u8);
-  } else {
-    // neg dr — the exact quotient for every dividend
-    let nr = 72 | dr >> 3;
-    a.emit8(nr as u8);
-    a.emit8(247);
-    let n2 = 216 | dr & 7;
-    a.emit8(n2 as u8);
+  //
+  // SIGNED SEATS ONLY (measured 2026-11-27, docker amd64: the
+  // unguarded arm answered q=neg(10) r=0 for the runtime u64
+  // divisor 2^64-1 where the defined answers are q=0 r=10 —
+  // unsigned division has NO quotient-overflow edge (x/y <= x for
+  // every y >= 1), so the raw div is exact for the huge divisor
+  // and the arm's wrap answers are wrong for it. The u32 seat is
+  // doubly safe: the movsxd'd lane holds 0x00000000FFFFFFFF, the
+  // cmp -1 never fires.)
+  if signed {
+    let c3 = 72 | yr >> 3;
+    a.emit8(c3 as u8);
+    a.emit8(131);
+    let c4 = 248 | yr & 7;
+    a.emit8(c4 as u8);
+    a.emit8(255);
+    a.emit8(15);
+    a.emit8(133);
+    a.rel32(dzp + "m1", 0);
+    if rem {
+      // xor dr,dr — the remainder is 0
+      let xr = 72 | (dr >> 3) << 2 | dr >> 3;
+      a.emit8(xr as u8);
+      a.emit8(49);
+      let x2 = 192 | (dr & 7) << 3 | (dr & 7);
+      a.emit8(x2 as u8);
+    } else {
+      // neg dr — the exact quotient for every dividend
+      let nr = 72 | dr >> 3;
+      a.emit8(nr as u8);
+      a.emit8(247);
+      let n2 = 216 | dr & 7;
+      a.emit8(n2 as u8);
+    }
+    a.emit8(233);
+    a.rel32(dzp + "don", 0);
   }
-  a.emit8(233);
-  a.rel32(dzp + "don", 0);
   a.label(dzp + "m1");
   emit_rr(mut a, 137, dr, 0);
   if signed {
