@@ -301,7 +301,7 @@ channel.
 | panic                 | when                                        |
 | --------------------- | ------------------------------------------- |
 | `index out of bounds` | `s[i]` with `i >= len(s)` — slices, strings, and arrays |
-| `slice out of bounds` | invalid `s[a..b]` or `s[a..=b]` bounds, including a closed upper bound at the target's maximum `usize` whose exclusive successor cannot be represented (`type-system.md` §20; defect A9 tracks the current desugar bug) |
+| `slice out of bounds` | invalid `s[a..b]` or `s[a..=b]` bounds, including a closed upper bound at the target's maximum `usize` whose exclusive successor cannot be represented (`type-system.md` §20; A9 landed 2026-11-27 — the checked successor rides both compilers' lowering, the authored `..=` prints back in both printers) |
 | `make count negative` | **Current behavior until W.R19 C1 lands**: `make([]T, n)` with `n < 0`, including a comptime-known negative |
 | `index out of range` | **Pending W.R19 C1, not current behavior**: an integer at a `type-system.md` §20 conversion seat is negative or cannot be represented by the target's `usize`; C1 retires `make count negative` in the same landing |
 | `division by zero`    | `/0` and `%0`, comptime or runtime, signed or unsigned, on every road — both compilers' wasm seats, both native ISels, and the comptime fold answer the same message (the unsigned boot seat's split retired at A11's landing, 2026-11-26) |

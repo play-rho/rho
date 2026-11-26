@@ -1,0 +1,15 @@
+// spec: W.R19 A9 — the open-lo closed form's checked +1: the same
+// maximum-bound law with the lower bound absent (`a[..=m]`), the
+// second row shape the registration names. The bound rides a
+// helper fn so no road folds it.
+// exit: 101
+// err: panic: slice out of bounds
+fn m() -> usize {
+  let v: usize = 0usize - 1usize;
+  return v;
+}
+fn main() -> i32 {
+  let a = [1, 2, 3];
+  let _ = a[..=m()];
+  return 0;
+}

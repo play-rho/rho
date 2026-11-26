@@ -483,7 +483,14 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
       },
       Option.None => {},
     }
-    put(mut f, "..");
+    // W.R19 A9/B1: the authored form — the closed bit prints `..=`
+    // (boot's twin's law; the textual +1 desugar used to leak
+    // `1 + 1usize` into formatted source)
+    if n.closed {
+      put(mut f, "..=");
+    } else {
+      put(mut f, "..");
+    }
     match n.hi {
       Option.Some(hi) => {
         f_expr(mut f, hi, 0);

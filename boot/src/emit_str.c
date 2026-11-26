@@ -703,6 +703,21 @@ void emit_slice(Em *em, Node *n) {
             e(em, OP_I64_EXTEND_I32_U, 0);
             e(em, OP_LOCAL_SET, hi_w);
         }
+        // A9: the closed bound's +1 is CHECKED — a bound at
+        // usize::MAX would wrap the increment to 0 and answer an
+        // empty slice where §20 demands the panic
+        if (n->u.range.closed && n->u.range.hi) {
+            e(em, OP_LOCAL_GET, hi_w);
+            e(em, OP_I64_CONST, -1);   // the lane's usize::MAX
+            e(em, OP_I64_EQ, 0);
+            ebtv(em, OP_IF);
+            emit_panic(em, "slice out of bounds");
+            e(em, OP_END, 0);
+            e(em, OP_LOCAL_GET, hi_w);
+            e(em, OP_I64_CONST, 1);
+            e(em, OP_I64_ADD, 0);
+            e(em, OP_LOCAL_SET, hi_w);
+        }
         // 0 <= lo <= hi <= len, else the panic (two void ifs, i64)
         e(em, OP_LOCAL_GET, hi_w);
         e(em, OP_LOCAL_GET, lo_w);
@@ -744,6 +759,19 @@ void emit_slice(Em *em, Node *n) {
         e(em, OP_LOCAL_SET, hi);
     } else {
         e(em, OP_LOCAL_GET, b + 1);
+        e(em, OP_LOCAL_SET, hi);
+    }
+    // A9: the closed bound's checked +1 (the wide lane's law)
+    if (n->u.range.closed && n->u.range.hi) {
+        e(em, OP_LOCAL_GET, hi);
+        e(em, OP_I32_CONST, -1);   // the lane's usize::MAX
+        e(em, OP_I32_EQ, 0);
+        ebtv(em, OP_IF);
+        emit_panic(em, "slice out of bounds");
+        e(em, OP_END, 0);
+        e(em, OP_LOCAL_GET, hi);
+        e(em, OP_I32_CONST, 1);
+        e(em, OP_I32_ADD, 0);
         e(em, OP_LOCAL_SET, hi);
     }
     // 0 <= lo <= hi <= len, else the panic (two void ifs)

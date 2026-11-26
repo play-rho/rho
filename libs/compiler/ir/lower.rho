@@ -826,7 +826,7 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       },
       Option.None => lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(0))),
     };
-    let hi_w: u32 = match e.hi {
+    let mut hi_w: u32 = match e.hi {
       Option.Some(hi0) => {
         let v = low_expr(mut lw, hi0, Option.Some(hit2));
         if lw.err != "" || lw.dead {
@@ -836,6 +836,20 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       },
       Option.None => lane_to_i64(mut lw, Val.Reg(lenr), Ty.Usize),
     };
+    // A9: the closed bound's +1 is CHECKED — a bound at usize::MAX
+    // would wrap the increment to 0 and answer an empty slice
+    // where §20 demands the panic (boot's emit_slice twin)
+    if e.closed && e.hi != Option.None {
+      let mx = lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(-1)));
+      let ismax = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(hi_w), Val.Reg(mx)));
+      let trap_b = oob_trap(mut lw, "slice out of bounds");
+      let okw = new_block(mut lw);
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(ismax), trap_b, Vec.default(), okw, Vec.default()));
+      lw.cur = okw;
+      lw.dead = false;
+      let one = lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(1)));
+      hi_w = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Add, Val.Reg(hi_w), Val.Reg(one)));
+    }
     // 0 <= lo <= hi <= len (two unsigned guards, in the i64 lane)
     let trap_b = oob_trap(mut lw, "slice out of bounds");
     let bad1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtU, Val.Reg(hi_w), Val.Reg(lo_w)));
@@ -872,6 +886,18 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       },
       Option.None => lenr,
     };
+    // A9: the closed bound's checked +1 (the wide lane's law)
+    if e.closed && e.hi != Option.None {
+      let mx = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(-1)));
+      let ismax = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(hi), Val.Reg(mx)));
+      let trap_b = oob_trap(mut lw, "slice out of bounds");
+      let okw = new_block(mut lw);
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(ismax), trap_b, Vec.default(), okw, Vec.default()));
+      lw.cur = okw;
+      lw.dead = false;
+      let one = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(1)));
+      hi = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(hi), Val.Reg(one)));
+    }
     // 0 <= lo <= hi <= len (two unsigned guards)
     let trap_b = oob_trap(mut lw, "slice out of bounds");
     let bad1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtU, Val.Reg(hi), Val.Reg(lo)));

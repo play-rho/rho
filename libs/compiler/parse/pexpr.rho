@@ -191,12 +191,16 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
       p.pos = p.pos + 1;
       let mut n = node(NodeKind.Index, cur.span);
       if p_at(p, TokKind.DotDot) || p_at(p, TokKind.DotDotEq) {
-        // A5: the closed form desugars to hi+1 (§20's literal laws
-        // and the wrap law ride)
+        // A5/A9: the closed form carries its bit — the +1 rides
+        // the LOWERING with its wrap guard (a bound at usize::MAX
+        // must panic `slice out of bounds`, never wrap the
+        // increment to an empty slice; the textual +1 desugar
+        // leaked into fmt's output, boot's twin's law)
         let closed = p_at(p, TokKind.DotDotEq);
         p.pos = p.pos + 1;
         n.kind = NodeKind.Slice;
         n.lhs = Option.Some(cur);
+        n.closed = closed;
         if !p_at(p, TokKind.RBrack) {
           let save = p.no_struct_lit;
           p.no_struct_lit = false;
@@ -208,9 +212,6 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
             },
           });
           p.no_struct_lit = save;
-          if closed {
-            n.hi = Option.Some(mk_closed_inc(n.hi.get()));
-          }
         }
       } else {
         let save = p.no_struct_lit;
@@ -224,12 +225,14 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
         };
         p.no_struct_lit = save;
         if p_at(p, TokKind.DotDot) || p_at(p, TokKind.DotDotEq) {
-          // A5: the closed form desugars to hi+1
+          // A5/A9: the closed form carries its bit (the +1 rides
+          // the lowering, guarded — the first branch's law)
           let closed2 = p_at(p, TokKind.DotDotEq);
           p.pos = p.pos + 1;
           n.kind = NodeKind.Slice;
           n.lhs = Option.Some(cur);
           n.lo = Option.Some(idx);
+          n.closed = closed2;
           if !p_at(p, TokKind.RBrack) {
             let s2 = p.no_struct_lit;
             p.no_struct_lit = false;
@@ -241,9 +244,6 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
               },
             });
             p.no_struct_lit = s2;
-            if closed2 {
-              n.hi = Option.Some(mk_closed_inc(n.hi.get()));
-            }
           }
         } else {
           n.lhs = Option.Some(cur);
@@ -1057,16 +1057,6 @@ fn parse_arm_stmt(mut p: P) -> Result[Node, string] {
 // both bounds in init/hi; slice mode iterates init's elements.
 // A5: the closed slice's hi+1 node (the +1 literal rides §20's
 // usize suffix — the slice's index currency)
-fn mk_closed_inc(hi: Node) -> Node {
-  let mut one = node(NodeKind.Int, hi.span);
-  one.ival = 1;
-  one.name = "usize";
-  let mut inc = node(NodeKind.Binary, hi.span);
-  inc.lhs = Option.Some(hi);
-  inc.op = "+";
-  inc.rhs = Option.Some(one);
-  return inc;
-}
 // A3: the for-head irrefutability walk — binders, '_', tuples,
 // and struct patterns (the colon form; the bare-brace shorthand is
 // the variant pattern and refuses). Purely syntactic, so the for

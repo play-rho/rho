@@ -145,30 +145,24 @@ static Node *parse_postfix(P *p, Node *e) {
             p->pos++;
             Node *n;
             if (p_at(p, T_DOTDOT) || p_at(p, T_DOTDOTEQ)) {
-                // A5: the closed form `s[a..=b]` desugars at parse
-                // to the half-open `s[a..b+1]` (§20's literal laws
-                // ride both bounds; the wrap law rides the +1)
+                // A5/A9: the closed form carries its bit — the +1
+                // rides the EMIT with its wrap guard (a bound at
+                // usize::MAX must panic `slice out of bounds`, not
+                // wrap the increment to an empty slice; the textual
+                // +1 desugar leaked into fmt's output and answered
+                // len=0 at the maximum bound)
                 bool closed = p_kind(p) == T_DOTDOTEQ;
                 p->pos++;
                 n = p_new(p, ND_SLICE);
                 n->span = e->span;
                 n->u.range.recv = e;
                 n->u.range.lo = NULL;
+                n->u.range.closed = closed;
                 if (!p_at(p, T_RBRACK)) {
                     bool save = p->no_struct_lit;
                     p->no_struct_lit = false;
                     n->u.range.hi = parse_expr(p);
                     p->no_struct_lit = save;
-                    if (closed) {
-                        Node *one = p_new(p, ND_INT);
-                        one->u.lit.ival = 1;
-                        one->u.lit.isuff = intern("usize");   // §20: the slice's index currency
-                        Node *inc = p_new(p, ND_BINARY);
-                        inc->u.binary.l = n->u.range.hi;
-                        inc->u.binary.op = OP_ADD;
-                        inc->u.binary.r = one;
-                        n->u.range.hi = inc;
-                    }
                 }
             } else {
                 bool save = p->no_struct_lit;
@@ -176,29 +170,21 @@ static Node *parse_postfix(P *p, Node *e) {
                 Node *idx = parse_expr(p);
                 p->no_struct_lit = save;
                 if (p_at(p, T_DOTDOT) || p_at(p, T_DOTDOTEQ)) {
-                    // A5: the closed form desugars to hi+1 (§20's
-                    // literal laws and the wrap law ride)
+                    // A5/A9: the closed form carries its bit (the
+                    // +1 rides the emit, guarded — the first
+                    // branch's law)
                     bool closed2 = p_kind(p) == T_DOTDOTEQ;
                     p->pos++;
                     n = p_new(p, ND_SLICE);
                     n->span = e->span;
                     n->u.range.recv = e;
                     n->u.range.lo = idx;
+                    n->u.range.closed = closed2;
                     if (!p_at(p, T_RBRACK)) {
                         bool s2 = p->no_struct_lit;
                         p->no_struct_lit = false;
                         n->u.range.hi = parse_expr(p);
                         p->no_struct_lit = s2;
-                        if (closed2) {
-                            Node *one2 = p_new(p, ND_INT);
-                            one2->u.lit.ival = 1;
-                            one2->u.lit.isuff = intern("usize");   // §20
-                            Node *inc2 = p_new(p, ND_BINARY);
-                            inc2->u.binary.l = n->u.range.hi;
-                            inc2->u.binary.op = OP_ADD;
-                            inc2->u.binary.r = one2;
-                            n->u.range.hi = inc2;
-                        }
                     }
                 } else {
                     n = p_new(p, ND_INDEX);

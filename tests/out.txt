@@ -529,6 +529,8 @@ ok   file:tests/lang/shared_cell_test.rho
 ok   file:tests/lang/shift_edges_test.rho
 ok   file:tests/lang/shift_mask_law_test.rho
 ok   file:tests/lang/shortcircuit_test.rho
+ok   file:tests/lang/slice_closed_max_test.rho
+ok   file:tests/lang/slice_closed_openlo_max_test.rho
 ok   file:tests/lang/slice_fresh_copy_test.rho
 ok   file:tests/lang/slice_lanes_test.rho
 ok   file:tests/lang/slice_lanes_trap_test.rho
@@ -684,4 +686,4 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-686/686 passed
+688/688 passed

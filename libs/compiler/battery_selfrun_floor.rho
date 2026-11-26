@@ -376,6 +376,21 @@ test "fmt: the closed for-head keeps its ..= (W.R19 A1)" {
   assert(!str_contains(got, "0..4"));
   assert(fmt_once(got) == got);
 }
+test "fmt: the closed slice keeps its ..= (W.R19 A9)" {
+  // the authored form — the textual +1 desugar used to leak
+  // `1 + 1usize` into the printed source (boot's C twin is
+  // fmttest.c's slice_closed_authored; the parse carries the
+  // closed bit and the +1 rides the lowering, guarded)
+  let src = "fn main() -> i32 {\n  let a = [1, 2, 3];\n  let s = a[0..=1];\n  let t = a[..=2];\n  let _ = s;\n  let _ = t;\n  return 0;\n}\n";
+  let got = fmt_once(src);
+  if got != src {
+    printf("got:\n{}\n", got);
+  }
+  assert(got == src);
+  // the negatives: never the desugar leak, and the fixpoint holds
+  assert(!str_contains(got, "1 + 1usize"));
+  assert(fmt_once(got) == got);
+}
 test "fmt: the impl keeps its where clauses; types print authored () (W.R19 A2)" {
   // the impl arm prints its where clauses (the fn/trait arms' own
   // law) and the printer's type spelling is the authored form —

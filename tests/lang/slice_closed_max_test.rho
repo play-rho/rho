@@ -1,0 +1,17 @@
+// spec: W.R19 A9 — the closed slice bound's checked +1: a bound at
+// the target's maximum usize must panic `slice out of bounds`
+// (exit 101), never wrap the increment into an empty slice. The
+// bound rides a helper fn so no road folds it; the maximum is
+// written as the subtraction (the wrapping shape) to stay portable
+// across the lane widths.
+// exit: 101
+// err: panic: slice out of bounds
+fn m() -> usize {
+  let v: usize = 0usize - 1usize;
+  return v;
+}
+fn main() -> i32 {
+  let a = [1, 2, 3];
+  let _ = a[0..=m()];
+  return 0;
+}

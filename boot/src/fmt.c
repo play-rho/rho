@@ -549,7 +549,10 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         f_expr(f, n->u.range.recv, 12);
         f_str(f, "[");
         if (n->u.range.lo) f_expr(f, n->u.range.lo, 0);
-        f_str(f, "..");
+        // A9/B1: the authored form — the closed bit prints `..=`
+        // (the parse's textual +1 desugar used to leak `1 + 1usize`
+        // into formatted source)
+        f_str(f, n->u.range.closed ? "..=" : "..");
         if (n->u.range.hi) f_expr(f, n->u.range.hi, 0);
         f_str(f, "]");
         return;

@@ -327,6 +327,37 @@ static void for_head_closed_range(void) {
     free(b);
 }
 
+// W.R19 A9: the closed slice keeps its authored `..=` — the
+// parse's textual +1 desugar used to leak `1 + 1usize` into the
+// printed source (a B1 authored-form violation that re-parsed as
+// a different program). The self twin rides battery_selfrun_floor.
+static void slice_closed_authored(void) {
+    const char *src =
+        "fn main() -> i32 {\n"
+        "  let a = [1, 2, 3];\n"
+        "  let s = a[0..=1];\n"
+        "  let t = a[..=2];\n"
+        "  let _ = s;\n"
+        "  let _ = t;\n"
+        "  return 0;\n"
+        "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    t_ok(strstr(a, "a[0..=1]") != NULL,
+         "closed slice must keep ..= (both bounds)");
+    t_ok(strstr(a, "a[..=2]") != NULL,
+         "closed open-lo slice must keep ..=");
+    t_ok(strstr(a, "1 + 1usize") == NULL,
+         "the +1 desugar must not leak into the output");
+    // the authored form is a fixpoint
+    char *b = fmt_once(a);
+    T_CHECK(b != NULL);
+    if (b) t_eq_str(b, a);
+    free(a);
+    free(b);
+}
+
 static void member_comment_fixpoint(void) {
     // comments (and blank lines) between aggregate members hold
     // their places: fields, enum variants, and trait members all
@@ -560,6 +591,7 @@ static Test tests[] = {
     { "preservation_pins", preservation_pins },
     { "literal_base_law (W.FMT-BASE)", literal_base_law },
     { "for_head_closed_range (W.R19 A1)", for_head_closed_range },
+    { "slice_closed_authored (W.R19 A9)", slice_closed_authored },
     { "control_byte_law", control_byte_law },
     { 0, 0 },
 };

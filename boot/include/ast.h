@@ -323,6 +323,9 @@ typedef struct {
     Node *recv;
     Node *lo;            // NULL = open (..n)
     Node *hi;            // NULL = open (n..)
+    bool closed;         // W.R19 A9: the closed bound `..=hi` — the
+                         // +1 rides the emit with its wrap guard
+                         // (usize::MAX must panic, not wrap empty)
 } RangeNode;
 
 typedef struct {

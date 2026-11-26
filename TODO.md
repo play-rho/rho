@@ -471,7 +471,7 @@ the landed slices — lives in the phase file; this is the map onto them.
       the same debt; the compound-assign forms already see 55 uses,
       adoption at 1.4% — and the span-returning `std.text` API are
       the next two).
-      Remaining order: A9 →
+      Remaining order:
       B1/B2 (the printer's
       surface-form policy) → A3/A4/A5/A8 (imports, one sweep) →
       C1 (the cast cliff) → B3/B4/B5/B6/B7 → C2. D1/D2's
@@ -487,7 +487,11 @@ the landed slices — lives in the phase file; this is the map onto them.
       A6+A7 (the user seat's artifact carries 0755 + the darwin
       signature, the toolchain home derives from the executable —
       never the CWD — the source rides absolute, the smoke's leg
-      5 owns the regression).
+      5 owns the regression), A9 (the closed bound's checked
+      successor in both compilers' lowering, the authored `..=`
+      in both printers — the +1 desugar never rode the AST; the
+      max-bound fixtures pin exit 101 on the interp, boot-wasm,
+      and self-wasm roads).
       → the law: `spec/syntax.md` §3/§4.4/§5/§6.2,
       `spec/type-system.md` §17/§20/§24–§26/§28.2,
       `spec/module-system.md` §2/§8, `spec/spec.md` §1.1/§3/§6,
