@@ -32,7 +32,7 @@
 // ahead of the base family's block (the module-order law — a
 // use line's position is the load point)
 use irgen_gen.gen_one;
-use irgen_gen.pool_str;
+use irgen_load.pool_str;
 use irgen_base;
 use irgen_base.Gen;
 use irgen_base.DropHook;

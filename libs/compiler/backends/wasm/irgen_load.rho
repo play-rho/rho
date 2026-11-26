@@ -1,0 +1,222 @@
+// irgen_load — the operand-load and pooling layer of the wasm
+// backend (set_args/load_row/load_val/pool_str), moved verbatim
+// out of irgen_gen.rho (W.R19 CUT D0, the 2000-line law: the file
+// sat at 1998 and A11's guarded div seats owed it ~65 lines). A
+// pure move, session-126 shape: the lines verbatim, the use block
+// trimmed to what these four bodies name. Every caller in
+// irgen_gen and the driver re-points at irgen_load; nothing else
+// moves. The DAG: irgen_gen -> irgen_load <- irgen.rho's driver.
+
+use ir.BinKind;
+use std.collections.Vec;
+use irgen_base.Gen;
+use irgen_base.lane_of;
+use irgen_base.reg;
+use model.ValT;
+use model.instr;
+use model.WData;
+use ops.WOp;
+use ir.Val;
+use ir.lane_count;
+use ir.IrTy;
+
+// feed a target block's params (locals) from the arg row
+pub fn set_args(mut g: Gen, t: u32, args: Vec[Val]) {
+  let tb = g.f.blocks.get(t as usize).get();
+  let mut i: usize = 0;
+  while i < tb.params.len() {
+    let p = tb.params.get(i).get();
+    let lc = lane_count(p.ty);
+    if lc > 1 {
+      // a row arg feeds the param's slots one local pair at a
+      // time (order-independent sets)
+      match args.get(i).get() {
+        Val.Reg(ab) => {
+          let mut q: u32 = 0;
+          while q < lc {
+            let sli = g.locs.get((ab + q) as usize).get();
+            g.code.push(instr(WOp.LocalGet, sli as u64));
+            let dli = g.locs.get((p.reg + q) as usize).get();
+            g.code.push(instr(WOp.LocalSet, dli as u64));
+            q = q + 1;
+          }
+        },
+        _ => {
+          g.err = "irgen: a row arg must be a register";
+        },
+      }
+    } else {
+      load_val(mut g, args.get(i).get(), p.ty);
+      let li = g.locs.get(p.reg as usize).get();
+      g.code.push(instr(WOp.LocalSet, li as u64));
+    }
+    i = i + 1;
+  }
+}
+// push every slot local of a row value in slot order
+pub fn load_row(mut g: Gen, base: u32) {
+  let n = lane_count(g.f.ty_of(base));
+  let mut q: u32 = 0;
+  while q < n {
+    let li = g.locs.get((base + q) as usize).get();
+    g.code.push(instr(WOp.LocalGet, li as u64));
+    q = q + 1;
+  }
+}
+// push one IR value onto the wasm stack
+pub fn load_val(mut g: Gen, v: Val, t: IrTy) {
+  match v {
+    Val.Reg(r) => {
+      let li = g.locs.get(r as usize).get();
+      g.code.push(instr(WOp.LocalGet, li as u64));
+    },
+    Val.I64(x) => {
+      match lane_of(t) {
+        ValT.I64 => {
+          g.code.push(instr(WOp.I64Const, x as u64));
+        },
+        ValT.F32 => {
+          g.code.push(instr(WOp.F32Const, 0));
+          g.code.get(g.code.len() - 1).get().fimm = x as f64;
+        },
+        ValT.F64 => {
+          g.code.push(instr(WOp.F64Const, 0));
+          g.code.get(g.code.len() - 1).get().fimm = x as f64;
+        },
+        _ => {
+          g.code.push(instr(WOp.I32Const, x as u64));
+        },
+      }
+    },
+    Val.F64v(x) => {
+      // an f64 immediate may park in an f32 lane (bit-parking
+      // reads back through the same lane)
+      if lane_of(t) == ValT.F32 {
+        g.code.push(instr(WOp.F32Const, 0));
+        g.code.get(g.code.len() - 1).get().fimm = x;
+      } else {
+        g.code.push(instr(WOp.F64Const, 0));
+        g.code.get(g.code.len() - 1).get().fimm = x;
+      }
+    },
+    Val.StrV(s) => {
+      let off = pool_str(mut g, s);
+      g.code.push(instr(WOp.I32Const, off as u64));
+    },
+  }
+}
+// pool a string, returning its absolute offset; idempotent by
+// content — a repeated literal reuses its first pooling (boot's
+// law; the key is the content itself, never a hash alone)
+pub fn pool_str(mut g: Gen, s: string) -> i32 {
+  match g.pool_of.get(s) {
+    Option.Some(hit) => {
+      return hit;
+    },
+    Option.None => {},
+  }
+  let off = g.pool_base + g.pool;
+  g.pool_of.put(s, off);
+  let mut d: Vec[u8] = Vec.default();
+  for i in 0..len(s) {
+    d.push(s[i]);
+  }
+  let wd = WData { offset: off, bytes: d };
+  g.m.datas.push(wd);
+  g.pool = g.pool + len(s) as i32 + 1;
+  return off;
+}
+
+// one plain tower seat
+// A11: the div/rem seats' runtime guards. The operands ride
+// [lhs, rhs] on the stack; rhs parks in the RESULT local (dead
+// until the seat's own final store — boot's emit_divmod shape
+// without new locals). The zero check panics the defined message;
+// the signed seats carry the MIN/-1 arm (DivS: lhs * -1 — the
+// in-lane wrap IS the defined answer for every dividend including
+// MIN; RemS: 0). The unsigned seats carry the zero check alone.
+// The void If blocks carry no br, so the label-depth law is
+// untouched; every If push touches bt_void (the writer's 0x40).
+pub fn emit_divrem_guarded(mut g: Gen, k: BinKind, t: IrTy, a: Val, dst: u32) {
+  let w64 = lane_of(t) == ValT.I64;
+  let dli = g.locs.get(dst as usize).get();
+  g.code.push(instr(WOp.LocalSet, dli as u64));
+  g.code.push(instr(WOp.LocalGet, dli as u64));
+  if w64 {
+    g.code.push(instr(WOp.I64Eqz, 0));
+  } else {
+    g.code.push(instr(WOp.I32Eqz, 0));
+  }
+  g.code.push(instr(WOp.If, 0));
+  g.code.get(g.code.len() - 1).get().bt_void = true;
+  let off = pool_str(mut g, "division by zero");
+  g.code.push(instr(WOp.I32Const, off as u64));
+  g.code.push(instr(WOp.I32Const, len("division by zero") as u64));
+  g.code.push(instr(WOp.Call, g.ids.panic_fn as u64));
+  g.code.push(instr(WOp.Unreachable, 0));
+  g.code.push(instr(WOp.End, 0));
+  if k == BinKind.DivS || k == BinKind.RemS {
+    g.code.push(instr(WOp.LocalGet, dli as u64));
+    if w64 {
+      g.code.push(instr(WOp.I64Const, (0 - 1) as u64));
+      g.code.push(instr(WOp.I64Eq, 0));
+    } else {
+      g.code.push(instr(WOp.I32Const, 4294967295));
+      g.code.push(instr(WOp.I32Eq, 0));
+    }
+    g.code.push(instr(WOp.If, 0));
+    g.code.get(g.code.len() - 1).get().bt_void = true;
+    if k == BinKind.DivS {
+      load_val(mut g, a, t);
+      if w64 {
+        g.code.push(instr(WOp.I64Const, (0 - 1) as u64));
+        g.code.push(instr(WOp.I64Mul, 0));
+      } else {
+        g.code.push(instr(WOp.I32Const, 4294967295));
+        g.code.push(instr(WOp.I32Mul, 0));
+      }
+    } else {
+      if w64 {
+        g.code.push(instr(WOp.I64Const, 0));
+      } else {
+        g.code.push(instr(WOp.I32Const, 0));
+      }
+    }
+    g.code.push(instr(WOp.LocalSet, dli as u64));
+    g.code.push(instr(WOp.Else, 0));
+    load_val(mut g, a, t);
+    g.code.push(instr(WOp.LocalGet, dli as u64));
+    if k == BinKind.DivS {
+      if w64 {
+        g.code.push(instr(WOp.I64DivS, 0));
+      } else {
+        g.code.push(instr(WOp.I32DivS, 0));
+      }
+    } else {
+      if w64 {
+        g.code.push(instr(WOp.I64RemS, 0));
+      } else {
+        g.code.push(instr(WOp.I32RemS, 0));
+      }
+    }
+    g.code.push(instr(WOp.LocalSet, dli as u64));
+    g.code.push(instr(WOp.End, 0));
+    g.code.push(instr(WOp.LocalGet, dli as u64));
+  } else {
+    load_val(mut g, a, t);
+    g.code.push(instr(WOp.LocalGet, dli as u64));
+    if k == BinKind.DivU {
+      if w64 {
+        g.code.push(instr(WOp.I64DivU, 0));
+      } else {
+        g.code.push(instr(WOp.I32DivU, 0));
+      }
+    } else {
+      if w64 {
+        g.code.push(instr(WOp.I64RemU, 0));
+      } else {
+        g.code.push(instr(WOp.I32RemU, 0));
+      }
+    }
+  }
+}

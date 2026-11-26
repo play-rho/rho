@@ -1,11 +1,9 @@
-// spec: docs/panics.md — the UNSIGNED remainder seat's zero divisor
-// on the boot-emitted wasm roads: the emitted guard names the seat
-// with its own message, where the signed seats say "division by
-// zero". The self native road panics `division by zero` for this
-// same action — the cross-road message-parity gap rides W.R19 A11's
-// backend-guard landing (the row's anchor, W.R21).
+// spec: docs/panics.md — the UNSIGNED remainder seat's zero divisor:
+// the seat answers the unified "division by zero" like every other
+// road since A11's backend-guard landing (2026-11-26) — the pin is
+// the unified message on the unsigned seat, its signed twin's shape.
 // exit: 101
-// err: panic: remainder by zero
+// err: panic: division by zero
 fn loadz() -> usize {
   let t = (1usize, 0usize);
   return t.1;

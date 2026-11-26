@@ -304,8 +304,7 @@ channel.
 | `slice out of bounds` | invalid `s[a..b]` or `s[a..=b]` bounds, including a closed upper bound at the target's maximum `usize` whose exclusive successor cannot be represented (`type-system.md` §20; defect A9 tracks the current desugar bug) |
 | `make count negative` | **Current behavior until W.R19 C1 lands**: `make([]T, n)` with `n < 0`, including a comptime-known negative |
 | `index out of range` | **Pending W.R19 C1, not current behavior**: an integer at a `type-system.md` §20 conversion seat is negative or cannot be represented by the target's `usize`; C1 retires `make count negative` in the same landing |
-| `division by zero`    | `/0`, and `%0` on the signed seats, at comptime, and on the self native road (A11 tracks self wasm's runtime zero-divisor guard gap; A10 separately tracks the signed-MIN lowering defects — `TODO.md` W.R19; the comptime and native zero-divisor guards conform) |
-| `remainder by zero`   | `%0` on the UNSIGNED remainder seat of the boot-emitted wasm roads — the emitted guard's own message; the self native road panics `division by zero` for the same action, and the message-parity unification rides A11's backend-guard landing (found by `panic_cov`'s first flight, 2026-11-24) |
+| `division by zero`    | `/0` and `%0`, comptime or runtime, signed or unsigned, on every road — both compilers' wasm seats, both native ISels, and the comptime fold answer the same message (the unsigned boot seat's split retired at A11's landing, 2026-11-26) |
 | `out of memory`       | allocator growth failure                    |
 | `stack overflow`      | unbounded user recursion                   |
 | `eq cycle`            | default `==` met a strong reference cycle  |

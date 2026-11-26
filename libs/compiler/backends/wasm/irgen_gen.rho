@@ -11,8 +11,14 @@
 // corollary — a mid-file family never slots back inside its
 // source's block; a lawful same-total relocation, the wr5 class;
 // the seed canaries never move — they compile other programs).
+use irgen_load.set_args;
+use irgen_load.emit_divrem_guarded;
+use irgen_load.pool_str;
+use irgen_load.load_val;
+use irgen_load.load_row;
 use irgen_base.Gen;
 use irgen_slots.plan_slots;
+use ir.BinKind;
 use irgen_base.void_ctrl;
 use irgen_base.lane_of;
 use irgen_base.irty_of_lane;
@@ -778,112 +784,6 @@ pub fn gen_head_body(mut g: Gen, bi: u32, plan: RegPlan, straight: i32) {
     _ => {},
   }
 }
-// feed a target block's params (locals) from the arg row
-pub fn set_args(mut g: Gen, t: u32, args: Vec[Val]) {
-  let tb = g.f.blocks.get(t as usize).get();
-  let mut i: usize = 0;
-  while i < tb.params.len() {
-    let p = tb.params.get(i).get();
-    let lc = lane_count(p.ty);
-    if lc > 1 {
-      // a row arg feeds the param's slots one local pair at a
-      // time (order-independent sets)
-      match args.get(i).get() {
-        Val.Reg(ab) => {
-          let mut q: u32 = 0;
-          while q < lc {
-            let sli = g.locs.get((ab + q) as usize).get();
-            g.code.push(instr(WOp.LocalGet, sli as u64));
-            let dli = g.locs.get((p.reg + q) as usize).get();
-            g.code.push(instr(WOp.LocalSet, dli as u64));
-            q = q + 1;
-          }
-        },
-        _ => {
-          g.err = "irgen: a row arg must be a register";
-        },
-      }
-    } else {
-      load_val(mut g, args.get(i).get(), p.ty);
-      let li = g.locs.get(p.reg as usize).get();
-      g.code.push(instr(WOp.LocalSet, li as u64));
-    }
-    i = i + 1;
-  }
-}
-// push every slot local of a row value in slot order
-pub fn load_row(mut g: Gen, base: u32) {
-  let n = lane_count(g.f.ty_of(base));
-  let mut q: u32 = 0;
-  while q < n {
-    let li = g.locs.get((base + q) as usize).get();
-    g.code.push(instr(WOp.LocalGet, li as u64));
-    q = q + 1;
-  }
-}
-// push one IR value onto the wasm stack
-pub fn load_val(mut g: Gen, v: Val, t: IrTy) {
-  match v {
-    Val.Reg(r) => {
-      let li = g.locs.get(r as usize).get();
-      g.code.push(instr(WOp.LocalGet, li as u64));
-    },
-    Val.I64(x) => {
-      match lane_of(t) {
-        ValT.I64 => {
-          g.code.push(instr(WOp.I64Const, x as u64));
-        },
-        ValT.F32 => {
-          g.code.push(instr(WOp.F32Const, 0));
-          g.code.get(g.code.len() - 1).get().fimm = x as f64;
-        },
-        ValT.F64 => {
-          g.code.push(instr(WOp.F64Const, 0));
-          g.code.get(g.code.len() - 1).get().fimm = x as f64;
-        },
-        _ => {
-          g.code.push(instr(WOp.I32Const, x as u64));
-        },
-      }
-    },
-    Val.F64v(x) => {
-      // an f64 immediate may park in an f32 lane (bit-parking
-      // reads back through the same lane)
-      if lane_of(t) == ValT.F32 {
-        g.code.push(instr(WOp.F32Const, 0));
-        g.code.get(g.code.len() - 1).get().fimm = x;
-      } else {
-        g.code.push(instr(WOp.F64Const, 0));
-        g.code.get(g.code.len() - 1).get().fimm = x;
-      }
-    },
-    Val.StrV(s) => {
-      let off = pool_str(mut g, s);
-      g.code.push(instr(WOp.I32Const, off as u64));
-    },
-  }
-}
-// pool a string, returning its absolute offset; idempotent by
-// content — a repeated literal reuses its first pooling (boot's
-// law; the key is the content itself, never a hash alone)
-pub fn pool_str(mut g: Gen, s: string) -> i32 {
-  match g.pool_of.get(s) {
-    Option.Some(hit) => {
-      return hit;
-    },
-    Option.None => {},
-  }
-  let off = g.pool_base + g.pool;
-  g.pool_of.put(s, off);
-  let mut d: Vec[u8] = Vec.default();
-  for i in 0..len(s) {
-    d.push(s[i]);
-  }
-  let wd = WData { offset: off, bytes: d };
-  g.m.datas.push(wd);
-  g.pool = g.pool + len(s) as i32 + 1;
-  return off;
-}
 // ---- instructions ---------------------------------------------------------------------------
 pub fn gen_inst(mut g: Gen, ins: Inst) {
   match ins.op {
@@ -1015,9 +915,20 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
     },
     IrOp.Bin(k, a, b) => {
       let t = g.f.ty_of(ins.dst);
-      load_val(mut g, a, t);
-      load_val(mut g, b, t);
-      emit_bin(mut g, k, t);
+      // A11: the div/rem seats guard the divisor — the raw wasm ops
+      // trap with the ENGINE's message and the MIN/-1 edge escapes
+      // as a trap; spec §4's defined panics need the divisor
+      // checked and the signed edge answered (the native backend's
+      // own guard, boot's emit_divmod shape)
+      if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
+        load_val(mut g, a, t);
+        load_val(mut g, b, t);
+        emit_divrem_guarded(mut g, k, t, a, ins.dst);
+      } else {
+        load_val(mut g, a, t);
+        load_val(mut g, b, t);
+        emit_bin(mut g, k, t);
+      }
       emit_wrap(mut g, t);
       let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));

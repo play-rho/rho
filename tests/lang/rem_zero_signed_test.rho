@@ -1,9 +1,8 @@
 // spec: docs/panics.md — the SIGNED remainder seat's zero divisor:
 // emit_divmod's guard keeps the division seat's message for both
-// signed ops, so %0 on i64 says "division by zero" where the
-// unsigned seat says "remainder by zero" (its own row's fixture).
-// The self native road agrees here; the cross-road parity debt is
-// A11's (the unsigned seat's message).
+// signed ops, so %0 on i64 says "division by zero" — the unified
+// message since A11's backend-guard landing (2026-11-26) carries
+// the unsigned seat too. The self native road agrees here.
 // exit: 101
 // err: panic: division by zero
 fn loadz() -> i64 {

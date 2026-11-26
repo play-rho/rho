@@ -21,8 +21,7 @@ Every panic prints exactly `panic: <message>` on stderr and exits
 | `slice out of bounds` | invalid `s[a..b]` or `s[a..=b]` bounds, including a closed upper bound at the target's maximum `usize` whose exclusive successor cannot be represented ([`spec/type-system.md`](../spec/type-system.md) §20; defect A9 tracks the current desugar bug) |
 | `make count negative` | **Current behavior until W.R19 C1 lands**: `make([]T, n)` with `n < 0`, including a comptime-known negative |
 | `index out of range` | **Pending W.R19 C1, not current behavior**: an integer at a [`spec/type-system.md`](../spec/type-system.md) §20 conversion seat is negative or cannot be represented by the target's `usize`; C1 retires `make count negative` in the same landing |
-| `division by zero` | `/0`, and `%0` on the signed seats, at comptime, and on the self native road (A11 tracks self wasm's runtime zero-divisor guard gap; A10 separately tracks the signed-MIN lowering defects — [`TODO.md`](../TODO.md) W.R19; the comptime and native zero-divisor guards conform) |
-| `remainder by zero` | `%0` on the UNSIGNED remainder seat of the boot-emitted wasm roads — the emitted guard's own message, distinct from the signed seat's; the self native road panics `division by zero` for the same action, and the message-parity unification rides A11's backend-guard landing (found by `panic_cov`'s first flight, 2026-11-24) |
+| `division by zero` | `/0` and `%0`, comptime or runtime, signed or unsigned, on every road — both compilers' wasm seats, both native ISels, and the comptime fold answer the same message (the cross-road split the unsigned boot seat used to carry retired at A11's backend-guard landing, 2026-11-26) |
 | `out of memory` | allocator growth failure |
 | `stack overflow` | unbounded user recursion |
 | `eq cycle` | default `==` met a strong reference cycle |
@@ -75,8 +74,7 @@ set that must migrate before C1 may be called landed:
 | maximum closed slice bound (defect A9) | new exit-101/stderr regression required by TODO.md W.R19 A9; not currently present |
 | `make count negative` | `lang/make_negative_test`, `lang/make_negative_var_test` |
 | `index out of range` (pending C1) | current `make` anchors above plus `diag/make_count_type_test` and `diag/make_neg_unfit_test`; new conversion fixtures are registered and these anchors migrate at C1's landing |
-| `division by zero` | `corpus/082_panic_div_test.rho` pins constant `/0`; the runtime boot-road seats are pinned whole — `lang/div_zero_signed_test.rho` and `lang/div_zero_unsigned_test.rho` for `/0`, `lang/rem_zero_signed_test.rho` for signed `%0`. A11 still owes signed/unsigned i32/i64 `/0` AND `%0` rows on EVERY backend — the non-foldable self-road matrix rides its guard landing; A10 separately owns the signed-MIN value rows |
-| `remainder by zero` | `lang/rem_zero_test.rho` pins the unsigned seat's runtime `%0` message on the boot road; the cross-road parity rows ride A11's landing with it |
+| `division by zero` | `corpus/082_panic_div_test.rho` pins constant `/0`; the runtime matrix is pinned whole on every road — `lang/div_zero_signed_test.rho` (i64), `lang/div_zero_s32_test.rho` (i32), `lang/div_zero_unsigned_test.rho` (usize), `lang/div_zero_u64_test.rho` (u64), `lang/rem_zero_signed_test.rho` (i64), `lang/rem_zero_s32_test.rho` (i32), `lang/rem_zero_test.rho` (usize), `lang/rem_zero_u64_test.rho` (u64) for the guards, `lang/divmin_test.rho` + `lang/modmin_test.rho` for A10's defined MIN/-1 answers |
 | `out of memory` | the allocator's own growth-failure stop (no fixture can force the host's memory ceiling deterministically) |
 | `stack overflow` | the interpreter's depth cap; `corpus/083_stack_overflow_test.rho` and the smoke batteries' recursion rows |
 | `eq cycle` | `corpus/084_eq_cycle_test.rho` |

@@ -420,8 +420,11 @@ void emit_divmod_uns(Em *em, Node *n, BinOp op, ValType lane) {
     e(em, OP_LOCAL_GET, s_rhs);
     e(em, wide ? OP_I64_EQZ : OP_I32_EQZ, 0);
     ebtv(em, OP_IF);
-    emit_panic(em, op == OP_DIV ? "division by zero"
-                                : "remainder by zero");
+    // A11's message unification: the unsigned remainder guard says
+    // the same "division by zero" the signed seats, the fold, and
+    // the self roads say — the split ternary (the tree's one site)
+    // retires (W.R21's parity cell closes with it)
+    emit_panic(em, "division by zero");
     e(em, OP_END, 0);
     e(em, OP_LOCAL_GET, s_lhs);
     e(em, OP_LOCAL_GET, s_rhs);
