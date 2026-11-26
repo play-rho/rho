@@ -12,6 +12,7 @@ use std.collections.Vec;
 use lex;
 use parse;
 use modsys;
+use modsys.Module;
 use ty;
 use ty.same;
 use check.Ck;

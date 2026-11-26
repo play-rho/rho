@@ -7,6 +7,7 @@ use backends.wasm.WElem;
 use check;
 use parse;
 use modsys;
+use modsys.Module;
 use comptime;
 use ir;
 use ir.assign_es;

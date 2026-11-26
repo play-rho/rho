@@ -413,11 +413,31 @@ pub fn mn_subs_rr(mut a: Asm, rd: i32, rn: i32, rm: i32) {
   a.emit32le(w as u32);
 }
 pub fn mn_subs_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
-  // 0xF1000000 — SUBS Xd, Xn, #imm12. The first draft carried a
+  // 0xF1000000 — SUBS Xd, Xn, #imm12{, lsl #12}. The first draft carried a
   // garbage base (0xdcf6d800 — an illegal word); the helper had
   // NO caller until H3 cut 6c's digit walk fired it and the
-  // arm64 VM SIGILLed — the latent-defect catch
-  let w = 4043309056 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
+  // arm64 VM SIGILLed — the latent-defect catch.
+  // THE SHIFT-FLAG LAW (the k.release dispatch bound's flight
+  // find): the immediate rides bits 21:10 and the lsl-#12 flag is
+  // bit 22 — a raw imm<<10 puts imm=4096's own bit 12 ON THE FLAG
+  // with imm12 = 0, so the bound's `subs xzr, x10, #4096` encoded
+  // `#0, lsl #12` and compared every walker id against ZERO
+  // (b.hs always taken — the walker table verified full and never
+  // dispatched, every mac-arm64 Drop sat dead since 32d28d9b).
+  // imm < 4096 encodes directly; a 4096 multiple encodes
+  // imm12 = imm/4096 with the flag set; anything else refuses
+  // loudly (a silently wrong compare is the class this closes)
+  let base = 4043309056 as i64 | rn as i64 << 5 | rd as i64;
+  let mut w: i64 = 0;
+  if imm >= 0 && imm < 4096 {
+    w = base | imm as i64 << 10;
+  } else {
+    if imm >= 4096 && imm % 4096 == 0 && imm / 4096 < 4096 {
+      w = base | 1 << 22 | (imm / 4096) as i64 << 10;
+    } else {
+      panic("mn_subs_imm: immediate outside the encoder's classes: " + format("{}", imm));
+    }
+  }
   a.emit32le(w as u32);
 }
 // mov r64, [r64] (REX.W 8B /r — the indirect load). base=rbp(r13)
