@@ -376,6 +376,21 @@ test "fmt: the closed for-head keeps its ..= (W.R19 A1)" {
   assert(!str_contains(got, "0..4"));
   assert(fmt_once(got) == got);
 }
+test "fmt: the impl keeps its where clauses; types print authored () (W.R19 A2)" {
+  // the impl arm prints its where clauses (the fn/trait arms' own
+  // law) and the printer's type spelling is the authored form —
+  // '()' in type position everywhere, never the checker's
+  // diagnostic 'unit' (pexpr_model's law; the D2 instrument's
+  // masked second divergence)
+  let src = "struct Box[T] { inner: T }\nimpl[T: Show] Show for Box[T] where T: Show {\n  fn show(self) -> string {\n    return \"x\";\n  }\n}\nstruct S {\n  n: (),\n}\nfn f() -> () {\n  return;\n}\nfn main() -> i32 {\n  return 0;\n}\n";
+  let got = fmt_once(src);
+  assert(str_contains(got, "impl[T: Show] Show for Box[T] where T: Show {"));
+  assert(str_contains(got, "n: (),"));
+  assert(str_contains(got, "fn f() -> () {"));
+  assert(!str_contains(got, "n: unit"));
+  assert(!str_contains(got, "-> unit {"));
+  assert(fmt_once(got) == got);
+}
 test "fmt: the integer base law (W.FMT-BASE, formatting.md §4.1)" {
   // the base, the `_` grouping, and the width suffix ride verbatim;
   // only the prefix case and the hex-digit case canonicalize. The

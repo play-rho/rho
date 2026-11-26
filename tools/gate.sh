@@ -1058,6 +1058,15 @@ DRV
     rm -f libs/compiler/zz_gate_fmt.rho
     [ "$files" = "$total" ] || fail "self fmt count drift ($files/$total)"
     echo "  self fmt: $files files at the fixpoint (batched, four lanes)"
+    # W.R19 A2: the direct boot-vs-self printer comparison joins the
+    # gate STRICT (the two-consumer law's cell-by-cell enforcement —
+    # registered at D2's landing as "joins when A2 lands"). It rides
+    # AFTER the fixpoint half: the census reuses the same gitignored
+    # scratch driver name, so the two halves run serially by
+    # construction (the tool header's own never-beside law).
+    FMT_COMPARE_STRICT=1 cap 560 sh tools/fmt_compare.sh \
+        || fail "printer comparison (STRICT): a divergence class is live"
+    echo "  fmt compare: the printers agree on the whole set (STRICT)"
 }
 
 # ---- 2kl: the LSP seats (F6) -----------------------------------------------------------

@@ -5,13 +5,13 @@
 # affordance exists for — the full census is the gate's own flight,
 # minutes; these rows are seconds):
 #   1. a census over agreeing files answers N/N identical, rc 0
-#   2. the census names the standing divergence EXACTLY:
-#      std/collections/lib.rho's impl-`where` sites (A2's waiting
-#      room, byte for byte as registered) — the row flips to 0
-#      differ in the commit that lands A2, c_shadow_lint
-#      control-4's shape
-#   3. FMT_COMPARE_STRICT=1 turns that divergence into a failure
-#      (the shape the gate leg takes once the printers agree)
+#   2. the healed set answers whole: std/collections/lib.rho was the
+#      registration's one standing divergence (the impl-`where`
+#      drop, A2's waiting room) — the row flipped to 1/1 identical
+#      in the commit that landed A2, c_shadow_lint control-4's shape
+#   3. FMT_COMPARE_STRICT=1 over the healed set is green (the red
+#      form rode the pre-A2 tree; the divergence class is empty
+#      since A2, and this is the shape the gate leg now enforces)
 #   4. FMT_COMPARE_STRICT=1 over agreeing files is green
 #   5. a missing explicit path FAILS (the D1 hardening law: a
 #      nonexistent selection must never answer a green 0/0)
@@ -49,17 +49,20 @@ $WORK/tiny.rho" $FC); rc=$?
 [ $rc -eq 0 ] || { echo "FAIL 1 rc=$rc: $out"; bad=1; }
 case "$out" in *"2/2 identical, 0 differ"*) ;; *) echo "FAIL 1 census: $out"; bad=1 ;; esac
 
-# 2. the standing divergence named exactly
+# 2. the healed set answers whole (the flip: the registration's one
+#    divergence — std/collections' impl-`where` drop — healed at A2's
+#    landing; this row rode "0/1 identical, 1 differ" until then)
 out=$(FMT_COMPARE_FILES="std/collections/lib.rho" $FC 2>&1); rc=$?
 [ $rc -eq 0 ] || { echo "FAIL 2 rc=$rc: $out"; bad=1; }
-case "$out" in *"0/1 identical, 1 differ"*) ;; *) echo "FAIL 2 census: $out"; bad=1 ;; esac
-printf '%s\n' "$out" | grep -q "std/collections/lib.rho" \
-  || { echo "FAIL 2 divergence not named: $out"; bad=1; }
+case "$out" in *"1/1 identical, 0 differ"*) ;; *) echo "FAIL 2 census: $out"; bad=1 ;; esac
 
-# 3. STRICT red on the divergence
+# 3. STRICT green over the healed set (the STRICT-red form rode the
+#    pre-A2 tree — its die path is a live branch only while a
+#    divergence exists; the class is empty since A2, so the row
+#    pins the healed world under STRICT instead)
 out=$(FMT_COMPARE_STRICT=1 FMT_COMPARE_FILES="std/collections/lib.rho" $FC 2>&1); rc=$?
-[ $rc -ne 0 ] || { echo "FAIL 3 strict rc=0 on a divergence: $out"; bad=1; }
-case "$out" in *"render differently between the printers"*) ;; *) echo "FAIL 3 no die message: $out"; bad=1 ;; esac
+[ $rc -eq 0 ] || { echo "FAIL 3 strict red on the healed set: $out"; bad=1; }
+case "$out" in *"1/1 identical, 0 differ"*) ;; *) echo "FAIL 3 census: $out"; bad=1 ;; esac
 
 # 4. STRICT green over agreeing files
 out=$(FMT_COMPARE_STRICT=1 FMT_COMPARE_FILES="$WORK/tiny.rho" $FC); rc=$?

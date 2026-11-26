@@ -23,6 +23,7 @@ use parse.GParam;
 use parse.Field;
 use parse.node;
 use ty.render;
+use ty.Ty;
 use std.wasm;
 use std.collections.Vec;
 use numtext;
@@ -189,7 +190,7 @@ fn f_params(mut f: F, ps: Vec[Param]) {
     match ps.get(i).get().ty {
       Option.Some(t) => {
         put(mut f, ": ");
-        put(mut f, render(t));
+        put(mut f, p_ty(t));
       },
       Option.None => {},
     }
@@ -515,7 +516,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
         if t > 0 {
           put(mut f, ", ");
         }
-        put(mut f, render(n.texprs.get(t).get()));
+        put(mut f, p_ty(n.texprs.get(t).get()));
         t = t + 1;
       }
       put(mut f, "]");
@@ -554,7 +555,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     put(mut f, "make([]");
     match n.elem {
       Option.Some(t) => {
-        put(mut f, render(t));
+        put(mut f, p_ty(t));
       },
       Option.None => {
         put(mut f, "?");
@@ -703,7 +704,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     match n.ret {
       Option.Some(t) => {
         put(mut f, " -> ");
-        put(mut f, render(t));
+        put(mut f, p_ty(t));
       },
       Option.None => {},
     }
@@ -737,7 +738,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     put(mut f, " as ");
     match n.to {
       Option.Some(t) => {
-        put(mut f, render(t));
+        put(mut f, p_ty(t));
       },
       Option.None => {
         put(mut f, "?");
@@ -915,7 +916,7 @@ fn f_stmt_inline(mut f: F, n: Node) {
     match n.ty_ann {
       Option.Some(t) => {
         put(mut f, ": ");
-        put(mut f, render(t));
+        put(mut f, p_ty(t));
       },
       Option.None => {},
     }
@@ -1242,6 +1243,193 @@ fn arm_body_is_stmt(b: Node) -> bool {
 // A1: the where clause prints back in its authored seat (after the
 // return type, before the body) — same item/bound style as the
 // bracket (the fixpoint re-parses both forms)
+// the printer's type spelling (CUT E1b) — the authored form:
+// the unit type is '()' EVERYWHERE a type prints, including
+// inside App's arguments, Slice elements, and Fn rows (the
+// authored `Map[T, ()]` round-trips byte-identically). This is
+// the printer's OWN walker: ty.render is the checker's
+// diagnostic surface ('unit', boot ty_fmt's dump-parity
+// spelling, battery_front's pin) and its recursion leaks
+// 'unit' into the inner args — the wrapper-only shape measured
+// exactly that leak (the D2 instrument's masked second
+// divergence, std/collections:870). Leaf spellings and the Fn
+// unit-ret law ride verbatim from ty.render.
+fn p_ty(t: Ty) -> string {
+  match t {
+    Ty.Unit => {
+      // boot's ty_fmt spelling — the dump-parity law (the unit
+      // ret's `()` in the fn row is the dump's own rendering)
+      return "()";
+    },
+    Ty.Err => {
+      return "<err>";
+    },
+    Ty.I8 => {
+      return "i8";
+    },
+    Ty.I16 => {
+      return "i16";
+    },
+    Ty.I32 => {
+      return "i32";
+    },
+    Ty.I64 => {
+      return "i64";
+    },
+    Ty.U8 => {
+      return "u8";
+    },
+    Ty.U16 => {
+      return "u16";
+    },
+    Ty.U32 => {
+      return "u32";
+    },
+    Ty.U64 => {
+      return "u64";
+    },
+    Ty.Usize => {
+      return "usize";
+    },
+    Ty.F32 => {
+      return "f32";
+    },
+    Ty.F64 => {
+      return "f64";
+    },
+    Ty.V128 => {
+      return "v128";
+    },
+    Ty.Bool => {
+      return "bool";
+    },
+    Ty.Str => {
+      return "string";
+    },
+    Ty.Slice(els) => {
+      // boot's ty_fmt: []T (the empty pair then the element)
+      if len(els) == 0 {
+        return "[]";
+      }
+      return "[]" + p_ty(els[0]);
+    },
+    Ty.Weak(e) => {
+      if len(e) == 0 {
+        return "weak[]";
+      }
+      return "weak[" + p_ty(e[0]) + "]";
+    },
+    Ty.Ptr(e) => {
+      if len(e) == 0 {
+        return "ptr[]";
+      }
+      return "ptr[" + p_ty(e[0]) + "]";
+    },
+    Ty.Shared(e2) => {
+      if len(e2) == 0 {
+        return "Shared[]";
+      }
+      return "Shared[" + p_ty(e2[0]) + "]";
+    },
+    Ty.Atomic(e3) => {
+      if len(e3) == 0 {
+        return "Atomic[]";
+      }
+      return "Atomic[" + p_ty(e3[0]) + "]";
+    },
+    Ty.Fn(ps, ret) => {
+      let mut out = "fn(";
+      for i in 0..len(ps) {
+        if i > 0 {
+          out = out + ", ";
+        }
+        out = out + p_ty(ps[i]);
+      }
+      // the ret rides a one-element slice; a unit ret renders as no
+      // ret at all (boot's ty_fmt law — the slice is the fix-19
+      // indirection, not a semantic change)
+      if len(ret) > 0 && ret[0] as i32 == Ty.Unit as i32 {
+        return out + ")";
+      }
+      if len(ret) > 0 {
+        return out + ") -> " + p_ty(ret[0]);
+      }
+      return out + ")";
+    },
+    Ty.App(name, args, _) => {
+      if len(args) == 0 {
+        return name;
+      }
+      let mut out = name + "[";
+      for i in 0..len(args) {
+        if i > 0 {
+          out = out + ", ";
+        }
+        out = out + p_ty(args[i]);
+      }
+      return out + "]";
+    },
+    Ty.Var(n) => {
+      return n;
+    },
+    Ty.SelfT => {
+      return "Self";
+    },
+    Ty.Proj(bels, _, seat) => {
+      // §30.3: symbolic inside generic bodies — the projection
+      // renders by its spelling
+      if len(bels) == 0 {
+        return "." + seat;
+      }
+      return p_ty(bels[0]) + "." + seat;
+    },
+    Ty.Dyn(tr, pins) => {
+      // §32.1: the dyn renders by its spelling — the bare form
+      // for a seatless bracket, the named list otherwise
+      if len(pins) == 0 {
+        return "dyn " + tr;
+      }
+      let mut acc = "";
+      let mut i: usize = 0;
+      while i < len(pins) {
+        if i > 0 {
+          acc = acc + ", ";
+        }
+        let pin = pins[i];
+        acc = acc + pin.0 + " = " + p_ty(pin.1);
+        i = i + 1;
+      }
+      return "dyn " + tr + "[" + acc + "]";
+    },
+    Ty.Tuple(els) => {
+      // the 1-tuple keeps its trailing comma — the only thing
+      // distinguishing it from the parenthesized form (boot's
+      // ty_fmt law)
+      if len(els) == 1 {
+        return "(" + p_ty(els[0]) + ",)";
+      }
+      let mut out = "(";
+      for i in 0..len(els) {
+        if i > 0 {
+          out = out + ", ";
+        }
+        out = out + p_ty(els[i]);
+      }
+      return out + ")";
+    },
+    Ty.Array(els, n) => {
+      // W.0.2.3c: '[T; N]' (boot's ty_fmt law)
+      if len(els) > 0 {
+        return "[" + p_ty(els[0]) + "; " + format("{}", n) + "]";
+      }
+      return "[<err>; " + format("{}", n) + "]";
+    },
+    Ty.Variad => {
+      // D2-LNX cut 5: boot's ty_fmt spelling for the `...` tail
+      return "...";
+    },
+  }
+}
 fn f_wheres(mut f: F, wh: Vec[GParam]) {
   if wh.len() == 0 {
     return;
@@ -1281,7 +1469,7 @@ fn f_fn_decl_bare(mut f: F, n: Node, depth: i32, bare: bool) {
   match n.ret {
     Option.Some(t) => {
       put(mut f, " -> ");
-      put(mut f, render(t));
+      put(mut f, p_ty(t));
     },
     Option.None => {},
   }
@@ -1318,7 +1506,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       put(mut f, " = ");
       match d.ty_ann {
         Option.Some(t) => {
-          put(mut f, render(t));
+          put(mut f, p_ty(t));
         },
         Option.None => {},
       }
@@ -1370,7 +1558,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         }
         put(mut f, fd.name);
         put(mut f, ": ");
-        put(mut f, render(fd.ty));
+        put(mut f, p_ty(fd.ty));
         put(mut f, ",");
         // fields carry no nodes: comments on the field's own line
         // ride it; a one-line struct claims none
@@ -1407,7 +1595,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
             if t > 0 {
               put(mut f, ", ");
             }
-            put(mut f, render(v.tuple_tys.get(t).get()));
+            put(mut f, p_ty(v.tuple_tys.get(t).get()));
             t = t + 1;
           }
           put(mut f, ")");
@@ -1423,7 +1611,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
             }
             put(mut f, v.fields.get(t).get().name);
             put(mut f, ": ");
-            put(mut f, render(v.fields.get(t).get().ty));
+            put(mut f, p_ty(v.fields.get(t).get().ty));
             t = t + 1;
           }
           put(mut f, " }");
@@ -1468,7 +1656,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         match mm.ret {
           Option.Some(t) => {
             put(mut f, " -> ");
-            put(mut f, render(t));
+            put(mut f, p_ty(t));
           },
           Option.None => {},
         }
@@ -1519,7 +1707,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
             if t2 > 0 {
               put(mut f, ", ");
             }
-            put(mut f, render(d.texprs.get(t2).get()));
+            put(mut f, p_ty(d.texprs.get(t2).get()));
             t2 = t2 + 1;
           }
           put(mut f, "]");
@@ -1538,6 +1726,10 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
           }
           put(mut f, "]");
         }
+        // W.R19 A2: the impl arm prints its where clauses (the fn
+        // seat's own law — the one line the D2 instrument's
+        // disagreement set named at std/collections' three sites)
+        f_wheres(mut f, d.wheres);
         put(mut f, " {\n");
         let mut m: usize = 0;
         while m < d.methods.len() {
@@ -1551,7 +1743,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
             put(mut f, " = ");
             match mp.ty_ann {
               Option.Some(t) => {
-                put(mut f, render(t));
+                put(mut f, p_ty(t));
               },
               Option.None => {},
             }
@@ -1589,7 +1781,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       match d.ty_ann {
         Option.Some(t) => {
           put(mut f, ": ");
-          put(mut f, render(t));
+          put(mut f, p_ty(t));
         },
         Option.None => {},
       }
