@@ -1,0 +1,14 @@
+// spec: docs/panics.md — the SIGNED i32 remainder seat's runtime
+// zero divisor (W.R19 A11's seat matrix: RemS at the 32-bit width;
+// the i64 lane's own row is rem_zero_signed_test).
+// exit: 101
+// err: panic: division by zero
+fn loadz() -> i32 {
+  let t = (1i32, 0i32);
+  return t.1;
+}
+fn main() -> i32 {
+  let d = loadz();
+  let _ = 7i32 % d;
+  return 0;
+}

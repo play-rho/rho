@@ -1,0 +1,26 @@
+// spec: spec.md §4 — the signed MIN / -1 edge answers the DEFINED
+// wrap (q = MIN) on every backend (W.R19 A10: boot wasm's guard
+// const was shadow-broken to 0 — B2's rename; self wasm rides A11's
+// guarded lowering; self native amd64 rides the divisor-minus-one
+// arm). The divisor loads from a tuple field so the comptime fold
+// defers (passes_fold defers MIN edges to runtime).
+// exit: 0
+// out: q32=-2147483648
+// out: q64=-9223372036854775808
+fn loadm1_32() -> i32 {
+  let t = (1i32, -1i32);
+  return t.1;
+}
+fn loadm1_64() -> i64 {
+  let t = (1i64, -1i64);
+  return t.1;
+}
+fn main() -> i32 {
+  let m32: i32 = -2147483648;
+  let m64: i64 = -9223372036854775808;
+  let q32 = m32 / loadm1_32();
+  let q64 = m64 / loadm1_64();
+  printf("q32={}\n", q32);
+  printf("q64={}\n", q64);
+  return 0;
+}

@@ -1,0 +1,23 @@
+// spec: spec.md §4 — the signed MIN % -1 edge answers the DEFINED
+// zero (r = 0) on every backend (W.R19 A10; the shared amd64 idiv's
+// quotient-overflow trap is why the arm rides the native seat too).
+// exit: 0
+// out: r32=0
+// out: r64=0
+fn loadm1_32() -> i32 {
+  let t = (1i32, -1i32);
+  return t.1;
+}
+fn loadm1_64() -> i64 {
+  let t = (1i64, -1i64);
+  return t.1;
+}
+fn main() -> i32 {
+  let m32: i32 = -2147483648;
+  let m64: i64 = -9223372036854775808;
+  let r32 = m32 % loadm1_32();
+  let r64 = m64 % loadm1_64();
+  printf("r32={}\n", r32);
+  printf("r64={}\n", r64);
+  return 0;
+}

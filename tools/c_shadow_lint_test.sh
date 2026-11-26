@@ -5,10 +5,10 @@
 #   2. the A10 shape (shadow + `(name)` use)     -> rc 1, cast line flagged
 #   3. a comment that LOOKS like the A10 shape   -> no finding (the
 #      check_reprc.c:86 trap that broke the first draft)
-#   4. the LIVE tree: emit.c's 450/455 are the only cast findings —
-#      the registration's own positive control (this stays true
-#      until the libs/ window's heal renames the locals, at which
-#      point this control flips to "clean" alongside it)
+#   4. the LIVE tree is CLEAN — the registration's two cast sites
+#      (emit.c:450,455) healed with B2's rename (`bool i64` -> `bool
+#      wide`, the three shadowing locals); the control flipped to
+#      assert the healed world in the same commit as the rename
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -58,11 +58,7 @@ out=$($LINT "$WORK/comment.c" 2>&1); rc=$?
 # 4. the live tree: exactly the two known cast sites, no others
 out=$($LINT 2>&1); rc=$?
 casts=$(printf '%s\n' "$out" | grep -c "parses as an expression")
-[ "$casts" = 2 ] || { echo "FAIL tree cast findings=$casts (want 2 — emit.c:450,455): $out"; bad=1; }
-printf '%s\n' "$out" | grep -q "boot/src/emit.c:450" || { echo "FAIL emit.c:450 missing"; bad=1; }
-printf '%s\n' "$out" | grep -q "boot/src/emit.c:455" || { echo "FAIL emit.c:455 missing"; bad=1; }
-others=$(printf '%s\n' "$out" | grep "parses as an expression" | grep -cv "boot/src/emit.c:45[05]")
-[ "$others" = 0 ] || { echo "FAIL unexpected cast findings beyond emit.c: $out"; bad=1; }
+[ "$casts" = 0 ] || { echo "FAIL tree cast findings=$casts (want 0 — B2 renamed the shadows): $out"; bad=1; }
 
 if [ $bad -eq 0 ]; then
   echo "c_shadow_lint_test: 4/4 passed"

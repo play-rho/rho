@@ -994,6 +994,41 @@ pub fn emit_amd64_divrem(mut a: Asm, signed: bool, rem: bool, yr: i32, dr: i32, 
   a.rel32(dzp + "div", 0);
   emit_amd64_trap_seq(mut a, "division by zero", dzp + "m");
   a.label(dzp + "div");
+  // A10's MIN-edge arm (the divisor-minus-one check): the shared
+  // idiv raises on the quotient overflow even when the consumer
+  // wants only the remainder. The defined answers (spec §4): the
+  // wrap — x / -1 is x's own negation for EVERY dividend (MIN's
+  // negation is MIN, the defined wrap), and x % -1 is 0. Both
+  // widths ride this 64-bit seat (the lane-0 operands are
+  // movsxd'd upstream), so one arm carries the law; arm64's sdiv
+  // is defined for the edge and needs no arm.
+  let c3 = 72 | yr >> 3;
+  a.emit8(c3 as u8);
+  a.emit8(131);
+  let c4 = 248 | yr & 7;
+  a.emit8(c4 as u8);
+  a.emit8(255);
+  a.emit8(15);
+  a.emit8(133);
+  a.rel32(dzp + "m1", 0);
+  if rem {
+    // xor dr,dr — the remainder is 0
+    let xr = 72 | (dr >> 3) << 2 | dr >> 3;
+    a.emit8(xr as u8);
+    a.emit8(49);
+    let x2 = 192 | (dr & 7) << 3 | (dr & 7);
+    a.emit8(x2 as u8);
+  } else {
+    // neg dr — the exact quotient for every dividend
+    let nr = 72 | dr >> 3;
+    a.emit8(nr as u8);
+    a.emit8(247);
+    let n2 = 216 | dr & 7;
+    a.emit8(n2 as u8);
+  }
+  a.emit8(233);
+  a.rel32(dzp + "don", 0);
+  a.label(dzp + "m1");
   emit_rr(mut a, 137, dr, 0);
   if signed {
     // cqo: sign-extend rax into rdx:rax
@@ -1019,6 +1054,7 @@ pub fn emit_amd64_divrem(mut a: Asm, signed: bool, rem: bool, yr: i32, dr: i32, 
   } else {
     emit_rr(mut a, 137, 0, dr);
   }
+  a.label(dzp + "don");
 }
 // the shared arm64 trap tail (N1.d1's unified form, the amd64
 // twin's law): the RAW message rides inline behind a B-over

@@ -340,33 +340,33 @@ static bool bin_is_cmp(BinOp op) {
 // conversions means both operands carry the same type).
 WOp bin_wop(BinOp op, ValType lane, bool uns) {
     bool f32 = lane == VT_F32, f64 = lane == VT_F64;
-    bool i64 = lane == VT_I64;
+    bool wide = lane == VT_I64;
     switch (op) {
-    case OP_ADD: return f32 ? OP_F32_ADD : f64 ? OP_F64_ADD : i64 ? OP_I64_ADD : OP_I32_ADD;
-    case OP_SUB: return f32 ? OP_F32_SUB : f64 ? OP_F64_SUB : i64 ? OP_I64_SUB : OP_I32_SUB;
-    case OP_MUL: return f32 ? OP_F32_MUL : f64 ? OP_F64_MUL : i64 ? OP_I64_MUL : OP_I32_MUL;
-    case OP_DIV: return f32 ? OP_F32_DIV : f64 ? OP_F64_DIV : i64 ? OP_I64_DIV_S : OP_I32_DIV_S;
-    case OP_MOD: return i64 ? OP_I64_REM_S : OP_I32_REM_S;
-    case OP_BITAND: return i64 ? OP_I64_AND : OP_I32_AND;
-    case OP_BITOR: return i64 ? OP_I64_OR : OP_I32_OR;
-    case OP_BITXOR: return i64 ? OP_I64_XOR : OP_I32_XOR;
-    case OP_SHL: return i64 ? OP_I64_SHL : OP_I32_SHL;
-    case OP_SHR: return i64 ? (uns ? OP_I64_SHR_U : OP_I64_SHR_S)
+    case OP_ADD: return f32 ? OP_F32_ADD : f64 ? OP_F64_ADD : wide ? OP_I64_ADD : OP_I32_ADD;
+    case OP_SUB: return f32 ? OP_F32_SUB : f64 ? OP_F64_SUB : wide ? OP_I64_SUB : OP_I32_SUB;
+    case OP_MUL: return f32 ? OP_F32_MUL : f64 ? OP_F64_MUL : wide ? OP_I64_MUL : OP_I32_MUL;
+    case OP_DIV: return f32 ? OP_F32_DIV : f64 ? OP_F64_DIV : wide ? OP_I64_DIV_S : OP_I32_DIV_S;
+    case OP_MOD: return wide ? OP_I64_REM_S : OP_I32_REM_S;
+    case OP_BITAND: return wide ? OP_I64_AND : OP_I32_AND;
+    case OP_BITOR: return wide ? OP_I64_OR : OP_I32_OR;
+    case OP_BITXOR: return wide ? OP_I64_XOR : OP_I32_XOR;
+    case OP_SHL: return wide ? OP_I64_SHL : OP_I32_SHL;
+    case OP_SHR: return wide ? (uns ? OP_I64_SHR_U : OP_I64_SHR_S)
                             : (uns ? OP_I32_SHR_U : OP_I32_SHR_S);
     case OP_LT: return f32 ? OP_F32_LT : f64 ? OP_F64_LT
-                    : i64 ? (uns ? OP_I64_LT_U : OP_I64_LT_S)
+                    : wide ? (uns ? OP_I64_LT_U : OP_I64_LT_S)
                           : (uns ? OP_I32_LT_U : OP_I32_LT_S);
     case OP_LE: return f32 ? OP_F32_LE : f64 ? OP_F64_LE
-                    : i64 ? (uns ? OP_I64_LE_U : OP_I64_LE_S)
+                    : wide ? (uns ? OP_I64_LE_U : OP_I64_LE_S)
                           : (uns ? OP_I32_LE_U : OP_I32_LE_S);
     case OP_GT: return f32 ? OP_F32_GT : f64 ? OP_F64_GT
-                    : i64 ? (uns ? OP_I64_GT_U : OP_I64_GT_S)
+                    : wide ? (uns ? OP_I64_GT_U : OP_I64_GT_S)
                           : (uns ? OP_I32_GT_U : OP_I32_GT_S);
     case OP_GE: return f32 ? OP_F32_GE : f64 ? OP_F64_GE
-                    : i64 ? (uns ? OP_I64_GE_U : OP_I64_GE_S)
+                    : wide ? (uns ? OP_I64_GE_U : OP_I64_GE_S)
                           : (uns ? OP_I32_GE_U : OP_I32_GE_S);
-    case OP_EQ: return f32 ? OP_F32_EQ : f64 ? OP_F64_EQ : i64 ? OP_I64_EQ : OP_I32_EQ;
-    case OP_NE: return f32 ? OP_F32_NE : f64 ? OP_F64_NE : i64 ? OP_I64_NE : OP_I32_NE;
+    case OP_EQ: return f32 ? OP_F32_EQ : f64 ? OP_F64_EQ : wide ? OP_I64_EQ : OP_I32_EQ;
+    case OP_NE: return f32 ? OP_F32_NE : f64 ? OP_F64_NE : wide ? OP_I64_NE : OP_I32_NE;
     default: return OP_NOP;
     }
 }
@@ -411,52 +411,52 @@ void emit_narrow_wrap(Em *em, Ty *t) {
 // unsigned integer div/mod: /0 %0 panic; no MIN/-1 case exists
 void emit_divmod_uns(Em *em, Node *n, BinOp op, ValType lane) {
     (void)n;
-    bool i64 = lane == VT_I64;
-    u32 s_lhs = new_slot(em, i64 ? ty_new(TY_I64) : ty_new(TY_I32));
-    u32 s_rhs = new_slot(em, i64 ? ty_new(TY_I64) : ty_new(TY_I32));
+    bool wide = lane == VT_I64;
+    u32 s_lhs = new_slot(em, wide ? ty_new(TY_I64) : ty_new(TY_I32));
+    u32 s_rhs = new_slot(em, wide ? ty_new(TY_I64) : ty_new(TY_I32));
     e(em, OP_LOCAL_SET, s_rhs);
     e(em, OP_LOCAL_SET, s_lhs);
     // rhs == 0 -> the panic
     e(em, OP_LOCAL_GET, s_rhs);
-    e(em, i64 ? OP_I64_EQZ : OP_I32_EQZ, 0);
+    e(em, wide ? OP_I64_EQZ : OP_I32_EQZ, 0);
     ebtv(em, OP_IF);
     emit_panic(em, op == OP_DIV ? "division by zero"
                                 : "remainder by zero");
     e(em, OP_END, 0);
     e(em, OP_LOCAL_GET, s_lhs);
     e(em, OP_LOCAL_GET, s_rhs);
-    e(em, i64 ? (op == OP_DIV ? OP_I64_DIV_U : OP_I64_REM_U)
+    e(em, wide ? (op == OP_DIV ? OP_I64_DIV_U : OP_I64_REM_U)
               : (op == OP_DIV ? OP_I32_DIV_U : OP_I32_REM_U), 0);
 }
 
 // integer div/mod with the panic catalog: /0 %0 panic, MIN/-1 defined
 void emit_divmod(Em *em, Node *n, BinOp op, ValType lane) {
-    bool i64 = lane == VT_I64;
+    bool wide = lane == VT_I64;
     // operands on the stack -> scratch locals
-    u32 s_lhs = new_slot(em, i64 ? ty_new(TY_I64) : ty_new(TY_I32));
-    u32 s_rhs = new_slot(em, i64 ? ty_new(TY_I64) : ty_new(TY_I32));
-    u32 s_res = new_slot(em, i64 ? ty_new(TY_I64) : ty_new(TY_I32));
+    u32 s_lhs = new_slot(em, wide ? ty_new(TY_I64) : ty_new(TY_I32));
+    u32 s_rhs = new_slot(em, wide ? ty_new(TY_I64) : ty_new(TY_I32));
+    u32 s_res = new_slot(em, wide ? ty_new(TY_I64) : ty_new(TY_I32));
     e(em, OP_LOCAL_SET, s_rhs);
     e(em, OP_LOCAL_SET, s_lhs);
     // rhs == 0 -> panic (void if, no else)
     e(em, OP_LOCAL_GET, s_rhs);
-    e(em, i64 ? OP_I64_EQZ : OP_I32_EQZ, 0);
+    e(em, wide ? OP_I64_EQZ : OP_I32_EQZ, 0);
     ebtv(em, OP_IF);
     emit_panic(em, "division by zero");
     e(em, OP_END, 0);
     // rhs == -1 -> mul -1 (div) / 0 (mod) — both branches set the
     // result local; the if itself is void
     e(em, OP_LOCAL_GET, s_rhs);
-    e(em, i64 ? OP_I64_CONST : OP_I32_CONST, (u64)(uintptr_t)((i64)-1) & (i64 ? ~0ULL : 0xFFFFFFFFULL));
-    e(em, i64 ? OP_I64_EQ : OP_I32_EQ, 0);
+    e(em, wide ? OP_I64_CONST : OP_I32_CONST, (u64)(uintptr_t)((i64)-1) & (wide ? ~0ULL : 0xFFFFFFFFULL));
+    e(em, wide ? OP_I64_EQ : OP_I32_EQ, 0);
     ebtv(em, OP_IF);
     if (op == OP_DIV) {
         e(em, OP_LOCAL_GET, s_lhs);
-        e(em, i64 ? OP_I64_CONST : OP_I32_CONST, (u64)(uintptr_t)((i64)-1) & (i64 ? ~0ULL : 0xFFFFFFFFULL));
-        e(em, i64 ? OP_I64_MUL : OP_I32_MUL, 0);
+        e(em, wide ? OP_I64_CONST : OP_I32_CONST, (u64)(uintptr_t)((i64)-1) & (wide ? ~0ULL : 0xFFFFFFFFULL));
+        e(em, wide ? OP_I64_MUL : OP_I32_MUL, 0);
         e(em, OP_LOCAL_SET, s_res);
     } else {
-        e(em, i64 ? OP_I64_CONST : OP_I32_CONST, 0);
+        e(em, wide ? OP_I64_CONST : OP_I32_CONST, 0);
         e(em, OP_LOCAL_SET, s_res);
     }
     e(em, OP_ELSE, 0);

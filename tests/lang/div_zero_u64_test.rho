@@ -1,0 +1,14 @@
+// spec: docs/panics.md — the UNSIGNED 64-bit division seat's runtime
+// zero divisor (W.R19 A11's seat matrix: DivU at the 64-bit width;
+// the 32-bit lane's own row is div_zero_unsigned_test).
+// exit: 101
+// err: panic: division by zero
+fn loadz() -> u64 {
+  let t = (1u64, 0u64);
+  return t.1;
+}
+fn main() -> i32 {
+  let d = loadz();
+  let _ = 7u64 / d;
+  return 0;
+}
