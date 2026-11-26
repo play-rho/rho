@@ -103,7 +103,7 @@ INTERNAL_TRAP_ALLOW = {
 
 # ---- dynamically built self-side message slots, by file:line ----
 SELF_NONLITERAL_ALLOW = {
-    "libs/compiler/backends/native/iselh_f32.rho:1041":
+    "libs/compiler/backends/native/iselh_f32.rho:1066":
         "the darwin twin wrapper passes its caller's message through"
         " — the literal seats are its callers",
     "libs/compiler/backends/native/isel_emit_amd64.rho:1744":

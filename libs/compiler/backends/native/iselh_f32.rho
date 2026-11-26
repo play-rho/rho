@@ -155,18 +155,29 @@ pub fn emit_ldarg_f32(mut a: Asm, dst: i32, off: i32) {
   a.emit8(m3 as u8);
   a.emit32le(off as u32);
 }
-// mov [rsp+disp8], r64 — the outgoing window store (SIB, no
-// index; disp8 caps the window at 12 slots)
+// mov [rsp+disp], r64 — the outgoing window store (SIB, no index).
+// THE TWO-FORM LAW (L14, session 193's amd64 disp8 ceiling): mod=01
+// + disp8 under the signed 127, mod=10 + SIB + disp32 past it — the
+// `disp as u8` truncation landed seat 16's store 128 bytes BELOW the
+// window while the callee's disp32 reads answered stale stack. Every
+// small site keeps its exact bytes (the canary law holds for free).
 pub fn emit_win_gpr(mut a: Asm, src: i32, disp: i32) {
   let rex = 72 | src >> 3 << 2;
   a.emit8(rex as u8);
   a.emit8(137);
-  let m3 = 68 | (src & 7) << 3;
-  a.emit8(m3 as u8);
-  a.emit8(36);
-  a.emit8(disp as u8);
+  if disp >= -128 && disp <= 127 {
+    let m3 = 68 | (src & 7) << 3;
+    a.emit8(m3 as u8);
+    a.emit8(36);
+    a.emit8(disp as u8);
+  } else {
+    let m3 = 132 | (src & 7) << 3;
+    a.emit8(m3 as u8);
+    a.emit8(36);
+    a.emit32le(disp as u32);
+  }
 }
-// movsd [rsp+disp8], xmm — the float window store
+// movsd [rsp+disp], xmm — the float window store (the two-form law)
 pub fn emit_win_f64(mut a: Asm, src: i32, disp: i32) {
   a.emit8(242);
   if src > 7 {
@@ -174,12 +185,19 @@ pub fn emit_win_f64(mut a: Asm, src: i32, disp: i32) {
   }
   a.emit8(15);
   a.emit8(17);
-  let m4 = 68 | (src & 7) << 3;
-  a.emit8(m4 as u8);
-  a.emit8(36);
-  a.emit8(disp as u8);
+  if disp >= -128 && disp <= 127 {
+    let m4 = 68 | (src & 7) << 3;
+    a.emit8(m4 as u8);
+    a.emit8(36);
+    a.emit8(disp as u8);
+  } else {
+    let m4 = 132 | (src & 7) << 3;
+    a.emit8(m4 as u8);
+    a.emit8(36);
+    a.emit32le(disp as u32);
+  }
 }
-// movss [rsp+disp8], xmm — the f32 window store (four bytes)
+// movss [rsp+disp], xmm — the f32 window store (four bytes; the law)
 pub fn emit_win_f32(mut a: Asm, src: i32, disp: i32) {
   a.emit8(243);
   if src > 7 {
@@ -187,10 +205,17 @@ pub fn emit_win_f32(mut a: Asm, src: i32, disp: i32) {
   }
   a.emit8(15);
   a.emit8(17);
-  let m5 = 68 | (src & 7) << 3;
-  a.emit8(m5 as u8);
-  a.emit8(36);
-  a.emit8(disp as u8);
+  if disp >= -128 && disp <= 127 {
+    let m5 = 68 | (src & 7) << 3;
+    a.emit8(m5 as u8);
+    a.emit8(36);
+    a.emit8(disp as u8);
+  } else {
+    let m5 = 132 | (src & 7) << 3;
+    a.emit8(m5 as u8);
+    a.emit8(36);
+    a.emit32le(disp as u32);
+  }
 }
 // the arg-window count law — the named refusal's whole contract.
 // Both read paths already have the reach (amd64 seats window
