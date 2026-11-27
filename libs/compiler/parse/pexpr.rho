@@ -1207,6 +1207,8 @@ fn parse_loop_head(mut p: P, mut n: Node, is_while: bool) -> Result[Node, string
     a2.body = Option.Some(node(NodeKind.BreakK, p_span(p)));
     m.arms.push(a2);
     let mut lp = node(NodeKind.Loop, p_span(p));
+    // B1: the authored form prints back (§8)
+    lp.while_let = true;
     let mut lb = node(NodeKind.Block, p_span(p));
     lb.stmts.push(m);
     lp.body = Option.Some(lb);
@@ -1237,9 +1239,12 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     // A2: a PATTERN-headed let — `(`-tuples (W.0.2.3b) and the
     // refutable heads that need an else block (a path pattern, a
     // struct pattern, a literal) parse here; a plain binding
-    // keeps the named form below
+    // keeps the named form below. B1: the qualified variant head
+    // (IDENT '.') — the match arms' grammar accepts Option.Some(v)
+    // and the let-head refused it, so the authored form the
+    // printer must preserve could not even be written
     let nk1 = p_kind_at(p, 1);
-    let pat_head = p_at(p, TokKind.LP) || p_at(p, TokKind.Ident) && (nk1 as i32 == TokKind.LP as i32 || nk1 as i32 == TokKind.LBrace as i32) || p_at(p, TokKind.Int) || p_at(p, TokKind.Float) || p_at(p, TokKind.Str) || p_at(p, TokKind.True) || p_at(p, TokKind.False) || p_at(p, TokKind.Minus);
+    let pat_head = p_at(p, TokKind.LP) || p_at(p, TokKind.Ident) && (nk1 as i32 == TokKind.LP as i32 || nk1 as i32 == TokKind.LBrace as i32 || nk1 as i32 == TokKind.Dot as i32) || p_at(p, TokKind.Int) || p_at(p, TokKind.Float) || p_at(p, TokKind.Str) || p_at(p, TokKind.True) || p_at(p, TokKind.False) || p_at(p, TokKind.Minus);
     if pat_head {
       n.lhs = Option.Some(match parse_pattern(mut p) {
         Result.Ok(pt) => pt,
@@ -1420,6 +1425,8 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
       }
       let mut m = node(NodeKind.Match, p_span(p));
       m.scrutinee = Option.Some(scrut);
+      // B1: the authored form prints back (§8)
+      m.if_let = true;
       let mut a1 = node(NodeKind.Arm, p_span(p));
       a1.lhs = Option.Some(pat);
       a1.body = Option.Some(then_blk);

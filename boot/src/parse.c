@@ -971,7 +971,13 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
         bool pat_head = p_at(p, T_LP)
             || (p_at(p, T_IDENT)
                 && (p->toks[p->pos + 1].kind == T_LP
-                    || p->toks[p->pos + 1].kind == T_LBRACE))
+                    || p->toks[p->pos + 1].kind == T_LBRACE
+                    // B1: the qualified variant head — the match
+                    // arms' grammar accepts Option.Some(v); the
+                    // let-head refused it, so the authored form the
+                    // printer must preserve could not even be
+                    // written (a bare IDENT keeps the named form)
+                    || p->toks[p->pos + 1].kind == T_DOT))
             || p_at(p, T_INT) || p_at(p, T_FLOAT)
             || p_at(p, T_STRING) || p_at(p, T_TRUE)
             || p_at(p, T_FALSE) || p_at(p, T_MINUS);
@@ -1035,6 +1041,8 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
             }
             Node *m = p_new(p, ND_MATCH);
             m->u.match_.scrutinee = scrut;
+            m->u.match_.syn_if_let = true;   // B1: the authored form
+                                             // prints back (§8)
             Node *a1 = p_new(p, ND_ARM);
             a1->u.arm.pat = pat;
             a1->u.arm.body = then_blk;
@@ -1094,6 +1102,7 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
             a2->u.arm.body = p_new(p, ND_BREAK);
             APUSH(m->u.match_.arms, a2);
             Node *lp = p_new(p, ND_LOOP);
+            lp->u.loop_.syn_while_let = true;   // B1: prints back (§8)
             Node *lb = p_new(p, ND_BLOCK);
             APUSH(lb->u.block.stmts, m);   // the loop body is a block
             lp->u.loop_.body = lb;

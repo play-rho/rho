@@ -243,6 +243,9 @@ typedef struct {
     Sym label;           // SYM_NONE when unlabeled
     Node *cond;          // NULL for ND_LOOP
     Node *body;
+    bool syn_while_let;  // B1: the loop is a `while let`'s parse-time
+                         // desugar (`loop { match … }`) — the printer
+                         // prints the authored form back (§8)
 } LoopNode;
 
 typedef struct {
@@ -261,6 +264,10 @@ typedef struct {
 typedef struct {
     Node *scrutinee;
     Node **arms;         // ND_ARM
+    bool syn_if_let;     // B1: the match is an `if let`'s parse-time
+                         // desugar — the printer prints the authored
+                         // form back (§8); an authored match never
+                         // carries the bit
 } MatchNode;
 
 typedef struct {

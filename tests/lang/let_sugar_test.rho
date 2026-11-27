@@ -1,0 +1,36 @@
+// spec: syntax §5 (B1) — the authored sugar forms survive fmt and
+// the desugared form stays the checker's and emitter's input only
+// (formatting.md §8). The counts PRINT and the pins judge them.
+// exit: 0
+// out: a=5 b=4 c=0 d=5
+// fmt-preserves: if let Option.Some(v) = one {
+// fmt-preserves: } else if let Option.Some(w) = none {
+// fmt-preserves: while let Option.Some(x) = two {
+// fmt-preserves: let Some(y) = one else {
+fn main() -> i32 {
+  let one: Option[i32] = Option.Some(5);
+  let none: Option[i32] = Option.None;
+  let mut two: Option[i32] = Option.Some(4);
+  let mut a: i32 = 0;
+  let mut b: i32 = 0;
+  if let Option.Some(v) = one {
+    a = a + v;
+  } else if let Option.Some(w) = none {
+    a = a + w;
+  } else {
+    a = a + 99;
+  }
+  while let Option.Some(x) = two {
+    b = b + x;
+    two = Option.None;
+  }
+  let Some(y) = one else {
+    return 1;
+  };
+  let mut c: i32 = 0;
+  if let Option.Some(z) = two {
+    c = c + z;
+  }
+  printf("a={} b={} c={} d={}\n", a, b, c, y);
+  return 0;
+}

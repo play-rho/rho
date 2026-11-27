@@ -310,9 +310,18 @@ self battery's fmt rows.
 
 ## 8. Surface forms — the printer prints what the author wrote
 
-**Status**: lawed 2026-11-24; implementation pending (`TODO.md`
-W.R19 B1). This section is the policy the six sugar forms were
-missing; its absence is why `fmt` rewrote them.
+**Status**: lawed 2026-11-24. Landed 2026-11-27 (W.R19 B1, session
+199): the three statement forms (`if let`, `while let`, `let else`)
+print authored in both printers — the desugared match/loop stays
+the checker's and emitter's input only, and both printers hold the
+fixpoint over the authored text (direct goldens in `fmttest.c` and
+`battery_selfrun_floor.rho`, the marker-bearing fixture in
+`tests/lang/let_sugar_test.rho`). The same landing healed the
+let-head grammar's own gap: a qualified variant head
+(`let Option.Some(v) = … else`) parses — the match arms' grammar
+always accepted it and the let-head refused it, so the authored
+form could not even be written. Still pending: the `T?` row (rides
+B2's postfix arc) and the closed match-range row (`__rng<N>`).
 
 A form that the parser desugars is still a form the author chose,
 and the canonical text preserves it:

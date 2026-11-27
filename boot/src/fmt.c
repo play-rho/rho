@@ -954,17 +954,111 @@ static void f_stmt_inline(F *f, Node *n) {
 
 // a multi-line block: statements one per line, the tail on its own
 // line without a semicolon
+// B1: the match is a let-else's splice shape (the miss arm is the
+// synthesized refuted arm; §17's divergence law marks it)
+static bool let_else_arm(Node *m) {
+    return m->kind == ND_MATCH && ALEN(m->u.match_.arms) == 2
+           && m->u.match_.arms[1]->u.arm.let_else;
+}
+
+// B1 (§8): the let-else's authored form — `let P = E else { B };`
+// followed by the hit arm's folded continuation. The splice moved
+// the statements AFTER the let INSIDE the match (both shapes: the
+// statement fold and the tail fold), so this helper owns the whole
+// emission: the let line at `depth`, then the continuation's
+// statements (and its tail) as the enclosing block's own
+static void f_let_else_stmt(F *f, Node *m, int depth) {
+    f_str(f, "let ");
+    f_pat(f, m->u.match_.arms[0]->u.arm.pat);
+    f_str(f, " = ");
+    f_expr(f, m->u.match_.scrutinee, 1);
+    f_str(f, " else {");
+    f_on_line(f, span_line(f, m->span));
+    f_str(f, "\n");
+    f_block(f, m->u.match_.arms[1]->u.arm.body, depth);
+    f_indent(f, depth);
+    f_str(f, "};");
+    f_str(f, "\n");
+    Node *cont = m->u.match_.arms[0]->u.arm.body;
+    for (usize i = 0; i < ALEN(cont->u.block.stmts); i++) {
+        Node *st = cont->u.block.stmts[i];
+        f_leading(f, span_line(f, st->span), depth);
+        f_indent(f, depth);
+        bool le = let_else_arm(st);
+        f_stmt(f, st, depth);
+        if (!le) f_str(f, "\n");
+    }
+    if (cont->u.block.tail) {
+        Node *ct = cont->u.block.tail;
+        f_leading(f, span_line(f, ct->span), depth);
+        f_indent(f, depth);
+        f->sdepth = depth;
+        if (let_else_arm(ct)) {
+            f_stmt(f, ct, depth);
+        } else if (ct->kind == ND_MATCH || ct->kind == ND_IF
+            || ct->kind == ND_WHILE || ct->kind == ND_LOOP) {
+            f_stmt(f, ct, depth);
+            f_str(f, "\n");
+        } else {
+            f_expr(f, ct, 0);
+            f_str(f, "\n");
+        }
+    }
+}
+
+// B1 (§8): the authored if-let prints back from its parse-time
+// desugar (`match E { P => A, _ => B }`): the hit arm is the then
+// block, the miss arm the else; an else-if chain nests bare (a
+// plain ND_IF or the nested if-let's own desugared match) and
+// prints `} else if …` through f_stmt; an ABSENT else is the empty
+// miss block and prints nothing (an authored empty else normalizes
+// away — it re-parses to the same AST either way)
+static void f_if_let(F *f, Node *m, int depth) {
+    Node *hit = m->u.match_.arms[0];
+    Node *miss = m->u.match_.arms[1];
+    f_str(f, "if let ");
+    f_pat(f, hit->u.arm.pat);
+    f_str(f, " = ");
+    f_expr(f, m->u.match_.scrutinee, 1);
+    f_str(f, " {");
+    f_on_line(f, span_line(f, m->span));
+    f_str(f, "\n");
+    f_block(f, hit->u.arm.body, depth);
+    f_indent(f, depth);
+    f_str(f, "}");
+    Node *mb = miss->u.arm.body;
+    if (mb->kind == ND_BLOCK && !ALEN(mb->u.block.stmts)
+        && !mb->u.block.tail)
+        return;
+    if (mb->kind != ND_BLOCK) {
+        f_str(f, " else ");
+        f_stmt(f, mb, depth);
+        return;
+    }
+    f_str(f, " else {");
+    f_on_line(f, span_line(f, mb->span));
+    f_str(f, "\n");
+    f_block(f, mb, depth);
+    f_indent(f, depth);
+    f_str(f, "}");
+}
+
 static void f_block(F *f, Node *b, int depth) {
     for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {
         Node *st = b->u.block.stmts[i];
         f_leading(f, span_line(f, st->span), depth + 1);
         f_indent(f, depth + 1);
+        bool le = st->kind == ND_MATCH && ALEN(st->u.match_.arms) == 2
+                  && st->u.match_.arms[1]->u.arm.let_else;
         f_stmt(f, st, depth + 1);
         // W.R14: no trailing drain for statements — a comment on a
         // continuation line of a multi-line source statement leads
         // the NEXT statement (the canonical law; a trailing form
-        // would move on the re-parse and break the fixpoint)
-        f_str(f, "\n");
+        // would move on the re-parse and break the fixpoint).
+        // B1: the let-else's emission is multi-line whole (the let
+        // line plus its folded continuation) and ends with its own
+        // newline — the drain would add a blank line
+        if (!le) f_str(f, "\n");
     }
     if (b->u.block.tail) {
         Node *t = b->u.block.tail;
@@ -973,12 +1067,20 @@ static void f_block(F *f, Node *b, int depth) {
         // the tail prints at this block's statement depth, so a
         // control/block EXPRESSION tail breaks where it sits
         f->sdepth = depth + 1;
-        if (t->kind == ND_MATCH || t->kind == ND_IF
-            || t->kind == ND_WHILE || t->kind == ND_LOOP)
-            f_stmt(f, t, depth + 1);
-        else
-            f_expr(f, t, 0);
-        f_str(f, "\n");
+        if (t->kind == ND_MATCH && ALEN(t->u.match_.arms) == 2
+            && t->u.match_.arms[1]->u.arm.let_else) {
+            // B1: the tail fold — the splice made this match the
+            // block's tail; the helper emits the let line and the
+            // folded continuation whole, trailing newline included
+            f_let_else_stmt(f, t, depth + 1);
+        } else {
+            if (t->kind == ND_MATCH || t->kind == ND_IF
+                || t->kind == ND_WHILE || t->kind == ND_LOOP)
+                f_stmt(f, t, depth + 1);
+            else
+                f_expr(f, t, 0);
+            f_str(f, "\n");
+        }
     }
 }
 
@@ -1024,6 +1126,24 @@ static void f_stmt(F *f, Node *n, int depth) {
     case ND_LOOP: {
         if (n->u.loop_.label.id)
             f_fmt(f, "%s: ", sym_str(n->u.loop_.label));
+        if (n->u.loop_.syn_while_let) {
+            // B1 (§8): `while let P = E { A }` prints back from its
+            // `loop { match E { P => A, _ => break } }` desugar —
+            // the hit arm holds the authored body
+            Node *mm = n->u.loop_.body->u.block.stmts[0];
+            Node *hit = mm->u.match_.arms[0];
+            f_str(f, "while let ");
+            f_pat(f, hit->u.arm.pat);
+            f_str(f, " = ");
+            f_expr(f, mm->u.match_.scrutinee, 1);
+            f_str(f, " {");
+            f_on_line(f, span_line(f, n->span));
+            f_str(f, "\n");
+            f_block(f, hit->u.arm.body, depth);
+            f_indent(f, depth);
+            f_str(f, "}");
+            return;
+        }
         if (n->kind == ND_WHILE) {
             f_str(f, "while ");
             f_expr(f, n->u.loop_.cond, 1);
@@ -1091,6 +1211,20 @@ static void f_stmt(F *f, Node *n, int depth) {
         return;
     }
     case ND_MATCH: {
+        // B1 (§8): the authored sugar forms print back — the if-let
+        // bit rides the desugared match; a let-else match reached
+        // here outside f_block's walk prints its authored line and
+        // its folded continuation whole (the splice moved the
+        // following statements inside the hit arm)
+        if (n->u.match_.syn_if_let) {
+            f_if_let(f, n, depth);
+            return;
+        }
+        if (ALEN(n->u.match_.arms) == 2
+            && n->u.match_.arms[1]->u.arm.let_else) {
+            f_let_else_stmt(f, n, depth);
+            return;
+        }
         f_str(f, "match ");
         f_expr(f, n->u.match_.scrutinee, 1);
         f_str(f, " {");

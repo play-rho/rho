@@ -376,6 +376,24 @@ test "fmt: the closed for-head keeps its ..= (W.R19 A1)" {
   assert(!str_contains(got, "0..4"));
   assert(fmt_once(got) == got);
 }
+test "fmt: the sugar forms print authored (W.R19 B1)" {
+  // if let / while let / let else keep the authored text: the
+  // desugared match/loop is the checker's and emitter's input
+  // only (formatting.md §8; boot's C twin is fmttest.c's
+  // let_sugar_authored_forms)
+  let src = "fn main() -> i32 {\n  let one: Option[i32] = Option.Some(5);\n  let none: Option[i32] = Option.None;\n  let mut s = 0;\n  if let Option.Some(v) = one {\n    s = s + v;\n  } else if let Option.Some(w) = none {\n    s = s + w;\n  } else {\n    s = s + 1;\n  }\n  while let Option.Some(x) = one {\n    s = s + x;\n  }\n  let Some(y) = none else {\n    return 1;\n  };\n  s = s + y;\n  let _ = s;\n  return 0;\n}\n";
+  let got = fmt_once(src);
+  if got != src {
+    printf("got:\n{}\n", got);
+  }
+  assert(got == src);
+  // the negatives: never the desugared form, never a synthetic
+  // name, and the fixpoint holds
+  assert(!str_contains(got, "match "));
+  assert(!str_contains(got, "loop {"));
+  assert(!str_contains(got, "__rng"));
+  assert(fmt_once(got) == got);
+}
 test "fmt: the closed slice keeps its ..= (W.R19 A9)" {
   // the authored form — the textual +1 desugar used to leak
   // `1 + 1usize` into the printed source (boot's C twin is

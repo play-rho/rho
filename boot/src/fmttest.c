@@ -358,6 +358,62 @@ static void slice_closed_authored(void) {
     free(b);
 }
 
+// W.R19 B1: the authored sugar forms print back from their
+// parse-time desugars (formatting.md §8). if let / while let keep
+// their authored text (the desugared match/loop is the checker's
+// and emitter's input only); a let-else keeps its authored line
+// and the splice's folded continuation. The self twin of this row
+// rides battery_selfrun_floor's fmt block.
+static void let_sugar_authored_forms(void) {
+    const char *src =
+        "fn main() -> i32 {\n"
+        "  let one: Option[i32] = Option.Some(5);\n"
+        "  let none: Option[i32] = Option.None;\n"
+        "  let mut s = 0;\n"
+        "  if let Option.Some(v) = one {\n"
+        "    s = s + v;\n"
+        "  } else if let Option.Some(w) = none {\n"
+        "    s = s + w;\n"
+        "  } else {\n"
+        "    s = s + 1;\n"
+        "  }\n"
+        "  while let Option.Some(x) = one {\n"
+        "    s = s + x;\n"
+        "  }\n"
+        "  let Some(y) = none else {\n"
+        "    return 1;\n"
+        "  };\n"
+        "  s = s + y;\n"
+        "  let _ = s;\n"
+        "  return 0;\n"
+        "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    t_ok(strstr(a, "if let Option.Some(v) = one {") != NULL,
+         "if let must print authored");
+    t_ok(strstr(a, "match ") == NULL,
+         "the if-let desugar must not print as match");
+    t_ok(strstr(a, "} else if let Option.Some(w) = none {") != NULL,
+         "an else-if-let chain prints authored");
+    t_ok(strstr(a, "while let Option.Some(x) = one {") != NULL,
+         "while let must print authored");
+    t_ok(strstr(a, "loop {") == NULL,
+         "the while-let desugar must not print as loop");
+    t_ok(strstr(a, "let Some(y) = none else {") != NULL,
+         "let-else must print authored");
+    t_ok(strstr(a, "s = s + y;") != NULL,
+         "the let-else splice keeps its folded continuation");
+    t_ok(strstr(a, "__rng") == NULL,
+         "no synthetic name reaches the text (§8)");
+    // the authored forms are a fixpoint
+    char *b = fmt_once(a);
+    T_CHECK(b != NULL);
+    if (b) t_eq_str(b, a);
+    free(a);
+    free(b);
+}
+
 static void member_comment_fixpoint(void) {
     // comments (and blank lines) between aggregate members hold
     // their places: fields, enum variants, and trait members all
@@ -592,6 +648,7 @@ static Test tests[] = {
     { "literal_base_law (W.FMT-BASE)", literal_base_law },
     { "for_head_closed_range (W.R19 A1)", for_head_closed_range },
     { "slice_closed_authored (W.R19 A9)", slice_closed_authored },
+    { "let_sugar_authored_forms (W.R19 B1)", let_sugar_authored_forms },
     { "control_byte_law", control_byte_law },
     { 0, 0 },
 };
