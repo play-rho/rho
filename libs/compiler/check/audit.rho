@@ -36,7 +36,6 @@ use std.collections.Vec;
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
   return check_graph_seeded(g, Map.default());
 }
-
 // W.R19 C2: the --set pre-seed lands BEFORE the const fixpoint —
 // the fold's put-if-absent keeps the override and the bodies walk
 // against the overridden values (boot's own order law: the sets
