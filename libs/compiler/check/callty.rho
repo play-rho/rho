@@ -911,241 +911,289 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
     }
   }
   // an associated fn call: the receiver PATH names the owner type
-  // (Pt.origin() — no self parameter; args match from param 0)
+  // (Pt.origin() — no self parameter; args match from param 0) —
+  // or, W.R19 A5 cut 2, a dotted CHAIN: mod.Type.m(args) parses as
+  // method(field(path, mod), m), the chain flattens to a qualified
+  // path whose head is a module binding and whose tail names the
+  // type; the resolution rides the module bindings
+  let mut owner_ts: Option[TypeSym] = Option.None;
   if recv.kind == NodeKind.Path && recv.segs.len() == 1 {
-    let aname = recv.segs.get(0).get();
-    match lookup_type(ck, ck.cur_mod, aname) {
-      Option.Some(ts) => {
-        if ts.decl.kind == NodeKind.StructDecl || ts.decl.kind == NodeKind.EnumDecl {
-          let assoc = method_candidates(ck, ck.cur_mod, aname, e.name);
-          let mut apicks: Vec[FnSym] = Vec.default();
-          let mut arets: Vec[Ty] = Vec.default();
-          let mut ai: usize = 0;
-          while ai < assoc.len() {
-            let af = assoc.get(ai).get().f;
-            // associated: the first param is NOT the bare self
-            let selfless = af.params.len() == 0 || af.params.get(0).get().ty != Option.None;
-            if !selfless {
-              ai = ai + 1;
-              continue;
-            }
-            if e.args.len() != af.params.len() {
-              ai = ai + 1;
-              continue;
-            }
-            // the owner's variables BIND FROM THE ARGUMENTS (the
-            // §21 law's receiver-less side: a seated static fn's
-            // grafted T unifies with the argument that mentions
-            // it — Vec.with_capacity(4, 0) binds T := i32; the
-            // exact-`same` matcher alone refused every owner-var
-            // param render-identically, found at F3)
-            let mut onames9: Vec[string] = Vec.default();
-            let mut gi9: usize = 0;
-            while gi9 < ts.decl.gparams.len() {
-              onames9.push(ts.decl.gparams.get(gi9).get().name);
-              gi9 = gi9 + 1;
-            }
-            // the binding table carries ONLY the bound entries —
-            // an unbound owner var stays itself (a positional Err
-            // placeholder would substitute Ty.Err over the open
-            // var and refuse render-identically)
-            let mut bnames9: Vec[string] = Vec.default();
-            let mut btys9: Vec[Ty] = Vec.default();
-            let mut afits = true;
-            let mut pi2: usize = 0;
-            while pi2 < af.params.len() {
-              let mut apt = Ty.Err;
-              match af.params.get(pi2).get().ty {
-                Option.Some(t) => {
-                  apt = t;
-                },
-                Option.None => {},
-              }
-              let aat = wc.expr_ty_w(mut ck, e.args.get(pi2).get(), Option.Some(apt));
-              // prior bindings substitute into the declared seat
-              let sub_apt = ty_gsub(ty_gparamize(apt, onames9), bnames9, btys9.items());
-              let mut ok9 = !ty_is_err(aat);
-              if ok9 {
-                match sub_apt {
-                  Ty.Var(vn) => {
-                    let mut vi9: usize = 0;
-                    let mut hit9 = false;
-                    while vi9 < onames9.len() {
-                      if onames9.get(vi9).get() == vn {
-                        hit9 = true;
-                        let mut bound9 = false;
-                        let mut bi9: usize = 0;
-                        while bi9 < bnames9.len() {
-                          if bnames9.get(bi9).get() == vn {
-                            bound9 = true;
-                            if !same(btys9.get(bi9).get(), aat) {
-                              ok9 = false;
-                            }
-                          }
-                          bi9 = bi9 + 1;
-                        }
-                        if !bound9 {
-                          bnames9.push(vn);
-                          btys9.push(aat);
-                        }
-                      }
-                      vi9 = vi9 + 1;
-                    }
-                    if !hit9 {
-                      if !same(sub_apt, aat) {
-                        ok9 = false;
-                      }
-                    }
-                  },
-                  _ => {
-                    if !same(sub_apt, aat) {
-                      ok9 = false;
-                    }
-                  },
-                }
-              }
-              if !ok9 {
-                afits = false;
-              }
-              pi2 = pi2 + 1;
-            }
-            if afits {
-              apicks.push(assoc.get(ai).get());
-              match af.ret {
-                Option.Some(r) => {
-                  // the raw ret when nothing bound — the legacy
-                  // consumers (the §25 want lane below) read the
-                  // pre-identity App form ('open positions are the
-                  // declared tvar'); the substitution applies only
-                  // where the arguments actually seated the vars
-                  if bnames9.len() > 0 {
-                    arets.push(ty_gsub(ty_gparamize(r, onames9), bnames9, btys9.items()));
-                  } else {
-                    arets.push(r);
-                  }
-                },
-                Option.None => {
-                  arets.push(Ty.Unit);
-                },
-              }
-            }
-            ai = ai + 1;
-          }
-          if apicks.len() == 1 {
-            let apicked = apicks.get(0).get().f;
-            let ahome = apicks.get(0).get().home;
-            // the PLAIN-owner SelfT ret (registered 2026-11-12,
-            // the ByteBuf.default() row): an impl method's
-            // `-> Self` substitutes the impl's target — the
-            // generic owners' lanes below substitute their own
-            // (the want lane, the instantiate lane), but a plain
-            // impl's ret came back RAW and the consumer read the
-            // unresolved 'Self' (same-module bodies worked — the
-            // Self walk resolves at home; only the cross-module
-            // plain impl broke)
-            if ts.decl.gparams.len() == 0 {
-              let mut selfnames: Vec[string] = Vec.default();
-              selfnames.push("Self");
-              let selftys = make([]Ty, 1, Ty.App(aname, [], ""));
-              arets.set(0, ty_gsub(arets.get(0).get(), selfnames, selftys));
-            }
-            // §25 (W.0.3.0a): a self-less GENERIC associated call
-            // takes its instance from the consumer's want (the
-            // variant-ctor law's own): let v: Vec[i32] = Vec.default().
-            // The generic-ness rides the OWNER's decl (an impl
-            // method's own gparams stay empty — the impl's [T]
-            // instantiates the struct's slot). THE TEMPLATE GUARD
-            // (boot's generic_ctx twin): inside a generic body the
-            // want-driven registration would seat a VAR-KEYED
-            // instance (default$T over a bare var) that the
-            // lowerer then refuses ("this element kind rides a
-            // later wave") — templates pass the GENERIC fn through
-            // and never register; the clone's re-check seats the
-            // concrete instance its own want carries
-            if ts.decl.gparams.len() > 0 {
-              match want {
-                Option.Some(w) => {
-                  match w {
-                    Ty.App(wname, wargs, _) => {
-                      if wname == aname && len(wargs) == ts.decl.gparams.len() {
-                        if ck.cur_gps.len() > 0 {
-                          // the template ctx: NO registration (a
-                          // var-keyed instance never lowers); the
-                          // ret takes the want's shape — Self
-                          // substituted AND the owner's own
-                          // variables bound positionally from the
-                          // want's args (the non-template branch's
-                          // instantiate_method_g binding; a grafted
-                          // ret Vec[T] once stayed raw and the
-                          // annotation compared against an open
-                          // var — the canary's second layer)
-                          // THE IDENTITY LAW (rung (3)): the owner's
-                          // vars bind from the want's args BEFORE
-                          // the Self graft — the graft embeds the
-                          // want's CALLER-side vars, and a later
-                          // name-keyed bind over the owner's
-                          // same-named gparams re-bound them (the
-                          // double-wrap: Vec.default() at want
-                          // Vec[weak[T]] read Vec[weak[weak[T]]]).
-                          // Binding first, the grafted vars stay
-                          // the caller's own — never the callee's keys
-                          let mut snames: Vec[string] = Vec.default();
-                          snames.push("Self");
-                          let mut stys = make([]Ty, 1, w);
-                          let mut onames: Vec[string] = Vec.default();
-                          let mut gi7: usize = 0;
-                          while gi7 < ts.decl.gparams.len() {
-                            onames.push(ts.decl.gparams.get(gi7).get().name);
-                            gi7 = gi7 + 1;
-                          }
-                          let subr0 = ty_gsub(ty_gparamize(arets.get(0).get(), onames), onames, wargs);
-                          let subr = ty_gsub(subr0, snames, stys);
-                          arets.set(0, subr);
-                        } else {
-                          // the owner's own variables, receiver-args
-                          // shape — the SelfT ret binds the instance
-                          // inside the clone (instantiate_with's own
-                          // law); the registry key keeps the shape
-                          // the lowerer matches
-                          let mut inames2: Vec[string] = Vec.default();
-                          let mut gi6: usize = 0;
-                          while gi6 < ts.decl.gparams.len() {
-                            inames2.push(ts.decl.gparams.get(gi6).get().name);
-                            gi6 = gi6 + 1;
-                          }
-                          let _acl = wc.instantiate_method_g_w(mut ck, apicked, ahome, inames2, wargs);
-                          // stamp the instance for the lowerer (a bare
-                          // type-name receiver types as nothing there;
-                          // texprs is unused on method calls)
-                          e.texprs = Vec.default();
-                          e.texprs.push(w);
-                          // C-2a: the stamp's own row — addressed by
-                          // the node's source seat (tail_offs's law:
-                          // the tree has no node identity), the one
-                          // body-level mutation the walk applies
-                          ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 1, ty: w, aux: 0, text: "" });
-                          return w;
-                        }
-                      }
-                    },
-                    _ => {},
-                  }
-                },
-                Option.None => {},
-              }
-            }
-            return arets.get(0).get();
-          }
-          if apicks.len() > 1 {
-            bail(mut ck, "ambiguous associated fn '" + e.name + "' for '" + aname + "'");
-            return Ty.Err;
-          }
-          bail(mut ck, "no associated fn '" + e.name + "' for '" + aname + "' matches the argument types");
-          return Ty.Err;
-        }
+    match lookup_type(ck, ck.cur_mod, recv.segs.get(0).get()) {
+      Option.Some(ts0) => {
+        owner_ts = Option.Some(ts0);
       },
       Option.None => {},
     }
+  } else if recv.kind == NodeKind.Field {
+    // the chain walk collects innermost-first; the qualified path
+    // is its reverse
+    let mut rev: Vec[string] = Vec.default();
+    let mut cur2 = recv;
+    while cur2.kind == NodeKind.Field {
+      rev.push(cur2.name);
+      cur2 = cur2.lhs.get();
+    }
+    if cur2.kind == NodeKind.Path {
+      let mut pj: usize = 0;
+      while pj < cur2.segs.len() {
+        rev.push(cur2.segs.get(pj).get());
+        pj = pj + 1;
+      }
+    }
+    let mut segs: Vec[string] = Vec.default();
+    let mut ri: usize = rev.len();
+    while ri > 0 {
+      ri = ri - 1;
+      segs.push(rev.get(ri).get());
+    }
+    if segs.len() >= 2 {
+      match resolve_path(ck, ck.cur_mod, segs) {
+        Option.Some(s9) => {
+          match s9.item {
+            Option.Some(it9) => {
+              if it9.kind == NodeKind.StructDecl || it9.kind == NodeKind.EnumDecl {
+                owner_ts = Option.Some(TypeSym { decl: it9, home: s9.home.get() });
+              }
+            },
+            Option.None => {},
+          }
+        },
+        Option.None => {},
+      }
+    }
+  }
+  match owner_ts {
+    Option.Some(ts) => {
+      if ts.decl.kind == NodeKind.StructDecl || ts.decl.kind == NodeKind.EnumDecl {
+        let aname = ts.decl.name;
+        let assoc = method_candidates(ck, ck.cur_mod, aname, e.name);
+        let mut apicks: Vec[FnSym] = Vec.default();
+        let mut arets: Vec[Ty] = Vec.default();
+        let mut ai: usize = 0;
+        while ai < assoc.len() {
+          let af = assoc.get(ai).get().f;
+          // associated: the first param is NOT the bare self
+          let selfless = af.params.len() == 0 || af.params.get(0).get().ty != Option.None;
+          if !selfless {
+            ai = ai + 1;
+            continue;
+          }
+          if e.args.len() != af.params.len() {
+            ai = ai + 1;
+            continue;
+          }
+          // the owner's variables BIND FROM THE ARGUMENTS (the
+          // §21 law's receiver-less side: a seated static fn's
+          // grafted T unifies with the argument that mentions
+          // it — Vec.with_capacity(4, 0) binds T := i32; the
+          // exact-`same` matcher alone refused every owner-var
+          // param render-identically, found at F3)
+          let mut onames9: Vec[string] = Vec.default();
+          let mut gi9: usize = 0;
+          while gi9 < ts.decl.gparams.len() {
+            onames9.push(ts.decl.gparams.get(gi9).get().name);
+            gi9 = gi9 + 1;
+          }
+          // the binding table carries ONLY the bound entries —
+          // an unbound owner var stays itself (a positional Err
+          // placeholder would substitute Ty.Err over the open
+          // var and refuse render-identically)
+          let mut bnames9: Vec[string] = Vec.default();
+          let mut btys9: Vec[Ty] = Vec.default();
+          let mut afits = true;
+          let mut pi2: usize = 0;
+          while pi2 < af.params.len() {
+            let mut apt = Ty.Err;
+            match af.params.get(pi2).get().ty {
+              Option.Some(t) => {
+                apt = t;
+              },
+              Option.None => {},
+            }
+            let aat = wc.expr_ty_w(mut ck, e.args.get(pi2).get(), Option.Some(apt));
+            // prior bindings substitute into the declared seat
+            let sub_apt = ty_gsub(ty_gparamize(apt, onames9), bnames9, btys9.items());
+            let mut ok9 = !ty_is_err(aat);
+            if ok9 {
+              match sub_apt {
+                Ty.Var(vn) => {
+                  let mut vi9: usize = 0;
+                  let mut hit9 = false;
+                  while vi9 < onames9.len() {
+                    if onames9.get(vi9).get() == vn {
+                      hit9 = true;
+                      let mut bound9 = false;
+                      let mut bi9: usize = 0;
+                      while bi9 < bnames9.len() {
+                        if bnames9.get(bi9).get() == vn {
+                          bound9 = true;
+                          if !same(btys9.get(bi9).get(), aat) {
+                            ok9 = false;
+                          }
+                        }
+                        bi9 = bi9 + 1;
+                      }
+                      if !bound9 {
+                        bnames9.push(vn);
+                        btys9.push(aat);
+                      }
+                    }
+                    vi9 = vi9 + 1;
+                  }
+                  if !hit9 {
+                    if !same(sub_apt, aat) {
+                      ok9 = false;
+                    }
+                  }
+                },
+                _ => {
+                  if !same(sub_apt, aat) {
+                    ok9 = false;
+                  }
+                },
+              }
+            }
+            if !ok9 {
+              afits = false;
+            }
+            pi2 = pi2 + 1;
+          }
+          if afits {
+            apicks.push(assoc.get(ai).get());
+            match af.ret {
+              Option.Some(r) => {
+                // the raw ret when nothing bound — the legacy
+                // consumers (the §25 want lane below) read the
+                // pre-identity App form ('open positions are the
+                // declared tvar'); the substitution applies only
+                // where the arguments actually seated the vars
+                if bnames9.len() > 0 {
+                  arets.push(ty_gsub(ty_gparamize(r, onames9), bnames9, btys9.items()));
+                } else {
+                  arets.push(r);
+                }
+              },
+              Option.None => {
+                arets.push(Ty.Unit);
+              },
+            }
+          }
+          ai = ai + 1;
+        }
+        if apicks.len() == 1 {
+          let apicked = apicks.get(0).get().f;
+          let ahome = apicks.get(0).get().home;
+          // the PLAIN-owner SelfT ret (registered 2026-11-12,
+          // the ByteBuf.default() row): an impl method's
+          // `-> Self` substitutes the impl's target — the
+          // generic owners' lanes below substitute their own
+          // (the want lane, the instantiate lane), but a plain
+          // impl's ret came back RAW and the consumer read the
+          // unresolved 'Self' (same-module bodies worked — the
+          // Self walk resolves at home; only the cross-module
+          // plain impl broke)
+          if ts.decl.gparams.len() == 0 {
+            let mut selfnames: Vec[string] = Vec.default();
+            selfnames.push("Self");
+            let selftys = make([]Ty, 1, Ty.App(aname, [], ""));
+            arets.set(0, ty_gsub(arets.get(0).get(), selfnames, selftys));
+          }
+          // §25 (W.0.3.0a): a self-less GENERIC associated call
+          // takes its instance from the consumer's want (the
+          // variant-ctor law's own): let v: Vec[i32] = Vec.default().
+          // The generic-ness rides the OWNER's decl (an impl
+          // method's own gparams stay empty — the impl's [T]
+          // instantiates the struct's slot). THE TEMPLATE GUARD
+          // (boot's generic_ctx twin): inside a generic body the
+          // want-driven registration would seat a VAR-KEYED
+          // instance (default$T over a bare var) that the
+          // lowerer then refuses ("this element kind rides a
+          // later wave") — templates pass the GENERIC fn through
+          // and never register; the clone's re-check seats the
+          // concrete instance its own want carries
+          if ts.decl.gparams.len() > 0 {
+            match want {
+              Option.Some(w) => {
+                match w {
+                  Ty.App(wname, wargs, _) => {
+                    if wname == aname && len(wargs) == ts.decl.gparams.len() {
+                      if ck.cur_gps.len() > 0 {
+                        // the template ctx: NO registration (a
+                        // var-keyed instance never lowers); the
+                        // ret takes the want's shape — Self
+                        // substituted AND the owner's own
+                        // variables bound positionally from the
+                        // want's args (the non-template branch's
+                        // instantiate_method_g binding; a grafted
+                        // ret Vec[T] once stayed raw and the
+                        // annotation compared against an open
+                        // var — the canary's second layer)
+                        // THE IDENTITY LAW (rung (3)): the owner's
+                        // vars bind from the want's args BEFORE
+                        // the Self graft — the graft embeds the
+                        // want's CALLER-side vars, and a later
+                        // name-keyed bind over the owner's
+                        // same-named gparams re-bound them (the
+                        // double-wrap: Vec.default() at want
+                        // Vec[weak[T]] read Vec[weak[weak[T]]]).
+                        // Binding first, the grafted vars stay
+                        // the caller's own — never the callee's keys
+                        let mut snames: Vec[string] = Vec.default();
+                        snames.push("Self");
+                        let mut stys = make([]Ty, 1, w);
+                        let mut onames: Vec[string] = Vec.default();
+                        let mut gi7: usize = 0;
+                        while gi7 < ts.decl.gparams.len() {
+                          onames.push(ts.decl.gparams.get(gi7).get().name);
+                          gi7 = gi7 + 1;
+                        }
+                        let subr0 = ty_gsub(ty_gparamize(arets.get(0).get(), onames), onames, wargs);
+                        let subr = ty_gsub(subr0, snames, stys);
+                        arets.set(0, subr);
+                      } else {
+                        // the owner's own variables, receiver-args
+                        // shape — the SelfT ret binds the instance
+                        // inside the clone (instantiate_with's own
+                        // law); the registry key keeps the shape
+                        // the lowerer matches
+                        let mut inames2: Vec[string] = Vec.default();
+                        let mut gi6: usize = 0;
+                        while gi6 < ts.decl.gparams.len() {
+                          inames2.push(ts.decl.gparams.get(gi6).get().name);
+                          gi6 = gi6 + 1;
+                        }
+                        let _acl = wc.instantiate_method_g_w(mut ck, apicked, ahome, inames2, wargs);
+                        // stamp the instance for the lowerer (a bare
+                        // type-name receiver types as nothing there;
+                        // texprs is unused on method calls)
+                        e.texprs = Vec.default();
+                        e.texprs.push(w);
+                        // C-2a: the stamp's own row — addressed by
+                        // the node's source seat (tail_offs's law:
+                        // the tree has no node identity), the one
+                        // body-level mutation the walk applies
+                        ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 1, ty: w, aux: 0, text: "" });
+                        return w;
+                      }
+                    }
+                  },
+                  _ => {},
+                }
+              },
+              Option.None => {},
+            }
+          }
+          return arets.get(0).get();
+        }
+        if apicks.len() > 1 {
+          bail(mut ck, "ambiguous associated fn '" + e.name + "' for '" + aname + "'");
+          return Ty.Err;
+        }
+        bail(mut ck, "no associated fn '" + e.name + "' for '" + aname + "' matches the argument types");
+        return Ty.Err;
+      }
+    },
+    Option.None => {},
   }
   let rt = wc.expr_ty_w(mut ck, recv, Option.None);
   // weak views: the prelude's methods over the element type

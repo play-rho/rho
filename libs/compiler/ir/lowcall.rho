@@ -508,6 +508,49 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
       Option.None => {},
     }
   }
+  // W.R19 A5 cut 2: a dotted receiver chain — mod.Type.m(args)
+  // parses as method(field(...path...), m): flatten the chain to a
+  // qualified path and resolve the owner type through the module
+  // bindings (the identity of the single-name lane above)
+  if recv.kind == NodeKind.Field {
+    // the chain walk collects innermost-first; the qualified path
+    // is its reverse
+    let mut rev: Vec[string] = Vec.default();
+    let mut cur2 = recv;
+    while cur2.kind == NodeKind.Field {
+      rev.push(cur2.name);
+      cur2 = cur2.lhs.get();
+    }
+    if cur2.kind == NodeKind.Path {
+      let mut pj: usize = 0;
+      while pj < cur2.segs.len() {
+        rev.push(cur2.segs.get(pj).get());
+        pj = pj + 1;
+      }
+    }
+    let mut segs: Vec[string] = Vec.default();
+    let mut ri: usize = rev.len();
+    while ri > 0 {
+      ri = ri - 1;
+      segs.push(rev.get(ri).get());
+    }
+    if segs.len() >= 2 {
+      match resolve_path(lw.ck, lw.ck.cur_mod, segs) {
+        Option.Some(s) => {
+          match s.item {
+            Option.Some(it) => {
+              if it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl {
+                owner = it.name;
+                assoc = true;
+              }
+            },
+            Option.None => {},
+          }
+        },
+        Option.None => {},
+      }
+    }
+  }
   let mut recv_reg: Option[u32] = Option.None;
   if !assoc {
     let rt = expr_ty(mut lw.ck, recv, Option.None);

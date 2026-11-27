@@ -8,6 +8,7 @@
 // exit: 0
 // out: 7
 // out: 3
+// out: 1
 use qtype;
 use std.collections as cc;
 fn read(h: qtype.Holder[i32]) -> i32 {
@@ -18,5 +19,11 @@ fn main() -> i32 {
   let v: cc.Vec[i32] = cc.vec_of([1, 2, 3]);
   printf("{}\n", read(h) as i64);
   printf("{}\n", v.len() as i64);
+  // the associated-call form: mod.Type.ctor(args) — the dotted
+  // chain parses as method(field(path, mod), ctor) and the owner
+  // type resolves through the module binding (cut 2)
+  let mut v2: cc.Vec[i32] = cc.Vec.default();
+  v2.push(1);
+  printf("{}\n", v2.len() as i64);
   return 0;
 }

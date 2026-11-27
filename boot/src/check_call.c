@@ -673,6 +673,66 @@ static Ty *dyn_pin_proj(Ck *c, Ty *t, Subst *pins) {
     default:
         return t;
     }
+// W.R19 A5 cut 2: the associated-call body — the method lane's
+// (T.m(args)) and the qualified-callee lane's (mod.Type.m(args))
+// shared tail: candidates with that owner, no self, overload
+// pick, substitution
+static Ty *ck_assoc_call(Ck *c, Node *e, Node *decl, Sym member,
+                         Node **args, bool *arg_mut, usize na, Ty *want) {
+    Sem *s = sem_of(e);
+    const char *tn = decl->kind == ND_ENUM ? sym_str(decl->u.enum_.name)
+                                           : sym_str(decl->u.struct_.name);
+    usize n = 0;
+    Overload *cands = ck_method_candidates(c, c->cur_mod,
+                                           decl->kind == ND_ENUM
+                                               ? decl->u.enum_.name
+                                               : decl->u.struct_.name,
+                                           member, &n);
+    if (!cands) {
+        diag_err(e->span, "no '%s' associated with '%s'",
+                 sym_str(member), tn);
+        return sem_set(e, ty_err())->ty;
+    }
+    // associated fns: first param is NOT self — filter
+    Overload *assoc = NULL;
+    for (usize i = 0; i < n; i++) {
+        Node *cf = cands[i].fn;
+        bool self0 = ALEN(cf->u.fn.params) > 0
+                     && sym_eq(cf->u.fn.params[0].name, intern("self"));
+        if (!self0) APUSH(assoc, cands[i]);
+    }
+    if (!assoc) {
+        diag_err(e->span, "no associated fn '%s' (methods need a "
+                 "receiver value)", sym_str(member));
+        return sem_set(e, ty_err())->ty;
+    }
+    Overload *hit = pick_overload(c, e, assoc, args, arg_mut, na, want);
+    if (!hit) return sem_set(e, ty_err())->ty;
+    s->fn = hit->fn;
+    s->home = hit->home;
+    return sem_set(e, ck_subst_ret(c, hit->fn,
+                     hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit(),
+                     e, want))->ty;
+}
+
+// the qualified-callee lane (W.R19 A5 cut 2): mod.Type.m(args) —
+// the callee path's prefix resolves to a TYPE through a module
+// binding, the tail names an associated fn. NULL when the shape
+// does not apply (the caller keeps its own refusals)
+static Ty *ck_qualified_assoc_call(Ck *c, Node *e, Sym *segs,
+                                   Node **args, bool *arg_mut, usize na,
+                                   Ty *want) {
+    usize ns = ALEN(segs);
+    if (ns < 3) return NULL;
+    Sym *pref = NULL;
+    for (usize i = 0; i + 1 < ns; i++)
+        APUSH(pref, segs[i]);
+    Sem *tp = ck_resolve_path(c, c->cur_mod, pref);
+    if (!tp || !tp->item || (tp->item->kind != ND_ENUM
+                             && tp->item->kind != ND_STRUCT))
+        return NULL;
+    Sym member = segs[ns - 1];
+    return ck_assoc_call(c, e, tp->item, member, args, arg_mut, na, want);
 }
 
 Ty *ck_call(Ck *c, Node *e, Ty *want) {
@@ -993,6 +1053,16 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                 return sem_set(e, ct->u.fn.ret)->ty;
             }
             if (!r) {
+                // W.R19 A5 cut 2: mod.Type.m(args) — the callee
+                // path's prefix resolves to a TYPE through a module
+                // binding; the tail names an associated fn
+                Ty *qt = ck_qualified_assoc_call(c, e,
+                                                 callee->u.path.segs,
+                                                 e->u.call.args,
+                                                 e->u.call.arg_mut,
+                                                 ALEN(e->u.call.args),
+                                                 want);
+                if (qt) return qt;
                 Sym nm = callee->u.path.segs[ALEN(callee->u.path.segs) - 1];
                 const char *owner = ALEN(callee->u.path.segs) == 1
                                     ? prelude_variant_owner(c, nm) : NULL;
@@ -1125,6 +1195,46 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
 
     // ND_METHOD: x.m(args) / T.m(args)
     Node *recv = e->u.method.recv;
+    // W.R19 A5 cut 2: a dotted receiver CHAIN — mod.Type.m(args)
+    // parses as method(field(path, Type), m): every segment an
+    // identifier, so the chain flattens to a qualified path whose
+    // head is a module binding and whose tail (the method name)
+    // names an associated fn. The head must resolve as a module
+    // binding; anything else keeps the ordinary receiver walk
+    {
+        Sym segs_rev[16];
+        usize nfl = 0;
+        Node *cur = recv;
+        bool chain = true;
+        while (cur && cur->kind == ND_FIELD) {
+            if (nfl >= 16) { chain = false; break; }
+            segs_rev[nfl++] = cur->u.field.name;
+            cur = cur->u.field.recv;
+        }
+        if (chain && cur && cur->kind == ND_PATH) {
+            for (usize i = 0; i < ALEN(cur->u.path.segs); i++) {
+                if (nfl >= 16) { chain = false; break; }
+                segs_rev[nfl++] = cur->u.path.segs[i];
+            }
+        }
+        if (chain && cur && cur->kind == ND_PATH && nfl >= 2 && nfl < 16) {
+            // resolve the PREFIX (all but the method name) as a
+            // qualified path: a module-binding chain ending in a type
+            Sym *pref = NULL;
+            // the whole chain is the qualified prefix (the member
+            // rides the method node's own name)
+            for (usize i = nfl; i-- > 0; )
+                APUSH(pref, segs_rev[i]);
+            Sem *tp = ck_resolve_path(c, c->cur_mod, pref);
+            if (tp && tp->item && (tp->item->kind == ND_ENUM
+                                   || tp->item->kind == ND_STRUCT)) {
+                return ck_assoc_call(c, e, tp->item, e->u.method.name,
+                                     e->u.method.args,
+                                     e->u.method.arg_mut,
+                                     ALEN(e->u.method.args), want);
+            }
+        }
+    }
     if (recv->kind == ND_PATH) {
         // variant ctor `Shape.Circle(r)` or associated `T.m(args)`
         Sem *vs = try_variant_method(c, e);
@@ -1235,49 +1345,14 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             }
         }
         if (r && r->item && (r->item->kind == ND_ENUM || r->item->kind == ND_STRUCT)) {
-            // associated call: T.m — candidates with that owner, no self
-            TypeSym *ts = ck_lookup_type(c, c->cur_mod,
-                                         r->item->kind == ND_ENUM
-                                             ? r->item->u.enum_.name
-                                             : r->item->u.struct_.name);
-            (void)ts;
-            usize n = 0;
-            Overload *cands = ck_method_candidates(
-                c, c->cur_mod,
-                r->item->kind == ND_ENUM ? r->item->u.enum_.name
-                                         : r->item->u.struct_.name,
-                e->u.method.name, &n);
-            if (!cands) {
-                diag_err(e->span, "no '%s' associated with '%s'",
-                         sym_str(e->u.method.name),
-                         sym_str(r->item->kind == ND_ENUM ? r->item->u.enum_.name
-                                                          : r->item->u.struct_.name));
-                return sem_set(e, ty_err())->ty;
-            }
-            // associated fns: first param is NOT self — filter
-            Overload *assoc = NULL;
-            for (usize i = 0; i < n; i++) {
-                Node *cf = cands[i].fn;
-                bool self0 = ALEN(cf->u.fn.params) > 0
-                             && sym_eq(cf->u.fn.params[0].name, intern("self"));
-                if (!self0) APUSH(assoc, cands[i]);
-            }
-            if (!assoc) {
-                diag_err(e->span, "no associated fn '%s' (methods need a "
-                         "receiver value)", sym_str(e->u.method.name));
-                return sem_set(e, ty_err())->ty;
-            }
-            Overload *hit = pick_overload(c, e, assoc, e->u.method.args,
-                                          e->u.method.arg_mut,
-                                          ALEN(e->u.method.args), want);
-            if (!hit) return sem_set(e, ty_err())->ty;
-            s->fn = hit->fn;
-            s->home = hit->home;
-            return sem_set(e, ck_subst_ret(c, hit->fn,
-                             hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit(),
-                             e, want))->ty;
+            // associated call: T.m — the body lives in
+            // ck_assoc_call (the qualified-callee lane shares it)
+            return ck_assoc_call(c, e, r->item, e->u.method.name,
+                                 e->u.method.args, e->u.method.arg_mut,
+                                 ALEN(e->u.method.args), want);
         }
     }
+
     Ty *rt = ck_expr(c, recv, NULL);
     if (ty_is_err(rt) || rt->kind != TY_APP) {
         if (rt->kind == TY_DYN) {
