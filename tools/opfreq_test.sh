@@ -18,6 +18,9 @@
 #   row 9  the pair census on the trapping run parses whole
 #   row 10 the TRACE faithfulness law: the fused arms log their
 #          partners verbatim ([lget] count == the profile's row)
+#   row 11 the fuel-parity law MEASURED: RHO_NO_FUSE=1 (the
+#          negative control) and the fused engine answer the same
+#          steps count (RHO_STEPS read-out)
 # Exit 0 = all rows green.
 set -u
 cd "$(dirname "$0")/.."
@@ -151,5 +154,14 @@ prof_gets=$(grep "^op $lgidx " "$T/err2" | awk '{print $3}')
 [ "$trace_gets" = "$prof_gets" ] \
     || die "the trace's [lget] count $trace_gets != the profile's LOCAL_GET $prof_gets (the fusion made the trace lie)"
 
-say "opfreq: 10/10 passed (LOCAL_GET $cnt of total $total)"
+# row 11: the fuel-parity law MEASURED — RHO_NO_FUSE=1 (the
+# fusion's negative control) and the fused engine answer the SAME
+# steps count on the same fixture: two ops per fused pair burn two
+# steps, so the fuel budget's semantics are fusion-invariant
+A=$(cap 30 env RHO_NO_FUSE=1 RHO_STEPS=1 ./build/rho run "$T/loop.rho" 2>&1 >/dev/null | grep '^steps ' | awk '{print $2}')
+B=$(cap 30 env RHO_STEPS=1 ./build/rho run "$T/loop.rho" 2>&1 >/dev/null | grep '^steps ' | awk '{print $2}')
+[ -n "$A" ] && [ -n "$B" ] || die "the steps rows are missing (A='$A' B='$B')"
+[ "$A" = "$B" ] || die "fuel parity broke: unfused $A != fused $B"
+
+say "opfreq: 11/11 passed (LOCAL_GET $cnt of total $total, steps $A fused == unfused)"
 exit 0

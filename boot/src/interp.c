@@ -384,6 +384,14 @@ static u64 op_prof[(int)OP_DATA_INIT_ALL + 1];
 static long op_pairs_on = -1;
 static u64 op_pairs[(int)OP_DATA_INIT_ALL + 1][(int)OP_DATA_INIT_ALL + 1];
 
+// the fusion's negative control: RHO_NO_FUSE=1 walks the unfused
+// arms only — the steps read-out becomes the fuel-parity law's own
+// A/B instrument (fused steps == unfused steps on the same program,
+// the opfreq battery's row; the knob is a test seat, never a
+// performance surface — the fused engine IS the engine)
+static long fuse_off = -1;
+static long steps_out = -1;
+
 // PERF I5's fused pairs (the census's top adjacent pairs, both
 // workloads agreeing): the producer's arm peeks code[pc] (the
 // END-terminated flat list makes the peek always in-bounds for
@@ -426,7 +434,7 @@ static u64 op_pairs[(int)OP_DATA_INIT_ALL + 1][(int)OP_DATA_INIT_ALL + 1];
     b = pop(x); a = pop(x); \
     u64 cond_ = (COND_EXPR) ? 1 : 0; \
     WInstr *nx = &f->code[f->pc]; \
-    if (nx->op == OP_IF) { \
+    if (!fuse_off && nx->op == OP_IF) { \
         FUSED_STEP(OP_IF); \
         FUSED_HEAD_LINE_T(OP_IF, nx, x->vs.top + 1); \
         u32 arity_ = nx->bt_void ? 0 : 1; \
@@ -819,7 +827,7 @@ next_instr: ;
         }
         push(x, v);
         WInstr *nx = &f->code[f->pc];
-        if (nx->op == OP_LOCAL_GET) {
+        if (!fuse_off && nx->op == OP_LOCAL_GET) {
             u64 v2 = f->locals[nx->imm];
             FUSED_STEP(OP_LOCAL_GET);
             FUSED_HEAD_LINE(OP_LOCAL_GET, nx);
@@ -829,7 +837,7 @@ next_instr: ;
             push(x, v2);
             goto next_instr;
         }
-        if (nx->op == OP_I32_CONST) {
+        if (!fuse_off && nx->op == OP_I32_CONST) {
             u64 c = nx->imm;
             FUSED_STEP(OP_I32_CONST);
             FUSED_HEAD_LINE(OP_I32_CONST, nx);
@@ -845,7 +853,7 @@ next_instr: ;
             fprintf(stderr, "[lset] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n", f->func,
                     (u64)in->imm, v);
         WInstr *nx = &f->code[f->pc];
-        if (nx->op == OP_LOCAL_GET) {
+        if (!fuse_off && nx->op == OP_LOCAL_GET) {
             u64 v2 = f->locals[nx->imm];
             FUSED_STEP(OP_LOCAL_GET);
             FUSED_HEAD_LINE(OP_LOCAL_GET, nx);
@@ -873,7 +881,7 @@ next_instr: ;
         // trace's top field reads exactly the unfused moment
         push(x, in->imm);
         WInstr *nx = &f->code[f->pc];
-        if (nx->op == OP_I32_ADD || nx->op == OP_I32_SUB) {
+        if (!fuse_off && (nx->op == OP_I32_ADD || nx->op == OP_I32_SUB)) {
             FUSED_STEP(nx->op);
             FUSED_HEAD_LINE(nx->op, nx);
             u64 operand = pop(x);
@@ -977,7 +985,7 @@ next_instr: ;
             // the loaded bits stay, the next local rides the same
             // dispatch — the fuse fires only after a whole load
             WInstr *nx = &f->code[f->pc];
-            if (nx->op == OP_LOCAL_GET) {
+            if (!fuse_off && nx->op == OP_LOCAL_GET) {
                 u64 v2 = f->locals[nx->imm];
                 FUSED_STEP(OP_LOCAL_GET);
                 FUSED_HEAD_LINE(OP_LOCAL_GET, nx);
@@ -1208,7 +1216,7 @@ next_instr: ;
         b = pop(x); a = pop(x);
         u32 r = (u32)(a + b);
         WInstr *nx = &f->code[f->pc];
-        if (nx->op == OP_LOCAL_SET) {
+        if (!fuse_off && nx->op == OP_LOCAL_SET) {
             // the add->set arm (the census's fifth pair: nbody
             // 3.4%, json 1.6%): the sum never rides the stack --
             // one dispatch for the pair, the trace's top field
@@ -1565,6 +1573,7 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
     // the instrument's read-once + per-run reset (the dump at the
     // run's tail, beside the rc-probe's own env-gated stderr row)
     if (op_prof_on < 0) op_prof_on = getenv("RHO_OP_PROFILE") ? 1 : 0;
+    if (fuse_off < 0) fuse_off = getenv("RHO_NO_FUSE") ? 1 : 0;
     if (op_prof_on) memset(op_prof, 0, sizeof op_prof);
     if (op_pairs_on < 0) op_pairs_on = getenv("RHO_OP_PAIRS") ? 1 : 0;
     if (op_pairs_on) memset(op_pairs, 0, sizeof op_pairs);
@@ -1646,6 +1655,9 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
         fprintf(stderr, "\n");
     }
     out->steps = fuel ? fuel - x->fuel : 0;
+    if (steps_out < 0) steps_out = getenv("RHO_STEPS") ? 1 : 0;
+    if (steps_out)
+        fprintf(stderr, "steps %llu\n", (unsigned long long)out->steps);
     out->overflow = false;
     // W.weak cut 1 (spec §12's // probe: law): the heap-bump state
     // word, read before the instance's memory dies — the runner's
