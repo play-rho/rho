@@ -873,6 +873,27 @@ and `intrinsics.native` (D6).
       the requirements shape + slot -2, the last-page raw law);
       the smoke's mac leg grows the codesign --verify row.]
 
+      [REGISTERED OBSERVATION 2026-11-27 session 198 — THE MAC
+      ARTIFACT'S ONE-OFF SIZE DRIFT: of seven fresh boot-built
+      native75 mac-arm64 artifacts in one review window, six
+      answered byte-identical (81920, shasum 52ab1e31…) and ONE
+      (the first build of its command batch, built while the
+      prior vintage's artifact still sat beside the source)
+      emitted 16384 bytes less (65536) — a VALID artifact: the
+      pair-cell oracle answers whole, codesign --verify passes,
+      and nm shows the identical fn order with main 1224 bytes
+      smaller and the post-main bands 15160 smaller (whole-page
+      arithmetic). Five reproduction attempts (old artifact
+      present + inode exec-warmed, absent, repeated builds) all
+      answer the stable bytes, so the drift is unlocated and
+      unconfirmed-since; the shape (multiple regions smaller,
+      order stable) reads as an isel/regalloc path divergence,
+      not padding. The guard: gate leg 2s pins the dispatch
+      bound's encoding on a fresh build and the batteries pin
+      their bytes, so a recurrence reds a named leg. Owns a cut
+      if it ever reproduces; until then this paragraph is the
+      record.]
+
 ## The post-0.3.0 native line — the debuggability register (2026-10-28, session 95, user directive: everything here lands before/with 0.4.0; windows rides 0.5.0)
 
 THE REGISTER LANDED WHOLE (2026-11-05, session 125) — the
