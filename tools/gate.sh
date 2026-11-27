@@ -87,7 +87,7 @@ tier_ge() { [ "$TIER" -ge "$1" ]; }
 # tiers (the sandbox legs' exec oracles, the docker twins) gate
 # those halves inside their bodies with tier_ge — targets.md §3/§4
 # own which half sits where
-LEG_IDS="1 2 2b 2c 2r 2i 2j 2k 2l 2m 2n 2o 2p 2q 2d 2f 2g 2e 2kl 2jc 2mx 2h 3 4 5 6 6b 6c 7 8 9 9c 9b 10 11 12 13 14 pc eo tb 15 15b 16 17 ns fb b0"
+LEG_IDS="1 2 2b 2c 2r 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s 2d 2f 2g 2e 2kl 2jc 2mx 2h 3 4 5 6 6b 6c 7 8 9 9c 9b 10 11 12 13 14 pc eo tb 15 15b 16 17 ns fb b0"
 
 # a typo'd RHO_GATE_ONLY would silently select nothing and answer
 # GREEN — every selection is validated against the registry first
@@ -108,7 +108,7 @@ leg_tier() {
     # tier 0 — the everyday set (TODO.md W.R20d's enumeration plus
     # the sub-second static guards 7/9/9c/14 and the sandbox legs'
     # build/validate halves, targets.md §3's native rows)
-    1|2|2b|2e|4|2jc|2kl|2h|b0|7|9|9c|14|pc|eo|tb|fb|2i|2j|2k|2l|2m|2n|2o|2p|2q) echo 0 ;;
+    1|2|2b|2e|4|2jc|2kl|2h|b0|7|9|9c|14|pc|eo|tb|fb|2i|2j|2k|2l|2m|2n|2o|2p|2q|2s) echo 0 ;;
     # tier 1 — pre-commit
     2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17) echo 1 ;;
     # tier 2 — release
@@ -133,6 +133,7 @@ leg_desc() {
     2o) echo "A-class RC elision E2E: the Ref window class (native112)" ;;
     2p) echo "native env seat E2E: environ answers the real process (native113)" ;;
     2q) echo "args seat E2E: argv answers the real process (native114)" ;;
+    2s) echo "Drop dispatch seat: the walker dispatch bound's encoding on the mac road (native74)" ;;
     2d) echo "self re-hosts the floor suites under its own runner" ;;
     2f) echo "self determinism canary (byte-identical rebuild)" ;;
     2g) echo "self symbol policy + emit-wat" ;;
@@ -195,7 +196,7 @@ run_body() {
     case "$1" in
     1) leg_1 ;; 2) leg_2 ;; 2b) leg_2b ;; 2c) leg_2c ;; 2r) leg_2r ;;
     2i) leg_2i ;; 2j) leg_2j ;; 2k) leg_2k ;; 2l) leg_2l ;; 2m) leg_2m ;;
-    2n) leg_2n ;; 2o) leg_2o ;; 2p) leg_2p ;; 2q) leg_2q ;;
+    2n) leg_2n ;; 2o) leg_2o ;; 2p) leg_2p ;; 2q) leg_2q ;; 2s) leg_2s ;;
     2d) leg_2d ;; 2f) leg_2f ;; 2g) leg_2g ;; 2e) leg_2e ;;
     2kl) leg_2kl ;; 2jc) leg_2jc ;; 2mx) leg_2mx ;; 2h) leg_2h ;;
     3) leg_3 ;; 4) leg_4 ;; 5) leg_5 ;; 6) leg_6 ;;
@@ -825,6 +826,48 @@ leg_2q() {
         echo "  (docker unavailable — the ELF argv rows SKIP, the smoke's own law)"
     else
         echo "  (the docker twins SKIP (tier 2))"
+    fi
+    rm -rf "$FST"
+}
+
+# ---- 2s: the Drop dispatch seat (session 198) --------------------------------------------
+# native74 is the managed slice-element walker E2E — the fixture whose
+# k.release dispatch bound rode THE SHIFT-FLAG LAW's flight find: the
+# bound's `cmp x10, #4096` encoded `#0, lsl #12` for a week (32d28d9b
+# → the heal) and every mac-arm64 Drop sat dead while every existing
+# gate leg stayed green — the class had NO leg. This one watches the
+# encoding itself: the healed bound word (subs xzr, x10, #1, lsl #12
+# = 0xF140055F) must appear, the dead form (imm12 = 0 under the flag,
+# 0xF140015F — unreachable from the healed encoder, which only sets
+# bit 22 with a nonzero quotient) must not. A register-seat refactor
+# of the bound re-pins the word consciously, like every byte pin.
+leg_2s() {
+    sandbox_init dropseat tests/ir/native74.rho
+    sandbox_build native-mac-arm64
+    python3 -c "
+import struct
+d = open('$FST/tests/ir/native74.mac-arm64', 'rb').read()
+fixed = d.count(struct.pack('<I', 0xF140055F))
+dead = d.count(struct.pack('<I', 0xF140015F))
+assert fixed >= 1, 'healed dispatch bound missing: %d' % fixed
+assert dead == 0, 'dead compare-vs-zero-bound present: %d' % dead
+print('  dispatch bound words: healed %d, dead 0' % fixed)
+" || { rm -rf "$FST"; fail "dropseat encoding scan"; }
+    if tier_ge 1; then
+        # the walker oracle: the drops in the wasm lane's own order
+        # (the smoke's leg-4 pins, exec'd here on the host)
+        chmod +x "$FST/tests/ir/native74.mac-arm64"
+        got=$( cap 30 "$FST/tests/ir/native74.mac-arm64" 2>/dev/null )
+        [ "$got" = "d3
+d2
+d1
+d7
+ok74
+d10
+d11" ] || { rm -rf "$FST"; fail "dropseat exec drift: '$(printf '%s' "$got" | tr '\n' ' ')'"; }
+        echo "  the walker oracle answers whole (drops in wasm's order, exit 42)"
+    else
+        echo "  (exec row SKIP (tier 1): the walker oracle execs)"
     fi
     rm -rf "$FST"
 }
@@ -1663,13 +1706,13 @@ run_leg 2r
 # waves of four (W.R20a + W.R20c)
 if [ -n "$ONLY" ]; then
     _grp_want=""
-    for _id in 2i 2j 2k 2l 2m 2n 2o 2p 2q; do
+    for _id in 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s; do
         leg_selected "$_id" && _grp_want="$_grp_want $_id"
     done
-    [ -z "$_grp_want" ] || { build_selfmod; run_group 2i 2j 2k 2l 2m 2n 2o 2p 2q; }
+    [ -z "$_grp_want" ] || { build_selfmod; run_group 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s; }
 else
     build_selfmod
-    run_group 2i 2j 2k 2l 2m 2n 2o 2p 2q
+    run_group 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s
 fi
 
 run_leg 2d
