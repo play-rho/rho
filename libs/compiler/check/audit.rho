@@ -18,6 +18,9 @@ use syms.lookup_type_closure;
 use syms.TypeSym;
 use ty.Ty;
 use ty.render;
+use std.text;
+use syms.resolve_qualified_type;
+use syms.stamped_ts;
 use modsys.Graph;
 use parse.Node;
 use parse.NodeKind;
@@ -358,24 +361,62 @@ pub fn ty_validate_pub(mut ck: Ck, t: Ty) {
       dyn_laws(mut ck, t);
       return;
     },
-    Ty.App(name, args, _) => {
-      match lookup_type(ck, ck.cur_mod, name) {
+    Ty.App(name, args, st) => {
+      // W.0.4.0h paystamp + W.R19 A5: the stamp answers first, the
+      // qualified form resolves through the scope's module
+      // bindings — the same law ty_validate_pin rides (the two
+      // arms are boot's one check_annotation)
+      let mut qname = name;
+      let mut qhit: Option[TypeSym] = Option.None;
+      match stamped_ts(ck, st, name) {
+        Option.Some(sts) => {
+          qhit = Option.Some(sts);
+        },
+        Option.None => {},
+      }
+      if qhit == Option.None && text.contains(name, ".") {
+        match resolve_qualified_type(ck, name) {
+          Option.Some(qts) => {
+            qhit = Option.Some(qts);
+            let mut leaf = name;
+            let mut scan = name;
+            loop {
+              let di4 = match text.find(scan, ".") {
+                Option.Some(d4) => d4,
+                Option.None => len(scan),
+              };
+              if di4 == len(scan) {
+                break;
+              }
+              leaf = scan[di4 + 1..len(scan)];
+              scan = leaf;
+            }
+            qname = leaf;
+          },
+          Option.None => {},
+        }
+      }
+      let hit = match qhit {
+        Option.Some(qts) => Option.Some(qts),
+        Option.None => lookup_type(ck, ck.cur_mod, qname),
+      };
+      match hit {
         Option.Some(ts) => {
           if len(args) != ts.decl.gparams.len() && !(len(args) == 0 && ts.decl.gparams.len() > 0) {
-            bail(mut ck, "'" + name + "' takes " + format("{}", ts.decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
+            bail(mut ck, "'" + qname + "' takes " + format("{}", ts.decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
           }
         },
         Option.None => {
           let mut gi: usize = 0;
           let mut isgp = false;
           while gi < ck.cur_gps.len() {
-            if ck.cur_gps.get(gi).get().name == name {
+            if ck.cur_gps.get(gi).get().name == qname {
               isgp = true;
             }
             gi = gi + 1;
           }
           if !isgp {
-            bail(mut ck, "unknown type '" + name + "'");
+            bail(mut ck, "unknown type '" + qname + "'");
           }
         },
       }
@@ -404,18 +445,61 @@ pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
       dyn_laws(mut ck, t);
       return;
     },
-    Ty.App(name, args, _) => {
-      let hit = if ck.emit_ladder {
-        lookup_type_closure(ck, ck.cur_mod, name)
-      } else {
-        lookup_type(ck, ck.cur_mod, name)
+    Ty.App(name, args, st) => {
+      // W.0.4.0h paystamp: THE STAMP ANSWERS FIRST (boot's
+      // resolution law — a signature-crossed type's decl rides the
+      // annotation stamp; the name ladder only on the miss)
+      let mut qname = name;
+      let mut qhit: Option[TypeSym] = Option.None;
+      match stamped_ts(ck, st, name) {
+        Option.Some(sts) => {
+          qhit = Option.Some(sts);
+        },
+        Option.None => {},
+      }
+      // W.R19 A5: the qualified form 'mod.Type[args]' resolves
+      // through the scope's module bindings (boot's annotation
+      // seat's twin); the arity rides the resolved decl
+      if qhit == Option.None && text.contains(name, ".") {
+        match resolve_qualified_type(ck, name) {
+          Option.Some(qts) => {
+            qhit = Option.Some(qts);
+            let mut leaf = name;
+            let mut scan = name;
+            loop {
+              let di3 = match text.find(scan, ".") {
+                Option.Some(d3) => d3,
+                Option.None => len(scan),
+              };
+              if di3 == len(scan) {
+                break;
+              }
+              leaf = scan[di3 + 1..len(scan)];
+              scan = leaf;
+            }
+            qname = leaf;
+          },
+          Option.None => {},
+        }
+      }
+      // the qualified miss falls to the ordinary ladder under the
+      // leaf name (the gparam arm never sees a dotted spelling)
+      let hit = match qhit {
+        Option.Some(qts) => Option.Some(qts),
+        Option.None => {
+          if ck.emit_ladder {
+            lookup_type_closure(ck, ck.cur_mod, qname)
+          } else {
+            lookup_type(ck, ck.cur_mod, qname)
+          }
+        },
       };
       match hit {
         Option.Some(ts) => {
           // the instance arity: an aggregate takes exactly its
           // declared parameters
           if len(args) != ts.decl.gparams.len() && !(len(args) == 0 && ts.decl.gparams.len() > 0) {
-            bail(mut ck, "'" + name + "' takes " + format("{}", ts.decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
+            bail(mut ck, "'" + qname + "' takes " + format("{}", ts.decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
           }
         },
         Option.None => {
@@ -425,16 +509,16 @@ pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
           let mut gi: usize = 0;
           let mut isgp = false;
           while gi < ck.cur_gps.len() {
-            if ck.cur_gps.get(gi).get().name == name {
+            if ck.cur_gps.get(gi).get().name == qname {
               isgp = true;
             }
             gi = gi + 1;
           }
           if !isgp {
             if pin_seat != "" {
-              bail(mut ck, "the pin of seat '" + pin_seat + "' names the unknown type '" + name + "'");
+              bail(mut ck, "the pin of seat '" + pin_seat + "' names the unknown type '" + qname + "'");
             } else {
-              bail(mut ck, "unknown type '" + name + "'");
+              bail(mut ck, "unknown type '" + qname + "'");
             }
           }
         },

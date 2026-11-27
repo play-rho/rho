@@ -1106,6 +1106,10 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       while pi4 < d.params.len() {
         match d.params.get(pi4).get().ty {
           Option.Some(pt3) => {
+            // W.R19 A5: the qualified type path validates through
+            // the dotted-aware seat (the syms table's own stamp
+            // walk dissolves the leaf for the emit; the audit arm
+            // resolves the binding chain here)
             ty_validate_decl(mut ck, pt3);
           },
           Option.None => {},

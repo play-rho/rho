@@ -771,16 +771,33 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
                 return;
             }
         }
-        TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
-        if (!ts) {
-            if (g_seat_pin.id)   // 2b: the pin's refusal names its seat
-                diag_err(at->span, "the pin of seat '%s' names the "
-                         "unknown type '%s'", sym_str(g_seat_pin),
-                         ty_fmt(t));
-            else
-                diag_err(at->span, "unknown type '%s'", ty_fmt(t));
-            c->ok = false;
-            return;
+        TypeSym *ts = NULL;
+        // W.R19 A5: the qualified form — 'mod.Type[args]' names a
+        // type through a module binding (syntax §4.4: the alias is
+        // the short form of a qualified path; §3's app rule lets
+        // arguments follow the whole path). The parse mints the
+        // dotted path as one App name; the first segments walk this
+        // scope's module bindings, the leaf resolves in the bound
+        // module's scope
+        const char *qn = t->u.app.name.id ? sym_str(t->u.app.name) : "";
+        if (qn[0] && strchr(qn, '.')) {
+            ts = ck_resolve_qualified_type(c, at, c->cur_mod, t->u.app.name, t);
+            if (!ts) {
+                c->ok = false;
+                return;
+            }
+        } else {
+            ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+            if (!ts) {
+                if (g_seat_pin.id)   // 2b: the pin's refusal names its seat
+                    diag_err(at->span, "the pin of seat '%s' names the "
+                             "unknown type '%s'", sym_str(g_seat_pin),
+                             ty_fmt(t));
+                else
+                    diag_err(at->span, "unknown type '%s'", ty_fmt(t));
+                c->ok = false;
+                return;
+            }
         }
         // arity: type arguments match the declaration's parameters
         GParam *gps = ts->decl->kind == ND_STRUCT ? ts->decl->u.struct_.gparams
@@ -790,8 +807,15 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
         // their binding when the Ty crosses a module boundary inside
         // a signature (a consumer that never imported the name still
         // reads the payload's fields — name re-lookup in ITS scope
-        // would fail; ty_eq never reads decl)
+        // would fail; ty_eq never reads decl). The qualified form's
+        // leaf name replaces the dotted path by the same law — the
+        // resolved world carries the leaf, the source printer keeps
+        // the authored spelling
         t->u.app.decl = ts->decl;
+        if (qn[0] && strchr(qn, '.')) {
+            Sym leaf = intern(strrchr(qn, '.') + 1);
+            t->u.app.name = leaf;
+        }
         if (gps) {
             usize want = ALEN(gps), got = ALEN(t->u.app.args);
             if (want != got) {
@@ -947,6 +971,44 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
             for (usize i = 0; i < ALEN(g_tvars_for); i++)
                 if (sym_eq(g_tvars_for[i].name, t->u.proj.base)) gp = &g_tvars_for[i];
         if (!gp && !self_base) {
+            // W.R19 A5: 'mod.Type' — the same spelling the
+            // projection rides, decided by the scope: the base may
+            // be a MODULE binding (syntax §4.4 — the alias is the
+            // short form of a qualified path), and the seat then
+            // names a type of the bound module. The gparam consult
+            // runs first (a gparam shadows an import), so only a
+            // true miss reaches here
+            Binding *mb = t->u.proj.base.id
+                ? map_get(c->cur_mod->imports, sym_str(t->u.proj.base))
+                : NULL;
+            if (mb && mb->kind == BIND_MODULE && mb->m) {
+                // the leaf: a PUB type item of the bound module
+                // (the loaded items map — the qualified twin of the
+                // item-import binding)
+                Node *qit = map_get(mb->m->items, sym_str(t->u.proj.seat));
+                TypeSym qview;
+                memset(&qview, 0, sizeof qview);
+                TypeSym *qts = NULL;
+                if (qit && qit->pub && (qit->kind == ND_STRUCT
+                                        || qit->kind == ND_ENUM
+                                        || qit->kind == ND_TRAIT)) {
+                    qview.decl = qit;
+                    qview.home = mb->m;
+                    qts = &qview;
+                }
+                if (qts) {
+                    // the in-place rewrite (the alias expansion's
+                    // own law): the semantic world carries the
+                    // resolved leaf; the source printer keeps the
+                    // authored 'mod.Type' spelling
+                    Ty **noargs = NULL;
+                    Ty *app = ty_app(t->u.proj.seat, noargs);
+                    app->u.app.decl = qts->decl;
+                    *t = *app;
+                    check_annotation(c, at, t);
+                    return;
+                }
+            }
             diag_err(at->span, "'%s.%s' is not a projection: '%s' is "
                      "not a generic parameter of this declaration",
                      sym_str(t->u.proj.base), sym_str(t->u.proj.seat),

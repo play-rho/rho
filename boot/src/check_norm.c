@@ -453,3 +453,52 @@ static TypeSym *ck_alias_chase(Ck *c, TypeSym *ts, int depth) {
 TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name) {
     return ck_alias_chase(c, ck_lookup_type_raw(c, from, name), 0);
 }
+
+// W.R19 A5: the qualified type path — 'a.b.Type' names a type
+// through the scope's module bindings (syntax §4.4: the alias is
+// the short form of a qualified path; §3's app rule lets type
+// arguments follow the whole path). Segments before the leaf walk
+// the BIND_MODULE chain of the walking scope's imports (the
+// facade's re-export chain); the leaf resolves a TYPE in the bound
+// module's own scope. NULL with the ordinary unknown-type refusal
+// on any miss
+TypeSym *ck_resolve_qualified_type(Ck *c, Node *at, Module *from, Sym qname, Ty *t) {
+    (void)c;
+    const char *qn = sym_str(qname);
+    char buf[256];
+    usize n = strlen(qn);
+    if (n >= sizeof buf) {
+        diag_err(at->span, "unknown type '%s'", qn);
+        return NULL;
+    }
+    memcpy(buf, qn, n + 1);
+    Module *cur = from;
+    char *seg = buf;
+    for (;;) {
+        char *dot = strchr(seg, '.');
+        if (!dot) break;   // seg is the leaf
+        *dot = 0;
+        Binding *b = cur ? map_get(cur->imports, seg) : NULL;
+        if (!b || b->kind != BIND_MODULE || !b->m) {
+            diag_err(at->span, "unknown type '%s'", ty_fmt(t));
+            return NULL;
+        }
+        cur = b->m;
+        seg = dot + 1;
+    }
+    // the leaf resolves a PUB type ITEM of the bound module (the
+    // loaded items map — an import's syms are never built; the
+    // item-import arm of the raw lookup rides the same map through
+    // its binding). §4: items cross only as their pub surface
+    Node *it = cur ? map_get(cur->items, seg) : NULL;
+    if (!it || !it->pub || (it->kind != ND_STRUCT && it->kind != ND_ENUM
+                            && it->kind != ND_TRAIT)) {
+        diag_err(at->span, "unknown type '%s'", ty_fmt(t));
+        return NULL;
+    }
+    TypeSym *ts = arena_alloc(g_ar, sizeof *ts, 16);
+    memset(ts, 0, sizeof *ts);
+    ts->decl = it;
+    ts->home = cur;
+    return ts;
+}

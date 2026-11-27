@@ -515,7 +515,25 @@ the landed slices — lives in the phase file; this is the map onto them.
       both compilers' ArmNode), the binder and the desugar's guard
       print nowhere, a pure range arm prints no `if`, an authored
       `if` rides in the AND's right arm; the `T?` row landed with
-      B2's postfix arc — B1's cells are whole) → A3/A5 (the imports batch's remaining cells; A4 LANDED 2026-11-27 (2a3555a), A8 LANDED 2026-11-28 (session 200, whole: both binders refuse duplicate-import and import-vs-own-declaration collisions through one seat each — boot's bind_import over all nine puts, the self's twin over all eight, Binding carrying the dotted source the diagnostic names; the migration swept 43 duplicate-line files, 297 pub-use-shadowed plain lines out of nine facades, the wasm/prelude_text dead bindings out of six more, and facade_selfuse's star-vs-explicit pair migrated with its pin 53→74; fixtures use_dup_identical/targets/alias/own_item_test.rho judged under both runners + boot's use_dup_collision white-box + the portmap row; selftest 2610/0, suite 697/697, zero same-name multi-binds on the re-scan) →
+      B2's postfix arc — B1's cells are whole) → A5 (the imports batch's last defect cell; LANDED
+      2026-11-28 as cut 1, session 200, whole: the measured truth
+      is that the registered alias-bind symptom was already healed
+      for value paths (the F2 qualified-resolver row) and the real
+      cell was the TYPE position — §3's `app := path ['['] types
+      [']']` never fired past the dot and the resolvers never
+      consulted the import map, so `collections.Vec[i32]` and the
+      alias form `cc.Vec[i32]` were unreachable. Both compilers
+      now mint the dotted path as one App name when arguments
+      follow (the bare T.Item projection keeps its arity-free
+      grammar), resolve it through the scope's module bindings
+      (the leaf = a PUB type item of the bound module — the
+      loaded items map), and honor the paystamp order (the
+      annotation STAMP answers first, the name ladder only on the
+      miss — the self's audit arms never consulted it). The
+      remaining cell is the associated-call form (`mod.Type.ctor`,
+      `V.default()` through an item alias) plus the item-alias
+      inference lag — the call lanes' type-head resolution rides
+      cut 2 → A8 LANDED 2026-11-28 (session 200, whole: both binders refuse duplicate-import and import-vs-own-declaration collisions through one seat each — boot's bind_import over all nine puts, the self's twin over all eight, Binding carrying the dotted source the diagnostic names; the migration swept 43 duplicate-line files, 297 pub-use-shadowed plain lines out of nine facades, the wasm/prelude_text dead bindings out of six more, and facade_selfuse's star-vs-explicit pair migrated with its pin 53→74; fixtures use_dup_identical/targets/alias/own_item_test.rho judged under both runners + boot's use_dup_collision white-box + the portmap row; selftest 2610/0, suite 697/697, zero same-name multi-binds on the re-scan) →
       C1 (the cast cliff) → B3/B4/B5/B6/B7 → C2. D1/D2's
       instruments and D1's hardening are landed. Landed
       2026-11-26/27: A1 (16ba5fa — owns D1's fixture adoption),

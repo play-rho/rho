@@ -740,6 +740,38 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
           return Result.Err(e);
         },
       };
+      // W.R19 A5: type arguments follow the qualified form —
+      // 'mod.Type[args]' (syntax §3's app rule spans any path;
+      // §4.4's module binding is the head). The parse mints the
+      // dotted path as one App name; the scope's module bindings
+      // decide at check. The bare T.Item projection keeps its
+      // arity-free grammar (boot's parse seat's twin)
+      if p_at(p, TokKind.LBrack) {
+        p.pos = p.pos + 1;
+        let mut qargs: Vec[Ty] = Vec.default();
+        loop {
+          let qt = match parse_type(mut p) {
+            Result.Ok(t) => t,
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+          };
+          qargs.push(qt);
+          if !p_eat(mut p, TokKind.Comma) {
+            break;
+          }
+          if p_at(p, TokKind.RBrack) {
+            break;
+          }
+        }
+        match p_expect(mut p, TokKind.RBrack, "']' in type arguments") {
+          Result.Ok(_) => {},
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        }
+        return Result.Ok(Ty.App(name + "." + seat, qargs.items(), ""));
+      }
       let oneb = make([]Ty, 1, Ty.App(name, make([]Ty, 0, Ty.Err), ""));
       return Result.Ok(Ty.Proj(oneb, "", seat));
     }

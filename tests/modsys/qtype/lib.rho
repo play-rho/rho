@@ -1,0 +1,6 @@
+pub struct Holder[T] {
+  pub v: T,
+}
+pub fn mk[T](v: T) -> Holder[T] {
+  return Holder[T] { v };
+}

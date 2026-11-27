@@ -1,0 +1,23 @@
+use parse;
+use parse.parse_file;
+use ty.render;
+fn main() -> i32 {
+  let pf = match parse_file("fn f(x: collections.Vec[i32]) -> i32 { return 0; }") {
+    Result.Ok(v) => v,
+    Result.Err(e) => {
+      printf("parse err {}\n", e);
+      return 1;
+    },
+  };
+  let f = pf.decls.get(0).get();
+  let prm = f.params.get(0).get();
+  match prm.ty {
+    Option.Some(t) => {
+      printf("param ty = {}\n", render(t));
+    },
+    Option.None => {
+      printf("param ty = none\n");
+    },
+  }
+  return 0;
+}

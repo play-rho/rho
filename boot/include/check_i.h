@@ -314,6 +314,7 @@ Sym decl_name(Node *d);
 Ty *fn_type_of(Ck *c, Node *fn);
 ModSyms *ck_syms_of(Ck *c, Module *m);
 TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name);
+TypeSym *ck_resolve_qualified_type(Ck *c, Node *at, Module *from, Sym qname, Ty *t);
 TypeSym *ck_lookup_type_emit(Ck *c, Module *from, Sym name);   // module → root consts n/a → prelude
 // §29 (W.0.3.0a): the field-visibility pair (check.c) — the
 // package-scope predicate and the scope name for refusal texts

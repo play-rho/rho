@@ -380,6 +380,27 @@ static Ty *parse_type_one(P *p) {
             p->pos++;
             Sym seat = p_expect_ident(p, "a seat name");
             if (seat.id == 0) return NULL;
+            // W.R19 A5: type arguments follow the qualified form —
+            // 'mod.Type[args]' (syntax §3's app rule spans any
+            // path; §4.4's module binding is the head). The parse
+            // mints the dotted path as one App name; the scope's
+            // module bindings decide at check. The bare T.Item
+            // projection keeps its arity-free grammar
+            if (p_at(p, T_LBRACK)) {
+                p->pos++;
+                Ty **args = NULL;
+                for (;;) {
+                    Ty *t = parse_type(p);
+                    if (!t) return NULL;
+                    APUSH(args, t);
+                    if (!p_eat(p, T_COMMA)) break;
+                    if (p_at(p, T_RBRACK)) break;
+                }
+                p_expect(p, T_RBRACK, "']' in type arguments");
+                const char *qn = arena_sprintf(g_ar, "%s.%s",
+                                               sym_str(name), sym_str(seat));
+                return ty_app(intern(qn), args);
+            }
             return ty_proj(name, SYM_NONE, seat);
         }
         Ty **args = NULL;

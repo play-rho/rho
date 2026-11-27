@@ -1,0 +1,22 @@
+// spec: syntax §4.4 + §3 (W.R19 A5) — a module binding (aliased or
+// not) is the short form of a qualified path, and §3's app rule
+// lets type arguments follow the whole path: use mod; then
+// mod.Type[args] annotates, and mod.alias.Type[args] rides the
+// same seat. The old parsers took one identifier (args rode
+// nothing dotted) and the resolvers never consulted the import
+// map, so the whole surface was unreachable.
+// exit: 0
+// out: 7
+// out: 3
+use qtype;
+use std.collections as cc;
+fn read(h: qtype.Holder[i32]) -> i32 {
+  return h.v;
+}
+fn main() -> i32 {
+  let h = qtype.mk(7);
+  let v: cc.Vec[i32] = cc.vec_of([1, 2, 3]);
+  printf("{}\n", read(h) as i64);
+  printf("{}\n", v.len() as i64);
+  return 0;
+}

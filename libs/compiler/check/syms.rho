@@ -22,6 +22,7 @@ use parse.Param;
 use parse.Field;
 use prelude_text.prelude_text;
 use std.collections.Map;
+use std.text;
 use std.collections.Vec;
 pub struct FnSym {
   // the overload node and its home module
@@ -1047,6 +1048,40 @@ pub fn ty_expand_aliases(ck: Ck, t: Ty) -> Ty {
       return Ty.App("Option", exq.items(), "");
     },
     Ty.App(name, args, stamp) => {
+      // W.R19 A5: the qualified form 'mod.Type[args]' — resolve
+      // through the scope's module bindings to the leaf (the
+      // resolved world carries the leaf name + the home's stamp;
+      // the source printer keeps the authored spelling — boot's
+      // annotation seat's twin)
+      if text.contains(name, ".") {
+        match resolve_qualified_type(ck, name) {
+          Option.Some(qts) => {
+            // the leaf = the segment after the LAST dot (a forward
+            // scan with the same find+slice idiom the qualified
+            // walk rides — the span-tuple projections' lexer seams
+            // stay out of the checker)
+            let mut leaf = name;
+            let mut scan = name;
+            loop {
+              let di2 = match text.find(scan, ".") {
+                Option.Some(d2) => d2,
+                Option.None => len(scan),
+              };
+              if di2 == len(scan) {
+                break;
+              }
+              leaf = scan[di2 + 1..len(scan)];
+              scan = leaf;
+            }
+            let mut exq2: Vec[Ty] = Vec.default();
+            for qi in 0..len(args) {
+              exq2.push(ty_expand_aliases(ck, args[qi]));
+            }
+            return Ty.App(leaf, exq2.items(), qts.home.path);
+          },
+          Option.None => {},
+        }
+      }
       match lookup_type(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.TypeSeat {
@@ -1075,6 +1110,39 @@ pub fn ty_expand_aliases(ck: Ck, t: Ty) -> Ty {
         ex.push(ty_expand_aliases(ck, args[i]));
       }
       return Ty.App(name, ex.items(), stamp);
+    },
+    // W.R19 A5: 'mod.Type' — the same spelling the projection
+    // rides, decided by the scope: the base may be a MODULE
+    // binding (§4.4 — the alias is the short form of a qualified
+    // path) and the seat names a pub type of the bound module;
+    // the rewrite lands the leaf (the gparam consult runs first
+    // at the validation arm — a gparam shadows an import)
+    Ty.Proj(bels, _, seat) => {
+      if len(bels) == 1 {
+        match bels[0] {
+          Ty.App(bn, _, _) => {
+            if !text.contains(bn, ".") {
+              match ck.cur_mod.imports.get(bn) {
+                Option.Some(b) => {
+                  if b.is_module && b.m != Option.None {
+                    match b.m.get().items.get(seat) {
+                      Option.Some(it) => {
+                        if it.is_pub && (it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl || it.kind == NodeKind.TraitDecl) {
+                          return Ty.App(seat, make([]Ty, 0, Ty.Err), b.m.get().path);
+                        }
+                      },
+                      Option.None => {},
+                    }
+                  }
+                },
+                Option.None => {},
+              }
+            }
+          },
+          _ => {},
+        }
+      }
+      return t;
     },
     Ty.Slice(e) => {
       if len(e) == 0 {
@@ -1272,6 +1340,58 @@ pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
 }
 // W.paystamp CUT 2: THE READER — a decl-sensitive consumer
 // resolves a stamped App through the DECLARING home's scope FIRST
+
+
+// W.R19 A5: the qualified type path — 'a.b.Type' names a type
+// through the scope's module bindings (syntax §4.4: the alias is
+// the short form of a qualified path; §3's app rule lets type
+// arguments follow the whole path). Segments before the leaf walk
+// the BIND_MODULE chain of the walking scope's imports; the leaf
+// resolves a PUB type item of the bound module (the loaded items
+// map — the qualified twin of the item-import binding). Boot's
+// ck_resolve_qualified_type twin; None answers the caller's
+// ordinary unknown-type refusal
+pub fn resolve_qualified_type(ck: Ck, name: string) -> Option[TypeSym] {
+  let mut cur = ck.cur_mod;
+  let mut rest = name;
+  loop {
+    // no dot: the leaf extends to the end (the sentinel stops the
+    // walk — the match arms unify on usize)
+    let di = match text.find(rest, ".") {
+      Option.Some(d) => d,
+      Option.None => len(rest),
+    };
+    if di == len(rest) {
+      break;
+    }
+    let head = rest[0..di];
+    rest = rest[di + 1..len(rest)];
+    match cur.imports.get(head) {
+      Option.Some(b) => {
+        if b.is_module {
+          cur = b.m.get();
+        } else {
+          return Option.None;
+        }
+      },
+      Option.None => {
+        return Option.None;
+      },
+    }
+  }
+  match cur.items.get(rest) {
+    Option.Some(it) => {
+      if it.is_pub && (it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl || it.kind == NodeKind.TraitDecl) {
+        return Option.Some(TypeSym { decl: it, home: cur });
+      }
+      return Option.None;
+    },
+    Option.None => {
+      return Option.None;
+    },
+  }
+}
+
 // (boot's resolution law, emit.c: the annotation stamp answers,
 // the name ladder only on the miss). The home's view is the
 // writer's own rungs — its decls table, its item imports — so the

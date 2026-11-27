@@ -1282,11 +1282,31 @@ void check_annotation_pub(Ck *c, Node *at, Ty *t) {
                 return;
             }
         }
-        TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
-        if (!ts) {
-            diag_err(at->span, "unknown type '%s'", ty_fmt(t));
-            c->ok = false;
-            return;
+        // W.R19 A5: the qualified form 'mod.Type[args]' — the same
+        // seat check_annotation rides (the alias is the short form
+        // of a qualified path; §4.4). The rewrite lands the leaf
+        // name, so the let's confirm compares the resolved type
+        const char *qn = t->u.app.name.id ? sym_str(t->u.app.name) : "";
+        TypeSym *ts = NULL;
+        if (qn[0] && strchr(qn, '.')) {
+            ts = ck_resolve_qualified_type(c, at, c->cur_mod,
+                                           t->u.app.name, t);
+            if (!ts) {
+                c->ok = false;
+                return;
+            }
+            // the resolved world carries the leaf name (the source
+            // printer keeps the authored spelling)
+            t->u.app.name = intern(strrchr(qn, '.') + 1);
+            t->u.app.decl = ts->decl;
+        } else {
+            ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+            if (!ts) {
+                diag_err(at->span, "unknown type '%s'", ty_fmt(t));
+                c->ok = false;
+                return;
+            }
+            t->u.app.decl = ts->decl;
         }
         // the args/elem walk REWRITES gparams only (Vec[weak[T]]'s
         // T is inside two wrappers — the old pass-through never
