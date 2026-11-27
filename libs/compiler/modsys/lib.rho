@@ -461,6 +461,11 @@ fn resolve_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string] {
     si = si + 1;
   }
   let as_name = u.use_as;
+  // W.R19 A4: a plain use never carries a star — the star is a pub
+  // use form (syntax §4.4; the old binder silently ignored it)
+  if u.use_star {
+    return Result.Err("a plain use never carries a star — 'use " + dotted + ".*;' refuses; the star is a pub use form (syntax §4.4)");
+  }
   if segs.get(0).get() == "std" {
     // a local module named std is refused outright
     if readable_g(mut g, path_join(m.dir, "std.rho")) || readable_g(mut g, path_join(path_join(m.dir, "std"), "lib.rho")) || readable_g(mut g, path_join(g.root.dir, "std.rho")) || readable_g(mut g, path_join(path_join(g.root.dir, "std"), "lib.rho")) {

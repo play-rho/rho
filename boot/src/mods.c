@@ -315,6 +315,20 @@ static void resolve_use(Res *r, Module *m, Node *u) {
     Sym *segs = un->segs;
     usize nsegs = ALEN(segs);
 
+    // W.R19 A4: a plain use never carries a star — the star is a
+    // pub use form (syntax §4.4; the old parse accepted it and the
+    // binder silently ignored it)
+    if (un->star) {
+        const char *d0 = sym_str(segs[0]);
+        for (usize i = 1; i < nsegs; i++)
+            d0 = arena_sprintf(g_ar, "%s.%s", d0, sym_str(segs[i]));
+        diag_err(u->span, "a plain use never carries a star — "
+                 "'use %s.*;' refuses; the star is a pub use form "
+                 "(syntax §4.4)", d0);
+        r->ok = false;
+        return;
+    }
+
     const char *bases[4];
     usize nbases = 0;
     if (sym_eq(segs[0], intern("std"))) {

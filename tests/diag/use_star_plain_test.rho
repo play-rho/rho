@@ -1,0 +1,8 @@
+// spec: syntax §4.4 (W.R19 A4) — a plain use never carries a star:
+// the star is a pub use form; the old parse accepted it and the
+// binder silently ignored it
+// expect: a plain use never carries a star
+use nowhere.*;
+fn main() -> i32 {
+  return 0;
+}
