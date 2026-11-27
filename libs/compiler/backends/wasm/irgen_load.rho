@@ -6,7 +6,6 @@
 // trimmed to what these four bodies name. Every caller in
 // irgen_gen and the driver re-points at irgen_load; nothing else
 // moves. The DAG: irgen_gen -> irgen_load <- irgen.rho's driver.
-
 use ir.BinKind;
 use std.collections.Vec;
 use irgen_base.Gen;
@@ -19,7 +18,6 @@ use ops.WOp;
 use ir.Val;
 use ir.lane_count;
 use ir.IrTy;
-
 // feed a target block's params (locals) from the arg row
 pub fn set_args(mut g: Gen, t: u32, args: Vec[Val]) {
   let tb = g.f.blocks.get(t as usize).get();
@@ -126,7 +124,6 @@ pub fn pool_str(mut g: Gen, s: string) -> i32 {
   g.pool = g.pool + len(s) as i32 + 1;
   return off;
 }
-
 // one plain tower seat
 // A11: the div/rem seats' runtime guards. The operands ride
 // [lhs, rhs] on the stack; rhs parks in the RESULT local (dead
