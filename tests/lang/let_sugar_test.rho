@@ -2,11 +2,13 @@
 // the desugared form stays the checker's and emitter's input only
 // (formatting.md §8). The counts PRINT and the pins judge them.
 // exit: 0
-// out: a=5 b=4 c=0 d=5
+// out: a=5 b=4 c=0 d=5 r=1
 // fmt-preserves: if let Option.Some(v) = one {
 // fmt-preserves: } else if let Option.Some(w) = none {
 // fmt-preserves: while let Option.Some(x) = two {
 // fmt-preserves: let Some(y) = one else {
+// fmt-preserves: 0..=9 => 1,
+// fmt-preserves: 10..=99 if y % 2 == 0 => 2,
 fn main() -> i32 {
   let one: Option[i32] = Option.Some(5);
   let none: Option[i32] = Option.None;
@@ -31,6 +33,11 @@ fn main() -> i32 {
   if let Option.Some(z) = two {
     c = c + z;
   }
-  printf("a={} b={} c={} d={}\n", a, b, c, y);
+  let r = match y {
+    0..=9 => 1,
+    10..=99 if y % 2 == 0 => 2,
+    _ => 3,
+  };
+  printf("a={} b={} c={} d={} r={}\n", a, b, c, y, r);
   return 0;
 }

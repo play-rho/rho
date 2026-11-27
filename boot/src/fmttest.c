@@ -385,6 +385,12 @@ static void let_sugar_authored_forms(void) {
         "  };\n"
         "  s = s + y;\n"
         "  let _ = s;\n"
+        "  let r = match s {\n"
+        "    0..=9 => 1,\n"
+        "    10..=99 if s % 2 == 0 => 2,\n"
+        "    _ => 3,\n"
+        "  };\n"
+        "  let _ = r;\n"
         "  return 0;\n"
         "}\n";
     char *a = fmt_once(src);
@@ -392,8 +398,18 @@ static void let_sugar_authored_forms(void) {
     if (!a) return;
     t_ok(strstr(a, "if let Option.Some(v) = one {") != NULL,
          "if let must print authored");
-    t_ok(strstr(a, "match ") == NULL,
-         "the if-let desugar must not print as match");
+    {
+        // exactly one authored `match ` — the range-match row; the
+        // three if-let desugars print authored, none as match
+        usize nmatch = 0;
+        const char *p2 = a;
+        while ((p2 = strstr(p2, "match ")) != NULL) {
+            nmatch++;
+            p2 += 6;
+        }
+        t_ok(nmatch == 1, "only the authored match prints (got %u)",
+             (unsigned)nmatch);
+    }
     t_ok(strstr(a, "} else if let Option.Some(w) = none {") != NULL,
          "an else-if-let chain prints authored");
     t_ok(strstr(a, "while let Option.Some(x) = one {") != NULL,
@@ -406,6 +422,10 @@ static void let_sugar_authored_forms(void) {
          "the let-else splice keeps its folded continuation");
     t_ok(strstr(a, "__rng") == NULL,
          "no synthetic name reaches the text (§8)");
+    t_ok(strstr(a, "0..=9 => 1,") != NULL,
+         "a pure range arm prints authored");
+    t_ok(strstr(a, "10..=99 if s % 2 == 0 => 2,") != NULL,
+         "a range arm's authored if rides beside it");
     // the authored forms are a fixpoint
     char *b = fmt_once(a);
     T_CHECK(b != NULL);

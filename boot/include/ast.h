@@ -276,6 +276,13 @@ typedef struct {
     Node *body;          // expression or ND_BLOCK — both legal everywhere
     bool let_else;       // A2: the arm is a let-else's synthesized
                          // refuted arm — its body must diverge (§17)
+    Node *rng_lo;        // B1: the authored `lo..=hi` range pattern's
+    Node *rng_hi;        // bounds — the desugar's binder and guard are
+                         // machinery; the printer prints the authored
+                         // form from these seats (§8; NULL when the
+                         // arm's pattern is not a range)
+    bool rng_pure;       // the range was the whole head (no authored
+                         // `if` after it) — the guard is machinery
 } ArmNode;
 
 typedef struct {

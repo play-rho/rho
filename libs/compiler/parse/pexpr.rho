@@ -1534,6 +1534,11 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
         let mut bind = node(NodeKind.PatBind, pl.span);
         bind.name = rv;
         arm.lhs = Option.Some(bind);
+        // B1: the authored form
+        arm.rng_lo = Option.Some(lo_e);
+        // prints back (§8)
+        arm.rng_hi = Option.Some(hi_e);
+        arm.rng_pure = true;
         let mut v = node(NodeKind.Path, pl.span);
         v.segs.push(rv);
         let mut g1 = node(NodeKind.Binary, pl.span);
@@ -1561,6 +1566,8 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
         };
         match arm.guard {
           Option.Some(rg) => {
+            // an authored `if` rides beside it
+            arm.rng_pure = false;
             let mut both = node(NodeKind.Binary, ig.span);
             both.lhs = Option.Some(rg);
             both.op = "&&";

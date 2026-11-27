@@ -320,8 +320,12 @@ fixpoint over the authored text (direct goldens in `fmttest.c` and
 let-head grammar's own gap: a qualified variant head
 (`let Option.Some(v) = … else`) parses — the match arms' grammar
 always accepted it and the let-head refused it, so the authored
-form could not even be written. Still pending: the `T?` row (rides
-B2's postfix arc) and the closed match-range row (`__rng<N>`).
+form could not even be written. The closed match-range row landed in the
+same session (a later cut): `lo..=hi =>` prints authored from the
+arm's own range seats — the `__rng<N>` binder and the desugar's
+guard are machinery, a pure range arm prints no `if`, and an
+authored `if` rides beside the range. Still pending: the `T?` row
+(rides B2's postfix arc).
 
 A form that the parser desugars is still a form the author chose,
 and the canonical text preserves it:

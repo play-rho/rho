@@ -1234,10 +1234,24 @@ static void f_stmt(F *f, Node *n, int depth) {
             Node *a = n->u.match_.arms[i];
             f_leading(f, span_line(f, a->span), depth + 1);
             f_indent(f, depth + 1);
-            f_pat(f, a->u.arm.pat);
-            if (a->u.arm.guard) {
-                f_str(f, " if ");
-                f_expr(f, a->u.arm.guard, 0);
+            if (a->u.arm.rng_lo) {
+                // B1 (§8): the authored range pattern prints back —
+                // the binder and the desugar's guard are machinery;
+                // a pure range head prints no `if` at all, an
+                // authored `if` rides in the AND's right arm
+                f_expr(f, a->u.arm.rng_lo, 0);
+                f_str(f, "..=");
+                f_expr(f, a->u.arm.rng_hi, 0);
+                if (!a->u.arm.rng_pure) {
+                    f_str(f, " if ");
+                    f_expr(f, a->u.arm.guard->u.binary.r, 0);
+                }
+            } else {
+                f_pat(f, a->u.arm.pat);
+                if (a->u.arm.guard) {
+                    f_str(f, " if ");
+                    f_expr(f, a->u.arm.guard, 0);
+                }
             }
             f_str(f, " => ");
             if (a->u.arm.body->kind == ND_BLOCK) {

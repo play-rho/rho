@@ -1154,6 +1154,9 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
                 Node *bind = p_new(p, ND_PAT_BIND);
                 bind->u.name = rv;
                 arm->u.arm.pat = bind;
+                arm->u.arm.rng_lo = lo_e;   // B1: the authored form
+                arm->u.arm.rng_hi = hi_e;   // prints back (§8)
+                arm->u.arm.rng_pure = true;
                 Node *v = p_new(p, ND_PATH);
                 APUSH(v->u.path.segs, rv);
                 Node *g1 = p_new(p, ND_BINARY);
@@ -1173,6 +1176,8 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
             if (p_eat(p, T_IF)) {
                 Node *ig = parse_expr(p);
                 if (arm->u.arm.guard) {
+                    arm->u.arm.rng_pure = false;   // an authored `if`
+                                                   // rides beside it
                     Node *both = p_new(p, ND_BINARY);
                     both->u.binary.l = arm->u.arm.guard;
                     both->u.binary.op = OP_AND;

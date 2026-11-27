@@ -486,8 +486,12 @@ the landed slices — lives in the phase file; this is the map onto them.
       grammar's own gap — a qualified variant head
       (`let Option.Some(v) = … else`) parsed in neither compiler's
       let detection though the match arms' grammar always accepted
-      it; the `T?` row rides B2's postfix arc and the `__rng<N>`
-      match-range row is B1's remaining cell) → A3/A4/A5/A8
+      it; the closed match-range row landed the same night — the arm
+      carries the authored bounds (`rng_lo`/`rng_hi`/`rng_pure` on
+      both compilers' ArmNode), the binder and the desugar's guard
+      print nowhere, a pure range arm prints no `if`, an authored
+      `if` rides in the AND's right arm; the `T?` row rides B2's
+      postfix arc — B1's cells are whole) → A3/A4/A5/A8
       (imports, one sweep) →
       C1 (the cast cliff) → B3/B4/B5/B6/B7 → C2. D1/D2's
       instruments and D1's hardening are landed. Landed
