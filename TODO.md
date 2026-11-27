@@ -624,7 +624,20 @@ the landed slices — lives in the phase file; this is the map onto them.
       and the 176s run under a resident ring flight without leg 1 or
       2b are diagnostics, not that baseline; adding a separate ~90s
       rebuild estimate does not turn them into a measured full run.
-      The first complete free-machine measurement remains owed.
+      **Measured 2026-11-27 (session 198, the fourth flight of the
+      night — the first three each caught and healed one latent red:
+      the survivor class, the irgen_load fmt drift, the port map's
+      two missing rows)**: **GATE GREEN (tier 0), 985s** (16m25s),
+      27/49 legs green + 22 SKIPped (17 tier-1, 5 tier-2), host
+      darwin/arm64 idle (no concurrent workload; leg 1's rebuild and
+      leg 2b whole). The ledger: 2b 728s (74% of the wall — the
+      white-box battery wave), 2j 93s (the 17-param monster seat),
+      2e 70s (the batched fmt walk), 2i 42s, leg 1 42s. The
+      ten-minute contract is MISSED 1.64x, and one leg owns it: the
+      decision (2b's waves move to tier 1, or the contract moves)
+      is W.R20's own open cell — the number and the ledger are the
+      input. The I5 fusion's interpreter win rides inside these
+      numbers (the same wave was slower on every earlier flight).
 - [x] **W.R21 — `panic_cov`: the catalog becomes a checked fact**
       (registered 2026-11-24). Both catalogs say **complete**
       (`docs/panics.md`'s header, `spec/spec.md` §3's title); the

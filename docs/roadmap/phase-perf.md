@@ -99,10 +99,14 @@ The gate's own runtime is part of the line:
    *Landed 2026-11-24 (cut 1): the leg registry, per-leg tiers,
    honest SKIP reasons (the tier, or not-selected under
    RHO_GATE_ONLY), RHO_GATE_LIST as the plan mirror, and the ring
-   guard on leg 1. The tier-0 wall owes one COMPLETE free-machine
-   run including leg 1's rebuild and leg 2b, with host and concurrent
-   workload recorded; partial or ring-concurrent timings are not the
-   acceptance baseline (TODO.md W.R20).*
+   guard on leg 1. **The complete free-machine run landed
+   2026-11-27 (session 198): GATE GREEN (tier 0), 985s, 27/49
+   green + 22 SKIPped, host darwin/arm64 idle, leg 1's rebuild and
+   leg 2b whole (the night's fourth flight — the first three each
+   caught one latent red)**. The ledger: 2b 728s (74%), 2j 93s,
+   2e 70s, 2i 42s, leg 1 42s. The under-ten-minutes contract is
+   missed 1.64x with one leg owning the gap — the tier-assignment
+   decision rides W.R20's own cell.*
 4. **Leg concurrency** — independent legs run concurrently under their
    own caps; the report keeps one line per leg.
    *Landed 2026-11-24 (cut 1): the nine sandbox legs in waves of
