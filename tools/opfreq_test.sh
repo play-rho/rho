@@ -16,6 +16,8 @@
 #   row 8  the TRAPPING run's histogram still lands whole (the
 #          dump rides the trap road; exit 101 + parseable rows)
 #   row 9  the pair census on the trapping run parses whole
+#   row 10 the TRACE faithfulness law: the fused arms log their
+#          partners verbatim ([lget] count == the profile's row)
 # Exit 0 = all rows green.
 set -u
 cd "$(dirname "$0")/.."
@@ -135,5 +137,19 @@ grep -q '^pairtotal [0-9][0-9]*$' "$T/err9.rows" || die "the trap pair dump has 
 grep -cv -e '^pair [0-9][0-9]* [0-9][0-9]* [0-9][0-9]*$' -e '^pairtotal [0-9][0-9]*$' "$T/err9.rows" \
     | grep -q '^0$' || die "the trap pair table carries stray rows"
 
-say "opfreq: 9/9 passed (LOCAL_GET $cnt of total $total)"
+# row 10: the TRACE faithfulness law — with RHO_TRACE_WASM=1 the
+# fused arms log their partners verbatim, so the trace's [lget]
+# line count equals the profile's LOCAL_GET row on the same fixture
+# (the fusion must not make the trace lie)
+lgidx=$(awk '/typedef enum/,/} WOp/' boot/include/wasm.h \
+     | grep -o "OP_[A-Z0-9_]*" | grep -n "OP_LOCAL_GET" | cut -d: -f1)
+lgidx=$((lgidx - 1))
+cap 30 env RHO_TRACE_WASM=1 ./build/rho run "$T/loop.rho" > /dev/null 2> "$T/err10" \
+    || die "the traced run refused"
+trace_gets=$(grep -c '^\[lget\]' "$T/err10")
+prof_gets=$(grep "^op $lgidx " "$T/err2" | awk '{print $3}')
+[ "$trace_gets" = "$prof_gets" ] \
+    || die "the trace's [lget] count $trace_gets != the profile's LOCAL_GET $prof_gets (the fusion made the trace lie)"
+
+say "opfreq: 10/10 passed (LOCAL_GET $cnt of total $total)"
 exit 0
