@@ -629,8 +629,14 @@ the landed slices — lives in the phase file; this is the map onto them.
       the survivor class, the irgen_load fmt drift, the port map's
       two missing rows)**: **GATE GREEN (tier 0), 985s** (16m25s),
       27/49 legs green + 22 SKIPped (17 tier-1, 5 tier-2), host
-      darwin/arm64 idle (no concurrent workload; leg 1's rebuild and
-      leg 2b whole), CONFIRMED the same night by the sixth flight on
+      darwin/arm64 with no rho-side concurrent workload (leg 1's
+      rebuild and leg 2b whole) — with the session-close correction
+      that the host was NOT fully idle: two 12-day CPU-spinning
+      smoke leftovers (native42.mac-arm64 in /tmp/e2c4, ~2 cores
+      since Nov 15, found and killed at the session's end) rode
+      through both green flights, and the user's own processes
+      carried 3-4 cores besides — the 985-1018s band carries that
+      load, and a truly idle host answers faster, CONFIRMED the same night by the sixth flight on
       the final tree (the I5 fusion's cut 4 aboard) answering
       **1018s green** — the two green runs bracket the wall's band,
       985-1018s. The ledger: 2b 728-758s (74% of the wall — the
