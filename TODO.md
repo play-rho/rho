@@ -554,7 +554,19 @@ the landed slices — lives in the phase file; this is the map onto them.
       the canary re-pinned; three 0.3.0-tightening fixtures migrated
       to positive pins + index_signed/index_wide landed; the A9
       max-bound regression re-run green under the conversion seam
-      (index_wide_test)) → B3/B4/B5/B6/B7 → C2. D1/D2's
+      (index_wide_test)); cut 2 LANDED 2026-11-28 (session 200):
+      the associated-call form through a module binding —
+      mod.Type.ctor(args) / mod.Type.method(args) — both compilers
+      (the dotted chain parses as method(field(path, mod), member),
+      the lanes flatten the receiver chain, the owner resolves
+      through the module bindings, boot's assoc body factored into
+      ck_assoc_call shared by both lanes, the self's checker AND
+      lower flatten identically; cc.Vec.default() pinned under both
+      runners) — the row's remaining seats: the LOCAL-package
+      associated call (the owner scan misses a local package's
+      method through the qualified prefix) and the qualified
+      GENERIC free-fn call's inference (the 2026-10-05 parity-gap
+      class) → B3/B4/B5/B6/B7 → C2. D1/D2's
       instruments and D1's hardening are landed. Landed
       2026-11-26/27: A1 (16ba5fa — owns D1's fixture adoption),
       A10 (851a9e8; the arm's signed-only scope + the stale div
