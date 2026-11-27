@@ -17,10 +17,13 @@ Two shapes:
       becomes 'for i in 0..len(s) {...}' — the index stays (the
       body addresses s[i]); REJECTED when the body ASSIGNS i (a
       jump/step walk — reads pass, they are the mode's whole
-      point). CAUTION: any use of i's FINAL value after the loop
-      (== len) must be spelled len(...) by hand — the loop
-      variable is scoped to the body (the checker refuses the
-      dangling read loudly, so a missed one cannot pass silently).
+      point) and when i survives the loop (any mention up to the
+      next fn boundary — the 2026-11-27 tier-0 flight find: the
+      static_fixtures pad-to-width while kept reading si's final
+      value, the checker refuses the dangling read but only when
+      some battery flies the file, so the converter refuses at
+      the source; the docstring's old CAUTION spell-len-by-hand
+      note retires with the guard).
 
 Comment/blank lines between the declaration and the walk ride
 through unchanged. Files that need fmt after: run rho fmt.
@@ -52,6 +55,26 @@ def convert(path, mode):
     s = open(path).read()
     n = 0
 
+    def binder_survives(m, iv):
+        # THE SURVIVOR GUARD (the 2026-11-27 tier-0 flight find,
+        # static_fixtures.rho:421): any use of the index AFTER the
+        # loop — the pad-to-width while that kept reading si's final
+        # value — breaks under the for-in form, whose binder is
+        # scoped to the body (the checker refuses the dangling read,
+        # but only when some battery flies the file; the wave's
+        # evidence ran the suite and the graph check, neither of
+        # which imports a battery fixture). The converter now refuses
+        # the class at the source: scan to the next fn boundary, a
+        # binder mention outside a comment keeps the hand form.
+        tail = s[m.end():]
+        stop = re.search(r"^(pub )?fn ", tail, re.M)
+        if stop:
+            tail = tail[: stop.start()]
+        body_lines = [
+            ln for ln in tail.split("\n") if not ln.strip().startswith("//")
+        ]
+        return re.search(r"\b" + re.escape(iv) + r"\b", "\n".join(body_lines))
+
     def el_conv(m):
         nonlocal n
         ind, coll, el, body, iv = (
@@ -74,6 +97,8 @@ def convert(path, mode):
         ):
             return m.group(0)
         if re.search(r"\b" + re.escape(iv) + r"\b", body):
+            return m.group(0)
+        if binder_survives(m, iv):
             return m.group(0)
         n += 1
         return (
@@ -103,6 +128,8 @@ def convert(path, mode):
         # mid-body copy too — converting a step-2 walk to step-1
         # with the reassignment left inside the for body.
         if re.search(re.escape(iv) + r" (= [^=]|\+=)", body):
+            return m.group(0)
+        if binder_survives(m, iv):
             return m.group(0)
         n += 1
         return (

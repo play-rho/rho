@@ -28,6 +28,10 @@
 #     >=1 site and loop_audit stays clean on the converted copy
 #     (the count flips when the modernization wave lands — the row
 #     retires alongside it, c_shadow_lint_test's control-4 shape)
+#  13. -r the SURVIVOR class is REJECTED (the index read after the
+#     loop — the 2026-11-27 tier-0 flight's static_fixtures find)
+#  14. -e the same class is REJECTED (the index vanishes entirely)
+#  15. the survivor guard is not overbroad (a clean walk converts)
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -223,8 +227,70 @@ n=$(printf '%s\n' "$out" | sed 's/.*converted //')
 case "$n" in ''|0) echo "FAIL 12 live grip: $out"; bad=1 ;; esac
 $LA "$WORK/live_copy.rho" > /dev/null || { echo "FAIL 12 loop_audit red on converted copy"; bad=1; }
 
+# --- 13. -r the SURVIVOR class is REJECTED (the 2026-11-27 tier-0
+# flight find: static_fixtures' pad-to-width while kept reading the
+# index's final value after the loop; the for binder is scoped to
+# the body, so the dangling read refuses — loudly, but only when
+# some battery flies the file. The converter now refuses at the
+# source: the hand form keeps the value alive.)
+cat > "$WORK/r_survivor.rho" <<'EOF'
+fn pad(f: Vec[u8], s: string) -> Vec[u8] {
+  let mut si: usize = 0;
+  while si < len(s) {
+    f.push(s[si]);
+    si = si + 1;
+  }
+  while si < 10 {
+    f.push(32);
+    si = si + 1;
+  }
+  return f;
+}
+EOF
+cp "$WORK/r_survivor.rho" "$WORK/r_survivor_before.rho"
+$ML -r "$WORK/r_survivor.rho" > /dev/null
+cmp -s "$WORK/r_survivor.rho" "$WORK/r_survivor_before.rho" \
+  || { echo "FAIL 13 survivor converted (the dangling-read class)"; bad=1; }
+
+# --- 14. -e the same class is REJECTED (the index vanishes in the
+# element form, so any post-loop mention breaks the same way)
+cat > "$WORK/e_survivor.rho" <<'EOF'
+fn total(v: Vec[i64]) -> i64 {
+  let mut n: i64 = 0;
+  let mut i: usize = 0;
+  while i < v.len() {
+    let x = v.get(i).get();
+    n = n + x;
+    i = i + 1;
+  }
+  printf("walked {}\n", i);
+  return n;
+}
+EOF
+cp "$WORK/e_survivor.rho" "$WORK/e_survivor_before.rho"
+$ML -e "$WORK/e_survivor.rho" > /dev/null
+cmp -s "$WORK/e_survivor.rho" "$WORK/e_survivor_before.rho" \
+  || { echo "FAIL 14 -e survivor converted"; bad=1; }
+
+# --- 15. the guard is not overbroad: a clean walk on the SAME
+# shapes (binder absent after the loop) still converts
+cat > "$WORK/r_clean_after.rho" <<'EOF'
+fn pad(f: Vec[u8], s: string) -> Vec[u8] {
+  let mut si: usize = 0;
+  while si < len(s) {
+    f.push(s[si]);
+    si = si + 1;
+  }
+  f.push(32);
+  return f;
+}
+EOF
+$ML -r "$WORK/r_clean_after.rho" > /dev/null
+grep -q "for si in 0..len(s)" "$WORK/r_clean_after.rho" \
+  || { echo "FAIL 15 clean walk refused by the survivor guard"; bad=1; }
+
 if [ $bad -eq 0 ]; then
-  echo "modernize_loops_test: 12/12 passed"
+  echo "modernize_loops_test: 15/15 passed"
   exit 0
 fi
 echo "modernize_loops_test: RED"

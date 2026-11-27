@@ -415,8 +415,10 @@ pub fn ar_raw_member(mut f: Vec[u8], nm: string, size_str: string, end0: u8) {
     f.push(32);
     p = p + 1;
   }
-  for si in 0..len(size_str) {
+  let mut si: usize = 0;
+  while si < len(size_str) {
     f.push(size_str[si]);
+    si = si + 1;
   }
   while si < 10 {
     f.push(32);
