@@ -1424,19 +1424,23 @@ test "const static extern use and test parse" {
   }
 }
 test "the type grammar covers the frozen forms" {
-  let src = "struct S { a: ?i32, b: []u8, c: weak[Pt], d: fn(u8), " + "e: fn(i32) -> string, f: Map[string, i32], g: Self, h: []?f64 }";
+  // W.R19 B2: the optional's frozen spelling is POSTFIX — the
+  // sugar renders authored (i32?, []f64?) and the long form keeps
+  // its own spelling (both spellings are law, §8)
+  let src = "struct S { a: i32?, b: []u8, c: weak[Pt], d: fn(u8), " + "e: fn(i32) -> string, f: Map[string, i32], g: Self, h: []f64?, i: Option[i32] }";
   match parse.parse_file(src) {
     Result.Ok(pf) => {
       let fs = pf.decls.get(0).get().fields;
-      assert(fs.len() == 8);
-      assert(check.render(fs.get(0).get().ty) == "Option[i32]");
+      assert(fs.len() == 9);
+      assert(check.render(fs.get(0).get().ty) == "i32?");
       assert(check.render(fs.get(1).get().ty) == "[]u8");
       assert(check.render(fs.get(2).get().ty) == "weak[Pt]");
       assert(check.render(fs.get(3).get().ty) == "fn(u8)");
       assert(check.render(fs.get(4).get().ty) == "fn(i32) -> string");
       assert(check.render(fs.get(5).get().ty) == "Map[string, i32]");
       assert(check.render(fs.get(6).get().ty) == "Self");
-      assert(check.render(fs.get(7).get().ty) == "[]Option[f64]");
+      assert(check.render(fs.get(7).get().ty) == "[]f64?");
+      assert(check.render(fs.get(8).get().ty) == "Option[i32]");
     },
     Result.Err(e) => {
       assert(false);

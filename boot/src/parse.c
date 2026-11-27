@@ -788,30 +788,33 @@ static void parse_use_decl(P *p, bool pub, Node ***decls) {
     if (first.id == 0) return;
     APUSH(segs, first);
 
-    if (p_at(p, T_DOT) && p->toks[p->pos + 1].kind == T_LBRACE) {
-        p->pos += 2;   // '.' '{'
-        if (!p_at(p, T_RBRACE)) {
-            for (;;) {
-                Node *one = node_new(ND_USE, start);
-                one->pub = pub;
-                Sym item = p_expect_ident(p, "an item name");
-                if (item.id == 0) return;
-                for (usize i = 0; i < ALEN(segs); i++)
-                    APUSH(one->u.use_.segs, segs[i]);
-                APUSH(one->u.use_.segs, item);
-                if (p_eat(p, T_AS)) one->u.use_.as = p_expect_ident(p, "a binding name");
-                p_stamp_end(p, one);
-                APUSH(*decls, one);
-                if (!p_eat(p, T_COMMA)) break;
-                if (p_at(p, T_RBRACE)) break;
+    // W.R19 A3: the brace sugar may follow ANY prefix (syntax
+    // §4.4 — `use a.{x}`, `use a.b.{x}`, `use a.b.c.{x}` are one
+    // form); the old grammar accepted it at the first dot only
+    for (;;) {
+        if (p_at(p, T_DOT) && p->toks[p->pos + 1].kind == T_LBRACE) {
+            p->pos += 2;   // '.' '{'
+            if (!p_at(p, T_RBRACE)) {
+                for (;;) {
+                    Node *one = node_new(ND_USE, start);
+                    one->pub = pub;
+                    Sym item = p_expect_ident(p, "an item name");
+                    if (item.id == 0) return;
+                    for (usize i = 0; i < ALEN(segs); i++)
+                        APUSH(one->u.use_.segs, segs[i]);
+                    APUSH(one->u.use_.segs, item);
+                    if (p_eat(p, T_AS)) one->u.use_.as = p_expect_ident(p, "a binding name");
+                    p_stamp_end(p, one);
+                    APUSH(*decls, one);
+                    if (!p_eat(p, T_COMMA)) break;
+                    if (p_at(p, T_RBRACE)) break;
+                }
             }
+            p_expect(p, T_RBRACE, "'}' in use items");
+            p_expect(p, T_SEMI, "';' after use");
+            return;
         }
-        p_expect(p, T_RBRACE, "'}' in use items");
-        p_expect(p, T_SEMI, "';' after use");
-        return;
-    }
-
-    while (p_eat(p, T_DOT)) {
+        if (!p_eat(p, T_DOT)) break;
         if (p_at(p, T_STAR)) {
             p->pos++;
             Node *one = node_new(ND_USE, start);

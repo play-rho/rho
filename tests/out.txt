@@ -345,6 +345,7 @@ ok   file:tests/diag/unsafe_native_test.rho
 ok   file:tests/diag/unsafe_native_unknown_test.rho
 ok   file:tests/diag/unsafe_table_test.rho
 ok   file:tests/diag/unsafe_window_test.rho
+ok   file:tests/diag/use_star_plain_test.rho
 ok   file:tests/diag/usize_ceiling_test.rho
 ok   file:tests/diag/v128_arr_test.rho
 ok   file:tests/diag/v128_ffi_test.rho
@@ -690,4 +691,4 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-692/692 passed
+693/693 passed
