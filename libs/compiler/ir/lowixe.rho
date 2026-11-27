@@ -69,6 +69,8 @@ use lowhelp.row_base_of;
 use lowhelp.vec1;
 use lowhelp.is_weak_ty;
 use lowidx.bounds_check;
+use lowidx.signed_range_trap;
+use lowidx.wide_range_trap;
 use lowidx.elem_addr;
 use lowidx.elem_width_of;
 use lowidx.lane_to_i32;
@@ -450,6 +452,9 @@ pub fn low_idx_slot[WC: LowExprCore](mut lw: Lower, e_idx: Node, base: u32, chec
     let w = materialize(mut lw, iv, IrTy.I64);
     let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
     if check {
+      // W.R19 C1: the conversion guard first (negative or past the
+      // target's usize), then the bounds compare in the lane
+      wide_range_trap(mut lw, w);
       let len64 = lane_to_i64(mut lw, Val.Reg(lenr), Ty.Usize);
       let bad = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GeU, Val.Reg(w), Val.Reg(len64)));
       let trap_b = oob_trap(mut lw, "index out of bounds");
@@ -463,6 +468,10 @@ pub fn low_idx_slot[WC: LowExprCore](mut lw: Lower, e_idx: Node, base: u32, chec
   let idx = lane_to_i32(mut lw, iv, it);
   let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
   if check {
+    // W.R19 C1: the signed lanes carry the conversion guard
+    if same(it, Ty.I8) || same(it, Ty.I16) || same(it, Ty.I32) {
+      signed_range_trap(mut lw, idx);
+    }
     let trap_b = oob_trap(mut lw, "index out of bounds");
     bounds_check(mut lw, lenr, idx, trap_b);
   }

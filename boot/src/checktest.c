@@ -55,6 +55,17 @@ static void expect_fail(const char *name, const char *main_src,
     diag_reset();
 }
 
+// W.R19 C1: the acceptance twin — the source compiles clean (the
+// widened seats' positive pins)
+static void expect_ok(const char *name, const char *main_src) {
+    diag_reset();
+    diag_set_sink(NULL, 0);
+    Ck *ck = build_inner(name, main_src);
+    t_ok(ck != NULL && ck->ok, "expected %s to compile, got a refusal",
+         name);
+    diag_reset();
+}
+
 // ---- B4.1: symbols ----------------------------------------------------------------
 
 static void prelude_identity(void) {
@@ -405,12 +416,14 @@ static void misc_laws(void) {
                 "needs a zero-safe element");
     // the count lane is i32/usize only (self's law; the 2026-10-05
     // parity gap — boot silently wrapped i64/u64 counts)
-    expect_fail("make-count-i64",
-        "fn main() { let n: i64 = 4; let m = make([]i32, n); return; }\n",
-                "the make count needs usize");
-    expect_fail("make-count-u64",
-        "fn main() { let n: u64 = 4; let m = make([]i32, n); return; }\n",
-                "the make count needs usize");
+    // W.R19 C1: any integer count converts checked (the 2026-10-05
+    // parity gap's silent wrap is now the defined conversion panic
+    // for negatives and over-range values) — the in-range i64/u64
+    // counts compile
+    expect_ok("make-count-i64",
+        "fn main() { let n: i64 = 4; let m = make([]i32, n); return; }\n");
+    expect_ok("make-count-u64",
+        "fn main() { let n: u64 = 4; let m = make([]i32, n); return; }\n");
     // law 3's adaptive arm at the index/bound sites (the defect-94
     // closure): a negated BARE literal cannot adopt the usize those
     // sites demand — the suffixed -1i32 keeps law 1's own refusal,
@@ -430,9 +443,11 @@ static void misc_laws(void) {
     expect_fail("slice-bound-neg-bare-lo",
         "fn main() { let xs = make([]i32, 4); let s = xs[-1..2]; return; }\n",
                 "a negated literal cannot be 'usize'");
-    expect_fail("index-neg-suffixed-keeps-lane",
-        "fn main() { let xs = make([]i32, 4); let v = xs[-1i32]; return; }\n",
-                "index needs usize, got 'i32'");
+    // W.R19 C1: the suffixed negative keeps its lane and compiles —
+    // the runtime conversion guard owns the negative (the in-range
+    // and panic shapes pin at lang/index_signed_test)
+    expect_ok("index-neg-suffixed-keeps-lane",
+        "fn main() { let xs = make([]i32, 4); let v = xs[-1i32]; return; }\n");
     expect_fail("q-channel",
         "fn f(o: Option[i32]) -> i32 { let x = o?; return x; }\nfn main() { return; }\n",
                 "same channel");

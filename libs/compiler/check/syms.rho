@@ -1340,8 +1340,6 @@ pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
 }
 // W.paystamp CUT 2: THE READER — a decl-sensitive consumer
 // resolves a stamped App through the DECLARING home's scope FIRST
-
-
 // W.R19 A5: the qualified type path — 'a.b.Type' names a type
 // through the scope's module bindings (syntax §4.4: the alias is
 // the short form of a qualified path; §3's app rule lets type
@@ -1391,7 +1389,6 @@ pub fn resolve_qualified_type(ck: Ck, name: string) -> Option[TypeSym] {
     },
   }
 }
-
 // (boot's resolution law, emit.c: the annotation stamp answers,
 // the name ladder only on the miss). The home's view is the
 // writer's own rungs — its decls table, its item imports — so the

@@ -19,8 +19,7 @@ Every panic prints exactly `panic: <message>` on stderr and exits
 | --------------------- | ------------------------------------------- |
 | `index out of bounds` | `s[i]` with `i >= len(s)` — slices, strings, and arrays |
 | `slice out of bounds` | invalid `s[a..b]` or `s[a..=b]` bounds, including a closed upper bound at the target's maximum `usize` whose exclusive successor cannot be represented ([`spec/type-system.md`](../spec/type-system.md) §20; defect A9 tracks the current desugar bug) |
-| `make count negative` | **Current behavior until W.R19 C1 lands**: `make([]T, n)` with `n < 0`, including a comptime-known negative |
-| `index out of range` | **Pending W.R19 C1, not current behavior**: an integer at a [`spec/type-system.md`](../spec/type-system.md) §20 conversion seat is negative or cannot be represented by the target's `usize`; C1 retires `make count negative` in the same landing |
+| `index out of range` | an integer at a [`spec/type-system.md`](../spec/type-system.md) §20 conversion seat (an index, a slice bound, a `make` count) is negative or cannot be represented by the target's `usize` — **landed 2026-11-28 (W.R19 C1)**; the retired `make count negative` spelling folded into this row |
 | `division by zero` | `/0` and `%0`, comptime or runtime, signed or unsigned, on every road — both compilers' wasm seats, both native ISels, and the comptime fold answer the same message (the cross-road split the unsigned boot seat used to carry retired at A11's backend-guard landing, 2026-11-26) |
 | `out of memory` | allocator growth failure |
 | `stack overflow` | unbounded user recursion |
@@ -72,7 +71,7 @@ set that must migrate before C1 may be called landed:
 | --- | --- |
 | `index out of bounds` / `slice out of bounds` | `lang/array_*`, `strops/slicing`, the truncation fuzz leg (truncated sources stay defined) |
 | maximum closed slice bound (defect A9) | new exit-101/stderr regression required by TODO.md W.R19 A9; not currently present |
-| `make count negative` | `lang/make_negative_test`, `lang/make_negative_var_test` |
+| `index out of range` | `lang/make_negative_test`, `lang/make_negative_var_test`, `lang/index_signed_test` |
 | `index out of range` (pending C1) | current `make` anchors above plus `diag/make_count_type_test` and `diag/make_neg_unfit_test`; new conversion fixtures are registered and these anchors migrate at C1's landing |
 | `division by zero` | `corpus/082_panic_div_test.rho` pins constant `/0`; the runtime matrix is pinned whole on every road — `lang/div_zero_signed_test.rho` (i64), `lang/div_zero_s32_test.rho` (i32), `lang/div_zero_unsigned_test.rho` (usize), `lang/div_zero_u64_test.rho` (u64), `lang/rem_zero_signed_test.rho` (i64), `lang/rem_zero_s32_test.rho` (i32), `lang/rem_zero_test.rho` (usize), `lang/rem_zero_u64_test.rho` (u64) for the guards, `lang/divmin_test.rho` + `lang/modmin_test.rho` for A10's defined MIN/-1 answers |
 | `out of memory` | the allocator's own growth-failure stop (no fixture can force the host's memory ceiling deterministically) |

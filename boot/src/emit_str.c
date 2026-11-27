@@ -404,19 +404,56 @@ static void emit_bounds_check64(Em *em, u32 len_slot, u32 idx64_slot) {
     e(em, OP_END, 0);
 }
 
+// W.R19 C1 (type-system §20): the checked conversion to the usize
+// lane — a negative signed value, or a 64-lane value past the
+// target's usize, answers the defined panic BEFORE the bounds
+// compare (a negative index is the conversion's refusal, not the
+// bounds' own text)
+static void emit_usize_guard32(Em *em, u32 idx_slot) {
+    e(em, OP_LOCAL_GET, idx_slot);
+    e(em, OP_I32_CONST, 0);
+    e(em, OP_I32_LT_S, 0);
+    ebtv(em, OP_IF);
+    emit_panic(em, "index out of range");
+    e(em, OP_END, 0);
+}
+
+static void emit_usize_guard64(Em *em, u32 idx64_slot) {
+    // signed: < 0; unsigned: > u32-max — either is
+    // unrepresentable on the target's usize lane
+    e(em, OP_LOCAL_GET, idx64_slot);
+    e(em, OP_I64_CONST, 0);
+    e(em, OP_I64_LT_S, 0);
+    e(em, OP_LOCAL_GET, idx64_slot);
+    e(em, OP_I64_CONST, 4294967295);
+    e(em, OP_I64_GT_U, 0);
+    e(em, OP_I32_OR, 0);
+    ebtv(em, OP_IF);
+    emit_panic(em, "index out of range");
+    e(em, OP_END, 0);
+}
+
 // emit an index expression and land it on the i32 address lane
 // (W.R16: every integer width indexes — the i64 lane checks
 // before its wrap, a float lane saturates onto the lane; the
 // string receiver's historical float acceptance rides until the
-// 0.3.0 tightening). check=false rides the W.R5 proof.
+// 0.3.0 tightening). check=false rides the W.R5 proof. W.R19 C1:
+// the signed lanes carry the conversion guard ahead of the
+// bounds compare
 static u32 emit_idx_slot(Em *em, Node *idx, u32 len_slot, bool check) {
     Sem *is = sem_of(idx);
     ValType lt = is && is->ty ? lane_of(is->ty) : VT_I32;
+    Ty *it = is && is->ty ? is->ty : NULL;
+    bool signed32 = it && (it->kind == TY_I8 || it->kind == TY_I16
+                           || it->kind == TY_I32);
     emit_expr(em, idx);
     if (lt == VT_I64) {
         u32 w = new_slot(em, ty_new(TY_I64));
         e(em, OP_LOCAL_SET, w);
-        if (check) emit_bounds_check64(em, len_slot, w);
+        if (check) {
+            emit_usize_guard64(em, w);
+            emit_bounds_check64(em, len_slot, w);
+        }
         e(em, OP_LOCAL_GET, w);
         e(em, OP_I32_WRAP_I64, 0);
     } else {
@@ -425,7 +462,10 @@ static u32 emit_idx_slot(Em *em, Node *idx, u32 len_slot, bool check) {
     }
     u32 i = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, i);
-    if (lt != VT_I64 && check) emit_bounds_check(em, len_slot, i);
+    if (check) {
+        if (lt != VT_I64 && signed32) emit_usize_guard32(em, i);
+        if (lt != VT_I64) emit_bounds_check(em, len_slot, i);
+    }
     return i;
 }
 
@@ -690,6 +730,12 @@ void emit_slice(Em *em, Node *n) {
             emit_expr(em, n->u.range.lo);
             emit_lane_to_i64(em, ls && ls->ty ? lane_of(ls->ty) : VT_I32);
             e(em, OP_LOCAL_SET, lo_w);
+            // W.R19 C1: the bound's own conversion guard (a negative
+            // signed, or a value past the target's usize, is the
+            // conversion's refusal — ahead of the bounds compares)
+            if (ls && ls->ty && (ls->ty->kind == TY_I64
+                                 || ls->ty->kind == TY_U64))
+                emit_usize_guard64(em, lo_w);
         } else {
             e(em, OP_I64_CONST, 0);
             e(em, OP_LOCAL_SET, lo_w);
@@ -698,6 +744,9 @@ void emit_slice(Em *em, Node *n) {
             emit_expr(em, n->u.range.hi);
             emit_lane_to_i64(em, hs && hs->ty ? lane_of(hs->ty) : VT_I32);
             e(em, OP_LOCAL_SET, hi_w);
+            if (hs && hs->ty && (hs->ty->kind == TY_I64
+                                 || hs->ty->kind == TY_U64))
+                emit_usize_guard64(em, hi_w);
         } else {
             e(em, OP_LOCAL_GET, b + 1);
             e(em, OP_I64_EXTEND_I32_U, 0);
@@ -746,6 +795,10 @@ void emit_slice(Em *em, Node *n) {
             else if (lane_of(ls->ty) == VT_F32) e(em, OP_I32_TRUNC_SAT_F32, 0);
         }
         e(em, OP_LOCAL_SET, lo);
+        // W.R19 C1: the signed bound's conversion guard
+        if (ls && ls->ty && (ls->ty->kind == TY_I8 || ls->ty->kind == TY_I16
+                             || ls->ty->kind == TY_I32))
+            emit_usize_guard32(em, lo);
     } else {
         e(em, OP_I32_CONST, 0);
         e(em, OP_LOCAL_SET, lo);
@@ -757,6 +810,9 @@ void emit_slice(Em *em, Node *n) {
             else if (lane_of(hs->ty) == VT_F32) e(em, OP_I32_TRUNC_SAT_F32, 0);
         }
         e(em, OP_LOCAL_SET, hi);
+        if (hs && hs->ty && (hs->ty->kind == TY_I8 || hs->ty->kind == TY_I16
+                             || hs->ty->kind == TY_I32))
+            emit_usize_guard32(em, hi);
     } else {
         e(em, OP_LOCAL_GET, b + 1);
         e(em, OP_LOCAL_SET, hi);

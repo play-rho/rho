@@ -1,13 +1,17 @@
-// spec: type-system §20 + spec §7 (N1.0 slice 11b) — a negative
-// make count is the defined panic, in either lane; a comptime-
-// known negative panics HERE rather than refusing to compile,
-// exactly as 1/0 does. The zero count stays legal (a zero-length
-// slice is a real value), and the usize lane cannot name one.
+// spec: type-system §20 + spec §7 (N1.0 slice 11b, W.R19 C1) — a
+// negative make count is the defined panic `index out of range`
+// (the §20 conversion seat's own text; C1 retired the make count
+// negative spelling), in either lane; a comptime-known negative
+// panics HERE rather than refusing to compile, exactly as 1/0
+// does — and a folded negative that types usize (0 - 1 under the
+// literal adaptation) panics the same way: the guard rides the
+// VALUE, not the static lane. The zero count stays legal (a
+// zero-length slice is a real value).
 // exit: 101
 // out: zero=0
 // out: lit=4
 // out: usize=4
-// err: panic: make count negative
+// err: panic: index out of range
 fn main() -> i32 {
   let z = make([]i32, 0);
   printf("zero={}\n", len(z));

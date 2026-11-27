@@ -1,0 +1,17 @@
+// spec: type-system §20 (W.R19 C1) — any integer width indexes and
+// slices with a checked conversion to the target's usize: a
+// negative signed index is the conversion's refusal
+// (`index out of range`, ahead of the bounds text), and a 64-lane
+// index past the target's usize answers the same panic instead of
+// silently wrapping. The in-range widths answer through.
+// exit: 101
+// out: in_range=20
+// err: panic: index out of range
+fn main() -> i32 {
+  let a = [10, 20, 30];
+  let i: i32 = 1;
+  printf("in_range={}\n", a[i]);
+  let n: i32 = 0 - 1;
+  printf("bad={}\n", a[n]);
+  return 0;
+}

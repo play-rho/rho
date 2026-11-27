@@ -90,10 +90,10 @@ void while_guard_check_free(void) {
         "}\n");
     // W.R5 cut 3 flipped this row's expectation once (the signed
     // idiom with the canonical shape PROVED via the sign
-    // induction); N1.0 slice 10 ends the story: the signed idiom
-    // no longer COMPILES — the index site demands usize exactly,
-    // so the type law now subsumes the sign induction (the
-    // refusal text is the row's own pin)
+    // induction); N1.0 slice 10 flipped it again (the demand for
+    // usize exactly); W.R19 C1 flips it back — the index site
+    // accepts any integer width with a checked conversion, the
+    // conversion guard owning the negative induction at runtime
     char p5[256];
     snprintf(p5, sizeof p5, "%s/e.rho", dbuf);
     write_file(p5,
@@ -138,11 +138,13 @@ void while_guard_check_free(void) {
     t_eq_i64((i64)sh(cmd), 0);
     snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/d.wasm", dbuf);
     t_eq_i64((i64)sh(cmd), 0);
-    // p5: the signed idiom is REFUSED (slice 10's window — the
-    // build itself must fail with the index law's text)
+    // p5: the signed idiom COMPILES again — W.R19 C1 re-opened the
+    // index site to any integer width with a checked conversion
+    // (the N1.0 slice-10 refusal is superseded; the sign
+    // induction's safety rides the conversion and bounds guards)
     snprintf(cmd, sizeof cmd,
              "./build/rho build %s -o %s/e.wasm >/dev/null 2>&1", p5, dbuf);
-    t_eq_i64((i64)sh(cmd), 1);
+    t_eq_i64((i64)sh(cmd), 0);
 }
 
 // W.R5 cut 3, slice-10 migrated: the signed idiom itself no
@@ -329,12 +331,16 @@ void while_signed_check_free(void) {
     t_eq_i64((i64)sh(cmd), 0);
     snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/b.wasm", dbuf);
     t_eq_i64((i64)sh(cmd), 1);
-    // p3: the negative-init idiom is REFUSED (slice 10 — the
-    // type law subsumes the negative class the sign induction
-    // once policed)
+    // p3: the negative-init idiom COMPILES since W.R19 C1 re-opened
+    // the index site to any integer width — and the wild negative
+    // induction traps at the runtime conversion guard (the sign
+    // class the slice-10 type law once policed now rides the
+    // value-based guard)
     snprintf(cmd, sizeof cmd,
              "./build/rho build %s -o %s/c.wasm >/dev/null 2>&1", p3, dbuf);
-    t_eq_i64((i64)sh(cmd), 1);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd, "./build/rho run %s >/dev/null 2>&1", p3);
+    t_eq_i64((i64)sh(cmd), 101);
     // p4/p6/p8: FREE under the guard law — the +2 step, the
     // defer, and the pre-loop write all land AFTER the access
     // (the order rule; the sign induction's stricter write

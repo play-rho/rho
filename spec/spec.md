@@ -111,13 +111,12 @@ type must be initialized. `make([]T, n)` requires a zero-safe `T`;
 `make([]T, n, fill)` accepts any `T` and fills every slot with
 `fill` — **shared, not cloned**: each slot receives a reference to
 the same object (one retain per slot); clone explicitly when
-distinct objects are wanted. **W.R19 C1 (implementation pending)**
+distinct objects are wanted. **W.R19 C1 (landed 2026-11-28)**
 extends `make`'s count to any integer and converts it to `usize`
 under `type-system.md` §20. A negative or target-unrepresentable
-count then panics `index out of range` at runtime, including when
-the value is comptime-known; until C1, a negative count keeps the
-current `make count negative` behavior in §3. Zero is legal in both
-states. The empty slice is reachable two ways (the
+count panics `index out of range` at runtime, including when the
+value is comptime-known and whichever spelling computed it (the
+guard rides the value, not the static lane). Zero is legal. The empty slice is reachable two ways (the
 `[]` literal and `make([]T, 0)`), and the two ways own different
 memory — **the `[]` literal is the null pair**: `(0, 0)` on two
 const lanes, no counted block, the null base owned by every
@@ -302,8 +301,7 @@ channel.
 | --------------------- | ------------------------------------------- |
 | `index out of bounds` | `s[i]` with `i >= len(s)` — slices, strings, and arrays |
 | `slice out of bounds` | invalid `s[a..b]` or `s[a..=b]` bounds, including a closed upper bound at the target's maximum `usize` whose exclusive successor cannot be represented (`type-system.md` §20; A9 landed 2026-11-27 — the checked successor rides both compilers' lowering, the authored `..=` prints back in both printers) |
-| `make count negative` | **Current behavior until W.R19 C1 lands**: `make([]T, n)` with `n < 0`, including a comptime-known negative |
-| `index out of range` | **Pending W.R19 C1, not current behavior**: an integer at a `type-system.md` §20 conversion seat is negative or cannot be represented by the target's `usize`; C1 retires `make count negative` in the same landing |
+| `index out of range` | an integer at a `type-system.md` §20 conversion seat (an index, a slice bound, a `make` count) is negative or cannot be represented by the target's `usize` — **landed 2026-11-28 (W.R19 C1)**; the retired `make count negative` spelling folded into this row |
 | `division by zero`    | `/0` and `%0`, comptime or runtime, signed or unsigned, on every road — both compilers' wasm seats, both native ISels, and the comptime fold answer the same message (the unsigned boot seat's split retired at A11's landing, 2026-11-26) |
 | `out of memory`       | allocator growth failure                    |
 | `stack overflow`      | unbounded user recursion                   |

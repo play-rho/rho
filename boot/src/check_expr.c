@@ -1004,9 +1004,11 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         // adapt through the want above; the any-int and float-
         // saturating transitional acceptances are gone)
         if (t->kind == TY_STRING) {
-            if (i->kind != TY_USIZE && !ty_is_err(i)) {
-                // W.0.2.4a: an OPEN binding freezes to the demanded
-                // usize; the re-check agrees
+            // W.R19 C1 (type-system §20): any integer converts to
+            // the usize lane checked — the emit's sign and
+            // representable-range guards answer the defined panic;
+            // non-integers refuse as before
+            if (!ty_is_int(i) && !ty_is_err(i)) {
                 int fz = oin_try_freeze2(c, e->u.index.idx,
                                          ty_new(TY_USIZE));
                 if (fz == 0)
@@ -1018,7 +1020,8 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             return sem_set(e, ty_new(TY_U8))->ty;
         }
         if (t->kind == TY_SLICE) {
-            if (i->kind != TY_USIZE && !ty_is_err(i)) {
+            // W.R19 C1: any integer width converts checked (§20)
+            if (!ty_is_int(i) && !ty_is_err(i)) {
                 int fz2 = oin_try_freeze2(c, e->u.index.idx,
                                           ty_new(TY_USIZE));
                 if (fz2 == 0)
@@ -1051,7 +1054,8 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             // already typed it); the receiver AND the index must be
             // side-effect-free — every arm re-reads both
             if (ty_is_err(i)) return sem_set(e, ty_err())->ty;
-            if (i->kind != TY_USIZE) {
+            // W.R19 C1: any integer width converts checked (§20)
+            if (!ty_is_int(i)) {
                 int fz3 = oin_try_freeze2(c, ix, ty_new(TY_USIZE));
                 if (fz3 == 0)
                     return ck_expr(c, e, want);
@@ -1153,16 +1157,19 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         Ty *t = ck_expr(c, e->u.range.recv, NULL);
         // slice 10: the bounds are the index law's twin — usize
         // exactly (literals adapt through the want)
+        // W.R19 C1 (type-system §20): any integer bound converts to
+        // the usize lane checked — the emit's sign and
+        // representable-range guards answer the defined panic
         if (e->u.range.lo) {
             Ty *lt = ck_expr(c, e->u.range.lo, ty_new(TY_USIZE));
-            if (lt->kind != TY_USIZE && !ty_is_err(lt)) {
+            if (!ty_is_int(lt) && !ty_is_err(lt)) {
                 diag_err(e->u.range.lo->span,
                          "slice bound needs usize, got '%s'", ty_fmt(lt));
             }
         }
         if (e->u.range.hi) {
             Ty *ht = ck_expr(c, e->u.range.hi, ty_new(TY_USIZE));
-            if (ht->kind != TY_USIZE && !ty_is_err(ht)) {
+            if (!ty_is_int(ht) && !ty_is_err(ht)) {
                 diag_err(e->u.range.hi->span,
                          "slice bound needs usize, got '%s'", ty_fmt(ht));
             }
@@ -1262,8 +1269,11 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             // the count lane is i32/usize (self's law; no implicit
             // conversions — boot silently wrapping an i64/u64 count
             // to i32 was the parity gap filed 2026-10-05)
-            if (!ty_is_err(ct) && ct->kind != TY_I32
-                && ct->kind != TY_USIZE) {
+            // W.R19 C1: any integer count converts checked (§20);
+            // a negative (signed) or unrepresentable count panics
+            // 'index out of range' at runtime — the make count
+            // negative text retires
+            if (!ty_is_err(ct) && !ty_is_int(ct)) {
                 diag_err(e->u.make.count->span,
                          "the make count needs usize, got '%s'",
                          ty_fmt(ct));

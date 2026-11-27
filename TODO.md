@@ -534,7 +534,27 @@ the landed slices — lives in the phase file; this is the map onto them.
       `V.default()` through an item alias) plus the item-alias
       inference lag — the call lanes' type-head resolution rides
       cut 2 → A8 LANDED 2026-11-28 (session 200, whole: both binders refuse duplicate-import and import-vs-own-declaration collisions through one seat each — boot's bind_import over all nine puts, the self's twin over all eight, Binding carrying the dotted source the diagnostic names; the migration swept 43 duplicate-line files, 297 pub-use-shadowed plain lines out of nine facades, the wasm/prelude_text dead bindings out of six more, and facade_selfuse's star-vs-explicit pair migrated with its pin 53→74; fixtures use_dup_identical/targets/alias/own_item_test.rho judged under both runners + boot's use_dup_collision white-box + the portmap row; selftest 2610/0, suite 697/697, zero same-name multi-binds on the re-scan) →
-      C1 (the cast cliff) → B3/B4/B5/B6/B7 → C2. D1/D2's
+      C1 (LANDED 2026-11-28, session 200, whole: any integer width
+      indexes, slices, and counts with a checked conversion to the
+      target's usize — the check side's 0.3.0-tightening refusals
+      re-opened on both compilers, the emit side's conversion guards
+      added (a negative signed, or a 64-lane value past the target's
+      usize, answers `index out of range` ahead of the bounds
+      compare — the make count negative spelling retired, its row
+      folded into the catalog's index out of range, the panic_cov
+      allowlists synced); the comptime fold's folded-negative-count
+      hole closed by the value-based guard (a `0 - 1` count types
+      usize under the literal adaptation and handed back a 4 GiB
+      slice — boot answering an ENGINE memory fault); and the
+      widened seats EXPOSED a real elision-correctness defect — the
+      W.R5 guard-proof marking was name-keyed and a shadowing
+      match-arm payload binder inherited the counter's proof — fixed
+      by the identity-keyed marking (GuardPair carries the counter's
+      resolved Local) with the while-seat marking moved post-check;
+      the canary re-pinned; three 0.3.0-tightening fixtures migrated
+      to positive pins + index_signed/index_wide landed; the A9
+      max-bound regression re-run green under the conversion seam
+      (index_wide_test)) → B3/B4/B5/B6/B7 → C2. D1/D2's
       instruments and D1's hardening are landed. Landed
       2026-11-26/27: A1 (16ba5fa — owns D1's fixture adoption),
       A10 (851a9e8; the arm's signed-only scope + the stale div

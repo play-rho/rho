@@ -58,6 +58,12 @@ bool guard_pair_of(Node *cond, GuardPair *out) {
     out->base = arg->u.path.segs[0];
     out->signed_form = signed_form;
     out->snap.id = 0;
+    // W.R19 C1: the counter's resolved binding for the identity-keyed
+    // mark walk (a shadow binder named alike must never inherit the
+    // proof — the name alone stopped being the law when C1 re-opened
+    // the signed shapes the marking never saw before)
+    Sem *is = sem_of(li);
+    out->iloc = is && is->local ? is->loc : NULL;
     return true;
 }
 
@@ -154,6 +160,13 @@ static void mark_guarded_expr(Node *e, const GuardPair *pairs,
         if (ix && ix->kind == ND_PATH && ALEN(ix->u.path.segs) == 1) {
             for (usize p = 0; p < np; p++) {
                 if (!sym_eq(ix->u.path.segs[0], pairs[p].ivar)) continue;
+                // W.R19 C1: the name is not the law — the index's
+                // RESOLVED binding must be the guard's own counter
+                // (a match arm's payload binder named alike is a
+                // different variable with a different value)
+                Sem *ixs = sem_of(ix);
+                if (!ixs || !ixs->local || ixs->loc != pairs[p].iloc)
+                    continue;
                 Node *rv = e->u.index.recv;
                 if (!rv || rv->kind != ND_PATH
                     || ALEN(rv->u.path.segs) != 1
@@ -1364,6 +1377,10 @@ static bool snapshot_pair_of(Node *cond, GuardPair *out) {
     out->snap = le->u.path.segs[0];
     out->signed_form = false;
     out->base.id = 0;   // the caller fills it from the let's init
+    // W.R19 C1: the counter's resolved binding for the identity
+    // mark walk (the sems exist — the snapshot pass runs post-check)
+    Sem *is = sem_of(li);
+    out->iloc = is && is->local ? is->loc : NULL;
     return true;
 }
 

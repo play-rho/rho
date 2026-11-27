@@ -238,6 +238,8 @@ use lowhelp.ls_empty;
 use lowhelp.st_name;
 use lowhelp.NBld;
 use lowidx.bounds_check;
+use lowidx.signed_range_trap;
+use lowidx.wide_range_trap;
 use lowidx.elem_addr;
 use lowidx.elem_width_of;
 use lowidx.lane_to_i32;
@@ -870,7 +872,12 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         if lw.err != "" || lw.dead {
           return Val.I64(0);
         }
-        lane_to_i32(mut lw, v, lot)
+        let r3 = lane_to_i32(mut lw, v, lot);
+        // W.R19 C1: the signed bound's conversion guard
+        if same(lot, Ty.I8) || same(lot, Ty.I16) || same(lot, Ty.I32) {
+          signed_range_trap(mut lw, r3);
+        }
+        r3
       },
       Option.None => lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0))),
     };
@@ -880,7 +887,11 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         if lw.err != "" || lw.dead {
           return Val.I64(0);
         }
-        lane_to_i32(mut lw, v, hit2)
+        let r4 = lane_to_i32(mut lw, v, hit2);
+        if same(hit2, Ty.I8) || same(hit2, Ty.I16) || same(hit2, Ty.I32) {
+          signed_range_trap(mut lw, r4);
+        }
+        r4
       },
       Option.None => lenr,
     };
@@ -1099,17 +1110,23 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   if lw.err != "" || lw.dead {
     return Val.I64(0);
   }
-  let cnt = materialize(mut lw, cv, IrTy.I32);
-  // §7: the i32 lane checks its sign at runtime — "make count
-  // negative" — the usize lane cannot name one, and a comptime-
-  // known negative still panics here (the 1/0 law)
-  if same(ct, Ty.I32) {
-    let trap_b = oob_trap(mut lw, "make count negative");
-    let bad = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtS, Val.Reg(cnt), Val.I64(0)));
-    let ok_b = new_block(mut lw);
-    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec.default(), ok_b, Vec.default()));
-    lw.cur = ok_b;
-    lw.dead = false;
+  // W.R19 C1 (type-system §20): any integer count converts to the
+  // usize lane checked — a negative signed count, or a 64-lane
+  // count past the target's usize, answers the defined panic (the
+  // make count negative text retires; a comptime-known negative
+  // still panics here — the 1/0 law)
+  let mut cnt: u32 = 0;
+  if same(ct, Ty.I64) || same(ct, Ty.U64) {
+    let w = materialize(mut lw, cv, IrTy.I64);
+    wide_range_trap(mut lw, w);
+    cnt = lw.f.emit(lw.cur, IrTy.I32, IrOp.Cast(IrTy.I32, Val.Reg(w)));
+  } else {
+    cnt = materialize(mut lw, cv, IrTy.I32);
+    // the guard rides the VALUE, not the static lane: a folded
+    // comptime-negative count types usize (the literal adaptation)
+    // and would wrap into a giant allocation — the 1/0 law makes
+    // the panic defined whichever spelling computed it
+    signed_range_trap(mut lw, cnt);
   }
   let bytes = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(cnt), Val.I64(sz as i64)));
   let d = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.Reg(bytes), Val.Reg(bytes))));

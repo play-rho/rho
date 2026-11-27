@@ -1,0 +1,11 @@
+// spec: type-system §20 (W.R19 C1) — the 64-lane conversion: an
+// i64 index the target's usize cannot represent panics
+// `index out of range` before any wrap (2^32+k must never read k)
+// exit: 101
+// err: panic: index out of range
+fn main() -> i32 {
+  let a = [10, 20, 30];
+  let i: i64 = 4294967296;
+  printf("bad={}\n", a[i]);
+  return 0;
+}

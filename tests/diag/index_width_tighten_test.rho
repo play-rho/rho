@@ -1,9 +1,14 @@
-// spec: type-system §20 (slice 10) — the index site demands
-// usize exactly: the 0.2.x any-int acceptance (every width
-// checked in its own lane) is gone, 0.3.0's breaking window
-// expect: index needs usize, got 'i64'
+// spec: type-system §20 (W.R19 C1) — the index site accepts any
+// integer width with a checked conversion to the target's usize
+// (the 0.3.0 tightening's refusal is superseded: the i64 lane
+// checks before its wrap, so 2^32+k indexes the defined panic,
+// never k). The in-range i64 answers through; the over-range one
+// has its own fixture (index_wide_test).
+// exit: 0
+// out: 30
 fn main() -> i32 {
   let xs = [10, 20, 30];
   let a: i64 = 2;
-  return xs[a];
+  printf("{}\n", xs[a]);
+  return 0;
 }

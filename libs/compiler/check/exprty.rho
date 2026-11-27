@@ -757,7 +757,10 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // through the want; the any-int and float-saturating
     // transitional acceptances are gone)
     let it = expr_ty_g(mut ck, e.idx.get(), Option.Some(Ty.Usize), wlk);
-    let mut bad_idx = !ty_is_err(it) && !same(it, Ty.Usize);
+    // W.R19 C1 (type-system §20): any integer width converts to the
+    // usize lane checked — the emit's sign and representable-range
+    // guards answer the defined panic; non-integers refuse as before
+    let mut bad_idx = !ty_is_err(it) && !same(it, Ty.Usize) && !ty_is_int(it);
     if bad_idx {
       // W.0.2.4a: an OPEN binding freezes to the demanded usize;
       // the re-check agrees
@@ -766,7 +769,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           let fz = oin_try_freeze2(mut ck, ix, Ty.Usize);
           if fz == 0 {
             let it2 = expr_ty_g(mut ck, ix, Option.Some(Ty.Usize), wlk);
-            bad_idx = !ty_is_err(it2) && !same(it2, Ty.Usize);
+            bad_idx = !ty_is_err(it2) && !same(it2, Ty.Usize) && !ty_is_int(it2);
           } else if fz == 2 {
             bad_idx = false;
           }
@@ -878,12 +881,13 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
         },
       }
     }
-    // slice 10: the bounds are the index law's twin — usize
-    // exactly (literals adapt through the want)
+    // slice 10's bounds are the index law's twin — W.R19 C1: any
+    // integer width converts checked (type-system §20); the emit's
+    // guards answer the defined panic
     match e.lo {
       Option.Some(lo) => {
         let lot = expr_ty_g(mut ck, lo, Option.Some(Ty.Usize), wlk);
-        if !ty_is_err(lot) && !same(lot, Ty.Usize) {
+        if !ty_is_err(lot) && !same(lot, Ty.Usize) && !ty_is_int(lot) {
           bail(mut ck, "slice bound needs usize, got '" + render(lot) + "'");
         }
       },
@@ -892,7 +896,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     match e.hi {
       Option.Some(hi) => {
         let hit = expr_ty_g(mut ck, hi, Option.Some(Ty.Usize), wlk);
-        if !ty_is_err(hit) && !same(hit, Ty.Usize) {
+        if !ty_is_err(hit) && !same(hit, Ty.Usize) && !ty_is_int(hit) {
           bail(mut ck, "slice bound needs usize, got '" + render(hit) + "'");
         }
       },
@@ -1308,8 +1312,12 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     } else {
       Ty.Usize
     };
+    // W.R19 C1: any integer count converts checked (type-system
+    // §20); a negative or unrepresentable count panics
+    // 'index out of range' at runtime — the make count negative
+    // text retires
     let ct = expr_ty_g(mut ck, cn, Option.Some(cw), wlk);
-    if !ty_is_err(ct) && !same(ct, Ty.I32) && !same(ct, Ty.Usize) {
+    if !ty_is_err(ct) && !ty_is_int(ct) {
       bail(mut ck, "the make count needs usize, got '" + render(ct) + "'");
     }
     match e.fill {

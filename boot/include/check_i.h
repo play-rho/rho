@@ -368,6 +368,10 @@ typedef struct {
     Sym snap;       // W.R5 cut 4: `while i < n` with n the
                     // snapshot `let n = len(s)` — the mark walk
                     // poisons its shadows too (id 0 = none)
+    Local *iloc;    // W.R19 C1: the counter's RESOLVED binding —
+                    // the mark walk compares identity, never the
+                    // name (a shadow binder named alike — a match
+                    // arm's payload — must never inherit the proof)
 } GuardPair;
 
 Local *push_local(Ck *c, Sym name, Ty *ty, bool is_mut, Node *let);

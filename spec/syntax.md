@@ -765,12 +765,12 @@ struct_item  := '..' expr | ident [':' expr]
   zeroed (legal only for zero-safe element types) or filled with
   `fill` (any element type, shared — one retain per slot); `make`
   is syntax, not a function — the word is reserved (§2.1), none
-  may be named `make` (`spec.md` §1.3). **W.R19 C1 (implementation
-  pending)** extends the count to any integer and applies the checked
-  `usize` conversion in `type-system.md` §20. A negative or
-  target-unrepresentable count then panics `index out of range` at
-  runtime; until C1, a negative count keeps `make count negative`.
-  Zero is legal in both states.
+  may be named `make` (`spec.md` §1.3). **W.R19 C1 (landed
+  2026-11-28)** extends the count to any integer and applies the
+  checked `usize` conversion in `type-system.md` §20. A negative or
+  target-unrepresentable count panics `index out of range` at
+  runtime, whichever spelling computed it. Zero is legal in both
+  states.
 - enum variant constructors: by path (`Shape.Circle(r)`,
   `Shape.Rect(w: 7, h: 3)` — tuple or named form) or bare by the
   consumer type (`Ok(1)`, `Some(v)`, `None`; `type-system.md`

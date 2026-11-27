@@ -1,10 +1,13 @@
-// spec: type-system §20 (N1.0 slice 11b) — the make count's
-// primary is usize with the i32 compat lane; every other type
-// refuses by name (the diagnostic names the PRIMARY, never the
-// compat lane it keeps)
-// expect: the make count needs usize, got 'i64'
+// spec: type-system §20 (W.R19 C1) — the make count's primary is
+// usize with every integer width converting checked (the 0.3.0
+// refusal is superseded); an i64 count inside the target's usize
+// answers through, and a negative or over-range one panics
+// index out of range (make_negative_test's row)
+// exit: 0
+// out: 4
 fn main() -> i32 {
   let n: i64 = 4;
   let m = make([]i32, n);
+  printf("{}\n", len(m) as i64);
   return 0;
 }

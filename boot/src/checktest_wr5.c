@@ -608,10 +608,11 @@ void pattern_shadow_keeps_check(void) {
         "  printf(\"{}\\n\", sum(v, Option.Some(999)));\n"
         "  return 0;\n"
         "}\n");
-    // the shadow row (cut 3 form): the signed idiom no longer
-    // compiles (slice 10) — the sign scan's refusal case is
-    // subsumed by the index law itself; the row pins the
-    // refusal
+    // the shadow row (cut 3 form): the signed idiom COMPILES since
+    // W.R19 C1 re-opened the index site to any integer width (the
+    // 0.3.0 slice-10 refusal is superseded) — the shadow hazard's
+    // own guard is the runtime bounds check (the wild payload
+    // index traps)
     write_file(p2,
         "fn sum(xs: []i32, o: Option[i32]) -> i32 {\n"
         "  let mut i = 0;\n"
@@ -684,11 +685,19 @@ void pattern_shadow_keeps_check(void) {
     snprintf(cmd, sizeof cmd,
              "./build/rho run %s >/dev/null 2>&1", p1);
     t_eq_i64((i64)sh(cmd), 101);
-    // p2: the signed form is REFUSED (slice 10 — the sign
-    // scan's whole case load moved to the type law)
+    // p2: the signed form COMPILES (W.R19 C1) — and the shadowed
+    // payload index (999) traps at the runtime bounds check, the
+    // hazard's own guard
     snprintf(cmd, sizeof cmd,
              "./build/rho build %s -o %s/b.wasm >/dev/null 2>&1", p2, dbuf);
-    t_eq_i64((i64)sh(cmd), 1);
+    t_eq_i64((i64)sh(cmd), 0);
+    // the wild payload index KEEPS its bounds check (the identity
+    // marking never inherits the guard's proof across a shadow)
+    snprintf(cmd, sizeof cmd, "grep -q 'index out of bounds' %s/b.wasm", dbuf);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(cmd, sizeof cmd,
+             "./build/rho run %s >/dev/null 2>&1", p2);
+    t_eq_i64((i64)sh(cmd), 101);
     // p3: precise — the counter's access still proves
     snprintf(cmd, sizeof cmd,
              "./build/rho build %s -o %s/c.wasm >/dev/null 2>&1", p3, dbuf);

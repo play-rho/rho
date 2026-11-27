@@ -366,7 +366,13 @@ static void ck_stmt(Ck *c, Node *s) {
         // s — mark what proves, leave everything else checked.
         // The signed (cast) form proves nothing HERE — cut 3's
         // block-level pass owns it (the sign induction needs the
-        // anchor and the write region of the enclosing block)
+        // anchor and the write region of the enclosing block).
+        // W.R19 C1: the marking walks AFTER the body's check — the
+        // identity-keyed walk reads the index's resolved binding
+        // (a shadow binder named alike is a different local and
+        // never inherits the proof), and the sems exist only once
+        // the body has been checked
+        ck_stmt(c, s->u.loop_.body);
         {
             GuardPair gp;
             if (guard_pair_of(s->u.loop_.cond, &gp) && !gp.signed_form) {
@@ -374,7 +380,6 @@ static void ck_stmt(Ck *c, Node *s) {
                 mark_guarded_stmts(s->u.loop_.body, &gp, 1, &written);
             }
         }
-        ck_stmt(c, s->u.loop_.body);
         return;
     }
     case ND_LOOP:

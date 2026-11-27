@@ -215,6 +215,31 @@ pub fn oob_trap(mut lw: Lower, msg: string) -> u32 {
   lw.f.set_term(b, Term.Trap(msg));
   return b;
 }
+// W.R19 C1 (type-system §20): the checked conversion to the usize
+// lane — a negative signed value answers the defined panic before
+// the bounds compare (a negative index is the conversion's
+// refusal, not the bounds' own text)
+pub fn signed_range_trap(mut lw: Lower, idxr: u32) {
+  let bad = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtS, Val.Reg(idxr), Val.I64(0)));
+  let trap_b = oob_trap(mut lw, "index out of range");
+  let ok_b = new_block(mut lw);
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec.default(), ok_b, Vec.default()));
+  lw.cur = ok_b;
+  lw.dead = false;
+}
+// the 64-lane twin: a negative (the signed read) or a value past
+// the target's usize — one helper serves both 64 lanes (the LtS
+// false-positives only on values the GtU already refuses)
+pub fn wide_range_trap(mut lw: Lower, w: u32) {
+  let bad1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtS, Val.Reg(w), Val.I64(0)));
+  let bad2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(w), Val.I64(4294967295)));
+  let bad = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Bin(BinKind.Or, Val.Reg(bad1), Val.Reg(bad2)));
+  let trap_b = oob_trap(mut lw, "index out of range");
+  let ok_b = new_block(mut lw);
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec.default(), ok_b, Vec.default()));
+  lw.cur = ok_b;
+  lw.dead = false;
+}
 // idx >= len (unsigned) branches to the trap
 pub fn bounds_check(mut lw: Lower, lenr: u32, idxr: u32, trap_b: u32) {
   let bad = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GeU, Val.Reg(idxr), Val.Reg(lenr)));
