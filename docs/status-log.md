@@ -6,7 +6,7 @@ single section of `TODO.md` until 2026-10-11 (row **D1**), when the
 monolith was split and the log cut at session-date boundaries into the
 files below.
 
-**The live file is [`status-log/2026-11-27-session-199.md`](status-log/2026-11-27-session-199.md) —
+**The live file is [`status-log/2026-11-28-session-200.md`](status-log/2026-11-28-session-200.md) —
 new entries go to its top, and its heading keeps saying so.** When it
 approaches 1,000 lines, cut a new one at a session boundary, name it
 for the date span it covers, and move the entries down — never merge
@@ -14,7 +14,8 @@ two files back together.
 
 | file | span | lines | what it covers |
 | --- | --- | ---: | --- |
-| [`2026-11-27-session-199.md`](status-log/2026-11-27-session-199.md) — **live** | 2026-11-27 … | 60 | session 199 (the cut-5 retirement: the boundary law's third clause — a probe fixture's win is necessary, never sufficient) |
+| [`2026-11-28-session-200.md`](status-log/2026-11-28-session-200.md) — **live** | 2026-11-28 … | — | session 200 (the P6 fill-elision retired on the boundary law's measurement; W.R19 A8 lands whole) |
+| [`2026-11-27-session-199.md`](status-log/2026-11-27-session-199.md) | 2026-11-27 … | 60 | session 199 (the cut-5 retirement: the boundary law's third clause — a probe fixture's win is necessary, never sufficient) |
 | [`2026-11-27-session-198.md`](status-log/2026-11-27-session-198.md) | 2026-11-27 | 114 | session 198 (the review arc, the two tier-0 catches — the survivor class and the irgen_load fmt drift — the port map's two missing rows, the I5 census-driven fusion cuts 2–4, the I7 refutation, the tier-0 wall baseline 985–1018s) |
 | [`2026-11-19--11-21-s173-175-d2lnx-linux-e2.md`](status-log/2026-11-19--11-21-s173-175-d2lnx-linux-e2.md) | 2026-11-19 … 11-21 | 550 | sessions 173–175, moved verbatim at the 2026-11-21 soft-cap cut (session 181's landing crossed the ~1,000-line boundary): E2's linux window whole (the futex tail, the amd64 atomic lane, the clone tails, std.sync's E2E, the atomic bump), D2-LNX cuts 1–3 (the musl imports, the dlsym seat, the .so artifact + the load-time binding with five latent defects healed), and 175's tail (the generated header, the amd64 thunks, the ELF static-link reader + the static merge) |
 | [`2026-10-24-native-child-first-flight.md`](status-log/2026-10-24-native-child-first-flight.md) | 2026-11-24 … 11-27 | 952 | sessions 190–197 (191: W.R21 whole — the panic catalog became a checked fact, the remainder-by-zero parity find; 192: W.R20 cuts 3+4 — the re-host fanout's measured wall, the exit-oracle class's ten repairs, and THE UNFLOWED-LEG CATCH after leg pc's own never-flew find; 194: the consent pair's four measured guard heals + the batteries + gate leg tb + the D2 instrument's hardening + the wave's 132-conversion baseline + the park queue's verified pins; 197: the A-batch whole + the tier-0 gate flight's catches; 198 moved to its own file above at the session-198 cut) |

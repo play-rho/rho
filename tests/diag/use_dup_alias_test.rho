@@ -1,0 +1,8 @@
+// spec: module-system §2 (W.R19 A8) — the alias is the binding
+// name: two uses binding one alias collide like any other pair.
+// expect: duplicate import 'x'
+use std.io as x;
+use std.text as x;
+fn main() -> i32 {
+  return 0;
+}

@@ -1793,7 +1793,6 @@ test "N1.d2 CUT 3: the driver threading lands — DEBUG on/off over the whole ma
     }
   }
 }
-use driver.build_wasm;
 test "W.0.4.0 §31 (3c): the repr(C) inertness pair — every lane builds the ±attribute source byte-identically" {
   // THE ATTRIBUTE MOVES ZERO ARTIFACT BYTES: the same program with
   // and without #[repr(C)] on its structs (native100.rho's shape —

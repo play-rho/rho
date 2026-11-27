@@ -49,8 +49,6 @@ use check.lookup_type;
 use irser;
 use irser.rd_new;
 use irser.rd_new as rd_new_v;
-use irser_codec.PoolTab;
-use irser_codec.native_pool_table;
 use ir.WDelta;
 use ir.SDelta;
 use ir.CDelta;

@@ -6,7 +6,7 @@
 // reexports alone and the facade's own body refused 'unknown
 // function' / 'unknown type' on its own published surface).
 // exit: 0
-// out: 53
+// out: 74
 use fself;
 fn main() -> i32 {
   printf("{}\n", fself.facade_sum(7) + fself.dbl(4));

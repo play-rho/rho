@@ -146,6 +146,25 @@ static void ambiguity_names_both(void) {
     load_fail("main.rho", "ambiguous module 'foo'");
 }
 
+// W.R19 A8 (module-system.md §2): a repeated import is a mistake
+// to delete, never a silent no-op — two import bindings of one
+// name refuse even when target and alias are identical, and an
+// import colliding with one of the module's own declarations
+// refuses the same way. The fixture family rides
+// tests/diag/use_dup_*_test.rho under both runners.
+static void use_dup_collision(void) {
+    mk("dup");
+    wf("main.rho", "use side;\nuse side;\nfn main() { return; }\n");
+    wf("side.rho", "pub fn a() -> i32 { return 1; }\n");
+    load_fail("main.rho", "duplicate import 'side'");
+    wf("main.rho", "use side as a;\nuse side2 as a;\nfn main() { return; }\n");
+    wf("side2.rho", "pub fn b() -> i32 { return 2; }\n");
+    load_fail("main.rho", "duplicate import 'a'");
+    wf("main.rho", "use side as fnv;\nfn fnv() -> i32 { return 3; }\n"
+                   "fn main() { return fnv(); }\n");
+    load_fail("main.rho", "collides with a declaration");
+}
+
 static void main_only_in_root(void) {
     mk("mainlaw");
     wf("main.rho", "use side;\nfn main() { return; }\n");
@@ -206,6 +225,7 @@ static Test tests[] = {
     { "subpackages_closed", subpackages_closed },
     { "pub_use_forms", pub_use_forms },
     { "ambiguity_names_both", ambiguity_names_both },
+    { "use_dup_collision", use_dup_collision },
     { "main_only_in_root", main_only_in_root },
     { "cycles_detected", cycles_detected },
     { "std_reserved", std_reserved },

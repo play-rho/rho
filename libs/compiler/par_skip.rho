@@ -28,7 +28,6 @@ use driver.ser_u64;
 use driver.ser_str;
 use driver.rw_rec_scan_skip;
 use driver.inc_stub_fn;
-use driver.native_pool_table;
 use driver.IncEdges;
 use driver.inc_rec_scan;
 use driver.inc_inh_check;

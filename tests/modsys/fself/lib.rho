@@ -2,9 +2,15 @@
 // own body uses its re-exported names (the outward monopoly does
 // not hollow the inward binding). All four forms: the star, the
 // renamed item, the plain item, and the module binding itself.
+// (W.R19 A8: the star's inward binding is a binding like any
+// other, so the explicit `pub use seat.base;` this facade once
+// also carried refused as a duplicate of the star's own `base`
+// row — the plain-item form now rides mod.triple, a name the
+// star cannot cover.)
 pub use seat.*;
 pub use seat.twice as dbl;
 pub use mod;
+pub use mod.triple;
 pub fn facade_sum(x: i32) -> i32 {
-  return dbl(x) + base + mod.triple(x);
+  return dbl(x) + base + triple(x) + mod.triple(x);
 }

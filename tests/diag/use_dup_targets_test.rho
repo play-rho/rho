@@ -1,0 +1,9 @@
+// spec: module-system §2 (W.R19 A8) — two import bindings of one
+// name refuse even when each line resolves on its own; the law
+// names both paths.
+// expect: duplicate import 'io'
+use std.io;
+use std.text as io;
+fn main() -> i32 {
+  return 0;
+}

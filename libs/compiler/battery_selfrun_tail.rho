@@ -9,7 +9,6 @@ use backends.wasm.WRun;
 use backends.wasm.write;
 use backends.wasm.load;
 use backends.wasm.wasm_run;
-use backends.wasm.WElem;
 use check;
 use parse;
 use modsys;

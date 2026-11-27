@@ -30,7 +30,7 @@ still resolves (`grep -rn '<id>' docs/`).
 | Targets — identifiers, roads, gate tiers (platform) | — | [`docs/targets.md`](docs/targets.md) | registered 2026-11-24; one row per target |
 | Phase PERF — the performance line | continuous | [`docs/roadmap/phase-perf.md`](docs/roadmap/phase-perf.md) | registered 2026-11-24; **no end target**; optimization rows start after W.R19 stabilizes, while W.R20's platform prerequisites may land first (§6) |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
-| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-11-27-session-199.md`](docs/status-log/2026-11-27-session-199.md) |
+| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-11-28-session-200.md`](docs/status-log/2026-11-28-session-200.md) |
 
 ## The open rows
 
@@ -515,8 +515,7 @@ the landed slices — lives in the phase file; this is the map onto them.
       both compilers' ArmNode), the binder and the desugar's guard
       print nowhere, a pure range arm prints no `if`, an authored
       `if` rides in the AND's right arm; the `T?` row landed with
-      B2's postfix arc — B1's cells are whole) → A3/A4/A5/A8
-      (imports, one sweep) →
+      B2's postfix arc — B1's cells are whole) → A3/A5 (the imports batch's remaining cells; A4 LANDED 2026-11-27 (2a3555a), A8 LANDED 2026-11-28 (session 200, whole: both binders refuse duplicate-import and import-vs-own-declaration collisions through one seat each — boot's bind_import over all nine puts, the self's twin over all eight, Binding carrying the dotted source the diagnostic names; the migration swept 43 duplicate-line files, 297 pub-use-shadowed plain lines out of nine facades, the wasm/prelude_text dead bindings out of six more, and facade_selfuse's star-vs-explicit pair migrated with its pin 53→74; fixtures use_dup_identical/targets/alias/own_item_test.rho judged under both runners + boot's use_dup_collision white-box + the portmap row; selftest 2610/0, suite 697/697, zero same-name multi-binds on the re-scan) →
       C1 (the cast cliff) → B3/B4/B5/B6/B7 → C2. D1/D2's
       instruments and D1's hardening are landed. Landed
       2026-11-26/27: A1 (16ba5fa — owns D1's fixture adoption),

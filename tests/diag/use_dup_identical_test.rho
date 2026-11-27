@@ -1,0 +1,11 @@
+// spec: module-system §2 (W.R19 A8) — a duplicate import is a
+// collision even when the target and alias are identical: a
+// repeated import is a mistake to delete, never a silent no-op.
+// The old binder's map put overwrote silently, so the second line
+// never said anything.
+// expect: duplicate import 'Vec'
+use std.collections.Vec;
+use std.collections.Vec;
+fn main() -> i32 {
+  return 0;
+}

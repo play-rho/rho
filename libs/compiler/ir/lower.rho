@@ -73,7 +73,6 @@ use lay.SDelta;
 use lay.CDelta;
 use lay.EDelta;
 use lay.elayout_of_inst;
-use lay.LHDR;
 use modsys;
 use modsys.Module;
 use parse;

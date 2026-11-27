@@ -1,0 +1,12 @@
+// spec: module-system §2 (W.R19 A8) — an import binding that
+// collides with one of the module's own declarations is a compile
+// error naming both; the old binder let the import shadow or lose
+// by declaration order.
+// expect: collides with a declaration
+use std.io as v;
+fn v() -> i32 {
+  return 1;
+}
+fn main() -> i32 {
+  return 0;
+}

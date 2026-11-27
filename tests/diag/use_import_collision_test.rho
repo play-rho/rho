@@ -1,9 +1,0 @@
-// spec: module-system §2 (W.R19 A8) — two import bindings of one
-// name refuse naming both; different targets are no escape (the
-// old binder let the second line silently shadow the first)
-// expect: import collision: 'lines' is bound twice
-use std.text.lines;
-use std.text.split as lines;
-fn main() -> i32 {
-  return 0;
-}

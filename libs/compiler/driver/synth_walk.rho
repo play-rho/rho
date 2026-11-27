@@ -38,8 +38,6 @@ use ty.Ty;
 use irser;
 use irser.rd_new;
 use irser.rd_new as rd_new_v;
-use irser_codec.PoolTab;
-use irser_codec.native_pool_table;
 use ir.WalkAct;
 use ir.ERelPlan;
 use ir.ERelStep;

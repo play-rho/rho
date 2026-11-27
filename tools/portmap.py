@@ -132,6 +132,8 @@ MARKS = {
     ("mod", "std_reserved"): ('facade:"std is reserved for the std base"',
                               "the self base is the nearest cwd ancestor with std/io/lib.rho"),
     ("mod", "use_closure_transitive"): ('facade:"the use closure is transitive"', ""),
+    ("mod", "use_dup_collision"): ('tests/diag/use_dup_identical_test.rho (+ use_dup_targets/alias/own_item — the A8 fixture family)', ""),
+
     ("check", "prelude_identity"): ('facade:"the prelude installs and its types resolve from user modules"',
                                     "the embedded prelude rides check/prelude_text.rho (one source, two embeddings)"),
     ("check", "duplicate_type_refused"): ('facade:"duplicate types refuse by name"', ""),

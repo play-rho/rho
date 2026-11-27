@@ -25,7 +25,6 @@ use backends.native.LineNote;
 use backends.native.DwarfFn;
 use backends.native.FnMarks;
 use backends.native.FnLines;
-use backends.native.NativeSym;
 use backends.native.isel_module_rt_wpg_amd64_sd;
 use backends.native.isel_module_rt_wpg_amd64_s;
 use backends.native.debug_sections;

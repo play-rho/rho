@@ -53,9 +53,8 @@ pub struct Binding {
   pub home: Option[Module],
   // BIND_MODULE: the bound module
   pub m: Option[Module],
-  // W.R19 A8: the binding use's dotted source ('std.text',
-  // 'seat.*') — the collision law's "naming both" seat
-  // (module-system §2)
+  // the dotted use path that bound it (the A8 collision
+  // diagnostic names both lines)
   pub src: string,
 }
 pub struct Graph {
@@ -72,25 +71,24 @@ pub fn item_binding(name: string, it: Node, home: Module) -> Binding {
 pub fn module_binding(name: string, m: Module) -> Binding {
   return Binding { name, is_module: true, item: Option.None, home: Option.None, m: Option.Some(m), src: "" };
 }
-// W.R19 A8: record one import binding under the collision law —
-// two import bindings of one name refuse, even when their target
-// and alias are identical (module-system §2: a repeated import is
-// a mistake to delete, never a silent no-op; the old put silently
-// overwrote). The refusal names both binding sources. Boot's
-// mods.c bind_import carries the same texts byte for byte.
+// W.R19 A8 (module-system.md §2): every import binding lands
+// through here — two import bindings of one name are a collision
+// even when their target and alias are identical (a repeated
+// import is a mistake to delete, never a silent no-op), and an
+// import binding colliding with one of the module's own
+// declarations refuses the same way; both refusals name both
+// sides (boot's bind_import twin)
 fn bind_import(mut m: Module, b: Binding, dotted: string) -> Result[bool, string] {
-  match m.imports.get(b.name) {
-    Option.Some(prev) => {
-      if prev.src == dotted {
-        return Result.Err("duplicate import: 'use " + dotted + ";' binds '" + b.name + "' twice — a repeated import is a mistake to delete, never a silent no-op (module-system §2)");
-      }
-      return Result.Err("import collision: '" + b.name + "' is bound twice — 'use " + prev.src + ";' and 'use " + dotted + ";' (module-system §2)");
-    },
-    Option.None => {},
+  if m.items.has(b.name) {
+    return Result.Err("import '" + b.name + "' collides with a declaration in module '" + m.path + "'");
   }
-  let mut nb = b;
-  nb.src = dotted;
-  m.imports.put(b.name, nb);
+  if m.imports.has(b.name) {
+    let prev = m.imports.get(b.name).get();
+    return Result.Err("duplicate import '" + b.name + "': '" + prev.src + "' and '" + dotted + "'");
+  }
+  let mut bound = b;
+  bound.src = dotted;
+  m.imports.put(b.name, bound);
   return Result.Ok(true);
 }
 // ---- paths -----------------------------------------------------------------------------
@@ -491,13 +489,6 @@ fn resolve_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string] {
   if u.use_star {
     return Result.Err("a plain use never carries a star — 'use " + dotted + ".*;' refuses; the star is a pub use form (syntax §4.4)");
   }
-  // the binding's source spelling (A8's collision message shows it)
-  let mut srcsp = "";
-  if as_name == "" {
-    srcsp = dotted;
-  } else {
-    srcsp = dotted + " as " + as_name;
-  }
   if segs.get(0).get() == "std" {
     // a local module named std is refused outright
     if readable_g(mut g, path_join(m.dir, "std.rho")) || readable_g(mut g, path_join(path_join(m.dir, "std"), "lib.rho")) || readable_g(mut g, path_join(g.root.dir, "std.rho")) || readable_g(mut g, path_join(path_join(g.root.dir, "std"), "lib.rho")) {
@@ -531,7 +522,7 @@ fn resolve_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string] {
     };
     match try_base(mut g, m, segs, base, 1, as_name) {
       Result.Ok(Option.Some(b)) => {
-        match bind_import(mut m, b, srcsp) {
+        match bind_import(mut m, b, dotted) {
           Result.Ok(_) => {
             return Result.Ok(true);
           },
@@ -558,7 +549,7 @@ fn resolve_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string] {
     }
     match try_base(mut g, m, segs, base, 0, as_name) {
       Result.Ok(Option.Some(b)) => {
-        match bind_import(mut m, b, srcsp) {
+        match bind_import(mut m, b, dotted) {
           Result.Ok(_) => {
             return Result.Ok(true);
           },
@@ -587,7 +578,7 @@ fn resolve_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string] {
     while vi < 128 {
       match try_base(mut g, m, segs, path_join(vd, "vendor"), 0, as_name) {
         Result.Ok(Option.Some(b)) => {
-          match bind_import(mut m, b, srcsp) {
+          match bind_import(mut m, b, dotted) {
             Result.Ok(_) => {
               return Result.Ok(true);
             },
@@ -624,23 +615,18 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
   if !m.is_facade {
     return Result.Err("pub use is legal only in a facade (lib.rho)");
   }
-  // the binding's source spelling (A8's collision message shows
-  // it; the star form spells its path with the star)
+  // the dotted name for the A8 collision diagnostic; the star
+  // renders as the path plus ".*" (a diagnostic suffix only —
+  // the flatten binds each item under the plain path)
   let mut pdotted = segs.get(0).get();
   let mut pi: usize = 1;
   while pi < nsegs {
     pdotted = pdotted + "." + segs.get(pi).get();
     pi = pi + 1;
   }
-  let mut srcsp = "";
+  let mut dotted = pdotted;
   if star {
-    srcsp = pdotted + ".*";
-  } else {
-    if as_name == "" {
-      srcsp = pdotted;
-    } else {
-      srcsp = pdotted + " as " + as_name;
-    }
+    dotted = pdotted + ".*";
   }
   let mut upto: usize = 0;
   if star {
@@ -705,9 +691,8 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
               m.reexports.put(key, item_binding(key, it, s));
               // spec §6: pub use BINDS the item — the facade's own
               // body uses the name too (boot mods.c's twin put; the
-              // sibling-import row's root, session 130). The inward
-              // put rides the collision law like any binding (A8)
-              match bind_import(mut m, item_binding(key, it, s), srcsp) {
+              // sibling-import row's root, session 130)
+              match bind_import(mut m, item_binding(key, it, s), pdotted + "." + key) {
                 Result.Ok(_) => {},
                 Result.Err(e) => {
                   return Result.Err(e);
@@ -737,7 +722,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
             return Result.Err("pub use: no public '" + last + "' in '" + lm.path + "'");
           }
           m.reexports.put(bind_as, item_binding(bind_as, it, lm));
-          match bind_import(mut m, item_binding(bind_as, it, lm), srcsp) {
+          match bind_import(mut m, item_binding(bind_as, it, lm), dotted) {
             Result.Ok(_) => {},
             Result.Err(e) => {
               return Result.Err(e);
@@ -761,13 +746,14 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
         },
       };
       m.reexports.put(bind_as, module_binding(bind_as, tm));
-      match bind_import(mut m, module_binding(bind_as, tm), srcsp) {
-        Result.Ok(_) => {},
+      match bind_import(mut m, module_binding(bind_as, tm), dotted) {
+        Result.Ok(_) => {
+          return Result.Ok(true);
+        },
         Result.Err(e) => {
           return Result.Err(e);
         },
       }
-      return Result.Ok(true);
     }
     if readable_exact_g(mut g, mod_lib) {
       let tm = match load_module(mut g, mod_lib) {
@@ -777,13 +763,14 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
         },
       };
       m.reexports.put(bind_as, module_binding(bind_as, tm));
-      match bind_import(mut m, module_binding(bind_as, tm), srcsp) {
-        Result.Ok(_) => {},
+      match bind_import(mut m, module_binding(bind_as, tm), dotted) {
+        Result.Ok(_) => {
+          return Result.Ok(true);
+        },
         Result.Err(e) => {
           return Result.Err(e);
         },
       }
-      return Result.Ok(true);
     }
     let lib = path_join(prefix, "lib.rho");
     if readable_exact_g(mut g, lib) {
@@ -797,13 +784,14 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
         Option.Some(it) => {
           if it.is_pub {
             m.reexports.put(bind_as, item_binding(bind_as, it, sub));
-            match bind_import(mut m, item_binding(bind_as, it, sub), srcsp) {
-              Result.Ok(_) => {},
+            match bind_import(mut m, item_binding(bind_as, it, sub), dotted) {
+              Result.Ok(_) => {
+                return Result.Ok(true);
+              },
               Result.Err(e) => {
                 return Result.Err(e);
               },
             }
-            return Result.Ok(true);
           }
         },
         Option.None => {},

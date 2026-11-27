@@ -35,7 +35,6 @@ use lay.walk_acts_for;
 use lay_ser.ELay;
 use model.ir_fn_name;
 use lay.WDelta;
-use lay.LHDR;
 use parse.Node;
 use parse.NodeKind;
 use std.collections.Vec;

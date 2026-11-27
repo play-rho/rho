@@ -21,7 +21,6 @@ use backends.wasm.wasm_run;
 use backends.wasm.op_bytes;
 use backends.wasm.op_from_bytes;
 use backends.wasm.kernel_install;
-use backends.wasm.WElem;
 use check;
 use parse;
 use modsys;

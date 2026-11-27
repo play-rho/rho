@@ -1,0 +1,18 @@
+// spec: syntax §4.4 (W.R19 A3) — the brace sugar may follow ANY
+// prefix: use a.b.{x, y} is one form at any depth, expanding to
+// one plain use per item. The old self grammar accepted it at the
+// first dot only (boot's did too until its own A3 arm landed).
+// exit: 0
+// out: 2
+// out: 1
+use std.collections.{Vec, Map};
+fn main() -> i32 {
+  let mut v: Vec[i32] = Vec.default();
+  v.push(2);
+  v.push(4);
+  let mut m: Map[string, i32] = Map.default();
+  m.put("k", 1);
+  printf("{}\n", v.len() as i64);
+  printf("{}\n", m.len() as i64);
+  return 0;
+}

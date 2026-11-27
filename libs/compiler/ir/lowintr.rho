@@ -198,7 +198,6 @@ use model.CmpKind;
 use model.IrOp;
 use model.Term;
 use check;
-use check.Ty;
 use check.same;
 use check.expr_ty;
 use lay.SDelta;

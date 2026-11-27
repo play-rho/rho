@@ -90,6 +90,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | mod | subpackages_closed | facade:"subpackages bind, their interiors stay closed" |  |
 | mod | pub_use_forms | facade:"pub use re-exports in its four forms" |  |
 | mod | ambiguity_names_both | facade:"ambiguity names both matching paths" |  |
+| mod | use_dup_collision | tests/diag/use_dup_identical_test.rho (+ use_dup_targets/alias/own_item — the A8 fixture family) |  |
 | mod | main_only_in_root | facade:"main exists only in the root module" |  |
 | mod | cycles_detected | facade:"module cycles refuse by name" |  |
 | mod | std_reserved | facade:"std is reserved for the std base" | the self base is the nearest cwd ancestor with std/io/lib.rho |
