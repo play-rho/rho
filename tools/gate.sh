@@ -359,7 +359,7 @@ leg_1() {
     # older than a day is a leftover by definition — no legit leg
     # runs that long
     _old=""
-    for _pid in $(pgrep -f 'wasmtime run|native[0-9]+.*mac-arm64|/tmp/e2[0-9a-z]*/m[0-9]+/' 2>/dev/null); do
+    for _pid in $(pgrep -f 'wasmtime run|native[0-9]+.*(mac-arm64|darwin-arm64)|/tmp/e2[0-9a-z]*/m[0-9]+/' 2>/dev/null); do
         _et=$(ps -o etime= -p "$_pid" 2>/dev/null | tr -d ' ')
         case "$_et" in *-*) _old="$_old $_pid($_et)";; esac
     done
@@ -828,7 +828,7 @@ leg_2q() {
             || { rm -rf "$FST"; fail "argsseat argv drift: '$got'"; }
         got2=$( cap 30 "$FST/tests/ir/native114.darwin-arm64" 2>/dev/null )
         case "$got2" in
-            n=1\ last=*mac-arm64) ;;
+            n=1\ last=*darwin-arm64) ;;
             *) { rm -rf "$FST"; fail "argsseat argv0 drift: '$got2'"; } ;;
         esac
     else
