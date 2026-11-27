@@ -630,9 +630,13 @@ the landed slices — lives in the phase file; this is the map onto them.
       two missing rows)**: **GATE GREEN (tier 0), 985s** (16m25s),
       27/49 legs green + 22 SKIPped (17 tier-1, 5 tier-2), host
       darwin/arm64 idle (no concurrent workload; leg 1's rebuild and
-      leg 2b whole). The ledger: 2b 728s (74% of the wall — the
-      white-box battery wave), 2j 93s (the 17-param monster seat),
-      2e 70s (the batched fmt walk), 2i 42s, leg 1 42s. The
+      leg 2b whole), CONFIRMED the same night by the sixth flight on
+      the final tree (the I5 fusion's cut 4 aboard) answering
+      **1018s green** — the two green runs bracket the wall's band,
+      985-1018s. The ledger: 2b 728-758s (74% of the wall — the
+      white-box battery wave), 2j 91-93s (the 17-param monster
+      seat), 2e 70s (the batched fmt walk), 2i 41-42s, leg 1
+      42-44s. The
       ten-minute contract is MISSED 1.64x, and one leg owns it: the
       decision (2b's waves move to tier 1, or the contract moves)
       is W.R20's own open cell — the number and the ledger are the

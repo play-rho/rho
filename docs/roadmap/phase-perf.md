@@ -103,8 +103,10 @@ The gate's own runtime is part of the line:
    2026-11-27 (session 198): GATE GREEN (tier 0), 985s, 27/49
    green + 22 SKIPped, host darwin/arm64 idle, leg 1's rebuild and
    leg 2b whole (the night's fourth flight — the first three each
-   caught one latent red)**. The ledger: 2b 728s (74%), 2j 93s,
-   2e 70s, 2i 42s, leg 1 42s. The under-ten-minutes contract is
+   caught one latent red), confirmed by the sixth flight on the
+   final tree (I5 cut 4 aboard) at 1018s — the band is
+   985-1018s**. The ledger: 2b 728-758s (74%), 2j 91-93s, 2e 70s,
+   2i 41-42s, leg 1 42-44s. The under-ten-minutes contract is
    missed 1.64x with one leg owning the gap — the tier-assignment
    decision rides W.R20's own cell.*
 4. **Leg concurrency** — independent legs run concurrently under their
