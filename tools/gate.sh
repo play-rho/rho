@@ -338,6 +338,20 @@ leg_1() {
     # refusal, so never sweep mid-flight — the gate's start is
     # between-families by construction)
     ./tools/ships_sweep.sh -q
+    # THE HUNG-LEFTOVER WATCH (session 198's two finds: seven
+    # wasmtime children hung 13-14 days, then two native42.mac-arm64
+    # artifacts SPINNING ~2 cores for 12 days in a dead smoke's tmp —
+    # both invisible until someone read ps, the second poisoning the
+    # wall baselines). Report only, never kill: the operator decides,
+    # the wall numbers carry the honest load note. A test process
+    # older than a day is a leftover by definition — no legit leg
+    # runs that long
+    _old=""
+    for _pid in $(pgrep -f 'wasmtime run|native[0-9]+.*mac-arm64|/tmp/e2[0-9a-z]*/m[0-9]+/' 2>/dev/null); do
+        _et=$(ps -o etime= -p "$_pid" 2>/dev/null | tr -d ' ')
+        case "$_et" in *-*) _old="$_old $_pid($_et)";; esac
+    done
+    [ -z "$_old" ] || printf '  WARNING: hung test-process leftovers (older than a day, killing is the operator'"'"'s call):%s\n' "$_old"
     cap 600 make clean >/dev/null || fail "clean"
     cap 600 make >/dev/null || fail "build"
     cap 600 ./build/rho --selftest > /tmp/gate-selftest.log 2>&1 \
