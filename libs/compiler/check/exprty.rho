@@ -1107,6 +1107,16 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // generic struct's instance comes from the consumer or infers
     // from the field values; explicit type args check their arity.
     let tname = e.segs.get(0).get();
+    // W.R19 B4: the record update's base — fnames[0]=="" marks the
+    // base element (the empty-fname sentinel; a field name is never
+    // empty otherwise). The base's type must be the same struct's
+    // instance and its args ARE the literal's instance (no update
+    // between instantiations); the unlisted fields ride the base,
+    // so the zero-safe law skips
+    let mut has_base = false;
+    if e.fnames.len() > 0 && e.fnames.get(0).get() == "" {
+      has_base = true;
+    }
     match lookup_type(ck, ck.cur_mod, tname) {
       Option.Some(ts) => {
         if ts.decl.kind != NodeKind.StructDecl {
@@ -1146,7 +1156,30 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           names.push(ts.decl.gparams.get(gi2).get().name);
           gi2 = gi2 + 1;
         }
+        if has_base {
+          let bt = expr_ty_g(mut ck, e.fvals.get(0).get(), Option.None, wlk);
+          match bt {
+            Ty.App(bn, bargs, _) => {
+              if bn != tname {
+                bail(mut ck, "the record update's base is '" + render(bt) + "', expected '" + tname + "'");
+                return Ty.Err;
+              }
+              let mut bi: usize = 0;
+              while bi < targs.len() && bi < len(bargs) {
+                targs.set(bi, bargs[bi]);
+                bi = bi + 1;
+              }
+            },
+            _ => {
+              bail(mut ck, "the record update's base is '" + render(bt) + "', expected '" + tname + "'");
+              return Ty.Err;
+            },
+          }
+        }
         let mut fi: usize = 0;
+        if has_base {
+          fi = 1;
+        }
         while fi < e.fnames.len() {
           let fname = e.fnames.get(fi).get();
           let mut found = false;
@@ -1244,7 +1277,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
             }
             fi = fi + 1;
           }
-          if !given && !ty_zero_safe(df.ty) {
+          if !given && !has_base && !ty_zero_safe(df.ty) {
             bail(mut ck, "the field '" + df.name + "' is not zero-safe; " + "it must be initialized");
             return Ty.Err;
           }

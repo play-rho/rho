@@ -17,6 +17,7 @@
 
 
 #include "emit_i.h"
+#include <stdio.h>
 
 #include "diag.h"
 
@@ -1227,6 +1228,28 @@ void emit_expr(Em *em, Node *n) {
         }
         Layout *L = layout_of(em, decl, ls->home, ls->ty);
         if (!L) return;
+        // W.R19 B4: the record update's base — evaluated exactly
+        // once into its own slot; every unlisted field copies from
+        // it (managed fields retained: a field READ yields +1, the
+        // ordinary field-read law), the listed ones replace. The
+        // enum-row lane refused at check (the copy's retain walks
+        // by tag)
+        u32 base_slot = 0;
+        bool has_base = n->u.agg.base != NULL;
+        // the base's two representations: an ALL-SCALAR aggregate
+        // let-local parks its fields in frame temps (the W.R3 law)
+        // and the copies read the temps directly; anything else is a
+        // heap ref and the copies load by offset
+        FrameSlot *bfs = NULL;
+        if (has_base && n->u.agg.base->kind == ND_PATH
+            && ALEN(n->u.agg.base->u.path.segs) == 1)
+            bfs = fs_active(em, n->u.agg.base->u.path.segs[0]);
+        bool base_slotted = bfs != NULL;
+        if (has_base && !base_slotted) {
+            emit_expr(em, n->u.agg.base);
+            base_slot = new_slot(em, ty_new(TY_I32));
+            e(em, OP_LOCAL_SET, base_slot);
+        }
         // alloc (zero-fresh: rc 0), stamp the vtable record's
         // offset at +8 (§1.6: record L->walker; its drop seat
         // holds the walker's table index)
@@ -1238,6 +1261,126 @@ void emit_expr(Em *em, Node *n) {
         e(em, OP_I32_CONST, K_VT_BASE + K_VT_REC * L->walker);
         e(em, OP_I32_STORE, 0);
         e(em, OP_LOCAL_GET, p);   // the reference flows to the fields
+        // the base's unlisted fields copy FIRST (the listed ones
+        // replace afterwards — the law's "explicit initializers
+        // then replace the corresponding copied fields")
+        if (has_base && base_slotted) {
+            // the slotted copy: the field's temp IS the value (the
+            // let parked it +1); the scalars store lane-correct
+            for (usize k = 0; k < ALEN(decl->u.struct_.fields); k++) {
+                Field *f = &decl->u.struct_.fields[k];
+                bool listed = false;
+                for (usize i = 0; i < ALEN(n->u.agg.fnames); i++)
+                    if (sym_eq(n->u.agg.fnames[i], f->name)) listed = true;
+                if (listed) continue;
+                u32 fi = field_index(decl, f);
+                Ty *hty = L->ftys ? L->ftys[fi] : f->ty;
+                if (hty->kind == TY_F64) {
+                    // an f64 temp parks the bit pattern one slot
+                    // wide: reinterpret at the store (the literal's
+                    // own f64 lane law)
+                    e(em, OP_LOCAL_GET, p);
+                    e(em, OP_I32_CONST, L->offs[fi]);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, bfs->temps[fi]);
+                    e(em, OP_I64_REINTERPRET_F64, 0);
+                    e(em, OP_I64_STORE, 0);
+                    continue;
+                }
+                e(em, OP_LOCAL_GET, p);
+                e(em, OP_I32_CONST, L->offs[fi]);
+                e(em, OP_I32_ADD, 0);
+                e(em, OP_LOCAL_GET, bfs->temps[fi]);
+                if (hty->kind == TY_I64 || hty->kind == TY_U64) {
+                    e(em, OP_I64_STORE, 0);
+                } else if (hty->kind == TY_F32) {
+                    e(em, OP_F32_STORE, 0);
+                } else {
+                    e(em, OP_I32_STORE, 0);
+                }
+            }
+        }
+        if (has_base && !base_slotted) {
+            for (usize k = 0; k < ALEN(decl->u.struct_.fields); k++) {
+                Field *f = &decl->u.struct_.fields[k];
+                bool listed = false;
+                for (usize i = 0; i < ALEN(n->u.agg.fnames); i++)
+                    if (sym_eq(n->u.agg.fnames[i], f->name)) listed = true;
+                if (listed) continue;
+                u32 fi = field_index(decl, f);
+                u32 off = L->offs[fi];
+                Ty *hty = L->ftys ? L->ftys[fi] : f->ty;
+                bool managed = ty_is_rc(em, hty);
+                // the load reads the BASE; the stores write the new
+                e(em, OP_LOCAL_GET, base_slot);
+                e(em, OP_I32_CONST, off);
+                e(em, OP_I32_ADD, 0);
+                if (slots_of_ty(em, hty) > 1) {
+                    // the two-lane row: the pointer lane retains (a
+                    // field read yields +1 — the kernel's retain
+                    // consumes the loaded ptr and yields the
+                    // retained one), the length lane copies
+                    e(em, OP_I32_LOAD, 0);
+                    if (managed) e(em, OP_CALL, k_ids.retain);
+                    u32 r0 = new_slot(em, ty_new(TY_I32));
+                    e(em, OP_LOCAL_SET, r0);
+                    e(em, OP_LOCAL_GET, p);
+                    e(em, OP_I32_CONST, off);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, r0);
+                    e(em, OP_I32_STORE, 0);
+                    e(em, OP_LOCAL_GET, base_slot);
+                    e(em, OP_I32_CONST, off + 4);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_I32_LOAD, 0);
+                    u32 r1 = new_slot(em, ty_new(TY_I32));
+                    e(em, OP_LOCAL_SET, r1);
+                    e(em, OP_LOCAL_GET, p);
+                    e(em, OP_I32_CONST, off + 4);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, r1);
+                    e(em, OP_I32_STORE, 0);
+                } else if (hty->kind == TY_I64 || hty->kind == TY_U64) {
+                    e(em, OP_I64_LOAD, 0);
+                    u32 v = new_slot(em, ty_new(TY_I64));
+                    e(em, OP_LOCAL_SET, v);
+                    e(em, OP_LOCAL_GET, p);
+                    e(em, OP_I32_CONST, off);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, v);
+                    e(em, OP_I64_STORE, 0);
+                } else if (hty->kind == TY_F64) {
+                    e(em, OP_F64_LOAD, 0);
+                    u32 v = new_slot(em, ty_new(TY_F64));
+                    e(em, OP_LOCAL_SET, v);
+                    e(em, OP_LOCAL_GET, p);
+                    e(em, OP_I32_CONST, off);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, v);
+                    e(em, OP_I64_REINTERPRET_F64, 0);
+                    e(em, OP_I64_STORE, 0);
+                } else if (hty->kind == TY_F32) {
+                    e(em, OP_F32_LOAD, 0);
+                    u32 v = new_slot(em, ty_new(TY_F32));
+                    e(em, OP_LOCAL_SET, v);
+                    e(em, OP_LOCAL_GET, p);
+                    e(em, OP_I32_CONST, off);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, v);
+                    e(em, OP_F32_STORE, 0);
+                } else {
+                    e(em, OP_I32_LOAD, 0);
+                    if (managed) e(em, OP_CALL, k_ids.retain);
+                    u32 v = new_slot(em, ty_new(TY_I32));
+                    e(em, OP_LOCAL_SET, v);
+                    e(em, OP_LOCAL_GET, p);
+                    e(em, OP_I32_CONST, off);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, v);
+                    e(em, OP_I32_STORE, 0);
+                }
+            }
+        }
         // fields: eval (+1 owned), store, keep ptr on top
         for (usize i = 0; i < ALEN(n->u.agg.fvals); i++) {
             Field *hit = NULL;

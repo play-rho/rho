@@ -4,6 +4,7 @@
 // indexing/slicing, §17 block/unit/divergence.
 
 #include "check_i.h"
+#include <stdio.h>
 
 #include <math.h>
 
@@ -1483,6 +1484,102 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         Node *st = ts->decl;
         s->item = st;
         s->home = ts->home;
+        // W.R19 B4 (syntax §6.2): the record update's base — the
+        // base is evaluated exactly once and must have exactly the
+        // literal's struct type (the decl identity: no update
+        // between different generic instantiations). The base's own
+        // instance args ARE the literal's instance; the unlisted
+        // fields ride the base, so the zero-safe/missing law skips
+        if (e->u.agg.base) {
+            Ty *bt = ck_expr(c, e->u.agg.base, NULL);
+            if (ty_is_err(bt)) return sem_set(e, ty_err())->ty;
+            if (bt->kind != TY_APP || bt->u.app.decl != st) {
+                diag_err(e->u.agg.base->span,
+                         "the record update's base is '%s', expected "
+                         "'%s'", ty_fmt(bt), sym_str(st->u.struct_.name));
+                return sem_set(e, ty_err())->ty;
+            }
+            s->ck_val = bt;   // the literal's instance rides the base
+            Subst *lit_subs = NULL;
+            if (ALEN(st->u.struct_.gparams)) {
+                for (usize g = 0; g < ALEN(st->u.struct_.gparams); g++) {
+                    Subst sb = { st->u.struct_.gparams[g].name,
+                                 bt->u.app.args[g] };
+                    APUSH(lit_subs, sb);
+                }
+            }
+            for (usize i = 0; i < ALEN(e->u.agg.fvals); i++) {
+                Field *hit = NULL;
+                for (usize k = 0; k < ALEN(st->u.struct_.fields); k++)
+                    if (sym_eq(st->u.struct_.fields[k].name,
+                               e->u.agg.fnames[i]))
+                        hit = &st->u.struct_.fields[k];
+                if (!hit) {
+                    diag_err(e->u.agg.fvals[i]->span,
+                             "'%s' has no field '%s'", sym_str(segs[0]),
+                             sym_str(e->u.agg.fnames[i]));
+                    ck_expr(c, e->u.agg.fvals[i], NULL);
+                    continue;
+                }
+                if (!ck_field_visible(c, ts->home, hit->is_pub)) {
+                    diag_err(e->u.agg.fvals[i]->span,
+                             "the field '%s' of '%s' is package-private "
+                             "outside '%s'", sym_str(hit->name),
+                             sym_str(segs[0]), ts->home->path);
+                    return sem_set(e, ty_err())->ty;
+                }
+                Ty *ft = hit->ty;
+                if (ALEN(st->u.struct_.gparams) && lit_subs)
+                    ft = ck_subst_ty(c, ft, lit_subs);
+                // the enum-row lane rides a later cut: the copy's
+                // retain walks by tag (the machinery the literal's
+                // own listed fields never need — they yield +1
+                // through their initializers)
+                if (ft->kind == TY_APP) {
+                    TypeSym *ets = ck_lookup_type(c, c->cur_mod,
+                                                  ft->u.app.name);
+                    if (ets && ets->decl->kind == ND_ENUM) {
+                        diag_err(e->u.agg.fvals[i]->span,
+                                 "the record update's enum-typed field "
+                                 "'%s' rides a later cut (the copy's "
+                                 "retain walks by tag)", sym_str(hit->name));
+                        return sem_set(e, ty_err())->ty;
+                    }
+                }
+
+                Ty *ftv = ck_expr(c, e->u.agg.fvals[i], ft);
+                if (!ty_eq(ft, ftv) && !ty_is_err(ftv)) {
+                    diag_err(e->u.agg.fvals[i]->span,
+                             "field '%s' is '%s' but the initializer has "
+                             "type '%s'", sym_str(hit->name),
+                             ty_fmt(ft), ty_fmt(ftv));
+                }
+            }
+            // the UNLISTED fields ride the base — an enum-typed one
+            // refuses by the same law (the copy's retain walks by tag)
+            for (usize k = 0; k < ALEN(st->u.struct_.fields); k++) {
+                Field *f = &st->u.struct_.fields[k];
+                bool listed = false;
+                for (usize i = 0; i < ALEN(e->u.agg.fnames); i++)
+                    if (sym_eq(e->u.agg.fnames[i], f->name)) listed = true;
+                if (listed) continue;
+                Ty *ft = f->ty;
+                if (ALEN(st->u.struct_.gparams) && lit_subs)
+                    ft = ck_subst_ty(c, ft, lit_subs);
+                if (ft->kind == TY_APP) {
+                    TypeSym *ets = ck_lookup_type(c, c->cur_mod,
+                                                  ft->u.app.name);
+                    if (ets && ets->decl->kind == ND_ENUM) {
+                        diag_err(e->span,
+                                 "the record update's enum-typed field "
+                                 "'%s' rides a later cut (the copy's "
+                                 "retain walks by tag)", sym_str(f->name));
+                        return sem_set(e, ty_err())->ty;
+                    }
+                }
+            }
+            return sem_set(e, bt)->ty;
+        }
         // the instance's substitution, when the consumer's want or
         // the literal's explicit generics name it
         Subst *lit_subs = NULL;
@@ -1603,9 +1700,17 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                              subst_targets_fresh(c, st->u.struct_.gparams,
                                                  ren, subs, back));
             ck_record_struct_inst(c, st, lit);
+            // the decl stamp rides (the paystamp law: the literal's
+            // instance names its decl for the cross-module readers —
+            // and for B4's base identity check)
+            lit->u.app.decl = st;
             return sem_set(e, lit)->ty;
         }
-        return sem_set(e, ty_app(st->u.struct_.name, NULL))->ty;
+        {
+            Ty *lit0 = ty_app(st->u.struct_.name, NULL);
+            lit0->u.app.decl = st;
+            return sem_set(e, lit0)->ty;
+        }
     }
 
     case ND_CLOSURE: {

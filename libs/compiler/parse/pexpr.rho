@@ -396,8 +396,38 @@ fn parse_struct_lit(mut p: P) -> Result[Node, string] {
   }
   let save = p.no_struct_lit;
   p.no_struct_lit = false;
+  let mut saw_base = false;
   if !p_at(p, TokKind.RBrace) {
     loop {
+      // W.R19 B4 (syntax §6.2): the record update's base — one
+      // `..old` item, FIRST in the brace list. The self's Node
+      // carries it as the EMPTY-fname element (a field name can
+      // never be empty otherwise): fvals[0] is the base expression
+      // and fnames[0] is "" exactly when a base rode the literal
+      if p_at(p, TokKind.DotDot) {
+        if saw_base {
+          p.no_struct_lit = save;
+          return Result.Err("one '..base' item per struct literal, first");
+        }
+        p.pos = p.pos + 1;
+        let b = match parse_expr(mut p) {
+          Result.Ok(v) => v,
+          Result.Err(er) => {
+            p.no_struct_lit = save;
+            return Result.Err(er);
+          },
+        };
+        n.fnames.push("");
+        n.fvals.push(b);
+        saw_base = true;
+        if !p_eat(mut p, TokKind.Comma) {
+          break;
+        }
+        if p_at(p, TokKind.RBrace) {
+          break;
+        }
+        continue;
+      }
       let fname = match p_expect_ident(mut p, "a field name") {
         Result.Ok(x) => x,
         Result.Err(er) => {

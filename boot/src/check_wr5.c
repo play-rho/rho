@@ -782,6 +782,10 @@ typedef struct {
 
 static bool fs_scalar_struct_lit(Node *init) {
     if (!init || init->kind != ND_STRUCT_LIT) return false;
+    // W.R19 B4: a record update's base breaks the slots' story —
+    // the unlisted fields ride the base's heap object, so the let
+    // emits the ordinary way (the init's own base arm)
+    if (init->u.agg.base) return false;
     Sem *ls = sem_of(init);
     // the decl rides the Sem's item (the emitter's own law; the
     // ty's app.decl is only stamped on annotations)

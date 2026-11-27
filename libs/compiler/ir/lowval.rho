@@ -1105,7 +1105,110 @@ pub fn low_struct_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty],
         // the codegen writes the record offset at base+8
         let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.WalkStampId(Val.Reg(p), l.walker));
       }
-      let mut i: usize = 0;
+      // W.R19 B4: the record update's base — fnames[0]=="" marks
+      // the base element: the base lowers into its own reg, every
+      // UNLISTED field copies from it (managed lanes retained: a
+      // field read yields +1, the ordinary field-read law), the
+      // listed ones replace. The enum-row fields refused at check
+      // (the copy's retain walks by tag)
+      let mut has_base = false;
+      let mut fi0: usize = 0;
+      if e.fnames.len() > 0 && e.fnames.get(0).get() == "" {
+        has_base = true;
+        fi0 = 1;
+      }
+      if has_base {
+        let bv = wc.low_expr_w(mut lw, e.fvals.get(0).get(), Option.None);
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let brow = row_base_of(bv);
+        // the row's lanes run PER-FIELD in declaration order (a
+        // pair field parks two lanes, a scalar one) — the copy's
+        // lane base is the sum of the preceding fields' lanes; the
+        // lanes are ROW SLOTS (SlotGet over the base reg), never
+        // memory loads
+        let mut lane_base: usize = 0;
+        let mut ki: usize = 0;
+        while ki < l.decl.fields.len() {
+          let f = l.decl.fields.get(ki).get();
+          let mut listed = false;
+          let mut li: usize = 1;
+          while li < e.fnames.len() {
+            if e.fnames.get(li).get() == f.name {
+              listed = true;
+            }
+            li = li + 1;
+          }
+          let fi2 = field_index_of(l.decl, f.name);
+          let ft = l.ftys.get(fi2 as usize).get();
+          let off = l.offs.get(fi2 as usize).get();
+          // tuple/array fields park row lanes per element (the
+          // borrow law — no counts move); the count rides the
+          // tuple's element list (the elems' len as usize)
+          let flanes: usize = if same(ft, Ty.Str) || is_slice_ty(ft) || is_fn_ty(ft) {
+            2
+          } else {
+            match ft {
+              Ty.Tuple(els) => len(els) as usize,
+              _ => 1,
+            }
+          };
+          if listed {
+            lane_base = lane_base + flanes;
+            ki = ki + 1;
+            continue;
+          }
+          if same(ft, Ty.Str) || is_slice_ty(ft) || is_fn_ty(ft) {
+            // the pair field: the pointer lane retains (a field
+            // read yields +1), both lanes copy — the base's fields
+            // live in the heap block (the struct's own storage),
+            // the loads ride the field's memory offsets
+            let b0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(brow), off));
+            let _rt0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(b0))));
+            let b1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(brow), off + 4));
+            let _st0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(p), Val.Reg(b0), off));
+            let _st1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(p), Val.Reg(b1), off + 4));
+          } else {
+            // an enum-typed unlisted field cannot reach here (the
+            // check refuses the copy's by-tag retain); scalars and
+            // refs copy lane-correct — a ref/weak field read yields
+            // +1 (k.retain), the ordinary field-read law
+            let mut lt = IrTy.I32;
+            if same(ft, Ty.I64) || same(ft, Ty.U64) {
+              lt = IrTy.I64;
+            } else if same(ft, Ty.F64) {
+              lt = IrTy.F64;
+            } else if same(ft, Ty.F32) {
+              lt = IrTy.F32;
+            } else {
+              match ft {
+                Ty.App(_, _, _) => {
+                  lt = IrTy.Ref;
+                },
+                Ty.Weak(_) => {
+                  lt = IrTy.Weak;
+                },
+                _ => {},
+              }
+            }
+            let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(brow), off));
+            match ft {
+              Ty.App(_, _, _) => {
+                let _rt1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(lv))));
+              },
+              Ty.Weak(_) => {
+                let _rt2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(lv))));
+              },
+              _ => {},
+            }
+            let _st2 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(p), Val.Reg(lv), off));
+          }
+          lane_base = lane_base + flanes;
+          ki = ki + 1;
+        }
+      }
+      let mut i: usize = fi0;
       while i < e.fvals.len() {
         let fname = e.fnames.get(i).get();
         let fi = field_index_of(l.decl, fname);

@@ -317,8 +317,26 @@ static Node *parse_struct_lit(P *p) {
     p_expect(p, T_LBRACE, "'{' in struct literal");
     bool save = p->no_struct_lit;
     p->no_struct_lit = false;
+    bool saw_base = false;
     if (!p_at(p, T_RBRACE)) {
         for (;;) {
+            // W.R19 B4 (syntax §6.2): the record update's base —
+            // one `..old` item, FIRST in the brace list (`S { ..old,
+            // x: 1 }`; `S { ..old }` is a full copy)
+            if (p_at(p, T_DOTDOT)) {
+                if (saw_base) {
+                    p_err(p, "one '..base' item per struct literal, first");
+                    return n;
+                }
+                p->pos++;
+                Node *b = parse_expr(p);
+                if (!b) return n;
+                n->u.agg.base = b;
+                saw_base = true;
+                if (!p_eat(p, T_COMMA)) break;
+                if (p_at(p, T_RBRACE)) break;   // trailing comma legal
+                continue;
+            }
             Sym fname = p_expect_ident(p, "a field name");
             if (fname.id == 0) return n;
             // A4 (0.4.0): the init shorthand — `Pt { x, y }`

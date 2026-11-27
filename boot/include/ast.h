@@ -347,6 +347,9 @@ typedef struct {
     Ty **targs;          // explicit generics (Pair[i32, i64] { ... })
     Sym *fnames;         // named form: field names (NULL in tuple form)
     Node **fvals;        // initializers / positional payload exprs
+    Node *base;          // W.R19 B4: the record update's base —
+                         // `S { ..old, x: 1 }` / `S { ..old }` (NULL
+                         // when the literal lists every field)
 } AggNode;
 
 typedef struct {

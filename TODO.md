@@ -577,7 +577,24 @@ the landed slices — lives in the phase file; this is the map onto them.
       saw it) + the qualified const read folds (the comptime PATH
       arm was single-segment; module-path reads rode the runtime
       emission of the decl's literal); set_module_test.rho judges
-      1/1 under both runners) → B3/B4/B5/B6/B7. D1/D2's
+      1/1 under both runners) → B4 (LANDED 2026-11-28, session 200, whole: the record update
+      `S { ..old, x: 1 }` / `S { ..old }` — both compilers,
+      parse/check/emit-lower/fmt; the base evaluates exactly once
+      and must be the literal's own struct type (boot stamps the
+      literal's minted App with its decl for the identity check);
+      the unlisted fields copy from the base with managed fields
+      retained (a field read yields +1); the listed ones replace;
+      the enum-row lane refuses at check (the copy's retain walks
+      by tag — the later cut's machinery); the emit's TWO
+      representation worlds (the W.R3 frame temps for all-scalar
+      let-locals vs the heap ref) branch the copies, the record
+      update's own let never marks, the self's structs are heap
+      objects (the fields in the block, never row vregs), the
+      self's Node carries the base as the empty-fname sentinel,
+      and the kernel's retain consumes-and-yields (the parked slot
+      takes the retain's result); the fmt prints the authored
+      `..base` first, the fixpoint holds; record_update_test.rho
+      judges 1/1 under both runners) → B3/B5/B6/B7. D1/D2's
       instruments and D1's hardening are landed. Landed
       2026-11-26/27: A1 (16ba5fa — owns D1's fixture adoption),
       A10 (851a9e8; the arm's signed-only scope + the stale div

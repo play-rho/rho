@@ -1,0 +1,31 @@
+// spec: syntax §6.2 (W.R19 B4) — the record update `S { ..old, x: 1 }`:
+// the base evaluates exactly once and must be the literal's own
+// struct type; every unlisted field copies from the base (managed
+// fields retained: a field read yields +1), the listed ones
+// replace; `S { ..old }` is a full copy. The update is a shallow
+// field copy, not Clone.
+// exit: 0
+// out: name=Alice
+// out: name=Alice
+// out: score=99
+// out: tags=2
+// out: copied=2
+struct User {
+  pub name: string,
+  pub score: i32,
+  pub tags: []string,
+}
+fn main() -> i32 {
+  let u = User { name: "Alice", score: 10, tags: ["x", "y"] };
+  // the listed replacement + the unlisted copies: the name (a
+  // managed string) retains, the score replaces
+  let promoted = User { ..u, score: 99 };
+  printf("name={}\n", promoted.name);
+  printf("name={}\n", u.name);
+  printf("score={}\n", promoted.score);
+  printf("tags={}\n", len(promoted.tags) as i64);
+  // the full-copy form
+  let copied = User { ..u };
+  printf("copied={}\n", len(copied.tags) as i64);
+  return 0;
+}

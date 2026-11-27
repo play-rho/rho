@@ -587,6 +587,12 @@ static void f_expr(F *f, Node *n, int parent_prec) {
             f_str(f, "]");
         }
         f_str(f, " { ");
+        // W.R19 B4: the record update's base prints authored first
+        if (n->u.agg.base) {
+            f_str(f, "..");
+            f_expr(f, n->u.agg.base, 0);
+            if (ALEN(n->u.agg.fvals)) f_str(f, ", ");
+        }
         for (usize i = 0; i < ALEN(n->u.agg.fvals); i++) {
             if (i) f_str(f, ", ");
             if (n->u.agg.fnames && n->u.agg.fnames[i].id) {
