@@ -370,6 +370,20 @@ static bool step_simd(Exe *x, u64 sub, u32 lane) {
 static long op_prof_on = -1;
 static u64 op_prof[(int)OP_DATA_INIT_ALL + 1];
 
+// PERF I5's pair census (the superinstruction row's second
+// instrument): RHO_OP_PAIRS=1 counts CONSECUTIVE instruction pairs
+// at the fetch — (what executed, what sits at pc next). The single
+// histogram smears the wall across ops with no dominant row; the
+// fusion candidate is the frequent ADJACENT pair, so the census is
+// what picks the fused arms. The peek reads code[pc], which the
+// END-terminated flat list makes always valid (worst case the END
+// row itself — a pair whose right side is OP_END never matters and
+// never dereferences past the array). Same laws as the histogram:
+// off by default, one predictable increment per fetch when on,
+// reset per wasm_run, nonzero rows only, the python side sorts.
+static long op_pairs_on = -1;
+static u64 op_pairs[(int)OP_DATA_INIT_ALL + 1][(int)OP_DATA_INIT_ALL + 1];
+
 static bool step(Exe *x) {
     static void *const dispatch[] = {
     [OP_UNREACHABLE] = &&L_OP_UNREACHABLE,
@@ -526,6 +540,12 @@ next_instr: ;
     }
     u64 a, b;
     if (op_prof_on > 0) op_prof[in->op]++;
+    // the peek must not fire on END: fetching END already advanced
+    // pc past the terminator, and END-terminated means code[pc] is
+    // one past the array there — the pair's right side after an END
+    // is never a dynamic adjacency anyway
+    if (op_pairs_on > 0 && in->op != OP_END)
+        op_pairs[in->op][f->code[f->pc].op]++;
     goto *dispatch[in->op];
     L_OP_UNREACHABLE:
         trap(x, "unreachable executed");
@@ -710,20 +730,75 @@ next_instr: ;
         push(x, cond ? a2 : b2);
         goto next_instr;
     }
-    L_OP_LOCAL_GET:
+    // PERF I5's fused pairs (the census's top adjacent pairs, both
+    // workloads agreeing): the producer's arm peeks code[pc] (the
+    // END-terminated flat list makes the peek always in-bounds for
+    // a non-END producer) and, when it holds the measured partner,
+    // runs the partner's own body VERBATIM — its trace line, its
+    // fuel burn (the fuel parity law: two ops, two burns), its
+    // profile row (the histogram stays comparable) — on ONE
+    // dispatch cycle. Branching into the partner stays correct by
+    // construction: a jump target executes the partner label
+    // standalone, the fusion only shortens the fall-through path.
+    #define FUSED_STEP(OPK) do { \
+        f->pc++; \
+        if (--x->fuel == 0) { \
+            trap(x, "instruction budget exhausted"); \
+            return false; \
+        } \
+        if (op_prof_on > 0) op_prof[(OPK)]++; \
+    } while (0)
+    #define FUSED_HEAD_LINE(OPK, NXP) do { \
+        if (trace_on > 0) \
+            fprintf(stderr, "[w] fn=%u pc=%zu op=%d imm=%" PRIu64 " top=%zu labels=%u\n", \
+                    f->func, f->pc - 1, (int)(OPK), (u64)(NXP)->imm, \
+                    x->vs.top, f->nlabels); \
+    } while (0)
+    L_OP_LOCAL_GET: {
+        u64 v = f->locals[in->imm];
         if (trace_on > 0)
             fprintf(stderr, "[lget] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n", f->func,
-                    (u64)in->imm,
-                    (u64)f->locals[in->imm]);
-        push(x, f->locals[in->imm]);
+                    (u64)in->imm, v);
+        push(x, v);
+        WInstr *nx = &f->code[f->pc];
+        if (nx->op == OP_LOCAL_GET) {
+            u64 v2 = f->locals[nx->imm];
+            FUSED_STEP(OP_LOCAL_GET);
+            FUSED_HEAD_LINE(OP_LOCAL_GET, nx);
+            if (trace_on > 0)
+                fprintf(stderr, "[lget] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n",
+                        f->func, (u64)nx->imm, v2);
+            push(x, v2);
+            goto next_instr;
+        }
+        if (nx->op == OP_I32_CONST) {
+            u64 c = nx->imm;
+            FUSED_STEP(OP_I32_CONST);
+            FUSED_HEAD_LINE(OP_I32_CONST, nx);
+            push(x, c);
+            goto next_instr;
+        }
         goto next_instr;
-    L_OP_LOCAL_SET:
-        f->locals[in->imm] = pop(x);
+    }
+    L_OP_LOCAL_SET: {
+        u64 v = pop(x);
+        f->locals[in->imm] = v;
         if (trace_on > 0)
             fprintf(stderr, "[lset] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n", f->func,
-                    (u64)in->imm,
-                    (u64)f->locals[in->imm]);
+                    (u64)in->imm, v);
+        WInstr *nx = &f->code[f->pc];
+        if (nx->op == OP_LOCAL_GET) {
+            u64 v2 = f->locals[nx->imm];
+            FUSED_STEP(OP_LOCAL_GET);
+            FUSED_HEAD_LINE(OP_LOCAL_GET, nx);
+            if (trace_on > 0)
+                fprintf(stderr, "[lget] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n",
+                        f->func, (u64)nx->imm, v2);
+            push(x, v2);
+            goto next_instr;
+        }
         goto next_instr;
+    }
     L_OP_LOCAL_TEE:
         f->locals[in->imm] = x->vs.vals[x->vs.top - 1];
         goto next_instr;
@@ -733,7 +808,26 @@ next_instr: ;
     L_OP_GLOBAL_SET:
         x->globals[in->imm] = pop(x);
         goto next_instr;
-    L_OP_I32_CONST: push(x, in->imm); goto next_instr;
+    L_OP_I32_CONST: {
+        // the const's own push stays: the fused arm pops in the
+        // add/sub's own order (b = the const, a = the operand under
+        // it), so the wrap semantics are the label's own, and the
+        // trace's top field reads exactly the unfused moment
+        push(x, in->imm);
+        WInstr *nx = &f->code[f->pc];
+        if (nx->op == OP_I32_ADD || nx->op == OP_I32_SUB) {
+            FUSED_STEP(nx->op);
+            FUSED_HEAD_LINE(nx->op, nx);
+            u64 operand = pop(x);
+            u64 first = pop(x);
+            u32 r = nx->op == OP_I32_ADD
+                        ? (u32)(first + operand)
+                        : (u32)(first - operand);
+            push(x, r);
+            goto next_instr;
+        }
+        goto next_instr;
+    }
     L_OP_I64_CONST: push(x, in->imm); goto next_instr;
     L_OP_F32_CONST: {
         float fl = (float)in->fimm;
@@ -1366,6 +1460,8 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
     // run's tail, beside the rc-probe's own env-gated stderr row)
     if (op_prof_on < 0) op_prof_on = getenv("RHO_OP_PROFILE") ? 1 : 0;
     if (op_prof_on) memset(op_prof, 0, sizeof op_prof);
+    if (op_pairs_on < 0) op_pairs_on = getenv("RHO_OP_PAIRS") ? 1 : 0;
+    if (op_pairs_on) memset(op_pairs, 0, sizeof op_pairs);
     // 64 MiB of locals pool: the frame depth is hard-capped at
     // MAX_DEPTH (2048), so the pool only ever needs MAX_DEPTH
     // frames' worth of (nlocals + 1) * 8 bytes. The 1 MiB birth
@@ -1469,6 +1565,23 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
             total += op_prof[op];
         }
         fprintf(stderr, "optotal %llu\n", (unsigned long long)total);
+    }
+    // the pair census's dump: pair rows (left right count) in
+    // (left, right) opcode order, nonzero only — the python side
+    // sorts for the report, the C side stays deterministic by
+    // construction (the opfreq battery's shape)
+    if (op_pairs_on) {
+        u64 ptotal = 0;
+        for (u32 l = 0; l <= (u32)OP_DATA_INIT_ALL; l++) {
+            for (u32 r = 0; r <= (u32)OP_DATA_INIT_ALL; r++) {
+                if (op_pairs[l][r]) {
+                    fprintf(stderr, "pair %u %u %llu\n", l, r,
+                            (unsigned long long)op_pairs[l][r]);
+                    ptotal += op_pairs[l][r];
+                }
+            }
+        }
+        fprintf(stderr, "pairtotal %llu\n", (unsigned long long)ptotal);
     }
     bool exited = x->exited;
     int code = x->exit_code;
