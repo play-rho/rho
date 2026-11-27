@@ -107,10 +107,15 @@ leg_tier() {
     case "$1" in
     # tier 0 — the everyday set (TODO.md W.R20d's enumeration plus
     # the sub-second static guards 7/9/9c/14 and the sandbox legs'
-    # build/validate halves, targets.md §3's native rows)
-    1|2|2b|2e|4|2jc|2kl|2h|b0|7|9|9c|14|pc|eo|tb|fb|2i|2j|2k|2l|2m|2n|2o|2p|2q|2s) echo 0 ;;
-    # tier 1 — pre-commit
-    2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17) echo 1 ;;
+    # build/validate halves, targets.md §3's native rows). W.R20's
+    # tier-assignment cell closed 2026-11-27: 2b moved to tier 1 —
+    # the measured tier-0 band (985–1018s, leg 1's rebuild and 2b
+    # whole) missed the under-ten-minutes contract 1.64x with 2b
+    # owning 74% of the wall (728–758s, over the budget by itself);
+    # the batteries fly whole at the pre-commit tier instead
+    1|2|2e|4|2jc|2kl|2h|b0|7|9|9c|14|pc|eo|tb|fb|2i|2j|2k|2l|2m|2n|2o|2p|2q|2s) echo 0 ;;
+    # tier 1 — pre-commit (2b joined here per the same cell)
+    2b|2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17) echo 1 ;;
     # tier 2 — release
     2mx|15|15b|16|ns) echo 2 ;;
     *) return 1 ;;

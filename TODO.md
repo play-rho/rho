@@ -674,7 +674,16 @@ the landed slices — lives in the phase file; this is the map onto them.
       ten-minute contract is MISSED 1.64x, and one leg owns it: the
       decision (2b's waves move to tier 1, or the contract moves)
       is W.R20's own open cell — the number and the ledger are the
-      input. The I5 fusion's interpreter win rides inside these
+      input. **The cell CLOSED 2026-11-27 (session 199): 2b moved
+      to tier 1** — the battery wave's own 728–758s exceeds the
+      720s budget by itself, so no tier-0 composition containing it
+      can meet the contract; the batteries fly whole at the
+      pre-commit tier (whose skip line names the tier honestly),
+      and the everyday gate answers ~260s by the same ledger. The
+      tier-assignment is registry-only (the leg ids' tier column in
+      `tools/gate.sh`); no target-coverage cell moved
+      (targets.md §3's rows are the sandbox legs', which stay).
+      The I5 fusion's interpreter win rides inside these
       numbers (the same wave was slower on every earlier flight).
 - [x] **W.R21 — `panic_cov`: the catalog becomes a checked fact**
       (registered 2026-11-24). Both catalogs say **complete**

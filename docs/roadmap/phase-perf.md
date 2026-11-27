@@ -96,22 +96,26 @@ The gate's own runtime is part of the line:
 3. **Tiered execution** — `RHO_GATE_TIER` ∈ {0,1,2}, default 0; a leg
    declares its tier and a skipped leg prints `SKIP (tier N)` with the
    reason. Tier 0 is the everyday gate and must stay under ten minutes.
-   *Landed 2026-11-24 (cut 1): the leg registry, per-leg tiers,
-   honest SKIP reasons (the tier, or not-selected under
-   RHO_GATE_ONLY), RHO_GATE_LIST as the plan mirror, and the ring
-   guard on leg 1. **The complete free-machine run landed
-   2026-11-27 (session 198): GATE GREEN (tier 0), 985s, 27/49
-   green + 22 SKIPped, host darwin/arm64 with no rho-side
-   concurrent workload, leg 1's rebuild and leg 2b whole (the
-   night's fourth flight — the first three each caught one latent
-   red), confirmed by the sixth flight on the final tree (I5 cut 4
-   aboard) at 1018s — the band is 985-1018s, and the session-close
-   correction says the host was not FULLY idle: two 12-day
-   CPU-spinning smoke leftovers (~2 cores since Nov 15, killed at
-   the session's end) rode through both flights**. The ledger: 2b 728-758s (74%), 2j 91-93s, 2e 70s,
-   2i 41-42s, leg 1 42-44s. The under-ten-minutes contract is
-   missed 1.64x with one leg owning the gap — the tier-assignment
-   decision rides W.R20's own cell.*
+  *Landed 2026-11-24 (cut 1): the leg registry, per-leg tiers,
+  honest SKIP reasons (the tier, or not-selected under
+  RHO_GATE_ONLY), RHO_GATE_LIST as the plan mirror, and the ring
+  guard on leg 1. **The complete free-machine run landed
+  2026-11-27 (session 198): GATE GREEN (tier 0), 985s, 27/49
+  green + 22 SKIPped, host darwin/arm64 with no rho-side
+  concurrent workload, leg 1's rebuild and leg 2b whole (the
+  night's fourth flight — the first three each caught one latent
+  red), confirmed by the sixth flight on the final tree (I5 cut 4
+  aboard) at 1018s — the band is 985-1018s, and the session-close
+  correction says the host was not FULLY idle: two 12-day
+  CPU-spinning smoke leftovers (~2 cores since Nov 15, killed at
+  the session's end) rode through both flights**. The ledger: 2b 728-758s (74%), 2j 91-93s, 2e 70s,
+  2i 41-42s, leg 1 42-44s. The under-ten-minutes contract is
+  missed 1.64x with one leg owning the gap — **the cell closed
+  the same night (session 199): 2b moved to tier 1** (the wave's
+  728–758s exceeds the 720s budget alone; the batteries fly whole
+  at the pre-commit tier, the everyday gate answers ~260s by the
+  same ledger; the move is registry-only, no target-coverage cell
+  moved).*
 4. **Leg concurrency** — independent legs run concurrently under their
    own caps; the report keeps one line per leg.
    *Landed 2026-11-24 (cut 1): the nine sandbox legs in waves of
