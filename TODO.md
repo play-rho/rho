@@ -30,7 +30,7 @@ still resolves (`grep -rn '<id>' docs/`).
 | Targets — identifiers, roads, gate tiers (platform) | — | [`docs/targets.md`](docs/targets.md) | registered 2026-11-24; one row per target |
 | Phase PERF — the performance line | continuous | [`docs/roadmap/phase-perf.md`](docs/roadmap/phase-perf.md) | registered 2026-11-24; **no end target**; optimization rows start after W.R19 stabilizes, while W.R20's platform prerequisites may land first (§6) |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
-| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-24-native-child-first-flight.md`](docs/status-log/2026-10-24-native-child-first-flight.md) |
+| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-11-27-session-199.md`](docs/status-log/2026-11-27-session-199.md) |
 
 ## The open rows
 

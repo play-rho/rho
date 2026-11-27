@@ -1,4 +1,4 @@
-# Status log — 2026-11-19 … the native close (live)
+# Status log — 2026-11-19 … the native close (sessions 190–197; 198 moved to its own file)
 
 **LIVE** — session 190 and later land here, NEWEST ENTRY FIRST (the
 index's law: new entries go just under the `---`, at the top of the

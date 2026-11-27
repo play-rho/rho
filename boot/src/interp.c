@@ -825,6 +825,34 @@ next_instr: ;
             // f64_load->local_get arm below survives: its peek
             // rides the f64 loads, the same lane the fusion pays
         }
+        {
+            // CUT 5 NOTE: the 2026-11-27 re-census's top remaining
+            // pairs — local_tee->local_set (json 5.7% / nbody 10.7%),
+            // local_set->local_set (6.7% / 8.9%), local_set->const
+            // (11.4% / 3.4%), i64_const->i32-binop (6.2% / 14.6%) —
+            // flew all four arms and RETIRED the same session: the
+            // peek lanes pass the first test (they were already
+            // landed producers), but the measured walls say no. Five
+            // interleaved rounds against the unfused build: the full
+            // set answers json median 3568 vs 3545 (+0.6%), the
+            // const-family alone 3551 vs 3531 (+0.6%), the
+            // local-family alone 3526 vs 3518 (+0.2%) — every variant
+            // leaning the wrong way; nbody unresolved under the
+            // evening's load (WindowServer spikes to 2x). The arms DO
+            // eliminate dispatch work — a probe fixture whose loop is
+            // 26% target pairs answers fused 262ms vs RHO_NO_FUSE
+            // 281ms (-7.1%) — but that win is pure dispatch
+            // scaffolding on bodies too cheap to matter; the real
+            // benches' walls are op bodies, and there the peek's tax
+            // on local_set (~28% of json's dispatches) and i64_const
+            // cancels the saved fetches. Third clause of the law: a
+            // probe fixture's win is necessary, never sufficient —
+            // the arm must move the evidence benches, and a synthetic
+            // scaffolding-density win does not transfer. The census's
+            // remaining top rows are control-flow-shaped (div->else,
+            // br_if->br, call->br); whoever re-proposes starts from
+            // this measurement, not the pair shares
+        }
         push(x, v);
         WInstr *nx = &f->code[f->pc];
         if (!fuse_off && nx->op == OP_LOCAL_GET) {
