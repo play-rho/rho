@@ -754,6 +754,45 @@ next_instr: ;
                     f->func, f->pc - 1, (int)(OPK), (u64)(NXP)->imm, \
                     x->vs.top, f->nlabels); \
     } while (0)
+    #define FUSED_HEAD_LINE_T(OPK, NXP, TOPV) do { \
+        if (trace_on > 0) \
+            fprintf(stderr, "[w] fn=%u pc=%zu op=%d imm=%" PRIu64 " top=%zu labels=%u\n", \
+                    f->func, f->pc - 1, (int)(OPK), (u64)(NXP)->imm, \
+                    (TOPV), f->nlabels); \
+    } while (0)
+
+    // the cmp->if arm (the census's next tier: json's i32_lt_u->if
+    // 2.5%, nbody's i32_ge_u->if 5.0%): the comparison's boolean
+    // never materializes -- the IF's label machinery runs on the
+    // computed condition, one dispatch cycle for the pair. The
+    // trace's top field reads the value the unfused pair would
+    // print (the boolean's own push, +1); the height reads the
+    // post-pop top both ways.
+    #define CMP_FUSE_IF(COND_EXPR) do { \
+        b = pop(x); a = pop(x); \
+        u64 cond_ = (COND_EXPR) ? 1 : 0; \
+        WInstr *nx = &f->code[f->pc]; \
+        if (nx->op == OP_IF) { \
+            FUSED_STEP(OP_IF); \
+            FUSED_HEAD_LINE_T(OP_IF, nx, x->vs.top + 1); \
+            u32 arity_ = nx->bt_void ? 0 : 1; \
+            if (f->nlabels >= 160) { \
+                trap(x, "control nesting exceeds the frame label cap " \
+                        "(160; the select-chain desugar at the array " \
+                        "law's 128-lane cap fits, deeper nests refuse)"); \
+                return false; \
+            } \
+            f->labels[f->nlabels].pc = nx->t1; \
+            f->labels[f->nlabels].height = x->vs.top - f->base; \
+            f->labels[f->nlabels].is_loop = false; \
+            f->labels[f->nlabels].arity = arity_; \
+            f->nlabels++; \
+            if (!cond_) f->pc = nx->t2; \
+            goto next_instr; \
+        } \
+        push(x, cond_); \
+        goto next_instr; \
+    } while (0)
     L_OP_LOCAL_GET: {
         u64 v = f->locals[in->imm];
         if (trace_on > 0)
@@ -1117,7 +1156,26 @@ next_instr: ;
         push(x, (u32)(op_expr)); \
         goto next_instr; \
     } while (0)
-    L_OP_I32_ADD: I32_BIN(a + b);
+    L_OP_I32_ADD: {
+        b = pop(x); a = pop(x);
+        u32 r = (u32)(a + b);
+        WInstr *nx = &f->code[f->pc];
+        if (nx->op == OP_LOCAL_SET) {
+            // the add->set arm (the census's fifth pair: nbody
+            // 3.4%, json 1.6%): the sum never rides the stack --
+            // one dispatch for the pair, the trace's top field
+            // reading the unfused moment (+1, the phantom push)
+            FUSED_STEP(OP_LOCAL_SET);
+            FUSED_HEAD_LINE_T(OP_LOCAL_SET, nx, x->vs.top + 1);
+            if (trace_on > 0)
+                fprintf(stderr, "[lset] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n",
+                        f->func, (u64)nx->imm, (u64)r);
+            f->locals[nx->imm] = r;
+            goto next_instr;
+        }
+        push(x, r);
+        goto next_instr;
+    }
     L_OP_I32_SUB: I32_BIN(a - b);
     L_OP_I32_MUL: I32_BIN(a * b);
     L_OP_I32_DIV_S: {
@@ -1163,16 +1221,16 @@ next_instr: ;
         goto next_instr;
     }
     L_OP_I32_EQZ: push(x, (u32)(u32)pop(x) == 0 ? 1 : 0); goto next_instr;
-    L_OP_I32_EQ: { b = pop(x); a = pop(x); push(x, (u32)a == (u32)b ? 1 : 0); goto next_instr; }
-    L_OP_I32_NE: { b = pop(x); a = pop(x); push(x, (u32)a != (u32)b ? 1 : 0); goto next_instr; }
-    L_OP_I32_LT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a < (i32)(u32)b ? 1 : 0); goto next_instr; }
-    L_OP_I32_LT_U: { b = pop(x); a = pop(x); push(x, (u32)a < (u32)b ? 1 : 0); goto next_instr; }
-    L_OP_I32_GT_U: { b = pop(x); a = pop(x); push(x, (u32)a > (u32)b ? 1 : 0); goto next_instr; }
-    L_OP_I32_LE_U: { b = pop(x); a = pop(x); push(x, (u32)a <= (u32)b ? 1 : 0); goto next_instr; }
-    L_OP_I32_GE_U: { b = pop(x); a = pop(x); push(x, (u32)a >= (u32)b ? 1 : 0); goto next_instr; }
-    L_OP_I32_GT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a > (i32)(u32)b ? 1 : 0); goto next_instr; }
-    L_OP_I32_LE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a <= (i32)(u32)b ? 1 : 0); goto next_instr; }
-    L_OP_I32_GE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a >= (i32)(u32)b ? 1 : 0); goto next_instr; }
+    L_OP_I32_EQ: CMP_FUSE_IF((u32)a == (u32)b);
+    L_OP_I32_NE: CMP_FUSE_IF((u32)a != (u32)b);
+    L_OP_I32_LT_S: CMP_FUSE_IF((i32)(u32)a < (i32)(u32)b);
+    L_OP_I32_LT_U: CMP_FUSE_IF((u32)a < (u32)b);
+    L_OP_I32_GT_U: CMP_FUSE_IF((u32)a > (u32)b);
+    L_OP_I32_LE_U: CMP_FUSE_IF((u32)a <= (u32)b);
+    L_OP_I32_GE_U: CMP_FUSE_IF((u32)a >= (u32)b);
+    L_OP_I32_GT_S: CMP_FUSE_IF((i32)(u32)a > (i32)(u32)b);
+    L_OP_I32_LE_S: CMP_FUSE_IF((i32)(u32)a <= (i32)(u32)b);
+    L_OP_I32_GE_S: CMP_FUSE_IF((i32)(u32)a >= (i32)(u32)b);
     // 64-bit
     L_OP_I64_ADD: { b = pop(x); a = pop(x); push(x, a + b); goto next_instr; }
     L_OP_I64_SUB: { b = pop(x); a = pop(x); push(x, a - b); goto next_instr; }
@@ -1209,16 +1267,16 @@ next_instr: ;
     L_OP_I64_SHR_S: { b = pop(x); a = pop(x); push(x, (u64)((i64)a >> (b & 63))); goto next_instr; }
     L_OP_I64_SHR_U: { b = pop(x); a = pop(x); push(x, a >> (b & 63)); goto next_instr; }
     L_OP_I64_EQZ: push(x, pop(x) == 0 ? 1 : 0); goto next_instr;
-    L_OP_I64_EQ: { b = pop(x); a = pop(x); push(x, a == b ? 1 : 0); goto next_instr; }
-    L_OP_I64_NE: { b = pop(x); a = pop(x); push(x, a != b ? 1 : 0); goto next_instr; }
-    L_OP_I64_LT_S: { b = pop(x); a = pop(x); push(x, (i64)a < (i64)b ? 1 : 0); goto next_instr; }
-    L_OP_I64_GT_S: { b = pop(x); a = pop(x); push(x, (i64)a > (i64)b ? 1 : 0); goto next_instr; }
-    L_OP_I64_LE_S: { b = pop(x); a = pop(x); push(x, (i64)a <= (i64)b ? 1 : 0); goto next_instr; }
-    L_OP_I64_GE_S: { b = pop(x); a = pop(x); push(x, (i64)a >= (i64)b ? 1 : 0); goto next_instr; }
-    L_OP_I64_LT_U: { b = pop(x); a = pop(x); push(x, a < b ? 1 : 0); goto next_instr; }
-    L_OP_I64_GT_U: { b = pop(x); a = pop(x); push(x, a > b ? 1 : 0); goto next_instr; }
-    L_OP_I64_LE_U: { b = pop(x); a = pop(x); push(x, a <= b ? 1 : 0); goto next_instr; }
-    L_OP_I64_GE_U: { b = pop(x); a = pop(x); push(x, a >= b ? 1 : 0); goto next_instr; }
+    L_OP_I64_EQ: CMP_FUSE_IF(a == b);
+    L_OP_I64_NE: CMP_FUSE_IF(a != b);
+    L_OP_I64_LT_S: CMP_FUSE_IF((i64)a < (i64)b);
+    L_OP_I64_GT_S: CMP_FUSE_IF((i64)a > (i64)b);
+    L_OP_I64_LE_S: CMP_FUSE_IF((i64)a <= (i64)b);
+    L_OP_I64_GE_S: CMP_FUSE_IF((i64)a >= (i64)b);
+    L_OP_I64_LT_U: CMP_FUSE_IF(a < b);
+    L_OP_I64_GT_U: CMP_FUSE_IF(a > b);
+    L_OP_I64_LE_U: CMP_FUSE_IF(a <= b);
+    L_OP_I64_GE_U: CMP_FUSE_IF(a >= b);
     // floats (bit patterns in the lanes; convert on entry)
     #define F64_OF(v) f64_of(v)
     L_OP_F64_ADD: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) + f64_of(b)); goto next_instr; }
