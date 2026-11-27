@@ -162,7 +162,15 @@ release cut re-measures with the full line).
 1. The tier mechanism and the build-once hoist land first: they are
    platform, not optimization, and they shorten every later loop.
 2. W.R19 lands and stabilizes. The benches are re-taken once, as the
-   phase's baseline.
+   phase's baseline. **The interim baseline recorded 2026-11-28
+   (session 200, the host under a live native ring flight — the
+   numbers carry that load)**: n-body 29.3ms rho / 25.2ms rust /
+   42.3ms v8 (1.2x), json 60.6 / 29.2 / 27.9 (2.1x), hashwalk
+   60.3 / 21.0 / 47.1 (2.9x), textparse 75.8 / 49.3 / 89.0 (1.5x);
+   hello 3090 B with -O; the tier-0 pair under its budgets (29.9 /
+   61.2 against 45/90). W.R19's A/C batches + B4 + C2 landed before
+   this line; the remaining B items ride the surface, not the perf
+   seats.
 3. P1 and P2 are the first two rows: they are design decisions that
    later code would otherwise grow around.
 4. I6 rides the tier work (same change).
