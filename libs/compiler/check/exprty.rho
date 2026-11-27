@@ -102,6 +102,7 @@ use inst_family.instantiate;
 use inst_family.instantiate_method_g;
 use inst_family.mint_generic_drop;
 use inst_family.mint_generic_print;
+use syms.ty_expand_aliases;
 // ---- the call family's capability real (the A-knot threading) -----------------------
 // The call family (call_ty, variant_ctor_ty, intrinsic_ty, method_ty,
 // printf_anchor_ok) closes back into the expression core (expr_ty_g)
@@ -1292,14 +1293,16 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     }
     // the enclosing generic's variables bind here (boot's
     // g_tvars_for): an abstract body's make([]T, n, v) unifies its
-    // fill at the VARIABLE, not the raw name
+    // fill at the VARIABLE, not the raw name. W.R19 B2: the sugar
+    // seats normalize first (the chase unwraps AppQ/Paren — the
+    // lower's element-kind world never sees them)
     let mut gp_names: Vec[string] = Vec.default();
     let mut gi2: usize = 0;
     while gi2 < ck.cur_gps.len() {
       gp_names.push(ck.cur_gps.get(gi2).get().name);
       gi2 = gi2 + 1;
     }
-    elem = ty_gparamize(elem, gp_names);
+    elem = ty_gparamize(ty_expand_aliases(ck, elem), gp_names);
     ty_validate(mut ck, elem);
     // §20 (N1.0 slice 11b): the count's primary is usize with the
     // i32 compat lane; a NEGATED bare literal keeps the i32 lane

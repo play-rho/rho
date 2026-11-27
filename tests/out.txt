@@ -253,12 +253,14 @@ ok   file:tests/diag/payload_field_privacy_test.rho
 ok   file:tests/diag/payload_field_type_test.rho
 ok   file:tests/diag/payload_type_test.rho
 ok   file:tests/diag/ptr_eq_test.rho
+ok   file:tests/diag/ptr_reserved_test.rho
 ok   file:tests/diag/pub_use_facade_only_test.rho
 ok   file:tests/diag/q_on_scalar_test.rho
 ok   file:tests/diag/qcall_generic_type_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
 ok   file:tests/diag/qmark_errtype_test.rho
 ok   file:tests/diag/qmark_no_from_test.rho
+ok   file:tests/diag/qmark_prefix_test.rho
 ok   file:tests/diag/range_unsigned_test.rho
 ok   file:tests/diag/rebind_test.rho
 ok   file:tests/diag/repr_c_attr_arg_test.rho
@@ -508,6 +510,7 @@ ok   file:tests/lang/prelude_methods_test.rho
 ok   file:tests/lang/printf_bump_flat_test.rho
 ok   file:tests/lang/q_pair_payload_test.rho
 ok   file:tests/lang/qmark_from_test.rho
+ok   file:tests/lang/qmark_sugar_test.rho
 ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/range_closed_test.rho
 ok   file:tests/lang/range_empty_test.rho
@@ -687,4 +690,4 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-689/689 passed
+692/692 passed

@@ -173,10 +173,12 @@ An unterminated triple-quoted string is a compile error.
 
 ## 3. Types
 
-The grammar below carries the postfix `?` suffixes as law; the
-suffixes themselves are **W.R19 B2, pending** — the tree accepts
-the prefix spelling `?T` today (the bullet below names both
-states).
+The grammar below carries the postfix `?` suffixes as law;
+**landed 2026-11-27 (W.R19 B2)** — the retired prefix spelling
+`?T` refuses by name (the refusal names the postfix form), `ptr`
+became a reserved word (the identifier; the `ptr[T]` constructor
+keeps its grammar), and the live `ptr` identifiers in the tree
+migrated in the same landing.
 
 ```
 type        := primary_type '?'*           (postfix; binds tightest)
@@ -206,16 +208,18 @@ types       := type (',' type)* ','?
   reference or smart pointer.
 - `T?` is the postfix absence form and parses as `Option[T]` — one
   absence mechanism, two spellings (`Option[T]` is the long form;
-  the printer emits the authored one). **W.R19 B2 (implementation
-  pending)**: the postfix form — including repeated application
-  and the parenthesized composite shapes below — is lawed but not
-  in the tree yet; today the implemented spellings are the long
-  form `Option[T]` and the prefix sugar `?T` (type-system.md §9).
-  When B2 lands, the operator is **postfix** and binds tightest:
+  the printer emits the authored one — the minted type carries the
+  sugar seat, and the annotation chase unwraps it, so the checker's
+  and emitter's world never sees it). **Landed 2026-11-27 (W.R19
+  B2)**: the operator is **postfix** and binds tightest:
   `[]T?` is a slice of optional elements,
   `([]T)?` is an optional slice, `T??` is `Option[Option[T]]`.
   Repeated suffixes are legal and each wraps the preceding type:
-  `T???` is `((T?)?)?`, hence `Option[Option[Option[T]]]`.
+  `T???` is `((T?)?)?`, hence `Option[Option[Option[T]]]`. The
+  retired prefix `?T` refuses by name; the grouping `'(' type ')'`
+  primary lands with B2 (it is parse/format only — the chase
+  unwraps it — and exists so `([]T)?` can spell an optional
+  slice).
 - **Keyword type forms are not applications.** `weak[T]` and
   `ptr[T]` are builtin constructors introduced by reserved words:
   `weak` is the non-owning, count-aware view (`type-system.md`

@@ -434,6 +434,57 @@ static void let_sugar_authored_forms(void) {
     free(b);
 }
 
+// W.R19 B2: the postfix optional grammar — the authored sugar
+// prints back (the seat rides the minted Option app / the Paren
+// primary), the prefix form refuses by name, `([]T)?` keeps its
+// grouping (the disambiguator against `[]T?`), and `ptr` is a
+// reserved word. The self twin rides battery_selfrun_floor.
+static void qmark_postfix_authored(void) {
+    const char *src =
+        "fn main() -> i32 {\n"
+        "  let a: i32? = Option.None;\n"
+        "  let b: i32?? = Option.None;\n"
+        "  let c: []i32? = Option.None;\n"
+        "  let d: ([]i32)? = Option.None;\n"
+        "  let _ = a;\n"
+        "  let _ = b;\n"
+        "  let _ = c;\n"
+        "  let _ = d;\n"
+        "  return 0;\n"
+        "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    t_ok(strstr(a, "i32? =") != NULL, "the postfix sugar prints back");
+    t_ok(strstr(a, "i32?? =") != NULL, "the suffix repeats");
+    t_ok(strstr(a, "[]i32? =") != NULL,
+         "the ? binds the primary: a slice of optionals");
+    t_ok(strstr(a, "([]i32)? =") != NULL,
+         "the grouping disambiguates an optional slice");
+    t_ok(strstr(a, "?i32") == NULL, "the prefix form never prints");
+    char *b = fmt_once(a);
+    T_CHECK(b != NULL);
+    if (b) t_eq_str(b, a);
+    free(a);
+    free(b);
+    // the retired prefix refuses by name
+    char *pre = fmt_once(
+        "fn main() -> i32 {\n  let x: ?i32 = Option.None;\n"
+        "  return 0;\n}\n");
+    t_ok(pre == NULL, "the prefix ?T refuses");
+    // ptr is a reserved word
+    char *pt = fmt_once(
+        "fn main() -> i32 {\n  let ptr = 5;\n  return 0;\n}\n");
+    t_ok(pt == NULL, "ptr is a reserved word");
+    // the ptr[T] type former survives the reservation
+    char *pt2 = fmt_once(
+        "fn f(p: ptr[u8]) -> i32 {\n  return 0;\n}\n"
+        "fn main() -> i32 {\n  return f(0);\n}\n");
+    t_ok(pt2 != NULL, "ptr[T] still parses (the reserved word is the");
+    t_ok(strstr(pt2, "ptr[u8]") != NULL, "  identifier, never the type)");
+    free(pt2);
+}
+
 static void member_comment_fixpoint(void) {
     // comments (and blank lines) between aggregate members hold
     // their places: fields, enum variants, and trait members all
@@ -669,6 +720,7 @@ static Test tests[] = {
     { "for_head_closed_range (W.R19 A1)", for_head_closed_range },
     { "slice_closed_authored (W.R19 A9)", slice_closed_authored },
     { "let_sugar_authored_forms (W.R19 B1)", let_sugar_authored_forms },
+    { "qmark_postfix_authored (W.R19 B2)", qmark_postfix_authored },
     { "control_byte_law", control_byte_law },
     { 0, 0 },
 };

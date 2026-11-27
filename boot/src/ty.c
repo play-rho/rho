@@ -12,6 +12,7 @@ Ty *ty_new(TyKind kind) {
 Ty *ty_slice(Ty *elem) { Ty *t = ty_new(TY_SLICE); t->u.elem = elem; return t; }
 Ty *ty_weak(Ty *elem)  { Ty *t = ty_new(TY_WEAK);  t->u.elem = elem; return t; }
 Ty *ty_ptr(Ty *elem)   { Ty *t = ty_new(TY_PTR);   t->u.elem = elem; return t; }
+Ty *ty_paren(Ty *elem) { Ty *t = ty_new(TY_PAREN); t->u.elem = elem; return t; }
 Ty *ty_shared(Ty *elem) { Ty *t = ty_new(TY_SHARED); t->u.elem = elem; return t; }
 Ty *ty_atomic(Ty *elem) { Ty *t = ty_new(TY_ATOMIC); t->u.elem = elem; return t; }
 Ty *ty_var(Sym name)   { Ty *t = ty_new(TY_VAR);   t->u.var = name; return t; }
@@ -220,6 +221,10 @@ const char *ty_fmt(Ty *t) {
     const char *simple = ty_kind_name(t->kind);
     if (simple) return simple;
     switch (t->kind) {
+    case TY_PAREN:
+        // W.R19 B2: the authored grouping prints back (§8) — it is
+        // the disambiguator between `([]T)?` and `[]T?`
+        return arena_sprintf(g_ar, "(%s)", ty_fmt(t->u.elem));
     case TY_SLICE:
         return arena_sprintf(g_ar, "[]%s", ty_fmt(t->u.elem));
     case TY_WEAK:
@@ -236,6 +241,10 @@ const char *ty_fmt(Ty *t) {
         return arena_sprintf(g_ar, "fn(%s) -> %s",
                              ty_join(t->u.fn.params), ty_fmt(t->u.fn.ret));
     case TY_APP:
+        if (t->opt_q && ALEN(t->u.app.args) == 1) {
+            // W.R19 B2: the authored postfix sugar prints back (§8)
+            return arena_sprintf(g_ar, "%s?", ty_fmt(t->u.app.args[0]));
+        }
         if (!t->u.app.args || ALEN(t->u.app.args) == 0)
             return sym_str(t->u.app.name);
         return arena_sprintf(g_ar, "%s[%s]",

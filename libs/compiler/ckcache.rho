@@ -911,6 +911,23 @@ pub fn ty_enc(mut b: Vec[u8], t: Ty) {
         ty_enc(mut b, rs[ri]);
       }
     },
+    // W.R19 B2: the grouping serializes as its inner type
+    Ty.Paren(pargs) => {
+      for pi in 0..len(pargs) {
+        ty_enc(mut b, pargs[pi]);
+      }
+    },
+    // W.R19 B2: the sugar serializes as the spelled-out Option
+    // app (the semantic world never sees AppQ — the annotation
+    // chase unwraps it before any store)
+    Ty.AppQ(qargs) => {
+      kb_u8(mut b, 26);
+      kb_str(mut b, "Option");
+      kb_u32(mut b, len(qargs) as u32);
+      for ai in 0..len(qargs) {
+        ty_enc(mut b, qargs[ai]);
+      }
+    },
     Ty.App(path, args, _) => {
       kb_u8(mut b, 26);
       kb_str(mut b, path);

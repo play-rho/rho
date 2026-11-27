@@ -106,9 +106,9 @@ pub fn low_concat[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
     let lp1 = buf_lane(mut lw, lpb, 1, IrTy.I32);
     let rp0 = buf_lane(mut lw, rpb, 0, IrTy.I32);
     let rp1 = buf_lane(mut lw, rpb, 1, IrTy.I32);
-    let ptr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.strcat2", vec4(Val.Reg(lp0), Val.Reg(lp1), Val.Reg(rp0), Val.Reg(rp1))));
+    let sp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.strcat2", vec4(Val.Reg(lp0), Val.Reg(lp1), Val.Reg(rp0), Val.Reg(rp1))));
     let total = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(lp1), Val.Reg(rp1)));
-    let s0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(ptr), 0));
+    let s0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(sp), 0));
     let s1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(total), 1));
     let _r1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(rpb)));
     let _r2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(lpb)));

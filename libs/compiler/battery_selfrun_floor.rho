@@ -376,6 +376,45 @@ test "fmt: the closed for-head keeps its ..= (W.R19 A1)" {
   assert(!str_contains(got, "0..4"));
   assert(fmt_once(got) == got);
 }
+test "fmt: the postfix optional prints authored; the prefix and ptr refuse (W.R19 B2)" {
+  // the authored sugar round-trips: the AppQ/Paren seats render
+  // authored, the suffix repeats, the grouping disambiguates
+  // (boot's C twin is fmttest.c's qmark_postfix_authored)
+  let src = "fn main() -> i32 {\n  let a: i32? = Option.None;\n  let b: i32?? = Option.None;\n  let c: []i32? = Option.None;\n  let d: ([]i32)? = Option.None;\n  let _ = a;\n  let _ = b;\n  let _ = c;\n  let _ = d;\n  return 0;\n}\n";
+  let got = fmt_once(src);
+  if got != src {
+    printf("got:\n{}\n", got);
+  }
+  assert(got == src);
+  assert(fmt_once(got) == got);
+  // the retired prefix refuses (parse.parse_file's own Err)
+  let norm = lex.normalize("fn main() -> i32 {\n  let x: ?i32 = Option.None;\n  return 0;\n}\n").unwrap();
+  match parse.parse_file(norm) {
+    Result.Err(e) => {
+      assert(str_contains(e, "postfix"));
+    },
+    Result.Ok(_) => {
+      assert(false);
+    },
+  }
+  // ptr is a reserved word; ptr[T] keeps its grammar
+  let norm2 = lex.normalize("fn main() -> i32 {\n  let ptr = 5;\n  return 0;\n}\n").unwrap();
+  match parse.parse_file(norm2) {
+    Result.Err(e) => {
+      assert(str_contains(e, "reserved word"));
+    },
+    Result.Ok(_) => {
+      assert(false);
+    },
+  }
+  let norm3 = lex.normalize("fn f(p: ptr[u8]) -> i32 {\n  return 0;\n}\nfn main() -> i32 { return f(0); }\n").unwrap();
+  match parse.parse_file(norm3) {
+    Result.Err(_) => {
+      assert(false);
+    },
+    Result.Ok(_) => {},
+  }
+}
 test "fmt: the sugar forms print authored (W.R19 B1)" {
   // if let / while let / let else keep the authored text: the
   // desugared match/loop is the checker's and emitter's input

@@ -44,6 +44,15 @@ pub enum Ty {
   // serialized forms ignore it; '' behaves exactly as the
   // two-seat era did
   App(string, []Ty, string),
+  // W.R19 B2: the authored postfix sugar `T?` — minted only by
+  // parse_type; the annotation chase (ty_expand_aliases) unwraps it
+  // to App("Option") so the semantic world never sees it, and the
+  // printers render the authored form back (§8)
+  AppQ([]Ty),
+  // W.R19 B2: the '(' type ')' primary — the disambiguator between
+  // `([]T)?` and `[]T?`; minted only by parse_type, unwrapped by
+  // the chase like AppQ
+  Paren([]Ty),
   Var(string),
   SelfT,
   // W.0.2.3b: the tag-less row — the enum payload row without the
@@ -188,6 +197,23 @@ pub fn render(t: Ty) -> string {
         out = out + render(args[i]);
       }
       return out + "]";
+    },
+    Ty.AppQ(args) => {
+      // B2: the authored postfix sugar renders authored (§8); the
+      // suffix repeats, so the inner type renders first
+      let mut out2 = "";
+      if len(args) == 1 {
+        out2 = render(args[0]);
+      }
+      return out2 + "?";
+    },
+    Ty.Paren(args) => {
+      // B2: the authored grouping renders authored (§8)
+      let mut out3 = "";
+      if len(args) == 1 {
+        out3 = render(args[0]);
+      }
+      return "(" + out3 + ")";
     },
     Ty.Var(n) => {
       return n;
@@ -383,6 +409,76 @@ pub fn same(a: Ty, b: Ty) -> bool {
           }
           for i in 0..len(a1) {
             if !same(a1[i], a2[i]) {
+              return false;
+            }
+          }
+          return true;
+        },
+        // B2: the sugar and its spelled-out form are the same type
+        Ty.AppQ(a2q) => {
+          if n1 != "Option" {
+            return false;
+          }
+          if len(a1) != len(a2q) {
+            return false;
+          }
+          for i in 0..len(a1) {
+            if !same(a1[i], a2q[i]) {
+              return false;
+            }
+          }
+          return true;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    Ty.Paren(p1) => {
+      match b {
+        Ty.Paren(p2) => {
+          if len(p1) != len(p2) {
+            return false;
+          }
+          for i in 0..len(p1) {
+            if !same(p1[i], p2[i]) {
+              return false;
+            }
+          }
+          return true;
+        },
+        _ => {
+          // the grouping never changes the type
+          if len(p1) == 1 {
+            return same(p1[0], b);
+          }
+          return false;
+        },
+      }
+    },
+    Ty.AppQ(aq1) => {
+      match b {
+        // B2: the sugar equals its spelled-out Option form
+        Ty.App(n2, a2, _s2) => {
+          if n2 != "Option" {
+            return false;
+          }
+          if len(aq1) != len(a2) {
+            return false;
+          }
+          for i in 0..len(aq1) {
+            if !same(aq1[i], a2[i]) {
+              return false;
+            }
+          }
+          return true;
+        },
+        Ty.AppQ(aq2) => {
+          if len(aq1) != len(aq2) {
+            return false;
+          }
+          for i in 0..len(aq1) {
+            if !same(aq1[i], aq2[i]) {
               return false;
             }
           }

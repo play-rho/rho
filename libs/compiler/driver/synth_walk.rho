@@ -647,7 +647,7 @@ struct HashSyn {
   tys: Vec[IrTy],
   lanes: Vec[u32],
   nr: u32,
-  ptr: u32,
+  addr: u32,
   phase: u32,
   st: u32,
 }
@@ -726,7 +726,7 @@ pub fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
   let acc = self.acc_load();
   match cs {
     CmpSlot.CI32(off) => {
-      let v = self.ld(IrTy.I32, self.ptr, off);
+      let v = self.ld(IrTy.I32, self.addr, off);
       let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(v));
@@ -734,7 +734,7 @@ pub fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
       self.acc_store(r);
     },
     CmpSlot.CBool(off) => {
-      let v = self.ld(IrTy.I32, self.ptr, off);
+      let v = self.ld(IrTy.I32, self.addr, off);
       let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(v));
@@ -742,7 +742,7 @@ pub fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
       self.acc_store(r);
     },
     CmpSlot.CI64(off) => {
-      let v = self.ld(IrTy.I64, self.ptr, off);
+      let v = self.ld(IrTy.I64, self.addr, off);
       let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(v));
@@ -750,7 +750,7 @@ pub fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
       self.acc_store(r);
     },
     CmpSlot.CF32(off) => {
-      let v = self.ld(IrTy.F32, self.ptr, off);
+      let v = self.ld(IrTy.F32, self.addr, off);
       let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(v));
@@ -758,7 +758,7 @@ pub fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
       self.acc_store(r);
     },
     CmpSlot.CF64(off) => {
-      let v = self.ld(IrTy.F64, self.ptr, off);
+      let v = self.ld(IrTy.F64, self.addr, off);
       let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(v));
@@ -766,8 +766,8 @@ pub fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
       self.acc_store(r);
     },
     CmpSlot.CStr(off, loff) => {
-      let p = self.ld(IrTy.I32, self.ptr, off);
-      let l = self.ld(IrTy.I32, self.ptr, loff);
+      let p = self.ld(IrTy.I32, self.addr, off);
+      let l = self.ld(IrTy.I32, self.addr, loff);
       let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(p));
@@ -777,7 +777,7 @@ pub fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
     },
     CmpSlot.CRef(off, child) => {
       let sid = self.konst((HASHSTEP_BASE + child as u32) as i64, IrTy.I64, 1);
-      let f = self.ld(IrTy.Ref, self.ptr, off);
+      let f = self.ld(IrTy.Ref, self.addr, off);
       let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(sid));
       ca.push(Val.Reg(f));
@@ -787,7 +787,7 @@ pub fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
       // the flattened PTag phase carries the base; a live CEnum
       // here is the nested payload the flattener refused
       let acc9 = self.acc_load();
-      let tv = self.ld(IrTy.I32, self.ptr, base);
+      let tv = self.ld(IrTy.I32, self.addr, base);
       let mut ca9: Vec[Val] = Vec.default();
       ca9.push(Val.Reg(acc9));
       ca9.push(Val.Reg(tv));
@@ -836,7 +836,7 @@ pub fn hash_emit(mut s: HashSyn, phases: Vec[HPhase]) {
     s.close_brif(ci, fold_first, nxt);
     match phases.get(pi).get() {
       HPhase.PGuard(base, vid, cs) => {
-        let g = s.ld(IrTy.I32, s.ptr, base);
+        let g = s.ld(IrTy.I32, s.addr, base);
         let gi = s.konst(vid as i64, IrTy.I32, 0);
         let cg = s.cmp(CmpKind.Eq, g, gi);
         s.close_brif(cg, s.blocks.len() as u32 + 1, s.blocks.len() as u32 + 2);
@@ -845,7 +845,7 @@ pub fn hash_emit(mut s: HashSyn, phases: Vec[HPhase]) {
       },
       HPhase.PTag(base) => {
         let acc2 = s.acc_load();
-        let tv = s.ld(IrTy.I32, s.ptr, base);
+        let tv = s.ld(IrTy.I32, s.addr, base);
         let mut ca2: Vec[Val] = Vec.default();
         ca2.push(Val.Reg(acc2));
         ca2.push(Val.Reg(tv));
@@ -966,7 +966,7 @@ pub fn native_synth_hashsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Wa
     if fe != "" {
       return Result.Err("native: hash step " + format("{}", idx as i64) + ": " + fe);
     }
-    let mut s = HashSyn { blocks: Vec.default(), cur: Vec.default(), tys: Vec.default(), lanes: Vec.default(), nr: 2, ptr: 0, phase: 1, st: 0 };
+    let mut s = HashSyn { blocks: Vec.default(), cur: Vec.default(), tys: Vec.default(), lanes: Vec.default(), nr: 2, addr: 0, phase: 1, st: 0 };
     s.tys.push(IrTy.Ref);
     s.tys.push(IrTy.I32);
     s.lanes.push(1);

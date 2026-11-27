@@ -372,6 +372,12 @@ pub fn p_expect(mut p: P, k: TokKind, what: string) -> Result[Token, string] {
 pub fn p_expect_ident(mut p: P, what: string) -> Result[string, string] {
   if p_at(p, TokKind.Ident) {
     let name = p.toks.get(p.pos as usize).get().text;
+    // W.R19 B2: `ptr` is a reserved word (the pointer-former
+    // window, 0.5) — it names nothing in any identifier seat
+    if name == "ptr" {
+      p.pos = p.pos + 1;
+      return Result.Err("'ptr' is a reserved word (0.5's pointer window)");
+    }
     p.pos = p.pos + 1;
     return Result.Ok(name);
   }
@@ -437,18 +443,33 @@ fn ty_of_keyword(k: TokKind) -> Option[Ty] {
   }
   return Option.None;
 }
+// W.R19 B2: the optional type's grammar is postfix — `T?` — and
+// the suffix repeats (`T??` is Option[Option[T]]) and composes
+// over every primary form. The retired prefix form refuses by
+// name. The parse mints Ty.AppQ (the sugar seat): the annotation
+// chase unwraps it to App("Option") so the semantic world never
+// sees it, and the printers render the authored form back (§8)
 pub fn parse_type(mut p: P) -> Result[Ty, string] {
+  let first = match parse_type_one(mut p) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
+  let mut cur = first;
+  while p_at(p, TokKind.Question) {
+    p.pos = p.pos + 1;
+    let args = make([]Ty, 1, cur);
+    cur = Ty.AppQ(args);
+  }
+  return Result.Ok(cur);
+}
+fn parse_type_one(mut p: P) -> Result[Ty, string] {
   let k = p_kind(p);
   if k as i32 == TokKind.Question as i32 {
-    p.pos = p.pos + 1;
-    let inner = match parse_type(mut p) {
-      Result.Ok(t) => t,
-      Result.Err(e) => {
-        return Result.Err(e);
-      },
-    };
-    let args = make([]Ty, 1, inner);
-    return Result.Ok(Ty.App("Option", args, ""));
+    // B2: the prefix form retired — the refusal names the authored
+    // grammar
+    return Result.Err("the optional type prints postfix — 'T?', not '?T'");
   }
   if k as i32 == TokKind.LP as i32 {
     // W.0.2.3b: a tuple type — two or more types, or exactly one
@@ -468,6 +489,15 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
         return Result.Err(e);
       },
     };
+    // W.R19 B2: the parenthesized primary — `([]T)?` needs it
+    // (the ? binds the primary; `[]T?` is the slice of optionals).
+    // The grouping is parse/format only: the chase unwraps it, the
+    // semantic world never sees it
+    if p_at(p, TokKind.RP) {
+      p.pos = p.pos + 1;
+      let pa = make([]Ty, 1, first);
+      return Result.Ok(Ty.Paren(pa));
+    }
     if p_eat(mut p, TokKind.Comma) {
       let mut elems: Vec[Ty] = Vec.default();
       elems.push(first);

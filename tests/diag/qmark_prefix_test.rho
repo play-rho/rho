@@ -1,0 +1,7 @@
+// spec: syntax §3 (W.R19 B2) — the retired prefix spelling refuses
+// by name: the optional type prints postfix
+// expect: the optional type prints postfix — 'T?', not '?T'
+fn main() -> i32 {
+  let x: ?i32 = Option.None;
+  return 0;
+}

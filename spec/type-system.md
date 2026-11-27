@@ -216,10 +216,9 @@ A struct type is a **non-null reference** to a reference-counted
 object. There is no `null` value, no address-of, and no dereference
 operator — none is needed: field access, method calls, and stores go
 through the reference directly. Absence has one mechanism and two
-spellings: `T?` and `Option[T]` denote the same type (**W.R19 B2,
-implementation pending** — the postfix spelling is lawed but not in
-the tree yet; today the implemented spellings are `Option[T]` and
-the prefix sugar `?T`). There are
+spellings: `T?` and `Option[T]` denote the same type (**landed
+2026-11-27, W.R19 B2** — the postfix spelling is the sugar; the
+retired prefix `?T` refuses by name). There are
 **no smart casts**: an `if` that
 checked an Option does not refine the branch's types; unwrap via
 `match` or the prelude's methods (`Option.get`, `Option.get_or`,

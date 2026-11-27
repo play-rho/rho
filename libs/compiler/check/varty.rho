@@ -112,15 +112,47 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
       return Ty.Err;
     },
     Option.Some(vd) => {
-      // the instance: from the consumer when it names this enum
+      // the instance: from the consumer when it names this enum.
+      // W.R19 B2: the sugar seats normalize first — the grouping
+      // never changes the type, and AppQ is Option's own sugar
+      let mut want_n: Option[Ty] = want;
+      let mut gn: i32 = 0;
+      while gn < 8 {
+        gn = gn + 1;
+        let mut stepped = false;
+        match want_n {
+          Option.Some(w) => {
+            match w {
+              Ty.Paren(wp) => {
+                if len(wp) == 1 {
+                  want_n = Option.Some(wp[0]);
+                  stepped = true;
+                }
+              },
+              _ => {},
+            }
+          },
+          Option.None => {},
+        }
+        if !stepped {
+          break;
+        }
+      }
       let mut args: Vec[Ty] = Vec.default();
-      match want {
+      match want_n {
         Option.Some(w) => {
           match w {
             Ty.App(wn, wa, _) => {
               if wn == decl.name {
                 for qi in 0..len(wa) {
                   args.push(wa[qi]);
+                }
+              }
+            },
+            Ty.AppQ(waq) => {
+              if decl.name == "Option" {
+                for qi in 0..len(waq) {
+                  args.push(waq[qi]);
                 }
               }
             },

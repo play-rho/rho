@@ -324,8 +324,10 @@ form could not even be written. The closed match-range row landed in the
 same session (a later cut): `lo..=hi =>` prints authored from the
 arm's own range seats — the `__rng<N>` binder and the desugar's
 guard are machinery, a pure range arm prints no `if`, and an
-authored `if` rides beside the range. Still pending: the `T?` row
-(rides B2's postfix arc).
+authored `if` rides beside the range. The `T?` row landed with
+B2's postfix arc (the minted Option app and the `'(' type ')'`
+primary carry the sugar seats; the printers render the authored
+forms; the retired prefix refuses by name).
 
 A form that the parser desugars is still a form the author chose,
 and the canonical text preserves it:

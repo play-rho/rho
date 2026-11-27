@@ -279,6 +279,12 @@ static void f_ty(F *f, Ty *t) {
     case TY_VARIAD: f_str(f, "..."); return;   // D2-LNX cut 5
     case TY_UNIT: f_str(f, "()"); return;
     case TY_SELF: f_str(f, "Self"); return;
+    case TY_PAREN:
+        // W.R19 B2: the authored grouping prints back (§8)
+        f_str(f, "(");
+        f_ty(f, t->u.elem);
+        f_str(f, ")");
+        return;
     case TY_SLICE:
         f_str(f, "[]");
         f_ty(f, t->u.elem);
@@ -346,6 +352,12 @@ static void f_ty(F *f, Ty *t) {
         }
         return;
     case TY_APP: {
+        if (t->opt_q && ALEN(t->u.app.args) == 1) {
+            // W.R19 B2: the authored postfix sugar prints back (§8)
+            f_ty(f, t->u.app.args[0]);
+            f_str(f, "?");
+            return;
+        }
         f_str(f, sym_str(t->u.app.name));
         if (ALEN(t->u.app.args)) {
             f_str(f, "[");

@@ -713,6 +713,15 @@ bool ck_dyn_coerce(Ck *c, Span at, Ty *ann, Ty *t) {
 
 static void check_annotation(Ck *c, Node *at, Ty *t) {
     if (!t) return;
+    if (t->kind == TY_PAREN) {
+        // W.R19 B2: the authored grouping unwraps IN PLACE — the
+        // semantic world never sees it (the printers read the
+        // parse's own shape); re-dispatch on the inner type
+        Ty *inner = t->u.elem;
+        *t = *inner;
+        check_annotation(c, at, t);
+        return;
+    }
     if (t->kind == TY_DYN) {
         // D1's check cut (the coercion slice, 2026-11-12): the
         // DECLARATION seats (params, returns, fields, seats) keep

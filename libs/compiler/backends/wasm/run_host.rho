@@ -262,14 +262,14 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     if iovec + 8 > mem_size(x) as u64 {
       return 8;
     }
-    let ptr = rd_u32(x.mem, iovec);
+    let addr = rd_u32(x.mem, iovec);
     let ln = rd_u32(x.mem, iovec + 4);
-    if ptr as u64 + ln as u64 > mem_size(x) as u64 {
+    if addr as u64 + ln as u64 > mem_size(x) as u64 {
       return 8;
     }
     let mut k = 0;
     while k < ln as i32 {
-      let b = x.mem[(ptr as i32 + k) as usize];
+      let b = x.mem[(addr as i32 + k) as usize];
       if fd == 1 {
         x.cap1.push(b);
       } else if fd == 2 {
@@ -612,9 +612,9 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
       err = 8;
       break;
     }
-    let ptr = rd_u32(x.mem, iovec);
+    let addr = rd_u32(x.mem, iovec);
     let ln = rd_u32(x.mem, iovec + 4);
-    if ptr as u64 + ln as u64 > mem_size(x) as u64 {
+    if addr as u64 + ln as u64 > mem_size(x) as u64 {
       err = 8;
       break;
     }
@@ -631,7 +631,7 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     };
     let mut k = 0;
     while k < n as i32 {
-      x.mem[(ptr as i32 + k) as usize] = ent.data.get((ent.cur + k) as usize).get();
+      x.mem[(addr as i32 + k) as usize] = ent.data.get((ent.cur + k) as usize).get();
       k = k + 1;
     }
     ent.cur = ent.cur + n as i32;

@@ -1150,6 +1150,15 @@ Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at, Ty *want) {
 // F3's Map.entries push)
 static void normalize_tvar_arg(Ck *c, Ty *t) {
     if (!t) return;
+    if (t->kind == TY_PAREN) {
+        // W.R19 B2: the authored grouping unwraps IN PLACE wherever
+        // an arg walk reaches it (the payload instantiation reads
+        // the app's args directly)
+        Ty *pin = t->u.elem;
+        *t = *pin;
+        normalize_tvar_arg(c, t);
+        return;
+    }
     if (t->kind == TY_APP) {
         if (!ALEN(t->u.app.args)
             && c->cur && c->cur->fn && ALEN(c->cur->fn->u.fn.gparams)) {
@@ -1190,6 +1199,14 @@ static void normalize_tvar_arg(Ck *c, Ty *t) {
 // comptime-dead branches).
 void check_annotation_pub(Ck *c, Node *at, Ty *t) {
     if (!t) return;
+    if (t->kind == TY_PAREN) {
+        // W.R19 B2: the authored grouping unwraps IN PLACE (the
+        // same law as check_annotation's own) — re-dispatch
+        Ty *inner = t->u.elem;
+        *t = *inner;
+        check_annotation_pub(c, at, t);
+        return;
+    }
     if (t->kind == TY_DYN) {
         // D1's check cut (the coercion slice, 2026-11-12): the
         // body-side walker rides the same laws; the type is LEGAL
@@ -1279,7 +1296,8 @@ void check_annotation_pub(Ck *c, Node *at, Ty *t) {
             normalize_tvar_arg(c, t->u.app.args[i]);
         return;
     }
-    if (t->kind == TY_SLICE || t->kind == TY_WEAK) {
+    if (t->kind == TY_SLICE || t->kind == TY_WEAK
+        || t->kind == TY_PAREN) {
         normalize_tvar_arg(c, t->u.elem);
         return;
     }

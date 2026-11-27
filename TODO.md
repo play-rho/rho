@@ -473,7 +473,31 @@ the landed slices — lives in the phase file; this is the map onto them.
       the next two).
       Remaining order:
       B1/B2 (the printer's
-      surface-form policy — B1's statement-form slice LANDED
+      surface-form policy — B2 LANDED 2026-11-27, session 199, one
+      atomic landing: the postfix grammar is law-implementing
+      (spec/syntax.md §3's grammar byte-for-byte — the ? binds the
+      primary, so `[]T?` is a slice of optionals and `([]T)?` the
+      optional slice via the NEW `'(' type ')'` primary whose
+      grouping the annotation chases unwrap in place, the suffix
+      repeats, and the retired prefix `?T` refuses by name); `ptr`
+      became a reserved word at both compilers' central identifier
+      seat (the `ptr[T]` constructor keeps its grammar — the
+      reservation is the identifier), and the landing migrated the
+      live `ptr` identifiers (15 files: the self compiler's ir/
+      driver/ backends seats and the suite's extern/repr fixtures —
+      the code-context sweep, `ptr[` type spellings restored) plus
+      the last embedded prefix uses (emtest's `-> ?i32` rows); the
+      sugar seats (boot's opt_q/TY_PAREN, self's Ty.AppQ/Ty.Paren)
+      render authored in both printers and unwrap at the chase —
+      the semantic world never sees them; the serializers encode
+      the spelled-out forms; the two-latent-seat finds on the way
+      (varty's variant-ctor instance read, exprty's make element)
+      normalize through the chase; fmt/tydecl.rho split out of
+      fmt/lib.rho at the type-renderer seam (the 2,000-line law);
+      the golden rows: fmttest.c's qmark_postfix_authored and the
+      floor battery's twin, the fixture qmark_sugar_test.rho (both
+      runners judge it 1/1, fb's STRICT census holds), the refusal
+      fixtures qmark_prefix_test.rho and ptr_reserved_test.rho) — B1's statement-form slice LANDED
       2026-11-27, session 199: `if let`/`while let`/`let else`
       print authored in both printers (the syn_if_let /
       syn_while_let seats + the let_else arm bit; the desugared
@@ -490,8 +514,8 @@ the landed slices — lives in the phase file; this is the map onto them.
       carries the authored bounds (`rng_lo`/`rng_hi`/`rng_pure` on
       both compilers' ArmNode), the binder and the desugar's guard
       print nowhere, a pure range arm prints no `if`, an authored
-      `if` rides in the AND's right arm; the `T?` row rides B2's
-      postfix arc — B1's cells are whole) → A3/A4/A5/A8
+      `if` rides in the AND's right arm; the `T?` row landed with
+      B2's postfix arc — B1's cells are whole) → A3/A4/A5/A8
       (imports, one sweep) →
       C1 (the cast cliff) → B3/B4/B5/B6/B7 → C2. D1/D2's
       instruments and D1's hardening are landed. Landed

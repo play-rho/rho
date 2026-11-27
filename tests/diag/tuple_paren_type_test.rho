@@ -1,7 +1,11 @@
-// spec: syntax §3 (W.0.2.3b) — '(T)' is not a type: there is no
-// parenthesized type; the 1-tuple takes a trailing comma
-// expect: never groups one type
+// spec: syntax §3 (W.R19 B2) — '(T)' IS the parenthesized primary
+// now: the grouping parses (the annotation chase unwraps it), and
+// the ? suffix binds it — `([]T)?` needs it. The old
+// "never groups one type" law is superseded; the 1-tuple keeps its
+// trailing comma and its own value law (the annotation is a real
+// (T,) type — an i32 initializer refuses at the check)
+// expect: let 'x' is annotated '(i32,)' but the initializer has type 'i32'
 fn main() -> i32 {
-  let x: (i32) = 0;
+  let x: (i32,) = 0;
   return 0;
 }

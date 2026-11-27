@@ -1,8 +1,9 @@
-// spec: syntax §3 (B3) — `()` IS the unit type's notation in
-// type position; `(T)` without a comma still never parses (there
-// is no parenthesized type — write the type alone)
-// expect: never groups one type
+// spec: syntax §3 (B3, unchanged by W.R19 B2) — `()` IS the unit
+// type's notation in type position; the unit-annotated binding
+// takes no value (main's Result[(), E] protocol names it), so an
+// i32 initializer refuses at the check
+// expect: let 'x' is annotated 'unit' but the initializer has type 'i32'
 fn main() -> i32 {
-  let x: (i32) = 0;
+  let x: () = 0;
   return 0;
 }

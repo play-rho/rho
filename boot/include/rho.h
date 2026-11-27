@@ -158,11 +158,18 @@ typedef enum {
                // TYPE's last parameter `...` (the extern "C"
                // annotation alone; every other seat refuses it by
                // name at check — self's Ty.Variad twin)
+    TY_PAREN,  // W.R19 B2: the '(' type ')' primary — parse/format
+               // only; the annotation chase unwraps it in place,
+               // the semantic world never sees it
 } TyKind;
 
 typedef struct Ty Ty;
 struct Ty {
     TyKind kind;
+    bool opt_q;              // W.R19 B2: the Option app came from the
+                             // authored postfix sugar `T?` — the
+                             // printers print the authored form back
+                             // (§8); ty_eq never reads it
     union {
         Ty *elem;                                // TY_SLICE, TY_WEAK, TY_PTR
         struct { Ty **params; Ty *ret; } fn;     // TY_FN
@@ -185,6 +192,7 @@ Ty *ty_new(TyKind kind);                  // arena'd, zeroed payload
 Ty *ty_slice(Ty *elem);
 Ty *ty_weak(Ty *elem);
 Ty *ty_ptr(Ty *elem);                     // W.R11: ptr[T]
+Ty *ty_paren(Ty *elem);                   // W.R19 B2: '(' type ')'
 Ty *ty_shared(Ty *elem);                  // W.0.2.3h: Shared[T]
 Ty *ty_atomic(Ty *elem);                  // W.0.2.3h: Atomic[T]
 Ty *ty_fn(Ty **params, Ty *ret);

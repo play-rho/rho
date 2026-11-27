@@ -25,7 +25,18 @@ Token *p_expect(P *p, TokenKind k, const char *what) {
 }
 
 Sym p_expect_ident(P *p, const char *what) {
-    if (p_kind(p) == T_IDENT) return (p->toks + p->pos++)->ident;
+    if (p_kind(p) == T_IDENT) {
+        // W.R19 B2: `ptr` is a reserved word (the pointer-former
+        // window, 0.5) — it names nothing in any identifier seat
+        if (sym_str((p->toks + p->pos)->ident)
+            && strcmp(sym_str((p->toks + p->pos)->ident), "ptr") == 0) {
+            p_err(p, "'ptr' is a reserved word "
+                     "(0.5's pointer window)");
+            p->pos++;
+            return SYM_NONE;
+        }
+        return (p->toks + p->pos++)->ident;
+    }
     // W.0.2.3j: the v128 type keyword doubles as the intrinsics
     // namespace segment (intrinsics.v128.*) — a dotted suffix may
     // name it
@@ -150,15 +161,34 @@ static Ty *ty_of_type_keyword(TokenKind k) {
     }
 }
 
+// W.R19 B2: the optional type's grammar is postfix — `T?` — and
+// the suffix repeats (`T??` is Option[Option[T]]) and composes
+// over every primary form (tuples, slices, arrays, fn types). The
+// retired prefix form refuses by name. The parse mints the Option
+// app with the sugar seat (rho.h's opt_q) so the printers print
+// the authored form back (§8); the checker's world never reads it
+static Ty *parse_type_one(P *p);
+
 Ty *parse_type(P *p) {
+    Ty *t = parse_type_one(p);
+    if (!t) return NULL;
+    while (p_kind(p) == T_QUESTION) {
+        p->pos++;
+        Ty **args = NULL;
+        APUSH(args, t);
+        t = ty_app(intern("Option"), args);
+        t->opt_q = true;
+    }
+    return t;
+}
+
+static Ty *parse_type_one(P *p) {
     TokenKind k = p_kind(p);
     if (k == T_QUESTION) {
-        p->pos++;
-        Ty *inner = parse_type(p);
-        if (!inner) return NULL;
-        Ty **args = NULL;
-        APUSH(args, inner);
-        return ty_app(intern("Option"), args);
+        // B2: the prefix form retired — the refusal names the
+        // authored grammar
+        p_err(p, "the optional type prints postfix — 'T?', not '?T'");
+        return NULL;
     }
     if (k == T_LP) {
         // W.0.2.3b: a tuple type — two or more types, or exactly
@@ -175,6 +205,15 @@ Ty *parse_type(P *p) {
         }
         Ty *first = parse_type(p);
         if (!first) return NULL;
+        if (p_at(p, T_RP)) {
+            // W.R19 B2: the parenthesized primary — `([]T)?` needs
+            // it (the ? binds the primary; `[]T?` is the slice of
+            // optionals). The grouping is parse/format only: the
+            // annotation chase unwraps it in place, the semantic
+            // world never sees it
+            p->pos++;
+            return ty_paren(first);
+        }
         if (p_at(p, T_COMMA)) {
             Ty **elems = NULL;
             APUSH(elems, first);

@@ -1026,6 +1026,27 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
 // refuse at the declaration (check's decl arm).
 pub fn ty_expand_aliases(ck: Ck, t: Ty) -> Ty {
   match t {
+    // W.R19 B2: the authored grouping unwraps to its inner type —
+    // the semantic world never sees the parens
+    Ty.Paren(args) => {
+      if len(args) == 1 {
+        return ty_expand_aliases(ck, args[0]);
+      }
+      return t;
+    },
+    // W.R19 B2: the postfix sugar's unwrap — the semantic world
+    // sees the spelled-out Option app; the args expand too (a
+    // sugar'd generic argument unfolds with the annotation)
+    Ty.AppQ(args) => {
+      if len(args) == 0 {
+        return Ty.App("Option", args, "");
+      }
+      let mut exq: Vec[Ty] = Vec.default();
+      for i in 0..len(args) {
+        exq.push(ty_expand_aliases(ck, args[i]));
+      }
+      return Ty.App("Option", exq.items(), "");
+    },
     Ty.App(name, args, stamp) => {
       match lookup_type(ck, ck.cur_mod, name) {
         Option.Some(ts) => {

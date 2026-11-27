@@ -1,0 +1,8 @@
+// spec: syntax §3 (W.R19 B2) — `ptr` is a reserved word (the
+// pointer-former window, 0.5): it names nothing in any identifier
+// seat; the ptr[T] type former keeps its grammar
+// expect: 'ptr' is a reserved word (0.5's pointer window)
+fn main() -> i32 {
+  let ptr = 5;
+  return 0;
+}

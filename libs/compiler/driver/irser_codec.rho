@@ -156,6 +156,18 @@ pub fn ser_ty_rho(mut b: Vec[u8], t: Ty) {
       ser_tys_rho(mut b, ps);
       ser_tys_rho(mut b, rs);
     },
+    // W.R19 B2: the grouping serializes as its inner type
+    Ty.Paren(pargs) => {
+      ser_tys_rho(mut b, pargs);
+    },
+    // W.R19 B2: the sugar serializes as the spelled-out Option
+    // app (the semantic world never sees AppQ — the annotation
+    // chase unwraps it before any store)
+    Ty.AppQ(qargs) => {
+      ser_u8(mut b, 22);
+      ser_str(mut b, "Option");
+      ser_tys_rho(mut b, qargs);
+    },
     Ty.App(nm, ts, _) => {
       ser_u8(mut b, 22);
       ser_str(mut b, nm);

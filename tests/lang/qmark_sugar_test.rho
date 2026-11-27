@@ -1,0 +1,37 @@
+// spec: syntax §3 (W.R19 B2) — the postfix optional grammar: the
+// sugar parses as Option[T] (the checker's world never sees the
+// seat), the suffix repeats, and `([]T)?` disambiguates against
+// `[]T?`. The counts PRINT and the pins judge them.
+// exit: 0
+// out: a=5 b=3 s=0 n=0
+// fmt-preserves: let a: i32? = Option.Some(5);
+// fmt-preserves: let b: i32?? = Option.Some(inner);
+// fmt-preserves: let c: []i32? = make([]i32?, 0, Option.None);
+// fmt-preserves: let d: ([]i32)? = Option.None;
+fn main() -> i32 {
+  let a: i32? = Option.Some(5);
+  let av: i32 = match a {
+    Option.Some(v) => v,
+    Option.None => 0,
+  };
+  let inner: i32? = Option.Some(3);
+  let b: i32?? = Option.Some(inner);
+  let bv: i32 = match b {
+    Option.Some(o2) => {
+      match o2 {
+        Option.Some(v) => v,
+        Option.None => 0,
+      }
+    },
+    Option.None => 0,
+  };
+  let c: []i32? = make([]i32?, 0, Option.None);
+  let d: ([]i32)? = Option.None;
+  let s: i32 = len(c) as i32;
+  let n: i32 = match d {
+    Option.Some(items) => len(items) as i32,
+    Option.None => 0,
+  };
+  printf("a={} b={} s={} n={}\n", av, bv, s, n);
+  return 0;
+}

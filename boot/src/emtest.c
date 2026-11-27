@@ -677,11 +677,11 @@ static void enums_and_match(void) {
     // Option/Result + '?' on both channels (generic instantiation via
     // the annotated consumer)
     code = run_prog(
-        "fn half(t: i32) -> ?i32 {\n"
+        "fn half(t: i32) -> i32? {\n"
         "  if t % 2 == 1 { return Option.None; }\n"
         "  return Option.Some(t / 2);\n"
         "}\n"
-        "fn total(a: i32, b: i32) -> ?i32 {\n"
+        "fn total(a: i32, b: i32) -> i32? {\n"
         "  let x = half(a)?;\n"
         "  let y = half(b)?;\n"
         "  return Option.Some(x + y);\n"
