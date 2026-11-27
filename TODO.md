@@ -562,11 +562,16 @@ the landed slices — lives in the phase file; this is the map onto them.
       through the module bindings, boot's assoc body factored into
       ck_assoc_call shared by both lanes, the self's checker AND
       lower flatten identically; cc.Vec.default() pinned under both
-      runners) — the row's remaining seats: the LOCAL-package
-      associated call (the owner scan misses a local package's
-      method through the qualified prefix) and the qualified
-      GENERIC free-fn call's inference (the 2026-10-05 parity-gap
-      class) → C2 (LANDED 2026-11-28, session 200, whole: `--set
+      runners) — the row's registered seats CLOSED the same day
+      (session 200): the local-package associated call + the
+      qualified GENERIC free-fn call's field reads failed for ONE
+      root (the substitution rebuilt the substituted Apps WITHOUT
+      the decl stamp — the paystamp law's own answer: the stamp
+      carries the decl; ck_subst_ty's App arm now carries the
+      original's decl pointer on the rebuilt instance; the
+      fixture's third half pins qtype.Holder.new(8) +
+      qtype.mk(4)'s field reads, out: 8/4) — A5's registered
+      surface is WHOLE → C2 (LANDED 2026-11-28, session 200, whole: `--set
       mod.NAME=value` reaches any module's top-level const — boot's
       apply_set dotted branch (the leaf resolves a const of the
       bound module's syms; the unknown path keeps exit 2) + the

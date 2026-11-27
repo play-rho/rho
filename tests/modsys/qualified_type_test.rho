@@ -9,6 +9,8 @@
 // out: 7
 // out: 3
 // out: 1
+// out: 8
+// out: 4
 use qtype;
 use std.collections as cc;
 fn read(h: qtype.Holder[i32]) -> i32 {
@@ -25,5 +27,13 @@ fn main() -> i32 {
   let mut v2: cc.Vec[i32] = cc.Vec.default();
   v2.push(1);
   printf("{}\n", v2.len() as i64);
+  // the local-package forms: the associated call through the
+  // module binding, and the qualified GENERIC free-fn call whose
+  // substituted return carries its decl stamp (the field reads
+  // resolve through the stamp, never the consumer's own scope)
+  let h2 = qtype.Holder.new(8);
+  printf("{}\n", h2.v);
+  let h3 = qtype.mk(4);
+  printf("{}\n", h3.v);
   return 0;
 }

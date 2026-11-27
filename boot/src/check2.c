@@ -60,7 +60,14 @@ Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs) {
             if (a != t->u.app.args[i]) changed = true;
             APUSH(as, a);
         }
-        return changed ? ty_app(t->u.app.name, as) : t;
+        if (!changed) return t;
+        // the decl stamp rides the substitution (the paystamp law:
+        // the rebuilt instance keeps naming its decl — a payload
+        // type the consumer never imported by name still resolves
+        // its fields through the stamp, not its own scope)
+        Ty *r = ty_app(t->u.app.name, as);
+        r->u.app.decl = t->u.app.decl;
+        return r;
     }
     case TY_TUPLE: {
         bool changed = false;

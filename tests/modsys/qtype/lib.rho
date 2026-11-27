@@ -4,3 +4,6 @@ pub struct Holder[T] {
 pub fn mk[T](v: T) -> Holder[T] {
   return Holder[T] { v };
 }
+pub fn Holder.new(v: T) -> Holder[T] {
+  return Holder[T] { v };
+}
