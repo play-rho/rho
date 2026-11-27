@@ -484,6 +484,10 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
             } else if (k) {
                 s->item = k;
                 s->home = m;
+                // the konst slot rides (the field shape's m.const arm
+                // answers q->konst — the slot's absence made qualified
+                // const reads unreachable surface)
+                s->konst = k;
                 s->ty = k->u.konst.ty ? k->u.konst.ty : ty_err();
             } else if (ts) {
                 s->item = ts->decl;

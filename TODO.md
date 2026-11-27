@@ -566,7 +566,18 @@ the landed slices — lives in the phase file; this is the map onto them.
       associated call (the owner scan misses a local package's
       method through the qualified prefix) and the qualified
       GENERIC free-fn call's inference (the 2026-10-05 parity-gap
-      class) → B3/B4/B5/B6/B7 → C2. D1/D2's
+      class) → C2 (LANDED 2026-11-28, session 200, whole: `--set
+      mod.NAME=value` reaches any module's top-level const — boot's
+      apply_set dotted branch (the leaf resolves a const of the
+      bound module's syms; the unknown path keeps exit 2) + the
+      konst-slot fix that made mod.NAME READS reachable surface at
+      all; the self's set loop moved before the const fixpoint
+      (check_graph_seeded — the fold's put-if-absent keeps the
+      override; the old loop applied post-fold and the bodies never
+      saw it) + the qualified const read folds (the comptime PATH
+      arm was single-segment; module-path reads rode the runtime
+      emission of the decl's literal); set_module_test.rho judges
+      1/1 under both runners) → B3/B4/B5/B6/B7. D1/D2's
       instruments and D1's hardening are landed. Landed
       2026-11-26/27: A1 (16ba5fa — owns D1's fixture adoption),
       A10 (851a9e8; the arm's signed-only scope + the stale div

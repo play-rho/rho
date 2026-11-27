@@ -63,6 +63,50 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty], visiting: []string) -> 
       },
     }
   }
+  // W.R19 C2: the qualified const read folds too — mod.NAME
+  // resolves through the root's module bindings and reads the
+  // leaf's own map row (the --set override lands there, so a
+  // module-path set answers at compile time like any root const)
+  if k == NodeKind.Path && e.segs.len() >= 2 {
+    let mut all_id = true;
+    let mut si2: usize = 0;
+    while si2 < e.segs.len() {
+      si2 = si2 + 1;
+    }
+    if all_id {
+      let mut cur = ck.g.root;
+      let mut ok2 = true;
+      let mut si3: usize = 0;
+      while si3 + 1 < e.segs.len() {
+        let head = e.segs.get(si3).get();
+        match cur.imports.get(head) {
+          Option.Some(b) => {
+            if b.is_module {
+              cur = b.m.get();
+            } else {
+              ok2 = false;
+            }
+          },
+          Option.None => {
+            ok2 = false;
+          },
+        }
+        if !ok2 {
+          break;
+        }
+        si3 = si3 + 1;
+      }
+      if ok2 {
+        let leaf = e.segs.get(e.segs.len() - 1).get();
+        match ck.consts.get(leaf) {
+          Option.Some(v) => {
+            return Result.Ok(v);
+          },
+          Option.None => {},
+        }
+      }
+    }
+  }
   if k == NodeKind.Unary && e.op == "-" {
     match eval_const(mut ck, e.expr1.get(), want, visiting) {
       Result.Ok(CVal.VU(v)) => {

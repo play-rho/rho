@@ -1,0 +1,15 @@
+// spec: module-system §9 + W.R19 C2 — `--set mod.NAME=value`
+// reaches ANY module's top-level const (compile-time only; an
+// unknown path refuses with exit 2 at the user seat). The read
+// rides the qualified const shape (mod.NAME through the field
+// walk's module arm, the konst slot now set).
+// set: c2s.limit=42
+// exit: 0
+// out: 42
+use c2s;
+fn main() -> i32 {
+  printf("{}\n", c2s.limit as i64);
+  return 0;
+}
+
+// the C2 probe pass

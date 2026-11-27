@@ -496,6 +496,37 @@ bool ck_apply_set(Ck *c, const char *name, const char *value, Node **out) {
         ModSyms *ps = ck_syms_of(c, c->prelude);
         k = ps ? map_get(ps->consts, name) : NULL;
     }
+    if (!k && strchr(name, '.')) {
+        // W.R19 C2: `--set mod.sub.NAME=value` — any module's
+        // top-level const, compile-time only (the set rides the
+        // same decl-keyed value map the fold reads). The segments
+        // before the leaf walk the scope's module bindings; the
+        // leaf resolves a const of the bound module
+        Module *cur = c->cur_mod ? c->cur_mod : c->g->root;
+        char buf[256];
+        usize n = strlen(name);
+        if (n < sizeof buf) {
+            memcpy(buf, name, n + 1);
+            char *seg = buf;
+            bool walk_ok = true;
+            for (;;) {
+                char *dot = strchr(seg, '.');
+                if (!dot) break;
+                *dot = 0;
+                Binding *b = cur ? map_get(cur->imports, seg) : NULL;
+                if (!b || b->kind != BIND_MODULE || !b->m) {
+                    walk_ok = false;
+                    break;
+                }
+                cur = b->m;
+                seg = dot + 1;
+            }
+            if (walk_ok) {
+                ModSyms *cms = ck_syms_of(c, cur);
+                k = cms ? map_get(cms->consts, seg) : NULL;
+            }
+        }
+    }
     if (!k) {
         diag_usage("--set: '%s' is not a root const", name);
         return false;

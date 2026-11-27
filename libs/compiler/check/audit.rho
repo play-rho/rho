@@ -4,6 +4,7 @@
 // and the tail-call set walk. Bodies VERBATIM; ty_validate and
 // tail_set_walk are called back by lib.rho's walk and went pub.
 use syms;
+use std.collections.Map;
 use clone;
 use comptime.seed_prelude_consts;
 use comptime.fold_graph_consts;
@@ -14,6 +15,7 @@ use tyutil.fn_ret_of;
 use syms.Ck;
 use lex.span;
 use syms.lookup_type;
+use syms.CVal;
 use syms.lookup_type_closure;
 use syms.TypeSym;
 use ty.Ty;
@@ -32,14 +34,22 @@ use std.collections.Vec;
 // const alike (the h4 typarity find: a dead-arm prune must fold
 // have_threads on the dump road too)
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
+  return check_graph_seeded(g, Map.default());
+}
+
+// W.R19 C2: the --set pre-seed lands BEFORE the const fixpoint —
+// the fold's put-if-absent keeps the override and the bodies walk
+// against the overridden values (boot's own order law: the sets
+// run before the fold fixpoint)
+pub fn check_graph_seeded(g: Graph, seed: Map[string, CVal]) -> Result[Ck, string] {
   match syms.check_graph(g) {
     Result.Ok(c0) => {
       let mut ck = c0;
       seed_prelude_consts(mut ck);
-      // boot's ck_fold_all twin: the graph const fixpoint BEFORE
-      // any body walk — the per-module fold is load-order
-      // dependent (run registers before run_host; an unannotated
-      // imported const typed <err>)
+      let ks = seed.keys();
+      for k in ks.items() {
+        ck.consts.put(k, seed.get(k).get());
+      }
       fold_graph_consts(mut ck);
       return Result.Ok(ck);
     },

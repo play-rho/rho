@@ -883,6 +883,7 @@ pub use build.mk_while_1;
 pub use impls.proj_resolve;
 pub use audit.find_drop_clone;
 pub use audit.check_graph;
+pub use audit.check_graph_seeded;
 // a block's value: the tail expression's type, unit when bare.
 // Statement tails are discarded (the unit law: always discardable)
 // an if's else arm: a block, or a bare `else if` chain (boot's

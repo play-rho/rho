@@ -5,6 +5,7 @@
 // pins it; the corpus diffself floor pins the behavior).
 use std.collections.Vec;
 use lex;
+use std.text;
 use parse;
 use modsys;
 use ty;
@@ -70,6 +71,7 @@ use irser.rd_new as rd_new_v;
 use parse.NodeKind;
 use modsys.Module;
 use check.CVal;
+use std.collections.Map;
 use parse.Node;
 use check;
 use ir;
@@ -644,12 +646,16 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
           // fold and the lowering's const read resolve through
           // ck.consts (boot's check_graph_set twin)
           ck0.consts.put("have_threads", CVal.VB(threads));
-          // the --set overrides land before folding (the const
-          // folds see the overridden values)
+          // W.R19 C2: the --set overrides resolve and parse BEFORE
+          // the check, seeding ck.consts ahead of the const
+          // fixpoint — the fold's put-if-absent keeps the override
+          // and the bodies walk against the overridden values
+          // (boot's own order law: the sets run before the fold)
+          let mut set_seed: Map[string, CVal] = Map.default();
           {
             let mut si: usize = 0;
             while si < set_names.len() {
-              let name = set_names.get(si).get();
+              let mut name = set_names.get(si).get();
               let val = set_vals.get(si).get();
               let mut decl: Option[Node] = Option.None;
               let mut di: usize = 0;
@@ -662,21 +668,66 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               }
               // W.0.2.3h h4 (§27-5): the CAPABILITY consts live in
               // the prelude — have_threads is overridable like any
-              // root const (boot's ck_apply_set fallback twin; the
-              // target profile seats its default, --set wins)
-              match decl {
-                Option.None => {
-                  let pre = ck0.prelude;
-                  let mut pi: usize = 0;
-                  while pi < pre.pf.decls.len() {
-                    let pd = pre.pf.decls.get(pi).get();
-                    if pd.kind == NodeKind.ConstDecl && pd.name == name {
-                      decl = Option.Some(pd);
-                    }
-                    pi = pi + 1;
+              // root const
+              if decl == Option.None {
+                let pre = ck0.prelude;
+                let mut pi: usize = 0;
+                while pi < pre.pf.decls.len() {
+                  let pd = pre.pf.decls.get(pi).get();
+                  if pd.kind == NodeKind.ConstDecl && pd.name == name {
+                    decl = Option.Some(pd);
                   }
-                },
-                Option.Some(_) => {},
+                  pi = pi + 1;
+                }
+              }
+              // W.R19 C2: a dotted path — `--set mod.sub.NAME=v` —
+              // the segments before the leaf walk the root's module
+              // bindings; the leaf resolves a const of the bound
+              // module (the override lands under the leaf's own
+              // name, read by its home module's fold)
+              if text.contains(name, ".") {
+                let mut cur = g.root;
+                let mut rest = name;
+                let mut walk_ok = true;
+                loop {
+                  let di2 = match text.find(rest, ".") {
+                    Option.Some(d2) => d2,
+                    Option.None => len(rest),
+                  };
+                  if di2 == len(rest) {
+                    break;
+                  }
+                  let head = rest[0..di2];
+                  rest = rest[di2 + 1..len(rest)];
+                  match cur.imports.get(head) {
+                    Option.Some(b) => {
+                      if b.is_module {
+                        cur = b.m.get();
+                      } else {
+                        walk_ok = false;
+                      }
+                    },
+                    Option.None => {
+                      walk_ok = false;
+                    },
+                  }
+                  if !walk_ok {
+                    break;
+                  }
+                }
+                if walk_ok {
+                  let mut mi: usize = 0;
+                  while mi < cur.pf.decls.len() {
+                    let md = cur.pf.decls.get(mi).get();
+                    if md.kind == NodeKind.ConstDecl && md.name == rest {
+                      decl = Option.Some(md);
+                    }
+                    mi = mi + 1;
+                  }
+                  if decl != Option.None {
+                    name = rest;
+                  }
+                }
               }
               match decl {
                 Option.None => {
@@ -692,7 +743,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   }
                   match check.parse_set_value(val, ann) {
                     Result.Ok(v) => {
-                      ck0.consts.put(name, v);
+                      set_seed.put(name, v);
                     },
                     Result.Err(e) => {
                       return Result.Err(e);
@@ -703,6 +754,14 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               si = si + 1;
             }
           };
+          match check.check_graph_seeded(g, set_seed) {
+            Result.Err(e) => {
+              return Result.Err("check: " + e);
+            },
+            Result.Ok(c0) => {
+              ck0 = c0;
+            },
+          }
           match check.check_all(ck0) {
             Result.Err(e) => {
               return Result.Err("check: " + e);
