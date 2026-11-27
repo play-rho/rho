@@ -241,10 +241,11 @@ const char *ty_fmt(Ty *t) {
         return arena_sprintf(g_ar, "fn(%s) -> %s",
                              ty_join(t->u.fn.params), ty_fmt(t->u.fn.ret));
     case TY_APP:
-        if (t->opt_q && ALEN(t->u.app.args) == 1) {
-            // W.R19 B2: the authored postfix sugar prints back (§8)
-            return arena_sprintf(g_ar, "%s?", ty_fmt(t->u.app.args[0]));
-        }
+        // W.R19 B2 NOTE: the sugar's authored spelling rides the
+        // SOURCE printer only (fmt.c's f_ty, which sees the parse's
+        // own types); ty_fmt serves the dumps and the diagnostics —
+        // the self's dump renders the chased (normalized) type, so
+        // the parity law keeps this renderer normalized too
         if (!t->u.app.args || ALEN(t->u.app.args) == 0)
             return sym_str(t->u.app.name);
         return arena_sprintf(g_ar, "%s[%s]",
