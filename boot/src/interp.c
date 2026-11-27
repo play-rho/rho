@@ -1010,6 +1010,18 @@ next_instr: ;
         a = pop(x);
         if (a + 4 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         memcpy(x->mem + a, &v, 4);
+        // CUT 5 NOTE: the store->local_get arm flew here and was
+        // RETIRED the same session — the pair passes the boundary
+        // law's first clause (it fires on ~99% of i32 stores, the
+        // peek sits on a ~3%-of-dispatches op) but fails the
+        // measured test: the pair's SHARE caps the win (3.2% of
+        // pairs ≈ under 1% of the wall), and the five-run json
+        // batch with the arm answered inside the noise band
+        // (~3620-3766 vs cut 4's 3607 median). An arm whose true
+        // win is unmeasurable buys complexity for nothing — the
+        // same standard that retired if->local_get and
+        // local_get->f64_mul, now with its second clause: pass the
+        // boundary test AND measure above the band, or retire
         goto next_instr;
     }
     L_OP_F32_STORE: {
