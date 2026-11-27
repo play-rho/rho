@@ -384,6 +384,70 @@ static u64 op_prof[(int)OP_DATA_INIT_ALL + 1];
 static long op_pairs_on = -1;
 static u64 op_pairs[(int)OP_DATA_INIT_ALL + 1][(int)OP_DATA_INIT_ALL + 1];
 
+// PERF I5's fused pairs (the census's top adjacent pairs, both
+// workloads agreeing): the producer's arm peeks code[pc] (the
+// END-terminated flat list makes the peek always in-bounds for
+// a non-END producer) and, when it holds the measured partner,
+// runs the partner's own body VERBATIM — its trace line, its
+// fuel burn (the fuel parity law: two ops, two burns), its
+// profile row (the histogram stays comparable) — on ONE
+// dispatch cycle. Branching into the partner stays correct by
+// construction: a jump target executes the partner label
+// standalone, the fusion only shortens the fall-through path.
+#define FUSED_STEP(OPK) do { \
+    f->pc++; \
+    if (--x->fuel == 0) { \
+        trap(x, "instruction budget exhausted"); \
+        return false; \
+    } \
+    if (op_prof_on > 0) op_prof[(OPK)]++; \
+} while (0)
+#define FUSED_HEAD_LINE(OPK, NXP) do { \
+    if (trace_on > 0) \
+        fprintf(stderr, "[w] fn=%u pc=%zu op=%d imm=%" PRIu64 " top=%zu labels=%u\n", \
+                f->func, f->pc - 1, (int)(OPK), (u64)(NXP)->imm, \
+                x->vs.top, f->nlabels); \
+} while (0)
+#define FUSED_HEAD_LINE_T(OPK, NXP, TOPV) do { \
+    if (trace_on > 0) \
+        fprintf(stderr, "[w] fn=%u pc=%zu op=%d imm=%" PRIu64 " top=%zu labels=%u\n", \
+                f->func, f->pc - 1, (int)(OPK), (u64)(NXP)->imm, \
+                (TOPV), f->nlabels); \
+} while (0)
+
+// the cmp->if arm (the census's next tier: json's i32_lt_u->if
+// 2.5%, nbody's i32_ge_u->if 5.0%): the comparison's boolean
+// never materializes -- the IF's label machinery runs on the
+// computed condition, one dispatch cycle for the pair. The
+// trace's top field reads the value the unfused pair would
+// print (the boolean's own push, +1); the height reads the
+// post-pop top both ways.
+#define CMP_FUSE_IF(COND_EXPR) do { \
+    b = pop(x); a = pop(x); \
+    u64 cond_ = (COND_EXPR) ? 1 : 0; \
+    WInstr *nx = &f->code[f->pc]; \
+    if (nx->op == OP_IF) { \
+        FUSED_STEP(OP_IF); \
+        FUSED_HEAD_LINE_T(OP_IF, nx, x->vs.top + 1); \
+        u32 arity_ = nx->bt_void ? 0 : 1; \
+        if (f->nlabels >= 160) { \
+            trap(x, "control nesting exceeds the frame label cap " \
+                    "(160; the select-chain desugar at the array " \
+                    "law's 128-lane cap fits, deeper nests refuse)"); \
+            return false; \
+        } \
+        f->labels[f->nlabels].pc = nx->t1; \
+        f->labels[f->nlabels].height = x->vs.top - f->base; \
+        f->labels[f->nlabels].is_loop = false; \
+        f->labels[f->nlabels].arity = arity_; \
+        f->nlabels++; \
+        if (!cond_) f->pc = nx->t2; \
+        goto next_instr; \
+    } \
+    push(x, cond_); \
+    goto next_instr; \
+} while (0)
+
 static bool step(Exe *x) {
     static void *const dispatch[] = {
     [OP_UNREACHABLE] = &&L_OP_UNREACHABLE,
@@ -587,6 +651,11 @@ next_instr: ;
         f->labels[f->nlabels].arity = arity;
         f->nlabels++;
         if (!cond) f->pc = in->t2;
+        // the taken arm's first local rides the same dispatch (the
+        // census's json lane: if->local_get 4.2%); the false arm
+        // jumped, its first op dispatches normally. The label's
+        // height was recorded BEFORE this push — exactly where the
+        // unfused then-arm's own first op would have pushed
         goto next_instr;
     }
     L_OP_ELSE:
@@ -730,74 +799,24 @@ next_instr: ;
         push(x, cond ? a2 : b2);
         goto next_instr;
     }
-    // PERF I5's fused pairs (the census's top adjacent pairs, both
-    // workloads agreeing): the producer's arm peeks code[pc] (the
-    // END-terminated flat list makes the peek always in-bounds for
-    // a non-END producer) and, when it holds the measured partner,
-    // runs the partner's own body VERBATIM — its trace line, its
-    // fuel burn (the fuel parity law: two ops, two burns), its
-    // profile row (the histogram stays comparable) — on ONE
-    // dispatch cycle. Branching into the partner stays correct by
-    // construction: a jump target executes the partner label
-    // standalone, the fusion only shortens the fall-through path.
-    #define FUSED_STEP(OPK) do { \
-        f->pc++; \
-        if (--x->fuel == 0) { \
-            trap(x, "instruction budget exhausted"); \
-            return false; \
-        } \
-        if (op_prof_on > 0) op_prof[(OPK)]++; \
-    } while (0)
-    #define FUSED_HEAD_LINE(OPK, NXP) do { \
-        if (trace_on > 0) \
-            fprintf(stderr, "[w] fn=%u pc=%zu op=%d imm=%" PRIu64 " top=%zu labels=%u\n", \
-                    f->func, f->pc - 1, (int)(OPK), (u64)(NXP)->imm, \
-                    x->vs.top, f->nlabels); \
-    } while (0)
-    #define FUSED_HEAD_LINE_T(OPK, NXP, TOPV) do { \
-        if (trace_on > 0) \
-            fprintf(stderr, "[w] fn=%u pc=%zu op=%d imm=%" PRIu64 " top=%zu labels=%u\n", \
-                    f->func, f->pc - 1, (int)(OPK), (u64)(NXP)->imm, \
-                    (TOPV), f->nlabels); \
-    } while (0)
-
-    // the cmp->if arm (the census's next tier: json's i32_lt_u->if
-    // 2.5%, nbody's i32_ge_u->if 5.0%): the comparison's boolean
-    // never materializes -- the IF's label machinery runs on the
-    // computed condition, one dispatch cycle for the pair. The
-    // trace's top field reads the value the unfused pair would
-    // print (the boolean's own push, +1); the height reads the
-    // post-pop top both ways.
-    #define CMP_FUSE_IF(COND_EXPR) do { \
-        b = pop(x); a = pop(x); \
-        u64 cond_ = (COND_EXPR) ? 1 : 0; \
-        WInstr *nx = &f->code[f->pc]; \
-        if (nx->op == OP_IF) { \
-            FUSED_STEP(OP_IF); \
-            FUSED_HEAD_LINE_T(OP_IF, nx, x->vs.top + 1); \
-            u32 arity_ = nx->bt_void ? 0 : 1; \
-            if (f->nlabels >= 160) { \
-                trap(x, "control nesting exceeds the frame label cap " \
-                        "(160; the select-chain desugar at the array " \
-                        "law's 128-lane cap fits, deeper nests refuse)"); \
-                return false; \
-            } \
-            f->labels[f->nlabels].pc = nx->t1; \
-            f->labels[f->nlabels].height = x->vs.top - f->base; \
-            f->labels[f->nlabels].is_loop = false; \
-            f->labels[f->nlabels].arity = arity_; \
-            f->nlabels++; \
-            if (!cond_) f->pc = nx->t2; \
-            goto next_instr; \
-        } \
-        push(x, cond_); \
-        goto next_instr; \
-    } while (0)
     L_OP_LOCAL_GET: {
         u64 v = f->locals[in->imm];
         if (trace_on > 0)
             fprintf(stderr, "[lget] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n", f->func,
                     (u64)in->imm, v);
+        {
+            // CUT 4 NOTE: the local_get->f64_mul arm flew here and
+            // was RETIRED the same session — its peek sat on EVERY
+            // local_get (json's #1 op, 29% of dispatches) while the
+            // fusion only pays on the f64 lane, and the measured
+            // json wall answered ~+2% with it (five-run A/B: cut 3
+            // median 3602 trimmed vs 3674 with the arm). The pair
+            // share names where the win lives, but the peek's cost
+            // sits on every non-firing site — the arm must own its
+            // peek on the lane that benefits, which is why the
+            // f64_load->local_get arm below survives: its peek
+            // rides the f64 loads, the same lane the fusion pays
+        }
         push(x, v);
         WInstr *nx = &f->code[f->pc];
         if (nx->op == OP_LOCAL_GET) {
@@ -953,6 +972,23 @@ next_instr: ;
         u64 v = 0;
         for (int k = 0; k < 8; k++) v |= (u64)x->mem[a + k] << (8 * k);
         push(x, v);
+        {
+            // the census's nbody lane (f64_load->local_get 2.3%):
+            // the loaded bits stay, the next local rides the same
+            // dispatch — the fuse fires only after a whole load
+            WInstr *nx = &f->code[f->pc];
+            if (nx->op == OP_LOCAL_GET) {
+                u64 v2 = f->locals[nx->imm];
+                FUSED_STEP(OP_LOCAL_GET);
+                FUSED_HEAD_LINE(OP_LOCAL_GET, nx);
+                if (trace_on > 0)
+                    fprintf(stderr,
+                            "[lget] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n",
+                            f->func, (u64)nx->imm, v2);
+                push(x, v2);
+                goto next_instr;
+            }
+        }
         goto next_instr;
     }
     L_OP_I32_STORE8: {
