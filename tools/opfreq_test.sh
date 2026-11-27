@@ -13,6 +13,9 @@
 #   row 6  the pair table is deterministic (two runs identical)
 #   row 7  the census ALGEBRA: a pair's count never exceeds its
 #          left op's single-histogram count (both instruments on)
+#   row 8  the TRAPPING run's histogram still lands whole (the
+#          dump rides the trap road; exit 101 + parseable rows)
+#   row 9  the pair census on the trapping run parses whole
 # Exit 0 = all rows green.
 set -u
 cd "$(dirname "$0")/.."
@@ -102,5 +105,35 @@ for (l, r), c in pairs.items():
         print(f"pair {l}->{r} count {c} > left op {l} count {ops.get(l, 0)}")
         sys.exit(1)
 PY7
-say "opfreq: 7/7 passed (LOCAL_GET $cnt of total $total)"
+# row 8: the TRAPPING run's histogram still lands whole (the dump
+# rides the run tail on the trap road too): a division-by-zero
+# fixture exits 101, its stderr carries the defined panic line then
+# op rows + a total, nothing else — the instrument's negative-path
+# shape (the panic line rides stderr FIRST, the dump at the tail)
+printf 'fn main() -> i32 {\n  let mut i: i32 = 0;\n  let mut s: i32 = 3;\n  while i < 5 {\n    s = s / i;\n    i = i + 1;\n  }\n  printf("{}\\n", s);\n  return 0;\n}\n' > "$T/trap.rho"
+cap 60 ./build/rho build "$T/trap.rho" -o "$T/trap.wasm" >/dev/null 2>&1 \
+    || die "the trap fixture did not build"
+cap 30 env RHO_OP_PROFILE=1 ./build/rho run "$T/trap.rho" > "$T/out8" 2> "$T/err8" \
+    && die "the trap run exited 0"
+[ -s "$T/out8" ] && die "the trap run printed to stdout: $(head -1 "$T/out8")"
+grep -q '^panic: division by zero$' "$T/err8" || die "the trap run's panic line is wrong: $(head -1 "$T/err8")"
+sed -n '/^panic:/d;p' "$T/err8" > "$T/err8.rows"
+grep -q '^optotal [0-9][0-9]*$' "$T/err8.rows" || die "the trap run dumped no total"
+grep -cv -e '^op [0-9][0-9]* [0-9][0-9]*$' -e '^optotal [0-9][0-9]*$' "$T/err8.rows" \
+    | grep -q '^0$' || die "the trap histogram carries stray rows"
+t8=$(grep '^optotal ' "$T/err8.rows" | awk '{print $2}')
+r8=$(awk '/^op /{s += $3} END{print s}' "$T/err8.rows")
+[ "$t8" = "$r8" ] || die "the trap total $t8 != the row sum $r8"
+
+# row 9: the pair census on the same trapping run parses whole —
+# the panic line, then pair rows + a pairtotal
+cap 30 env RHO_OP_PAIRS=1 ./build/rho run "$T/trap.rho" > /dev/null 2> "$T/err9" \
+    && die "the pair-profiled trap run exited 0"
+grep -q '^panic: division by zero$' "$T/err9" || die "the trap pair run lost the panic line"
+sed -n '/^panic:/d;p' "$T/err9" > "$T/err9.rows"
+grep -q '^pairtotal [0-9][0-9]*$' "$T/err9.rows" || die "the trap pair dump has no total"
+grep -cv -e '^pair [0-9][0-9]* [0-9][0-9]* [0-9][0-9]*$' -e '^pairtotal [0-9][0-9]*$' "$T/err9.rows" \
+    | grep -q '^0$' || die "the trap pair table carries stray rows"
+
+say "opfreq: 9/9 passed (LOCAL_GET $cnt of total $total)"
 exit 0
