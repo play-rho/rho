@@ -9,7 +9,7 @@
 // the whole callee-saved file in one self-contained asm block
 // around the call, reading it back after: any drift fails by
 // register name, no sanitizer involved. Built on the
-// native-linux-dylib-amd64 road by the dlnx smoke's leg; the
+// linux/amd64-dylib road by the dlnx smoke's leg; the
 // wasm road refuses the table.
 // expect: the native FFI lane
 use std.collections.Vec;

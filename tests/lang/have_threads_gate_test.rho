@@ -1,5 +1,5 @@
 // spec: W.0.2.3h §27-5 — the capability const: have_threads rides
-// the target profile (false on wasm32-wasi); dead-branch pruning
+// the target profile (false on wasm32/wasi); dead-branch pruning
 // removes the spawn path whole — zero size, zero runtime cost, and
 // the ungated-refusal row's twin proves the pruning is real
 // exit: 0

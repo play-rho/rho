@@ -27,7 +27,7 @@ timeout cycle), `thread_spawn`/`thread_join` through the prelude
 anchor, `std.sync`'s `Mutex`/`RwLock`/`Channel`
 ([`design/sync.md`](sync.md)), the capability interlock
 (`have_threads` + `// concurrent:` markers), and the profile
-table: wasm32-wasi refuses atomics; wasm32-wasi-threads seats
+table: wasm32/wasi refuses atomics; wasm32/wasi-threads seats
 them over shared memory (the passive-segment + `memory.init`
 prologue law); the native mac lane seats spawn/join through
 libSystem `pthread_create`/`pthread_join` and the futex pair
@@ -79,13 +79,13 @@ before/after pin):
 ### The linux lanes and the wasm road, measured end to end
 
 The same three probe shapes built for both ELF roads
-(`self_mirror.sh --target=native-arm64|native-amd64`, the
+(`self_mirror.sh --target=linux/arm64|linux/amd64`, the
 extension this profile added) and run under alpine:3.20
 containers, 200 runs per variant with the container's own
 startup amortized into the diff (amd64 rides docker emulation
 on this arm64 host — a ~2× penalty visible in its baseline;
 the arm64-linux numbers are native). The wasm road rides BOOT
-directly (`--target=wasm32-wasi-threads`, the one threads
+directly (`--target=wasm32/wasi-threads`, the one threads
 target boot seats) under the external engine with `-S threads`
 — a SPAWNING module imports `wasi::thread-spawn`, which only
 the wasi-threads HOST defines (`-W threads` alone validates
@@ -313,7 +313,7 @@ retrofit row is registered, in either direction.
 
 ## The wasm road's answer
 
-`wasm32-wasi-threads` REFUSES ulc by name at build — the
+`wasm32/wasi-threads` REFUSES ulc by name at build — the
 capability interlock's own shape. There is no
 engine-independent stack switch in wasm (the engine owns the
 stack; no inline asm; a CPS transform is a different language

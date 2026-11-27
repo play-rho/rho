@@ -50,7 +50,7 @@ laws above still compiles to the same bytes.
   `...`; the extras cross as C scalars under the platform's own
   classification (the PCS unified classes on arm64-linux, AL on
   amd64, Darwin's stacked band on mac).
-- **Exports** — `--target=native-mac-dylib` / `native-linux-dylib`
+- **Exports** — `--target=darwin/arm64-dylib` / `linux/arm64-dylib`
   artifacts: rho fns as C symbols through per-export thunks (the
   park + the base-cell reload + the lazy-init lane), the export trie
   and the SysV export hash, load-time binding on every road.
@@ -109,17 +109,17 @@ replace_all) rides the register's std wave.
 | `rho-boot-0.4.0-darwin-aarch64` | the boot compiler for Apple Silicon macOS |
 | `rho-boot-0.4.0-linux-arm64` | the boot compiler for 64-bit ARM Linux (static, musl) |
 | `rho-boot-0.4.0-linux-amd64` | the boot compiler for x86-64 Linux (static, musl) |
-| `rho-0.4.0.wasm` | the self-hosted compiler as one wasm32-wasi module (built by boot; `-g` names; rebuilds byte-identically) |
+| `rho-0.4.0.wasm` | the self-hosted compiler as one wasm32/wasi module (built by boot; `-g` names; rebuilds byte-identically) |
 | `rho-self-0.4.0-mac-arm64` | the self compiler compiled BY ITSELF natively (the ring's parked child) |
 | `SHA256SUMS` | SHA-256 over every artifact |
 
 `rho-boot` implements the verbs `build / check / fmt / run / test`
-(wasm32-wasi emission; the native targets delegate through the
+(wasm32/wasi emission; the native targets delegate through the
 self compiler's channel), the package manager `pkg init / add /
 install / lock / vendor / build` (the `[native]` rows + the
 hermetic lockfile), and `rho lsp`. The self-hosted compiler owns
-the native targets (`native-mac-arm64` / `native-arm64` /
-`native-amd64` / the dylib artifact roads) through its request
+the native targets (`darwin/arm64` / `linux/arm64` /
+`linux/amd64` / the dylib artifact roads) through its request
 channel (the `rho-self` wrapper); boot's own `--dylib` and
 `--system-dylib` rows thread the same channel.
 
@@ -138,11 +138,11 @@ The native road lives in the self-hosted compiler. From a repo
 checkout the wrapper drives it:
 
 ```sh
-make && ./build/rho-self build hello.rho --target=native-mac-arm64
-./hello.mac-arm64                # stdout + exit byte-identical to the wasm road
+make && ./build/rho-self build hello.rho --target=darwin/arm64
+./hello.darwin-arm64                # stdout + exit byte-identical to the wasm road
 
 # the C lane, live: a dylib with a generated header, a C consumer
-./build/rho-self build lib.rho --target=native-mac-dylib --export=rho_add
+./build/rho-self build lib.rho --target=darwin/arm64-dylib --export=rho_add
 clang -include lib.h consumer.c -o consumer && ./consumer ./lib.dylib
 ```
 

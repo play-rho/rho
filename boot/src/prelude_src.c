@@ -258,7 +258,7 @@ const char PRELUDE_SRC[] =
     "// kernel tails — never emitted as fns\n"
     "// W.0.2.3h (§27-5): the thread capability const — a build\n"
     "// parameter whose default rides the target profile (false on\n"
-    "// wasm32-wasi, true on wasm32-wasi-threads; --set overrides\n"
+    "// wasm32/wasi, true on wasm32/wasi-threads; --set overrides\n"
     "// both). Comptime-if over it prunes the unavailable path whole —\n"
     "// zero size, zero runtime cost; an ungated spawn is the §3 named\n"
     "// panic\n"

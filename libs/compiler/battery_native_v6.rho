@@ -361,7 +361,7 @@ test "native 9c-3: std.native wraps the facts (the module seat builds on both ar
   // holds through wrappers — never silent wrong code)
   match build_native("tests/ir/native90.rho", "amd64") {
     Result.Err(e) => {
-      panic("stdnative-amd64: " + e);
+      panic("std-linux-amd64: " + e);
     },
     Result.Ok(b) => {
       assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
@@ -370,7 +370,7 @@ test "native 9c-3: std.native wraps the facts (the module seat builds on both ar
   }
   match build_native("tests/ir/native90.rho", "arm64") {
     Result.Err(e) => {
-      panic("stdnative-arm64: " + e);
+      panic("std-linux-arm64: " + e);
     },
     Result.Ok(b2) => {
       assert(b2[18] == 183 && b2[19] == 0);

@@ -32,7 +32,7 @@ command -v wasmtime > /dev/null 2>&1 || { echo "inc-vintage: wasmtime absent (th
 
 R=$(pwd)
 FX=tests/eq/hash_law_test.rho
-ART=tests/eq/hash_law_test.mac-arm64
+ART=tests/eq/hash_law_test.darwin-arm64
 TMP=$(mktemp -d /tmp/inc-vintage.XXXXXX)
 # the fixture artifact is a TRACKED file — the flight restores its
 # original bytes on every exit path (the child's rebuild may move
@@ -58,23 +58,23 @@ no_cache_lines() { # every store-ride line must be a MISS — absent,
 }
 
 echo "== child A: mint from the committed tree (bootstrap bakes the tag)"
-rm -f build/ring/zz_selfcli.mac-arm64
+rm -f build/ring/zz_selfcli.darwin-arm64
 ./tools/bootstrap.sh > "$TMP/bootstrap.log" 2>&1 || { tail -5 "$TMP/bootstrap.log" >&2; fail "bootstrap (child A mint)"; }
-A=build/ring/zz_selfcli.mac-arm64
+A=build/ring/zz_selfcli.darwin-arm64
 [ -s "$A" ] || fail "no child A minted"
 TA=$(./tools/inc-vtag.sh)
 echo "   child A parked, tree tag $TA"
 
 echo "== A columns (cold / mint / hit)"
 rm -rf build/inc build/ck
-req build "$FX" TARGET:native-mac-arm64 PARK:4 INC:0
+req build "$FX" TARGET:darwin/arm64 PARK:4 INC:0
 run_child "$A" || fail "A cold build"
 cp "$ART" "$TMP/a1.bin"
-req build "$FX" TARGET:native-mac-arm64 PARK:4
+req build "$FX" TARGET:darwin/arm64 PARK:4
 run_child "$A" || fail "A mint build"
 cp "$ART" "$TMP/a2.bin"
 [ -s build/inc/warm ] || fail "A mint wrote no warm stream"
-req build "$FX" TARGET:native-mac-arm64 PARK:4
+req build "$FX" TARGET:darwin/arm64 PARK:4
 run_child "$A" || fail "A hit build"
 cp "$ART" "$TMP/a3.bin"
 grep -q "warm-from-cache" "$TMP/err" || fail "A hit build never hit the warm store"
@@ -86,7 +86,7 @@ echo "== child B: a comment byte in lex/lib.rho, minted from a copy"
 WB=$(mktemp -d /tmp/inc-vintage-b.XXXXXX)
 mkdir -p "$WB/build"
 cp -R libs "$WB/libs"; cp -R std "$WB/std"
-find "$WB" \( -name '*.mac-arm64' -o -name '*.wasm' \) -delete
+find "$WB" \( -name '*.darwin-arm64' -o -name '*.wasm' \) -delete
 printf '\n// inc-vintage: the B-vintage byte\n' >> "$WB/libs/compiler/lex/lib.rho"
 ./tools/inc-vtag.sh --plain "$WB" -w > "$TMP/bake-b.log" || fail "the B bake"
 TB=$(./tools/inc-vtag.sh --plain "$WB")
@@ -94,16 +94,16 @@ TB=$(./tools/inc-vtag.sh --plain "$WB")
 echo "   child B tag $TB != tree tag $TA"
 ( cd "$WB" \
   && "$R/build/rho" build libs/compiler/zz_selfcli.rho -g -o mod.wasm \
-  && printf 'build\nlibs/compiler/zz_selfcli.rho\nTARGET:native-mac-arm64\n' > build/selfcli.txt \
+  && printf 'build\nlibs/compiler/zz_selfcli.rho\nTARGET:darwin/arm64\n' > build/selfcli.txt \
   && wasmtime run --dir . mod.wasm ) > "$TMP/mint-b.log" 2>&1 || { tail -5 "$TMP/mint-b.log" >&2; fail "child B mint"; }
-[ -s "$WB/libs/compiler/zz_selfcli.mac-arm64" ] || fail "no child B artifact"
+[ -s "$WB/libs/compiler/zz_selfcli.darwin-arm64" ] || fail "no child B artifact"
 B="$TMP/child-b"
-cp "$WB/libs/compiler/zz_selfcli.mac-arm64" "$B"
+cp "$WB/libs/compiler/zz_selfcli.darwin-arm64" "$B"
 chmod +x "$B"
 codesign -f -s - "$B" 2>/dev/null || true
 
 echo "== B1: child B over A's store — the plain-miss column"
-req build "$FX" TARGET:native-mac-arm64 PARK:4
+req build "$FX" TARGET:darwin/arm64 PARK:4
 run_child "$B" || fail "B1 build over the foreign store"
 cp "$ART" "$TMP/b1.bin"
 no_cache_lines || { grep -- 'from-cache' "$TMP/err" || true; fail "B1 rode a foreign-vintage cache line (the vintage law is broken)"; }
@@ -111,7 +111,7 @@ echo "   B1: no cache line, a whole plain miss"
 cmp -s "$TMP/a1.bin" "$TMP/b1.bin" || fail "B1 bytes differ from A's cold (same semantics, different keyspace — the payoff assertion)"
 
 echo "== B2: child B again — its own rows now hit"
-req build "$FX" TARGET:native-mac-arm64 PARK:4
+req build "$FX" TARGET:darwin/arm64 PARK:4
 run_child "$B" || fail "B2 build"
 cp "$ART" "$TMP/b2.bin"
 grep -q "warm-from-cache" "$TMP/err" || fail "B2 never hit its own warm store"
@@ -120,7 +120,7 @@ echo "   B2: own-vintage hits, bytes stable"
 
 echo "== CB: child B cold over a wiped store"
 rm -rf build/inc build/ck
-req build "$FX" TARGET:native-mac-arm64 PARK:4 INC:0
+req build "$FX" TARGET:darwin/arm64 PARK:4 INC:0
 run_child "$B" || fail "CB cold build"
 cp "$ART" "$TMP/cb.bin"
 cmp -s "$TMP/b1.bin" "$TMP/cb.bin" || fail "child B cached bytes differ from its cold road"

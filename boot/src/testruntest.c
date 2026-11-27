@@ -914,7 +914,7 @@ static void entry_wasm_validates(void) {
 }
 
 // W.0.2.3h h4: the threads target's E2E — a real program built
-// with --target=wasm32-wasi-threads carries the shared memory
+// with --target=wasm32/wasi-threads carries the shared memory
 // section (flags 0x03, max = the wasm32 ceiling LEB 80 80 04),
 // refuses PLAIN validation (D19 from the consumer's side), and
 // validates + runs under the threads-enabled toolchain
@@ -934,7 +934,7 @@ static void threads_target_build_e2e(void) {
         fclose(f);
     }
     snprintf(full, sizeof full,
-             "./build/rho build %s/hello.rho --target=wasm32-wasi-threads "
+             "./build/rho build %s/hello.rho --target=wasm32/wasi-threads "
              "-o %s/h.wasm >%s/out.txt 2>&1; echo $? >%s/code",
              dir, dir, dir, dir);
     (void)system(full);

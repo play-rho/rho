@@ -154,11 +154,11 @@ echo "== SHA256SUMS"
 # its flight parked one
 if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] \
     && command -v wasmtime >/dev/null 2>&1; then
-    if [ -s build/ring/zz_selfcli.mac-arm64 ]; then
+    if [ -s build/ring/zz_selfcli.darwin-arm64 ]; then
         echo "== the native ring, CI form (release leg)"
         cap 1200 ./tools/native_ring.sh --skip-child \
             || fail "native ring --skip-child (the release tree and the parked child diverge)"
-        cp build/ring/zz_selfcli.mac-arm64 \
+        cp build/ring/zz_selfcli.darwin-arm64 \
             "$DIST/rho-self-$VER-mac-arm64" || fail "ring child copy"
     else
         echo "WARNING: no parked ring child — SKIPPING rho-self-$VER-mac-arm64 \

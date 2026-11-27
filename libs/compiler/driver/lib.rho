@@ -610,7 +610,7 @@ pub fn build_full_exports(path: string, debug: bool, exports: Vec[string]) -> Re
   return build_wasm_g(path, false, debug, names, vals, exports, false);
 }
 // W.0.2.3h h4: the threads-profile build — the selfcli's
-// TARGET:wasm32-wasi-threads entry (D19 rides the lower; the
+// TARGET:wasm32/wasi-threads entry (D19 rides the lower; the
 // module's memory becomes shared in the caller's post-pass)
 pub fn build_full_threads(path: string, debug: bool, exports: Vec[string]) -> Result[BuildOut, string] {
   return build_wasm_g(path, false, debug, Vec.default(), Vec.default(), exports, true);

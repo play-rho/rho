@@ -27,7 +27,9 @@ static bool known_verb(const char *v) {
 static void usage_line(void) {
     diag_say("usage:");
     diag_say("  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]");
-    diag_say("          --target=native-* [--dylib=lib.so]... [--export=f]...");
+    diag_say("          --target=T [--dylib=lib.so]... [--export=f]...");
+    diag_say("          # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64");
+    diag_say("          #    | linux/arm64 | linux/amd64 (spec §7's closed table)");
     diag_say("  rho run   <file.rho> [--set k=v]");
     diag_say("  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]");
     diag_say("  rho fmt   <file.rho>");
@@ -212,15 +214,18 @@ int cli_run(int argc, char **argv) {
                 return refuse1("'--target=' is a build flag, not a '%s' flag",
                                verb);
             const char *t = a + 9;
-            if (strcmp(t, "wasm32-wasi") != 0
-                && strcmp(t, "wasm32-wasi-threads") != 0
-                && strcmp(t, "native-amd64") != 0
-                && strcmp(t, "native-arm64") != 0
-                && strcmp(t, "native-mac-arm64") != 0)
+            // W.R20's rename: the closed table (spec §7) is the
+            // whole grammar — canonical spellings only, no aliases,
+            // no inferred <os>/<arch> template
+            if (strcmp(t, "wasm32/wasi") != 0
+                && strcmp(t, "wasm32/wasi-threads") != 0
+                && strcmp(t, "darwin/arm64") != 0
+                && strcmp(t, "linux/arm64") != 0
+                && strcmp(t, "linux/amd64") != 0)
                 return refuse1("unknown target '%s' "
-                               "(wasm32-wasi|wasm32-wasi-threads|"
-                               "native-amd64|native-arm64|"
-                               "native-mac-arm64)", t);
+                               "(wasm32/wasi|wasm32/wasi-threads|"
+                               "darwin/arm64|linux/arm64|"
+                               "linux/amd64)", t);
             c.target = t;
         } else if (strcmp(a, "-O") == 0) {
             // F5: the pinned wasm-opt stage (G1's registered
@@ -274,19 +279,22 @@ int cli_run(int argc, char **argv) {
         return refuse0("--import-module rides with --import-memory");
 
     // D2e cut 3: --dylib rows ride the native lane only — the wasm
-    // road refuses them by name (never inert)
+    // road refuses them by name (never inert). The canonical
+    // native predicate: every target the wasm32/ prefix does not
+    // name (spec §7's closed table; W.R20's rename)
     if (ALEN(c.dylibs) > 0
-        && (!c.target || strncmp(c.target, "native-", 7) != 0))
-        return refuse0("--dylib= rides --target=native-* "
-                       "(the wasm road has no shared-library lane)");
+        && (!c.target || strncmp(c.target, "wasm32/", 7) == 0))
+        return refuse0("--dylib= rides a native target "
+                       "(--target=darwin/arm64|linux/arm64|linux/amd64; "
+                       "the wasm road has no shared-library lane)");
 
     // the system-dylib row rides the MAC lane alone (the ELF roads
     // bind against their libraries' export tables)
     if (ALEN(c.sysdyns) > 0
-        && (!c.target || (strcmp(c.target, "native-mac-arm64") != 0
-                          && strcmp(c.target, "native-mac-dylib") != 0)))
-        return refuse0("--system-dylib= rides the mac native lane "
-                       "(--target=native-mac-arm64|native-mac-dylib)");
+        && (!c.target || (strcmp(c.target, "darwin/arm64") != 0
+                          && strcmp(c.target, "darwin/arm64-dylib") != 0)))
+        return refuse0("--system-dylib= rides the darwin lane "
+                       "(--target=darwin/arm64|darwin/arm64-dylib)");
 
     if (diag_usage_hit()) {
         usage_line();
@@ -303,7 +311,7 @@ int cli_run(int argc, char **argv) {
             // build's --dylib rows (the pc row's soname names the
             // library); the locked [[native]] rows' hermetic check
             // rides the same call, before any compilation
-            bool native_target = c.target && strncmp(c.target, "native-", 7) == 0;
+            bool native_target = c.target && strncmp(c.target, "wasm32/", 7) != 0;
             const char **rows = NULL;
             usize nrows = 0;
             char *e = pkg_build_native_rows(c.paths[0], native_target,

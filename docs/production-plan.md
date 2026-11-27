@@ -577,8 +577,8 @@ needed: compile-time pruning for size, the runtime panic for honesty.
 
 | Profile | Atomics | Notes |
 | --- | --- | --- |
-| `wasm32-wasi` | no | browsers without cross-origin isolation, most wasmtime configurations |
-| `wasm32-wasi-threads` | yes | shared memory + atomics |
+| `wasm32/wasi` | no | browsers without cross-origin isolation, most wasmtime configurations |
+| `wasm32/wasi-threads` | yes | shared memory + atomics |
 | native (`darwin-arm64`, `linux-amd64`, `linux-arm64`) | yes | one profile; both architectures have atomics |
 
 A wasm module **fails validation** when it uses atomics on a

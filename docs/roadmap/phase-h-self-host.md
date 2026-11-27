@@ -6,7 +6,7 @@
 Strategy: the self-hosted side is a **complete compiler**: front-end
 packages (lex, parse, check, comptime) → **SSA IR with a pass
 pipeline** (fold, TCO, …) → **pluggable backends, one subdirectory
-each**. wasm32-wasi is the first backend, not the shape of the
+each**. wasm32/wasi is the first backend, not the shape of the
 compiler. boot keeps its flat C layout — the restructure is self-side
 only. boot retires to reference/trust-root when H is done.
 

@@ -14,14 +14,14 @@
 # frozen-literal width defect was visible ONLY here).
 #
 # Usage: tools/self_mirror.sh <file.rho> [--native] [--run] [--in-place] [--big]
-#           [--target=native-arm64|native-amd64]
+#           [--target=linux/arm64|linux/amd64]
 #   --native:   build native mac-arm64 (driver.build_native_mac)
-#               instead of wasm32-wasi; --run then execs the
+#               instead of wasm32/wasi; --run then execs the
 #               BINARY on the host, not wasmtime
 #   --target=:  build a NATIVE ELF target instead —
-#               native-arm64 / native-amd64 through
+#               linux/arm64 / linux/amd64 through
 #               driver.build_native (the linux roads' seats; the
-#               artifact is <stem>.arm64 / <stem>.amd64 — run it
+#               artifact is <stem>.linux-arm64 / <stem>.linux-amd64 — run it
 #               under the docker seats, not on the mac host)
 #   --in-place: no staging — build the source WHERE IT LIVES
 #               (module resolution searches the importer's dir
@@ -59,9 +59,9 @@ for a in "$@"; do
         --run) RUN=1 ;;
         --in-place) INPLACE=1 ;;
         --big) BIG=1 ;;
-        --target=native-arm64) ELFTGT=arm64 ;;
-        --target=native-amd64) ELFTGT=amd64 ;;
-        -*) echo "usage: tools/self_mirror.sh <file.rho> [--native] [--run] [--in-place] [--big] [--target=native-arm64|native-amd64]"; exit 2 ;;
+        --target=linux/arm64) ELFTGT=arm64 ;;
+        --target=linux/amd64) ELFTGT=amd64 ;;
+        -*) echo "usage: tools/self_mirror.sh <file.rho> [--native] [--run] [--in-place] [--big] [--target=linux/arm64|linux/amd64]"; exit 2 ;;
         *) [ -z "$SRC" ] && SRC=$a || { echo "usage: ..."; exit 2; } ;;
     esac
 done
@@ -86,7 +86,7 @@ if [ -n "$ELFTGT" ]; then
     OUT="${STAGE%.rho}.$ELFTGT"
     BUILD_CALL="driver.build_native(path, \"$ELFTGT\")"
 elif [ "$NATIVE" = 1 ]; then
-    OUT="${STAGE%.rho}.mac-arm64"
+    OUT="${STAGE%.rho}.darwin-arm64"
     BUILD_CALL='driver.build_native_mac(path)'
 else
     OUT="${STAGE%.rho}.wasm"

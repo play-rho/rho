@@ -51,7 +51,7 @@ def finals(path):
 
 def threads_leg():
     """W.0.2.3h h4: the concurrent corpus (§12-marked files) under
-    the REAL engine — built with --target=wasm32-wasi-threads and
+    the REAL engine — built with --target=wasm32/wasi-threads and
     run under wasmtime -W threads -W shared-memory. The whole
     stdout must END with the file's final pins in order (the h3
     tail law); every concurrent file in tests/lang rides here, so
@@ -73,7 +73,7 @@ def threads_leg():
             continue
         binp = os.path.join(BIN, "threads_" + f + ".wasm")
         cmd = [os.path.join(ROOT, "build", "rho"), "build",
-               "--target=wasm32-wasi-threads", src, "-o", binp]
+               "--target=wasm32/wasi-threads", src, "-o", binp]
         r = subprocess.run(cmd, capture_output=True, text=True,
                            timeout=60, cwd=ROOT)
         if r.returncode != 0:
@@ -129,10 +129,10 @@ def spawn_leg():
                           ("self", src[:-4] + ".wasm")):
             if road == "boot":
                 cmd = [os.path.join(ROOT, "build", "rho"), "build",
-                       "--target=wasm32-wasi-threads", src, "-o", out]
+                       "--target=wasm32/wasi-threads", src, "-o", out]
             else:
                 cmd = [os.path.join(ROOT, "build", "rho-self"), "build",
-                       src, "--target=wasm32-wasi-threads"]
+                       src, "--target=wasm32/wasi-threads"]
             try:
                 r = subprocess.run(cmd, capture_output=True, text=True,
                                    timeout=120, cwd=ROOT)

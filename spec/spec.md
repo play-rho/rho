@@ -436,8 +436,8 @@ weak back-edge pattern never meets these panics.
   exist only as the explicit rows below; a reserved row is not an
   implemented backend.
 - **Target identifiers are a closed set of canonical spellings, one
-  per row, with no aliases** (lawed 2026-11-24; implementation
-  pending, row W.R20). The whole set:
+  per row, with no aliases** (lawed 2026-11-24; landed 2026-11-27,
+  row W.R20). The whole set:
 
   | identifier | road |
   | --- | --- |
@@ -447,16 +447,22 @@ weak back-edge pattern never meets these panics.
   | `darwin/arm64-dylib` | native Mach-O shared library |
   | `linux/arm64` | native static ELF |
   | `linux/amd64` | native static ELF |
+  | `linux/arm64-dylib` | native ELF shared object (D2-LNX) |
+  | `linux/amd64-dylib` | native ELF shared object (D2-LNX) |
   | `windows/arm64` | reserved (W.0.5) |
 
   Each identifier is an atomic row key, not an instance of a
   general `<os>/<arch>` grammar; the slash and suffix text is part
   of that row's canonical spelling. **`aarch64`, `x86_64`, `macos`,
-  `mac`, and the retired `native-*` spellings are not accepted**: an
-  unknown target refuses by name and lists the set above. The
-  canonical spelling appears in artifact names, canary names,
-  `rho.lock`'s rows, gate leg names, and error text. The table is
-  data — a new target is a new row, never a new code branch.
+  `mac`, the bare `wasm`, and the retired `native-*` spellings are
+  not accepted**: an unknown target refuses by name and lists the
+  set above. In artifact and canary names the identifier renders
+  with its slash as a hyphen (`darwin/arm64` answers
+  `<stem>.darwin-arm64`; the dylib and `.so` roads keep their
+  file extensions). The canonical spelling appears in artifact
+  names, canary names, `rho.lock`'s rows, gate leg names, and
+  error text. The table is data — a new target is a new row, never
+  a new code branch.
 - **boot** — the seed compiler written in C. Arena-allocated,
   one-shot, implements every rule in these documents, emits wasm,
   and executes it in its own in-process interpreter (`rho run`,

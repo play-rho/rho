@@ -20,13 +20,13 @@
 #       except the edited item's, and its artifact must equal the
 #       cold INC:0 rebuild of the same edited tree.
 # All artifacts of one tree must be BYTE-IDENTICAL (the byte law).
-# Usage: tools/inc-pair.sh [child]   (default: build/ring/zz_selfcli.mac-arm64)
+# Usage: tools/inc-pair.sh [child]   (default: build/ring/zz_selfcli.darwin-arm64)
 set -e
 cd "$(dirname "$0")/.."
 # the dead ship files ride home before this family owns the
 # tree (ships_sweep.sh's law: between families, never mid-flight)
 ./tools/ships_sweep.sh -q
-CHILD="${1:-build/ring/zz_selfcli.mac-arm64}"
+CHILD="${1:-build/ring/zz_selfcli.darwin-arm64}"
 if [ ! -x "$CHILD" ]; then
   echo "inc-pair: no native child at $CHILD (mint one: the wasmtime lane)" >&2
   exit 1
@@ -40,23 +40,23 @@ run_child() { "$CHILD" >/dev/null 2>"$TMP/err"; RC=$?; cat "$TMP/err" >&2; retur
 fail() { echo "inc-pair: FAIL: $1" >&2; exit 1; }
 TMP=$(mktemp -d /tmp/inc-pair.XXXXXX)
 for FX in tests/eq/hash_law_test.rho tests/ir/native102.rho; do
-  ART="${FX%.rho}.mac-arm64"
+  ART="${FX%.rho}.darwin-arm64"
   [ "$FX" = tests/eq/hash_law_test.rho ] && STem=tests/eq/hash_law_test || STem=tests/ir/native102
   echo "== $FX"
   rm -rf build/inc && mkdir -p build/inc
   N=$(basename "$FX" .rho)
   # (1) the warm-lower column, store off
-  req build "$FX" TARGET:native-mac-arm64 PARK:4 INC:0
+  req build "$FX" TARGET:darwin/arm64 PARK:4 INC:0
   run_child || fail "INC:0 build"
   cp "$ART" "$TMP/$N.a.bin"
   # (2) the mint build (miss → mint)
-  req build "$FX" TARGET:native-mac-arm64 PARK:4
+  req build "$FX" TARGET:darwin/arm64 PARK:4
   run_child || fail "default build (mint)"
   cp "$ART" "$TMP/$N.b.bin"
   [ -s build/inc/warm ] || fail "no build/inc/warm minted"
   [ -s build/inc/manifest ] || fail "no build/inc/manifest minted"
   # (3) the hit build (warm + records)
-  req build "$FX" TARGET:native-mac-arm64 PARK:4
+  req build "$FX" TARGET:darwin/arm64 PARK:4
   run_child || fail "default build (hit)"
   cp "$ART" "$TMP/$N.c.bin"
   grep -q "warm-from-cache" "$TMP/err" || fail "the second build never hit the warm store"
@@ -79,12 +79,12 @@ for FX in tests/eq/hash_law_test.rho tests/ir/native102.rho; do
     trap 'cp "$TMP/orig.rho" "$FX"' EXIT INT TERM
     sed -i '' -e 's/a: 1,/a: 2,/' "$FX"
     cmp -s "$FX" "$TMP/orig.rho" && fail "the edit harness never edited the fixture"
-    req build "$FX" TARGET:native-mac-arm64 PARK:4
+    req build "$FX" TARGET:darwin/arm64 PARK:4
     run_child || fail "edited default build"
     cp "$ART" "$TMP/$N.e.bin"
     grep -q "lower-from-cache" "$TMP/err" || fail "the edited build never hit a record (I-3 edit column)"
     grep -q "rewrite-from-cache" "$TMP/err" || fail "the edited build never rode a sidecar (I-4 edit column — only the edited item may re-rewrite)"
-    req build "$FX" TARGET:native-mac-arm64 PARK:4 INC:0
+    req build "$FX" TARGET:darwin/arm64 PARK:4 INC:0
     run_child || fail "edited cold rebuild"
     cp "$ART" "$TMP/$N.f.bin"
     cp "$TMP/orig.rho" "$FX"
@@ -105,15 +105,15 @@ done
 # thing keeping the caches alive — and make clean took build/ck
 # every gate run, so the ck cache NEVER rode after a clean)
 rm -rf build/inc build/ck
-req build tests/eq/hash_law_test.rho TARGET:native-mac-arm64 PARK:4
+req build tests/eq/hash_law_test.rho TARGET:darwin/arm64 PARK:4
 run_child || fail "fresh-root mint build"
 [ -s build/inc/warm ] || fail "the fresh-root mint wrote no warm stream"
 [ -s build/inc/manifest ] || fail "the fresh-root mint wrote no manifest"
 ls build/inc/rec_* >/dev/null 2>&1 || fail "the fresh-root mint wrote no records"
 [ -s build/ck/manifest ] || fail "the fresh-root mint wrote no ck store (the directory law)"
-cmp -s tests/eq/hash_law_test.mac-arm64 "$TMP/hash_law_test.a.bin" \
+cmp -s tests/eq/hash_law_test.darwin-arm64 "$TMP/hash_law_test.a.bin" \
   || fail "fresh-root mint bytes moved (vs the warm-lower column)"
-req build tests/eq/hash_law_test.rho TARGET:native-mac-arm64 PARK:4
+req build tests/eq/hash_law_test.rho TARGET:darwin/arm64 PARK:4
 run_child || fail "fresh-root hit build"
 grep -q "warm-from-cache" "$TMP/err" || fail "the fresh-root second build never hit the warm store"
 grep -q "lower-from-cache" "$TMP/err" || fail "the fresh-root second build never hit the records"
@@ -157,15 +157,15 @@ PY
 xcol() {
   CN="$1"; ENT="$2"; MODF="$3"; WANT="$4"; PART="$5"
   rm -rf build/inc && mkdir -p build/inc
-  ART2="${ENT%.rho}.mac-arm64"
+  ART2="${ENT%.rho}.darwin-arm64"
   echo "== $ENT"
-  req build "$ENT" TARGET:native-mac-arm64 PARK:4 INC:0
+  req build "$ENT" TARGET:darwin/arm64 PARK:4 INC:0
   run_child || fail "$CN cold build"
   cp "$ART2" "$TMP/$CN.a.bin"
-  req build "$ENT" TARGET:native-mac-arm64 PARK:4
+  req build "$ENT" TARGET:darwin/arm64 PARK:4
   run_child || fail "$CN mint build"
   cp "$ART2" "$TMP/$CN.b.bin"
-  req build "$ENT" TARGET:native-mac-arm64 PARK:4
+  req build "$ENT" TARGET:darwin/arm64 PARK:4
   run_child || fail "$CN hit build"
   cp "$ART2" "$TMP/$CN.c.bin"
   grep -q "lower-from-cache" "$TMP/err" || fail "the $CN build never hit a record"
@@ -176,12 +176,12 @@ xcol() {
   trap "cp '$TMP/$CN-orig.rho' '$MODF'" EXIT INT TERM
   xmod_edit "$CN" || fail "the $CN edit never fired"
   cmp -s "$MODF" "$TMP/$CN-orig.rho" && fail "the $CN edit never edited the module"
-  req build "$ENT" TARGET:native-mac-arm64 PARK:4
+  req build "$ENT" TARGET:darwin/arm64 PARK:4
   run_child || fail "the edited $CN build"
   cp "$ART2" "$TMP/$CN.e.bin"
   # keep THIS build's stderr — the cold rebuild below overwrites $TMP/err
   cp "$TMP/err" "$TMP/$CN.e.err"
-  req build "$ENT" TARGET:native-mac-arm64 PARK:4 INC:0
+  req build "$ENT" TARGET:darwin/arm64 PARK:4 INC:0
   run_child || fail "the edited $CN cold rebuild"
   cp "$ART2" "$TMP/$CN.f.bin"
   cp "$TMP/$CN-orig.rho" "$MODF"
@@ -230,14 +230,14 @@ xcol ginst tests/inc/sig_edit_test.rho tests/inc/callee.rho "42" partial
   CN2=walkshift
   rm -rf build/inc && mkdir -p build/inc
   echo "== walkshift (shape.rho gains a reached struct before S)"
-  req build tests/inc/shape_edit_test.rho TARGET:native-mac-arm64 PARK:4 INC:0
+  req build tests/inc/shape_edit_test.rho TARGET:darwin/arm64 PARK:4 INC:0
   run_child || fail "$CN2 cold build"
-  cp tests/inc/shape_edit_test.mac-arm64 "$TMP/$CN2.a.bin"
-  req build tests/inc/shape_edit_test.rho TARGET:native-mac-arm64 PARK:4
+  cp tests/inc/shape_edit_test.darwin-arm64 "$TMP/$CN2.a.bin"
+  req build tests/inc/shape_edit_test.rho TARGET:darwin/arm64 PARK:4
   run_child || fail "$CN2 mint build"
-  req build tests/inc/shape_edit_test.rho TARGET:native-mac-arm64 PARK:4
+  req build tests/inc/shape_edit_test.rho TARGET:darwin/arm64 PARK:4
   run_child || fail "$CN2 hit build"
-  cp tests/inc/shape_edit_test.mac-arm64 "$TMP/$CN2.c.bin"
+  cp tests/inc/shape_edit_test.darwin-arm64 "$TMP/$CN2.c.bin"
   grep -q "rewrite-from-cache" "$TMP/err" || fail "$CN2 never rode the sidecars before the edit"
   cmp -s "$TMP/$CN2.a.bin" "$TMP/$CN2.c.bin" || fail "$CN2 pre-edit bytes moved"
   cp tests/inc/shape.rho "$TMP/$CN2-shape.rho"
@@ -257,13 +257,13 @@ s2 = s.replace('fn main() -> i32 {\n', 'fn main() -> i32 {\n  let tz = shape.mk_
 assert s2 != s, 'the walkshift harness never edited the entry'
 open(t, 'w').write(s2)
 PY
-  req build tests/inc/shape_edit_test.rho TARGET:native-mac-arm64 PARK:4
+  req build tests/inc/shape_edit_test.rho TARGET:darwin/arm64 PARK:4
   run_child || fail "the edited $CN2 build"
-  cp tests/inc/shape_edit_test.mac-arm64 "$TMP/$CN2.e.bin"
+  cp tests/inc/shape_edit_test.darwin-arm64 "$TMP/$CN2.e.bin"
   cp "$TMP/err" "$TMP/$CN2.e.err"
-  req build tests/inc/shape_edit_test.rho TARGET:native-mac-arm64 PARK:4 INC:0
+  req build tests/inc/shape_edit_test.rho TARGET:darwin/arm64 PARK:4 INC:0
   run_child || fail "the edited $CN2 cold rebuild"
-  cp tests/inc/shape_edit_test.mac-arm64 "$TMP/$CN2.f.bin"
+  cp tests/inc/shape_edit_test.darwin-arm64 "$TMP/$CN2.f.bin"
   cp "$TMP/$CN2-shape.rho" tests/inc/shape.rho
   cp "$TMP/$CN2-entry.rho" tests/inc/shape_edit_test.rho
   trap - EXIT INT TERM
@@ -280,13 +280,13 @@ PY
 # local ids are stride-local) — it mints its own park=1 form and its
 # artifact still matches the pair
 rm -rf build/inc && mkdir -p build/inc
-req build tests/eq/hash_law_test.rho TARGET:native-mac-arm64 PARK:0
+req build tests/eq/hash_law_test.rho TARGET:darwin/arm64 PARK:0
 run_child || fail "park0 build"
 grep -q "warm-from-cache" "$TMP/err" && fail "a park=0 build hit a park=4 store"
-req build tests/eq/hash_law_test.rho TARGET:native-mac-arm64 PARK:0
+req build tests/eq/hash_law_test.rho TARGET:darwin/arm64 PARK:0
 run_child || fail "park0 build (hit)"
 grep -q "warm-from-cache" "$TMP/err" || fail "the second park=0 build never hit its store"
-cmp -s tests/eq/hash_law_test.mac-arm64 "$TMP/hash_law_test.a.bin" || fail "park0 bytes moved"
+cmp -s tests/eq/hash_law_test.darwin-arm64 "$TMP/hash_law_test.a.bin" || fail "park0 bytes moved"
 echo "   park=0 pair: bytes identical, gate honored"
 # THE PER-RECORD UNLINK LAW's standing guard (W.rm's registered
 # arm, landed 2026-11-09): every PARK:4 build above forked real

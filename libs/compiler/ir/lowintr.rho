@@ -325,7 +325,7 @@ pub fn low_atomic[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> V
   // Shared wrapper and spawn keep theirs (they ride lw.threads,
   // which the native road still clears)
   if !lw.threads && !lw.native {
-    lw.err = "atomics ride the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)";
+    lw.err = "atomics ride the threads target (--target=wasm32/wasi-threads; test files mark `// concurrent: true`)";
     return Val.I64(0);
   }
   let recv = e.lhs.get();
@@ -555,9 +555,9 @@ pub fn low_atomic[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> V
 pub fn low_shared[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> Val {
   if !lw.threads {
     if lw.native {
-      lw.err = "the Shared wrapper outside the wasm32-wasi-threads target (the native seat rides Phase N)";
+      lw.err = "the Shared wrapper outside the wasm32/wasi-threads target (the native seat rides Phase N)";
     } else {
-      lw.err = "the Shared wrapper rides the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)";
+      lw.err = "the Shared wrapper rides the threads target (--target=wasm32/wasi-threads; test files mark `// concurrent: true`)";
     }
     return Val.I64(0);
   }

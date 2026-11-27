@@ -2,7 +2,7 @@
 // rho fns compiled into a .dylib as C symbols — the export trie
 // in the linkedit, LC_ID_DYLIB, the partitioned symbol table.
 // The smoke's mac leg builds this file with
-// --target=native-mac-dylib --export=rho_add --export=rho_scale,
+// --target=darwin/arm64-dylib --export=rho_add --export=rho_scale,
 // then a clang-compiled consumer dlopens the artifact and calls
 // both fns across the C ABI. The fns are deliberately trivial:
 // the E2E proves the LIBRARY lane (dyld binding the trie's

@@ -21,7 +21,7 @@
 
 boot is arena-allocated, one-shot (one process, one compile), depends
 on nothing outside libc, and implements **every** rule in the spec —
-no placeholder stages. It emits wasm32-wasi binaries directly (own
+no placeholder stages. It emits wasm32/wasi binaries directly (own
 serializer; WAT text available as a debug dump) and **runs them in
 its own in-process wasm interpreter** — no external runtime on any
 default path (`run`, `test` execute in process).

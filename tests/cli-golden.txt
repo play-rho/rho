@@ -1,7 +1,9 @@
 == ./build/rho --help
 usage:
   rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
-          --target=native-* [--dylib=lib.so]... [--export=f]...
+          --target=T [--dylib=lib.so]... [--export=f]...
+          # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
+          #    | linux/arm64 | linux/amd64 (spec §7's closed table)
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>
@@ -19,7 +21,9 @@ rho 0.4.0
 rho: --version takes no arguments
 usage:
   rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
-          --target=native-* [--dylib=lib.so]... [--export=f]...
+          --target=T [--dylib=lib.so]... [--export=f]...
+          # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
+          #    | linux/arm64 | linux/amd64 (spec §7's closed table)
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>
@@ -36,7 +40,9 @@ rho 0.4.0
 == ./build/rho pkg --help
 usage:
   rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
-          --target=native-* [--dylib=lib.so]... [--export=f]...
+          --target=T [--dylib=lib.so]... [--export=f]...
+          # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
+          #    | linux/arm64 | linux/amd64 (spec §7's closed table)
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>
@@ -60,10 +66,12 @@ rho: '/tmp/cli-fmt-bad.rho' is not formatted (rho fmt -w /tmp/cli-fmt-bad.rho)
 n=3 last=beta
 [exit 0]
 == ./build/rho build tests/canary/seed.rho --target=native-riscv
-rho: unknown target 'native-riscv' (wasm32-wasi|wasm32-wasi-threads|native-amd64|native-arm64|native-mac-arm64)
+rho: unknown target 'native-riscv' (wasm32/wasi|wasm32/wasi-threads|darwin/arm64|linux/arm64|linux/amd64)
 usage:
   rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
-          --target=native-* [--dylib=lib.so]... [--export=f]...
+          --target=T [--dylib=lib.so]... [--export=f]...
+          # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
+          #    | linux/arm64 | linux/amd64 (spec §7's closed table)
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>
@@ -78,7 +86,9 @@ faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
 rho: '-O' is a build flag, not a 'run' flag
 usage:
   rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
-          --target=native-* [--dylib=lib.so]... [--export=f]...
+          --target=T [--dylib=lib.so]... [--export=f]...
+          # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
+          #    | linux/arm64 | linux/amd64 (spec §7's closed table)
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>
@@ -93,7 +103,9 @@ faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
 rho: '--' separates a run's program arguments, not a 'check' flag
 usage:
   rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
-          --target=native-* [--dylib=lib.so]... [--export=f]...
+          --target=T [--dylib=lib.so]... [--export=f]...
+          # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
+          #    | linux/arm64 | linux/amd64 (spec §7's closed table)
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>

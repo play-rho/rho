@@ -115,7 +115,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
   // the exports); cut 4 RETIRED the self-contained boundary —
   // imports ride beside the exports now (one command, one page).
   // NB the refusal is WRITER-REACHABLE alone: the CLI's only
-  // dylib target is native-mac-dylib, which passes mac=1 by
+  // dylib target is darwin/arm64-dylib, which passes mac=1 by
   // construction — the battery's synthetic rows are the refusal's
   // one witness (session 164's audit note, seated with the find)
   if dylib_exports.len() > 0 {

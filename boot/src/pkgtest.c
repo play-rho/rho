@@ -627,7 +627,7 @@ static void native_build_rows(void) {
     const char **rows = NULL;
     usize nrows = 0;
     char *e = pkg_build_native_rows(entry, false, NULL, 0, &rows, &nrows);
-    t_ok(has(e, "rides --target=native-*"), "wasm refuses native rows: %s", e ? e : "");
+    t_ok(has(e, "rides a native target"), "wasm refuses native rows: %s", e ? e : "");
 
     // the derivation: both rows resolve, in manifest order (sorted:
     // demo first), absolute and canonical (realpath — /tmp is
@@ -685,7 +685,7 @@ static void native_build_rows(void) {
                               "cd '%s' && '%s' build main.rho --dylib=native/libdemo.so "
                               "> dy.out 2>&1", root, repo_rho()));
     t_ok(rc == 2 * 256, "the wasm --dylib refusal exits 2 (got %d)", rc);
-    t_ok(has(rfile(arena_sprintf(g_ar, "%s/dy.out", root)), "rides --target=native-*"),
+    t_ok(has(rfile(arena_sprintf(g_ar, "%s/dy.out", root)), "rides a native target"),
          "the refusal names the law");
     rc = sh(arena_sprintf(g_ar,
                           "cd '%s' && '%s' run main.rho --dylib=x.so > dr.out 2>&1",
@@ -701,7 +701,7 @@ static void native_build_rows(void) {
                           "cd '%s' && '%s' build main.rho --system-dylib=/usr/lib/libz.1.dylib "
                           "> sd.out 2>&1", root, repo_rho()));
     t_ok(rc == 2 * 256, "the wasm --system-dylib refusal exits 2 (got %d)", rc);
-    t_ok(has(rfile(arena_sprintf(g_ar, "%s/sd.out", root)), "rides the mac native lane"),
+    t_ok(has(rfile(arena_sprintf(g_ar, "%s/sd.out", root)), "rides the darwin lane"),
          "the mac-lane refusal names the law");
     rc = sh(arena_sprintf(g_ar,
                           "cd '%s' && '%s' run main.rho --system-dylib=x.dylib > sr.out 2>&1",

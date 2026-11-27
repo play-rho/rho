@@ -1,5 +1,5 @@
 // compiler.backends — the pluggable backend interface (H1.1).
-// wasm32-wasi is the first backend, never the shape of the
+// wasm32/wasi is the first backend, never the shape of the
 // compiler: a backend takes the lowered module and produces the
 // target artifact. Targets are OS×arch or wasm; the differential
 // runner's --target parameter consumes these names. Deliverables
@@ -13,7 +13,10 @@ pub fn wasm32_wasi() -> Target {
   return Target { os: "wasi", arch: "wasm32" };
 }
 pub fn render_target(t: Target) -> string {
-  return t.arch + "-" + t.os;
+  // the canonical rendering (spec §7's closed table, W.R20's
+  // rename): arch slash os — "wasm32/wasi", never the inferred
+  // dash template
+  return t.arch + "/" + t.os;
 }
 // the interface: every backend names its target and emits the
 // artifact bytes from the module bytes
@@ -21,7 +24,7 @@ pub trait Backend {
   fn target(self) -> Target,
   fn emit(self, module: []u8) -> Result[[]u8, string],
 }
-// the first backend: wasm32-wasi over std.wasm's byte discipline
+// the first backend: wasm32/wasi over std.wasm's byte discipline
 // (H1.15 closes the lowering; until then emit refuses honestly)
 pub struct WasmBackend {
   debug_names: bool,
@@ -35,8 +38,8 @@ impl Backend for WasmBackend {
   }
   fn emit(self, module: []u8) -> Result[[]u8, string] {
     if len(module) == 0 {
-      return Result.Err("wasm32-wasi emit lands with H1.15");
+      return Result.Err("wasm32/wasi emit lands with H1.15");
     }
-    return Result.Err("wasm32-wasi emit lands with H1.15");
+    return Result.Err("wasm32/wasi emit lands with H1.15");
   }
 }

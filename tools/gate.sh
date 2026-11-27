@@ -298,12 +298,19 @@ sandbox_init() { # $1 = log label, $2 = fixture path
 
 # one build through the shared module: the request row names the
 # fixture by its staged path, the artifact must land non-empty
-sandbox_build() { # $1 = target row (native-mac-arm64 | native-amd64 | native-arm64 | wasm)
+sandbox_build() { # $1 = canonical target (spec §7's closed table, W.R20)
     printf 'build\ntests/ir/%s\nTARGET:%s\n' "$(basename "$SBX_FIX")" "$1" \
         > "$FST/build/selfcli.txt"
     ( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
         || { rm -rf "$FST"; fail "$SBX build: $1"; }
-    [ -s "$FST/tests/ir/$(basename "$SBX_FIX" .rho).${1#native-}" ] \
+    # the artifact suffix renders the identifier's slash as a hyphen
+    case "$1" in
+        darwin/arm64) suf="darwin-arm64" ;;
+        linux/arm64)  suf="linux-arm64" ;;
+        linux/amd64)  suf="linux-amd64" ;;
+        *) { rm -rf "$FST"; fail "$SBX build: unknown target $1"; } ;;
+    esac
+    [ -s "$FST/tests/ir/$(basename "$SBX_FIX" .rho).$suf" ] \
         || { rm -rf "$FST"; fail "$SBX artifact missing: $1"; }
 }
 
@@ -339,7 +346,7 @@ leg_1() {
     # between-families by construction)
     ./tools/ships_sweep.sh -q
     # THE HUNG-LEFTOVER WATCH (session 198's two finds: seven
-    # wasmtime children hung 13-14 days, then two native42.mac-arm64
+    # wasmtime children hung 13-14 days, then two native42.darwin-arm64
     # artifacts SPINNING ~2 cores for 12 days in a dead smoke's tmp —
     # both invisible until someone read ps, the second poisoning the
     # wall baselines). Report only, never kill: the operator decides,
@@ -526,7 +533,7 @@ leg_2r() {
 # lane pins the law at the very seat it changed.
 leg_2i() {
     sandbox_init farseat tests/ir/native96.rho
-    for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
         sandbox_build "$tgt"
     done
     sandbox_build_wasm
@@ -542,7 +549,7 @@ leg_2i() {
     # class mark (the arc's own exec flight measured 3310)
     python3 -c "
 import struct
-d = open('$FST/tests/ir/native96.mac-arm64', 'rb').read()
+d = open('$FST/tests/ir/native96.darwin-arm64', 'rb').read()
 n = d.count(struct.pack('<I', 0x8b3c63fc))
 assert n > 100, 'far seat missing: %d' % n
 print('  far-seat adds in the mac artifact:', n)
@@ -561,7 +568,7 @@ print('  far-seat adds in the mac artifact:', n)
 # a wrong far read lands wrong args and the oracle line drifts
 leg_2j() {
     sandbox_init landseat tests/ir/native97.rho
-    for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
         sandbox_build "$tgt"
     done
     sandbox_build_wasm
@@ -573,7 +580,7 @@ leg_2j() {
     # side at minimum)
     python3 -c "
 import struct
-d = open('$FST/tests/ir/native97.mac-arm64', 'rb').read()
+d = open('$FST/tests/ir/native97.darwin-arm64', 'rb').read()
 n = d.count(struct.pack('<I', 0xF87C6BEB))
 assert n >= 18, 'far seats missing: %d' % n
 print('  landing far-seat reads in the mac artifact:', n)
@@ -584,8 +591,8 @@ print('  landing far-seat reads in the mac artifact:', n)
         oracle=$( cd "$FST" && cap 60 wasmtime run tests/ir/native97.wasm 2>/dev/null )
         [ "$oracle" = "landing r=1270799" ] \
             || { rm -rf "$FST"; fail "landseat oracle drift: '$oracle'"; }
-        chmod +x "$FST/tests/ir/native97.mac-arm64"
-        got=$( cap 30 "$FST/tests/ir/native97.mac-arm64" 2>/dev/null )
+        chmod +x "$FST/tests/ir/native97.darwin-arm64"
+        got=$( cap 30 "$FST/tests/ir/native97.darwin-arm64" 2>/dev/null )
         [ "$got" = "$oracle" ] \
             || { rm -rf "$FST"; fail "landseat exec drift: '$got' != '$oracle'"; }
     else
@@ -603,7 +610,7 @@ print('  landing far-seat reads in the mac artifact:', n)
 # shim: 'args 0 environ 0' (tier 1)
 leg_2k() {
     sandbox_init envshim tests/ir/native105.rho
-    for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
         sandbox_build "$tgt"
     done
     if tier_ge 1; then
@@ -613,8 +620,8 @@ leg_2k() {
         # law's own half) while argv keeps the platform convention
         # WHOLE (WASI's own shape, the wasm road's probe): argv[0]
         # is the program's path, so 'args 1 environ 0'
-        chmod +x "$FST/tests/ir/native105.mac-arm64"
-        got=$( cap 30 env -i "$FST/tests/ir/native105.mac-arm64" 2>/dev/null )
+        chmod +x "$FST/tests/ir/native105.darwin-arm64"
+        got=$( cap 30 env -i "$FST/tests/ir/native105.darwin-arm64" 2>/dev/null )
         [ "$got" = "args 1 environ 0" ] \
             || { rm -rf "$FST"; fail "envshim exec drift: '$got'"; }
     else
@@ -632,13 +639,13 @@ leg_2k() {
 # registered divergence), only the branch shape is pinned
 leg_2l() {
     sandbox_init readdir tests/ir/native106.rho
-    for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
         sandbox_build "$tgt"
     done
     want=$( printf 'n=16 io=1 fs=1 proc=1\nneg1=e\nneg2=e' )
     if tier_ge 1; then
-        chmod +x "$FST/tests/ir/native106.mac-arm64"
-        got=$( cd "$FST" && cap 30 ./tests/ir/native106.mac-arm64 2>/dev/null )
+        chmod +x "$FST/tests/ir/native106.darwin-arm64"
+        got=$( cd "$FST" && cap 30 ./tests/ir/native106.darwin-arm64 2>/dev/null )
         [ "$got" = "$want" ] \
             || { rm -rf "$FST"; fail "readdir exec drift: '$got'"; }
     else
@@ -650,7 +657,7 @@ leg_2l() {
     # (getdents64 itself reports ENOTDIR, so the error surface is
     # unchanged on real linux)
     if tier_ge 2 && docker_ready; then
-        chmod +x "$FST/tests/ir/native106.arm64" "$FST/tests/ir/native106.amd64"
+        chmod +x "$FST/tests/ir/native106.linux-arm64" "$FST/tests/ir/native106.linux-amd64"
         for pair in linux/arm64:arm64 linux/amd64:amd64; do
             plat=${pair%%:*}
             isa=${pair##*:}
@@ -677,12 +684,12 @@ leg_2l() {
 # in battery_native_v4)
 leg_2m() {
     sandbox_init argwin tests/ir/native108.rho
-    for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
         sandbox_build "$tgt"
     done
     if tier_ge 1; then
-        chmod +x "$FST/tests/ir/native108.mac-arm64"
-        got=$( cap 30 "$FST/tests/ir/native108.mac-arm64" 2>/dev/null )
+        chmod +x "$FST/tests/ir/native108.darwin-arm64"
+        got=$( cap 30 "$FST/tests/ir/native108.darwin-arm64" 2>/dev/null )
         [ "$got" = "125" ] \
             || { rm -rf "$FST"; fail "argwin exec drift: '$got'"; }
     else
@@ -698,12 +705,12 @@ leg_2m() {
 # artifact EXECS the wasm oracle line: 'eq:1 ne:1' (tier 1)
 leg_2n() {
     sandbox_init fuseadj tests/ir/native111.rho
-    for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
         sandbox_build "$tgt"
     done
     if tier_ge 1; then
-        chmod +x "$FST/tests/ir/native111.mac-arm64"
-        got=$( cap 30 "$FST/tests/ir/native111.mac-arm64" 2>/dev/null )
+        chmod +x "$FST/tests/ir/native111.darwin-arm64"
+        got=$( cap 30 "$FST/tests/ir/native111.darwin-arm64" 2>/dev/null )
         [ "$got" = "eq:1 ne:1" ] \
             || { rm -rf "$FST"; fail "fuseadj exec drift: '$got'"; }
     else
@@ -720,7 +727,7 @@ leg_2n() {
 # oracle)
 leg_2o() {
     sandbox_init aclass tests/ir/native112.rho
-    for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
         sandbox_build "$tgt"
     done
     sandbox_build_wasm
@@ -728,8 +735,8 @@ leg_2o() {
         || { rm -rf "$FST"; fail "aclass wasm artifact missing"; }
     if tier_ge 1; then
         ( cd "$FST" && cap 30 wasmtime run tests/ir/native112.wasm > oracle.txt 2>/dev/null )
-        chmod +x "$FST/tests/ir/native112.mac-arm64"
-        cap 30 "$FST/tests/ir/native112.mac-arm64" > "$FST/got.txt" 2>/dev/null
+        chmod +x "$FST/tests/ir/native112.darwin-arm64"
+        cap 30 "$FST/tests/ir/native112.darwin-arm64" > "$FST/got.txt" 2>/dev/null
         cmp -s "$FST/oracle.txt" "$FST/got.txt" \
             || { rm -rf "$FST"; fail "aclass exec drift (mac vs wasm oracle)"; }
     else
@@ -748,22 +755,22 @@ leg_2o() {
 # roads' docker twins ride tier 2
 leg_2p() {
     sandbox_init envseat tests/ir/native113.rho
-    for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
         sandbox_build "$tgt"
     done
     if tier_ge 1; then
-        chmod +x "$FST/tests/ir/native113.mac-arm64"
-        got=$( cap 30 env -i "$FST/tests/ir/native113.mac-arm64" 2>/dev/null )
+        chmod +x "$FST/tests/ir/native113.darwin-arm64"
+        got=$( cap 30 env -i "$FST/tests/ir/native113.darwin-arm64" 2>/dev/null )
         [ "$got" = "n=0 fuel=none" ] \
             || { rm -rf "$FST"; fail "envseat empty-env drift: '$got'"; }
-        got2=$( cap 30 env -i RHO_FUEL=68719476736 "$FST/tests/ir/native113.mac-arm64" 2>/dev/null )
+        got2=$( cap 30 env -i RHO_FUEL=68719476736 "$FST/tests/ir/native113.darwin-arm64" 2>/dev/null )
         [ "$got2" = "n=1 fuel=68719476736" ] \
             || { rm -rf "$FST"; fail "envseat fuel drift: '$got2'"; }
         # the edge probe: a 4KiB value beside an empty one — the
         # sizes' byte sum and the get loop's copy cross page-shaped
         # buffers
         LV=$( printf 'x%.0s' $(seq 1 4096) )
-        got3=$( cap 30 env -i "LONG=$LV" "EMPTY=" RHO_FUEL=7 "$FST/tests/ir/native113.mac-arm64" 2>/dev/null )
+        got3=$( cap 30 env -i "LONG=$LV" "EMPTY=" RHO_FUEL=7 "$FST/tests/ir/native113.darwin-arm64" 2>/dev/null )
         [ "$got3" = "n=3 fuel=7" ] \
             || { rm -rf "$FST"; fail "envseat edge drift: '$got3'"; }
     else
@@ -773,7 +780,7 @@ leg_2p() {
     # stack block walked into the bss cells): the same env -i pair
     # under docker (tier 2)
     if tier_ge 2 && docker_ready; then
-        chmod +x "$FST/tests/ir/native113.arm64" "$FST/tests/ir/native113.amd64"
+        chmod +x "$FST/tests/ir/native113.linux-arm64" "$FST/tests/ir/native113.linux-amd64"
         for pair in linux/arm64:arm64 linux/amd64:amd64; do
             plat=${pair%%:*}
             isa=${pair##*:}
@@ -806,15 +813,15 @@ leg_2p() {
 # road's RUN is host-dependent and pinned nowhere
 leg_2q() {
     sandbox_init argsseat tests/ir/native114.rho
-    for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
         sandbox_build "$tgt"
     done
     if tier_ge 1; then
-        chmod +x "$FST/tests/ir/native114.mac-arm64"
-        got=$( cap 30 "$FST/tests/ir/native114.mac-arm64" a b c 2>/dev/null )
+        chmod +x "$FST/tests/ir/native114.darwin-arm64"
+        got=$( cap 30 "$FST/tests/ir/native114.darwin-arm64" a b c 2>/dev/null )
         [ "$got" = "n=4 last=c" ] \
             || { rm -rf "$FST"; fail "argsseat argv drift: '$got'"; }
-        got2=$( cap 30 "$FST/tests/ir/native114.mac-arm64" 2>/dev/null )
+        got2=$( cap 30 "$FST/tests/ir/native114.darwin-arm64" 2>/dev/null )
         case "$got2" in
             n=1\ last=*mac-arm64) ;;
             *) { rm -rf "$FST"; fail "argsseat argv0 drift: '$got2'"; } ;;
@@ -825,7 +832,7 @@ leg_2q() {
     # THE ELF TWINS' LIVE SEAT: './prog a b c' answers the same
     # 'n=4 last=c' under docker (the head's stack-block capture)
     if tier_ge 2 && docker_ready; then
-        chmod +x "$FST/tests/ir/native114.arm64" "$FST/tests/ir/native114.amd64"
+        chmod +x "$FST/tests/ir/native114.linux-arm64" "$FST/tests/ir/native114.linux-amd64"
         for pair in linux/arm64:arm64 linux/amd64:amd64; do
             plat=${pair%%:*}
             isa=${pair##*:}
@@ -857,10 +864,10 @@ leg_2q() {
 # of the bound re-pins the word consciously, like every byte pin.
 leg_2s() {
     sandbox_init dropseat tests/ir/native74.rho
-    sandbox_build native-mac-arm64
+    sandbox_build darwin/arm64
     python3 -c "
 import struct
-d = open('$FST/tests/ir/native74.mac-arm64', 'rb').read()
+d = open('$FST/tests/ir/native74.darwin-arm64', 'rb').read()
 fixed = d.count(struct.pack('<I', 0xF140055F))
 dead = d.count(struct.pack('<I', 0xF140015F))
 assert fixed >= 1, 'healed dispatch bound missing: %d' % fixed
@@ -870,8 +877,8 @@ print('  dispatch bound words: healed %d, dead 0' % fixed)
     if tier_ge 1; then
         # the walker oracle: the drops in the wasm lane's own order
         # (the smoke's leg-4 pins, exec'd here on the host)
-        chmod +x "$FST/tests/ir/native74.mac-arm64"
-        got=$( cap 30 "$FST/tests/ir/native74.mac-arm64" 2>/dev/null )
+        chmod +x "$FST/tests/ir/native74.darwin-arm64"
+        got=$( cap 30 "$FST/tests/ir/native74.darwin-arm64" 2>/dev/null )
         [ "$got" = "d3
 d2
 d1
@@ -1334,7 +1341,7 @@ leg_5() {
             # build's named refusal)
             if grep -q "^// concurrent: true" "$f" 2>/dev/null; then
                 cap 60 ./build/rho build "$f" \
-                    --target=wasm32-wasi-threads -o "$b" >/dev/null 2>&1 \
+                    --target=wasm32/wasi-threads -o "$b" >/dev/null 2>&1 \
                     || fail "build $f"
                 count=$((count + 1))
                 cap 60 wasm-validate --enable-threads "$b" 2>/dev/null \
@@ -1563,7 +1570,7 @@ leg_tb() {
 leg_15() {
     if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] \
         && command -v wasmtime >/dev/null 2>&1 && [ -x ./build/rho-self ]; then
-        if [ -s build/ring/zz_selfcli.mac-arm64 ]; then
+        if [ -s build/ring/zz_selfcli.darwin-arm64 ]; then
             cap 1200 ./tools/native_ring.sh --skip-child \
                 || fail "native ring --skip-child (the parked child diverged from this tree? re-park it)"
         else
@@ -1575,7 +1582,7 @@ leg_15() {
 # ---- 15b: the child canary (N1.isl-lane's instrument, green since CUT 2) -------------
 leg_15b() {
     if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] ; then
-        if [ -s build/ring/zz_selfcli.mac-arm64 ]; then
+        if [ -s build/ring/zz_selfcli.darwin-arm64 ]; then
             cap 1200 ./tools/childcanary.sh \
                 || fail "child canary (the child miscompiles what the interpreter gets right — N1.isl-lane regressed)"
         else
@@ -1602,7 +1609,7 @@ leg_17() {
 # alone; a fresh checkout skips loudly).
 leg_16() {
     if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] ; then
-        if [ -s build/ring/zz_selfcli.mac-arm64 ]; then
+        if [ -s build/ring/zz_selfcli.darwin-arm64 ]; then
             cap 1200 ./tools/inc-pair.sh \
                 || fail "inc-pair (the store served a wrong byte or lost its hits — see the column above)"
         else

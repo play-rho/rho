@@ -38,7 +38,8 @@ row ./build/rho fmt -w /tmp/cli-fmt-bad.rho
 row ./build/rho fmt --check /tmp/cli-fmt-bad.rho
 # run's pinned argv (native114's own shape: n= last=)
 row ./build/rho run tests/ir/native114.rho -- alpha beta
-# the refusals: unknown target, -O off the build verb, -- off run
+# the refusals: unknown target (a retired spelling probes the
+# closed table's refusal), -O off the build verb, -- off run
 row ./build/rho build tests/canary/seed.rho --target=native-riscv
 row ./build/rho run tests/canary/seed.rho -O
 row ./build/rho check tests/canary/seed.rho -- x

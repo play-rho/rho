@@ -21,13 +21,13 @@ TMP=$1
     # image stays ad-hoc signed (an unsigned or mis-bound image
     # dies SIGKILL/SIGTRAP — the exit + stdout pair is the proof)
     cp tests/ir/native115.rho "$TMP/mac115.rho"
-    cap 120 ./build/rho-self build "$TMP/mac115.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac115.rho" --target=darwin/arm64 \
         >"$TMP/mac115.log" 2>&1 \
         || fail "rho-self native-mac C-lane build: $(tail -1 "$TMP/mac115.log")"
-    [ -s "$TMP/mac115.mac-arm64" ] || fail "no C-lane artifact"
-    chmod +x "$TMP/mac115.mac-arm64"
-    cout=$(cap 20 "$TMP/mac115.mac-arm64" 2>/dev/null)
-    crc=$(cap 20 "$TMP/mac115.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ -s "$TMP/mac115.darwin-arm64" ] || fail "no C-lane artifact"
+    chmod +x "$TMP/mac115.darwin-arm64"
+    cout=$(cap 20 "$TMP/mac115.darwin-arm64" 2>/dev/null)
+    crc=$(cap 20 "$TMP/mac115.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$crc" = 0 ] || fail "mac115 exec: expected rc=0, got '$crc'"
     printf '%s\n' "$cout" | grep -q '^pid ok$' \
         || fail "mac115 stdout: ($cout)"
@@ -40,13 +40,13 @@ TMP=$1
         tests/ir/native116_helper.c \
         || fail "the helper dylib compile"
     cp tests/ir/native116.rho "$TMP/mac116.rho"
-    cap 120 ./build/rho-self build "$TMP/mac116.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac116.rho" --target=darwin/arm64 \
         --dylib="$TMP/librho_helper.dylib" >"$TMP/mac116.log" 2>&1 \
         || fail "rho-self native-mac C-helper build: $(tail -1 "$TMP/mac116.log")"
-    [ -s "$TMP/mac116.mac-arm64" ] || fail "no C-helper artifact"
-    chmod +x "$TMP/mac116.mac-arm64"
-    hout=$(cap 20 "$TMP/mac116.mac-arm64" 2>/dev/null)
-    hrc=$(cap 20 "$TMP/mac116.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ -s "$TMP/mac116.darwin-arm64" ] || fail "no C-helper artifact"
+    chmod +x "$TMP/mac116.darwin-arm64"
+    hout=$(cap 20 "$TMP/mac116.darwin-arm64" 2>/dev/null)
+    hrc=$(cap 20 "$TMP/mac116.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$hrc" = 0 ] || fail "mac116 exec: expected rc=0, got '$hrc'"
     printf '%s\n' "$hout" | grep -q '^helper ok$' \
         || fail "mac116 stdout: ($hout)"
@@ -56,9 +56,9 @@ TMP=$1
     # partitioned table); a clang-compiled consumer dlopens the
     # artifact and calls both exports across the C ABI
     cp tests/ir/native117.rho "$TMP/mac117.rho"
-    cap 120 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib \
+    cap 120 ./build/rho-self build "$TMP/mac117.rho" --target=darwin/arm64-dylib \
         --export=rho_add --export=rho_scale >"$TMP/mac117.log" 2>&1 \
-        || fail "rho-self native-mac-dylib build: $(tail -1 "$TMP/mac117.log")"
+        || fail "rho-self darwin/arm64-dylib build: $(tail -1 "$TMP/mac117.log")"
     [ -s "$TMP/mac117.dylib" ] || fail "no dylib artifact"
     clang -arch arm64 -o "$TMP/mac117_consumer" tests/ir/native117_consumer.c \
         || fail "the dylib consumer compile"
@@ -106,14 +106,14 @@ TMP=$1
     # boundary (the extern-carrying module): imports ride beside
     # the exports now — the mac119 leg below is that row's
     # positive witness
-    drc=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib >/dev/null 2>&1; echo $?)
+    drc=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=darwin/arm64-dylib >/dev/null 2>&1; echo $?)
     [ "$drc" = 2 ] || fail "mac117 no-export: expected rc=2, got '$drc'"
-    dmsg=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib 2>&1)
+    dmsg=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=darwin/arm64-dylib 2>&1)
     printf '%s\n' "$dmsg" | grep -q "needs --export" \
         || fail "mac117 no-export refusal name: ($dmsg)"
-    erc=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib --export=missing >/dev/null 2>&1; echo $?)
+    erc=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=darwin/arm64-dylib --export=missing >/dev/null 2>&1; echo $?)
     [ "$erc" = 1 ] || fail "mac117 unknown export: expected rc=1, got '$erc'"
-    emsg=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=native-mac-dylib --export=missing 2>&1)
+    emsg=$(cap 60 ./build/rho-self build "$TMP/mac117.rho" --target=darwin/arm64-dylib --export=missing 2>&1)
     printf '%s\n' "$emsg" | grep -q "names no module fn" \
         || fail "mac117 unknown-export refusal name: ($emsg)"
     say "leg 4 ok: the dylib artifact refuses by name (no rows, unknown export)"
@@ -126,10 +126,10 @@ TMP=$1
     # the exact values (the Vec sum 10000, the fmt row 8, the
     # literal row 12)
     cp tests/ir/native118.rho "$TMP/mac118.rho"
-    cap 120 ./build/rho-self build "$TMP/mac118.rho" --target=native-mac-dylib \
+    cap 120 ./build/rho-self build "$TMP/mac118.rho" --target=darwin/arm64-dylib \
         --export=rho_heap_sum --export=rho_fmt_len --export=rho_lit_len \
         >"$TMP/mac118.log" 2>&1 \
-        || fail "rho-self native-mac-dylib runtime build: $(tail -1 "$TMP/mac118.log")"
+        || fail "rho-self darwin/arm64-dylib runtime build: $(tail -1 "$TMP/mac118.log")"
     [ -s "$TMP/mac118.dylib" ] || fail "no runtime dylib artifact"
     # D2c cut 3: the GENERATED HEADER rides beside the artifact —
     # the consumer compiles against it (-include), the compiler
@@ -152,18 +152,18 @@ TMP=$1
     # leaves the scalar C seat (a managed handle) refuses whole —
     # no artifact, no orphan header
     printf 'pub fn rho_bad(s: string) -> i64 {\n  return len(s) as i64;\n}\nfn main() -> i32 { return 0; }\n' > "$TMP/mac118bad.rho"
-    brc=$(cap 60 ./build/rho-self build "$TMP/mac118bad.rho" --target=native-mac-dylib --export=rho_bad >/dev/null 2>&1; echo $?)
+    brc=$(cap 60 ./build/rho-self build "$TMP/mac118bad.rho" --target=darwin/arm64-dylib --export=rho_bad >/dev/null 2>&1; echo $?)
     [ "$brc" = 1 ] || fail "mac118 non-scalar export: expected rc=1, got '$brc'"
-    bmsg=$(cap 60 ./build/rho-self build "$TMP/mac118bad.rho" --target=native-mac-dylib --export=rho_bad 2>&1)
+    bmsg=$(cap 60 ./build/rho-self build "$TMP/mac118bad.rho" --target=darwin/arm64-dylib --export=rho_bad 2>&1)
     printf '%s\n' "$bmsg" | grep -q "leaves the scalar C seat" \
         || fail "mac118 non-scalar refusal name: ($bmsg)"
     [ -e "$TMP/mac118bad.h" ] && fail "mac118 non-scalar left an orphan header"
     # the return side of the same family (the managed-return
     # export refuses by name too — both c_ty arms pinned)
     printf 'pub fn rho_badret(x: i64) -> string {\n  return "ok";\n}\nfn main() -> i32 { return 0; }\n' > "$TMP/mac118bad2.rho"
-    r2rc=$(cap 60 ./build/rho-self build "$TMP/mac118bad2.rho" --target=native-mac-dylib --export=rho_badret >/dev/null 2>&1; echo $?)
+    r2rc=$(cap 60 ./build/rho-self build "$TMP/mac118bad2.rho" --target=darwin/arm64-dylib --export=rho_badret >/dev/null 2>&1; echo $?)
     [ "$r2rc" = 1 ] || fail "mac118 managed-return export: expected rc=1, got '$r2rc'"
-    r2msg=$(cap 60 ./build/rho-self build "$TMP/mac118bad2.rho" --target=native-mac-dylib --export=rho_badret 2>&1)
+    r2msg=$(cap 60 ./build/rho-self build "$TMP/mac118bad2.rho" --target=darwin/arm64-dylib --export=rho_badret 2>&1)
     printf '%s\n' "$r2msg" | grep -q "managed or row return" \
         || fail "mac118 managed-return refusal name: ($r2msg)"
     say "leg 4 ok: the dylib's generated header seats (the consumer compiles against it; the non-scalar export refuses whole)"
@@ -184,7 +184,7 @@ TMP=$1
         tests/ir/native116_helper.c \
         || fail "the cut-4 helper dylib compile"
     cp tests/ir/native119.rho "$TMP/mac119.rho"
-    cap 120 ./build/rho-self build "$TMP/mac119.rho" --target=native-mac-dylib \
+    cap 120 ./build/rho-self build "$TMP/mac119.rho" --target=darwin/arm64-dylib \
         --dylib="$TMP/librho_helper119.dylib" --export=rho_sum_via \
         >"$TMP/mac119.log" 2>&1 \
         || fail "rho-self cut-4 dylib build: $(tail -1 "$TMP/mac119.log")"
@@ -209,7 +209,7 @@ TMP=$1
     # (mod 4) and the band guard PADS. Byte-inspected here + the
     # consumer proves the export answers across the pad
     cp tests/ir/native120.rho "$TMP/mac120.rho"
-    cap 120 ./build/rho-self build "$TMP/mac120.rho" --target=native-mac-dylib \
+    cap 120 ./build/rho-self build "$TMP/mac120.rho" --target=darwin/arm64-dylib \
         --export=rho_len5 >"$TMP/mac120.log" 2>&1 \
         || fail "rho-self pool-tail dylib build: $(tail -1 "$TMP/mac120.log")"
     [ -s "$TMP/mac120.dylib" ] || fail "no pool-tail dylib artifact"
@@ -286,13 +286,13 @@ PYEOF
     cap 30 ar rcs "$TMP/libptr130.a" "$TMP/ptr130.o" \
         || fail "the pointer-container witness archive"
     cp tests/ir/native130.rho "$TMP/n130.rho"
-    cap 120 ./build/rho-self build "$TMP/n130.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/n130.rho" --target=darwin/arm64 \
         --static="$TMP/libstat130.a" --static="$TMP/libptr130.a" >"$TMP/n130.log" 2>&1 \
         || fail "the static-link build: $(tail -1 "$TMP/n130.log")"
-    [ -s "$TMP/n130.mac-arm64" ] || fail "no static-link artifact"
-    chmod +x "$TMP/n130.mac-arm64"
-    nout=$(cap 20 "$TMP/n130.mac-arm64" 2>/dev/null)
-    nrc=$(cap 20 "$TMP/n130.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ -s "$TMP/n130.darwin-arm64" ] || fail "no static-link artifact"
+    chmod +x "$TMP/n130.darwin-arm64"
+    nout=$(cap 20 "$TMP/n130.darwin-arm64" 2>/dev/null)
+    nrc=$(cap 20 "$TMP/n130.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$nrc" = 0 ] || fail "the static-link exec: expected rc=0, got '$nrc'"
     printf '%s\n' "$nout" | grep -q '^static ok$' \
         || fail "the static-link stdout: ($nout)"
@@ -301,7 +301,7 @@ PYEOF
     # refuses whole, and a --static build without extern "C"
     # rows refuses whole
     printf 'not an archive\n' > "$TMP/notar.a"
-    cap 120 ./build/rho-self build "$TMP/n130.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/n130.rho" --target=darwin/arm64 \
         --static="$TMP/libstat130.a" --static="$TMP/notar.a" \
         >"$TMP/n130b.log" 2>&1 \
         && fail "a non-archive --static row should refuse"
@@ -309,7 +309,7 @@ PYEOF
         || fail "the non-archive refusal: $(tail -1 "$TMP/n130b.log")"
     cp tests/ir/native115.rho "$TMP/n115s.rho" 2>/dev/null || true
     printf 'fn main() -> i32 { return 0; }\n' > "$TMP/plain.rho"
-    cap 120 ./build/rho-self build "$TMP/plain.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/plain.rho" --target=darwin/arm64 \
         --static="$TMP/libstat130.a" >"$TMP/plain.log" 2>&1 \
         && fail "an extern-free --static build should refuse"
     grep -q 'a --static build needs extern' "$TMP/plain.log" \
@@ -323,7 +323,7 @@ PYEOF
     # rows before the panic answered, and nothing crosses the
     # boundary back (the consumer's UNREACHABLE row never runs)
     cp tests/ir/native131.rho "$TMP/mac131.rho"
-    cap 120 ./build/rho-self build "$TMP/mac131.rho" --target=native-mac-dylib \
+    cap 120 ./build/rho-self build "$TMP/mac131.rho" --target=darwin/arm64-dylib \
         --export=rho_ok --export=rho_boom >"$TMP/mac131.log" 2>&1 \
         || fail "rho-self panic-boundary dylib build: $(tail -1 "$TMP/mac131.log")"
     [ -s "$TMP/mac131.dylib" ] || fail "no panic-boundary dylib artifact"
@@ -405,7 +405,7 @@ EOF
         || fail "the locked digest"
     # the build: the manifest row derives the --dylib, boot delegates,
     # the exec links the artifact and answers
-    cap 120 sh -c "cd '$TMP/pkgapp' && RHO_ROOT='$REPO' '$REPO/build/rho' pkg build '$TMP/pkgapp/main.rho' --target=native-mac-arm64 -o app" \
+    cap 120 sh -c "cd '$TMP/pkgapp' && RHO_ROOT='$REPO' '$REPO/build/rho' pkg build '$TMP/pkgapp/main.rho' --target=darwin/arm64 -o app" \
         >"$TMP/pkgapp/pb.log" 2>&1 \
         || fail "pkg build through the delegation: $(tail -2 "$TMP/pkgapp/pb.log")"
     [ -s "$TMP/pkgapp/app" ] || fail "no pkg build artifact"
@@ -419,7 +419,7 @@ EOF
     # the next build refuses by name (no rebuild, exit 2)
     cp "$TMP/mac117.dylib" "$TMP/mac117.dylib.save"
     printf 'X' >> "$TMP/mac117.dylib"
-    hrc=$(cap 60 sh -c "cd '$TMP/pkgapp' && RHO_ROOT='$REPO' '$REPO/build/rho' pkg build '$TMP/pkgapp/main.rho' --target=native-mac-arm64 -o app2" >"$TMP/pkgapp/ph.log" 2>&1; echo $?)
+    hrc=$(cap 60 sh -c "cd '$TMP/pkgapp' && RHO_ROOT='$REPO' '$REPO/build/rho' pkg build '$TMP/pkgapp/main.rho' --target=darwin/arm64 -o app2" >"$TMP/pkgapp/ph.log" 2>&1; echo $?)
     [ "$hrc" = 2 ] || fail "the hermetic refusal: expected rc=2, got '$hrc'"
     grep -q "digest mismatch" "$TMP/pkgapp/ph.log" \
         || fail "the hermetic refusal name: $(cat "$TMP/pkgapp/ph.log")"
@@ -436,7 +436,7 @@ EOF
     # calls back through the minted address and the C consumer
     # asserts the exact sorted bytes
     cp tests/ir/native152.rho "$TMP/n152.rho"
-    cap 120 ./build/rho-self build "$TMP/n152.rho" --target=native-mac-dylib \
+    cap 120 ./build/rho-self build "$TMP/n152.rho" --target=darwin/arm64-dylib \
         --export=rho_sort >"$TMP/n152.log" 2>&1 \
         || fail "rho-self dylib-callback build: $(tail -1 "$TMP/n152.log")"
     [ -s "$TMP/n152.dylib" ] || fail "no dylib-callback artifact"
@@ -476,16 +476,16 @@ CEOF
     # The vertical proof rides the standing libz fixture: the
     # 300-byte pattern compressed and decompressed back, rc=0
     cp tests/ir/native150.rho "$TMP/n150m.rho"
-    cap 120 ./build/rho-self build "$TMP/n150m.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/n150m.rho" --target=darwin/arm64 \
         --system-dylib=/usr/lib/libz.1.dylib >"$TMP/n150m.log" 2>&1 \
         || fail "rho-self system-dylib build: $(tail -1 "$TMP/n150m.log")"
-    [ -s "$TMP/n150m.mac-arm64" ] || fail "no system-dylib artifact"
-    chmod +x "$TMP/n150m.mac-arm64"
-    zrc=$(cap 30 "$TMP/n150m.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ -s "$TMP/n150m.darwin-arm64" ] || fail "no system-dylib artifact"
+    chmod +x "$TMP/n150m.darwin-arm64"
+    zrc=$(cap 30 "$TMP/n150m.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$zrc" = 0 ] || fail "the system-libz roundtrip: expected rc=0, got '$zrc'"
     # the row refuses the non-mac lanes by name (the ELF roads
     # bind against export tables — the boot CLI's own law)
-    xrc=$(cap 30 sh -c "./build/rho build $TMP/n150m.rho --target=native-amd64 --system-dylib=/usr/lib/libz.1.dylib" 2>&1)
+    xrc=$(cap 30 sh -c "./build/rho build $TMP/n150m.rho --target=linux/amd64 --system-dylib=/usr/lib/libz.1.dylib" 2>&1)
     printf '%s\n' "$xrc" | grep -q "rides the mac native lane" \
         || fail "the amd64 refusal: ($xrc)"
     say "leg 8 ok: the mac system-dylib row (libz from the shared cache through the by-name fallback — compress2/uncompress roundtrip rc=0; the non-mac lanes refuse by name)"

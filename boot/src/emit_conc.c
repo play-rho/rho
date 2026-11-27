@@ -399,7 +399,7 @@ void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
     if (!g_emit_threads) {
         diag_err(n->span,
                  "atomics ride the threads target (--target="
-                 "wasm32-wasi-threads; test files mark "
+                 "wasm32/wasi-threads; test files mark "
                  "`// concurrent: true`)");
         em->bad = true;
         return;
@@ -560,7 +560,7 @@ void emit_shared(Em *em, Node *n, Sem *s, Ty *t) {
     if (!g_emit_threads) {
         diag_err(n->span,
                  "the Shared wrapper rides the threads target "
-                 "(--target=wasm32-wasi-threads; test files mark "
+                 "(--target=wasm32/wasi-threads; test files mark "
                  "`// concurrent: true`)");
         em->bad = true;
         return;

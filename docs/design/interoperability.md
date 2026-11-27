@@ -172,7 +172,7 @@ language parity and the native targets named by its acceptance:
   the static merge E2E under docker arm64;
 - **D2c** — rho exports, runtime initialization, generated headers, and a
   C consumer. CUT 1 LANDED (2026-11-14): the dylib artifact —
-  `--target=native-mac-dylib` over `--export` rows (the export trie written
+  `--target=darwin/arm64-dylib` over `--export` rows (the export trie written
   round-trip against the D2b reader, the partitioned symbol table,
   LC_ID_DYLIB; a C consumer's dlopen E2E — tests/ir/native117.rho). CUT 2
   LANDED (2026-11-15): THE RUNTIME INITIALIZATION SEAT — the module head IS

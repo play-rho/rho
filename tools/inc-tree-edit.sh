@@ -18,13 +18,13 @@
 #           (the byte law over the edit itself).
 # Wall seconds print as THE EDIT-CYCLE TIMING ROW (the ledger
 # check-cache.md §4 carries; the acceptance bar is the dev seat's).
-# Usage: tools/inc-tree-edit.sh [child]  (default: build/ring/zz_selfcli.mac-arm64)
+# Usage: tools/inc-tree-edit.sh [child]  (default: build/ring/zz_selfcli.darwin-arm64)
 set -e
 cd "$(dirname "$0")/.."
 # the dead ship files ride home before this family owns the
 # tree (ships_sweep.sh's law: between families, never mid-flight)
 ./tools/ships_sweep.sh -q
-CHILD="${1:-build/ring/zz_selfcli.mac-arm64}"
+CHILD="${1:-build/ring/zz_selfcli.darwin-arm64}"
 if [ ! -x "$CHILD" ]; then
   echo "inc-tree-edit: no native child at $CHILD (mint one: tools/bootstrap.sh)" >&2
   exit 1
@@ -50,7 +50,7 @@ with_cap() {
 col() { # NAME — T0 must already hold the column's start
   NAME="$1"
   T1=$(date +%s)
-  cp libs/compiler/zz_selfcli.mac-arm64 "$TMP/$NAME.bin" 2>/dev/null || true
+  cp libs/compiler/zz_selfcli.darwin-arm64 "$TMP/$NAME.bin" 2>/dev/null || true
   cp "$TMP/err" "$TMP/$NAME.err"
   echo "   $NAME: $((T1 - T0))s"
 }
@@ -62,7 +62,7 @@ trap restore EXIT INT TERM
 mkdir -p build/inc build/ck
 
 echo "== warm (the standing store, full hit or self-healed)"
-req build "$SRC" TARGET:native-mac-arm64 PARK:4
+req build "$SRC" TARGET:darwin/arm64 PARK:4
 T0=$(date +%s)
 with_cap "$CAP" "$CHILD" || fail "the warm column build"
 col warm
@@ -91,7 +91,7 @@ CKHIT=$(sed -n 's/.*ck-from-cache (\([0-9]*\) of \([0-9]*\) modules).*/\1\/\2/p'
 
 echo "== cold (INC:0, both stores wiped, over the EDITED tree)"
 rm -rf build/inc build/ck && mkdir -p build/inc build/ck
-req build "$SRC" TARGET:native-mac-arm64 PARK:4 INC:0
+req build "$SRC" TARGET:darwin/arm64 PARK:4 INC:0
 T0=$(date +%s)
 with_cap "$CAP" "$CHILD" || fail "the cold column build"
 col cold

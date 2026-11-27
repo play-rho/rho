@@ -189,7 +189,7 @@ for probe in native45 native46 native47; do
     failn=$((failn + 1))
   fi
   cp tests/ir/$probe.rho "$TMP/$probe.g.rho"
-  if cap 120 ./build/rho-self build "$TMP/$probe.g.rho" --target=native-amd64 \
+  if cap 120 ./build/rho-self build "$TMP/$probe.g.rho" --target=linux/amd64 \
       >"$TMP/$probe.g.log" 2>&1; then
     echo "FAIL: $probe must refuse on the native side"
     failn=$((failn + 1))

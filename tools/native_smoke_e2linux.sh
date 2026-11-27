@@ -14,17 +14,17 @@
     if command -v docker >/dev/null 2>&1 \
        && docker image inspect docker.m.daocloud.io/library/alpine:3.20 >/dev/null 2>&1; then
         cp tests/ir/native137.rho "$TMP/e2f.rho"
-        cap 120 ./build/rho-self build "$TMP/e2f.rho" --target=native-arm64 \
+        cap 120 ./build/rho-self build "$TMP/e2f.rho" --target=linux/arm64 \
             >"$TMP/e2f.log" 2>&1 \
-            || fail "rho-self native-arm64 e2f build: $(tail -1 "$TMP/e2f.log")"
-        [ -s "$TMP/e2f.arm64" ] || fail "no e2f artifact"
-        chmod +x "$TMP/e2f.arm64"
+            || fail "rho-self linux/arm64 e2f build: $(tail -1 "$TMP/e2f.log")"
+        [ -s "$TMP/e2f.linux-arm64" ] || fail "no e2f artifact"
+        chmod +x "$TMP/e2f.linux-arm64"
         eout=$(cap 55 docker run --rm --platform linux/arm64 \
                -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-               sh -c '/smoke/e2f.arm64 < /dev/null 2>&1'; true)
+               sh -c '/smoke/e2f.linux-arm64 < /dev/null 2>&1'; true)
         erc=$(cap 55 docker run --rm --platform linux/arm64 \
               -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-              sh -c '/smoke/e2f.arm64 </dev/null >/dev/null 2>&1; echo $?')
+              sh -c '/smoke/e2f.linux-arm64 </dev/null >/dev/null 2>&1; echo $?')
         [ "$erc" = 0 ] || fail "e2f exec (arm64): expected rc=0, got '$erc'"
         printf '%s\n' "$eout" | grep -q '^e2 futex linux ok$' \
             || fail "e2f stdout (arm64): ($eout)"
@@ -32,32 +32,32 @@
         # (MOV/XCHG/LOCK XADD/LOCK CMPXCHG), so the futex E2E
         # runs on the amd64 road too, and native121's rmw family
         # (both widths) joins with the lock-form decode
-        cap 120 ./build/rho-self build "$TMP/e2f.rho" --target=native-amd64 \
+        cap 120 ./build/rho-self build "$TMP/e2f.rho" --target=linux/amd64 \
             >"$TMP/e2f-amd64.log" 2>&1 \
-            || fail "rho-self native-amd64 e2f build: $(tail -1 "$TMP/e2f-amd64.log")"
-        [ -s "$TMP/e2f.amd64" ] || fail "no e2f amd64 artifact"
-        chmod +x "$TMP/e2f.amd64"
+            || fail "rho-self linux/amd64 e2f build: $(tail -1 "$TMP/e2f-amd64.log")"
+        [ -s "$TMP/e2f.linux-amd64" ] || fail "no e2f amd64 artifact"
+        chmod +x "$TMP/e2f.linux-amd64"
         eout2=$(cap 55 docker run --rm --platform linux/amd64 \
                 -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                sh -c '/smoke/e2f.amd64 < /dev/null 2>&1'; true)
+                sh -c '/smoke/e2f.linux-amd64 < /dev/null 2>&1'; true)
         erc2=$(cap 55 docker run --rm --platform linux/amd64 \
                -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-               sh -c '/smoke/e2f.amd64 </dev/null >/dev/null 2>&1; echo $?')
+               sh -c '/smoke/e2f.linux-amd64 </dev/null >/dev/null 2>&1; echo $?')
         [ "$erc2" = 0 ] || fail "e2f exec (amd64): expected rc=0, got '$erc2'"
         printf '%s\n' "$eout2" | grep -q '^e2 futex linux ok$' \
             || fail "e2f stdout (amd64): ($eout2)"
         cp tests/ir/native121.rho "$TMP/e2a.rho"
-        cap 120 ./build/rho-self build "$TMP/e2a.rho" --target=native-amd64 \
+        cap 120 ./build/rho-self build "$TMP/e2a.rho" --target=linux/amd64 \
             >"$TMP/e2a-amd64.log" 2>&1 \
-            || fail "rho-self native-amd64 e2a build: $(tail -1 "$TMP/e2a-amd64.log")"
-        [ -s "$TMP/e2a.amd64" ] || fail "no e2a artifact"
-        chmod +x "$TMP/e2a.amd64"
+            || fail "rho-self linux/amd64 e2a build: $(tail -1 "$TMP/e2a-amd64.log")"
+        [ -s "$TMP/e2a.linux-amd64" ] || fail "no e2a artifact"
+        chmod +x "$TMP/e2a.linux-amd64"
         aout2=$(cap 55 docker run --rm --platform linux/amd64 \
                 -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                sh -c '/smoke/e2a.amd64 < /dev/null 2>&1'; true)
+                sh -c '/smoke/e2a.linux-amd64 < /dev/null 2>&1'; true)
         arc2=$(cap 55 docker run --rm --platform linux/amd64 \
                -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-               sh -c '/smoke/e2a.amd64 </dev/null >/dev/null 2>&1; echo $?')
+               sh -c '/smoke/e2a.linux-amd64 </dev/null >/dev/null 2>&1; echo $?')
         [ "$arc2" = 0 ] || fail "e2a exec (amd64): expected rc=0, got '$arc2'"
         for want in "load 7" "add 7 10" "sub 10 0" "store 42" "cas1 1 100" \
                     "cas0 0 100" "wload -5" "wadd -5 0" "wcas 1 9" \
@@ -73,12 +73,12 @@
         # (the host's LLVM 21 form — the session-174 smoke catch:
         # the bytes were green, the layout tripped the one-line
         # grep); both shapes answer here
-        objdump -d "$TMP/e2a.amd64" 2>/dev/null | grep -q "lock.*xadd" \
-            || objdump -d "$TMP/e2a.amd64" 2>/dev/null \
+        objdump -d "$TMP/e2a.linux-amd64" 2>/dev/null | grep -q "lock.*xadd" \
+            || objdump -d "$TMP/e2a.linux-amd64" 2>/dev/null \
                | grep -A1 -E "f0[[:space:]]+lock" | grep -q "xadd" \
             || fail "the lock xadd form missing from the artifact"
-        objdump -d "$TMP/e2a.amd64" 2>/dev/null | grep -q "lock.*cmpxchg" \
-            || objdump -d "$TMP/e2a.amd64" 2>/dev/null \
+        objdump -d "$TMP/e2a.linux-amd64" 2>/dev/null | grep -q "lock.*cmpxchg" \
+            || objdump -d "$TMP/e2a.linux-amd64" 2>/dev/null \
                | grep -A1 -E "f0[[:space:]]+lock" | grep -q "cmpxchg" \
             || fail "the lock cmpxchg form missing from the artifact"
         say "leg 4 ok: E2's linux futex tail answers on BOTH ELF roads (the arm64 + amd64 rows), and the lock-form rmw family execs on amd64 (both widths, the F0 decodes)"

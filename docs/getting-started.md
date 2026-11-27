@@ -79,7 +79,7 @@ heap views. The law itself lives in
 ## 4. Native binaries
 
 ```bash
-./build/rho build hello.rho -o hello --target=native-mac-arm64
+./build/rho build hello.rho -o hello --target=darwin/arm64
 ./hello                   # a static Mach-O (codesign per your host)
 ```
 

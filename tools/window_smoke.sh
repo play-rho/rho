@@ -80,10 +80,10 @@ window_mac_legs() {
     # the day the cap grew; this leg pins the SELF-built road
     # post-park)
     cp tests/ir/native154.rho "$TMP/mac154.rho"
-    cap 120 ./build/rho-self build "$TMP/mac154.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac154.rho" --target=darwin/arm64 \
         > "$TMP/mac154.log" 2>&1 \
         || fail "rho-self native-mac deep-window build: $(tail -1 "$TMP/mac154.log")"
-    cp "$TMP/mac154.mac-arm64" "$TMP/mac154.run"
+    cp "$TMP/mac154.darwin-arm64" "$TMP/mac154.run"
     chmod +x "$TMP/mac154.run"
     o154=$(cap 20 "$TMP/mac154.run" 2>/dev/null)
     o154rc=$(cap 20 "$TMP/mac154.run" >/dev/null 2>&1; echo $?)
@@ -99,10 +99,10 @@ window_mac_legs() {
     # day the fixture landed; this leg pins the rho-self road
     # post-park)
     cp tests/ir/native155.rho "$TMP/mac155.rho"
-    cap 120 ./build/rho-self build "$TMP/mac155.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac155.rho" --target=darwin/arm64 \
         > "$TMP/mac155.log" 2>&1 \
         || fail "rho-self native-mac far-seat build: $(tail -1 "$TMP/mac155.log")"
-    cp "$TMP/mac155.mac-arm64" "$TMP/mac155.run"
+    cp "$TMP/mac155.darwin-arm64" "$TMP/mac155.run"
     chmod +x "$TMP/mac155.run"
     o155=$(cap 20 "$TMP/mac155.run" 2>/dev/null)
     o155rc=$(cap 20 "$TMP/mac155.run" >/dev/null 2>&1; echo $?)
@@ -116,10 +116,10 @@ window_mac_legs() {
     # monster frame — X30 parks past the imm12 reach beside the
     # window reads)
     cp tests/ir/native156.rho "$TMP/mac156.rho"
-    cap 120 ./build/rho-self build "$TMP/mac156.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac156.rho" --target=darwin/arm64 \
         > "$TMP/mac156.log" 2>&1 \
         || fail "rho-self native-mac LR-park build: $(tail -1 "$TMP/mac156.log")"
-    cp "$TMP/mac156.mac-arm64" "$TMP/mac156.run"
+    cp "$TMP/mac156.darwin-arm64" "$TMP/mac156.run"
     chmod +x "$TMP/mac156.run"
     o156=$(cap 20 "$TMP/mac156.run" 2>/dev/null)
     o156rc=$(cap 20 "$TMP/mac156.run" >/dev/null 2>&1; echo $?)

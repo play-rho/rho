@@ -149,17 +149,17 @@ test "ir values render deterministically" {
 }
 test "targets render canonically" {
   let t = backends.wasm32_wasi();
-  assert(backends.render_target(t) == "wasm32-wasi");
+  assert(backends.render_target(t) == "wasm32/wasi");
 }
 test "the backend refuses honestly until H1.15" {
   let b = backends.wasm_backend();
-  assert(backends.render_target(b.target()) == "wasm32-wasi");
+  assert(backends.render_target(b.target()) == "wasm32/wasi");
   match b.emit(make([]u8, 1, 0)) {
     Result.Ok(m) => {
       assert(false);
     },
     Result.Err(e) => {
-      assert(e == "wasm32-wasi emit lands with H1.15");
+      assert(e == "wasm32/wasi emit lands with H1.15");
     },
   }
 }

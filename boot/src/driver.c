@@ -226,8 +226,9 @@ const char *rho_abi_header_tail(void) {
     return "#endif /* RHO_ABI_H */\n";
 }
 
-// F5: the native lane's delegation — `rho build --target=native-*`
-// routes through the SELF compiler's channel (the internal lane
+// F5: the native lane's delegation — `rho build` over a native
+// target (spec §7's canonical identifiers, W.R20's rename) routes
+// through the SELF compiler's channel (the internal lane
 // the register names; the user seat is THIS verb). The request
 // rides build/selfcli.txt under the mkdir lock (the collision law
 // of sessions 38/49/51), the interpreted build under the raised
@@ -312,8 +313,18 @@ static int delegate_native(const Cli *c) {
     // <stem>.<arch>; move it to -o when the user named one — a
     // relative -o lands in the USER's cwd (the rename runs here,
     // before any chdir), never beside the source (A7)
-    const char *arch = c->target + 7;   // past "native-"
-    if (strcmp(c->target, "native-mac-arm64") == 0) arch = "mac-arm64";
+    // the artifact suffix renders the canonical identifier with
+    // its slash as a hyphen (spec §7's naming law): the exec
+    // targets answer <stem>.darwin-arm64 / .linux-arm64 /
+    // .linux-amd64 beside the source
+    const char *arch = "";
+    if (strcmp(c->target, "darwin/arm64") == 0) arch = "darwin-arm64";
+    else if (strcmp(c->target, "linux/arm64") == 0) arch = "linux-arm64";
+    else if (strcmp(c->target, "linux/amd64") == 0) arch = "linux-amd64";
+    else {
+        diag_usage("native lane: unknown target '%s'", c->target);
+        return 2;
+    }
     usize n = strlen(src_abs);
     char *base = arena_strndup(g_ar, src_abs, n);
     char *dot = strrchr(base, '.');
@@ -347,13 +358,15 @@ static int delegate_native(const Cli *c) {
 int drv_build(const Cli *c) {
     // F5: the ONE dispatch — the native targets delegate before
     // any wasm work
-    if (c->target && strncmp(c->target, "native-", 7) == 0)
+    // the canonical native predicate: every target the wasm32/
+    // prefix does not name (W.R20's rename)
+    if (c->target && strncmp(c->target, "wasm32/", 7) != 0)
         return delegate_native(c);
     g_emit_debug_names = c->flag_g;
     // W.0.2.3h h4: the target profile reaches the emitter (D19's
-    // build-time law — the default wasm32-wasi refuses atomics)
+    // build-time law — the default wasm32/wasi refuses atomics)
     g_emit_threads = c->target
-                     && strcmp(c->target, "wasm32-wasi-threads") == 0;
+                     && strcmp(c->target, "wasm32/wasi-threads") == 0;
     WModule *m = compile_path(c);
     if (!m) return diag_usage_hit() ? 2 : 1;
     // W.0.2.3h h4: the threads profile's memory law — the module
@@ -364,7 +377,7 @@ int drv_build(const Cli *c) {
     // max as address space, they do not commit it). Nothing else
     // moves: the default target's bytes are unchanged (the
     // pair-gate law)
-    if (c->target && strcmp(c->target, "wasm32-wasi-threads") == 0) {
+    if (c->target && strcmp(c->target, "wasm32/wasi-threads") == 0) {
         m->mem_shared = true;
         m->mem_max = 64 * 1024;
     }

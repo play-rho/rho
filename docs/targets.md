@@ -27,7 +27,15 @@ columns are metadata and do not imply a different spelling order.
 | `darwin/arm64-dylib` | darwin | arm64 | native Mach-O shared library | `.dylib` |
 | `linux/arm64` | linux | arm64 | native static ELF | executable |
 | `linux/amd64` | linux | amd64 | native static ELF | executable |
+| `linux/arm64-dylib` | linux | arm64 | native ELF shared object (D2-LNX) | `.so` |
+| `linux/amd64-dylib` | linux | amd64 | native ELF shared object (D2-LNX) | `.so` |
 | `windows/arm64` | windows | arm64 | reserved (W.0.5) | executable |
+
+In artifact and canary names the identifier renders with its slash
+as a hyphen (`darwin/arm64` answers `<stem>.darwin-arm64`); the
+dylib and `.so` roads keep their file extensions. The retired
+`native-*` spellings and the bare `wasm` alias are not accepted
+(W.R20's rename, landed 2026-11-27).
 
 Arch tokens in use: `wasm32`, `arm64`, `amd64`. OS tokens: `wasi`,
 `darwin`, `linux`, `windows`.
@@ -85,6 +93,8 @@ time budget; §8 requires the measurement for that move.
 | `darwin/arm64` | ✓ | ✓ | ✓ ring | host; the self → native ring |
 | `darwin/arm64-dylib` | ✓ | ✓ headers, `.pc`, `.rs` | ✓ host consumer | host; the dylib smoke |
 | `linux/arm64` | ✓ | ✓ | ✓ cross-matrix | docker |
+| `linux/amd64-dylib` | ✓ | ✓ soname, DT_NEEDED | ✓ host consumer | docker; the dlnx smoke's legs |
+| `linux/arm64-dylib` | ✓ | ✓ soname, DT_NEEDED | ✓ host consumer | docker; the dlnx smoke's legs |
 | `linux/amd64` | ✓ | ✓ | ✓ cross-matrix | docker |
 | `wasm32/wasi` | ✓ | ✓ | ✓ full corpus + size ceiling | wasmtime |
 | `windows/arm64` | — | — | — | W.0.5 |

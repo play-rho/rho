@@ -94,52 +94,52 @@ echo "parkdiff: staged $TREE ($FIX), scratch $W"
 if ! ( cd "$W" && cap 300 "$ROOT/build/rho" build libs/compiler/zz_selfcli.rho -g -o "$W/mod.wasm" ) >"$W/a-build.log" 2>&1; then
   fail "wasm build refused"
 fi
-printf 'build\nlibs/compiler/zz_selfcli.rho\nTARGET:native-mac-arm64\n' >"$W/build/selfcli.txt"
+printf 'build\nlibs/compiler/zz_selfcli.rho\nTARGET:darwin/arm64\n' >"$W/build/selfcli.txt"
 if ! ( cd "$W" && cap 900 wasmtime run --dir . mod.wasm ) >"$W/a-run.log" 2>&1; then
   fail "wasmtime road refused (self mint)"
 fi
 CHILD_SRC="$W/libs/compiler/zz_selfcli.rho"
-CHILD_ART="${CHILD_SRC%.rho}.mac-arm64"
+CHILD_ART="${CHILD_SRC%.rho}.darwin-arm64"
 [ -s "$CHILD_ART" ] || fail "road A wrote no compiler artifact"
-ART="$W/${FIX%.rho}.mac-arm64"
+ART="$W/${FIX%.rho}.darwin-arm64"
 if [ "$FIX" = "libs/compiler/zz_selfcli.rho" ]; then
-  cp "$ART" "$W/a.mac-arm64" || fail "park A"
+  cp "$ART" "$W/a.darwin-arm64" || fail "park A"
 else
   rm -rf "$W/build/ck" "$W/build/inc"
-  printf 'build\n%s\nTARGET:native-mac-arm64\n' "$FIX" >"$W/build/selfcli.txt"
+  printf 'build\n%s\nTARGET:darwin/arm64\n' "$FIX" >"$W/build/selfcli.txt"
   if ! ( cd "$W" && cap 900 wasmtime run --dir . mod.wasm ) >"$W/a2-run.log" 2>&1; then
     fail "wasmtime road refused (fixture)"
   fi
   [ -s "$ART" ] || fail "road A wrote no fixture artifact"
-  cp "$ART" "$W/a.mac-arm64" || fail "park A"
+  cp "$ART" "$W/a.darwin-arm64" || fail "park A"
 fi
 # ROAD B — park-4 through road A's own compiler artifact, over
 # wiped stores (the cold column, both arms); the child IS the
 # mint of the same tree, so the pair holds everything but the
 # park law constant
-cp "$CHILD_ART" "$W/child.mac-arm64" || fail "park child"
-chmod +x "$W/child.mac-arm64"
-codesign -f -s - "$W/child.mac-arm64" >/dev/null 2>&1 || true
+cp "$CHILD_ART" "$W/child.darwin-arm64" || fail "park child"
+chmod +x "$W/child.darwin-arm64"
+codesign -f -s - "$W/child.darwin-arm64" >/dev/null 2>&1 || true
 rm -rf "$W/build/ck" "$W/build/inc"
-printf 'build\n%s\nTARGET:native-mac-arm64\nPARK:4\n' "$FIX" >"$W/build/selfcli.txt"
-if ! ( cd "$W" && cap 900 "$W/child.mac-arm64" ) >"$W/b-run.log" 2>&1; then
+printf 'build\n%s\nTARGET:darwin/arm64\nPARK:4\n' "$FIX" >"$W/build/selfcli.txt"
+if ! ( cd "$W" && cap 900 "$W/child.darwin-arm64" ) >"$W/b-run.log" 2>&1; then
   fail "fork road refused"
 fi
 [ -s "$ART" ] || fail "road B wrote no artifact"
 
-sa=$(stat -f%z "$W/a.mac-arm64"); sb=$(stat -f%z "$ART")
+sa=$(stat -f%z "$W/a.darwin-arm64"); sb=$(stat -f%z "$ART")
 echo "parkdiff: park-0 $sa bytes / park-4 $sb bytes"
-if cmp -s "$W/a.mac-arm64" "$ART"; then
+if cmp -s "$W/a.darwin-arm64" "$ART"; then
   echo "parkdiff: GREEN — the roads agree ($TREE)"
   exit 0
 fi
 echo "parkdiff: RED — the roads diverge (the fork road's signature; see the phase-N row):"
-cmp "$W/a.mac-arm64" "$ART" 2>&1 | head -2
+cmp "$W/a.darwin-arm64" "$ART" 2>&1 | head -2
 # the gap-drift attribution: which inter-symbol regions grew
 # (every fn size named equal is the registration's own claim —
 # the drift names the unnamed bytes between the named fns)
 if command -v python3 >/dev/null 2>&1; then
-  python3 - "$W/a.mac-arm64" "$ART" <<'PYEOF'
+  python3 - "$W/a.darwin-arm64" "$ART" <<'PYEOF'
 import subprocess, sys
 def load(p):
     rows = {}

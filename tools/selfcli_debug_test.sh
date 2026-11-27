@@ -33,8 +33,8 @@ check() { # <want-substring> <args...>
 
 check "DEBUG rides the sequential native lanes only" build "$F" --target=wasm --debug
 check "DEBUG rides the build verb only" run "$F" --debug
-check "DEBUG takes 1" build "$F" --target=native-arm64 DEBUG:2
-check "native: debug lines" build "$F" --target=native-arm64 --debug
-[ -f "${F%.rho}.arm64" ] || { selfcli_release; fail "the artifact never landed"; }
+check "DEBUG takes 1" build "$F" --target=linux/arm64 DEBUG:2
+check "native: debug lines" build "$F" --target=linux/arm64 --debug
+[ -f "${F%.rho}.linux-arm64" ] || { selfcli_release; fail "the artifact never landed"; }
 selfcli_release
 echo "selfcli-debug: PASS (the three refusals by name, the lane armed)"

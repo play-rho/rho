@@ -92,7 +92,7 @@ static void build_flags_are_build_only(void) {
     t_eq_i64(RUN("test", "f.rho", "--set", "k=1"), 2);
     T_CHECK(strstr(cap, "'--set' is not a test flag") != NULL);
     // W.0.2.3h h4: the target profile rides the build verb only
-    t_eq_i64(RUN("run", "f.rho", "--target=wasm32-wasi"), 2);
+    t_eq_i64(RUN("run", "f.rho", "--target=wasm32/wasi"), 2);
     T_CHECK(strstr(cap, "'--target=' is a build flag") != NULL);
 }
 
@@ -102,19 +102,32 @@ static void build_flags_are_build_only(void) {
 static void target_flag_law(void) {
     t_eq_i64(RUN("build", "f.rho", "--target=amiga"), 2);
     T_CHECK(strstr(cap, "unknown target 'amiga'") != NULL);
-    T_CHECK(strstr(cap, "(wasm32-wasi|wasm32-wasi-threads|"
-                 "native-amd64|native-arm64|"
-                 "native-mac-arm64)") != NULL);
+    T_CHECK(strstr(cap, "(wasm32/wasi|wasm32/wasi-threads|"
+                 "darwin/arm64|linux/arm64|"
+                 "linux/amd64)") != NULL);
     // the empty value refuses (the '=' typo shape)
     t_eq_i64(RUN("build", "f.rho", "--target="), 2);
     T_CHECK(strstr(cap, "unknown target ''") != NULL);
     // every real profile parses (the build then fails on the
     // missing file — the flag itself is accepted; F5: the native
     // names parse, their delegation never runs on a missing file)
-    t_eq_i64(RUN("build", "f.rho", "--target=wasm32-wasi"), 2);
+    t_eq_i64(RUN("build", "f.rho", "--target=wasm32/wasi"), 2);
     T_CHECK(strstr(cap, "unknown target") == NULL);
-    t_eq_i64(RUN("build", "f.rho", "--target=wasm32-wasi-threads"), 2);
+    t_eq_i64(RUN("build", "f.rho", "--target=wasm32/wasi-threads"), 2);
     T_CHECK(strstr(cap, "unknown target") == NULL);
+    // the canonical native spellings parse too (W.R20's rename:
+    // spec §7's closed table is the whole grammar; the delegation
+    // never runs on a missing file)
+    t_eq_i64(RUN("build", "f.rho", "--target=darwin/arm64"), 2);
+    T_CHECK(strstr(cap, "unknown target") == NULL);
+    t_eq_i64(RUN("build", "f.rho", "--target=linux/amd64"), 2);
+    T_CHECK(strstr(cap, "unknown target") == NULL);
+    // the retired spellings refuse by name (no aliases, no
+    // inferred <os>/<arch> template)
+    t_eq_i64(RUN("build", "f.rho", "--target=native-mac-arm64"), 2);
+    T_CHECK(strstr(cap, "unknown target 'native-mac-arm64'") != NULL);
+    t_eq_i64(RUN("build", "f.rho", "--target=aarch64"), 2);
+    T_CHECK(strstr(cap, "unknown target 'aarch64'") != NULL);
 }
 
 // W.TV4: --timing is a test-only flag — the per-case wall time rides

@@ -75,9 +75,9 @@ fi
         # cell patches), consumed through the dlopen seat (musl
         # maps it, runs the initializer, the hash answers dlsym)
         cp tests/ir/native142.rho "$TMP/n142.rho"
-        cap 120 ./build/rho-self build "$TMP/n142.rho" --target=native-linux-dylib \
+        cap 120 ./build/rho-self build "$TMP/n142.rho" --target=linux/arm64-dylib \
             --export=rho_add --export=rho_scale >"$TMP/n142.log" 2>&1 \
-            || fail "rho-self native-linux-dylib build: $(tail -1 "$TMP/n142.log")"
+            || fail "rho-self linux/arm64-dylib build: $(tail -1 "$TMP/n142.log")"
         [ -s "$TMP/n142.so" ] || fail "no .so artifact"
         # D2e cut 1: the LINK METADATA twin rides beside the
         # header — the .pc row (the soname, the sorted exports,
@@ -92,20 +92,20 @@ fi
         grep -q 'int32_t rho_add(int32_t, int32_t);' "$TMP/n142.h" \
             || fail "the generated header's rho_add decl"
         # the CLI's usage row: no --export rows refuses (rc 2)
-        erc=$(cap 60 ./build/rho-self build "$TMP/n142.rho" --target=native-linux-dylib >/dev/null 2>&1; echo $?)
+        erc=$(cap 60 ./build/rho-self build "$TMP/n142.rho" --target=linux/arm64-dylib >/dev/null 2>&1; echo $?)
         [ "$erc" = 2 ] || fail "the .so build's no-export refusal: expected rc=2, got '$erc'"
         cp tests/ir/native143.rho "$TMP/n143.rho"
-        cap 120 ./build/rho-self build "$TMP/n143.rho" --target=native-arm64 \
+        cap 120 ./build/rho-self build "$TMP/n143.rho" --target=linux/arm64 \
             >"$TMP/n143.log" 2>&1 \
             || fail "rho-self .so consumer build: $(tail -1 "$TMP/n143.log")"
-        [ -s "$TMP/n143.arm64" ] || fail "no .so consumer artifact"
-        chmod +x "$TMP/n143.arm64"
+        [ -s "$TMP/n143.linux-arm64" ] || fail "no .so consumer artifact"
+        chmod +x "$TMP/n143.linux-arm64"
         sout=$(cap 55 docker run --rm --platform linux/arm64 \
                -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-               sh -c 'cp /smoke/n142.so /tmp/libn142.so && /smoke/n143.arm64 < /dev/null 2>&1'; true)
+               sh -c 'cp /smoke/n142.so /tmp/libn142.so && /smoke/n143.linux-arm64 < /dev/null 2>&1'; true)
         src=$(cap 55 docker run --rm --platform linux/arm64 \
               -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-              sh -c 'cp /smoke/n142.so /tmp/libn142.so && /smoke/n143.arm64 </dev/null >/dev/null 2>&1; echo $?')
+              sh -c 'cp /smoke/n142.so /tmp/libn142.so && /smoke/n143.linux-arm64 </dev/null >/dev/null 2>&1; echo $?')
         [ "$src" = 0 ] || fail "n143 exec (the .so consumer): expected rc=0, got '$src'"
         printf '%s\n' "$sout" | grep -q '^so ok$' \
             || fail "n143 stdout (the .so consumer): ($sout)"
@@ -118,17 +118,17 @@ fi
         # window reservation (the 64MiB bss seat) so the .so's
         # initializer probes present and never blasts the RW dyn
         cp tests/ir/native144.rho "$TMP/n144.rho"
-        cap 120 ./build/rho-self build "$TMP/n144.rho" --target=native-arm64 \
+        cap 120 ./build/rho-self build "$TMP/n144.rho" --target=linux/arm64 \
             --dylib="$TMP/n142.so" >"$TMP/n144.log" 2>&1 \
             || fail "rho-self load-time consumer build: $(tail -1 "$TMP/n144.log")"
-        [ -s "$TMP/n144.arm64" ] || fail "no load-time consumer artifact"
-        chmod +x "$TMP/n144.arm64"
+        [ -s "$TMP/n144.linux-arm64" ] || fail "no load-time consumer artifact"
+        chmod +x "$TMP/n144.linux-arm64"
         lout=$(cap 55 docker run --rm --platform linux/arm64 \
                -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-               sh -c 'cp /smoke/n142.so /tmp/n142.so && LD_LIBRARY_PATH=/tmp /smoke/n144.arm64 < /dev/null 2>&1'; true)
+               sh -c 'cp /smoke/n142.so /tmp/n142.so && LD_LIBRARY_PATH=/tmp /smoke/n144.linux-arm64 < /dev/null 2>&1'; true)
         lrc=$(cap 55 docker run --rm --platform linux/arm64 \
               -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-              sh -c 'cp /smoke/n142.so /tmp/n142.so && LD_LIBRARY_PATH=/tmp /smoke/n144.arm64 </dev/null >/dev/null 2>&1; echo $?')
+              sh -c 'cp /smoke/n142.so /tmp/n142.so && LD_LIBRARY_PATH=/tmp /smoke/n144.linux-arm64 </dev/null >/dev/null 2>&1; echo $?')
         [ "$lrc" = 0 ] || fail "n144 exec (the load-time consumer): expected rc=0, got '$lrc'"
         printf '%s\n' "$lout" | grep -q '^bind ok$' \
             || fail "n144 stdout (the load-time consumer): ($lout)"
@@ -137,21 +137,21 @@ fi
         # same E2E under docker amd64
         cp tests/ir/native142.rho "$TMP/n142x.rho"
         cp tests/ir/native144.rho "$TMP/n144x.rho"
-        cap 120 ./build/rho-self build "$TMP/n142x.rho" --target=native-linux-dylib-amd64 \
+        cap 120 ./build/rho-self build "$TMP/n142x.rho" --target=linux/amd64-dylib \
             --export=rho_add --export=rho_scale >"$TMP/n142x.log" 2>&1 \
-            || fail "rho-self native-linux-dylib-amd64 build: $(tail -1 "$TMP/n142x.log")"
+            || fail "rho-self linux/amd64-dylib build: $(tail -1 "$TMP/n142x.log")"
         [ -s "$TMP/n142x.so" ] || fail "no amd64 .so artifact"
-        cap 120 ./build/rho-self build "$TMP/n144x.rho" --target=native-amd64 \
+        cap 120 ./build/rho-self build "$TMP/n144x.rho" --target=linux/amd64 \
             --dylib="$TMP/n142x.so" >"$TMP/n144x.log" 2>&1 \
             || fail "rho-self amd64 load-time consumer build: $(tail -1 "$TMP/n144x.log")"
-        [ -s "$TMP/n144x.amd64" ] || fail "no amd64 load-time consumer artifact"
-        chmod +x "$TMP/n144x.amd64"
+        [ -s "$TMP/n144x.linux-amd64" ] || fail "no amd64 load-time consumer artifact"
+        chmod +x "$TMP/n144x.linux-amd64"
         xout=$(cap 55 docker run --rm --platform linux/amd64 \
                -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-               sh -c 'cp /smoke/n142x.so /tmp/n142x.so && LD_LIBRARY_PATH=/tmp /smoke/n144x.amd64 < /dev/null 2>&1'; true)
+               sh -c 'cp /smoke/n142x.so /tmp/n142x.so && LD_LIBRARY_PATH=/tmp /smoke/n144x.linux-amd64 < /dev/null 2>&1'; true)
         xrc=$(cap 55 docker run --rm --platform linux/amd64 \
               -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-              sh -c 'cp /smoke/n142x.so /tmp/n142x.so && LD_LIBRARY_PATH=/tmp /smoke/n144x.amd64 </dev/null >/dev/null 2>&1; echo $?')
+              sh -c 'cp /smoke/n142x.so /tmp/n142x.so && LD_LIBRARY_PATH=/tmp /smoke/n144x.linux-amd64 </dev/null >/dev/null 2>&1; echo $?')
         [ "$xrc" = 0 ] || fail "n144x exec (the amd64 load-time consumer): expected rc=0, got '$xrc'"
         printf '%s\n' "$xout" | grep -q '^bind ok$' \
             || fail "n144x stdout (the amd64 load-time consumer): ($xout)"
@@ -160,14 +160,14 @@ fi
         # obj_twice(10) = 2*10 + obj_seed 42; the fixture .a
         # rides tests/objs)
         cp tests/ir/native147.rho "$TMP/n147.rho"
-        cap 120 ./build/rho-self build "$TMP/n147.rho" --target=native-arm64 \
+        cap 120 ./build/rho-self build "$TMP/n147.rho" --target=linux/arm64 \
             --static="$ROOT/tests/objs/obj_armelf.a" >"$TMP/n147.log" 2>&1 \
             || fail "rho-self static-merge build: $(tail -1 "$TMP/n147.log")"
-        [ -s "$TMP/n147.arm64" ] || fail "no static-merge artifact"
-        chmod +x "$TMP/n147.arm64"
+        [ -s "$TMP/n147.linux-arm64" ] || fail "no static-merge artifact"
+        chmod +x "$TMP/n147.linux-arm64"
         src=$(cap 55 docker run --rm --platform linux/arm64 \
               -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-              sh -c '/smoke/n147.arm64 </dev/null >/dev/null 2>&1; echo $?')
+              sh -c '/smoke/n147.linux-arm64 </dev/null >/dev/null 2>&1; echo $?')
         [ "$src" = 62 ] || fail "n147 exec (the static merge): expected rc=62, got '$src'"
         # D2-LNX cut 5 — THE C VARIADIC TAIL: libc printf through
         # the `...` annotation on BOTH ELF roads. The extras ride
@@ -204,7 +204,7 @@ fi
         # the mac leg builds on the HOST and runs it directly
         # (codesign ad-hoc, the same expected output as the ELF
         # roads)
-        if cap 120 ./build/rho build "$TMP/n148.rho" --target=native-mac-arm64 \
+        if cap 120 ./build/rho build "$TMP/n148.rho" --target=darwin/arm64 \
             -o "$TMP/n148.mac" >"$TMP/n148-mac.log" 2>&1; then
             chmod +x "$TMP/n148.mac"
             codesign -f -s - "$TMP/n148.mac" >/dev/null 2>&1
@@ -278,7 +278,7 @@ fi
         cp tests/ir/native153.rho "$TMP/n153.rho"
         cp tests/ir/native153_consumer.c "$TMP/n153_consumer.c"
         cap 120 ./build/rho-self build "$TMP/n153.rho" \
-            --target=native-linux-dylib-amd64 \
+            --target=linux/amd64-dylib \
             --export=rho_burn >"$TMP/n153.log" 2>&1 \
             || fail "rho-self amd64 register-harness .so build: $(tail -1 "$TMP/n153.log")"
         [ -s "$TMP/n153.so" ] || fail "no register-harness .so artifact"

@@ -16,7 +16,7 @@
 // resolution").
 // rides the threads target — the plain profile's atomics refusal
 // is §27's own law, so leg 5's marker routing builds this module
-// under wasm32-wasi-threads
+// under wasm32/wasi-threads
 // concurrent: true
 use std.collections.Vec;
 // the spin budget before the first park: high enough that an

@@ -20,13 +20,13 @@ TMP=$1
     # four forms; the futex pair refuses by name (the pthread
     # cut owns its tail); the amd64 lane refuses by name
     cp tests/ir/native121.rho "$TMP/mac121.rho"
-    cap 120 ./build/rho-self build "$TMP/mac121.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac121.rho" --target=darwin/arm64 \
         >"$TMP/mac121.log" 2>&1 \
         || fail "rho-self atomic build: $(tail -1 "$TMP/mac121.log")"
-    [ -s "$TMP/mac121.mac-arm64" ] || fail "no atomic artifact"
-    chmod +x "$TMP/mac121.mac-arm64"
-    aout=$(cap 20 "$TMP/mac121.mac-arm64" 2>/dev/null)
-    arc=$(cap 20 "$TMP/mac121.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ -s "$TMP/mac121.darwin-arm64" ] || fail "no atomic artifact"
+    chmod +x "$TMP/mac121.darwin-arm64"
+    aout=$(cap 20 "$TMP/mac121.darwin-arm64" 2>/dev/null)
+    arc=$(cap 20 "$TMP/mac121.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$arc" = 0 ] || fail "mac121 exec: expected rc=0, got '$arc'"
     for want in "load 7" "add 7 10" "sub 10 0" "store 42" "cas1 1 100" \
                 "cas0 0 100" "wload -5" "wadd -5 0" "wcas 1 9" "end 0 9" \
@@ -36,7 +36,7 @@ TMP=$1
             || fail "mac121 stdout row '$want': ($aout)"
     done
     for form in ldar stlr ldaddal casal; do
-        otool -tV "$TMP/mac121.mac-arm64" | grep -q "$form" \
+        otool -tV "$TMP/mac121.darwin-arm64" | grep -q "$form" \
             || fail "the LSE form '$form' missing from the artifact"
     done
     say "leg 4 ok: the atomic rmw family execs on the mac host (the LSE lane, both widths, all four forms decoded)"
@@ -45,19 +45,19 @@ TMP=$1
     # mismatch half returns false AT ENTRY (never parks), the bound
     # half true within the 50ms law, the noop notify drops
     cp tests/ir/native122.rho "$TMP/mac122.rho"
-    cap 60 ./build/rho-self build "$TMP/mac122.rho" --target=native-mac-arm64 \
+    cap 60 ./build/rho-self build "$TMP/mac122.rho" --target=darwin/arm64 \
         >"$TMP/mac122.log" 2>&1 \
         || fail "rho-self futex build: $(tail -1 "$TMP/mac122.log")"
-    chmod +x "$TMP/mac122.mac-arm64"
-    frc=$(cap 20 "$TMP/mac122.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac122.darwin-arm64"
+    frc=$(cap 20 "$TMP/mac122.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$frc" = 0 ] || fail "mac122 exec: the mismatch wait must return false at entry (rc '$frc')"
     cp tests/ir/native123.rho "$TMP/mac123.rho"
-    cap 120 ./build/rho-self build "$TMP/mac123.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac123.rho" --target=darwin/arm64 \
         >"$TMP/mac123.log" 2>&1 \
         || fail "rho-self futex bound build: $(tail -1 "$TMP/mac123.log")"
-    chmod +x "$TMP/mac123.mac-arm64"
-    fout=$(cap 20 "$TMP/mac123.mac-arm64" 2>/dev/null)
-    frc2=$(cap 20 "$TMP/mac123.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac123.darwin-arm64"
+    fout=$(cap 20 "$TMP/mac123.darwin-arm64" 2>/dev/null)
+    frc2=$(cap 20 "$TMP/mac123.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$frc2" = 0 ] || fail "mac123 exec: expected rc=0, got '$frc2'"
     printf '%s\n' "$fout" | grep -q '^timeout true$' \
         || fail "mac123 bound row: ($fout)"
@@ -65,18 +65,18 @@ TMP=$1
         || fail "mac123 notify row: ($fout)"
     printf '%s\n' "$fout" | grep -q '^end 3$' \
         || fail "mac123 end row: ($fout)"
-    otool -tV "$TMP/mac123.mac-arm64" | grep -q '#0x203' \
+    otool -tV "$TMP/mac123.darwin-arm64" | grep -q '#0x203' \
         || fail "the ulock wait svc (x16 0x203) missing from the artifact"
-    otool -tV "$TMP/mac123.mac-arm64" | grep -q '#0x204' \
+    otool -tV "$TMP/mac123.darwin-arm64" | grep -q '#0x204' \
         || fail "the ulock wake svc (x16 0x204) missing from the artifact"
     say "leg 4 ok: the futex pair rides the darwin ulock (mismatch false at entry, the 50ms bound true, both svcs decoded)"
-    if cap 60 ./build/rho-self build "$TMP/mac122.rho" --target=native-amd64 \
+    if cap 60 ./build/rho-self build "$TMP/mac122.rho" --target=linux/amd64 \
         >"$TMP/mac122a.log" 2>&1; then
         fail "the futex pair must refuse on the amd64 lane"
     fi
     grep -q "the sync family (the futex pair + the pthread seats) rides the mac lane" "$TMP/mac122a.log" \
         || fail "the amd64 futex refusal's name: $(tail -1 "$TMP/mac122a.log")"
-    if cap 120 ./build/rho-self build "$TMP/mac121.rho" --target=native-amd64 \
+    if cap 120 ./build/rho-self build "$TMP/mac121.rho" --target=linux/amd64 \
         >"$TMP/mac121a.log" 2>&1; then
         fail "atomics must refuse on the amd64 lane"
     fi
@@ -89,11 +89,11 @@ TMP=$1
     # spin and STLR release decoded in the counted-block kernel's
     # own artifact; the single-threaded behavior unchanged (51's
     # exit 42 above proves it)
-    otool -tV "$TMP/mac51.mac-arm64" | awk '/k\.alloc:/,/ret/' \
+    otool -tV "$TMP/mac51.darwin-arm64" | awk '/k\.alloc:/,/ret/' \
         | grep -q casal || fail "the allocator lock's acquire missing from k.alloc"
-    otool -tV "$TMP/mac51.mac-arm64" | awk '/k\.alloc:/,/ret/' \
+    otool -tV "$TMP/mac51.darwin-arm64" | awk '/k\.alloc:/,/ret/' \
         | grep -q stlr || fail "the allocator lock's release missing from k.alloc"
-    otool -tV "$TMP/mac51.mac-arm64" | awk '/k\.free:/,/ret/' \
+    otool -tV "$TMP/mac51.darwin-arm64" | awk '/k\.free:/,/ret/' \
         | grep -q stlr || fail "the allocator lock's release missing from k.free"
     say "leg 4 ok: the allocator lock rides whole (CASAL spin + STLR release, both rt fns decoded)"
     # E2 native cut 4 — THE PTHREAD SEAT: thread_spawn/join over
@@ -107,31 +107,31 @@ TMP=$1
     # holds the full 64-bit pthread_t — darwin's TCB pointer;
     # the i32 surface matches the wasm road's tid shape)
     cp tests/ir/native124.rho "$TMP/mac124.rho"
-    cap 120 ./build/rho-self build "$TMP/mac124.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac124.rho" --target=darwin/arm64 \
         >"$TMP/mac124.log" 2>&1 \
         || fail "rho-self pthread build: $(tail -1 "$TMP/mac124.log")"
-    [ -s "$TMP/mac124.mac-arm64" ] || fail "no pthread artifact"
-    chmod +x "$TMP/mac124.mac-arm64"
-    codesign -v "$TMP/mac124.mac-arm64" 2>/dev/null \
+    [ -s "$TMP/mac124.darwin-arm64" ] || fail "no pthread artifact"
+    chmod +x "$TMP/mac124.darwin-arm64"
+    codesign -v "$TMP/mac124.darwin-arm64" 2>/dev/null \
         || fail "mac124 codesign invalid"
-    pout=$(cap 20 "$TMP/mac124.mac-arm64" 2>/dev/null)
-    prc=$(cap 20 "$TMP/mac124.mac-arm64" >/dev/null 2>&1; echo $?)
+    pout=$(cap 20 "$TMP/mac124.darwin-arm64" 2>/dev/null)
+    prc=$(cap 20 "$TMP/mac124.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$prc" = 0 ] || fail "mac124 exec: expected rc=0, got '$prc'"
     printf '%s\n' "$pout" | grep -q '^spawned ok$' \
         || fail "mac124 stdout row: ($pout)"
     # the decode pins: the bind names both pthreads (the stub
     # calls), the claim's LDADDAL, and the trampoline's window
     # reload pair — the three families the cut seats
-    otool -tV "$TMP/mac124.mac-arm64" | grep -q "bl.*pthread_create" \
+    otool -tV "$TMP/mac124.darwin-arm64" | grep -q "bl.*pthread_create" \
         || fail "the pthread_create call missing from the artifact"
-    otool -tV "$TMP/mac124.mac-arm64" | grep -q "bl.*pthread_join" \
+    otool -tV "$TMP/mac124.darwin-arm64" | grep -q "bl.*pthread_join" \
         || fail "the pthread_join call missing from the artifact"
-    otool -tV "$TMP/mac124.mac-arm64" | grep -q ldaddal \
+    otool -tV "$TMP/mac124.darwin-arm64" | grep -q ldaddal \
         || fail "the spawn's slot claim (LDADDAL) missing"
     # the reload's lo12 is the base cell's own seat (n_ext*8 —
     # pthread_create + pthread_join = #0x10 here), so the pattern
     # pins the PAIR, immediate and all
-    otool -tV "$TMP/mac124.mac-arm64" | grep -q "ldr	x27, \[x27" \
+    otool -tV "$TMP/mac124.darwin-arm64" | grep -q "ldr	x27, \[x27" \
         || fail "the trampoline's window reload missing"
     say "leg 4 ok: the pthread seat execs whole (spawn + join park, the counter's end state, both binds + the claim + the reload decoded)"
     # the SECOND witness: the child PRINTS through the reloaded
@@ -139,12 +139,12 @@ TMP=$1
     # join fencing the line order; no Atomic rides, so the amd64
     # lane's refusal names the pthread seat itself
     cp tests/ir/native125.rho "$TMP/mac125.rho"
-    cap 120 ./build/rho-self build "$TMP/mac125.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac125.rho" --target=darwin/arm64 \
         >"$TMP/mac125.log" 2>&1 \
         || fail "rho-self pthread print build: $(tail -1 "$TMP/mac125.log")"
-    chmod +x "$TMP/mac125.mac-arm64"
-    cout=$(cap 20 "$TMP/mac125.mac-arm64" 2>/dev/null)
-    crc=$(cap 20 "$TMP/mac125.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac125.darwin-arm64"
+    cout=$(cap 20 "$TMP/mac125.darwin-arm64" 2>/dev/null)
+    crc=$(cap 20 "$TMP/mac125.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$crc" = 0 ] || fail "mac125 exec: expected rc=0, got '$crc'"
     printf '%s\n' "$cout" | grep -q '^from the child$' \
         || fail "mac125 child row: ($cout)"
@@ -153,7 +153,7 @@ TMP=$1
     [ "$(printf '%s\n' "$cout" | sed -n 1p)" = "from the child" ] \
         || fail "mac125 order: the child's line must land first (the join fences)"
     say "leg 4 ok: the child prints through the reloaded window (the join fences the order)"
-    if cap 120 ./build/rho-self build "$TMP/mac125.rho" --target=native-amd64 \
+    if cap 120 ./build/rho-self build "$TMP/mac125.rho" --target=linux/amd64 \
         >"$TMP/mac125a.log" 2>&1; then
         fail "the pthread seat must refuse on the amd64 lane"
     fi
@@ -164,7 +164,7 @@ TMP=$1
     # the arm64 isel's call door (the mac-gated rt push keeps
     # the family out of the ELF road's rt list — the linux rows
     # seat futex(2)/clone when their E2E lands)
-    if cap 120 ./build/rho-self build "$TMP/mac125.rho" --target=native-arm64 \
+    if cap 120 ./build/rho-self build "$TMP/mac125.rho" --target=linux/arm64 \
         >"$TMP/mac125l.log" 2>&1; then
         fail "the pthread seat must refuse on the linux arm64 road"
     fi
@@ -180,13 +180,13 @@ TMP=$1
     # rides E2's registered allocator row (the pair-box overlap
     # the channel E2E surfaced — the register's own record)
     cp tests/ir/native126.rho "$TMP/mac126.rho"
-    cap 120 ./build/rho-self build "$TMP/mac126.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac126.rho" --target=darwin/arm64 \
         >"$TMP/mac126.log" 2>&1 \
         || fail "rho-self std.sync mutex build: $(tail -1 "$TMP/mac126.log")"
-    [ -s "$TMP/mac126.mac-arm64" ] || fail "no std.sync mutex artifact"
-    chmod +x "$TMP/mac126.mac-arm64"
-    mout=$(cap 20 "$TMP/mac126.mac-arm64" 2>/dev/null)
-    mrc=$(cap 20 "$TMP/mac126.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ -s "$TMP/mac126.darwin-arm64" ] || fail "no std.sync mutex artifact"
+    chmod +x "$TMP/mac126.darwin-arm64"
+    mout=$(cap 20 "$TMP/mac126.darwin-arm64" 2>/dev/null)
+    mrc=$(cap 20 "$TMP/mac126.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$mrc" = 0 ] || fail "mac126 exec: expected rc=0, got '$mrc'"
     printf '%s\n' "$mout" | grep -q '^mutex 42 rwlock 42$' \
         || fail "mac126 stdout row: ($mout)"
@@ -200,39 +200,39 @@ TMP=$1
     # scratch, never a preservation seat — the first flight's
     # stale-x19 release decremented the ring's first cell)
     cp tests/ir/native127.rho "$TMP/mac127.rho"
-    cap 120 ./build/rho-self build "$TMP/mac127.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac127.rho" --target=darwin/arm64 \
         >"$TMP/mac127.log" 2>&1 \
         || fail "rho-self channel build: $(tail -1 "$TMP/mac127.log")"
-    chmod +x "$TMP/mac127.mac-arm64"
-    cout2=$(cap 25 "$TMP/mac127.mac-arm64" 2>/dev/null)
-    crc2=$(cap 25 "$TMP/mac127.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac127.darwin-arm64"
+    cout2=$(cap 25 "$TMP/mac127.darwin-arm64" 2>/dev/null)
+    crc2=$(cap 25 "$TMP/mac127.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$crc2" = 0 ] || fail "mac127 exec: expected rc=0, got '$crc2'"
     printf '%s\n' "$cout2" | grep -q '^channel e2e ok$' \
         || fail "mac127 stdout row: ($cout2)"
     cp tests/ir/native128.rho "$TMP/mac128.rho"
-    cap 120 ./build/rho-self build "$TMP/mac128.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac128.rho" --target=darwin/arm64 \
         >"$TMP/mac128.log" 2>&1 \
         || fail "rho-self pair-park build: $(tail -1 "$TMP/mac128.log")"
-    chmod +x "$TMP/mac128.mac-arm64"
-    pout2=$(cap 25 "$TMP/mac128.mac-arm64" 2>/dev/null)
-    prc2=$(cap 25 "$TMP/mac128.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac128.darwin-arm64"
+    pout2=$(cap 25 "$TMP/mac128.darwin-arm64" 2>/dev/null)
+    prc2=$(cap 25 "$TMP/mac128.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$prc2" = 0 ] || fail "mac128 exec: expected rc=0, got '$prc2'"
     printf '%s\n' "$pout2" | grep -q '^pair park ok$' \
         || fail "mac128 stdout row: ($pout2)"
     # the pair-park decode: the trampoline's frame-slot pair (str
     # x0,[sp,#0x18] before the closure call, the reloads after)
-    otool -tV "$TMP/mac128.mac-arm64" | awk '/thread_base_load:/,/ret/' \
+    otool -tV "$TMP/mac128.darwin-arm64" | awk '/thread_base_load:/,/ret/' \
         | grep -q "str	x0, \[sp, #0x18\]" \
         || fail "the pair park's frame store missing from the trampoline"
-    otool -tV "$TMP/mac128.mac-arm64" | awk '/thread_base_load:/,/ret/' \
+    otool -tV "$TMP/mac128.darwin-arm64" | awk '/thread_base_load:/,/ret/' \
         | grep -q "ldr	x0, \[sp, #0x18\]" \
         || fail "the pair park's reload missing from the trampoline"
     # the tombstone decode: k.free stamps the seal word and
     # k.alloc's pop validates it (the ladder's provenance law)
-    otool -tV "$TMP/mac128.mac-arm64" | awk '/k\.free:/,/ret/' \
+    otool -tV "$TMP/mac128.darwin-arm64" | awk '/k\.free:/,/ret/' \
         | grep -q "#0xd00d" \
         || fail "the tombstone stamp missing from k.free"
-    otool -tV "$TMP/mac128.mac-arm64" | awk '/k\.alloc:/,/ret/' \
+    otool -tV "$TMP/mac128.darwin-arm64" | awk '/k\.alloc:/,/ret/' \
         | grep -q "#0xd00d" \
         || fail "the tombstone validation missing from k.alloc"
     say "leg 4 ok: the channel E2E + the pair-park witness exec whole (the ring's cells exact, the frame-slot park + the ladder's tombstone decoded)"

@@ -6,7 +6,7 @@
 // reloads x27 from the cell per call. Without the initializer the
 // first alloc would write through a dead x27; without the pool
 // copy the format literal would read zeros. The smoke's mac leg
-// builds this file with --target=native-mac-dylib over all three
+// builds this file with --target=darwin/arm64-dylib over all three
 // exports and a clang-compiled consumer asserts the values.
 // expect: the native FFI lane
 use std.collections.Vec;

@@ -25,7 +25,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry);
 // The -g switch (B8.3, spec §7): full names in the name section.
 extern bool g_emit_debug_names;
 // W.0.2.3h h4 (D19): the target profile — atomic emission is a
-// build-time fact; false (the default wasm32-wasi) refuses every
+// build-time fact; false (the default wasm32/wasi) refuses every
 // atomic op with a named diagnostic (never probed)
 extern bool g_emit_threads;
 

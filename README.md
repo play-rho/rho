@@ -12,7 +12,7 @@ them); addresses are never observable and there is no built-in
 identity comparison — object identity, when needed, is a unique-id
 field with an Eq impl. `mut` is a declaration-site view on handle bindings.
 `boot` — the seed compiler written in C — compiles rho to
-**wasm32-wasi** (the only 0.1.0 backend) and runs it in its own
+**wasm32/wasi** (the only 0.1.0 backend) and runs it in its own
 in-process interpreter. When boot is done the language surface
 freezes at 0.1.0; 0.1.x grows only the standard library; 0.2.0
 self-hosts — the compiler rewritten in rho and compiled by boot to

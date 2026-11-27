@@ -257,7 +257,7 @@ fn eprintf(s: string, rest: string...) {
 // kernel tails — never emitted as fns
 // W.0.2.3h (§27-5): the thread capability const — a build
 // parameter whose default rides the target profile (false on
-// wasm32-wasi, true on wasm32-wasi-threads; --set overrides
+// wasm32/wasi, true on wasm32/wasi-threads; --set overrides
 // both). Comptime-if over it prunes the unavailable path whole —
 // zero size, zero runtime cost; an ungated spawn is the §3 named
 // panic

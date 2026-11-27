@@ -57,8 +57,8 @@ the self compiler's lane (`rho-self` stays the internal channel).
 ./build/rho build <file.rho> -o out.wasm [--set name=value] [-g] [--emit-wat]
                  [--export f]… [--no-entry] [--initial-memory P]
                  [--import-memory] [--import-module M] [-O]
-                 [--target=T]   # T: wasm32-wasi | wasm32-wasi-threads
-                                #    | native-amd64 | native-arm64 | native-mac-arm64
+                 [--target=T]   # T: wasm32/wasi | wasm32/wasi-threads
+                                #    | linux/amd64 | linux/arm64 | darwin/arm64
 ./build/rho run   <file.rho> [--set name=value] [--no-warn] [-- arg…]
 ./build/rho check <file.rho> [--set name=value] [--dump-ast] [--dump-tokens] [--dump-types]
 ./build/rho fmt   <file.rho> [-w | --check | -o out.rho]
@@ -683,7 +683,7 @@ PRODUCES forward-flowing state — par_main's remainder needs a
 build-state struct + out-rows (the AllocOutArm pattern), the
 registered method for the next window. Every cut witnessed:
 battery_inc 9/9 + battery_irser 9/9 and the par road's
-mac-arm64 artifact BYTE-IDENTICAL through the whole chain.mac-arm64 artifact BYTE-IDENTICAL through the whole chain.
+mac-arm64 artifact BYTE-IDENTICAL through the whole chain.darwin-arm64 artifact BYTE-IDENTICAL through the whole chain.
 
 **THE PARKED CUT, registered with its lead (session 127's close
 of the par arc)**: the rwmac extraction (the `rwplan.len() > 0

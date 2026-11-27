@@ -5,7 +5,7 @@
 // and the runtime-base cell share __DATA's page (the cell after
 // the externs' slots), and the initializer still runs at load
 // beside dyld's binds. The smoke's mac leg builds this file with
-// --target=native-mac-dylib --dylib=<the clang-compiled helper>
+// --target=darwin/arm64-dylib --dylib=<the clang-compiled helper>
 // --export=rho_sum_via; the generated header seats the consumer;
 // dlopen loads the helper transitively and the export answers
 // through BOTH imports (the helper's add + libSystem's getpid).

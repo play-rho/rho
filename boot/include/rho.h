@@ -140,7 +140,7 @@ typedef enum {
     TY_TUPLE, // W.0.2.3b: (A, B) — the tag-less payload row
     TY_ARRAY, // W.0.2.3c: [T; N] — the fixed-arity lane row
     TY_SHARED, // W.0.2.3h: Shared[T] — the atomic-counting wrapper
-               // (T a struct ref); never emitted on wasm32-wasi
+               // (T a struct ref); never emitted on wasm32/wasi
     TY_ATOMIC, // W.0.2.3h: Atomic[T] — the atomic scalar slot
     TY_V128,   // W.0.2.3j: v128 — the SIMD register value (§19.1);
                // born only from intrinsics.v128 inside unsafe;

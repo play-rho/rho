@@ -18,7 +18,7 @@
 # noscar column must keep the record hits (the tail miss never
 # regresses the store's own gate). Wall seconds per column print
 # as the TIMING ROW; the store's composition counts after mint.
-# Usage: tools/inc-tree-pair.sh [child]   (default: build/ring/zz_selfcli.mac-arm64)
+# Usage: tools/inc-tree-pair.sh [child]   (default: build/ring/zz_selfcli.darwin-arm64)
 # Column cap (default 900s) via INCTREE_CAP; the whole run is
 # ~4x a self build — start it in the background.
 set -e
@@ -26,13 +26,13 @@ cd "$(dirname "$0")/.."
 # the dead ship files ride home before this family owns the
 # tree (ships_sweep.sh's law: between families, never mid-flight)
 ./tools/ships_sweep.sh -q
-CHILD="${1:-build/ring/zz_selfcli.mac-arm64}"
+CHILD="${1:-build/ring/zz_selfcli.darwin-arm64}"
 if [ ! -x "$CHILD" ]; then
   echo "inc-tree-pair: no native child at $CHILD (mint one: the wasmtime lane)" >&2
   exit 1
 fi
 SRC=libs/compiler/zz_selfcli.rho
-ART=libs/compiler/zz_selfcli.mac-arm64
+ART=libs/compiler/zz_selfcli.darwin-arm64
 CAP="${INCTREE_CAP:-900}"
 req() { printf '%s\n' "$@" > build/selfcli.txt; }
 # a capped foreground run: the watchdog kills the child past the
@@ -74,12 +74,12 @@ rm -rf build/inc && mkdir -p build/inc
 # this column's own assertion; the mint column below resets the
 # store for its own measurement)
 mkdir -p build/ck
-req build "$SRC" TARGET:native-mac-arm64 PARK:4 INC:0
+req build "$SRC" TARGET:darwin/arm64 PARK:4 INC:0
 col cold
 
 echo "== mint (the empty store mints)"
 rm -rf build/ck && mkdir -p build/ck
-req build "$SRC" TARGET:native-mac-arm64 PARK:4
+req build "$SRC" TARGET:darwin/arm64 PARK:4
 col mint
 [ -s build/inc/warm ] || fail "no build/inc/warm minted"
 [ -s build/inc/manifest ] || fail "no build/inc/manifest minted"
@@ -89,7 +89,7 @@ NASM=$(ls build/inc | grep -c '^asm_')
 echo "   store: $NREC rec + $NRW rw + $NASM asm + warm + manifest"
 
 echo "== hit (every cache rides)"
-req build "$SRC" TARGET:native-mac-arm64 PARK:4
+req build "$SRC" TARGET:darwin/arm64 PARK:4
 col hit
 grep -q "warm-from-cache" "$TMP/hit.err" || fail "the hit column never rode the warm store"
 grep -q "ck-from-cache" "$TMP/hit.err" || fail "the hit column never rode the check records (C-2b)"
@@ -103,7 +103,7 @@ echo "   riding: lower $LOWHIT, rewrite $RWHIT, isel $ISHIT"
 
 echo "== noscar (the tail caches erased, records stay)"
 rm -f build/inc/rw_* build/inc/asm_*
-req build "$SRC" TARGET:native-mac-arm64 PARK:4
+req build "$SRC" TARGET:darwin/arm64 PARK:4
 col noscar
 grep -q "ck-from-cache" "$TMP/noscar.err" || fail "the noscar column lost the check records (C-2b)"
 grep -q "lower-from-cache" "$TMP/noscar.err" || fail "the noscar column lost the record hits"

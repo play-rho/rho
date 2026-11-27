@@ -1028,7 +1028,7 @@ if [ -x ./build/rho-self ]; then
   # shared probe loop above — the pair cell's refusal gate retired
   # the nested-enum refusal: the flattened-phase law's named gate
   cp tests/ir/native67.rho "$TMP/cli_n67.rho"
-  n67=$(cap 120 ./build/rho-self build "$TMP/cli_n67.rho" --target=native-amd64 2>&1)
+  n67=$(cap 120 ./build/rho-self build "$TMP/cli_n67.rho" --target=linux/amd64 2>&1)
   n67rc=$?
   if [ "$n67rc" = 0 ]; then
     fail "native67 amd64: expected the nested-enum refusal, got a build"
@@ -1039,18 +1039,18 @@ if [ -x ./build/rho-self ]; then
 else
   say "native_smoke: SKIP leg 3 (build/rho-self not built; make build/rho-self)"
 fi
-# ---- leg 4: the darwin lane — rho -> native-mac-arm64, exec'd on the host (N1.1b)
+# ---- leg 4: the darwin lane — rho -> darwin/arm64, exec'd on the host (N1.1b)
 if [ -x ./build/rho-self ]; then
   if [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ]; then
     cp tests/ir/native48.rho "$TMP/mac48.rho"
-    cap 120 ./build/rho-self build "$TMP/mac48.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac48.rho" --target=darwin/arm64 \
         >"$TMP/mac48.log" 2>&1 \
         || fail "rho-self native-mac build: $(tail -1 "$TMP/mac48.log")"
-    [ -s "$TMP/mac48.mac-arm64" ] || fail "no mac-arm64 artifact through the CLI"
-    chmod +x "$TMP/mac48.mac-arm64"
-    mrc=$(cap 20 "$TMP/mac48.mac-arm64"; echo $?)
+    [ -s "$TMP/mac48.darwin-arm64" ] || fail "no mac-arm64 artifact through the CLI"
+    chmod +x "$TMP/mac48.darwin-arm64"
+    mrc=$(cap 20 "$TMP/mac48.darwin-arm64"; echo $?)
     [ "$mrc" = 42 ] || fail "mac48 exec: expected rc=42, got '$mrc'"
-    say "leg 4 ok: the first rho program compiled for native-mac-arm64 execs on this host (exit 42)"
+    say "leg 4 ok: the first rho program compiled for darwin/arm64 execs on this host (exit 42)"
     # D2b/D2c rows: the C lane + the dylib family — split out at
     # the 2,000-line law (session 164's gate catch); the rows run
     # verbatim in the sub-script (same legs, same names)
@@ -1059,13 +1059,13 @@ if [ -x ./build/rho-self ]; then
     # N1.1c: the printer lane — whole-string printf/eprintf over the
     # PC-relative pool (the ADR in mac.print makes the pointer)
     cp tests/ir/native49.rho "$TMP/mac49.rho"
-    cap 120 ./build/rho-self build "$TMP/mac49.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac49.rho" --target=darwin/arm64 \
         >"$TMP/mac49.log" 2>&1 \
         || fail "rho-self native-mac printer build: $(tail -1 "$TMP/mac49.log")"
-    [ -s "$TMP/mac49.mac-arm64" ] || fail "no printer artifact"
-    chmod +x "$TMP/mac49.mac-arm64"
-    pout=$(cap 20 "$TMP/mac49.mac-arm64" 2>/dev/null)
-    prc=$(cap 20 "$TMP/mac49.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ -s "$TMP/mac49.darwin-arm64" ] || fail "no printer artifact"
+    chmod +x "$TMP/mac49.darwin-arm64"
+    pout=$(cap 20 "$TMP/mac49.darwin-arm64" 2>/dev/null)
+    prc=$(cap 20 "$TMP/mac49.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$prc" = 7 ] || fail "mac49 exec: expected rc=7, got '$prc'"
     printf '%s\n' "$pout" | grep -q '^Hello from rho on arm64-mac!$' \
         || fail "mac49 stdout: ($pout)"
@@ -1076,23 +1076,23 @@ if [ -x ./build/rho-self ]; then
     # through the 4GiB-aligned window (the I32-lane law's lane-0
     # widening rides the isel), exec'd on the host
     cp tests/ir/native51.rho "$TMP/mac51.rho"
-    cap 120 ./build/rho-self build "$TMP/mac51.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac51.rho" --target=darwin/arm64 \
         >"$TMP/mac51.log" 2>&1 \
         || fail "rho-self native-mac kernel build: $(tail -1 "$TMP/mac51.log")"
-    [ -s "$TMP/mac51.mac-arm64" ] || fail "no kernel artifact"
-    chmod +x "$TMP/mac51.mac-arm64"
-    krc=$(cap 20 "$TMP/mac51.mac-arm64"; echo $?)
+    [ -s "$TMP/mac51.darwin-arm64" ] || fail "no kernel artifact"
+    chmod +x "$TMP/mac51.darwin-arm64"
+    krc=$(cap 20 "$TMP/mac51.darwin-arm64"; echo $?)
     [ "$krc" = 42 ] || fail "mac51 exec: expected rc=42, got '$krc'"
     say "leg 4 ok: the counted-block kernel execs on the mac host (the aligned window, exit 42)"
     # N1.1e: the concat family + the pool-in-window law — greet's
     # concat over a literal prints through nprint_str, exec'd green
     cp tests/ir/native52.rho "$TMP/mac52.rho"
-    cap 120 ./build/rho-self build "$TMP/mac52.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac52.rho" --target=darwin/arm64 \
         >"$TMP/mac52.log" 2>&1 \
         || fail "rho-self native-mac concat build: $(tail -1 "$TMP/mac52.log")"
-    chmod +x "$TMP/mac52.mac-arm64"
-    cout=$(cap 20 "$TMP/mac52.mac-arm64" 2>/dev/null)
-    crc=$(cap 20 "$TMP/mac52.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac52.darwin-arm64"
+    cout=$(cap 20 "$TMP/mac52.darwin-arm64" 2>/dev/null)
+    crc=$(cap 20 "$TMP/mac52.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$crc" = 42 ] || fail "mac52 exec: expected rc=42, got '$crc'"
     printf '%s\n' "$cout" | grep -q '^abc!$' \
         || fail "mac52 stdout: ($cout)"
@@ -1100,12 +1100,12 @@ if [ -x ./build/rho-self ]; then
     # N1.1e: the simple fmt surface — the original N1.1b refusal
     # pin now RUNS (strings, lens, bools, escapes, ints — rc 42)
     cp tests/ir/native15.rho "$TMP/mac15.rho"
-    cap 120 ./build/rho-self build "$TMP/mac15.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac15.rho" --target=darwin/arm64 \
         >"$TMP/mac15.log" 2>&1 \
         || fail "rho-self native-mac fmt build: $(tail -1 "$TMP/mac15.log")"
-    chmod +x "$TMP/mac15.mac-arm64"
-    fout=$(cap 20 "$TMP/mac15.mac-arm64" 2>/dev/null)
-    frc=$(cap 20 "$TMP/mac15.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac15.darwin-arm64"
+    fout=$(cap 20 "$TMP/mac15.darwin-arm64" 2>/dev/null)
+    frc=$(cap 20 "$TMP/mac15.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$frc" = 42 ] || fail "mac15 exec: expected rc=42, got '$frc'"
     printf '%s\n' "$fout" | grep -q '^str: Hello, native world!$' \
         || fail "mac15 stdout str row: ($fout)"
@@ -1114,12 +1114,12 @@ if [ -x ./build/rho-self ]; then
     say "leg 4 ok: the simple fmt surface runs on the mac host (string/int/bool holes, exit 42)"
     # the holed printf pin (native50) un-refused too — runs green
     cp tests/ir/native50.rho "$TMP/mac50b.rho"
-    cap 120 ./build/rho-self build "$TMP/mac50b.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac50b.rho" --target=darwin/arm64 \
         >"$TMP/mac50b.log" 2>&1 \
         || fail "rho-self native-mac holed build: $(tail -1 "$TMP/mac50b.log")"
-    chmod +x "$TMP/mac50b.mac-arm64"
-    hout=$(cap 20 "$TMP/mac50b.mac-arm64" 2>/dev/null)
-    hrc=$(cap 20 "$TMP/mac50b.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac50b.darwin-arm64"
+    hout=$(cap 20 "$TMP/mac50b.darwin-arm64" 2>/dev/null)
+    hrc=$(cap 20 "$TMP/mac50b.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$hrc" = 0 ] || fail "mac50b exec: expected rc=0, got '$hrc'"
     printf '%s\n' "$hout" | grep -q '^n=42$' \
         || fail "mac50b stdout: ($hout)"
@@ -1130,13 +1130,13 @@ if [ -x ./build/rho-self ]; then
     # (name+offset per frame), exits 101 (spec §7), and the text
     # is byte-identical across runs (the determinism law)
     cp tests/ir/panicbt.rho "$TMP/pbt.rho"
-    cap 120 ./build/rho-self build "$TMP/pbt.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/pbt.rho" --target=darwin/arm64 \
         >"$TMP/pbt.log" 2>&1 \
         || fail "rho-self native-mac panicbt build: $(tail -1 "$TMP/pbt.log")"
-    [ -s "$TMP/pbt.mac-arm64" ] || fail "no panicbt artifact"
-    chmod +x "$TMP/pbt.mac-arm64"
-    pbout1=$(cap 20 "$TMP/pbt.mac-arm64" 2>&1; true)
-    pbrc1=$(cap 20 "$TMP/pbt.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ -s "$TMP/pbt.darwin-arm64" ] || fail "no panicbt artifact"
+    chmod +x "$TMP/pbt.darwin-arm64"
+    pbout1=$(cap 20 "$TMP/pbt.darwin-arm64" 2>&1; true)
+    pbrc1=$(cap 20 "$TMP/pbt.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$pbrc1" = 101 ] || fail "panicbt exec: expected rc=101, got '$pbrc1'"
     printf '%s\n' "$pbout1" | head -1 | grep -q '^panic: boom at the bottom$' \
         || fail "panicbt header: ($pbout1)"
@@ -1196,17 +1196,17 @@ if [ -x ./build/rho-self ]; then
     if command -v docker >/dev/null 2>&1 \
        && docker image inspect alpine-gdb:x >/dev/null 2>&1; then
         cap 120 ./build/rho-self build tests/ir/dbgseat.rho \
-            --target=native-arm64 --debug >"$TMP/dbgw.log" 2>&1 \
-            || fail "rho-self native-arm64 dbg build: $(tail -1 "$TMP/dbgw.log")"
-        [ -s tests/ir/dbgseat.arm64 ] || fail "no dbg artifact"
+            --target=linux/arm64 --debug >"$TMP/dbgw.log" 2>&1 \
+            || fail "rho-self linux/arm64 dbg build: $(tail -1 "$TMP/dbgw.log")"
+        [ -s tests/ir/dbgseat.linux-arm64 ] || fail "no dbg artifact"
         gdbout=$(cap 55 docker run --rm \
             -v "$ROOT/tests/ir:/w/tests/ir:ro" \
-            -v "$ROOT/tests/ir/dbgseat.arm64:/w/dbgseat.arm64" \
+            -v "$ROOT/tests/ir/dbgseat.linux-arm64:/w/dbgseat.linux-arm64" \
             -w /w alpine-gdb:x /bin/sh -c \
-            "chmod +x ./dbgseat.arm64 && gdb -batch \
-             -ex 'file -readnow ./dbgseat.arm64' \
+            "chmod +x ./dbgseat.linux-arm64 && gdb -batch \
+             -ex 'file -readnow ./dbgseat.linux-arm64' \
              -ex 'break tests/ir/dbgseat.rho.work' -ex run -ex bt \
-             ./dbgseat.arm64 2>&1")
+             ./dbgseat.linux-arm64 2>&1")
         printf '%s\n' "$gdbout" | grep -q 'Breakpoint 1 at' \
             || fail "gdb never seated the by-name breakpoint: ($gdbout)"
         printf '%s\n' "$gdbout" | grep -q 'Breakpoint 1\.\{0,1\}[0-9]*, .*in tests/ir/dbgseat.rho.work' \
@@ -1217,15 +1217,15 @@ if [ -x ./build/rho-self ]; then
         # refuses inferior runs — 139h's own note): the breakpoint
         # SEATS and an address resolves to its line, no run needed
         cap 120 ./build/rho-self build tests/ir/dbgseat.rho \
-            --target=native-amd64 --debug >"$TMP/dbgw64.log" 2>&1 \
-            || fail "rho-self native-amd64 dbg build: $(tail -1 "$TMP/dbgw64.log")"
+            --target=linux/amd64 --debug >"$TMP/dbgw64.log" 2>&1 \
+            || fail "rho-self linux/amd64 dbg build: $(tail -1 "$TMP/dbgw64.log")"
         gdbout2=$(cap 55 docker run --rm --platform linux/amd64 \
-            -v "$ROOT/tests/ir/dbgseat.amd64:/w/dbgseat.amd64:ro" \
+            -v "$ROOT/tests/ir/dbgseat.linux-amd64:/w/dbgseat.linux-amd64:ro" \
             -w /w alpine-gdb-amd64:x /bin/sh -c \
-            "gdb -batch -ex 'file -readnow ./dbgseat.amd64' \
+            "gdb -batch -ex 'file -readnow ./dbgseat.linux-amd64' \
              -ex 'break tests/ir/dbgseat.rho.work' \
              -ex 'info functions work' \
-             ./dbgseat.amd64 2>&1")
+             ./dbgseat.linux-amd64 2>&1")
         printf '%s\n' "$gdbout2" | grep -q 'Breakpoint 1 at' \
             || fail "gdb amd64 never seated the by-name breakpoint: ($gdbout2)"
         printf '%s\n' "$gdbout2" | grep -q 'static void tests/ir/dbgseat.rho.work' \
@@ -1236,7 +1236,7 @@ if [ -x ./build/rho-self ]; then
     fi
     printf '%s\n' "$pbout1" | grep -q 'rho\.main+' \
         || fail "panicbt outermost frame (main): ($pbout1)"
-    pbout2=$(cap 20 "$TMP/pbt.mac-arm64" 2>&1; true)
+    pbout2=$(cap 20 "$TMP/pbt.darwin-arm64" 2>&1; true)
     [ "$pbout1" = "$pbout2" ] || fail "panicbt text not deterministic"
     say "leg 4 ok: PANIC BACKTRACE — $frames resolved frames, exit 101, byte-identical text"
     # E1's linux seats: the five cuts answer (extracted at the
@@ -1253,11 +1253,11 @@ if [ -x ./build/rho-self ]; then
     # rides in native53 (equal content, len mismatch, same-len
     # prefix mismatch, the empty pair)
     cp tests/ir/native53.rho "$TMP/mac53.rho"
-    cap 120 ./build/rho-self build "$TMP/mac53.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac53.rho" --target=darwin/arm64 \
         >"$TMP/mac53.log" 2>&1 \
         || fail "rho-self native-mac equality build: $(tail -1 "$TMP/mac53.log")"
-    chmod +x "$TMP/mac53.mac-arm64"
-    erc=$(cap 20 "$TMP/mac53.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac53.darwin-arm64"
+    erc=$(cap 20 "$TMP/mac53.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$erc" = 42 ] || fail "mac53 exec: expected rc=42, got '$erc'"
     say "leg 4 ok: string equality execs on the mac host (k.strequal, exit 42)"
     # N1.1f cut 2: the pad/directive family — npad/ndigits/zfill/
@@ -1265,12 +1265,12 @@ if [ -x ./build/rho-self ]; then
     # pooled runs normalized); every row byte-matches the wasm
     # lane (the leg-3 goldens, exec'd natively)
     cp tests/ir/native28.rho "$TMP/mac28.rho"
-    cap 120 ./build/rho-self build "$TMP/mac28.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac28.rho" --target=darwin/arm64 \
         >"$TMP/mac28.log" 2>&1 \
         || fail "rho-self native-mac directive build: $(tail -1 "$TMP/mac28.log")"
-    chmod +x "$TMP/mac28.mac-arm64"
-    p28=$(cap 20 "$TMP/mac28.mac-arm64" 2>/dev/null)
-    p28rc=$(cap 20 "$TMP/mac28.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac28.darwin-arm64"
+    p28=$(cap 20 "$TMP/mac28.darwin-arm64" 2>/dev/null)
+    p28rc=$(cap 20 "$TMP/mac28.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$p28rc" = 0 ] || fail "mac28 exec: expected rc=0, got '$p28rc'"
     printf '%s\n' "$p28" | grep -q '^\[-0000042\]$' \
         || fail "mac28 zfill row: ($p28)"
@@ -1280,12 +1280,12 @@ if [ -x ./build/rho-self ]; then
         || fail "mac28 center row: ($p28)"
     say "leg 4 ok: the pad/directive family execs on the mac host (width/align/zfill, native28)"
     cp tests/ir/native29.rho "$TMP/mac29.rho"
-    cap 120 ./build/rho-self build "$TMP/mac29.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac29.rho" --target=darwin/arm64 \
         >"$TMP/mac29.log" 2>&1 \
         || fail "rho-self native-mac base build: $(tail -1 "$TMP/mac29.log")"
-    chmod +x "$TMP/mac29.mac-arm64"
-    p29=$(cap 20 "$TMP/mac29.mac-arm64" 2>/dev/null)
-    p29rc=$(cap 20 "$TMP/mac29.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac29.darwin-arm64"
+    p29=$(cap 20 "$TMP/mac29.darwin-arm64" 2>/dev/null)
+    p29rc=$(cap 20 "$TMP/mac29.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$p29rc" = 0 ] || fail "mac29 exec: expected rc=0, got '$p29rc'"
     printf '%s\n' "$p29" | grep -q '^ff$' \
         || fail "mac29 hex row: ($p29)"
@@ -1298,12 +1298,12 @@ if [ -x ./build/rho-self ]; then
     # row-preserving widening (buf_alloc's Buf2 dst + the nb_*
     # composites + the [np-8] len reloads on full pointers)
     cp tests/ir/native54.rho "$TMP/mac54.rho"
-    cap 120 ./build/rho-self build "$TMP/mac54.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac54.rho" --target=darwin/arm64 \
         >"$TMP/mac54.log" 2>&1 \
         || fail "rho-self native-mac format-verb build: $(tail -1 "$TMP/mac54.log")"
-    chmod +x "$TMP/mac54.mac-arm64"
-    fvo=$(cap 20 "$TMP/mac54.mac-arm64" 2>/dev/null)
-    fvrc=$(cap 20 "$TMP/mac54.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac54.darwin-arm64"
+    fvo=$(cap 20 "$TMP/mac54.darwin-arm64" 2>/dev/null)
+    fvrc=$(cap 20 "$TMP/mac54.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$fvrc" = 42 ] || fail "mac54 exec: expected rc=42, got '$fvrc'"
     printf '%s\n' "$fvo" | grep -q '^abc-def/true false/\[   42\]\[42   \]\[ 42  \]\[-0042\]$' \
         || fail "mac54 format-verb row: ($fvo)"
@@ -1314,12 +1314,12 @@ if [ -x ./build/rho-self ]; then
     # cores + both hole lanes seat directly (no syscalls, no
     # absolute refs); the leg-3 goldens pin the laws on the host
     cp tests/ir/native17.rho "$TMP/mac17.rho"
-    cap 120 ./build/rho-self build "$TMP/mac17.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac17.rho" --target=darwin/arm64 \
         >"$TMP/mac17.log" 2>&1 \
         || fail "rho-self native-mac float build: $(tail -1 "$TMP/mac17.log")"
-    chmod +x "$TMP/mac17.mac-arm64"
-    f17=$(cap 20 "$TMP/mac17.mac-arm64" 2>/dev/null)
-    f17rc=$(cap 20 "$TMP/mac17.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac17.darwin-arm64"
+    f17=$(cap 20 "$TMP/mac17.darwin-arm64" 2>/dev/null)
+    f17rc=$(cap 20 "$TMP/mac17.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$f17rc" = 0 ] || fail "mac17 exec: expected rc=0, got '$f17rc'"
     printf '%s\n' "$f17" | grep -q '^0.00 1 -1.5$' \
         || fail "mac17 fix row: ($f17)"
@@ -1338,12 +1338,12 @@ if [ -x ./build/rho-self ]; then
     # the positive errno under C) + the buf-ptr normalizer; exec'd
     # INSIDE $TMP (the suite writes rho_io_suite.txt)
     cp tests/ir/native42.rho "$TMP/mac42.rho"
-    cap 120 ./build/rho-self build "$TMP/mac42.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac42.rho" --target=darwin/arm64 \
         >"$TMP/mac42.log" 2>&1 \
         || fail "rho-self native-mac io build: $(tail -1 "$TMP/mac42.log")"
-    chmod +x "$TMP/mac42.mac-arm64"
-    o42=$(cd "$TMP" && cap 20 ./mac42.mac-arm64 2>/dev/null)
-    o42rc=$(cd "$TMP" && cap 20 ./mac42.mac-arm64 >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac42.darwin-arm64"
+    o42=$(cd "$TMP" && cap 20 ./mac42.darwin-arm64 2>/dev/null)
+    o42rc=$(cd "$TMP" && cap 20 ./mac42.darwin-arm64 >/dev/null 2>&1; echo $?)
     [ "$o42rc" = 0 ] || fail "mac42 exec: expected rc=0, got '$o42rc'"
     printf '%s\n' "$o42" | grep -q '^absent: open failed$' \
         || fail "mac42 absent row: ($o42)"
@@ -1353,12 +1353,12 @@ if [ -x ./build/rho-self ]; then
     # N1.1f cut 6: the FNV hash family — the scalar seats direct,
     # the str twin through the dual-test ptr normalizer
     cp tests/ir/native55.rho "$TMP/mac55.rho"
-    cap 120 ./build/rho-self build "$TMP/mac55.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac55.rho" --target=darwin/arm64 \
         >"$TMP/mac55.log" 2>&1 \
         || fail "rho-self native-mac fnv build: $(tail -1 "$TMP/mac55.log")"
-    chmod +x "$TMP/mac55.mac-arm64"
-    o55=$(cap 20 "$TMP/mac55.mac-arm64" 2>/dev/null)
-    o55rc=$(cap 20 "$TMP/mac55.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac55.darwin-arm64"
+    o55=$(cap 20 "$TMP/mac55.darwin-arm64" 2>/dev/null)
+    o55rc=$(cap 20 "$TMP/mac55.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o55rc" = 42 ] || fail "mac55 exec: expected rc=42, got '$o55rc'"
     printf '%s\n' "$o55" | grep -q '^maps 7 3 2 2 2 1$' \
         || fail "mac55 maps row: ($o55)"
@@ -1366,12 +1366,12 @@ if [ -x ./build/rho-self ]; then
     # N1.1f cut 6: Neg/Not + the I32 sign law (the chained neg,
     # the slice-loaded negative, the float negate)
     cp tests/ir/native56.rho "$TMP/mac56.rho"
-    cap 120 ./build/rho-self build "$TMP/mac56.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac56.rho" --target=darwin/arm64 \
         >"$TMP/mac56.log" 2>&1 \
         || fail "rho-self native-mac neg build: $(tail -1 "$TMP/mac56.log")"
-    chmod +x "$TMP/mac56.mac-arm64"
-    o56=$(cap 20 "$TMP/mac56.mac-arm64" 2>/dev/null)
-    o56rc=$(cap 20 "$TMP/mac56.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac56.darwin-arm64"
+    o56=$(cap 20 "$TMP/mac56.darwin-arm64" 2>/dev/null)
+    o56rc=$(cap 20 "$TMP/mac56.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o56rc" = 42 ] || fail "mac56 exec: expected rc=42, got '$o56rc'"
     # f3668fe's integral fast path prints -0.0 (the corpus 013
     # row's own pin; the cli56 row's mac twin)
@@ -1382,11 +1382,11 @@ if [ -x ./build/rho-self ]; then
     say "leg 4 ok: Neg/Not + the I32 sign law exec on the mac host (exit 42)"
     # N1.1f cut 6: the minimal fnv pin (the battery's own file)
     cp tests/ir/native57.rho "$TMP/mac57.rho"
-    cap 120 ./build/rho-self build "$TMP/mac57.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac57.rho" --target=darwin/arm64 \
         >"$TMP/mac57.log" 2>&1 \
         || fail "rho-self native-mac fnv-min build: $(tail -1 "$TMP/mac57.log")"
-    chmod +x "$TMP/mac57.mac-arm64"
-    o57rc=$(cap 20 "$TMP/mac57.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac57.darwin-arm64"
+    o57rc=$(cap 20 "$TMP/mac57.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o57rc" = 42 ] || fail "mac57 exec: expected rc=42, got '$o57rc'"
     say "leg 4 ok: the minimal fnv pin execs on the mac host (one i64-key Map, exit 42)"
     # session 51: THE REF-WIDTH LAW — multi-ref structs over the
@@ -1394,12 +1394,12 @@ if [ -x ./build/rho-self ]; then
     # the load-site dual test + the retain/release boundary
     # normalizers rebuild the pointers
     cp tests/ir/native58.rho "$TMP/mac58.rho"
-    cap 120 ./build/rho-self build "$TMP/mac58.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac58.rho" --target=darwin/arm64 \
         >"$TMP/mac58.log" 2>&1 \
         || fail "rho-self native-mac refwidth build: $(tail -1 "$TMP/mac58.log")"
-    chmod +x "$TMP/mac58.mac-arm64"
-    o58=$(cap 20 "$TMP/mac58.mac-arm64" 2>/dev/null)
-    o58rc=$(cap 20 "$TMP/mac58.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac58.darwin-arm64"
+    o58=$(cap 20 "$TMP/mac58.darwin-arm64" 2>/dev/null)
+    o58rc=$(cap 20 "$TMP/mac58.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o58rc" = 42 ] || fail "mac58 exec: expected rc=42, got '$o58rc'"
     printf '%s\n' "$o58" | grep -q '^sums 33 4 200 4$' \
         || fail "mac58 sums row: ($o58)"
@@ -1408,11 +1408,11 @@ if [ -x ./build/rho-self ]; then
     # hook spills to its frame, never seating rbx/r12..r15 (where
     # the rt fns park state across their calls)
     cp tests/ir/native59.rho "$TMP/mac59.rho"
-    cap 120 ./build/rho-self build "$TMP/mac59.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac59.rho" --target=darwin/arm64 \
         >"$TMP/mac59.log" 2>&1 \
         || fail "rho-self native-mac pressure build: $(tail -1 "$TMP/mac59.log")"
-    chmod +x "$TMP/mac59.mac-arm64"
-    o59rc=$(cap 20 "$TMP/mac59.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac59.darwin-arm64"
+    o59rc=$(cap 20 "$TMP/mac59.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o59rc" = 42 ] || fail "mac59 exec: expected rc=42, got '$o59rc'"
     say "leg 4 ok: the callee-saved exclusion execs on the mac host (the pressure drop hook, exit 42)"
     # session 52: THE UNALIGNED-WIDE LAW — enum payload lanes at
@@ -1420,12 +1420,12 @@ if [ -x ./build/rho-self ]; then
     # LEA + zero-offset forms; also carries the stamp-seat and
     # both-spilled store laws (the full main is the pressure row)
     cp tests/ir/native62.rho "$TMP/mac62.rho"
-    cap 120 ./build/rho-self build "$TMP/mac62.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac62.rho" --target=darwin/arm64 \
         >"$TMP/mac62.log" 2>&1 \
         || fail "rho-self native-mac wide build: $(tail -1 "$TMP/mac62.log")"
-    chmod +x "$TMP/mac62.mac-arm64"
-    o62=$(cap 20 "$TMP/mac62.mac-arm64" 2>/dev/null)
-    o62rc=$(cap 20 "$TMP/mac62.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac62.darwin-arm64"
+    o62=$(cap 20 "$TMP/mac62.darwin-arm64" 2>/dev/null)
+    o62rc=$(cap 20 "$TMP/mac62.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o62rc" = 42 ] || fail "mac62 exec: expected rc=42, got '$o62rc'"
     printf '%s\n' "$o62" | grep -q '^wide ok$' \
         || fail "mac62 wide-ok row: ($o62)"
@@ -1433,34 +1433,34 @@ if [ -x ./build/rho-self ]; then
     # session 52: THE F32 MEMORY SEAT — f32 fields through the
     # S-width forms with the narrowing stores
     cp tests/ir/native63.rho "$TMP/mac63.rho"
-    cap 120 ./build/rho-self build "$TMP/mac63.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac63.rho" --target=darwin/arm64 \
         >"$TMP/mac63.log" 2>&1 \
         || fail "rho-self native-mac f32seat build: $(tail -1 "$TMP/mac63.log")"
-    chmod +x "$TMP/mac63.mac-arm64"
-    o63rc=$(cap 20 "$TMP/mac63.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac63.darwin-arm64"
+    o63rc=$(cap 20 "$TMP/mac63.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o63rc" = 42 ] || fail "mac63 exec: expected rc=42, got '$o63rc'"
     say "leg 4 ok: the f32 memory seat execs on the mac host (S-width fields + narrowing stores, exit 42)"
     # N1.1g cut 2: the eq engine's darwin seat — the state and
     # the step table through the x27 window, the trap through
     # the x16 syscall convention
     cp tests/ir/native60.rho "$TMP/mac60.rho"
-    cap 120 ./build/rho-self build "$TMP/mac60.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac60.rho" --target=darwin/arm64 \
         >"$TMP/mac60.log" 2>&1 \
         || fail "rho-self native-mac eq build: $(tail -1 "$TMP/mac60.log")"
-    chmod +x "$TMP/mac60.mac-arm64"
-    o60=$(cap 20 "$TMP/mac60.mac-arm64" 2>/dev/null)
-    o60rc=$(cap 20 "$TMP/mac60.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac60.darwin-arm64"
+    o60=$(cap 20 "$TMP/mac60.darwin-arm64" 2>/dev/null)
+    o60rc=$(cap 20 "$TMP/mac60.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o60rc" = 42 ] || fail "mac60 exec: expected rc=42, got '$o60rc'"
     printf '%s\n' "$o60" | grep -q '^eq ok$' \
         || fail "mac60 eq-ok row: ($o60)"
     say "leg 4 ok: the eq engine execs on the mac host (the window-routed state, exit 42)"
     cp tests/ir/native61.rho "$TMP/mac61.rho"
-    cap 120 ./build/rho-self build "$TMP/mac61.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac61.rho" --target=darwin/arm64 \
         >"$TMP/mac61.log" 2>&1 \
         || fail "rho-self native-mac eqcycle build: $(tail -1 "$TMP/mac61.log")"
-    chmod +x "$TMP/mac61.mac-arm64"
-    o61=$(cap 20 "$TMP/mac61.mac-arm64" 2>&1)
-    o61rc=$(cap 20 "$TMP/mac61.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac61.darwin-arm64"
+    o61=$(cap 20 "$TMP/mac61.darwin-arm64" 2>&1)
+    o61rc=$(cap 20 "$TMP/mac61.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o61rc" = 101 ] || fail "mac61 exec: expected rc=101, got '$o61rc'"
     printf '%s\n' "$o61" | grep -q '^panic: eq cycle$' \
         || fail "mac61 cycle line: ($o61)"
@@ -1469,12 +1469,12 @@ if [ -x ./build/rho-self ]; then
     # inclusive copy count, the re-base store — the amd64 audit's
     # own row, proven on the mac seat too)
     cp tests/ir/native64.rho "$TMP/mac64.rho"
-    cap 120 ./build/rho-self build "$TMP/mac64.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac64.rho" --target=darwin/arm64 \
         >"$TMP/mac64.log" 2>&1 \
         || fail "rho-self native-mac eqboundary build: $(tail -1 "$TMP/mac64.log")"
-    chmod +x "$TMP/mac64.mac-arm64"
-    o64=$(cap 20 "$TMP/mac64.mac-arm64" 2>/dev/null)
-    o64rc=$(cap 20 "$TMP/mac64.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac64.darwin-arm64"
+    o64=$(cap 20 "$TMP/mac64.darwin-arm64" 2>/dev/null)
+    o64rc=$(cap 20 "$TMP/mac64.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o64rc" = 42 ] || fail "mac64 exec: expected rc=42, got '$o64rc'"
     printf '%s\n' "$o64" | grep -q '^boundary ok$' \
         || fail "mac64 boundary-ok row: ($o64)"
@@ -1482,77 +1482,77 @@ if [ -x ./build/rho-self ]; then
     # N1.1h cut 2: the hash engine on the mac host (the acc
     # helpers own the x27 state seat — the MAC BSS LAW)
     cp tests/ir/native65.rho "$TMP/mac65.rho"
-    cap 120 ./build/rho-self build "$TMP/mac65.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac65.rho" --target=darwin/arm64 \
         >"$TMP/mac65.log" 2>&1 \
         || fail "rho-self native-mac hash build: $(tail -1 "$TMP/mac65.log")"
-    chmod +x "$TMP/mac65.mac-arm64"
-    o65=$(cap 20 "$TMP/mac65.mac-arm64" 2>/dev/null)
-    o65rc=$(cap 20 "$TMP/mac65.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac65.darwin-arm64"
+    o65=$(cap 20 "$TMP/mac65.darwin-arm64" 2>/dev/null)
+    o65rc=$(cap 20 "$TMP/mac65.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o65rc" = 42 ] || fail "mac65 exec: expected rc=42, got '$o65rc'"
     printf '%s\n' "$o65" | grep -q '^hash ok$' \
         || fail "mac65 hash-ok row: ($o65)"
     say "leg 4 ok: the hash engine execs on the mac host (struct keys, exit 42)"
     cp tests/ir/native66.rho "$TMP/mac66.rho"
-    cap 120 ./build/rho-self build "$TMP/mac66.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac66.rho" --target=darwin/arm64 \
         >"$TMP/mac66.log" 2>&1 \
         || fail "rho-self native-mac hashcycle build: $(tail -1 "$TMP/mac66.log")"
-    chmod +x "$TMP/mac66.mac-arm64"
-    o66=$(cap 20 "$TMP/mac66.mac-arm64" 2>&1)
-    o66rc=$(cap 20 "$TMP/mac66.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac66.darwin-arm64"
+    o66=$(cap 20 "$TMP/mac66.darwin-arm64" 2>&1)
+    o66rc=$(cap 20 "$TMP/mac66.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o66rc" = 101 ] || fail "mac66 exec: expected rc=101, got '$o66rc'"
     printf '%s\n' "$o66" | grep -q '^panic: hash cycle$' \
         || fail "mac66 cycle line: ($o66)"
     say "leg 4 ok: the hash cycle panics on the mac host (rc 101 + the wasm lane's line)"
     # N1.1i cut 1: the static cells on the mac host (the x27 seat)
     cp tests/ir/native68.rho "$TMP/mac68.rho"
-    cap 120 ./build/rho-self build "$TMP/mac68.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac68.rho" --target=darwin/arm64 \
         >"$TMP/mac68.log" 2>&1 \
         || fail "rho-self native-mac statics build: $(tail -1 "$TMP/mac68.log")"
-    chmod +x "$TMP/mac68.mac-arm64"
-    o68=$(cap 20 "$TMP/mac68.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac68.darwin-arm64"
+    o68=$(cap 20 "$TMP/mac68.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o68" = 42 ] || fail "mac68 exec: expected rc=42, got '$o68'"
     say "leg 4 ok: the static cells exec on the mac host (every lane, exit 42)"
     # N1.1i cut 2: the string statics (the pair cell) + the boundary
     # pool law on the mac host — the prints-first seat
     cp tests/ir/native69.rho "$TMP/mac69.rho"
-    cap 120 ./build/rho-self build "$TMP/mac69.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac69.rho" --target=darwin/arm64 \
         >"$TMP/mac69.log" 2>&1 \
         || fail "rho-self native-mac string-statics build: $(tail -1 "$TMP/mac69.log")"
-    chmod +x "$TMP/mac69.mac-arm64"
-    o69=$(cap 20 "$TMP/mac69.mac-arm64" 2>/dev/null)
-    o69rc=$(cap 20 "$TMP/mac69.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac69.darwin-arm64"
+    o69=$(cap 20 "$TMP/mac69.darwin-arm64" 2>/dev/null)
+    o69rc=$(cap 20 "$TMP/mac69.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o69rc" = 42 ] || fail "mac69 exec: expected rc=42, got '$o69rc'"
     printf '%s\n' "$o69" | grep -q '^label=eightchr brand=eightchr-x$' \
         || fail "mac69 row: ($o69)"
     say "leg 4 ok: the string statics exec on the mac host (the pair cell's lanes, exit 42)"
     cp tests/ir/native72.rho "$TMP/mac72.rho"
-    cap 120 ./build/rho-self build "$TMP/mac72.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac72.rho" --target=darwin/arm64 \
         >"$TMP/mac72.log" 2>&1 \
         || fail "rho-self native-mac boundary build: $(tail -1 "$TMP/mac72.log")"
-    chmod +x "$TMP/mac72.mac-arm64"
-    o72=$(cap 20 "$TMP/mac72.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac72.darwin-arm64"
+    o72=$(cap 20 "$TMP/mac72.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o72" = 42 ] || fail "mac72 exec: expected rc=42, got '$o72'"
     say "leg 4 ok: the boundary pool law execs on the mac host (the empty string of a zero-byte pool, exit 42)"
     # the weak family on the mac host (the mac table rides the
     # seat-free linux arms — this row is that law's exec pin)
     cp tests/ir/native73.rho "$TMP/mac73.rho"
-    cap 120 ./build/rho-self build "$TMP/mac73.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac73.rho" --target=darwin/arm64 \
         >"$TMP/mac73.log" 2>&1 \
         || fail "rho-self native-mac weak build: $(tail -1 "$TMP/mac73.log")"
-    chmod +x "$TMP/mac73.mac-arm64"
-    o73=$(cap 20 "$TMP/mac73.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac73.darwin-arm64"
+    o73=$(cap 20 "$TMP/mac73.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o73" = 42 ] || fail "mac73 exec: expected rc=42, got '$o73'"
     say "leg 4 ok: the weak family execs on the mac host (views, the masked death, exit 42)"
     # session 59: the managed slice-element walkers on the mac
     # host (the bss table's slice band; the drops in the wasm
     # lane's own order — the full-output compare)
     cp tests/ir/native74.rho "$TMP/mac74.rho"
-    cap 120 ./build/rho-self build "$TMP/mac74.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac74.rho" --target=darwin/arm64 \
         >"$TMP/mac74.log" 2>&1 \
         || fail "rho-self native-mac walker build: $(tail -1 "$TMP/mac74.log")"
-    chmod +x "$TMP/mac74.mac-arm64"
-    o74=$(cap 20 "$TMP/mac74.mac-arm64" 2>/dev/null)
-    o74rc=$(cap 20 "$TMP/mac74.mac-arm64" >/dev/null 2>&1; echo $?)
+    chmod +x "$TMP/mac74.darwin-arm64"
+    o74=$(cap 20 "$TMP/mac74.darwin-arm64" 2>/dev/null)
+    o74rc=$(cap 20 "$TMP/mac74.darwin-arm64" >/dev/null 2>&1; echo $?)
     [ "$o74rc" = 42 ] || fail "mac74 exec: expected rc=42, got '$o74rc'"
     printf 'd3\nd2\nd1\nd7\nok74\nd10\nd11\n' > "$TMP/mac74.exp"
     printf '%s\n' "$o74" > "$TMP/mac74.out"
@@ -1570,10 +1570,10 @@ if [ -x ./build/rho-self ]; then
     # poisons the kernel's cached state for that inode (dyld
     # hangs on the NEXT exec of the same path)
     cp tests/ir/native75.rho "$TMP/mac75.rho"
-    cap 120 ./build/rho-self build "$TMP/mac75.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac75.rho" --target=darwin/arm64 \
         >"$TMP/mac75.log" 2>&1 \
         || fail "rho-self native-mac pair-cell build: $(tail -1 "$TMP/mac75.log")"
-    cp "$TMP/mac75.mac-arm64" "$TMP/mac75.run"
+    cp "$TMP/mac75.darwin-arm64" "$TMP/mac75.run"
     chmod +x "$TMP/mac75.run"
     o75=$(cap 20 "$TMP/mac75.run" 2>/dev/null)
     o75rc=$(cap 20 "$TMP/mac75.run" >/dev/null 2>&1; echo $?)
@@ -1591,10 +1591,10 @@ if [ -x ./build/rho-self ]; then
     # dangling fn_k.append label — a latent mac-lane defect this
     # E2E caught). Fresh-name copy per the mac exec-cache law
     cp tests/ir/native76.rho "$TMP/mac76.rho"
-    cap 120 ./build/rho-self build "$TMP/mac76.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac76.rho" --target=darwin/arm64 \
         >"$TMP/mac76.log" 2>&1 \
         || fail "rho-self native-mac cast build: $(tail -1 "$TMP/mac76.log")"
-    cp "$TMP/mac76.mac-arm64" "$TMP/mac76.run"
+    cp "$TMP/mac76.darwin-arm64" "$TMP/mac76.run"
     chmod +x "$TMP/mac76.run"
     o76=$(cap 20 "$TMP/mac76.run" 2>/dev/null)
     o76rc=$(cap 20 "$TMP/mac76.run" >/dev/null 2>&1; echo $?)
@@ -1605,10 +1605,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac76 cast family: ($(cat "$TMP/mac76.out" | tr '\n' ' '))"
     say "leg 4 ok: the float<->int cast family execs on the mac host (trunc_sat edges + int converts, boot's bytes, exit 42)"
     cp tests/ir/native77.rho "$TMP/mac77.rho"
-    cap 120 ./build/rho-self build "$TMP/mac77.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac77.rho" --target=darwin/arm64 \
         >"$TMP/mac77.log" 2>&1 \
         || fail "rho-self native-mac int->f32 build: $(tail -1 "$TMP/mac77.log")"
-    cp "$TMP/mac77.mac-arm64" "$TMP/mac77.run"
+    cp "$TMP/mac77.darwin-arm64" "$TMP/mac77.run"
     chmod +x "$TMP/mac77.run"
     o77=$(cap 20 "$TMP/mac77.run" 2>/dev/null)
     o77rc=$(cap 20 "$TMP/mac77.run" >/dev/null 2>&1; echo $?)
@@ -1619,10 +1619,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac77 int->f32 seat: ($(cat "$TMP/mac77.out" | tr '\n' ' '))"
     say "leg 4 ok: the int->f32 seat execs on the mac host (all four converts + the edge tail, boot's bytes, exit 42)"
     cp tests/ir/native78.rho "$TMP/mac78.rho"
-    cap 120 ./build/rho-self build "$TMP/mac78.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac78.rho" --target=darwin/arm64 \
         >"$TMP/mac78.log" 2>&1 \
         || fail "rho-self native-mac float-eq build: $(tail -1 "$TMP/mac78.log")"
-    cp "$TMP/mac78.mac-arm64" "$TMP/mac78.run"
+    cp "$TMP/mac78.darwin-arm64" "$TMP/mac78.run"
     chmod +x "$TMP/mac78.run"
     o78=$(cap 20 "$TMP/mac78.run" 2>/dev/null)
     o78rc=$(cap 20 "$TMP/mac78.run" >/dev/null 2>&1; echo $?)
@@ -1633,10 +1633,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac78 float-eq: ($(cat "$TMP/mac78.out" | tr '\n' ' '))"
     say "leg 4 ok: the float-slot eq family execs on the mac host (numeric slots, NaN, the f64 payload — exit 42)"
     cp tests/ir/native79.rho "$TMP/mac79.rho"
-    cap 120 ./build/rho-self build "$TMP/mac79.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac79.rho" --target=darwin/arm64 \
         >"$TMP/mac79.log" 2>&1 \
         || fail "rho-self native-mac enum-tag build: $(tail -1 "$TMP/mac79.log")"
-    cp "$TMP/mac79.mac-arm64" "$TMP/mac79.run"
+    cp "$TMP/mac79.darwin-arm64" "$TMP/mac79.run"
     chmod +x "$TMP/mac79.run"
     o79=$(cap 20 "$TMP/mac79.run" 2>/dev/null)
     o79rc=$(cap 20 "$TMP/mac79.run" >/dev/null 2>&1; echo $?)
@@ -1647,10 +1647,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac79 enum-tag: ($(cat "$TMP/mac79.out" | tr '\n' ' '))"
     say "leg 4 ok: the enum-tag as family execs on the mac host (the ring leg-2 unblocker — exit 42)"
     cp tests/ir/native80.rho "$TMP/mac80.rho"
-    cap 120 ./build/rho-self build "$TMP/mac80.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac80.rho" --target=darwin/arm64 \
         >"$TMP/mac80.log" 2>&1 \
         || fail "rho-self native-mac sub32 build: $(tail -1 "$TMP/mac80.log")"
-    cp "$TMP/mac80.mac-arm64" "$TMP/mac80.run"
+    cp "$TMP/mac80.darwin-arm64" "$TMP/mac80.run"
     chmod +x "$TMP/mac80.run"
     o80=$(cap 20 "$TMP/mac80.run" 2>/dev/null)
     o80rc=$(cap 20 "$TMP/mac80.run" >/dev/null 2>&1; echo $?)
@@ -1661,10 +1661,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac80 sub32: ($(cat "$TMP/mac80.out" | tr '\n' ' '))"
     say "leg 4 ok: the sub-32 truncation family execs on the mac host (u8/i8/u16/i16 wrap + widen, boot's bytes — exit 42)"
     cp tests/ir/native81.rho "$TMP/mac81.rho"
-    cap 500 ./build/rho-self build "$TMP/mac81.rho" --target=native-mac-arm64 \
+    cap 500 ./build/rho-self build "$TMP/mac81.rho" --target=darwin/arm64 \
         >"$TMP/mac81.log" 2>&1 \
         || fail "rho-self native-mac park81 build: $(tail -1 "$TMP/mac81.log")"
-    cp "$TMP/mac81.mac-arm64" "$TMP/mac81.run"
+    cp "$TMP/mac81.darwin-arm64" "$TMP/mac81.run"
     chmod +x "$TMP/mac81.run"
     o81=$(cap 20 "$TMP/mac81.run" 2>/dev/null)
     o81rc=$(cap 20 "$TMP/mac81.run" >/dev/null 2>&1; echo $?)
@@ -1675,10 +1675,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac81 park: ($(cat "$TMP/mac81.out" | tr '\n' ' '))"
     say "leg 4 ok: the slot-reuse park chain execs on the mac host (600 reused seats, value-checked — exit 42)"
     cp tests/ir/native82.rho "$TMP/mac82.rho"
-    cap 120 ./build/rho-self build "$TMP/mac82.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac82.rho" --target=darwin/arm64 \
         >"$TMP/mac82.log" 2>&1 \
         || fail "rho-self native-mac scalar-top build: $(tail -1 "$TMP/mac82.log")"
-    cp "$TMP/mac82.mac-arm64" "$TMP/mac82.run"
+    cp "$TMP/mac82.darwin-arm64" "$TMP/mac82.run"
     chmod +x "$TMP/mac82.run"
     o82=$(cap 20 "$TMP/mac82.run" 2>/dev/null)
     o82rc=$(cap 20 "$TMP/mac82.run" >/dev/null 2>&1; echo $?)
@@ -1689,10 +1689,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac82 scalar-top: ($(cat "$TMP/mac82.out" | tr '\n' ' '))"
     say "leg 4 ok: the scalar-top match family execs on the mac host (bool/int/float/or rows, value-checked — exit 42)"
     cp tests/ir/native84.rho "$TMP/mac84.rho"
-    cap 120 ./build/rho-self build "$TMP/mac84.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac84.rho" --target=darwin/arm64 \
         > "$TMP/mac84.log" 2>&1 \
         || fail "rho-self native-mac strpat build: $(tail -1 "$TMP/mac84.log")"
-    cp "$TMP/mac84.mac-arm64" "$TMP/mac84.run"
+    cp "$TMP/mac84.darwin-arm64" "$TMP/mac84.run"
     chmod +x "$TMP/mac84.run"
     o84=$(cap 20 "$TMP/mac84.run" 2>/dev/null)
     o84rc=$(cap 20 "$TMP/mac84.run" >/dev/null 2>&1; echo $?)
@@ -1703,10 +1703,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac84 strpat: ($(cat "$TMP/mac84.out" | tr '\n' ' '))"
     say "leg 4 ok: the string-literal pattern family execs on the mac host (byte equality, row contexts, value-checked — exit 42)"
     cp tests/ir/native85.rho "$TMP/mac85.rho"
-    cap 120 ./build/rho-self build "$TMP/mac85.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac85.rho" --target=darwin/arm64 \
         > "$TMP/mac85.log" 2>&1 \
         || fail "rho-self native-mac structpat build: $(tail -1 "$TMP/mac85.log")"
-    cp "$TMP/mac85.mac-arm64" "$TMP/mac85.run"
+    cp "$TMP/mac85.darwin-arm64" "$TMP/mac85.run"
     chmod +x "$TMP/mac85.run"
     o85=$(cap 20 "$TMP/mac85.run" 2>/dev/null)
     o85rc=$(cap 20 "$TMP/mac85.run" >/dev/null 2>&1; echo $?)
@@ -1717,10 +1717,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac85 structpat: ($(cat "$TMP/mac85.out" | tr '\n' ' '))"
     say "leg 4 ok: the struct-pattern family execs on the mac host (byte-offset field tests, nested + generic + string/f64 fields, value-checked — exit 42)"
     cp tests/ir/native83.rho "$TMP/mac83.rho"
-    cap 120 ./build/rho-self build "$TMP/mac83.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac83.rho" --target=darwin/arm64 \
         > "$TMP/mac83.log" 2>&1 \
         || fail "rho-self native-mac rowlit build: $(tail -1 "$TMP/mac83.log")"
-    cp "$TMP/mac83.mac-arm64" "$TMP/mac83.run"
+    cp "$TMP/mac83.darwin-arm64" "$TMP/mac83.run"
     chmod +x "$TMP/mac83.run"
     o83=$(cap 20 "$TMP/mac83.run" 2>/dev/null)
     o83rc=$(cap 20 "$TMP/mac83.run" >/dev/null 2>&1; echo $?)
@@ -1731,10 +1731,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac83 rowlit: ($(cat "$TMP/mac83.out" | tr '\n' ' '))"
     say "leg 4 ok: the row-context literal family execs on the mac host (bool/float/int payload literals, negative sub-32 rows — value-checked, exit 42)"
     cp tests/ir/native86.rho "$TMP/mac86.rho"
-    cap 120 ./build/rho-self build "$TMP/mac86.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac86.rho" --target=darwin/arm64 \
         > "$TMP/mac86.log" 2>&1 \
         || fail "rho-self native-mac formlaw build: $(tail -1 "$TMP/mac86.log")"
-    cp "$TMP/mac86.mac-arm64" "$TMP/mac86.run"
+    cp "$TMP/mac86.darwin-arm64" "$TMP/mac86.run"
     chmod +x "$TMP/mac86.run"
     o86=$(cap 20 "$TMP/mac86.run" 2>/dev/null)
     o86rc=$(cap 20 "$TMP/mac86.run" >/dev/null 2>&1; echo $?)
@@ -1745,10 +1745,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac86 formlaw: ($(cat "$TMP/mac86.out" | tr '\n' ' '))"
     say "leg 4 ok: the lane-0 form law family execs on the mac host (negatives, wraps, casts, payload parks — value-checked, exit 42)"
     cp tests/ir/native87.rho "$TMP/mac87.rho"
-    cap 120 ./build/rho-self build "$TMP/mac87.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac87.rho" --target=darwin/arm64 \
         > "$TMP/mac87.log" 2>&1 \
         || fail "rho-self native-mac litstore build: $(tail -1 "$TMP/mac87.log")"
-    cp "$TMP/mac87.mac-arm64" "$TMP/mac87.run"
+    cp "$TMP/mac87.darwin-arm64" "$TMP/mac87.run"
     chmod +x "$TMP/mac87.run"
     o87=$(cap 20 "$TMP/mac87.run" 2>/dev/null)
     o87rc=$(cap 20 "$TMP/mac87.run" >/dev/null 2>&1; echo $?)
@@ -1759,10 +1759,10 @@ if [ -x ./build/rho-self ]; then
         || fail "mac87 litstore: ($(cat "$TMP/mac87.out" | tr '\n' ' '))"
     say "leg 4 ok: the literal-field store family execs on the mac host (inline makes + literal fields — value-checked, exit 42)"
     cp tests/ir/native88.rho "$TMP/mac88.rho"
-    cap 120 ./build/rho-self build "$TMP/mac88.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac88.rho" --target=darwin/arm64 \
         > "$TMP/mac88.log" 2>&1 \
         || fail "rho-self native-mac facts build: $(tail -1 "$TMP/mac88.log")"
-    cp "$TMP/mac88.mac-arm64" "$TMP/mac88.run"
+    cp "$TMP/mac88.darwin-arm64" "$TMP/mac88.run"
     chmod +x "$TMP/mac88.run"
     o88=$(cap 20 "$TMP/mac88.run" 2>/dev/null)
     o88rc=$(cap 20 "$TMP/mac88.run" >/dev/null 2>&1; echo $?)
@@ -1776,10 +1776,10 @@ if [ -x ./build/rho-self ]; then
     # repo root), so the $TMP copy sees std/native like every
     # other leg
     cp tests/ir/native90.rho "$TMP/mac90.rho"
-    cap 120 ./build/rho-self build "$TMP/mac90.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac90.rho" --target=darwin/arm64 \
         > "$TMP/mac90.log" 2>&1 \
         || fail "rho-self native-mac std.native build: $(tail -1 "$TMP/mac90.log")"
-    cp "$TMP/mac90.mac-arm64" "$TMP/mac90.run"
+    cp "$TMP/mac90.darwin-arm64" "$TMP/mac90.run"
     chmod +x "$TMP/mac90.run"
     o90=$(cap 20 "$TMP/mac90.run" 2>/dev/null)
     o90rc=$(cap 20 "$TMP/mac90.run" >/dev/null 2>&1; echo $?)
@@ -1794,10 +1794,10 @@ if [ -x ./build/rho-self ]; then
     # wasm roads always seated the class, the native isels gained
     # the arm with the trap bytes)
     cp tests/ir/native92.rho "$TMP/mac92.rho"
-    cap 120 ./build/rho-self build "$TMP/mac92.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/mac92.rho" --target=darwin/arm64 \
         > "$TMP/mac92.log" 2>&1 \
         || fail "rho-self native-mac no-break build: $(tail -1 "$TMP/mac92.log")"
-    cp "$TMP/mac92.mac-arm64" "$TMP/mac92.run"
+    cp "$TMP/mac92.darwin-arm64" "$TMP/mac92.run"
     chmod +x "$TMP/mac92.run"
     o92=$(cap 20 "$TMP/mac92.run" 2>/dev/null)
     o92rc=$(cap 20 "$TMP/mac92.run" >/dev/null 2>&1; echo $?)
@@ -1812,7 +1812,7 @@ if [ -x ./build/rho-self ]; then
     # before arity; only a native road reaches this arm)
     printf 'fn main() -> i32 {\n  unsafe {\n    let v = intrinsics.native.isa(1);\n  }\n  return 0;\n}\n' \
         > "$TMP/natarg.rho"
-    cap 120 ./build/rho-self build "$TMP/natarg.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/natarg.rho" --target=darwin/arm64 \
         > "$TMP/natarg.log" 2>&1
     narc=$?
     [ "$narc" != 0 ] || fail "the facts arity built (isa takes no args)"
@@ -1826,13 +1826,13 @@ if [ -x ./build/rho-self ]; then
     # this leg is the native exec seat, plus the two refusal pins
     # on a dynamically built tree: vendor never masks a bad use,
     # and the vendored-std collision names the reserved law
-    cap 120 ./build/rho-self build tests/modsys/vendor_base_test.rho --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build tests/modsys/vendor_base_test.rho --target=darwin/arm64 \
         > "$TMP/vbt.log" 2>&1 \
         || fail "the vendor base build: $(tail -1 "$TMP/vbt.log")"
-    chmod +x tests/modsys/vendor_base_test.mac-arm64
-    vout=$(cap 20 ./tests/modsys/vendor_base_test.mac-arm64 2>/dev/null)
-    vrc=$(cap 20 ./tests/modsys/vendor_base_test.mac-arm64 >/dev/null 2>&1; echo $?)
-    rm -f tests/modsys/vendor_base_test.mac-arm64
+    chmod +x tests/modsys/vendor_base_test.darwin-arm64
+    vout=$(cap 20 ./tests/modsys/vendor_base_test.darwin-arm64 2>/dev/null)
+    vrc=$(cap 20 ./tests/modsys/vendor_base_test.darwin-arm64 >/dev/null 2>&1; echo $?)
+    rm -f tests/modsys/vendor_base_test.darwin-arm64
     [ "$vrc" = 0 ] || fail "the vendor binary: expected rc=0, got '$vrc'"
     printf 'twice=42\nsix=6\n' > "$TMP/vbt.exp"
     printf '%s\n' "$vout" > "$TMP/vbt.out"
@@ -1842,7 +1842,7 @@ if [ -x ./build/rho-self ]; then
     mkdir -p "$TMP/nov/vendor/geomx" "$TMP/nov/src"
     cp tests/modsys/vendor/geomx/lib.rho "$TMP/nov/vendor/geomx/lib.rho"
     printf 'use nosuch;\nfn main() -> i32 { return 0; }\n' > "$TMP/nov/src/main.rho"
-    cap 120 ./build/rho-self build "$TMP/nov/src/main.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/nov/src/main.rho" --target=darwin/arm64 \
         > "$TMP/nov/main.log" 2>&1
     norc=$?
     [ "$norc" != 0 ] || fail "a bad use through the vendor built (vendor never masks it)"
@@ -1851,7 +1851,7 @@ if [ -x ./build/rho-self ]; then
     mkdir -p "$TMP/nov/vendor/std"
     printf 'pub fn evil() -> i32 { return 1; }\n' > "$TMP/nov/vendor/std/lib.rho"
     printf 'use std.io;\nfn main() -> i32 { return 0; }\n' > "$TMP/nov/src/stduse.rho"
-    cap 120 ./build/rho-self build "$TMP/nov/src/stduse.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/nov/src/stduse.rho" --target=darwin/arm64 \
         > "$TMP/nov/stduse.log" 2>&1
     ssrc=$?
     [ "$ssrc" != 0 ] || fail "the vendored-std collision built (it must refuse)"
@@ -1862,11 +1862,11 @@ if [ -x ./build/rho-self ]; then
     # vendor never masks the tree's own module)
     printf 'pub fn twice(v: i64) -> i64 {\n  return v * 3;\n}\n' > "$TMP/nov/src/geomx.rho"
     printf 'use geomx;\nfn main() -> i32 {\n  printf("three={}", geomx.twice(7));\n  return 0;\n}\n' > "$TMP/nov/src/prec.rho"
-    cap 120 ./build/rho-self build "$TMP/nov/src/prec.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/nov/src/prec.rho" --target=darwin/arm64 \
         > "$TMP/nov/prec.log" 2>&1 \
         || fail "the precedence build: $(tail -1 "$TMP/nov/prec.log")"
-    chmod +x "$TMP/nov/src/prec.mac-arm64"
-    pout=$(cap 20 "$TMP/nov/src/prec.mac-arm64" 2>/dev/null)
+    chmod +x "$TMP/nov/src/prec.darwin-arm64"
+    pout=$(cap 20 "$TMP/nov/src/prec.darwin-arm64" 2>/dev/null)
     printf '%s\n' "$pout" | grep -q '^three=21$' \
         || fail "the precedence row is wrong (vendor masked the root module: $pout)"
     # the precedence pin's BOOT twin: the SAME tree through boot's
@@ -1899,10 +1899,10 @@ if [ -x ./build/rho-self ]; then
         || fail "the pkg verbs: $(cat "$TMP/pkgnat.verbs")"
     [ -f "$TMP/pkgnat/rho.toml" ] && [ -f "$TMP/pkgnat/rho.lock" ] \
         || fail "the pkg verbs left no manifest/lock"
-    cap 120 ./build/rho-self build "$TMP/pkgnat/src/main.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/pkgnat/src/main.rho" --target=darwin/arm64 \
         > "$TMP/pkgnat.log" 2>&1 \
         || fail "rho-self native pkg build: $(tail -1 "$TMP/pkgnat.log")"
-    cp "$TMP/pkgnat/src/main.mac-arm64" "$TMP/pkgnat.run"
+    cp "$TMP/pkgnat/src/main.darwin-arm64" "$TMP/pkgnat.run"
     chmod +x "$TMP/pkgnat.run"
     opkg=$(cap 20 "$TMP/pkgnat.run" 2>/dev/null)
     opkgrc=$(cap 20 "$TMP/pkgnat.run" >/dev/null 2>&1; echo $?)
@@ -1917,7 +1917,7 @@ if [ -x ./build/rho-self ]; then
     mkdir -p "$TMP/pkgnat/vendor/std"
     printf 'pub fn evil() -> i32 { return 1; }\n' > "$TMP/pkgnat/vendor/std/lib.rho"
     printf 'use std.io;\nfn main() -> i32 { return 0; }\n' > "$TMP/pkgnat/src/stduse.rho"
-    cap 120 ./build/rho-self build "$TMP/pkgnat/src/stduse.rho" --target=native-mac-arm64 \
+    cap 120 ./build/rho-self build "$TMP/pkgnat/src/stduse.rho" --target=darwin/arm64 \
         > "$TMP/stduse.log" 2>&1
     ssrc=$?
     [ "$ssrc" != 0 ] || fail "the vendored-std collision built (it must refuse)"
@@ -1950,14 +1950,14 @@ fi
 # -o, and a relative -o lands in the caller's cwd
 if [ -x ./build/rho ] && [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ]; then
   printf 'fn main() -> i32 {\n  return 6;\n}\n' > "$TMP/a67.rho"
-  cap 120 ./build/rho build "$TMP/a67.rho" --target=native-mac-arm64 \
+  cap 120 ./build/rho build "$TMP/a67.rho" --target=darwin/arm64 \
       >"$TMP/a67.log" 2>&1 \
       || fail "user-seat mac build: $(tail -1 "$TMP/a67.log")"
-  [ -x "$TMP/a67.mac-arm64" ] || fail "the artifact does not carry its exec bit (A6)"
-  arc=$(cap 20 "$TMP/a67.mac-arm64" >/dev/null 2>&1; echo $?)
+  [ -x "$TMP/a67.darwin-arm64" ] || fail "the artifact does not carry its exec bit (A6)"
+  arc=$(cap 20 "$TMP/a67.darwin-arm64" >/dev/null 2>&1; echo $?)
   [ "$arc" = 6 ] || fail "direct exec: expected rc=6, got '$arc'"
   if command -v codesign >/dev/null 2>&1; then
-    codesign --verify "$TMP/a67.mac-arm64" 2>/dev/null \
+    codesign --verify "$TMP/a67.darwin-arm64" 2>/dev/null \
       || fail "the user-seat signature: codesign --verify refuses"
   fi
   say "leg 5 ok: the user seat's artifact execs bare (x-bit + signing)"
@@ -1965,14 +1965,14 @@ if [ -x ./build/rho ] && [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm6
   mkdir -p "$PD"
   printf 'fn main() -> i32 {\n  return 6;\n}\n' > "$PD/app.rho"
   ( cd "$PD" && cap 120 "$ROOT/build/rho" build app.rho \
-        --target=native-mac-arm64 -o tool >"$PD/build.log" 2>&1 ) \
+        --target=darwin/arm64 -o tool >"$PD/build.log" 2>&1 ) \
       || fail "plain-dir build: $(tail -1 "$PD/build.log")"
   prc=$(cap 20 "$PD/tool" >/dev/null 2>&1; echo $?)
   [ "$prc" = 6 ] || fail "plain-dir exec: expected rc=6, got '$prc'"
   ( cd "$PD" && cap 120 "$ROOT/build/rho" build app.rho \
-        --target=native-mac-arm64 >"$PD/build2.log" 2>&1 ) \
+        --target=darwin/arm64 >"$PD/build2.log" 2>&1 ) \
       || fail "plain-dir no--o build: $(tail -1 "$PD/build2.log")"
-  prc2=$(cap 20 "$PD/app.mac-arm64" >/dev/null 2>&1; echo $?)
+  prc2=$(cap 20 "$PD/app.darwin-arm64" >/dev/null 2>&1; echo $?)
   [ "$prc2" = 6 ] || fail "beside-source exec: expected rc=6, got '$prc2'"
   say "leg 5 ok: the plain directory builds (no build/, the toolchain home from the executable)"
 else

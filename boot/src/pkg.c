@@ -1064,7 +1064,7 @@ char *pkg_build_native_rows(const char *entry_path, bool native_target,
     usize nn = ALEN(mf.natives);
     if (nn > 0 && !native_target)
         return arena_sprintf(g_ar,
-                             "native library '%s' rides --target=native-* "
+                             "native library '%s' rides a native target "
                              "(the manifest's [native] rows)",
                              mf.natives[0].name);
     const char **rows = NULL;

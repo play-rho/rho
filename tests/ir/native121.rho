@@ -4,7 +4,7 @@
 // X-form LSE words, the i32 cell the W-form), single-threaded
 // and deterministic (the old-value semantics alone; the
 // cross-thread fixtures ride the pthread cut, E2's next row).
-// The smoke builds this with --target=native-mac-arm64 and pins
+// The smoke builds this with --target=darwin/arm64 and pins
 // every stdout line + exit 0; the same row pins the futex pair's
 // by-name refusal (the wait/notify tail is the pthread cut's
 // own row) and the amd64 lane's refusal.

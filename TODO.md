@@ -526,7 +526,35 @@ the landed slices — lives in the phase file; this is the map onto them.
       **The rename**: `native-*` → the canonical target identifiers
       in `spec/spec.md` §7's closed table, with **no aliases** and no
       inferred `<os>/<arch>` template; a **28-file** sweep of `tools/`
-      plus the CLI's refusal text lands atomically.
+      plus the CLI's refusal text lands atomically. *LANDED
+      2026-11-27 (session 199, one atomic commit): the closed table
+      gained its two missing rows first — the D2-LNX shared-object
+      roads were real and gated but never registered
+      (`linux/arm64-dylib`, `linux/amd64-dylib`) — plus the
+      artifact-rendering rule (the identifier's slash renders as a
+      hyphen: `<stem>.darwin-arm64`, `.linux-arm64`, `.linux-amd64`;
+      the dylib and `.so` roads keep their extensions). The grammar
+      is now the table whole: boot's `--target=` and the self
+      request's TARGET row accept the canonical spellings only — the
+      retired `native-*` spellings, the bare `wasm` alias, and
+      `aarch64`-style arch tokens refuse by name and list the set
+      (the clitest rows pin a retired spelling and an arch token
+      refusing; the golden battery's refusal row is byte-pinned).
+      The sweep: 24 tools scripts, the gate's sandbox target loops
+      + the suffix map, both compilers' target parsers and
+      refusal/diagnostic texts (the atomics refusals on both roads
+      renamed together — parity), the pkg manifest's native-row
+      refusal, the artifacts' suffixes, the five fixtures'
+      operational comments, and the operational docs; the status-log
+      archives and the roadmap's landed records keep the retired
+      spellings verbatim (history, not operations). The bench_line
+      rustc spelling (`wasm32-wasip1`) is rustc's own namespace and
+      stays. Verified: selftest 2574/0 (the pkg pins healed in the
+      same landing), the suite 688/688, cli_golden 15 rows
+      byte-identical, battery_front 59/59 (render_target now renders
+      `arch/os` canonically), gate legs 2i/4 green — the sandbox
+      wave flying the canonical TARGET rows E2E through the rebuilt
+      self module.*
       *Cut 1 landed 2026-11-24 (the tools side alone — the ring
       flight's no-libs law held the CLI surfaces): the gate
       restructured around a leg registry — `RHO_GATE_TIER` ∈ {0,1,2},

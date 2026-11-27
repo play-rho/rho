@@ -23,7 +23,7 @@
 #
 # Roads: --mac (default; the host binary), --docker (both ELF
 # roads under the E2 smoke's alpine image, container startup
-# amortized into the batch), and --wasm (the wasm32-wasi-threads
+# amortized into the batch), and --wasm (the wasm32/wasi-threads
 # road — built by BOOT directly, the one target boot seats, and
 # run under the external engine with -S threads: a SPAWNING
 # module imports wasi::thread-spawn, which only the wasi-threads
@@ -106,7 +106,7 @@ done
 if [ "$ROAD" = "wasm" ]; then
     for v in a b c; do
         cap 60 ./build/rho build "$WORK/ulc_probe_$v.rho" \
-            --target=wasm32-wasi-threads \
+            --target=wasm32/wasi-threads \
             -o "$WORK/ulc_probe_$v.threads.wasm" \
             >"$WORK/boot-$v.log" 2>&1 \
             || fail "boot threads build $v: $(tail -1 "$WORK/boot-$v.log")"
@@ -115,7 +115,7 @@ else
     if [ "$ROAD" = "mac" ]; then
         TARGETS="--native"
     else
-        TARGETS="--target=native-arm64 --target=native-amd64"
+        TARGETS="--target=linux/arm64 --target=linux/amd64"
     fi
     for t in $TARGETS; do
         for v in a b c; do
@@ -154,7 +154,7 @@ time_mac() {
         alarm 300;
         $t0 = time;
         for (1..$ARGV[1]) {
-            system("./build/mirror/ulc_probe_$ARGV[0].mac-arm64 >/dev/null 2>&1");
+            system("./build/mirror/ulc_probe_$ARGV[0].darwin-arm64 >/dev/null 2>&1");
         }
         printf "%.4f", time - $t0;
     ' "$1" "$RUNS"

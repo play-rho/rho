@@ -32,7 +32,7 @@ cd "$ROOT"
 # law (sessions 38/49/51, structural) rides every write -> read
 # window, this tool is a direct writer exactly like the ring
 . "$ROOT/tools/selfcli_lock.sh"
-CHILD=build/ring/zz_selfcli.mac-arm64
+CHILD=build/ring/zz_selfcli.darwin-arm64
 # the triggers are regenerated every run: a stale /tmp fixture
 # left by an earlier session would silently change what the
 # canary measures
@@ -111,29 +111,29 @@ probe() {
   # strings). The interpreted artifact is lifted aside before
   # the child's build overwrites the same stem.
   cp "$fx" build/childcanary_probe.rho
-  printf 'build\nbuild/childcanary_probe.rho\nTARGET:native-mac-arm64\n' > build/selfcli.txt
+  printf 'build\nbuild/childcanary_probe.rho\nTARGET:darwin/arm64\n' > build/selfcli.txt
   if ! cap 600 env RHO_FUEL=$((1<<46)) ./build/rho run libs/compiler/zz_selfcli.rho > /tmp/childcanary-interp.log 2>&1; then
     echo "childcanary: the interpreted reference build failed:" >&2
     tail -3 /tmp/childcanary-interp.log >&2
     gfail "interpreted road ($nm)"
   fi
-  [ -s build/childcanary_probe.mac-arm64 ] || gfail "no interpreted artifact ($nm)"
-  cp build/childcanary_probe.mac-arm64 /tmp/childcanary-interp.mac-arm64
-  printf 'build\nbuild/childcanary_probe.rho\nTARGET:native-mac-arm64\n' > build/selfcli.txt
+  [ -s build/childcanary_probe.darwin-arm64 ] || gfail "no interpreted artifact ($nm)"
+  cp build/childcanary_probe.darwin-arm64 /tmp/childcanary-interp.darwin-arm64
+  printf 'build\nbuild/childcanary_probe.rho\nTARGET:darwin/arm64\n' > build/selfcli.txt
   if ! cap 300 "$CHILD" > /tmp/childcanary-child.log 2>&1; then
     echo "childcanary: the child build failed:" >&2
     tail -3 /tmp/childcanary-child.log >&2
     gfail "child road ($nm)"
   fi
-  [ -s build/childcanary_probe.mac-arm64 ] || gfail "no child artifact ($nm)"
-  if cmp -s /tmp/childcanary-interp.mac-arm64 build/childcanary_probe.mac-arm64; then
+  [ -s build/childcanary_probe.darwin-arm64 ] || gfail "no child artifact ($nm)"
+  if cmp -s /tmp/childcanary-interp.darwin-arm64 build/childcanary_probe.darwin-arm64; then
     echo "childcanary: GREEN ($nm) — the roads agree"
     return 0
   fi
   echo "childcanary: RED ($nm) — the roads diverge (N1.isl-lane's signature; see phase N's row):"
-  cmp /tmp/childcanary-interp.mac-arm64 build/childcanary_probe.mac-arm64 2>&1 | head -2
-  chmod +x build/childcanary_probe.mac-arm64 2>/dev/null || true
-  echo "  child exec:    $(./build/childcanary_probe.mac-arm64 2>&1 | head -1)"
+  cmp /tmp/childcanary-interp.darwin-arm64 build/childcanary_probe.darwin-arm64 2>&1 | head -2
+  chmod +x build/childcanary_probe.darwin-arm64 2>/dev/null || true
+  echo "  child exec:    $(./build/childcanary_probe.darwin-arm64 2>&1 | head -1)"
   echo "  expected:      $(nm_exp)"
   return 1
 }

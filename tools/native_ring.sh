@@ -53,14 +53,14 @@ cap 30 wasmtime run "$WORK/boot-hello.wasm" > "$WORK/boot-hello.out" \
     || fail "boot hello run"
 
 # ---- leg 1: the mirror-native — self UNDER boot builds hello natively ------------------
-rm -f "$WORK/hello-src.rho" "$WORK/hello-src.mac-arm64"
+rm -f "$WORK/hello-src.rho" "$WORK/hello-src.darwin-arm64"
 cp "$HELLO" "$WORK/hello-src.rho"
 cap 150 env RHO_FUEL=68719476736 ./build/rho-self build "$WORK/hello-src.rho" \
-    --target=native-mac-arm64 \
+    --target=darwin/arm64 \
     || fail "mirror-native hello build"
-[ -s "$WORK/hello-src.mac-arm64" ] || fail "mirror-native artifact missing"
-chmod +x "$WORK/hello-src.mac-arm64"
-cap 20 "$WORK/hello-src.mac-arm64" > "$WORK/mirror-hello.out"; mrc=$?
+[ -s "$WORK/hello-src.darwin-arm64" ] || fail "mirror-native artifact missing"
+chmod +x "$WORK/hello-src.darwin-arm64"
+cap 20 "$WORK/hello-src.darwin-arm64" > "$WORK/mirror-hello.out"; mrc=$?
 cmp -s "$WORK/boot-hello.out" "$WORK/mirror-hello.out" \
     || fail "mirror-native hello output diverges from boot"
 [ "$mrc" = 0 ] || fail "mirror-native hello exit $mrc (boot's is 0)"
@@ -71,9 +71,9 @@ echo "native_ring leg 1 ok: self (interpreted) -> native hello; stdout + exit ==
 # searches the importer's dir then the root dir — a staged copy
 # would not find the compiler's own modules), then the artifact
 # parks in build/ (ignored) for --skip-child reuse
-CHILD="$WORK/zz_selfcli.mac-arm64"
+CHILD="$WORK/zz_selfcli.darwin-arm64"
 if [ "$SKIP_CHILD" = 0 ]; then
-    rm -f "$CHILD" libs/compiler/zz_selfcli.mac-arm64
+    rm -f "$CHILD" libs/compiler/zz_selfcli.darwin-arm64
     # the whole-compiler native codegen under the interpreter —
     # the slow leg (the wasm child's own law: the cap kills
     # wedges, not patience); the g/w flags ride the wasm lane
@@ -93,10 +93,10 @@ if [ "$SKIP_CHILD" = 0 ]; then
     # the relaunch (2^46 = 4x headroom over the measured death).
     RING2_FUEL="${RHO_RING2_FUEL:-17592186044416}"
     cap "$RING2_CAP" env RHO_FUEL="$RING2_FUEL" ./build/rho-self build \
-        libs/compiler/zz_selfcli.rho --target=native-mac-arm64 \
+        libs/compiler/zz_selfcli.rho --target=darwin/arm64 \
         || fail "native child build (the self compiler compiling itself natively)"
-    [ -s libs/compiler/zz_selfcli.mac-arm64 ] || fail "native child artifact missing"
-    mv libs/compiler/zz_selfcli.mac-arm64 "$CHILD"
+    [ -s libs/compiler/zz_selfcli.darwin-arm64 ] || fail "native child artifact missing"
+    mv libs/compiler/zz_selfcli.darwin-arm64 "$CHILD"
 fi
 [ -s "$CHILD" ] || fail "child artifact missing ($CHILD; --skip-child needs a prior run)"
 chmod +x "$CHILD"
@@ -131,16 +131,16 @@ cmp -s "$WORK/boot-hello.out" "$WORK/grand-hello.out" \
 echo "native_ring leg 3 ok: the native child rebuilt hello — bytes == the mirror, output == boot"
 
 # ---- leg 4: native-on-native — the child builds hello natively -------------------------
-rm -f "$WORK/hello5.rho" "$WORK/hello5.mac-arm64"
+rm -f "$WORK/hello5.rho" "$WORK/hello5.darwin-arm64"
 cp "$HELLO" "$WORK/hello5.rho"
 selfcli_acquire
-printf 'build\nbuild/ring/hello5.rho\nTARGET:native-mac-arm64\n' > build/selfcli.txt
+printf 'build\nbuild/ring/hello5.rho\nTARGET:darwin/arm64\n' > build/selfcli.txt
 cap 900 "$CHILD" > "$WORK/child2.out" 2>&1 \
     || { cat "$WORK/child2.out"; gfail "native-on-native build"; }
-[ -s "$WORK/hello5.mac-arm64" ] || gfail "native-on-native artifact missing"
+[ -s "$WORK/hello5.darwin-arm64" ] || gfail "native-on-native artifact missing"
 selfcli_release
-chmod +x "$WORK/hello5.mac-arm64"
-cap 20 "$WORK/hello5.mac-arm64" > "$WORK/n2n-hello.out"; nrc=$?
+chmod +x "$WORK/hello5.darwin-arm64"
+cap 20 "$WORK/hello5.darwin-arm64" > "$WORK/n2n-hello.out"; nrc=$?
 cmp -s "$WORK/boot-hello.out" "$WORK/n2n-hello.out" \
     || fail "native-on-native hello output diverges from boot"
 [ "$nrc" = 0 ] || fail "native-on-native hello exit $nrc"

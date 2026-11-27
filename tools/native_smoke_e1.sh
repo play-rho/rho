@@ -15,9 +15,9 @@
     # road refuses the class by name (the raw-svc wall, E1's
     # register). Docker IS the linux box
     cp tests/ir/native132.rho "$TMP/e1l.rho"
-    mrc=$(cap 120 ./build/rho-self build "$TMP/e1l.rho" --target=native-mac-arm64 >/dev/null 2>&1; echo $?)
+    mrc=$(cap 120 ./build/rho-self build "$TMP/e1l.rho" --target=darwin/arm64 >/dev/null 2>&1; echo $?)
     [ "$mrc" != 0 ] || fail "e1l mac build: expected the named refusal, got rc=0"
-    mmsg=$(cap 120 ./build/rho-self build "$TMP/e1l.rho" --target=native-mac-arm64 2>&1)
+    mmsg=$(cap 120 ./build/rho-self build "$TMP/e1l.rho" --target=darwin/arm64 2>&1)
     printf '%s\n' "$mmsg" | grep -q "ride the linux roads alone" \
         || fail "e1l mac refusal name: ($mmsg)"
     if command -v docker >/dev/null 2>&1 \

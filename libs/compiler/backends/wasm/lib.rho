@@ -1,4 +1,4 @@
-// compiler.backends.wasm — the wasm32-wasi backend's semantic layer
+// compiler.backends.wasm — the wasm32/wasi backend's semantic layer
 // (H1.11, B6.1 scope): the instruction model over std.wasm's byte
 // discipline (S1.5), the binary writer (a semantic module encodes
 // through std.wasm's section skeleton), the loader (decode + code
