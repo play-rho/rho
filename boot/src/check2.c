@@ -729,9 +729,23 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
             }
         }
     }
-    // the Drop laws (§24-6): a user struct, in its home module,
-    // concrete in this cut — d2 owns the generic targets
+    // the Drop laws (§24-6): a user struct, in its home module.
+    // B6 (W.R19): the generic target spell — impl[T] Drop for
+    // Wrap[T] — must match the struct's own parameter list: a
+    // bracketed target on a non-generic struct refuses, and the
+    // arity must be exact (the hook instantiates per instance)
     if (is_drop_trait(c, trait)) {
+        if (tts && ALEN(im->u.impl_.targs)
+                   != ALEN(tts->decl->u.struct_.gparams)) {
+            diag_err(im->span, "impl Drop for '%s' — the target's "
+                     "type-parameter list (%zu) must match the "
+                     "struct's (%zu)",
+                     sym_str(target), ALEN(im->u.impl_.targs),
+                     tts->decl->kind == ND_STRUCT
+                         ? ALEN(tts->decl->u.struct_.gparams) : 0);
+            c->ok = false;
+            return;
+        }
         if (!tts || tts->decl->kind != ND_STRUCT) {
             diag_err(im->span, "a Drop impl targets a user struct ('%s' "
                      "is not one; enums are inline values with no death "
@@ -1053,6 +1067,10 @@ Node *ck_drop_method_of(Ck *c, Node *struct_decl, Module *home,
             if (!sym_eq(im->u.impl_.methods[k]->u.fn.name, intern("drop")))
                 continue;
             Node *m = im->u.impl_.methods[k];
+            if (getenv("B6_DEBUG"))
+                fprintf(stderr, "B6DEBUG generic drop: targs=%zu inst=%p args=%zu\n",
+                        (size_t)ALEN(im->u.impl_.targs), (void *)inst,
+                        inst ? (size_t)ALEN(inst->u.app.args) : (size_t)0);
             if (!ALEN(im->u.impl_.targs)) return m;
             if (!inst || ALEN(inst->u.app.args)
                           != ALEN(im->u.impl_.targs))

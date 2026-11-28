@@ -1063,6 +1063,25 @@ static void b5_derive_law(void) {
         "  printf(\"{} {}\\n\", c.clone, d.clone);\n"
         "  return 0;\n"
         "}\n");
+    // B6 (W.R19): the generic Drop target's laws — the bracketed
+    // target must match the struct's own parameter list
+    expect_fail("b6-target-arity",
+        "struct Wrap { n: i32 }\n"
+        "impl[T] Drop for Wrap[T] {\n"
+        "  fn drop(mut self) {\n"
+        "  }\n"
+        "}\n",
+        "the target's type-parameter list (1) must match the struct's (0)");
+    // the instance must be fully determined: an unconstrained
+    // parameter refuses at the literal
+    expect_fail("b6-unconstrained",
+        "struct Wrap[T] { n: i32 }\n"
+        "impl[T] Drop for Wrap[T] {\n"
+        "  fn drop(mut self) {\n"
+        "  }\n"
+        "}\n"
+        "fn main() { let w = Wrap { n: 5 }; return; }\n",
+        "cannot infer 'Wrap'");
     // a duplicate hand twin refuses (the duplicate-impl law covers
     // the pair)
     expect_fail("b5-dup-hand",

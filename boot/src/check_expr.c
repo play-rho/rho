@@ -1707,9 +1707,46 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                 Sem *fs = sem_of(e->u.agg.fvals[i]);
                 if (field_want) ck_unify(field_want, fs->ty, &subs);
             }
-            Ty *lit = ty_app(st->u.struct_.name,
-                             subst_targets_fresh(c, st->u.struct_.gparams,
-                                                 ren, subs, back));
+            Ty **targs = subst_targets_fresh(c, st->u.struct_.gparams,
+                                             ren, subs, back);
+            // B6 (W.R19): the instance must be fully determined — a
+            // parameter no field constrained leaves the type open
+            // (the instance's walker, layouts and Drop hook all key
+            // on the solved args; an open parameter refused by
+            // name). The enclosing fn's OWN parameters ride: a
+            // literal inside a generic fn instantiates at the call
+            // (the tvar is the fn's parameter, not an open one —
+            // the chain walks closures, whose bodies graft the
+            // fn's tvars)
+            for (usize g = 0; g < ALEN(targs); g++) {
+                if (targs[g] && targs[g]->kind == TY_VAR) {
+                    // the open position reads as the declared name's
+                    // tvar (subst_targets_fresh's own wash) — owned
+                    // exactly when the name is an enclosing fn's
+                    // own parameter (the instance instantiates at
+                    // the call); a name no fn chain declares is the
+                    // unconstrained shape
+                    bool owned = false;
+                    for (CkFn *cf = c->cur; cf && !owned; cf = cf->parent) {
+                        if (!cf->fn) continue;
+                        GParam *fg = cf->fn->u.fn.gparams;
+                        for (usize t = 0; fg && t < ALEN(fg); t++)
+                            if (sym_eq(targs[g]->u.var, fg[t].name))
+                                owned = true;
+                    }
+                    if (!owned) {
+                        diag_err(e->span,
+                                 "cannot infer '%s' — the struct "
+                                 "literal's type parameter '%s' is "
+                                 "unconstrained; write the instance's "
+                                 "type arguments",
+                                 sym_str(st->u.struct_.name),
+                                 sym_str(st->u.struct_.gparams[g].name));
+                        return sem_set(e, ty_err())->ty;
+                    }
+                }
+            }
+            Ty *lit = ty_app(st->u.struct_.name, targs);
             ck_record_struct_inst(c, st, lit);
             // the decl stamp rides (the paystamp law: the literal's
             // instance names its decl for the cross-module readers —

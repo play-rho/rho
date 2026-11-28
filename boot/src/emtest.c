@@ -438,6 +438,31 @@ static void b3_edge_shapes(void) {
     t_ok(strstr(out, "30 2") != NULL, "the match-arm loop value answers 30 2: %s", out);
 }
 
+// B6 (W.R19): the generic Drop hook fires at the instance's death
+// (the walker seats the instantiated method; the T-carrying field
+// solves the instance)
+static void b6_generic_drop(void) {
+    char out[64];
+    usize len = 0;
+    int code = run_prog(
+        "struct Wrap[T] {\n"
+        "  pub v: T,\n"
+        "}\n"
+        "impl[T: Show] Drop for Wrap[T] {\n"
+        "  fn drop(mut self) {\n"
+        "    printf(\"drop {}\\n\", self.v);\n"
+        "  }\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  let w = Wrap { v: 5 };\n"
+        "  printf(\"alive\\n\");\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "alive") != NULL && strstr(out, "drop 5") != NULL,
+         "the generic hook fires at death: %s", out);
+}
+
 // printf routing over the scalar text kinds, in order.
 static void printf_routing(void) {
     char out[256];
@@ -1984,6 +2009,7 @@ static Test tests[] = {
     { "control_shapes", control_shapes },
     { "b3_loop_expr (W.R19 B3)", b3_loop_expr },
     { "b3_edge_shapes (W.R19 B3)", b3_edge_shapes },
+    { "b6_generic_drop (W.R19 B6)", b6_generic_drop },
     { "structs_and_rc", structs_and_rc },
     { "enums_and_match", enums_and_match },
     { "comparison_layer", comparison_layer },
