@@ -1,0 +1,14 @@
+// spec: module-system §8 — the orphan law: an impl lives in its
+// trait's package or its target type's package; a foreign trait on
+// a foreign type refuses by name (W.R19 B7)
+// expect: the orphan law
+use orphA.Greets;
+use orphB.Thing;
+impl Greets for Thing {
+  fn greet(self) -> string {
+    return "hi";
+  }
+}
+fn main() -> i32 {
+  return 0;
+}

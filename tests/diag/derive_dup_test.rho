@@ -1,6 +1,6 @@
 // spec: type-system §25 — a derived trait may not also be
 // hand-implemented in the module
-// expect: duplicates every method
+// expect: more than once
 struct Pt {
   x: i32,
 }

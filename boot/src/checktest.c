@@ -645,7 +645,7 @@ static void satisfaction_law(void) {
         "impl T1 for S { fn a(self) -> i32 { return 0; } }\n"
         "impl T1 for S { fn a(self) -> i32 { return 1; } }\n"
         "fn main() { return; }\n",
-                "second impl");
+                "more than once");
     expect_fail("seal-user-trait",
         "trait Fake { fn eq(self, other: Self) -> bool, }\n"
         "fn main() { return; }\n",
@@ -1060,7 +1060,7 @@ static void b5_derive_law(void) {
         "impl Clone for S {\n"
         "  fn clone(self) -> S { return S { n: self.n }; }\n"
         "}\n",
-        "duplicates every method");
+        "more than once");
 }
 
 // system() returns 256*exit (the pkgtest law)

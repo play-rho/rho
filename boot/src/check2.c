@@ -550,9 +550,11 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
     // resolve the trait
     Sym *tsegs = im->u.impl_.trait_path->u.path.segs;
     Node *trait = NULL;
+    Module *trhome = NULL;   // B7: the trait decl's home module
     if (ALEN(tsegs) == 1) {
         TypeSym *ts = ck_lookup_type(c, home, tsegs[0]);
         trait = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
+        if (ts) trhome = ts->home;
     } else {
         // module-qualified trait
         Binding *b = map_get(home->imports, sym_str(tsegs[0]));
@@ -560,6 +562,7 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
             ModSyms *ms = ck_syms_of(c, b->m);
             TypeSym *ts = ms ? map_get(ms->types, sym_str(tsegs[1])) : NULL;
             trait = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
+            if (ts) trhome = ts->home;
         }
     }
     if (!trait) {
@@ -773,6 +776,46 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
         // Show may live in any module (§16) — presentation, not semantics
     } else {
         // user traits may target builtins (satisfaction via impl block)
+    }
+    // W.R19 B7 (module-system §8): the orphan law — the impl lives
+    // in its trait's package or its target type's package; a
+    // foreign trait on a foreign type refuses by name. The package
+    // notion is the field-privacy law's own (pkg_dir + the tree
+    // containment, mods_path_in_package — a sub-package is a
+    // foreign package here, as §29's tree reads). The block rides
+    // AFTER the sealed traits' own stricter home laws above: §8
+    // keeps those, and a sealed-trait refusal names its own law
+    {
+        TypeSym *tts_o = ck_lookup_type(c, home, im->u.impl_.target);
+        Module *thome = tts_o ? tts_o->home : NULL;
+        const char *rp = trhome ? ck_field_pkg(trhome) : NULL;
+        const char *tp = thome ? ck_field_pkg(thome) : NULL;
+        bool in_trait = rp && mods_path_in_package(home->path, rp);
+        bool in_type = tp && mods_path_in_package(home->path, tp);
+        if (rp && tp && !in_trait && !in_type) {
+            diag_err(im->span, "the orphan law — impl %s for %s lives "
+                     "in neither the trait's package (%s) nor the "
+                     "type's package (%s)",
+                     sym_str(tsegs[ALEN(tsegs) - 1]),
+                     sym_str(im->u.impl_.target), rp, tp);
+            c->ok = false;
+            return;
+        }
+        // B7: whole-program coherence — one (trait, type) pair has
+        // exactly one impl in the whole program; the second errors
+        // at its own declaration (the registry holds every
+        // registered impl of the graph at this pass)
+        ImplSym **mine = impls_for(c, trait, im->u.impl_.target);
+        usize n = mine ? ALEN(mine) : 0;
+        if (n > 1) {
+            diag_err(im->span, "impl %s for %s more than once — one "
+                     "(trait, type) pair has exactly one impl in the "
+                     "whole program (module-system §8)",
+                     sym_str(tsegs[ALEN(tsegs) - 1]),
+                     sym_str(im->u.impl_.target));
+            c->ok = false;
+            return;
+        }
     }
     // §25: a derived impl materializes the default as the
     // satisfaction — Eq/Hash only, aggregate target, home module,

@@ -92,6 +92,7 @@ pub use syms.fn_type_of;
 use ty;
 use modsys;
 use modsys.Module;
+use modsys.path_in_package;
 use parse;
 use parse.Node;
 use parse.NodeKind;
@@ -323,17 +324,21 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       return;
     },
   }
-  // (trait, target) uniqueness within the module — the decl under
-  // check is already in the table, so a collision means two
-  let mine = impls_of_module(ck, m);
+  // B7: whole-program coherence — one (trait, type) pair has
+  // exactly one impl in the whole program; the second errors at
+  // its own declaration (every module's impls are tabulated before
+  // the decl walk, so the scan sees the pair whole)
   let mut same_pair = 0;
-  for other in mine.items() {
-    if other.trait_name == tn && other.target == d.target {
-      same_pair = same_pair + 1;
+  for gm in ck.g.modules.items() {
+    let imps = impls_of_module(ck, gm);
+    for other in imps.items() {
+      if other.trait_name == tn && other.target == d.target {
+        same_pair = same_pair + 1;
+      }
     }
   }
   if same_pair > 1 {
-    bail(mut ck, "a second impl of '" + tn + "' for '" + d.target + "' in one module duplicates every method");
+    bail(mut ck, "impl " + tn + " for " + d.target + " more than once — one (trait, type) pair has exactly one impl in the whole program (module-system §8)");
     return;
   }
   // the home-module law: operator-trait impls for types live in
@@ -352,8 +357,41 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         bail(mut ck, "the Debug impls of '" + d.target + "' are the prelude's own slotwise defaults (§16.1) — a hand impl cannot replace them");
         return;
       }
-      if ts.home.path != m.path && tn != "Show" && tn != "Debug" {
+      // §8: the sealed traits keep their stricter home-module
+      // rules (the operators, Drop, Clone, Default — the
+      // value-semantics set); Show/Debug stay the §16/§16.1
+      // exemption and every other trait rides the orphan law only
+      let sealed = tn == "Eq" || tn == "Ord" || tn == "Hash" || tn == "Drop" || tn == "Clone" || tn == "Default";
+      if sealed && ts.home.path != m.path {
         bail(mut ck, "operator/trait impls live in the target's home module: '" + d.target + "' is homed at " + ts.home.path);
+        return;
+      }
+      // W.R19 B7 (module-system §8): the orphan law rides AFTER the
+      // sealed traits' own stricter home law above (§8 keeps those —
+      // a sealed-trait refusal names its own law). The package
+      // notion is the field-privacy law's own: pkg_dir, falling
+      // back to the module path when the pseudo shapes (the
+      // prelude, check_src's root) carry no directory
+      let trhome = lookup_type(ck, m, tn);
+      let rp = match trhome {
+        Option.Some(tts) => {
+          if tts.home.pkg_dir != "" {
+            tts.home.pkg_dir
+          } else {
+            tts.home.path
+          }
+        },
+        Option.None => "",
+      };
+      let tp = if ts.home.pkg_dir != "" {
+        ts.home.pkg_dir
+      } else {
+        ts.home.path
+      };
+      let in_trait = path_in_package(m.path, rp);
+      let in_type = path_in_package(m.path, tp);
+      if !in_trait && !in_type {
+        bail(mut ck, "the orphan law — impl " + tn + " for " + d.target + " lives in neither the trait's package (" + rp + ") nor the type's package (" + tp + ")");
         return;
       }
       // W.0.4.0 §31.5: the ownership law — a #[repr(C)] struct

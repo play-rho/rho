@@ -1053,7 +1053,28 @@ test "make, the ? channel, labels, and unknown types refuse by name" {
       assert(false);
     },
     Result.Err(e) => {
-      assert(str_contains(e, "duplicates every method"));
+      assert(str_contains(e, "more than once"));
+    },
+  }
+  // B7 (W.R19): whole-program coherence through the self checker —
+  // the same pair twice in one source errors at the second decl
+  match check.check_src("trait T1 { fn a(self) -> i32 }\nstruct S { }\nimpl T1 for S { fn a(self) -> i32 { return 0; } }\nimpl T1 for S { fn a(self) -> i32 { return 1; } }\n") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "impl T1 for S more than once"));
+    },
+  }
+  // the sealed set keeps the stricter home law (§8): a hand Clone
+  // impl outside the target's home refuses by its own text — the
+  // orphan law rides after it
+  match check.check_src("trait T2 { fn a(self) -> i32 }\nstruct S { }\nimpl T2 for S { fn a(self) -> i32 { return 0; } }\nimpl Clone for S {\n  fn clone(self) -> S { return S { }; }\n}\n") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "lives in the target's home module"));
     },
   }
   // B3 (W.R19): the sigil laws through the self checker — the same
