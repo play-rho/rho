@@ -125,6 +125,20 @@ def spawn_leg():
             head = fh.read(4096)
         if "// concurrent: wasi" not in head.split("fn ")[0]:
             continue
+        # the must-fail rows (ulc.find-b's over-limit pin, the
+        # first of the class): a `// exit:` or `// err:` header
+        # INVERTS the verdict law — the run must exit with the
+        # pinned code and carry the pinned substring on stderr,
+        # the corpus panic fixtures' own convention
+        want_exit, want_err = 0, None
+        with open(src) as fh:
+            for ln in fh:
+                if ln.startswith("// exit: "):
+                    want_exit = int(ln[len("// exit:"):].strip())
+                elif ln.startswith("// err: "):
+                    want_err = ln[len("// err:"):].strip()
+                if ln.startswith("fn "):
+                    break
         for road, out in (("boot", os.path.join(BIN, "spawn_" + f + ".wasm")),
                           ("self", src[:-4] + ".wasm")):
             if road == "boot":
@@ -160,12 +174,21 @@ def spawn_leg():
                 bad += 1
                 continue
             total += 1
-            if p.returncode != 0 or "panic:" in p.stderr:
+            if want_exit or want_err:
+                got_err = p.stderr.strip()
+                ok = p.returncode == want_exit and (
+                    want_err is None or want_err in got_err)
+                if not ok:
+                    print(f"SPAWN MUSTFAIL {road} {f}: rc={p.returncode} "
+                          f"want {want_exit}, err want '{want_err}', "
+                          f"got '{got_err[:120]}'")
+                    bad += 1
+            elif p.returncode != 0 or "panic:" in p.stderr:
                 print(f"SPAWN RUN {road} {f}: rc={p.returncode} "
                       f"{p.stderr.strip()[:160]}")
                 bad += 1
     if total:
-        print(f"wasmtime spawn leg: {total - bad}/{total} clean")
+        print(f"wasmtime spawn leg: {total - bad}/{total} judged")
     return bad
 
 

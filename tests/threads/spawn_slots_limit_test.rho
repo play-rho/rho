@@ -1,0 +1,30 @@
+// spec: W.0.2.3h h4 (§27-6) + ulc.find-b's over-limit row (W.ulc,
+// the registered pin that rides no fix — the law is settled): the
+// slot table is 64 [fnidx, box] parks behind a MONOTONIC claim
+// counter and join never frees a claim, so the 65th birth of a
+// process lifetime is the defined panic (the bounds check in the
+// spawn tail; the recycling redesign is the recorded
+// reconsideration item). This row pins the OVER-limit law the
+// within-limit row leaves unpinned: 64 sequential spawn+join
+// pairs ride the table to its ceiling, the 65th birth refuses by
+// name, and the process exits 101 with the panic text. Pins are
+// deterministic: every leg joins before the next claim, no
+// timing rides the verdict.
+// concurrent: wasi
+// exit: 101
+// err: panic: thread: the spawn slot table is full
+fn main() -> i32 {
+  let mut i: i32 = 0;
+  while i < 64 {
+    let t = thread_spawn(fn() {
+    });
+    thread_join(t);
+    i += 1;
+  }
+  // the 65th birth: the counter is the process lifetime's
+  let t65 = thread_spawn(fn() {
+  });
+  thread_join(t65);
+  printf("unreachable\n");
+  return 0;
+}

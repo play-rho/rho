@@ -291,18 +291,23 @@ impl[T: Eq] Eq for Vec[T] {
 }
 impl[T: Show] Show for Vec[T] {
   fn to_str(self) -> string {
-    let mut out = "[";
+    // the buffer accumulator (the P5 law's own seat): a string
+    // += per element is the quadratic class — the advisory names
+    // it, the ByteBuf fold appends once
+    let mut b = ByteBuf.with_capacity(64);
+    b.push_str("[");
     let buf = self.buf;
     let n = self.n as usize;
     let mut i: usize = 0;
     while i < n {
       if i > 0 {
-        out += ", ";
+        b.push_str(", ");
       }
-      out += format("{}", buf[i]);
+      b.push_str(format("{}", buf[i]));
       i += 1;
     }
-    return out + "]";
+    b.push_str("]");
+    return b.to_string();
   }
 }
 // F3: the hash chains in ORDER — Vec's Eq is order-sensitive
@@ -324,18 +329,21 @@ impl[T: Hash] Hash for Vec[T] {
 // F3: Show's debug twin — [a, b] with each element through {:?}
 impl[T: Debug] Debug for Vec[T] {
   fn debug(self) -> string {
-    let mut out = "[";
+    // the buffer accumulator (the P5 law's own seat)
+    let mut b = ByteBuf.with_capacity(64);
+    b.push_str("[");
     let buf = self.buf;
     let n = self.n;
     let mut i: usize = 0;
     while i < n {
       if i > 0 {
-        out += ", ";
+        b.push_str(", ");
       }
-      out += format("{:?}", buf[i]);
+      b.push_str(format("{:?}", buf[i]));
       i += 1;
     }
-    return out + "]";
+    b.push_str("]");
+    return b.to_string();
   }
 }
 // F3: the elementwise copy — the CONTAINER Clone law Map's own
@@ -819,34 +827,44 @@ impl[K, V] Hash for Map[K, V] where K: Eq, Hash, Clone, V: Hash {
 }
 impl[K, V] Show for Map[K, V] where K: Eq, Hash, Clone, K: Show, V: Show {
   fn to_str(self) -> string {
-    let mut out = "{";
+    // the buffer accumulator (the P5 law's own seat)
+    let mut b = ByteBuf.with_capacity(64);
+    b.push_str("{");
     let mut first = true;
     for i in 0..len(self.state) {
       if self.state[i] == 1 {
         if !first {
-          out += ", ";
+          b.push_str(", ");
         }
         first = false;
-        out += format("{}", self.keys[i].get()) + ": " + format("{}", self.vals[i].get());
+        b.push_str(format("{}", self.keys[i].get()));
+        b.push_str(": ");
+        b.push_str(format("{}", self.vals[i].get()));
       }
     }
-    return out + "}";
+    b.push_str("}");
+    return b.to_string();
   }
 }
 impl[K, V] Debug for Map[K, V] where K: Eq, Hash, Clone, K: Debug, V: Debug {
   fn debug(self) -> string {
-    let mut out = "{";
+    // the buffer accumulator (the P5 law's own seat)
+    let mut b = ByteBuf.with_capacity(64);
+    b.push_str("{");
     let mut first = true;
     for i in 0..len(self.state) {
       if self.state[i] == 1 {
         if !first {
-          out += ", ";
+          b.push_str(", ");
         }
         first = false;
-        out += format("{:?}", self.keys[i].get()) + ": " + format("{:?}", self.vals[i].get());
+        b.push_str(format("{:?}", self.keys[i].get()));
+        b.push_str(": ");
+        b.push_str(format("{:?}", self.vals[i].get()));
       }
     }
-    return out + "}";
+    b.push_str("}");
+    return b.to_string();
   }
 }
 impl[K, V] Clone for Map[K, V] where K: Eq, Hash, Clone {
@@ -938,34 +956,40 @@ impl[T] Hash for HashSet[T] where T: Eq, Hash, Clone {
 }
 impl[T] Show for HashSet[T] where T: Eq, Hash, Clone, T: Show {
   fn to_str(self) -> string {
-    let mut out = "{";
+    // the buffer accumulator (the P5 law's own seat)
+    let mut b = ByteBuf.with_capacity(64);
+    b.push_str("{");
     let mut first = true;
     for i in 0..len(self.inner.state) {
       if self.inner.state[i] == 1 {
         if !first {
-          out += ", ";
+          b.push_str(", ");
         }
         first = false;
-        out += format("{}", self.inner.keys[i].get());
+        b.push_str(format("{}", self.inner.keys[i].get()));
       }
     }
-    return out + "}";
+    b.push_str("}");
+    return b.to_string();
   }
 }
 impl[T] Debug for HashSet[T] where T: Eq, Hash, Clone, T: Debug {
   fn debug(self) -> string {
-    let mut out = "{";
+    // the buffer accumulator (the P5 law's own seat)
+    let mut b = ByteBuf.with_capacity(64);
+    b.push_str("{");
     let mut first = true;
     for i in 0..len(self.inner.state) {
       if self.inner.state[i] == 1 {
         if !first {
-          out += ", ";
+          b.push_str(", ");
         }
         first = false;
-        out += format("{:?}", self.inner.keys[i].get());
+        b.push_str(format("{:?}", self.inner.keys[i].get()));
       }
     }
-    return out + "}";
+    b.push_str("}");
+    return b.to_string();
   }
 }
 impl[T] Clone for HashSet[T] where T: Eq, Hash, Clone {

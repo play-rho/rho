@@ -685,7 +685,19 @@ TODO items (in rough value order, none scheduled yet):
   >3-live-thread fan-out row; all three are tests/ additions
   that move the superdiff count — they ride the same post-park
   window as the fixes, registered here so the landing session
-  finds them.
+  finds them. **THE PINS' LANDING (session 204)**: find-b's
+  over-limit row landed (tests/threads/spawn_slots_limit_test.rho
+  — 64 sequential spawn+join pairs ride the table to its ceiling,
+  the 65th birth refuses by name, exit 101 + the panic text under
+  the exit-101+err convention exactly as registered) and the
+  spawn leg grew the must-fail judging to carry it (a
+  `// exit:`/`// err:` header inverts the verdict law — the run
+  must exit with the pinned code and carry the pinned substring
+  on stderr; the 21 clean rows' law unchanged). Both roads judge
+  the row green under wasmtime — the self's spawn tail answers
+  the same panic text byte-for-byte (lowintr.rho's own mint) —
+  the spawn leg 22/22. The recycle row (clear-at-join +
+  generation bits) stays the recorded reconsideration item.
   **THE MATRIX TOOL (session 188, same window)**: the audit's
   hand-derived label-vs-heading matrix is now `tools/spec_cov.py`
   (+ `tools/spec_cov_expected.txt`, the registered residual with
