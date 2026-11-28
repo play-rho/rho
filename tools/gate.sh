@@ -87,7 +87,7 @@ tier_ge() { [ "$TIER" -ge "$1" ]; }
 # tiers (the sandbox legs' exec oracles, the docker twins) gate
 # those halves inside their bodies with tier_ge — targets.md §3/§4
 # own which half sits where
-LEG_IDS="1 2 2b 2c 2r 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s 2d 2f 2g 2e 2kl 2jc 2mx 2h 3 4 5 6 6b 6c 7 8 9 9c 9b 10 11 12 13 14 pc eo tb 15 15b 16 17 ns fb b0"
+LEG_IDS="1 2 2b 2c 2r 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s 2d 2f 2g 2e 2kl 2jc 2mx 2h 3 4 5 6 6b 6c 7 8 9 9c 9b 10 11 12 13 14 pc eo tb tw sc 15 15b 16 17 ns fb b0"
 
 # a typo'd RHO_GATE_ONLY would silently select nothing and answer
 # GREEN — every selection is validated against the registry first
@@ -113,7 +113,7 @@ leg_tier() {
     # whole) missed the under-ten-minutes contract 1.64x with 2b
     # owning 74% of the wall (728–758s, over the budget by itself);
     # the batteries fly whole at the pre-commit tier instead
-    1|2|2e|4|2jc|2kl|2h|b0|7|9|9c|14|pc|eo|tb|fb|2i|2j|2k|2l|2m|2n|2o|2p|2q|2s) echo 0 ;;
+    1|2|2e|4|2jc|2kl|2h|b0|7|9|9c|14|pc|eo|tb|tw|sc|fb|2i|2j|2k|2l|2m|2n|2o|2p|2q|2s) echo 0 ;;
     # tier 1 — pre-commit (2b joined here per the same cell)
     2b|2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17) echo 1 ;;
     # tier 2 — release
@@ -166,6 +166,8 @@ leg_desc() {
     pc) echo "panic catalog coverage (W.R21)" ;;
     eo) echo "the exit-oracle lint (every fixture judged by pins)" ;;
     tb) echo "the tool batteries (c_shadow_lint + modernize_loops + loop_audit + fmt_compare + handtail_census)" ;;
+    tw) echo "the tool self-tests (cap rows + exit-oracle-lint rows + the selfcli collision/crlf/debug trio)" ;;
+    sc) echo "the coverage instruments (spec_cov --expect + the panic_cov self-test)" ;;
     15) echo "native ring CI form (--skip-child: legs 1+3+4 over the parked child)" ;;
     15b) echo "child canary (N1.isl-lane: the parked child vs the interpreter)" ;;
     16) echo "the incremental pair (inc-pair over the parked child)" ;;
@@ -211,6 +213,8 @@ run_body() {
     pc) leg_pc ;;
     eo) leg_eo ;;
     tb) leg_tb ;;
+    tw) leg_tw ;;
+    sc) leg_sc ;;
     15) leg_15 ;; 15b) leg_15b ;; 16) leg_16 ;; 17) leg_17 ;;
     ns) leg_ns ;; fb) leg_fb ;; b0) leg_b0 ;;
     *) fail "no body for leg $1" ;;
@@ -860,7 +864,7 @@ leg_2q() {
 # native74 is the managed slice-element walker E2E — the fixture whose
 # k.release dispatch bound rode THE SHIFT-FLAG LAW's flight find: the
 # bound's `cmp x10, #4096` encoded `#0, lsl #12` for a week (32d28d9b
-# → the heal) and every mac-arm64 Drop sat dead while every existing
+# → the heal) and every mac-arm64 (the pre-rename spelling) Drop sat dead while every existing
 # gate leg stayed green — the class had NO leg. This one watches the
 # encoding itself: the healed bound word (subs xzr, x10, #1, lsl #12
 # = 0xF140055F) must appear, the dead form (imm12 = 0 under the flag,
@@ -1565,6 +1569,37 @@ leg_tb() {
     cap 60 sh tools/opfreq_test.sh || fail "leg tb: opfreq_test"
 }
 
+# ---- tw: the tool self-tests (the ungated five, wired) ---------------------------------
+# five tool batteries rode no gate leg at all (the silent-rot
+# class: green today, red in a month, nobody watching):
+# cap.sh's wrapper rows, the exit-oracle lint's mutation rows,
+# and the selfcli request channel's three laws — the lock's
+# collision proof, the CRLF request strip, the DEBUG:1
+# vocabulary. Seconds each. The selfcli trio shares the one
+# build/selfcli.txt channel (the lock's whole point), so they fly
+# strictly serially here, and AFTER leg 2d — the other writer of
+# the same channel
+leg_tw() {
+    cap 60 sh tools/cap_test.sh || fail "leg tw: cap_test"
+    cap 60 sh tools/exit_oracle_lint_test.sh || fail "leg tw: exit_oracle_lint_test"
+    cap 60 sh tools/selfcli_collision_test.sh || fail "leg tw: selfcli_collision_test"
+    cap 60 sh tools/selfcli_crlf_test.sh || fail "leg tw: selfcli_crlf_test"
+    cap 60 sh tools/selfcli_debug_test.sh || fail "leg tw: selfcli_debug_test"
+}
+
+# ---- sc: the coverage instruments (the two greens nobody flew) -----------------------
+# the two instruments that sat green outside the gate — the
+# silent-rot class again: spec_cov's label-vs-heading matrix
+# against its registered residual (spec-section drift trips both
+# ways), and panic_cov's own 16-row battery. The parent verdict
+# itself already seats at leg pc, so it is not re-flown here.
+# Seconds each. Tier 0.
+leg_sc() {
+    cap 60 python3 tools/spec_cov.py --expect tools/spec_cov_expected.txt \
+        || fail "leg sc: spec_cov"
+    cap 60 sh tools/panic_cov_test.sh || fail "leg sc: panic_cov_test"
+}
+
 # ---- 15: the native ring, CI form (N1.x's time-capped step) ---------------------------
 # legs 1+3+4 over the PARKED child (--skip-child, minutes): the
 # full child rebuild is the release cut's own flight with the cap
@@ -1768,6 +1803,8 @@ run_leg 14
 run_leg pc
 run_leg eo
 run_leg tb
+run_leg tw
+run_leg sc
 run_leg 15
 run_leg 15b
 run_leg 16

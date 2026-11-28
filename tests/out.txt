@@ -132,6 +132,7 @@ ok   file:tests/diag/dyn_no_trait_test.rho
 ok   file:tests/diag/dyn_pin_no_eq_test.rho
 ok   file:tests/diag/dynlaws/coerce_no_impl_test.rho
 ok   file:tests/diag/dynlaws/decl_seat_test.rho
+ok   file:tests/diag/dynlaws/namedarg_outside_dyn_test.rho
 ok   file:tests/diag/dynlaws/never_debug_test.rho
 ok   file:tests/diag/dynlaws/never_eq_test.rho
 ok   file:tests/diag/dynlaws/never_hash_test.rho
@@ -139,6 +140,7 @@ ok   file:tests/diag/dynlaws/never_print_test.rho
 ok   file:tests/diag/dynlaws/no_self_test.rho
 ok   file:tests/diag/dynlaws/not_trait_test.rho
 ok   file:tests/diag/dynlaws/op_trait_test.rho
+ok   file:tests/diag/dynlaws/seat_call_unpinned_test.rho
 ok   file:tests/diag/dynlaws/seat_unpinned_test.rho
 ok   file:tests/diag/dynlaws/seatless_bracket_test.rho
 ok   file:tests/diag/dynlaws/self_sig_test.rho
@@ -231,6 +233,10 @@ ok   file:tests/diag/main_proto_u8_test.rho
 ok   file:tests/diag/make_count_type_test.rho
 ok   file:tests/diag/make_neg_unfit_test.rho
 ok   file:tests/diag/map_key_clone_bound_test.rho
+ok   file:tests/diag/map_key_dyn_test.rho
+ok   file:tests/diag/map_key_tvar_bound_test.rho
+ok   file:tests/diag/map_key_unit_test.rho
+ok   file:tests/diag/map_key_weak_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
 ok   file:tests/diag/match_arms_unify_test.rho
 ok   file:tests/diag/match_close_comma_test.rho
@@ -254,6 +260,7 @@ ok   file:tests/diag/payload_field_type_test.rho
 ok   file:tests/diag/payload_type_test.rho
 ok   file:tests/diag/ptr_eq_test.rho
 ok   file:tests/diag/ptr_reserved_test.rho
+ok   file:tests/diag/pub_use_brace_test.rho
 ok   file:tests/diag/pub_use_facade_only_test.rho
 ok   file:tests/diag/q_on_scalar_test.rho
 ok   file:tests/diag/qcall_generic_type_test.rho
@@ -345,6 +352,8 @@ ok   file:tests/diag/unsafe_native_test.rho
 ok   file:tests/diag/unsafe_native_unknown_test.rho
 ok   file:tests/diag/unsafe_table_test.rho
 ok   file:tests/diag/unsafe_window_test.rho
+ok   file:tests/diag/use_dup_import_test.rho
+ok   file:tests/diag/use_import_collision_test.rho
 ok   file:tests/diag/use_star_plain_test.rho
 ok   file:tests/diag/usize_ceiling_test.rho
 ok   file:tests/diag/v128_arr_test.rho
@@ -387,6 +396,7 @@ ok   file:tests/lang/as_test.rho
 ok   file:tests/lang/assert_eq_panic_test.rho
 ok   file:tests/lang/assert_panic_test.rho
 ok   file:tests/lang/atomic_slot_test.rho
+ok   file:tests/lang/authored_forms_test.rho
 ok   file:tests/lang/bare_variants_test.rho
 ok   file:tests/lang/become_test.rho
 ok   file:tests/lang/binder_shadow_pop_test.rho
@@ -420,7 +430,9 @@ ok   file:tests/lang/dyn_assign_test.rho
 ok   file:tests/lang/dyn_container_death_test.rho
 ok   file:tests/lang/dyn_container_test.rho
 ok   file:tests/lang/dyn_dispatch_test.rho
+ok   file:tests/lang/dyn_named_seat_test.rho
 ok   file:tests/lang/dyn_pair_death_test.rho
+ok   file:tests/lang/dyn_seat_result_test.rho
 ok   file:tests/lang/dyn_tuple_test.rho
 ok   file:tests/lang/empty_slice_null_test.rho
 ok   file:tests/lang/enum_as_release_test.rho
@@ -452,6 +464,7 @@ ok   file:tests/lang/for_range_default_test.rho
 ok   file:tests/lang/for_test.rho
 ok   file:tests/lang/forpat_test.rho
 ok   file:tests/lang/generic_annotation_test.rho
+ok   file:tests/lang/generic_carried_bound_test.rho
 ok   file:tests/lang/generic_identity_edges_test.rho
 ok   file:tests/lang/generic_key_transitive_test.rho
 ok   file:tests/lang/generic_literal_identity_test.rho
@@ -558,6 +571,7 @@ ok   file:tests/lang/tuple_field_walker_test.rho
 ok   file:tests/lang/tuple_slice_cell_test.rho
 ok   file:tests/lang/tuple_test.rho
 ok   file:tests/lang/tuple_tvar_seams_test.rho
+ok   file:tests/lang/two_consumer_test.rho
 ok   file:tests/lang/u16_slice_test.rho
 ok   file:tests/lang/unsafe_test.rho
 ok   file:tests/lang/v128_test.rho
@@ -603,6 +617,8 @@ ok   file:tests/modsys/shadow_test.rho
 ok   file:tests/modsys/static_privacy_test.rho
 ok   file:tests/modsys/trait_lane_test.rho
 ok   file:tests/modsys/typx_deep_test.rho
+ok   file:tests/modsys/use_alias_module_test.rho
+ok   file:tests/modsys/use_brace_any_prefix_test.rho
 ok   file:tests/modsys/use_forms_test.rho
 ok   file:tests/modsys/vendor_base_test.rho
 ok   file:tests/modsys/whomod_test.rho
@@ -631,10 +647,12 @@ ok   file:tests/std/bytebuf_test.rho
 ok   file:tests/std/collections_api_test.rho
 ok   file:tests/std/collections_f3_test.rho
 ok   file:tests/std/collections_test.rho
+ok   file:tests/std/collections_vec_of_test.rho
 ok   file:tests/std/encoding_test.rho
 ok   file:tests/std/fs2_test.rho
 ok   file:tests/std/fs3_test.rho
 ok   file:tests/std/fs4_test.rho
+ok   file:tests/std/fs_stat_test.rho
 ok   file:tests/std/fs_test.rho
 ok   file:tests/std/gaps_test.rho
 ok   file:tests/std/generic_show_test.rho
@@ -661,17 +679,21 @@ ok   file:tests/std/rand_test.rho
 ok   file:tests/std/regex_test.rho
 ok   file:tests/std/sweep_test.rho
 ok   file:tests/std/text_panic_test.rho
+ok   file:tests/std/text_parse_wide_test.rho
 ok   file:tests/std/text_pattern_panic_test.rho
 ok   file:tests/std/text_span_panic2_test.rho
 ok   file:tests/std/text_span_panic_test.rho
 ok   file:tests/std/text_test.rho
+ok   file:tests/std/time_civil_test.rho
 ok   file:tests/std/time_now_test.rho
 ok   file:tests/std/time_test.rho
 ok   file:tests/std/usize_counts_test.rho
 ok   file:tests/std/utf8_edges_test.rho
 ok   file:tests/std/utf8_test.rho
 ok   file:tests/std/vec_growth_struct_test.rho
+ok   file:tests/std/wasi_fdstat_test.rho
 ok   file:tests/std/wasi_test.rho
+ok   file:tests/std/wasm_bits_test.rho
 ok   file:tests/std/wasm_test.rho
 ok   file:tests/std/weak_accessor_test.rho
 ok   file:tests/std/weak_edges_test.rho
@@ -682,6 +704,7 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
+ok   file:tests/threads/futex_handoff_test.rho
 ok   file:tests/threads/futex_seat_test.rho
 ok   file:tests/threads/futex_timeout_test.rho
 ok   file:tests/threads/nested_closure_test.rho
@@ -691,4 +714,5 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-693/693 passed
+ok   file:tests/threads/threads_fanout_test.rho
+717/717 passed

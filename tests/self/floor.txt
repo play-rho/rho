@@ -139,3 +139,26 @@ tests/params/comptime_width_u64_set_test.rho
 tests/params/set_face_test.rho
 tests/params/fold_prune_test.rho
 tests/params/neg_unsigned_test.rho
+# the spec-coverage anchors (2026-11-28): formatting §8's authored
+# surface (the whole table in one program), formatting §9's
+# two-consumer pin (counting scrutinees so a printer rewrite shows
+# in the counts), type-system §32.4's named-argument seat (the
+# bracket rides the let-site, the container, and the loop dispatch),
+# and the seat's parse refusal (the expect substring holds on both
+# roads' diagnostics) — every cell answers identically through the
+# batched re-host
+tests/lang/authored_forms_test.rho
+tests/lang/two_consumer_test.rho
+tests/lang/dyn_named_seat_test.rho
+tests/diag/dynlaws/namedarg_outside_dyn_test.rho
+# the §32.2 constraint-4 seat-result heal's rows (2026-11-28): a
+# seat-mentioning method is callable on a dyn only through a bracket
+# that pins that seat, and the pin substitutes the member's WHOLE
+# signature — `-> Item`, `-> Option[Item]`, `-> Vec[Item]`, and the
+# seat-typed parameter all answer the pinned type with every
+# consumer accepting (before the heal the result typed as the
+# symbolic `Self.Item` projection and every consumer refused); the
+# negative half keeps §32.1's bracket refusal (the seatless
+# spelling never types the call, on either road's diagnostics)
+tests/lang/dyn_seat_result_test.rho
+tests/diag/dynlaws/seat_call_unpinned_test.rho

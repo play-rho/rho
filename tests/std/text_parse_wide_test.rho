@@ -1,0 +1,247 @@
+// spec: std.text — the wide integer parse seats (parse_i16/
+// parse_u16/parse_u32): [+-]? digits over the WHOLE string at the
+// width; a parse that cannot land at the width answers the
+// Option.None channel (the overflow law — never a wrapped value),
+// and the shared core's own u64 saturation refuses through the
+// same channel. Boundaries ride the exact widths (i16 MIN/MAX,
+// u16 MAX, u32 MAX) and every hit round-trips through format
+// exit: 0
+// out: i16 min=-32768 rt=-32768 max=32767 rt=32767
+// out: i16 loose 7 0 0
+// out: i16-ref e1 e2 e3 e4 e5 e6
+// out: u16 max=65535 rt=65535 zero=0 plus=5
+// out: u16-ref e1 e2 e3 e4
+// out: u32 max=4294967295 rt=4294967295 zero=0
+// out: u32-ref e1 e2 e3 e4
+use std.text;
+fn main() -> i32 {
+  // the width boundaries: i16's asymmetric pair parse and print
+  // back exactly (the fit law's own row)
+  match text.parse_i16("-32768") {
+    Option.Some(v) => {
+      printf("i16 min={} rt={} ", v, format("{}", v));
+    },
+    Option.None => {
+      printf("i16 minE\n");
+      return 1;
+    },
+  }
+  match text.parse_i16("32767") {
+    Option.Some(v) => {
+      printf("max={} rt={}\n", v, format("{}", v));
+    },
+    Option.None => {
+      printf("maxE\n");
+      return 1;
+    },
+  }
+  // the sign laws: a leading + admits, -0 lands on 0, bare 0 is 0
+  match text.parse_i16("+7") {
+    Option.Some(v) => {
+      printf("i16 loose {} ", v);
+    },
+    Option.None => {
+      printf("i16 looseE ");
+      return 1;
+    },
+  }
+  match text.parse_i16("-0") {
+    Option.Some(v) => {
+      printf("{} ", v);
+    },
+    Option.None => {
+      printf("E ");
+      return 1;
+    },
+  }
+  match text.parse_i16("0") {
+    Option.Some(v) => {
+      printf("{}\n", v);
+    },
+    Option.None => {
+      printf("E\n");
+      return 1;
+    },
+  }
+  // the None channel: one past each edge, garbage, empty, a bare
+  // sign, and leading space — six refusals, each named
+  match text.parse_i16("32768") {
+    Option.Some(v) => {
+      printf("i16-ref SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("i16-ref e1 ");
+    },
+  }
+  match text.parse_i16("-32769") {
+    Option.Some(v) => {
+      printf("SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("e2 ");
+    },
+  }
+  match text.parse_i16("4x2") {
+    Option.Some(v) => {
+      printf("SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("e3 ");
+    },
+  }
+  match text.parse_i16("") {
+    Option.Some(v) => {
+      printf("SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("e4 ");
+    },
+  }
+  match text.parse_i16("-") {
+    Option.Some(v) => {
+      printf("SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("e5 ");
+    },
+  }
+  match text.parse_i16(" 42") {
+    Option.Some(v) => {
+      printf("SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("e6\n");
+    },
+  }
+  // u16: the boundary, its zero, and the admitted +
+  match text.parse_u16("65535") {
+    Option.Some(v) => {
+      printf("u16 max={} rt={} ", v, format("{}", v));
+    },
+    Option.None => {
+      printf("u16 maxE\n");
+      return 1;
+    },
+  }
+  match text.parse_u16("0") {
+    Option.Some(v) => {
+      printf("zero={} ", v);
+    },
+    Option.None => {
+      printf("zeroE ");
+      return 1;
+    },
+  }
+  match text.parse_u16("+5") {
+    Option.Some(v) => {
+      printf("plus={}\n", v);
+    },
+    Option.None => {
+      printf("plusE\n");
+      return 1;
+    },
+  }
+  // the unsigned refusals: one past MAX, the refused - sign,
+  // garbage, empty
+  match text.parse_u16("65536") {
+    Option.Some(v) => {
+      printf("u16-ref SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("u16-ref e1 ");
+    },
+  }
+  match text.parse_u16("-1") {
+    Option.Some(v) => {
+      printf("SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("e2 ");
+    },
+  }
+  match text.parse_u16("1x") {
+    Option.Some(v) => {
+      printf("SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("e3 ");
+    },
+  }
+  match text.parse_u16("") {
+    Option.Some(v) => {
+      printf("SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("e4\n");
+    },
+  }
+  // u32: the boundary and zero
+  match text.parse_u32("4294967295") {
+    Option.Some(v) => {
+      printf("u32 max={} rt={} ", v, format("{}", v));
+    },
+    Option.None => {
+      printf("u32 maxE\n");
+      return 1;
+    },
+  }
+  match text.parse_u32("0") {
+    Option.Some(v) => {
+      printf("zero={}\n", v);
+    },
+    Option.None => {
+      printf("zeroE\n");
+      return 1;
+    },
+  }
+  // the u32 refusals: one past MAX, past the SHARED CORE's u64
+  // saturation (the accumulation refuses before the width fit
+  // ever runs), empty, and the unsigned sign refusal
+  match text.parse_u32("4294967296") {
+    Option.Some(v) => {
+      printf("u32-ref SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("u32-ref e1 ");
+    },
+  }
+  match text.parse_u32("18446744073709551616") {
+    Option.Some(v) => {
+      printf("SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("e2 ");
+    },
+  }
+  match text.parse_u32("") {
+    Option.Some(v) => {
+      printf("SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("e3 ");
+    },
+  }
+  match text.parse_u32("-0") {
+    Option.Some(v) => {
+      printf("SOME {}\n", v);
+      return 1;
+    },
+    Option.None => {
+      printf("e4\n");
+    },
+  }
+  return 0;
+}

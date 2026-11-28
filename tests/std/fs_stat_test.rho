@@ -1,0 +1,112 @@
+// spec: std.fs — the FileStat seat: metadata() over a file the
+// fixture itself creates (the /tmp sandbox idiom — a clean slate
+// first, every node removed at the end), the kind() reader and the
+// KIND_* constants, the free-fn surface that folds the same stat
+// (size/is_file/is_dir/exists), the errno-class Err text for a
+// missing path, and the after-remove state. Runs against the real
+// host fs under boot's runner and the virtual fs under the self
+// runner — the pins are kind/size/existence only (no times, the
+// std determinism law), so both roads judge the same bytes
+// exit: 0
+// out: file kind 4 reg true isfile 1 isdir 0
+// out: size 8
+// out: dir kind 3 dir 1 isfile 0
+// out: missing no such path
+// out: gone 0 no such path
+use std.fs;
+use std.fs.FileStat;
+use std.fs.KIND_REG;
+use std.fs.KIND_DIR;
+fn main() -> i32 {
+  let root = "/tmp/rho-fsstat-test";
+  // a clean slate (a prior run may have died mid-way)
+  fs.remove(root + "/a.txt");
+  fs.remove_dir(root);
+  match fs.mkdir(root) {
+    Result.Err(e) => {
+      printf("mkdir failed {}\n", e);
+      return 1;
+    },
+    Result.Ok(v) => {},
+  }
+  let w1 = fs.append_file(root + "/a.txt", "rho");
+  let w2 = fs.append_file(root + "/a.txt", "-stat");
+  // THE FileStat ROW: the named type rides metadata's Ok arm, the
+  // kind() reader answers the preview1 filetype byte (4 regular),
+  // and the KIND_REG constant agrees
+  let st: FileStat = match fs.metadata(root + "/a.txt") {
+    Result.Ok(s) => s,
+    Result.Err(e) => {
+      printf("stat failed {}\n", e);
+      return 1;
+    },
+  };
+  printf("file kind {} reg {} isfile {} isdir {}\n", st.kind() as i32, st.kind() == KIND_REG, if fs.is_file(root + "/a.txt") {
+    1
+  } else {
+    0
+  }, if fs.is_dir(root + "/a.txt") {
+      1
+    } else {
+      0
+    });
+  // the free fn folds the SAME stat's size: two appends, 3 + 5
+  // bytes, never an approximation
+  match fs.size(root + "/a.txt") {
+    Result.Ok(n) => {
+      printf("size {}\n", n);
+    },
+    Result.Err(e) => {
+      printf("size failed {}\n", e);
+      return 1;
+    },
+  }
+  // the directory's own stat: KIND_DIR through the same reader,
+  // the predicates crossed
+  let dt: FileStat = match fs.metadata(root) {
+    Result.Ok(s) => s,
+    Result.Err(e) => {
+      printf("dir stat failed {}\n", e);
+      return 1;
+    },
+  };
+  printf("dir kind {} dir {} isfile {}\n", dt.kind() as i32, if dt.kind() == KIND_DIR {
+    1
+  } else {
+    0
+  }, if fs.is_file(root) {
+      1
+    } else {
+      0
+    });
+  // the refusal class: a missing path is errno 44 folded to the
+  // fixed Err text
+  match fs.metadata(root + "/nope") {
+    Result.Ok(s) => {
+      printf("missing SOME\n");
+      return 1;
+    },
+    Result.Err(e) => {
+      printf("missing {}\n", e);
+    },
+  }
+  // after the remove: exists falls, and metadata refuses by the
+  // same class
+  let rm = fs.remove(root + "/a.txt");
+  printf("gone {} ", if fs.exists(root + "/a.txt") {
+    1
+  } else {
+    0
+  });
+  match fs.metadata(root + "/a.txt") {
+    Result.Ok(s) => {
+      printf("SOME\n");
+      return 1;
+    },
+    Result.Err(e) => {
+      printf("{}\n", e);
+    },
+  }
+  fs.remove_dir(root);
+  return 0;
+}

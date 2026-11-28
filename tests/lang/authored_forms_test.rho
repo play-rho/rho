@@ -1,0 +1,82 @@
+// spec: formatting §8 — the printer prints what the author wrote,
+// one program over the whole authored table: the statement trio
+// (if let with its else-if-let chain, while let, let else — bare
+// and qualified variant heads), the closed ranges (the for head,
+// the slice bounds, the pure match arm and the arm whose authored
+// guard rides beside the range), and the type spellings (the
+// postfix `T?`, the parenthesized `([]i32)?`, the explicit
+// `Option[T]` that must never print as `T?`). The fmt-preserves
+// markers pin each form's identity text; the printed counts pin
+// the semantics.
+// exit: 0
+// out: iflet=5 wlet=4 lelse=5 qhead=9 pure=1 guard=2 fe=10 sl=3 tq=5 ot=0 pt=0
+// fmt-preserves: if let Option.Some(v) = one {
+// fmt-preserves: } else if let Option.Some(w) = none {
+// fmt-preserves: while let Option.Some(x) = two {
+// fmt-preserves: let Some(y) = one else {
+// fmt-preserves: let Option.Some(q) = opt else {
+// fmt-preserves: for i in 0..=4 {
+// fmt-preserves: arr[1..=3]
+// fmt-preserves: 0..=9 => 1,
+// fmt-preserves: 10..=99 if 50 % 2 == 0 => 2,
+// fmt-preserves: let t: i32? = Option.Some(5);
+// fmt-preserves: let o: Option[i32] = Option.None;
+// fmt-preserves: let p: ([]i32)? = Option.None;
+fn main() -> i32 {
+  let one: Option[i32] = Option.Some(5);
+  let none: Option[i32] = Option.None;
+  let mut two: Option[i32] = Option.Some(4);
+  let mut a: i32 = 0;
+  if let Option.Some(v) = one {
+    a = a + v;
+  } else if let Option.Some(w) = none {
+    a = a + w;
+  } else {
+    a = a + 99;
+  }
+  let mut b: i32 = 0;
+  while let Option.Some(x) = two {
+    b = b + x;
+    two = Option.None;
+  }
+  let Some(y) = one else {
+    return 1;
+  };
+  let opt: Option[i32] = Option.Some(9);
+  let Option.Some(q) = opt else {
+    return 2;
+  };
+  let pure = match y {
+    0..=9 => 1,
+    10..=99 if 50 % 2 == 0 => 2,
+    _ => 3,
+  };
+  let guard = match 50 {
+    0..=9 => 1,
+    10..=99 if 50 % 2 == 0 => 2,
+    _ => 3,
+  };
+  let mut fe: usize = 0;
+  for i in 0..=4 {
+    fe = fe + i;
+  }
+  let arr = [1, 2, 3, 4, 5];
+  let sl = arr[1..=3];
+  let t: i32? = Option.Some(5);
+  let tv: i32 = match t {
+    Option.Some(v2) => v2,
+    Option.None => 0,
+  };
+  let o: Option[i32] = Option.None;
+  let ov: i32 = match o {
+    Option.Some(v3) => v3,
+    Option.None => 0,
+  };
+  let p: ([]i32)? = Option.None;
+  let pv: i32 = match p {
+    Option.Some(items) => len(items) as i32,
+    Option.None => 0,
+  };
+  printf("iflet={} wlet={} lelse={} qhead={} pure={} guard={} fe={} sl={} tq={} ot={} pt={}\n", a, b, y, q, pure, guard, fe as i32, len(sl) as i32, tv, ov, pv);
+  return 0;
+}

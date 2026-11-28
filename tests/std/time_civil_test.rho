@@ -1,0 +1,70 @@
+// spec: std.time — the CivilDate seat: the type's published life
+// is civil_from_days (the pub constructor) plus the y/m/d reader
+// triple and the derived ==, everything DETERMINISTIC integer
+// calendar math (no clock anchor anywhere in this file — the
+// environmental-nondeterminism law forbids clock-dependent pins,
+// so nothing here touches now()). The round-trip law rides
+// Hinnant's inverse pair: days_from_civil(civil_from_days(z)) == z
+// across the era's edges. Note CivilTime stays UNPINNED here: its
+// only constructor (civil_time_of) is module-private, so the type
+// is not constructible outside std.time — a census finding, not a
+// fixture row
+// exit: 0
+// out: epoch 1970 1 1
+// out: before 1969 12 31
+// out: floor 0 3 1
+// out: leapday 2000 2 29
+// out: century 1900 2 28 false 2100 3 1 false
+// out: roundtrip true
+// out: eq true false
+// out: rfc3339 2000-02-29T06:30:00.500000000Z
+use std.time;
+use std.time.CivilDate;
+fn main() -> i32 {
+  // the epoch day reads back as the triple
+  let d: CivilDate = time.civil_from_days(0);
+  printf("epoch {} {} {}\n", d.y(), d.m(), d.d());
+  // day -1 is the day before the epoch
+  let before: CivilDate = time.civil_from_days(-1);
+  printf("before {} {} {}\n", before.y(), before.m(), before.d());
+  // the Hinnant era floor: -719468 days lands on 0000-03-01
+  // (proleptic Gregorian, year 0 = 1 BCE — the algorithm's own
+  // origin, the round-trip table's negative edge)
+  let floor: CivilDate = time.civil_from_days(-719468);
+  printf("floor {} {} {}\n", floor.y(), floor.m(), floor.d());
+  // days_from_civil is the constructor's twin: a leap day built
+  // through it reads back as itself
+  let leapday: CivilDate = time.civil_from_days(time.days_from_civil(2000, 2, 29));
+  printf("leapday {} {} {}\n", leapday.y(), leapday.m(), leapday.d());
+  // the century rule rides the readers: 1900 is no leap (a
+  // 100-year), 2100 neither (the is_leap pair behind the calendar)
+  let y1900: CivilDate = time.civil_from_days(time.days_from_civil(1900, 2, 28));
+  let y2100: CivilDate = time.civil_from_days(time.days_from_civil(2100, 3, 1));
+  printf("century {} {} {} {} {} {} {} {}\n", y1900.y(), y1900.m(), y1900.d(), time.is_leap(1900), y2100.y(), y2100.m(), y2100.d(), time.is_leap(2100));
+  // THE ROUND-TRIP TABLE: the inverse pair holds across both era
+  // edges — deep negative (year 0's March), the leap-year density
+  // boundaries (1900/2000/2100), and a far-positive spread. A
+  // drifted civil_from_days breaks exactly one crossing here
+  let zs: []i64 = [-200000, -719468, -1, 0, 1, 19000, 20732, 100000];
+  let mut rt = true;
+  let mut i: usize = 0;
+  while i < len(zs) {
+    let cd = time.civil_from_days(zs[i]);
+    if time.days_from_civil(cd.y(), cd.m(), cd.d()) != zs[i] {
+      rt = false;
+    }
+    i += 1;
+  }
+  printf("roundtrip {}\n", rt);
+  // the derived ==: same day, different day (a value compare, not
+  // a reference one — the struct's Eq)
+  let e1: CivilDate = time.civil_from_days(5);
+  let e2: CivilDate = time.civil_from_days(5);
+  let e3: CivilDate = time.civil_from_days(6);
+  printf("eq {} {}\n", e1 == e2, e1 == e3);
+  // the CivilDate seat drives the UTC print of a FIXED value (the
+  // pin is a constant string — no clock anywhere)
+  let t = time.from_unix(time.days_from_civil(2000, 2, 29) * 86400 + 6 * 3600 + 30 * 60, 500000000);
+  printf("rfc3339 {}\n", time.format_rfc3339(t));
+  return 0;
+}

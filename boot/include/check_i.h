@@ -487,7 +487,6 @@ bool ck_unify(Ty *param, Ty *arg, Subst **subs);
 bool ck_verify_bounds(Ck *c, Node *fn, Subst *subs, Node *at);
 void ck_reset_registry(void);
 Ty **subst_targets(Ck *c, Node *fn, Subst *subs);
-Ty **subst_targets2(Ck *c, GParam *gps, Subst *subs);
 // the variable-identity seats (rung (3), pick (A)) — the
 // inference seams' fresh-name tables and their read-outs
 Sym ck_fresh_tvar(Ck *c);

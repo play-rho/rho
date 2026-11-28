@@ -1980,7 +1980,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         state[K_OFF_POOLTOP / 4] = base;
     }
     if (em.bad) return NULL;
-    // PERF C: the artifact's kernel exports follow usage (the law
+    // PERF P7: the artifact's kernel exports follow usage (the law
     // lives in kernel.c beside the install surface it prunes)
     kernel_prune_exports(em.m, em.nkernel);
     // W.0.2.3h h4 (§27-6): a SPAWNING module imports its shared

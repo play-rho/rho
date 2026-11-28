@@ -1,0 +1,73 @@
+// spec: std.collections — vec_of, the seeded constructor: it
+// ADOPTS the slice's storage (the literal adoption law the field
+// literal had) instead of seeding a fresh block the way make+push
+// does. Three observable laws ride that: a set through the Vec
+// writes through to the seed slice (shared bytes), the first push
+// past the seed length reallocates and DETACHES the two views
+// (the seed keeps its length and its whole history), and content
+// equality holds against the make+push twin — vec_of is a
+// construction shape, not a different vector
+// exit: 0
+// out: seed len=3 first=10 last=30
+// out: adopt 99 99
+// out: detach len=4 xslen=3
+// out: slice 10 99 30
+// out: content true true
+// out: strings true s0 s1 s2
+// out: pop 40 3
+// out: empty 0 1
+use std.collections;
+use std.collections.Vec;
+fn main() -> i32 {
+  let xs: []i32 = [10, 20, 30];
+  let mut v: Vec[i32] = collections.vec_of(xs);
+  printf("seed len={} first={} last={}\n", v.len(), v.get(0).get(), v.get(2).get());
+  // THE ADOPTION LAW: the set lands in the Vec AND in the seed
+  // slice — one storage, two views
+  v.set(1, 99);
+  printf("adopt {} {}\n", v.get(1).get(), xs[1]);
+  // THE DETACH: capacity == len exactly (the seed is exact-size),
+  // so the push takes next_cap's fresh block; the Vec keeps every
+  // cell, the slice never sees the new tail
+  v.push(40);
+  printf("detach len={} xslen={}\n", v.len(), len(xs));
+  // the seed's whole history survives the detach — including the
+  // write the adoption law made before the copy moved on
+  printf("slice {} {} {}\n", xs[0], xs[1], xs[2]);
+  // content equality: a vec_of == the make+push twin cell for
+  // cell, and == a second vec_of over the same literal
+  let mut m: Vec[i32] = Vec.default();
+  m.push(10);
+  m.push(99);
+  m.push(30);
+  m.push(40);
+  let ys: []i32 = [10, 99, 30, 40];
+  let w: Vec[i32] = collections.vec_of(ys);
+  printf("content {} {}\n", v == m, v == w);
+  // managed cells: strings adopt and read back, and survive the
+  // growth copy the same push makes (the adoption path runs the
+  // managed-cell move too)
+  let ss: []string = ["s0", "s1", "s2"];
+  let mut sv: Vec[string] = collections.vec_of(ss);
+  sv.push("s3");
+  printf("strings {} {} {} {}\n", sv.get(3).get() == "s3", sv.get(0).get(), sv.get(1).get(), sv.get(2).get());
+  // pop rides the adopted storage: the last element comes back,
+  // the length falls, the seed slice still holds its own three
+  let last = v.pop();
+  match last {
+    Option.Some(x) => {
+      printf("pop {} {}\n", x, v.len());
+    },
+    Option.None => {
+      printf("pop NONE\n");
+      return 1;
+    },
+  }
+  // the empty seed: len 0, and the first push grows from nothing
+  let es: []i32 = [];
+  let mut ev: Vec[i32] = collections.vec_of(es);
+  printf("empty {} ", ev.len());
+  ev.push(7);
+  printf("{}\n", ev.len());
+  return 0;
+}

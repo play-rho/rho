@@ -1,6 +1,6 @@
 #!/bin/sh
 # loop_audit_test.sh — the modernization wave's consent guard's own
-# tests. Six controls:
+# tests. Seven controls:
 #   1. a clean advancing walk passes (rc 0)
 #   2. a never-advancing walk is flagged (rc 1, the line named)
 #   3. THE FALSE-PASS TRAP: a body whose string literal carries an
@@ -13,6 +13,8 @@
 #      still passes (no regression for the normal shape)
 #   5. the binary-search move form (lo = mid) counts as an advance
 #   6. the LIVE tree stays clean (rc 0) — the registration baseline
+#   7. the no-args run REFUSES (rc 2, the usage line on stderr) —
+#      auditing nothing must not pass silently
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -109,8 +111,16 @@ out=$($LA "$WORK/bsearch.rho"); rc=$?
 out=$($LA $(find libs std -name "*.rho" -not -name "zz_*") 2>/dev/null); rc=$?
 [ $rc -eq 0 ] || { echo "FAIL 6 live tree rc=$rc: $out"; bad=1; }
 
+# 7. no args refuses (rc 2, usage on stderr)
+out=$($LA 2>&1); rc=$?
+[ $rc -eq 2 ] || { echo "FAIL 7 no-args rc=$rc (want 2): $out"; bad=1; }
+case "$out" in
+  *"Usage: loop_audit.py FILE..."*) ;;
+  *) echo "FAIL 7 usage line not printed: $out"; bad=1 ;;
+esac
+
 if [ $bad -eq 0 ]; then
-  echo "loop_audit_test: 6/6 passed"
+  echo "loop_audit_test: 7/7 passed"
   exit 0
 fi
 echo "loop_audit_test: RED"

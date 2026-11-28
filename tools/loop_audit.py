@@ -14,7 +14,8 @@ an assignment to the index (even one AFTER the loop) passed the
 guard as a false negative (measured 2026-11-25; the battery's
 false-pass row pins it).
 
-Usage: loop_audit.py FILE...   (exit 1 names the offenders)
+Usage: loop_audit.py FILE...   (exit 1 names the offenders,
+exit 2 without FILE args — no-args must not pass silently)
 """
 import re
 import sys
@@ -76,6 +77,10 @@ def audit(path):
 
 
 def main():
+    if len(sys.argv) < 2:
+        print("Usage: loop_audit.py FILE...   (exit 1 names the offenders)",
+              file=sys.stderr)
+        sys.exit(2)
     offenders = []
     for path in sys.argv[1:]:
         offenders += audit(path)

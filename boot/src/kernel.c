@@ -1881,7 +1881,7 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
 }
 
 void kernel_prune_exports(WModule *m, u32 nkernel) {
-    // PERF C (the kernel-floor trim): kernel_install exports every
+    // PERF P7 (the kernel-floor trim): kernel_install exports every
     // kernel by name (the in-process testing surface); on the
     // emitted ARTIFACT those exports pin the whole kernel set
     // against wasm-opt's DCE — an export is a live root — and the

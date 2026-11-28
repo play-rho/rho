@@ -779,7 +779,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | §1 memory: rc/weak/zeroed/counting/reclaim | corpus + lang/rc |
 | §2/§3 panic catalog + exit codes | corpus + lang/panic |
 | §4 wrap/MIN/shift-mask/IEEE | corpus + lang/arith |
-| §4 signed-MIN and runtime-zero div/rem edges | `lang/arith` carries a `MIN % -1` value anchor and `corpus/082_panic_div_test.rho` the constant-`/0` anchor; A10 owes NON-FOLDING `divmin32/64` + `modmin32/64` cross-backend rows (including self native AMD64), and A11 owes NON-FOLDING signed/unsigned i32/i64 `/0` + `%0` runtime rows before this cell is complete |
+| §4 signed-MIN and runtime-zero div/rem edges | `lang/arith` carries a `MIN % -1` value anchor and `corpus/082_panic_div_test.rho` the constant-`/0` anchor; the NON-FOLDING matrix is pinned whole on every road (self native AMD64 included, A10/A11's landing) — `lang/divmin_test.rho` + `lang/modmin_test.rho` answer the defined MIN/-1 wraps in both widths, and `lang/div_zero_signed_test.rho`, `lang/div_zero_s32_test.rho`, `lang/div_zero_unsigned_test.rho`, `lang/div_zero_u64_test.rho`, `lang/rem_zero_signed_test.rho`, `lang/rem_zero_s32_test.rho`, `lang/rem_zero_test.rho`, `lang/rem_zero_u64_test.rho` pin the runtime guards for signed and unsigned i32/i64 |
 | §4 `f64_sqrt` — the correctly rounded root, both zeros' signs, the negative operand's NaN, the far magnitudes, the min subnormal | lang/f64_sqrt |
 | §5 strings byte semantics + printable law | strops |
 | §6 --set face + folding/pruning | params |

@@ -3,6 +3,19 @@
 # a heading now; the uncovered set and the docsdangling history stay) (spec
 # §1.1 and spec §1.6 left the uncovered set at the 2026-11-25
 # label repairs, session 192)
+# 2026-11-28: syntax §4.4's row retired (use_star_plain_test's
+# label landed 2026-11-27), and the gap rows closed by the anchor
+# pass — formatting §8/§9 (tests/lang/authored_forms_test.rho and
+# tests/lang/two_consumer_test.rho, the fb class's judged form),
+# type-system §32.4 (tests/lang/dyn_named_seat_test.rho + the
+# dynlaws/namedarg_outside_dyn parse refusal), type-system §32.6
+# (its named acceptance fixture, dyn_container_test, now carries
+# the §32.6 label). §32.5 stays: its anchor is the T1 white-box
+# witness-table row, an emission-witness seat no .rho fixture can
+# carry. The docsdangling class diffs only under --docs (the
+# scanner's own change, same date): without the docs scan the live
+# set is empty by construction and every registered row would
+# read as gone.
 # label-vs-heading matrix (tools/spec_cov.py --expect). One
 # `uncovered: <file> §<N>` or `dangling: <token> §<num>` per line;
 # `#` lines annotate and are ignored. Any drift — a section newly
@@ -42,8 +55,6 @@ uncovered: formatting §4      # fmt-goldens (literal canonicalization)
 uncovered: formatting §5      # fmt-goldens (shapes)
 uncovered: formatting §6      # fmt-goldens (parenthesization)
 uncovered: formatting §7      # fmt-goldens (conformance)
-uncovered: formatting §8      # gap (W.R19 B1/D1 — A1/B1 authored-surface fixture adoption pending)
-uncovered: formatting §9      # gap (W.R19 D1/D2 — fb guard + instrument tests landed; A1 surface adoption + D2 STRICT wiring pending)
 uncovered: module-system §3   # labeled-else (exactly-one-body pins under §2's loader labels)
 uncovered: module-system §7   # labeled-else (std reserved dir pins under §4's pkg labels)
 uncovered: module-system §8   # labeled-else (impls-anywhere pins under §5/§6 labels)
@@ -59,7 +70,6 @@ uncovered: syntax §2.1        # labeled-else (reserved tokens pin via null_keyw
 uncovered: syntax §2.3        # labeled-else (float literals pin under syntax §2.2 law labels)
 uncovered: syntax §2.4        # labeled-else (boolean literals pin under §2.2's class)
 uncovered: syntax §4.2        # labeled-else (decl shapes pin under type-system §4/§9 labels)
-uncovered: syntax §4.4        # labeled-else (use forms pin under type-system §7 labels)
 uncovered: syntax §4.5        # labeled-else (test blocks pin under spec §12's protocol)
 uncovered: syntax §6.3        # labeled-else (`as` pins under type-system §3 labels)
 uncovered: syntax §6.5        # labeled-else (`?` pins under type-system §12 labels)
@@ -67,9 +77,11 @@ uncovered: syntax §6.6        # panic-rows (panic pins under spec §3's exit-10
 uncovered: syntax §8          # fmt-goldens (fmt verb)
 uncovered: syntax §9          # gate-leg (the register is a registration law)
 uncovered: type-system §18    # labeled-else (the audit's own note: shapes pin under §7/§2 labels)
-uncovered: type-system §32.4  # gap (the named-argument seat — no label found)
-uncovered: type-system §32.5  # gap (the T1 revision — no label found)
-uncovered: type-system §32.6  # gap (the roads — no label found)
+uncovered: type-system §32.5  # gap (the T1 revision — the anchor is the white-box
+#                              witness-table row re-pinning its (b) arm when D1's
+#                              emit lands, an emission-witness row, not a .rho
+#                              fixture; the dyn dispatch itself already rides
+#                              lang/dyn_* labels)
 
 # --- dangling citations (section does not exist) ----------------------
 

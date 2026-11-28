@@ -1,0 +1,148 @@
+// spec: std.wasm — the float-bit seats (f64_from_bits, put_f64,
+// put_name): from_bits is f64_bits' exact inverse (the round-trip
+// law bits -> f64 -> bits over zeros, denormals, min/max normals,
+// both infinities and the canonical quiet NaN — signaling payloads
+// NORMALIZE to the canonical pattern, the documented map), the
+// byte order is little-endian in both writers, and put_name is
+// uleb-len + raw bytes with its Rd.name reader twin. put_f64/
+// put_name stand alone over a Vec[u8] AND ride the module builder
+// (an f64 global's init expr carries the writer's 8 bytes through
+// encode -> decode byte-identically — the float const bytes the
+// module header pins)
+// exit: 0
+// out: nan uneq true bits true normalize true
+// out: values denorm true one-point-five true inf true
+// out: signed neg-inf true neg-zero true sign true
+// out: table true
+// out: putf64 000000000000f83f 00000000000000c0
+// out: putf64-rt true true
+// out: name 026869 00
+// out: name-rt true true
+// out: global 4400000000000004400b true
+use std.collections.Vec;
+use std.wasm;
+use std.wasm.Global;
+fn to_hex(b: []u8) -> string {
+  let mut out = "";
+  let mut i: usize = 0;
+  while i < len(b) {
+    out = out + format("{:02x}", b[i]);
+    i = i + 1;
+  }
+  return out;
+}
+fn le_u64(b: []u8) -> u64 {
+  let mut v: u64 = 0;
+  let mut i: usize = 0;
+  while i < 8 {
+    v = v | b[i] as u64 << (i * 8) as u64;
+    i += 1;
+  }
+  return v;
+}
+fn main() -> i32 {
+  // the NaN laws: the canonical quiet payload comes back as a NaN
+  // (never equal to itself), re-encodes to the same canonical
+  // pattern, and a signaling payload NORMALIZES to it (the
+  // documented map — payload bits are not preserved)
+  let nan = wasm.f64_from_bits(9221120237041090560);
+  printf("nan uneq {} bits {} normalize {}\n", nan != nan, wasm.f64_bits(nan) == 9221120237041090560 as u64, wasm.f64_bits(wasm.f64_from_bits(9221120237041090561)) == 9221120237041090560 as u64);
+  // value-level pins: the smallest denormal, a normal with a
+  // half-ulp significand, and the infinity (the encoder's own
+  // 1.79...e308 * 2 ceiling)
+  let dz = wasm.f64_from_bits(1);
+  printf("values denorm {} one-point-five {} inf {}\n", dz == 4.9406564584124654e-324 && wasm.f64_bits(dz) == 1, wasm.f64_from_bits(4609434218613702656) == 1.5, wasm.f64_from_bits(9218868437227405312) == 1.7976931348623157e308 * 2.0);
+  // the signed laws: negative infinity is its own bit pattern
+  // (0xfff0...), negative zero equals zero but keeps its sign
+  // bit through the round-trip
+  printf("signed neg-inf {} neg-zero {} sign {}\n", wasm.f64_from_bits(18442240474082181120) == -1.7976931348623157e308 * 2.0, wasm.f64_from_bits(9223372036854775808) == 0.0, wasm.f64_bits(wasm.f64_from_bits(9223372036854775808)) == 9223372036854775808 as u64);
+  // THE ROUND-TRIP TABLE: zeros, the denormal edge, min/max
+  // normals, 0.1, 1e300, both infinities and the quiet NaN —
+  // every entry answers its own bits back
+  let table: []u64 = [0, 9223372036854775808, 4607182418800017408, 4609434218613702656, 13835058055282163712, 1, 4652016758313459507, 4591870180066957722, 9094988921128908188, 4503599627370496, 9218868437227405312, 18442240474082181120, 9221120237041090560, 4962933279127225623];
+  let mut rt = true;
+  let mut i: usize = 0;
+  while i < len(table) {
+    if wasm.f64_bits(wasm.f64_from_bits(table[i])) != table[i] {
+      rt = false;
+    }
+    i += 1;
+  }
+  printf("table {}\n", rt);
+  // put_f64's byte law: little-endian, 8 bytes, exactly the
+  // f64_bits decomposition (1.5 and -2.0 pinned as hex)
+  let mut out: Vec[u8] = Vec.default();
+  wasm.put_f64(mut out, 1.5);
+  let mut out2: Vec[u8] = Vec.default();
+  wasm.put_f64(mut out2, -2.0);
+  printf("putf64 {} {}\n", to_hex(out.items()), to_hex(out2.items()));
+  // the writer feeds the reader: the emitted bytes reassemble to
+  // the value (and -0.0 keeps its sign bit through the same path)
+  let mut nout: Vec[u8] = Vec.default();
+  wasm.put_f64(mut nout, -0.0);
+  printf("putf64-rt {} {}\n", wasm.f64_from_bits(le_u64(out.items())) == 1.5, wasm.f64_bits(wasm.f64_from_bits(le_u64(nout.items()))) == 9223372036854775808 as u64);
+  // put_name: uleb length then the raw bytes ("hi" = 02 68 69);
+  // the empty name is a bare zero-length uleb
+  let mut nm: Vec[u8] = Vec.default();
+  wasm.put_name(mut nm, "hi");
+  let mut nm2: Vec[u8] = Vec.default();
+  wasm.put_name(mut nm2, "");
+  printf("name {} {}\n", to_hex(nm.items()), to_hex(nm2.items()));
+  // the reader twin round-trips both, including a name long
+  // enough to push the length uleb past one byte (201 = 0xc9 0x01)
+  let mut word = "n";
+  let mut j: i32 = 0;
+  while j < 200 {
+    word = word + "x";
+    j += 1;
+  }
+  let mut nm3: Vec[u8] = Vec.default();
+  wasm.put_name(mut nm3, word);
+  let mut rd = wasm.rd_new(nm.items());
+  let mut back = "";
+  match rd.name() {
+    Result.Ok(s) => {
+      back = s;
+    },
+    Result.Err(e) => {
+      printf("name-rt err\n");
+      return 1;
+    },
+  }
+  let mut rd3 = wasm.rd_new(nm3.items());
+  let mut long_ok = false;
+  match rd3.name() {
+    Result.Ok(s) => {
+      long_ok = s == word && len(s) == 201;
+    },
+    Result.Err(e) => {
+      printf("name-rt err\n");
+      return 1;
+    },
+  }
+  printf("name-rt {} {}\n", back == "hi", long_ok);
+  // THE BUILDER CONTEXT: an f64 global's init expr is
+  // f64.const(0x44) + put_f64's 8 bytes + end(0x0b), and the
+  // encode -> decode round-trip restores those bytes verbatim
+  let mut init: Vec[u8] = Vec.default();
+  init.push(68);
+  wasm.put_f64(mut init, 2.5);
+  init.push(11);
+  let mut m = wasm.new_module();
+  m.add_global(Global.new(124, 1, init));
+  let once = m.encode();
+  let mut gms: Vec[string] = Vec.default();
+  match wasm.decode(once.items()) {
+    Result.Ok(back2) => {
+      back2.each_global(fn(ty: u8, mu: u8, gi: Vec[u8]) {
+        gms.push(to_hex(gi.items()));
+      });
+    },
+    Result.Err(e) => {
+      printf("global decode err\n");
+      return 1;
+    },
+  }
+  printf("global {} {}\n", gms.get(0).get_or(""), gms.get(0).get_or("") == "4400000000000004400b");
+  return 0;
+}

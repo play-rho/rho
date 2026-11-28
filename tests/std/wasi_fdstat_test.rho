@@ -1,0 +1,64 @@
+// spec: std.wasi — the FdStat seat: fd_stat over a file descriptor
+// the fixture itself opens (the /tmp sandbox idiom — create via
+// std.fs, open via the io anchor, clean up at the end), the
+// preview1 filetype law (4 = regular) through the FdStat reader
+// and the FILETYPE_* constant, and the bad-fd refusal (the Err
+// channel's fixed text). The stdio descriptors stay UNPINNED by
+// design: their filetype is runner-shaped (the self shim reports
+// the unknown kind, a host answers its own), so only the
+// file-backed descriptor judges under both roads
+// exit: 0
+// out: fdstat 4
+// out: reg true stable true
+// out: badfd no such descriptor
+use std.wasi;
+use std.wasi.FdStat;
+use std.wasi.FILETYPE_REG;
+use std.fs;
+use std.io;
+fn main() -> i32 {
+  let path = "/tmp/rho-fdstat-test.txt";
+  fs.remove(path);
+  let w = fs.append_file(path, "fdstat");
+  // the file-backed descriptor: the FdStat type rides the Ok arm,
+  // the kind() reader answers the preview1 filetype byte
+  let fd = io_open(path, false);
+  if fd < 0 {
+    printf("open failed\n");
+    return 1;
+  }
+  let st: FdStat = match wasi.fd_stat(fd) {
+    Result.Ok(s) => s,
+    Result.Err(e) => {
+      printf("fdstat err\n");
+      return 1;
+    },
+  };
+  printf("fdstat {}\n", st.kind() as i32);
+  // the constant agrees, and a second stat of the SAME descriptor
+  // answers the same kind (the reader is a pure fold of the raw
+  // fdstat bytes, not a cursor)
+  let st2: FdStat = match wasi.fd_stat(fd) {
+    Result.Ok(s) => s,
+    Result.Err(e) => {
+      printf("fdstat err\n");
+      return 1;
+    },
+  };
+  printf("reg {} stable {}\n", st.kind() == FILETYPE_REG, st2.kind() == st.kind());
+  // the refusal: a descriptor nothing opened is Err with the
+  // fixed text (the folded errno class, not a panic)
+  match wasi.fd_stat(9999) {
+    Result.Ok(s) => {
+      printf("badfd SOME\n");
+      io_close(fd);
+      return 1;
+    },
+    Result.Err(e) => {
+      printf("badfd {}\n", e);
+    },
+  }
+  io_close(fd);
+  fs.remove(path);
+  return 0;
+}

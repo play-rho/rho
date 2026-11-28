@@ -279,8 +279,14 @@ def main():
         act = {"uncovered": {f"{t} §{s}" for t, s, _ in uncovered},
                "dangling": set(dangling_set),
                "docsdangling": {f"{c} — {p}" for c, p in docs_dangling}}
+        # the docsdangling class is unobservable without the docs
+        # scan: without --docs the live set is empty by construction,
+        # so comparing it would read every registered row as "gone".
+        # The class's diff belongs to the --docs run alone.
+        kinds = ("uncovered", "dangling", "docsdangling") \
+            if args.docs else ("uncovered", "dangling")
         drift = [f"{side} {kind}: {d}"
-                 for kind in ("uncovered", "dangling", "docsdangling")
+                 for kind in kinds
                  for side, keys in (("+", act[kind] - reg[kind]),
                                     ("-", reg[kind] - act[kind]))
                  for d in sorted(keys)]
