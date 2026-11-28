@@ -1,11 +1,14 @@
 # Phase PERF — the performance line
 
-**Status**: registered 2026-11-24. **Optimization rows have not
-started**, deliberately: the register's ordering law puts the syntax
-batch (`TODO.md` W.R19) before semantic optimization. A performance
-change measured on a surface that is still moving would need new
-benchmarks after every syntax landing. The platform prerequisites in
-§5 belong to W.R20 and may land first.
+**Status**: registered 2026-11-24. **The first rows landed
+2026-11-27/28** — I5's dispatch fusion (cuts 2–4), P7, I4 cut 1,
+P3 cut 1, and P6's hash cut — after the interim baseline re-take
+below; P1 and P2 **retired on measurement** (the boundary law's
+third clause), each with its census and probe recorded in the row.
+The register's ordering law put the syntax batch (`TODO.md` W.R19)
+first; the remaining W.R19 cells (B3/B5/B6/B7) ride the surface,
+not the perf seats. The platform prerequisites in §5 belong to
+W.R20 and may land first.
 
 This phase has **no end target**. It is the standing place for
 optimization rows, added as evidence demands and closed with recorded
@@ -63,7 +66,7 @@ table's next full re-take owns the number).
 
 | id | row | evidence |
 | --- | --- | --- |
-| P1 | **Escape analysis and frame slots** — a non-escaping literal that provably dies inside the function should not allocate, subject to `spec/spec.md` §8's weak/capture escape law | every struct literal is one `k.alloc` and every buffer one `k.buf_alloc` (defect L11) |
+| P1 | **Escape analysis and frame slots** — a non-escaping literal that provably dies inside the function should not allocate, subject to `spec/spec.md` §8's weak/capture escape law | **RETIRED ON MEASUREMENT 2026-11-28 (the boundary law's third clause — measured before any code)**. The alloc census (`RHO_CALL_PROFILE`, the full interpreted runs) puts the evidence line's steady-state allocation at textparse **600,052** and json **359,832** `k.alloc` calls, and hashwalk **56** / nbody **3** — the last two already ~zero because the W.R3 frame-slot law parks let-bound all-scalar literals (the row's own named mechanism, landed since the registration; the census also shows `k.buf_alloc` at 0–55 per bench — the buffer half of defect L11 has no steady-state traffic either). The site classification: **100% of the two allocating benches' steady-state allocs are escaping by construction** — textparse's are the build loop's string accumulation (~400k, P5's row) plus the per-line result Vecs (~200k, consumed by the walk); json's are the document trees (the record Vecs, the `(string, Json)` pairs, the parsed round-trip twin). None is a literal that dies in its function, so the row's removable share is zero before any probe runs. The allocator-overhead CEILING probe bounds even the whole alloc machinery: the optimized artifacts' free-list head consult patched to `i32.const 0` (one instruction — every alloc rides the bump lane: no pop, no tombstone verify, no payload-zero loop; both benches' checksums byte-identical; the patched text rides `wasm-as`/`wasm-opt` with the pinned multivalue flags), interleaved median-of-15: textparse 66.2 → 65.1 ms (**−1.7%**, inside the run-to-run band), json 46.1 → 46.4 ms (**+0.6%**, noise) — the pop+verify+zero path is wall-noise, and the row's removable subset sits strictly below it. The row stays retired: a new elision proof must first show a bench cell moving. (Probe mechanics for re-use: boot's own `--emit-wat` dump misnumbers `block`/`loop` label depths and will not `wasm-as` back — patch the OPTIMIZED artifact through binaryen's own `-S` text with `--enable-multivalue --enable-nontrapping-float-to-int` on both the dump and the assemble) |
 | P2 | **Bounds-check elision** — the index and slice checks are unconditional | **THE REGISTERED EVIDENCE WAS WRONG — corrected 2026-11-28 (session 202)**: `bounds_check` (lowidx.rho:244) emits Cmp+BrIf, but the elision path has existed on BOTH compilers since the W.R5 carve — the callers consult `no_bcheck` (boot's emit_str.c emit_idx_slot; the self's lowixe.rho low_idx_slot takes `!e.no_bcheck` and skips the whole guard+compare), and the marks ride three proof families on each side: the guard pairs (`while/for i < len(base)`, identity-keyed since C1's shadow-binder heal), the if-guard form (cut 5), and the const-width windows (cut 6: make-literal/slice-literal/string-literal widths prove constant indices). The 2026-11-25 "re-verification" read the unmarked-access emitter and missed the callers. **THE REMAINING SHAPES RETIRED ON MEASUREMENT (same day, the boundary law's third clause — WAT-patched A/B before any compiler code)**: the un-covered hot shapes are the probe loops' masked indices (`state[i]` where `i = E & (cap - 1)` — needs a value-flow mask law), the const-bound guard pairs (`while i < 20000` against a known-width receiver — json's build loop), and the same-(recv,idx) repeat CSE (put's `state[i]` twice per iteration). Removing ALL thirteen bounds checks from Map's put/get/rehash bodies in the optimized hashwalk artifact answers 44.3 → 44.7 ms median-of-15 — noise, slightly negative (wasmtime predicts the branches; the loop is hash+memory-bound); textparse's six pattern-matching sites (incl. the `parse_signed_at` char scan) answer 66.9 → 65.5 ms (−2.1%, inside the run-to-run band, and the proof it simulates — an entry-guard range fact propagating through a binding chain into a while loop — is the family's most complex member); json's const-bound check is ~4 ops per 20000 iterations ≈ 0.1% by op count. The row stays closed for the W.R5 family; a new elision proof must first show a bench cell moving |
 | P3 | **Ownership traffic** — rc/wrc pairs ride every copy; the walker table is the only type channel. **Cut 1 landed 2026-11-28 — the let-bound borrow-pair elision (boot)**: `let x = self.f;` where every use of x is a borrow seat and the fn never reassigns the field skips the read's +1 and the scope-death -1 — the I4 pair law seated across statements (std's hoisted probe handles were the shape: Map.put/get/remove paid thirteen rc calls per operation for handles that never escape; put's static call count drops 26 → 17). Conservative by construction: the walk descends a whitelist of statement/expression shapes (any match arm, closure, spawn, slice op or unknown construct refuses the mark for the whole fn), the use allowlist is the emitter's own borrow set (the index receiver, len's operand), and a field assignment anywhere refuses — the pair is load-bearing in a fn that swaps the field (rehash itself keeps its pairs). The white-box oracle: symtest's p3 row builds both shapes and counts the sretain calls in the WAT (elided 0, reassigned ≥1) | the bench line's worst cell moved: hashwalk rho/rust **2.7x → 2.0x** (the same-host ratio across the day's flights; the put/get walks' hoisted handles are the shape). The self compiler's twin LANDED the same day (994c490: check/p3scan.rho marks Node.borrow_init, low_let pairs the I4 ask — the p3 fixture answers byte-identical under the SELF runner; the row's remaining cell is the self road's own numeric delta, which rides the ring's next flight) |
 | P4 | **Iteration and container access** — `while` outnumbers `for`, and `Map.entries()/keys()/values()` return a fresh `Vec` | std census 2026-11-23 (3,619/1,372 whole-file); line-start re-count 2026-11-25: 3,411 vs 708 — the ratio story holds |
@@ -172,6 +175,11 @@ release cut re-measures with the full line).
    this line; the remaining B items ride the surface, not the perf
    seats.
 3. P1 and P2 are the first two rows: they are design decisions that
-   later code would otherwise grow around.
+   later code would otherwise grow around. **Both retired on
+   measurement 2026-11-28** (the census + probe records live in the
+   rows) — the order's substance lands as the refutation: the
+   design seats they named are either already covered (the W.R3
+   frame-slot law, the W.R5 guard proofs) or have no live cell on
+   the evidence line.
 4. I6 rides the tier work (same change).
 5. Rows then enter by bench delta: the worst cell first.
