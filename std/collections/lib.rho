@@ -617,14 +617,13 @@ pub fn Map.get(self, k: K) -> Option[V] {
   return Option.None;
 }
 pub fn Map.has(self, k: K) -> bool {
-  match self.get(k) {
-    Option.Some(v) => {
-      return true;
-    },
-    Option.None => {
-      return false;
-    },
+  // the E adoption sweep: the if-let surface form (the binder is
+  // unused and this is a fresh Option, never the peeked row — the
+  // peeked-Option ownership law keeps its named binder there)
+  if let Option.Some(_) = self.get(k) {
+    return true;
   }
+  return false;
 }
 pub fn Map.remove(mut self, k: K) -> bool {
   let mut keys = self.keys;
@@ -730,14 +729,11 @@ pub fn Map.clear(mut self) {
 // insert (the prelude Option.get_or's own law; an entry-API
 // insert shape is a later row's seat, never this one's)
 pub fn Map.get_or(self, k: K, d: V) -> V {
-  match self.get(k) {
-    Option.Some(v) => {
-      return v;
-    },
-    Option.None => {
-      return d;
-    },
+  // the E adoption sweep: the if-let surface form
+  if let Option.Some(v) = self.get(k) {
+    return v;
   }
+  return d;
 }
 pub fn Map.each(self, f: fn(K, V)) {
   // the slot walk rides LOCAL slice handles (the probe loops'
@@ -1157,11 +1153,9 @@ pub fn WeakVec.each(mut self, f: fn(T)) {
   let n = self.compact();
   let mut i: usize = 0;
   while i < n {
-    match self.slots.items()[i].get() {
-      Option.Some(v) => {
-        f(v);
-      },
-      Option.None => {},
+    // the E adoption sweep: the if-let surface form
+    if let Option.Some(v) = self.slots.items()[i].get() {
+      f(v);
     }
     i = i + 1;
   }
@@ -1252,12 +1246,10 @@ pub fn WeakMap.compact(mut self) -> usize {
   let mut lv: Vec[weak[T]] = Vec.default();
   for i in 0..len(ks) {
     if i < len(vs) {
-      match vs[i].get() {
-        Option.Some(v) => {
-          lk.push(ks[i]);
-          lv.push(vs[i]);
-        },
-        Option.None => {},
+      // the E adoption sweep: the if-let surface form
+      if let Option.Some(v) = vs[i].get() {
+        lk.push(ks[i]);
+        lv.push(vs[i]);
       }
     }
   }
