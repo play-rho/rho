@@ -48,11 +48,11 @@ fn raw_list(count: i32, bufsize: i32, want_args: bool) -> Vec[string] {
   while i < count && at < bufsize {
     let mut end = at;
     while end < bufsize && buf[end as usize] != 0 {
-      end = end + 1;
+      end += 1;
     }
     out.push(str_from_bytes(buf[at as usize..end as usize], end - at));
     at = end + 1;
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -80,7 +80,7 @@ pub fn getenv(name: string) -> Option[string] {
     if starts_with(entry, want) {
       return Option.Some(entry[len(want)..len(entry)]);
     }
-    i = i + 1;
+    i += 1;
   }
   return Option.None;
 }

@@ -25,7 +25,7 @@ fn range_eq(s: string, at: usize, t: string) -> bool {
     if s[at + i] != t[i] {
       return false;
     }
-    i = i + 1;
+    i += 1;
   }
   return true;
 }
@@ -44,7 +44,7 @@ pub fn find(s: string, sub: string) -> Option[usize] {
     if range_eq(s, i, sub) {
       return Option.Some(i);
     }
-    i = i + 1;
+    i += 1;
   }
   return Option.None;
 }
@@ -77,7 +77,7 @@ fn split_byte(s: string, b: u8) -> Vec[(usize, usize)] {
       out.push((start, i - start));
       start = i + 1;
     }
-    i = i + 1;
+    i += 1;
   }
   out.push((start, n - start));
   return out;
@@ -116,10 +116,10 @@ pub fn split_at(s: string, at: usize, to: usize, sep: string) -> Vec[(usize, usi
   while i + m <= to {
     if range_eq(s, i, sep) {
       out.push((start, i - start));
-      i = i + m;
+      i += m;
       start = i;
     } else {
-      i = i + 1;
+      i += 1;
     }
   }
   out.push((start, to - start));
@@ -134,7 +134,7 @@ fn split_byte_at(s: string, at: usize, to: usize, b: u8) -> Vec[(usize, usize)] 
       out.push((start, i - start));
       start = i + 1;
     }
-    i = i + 1;
+    i += 1;
   }
   out.push((start, to - start));
   return out;
@@ -192,7 +192,7 @@ pub fn trim_start(s: string) -> (usize, usize) {
   let n = len(s);
   let mut i: usize = 0;
   while i < n && is_ws(s[i]) {
-    i = i + 1;
+    i += 1;
   }
   return (i, n - i);
 }
@@ -212,7 +212,7 @@ pub fn trim(s: string) -> (usize, usize) {
   let n = len(s);
   let mut i: usize = 0;
   while i < n && is_ws(s[i]) {
-    i = i + 1;
+    i += 1;
   }
   let mut e = n;
   while e > i && is_ws(s[e - 1]) {
@@ -236,10 +236,10 @@ pub fn replace(s: string, from: string, to: string) -> string {
     if range_eq(s, i, from) {
       out.push_str(s[start..i]);
       out.push_str(to);
-      i = i + m;
+      i += m;
       start = i;
     } else {
-      i = i + 1;
+      i += 1;
     }
   }
   out.push_str(s[start..n]);
@@ -252,11 +252,11 @@ pub fn join(pieces: Vec[string], sep: string) -> string {
   let mut total: usize = 0;
   let mut i: usize = 0;
   while i < pieces.len() {
-    total = total + len(pieces.get(i).get());
-    i = i + 1;
+    total += len(pieces.get(i).get());
+    i += 1;
   }
   if pieces.len() > 0 {
-    total = total + len(sep) * (pieces.len() - 1);
+    total += len(sep) * (pieces.len() - 1);
   }
   let mut out = ByteBuf.with_capacity(total);
   let mut k: usize = 0;
@@ -265,7 +265,7 @@ pub fn join(pieces: Vec[string], sep: string) -> string {
       out.push_str(sep);
     }
     out.push_str(pieces.get(k).get());
-    k = k + 1;
+    k += 1;
   }
   return out.to_string();
 }
@@ -300,7 +300,7 @@ fn parse_signed_at(s: string, at: usize, to: usize) -> Option[i64] {
   let mut neg = false;
   if s[i] == 43 || s[i] == 45 {
     neg = s[i] == 45;
-    i = i + 1;
+    i += 1;
   }
   if i >= n {
     return Option.None;
@@ -315,7 +315,7 @@ fn parse_signed_at(s: string, at: usize, to: usize) -> Option[i64] {
       return Option.None;
     }
     v = v * 10 + d as u64;
-    i = i + 1;
+    i += 1;
   }
   if neg {
     if v == I64_MAG_CAP {
@@ -350,7 +350,7 @@ fn parse_unsigned_core(s: string) -> Option[u64] {
       return Option.None;
     }
     v = v * 10 + d as u64;
-    i = i + 1;
+    i += 1;
   }
   return Option.Some(v);
 }
@@ -466,16 +466,16 @@ pub fn parse_f64(s: string) -> Option[f64] {
   while i < n && digit_val(s[i]) >= 0 {
     mant = mant * 10.0 + digit_val(s[i]) as f64;
     saw_digit = true;
-    i = i + 1;
+    i += 1;
   }
   if i < n && s[i] == 46 {
-    i = i + 1;
+    i += 1;
     let mut scale: f64 = 0.1;
     while i < n && digit_val(s[i]) >= 0 {
-      mant = mant + digit_val(s[i]) as f64 * scale;
+      mant += digit_val(s[i]) as f64 * scale;
       scale = scale * 0.1;
       saw_digit = true;
-      i = i + 1;
+      i += 1;
     }
   }
   if !saw_digit {
@@ -483,11 +483,11 @@ pub fn parse_f64(s: string) -> Option[f64] {
   }
   let mut exp: i64 = 0;
   if i < n && (s[i] == 101 || s[i] == 69) {
-    i = i + 1;
+    i += 1;
     let mut eneg = false;
     if i < n && (s[i] == 43 || s[i] == 45) {
       eneg = s[i] == 45;
-      i = i + 1;
+      i += 1;
     }
     let mut saw_e = false;
     while i < n && digit_val(s[i]) >= 0 {
@@ -495,7 +495,7 @@ pub fn parse_f64(s: string) -> Option[f64] {
         exp = exp * 10 + digit_val(s[i]);
       }
       saw_e = true;
-      i = i + 1;
+      i += 1;
     }
     if !saw_e {
       return Option.None;
@@ -521,7 +521,7 @@ pub fn parse_f64(s: string) -> Option[f64] {
   let mut k: i64 = 0;
   while k < exp {
     mant = mant * scale;
-    k = k + 1;
+    k += 1;
   }
   if neg {
     mant = -mant;

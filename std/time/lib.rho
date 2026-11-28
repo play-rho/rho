@@ -153,7 +153,7 @@ pub fn civil_from_days(z: i64) -> CivilDate {
   } else {
     y
   };
-  return CivilDate { y: y2, m: m, d: d };
+  return CivilDate { y: y2, m, d };
 }
 pub struct CivilDate {
   y: i64,
@@ -216,7 +216,7 @@ fn four(v: i64) -> string {
   let mut pad = "";
   let mut i = len(s) as i64;
   while i < D4 {
-    pad = pad + "0";
+    pad += "0";
     i += 1;
   }
   if neg {

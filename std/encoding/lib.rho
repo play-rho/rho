@@ -30,7 +30,7 @@ pub fn to_hex(b: []u8) -> string {
     let v = b[i];
     out[i * 2] = hex_digit(v / 16);
     out[i * 2 + 1] = hex_digit(v % 16);
-    i = i + 1;
+    i += 1;
   }
   return str_from_bytes(out, len(out) as i32);
 }
@@ -57,7 +57,7 @@ pub fn from_hex(s: string) -> Result[[]u8, string] {
         }
       },
     }
-    i = i + 1;
+    i += 1;
   }
   return Result.Ok(out);
 }
@@ -97,8 +97,8 @@ pub fn to_base64(b: []u8) -> string {
     out[oi + 1] = b64_char((v / 4096 % 64) as u8);
     out[oi + 2] = b64_char((v / 64 % 64) as u8);
     out[oi + 3] = b64_char((v % 64) as u8);
-    oi = oi + 4;
-    i = i + 1;
+    oi += 4;
+    i += 1;
   }
   if tail == 1 {
     let v2 = b[n - 1] as u32 * 65536;
@@ -106,7 +106,7 @@ pub fn to_base64(b: []u8) -> string {
     out[oi + 1] = b64_char((v2 / 4096 % 64) as u8);
     out[oi + 2] = 61;
     out[oi + 3] = 61;
-    oi = oi + 4;
+    oi += 4;
   }
   if tail == 2 {
     let v3 = b[n - 2] as u32 * 65536 + b[n - 1] as u32 * 256;
@@ -114,7 +114,7 @@ pub fn to_base64(b: []u8) -> string {
     out[oi + 1] = b64_char((v3 / 4096 % 64) as u8);
     out[oi + 2] = b64_char((v3 / 64 % 64) as u8);
     out[oi + 3] = 61;
-    oi = oi + 4;
+    oi += 4;
   }
   return str_from_bytes(out[0..oi], len(out[0..oi]) as i32);
 }
@@ -122,7 +122,7 @@ pub fn from_base64(s: string) -> Result[[]u8, string] {
   let mut npad = 0;
   let mut n = len(s);
   while n > 0 && s[n - 1] == 61 {
-    npad = npad + 1;
+    npad += 1;
     n = n - 1;
   }
   if npad > 2 {
@@ -152,13 +152,13 @@ pub fn from_base64(s: string) -> Result[[]u8, string] {
         }
       }
       acc = acc * 64 + dv;
-      k = k + 1;
+      k += 1;
     }
     out[oi] = (acc / 65536) as u8;
     out[oi + 1] = (acc / 256 % 256) as u8;
     out[oi + 2] = (acc % 256) as u8;
-    oi = oi + 3;
-    i = i + 4;
+    oi += 3;
+    i += 4;
   }
   return Result.Ok(out[0..groups * 3 - npad as usize]);
 }

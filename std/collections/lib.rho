@@ -80,7 +80,7 @@ fn Vec.grow_to(mut self, want: usize, fill: T) {
   let mut i: usize = 0;
   while i < n {
     fresh[i] = src[i];
-    i = i + 1;
+    i += 1;
   }
   self.buf = fresh;
 }
@@ -141,7 +141,7 @@ pub fn Vec.insert(mut self, at: usize, v: T) -> bool {
     i = i - 1;
   }
   buf[at] = v;
-  self.n = self.n + 1;
+  self.n += 1;
   return true;
 }
 // remove and return the element at `at`, shifting the tail
@@ -156,7 +156,7 @@ pub fn Vec.remove_at(mut self, at: usize) -> Option[T] {
   let mut i = at;
   while i + 1 < n {
     buf[i] = buf[i + 1];
-    i = i + 1;
+    i += 1;
   }
   self.n = n - 1;
   return Option.Some(out);
@@ -176,9 +176,9 @@ pub fn Vec.retain(mut self, pred: fn(T) -> bool) {
       if w != r {
         buf[w] = buf[r];
       }
-      w = w + 1;
+      w += 1;
     }
-    r = r + 1;
+    r += 1;
   }
   self.n = w;
 }
@@ -195,7 +195,7 @@ pub fn Vec.sort_by(mut self, less: fn(T, T) -> bool) {
   let mut i: usize = 0;
   while i < n {
     buf[i] = xs[i];
-    i = i + 1;
+    i += 1;
   }
 }
 pub fn Vec.first(self) -> Option[T] {
@@ -268,7 +268,7 @@ pub fn Vec.each(self, f: fn(T)) {
   let mut i: usize = 0;
   while i < n {
     f(buf[i]);
-    i = i + 1;
+    i += 1;
   }
 }
 impl[T: Eq] Eq for Vec[T] {
@@ -284,7 +284,7 @@ impl[T: Eq] Eq for Vec[T] {
       if !(a[i] == b[i]) {
         return false;
       }
-      i = i + 1;
+      i += 1;
     }
     return true;
   }
@@ -297,10 +297,10 @@ impl[T: Show] Show for Vec[T] {
     let mut i: usize = 0;
     while i < n {
       if i > 0 {
-        out = out + ", ";
+        out += ", ";
       }
-      out = out + format("{}", buf[i]);
-      i = i + 1;
+      out += format("{}", buf[i]);
+      i += 1;
     }
     return out + "]";
   }
@@ -316,7 +316,7 @@ impl[T: Hash] Hash for Vec[T] {
     let mut i: usize = 0;
     while i < n {
       h = h * 1099511628211 + buf[i].hash();
-      i = i + 1;
+      i += 1;
     }
     return h;
   }
@@ -330,10 +330,10 @@ impl[T: Debug] Debug for Vec[T] {
     let mut i: usize = 0;
     while i < n {
       if i > 0 {
-        out = out + ", ";
+        out += ", ";
       }
-      out = out + format("{:?}", buf[i]);
-      i = i + 1;
+      out += format("{:?}", buf[i]);
+      i += 1;
     }
     return out + "]";
   }
@@ -351,7 +351,7 @@ impl[T] Clone for Vec[T] {
     let mut i: usize = 0;
     while i < n {
       out.push(buf[i]);
-      i = i + 1;
+      i += 1;
     }
     return out;
   }
@@ -374,12 +374,12 @@ fn merge_runs[T](mut dst: []T, src: []T, lo: usize, mid: usize, hi: usize, less:
   while o < hi {
     if b >= hi || a < mid && !less(src[b], src[a]) {
       dst[o] = src[a];
-      a = a + 1;
+      a += 1;
     } else {
       dst[o] = src[b];
-      b = b + 1;
+      b += 1;
     }
-    o = o + 1;
+    o += 1;
   }
 }
 pub fn sort[T](mut xs: []T, less: fn(T, T) -> bool) {
@@ -410,7 +410,7 @@ pub fn sort[T](mut xs: []T, less: fn(T, T) -> bool) {
       } else {
         merge_runs(mut scratch, xs, i, m2, h2, less);
       }
-      i = i + run * 2;
+      i += run * 2;
     }
     in_scratch = !in_scratch;
     run = run * 2;
@@ -419,7 +419,7 @@ pub fn sort[T](mut xs: []T, less: fn(T, T) -> bool) {
     let mut k: usize = 0;
     while k < n {
       xs[k] = scratch[k];
-      k = k + 1;
+      k += 1;
     }
   }
 }
@@ -458,7 +458,7 @@ pub fn fold[A, T](xs: []T, init: A, f: fn(A, T) -> A) -> A {
   let n = len(xs);
   while i < n {
     acc = f(acc, xs[i]);
-    i = i + 1;
+    i += 1;
   }
   return acc;
 }
@@ -468,7 +468,7 @@ pub fn map[T, U](xs: []T, f: fn(T) -> U) -> Vec[U] {
   let n = len(xs);
   while i < n {
     out.push(f(xs[i]));
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -480,7 +480,7 @@ pub fn filter[T](xs: []T, pred: fn(T) -> bool) -> Vec[T] {
     if pred(xs[i]) {
       out.push(xs[i]);
     }
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -539,6 +539,10 @@ fn Map.rehash(mut self, newcap: usize) {
     if state[i] == 1 {
       let mut j = (keys[i].get().hash() & (newcap - 1) as u64) as usize;
       while nstate[j] == 1 {
+        // the wrap mask: + binds before &, so this reads (j + 1) &
+        // (newcap - 1); the += form folds the whole right side into
+        // the compound operand and EATS the mask (the E-sweep's own
+        // find — the suite caught the probe running unbounded)
         j = j + 1 & newcap - 1;
       }
       nkeys[j] = keys[i];
@@ -582,6 +586,8 @@ pub fn Map.put(mut self, k: K, v: V) {
         probing = false;
       }
     }
+    // the wrap mask (the rehash seat's law): + binds before &, the
+    // += form would eat it — this line never migrates
     i = i + 1 & cap - 1;
   }
   // the snapshot law's write seat: the stored key is a clone, not
@@ -589,7 +595,7 @@ pub fn Map.put(mut self, k: K, v: V) {
   keys[hole] = Option.Some(k.clone());
   vals[hole] = Option.Some(v);
   state[hole] = 1;
-  self.count = self.count + 1;
+  self.count += 1;
 }
 pub fn Map.get(self, k: K) -> Option[V] {
   let state = self.state;
@@ -611,8 +617,10 @@ pub fn Map.get(self, k: K) -> Option[V] {
         return Option.None;
       }
     }
+    // the wrap mask (the rehash seat's law): + binds before &, the
+    // += form would eat it — this line never migrates
     i = i + 1 & cap - 1;
-    steps = steps + 1;
+    steps += 1;
   }
   return Option.None;
 }
@@ -649,8 +657,10 @@ pub fn Map.remove(mut self, k: K) -> bool {
         return false;
       }
     }
+    // the wrap mask (the rehash seat's law): + binds before &, the
+    // += form would eat it — this line never migrates
     i = i + 1 & cap - 1;
-    steps = steps + 1;
+    steps += 1;
   }
   return false;
 }
@@ -814,10 +824,10 @@ impl[K, V] Show for Map[K, V] where K: Eq, Hash, Clone, K: Show, V: Show {
     for i in 0..len(self.state) {
       if self.state[i] == 1 {
         if !first {
-          out = out + ", ";
+          out += ", ";
         }
         first = false;
-        out = out + format("{}", self.keys[i].get()) + ": " + format("{}", self.vals[i].get());
+        out += format("{}", self.keys[i].get()) + ": " + format("{}", self.vals[i].get());
       }
     }
     return out + "}";
@@ -830,10 +840,10 @@ impl[K, V] Debug for Map[K, V] where K: Eq, Hash, Clone, K: Debug, V: Debug {
     for i in 0..len(self.state) {
       if self.state[i] == 1 {
         if !first {
-          out = out + ", ";
+          out += ", ";
         }
         first = false;
-        out = out + format("{:?}", self.keys[i].get()) + ": " + format("{:?}", self.vals[i].get());
+        out += format("{:?}", self.keys[i].get()) + ": " + format("{:?}", self.vals[i].get());
       }
     }
     return out + "}";
@@ -933,10 +943,10 @@ impl[T] Show for HashSet[T] where T: Eq, Hash, Clone, T: Show {
     for i in 0..len(self.inner.state) {
       if self.inner.state[i] == 1 {
         if !first {
-          out = out + ", ";
+          out += ", ";
         }
         first = false;
-        out = out + format("{}", self.inner.keys[i].get());
+        out += format("{}", self.inner.keys[i].get());
       }
     }
     return out + "}";
@@ -949,10 +959,10 @@ impl[T] Debug for HashSet[T] where T: Eq, Hash, Clone, T: Debug {
     for i in 0..len(self.inner.state) {
       if self.inner.state[i] == 1 {
         if !first {
-          out = out + ", ";
+          out += ", ";
         }
         first = false;
-        out = out + format("{:?}", self.inner.keys[i].get());
+        out += format("{:?}", self.inner.keys[i].get());
       }
     }
     return out + "}";
@@ -1024,7 +1034,7 @@ fn ByteBuf.grow_for(mut self, need: usize) {
   let mut src = self.buf;
   while i < self.n {
     fresh[i] = src[i];
-    i = i + 1;
+    i += 1;
   }
   self.buf = fresh;
 }
@@ -1034,9 +1044,9 @@ pub fn ByteBuf.push_bytes(mut self, bs: []u8) {
   let mut i: usize = 0;
   while i < m {
     self.buf[self.n + i] = bs[i];
-    i = i + 1;
+    i += 1;
   }
-  self.n = self.n + m;
+  self.n += m;
 }
 // a string's byte SPAN into the buffer: `push_str(s[a..b])` would
 // materialize the slice first (k.slice_copy allocates a fresh
@@ -1047,9 +1057,9 @@ pub fn ByteBuf.push_span(mut self, s: string, at: usize, to: usize) {
   let mut i: usize = 0;
   while i < m {
     self.buf[self.n + i] = s[at + i];
-    i = i + 1;
+    i += 1;
   }
-  self.n = self.n + m;
+  self.n += m;
 }
 pub fn ByteBuf.push_str(mut self, s: string) {
   let m = len(s);
@@ -1057,9 +1067,9 @@ pub fn ByteBuf.push_str(mut self, s: string) {
   let mut i: usize = 0;
   while i < m {
     self.buf[self.n + i] = s[i];
-    i = i + 1;
+    i += 1;
   }
-  self.n = self.n + m;
+  self.n += m;
 }
 pub fn ByteBuf.len(self) -> usize {
   return self.n;
@@ -1157,7 +1167,7 @@ pub fn WeakVec.each(mut self, f: fn(T)) {
     if let Option.Some(v) = self.slots.items()[i].get() {
       f(v);
     }
-    i = i + 1;
+    i += 1;
   }
 }
 // ---- WeakMap (W.weak shape (b), the second half): the strong-key /

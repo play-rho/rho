@@ -39,7 +39,7 @@ pub fn Mutex.with(mut self, f: fn(T)) {
   let mut spins: i32 = 0;
   while !self.lock.cas(0, 1) {
     if spins < SPIN_BUDGET {
-      spins = spins + 1;
+      spins += 1;
     } else {
       let cur = self.lock.load();
       if cur == 1 {
@@ -75,7 +75,7 @@ pub fn RwLock.read(mut self, f: fn(T)) {
     }
     if !got {
       if spins < SPIN_BUDGET {
-        spins = spins + 1;
+        spins += 1;
       } else {
         let c2 = self.state.load();
         if (c2 & 2147483648u32) != 0 {
@@ -104,7 +104,7 @@ pub fn RwLock.write(mut self, f: fn(T)) {
     }
     if !got {
       if spins < SPIN_BUDGET {
-        spins = spins + 1;
+        spins += 1;
       } else {
         let c2 = self.state.load();
         if c2 != 0 {
@@ -157,7 +157,7 @@ pub fn Channel.new(cap: usize, fill: T) -> Channel[T] {
     // (even); publish marks odd — the init word is the round's
     // own free marker
     q.push(Atomic.new((i * 2) as u32));
-    i = i + 1;
+    i += 1;
   }
   return Channel[T] { cap, head: Atomic.new(0), tail: Atomic.new(0), closed: Atomic.new(0), seq: q, buf: b };
 }
@@ -181,7 +181,7 @@ pub fn Channel.send(mut self, v: T) -> bool {
       return false;
     }
     if spins < SPIN_BUDGET {
-      spins = spins + 1;
+      spins += 1;
     } else {
       let cur = cell.load();
       if cur != free {
@@ -212,7 +212,7 @@ pub fn Channel.recv(mut self) -> Option[T] {
       return Option.None;
     }
     if spins < SPIN_BUDGET {
-      spins = spins + 1;
+      spins += 1;
     } else {
       let cur = cell.load();
       if cur != published {
@@ -242,7 +242,7 @@ pub fn Channel.close(mut self) {
   while i < self.cap {
     let cell = self.seq.get(i).get();
     cell.notify_all();
-    i = i + 1;
+    i += 1;
   }
   return;
 }

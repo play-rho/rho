@@ -478,6 +478,32 @@ the landed slices — lives in the phase file; this is the map onto them.
       named binders (the peeked-Option ownership law), the two-arm
       bodies with side effects keep their matches. The census's
       tree-wide counts stay the backlog's input; std leads.
+      **Cut 2 landed 2026-11-29 (session 204, the compound-assign
+      std sweep)**: std's exact-shape accumulations migrate onto
+      the compound forms — 202 local `x = x + e` and 20 field
+      `self.f = self.f + e` sites across 13 packages (the
+      line-start exact-LHS==RHS-left shape; the three shifted-copy
+      spellings `x[i] = y[i + k]` are not accumulations and stay).
+      THE SWEEP'S OWN FIND — THE MASK LAW: `i = i + 1 & cap - 1`
+      parses `(i + 1) & (cap - 1)` (+ binds before &), but the
+      compound form folds the WHOLE right side into its operand —
+      `i += 1 & cap - 1` reads `i += (1 & (cap - 1))` and EATS the
+      probe-wrap mask; the suite caught it as three red fixtures
+      (collections_test's 100-put table answering index out of
+      bounds through the unbounded probe). The four wrap sites
+      (rehash's walk + put/get/remove's probe steps) hold the
+      long form with the law pinned at the seat ("this line never
+      migrates"); the sweep discipline records it: a mechanical
+      compound-assign rewrite refuses any RHS carrying an operator
+      weaker than +. The audit that surfaced the cut also caught
+      the init-shorthand drift class std had been sitting in since
+      the A-wave (leg 4's tier-B drift list never watched std/ —
+      the printer printed the shorthand while five std files kept
+      the long literals, invisible to every leg): the five files
+      heal to their fixpoint and std/*/lib.rho joins tier B's
+      byte-audit list. Verified: the suite 728/728, the fmt
+      fixpoint over all 16 std files (the batch verb's own
+      --check walk), leg 4 green with tier B at 329 files.
       Remaining order:
       B1/B2 (the printer's
       surface-form policy — B2 LANDED 2026-11-27, session 199, one

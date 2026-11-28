@@ -311,8 +311,8 @@ pub fn read_dir(path: string) -> Result[Vec[string], string] {
         names.push(name);
       }
       cookie = dnext as i64;
-      consumed = consumed + 1;
-      off = off + 24 + namlen;
+      consumed += 1;
+      off += 24 + namlen;
     }
     // the zero-progress belt: a batch that consumed nothing whole
     // can never advance the cookie — rereading it answers the same

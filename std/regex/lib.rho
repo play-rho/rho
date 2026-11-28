@@ -70,7 +70,7 @@ fn cls_range(mut bm: []u8, lo: u8, hi: u8) {
     if c == hi {
       break;
     }
-    c = c + 1;
+    c += 1;
   }
 }
 fn cls_digit() -> []u8 {
@@ -352,7 +352,7 @@ fn c_bounded(mut cx: Cx, mark0: usize) -> string {
     if e != "" {
       return e;
     }
-    i = i + 1;
+    i += 1;
   }
   if star {
     let sp = emit(mut cx, Inst.ISplit(0, 0));
@@ -374,7 +374,7 @@ fn c_bounded(mut cx: Cx, mark0: usize) -> string {
       if e7 != "" {
         return e7;
       }
-      d = d + 1;
+      d += 1;
     }
     let after = cx.prog.len();
     for sp2 in splits.items() {
@@ -617,7 +617,7 @@ fn c_escape(mut cx: Cx) -> string {
 }
 // ---- the surface -----------------------------------------------------------------------
 pub fn compile(p: string) -> Result[Regex, string] {
-  let mut cx = Cx { cur: PCur { p: p, pos: 0 }, prog: Vec.default(), classes: Vec.default(), dup_from: 0, ngroups: 0, dup_ng_base: 0 };
+  let mut cx = Cx { cur: PCur { p, pos: 0 }, prog: Vec.default(), classes: Vec.default(), dup_from: 0, ngroups: 0, dup_ng_base: 0 };
   let e = c_alt(mut cx);
   if e != "" {
     return Result.Err(e);
@@ -664,7 +664,7 @@ fn slots_copy(v: Vec[i64]) -> Vec[i64] {
 }
 fn addpc(mut sim: Sim, pc: usize, born: usize, slots: Vec[i64], gen: u32, pos: usize, n: usize, mut out: Vec[Thread]) {
   let mut stack: Vec[Thread] = Vec.default();
-  stack.push(Thread { pc: pc, born: born, slots: slots });
+  stack.push(Thread { pc, born, slots });
   while stack.len() > 0 {
     let t = stack.get(stack.len() - 1).get();
     stack.pop();
@@ -716,7 +716,7 @@ struct Hit {
 fn find_hit(re: Regex, s: string) -> Option[Hit] {
   let n = len(s);
   let nslots = (re.ngroups + 1) * 2;
-  let mut sim = Sim { re: re, mark: Vec.default() };
+  let mut sim = Sim { re, mark: Vec.default() };
   let plen = sim.re.prog.len();
   for _ in 0..plen {
     sim.mark.push(0);
@@ -731,7 +731,7 @@ fn find_hit(re: Regex, s: string) -> Option[Hit] {
   // candidate, and the surviving threads decay to the longest
   // end. O(n*m) against the per-start retry loop's O(n^2*m)
   let mut list: Vec[Thread] = Vec.default();
-  gen = gen + 1;
+  gen += 1;
   addpc(mut sim, 0, 0, slots_new(nslots), gen, 0, n, mut list);
   let mut best_b: i64 = -1;
   let mut best_e: i64 = -1;
@@ -760,7 +760,7 @@ fn find_hit(re: Regex, s: string) -> Option[Hit] {
       break;
     }
     let b = s[pos];
-    gen = gen + 1;
+    gen += 1;
     let next: Vec[Thread] = Vec.default();
     for t2 in list.items() {
       let ok: bool = match sim.re.prog.get(t2.pc).get() {
@@ -781,7 +781,7 @@ fn find_hit(re: Regex, s: string) -> Option[Hit] {
         addpc(mut sim, t2.pc + 1, t2.born, t2.slots, gen, pos + 1, n, mut next);
       }
     }
-    pos = pos + 1;
+    pos += 1;
     if !stop_seed && pos <= n {
       addpc(mut sim, 0, pos, slots_new(nslots), gen, pos, n, mut next);
     }
@@ -819,7 +819,7 @@ pub fn find_groups(re: Regex, s: string) -> Option[Vec[Option[Match]]] {
         } else {
           rows.push(Option.None);
         }
-        g = g + 1;
+        g += 1;
       }
       return Option.Some(rows);
     },
@@ -853,9 +853,9 @@ pub fn find_all(re: Regex, s: string) -> Vec[Match] {
         // the hit's span is SLICE-RELATIVE — the cursor advances
         // by the absolute end (plus one byte on an empty hit)
         if m.end == m.start {
-          at = at + m.end + 1;
+          at += m.end + 1;
         } else {
-          at = at + m.end;
+          at += m.end;
         }
       },
       Option.None => {
@@ -877,7 +877,7 @@ pub fn replace_all(re: Regex, s: string, with: string) -> string {
         let mut i: usize = at;
         while i < at + m.start {
           out.push(s[i]);
-          i = i + 1;
+          i += 1;
         }
         for w in 0..len(with) {
           out.push(with[w]);
@@ -886,15 +886,15 @@ pub fn replace_all(re: Regex, s: string, with: string) -> string {
           if at + m.end < n {
             out.push(s[at + m.end]);
           }
-          at = at + m.end + 1;
+          at += m.end + 1;
         } else {
-          at = at + m.end;
+          at += m.end;
         }
       },
       Option.None => {
         while at < n {
           out.push(s[at]);
-          at = at + 1;
+          at += 1;
         }
         break;
       },

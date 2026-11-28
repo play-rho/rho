@@ -1254,7 +1254,7 @@ done
 : > /tmp/gate-fmt-tierB.txt
 for f in libs/compiler/*.rho libs/compiler/*/*.rho libs/compiler/*/*/*.rho \
          libs/compiler/battery_*.rho libs/compiler/kernel_battery.rho \
-         libs/compiler/zz_*.rho tools/*.rho examples/*/*.rho; do
+         libs/compiler/zz_*.rho std/*/lib.rho tools/*.rho examples/*/*.rho; do
     # zz_gate_fmt.rho / zz_gate_rehost.rho are the legs'"'"' scratches
     # (gitignored, regenerated — tier A walks them, tier B skips
     # them: a half-written scratch must never read as drift)

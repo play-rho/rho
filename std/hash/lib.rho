@@ -11,7 +11,7 @@ pub fn fnv1a64(b: []u8) -> u64 {
   while i < n {
     h = h ^ b[i] as u64;
     h = h * 1099511628211;
-    i = i + 1;
+    i += 1;
   }
   return h;
 }
@@ -34,13 +34,13 @@ fn sha_block(mut st: Sha256, p: []u8) {
   let mut i: usize = 0;
   while i < 16 {
     w[i] = p[i * 4] as u32 * 16777216 + p[i * 4 + 1] as u32 * 65536 + p[i * 4 + 2] as u32 * 256 + p[i * 4 + 3] as u32;
-    i = i + 1;
+    i += 1;
   }
   while i < 64 {
     let s0 = ror32(w[i - 15], 7) ^ ror32(w[i - 15], 18) ^ w[i - 15] >> 3;
     let s1 = ror32(w[i - 2], 17) ^ ror32(w[i - 2], 19) ^ w[i - 2] >> 10;
     w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-    i = i + 1;
+    i += 1;
   }
   let mut a = st.h[0];
   let mut b = st.h[1];
@@ -66,7 +66,7 @@ fn sha_block(mut st: Sha256, p: []u8) {
     c = b;
     b = a;
     a = t1 + t2;
-    i = i + 1;
+    i += 1;
   }
   st.h[0] = st.h[0] + a;
   st.h[1] = st.h[1] + b;
@@ -92,10 +92,10 @@ pub fn sha_update(mut st: Sha256, data: []u8) {
     let mut j: usize = 0;
     while j < take {
       st.buf[st.pend + j] = data[at + j];
-      j = j + 1;
+      j += 1;
     }
     st.pend = st.pend + take;
-    at = at + take;
+    at += take;
     if st.pend == 64 {
       sha_block(mut st, st.buf);
       st.pend = 0;
@@ -103,14 +103,14 @@ pub fn sha_update(mut st: Sha256, data: []u8) {
   }
   while n - at >= 64 {
     sha_block(mut st, data[at..at + 64]);
-    at = at + 64;
+    at += 64;
   }
   if at < n {
     let rest = n - at;
     let mut j2: usize = 0;
     while j2 < rest {
       st.buf[j2] = data[at + j2];
-      j2 = j2 + 1;
+      j2 += 1;
     }
     st.pend = rest;
   }
@@ -125,7 +125,7 @@ pub fn sha_final(mut st: Sha256) -> []u8 {
   let mut i: usize = 0;
   while i < 8 {
     tail[i] = (bits >> 56 - 8 * (i as u64)) as u8;
-    i = i + 1;
+    i += 1;
   }
   sha_update(mut st, tail);
   let mut out = make([]u8, 32, 0);
@@ -135,7 +135,7 @@ pub fn sha_final(mut st: Sha256) -> []u8 {
     out[i * 4 + 1] = (st.h[i] >> 16) as u8;
     out[i * 4 + 2] = (st.h[i] >> 8) as u8;
     out[i * 4 + 3] = st.h[i] as u8;
-    i = i + 1;
+    i += 1;
   }
   return out;
 }

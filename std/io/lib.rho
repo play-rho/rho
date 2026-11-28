@@ -43,7 +43,7 @@ pub fn write_all(fd: i32, data: string) -> Result[bool, string] {
     if n <= 0 {
       return Result.Err("short write");
     }
-    done = done + n as usize;
+    done += n as usize;
   }
   return Result.Ok(true);
 }
@@ -65,7 +65,7 @@ fn nl_at(s: string, from: usize) -> i64 {
     if s[i] == 10 {
       return i as i64;
     }
-    i = i + 1;
+    i += 1;
   }
   return -1;
 }
@@ -105,10 +105,10 @@ pub fn read_line() -> Option[string] {
         nl_at_all = (base + i) as i64;
         break;
       }
-      i = i + 1;
+      i += 1;
     }
     out.push_bytes(buf[0..n as usize]);
-    base = base + n as usize;
+    base += n as usize;
     if nl_at_all < 0 {
       n = io_read(0, slice_ptr(buf), chunk);
     }
@@ -137,7 +137,7 @@ pub struct BufferedReader {
   end: usize,
 }
 pub fn BufferedReader.new(fd: i32) -> BufferedReader {
-  return BufferedReader { fd: fd, buf: make([]u8, chunk, 0), start: 0, end: 0 };
+  return BufferedReader { fd, buf: make([]u8, chunk, 0), start: 0, end: 0 };
 }
 // one window refill; false at eof (the io_read error class folds
 // there — the same law read_file rides)
@@ -163,7 +163,7 @@ pub fn BufferedReader.read_line(mut self) -> Option[string] {
         self.start = i + 1;
         return Option.Some(out.to_string());
       }
-      i = i + 1;
+      i += 1;
     }
     // the window held no newline: keep its bytes, refill once more
     out.push_bytes(self.buf[self.start..self.end]);
@@ -200,7 +200,7 @@ pub struct BufferedWriter {
   n: usize,
 }
 pub fn BufferedWriter.new(fd: i32) -> BufferedWriter {
-  return BufferedWriter { fd: fd, buf: make([]u8, chunk, 0), n: 0 };
+  return BufferedWriter { fd, buf: make([]u8, chunk, 0), n: 0 };
 }
 pub fn BufferedWriter.flush(mut self) -> Result[bool, string] {
   if self.n == 0 {
@@ -225,8 +225,8 @@ pub fn BufferedWriter.write(mut self, s: string) -> Result[bool, string] {
       }
     }
     self.buf[self.n] = s[i];
-    self.n = self.n + 1;
-    i = i + 1;
+    self.n += 1;
+    i += 1;
   }
   return Result.Ok(true);
 }
