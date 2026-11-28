@@ -168,6 +168,10 @@ void diag_reset(void) {
     hold_depth = 0;
 }
 
+void diag_forget_files(void) {
+    files = NULL;
+}
+
 // W.0.2.3i2: the probe channel — see diag.h. Depth pairs must nest;
 // a stray end is clamped so a checker bug cannot mute the suite.
 void diag_hold_begin(void) { hold_depth++; }

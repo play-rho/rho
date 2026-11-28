@@ -1270,20 +1270,16 @@ fmt_lanes() {
     _pids=""
     for _l in 1 2 3 4; do
         [ -s /tmp/gate-fmt-lane.$_mode.$_l ] || continue
+        # W.R20/I6: the batch verb — ONE process per lane, the
+        # per-file verdict unchanged (fmt_core carries both modes;
+        # --check IS the old tier-B cmp: the file must sit at its
+        # fixpoint byte-for-byte). Failures name their paths on the
+        # lane output; the lane rc is the verb rc.
         {
-        _w=0
-        while IFS= read -r f; do
-            case $_mode in
-            a) ./build/rho fmt "$f" -o /dev/null >/dev/null 2>&1 \
-                || { echo "  fmt FAIL: $f"; exit 1; } ;;
-            b) ./build/rho fmt "$f" -o /tmp/gate-fmt-tierb.$_l.rho >/dev/null 2>&1 \
-                || { echo "  tier B fmt FAIL: $f"; exit 1; }
-               cmp -s /tmp/gate-fmt-tierb.$_l.rho "$f" \
-                || { echo "  tier B DRIFT: $f"; exit 1; } ;;
-            esac
-            _w=$((_w + 1))
-        done < /tmp/gate-fmt-lane.$_mode.$_l
-        echo "lane $_l walked $_w"
+        case $_mode in
+        a) ./build/rho --fmtbatch /tmp/gate-fmt-lane.$_mode.$_l ;;
+        b) ./build/rho --fmtbatch --check /tmp/gate-fmt-lane.$_mode.$_l ;;
+        esac
         } > /tmp/gate-fmt-lane.$_mode.$_l.out 2>&1 &
         _pids="$_pids $!"
     done
@@ -1293,19 +1289,26 @@ fmt_lanes() {
     # THE FALSE-GREEN CATCH (the exit-0-tail-mask law, leg 4s own
     # shape): a lane that never flew — a naming drift between the
     # splitter and the walker, the class this leg nearly shipped —
-    # must answer RED, not a fast green
+    # must answer RED, not a fast green. The count read here is the
+    # whole-walk line the verb itself prints (fmtbatch: walked N),
+    # demanded from every lane that had files.
     _walked=0
     for _l in 1 2 3 4; do
-        _w=$(sed -n "s/^lane $_l walked //p" /tmp/gate-fmt-lane.$_mode.$_l.out 2>/dev/null)
-        [ -n "$_w" ] || { echo "  lane $_l never flew"; _rc=1; continue; }
-        _walked=$((_walked + _w))
+        _w=$(sed -n "s/^fmtbatch: walked //p" /tmp/gate-fmt-lane.$_mode.$_l.out 2>/dev/null)
+        if [ -s /tmp/gate-fmt-lane.$_mode.$_l ] && [ -z "$_w" ]; then
+            echo "  lane $_l never flew"; _rc=1; continue
+        fi
+        _walked=$((_walked + ${_w:-0}))
     done
     _want=$(wc -l < "$_list" | tr -d " ")
     [ "$_walked" = "$_want" ] \
         || { echo "  lane walk drift ($_walked/$_want)"; _rc=1; }
-    rm -f /tmp/gate-fmt-lane.$_mode.* /tmp/gate-fmt-tierb.[1234].rho
+    rm -f /tmp/gate-fmt-lane.$_mode.*
     [ $_rc = 0 ] || bad=1
 }
+# the battery rides BEFORE the walk (the fb law): a red row here
+# is the leg red, never a silent walker change
+sh tools/fmtbatch_test.sh || { echo "fmtbatch battery red"; bad=1; }
 fmt_lanes a /tmp/gate-fmt-tierA.txt
 fmt_lanes b /tmp/gate-fmt-tierB.txt
 exit $bad' || fail "fmt fixpoint"

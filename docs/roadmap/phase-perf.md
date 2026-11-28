@@ -110,9 +110,16 @@ The gate's own runtime is part of the line:
    ride `runner.test_paths` in-process (tools/selfcli_batch.sh,
    the measured wall 6:32.69 → 3:40.28 under the resident ring
    flight), and leg 4's ~1000-file boot walk lanes four ways with
-   the walk counted back whole. Owed on I6 still: leg 4's
-   boot-side batch verb (CLI surfaces, post-park — the serial
-   wall it removes is small on the boot road).
+   the walk counted back whole. **Landed 2026-11-29 (session 204,
+   I6's last owed cell)**: leg 4's boot-side batch verb —
+   `rho --fmtbatch [--check] <list-file>`, one process for N
+   files, the per-file verdict unchanged (fmt_core, one body for
+   the single-file verb and the batch; the registry-only
+   diag_forget_files keeps the capture alive across files), the
+   walk counted and printed whole for the false-green law.
+   Measured: 210 ms → 16 ms on the same 100-file walk (13.3x);
+   the battery tools/fmtbatch_test.sh (12 rows) rides leg 4, the
+   clitest fmtbatch_verb rows pin the CLI laws.
 3. **Tiered execution** — `RHO_GATE_TIER` ∈ {0,1,2}, default 0; a leg
    declares its tier and a skipped leg prints `SKIP (tier N)` with the
    reason. Tier 0 is the everyday gate and must stay under ten minutes.

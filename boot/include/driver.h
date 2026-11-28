@@ -7,6 +7,7 @@
 //   rho fmt   <file.rho>
 //   rho test  <path>... [filter]
 //   rho --selftest
+//   rho --fmtbatch [--check] <list-file>   (the batch fmt walk)
 // Everything outside this surface refuses with exit 2.
 
 #ifndef DRIVER_H
@@ -58,6 +59,7 @@ int drv_build(const Cli *c);
 int drv_run(const Cli *c);
 int drv_check(const Cli *c);
 int drv_fmt(const Cli *c);
+int drv_fmtbatch(int argc, char **argv);   // the batch walk (W.R20/I6)
 int drv_test(const Cli *c);
 
 #endif // DRIVER_H

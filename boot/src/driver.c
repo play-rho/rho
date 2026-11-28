@@ -572,8 +572,17 @@ int drv_check(const Cli *c) {
     return 0;
 }
 
-int drv_fmt(const Cli *c) {
-    const char *path = c->paths[0];
+// The fmt verdict's shared core (the single-file verb and the
+// batch walk judge through one body — the two-consumer law for
+// the walk): load, normalize, parse, format, and the fixpoint
+// law fmt(fmt(x)) == fmt(x) — a violation is a hard error, never
+// a shipped format. Under `check` the byte-drift audit joins:
+// the file must sit AT its fixpoint. Returns 0 and hands the
+// formatted text and the raw source through the out params (the
+// caller frees both); non-zero is the verb's exit code, every
+// failure named on the diag channel.
+static int fmt_core(const char *path, bool check, char **out_out,
+                    char **raw_out) {
     char *raw = load_source(path);
     if (!raw) return 1;
     char *norm = lex_normalize(raw);
@@ -583,50 +592,125 @@ int drv_fmt(const Cli *c) {
     if (!pf->ok) return 2;
     char *out = fmt_parsed_file(pf, norm);
     if (!out) return 1;
-    // the fixpoint law: fmt(fmt(x)) == fmt(x) — verify once here so
-    // a violation is a hard error, never a shipped format
     ParsedFile *pf2 = parse_file(path, out);
-    diag_reset();
+    // the registry drops between files; the channel (sink,
+    // warnings, hold) stays — a batched verb never kills the
+    // capture its caller is reading
+    diag_forget_files();
     if (!pf2->ok) {
         diag_say("rho: fmt output does not re-parse for '%s'", path);
         free(out);
         return 1;
     }
     char *out2 = fmt_parsed_file(pf2, out);
+    int rc = 0;
     if (out2 && strcmp(out, out2) != 0) {
         diag_say("rho: fmt is not at a fixed point for '%s'", path);
-        free(out2);
-        free(out);
-        return 1;
+        rc = 1;
     }
     free(out2);
-    // F5: --check is the CI seat — no write, exit 1 when the file
-    // is not at its fixed point (the stdout form stays the default;
-    // -o names another file; -w writes in place)
-    if (c->fmt_check) {
-        if (strcmp(raw, out) == 0) return 0;
+    if (rc == 0 && check && strcmp(raw, out) != 0) {
         diag_say("rho: '%s' is not formatted (rho fmt -w %s)", path, path);
-        return 1;
+        rc = 1;
     }
-    FILE *to = stdout;
-    if (c->fmt_write) {
-        to = fopen(path, "w");
-        if (!to) {
-            diag_say("rho: cannot write '%s'", path);
-            free(out);
-            return 1;
-        }
-    } else if (c->out) {
-        to = fopen(c->out, "w");
-        if (!to) {
-            diag_say("rho: cannot write '%s'", c->out);
-            free(out);
-            return 1;
-        }
+    if (rc != 0) {
+        free(out);
+        return rc;
     }
-    fputs(out, to);
-    if (to != stdout) fclose(to);
+    *out_out = out;
+    *raw_out = raw;
+    return 0;
+}
+
+int drv_fmt(const Cli *c) {
+    const char *path = c->paths[0];
+    char *out = NULL, *raw = NULL;
+    int rc = fmt_core(path, c->fmt_check, &out, &raw);
+    if (rc != 0) return rc;
+    // F5: --check is the CI seat — no write (the drift case already
+    // returned 1 from the core); the stdout form stays the default;
+    // -o names another file; -w writes in place
+    if (!c->fmt_check) {
+        FILE *to = stdout;
+        if (c->fmt_write) {
+            to = fopen(path, "w");
+            if (!to) {
+                diag_say("rho: cannot write '%s'", path);
+                free(out);
+                return 1;
+            }
+        } else if (c->out) {
+            to = fopen(c->out, "w");
+            if (!to) {
+                diag_say("rho: cannot write '%s'", c->out);
+                free(out);
+                return 1;
+            }
+        }
+        fputs(out, to);
+        if (to != stdout) fclose(to);
+    }
     free(out);
     return 0;
+}
+
+// The batch fmt walk (W.R20/I6 — the gate's leg-4 seat): ONE
+// process for N files, the per-file verdict unchanged (fmt_core's
+// own law). The list is one path per line, blank lines skipped;
+// an EMPTY list refuses (the 0/0 false-green law — a splitter
+// naming drift must never read as a green walk), and the walk is
+// counted and printed whole so the caller can demand it back.
+// Every failure names its path. Exit 0 all green, 1 any failure,
+// 2 usage/list trouble.
+int drv_fmtbatch(int argc, char **argv) {
+    bool check = false;
+    const char *list = NULL;
+    for (int i = 0; i < argc; i++) {
+        if (strcmp(argv[i], "--check") == 0) {
+            check = true;
+        } else if (!list) {
+            list = argv[i];
+        } else {
+            diag_say("rho: --fmtbatch takes one list path");
+            return 2;
+        }
+    }
+    if (!list) {
+        diag_say("rho: --fmtbatch needs a list path "
+                 "(one source path per line)");
+        return 2;
+    }
+    FILE *f = fopen(list, "r");
+    if (!f) {
+        diag_say("rho: --fmtbatch cannot read list '%s'", list);
+        return 2;
+    }
+    char **paths = NULL;
+    char line[1024];
+    while (fgets(line, sizeof line, f)) {
+        usize n = strlen(line);
+        while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+            line[--n] = 0;
+        if (n == 0) continue;
+        char *p = arena_strndup(g_ar, line, n);
+        APUSH(paths, p);
+    }
+    fclose(f);
+    if (ALEN(paths) == 0) {
+        diag_say("rho: --fmtbatch list '%s' is empty", list);
+        return 2;
+    }
+    int bad = 0;
+    for (usize i = 0; i < ALEN(paths); i++) {
+        char *out = NULL, *raw = NULL;
+        int rc = fmt_core(paths[i], check, &out, &raw);
+        free(out);
+        if (rc != 0) {
+            bad = 1;
+            diag_say("fmtbatch: failed: %s", paths[i]);
+        }
+    }
+    diag_say("fmtbatch: walked %zu", ALEN(paths));
+    return bad;
 }
 int drv_test(const Cli *c);   // testrun.c (B8.2)

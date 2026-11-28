@@ -37,6 +37,7 @@ static void usage_line(void) {
     diag_say("  rho test  <path>... [filter]");
     diag_say("  rho pkg   init|add|install|lock|vendor|build ...");
     diag_say("  rho lsp   (stdio JSON-RPC — editor integration)");
+    diag_say("  rho --fmtbatch [--check] <list-file>  # the batch fmt walk (one path per line)");
     diag_say("  rho --selftest");
     diag_say("  rho --help | --version");
     diag_say("faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)");
@@ -59,6 +60,13 @@ int cli_run(int argc, char **argv) {
     if (strcmp(argv[1], "--selftest") == 0) {
         if (argc != 2) return refuse0("--selftest takes no arguments");
         return selftest_main();
+    }
+    // W.R20/I6: the batch fmt walk — the gate's leg-4 seat (one
+    // process for N files, the per-file verdict unchanged). A tool
+    // face like --selftest: answered before the verb dispatch,
+    // never a verb of its own.
+    if (strcmp(argv[1], "--fmtbatch") == 0) {
+        return drv_fmtbatch(argc - 2, argv + 2);
     }
     // F5: --help/--version answer on EVERY face (the verb table
     // above IS the help; --version the register's own line)

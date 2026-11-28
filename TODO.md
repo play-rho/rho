@@ -753,7 +753,29 @@ the landed slices — lives in the phase file; this is the map onto them.
       the row: the first free-machine tier-0 wall measurement
       (post-park full gate — the ten-minute budget is the row's
       acceptance), leg 4's boot-side batch verb, and THE RENAME
-      (needs the CLI refusal text in both compilers — post-park).*
+      (needs the CLI refusal text in both compilers — post-park).
+      *Cut 5 landed 2026-11-29 (session 204): leg 4's boot-side
+      batch verb — the row's last owed cell. `rho --fmtbatch
+      [--check] <list-file>` (the --selftest class: a tool face
+      answered before the verb dispatch, the help names it, the
+      goldens re-pin) walks a list at ONE process for N files with
+      the per-file verdict unchanged — the single-file verb's law
+      factored into fmt_core, one body both consumers judge
+      through; `--check` IS the old tier-B cmp (the file sits at
+      its fixpoint byte-for-byte). The walk is counted and printed
+      whole (`fmtbatch: walked N`) and leg 4's false-green law
+      reads THE VERB's own count now, demanded from every lane; an
+      EMPTY list refuses (the 0/0 class closed at the verb). The
+      diag seat that made it honest: fmt's per-file registry reset
+      split into diag_forget_files (registry only) — a batched
+      verb resets BETWEEN files and never kills the capture its
+      caller reads. Measured: 210 ms → 16 ms on the same 100-file
+      walk (13.3x), the leg answers ~1s wall (the battery + both
+      tiers); instruments: tools/fmtbatch_test.sh (12 rows, riding
+      leg 4 before the walk) + clitest's fmtbatch_verb (the usage
+      laws, the walked count, the mode difference, the failure
+      naming). selftest 2723/0, the suite 728/728, cli_golden 37
+      rows byte-identical, legs 4/14/fb green.*
       *Cut 3 landed 2026-11-25 (tools-only, mid-flight, session
       192): 2d's request-channel fanout — the 46 re-host rows ride
       `runner.test_paths` in at most four in-process chunks

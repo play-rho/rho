@@ -166,6 +166,80 @@ static void import_memory_flags(void) {
     T_CHECK(strstr(cap, "rides with --import-memory") != NULL);
 }
 
+// W.R20/I6: the batch fmt walk's CLI laws — usage refusals, the
+// empty-list false-green refusal, the walked count, the --check
+// drift audit, and the mode difference (a drifting file is mode-A
+// green and --check red)
+static void fmtbatch_verb(void) {
+    // the fixtures: one formatted file, one drifting file (a tab
+    // the formatter replaces), one parse-refusing file, two lists
+    const char *dir = "/tmp/rho-clitest-fmtbatch";
+    static char path[256];
+    snprintf(path, sizeof path, "mkdir -p %s", dir);
+    system(path);
+    FILE *f;
+    f = fopen("/tmp/rho-clitest-fmtbatch/good.rho", "w");
+    fputs("fn main() -> i32 {\n  return 0;\n}\n", f);
+    fclose(f);
+    f = fopen("/tmp/rho-clitest-fmtbatch/drift.rho", "w");
+    fputs("fn main() -> i32 {\n\treturn 0;\n}\n", f);
+    fclose(f);
+    f = fopen("/tmp/rho-clitest-fmtbatch/bad.rho", "w");
+    fputs("fn main( -> i32 {\n", f);
+    fclose(f);
+#define WB_LIST(name, body)                       \
+    do {                                          \
+        f = fopen("/tmp/rho-clitest-fmtbatch/" name, "w"); \
+        fputs(body, f);                           \
+        fclose(f);                                \
+    } while (0)
+    WB_LIST("good.txt", "/tmp/rho-clitest-fmtbatch/good.rho\n");
+    // a blank line rides the list: the walk skips it, the count
+    // names the real paths only
+    WB_LIST("blank.txt",
+            "/tmp/rho-clitest-fmtbatch/good.rho\n\n"
+            "/tmp/rho-clitest-fmtbatch/good.rho\n");
+    WB_LIST("drift.txt", "/tmp/rho-clitest-fmtbatch/drift.rho\n");
+    WB_LIST("bad.txt", "/tmp/rho-clitest-fmtbatch/bad.rho\n");
+    f = fopen("/tmp/rho-clitest-fmtbatch/empty.txt", "w");
+    fclose(f);
+    // usage: no list, two lists
+    t_eq_i64(RUN("--fmtbatch"), 2);
+    T_CHECK(strstr(cap, "needs a list path") != NULL);
+    t_eq_i64(RUN("--fmtbatch", "/tmp/rho-clitest-fmtbatch/good.txt",
+                 "/tmp/rho-clitest-fmtbatch/good.txt"), 2);
+    T_CHECK(strstr(cap, "takes one list path") != NULL);
+    // a missing list refuses; an EMPTY list refuses (the 0/0
+    // false-green law — a splitter naming drift must never read
+    // as a green walk)
+    t_eq_i64(RUN("--fmtbatch", "/tmp/rho-clitest-fmtbatch/nope.txt"), 2);
+    T_CHECK(strstr(cap, "cannot read list") != NULL);
+    t_eq_i64(RUN("--fmtbatch", "/tmp/rho-clitest-fmtbatch/empty.txt"), 2);
+    T_CHECK(strstr(cap, "is empty") != NULL);
+    // the green walk names its count whole; blank lines are not
+    // walks
+    t_eq_i64(RUN("--fmtbatch", "/tmp/rho-clitest-fmtbatch/good.txt"), 0);
+    T_CHECK(strstr(cap, "fmtbatch: walked 1") != NULL);
+    t_eq_i64(RUN("--fmtbatch", "/tmp/rho-clitest-fmtbatch/blank.txt"), 0);
+    T_CHECK(strstr(cap, "fmtbatch: walked 2") != NULL);
+    // the mode difference: a drifting file formats (mode A green),
+    // and --check names it (the drift audit red)
+    t_eq_i64(RUN("--fmtbatch", "/tmp/rho-clitest-fmtbatch/drift.txt"), 0);
+    T_CHECK(strstr(cap, "fmtbatch: walked 1") != NULL);
+    t_eq_i64(RUN("--fmtbatch", "--check",
+                 "/tmp/rho-clitest-fmtbatch/drift.txt"), 1);
+    T_CHECK(strstr(cap, "is not formatted") != NULL);
+    T_CHECK(strstr(cap, "fmtbatch: failed: "
+                        "/tmp/rho-clitest-fmtbatch/drift.rho") != NULL);
+    // a parse-refusing file fails the walk and names its path
+    t_eq_i64(RUN("--fmtbatch", "/tmp/rho-clitest-fmtbatch/bad.txt"), 1);
+    T_CHECK(strstr(cap, "fmtbatch: failed: "
+                        "/tmp/rho-clitest-fmtbatch/bad.rho") != NULL);
+    T_CHECK(strstr(cap, "fmtbatch: walked 1") != NULL);
+    system("rm -rf /tmp/rho-clitest-fmtbatch");
+#undef WB_LIST
+}
+
 static Test tests[] = {
     { "no_args", no_args },
     { "unknown_verb", unknown_verb },
@@ -182,6 +256,7 @@ static Test tests[] = {
     { "timing_flag", timing_flag },
     { "bare_dash_is_a_path", bare_dash_is_a_path },
     { "import_memory_flags", import_memory_flags },
+    { "fmtbatch_verb (W.R20/I6)", fmtbatch_verb },
     { 0, 0 },
 };
 

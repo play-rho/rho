@@ -52,6 +52,13 @@ void diag_say(const char *fmt, ...)
 void diag_set_sink(char *buf, usize cap);
 void diag_reset(void);
 
+// The multi-file verbs' seat: drop the registered-file registry
+// only (span resolution and the walk's memory). Unlike
+// diag_reset it keeps the capture sink, the warning state and the
+// hold depth alive — a batched verb resets BETWEEN files, never
+// the channel its caller is reading.
+void diag_forget_files(void);
+
 // W.0.2.3i2: the probe channel — while the suppression depth is
 // positive, diag_err renders nothing and counts nothing (warnings
 // too). For checker probes that re-check an expression the real
