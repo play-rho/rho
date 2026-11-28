@@ -78,6 +78,45 @@ pub fn rt_emit_fnv_amd64(name: string, mut a: Asm) -> i32 {
     a.rel32("rfs_b", 0);
     return 1;
   }
+  // the 64-lane mix (P6's hash-function cut — the wasm kernel_eq
+  // twin's three-round form; the byte loop retired on the hashwalk
+  // measurement): z = acc ^ v, then (z ^ z>>30)*A, (z ^ z>>27)*B,
+  // z ^ z>>31. r8 runs z, r9/r10 carry the two mix constants
+  // (A = 0xbf58476d1ce4e5b9, B = 0x94d049bb133111eb — kernel.h's
+  // K_MIX64_A/B), rax is the shift scratch and the SysV return
+  // seat. A = -4658895280553007687 and B = -7723592293110705685
+  // are the signed spellings of the same 64 patterns
+  if name == "k.fnv_i64" {
+    mn_mov_r64_r64(mut a, 8, 6);
+    // xor r8, rdi = 49 31 F8 (REX.WB — r8 rides the R/M field,
+    // B not R; the r11 eor's own law)
+    a.emit8(73);
+    a.emit8(49);
+    a.emit8(248);
+    mn_movabs(mut a, 9, -4658895280553007687);
+    mn_movabs(mut a, 10, -7723592293110705685);
+    mn_mov_r64_r64(mut a, 0, 8);
+    mn_shr_r64_imm(mut a, 0, 30);
+    // xor r8, rax = 49 31 C0
+    a.emit8(73);
+    a.emit8(49);
+    a.emit8(192);
+    mn_imul_r64(mut a, 8, 9);
+    mn_mov_r64_r64(mut a, 0, 8);
+    mn_shr_r64_imm(mut a, 0, 27);
+    a.emit8(73);
+    a.emit8(49);
+    a.emit8(192);
+    mn_imul_r64(mut a, 8, 10);
+    mn_mov_r64_r64(mut a, 0, 8);
+    mn_shr_r64_imm(mut a, 0, 31);
+    a.emit8(73);
+    a.emit8(49);
+    a.emit8(192);
+    mn_mov_r64_r64(mut a, 0, 8);
+    mn_ret(mut a);
+    return 1;
+  }
   // the amd64 twin of the FNV family — rdi=acc, rsi=v (ints) /
   // xmm0 (floats, the bit move first); r8 the running value, r9
   // the byte count, r10 the PRIME, r11 the byte lane. acc =
@@ -177,6 +216,53 @@ pub fn rt_emit_fnv_amd64(name: string, mut a: Asm) -> i32 {
 // move first), x2 the running value, x3 the byte count, x4 the
 // PRIME, x5 the byte lane, x6 the eor scratch
 pub fn emit_fnvs_arm64(mut a: Asm, name: string) {
+  // the 64-lane mix (P6's hash-function cut — the wasm kernel_eq
+  // twin's three-round form; the byte loop retired on the hashwalk
+  // measurement). x2 runs z, x4 carries the two constants
+  // (A = 0xbf58476d1ce4e5b9, B = 0x94d049bb133111eb — kernel.h's
+  // K_MIX64_A/B) through the movz + movk ladders, x5 the shift
+  // scratch; x0 returns
+  if name == "k.fnv_i64" {
+    // eor x2, x0, x1 = 0xCA010002 (the fold's own raw form)
+    a.emit8(2);
+    a.emit8(0);
+    a.emit8(1);
+    a.emit8(202);
+    mn_movz(mut a, 4, 58809);
+    mn_movk_hw(mut a, 4, 7396, 1);
+    mn_movk_hw(mut a, 4, 18285, 2);
+    mn_movk_hw(mut a, 4, 48984, 3);
+    mn_mov_x(mut a, 5, 2);
+    mn_lsr_x_imm(mut a, 5, 5, 30);
+    // eor x2, x2, x5 = 0xCA050042 (rm rides byte 1 — the fold's
+    // own 06 00 05 CA row proves the field)
+    a.emit8(66);
+    a.emit8(0);
+    a.emit8(5);
+    a.emit8(202);
+    mn_madd(mut a, 2, 2, 4, 31);
+    mn_mov_x(mut a, 5, 2);
+    mn_lsr_x_imm(mut a, 5, 5, 27);
+    a.emit8(66);
+    a.emit8(0);
+    a.emit8(5);
+    a.emit8(202);
+    // x4 = B: movz #0x11eb; movk ladders
+    mn_movz(mut a, 4, 4587);
+    mn_movk_hw(mut a, 4, 4913, 1);
+    mn_movk_hw(mut a, 4, 18875, 2);
+    mn_movk_hw(mut a, 4, 38096, 3);
+    mn_madd(mut a, 2, 2, 4, 31);
+    mn_mov_x(mut a, 5, 2);
+    mn_lsr_x_imm(mut a, 5, 5, 31);
+    a.emit8(66);
+    a.emit8(0);
+    a.emit8(5);
+    a.emit8(202);
+    mn_mov_x(mut a, 0, 2);
+    mn_ret64(mut a);
+    return;
+  }
   let pfx2: string = if name == "k.fnv_bool" {
     "rt_fb"
   } else {

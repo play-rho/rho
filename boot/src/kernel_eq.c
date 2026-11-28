@@ -429,13 +429,38 @@ static void build_fnv_bool(KFn *f) {
     k(f, OP_LOCAL_GET, 0);
 }
 
-// k.fnv_i64(acc, v)
+// k.fnv_i64(acc, v) — the 64-lane mix (P6's hash-function cut,
+// landed on the hashwalk measurement: the byte fold's 24-op
+// decomposition moved the bench's worst cell ~6% on the WAT probe,
+// and the mix folds better than the truncated byte chain besides).
+// One xor chains the caller's accumulator, then three multiply-shift
+// rounds give the avalanche. Hash VALUES move (Map iteration order
+// is not spec'd); the (acc, v) fold signature and the byte lanes'
+// own shapes stay.
 static void build_fnv_i64(KFn *f) {
     f->nparams = 2; f->params[0] = VT_I64; f->params[1] = VT_I64;
     f->nresults = 1; f->results[0] = VT_I64;
     f->n = 0;
-    emit_fold_i64(f, 1, 8, 0);
+    loc(f, 2, VT_I64, 2);
     k(f, OP_LOCAL_GET, 0);
+    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_I64_XOR, 0);
+    k(f, OP_LOCAL_SET, 2);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 2);
+    k(f, OP_I64_CONST, 30); k(f, OP_I64_SHR_U, 0);
+    k(f, OP_I64_XOR, 0);
+    k(f, OP_I64_CONST, K_MIX64_A); k(f, OP_I64_MUL, 0);
+    k(f, OP_LOCAL_SET, 2);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 2);
+    k(f, OP_I64_CONST, 27); k(f, OP_I64_SHR_U, 0);
+    k(f, OP_I64_XOR, 0);
+    k(f, OP_I64_CONST, K_MIX64_B); k(f, OP_I64_MUL, 0);
+    k(f, OP_LOCAL_SET, 2);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 2);
+    k(f, OP_I64_CONST, 31); k(f, OP_I64_SHR_U, 0);
+    k(f, OP_I64_XOR, 0);
+    k(f, OP_LOCAL_SET, 2);
+    k(f, OP_LOCAL_GET, 2);
 }
 
 // k.fnv_f32(acc, v) — normalize -0.0 to +0.0, then the 4 pattern bytes.

@@ -53,6 +53,8 @@ use kernel_base.K_OFF_HASH;
 use kernel_base.K_MSG_EQCYCLE;
 use kernel_base.K_MSG_HASHCYCLE;
 use kernel_base.K_FNV_OFFSET;
+use kernel_base.K_MIX64_A;
+use kernel_base.K_MIX64_B;
 use kernel_base.K_FNV_PRIME;
 use kernel_base.K_HDR_BYTES;
 use kernel_base.KFn;
@@ -733,13 +735,46 @@ fn build_fnv_bool(mut f: KFn) {
   emit_fold_i64(mut f, 2, 1, 0);
   k(mut f, WOp.LocalGet, 0);
 }
-// k.fnv_i64(acc, v)
+// k.fnv_i64(acc, v) — the 64-lane mix (P6's hash-function cut,
+// landed on the hashwalk measurement: the byte fold's 24-op
+// decomposition moved the bench's worst cell ~6% on the WAT probe,
+// and the mix folds better than the truncated byte chain besides).
+// One xor chains the caller's accumulator, then three multiply-shift
+// rounds give the avalanche. Hash VALUES move (Map iteration order
+// is not spec'd); the (acc, v) fold signature and the byte lanes'
+// own shapes stay. The boot twin: kernel_eq.c's build_fnv_i64.
 fn build_fnv_i64(mut f: KFn) {
   f.params.push(ValT.I64);
   f.params.push(ValT.I64);
   f.results.push(ValT.I64);
-  emit_fold_i64(mut f, 1, 8, 0);
+  decl_local(mut f, 2, ValT.I64);
   k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I64Xor, 0);
+  k(mut f, WOp.LocalSet, 2);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 30);
+  k(mut f, WOp.I64ShrU, 0);
+  k(mut f, WOp.I64Xor, 0);
+  k(mut f, WOp.I64Const, K_MIX64_A);
+  k(mut f, WOp.I64Mul, 0);
+  k(mut f, WOp.LocalSet, 2);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 27);
+  k(mut f, WOp.I64ShrU, 0);
+  k(mut f, WOp.I64Xor, 0);
+  k(mut f, WOp.I64Const, K_MIX64_B);
+  k(mut f, WOp.I64Mul, 0);
+  k(mut f, WOp.LocalSet, 2);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.I64Const, 31);
+  k(mut f, WOp.I64ShrU, 0);
+  k(mut f, WOp.I64Xor, 0);
+  k(mut f, WOp.LocalSet, 2);
+  k(mut f, WOp.LocalGet, 2);
 }
 // k.fnv_f32(acc, v) — normalize -0.0 to +0.0, then the 4 pattern bytes
 fn build_fnv_f32(mut f: KFn) {

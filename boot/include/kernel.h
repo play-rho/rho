@@ -111,6 +111,13 @@
 #define K_FNV_OFFSET  0xcbf29ce484222325ULL
 #define K_FNV_PRIME   0x100000001b3ULL
 
+// the 64-lane mix rounds (k.fnv_i64's body — P6's hash-function
+// cut): splitmix64's finalizer constants, the multiply-shift form
+// that replaced the 8-round byte decomposition on the hashwalk
+// measurement
+#define K_MIX64_A  0xbf58476d1ce4e5b9ULL
+#define K_MIX64_B  0x94d049bb133111ebULL
+
 // hash-engine frame access from emitted step fns: the top frame's
 // address lives at K_HASH_SP (state +0); its FNV accumulator is the
 // u64 at frame+K_HASH_ACC_OFF (steps fold one slot per phase call)

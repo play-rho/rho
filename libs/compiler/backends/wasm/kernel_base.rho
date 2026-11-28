@@ -44,6 +44,12 @@ pub const K_OFF_HASH = 2112;
 // FNV-1a over the value bytes (the byte law, type-system §15)
 pub const K_FNV_OFFSET: u64 = 14695981039346656037;
 pub const K_FNV_PRIME: u64 = 1099511628211;
+// the 64-lane mix rounds (k.fnv_i64's body — P6's hash-function
+// cut): splitmix64's finalizer constants, the multiply-shift form
+// that replaced the 8-round byte decomposition on the hashwalk
+// measurement (boot's kernel.h carries the same pair)
+pub const K_MIX64_A: u64 = 13787848793156543929;
+pub const K_MIX64_B: u64 = 10723151780598845931;
 // the size classes (total block bytes)
 pub const C0 = 16;
 pub const C1 = 24;
