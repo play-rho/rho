@@ -606,7 +606,7 @@ the landed slices — lives in the phase file; this is the map onto them.
       and the kernel's retain consumes-and-yields (the parked slot
       takes the retain's result); the fmt prints the authored
       `..base` first, the fixpoint holds; record_update_test.rho
-      judges 1/1 under both runners) → B5/B6/B7. **B3 LANDED WHOLE 2026-11-29 (session 203)** — the
+      judges 1/1 under both runners) → B6. **B3 LANDED WHOLE 2026-11-29 (session 203)** — the
       label sigil `'outer:`, `break ['label] [expr]`, `continue
       ['label]`, and `loop` as an expression whose type is its
       break values' type — both compilers, both printers, three
@@ -621,7 +621,32 @@ the landed slices — lives in the phase file; this is the map onto them.
       check's loop stack: a break outside any loop and a labeled
       break through a closure boundary both fell through emit as
       silent no-ops under the old flat label set. Tier-0 gate GREEN
-      on the whole tree at 253s. D1/D2's
+      on the whole tree at 253s. **B5 LANDED WHOLE 2026-11-29
+      (session 203)** — derive Clone and derive Default on both
+      compilers (c842237): the §25 mint law's next two traits, the
+      Debug lane's own shape (gates + body mints + the
+      ordinary-code check); Clone and Default target structs in
+      this cut (an enum's tag dispatch and its zero hand-write);
+      Default pre-gates every slot zero-safe and the mint builds
+      the zero per type; Clone's slot law rides the minted body's
+      own check. The landing healed a real parity defect the twin
+      caught: the self's zero-safe law read narrower than boot's
+      (no Option, no zero-safe-enum recursion, no array recursion)
+      — the widened law lands in check/zerosafe.rho, one text on
+      both roads. **B7 LANDED WHOLE 2026-11-29 (session 203)** —
+      the orphan law and whole-program duplicate-impl coherence
+      (b7f5549): a trait impl lives in its trait's package or its
+      target type's package (the field-privacy law's own
+      pkg_dir + tree containment), one (trait, type) pair has
+      exactly one impl program-wide (the second errors at its own
+      declaration), and the landing healed a real boot/self
+      placement divergence — the self carried target-home for
+      every non-Show/Debug trait where boot had none; §8 settles
+      one text: the orphan law governs all impls and the SEALED
+      set (Eq/Ord/Hash/Drop/Clone/Default) keeps the stricter
+      target-home rule. B6 remains: the generic Drop targets (the
+      emitter's walker machinery per instance — the registered
+      next slice). D1/D2's
       instruments and D1's hardening are landed. Landed
       2026-11-26/27: A1 (16ba5fa — owns D1's fixture adoption),
       A10 (851a9e8; the arm's signed-only scope + the stale div

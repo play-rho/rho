@@ -474,6 +474,8 @@ Node *ck_mint_debug_method(Node *im, Node *decl);   // the derived
 bool ck_default_derive_ok(Ck *c, Node *decl, const char **bad);
 Node *ck_mint_clone_method(Ck *c, Node *im, Node *decl);
 Node *ck_mint_default_method(Ck *c, Node *im, Node *decl);
+void ck_seat_derived_mints(Ck *c, Node *im, Node *trait, Module *m,
+                           TypeSym *tts);
                                                 // body (check_debug.c)
 bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from);
 Node *ck_from_method(Ck *c, Ty *ftarget, Ty *ferr, Module *from);   // B1:

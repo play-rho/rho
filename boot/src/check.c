@@ -1496,88 +1496,11 @@ static void check_impl_bodies(Ck *c, Module *m) {
         // whole law (ck_debug_derivable, pure — a refused derive
         // mints nothing); the body's consults are the impl law's
         // own refusals
-        bool b5_derive = im->u.impl_.derived && trait && tts
-                         && (trait == prelude_trait(c, "Debug")
-                             || trait == prelude_trait(c, "Clone")
-                             || trait == prelude_trait(c, "Default"))
-                         && !ALEN(im->u.impl_.targs);
-        // B5: Clone/Default derive struct targets in this cut (the
-        // derive arm's own gate); Debug keeps its aggregate gate
-        if (b5_derive && trait == prelude_trait(c, "Debug")
-            && (tts->decl->kind == ND_STRUCT
-                || tts->decl->kind == ND_ENUM)
-            && ck_debug_derivable(c, tts->decl)) {
-            bool have = false;
-            for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
-                if (im->u.impl_.methods[k]->kind == ND_FN
-                    && sym_eq(im->u.impl_.methods[k]->u.fn.name,
-                              intern("debug")))
-                    have = true;
-            if (!have) {
-                Node *dm = ck_mint_debug_method(im, tts->decl);
-                APUSH(im->u.impl_.methods, dm);
-                // register like a declared method (the default-clone
-                // precedent — candidate collection ran before this
-                // pass, the map row is appended the same way)
-                ModSyms *ms = ck_syms_of(c, m);
-                if (ms) {
-                    const char *mk = sym_str(dm->u.fn.name);
-                    FnSym *mfs = map_get(ms->fns, mk);
-                    if (!mfs) {
-                        mfs = arena_alloc(g_ar, sizeof *mfs, 16);
-                        memset(mfs, 0, sizeof *mfs);
-                        map_put(ms->fns, mk, mfs);
-                    }
-                    Overload ov = { .fn = dm, .home = m };
-                    APUSH(mfs->overs, ov);
-                }
-            }
-        } else if (b5_derive
-                       && (trait == prelude_trait(c, "Clone")
-                           || trait == prelude_trait(c, "Default"))
-                       && tts->decl->kind == ND_STRUCT) {
-                // B5: the mint precondition IS the derive arm's gate
-                // (silent, the Debug law) — refused derives mint
-                // nothing. Default re-checks its zero law here (the
-                // gate's refusal rides its own span); Clone's slot
-                // law rides the minted body's own check. The block's
-                // locals carry the dfl_ prefix: -Wshadow reads the
-                // sibling Debug block's names as shadowed (the
-                // same-named locals live one arm over)
-                const char *dfl_bad = NULL;
-                if (trait == prelude_trait(c, "Default")
-                    && !ck_default_derive_ok(c, tts->decl, &dfl_bad))
-                    return;
-                Sym dfl_member = intern(trait == prelude_trait(c, "Clone")
-                                            ? "clone" : "default");
-                bool dfl_have = false;
-                for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
-                    if (im->u.impl_.methods[k]->kind == ND_FN
-                        && sym_eq(im->u.impl_.methods[k]->u.fn.name,
-                                  dfl_member))
-                        dfl_have = true;
-                if (!dfl_have) {
-                    Node *dfl_dm = trait == prelude_trait(c, "Clone")
-                                       ? ck_mint_clone_method(c, im,
-                                                              tts->decl)
-                                       : ck_mint_default_method(c, im,
-                                                                tts->decl);
-                    APUSH(im->u.impl_.methods, dfl_dm);
-                    ModSyms *dfl_ms = ck_syms_of(c, m);
-                    if (dfl_ms) {
-                        const char *dfl_mk = sym_str(dfl_dm->u.fn.name);
-                        FnSym *dfl_mfs = map_get(dfl_ms->fns, dfl_mk);
-                        if (!dfl_mfs) {
-                            dfl_mfs = arena_alloc(g_ar, sizeof *dfl_mfs,
-                                                  16);
-                            memset(dfl_mfs, 0, sizeof *dfl_mfs);
-                            map_put(dfl_ms->fns, dfl_mk, dfl_mfs);
-                        }
-                        Overload dfl_ov = { .fn = dfl_dm, .home = m };
-                        APUSH(dfl_mfs->overs, dfl_ov);
-                    }
-                }
-        }
+        // §25/§16.1/B5: the derived impls' body mints seat here —
+        // the whole registration lives in the derive lane's own
+        // file (the 2,000-line law: check.c crossed when B5's mint
+        // arm rode it)
+        ck_seat_derived_mints(c, im, trait, m, tts);
         if (trait && self_ty) {
             for (usize mm = 0; mm < ALEN(trait->u.trait_.members); mm++) {
                 Node *mem = trait->u.trait_.members[mm];
