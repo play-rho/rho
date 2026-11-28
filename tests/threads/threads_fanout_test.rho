@@ -1,0 +1,79 @@
+// spec: ulc.find-b's fan-out row (W.ulc — the registered pin):
+// FOUR live threads at once (the family's prior ceiling was
+// three), each parked on its own gate before main's wake wave —
+// the futex wakes fan out across a live cohort, every worker
+// resumes, and the combined output checksums. Deterministic
+// pins only: each leg's cell carries its own square, the shared
+// atomic folds the four fetch_adds (addition commutes — the
+// interleaving order never shows), and the prints ride the
+// parent after the joins (the family's own convention). A lost
+// wake costs one bound (the fold) and the pins still land — the
+// wake's SPEED is futex_handoff_test's external A/B witness,
+// not this row's.
+// concurrent: wasi
+// final: legs 25 100 225 400
+// final: shared 111110
+struct Leg {
+  parked: Atomic[i32],
+  gate: Atomic[i32],
+  cell: Atomic[i32],
+}
+fn leg_work(mut l: Leg, idx: i32, total: Atomic[i32]) {
+  l.parked.store(1);
+  // the park: the gate still holds the expect — the kernel
+  // parks until main's notify or the 50ms bound (the fold)
+  let _w = l.gate.wait(0);
+  let _old = total.fetch_add(idx * 11111);
+  l.cell.store(idx * idx * 25);
+}
+fn main() -> i32 {
+  let total = Atomic.new(0);
+  let l1 = Leg { parked: Atomic.new(0), gate: Atomic.new(0), cell: Atomic.new(0) };
+  let l2 = Leg { parked: Atomic.new(0), gate: Atomic.new(0), cell: Atomic.new(0) };
+  let l3 = Leg { parked: Atomic.new(0), gate: Atomic.new(0), cell: Atomic.new(0) };
+  let l4 = Leg { parked: Atomic.new(0), gate: Atomic.new(0), cell: Atomic.new(0) };
+  let w1 = fn() {
+    leg_work(mut l1, 1, total);
+  };
+  let w2 = fn() {
+    leg_work(mut l2, 2, total);
+  };
+  let w3 = fn() {
+    leg_work(mut l3, 3, total);
+  };
+  let w4 = fn() {
+    leg_work(mut l4, 4, total);
+  };
+  let t1 = thread_spawn(w1);
+  let t2 = thread_spawn(w2);
+  let t3 = thread_spawn(w3);
+  let t4 = thread_spawn(w4);
+  // the parked handshake over the whole cohort, budgeted — an
+  // engine that never runs the children must fold through
+  let mut spins: i32 = 0;
+  while l1.parked.load() + l2.parked.load() + l3.parked.load() + l4.parked.load() < 4 && spins < 50000000 {
+    spins = spins + 1;
+  }
+  // the grace spin: the workers sit between their handshake
+  // stores and the kernel parks here — give the arrivals the road
+  let mut grace: i32 = 0;
+  while grace < 200000 {
+    grace = grace + 1;
+  }
+  // the wake wave: all four parked first, then all four woken
+  l1.gate.store(1);
+  l1.gate.notify_all();
+  l2.gate.store(1);
+  l2.gate.notify_all();
+  l3.gate.store(1);
+  l3.gate.notify_all();
+  l4.gate.store(1);
+  l4.gate.notify_all();
+  thread_join(t1);
+  thread_join(t2);
+  thread_join(t3);
+  thread_join(t4);
+  printf("legs {} {} {} {}\n", l1.cell.load(), l2.cell.load(), l3.cell.load(), l4.cell.load());
+  printf("shared {}\n", total.load());
+  return 0;
+}

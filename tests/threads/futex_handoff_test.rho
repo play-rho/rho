@@ -1,0 +1,67 @@
+// spec: ulc.find-a's handoff-latency row (W.ulc — the registered
+// pin that rides the fix's own commit, red today by measurement,
+// never a known-failure marker): a worker PARKS on the futex
+// (gate.wait(0), the join protocol's 50ms bound) before the main
+// thread stores + notify_all's, so the resume is the wake's own
+// work. The deterministic half: the worker's result lands on
+// every conforming host — a lost wake folds the bound to true
+// (correctness never rides the wake), so these pins hold in a
+// broken world too. The latency half is deliberately EXTERNAL:
+// the mac road refuses std.time (ulc.find-c — no in-language
+// clock), so no latency pin can bind in-language; the registered
+// witness is the wall-time median of this fixture built
+// --target=darwin/arm64 before vs after
+// rt_arm64_mac_sync.rho:243's wake immediate (258 -> 257 — the
+// wake class must match the wait's UL_COMPARE_AND_WAIT): before,
+// the parked wait pays the full ~50ms bound every run; after,
+// the handoff is sub-millisecond. The parked handshake is
+// budgeted (an engine that never runs the child must fold
+// through, not hang), and the main-side grace spin keeps the
+// worker's arrival at the kernel park ahead of the store — a
+// bare handshake can lose the park to an entry mismatch (a fast
+// run, never a wrong one).
+// concurrent: wasi
+// final: worker resumed ok=1 sum=4950
+// final: handoff done sum=4950
+fn main() -> i32 {
+  let gate = Atomic.new(0);
+  let parked = Atomic.new(0);
+  let ok = Atomic.new(0);
+  let sum = Atomic.new(0);
+  let worker = fn() {
+    parked.store(1);
+    // the park: the cell still holds the expect — the kernel
+    // parks until the notify or the 50ms bound (the fold)
+    let _ = gate.wait(0);
+    // the resume witness: the gate word carries the wake's
+    // payload (main stored before notifying)
+    if gate.load() == 1 {
+      ok.store(1);
+    }
+    let mut i: i32 = 0;
+    let mut s: i32 = 0;
+    while i < 100 {
+      s = s + i;
+      i = i + 1;
+    }
+    sum.store(s);
+    printf("worker resumed ok={} sum={}\n", ok.load(), s);
+  };
+  let t = thread_spawn(worker);
+  // the parked handshake, budgeted
+  let mut spins: i32 = 0;
+  while parked.load() == 0 && spins < 50000000 {
+    spins = spins + 1;
+  }
+  // the grace spin: the worker sits between its handshake store
+  // and the kernel park here — give the arrival the road
+  let mut grace: i32 = 0;
+  while grace < 200000 {
+    grace = grace + 1;
+  }
+  gate.store(1);
+  gate.notify_all();
+  thread_join(t);
+  printf("handoff done sum={}\n", sum.load());
+  return 0;
+}
