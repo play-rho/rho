@@ -384,6 +384,17 @@ static u64 op_prof[(int)OP_DATA_INIT_ALL + 1];
 static long op_pairs_on = -1;
 static u64 op_pairs[(int)OP_DATA_INIT_ALL + 1][(int)OP_DATA_INIT_ALL + 1];
 
+// PERF P3's call-frequency instrument (the ownership-traffic row's
+// per-callee seat): RHO_CALL_PROFILE=1 counts every
+// CALL/CALL_INDIRECT by CALLEE function index (imports keep their
+// own low indices; the dump's rows correlate with the WAT's fn
+// order, imports first). Same laws as the histogram: off by
+// default, one predictable increment per call when on, reset per
+// wasm_run, nonzero rows only, deterministic by construction.
+static int call_prof_on = -1;
+static u64 *call_prof = NULL;
+static u32 call_prof_n = 0;
+
 // the fusion's negative control: RHO_NO_FUSE=1 walks the unfused
 // arms only — the steps read-out becomes the fuel-parity law's own
 // A/B instrument (fused steps == unfused steps on the same program,
@@ -694,6 +705,7 @@ next_instr: ;
         // rides the exit when RHO_RC_COUNT is set)
         if (target == k_ids.release) x->rc_releases++;
         else if (target == k_ids.retain) x->rc_retains++;
+        if (call_prof_on && target < call_prof_n) call_prof[target]++;
         u32 nimp = x->nimp;   // cached at Exe init (was ALEN per call)
         if (target < nimp) {
             WType *t = &x->m->types[x->m->imports[target].typeidx];
@@ -758,6 +770,7 @@ next_instr: ;
             return false;
         }
         u32 target = x->ftable[ti];
+        if (call_prof_on && target < call_prof_n) call_prof[target]++;
         u32 nimp2 = x->nimp;   // cached at Exe init (was ALEN per call)
         if (target < nimp2 || target - nimp2 >= ALEN(x->m->funcs)) {
             trap(x, "table element is not a module function");
@@ -1605,6 +1618,17 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
     if (op_prof_on) memset(op_prof, 0, sizeof op_prof);
     if (op_pairs_on < 0) op_pairs_on = getenv("RHO_OP_PAIRS") ? 1 : 0;
     if (op_pairs_on) memset(op_pairs, 0, sizeof op_pairs);
+    if (call_prof_on < 0) call_prof_on = getenv("RHO_CALL_PROFILE") ? 1 : 0;
+    if (call_prof_on) {
+        u32 n = (u32)(nimp + ALEN(m->funcs));
+        if (n != call_prof_n) {
+            free(call_prof);
+            call_prof = calloc(n, sizeof(u64));
+            call_prof_n = n;
+        } else {
+            memset(call_prof, 0, sizeof(u64) * call_prof_n);
+        }
+    }
     // 64 MiB of locals pool: the frame depth is hard-capped at
     // MAX_DEPTH (2048), so the pool only ever needs MAX_DEPTH
     // frames' worth of (nlocals + 1) * 8 bytes. The 1 MiB birth
@@ -1728,6 +1752,20 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
             }
         }
         fprintf(stderr, "pairtotal %llu\n", (unsigned long long)ptotal);
+    }
+    // the call census's dump: callee-order rows (fn index, count),
+    // nonzero only — the WAT's fn order (imports first) is the name
+    // map, the python side sorts for the report
+    if (call_prof_on) {
+        u64 ctotal = 0;
+        for (u32 fi = 0; fi < call_prof_n; fi++) {
+            if (call_prof[fi]) {
+                fprintf(stderr, "call %u %llu\n", fi,
+                        (unsigned long long)call_prof[fi]);
+                ctotal += call_prof[fi];
+            }
+        }
+        fprintf(stderr, "calltotal %llu\n", (unsigned long long)ctotal);
     }
     bool exited = x->exited;
     int code = x->exit_code;
