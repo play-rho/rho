@@ -12,7 +12,7 @@
 // out: 3 [*a] nothing to repeat (the quantifier '*' has no operand)
 // out: 4 [a**] a quantifier may not follow a quantifier ('*')
 // out: 5 [a{2,1}] the repeat '{m,n}' wants m <= n
-// out: 6 [a{2] the repeat '{m,n}' wants '}' (found 'the end of the pattern')
+// out: 6 [a{2}] the repeat '{m,n}' wants '}' (found 'the end of the pattern')
 // out: 7 [a{x}] the repeat '{m,n}' wants a number (found 'x')
 // out: 8 [a{2,1001}] the repeat bound exceeds 1000 (the expansion cap)
 // out: 9 [(ab] unclosed '(' in the pattern
