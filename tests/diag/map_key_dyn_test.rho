@@ -1,0 +1,13 @@
+// spec: type-system §8 + §32.1 — the dyn key refuses at the
+// Default instantiation: the 2026-11-23 register's sweep mapped
+// the catch-all's dyn-key artifact — self once accepted the dyn
+// key through satisfies()'s `_` arm where boot names the
+// satisfies law; a dyn object carries only its trait's seats,
+// never Eq (§32.2's operator-routing refusal is beside the
+// point: the bound is the contract)
+// expect: 'dyn Debug' does not satisfy 'Eq'
+use std.collections.Map;
+fn main() -> i32 {
+  let mut m: Map[dyn Debug, i32] = Map.default();
+  return 0;
+}

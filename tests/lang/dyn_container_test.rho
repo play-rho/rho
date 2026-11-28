@@ -9,6 +9,11 @@
 // with the retained object. Two impls, six pushes past the first
 // growth, a full walk, both orders verified against the same
 // fixture's twin (dyn_container_death — the recycling witness).
+// spec: type-system §32.6 — the roads' acceptance fixture: the
+// heterogeneous container (Vec[dyn Draw] holding two impls),
+// called in a loop, byte-identical stdout + exit on every road —
+// this row rides the re-host floor's differential judging (the
+// same vtable record and pair layout on both compilers).
 // exit: 0
 // out: len 6
 // out: sum 99

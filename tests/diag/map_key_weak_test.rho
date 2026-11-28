@@ -1,0 +1,13 @@
+// spec: type-system §8 — the weak key refuses at CHECK with the
+// named satisfies row (the 2026-11-23 register's wording-drift
+// row): boot refuses the weak key at the Default instantiation,
+// self once slipped it past check to the lower-phase layout
+// refusal (the weak-views wave's payload row) — same verdict,
+// drifting wording; satisfies()'s Weak arm refuses so the row
+// names the law on both roads
+// expect: 'weak[i32]' does not satisfy 'Eq'
+use std.collections.Map;
+fn main() -> i32 {
+  let mut m: Map[weak[i32], i32] = Map.default();
+  return 0;
+}

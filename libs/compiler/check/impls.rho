@@ -887,6 +887,31 @@ pub fn satisfies(ck: Ck, m: Module, t: Ty, trait_name: string) -> bool {
       }
       return false;
     },
+    // the 2026-11-23 register's sweep arms: boot's ck_satisfies
+    // refuses every non-App kind, but this catch-all once
+    // blanket-accepted them — a generic's tvar that does NOT
+    // carry the callee's bound slipped through (the bad[T: Clone]
+    // against Map hole: boot's "'T' does not satisfy 'Eq'"
+    // vs self's acceptance), and the unit and dyn map keys rode
+    // the same hole. A tvar's acceptance path is the CARRIED
+    // consult in bounds_ok (the caller's own gparam bound),
+    // never this arm. Weak rides the same refusal so the weak-key
+    // row refuses HERE at check with boot's named satisfies row
+    // instead of self's lower-phase layout artifact. Ty.Err stays
+    // accepted — it is the unbound-targ spelling (boot's
+    // `if (!bound_ty) continue`), the partial-instantiation law
+    Ty.Var(_) => {
+      return false;
+    },
+    Ty.Unit => {
+      return false;
+    },
+    Ty.Dyn(_, _) => {
+      return false;
+    },
+    Ty.Weak(_) => {
+      return false;
+    },
     _ => {
       return true;
     },
@@ -919,8 +944,34 @@ pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname:
             let mut bi: usize = 0;
             while bi < im.targ_names.len() {
               let bs = im.targ_bounds.get(bi).get();
+              // the license lane (boot's ck_impl_method has NO
+              // bounds gate): a tvar/weak/dyn/unit targ still
+              // dispatches — boot's license law carries the impl's
+              // own bound into the clone, and the refusal homes are
+              // the clone re-check (concrete kinds) or the outer
+              // instantiation's bounds consult (tvars — where the
+              // carried consult answers, and satisfies' healed arms
+              // refuse). Gating these kinds here would over-refuse
+              // the generic-body dispatches the tree lives on
+              let licensed = match args[bi as usize] {
+                Ty.Var(_) => {
+                  true
+                },
+                Ty.Unit => {
+                  true
+                },
+                Ty.Dyn(_, _) => {
+                  true
+                },
+                Ty.Weak(_) => {
+                  true
+                },
+                _ => {
+                  false
+                },
+              };
               let mut b2: usize = 0;
-              while b2 < bs.len() {
+              while b2 < bs.len() && !licensed {
                 if bs.get(b2).get() != "" && !satisfies(ck, from, args[bi as usize], bs.get(b2).get()) {
                   bounds_ok = false;
                 }

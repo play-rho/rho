@@ -77,6 +77,37 @@ pub fn instantiate[W: WalkStmt](mut ck: Ck, f: Node, home: Module, targs: []Ty, 
 pub fn instantiate_method_g[W: WalkStmt](mut ck: Ck, f: Node, home: Module, onames: Vec[string], targs: []Ty, wlk: W) -> Node {
   return instantiate_with(mut ck, f, home, onames, targs, wlk);
 }
+// the instantiation's bounds consult (§8, boot's ck_verify_bounds
+// twin): the fn's own gparams carry their declared bounds (the
+// free-fn lanes' consult); an owner-grafted method (Map.put, an
+// impl's default) rides the OWNER decl's gparams — the struct's
+// own bounds (Map's K: Eq, Hash, Clone), the same graft boot's
+// mfn carries. instantiate_with runs it at the concrete seam; the
+// method lane runs it at the TEMPLATE too (boot's method seat
+// verifies the graft BEFORE its concrete gate, so a non-carrying
+// tvar targ refuses there with boot's named row — the 2026-11-23
+// register's heal; the carrying side passes through the
+// transitive consult in bounds_ok)
+pub fn verify_inst_bounds(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -> bool {
+  let mut tvec: Vec[Ty] = Vec.default();
+  for tk in 0..len(targs) {
+    tvec.push(targs[tk]);
+  }
+  if !impls.bounds_ok(mut ck, f, names, tvec) {
+    return false;
+  }
+  if f.owner != "" {
+    match lookup_type_closure(ck, ck.cur_mod, f.owner) {
+      Option.Some(ots) => {
+        if !impls.bounds_ok(mut ck, ots.decl, names, tvec) {
+          return false;
+        }
+      },
+      Option.None => {},
+    }
+  }
+  return true;
+}
 pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: Vec[string], targs: []Ty, wlk: W) -> Node {
   for gi in ck.ginsts.items() {
     // THE DECL-IDENTITY LAW (the memory wall's quadratic): `==`
@@ -107,30 +138,11 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
   // W.0.4x.diag5 (§8, boot's ck_verify_bounds twin AT THE SEAM):
   // the bounds verify at the INSTANTIATION, before the clone's
   // re-check — a bound the body never exercises still refuses
-  // (the unused-bound acceptance hole). The fn's own gparams
-  // carry their declared bounds (the free-fn lanes' consult);
-  // an owner-grafted method (Map.put, an impl's default) rides
-  // the OWNER decl's gparams — the struct's own bounds (Map's
-  // K: Eq, Hash, Clone), the same graft boot's mfn carries
-  {
-    let mut tvec: Vec[Ty] = Vec.default();
-    for tk in 0..len(targs) {
-      tvec.push(targs[tk]);
-    }
-    if !impls.bounds_ok(mut ck, f, names, tvec) {
-      return f;
-    }
-    if f.owner != "" {
-      match lookup_type_closure(ck, ck.cur_mod, f.owner) {
-        Option.Some(ots) => {
-          if !impls.bounds_ok(mut ck, ots.decl, names, tvec) {
-            return f;
-          }
-        },
-        Option.None => {},
-      }
-    }
-  };
+  // (the unused-bound acceptance hole). verify_inst_bounds owns
+  // the consult (the fn's own gparams + the owner graft)
+  if !verify_inst_bounds(mut ck, f, names, targs) {
+    return f;
+  }
   let cl = build_ginst_clone(mut ck, f, names, targs);
   ck.ginsts.push(GInst { f, home, targs, clone: cl });
   // C-2a: the mint row — logged AT THE PUSH (the registry's own

@@ -10,10 +10,6 @@
 // is exactly the names the bodies reference (the alt_home imports
 // law: a moved family's names resolve exactly as the home's own
 // body resolved them).
-use walk.WalkCore;
-use varty.variant_ctor_ty;
-use varty.intrinsic_ty;
-use varty.printf_anchor_ok;
 use syms;
 use syms.call_candidates;
 use syms.unify_into;
@@ -38,6 +34,7 @@ use tyutil.ty_is_scalar;
 use tyutil.ty_is_err;
 use tyutil.ty_zero_safe;
 use tyutil.ty_gsub;
+use tyutil.ty_dyn_pins;
 use tyutil.pt_is_var;
 use tyutil.var_name;
 use tyutil.fn_ret_of_subst;
@@ -71,6 +68,7 @@ use build.is_int_ty;
 use spawnsee.spawn_sees_weak;
 use inst_family.instantiate;
 use inst_family.instantiate_method_g;
+use inst_family.verify_inst_bounds;
 use walk.WalkCore;
 use varty.variant_ctor_ty;
 use varty.intrinsic_ty;
@@ -1207,7 +1205,11 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
               let mut want3: Option[Ty] = Option.None;
               match mem.params.get(ai3 + 1).get().ty {
                 Option.Some(pt4) => {
-                  want3 = Option.Some(ty_gsub(pt4, dnames, dtys));
+                  // §32.2 constraint 4: the pins ride the WHOLE
+                  // signature — ty_dyn_pins binds the member's
+                  // Self-seat projections by the pin's seat name
+                  // first, ty_gsub the bare seat names after
+                  want3 = Option.Some(ty_gsub(ty_dyn_pins(pt4, dnames, dtys), dnames, dtys));
                 },
                 Option.None => {},
               }
@@ -1225,7 +1227,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
             }
             match mem.ret {
               Option.Some(r4) => {
-                return ty_gsub(r4, dnames, dtys);
+                return ty_gsub(ty_dyn_pins(r4, dnames, dtys), dnames, dtys);
               },
               Option.None => {
                 return Ty.Unit;
@@ -1782,6 +1784,44 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       // body never emits) — an abstract body's Var receiver
       // checks against the generic shape, no clone
       let its = ptys.get(0).get();
+      // boot's METHOD lane verifies the graft bounds at the
+      // TEMPLATE too (check2.c's method seat runs
+      // ck_verify_bounds_tgs BEFORE its concrete gate — the mfn
+      // graft shape): a tvar targ that does not carry the
+      // owner's bound refuses here with boot's named row (the
+      // 2026-11-23 register's heal — the bad[T: Clone] against
+      // Map.put shape), the carrying side passes through the
+      // transitive consult, and the concrete instantiation below
+      // re-verifies whole. Err subjects (the inference's partial
+      // seats, the unbound own vars) stay silent — bounds_ok's
+      // Err arm is boot's `if (!bound_ty) continue`
+      {
+        let mut inames0: Vec[string] = Vec.default();
+        let mut gi7: usize = 0;
+        while gi7 < gnames.len() {
+          inames0.push(gnames.get(gi7).get());
+          gi7 = gi7 + 1;
+        }
+        let mut oi6: usize = 0;
+        while oi6 < picked.gparams.len() {
+          let onm6 = picked.gparams.get(oi6).get().name;
+          let mut dupe6 = false;
+          let mut dj6: usize = 0;
+          while dj6 < inames0.len() {
+            if inames0.get(dj6).get() == onm6 {
+              dupe6 = true;
+            }
+            dj6 = dj6 + 1;
+          }
+          if !dupe6 {
+            inames0.push(onm6);
+          }
+          oi6 = oi6 + 1;
+        }
+        if !verify_inst_bounds(mut ck, picked, inames0, its) {
+          return Ty.Err;
+        }
+      };
       let mut concrete = true;
       for bi in 0..len(its) {
         if same(its[bi], Ty.Err) {

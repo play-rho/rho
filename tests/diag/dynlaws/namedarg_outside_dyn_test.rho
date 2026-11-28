@@ -1,0 +1,13 @@
+// spec: type-system §32.4 — the named-argument seat's exclusive
+// address: `Name = Ty` parses inside a dyn bracket ONLY. Outside
+// one, the '=' in a type-argument list is a parse error (the
+// bracket grammar never sees a name there; the positional
+// old-form stays §30's refusal).
+// expect: expected ']' in type arguments
+struct P {
+  v: i32,
+}
+fn main() -> i32 {
+  let bad: P[Item = i32] = 1;
+  return 0;
+}

@@ -1,0 +1,33 @@
+// spec: type-system §8 — the 2026-11-23 satisfies heal's
+// positive witness: the carrying side must keep compiling. A
+// generic fn's body calls the method its OWN bound declares
+// (dup's x.clone() through [T: Clone]'s seat) and a nested
+// generic whose bound the caller carries (twice -> dup, the
+// transitive consult). The heal refuses the non-carrying side
+// (map_key_tvar_bound_test); this row pins that the carrying
+// side never over-refuses — the self compiler compiles itself,
+// so the tree is the fuller witness
+// exit: 0
+// out: tagged 7 7
+// out: copied 7
+struct Tag {
+  n: i32,
+}
+impl Clone for Tag {
+  fn clone(self) -> Self {
+    return Tag { n: self.n };
+  }
+}
+fn dup[T: Clone](x: T) -> T {
+  return x.clone();
+}
+fn twice[T: Clone](x: T) -> T {
+  return dup(x);
+}
+fn main() -> i32 {
+  let t = Tag { n: 7 };
+  let d = twice(t);
+  printf("tagged {} {}\n", d.n, t.n);
+  printf("copied {}\n", dup(t).n);
+  return 0;
+}

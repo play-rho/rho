@@ -1,0 +1,26 @@
+// spec: type-system §32.2 constraint 4's negative half (riding
+// §32.1's bracket law): a seat-mentioning method is callable on a
+// dyn ONLY through a bracket that pins that seat — the seatless
+// spelling refuses the dyn at the annotation, so the call below
+// never types. The 2026-11-28 seat-result heal is purely
+// additive: it accepts the pinned calls; it never opened a
+// pin-less one.
+// expect: is not pinned in the bracket
+trait Step {
+  type Item,
+  fn step(self) -> Option[Item],
+}
+struct S1 {
+  v: i32,
+}
+impl Step for S1 {
+  type Item = i32;
+  fn step(self) -> Option[i32] {
+    return Option.Some(self.v);
+  }
+}
+fn main() -> i32 {
+  let d: dyn Step = S1 { v: 1 };
+  let x: Option[i32] = d.step();
+  return 0;
+}

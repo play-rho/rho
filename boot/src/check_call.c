@@ -163,9 +163,9 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
             // can never reach a diagnostic through the arg walk
             Ty *want_fresh = ck_subst_ty(c, sig2[a < np ? a : np - 1],
                                          subs);
-            Ty *want = ck_subst_ty_fresh(c, pa->ty, ren, subs, back);
-            if (!want) want = ty_err();
-            arg_matches(c, args[a], want, &t);
+            Ty *arg_want = ck_subst_ty_fresh(c, pa->ty, ren, subs, back);
+            if (!arg_want) arg_want = ty_err();
+            arg_matches(c, args[a], arg_want, &t);
             bool dynco2 = false;
             if (want_fresh && want_fresh->kind == TY_DYN
                 && t && t->kind == TY_APP && ok) {
@@ -588,6 +588,90 @@ static bool spawn_sees_weak(Ck *c, Node *n) {
         return spawn_sees_weak(c, n->u.index.recv)
                || spawn_sees_weak(c, n->u.index.idx);
     default: return false;
+    }
+}
+
+// type-system §32.2 constraint 4: the dyn bracket's pins substitute
+// the member's WHOLE signature. The bare seat names ride ck_subst_ty
+// (the TY_APP/TY_VAR name consult); the trait-body seats themselves
+// elaborate to Self-base projections (check.c's 2d rewrite), which
+// ck_subst_ty binds only through the name-less Self row — a row the
+// dyn path never pushes, because a dyn names the trait, never the
+// concrete Self. The PIN itself is the binding: a Self-seat
+// projection whose seat the bracket pins takes the pin's type; an
+// unpinned seat stays symbolic (§32.1's bracket law refuses a dyn
+// missing a pin at the annotation, so the symbolic survivor is the
+// already-refused program's shape, never a silent acceptance).
+// Structural walk mirrors ck_subst_ty; unchanged subtrees return
+// the input pointer (the copies-only law).
+static Ty *dyn_pin_proj(Ck *c, Ty *t, Subst *pins) {
+    (void)c;
+    if (!t) return t;
+    switch (t->kind) {
+    case TY_PROJ: {
+        if (t->u.proj.base.id && sym_eq(t->u.proj.base, intern("Self"))) {
+            for (usize i = 0; i < ALEN(pins); i++)
+                if (sym_eq(pins[i].name, t->u.proj.seat))
+                    return pins[i].to;
+        }
+        return t;
+    }
+    case TY_APP: {
+        if (!t->u.app.args) return t;
+        bool changed = false;
+        Ty **as = NULL;
+        for (usize i = 0; i < ALEN(t->u.app.args); i++) {
+            Ty *a = dyn_pin_proj(c, t->u.app.args[i], pins);
+            if (a != t->u.app.args[i]) changed = true;
+            APUSH(as, a);
+        }
+        return changed ? ty_app(t->u.app.name, as) : t;
+    }
+    case TY_SLICE: {
+        Ty *e2 = dyn_pin_proj(c, t->u.elem, pins);
+        return e2 == t->u.elem ? t : ty_slice(e2);
+    }
+    case TY_WEAK: {
+        Ty *e2 = dyn_pin_proj(c, t->u.elem, pins);
+        return e2 == t->u.elem ? t : ty_weak(e2);
+    }
+    case TY_SHARED: {
+        Ty *e2 = dyn_pin_proj(c, t->u.elem, pins);
+        return e2 == t->u.elem ? t : ty_shared(e2);
+    }
+    case TY_ATOMIC: {
+        Ty *e2 = dyn_pin_proj(c, t->u.elem, pins);
+        return e2 == t->u.elem ? t : ty_atomic(e2);
+    }
+    case TY_FN: {
+        bool changed = false;
+        Ty **ps = NULL;
+        for (usize i = 0; i < ALEN(t->u.fn.params); i++) {
+            Ty *p = dyn_pin_proj(c, t->u.fn.params[i], pins);
+            if (p != t->u.fn.params[i]) changed = true;
+            APUSH(ps, p);
+        }
+        Ty *r = dyn_pin_proj(c, t->u.fn.ret, pins);
+        if (r != t->u.fn.ret) changed = true;
+        return changed ? ty_fn(ps, r) : t;
+    }
+    case TY_TUPLE: {
+        bool changed = false;
+        Ty **es = NULL;
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+            Ty *e2 = dyn_pin_proj(c, t->u.tuple.elems[i], pins);
+            if (e2 != t->u.tuple.elems[i]) changed = true;
+            APUSH(es, e2);
+        }
+        return changed ? ty_tuple(es) : t;
+    }
+    case TY_ARRAY: {
+        Ty *e2 = dyn_pin_proj(c, t->u.array.elem, pins);
+        if (e2 != t->u.array.elem) return ty_array(e2, t->u.array.n);
+        return t;
+    }
+    default:
+        return t;
     }
 }
 
@@ -1117,16 +1201,17 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                 // fitting literal already adapted to the want during
                 // the ck_expr pass above; a mismatch here is real.
                 for (usize i = 0; i < ALEN(e->u.method.args); i++) {
-                    Ty *want = ft->u.fn.params[i];
+                    Ty *param_want = ft->u.fn.params[i];
                     Ty *got = sem_of(e->u.method.args[i])->ty;
-                    if (!got || !want || ty_is_err(got) || ty_is_err(want))
+                    if (!got || !param_want || ty_is_err(got)
+                        || ty_is_err(param_want))
                         continue;
-                    if (!ty_eq(want, got)) {
+                    if (!ty_eq(param_want, got)) {
                         diag_err(e->u.method.args[i]->span,
                                  "argument %zu of '%s' has type '%s', "
                                  "expected '%s'",
                                  i + 1, sym_str(e->u.method.name),
-                                 ty_fmt(got), ty_fmt(want));
+                                 ty_fmt(got), ty_fmt(param_want));
                         return sem_set(e, ty_err())->ty;
                     }
                 }
@@ -1233,7 +1318,10 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                 }
                 for (usize i = 0; i < ALEN(e->u.method.args); i++) {
                     Ty *pw = mem->u.fn.params[i + 1].ty
-                             ? ck_subst_ty(c, mem->u.fn.params[i + 1].ty,
+                             ? ck_subst_ty(c,
+                                           dyn_pin_proj(c,
+                                                        mem->u.fn.params[i + 1].ty,
+                                                        dsubs),
                                            dsubs)
                              : NULL;
                     Ty *at = ck_expr(c, e->u.method.args[i], pw);
@@ -1247,7 +1335,10 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                     }
                 }
                 Ty *dret = mem->u.fn.ret
-                           ? ck_subst_ty(c, mem->u.fn.ret, dsubs)
+                           ? ck_subst_ty(c,
+                                         dyn_pin_proj(c, mem->u.fn.ret,
+                                                      dsubs),
+                                         dsubs)
                            : ty_unit();
                 return sem_set(e, dret)->ty;
             }
@@ -1474,8 +1565,8 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         for (usize g = 0; g < ALEN(ots->decl->u.struct_.gparams); g++) {
             GParam gp = ots->decl->u.struct_.gparams[g];
             Ty *tv = ty_var(gp.name);
-            Subst s = { gp.name, tv };
-            APUSH(osubs, s);
+            Subst gp_subst = { gp.name, tv };
+            APUSH(osubs, gp_subst);
             APUSH(tinst, tv);
             APUSH(fn->u.fn.gparams, gp);
         }

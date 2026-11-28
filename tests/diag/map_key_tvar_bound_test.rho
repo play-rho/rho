@@ -1,0 +1,19 @@
+// spec: type-system §8 — the 2026-11-23 register's heal: a
+// generic's tvar that does NOT carry the callee's bound refuses
+// at the owner-grafted method call (Map's K: Eq, Hash, Clone
+// graft, boot's mfn shape): bad's [T: Clone] answers Clone
+// alone, so seating T as the map key refuses with boot's named
+// satisfies row — satisfies()'s catch-all once blanket-accepted
+// the tvar through its `_` arm and self built what boot refused;
+// the carrying side rides the transitive consult
+// (generic_key_transitive_test) and never over-refuses
+// expect: 'T' does not satisfy 'Eq'
+use std.collections.Map;
+fn bad[T: Clone](k: T, v: i32) {
+  let mut m: Map[T, i32] = Map.default();
+  m.put(k, v);
+}
+fn main() -> i32 {
+  bad(1, 2);
+  return 0;
+}

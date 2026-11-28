@@ -435,6 +435,105 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
   }
   return t;
 }
+// type-system §32.2 constraint 4: the dyn bracket's pins substitute
+// the member's WHOLE signature. The bare seat names ride ty_gsub
+// (the Var/bare-App consult); the trait-body seats themselves
+// elaborate to Self-base projections (rewrite_seats' rewrite),
+// which ty_gsub binds only through a "Self" row this path never
+// pushes — a dyn names the trait, never the concrete Self, so the
+// PIN itself is the binding: a Self-seat projection whose seat the
+// bracket pins takes the pin's type, and an unpinned seat stays
+// symbolic (§32.1's bracket law refuses a dyn missing a pin at
+// the annotation). boot's dyn_pin_proj twin (check_call.c); the
+// parity law binds the identical shape on both roads.
+pub fn ty_dyn_pins(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
+  match t {
+    Ty.Proj(bels, _, seat) => {
+      if len(bels) == 1 {
+        match bels[0] {
+          Ty.SelfT => {
+            let mut i: usize = 0;
+            while i < names.len() {
+              if names.get(i).get() == seat {
+                if i < len(tys) {
+                  return tys[i as usize];
+                }
+                return t;
+              }
+              i = i + 1;
+            }
+            return t;
+          },
+          _ => {
+            return t;
+          },
+        }
+      }
+      return t;
+    },
+    Ty.App(name, args, st) => {
+      if len(args) == 0 {
+        return t;
+      }
+      let mut out = make([]Ty, len(args), Ty.Err);
+      for k in 0..len(args) {
+        out[k] = ty_dyn_pins(args[k], names, tys);
+      }
+      return Ty.App(name, out, st);
+    },
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        return Ty.Slice(make([]Ty, 1, ty_dyn_pins(els[0], names, tys)));
+      }
+      return t;
+    },
+    Ty.Weak(els2) => {
+      if len(els2) > 0 {
+        return Ty.Weak(make([]Ty, 1, ty_dyn_pins(els2[0], names, tys)));
+      }
+      return t;
+    },
+    Ty.Shared(els3) => {
+      if len(els3) > 0 {
+        return Ty.Shared(make([]Ty, 1, ty_dyn_pins(els3[0], names, tys)));
+      }
+      return t;
+    },
+    Ty.Atomic(els4) => {
+      if len(els4) > 0 {
+        return Ty.Atomic(make([]Ty, 1, ty_dyn_pins(els4[0], names, tys)));
+      }
+      return t;
+    },
+    Ty.Tuple(els5) => {
+      let mut out2 = make([]Ty, len(els5), Ty.Err);
+      for i in 0..len(els5) {
+        out2[i] = ty_dyn_pins(els5[i], names, tys);
+      }
+      return Ty.Tuple(out2);
+    },
+    Ty.Array(aels, n) => {
+      if len(aels) > 0 {
+        return Ty.Array(make([]Ty, 1, ty_dyn_pins(aels[0], names, tys)), n);
+      }
+      return t;
+    },
+    Ty.Fn(ps, rs) => {
+      let mut pos = make([]Ty, len(ps), Ty.Err);
+      for i in 0..len(ps) {
+        pos[i] = ty_dyn_pins(ps[i], names, tys);
+      }
+      let mut outs = make([]Ty, len(rs), Ty.Err);
+      for j in 0..len(rs) {
+        outs[j] = ty_dyn_pins(rs[j], names, tys);
+      }
+      return Ty.Fn(pos, outs);
+    },
+    _ => {
+      return t;
+    },
+  }
+}
 // Self binds away over a type: every SelfT position takes the
 // receiver instance, the rest of the tree rebuilds around it
 pub fn ty_self_subst(t: Ty, self_ty: Ty) -> Ty {

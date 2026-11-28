@@ -1,0 +1,47 @@
+// spec: formatting §9 — the two-consumer law's standing fixture,
+// the fb battery's own class in judged form: run(f) and run(fmt(f))
+// must agree on stdout and exit, asserted here two ways — the
+// `// out:` goldens hold on BOTH runners (boot's test verb and the
+// re-host floor's self runner), and the fmt-preserves markers fail
+// the row if the printer loses an authored surface. The
+// desugaring-prone forms run under COUNTING scrutinees (static
+// bumps), so a printer that re-evaluated, reordered, or rewrote a
+// form's scrutinee would shift the pinned counts: the behavior
+// half of the law is pinned directly, not just the text.
+// exit: 0
+// out: pulls=6 grabs=1 wsum=30 y=4
+// fmt-preserves: if let Option.Some(v) = step() {
+// fmt-preserves: while let Option.Some(x) = step() {
+// fmt-preserves: let Some(y) = grab() else {
+static mut pulls: i64 = 0;
+static mut grabs: i64 = 0;
+fn step() -> Option[i32] {
+  pulls = pulls + 1;
+  if pulls <= 5 {
+    return Option.Some(pulls as i32 + 3);
+  }
+  return Option.None;
+}
+fn grab() -> Option[i32] {
+  grabs = grabs + 1;
+  if grabs <= 4 {
+    return Option.Some(grabs as i32 + 3);
+  }
+  return Option.None;
+}
+fn main() -> i32 {
+  let mut wsum: i32 = 0;
+  if let Option.Some(v) = step() {
+    wsum = wsum + v;
+  } else {
+    return 1;
+  }
+  while let Option.Some(x) = step() {
+    wsum = wsum + x;
+  }
+  let Some(y) = grab() else {
+    return 2;
+  };
+  printf("pulls={} grabs={} wsum={} y={}\n", pulls as i32, grabs as i32, wsum, y);
+  return 0;
+}

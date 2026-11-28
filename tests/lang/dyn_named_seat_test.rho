@@ -1,0 +1,53 @@
+// spec: type-system §32.4 — the named-argument seat, EXECUTED: the
+// dyn bracket's `Name = Ty` is the only place a type argument
+// carries a name, and the bracket rides every dyn surface here —
+// the let-site coercion (`dyn Boxed[Item = i32]` off the impls'
+// own `type Item = i32;` pins), the container seat
+// (`Vec[dyn Boxed[Item = i32]]`, two impls heterogeneous), and the
+// vtable dispatch in a loop. The named form outside a dyn bracket
+// is the parse refusal (dynlaws/namedarg_outside_dyn_test); the
+// positional `Iterator[i32]` stays §30's old-form refusal.
+// exit: 0
+// out: tag=7
+// out: boxed=11
+use std.collections.Vec;
+trait Boxed {
+  type Item,
+  fn tag(self) -> i32,
+}
+struct B1 {
+  v: i32,
+}
+impl Boxed for B1 {
+  type Item = i32;
+  fn tag(self) -> i32 {
+    return self.v;
+  }
+}
+struct B2 {
+  v: i32,
+}
+impl Boxed for B2 {
+  type Item = i32;
+  fn tag(self) -> i32 {
+    return self.v * 2;
+  }
+}
+fn main() -> i32 {
+  let d: dyn Boxed[Item = i32] = B1 { v: 7 };
+  printf("tag={}\n", d.tag());
+  let mut v: Vec[dyn Boxed[Item = i32]] = Vec.new();
+  v.push(B1 { v: 3 });
+  v.push(B2 { v: 4 });
+  let mut sum: i32 = 0;
+  let mut k: usize = 0;
+  while k < v.len() {
+    match v.get(k) {
+      Option.Some(b) => { sum = sum + b.tag(); },
+      Option.None => {},
+    }
+    k = k + 1;
+  }
+  printf("boxed={}\n", sum);
+  return 0;
+}

@@ -1,0 +1,14 @@
+// spec: type-system §8 + §10 — the unit key refuses at the
+// Default instantiation (the impl's K: Eq, Hash, Clone graft):
+// the 2026-11-23 register's sweep mapped the catch-all's
+// unit-key artifact whole — self once slipped the unit key past
+// check to die at the instantiation re-check with an artifact
+// row ('unit' has no methods) where boot names the satisfies
+// law; unit satisfies no trait
+// expect: 'unit' does not satisfy 'Eq'
+use std.collections.Map;
+fn main() -> i32 {
+  let mut m: Map[(), i32] = Map.default();
+  m.put((), 1);
+  return 0;
+}
