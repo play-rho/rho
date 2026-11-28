@@ -317,8 +317,87 @@ static void run_tolerates_name_section(void) {
     t_eq_i64((i64)code, 0);
 }
 
+// PERF P3 cut 1: the net-zero borrow-pair elision's white-box. Two
+// shapes over one buffer-pair field: the hoisted handle whose uses
+// are all borrow seats (the mark fires — the fn's body carries no
+// k.sretain call), and the same shape in a fn that reassigns the
+// field (the pair is load-bearing — the sretain survives). The
+// count is read from --emit-wat, the alloc detector's own pattern.
+static void p3_borrow_elision(void) {
+    const char *d = freshdir();
+    char src[600], p[256], cmd[700];
+    snprintf(src, sizeof src,
+             "struct T { xs: []i64, }\n"
+             "fn elided(t: T, i: usize) -> i64 {\n"
+             "  let xs = t.xs;\n"
+             "  return xs[i];\n"
+             "}\n"
+             "fn T.keep_pair(mut self, f: T, i: usize) -> i64 {\n"
+             "  let xs = self.xs;\n"
+             "  self.xs = f.xs;\n"
+             "  return xs[i];\n"
+             "}\n"
+             "fn main() -> i32 {\n"
+             "  let mut a = T { xs: make([]i64, 4, 0) };\n"
+             "  let b = T { xs: make([]i64, 4, 7) };\n"
+             "  printf(\"{} {}\\n\", elided(a, 2), a.keep_pair(b, 3));\n"
+             "  return 0;\n"
+             "}\n");
+    snprintf(p, sizeof p, "%s/p3.rho", d);
+    FILE *f = fopen(p, "w");
+    if (!f) { t_ok(0, "p3 probe source unwritable"); return; }
+    fputs(src, f);
+    fclose(f);
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s/p3.rho -o %s/p3.wasm --emit-wat "
+             ">%s/out 2>&1", d, d, d);
+    t_eq_i64((i64)sh(cmd), 0);
+    char wat[256], tmp[256];
+    snprintf(wat, sizeof wat, "%s/p3.wasm.wat", d);
+    // the sretain kernel's fn id, then per-fn body call counts
+    snprintf(tmp, sizeof tmp, "%s/sid", d);
+    // the fn DEFINITION line carries the name; the body's call rows
+    // carry the raw index — extract the digits (the alloc detector's
+    // substr shape) and end-anchor the count
+    snprintf(cmd, sizeof cmd,
+             "awk '/\\(func \\$f[0-9]+_k\\.sretain/{"
+             "if(match($0,/\\$f[0-9]+/))"
+             "{print substr($0,RSTART+2,RLENGTH-2)}}' %s | head -1 > %s",
+             wat, tmp);
+    (void)sh(cmd);
+    char sid[64] = "";
+    f = fopen(tmp, "r");
+    if (f) {
+        if (fscanf(f, "%63s", sid) != 1) sid[0] = 0;
+        fclose(f);
+    }
+    t_ok(sid[0], "the sretain kernel fn is present");
+    if (!sid[0]) return;
+    static const char *fns[] = { "elided", "keep_pair" };
+    for (int fi = 0; fi < 2; fi++) {
+        snprintf(tmp, sizeof tmp, "%s/cnt", d);
+        snprintf(cmd, sizeof cmd,
+                 "awk '/func .*%s/{inf=1} "
+                 "inf&&$0~/call %s$/{n++} "
+                 "/^  \\)/{if(inf){print n+0; exit}}' %s > %s",
+                 fns[fi], sid, wat, tmp);
+        (void)sh(cmd);
+        int n = -1;
+        f = fopen(tmp, "r");
+        if (f) {
+            if (fscanf(f, "%d", &n) != 1) n = -1;
+            fclose(f);
+        }
+        if (fi == 0)
+            t_eq_i64(n, 0);
+        else
+            t_ok(n >= 1, "the reassigned fn keeps its pair (%d)", n);
+    }
+}
+
 static Test tests[] = {
     { "canary byte-identical", canary_byte_identical },
+    { "p3 borrow-pair elision", p3_borrow_elision },
     { "symbol policy", symbol_policy },
     { "emit-wat completeness", emit_wat_complete },
     { "forward calls emit", forward_calls_emit },

@@ -175,6 +175,11 @@ void emit_narrow_wrap(Em *em, Ty *t);   // narrow-lane wrap (int law)
 
 bool ty_is_buf(Ty *t);                  // string or []T
 void emit_value_release(Em *em, Ty *t, u32 slot);
+// PERF P3 cut 1: the let-bound borrow-pair elision's predicate —
+// `let x = self.f;` with every use in the borrow set and the field
+// never reassigned in this fn (the emitter's own syntactic proof;
+// see emit.c beside the walker)
+bool borrow_pair_elidable(Em *em, Node *let);
 void emit_discard_value(Em *em, Ty *t); // a stack-top value dies
 void emit_block_void(Em *em, Node *b); // a block in statement position
 // the make/slice-literal family's own TU (emit_make.c, cut from

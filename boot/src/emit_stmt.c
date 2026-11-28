@@ -377,6 +377,35 @@ void emit_stmt(Em *em, Node *n) {
                 }
             }
         }
+        // PERF P3 cut 1: the net-zero borrow-pair elision — a
+        // let-bound buffer handle whose uses are all borrow seats and
+        // whose source field this fn never reassigns skips the read's
+        // +1 and the scope-death -1 (the I4 pair law across
+        // statements; std's hoisted probe handles are the shape).
+        // FR_NO_KEEP parks the local untracked; FR_KEPT is the
+        // ordinary pair; FR_NOT_FIELD falls through to the ordinary
+        // path below.
+        if (n->u.let_.init && n->u.let_.init->kind == ND_FIELD
+            && s && s->loc && ty_is_buf(s->loc->ty)
+            && borrow_pair_elidable(em, n)) {
+            Sem *is = sem_of(n->u.let_.init);
+            Ty *it = is ? is->ty : NULL;
+            if (it && ty_is_buf(it)) {
+                int fr = emit_field_read(em, n->u.let_.init, true);
+                if (fr == FR_NO_KEEP) {
+                    u32 base = slot_of(em, s->loc);
+                    emit_store_local(em, base, s->loc->ty);
+                    return;   // untracked: the death has no -1 to skip
+                }
+                if (fr == FR_KEPT) {
+                    u32 base = slot_of(em, s->loc);
+                    emit_store_local(em, base, s->loc->ty);
+                    scope_track(em, s->loc, base, true);
+                    return;
+                }
+                // FR_NOT_FIELD: nothing emitted — the ordinary path
+            }
+        }
         emit_expr(em, n->u.let_.init);   // +1 owned if rc
         // bind the checker's Local to a fresh slot and store
         Local *loc = s ? s->loc : NULL;

@@ -1,0 +1,66 @@
+// spec: phase-perf §3 P3 cut 1 — the net-zero borrow-pair elision:
+// a let-bound buffer handle hoisted from a field read (`let vals =
+// self.vals;`) whose uses are all borrow seats and whose field the
+// fn never reassigns skips the read's +1 and the scope-death -1 —
+// the emission changes, the behavior does not: the handle aliases
+// the field's own buffer, so writes through it land in the field
+// (the identity the rc pair protected is the buffer, and the
+// field's slot keeps that buffer alive for the body's whole life).
+// The pins: the aliased write, the loop walk through the handle,
+// and a shadowing binder with the same name (a different binding —
+// the mark never rides names; both roads judge the same bytes).
+// exit: 0
+// out: set-then-get 42
+// out: walked 15
+// out: shadow 9
+struct Table {
+  keys: []i64,
+  vals: []i64,
+  state: []u8,
+}
+// the inherent-method form (fn Type.name)
+fn Table.set(mut self, i: usize, v: i64) {
+  // the hoisted-handle shape: the pair elides in boot's emit
+  let mut vals = self.vals;
+  vals[i] = v;
+}
+fn Table.get(self, i: usize) -> i64 {
+  let vals = self.vals;
+  return vals[i];
+}
+fn walked_sum(t: Table) -> i64 {
+  let mut keys = t.keys;
+  let mut sum: i64 = 0;
+  let mut i: usize = 0;
+  while i < 3 {
+    sum = sum + keys[i];
+    i = i + 1;
+  }
+  return sum;
+}
+fn shadowed(t: Table) -> i64 {
+  let vals = t.vals;
+  let first = vals[0];
+  // a shadowing binder of the same name: a different binding with
+  // its own init — the mark is identity-keyed, never name-keyed
+  if true {
+    let vals = t.keys;
+    if first == vals[0] {
+      return 9;
+    }
+  }
+  return first;
+}
+fn main() -> i32 {
+  let mut t = Table { keys: make([]i64, 4, 0), vals: make([]i64, 4, 0), state: make([]u8, 4, 0) };
+  t.set(1, 42);
+  printf("set-then-get {}\n", t.get(1));
+  t.keys[0] = 3;
+  t.keys[1] = 5;
+  t.keys[2] = 7;
+  printf("walked {}\n", walked_sum(t));
+  t.set(0, 8);
+  t.keys[0] = 8;
+  printf("shadow {}\n", shadowed(t));
+  return 0;
+}

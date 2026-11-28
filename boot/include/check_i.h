@@ -22,6 +22,12 @@ typedef struct Sem {
     struct Local **captures;   // closure captures (outer bindings, in order)
     int comptime_live;         // comptime if: 1 live-then, -1 live-else, 0 n/a
     void *ck_val;              // comptime constant value (constfold)
+    bool borrow_init;          // PERF P3 cut 1: the emitter's own mark —
+                               // a let whose init is a field read of a
+                               // local, whose uses are provably borrow
+                               // seats, and whose field the fn never
+                               // reassigns: the read's +1 and the
+                               // binding's death -1 net zero, both skip
     // resolution targets (whichever apply):
     Node *fn;           // resolved callee (calls / associated / methods)
     Node *item;         // resolved module item (consts, variants, fields)
