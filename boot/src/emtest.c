@@ -363,7 +363,7 @@ static void b3_loop_expr(void) {
         "  };\n"
         "  printf(\"{} {}\\n\", s, n);\n"
         "  return 0;\n"
-        "}\n", out, out, sizeof out, &len);
+        "}\n", NULL, out, sizeof out, &len);
     t_eq_i64(code, 0);
     t_ok(strstr(out, "done 3") != NULL, "the string loop value renders: %s", out);
     // the labeled while keeps its unit target (sigil'd form)
@@ -398,6 +398,44 @@ static void b3_loop_expr(void) {
         "  return n;\n"
         "}\n", NULL, out, sizeof out, &len);
     t_eq_i64(code, 3);
+}
+
+// B3's sharp shapes (the session's edge sweep): a loop expression
+// as a fn argument, nested value-loops breaking to each, and a
+// loop expression as a match arm's value
+static void b3_edge_shapes(void) {
+    char out[64];
+    usize len = 0;
+    int code = run_prog(
+        "fn take(x: i32) -> i32 { return x; }\n"
+        "fn main() -> i32 {\n"
+        "  let outer = 'o: loop {\n"
+        "    let inner = 'i: loop {\n"
+        "      break 'i take('a: loop { break 'a 7; });\n"
+        "    };\n"
+        "    if inner == 7 { break 'o inner * 2; }\n"
+        "  };\n"
+        "  printf(\"{}\\n\", outer);\n"
+        "  return 0;\n"
+        "}\n", out, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "14") != NULL, "the nested loop-expr chain answers 14: %s", out);
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let o: Option[i32] = Option.Some(3);\n"
+        "  let mut hits = 0;\n"
+        "  let v = match o {\n"
+        "    Option.Some(n) => 'a: loop {\n"
+        "      hits += 1;\n"
+        "      if hits == 2 { break 'a n * 10; }\n"
+        "    },\n"
+        "    Option.None => 0,\n"
+        "  };\n"
+        "  printf(\"{} {}\\n\", v, hits);\n"
+        "  return 0;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "30 2") != NULL, "the match-arm loop value answers 30 2: %s", out);
 }
 
 // printf routing over the scalar text kinds, in order.
@@ -1945,6 +1983,7 @@ static Test tests[] = {
     { "calls_and_set", calls_and_set },
     { "control_shapes", control_shapes },
     { "b3_loop_expr (W.R19 B3)", b3_loop_expr },
+    { "b3_edge_shapes (W.R19 B3)", b3_edge_shapes },
     { "structs_and_rc", structs_and_rc },
     { "enums_and_match", enums_and_match },
     { "comparison_layer", comparison_layer },

@@ -1052,6 +1052,17 @@ static void b5_derive_law(void) {
         "derive Clone for S;\n"
         "fn main() { let a = S { xs: make([]i32, 2, 0) }; let b = a.clone(); return; }\n",
         "'[]i32' has no methods");
+    // the edge: a field NAMED 'clone' rides beside the derived
+    // method — the field read and the derived call both resolve
+    expect_ok("b5-clone-named-field",
+        "struct Cfg { clone: i32 }\n"
+        "derive Clone for Cfg;\n"
+        "fn main() -> i32 {\n"
+        "  let c = Cfg { clone: 5 };\n"
+        "  let d = c.clone();\n"
+        "  printf(\"{} {}\\n\", c.clone, d.clone);\n"
+        "  return 0;\n"
+        "}\n");
     // a duplicate hand twin refuses (the duplicate-impl law covers
     // the pair)
     expect_fail("b5-dup-hand",
