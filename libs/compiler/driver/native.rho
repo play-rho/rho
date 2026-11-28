@@ -48,8 +48,6 @@ use std.text.starts_with;
 use check.lookup_type;
 use irser;
 use irser.rd_new;
-use irser_codec.PoolTab;
-use irser_codec.native_pool_table;
 use irser.rd_new as rd_new_v;
 use irser_codec.PoolTab;
 use irser_codec.native_pool_table;
@@ -111,7 +109,6 @@ use std.wasm;
 use std.io;
 use std.process;
 use fmt;
-use fmt.g17;
 use fmt.g17;
 // the rewrite/synthesis family, split out (the ladder's calls)
 use synth.CalleeSig;

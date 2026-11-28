@@ -28,7 +28,6 @@ use std.wasm;
 use std.collections.Vec;
 use numtext;
 use tydecl.p_ty;
-use tydecl.p_ty;
 pub use numtext.g17;
 pub use numtext.float_text;
 pub struct FmtResult {

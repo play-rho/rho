@@ -1,0 +1,21 @@
+// spec: syntax §4.4 (W.R19 A3) — the brace sugar follows ANY
+// prefix: `use a.{x}`, `use a.b.{x}` and `use a.b.c.{x}` are one
+// form expanding to one plain use per item; a brace item that
+// resolves to a module binds the module (the old parse accepted
+// the brace at the first dot only)
+// exit: 0
+// out: A4 6 10 12 14 8 27 8
+use braceany.{inner};
+use braceany.inner.{triple, double as twice};
+use braceany.mid.deep.{fourth};
+use braceany.inner as inr;
+use braceany.mid.deep as deep;
+use braceany.inner.triple as tri;
+use std.{utf8};
+use std.text.{lines, split as pieces};
+fn main() -> i32 {
+  let a = utf8.cp_to_str(65);
+  let n = lines("a\nb").len() + pieces("x,y", ",").len();
+  printf("{}{} {} {} {} {} {} {} {}\n", a, n, triple(2), twice(5), fourth(3), inr.double(7), deep.fourth(2), tri(9), inner.double(4));
+  return 0;
+}

@@ -37,8 +37,6 @@ use ty;
 use ty.Ty;
 use irser;
 use irser.rd_new;
-use irser_codec.PoolTab;
-use irser_codec.native_pool_table;
 use irser.rd_new as rd_new_v;
 use irser_codec.PoolTab;
 use irser_codec.native_pool_table;
@@ -66,7 +64,6 @@ use backends.native.WalkerSlot;
 use backends.wasm.load;
 use std.wasm;
 use fmt;
-use fmt.g17;
 use fmt.g17;
 // ---- H2a: the native walker synthesis ---------------------------------------
 //

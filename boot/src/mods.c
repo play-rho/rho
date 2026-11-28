@@ -303,6 +303,32 @@ typedef struct {
 
 static Module *load_module(Res *r, const char *path, Node *use_site);
 
+// W.R19 A8: record one import binding under the collision law —
+// two import bindings of one name refuse, even when their target
+// and alias are identical (module-system §2: a repeated import is
+// a mistake to delete, never a silent no-op; the old map_put
+// silently overwrote). The refusal names both binding sources.
+static void bind_import(Res *r, Module *m, Node *u, Binding *bi,
+                        const char *dotted) {
+    Binding *prev = map_get(m->imports, sym_str(bi->name));
+    if (prev && prev->src) {
+        if (strcmp(prev->src, dotted) == 0) {
+            diag_err(u->span, "duplicate import: 'use %s;' binds '%s' "
+                     "twice — a repeated import is a mistake to delete, "
+                     "never a silent no-op (module-system §2)",
+                     dotted, sym_str(bi->name));
+        } else {
+            diag_err(u->span, "import collision: '%s' is bound twice — "
+                     "'use %s;' and 'use %s;' (module-system §2)",
+                     sym_str(bi->name), prev->src, dotted);
+        }
+        r->ok = false;
+        return;
+    }
+    bi->src = dotted;
+    map_put(m->imports, sym_str(bi->name), bi);
+}
+
 // Resolve one `use` statement. Produces a Binding (or a diagnostic).
 //
 // Walk: intermediate segments descend directories; the second-to-last
@@ -362,6 +388,10 @@ static void resolve_use(Res *r, Module *m, Node *u) {
     const char *dotted = sym_str(segs[0]);
     for (usize i = 1; i < nsegs; i++)
         dotted = arena_sprintf(g_ar, "%s.%s", dotted, sym_str(segs[i]));
+    // the binding's source spelling (A8's collision message shows it)
+    const char *srcsp = un->as.id
+        ? arena_sprintf(g_ar, "%s as %s", dotted, sym_str(un->as))
+        : dotted;
 
     for (usize b = 0; b < nbases; b++) {
         const char *cur = bases[b];
@@ -412,7 +442,7 @@ static void resolve_use(Res *r, Module *m, Node *u) {
             bi->name = un->as.id ? un->as : segs[nsegs - 1];
             bi->item = it;
             bi->home = landed;
-            map_put(m->imports, sym_str(bi->name), bi);
+            bind_import(r, m, u, bi, srcsp);
             return;
         }
 
@@ -446,7 +476,7 @@ static void resolve_use(Res *r, Module *m, Node *u) {
                 bi->kind = BIND_MODULE;
                 bi->name = un->as.id ? un->as : segs[nsegs - 1];
                 bi->m = tm;
-                map_put(m->imports, sym_str(bi->name), bi);
+                bind_import(r, m, u, bi, srcsp);
                 return;
             }
             // item of the package facade the path landed in
@@ -463,7 +493,7 @@ static void resolve_use(Res *r, Module *m, Node *u) {
                         bi->name = un->as.id ? un->as : segs[nsegs - 1];
                         bi->item = it;
                         bi->home = host;
-                        map_put(m->imports, sym_str(bi->name), bi);
+                        bind_import(r, m, u, bi, srcsp);
                         return;
                     }
                     Binding *rx = map_get(host->reexports, seg);
@@ -472,7 +502,8 @@ static void resolve_use(Res *r, Module *m, Node *u) {
                         memset(bi, 0, sizeof *bi);
                         *bi = *rx;
                         bi->name = un->as.id ? un->as : segs[nsegs - 1];
-                        map_put(m->imports, sym_str(bi->name), bi);
+                        bi->src = NULL;
+                        bind_import(r, m, u, bi, srcsp);
                         return;
                     }
                 }
@@ -495,6 +526,17 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
         r->ok = false;
         return;
     }
+
+    // the binding's source spelling (A8's collision message shows it;
+    // the star form spells its path with the star — the star binds
+    // every public item of the target under its own law)
+    const char *pdotted = sym_str(segs[0]);
+    for (usize i = 1; i < nsegs; i++)
+        pdotted = arena_sprintf(g_ar, "%s.%s", pdotted, sym_str(segs[i]));
+    const char *srcsp = un->star
+        ? arena_sprintf(g_ar, "%s.*", pdotted)
+        : (un->as.id ? arena_sprintf(g_ar, "%s as %s", pdotted, sym_str(un->as))
+                     : pdotted);
 
     // prefix walk: directories descend; the last prefix segment may be
     // a sibling FILE module (pub use colors.red — colors.rho). The walk
@@ -555,8 +597,10 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
             // spec §6: pub use BINDS the item — the facade's own
             // body uses the name too (the outward monopoly does
             // not hollow the inward binding; the sibling-import
-            // row's root, session 130)
-            map_put(m->imports, map_key(sub->items, i), bi);
+            // row's root, session 130). The inward put rides the
+            // collision law like any binding (A8)
+            bind_import(r, m, u, bi, srcsp);
+            if (!r->ok) return;
         }
         return;
     }
@@ -577,7 +621,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
         bi->item = it;
         bi->home = landed_file;
         map_put(m->reexports, sym_str(bi->name), bi);
-        map_put(m->imports, sym_str(bi->name), bi);
+        bind_import(r, m, u, bi, srcsp);
         return;
     }
 
@@ -595,7 +639,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
         bi->name = un->as.id ? un->as : segs[nsegs - 1];
         bi->m = tm;
         map_put(m->reexports, sym_str(bi->name), bi);
-        map_put(m->imports, sym_str(bi->name), bi);
+        bind_import(r, m, u, bi, srcsp);
         return;
     }
     if (is_dir_exact(mod_dir) && file_exists_exact(mod_lib)) {
@@ -609,7 +653,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
         bi->name = un->as.id ? un->as : segs[nsegs - 1];
         bi->m = tm;
         map_put(m->reexports, sym_str(bi->name), bi);
-        map_put(m->imports, sym_str(bi->name), bi);
+        bind_import(r, m, u, bi, srcsp);
         return;
     }
     // pub use sub.name; — one public item of the package at cur
@@ -626,7 +670,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
                 bi->item = it;
                 bi->home = sub;
                 map_put(m->reexports, sym_str(bi->name), bi);
-                map_put(m->imports, sym_str(bi->name), bi);
+                bind_import(r, m, u, bi, srcsp);
                 return;
             }
         }

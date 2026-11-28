@@ -1,0 +1,9 @@
+// braceany/inner — the file module the prefix braces descend into
+// (the use_brace_any_prefix fixture's 1- and 2-segment target)
+pub const TAG: i32 = 21;
+pub fn triple(x: i32) -> i32 {
+  return x * 3;
+}
+pub fn double(x: i32) -> i32 {
+  return x * 2;
+}

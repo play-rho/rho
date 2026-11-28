@@ -36,7 +36,6 @@ use driver.inc_lits_of;
 use driver.inc_eqidx_of;
 use driver.inc_hsidx_of;
 use driver.native_pool_of_lits;
-use driver.native_pool_table;
 use driver.native_synth_fntramps_w;
 use driver.native_lower_pool_rows;
 use driver.native_pool_table;

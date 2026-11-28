@@ -9,22 +9,11 @@ use ty.Ty;
 use std.collections.Vec;
 use pexpr_model;
 use pexpr;
-use pexpr_model.Node;
-use pexpr_model.NodeKind;
-use pexpr_model.ParsedFile;
-use pexpr_model.GParam;
-use pexpr_model.Param;
-use pexpr_model.Field;
-use pexpr_model.VariantDef;
-use pexpr_model.node;
-use pexpr_model.gparam;
 pub use pexpr_model.node;
 pub use pexpr_model.gparam;
 pub use pexpr_model.p_line_of;
 pub use pexpr_model.p_new;
-use pexpr_model.p_line_of;
 use pexpr_model.P;
-use pexpr_model.p_new;
 use pexpr_model.p_stamp_end;
 use pexpr_model.p_kind_at;
 use pexpr_model.p_kind;
@@ -680,65 +669,76 @@ fn parse_use_decl(mut p: P, pubf: bool) -> Result[Vec[Node], string] {
     },
   };
   segs.push(first);
-  // the brace sugar: use mod.{a, b as c};
-  let nk = p_kind_at(p, 1);
-  if p_at(p, TokKind.Dot) && nk as i32 == TokKind.LBrace as i32 {
-    p.pos = p.pos + 2;
-    if !p_at(p, TokKind.RBrace) {
-      loop {
-        let item = match p_expect_ident(mut p, "an item name") {
-          Result.Ok(x) => x,
-          Result.Err(e) => {
-            return Result.Err(e);
-          },
-        };
-        let mut one = node(NodeKind.UseDecl, start);
-        one.is_pub = pubf;
-        let mut i: usize = 0;
-        while i < segs.len() {
-          one.use_segs.push(segs.get(i).get());
-          i = i + 1;
-        }
-        one.use_segs.push(item);
-        if p_eat(mut p, TokKind.As) {
-          one.use_as = match p_expect_ident(mut p, "a binding name") {
+  // W.R19 A3: the brace sugar may follow ANY prefix (syntax §4.4 —
+  // `use a.{x}`, `use a.b.{x}`, `use a.b.c.{x}` are one form); the
+  // old grammar accepted it at the first dot only
+  loop {
+    let nk = p_kind_at(p, 1);
+    if p_at(p, TokKind.Dot) && nk as i32 == TokKind.LBrace as i32 {
+      // the brace form is a PLAIN use form — pub_use's useform
+      // carries no braces (syntax §4.4: pub use keeps the
+      // re-export monopoly, four forms exactly)
+      if pubf {
+        return Result.Err("pub use keeps four forms — the brace sugar is a plain use form (syntax §4.4)");
+      }
+      p.pos = p.pos + 2;
+      if !p_at(p, TokKind.RBrace) {
+        loop {
+          let item = match p_expect_ident(mut p, "an item name") {
             Result.Ok(x) => x,
             Result.Err(e) => {
               return Result.Err(e);
             },
           };
-        }
-        out.push(one);
-        if !p_eat(mut p, TokKind.Comma) {
-          break;
-        }
-        if p_at(p, TokKind.RBrace) {
-          break;
+          let mut one = node(NodeKind.UseDecl, start);
+          one.is_pub = pubf;
+          let mut i: usize = 0;
+          while i < segs.len() {
+            one.use_segs.push(segs.get(i).get());
+            i = i + 1;
+          }
+          one.use_segs.push(item);
+          if p_eat(mut p, TokKind.As) {
+            one.use_as = match p_expect_ident(mut p, "a binding name") {
+              Result.Ok(x) => x,
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+            };
+          }
+          out.push(one);
+          if !p_eat(mut p, TokKind.Comma) {
+            break;
+          }
+          if p_at(p, TokKind.RBrace) {
+            break;
+          }
         }
       }
+      match p_expect(mut p, TokKind.RBrace, "'}' in use items") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      match p_expect(mut p, TokKind.Semi, "';' after use") {
+        Result.Ok(t) => t,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      let mut u: usize = 0;
+      while u < out.len() {
+        let mut one = out.get(u).get();
+        p_stamp_end(p, mut one);
+        out.set(u, one);
+        u = u + 1;
+      }
+      return Result.Ok(out);
     }
-    match p_expect(mut p, TokKind.RBrace, "'}' in use items") {
-      Result.Ok(_) => {},
-      Result.Err(e) => {
-        return Result.Err(e);
-      },
+    if !p_eat(mut p, TokKind.Dot) {
+      break;
     }
-    match p_expect(mut p, TokKind.Semi, "';' after use") {
-      Result.Ok(t) => t,
-      Result.Err(e) => {
-        return Result.Err(e);
-      },
-    }
-    let mut u: usize = 0;
-    while u < out.len() {
-      let mut one = out.get(u).get();
-      p_stamp_end(p, mut one);
-      out.set(u, one);
-      u = u + 1;
-    }
-    return Result.Ok(out);
-  }
-  while p_eat(mut p, TokKind.Dot) {
     if p_at(p, TokKind.Star) {
       p.pos = p.pos + 1;
       let mut one = node(NodeKind.UseDecl, start);

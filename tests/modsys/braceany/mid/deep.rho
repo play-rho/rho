@@ -1,0 +1,4 @@
+// braceany/mid/deep — the 3-segment target (a.b.c.{x} is one form)
+pub fn fourth(x: i32) -> i32 {
+  return x * 4;
+}

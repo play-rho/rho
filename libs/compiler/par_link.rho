@@ -19,7 +19,6 @@ use driver.PoolTab;
 use driver.rd_new as rd_new_v;
 use driver.ser_irfn;
 use driver.ser_str;
-use driver.native_pool_table;
 use driver.native_replay_stub;
 use driver.native_pool_table;
 use driver.rd_u8;

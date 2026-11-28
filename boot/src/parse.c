@@ -793,6 +793,14 @@ static void parse_use_decl(P *p, bool pub, Node ***decls) {
     // form); the old grammar accepted it at the first dot only
     for (;;) {
         if (p_at(p, T_DOT) && p->toks[p->pos + 1].kind == T_LBRACE) {
+            // the brace form is a PLAIN use form — pub_use's
+            // useform carries no braces (syntax §4.4: pub use keeps
+            // the re-export monopoly, four forms exactly)
+            if (pub) {
+                p_err(p, "pub use keeps four forms — the brace sugar "
+                     "is a plain use form (syntax §4.4)");
+                return;
+            }
             p->pos += 2;   // '.' '{'
             if (!p_at(p, T_RBRACE)) {
                 for (;;) {

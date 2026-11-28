@@ -6,7 +6,6 @@
 use lex;
 use diag;
 use backends.wasm;
-use backends.wasm.WElem;
 use backends.wasm.WRun;
 use backends.wasm.load;
 use backends.wasm.wasm_run;

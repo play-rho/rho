@@ -309,7 +309,6 @@ use backends.native.MAC_FREE_LIST;
 use std.text;
 use driver.build_native_mac;
 use driver.build_native_os;
-use driver.build_wasm;
 test "macho: the mac entry stub rides the x16 syscall seat (exit pair)" {
   let code = make([]u8, 4);
   let s = match entry_stub_arm64_mac(code) {

@@ -5,7 +5,6 @@ use diag;
 use std.io;
 use backends.wasm;
 use backends.wasm.emit_wat;
-use backends.wasm.WElem;
 use backends.wasm.WRun;
 use backends.wasm.write;
 use backends.wasm.load;

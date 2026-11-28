@@ -10,7 +10,6 @@ use backends.native;
 use backends.native.Asm;
 use backends.native.isel_one_amd64;
 use backends.native.isel_one_arm64;
-use backends.native.NativeSym;
 use std.collections.Vec;
 use ir.IrFunc;
 use ir.IrBlock;

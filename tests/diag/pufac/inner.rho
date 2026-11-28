@@ -1,6 +1,6 @@
 // an interior file's pub use: the re-export monopoly is the
-// facade's alone (module-system §6)
-use std.collections.Vec;
+// facade's alone (module-system §6; the plain import that used to
+// ride beside it refused away under W.R19 A8)
 pub use std.collections.Vec;
 pub fn row() -> i32 {
   return 1;

@@ -17,7 +17,6 @@ use driver.ser_u8;
 use driver.ser_u64;
 use driver.ser_str;
 use driver.native_pool_table;
-use driver.native_pool_table;
 use driver.IncInh;
 use driver.inc_walker_digest;
 use driver.inc_plan_digest;

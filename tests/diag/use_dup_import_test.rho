@@ -1,0 +1,10 @@
+// spec: module-system §2 (W.R19 A8) — a duplicate is a collision:
+// two use lines that bind one name refuse even when their target
+// and alias are identical (the old binder silently overwrote —
+// a repeated import is a mistake to delete, never a silent no-op)
+// expect: duplicate import: 'use std.text;' binds 'text' twice
+use std.text;
+use std.text;
+fn main() -> i32 {
+  return 0;
+}

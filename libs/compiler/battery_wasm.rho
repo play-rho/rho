@@ -11,7 +11,6 @@ use backends.wasm.WInstr;
 use backends.wasm.WImport;
 use backends.wasm.WFunc;
 use backends.wasm.WExport;
-use backends.wasm.WElem;
 use backends.wasm.WData;
 use backends.wasm.WModule;
 use backends.wasm.ExpKind;

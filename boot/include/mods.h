@@ -29,6 +29,9 @@ typedef struct Binding {
     Module *m;         // BIND_MODULE: the target module
     Node *item;        // BIND_ITEM: the declaration node
     Module *home;      // BIND_ITEM: the item's home module
+    const char *src;   // W.R19 A8: the binding use's dotted source
+                       // ('std.text', 'seat.*') — the collision law's
+                       // "naming both" seat (module-system §2)
 } Binding;
 
 struct Module {

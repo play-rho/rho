@@ -17,7 +17,6 @@ use check.Ck;
 use driver;
 use driver.rd_new as rd_new_v;
 use driver.native_pool_table;
-use driver.native_pool_table;
 use ckcache.ck_from_ckstore;
 use driver.ck_ver;
 use modsys.Graph;

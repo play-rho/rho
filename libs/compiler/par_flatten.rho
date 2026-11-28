@@ -17,7 +17,6 @@ use check.Ck;
 use driver;
 use driver.rd_new as rd_new_v;
 use driver.native_pool_table;
-use driver.native_pool_table;
 use driver.IncInh;
 use ir.WDelta;
 use ir.SDelta;

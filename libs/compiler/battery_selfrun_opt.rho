@@ -4,7 +4,6 @@ use lex;
 use diag;
 use std.io;
 use backends.wasm;
-use backends.wasm.WElem;
 use backends.wasm.WRun;
 use backends.wasm.write;
 use backends.wasm.load;

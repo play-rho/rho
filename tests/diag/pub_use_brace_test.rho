@@ -1,0 +1,9 @@
+// spec: syntax §4.4 (W.R19 A3) — the brace form is a PLAIN use
+// form: pub_use's useform carries no braces, so `pub use` keeps
+// its four-form monopoly and the brace refuses at parse (the old
+// parse admitted it and expanded it into pub use items)
+// expect: pub use keeps four forms — the brace sugar is a plain use form (syntax §4.4)
+pub use std.{utf8};
+fn main() -> i32 {
+  return 0;
+}

@@ -1,6 +1,7 @@
 // the facade exports probe() — the symbol the interior file
-// probe.rho shadows; helper rides as the plain re-export control
-use probe.helper;
+// probe.rho shadows; helper rides as the re-export control (one
+// pub use binds it inward and outward — the W.R19 A8 collision
+// law refused the plain use that used to ride beside it)
 pub use probe.helper;
 pub fn probe() -> i32 {
   return 7;

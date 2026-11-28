@@ -67,8 +67,6 @@ pub use irser_codec.rd_sdelta;
 pub use irser_codec.rd_cdelta;
 pub use irser_codec.rd_edelta;
 use irser.rd_new as rd_new_v;
-use irser_codec.PoolTab;
-use irser_codec.native_pool_table;
 use parse.NodeKind;
 use modsys.Module;
 use check.CVal;
@@ -119,7 +117,6 @@ pub use native_lower.DbgFnMarks;
 pub use synth_pool.mac_pool_off;
 pub use synth.native_fixup_calls;
 pub use synth_pool.native_lower_pool;
-pub use synth_pool.native_lower_pool;
 pub use synth_pool.native_lower_pool_rows;
 pub use synth.native_lower_rc;
 pub use synth_pool.native_mac_print_rewrite;
@@ -139,7 +136,6 @@ pub use synth_pool.new_mac_pool;
 pub use synth.rt_has;
 pub use native.dump_ir;
 // the wasm road's own calls into the split
-use native.build_native_os;
 use native_lower.lower_into;
 // THE CACHE VERSION TAG (incremental.md §1 key element 3,
 // check-cache.md §2(3)): the one `pub const` every cache refuses
@@ -274,7 +270,6 @@ pub use native_hdr.dylib_pc;
 pub use native_hdr.mint_repoint_arm64;
 pub use native_hdr.mint_repoint_amd64;
 pub use native_hdr.dylib_header_rs;
-use driver_dump.dump_tokens;
 use driver_dump.dump_node;
 use driver_dump.dump_types_decl_ck;
 // ---- N1.0 slice 8: the native driver seam --------------------------------------

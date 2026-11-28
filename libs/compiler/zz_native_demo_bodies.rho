@@ -7,25 +7,17 @@
 // driver's own OUTPUT is the smoke leg's contract and rides
 // unchanged.
 use backends.native.elf_static;
-use backends.native.elf_static_rw;
 use backends.native.Asm;
 use backends.native.mn_sub_x;
-use backends.native.mn_add_imm;
-use backends.native.mn_sub_imm;
-use backends.native.mn_call;
-use backends.native.mn_mov_r64_imm32;
 use backends.native.mn_movabs;
 use backends.native.mn_lea_rsp_off;
 use backends.native.mn_bl;
 use backends.native.mn_movz;
 use backends.native.mn_sub_imm;
 use backends.native.mn_movk16;
-use backends.native.mn_mov_r64_r64;
 use backends.native.mn_mov_x;
 use backends.native.mn_strb_imm;
-use backends.native.mn_movb_mr_imm8;
 use backends.native.mn_movk_hw;
-use backends.native.mn_lea_rsp_off32;
 use backends.native.mn_mov_r32_mr_disp8;
 use backends.native.mn_ldr_w_imm;
 use backends.native.rt_emit_pt_amd64;

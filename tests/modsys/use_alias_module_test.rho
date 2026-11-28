@@ -1,0 +1,16 @@
+// spec: syntax §4.4 (W.R19 A5) — `as` renames either kind: the
+// module alias is the short form of a qualified path (access
+// stays qualified THROUGH the alias), and an aliased item binds
+// unqualified under the `as` name (the alias occupies the alias
+// name in the module's import table — module-system §2)
+// exit: 0
+// out: 10 8 8 2 A2
+use braceany.inner as inr;
+use braceany.mid.deep as deep;
+use braceany.inner.double as twice2;
+use std.text as t;
+use std.utf8.cp_to_str as cp;
+fn main() -> i32 {
+  printf("{} {} {} {} {}{}\n", inr.double(5), deep.fourth(2), twice2(4), t.lines("a\nb").len(), cp(65), t.split("1;2", ";").len());
+  return 0;
+}

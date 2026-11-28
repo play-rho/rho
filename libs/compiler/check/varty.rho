@@ -5,7 +5,6 @@
 // callty.rho VERBATIM (the capability threading aside). The
 // expr_ty_g back-edges ride the WalkCore capability; the file
 // imports neither callty, exprty, nor the facade.
-use walk.WalkCore;
 use impls.ty_printable;
 use impls.ty_debuggable;
 use impls.proj_resolve;

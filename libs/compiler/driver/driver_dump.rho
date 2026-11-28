@@ -24,8 +24,6 @@ use check.Ck;
 use check.lookup_type;
 use irser;
 use irser.rd_new;
-use irser_codec.PoolTab;
-use irser_codec.native_pool_table;
 use irser.rd_new as rd_new_v;
 use irser_codec.PoolTab;
 use irser_codec.native_pool_table;
@@ -45,8 +43,6 @@ use fmt;
 use fmt.g17;
 // the native road's seats, re-exported from the split (the
 // package facade's law — external `driver.X` paths unchanged)
-use native.build_native_os;
-use synth_pool.native_lower_pool;
 use synth_pool.native_lower_pool;
 // the wasm road's own calls into the split
 use native.build_native_os;

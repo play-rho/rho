@@ -4,7 +4,6 @@
 // renamed item, the plain item, and the module binding itself.
 pub use seat.*;
 pub use seat.twice as dbl;
-pub use seat.base;
 pub use mod;
 pub fn facade_sum(x: i32) -> i32 {
   return dbl(x) + base + mod.triple(x);

@@ -27,7 +27,6 @@ use driver.ser_u32;
 use driver.ser_u64;
 use driver.ser_str;
 use driver.native_pool_table;
-use driver.native_pool_table;
 use driver.fence_scan;
 use driver.rd_u8;
 use driver.rd_u32;

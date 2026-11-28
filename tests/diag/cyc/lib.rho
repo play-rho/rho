@@ -1,4 +1,4 @@
 // the facade pulls the cycle's first arm — the refusal fires at
-// two's use of one while one's load is in flight
-use one.entry;
+// two's use of one while one's load is in flight (one pub use
+// binds entry; the plain twin refused away under W.R19 A8)
 pub use one.entry;

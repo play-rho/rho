@@ -13,7 +13,6 @@ use ty.same;
 use driver;
 use driver.rd_new as rd_new_v;
 use driver.native_pool_table;
-use driver.native_pool_table;
 use check;
 use ir;
 use backends.wasm.load;
