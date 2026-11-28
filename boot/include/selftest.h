@@ -61,6 +61,7 @@ Suite fmt_suite(void);
 Suite dump_suite(void);
 Suite fmtdir_suite(void);
 Suite emit_suite(void);
+Suite emit_traits_suite(void);
 Suite testrun_suite(void);
 Suite sym_suite(void);
 Suite pkg_suite(void);
