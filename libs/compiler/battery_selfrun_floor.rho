@@ -336,6 +336,36 @@ test "fmt: canonical shapes byte-identical to boot (the decl/stmt battery)" {
   // W.R15 negative: no one-line closure body survives anywhere
   assert(!str_contains(got, "i32 { return y * 2; }"));
 }
+// B3 (W.R19): the sigil forms print authored and re-parse — the
+// boot twin is fmttest's b3_labels_authored (the self golden here
+// pins the same bytes through the self printer)
+test "fmt: the B3 sigil labels print authored (value break, loop expr)" {
+  let src = "fn main() -> i32 {\n  let mut i = 0;\n  let x: i32 = 'outer: loop {\n    i += 1;\n    if i == 5 { break 'outer i * 2; }\n  };\n  'count: while x > 0 {\n    if x == 3 { continue 'count; }\n    break 'count;\n  }\n  let _ = i;\n  return x;\n}\n";
+  let want = "fn main() -> i32 {\n  let mut i = 0;\n  let x: i32 = 'outer: loop {\n    i += 1;\n    if i == 5 {\n      break 'outer i * 2;\n    }\n  };\n  'count: while x > 0 {\n    if x == 3 {\n      continue 'count;\n    }\n    break 'count;\n  }\n  let _ = i;\n  return x;\n}\n";
+  let got = fmt_once(src);
+  if got != want {
+    printf("got:\n{}\nwant:\n{}\n", got, want);
+  }
+  assert(got == want);
+  // the fixpoint: the authored form re-parses to itself
+  let again = fmt_once(got);
+  assert(again == want);
+}
+
+// the sigil forms' behavior through the whole self pipeline —
+// the same fixture the boot suite judges (both runners, one text)
+test "the floor's B3 battery: sigil labels + value break through self" {
+  let r = self_run("tests/ir/labels_sigil_test.rho");
+  if !r.ok {
+    panic("labels_sigil did not run: " + r.trap);
+  }
+  let want = "10 5\n7\n18 2\ndone 3\n42\n";
+  if r.out1 != want {
+    panic("labels_sigil GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.results.get(0).get() == 0);
+}
+
 test "fmt: the comment law — leading blocks, trailing claims, the tail" {
   let src = "// file head\nstruct S {\n  // before a\n  a: i32,\n  b: i32,  // after b\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  let x = 1;  // trailing let\n  // before return\n  return x;\n}\n// tail one\n// tail two\n";
   let want = "// file head\nstruct S {\n  // before a\n  a: i32,\n  // after b\n  b: i32,\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  // trailing let\n  let x = 1;\n  // before return\n  return x;\n}\n// tail one\n// tail two\n";

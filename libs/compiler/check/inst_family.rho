@@ -7,6 +7,7 @@
 use walk.WalkStmt;
 use std.collections.Vec;
 use syms.Ck;
+use syms.loop_ck;
 use syms.GInst;
 use syms.CkGi;
 use syms.bail;
@@ -160,7 +161,7 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
   let saved_floor = ck.scope_floor;
   let saved_cfloor = ck.closure_floor;
   let saved_ret = ck.cur_ret;
-  let saved_labels = ck.labels;
+  let saved_loops = ck.loops;
   let saved_gps = ck.cur_gps;
   let saved_alt = ck.alt_home;
   let saved_cdecl = ck.cur_decl;
@@ -171,7 +172,7 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
   // context must not capture the clone's own locals; v.set(0, 9)
   // inside each's body refused 'self' before this reset)
   ck.closure_floor = 0;
-  ck.labels = Vec.default();
+  ck.loops = Vec.default();
   ck.cur_gps = Vec.default();
   // the body's own names resolve in its HOME as a FALLBACK (boot's
   // alt_home): a private helper like collections' next_cap is
@@ -196,7 +197,7 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
   ck.scope_floor = saved_floor;
   ck.closure_floor = saved_cfloor;
   ck.cur_ret = saved_ret;
-  ck.labels = saved_labels;
+  ck.loops = saved_loops;
   ck.cur_gps = saved_gps;
   ck.alt_home = saved_alt;
   ck.cur_decl = saved_cdecl;

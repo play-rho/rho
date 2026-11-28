@@ -967,6 +967,84 @@ test "make, the ? channel, labels, and unknown types refuse by name" {
       assert(str_contains(e, "unknown label 'nope'"));
     },
   }
+  // B3 (W.R19): the sigil laws through the self checker — the same
+  // rows boot's checktest b3_labels_law pins
+  match check.check_src("fn main() -> i32 { let x: i64 = 'outer: loop { break 'outer 5 as i64; }; 'count: while x > 0 { break 'count; continue 'count; } return 0; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
+  }
+  // the loop's type IS its break values' type
+  match check.check_src("fn main() { let x: bool = 'l: loop { break 'l 5; }; return; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "annotated 'bool' but the initializer has type 'i32'"));
+    },
+  }
+  // the disagreement law, both orders
+  match check.check_src("fn main() { let x: i32 = 'l: loop { break 'l 5; break 'l true; }; return; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the loop's break values disagree"));
+    },
+  }
+  match check.check_src("fn main() { let x: i32 = 'l: loop { break; break 'l 5; }; return; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the loop's break values disagree (unit vs 'i32')"));
+    },
+  }
+  // a bare break against a value-carrying loop refuses
+  match check.check_src("fn main() { let x: i32 = 'l: loop { break 'l 5; break; }; return; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "a break targeting this loop must carry a value"));
+    },
+  }
+  // while/for are unit targets
+  match check.check_src("fn main() { 'l: while true { break 'l 5; } return; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "a break targeting 'while'/'for' carries no value"));
+    },
+  }
+  // THE NO-OP HEALS: outside any loop, and a sibling's label
+  match check.check_src("fn main() { break; return; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "'break' outside a loop"));
+    },
+  }
+  match check.check_src("fn main() -> i32 { 'a: loop { break 'a; } 'b: loop { break 'a; } return 0; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unknown label 'a'"));
+    },
+  }
+  // the closure body's loop stack starts empty
+  match check.check_src("fn main() -> i32 { 'a: loop { let f = fn() -> i32 { break 'a; return 0; }; break 'a; } return 0; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unknown label 'a'"));
+    },
+  }
   match check.check_src("fn main() { let x: Wat = 1; return; }") {
     Result.Ok(ck) => {
       assert(false);

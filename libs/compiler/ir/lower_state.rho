@@ -61,6 +61,11 @@ pub struct LoopCtx {
   // the loop encloses — their joins are inside the loop, skipped
   // by the jump — and keep the rest, whose joins still run)
   stack_idx: i32,
+  // B3 (W.R19): the value-loop's exit param — the break values
+  // park here and the loop expression reads it after the loop
+  // (Ty.Err = a unit loop: no param, the carried rows only)
+  res_reg: u32,
+  res_ty: Ty,
 }
 // one live weak.get() peek keep (W.weak's third find): the retain
 // call's dst reg plus the loop-stack depth at the match seat.

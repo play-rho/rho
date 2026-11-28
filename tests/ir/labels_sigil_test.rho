@@ -1,0 +1,59 @@
+// labels_sigil_test.rho — the B3 (W.R19) floor rows: the label sigil
+// ('outer:), the value-carrying break, and loop as an expression —
+// behavior-identical through boot and self (the sigil twin of
+// labels.rho; the unsigiled interim form keeps its own row there
+// until the migration).
+// out: 10 5
+// out: 7
+// out: 18 2
+// out: done 3
+// out: 42
+fn main() -> i32 {
+  // the loop's value is its break's: an i64 round trip
+  let mut i: i32 = 0;
+  let total: i64 = 'outer: loop {
+    i += 1;
+    if i == 5 {
+      break 'outer i as i64 * 2;
+    }
+  };
+  printf("{} {}\n", total, i);
+  // labeled continue + break on a sigil'd while... on a loop
+  let mut j: i32 = 0;
+  'count: loop {
+    j += 1;
+    if j < 3 {
+      continue 'count;
+    }
+    if j == 7 {
+      break 'count;
+    }
+  }
+  printf("{}\n", j);
+  // the plain while keeps its bare break; unit target
+  let mut s: i32 = 0;
+  while j > 0 {
+    j -= 1;
+    if j == 2 {
+      break;
+    }
+    s += j;
+  }
+  printf("{} {}\n", s, j);
+  // a pair-lane loop value (string = ptr+len): the break parks
+  // both lanes and the let owns the pair
+  let mut n: i32 = 0;
+  let word = 'pick: loop {
+    n += 1;
+    if n > 2 {
+      break 'pick "done";
+    }
+  };
+  printf("{} {}\n", word, n);
+  // a loop expression as the fn's return tail (i64 lane)
+  let forty_two: i64 = 'r: loop {
+    break 'r 42 as i64;
+  };
+  printf("{}\n", forty_two);
+  return 0;
+}

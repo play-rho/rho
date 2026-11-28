@@ -6,6 +6,7 @@
 use walk.WalkExpr;
 use walk.WalkStmt;
 use syms;
+use syms.loop_ck;
 use syms.ty_expand_aliases;
 use syms.unify_assign;
 use syms.declare;
@@ -876,23 +877,15 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
       },
       Option.None => {},
     }
-    if s.label != "" {
-      ck.labels.push(s.label);
-    }
+    ck.loops.push(loop_ck(s.label, false));
     stmt_check(mut ck, mut s.body.get(), wlk);
-    if s.label != "" {
-      ck.labels.set(ck.labels.len() - 1, "");
-    }
+    ck.loops.pop();
     return;
   }
   if k == NodeKind.Loop {
-    if s.label != "" {
-      ck.labels.push(s.label);
-    }
+    ck.loops.push(loop_ck(s.label, true));
     stmt_check(mut ck, mut s.body.get(), wlk);
-    if s.label != "" {
-      ck.labels.set(ck.labels.len() - 1, "");
-    }
+    ck.loops.pop();
     return;
   }
   if k == NodeKind.Match {
@@ -900,15 +893,66 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
     return;
   }
   if k == NodeKind.BreakK || k == NodeKind.ContinueK {
-    if s.label != "" {
-      let mut i: usize = 0;
-      while i < ck.labels.len() {
-        if ck.labels.get(i).get() == s.label {
-          return;
-        }
-        i = i + 1;
+    let is_brk = k == NodeKind.BreakK;
+    // B3 (W.R19): the target resolves on the loop stack — the
+    // innermost entry, or the labeled one. Sibling labels and
+    // enclosing-fn labels (through a closure body, whose stack
+    // starts empty) refuse here; the old flat label vec passed
+    // both, and the lower's missing target made them fall through.
+    let mut idx: usize = 0;
+    let mut found = false;
+    let mut i: usize = ck.loops.len();
+    while i > 0 {
+      let le = ck.loops.get(i - 1).get();
+      if s.label == "" || le.label == s.label {
+        idx = i - 1;
+        found = true;
+        i = 0;
+      } else {
+        i = i - 1;
       }
-      bail(mut ck, "unknown label '" + s.label + "'");
+    }
+    if !found {
+      if s.label != "" {
+        bail(mut ck, "unknown label '" + s.label + "'");
+      } else if is_brk {
+        bail(mut ck, "'break' outside a loop");
+      } else {
+        bail(mut ck, "'continue' outside a loop");
+      }
+      return;
+    }
+    let target = ck.loops.get(idx).get();
+    if is_brk {
+      match s.expr1 {
+        Option.Some(v) => {
+          let vt = wlk.expr_ty_w(mut ck, v, Option.None);
+          if !target.is_loop {
+            bail(mut ck, "a break targeting 'while'/'for' carries no value (they are unit)");
+          } else if target.ty_set && !same(target.ty, vt) && !same(target.ty, Ty.Err) && !same(vt, Ty.Err) {
+            bail(mut ck, "the loop's break values disagree ('" + render(target.ty) + "' vs '" + render(vt) + "')");
+          } else if !target.ty_set {
+            if target.has_unit {
+              bail(mut ck, "the loop's break values disagree (unit vs '" + render(vt) + "')");
+            } else {
+              let mut upd = target;
+              upd.ty = vt;
+              upd.ty_set = true;
+              upd.has_val = true;
+              ck.loops.set(idx, upd);
+            }
+          }
+        },
+        Option.None => {
+          if target.has_val {
+            bail(mut ck, "a break targeting this loop must carry a value");
+          } else {
+            let mut upd = target;
+            upd.has_unit = true;
+            ck.loops.set(idx, upd);
+          }
+        },
+      }
     }
     return;
   }

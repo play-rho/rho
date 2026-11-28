@@ -4,6 +4,8 @@
 // carry params/args wiring, the loop stack (push/pop/loop_
 // target), rebind_after_loop, now_args. Bodies VERBATIM; every
 // seat pub at the cut (low_while/low_loop call them).
+use ty.Ty;
+use ty.same;
 use model.Val;
 use model.Term;
 use parse.Node;
@@ -109,7 +111,7 @@ pub fn carried_names(lw: Lower, body: Node) -> Vec[string] {
 // an exit fed by the cond-false edge and every break. After this,
 // env entries for carried names point at the header params (the
 // body's view); rebind_after_loop moves them to the exit params.
-pub fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
+pub fn loop_skeleton(mut lw: Lower, body: Node, label: string, res_ty: Ty) -> LoopCtx {
   let carried = carried_names(lw, body);
   let header = new_block(mut lw);
   let exit = new_block(mut lw);
@@ -139,7 +141,7 @@ pub fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
           Result.Ok(o) => o,
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
-            return LoopCtx { header, exit, carried: Vec.default(), exit_regs: Vec.default(), label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops };
+            return LoopCtx { header, exit, carried: Vec.default(), exit_regs: Vec.default(), label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops, res_reg: 0, res_ty };
           },
         };
         match ce {
@@ -160,7 +162,27 @@ pub fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
       Option.None => {},
     }
   }
-  return LoopCtx { header, exit, carried, exit_regs, label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops };
+  // B3: the value-loop's exit param — the carried enum/buffer row
+  // law one kind wider (a string pair rides the row param form)
+  let mut res_reg: u32 = 0;
+  if !same(res_ty, Ty.Err) {
+    let ce = match row_lanes_of(lw.ck, lw.ls, mut lw.es, res_ty) {
+      Result.Ok(o) => o,
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return LoopCtx { header, exit, carried, exit_regs, label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops, res_reg: 0, res_ty };
+      },
+    };
+    match ce {
+      Option.Some(el) => {
+        res_reg = lw.f.block_param_row(exit, row_ir_ty_of(res_ty, el), el);
+      },
+      Option.None => {
+        res_reg = lw.f.block_param(exit, ir_ty(res_ty));
+      },
+    }
+  }
+  return LoopCtx { header, exit, carried, exit_regs, label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops, res_reg, res_ty };
 }
 // after the loop: the carried names become the exit's params
 pub fn rebind_after_loop(mut lw: Lower, lc: LoopCtx) {

@@ -724,9 +724,18 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.BreakK {
     if n.label != "" {
-      return out + "break " + n.label + "\n";
+      out = out + "break " + n.label + "\n";
+    } else {
+      out = out + "break _\n";
     }
-    return out + "break _\n";
+    // B3 (W.R19): the carried value dumps as a child row
+    match n.expr1 {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
   }
   if k == NodeKind.ContinueK {
     if n.label != "" {

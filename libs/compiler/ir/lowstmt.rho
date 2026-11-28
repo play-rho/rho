@@ -472,7 +472,7 @@ pub fn low_stmt[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
     return;
   }
   if k == NodeKind.Loop {
-    low_loop(mut lw, s, wc);
+    let _ = low_loop(mut lw, s, wc);
     return;
   }
   if k == NodeKind.BreakK || k == NodeKind.ContinueK {
@@ -480,6 +480,24 @@ pub fn low_stmt[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
     let target = loop_target(lw, s.label);
     match target {
       Option.Some(lc) => {
+        // B3: the carried value lowers FIRST (the return law — the
+        // value's reads happen before the unwind's releases; a
+        // register survives the unwind by construction)
+        let mut res_v: Val = Val.I64(0);
+        if !to_header && !same(lc.res_ty, Ty.Err) {
+          match s.expr1 {
+            Option.Some(v) => {
+              res_v = wc.low_expr_w(mut lw, v, Option.Some(lc.res_ty));
+              if lw.err != "" {
+                return;
+              }
+            },
+            Option.None => {
+              lw.err = "lowering: a value break without a value";
+              return;
+            },
+          }
+        }
         // the scopes between here and the loop body (its own
         // included) unwind with their effects; the carried names
         // bind outside them, so their registers survive. The peek
@@ -507,6 +525,9 @@ pub fn low_stmt[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
         if to_header {
           lw.f.set_term(lw.cur, Term.Br(lc.header, args));
         } else {
+          if !same(lc.res_ty, Ty.Err) {
+            args.push(res_v);
+          }
           lw.f.set_term(lw.cur, Term.Br(lc.exit, args));
           // the shared-ref increment lands on the loop's own ctx
           let mut lcx = lc;
@@ -1176,7 +1197,7 @@ pub fn low_arm[WC: LowExprCore](mut lw: Lower, st: LowArmState, wc: WC) -> bool 
   return ended;
 }
 pub fn low_while[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
-  let mut lc = loop_skeleton(mut lw, s.body.get(), s.label);
+  let mut lc = loop_skeleton(mut lw, s.body.get(), s.label, Ty.Err);
   lw.cur = lc.header;
   lw.dead = false;
   // the cond evaluates in the header, over the params
@@ -1213,8 +1234,15 @@ pub fn low_while[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
   lw.dead = false;
   rebind_after_loop(mut lw, lc);
 }
-pub fn low_loop[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
-  let mut lc = loop_skeleton(mut lw, s.body.get(), s.label);
+pub fn low_loop[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) -> Val {
+  // B3: a value-loop's type is its break values' (the checker's
+  // law) — the exit gains the value param, the expression reads it
+  let lt = expr_ty(mut lw.ck, s, Option.None);
+  let res: Ty = if lw.ck.err != "" || same(lt, Ty.Unit) || same(lt, Ty.Err) { Ty.Err } else { lt };
+  if lw.ck.err != "" {
+    lw.ck.err = "";
+  }
+  let mut lc = loop_skeleton(mut lw, s.body.get(), s.label, res);
   let body_b = new_block(mut lw);
   // an unconditional header: straight into the body (the body
   // block has no params — the env rebinding carries the values)
@@ -1226,7 +1254,7 @@ pub fn low_loop[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
   low_block_stmt(mut lw, s.body.get(), wc);
   pop_loop(mut lw);
   if lw.err != "" {
-    return;
+    return Val.I64(0);
   }
   if !lw.dead {
     lw.f.set_term(lw.cur, Term.Br(lc.header, now_args(lw, lc)));
@@ -1241,6 +1269,10 @@ pub fn low_loop[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
   // parse_params/parse_postfix shape)
   lw.dead = lc.nbreaks == 0;
   rebind_after_loop(mut lw, lc);
+  if !lw.dead && lc.res_reg != 0 {
+    return Val.Reg(lc.res_reg);
+  }
+  return Val.I64(0);
 }
 // the amortized append: k.append(s_ptr, s_len, t_ptr, t_len) ->
 // new_ptr; retire the replaced block when the pointer differs;

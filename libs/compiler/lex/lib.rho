@@ -113,6 +113,9 @@ pub enum TokKind {
   // W.0.4.0 §31: the attribute opener '#[' — the one attribute
   // seat repr(C) rides; '#' alone keeps the stray refusal
   Attr,
+  // B3 (W.R19): the label sigil — 'outer: (syntax §6.2; rho has
+  // no char literal, so the apostrophe owns the label namespace)
+  Label,
 }
 // a byte span into the normalized source text
 pub struct Span {
@@ -456,6 +459,9 @@ pub fn tok_name(k: TokKind) -> string {
     },
     TokKind.Attr => {
       return "#[";
+    },
+    TokKind.Label => {
+      return "label";
     },
   }
 }
@@ -1588,6 +1594,23 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
         }
       }
       cms.push(Comment { line: cline, off: coff as u32, len: (at - coff) as u32 });
+      continue;
+    }
+    // B3 (W.R19): the label sigil — an apostrophe followed by an
+    // identifier is a loop label ('outer:); anything else after it
+    // is the stray refusal (rho has no character literal)
+    if ch == 39 {
+      let lstart = at + 1;
+      at = at + 1;
+      if at >= n || !is_ident_start(src[at as usize]) {
+        return Result.Err("an apostrophe begins a loop label ('outer:)");
+      }
+      while at < n && is_ident_cont(src[at as usize]) {
+        at = at + 1;
+      }
+      let mut t = token(TokKind.Label, span((lstart - 1) as u32, (at - lstart + 1) as u32));
+      t.text = src[lstart as usize..at as usize];
+      out.push(t);
       continue;
     }
     if is_ident_start(ch) {

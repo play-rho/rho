@@ -9,6 +9,7 @@ use callty.call_ty;
 use varty.variant_ctor_ty;
 use callty.method_ty;
 use syms;
+use syms.loop_ck;
 use syms.static_in_module;
 use syms.call_candidates;
 use syms.unify_into;
@@ -1443,8 +1444,14 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     return Ty.Unit;
   }
   if k == NodeKind.Loop {
+    // B3 (W.R19): loop is an expression — its type is its break
+    // values' type (the stack entry fills during the body check)
+    ck.loops.push(loop_ck(e.label, true));
     wlk.stmt_check_w(mut ck, mut e.body.get());
-    return Ty.Unit;
+    let top = ck.loops.get(ck.loops.len() - 1).get();
+    let lt: Ty = if top.ty_set { top.ty } else { Ty.Unit };
+    ck.loops.pop();
+    return lt;
   }
   if k == NodeKind.Closure {
     // closures capture any binding EXCEPT mut value locals (value

@@ -41,6 +41,7 @@ pub fn clone_mono_node(mut ck: Ck, n: Node, names: Vec[string], tys: []Ty, gps: 
   m.plain = n.plain;
   m.assign_op = n.assign_op;
   m.label = n.label;
+  m.sigil = n.sigil;   // B3: the authored label form rides the clone
   m.test_name = n.test_name;
   m.ival = n.ival;
   m.fval = n.fval;

@@ -794,6 +794,13 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     f_stmt(mut f, n, f.sdepth);
     return;
   }
+    if k == NodeKind.Loop as i32 {
+    // B3 (W.R19): a loop EXPRESSION — the statement shape carries
+    // it (braces own their lines), and the shape re-parses in
+    // expression position
+    f_stmt(mut f, n, f.sdepth);
+    return;
+  }
   put(mut f, "<expr>");
 }
 // ---- patterns --------------------------------------------------------------------------
@@ -982,7 +989,18 @@ fn f_stmt_inline(mut f: F, n: Node) {
     put(mut f, "break");
     if len(n.label) > 0 {
       put(mut f, " ");
+      if n.sigil {
+        put(mut f, "'");
+      }
       put(mut f, n.label);
+    }
+    // B3 (W.R19): the carried value rides beside the label
+    match n.expr1 {
+      Option.Some(v) => {
+        put(mut f, " ");
+        f_expr(mut f, v, 0);
+      },
+      Option.None => {},
     }
     put(mut f, ";");
     return;
@@ -991,6 +1009,9 @@ fn f_stmt_inline(mut f: F, n: Node) {
     put(mut f, "continue");
     if len(n.label) > 0 {
       put(mut f, " ");
+      if n.sigil {
+        put(mut f, "'");
+      }
       put(mut f, n.label);
     }
     put(mut f, ";");
@@ -1168,6 +1189,9 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
   }
   if k == NodeKind.While as i32 || k == NodeKind.Loop as i32 {
     if len(n.label) > 0 {
+      if n.sigil {
+        put(mut f, "'");
+      }
       put(mut f, n.label);
       put(mut f, ": ");
     }
@@ -1231,6 +1255,9 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
     // W.R6: the surface keeps `for`; emission only ever sees the
     // checker's desugared while. W.R14: braces always break.
     if len(n.label) > 0 {
+      if n.sigil {
+        put(mut f, "'");
+      }
       put(mut f, n.label);
       put(mut f, ": ");
     }
@@ -1382,7 +1409,19 @@ fn f_arm_stmt(mut f: F, n: Node) {
     }
     if len(n.label) > 0 {
       put(mut f, " ");
+      if n.sigil {
+        put(mut f, "'");
+      }
       put(mut f, n.label);
+    }
+    if k == NodeKind.BreakK as i32 {
+      match n.expr1 {
+        Option.Some(v) => {
+          put(mut f, " ");
+          f_expr(mut f, v, 0);
+        },
+        Option.None => {},
+      }
     }
     return;
   }
