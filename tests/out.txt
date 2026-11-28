@@ -517,6 +517,7 @@ ok   file:tests/lang/nested_tpl_law_test.rho
 ok   file:tests/lang/ok_or_test.rho
 ok   file:tests/lang/option_test.rho
 ok   file:tests/lang/overload_test.rho
+ok   file:tests/lang/p3_borrow_handle_test.rho
 ok   file:tests/lang/panic_test.rho
 ok   file:tests/lang/pat_row_lit_test.rho
 ok   file:tests/lang/pat_string_test.rho
@@ -723,4 +724,4 @@ ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-725/725 passed
+726/726 passed

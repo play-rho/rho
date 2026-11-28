@@ -13,6 +13,8 @@
 // out: set-then-get 42
 // out: walked 15
 // out: shadow 9
+// out: nested 50 0
+// out: lenwalk 20
 struct Table {
   keys: []i64,
   vals: []i64,
@@ -38,6 +40,34 @@ fn walked_sum(t: Table) -> i64 {
   }
   return sum;
 }
+// the elision inside nesting: the handle hoisted in an if's then
+// branch, used across an inner loop and an else branch's own read
+// — the mark's walk descends all three shapes
+fn nested(t: Table, take: bool) -> i64 {
+  if take {
+    let vals = t.vals;
+    let mut sum: i64 = 0;
+    let mut i: usize = 0;
+    while i < 3 {
+      sum = sum + vals[i];
+      i = i + 1;
+    }
+    return sum;
+  }
+  let keys = t.keys;
+  return keys[3];
+}
+// the handle feeds len() inside a loop (the I4 seat's own borrow)
+fn len_walk(t: Table) -> usize {
+  let keys = t.keys;
+  let mut i: usize = 0;
+  let mut n: usize = 0;
+  while i < len(keys) {
+    n = n + keys[i] as usize;
+    i = i + 1;
+  }
+  return n;
+}
 fn shadowed(t: Table) -> i64 {
   let vals = t.vals;
   let first = vals[0];
@@ -62,5 +92,7 @@ fn main() -> i32 {
   t.set(0, 8);
   t.keys[0] = 8;
   printf("shadow {}\n", shadowed(t));
+  printf("nested {} {}\n", nested(t, true), nested(t, false));
+  printf("lenwalk {}\n", len_walk(t));
   return 0;
 }

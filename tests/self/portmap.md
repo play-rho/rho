@@ -218,3 +218,4 @@ carry the reason (boot-internal assertion, corpus-covered).
 | sym | defer_call_and_assign |  |  |
 | sym | make_fill_managed_elements |  |  |
 | sym | run_tolerates_name_section |  |  |
+| sym | p3_borrow_elision |  |  |
