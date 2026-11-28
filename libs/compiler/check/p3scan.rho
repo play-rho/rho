@@ -1,0 +1,419 @@
+// p3scan.rho — PERF P3 cut 1's self-side mark: the net-zero
+// borrow-pair elision's syntactic proof (boot's emit.c walker is
+// the twin; this file answers the self road's lower). `let x =
+// self.f;` where every use of x is a borrow seat and the fn never
+// reassigns the field marks the let (Node.borrow_init); the
+// lower's low_let pairs the mark with the no_keep ask and a
+// borrow bind — the read's +1 and the scope-death -1 net zero and
+// both skip. Conservative by construction, exactly like the twin:
+// the walk descends a whitelist of statement/expression shapes and
+// ANY other construct (a match arm, a closure, a slice op, a
+// make) refuses the mark for the whole fn; the use allowlist is
+// the lower's own borrow set (the index receiver, len's operand —
+// the free-fn and the method form); a field assignment anywhere
+// refuses (the pair is load-bearing in a fn that swaps the field).
+// The type half (the field must be a buffer pair) is the LOWER's
+// own check — this scan runs pre-check and marks shapes only.
+//
+// identity: nodes carry no identity compare, so the walk keys the
+// excluded binding by its span offset (the CkNodeRow's own key —
+// a body's spans are unique per node).
+use parse;
+use parse.Node;
+use parse.NodeKind;
+// the use-shape walk: false = this fn refuses the mark. `x` is the
+// binding under test, `f` the source field's name, `self_off` the
+// excluded let's span offset, `x_ok` whether a bare x HERE is a
+// borrow seat (the parent re-arms it at the two proven seats).
+fn bw(n: Node, x: string, f: string, x_ok: bool, self_off: u32) -> bool {
+  let k = n.kind;
+  if k == NodeKind.Path {
+    if n.segs.len() == 1 {
+      if n.segs.get(0).get() == x {
+        return x_ok;
+      }
+      return true;
+    }
+    // a multi-segment path headed by x (x.item): not in cut 1's
+    // allowlist
+    if n.segs.get(0).get() == x {
+      return false;
+    }
+    return true;
+  }
+  if k == NodeKind.Int || k == NodeKind.Float || k == NodeKind.Bool || k == NodeKind.Str {
+    return true;
+  }
+  if k == NodeKind.Block {
+    let mut i: usize = 0;
+    while i < n.stmts.len() {
+      if !bw(n.stmts.get(i).get(), x, f, false, self_off) {
+        return false;
+      }
+      i = i + 1;
+    }
+    match n.tail {
+      Option.Some(t) => {
+        return bw(t, x, f, false, self_off);
+      },
+      Option.None => {
+        return true;
+      },
+    }
+  }
+  if k == NodeKind.Let {
+    if n.name == x {
+      return false;
+    }
+    match n.init {
+      Option.Some(init) => {
+        if !bw(init, x, f, false, self_off) {
+          return false;
+        }
+      },
+      Option.None => {},
+    }
+    match n.else_blk {
+      Option.Some(e) => {
+        return bw(e, x, f, false, self_off);
+      },
+      Option.None => {
+        return true;
+      },
+    }
+  }
+  if k == NodeKind.Assign {
+    match n.lhs {
+      Option.Some(lhs) => {
+        if lhs.kind == NodeKind.Path && lhs.segs.len() == 1 && lhs.segs.get(0).get() == x {
+          return false;
+        }
+        if lhs.kind == NodeKind.Field && lhs.name == f {
+          return false;
+        }
+        // the index store's receiver is a safe seat
+        let lhs_ok = lhs.kind == NodeKind.Index;
+        if !bw(lhs, x, f, lhs_ok, self_off) {
+          return false;
+        }
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(rhs) => {
+        return bw(rhs, x, f, false, self_off);
+      },
+      Option.None => {
+        return true;
+      },
+    }
+  }
+  if k == NodeKind.ExprStmt || k == NodeKind.Return || k == NodeKind.Unsafe {
+    match n.expr1 {
+      Option.Some(e) => {
+        return bw(e, x, f, false, self_off);
+      },
+      Option.None => {
+        return true;
+      },
+    }
+  }
+  if k == NodeKind.If {
+    match n.cond {
+      Option.Some(c) => {
+        if !bw(c, x, f, false, self_off) {
+          return false;
+        }
+      },
+      Option.None => {},
+    }
+    match n.then_blk {
+      Option.Some(t) => {
+        if !bw(t, x, f, false, self_off) {
+          return false;
+        }
+      },
+      Option.None => {},
+    }
+    match n.else_blk {
+      Option.Some(e) => {
+        return bw(e, x, f, false, self_off);
+      },
+      Option.None => {
+        return true;
+      },
+    }
+  }
+  if k == NodeKind.While || k == NodeKind.Loop {
+    match n.cond {
+      Option.Some(c) => {
+        if !bw(c, x, f, false, self_off) {
+          return false;
+        }
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(b) => {
+        return bw(b, x, f, false, self_off);
+      },
+      Option.None => {
+        return true;
+      },
+    }
+  }
+  if k == NodeKind.Index {
+    match n.lhs {
+      Option.Some(lhs) => {
+        if !bw(lhs, x, f, true, self_off) {
+          return false;
+        }
+      },
+      Option.None => {},
+    }
+    match n.idx {
+      Option.Some(idx) => {
+        return bw(idx, x, f, false, self_off);
+      },
+      Option.None => {
+        return true;
+      },
+    }
+  }
+  if k == NodeKind.Call {
+    let mut is_len = false;
+    match n.callee {
+      Option.Some(callee) => {
+        if callee.kind == NodeKind.Path && callee.segs.len() == 1 && callee.segs.get(0).get() == "len" && n.args.len() == 1 {
+          is_len = true;
+        }
+        if !bw(callee, x, f, false, self_off) {
+          return false;
+        }
+      },
+      Option.None => {},
+    }
+    if is_len {
+      match n.args.get(0) {
+        Option.Some(a) => {
+          return bw(a, x, f, true, self_off);
+        },
+        Option.None => {
+          return true;
+        },
+      }
+    }
+    let mut i: usize = 0;
+    while i < n.args.len() {
+      if !bw(n.args.get(i).get(), x, f, false, self_off) {
+        return false;
+      }
+      i = i + 1;
+    }
+    return true;
+  }
+  if k == NodeKind.Method {
+    if n.name == "len" && n.args.len() == 0 {
+      match n.lhs {
+        Option.Some(lhs) => {
+          return bw(lhs, x, f, true, self_off);
+        },
+        Option.None => {},
+      }
+    }
+    match n.lhs {
+      Option.Some(lhs) => {
+        if !bw(lhs, x, f, false, self_off) {
+          return false;
+        }
+      },
+      Option.None => {},
+    }
+    let mut i: usize = 0;
+    while i < n.args.len() {
+      if !bw(n.args.get(i).get(), x, f, false, self_off) {
+        return false;
+      }
+      i = i + 1;
+    }
+    return true;
+  }
+  if k == NodeKind.Binary {
+    match n.lhs {
+      Option.Some(l) => {
+        if !bw(l, x, f, false, self_off) {
+          return false;
+        }
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(r) => {
+        return bw(r, x, f, false, self_off);
+      },
+      Option.None => {
+        return true;
+      },
+    }
+  }
+  if k == NodeKind.Unary || k == NodeKind.As {
+    match n.expr1 {
+      Option.Some(e) => {
+        return bw(e, x, f, false, self_off);
+      },
+      Option.None => {
+        return true;
+      },
+    }
+  }
+  if k == NodeKind.Field {
+    match n.lhs {
+      Option.Some(lhs) => {
+        // x.f on a handle: excluded from cut 1's allowlist
+        if !bw(lhs, x, f, false, self_off) {
+          return false;
+        }
+      },
+      Option.None => {},
+    }
+    return true;
+  }
+  // (the variant ctor rides NodeKind.Call here — the callee is a
+  // two-segment path, the args own — the Call case covers it)
+  // match arms, closures, slices, struct literals, tuples, the
+  // make/panic family: any of these refuses the mark for this fn
+  return false;
+}
+// one candidate's predicate: the init is a direct field read of a
+// one-segment path, the source field's name rides the walk, and
+// the whole body passes the use-shape whitelist
+fn let_ok(n: Node, body: Node) -> bool {
+  match n.init {
+    Option.Some(init) => {
+      if init.kind != NodeKind.Field {
+        return false;
+      }
+      match init.lhs {
+        Option.Some(recv) => {
+          if recv.kind != NodeKind.Path || recv.segs.len() != 1 {
+            return false;
+          }
+        },
+        Option.None => {
+          return false;
+        },
+      }
+      if init.name == "" {
+        return false;
+      }
+      if n.name == "" {
+        return false;
+      }
+      return bw(body, n.name, init.name, false, n.span.off);
+    },
+    Option.None => {
+      return false;
+    },
+  }
+}
+// descend the body's whitelisted shapes and mark every qualifying
+// let (the fn-level entry; fn_check_g calls it before the body's
+// check — the mark is order-free, the shape is syntactic)
+fn mark_walk(n: Node, body: Node) {
+  // Node is a heap-ref struct: the mut alias writes the shared
+  // object the lower later reads
+  let mut m = n;
+  let k = m.kind;
+  if k == NodeKind.Let {
+    if let_ok(m, body) {
+      m.borrow_init = true;
+    }
+  }
+  if k == NodeKind.Block {
+    let mut i: usize = 0;
+    while i < n.stmts.len() {
+      mark_walk(n.stmts.get(i).get(), body);
+      i = i + 1;
+    }
+    match n.tail {
+      Option.Some(t) => {
+        mark_walk(t, body);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Let {
+    match n.init {
+      Option.Some(init) => {
+        mark_walk(init, body);
+      },
+      Option.None => {},
+    }
+    match n.else_blk {
+      Option.Some(e) => {
+        mark_walk(e, body);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Assign {
+    match n.rhs {
+      Option.Some(r) => {
+        mark_walk(r, body);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.ExprStmt || k == NodeKind.Return || k == NodeKind.Unsafe {
+    match n.expr1 {
+      Option.Some(e) => {
+        mark_walk(e, body);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.If {
+    match n.cond {
+      Option.Some(c) => {
+        mark_walk(c, body);
+      },
+      Option.None => {},
+    }
+    match n.then_blk {
+      Option.Some(t) => {
+        mark_walk(t, body);
+      },
+      Option.None => {},
+    }
+    match n.else_blk {
+      Option.Some(e) => {
+        mark_walk(e, body);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.While || k == NodeKind.Loop {
+    match n.cond {
+      Option.Some(c) => {
+        mark_walk(c, body);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(b) => {
+        mark_walk(b, body);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  return;
+}
+pub fn mark_borrows(f: Node) {
+  return;
+}

@@ -11,6 +11,8 @@ use syms.prelude_variant_owner;
 use impls.ty_printable;
 use impls.fmt_dir_type_ok;
 pub use impls.default_debug_ok;
+pub use p3scan.mark_borrows;
+pub use zzprobe.zzprobe_fn;
 // W.0.4.0h row 4: the scalar class test rides out to the lower
 // (the builtin clone consult's receiver test — §26-6)
 pub use tyutil.ty_is_scalar;

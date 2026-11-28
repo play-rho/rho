@@ -148,6 +148,12 @@ pub struct Node {
   // snapshot + fixed-length slices prove it; type-system law:
   // unproven accesses always keep the check)
   pub no_bcheck: bool,
+  // PERF P3 cut 1: the net-zero borrow-pair elision's mark — a let
+  // whose init is a field read of a local, whose uses are all in
+  // the borrow set, and whose field the fn never reassigns (the
+  // checker's own syntactic proof; the lower pairs it with the
+  // no_keep ask and a borrow bind)
+  pub borrow_init: bool,
   // names — decl names, the method name, the binder
   pub name: string,
   // `fn Owner.name` — "" when the fn is free
@@ -253,7 +259,7 @@ pub struct Node {
   pub is_become: bool,
 }
 pub fn node(kind: NodeKind, sp: Span) -> Node {
-  return Node { kind, span: sp, end_line: 0, is_pub: false, repr_c: false, intr: 0, no_bcheck: false, name: "", owner: "", gparams: Vec.default(), wheres: Vec.default(), supers: Vec.default(), let_else: false, if_let: false, while_let: false, rng_lo: Option.None, rng_hi: Option.None, rng_pure: false, fpat: Option.None, closed: false, short_closure: false, params: Vec.default(), ret: Option.None, body: Option.None, fields: Vec.default(), variants: Vec.default(), members: Vec.default(), trait_segs: Vec.default(), target: "", targs: Vec.default(), methods: Vec.default(), derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec.default(), use_as: "", use_star: false, test_name: "", stmts: Vec.default(), tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec.default(), guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec.default(), texprs: Vec.default(), fnames: Vec.default(), fvals: Vec.default(), callee: Option.None, args: Vec.default(), arg_mut: Vec.default(), arg_names: Vec.default(), idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec.default(), fpats: Vec.default(), is_become: false };
+  return Node { kind, span: sp, end_line: 0, is_pub: false, repr_c: false, intr: 0, no_bcheck: false, borrow_init: false, name: "", owner: "", gparams: Vec.default(), wheres: Vec.default(), supers: Vec.default(), let_else: false, if_let: false, while_let: false, rng_lo: Option.None, rng_hi: Option.None, rng_pure: false, fpat: Option.None, closed: false, short_closure: false, params: Vec.default(), ret: Option.None, body: Option.None, fields: Vec.default(), variants: Vec.default(), members: Vec.default(), trait_segs: Vec.default(), target: "", targs: Vec.default(), methods: Vec.default(), derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec.default(), use_as: "", use_star: false, test_name: "", stmts: Vec.default(), tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec.default(), guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec.default(), texprs: Vec.default(), fnames: Vec.default(), fvals: Vec.default(), callee: Option.None, args: Vec.default(), arg_mut: Vec.default(), arg_names: Vec.default(), idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec.default(), fpats: Vec.default(), is_become: false };
 }
 pub struct ParsedFile {
   pub decls: Vec[Node],

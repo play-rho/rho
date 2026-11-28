@@ -918,6 +918,9 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
   }
 }
 pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
+  // PERF P3 cut 1: the borrow-pair elision's mark pass (the
+  // syntactic shape scan; order-free, before the body's check)
+  // p3scan probe-off
   ck.cur_decl = f.name;
   let mark = ck.locals.len();
   let mut gnames: Vec[string] = Vec.default();

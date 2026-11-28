@@ -702,6 +702,27 @@ pub fn low_let[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
         // the check-side named refusal
         Option.None => {},
       }
+      // PERF P3 cut 1: the net-zero borrow-pair elision's self
+      // twin — a marked let whose init is a direct field read of
+      // a buffer-pair field lowers with the no_keep ask (the I4
+      // seat consumes it at entry) and binds BORROW: the read's
+      // +1 and the scope-death -1 net zero and both skip. The
+      // mark's shape proof lives in check/p3scan.rho; the type
+      // half is here (the field must be a buffer pair).
+      if s.borrow_init && init.kind == NodeKind.Field && is_buf_ty(t) {
+        lw.no_keep_ask = true;
+        lw.no_keep_done = false;
+        let bv = low_field(mut lw, init, Option.Some(t), wc);
+        let done = lw.no_keep_done;
+        lw.no_keep_ask = false;
+        lw.no_keep_done = false;
+        if lw.err == "" && !lw.dead && done {
+          let br = materialize(mut lw, bv, ir_ty(t));
+          lw.binds.push(Bind { name: s.name, reg: br, ty: t, borrow: true });
+          lw.ck.locals.push(Local { name: s.name, ty: t, is_mut: s.is_mut, consumed: false });
+          return;
+        }
+      }
       let v = wc.low_expr_w(mut lw, init, Option.Some(t));
       if lw.err != "" || lw.dead {
         return;
