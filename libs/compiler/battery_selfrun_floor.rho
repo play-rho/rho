@@ -22,28 +22,11 @@ use runner;
 use check.CVal;
 use std.collections.Vec;
 use battery_stmt.str_contains;
+// the shared harness (battery_selfrun.self_run — the byte-identical
+// local copy came out when the A8 binder's import-vs-own-declaration
+// collision law landed and the gate's owed re-flight caught this
+// file; the family keeps one helper)
 use battery_selfrun.self_run;
-// ---- H1.15: the pipeline closes — self builds and runs real programs -----------------------
-// build a fixture through the whole self pipeline and run it on
-// the in-process interpreter (the floor's harness)
-pub fn self_run(path: string) -> WRun {
-  match driver.build_wasm(path) {
-    Result.Err(e) => {
-      panic("build " + path + ": " + e);
-    },
-    Result.Ok(bytes) => {
-      match load(bytes) {
-        Result.Err(e2) => {
-          panic("load " + path + ": " + e2);
-        },
-        Result.Ok(ld) => {
-          let mut args: Vec[u64] = Vec.default();
-          return wasm_run(ld, "main", args, 1 << 23);
-        },
-      }
-    },
-  }
-}
 test "the floor's struct rows: literals, fields, methods, rc, defer" {
   let r = self_run("tests/ir/structs.rho");
   if !r.ok {
