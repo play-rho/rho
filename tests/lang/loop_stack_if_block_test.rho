@@ -1,0 +1,65 @@
+// spec: type-system §24 (the B3 loop-stack law) — a while nested in
+// an if arm's block seats its own loop-stack entry on both
+// compilers: the breaks inside it resolve, the loop runs its guard,
+// and the arm's own code keeps its value (the self road's
+// expression-walker dispatch refused the shape — the parity heal's
+// differential pin, session 204)
+// exit: 0
+// out: t=1 e=2 n=8
+fn then_break() -> i32 {
+  let mut at = 0;
+  let live = true;
+  if live {
+    while at < 3 {
+      at += 1;
+      break;
+    }
+  } else {
+    at = 9;
+  }
+  return at;
+}
+fn else_break() -> i32 {
+  let mut at = 0;
+  let live = false;
+  if live {
+    at = 9;
+  } else {
+    while at < 3 {
+      at += 1;
+      if at == 2 {
+        break;
+      }
+    }
+  }
+  return at;
+}
+fn nested_break() -> i32 {
+  // the walk's own shape: the inner while sits inside an if arm
+  // inside the outer loop's body — both whiles seat entries, each
+  // break resolves to its own innermost loop
+  let mut hits: i32 = 0;
+  let mut outer = 0;
+  while outer < 5 {
+    let s = "12x45";
+    let mut at: usize = 0;
+    let n = len(s);
+    if outer != 3 {
+      while at < n {
+        let c = s[at] as i32;
+        if c >= 48 && c <= 57 {
+          at += 1;
+        } else {
+          break;
+        }
+      }
+    }
+    hits += at as i32;
+    outer += 1;
+  }
+  return hits;
+}
+fn main() -> i32 {
+  printf("t={} e={} n={}\n", then_break(), else_break(), nested_break());
+  return 0;
+}

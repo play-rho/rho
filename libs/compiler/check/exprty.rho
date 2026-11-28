@@ -1441,7 +1441,16 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     if !same(cond, Ty.Bool) && !ty_is_err(cond) {
       bail(mut ck, "the condition must be bool, got '" + render(cond) + "'");
     }
+    // the loop stack rides HERE too (the parity heal, session 204):
+    // this arm is the dispatch lane some walks reach for a while
+    // node nested in an if arm's block, and it pushed nothing — the
+    // body's breaks checked against an empty stack and refused
+    // ('break' outside a loop) where boot's statement walker had
+    // pushed and accepted. The entry pairs with the pop below, the
+    // statement walker's own shape.
+    ck.loops.push(loop_ck(e.label, false));
     wlk.stmt_check_w(mut ck, mut e.body.get());
+    ck.loops.pop();
     return Ty.Unit;
   }
   if k == NodeKind.Loop {

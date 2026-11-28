@@ -162,3 +162,4 @@ tests/diag/dynlaws/namedarg_outside_dyn_test.rho
 # spelling never types the call, on either road's diagnostics)
 tests/lang/dyn_seat_result_test.rho
 tests/diag/dynlaws/seat_call_unpinned_test.rho
+tests/lang/loop_stack_if_block_test.rho
