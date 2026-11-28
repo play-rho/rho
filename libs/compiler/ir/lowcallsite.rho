@@ -222,7 +222,15 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                   // struct-writing syscalls into the same child
                   // memory)
                   if lw.native && (it.name == "clock_time_get" || it.name == "random_get" || it.name == "fd_fdstat_get" || it.name == "fd_filestat_get" || it.name == "path_filestat_get" || it.name == "path_rename" || it.name == "path_unlink_file" || it.name == "path_remove_directory" || it.name == "fd_seek" || it.name == "fd_tell" || it.name == "poll_oneoff" || it.name == "path_open") {
-                    if lw.ck.road == 1 || lw.ck.road == 2 {
+                    // ulc.find-c's heal (session 204): the CLOCK
+                    // class alone leaves the raw-svc wall on the
+                    // mac road — k.clock_get seats through
+                    // libSystem's clock_gettime_nsec_np (the
+                    // pthread stub class, no private svc); the
+                    // os-seed/stat/fs-write anchors keep the
+                    // linux-roads-alone law (their syscalls write
+                    // structs into shared child memory)
+                    if lw.ck.road == 1 || lw.ck.road == 2 || (lw.ck.road == 3 && it.name == "clock_time_get") {
                       let callee2 = if it.name == "clock_time_get" {
                         "k.clock_get"
                       } else if it.name == "random_get" {

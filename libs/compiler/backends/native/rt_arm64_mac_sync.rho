@@ -21,9 +21,12 @@ use mn.mn_str_x_imm;
 use mn.mn_mov_x;
 use mn.mn_movk16;
 use mn.mn_movz;
+use mn.mn_msub;
+use mn.mn_orr_x;
 use mn.mn_ret64;
 use mn.mn_str_x30_pre;
 use mn.mn_svc;
+use mn.mn_udiv;
 // E2 native cut 3 — THE ALLOCATOR LOCK: one word in the WINDOW
 // band at [x27+33464] — the byte ABOVE the class heads
 // ([33184, 33464)) and BELOW the thread table ([33472, 33992),
@@ -60,12 +63,12 @@ pub fn rt_alock_rel(mut a: Asm) {
 }
 // the family's own membership test (the dispatcher's gate)
 pub fn rt_sync_is_mac(name: string) -> i32 {
-  if name == "k.thread_entry" || name == "k.thread_spawn" || name == "k.thread_join" || name == "k.futex_wait" || name == "k.futex_wake" {
+  if name == "k.thread_entry" || name == "k.thread_spawn" || name == "k.thread_join" || name == "k.futex_wait" || name == "k.futex_wake" || name == "k.clock_get" {
     return 1;
   }
   return 0;
 }
-// the family's dispatcher — the five seats' emitters, verbatim
+// the family's dispatcher — the six seats' emitters, verbatim
 // from rt_arm64_mac.rho's own dispatch (the pure-seam law)
 pub fn rt_sync_emit_mac(name: string, mut a: Asm) -> Result[i32, string] {
   if name == "k.thread_entry" {
@@ -257,5 +260,55 @@ pub fn rt_sync_emit_mac(name: string, mut a: Asm) -> Result[i32, string] {
     mn_ret64(mut a);
     return Result.Ok(0);
   }
-  return Result.Err("rt_sync: unreachable (the gate owns the five names)");
+  if name == "k.clock_get" {
+    // ulc.find-c — THE MAC CLOCK SEAT (std/time's anchor on the
+    // darwin road): (x0 = the clock id, x1 = the precision
+    // [dropped — the linux kernel's own law], x2 = the 16-byte
+    // out) -> i32 rc. The source is libSystem's
+    // clock_gettime_nsec_np through the module's own ffi stub
+    // (bl stub_clock_gettime_nsec_np — the pthread seat's binding
+    // class, the D2b machinery binds the band row whole): the id
+    // passes straight (darwin's CLOCK_REALTIME is 0, the anchor's
+    // request), the answer is WHOLE nanoseconds in x0, and the
+    // kernel folds the caller's timespec pair (sec@0, nsec@8 —
+    // the wasi-flavored convention std/time's le_u64 reads) with
+    // udiv/msub, no libdiv. rc = 0. The raw-svc wall stays
+    // walled: darwin's clock svc numbers are private and
+    // version-shifted, the libSystem call is the stable surface
+    // (the E1 wall's own answer, five months later).
+    // stp x29, x30, [sp, -16]! (calls ride)
+    mn_str_x30_pre(mut a);
+    // stp x19, x20, [sp, -16]! (the out pointer parks, the pair
+    // shape the spawn kernel's own frame law)
+    a.emit32le(2847888371 as u32);
+    // mov x19, x2 (the out buffer lives across the stub call)
+    mn_mov_x(mut a, 19, 2);
+    mn_bl(mut a, "stub_clock_gettime_nsec_np");
+    // movz x6, #0xCA00 ; movk x6, #0x3B9A (1e9 = 0x3B9ACA00 —
+    // the fold's divisor, both halves; the byte-ladder class the
+    // file's own comments warn about — the lldb watchpoint's
+    // answer: the stub's real wall clock rode x0 whole, the
+    // wrong-halfword divisor folded it to the year 1711)
+    mn_movz(mut a, 6, 0xCA00);
+    mn_movk16(mut a, 6, 0x3B9A);
+    mn_udiv(mut a, 7, 0, 6);
+    mn_msub(mut a, 8, 7, 6, 0);
+    mn_str_x_imm(mut a, 7, 19, 0);
+    mn_str_x_imm(mut a, 8, 19, 8);
+    // udiv x7, x0, x6 (the seconds) ; msub x8, x7, x6, x0 (the
+    // remainder — the nanoseconds)
+    mn_udiv(mut a, 7, 0, 6);
+    mn_msub(mut a, 8, 7, 6, 0);
+    // str x7, [x19] ; str x8, [x19, #8] (the caller's pair)
+    mn_str_x_imm(mut a, 7, 19, 0);
+    mn_str_x_imm(mut a, 8, 19, 8);
+    // mov x0, xzr (rc 0 — the anchor's success convention)
+    a.emit32le(2854159328 as u32);
+    // ldp x19, x20, [sp], #16
+    a.emit32le(2831242227 as u32);
+    mn_ldr_x30_post(mut a);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_sync: unreachable (the gate owns the six names)");
 }

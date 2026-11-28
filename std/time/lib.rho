@@ -213,12 +213,9 @@ fn four(v: i64) -> string {
     v
   };
   let s = format("{}", a);
-  let mut pad = "";
-  let mut i = len(s) as i64;
-  while i < D4 {
-    pad += "0";
-    i += 1;
-  }
+  // the pad rides the literal's own slice (the width is bounded
+  // at three zeros — the append class's loop never fires here)
+  let pad = "0000"[0..(4 - len(s) as usize)];
   if neg {
     return "-" + pad + s;
   }

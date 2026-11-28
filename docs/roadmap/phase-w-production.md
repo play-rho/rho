@@ -661,6 +661,31 @@ TODO items (in rough value order, none scheduled yet):
   (E1's raw-svc wall: the clock anchor is linux-only today);
   the ulc window's prerequisite (the scheduler tick, latency
   rows) — the mac clock seat is its own registered row.
+  **LANDED 2026-11-29 (session 204)**: the darwin road's
+  k.clock_get seats in rt_arm64_mac_sync — libSystem's
+  clock_gettime_nsec_np through the module's own stub band (the
+  pthread seat's binding class; darwin's clock svc numbers are
+  private and version-shifted, the libSystem call is the stable
+  surface — the E1 wall's own answer), the id passes straight
+  (CLOCK_REALTIME is 0, the anchor's request), and the kernel
+  folds the caller's timespec pair with udiv/msub. THE WALL'S
+  CLOCK CLASS ALONE OPENS: the lower's anchor rewrite takes
+  road 3 for clock_time_get only — the os-seed/stat/fs-write
+  anchors keep the linux-roads-alone law. THE DEBUG TAIL'S OWN
+  FINDS: the out cell arrives x27-ADJUSTED on this road (the
+  mac runtime's pointer model is base-relative, the wasm
+  linear-memory law — the linux kernel's straight-through x2
+  works there because the ELF road's memory is absolute), and
+  the byte-ladder class struck again (the 1e9 divisor's movk
+  halfword wrote 0x3B9 for 0x3B9A — the folded date printed the
+  year 1711; the lldb watchpoint's answer: the stub's real wall
+  clock rode x0 whole). The E2E: tests/ir/native158.rho (the
+  RFC3339 shape, monotonicity, the fresh-wall seat) execs green
+  on this darwin host and rides the E1 smoke's leg 4b (the
+  docker twins judge the linux roads through the same fixture;
+  a missing docker is the smoke's SKIP convention). std/time's
+  own renderers leave the string-append class (four()'s pad
+  rides the literal slice — bounded at three zeros).
   The ulc CODE rows (three switch seats, the runner, the std
   surface with the ulc-aware channel, the finds' fixes) open at
   the post-0.4.0 window, in that order.

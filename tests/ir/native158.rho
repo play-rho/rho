@@ -1,0 +1,32 @@
+// ulc.find-c — THE MAC CLOCK SEAT (W.ulc's registered
+// prerequisite): std/time's anchor answers on the darwin/arm64
+// native road — now() rides libSystem's clock_gettime_nsec_np
+// through the module's own ffi stub (the pthread seat's binding
+// class), the kernel folds the caller's timespec pair, and the
+// wall clock reads real. The pins are the class's own
+// (host-dependent values, seat-shaped): the RFC3339 render
+// carries the T separator and the Z tail, the clock moves
+// forward between two reads, and the wall is fresh (past
+// 2024-01-01 — the seat answers the real clock, never a zero or
+// a folded shim). The linux roads keep E1's own seats
+// (native132/133's); the interp and wasm roads answer the anchor
+// shim (time_now_test's). The linux/amd64 twin rides the same
+// row (the shared fixture, E1 cut 2's convention).
+// exit: 0
+// out: sep=true z=true
+// out: mono=true
+// out: fresh=true
+use std.time;
+fn main() -> i32 {
+  let t1 = time.now();
+  let rfc = time.format_rfc3339(t1);
+  let sep = rfc[10] == 84;
+  let z = rfc[len(rfc) - 1] == 90;
+  printf("sep={} z={}\n", sep, z);
+  let t2 = time.now();
+  let n1 = time.unix_secs(t1) * 1000000000 + time.subsec_nanos(t1);
+  let n2 = time.unix_secs(t2) * 1000000000 + time.subsec_nanos(t2);
+  printf("mono={}\n", n2 >= n1);
+  printf("fresh={}\n", time.unix_secs(t2) > 1704067200);
+  return 0;
+}
