@@ -88,12 +88,12 @@ test "fmt: W.0.2.4b float spellings ride verbatim + the preservation pins" {
   }
 }
 test "fmt: the verb's fixpoint and re-parse laws over the battery" {
-  match driver.fmt_source("struct P { a: i32, b: string }\nenum E { A, B(i32), C { x: i32, }, }\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 { continue outer; }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => { let q = 1; q },\n  }\n  return s + g(1) + (h as i32);\n}\nfn main() -> i32 { return f(5); }\n") {
+  match driver.fmt_source("struct P { a: i32, b: string }\nenum E { A, B(i32), C { x: i32, }, }\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  'outer: while x > 0 {\n    if x == 3 { continue 'outer; }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 { return y * 2; };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => { let q = 1; q },\n  }\n  return s + g(1) + (h as i32);\n}\nfn main() -> i32 { return f(5); }\n") {
     Result.Err(e) => {
       panic("fixpoint: " + e);
     },
     Result.Ok(t) => {
-      assert(t == "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  outer: while x > 0 {\n    if x == 3 {\n      continue outer;\n    }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 {\n    return y * 2;\n  };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n");
+      assert(t == "struct P {\n  a: i32,\n  b: string,\n}\nenum E {\n  A,\n  B(i32),\n  C { x: i32 },\n}\nfn f(x: i32) -> i32 {\n  let mut s = 0;\n  'outer: while x > 0 {\n    if x == 3 {\n      continue 'outer;\n    }\n    s += x;\n    x = x - 1;\n  }\n  let g = fn(y: i32) -> i32 {\n    return y * 2;\n  };\n  let h = x as u8;\n  match x {\n    0 => 0,\n    E.B(n) if n > 1 => n,\n    _ => {\n      let q = 1;\n      q\n    },\n  }\n  return s + g(1) + h as i32;\n}\nfn main() -> i32 {\n  return f(5);\n}\n");
     },
   }
   match driver.fmt_source("// file head\nstruct S {\n  // before a\n  a: i32,\n  b: i32,  // after b\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  let x = 1;  // trailing let\n  // before return\n  return x;\n}\n// tail one\n// tail two\n") {

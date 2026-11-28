@@ -48,7 +48,7 @@ test "if chains, match arms, loops, labels, and defer parse" {
   let d2 = driver.dump_ast("t.rho", "fn f(x: Option[i32]) -> i32 {\n  return match x { Some(v) => v, None => 0, };\n}");
   let want2 = "file t.rho\n" + "  fn f [] (x: Option[i32]) -> i32\n" + "    block\n" + "      return\n" + "        match\n" + "          path x\n" + "          arm\n" + "            pat-variant Some form=1\n" + "              pat-bind v\n" + "            body\n" + "              path v\n" + "          arm\n" + "            pat-bind None\n" + "            body\n" + "              int 0\n";
   assert(d2 == want2);
-  let d3 = driver.dump_ast("t.rho", "fn f() {\n  outer: loop {\n    while true { continue outer; }\n    break outer;\n  }\n  defer cleanup();\n}");
+  let d3 = driver.dump_ast("t.rho", "fn f() {\n  'outer: loop {\n    while true { continue 'outer; }\n    break 'outer;\n  }\n  defer cleanup();\n}");
   let want3 = "file t.rho\n" + "  fn f [] ()\n" + "    block\n" + "      loop label\n" + "        block\n" + "          while\n" + "            bool true\n" + "            block\n" + "              continue outer\n" + "          break outer\n" + "      defer\n" + "        call\n" + "          path cleanup\n";
   assert(d3 == want3);
 }
@@ -959,12 +959,45 @@ test "make, the ? channel, labels, and unknown types refuse by name" {
       assert(str_contains(e, "the same channel"));
     },
   }
-  match check.check_src("fn main() { loop { break nope; } return; }") {
+  match check.check_src("fn main() { loop { break 'nope; } return; }") {
     Result.Ok(ck) => {
       assert(false);
     },
     Result.Err(e) => {
       assert(str_contains(e, "unknown label 'nope'"));
+    },
+  }
+  // B3: the flip — a bare IDENT after break is the carried VALUE
+  match check.check_src("fn main() { loop { break nope; } return; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unknown name 'nope'"));
+    },
+  }
+  // the old unsigiled prefix and continue refuse by name
+  match check.check_src("fn main() -> i32 { outer: loop { break 'outer; } return 0; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "a loop label carries the sigil"));
+    },
+  }
+  match check.check_src("fn main() -> i32 { 'l: loop { continue l; } return 0; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "'continue' takes a label and nothing else"));
+    },
+  }
+  // the bare value break: no label, the value types the loop
+  match check.check_src("fn main() -> i32 { let x: i32 = loop { break 5; }; return x; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
     },
   }
   // B3 (W.R19): the sigil laws through the self checker — the same

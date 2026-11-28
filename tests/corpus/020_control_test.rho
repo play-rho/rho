@@ -13,16 +13,16 @@ fn main() -> i32 {
     total = total + i;
   }
   printf("{}\n", total);
-  outer: loop {
+  'outer: loop {
     let mut j = 0;
-    inner: loop {
+    'inner: loop {
       j = j + 1;
       if j == 2 {
-        break inner;
+        break 'inner;
       }
     }
     if j == 2 {
-      break outer;
+      break 'outer;
     }
   }
   printf("{}\n", i);

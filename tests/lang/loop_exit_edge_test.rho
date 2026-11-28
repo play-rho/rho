@@ -31,11 +31,11 @@ fn dead_tail(n: i32) -> R2 {
 }
 fn labeled(n: i32) -> i32 {
   let mut acc = 0;
-  outer: loop {
-    inner: loop {
+  'outer: loop {
+    'inner: loop {
       acc = acc + 1;
       if acc > n {
-        break outer;
+        break 'outer;
       }
     }
   }

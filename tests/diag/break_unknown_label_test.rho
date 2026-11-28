@@ -1,7 +1,12 @@
-// spec: syntax §5 (labels) — a break to a name no enclosing
-// loop carries refuses by name
+// spec: syntax §5 (labels) — a break to a sigil'd name no enclosing
+// loop declares refuses by name (B3: the flip reads a bare IDENT
+// after break as the carried value, so the unknown-label law rides
+// the sigil form; the bare form outside any loop refuses as
+// 'break' outside a loop)
 // expect: unknown label 'nowhere'
 fn main() -> i32 {
-  break nowhere;
+  loop {
+    break 'nowhere;
+  }
   return 0;
 }

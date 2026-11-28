@@ -32,12 +32,12 @@ fn main() -> i32 {
   printf("bytes={}\n", s);
   // labels + continue/break bind exactly as on while
   let mut labeled = 0;
-  outer: for i in 0..10 {
+  'outer: for i in 0..10 {
     if i == 3 {
-      continue outer;
+      continue 'outer;
     }
     if i == 5 {
-      break outer;
+      break 'outer;
     }
     labeled += i;
   }

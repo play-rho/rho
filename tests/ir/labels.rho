@@ -12,43 +12,43 @@
 fn main() -> i32 {
   // a labeled break directly in the outer body
   let mut total = 0;
-  outer: while total < 50 {
+  'outer: while total < 50 {
     total = total + 10;
     if total == 30 {
-      break outer;
+      break 'outer;
     }
   }
   printf("{}\n", total);
   // break two levels from an if inside the inner loop
   let mut seen = 0;
-  walk: loop {
-    inner: loop {
+  'walk: loop {
+    'inner: loop {
       seen = seen + 1;
       if seen == 3 {
-        break walk;
+        break 'walk;
       }
     }
   }
   printf("{}\n", seen);
   // label on while-true with an early exit
   let mut acc = 0;
-  scan: while true {
+  'scan: while true {
     acc = acc + 7;
     if acc > 20 {
-      break scan;
+      break 'scan;
     }
   }
   printf("{}\n", acc);
   // labeled continue to the OUTER while (termination rides the
   // carried counter)
   let mut t2 = 0;
-  wide: while t2 < 40 {
+  'wide: while t2 < 40 {
     let mut k = 0;
     while k < 5 {
       k = k + 1;
       if k == 2 {
         t2 = t2 + 1;
-        continue wide;
+        continue 'wide;
       }
     }
     t2 = t2 + 10;
@@ -56,31 +56,31 @@ fn main() -> i32 {
   printf("{}\n", t2);
   // continue walk from the inner loop
   let mut s2 = 0;
-  hop: loop {
-    deep: loop {
+  'hop: loop {
+    'deep: loop {
       s2 = s2 + 1;
       if s2 == 2 {
-        continue hop;
+        continue 'hop;
       }
       if s2 == 5 {
-        break hop;
+        break 'hop;
       }
     }
   }
   printf("{}\n", s2);
   // the S5 shape itself: inner break + continue, outer tally
   let mut hits = 0;
-  ring: while true {
+  'ring: while true {
     let mut i = 0;
-    mark: loop {
+    'mark: loop {
       i = i + 1;
       if i == 3 {
-        break mark;
+        break 'mark;
       }
-      continue mark;
+      continue 'mark;
     }
     hits = hits + i;
-    break ring;
+    break 'ring;
   }
   printf("{} {}\n", hits, hits == 5);
   return 0;

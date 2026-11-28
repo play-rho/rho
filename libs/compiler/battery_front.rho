@@ -1053,7 +1053,7 @@ test "repr(C) parses, dumps, formats, and pins the C layout (W.0.4.0 31, 3a)" {
   }
 }
 test "for parses into the model and dumps boot's byte format (W.R6)" {
-  let d = driver.dump_ast("t.rho", "fn f(xs: []i32) -> i32 { let mut s = 0; for x in xs { s += x; } outer: for i in 0..3 { if i == 2 { break outer; } s += i; } return s; }");
+  let d = driver.dump_ast("t.rho", "fn f(xs: []i32) -> i32 { let mut s = 0; for x in xs { s += x; } outer: for i in 0..3 { if i == 2 { break 'outer; } s += i; } return s; }");
   let want = "file t.rho\n  fn f [] (xs: []i32) -> i32\n    block\n      let mut s : _\n        int 0\n      for x\n        path xs\n        block\n          assign +=\n            path s\n            path x\n      for label i\n        int 0\n        int 3\n        block\n          if\n            binary ==\n              path i\n              int 2\n            block\n              break outer\n          assign +=\n            path s\n            path i\n      return\n        path s\n";
   if d != want {
     printf("got:\n{}want:\n{}\n", d, want);

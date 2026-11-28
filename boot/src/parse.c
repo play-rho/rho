@@ -1073,15 +1073,21 @@ static Node *parse_arm_stmt(P *p) {
         if (p_at(p, T_LABEL)) {
             n->u.br.label = (p->toks + p->pos++)->ident;
             n->u.br.sigil = true;
-            if (brk_arm) {
-                if (!p_at(p, T_COMMA) && !p_at(p, T_RBRACE) && !p_at(p, T_SEMI))
-                    n->u.br.expr = parse_expr(p);
-            } else if (!p_at(p, T_COMMA) && !p_at(p, T_RBRACE)) {
+            if (!brk_arm && !p_at(p, T_COMMA) && !p_at(p, T_RBRACE)) {
                 p_err(p, "'continue' takes a label and nothing else");
             }
-        } else if (p_at(p, T_IDENT)) {
-            n->u.br.label = (p->toks + p->pos++)->ident;
+        } else if (!brk_arm && !p_at(p, T_COMMA) && !p_at(p, T_RBRACE)
+                   && !p_at(p, T_SEMI)) {
+            // the old unsigiled continue reading refuses by name —
+            // 'continue' carries a sigil'd label and nothing else
+            p_err(p, "'continue' takes a label and nothing else");
         }
+        // the migration flipped: what follows a break is its carried
+        // VALUE (`break 'l x,`, `break v;`) — the old unsigiled
+        // label reading is gone
+        if (brk_arm && !p_at(p, T_COMMA) && !p_at(p, T_RBRACE)
+            && !p_at(p, T_SEMI))
+            n->u.br.expr = parse_expr(p);
     }
     p_stamp_end(p, n);
     return n;
@@ -1385,14 +1391,18 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
         if (p_at(p, T_LABEL)) {
             n->u.br.label = (p->toks + p->pos++)->ident;
             n->u.br.sigil = true;
-            if (is_brk) {
-                if (p_kind(p) != T_SEMI) n->u.br.expr = parse_expr(p);
-            } else if (p_kind(p) != T_SEMI) {
+            if (!is_brk && p_kind(p) != T_SEMI) {
                 p_err(p, "'continue' takes a label and nothing else");
             }
-        } else if (p_at(p, T_IDENT)) {
-            n->u.br.label = (p->toks + p->pos++)->ident;
+        } else if (!is_brk && p_kind(p) != T_SEMI) {
+            // the old unsigiled continue reading refuses by name
+            p_err(p, "'continue' takes a label and nothing else");
         }
+        // the migration flipped: what follows a break is its carried
+        // VALUE (`break 'l x;`, `break v;`) — the old unsigiled
+        // label reading is gone
+        if (is_brk && p_kind(p) != T_SEMI)
+            n->u.br.expr = parse_expr(p);
         p_expect(p, T_SEMI, "';'");
         p_stamp_end(p, n);
         return n;
@@ -1404,20 +1414,14 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
             Node *n = parse_sigil_loop(p);
             return n;
         }
-        // labeled loop? (the interim unsigiled form)
+        // B3: the migration flipped — a loop label carries the sigil
+        // ('name: while/loop/for); the bare IDENT ':' prefix refuses
+        // by name (nothing else may start IDENT ':' at statement
+        // level, so the refusal is unambiguous)
         if (p_kind(p) == T_IDENT && p->toks[p->pos + 1].kind == T_COLON) {
-            if (p->toks[p->pos + 2].kind != T_WHILE
-                && p->toks[p->pos + 2].kind != T_LOOP
-                && p->toks[p->pos + 2].kind != T_FOR) {
-                p_err(p, "a label may only prefix 'while', 'loop', or 'for' "
-                         "(or a struct literal in the condition above "
-                         "must be parenthesized)");
-                return NULL;
-            }
-            Sym label = (p->toks + p->pos)->ident;
-            p->pos += 2;
-            Node *n = parse_labeled_loop_from(p, label, false);
-            return n;
+            p_err(p, "a loop label carries the sigil — write 'name: "
+                     "while/loop/for");
+            return NULL;
         }
         // W.R11: unsafe { ... } — contextual (IDENT 'unsafe' then
         // '{' at statement position; `unsafe` stays a legal name)

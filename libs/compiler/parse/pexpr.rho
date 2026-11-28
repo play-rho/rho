@@ -1077,9 +1077,24 @@ fn parse_arm_stmt(mut p: P) -> Result[Node, string] {
     };
     n.expr1 = Option.Some(e);
   } else {
-    if p_at(p, TokKind.Ident) {
+    // B3 (W.R19): the sigil label ('outer), then the carried value —
+    // the migration flipped the bare-IDENT reading to the value form
+    if p_at(p, TokKind.Label) {
       n.label = p_text(p, 0);
+      n.sigil = true;
       p.pos = p.pos + 1;
+      if kind == NodeKind.ContinueK && !p_at(p, TokKind.Comma) && !p_at(p, TokKind.RBrace) {
+        return Result.Err("'continue' takes a label and nothing else");
+      }
+    }
+    if kind == NodeKind.BreakK && !p_at(p, TokKind.Comma) && !p_at(p, TokKind.RBrace) && !p_at(p, TokKind.Semi) {
+      let lifted = match parse_expr(mut p) {
+        Result.Ok(x) => x,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      n.expr1 = Option.Some(lifted);
     }
   }
   p_stamp_end(p, mut n);
@@ -1775,9 +1790,19 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
       } else if p_kind(p) as i32 != TokKind.Semi as i32 {
         return Result.Err("'continue' takes a label and nothing else");
       }
-    } else if p_at(p, TokKind.Ident) {
-      n.label = p_text(p, 0);
-      p.pos = p.pos + 1;
+    } else if !is_break && p_kind(p) as i32 != TokKind.Semi as i32 {
+      // the old unsigiled continue reading refuses by name
+      return Result.Err("'continue' takes a label and nothing else");
+    } else if is_break && p_kind(p) as i32 != TokKind.Semi as i32 {
+      // the migration flipped: everything after a bare break is the
+      // carried VALUE (`break v;`, innermost)
+      let lifted = match parse_expr(mut p) {
+        Result.Ok(x) => x,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      n.expr1 = Option.Some(lifted);
     }
     match p_expect(mut p, TokKind.Semi, "';'") {
       Result.Ok(t) => t,
@@ -1815,26 +1840,10 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     p.pos = p.pos + 1;
     return parse_loop_head(mut p, mut n, is_while);
   }
-  // a labeled loop? IDENT ':' while/loop/for (the interim form)
+  // B3: the migration flipped — a loop label carries the sigil
+  // ('name: while/loop/for); the bare IDENT ':' prefix refuses
   if k as i32 == TokKind.Ident as i32 && p_kind_at(p, 1) as i32 == TokKind.Colon as i32 {
-    let k2 = p_kind_at(p, 2);
-    if k2 as i32 != TokKind.While as i32 && k2 as i32 != TokKind.Loop as i32 && k2 as i32 != TokKind.For as i32 {
-      return Result.Err("a label may only prefix 'while', 'loop', or 'for' " + "(or a struct literal in the condition above " + "must be parenthesized)");
-    }
-    let label = p_text(p, 0);
-    p.pos = p.pos + 2;
-    if p_kind(p) as i32 == TokKind.For as i32 {
-      return parse_for(mut p, label, false);
-    }
-    let is_while = p_kind(p) as i32 == TokKind.While as i32;
-    let mut n = node(if is_while {
-      NodeKind.While
-    } else {
-      NodeKind.Loop
-    }, p_span(p));
-    n.label = label;
-    p.pos = p.pos + 1;
-    return parse_loop_head(mut p, mut n, is_while);
+    return Result.Err("a loop label carries the sigil — write 'name: while/loop/for");
   }
   // W.R11: unsafe { ... } — contextual (IDENT 'unsafe' then '{' at
   // statement position; the word stays a legal name)

@@ -451,9 +451,33 @@ static void misc_laws(void) {
     expect_fail("q-channel",
         "fn f(o: Option[i32]) -> i32 { let x = o?; return x; }\nfn main() { return; }\n",
                 "same channel");
+    // B3: the flip — a bare IDENT after break is the carried VALUE,
+    // so the unresolved name refuses through the name ladder
     expect_fail("bad-label",
         "fn main() { loop { break nope; } return; }\n",
-                "unknown label 'nope'");
+                "unknown name 'nope'");
+    // the old unsigiled loop prefix refuses by name
+    expect_fail("b3-old-prefix",
+        "fn main() -> i32 {\n"
+        "  outer: loop { break 'outer; }\n"
+        "  return 0;\n"
+        "}\n",
+        "a loop label carries the sigil");
+    // the old unsigiled continue refuses ('continue' takes a label
+    // and nothing else)
+    expect_fail("b3-old-continue",
+        "fn main() -> i32 {\n"
+        "  'l: loop { continue l; }\n"
+        "  return 0;\n"
+        "}\n",
+        "'continue' takes a label and nothing else");
+    // the bare value break: `break 5;` targets the innermost loop
+    // and its value types the loop (no label needed)
+    expect_ok("b3-bare-value-break",
+        "fn main() -> i32 {\n"
+        "  let x: i32 = loop { break 5; };\n"
+        "  return x;\n"
+        "}\n");
     expect_fail("unknown-type",
         "fn main() { let x: Wat = 1; return; }\n",
                 "unknown type 'Wat'");

@@ -289,12 +289,12 @@ static void control_shapes(void) {
     int code = run_prog(
         "fn main() -> i32 {\n"
         "  let mut total = 0;\n"
-        "  outer: loop {\n"
+        "  'outer: loop {\n"
         "    total += 1;\n"
         "    if total > 6 { break; }\n"
-        "    inner: while total < 100 {\n"
+        "    'inner: while total < 100 {\n"
         "      total += 1;\n"
-        "      if total % 2 == 0 { continue outer; }\n"
+        "      if total % 2 == 0 { continue 'outer; }\n"
         "    }\n"
         "  }\n"
         "  return total;\n"
@@ -307,8 +307,8 @@ static void control_shapes(void) {
     code = run_prog(
         "fn main() -> i32 {\n"
         "  let mut n = 0;\n"
-        "  outer: while true {\n"
-        "    while true { n += 5; break outer; }\n"
+        "  'outer: while true {\n"
+        "    while true { n += 5; break 'outer; }\n"
         "  }\n"
         "  return n;\n"
         "}\n", NULL, out, sizeof out, &len);

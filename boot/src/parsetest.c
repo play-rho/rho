@@ -289,9 +289,9 @@ static void if_match_loops(void) {
 "              int 0\n");
     t_eq_str(dump_of(
         "fn f() {\n"
-        "  outer: loop {\n"
-        "    while true { continue outer; }\n"
-        "    break outer;\n"
+        "  'outer: loop {\n"
+        "    while true { continue 'outer; }\n"
+        "    break 'outer;\n"
         "  }\n"
         "  defer cleanup();\n"
         "}"),
@@ -560,9 +560,9 @@ static void parse_errors(void) {
     parse_fail("fn f() { g(1,); }", "trailing comma in call arguments");
     parse_fail("fn f() { let x = [1,]; }", "trailing comma in slice literal");
     parse_fail("fn f() { null; }", "'null' never parses");
-    parse_fail("fn f() { bad: x = 1; }", "a label may only prefix 'while', 'loop', or 'for'");
+    parse_fail("fn f() { bad: x = 1; }", "a loop label carries the sigil");
     parse_fail("fn f(c: bool, p: Pt) { if c == p { x: 1 } { } }",
-               "must be parenthesized");
+               "a loop label carries the sigil");
     parse_fail("fn f(x: i32) { let y: = x; }", "expected a type");
     parse_fail("fn f() { return }", "expected ';' after return");
     parse_fail("fn f() { x + ; }", "expected an expression");

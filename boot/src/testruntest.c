@@ -66,7 +66,8 @@ static int run_test(const char *dir, const char *filter,
     // the code side-file is scaffolding, never a record: drop it so
     // a dir-mode caller (the suites leg runs run_test("tests", …))
     // leaves no stray tests/code behind
-    remove(cpath);
+    if (getenv("B3_DEBUG_CODE")) fprintf(stderr, "B3DEBUG rc=%d out_tail=[%.120s]\n", code, out_buf && out_cap ? (out_buf + (strlen(out_buf) > 120 ? strlen(out_buf) - 120 : 0)) : "");
+    else remove(cpath);
     return code;
 }
 
