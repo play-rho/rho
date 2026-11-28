@@ -175,6 +175,10 @@ void emit_narrow_wrap(Em *em, Ty *t);   // narrow-lane wrap (int law)
 
 bool ty_is_buf(Ty *t);                  // string or []T
 void emit_value_release(Em *em, Ty *t, u32 slot);
+// the assign family (emit_assign.c — the file-size cut's seat):
+// the ND_ASSIGN case's body and the target lowerer
+void emit_assign_stmt(Em *em, Node *n);
+void emit_assign_target(Em *em, Node *lhs);
 // PERF P3 cut 1: the let-bound borrow-pair elision's predicate —
 // `let x = self.f;` with every use in the borrow set and the field
 // never reassigned in this fn (the emitter's own syntactic proof;

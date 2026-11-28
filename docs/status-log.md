@@ -14,8 +14,8 @@ two files back together.
 
 | file | span | lines | what it covers |
 | --- | --- | ---: | --- |
-| [`2026-11-28-session-201.md`](status-log/2026-11-28-session-201.md) | 2026-11-28 | 102 | session 201 (the shadow-sweep wave lands whole in five verified commits; wr19-imports reconciles into master; PERF P7 + I4 register; the mac futex wake-class heal) |
-| [`2026-11-28-session-200.md`](status-log/2026-11-28-session-200.md) — **live** | 2026-11-28 … | — | session 200 (the P6 fill-elision retired on the boundary law's measurement; W.R19 A8 lands whole) |
+| [`2026-11-28-session-201.md`](status-log/2026-11-28-session-201.md) — **live** | 2026-11-28 … | 102 | session 201 (the shadow-sweep wave lands whole in five verified commits; wr19-imports reconciles into master; PERF P7 + I4 register; the mac futex wake-class heal) |
+| [`2026-11-28-session-200.md`](status-log/2026-11-28-session-200.md) | 2026-11-28 | — | session 200 (the P6 fill-elision retired on the boundary law's measurement; W.R19 A8 lands whole) |
 | [`2026-11-27-session-199.md`](status-log/2026-11-27-session-199.md) | 2026-11-27 … | 60 | session 199 (the cut-5 retirement: the boundary law's third clause — a probe fixture's win is necessary, never sufficient) |
 | [`2026-11-27-session-198.md`](status-log/2026-11-27-session-198.md) | 2026-11-27 | 114 | session 198 (the review arc, the two tier-0 catches — the survivor class and the irgen_load fmt drift — the port map's two missing rows, the I5 census-driven fusion cuts 2–4, the I7 refutation, the tier-0 wall baseline 985–1018s) |
 | [`2026-11-19--11-21-s173-175-d2lnx-linux-e2.md`](status-log/2026-11-19--11-21-s173-175-d2lnx-linux-e2.md) | 2026-11-19 … 11-21 | 550 | sessions 173–175, moved verbatim at the 2026-11-21 soft-cap cut (session 181's landing crossed the ~1,000-line boundary): E2's linux window whole (the futex tail, the amd64 atomic lane, the clone tails, std.sync's E2E, the atomic bump), D2-LNX cuts 1–3 (the musl imports, the dlsym seat, the .so artifact + the load-time binding with five latent defects healed), and 175's tail (the generated header, the amd64 thunks, the ELF static-link reader + the static merge) |
