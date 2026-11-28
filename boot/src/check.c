@@ -1424,9 +1424,6 @@ static void check_impl_bodies(Ck *c, Module *m) {
     for (usize i = 0; i < ALEN(m->pf->decls); i++) {
         Node *im = m->pf->decls[i];
         if (im->kind != ND_IMPL) continue;
-        if (getenv("B5_DEBUG") && im->u.impl_.derived)
-            fprintf(stderr, "B5DEBUG impl %s derived=%d\n",
-                    sym_str(im->u.impl_.target), (int)im->u.impl_.derived);
         TypeSym *tts = ck_lookup_type(c, m, im->u.impl_.target);
         Subst *subs = NULL;
         // generic impl: bracket idents are fresh variables

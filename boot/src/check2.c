@@ -1067,10 +1067,6 @@ Node *ck_drop_method_of(Ck *c, Node *struct_decl, Module *home,
             if (!sym_eq(im->u.impl_.methods[k]->u.fn.name, intern("drop")))
                 continue;
             Node *m = im->u.impl_.methods[k];
-            if (getenv("B6_DEBUG"))
-                fprintf(stderr, "B6DEBUG generic drop: targs=%zu inst=%p args=%zu\n",
-                        (size_t)ALEN(im->u.impl_.targs), (void *)inst,
-                        inst ? (size_t)ALEN(inst->u.app.args) : (size_t)0);
             if (!ALEN(im->u.impl_.targs)) return m;
             if (!inst || ALEN(inst->u.app.args)
                           != ALEN(im->u.impl_.targs))
