@@ -20,6 +20,8 @@ use kernel_base.KIds;
 use kernel_base.K_POOL_BASE;
 use ir.IrFunc;
 use ir.IrTy;
+use ir.BinKind;
+use ir.CmpKind;
 use std.collections.Vec;
 use std.collections.Map;
 // §24: a walker's drop-hook patch task — the Call's immediate

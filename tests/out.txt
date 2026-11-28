@@ -352,8 +352,10 @@ ok   file:tests/diag/unsafe_native_test.rho
 ok   file:tests/diag/unsafe_native_unknown_test.rho
 ok   file:tests/diag/unsafe_table_test.rho
 ok   file:tests/diag/unsafe_window_test.rho
-ok   file:tests/diag/use_dup_import_test.rho
-ok   file:tests/diag/use_import_collision_test.rho
+ok   file:tests/diag/use_dup_alias_test.rho
+ok   file:tests/diag/use_dup_identical_test.rho
+ok   file:tests/diag/use_dup_own_item_test.rho
+ok   file:tests/diag/use_dup_targets_test.rho
 ok   file:tests/diag/use_star_plain_test.rho
 ok   file:tests/diag/usize_ceiling_test.rho
 ok   file:tests/diag/v128_arr_test.rho
@@ -479,7 +481,9 @@ ok   file:tests/lang/index_cast_wrap_inbounds_test.rho
 ok   file:tests/lang/index_cast_wrap_trap_test.rho
 ok   file:tests/lang/index_lanes_test.rho
 ok   file:tests/lang/index_lanes_trap_test.rho
+ok   file:tests/lang/index_signed_test.rho
 ok   file:tests/lang/index_usize_lit_test.rho
+ok   file:tests/lang/index_wide_test.rho
 ok   file:tests/lang/init_short_test.rho
 ok   file:tests/lang/int_form_edge_test.rho
 ok   file:tests/lang/int_form_test.rho
@@ -529,6 +533,7 @@ ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/range_closed_test.rho
 ok   file:tests/lang/range_empty_test.rho
 ok   file:tests/lang/rc_test.rho
+ok   file:tests/lang/record_update_test.rho
 ok   file:tests/lang/rem_zero_s32_test.rho
 ok   file:tests/lang/rem_zero_signed_test.rho
 ok   file:tests/lang/rem_zero_test.rho
@@ -610,6 +615,8 @@ ok   file:tests/modsys/pin_confirm_test.rho
 ok   file:tests/modsys/plainsel_test.rho
 ok   file:tests/modsys/pub_use_test.rho
 ok   file:tests/modsys/qcall_generic_test.rho
+ok   file:tests/modsys/qualified_type_test.rho
+ok   file:tests/modsys/set_module_test.rho
 ok   file:tests/modsys/shadow_payload_refuse_test.rho
 ok   file:tests/modsys/shadow_prelude_refuse_test.rho
 ok   file:tests/modsys/shadow_store_refuse_test.rho
@@ -619,6 +626,7 @@ ok   file:tests/modsys/trait_lane_test.rho
 ok   file:tests/modsys/typx_deep_test.rho
 ok   file:tests/modsys/use_alias_module_test.rho
 ok   file:tests/modsys/use_brace_any_prefix_test.rho
+ok   file:tests/modsys/use_brace_deep_test.rho
 ok   file:tests/modsys/use_forms_test.rho
 ok   file:tests/modsys/vendor_base_test.rho
 ok   file:tests/modsys/whomod_test.rho
@@ -715,4 +723,4 @@ ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-717/717 passed
+725/725 passed

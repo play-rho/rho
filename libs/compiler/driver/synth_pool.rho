@@ -36,6 +36,8 @@ use ty.same;
 use irser;
 use irser.rd_new;
 use irser.rd_new as rd_new_v;
+use irser_codec.PoolTab;
+use irser_codec.native_pool_table;
 use check;
 use ir;
 use ir.IrFunc;
@@ -48,14 +50,14 @@ use ir.IrTy;
 use ir.func_new;
 use ir.block_new;
 use ir.lane_k;
-// N1.1g: the eq step synthesis rides the comparison plans
-// session 59: the slice-element walker synth rides the Bin laws
 use backends.wasm.write;
 use std.wasm;
 use fmt;
 use fmt.g17;
 use synth_walk.EQSTEP_BASE;
 use synth_walk.HASHSTEP_BASE;
+// N1.1g: the eq step synthesis rides the comparison plans
+// session 59: the slice-element walker synth rides the Bin laws
 pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Result[[]u8, string] {
   let mut strs: Vec[string] = Vec.default();
   let mut offs: Vec[i64] = Vec.default();

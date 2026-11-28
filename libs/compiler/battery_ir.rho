@@ -23,8 +23,12 @@ use fmt;
 use runner;
 use parse.NodeKind;
 use ir.Val;
+use ir.IrBlock;
+use ir.IrTy;
 use ir.BinKind;
 use ir.CmpKind;
+use ir.IrOp;
+use ir.Term;
 use std.collections.Vec;
 use battery_stmt.str_contains;
 // ---- defect 28 (red-first): block scope death hides the dead binders ----------------------

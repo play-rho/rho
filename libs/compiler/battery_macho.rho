@@ -22,6 +22,24 @@ use std.io;
 use backends.native.demo_exit_mac_arm64;
 use backends.native.MACHO_PAGE;
 use std.hash.sha256;
+use backends.native.entry_stub_arm64_mac;
+use backends.native.rt_emit_pt_arm64_mac;
+use backends.native.Asm;
+use backends.native.isel_one_mac_arm64;
+use nbat_builders.iv64;
+use ir.Inst;
+use ir.IrBlock;
+use ir.IrTy;
+use ir.Term;
+use ir.Val;
+use ir.IrOp;
+use ir.IrFunc;
+use backends.native.MAC_FREE_LIST;
+use std.text;
+use driver.build_native_mac;
+use driver.build_native_os;
+use driver.build_native_os_d;
+use driver.build_wasm;
 fn build_demo() -> []u8 {
   let img = match macho_static(demo_exit_mac_arm64()) {
     Result.Ok(b) => {
@@ -293,22 +311,6 @@ test "macho: refusals are by name (empty image, the sanity cap)" {
     },
   }
 }
-use backends.native.entry_stub_arm64_mac;
-use backends.native.rt_emit_pt_arm64_mac;
-use backends.native.Asm;
-use backends.native.isel_one_mac_arm64;
-use nbat_builders.iv64;
-use ir.Inst;
-use ir.IrBlock;
-use ir.IrTy;
-use ir.Term;
-use ir.Val;
-use ir.IrOp;
-use ir.IrFunc;
-use backends.native.MAC_FREE_LIST;
-use std.text;
-use driver.build_native_mac;
-use driver.build_native_os;
 test "macho: the mac entry stub rides the x16 syscall seat (exit pair)" {
   let code = make([]u8, 4);
   let s = match entry_stub_arm64_mac(code) {
@@ -1638,7 +1640,6 @@ test "N1.d2 CUT 3: elf_static_syms_d — the .debug_line section seated, e_shnum
     panic("fn 1's set_address never carries ELF_BASE + coff2");
   }
 }
-use driver.build_native_os_d;
 test "N1.d2 CUT 3: the driver threading lands — DEBUG on/off over the whole mac lane, the pair discipline at the build's own door" {
   // THE DRIVER'S SEAT END-TO-END: the same source built with the
   // knob off is the historical road BYTE-IDENTICAL (the plain

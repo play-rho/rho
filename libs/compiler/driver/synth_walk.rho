@@ -38,6 +38,8 @@ use ty.Ty;
 use irser;
 use irser.rd_new;
 use irser.rd_new as rd_new_v;
+use irser_codec.PoolTab;
+use irser_codec.native_pool_table;
 use ir.WalkAct;
 use ir.ERelPlan;
 use ir.ERelStep;
@@ -53,16 +55,16 @@ use ir.IrBlock;
 use ir.IrParam;
 use ir.IrTy;
 use ir.ir_fn_name;
-// N1.1g: the eq step synthesis rides the comparison plans
 use ir.CmpSlot;
 use ir.CmpKind;
-// session 59: the slice-element walker synth rides the Bin laws
 use ir.BinKind;
 use backends.native.WalkerSlot;
 use backends.wasm.load;
 use std.wasm;
 use fmt;
 use fmt.g17;
+// N1.1g: the eq step synthesis rides the comparison plans
+// session 59: the slice-element walker synth rides the Bin laws
 // ---- H2a: the native walker synthesis ---------------------------------------
 //
 // WalkStampId(p, id) stamps the 16-byte header's walker slot; the

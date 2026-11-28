@@ -673,6 +673,7 @@ static Ty *dyn_pin_proj(Ck *c, Ty *t, Subst *pins) {
     default:
         return t;
     }
+}
 // W.R19 A5 cut 2: the associated-call body — the method lane's
 // (T.m(args)) and the qualified-callee lane's (mod.Type.m(args))
 // shared tail: candidates with that owner, no self, overload

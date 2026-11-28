@@ -49,6 +49,8 @@ use check.lookup_type;
 use irser;
 use irser.rd_new;
 use irser.rd_new as rd_new_v;
+use irser_codec.PoolTab;
+use irser_codec.native_pool_table;
 use ir.WDelta;
 use ir.SDelta;
 use ir.CDelta;
@@ -64,8 +66,6 @@ use ir.IrFunc;
 use ir.IrTy;
 use ir.Layouts;
 use ir.IrOp;
-// N1.1g: the eq step synthesis rides the comparison plans
-// session 59: the slice-element walker synth rides the Bin laws
 use backends.native.EM_X86_64;
 use backends.native.EM_AARCH64;
 use backends.native.entry_stub_amd64;
@@ -75,8 +75,6 @@ use backends.native.isel_module_rt_wpg_amd64_sd;
 use backends.native.isel_module_rt_wpg_arm64_sd;
 use backends.native.isel_module_rt_mac_g_arm64_sd;
 use backends.native.isel_module_rt_wpg_arm64_s;
-// D2-LNX cut 3: the .so artifact road (the dlinit module build +
-// the ET_DYN writer)
 use backends.native.isel_module_rt_wpx_arm64_s;
 use backends.native.elf_so_w;
 use backends.native.isel_module_rt_mac_g_arm64_s;
@@ -92,9 +90,6 @@ use backends.native.dylib_row;
 use backends.native.export_matches;
 use backends.native.macho_dylib_w;
 use backends.native.macho_static_syms_d;
-// D2-LNX cut 1: the road router — an ffi-carrying build takes the
-// dynamic family (PT_INTERP + PT_DYNAMIC + the RW dyn PT_LOAD);
-// the plain road is the historical static bytes whole
 use backends.native.elf_road;
 use backends.native.elf_road_dy;
 use backends.native.so_sonames_of;
@@ -108,7 +103,6 @@ use std.io;
 use std.process;
 use fmt;
 use fmt.g17;
-// the rewrite/synthesis family, split out (the ladder's calls)
 use synth.CalleeSig;
 use synth.GCELL_BASE;
 use synth.native_fixup_calls;
@@ -121,9 +115,17 @@ use synth_pool.native_synth_fntramps;
 use synth_walk.native_synth_hashsteps;
 use synth_walk.native_synth_walkers;
 use synth.rt_has;
-// D2c cut 2: one little-endian u32 into a byte band (the thunk
 use native_dl.build_native_os_dl;
 use native_dl.build_native_os_dl_s;
+// N1.1g: the eq step synthesis rides the comparison plans
+// session 59: the slice-element walker synth rides the Bin laws
+// D2-LNX cut 3: the .so artifact road (the dlinit module build +
+// the ET_DYN writer)
+// D2-LNX cut 1: the road router — an ffi-carrying build takes the
+// dynamic family (PT_INTERP + PT_DYNAMIC + the RW dyn PT_LOAD);
+// the plain road is the historical static bytes whole
+// the rewrite/synthesis family, split out (the ladder's calls)
+// D2c cut 2: one little-endian u32 into a byte band (the thunk
 // band's builder — the fixed words pinned against the assembler,
 // the bl the one computed seat)
 pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {

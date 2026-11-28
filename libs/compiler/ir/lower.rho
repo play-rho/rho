@@ -73,6 +73,7 @@ use lay.SDelta;
 use lay.CDelta;
 use lay.EDelta;
 use lay.elayout_of_inst;
+use lay.LHDR;
 use modsys;
 use modsys.Module;
 use parse;
@@ -149,8 +150,6 @@ use lower_state.lookup_bind;
 use lower_state.rebind;
 use lower_state.materialize;
 use lower_state.lanes00;
-// the Ty→IrTy map family, split out (internal to the
-// package — every walk in this file calls in)
 use lower_tymap.row_lanes_of;
 use lower_tymap.elay_of_ty_w;
 use lowmetric.newline_offsets;
@@ -238,8 +237,6 @@ use lowhelp.ls_empty;
 use lowhelp.st_name;
 use lowhelp.NBld;
 use lowidx.bounds_check;
-use lowidx.signed_range_trap;
-use lowidx.wide_range_trap;
 use lowidx.elem_addr;
 use lowidx.elem_width_of;
 use lowidx.lane_to_i32;
@@ -276,6 +273,10 @@ use lowret.unbox_call_row;
 use lowret.ret_val_seat;
 use lowpeek.emit_peek_releases;
 use lowpeek.emit_peek_releases_for_jump;
+use lowidx.signed_range_trap;
+use lowidx.wide_range_trap;
+// the Ty→IrTy map family, split out (internal to the
+// package — every walk in this file calls in)
 // ---- the naming law ----------------------------------------------------------------------
 // the IR-level fn name: home-qualified; methods ride their owner
 // (T.m keys apart from a free fn m in the same module); when the

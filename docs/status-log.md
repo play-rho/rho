@@ -6,7 +6,7 @@ single section of `TODO.md` until 2026-10-11 (row **D1**), when the
 monolith was split and the log cut at session-date boundaries into the
 files below.
 
-**The live file is [`status-log/2026-11-28-session-200.md`](status-log/2026-11-28-session-200.md) —
+**The live file is [`status-log/2026-11-28-session-201.md`](status-log/2026-11-28-session-201.md) —
 new entries go to its top, and its heading keeps saying so.** When it
 approaches 1,000 lines, cut a new one at a session boundary, name it
 for the date span it covers, and move the entries down — never merge
@@ -14,6 +14,7 @@ two files back together.
 
 | file | span | lines | what it covers |
 | --- | --- | ---: | --- |
+| [`2026-11-28-session-201.md`](status-log/2026-11-28-session-201.md) | 2026-11-28 | 102 | session 201 (the shadow-sweep wave lands whole in five verified commits; wr19-imports reconciles into master; PERF P7 + I4 register; the mac futex wake-class heal) |
 | [`2026-11-28-session-200.md`](status-log/2026-11-28-session-200.md) — **live** | 2026-11-28 … | — | session 200 (the P6 fill-elision retired on the boundary law's measurement; W.R19 A8 lands whole) |
 | [`2026-11-27-session-199.md`](status-log/2026-11-27-session-199.md) | 2026-11-27 … | 60 | session 199 (the cut-5 retirement: the boundary law's third clause — a probe fixture's win is necessary, never sufficient) |
 | [`2026-11-27-session-198.md`](status-log/2026-11-27-session-198.md) | 2026-11-27 | 114 | session 198 (the review arc, the two tier-0 catches — the survivor class and the irgen_load fmt drift — the port map's two missing rows, the I5 census-driven fusion cuts 2–4, the I7 refutation, the tier-0 wall baseline 985–1018s) |

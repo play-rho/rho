@@ -82,11 +82,7 @@ NONLITERAL_ALLOW = {
 }
 
 # ---- catalog rows nothing reaches yet, message-keyed, with a reason ----
-DOC_ONLY_ALLOW = {
-    "index out of range":
-        "pending W.R19 C1 (the conversion seam); retires `make count"
-        " negative` at its landing",
-}
+DOC_ONLY_ALLOW = {}
 
 # ---- self-minted traps reachable only through a compiler defect ----
 # (an entry retires when the message becomes a catalog row — the
@@ -114,7 +110,7 @@ SELF_NONLITERAL_ALLOW = {
         " runtime — the literals are label fragments",
     "libs/compiler/ir/lowidx.rho:215":
         "the bounds seat threads the message its call sites mint",
-    "libs/compiler/ir/lower.rho:643":
+    "libs/compiler/ir/lower.rho:644":
         "the generic trap re-mint threads a message built earlier",
 }
 
