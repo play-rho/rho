@@ -76,10 +76,17 @@ EOF
     rm -f "$1/catalog.rows"
 }
 
-pc() { python3 tools/panic_cov.py --root "$1" 2>&1; }
+# the mini tree seeds `index out of range` as its pending row —
+# the real tree's DOC_ONLY_ALLOW retired at C1's landing (the row
+# became code-backed), so the battery registers its own via the
+# tool's --doc-allow seat
+pc() { python3 tools/panic_cov.py --root "$1" \
+    --doc-allow 'index out of range' 2>&1; }
 
 # ---- 1: the real tree is green -----------------------------------------------
-pc . > /tmp/pcov_t1.log 2>&1; rc=$?
+# the real tree's allowlists are its own (the flag would mark the
+# code-backed index row stale) — the plain invocation here
+python3 tools/panic_cov.py --root . > /tmp/pcov_t1.log 2>&1; rc=$?
 grep -q "^verdict: ok$" /tmp/pcov_t1.log \
     && grep -q ' self-minted + 4 host)' /tmp/pcov_t1.log \
     && [ "$rc" -eq 0 ]

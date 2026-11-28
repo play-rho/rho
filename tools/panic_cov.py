@@ -110,7 +110,7 @@ SELF_NONLITERAL_ALLOW = {
         " runtime — the literals are label fragments",
     "libs/compiler/ir/lowidx.rho:215":
         "the bounds seat threads the message its call sites mint",
-    "libs/compiler/ir/lower.rho:644":
+    "libs/compiler/ir/lower.rho:645":
         "the generic trap re-mint threads a message built earlier",
 }
 
@@ -394,7 +394,13 @@ def main():
     ap = argparse.ArgumentParser(description="the panic catalog checker")
     ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent),
                     help="the tree to scan (default: this checkout)")
+    ap.add_argument("--doc-allow", action="append", default=[],
+                    help="register a pending catalog row (the battery's"
+                    " mini tree seeds one; the real tree's DOC_ONLY_ALLOW"
+                    " holds its own)")
     args = ap.parse_args()
+    for m in args.doc_allow:
+        DOC_ONLY_ALLOW[m] = "battery-injected pending row"
     root = Path(args.root)
     if not (root / "docs/panics.md").exists():
         print(f"parse error: {root} does not look like the tree"
