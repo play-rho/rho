@@ -1,0 +1,57 @@
+// spec: std.regex's compile-refusal catalog — every malformed-
+// pattern class pinned by its exact named message (the named-
+// refusal catalog's own convention): the empty alternation arms,
+// the dangling and doubled quantifiers, the {m,n} brace family
+// (the number, the closing brace, the order, the 1000 expansion
+// cap), the unbalanced group brackets, and the atom-hungry end.
+// The main regex row feeds only lawful patterns; this row is the
+// negative half.
+// exit: 0
+// out: 1 [(|a)] an empty '|' arm refuses (the pattern needs an atom before '|')
+// out: 2 [(a|)] an empty '|' arm refuses (the pattern needs an atom after '|')
+// out: 3 [*a] nothing to repeat (the quantifier '*' has no operand)
+// out: 4 [a**] a quantifier may not follow a quantifier ('*')
+// out: 5 [a{2,1}] the repeat '{m,n}' wants m <= n
+// out: 6 [a{2] the repeat '{m,n}' wants '}' (found 'the end of the pattern')
+// out: 7 [a{x}] the repeat '{m,n}' wants a number (found 'x')
+// out: 8 [a{2,1001}] the repeat bound exceeds 1000 (the expansion cap)
+// out: 9 [(ab] unclosed '(' in the pattern
+// out: 10 [ab)] unbalanced ')' in the pattern
+// out: 11 [()] compiled:true empty-match:true
+use std.regex.compile;
+use std.regex.is_match;
+fn refused(p: string) -> string {
+  match compile(p) {
+    Result.Ok(_) => {
+      return "COMPILED (want a refusal)";
+    },
+    Result.Err(e) => {
+      return e;
+    },
+  }
+}
+fn main() -> i32 {
+  printf("1 [(|a)] {}\n", refused("(|a)"));
+  printf("2 [(a|)] {}\n", refused("(a|)"));
+  printf("3 [*a] {}\n", refused("*a"));
+  printf("4 [a**] {}\n", refused("a**"));
+  printf("5 [a{{2,1}}] {}\n", refused("a{2,1}"));
+  printf("6 [a{{2}}] {}\n", refused("a{2"));
+  printf("7 [a{{x}}] {}\n", refused("a{x}"));
+  printf("8 [a{{2,1001}}] {}\n", refused("a{2,1001}"));
+  printf("9 [(ab] {}\n", refused("(ab"));
+  printf("10 [ab)] {}\n", refused("ab)"));
+  // the empty group is the ONE accepted odd shape: it compiles
+  // and matches the empty string at every position (the other
+  // engines' own law) — pinned so the acceptance is a decision,
+  // not an accident
+  match compile("()") {
+    Result.Ok(re) => {
+      printf("11 [()] compiled:{} empty-match:{}\n", is_match(re, "abc"), is_match(re, ""));
+    },
+    Result.Err(e) => {
+      printf("11 [()] refused: {}\n", e);
+    },
+  }
+  return 0;
+}

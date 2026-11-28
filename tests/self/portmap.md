@@ -47,6 +47,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | cli | timing_flag |  |  |
 | cli | bare_dash_is_a_path |  |  |
 | cli | import_memory_flags |  |  |
+| cli | fmtbatch_verb |  |  |
 | lex | keywords | facade:"the keyword table is total" |  |
 | lex | type_keywords | facade:"the keyword table is total" | the 15 type words ride the same sweep |
 | lex | idents | facade:"the scanner resolves keywords against identifiers" |  |
