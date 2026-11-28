@@ -470,7 +470,14 @@ the landed slices — lives in the phase file; this is the map onto them.
       3,767 at registration: the accrual continues, new code pays
       the same debt; the compound-assign forms already see 55 uses,
       adoption at 1.4% — and the span-returning `std.text` API are
-      the next two).
+      the next two). **Cut 1 landed 2026-11-28 (session 201, std
+      first)**: std/collections' four clear single-arm Option
+      matches migrate onto the if-let form (Map.has's wildcard, the
+      get_or fall-through, the two empty-None walks) — the sweep's
+      rule is the clear shape only: the peeked-weak rows keep their
+      named binders (the peeked-Option ownership law), the two-arm
+      bodies with side effects keep their matches. The census's
+      tree-wide counts stay the backlog's input; std leads.
       Remaining order:
       B1/B2 (the printer's
       surface-form policy — B2 LANDED 2026-11-27, session 199, one
