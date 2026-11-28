@@ -1449,7 +1449,11 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     ck.loops.push(loop_ck(e.label, true));
     wlk.stmt_check_w(mut ck, mut e.body.get());
     let top = ck.loops.get(ck.loops.len() - 1).get();
-    let lt: Ty = if top.ty_set { top.ty } else { Ty.Unit };
+    let lt: Ty = if top.ty_set {
+      top.ty
+    } else {
+      Ty.Unit
+    };
     ck.loops.pop();
     return lt;
   }

@@ -1238,7 +1238,11 @@ pub fn low_loop[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) -> Val {
   // B3: a value-loop's type is its break values' (the checker's
   // law) — the exit gains the value param, the expression reads it
   let lt = expr_ty(mut lw.ck, s, Option.None);
-  let res: Ty = if lw.ck.err != "" || same(lt, Ty.Unit) || same(lt, Ty.Err) { Ty.Err } else { lt };
+  let res: Ty = if lw.ck.err != "" || same(lt, Ty.Unit) || same(lt, Ty.Err) {
+    Ty.Err
+  } else {
+    lt
+  };
   if lw.ck.err != "" {
     lw.ck.err = "";
   }

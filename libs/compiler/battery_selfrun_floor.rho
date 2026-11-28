@@ -351,7 +351,6 @@ test "fmt: the B3 sigil labels print authored (value break, loop expr)" {
   let again = fmt_once(got);
   assert(again == want);
 }
-
 // the sigil forms' behavior through the whole self pipeline —
 // the same fixture the boot suite judges (both runners, one text)
 test "the floor's B3 battery: sigil labels + value break through self" {
@@ -365,7 +364,6 @@ test "the floor's B3 battery: sigil labels + value break through self" {
   }
   assert(r.results.get(0).get() == 0);
 }
-
 test "fmt: the comment law — leading blocks, trailing claims, the tail" {
   let src = "// file head\nstruct S {\n  // before a\n  a: i32,\n  b: i32,  // after b\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  let x = 1;  // trailing let\n  // before return\n  return x;\n}\n// tail one\n// tail two\n";
   let want = "// file head\nstruct S {\n  // before a\n  a: i32,\n  // after b\n  b: i32,\n  // between two\n  // comments\n  c: i32,\n}\nenum E2 {\n  // v comment\n  V(i32),\n  W,\n}\nfn main() -> i32 {\n  // trailing let\n  let x = 1;\n  // before return\n  return x;\n}\n// tail one\n// tail two\n";

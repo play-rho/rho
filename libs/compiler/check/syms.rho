@@ -289,7 +289,6 @@ pub struct LoopCk {
 pub fn loop_ck(label: string, is_loop: bool) -> LoopCk {
   return LoopCk { label, ty: Ty.Unit, ty_set: false, has_val: false, has_unit: false, is_loop };
 }
-
 pub struct Ck {
   pub g: Graph,
   pub prelude: Module,

@@ -794,7 +794,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     f_stmt(mut f, n, f.sdepth);
     return;
   }
-    if k == NodeKind.Loop as i32 {
+  if k == NodeKind.Loop as i32 {
     // B3 (W.R19): a loop EXPRESSION — the statement shape carries
     // it (braces own their lines), and the shape re-parses in
     // expression position

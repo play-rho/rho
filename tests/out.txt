@@ -386,6 +386,7 @@ ok   file:tests/eq/slotwise_test.rho
 ok   file:tests/inc/const_edit_test.rho
 ok   file:tests/inc/shape_edit_test.rho
 ok   file:tests/inc/sig_edit_test.rho
+ok   file:tests/ir/labels_sigil_test.rho
 ok   file:tests/lang/agg_multi_managed_test.rho
 ok   file:tests/lang/agg_return_audit_test.rho
 ok   file:tests/lang/alias_test.rho
@@ -724,4 +725,4 @@ ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-726/726 passed
+727/727 passed
