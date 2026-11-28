@@ -124,6 +124,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | check | repr_c_layout_pins | facade:"repr(C) parses, dumps, formats, and pins the C layout (W.0.4.0 31, 3a)" | the same declaration, the same offsets on both roads: P [0,8,16,18] 24/8, Q [0,4] 8/4 |
 | check | advisories_warn_not_refuse | facade:"diag errors are visible, warnings are not fatal" | D7b left this row unmarked; tests/lang/lints_test rides both runners |
 | check | b3_labels_law | facade:"make, the ? channel, labels, and unknown types refuse by name" - the B3 sigil-law rows joined it in cut 2; the floor run rows ride battery_selfrun_floor |  |
+| check | b5_derive_law | facade:"make, the ? channel, labels, and unknown types refuse by name" - the B5 derive-law rows joined it (the check_src twins in battery_stmt) |  |
 | wasm | roundtrip_add | facade:"wasm roundtrip: add(i32, i32) through writer, loader, executor" |  |
 | wasm | loop_factorial | facade:"wasm roundtrip: an iterative factorial through a loop" |  |
 | wasm | wasi_hello | facade:"wasm wasi: fd_write captures, proc_exit stops" |  |

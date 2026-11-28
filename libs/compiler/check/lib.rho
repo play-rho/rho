@@ -62,6 +62,7 @@ pub use impls.impl_print_method;
 pub use impls.from_method;
 pub use impls.find_method_in;
 use tyutil;
+use zerosafe.zero_safe_ck;
 use tyutil.int_suffix_ty;
 use tyutil.ty_zero_safe;
 use tyutil.is_comparison;
@@ -374,10 +375,43 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // every slot default-safe, no hand-written twin
   if d.derived {
     let is_dbg = tn == "Debug";
-    let okt = tn == "Eq" || tn == "Hash" || is_dbg;
+    // B5 (W.R19): Clone and Default join the derive set — struct
+    // targets in this cut (an enum's tag dispatch and its zero
+    // hand-write), Default's slots pre-gate zero-safe, Clone's slot
+    // law rides the minted body's own check
+    let is_dflt = tn == "Default";
+    let is_cln = tn == "Clone";
+    let okt = tn == "Eq" || tn == "Hash" || is_dbg || is_dflt || is_cln;
     if !okt {
-      bail(mut ck, "only Eq, Hash, and Debug derive (the §25 law; '" + tn + "' has no compiler-generated body)");
+      bail(mut ck, "only Eq, Hash, Debug, Clone, and Default derive (the §25 law; '" + tn + "' has no compiler-generated body)");
       return;
+    }
+    if is_dflt || is_cln {
+      match lookup_type(ck, m, d.target) {
+        Option.Some(ts) => {
+          if ts.decl.kind != NodeKind.StructDecl {
+            bail(mut ck, "derive " + tn + " targets a struct in this cut — an enum's " + if is_dflt {
+              "zero law"
+            } else {
+              "tag dispatch"
+            } + " hand-writes the impl");
+            return;
+          }
+          if ts.decl.gparams.len() > 0 {
+            bail(mut ck, "a derive targets a non-generic aggregate in 0.4.0 — a generic target hand-writes the impl with its own bounds");
+            return;
+          }
+          if is_dflt {
+            for f in ts.decl.fields.items() {
+              if !zero_safe_ck(mut ck, f.ty) {
+                bail(mut ck, "derive Default cannot derive '" + d.target + "' — a non-zero-safe slot ('" + render(f.ty) + "') refuses; hand-write the impl");
+                return;
+              }
+            }
+          }
+        },
+        Option.None => {},
+      }
     }
     match lookup_type(ck, m, d.target) {
       Option.Some(ts) => {
@@ -455,6 +489,39 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
             seat_member(mut ck, mut d, m, dm, sty);
             dm.params.get(0).get().ty = Option.Some(sty);
             ck.rec.recv.push(CkNamed { owner: d.span.off, name: dm.name, ty: sty });
+            fn_check(mut ck, dm);
+          }
+        },
+        Option.None => {},
+      }
+    }
+    // B5: the Clone/Default mints seat exactly like Debug's (the
+    // precondition IS the gate above — refused derives mint
+    // nothing); Default re-checks its zero law here silently, and
+    // Clone's slot law rides the minted body's own check
+    if is_dflt || is_cln {
+      match lookup_type(ck, m, d.target) {
+        Option.Some(ts) => {
+          let mut lawful = true;
+          if is_dflt {
+            for f in ts.decl.fields.items() {
+              if !zero_safe_ck(mut ck, f.ty) {
+                lawful = false;
+              }
+            }
+          }
+          if lawful && d.methods.len() == 0 {
+            let sty = Ty.App(d.target, make([]Ty, 0, Ty.Err), "");
+            let mut dm = if is_cln {
+              mint_clone_method(d, ts.decl)
+            } else {
+              mint_default_method(mut ck, d, ts.decl)
+            };
+            seat_member(mut ck, mut d, m, dm, sty);
+            if is_cln {
+              dm.params.get(0).get().ty = Option.Some(sty);
+              ck.rec.recv.push(CkNamed { owner: d.span.off, name: dm.name, ty: sty });
+            }
             fn_check(mut ck, dm);
           }
         },
@@ -856,6 +923,8 @@ use audit.ty_validate_decl;
 use audit.ty_validate_pin;
 use audit.tail_set_walk;
 use build.debug_derive_refusal;
+use build.mint_clone_method;
+use build.mint_default_method;
 use build.range_bound_is_literal;
 use build.neg_bare_lit;
 use build.range_bound_is_bare_lit;

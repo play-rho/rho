@@ -1,0 +1,98 @@
+// zerosafe.rho — B5 (W.R19): the zero-safe law, widened to boot's
+// ck_zero_safe text — one law, both compilers. Option is zero-safe
+// (None-first, any T); a zero-safe ENUM is its first variant with
+// per-slot zeros; an array is zero-safe exactly when its element
+// is. The enum lookup needs the checker, so the seat takes one —
+// the old pure tyutil shape missed all three arms (the
+// struct-literal zero-safe field law read narrower on this road: a
+// parity defect the B5 gate's own twin caught). Own file: tyutil
+// cannot import syms (the module-cycle law), and the callers all
+// live in check/.
+use ty;
+use ty.Ty;
+use parse.NodeKind;
+use syms.Ck;
+use syms.lookup_type;
+pub fn zero_safe_ck(mut ck: Ck, t: Ty) -> bool {
+  match t {
+    Ty.Unit => {
+      return true;
+    },
+    Ty.Err => {
+      return true;
+    },
+    Ty.Bool => {
+      return true;
+    },
+    Ty.Str => {
+      return false;
+    },
+    Ty.Slice(els) => {
+      return false;
+    },
+    Ty.Weak(els) => {
+      return false;
+    },
+    Ty.Shared(_) => {
+      // W.0.2.3h §27-4: a reference, never zero-safe
+      return false;
+    },
+    Ty.Atomic(els2) => {
+      // the slot is zero-safe exactly when its scalar is
+      if len(els2) > 0 {
+        return zero_safe_ck(mut ck, els2[0]);
+      }
+      return false;
+    },
+    Ty.Array(els3, _) => {
+      if len(els3) > 0 {
+        return zero_safe_ck(mut ck, els3[0]);
+      }
+      return false;
+    },
+    Ty.Fn(_, _) => {
+      return false;
+    },
+    Ty.App(name, _, _) => {
+      if name == "Option" {
+        return true;
+      }
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            if ts.decl.variants.len() == 0 {
+              return true;
+            }
+            let v0 = ts.decl.variants.get(0).get();
+            if v0.form == 0 {
+              return true;
+            }
+            if v0.form == 1 {
+              let mut i: usize = 0;
+              while i < v0.tuple_tys.len() {
+                if !zero_safe_ck(mut ck, v0.tuple_tys.get(i).get()) {
+                  return false;
+                }
+                i = i + 1;
+              }
+              return true;
+            }
+            let mut i2: usize = 0;
+            while i2 < v0.fields.len() {
+              if !zero_safe_ck(mut ck, v0.fields.get(i2).get().ty) {
+                return false;
+              }
+              i2 = i2 + 1;
+            }
+            return true;
+          }
+        },
+        Option.None => {},
+      }
+      return false;
+    },
+    _ => {
+      return true;
+    },
+  }
+}

@@ -1000,6 +1000,62 @@ test "make, the ? channel, labels, and unknown types refuse by name" {
       assert(false);
     },
   }
+  // B5 (W.R19): the derive Clone/Default laws through the self
+  // checker — the twin of boot's checktest b5_derive_law
+  match check.check_src("struct Inner { a: i32, b: bool }\nstruct Pt { x: i32, y: i32 }\nstruct Rec { n: i32, p: Pt, in_: Inner }\nderive Clone for Inner;\nderive Clone for Pt;\nderive Clone for Rec;\nenum Opt2 { Off, On(i32) }\nstruct Conf { n: i32, flag: bool, tag: Option[i32], e: Opt2 }\nderive Default for Conf;\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
+  }
+  match check.check_src("struct S { n: i32 }\nderive Ord for S;\n") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "only Eq, Hash, Debug, Clone, and Default derive"));
+    },
+  }
+  match check.check_src("enum E { A, B(i32) }\nderive Default for E;\n") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "derive Default targets a struct in this cut"));
+    },
+  }
+  match check.check_src("struct S { name: string }\nderive Default for S;\n") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "a non-zero-safe slot ('string') refuses"));
+    },
+  }
+  match check.check_src("struct Inner { a: i32 }\nstruct Outer { in_: Inner }\nderive Default for Outer;\n") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "a non-zero-safe slot ('Inner') refuses"));
+    },
+  }
+  match check.check_src("struct S { xs: []i32 }\nderive Clone for S;\nfn main() { let a = S { xs: make([]i32, 2, 0) }; let b = a.clone(); return; }") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "'[]i32' has no methods"));
+    },
+  }
+  match check.check_src("struct S { n: i32 }\nderive Clone for S;\nimpl Clone for S {\n  fn clone(self) -> S { return S { n: self.n }; }\n}\n") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "duplicates every method"));
+    },
+  }
   // B3 (W.R19): the sigil laws through the self checker — the same
   // rows boot's checktest b3_labels_law pins
   match check.check_src("fn main() -> i32 { let x: i64 = 'outer: loop { break 'outer 5 as i64; }; 'count: while x > 0 { break 'count; continue 'count; } return 0; }") {

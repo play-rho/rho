@@ -1,5 +1,5 @@
 // spec: type-system §25 — Show has no compiler-generated body
-// expect: only Eq, Hash, and Debug derive
+// expect: only Eq, Hash, Debug, Clone, and Default derive
 struct Pt {
   x: i32,
 }

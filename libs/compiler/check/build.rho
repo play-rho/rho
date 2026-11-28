@@ -13,6 +13,7 @@ use syms.Ck;
 use lex;
 use lex.span;
 use lex.Span;
+use syms.lookup_type;
 use syms.lookup_type_closure;
 use ty;
 use ty.Ty;
@@ -364,6 +365,236 @@ fn mk_debug_enum(sp: Span, decl: Node) -> Node {
 // The method node: fn debug(self) -> string { return <expr>; }
 // — the receiver stays bare (the caller stamps it and rows the
 // stamp, C-2a's own law)
+// B5 (W.R19): the zero-expression builder for derive Default — the
+// zero of a zero-safe type (zerosafe's own law): scalars are
+// bare literals (the adaptation seats them at the field's type),
+// Option is Option.None, a zero-safe enum is its FIRST VARIANT with
+// per-slot zeros (the unit form is the variant VALUE — a field over
+// the enum's path, the parser's own shape; a payload form is the
+// ctor METHOD), an array is the repeat [zero; N]. None outside the
+// law — the gate refused those before the mint ran.
+pub fn mk_zero(ck: Ck, sp: Span, t: Ty) -> Option[Node] {
+  match t {
+    Ty.Array(els, n) => {
+      if len(els) == 0 {
+        return Option.None;
+      }
+      match mk_zero(ck, sp, els[0]) {
+        Option.Some(z) => {
+          let mut rep = parse.node(NodeKind.ArrayRep, sp);
+          rep.elem = Option.Some(els[0]);
+          let mut cnt = parse.node(NodeKind.Int, sp);
+          cnt.ival = n as u64;
+          rep.count = Option.Some(cnt);
+          rep.fill = Option.Some(z);
+          return Option.Some(rep);
+        },
+        Option.None => {},
+      }
+      return Option.None;
+    },
+    Ty.Bool => {
+      let mut n = parse.node(NodeKind.Bool, sp);
+      n.bval = false;
+      return Option.Some(n);
+    },
+    Ty.F32 => {
+      let mut n = parse.node(NodeKind.Float, sp);
+      n.fval = 0.0;
+      return Option.Some(n);
+    },
+    Ty.F64 => {
+      let mut n = parse.node(NodeKind.Float, sp);
+      n.fval = 0.0;
+      return Option.Some(n);
+    },
+    Ty.Str => {
+      let mut n = parse.node(NodeKind.Str, sp);
+      n.sval = "";
+      return Option.Some(n);
+    },
+    Ty.I8 => {
+      let mut n = parse.node(NodeKind.Int, sp);
+      n.ival = 0;
+      return Option.Some(n);
+    },
+    Ty.I16 => {
+      let mut n = parse.node(NodeKind.Int, sp);
+      n.ival = 0;
+      return Option.Some(n);
+    },
+    Ty.I32 => {
+      let mut n = parse.node(NodeKind.Int, sp);
+      n.ival = 0;
+      return Option.Some(n);
+    },
+    Ty.I64 => {
+      let mut n = parse.node(NodeKind.Int, sp);
+      n.ival = 0;
+      return Option.Some(n);
+    },
+    Ty.U8 => {
+      let mut n = parse.node(NodeKind.Int, sp);
+      n.ival = 0;
+      return Option.Some(n);
+    },
+    Ty.U16 => {
+      let mut n = parse.node(NodeKind.Int, sp);
+      n.ival = 0;
+      return Option.Some(n);
+    },
+    Ty.U32 => {
+      let mut n = parse.node(NodeKind.Int, sp);
+      n.ival = 0;
+      return Option.Some(n);
+    },
+    Ty.U64 => {
+      let mut n = parse.node(NodeKind.Int, sp);
+      n.ival = 0;
+      return Option.Some(n);
+    },
+    Ty.Usize => {
+      let mut n = parse.node(NodeKind.Int, sp);
+      n.ival = 0;
+      return Option.Some(n);
+    },
+    Ty.V128 => {
+      let mut n = parse.node(NodeKind.Int, sp);
+      n.ival = 0;
+      return Option.Some(n);
+    },
+    Ty.App(name, _, _) => {
+      if name == "Option" {
+        // the qualified variant VALUE: a field over the enum's path
+        let mut p = parse.node(NodeKind.Path, sp);
+        p.segs.push("Option");
+        let mut n = parse.node(NodeKind.Field, sp);
+        n.lhs = Option.Some(p);
+        n.name = "None";
+        return Option.Some(n);
+      }
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            if ts.decl.variants.len() == 0 {
+              return Option.None;
+            }
+            let v0 = ts.decl.variants.get(0).get();
+            if v0.form == 0 {
+              let mut p = parse.node(NodeKind.Path, sp);
+              p.segs.push(ts.decl.name);
+              let mut n = parse.node(NodeKind.Field, sp);
+              n.lhs = Option.Some(p);
+              n.name = v0.name;
+              return Option.Some(n);
+            }
+            let mut p = parse.node(NodeKind.Path, sp);
+            p.segs.push(ts.decl.name);
+            let mut call = parse.node(NodeKind.Method, sp);
+            call.lhs = Option.Some(p);
+            call.name = v0.name;
+            if v0.form == 1 {
+              let mut i: usize = 0;
+              while i < v0.tuple_tys.len() {
+                match mk_zero(ck, sp, v0.tuple_tys.get(i).get()) {
+                  Option.Some(z) => {
+                    call.args.push(z);
+                  },
+                  Option.None => {
+                    return Option.None;
+                  },
+                }
+                i = i + 1;
+              }
+            } else {
+              let mut i: usize = 0;
+              while i < v0.fields.len() {
+                let vf = v0.fields.get(i).get();
+                match mk_zero(ck, sp, vf.ty) {
+                  Option.Some(z) => {
+                    call.args.push(z);
+                    call.arg_names.push(vf.name);
+                  },
+                  Option.None => {
+                    return Option.None;
+                  },
+                }
+                i = i + 1;
+              }
+            }
+            return Option.Some(call);
+          }
+        },
+        Option.None => {},
+      }
+      return Option.None;
+    },
+    _ => {},
+  }
+  return Option.None;
+}
+// the derive Clone mint — `fn clone(self) -> S { return S { f:
+// self.f.clone(), … }; }` (the deep slotwise law; the body checks
+// like user code, so a slot with no Clone refuses through the
+// method-resolution law, the Debug mint's precedent)
+pub fn mint_clone_method(d: Node, decl: Node) -> Node {
+  let mut fn_n = parse.node(NodeKind.Fn, d.span);
+  fn_n.name = "clone";
+  fn_n.owner = d.target;
+  fn_n.params.push(Param { name: "self", ty: Option.None, is_mut: false, variadic: false });
+  fn_n.ret = Option.Some(Ty.App(d.target, make([]Ty, 0, Ty.Err), ""));
+  let mut blk = parse.node(NodeKind.Block, d.span);
+  let mut ret = parse.node(NodeKind.Return, d.span);
+  let mut lit = parse.node(NodeKind.StructLit, d.span);
+  lit.segs.push(d.target);
+  let mut recv = parse.node(NodeKind.Path, d.span);
+  recv.segs.push("self");
+  for f in decl.fields.items() {
+    lit.fnames.push(f.name);
+    let mut fr = parse.node(NodeKind.Field, d.span);
+    fr.lhs = Option.Some(recv);
+    fr.name = f.name;
+    let mut cl = parse.node(NodeKind.Method, d.span);
+    cl.lhs = Option.Some(fr);
+    cl.name = "clone";
+    lit.fvals.push(cl);
+  }
+  ret.expr1 = Option.Some(lit);
+  blk.stmts.push(ret);
+  fn_n.body = Option.Some(blk);
+  return fn_n;
+}
+// the derive Default mint — `fn default() -> S { return S { f:
+// <zero>, … }; }` (the zero law pre-gated; the builder answers None
+// outside it, and the mint falls back to the int zero total)
+pub fn mint_default_method(mut ck: Ck, d: Node, decl: Node) -> Node {
+  let mut fn_n = parse.node(NodeKind.Fn, d.span);
+  fn_n.name = "default";
+  fn_n.owner = d.target;
+  fn_n.ret = Option.Some(Ty.App(d.target, make([]Ty, 0, Ty.Err), ""));
+  let mut blk = parse.node(NodeKind.Block, d.span);
+  let mut ret = parse.node(NodeKind.Return, d.span);
+  let mut lit = parse.node(NodeKind.StructLit, d.span);
+  lit.segs.push(d.target);
+  for f in decl.fields.items() {
+    lit.fnames.push(f.name);
+    let zf = mk_zero(ck, d.span, f.ty);
+    match zf {
+      Option.Some(z) => {
+        lit.fvals.push(z);
+      },
+      Option.None => {
+        let mut n = parse.node(NodeKind.Int, d.span);
+        n.ival = 0;
+        lit.fvals.push(n);
+      },
+    }
+  }
+  ret.expr1 = Option.Some(lit);
+  blk.stmts.push(ret);
+  fn_n.body = Option.Some(blk);
+  return fn_n;
+}
 pub fn mint_debug_method(d: Node, decl: Node) -> Node {
   let mut fn_n = parse.node(NodeKind.Fn, d.span);
   fn_n.name = "debug";

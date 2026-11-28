@@ -16,7 +16,7 @@ use syms.field_visible;
 use syms.field_pkg;
 use tyutil.ty_is_scalar;
 use tyutil.ty_is_err;
-use tyutil.ty_zero_safe;
+use zerosafe.zero_safe_ck;
 use tyutil.ty_gsub;
 use tyutil.pt_is_var;
 use tyutil.var_name;
@@ -311,7 +311,7 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
           }
           fi = fi + 1;
         }
-        if !given && !ty_zero_safe(df.ty) {
+        if !given && !zero_safe_ck(mut ck, df.ty) {
           bail(mut ck, "the payload field '" + df.name + "' is not zero-safe; " + "it must be initialized");
           return Ty.Err;
         }

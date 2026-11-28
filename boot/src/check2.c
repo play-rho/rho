@@ -780,15 +780,53 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
     // module (the duplicate-impl law below covers the pair)
     if (im->u.impl_.derived) {
         bool is_dbg = trait == prelude_trait(c, "Debug");
+        bool is_dflt = trait == prelude_trait(c, "Default");
+        bool is_cln = trait == prelude_trait(c, "Clone");
         bool ok_trait = trait == prelude_trait(c, "Eq")
                         || trait == prelude_trait(c, "Hash")
-                        || is_dbg;
+                        || is_dbg || is_dflt || is_cln;
         if (!ok_trait) {
-            diag_err(im->span, "only Eq, Hash, and Debug derive (the "
-                     "§25 law; '%s' has no compiler-generated body)",
+            diag_err(im->span, "only Eq, Hash, Debug, Clone, and Default "
+                     "derive (the §25 law; '%s' has no compiler-generated "
+                     "body)",
                      sym_str(tsegs[ALEN(tsegs) - 1]));
             c->ok = false;
             return;
+        }
+        // B5 (W.R19): Clone and Default derive struct targets in this
+        // cut — an enum's tag dispatch (Clone) and its zero (Default)
+        // hand-write the impl; Default's slots pre-gate zero-safe (the
+        // zero cannot be expressed outside the law). Clone's slot law
+        // rides the minted body's own check (self.f.clone() through
+        // the method-resolution law), the Debug precedent
+        if (is_dflt || is_cln) {
+            if (!tts || tts->decl->kind != ND_STRUCT) {
+                diag_err(im->span, "derive %s targets a struct in this "
+                         "cut — an enum's %s hand-writes the impl",
+                         is_dflt ? "Default" : "Clone",
+                         is_dflt ? "zero law" : "tag dispatch");
+                c->ok = false;
+                return;
+            }
+            if (ALEN(tts->decl->u.struct_.gparams)) {
+                diag_err(im->span, "a derive targets a non-generic "
+                         "aggregate in 0.4.0 — a generic target "
+                         "hand-writes the impl with its own bounds");
+                c->ok = false;
+                return;
+            }
+            if (is_dflt) {
+                const char *bad = NULL;
+                if (!ck_default_derive_ok(c, tts->decl, &bad)) {
+                    diag_err(im->span, "derive Default cannot derive "
+                             "'%s' — a non-zero-safe slot ('%s') "
+                             "refuses; hand-write the impl",
+                             sym_str(target), bad ? bad : "?");
+                    c->ok = false;
+                    return;
+                }
+            }
+            return;   // the mint rides the body pass (check.c)
         }
         if (!tts || (tts->decl->kind != ND_STRUCT
                      && tts->decl->kind != ND_ENUM)) {

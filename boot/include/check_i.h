@@ -468,6 +468,12 @@ bool ck_debug_derivable(Ck *c, Node *decl);     // pure: the derive's
                                                 // whole law — the
                                                 // mint's precondition
 Node *ck_mint_debug_method(Node *im, Node *decl);   // the derived
+
+// B5 (W.R19): derive Clone and derive Default — the gates and the
+// body mints (check_derive.c; the Debug lane's own shape)
+bool ck_default_derive_ok(Ck *c, Node *decl, const char **bad);
+Node *ck_mint_clone_method(Ck *c, Node *im, Node *decl);
+Node *ck_mint_default_method(Ck *c, Node *im, Node *decl);
                                                 // body (check_debug.c)
 bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from);
 Node *ck_from_method(Ck *c, Ty *ftarget, Ty *ferr, Module *from);   // B1:

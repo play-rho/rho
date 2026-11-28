@@ -42,6 +42,7 @@ LANDED = {
 # Facade white-box blocks are named `facade:"<block title>"`.
 MARKS = {
     ("check", "b3_labels_law"): ('facade:"make, the ? channel, labels, and unknown types refuse by name" - the B3 sigil-law rows joined it in cut 2; the floor run rows ride battery_selfrun_floor', ""),
+    ("check", "b5_derive_law"): ('facade:"make, the ? channel, labels, and unknown types refuse by name" - the B5 derive-law rows joined it (the check_src twins in battery_stmt)', ""),
     ("fmt", "b3_labels_authored"): ('facade:"fmt: the B3 sigil labels print authored (value break, loop expr)" - battery_selfrun_floor, cut 2', ""),
     ("parse", "line_table_edges"): ('facade:"the line table edges: empty and multi-line texts"', ""),
 

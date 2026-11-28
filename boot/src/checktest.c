@@ -993,6 +993,76 @@ static void b3_labels_law(void) {
         "unknown label 'a'");
 }
 
+// ---- B5 (W.R19): derive Clone and derive Default — the gates and
+// the minted-body laws on the boot road
+
+static void b5_derive_law(void) {
+    // the lawful shapes compile: deep clone (nested impls), Default
+    // over scalars/bool/Option/zero-safe enums
+    expect_ok("b5-derive-ok",
+        "struct Inner { a: i32, b: bool }\n"
+        "struct Pt { x: i32, y: i32 }\n"
+        "struct Rec { n: i32, p: Pt, in_: Inner }\n"
+        "derive Clone for Inner;\n"
+        "derive Clone for Pt;\n"
+        "derive Clone for Rec;\n"
+        "enum Opt2 { Off, On(i32) }\n"
+        "struct Conf { n: i32, flag: bool, tag: Option[i32], e: Opt2 }\n"
+        "derive Default for Conf;\n"
+        "fn main() -> i32 {\n"
+        "  let p = Pt { x: 3, y: 9 };\n"
+        "  let q = p.clone();\n"
+        "  let r = Rec { n: 1, p: p, in_: Inner { a: 7, b: false } };\n"
+        "  let r2 = r.clone();\n"
+        "  let c = Conf.default();\n"
+        "  printf(\"{}\\n\", q.x + q.y + r2.n + r2.in_.a + r2.p.x + c.n);\n"
+        "  return 0;\n"
+        "}\n");
+    // the trait set: Ord does not derive
+    expect_fail("b5-trait-set",
+        "struct S { n: i32 }\n"
+        "derive Ord for S;\n",
+        "only Eq, Hash, Debug, Clone, and Default derive");
+    // Default targets a struct: an enum refuses (the zero law)
+    expect_fail("b5-default-enum",
+        "enum E { A, B(i32) }\n"
+        "derive Default for E;\n",
+        "derive Default targets a struct in this cut");
+    // Clone targets a struct in this cut: an enum's tag dispatch
+    // hand-writes
+    expect_fail("b5-clone-enum",
+        "enum E { A, B(i32) }\n"
+        "derive Clone for E;\n",
+        "derive Clone targets a struct in this cut");
+    // Default's zero law: a non-zero-safe slot refuses (a string, a
+    // bare struct)
+    expect_fail("b5-default-string",
+        "struct S { name: string }\n"
+        "derive Default for S;\n",
+        "a non-zero-safe slot ('string') refuses");
+    expect_fail("b5-default-struct",
+        "struct Inner { a: i32 }\n"
+        "struct Outer { in_: Inner }\n"
+        "derive Default for Outer;\n",
+        "a non-zero-safe slot ('Inner') refuses");
+    // Clone's slot law rides the minted body's check: a slot with
+    // no Clone impl refuses through method resolution
+    expect_fail("b5-clone-vec",
+        "struct S { xs: []i32 }\n"
+        "derive Clone for S;\n"
+        "fn main() { let a = S { xs: make([]i32, 2, 0) }; let b = a.clone(); return; }\n",
+        "'[]i32' has no methods");
+    // a duplicate hand twin refuses (the duplicate-impl law covers
+    // the pair)
+    expect_fail("b5-dup-hand",
+        "struct S { n: i32 }\n"
+        "derive Clone for S;\n"
+        "impl Clone for S {\n"
+        "  fn clone(self) -> S { return S { n: self.n }; }\n"
+        "}\n",
+        "duplicates every method");
+}
+
 // system() returns 256*exit (the pkgtest law)
 static Test tests[] = {
     { "for_access_check_free (W.R5)", for_access_check_free },
@@ -1038,6 +1108,7 @@ static Test tests[] = {
     { "folding_basics", folding_basics },
     { "set_overrides", set_overrides },
     { "b3_labels_law (W.R19 B3)", b3_labels_law },
+    { "b5_derive_law (W.R19 B5)", b5_derive_law },
     { "dead_branch_pruning", dead_branch_pruning },
     { 0, 0 },
 };

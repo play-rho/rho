@@ -44,6 +44,7 @@ use impls.q_channel_ok;
 use impls.has_visible_impl;
 use impls.has_visible_impl_hand;
 use tyutil;
+use zerosafe.zero_safe_ck;
 use tyutil.ty_has_var;
 use tyutil.ty_is_int;
 use tyutil.int_suffix_ty;
@@ -1281,7 +1282,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
             }
             fi = fi + 1;
           }
-          if !given && !has_base && !ty_zero_safe(df.ty) {
+          if !given && !has_base && !zero_safe_ck(mut ck, df.ty) {
             bail(mut ck, "the field '" + df.name + "' is not zero-safe; " + "it must be initialized");
             return Ty.Err;
           }
@@ -1360,7 +1361,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     match e.fill {
       Option.None => {
         // the zeroed form requires a zero-safe element (spec §1.3)
-        if !ty_zero_safe(elem) && !ty_is_err(elem) {
+        if !zero_safe_ck(mut ck, elem) && !ty_is_err(elem) {
           bail(mut ck, "make of '" + render(elem) + "' needs a zero-safe element");
         }
       },
