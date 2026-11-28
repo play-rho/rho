@@ -606,7 +606,22 @@ the landed slices — lives in the phase file; this is the map onto them.
       and the kernel's retain consumes-and-yields (the parked slot
       takes the retain's result); the fmt prints the authored
       `..base` first, the fixpoint holds; record_update_test.rho
-      judges 1/1 under both runners) → B3/B5/B6/B7. D1/D2's
+      judges 1/1 under both runners) → B5/B6/B7. **B3 LANDED WHOLE 2026-11-29 (session 203)** — the
+      label sigil `'outer:`, `break ['label] [expr]`, `continue
+      ['label]`, and `loop` as an expression whose type is its
+      break values' type — both compilers, both printers, three
+      cuts: boot's lexer/parse/check/emit/fmt (1bc6d55), the self's
+      twin across lex/parse/check/low/fmt/dump with the
+      block-argument IR's exit-param value seat (d394884), and the
+      migration — the unsigiled forms refuse by name, the bare
+      IDENT after break reads as the carried value, six fixtures +
+      four batteries' embedded sources migrate, and the flip caught
+      boot fmt's second for-label seat printing text that no longer
+      re-parsed (dfcf6d9). Two latent defects healed with the
+      check's loop stack: a break outside any loop and a labeled
+      break through a closure boundary both fell through emit as
+      silent no-ops under the old flat label set. Tier-0 gate GREEN
+      on the whole tree at 253s. D1/D2's
       instruments and D1's hardening are landed. Landed
       2026-11-26/27: A1 (16ba5fa — owns D1's fixture adoption),
       A10 (851a9e8; the arm's signed-only scope + the stale div
