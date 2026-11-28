@@ -102,11 +102,26 @@ typedef struct ModSyms {
 
 typedef struct Local Local;
 
+// B3 (W.R19): the loop stack under check — a break resolves to the
+// innermost entry (or by label); `ty` fills from its first
+// value-carrying break and binds every later one (the law: a loop's
+// type is its break values' type; while/for are unit and refuse a
+// value). Labels live on this stack, so a sibling's label or an
+// enclosing fn's label (through a closure body, whose stack starts
+// empty) refuses here — the old flat per-fn label set passed both.
+typedef struct LoopCk {
+    Sym label;          // SYM_NONE = unlabeled
+    Ty *ty;             // NULL until a value-break sets it
+    bool has_val;       // a value-break targets this loop
+    bool has_unit;      // a bare break targets it (mixed order refuses)
+    bool is_loop;       // ND_LOOP (false: while/for — unit targets)
+} LoopCk;
+
 typedef struct CkFn {
     Node *fn;           // the function being checked
     Ty *ret;            // declared return (TY_UNIT when none)
     Local *locals;      // innermost-first chain (scope_marker frames)
-    Sym *labels;        // this fn's loop labels
+    LoopCk *loops;      // B3: the open loop stack (innermost last)
     struct Local **param_locals;   // per-param Local (emitter slot binding)
     Node *closure;      // the closure whose body is under check (captures)
     struct CkFn *parent;   // the frame this body was checked inside

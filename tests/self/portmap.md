@@ -123,6 +123,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | check | dead_branch_pruning | facade:"dead branches prune before checking" |  |
 | check | repr_c_layout_pins | facade:"repr(C) parses, dumps, formats, and pins the C layout (W.0.4.0 31, 3a)" | the same declaration, the same offsets on both roads: P [0,8,16,18] 24/8, Q [0,4] 8/4 |
 | check | advisories_warn_not_refuse | facade:"diag errors are visible, warnings are not fatal" | D7b left this row unmarked; tests/lang/lints_test rides both runners |
+| check | b3_labels_law | W.R19 B3 cut 1: the boot rows landed whole; the self twin is cut 2's own landing (the sigil arc lands both compilers) |  |
 | wasm | roundtrip_add | facade:"wasm roundtrip: add(i32, i32) through writer, loader, executor" |  |
 | wasm | loop_factorial | facade:"wasm roundtrip: an iterative factorial through a loop" |  |
 | wasm | wasi_hello | facade:"wasm wasi: fd_write captures, proc_exit stops" |  |
@@ -163,6 +164,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | fmt | for_head_closed_range |  |  |
 | fmt | slice_closed_authored |  |  |
 | fmt | let_sugar_authored_forms |  |  |
+| fmt | b3_labels_authored | W.R19 B3 cut 1: the boot golden landed; the self printer's twin rides cut 2 |  |
 | fmt | qmark_postfix_authored |  |  |
 | fmt | member_comment_fixpoint |  |  |
 | fmt | if_expr_statement_arms |  |  |

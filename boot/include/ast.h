@@ -67,8 +67,8 @@ typedef enum {
     ND_ARM,         // u.arm         (lives inside ND_MATCH)
     ND_RETURN,      // u.expr1
     ND_DEFER,       // u.expr1
-    ND_BREAK,       // u.label
-    ND_CONTINUE,    // u.label
+    ND_BREAK,       // u.br (label + the carried value)
+    ND_CONTINUE,    // u.br (label; no value)
 
     // expressions (syntax §6)
     ND_EXPR_STMT,   // u.expr1      (the `expr ;` discard)
@@ -243,6 +243,10 @@ typedef struct {
     Sym label;           // SYM_NONE when unlabeled
     Node *cond;          // NULL for ND_LOOP
     Node *body;
+    bool sigil;          // B3: the authored sigil form ('outer:) —
+                         // the printer prints the authored label
+                         // spelling back (§8); the interim unsigiled
+                         // form rides false until the migration
     bool syn_while_let;  // B1: the loop is a `while let`'s parse-time
                          // desugar (`loop { match … }`) — the printer
                          // prints the authored form back (§8)
@@ -255,6 +259,7 @@ typedef struct {
     Node *iter;          // range mode: the lo bound; slice mode: the sequence
     Node *hi;            // non-NULL = range mode (a..b)
     Node *body;
+    bool sigil;          // B3: the authored sigil label form
     Node *pat;           // A3: the for-head pattern (NULL = the plain
                          // var form, unchanged); expands at the desugar
                          // into per-binder field-read lets
@@ -438,7 +443,11 @@ struct Node {
         ArmNode arm;
         Node *expr1;     // RETURN (NULL = bare), DEFER, EXPR_STMT, WEAK_FROM,
                          // Q, PANIC (the message expr), PAT_LIT
-        Sym label;       // BREAK / CONTINUE target; SYM_NONE = innermost
+        struct {         // BREAK / CONTINUE — B3 (W.R19)
+            Sym label;   // SYM_NONE = innermost
+            Node *expr;  // the carried value (NULL = unit; `break v;`)
+            bool sigil;  // the authored sigil form ('outer)
+        } br;
         LitNode lit;
         PathNode path;
         CallNode call;

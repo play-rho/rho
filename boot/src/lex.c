@@ -34,6 +34,7 @@ static const char *const TOKEN_NAMES[] = {
     "?",
     "#[",
     "v128",
+    "label",
 };
 
 const char *tok_str(TokenKind k) {
@@ -691,6 +692,28 @@ bool lex(const char *fname, const char *text, Token **toks,
         }
         if (c == '"') {
             lex_string(&lx);
+            continue;
+        }
+        // B3 (W.R19): the label sigil — an apostrophe followed by an
+        // identifier is a loop label ('outer:). rho has no character
+        // literal (syntax §5), so the apostrophe owns the label
+        // namespace; anything else after it is the stray refusal.
+        if (c == '\'') {
+            usize lstart = lx.pos + 1;
+            adv(&lx);
+            if (!is_ident_start(peek(&lx, 0))) {
+                lx.ok = false;
+                diag_err(span_of(&lx, start),
+                         "an apostrophe begins a loop label ('outer:)");
+                continue;
+            }
+            while (is_ident_char(peek(&lx, 0))) adv(&lx);
+            Token t;
+            memset(&t, 0, sizeof t);
+            t.kind = T_LABEL;
+            t.span = span_of(&lx, start);
+            t.ident = intern_n(lx.src + lstart, lx.pos - lstart);
+            APUSH(lx.toks, t);
             continue;
         }
         if (lex_op(&lx)) continue;

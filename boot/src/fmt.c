@@ -786,6 +786,13 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         f_stmt(f, n, f->sdepth);
         return;
     }
+    case ND_LOOP: {
+        // B3 (W.R19): a loop EXPRESSION — the statement shape
+        // carries it (braces own their lines; a sigil'd label rides
+        // the form), and the shape re-parses in expression position
+        f_stmt(f, n, f->sdepth);
+        return;
+    }
     default:
         f_str(f, "<expr>");
         return;
@@ -888,8 +895,12 @@ static void f_arm_stmt(F *f, Node *n) {
     case ND_BREAK:
     case ND_CONTINUE:
         f_str(f, n->kind == ND_BREAK ? "break" : "continue");
-        if (n->u.label.id)
-            f_fmt(f, " %s", sym_str(n->u.label));
+        if (n->u.br.label.id)
+            f_fmt(f, " %s%s", n->u.br.sigil ? "'" : "", sym_str(n->u.br.label));
+        if (n->kind == ND_BREAK && n->u.br.expr) {
+            f_str(f, " ");
+            f_expr(f, n->u.br.expr, 0);
+        }
         return;
     default:
         return;
@@ -955,12 +966,16 @@ static void f_stmt_inline(F *f, Node *n) {
         return;
     case ND_BREAK:
         f_str(f, "break");
-        if (n->u.label.id) f_fmt(f, " %s", sym_str(n->u.label));
+        if (n->u.br.label.id) f_fmt(f, " %s%s", n->u.br.sigil ? "'" : "", sym_str(n->u.br.label));
+        if (n->u.br.expr) {
+            f_str(f, " ");
+            f_expr(f, n->u.br.expr, 0);
+        }
         f_str(f, ";");
         return;
     case ND_CONTINUE:
         f_str(f, "continue");
-        if (n->u.label.id) f_fmt(f, " %s", sym_str(n->u.label));
+        if (n->u.br.label.id) f_fmt(f, " %s%s", n->u.br.sigil ? "'" : "", sym_str(n->u.br.label));
         f_str(f, ";");
         return;
     default:
@@ -1143,7 +1158,7 @@ static void f_stmt(F *f, Node *n, int depth) {
     case ND_WHILE:
     case ND_LOOP: {
         if (n->u.loop_.label.id)
-            f_fmt(f, "%s: ", sym_str(n->u.loop_.label));
+            f_fmt(f, "%s%s: ", n->u.loop_.sigil ? "'" : "", sym_str(n->u.loop_.label));
         if (n->u.loop_.syn_while_let) {
             // B1 (§8): `while let P = E { A }` prints back from its
             // `loop { match E { P => A, _ => break } }` desugar —

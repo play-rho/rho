@@ -14,6 +14,8 @@ typedef struct Frame {
     Sym label;      // loops only; SYM_NONE = innermost
     u32 depth;      // frames open at entry (for labeled breaks)
     usize scope_base;   // scopes open at entry (break/continue unwind)
+    u32 res_slot;   // B3: a value-loop's result slots (kind 1 only)
+    Ty *res_ty;     // the break values' type (the loop's own type)
 } Frame;
 
 typedef struct ScopeEnt { Local *loc; u32 slot; Ty *ty; } ScopeEnt;

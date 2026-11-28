@@ -1212,9 +1212,33 @@ void emit_expr(Em *em, Node *n) {
     case ND_WHILE:
         emit_while(em, n);
         return;
-    case ND_LOOP:
-        emit_loop(em, n);
+    case ND_LOOP: {
+        // B3: a value-loop parks its breaks into result slots and
+        // loads them as the expression's value; a unit loop keeps
+        // the statement form
+        Sem *ls = sem_of(n);
+        Ty *lt = ls ? ls->ty : NULL;
+        if (!lt || lt->kind == TY_UNIT || lt->kind == TY_ERR) {
+            emit_loop(em, n);
+            return;
+        }
+        u32 rs = new_slots_for(em, lt);
+        ebtv(em, OP_BLOCK);
+        frame_open(em, 0, SYM_NONE);
+        ebtv(em, OP_LOOP);
+        frame_open(em, 1, n->u.loop_.label);
+        em->frames[em->nframes - 1].res_slot = rs;
+        em->frames[em->nframes - 1].res_ty = lt;
+        emit_block_void(em, n->u.loop_.body);
+        e(em, OP_BR, 0);
+        e(em, OP_END, 0);
+        frame_close(em);
+        e(em, OP_END, 0);
+        frame_close(em);
+        for (int k = 0; k < slots_of_ty(em, lt); k++)
+            e(em, OP_LOCAL_GET, rs + k);
         return;
+    }
     case ND_BLOCK:
         emit_block_res(em, n, EM_NO_RES, NULL);
         return;

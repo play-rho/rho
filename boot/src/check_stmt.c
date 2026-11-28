@@ -345,19 +345,70 @@ static void ck_stmt(Ck *c, Node *s) {
         return;
     }
     case ND_BREAK:
-    case ND_CONTINUE:
-        if (s->u.label.id) {
-            bool found = false;
-            for (usize i = 0; i < ALEN(c->cur->labels); i++)
-                if (sym_eq(c->cur->labels[i], s->u.label)) found = true;
-            if (!found)
-                diag_err(s->span, "unknown label '%s'", sym_str(s->u.label));
+    case ND_CONTINUE: {
+        bool is_brk = s->kind == ND_BREAK;
+        // B3 (W.R19): the target resolves on the loop stack — the
+        // innermost entry, or the labeled one. Sibling labels and
+        // enclosing-fn labels (through a closure body, whose stack
+        // starts empty) refuse here; the old flat per-fn label set
+        // passed both, and the emitter's missing frame made the
+        // break fall through as a silent no-op.
+        LoopCk *target = NULL;
+        for (usize i = ALEN(c->cur->loops); i > 0; i--) {
+            LoopCk *le = &c->cur->loops[i - 1];
+            if (s->u.br.label.id == 0 || sym_eq(le->label, s->u.br.label)) {
+                target = le;
+                break;
+            }
+        }
+        if (!target) {
+            if (s->u.br.label.id)
+                diag_err(s->span, "unknown label '%s'", sym_str(s->u.br.label));
+            else
+                diag_err(s->span, is_brk ? "'break' outside a loop"
+                                         : "'continue' outside a loop");
+            return;
+        }
+        if (is_brk && s->u.br.expr) {
+            Ty *vt = ck_expr(c, s->u.br.expr, NULL);
+            if (!target->is_loop) {
+                diag_err(s->u.br.expr->span,
+                         "a break targeting 'while'/'for' carries no value "
+                         "(they are unit)");
+            } else if (target->ty && !ty_eq(target->ty, vt)
+                       && !ty_is_err(vt) && !ty_is_err(target->ty)) {
+                diag_err(s->u.br.expr->span,
+                         "the loop's break values disagree ('%s' vs '%s')",
+                         ty_fmt(target->ty), ty_fmt(vt));
+            } else if (!target->ty) {
+                if (target->has_unit) {
+                    diag_err(s->u.br.expr->span,
+                             "the loop's break values disagree (unit vs '%s')",
+                             ty_fmt(vt));
+                } else {
+                    target->ty = vt;
+                    target->has_val = true;
+                }
+            }
+        } else if (is_brk && !s->u.br.expr) {
+            // the unit break against a value-carrying loop (the law:
+            // every break that targets it must agree, in either order)
+            if (target->has_val)
+                diag_err(s->span,
+                         "a break targeting this loop must carry a value");
+            else
+                target->has_unit = true;
         }
         return;
+    }
     case ND_IF:
         ck_expr(c, s, NULL);
         return;
     case ND_WHILE: {
+        // B3: while joins the stack as a unit target (a value-break
+        // against it refuses; plain/labeled bare breaks resolve)
+        LoopCk le = { s->u.loop_.label, NULL, false, false, false };
+        APUSH(c->cur->loops, le);
         Ty *cond = ck_expr(c, s->u.loop_.cond, ty_new(TY_BOOL));
         if (cond->kind != TY_BOOL)
             diag_err(s->u.loop_.cond->span, "the condition must be bool");
@@ -380,11 +431,19 @@ static void ck_stmt(Ck *c, Node *s) {
                 mark_guarded_stmts(s->u.loop_.body, &gp, 1, &written);
             }
         }
+        arr_pop_(c->cur->loops);
         return;
     }
-    case ND_LOOP:
+    case ND_LOOP: {
+        // B3: the loop joins the break-resolution stack; its type
+        // fills from the body's breaks (the entry stays addressable
+        // through the whole body check)
+        LoopCk le = { s->u.loop_.label, NULL, false, false, true };
+        APUSH(c->cur->loops, le);
         ck_stmt(c, s->u.loop_.body);
+        arr_pop_(c->cur->loops);
         return;
+    }
     case ND_FOR: {
         // W.R6: desugar re-checks every piece exactly once through
         // the rewritten block; validation reads the temps' sems
@@ -738,7 +797,7 @@ static bool walk_has_break(Node *n, Sym target, bool any) {
     if (!n) return false;
     switch (n->kind) {
     case ND_BREAK:
-        return any ? true : (!n->u.label.id || sym_eq(n->u.label, target));
+        return any ? true : (!n->u.br.label.id || sym_eq(n->u.br.label, target));
     case ND_CLOSURE:
         return false;   // breaks never cross function boundaries
     case ND_BLOCK:
@@ -785,8 +844,6 @@ bool loop_has_break(Node *loop) {
 }
 
 // ---- function bodies -----------------------------------------------------------------
-
-static void collect_labels_walk(Node *n, Sym **labels);
 
 // W.0.2.3i3 (§28.1-5): the tail-position set — the statements a
 // 'become' may occupy. The fn body's last statement is one; the
@@ -862,11 +919,10 @@ void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
     if (inherit_locals) {
         // closures see the enclosing chain (through the capture frame)
         cf.locals = saved->locals;
-        cf.labels = saved->labels;
+        cf.loops = NULL;   // B3: a closure body's loop stack starts empty
         cf.closure = fn;
     } else {
-        c->cur->labels = NULL;
-        collect_labels_walk(fn->u.fn.body, &c->cur->labels);
+        c->cur->loops = NULL;   // B3: the fn body's own loop stack
     }
     c->cur->tail_stmts = NULL;
     tail_set_walk(fn->u.fn.body, &c->cur->tail_stmts);
@@ -900,39 +956,6 @@ void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
     c->cur = saved;
 }
 
-static void collect_labels_walk(Node *n, Sym **labels) {
-    if (!n) return;
-    if (n->kind == ND_WHILE || n->kind == ND_LOOP) {
-        if (n->u.loop_.label.id) {
-            for (usize i = 0; i < ALEN(*labels); i++)
-                if (sym_eq((*labels)[i], n->u.loop_.label)) return;   // dup later
-            APUSH(*labels, n->u.loop_.label);
-        }
-        collect_labels_walk(n->u.loop_.body, labels);
-        return;
-    }
-    if (n->kind == ND_FOR) {
-        if (n->u.for_.label.id) APUSH(*labels, n->u.for_.label);
-        collect_labels_walk(n->u.for_.body, labels);
-        return;
-    }
-    if (n->kind == ND_BLOCK) {
-        for (usize i = 0; i < ALEN(n->u.block.stmts); i++)
-            collect_labels_walk(n->u.block.stmts[i], labels);
-        collect_labels_walk(n->u.block.tail, labels);
-        return;
-    }
-    if (n->kind == ND_IF) {
-        collect_labels_walk(n->u.if_.then_blk, labels);
-        collect_labels_walk(n->u.if_.else_blk, labels);
-        return;
-    }
-    if (n->kind == ND_MATCH) {
-        for (usize i = 0; i < ALEN(n->u.match_.arms); i++)
-            collect_labels_walk(n->u.match_.arms[i]->u.arm.body, labels);
-        return;
-    }
-}
 
 // ---- B4.3: the mut view law (§14) ----------------------------------------------
 //

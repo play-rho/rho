@@ -941,9 +941,10 @@ Node *parse_block(P *p) {
 // `..` exists only here outside brackets, so the sequence was
 // impossible before the addition (A1-clean). Range mode has both
 // bounds; slice mode iterates `iter`'s elements.
-static Node *p_for(P *p, Sym label) {
+static Node *p_for(P *p, Sym label, bool sigil) {
     Node *n = p_new(p, ND_FOR);
     n->u.for_.label = label;
+    n->u.for_.sigil = sigil;
     p->pos++;   // T_FOR
     // A3: a for-head pattern — any irrefutable shape (`(k, v)`,
     // `Pt { x, y }`) binds through a synthetic loop var the
@@ -1002,6 +1003,45 @@ static Node *p_for(P *p, Sym label) {
     return n;
 }
 
+static Node *parse_labeled_loop_from(P *p, Sym label, bool sigil);
+
+// B3 (W.R19): a sigil'd loop prefix — 'count: while/loop/for … — in
+// statement or expression position (the colon is part of the form).
+Node *parse_sigil_loop(P *p) {
+    Sym label = (p->toks + p->pos)->ident;
+    if (p->toks[p->pos + 1].kind != T_COLON) {
+        p_err(p, "':' after a loop label");
+        return NULL;
+    }
+    TokenKind nk = p->toks[p->pos + 2].kind;
+    if (nk != T_WHILE && nk != T_LOOP && nk != T_FOR) {
+        p_err(p, "a label may only prefix 'while', 'loop', or 'for'");
+        return NULL;
+    }
+    p->pos += 2;
+    return parse_labeled_loop_from(p, label, true);
+}
+
+// B3 (W.R19): the labeled-loop body shared by the sigil and interim
+// forms — the label token is consumed; `while`/`loop`/`for` follows.
+static Node *parse_labeled_loop_from(P *p, Sym label, bool sigil) {
+    if (p_kind(p) == T_FOR) return p_for(p, label, sigil);
+    bool is_while = p_kind(p) == T_WHILE;
+    Node *n = p_new(p, is_while ? ND_WHILE : ND_LOOP);
+    n->u.loop_.label = label;
+    n->u.loop_.sigil = sigil;
+    p->pos++;
+    if (is_while) {
+        bool save = p->no_struct_lit;
+        p->no_struct_lit = true;
+        n->u.loop_.cond = parse_expr(p);
+        p->no_struct_lit = save;
+    }
+    n->u.loop_.body = parse_block(p);
+    p_stamp_end(p, n);
+    return n;
+}
+
 // W.R7: a statement-led match arm — `pat => return e,` /
 // `=> break,` / `=> continue,` / `=> defer e,`. The statement
 // carries NO trailing ';' in arm position: the arm's comma is the
@@ -1023,9 +1063,25 @@ static Node *parse_arm_stmt(P *p) {
         p->pos++;
         n->u.expr1 = parse_expr(p);
     } else {
-        n = p_new(p, p_kind(p) == T_BREAK ? ND_BREAK : ND_CONTINUE);
+        bool brk_arm = p_kind(p) == T_BREAK;
+        n = p_new(p, brk_arm ? ND_BREAK : ND_CONTINUE);
         p->pos++;
-        if (p_at(p, T_IDENT)) n->u.label = (p->toks + p->pos++)->ident;
+        // B3 (W.R19): the sigil label ('outer) — the authored form;
+        // only a SIGIL'd break parses a carried value (`break 'l x,`),
+        // because the interim unsigiled IDENT after break is the old
+        // label reading (the migration flips it)
+        if (p_at(p, T_LABEL)) {
+            n->u.br.label = (p->toks + p->pos++)->ident;
+            n->u.br.sigil = true;
+            if (brk_arm) {
+                if (!p_at(p, T_COMMA) && !p_at(p, T_RBRACE) && !p_at(p, T_SEMI))
+                    n->u.br.expr = parse_expr(p);
+            } else if (!p_at(p, T_COMMA) && !p_at(p, T_RBRACE)) {
+                p_err(p, "'continue' takes a label and nothing else");
+            }
+        } else if (p_at(p, T_IDENT)) {
+            n->u.br.label = (p->toks + p->pos++)->ident;
+        }
     }
     p_stamp_end(p, n);
     return n;
@@ -1191,7 +1247,7 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
         return n;
     }
     case T_FOR:
-        return p_for(p, SYM_NONE);
+        return p_for(p, SYM_NONE, false);
     case T_MATCH: {
         Node *n = p_new(p, ND_MATCH);
         p->pos++;
@@ -1319,14 +1375,36 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
     }
     case T_BREAK:
     case T_CONTINUE: {
-        Node *n = p_new(p, p_kind(p) == T_BREAK ? ND_BREAK : ND_CONTINUE);
+        bool is_brk = p_kind(p) == T_BREAK;
+        Node *n = p_new(p, is_brk ? ND_BREAK : ND_CONTINUE);
         p->pos++;
-        if (p_at(p, T_IDENT)) n->u.label = (p->toks + p->pos++)->ident;
+        // B3 (W.R19): the sigil label ('outer) — the authored form;
+        // only a SIGIL'd break parses a carried value (`break 'l x;`),
+        // because the interim unsigiled IDENT after break is the old
+        // label reading (the migration flips it)
+        if (p_at(p, T_LABEL)) {
+            n->u.br.label = (p->toks + p->pos++)->ident;
+            n->u.br.sigil = true;
+            if (is_brk) {
+                if (p_kind(p) != T_SEMI) n->u.br.expr = parse_expr(p);
+            } else if (p_kind(p) != T_SEMI) {
+                p_err(p, "'continue' takes a label and nothing else");
+            }
+        } else if (p_at(p, T_IDENT)) {
+            n->u.br.label = (p->toks + p->pos++)->ident;
+        }
         p_expect(p, T_SEMI, "';'");
         p_stamp_end(p, n);
         return n;
     }    default: {
-        // labeled loop?
+        // B3 (W.R19): the sigil label — 'outer: while/loop/for ….
+        // The interim unsigiled form (IDENT ':') keeps parsing below
+        // until the migration lands.
+        if (p_kind(p) == T_LABEL) {
+            Node *n = parse_sigil_loop(p);
+            return n;
+        }
+        // labeled loop? (the interim unsigiled form)
         if (p_kind(p) == T_IDENT && p->toks[p->pos + 1].kind == T_COLON) {
             if (p->toks[p->pos + 2].kind != T_WHILE
                 && p->toks[p->pos + 2].kind != T_LOOP
@@ -1338,19 +1416,7 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
             }
             Sym label = (p->toks + p->pos)->ident;
             p->pos += 2;
-            if (p_kind(p) == T_FOR) return p_for(p, label);
-            bool is_while = p_kind(p) == T_WHILE;
-            Node *n = p_new(p, is_while ? ND_WHILE : ND_LOOP);
-            n->u.loop_.label = label;
-            p->pos++;
-            if (is_while) {
-                bool save = p->no_struct_lit;
-                p->no_struct_lit = true;
-                n->u.loop_.cond = parse_expr(p);
-                p->no_struct_lit = save;
-            }
-            n->u.loop_.body = parse_block(p);
-            p_stamp_end(p, n);
+            Node *n = parse_labeled_loop_from(p, label, false);
             return n;
         }
         // W.R11: unsafe { ... } — contextual (IDENT 'unsafe' then

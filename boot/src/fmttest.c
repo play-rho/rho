@@ -434,6 +434,47 @@ static void let_sugar_authored_forms(void) {
     free(b);
 }
 
+// B3 (W.R19): the label sigil, the value-carrying break and the loop
+// expression print authored — the sigil keeps its apostrophe, the
+// break's value rides beside the label, a loop expression's shape
+// re-parses (the fixpoint holds)
+static void b3_labels_authored(void) {
+    const char *src =
+        "fn main() -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  let x: i32 = 'outer: loop {\n"
+        "    i += 1;\n"
+        "    if i == 5 { break 'outer i * 2; }\n"
+        "  };\n"
+        "  'count: while x > 0 {\n"
+        "    if x == 3 { continue 'count; }\n"
+        "    break 'count;\n"
+        "  }\n"
+        "  let _ = i;\n"
+        "  return x;\n"
+        "}\n";
+    char *a = fmt_once(src);
+    T_CHECK(a != NULL);
+    if (!a) return;
+    t_ok(strstr(a, "'outer: loop {") != NULL,
+         "the sigil label prints authored");
+    t_ok(strstr(a, "break 'outer i * 2;") != NULL,
+         "a value-carrying break prints label and value");
+    t_ok(strstr(a, "continue 'count;") != NULL,
+         "the sigil'd continue prints authored");
+    t_ok(strstr(a, "'count: while x > 0 {") != NULL,
+         "the sigil'd while prints authored");
+    t_ok(strstr(a, "= 'outer: loop {") != NULL,
+         "the loop expression prints in its let position");
+    t_ok(strstr(a, "<expr>") == NULL,
+         "no placeholder reaches the text");
+    char *b = fmt_once(a);
+    T_CHECK(b != NULL);
+    if (b) t_eq_str(b, a);
+    free(a);
+    free(b);
+}
+
 // W.R19 B2: the postfix optional grammar — the authored sugar
 // prints back (the seat rides the minted Option app / the Paren
 // primary), the prefix form refuses by name, `([]T)?` keeps its
@@ -720,6 +761,7 @@ static Test tests[] = {
     { "for_head_closed_range (W.R19 A1)", for_head_closed_range },
     { "slice_closed_authored (W.R19 A9)", slice_closed_authored },
     { "let_sugar_authored_forms (W.R19 B1)", let_sugar_authored_forms },
+    { "b3_labels_authored (W.R19 B3)", b3_labels_authored },
     { "qmark_postfix_authored (W.R19 B2)", qmark_postfix_authored },
     { "control_byte_law", control_byte_law },
     { 0, 0 },

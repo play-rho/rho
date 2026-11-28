@@ -1362,7 +1362,7 @@ static Node *clone_subst(Ck *c, Node *n, Subst *subs) {
         m->u.expr1 = clone_subst(c, n->u.expr1, subs);
         return m;
     case ND_BREAK: case ND_CONTINUE:
-        m->u.label = n->u.label;
+        m->u.br = n->u.br;   // B3: label + the carried value ride the clone
         return m;
     case ND_WEAK_NONE:
         return m;

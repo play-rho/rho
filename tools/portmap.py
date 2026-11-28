@@ -41,6 +41,8 @@ LANDED = {
 # by editing this table — the map regenerates deterministically.
 # Facade white-box blocks are named `facade:"<block title>"`.
 MARKS = {
+    ("check", "b3_labels_law"): ("W.R19 B3 cut 1: the boot rows landed whole; the self twin is cut 2's own landing (the sigil arc lands both compilers)", ""),
+    ("fmt", "b3_labels_authored"): ("W.R19 B3 cut 1: the boot golden landed; the self printer's twin rides cut 2", ""),
     ("parse", "line_table_edges"): ('facade:"the line table edges: empty and multi-line texts"', ""),
 
     ("wasm", "atomic_opcode_pins"): ('facade:"wasm h4: the atomic family\'s bytes and the single-threaded exec fold"',

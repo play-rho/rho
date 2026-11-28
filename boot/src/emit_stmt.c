@@ -357,16 +357,33 @@ void emit_stmt(Em *em, Node *n) {
         emit_loop(em, n);
         return;
     case ND_BREAK: {
-        Frame *tf = target_frame(em, n->u.label);
-        if (tf) emit_cleanup(em, tf->scope_base);
-        u32 d = break_depth(em, n->u.label);
+        Frame *tf = target_frame(em, n->u.br.label);
+        // B3: the carried value computes FIRST and rides the stack
+        // through the cleanup traffic (the return law), then parks
+        // in the target loop's result slots — with the slot's old
+        // content released first (a loop may break many times; the
+        // slots start zeroed and release(0) is the pool-pointer
+        // no-op, so the first store is clean)
+        if (n->u.br.expr) {
+            emit_expr(em, n->u.br.expr);
+            if (tf) emit_cleanup(em, tf->scope_base);
+            int ns = slots_of_ty(em, tf->res_ty);
+            if (ns) {
+                for (int k = 0; k < ns; k++) e(em, OP_LOCAL_GET, tf->res_slot + k);
+                emit_discard_value(em, tf->res_ty);
+            }
+            emit_store_local(em, tf->res_slot, tf->res_ty);
+        } else if (tf) {
+            emit_cleanup(em, tf->scope_base);
+        }
+        u32 d = break_depth(em, n->u.br.label);
         if (d) e(em, OP_BR, d);
         return;
     }
     case ND_CONTINUE: {
-        Frame *tf = target_frame(em, n->u.label);
+        Frame *tf = target_frame(em, n->u.br.label);
         if (tf) emit_cleanup(em, tf->scope_base);
-        u32 d = continue_depth(em, n->u.label);
+        u32 d = continue_depth(em, n->u.br.label);
         if (d) e(em, OP_BR, d);
         return;
     }

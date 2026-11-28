@@ -390,10 +390,11 @@ static void dump_node(Out *o, Node *n, int d) {
         dump_node(o, n->u.expr1, d + 1);
         break;
     case ND_BREAK:
-        o_fmt(o, "break %s\n", n->u.label.id ? sym_str(n->u.label) : "_");
+        o_fmt(o, "break %s\n", n->u.br.label.id ? sym_str(n->u.br.label) : "_");
+        if (n->u.br.expr) dump_node(o, n->u.br.expr, d + 1);
         break;
     case ND_CONTINUE:
-        o_fmt(o, "continue %s\n", n->u.label.id ? sym_str(n->u.label) : "_");
+        o_fmt(o, "continue %s\n", n->u.br.label.id ? sym_str(n->u.br.label) : "_");
         break;
     case ND_EXPR_STMT:
         o_str(o, "expr;\n");

@@ -890,6 +890,85 @@ static void advisories_warn_not_refuse(void) {
     diag_reset();
 }
 
+// ---- B3 (W.R19): the label sigil, value-carrying break, loop as an
+// expression — the checker's laws on the boot road
+
+static void b3_labels_law(void) {
+    // the sigil forms compile: labeled value-loop, labeled
+    // continue/break, labeled while as a unit target
+    expect_ok("b3-sigil-loop",
+        "fn main() -> i32 {\n"
+        "  let x: i64 = 'outer: loop { break 'outer 5 as i64; };\n"
+        "  'count: while x > 0 { break 'count; continue 'count; }\n"
+        "  return 0;\n"
+        "}\n");
+    // the loop's type IS its break values' type: an i64 break makes
+    // the loop i64, so a bool annotation refuses by name
+    expect_fail("b3-loop-type", 
+        "fn main() {\n"
+        "  let x: bool = 'l: loop { break 'l 5; };\n"
+        "  return;\n"
+        "}\n",
+        "annotated 'bool' but the initializer has type 'i32'");
+    // the disagreement law: every break that targets the loop agrees
+    expect_fail("b3-disagree",
+        "fn main() {\n"
+        "  let x: i32 = 'l: loop { break 'l 5; break 'l true; };\n"
+        "  return;\n"
+        "}\n",
+        "the loop's break values disagree");
+    // the reversed order disagrees too: a bare break first, then a
+    // value break on the same loop
+    expect_fail("b3-disagree-reversed",
+        "fn main() {\n"
+        "  let x: i32 = 'l: loop { break; break 'l 5; };\n"
+        "  return;\n"
+        "}\n",
+        "the loop's break values disagree (unit vs 'i32')");
+    // a bare break against a value-carrying loop refuses
+    expect_fail("b3-bare-vs-value",
+        "fn main() {\n"
+        "  let x: i32 = 'l: loop { break 'l 5; break; };\n"
+        "  return;\n"
+        "}\n",
+        "a break targeting this loop must carry a value");
+    // while/for are unit: a value-break against them refuses
+    expect_fail("b3-while-value",
+        "fn main() {\n"
+        "  'l: while true { break 'l 5; }\n"
+        "  return;\n"
+        "}\n",
+        "a break targeting 'while'/'for' carries no value");
+    // THE NO-OP HEAL: a break outside any loop used to fall through
+    // the emitter silently (break_depth 0 emitted no branch)
+    expect_fail("b3-outside-loop",
+        "fn main() { break; return; }\n",
+        "'break' outside a loop");
+    expect_fail("b3-outside-loop-cont",
+        "fn main() { continue; return; }\n",
+        "'continue' outside a loop");
+    // sibling labels refuse (the old flat per-fn set passed them,
+    // and the emitter's missing frame made them silent no-ops)
+    expect_fail("b3-sibling-label",
+        "fn main() -> i32 {\n"
+        "  'a: loop { break 'a; }\n"
+        "  'b: loop { break 'a; }\n"
+        "  return 0;\n"
+        "}\n",
+        "unknown label 'a'");
+    // a closure body's loop stack starts empty: a break through the
+    // closure boundary refuses (it never had an emit target)
+    expect_fail("b3-closure-boundary",
+        "fn main() -> i32 {\n"
+        "  'a: loop {\n"
+        "    let f = fn() -> i32 { break 'a; return 0; };\n"
+        "    break 'a;\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n",
+        "unknown label 'a'");
+}
+
 // system() returns 256*exit (the pkgtest law)
 static Test tests[] = {
     { "for_access_check_free (W.R5)", for_access_check_free },
@@ -934,6 +1013,7 @@ static Test tests[] = {
     { "generics_basic", generics_basic },
     { "folding_basics", folding_basics },
     { "set_overrides", set_overrides },
+    { "b3_labels_law (W.R19 B3)", b3_labels_law },
     { "dead_branch_pruning", dead_branch_pruning },
     { 0, 0 },
 };

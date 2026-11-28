@@ -1458,18 +1458,29 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         return ck_block(c, e, want);
 
     case ND_WHILE: {
-        // a while always completes: unit value (§17)
+        // a while always completes: unit value (§17); B3: it joins
+        // the stack as a unit break target
+        LoopCk le = { e->u.loop_.label, NULL, false, false, false };
+        APUSH(c->cur->loops, le);
         Ty *cond = ck_expr(c, e->u.loop_.cond, ty_new(TY_BOOL));
         if (cond->kind != TY_BOOL)
             diag_err(e->u.loop_.cond->span, "the condition must be bool");
         ck_block(c, e->u.loop_.body, NULL);
+        arr_pop_(c->cur->loops);
         return sem_set(e, ty_unit())->ty;
     }
     case ND_LOOP: {
+        // B3 (W.R19): loop is an expression — its type is its break
+        // values' type (the stack entry fills during the body check)
+        LoopCk le = { e->u.loop_.label, NULL, false, false, true };
+        APUSH(c->cur->loops, le);
         ck_block(c, e->u.loop_.body, NULL);
+        LoopCk *top = &c->cur->loops[ALEN(c->cur->loops) - 1];
+        Ty *lt = top->ty ? top->ty : ty_unit();
+        arr_pop_(c->cur->loops);
         // a break-free loop never completes: a diverging expression
         if (!loop_has_break(e)) s->diverges = true;
-        return sem_set(e, ty_unit())->ty;
+        return sem_set(e, lt)->ty;
     }
 
     case ND_STRUCT_LIT: {

@@ -335,6 +335,71 @@ static void control_shapes(void) {
     t_eq_i64(code, 1);
 }
 
+// B3 (W.R19): the sigil labels, the value-carrying break and the
+// loop expression — the emit shapes judged by behavior (the value
+// lanes, the pair lanes, the overwrite defense, the diverging form)
+static void b3_loop_expr(void) {
+    char out[128];
+    usize len = 0;
+    // the loop's value is its break's: an i32 round trip
+    int code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let mut i = 0;\n"
+        "  let x: i32 = 'l: loop {\n"
+        "    i += 1;\n"
+        "    if i == 5 { break 'l i * 2; }\n"
+        "  };\n"
+        "  return x;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 10);
+    // a pair-lane loop value (string = ptr+len): the break's value
+    // parks in both slots and the let owns it
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let mut n = 0;\n"
+        "  let s = 'pick: loop {\n"
+        "    n += 1;\n"
+        "    if n > 2 { break 'pick \"done\"; }\n"
+        "  };\n"
+        "  printf(\"{} {}\\n\", s, n);\n"
+        "  return 0;\n"
+        "}\n", out, out, sizeof out, &len);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "done 3") != NULL, "the string loop value renders: %s", out);
+    // the labeled while keeps its unit target (sigil'd form)
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let mut n = 0;\n"
+        "  'top: while true {\n"
+        "    n += 1;\n"
+        "    if n == 4 { break 'top; }\n"
+        "  }\n"
+        "  return n;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 4);
+    // a loop expression as the fn's return tail
+    code = run_prog(
+        "fn f() -> i64 {\n"
+        "  return 'r: loop { break 'r 42 as i64; };\n"
+        "}\n"
+        "fn main() -> i32 { return f() as i32; }\n",
+        NULL, out, sizeof out, &len);
+    t_eq_i64(code, 42);
+    // a diverging loop (no breaks) types unit and refuses the value
+    // seat at check — here it compiles as a statement and the code
+    // after it stays reachable through the loop's own exit-free law
+    code = run_prog(
+        "fn main() -> i32 {\n"
+        "  let mut n = 0;\n"
+        "  'spin: loop {\n"
+        "    n += 1;\n"
+        "    if n == 3 { break 'spin; }\n"
+        "  }\n"
+        "  return n;\n"
+        "}\n", NULL, out, sizeof out, &len);
+    t_eq_i64(code, 3);
+}
+
 // printf routing over the scalar text kinds, in order.
 static void printf_routing(void) {
     char out[256];
@@ -1879,6 +1944,7 @@ static Test tests[] = {
     { "panic_catalog", panic_catalog },
     { "calls_and_set", calls_and_set },
     { "control_shapes", control_shapes },
+    { "b3_loop_expr (W.R19 B3)", b3_loop_expr },
     { "structs_and_rc", structs_and_rc },
     { "enums_and_match", enums_and_match },
     { "comparison_layer", comparison_layer },

@@ -70,6 +70,9 @@ typedef enum {
                 // one attribute seat repr(C) rides; '#' alone
                 // keeps the stray-character refusal
     T_V128TY,   // W.0.2.3j: the v128 builtin type name
+    T_LABEL,    // B3 (W.R19): the label sigil — 'outer: (syntax §6.2;
+                // rho has no char literal, so the apostrophe owns
+                // the label namespace)
 } TokenKind;
 
 const char *tok_str(TokenKind k);

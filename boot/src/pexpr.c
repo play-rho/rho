@@ -626,9 +626,14 @@ static Node *parse_primary(P *p) {
         return parse_block(p);
     case T_IF:
     case T_MATCH:
+    case T_LOOP:
         // expression position reuses the statement parse (arms/bodies
-        // are blocks; an if-expression's `else` is the checker's law)
+        // are blocks; an if-expression's `else` is the checker's law;
+        // B3: `loop` is an expression — its break values type it)
         return parse_stmt(p);
+    case T_LABEL:
+        // B3: the sigil'd form — 'count: loop { … } as an expression
+        return parse_sigil_loop(p);
     case T_IDENT: {
         // struct literal?  IDENT '{'  or  IDENT '[' types ']' '{'
         if (p->toks[p->pos + 1].kind == T_LBRACE

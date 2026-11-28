@@ -46,6 +46,7 @@ Ty *parse_type(P *p);
 bool parse_params(P *p, Param **out, bool *variadic);
 Node *parse_block(P *p);
 Node *parse_stmt(P *p);
+Node *parse_sigil_loop(P *p);   // B3: 'label: loop … (expr or stmt position)
 Node **parse_call_args(P *p, bool **arg_mut);   // after '(' consumed
 
 // pexpr.c
