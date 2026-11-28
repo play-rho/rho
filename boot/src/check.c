@@ -1113,15 +1113,15 @@ static void check_module_annotations(Ck *c, Module *m) {
             g_tvars_for = d->u.trait_.gparams;
             c->in_decl_self = true;
             for (usize mm = 0; mm < ALEN(d->u.trait_.members); mm++) {
-                Node *m = d->u.trait_.members[mm];
-                if (m->kind == ND_TYPE_SEAT) continue;   // 2a: a seat declares no signature
+                Node *member = d->u.trait_.members[mm];
+                if (member->kind == ND_TYPE_SEAT) continue;   // 2a: a seat declares no signature
                 // 2d: bare seat idents become Self-projections first
-                for (usize pp = 0; pp < ALEN(m->u.fn.params); pp++)
-                    rewrite_seats(c, d, m->u.fn.params[pp].ty);
-                rewrite_seats(c, d, m->u.fn.ret);
-                for (usize pp = 0; pp < ALEN(m->u.fn.params); pp++)
-                    check_annotation(c, d, m->u.fn.params[pp].ty);
-                check_annotation(c, d, m->u.fn.ret);
+                for (usize pp = 0; pp < ALEN(member->u.fn.params); pp++)
+                    rewrite_seats(c, d, member->u.fn.params[pp].ty);
+                rewrite_seats(c, d, member->u.fn.ret);
+                for (usize pp = 0; pp < ALEN(member->u.fn.params); pp++)
+                    check_annotation(c, d, member->u.fn.params[pp].ty);
+                check_annotation(c, d, member->u.fn.ret);
             }
             c->in_decl_self = false;
             g_tvars_for = NULL;

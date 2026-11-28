@@ -142,6 +142,12 @@ u32 kernel_install(WModule *m, u32 nwalkers);
 // on a profile whose modules would not validate, D19)
 u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
                      bool threads);
+// PERF C (the kernel-floor trim): after emission, prune the
+// module's kernel-name exports to the program's real surface —
+// k.panic always (the trap target), plus every kernel a
+// non-kernel function actually calls. `nkernel` is install's
+// return (the kernel fn count). Only the export section moves.
+void kernel_prune_exports(WModule *m, u32 nkernel);
 
 // Kernel function indices within an installed module (filled by
 // kernel_install; read these, not hardcoded numbers).

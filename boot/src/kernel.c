@@ -1879,3 +1879,47 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
     k_ids.n = (u32)ALEN(m->funcs);
     return k_ids.n;
 }
+
+void kernel_prune_exports(WModule *m, u32 nkernel) {
+    // PERF C (the kernel-floor trim): kernel_install exports every
+    // kernel by name (the in-process testing surface); on the
+    // emitted ARTIFACT those exports pin the whole kernel set
+    // against wasm-opt's DCE — an export is a live root — and the
+    // -O kernel floor carried the dead kernels' bodies behind them
+    // (c0dd0ad's tombstone port rode those exports). The artifact's
+    // surface is what survives: k.panic always (the trap target:
+    // the runtime's trap contract and kerneltest's
+    // wasm_run(ld, "panic", ...) row ride the name), plus every
+    // kernel a NON-kernel function actually calls, plus the memory
+    // export (the WASI command law) and the program's own exports
+    // (they join after the kernel range). Kernel-internal edges do
+    // not count: a helper another kernel calls stays private. A
+    // kernel-name export on import idx 0 is the float family's
+    // uninstalled stub (floats=false leaves the id 0) — the same
+    // dead surface, dropped the same way. Only the export section
+    // moves: the install set, the interpreter's seats and the
+    // native roads are untouched.
+    u32 nimports = (u32)ALEN(m->imports);
+    u32 nfuncs = (u32)ALEN(m->funcs);
+    u32 nk = nkernel < nfuncs ? nkernel : nfuncs;
+    u8 *kused = arena_alloc(g_ar, nk ? nk : 1, 1);
+    memset(kused, 0, nk ? nk : 1);
+    for (usize fi = nk; fi < ALEN(m->funcs); fi++) {
+        WFunc *wf = &m->funcs[fi];
+        for (usize ii = 0; ii < ALEN(wf->code); ii++)
+            if (wf->code[ii].op == OP_CALL) {
+                u32 t = (u32)wf->code[ii].imm;
+                if (t >= nimports && t < nimports + nk)
+                    kused[t - nimports] = 1;
+            }
+    }
+    WExport *kept = NULL;
+    for (usize i = 0; i < ALEN(m->exports); i++) {
+        WExport ex = m->exports[i];
+        bool kfn = ex.kind == EXP_FUNC && ex.idx < nimports + nk;
+        bool keep = !kfn || strcmp(ex.name, "panic") == 0
+                    || (ex.idx >= nimports && kused[ex.idx - nimports]);
+        if (keep) APUSH(kept, ex);
+    }
+    m->exports = kept;
+}

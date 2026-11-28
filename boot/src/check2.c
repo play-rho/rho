@@ -1846,20 +1846,6 @@ Ty **subst_targets(Ck *c, Node *fn, Subst *subs) {
     return out;
 }
 
-
-// targs of a generic aggregate instantiation from its substitution.
-Ty **subst_targets2(Ck *c, GParam *gps, Subst *subs) {
-    (void)c;
-    Ty **out = NULL;
-    for (usize g = 0; g < ALEN(gps); g++) {
-        Ty *t = ty_err();
-        for (usize s = 0; s < ALEN(subs); s++)
-            if (sym_eq(subs[s].name, gps[g].name)) t = subs[s].to;
-        APUSH(out, t);
-    }
-    return out;
-}
-
 Node *ck_find_dyn_impl_method(Ck *c, Module *from, Node *trait,
                               Ty *target, Node *member) {
     (void)c; (void)from;

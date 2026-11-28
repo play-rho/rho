@@ -4,7 +4,7 @@
 # `make test` is the gate and grows with the waves (TODO.md).
 
 CC      := clang
-CFLAGS  := -std=c11 -O2 -Wall -Wextra -Werror
+CFLAGS  := -std=c11 -O2 -Wall -Wextra -Werror -Wshadow -Wdouble-promotion
 BUILD   := build
 
 BOOT_SRC := $(wildcard boot/src/*.c)

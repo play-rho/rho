@@ -29,6 +29,7 @@ use parse.NodeKind;
 use parse.Field;
 use std.collections.Vec;
 use lower_state.Lower;
+use lowval.low_field;
 use lowval.low_field_store;
 use lowixe.low_index_store;
 use lowixe.low_match;
@@ -314,13 +315,33 @@ pub fn low_stmt[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
     match s.expr1 {
       Option.Some(e) => {
         // the discarded-value law (boot's ND_EXPR_STMT twin): a
-        // managed result releases here, scalars just die
-        let ev = wc.low_expr_w(mut lw, e, Option.None);
-        let et = expr_ty(mut lw.ck, e, Option.None);
-        if lw.ck.err != "" {
-          lw.ck.err = "";
+        // managed result releases here, scalars just die.
+        // PERF I4: a bare field read's copy pair nets zero — the
+        // ask lowers the read with no keep and the discard skips
+        // (low_field consumes the ask at entry, so nothing nested
+        // may answer it)
+        if e.kind == NodeKind.Field {
+          lw.no_keep_ask = true;
+          lw.no_keep_done = false;
+          let ev = low_field(mut lw, e, Option.None, wc);
+          let skip = lw.no_keep_done;
+          lw.no_keep_ask = false;
+          lw.no_keep_done = false;
+          let et = expr_ty(mut lw.ck, e, Option.None);
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
+          if !skip {
+            low_discard_val(mut lw, ev, et);
+          }
+        } else {
+          let ev = wc.low_expr_w(mut lw, e, Option.None);
+          let et = expr_ty(mut lw.ck, e, Option.None);
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
+          low_discard_val(mut lw, ev, et);
         }
-        low_discard_val(mut lw, ev, et);
       },
       Option.None => {},
     }

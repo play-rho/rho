@@ -937,21 +937,21 @@ next_instr: ;
         goto next_instr;
     }
     L_OP_SIMD_V128_LOAD: {
-        u64 a = pop(x);
-        if (a + 16 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
+        u64 addr = pop(x);
+        if (addr + 16 > x->mem_pages * 65536ULL) { trap_oob(x, addr); return false; }
         u64 lo = 0, hi = 0;
-        for (int k = 0; k < 8; k++) lo |= (u64)x->mem[a + k] << (8 * k);
-        for (int k = 0; k < 8; k++) hi |= (u64)x->mem[a + 8 + k] << (8 * k);
+        for (int k = 0; k < 8; k++) lo |= (u64)x->mem[addr + k] << (8 * k);
+        for (int k = 0; k < 8; k++) hi |= (u64)x->mem[addr + 8 + k] << (8 * k);
         push_v128(x, lo, hi);
         goto next_instr;
     }
     L_OP_SIMD_V128_STORE: {
         u64 vi = pop(x);
-        u64 a = pop(x);
-        if (a + 16 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
+        u64 addr = pop(x);
+        if (addr + 16 > x->mem_pages * 65536ULL) { trap_oob(x, addr); return false; }
         u64 lo = x->vpool[vi * 2], hi = x->vpool[vi * 2 + 1];
-        for (int k = 0; k < 8; k++) x->mem[a + k] = (u8)(lo >> (8 * k));
-        for (int k = 0; k < 8; k++) x->mem[a + 8 + k] = (u8)(hi >> (8 * k));
+        for (int k = 0; k < 8; k++) x->mem[addr + k] = (u8)(lo >> (8 * k));
+        for (int k = 0; k < 8; k++) x->mem[addr + 8 + k] = (u8)(hi >> (8 * k));
         goto next_instr;
     }
     L_OP_SIMD:
@@ -1382,9 +1382,9 @@ next_instr: ;
     L_OP_I64_EXTEND_I32_S: push(x, (u64)(i64)(i32)(u32)pop(x)); goto next_instr;
     L_OP_I64_EXTEND_I32_U: push(x, (u64)(u32)pop(x)); goto next_instr;
     L_OP_I32_REINTERPRET_F32: {
-        float f = f32_of(pop(x));
+        float fval = f32_of(pop(x));
         u32 bits;
-        memcpy(&bits, &f, 4);
+        memcpy(&bits, &fval, 4);
         push(x, bits);
         goto next_instr;
     }
@@ -1397,9 +1397,9 @@ next_instr: ;
     }
     L_OP_F32_REINTERPRET_I32: {
         u32 bits = (u32)pop(x);
-        float f;
-        memcpy(&f, &bits, 4);
-        push_f32(x, f);
+        float fval;
+        memcpy(&fval, &bits, 4);
+        push_f32(x, fval);
         goto next_instr;
     }
     L_OP_F64_REINTERPRET_I64: {

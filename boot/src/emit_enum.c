@@ -612,7 +612,7 @@ static void emit_lane_zero(Em *em, ValType lane) {
     switch (lane) {
     case VT_I64: e(em, OP_I64_CONST, 0); return;
     case VT_F64: ef(em, OP_F64_CONST, 0.0); return;
-    case VT_F32: ef(em, OP_F32_CONST, 0.0f); return;
+    case VT_F32: ef(em, OP_F32_CONST, 0.0); return;
     default: e(em, OP_I32_CONST, 0); return;
     }
 }
@@ -761,7 +761,10 @@ static void emit_pat_test(Em *em, Node *pat, u32 sb, ValType *row,
             emit_lane_conv(em, VT_I32, lane);
             break;
         case ND_FLOAT:
-            if (own == VT_F32) ef(em, OP_F32_CONST, (float)lit->u.lit.fval);
+            // the f32 lane stores the f32-rounded value; the explicit
+            // (double) marks ef's widening parameter as deliberate
+            if (own == VT_F32) ef(em, OP_F32_CONST,
+                                  (double)(float)lit->u.lit.fval);
             else ef(em, OP_F64_CONST, lit->u.lit.fval);
             emit_lane_conv(em, own, lane);
             break;

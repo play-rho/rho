@@ -254,14 +254,14 @@ Ty *ck_intrinsic(Ck *c, Node *e, Ty *want) {
     case INTR_V128_SPLAT_F32X4: case INTR_V128_SPLAT_F64X2: {
         // §19.1: every lane holds the operand
         if (na != 1) { diag_err(e->span, "intrinsics.v128.%s takes 1 arg", nm); goto bad; }
-        Ty *want = id == INTR_V128_SPLAT_I32X4 ? ty_new(TY_I32)
+        Ty *elem_want = id == INTR_V128_SPLAT_I32X4 ? ty_new(TY_I32)
                  : id == INTR_V128_SPLAT_I64X2 ? ty_new(TY_I64)
                  : id == INTR_V128_SPLAT_F32X4 ? ty_new(TY_F32)
                  : ty_new(TY_F64);
-        Ty *at = ck_expr(c, intr_arg(e, 0), want);
-        if (!ty_eq(at, want) && !ty_is_err(at)) {
+        Ty *at = ck_expr(c, intr_arg(e, 0), elem_want);
+        if (!ty_eq(at, elem_want) && !ty_is_err(at)) {
             diag_err(e->span, "intrinsics.v128.%s wants '%s', got '%s'",
-                     nm, ty_fmt(want), ty_fmt(at));
+                     nm, ty_fmt(elem_want), ty_fmt(at));
             goto bad;
         }
         s->intrinsic = id;
@@ -298,14 +298,14 @@ Ty *ck_intrinsic(Ck *c, Node *e, Ty *want) {
             goto bad;
         }
         if (repl) {
-            Ty *want = id == INTR_V128_REPLACE_I32X4 ? ty_new(TY_I32)
+            Ty *elem_want = id == INTR_V128_REPLACE_I32X4 ? ty_new(TY_I32)
                      : id == INTR_V128_REPLACE_I64X2 ? ty_new(TY_I64)
                      : id == INTR_V128_REPLACE_F32X4 ? ty_new(TY_F32)
                      : ty_new(TY_F64);
-            Ty *at = ck_expr(c, intr_arg(e, 2), want);
-            if (!ty_eq(at, want) && !ty_is_err(at)) {
+            Ty *at = ck_expr(c, intr_arg(e, 2), elem_want);
+            if (!ty_eq(at, elem_want) && !ty_is_err(at)) {
                 diag_err(e->span, "intrinsics.v128.%s wants '%s', got "
-                         "'%s'", nm, ty_fmt(want), ty_fmt(at));
+                         "'%s'", nm, ty_fmt(elem_want), ty_fmt(at));
                 goto bad;
             }
             s->intrinsic = id;

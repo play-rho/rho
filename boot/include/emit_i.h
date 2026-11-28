@@ -149,6 +149,11 @@ void emit_store_local(Em *em, u32 base, Ty *ty);
 
 void emit_expr(Em *em, Node *n);
 void emit_stmt(Em *em, Node *n);
+// PERF I4: the field-read/temp-death elision seat. Emits a field
+// read; FR_* says what the caller owes the stack-top value (its own
+// death seat keeps or skips). FR_NOT_FIELD emitted nothing.
+enum { FR_NOT_FIELD = 0, FR_NO_KEEP = 1, FR_KEPT = 2 };
+int emit_field_read(Em *em, Node *n, bool want_no_keep);
 // emit_block with an optional result target: res != EM_NO_RES parks
 // the block's tail value into the res slots before the scope cleanup
 void emit_block_res(Em *em, Node *b, u32 res, Ty *res_ty);

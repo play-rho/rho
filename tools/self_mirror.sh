@@ -15,7 +15,7 @@
 #
 # Usage: tools/self_mirror.sh <file.rho> [--native] [--run] [--in-place] [--big]
 #           [--target=linux/arm64|linux/amd64]
-#   --native:   build native mac-arm64 (driver.build_native_mac)
+#   --native:   build native darwin-arm64 (driver.build_native_mac)
 #               instead of wasm32/wasi; --run then execs the
 #               BINARY on the host, not wasmtime
 #   --target=:  build a NATIVE ELF target instead —

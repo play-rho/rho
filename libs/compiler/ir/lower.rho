@@ -67,7 +67,6 @@ use lay.Layouts;
 use lay.Layout;
 use lay.walk_acts_for;
 use lay_ser.ELay;
-use lay.LHDR;
 use model.ir_fn_name;
 use lay.WDelta;
 use lay.SDelta;
@@ -369,7 +368,7 @@ pub fn lower_fn_all_t2_d(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
       ir_ty(ret_t)
     },
   };
-  let mut lw = Lower { ck, threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls, es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native, wlog, slog, clog, elog, keeps: Vec.default(), nkeeps: 0, src_nl, marks, dbgl };
+  let mut lw = Lower { ck, threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls, es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native, wlog, slog, clog, elog, keeps: Vec.default(), nkeeps: 0, src_nl, marks, dbgl, no_keep_ask: false, no_keep_done: false };
   // THE ITEM BOUNDARY (I-3 cut 2b): the consult log is per-item —
   // the previous item's consults (and the pre-pass's) die here;
   // the frame that owns ls reads the log after this call returns

@@ -337,7 +337,7 @@ static void rd_instrs(Rd *r, WInstr **out) {
         }
         case OP_I32_CONST: in.imm = (u64)(u32)(i32)rd_leb_s(r); break;
         case OP_I64_CONST: in.imm = (u64)rd_leb_s(r); break;
-        case OP_F32_CONST: in.fimm = rd_f32(r); break;
+        case OP_F32_CONST: in.fimm = (double)rd_f32(r); break;
         case OP_F64_CONST: in.fimm = rd_f64(r); break;
         case OP_I32_LOAD8_U: case OP_I32_LOAD: case OP_I64_LOAD:
         case OP_F32_LOAD: case OP_F64_LOAD:
@@ -533,7 +533,7 @@ WModule *wasm_load(const u8 *bytes, usize len) {
                 u8 initop = rd_u8(&r);
                 if (initop == 0x41) g.init = (u64)(u32)(i32)rd_leb_s(&r);
                 else if (initop == 0x42) g.init = (u64)rd_leb_s(&r);
-                else if (initop == 0x43) g.finit = rd_f32(&r);
+                else if (initop == 0x43) g.finit = (double)rd_f32(&r);
                 else if (initop == 0x44) g.finit = rd_f64(&r);
                 else r.bad = true;
                 u8 e = rd_u8(&r);
@@ -601,9 +601,9 @@ WModule *wasm_load(const u8 *bytes, usize len) {
                     break;
                 }
                 u64 dlen = rd_leb_u(&r);
-                u8 *bytes = arena_alloc(g_ar, dlen + 1, 1);
-                for (u64 k = 0; k < dlen; k++) bytes[k] = rd_u8(&r);
-                WData d = { .bytes = bytes, .len = dlen, .offset = off,
+                u8 *seg_bytes = arena_alloc(g_ar, dlen + 1, 1);
+                for (u64 k = 0; k < dlen; k++) seg_bytes[k] = rd_u8(&r);
+                WData d = { .bytes = seg_bytes, .len = dlen, .offset = off,
                             .passive = passive };
                 APUSH(m->data, d);
             }

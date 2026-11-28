@@ -1309,12 +1309,20 @@ void comptime_width_fuzz(void) {
 // mention is a field read or a field store never allocates —
 // each field parks in its own wasm local. The detector: the
 // alloc call site inside main's WAT body (the kernel fn is
-// always installed; the CALL is the proof).
+// always installed; the CALL is the proof). The alloc seat is
+// the fn-definition line, not the export: --emit-wat names
+// every fn `$f<idx>_<name>` (wat_fn_id), so the kernel rides
+// `$f<N>_k.alloc` with the SAME absolute index the `call`
+// operands use. The kernel-export prune drops
+// `(export "alloc")` whenever no non-kernel fn calls it, but
+// only the export section moves — the install set (and this
+// definition line) stays even when main never allocates.
 static u32 fs_alloc_calls_in_main(const char *dbuf) {
     char cmd[700], p[256];
     snprintf(cmd, sizeof cmd,
-             "awk '/\\(export \"alloc\"/{if(match($0,/\\(func [0-9]+/))"
-             "{print substr($0,RSTART+6,RLENGTH-6)}}' %s/main.wat >%s/aidx",
+             "awk '/\\(func \\$f[0-9]+_k\\.alloc/{if(match($0,"
+             "/\\$f[0-9]+_k\\.alloc/)){print substr($0,RSTART+2,"
+             "RLENGTH-10)}}' %s/main.wat >%s/aidx",
              dbuf, dbuf);
     (void)sh(cmd);
     snprintf(p, sizeof p, "%s/aidx", dbuf);
@@ -1325,10 +1333,12 @@ static u32 fs_alloc_calls_in_main(const char *dbuf) {
         fclose(f);
     }
     if (!aidx[0]) return 999;
+    // end-anchored `call N`: every instruction line ends at the
+    // immediate, so `call 7` must not count `call 70`
     snprintf(cmd, sizeof cmd,
              "awk '/\\(func .*main/{inmain=1} "
              "inmain&&/^  \\(func/&&!/main/{inmain=0} "
-             "inmain&&$0~/call %s/{n++} END{print n+0}' "
+             "inmain&&$0~/call %s$/{n++} END{print n+0}' "
              "%s/main.wat >%s/acnt", aidx, dbuf, dbuf);
     (void)sh(cmd);
     snprintf(p, sizeof p, "%s/acnt", dbuf);

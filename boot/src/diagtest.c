@@ -67,16 +67,16 @@ static void capture_truncates_not_overflows(void) {
 // like a log line: never in diag_errors, never an exit code
 static void warn_not_an_error(void) {
     diag_reset();
-    static char cap[512];
-    diag_set_sink(cap, sizeof cap);
+    static char wcap[512];
+    diag_set_sink(wcap, sizeof wcap);
     diag_warn(SPAN_NONE, "string '+=' allocates each append");
-    T_CHECK(strstr(cap, "warning: string '+=' allocates each append") != NULL);
+    T_CHECK(strstr(wcap, "warning: string '+=' allocates each append") != NULL);
     T_CHECK(diag_errors() == 0);
     // the mute
     diag_set_warnings(false);
-    cap[0] = 0;
+    wcap[0] = 0;
     diag_warn(SPAN_NONE, "muted");
-    T_CHECK(strlen(cap) == 0);
+    T_CHECK(strlen(wcap) == 0);
     diag_reset();
 }
 

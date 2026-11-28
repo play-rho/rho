@@ -44,6 +44,7 @@ use lower_state.Lower;
 use lowfmte.low_fmt_call_native;
 use lowfmte.low_fmt_call;
 use lower_state.lookup_bind;
+use lowval.low_field;
 use lower_state.materialize;
 use lower_state.lanes00;
 use lower_tymap.row_lanes_of;
@@ -1213,12 +1214,32 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
         return Val.I64(0);
       }
       if same(at, Ty.Str) || is_slice_ty(at) {
-        let v = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(at));
+        // PERF I4 (pair 2): a field-read operand's copy keep and
+        // THIS seat's unconditional death net zero — the read
+        // lowers with no keep and no release fires. The operand
+        // lowers DIRECTLY through low_field (the ask names this
+        // one read; low_field consumes it at entry, so nothing
+        // nested may answer it).
+        let a0 = e.args.get(0).get();
+        let mut done = false;
+        let mut v = Val.I64(0);
+        if a0.kind == NodeKind.Field {
+          lw.no_keep_ask = true;
+          lw.no_keep_done = false;
+          v = low_field(mut lw, a0, Option.Some(at), wc);
+          done = lw.no_keep_done;
+          lw.no_keep_ask = false;
+          lw.no_keep_done = false;
+        } else {
+          v = wc.low_expr_w(mut lw, a0, Option.Some(at));
+        }
         if lw.err != "" || lw.dead {
           return Val.I64(0);
         }
         let b = row_base_of(v);
-        let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(b)));
+        if !done {
+          let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(b)));
+        }
         let ln = lw.f.emit(lw.cur, ir_ty(Ty.Usize), IrOp.SlotGet(0, Val.Reg(b), 1));
         return Val.Reg(ln);
       }

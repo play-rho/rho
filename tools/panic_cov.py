@@ -103,7 +103,7 @@ INTERNAL_TRAP_ALLOW = {
 
 # ---- dynamically built self-side message slots, by file:line ----
 SELF_NONLITERAL_ALLOW = {
-    "libs/compiler/backends/native/iselh_f32.rho:1102":
+    "libs/compiler/backends/native/iselh_f32.rho:1113":
         "the darwin twin wrapper passes its caller's message through"
         " — the literal seats are its callers",
     "libs/compiler/backends/native/isel_emit_amd64.rho:1744":
@@ -114,7 +114,7 @@ SELF_NONLITERAL_ALLOW = {
         " runtime — the literals are label fragments",
     "libs/compiler/ir/lowidx.rho:215":
         "the bounds seat threads the message its call sites mint",
-    "libs/compiler/ir/lower.rho:644":
+    "libs/compiler/ir/lower.rho:643":
         "the generic trap re-mint threads a message built earlier",
 }
 

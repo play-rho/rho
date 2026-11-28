@@ -242,7 +242,7 @@ compiles a one-off driver, wasmtime runs it (seconds, no lock, no
 interpreter fuel/pool budgets), and the strict engine checks the
 compiler's own emitted bytes along the way (the frozen-literal
 width defect was visible ONLY on this road). Flags:
-`--native` (mac-arm64, `--run` execs the binary on the host),
+`--native` (darwin-arm64, `--run` execs the binary on the host),
 `--in-place` (build where the source lives — module resolution
 is importer-dir relative), `--big` (the wasmtime flags below).
 
@@ -683,7 +683,7 @@ PRODUCES forward-flowing state — par_main's remainder needs a
 build-state struct + out-rows (the AllocOutArm pattern), the
 registered method for the next window. Every cut witnessed:
 battery_inc 9/9 + battery_irser 9/9 and the par road's
-mac-arm64 artifact BYTE-IDENTICAL through the whole chain.darwin-arm64 artifact BYTE-IDENTICAL through the whole chain.
+darwin-arm64 artifact BYTE-IDENTICAL through the whole chain.
 
 **THE PARKED CUT, registered with its lead (session 127's close
 of the par arc)**: the rwmac extraction (the `rwplan.len() > 0

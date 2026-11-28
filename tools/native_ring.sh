@@ -2,7 +2,7 @@
 # native_ring.sh — the N1.x self -> native ring, time-capped (the
 # wasm ring's native twin; tools/ring.sh is the reference shape):
 #   leg 1 (the mirror-native): the self compiler UNDER boot's
-#     interpreter builds hello natively (the mac-arm64 seat) and
+#     interpreter builds hello natively (the darwin-arm64 seat) and
 #     the binary RUNS on the host — stdout + exit byte-compared
 #     against boot's own wasm hello under wasmtime
 #   leg 2 (the native child): the self compiler compiled BY

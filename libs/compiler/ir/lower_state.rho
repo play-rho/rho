@@ -171,6 +171,14 @@ pub struct Lower {
   src_nl: Vec[u32],
   marks: Vec[LineMark],
   dbgl: bool,
+  // PERF I4: the field-read/temp-death elision's ask/consume pair.
+  // The len() seat and the bare statement discard set ask before
+  // lowering their operand field read DIRECTLY (no dispatch hop,
+  // so nothing else can see the ask); low_field consumes it at
+  // entry and answers done=true only when the general path skipped
+  // the buffer pair's keep. Both reset at every consume.
+  no_keep_ask: bool,
+  no_keep_done: bool,
 }
 // one statement boundary's line mark: the inst ordinal (whole
 // blocks, emit order) where the statement's lowering started,

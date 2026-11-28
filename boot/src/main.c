@@ -30,6 +30,7 @@ static void usage_line(void) {
     diag_say("          --target=T [--dylib=lib.so]... [--export=f]...");
     diag_say("          # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64");
     diag_say("          #    | linux/arm64 | linux/amd64 (spec §7's closed table)");
+    diag_say("          # no -o: the artifact lands beside the source as <stem>.wasm");
     diag_say("  rho run   <file.rho> [--set k=v]");
     diag_say("  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]");
     diag_say("  rho fmt   <file.rho>");

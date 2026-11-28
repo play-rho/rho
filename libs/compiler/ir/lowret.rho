@@ -8,7 +8,6 @@ use model.IrTy;
 use model.IrOp;
 use check.Ty;
 use lay.LHDR;
-use lay.LHDR;
 use std.collections.Vec;
 use lower_state.Lower;
 use lowhelp.row_ir_ty_of;

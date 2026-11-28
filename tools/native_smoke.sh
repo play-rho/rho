@@ -1046,7 +1046,7 @@ if [ -x ./build/rho-self ]; then
     cap 120 ./build/rho-self build "$TMP/mac48.rho" --target=darwin/arm64 \
         >"$TMP/mac48.log" 2>&1 \
         || fail "rho-self native-mac build: $(tail -1 "$TMP/mac48.log")"
-    [ -s "$TMP/mac48.darwin-arm64" ] || fail "no mac-arm64 artifact through the CLI"
+    [ -s "$TMP/mac48.darwin-arm64" ] || fail "no darwin-arm64 artifact through the CLI"
     chmod +x "$TMP/mac48.darwin-arm64"
     mrc=$(cap 20 "$TMP/mac48.darwin-arm64"; echo $?)
     [ "$mrc" = 42 ] || fail "mac48 exec: expected rc=42, got '$mrc'"

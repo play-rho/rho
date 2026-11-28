@@ -106,11 +106,11 @@ replace_all) rides the register's std wave.
 
 | file | what it is |
 | --- | --- |
-| `rho-boot-0.4.0-darwin-aarch64` | the boot compiler for Apple Silicon macOS |
+| `rho-boot-0.4.0-darwin-arm64` | the boot compiler for Apple Silicon macOS |
 | `rho-boot-0.4.0-linux-arm64` | the boot compiler for 64-bit ARM Linux (static, musl) |
 | `rho-boot-0.4.0-linux-amd64` | the boot compiler for x86-64 Linux (static, musl) |
 | `rho-0.4.0.wasm` | the self-hosted compiler as one wasm32/wasi module (built by boot; `-g` names; rebuilds byte-identically) |
-| `rho-self-0.4.0-mac-arm64` | the self compiler compiled BY ITSELF natively (the ring's parked child) |
+| `rho-self-0.4.0-darwin-arm64` | the self compiler compiled BY ITSELF natively (the ring's parked child) |
 | `SHA256SUMS` | SHA-256 over every artifact |
 
 `rho-boot` implements the verbs `build / check / fmt / run / test`
@@ -130,7 +130,7 @@ shasum -a 256 -c SHA256SUMS
 wasm-validate rho-0.4.0.wasm
 
 # the determinism law, live: rebuild the canary, byte-compare
-./rho-boot-0.4.0-darwin-aarch64 build seed.rho -o mine.wasm   # seed.rho = tests/canary/seed.rho
+./rho-boot-0.4.0-darwin-arm64 build seed.rho -o mine.wasm   # seed.rho = tests/canary/seed.rho
 cmp mine.wasm seed.wasm          # byte-identical to the committed pin
 ```
 

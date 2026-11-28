@@ -552,12 +552,22 @@ void emit_stmt(Em *em, Node *n) {
         e(em, OP_RETURN, 0);
         return;
     }
-    case ND_EXPR_STMT:
-        emit_expr(em, n->u.expr1);
-        // value discarded: drop per value width; managed release
-        emit_discard_value(em, sem_of(n->u.expr1)
-                                  ? sem_of(n->u.expr1)->ty : NULL);
+    case ND_EXPR_STMT: {
+        // PERF I4: a bare field read's copy pair nets zero — when
+        // the I4 seat answers FR_NO_KEEP the read carries no +1 and
+        // the discard becomes plain lane drops; FR_KEPT/FR_NOT_FIELD
+        // keep the ordinary death (drop per width, managed release)
+        int fr = emit_field_read(em, n->u.expr1, true);
+        if (fr == FR_NOT_FIELD) emit_expr(em, n->u.expr1);
+        Sem *xs = sem_of(n->u.expr1);
+        if (fr == FR_NO_KEEP) {
+            int ns = xs && xs->ty ? slots_of_ty(em, xs->ty) : 1;
+            for (int k = 0; k < ns; k++) e(em, OP_DROP, 0);
+        } else {
+            emit_discard_value(em, xs ? xs->ty : NULL);
+        }
         return;
+    }
     case ND_IF: {
         // comptime pruning rides the checker's liveness mark
         Sem *s = sem_of(n);
@@ -1970,6 +1980,9 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         state[K_OFF_POOLTOP / 4] = base;
     }
     if (em.bad) return NULL;
+    // PERF C: the artifact's kernel exports follow usage (the law
+    // lives in kernel.c beside the install surface it prunes)
+    kernel_prune_exports(em.m, em.nkernel);
     // W.0.2.3h h4 (§27-6): a SPAWNING module imports its shared
     // memory from the host — wasmtime's wasi-threads children
     // share only the host-provided memory (a defined memory gives

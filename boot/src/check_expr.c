@@ -887,9 +887,9 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             APUSH(combined, s3);
             Sem *q = ck_resolve_path(c, c->cur_mod, combined);
             if (q && (q->fn || q->konst)) {
-                Sem *s = sem_of(e);
-                *s = *q;
-                return s->ty;
+                Sem *item_sem = sem_of(e);
+                *item_sem = *q;
+                return item_sem->ty;
             }
             // module-system §5's own named refusal: the combined
             // path missed, but the last segment names a STATIC in
@@ -1584,10 +1584,10 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                     if (sym_eq(st->u.struct_.fields[k].name, e->u.agg.fnames[i]))
                         hit = &st->u.struct_.fields[k];
                 if (!hit) continue;
-                Ty *want = ck_subst_ty(c, ck_subst_ty(c, hit->ty, ren),
-                                       subs);
+                Ty *field_want = ck_subst_ty(c, ck_subst_ty(c, hit->ty, ren),
+                                             subs);
                 Sem *fs = sem_of(e->u.agg.fvals[i]);
-                if (want) ck_unify(want, fs->ty, &subs);
+                if (field_want) ck_unify(field_want, fs->ty, &subs);
             }
             Ty *lit = ty_app(st->u.struct_.name,
                              subst_targets_fresh(c, st->u.struct_.gparams,

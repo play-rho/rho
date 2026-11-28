@@ -570,14 +570,20 @@ static void emit_call(Em *em, Node *n) {
         return;
     }
     if (s && s->builtin_len) {
-        // len(e): the pair's len lane; the operand's +1 releases
+        // len(e): the pair's len lane; the operand's +1 releases —
+        // unless the operand was a field read whose copy pair the
+        // I4 seat closed (the park below is the read's own
+        // consumption, this death its unconditional return: keep
+        // and death net zero, FR_NO_KEEP says both skip)
         Node *recv = n->kind == ND_CALL
                      ? n->u.call.args[0] : n->u.method.args[0];
         u32 b = new_slots_for(em, sem_of(recv)->ty);
-        emit_expr(em, recv);
+        int fr = emit_field_read(em, recv, true);
+        if (fr == FR_NOT_FIELD) emit_expr(em, recv);
         emit_store_local(em, b, sem_of(recv)->ty);
         e(em, OP_LOCAL_GET, b + 1);
-        emit_value_release(em, sem_of(recv)->ty, b);
+        if (fr != FR_NO_KEEP)
+            emit_value_release(em, sem_of(recv)->ty, b);
         return;
     }
     if (s && s->builtin_as_slice) {
@@ -869,7 +875,9 @@ void emit_static_read(Em *em, Node *n, Sem *s) {
             return;
         }
         if (v.kind == 1) {
-            if (t && t->kind == TY_F32) ef(em, OP_F32_CONST, (float)v.f);
+            // f32 const: the (float) truncation is semantic, kept
+            if (t && t->kind == TY_F32)
+                ef(em, OP_F32_CONST, (double)(float)v.f);
             else ef(em, OP_F64_CONST, v.f);
             return;
         }
@@ -935,7 +943,9 @@ void emit_expr(Em *em, Node *n) {
         else e(em, OP_I32_CONST, (u64)(u32)(i32)n->u.lit.ival);
         return;
     case ND_FLOAT:
-        if (lane == VT_F32) ef(em, OP_F32_CONST, (float)n->u.lit.fval);
+        // f32 lane: the (float) truncation is semantic, kept
+        if (lane == VT_F32)
+            ef(em, OP_F32_CONST, (double)(float)n->u.lit.fval);
         else ef(em, OP_F64_CONST, n->u.lit.fval);
         return;
     case ND_BOOL:
@@ -1133,7 +1143,7 @@ void emit_expr(Em *em, Node *n) {
         case UN_NEG:
             // multiply by -1: two's-complement total (MIN safe; the
             // narrow wrap folds MIN*-1 back into range)
-            if (lane == VT_F32) ef(em, OP_F32_CONST, -1.0f);
+            if (lane == VT_F32) ef(em, OP_F32_CONST, -1.0);
             else if (lane == VT_F64) ef(em, OP_F64_CONST, -1.0);
             else if (lane == VT_I64) e(em, OP_I64_CONST, (u64)(i64)-1);
             else e(em, OP_I32_CONST, (u64)(u32)(i32)-1);
@@ -1238,196 +1248,54 @@ void emit_expr(Em *em, Node *n) {
             u32 fi = field_index(decl, hit);
             u32 off = L->offs[fi];   // layouts already include the header
             Ty *hty = L->ftys ? L->ftys[fi] : hit->ty;
-            u32 p = new_slot(em, ty_new(TY_I32));
-            e(em, OP_LOCAL_SET, p);
+            u32 sp = new_slot(em, ty_new(TY_I32));   // sp: the struct ptr,
+            e(em, OP_LOCAL_SET, sp);                 // re-parked per field
             emit_expr(em, n->u.agg.fvals[i]);   // +1 if rc
             u32 v = new_slots_for(em, hty);
             emit_store_local(em, v, hty);
             // addr, then the value, width-correct store
             if (slots_of_ty(em, hty) > 1) {
-                emit_row_store(em, p, off, v, hty);
+                emit_row_store(em, sp, off, v, hty);
             } else if (hty->kind == TY_F64) {
                 // an f64 lane parks in an 8-byte slot: store the
                 // BIT PATTERN (i64.reinterpret_f64) — a raw f64
                 // through i64.store is invalid wasm (the lenient
                 // interpreter hid this until the validate leg)
-                e(em, OP_LOCAL_GET, p);
+                e(em, OP_LOCAL_GET, sp);
                 e(em, OP_I32_CONST, off);
                 e(em, OP_I32_ADD, 0);
                 e(em, OP_LOCAL_GET, v);
                 e(em, OP_I64_REINTERPRET_F64, 0);
                 e(em, OP_I64_STORE, 0);
             } else if (hty->kind == TY_I64 || hty->kind == TY_U64) {
-                e(em, OP_LOCAL_GET, p);
+                e(em, OP_LOCAL_GET, sp);
                 e(em, OP_I32_CONST, off);
                 e(em, OP_I32_ADD, 0);
                 e(em, OP_LOCAL_GET, v);
                 e(em, OP_I64_STORE, 0);
             } else if (hty->kind == TY_F32) {
-                e(em, OP_LOCAL_GET, p);
+                e(em, OP_LOCAL_GET, sp);
                 e(em, OP_I32_CONST, off);
                 e(em, OP_I32_ADD, 0);
                 e(em, OP_LOCAL_GET, v);
                 e(em, OP_F32_STORE, 0);
             } else {
-                e(em, OP_LOCAL_GET, p);
+                e(em, OP_LOCAL_GET, sp);
                 e(em, OP_I32_CONST, off);
                 e(em, OP_I32_ADD, 0);
                 e(em, OP_LOCAL_GET, v);
                 e(em, OP_I32_STORE, 0);
             }
-            e(em, OP_LOCAL_GET, p);   // the reference again for the next field
+            e(em, OP_LOCAL_GET, sp);   // the reference again for the next field
         }
         // zero-safe omitted fields read zero (the kernel zero-fills)
         if (t && ty_is_rc(em, t))
             e(em, OP_CALL, k_ids.retain);   // expressions yield +1
         return;
     }
-    case ND_FIELD: {
-        Sem *fs = sem_of(n);
-        // W.R3: a field read off a frame-slotted binding is a
-        // local.get of its temp (the checker marked every use)
-        if (n->u.field.recv && n->u.field.recv->kind == ND_PATH
-            && ALEN(n->u.field.recv->u.path.segs) == 1
-            && fs && fs->field) {
-            FrameSlot *fse = fs_active(em, n->u.field.recv->u.path.segs[0]);
-            if (fse) {
-                u32 fi = field_index(fse->decl, (Field *)fs->field);
-                if (fi < fse->nfields) {
-                    e(em, OP_LOCAL_GET, fse->temps[fi]);
-                    return;
-                }
-            }
-        }
-        if (fs && fs->variant && fs->enum_decl) {
-            // Enum.Unit through the dotted shape — a unit variant value
-            emit_unit_variant(em, fs);
-            return;
-        }
-        if (fs && fs->konst) {
-            // a module binding's const through the field shape:
-            // `use m;` then m.const — reads like any const (folds
-            // at its read)
-            emit_static_read(em, n, fs);
-            return;
-        }
-        if (!fs || !fs->field || !fs->ty) {
-            diag_err(n->span, "emit: field access without resolution");
-            em->bad = true;
-            return;
-        }
-        // the receiver is a reference; the field loads inline
-        emit_expr(em, n->u.field.recv);
-        Sem *rs = sem_of(n->u.field.recv);
-        // THE RESOLUTION LAW (2026-11-06): the checker's own stamps
-        // answer FIRST — the annotation-stamped t->u.app.decl, then
-        // the field's home module's own view — and only the
-        // order-picking graph fallback last (a same-named decl pair
-        // made it flip with module order and crash on the sentinel)
-        Node *decl = NULL;
-        if (rs && rs->ty && rs->ty->kind == TY_APP) {
-            decl = rs->ty->u.app.decl;
-            if (!decl && fs && fs->home)
-                decl = ck_lookup_type(g_ck, fs->home, rs->ty->u.app.name)
-                           ? ck_lookup_type(g_ck, fs->home,
-                                            rs->ty->u.app.name)->decl
-                           : NULL;
-            if (!decl) {
-                TypeSym *ts =
-                    ck_lookup_type_emit(g_ck, em->cur_mod, rs->ty->u.app.name);
-                decl = ts ? ts->decl : NULL;
-            }
-        }
-        if (!decl || decl->kind != ND_STRUCT) {
-            if (!decl && rs && rs->ty && rs->ty->kind == TY_APP)
-                diag_err(n->span, "emit: the receiver's type '%s' does not "
-                         "resolve to one decl at emit — import it by name in "
-                         "this module", sym_str(rs->ty->u.app.name));
-            else
-                diag_err(n->span, "emit: field on a non-struct");
-            em->bad = true;
-            return;
-        }
-        Layout *L = layout_of(em, decl, fs->home, rs ? rs->ty : NULL);
-        if (!L) return;
-        u32 fi = field_index(decl, (Field *)fs->field);
-        if (fi == UINT32_MAX) {
-            // the checker's Field* can belong to a different-but-equal
-            // decl node than this re-derived one (module-identity
-            // divergence); field names are unique within a struct, so
-            // resolve by NAME — never index the layout with the
-            // not-found sentinel (field_index answers UINT32_MAX, and
-            // L->offs[UINT32_MAX] was a wild 16GiB-off read that only
-            // surfaced at -O2 on module-order changes)
-            for (usize i = 0; i < ALEN(decl->u.struct_.fields); i++)
-                if (sym_eq(decl->u.struct_.fields[i].name,
-                           ((Field *)fs->field)->name)) {
-                    fi = (u32)i;
-                    break;
-                }
-        }
-        if (fi == UINT32_MAX) {
-            diag_err(n->span, "emit: field '%s' not in the derived layout",
-                     sym_str(((Field *)fs->field)->name));
-            em->bad = true;
-            return;
-        }
-        u32 off = L->offs[fi];   // layouts already include the header
-        u32 p = new_slot(em, ty_new(TY_I32));
-        e(em, OP_LOCAL_SET, p);
-        if (slots_of_ty(em, fs->ty) > 1) {
-            // a multi-slot row (pair or enum): load slots parked, then
-            // pushed in order
-            u32 ln;
-            ValType *fl = lanes_of_ty(em, fs->ty, &ln);
-            u32 b = new_slots_for(em, fs->ty);
-            for (u32 k = ln; k > 0; k--) {
-                u32 bo = row_byte_offset(fl, ln, k - 1);
-                e(em, OP_LOCAL_GET, p);
-                e(em, OP_I32_CONST, off + bo);
-                e(em, OP_I32_ADD, 0);
-                e(em, row_load_op(fl[k - 1]), 0);
-                e(em, OP_LOCAL_SET, b + k - 1);
-            }
-            if (ty_is_buf(fs->ty) && ln == 2) {
-                // a buffer field: retain between the pair's pushes
-                e(em, OP_LOCAL_GET, b);
-                e(em, OP_CALL, k_ids.sretain);
-                e(em, OP_LOCAL_GET, b + 1);
-            } else {
-                for (u32 k = 0; k < ln; k++) e(em, OP_LOCAL_GET, b + k);
-                // the S1.3 conversion: an enum field read owns its
-                // payload +1s (the walk over the parked row)
-                if (ty_is_managed_enum(em, fs->ty))
-                    emit_enum_ref_walk(em, fs->ty, b, true);
-                // the inline-aggregate conversion: a tuple/array
-                // field read owns its managed elements' +1s
-                if (ty_agg_managed(em, fs->ty))
-                    emit_agg_ref_walk(em, fs->ty, b, true);
-            }
-        } else {
-            e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off); e(em, OP_I32_ADD, 0);
-            switch (fs->ty->kind) {
-            case TY_I64: case TY_U64: e(em, OP_I64_LOAD, 0); break;
-            case TY_F64: e(em, OP_F64_LOAD, 0); break;
-            case TY_F32: e(em, OP_F32_LOAD, 0); break;
-            default: e(em, OP_I32_LOAD, 0); break;
-            }
-        }
-        // the receiver's +1 was a temporary borrow for this load
-        if (rs && rs->ty && ty_is_rc(em, rs->ty))
-            e(em, OP_LOCAL_GET, p), e(em, OP_CALL, k_drop_of(rs->ty));
-        // the field's +1 (a Shared-typed field rides the atomic
-        // twin — §27-1)
-        if (t && ty_is_rc(em, t))
-            e(em, OP_CALL, k_keep_of(t));
-        // a weak field's read wretains (§1.4's pure-local law, the
-        // element read's own twin — the binding's death wreleases,
-        // so the read must own its +1)
-        if (t && t->kind == TY_WEAK)
-            e(em, OP_CALL, k_ids.wretain);
+    case ND_FIELD:
+        emit_field_read(em, n, false);
         return;
-    }
     case ND_MATCH:
         emit_match(em, n, true);
         return;
@@ -1539,6 +1407,217 @@ void emit_expr(Em *em, Node *n) {
         em->bad = true;
         return;
     }
+}
+
+// PERF I4 — the field-read/temp-death elision seat (row I4 on P3's
+// evidence: hashwalk's put path rode ~84% rc kernel traffic, and
+// the dominant class was this one). Two net-zero pairs ride every
+// struct-field read; each is provable with NO user code between
+// its halves (assignment is a statement, so a binding cannot move
+// or die mid-expression, and the kernels keep/release without
+// calling back):
+//
+// (1) THE RECEIVER-BORROW PAIR: a plain single-segment local
+//     receiver's read keeps (+1) only so this load can address it,
+//     and the load's tail releases (-1). The pair nets zero — the
+//     read emits local.get alone and the tail's release skips
+//     (the index lane's borrow_pair twin, emit_str.c).
+//
+// (2) THE READ-TEMP PAIR (want_no_keep): when the consuming seat —
+//     len()'s operand law, or the bare statement discard — takes
+//     the value, consumes it, and unconditionally releases the
+//     parked copy with no user code in between, that death is the
+//     field copy's own +1 coming back: keep and death net zero and
+//     both skip. The value's lanes still land on the stack; the
+//     FR_NO_KEEP answer tells the caller its own death must skip.
+//
+// A missed escape here would be a premature free, so the predicate
+// stays LOCAL — one expression, the pair's halves emitted by this
+// one function — never statistical. Frame-slot receivers, unit
+// variants, consts/statics, weak/fn fields and the managed
+// enum/aggregate walks keep their ordinary pairs (FR_KEPT).
+//
+// Returns FR_NOT_FIELD (nothing emitted — the caller falls back to
+// emit_expr + its own death), FR_NO_KEEP (emitted, NO +1 on the
+// stack — the caller's death skips), FR_KEPT (emitted, +1 owned —
+// the caller's death stays).
+int emit_field_read(Em *em, Node *n, bool want_no_keep) {
+    if (!n || n->kind != ND_FIELD) return FR_NOT_FIELD;
+    Sem *fs = sem_of(n);
+    Ty *t = fs ? fs->ty : NULL;
+    // W.R3: a field read off a frame-slotted binding is a
+    // local.get of its temp (the checker marked every use)
+    if (n->u.field.recv && n->u.field.recv->kind == ND_PATH
+        && ALEN(n->u.field.recv->u.path.segs) == 1
+        && fs && fs->field) {
+        FrameSlot *fse = fs_active(em, n->u.field.recv->u.path.segs[0]);
+        if (fse) {
+            u32 fi = field_index(fse->decl, (Field *)fs->field);
+            if (fi < fse->nfields) {
+                e(em, OP_LOCAL_GET, fse->temps[fi]);
+                return FR_KEPT;
+            }
+        }
+    }
+    if (fs && fs->variant && fs->enum_decl) {
+        // Enum.Unit through the dotted shape — a unit variant value
+        emit_unit_variant(em, fs);
+        return FR_KEPT;
+    }
+    if (fs && fs->konst) {
+        // a module binding's const through the field shape:
+        // `use m;` then m.const — reads like any const (folds
+        // at its read)
+        emit_static_read(em, n, fs);
+        return FR_KEPT;
+    }
+    if (!fs || !fs->field || !fs->ty) {
+        diag_err(n->span, "emit: field access without resolution");
+        em->bad = true;
+        return FR_KEPT;
+    }
+    // THE READ-TEMP PAIR (pair 2): honored for the two counted
+    // classes only — the buffer pair's sretain and the rc ref's
+    // keep. Weak views, fn boxes and the enum/aggregate walks
+    // answer to different death laws and refuse the ask.
+    bool no_keep = want_no_keep
+                   && t && t->kind != TY_WEAK && t->kind != TY_FN
+                   && !ty_is_managed_enum(em, t) && !ty_agg_managed(em, t)
+                   && (ty_is_buf(t) || ty_is_rc(em, t));
+    // the receiver is a reference; the field loads inline
+    Sem *rs = sem_of(n->u.field.recv);
+    // THE RECEIVER-BORROW ELISION (pair 1): the read's keep and
+    // the tail's release net zero
+    bool borrow_recv = false;
+    if (n->u.field.recv->kind == ND_PATH
+        && ALEN(n->u.field.recv->u.path.segs) == 1
+        && rs && rs->local && rs->loc && rs->ty
+        && ty_is_rc(em, rs->ty)) {
+        u32 cap_off, cap_idx;
+        if (!emit_capture_info(em, rs->loc, &cap_off, &cap_idx))
+            borrow_recv = true;
+    }
+    if (borrow_recv) {
+        // the plain local read's lanes, minus the keep — the read's
+        // +1 existed only for this load (pair 1 above)
+        u32 base = slot_of(em, rs->loc);
+        int nsl = slots_of_ty(em, rs->loc->ty);
+        for (int k = 0; k < nsl; k++) e(em, OP_LOCAL_GET, base + k);
+    } else {
+        emit_expr(em, n->u.field.recv);
+    }
+    // THE RESOLUTION LAW (2026-11-06): the checker's own stamps
+    // answer FIRST — the annotation-stamped t->u.app.decl, then
+    // the field's home module's own view — and only the
+    // order-picking graph fallback last (a same-named decl pair
+    // made it flip with module order and crash on the sentinel)
+    Node *decl = NULL;
+    if (rs && rs->ty && rs->ty->kind == TY_APP) {
+        decl = rs->ty->u.app.decl;
+        if (!decl && fs && fs->home)
+            decl = ck_lookup_type(g_ck, fs->home, rs->ty->u.app.name)
+                       ? ck_lookup_type(g_ck, fs->home,
+                                        rs->ty->u.app.name)->decl
+                       : NULL;
+        if (!decl) {
+            TypeSym *ts =
+                ck_lookup_type_emit(g_ck, em->cur_mod, rs->ty->u.app.name);
+            decl = ts ? ts->decl : NULL;
+        }
+    }
+    if (!decl || decl->kind != ND_STRUCT) {
+        if (!decl && rs && rs->ty && rs->ty->kind == TY_APP)
+            diag_err(n->span, "emit: the receiver's type '%s' does not "
+                     "resolve to one decl at emit — import it by name in "
+                     "this module", sym_str(rs->ty->u.app.name));
+        else
+            diag_err(n->span, "emit: field on a non-struct");
+        em->bad = true;
+        return FR_KEPT;
+    }
+    Layout *L = layout_of(em, decl, fs->home, rs ? rs->ty : NULL);
+    if (!L) return FR_KEPT;
+    u32 fi = field_index(decl, (Field *)fs->field);
+    if (fi == UINT32_MAX) {
+        // the checker's Field* can belong to a different-but-equal
+        // decl node than this re-derived one (module-identity
+        // divergence); field names are unique within a struct, so
+        // resolve by NAME — never index the layout with the
+        // not-found sentinel (field_index answers UINT32_MAX, and
+        // L->offs[UINT32_MAX] was a wild 16GiB-off read that only
+        // surfaced at -O2 on module-order changes)
+        for (usize i = 0; i < ALEN(decl->u.struct_.fields); i++)
+            if (sym_eq(decl->u.struct_.fields[i].name,
+                       ((Field *)fs->field)->name)) {
+                fi = (u32)i;
+                break;
+            }
+    }
+    if (fi == UINT32_MAX) {
+        diag_err(n->span, "emit: field '%s' not in the derived layout",
+                 sym_str(((Field *)fs->field)->name));
+        em->bad = true;
+        return FR_KEPT;
+    }
+    u32 off = L->offs[fi];   // layouts already include the header
+    u32 p = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, p);
+    if (slots_of_ty(em, fs->ty) > 1) {
+        // a multi-slot row (pair or enum): load slots parked, then
+        // pushed in order
+        u32 ln;
+        ValType *fl = lanes_of_ty(em, fs->ty, &ln);
+        u32 b = new_slots_for(em, fs->ty);
+        for (u32 k = ln; k > 0; k--) {
+            u32 bo = row_byte_offset(fl, ln, k - 1);
+            e(em, OP_LOCAL_GET, p);
+            e(em, OP_I32_CONST, off + bo);
+            e(em, OP_I32_ADD, 0);
+            e(em, row_load_op(fl[k - 1]), 0);
+            e(em, OP_LOCAL_SET, b + k - 1);
+        }
+        if (ty_is_buf(fs->ty) && ln == 2) {
+            // a buffer field: retain between the pair's pushes —
+            // skipped under the read-temp elision (pair 2). The
+            // keep PRESERVES its argument (it returns the ptr), so
+            // the stack lands [ptr, len] both ways
+            e(em, OP_LOCAL_GET, b);
+            if (!no_keep) e(em, OP_CALL, k_ids.sretain);
+            e(em, OP_LOCAL_GET, b + 1);
+        } else {
+            for (u32 k = 0; k < ln; k++) e(em, OP_LOCAL_GET, b + k);
+            // the S1.3 conversion: an enum field read owns its
+            // payload +1s (the walk over the parked row)
+            if (ty_is_managed_enum(em, fs->ty))
+                emit_enum_ref_walk(em, fs->ty, b, true);
+            // the inline-aggregate conversion: a tuple/array
+            // field read owns its managed elements' +1s
+            if (ty_agg_managed(em, fs->ty))
+                emit_agg_ref_walk(em, fs->ty, b, true);
+        }
+    } else {
+        e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off); e(em, OP_I32_ADD, 0);
+        switch (fs->ty->kind) {
+        case TY_I64: case TY_U64: e(em, OP_I64_LOAD, 0); break;
+        case TY_F64: e(em, OP_F64_LOAD, 0); break;
+        case TY_F32: e(em, OP_F32_LOAD, 0); break;
+        default: e(em, OP_I32_LOAD, 0); break;
+        }
+    }
+    // the receiver's +1 was a temporary borrow for this load —
+    // already skipped at the read under pair 1's elision
+    if (rs && rs->ty && ty_is_rc(em, rs->ty) && !borrow_recv)
+        e(em, OP_LOCAL_GET, p), e(em, OP_CALL, k_drop_of(rs->ty));
+    // the field's +1 (a Shared-typed field rides the atomic
+    // twin — §27-1) — skipped under pair 2's elision
+    if (t && ty_is_rc(em, t) && !no_keep)
+        e(em, OP_CALL, k_keep_of(t));
+    // a weak field's read wretains (§1.4's pure-local law, the
+    // element read's own twin — the binding's death wreleases,
+    // so the read must own its +1)
+    if (t && t->kind == TY_WEAK)
+        e(em, OP_CALL, k_ids.wretain);
+    return no_keep ? FR_NO_KEEP : FR_KEPT;
 }
 
 // W.R3: the innermost active frame-slot binding for a name

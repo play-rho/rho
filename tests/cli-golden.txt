@@ -4,6 +4,7 @@ usage:
           --target=T [--dylib=lib.so]... [--export=f]...
           # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
           #    | linux/arm64 | linux/amd64 (spec §7's closed table)
+          # no -o: the artifact lands beside the source as <stem>.wasm
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>
@@ -24,6 +25,7 @@ usage:
           --target=T [--dylib=lib.so]... [--export=f]...
           # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
           #    | linux/arm64 | linux/amd64 (spec §7's closed table)
+          # no -o: the artifact lands beside the source as <stem>.wasm
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>
@@ -43,6 +45,7 @@ usage:
           --target=T [--dylib=lib.so]... [--export=f]...
           # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
           #    | linux/arm64 | linux/amd64 (spec §7's closed table)
+          # no -o: the artifact lands beside the source as <stem>.wasm
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>
@@ -72,6 +75,7 @@ usage:
           --target=T [--dylib=lib.so]... [--export=f]...
           # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
           #    | linux/arm64 | linux/amd64 (spec §7's closed table)
+          # no -o: the artifact lands beside the source as <stem>.wasm
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>
@@ -89,6 +93,7 @@ usage:
           --target=T [--dylib=lib.so]... [--export=f]...
           # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
           #    | linux/arm64 | linux/amd64 (spec §7's closed table)
+          # no -o: the artifact lands beside the source as <stem>.wasm
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>
@@ -106,6 +111,7 @@ usage:
           --target=T [--dylib=lib.so]... [--export=f]...
           # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
           #    | linux/arm64 | linux/amd64 (spec §7's closed table)
+          # no -o: the artifact lands beside the source as <stem>.wasm
   rho run   <file.rho> [--set k=v]
   rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
   rho fmt   <file.rho>
@@ -122,3 +128,153 @@ rho: -O pins 'wasm-opt version 125' exactly; this host answers 'wasm-opt version
 == ./build/rho run tests/ir/native114.rho --
 n=0 last=none
 [exit 0]
+== ./build/rho
+rho: missing verb
+usage:
+  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
+          --target=T [--dylib=lib.so]... [--export=f]...
+          # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
+          #    | linux/arm64 | linux/amd64 (spec §7's closed table)
+          # no -o: the artifact lands beside the source as <stem>.wasm
+  rho run   <file.rho> [--set k=v]
+  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
+  rho fmt   <file.rho>
+  rho test  <path>... [filter]
+  rho pkg   init|add|install|lock|vendor|build ...
+  rho lsp   (stdio JSON-RPC — editor integration)
+  rho --selftest
+  rho --help | --version
+faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
+[exit 2]
+== ./build/rho run /tmp/cli-missing.rho
+rho: cannot read '/tmp/cli-missing.rho'
+[exit 2]
+== ./build/rho test /tmp/cli-missing.rho
+rho test: cannot read '/tmp/cli-missing.rho': No such file or directory
+rho test: no tests matched
+[exit 1]
+== ./build/rho run tests/ir/native114.rho --set garbage
+rho: --set expects name=value, got 'garbage'
+usage:
+  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
+          --target=T [--dylib=lib.so]... [--export=f]...
+          # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
+          #    | linux/arm64 | linux/amd64 (spec §7's closed table)
+          # no -o: the artifact lands beside the source as <stem>.wasm
+  rho run   <file.rho> [--set k=v]
+  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
+  rho fmt   <file.rho>
+  rho test  <path>... [filter]
+  rho pkg   init|add|install|lock|vendor|build ...
+  rho lsp   (stdio JSON-RPC — editor integration)
+  rho --selftest
+  rho --help | --version
+faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
+[exit 2]
+== ./build/rho build /tmp/cli-build-default/prog.rho
+[exit 0]
+== ls /tmp/cli-build-default/prog.wasm
+/tmp/cli-build-default/prog.wasm
+[exit 0]
+== wasmtime run /tmp/cli-build-default/prog.wasm
+root->leaf
+3 x x
+eq Stats(42)
+47
+42
+[beta]
+done
+[exit 0]
+== ./build/rho pkg
+rho: pkg needs a sub-verb: init | add | install | lock | vendor | build
+usage:
+  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
+          --target=T [--dylib=lib.so]... [--export=f]...
+          # T: wasm32/wasi | wasm32/wasi-threads | darwin/arm64
+          #    | linux/arm64 | linux/amd64 (spec §7's closed table)
+          # no -o: the artifact lands beside the source as <stem>.wasm
+  rho run   <file.rho> [--set k=v]
+  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
+  rho fmt   <file.rho>
+  rho test  <path>... [filter]
+  rho pkg   init|add|install|lock|vendor|build ...
+  rho lsp   (stdio JSON-RPC — editor integration)
+  rho --selftest
+  rho --help | --version
+faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
+[exit 2]
+== sh -c cd /tmp/cli-pkg && rho pkg install
+rho: rho pkg: no rho.toml in '.' (start with rho pkg init)
+usage:
+  rho pkg init [name]          create rho.toml here
+  rho pkg add <path|url> [name|rev]
+  rho pkg install              materialize vendor/ (the only network window)
+  rho pkg lock                 resolve + write the deterministic rho.lock
+  rho pkg vendor               rebuild vendor/ from the manifest
+  rho pkg build <file.rho> [flags]   build under the lock discipline
+[exit 2]
+== ./build/rho pkg install extra
+rho: rho pkg: install takes no arguments
+usage:
+  rho pkg init [name]          create rho.toml here
+  rho pkg add <path|url> [name|rev]
+  rho pkg install              materialize vendor/ (the only network window)
+  rho pkg lock                 resolve + write the deterministic rho.lock
+  rho pkg vendor               rebuild vendor/ from the manifest
+  rho pkg build <file.rho> [flags]   build under the lock discipline
+[exit 2]
+== sh -c cd /tmp/cli-pkg/app && rho pkg init app
+created rho.toml (package 'app')
+[exit 0]
+== sh -c cd /tmp/cli-pkg/app && rho pkg add ../dep dep
+[exit 0]
+== cat /tmp/cli-pkg/app/rho.toml
+name = "app"
+version = "0.1.0"
+
+[deps]
+dep = { path = "../dep" }
+[exit 0]
+== sh -c cd /tmp/cli-pkg/app && rho pkg install
+[exit 0]
+== sh -c cd /tmp/cli-pkg/app && rho pkg lock
+[exit 0]
+== cat /tmp/cli-pkg/app/rho.lock
+# rho lockfile v1 — generated by `rho pkg lock`; do not edit
+version = 1
+
+[[package]]
+name = "dep"
+source = "path:../dep"
+digest = "sha256:56505c8739be742e3385f82394e50026988d2957936efcc9e6ea14366d31cf47"
+files = 2
+[exit 0]
+== sh -c cd /tmp/cli-pkg/app && rho pkg vendor
+[exit 0]
+== sh -c cd /tmp/cli-pkg/app && rho pkg lock
+[exit 0]
+== cat /tmp/cli-pkg/app/rho.lock
+# rho lockfile v1 — generated by `rho pkg lock`; do not edit
+version = 1
+
+[[package]]
+name = "dep"
+source = "path:../dep"
+digest = "sha256:56505c8739be742e3385f82394e50026988d2957936efcc9e6ea14366d31cf47"
+files = 2
+[exit 0]
+== sh -c cd /tmp/cli-pkg/app && rho pkg build src/main.rho -o out.wasm
+[exit 0]
+== wasmtime run /tmp/cli-pkg/app/out.wasm
+triple=42
+[exit 0]
+== sh -c cd /tmp/cli-pkg/app && rho pkg add ../nowhere dep2
+rho: rho pkg: package path '../nowhere' is not a package directory (no lib.rho facade)
+usage:
+  rho pkg init [name]          create rho.toml here
+  rho pkg add <path|url> [name|rev]
+  rho pkg install              materialize vendor/ (the only network window)
+  rho pkg lock                 resolve + write the deterministic rho.lock
+  rho pkg vendor               rebuild vendor/ from the manifest
+  rho pkg build <file.rho> [flags]   build under the lock discipline
+[exit 2]

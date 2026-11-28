@@ -2,7 +2,7 @@
 // a wc-style counter over one file (lines, words, bytes; the
 // args seat names the path). Runs under the interpreter (`rho
 // run ... -- <file>`), wasmtime, and the native lanes
-// (`rho build --target=native-mac-arm64`).
+// (`rho build --target=darwin/arm64`).
 use std.process.args;
 use std.io.read_file;
 use std.text.lines;

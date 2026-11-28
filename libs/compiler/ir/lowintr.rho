@@ -4,7 +4,6 @@
 // table), ty_size_of/ty_align_of with layout_size_of (the
 // size_of/align_of intrinsic answers). Bodies VERBATIM; every
 // seat pub at the cut (low_intrinsic calls them).
-use check.Ty;
 // W.R11: a struct instance's block size through the layouts
 // registry (the checker's view of the decl; enums fall back to 8 —
 // their row is register-shaped)

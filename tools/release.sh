@@ -4,12 +4,12 @@
 # release: the ring child rides as a mac artifact when its
 # flight has parked one, and the ring's CI form (--skip-child,
 # minutes) is a release verification leg):
-#   rho-boot-<ver>-darwin-aarch64     (native clang)
+#   rho-boot-<ver>-darwin-arm64       (native clang)
 #   rho-boot-<ver>-linux-arm64        (aarch64-linux-musl cross)
 #   rho-boot-<ver>-linux-amd64        (x86_64-linux-musl cross)
 #   rho-<ver>.wasm                    (the self-hosted compiler, one
 #                                      module, built by boot — spec §10)
-#   rho-self-<ver>-mac-arm64          (the self compiler compiled BY
+#   rho-self-<ver>-darwin-arm64       (the self compiler compiled BY
 #                                      ITSELF natively — the ring's
 #                                      child, when a flight parked
 #                                      one under build/ring; the
@@ -41,8 +41,8 @@ echo "== release $VER: fresh boot build"
 cap 600 make clean >/dev/null || fail "make clean"
 cap 600 make >/dev/null || fail "make"
 
-echo "== artifact: rho-boot-$VER-darwin-aarch64 (native)"
-cp build/rho "$DIST/rho-boot-$VER-darwin-aarch64" || fail "native copy"
+echo "== artifact: rho-boot-$VER-darwin-arm64 (native)"
+cp build/rho "$DIST/rho-boot-$VER-darwin-arm64" || fail "native copy"
 
 cross() {   # <cc> <out>
     # ~/cross/bin (the messense toolchains, direct download) first
@@ -159,9 +159,9 @@ if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] \
         cap 1200 ./tools/native_ring.sh --skip-child \
             || fail "native ring --skip-child (the release tree and the parked child diverge)"
         cp build/ring/zz_selfcli.darwin-arm64 \
-            "$DIST/rho-self-$VER-mac-arm64" || fail "ring child copy"
+            "$DIST/rho-self-$VER-darwin-arm64" || fail "ring child copy"
     else
-        echo "WARNING: no parked ring child — SKIPPING rho-self-$VER-mac-arm64 \
+        echo "WARNING: no parked ring child — SKIPPING rho-self-$VER-darwin-arm64 \
 and the ring release leg (fly tools/native_ring.sh with RHO_RING2_CAP raised, then re-cut)"
     fi
 fi

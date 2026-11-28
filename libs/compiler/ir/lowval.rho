@@ -33,7 +33,6 @@ use lay;
 use lay.Layout;
 use lay.walk_acts_for;
 use lay_ser.ELay;
-use lay.LHDR;
 use model.ir_fn_name;
 use lay.WDelta;
 use lay.LHDR;
@@ -1201,6 +1200,13 @@ pub fn low_struct_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty],
 // p.f: the receiver borrow loads the field (retaining it when
 // rc); the receiver's own +1 was a temporary borrow
 pub fn low_field[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  // PERF I4: consume the caller's ask FIRST — it names THIS
+  // field read only, so nothing nested may answer it (the len()
+  // seat and the bare statement discard lower their operand
+  // directly; see lower_state's field note)
+  let ask = lw.no_keep_ask;
+  lw.no_keep_ask = false;
+  lw.no_keep_done = false;
   // a module binding's item through the field shape (m.fn(args)
   // parses as a field whose receiver is the module path): the
   // combined path resolves exactly as the checker typed it — a
@@ -1328,23 +1334,61 @@ pub fn low_field[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
         return Val.I64(0);
       }
       let off = l.offs.get(fi as usize).get();
-      let r = wc.low_expr_w(mut lw, e.lhs.get(), Option.Some(rt));
-      if lw.err != "" || lw.dead {
-        return Val.I64(0);
+      // PERF I4 (pair 1): THE RECEIVER-BORROW ELISION — a plain
+      // single-segment local receiver's read keeps (+1) only so
+      // this load can address it, and the tail's release (-1)
+      // returns it: assignment is a statement and no call runs
+      // between, so the binding cannot move or die while the load
+      // addresses it. The pair nets zero and both halves skip
+      // (the index lane's borrow twin, lowixe.rho). Every other
+      // receiver shape (capture reads, calls, nested fields)
+      // lowers exactly as before.
+      let mut borrow = false;
+      let mut breg: u32 = 0;
+      if recv0.kind == NodeKind.Path && recv0.segs.len() == 1 {
+        match lookup_bind(lw, recv0.segs.get(0).get()) {
+          Option.Some(b) => {
+            if !is_buf_ty(b.ty) && !is_fn_ty(b.ty) && !is_weak_ty(b.ty) && is_rc(lw, b.ty) {
+              borrow = true;
+              breg = b.reg;
+            }
+          },
+          Option.None => {},
+        }
       }
-      let rr = materialize(mut lw, r, IrTy.Ref);
+      let rr: u32 = match borrow {
+        true => breg,
+        false => {
+          let r = wc.low_expr_w(mut lw, e.lhs.get(), Option.Some(rt));
+          if lw.err != "" || lw.dead {
+            return Val.I64(0);
+          }
+          materialize(mut lw, r, IrTy.Ref)
+        },
+      };
       if same(ft, Ty.Str) || is_slice_ty(ft) {
         // a buffer field (a string or a slice): the (ptr, len)
         // pair loads lane by lane; the read retains (sretain on
-        // the data pointer — pool pointers ride the guard)
+        // the data pointer — pool pointers ride the guard).
+        // PERF I4 (pair 2): under the caller's ask the keep and
+        // that caller's own unconditional death net zero — both
+        // skip, and no_keep_done answers FR_NO_KEEP's twin. The
+        // sretain PRESERVES its argument, so the parked lane is
+        // the same register both ways.
         let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(rr), off));
         let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(rr), off + 4));
-        let keep = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sretain", vec1(Val.Reg(p0))));
+        let keep: u32 = match ask {
+          true => p0,
+          false => lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sretain", vec1(Val.Reg(p0)))),
+        };
         let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
         let w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(keep), 0));
         let w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(p1), 1));
-        if is_rc(lw, rt) {
+        if is_rc(lw, rt) && !borrow {
           let _rb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
+        }
+        if ask {
+          lw.no_keep_done = true;
         }
         return Val.Reg(out);
       }
@@ -1357,7 +1401,7 @@ pub fn low_field[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
         let out = lw.f.vregs_typed(IrTy.Fn2, lanes00());
         let w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(f0), 0));
         let w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(keepb), 1));
-        if is_rc(lw, rt) {
+        if is_rc(lw, rt) && !borrow {
           let _rb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
         }
         return Val.Reg(out);
@@ -1378,7 +1422,7 @@ pub fn low_field[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
               if elay_has_managed(lw, sub) {
                 low_enum_ref_walk(mut lw, row_base_of(out), sub, true);
               }
-              if is_rc(lw, rt) {
+              if is_rc(lw, rt) && !borrow {
                 let _rb2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
               }
               return out;
@@ -1415,7 +1459,7 @@ pub fn low_field[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
           if ty_agg_managed(lw, ft) {
             low_agg_ref_walk(mut lw, out, ft, true);
           }
-          if is_rc(lw, rt) {
+          if is_rc(lw, rt) && !borrow {
             let _rb3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
           }
           return Val.Reg(out);
@@ -1423,8 +1467,9 @@ pub fn low_field[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
         _ => {},
       }
       let v = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Load(ir_ty(ft), Val.Reg(rr), off));
-      // the receiver's +1 was a temporary borrow for this load
-      if is_rc(lw, rt) {
+      // the receiver's +1 was a temporary borrow for this load —
+      // already skipped at the read under pair 1's elision
+      if is_rc(lw, rt) && !borrow {
         let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
       }
       if is_rc(lw, ft) {

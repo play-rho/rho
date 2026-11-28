@@ -949,8 +949,10 @@ const char *wasm_wat(WModule *m) {
                 wat_cat(&b, "    f64.const %.17g\n", in->fimm);
                 break;
             case OP_F32_CONST:
+                // f32-truncate before the print; the explicit (double)
+                // marks the varargs widening as deliberate
                 wat_cat(&b, "    f32.const %.9g\n",
-                        (float)in->fimm);
+                        (double)(float)in->fimm);
                 break;
             case OP_LOCAL_GET: case OP_LOCAL_SET: case OP_LOCAL_TEE:
             case OP_GLOBAL_GET: case OP_GLOBAL_SET: case OP_CALL:
@@ -997,7 +999,7 @@ const char *wasm_wat(WModule *m) {
                 g->mut ? "mut" : "const", vt_name(g->ty));
         switch (g->ty) {
         case VT_F32:
-            wat_cat(&b, "f32.const %.9g", (float)g->finit);
+            wat_cat(&b, "f32.const %.9g", (double)(float)g->finit);
             break;
         case VT_F64:
             wat_cat(&b, "f64.const %.17g", g->finit);
