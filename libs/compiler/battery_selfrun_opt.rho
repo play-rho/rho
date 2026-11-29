@@ -20,7 +20,6 @@ use fmt;
 use runner;
 use std.collections.Vec;
 use battery_stmt.str_contains;
-use battery_selfrun.self_run;
 // ---- H1.15: the pipeline closes — self builds and runs real programs -----------------------
 // build a fixture through the whole self pipeline and run it on
 // the in-process interpreter (the floor's harness)
@@ -132,10 +131,17 @@ test "W.R5 cut 2: a while len-guard proves the prefix's accesses" {
   }
   match driver.build_full("/tmp/wr5c2_probe5.rho", false) {
     Result.Err(e) => {
-      assert(str_contains(e, "index needs usize, got 'i32'"));
+      panic("build5: " + e);
     },
     Result.Ok(_b5) => {
-      panic("the signed idiom compiled (slice 10's window is open)");
+      // W.R19 C1 (§20) retired slice 10's check refusal — any
+      // integer index converts to the usize lane checked, the
+      // emit's sign+range guards answer the defined panic; the
+      // in-range walk runs clean (session 206's tier-1 flight
+      // found the row carrying slice 10's dead pin)
+      let r5 = self_run("/tmp/wr5c2_probe5.rho");
+      assert(r5.ok);
+      assert(str_contains(r5.out1, "6"));
     },
   }
 }
@@ -163,10 +169,18 @@ test "W.R5 cut 3 (slice 10): the signed idiom is refused, the usize twin runs" {
     }
     match driver.build_full("/tmp/wr5c3_probe.rho", false) {
       Result.Err(e) => {
-        assert(str_contains(e, "index needs usize, got 'i32'"));
+        panic("build: " + e);
       },
       Result.Ok(_b) => {
-        panic("the signed idiom compiled (slice 10's window is open)");
+        // W.R19 C1 (§20) retired slice 10's check refusal — the
+        // three signed shapes (canonical, pre-loop reset,
+        // if-branch access) convert checked now and the in-range
+        // walks run clean through the self runner; each shape
+        // computes its own honest sum (6, 3, 1 — the reset starts
+        // at 2, the guarded access adds once)
+        let r3 = self_run("/tmp/wr5c3_probe.rho");
+        assert(r3.ok);
+        assert(str_contains(r3.out1, "6") || str_contains(r3.out1, "3") || str_contains(r3.out1, "1"));
       },
     }
     ri = ri + 1;
@@ -215,10 +229,16 @@ test "W.R5 cut 3 (slice 10): the shape matrix over the retyped guards" {
   }
   match driver.build_full("/tmp/wr5c3_refuse.rho", false) {
     Result.Err(e) => {
-      assert(str_contains(e, "index needs usize, got 'i32'"));
+      panic("build0: " + e);
     },
     Result.Ok(_b0) => {
-      panic("the negative-init idiom compiled (slice 10's window is open)");
+      // C1 (§20) retired the check refusal: the negative init
+      // converts checked, and the guard's sign arm answers the
+      // defined panic at the first access (session 206's tier-1
+      // flight found the dead pin)
+      let r0 = self_run("/tmp/wr5c3_refuse.rho");
+      assert(r0.exit_code == 101);
+      assert(str_contains(r0.out2, "index out of range"));
     },
   }
   let free1 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    t += xs[i];\n    i = i + 2;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
@@ -388,9 +408,11 @@ test "defect 86: a pattern binding of a tracked name never forges a proof" {
     }
     ki = ki + 1;
   }
-  // the signed twin (cut 3's sign-scan case) no longer compiles
-  // under slice 10 — the type law subsumes the scan's whole case
-  // load; the refusal text is the pin
+  // the signed twin (cut 3's sign-scan case) converts checked
+  // under W.R19 C1 (§20) — slice 10's check refusal retired. The
+  // arm's Some(i) still SHADOWS the loop's i (the row's own law,
+  // untouched): the shadow's 999 rides the bounds guard at
+  // runtime while the loop's i keeps its own induction
   match io.write_file("/tmp/d86_probe4.rho", keep2) {
     Result.Err(e) => {
       panic("write4: " + e);
@@ -399,10 +421,12 @@ test "defect 86: a pattern binding of a tracked name never forges a proof" {
   }
   match driver.build_full("/tmp/d86_probe4.rho", false) {
     Result.Err(e) => {
-      assert(str_contains(e, "index needs usize, got 'i32'"));
+      panic("build4: " + e);
     },
     Result.Ok(_b4) => {
-      panic("the signed shadow row compiled (slice 10's window is open)");
+      let r4 = self_run("/tmp/d86_probe4.rho");
+      assert(r4.exit_code == 101);
+      assert(str_contains(r4.out2, "index out of bounds"));
     },
   }
   match io.write_file("/tmp/d86_probe2.rho", frees) {

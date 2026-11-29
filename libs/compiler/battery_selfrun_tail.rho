@@ -22,7 +22,6 @@ use runner;
 use std.collections.Vec;
 use battery_stmt.str_contains;
 use battery_stmt.str_index;
-use battery_selfrun.self_run;
 // ---- H1.15: the pipeline closes — self builds and runs real programs -----------------------
 // build a fixture through the whole self pipeline and run it on
 // the in-process interpreter (the floor's harness)
@@ -730,7 +729,10 @@ test "N1.0 slice 11b: a negative make count panics — both lanes, self-built" {
   }
   let r = self_run("/tmp/cut11b_run.rho");
   assert(r.exit_code == 101);
-  assert(str_contains(r.out2, "make count negative"));
+  // C1 (§20) retired the dedicated text — the guard answers the
+  // index-law's own panic (session 206's tier-1 flight found the
+  // dead pin)
+  assert(str_contains(r.out2, "index out of range"));
   assert(r.out1 == "before\n");
   // the computed i32 lane reaches the same panic
   let src2 = "fn main() -> i32 {\n  let n: i32 = -2;\n  let m = make([]u8, n);\n  printf(\"len={}\\n\", len(m));\n  return 0;\n}\n";
@@ -742,7 +744,7 @@ test "N1.0 slice 11b: a negative make count panics — both lanes, self-built" {
   }
   let r2 = self_run("/tmp/cut11b_run2.rho");
   assert(r2.exit_code == 101);
-  assert(str_contains(r2.out2, "make count negative"));
+  assert(str_contains(r2.out2, "index out of range"));
   // the refusal names the PRIMARY (usize), never the compat lane
   let bad = "fn main() -> i32 {\n  let n: i64 = 4;\n  let m = make([]i32, n);\n  return 0;\n}\n";
   match io.write_file("/tmp/cut11b_bad.rho", bad) {
@@ -753,10 +755,16 @@ test "N1.0 slice 11b: a negative make count panics — both lanes, self-built" {
   }
   match driver.build_full("/tmp/cut11b_bad.rho", false) {
     Result.Err(e) => {
-      assert(str_contains(e, "the make count needs usize, got 'i64'"));
+      panic("build3: " + e);
     },
     Result.Ok(_b) => {
-      panic("the i64 make count compiled (the lane is i32/usize)");
+      // C1 (§20) retired the lane refusal too — the i64 count
+      // converts checked, the wide-range guard answers the defined
+      // panic past the target's usize; n = 4 is in range and the
+      // make lands whole (session 206's tier-1 flight found the
+      // dead pin)
+      let r4 = self_run("/tmp/cut11b_bad.rho");
+      assert(r4.ok);
     },
   }
   // a negated literal too large for i32 has no lane — §2.2's fit
@@ -807,8 +815,10 @@ test "law 3's adaptive arm at the index/bound sites — defect 94's closure, sel
     }
     i = i + 1;
   }
-  // the suffixed form keeps its own refusal — law 1, never the
-  // adaptive arm's text
+  // the suffixed form converts checked under C1 (§20) now — the
+  // compile refusal retired with the rest of slice 10's class;
+  // the negative literal rides the emit's sign guard at runtime
+  // (session 206's tier-1 flight found the dead pin)
   let suff = "fn main() -> i32 {\n  let xs = make([]i32, 4);\n  return xs[-1i32];\n}\n";
   match io.write_file("/tmp/law3suff.rho", suff) {
     Result.Err(e) => {
@@ -818,10 +828,12 @@ test "law 3's adaptive arm at the index/bound sites — defect 94's closure, sel
   }
   match driver.build_full("/tmp/law3suff.rho", false) {
     Result.Err(e) => {
-      assert(str_contains(e, "index needs usize, got 'i32'"));
+      panic("build s: " + e);
     },
     Result.Ok(_b2) => {
-      panic("the suffixed negated index compiled");
+      let r3 = self_run("/tmp/law3suff.rho");
+      assert(r3.exit_code == 101);
+      assert(str_contains(r3.out2, "index out of range"));
     },
   }
 }
