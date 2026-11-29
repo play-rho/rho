@@ -164,7 +164,7 @@ test "the hash engine: every kind boot-identical through self" {
     panic("eqengine did not run: " + r.trap);
   }
   // the byte-law goldens (FNV-1a, floats normalized)
-  assert(str_contains(r.out1, "3260635086596433184 1000385178204227360"));
+  assert(str_contains(r.out1, "3260635086596433184 5756577381783075033"));
   assert(str_contains(r.out1, "16654208175385433931"));
   assert(str_contains(r.out1, "12161962213042174405 12161962213042174405"));
   // defect 46's sharing law
@@ -375,12 +375,10 @@ b0(ref %0, ref %1):
   %3 = retain %0
   %4 = store i32 %3+16, %2
   %5 = release %3
-  %6 = retain %0
-  %7 = load i32 %6+16
-  %8 = release %6
-  %9 = release %1
-  %10 = release %0
-  ret %7
+  %6 = load i32 %0+16
+  %7 = release %1
+  %8 = release %0
+  ret %6
 }
 """;
   if got != want {

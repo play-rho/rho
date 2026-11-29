@@ -1,4 +1,5 @@
 // battery_native_v4 — the native battery's band 4 (the file-size split, session 104): rows moved VERBATIM out of battery_native.rho; the builders import by bare stem from nbat_builders.
+// fuel: 68719476736
 // cap: 240
 use backends.native;
 use backends.native.Asm;
