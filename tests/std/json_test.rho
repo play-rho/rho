@@ -2,6 +2,11 @@
 // strings, flat/nested arrays, round-trips, refusals; part 2: Obj
 // values and Arr values inside Map cells, and parse+encode pairs
 // riding one printf argument — the enum-borrow lane law)
+// the self channel's per-case budget (the runner's fuel header
+// law): the self-compiled json path needs the bench convention's
+// 2^36 — the default 2^32 exhausts mid-document (the registered
+// lane-capacity note's own answer)
+// fuel: 68719476736
 // exit: 0
 // out: enc=[1.5,"hi",true,null]
 // out: round=[1.5,"hi",true,null]
@@ -156,13 +161,6 @@ fn main() -> i32 {
   printf("ok={}\n", json.encode(json.parse("[[1.5]]").get()));
   // the Num fast lane's BYTE LAW (format's own, zero included):
   // 0.0/−0.0 carry no decimal point, every other integral does
-  printf("z={} nz={} n3={} p3={} m42={} big={} q={}\n",
-    json.encode(Json.Num(0.0)),
-    json.encode(Json.Num(-0.0)),
-    json.encode(Json.Num(-3.0)),
-    json.encode(Json.Num(3.0)),
-    json.encode(Json.Num(-42.0)),
-    json.encode(Json.Num(9007199254740992.0)),
-    json.encode(Json.Num(2.5)));
+  printf("z={} nz={} n3={} p3={} m42={} big={} q={}\n", json.encode(Json.Num(0.0)), json.encode(Json.Num(-0.0)), json.encode(Json.Num(-3.0)), json.encode(Json.Num(3.0)), json.encode(Json.Num(-42.0)), json.encode(Json.Num(9007199254740992.0)), json.encode(Json.Num(2.5)));
   return 0;
 }

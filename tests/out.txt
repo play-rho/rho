@@ -502,6 +502,7 @@ ok   file:tests/lang/literal_bound_while_test.rho
 ok   file:tests/lang/literals_test.rho
 ok   file:tests/lang/loop_exit_edge_test.rho
 ok   file:tests/lang/loop_exit_test.rho
+ok   file:tests/lang/loop_stack_if_block_test.rho
 ok   file:tests/lang/main_i32_test.rho
 ok   file:tests/lang/main_proto_test.rho
 ok   file:tests/lang/main_unit_test.rho
@@ -687,6 +688,7 @@ ok   file:tests/std/props_fs_test.rho
 ok   file:tests/std/props_test.rho
 ok   file:tests/std/rand_os_test.rho
 ok   file:tests/std/rand_test.rho
+ok   file:tests/std/regex_edges_test.rho
 ok   file:tests/std/regex_test.rho
 ok   file:tests/std/sweep_test.rho
 ok   file:tests/std/text_panic_test.rho
@@ -721,9 +723,10 @@ ok   file:tests/threads/futex_timeout_test.rho
 ok   file:tests/threads/nested_closure_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
+ok   file:tests/threads/spawn_slots_limit_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-728/728 passed
+731/731 passed

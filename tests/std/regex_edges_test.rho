@@ -6,6 +6,9 @@
 // cap), the unbalanced group brackets, and the atom-hungry end.
 // The main regex row feeds only lawful patterns; this row is the
 // negative half.
+// the self channel's per-case budget: the regex class needs the
+// bench convention's 2^36 (the registered lane-capacity note)
+// fuel: 68719476736
 // exit: 0
 // out: 1 [(|a)] an empty '|' arm refuses (the pattern needs an atom before '|')
 // out: 2 [(a|)] an empty '|' arm refuses (the pattern needs an atom after '|')
