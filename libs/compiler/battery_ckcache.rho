@@ -10,6 +10,10 @@
 // record bytes standing; a dep VALUE edit moves the dep's own
 // rows). The mint is INERT BY LAW — no row here reads a record
 // through the build; the replay is C-2b's and brings its own.
+// the gate row's interpreted check cycles outgrew the default 2^32
+// as the tree's module count grew — the bench convention's 2^36,
+// the same lane-capacity class the json/regex rows registered
+// fuel: 68719476736
 use std.io;
 use std.process.mkdir;
 use std.collections.Vec;

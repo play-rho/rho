@@ -469,6 +469,7 @@ ok   file:tests/lang/for_test.rho
 ok   file:tests/lang/forpat_test.rho
 ok   file:tests/lang/generic_annotation_test.rho
 ok   file:tests/lang/generic_carried_bound_test.rho
+ok   file:tests/lang/generic_drop_test.rho
 ok   file:tests/lang/generic_identity_edges_test.rho
 ok   file:tests/lang/generic_key_transitive_test.rho
 ok   file:tests/lang/generic_literal_identity_test.rho
@@ -729,4 +730,4 @@ ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-731/731 passed
+732/732 passed

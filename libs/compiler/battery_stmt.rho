@@ -140,7 +140,7 @@ test "the B2.2 error battery is named" {
       assert(false);
     },
     Result.Err(e) => {
-      assert(e == "a label may only prefix 'while', 'loop', or 'for' (or a struct literal in the condition above must be parenthesized)");
+      assert(e == "a loop label carries the sigil — write 'name: while/loop/for");
     },
   }
   match parse.parse_file("fn f(x: i32) { let y: = x; }") {
@@ -1074,7 +1074,46 @@ test "make, the ? channel, labels, and unknown types refuse by name" {
       assert(false);
     },
     Result.Err(e) => {
-      assert(str_contains(e, "lives in the target's home module"));
+      // the shape seal fires FIRST on both roads here (check_src's
+      // single-module world cannot carry a foreign home — S is homed
+      // at the root, so the sealed-home law passes and the hand
+      // clone's `-> S` return meets the sealed shape's refusal; the
+      // home law's E2E rows live in the module fixtures)
+      assert(str_contains(e, "the Clone member's shape is sealed"));
+    },
+  }
+  // B6 (W.R19) cut 2: the generic Drop target's laws through the
+  // self checker — boot's checktest b6 rows' twins, one text each
+  // (the lawful generic hook, the target-arity law, the
+  // fully-determined-instance law, the unbracketed generic target)
+  match check.check_src("struct Wrap[T] { pub v: T }\nimpl[T: Show] Drop for Wrap[T] {\n  fn drop(mut self) {\n    printf(\"drop {}\\n\", self.v);\n  }\n}\nfn main() -> i32 { let w = Wrap { v: 5 }; printf(\"alive\\n\"); return 0; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
+  }
+  match check.check_src("struct Wrap { n: i32 }\nimpl[T] Drop for Wrap[T] {\n  fn drop(mut self) {\n  }\n}\n") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the target's type-parameter list (1) must match the struct's (0)"));
+    },
+  }
+  match check.check_src("struct Wrap[T] {\n  n: i32,\n}\nimpl[T] Drop for Wrap[T] {\n  fn drop(mut self) {\n  }\n}\nfn main() { let w = Wrap { n: 5 }; return; }\n") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "cannot infer 'Wrap' — the struct literal's type parameter 'T' is unconstrained; write the instance's type arguments"));
+    },
+  }
+  match check.check_src("struct Wrap[T] {\n  n: i32,\n}\nimpl[T] Drop for Wrap {\n  fn drop(mut self) {\n  }\n}\n") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the target's type-parameter list (0) must match the struct's (1)"));
     },
   }
   // B3 (W.R19): the sigil laws through the self checker — the same
@@ -1395,7 +1434,9 @@ test "satisfaction is the impl block" {
       assert(false);
     },
     Result.Err(e) => {
-      assert(str_contains(e, "second impl"));
+      // B7's whole-program coherence owns the wording now (the same
+      // pair's second decl refuses at its own declaration)
+      assert(str_contains(e, "impl T1 for S more than once — one (trait, type) pair has exactly one impl in the whole program"));
     },
   }
   match check.check_src("trait Fake { fn eq(self, other: Self) -> bool, }\nfn main() { return; }") {

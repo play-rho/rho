@@ -350,6 +350,17 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // fixtures pinned the lane)
   match lookup_type(ck, m, d.target) {
     Option.Some(ts) => {
+      // W.R19 B6 cut 2: the generic target spell — impl[T] Drop for
+      // Wrap[T] — must match the struct's own parameter list: a
+      // bracketed target on a non-generic struct refuses, and the
+      // arity must be exact (the hook instantiates per instance;
+      // boot's check2.c Drop block's own law, one text both roads —
+      // the law fires BEFORE the home law so a mismatched spell
+      // names the arity, never the home)
+      if tn == "Drop" && ts.decl.kind == NodeKind.StructDecl && d.targs.len() != ts.decl.gparams.len() {
+        bail(mut ck, "impl Drop for '" + d.target + "' — the target's type-parameter list (" + format("{}", d.targs.len() as i64) + ") must match the struct's (" + format("{}", ts.decl.gparams.len() as i64) + ")");
+        return;
+      }
       // §16.1: Option/Result's Debug impls are prelude-owned (the
       // slotwise defaults ARE the impls) — a hand impl outside
       // their home (the prelude) cannot replace them
@@ -488,6 +499,15 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           safe = false;
         },
       }
+    } else if is_dflt || is_cln {
+      // B5's own gates live above (Default's zero law at the derive
+      // arm, Clone carries NO pre-gate — the minted body's own check
+      // enforces it, boot's law one text); the byte-law text below
+      // is not their refusal (the gate read Clone/Default into the
+      // Debug law and the battery's no-Clone-slot row caught the
+      // wrong refusal: 'the byte law cannot derive' where boot's
+      // mint answers ''[]i32' has no methods')
+      safe = true;
     } else {
       safe = default_debug_ok(ck, Ty.App(d.target, make([]Ty, 0, Ty.Err), ""));
     }

@@ -165,3 +165,4 @@ tests/diag/dynlaws/seat_call_unpinned_test.rho
 tests/lang/loop_stack_if_block_test.rho
 tests/std/json_test.rho
 tests/std/regex_edges_test.rho
+tests/diag/closure_loop_stack_test.rho

@@ -1254,6 +1254,39 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           }
           fi = fi + 1;
         }
+        // B6 (W.R19) cut 2: the instance must be fully determined —
+        // a parameter no field constrained leaves the type open
+        // (the instance's walker, layouts and Drop hook all key on
+        // the solved args; an open parameter refused by name, boot's
+        // check_expr.c literal seat's own law and text). The
+        // enclosing fn's OWN parameters ride: a literal inside a
+        // generic fn instantiates at the call (the open position
+        // reads as that fn's variable — cur_gps carries the chain's
+        // names, the closures graft them)
+        let mut ui: usize = 0;
+        while ui < targs.len() {
+          match targs.get(ui).get() {
+            Ty.Err => {
+              let gname = ts.decl.gparams.get(ui).get().name;
+              let mut owned = false;
+              let mut oi: usize = 0;
+              while oi < ck.cur_gps.len() {
+                if ck.cur_gps.get(oi).get().name == gname {
+                  owned = true;
+                }
+                oi = oi + 1;
+              }
+              if owned {
+                targs.set(ui, Ty.Var(gname));
+              } else {
+                bail(mut ck, "cannot infer '" + tname + "' — the struct literal's type parameter '" + gname + "' is unconstrained; write the instance's type arguments");
+                return Ty.Err;
+              }
+            },
+            _ => {},
+          }
+          ui = ui + 1;
+        }
         // d2: a concrete instance mints its generic Drop clone
         let mut allc = true;
         let mut ti2: usize = 0;
@@ -1561,6 +1594,13 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // the OUTER fn's cur_ret)
     let saved_ret = ck.cur_ret;
     ck.cur_ret = ret_t;
+    // B3's loop-stack law (the closure-boundary clause): the body
+    // checks against an EMPTY loop stack — a break/continue inside
+    // the closure never targets an enclosing loop (boot's ck_fn_body
+    // law: the fresh fn frame carries no loops; inst_family's own
+    // save/reset is the same shape on the instantiation road)
+    let saved_loops = ck.loops;
+    ck.loops = Vec.default();
     match e.body {
       Option.Some(b) => {
         capture_scan(mut ck, b, closure_floor);
@@ -1568,6 +1608,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       },
       Option.None => {},
     }
+    ck.loops = saved_loops;
     ck.cur_ret = saved_ret;
     ck.oin_frames = save_frames;
     // pop the closure's params and binders

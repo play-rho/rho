@@ -670,9 +670,49 @@ the landed slices — lives in the phase file; this is the map onto them.
       every non-Show/Debug trait where boot had none; §8 settles
       one text: the orphan law governs all impls and the SEALED
       set (Eq/Ord/Hash/Drop/Clone/Default) keeps the stricter
-      target-home rule. B6 remains: the generic Drop targets (the
-      emitter's walker machinery per instance — the registered
-      next slice). D1/D2's
+      target-home rule. **B6 LANDED WHOLE 2026-11-29 (sessions
+      203/205): cut 1 (boot, 361081c8)** — the generic target
+      spell compiles, the recorded instance's walker seats the
+      instantiated method, and two laws closed the probe's holes
+      (the target-arity law: the bracketed target's list must
+      match the struct's gparams; the fully-determined-instance
+      law: an unconstrained literal parameter refuses by name,
+      the enclosing fn's OWN parameters riding). **Cut 2 (the
+      self road)** — the target-arity law lands in
+      check/lib.rho's impl seat BEFORE the home law (boot's text
+      byte-for-byte; the old spelling refused through the
+      instance-arity audit text instead), the
+      fully-determined-instance law lands in exprty's literal
+      arm (the open position reads as the enclosing fn's own
+      gparam when cur_gps carries the name — the abstract body
+      instantiates at the call, the wash is boot's; the law's
+      refusal is boot's text), and the DEATH-PATH WIRING was
+      verified whole (the d2 mint at the literal + the generic
+      hook firing at scope death, alive/drop byte-identical
+      under both runners — tests/lang/generic_drop_test.rho, the
+      drop-order twin). The landing healed FOUR latent reds the
+      tier-1 batteries carried since 2b's tier move (no full
+      battery flight since session 198): the self checker's
+      closure boundary never reset the loop stack (break 'a
+      inside a closure resolved against the enclosing loop —
+      boot's ck_fn_body law; the heal saves/resets/restores in
+      exprty's Closure arm, inst_family's instantiation road its
+      twin; tests/diag/closure_loop_stack_test.rho pins it and
+      joins floor.txt, diffself 1/1), the derive byte-law gate
+      read Clone/Default into the Debug law (a slice-slot
+      derive Clone refused 'the byte law cannot derive' where
+      boot's mint answers ''[]i32' has no methods' — Clone
+      carries no pre-gate, Default's zero law gated above), and
+      three stale pins healed (the B3 label-refusal rewording
+      and the W.R6 row's unsigiled embedded source, the B7
+      duplicate-impl text, the sealed-home row's unsatisfiable
+      expectation — check_src's single-module world cannot carry
+      a foreign home, the shape seal fires first on both roads),
+      plus battery_ckcache's gate row grew past the default 2^32
+      (the // fuel: 2^36 header, the bench convention). Verified:
+      suite 732/732, battery_stmt 50/50, battery_front 59/59,
+      battery_ckcache 18/18, diffself floor 79/79 + the new row,
+      fmt fixpoints whole. D1/D2's
       instruments and D1's hardening are landed. Landed
       2026-11-26/27: A1 (16ba5fa — owns D1's fixture adoption),
       A10 (851a9e8; the arm's signed-only scope + the stale div

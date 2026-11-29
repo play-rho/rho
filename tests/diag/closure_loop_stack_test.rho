@@ -1,0 +1,16 @@
+// spec: syntax §4.1 — the loop stack starts empty at a closure
+// boundary: a break/continue inside the closure never targets an
+// enclosing loop (boot's ck_fn_body law — the fresh fn frame
+// carries no loops; the self checker's Closure arm carries the
+// same save/reset, inst_family's instantiation road its twin)
+// expect: unknown label 'a'
+fn main() -> i32 {
+  'a: loop {
+    let f = fn() -> i32 {
+      break 'a;
+      return 0;
+    };
+    break 'a;
+  }
+  return 0;
+}
