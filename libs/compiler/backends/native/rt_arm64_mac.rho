@@ -338,7 +338,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
             mn_movk16(mut a, 0, (v >> 16) as i32);
           }
           mn_str_x_imm(mut a, 0, 1, ci * 8);
-          ci = ci + 1;
+          ci += 1;
         }
       }
     }

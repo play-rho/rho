@@ -128,9 +128,9 @@ fn for_pat_expand(pn: Node, src: Node) -> Vec[Node] {
       let mut q: usize = 0;
       while q < sub.len() {
         out.push(sub.get(q).get());
-        q = q + 1;
+        q += 1;
       }
-      i = i + 1;
+      i += 1;
     }
     return out;
   }
@@ -144,9 +144,9 @@ fn for_pat_expand(pn: Node, src: Node) -> Vec[Node] {
       let mut q: usize = 0;
       while q < sub.len() {
         out.push(sub.get(q).get());
-        q = q + 1;
+        q += 1;
       }
-      i = i + 1;
+      i += 1;
     }
     return out;
   }
@@ -160,7 +160,7 @@ fn for_seat_push(mut ck: Ck, off: u32, mode: u8, lo_ann: Option[Ty], hi_ann: Opt
       if ck.rec.fors.get(i).get().off == off {
         seen = true;
       }
-      i = i + 1;
+      i += 1;
     }
   };
   if !seen {
@@ -190,7 +190,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
             let mut gjd: usize = 0;
             while gjd < ck.cur_gps.len() {
               gp_names_d.push(ck.cur_gps.get(gjd).get().name);
-              gjd = gjd + 1;
+              gjd += 1;
             }
             dt = ty_gparamize(ty_expand_aliases(ck, a), gp_names_d);
             ty_validate_pub(mut ck, dt);
@@ -229,9 +229,9 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
                 if names.get(ni).get() == names.get(mi).get() {
                   bail(mut ck, "binder '" + names.get(ni).get() + "' appears twice in one pattern");
                 }
-                mi = mi + 1;
+                mi += 1;
               }
-              ni = ni + 1;
+              ni += 1;
             }
             if !pat.pat_irrefutable(pt, dt, ck) {
               bail(mut ck, "a destructuring 'let' pattern must be irrefutable (binders, '_', or nested irrefutable tuple patterns)");
@@ -274,7 +274,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
         let mut gj3: usize = 0;
         while gj3 < ck.cur_gps.len() {
           gp_names3.push(ck.cur_gps.get(gj3).get().name);
-          gj3 = gj3 + 1;
+          gj3 += 1;
         }
         t = ty_gparamize(ty_expand_aliases(ck, a), gp_names3);
         ty_validate_pub(mut ck, t);
@@ -379,7 +379,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
         if ck.tail_offs.get(ti).get() == s.span.off {
           in_tail = true;
         }
-        ti = ti + 1;
+        ti += 1;
       }
       if !in_tail {
         bail(mut ck, "a 'become' is legal only in tail position (the last statement of the fn's value path — where a 'return' could stand as the fn's answer)");
@@ -614,7 +614,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
                 }
               }
             }
-            gi6 = gi6 + 1;
+            gi6 += 1;
           }
         },
         _ => {},
@@ -686,7 +686,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
           let mut q: usize = 0;
           while q < exp.len() {
             ab.stmts.push(exp.get(q).get());
-            q = q + 1;
+            q += 1;
           }
         },
         Option.None => {},
@@ -696,7 +696,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
           let mut k3: usize = 0;
           while k3 < ob.stmts.len() {
             ab.stmts.push(ob.stmts.get(k3).get());
-            k3 = k3 + 1;
+            k3 += 1;
           }
           match ob.tail {
             Option.Some(t) => {
@@ -792,7 +792,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
         let mut q: usize = 0;
         while q < exp.len() {
           vb.stmts.push(exp.get(q).get());
-          q = q + 1;
+          q += 1;
         }
       },
       Option.None => {},
@@ -807,7 +807,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
         let mut k2: usize = 0;
         while k2 < ob.stmts.len() {
           vb.stmts.push(ob.stmts.get(k2).get());
-          k2 = k2 + 1;
+          k2 += 1;
         }
         match ob.tail {
           Option.Some(t) => {
@@ -909,7 +909,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
         found = true;
         i = 0;
       } else {
-        i = i - 1;
+        i -= 1;
       }
     }
     if !found {
@@ -971,7 +971,7 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
   let mut gi: usize = 0;
   while gi < f.gparams.len() {
     gnames.push(f.gparams.get(gi).get().name);
-    gi = gi + 1;
+    gi += 1;
   }
   // the receiver instance: a bare self (or a Self annotation) in a
   // method binds the owner's instance — the owner's own generics
@@ -984,7 +984,7 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
         let mut ogi: usize = 0;
         while ogi < ots.decl.gparams.len() {
           tinst.push(Ty.Var(ots.decl.gparams.get(ogi).get().name));
-          ogi = ogi + 1;
+          ogi += 1;
         }
         self_ty = Ty.App(f.owner, tinst.items(), "");
       },
@@ -1014,7 +1014,7 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
               if gnames.get(ci2).get() == og.name {
                 clash = true;
               }
-              ci2 = ci2 + 1;
+              ci2 += 1;
             }
             if !clash {
               gnames.push(og.name);
@@ -1033,7 +1033,7 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
   let mut gi3: usize = 0;
   while gi3 < f.gparams.len() {
     ck.cur_gps.push(f.gparams.get(gi3).get());
-    gi3 = gi3 + 1;
+    gi3 += 1;
   }
   for pr in f.params.items() {
     let mut t = Ty.Err;
@@ -1164,7 +1164,7 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
   let mut j = mark;
   while j < ck.locals.len() {
     ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
-    j = j + 1;
+    j += 1;
   }
   ck.cur_gps = Vec.default();
 }
@@ -1187,7 +1187,7 @@ pub fn check_block_scope[W: WalkExpr](mut ck: Ck, mut b: Node, wlk: W) {
     let mut topfr = ck.oin_frames.get(ck.oin_frames.len() - 1).get();
     topfr.i = i;
     stmt_check(mut ck, mut b.stmts.get(i).get(), wlk);
-    i = i + 1;
+    i += 1;
   }
   let _fr0 = ck.oin_frames.pop();
   ck.cur_blk = save_blk;
@@ -1209,7 +1209,7 @@ pub fn check_block_scope[W: WalkExpr](mut ck: Ck, mut b: Node, wlk: W) {
   let mut j = floor;
   while j < ck.locals.len() {
     ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
-    j = j + 1;
+    j += 1;
   }
   ck.scope_floor = outer;
   // W.R5 cut 3: the signed idiom's proof runs here, where the
@@ -1239,7 +1239,7 @@ pub fn block_ty[W: WalkExpr](mut ck: Ck, b: Node, want: Option[Ty], wlk: W) -> T
     let mut topfr = ck.oin_frames.get(ck.oin_frames.len() - 1).get();
     topfr.i = i;
     stmt_check(mut ck, mut b.stmts.get(i).get(), wlk);
-    i = i + 1;
+    i += 1;
   }
   // the statement frame pops BEFORE the tail re-entry (the
   // check_block_scope shape, boot's ck_block law): the tail rides
@@ -1267,7 +1267,7 @@ pub fn block_ty[W: WalkExpr](mut ck: Ck, b: Node, want: Option[Ty], wlk: W) -> T
   let mut j = floor;
   while j < ck.locals.len() {
     ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
-    j = j + 1;
+    j += 1;
   }
   ck.scope_floor = outer;
   // W.R5 cut 3: the signed idiom's proof runs here, where the

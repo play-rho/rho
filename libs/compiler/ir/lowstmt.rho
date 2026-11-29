@@ -100,7 +100,7 @@ pub fn pop_scope_effects[WC: LowExprCore](mut lw: Lower, wc: WC) {
   let floor = sc.floor;
   let mut di = sc.defers.len();
   while di > 0 {
-    di = di - 1;
+    di -= 1;
     let d = sc.defers.get(di).get();
     match d.expr1 {
       Option.Some(x) => {
@@ -130,7 +130,7 @@ pub fn pop_scope_effects[WC: LowExprCore](mut lw: Lower, wc: WC) {
   if !lw.dead && lw.err == "" {
     let mut i = lw.binds.len();
     while i > floor as usize {
-      i = i - 1;
+      i -= 1;
       let b = lw.binds.get(i).get();
       if b.name != "" && !b.borrow {
         if is_rc(lw, b.ty) || is_weak_ty(b.ty) {
@@ -164,7 +164,7 @@ pub fn pop_scope_effects[WC: LowExprCore](mut lw: Lower, wc: WC) {
   let mut j = floor as usize;
   while j < lw.binds.len() {
     lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
-    j = j + 1;
+    j += 1;
   }
   blank_locals_from(mut lw, sc.lfloor);
   if lw.nscopes > idx {
@@ -178,7 +178,7 @@ pub fn unwind_to[WC: LowExprCore](mut lw: Lower, to: i32, wc: WC) {
     let sc = lw.scopes.get(si as usize).get();
     let mut di = sc.defers.len();
     while di > 0 {
-      di = di - 1;
+      di -= 1;
       let d = sc.defers.get(di).get();
       match d.expr1 {
         Option.Some(x) => {
@@ -209,7 +209,7 @@ pub fn unwind_to[WC: LowExprCore](mut lw: Lower, to: i32, wc: WC) {
     };
     let mut i = hi;
     while i > lo {
-      i = i - 1;
+      i -= 1;
       let b = lw.binds.get(i as usize).get();
       if b.name != "" && !b.borrow {
         if is_rc(lw, b.ty) || is_weak_ty(b.ty) {
@@ -238,7 +238,7 @@ pub fn unwind_to[WC: LowExprCore](mut lw: Lower, to: i32, wc: WC) {
         }
       }
     }
-    si = si - 1;
+    si -= 1;
   }
 }
 // ---- bindings ----------------------------------------------------------------------------
@@ -257,7 +257,7 @@ pub fn low_block_value[WC: LowExprCore](mut lw: Lower, b: Node, want: Option[Ty]
       pop_dead_scope(mut lw, my);
       return Val.I64(0);
     }
-    i = i + 1;
+    i += 1;
   }
   let mut out = Val.I64(0);
   match b.tail {
@@ -283,7 +283,7 @@ pub fn low_block_stmt[WC: LowExprCore](mut lw: Lower, b: Node, wc: WC) {
       pop_dead_scope(mut lw, my);
       return;
     }
-    i = i + 1;
+    i += 1;
   }
   match b.tail {
     Option.Some(t) => {
@@ -424,7 +424,7 @@ pub fn low_stmt[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
         if b2.insts.get(ki).get().dst as i32 != call_dst {
           kept.push(b2.insts.get(ki).get());
         }
-        ki = ki + 1;
+        ki += 1;
       }
       b2.insts = kept;
       lw.f.set_term(lw.cur, Term.Br(0, cargs.get()));
@@ -520,7 +520,7 @@ pub fn low_stmt[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
               args.push(Val.I64(0));
             },
           }
-          i = i + 1;
+          i += 1;
         }
         if to_header {
           lw.f.set_term(lw.cur, Term.Br(lc.header, args));
@@ -531,7 +531,7 @@ pub fn low_stmt[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
           lw.f.set_term(lw.cur, Term.Br(lc.exit, args));
           // the shared-ref increment lands on the loop's own ctx
           let mut lcx = lc;
-          lcx.nbreaks = lcx.nbreaks + 1;
+          lcx.nbreaks += 1;
         }
         lw.dead = true;
       },
@@ -596,9 +596,9 @@ pub fn low_let[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
             let mut j: usize = 0;
             while j < el.len() {
               tlanes.push(el.get(j).get());
-              j = j + 1;
+              j += 1;
             }
-            i = i + 1;
+            i += 1;
           }
           if lw.err != "" {
             return;
@@ -1047,7 +1047,7 @@ pub fn low_if[WC: LowExprCore](mut lw: Lower, s: Node, want: Option[Ty], wc: WC)
             eargs.push(Val.I64(0));
           },
         }
-        ci = ci + 1;
+        ci += 1;
       }
       lw.f.set_term(else_b, Term.Br(join, eargs));
       false
@@ -1057,7 +1057,7 @@ pub fn low_if[WC: LowExprCore](mut lw: Lower, s: Node, want: Option[Ty], wc: WC)
   let mut ci2: usize = 0;
   while ci2 < carried.len() {
     rebind(mut lw, carried.get(ci2).get(), cpregs.get(ci2).get());
-    ci2 = ci2 + 1;
+    ci2 += 1;
   }
   if then_dead && else_dead {
     // the join is unreachable; its param is never fed and the
@@ -1148,7 +1148,7 @@ pub fn low_arm[WC: LowExprCore](mut lw: Lower, st: LowArmState, wc: WC) -> bool 
           args.push(Val.I64(0));
         },
       }
-      ci = ci + 1;
+      ci += 1;
     }
     match vreg {
       Option.Some(_) => {
@@ -1176,7 +1176,7 @@ pub fn low_arm[WC: LowExprCore](mut lw: Lower, st: LowArmState, wc: WC) -> bool 
   let mut j = floor as usize;
   while j < lw.binds.len() {
     lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
-    j = j + 1;
+    j += 1;
   }
   blank_locals_from(mut lw, lbase);
   lw.floor = outer;
@@ -1189,7 +1189,7 @@ pub fn low_arm[WC: LowExprCore](mut lw: Lower, st: LowArmState, wc: WC) -> bool 
       },
       _ => {},
     }
-    si = si + 1;
+    si += 1;
   }
   if bad {
     return true;

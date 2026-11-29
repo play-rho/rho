@@ -70,11 +70,11 @@ pub fn enum_row_store(mut lw: Lower, row: u32, el: ELay, p: Val, off: u32) {
     let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row), li as u32));
     let w = lw.f.emit(lw.cur, lt, IrOp.Store(lt, p, Val.Reg(lv), off + bo));
     if lk == 1 || lk == 3 {
-      bo = bo + 8;
+      bo += 8;
     } else {
-      bo = bo + 4;
+      bo += 4;
     }
-    li = li + 1;
+    li += 1;
   }
 }
 // ---- enums & match (H1.17) ------------------------------------------------------------------
@@ -120,7 +120,7 @@ pub fn field_arg_index(v: VariantDef, k: i32, nargs: i32, arg_names: Vec[string]
     if j < arg_names.len() && arg_names.get(j).get() == want {
       return j as i32;
     }
-    j = j + 1;
+    j += 1;
   }
   return -1;
 }
@@ -170,13 +170,13 @@ pub fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, 
   let mut g: usize = 0;
   while g < target.gparams.len() {
     names.push(target.gparams.get(g).get().name);
-    g = g + 1;
+    g += 1;
   }
   let mut tvec: Vec[Ty] = Vec.default();
   let mut pre: usize = 0;
   while pre < names.len() {
     tvec.push(Ty.Err);
-    pre = pre + 1;
+    pre += 1;
   }
   let mut ti: usize = 0;
   while ti < target.params.len() && ti < e.args.len() {
@@ -197,7 +197,7 @@ pub fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, 
         if names.get(vi).get() == tvar_name(pt) {
           tvec.set(vi, at);
         }
-        vi = vi + 1;
+        vi += 1;
       }
     } else {
       let _u = unify_into(mut lw.ck, pt, at, names, mut tvec);
@@ -205,18 +205,18 @@ pub fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, 
         lw.ck.err = "";
       }
     }
-    ti = ti + 1;
+    ti += 1;
   }
   let tys = tvec.items();
   let mut gi: usize = 0;
   while gi < lw.ck.ginsts.len() {
     let inst = lw.ck.ginsts.get(gi).get();
     if inst.f != target {
-      gi = gi + 1;
+      gi += 1;
       continue;
     }
     if len(inst.targs) != len(tys) {
-      gi = gi + 1;
+      gi += 1;
       continue;
     }
     let mut ok2 = true;
@@ -228,7 +228,7 @@ pub fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, 
     if ok2 {
       return Result.Ok(GTgt { clone: inst.clone, home: inst.home });
     }
-    gi = gi + 1;
+    gi += 1;
   }
   return Result.Err("the generic instance of '" + target.name + "' was not registered (checker/lowering drift)");
 }
@@ -240,15 +240,15 @@ pub fn ext_key(mod_s: string, nm: string, ty: Ty) -> string {
   match ty {
     Ty.Fn(ps, rs) => {
       for i in 0..len(ps) {
-        k = k + ty_lane_rune(ps[i]);
+        k += ty_lane_rune(ps[i]);
       }
-      k = k + ">";
+      k += ">";
       // the ABI law: unit rides the void lane — a unit return is
       // NO result (the arrow-less fn-type annotation parses with
       // rs = [Unit]; a rune for it fabricated (i32)->(i32) imports
       // the host then refuses to instantiate — the superdiff tail)
       if len(rs) > 0 && !same(rs[0], Ty.Unit) {
-        k = k + ty_lane_rune(rs[0]);
+        k += ty_lane_rune(rs[0]);
       }
     },
     _ => {
@@ -312,7 +312,7 @@ pub fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string)
                 let mut ni: usize = 0;
                 while ni < mm.gparams.len() {
                   names.push(mm.gparams.get(ni).get().name);
-                  ni = ni + 1;
+                  ni += 1;
                 }
                 let cl = instantiate_method(mut lw.ck, mm, im.home, names, targs);
                 return Option.Some(ImplM { m: cl, home: im.home });

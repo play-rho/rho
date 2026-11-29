@@ -99,7 +99,7 @@ pub fn iv64(n: i32) -> Vec[u32] {
   let mut i = 0;
   while i < n {
     v.push(1);
-    i = i + 1;
+    i += 1;
   }
   return v;
 }
@@ -250,7 +250,7 @@ pub fn lanes64(n: i32) -> Vec[u32] {
   let mut i = 0;
   while i < n {
     v.push(3);
-    i = i + 1;
+    i += 1;
   }
   return v;
 }
@@ -263,7 +263,7 @@ pub fn eq_bytes(code: []u8, want: []u8) -> bool {
     if code[i as usize] != want[i as usize] {
       return false;
     }
-    i = i + 1;
+    i += 1;
   }
   return true;
 }
@@ -285,7 +285,7 @@ pub fn bytes_of(s: string) -> []u8 {
   let mut i: usize = 0;
   while i < n as usize {
     out[i] = (hv(s[i * 2]) * 16 + hv(s[i * 2 + 1])) as u8;
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -305,12 +305,12 @@ pub fn has_bytes(code: []u8, want: []u8) -> bool {
       if code[(at + k) as usize] != want[k as usize] {
         ok = false;
       }
-      k = k + 1;
+      k += 1;
     }
     if ok {
       return true;
     }
-    at = at + 1;
+    at += 1;
   }
   return false;
 }
@@ -332,12 +332,12 @@ pub fn has_words(code: []u8, want: Vec[u32]) -> bool {
       if wd(code, at + k * 4) != want.get(k as usize).get() as i64 {
         ok = false;
       }
-      k = k + 1;
+      k += 1;
     }
     if ok {
       return true;
     }
-    at = at + 1;
+    at += 1;
   }
   return false;
 }
@@ -441,18 +441,18 @@ pub fn mk_pressure_mod() -> Vec[IrFunc] {
     let mut ca: Vec[Val] = Vec.default();
     ca.push(Val.Reg(nr));
     im.push(Inst { dst: nr + 1, op: IrOp.Call("c", ca) });
-    nr = nr + 2;
-    i = i + 1;
+    nr += 2;
+    i += 1;
   }
   im.push(Inst { dst: nr, op: IrOp.Bin(BinKind.Add, Val.Reg(1), Val.Reg(2)) });
   let mut acc = nr;
-  nr = nr + 1;
+  nr += 1;
   let mut j: u32 = 3;
   while j <= 8 {
     im.push(Inst { dst: nr, op: IrOp.Bin(BinKind.Add, Val.Reg(acc), Val.Reg(j)) });
     acc = nr;
-    nr = nr + 1;
-    j = j + 1;
+    nr += 1;
+    j += 1;
   }
   let mut bm: Vec[IrBlock] = Vec.default();
   bm.push(IrBlock { id: 0, params: Vec.default(), insts: im, term: Term.Ret(Val.Reg(acc)) });
@@ -467,7 +467,7 @@ pub fn mk_pressure_mod() -> Vec[IrFunc] {
   let mut k = 0;
   while k < 24 {
     tys.push(IrTy.I64);
-    k = k + 1;
+    k += 1;
   }
   let mut fns: Vec[IrFunc] = Vec.default();
   fns.push(IrFunc { name: "f", params: pc, ret: IrTy.I64, ret_void: false, blocks: bm, next_reg: nr, reg_tys: tys, reg_lanes: iv64(nr as i32), ret_lanes: Vec.default(), any_defer: false, takes_box: false });

@@ -99,7 +99,7 @@ fn is_e1_extern(name: string) -> bool {
     if name[i] != pre[i] {
       return false;
     }
-    i = i + 1;
+    i += 1;
   }
   // THE TYPE-SUFFIX LAW: the extern's mangled name carries its
   // signature tail (":ilii>i") — the class test rides a
@@ -114,7 +114,7 @@ fn is_e1_extern(name: string) -> bool {
         if cls[i] != c[i] {
           ok = false;
         }
-        i = i + 1;
+        i += 1;
       }
       if ok {
         return true;
@@ -169,7 +169,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
     let mut acc = 0;
     for b in f.blocks.items() {
       base.push(acc);
-      acc = acc + b.insts.len() as i32 + 2;
+      acc += b.insts.len() as i32 + 2;
     }
   };
   {
@@ -196,7 +196,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
             },
             _ => {},
           }
-          pj = pj + 1;
+          pj += 1;
         }
       }
       let mut ii: usize = 0;
@@ -324,28 +324,28 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
                     let mut q2: u32 = 0;
                     while q2 < row_w(f, r2 as usize) {
                       if lane_is_flty(lane_at(f, (r2 + q2) as i32)) {
-                        fc2 = fc2 + 1;
+                        fc2 += 1;
                       } else {
-                        gc2 = gc2 + 1;
+                        gc2 += 1;
                       }
-                      q2 = q2 + 1;
+                      q2 += 1;
                     }
                     if gc2 > 0 {
                       if gi2 + gc2 > 8 {
-                        si2 = si2 + gc2;
+                        si2 += gc2;
                       }
-                      gi2 = gi2 + gc2;
+                      gi2 += gc2;
                     }
                     if fc2 > 0 {
                       if fi2 + fc2 > 8 {
-                        si2 = si2 + fc2;
+                        si2 += fc2;
                       }
-                      fi2 = fi2 + fc2;
+                      fi2 += fc2;
                     }
                   },
                   _ => {},
                 }
-                ci2 = ci2 + 1;
+                ci2 += 1;
               }
               if si2 > ARGWIN_CAP {
                 return Result.Err("isel_arm64: the arg window needs " + format("{}", si2 as i64) + " slots (cap " + format("{}", ARGWIN_CAP as i64) + "); fn " + f.name);
@@ -372,7 +372,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
                   return Result.Err("isel_arm64: call args must be register values");
                 },
               }
-              ci = ci + 1;
+              ci += 1;
             }
             let mut hit = false;
             let mut ki: usize = 0;
@@ -380,7 +380,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
               if known.get(ki).get() == name {
                 hit = true;
               }
-              ki = ki + 1;
+              ki += 1;
             }
             if !hit {
               // D2b (the C lane's first cut, mac) + D2-LNX cut 1
@@ -542,7 +542,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
               if known.get(ki2).get() == nm {
                 hitf = true;
               }
-              ki2 = ki2 + 1;
+              ki2 += 1;
             }
             if !hitf {
               return Result.Err("isel_arm64: fn value '" + nm + "' is outside the module (fn " + f.name + ")");
@@ -558,7 +558,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
               if known.get(ki2b).get() == nm {
                 hits2 = true;
               }
-              ki2b = ki2b + 1;
+              ki2b += 1;
             }
             if !hits2 {
               return Result.Err("isel_arm64: the callback target '" + nm + "' is outside the module (fn " + f.name + ")");
@@ -580,7 +580,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
               if known.get(ki3).get() == nm {
                 hitc = true;
               }
-              ki3 = ki3 + 1;
+              ki3 += 1;
             }
             if !hitc {
               return Result.Err("isel_arm64: closure '" + nm + "' is outside the module (fn " + f.name + ")");
@@ -612,30 +612,30 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
                   let mut q3: u32 = 0;
                   while q3 < row_w(f, r3 as usize) {
                     if lane_is_flty(lane_at(f, (r3 + q3) as i32)) {
-                      fc3 = fc3 + 1;
+                      fc3 += 1;
                     } else {
-                      gc3 = gc3 + 1;
+                      gc3 += 1;
                     }
-                    q3 = q3 + 1;
+                    q3 += 1;
                   }
                   if gc3 > 0 {
                     if gi3 + gc3 > 8 {
-                      si3 = si3 + gc3;
+                      si3 += gc3;
                     }
-                    gi3 = gi3 + gc3;
+                    gi3 += gc3;
                   }
                   if fc3 > 0 {
                     if fi3 + fc3 > 8 {
-                      si3 = si3 + fc3;
+                      si3 += fc3;
                     }
-                    fi3 = fi3 + fc3;
+                    fi3 += fc3;
                   }
                 },
                 _ => {
                   return Result.Err("isel_arm64: call_fn args must be register values (fn " + f.name + ")");
                 },
               }
-              ci3 = ci3 + 1;
+              ci3 += 1;
             }
             if si3 > ARGWIN_CAP {
               return Result.Err("isel_arm64: the arg window needs " + format("{}", si3 as i64) + " slots (cap " + format("{}", ARGWIN_CAP as i64) + "); fn " + f.name);
@@ -649,7 +649,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
             return Result.Err("isel_arm64: op '" + ir_op_kind_name(OpRef { op: b.insts.get(ii).get().op }) + "' not in the integer slice");
           },
         }
-        ii = ii + 1;
+        ii += 1;
       }
       match b.term {
         Term.Ret(_) => {},
@@ -670,7 +670,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
                 return Result.Err("isel_arm64: block args must be register values");
               },
             }
-            ai = ai + 1;
+            ai += 1;
           }
         },
         Term.BrIf(c, bt, at, be, ae) => {
@@ -692,7 +692,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
                 return Result.Err("isel_arm64: block args must be register values");
               },
             }
-            ti = ti + 1;
+            ti += 1;
           }
           let tgte = f.blocks.get(be as usize).get();
           let mut ei: usize = 0;
@@ -710,7 +710,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
                 return Result.Err("isel_arm64: block args must be register values");
               },
             }
-            ei = ei + 1;
+            ei += 1;
           }
           match c {
             Val.Reg(_) => {},
@@ -733,7 +733,7 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
           return Result.Err("isel_arm64: term not in the slice; fn " + f.name + ")");
         },
       }
-      bi = bi + 1;
+      bi += 1;
     }
   };
   return Result.Ok(base);
@@ -791,7 +791,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
     let mut r: usize = 0;
     while r < nr {
       b0param.push(false);
-      r = r + 1;
+      r += 1;
     }
     // the FN params are block 0's incoming too (their start is
     // also 0 — the walk's entry law)
@@ -799,7 +799,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
       let mut qi: usize = 0;
       while qi < f.params.len() {
         b0param.set(f.params.get(qi).get().reg as usize, true);
-        qi = qi + 1;
+        qi += 1;
       }
     };
     if f.blocks.len() > 0 {
@@ -807,7 +807,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
       let b0 = f.blocks.get(0).get();
       while qi < b0.params.len() {
         b0param.set(b0.params.get(qi).get().reg as usize, true);
-        qi = qi + 1;
+        qi += 1;
       }
     }
   };
@@ -825,7 +825,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
           givs.push(iv);
         }
       }
-      r = r + 1;
+      r += 1;
     }
   };
   let assigns = linear_scan(reduced, givs.items());
@@ -837,7 +837,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
       sel.reg_of.push("");
       sel.slot_of.push(-1);
       sel.lane_of.push(lane_at(f, r as i32));
-      r = r + 1;
+      r += 1;
     }
   };
   // THE SLOT-REUSE LAW (the amd64 twin): the register homes land
@@ -850,7 +850,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
     let mut r: usize = 0;
     while r < nr {
       slot_needs.push(slotonly.get(r).get());
-      r = r + 1;
+      r += 1;
     }
     let mut ai = 0;
     while ai < len(assigns) as i32 {
@@ -860,7 +860,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
       } else {
         sel.reg_of.set(a2.vreg as usize, a2.reg);
       }
-      ai = ai + 1;
+      ai += 1;
     }
     let mut fi = 0;
     while fi < len(fassigns) as i32 {
@@ -870,7 +870,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
       } else {
         sel.reg_of.set(a2.vreg as usize, a2.reg);
       }
-      fi = fi + 1;
+      fi += 1;
     }
   };
   // (the shared asm arrives pre-built; the prologue follows)
@@ -895,7 +895,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
       if llim > lspan {
         lspan = llim;
       }
-      lsb = lsb + 1;
+      lsb += 1;
     }
     let mut lkcnt: Vec[i32] = Vec.default();
     let mut lkoff: Vec[i32] = Vec.default();
@@ -904,7 +904,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
       while lhk < lspan as usize + 2 {
         lkcnt.push(0);
         lkoff.push(0);
-        lhk = lhk + 1;
+        lhk += 1;
       }
     };
     let mut lnh: usize = 0;
@@ -914,9 +914,9 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
         if sel.reg_of.get(lhr).get() != "" {
           let lst = ivs.get(lhr).get().start;
           lkcnt.set((lst + 1) as usize, lkcnt.get((lst + 1) as usize).get() + 1);
-          lnh = lnh + 1;
+          lnh += 1;
         }
-        lhr = lhr + 1;
+        lhr += 1;
       }
     };
     // the placed order: lkoff[i] = the first seat for start i-1
@@ -925,8 +925,8 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
       let mut lki: usize = 0;
       while lki < lspan as usize + 2 {
         lkoff.set(lki, lacc);
-        lacc = lacc + lkcnt.get(lki).get();
-        lki = lki + 1;
+        lacc += lkcnt.get(lki).get();
+        lki += 1;
       }
     };
     lacand = vec_of(make([]usize, lnh, 0));
@@ -939,7 +939,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
           lacand.set(lat as usize, lhp);
           lkoff.set((lst2 + 1) as usize, lat + 1);
         }
-        lhp = lhp + 1;
+        lhp += 1;
       }
     }
   };
@@ -995,12 +995,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                     if vr < nr && sel.reg_of.get(vr).get() != "" {
                       slot_needs.set(vr, true);
                     }
-                    q = q + 1;
+                    q += 1;
                   }
                 },
                 _ => {},
               }
-              ci = ci + 1;
+              ci += 1;
             }
             // live across (defined at/before, used after; the dst
             // and its buf2 tail lane are born at the call) — the
@@ -1010,7 +1010,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
             // tails keep their seat for the later calls
             while lanext < lacand.len() && ivs.get(lacand.get(lanext).get()).get().start <= cpos {
               laact.push(lacand.get(lanext).get());
-              lanext = lanext + 1;
+              lanext += 1;
             }
             let mut law: usize = 0;
             let mut ri: usize = 0;
@@ -1019,12 +1019,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               if ivs.get(vr).get().end > cpos {
                 if vr == dst2 || pdst && vr > dst2 && vr < dst2 + dstw2 {
                   laact.set(law, vr);
-                  law = law + 1;
+                  law += 1;
                 } else {
                   slot_needs.set(vr, true);
                 }
               }
-              ri = ri + 1;
+              ri += 1;
             }
             while laact.len() > law {
               let _lad = laact.pop();
@@ -1063,7 +1063,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               let mut pc3: usize = 0;
               while pc3 < cargs3.len() {
                 park3.push(cargs3.get(pc3).get());
-                pc3 = pc3 + 1;
+                pc3 += 1;
               }
               let mut ci5: usize = 0;
               while ci5 < park3.len() {
@@ -1075,17 +1075,17 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                       if vr5 < nr && sel.reg_of.get(vr5).get() != "" {
                         slot_needs.set(vr5, true);
                       }
-                      q6 = q6 + 1;
+                      q6 += 1;
                     }
                   },
                   _ => {},
                 }
-                ci5 = ci5 + 1;
+                ci5 += 1;
               }
             };
             while lanext < lacand.len() && ivs.get(lacand.get(lanext).get()).get().start <= cpos3 {
               laact.push(lacand.get(lanext).get());
-              lanext = lanext + 1;
+              lanext += 1;
             }
             let mut law3: usize = 0;
             let mut ri6: usize = 0;
@@ -1094,12 +1094,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               if ivs.get(vr6).get().end > cpos3 {
                 if vr6 == dst3 || pdst3 && vr6 > dst3 && vr6 < dst3 + dstw3 {
                   laact.set(law3, vr6);
-                  law3 = law3 + 1;
+                  law3 += 1;
                 } else {
                   slot_needs.set(vr6, true);
                 }
               }
-              ri6 = ri6 + 1;
+              ri6 += 1;
             }
             while laact.len() > law3 {
               let _lad3 = laact.pop();
@@ -1107,9 +1107,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           },
           _ => {},
         }
-        ii2 = ii2 + 1;
+        ii2 += 1;
       }
-      bi2 = bi2 + 1;
+      bi2 += 1;
     }
   };
   // R5: the row seats' on-demand slots must be counted BEFORE
@@ -1134,7 +1134,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               while q < row_w(f, idst) {
                 let vr = (b4.insts.get(ii4).get().dst + q) as usize;
                 slot_needs.set(vr, true);
-                q = q + 1;
+                q += 1;
               }
             }
           },
@@ -1147,13 +1147,13 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               while q7 < row_w(f, idst3) {
                 let vr7 = (b4.insts.get(ii4).get().dst + q7) as usize;
                 slot_needs.set(vr7, true);
-                q7 = q7 + 1;
+                q7 += 1;
               }
             }
           },
           _ => {},
         }
-        ii4 = ii4 + 1;
+        ii4 += 1;
       }
       match b4.term {
         Term.Ret(v4) => {
@@ -1164,7 +1164,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                 while q < row_w(f, r4 as usize) {
                   let vv = (r4 + q) as usize;
                   slot_needs.set(vv, true);
-                  q = q + 1;
+                  q += 1;
                 }
               }
             },
@@ -1196,18 +1196,18 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           },
           _ => {},
         }
-        ii3 = ii3 + 1;
+        ii3 += 1;
       }
-      bi3 = bi3 + 1;
+      bi3 += 1;
     }
   };
   let mut fsz = sel.frameslots * 8;
   while fsz % 16 != 0 {
-    fsz = fsz + 8;
+    fsz += 8;
   }
   let lr_at = fsz;
   if any_call {
-    fsz = fsz + 16;
+    fsz += 16;
   }
   // N1.d1 (PANIC BACKTRACE): THE FP-CHAIN LAW — the frame grows
   // the fp pair at its TOP (16 bytes directly under the incoming
@@ -1217,7 +1217,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
   // arg-window read [sp+fsz+8si] keeps its formula whole (fsz
   // grew with the pair — the S-window law untouched)
   let fp_off = fsz;
-  fsz = fsz + 16;
+  fsz += 16;
   // prologue: sub sp, sp, #frame (+ the LR park when non-leaf)
   if fsz > 0 {
     // ADD/SUB immediates are RAW bytes (STR/LDR imm12 is the
@@ -1238,7 +1238,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     while rem > 4095 {
       let w = 3506438144 as i64 | (4095 << 10) as i64 | (31 << 5) as i64 | 31 as i64;
       a.emit32le(w as u32);
-      rem = rem - 4095;
+      rem -= 4095;
     }
     if rem > 0 {
       let w = 3506438144 as i64 | (rem << 10) as i64 | (31 << 5) as i64 | 31 as i64;
@@ -1310,7 +1310,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
             } else {
               glanes.push(q);
             }
-            q = q + 1;
+            q += 1;
           }
         };
         let gc = glanes.len() as i32;
@@ -1325,8 +1325,8 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               sparams.push(vreg + glanes.get(q2).get());
               sseat.push(si);
               sfp.push(0);
-              si = si + 1;
-              q2 = q2 + 1;
+              si += 1;
+              q2 += 1;
             }
             gi = 8;
           } else {
@@ -1347,9 +1347,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                   }
                 },
               }
-              q2 = q2 + 1;
+              q2 += 1;
             }
-            gi = gi + gc;
+            gi += gc;
           }
         }
         if fc > 0 {
@@ -1363,8 +1363,8 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               sparams.push(vr);
               sseat.push(si);
               sfp.push(lane_at(f, vr as i32));
-              si = si + 1;
-              q3 = q3 + 1;
+              si += 1;
+              q3 += 1;
             }
           } else {
             let mut q3: usize = 0;
@@ -1387,12 +1387,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                   }
                 },
               }
-              q3 = q3 + 1;
+              q3 += 1;
             }
           }
-          fi = fi + fc;
+          fi += fc;
         }
-        pi = pi + 1;
+        pi += 1;
         continue;
       }
       let home = sel.reg_of.get(vreg as usize).get();
@@ -1405,9 +1405,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           sparams.push(vreg);
           sseat.push(si);
           sfp.push(pln);
-          si = si + 1;
-          fi = fi + 1;
-          pi = pi + 1;
+          si += 1;
+          fi += 1;
+          pi += 1;
           continue;
         }
         if home != "" {
@@ -1415,7 +1415,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         } else {
           arm64_dflt_store(mut a, pln, fi, sel.slot_of.get(vreg as usize).get() * 8);
         }
-        fi = fi + 1;
+        fi += 1;
       } else {
         if gi >= 8 {
           if si >= ARGWIN_CAP {
@@ -1424,9 +1424,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           sparams.push(vreg);
           sseat.push(si);
           sfp.push(0);
-          si = si + 1;
-          gi = gi + 1;
-          pi = pi + 1;
+          si += 1;
+          gi += 1;
+          pi += 1;
           continue;
         }
         if home != "" {
@@ -1434,9 +1434,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         } else {
           arm64_spill_store(mut a, gi, sel.slot_of.get(vreg as usize).get() * 8);
         }
-        gi = gi + 1;
+        gi += 1;
       }
-      pi = pi + 1;
+      pi += 1;
     }
     match pm_arm64(mut a, pairs) {
       Result.Err(e) => {
@@ -1519,7 +1519,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
             arm64_spill_store(mut a, 11, sel.slot_of.get(vr).get() * 8);
           }
         }
-        wi = wi + 1;
+        wi += 1;
       }
     }
   };
@@ -1542,13 +1542,13 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
         if names.get(ni).get() == nm {
           dup = true;
         }
-        ni = ni + 1;
+        ni += 1;
       }
       if dup {
         return Result.Err("isel_module_arm64: duplicate fn '" + nm + "'");
       }
       names.push(nm);
-      fi = fi + 1;
+      fi += 1;
     }
   };
   let mut a = Asm.new();

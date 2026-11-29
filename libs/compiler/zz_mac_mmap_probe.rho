@@ -90,7 +90,7 @@ fn dump_hint_section() -> i32 {
           let mut i = 0;
           while i < len(img) as i32 {
             printf("{}\n", img[i as usize] as i64);
-            i = i + 1;
+            i += 1;
           }
         },
       }
@@ -147,7 +147,7 @@ fn dump_section(name: string, fixed: bool) -> i32 {
           let mut i = 0;
           while i < len(img) as i32 {
             printf("{}\n", img[i as usize] as i64);
-            i = i + 1;
+            i += 1;
           }
         },
       }

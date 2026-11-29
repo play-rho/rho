@@ -109,7 +109,7 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
               if slot_disables_default(ck, ts.decl.fields.get(i).get().ty) {
                 return true;
               }
-              i = i + 1;
+              i += 1;
             }
             return false;
           }
@@ -120,14 +120,14 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
                 if slot_disables_default(ck, v.tuple_tys.get(j).get()) {
                   return true;
                 }
-                j = j + 1;
+                j += 1;
               }
               let mut j2: usize = 0;
               while j2 < v.fields.len() {
                 if slot_disables_default(ck, v.fields.get(j2).get().ty) {
                   return true;
                 }
-                j2 = j2 + 1;
+                j2 += 1;
               }
             }
             return false;
@@ -206,7 +206,7 @@ pub fn proj_resolve(mut ck: Ck, t: Ty, gps: Vec[GParam]) -> Ty {
                           let mut ti3: usize = 0;
                           while ti3 < im.targ_names.len() {
                             tnv.push(im.targ_names.get(ti3).get());
-                            ti3 = ti3 + 1;
+                            ti3 += 1;
                           }
                           return ty_gsub(pt, tnv, bargs);
                         }
@@ -216,7 +216,7 @@ pub fn proj_resolve(mut ck: Ck, t: Ty, gps: Vec[GParam]) -> Ty {
                     }
                   }
                 }
-                mi = mi + 1;
+                mi += 1;
               }
             }
           }
@@ -285,7 +285,7 @@ pub fn drop_impl_for(ck: Ck, target: string) -> Option[ImplSym] {
         return Option.Some(im);
       }
     }
-    mi = mi + 1;
+    mi += 1;
   }
   return Option.None;
 }
@@ -302,7 +302,7 @@ pub fn drop_impl_exists(ck: Ck, target: string) -> bool {
         return true;
       }
     }
-    mi = mi + 1;
+    mi += 1;
   }
   return false;
 }
@@ -321,13 +321,13 @@ pub fn drop_method_of(ck: Ck, home: Module, name: string) -> Option[Node] {
       let mut j: usize = 0;
       while j < im.methods.len() {
         if im.methods.get(j).get().kind == NodeKind.TypeSeat {
-          j = j + 1;
+          j += 1;
           continue;
         }
         if im.methods.get(j).get().name == "drop" {
           return Option.Some(im.methods.get(j).get());
         }
-        j = j + 1;
+        j += 1;
       }
     }
   }
@@ -536,7 +536,7 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
                   },
                   _ => {},
                 }
-                pi = pi + 1;
+                pi += 1;
               }
               let mut fi2: usize = 0;
               while fi2 < v.fields.len() {
@@ -549,7 +549,7 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
                   },
                   _ => {},
                 }
-                fi2 = fi2 + 1;
+                fi2 += 1;
               }
             }
             return Result.Ok(true);
@@ -649,7 +649,7 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
                   },
                   _ => {},
                 }
-                pi = pi + 1;
+                pi += 1;
               }
               let mut fi2: usize = 0;
               while fi2 < v.fields.len() {
@@ -662,7 +662,7 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
                   },
                   _ => {},
                 }
-                fi2 = fi2 + 1;
+                fi2 += 1;
               }
             }
           }
@@ -775,7 +775,7 @@ pub fn impl_lane_candidates(ck: Ck, owner: string, name: string, np: usize) -> V
         }
       }
     }
-    mi = mi + 1;
+    mi += 1;
   }
   return out;
 }
@@ -787,7 +787,7 @@ pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
       let mut j: usize = 0;
       while j < d.methods.len() {
         ms.push(d.methods.get(j).get());
-        j = j + 1;
+        j += 1;
       }
       let mut tn = "";
       if d.trait_segs.len() > 0 {
@@ -804,7 +804,7 @@ pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
         tnames.push(d.targs.get(ti).get());
         let empty: Vec[string] = Vec.default();
         tbounds.push(empty);
-        ti = ti + 1;
+        ti += 1;
       }
       out.push(ImplSym { trait_name: tn, target: d.target, methods: ms, home: m, derived: d.derived, generic: d.targs.len() > 0, targ_names: tnames, targ_bounds: tbounds, texprs: d.texprs });
     }
@@ -821,7 +821,7 @@ pub fn visible_impls(ck: Ck, from: Module) -> Vec[ImplSym] {
       let mut j: usize = 0;
       while j < imps.len() {
         out.push(imps.get(j).get());
-        j = j + 1;
+        j += 1;
       }
     }
   }
@@ -833,7 +833,7 @@ pub fn visible_impls(ck: Ck, from: Module) -> Vec[ImplSym] {
   let mut pj: usize = 0;
   while pj < pimps.len() {
     out.push(pimps.get(pj).get());
-    pj = pj + 1;
+    pj += 1;
   }
   return out;
 }
@@ -843,7 +843,7 @@ pub fn closure_has_mod(m: Module, of: Module) -> bool {
     if of.closure.get(i).get().path == m.path {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }
@@ -937,7 +937,7 @@ pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname:
           // instantiation
           if im.generic {
             if im.targ_names.len() != len(args) {
-              i = i + 1;
+              i += 1;
               continue;
             }
             let mut bounds_ok = true;
@@ -975,12 +975,12 @@ pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname:
                 if bs.get(b2).get() != "" && !satisfies(ck, from, args[bi as usize], bs.get(b2).get()) {
                   bounds_ok = false;
                 }
-                b2 = b2 + 1;
+                b2 += 1;
               }
-              bi = bi + 1;
+              bi += 1;
             }
             if !bounds_ok {
-              i = i + 1;
+              i += 1;
               continue;
             }
           }
@@ -990,10 +990,10 @@ pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname:
             if f.name == mname {
               return Option.Some(im);
             }
-            j = j + 1;
+            j += 1;
           }
         }
-        i = i + 1;
+        i += 1;
       }
     },
     _ => {},
@@ -1048,9 +1048,9 @@ fn ladder_impls(ck: Ck, from: Module) -> Vec[ImplSym] {
     let mut ii: usize = 0;
     while ii < imps.len() {
       out.push(imps.get(ii).get());
-      ii = ii + 1;
+      ii += 1;
     }
-    mi = mi + 1;
+    mi += 1;
   }
   // the prelude's own impls ride the ladder's every arm (the
   // §16.1 slotwise Debug impls resolve at the lowering too)
@@ -1058,7 +1058,7 @@ fn ladder_impls(ck: Ck, from: Module) -> Vec[ImplSym] {
   let mut pj: usize = 0;
   while pj < pimps.len() {
     out.push(pimps.get(pj).get());
-    pj = pj + 1;
+    pj += 1;
   }
   return out;
 }
@@ -1069,7 +1069,7 @@ pub fn has_visible_impl(ck: Ck, from: Module, trait_name: string, target: string
     if imps.get(i).get().trait_name == trait_name && imps.get(i).get().target == target {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }
@@ -1167,7 +1167,7 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
             if gp.bounds.get(bi).get() == "Show" {
               return true;
             }
-            bi = bi + 1;
+            bi += 1;
           }
           // A1 (§4's bound closure): a bound's supertrait set
           // licenses the super's operators too
@@ -1272,7 +1272,7 @@ pub fn ty_debuggable(mut ck: Ck, t: Ty) -> bool {
             if gp.bounds.get(bi).get() == "Debug" {
               return true;
             }
-            bi = bi + 1;
+            bi += 1;
           }
           if supers_carry(ck, n, "Debug") {
             return true;
@@ -1334,7 +1334,7 @@ fn supers_carry(ck: Ck, name: string, b: string) -> bool {
           },
           Option.None => {},
         }
-        cb = cb + 1;
+        cb += 1;
       }
     }
   }
@@ -1359,7 +1359,7 @@ fn trait_supers_contain(ck: Ck, tr: Node, b: string, depth: i32) -> bool {
       },
       Option.None => {},
     }
-    si = si + 1;
+    si += 1;
   }
   return false;
 }
@@ -1379,7 +1379,7 @@ pub fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> b
         if si < tys.len() && names.get(si).get() == gp.name {
           subj = tys.get(si).get();
         }
-        si = si + 1;
+        si += 1;
       }
       // boot's transitive arm (§8, ck_tvar_has_bound's twin): a
       // generic type argument satisfies a bound transitively — the
@@ -1409,17 +1409,17 @@ pub fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> b
               if cgp.bounds.get(cb).get() == b {
                 carried = true;
               }
-              cb = cb + 1;
+              cb += 1;
             }
           }
-          cgi = cgi + 1;
+          cgi += 1;
         }
         // A1: the supertrait closure carries the super's bounds
         if !carried && supers_carry(ck, bn, b) {
           carried = true;
         }
         if carried {
-          bi = bi + 1;
+          bi += 1;
           continue;
         }
       }
@@ -1429,7 +1429,7 @@ pub fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> b
         bail(mut ck, "'" + render(subj) + "' does not satisfy '" + b + "' (required by the bound on '" + gp.name + "')");
         return false;
       }
-      bi = bi + 1;
+      bi += 1;
     }
   }
   return true;

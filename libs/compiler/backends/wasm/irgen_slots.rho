@@ -39,7 +39,7 @@ fn block_uses(f: IrFunc, bi: usize, r: u32) -> bool {
     if op_uses(OpRef { op: b.insts.get(i).get().op }, r) {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return term_uses(b.term, r);
 }
@@ -135,7 +135,7 @@ fn block_clean(b: IrBlock) -> bool {
     if !op_modeled(b.insts.get(i).get().op) {
       return false;
     }
-    i = i + 1;
+    i += 1;
   }
   return true;
 }
@@ -147,7 +147,7 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
   let mut i: i32 = 0;
   while i < nr {
     defs.push(-2);
-    i = i + 1;
+    i += 1;
   }
   // ROWS NEVER POOL (the closures find, RED-proven by
   // tests/ir/closures.rho): a multi-lane span (EnumAs/Buf2/Fn2)
@@ -163,11 +163,11 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
       let mut q: i32 = 0;
       while q < lc && r0 + q < nr {
         defs.set((r0 + q) as usize, -2);
-        q = q + 1;
+        q += 1;
       }
-      r0 = r0 + lc;
+      r0 += lc;
     } else {
-      r0 = r0 + 1;
+      r0 += 1;
     }
   }
   for b in f.blocks.items() {
@@ -184,7 +184,7 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
       if d >= np && d < nr && clean && pooled {
         defs.set(d as usize, b.id as i32);
       }
-      ii = ii + 1;
+      ii += 1;
     }
   }
   // cross-block: any use outside the def block demotes the vreg
@@ -202,10 +202,10 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
             bj = f.blocks.len();
           }
         }
-        bj = bj + 1;
+        bj += 1;
       }
     }
-    r = r + 1;
+    r += 1;
   }
   // the block-local intervals: last use position per vreg within
   // its def block (the term's edge args sit at insts.len())
@@ -213,7 +213,7 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
   let mut i2: i32 = 0;
   while i2 < nr {
     last.push(-1);
-    i2 = i2 + 1;
+    i2 += 1;
   }
   for b in f.blocks.items() {
     let mut ii: usize = 0;
@@ -225,9 +225,9 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
             last.set(rr as usize, ii as i32);
           }
         }
-        rr = rr + 1;
+        rr += 1;
       }
-      ii = ii + 1;
+      ii += 1;
     }
     let mut rr2: i32 = np;
     while rr2 < nr {
@@ -236,7 +236,7 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
           last.set(rr2 as usize, b.insts.len() as i32);
         }
       }
-      rr2 = rr2 + 1;
+      rr2 += 1;
     }
   }
   // the per-lane first-fit pools over def order. A dead def (no
@@ -247,14 +247,14 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
   while li < NLANE {
     let e: Vec[i32] = Vec.default();
     pool_ends.push(e);
-    li = li + 1;
+    li += 1;
   }
   // vreg -> lane*1000000 + slot (-1 = own local)
   let mut lane_slot: Vec[i32] = Vec.default();
   let mut i3: i32 = 0;
   while i3 < nr {
     lane_slot.push(-1);
-    i3 = i3 + 1;
+    i3 += 1;
   }
   for b in f.blocks.items() {
     let mut ii2: usize = 0;
@@ -275,7 +275,7 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
               pick = s as i32;
               s = ends.len();
             }
-            s = s + 1;
+            s += 1;
           }
           if pick < 0 {
             ends.push(lu);
@@ -287,7 +287,7 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
           lane_slot.set(d2 as usize, lane as i32 * 1000000 + pick);
         }
       }
-      ii2 = ii2 + 1;
+      ii2 += 1;
     }
   }
   // the local layout: own locals in vreg order (the old mapping's
@@ -297,23 +297,23 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
   let mut r3: i32 = np;
   while r3 < nr {
     if lane_slot.get(r3 as usize).get() < 0 {
-      nown = nown + 1;
+      nown += 1;
     }
-    r3 = r3 + 1;
+    r3 += 1;
   }
   let mut lane_tot: Vec[i32] = Vec.default();
   let mut li2: i32 = 0;
   while li2 < NLANE {
     lane_tot.push(pool_ends.get(li2 as usize).get().len() as i32);
-    li2 = li2 + 1;
+    li2 += 1;
   }
   let mut slot_base: Vec[i32] = Vec.default();
   let mut acc: i32 = 0;
   let mut li3: i32 = 0;
   while li3 < NLANE {
     slot_base.push(acc);
-    acc = acc + lane_tot.get(li3 as usize).get();
-    li3 = li3 + 1;
+    acc += lane_tot.get(li3 as usize).get();
+    li3 += 1;
   }
   let mut locs: Vec[i32] = Vec.default();
   let mut own_i: i32 = 0;
@@ -325,14 +325,14 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
       let key = lane_slot.get(r4 as usize).get();
       if key < 0 {
         locs.push(np + 1 + own_i);
-        own_i = own_i + 1;
+        own_i += 1;
       } else {
         let lane = key / 1000000;
         let pick = key % 1000000;
         locs.push(np + 1 + nown + slot_base.get(lane as usize).get() + pick);
       }
     }
-    r4 = r4 + 1;
+    r4 += 1;
   }
   let mut lanes: Vec[ValT] = Vec.default();
   let mut r5: i32 = np;
@@ -340,7 +340,7 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
     if lane_slot.get(r5 as usize).get() < 0 {
       lanes.push(vt_of_k(f.lane_of(r5 as u32)));
     }
-    r5 = r5 + 1;
+    r5 += 1;
   }
   let mut li4: i32 = 0;
   while li4 < NLANE {
@@ -348,9 +348,9 @@ pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
     let tot = lane_tot.get(li4 as usize).get();
     while q < tot {
       lanes.push(vt_of_k(li4 as u32));
-      q = q + 1;
+      q += 1;
     }
-    li4 = li4 + 1;
+    li4 += 1;
   }
   return SlotPlan { locs, lanes };
 }

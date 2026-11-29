@@ -99,9 +99,9 @@ pub fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
                 let mut w: u32 = 0;
                 for lk in e.lanes.items() {
                   if lk == 1 || lk == 3 {
-                    w = w + 8;
+                    w += 8;
                   } else {
-                    w = w + 4;
+                    w += 4;
                   }
                 }
                 return Result.Ok(w);
@@ -154,9 +154,9 @@ pub fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
       let mut w: u32 = 0;
       for lk in lanes.items() {
         if lk == 1 || lk == 3 {
-          w = w + 8;
+          w += 8;
         } else {
-          w = w + 4;
+          w += 4;
         }
       }
       return Result.Ok(w);
@@ -170,9 +170,9 @@ pub fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
       let mut w: u32 = 0;
       for lk in lanes.items() {
         if lk == 1 || lk == 3 {
-          w = w + 8;
+          w += 8;
         } else {
-          w = w + 4;
+          w += 4;
         }
       }
       return Result.Ok(w);

@@ -16,9 +16,9 @@ fn take(s: string, off: i32, n: i32) -> string {
   while i < n {
     let at = off + i;
     if at >= 0 && at < len(s) as i32 {
-      out = out + str_from_bytes(make([]u8, 1, s[at as usize]), 1);
+      out += str_from_bytes(make([]u8, 1, s[at as usize]), 1);
     }
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -30,7 +30,7 @@ fn big_mul_small(a: Vec[u32], m: u32) -> Vec[u32] {
     let prod = a.get(i).get() as u64 * (m as u64) + carry;
     out.push((prod & 4294967295) as u32);
     carry = prod >> 32;
-    i = i + 1;
+    i += 1;
   }
   while carry > 0 {
     out.push((carry & 4294967295) as u32);
@@ -45,12 +45,12 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
   let mut k = bits;
   while k >= 32 {
     out.push(0);
-    k = k - 32;
+    k -= 32;
   }
   let mut i: usize = 0;
   while i < a.len() {
     out.push(a.get(i).get());
-    i = i + 1;
+    i += 1;
   }
   if k == 0 {
     return out;
@@ -62,7 +62,7 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
     let back = 32 - k;
     out.set(j, v << k as u32 | carry);
     carry = v >> back as u32;
-    j = j + 1;
+    j += 1;
   }
   if carry > 0 {
     out.push(carry);
@@ -76,7 +76,7 @@ fn big_digits(a: Vec[u32]) -> string {
   let mut i: usize = 0;
   while i < a.len() {
     cur.push(a.get(i).get());
-    i = i + 1;
+    i += 1;
   }
   let mut chunks: Vec[string] = Vec.default();
   while cur.len() > 1 || cur.get(0).get() > 0 {
@@ -84,7 +84,7 @@ fn big_digits(a: Vec[u32]) -> string {
     let mut q: Vec[u32] = Vec.default();
     let mut j: usize = cur.len();
     while j > 0 {
-      j = j - 1;
+      j -= 1;
       let acc = rem << 32 | cur.get(j).get() as u64;
       q.push((acc / 1000000000) as u32);
       rem = acc % 1000000000;
@@ -96,17 +96,17 @@ fn big_digits(a: Vec[u32]) -> string {
     while j2 < q.len() {
       let v = q.get(j2).get();
       if lead && v == 0 {
-        j2 = j2 + 1;
+        j2 += 1;
         continue;
       }
       lead = false;
       trimmed.push(v);
-      j2 = j2 + 1;
+      j2 += 1;
     }
     let mut nq: Vec[u32] = Vec.default();
     let mut j3: usize = trimmed.len();
     while j3 > 0 {
-      j3 = j3 - 1;
+      j3 -= 1;
       nq.push(trimmed.get(j3).get());
     }
     if nq.len() == 0 {
@@ -123,14 +123,14 @@ fn big_digits(a: Vec[u32]) -> string {
   let mut out = chunks.get(chunks.len() - 1).get();
   let mut c: usize = chunks.len() - 1;
   while c > 0 {
-    c = c - 1;
+    c -= 1;
     let pad = 9 - len(chunks.get(c).get()) as i32;
     let mut z = 0;
     while z < pad {
-      out = out + "0";
-      z = z + 1;
+      out += "0";
+      z += 1;
     }
-    out = out + chunks.get(c).get();
+    out += chunks.get(c).get();
   }
   return out;
 }
@@ -162,7 +162,7 @@ fn g17_round(digits: string) -> G17Rounded {
       if lo[i as usize] != 48 {
         rest_nonzero = true;
       }
-      i = i + 1;
+      i += 1;
     }
     if rest_nonzero {
       true
@@ -179,13 +179,13 @@ fn g17_round(digits: string) -> G17Rounded {
   let mut i2 = 0;
   while i2 < 17 {
     bytes[i2 as usize] = hi[i2 as usize];
-    i2 = i2 + 1;
+    i2 += 1;
   }
   let mut k = 16;
   while k >= 0 {
     if bytes[k as usize] == 57 {
       bytes[k as usize] = 48;
-      k = k - 1;
+      k -= 1;
     } else {
       bytes[k as usize] = bytes[k as usize] + 1;
       k = -1;
@@ -196,8 +196,8 @@ fn g17_round(digits: string) -> G17Rounded {
     let mut rollover = "1";
     let mut z = 0;
     while z < 16 {
-      rollover = rollover + "0";
-      z = z + 1;
+      rollover += "0";
+      z += 1;
     }
     return G17Rounded { digits: rollover, bumped: true };
   }
@@ -243,7 +243,7 @@ fn exact17(x: f64) -> F17 {
     let mut i = 0;
     while i < mul {
       d = big_mul_small(d, 5);
-      i = i + 1;
+      i += 1;
     }
     q = mul;
   }
@@ -256,7 +256,7 @@ fn exact17(x: f64) -> F17 {
   // carry (999..9 -> 10^17) bumps it by one
   let mut x10 = len(digits_all) as i32 - 1 - q;
   if r.bumped {
-    x10 = x10 + 1;
+    x10 += 1;
   }
   return F17 { neg, digits: digs, x10 };
 }
@@ -281,8 +281,8 @@ pub fn g17(x: f64) -> string {
         fixed = digs;
         let mut z = 0;
         while z < ip - len(digs) as i32 {
-          fixed = fixed + "0";
-          z = z + 1;
+          fixed += "0";
+          z += 1;
         }
       } else {
         fixed = take(digs, 0, ip) + "." + take(digs, ip, len(digs) as i32 - ip);
@@ -291,17 +291,17 @@ pub fn g17(x: f64) -> string {
       fixed = "0.";
       let mut z = 0;
       while z < -x10 - 1 {
-        fixed = fixed + "0";
-        z = z + 1;
+        fixed += "0";
+        z += 1;
       }
-      fixed = fixed + digs;
+      fixed += digs;
     }
     return out + g17_trim(fixed);
   }
   // scientific: d.ddd e ±XX
   let mut mant_str = take(digs, 0, 1);
   if len(digs) > 1 {
-    mant_str = mant_str + "." + take(digs, 1, len(digs) as i32 - 1);
+    mant_str += "." + take(digs, 1, len(digs) as i32 - 1);
   }
   let mant_trimmed = g17_trim(mant_str);
   let exp = format("{}", x10);
@@ -336,15 +336,15 @@ fn g17_trim(s: string) -> string {
       if s[i as usize] == 46 {
         has_dot = true;
       }
-      i = i + 1;
+      i += 1;
     }
     if !has_dot {
       break;
     }
-    end = end - 1;
+    end -= 1;
   }
   if end > 0 && s[(end - 1) as usize] == 46 {
-    end = end - 1;
+    end -= 1;
   }
   return take(s, 0, end);
 }
@@ -364,7 +364,7 @@ pub fn float_text(x: f64) -> string {
   // trim trailing zeros (never below one digit)
   let mut nd = len(digs_all) as i32;
   while nd > 1 && digs_all[(nd - 1) as usize] == 48 {
-    nd = nd - 1;
+    nd -= 1;
   }
   let digs = take(digs_all, 0, nd);
   if x10 >= -4 && x10 <= 20 {
@@ -372,8 +372,8 @@ pub fn float_text(x: f64) -> string {
       let mut fixed = "0.";
       let mut z = 0;
       while z < -x10 - 1 {
-        fixed = fixed + "0";
-        z = z + 1;
+        fixed += "0";
+        z += 1;
       }
       return out + fixed + digs;
     }
@@ -381,8 +381,8 @@ pub fn float_text(x: f64) -> string {
       let mut fixed = digs;
       let mut z = 0;
       while z < x10 - nd + 1 {
-        fixed = fixed + "0";
-        z = z + 1;
+        fixed += "0";
+        z += 1;
       }
       return out + fixed + ".0";
     }
@@ -390,11 +390,11 @@ pub fn float_text(x: f64) -> string {
   }
   let mut sci = take(digs, 0, 1);
   if nd > 1 {
-    sci = sci + "." + take(digs, 1, nd - 1);
+    sci += "." + take(digs, 1, nd - 1);
   }
-  sci = sci + "e";
+  sci += "e";
   if x10 < 0 {
-    sci = sci + "-";
+    sci += "-";
   }
   return out + sci + format("{}", if x10 < 0 {
     -x10

@@ -32,7 +32,7 @@ pub fn emit_peek_releases(mut lw: Lower, down_to: i32) {
   // sp-index push overwrites stale entries at the next match)
   let mut i = lw.nkeeps;
   while i > down_to {
-    i = i - 1;
+    i -= 1;
     let ke = lw.keeps.get(i as usize).get();
     // the S1.3 conversion: an enum-park keep (ety set) releases
     // tag-dispatched — the walk over the parked row; a peek keep
@@ -65,7 +65,7 @@ pub fn emit_peek_releases_for_jump(mut lw: Lower, t: i32) {
   }
   let mut i = lw.nkeeps;
   while i > 0 {
-    i = i - 1;
+    i -= 1;
     let ke = lw.keeps.get(i as usize).get();
     if ke.loops > t {
       // the enum-park keep walks its release (the seat above's law)

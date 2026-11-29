@@ -343,7 +343,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
                           if ts.decl.variants.get(i).get().name == name {
                             return variant_ctor_ty(mut ck, e, ts.decl, name, want, ExprCore { wlk });
                           }
-                          i = i + 1;
+                          i += 1;
                         }
                       }
                     },
@@ -369,7 +369,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
                   if ts.decl.variants.get(i).get().name == vname2 {
                     return variant_ctor_ty(mut ck, e, ts.decl, vname2, want, ExprCore { wlk });
                   }
-                  i = i + 1;
+                  i += 1;
                 }
               }
             },
@@ -946,7 +946,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       };
       let et = expr_ty_g(mut ck, e.pats.get(i).get(), ew, wlk);
       elems.push(et);
-      i = i + 1;
+      i += 1;
     }
     // B3 (§17): the EMPTY tuple is the unit literal — the 0-tuple
     // never types as a tuple (§22's tuples are 1+); it is unit's
@@ -1030,7 +1030,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
               while ai < e.pats.len() {
                 let at = expr_ty_g(mut ck, e.pats.get(ai).get(), Option.Some(aels[0]), wlk);
                 unify_assign(mut ck, aels[0], at, "the array element");
-                ai = ai + 1;
+                ai += 1;
               }
             }
             return w;
@@ -1082,7 +1082,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
               if !same(els[0], et) {
                 bail(mut ck, "slice elements must share one type ('" + render(els[0]) + "' vs '" + render(et) + "')");
               }
-              i = i + 1;
+              i += 1;
             }
             return w;
           },
@@ -1102,7 +1102,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       if !same(t0, et) {
         bail(mut ck, "slice elements must share one type ('" + render(t0) + "' vs '" + render(et) + "')");
       }
-      i = i + 1;
+      i += 1;
     }
     return Ty.Slice(make([]Ty, 1, t0));
   }
@@ -1139,27 +1139,27 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           let mut gj2: usize = 0;
           while gj2 < ck.cur_gps.len() {
             gp_names2.push(ck.cur_gps.get(gj2).get().name);
-            gj2 = gj2 + 1;
+            gj2 += 1;
           }
           let mut ti: usize = 0;
           while ti < e.texprs.len() {
             // the enclosing generic's variables bind in the
             // instance (an abstract body's Vec[K] rides Var K)
             targs.push(ty_gparamize(e.texprs.get(ti).get(), gp_names2));
-            ti = ti + 1;
+            ti += 1;
           }
         } else {
           let mut gi: usize = 0;
           while gi < ts.decl.gparams.len() {
             targs.push(Ty.Err);
-            gi = gi + 1;
+            gi += 1;
           }
         }
         let mut names: Vec[string] = Vec.default();
         let mut gi2: usize = 0;
         while gi2 < ts.decl.gparams.len() {
           names.push(ts.decl.gparams.get(gi2).get().name);
-          gi2 = gi2 + 1;
+          gi2 += 1;
         }
         if has_base {
           let bt = expr_ty_g(mut ck, e.fvals.get(0).get(), Option.None, wlk);
@@ -1172,7 +1172,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
               let mut bi: usize = 0;
               while bi < targs.len() && bi < len(bargs) {
                 targs.set(bi, bargs[bi]);
-                bi = bi + 1;
+                bi += 1;
               }
             },
             _ => {
@@ -1202,7 +1202,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
                 return Ty.Err;
               }
             }
-            di = di + 1;
+            di += 1;
           }
           if !found {
             bail(mut ck, "'" + tname + "' has no field '" + fname + "'");
@@ -1222,7 +1222,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
               if names.get(vi).get() == var_name(gf) {
                 targs.set(vi, got);
               }
-              vi = vi + 1;
+              vi += 1;
             }
           } else {
             // THE VARIABLE-IDENTITY SEAM (rung (3)) at the literal
@@ -1239,20 +1239,20 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
             let mut ui3: usize = 0;
             while ui3 < targs.len() {
               utys.push(targs.get(ui3).get());
-              ui3 = ui3 + 1;
+              ui3 += 1;
             }
             let unified = unify_into(mut ck, gf_key, got, fnames2, mut utys);
             if unified {
               let mut wi3: usize = 0;
               while wi3 < utys.len() {
                 targs.set(wi3, utys.get(wi3).get());
-                wi3 = wi3 + 1;
+                wi3 += 1;
               }
             } else if !ty_is_err(got) && !same(probe, got) {
               bail(mut ck, "field '" + fname + "' is '" + render(probe) + "' but the initializer has type '" + render(got) + "'");
             }
           }
-          fi = fi + 1;
+          fi += 1;
         }
         // B6 (W.R19) cut 2: the instance must be fully determined —
         // a parameter no field constrained leaves the type open
@@ -1274,7 +1274,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
                 if ck.cur_gps.get(oi).get().name == gname {
                   owned = true;
                 }
-                oi = oi + 1;
+                oi += 1;
               }
               if owned {
                 targs.set(ui, Ty.Var(gname));
@@ -1285,7 +1285,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
             },
             _ => {},
           }
-          ui = ui + 1;
+          ui += 1;
         }
         // d2: a concrete instance mints its generic Drop clone
         let mut allc = true;
@@ -1300,7 +1300,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
             },
             _ => {},
           }
-          ti2 = ti2 + 1;
+          ti2 += 1;
         }
         if allc && ts.decl.gparams.len() > 0 {
           mint_generic_drop(mut ck, Ty.App(tname, targs.items(), ""), wlk);
@@ -1313,7 +1313,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
             if e.fnames.get(fi).get() == df.name {
               given = true;
             }
-            fi = fi + 1;
+            fi += 1;
           }
           if !given && !has_base && !zero_safe_ck(mut ck, df.ty) {
             bail(mut ck, "the field '" + df.name + "' is not zero-safe; " + "it must be initialized");
@@ -1369,7 +1369,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     let mut gi2: usize = 0;
     while gi2 < ck.cur_gps.len() {
       gp_names.push(ck.cur_gps.get(gi2).get().name);
-      gi2 = gi2 + 1;
+      gi2 += 1;
     }
     elem = ty_gparamize(ty_expand_aliases(ck, elem), gp_names);
     ty_validate(mut ck, elem);
@@ -1525,7 +1525,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     let mut cgi: usize = 0;
     while cgi < e.gparams.len() {
       cnames.push(e.gparams.get(cgi).get().name);
-      cgi = cgi + 1;
+      cgi += 1;
     }
     let mut ps: Vec[Ty] = Vec.default();
     // A7: the short closure — bare params adopt the consumer's fn
@@ -1539,7 +1539,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       if e.params.get(sfi).get().ty == Option.None {
         short_form = true;
       }
-      sfi = sfi + 1;
+      sfi += 1;
     }
     if short_form {
       let mut adopted = false;
@@ -1613,7 +1613,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     let mut j = closure_floor;
     while j < ck.locals.len() {
       ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
-      j = j + 1;
+      j += 1;
     }
     ck.scope_floor = outer_floor;
     ck.closure_floor = outer_cfloor;
@@ -1635,7 +1635,7 @@ pub fn assign_check[W: WalkStmt](mut ck: Ck, s: Node, wlk: W) {
     let mut idx = -1;
     let mut i = ck.locals.len();
     while i > 0 {
-      i = i - 1;
+      i -= 1;
       if ck.locals.get(i).get().name == name {
         idx = i as i32;
         break;
@@ -1845,10 +1845,10 @@ pub fn match_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
     let mut j = outer_locals;
     while j < ck.locals.len() {
       ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
-      j = j + 1;
+      j += 1;
     }
     ck.scope_floor = outer_floor;
-    ai = ai + 1;
+    ai += 1;
   }
   // exhaustiveness runs after the arms type (a bad variant names
   // itself before the missing-set does)
@@ -1868,7 +1868,7 @@ pub fn field_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
     let mut i: usize = 0;
     while i < recv.segs.len() {
       combined.push(recv.segs.get(i).get());
-      i = i + 1;
+      i += 1;
     }
     combined.push(e.name);
     match resolve_path(ck, ck.cur_mod, combined) {
@@ -1910,7 +1910,7 @@ pub fn field_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
             if ts.decl.variants.get(i).get().name == e.name {
               return variant_ctor_ty(mut ck, e, ts.decl, e.name, want, ExprCore { wlk });
             }
-            i = i + 1;
+            i += 1;
           }
         }
       },
@@ -1968,7 +1968,7 @@ fn field_ts_ty(mut ck: Ck, e: Node, name: string, args: []Ty, ts: TypeSym) -> Ty
       let mut gi: usize = 0;
       while gi < ts.decl.gparams.len() {
         gnames.push(ts.decl.gparams.get(gi).get().name);
-        gi = gi + 1;
+        gi += 1;
       }
     }
     for f in ts.decl.fields.items() {

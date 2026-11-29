@@ -75,7 +75,7 @@ pub fn elay_lookup(lw: Lower, t: Ty) -> Option[ELay] {
             if lw.es.get(i).get().key == key {
               return Option.Some(lw.es.get(i).get());
             }
-            i = i + 1;
+            i += 1;
           }
           return Option.None;
         },
@@ -212,11 +212,11 @@ pub fn agg_lane_off(tl: Vec[u32], lane: u32) -> u32 {
   while q < lane {
     let lk = tl.get(q as usize).get();
     if lk == 1 || lk == 3 {
-      bo = bo + 8;
+      bo += 8;
     } else {
-      bo = bo + 4;
+      bo += 4;
     }
-    q = q + 1;
+    q += 1;
   }
   return bo;
 }
@@ -270,7 +270,7 @@ pub fn low_agg_ref_walk_mem(mut lw: Lower, addr: u32, t: Ty, retain: bool) {
         if lane_elem_managed(lw, et) {
           agg_lane_walk_mem(mut lw, addr, off, et, retain);
         }
-        off = off + agg_lane_off(w, w.len() as u32);
+        off += agg_lane_off(w, w.len() as u32);
       }
     },
     Ty.Array(els, n) => {
@@ -285,7 +285,7 @@ pub fn low_agg_ref_walk_mem(mut lw: Lower, addr: u32, t: Ty, retain: bool) {
           let mut c: u32 = 0;
           while c < n {
             agg_lane_walk_mem(mut lw, addr, c * cw, et, retain);
-            c = c + 1;
+            c += 1;
           }
         }
       }
@@ -310,7 +310,7 @@ pub fn low_agg_ref_walk(mut lw: Lower, row: u32, t: Ty, retain: bool) {
         if lw.err != "" {
           return;
         }
-        off = off + w.len() as u32;
+        off += w.len() as u32;
       }
     },
     Ty.Array(els, n) => {
@@ -325,7 +325,7 @@ pub fn low_agg_ref_walk(mut lw: Lower, row: u32, t: Ty, retain: bool) {
           let mut c: u32 = 0;
           while c < n {
             agg_lane_walk(mut lw, row, c * ln, et, retain);
-            c = c + 1;
+            c += 1;
           }
         }
       }
@@ -357,7 +357,7 @@ pub fn low_agg_ref_walk_at(mut lw: Lower, base: u32, off: u32, t: Ty, retain: bo
         if lw.err != "" {
           return;
         }
-        foff = foff + w.len() as u32;
+        foff += w.len() as u32;
       }
     },
     Ty.Array(els, n) => {
@@ -372,7 +372,7 @@ pub fn low_agg_ref_walk_at(mut lw: Lower, base: u32, off: u32, t: Ty, retain: bo
           let mut c: u32 = 0;
           while c < n {
             agg_lane_walk(mut lw, base, off + c * ln, et, retain);
-            c = c + 1;
+            c += 1;
           }
         }
       }
@@ -456,13 +456,13 @@ pub fn low_enum_ref_walk(mut lw: Lower, row: u32, el: ELay, retain: bool) {
       }
       match payload_slots(lw.ck, lw.ls, mut lw.es, el.home, ft) {
         Result.Ok(w) => {
-          lane_off = lane_off + w;
+          lane_off += w;
         },
         Result.Err(_) => {
-          lane_off = lane_off + 1;
+          lane_off += 1;
         },
       }
-      fi = fi + 1;
+      fi += 1;
     }
     if started {
       // the body falls into the skip block — the walk's remaining
@@ -471,7 +471,7 @@ pub fn low_enum_ref_walk(mut lw: Lower, row: u32, el: ELay, retain: bool) {
       lw.cur = nxt;
       lw.dead = false;
     }
-    vi = vi + 1;
+    vi += 1;
   }
 }
 // the enum walk's OFFSET flavor (low_agg_ref_walk_at's law): the
@@ -544,7 +544,7 @@ pub fn low_enum_ref_walk_at(mut lw: Lower, base: u32, off: u32, el: ELay, retain
                     let kt = sub.lanes.get(q as usize).get();
                     let gv = lw.f.emit(lw.cur, ty_of_lane(kf), IrOp.SlotGet(kf, Val.Reg(base), off + slot + q));
                     let _ = lw.f.emit(lw.cur, ty_of_lane(kt), IrOp.SlotSet(kt, Val.Reg(lsub), Val.Reg(gv), q));
-                    q = q + 1;
+                    q += 1;
                   }
                   low_enum_ref_walk(mut lw, lsub, sub, retain);
                 }
@@ -556,13 +556,13 @@ pub fn low_enum_ref_walk_at(mut lw: Lower, base: u32, off: u32, el: ELay, retain
       }
       match payload_slots(lw.ck, lw.ls, mut lw.es, el.home, ft) {
         Result.Ok(w) => {
-          lane_off = lane_off + w;
+          lane_off += w;
         },
         Result.Err(_) => {
-          lane_off = lane_off + 1;
+          lane_off += 1;
         },
       }
-      fi = fi + 1;
+      fi += 1;
     }
     if started {
       // the body falls into the skip block — the walk's remaining
@@ -571,7 +571,7 @@ pub fn low_enum_ref_walk_at(mut lw: Lower, base: u32, off: u32, el: ELay, retain
       lw.cur = nxt;
       lw.dead = false;
     }
-    vi = vi + 1;
+    vi += 1;
   }
 }
 // the layout behind a struct type at this site (resolution
@@ -590,11 +590,11 @@ pub fn row_lane_off(el: ELay, lane: u32) -> u32 {
   while q < lane {
     let lk = el.lanes.get(q as usize).get();
     if lk == 1 || lk == 3 {
-      bo = bo + 8;
+      bo += 8;
     } else {
-      bo = bo + 4;
+      bo += 4;
     }
-    q = q + 1;
+    q += 1;
   }
   return bo;
 }
@@ -655,20 +655,20 @@ pub fn low_enum_ref_walk_mem(mut lw: Lower, addr: u32, el: ELay, retain: bool) {
       }
       match payload_slots(lw.ck, lw.ls, mut lw.es, el.home, ft) {
         Result.Ok(w) => {
-          lane_off = lane_off + w;
+          lane_off += w;
         },
         Result.Err(_) => {
-          lane_off = lane_off + 1;
+          lane_off += 1;
         },
       }
-      fi = fi + 1;
+      fi += 1;
     }
     if started {
       lw.f.set_term(lw.cur, Term.Br(nxt, Vec.default()));
       lw.cur = nxt;
       lw.dead = false;
     }
-    vi = vi + 1;
+    vi += 1;
   }
 }
 // boot's emit_discard_value twin: a managed value dying in

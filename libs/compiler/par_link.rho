@@ -142,7 +142,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
               let mut si: usize = 0;
               while si < syms.len() {
                 syms.get(si).get().off = syms.get(si).get().off + toff;
-                si = si + 1;
+                si += 1;
               }
             };
             // the kernel's bss window: 64 MiB of
@@ -196,11 +196,11 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
               },
               _ => {},
             }
-            ii6 = ii6 + 1;
+            ii6 += 1;
           }
-          bi6 = bi6 + 1;
+          bi6 += 1;
         }
-        mi2 = mi2 + 1;
+        mi2 += 1;
       }
       if leftover {
         return Result.Err("native-mac: this literal shape waits for a later darwin cut (whole-string printf/eprintf ride N1.1c)");
@@ -232,11 +232,11 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
               },
               _ => {},
             }
-            ii8 = ii8 + 1;
+            ii8 += 1;
           }
-          bi8 = bi8 + 1;
+          bi8 += 1;
         }
-        mi4 = mi4 + 1;
+        mi4 += 1;
       }
       if bad != "" {
         return Result.Err("native-mac: the kernel fn '" + bad + "' waits for a later darwin cut (N1.1f carries the counted-block kernel + the concat family + equality)");
@@ -280,14 +280,14 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
         let mut fiN: usize = 0;
         while fiN < ordered.len() {
           ser_str(mut nkb2, ordered.get(fiN).get().name);
-          fiN = fiN + 1;
+          fiN += 1;
         }
       };
       {
         let mut riN: usize = 0;
         while riN < rt.len() {
           ser_str(mut nkb2, rt.get(riN).get());
-          riN = riN + 1;
+          riN += 1;
         }
       };
       let nkv2 = nkb2.items();
@@ -298,7 +298,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
         let mut ziP: usize = 0;
         while ziP < ordered.len() {
           rowfd.push(0);
-          ziP = ziP + 1;
+          ziP += 1;
         }
       };
       if rw_stubs {
@@ -313,7 +313,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
             if !nseat.has(nmP2) {
               nseat.put(nmP2, fiP2 as i64);
             }
-            fiP2 = fiP2 + 1;
+            fiP2 += 1;
           }
         };
         for rrP in rw_mrows.items() {
@@ -330,7 +330,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
             if oiP >= 0 && ejP < rrP.fdigs.len() {
               rowfd.set(oiP as usize, rrP.fdigs.get(ejP).get());
             }
-            ejP = ejP + 1;
+            ejP += 1;
           }
         }
       }
@@ -371,7 +371,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
         let mut ziQ: usize = 0;
         while ziQ < ordered.len() {
           shippedIP.push(0);
-          ziQ = ziQ + 1;
+          ziQ += 1;
         }
       };
       let mut broodIP = false;
@@ -393,14 +393,14 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
             return Result.Err("par: isel probe child escaped exit");
           }
           pidsIP.push(rIP);
-          kIP = kIP + 1;
+          kIP += 1;
         }
         if !fellIP {
           {
             let mut wiP: usize = 0;
             while wiP < pidsIP.len() {
               let _ = native_wait();
-              wiP = wiP + 1;
+              wiP += 1;
             }
           };
           let mut nhitIP: i64 = 0;
@@ -428,21 +428,21 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
                     let mut biP: usize = 0;
                     while biP < lnIP {
                       bodyIP.push(rIP2.b[rIP2.at + biP]);
-                      biP = biP + 1;
+                      biP += 1;
                     }
-                    rIP2.at = rIP2.at + lnIP;
+                    rIP2.at += lnIP;
                     if rIP2.err == "" {
                       let bvIP = bodyIP.items();
                       pfrag.set(oiIP, bvIP);
                       shippedIP.set(oiIP, 1);
-                      nhitIP = nhitIP + 1;
+                      nhitIP += 1;
                     }
                   }
                 },
                 Result.Err(_) => {},
               }
             }
-            oiIP = oiIP + 1;
+            oiIP += 1;
           }
           eprintf("native: isel-probe ({} of {} fragments pre-read through the brood)\n", nhitIP, ordered.len() as i64);
           broodIP = true;
@@ -459,7 +459,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
           if oneS.hit {
             shippedIP.set(oiS, 1);
           }
-          oiS = oiS + 1;
+          oiS += 1;
         }
       }
       let mut oi2P: usize = 0;
@@ -476,7 +476,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
                 ownerP = niP as i64;
                 niP = rw_lnames.len();
               }
-              niP = niP + 1;
+              niP += 1;
             }
           };
           let mut realP: IrFunc = fP;
@@ -493,10 +493,10 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
                   if cntP == ownerP as usize {
                     riP = rj2 as i64;
                   }
-                  cntP = cntP + 1;
-                  ej2 = ej2 + 1;
+                  cntP += 1;
+                  ej2 += 1;
                 }
-                rj2 = rj2 + 1;
+                rj2 += 1;
               }
             };
             if riP >= 0 {
@@ -509,7 +509,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
                     cachedP = ciP as i64;
                     ciP = cnkP.len();
                   }
-                  ciP = ciP + 1;
+                  ciP += 1;
                 }
               };
               if cachedP < 0 {
@@ -529,7 +529,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
                     okP = true;
                     fjP = dfP2.len();
                   }
-                  fjP = fjP + 1;
+                  fjP += 1;
                 }
               }
             }
@@ -553,7 +553,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
         } else {
           w2ir.push(fP);
         }
-        oi2P = oi2P + 1;
+        oi2P += 1;
       }
     };
     // THE NAMESPACE DIGEST OUT-PARAM (the mut copy-out law): the
@@ -649,7 +649,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
                   if w1 == wantw1 && w2 == wantw2 {
                     found = qi as i64;
                   }
-                  qi = qi + 4;
+                  qi += 4;
                 }
               };
               if found < 0 {
@@ -661,7 +661,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
               let mut si2: usize = 0;
               while si2 < syms2.len() {
                 syms2.get(si2).get().off = syms2.get(si2).get().off + toff2;
-                si2 = si2 + 1;
+                si2 += 1;
               }
             };
             if cell_mark3 >= 0 {
@@ -698,7 +698,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
               let mut si3: usize = 0;
               while si3 < syms3.len() {
                 syms3.get(si3).get().off = syms3.get(si3).get().off + toff3;
-                si3 = si3 + 1;
+                si3 += 1;
               }
             };
             let bsssz2: i64 = if kcalls || gcells.len() > 0 {

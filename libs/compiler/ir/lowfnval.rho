@@ -60,7 +60,7 @@ pub fn low_fn_value_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[T
     // its own reg (an immediate's lane would be ambiguous)
     let rv = materialize(mut lw, v, ir_ty(pt));
     args.push(Val.Reg(rv));
-    ai = ai + 1;
+    ai += 1;
   }
   let mut ret_t = Ty.Unit;
   match ct {
@@ -104,11 +104,11 @@ pub fn low_fn_value_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[T
               let lt = ty_of_lane(lk);
               lw.f.emit_at(lw.cur, base + q, IrOp.Load(lt, Val.Reg(bx), bo));
               if lk == 1 || lk == 3 {
-                bo = bo + 8;
+                bo += 8;
               } else {
-                bo = bo + 4;
+                bo += 4;
               }
-              q = q + 1;
+              q += 1;
             }
             let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(bx))));
             let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(row_base_of(pair))));

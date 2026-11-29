@@ -517,6 +517,20 @@ the landed slices — lives in the phase file; this is the map onto them.
       byte-audit list. Verified: the suite 728/728, the fmt
       fixpoint over all 16 std files (the batch verb's own
       --check walk), leg 4 green with tier B at 329 files.
+      **The adoption continues 2026-11-29 (session 206, the
+      compiler tree)**: libs/compiler's own sources ride the same
+      exact-shape sweep — 3,882 compound forms across 148 files
+      (locals, fields, index slots; no RHS carries an operator
+      weaker than +, and every audited call-bearing RHS is a pure
+      read), the boot-fmt fixpoint holds over the whole moved set
+      (the batch verb's `--check` walk over the tree answers only
+      the designed tier-A classes), and the suite 735/735 +
+      selftest 2726/0 + the diffself floor re-fly green on the
+      moved tree, and the while→for converter's tail matcher
+      takes both spellings now (the tier-0 flight's own catch:
+      the live-grip row found zero long-form increments left to
+      convert). The accretion back-stop: the census re-counts
+      stay the backlog's input.
       Remaining order:
       B1/B2 (the printer's
       surface-form policy — B2 LANDED 2026-11-27, session 199, one

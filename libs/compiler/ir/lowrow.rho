@@ -123,7 +123,7 @@ pub fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
                 let lsub = lw.f.vregs_row(sub.lanes);
                 copy_row(mut lw, row, el.lanes, slot, lsub, sub.lanes, 0, sub.nslots);
                 accb = hash_fold_row(mut lw, accb, lsub, sub);
-                slot = slot + sub.nslots;
+                slot += sub.nslots;
               },
               Option.None => {
                 let ft_is_tuple = match ft {
@@ -149,7 +149,7 @@ pub fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
                   } else {
                     accb = hash_fold_tuple(mut lw, accb, lsub, ft, tel);
                   }
-                  slot = slot + tel.len() as u32;
+                  slot += tel.len() as u32;
                 } else if same(ft, Ty.Str) {
                   // a string payload folds by content through the
                   // fnv family (borrowed lane reads, no counts) —
@@ -159,7 +159,7 @@ pub fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
                   let sp = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kp, Val.Reg(row), slot));
                   let sl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kl, Val.Reg(row), slot + 1));
                   accb = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.fnv_str", vec3(Val.Reg(accb), Val.Reg(sp), Val.Reg(sl))));
-                  slot = slot + 2;
+                  slot += 2;
                 } else if is_rc(lw, ft) {
                   // a struct-ref payload: through the engine
                   match layout_for(mut lw, ft) {
@@ -177,7 +177,7 @@ pub fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
                       accb = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.hash", vec2(Val.Reg(st), Val.Reg(pr))));
                     },
                   }
-                  slot = slot + 1;
+                  slot += 1;
                 } else {
                   // the slot folds in the FIELD's own lane (the
                   // row's unified lane only parks the bits)
@@ -186,13 +186,13 @@ pub fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
                   let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(kk, Val.Reg(row), slot));
                   let widen = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Cast(ir_ty(ft), Val.Reg(lv)));
                   accb = hash_fold_scalar(mut lw, accb, widen, ft);
-                  slot = slot + 1;
+                  slot += 1;
                 }
               },
             }
           },
         }
-        fi = fi + 1;
+        fi += 1;
       }
       let mut bargs: Vec[Val] = Vec.default();
       bargs.push(Val.Reg(accb));
@@ -201,7 +201,7 @@ pub fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
       lw.dead = false;
       acc2 = jb;
     }
-    vi = vi + 1;
+    vi += 1;
   }
   return acc2;
 }
@@ -250,9 +250,9 @@ pub fn cmp_tuple_steps(mut lw: Lower, t: Ty, base: u32) -> Result[Vec[CmpSlot], 
         let mut stride: u32 = 0;
         for slk in el.items() {
           if slk == 1 || slk == 3 {
-            stride = stride + 8;
+            stride += 8;
           } else {
-            stride = stride + 4;
+            stride += 4;
           }
         }
         let mut bo: u32 = 0;
@@ -264,15 +264,15 @@ pub fn cmp_tuple_steps(mut lw: Lower, t: Ty, base: u32) -> Result[Vec[CmpSlot], 
               let mut q: usize = 0;
               while q < sub.len() {
                 out.push(sub.get(q).get());
-                q = q + 1;
+                q += 1;
               }
             },
             Result.Err(msg) => {
               return Result.Err(msg);
             },
           }
-          bo = bo + stride;
-          i = i + 1;
+          bo += stride;
+          i += 1;
         }
       }
     },
@@ -292,7 +292,7 @@ pub fn cmp_tuple_steps(mut lw: Lower, t: Ty, base: u32) -> Result[Vec[CmpSlot], 
                 let mut q: usize = 0;
                 while q < sub.len() {
                   out.push(sub.get(q).get());
-                  q = q + 1;
+                  q += 1;
                 }
               },
               Result.Err(msg) => {
@@ -344,9 +344,9 @@ pub fn cmp_tuple_steps(mut lw: Lower, t: Ty, base: u32) -> Result[Vec[CmpSlot], 
         }
         for lk in el.items() {
           if lk == 1 || lk == 3 {
-            bo = bo + 8;
+            bo += 8;
           } else {
-            bo = bo + 4;
+            bo += 4;
           }
         }
       }
@@ -382,7 +382,7 @@ pub fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, stri
                   return Result.Err(e2);
                 },
               }
-              slot = slot + sub.nslots;
+              slot += sub.nslots;
             },
             Option.None => {
               let ft_is_tuple = match ft {
@@ -399,21 +399,21 @@ pub fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, stri
                     let mut q: usize = 0;
                     while q < steps.len() {
                       vp.push(steps.get(q).get());
-                      q = q + 1;
+                      q += 1;
                     }
                   },
                   Result.Err(msg2) => {
                     return Result.Err(msg2);
                   },
                 }
-                slot = slot + tuple_elem_lanes(mut lw, ft).len() as u32;
+                slot += tuple_elem_lanes(mut lw, ft).len() as u32;
               } else if same(ft, Ty.Str) {
                 // a (ptr, len) payload: the two lanes at the unified
                 // row's own slot offsets (defect 49 — the len lane
                 // may sit +8, not +4, under an i64 slot); the hash
                 // step fn walks the same plan
                 vp.push(CmpSlot.CStr(off, base + el.packed_off(slot + 1)));
-                slot = slot + 2;
+                slot += 2;
               } else if is_slice_ty(ft) {
                 // a slice payload is a pair BORROW: content equality
                 // rides the impl Eq dispatch at the == site — the
@@ -423,7 +423,7 @@ pub fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, stri
                 // layout_for and refuses (defect 71: Ty's Slice
                 // variant inside Option[Ty] comparisons)
                 vp.push(CmpSlot.CI32(off));
-                slot = slot + 2;
+                slot += 2;
               } else if is_rc(lw, ft) {
                 // a struct-reference payload: push the child's step
                 match layout_for(mut lw, ft) {
@@ -438,16 +438,16 @@ pub fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, stri
                     vp.push(CmpSlot.CRef(off, ci));
                   },
                 }
-                slot = slot + 1;
+                slot += 1;
               } else {
                 vp.push(cmp_scalar_slot(ft, off));
-                slot = slot + 1;
+                slot += 1;
               }
             },
           }
         },
       }
-      fi = fi + 1;
+      fi += 1;
     }
     variants.push(vp);
   }
@@ -481,7 +481,7 @@ pub fn cmp_plan_of(mut lw: Lower, l: Layout) -> Result[Vec[CmpSlot], string] {
             let mut q: usize = 0;
             while q < steps.len() {
               plan.push(steps.get(q).get());
-              q = q + 1;
+              q += 1;
             }
           },
           Result.Err(msg2) => {
@@ -529,7 +529,7 @@ pub fn cmp_plan_of(mut lw: Lower, l: Layout) -> Result[Vec[CmpSlot], string] {
         }
       },
     }
-    i = i + 1;
+    i += 1;
   }
   return Result.Ok(plan);
 }
@@ -599,7 +599,7 @@ pub fn tuple_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> 
               return 0;
             }
             acc = and_acc(mut lw, acc, se);
-            slot = slot + sub.nslots;
+            slot += sub.nslots;
           },
           Option.None => {
             if is_tuple {
@@ -612,7 +612,7 @@ pub fn tuple_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> 
                 return 0;
               }
               acc = and_acc(mut lw, acc, se);
-              slot = slot + el.len() as u32;
+              slot += el.len() as u32;
             } else {
               if same(et, Ty.Str) || is_slice_ty(et) {
                 let kp = lanes.get(slot as usize).get();
@@ -623,7 +623,7 @@ pub fn tuple_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> 
                 let bl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kl, Val.Reg(rb), slot + 1));
                 let ceq = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.strequal", vec4(Val.Reg(ap), Val.Reg(al), Val.Reg(bp), Val.Reg(bl))));
                 acc = and_acc(mut lw, acc, ceq);
-                slot = slot + 2;
+                slot += 2;
               } else {
                 if is_rc(lw, et) {
                   match layout_for(mut lw, et) {
@@ -641,7 +641,7 @@ pub fn tuple_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> 
                       let bl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(rb), slot));
                       let eq2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.eq", vec3(Val.Reg(st2), Val.Reg(al), Val.Reg(bl))));
                       acc = and_acc(mut lw, acc, eq2);
-                      slot = slot + 1;
+                      slot += 1;
                     },
                   }
                 } else {
@@ -658,13 +658,13 @@ pub fn tuple_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> 
                   };
                   let ceq = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(ck3, Val.Reg(lv), Val.Reg(rv)));
                   acc = and_acc(mut lw, acc, ceq);
-                  slot = slot + 1;
+                  slot += 1;
                 }
               }
             }
           },
         }
-        i = i + 1;
+        i += 1;
       }
     },
     _ => {},
@@ -725,7 +725,7 @@ pub fn array_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> 
               return 0;
             }
             acc = and_acc(mut lw, acc, se);
-            slot = slot + sub.nslots;
+            slot += sub.nslots;
           },
           Option.None => {
             if is_tuple {
@@ -738,7 +738,7 @@ pub fn array_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> 
                 return 0;
               }
               acc = and_acc(mut lw, acc, se);
-              slot = slot + el.len() as u32;
+              slot += el.len() as u32;
             } else {
               if is_arr {
                 let lsub = lw.f.vregs_row(el);
@@ -750,7 +750,7 @@ pub fn array_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> 
                   return 0;
                 }
                 acc = and_acc(mut lw, acc, se);
-                slot = slot + el.len() as u32;
+                slot += el.len() as u32;
               } else {
                 if same(et, Ty.Str) || is_slice_ty(et) {
                   let kp = lanes.get(slot as usize).get();
@@ -761,7 +761,7 @@ pub fn array_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> 
                   let bl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kl, Val.Reg(rb), slot + 1));
                   let ceq = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.strequal", vec4(Val.Reg(ap), Val.Reg(al), Val.Reg(bp), Val.Reg(bl))));
                   acc = and_acc(mut lw, acc, ceq);
-                  slot = slot + 2;
+                  slot += 2;
                 } else {
                   if is_rc(lw, et) {
                     match layout_for(mut lw, et) {
@@ -779,7 +779,7 @@ pub fn array_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> 
                         let bl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(rb), slot));
                         let eq2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.eq", vec3(Val.Reg(st2), Val.Reg(al), Val.Reg(bl))));
                         acc = and_acc(mut lw, acc, eq2);
-                        slot = slot + 1;
+                        slot += 1;
                       },
                     }
                   } else {
@@ -794,14 +794,14 @@ pub fn array_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> 
                     };
                     let ceq = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(ck3, Val.Reg(lv), Val.Reg(rv)));
                     acc = and_acc(mut lw, acc, ceq);
-                    slot = slot + 1;
+                    slot += 1;
                   }
                 }
               }
             }
           },
         }
-        i = i + 1;
+        i += 1;
       }
       match acc {
         Option.Some(a) => {
@@ -859,20 +859,20 @@ pub fn hash_fold_array(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]
             let lsub = lw.f.vregs_row(sub.lanes);
             copy_row(mut lw, row, lanes, slot, lsub, sub.lanes, 0, sub.nslots);
             acc2 = hash_fold_row(mut lw, acc2, lsub, sub);
-            slot = slot + sub.nslots;
+            slot += sub.nslots;
           },
           Option.None => {
             if is_tuple {
               let lsub = lw.f.vregs_row(el);
               copy_row(mut lw, row, lanes, slot, lsub, el, 0, el.len() as u32);
               acc2 = hash_fold_tuple(mut lw, acc2, lsub, et, el);
-              slot = slot + el.len() as u32;
+              slot += el.len() as u32;
             } else {
               if is_arr {
                 let lsub = lw.f.vregs_row(el);
                 copy_row(mut lw, row, lanes, slot, lsub, el, 0, el.len() as u32);
                 acc2 = hash_fold_array(mut lw, acc2, lsub, et, el);
-                slot = slot + el.len() as u32;
+                slot += el.len() as u32;
               } else {
                 if same(et, Ty.Str) {
                   let kp = lanes.get(slot as usize).get();
@@ -880,7 +880,7 @@ pub fn hash_fold_array(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]
                   let sp = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kp, Val.Reg(row), slot));
                   let sl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kl, Val.Reg(row), slot + 1));
                   acc2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.fnv_str", vec3(Val.Reg(acc2), Val.Reg(sp), Val.Reg(sl))));
-                  slot = slot + 2;
+                  slot += 2;
                 } else {
                   if is_rc(lw, et) {
                     match layout_for(mut lw, et) {
@@ -896,7 +896,7 @@ pub fn hash_fold_array(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]
                         let st2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.HashStep(ci as u32));
                         let al = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(row), slot));
                         acc2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.hash", vec2(Val.Reg(st2), Val.Reg(al))));
-                        slot = slot + 1;
+                        slot += 1;
                       },
                     }
                   } else {
@@ -921,14 +921,14 @@ pub fn hash_fold_array(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]
                       }
                     };
                     acc2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call(fnv, vec2(Val.Reg(acc2), Val.Reg(lv))));
-                    slot = slot + 1;
+                    slot += 1;
                   }
                 }
               }
             }
           },
         }
-        i = i + 1;
+        i += 1;
       }
     },
     _ => {},
@@ -965,14 +965,14 @@ pub fn hash_fold_tuple(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]
             let lsub = lw.f.vregs_row(sub.lanes);
             copy_row(mut lw, row, lanes, slot, lsub, sub.lanes, 0, sub.nslots);
             acc2 = hash_fold_row(mut lw, acc2, lsub, sub);
-            slot = slot + sub.nslots;
+            slot += sub.nslots;
           },
           Option.None => {
             if is_tuple {
               let lsub = lw.f.vregs_row(el);
               copy_row(mut lw, row, lanes, slot, lsub, el, 0, el.len() as u32);
               acc2 = hash_fold_tuple(mut lw, acc2, lsub, et, el);
-              slot = slot + el.len() as u32;
+              slot += el.len() as u32;
             } else {
               if same(et, Ty.Str) {
                 let kp = lanes.get(slot as usize).get();
@@ -980,7 +980,7 @@ pub fn hash_fold_tuple(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]
                 let sp = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kp, Val.Reg(row), slot));
                 let sl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kl, Val.Reg(row), slot + 1));
                 acc2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.fnv_str", vec3(Val.Reg(acc2), Val.Reg(sp), Val.Reg(sl))));
-                slot = slot + 2;
+                slot += 2;
               } else {
                 if is_rc(lw, et) {
                   match layout_for(mut lw, et) {
@@ -997,7 +997,7 @@ pub fn hash_fold_tuple(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]
                       let rv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(row), slot));
                       let h2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.hash", vec2(Val.Reg(st2), Val.Reg(rv))));
                       acc2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.fnv_i64", vec2(Val.Reg(acc2), Val.Reg(h2))));
-                      slot = slot + 1;
+                      slot += 1;
                     },
                   }
                 } else {
@@ -1005,13 +1005,13 @@ pub fn hash_fold_tuple(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]
                   let lt2 = ty_of_lane(kk);
                   let lv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(kk, Val.Reg(row), slot));
                   acc2 = hash_fold_scalar(mut lw, acc2, lv, et);
-                  slot = slot + 1;
+                  slot += 1;
                 }
               }
             }
           },
         }
-        i = i + 1;
+        i += 1;
       }
     },
     _ => {},
@@ -1076,7 +1076,7 @@ pub fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                   return 0;
                 }
                 acc = and_acc(mut lw, acc, se);
-                slot = slot + sub.nslots;
+                slot += sub.nslots;
               },
               Option.None => {
                 let ft_is_tuple = match ft {
@@ -1108,7 +1108,7 @@ pub fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                     return 0;
                   }
                   acc = and_acc(mut lw, acc, se);
-                  slot = slot + tel.len() as u32;
+                  slot += tel.len() as u32;
                 } else {
                   if same(ft, Ty.Str) || is_slice_ty(ft) {
                     // a string or slice payload compares by content
@@ -1123,7 +1123,7 @@ pub fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                     let bl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kl, Val.Reg(rb), slot + 1));
                     let ceq2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.strequal", vec4(Val.Reg(ap), Val.Reg(al), Val.Reg(bp), Val.Reg(bl))));
                     acc = and_acc(mut lw, acc, ceq2);
-                    slot = slot + 2;
+                    slot += 2;
                   } else if is_rc(lw, ft) {
                     // a struct-reference payload compares through the
                     // engine (borrowed reads off the two rows — no
@@ -1145,7 +1145,7 @@ pub fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                         acc = and_acc(mut lw, acc, ceq);
                       },
                     }
-                    slot = slot + 1;
+                    slot += 1;
                   } else {
                     let kk = el.lanes.get(slot as usize).get();
                     let lt2 = ir_ty(ft);
@@ -1160,14 +1160,14 @@ pub fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
                     };
                     let eq2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(ck3, Val.Reg(lgv), Val.Reg(rgv)));
                     acc = and_acc(mut lw, acc, eq2);
-                    slot = slot + 1;
+                    slot += 1;
                   }
                 }
               },
             }
           },
         }
-        fi = fi + 1;
+        fi += 1;
       }
       let mut bargs: Vec[Val] = Vec.default();
       match acc {
@@ -1183,7 +1183,7 @@ pub fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
       lw.cur = nxt;
       lw.dead = false;
     }
-    vi = vi + 1;
+    vi += 1;
   }
   if !any {
     let t1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Const(Val.I64(1)));
@@ -1228,7 +1228,7 @@ pub fn zero_row_span(mut lw: Lower, base: u32, lanes: Vec[u32], slot: u32, n: u3
   let mut q: u32 = 0;
   while q < n {
     zero_row_slot(mut lw, base, lanes, slot + q);
-    q = q + 1;
+    q += 1;
   }
 }
 // an eq operand's row owns its payload +1s. THE OWNERSHIP LAW

@@ -425,10 +425,19 @@ leg_2b() {
     # after the tree's module count grew); it flies its own wave
     {
         tot=0; pass=0
-        HEAVY="libs/compiler/battery_selfrun_floor.rho"
+        # session 205: battery_native_v6 joins the solo slot — its
+        # whole-file wall is 2m11s solo but the 4-way wave's
+        # contention (the monster native builds of its wave-mates
+        # paging against it) stretched it past the 550s shared cap
+        # and the wave read a truncated log as a red; the solo-first
+        # order keeps the machine-freshest slots for the two files
+        # whose weight demands them
+        HEAVY="libs/compiler/battery_selfrun_floor.rho libs/compiler/battery_native_v6.rho"
         REST=""
         for bf in $KBAT; do
-            [ "$bf" = "$HEAVY" ] && continue
+            case " $HEAVY " in
+              *" $bf "*) continue ;;
+            esac
             REST="$REST $bf"
         done
         # the heavy file flies FIRST (the machine is freshest at
@@ -444,16 +453,23 @@ leg_2b() {
             # post-wave pressure (three gate flights, the same block,
             # zero FAILs; every fresh-machine solo green) and crawls
             # past the shared 550s cap besides
-            if [ "$1" = "$HEAVY" ]; then
+            case " $HEAVY " in
+              *" $1 "*)
                 maxn=1
                 hcap=1000
-            else
+                ;;
+              *)
                 maxn=4
                 hcap=550
-            fi
+                ;;
+            esac
             for bf in "$@"; do
                 [ $n -eq $maxn ] && break
-                [ "$bf" = "$HEAVY" ] && [ $maxn -gt 1 ] && break
+                case " $HEAVY " in
+                  *" $bf "*)
+                    [ $maxn -gt 1 ] && break
+                    ;;
+                esac
                 cap $hcap ./build/rho test "$bf" \
                     > "/tmp/gate-2b-$(basename "$bf").log" 2>&1 &
                 wave="$wave $!"

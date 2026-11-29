@@ -100,11 +100,11 @@ pub fn low_cap_read(mut lw: Lower, ce: CapEnt) -> Val {
         let lk = el.lanes.get(li).get();
         lw.f.emit_at(lw.cur, base3 + li as u32, IrOp.Load(ty_of_lane(lk), Val.Reg(lw.box_reg), ce.off + bo));
         if lk == 1 || lk == 3 {
-          bo = bo + 8;
+          bo += 8;
         } else {
-          bo = bo + 4;
+          bo += 4;
         }
-        li = li + 1;
+        li += 1;
       }
       // the S1.3 conversion: the captured row reads out of the box
       // WITH its payload +1s (the walk over the parked copy —
@@ -136,11 +136,11 @@ pub fn low_cap_read(mut lw: Lower, ce: CapEnt) -> Val {
         let lv = lw.f.emit(lw.cur, lt2, IrOp.Load(lt2, Val.Reg(lw.box_reg), ce.off + bo2));
         let _w4 = lw.f.emit(lw.cur, lt2, IrOp.SlotSet(lk, Val.Reg(base4), Val.Reg(lv), li2 as u32));
         if lk == 1 || lk == 3 {
-          bo2 = bo2 + 8;
+          bo2 += 8;
         } else {
-          bo2 = bo2 + 4;
+          bo2 += 4;
         }
-        li2 = li2 + 1;
+        li2 += 1;
       }
       if ty_agg_managed(lw, t) {
         low_agg_ref_walk(mut lw, base4, t, true);
@@ -232,7 +232,7 @@ pub fn closure_caps(mut lw: Lower, clo: Node) -> Vec[CapEnt] {
   let mut pi: usize = 0;
   while pi < clo.params.len() {
     st.decls.push(clo.params.get(pi).get().name);
-    pi = pi + 1;
+    pi += 1;
   }
   match clo.body {
     Option.Some(b) => {
@@ -249,14 +249,14 @@ pub fn cs_push_scope(mut st: CapScan) {
   } else {
     st.floors.push(f);
   }
-  st.nf = st.nf + 1;
+  st.nf += 1;
 }
 pub fn cs_pop_scope(mut st: CapScan) {
-  st.nf = st.nf - 1;
+  st.nf -= 1;
   let f = st.floors.get(st.nf as usize).get();
   let mut j = st.decls.len();
   while j > f as usize {
-    j = j - 1;
+    j -= 1;
     st.decls.set(j, "");
   }
 }
@@ -266,7 +266,7 @@ pub fn cap_decl(st: CapScan, name: string) -> bool {
     if st.decls.get(i).get() == name {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }
@@ -281,7 +281,7 @@ pub fn cap_hit(mut lw: Lower, name: string, mut st: CapScan) {
         if st.caps.get(i).get().name == name {
           return;
         }
-        i = i + 1;
+        i += 1;
       }
       st.caps.push(CapEnt { name, ty: b.ty, off: 0 });
     },
@@ -298,7 +298,7 @@ pub fn cap_hit(mut lw: Lower, name: string, mut st: CapScan) {
             if st.caps.get(j).get().name == name {
               have = true;
             }
-            j = j + 1;
+            j += 1;
           }
           if !have {
             st.caps.push(CapEnt { name, ty: ce.ty, off: 0 });
@@ -319,18 +319,18 @@ pub fn pat_names(pat: Node, mut out: Vec[string]) {
   let mut i: usize = 0;
   while i < pat.pats.len() {
     pat_names(pat.pats.get(i).get(), mut out);
-    i = i + 1;
+    i += 1;
   }
   let mut j: usize = 0;
   while j < pat.fpats.len() {
     pat_names(pat.fpats.get(j).get(), mut out);
-    j = j + 1;
+    j += 1;
   }
   if pat.fpats.len() < pat.fnames.len() {
     let mut k = pat.fpats.len();
     while k < pat.fnames.len() {
       out.push(pat.fnames.get(k).get());
-      k = k + 1;
+      k += 1;
     }
   }
 }
@@ -361,7 +361,7 @@ pub fn cap_scan(mut lw: Lower, n: Node, mut st: CapScan) {
     let mut i: usize = 0;
     while i < n.stmts.len() {
       cap_scan(mut lw, n.stmts.get(i).get(), mut st);
-      i = i + 1;
+      i += 1;
     }
     cap_scan_opt(mut lw, n.tail, mut st);
     cs_pop_scope(mut st);
@@ -374,7 +374,7 @@ pub fn cap_scan(mut lw: Lower, n: Node, mut st: CapScan) {
     let mut pi: usize = 0;
     while pi < n.params.len() {
       st.decls.push(n.params.get(pi).get().name);
-      pi = pi + 1;
+      pi += 1;
     }
     cap_scan_opt(mut lw, n.body, mut st);
     cs_pop_scope(mut st);
@@ -416,17 +416,17 @@ pub fn cap_scan(mut lw: Lower, n: Node, mut st: CapScan) {
   let mut i: usize = 0;
   while i < n.stmts.len() {
     cap_scan(mut lw, n.stmts.get(i).get(), mut st);
-    i = i + 1;
+    i += 1;
   }
   let mut a2: usize = 0;
   while a2 < n.args.len() {
     cap_scan(mut lw, n.args.get(a2).get(), mut st);
-    a2 = a2 + 1;
+    a2 += 1;
   }
   let mut f2: usize = 0;
   while f2 < n.fvals.len() {
     cap_scan(mut lw, n.fvals.get(f2).get(), mut st);
-    f2 = f2 + 1;
+    f2 += 1;
   }
 }
 // one capture's fill: the outer binding's value copies into the
@@ -469,11 +469,11 @@ pub fn cap_store(mut lw: Lower, boxr: u32, off: u32, b: Bind) {
         let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(b.reg), li as u32));
         let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(boxr), Val.Reg(lv), off + bo));
         if lk == 1 || lk == 3 {
-          bo = bo + 8;
+          bo += 8;
         } else {
-          bo = bo + 4;
+          bo += 4;
         }
-        li = li + 1;
+        li += 1;
       }
       // the S1.3 conversion: the copy-IN owns its payload +1s (the
       // walk over the source row — the closure's box now holds a
@@ -502,11 +502,11 @@ pub fn cap_store(mut lw: Lower, boxr: u32, off: u32, b: Bind) {
             let lv2 = lw.f.emit(lw.cur, lt3, IrOp.SlotGet(lk, Val.Reg(b.reg), li2 as u32));
             let _ = lw.f.emit(lw.cur, lt3, IrOp.Store(lt3, Val.Reg(boxr), Val.Reg(lv2), off + bo2));
             if lk == 1 || lk == 3 {
-              bo2 = bo2 + 8;
+              bo2 += 8;
             } else {
-              bo2 = bo2 + 4;
+              bo2 += 4;
             }
-            li2 = li2 + 1;
+            li2 += 1;
           }
           if ty_agg_managed(lw, t) {
             low_agg_ref_walk(mut lw, b.reg, t, true);
@@ -551,9 +551,9 @@ pub fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
         let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(lw.box_reg), cs.off + bo));
         let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(boxr), Val.Reg(lv), off + bo));
         if lk == 1 || lk == 3 {
-          bo = bo + 8;
+          bo += 8;
         } else {
-          bo = bo + 4;
+          bo += 4;
         }
       }
       return;
@@ -574,9 +574,9 @@ pub fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
             let lv2 = lw.f.emit(lw.cur, lt3, IrOp.Load(lt3, Val.Reg(lw.box_reg), cs.off + bo2));
             let _ = lw.f.emit(lw.cur, lt3, IrOp.Store(lt3, Val.Reg(boxr), Val.Reg(lv2), off + bo2));
             if lk == 1 || lk == 3 {
-              bo2 = bo2 + 8;
+              bo2 += 8;
             } else {
-              bo2 = bo2 + 4;
+              bo2 += 4;
             }
           }
           return;

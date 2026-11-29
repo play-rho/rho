@@ -199,7 +199,7 @@ pub fn field_index_of(decl: Node, name: string) -> i32 {
     if decl.fields.get(i).get().name == name {
       return i as i32;
     }
-    i = i + 1;
+    i += 1;
   }
   return -1;
 }
@@ -267,7 +267,7 @@ pub fn variant_index_of(decl: Node, vname: string) -> i32 {
     if decl.variants.get(i).get().name == vname {
       return i as i32;
     }
-    i = i + 1;
+    i += 1;
   }
   return -1;
 }
@@ -281,7 +281,7 @@ pub fn copy_row(mut lw: Lower, src: u32, slanes: Vec[u32], soff: u32, dst: u32, 
     let kt = dlans.get((doff + q) as usize).get();
     let gv = lw.f.emit(lw.cur, ty_of_lane(kf), IrOp.SlotGet(kf, Val.Reg(src), soff + q));
     let _ = lw.f.emit(lw.cur, ty_of_lane(kt), IrOp.SlotSet(kt, Val.Reg(dst), Val.Reg(gv), doff + q));
-    q = q + 1;
+    q += 1;
   }
 }
 // ---- enum == / != -------------------------------------------------------------------------

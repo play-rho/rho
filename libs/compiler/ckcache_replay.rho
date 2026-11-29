@@ -103,7 +103,7 @@ fn rows_of_decl(rows: Vec[CkNodeRow], decl: string) -> Vec[i32] {
     if rows.get(i).get().decl == decl {
       out.push(i as i32);
     }
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -131,7 +131,7 @@ fn seat_of(rec: DecRec, off: u32) -> Option[usize] {
     if rec.fors.get(i).get().off == off {
       return Option.Some(i);
     }
-    i = i + 1;
+    i += 1;
   }
   return Option.None;
 }
@@ -143,7 +143,7 @@ fn for_splice_body(n: Node, mut blk: Node) {
       let mut k: usize = 0;
       while k < ob.stmts.len() {
         blk.stmts.push(ob.stmts.get(k).get());
-        k = k + 1;
+        k += 1;
       }
       match ob.tail {
         Option.Some(t) => {
@@ -288,7 +288,7 @@ fn desugar_walk(mut n: Node, rec: DecRec, mut used: Vec[bool]) -> string {
       if e2 != "" {
         return e2;
       }
-      i = i + 1;
+      i += 1;
     }
   };
   match n.tail {
@@ -451,7 +451,7 @@ fn desugar_walk(mut n: Node, rec: DecRec, mut used: Vec[bool]) -> string {
       if e20 != "" {
         return e20;
       }
-      a = a + 1;
+      a += 1;
     }
   };
   {
@@ -461,7 +461,7 @@ fn desugar_walk(mut n: Node, rec: DecRec, mut used: Vec[bool]) -> string {
       if e21 != "" {
         return e21;
       }
-      f = f + 1;
+      f += 1;
     }
   };
   {
@@ -471,7 +471,7 @@ fn desugar_walk(mut n: Node, rec: DecRec, mut used: Vec[bool]) -> string {
       if e22 != "" {
         return e22;
       }
-      r = r + 1;
+      r += 1;
     }
   };
   {
@@ -481,7 +481,7 @@ fn desugar_walk(mut n: Node, rec: DecRec, mut used: Vec[bool]) -> string {
       if e23 != "" {
         return e23;
       }
-      p = p + 1;
+      p += 1;
     }
   };
   {
@@ -491,7 +491,7 @@ fn desugar_walk(mut n: Node, rec: DecRec, mut used: Vec[bool]) -> string {
       if e24 != "" {
         return e24;
       }
-      q = q + 1;
+      q += 1;
     }
   };
   return "";
@@ -575,7 +575,7 @@ fn undo_seat(tag: i32, n: Node) -> CkUndo {
 fn ck_unwind(mut undo: Vec[CkUndo]) {
   let mut i: usize = undo.len();
   while i > 0 {
-    i = i - 1;
+    i -= 1;
     let mut u = undo.get(i).get();
     if u.tag == 1 {
       while u.n.methods.len() > u.oldlen {
@@ -707,7 +707,7 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
           }
         }
       }
-      si = si + 1;
+      si += 1;
     }
   }
   if n.kind == NodeKind.Field || n.kind == NodeKind.TupIx || n.kind == NodeKind.Index {
@@ -737,7 +737,7 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
     let mut a3: usize = 0;
     while a3 < n.args.len() {
       stamp_rows(mut n.args.get(a3).get(), rows, seats, mut applied, mut undo);
-      a3 = a3 + 1;
+      a3 += 1;
     }
     return;
   }
@@ -758,7 +758,7 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
     let mut a4: usize = 0;
     while a4 < n.args.len() {
       stamp_rows(mut n.args.get(a4).get(), rows, seats, mut applied, mut undo);
-      a4 = a4 + 1;
+      a4 += 1;
     }
     return;
   }
@@ -766,7 +766,7 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
     let mut i: usize = 0;
     while i < n.stmts.len() {
       stamp_rows(mut n.stmts.get(i).get(), rows, seats, mut applied, mut undo);
-      i = i + 1;
+      i += 1;
     }
     match n.tail {
       Option.Some(t) => {
@@ -878,7 +878,7 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
     let mut i2: usize = 0;
     while i2 < n.arms.len() {
       stamp_rows(mut n.arms.get(i2).get(), rows, seats, mut applied, mut undo);
-      i2 = i2 + 1;
+      i2 += 1;
     }
     return;
   }
@@ -961,7 +961,7 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
     let mut i3: usize = 0;
     while i3 < n.fvals.len() {
       stamp_rows(mut n.fvals.get(i3).get(), rows, seats, mut applied, mut undo);
-      i3 = i3 + 1;
+      i3 += 1;
     }
     return;
   }
@@ -984,13 +984,13 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
     let mut i4: usize = 0;
     while i4 < n.pats.len() {
       stamp_rows(mut n.pats.get(i4).get(), rows, seats, mut applied, mut undo);
-      i4 = i4 + 1;
+      i4 += 1;
     }
     if n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct {
       let mut j4: usize = 0;
       while j4 < n.fpats.len() {
         stamp_rows(mut n.fpats.get(j4).get(), rows, seats, mut applied, mut undo);
-        j4 = j4 + 1;
+        j4 += 1;
       }
     }
     return;
@@ -1070,7 +1070,7 @@ fn ck_find_impl(seats: Vec[u32], impls: Vec[Node], owner: u32) -> Option[Node] {
     if seats.get(i).get() == owner {
       return Option.Some(impls.get(i).get());
     }
-    i = i + 1;
+    i += 1;
   }
   return Option.None;
 }
@@ -1104,7 +1104,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
     let mut i: usize = 0;
     while i < rec.fors.len() {
       seats_used.push(false);
-      i = i + 1;
+      i += 1;
     }
   };
   if rec.fors.len() > 0 {
@@ -1175,7 +1175,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
             if ts.decl.members.get(mi2).get().name == row.name {
               mem = Option.Some(ts.decl.members.get(mi2).get());
             }
-            mi2 = mi2 + 1;
+            mi2 += 1;
           }
         };
         let mm = match mem {
@@ -1224,7 +1224,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
               let mut j: usize = 0;
               while j < existing.len() {
                 overs.push(existing.get(j).get());
-                j = j + 1;
+                j += 1;
               }
             },
             Option.None => {},
@@ -1252,7 +1252,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
           if d.methods.get(k).get().name == row.name {
             mf = Option.Some(d.methods.get(k).get());
           }
-          k = k + 1;
+          k += 1;
         }
       };
       let mut f = match mf {
@@ -1285,7 +1285,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
           if d.methods.get(k).get().name == row.name {
             mf = Option.Some(d.methods.get(k).get());
           }
-          k = k + 1;
+          k += 1;
         }
       };
       let mut f = match mf {
@@ -1315,7 +1315,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
           if d.methods.get(k).get().name == row.name {
             mf = Option.Some(d.methods.get(k).get());
           }
-          k = k + 1;
+          k += 1;
         }
       };
       let mut f = match mf {
@@ -1369,7 +1369,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
     let mut ai: usize = 0;
     while ai < rec.nodes.len() {
       applied.push(false);
-      ai = ai + 1;
+      ai += 1;
     }
   };
   {
@@ -1446,7 +1446,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
             if ck.g.modules.get(j2).get().path == k.home {
               home = Option.Some(ck.g.modules.get(j2).get());
             }
-            j2 = j2 + 1;
+            j2 += 1;
           }
         };
         // THE PRELUDE SEAT: a prelude-home instance — an owner-
@@ -1490,7 +1490,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
           let mut q: usize = 0;
           while q < fnd.gparams.len() {
             names.push(fnd.gparams.get(q).get().name);
-            q = q + 1;
+            q += 1;
           }
         } else {
           match lookup_type_closure(ck, m, k.owner) {
@@ -1498,7 +1498,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
               let mut q2: usize = 0;
               while q2 < ots.decl.gparams.len() {
                 names.push(ots.decl.gparams.get(q2).get().name);
-                q2 = q2 + 1;
+                q2 += 1;
               }
             },
             Option.None => {
@@ -1557,7 +1557,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
         if !applied.get(i).get() {
           return Result.Err("ck replay: a node row never found its seat (" + rec.nodes.get(i).get().decl + "@" + format("{}", rec.nodes.get(i).get().off as i64) + " kind " + format("{}", rec.nodes.get(i).get().kind as i64) + ") in " + m.path);
         }
-        i = i + 1;
+        i += 1;
       }
     };
     // (8b) THE SEAT-CONSUMED BELT: every recorded for-seat found
@@ -1569,7 +1569,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
         if !seats_used.get(i).get() {
           return Result.Err("ck replay: a for-seat at offset " + format("{}", rec.fors.get(i).get().off as i64) + " never found its for in " + m.path);
         }
-        i = i + 1;
+        i += 1;
       }
     }
   };
@@ -1605,7 +1605,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
     let mut i: usize = 0;
     while i < rec.warns.len() {
       ck.warns.push(rec.warns.get(i).get());
-      i = i + 1;
+      i += 1;
     }
   };
   return Result.Ok(ck);
@@ -1674,7 +1674,7 @@ pub fn ck_line_rest(lt: string, n: usize) -> string {
   let mut i: usize = n;
   while i < len(lt) {
     out.push(lt[i]);
-    i = i + 1;
+    i += 1;
   }
   return str_from_bytes(out.items(), out.len() as i32);
 }

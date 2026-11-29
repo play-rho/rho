@@ -137,7 +137,7 @@ pub fn par_strip_fnt(nm: string) -> string {
   let mut i: usize = 6;
   while i < len(nm) {
     bs.push(nm[i]);
-    i = i + 1;
+    i += 1;
   }
   let bv = bs.items();
   return str_from_bytes(bv, bs.len() as i32);
@@ -151,13 +151,13 @@ pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
     let mut oi: usize = 0;
     while oi < e.offs.len() {
       ser_u32(mut b, e.offs.get(oi).get());
-      oi = oi + 1;
+      oi += 1;
     }
     ser_u32(mut b, e.ftys.len() as u32);
     let mut ti: usize = 0;
     while ti < e.ftys.len() {
       ser_ty_rho(mut b, e.ftys.get(ti).get());
-      ti = ti + 1;
+      ti += 1;
     }
   }
   for w in ls.walkers.items() {
@@ -167,7 +167,7 @@ pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
     let mut wo: usize = 0;
     while wo < w.offs.len() {
       ser_u32(mut b, w.offs.get(wo).get());
-      wo = wo + 1;
+      wo += 1;
     }
     match w.drop_m {
       Option.Some(dm) => {
@@ -224,17 +224,17 @@ pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
               },
               _ => {},
             }
-            si = si + 1;
+            si += 1;
           }
         },
       }
-      ai = ai + 1;
+      ai += 1;
     }
   }
   let mut si: usize = 0;
   while si < ls.slice_elem_keys.len() {
     ser_str(mut b, ls.slice_elem_keys.get(si).get());
-    si = si + 1;
+    si += 1;
   }
   let mut ci: usize = 0;
   while ci < ls.cmp_keys.len() {
@@ -244,14 +244,14 @@ pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
     let pl = ls.cmp_plans.get(ci).get();
     while pi < pl.len() {
       ser_cmpslot(mut b, pl.get(pi).get());
-      pi = pi + 1;
+      pi += 1;
     }
-    ci = ci + 1;
+    ci += 1;
   }
   let mut ei2: usize = 0;
   while ei2 < es.len() {
     ser_elay(mut b, es.get(ei2).get());
-    ei2 = ei2 + 1;
+    ei2 += 1;
   }
   let bv = b.items();
   return fnv1a64(bv);
@@ -314,10 +314,10 @@ pub fn inc_interface_digest(ck: Ck) -> u64 {
         let mut i2: usize = d.span.off as usize;
         while i2 < end && i2 < len(cache.text) {
           b.push(cache.text[i2]);
-          i2 = i2 + 1;
+          i2 += 1;
         }
       }
-      di = di + 1;
+      di += 1;
     }
   }
   let bv = b.items();
@@ -355,7 +355,7 @@ pub fn inc_cal_map(ck: Ck) -> Vec[CalEnt] {
         }
       }
     }
-    mi = mi + 1;
+    mi += 1;
   }
   for inst in ck.ginsts.items() {
     out.push(CalEnt { name: ir_fn_name(inst.home, inst.clone), sig: render(fn_type_of(inst.clone)) });
@@ -397,7 +397,7 @@ pub fn inc_touch(mut ts: Vec[string], k: string) {
     if ts.get(i).get() == k {
       return;
     }
-    i = i + 1;
+    i += 1;
   }
   ts.push(k);
 }
@@ -429,7 +429,7 @@ pub fn inc_cons_rows(klog: Vec[string], ls: Layouts, es: Vec[ELay]) -> Vec[IncCo
               if es.get(ei).get().key == mkey2 {
                 cd = inc_elay_digest(es.get(ei).get());
               }
-              ei = ei + 1;
+              ei += 1;
             }
           };
           cons.push(IncCons { kind: 1, key: mkey2, cdig: cd });
@@ -461,7 +461,7 @@ pub fn inc_cal_rows(fns: Vec[IrFunc], cmap: Vec[CalEnt]) -> Vec[IncCal] {
             },
             _ => {},
           }
-          ii = ii + 1;
+          ii += 1;
         }
       }
     }
@@ -538,7 +538,7 @@ pub fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Ve
         pln = cf.reg_lanes.get(pr as usize).get() as i32;
       }
       planes.push(pln);
-      pi = pi + 1;
+      pi += 1;
     }
   }
   // the literal-list digest: the BufLit strings in walk order
@@ -553,7 +553,7 @@ pub fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Ve
           },
           _ => {},
         }
-        ii = ii + 1;
+        ii += 1;
       }
     }
   }
@@ -565,27 +565,27 @@ pub fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Ve
   let mut di: usize = 0;
   while di < wds.len() {
     inc_touch(mut touched, wds.get(di).get().key);
-    di = di + 1;
+    di += 1;
   }
   let mut si: usize = 0;
   while si < sds.len() {
     inc_touch(mut touched, sds.get(si).get().key);
-    si = si + 1;
+    si += 1;
   }
   let mut ci: usize = 0;
   while ci < cds.len() {
     inc_touch(mut touched, cds.get(ci).get().key);
-    ci = ci + 1;
+    ci += 1;
   }
   let mut ei: usize = 0;
   while ei < eds.len() {
     inc_touch(mut touched, eds.get(ei).get().key);
-    ei = ei + 1;
+    ei += 1;
   }
   let mut hi: usize = 0;
   while hi < inh.len() {
     inc_touch(mut touched, inh.get(hi).get().key);
-    hi = hi + 1;
+    hi += 1;
   }
   rows.push(IncRow { nkey, sdig, rpath, rsum: fnv1a64(rv), sname, planes, ldig, touched, ordn: oi as u32, edges: Vec.default(), fdigs: Vec.default(), lits: Vec.default(), flags: Vec.default(), eqs: Vec.default(), hsh: Vec.default() });
   return "";
@@ -622,20 +622,20 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[
     let mut pi: usize = 0;
     while pi < r.planes.len() {
       ser_i32(mut body, r.planes.get(pi).get());
-      pi = pi + 1;
+      pi += 1;
     }
     ser_u64(mut body, r.ldig);
     ser_u32(mut body, r.touched.len() as u32);
     let mut ti: usize = 0;
     while ti < r.touched.len() {
       ser_str(mut body, r.touched.get(ti).get());
-      ti = ti + 1;
+      ti += 1;
     }
     ser_u32(mut body, r.fdigs.len() as u32);
     let mut fi6: usize = 0;
     while fi6 < r.fdigs.len() {
       ser_u64(mut body, r.fdigs.get(fi6).get());
-      fi6 = fi6 + 1;
+      fi6 += 1;
     }
     ser_u32(mut body, r.lits.len() as u32);
     for l6 in r.lits.items() {
@@ -643,14 +643,14 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[
       let mut lj6: usize = 0;
       while lj6 < l6.len() {
         ser_str(mut body, l6.get(lj6).get());
-        lj6 = lj6 + 1;
+        lj6 += 1;
       }
     }
     ser_u32(mut body, r.flags.len() as u32);
     let mut gi6: usize = 0;
     while gi6 < r.flags.len() {
       ser_u8(mut body, r.flags.get(gi6).get());
-      gi6 = gi6 + 1;
+      gi6 += 1;
     }
     ser_u32(mut body, r.eqs.len() as u32);
     for e8 in r.eqs.items() {
@@ -658,7 +658,7 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[
       let mut gj8: usize = 0;
       while gj8 < e8.len() {
         ser_i32(mut body, e8.get(gj8).get());
-        gj8 = gj8 + 1;
+        gj8 += 1;
       }
     }
     ser_u32(mut body, r.hsh.len() as u32);
@@ -667,7 +667,7 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[
       let mut gj9: usize = 0;
       while gj9 < h9.len() {
         ser_i32(mut body, h9.get(gj9).get());
-        gj9 = gj9 + 1;
+        gj9 += 1;
       }
     }
     ser_u32(mut body, r.ordn);
@@ -680,9 +680,9 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[
       let mut ej: usize = 0;
       while ej < e2.len() {
         ser_str(mut body, e2.get(ej).get());
-        ej = ej + 1;
+        ej += 1;
       }
-      ei = ei + 1;
+      ei += 1;
     }
   }
   return body;
@@ -696,7 +696,7 @@ pub fn inc_manifest(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[IncRo
   let mut bi2: usize = 0;
   while bi2 < body.len() {
     f.push(body.get(bi2).get());
-    bi2 = bi2 + 1;
+    bi2 += 1;
   }
   ser_u64(mut f, fnv1a64(bv));
   let fv = f.items();
@@ -771,9 +771,9 @@ pub fn inc_sweep_plan(old_rows: Vec[IncRow], old_coarse: u64, new_rows: Vec[IncR
       let mut pi: usize = 0;
       while pi < ps.len() {
         live.put(ps.get(pi).get(), 1);
-        pi = pi + 1;
+        pi += 1;
       }
-      ri = ri + 1;
+      ri += 1;
     }
   };
   let mut seen: Map[string, i32] = Map.default();
@@ -796,7 +796,7 @@ pub fn inc_sweep_plan(old_rows: Vec[IncRow], old_coarse: u64, new_rows: Vec[IncR
         },
       }
     }
-    ri2 = ri2 + 1;
+    ri2 += 1;
   }
   return out;
 }
@@ -809,9 +809,9 @@ pub fn inc_store_sweep(old_rows: Vec[IncRow], old_coarse: u64, new_rows: Vec[Inc
   let mut pi: usize = 0;
   while pi < plan.len() {
     if unlink(plan.get(pi).get()) == 0 {
-      n = n + 1;
+      n += 1;
     }
-    pi = pi + 1;
+    pi += 1;
   }
   return n;
 }
@@ -842,10 +842,10 @@ pub fn inc_handoff_sweep() -> i32 {
         // "par" + 'w' (parw0/1/2 records) or 'i' (parip ships)
         if len(nm) > 4 && nm[0] == 112 && nm[1] == 97 && nm[2] == 114 && (nm[3] == 119 || nm[3] == 105) {
           if unlink("build/" + nm) == 0 {
-            n = n + 1;
+            n += 1;
           }
         }
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -872,14 +872,14 @@ pub fn inc_namesdig(ordered: Vec[IrFunc], rt: Vec[string]) -> u64 {
     let mut fi3: usize = 0;
     while fi3 < ordered.len() {
       ser_str(mut nkb, ordered.get(fi3).get().name);
-      fi3 = fi3 + 1;
+      fi3 += 1;
     }
   };
   {
     let mut ri3: usize = 0;
     while ri3 < rt.len() {
       ser_str(mut nkb, rt.get(ri3).get());
-      ri3 = ri3 + 1;
+      ri3 += 1;
     }
   };
   let nkv = nkb.items();
@@ -907,7 +907,7 @@ pub fn inc_asm_paths(r: IncRow, ndig2: u64, mut out: Vec[string]) -> Vec[string]
   let mut fi: usize = 0;
   while fi < r.fdigs.len() {
     out.push("build/inc/asm_" + inc_hex16(iprobe_key_of(r.fdigs.get(fi).get(), ndig2)));
-    fi = fi + 1;
+    fi += 1;
   }
   return out;
 }
@@ -925,9 +925,9 @@ pub fn inc_asm_sweep_plan(old_rows: Vec[IncRow], old_nd: u64, new_rows: Vec[IncR
       let mut pi: usize = 0;
       while pi < ps.len() {
         live.put(ps.get(pi).get(), 1);
-        pi = pi + 1;
+        pi += 1;
       }
-      ri = ri + 1;
+      ri += 1;
     }
   };
   let mut seen: Map[string, i32] = Map.default();
@@ -950,7 +950,7 @@ pub fn inc_asm_sweep_plan(old_rows: Vec[IncRow], old_nd: u64, new_rows: Vec[IncR
         },
       }
     }
-    ri2 = ri2 + 1;
+    ri2 += 1;
   }
   return out;
 }
@@ -962,9 +962,9 @@ pub fn inc_asm_sweep(old_rows: Vec[IncRow], old_nd: u64, new_rows: Vec[IncRow], 
   let mut pi: usize = 0;
   while pi < plan.len() {
     if unlink(plan.get(pi).get()) == 0 {
-      n = n + 1;
+      n += 1;
     }
-    pi = pi + 1;
+    pi += 1;
   }
   return n;
 }
@@ -1001,7 +1001,7 @@ pub fn inc_unhex16(s: string) -> u64 {
       return 0;
     }
     v = v << 4 | n as u64;
-    i = i + 1;
+    i += 1;
   }
   return v;
 }
@@ -1063,7 +1063,7 @@ pub fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wd
           if rkeys0.get(ki0).get() == d0.key {
             found0 = true;
           }
-          ki0 = ki0 + 1;
+          ki0 += 1;
         }
       };
       if !found0 {
@@ -1076,7 +1076,7 @@ pub fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wd
               if ck.g.modules.get(mi0).get().path == d0.home_path {
                 home0 = Option.Some(ck.g.modules.get(mi0).get());
               }
-              mi0 = mi0 + 1;
+              mi0 += 1;
             }
           };
           match home0 {
@@ -1088,7 +1088,7 @@ pub fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wd
                   if hm0.pf.decls.get(dj0).get().name == d0.decl_name {
                     decl0 = Option.Some(hm0.pf.decls.get(dj0).get());
                   }
-                  dj0 = dj0 + 1;
+                  dj0 += 1;
                 }
               };
               match decl0 {
@@ -1109,7 +1109,7 @@ pub fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wd
             if d0.drop_name[si1 as usize] == 46 {
               lastdot0 = si1;
             }
-            si1 = si1 + 1;
+            si1 += 1;
           }
           let hp0b = if lastdot0 < 0 {
             ""
@@ -1119,7 +1119,7 @@ pub fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wd
           ls.walkers.push(Layout { key: d0.key, decl: par_dummy_node(""), home: par_dummy_module(hp0b), offs: d0.offs, ftys: d0.ftys, size: d0.size, walker: ls.walkers.len() as u32 + 1, drop_m: Option.None, acts: d0.acts });
         }
       }
-      di0 = di0 + 1;
+      di0 += 1;
     }
     let sw0 = sdeltas.get(oi0).get();
     let mut si0: usize = 0;
@@ -1132,7 +1132,7 @@ pub fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wd
           if skeys0.get(ki5).get() == sd0.key {
             found5 = true;
           }
-          ki5 = ki5 + 1;
+          ki5 += 1;
         }
       };
       if !found5 {
@@ -1145,7 +1145,7 @@ pub fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wd
         ls.slice_agg.push(sd0.steps);
         ls.slice_strides.push(sd0.stride);
       }
-      si0 = si0 + 1;
+      si0 += 1;
     }
     let cw0 = cdeltas.get(oi0).get();
     let mut ci0: usize = 0;
@@ -1171,7 +1171,7 @@ pub fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wd
             found6 = true;
             fidx6 = ki6;
           }
-          ki6 = ki6 + 1;
+          ki6 += 1;
         }
       };
       // THE CHILD-ID REMAP: grow the owning worker's local->global
@@ -1203,7 +1203,7 @@ pub fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wd
         ls.cmp_plans.push(warm_remap_cplan(cd0.plan, wrow));
       }
       wcmap.set(wown, wrow);
-      ci0 = ci0 + 1;
+      ci0 += 1;
     }
     let ew0 = edeltas.get(oi0).get();
     let mut ei0: usize = 0;
@@ -1216,16 +1216,16 @@ pub fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wd
           if ekeys0.get(ki7).get() == ed0.key {
             found7 = true;
           }
-          ki7 = ki7 + 1;
+          ki7 += 1;
         }
       };
       if !found7 {
         ekeys0.push(ed0.key);
         es.push(ed0.elay);
       }
-      ei0 = ei0 + 1;
+      ei0 += 1;
     }
-    oi0 = oi0 + 1;
+    oi0 += 1;
   }
 }
 // the seat probe: one fork + immediate exit + reap. 1 = this
@@ -1300,7 +1300,7 @@ pub fn inc_warm_mint(ck: Ck, park: i32, items: Vec[ParItem], wdeltas: Vec[Vec[WD
     let mut di: usize = 0;
     while di < wd.len() {
       ser_wdelta(mut body, wd.get(di).get());
-      di = di + 1;
+      di += 1;
     }
     ser_u8(mut body, 5);
     ser_u32(mut body, oi as u32);
@@ -1309,7 +1309,7 @@ pub fn inc_warm_mint(ck: Ck, park: i32, items: Vec[ParItem], wdeltas: Vec[Vec[WD
     let mut si: usize = 0;
     while si < sd.len() {
       ser_sdelta(mut body, sd.get(si).get());
-      si = si + 1;
+      si += 1;
     }
     ser_u8(mut body, 6);
     ser_u32(mut body, oi as u32);
@@ -1318,7 +1318,7 @@ pub fn inc_warm_mint(ck: Ck, park: i32, items: Vec[ParItem], wdeltas: Vec[Vec[WD
     let mut ci: usize = 0;
     while ci < cd.len() {
       ser_cdelta(mut body, cd.get(ci).get());
-      ci = ci + 1;
+      ci += 1;
     }
     ser_u8(mut body, 7);
     ser_u32(mut body, oi as u32);
@@ -1327,9 +1327,9 @@ pub fn inc_warm_mint(ck: Ck, park: i32, items: Vec[ParItem], wdeltas: Vec[Vec[WD
     let mut ei: usize = 0;
     while ei < ed.len() {
       ser_edelta(mut body, ed.get(ei).get());
-      ei = ei + 1;
+      ei += 1;
     }
-    oi = oi + 1;
+    oi += 1;
   }
   ser_u8(mut body, 3);
   ser_u32(mut body, items.len() as u32);
@@ -1339,7 +1339,7 @@ pub fn inc_warm_mint(ck: Ck, park: i32, items: Vec[ParItem], wdeltas: Vec[Vec[WD
   let mut bi: usize = 0;
   while bi < body.len() {
     f.push(body.get(bi).get());
-    bi = bi + 1;
+    bi += 1;
   }
   ser_u64(mut f, fnv1a64(bv));
   let fv = f.items();
@@ -1376,7 +1376,7 @@ pub fn inc_warm_try(ck: Ck, park: i32, items: Vec[ParItem], mut wdeltas: Vec[Vec
     let mut i: usize = 0;
     while i < blen as usize {
       hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
-      i = i + 1;
+      i += 1;
     }
   };
   let mut tb: Vec[u8] = Vec.default();
@@ -1389,7 +1389,7 @@ pub fn inc_warm_try(ck: Ck, park: i32, items: Vec[ParItem], mut wdeltas: Vec[Vec
       if txt[4 + blen as usize + i] != tbv[i] {
         ok = false;
       }
-      i = i + 1;
+      i += 1;
     }
   };
   if !ok {
@@ -1436,7 +1436,7 @@ pub fn inc_warm_try(ck: Ck, park: i32, items: Vec[ParItem], mut wdeltas: Vec[Vec
           let mut d3 = WDelta { key: "", home_path: "", drop_name: "", acts: Vec.default(), local_id: 0, offs: Vec.default(), ftys: Vec.default(), size: 0, kind: 0, decl_name: "", args: Vec.default() };
           rd_wdelta_into(mut r, mut d3);
           ds.push(d3);
-          di = di + 1;
+          di += 1;
         }
         wdeltas.set(oi, ds);
       } else {
@@ -1445,7 +1445,7 @@ pub fn inc_warm_try(ck: Ck, park: i32, items: Vec[ParItem], mut wdeltas: Vec[Vec
           let mut si: u32 = 0;
           while si < n {
             ds2.push(rd_sdelta(mut r));
-            si = si + 1;
+            si += 1;
           }
           sdeltas.set(oi, ds2);
         } else {
@@ -1454,7 +1454,7 @@ pub fn inc_warm_try(ck: Ck, park: i32, items: Vec[ParItem], mut wdeltas: Vec[Vec
             let mut ci: u32 = 0;
             while ci < n {
               ds3.push(rd_cdelta(mut r));
-              ci = ci + 1;
+              ci += 1;
             }
             cdeltas.set(oi, ds3);
           } else {
@@ -1469,7 +1469,7 @@ pub fn inc_warm_try(ck: Ck, park: i32, items: Vec[ParItem], mut wdeltas: Vec[Vec
                   ds4.push(ed2);
                 },
               }
-              ei = ei + 1;
+              ei += 1;
             }
             edeltas.set(oi, ds4);
           }
@@ -1478,9 +1478,9 @@ pub fn inc_warm_try(ck: Ck, park: i32, items: Vec[ParItem], mut wdeltas: Vec[Vec
       if r.err != "" {
         return 0;
       }
-      seg = seg + 1;
+      seg += 1;
     }
-    oi = oi + 1;
+    oi += 1;
   }
   if rd_u8(mut r) != 3 || rd_u32(mut r) != items.len() as u32 || r.err != "" || r.at != 4 + blen as usize {
     return 0;
@@ -1523,7 +1523,7 @@ pub fn inc_warm_digest_stored() -> u64 {
     let mut i: usize = 0;
     while i < blen as usize {
       hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
-      i = i + 1;
+      i += 1;
     }
   };
   let mut tb: Vec[u8] = Vec.default();
@@ -1535,7 +1535,7 @@ pub fn inc_warm_digest_stored() -> u64 {
       if txt[4 + blen as usize + i] != tbv[i] {
         return 0;
       }
-      i = i + 1;
+      i += 1;
     }
   };
   if rd_u8(mut r) != 1 {
@@ -1608,7 +1608,7 @@ pub fn inc_wave_seats_mint(items: Vec[ParItem], coarse: u64, wdeltas: Vec[Vec[WD
       let mut di: usize = 0;
       while di < wd.len() {
         ser_wdelta(mut body, wd.get(di).get());
-        di = di + 1;
+        di += 1;
       }
     };
     ser_u8(mut body, 5);
@@ -1618,7 +1618,7 @@ pub fn inc_wave_seats_mint(items: Vec[ParItem], coarse: u64, wdeltas: Vec[Vec[WD
       let mut si: usize = 0;
       while si < sd.len() {
         ser_sdelta(mut body, sd.get(si).get());
-        si = si + 1;
+        si += 1;
       }
     };
     ser_u8(mut body, 6);
@@ -1628,7 +1628,7 @@ pub fn inc_wave_seats_mint(items: Vec[ParItem], coarse: u64, wdeltas: Vec[Vec[WD
       let mut ci: usize = 0;
       while ci < cd.len() {
         ser_cdelta(mut body, cd.get(ci).get());
-        ci = ci + 1;
+        ci += 1;
       }
     };
     ser_u8(mut body, 7);
@@ -1638,7 +1638,7 @@ pub fn inc_wave_seats_mint(items: Vec[ParItem], coarse: u64, wdeltas: Vec[Vec[WD
       let mut ei: usize = 0;
       while ei < ed.len() {
         ser_edelta(mut body, ed.get(ei).get());
-        ei = ei + 1;
+        ei += 1;
       }
     };
     let bv = body.items();
@@ -1648,18 +1648,18 @@ pub fn inc_wave_seats_mint(items: Vec[ParItem], coarse: u64, wdeltas: Vec[Vec[WD
       let mut bi: usize = 0;
       while bi < body.len() {
         f.push(body.get(bi).get());
-        bi = bi + 1;
+        bi += 1;
       }
     };
     ser_u64(mut f, fnv1a64(bv));
     let fv = f.items();
     match io.write_file(inc_wave_seat_path(nkey, sdig, coarse), str_from_bytes(fv, f.len() as i32)) {
       Result.Ok(_) => {
-        wrote = wrote + 1;
+        wrote += 1;
       },
       Result.Err(_) => {},
     }
-    oi = oi + 1;
+    oi += 1;
   }
   return wrote;
 }
@@ -1691,14 +1691,14 @@ pub fn inc_wave_seats_try(items: Vec[ParItem], coarse: u64, mut wdeltas: Vec[Vec
       },
     };
     if got == "" {
-      oi = oi + 1;
+      oi += 1;
       continue;
     }
     let txt = got;
     let mut r = rd_new_v(txt);
     let blen = rd_u32(mut r);
     if r.err != "" || blen as usize + 12 != len(txt) {
-      oi = oi + 1;
+      oi += 1;
       continue;
     }
     let mut hh: u64 = 14695981039346656037;
@@ -1706,7 +1706,7 @@ pub fn inc_wave_seats_try(items: Vec[ParItem], coarse: u64, mut wdeltas: Vec[Vec
       let mut i: usize = 0;
       while i < blen as usize {
         hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
-        i = i + 1;
+        i += 1;
       }
     };
     let mut tb: Vec[u8] = Vec.default();
@@ -1719,23 +1719,23 @@ pub fn inc_wave_seats_try(items: Vec[ParItem], coarse: u64, mut wdeltas: Vec[Vec
         if txt[4 + blen as usize + i] != tbv[i] {
           fence_ok = false;
         }
-        i = i + 1;
+        i += 1;
       }
     };
     if !fence_ok {
-      oi = oi + 1;
+      oi += 1;
       continue;
     }
     if rd_u8(mut r) != 1 {
-      oi = oi + 1;
+      oi += 1;
       continue;
     }
     if rd_u64(mut r) != INC_VTAG {
-      oi = oi + 1;
+      oi += 1;
       continue;
     }
     if rd_u64(mut r) != coarse {
-      oi = oi + 1;
+      oi += 1;
       continue;
     }
     let mut seg = 0;
@@ -1757,7 +1757,7 @@ pub fn inc_wave_seats_try(items: Vec[ParItem], coarse: u64, mut wdeltas: Vec[Vec
             let mut d3 = WDelta { key: "", home_path: "", drop_name: "", acts: Vec.default(), local_id: 0, offs: Vec.default(), ftys: Vec.default(), size: 0, kind: 0, decl_name: "", args: Vec.default() };
             rd_wdelta_into(mut r, mut d3);
             ds.push(d3);
-            di = di + 1;
+            di += 1;
           }
           wdeltas.set(oi, ds);
         } else {
@@ -1766,7 +1766,7 @@ pub fn inc_wave_seats_try(items: Vec[ParItem], coarse: u64, mut wdeltas: Vec[Vec
             let mut si: u32 = 0;
             while si < n {
               ds2.push(rd_sdelta(mut r));
-              si = si + 1;
+              si += 1;
             }
             sdeltas.set(oi, ds2);
           } else {
@@ -1775,7 +1775,7 @@ pub fn inc_wave_seats_try(items: Vec[ParItem], coarse: u64, mut wdeltas: Vec[Vec
               let mut ci: u32 = 0;
               while ci < n {
                 ds3.push(rd_cdelta(mut r));
-                ci = ci + 1;
+                ci += 1;
               }
               cdeltas.set(oi, ds3);
             } else {
@@ -1790,7 +1790,7 @@ pub fn inc_wave_seats_try(items: Vec[ParItem], coarse: u64, mut wdeltas: Vec[Vec
                     ds4.push(ed2);
                   },
                 }
-                ei = ei + 1;
+                ei += 1;
               }
               edeltas.set(oi, ds4);
             }
@@ -1803,13 +1803,13 @@ pub fn inc_wave_seats_try(items: Vec[ParItem], coarse: u64, mut wdeltas: Vec[Vec
       if !ok {
         break;
       }
-      seg = seg + 1;
+      seg += 1;
     }
     if ok && r.at == 4 + blen as usize {
       skip.set(oi, 1);
-      hits = hits + 1;
+      hits += 1;
     }
-    oi = oi + 1;
+    oi += 1;
   }
   return hits;
 }
@@ -1821,7 +1821,7 @@ pub fn inc_cal_touch(mut cal: Vec[IncCal], cmap: Vec[CalEnt], nm: string) {
       if cal.get(ci).get().name == nm {
         seen = true;
       }
-      ci = ci + 1;
+      ci += 1;
     }
   };
   if !seen {
@@ -1832,7 +1832,7 @@ pub fn inc_cal_touch(mut cal: Vec[IncCal], cmap: Vec[CalEnt], nm: string) {
         if cmap.get(mi).get().name == nm {
           sg = cmap.get(mi).get().sig;
         }
-        mi = mi + 1;
+        mi += 1;
       }
     };
     cal.push(IncCal { name: nm, sig: sg });

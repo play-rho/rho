@@ -58,7 +58,7 @@ fn remove_root(roots: Vec[string], nm: string) -> Vec[string] {
     if roots.get(i).get() != nm {
       out.push(roots.get(i).get());
     }
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -116,8 +116,8 @@ fn archive_concat(files: Vec[string]) -> Result[ConcatOut, string] {
         table.push(SymdefRow { name: r.name, member_hdr: r.member_hdr + base });
       }
     };
-    d2 = d2 + raw;
-    fi = fi + 1;
+    d2 += raw;
+    fi += 1;
   }
   return Result.Ok(ConcatOut { d: d2, ar: Archive { members, symdef: 0 - 1, table } });
 }
@@ -152,7 +152,7 @@ pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], 
         bare.push(b);
         roots.push("_" + b);
       }
-      si = si + 1;
+      si += 1;
     }
   };
   if roots.len() == 0 {
@@ -168,9 +168,9 @@ pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], 
       let mut ei: usize = 0;
       while ei < ex.len() {
         provided.push("_" + ex.get(ei).get());
-        ei = ei + 1;
+        ei += 1;
       }
-      di = di + 1;
+      di += 1;
     }
   };
   // the containers, concatenated (cut 11: multiple --static
@@ -199,7 +199,7 @@ pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], 
           let nm2 = miss[0..cut as usize];
           roots = remove_root(roots, nm2);
           provided.push(nm2);
-          guard = guard + 1;
+          guard += 1;
           continue;
         }
         return Result.Err(e3);
@@ -230,7 +230,7 @@ pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], 
           let mut di2: usize = 0;
           while di2 < dyl_rows.len() {
             dyl_paths.push(dyl_rows.get(di2).get().path);
-            di2 = di2 + 1;
+            di2 += 1;
           }
         };
         let bs = macho_st_band_seats(stub, bare.len() as i64, dyl_rows.len() as i64, dyl_paths, empty_dwarf(), bands1.text.len() as i64, bands1.data.len() as i64);
@@ -287,14 +287,14 @@ pub fn static_merge(stub: []u8, syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], 
               let mut gi: usize = 0;
               while gi < gp2.slots.len() {
                 reb.push(gp2.slots.get(gi).get().addr - (TEXT_BASE + bs.le_off));
-                gi = gi + 1;
+                gi += 1;
               }
             };
             {
               let mut ui: usize = 0;
               while ui < bands2.rebase.len() {
                 reb.push(bands2.rebase.get(ui).get() + bands2.data_base - (TEXT_BASE + bs.le_off));
-                ui = ui + 1;
+                ui += 1;
               }
             };
             return Result.Ok(StaticMerge { bands: StaticBands { text: bands2.text, data: bands2.data, seats, rebase: reb } });
@@ -329,7 +329,7 @@ pub fn static_merge_elf(syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], statics:
       if len(nm) > 9 && nm[0] == 102 && nm[1] == 102 && nm[2] == 105 && nm[3] == 95 && nm[4] == 115 && nm[5] == 116 && nm[6] == 117 && nm[7] == 98 && nm[8] == 95 {
         roots.push(nm[9..len(nm) as usize]);
       }
-      si = si + 1;
+      si += 1;
     }
   };
   if roots.len() == 0 {
@@ -343,9 +343,9 @@ pub fn static_merge_elf(syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], statics:
       let mut ei: usize = 0;
       while ei < ex.len() {
         provided.push(ex.get(ei).get());
-        ei = ei + 1;
+        ei += 1;
       }
-      di = di + 1;
+      di += 1;
     }
   };
   let cat = match archive_concat(statics) {
@@ -372,7 +372,7 @@ pub fn static_merge_elf(syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], statics:
           let nm2 = miss[0..cut as usize];
           roots = remove_root(roots, nm2);
           provided.push(nm2);
-          guard = guard + 1;
+          guard += 1;
           continue;
         }
         return Result.Err(e3);
@@ -401,7 +401,7 @@ pub fn static_merge_elf(syms2: Vec[NativeSym], dyl_rows: Vec[DylibRow], statics:
             // family (the range law's own demand; the seat is
             // dead by the pull law, never called)
             provided_seats.put(provided.get(pi2).get(), text_base);
-            pi2 = pi2 + 1;
+            pi2 += 1;
           }
         };
         let bands2 = match build_bands(raw, ar, lay2, gp2, provided_seats) {

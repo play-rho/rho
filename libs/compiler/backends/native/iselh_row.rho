@@ -67,7 +67,7 @@ pub fn row_tails_ok(f: IrFunc, r: u32) -> bool {
     if f.reg_tys.get(ri + q).get() != ty {
       return false;
     }
-    q = q + 1;
+    q += 1;
   }
   return true;
 }
@@ -128,14 +128,14 @@ pub fn def_op_diag(f: IrFunc, v: u32) -> string {
         };
         out = tag + "@b" + format("{}", bi as i64) + "i" + format("{}", ii as i64);
       }
-      ii = ii + 1;
+      ii += 1;
     }
     match b.term {
       Term.Ret(rv) => {
         match rv {
           Val.Reg(r) => {
             if r == v {
-              out = out + "+ret";
+              out += "+ret";
             }
           },
           _ => {},
@@ -148,9 +148,9 @@ pub fn def_op_diag(f: IrFunc, v: u32) -> string {
       if b.params.get(pi).get().reg == v {
         out = "param@b" + format("{}", bi as i64);
       }
-      pi = pi + 1;
+      pi += 1;
     }
-    bi = bi + 1;
+    bi += 1;
   }
   return out;
 }

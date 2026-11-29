@@ -82,7 +82,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -425,7 +425,7 @@ fn main() {
                 let mut k = 0;
                 while k < len(stub) as i32 {
                   body.push(stub[k as usize]);
-                  k = k + 1;
+                  k += 1;
                 }
                 body.push(msg.get(0).get());
                 body.push(msg.get(1).get());
@@ -465,7 +465,7 @@ fn main() {
                 let mut k = 0;
                 while k < len(stub2) as i32 {
                   body.push(stub2[k as usize]);
-                  k = k + 1;
+                  k += 1;
                 }
                 body.push(msg.get(0).get());
                 body.push(msg.get(1).get());
@@ -683,7 +683,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -696,7 +696,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -712,7 +712,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -725,7 +725,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -742,7 +742,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -755,7 +755,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -771,7 +771,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -784,7 +784,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -802,7 +802,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -818,7 +818,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -831,7 +831,7 @@ fn main() {
       let mut i = 0;
       while i < len(img) as i32 {
         printf("{}\n", img[i as usize] as i64);
-        i = i + 1;
+        i += 1;
       }
     },
   }
@@ -882,7 +882,7 @@ fn main() {
                                 let mut q2 = 0;
                                 while q2 < len(full) as i32 {
                                   img.push(full[q2 as usize]);
-                                  q2 = q2 + 1;
+                                  q2 += 1;
                                 }
                                 // the msg rides the image tail: "ABC\n"
                                 img.push(65);
@@ -948,7 +948,7 @@ fn main() {
                                 let mut q2 = 0;
                                 while q2 < len(full) as i32 {
                                   img.push(full[q2 as usize]);
-                                  q2 = q2 + 1;
+                                  q2 += 1;
                                 }
                                 img.push(65);
                                 img.push(66);
@@ -1027,7 +1027,7 @@ fn main() {
                                 let mut i = 0;
                                 while i < len(img) as i32 {
                                   printf("{}\n", img[i as usize] as i64);
-                                  i = i + 1;
+                                  i += 1;
                                 }
                               },
                             }
@@ -1085,7 +1085,7 @@ fn main() {
                                 let mut i = 0;
                                 while i < len(img) as i32 {
                                   printf("{}\n", img[i as usize] as i64);
-                                  i = i + 1;
+                                  i += 1;
                                 }
                               },
                             }
@@ -1140,7 +1140,7 @@ fn main() {
                             let mut i = 0;
                             while i < len(img) as i32 {
                               printf("{}\n", img[i as usize] as i64);
-                              i = i + 1;
+                              i += 1;
                             }
                           },
                         }
@@ -1191,7 +1191,7 @@ fn main() {
                             let mut i = 0;
                             while i < len(img) as i32 {
                               printf("{}\n", img[i as usize] as i64);
-                              i = i + 1;
+                              i += 1;
                             }
                           },
                         }
@@ -1247,7 +1247,7 @@ fn main() {
                                 let mut i = 0;
                                 while i < len(img) as i32 {
                                   printf("{}\n", img[i as usize] as i64);
-                                  i = i + 1;
+                                  i += 1;
                                 }
                               },
                             }
@@ -1304,7 +1304,7 @@ fn main() {
                                 let mut i = 0;
                                 while i < len(img) as i32 {
                                   printf("{}\n", img[i as usize] as i64);
-                                  i = i + 1;
+                                  i += 1;
                                 }
                               },
                             }

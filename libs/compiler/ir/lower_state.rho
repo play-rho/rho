@@ -219,7 +219,7 @@ pub fn blank_locals_from(mut lw: Lower, lfloor: i32) {
   let mut j = lfloor;
   while j < lw.ck.locals.len() as i32 {
     lw.ck.locals.set(j as usize, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
-    j = j + 1;
+    j += 1;
   }
 }
 pub fn restore_floor(mut lw: Lower) {
@@ -233,7 +233,7 @@ pub fn restore_floor(mut lw: Lower) {
 pub fn lookup_bind(lw: Lower, name: string) -> Option[Bind] {
   let mut i: usize = lw.binds.len();
   while i > 0 {
-    i = i - 1;
+    i -= 1;
     let b = lw.binds.get(i).get();
     if b.name == name {
       return Option.Some(b);
@@ -246,7 +246,7 @@ pub fn lookup_bind(lw: Lower, name: string) -> Option[Bind] {
 pub fn rebind(mut lw: Lower, name: string, reg: u32) {
   let mut i: usize = lw.binds.len();
   while i > 0 {
-    i = i - 1;
+    i -= 1;
     if lw.binds.get(i).get().name == name {
       lw.binds.get(i).get().reg = reg;
       return;
@@ -302,7 +302,7 @@ pub fn pop_dead_scope(mut lw: Lower, my: i32) {
     let mut j = floor as usize;
     while j < lw.binds.len() {
       lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
-      j = j + 1;
+      j += 1;
     }
     lw.nscopes = my;
     restore_floor(mut lw);

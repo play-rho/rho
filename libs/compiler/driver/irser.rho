@@ -245,7 +245,7 @@ fn ser_vals(mut b: Vec[u8], vs: Vec[Val]) {
   let mut i: usize = 0;
   while i < vs.len() {
     ser_val(mut b, vs.get(i).get());
-    i = i + 1;
+    i += 1;
   }
 }
 pub fn ser_op(mut b: Vec[u8], o: IrOp) {
@@ -456,7 +456,7 @@ pub fn ser_irfn(mut b: Vec[u8], f: IrFunc) {
   while i < f.params.len() {
     ser_u32(mut b, f.params.get(i).get().reg);
     ser_ty(mut b, f.params.get(i).get().ty);
-    i = i + 1;
+    i += 1;
   }
   ser_ty(mut b, f.ret);
   ser_u8(mut b, if f.ret_void {
@@ -472,7 +472,7 @@ pub fn ser_irfn(mut b: Vec[u8], f: IrFunc) {
     while pi < blk.params.len() {
       ser_u32(mut b, blk.params.get(pi).get().reg);
       ser_ty(mut b, blk.params.get(pi).get().ty);
-      pi = pi + 1;
+      pi += 1;
     }
     ser_u32(mut b, blk.insts.len() as u32);
     for ins in blk.insts.items() {
@@ -486,19 +486,19 @@ pub fn ser_irfn(mut b: Vec[u8], f: IrFunc) {
   let mut ti: usize = 0;
   while ti < f.reg_tys.len() {
     ser_ty(mut b, f.reg_tys.get(ti).get());
-    ti = ti + 1;
+    ti += 1;
   }
   ser_u32(mut b, f.reg_lanes.len() as u32);
   let mut li: usize = 0;
   while li < f.reg_lanes.len() {
     ser_u32(mut b, f.reg_lanes.get(li).get());
-    li = li + 1;
+    li += 1;
   }
   ser_u32(mut b, f.ret_lanes.len() as u32);
   let mut ri: usize = 0;
   while ri < f.ret_lanes.len() {
     ser_u32(mut b, f.ret_lanes.get(ri).get());
-    ri = ri + 1;
+    ri += 1;
   }
   ser_u8(mut b, if f.any_defer {
     1
@@ -530,7 +530,7 @@ pub fn rd_u8(mut r: RdRec) -> u8 {
     return 0;
   }
   let v = r.b[r.at] as u8;
-  r.at = r.at + 1;
+  r.at += 1;
   return v;
 }
 pub fn rd_u32(mut r: RdRec) -> u32 {
@@ -559,7 +559,7 @@ pub fn rd_str(mut r: RdRec) -> string {
   let mut i: u32 = 0;
   while i < n {
     bs.push(rd_u8(mut r));
-    i = i + 1;
+    i += 1;
   }
   if r.err != "" {
     return "";
@@ -758,7 +758,7 @@ fn rd_vals(mut r: RdRec) -> Vec[Val] {
   let mut i: u32 = 0;
   while i < n {
     vs.push(rd_val(mut r));
-    i = i + 1;
+    i += 1;
   }
   return vs;
 }
@@ -980,7 +980,7 @@ pub fn rd_irfn_into(mut r: RdRec, mut f: IrFunc) -> string {
     let reg = rd_u32(mut r);
     let ty = rd_ty(mut r);
     f.params.push(IrParam { reg, ty });
-    i = i + 1;
+    i += 1;
   }
   f.ret = rd_ty(mut r);
   let rv = rd_u8(mut r);
@@ -997,7 +997,7 @@ pub fn rd_irfn_into(mut r: RdRec, mut f: IrFunc) -> string {
       let reg = rd_u32(mut r);
       let ty = rd_ty(mut r);
       bps.push(IrParam { reg, ty });
-      pi = pi + 1;
+      pi += 1;
     }
     let ni = rd_u32(mut r);
     let mut insts: Vec[Inst] = Vec.default();
@@ -1010,7 +1010,7 @@ pub fn rd_irfn_into(mut r: RdRec, mut f: IrFunc) -> string {
         return oe;
       }
       insts.push(ins);
-      ii = ii + 1;
+      ii += 1;
     }
     blocks.push(IrBlock { id, params: bps, insts, term: Term.Unreachable });
     let mut blk = blocks.get(blocks.len() - 1).get();
@@ -1019,7 +1019,7 @@ pub fn rd_irfn_into(mut r: RdRec, mut f: IrFunc) -> string {
       return te;
     }
     blocks.set(blocks.len() - 1, blk);
-    bi = bi + 1;
+    bi += 1;
   }
   f.blocks = blocks;
   f.next_reg = rd_u32(mut r);
@@ -1027,19 +1027,19 @@ pub fn rd_irfn_into(mut r: RdRec, mut f: IrFunc) -> string {
   let mut ti: u32 = 0;
   while ti < nt {
     f.reg_tys.push(rd_ty(mut r));
-    ti = ti + 1;
+    ti += 1;
   }
   let nl = rd_u32(mut r);
   let mut li: u32 = 0;
   while li < nl {
     f.reg_lanes.push(rd_u32(mut r));
-    li = li + 1;
+    li += 1;
   }
   let nr = rd_u32(mut r);
   let mut ri: u32 = 0;
   while ri < nr {
     f.ret_lanes.push(rd_u32(mut r));
-    ri = ri + 1;
+    ri += 1;
   }
   let ad = rd_u8(mut r);
   let tb = rd_u8(mut r);

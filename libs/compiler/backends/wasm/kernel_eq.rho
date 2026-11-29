@@ -289,7 +289,7 @@ fn build_memo_grow(mut f: KFn, off: i32, two_keys: bool, alloc: i32) {
     } else {
       decl_local(mut f, i, ValT.I32);
     }
-    i = i + 1;
+    i += 1;
   }
   let color_off: i32 = if two_keys {
     16
@@ -708,7 +708,7 @@ fn emit_fold_i64(mut f: KFn, lv: i32, nbytes: i32, l_acc: i32) {
     k(mut f, WOp.I64Const, K_FNV_PRIME);
     k(mut f, WOp.I64Mul, 0);
     k(mut f, WOp.LocalSet, l_acc as u64);
-    i = i + 1;
+    i += 1;
   }
 }
 // k.fnv_i32(acc, v) — locals: 2 tmp(i64)
@@ -903,7 +903,7 @@ fn build_eq(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32, grey_fn: i32, 
     } else {
       decl_local(mut f, i, ValT.I32);
     }
-    i = i + 1;
+    i += 1;
   }
   k_ld(mut f, K_OFF_EQ, ES_SBASE);
   k(mut f, WOp.I32Eqz, 0);
@@ -1232,7 +1232,7 @@ fn build_hash(mut f: KFn, ctx: KCtx, scratch_fn: i32, find_fn: i32, push_fn: i32
     } else {
       decl_local(mut f, i, ValT.I32);
     }
-    i = i + 1;
+    i += 1;
   }
   k(mut f, WOp.I64Const, 0);
   k(mut f, WOp.LocalSet, 9);

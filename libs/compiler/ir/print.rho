@@ -41,10 +41,10 @@ fn args_text(args: Vec[Val]) -> string {
   let mut i: usize = 0;
   while i < args.len() {
     if i > 0 {
-      out = out + ", ";
+      out += ", ";
     }
-    out = out + render_val(args.get(i).get());
-    i = i + 1;
+    out += render_val(args.get(i).get());
+    i += 1;
   }
   return out;
 }
@@ -56,12 +56,12 @@ fn op_text(ob: OpRef) -> string {
     IrOp.Simd(sub, lane, ops) => {
       let mut s = "simd " + format("{:x}", sub as i64);
       if lane >= 0 {
-        s = s + " lane " + format("{}", lane as i64);
+        s += " lane " + format("{}", lane as i64);
       }
       let mut i: usize = 0;
       while i < ops.len() {
-        s = s + " " + render_val(ops.get(i).get());
-        i = i + 1;
+        s += " " + render_val(ops.get(i).get());
+        i += 1;
       }
       return s;
     },
@@ -181,11 +181,11 @@ fn term_text(t: Term) -> string {
     Term.BrIf(c, bt, at, be, ae) => {
       let mut out = "br_if " + render_val(c) + " -> b" + format("{}", bt as i64);
       if at.len() > 0 {
-        out = out + "(" + args_text(at) + ")";
+        out += "(" + args_text(at) + ")";
       }
-      out = out + ", b" + format("{}", be as i64);
+      out += ", b" + format("{}", be as i64);
       if ae.len() > 0 {
-        out = out + "(" + args_text(ae) + ")";
+        out += "(" + args_text(ae) + ")";
       }
       return out;
     },
@@ -203,35 +203,35 @@ pub fn print_func(f: IrFunc) -> string {
   let mut i: usize = 0;
   while i < f.params.len() {
     if i > 0 {
-      out = out + ", ";
+      out += ", ";
     }
     let p = f.params.get(i).get();
-    out = out + ty_name(p.ty) + " %" + format("{}", p.reg as i64);
-    i = i + 1;
+    out += ty_name(p.ty) + " %" + format("{}", p.reg as i64);
+    i += 1;
   }
-  out = out + ")";
+  out += ")";
   if !f.ret_void {
-    out = out + " -> " + ty_name(f.ret);
+    out += " -> " + ty_name(f.ret);
   }
-  out = out + " {\n";
+  out += " {\n";
   for b in f.blocks.items() {
-    out = out + "b" + format("{}", b.id as i64);
+    out += "b" + format("{}", b.id as i64);
     if b.params.len() > 0 {
-      out = out + "(";
+      out += "(";
       let mut pi: usize = 0;
       while pi < b.params.len() {
         if pi > 0 {
-          out = out + ", ";
+          out += ", ";
         }
         let p = b.params.get(pi).get();
-        out = out + ty_name(p.ty) + " %" + format("{}", p.reg as i64);
-        pi = pi + 1;
+        out += ty_name(p.ty) + " %" + format("{}", p.reg as i64);
+        pi += 1;
       }
-      out = out + ")";
+      out += ")";
     }
-    out = out + ":\n";
+    out += ":\n";
     for ins in b.insts.items() {
-      out = out + "  %" + format("{}", ins.dst as i64) + " = " + op_text(OpRef { op: ins.op }) + "\n";
+      out += "  %" + format("{}", ins.dst as i64) + " = " + op_text(OpRef { op: ins.op }) + "\n";
     }
     // a void function's ret carries a placeholder value that never
     // prints (the unit law)
@@ -247,8 +247,8 @@ pub fn print_func(f: IrFunc) -> string {
         "  " + term_text(b.term) + "\n"
       },
     };
-    out = out + line;
+    out += line;
   }
-  out = out + "}\n";
+  out += "}\n";
   return out;
 }

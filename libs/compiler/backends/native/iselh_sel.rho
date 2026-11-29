@@ -668,7 +668,7 @@ pub fn isel_use_counts(f: IrFunc) -> Vec[i32] {
               },
               _ => {},
             }
-            ci = ci + 1;
+            ci += 1;
           }
         },
         _ => {},
@@ -733,7 +733,7 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
     while bi0 < nb {
       emin.push(2147483647);
       emax.push(0);
-      bi0 = bi0 + 1;
+      bi0 += 1;
     }
     let mut bi1: usize = 0;
     while bi1 < nb {
@@ -769,7 +769,7 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
         },
         _ => {},
       }
-      bi1 = bi1 + 1;
+      bi1 += 1;
     }
   };
   // the effective grant intervals: the params' extended, the
@@ -789,9 +789,9 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
             eend.push(0);
           }
         }
-        qi2 = qi2 + 1;
+        qi2 += 1;
       }
-      bi2 = bi2 + 1;
+      bi2 += 1;
     }
     let mut r3: usize = 0;
     while r3 < nr {
@@ -801,7 +801,7 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
       }
       estart.set(r3, ivs.get(r3).get().start);
       eend.set(r3, ivs.get(r3).get().end);
-      r3 = r3 + 1;
+      r3 += 1;
     }
     let mut bi3: usize = 0;
     while bi3 < nb {
@@ -821,9 +821,9 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
           estart.set(pr3, st3);
           eend.set(pr3, en3);
         }
-        qi3 = qi3 + 1;
+        qi3 += 1;
       }
-      bi3 = bi3 + 1;
+      bi3 += 1;
     }
   };
   // the grant walk order: the interval-head starters (the
@@ -840,7 +840,7 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
     let mut r: usize = 0;
     while r < nr {
       seen.push(false);
-      r = r + 1;
+      r += 1;
     }
     let mut r2: usize = 0;
     while r2 < nr {
@@ -848,7 +848,7 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
         seen.set(r2, true);
         order.push(r2 as i32);
       }
-      r2 = r2 + 1;
+      r2 += 1;
     }
   };
   {
@@ -861,7 +861,7 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
             seen.set(pr, true);
             order.push(pr as i32);
           }
-          qi = qi + 1;
+          qi += 1;
         }
       };
       let mut ii: usize = 0;
@@ -881,12 +881,12 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
                   seen.set(dst + dq, true);
                   order.push((dst + dq) as i32);
                 }
-                dq = dq + 1;
+                dq += 1;
               }
             }
           },
         }
-        ii = ii + 1;
+        ii += 1;
       }
     }
   };
@@ -923,7 +923,7 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
         if oe < mn {
           mn = oe;
         }
-        s = s + 1;
+        s += 1;
       }
       min_end = mn;
     }
@@ -937,7 +937,7 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
       owner_end.set(got as usize, iv_end);
     }
     sel.slot_of.set(v, got);
-    oi = oi + 1;
+    oi += 1;
   }
   return owner_end.len() as i32;
 }
@@ -1078,12 +1078,12 @@ pub fn pm_edge_amd64(mut sel: Sel, mut a: Asm, f: IrFunc, tgt: IrBlock, args: Ve
               pairs.push(PmPair { dst: dhome, src: shome, done: false, lane: sel.lane_of.get(rr).get() });
             }
           }
-          li = li + 1;
+          li += 1;
         }
       },
       _ => {},
     }
-    qi = qi + 1;
+    qi += 1;
   }
   match pm_amd64(mut a, pairs) {
     Result.Err(e) => {
@@ -1128,12 +1128,12 @@ pub fn pm_edge_amd64(mut sel: Sel, mut a: Asm, f: IrFunc, tgt: IrBlock, args: Ve
               }
             }
           }
-          li = li + 1;
+          li += 1;
         }
       },
       _ => {},
     }
-    q2 = q2 + 1;
+    q2 += 1;
   }
   return Result.Ok(0);
 }
@@ -1149,7 +1149,7 @@ pub fn pm_amd64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
       while i < pairs.len() {
         let pr = pairs.get(i).get();
         if pr.done {
-          i = i + 1;
+          i += 1;
           continue;
         }
         let mut needed = false;
@@ -1159,7 +1159,7 @@ pub fn pm_amd64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
           if !q.done && q.src == pr.dst && q.src != q.dst {
             needed = true;
           }
-          j = j + 1;
+          j += 1;
         }
         if !needed {
           match pm_emit_mov_amd64_w(mut a, pr.dst, pr.src, pr.lane) {
@@ -1169,10 +1169,10 @@ pub fn pm_amd64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
             Result.Ok(_) => {},
           }
           pairs.get(i).get().done = true;
-          left = left - 1;
+          left -= 1;
           progress = true;
         }
-        i = i + 1;
+        i += 1;
       }
     }
     if left == 0 {
@@ -1192,13 +1192,13 @@ pub fn pm_amd64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
           park_idx = i as i32;
           i = pairs.len();
         }
-        i = i + 1;
+        i += 1;
       }
     };
     if park_idx < 0 {
       return Result.Ok(0);
     }
-    parks = parks + 1;
+    parks += 1;
     if parks > pairs.len() as i32 {
       return Result.Err("pm_amd64: the cycle park bound was exceeded (a pair set of " + format("{}", pairs.len() as i64) + " cannot need more parks)");
     }
@@ -1323,12 +1323,12 @@ pub fn pm_edge_arm64(mut sel: Sel, mut a: Asm, f: IrFunc, tgt: IrBlock, args: Ve
               pairs.push(PmPair { dst: dhome, src: shome, done: false, lane: sel.lane_of.get(rr).get() });
             }
           }
-          li = li + 1;
+          li += 1;
         }
       },
       _ => {},
     }
-    qi = qi + 1;
+    qi += 1;
   }
   match pm_arm64(mut a, pairs) {
     Result.Err(e) => {
@@ -1373,12 +1373,12 @@ pub fn pm_edge_arm64(mut sel: Sel, mut a: Asm, f: IrFunc, tgt: IrBlock, args: Ve
               }
             }
           }
-          li = li + 1;
+          li += 1;
         }
       },
       _ => {},
     }
-    q2 = q2 + 1;
+    q2 += 1;
   }
   return Result.Ok(0);
 }
@@ -1393,7 +1393,7 @@ pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
       while i < pairs.len() {
         let pr = pairs.get(i).get();
         if pr.done {
-          i = i + 1;
+          i += 1;
           continue;
         }
         let mut needed = false;
@@ -1403,7 +1403,7 @@ pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
           if !q.done && q.src == pr.dst && q.src != q.dst {
             needed = true;
           }
-          j = j + 1;
+          j += 1;
         }
         if !needed {
           match pm_mov_arm64(mut a, pr.dst, pr.src) {
@@ -1413,10 +1413,10 @@ pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
             Result.Ok(_) => {},
           }
           pairs.get(i).get().done = true;
-          left = left - 1;
+          left -= 1;
           progress = true;
         }
-        i = i + 1;
+        i += 1;
       }
     }
     if left == 0 {
@@ -1436,13 +1436,13 @@ pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
           park = i as i32;
           i = pairs.len();
         }
-        i = i + 1;
+        i += 1;
       }
     };
     if park < 0 {
       return Result.Ok(0);
     }
-    parks = parks + 1;
+    parks += 1;
     if parks > pairs.len() as i32 {
       return Result.Err("pm_arm64: the cycle park bound was exceeded (a pair set of " + format("{}", pairs.len() as i64) + " cannot need more parks)");
     }

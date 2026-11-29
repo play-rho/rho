@@ -258,7 +258,7 @@ fn super_impls_here(mut ck: Ck, tr: Node, target: string, m: Module, depth: i32)
           if imps.get(k).get().trait_name == sname && imps.get(k).get().target == target {
             here = true;
           }
-          k = k + 1;
+          k += 1;
         }
         if !here {
           bail(mut ck, "impl '" + tr.name + "' requires an impl of supertrait '" + sname + "' in the same module");
@@ -294,7 +294,7 @@ fn seat_member(mut ck: Ck, mut d: Node, m: Module, f: Node, self_ty: Ty) {
           let mut j: usize = 0;
           while j < existing.len() {
             overs.push(existing.get(j).get());
-            j = j + 1;
+            j += 1;
           }
         },
         Option.None => {},
@@ -333,7 +333,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     let imps = impls_of_module(ck, gm);
     for other in imps.items() {
       if other.trait_name == tn && other.target == d.target {
-        same_pair = same_pair + 1;
+        same_pair += 1;
       }
     }
   }
@@ -713,7 +713,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         while k < d.methods.len() {
           let pin = d.methods.get(k).get();
           if pin.kind != NodeKind.TypeSeat {
-            k = k + 1;
+            k += 1;
             continue;
           }
           let mut declared = false;
@@ -733,7 +733,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
             if other.kind == NodeKind.TypeSeat && other.name == pin.name {
               dbl = true;
             }
-            j = j + 1;
+            j += 1;
           }
           if dbl {
             bail(mut ck, "the seat '" + pin.name + "' is pinned twice in this impl");
@@ -754,7 +754,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
             Option.None => {},
           }
           ck.cur_gps = saved_gps5;
-          k = k + 1;
+          k += 1;
         }
         for sm2 in ts.decl.members.items() {
           if sm2.kind != NodeKind.TypeSeat {
@@ -783,7 +783,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           if d.methods.get(j).get().name == mem.name {
             found = true;
           }
-          j = j + 1;
+          j += 1;
         }
         if !found && mem.body == Option.None {
           bail(mut ck, "the impl is missing '" + mem.name + "'");
@@ -818,7 +818,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     let mut ti: usize = 0;
     while ti < d.targs.len() {
       tinst.push(Ty.Var(d.targs.get(ti).get()));
-      ti = ti + 1;
+      ti += 1;
     }
     self_ty = Ty.App(d.target, tinst.items(), "");
   }
@@ -831,7 +831,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           if d.methods.get(j).get().name == mem.name {
             provided = true;
           }
-          j = j + 1;
+          j += 1;
         }
         if !provided {
           match mem.body {
@@ -861,7 +861,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         // an explicitly-typed self never moves)
         ck.rec.recv.push(CkNamed { owner: d.span.off, name: f.name, ty: self_ty });
       }
-      k = k + 1;
+      k += 1;
     }
   };
   // a generic impl's methods carry the impl's own generics — the
@@ -872,11 +872,11 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     while k < d.methods.len() {
       let mut f = d.methods.get(k).get();
       if f.kind == NodeKind.TypeSeat {
-        k = k + 1;
+        k += 1;
         continue;
       }
       if f.gparams.len() > 0 {
-        k = k + 1;
+        k += 1;
         continue;
       }
       let mut t: usize = 0;
@@ -886,9 +886,9 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         f.gparams.push(d.gparams.get(t).get());
         // C-2a: the graft's own row
         ck.rec.grafts.push(CkGraft { owner: d.span.off, name: f.name, gp: d.gparams.get(t).get() });
-        t = t + 1;
+        t += 1;
       }
-      k = k + 1;
+      k += 1;
     }
   }
   // the methods themselves check as fns (2b: a pin is not a fn —
@@ -898,7 +898,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   while k2 < d.methods.len() {
     let mut mf = d.methods.get(k2).get();
     if mf.kind == NodeKind.TypeSeat {
-      k2 = k2 + 1;
+      k2 += 1;
       continue;
     }
     // §25 pin-the-node: Self in a declared signature substitutes
@@ -916,7 +916,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         },
         Option.None => {},
       }
-      pi3 = pi3 + 1;
+      pi3 += 1;
     }
     match mf.ret {
       Option.Some(r2) => {
@@ -937,7 +937,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         Option.None => {},
       }
     }
-    k2 = k2 + 1;
+    k2 += 1;
   }
 }
 // the printf-family anchor law (boot's pick_overload anchor
@@ -1056,7 +1056,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
           let mut cur = rhs;
           let mut guard: i32 = 0;
           while guard < 64 {
-            guard = guard + 1;
+            guard += 1;
             match cur {
               Ty.App(cn, cargs, _) => {
                 if len(cargs) > 0 {
@@ -1128,7 +1128,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       let mut gi5: usize = 0;
       while gi5 < d.gparams.len() {
         ck.cur_gps.push(d.gparams.get(gi5).get());
-        gi5 = gi5 + 1;
+        gi5 += 1;
       }
       // 2d (30.5): a BARE identifier naming a declared seat is
       // the projection Self.Seat — the rewrite lands on the NODE
@@ -1139,7 +1139,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
         let mut mm2 = d.members.get(mmi).get();
         // W.0.4.0 2a: a seat is not a method signature
         if mm2.kind == NodeKind.TypeSeat {
-          mmi = mmi + 1;
+          mmi += 1;
           continue;
         }
         let mut pi5: usize = 0;
@@ -1151,7 +1151,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
             },
             Option.None => {},
           }
-          pi5 = pi5 + 1;
+          pi5 += 1;
         }
         match mm2.ret {
           Option.Some(rt4) => {
@@ -1160,7 +1160,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
           },
           Option.None => {},
         }
-        mmi = mmi + 1;
+        mmi += 1;
       }
       ck.cur_gps = saved_gps4;
     }
@@ -1174,7 +1174,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       let mut gi4: usize = 0;
       while gi4 < d.gparams.len() {
         ck.cur_gps.push(d.gparams.get(gi4).get());
-        gi4 = gi4 + 1;
+        gi4 += 1;
       }
       if d.kind == NodeKind.StructDecl {
         let mut fi2: usize = 0;
@@ -1188,7 +1188,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
             _ => {},
           }
           ty_validate_decl(mut ck, d.fields.get(fi2).get().ty);
-          fi2 = fi2 + 1;
+          fi2 += 1;
         }
         // W.0.4.0 §31 (3a): the repr(C) field law + the boundary
         // layout row
@@ -1200,12 +1200,12 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
           let mut ti3: usize = 0;
           while ti3 < vd2.tuple_tys.len() {
             ty_validate_decl(mut ck, vd2.tuple_tys.get(ti3).get());
-            ti3 = ti3 + 1;
+            ti3 += 1;
           }
           let mut fi3: usize = 0;
           while fi3 < vd2.fields.len() {
             ty_validate_decl(mut ck, vd2.fields.get(fi3).get().ty);
-            fi3 = fi3 + 1;
+            fi3 += 1;
           }
         }
       }
@@ -1225,7 +1225,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
             let mut og3: usize = 0;
             while og3 < ots2.decl.gparams.len() {
               ck.cur_gps.push(ots2.decl.gparams.get(og3).get());
-              og3 = og3 + 1;
+              og3 += 1;
             }
           },
           Option.None => {},
@@ -1234,7 +1234,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       let mut gi3: usize = 0;
       while gi3 < d.gparams.len() {
         ck.cur_gps.push(d.gparams.get(gi3).get());
-        gi3 = gi3 + 1;
+        gi3 += 1;
       }
       let mut pi4: usize = 0;
       while pi4 < d.params.len() {
@@ -1248,7 +1248,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
           },
           Option.None => {},
         }
-        pi4 = pi4 + 1;
+        pi4 += 1;
       }
       match d.ret {
         Option.Some(rt3) => {
@@ -1339,7 +1339,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
                     if !c_lane_seat_ok(ck, m, cps[cpi]) {
                       bail(mut ck, "extern \"C\" seats cross as C scalars (integers, floats, bool, ptr[T], a payload-free enum) — '" + render(cps[cpi]) + "' is managed; pass ptr[T] and a length parameter");
                     }
-                    cpi = cpi + 1;
+                    cpi += 1;
                   }
                   if len(crs) == 1 && !same(crs[0], Ty.Unit) {
                     if !c_lane_seat_ok(ck, m, crs[0]) {
@@ -1493,7 +1493,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
     let mut wi = warn_base;
     while wi < ck.warns.len() {
       ck.rec.warns.push(ck.warns.get(wi).get());
-      wi = wi + 1;
+      wi += 1;
     }
   };
   ck.recs.push(ck.rec);
@@ -1612,7 +1612,7 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
       if dd.kind == NodeKind.ConstDecl && dd.name == name {
         decl = Option.Some(dd);
       }
-      di = di + 1;
+      di += 1;
     }
     match decl {
       Option.None => {
@@ -1637,7 +1637,7 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
         }
       },
     }
-    si = si + 1;
+    si += 1;
   }
   fold_consts(mut ck, root);
   for d in root.pf.decls.items() {

@@ -76,7 +76,7 @@ pub fn build_buf_fill(mut f: KFn) {
   let mut i = 0;
   while i < 4 {
     f.params.push(ValT.I32);
-    i = i + 1;
+    i += 1;
   }
   // local 4: i
   f.locals.push(ValT.I32);
@@ -110,7 +110,7 @@ pub fn build_strcat2(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 4 {
     f.params.push(ValT.I32);
-    i = i + 1;
+    i += 1;
   }
   f.results.push(ValT.I32);
   // local 4: d
@@ -152,7 +152,7 @@ pub fn build_append(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 4 {
     f.params.push(ValT.I32);
-    i = i + 1;
+    i += 1;
   }
   f.results.push(ValT.I32);
   // in place: heap-resident, rc==1, cap fits
@@ -209,7 +209,7 @@ pub fn build_append_ch(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 4 {
     f.params.push(ValT.I32);
-    i = i + 1;
+    i += 1;
   }
   f.results.push(ValT.I32);
   // local 4: r
@@ -327,7 +327,7 @@ pub fn build_slice_copy(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 3 {
     f.params.push(ValT.I32);
-    i = i + 1;
+    i += 1;
   }
   f.results.push(ValT.I32);
   // local 3: d
@@ -390,7 +390,7 @@ pub fn build_sb_cat(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 3 {
     f.params.push(ValT.I32);
-    i = i + 1;
+    i += 1;
   }
   f.results.push(ValT.I32);
   // local 3: r
@@ -425,7 +425,7 @@ pub fn build_sb_fill(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 3 {
     f.params.push(ValT.I32);
-    i = i + 1;
+    i += 1;
   }
   f.results.push(ValT.I32);
   // local 3: r
@@ -467,7 +467,7 @@ pub fn build_sb_zfill(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 4 {
     f.params.push(ValT.I32);
-    i = i + 1;
+    i += 1;
   }
   f.results.push(ValT.I32);
   // local 4: pad

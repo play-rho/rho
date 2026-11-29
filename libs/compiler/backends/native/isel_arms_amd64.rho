@@ -717,7 +717,7 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
         },
         _ => {},
       }
-      ci = ci + 1;
+      ci += 1;
     }
     if ri != ins.dst as usize && !(pdst && ri > ins.dst as usize && ri < ins.dst as usize + row_w(f, ins.dst as usize) as usize) && iv.start <= cpos && iv.end > cpos {
       park = true;
@@ -744,7 +744,7 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
         }
       }
     }
-    ri = ri + 1;
+    ri += 1;
   }
   // the argregs load from the slots — each class counts
   // its own positions (float args seat from xmm0.., 7a);
@@ -780,7 +780,7 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
                 } else {
                   glanes.push(q);
                 }
-                q = q + 1;
+                q += 1;
               }
             };
             let gc = glanes.len() as i32;
@@ -792,7 +792,7 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
                   wslot.push(sel.slot_of.get((r2 + glanes.get(q2).get()) as usize).get());
                   wseat.push(wseat.len() as i32);
                   wfp.push(0);
-                  q2 = q2 + 1;
+                  q2 += 1;
                 }
               } else {
                 let mut q2: usize = 0;
@@ -805,10 +805,10 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
                       emit_spill_load(mut a, arc, sel.slot_of.get((r2 + glanes.get(q2).get()) as usize).get());
                     },
                   }
-                  q2 = q2 + 1;
+                  q2 += 1;
                 }
               }
-              gi = gi + gc;
+              gi += gc;
             }
             if fc > 0 {
               if fi + fc > 8 {
@@ -817,7 +817,7 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
                   wslot.push(sel.slot_of.get((r2 + flanes.get(q3).get()) as usize).get());
                   wseat.push(wseat.len() as i32);
                   wfp.push(lane_at(f, (r2 + flanes.get(q3).get()) as i32));
-                  q3 = q3 + 1;
+                  q3 += 1;
                 }
               } else {
                 let mut q3: usize = 0;
@@ -831,10 +831,10 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
                       emit_flt_load(mut a, fln, arc, sel.slot_of.get((r2 + flanes.get(q3).get()) as usize).get());
                     },
                   }
-                  q3 = q3 + 1;
+                  q3 += 1;
                 }
               }
-              fi = fi + fc;
+              fi += fc;
             }
           } else if lane_is_flty(lane_at(f, r2 as i32)) {
             let cln = lane_at(f, r2 as i32);
@@ -852,7 +852,7 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
                 },
               }
             }
-            fi = fi + 1;
+            fi += 1;
           } else {
             if gi >= 6 {
               wslot.push(sel.slot_of.get(r2 as usize).get());
@@ -868,12 +868,12 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
                 },
               }
             }
-            gi = gi + 1;
+            gi += 1;
           }
         },
         _ => {},
       }
-      ci = ci + 1;
+      ci += 1;
     }
     // D2-LNX cut 1: the call's rel32 target — a module fn's own
     // label, or the extern "C" stub's (THE FIXUPS-SCAN LAW's other
@@ -908,7 +908,7 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
           emit_spill_load(mut a, 0, wslot.get(wi).get());
           emit_win_gpr(mut a, 0, wseat.get(wi).get() * 8);
         }
-        wi = wi + 1;
+        wi += 1;
       }
       // D2-LNX cut 5: THE AL LAW — a variadic C call seats the
       // count of vector registers used in AL (SysV's caller law;
@@ -1047,9 +1047,9 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
           let vr0 = (ins.dst + q0) as usize;
           if sel.slot_of.get(vr0).get() < 0 {
             sel.slot_of.set(vr0, sel.frameslots);
-            sel.frameslots = sel.frameslots + 1;
+            sel.frameslots += 1;
           }
-          q0 = q0 + 1;
+          q0 += 1;
         }
       };
       let gret2 = vec_of([0, 2, 1, 8, 9]);
@@ -1059,11 +1059,11 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
         let mut q: u32 = 0;
         while q < w {
           if lane_is_flty(lane_at(f, (ins.dst + q) as i32)) {
-            fc2 = fc2 + 1;
+            fc2 += 1;
           } else {
-            gc2 = gc2 + 1;
+            gc2 += 1;
           }
-          q = q + 1;
+          q += 1;
         }
       };
       if gc2 > 5 || fc2 > 8 {
@@ -1079,12 +1079,12 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
           let slot = sel.slot_of.get(vr).get();
           if lane_is_flty(lane_at(f, vr as i32)) {
             emit_flt_store(mut a, lane_at(f, vr as i32), fk2, slot);
-            fk2 = fk2 + 1;
+            fk2 += 1;
           } else {
             emit_spill_store(mut a, gret2.get(gk2).get(), slot);
-            gk2 = gk2 + 1;
+            gk2 += 1;
           }
-          q = q + 1;
+          q += 1;
         }
       };
       // phase B: each homed lane loads its slot
@@ -1115,7 +1115,7 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
               }
             }
           }
-          q = q + 1;
+          q += 1;
         }
       }
     } else if lane_is_flty(lane_at(f, ins.dst as i32)) {
@@ -1180,7 +1180,7 @@ pub fn isel_arm_call_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
           }
         }
       }
-      ri = ri + 1;
+      ri += 1;
     }
   };
   return Result.Ok(true);
@@ -1211,7 +1211,7 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
     let mut pi2: usize = 0;
     while pi2 < cargs.len() {
       pargs.push(cargs.get(pi2).get());
-      pi2 = pi2 + 1;
+      pi2 += 1;
     }
   };
   let pdst = ins.dst as usize < f.reg_tys.len() && is_row(f, ins.dst as usize);
@@ -1233,7 +1233,7 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
           },
           _ => {},
         }
-        ci = ci + 1;
+        ci += 1;
       }
       if ri != ins.dst as usize && !(pdst && ri > ins.dst as usize && ri < ins.dst as usize + row_w(f, ins.dst as usize) as usize) && iv.start <= cpos && iv.end > cpos {
         park = true;
@@ -1260,7 +1260,7 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
           }
         }
       }
-      ri = ri + 1;
+      ri += 1;
     }
   };
   // the argregs: rdi = the box (the pair's lane 1), then
@@ -1299,7 +1299,7 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
                 } else {
                   glanes.push(q);
                 }
-                q = q + 1;
+                q += 1;
               }
             };
             let gc = glanes.len() as i32;
@@ -1311,7 +1311,7 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
                   wslot.push(sel.slot_of.get((r2 + glanes.get(q2).get()) as usize).get());
                   wseat.push(wseat.len() as i32);
                   wfp.push(0);
-                  q2 = q2 + 1;
+                  q2 += 1;
                 }
               } else {
                 let mut q2: usize = 0;
@@ -1324,10 +1324,10 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
                       emit_spill_load(mut a, arc, sel.slot_of.get((r2 + glanes.get(q2).get()) as usize).get());
                     },
                   }
-                  q2 = q2 + 1;
+                  q2 += 1;
                 }
               }
-              gi = gi + gc;
+              gi += gc;
             }
             if fc > 0 {
               if fi + fc > 8 {
@@ -1336,7 +1336,7 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
                   wslot.push(sel.slot_of.get((r2 + flanes.get(q3).get()) as usize).get());
                   wseat.push(wseat.len() as i32);
                   wfp.push(lane_at(f, (r2 + flanes.get(q3).get()) as i32));
-                  q3 = q3 + 1;
+                  q3 += 1;
                 }
               } else {
                 let mut q3: usize = 0;
@@ -1350,10 +1350,10 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
                       emit_flt_load(mut a, fln, arc, sel.slot_of.get((r2 + flanes.get(q3).get()) as usize).get());
                     },
                   }
-                  q3 = q3 + 1;
+                  q3 += 1;
                 }
               }
-              fi = fi + fc;
+              fi += fc;
             }
           } else if lane_is_flty(lane_at(f, r2 as i32)) {
             let cln = lane_at(f, r2 as i32);
@@ -1371,7 +1371,7 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
                 },
               }
             }
-            fi = fi + 1;
+            fi += 1;
           } else {
             if gi >= 6 {
               wslot.push(slot2);
@@ -1387,12 +1387,12 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
                 },
               }
             }
-            gi = gi + 1;
+            gi += 1;
           }
         },
         _ => {},
       }
-      ci = ci + 1;
+      ci += 1;
     }
     // r10 = the address lane (the parks guaranteed the
     // pair's slots; the lea materialized &fn into r10 for
@@ -1420,7 +1420,7 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
           emit_spill_load(mut a, 0, wslot.get(wi).get());
           emit_win_gpr(mut a, 0, wseat.get(wi).get() * 8);
         }
-        wi = wi + 1;
+        wi += 1;
       }
       // call r10 (FF /2 — 41? no: r10's rex is the B bit:
       // 41 FF D2)
@@ -1521,9 +1521,9 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
           let vr0 = (ins.dst + q0) as usize;
           if sel.slot_of.get(vr0).get() < 0 {
             sel.slot_of.set(vr0, sel.frameslots);
-            sel.frameslots = sel.frameslots + 1;
+            sel.frameslots += 1;
           }
-          q0 = q0 + 1;
+          q0 += 1;
         }
       };
       let gret2 = vec_of([0, 2, 1, 8, 9]);
@@ -1533,11 +1533,11 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
         let mut q: u32 = 0;
         while q < w {
           if lane_is_flty(lane_at(f, (ins.dst + q) as i32)) {
-            fc2 = fc2 + 1;
+            fc2 += 1;
           } else {
-            gc2 = gc2 + 1;
+            gc2 += 1;
           }
-          q = q + 1;
+          q += 1;
         }
       };
       if gc2 > 5 || fc2 > 8 {
@@ -1552,12 +1552,12 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
           let slot3 = sel.slot_of.get(vr).get();
           if lane_is_flty(lane_at(f, vr as i32)) {
             emit_flt_store(mut a, lane_at(f, vr as i32), fk2, slot3);
-            fk2 = fk2 + 1;
+            fk2 += 1;
           } else {
             emit_spill_store(mut a, gret2.get(gk2).get(), slot3);
-            gk2 = gk2 + 1;
+            gk2 += 1;
           }
-          q = q + 1;
+          q += 1;
         }
       };
       {
@@ -1587,7 +1587,7 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
               }
             }
           }
-          q = q + 1;
+          q += 1;
         }
       }
     } else if lane_is_flty(lane_at(f, ins.dst as i32)) {
@@ -1652,7 +1652,7 @@ pub fn isel_arm_callfn_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, bas
           }
         }
       }
-      ri = ri + 1;
+      ri += 1;
     }
   };
   return Result.Ok(true);

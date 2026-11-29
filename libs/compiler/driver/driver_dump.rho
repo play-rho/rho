@@ -82,15 +82,15 @@ pub fn dump_escape(s: string) -> string {
   while i < n {
     let b = s[i];
     if b == 34 {
-      out = out + "\\\"";
+      out += "\\\"";
     } else if b == 92 {
-      out = out + "\\\\";
+      out += "\\\\";
     } else if b >= 32 && b < 127 {
-      out = out + byte_str(b);
+      out += byte_str(b);
     } else {
-      out = out + "\\x" + format("{:02x}", b);
+      out += "\\x" + format("{:02x}", b);
     }
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -107,20 +107,20 @@ pub fn dump_tokens(fname: string, src: string) -> string {
       let toks = o.toks;
       for t in toks.items() {
         if t.kind == TokKind.Ident {
-          out = out + "ident " + t.text + "\n";
+          out += "ident " + t.text + "\n";
         } else if t.kind == TokKind.Int {
           // CUT 11c: the width suffix rides the token's text
           if t.text != "" {
-            out = out + "int " + format("{}", t.ival) + " " + t.text + "\n";
+            out += "int " + format("{}", t.ival) + " " + t.text + "\n";
           } else {
-            out = out + "int " + format("{}", t.ival) + "\n";
+            out += "int " + format("{}", t.ival) + "\n";
           }
         } else if t.kind == TokKind.Float {
-          out = out + "float 0x" + format("{:016x}", wasm.f64_bits(t.fval)) + "\n";
+          out += "float 0x" + format("{:016x}", wasm.f64_bits(t.fval)) + "\n";
         } else if t.kind == TokKind.Str {
-          out = out + "string " + format("{}", len(t.text)) + " " + dump_escape(t.text) + "\n";
+          out += "string " + format("{}", len(t.text)) + " " + dump_escape(t.text) + "\n";
         } else {
-          out = out + kind_name(t.kind) + "\n";
+          out += kind_name(t.kind) + "\n";
         }
       }
       return out;
@@ -141,8 +141,8 @@ pub fn ind(d: i32) -> string {
   let mut out = "";
   let mut i = 0;
   while i < d {
-    out = out + "  ";
-    i = i + 1;
+    out += "  ";
+    i += 1;
   }
   return out;
 }
@@ -151,21 +151,21 @@ pub fn ast_escape(s: string, triple: bool) -> string {
   if triple {
     out = "$";
   }
-  out = out + "\"";
+  out += "\"";
   let n = len(s);
   let mut i: usize = 0;
   while i < n {
     let b = s[i];
     if b == 34 {
-      out = out + "\\\"";
+      out += "\\\"";
     } else if b == 92 {
-      out = out + "\\\\";
+      out += "\\\\";
     } else if b >= 32 && b < 127 {
-      out = out + byte_str(b);
+      out += byte_str(b);
     } else {
-      out = out + "\\x" + format("{:02X}", b);
+      out += "\\x" + format("{:02X}", b);
     }
-    i = i + 1;
+    i += 1;
   }
   return out + "\"";
 }
@@ -174,15 +174,15 @@ pub fn render_gparams(gp: Vec[GParam]) -> string {
   let mut i: usize = 0;
   while i < gp.len() {
     if i > 0 {
-      out = out + " ";
+      out += " ";
     }
-    out = out + gp.get(i).get().name + ":";
+    out += gp.get(i).get().name + ":";
     let mut b: usize = 0;
     while b < gp.get(i).get().bounds.len() {
-      out = out + " " + gp.get(i).get().bounds.get(b).get();
-      b = b + 1;
+      out += " " + gp.get(i).get().bounds.get(b).get();
+      b += 1;
     }
-    i = i + 1;
+    i += 1;
   }
   return out + "]";
 }
@@ -191,24 +191,24 @@ pub fn render_params(ps: Vec[Param]) -> string {
   let mut i: usize = 0;
   while i < ps.len() {
     if i > 0 {
-      out = out + " ";
+      out += " ";
     }
     if ps.get(i).get().is_mut {
-      out = out + "mut ";
+      out += "mut ";
     }
-    out = out + ps.get(i).get().name + ": ";
+    out += ps.get(i).get().name + ": ";
     match ps.get(i).get().ty {
       Option.Some(t) => {
-        out = out + check.render(t);
+        out += check.render(t);
       },
       Option.None => {
-        out = out + "_bare";
+        out += "_bare";
       },
     }
     if ps.get(i).get().variadic {
-      out = out + "...";
+      out += "...";
     }
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -217,115 +217,115 @@ pub fn dump_node(n: Node, d: i32) -> string {
   let mut out = ind(d);
   if k == NodeKind.Fn {
     if n.owner != "" {
-      out = out + "fn " + n.owner + "." + n.name + " ";
+      out += "fn " + n.owner + "." + n.name + " ";
     } else {
-      out = out + "fn " + n.name + " ";
+      out += "fn " + n.name + " ";
     }
-    out = out + render_gparams(n.gparams);
-    out = out + " (" + render_params(n.params) + ")";
+    out += render_gparams(n.gparams);
+    out += " (" + render_params(n.params) + ")";
     match n.ret {
       Option.Some(t) => {
-        out = out + " -> " + check.render(t);
+        out += " -> " + check.render(t);
       },
       Option.None => {},
     }
     // A1: the where seat rides the dump
     if n.wheres.len() > 0 {
-      out = out + " where " + render_gparams(n.wheres);
+      out += " where " + render_gparams(n.wheres);
     }
     if n.is_pub {
-      out = out + " pub";
+      out += " pub";
     }
-    out = out + "\n";
+    out += "\n";
     match n.body {
       Option.Some(b) => {
-        out = out + dump_node(b, d + 1);
+        out += dump_node(b, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.StructDecl {
-    out = out + "struct " + n.name + " " + render_gparams(n.gparams);
+    out += "struct " + n.name + " " + render_gparams(n.gparams);
     if n.repr_c {
       // §31
-      out = out + " repr(C)";
+      out += " repr(C)";
     }
     if n.is_pub {
-      out = out + " pub";
+      out += " pub";
     }
-    out = out + "\n";
+    out += "\n";
     for fd in n.fields.items() {
       if fd.is_pub {
-        out = out + ind(d + 1) + "field pub " + fd.name + ": " + check.render(fd.ty) + "\n";
+        out += ind(d + 1) + "field pub " + fd.name + ": " + check.render(fd.ty) + "\n";
       } else {
-        out = out + ind(d + 1) + "field " + fd.name + ": " + check.render(fd.ty) + "\n";
+        out += ind(d + 1) + "field " + fd.name + ": " + check.render(fd.ty) + "\n";
       }
     }
     return out;
   }
   if k == NodeKind.EnumDecl {
-    out = out + "enum " + n.name + " " + render_gparams(n.gparams);
+    out += "enum " + n.name + " " + render_gparams(n.gparams);
     if n.is_pub {
-      out = out + " pub";
+      out += " pub";
     }
-    out = out + "\n";
+    out += "\n";
     for v in n.variants.items() {
-      out = out + ind(d + 1) + "variant " + v.name + " form=" + format("{}", v.form);
+      out += ind(d + 1) + "variant " + v.name + " form=" + format("{}", v.form);
       if v.form == 1 {
-        out = out + " (";
+        out += " (";
         let mut t: usize = 0;
         while t < v.tuple_tys.len() {
           if t > 0 {
-            out = out + ", ";
+            out += ", ";
           }
-          out = out + check.render(v.tuple_tys.get(t).get());
-          t = t + 1;
+          out += check.render(v.tuple_tys.get(t).get());
+          t += 1;
         }
-        out = out + ")";
+        out += ")";
       } else if v.form == 2 {
-        out = out + " {";
+        out += " {";
         let mut t: usize = 0;
         while t < v.fields.len() {
           if t > 0 {
-            out = out + ", ";
+            out += ", ";
           }
           if v.fields.get(t).get().is_pub {
-            out = out + "pub ";
+            out += "pub ";
           }
-          out = out + v.fields.get(t).get().name + ": " + check.render(v.fields.get(t).get().ty);
-          t = t + 1;
+          out += v.fields.get(t).get().name + ": " + check.render(v.fields.get(t).get().ty);
+          t += 1;
         }
-        out = out + "}";
+        out += "}";
       }
-      out = out + "\n";
+      out += "\n";
     }
     return out;
   }
   if k == NodeKind.TraitDecl {
-    out = out + "trait " + n.name;
+    out += "trait " + n.name;
     // A1: the supertrait set
     if n.supers.len() > 0 {
-      out = out + " :";
+      out += " :";
       let mut si: usize = 0;
       while si < n.supers.len() {
-        out = out + " " + n.supers.get(si).get();
-        si = si + 1;
+        out += " " + n.supers.get(si).get();
+        si += 1;
       }
     }
     if n.is_pub {
-      out = out + " pub";
+      out += " pub";
     }
-    out = out + "\n";
+    out += "\n";
     let mut i: usize = 0;
     while i < n.members.len() {
-      out = out + dump_node(n.members.get(i).get(), d + 1);
-      i = i + 1;
+      out += dump_node(n.members.get(i).get(), d + 1);
+      i += 1;
     }
     return out;
   }
   if k == NodeKind.ImplDecl {
-    out = out + if n.derived {
+    out += if n.derived {
       "derive impl "
     } else {
       "impl "
@@ -333,80 +333,80 @@ pub fn dump_node(n: Node, d: i32) -> string {
     let mut i: usize = 0;
     while i < n.trait_segs.len() {
       if i > 0 {
-        out = out + ".";
+        out += ".";
       }
-      out = out + n.trait_segs.get(i).get();
-      i = i + 1;
+      out += n.trait_segs.get(i).get();
+      i += 1;
     }
-    out = out + " for " + n.target;
+    out += " for " + n.target;
     if n.targs.len() > 0 {
-      out = out + "[";
+      out += "[";
       let mut t: usize = 0;
       while t < n.targs.len() {
         if t > 0 {
-          out = out + ", ";
+          out += ", ";
         }
-        out = out + n.targs.get(t).get();
-        t = t + 1;
+        out += n.targs.get(t).get();
+        t += 1;
       }
-      out = out + "]";
+      out += "]";
     }
-    out = out + "\n";
+    out += "\n";
     let mut mi: usize = 0;
     while mi < n.methods.len() {
-      out = out + dump_node(n.methods.get(mi).get(), d + 1);
-      mi = mi + 1;
+      out += dump_node(n.methods.get(mi).get(), d + 1);
+      mi += 1;
     }
     return out;
   }
   if k == NodeKind.TypeSeat {
-    out = out + "type " + n.name;
+    out += "type " + n.name;
     match n.ty_ann {
       Option.Some(t) => {
-        out = out + " = " + check.render(t);
+        out += " = " + check.render(t);
       },
       Option.None => {},
     }
-    out = out + "\n";
+    out += "\n";
     return out;
   }
   if k == NodeKind.ConstDecl {
-    out = out + "const " + n.name;
+    out += "const " + n.name;
     match n.ty_ann {
       Option.Some(t) => {
-        out = out + " : " + check.render(t);
+        out += " : " + check.render(t);
       },
       Option.None => {},
     }
     if n.is_pub {
-      out = out + " pub";
+      out += " pub";
     }
-    out = out + "\n";
+    out += "\n";
     match n.init {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.StaticDecl {
-    out = out + "static mut " + n.name + " : ";
+    out += "static mut " + n.name + " : ";
     match n.ty_ann {
       Option.Some(t) => {
-        out = out + check.render(t);
+        out += check.render(t);
       },
       Option.None => {
-        out = out + "<null>";
+        out += "<null>";
       },
     }
     if n.is_pub {
-      out = out + " pub";
+      out += " pub";
     }
-    out = out + "\n";
+    out += "\n";
     match n.init {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
@@ -414,45 +414,45 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.ExternDecl {
     if len(n.ext_mod) > 0 {
-      out = out + "extern \"" + n.ext_mod + "\" \"" + n.name + "\" : ";
+      out += "extern \"" + n.ext_mod + "\" \"" + n.name + "\" : ";
     } else {
-      out = out + "extern " + n.name + " : ";
+      out += "extern " + n.name + " : ";
     }
     match n.ty_ann {
       Option.Some(t) => {
-        out = out + check.render(t);
+        out += check.render(t);
       },
       Option.None => {
         out = out + "?";
       },
     }
-    out = out + "\n";
+    out += "\n";
     return out;
   }
   if k == NodeKind.UseDecl {
-    out = out + "use";
+    out += "use";
     if n.is_pub {
-      out = out + " pub";
+      out += " pub";
     }
     let mut i: usize = 0;
     while i < n.use_segs.len() {
-      out = out + "." + n.use_segs.get(i).get();
-      i = i + 1;
+      out += "." + n.use_segs.get(i).get();
+      i += 1;
     }
     if n.use_star {
-      out = out + ".*";
+      out += ".*";
     }
     if n.use_as != "" {
-      out = out + " as " + n.use_as;
+      out += " as " + n.use_as;
     }
-    out = out + "\n";
+    out += "\n";
     return out;
   }
   if k == NodeKind.TestDecl {
-    out = out + "test " + ast_escape(n.test_name, false) + "\n";
+    out += "test " + ast_escape(n.test_name, false) + "\n";
     match n.body {
       Option.Some(b) => {
-        out = out + dump_node(b, d + 1);
+        out += dump_node(b, d + 1);
       },
       Option.None => {},
     }
@@ -460,25 +460,25 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   // the minimal statement/expression floor (H1.4 grows this)
   if k == NodeKind.Unsafe {
-    out = out + "unsafe\n";
+    out += "unsafe\n";
     match n.expr1 {
       Option.Some(b) => {
-        out = out + dump_node(b, d + 1);
+        out += dump_node(b, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.Block {
-    out = out + "block\n";
+    out += "block\n";
     let mut i: usize = 0;
     while i < n.stmts.len() {
-      out = out + dump_node(n.stmts.get(i).get(), d + 1);
-      i = i + 1;
+      out += dump_node(n.stmts.get(i).get(), d + 1);
+      i += 1;
     }
     match n.tail {
       Option.Some(t) => {
-        out = out + ind(d + 1) + "tail\n" + dump_node(t, d + 2);
+        out += ind(d + 1) + "tail\n" + dump_node(t, d + 2);
       },
       Option.None => {},
     }
@@ -487,23 +487,23 @@ pub fn dump_node(n: Node, d: i32) -> string {
   if k == NodeKind.Return {
     // W.0.2.3i3: the dump names the become form (boot's twin)
     if n.is_become {
-      out = out + "become\n";
+      out += "become\n";
     } else {
-      out = out + "return\n";
+      out += "return\n";
     }
     match n.expr1 {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.ExprStmt {
-    out = out + "expr;\n";
+    out += "expr;\n";
     match n.expr1 {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
@@ -529,11 +529,11 @@ pub fn dump_node(n: Node, d: i32) -> string {
     return out + "string " + ast_escape(n.sval, n.triple) + "\n";
   }
   if k == NodeKind.Path {
-    out = out + "path";
+    out += "path";
     let mut i: usize = 0;
     while i < n.segs.len() {
-      out = out + " " + n.segs.get(i).get();
-      i = i + 1;
+      out += " " + n.segs.get(i).get();
+      i += 1;
     }
     return out + "\n";
   }
@@ -542,20 +542,20 @@ pub fn dump_node(n: Node, d: i32) -> string {
     match n.lhs {
       Option.Some(pt) => {
         // W.0.2.3b: the destructuring let — pattern, then init
-        out = out + "let-pat : ";
+        out += "let-pat : ";
         match n.ty_ann {
           Option.Some(t) => {
-            out = out + check.render(t);
+            out += check.render(t);
           },
           Option.None => {
-            out = out + "_";
+            out += "_";
           },
         }
-        out = out + "\n";
-        out = out + dump_pat(pt, d + 1);
+        out += "\n";
+        out += dump_pat(pt, d + 1);
         match n.init {
           Option.Some(e) => {
-            out = out + dump_node(e, d + 1);
+            out += dump_node(e, d + 1);
           },
           Option.None => {},
         }
@@ -563,23 +563,23 @@ pub fn dump_node(n: Node, d: i32) -> string {
       },
       Option.None => {},
     }
-    out = out + "let ";
+    out += "let ";
     if n.is_mut {
-      out = out + "mut ";
+      out += "mut ";
     }
-    out = out + n.name + " : ";
+    out += n.name + " : ";
     match n.ty_ann {
       Option.Some(t) => {
-        out = out + check.render(t);
+        out += check.render(t);
       },
       Option.None => {
-        out = out + "_";
+        out += "_";
       },
     }
-    out = out + "\n";
+    out += "\n";
     match n.init {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
@@ -587,41 +587,41 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.Assign {
     if n.plain {
-      out = out + "assign =\n";
+      out += "assign =\n";
     } else {
-      out = out + "assign " + n.assign_op + "\n";
+      out += "assign " + n.assign_op + "\n";
     }
     match n.lhs {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     match n.rhs {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.If {
-    out = out + "if\n";
+    out += "if\n";
     match n.cond {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     match n.then_blk {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     match n.else_blk {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
@@ -631,33 +631,33 @@ pub fn dump_node(n: Node, d: i32) -> string {
     // A3: the head pattern rides the dump
     if n.fpat != Option.None {
       if n.label != "" {
-        out = out + "for label\n";
+        out += "for label\n";
       } else {
-        out = out + "for\n";
+        out += "for\n";
       }
-      out = out + dump_pat(n.fpat.get(), d + 1);
+      out += dump_pat(n.fpat.get(), d + 1);
     } else {
       if n.label != "" {
-        out = out + "for label " + n.name + "\n";
+        out += "for label " + n.name + "\n";
       } else {
-        out = out + "for " + n.name + "\n";
+        out += "for " + n.name + "\n";
       }
     }
     match n.init {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     match n.hi {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     match n.body {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
@@ -665,19 +665,19 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.While {
     if n.label != "" {
-      out = out + "while label\n";
+      out += "while label\n";
     } else {
-      out = out + "while\n";
+      out += "while\n";
     }
     match n.cond {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     match n.body {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
@@ -685,38 +685,38 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.Loop {
     if n.label != "" {
-      out = out + "loop label\n";
+      out += "loop label\n";
     } else {
-      out = out + "loop\n";
+      out += "loop\n";
     }
     match n.body {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.Match {
-    out = out + "match\n";
+    out += "match\n";
     match n.scrutinee {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     let mut i: usize = 0;
     while i < n.arms.len() {
-      out = out + dump_arm(n.arms.get(i).get(), d + 1);
-      i = i + 1;
+      out += dump_arm(n.arms.get(i).get(), d + 1);
+      i += 1;
     }
     return out;
   }
   if k == NodeKind.Defer {
-    out = out + "defer\n";
+    out += "defer\n";
     match n.expr1 {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
@@ -724,14 +724,14 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.BreakK {
     if n.label != "" {
-      out = out + "break " + n.label + "\n";
+      out += "break " + n.label + "\n";
     } else {
-      out = out + "break _\n";
+      out += "break _\n";
     }
     // B3 (W.R19): the carried value dumps as a child row
     match n.expr1 {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
@@ -744,283 +744,283 @@ pub fn dump_node(n: Node, d: i32) -> string {
     return out + "continue _\n";
   }
   if k == NodeKind.Call {
-    out = out + "call\n";
+    out += "call\n";
     match n.callee {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     let mut i: usize = 0;
     while i < n.args.len() {
-      out = out + ind(d + 1);
+      out += ind(d + 1);
       let nm = n.arg_names.get(i).get();
       if nm != "" {
-        out = out + "arg " + nm + "=\n";
+        out += "arg " + nm + "=\n";
       } else {
-        out = out + "arg\n";
+        out += "arg\n";
       }
       if n.arg_mut.get(i).get() {
-        out = out + ind(d + 2) + "mut\n";
+        out += ind(d + 2) + "mut\n";
       }
-      out = out + dump_node(n.args.get(i).get(), d + 2);
-      i = i + 1;
+      out += dump_node(n.args.get(i).get(), d + 2);
+      i += 1;
     }
     return out;
   }
   if k == NodeKind.Method {
-    out = out + "method " + n.name + "\n";
+    out += "method " + n.name + "\n";
     match n.lhs {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     let mut i: usize = 0;
     while i < n.args.len() {
-      out = out + ind(d + 1);
+      out += ind(d + 1);
       let nm = n.arg_names.get(i).get();
       if nm != "" {
-        out = out + "arg " + nm + "=\n";
+        out += "arg " + nm + "=\n";
       } else {
-        out = out + "arg\n";
+        out += "arg\n";
       }
-      out = out + dump_node(n.args.get(i).get(), d + 2);
-      i = i + 1;
+      out += dump_node(n.args.get(i).get(), d + 2);
+      i += 1;
     }
     return out;
   }
   if k == NodeKind.Field {
-    out = out + "field " + n.name + "\n";
+    out += "field " + n.name + "\n";
     match n.lhs {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.Index {
-    out = out + "index\n";
+    out += "index\n";
     match n.lhs {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     match n.idx {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.Slice {
-    out = out + "slice\n";
+    out += "slice\n";
     match n.lhs {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     match n.lo {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {
-        out = out + ind(d + 1) + "lo-open\n";
+        out += ind(d + 1) + "lo-open\n";
       },
     }
     match n.hi {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {
-        out = out + ind(d + 1) + "hi-open\n";
+        out += ind(d + 1) + "hi-open\n";
       },
     }
     return out;
   }
   if k == NodeKind.StructLit {
-    out = out + "struct-lit";
+    out += "struct-lit";
     let mut i: usize = 0;
     while i < n.segs.len() {
-      out = out + " " + n.segs.get(i).get();
-      i = i + 1;
+      out += " " + n.segs.get(i).get();
+      i += 1;
     }
     if n.texprs.len() > 0 {
-      out = out + " [";
+      out += " [";
       let mut t: usize = 0;
       while t < n.texprs.len() {
         if t > 0 {
-          out = out + ", ";
+          out += ", ";
         }
-        out = out + check.render(n.texprs.get(t).get());
-        t = t + 1;
+        out += check.render(n.texprs.get(t).get());
+        t += 1;
       }
-      out = out + "]";
+      out += "]";
     }
-    out = out + "\n";
+    out += "\n";
     let mut fi: usize = 0;
     while fi < n.fvals.len() {
-      out = out + ind(d + 1) + "field " + n.fnames.get(fi).get() + "\n";
-      out = out + dump_node(n.fvals.get(fi).get(), d + 2);
-      fi = fi + 1;
+      out += ind(d + 1) + "field " + n.fnames.get(fi).get() + "\n";
+      out += dump_node(n.fvals.get(fi).get(), d + 2);
+      fi += 1;
     }
     return out;
   }
   if k == NodeKind.Make {
-    out = out + "make []";
+    out += "make []";
     match n.elem {
       Option.Some(t) => {
-        out = out + check.render(t);
+        out += check.render(t);
       },
       Option.None => {},
     }
-    out = out + "\n";
+    out += "\n";
     match n.count {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     match n.fill {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.SliceLit {
-    out = out + "slice-lit\n";
+    out += "slice-lit\n";
     let mut i: usize = 0;
     while i < n.pats.len() {
-      out = out + dump_node(n.pats.get(i).get(), d + 1);
-      i = i + 1;
+      out += dump_node(n.pats.get(i).get(), d + 1);
+      i += 1;
     }
     return out;
   }
   if k == NodeKind.ArrayRep {
     // W.0.2.3c: the repeat fill — the value, then the arity
-    out = out + "array-rep " + format("{}", n.ival) + "\n";
+    out += "array-rep " + format("{}", n.ival) + "\n";
     match n.expr1 {
       Option.Some(v0) => {
-        out = out + dump_node(v0, d + 1);
+        out += dump_node(v0, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.Tuple {
-    out = out + "tuple-lit\n";
+    out += "tuple-lit\n";
     let mut i: usize = 0;
     while i < n.pats.len() {
-      out = out + dump_node(n.pats.get(i).get(), d + 1);
-      i = i + 1;
+      out += dump_node(n.pats.get(i).get(), d + 1);
+      i += 1;
     }
     return out;
   }
   if k == NodeKind.TupIx {
-    out = out + "tuple-ix " + format("{}", n.ival) + "\n";
+    out += "tuple-ix " + format("{}", n.ival) + "\n";
     match n.lhs {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.WeakFrom {
-    out = out + "weak.from\n";
+    out += "weak.from\n";
     match n.expr1 {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.WeakNone {
-    out = out + "weak.none\n";
+    out += "weak.none\n";
     return out;
   }
   if k == NodeKind.Unary {
-    out = out + "unary " + n.op + "\n";
+    out += "unary " + n.op + "\n";
     match n.expr1 {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.Binary {
-    out = out + "binary " + n.op + "\n";
+    out += "binary " + n.op + "\n";
     match n.lhs {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     match n.rhs {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.Closure {
-    out = out + "closure (" + render_params(n.params) + ")";
+    out += "closure (" + render_params(n.params) + ")";
     match n.ret {
       Option.Some(t) => {
-        out = out + " -> " + check.render(t);
+        out += " -> " + check.render(t);
       },
       Option.None => {},
     }
-    out = out + "\n";
+    out += "\n";
     match n.body {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.Q {
-    out = out + "q\n";
+    out += "q\n";
     match n.expr1 {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.As {
-    out = out + "as ";
+    out += "as ";
     match n.to {
       Option.Some(t) => {
-        out = out + check.render(t);
+        out += check.render(t);
       },
       Option.None => {},
     }
-    out = out + "\n";
+    out += "\n";
     match n.expr1 {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
     return out;
   }
   if k == NodeKind.Panic {
-    out = out + "panic\n";
+    out += "panic\n";
     match n.expr1 {
       Option.Some(e) => {
-        out = out + dump_node(e, d + 1);
+        out += dump_node(e, d + 1);
       },
       Option.None => {},
     }
@@ -1032,20 +1032,20 @@ pub fn dump_arm(n: Node, d: i32) -> string {
   let mut out = ind(d) + "arm\n";
   match n.lhs {
     Option.Some(pa) => {
-      out = out + dump_pat(pa, d + 1);
+      out += dump_pat(pa, d + 1);
     },
     Option.None => {},
   }
   match n.guard {
     Option.Some(g) => {
-      out = out + ind(d + 1) + "guard\n" + dump_node(g, d + 2);
+      out += ind(d + 1) + "guard\n" + dump_node(g, d + 2);
     },
     Option.None => {},
   }
-  out = out + ind(d + 1) + "body\n";
+  out += ind(d + 1) + "body\n";
   match n.body {
     Option.Some(b) => {
-      out = out + dump_node(b, d + 2);
+      out += dump_node(b, d + 2);
     },
     Option.None => {},
   }
@@ -1067,7 +1067,7 @@ pub fn dump_pat(n: Node, d: i32) -> string {
     let mut o = out + "pat-lit\n";
     match n.expr1 {
       Option.Some(e) => {
-        o = o + dump_node(e, d + 1);
+        o += dump_node(e, d + 1);
       },
       Option.None => {},
     }
@@ -1078,25 +1078,25 @@ pub fn dump_pat(n: Node, d: i32) -> string {
     let mut i: usize = 0;
     while i < n.segs.len() {
       if i > 0 {
-        o = o + ".";
+        o += ".";
       }
-      o = o + n.segs.get(i).get();
-      i = i + 1;
+      o += n.segs.get(i).get();
+      i += 1;
     }
-    o = o + " form=" + format("{}", n.ival);
+    o += " form=" + format("{}", n.ival);
     if n.ival == 2 {
       let mut i: usize = 0;
       while i < n.fnames.len() {
-        o = o + " :" + n.fnames.get(i).get();
-        i = i + 1;
+        o += " :" + n.fnames.get(i).get();
+        i += 1;
       }
     }
-    o = o + "\n";
+    o += "\n";
     if n.ival == 1 {
       let mut i: usize = 0;
       while i < n.pats.len() {
-        o = o + dump_pat(n.pats.get(i).get(), d + 1);
-        i = i + 1;
+        o += dump_pat(n.pats.get(i).get(), d + 1);
+        i += 1;
       }
     }
     return o;
@@ -1106,17 +1106,17 @@ pub fn dump_pat(n: Node, d: i32) -> string {
     let mut i: usize = 0;
     while i < n.segs.len() {
       if i > 0 {
-        o = o + ".";
+        o += ".";
       }
-      o = o + n.segs.get(i).get();
-      i = i + 1;
+      o += n.segs.get(i).get();
+      i += 1;
     }
-    o = o + "\n";
+    o += "\n";
     let mut gi: usize = 0;
     while gi < n.fpats.len() {
-      o = o + ind(d + 1) + "field " + n.fnames.get(gi).get() + "\n";
-      o = o + dump_pat(n.fpats.get(gi).get(), d + 2);
-      gi = gi + 1;
+      o += ind(d + 1) + "field " + n.fnames.get(gi).get() + "\n";
+      o += dump_pat(n.fpats.get(gi).get(), d + 2);
+      gi += 1;
     }
     return o;
   }
@@ -1124,8 +1124,8 @@ pub fn dump_pat(n: Node, d: i32) -> string {
     let mut o = out + "pat-or\n";
     let mut i: usize = 0;
     while i < n.pats.len() {
-      o = o + dump_pat(n.pats.get(i).get(), d + 1);
-      i = i + 1;
+      o += dump_pat(n.pats.get(i).get(), d + 1);
+      i += 1;
     }
     return o;
   }
@@ -1133,8 +1133,8 @@ pub fn dump_pat(n: Node, d: i32) -> string {
     let mut o = out + "pat-tuple\n";
     let mut i: usize = 0;
     while i < n.pats.len() {
-      o = o + dump_pat(n.pats.get(i).get(), d + 1);
-      i = i + 1;
+      o += dump_pat(n.pats.get(i).get(), d + 1);
+      i += 1;
     }
     return o;
   }
@@ -1150,8 +1150,8 @@ pub fn indent_of(d: i32) -> string {
   let mut out = "";
   let mut i = 0;
   while i < d {
-    out = out + "  ";
-    i = i + 1;
+    out += "  ";
+    i += 1;
   }
   return out;
 }
@@ -1178,7 +1178,7 @@ pub fn dump_types_pat_binders(out: string, n: Node, d: i32) -> string {
     let mut i: usize = 0;
     while i < n.pats.len() {
       o = dump_types_pat_binders(o, n.pats.get(i).get(), d);
-      i = i + 1;
+      i += 1;
     }
     return o;
   }
@@ -1187,7 +1187,7 @@ pub fn dump_types_pat_binders(out: string, n: Node, d: i32) -> string {
     let mut i: usize = 0;
     while i < n.pats.len() {
       o = dump_types_pat_binders(o, n.pats.get(i).get(), d);
-      i = i + 1;
+      i += 1;
     }
     return o;
   }
@@ -1196,7 +1196,7 @@ pub fn dump_types_pat_binders(out: string, n: Node, d: i32) -> string {
     let mut i: usize = 0;
     while i < n.fpats.len() {
       o = dump_types_pat_binders(o, n.fpats.get(i).get(), d);
-      i = i + 1;
+      i += 1;
     }
     return o;
   }
@@ -1235,7 +1235,7 @@ pub fn dump_types_stmts(out: string, n: Node, d: i32, ck: Ck) -> string {
     let mut o = out;
     while i < n.stmts.len() {
       o = dump_types_stmts(o, n.stmts.get(i).get(), d, ck);
-      i = i + 1;
+      i += 1;
     }
     return o;
   }
@@ -1267,7 +1267,7 @@ pub fn dump_types_stmts(out: string, n: Node, d: i32, ck: Ck) -> string {
     let mut i: usize = 0;
     while i < n.arms.len() {
       o = dump_types_stmts(o, n.arms.get(i).get().body.get(), d, ck);
-      i = i + 1;
+      i += 1;
     }
     return o;
   }
@@ -1301,7 +1301,7 @@ pub fn dump_types_fn_body(out: string, f: Node, d: i32, ck: Ck) -> string {
             let mut si: usize = 0;
             while si < ots2.decl.gparams.len() {
               targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
-              si = si + 1;
+              si += 1;
             }
             pt = Option.Some(Ty.App(f.owner, targs.items(), ""));
           }
@@ -1310,7 +1310,7 @@ pub fn dump_types_fn_body(out: string, f: Node, d: i32, ck: Ck) -> string {
       }
     }
     o = dump_binder(o, "param", f.params.get(i).get().name, pt, d, "<inferred>");
-    i = i + 1;
+    i += 1;
   }
   match f.body {
     Option.Some(b) => {
@@ -1330,9 +1330,9 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
   if k == NodeKind.Fn {
     let mut o = out + "fn ";
     if n.owner != "" {
-      o = o + n.owner + ".";
+      o += n.owner + ".";
     }
-    o = o + n.name;
+    o += n.name;
     // defect 104 (the W.0.2.3a dump-parity tail): boot's checker
     // grafts the owner's names onto the METHOD NODE — the dump
     // reads the mutated gparams (owner's first, own appended).
@@ -1351,7 +1351,7 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
               if n.gparams.get(hj).get().name == og.name {
                 clash = true;
               }
-              hj = hj + 1;
+              hj += 1;
             }
             if !clash {
               gnames.push(og.name);
@@ -1364,25 +1364,25 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     let mut ni2: usize = 0;
     while ni2 < n.gparams.len() {
       gnames.push(n.gparams.get(ni2).get().name);
-      ni2 = ni2 + 1;
+      ni2 += 1;
     }
     if gnames.len() > 0 {
-      o = o + " [";
+      o += " [";
       let mut i: usize = 0;
       while i < gnames.len() {
         if i > 0 {
-          o = o + ", ";
+          o += ", ";
         }
-        o = o + gnames.get(i).get();
-        i = i + 1;
+        o += gnames.get(i).get();
+        i += 1;
       }
-      o = o + "]";
+      o += "]";
     }
-    o = o + " (";
+    o += " (";
     let mut j: usize = 0;
     while j < n.params.len() {
       if j > 0 {
-        o = o + ", ";
+        o += ", ";
       }
       // the bare self of a GENERIC owner prints its resolved
       // instance (boot stamps the annotation; a plain owner's
@@ -1403,7 +1403,7 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
               let mut si: usize = 0;
               while si < ots2.decl.gparams.len() {
                 targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
-                si = si + 1;
+                si += 1;
               }
               pt = Option.Some(Ty.App(n.owner, targs.items(), ""));
             }
@@ -1411,47 +1411,47 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
           Option.None => {},
         }
       }
-      o = o + n.params.get(j).get().name + ": " + ty_or_self(pt);
-      j = j + 1;
+      o += n.params.get(j).get().name + ": " + ty_or_self(pt);
+      j += 1;
     }
-    o = o + ") -> ";
+    o += ") -> ";
     match n.ret {
       Option.Some(r) => {
-        o = o + render_ty(r);
+        o += render_ty(r);
       },
       Option.None => {
-        o = o + "()";
+        o += "()";
       },
     }
-    o = o + "\n";
+    o += "\n";
     return dump_types_fn_body(o, n, 1, ck);
   }
   if k == NodeKind.StructDecl {
     let mut o = out + "struct " + n.name;
     if n.repr_c {
       // §31
-      o = o + " #[repr(C)]";
+      o += " #[repr(C)]";
     }
     if n.gparams.len() > 0 {
-      o = o + " [";
+      o += " [";
       let mut i: usize = 0;
       while i < n.gparams.len() {
         if i > 0 {
-          o = o + ", ";
+          o += ", ";
         }
-        o = o + n.gparams.get(i).get().name;
-        i = i + 1;
+        o += n.gparams.get(i).get().name;
+        i += 1;
       }
-      o = o + "]";
+      o += "]";
     }
-    o = o + " { ";
+    o += " { ";
     let mut j: usize = 0;
     while j < n.fields.len() {
       if j > 0 {
-        o = o + ", ";
+        o += ", ";
       }
-      o = o + n.fields.get(j).get().name + ": " + render_ty(n.fields.get(j).get().ty);
-      j = j + 1;
+      o += n.fields.get(j).get().name + ": " + render_ty(n.fields.get(j).get().ty);
+      j += 1;
     }
     return o + " }\n";
   }
@@ -1460,34 +1460,34 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     let mut i: usize = 0;
     while i < n.variants.len() {
       if i > 0 {
-        o = o + ", ";
+        o += ", ";
       }
       let v = n.variants.get(i).get();
-      o = o + v.name;
+      o += v.name;
       if v.form == 1 {
-        o = o + "(";
+        o += "(";
         let mut t: usize = 0;
         while t < v.tuple_tys.len() {
           if t > 0 {
-            o = o + ", ";
+            o += ", ";
           }
-          o = o + render_ty(v.tuple_tys.get(t).get());
-          t = t + 1;
+          o += render_ty(v.tuple_tys.get(t).get());
+          t += 1;
         }
-        o = o + ")";
+        o += ")";
       } else if v.form == 2 {
-        o = o + " { ";
+        o += " { ";
         let mut t2: usize = 0;
         while t2 < v.fields.len() {
           if t2 > 0 {
-            o = o + ", ";
+            o += ", ";
           }
-          o = o + v.fields.get(t2).get().name + ": " + render_ty(v.fields.get(t2).get().ty);
-          t2 = t2 + 1;
+          o += v.fields.get(t2).get().name + ": " + render_ty(v.fields.get(t2).get().ty);
+          t2 += 1;
         }
-        o = o + " }";
+        o += " }";
       }
-      i = i + 1;
+      i += 1;
     }
     return o + " }\n";
   }
@@ -1496,14 +1496,14 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     let mut i: usize = 0;
     while i < n.members.len() {
       if i > 0 {
-        o = o + " ";
+        o += " ";
       }
       // W.0.4.0 2a: the seat prints its kind marker (boot parity)
       if n.members.get(i).get().kind == NodeKind.TypeSeat {
-        o = o + "type ";
+        o += "type ";
       }
-      o = o + n.members.get(i).get().name;
-      i = i + 1;
+      o += n.members.get(i).get().name;
+      i += 1;
     }
     return o + " }\n";
   }
@@ -1514,22 +1514,22 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
       "impl for "
     } + n.target;
     if n.targs.len() > 0 {
-      o = o + " [";
+      o += " [";
       let mut i: usize = 0;
       while i < n.targs.len() {
         if i > 0 {
-          o = o + ", ";
+          o += ", ";
         }
-        o = o + n.targs.get(i).get();
-        i = i + 1;
+        o += n.targs.get(i).get();
+        i += 1;
       }
-      o = o + "]";
+      o += "]";
     }
-    o = o + "\n";
+    o += "\n";
     let mut j: usize = 0;
     while j < n.methods.len() {
       o = dump_types_decl_ck(o + "  ", n.methods.get(j).get(), ck);
-      j = j + 1;
+      j += 1;
     }
     return o;
   }
@@ -1541,10 +1541,10 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     let mut o = out + word + " " + n.name + ": ";
     match n.ty_ann {
       Option.Some(t) => {
-        o = o + render_ty(t);
+        o += render_ty(t);
       },
       Option.None => {
-        o = o + "<inferred>";
+        o += "<inferred>";
       },
     }
     return o + "\n";
@@ -1560,10 +1560,10 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     let mut i: usize = 0;
     while i < n.use_segs.len() {
       if i > 0 {
-        o = o + ".";
+        o += ".";
       }
-      o = o + n.use_segs.get(i).get();
-      i = i + 1;
+      o += n.use_segs.get(i).get();
+      i += 1;
     }
     return o + "\n";
   }

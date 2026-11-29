@@ -87,7 +87,7 @@ fn patch_unsigned(mut b: Vec[u8], at: i64, target: i64, length: i64) {
   while i < 1 << length {
     b.set((at + i) as usize, (v & 255) as u8);
     v = v >> 8;
-    i = i + 1;
+    i += 1;
   }
 }
 // apply one section's relocation rows: `b` is the section's
@@ -226,7 +226,7 @@ pub fn resolve_syms(obj: MachoObj, sect_bases: Vec[i64], undef_addrs: Vec[i64]) 
       }
     }
     out.push(LinkSym { name: s.name, addr });
-    si = si + 1;
+    si += 1;
   }
   return out;
 }

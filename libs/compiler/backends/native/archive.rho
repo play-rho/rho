@@ -53,7 +53,7 @@ fn rd64(d: string, at: i64) -> i64 {
   let mut i: i64 = 7;
   while i >= 0 {
     v = v << 8 | d[(at + i) as usize] as i64;
-    i = i - 1;
+    i -= 1;
   }
   return v;
 }
@@ -71,7 +71,7 @@ fn cstr(d: string, at: i64, end: i64) -> Result[string, string] {
       return Result.Ok(str_from_bytes(bs.items(), bs.len() as i32));
     }
     bs.push(b);
-    p = p + 1;
+    p += 1;
   }
   return Result.Err("no NUL terminator before " + format("{}", end));
 }
@@ -88,7 +88,7 @@ fn cstr_fixed(d: string, at: i64, n: i64) -> string {
       break;
     }
     bs.push(b);
-    p = p + 1;
+    p += 1;
   }
   return str_from_bytes(bs.items(), bs.len() as i32);
 }
@@ -101,7 +101,7 @@ fn parse_dec(fld: string) -> Result[i64, string] {
   while i < len(fld) {
     let c = fld[i];
     if c == 32 || c == 0 {
-      i = i + 1;
+      i += 1;
       continue;
     }
     if c < 48 || c > 57 {
@@ -109,7 +109,7 @@ fn parse_dec(fld: string) -> Result[i64, string] {
     }
     seen = true;
     acc = acc * 10 + (c - 48) as i64;
-    i = i + 1;
+    i += 1;
   }
   if !seen {
     return Result.Err("an empty decimal field");
@@ -126,7 +126,7 @@ fn name_field(d: string, at: i64) -> string {
       break;
     }
     bs.push(b);
-    i = i + 1;
+    i += 1;
   }
   return str_from_bytes(bs.items(), bs.len() as i32);
 }
@@ -199,7 +199,7 @@ pub fn archive_read(d: string) -> Result[Archive, string] {
     // members pad to the even byte with 0x0A
     let mut nxt = data + msize;
     if (nxt & 1) == 1 {
-      nxt = nxt + 1;
+      nxt += 1;
     }
     at = nxt;
   }
@@ -282,7 +282,7 @@ pub fn symdef_rows(d: string, m: ArMember) -> Result[Vec[SymdefRow], string] {
         rows.push(SymdefRow { name: nm, member_hdr: moff2 });
       },
     }
-    i = i + 1;
+    i += 1;
   }
   return Result.Ok(rows);
 }
@@ -376,7 +376,7 @@ pub fn macho_obj_read(d: string) -> Result[MachoObj, string] {
         let sect = cstr_fixed(d, s_at, 16);
         let seg = cstr_fixed(d, s_at + 16, 16);
         sections.push(ObjSection { sect, seg, addr: rd64(d, s_at + 32), off: rd32(d, s_at + 48), size: rd64(d, s_at + 40), align: rd32(d, s_at + 52), reloff: rd32(d, s_at + 56), nreloc: rd32(d, s_at + 60), flags: rd32(d, s_at + 64) });
-        si = si + 1;
+        si += 1;
       }
     }
     if cmd == 2 {
@@ -386,8 +386,8 @@ pub fn macho_obj_read(d: string) -> Result[MachoObj, string] {
       stroff = rd32(d, at + 16);
       strsize = rd32(d, at + 20);
     }
-    at = at + csz;
-    ci = ci + 1;
+    at += csz;
+    ci += 1;
   }
   if symoff < 0 {
     return Result.Err("object: no symbol table (the static lane links by symbol)");
@@ -418,7 +418,7 @@ pub fn macho_obj_read(d: string) -> Result[MachoObj, string] {
         },
       }
     }
-    si2 = si2 + 1;
+    si2 += 1;
   }
   // the relocation tables, per section
   let mut relocs: Vec[Vec[ObjReloc]] = Vec.default();
@@ -445,7 +445,7 @@ pub fn macho_obj_read(d: string) -> Result[MachoObj, string] {
             return Result.Err("object: an extern relocation names symbol " + format("{}", symnum) + " past the table");
           }
           rs.push(ObjReloc { off: addr, symnum, pcrel: (info >> 24 & 1) == 1, length: info >> 25 & 3, ext: ext2, rtype: info >> 28 });
-          ri = ri + 1;
+          ri += 1;
         }
       }
       relocs.push(rs);
@@ -534,7 +534,7 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
         strtab_i = i;
       }
       sections.push(ObjSection { sect: nm, seg: "", addr: 0, off: sh_offset, size: sh_size, align: sh_align, reloff: 0, nreloc: 0, flags: rd64(d, h + 8) });
-      i = i + 1;
+      i += 1;
     }
   };
   if symtab_i < 0 || strtab_i < 0 {
@@ -558,12 +558,12 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
                 sections.get(ti).get().reloff = rd64(d, h2 + 24);
                 sections.get(ti).get().nreloc = rd64(d, h2 + 32) / 24;
               }
-              ti = ti + 1;
+              ti += 1;
             }
           }
         }
       }
-      i2 = i2 + 1;
+      i2 += 1;
     }
   };
   // the symbols: 24-byte rows against the strtab
@@ -584,7 +584,7 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
       let st_shndx = rd16(d, s + 6);
       let nm3 = elf_bounded_name(d, stroff + st_name as i64, stroff + strsz);
       syms.push(ObjSym { name: nm3, ntype: st_info, sect: st_shndx as i64, ndesc: 0, value: rd64(d, s + 8) });
-      i3 = i3 + 1;
+      i3 += 1;
     }
   };
   // the reloc rows: per section, from its .rela table
@@ -609,7 +609,7 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
             4
           };
           rows.push(ObjReloc { off: rd64(d, r), symnum: r_sym, pcrel, length: rlen, ext: r_sym != 0, rtype: r_type });
-          ri = ri + 1;
+          ri += 1;
         }
       }
       relocs.push(rows);
@@ -622,7 +622,7 @@ pub fn elf_obj_read(d: string) -> Result[ElfObj, string] {
 fn elf_bounded_name(d: string, at: i64, end: i64) -> string {
   let mut e = at;
   while e < end && d[e as usize] != 0 {
-    e = e + 1;
+    e += 1;
   }
   return d[at as usize..e as usize];
 }
@@ -709,7 +709,7 @@ pub fn elf_obj_read_macho(d: string) -> Result[MachoObj, string] {
               kept.push(ObjSection { sect: nm, seg, addr: 0, off: sc.off, size: sc.size, align: al, reloff: sc.reloff, nreloc: sc.nreloc, flags: 0 });
               ord_map.put(si as i64, kept.len() as i64);
             }
-            si = si + 1;
+            si += 1;
           }
         };
         // the symbols: nlist-encoded over the kept ordinals
@@ -743,7 +743,7 @@ pub fn elf_obj_read_macho(d: string) -> Result[MachoObj, string] {
                 sym_ix.put(yi as i64, syms.len() as i64 - 1);
               }
             }
-            yi = yi + 1;
+            yi += 1;
           }
         };
         // the relocs: kept-parallel, the types translated to the
@@ -753,7 +753,7 @@ pub fn elf_obj_read_macho(d: string) -> Result[MachoObj, string] {
           let mut ki: usize = 0;
           while ki < kept.len() {
             relocs.push(Vec.default());
-            ki = ki + 1;
+            ki += 1;
           }
           {
             let mut si2: usize = 0;
@@ -796,7 +796,7 @@ pub fn elf_obj_read_macho(d: string) -> Result[MachoObj, string] {
                 },
                 Option.None => {},
               }
-              si2 = si2 + 1;
+              si2 += 1;
             }
           }
         };

@@ -73,7 +73,7 @@ pub fn zero_safe_ck(mut ck: Ck, t: Ty) -> bool {
                 if !zero_safe_ck(mut ck, v0.tuple_tys.get(i).get()) {
                   return false;
                 }
-                i = i + 1;
+                i += 1;
               }
               return true;
             }
@@ -82,7 +82,7 @@ pub fn zero_safe_ck(mut ck: Ck, t: Ty) -> bool {
               if !zero_safe_ck(mut ck, v0.fields.get(i2).get().ty) {
                 return false;
               }
-              i2 = i2 + 1;
+              i2 += 1;
             }
             return true;
           }

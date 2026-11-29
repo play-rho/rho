@@ -64,7 +64,7 @@ pub fn build_elf_amd64(mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[st
                     if cbnames3.get(zi3).get() == nmc3 {
                       seen3 = true;
                     }
-                    zi3 = zi3 + 1;
+                    zi3 += 1;
                   }
                 };
                 if !seen3 {
@@ -146,7 +146,7 @@ pub fn build_elf_amd64(mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[st
             let mut si: usize = 0;
             while si < syms.len() {
               syms.get(si).get().off = syms.get(si).get().off + toff;
-              si = si + 1;
+              si += 1;
             }
           };
           // THE SUBPROGRAM SEAT LAW: the DIE seats ride
@@ -162,7 +162,7 @@ pub fn build_elf_amd64(mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[st
             while di < dfns.len() {
               dfns.get(di).get().slo = dfns.get(di).get().slo + toff as i64;
               dfns.get(di).get().end = dfns.get(di).get().end + toff as i64;
-              di = di + 1;
+              di += 1;
             }
           };
           // the kernel's bss window: 64 MiB of
@@ -258,7 +258,7 @@ pub fn build_elf_arm64(mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[st
                     if cbnames2.get(zi2).get() == nmc2 {
                       seen2 = true;
                     }
-                    zi2 = zi2 + 1;
+                    zi2 += 1;
                   }
                 };
                 if !seen2 {
@@ -276,12 +276,12 @@ pub fn build_elf_arm64(mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[st
       let mut ti11: usize = 0;
       while ti11 < dylib_exports.len() {
         thunks_all2.push(dylib_exports.get(ti11).get());
-        ti11 = ti11 + 1;
+        ti11 += 1;
       }
       let mut ti12: usize = 0;
       while ti12 < cbnames2.len() {
         thunks_all2.push(cbnames2.get(ti12).get());
-        ti12 = ti12 + 1;
+        ti12 += 1;
       }
     };
     let mut symsd: Vec[NativeSym] = Vec.default();
@@ -356,7 +356,7 @@ pub fn build_elf_arm64(mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[st
             let mut si3: usize = 0;
             while si3 < syms3.len() {
               syms3.get(si3).get().off = syms3.get(si3).get().off + toff3;
-              si3 = si3 + 1;
+              si3 += 1;
             }
           };
           // THE SUBPROGRAM SEAT LAW: the DIE seats ride
@@ -372,7 +372,7 @@ pub fn build_elf_arm64(mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[st
             while di < dfns3.len() {
               dfns3.get(di).get().slo = dfns3.get(di).get().slo + toff3 as i64;
               dfns3.get(di).get().end = dfns3.get(di).get().end + toff3 as i64;
-              di = di + 1;
+              di += 1;
             }
           };
           // the arm64 twin of the load-time law

@@ -54,9 +54,9 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
               let mut bytes: u32 = 0;
               for lk in sub.items() {
                 if lk == 1 || lk == 3 {
-                  bytes = bytes + 8;
+                  bytes += 8;
                 } else {
-                  bytes = bytes + 4;
+                  bytes += 4;
                 }
               }
               if sub.len() as u32 * n > 128 || bytes * n > 512 {
@@ -68,9 +68,9 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
                 let mut j: usize = 0;
                 while j < sub.len() {
                   out.push(sub.get(j).get());
-                  j = j + 1;
+                  j += 1;
                 }
-                i = i + 1;
+                i += 1;
               }
               return Result.Ok(Option.Some(out));
             },
@@ -90,7 +90,7 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
               let mut i: u32 = 0;
               while i < n {
                 out.push(lk);
-                i = i + 1;
+                i += 1;
               }
               return Result.Ok(Option.Some(out));
             },
@@ -123,7 +123,7 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
                 let mut j: usize = 0;
                 while j < sub.len() {
                   out.push(sub.get(j).get());
-                  j = j + 1;
+                  j += 1;
                 }
               },
               Option.None => {

@@ -263,7 +263,7 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
           let mut ti: usize = 0;
           while ti < vd.tuple_tys.len() {
             h = r_f(h, render(vd.tuple_tys.get(ti).get()));
-            ti = ti + 1;
+            ti += 1;
           }
           h = r_n(h, vd.fields.len() as u64);
           for fl2 in vd.fields.items() {
@@ -312,10 +312,10 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
       let mut si: usize = 0;
       while si < d.trait_segs.len() {
         if si > 0 {
-          tp = tp + ".";
+          tp += ".";
         }
-        tp = tp + d.trait_segs.get(si).get();
-        si = si + 1;
+        tp += d.trait_segs.get(si).get();
+        si += 1;
       }
       h = r_f(h, tp);
       h = r_f(h, d.target);
@@ -323,7 +323,7 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
       let mut ti2: usize = 0;
       while ti2 < d.targs.len() {
         h = r_f(h, d.targs.get(ti2).get());
-        ti2 = ti2 + 1;
+        ti2 += 1;
       }
       h = r_gparams(h, d.gparams);
       if d.derived {
@@ -391,7 +391,7 @@ pub fn order_frame_digest(ck: Ck) -> u64 {
   let mut i: usize = 0;
   while i < ck.g.modules.len() {
     h = r_f(h, ck.g.modules.get(i).get().path);
-    i = i + 1;
+    i += 1;
   }
   return h;
 }
@@ -411,7 +411,7 @@ pub fn setmap_digest(road: i32, threads: bool, setn: Vec[string], setv: Vec[stri
   while i < setn.len() {
     h = r_f(h, setn.get(i).get());
     h = r_f(h, setv.get(i).get());
-    i = i + 1;
+    i += 1;
   }
   return h;
 }
@@ -449,7 +449,7 @@ pub fn fold_prefixes(ck: Ck) -> Vec[u64] {
         }
       }
     }
-    mi = mi + 1;
+    mi += 1;
   }
   return out;
 }
@@ -506,7 +506,7 @@ pub fn digest_rows(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[stri
       },
     };
     rows.push(DgRow { path: m.path, src, iface: ifv, key: 0, foldp: fps.get(mi).get() });
-    mi = mi + 1;
+    mi += 1;
   }
   // the key pass runs after every iface is seated (a closure may
   // point at any module of the frame)
@@ -515,7 +515,7 @@ pub fn digest_rows(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[stri
     let m2 = ck.g.modules.get(mi2).get();
     let mut r = rows.get(mi2).get();
     r.key = key_digest(m2, ifaces, r.src, ver, sm, of, r.foldp);
-    mi2 = mi2 + 1;
+    mi2 += 1;
   }
   return Result.Ok(rows);
 }
@@ -554,28 +554,28 @@ pub fn manifest_text_rows(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[strin
     let mut ri: usize = 0;
     while ri < rows.len() {
       hexes.put(rows.get(ri).get().path, dg_hex(rows.get(ri).get().iface));
-      ri = ri + 1;
+      ri += 1;
     }
   };
   let mut out = "schema ck1-mint\n";
-  out = out + "version " + ver + "\n";
-  out = out + "road " + format("{}", ck.road);
-  out = out + " setmap " + dg_hex(setmap_digest(ck.road, false, setn, setv)) + "\n";
-  out = out + "orderframe " + dg_hex(order_frame_digest(ck)) + "\n";
+  out += "version " + ver + "\n";
+  out += "road " + format("{}", ck.road);
+  out += " setmap " + dg_hex(setmap_digest(ck.road, false, setn, setv)) + "\n";
+  out += "orderframe " + dg_hex(order_frame_digest(ck)) + "\n";
   // C-4's handshake line: the ginst-sequence digest (the class-3
   // gate's one compare; parse-neutral — the reader walks mod/key
   // rows only)
-  out = out + "ginsts " + dg_hex(ginst_seq_digest(ck)) + "\n";
+  out += "ginsts " + dg_hex(ginst_seq_digest(ck)) + "\n";
   {
     let mut mi: usize = 0;
     while mi < ck.g.modules.len() {
       let m = ck.g.modules.get(mi).get();
       let r = rows.get(mi).get();
-      out = out + "mod " + r.path + "\n";
-      out = out + "  src " + dg_hex(r.src) + "\n";
-      out = out + "  iface " + dg_hex(r.iface) + "\n";
-      out = out + "  key " + dg_hex(r.key) + "\n";
-      out = out + "  foldprefix " + dg_hex(r.foldp) + "\n";
+      out += "mod " + r.path + "\n";
+      out += "  src " + dg_hex(r.src) + "\n";
+      out += "  iface " + dg_hex(r.iface) + "\n";
+      out += "  key " + dg_hex(r.key) + "\n";
+      out += "  foldprefix " + dg_hex(r.foldp) + "\n";
       let mut ci: usize = 0;
       while ci < m.closure.len() {
         let cm = m.closure.get(ci).get();
@@ -586,10 +586,10 @@ pub fn manifest_text_rows(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[strin
           },
           Option.None => {},
         }
-        out = out + "  dep " + cm.path + " " + ix + "\n";
-        ci = ci + 1;
+        out += "  dep " + cm.path + " " + ix + "\n";
+        ci += 1;
       }
-      mi = mi + 1;
+      mi += 1;
     }
   };
   return Result.Ok(out);
@@ -635,7 +635,7 @@ pub fn verb_ckdigest(path: string, ver: string, setn: Vec[string], setv: Vec[str
         if dd.kind == NodeKind.ConstDecl && dd.name == name {
           decl = Option.Some(dd);
         }
-        di = di + 1;
+        di += 1;
       }
       match decl {
         Option.None => {
@@ -646,7 +646,7 @@ pub fn verb_ckdigest(path: string, ver: string, setn: Vec[string], setv: Vec[str
             if pd.kind == NodeKind.ConstDecl && pd.name == name {
               decl = Option.Some(pd);
             }
-            pi = pi + 1;
+            pi += 1;
           }
         },
         Option.Some(_) => {},
@@ -673,7 +673,7 @@ pub fn verb_ckdigest(path: string, ver: string, setn: Vec[string], setv: Vec[str
           }
         },
       }
-      si = si + 1;
+      si += 1;
     }
   };
   // the fresh-tree rows BEFORE the walk (the fresh-key law): the
@@ -742,7 +742,7 @@ pub fn kb_u64(mut b: Vec[u8], v: u64) {
   let mut k: u64 = 0;
   while k < 8 {
     b.push((v >> k * 8 & 255) as u8);
-    k = k + 1;
+    k += 1;
   }
 }
 pub fn kb_i64(mut b: Vec[u8], v: i64) {
@@ -760,7 +760,7 @@ pub fn kd_u8(mut r: CkRd) -> u8 {
     return 0;
   }
   let v = r.s[r.at];
-  r.at = r.at + 1;
+  r.at += 1;
   return v;
 }
 pub fn kd_u32(mut r: CkRd) -> u32 {
@@ -768,7 +768,7 @@ pub fn kd_u32(mut r: CkRd) -> u32 {
   let mut k: u32 = 0;
   while k < 4 {
     v = v | kd_u8(mut r) as u32 << k * 8;
-    k = k + 1;
+    k += 1;
   }
   return v;
 }
@@ -777,7 +777,7 @@ pub fn kd_u64(mut r: CkRd) -> u64 {
   let mut k: u64 = 0;
   while k < 8 {
     v = v | kd_u8(mut r) as u64 << k * 8;
-    k = k + 1;
+    k += 1;
   }
   return v;
 }
@@ -791,9 +791,9 @@ pub fn kd_str(mut r: CkRd) -> string {
   let mut i: usize = 0;
   while i < n {
     out.push(r.s[r.at + i]);
-    i = i + 1;
+    i += 1;
   }
-  r.at = r.at + n;
+  r.at += n;
   return str_from_bytes(out.items(), n as i32);
 }
 // ---- the Ty codec (tags explicit and stable — a record's ty bytes
@@ -969,7 +969,7 @@ fn tys_dec(mut r: CkRd) -> []Ty {
   let mut i: usize = 0;
   while i < n {
     out[i] = ty_dec(mut r);
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -1124,7 +1124,7 @@ pub fn gp_enc(mut b: Vec[u8], g: GParam) {
   let mut i: usize = 0;
   while i < g.bounds.len() {
     kb_str(mut b, g.bounds.get(i).get());
-    i = i + 1;
+    i += 1;
   }
 }
 pub fn gp_dec(mut r: CkRd) -> GParam {
@@ -1134,7 +1134,7 @@ pub fn gp_dec(mut r: CkRd) -> GParam {
   let mut i: usize = 0;
   while i < n {
     bounds.push(kd_str(mut r));
-    i = i + 1;
+    i += 1;
   }
   return GParam { name, bounds };
 }
@@ -1182,7 +1182,7 @@ pub fn dec_recs_of(ck: Ck) -> Result[Vec[DecRec], string] {
         },
       };
       out.push(r);
-      mi = mi + 1;
+      mi += 1;
     }
   };
   return Result.Ok(out);
@@ -1199,7 +1199,7 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
     while i < rec.folds.len() {
       kb_str(mut b, rec.folds.get(i).get().name);
       cval_enc(mut b, rec.folds.get(i).get().val);
-      i = i + 1;
+      i += 1;
     }
   };
   kb_u32(mut b, rec.recv.len() as u32);
@@ -1209,7 +1209,7 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
       kb_u32(mut b, rec.recv.get(i).get().owner);
       kb_str(mut b, rec.recv.get(i).get().name);
       ty_enc(mut b, rec.recv.get(i).get().ty);
-      i = i + 1;
+      i += 1;
     }
   };
   kb_u32(mut b, rec.members.len() as u32);
@@ -1219,7 +1219,7 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
       kb_u32(mut b, rec.members.get(i).get().owner);
       kb_str(mut b, rec.members.get(i).get().name);
       ty_enc(mut b, rec.members.get(i).get().ty);
-      i = i + 1;
+      i += 1;
     }
   };
   kb_u32(mut b, rec.grafts.len() as u32);
@@ -1229,7 +1229,7 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
       kb_u32(mut b, rec.grafts.get(i).get().owner);
       kb_str(mut b, rec.grafts.get(i).get().name);
       gp_enc(mut b, rec.grafts.get(i).get().gp);
-      i = i + 1;
+      i += 1;
     }
   };
   kb_u32(mut b, rec.pins.len() as u32);
@@ -1240,7 +1240,7 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
       kb_str(mut b, rec.pins.get(i).get().name);
       kb_u32(mut b, rec.pins.get(i).get().sub);
       ty_enc(mut b, rec.pins.get(i).get().ty);
-      i = i + 1;
+      i += 1;
     }
   };
   // THE SYNTHETIC-NODE LAW, SETTLED: node rows at offset ZERO are
@@ -1313,7 +1313,7 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
       kb_str(mut b, rec.statics.get(i).get().name);
       ty_enc(mut b, rec.statics.get(i).get().ty);
       cval_enc(mut b, rec.statics.get(i).get().val);
-      i = i + 1;
+      i += 1;
     }
   };
   kb_u32(mut b, rec.tests.len() as u32);
@@ -1322,7 +1322,7 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
     while i < rec.tests.len() {
       kb_str(mut b, rec.tests.get(i).get().name);
       kb_u32(mut b, rec.tests.get(i).get().off);
-      i = i + 1;
+      i += 1;
     }
   };
   kb_u32(mut b, rec.warns.len() as u32);
@@ -1330,7 +1330,7 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
     let mut i: usize = 0;
     while i < rec.warns.len() {
       kb_str(mut b, rec.warns.get(i).get());
-      i = i + 1;
+      i += 1;
     }
   };
   let mut h = r_init();
@@ -1338,7 +1338,7 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
     let mut i: usize = 0;
     while i < b.len() {
       h = r_step(h, b.get(i).get());
-      i = i + 1;
+      i += 1;
     }
   };
   kb_u64(mut b, h);
@@ -1354,7 +1354,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
     let mut i: usize = 0;
     while i < body_end {
       h = r_step(h, txt[i]);
-      i = i + 1;
+      i += 1;
     }
   };
   let mut tr: Vec[u8] = Vec.default();
@@ -1362,7 +1362,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
     let mut i: usize = body_end;
     while i < len(txt) {
       tr.push(txt[i]);
-      i = i + 1;
+      i += 1;
     }
   };
   let mut r0 = CkRd { s: str_from_bytes(tr.items(), 8), at: 0, err: "" };
@@ -1382,7 +1382,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let name = kd_str(mut r);
       let val = cval_dec(mut r);
       rec.folds.push(CkFold { name, val });
-      i = i + 1;
+      i += 1;
     }
   };
   let nr = kd_u32(mut r) as usize;
@@ -1393,7 +1393,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let name = kd_str(mut r);
       let ty = ty_dec(mut r);
       rec.recv.push(CkNamed { owner, name, ty });
-      i = i + 1;
+      i += 1;
     }
   };
   let nm = kd_u32(mut r) as usize;
@@ -1404,7 +1404,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let name = kd_str(mut r);
       let ty = ty_dec(mut r);
       rec.members.push(CkNamed { owner, name, ty });
-      i = i + 1;
+      i += 1;
     }
   };
   let ng = kd_u32(mut r) as usize;
@@ -1415,7 +1415,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let name = kd_str(mut r);
       let gp = gp_dec(mut r);
       rec.grafts.push(CkGraft { owner, name, gp });
-      i = i + 1;
+      i += 1;
     }
   };
   let np = kd_u32(mut r) as usize;
@@ -1427,7 +1427,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let sub = kd_u32(mut r);
       let ty = ty_dec(mut r);
       rec.pins.push(CkPin { owner, name, sub, ty });
-      i = i + 1;
+      i += 1;
     }
   };
   let nt = kd_u32(mut r) as usize;
@@ -1441,7 +1441,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let aux = kd_u32(mut r) as i32;
       let text = kd_str(mut r);
       rec.nodes.push(CkNodeRow { decl, off, kind, ty, aux, text });
-      i = i + 1;
+      i += 1;
     }
   };
   let ngi = kd_u32(mut r) as usize;
@@ -1455,10 +1455,10 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let mut t: usize = 0;
       while t < nta {
         targs[t] = ty_dec(mut r);
-        t = t + 1;
+        t += 1;
       }
       rec.ginsts.push(CkGi { mint, key, targs });
-      i = i + 1;
+      i += 1;
     }
   };
   // the for-seat stream (the encoder's own order: offset, mode,
@@ -1478,7 +1478,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
         hi_ann = Option.Some(ty_dec(mut r));
       }
       rec.fors.push(CkForSeat { off, mode, lo_ann, hi_ann });
-      i = i + 1;
+      i += 1;
     }
   };
   let nst = kd_u32(mut r) as usize;
@@ -1489,7 +1489,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let ty = ty_dec(mut r);
       let val = cval_dec(mut r);
       rec.statics.push(StRow { name, ty, val });
-      i = i + 1;
+      i += 1;
     }
   };
   let nts = kd_u32(mut r) as usize;
@@ -1499,7 +1499,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let name = kd_str(mut r);
       let off = kd_u32(mut r);
       rec.tests.push(TsRow { name, off });
-      i = i + 1;
+      i += 1;
     }
   };
   let nw = kd_u32(mut r) as usize;
@@ -1507,7 +1507,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
     let mut i: usize = 0;
     while i < nw {
       rec.warns.push(kd_str(mut r));
-      i = i + 1;
+      i += 1;
     }
   };
   if r.err != "" {
@@ -1538,7 +1538,7 @@ pub fn gate_rows(mut ck: Ck, ver: string, setn: Vec[string], setv: Vec[string]) 
     let mut mi: usize = 0;
     while mi < ck.g.modules.len() {
       check.fold_consts(mut ck, ck.g.modules.get(mi).get());
-      mi = mi + 1;
+      mi += 1;
     }
   };
   if ck.err != "" {
@@ -1613,7 +1613,7 @@ fn manifest_parse() -> Result[CkMan, string] {
               let mut k: usize = line_start;
               while k < at {
                 line.push(mtxt[k]);
-                k = k + 1;
+                k += 1;
               }
             };
             let lt = str_from_bytes(line.items(), line.len() as i32);
@@ -1626,7 +1626,7 @@ fn manifest_parse() -> Result[CkMan, string] {
           }
           line_start = at + 1;
         }
-        at = at + 1;
+        at += 1;
       }
     },
     Result.Err(_) => {},
@@ -1747,9 +1747,9 @@ pub fn replay_rows(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[string], set
         }
       }
     } else {
-      hits = hits + 1;
+      hits += 1;
     }
-    i = i + 1;
+    i += 1;
   }
   // the tail error law (check_all's own): first refusal wins,
   // collected over the whole ride — hit and cold alike
@@ -1818,7 +1818,7 @@ pub fn ck_from_ckstore(mut cn: Ck, ver: string, setn: Vec[string], setv: Vec[str
         let mut ni: usize = 0;
         while ni < ride.notes.len() {
           eprintf("native: ck-miss ({})\n", ride.notes.get(ni).get());
-          ni = ni + 1;
+          ni += 1;
         }
       };
       return Result.Ok(ride.ck);
@@ -1850,7 +1850,7 @@ pub fn mint_store(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[string], setv
         },
       };
       let _w = write_rec_file(rec, rows.get(mi).get().key);
-      mi = mi + 1;
+      mi += 1;
     }
   };
   let txt = match manifest_text_rows(ck, rows, ver, setn, setv) {

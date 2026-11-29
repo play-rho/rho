@@ -309,7 +309,7 @@ pub fn p_new(toks: Vec[Token], text: string) -> P {
     if text[i] == 10 {
       starts.push((i + 1) as u32);
     }
-    i = i + 1;
+    i += 1;
   }
   return P { toks, pos: 0, no_struct_lit: false, text, line_starts: starts };
 }
@@ -366,7 +366,7 @@ pub fn p_at(p: P, k: TokKind) -> bool {
 }
 pub fn p_eat(mut p: P, k: TokKind) -> bool {
   if p_at(p, k) {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     return true;
   }
   return false;
@@ -374,7 +374,7 @@ pub fn p_eat(mut p: P, k: TokKind) -> bool {
 pub fn p_expect(mut p: P, k: TokKind, what: string) -> Result[Token, string] {
   if p_kind(p) as i32 == k as i32 {
     let t = p.toks.get(p.pos as usize).get();
-    p.pos = p.pos + 1;
+    p.pos += 1;
     return Result.Ok(t);
   }
   return Result.Err("expected " + what + ", found '" + lex.tok_name(p_kind(p)) + "'");
@@ -385,17 +385,17 @@ pub fn p_expect_ident(mut p: P, what: string) -> Result[string, string] {
     // W.R19 B2: `ptr` is a reserved word (the pointer-former
     // window, 0.5) — it names nothing in any identifier seat
     if name == "ptr" {
-      p.pos = p.pos + 1;
+      p.pos += 1;
       return Result.Err("'ptr' is a reserved word (0.5's pointer window)");
     }
-    p.pos = p.pos + 1;
+    p.pos += 1;
     return Result.Ok(name);
   }
   // W.0.2.3j: the v128 type keyword doubles as the intrinsics
   // namespace segment (intrinsics.v128.*) — a dotted suffix may
   // name it
   if p_at(p, TokKind.V128Ty) {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     return Result.Ok("v128");
   }
   return Result.Err("expected " + what + ", found '" + lex.tok_name(p_kind(p)) + "'");
@@ -468,7 +468,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
   };
   let mut cur = first;
   while p_at(p, TokKind.Question) {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let args = make([]Ty, 1, cur);
     cur = Ty.AppQ(args);
   }
@@ -488,9 +488,9 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     // 'Result[(), E]' protocol names it; in expression position
     // unit stays unnameable (§17). '(T)' never parses (there is
     // no parenthesized type)
-    p.pos = p.pos + 1;
+    p.pos += 1;
     if p_at(p, TokKind.RP) {
-      p.pos = p.pos + 1;
+      p.pos += 1;
       return Result.Ok(Ty.Unit);
     }
     let first = match parse_type(mut p) {
@@ -504,7 +504,7 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     // The grouping is parse/format only: the chase unwraps it, the
     // semantic world never sees it
     if p_at(p, TokKind.RP) {
-      p.pos = p.pos + 1;
+      p.pos += 1;
       let pa = make([]Ty, 1, first);
       return Result.Ok(Ty.Paren(pa));
     }
@@ -543,11 +543,11 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     return Result.Err("'(' never groups one type — " + "write the type alone; a 1-tuple takes a trailing comma " + "'(T,)'");
   }
   if k as i32 == TokKind.LBrack as i32 {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     if p_at(p, TokKind.RBrack) {
       // W.0.2.3c: '[]T' the slice, '[T; N]' the array — the empty
       // bracket opens the slice, a type then ';' the array
-      p.pos = p.pos + 1;
+      p.pos += 1;
       let elem = match parse_type(mut p) {
         Result.Ok(t) => t,
         Result.Err(e) => {
@@ -580,7 +580,7 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     if n > 0xFFFFFFFF {
       return Result.Err("array length overflows u32");
     }
-    p.pos = p.pos + 1;
+    p.pos += 1;
     match p_expect(mut p, TokKind.RBrack, "']' in array type") {
       Result.Ok(_) => {},
       Result.Err(e) => {
@@ -596,7 +596,7 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     // here (§32.4). The check cut refuses the type by name; this
     // slice seats the grammar + the renderings (boot's parse arm
     // is the twin, error text byte-identical)
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let name = match p_expect_ident(mut p, "a trait name after 'dyn'") {
       Result.Ok(n) => n,
       Result.Err(e) => {
@@ -605,7 +605,7 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     };
     let mut pins: Vec[(string, Ty)] = Vec.default();
     if p_at(p, TokKind.LBrack) {
-      p.pos = p.pos + 1;
+      p.pos += 1;
       if p_at(p, TokKind.RBrack) {
         return Result.Err("the dyn bracket pins seats by name ('dyn Iterator[Item = i32]'), never empty");
       }
@@ -647,7 +647,7 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     return Result.Ok(Ty.Dyn(name, pins.items()));
   }
   if k as i32 == TokKind.Weak as i32 {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     match p_expect(mut p, TokKind.LBrack, "'[' in weak type") {
       Result.Ok(_) => {},
       Result.Err(e) => {
@@ -670,7 +670,7 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     return Result.Ok(Ty.Weak(w));
   }
   if k as i32 == TokKind.Fn as i32 {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     match p_expect(mut p, TokKind.LP, "'(' in fn type") {
       Result.Ok(_) => {},
       Result.Err(e) => {
@@ -695,7 +695,7 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
         // annotation alone; every other seat refuses it by name
         // at check)
         if p_at(p, TokKind.Ellipsis) {
-          p.pos = p.pos + 1;
+          p.pos += 1;
           ps.push(Ty.Variad);
           break;
         }
@@ -726,12 +726,12 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     return Result.Ok(Ty.Fn(ps.items(), r));
   }
   if k as i32 == TokKind.SelfTy as i32 {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     return Result.Ok(Ty.SelfT);
   }
   match ty_of_keyword(k) {
     Option.Some(t) => {
-      p.pos = p.pos + 1;
+      p.pos += 1;
       return Result.Ok(t);
     },
     Option.None => {},
@@ -743,7 +743,7 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     // arguments ride a seat; the base's bounds consult at
     // check, the mint substitutes at instantiation)
     if p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.Dot as i32 && p.toks.get((p.pos + 2) as usize).get().kind as i32 == TokKind.Ident as i32 {
-      p.pos = p.pos + 2;
+      p.pos += 2;
       let seat = match p_expect_ident(mut p, "a seat name") {
         Result.Ok(x2) => x2,
         Result.Err(e) => {
@@ -757,7 +757,7 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
       // decide at check. The bare T.Item projection keeps its
       // arity-free grammar (boot's parse seat's twin)
       if p_at(p, TokKind.LBrack) {
-        p.pos = p.pos + 1;
+        p.pos += 1;
         let mut qargs: Vec[Ty] = Vec.default();
         loop {
           let qt = match parse_type(mut p) {
@@ -787,7 +787,7 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     }
     // W.R11: ptr[T] — contextual (only IDENT + '[' in type position)
     if name == "ptr" && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.LBrack as i32 {
-      p.pos = p.pos + 2;
+      p.pos += 2;
       let elem = match parse_type(mut p) {
         Result.Ok(t) => t,
         Result.Err(e) => {
@@ -808,7 +808,7 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     // bind at check
     if (name == "Shared" || name == "Atomic") && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.LBrack as i32 {
       let sh = name == "Shared";
-      p.pos = p.pos + 2;
+      p.pos += 2;
       let elem = match parse_type(mut p) {
         Result.Ok(t) => t,
         Result.Err(e) => {
@@ -827,10 +827,10 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
       }
       return Result.Ok(Ty.Atomic(one2));
     }
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let mut args: Vec[Ty] = Vec.default();
     if p_at(p, TokKind.LBrack) {
-      p.pos = p.pos + 1;
+      p.pos += 1;
       loop {
         let t = match parse_type(mut p) {
           Result.Ok(t) => t,
@@ -979,7 +979,7 @@ pub fn parse_params(mut p: P) -> Result[Vec[Param], string] {
     if p_at(p, TokKind.Ident) && p_text(p, 0) == "self" && (nk as i32 == TokKind.Comma as i32 || nk as i32 == TokKind.RP as i32) {
       // a bare `self` / `mut self` receiver
       pa.name = p_text(p, 0);
-      p.pos = p.pos + 1;
+      p.pos += 1;
     } else {
       pa.name = match p_expect_ident(mut p, "a parameter name") {
         Result.Ok(n) => n,
@@ -1000,7 +1000,7 @@ pub fn parse_params(mut p: P) -> Result[Vec[Param], string] {
         },
       });
       if p_at(p, TokKind.Ellipsis) {
-        p.pos = p.pos + 1;
+        p.pos += 1;
         pa.variadic = true;
       }
     }

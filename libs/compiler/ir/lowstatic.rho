@@ -32,7 +32,7 @@ pub fn collect_assigned(mut names: Vec[string], n: Node) {
         if names.get(i).get() == name {
           hit = true;
         }
-        i = i + 1;
+        i += 1;
       }
       if !hit {
         names.push(name);
@@ -43,7 +43,7 @@ pub fn collect_assigned(mut names: Vec[string], n: Node) {
   let mut i: usize = 0;
   while i < n.stmts.len() {
     collect_assigned(mut names, n.stmts.get(i).get());
-    i = i + 1;
+    i += 1;
   }
   walk_opt_child(mut names, n.tail);
   walk_opt_child(mut names, n.init);
@@ -64,22 +64,22 @@ pub fn collect_assigned(mut names: Vec[string], n: Node) {
   let mut ci: usize = 0;
   while ci < n.args.len() {
     collect_assigned(mut names, n.args.get(ci).get());
-    ci = ci + 1;
+    ci += 1;
   }
   let mut fi: usize = 0;
   while fi < n.fvals.len() {
     collect_assigned(mut names, n.fvals.get(fi as usize).get());
-    fi = fi + 1;
+    fi += 1;
   }
   let mut pi: usize = 0;
   while pi < n.pats.len() {
     collect_assigned(mut names, n.pats.get(pi).get());
-    pi = pi + 1;
+    pi += 1;
   }
   let mut fpi: usize = 0;
   while fpi < n.fpats.len() {
     collect_assigned(mut names, n.fpats.get(fpi).get());
-    fpi = fpi + 1;
+    fpi += 1;
   }
   for arm in n.arms.items() {
     walk_opt_child(mut names, arm.lhs);
@@ -142,7 +142,7 @@ pub fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
           while i < overs.len() {
             cands.push(overs.get(i).get().f);
             homes.push(overs.get(i).get().home);
-            i = i + 1;
+            i += 1;
           }
         },
         Option.None => {},
@@ -162,7 +162,7 @@ pub fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
         while i < overs.len() {
           cands.push(overs.get(i).get().f);
           homes.push(overs.get(i).get().home);
-          i = i + 1;
+          i += 1;
         }
       },
       Option.None => {},
@@ -184,7 +184,7 @@ pub fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
                   while i < overs.len() {
                     cands.push(overs.get(i).get().f);
                     homes.push(overs.get(i).get().home);
-                    i = i + 1;
+                    i += 1;
                   }
                 },
                 Option.None => {},
@@ -209,7 +209,7 @@ pub fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
     if d.params.get(vi).get().variadic {
       return Option.None;
     }
-    vi = vi + 1;
+    vi += 1;
   }
   return Option.Some(ir_fn_name(homes.get(0).get(), d));
 }

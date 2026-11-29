@@ -34,14 +34,14 @@ pub fn asm_frag_ser(a: Asm) -> Vec[u8] {
   let mut i: usize = 0;
   while i < a.bytes.len() {
     b.push(a.bytes.get(i).get());
-    i = i + 1;
+    i += 1;
   }
   par_u32(mut b, a.labels.len() as u32);
   let mut li: usize = 0;
   while li < a.labels.len() {
     par_str(mut b, a.labels.get(li).get());
     par_u32(mut b, a.offsets.get(li).get() as u32);
-    li = li + 1;
+    li += 1;
   }
   par_u32(mut b, a.fixups.len() as u32);
   for fx in a.fixups.items() {
@@ -56,7 +56,7 @@ pub fn asm_frag_ser(a: Asm) -> Vec[u8] {
     par_u32(mut b, a.br_words.get(bi).get());
     par_u32(mut b, a.br_widths.get(bi).get() as u32);
     par_u32(mut b, a.br_ats.get(bi).get() as u32);
-    bi = bi + 1;
+    bi += 1;
   }
   return b;
 }
@@ -72,7 +72,7 @@ fn pu8(mut r: PRd) -> u8 {
     return 0;
   }
   let v = r.b[r.at];
-  r.at = r.at + 1;
+  r.at += 1;
   return v;
 }
 fn pu32(mut r: PRd) -> u32 {
@@ -88,7 +88,7 @@ fn pstr(mut r: PRd) -> string {
   let mut i: u32 = 0;
   while i < n {
     bs.push(pu8(mut r));
-    i = i + 1;
+    i += 1;
   }
   if r.err != "" {
     return "";
@@ -106,7 +106,7 @@ pub fn asm_frag_merge(mut a: Asm, frag: []u8) -> Result[i32, string] {
   let mut i: u32 = 0;
   while i < nb {
     a.emit8(pu8(mut r));
-    i = i + 1;
+    i += 1;
   }
   let nl = pu32(mut r);
   let mut li: u32 = 0;
@@ -118,7 +118,7 @@ pub fn asm_frag_merge(mut a: Asm, frag: []u8) -> Result[i32, string] {
     if !a.lmap.has(nm) {
       a.lmap.put(nm, (a.offsets.len() - 1) as i32);
     }
-    li = li + 1;
+    li += 1;
   }
   let nf = pu32(mut r);
   let mut fi: u32 = 0;
@@ -127,7 +127,7 @@ pub fn asm_frag_merge(mut a: Asm, frag: []u8) -> Result[i32, string] {
     let lb = pstr(mut r);
     let ad = pu32(mut r);
     a.fixups.push(Fixup { at: base + at as i32, label: lb, addend: ad as i32 });
-    fi = fi + 1;
+    fi += 1;
   }
   let nbn = pu32(mut r);
   let mut bi: u32 = 0;
@@ -140,7 +140,7 @@ pub fn asm_frag_merge(mut a: Asm, frag: []u8) -> Result[i32, string] {
     a.br_words.push(w);
     a.br_widths.push(wd as i32);
     a.br_ats.push(base + at as i32);
-    bi = bi + 1;
+    bi += 1;
   }
   if r.err != "" {
     return Result.Err(r.err);

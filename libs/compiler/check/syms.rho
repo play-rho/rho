@@ -439,7 +439,7 @@ fn name_reserved(n: string) -> bool {
       if n[k as usize] != pre[k as usize] {
         hit = false;
       }
-      k = k + 1;
+      k += 1;
     }
     if hit {
       return true;
@@ -468,7 +468,7 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
           let mut j: usize = 0;
           while j < existing.len() {
             overs.push(existing.get(j).get());
-            j = j + 1;
+            j += 1;
           }
         },
         Option.None => {},
@@ -488,7 +488,7 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
             let mut j: usize = 0;
             while j < existing.len() {
               overs.push(existing.get(j).get());
-              j = j + 1;
+              j += 1;
             }
           },
           Option.None => {},
@@ -645,7 +645,7 @@ fn stamp_fn_sig(ck: Ck, ms: ModSyms, m: Module, mut d: Node) {
       },
       Option.None => {},
     }
-    i = i + 1;
+    i += 1;
   }
   match d.ret {
     Option.Some(rt) => {
@@ -665,7 +665,7 @@ fn stamp_module_decls(ck: Ck, ms: ModSyms, m: Module) {
       while fi < d.fields.len() {
         let f = d.fields.get(fi).get();
         d.fields.set(fi, Field { name: f.name, ty: stamp_ty(ck, ms, m, f.ty), line: f.line, is_pub: f.is_pub });
-        fi = fi + 1;
+        fi += 1;
       }
     } else if d.kind == NodeKind.EnumDecl {
       let mut vi: usize = 0;
@@ -674,15 +674,15 @@ fn stamp_module_decls(ck: Ck, ms: ModSyms, m: Module) {
         let mut ti: usize = 0;
         while ti < v.tuple_tys.len() {
           v.tuple_tys.set(ti, stamp_ty(ck, ms, m, v.tuple_tys.get(ti).get()));
-          ti = ti + 1;
+          ti += 1;
         }
         let mut fi2: usize = 0;
         while fi2 < v.fields.len() {
           let f2 = v.fields.get(fi2).get();
           v.fields.set(fi2, Field { name: f2.name, ty: stamp_ty(ck, ms, m, f2.ty), line: f2.line, is_pub: f2.is_pub });
-          fi2 = fi2 + 1;
+          fi2 += 1;
         }
-        vi = vi + 1;
+        vi += 1;
       }
     } else if d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl || d.kind == NodeKind.ExternDecl {
       match d.ty_ann {
@@ -696,17 +696,17 @@ fn stamp_module_decls(ck: Ck, ms: ModSyms, m: Module) {
       while mi < d.members.len() {
         let mut mem = d.members.get(mi).get();
         stamp_fn_sig(ck, ms, m, mut mem);
-        mi = mi + 1;
+        mi += 1;
       }
     } else if d.kind == NodeKind.ImplDecl {
       let mut mi2: usize = 0;
       while mi2 < d.methods.len() {
         let mut meth = d.methods.get(mi2).get();
         stamp_fn_sig(ck, ms, m, mut meth);
-        mi2 = mi2 + 1;
+        mi2 += 1;
       }
     }
-    i = i + 1;
+    i += 1;
   }
 }
 pub fn syms_of(ck: Ck, m: Module) -> Option[ModSyms] {
@@ -726,7 +726,7 @@ pub fn fn_type_of(f: Node) -> Ty {
         ps.push(Ty.Err);
       },
     }
-    i = i + 1;
+    i += 1;
   }
   let mut rs: Vec[Ty] = Vec.default();
   match f.ret {
@@ -785,7 +785,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
           let mut j: usize = 0;
           while j < existing.len() {
             overs.push(existing.get(j).get());
-            j = j + 1;
+            j += 1;
           }
         },
         Option.None => {},
@@ -811,19 +811,19 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
         while k < d.methods.len() {
           let mut f = d.methods.get(k).get();
           if f.kind == NodeKind.TypeSeat {
-            k = k + 1;
+            k += 1;
             continue;
           }
           if f.gparams.len() > 0 {
-            k = k + 1;
+            k += 1;
             continue;
           }
           let mut t: usize = 0;
           while t < d.gparams.len() {
             f.gparams.push(d.gparams.get(t).get());
-            t = t + 1;
+            t += 1;
           }
-          k = k + 1;
+          k += 1;
         }
       }
       // THE REGISTRATION the real modules' syms pass always did
@@ -837,7 +837,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
       while k2 < d.methods.len() {
         let f2 = d.methods.get(k2).get();
         if f2.kind == NodeKind.TypeSeat {
-          k2 = k2 + 1;
+          k2 += 1;
           continue;
         }
         let mut overs: Vec[FnSym] = Vec.default();
@@ -846,17 +846,17 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
             let mut j: usize = 0;
             while j < existing.len() {
               overs.push(existing.get(j).get());
-              j = j + 1;
+              j += 1;
             }
           },
           Option.None => {},
         }
         overs.push(FnSym { f: f2, home: m });
         ck.pre.fns.put(f2.name, overs);
-        k2 = k2 + 1;
+        k2 += 1;
       }
     }
-    di = di + 1;
+    di += 1;
   }
   return Result.Ok(m);
 }
@@ -896,7 +896,7 @@ fn a1_split(ck: Ck, m: Module, gps: Vec[GParam]) -> Vec[GParam] {
       } else {
         tail.push(b);
       }
-      bi = bi + 1;
+      bi += 1;
     }
     // the parameter keeps its source position; the split tail
     // appends right after it (source order: [K: Eq, Hash, V] is
@@ -905,7 +905,7 @@ fn a1_split(ck: Ck, m: Module, gps: Vec[GParam]) -> Vec[GParam] {
     let mut ti: usize = 0;
     while ti < tail.len() {
       out.push(gparam(tail.get(ti).get()));
-      ti = ti + 1;
+      ti += 1;
     }
   }
   return out;
@@ -929,15 +929,15 @@ fn a1_fold(mut ck: Ck, d: Node) {
             if bs.get(ki).get() == b {
               have = true;
             }
-            ki = ki + 1;
+            ki += 1;
           }
           if !have {
             bs.push(b);
           }
-          bi = bi + 1;
+          bi += 1;
         }
       }
-      gi = gi + 1;
+      gi += 1;
     }
     if !found {
       bail(mut ck, "the where clause names '" + w.name + "', which is not a generic parameter of this function");
@@ -981,16 +981,16 @@ fn a1_normalize_decl(mut ck: Ck, m: Module, mut d: Node) {
               if bs.get(ki).get() == b {
                 have = true;
               }
-              ki = ki + 1;
+              ki += 1;
             }
             if !have {
               bs.push(b);
             }
-            bi = bi + 1;
+            bi += 1;
           }
           d.gparams.set(gi, GParam { name: d.gparams.get(gi).get().name, bounds: bs });
         }
-        gi = gi + 1;
+        gi += 1;
       }
       if !found {
         bail(mut ck, "the where clause names '" + w.name + "', which is not a generic parameter of this impl");
@@ -1187,7 +1187,7 @@ pub fn alias_leaf_name(ck: Ck, m: Module, name: string) -> string {
   let mut cur = name;
   let mut guard: i32 = 0;
   while guard < 16 {
-    guard = guard + 1;
+    guard += 1;
     match lookup_type(ck, m, cur) {
       Option.Some(ts) => {
         if ts.decl.kind != NodeKind.TypeSeat {
@@ -1292,7 +1292,7 @@ pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
     while gi < ck.g.modules.len() {
       let gm = ck.g.modules.get(gi).get();
       if gm.path == m.path {
-        gi = gi + 1;
+        gi += 1;
         continue;
       }
       match syms_of(ck, gm) {
@@ -1306,7 +1306,7 @@ pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
         },
         Option.None => {},
       }
-      gi = gi + 1;
+      gi += 1;
     }
   }
   return Option.None;
@@ -1455,7 +1455,7 @@ fn closure_has(m: Module, of: Module) -> bool {
     if of.closure.get(i).get().path == m.path {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }
@@ -1466,7 +1466,7 @@ pub fn method_candidates(ck: Ck, from: Module, owner: string, name: string) -> V
     let m = ck.g.modules.get(i).get();
     let inside = m.path == from.path || closure_has(m, from);
     if !inside {
-      i = i + 1;
+      i += 1;
       continue;
     }
     match syms_of(ck, m) {
@@ -1479,7 +1479,7 @@ pub fn method_candidates(ck: Ck, from: Module, owner: string, name: string) -> V
               if o.f.owner == owner {
                 out.push(o);
               }
-              j = j + 1;
+              j += 1;
             }
           },
           Option.None => {},
@@ -1487,7 +1487,7 @@ pub fn method_candidates(ck: Ck, from: Module, owner: string, name: string) -> V
       },
       Option.None => {},
     }
-    i = i + 1;
+    i += 1;
   }
   match ck.pre.fns.get(name) {
     Option.Some(overs) => {
@@ -1559,7 +1559,7 @@ pub fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
   // (syntax §3)
   let mut i = ck.locals.len();
   while i > ck.scope_floor {
-    i = i - 1;
+    i -= 1;
     if ck.locals.get(i).get().name == name {
       bail(mut ck, "'" + name + "' is declared twice in this scope");
       return;
@@ -1570,7 +1570,7 @@ pub fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
 pub fn lookup_local(ck: Ck, name: string) -> Option[Ty] {
   let mut i = ck.locals.len();
   while i > 0 {
-    i = i - 1;
+    i -= 1;
     if ck.locals.get(i).get().name == name {
       return Option.Some(ck.locals.get(i).get().ty);
     }
@@ -1582,7 +1582,7 @@ pub fn lookup_local(ck: Ck, name: string) -> Option[Ty] {
 pub fn local_consumed(ck: Ck, name: string) -> bool {
   let mut i = ck.locals.len();
   while i > 0 {
-    i = i - 1;
+    i -= 1;
     if ck.locals.get(i).get().name == name {
       return ck.locals.get(i).get().consumed;
     }
@@ -1595,7 +1595,7 @@ pub fn local_consumed(ck: Ck, name: string) -> bool {
 pub fn local_consume(mut ck: Ck, name: string) {
   let mut i = ck.locals.len();
   while i > 0 {
-    i = i - 1;
+    i -= 1;
     if ck.locals.get(i).get().name == name {
       ck.locals.get(i).get().consumed = true;
       return;
@@ -1606,7 +1606,7 @@ pub fn local_consume(mut ck: Ck, name: string) {
 pub fn local_unconsume(mut ck: Ck, name: string) {
   let mut i = ck.locals.len();
   while i > 0 {
-    i = i - 1;
+    i -= 1;
     if ck.locals.get(i).get().name == name {
       ck.locals.get(i).get().consumed = false;
       return;
@@ -1646,7 +1646,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
             let mut i: usize = 0;
             while i < overs.len() {
               push_fn_unique(mut out, overs.get(i).get().f);
-              i = i + 1;
+              i += 1;
             }
           },
           Option.None => {},
@@ -1667,7 +1667,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
                     let mut i: usize = 0;
                     while i < overs.len() {
                       push_fn_unique(mut out, overs.get(i).get().f);
-                      i = i + 1;
+                      i += 1;
                     }
                   },
                   Option.None => {},
@@ -1689,7 +1689,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
             let mut i: usize = 0;
             while i < overs.len() {
               push_fn_unique(mut out, overs.get(i).get().f);
-              i = i + 1;
+              i += 1;
             }
           },
           Option.None => {},
@@ -1703,7 +1703,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
       let mut i: usize = 0;
       while i < overs.len() {
         push_fn_unique(mut out, overs.get(i).get().f);
-        i = i + 1;
+        i += 1;
       }
     },
     Option.None => {},
@@ -1731,7 +1731,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
                     let mut i: usize = 0;
                     while i < overs.len() {
                       push_fn_unique(mut out, overs.get(i).get().f);
-                      i = i + 1;
+                      i += 1;
                     }
                   },
                   Option.None => {},
@@ -1756,7 +1756,7 @@ fn push_fn_unique(mut out: Vec[Node], f: Node) {
     if out.get(i).get() == f {
       return;
     }
-    i = i + 1;
+    i += 1;
   }
   out.push(f);
 }
@@ -1777,7 +1777,7 @@ pub fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string], mut tys: V
           // already bound: same type required
           return same(tys.get(i).get(), arg);
         }
-        i = i + 1;
+        i += 1;
       }
       // an unbound variable outside the fn's own set
       return true;
@@ -1914,13 +1914,13 @@ pub fn prelude_variant_owner(ck: Ck, name: string) -> string {
             if ts.decl.variants.get(i).get().name == name {
               return oname;
             }
-            i = i + 1;
+            i += 1;
           }
         }
       },
       Option.None => {},
     }
-    which = which + 1;
+    which += 1;
   }
   return "";
 }

@@ -27,9 +27,9 @@ fn trie_has(d: string, base: i64, trie_root: i64, off: i64, sym: string, si: usi
       return false;
     }
     let b = d[at as usize];
-    at = at + 1;
+    at += 1;
     ts = ts | (b & 127) as i64 << sh as i64;
-    sh = sh + 7;
+    sh += 7;
     if (b & 128 as u8) == 0 {
       break;
     }
@@ -37,7 +37,7 @@ fn trie_has(d: string, base: i64, trie_root: i64, off: i64, sym: string, si: usi
   if ts > 0 && si == len(sym) {
     return true;
   }
-  at = at + ts;
+  at += ts;
   // the uleb edge count
   let mut ec: i64 = 0;
   sh = 0;
@@ -46,9 +46,9 @@ fn trie_has(d: string, base: i64, trie_root: i64, off: i64, sym: string, si: usi
       return false;
     }
     let b2 = d[at as usize];
-    at = at + 1;
+    at += 1;
     ec = ec | (b2 & 127) as i64 << sh as i64;
-    sh = sh + 7;
+    sh += 7;
     if (b2 & 128 as u8) == 0 {
       break;
     }
@@ -60,13 +60,13 @@ fn trie_has(d: string, base: i64, trie_root: i64, off: i64, sym: string, si: usi
     let str_at = at;
     let mut slen: usize = 0;
     while at < base && d[at as usize] != 0 {
-      at = at + 1;
-      slen = slen + 1;
+      at += 1;
+      slen += 1;
     }
     if at >= base {
       return false;
     }
-    at = at + 1;
+    at += 1;
     let mut co: i64 = 0;
     sh = 0;
     while true {
@@ -74,9 +74,9 @@ fn trie_has(d: string, base: i64, trie_root: i64, off: i64, sym: string, si: usi
         return false;
       }
       let b4 = d[at as usize];
-      at = at + 1;
+      at += 1;
       co = co | (b4 & 127) as i64 << sh as i64;
-      sh = sh + 7;
+      sh += 7;
       if (b4 & 128 as u8) == 0 {
         break;
       }
@@ -89,7 +89,7 @@ fn trie_has(d: string, base: i64, trie_root: i64, off: i64, sym: string, si: usi
         if sym[si + q2] != d[(str_at + q2 as i64) as usize] {
           ok = false;
         }
-        q2 = q2 + 1;
+        q2 += 1;
       }
       if ok {
         // the child offset is TRIE-relative (from the trie base)
@@ -98,7 +98,7 @@ fn trie_has(d: string, base: i64, trie_root: i64, off: i64, sym: string, si: usi
         }
       }
     }
-    ei = ei + 1;
+    ei += 1;
   }
   return false;
 }
@@ -154,8 +154,8 @@ pub fn dylib_row(path: string, wants: Vec[string]) -> Result[DylibRow, string] {
           trie_off = rd32(d, at + 8);
           trie_len = rd32(d, at + 12);
         }
-        at = at + csz;
-        ci = ci + 1;
+        at += csz;
+        ci += 1;
       }
       if trie_off < 0 {
         return Result.Err("dylib " + path + ": no export trie (a chained-fixups or dyld-info build carries one)");
@@ -168,7 +168,7 @@ pub fn dylib_row(path: string, wants: Vec[string]) -> Result[DylibRow, string] {
         if trie_has(d, base, trie_off, trie_off, nm, 0) {
           rows.push(wants.get(wi).get());
         }
-        wi = wi + 1;
+        wi += 1;
       }
       return Result.Ok(DylibRow { path, exports: rows });
     },
@@ -184,9 +184,9 @@ pub fn ordinal_of(dys: Vec[DylibRow], sym: string) -> i64 {
       if dys.get(i).get().exports.get(j).get() == sym {
         return i as i64 + 1;
       }
-      j = j + 1;
+      j += 1;
     }
-    i = i + 1;
+    i += 1;
   }
   return 0;
 }
@@ -232,7 +232,7 @@ pub fn str_lt(a: string, b: string) -> bool {
     if a[i] != b[i] {
       return a[i] < b[i];
     }
-    i = i + 1;
+    i += 1;
   }
   return len(a) < len(b);
 }
@@ -250,7 +250,7 @@ pub fn trie_build(syms: Vec[string], addrs: Vec[i64]) -> Vec[TNode] {
     while ci < syms.len() {
       s2.push(syms.get(ci).get());
       a2.push(addrs.get(ci).get());
-      ci = ci + 1;
+      ci += 1;
     }
   };
   {
@@ -262,11 +262,11 @@ pub fn trie_build(syms: Vec[string], addrs: Vec[i64]) -> Vec[TNode] {
       while at > 0 && str_lt(nm, s2.get(at - 1).get()) {
         s2.set(at, s2.get(at - 1).get());
         a2.set(at, a2.get(at - 1).get());
-        at = at - 1;
+        at -= 1;
       }
       s2.set(at, nm);
       a2.set(at, ad);
-      i = i + 1;
+      i += 1;
     }
   };
   let mut nodes: Vec[TNode] = Vec.default();
@@ -286,11 +286,11 @@ pub fn trie_build(syms: Vec[string], addrs: Vec[i64]) -> Vec[TNode] {
         if len(es) > 0 && es[0] == sym[at] {
           hit = ei as i32;
           while share < len(es) && at + share < len(sym) && es[share] == sym[at + share] {
-            share = share + 1;
+            share += 1;
           }
           break;
         }
-        ei = ei + 1;
+        ei += 1;
       }
       if hit < 0 {
         // a fresh edge: the whole remainder into a fresh leaf
@@ -307,7 +307,7 @@ pub fn trie_build(syms: Vec[string], addrs: Vec[i64]) -> Vec[TNode] {
       if share == len(es2) {
         // the whole edge matches — descend
         cur = kid;
-        at = at + share;
+        at += share;
         if at == len(sym) {
           nodes.get(cur as usize).get().term = a2.get(si).get();
         }
@@ -323,12 +323,12 @@ pub fn trie_build(syms: Vec[string], addrs: Vec[i64]) -> Vec[TNode] {
       nodes.get(cur as usize).get().estrs.set(hit as usize, es2[0..share]);
       nodes.get(cur as usize).get().ekids.set(hit as usize, ik);
       cur = ik;
-      at = at + share;
+      at += share;
       if at == len(sym) {
         nodes.get(cur as usize).get().term = a2.get(si).get();
       }
     }
-    si = si + 1;
+    si += 1;
   }
   return nodes;
 }
@@ -339,7 +339,7 @@ fn uleb_w(v: i64) -> i64 {
   let mut x = v;
   while x >= 128 {
     x = x >> 7;
-    n = n + 1;
+    n += 1;
   }
   return n;
 }
@@ -358,7 +358,7 @@ pub fn trie_serialize(nodes: Vec[TNode]) -> Vec[u8] {
       let mut k: usize = nodes.get(id as usize).get().ekids.len();
       while k > 0 {
         stack.push(nodes.get(id as usize).get().ekids.get(k - 1).get());
-        k = k - 1;
+        k -= 1;
       }
     }
   };
@@ -368,7 +368,7 @@ pub fn trie_serialize(nodes: Vec[TNode]) -> Vec[u8] {
     let mut i: usize = 0;
     while i < nodes.len() {
       offs.push(1);
-      i = i + 1;
+      i += 1;
     }
   };
   // the widths fixpoint: size every node, lay out depth-first,
@@ -385,26 +385,26 @@ pub fn trie_serialize(nodes: Vec[TNode]) -> Vec[u8] {
       let n = nodes.get(id as usize).get();
       let mut sz: i64 = 0;
       if n.term >= 0 {
-        sz = sz + uleb_w(1 + uleb_w(n.term)) + 1 + uleb_w(n.term);
+        sz += uleb_w(1 + uleb_w(n.term)) + 1 + uleb_w(n.term);
       } else {
-        sz = sz + 1;
+        sz += 1;
       }
-      sz = sz + uleb_w(n.estrs.len() as i64);
+      sz += uleb_w(n.estrs.len() as i64);
       let mut ei: usize = 0;
       while ei < n.estrs.len() {
-        sz = sz + len(n.estrs.get(ei).get()) as i64 + 1 + uleb_w(offs.get(n.ekids.get(ei).get() as usize).get());
-        ei = ei + 1;
+        sz += len(n.estrs.get(ei).get()) as i64 + 1 + uleb_w(offs.get(n.ekids.get(ei).get() as usize).get());
+        ei += 1;
       }
       if offs.get(id as usize).get() != cur {
         offs.set(id as usize, cur);
         moved = true;
       }
-      cur = cur + sz;
+      cur += sz;
     }
     if !moved {
       break;
     }
-    guard = guard + 1;
+    guard += 1;
   }
   // the emit: walk the same order, the edges patched from offs
   let mut out: Vec[u8] = Vec.default();
@@ -427,7 +427,7 @@ pub fn trie_serialize(nodes: Vec[TNode]) -> Vec[u8] {
         }
         out.push(0);
         push_uleb(mut out, offs.get(n.ekids.get(ei).get() as usize).get());
-        ei = ei + 1;
+        ei += 1;
       }
     }
   };

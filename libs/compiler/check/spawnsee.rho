@@ -48,7 +48,7 @@ pub fn spawn_sees_weak(ck: Ck, n: Node) -> bool {
       if spawn_sees_weak(ck, n.args.get(i).get()) {
         return true;
       }
-      i = i + 1;
+      i += 1;
     }
     return false;
   }
@@ -66,7 +66,7 @@ pub fn spawn_sees_weak(ck: Ck, n: Node) -> bool {
       if spawn_sees_weak(ck, n.args.get(i2).get()) {
         return true;
       }
-      i2 = i2 + 1;
+      i2 += 1;
     }
     return false;
   }
@@ -200,7 +200,7 @@ fn spawn_sees_weak_stmt(ck: Ck, n: Node) -> bool {
       if spawn_sees_weak_stmt(ck, n.stmts.get(i).get()) {
         return true;
       }
-      i = i + 1;
+      i += 1;
     }
     match n.tail {
       Option.Some(t) => {

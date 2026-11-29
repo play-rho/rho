@@ -83,27 +83,27 @@ fn generic_struct_lit_from(p: P, at: i32) -> bool {
   while p_kind_at(p, i) as i32 != TokKind.Eof as i32 {
     let k = p_kind_at(p, i);
     if k as i32 == TokKind.LBrack as i32 {
-      depth = depth + 1;
+      depth += 1;
     } else if k as i32 == TokKind.RBrack as i32 {
-      depth = depth - 1;
+      depth -= 1;
       if depth == 0 {
         return p_kind_at(p, i + 1) as i32 == TokKind.LBrace as i32;
       }
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }
 // call arguments: '(' ['mut'? [name ':'] expr (',' ...)*] ')'
 fn parse_args(mut p: P, mut n: Node) -> Result[Node, string] {
-  p.pos = p.pos + 1;
+  p.pos += 1;
   if !p_at(p, TokKind.RP) {
     loop {
       let m = p_eat(mut p, TokKind.Mut);
       let mut name = "";
       if p_at(p, TokKind.Ident) && p_kind_at(p, 1) as i32 == TokKind.Colon as i32 {
         name = p_text(p, 0);
-        p.pos = p.pos + 2;
+        p.pos += 2;
       }
       let save = p.no_struct_lit;
       p.no_struct_lit = false;
@@ -150,13 +150,13 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
       continue;
     }
     if p_at(p, TokKind.Dot) {
-      p.pos = p.pos + 1;
+      p.pos += 1;
       // W.0.2.3b: an integer after the dot is the positional tuple
       // projection t.0 — field and method names stay identifiers
       if p_at(p, TokKind.Int) {
         let mut n = node(NodeKind.TupIx, cur.span);
         n.ival = p.toks.get(p.pos as usize).get().ival;
-        p.pos = p.pos + 1;
+        p.pos += 1;
         n.lhs = Option.Some(cur);
         p_stamp_end(p, mut n);
         cur = n;
@@ -188,7 +188,7 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
       continue;
     }
     if p_at(p, TokKind.LBrack) {
-      p.pos = p.pos + 1;
+      p.pos += 1;
       let mut n = node(NodeKind.Index, cur.span);
       if p_at(p, TokKind.DotDot) || p_at(p, TokKind.DotDotEq) {
         // A5/A9: the closed form carries its bit — the +1 rides
@@ -197,7 +197,7 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
         // increment to an empty slice; the textual +1 desugar
         // leaked into fmt's output, boot's twin's law)
         let closed = p_at(p, TokKind.DotDotEq);
-        p.pos = p.pos + 1;
+        p.pos += 1;
         n.kind = NodeKind.Slice;
         n.lhs = Option.Some(cur);
         n.closed = closed;
@@ -228,7 +228,7 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
           // A5/A9: the closed form carries its bit (the +1 rides
           // the lowering, guarded — the first branch's law)
           let closed2 = p_at(p, TokKind.DotDotEq);
-          p.pos = p.pos + 1;
+          p.pos += 1;
           n.kind = NodeKind.Slice;
           n.lhs = Option.Some(cur);
           n.lo = Option.Some(idx);
@@ -262,7 +262,7 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
     if p_at(p, TokKind.Question) {
       let mut n = node(NodeKind.Q, cur.span);
       n.expr1 = Option.Some(cur);
-      p.pos = p.pos + 1;
+      p.pos += 1;
       p_stamp_end(p, mut n);
       cur = n;
       continue;
@@ -281,7 +281,7 @@ fn parse_unary(mut p: P) -> Result[Node, string] {
     } else {
       n.op = "~";
     }
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let inner = match parse_unary(mut p) {
       Result.Ok(e) => e,
       Result.Err(er) => {
@@ -340,7 +340,7 @@ fn parse_bin(mut p: P, level: i32) -> Result[Node, string] {
     if bin_level_of(k) != level {
       break;
     }
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let r = match parse_bin(mut p, level + 1) {
       Result.Ok(e2) => e2,
       Result.Err(er) => {
@@ -362,9 +362,9 @@ pub fn parse_expr(mut p: P) -> Result[Node, string] {
 fn parse_struct_lit(mut p: P) -> Result[Node, string] {
   let mut n = node(NodeKind.StructLit, p_span(p));
   let name = p_text(p, 0);
-  p.pos = p.pos + 1;
+  p.pos += 1;
   if generic_struct_lit_from(p, p.pos) {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     loop {
       let t = match parse_type(mut p) {
         Result.Ok(t) => t,
@@ -409,7 +409,7 @@ fn parse_struct_lit(mut p: P) -> Result[Node, string] {
           p.no_struct_lit = save;
           return Result.Err("one '..base' item per struct literal, first");
         }
-        p.pos = p.pos + 1;
+        p.pos += 1;
         let b = match parse_expr(mut p) {
           Result.Ok(v) => v,
           Result.Err(er) => {
@@ -497,7 +497,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     let zero = k as i32 == TokKind.PipePipe as i32;
     let mut n = node(NodeKind.Closure, p_span(p));
     n.short_closure = true;
-    p.pos = p.pos + 1;
+    p.pos += 1;
     if !zero {
       loop {
         let m = p_eat(mut p, TokKind.Mut);
@@ -536,7 +536,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
   }
   if k as i32 == TokKind.Int as i32 {
     let t = p.toks.get(p.pos as usize).get();
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let mut n = node(NodeKind.Int, t.span);
     n.ival = t.ival;
     // CUT 11c: the width suffix, "" when bare
@@ -546,7 +546,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
   }
   if k as i32 == TokKind.Float as i32 {
     let t = p.toks.get(p.pos as usize).get();
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let mut n = node(NodeKind.Float, t.span);
     n.fval = t.fval;
     // W.0.2.4b: the verbatim spelling (fmt replay)
@@ -556,7 +556,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
   }
   if k as i32 == TokKind.True as i32 || k as i32 == TokKind.False as i32 {
     let t = p.toks.get(p.pos as usize).get();
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let mut n = node(NodeKind.Bool, t.span);
     n.bval = k as i32 == TokKind.True as i32;
     p_stamp_end(p, mut n);
@@ -564,7 +564,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
   }
   if k as i32 == TokKind.Str as i32 {
     let t = p.toks.get(p.pos as usize).get();
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let mut n = node(NodeKind.Str, t.span);
     n.sval = t.text;
     n.triple = t.triple;
@@ -576,7 +576,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
   }
   if k as i32 == TokKind.Panic as i32 {
     let mut n = node(NodeKind.Panic, p_span(p));
-    p.pos = p.pos + 1;
+    p.pos += 1;
     match p_expect(mut p, TokKind.LP, "'(' after panic") {
       Result.Ok(_) => {},
       Result.Err(e) => {
@@ -605,7 +605,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
   }
   if k as i32 == TokKind.Make as i32 {
     let mut n = node(NodeKind.Make, p_span(p));
-    p.pos = p.pos + 1;
+    p.pos += 1;
     match p_expect(mut p, TokKind.LP, "'(' after make") {
       Result.Ok(_) => {},
       Result.Err(e) => {
@@ -665,7 +665,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     return Result.Ok(n);
   }
   if k as i32 == TokKind.Weak as i32 {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     match p_expect(mut p, TokKind.Dot, "'.' (weak.from / weak.none)") {
       Result.Ok(_) => {},
       Result.Err(e) => {
@@ -719,7 +719,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
   if k as i32 == TokKind.Fn as i32 {
     // closure: 'fn' '(' params ')' ['->' type] block
     let mut n = node(NodeKind.Closure, p_span(p));
-    p.pos = p.pos + 1;
+    p.pos += 1;
     n.params = match parse_params(mut p) {
       Result.Ok(ps) => ps,
       Result.Err(er) => {
@@ -731,7 +731,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
       if n.params.get(i).get().variadic {
         return Result.Err("closures are not variadic");
       }
-      i = i + 1;
+      i += 1;
     }
     if p_eat(mut p, TokKind.Arrow) {
       n.ret = Option.Some(match parse_type(mut p) {
@@ -751,13 +751,13 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     return Result.Ok(n);
   }
   if k as i32 == TokKind.LP as i32 {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     if p_at(p, TokKind.RP) {
       // B3 (§17): the unit value's ONE literal — the empty tuple
       // (§22's tuple literal with no elements is unit; it cannot
       // be bound, only passed to a unit-payload constructor)
       let n = node(NodeKind.Tuple, p_span(p));
-      p.pos = p.pos + 1;
+      p.pos += 1;
       return Result.Ok(n);
     }
     let save = p.no_struct_lit;
@@ -821,9 +821,9 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     // (slice or array literal, typed by context) and the repeat
     // '[v; N]' (the semicolon shape, never a slice)
     let mut n = node(NodeKind.SliceLit, p_span(p));
-    p.pos = p.pos + 1;
+    p.pos += 1;
     if p_at(p, TokKind.RBrack) {
-      p.pos = p.pos + 1;
+      p.pos += 1;
       p_stamp_end(p, mut n);
       return Result.Ok(n);
     }
@@ -838,7 +838,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     };
     p.no_struct_lit = save0;
     if p_at(p, TokKind.Semi) {
-      p.pos = p.pos + 1;
+      p.pos += 1;
       let mut r = node(NodeKind.ArrayRep, n.span);
       r.expr1 = Option.Some(first);
       if !p_at(p, TokKind.Int) {
@@ -852,7 +852,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
         return Result.Err("array length overflows u32");
       }
       r.ival = rn;
-      p.pos = p.pos + 1;
+      p.pos += 1;
       match p_expect(mut p, TokKind.RBrack, "']' in array repeat literal") {
         Result.Ok(_) => {},
         Result.Err(e) => {
@@ -920,7 +920,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
       }
     }
     let t = p.toks.get(p.pos as usize).get();
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let mut n = node(NodeKind.Path, t.span);
     n.segs.push(t.text);
     p_stamp_end(p, mut n);
@@ -981,7 +981,7 @@ pub fn parse_block(mut p: P) -> Result[Node, string] {
   if n.stmts.len() > 0 {
     let mut i: usize = n.stmts.len();
     while i > 0 {
-      i = i - 1;
+      i -= 1;
       let le = n.stmts.get(i).get();
       if le.kind as i32 != NodeKind.Let as i32 {
         continue;
@@ -997,7 +997,7 @@ pub fn parse_block(mut p: P) -> Result[Node, string] {
       let mut j: usize = i + 1;
       while j < n.stmts.len() {
         cont.stmts.push(n.stmts.get(j).get());
-        j = j + 1;
+        j += 1;
       }
       cont.tail = n.tail;
       let mut m = node(NodeKind.Match, p_span(p));
@@ -1015,7 +1015,7 @@ pub fn parse_block(mut p: P) -> Result[Node, string] {
       let mut j2: usize = 0;
       while j2 < i {
         trunc.push(n.stmts.get(j2).get());
-        j2 = j2 + 1;
+        j2 += 1;
       }
       if had_tail {
         n.stmts = trunc;
@@ -1049,7 +1049,7 @@ fn parse_arm_stmt(mut p: P) -> Result[Node, string] {
     n.is_become = true;
   }
   let kind = n.kind;
-  p.pos = p.pos + 1;
+  p.pos += 1;
   if kind == NodeKind.Return {
     if n.is_become {
       let e2 = match parse_expr(mut p) {
@@ -1082,7 +1082,7 @@ fn parse_arm_stmt(mut p: P) -> Result[Node, string] {
     if p_at(p, TokKind.Label) {
       n.label = p_text(p, 0);
       n.sigil = true;
-      p.pos = p.pos + 1;
+      p.pos += 1;
       if kind == NodeKind.ContinueK && !p_at(p, TokKind.Comma) && !p_at(p, TokKind.RBrace) {
         return Result.Err("'continue' takes a label and nothing else");
       }
@@ -1122,7 +1122,7 @@ fn pat_irrefutable(pn: Node) -> bool {
       if !pat_irrefutable(pn.pats.get(i).get()) {
         return false;
       }
-      i = i + 1;
+      i += 1;
     }
     return true;
   }
@@ -1132,7 +1132,7 @@ fn pat_irrefutable(pn: Node) -> bool {
       if !pat_irrefutable(pn.fpats.get(i).get()) {
         return false;
       }
-      i = i + 1;
+      i += 1;
     }
     return true;
   }
@@ -1142,7 +1142,7 @@ fn parse_for(mut p: P, label: string, sigil: bool) -> Result[Node, string] {
   let mut n = node(NodeKind.For, p_span(p));
   n.label = label;
   n.sigil = sigil;
-  p.pos = p.pos + 1;
+  p.pos += 1;
   // A3: a for-head pattern — any irrefutable shape (`(k, v)`,
   // `Pt { x: px }`) binds through a synthetic loop var the
   // desugar expands into per-binder field-read lets; the plain
@@ -1165,17 +1165,17 @@ fn parse_for(mut p: P, label: string, sigil: bool) -> Result[Node, string] {
     if !(p_at(p, TokKind.Ident) && p_text(p, 0) == "in") {
       return Result.Err("expected 'in' after the for-head pattern");
     }
-    p.pos = p.pos + 1;
+    p.pos += 1;
   } else {
     if !p_at(p, TokKind.Ident) || p_text(p, 0) == "in" {
       return Result.Err("expected a loop variable after 'for'");
     }
     n.name = p_text(p, 0);
-    p.pos = p.pos + 1;
+    p.pos += 1;
     if !(p_at(p, TokKind.Ident) && p_text(p, 0) == "in") {
       return Result.Err("expected 'in' after the loop variable");
     }
-    p.pos = p.pos + 1;
+    p.pos += 1;
   }
   let saved = p.no_struct_lit;
   p.no_struct_lit = true;
@@ -1190,7 +1190,7 @@ fn parse_for(mut p: P, label: string, sigil: bool) -> Result[Node, string] {
     // A5: the closed range lo..=hi — the guard rides the desugar
     // as <= (boot's ForNode.closed)
     n.closed = p_at(p, TokKind.DotDotEq);
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let hi = match parse_cond(mut p) {
       Result.Ok(e) => e,
       Result.Err(e) => {
@@ -1286,7 +1286,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
   let k = p_kind(p);
   if k as i32 == TokKind.Let as i32 {
     let mut n = node(NodeKind.Let, p_span(p));
-    p.pos = p.pos + 1;
+    p.pos += 1;
     // A2: a PATTERN-headed let — `(`-tuples (W.0.2.3b) and the
     // refutable heads that need an else block (a path pattern, a
     // struct pattern, a literal) parse here; a plain binding
@@ -1426,7 +1426,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
   }
   if k as i32 == TokKind.If as i32 {
     let mut n = node(NodeKind.If, p_span(p));
-    p.pos = p.pos + 1;
+    p.pos += 1;
     // A2: `if let PAT = E { A } else { B }` desugars at parse to
     // `match E { PAT => A, _ => B }` — the miss arm answers the
     // else (an empty block when absent; an else-if chain nests
@@ -1535,7 +1535,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     } else {
       NodeKind.Loop
     }, p_span(p));
-    p.pos = p.pos + 1;
+    p.pos += 1;
     return parse_loop_head(mut p, mut n, is_while);
   }
   if k as i32 == TokKind.For as i32 {
@@ -1543,7 +1543,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
   }
   if k as i32 == TokKind.Match as i32 {
     let mut n = node(NodeKind.Match, p_span(p));
-    p.pos = p.pos + 1;
+    p.pos += 1;
     n.scrutinee = Option.Some(match parse_cond(mut p) {
       Result.Ok(e) => e,
       Result.Err(e) => {
@@ -1574,7 +1574,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
         }
         let rsp = p_span(p).off;
         let lo_e = pl.expr1.get();
-        p.pos = p.pos + 1;
+        p.pos += 1;
         let hi_e = match parse_expr(mut p) {
           Result.Ok(e) => e,
           Result.Err(e) => {
@@ -1681,7 +1681,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     // carrying the become flag; the operand is required
     let mut n = node(NodeKind.Return, p_span(p));
     n.is_become = true;
-    p.pos = p.pos + 1;
+    p.pos += 1;
     n.expr1 = Option.Some(match parse_expr(mut p) {
       Result.Ok(e) => e,
       Result.Err(e) => {
@@ -1699,7 +1699,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
   }
   if k as i32 == TokKind.Return as i32 {
     let mut n = node(NodeKind.Return, p_span(p));
-    p.pos = p.pos + 1;
+    p.pos += 1;
     // a '}' right after return is the missing-';' shape — the
     // semicolon expectation names it (boot reports both diags; the
     // first-error model picks this one)
@@ -1724,7 +1724,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     // defer expr; or defer lvalue op= expr; — the assignment form
     // rides Assign as the defer body
     let mut n = node(NodeKind.Defer, p_span(p));
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let e = match parse_expr(mut p) {
       Result.Ok(e) => e,
       Result.Err(e) => {
@@ -1742,7 +1742,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
       if !a.plain {
         a.assign_op = lex.tok_name(cur);
       }
-      p.pos = p.pos + 1;
+      p.pos += 1;
       a.rhs = Option.Some(match parse_expr(mut p) {
         Result.Ok(e2) => e2,
         Result.Err(er) => {
@@ -1769,14 +1769,14 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     } else {
       NodeKind.ContinueK
     }, p_span(p));
-    p.pos = p.pos + 1;
+    p.pos += 1;
     // B3 (W.R19): the sigil label ('outer) — the authored form; only
     // a SIGIL'd break parses a carried value (`break 'l x;`), the
     // interim unsigiled IDENT after break stays the old label reading
     if p_at(p, TokKind.Label) {
       n.label = p_text(p, 0);
       n.sigil = true;
-      p.pos = p.pos + 1;
+      p.pos += 1;
       if is_break {
         if p_kind(p) as i32 != TokKind.Semi as i32 {
           let lifted = match parse_expr(mut p) {
@@ -1825,7 +1825,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
       return Result.Err("a label may only prefix 'while', 'loop', or 'for'");
     }
     let label = p_text(p, 0);
-    p.pos = p.pos + 2;
+    p.pos += 2;
     if p_kind(p) as i32 == TokKind.For as i32 {
       return parse_for(mut p, label, true);
     }
@@ -1837,7 +1837,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     }, p_span(p));
     n.label = label;
     n.sigil = true;
-    p.pos = p.pos + 1;
+    p.pos += 1;
     return parse_loop_head(mut p, mut n, is_while);
   }
   // B3: the migration flipped — a loop label carries the sigil
@@ -1848,7 +1848,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
   // W.R11: unsafe { ... } — contextual (IDENT 'unsafe' then '{' at
   // statement position; the word stays a legal name)
   if k as i32 == TokKind.Ident as i32 && p.toks.get(p.pos as usize).get().text == "unsafe" && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.LBrace as i32 {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let mut n = node(NodeKind.Unsafe, p_span(p));
     n.expr1 = Option.Some(match parse_block(mut p) {
       Result.Ok(b) => b,
@@ -1868,7 +1868,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
       },
     };
     if p_at(p, TokKind.Semi) {
-      p.pos = p.pos + 1;
+      p.pos += 1;
     } else if !p_at(p, TokKind.RBrace) {
       return Result.Err("expected ';' after a block statement");
     }
@@ -1892,7 +1892,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     if !n.plain {
       n.assign_op = lex.tok_name(cur);
     }
-    p.pos = p.pos + 1;
+    p.pos += 1;
     n.rhs = Option.Some(match parse_expr(mut p) {
       Result.Ok(e2) => e2,
       Result.Err(er) => {
@@ -1909,7 +1909,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     return Result.Ok(n);
   }
   if p_at(p, TokKind.Semi) {
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let mut n = node(NodeKind.ExprStmt, e.span);
     n.expr1 = Option.Some(e);
     p_stamp_end(p, mut n);

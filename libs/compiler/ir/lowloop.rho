@@ -28,7 +28,7 @@ pub fn carried_names2(lw: Lower, bodies: Vec[Node]) -> Vec[string] {
   let mut i: usize = 0;
   while i < bodies.len() {
     collect_assigned(mut all, bodies.get(i).get());
-    i = i + 1;
+    i += 1;
   }
   let mut out: Vec[string] = Vec.default();
   for nm in all.items() {
@@ -88,7 +88,7 @@ pub fn carry_args(lw: Lower, carried: Vec[string]) -> Vec[Val] {
         out.push(Val.I64(0));
       },
     }
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -127,7 +127,7 @@ pub fn loop_skeleton(mut lw: Lower, body: Node, label: string, res_ty: Ty) -> Lo
         entry.push(Val.I64(0));
       },
     }
-    i = i + 1;
+    i += 1;
   }
   lw.f.set_term(lw.cur, Term.Br(header, entry));
   // header params rebind the carried names for the body; the exit
@@ -189,7 +189,7 @@ pub fn rebind_after_loop(mut lw: Lower, lc: LoopCtx) {
   let mut i: usize = 0;
   while i < lc.carried.len() {
     rebind(mut lw, lc.carried.get(i).get(), lc.exit_regs.get(i).get());
-    i = i + 1;
+    i += 1;
   }
 }
 // the block-argument rows: current env registers in carried order
@@ -205,7 +205,7 @@ pub fn now_args(lw: Lower, lc: LoopCtx) -> Vec[Val] {
         args.push(Val.I64(0));
       },
     }
-    i = i + 1;
+    i += 1;
   }
   return args;
 }
@@ -215,17 +215,17 @@ pub fn push_loop(mut lw: Lower, lc: LoopCtx) {
   } else {
     lw.loops.push(lc);
   }
-  lw.nloops = lw.nloops + 1;
+  lw.nloops += 1;
 }
 pub fn pop_loop(mut lw: Lower) {
-  lw.nloops = lw.nloops - 1;
+  lw.nloops -= 1;
 }
 // the loop a break/continue targets: labeled by name, else the
 // innermost live one
 pub fn loop_target(lw: Lower, label: string) -> Option[LoopCtx] {
   let mut i = lw.nloops;
   while i > 0 {
-    i = i - 1;
+    i -= 1;
     let lc = lw.loops.get(i as usize).get();
     if label == "" || lc.label == label {
       return Option.Some(lc);

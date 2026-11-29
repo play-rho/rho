@@ -93,7 +93,7 @@ pub fn rt_fns_bytes_arm64_pool(names: Vec[string], pool_top: i64) -> Result[[]u8
       },
       Result.Ok(_) => {},
     }
-    i = i + 1;
+    i += 1;
   }
   return a.finish();
 }
@@ -108,7 +108,7 @@ pub fn rt_fns_bytes_arm64(names: Vec[string]) -> Result[[]u8, string] {
       },
       Result.Ok(_) => {},
     }
-    i = i + 1;
+    i += 1;
   }
   return a.finish_branches();
 }
@@ -125,7 +125,7 @@ pub fn rt_fns_bytes_arm64_mac(names: Vec[string]) -> Result[[]u8, string] {
       },
       Result.Ok(_) => {},
     }
-    i = i + 1;
+    i += 1;
   }
   return a.finish_branches();
 }

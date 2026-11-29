@@ -36,7 +36,7 @@ fn split_lines(txt: string) -> Vec[string] {
       out.push(piece);
       start = at + 1;
     }
-    at = at + 1;
+    at += 1;
   }
   return out;
 }
@@ -145,7 +145,7 @@ fn main() -> i32 {
             filter = l[7..len(l) as usize];
           } else {
             if is_flags {
-              flags = flags + l[6..len(l) as usize];
+              flags += l[6..len(l) as usize];
             } else {
               if is_set {
                 // SET:k=v — one override per line
@@ -202,7 +202,7 @@ fn main() -> i32 {
                             } else {
                               if len(l) > 0 {
                                 paths[npaths as usize] = l;
-                                npaths = npaths + 1;
+                                npaths += 1;
                               }
                             }
                           }
@@ -215,7 +215,7 @@ fn main() -> i32 {
             }
           }
         }
-        i = i + 1;
+        i += 1;
       }
       let live = paths[0..npaths as usize];
       // the target rides the BUILD verb only — a TARGET line with
@@ -331,7 +331,7 @@ fn main() -> i32 {
                 if stemdl[qi] == 47 {
                   last = qi + 1;
                 }
-                qi = qi + 1;
+                qi += 1;
               }
               base = stemdl[last..len(stemdl) as usize];
             };
@@ -502,7 +502,7 @@ fn main() -> i32 {
               let mut wi: usize = 0;
               while wi < b.warns.len() {
                 eprintf("{}: warning: {}\n", live[0], b.warns.get(wi).get());
-                wi = wi + 1;
+                wi += 1;
               }
             }
             if has_flag(flags, 119) {

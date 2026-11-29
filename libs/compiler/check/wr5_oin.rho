@@ -194,7 +194,7 @@ fn oin_mentions_ex(e: Node, name: string, excl_off: u32) -> bool {
       if oin_mentions_ex(e.args.get(i).get(), name, excl_off) {
         return true;
       }
-      i = i + 1;
+      i += 1;
     }
     return false;
   }
@@ -207,7 +207,7 @@ fn oin_mentions_ex(e: Node, name: string, excl_off: u32) -> bool {
       if oin_mentions_ex(e.args.get(i2).get(), name, excl_off) {
         return true;
       }
-      i2 = i2 + 1;
+      i2 += 1;
     }
     return false;
   }
@@ -217,7 +217,7 @@ fn oin_mentions_ex(e: Node, name: string, excl_off: u32) -> bool {
       if oin_mentions_ex(e.fvals.get(i3).get(), name, excl_off) {
         return true;
       }
-      i3 = i3 + 1;
+      i3 += 1;
     }
     return false;
   }
@@ -253,7 +253,7 @@ fn oin_mentions_ex(e: Node, name: string, excl_off: u32) -> bool {
       if oin_stmt_mentions_ex(e.stmts.get(bi2).get(), name, excl_off) {
         return true;
       }
-      bi2 = bi2 + 1;
+      bi2 += 1;
     }
     match e.tail {
       Option.Some(t) => {
@@ -277,7 +277,7 @@ fn oin_mentions_ex(e: Node, name: string, excl_off: u32) -> bool {
       if oin_stmt_mentions_ex(e.arms.get(ai2).get(), name, excl_off) {
         return true;
       }
-      ai2 = ai2 + 1;
+      ai2 += 1;
     }
     return false;
   }
@@ -422,7 +422,7 @@ fn oin_stmt_mentions_ex(st: Node, name: string, excl_off: u32) -> bool {
       if oin_stmt_mentions_ex(st.arms.get(ai).get(), name, excl_off) {
         return true;
       }
-      ai = ai + 1;
+      ai += 1;
     }
     return false;
   }
@@ -449,7 +449,7 @@ fn oin_stmt_mentions_ex(st: Node, name: string, excl_off: u32) -> bool {
       if oin_stmt_mentions_ex(st.stmts.get(i).get(), name, excl_off) {
         return true;
       }
-      i = i + 1;
+      i += 1;
     }
     match st.tail {
       Option.Some(t) => {
@@ -499,7 +499,7 @@ pub fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
   let mut found = false;
   let mut open_off: u32 = 0;
   while li > 0 {
-    li = li - 1;
+    li -= 1;
     let lo = ck.locals.get(li).get();
     if lo.name == name {
       if lo.open_off == 0 {
@@ -523,7 +523,7 @@ pub fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
   let mut let_found = false;
   let mut f = top;
   while f > 0 {
-    f = f - 1;
+    f -= 1;
     let mut bi: usize = 0;
     while bi < ck.oin_frames.get(f).get().stmts.len() {
       if ck.oin_frames.get(f).get().stmts.get(bi).get().span.off == open_off {
@@ -533,7 +533,7 @@ pub fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
         let_found = true;
         break;
       }
-      bi = bi + 1;
+      bi += 1;
     }
     if let_found {
       break;
@@ -566,7 +566,7 @@ pub fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
       if oin_stmt_mentions(fri.stmts.get(pi).get(), name) {
         return 1;
       }
-      pi = pi + 1;
+      pi += 1;
     }
     if f2 + 1 < top {
       if fri.i < fri.stmts.len() {
@@ -610,7 +610,7 @@ pub fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
         }
       }
     }
-    f2 = f2 + 1;
+    f2 += 1;
   }
   let letst = let_blks.get(let_idx).get();
   let init = match letst.init {

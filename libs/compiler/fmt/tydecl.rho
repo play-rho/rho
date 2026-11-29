@@ -105,9 +105,9 @@ pub fn p_ty(t: Ty) -> string {
       let mut out = "fn(";
       for i in 0..len(ps) {
         if i > 0 {
-          out = out + ", ";
+          out += ", ";
         }
-        out = out + p_ty(ps[i]);
+        out += p_ty(ps[i]);
       }
       // the ret rides a one-element slice; a unit ret renders as no
       // ret at all (boot's ty_fmt law — the slice is the fix-19
@@ -127,9 +127,9 @@ pub fn p_ty(t: Ty) -> string {
       let mut out = name + "[";
       for i in 0..len(args) {
         if i > 0 {
-          out = out + ", ";
+          out += ", ";
         }
-        out = out + p_ty(args[i]);
+        out += p_ty(args[i]);
       }
       return out + "]";
     },
@@ -156,10 +156,10 @@ pub fn p_ty(t: Ty) -> string {
       let mut acc = "";
       for i in 0..len(pins) {
         if i > 0 {
-          acc = acc + ", ";
+          acc += ", ";
         }
         let pin = pins[i];
-        acc = acc + pin.0 + " = " + p_ty(pin.1);
+        acc += pin.0 + " = " + p_ty(pin.1);
       }
       return "dyn " + tr + "[" + acc + "]";
     },
@@ -173,9 +173,9 @@ pub fn p_ty(t: Ty) -> string {
       let mut out = "(";
       for i in 0..len(els) {
         if i > 0 {
-          out = out + ", ";
+          out += ", ";
         }
-        out = out + p_ty(els[i]);
+        out += p_ty(els[i]);
       }
       return out + ")";
     },

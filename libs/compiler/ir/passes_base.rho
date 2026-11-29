@@ -124,7 +124,7 @@ pub fn subst_op(mut ob: OpRef, sub: Vec[Option[Val]], cast_imm: bool) {
       let mut i: usize = 0;
       while i < args.len() {
         out.push(subst_val(args.get(i).get(), sub));
-        i = i + 1;
+        i += 1;
       }
       ob.op = IrOp.Call(name, out);
       return;
@@ -159,7 +159,7 @@ pub fn subst_op(mut ob: OpRef, sub: Vec[Option[Val]], cast_imm: bool) {
       let mut i: usize = 0;
       while i < ops.len() {
         out.push(subst_val(ops.get(i).get(), sub));
-        i = i + 1;
+        i += 1;
       }
       ob.op = IrOp.Atomic(asub, wide, aoff, out);
       return;
@@ -185,7 +185,7 @@ pub fn subst_op(mut ob: OpRef, sub: Vec[Option[Val]], cast_imm: bool) {
       let mut i: usize = 0;
       while i < args.len() {
         out.push(subst_val(args.get(i).get(), sub));
-        i = i + 1;
+        i += 1;
       }
       ob.op = IrOp.EnumCtor(out, n);
       return;
@@ -238,7 +238,7 @@ pub fn subst_term(mut tb: TermRef, sub: Vec[Option[Val]]) {
       let mut i: usize = 0;
       while i < args.len() {
         out.push(subst_val(args.get(i).get(), sub));
-        i = i + 1;
+        i += 1;
       }
       tb.term = Term.Br(b, out);
       return;
@@ -248,13 +248,13 @@ pub fn subst_term(mut tb: TermRef, sub: Vec[Option[Val]]) {
       let mut i: usize = 0;
       while i < at.len() {
         a1.push(subst_val(at.get(i).get(), sub));
-        i = i + 1;
+        i += 1;
       }
       let mut a2: Vec[Val] = Vec.default();
       let mut j: usize = 0;
       while j < ae.len() {
         a2.push(subst_val(ae.get(j).get(), sub));
-        j = j + 1;
+        j += 1;
       }
       tb.term = Term.BrIf(subst_val(c, sub), bt, a1, be, a2);
       return;
@@ -288,7 +288,7 @@ pub fn vals_use(vs: Vec[Val], r: u32) -> bool {
     if val_uses(vs.get(i).get(), r) {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }

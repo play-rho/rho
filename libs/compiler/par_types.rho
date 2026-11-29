@@ -191,7 +191,7 @@ pub fn warm_remap_cplan(plan: Vec[CmpSlot], wrow: Vec[u32]) -> Vec[CmpSlot] {
         let mut ri: usize = 0;
         while ri < rows.len() {
           rrows.push(warm_remap_cplan(rows.get(ri).get(), wrow));
-          ri = ri + 1;
+          ri += 1;
         }
         out.push(CmpSlot.CEnum(o, rrows));
       },
@@ -214,7 +214,7 @@ pub fn warm_remap_cplan(plan: Vec[CmpSlot], wrow: Vec[u32]) -> Vec[CmpSlot] {
         out.push(CmpSlot.CStr(o, o2));
       },
     }
-    pi = pi + 1;
+    pi += 1;
   }
   return out;
 }
@@ -233,7 +233,7 @@ pub fn inc_hex16(v: u64) -> string {
       c = 48 + n;
     }
     bs.push(c as u8);
-    i = i - 1;
+    i -= 1;
   }
   let bv = bs.items();
   return str_from_bytes(bv, bs.len() as i32);
@@ -282,7 +282,7 @@ pub fn inc_src_digest(mut cache: SrcCache, it: ParItem) -> u64 {
   let mut i: usize = 0;
   while off + i < end && off + i < len(src) {
     b.push(src[off + i]);
-    i = i + 1;
+    i += 1;
   }
   ser_u8(mut b, 255);
   ser_str(mut b, it.who);

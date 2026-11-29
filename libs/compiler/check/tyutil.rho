@@ -255,9 +255,9 @@ pub fn targs_key(args: []Ty) -> string {
   let mut s = "";
   for i in 0..len(args) {
     if i > 0 {
-      s = s + ",";
+      s += ",";
     }
-    s = s + render(args[i]);
+    s += render(args[i]);
   }
   return s;
 }
@@ -323,7 +323,7 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
           }
           return t;
         }
-        i = i + 1;
+        i += 1;
       }
       return t;
     },
@@ -335,7 +335,7 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
             return tys[i as usize];
           }
         }
-        i = i + 1;
+        i += 1;
       }
       return t;
     },
@@ -354,7 +354,7 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
             }
             return t;
           }
-          i = i + 1;
+          i += 1;
         }
         return t;
       }
@@ -460,7 +460,7 @@ pub fn ty_dyn_pins(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
                 }
                 return t;
               }
-              i = i + 1;
+              i += 1;
             }
             return t;
           },
@@ -658,7 +658,7 @@ pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
         if gnames.get(i).get() == name && len(args) == 0 {
           return Ty.Var(name);
         }
-        i = i + 1;
+        i += 1;
       }
       let mut out = make([]Ty, len(args), Ty.Err);
       for k in 0..len(args) {
@@ -744,7 +744,7 @@ pub fn ty_gparamize_fresh(t: Ty, gnames: Vec[string], fnames: Vec[string]) -> Ty
         if gnames.get(i).get() == name && len(args) == 0 {
           return Ty.Var(fnames.get(i).get());
         }
-        i = i + 1;
+        i += 1;
       }
       let mut out = make([]Ty, len(args), Ty.Err);
       for k in 0..len(args) {
@@ -821,7 +821,7 @@ pub fn fresh_tvars(gps: Vec[GParam]) -> Vec[string] {
   let mut i: usize = 0;
   while i < gps.len() {
     fnames.push("#T" + format("{}", i as i64));
-    i = i + 1;
+    i += 1;
   }
   return fnames;
 }
@@ -833,7 +833,7 @@ pub fn ty_wash_fresh(t: Ty, gnames: Vec[string], fnames: Vec[string]) -> Ty {
   let mut i: usize = 0;
   while i < gnames.len() {
     vs.push(Ty.Var(gnames.get(i).get()));
-    i = i + 1;
+    i += 1;
   }
   return ty_gsub(t, fnames, vs.items());
 }

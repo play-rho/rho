@@ -223,7 +223,7 @@ pub fn dump_ir(path: string, after: string) -> string {
                   if d.kind == NodeKind.Fn {
                     match ir.lower_fn(ck, ls, es, m, d) {
                       Result.Err(e) => {
-                        out = out + "; " + m.path + "." + d.name + ": " + e + "\n";
+                        out += "; " + m.path + "." + d.name + ": " + e + "\n";
                       },
                       Result.Ok(f) => {
                         let mut cur = f;
@@ -237,7 +237,7 @@ pub fn dump_ir(path: string, after: string) -> string {
                             cur = match ir.run_pass(pn, cur) {
                               Result.Ok(g2) => g2,
                               Result.Err(e2) => {
-                                out = out + "; pass " + pn + ": " + e2 + "\n";
+                                out += "; pass " + pn + ": " + e2 + "\n";
                                 cur
                               },
                             };
@@ -247,10 +247,10 @@ pub fn dump_ir(path: string, after: string) -> string {
                             if stop {
                               pi = names.len();
                             }
-                            pi = pi + 1;
+                            pi += 1;
                           }
                         }
-                        out = out + ir.print_func(cur);
+                        out += ir.print_func(cur);
                       },
                     }
                   }

@@ -144,7 +144,7 @@ pub fn pop_label(mut g: Gen) {
 pub fn open_depth(g: Gen, kind: i32, blk: u32) -> i64 {
   let mut i = g.labels.len();
   while i > 0 {
-    i = i - 1;
+    i -= 1;
     let lb = g.labels.get(i).get();
     if lb.kind == kind && lb.blk == blk {
       return (g.labels.len() - 1 - i) as i64;

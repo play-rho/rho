@@ -504,9 +504,9 @@ fn wat_fn_id(i: usize, name: string) -> string {
     let c = name[k];
     let ok = c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95 || c == 33 || c == 35 || c == 36 || c == 37 || c == 38 || c == 39 || c == 42 || c == 43 || c == 45 || c == 46 || c == 47 || c == 58 || c == 60 || c == 61 || c == 62 || c == 63 || c == 64 || c == 92 || c == 94 || c == 96 || c == 124 || c == 126;
     if ok {
-      out = out + chr_of(c);
+      out += chr_of(c);
     } else {
-      out = out + "_";
+      out += "_";
     }
   }
   return out;
@@ -522,15 +522,15 @@ fn join_parts(parts: Vec[string]) -> string {
   let mut total = 0;
   let mut i: usize = 0;
   while i < parts.len() {
-    total = total + len(parts.get(i).get()) as i32;
-    i = i + 1;
+    total += len(parts.get(i).get()) as i32;
+    i += 1;
   }
   let mut buf = make([]u8, total, 0);
   let mut at = 0;
   for s in parts.items() {
     for k in 0..len(s) {
       buf[at as usize] = s[k];
-      at = at + 1;
+      at += 1;
     }
   }
   return str_from_bytes(buf, total);
@@ -542,8 +542,8 @@ pub fn wat(m: WModule) -> string {
   {
     let mut i: usize = 0;
     while i < m.elems.len() {
-      table_size = table_size + m.elems.get(i).get().funcs.len();
-      i = i + 1;
+      table_size += m.elems.get(i).get().funcs.len();
+      i += 1;
     }
   };
   parts.push("(module $module\n");
@@ -555,16 +555,16 @@ pub fn wat(m: WModule) -> string {
       let mut k: usize = 0;
       while k < t.params.len() {
         parts.push(" " + vt_name(t.params.get(k).get()));
-        k = k + 1;
+        k += 1;
       }
       parts.push(") (result");
       let mut k2: usize = 0;
       while k2 < t.results.len() {
         parts.push(" " + vt_name(t.results.get(k2).get()));
-        k2 = k2 + 1;
+        k2 += 1;
       }
       parts.push(")))\n");
-      i = i + 1;
+      i += 1;
     }
   };
   {
@@ -572,7 +572,7 @@ pub fn wat(m: WModule) -> string {
     while i < m.imports.len() {
       let im = m.imports.get(i).get();
       parts.push("  (import \"" + im.module + "\" \"" + im.field + "\" (func $imp" + format("{}", i as i64) + " (type $t" + format("{}", im.tyidx as i64) + ")))\n");
-      i = i + 1;
+      i += 1;
     }
   };
   if len(m.import_mem_mod) > 0 && m.mem_min >= 0 {
@@ -603,14 +603,14 @@ pub fn wat(m: WModule) -> string {
         let mut k: usize = 0;
         while k < f.locals.len() {
           parts.push(" " + vt_name(f.locals.get(k).get()));
-          k = k + 1;
+          k += 1;
         }
         parts.push(")");
       }
       parts.push("\n");
       wat_body(mut parts, f);
       parts.push(" )\n");
-      i = i + 1;
+      i += 1;
     }
   };
   {
@@ -619,7 +619,7 @@ pub fn wat(m: WModule) -> string {
       let mut k: usize = 0;
       while k < el.funcs.len() {
         parts.push(" " + format("{}", el.funcs.get(k).get() as i64));
-        k = k + 1;
+        k += 1;
       }
       parts.push(")\n");
     }
@@ -652,7 +652,7 @@ pub fn wat(m: WModule) -> string {
         },
       }
       parts.push("))\n");
-      i = i + 1;
+      i += 1;
     }
   };
   if m.mem_min >= 0 && len(m.import_mem_mod) == 0 {
@@ -715,7 +715,7 @@ fn wat_body(mut parts: Vec[string], f: WFunc) {
         let mut t: usize = 0;
         while t < in2.imm as usize {
           parts.push(" " + format("{}", in2.targets.get(t).get() as i64));
-          t = t + 1;
+          t += 1;
         }
         parts.push(" " + format("{}", in2.targets.get(in2.imm as usize).get() as i64) + "\n");
       },

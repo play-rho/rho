@@ -109,19 +109,19 @@ pub fn eqstep_blocks(plan: Vec[CmpSlot]) -> i32 {
   while i < plan.len() {
     match plan.get(i).get() {
       CmpSlot.CEnum(_, variants) => {
-        n = n + 1;
+        n += 1;
         for vp in variants.items() {
           if vp.len() > 0 {
-            n = n + 1 + eqstep_blocks(vp);
+            n += 1 + eqstep_blocks(vp);
           }
         }
       },
       CmpSlot.CRef(_, _) => {},
       _ => {
-        n = n + 1;
+        n += 1;
       },
     }
-    i = i + 1;
+    i += 1;
   }
   // a trailing push-only tail closes as its own block (an
   // all-push plan — e.g. a struct whose every field is a ref —
@@ -172,7 +172,7 @@ pub fn EqSyn.ld(mut self: EqSyn, t: IrTy, base: u32, off: u32) -> u32 {
   };
   self.lanes.push(ln);
   let r = self.nr;
-  self.nr = self.nr + 1;
+  self.nr += 1;
   return r;
 }
 pub fn EqSyn.konst(mut self: EqSyn, v: i64) -> u32 {
@@ -180,7 +180,7 @@ pub fn EqSyn.konst(mut self: EqSyn, v: i64) -> u32 {
   self.tys.push(IrTy.I64);
   self.lanes.push(1);
   let r = self.nr;
-  self.nr = self.nr + 1;
+  self.nr += 1;
   return r;
 }
 pub fn EqSyn.cmp(mut self: EqSyn, k: CmpKind, x: u32, y: u32) -> u32 {
@@ -188,7 +188,7 @@ pub fn EqSyn.cmp(mut self: EqSyn, k: CmpKind, x: u32, y: u32) -> u32 {
   self.tys.push(IrTy.Bool);
   self.lanes.push(0);
   let r = self.nr;
-  self.nr = self.nr + 1;
+  self.nr += 1;
   return r;
 }
 pub fn EqSyn.call(mut self: EqSyn, name: string, args: Vec[Val], rty: IrTy, rlane: u32) -> u32 {
@@ -196,7 +196,7 @@ pub fn EqSyn.call(mut self: EqSyn, name: string, args: Vec[Val], rty: IrTy, rlan
   self.tys.push(rty);
   self.lanes.push(rlane);
   let r = self.nr;
-  self.nr = self.nr + 1;
+  self.nr += 1;
   return r;
 }
 // one slot list: checks close blocks into the fail chain; the
@@ -281,7 +281,7 @@ pub fn eq_emit(mut s: EqSyn, plan: Vec[CmpSlot], rejoin: u32) -> string {
           for vp0 in variants.items() {
             if vp0.len() > 0 {
               has_body = true;
-              etotal = etotal + 1 + eqstep_blocks(vp0);
+              etotal += 1 + eqstep_blocks(vp0);
             }
           }
         };
@@ -322,7 +322,7 @@ pub fn eq_emit(mut s: EqSyn, plan: Vec[CmpSlot], rejoin: u32) -> string {
                 if variants.get(vj).get().len() > 0 {
                   later = true;
                 }
-                vj = vj + 1;
+                vj += 1;
               }
             };
             let g1 = s.ld(IrTy.I32, s.a, base);
@@ -342,11 +342,11 @@ pub fn eq_emit(mut s: EqSyn, plan: Vec[CmpSlot], rejoin: u32) -> string {
               return e;
             }
           }
-          vi = vi + 1;
+          vi += 1;
         }
       },
     }
-    pi = pi + 1;
+    pi += 1;
   }
   // the trailing push-only tail (or an all-push plan) closes to
   // the rejoin target
@@ -369,7 +369,7 @@ pub fn eqstep_children(plan: Vec[CmpSlot], mut out: Vec[i32]) {
           if out.get(si).get() == child {
             seen = true;
           }
-          si = si + 1;
+          si += 1;
         }
         if !seen {
           out.push(child);
@@ -379,12 +379,12 @@ pub fn eqstep_children(plan: Vec[CmpSlot], mut out: Vec[i32]) {
         let mut vi: usize = 0;
         while vi < variants.len() {
           eqstep_children(variants.get(vi).get(), mut out);
-          vi = vi + 1;
+          vi += 1;
         }
       },
       _ => {},
     }
-    i = i + 1;
+    i += 1;
   }
 }
 pub fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
@@ -409,7 +409,7 @@ pub fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOu
                 if idxs.get(si).get() == idx as i32 {
                   seen = true;
                 }
-                si = si + 1;
+                si += 1;
               }
               if !seen {
                 idxs.push(idx as i32);
@@ -417,9 +417,9 @@ pub fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOu
             },
             _ => {},
           }
-          ii = ii + 1;
+          ii += 1;
         }
-        bi = bi + 1;
+        bi += 1;
       }
     }
   };
@@ -452,7 +452,7 @@ pub fn native_synth_eqsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Walk
           if idxs.get(si).get() == k {
             seen = true;
           }
-          si = si + 1;
+          si += 1;
         }
         if !seen {
           idxs.push(k);
@@ -472,9 +472,9 @@ pub fn native_synth_eqsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Walk
           idxs.set(j, idxs.get(j + 1).get());
           idxs.set(j + 1, t);
         }
-        j = j + 1;
+        j += 1;
       }
-      i = i + 1;
+      i += 1;
     }
   };
   let mut out: Vec[IrFunc] = Vec.default();
@@ -533,7 +533,7 @@ pub fn native_synth_eqsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string],
               found2 = true;
               pi3 = pre.len();
             }
-            pi3 = pi3 + 1;
+            pi3 += 1;
           }
         };
         if found2 {
@@ -544,7 +544,7 @@ pub fn native_synth_eqsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string],
               if idxs.get(si2).get() == ix2 {
                 seen2 = true;
               }
-              si2 = si2 + 1;
+              si2 += 1;
             }
             if !seen2 {
               idxs.push(ix2);
@@ -567,7 +567,7 @@ pub fn native_synth_eqsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string],
                   if idxs.get(si).get() == idx as i32 {
                     seen = true;
                   }
-                  si = si + 1;
+                  si += 1;
                 }
                 if !seen {
                   idxs.push(idx as i32);
@@ -575,9 +575,9 @@ pub fn native_synth_eqsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string],
               },
               _ => {},
             }
-            ii = ii + 1;
+            ii += 1;
           }
-          bi = bi + 1;
+          bi += 1;
         }
       }
     }
@@ -624,16 +624,16 @@ pub fn hash_phases(plan: Vec[CmpSlot], mut out: Vec[HPhase]) -> string {
                 out.push(HPhase.PGuard(base, vi as u32, cs2));
               },
             }
-            si = si + 1;
+            si += 1;
           }
-          vi = vi + 1;
+          vi += 1;
         }
       },
       _ => {
         out.push(HPhase.Plain(plan.get(i).get()));
       },
     }
-    i = i + 1;
+    i += 1;
   }
   return "";
 }
@@ -678,7 +678,7 @@ pub fn HashSyn.ld(mut self: HashSyn, t: IrTy, base: u32, off: u32) -> u32 {
   };
   self.lanes.push(ln);
   let r = self.nr;
-  self.nr = self.nr + 1;
+  self.nr += 1;
   return r;
 }
 pub fn HashSyn.konst(mut self: HashSyn, v: i64, t: IrTy, ln: u32) -> u32 {
@@ -686,7 +686,7 @@ pub fn HashSyn.konst(mut self: HashSyn, v: i64, t: IrTy, ln: u32) -> u32 {
   self.tys.push(t);
   self.lanes.push(ln);
   let r = self.nr;
-  self.nr = self.nr + 1;
+  self.nr += 1;
   return r;
 }
 pub fn HashSyn.cmp(mut self: HashSyn, k: CmpKind, x: u32, y: u32) -> u32 {
@@ -694,7 +694,7 @@ pub fn HashSyn.cmp(mut self: HashSyn, k: CmpKind, x: u32, y: u32) -> u32 {
   self.tys.push(IrTy.Bool);
   self.lanes.push(0);
   let r = self.nr;
-  self.nr = self.nr + 1;
+  self.nr += 1;
   return r;
 }
 pub fn HashSyn.call(mut self: HashSyn, name: string, args: Vec[Val], rty: IrTy, rlane: u32) -> u32 {
@@ -702,7 +702,7 @@ pub fn HashSyn.call(mut self: HashSyn, name: string, args: Vec[Val], rty: IrTy, 
   self.tys.push(rty);
   self.lanes.push(rlane);
   let r = self.nr;
-  self.nr = self.nr + 1;
+  self.nr += 1;
   return r;
 }
 // THE MAC BSS LAW: an isel fn never touches absolute bss — the
@@ -855,7 +855,7 @@ pub fn hash_emit(mut s: HashSyn, phases: Vec[HPhase]) {
         s.close_ret();
       },
     }
-    pi = pi + 1;
+    pi += 1;
   }
   // the chain's terminal Ret (any phase past the count)
   s.close_ret();
@@ -885,7 +885,7 @@ pub fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[Walkers
                 if idxs.get(si).get() == idx as i32 {
                   seen = true;
                 }
-                si = si + 1;
+                si += 1;
               }
               if !seen {
                 idxs.push(idx as i32);
@@ -893,9 +893,9 @@ pub fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[Walkers
             },
             _ => {},
           }
-          ii = ii + 1;
+          ii += 1;
         }
-        bi = bi + 1;
+        bi += 1;
       }
     }
   };
@@ -923,7 +923,7 @@ pub fn native_synth_hashsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Wa
           if idxs.get(si).get() == k {
             seen = true;
           }
-          si = si + 1;
+          si += 1;
         }
         if !seen {
           idxs.push(k);
@@ -943,9 +943,9 @@ pub fn native_synth_hashsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Wa
           idxs.set(j, idxs.get(j + 1).get());
           idxs.set(j + 1, t);
         }
-        j = j + 1;
+        j += 1;
       }
-      i = i + 1;
+      i += 1;
     }
   };
   let mut out: Vec[IrFunc] = Vec.default();
@@ -990,7 +990,7 @@ pub fn native_synth_hashsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string
               found2 = true;
               pi3 = pre.len();
             }
-            pi3 = pi3 + 1;
+            pi3 += 1;
           }
         };
         if found2 {
@@ -1001,7 +1001,7 @@ pub fn native_synth_hashsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string
               if idxs.get(si2).get() == ix2 {
                 seen2 = true;
               }
-              si2 = si2 + 1;
+              si2 += 1;
             }
             if !seen2 {
               idxs.push(ix2);
@@ -1027,7 +1027,7 @@ pub fn native_synth_hashsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string
                   if idxs.get(si).get() == idx as i32 {
                     seen = true;
                   }
-                  si = si + 1;
+                  si += 1;
                 }
                 if !seen {
                   idxs.push(idx as i32);
@@ -1035,9 +1035,9 @@ pub fn native_synth_hashsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string
               },
               _ => {},
             }
-            ii = ii + 1;
+            ii += 1;
           }
-          bi = bi + 1;
+          bi += 1;
         }
       }
     }
@@ -1069,7 +1069,7 @@ pub fn native_synth_walkers_collect(funcs: Vec[IrFunc], mut ids: Vec[u32], mut s
                 if ids.get(si).get() == id {
                   seen = true;
                 }
-                si = si + 1;
+                si += 1;
               }
               if !seen {
                 ids.push(id);
@@ -1082,7 +1082,7 @@ pub fn native_synth_walkers_collect(funcs: Vec[IrFunc], mut ids: Vec[u32], mut s
                 if slice_idx.get(si2).get() == sidx {
                   seen2 = true;
                 }
-                si2 = si2 + 1;
+                si2 += 1;
               }
               if !seen2 {
                 slice_idx.push(sidx);
@@ -1090,7 +1090,7 @@ pub fn native_synth_walkers_collect(funcs: Vec[IrFunc], mut ids: Vec[u32], mut s
             },
             _ => {},
           }
-          ii = ii + 1;
+          ii += 1;
         }
       }
     }
@@ -1118,15 +1118,15 @@ pub fn native_synth_walkers_w(funcs: Vec[IrFunc], ls: Layouts, wkeys: Vec[string
             if ids.get(si).get() == idv {
               seen = true;
             }
-            si = si + 1;
+            si += 1;
           }
           if !seen {
             ids.push(idv);
           }
         }
-        wi = wi + 1;
+        wi += 1;
       }
-      ki = ki + 1;
+      ki += 1;
     }
   };
   {
@@ -1141,15 +1141,15 @@ pub fn native_synth_walkers_w(funcs: Vec[IrFunc], ls: Layouts, wkeys: Vec[string
             if slice_idx.get(si4).get() == si3 as u32 {
               seen2 = true;
             }
-            si4 = si4 + 1;
+            si4 += 1;
           }
           if !seen2 {
             slice_idx.push(si3 as u32);
           }
         }
-        si3 = si3 + 1;
+        si3 += 1;
       }
-      ki2 = ki2 + 1;
+      ki2 += 1;
     }
   };
   native_synth_walkers_collect(funcs, mut ids, mut slice_idx);
@@ -1178,12 +1178,12 @@ pub struct NsWalk {
 pub fn ns_enum_plan(mut st: NsWalk, pl: ERelPlan, ar: u32) {
   for vr in pl.variants.items() {
     let tg = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.I32);
     st.lanes.push(0);
     st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: tg, op: IrOp.Load(IrTy.I32, Val.Reg(ar), 0) });
     let hit = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.Bool);
     st.lanes.push(0);
     st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: hit, op: IrOp.Cmp(CmpKind.Eq, Val.Reg(tg), Val.I64(vr.vi as i64)) });
@@ -1202,12 +1202,12 @@ pub fn ns_enum_plan(mut st: NsWalk, pl: ERelPlan, ar: u32) {
       match vr.steps.get(j).get() {
         ERelStep.ERelRef(o2) => {
           let lv = st.nr;
-          st.nr = st.nr + 1;
+          st.nr += 1;
           st.tys.push(IrTy.Ref);
           st.lanes.push(1);
           st.blocks.get(body as usize).get().insts.push(Inst { dst: lv, op: IrOp.Load(IrTy.Ref, Val.Reg(ar), o2) });
           let cr = st.nr;
-          st.nr = st.nr + 1;
+          st.nr += 1;
           st.tys.push(IrTy.I64);
           st.lanes.push(1);
           let mut ca: Vec[Val] = Vec.default();
@@ -1216,12 +1216,12 @@ pub fn ns_enum_plan(mut st: NsWalk, pl: ERelPlan, ar: u32) {
         },
         ERelStep.ERelBuf(o3) => {
           let lv2 = st.nr;
-          st.nr = st.nr + 1;
+          st.nr += 1;
           st.tys.push(IrTy.I32);
           st.lanes.push(0);
           st.blocks.get(body as usize).get().insts.push(Inst { dst: lv2, op: IrOp.Load(IrTy.I32, Val.Reg(ar), o3) });
           let cr2 = st.nr;
-          st.nr = st.nr + 1;
+          st.nr += 1;
           st.tys.push(IrTy.I64);
           st.lanes.push(1);
           let mut ca2: Vec[Val] = Vec.default();
@@ -1230,7 +1230,7 @@ pub fn ns_enum_plan(mut st: NsWalk, pl: ERelPlan, ar: u32) {
         },
         ERelStep.ERelEnum(o4, sub) => {
           let ar2 = st.nr;
-          st.nr = st.nr + 1;
+          st.nr += 1;
           st.tys.push(IrTy.Ref);
           st.lanes.push(1);
           st.blocks.get(body as usize).get().insts.push(Inst { dst: ar2, op: IrOp.Bin(BinKind.Add, Val.Reg(ar), Val.I64(o4 as i64)) });
@@ -1239,7 +1239,7 @@ pub fn ns_enum_plan(mut st: NsWalk, pl: ERelPlan, ar: u32) {
       }
       // the recursion advanced st.cur to its own skip block —
       // the remaining steps of THIS variant continue there
-      j = j + 1;
+      j += 1;
     }
     st.blocks.get(st.cur as usize).get().term = Term.Br(nxt, Vec.default());
     st.cur = nxt;
@@ -1256,12 +1256,12 @@ pub fn ns_agg_steps(mut st: NsWalk, steps: Vec[ERelStep], base: u32, boff: u32) 
     match steps.get(si).get() {
       ERelStep.ERelRef(so) => {
         let lv2 = st.nr;
-        st.nr = st.nr + 1;
+        st.nr += 1;
         st.tys.push(IrTy.Ref);
         st.lanes.push(1);
         st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: lv2, op: IrOp.Load(IrTy.Ref, Val.Reg(base), boff + so) });
         let cr2 = st.nr;
-        st.nr = st.nr + 1;
+        st.nr += 1;
         st.tys.push(IrTy.I64);
         st.lanes.push(1);
         let mut ca3: Vec[Val] = Vec.default();
@@ -1270,12 +1270,12 @@ pub fn ns_agg_steps(mut st: NsWalk, steps: Vec[ERelStep], base: u32, boff: u32) 
       },
       ERelStep.ERelBuf(so) => {
         let lv3 = st.nr;
-        st.nr = st.nr + 1;
+        st.nr += 1;
         st.tys.push(IrTy.I32);
         st.lanes.push(1);
         st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: lv3, op: IrOp.Load(IrTy.I32, Val.Reg(base), boff + so) });
         let cr3 = st.nr;
-        st.nr = st.nr + 1;
+        st.nr += 1;
         st.tys.push(IrTy.I64);
         st.lanes.push(1);
         let mut ca4: Vec[Val] = Vec.default();
@@ -1284,14 +1284,14 @@ pub fn ns_agg_steps(mut st: NsWalk, steps: Vec[ERelStep], base: u32, boff: u32) 
       },
       ERelStep.ERelEnum(so, sub6) => {
         let ar2 = st.nr;
-        st.nr = st.nr + 1;
+        st.nr += 1;
         st.tys.push(IrTy.Ref);
         st.lanes.push(1);
         st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: ar2, op: IrOp.Bin(BinKind.Add, Val.Reg(base), Val.I64((boff + so) as i64)) });
         ns_enum_plan(mut st, sub6, ar2);
       },
     }
-    si = si + 1;
+    si += 1;
   }
 }
 pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice_idx: Vec[u32], ls: Layouts) -> Result[WalkersOut, string] {
@@ -1306,9 +1306,9 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
           ids.set(j, ids.get(j + 1).get());
           ids.set(j + 1, t);
         }
-        j = j + 1;
+        j += 1;
       }
-      i = i + 1;
+      i += 1;
     }
   };
   let mut out: Vec[IrFunc] = Vec.default();
@@ -1336,7 +1336,7 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
         let mut hb = blocks.get(0).get();
         hb.insts.push(Inst { dst: 0, op: IrOp.Store(IrTy.I32, Val.Reg(0), Val.I64(-2), 0) });
         hb.insts.push(Inst { dst: nr, op: IrOp.Call(ir_fn_name(l.home, dm), ca) });
-        nr = nr + 1;
+        nr += 1;
         tys.push(IrTy.I64);
         lanes.push(1);
         hb.insts.push(Inst { dst: 0, op: IrOp.Store(IrTy.I32, Val.Reg(0), Val.I64(0), 0) });
@@ -1407,7 +1407,7 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
               // diamonds (each managed variant: tag test, BrIf, body,
               // skip — the body's steps at their byte offsets)
               let ar = st.nr;
-              st.nr = st.nr + 1;
+              st.nr += 1;
               st.tys.push(IrTy.Ref);
               st.lanes.push(1);
               st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: ar, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.I64(boff as i64)) });
@@ -1432,12 +1432,12 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
                 IrTy.Ref
               };
               let lv = st.nr;
-              st.nr = st.nr + 1;
+              st.nr += 1;
               st.tys.push(ldty);
               st.lanes.push(1);
               st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: lv, op: IrOp.Load(ldty, Val.Reg(0), boff) });
               let cr = st.nr;
-              st.nr = st.nr + 1;
+              st.nr += 1;
               st.tys.push(IrTy.I64);
               st.lanes.push(1);
               let mut ca2: Vec[Val] = Vec.default();
@@ -1447,7 +1447,7 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
           }
         },
       }
-      ai2 = ai2 + 1;
+      ai2 += 1;
     }
     nr = st.nr;
     tys = st.tys;
@@ -1480,9 +1480,9 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
           slice_idx.set(j2, slice_idx.get(j2 + 1).get());
           slice_idx.set(j2 + 1, t2);
         }
-        j2 = j2 + 1;
+        j2 += 1;
       }
-      i2 = i2 + 1;
+      i2 += 1;
     }
     let nwalk: u32 = ls.walkers.len() as u32;
     for sidx in slice_idx.items() {
@@ -1553,9 +1553,9 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
           }
         }
         b4.insts = ni4;
-        bi4 = bi4 + 1;
+        bi4 += 1;
       }
-      fi3 = fi3 + 1;
+      fi3 += 1;
     }
   };
   return Result.Ok(WalkersOut { fns: out, slots });
@@ -1584,7 +1584,7 @@ pub fn synth_slice_walker(wid: u32, el: Ty, cell_steps: Vec[ERelStep], cell_stri
     let mut bi2: u32 = 0;
     while bi2 < 4 {
       blocks.push(IrBlock { id: bi2, params: Vec.default(), insts: Vec.default(), term: Term.Ret(Val.I64(0)) });
-      bi2 = bi2 + 1;
+      bi2 += 1;
     }
     let mut tys: Vec[IrTy] = Vec.default();
     tys.push(IrTy.I32);
@@ -1593,22 +1593,22 @@ pub fn synth_slice_walker(wid: u32, el: Ty, cell_steps: Vec[ERelStep], cell_stri
     let mut st = NsWalk { blocks, cur: 0, nr: 1, tys, lanes };
     // block 0: n = [base+16] / stride; data = base+24; i = 0
     let rlen = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.I32);
     st.lanes.push(0);
     st.blocks.get(0).get().insts.push(Inst { dst: rlen, op: IrOp.Load(IrTy.I32, Val.Reg(0), 16) });
     let rn = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.I32);
     st.lanes.push(0);
     st.blocks.get(0).get().insts.push(Inst { dst: rn, op: IrOp.Bin(BinKind.DivU, Val.Reg(rlen), Val.I64(stride)) });
     let rdata = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.Ref);
     st.lanes.push(0);
     st.blocks.get(0).get().insts.push(Inst { dst: rdata, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.I64(24)) });
     let rzero = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.I32);
     st.lanes.push(0);
     st.blocks.get(0).get().insts.push(Inst { dst: rzero, op: IrOp.Const(Val.I64(0)) });
@@ -1618,15 +1618,15 @@ pub fn synth_slice_walker(wid: u32, el: Ty, cell_steps: Vec[ERelStep], cell_stri
     st.blocks.get(0).get().term = Term.Br(1, e0);
     // block 1 (params ih: i32, ph: ref): i >= n ? exit : body
     let ih = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.I32);
     st.lanes.push(0);
     let ph = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.Ref);
     st.lanes.push(0);
     let rdone = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.Bool);
     st.lanes.push(0);
     st.blocks.get(1).get().insts.push(Inst { dst: rdone, op: IrOp.Cmp(CmpKind.GeU, Val.Reg(ih), Val.Reg(rn)) });
@@ -1641,11 +1641,11 @@ pub fn synth_slice_walker(wid: u32, el: Ty, cell_steps: Vec[ERelStep], cell_stri
     // block 2 (params ib: i32, pb: ref): the cell's steps at pb,
     // then i+1 / pb+stride -> back to the head
     let ib = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.I32);
     st.lanes.push(0);
     let pb = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.Ref);
     st.lanes.push(0);
     let mut p2: Vec[IrParam] = Vec.default();
@@ -1655,12 +1655,12 @@ pub fn synth_slice_walker(wid: u32, el: Ty, cell_steps: Vec[ERelStep], cell_stri
     st.cur = 2;
     ns_agg_steps(mut st, cell_steps, pb, 0);
     let ni = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.I32);
     st.lanes.push(0);
     st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: ni, op: IrOp.Bin(BinKind.Add, Val.Reg(ib), Val.I64(1)) });
     let np = st.nr;
-    st.nr = st.nr + 1;
+    st.nr += 1;
     st.tys.push(IrTy.Ref);
     st.lanes.push(0);
     st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: np, op: IrOp.Bin(BinKind.Add, Val.Reg(pb), Val.I64(stride)) });
@@ -1715,7 +1715,7 @@ pub fn synth_slice_walker(wid: u32, el: Ty, cell_steps: Vec[ERelStep], cell_stri
       }
     }
     lanes.push(1);
-    ti = ti + 1;
+    ti += 1;
   }
   // block 0: bytes = [r0+16]; cells = bytes >> shift; p0 = r0+24
   let mut b0: Vec[Inst] = Vec.default();

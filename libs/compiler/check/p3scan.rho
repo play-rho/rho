@@ -50,7 +50,7 @@ fn bw(n: Node, x: string, f: string, x_ok: bool, self_off: u32) -> bool {
       if !bw(n.stmts.get(i).get(), x, f, false, self_off) {
         return false;
       }
-      i = i + 1;
+      i += 1;
     }
     match n.tail {
       Option.Some(t) => {
@@ -208,7 +208,7 @@ fn bw(n: Node, x: string, f: string, x_ok: bool, self_off: u32) -> bool {
       if !bw(n.args.get(i).get(), x, f, false, self_off) {
         return false;
       }
-      i = i + 1;
+      i += 1;
     }
     return true;
   }
@@ -234,7 +234,7 @@ fn bw(n: Node, x: string, f: string, x_ok: bool, self_off: u32) -> bool {
       if !bw(n.args.get(i).get(), x, f, false, self_off) {
         return false;
       }
-      i = i + 1;
+      i += 1;
     }
     return true;
   }
@@ -333,7 +333,7 @@ fn mark_walk(n: Node, body: Node) {
     let mut i: usize = 0;
     while i < n.stmts.len() {
       mark_walk(n.stmts.get(i).get(), body);
-      i = i + 1;
+      i += 1;
     }
     match n.tail {
       Option.Some(t) => {

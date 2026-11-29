@@ -108,7 +108,7 @@ pub fn Asm.note_inst(mut self, ordinal: u32) {
     if n == 0 || self.lnotes.get(n - 1).get().line != m.line {
       self.lnotes.push(LineNote { off: self.pos(), line: m.line });
     }
-    self.lcur = self.lcur + 1;
+    self.lcur += 1;
   }
 }
 pub fn Asm.new() -> Asm {
@@ -209,7 +209,7 @@ pub fn Asm.finish_branches(mut self) -> Result[[]u8, string] {
             }
           },
         }
-        bi = bi + 1;
+        bi += 1;
       }
       // the patches wrote through the shared buffer; hand back
       // the POST-patch view (items() snapshots)
@@ -267,14 +267,14 @@ pub fn ffi_sym_of(name: string) -> Option[string] {
     if name[i] != pre[i] {
       return Option.None;
     }
-    i = i + 1;
+    i += 1;
   }
   let mut j: usize = 6;
   while j < len(name) {
     if name[j] == 58 {
       break;
     }
-    j = j + 1;
+    j += 1;
   }
   if j == 6 {
     return Option.None;
@@ -296,7 +296,7 @@ pub fn ffi_va_of(name: string) -> bool {
   let mut colons = 0;
   while k < len(name) {
     if name[k] == 58 {
-      colons = colons + 1;
+      colons += 1;
     }
     if colons == 3 {
       // the sig starts past the third ':' — scan the param runes
@@ -309,11 +309,11 @@ pub fn ffi_va_of(name: string) -> bool {
         if name[s] == 86 {
           return true;
         }
-        s = s + 1;
+        s += 1;
       }
       return false;
     }
-    k = k + 1;
+    k += 1;
   }
   return false;
 }
@@ -331,7 +331,7 @@ pub fn ffi_va_named_of(name: string) -> Option[usize] {
   let mut colons = 0;
   while k < len(name) {
     if name[k] == 58 {
-      colons = colons + 1;
+      colons += 1;
     }
     if colons == 3 {
       let mut s = k + 1;
@@ -343,12 +343,12 @@ pub fn ffi_va_named_of(name: string) -> Option[usize] {
         if name[s] == 86 {
           return Option.Some(n);
         }
-        n = n + 1;
-        s = s + 1;
+        n += 1;
+        s += 1;
       }
       return Option.None;
     }
-    k = k + 1;
+    k += 1;
   }
   return Option.None;
 }

@@ -158,7 +158,7 @@ pub fn low_array_ix_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
         let lk = el.get(j as usize).get();
         let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(vb), j));
         let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(b.reg), Val.Reg(lv), off + j));
-        j = j + 1;
+        j += 1;
       }
     },
     _ => {
@@ -281,11 +281,11 @@ pub fn low_index_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
       let a3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo2 as i64)));
       let _w3 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a3), Val.Reg(lv), 0));
       if lk == 1 || lk == 3 {
-        bo2 = bo2 + 8;
+        bo2 += 8;
       } else {
-        bo2 = bo2 + 4;
+        bo2 += 4;
       }
-      li2 = li2 + 1;
+      li2 += 1;
     }
     // the receiver's borrow +1 dies here too (the tail's own law —
     // the early arm used to skip it, pinning the block's rc one
@@ -318,11 +318,11 @@ pub fn low_index_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
         let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
         let w = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
         if lk == 1 || lk == 3 {
-          bo = bo + 8;
+          bo += 8;
         } else {
-          bo = bo + 4;
+          bo += 4;
         }
-        li = li + 1;
+        li += 1;
       }
     },
     Option.None => {
@@ -576,11 +576,11 @@ pub fn low_index[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
               let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(a2), 0));
               let w = lw.f.emit(lw.cur, lt, IrOp.SlotSet(lk, Val.Reg(row), Val.Reg(lv), li as u32));
               if lk == 1 || lk == 3 {
-                bo = bo + 8;
+                bo += 8;
               } else {
-                bo = bo + 4;
+                bo += 4;
               }
-              li = li + 1;
+              li += 1;
             }
             // the S1.3 conversion: an enum element read owns its
             // payload +1s (the walk over the parked row — boot's
@@ -623,11 +623,11 @@ pub fn low_index[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
                 let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(a3), 0));
                 let _w3 = lw.f.emit(lw.cur, lt, IrOp.SlotSet(lk, Val.Reg(trow), Val.Reg(lv), li2 as u32));
                 if lk == 1 || lk == 3 {
-                  bo2 = bo2 + 8;
+                  bo2 += 8;
                 } else {
-                  bo2 = bo2 + 4;
+                  bo2 += 4;
                 }
-                li2 = li2 + 1;
+                li2 += 1;
               }
               // the inline-aggregate conversion: a tuple/array cell
               // read owns its managed elements' +1s (boot's
@@ -781,7 +781,7 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
           } else {
             lw.keeps.push(KeepEnt { reg: sbase as i32, loops: lw.nloops, ety: st });
           }
-          lw.nkeeps = lw.nkeeps + 1;
+          lw.nkeeps += 1;
         }
       },
       Option.None => {
@@ -796,7 +796,7 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
           } else {
             lw.keeps.push(KeepEnt { reg: sbase as i32, loops: lw.nloops, ety: st });
           }
-          lw.nkeeps = lw.nkeeps + 1;
+          lw.nkeeps += 1;
         }
       },
     }
@@ -806,7 +806,7 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
   let mut ai: usize = 0;
   while ai < e.arms.len() {
     arm_bs.push(new_block(mut lw));
-    ai = ai + 1;
+    ai += 1;
   }
   let join = new_block(mut lw);
   let unreach_b = new_block(mut lw);
@@ -854,7 +854,7 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
       },
       Option.None => {},
     }
-    ai3 = ai3 + 1;
+    ai3 += 1;
   }
   let carried = carried_names2(lw, abodies);
   let cpregs = carry_params(mut lw, join, carried);
@@ -967,7 +967,7 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
               args.push(Val.I64(0));
             },
           }
-          ci = ci + 1;
+          ci += 1;
         }
         lw.f.set_term(lw.cur, Term.Br(join, args));
         lw.dead = true;
@@ -977,7 +977,7 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
     let mut j = floor as usize;
     while j < lw.binds.len() {
       lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
-      j = j + 1;
+      j += 1;
     }
     blank_locals_from(mut lw, lbase2);
     lw.floor = outer;
@@ -990,9 +990,9 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
         },
         _ => {},
       }
-      si = si + 1;
+      si += 1;
     }
-    i2 = i2 + 1;
+    i2 += 1;
   }
   lw.cur = join;
   lw.dead = false;
@@ -1000,7 +1000,7 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
   let mut ci2: usize = 0;
   while ci2 < carried.len() {
     rebind(mut lw, carried.get(ci2).get(), cpregs.get(ci2).get());
-    ci2 = ci2 + 1;
+    ci2 += 1;
   }
   // the weak.get() scrutinee's peek keep dies with the match (the
   // arms' borrows are done) — the call twin of the seat above,
@@ -1041,9 +1041,9 @@ pub fn low_tuple_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
         let mut j: usize = 0;
         while j < el.len() {
           lanes.push(el.get(j).get());
-          j = j + 1;
+          j += 1;
         }
-        i = i + 1;
+        i += 1;
       }
       if lw.err != "" {
         return Val.I64(0);
@@ -1075,11 +1075,11 @@ pub fn low_tuple_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
             let lk = el.get(j2 as usize).get();
             let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(b), j2));
             let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(base), Val.Reg(lv), slot + j2));
-            j2 = j2 + 1;
+            j2 += 1;
           }
         }
-        slot = slot + el.len() as u32;
-        ei = ei + 1;
+        slot += el.len() as u32;
+        ei += 1;
       }
       return Val.Reg(base);
     },
@@ -1131,11 +1131,11 @@ pub fn low_array_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
             let lk = el.get(j2 as usize).get();
             let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(b), j2));
             let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(base), Val.Reg(lv), slot + j2));
-            j2 = j2 + 1;
+            j2 += 1;
           }
         }
-        slot = slot + el.len() as u32;
-        ei = ei + 1;
+        slot += el.len() as u32;
+        ei += 1;
       }
       return Val.Reg(base);
     },
@@ -1179,7 +1179,7 @@ pub fn low_array_rep[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
         let mut i: u32 = 0;
         while i < n {
           let _ = lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotSet(el.get(0).get(), Val.Reg(base), Val.Reg(rv), i));
-          i = i + 1;
+          i += 1;
         }
         return Val.Reg(base);
       }
@@ -1191,7 +1191,7 @@ pub fn low_array_rep[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
           let lk = el.get(j as usize).get();
           let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(b), j));
           let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(base), Val.Reg(lv), i2 * (el.len() as u32) + j));
-          j = j + 1;
+          j += 1;
         }
         // the inline-aggregate conversion: one fill +1 cannot
         // serve N cells (the rc road's own law, boot's rep twin) —
@@ -1199,7 +1199,7 @@ pub fn low_array_rep[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
         if i2 > 0 && lane_elem_managed(lw, et) {
           agg_lane_walk(mut lw, base, i2 * (el.len() as u32), et, true);
         }
-        i2 = i2 + 1;
+        i2 += 1;
       }
       return Val.Reg(base);
     },
@@ -1253,7 +1253,7 @@ pub fn low_array_ix[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], w
           if c != k as u32 {
             agg_lane_walk(mut lw, base, c * (el.len() as u32), et, false);
           }
-          c = c + 1;
+          c += 1;
         }
       }
       if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && !is_rc(lw, et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
@@ -1276,7 +1276,7 @@ pub fn low_array_ix[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], w
         let lk = full.get((off + j3) as usize).get();
         let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(base), off + j3));
         let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(dst), Val.Reg(lv), j3));
-        j3 = j3 + 1;
+        j3 += 1;
       }
       return Val.Reg(dst);
     },
@@ -1320,15 +1320,15 @@ pub fn low_tuple_ix[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], w
         let mut j: usize = 0;
         while j < el2.len() {
           tlanes.push(el2.get(j).get());
-          j = j + 1;
+          j += 1;
         }
-        i = i + 1;
+        i += 1;
       }
       let mut off: u32 = 0;
       let mut i2: usize = 0;
       while i2 < idx {
-        off = off + tuple_elem_lanes(mut lw, elems[i2]).len() as u32;
-        i2 = i2 + 1;
+        off += tuple_elem_lanes(mut lw, elems[i2]).len() as u32;
+        i2 += 1;
       }
       let v = wc.low_expr_w(mut lw, recv, Option.Some(tt));
       if lw.err != "" || lw.dead {
@@ -1351,7 +1351,7 @@ pub fn low_tuple_ix[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], w
           if i3 != idx && lane_elem_managed(lw, eit) {
             agg_lane_walk(mut lw, base, off2, eit, false);
           }
-          off2 = off2 + w2.len() as u32;
+          off2 += w2.len() as u32;
         }
       }
       if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && !is_rc(lw, et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
@@ -1384,7 +1384,7 @@ pub fn low_tuple_ix[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], w
         let lk = tlanes.get((off + j3) as usize).get();
         let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(base), off + j3));
         let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(dst), Val.Reg(lv), j3));
-        j3 = j3 + 1;
+        j3 += 1;
       }
       return Val.Reg(dst);
     },

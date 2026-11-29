@@ -181,7 +181,7 @@ pub fn ser_elay(mut b: Vec[u8], el: ELay) {
     b.push((v >> 8 & 255) as u8);
     b.push((v >> 16 & 255) as u8);
     b.push((v >> 24 & 255) as u8);
-    li = li + 1;
+    li += 1;
   }
   let mut vi: usize = 0;
   b.push((el.vtys.len() as u32 & 255) as u8);
@@ -197,9 +197,9 @@ pub fn ser_elay(mut b: Vec[u8], el: ELay) {
     let mut ri: usize = 0;
     while ri < row.len() {
       ser_ty_rho_pub(mut b, row.get(ri).get());
-      ri = ri + 1;
+      ri += 1;
     }
-    vi = vi + 1;
+    vi += 1;
   }
   let mut vs: usize = 0;
   b.push((el.vslots.len() as u32 & 255) as u8);
@@ -212,7 +212,7 @@ pub fn ser_elay(mut b: Vec[u8], el: ELay) {
     b.push((v2 >> 8 & 255) as u8);
     b.push((v2 >> 16 & 255) as u8);
     b.push((v2 >> 24 & 255) as u8);
-    vs = vs + 1;
+    vs += 1;
   }
 }
 pub struct ELay {

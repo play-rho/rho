@@ -86,13 +86,13 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
     let mut pi: usize = 0;
     while pi < params.len() {
       ps.push(valt_of(params.get(pi).get()));
-      pi = pi + 1;
+      pi += 1;
     }
     let mut rs: Vec[ValT] = Vec.default();
     let mut ri: usize = 0;
     while ri < results.len() {
       rs.push(valt_of(results.get(ri).get()));
-      ri = ri + 1;
+      ri += 1;
     }
     m.types.push(WType { params: ps, results: rs });
   });
@@ -118,8 +118,8 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
       let mut bits = 0.0;
       let mut k: usize = 0;
       while k < 4 {
-        bits = bits + ginit.get(k + 1).get() as f64 * pow2(k as i64 * 8);
-        k = k + 1;
+        bits += ginit.get(k + 1).get() as f64 * pow2(k as i64 * 8);
+        k += 1;
       }
       finit = f64_of_f32_bits(bits as u32);
     } else if ginit.len() > 0 && ginit.get(0).get() == 68 {
@@ -127,7 +127,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
       let mut k: usize = 0;
       while k < 8 {
         bits = bits | ginit.get(k + 1).get() as u64 << k as u64 * 8;
-        k = k + 1;
+        k += 1;
       }
       finit = f64_of_bits(bits);
     }
@@ -161,7 +161,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
       },
     };
     resolve_targets(f.code);
-    ci = ci + 1;
+    ci += 1;
   }
   // structural validation: type indices in range, final END present
   let mut vi: usize = 0;
@@ -173,7 +173,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
     if f.code.len() == 0 || f.code.get(f.code.len() - 1).get().op != WOp.End {
       return Result.Err("wasm: func " + format("{}", vi as i64) + " is missing its final end");
     }
-    vi = vi + 1;
+    vi += 1;
   }
   // exported names land on their funcs (the debug face)
   for ex in m.exports.items() {
@@ -221,9 +221,9 @@ fn decode_locals(raw: Vec[u8]) -> Vec[ValT] {
     let mut k = 0;
     while k < cnt as i32 {
       out.push(valt_of(vt));
-      k = k + 1;
+      k += 1;
     }
-    g = g + 1;
+    g += 1;
   }
   return out;
 }
@@ -237,14 +237,14 @@ fn sleb_of(b: Vec[u8], at: i32) -> i64 {
     if shift < 64 {
       out = out | (byte & 127) as i64 << shift as i64;
     }
-    shift = shift + 7;
+    shift += 7;
     if (byte & 128) == 0 {
       if shift < 64 && (byte & 64) != 0 {
         out = out | -1 as i64 << shift as i64;
       }
       return out;
     }
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -452,7 +452,7 @@ fn step_simd(mut x: Exe, sub: u64, lane: i32) -> i32 {
         fp * fq
       };
       out[k as usize] = bits_of_f32(fr);
-      k = k + 1;
+      k += 1;
     }
     push_v128(mut x, pack2(out[0], out[1]), pack2(out[2], out[3]));
     return 0;
@@ -528,14 +528,14 @@ fn step(mut x: Exe) -> i32 {
       }
       printf("t{} fn={} pc={} op={}.{} imm={} top={} nl={} v=[{},{},{}]\n", x.tcount, f.func, f.pc, ob.prefix, ob.code, in2.imm, x.top, f.nl, v0, v1, v2);
     }
-    x.tcount = x.tcount + 1;
+    x.tcount += 1;
   }
-  f.pc = f.pc + 1;
+  f.pc += 1;
   if x.fuel == 0 {
     trap(mut x, "instruction budget exhausted");
     return 2;
   }
-  x.fuel = x.fuel - 1;
+  x.fuel -= 1;
   match in2.op {
     WOp.Unreachable => {
       trap(mut x, "unreachable executed");
@@ -567,7 +567,7 @@ fn step(mut x: Exe) -> i32 {
     WOp.Else => {
       // the then-arm completed: leave the block (past END)
       if f.nl > 0 {
-        f.nl = f.nl - 1;
+        f.nl -= 1;
       }
       f.pc = in2.t1;
       return 0;
@@ -578,7 +578,7 @@ fn step(mut x: Exe) -> i32 {
       if f.nl == 0 {
         return 1;
       }
-      f.nl = f.nl - 1;
+      f.nl -= 1;
       return 0;
     },
     WOp.Br | WOp.BrIf => {
@@ -605,13 +605,13 @@ fn step(mut x: Exe) -> i32 {
       let mut k = 0;
       while k < arity {
         keep[k as usize] = x.vs.get((x.top - arity + k as i32) as usize).get();
-        k = k + 1;
+        k += 1;
       }
       x.top = f.base + lab.height;
       k = 0;
       while k < arity {
         push(mut x, keep[k as usize]);
-        k = k + 1;
+        k += 1;
       }
       f.pc = lab.pc;
       f.nl = li;
@@ -968,7 +968,7 @@ fn step(mut x: Exe) -> i32 {
       let mut k: u64 = 0;
       while k < n {
         x.mem[(dst + k) as usize] = d.bytes.get((src + k) as usize).get();
-        k = k + 1;
+        k += 1;
       }
       return 0;
     },
@@ -986,7 +986,7 @@ fn step(mut x: Exe) -> i32 {
       let mut i = 0;
       while i < old as i32 * PAGE {
         nm[i as usize] = x.mem[i as usize];
-        i = i + 1;
+        i += 1;
       }
       x.mem = nm;
       x.mem_pages = old + delta as i32;
@@ -1135,12 +1135,12 @@ fn step(mut x: Exe) -> i32 {
       let mut k: u64 = 0;
       while k < 8 {
         lo = lo | x.mem[(a + k) as usize] as u64 << k * 8;
-        k = k + 1;
+        k += 1;
       }
       let mut k2: u64 = 0;
       while k2 < 8 {
         hi = hi | x.mem[(a + 8 + k2) as usize] as u64 << k2 * 8;
-        k2 = k2 + 1;
+        k2 += 1;
       }
       push_v128(mut x, lo, hi);
       return 0;
@@ -1157,12 +1157,12 @@ fn step(mut x: Exe) -> i32 {
       let mut k: u64 = 0;
       while k < 8 {
         x.mem[(a + k) as usize] = (lo >> k * 8 & 0xFF) as u8;
-        k = k + 1;
+        k += 1;
       }
       let mut k2: u64 = 0;
       while k2 < 8 {
         x.mem[(a + 8 + k2) as usize] = (hi >> k2 * 8 & 0xFF) as u8;
-        k2 = k2 + 1;
+        k2 += 1;
       }
       return 0;
     },
@@ -1639,13 +1639,13 @@ fn step(mut x: Exe) -> i32 {
       let mut k = 0;
       while k < arity {
         keep[k as usize] = x.vs.get((x.top - arity + k as i32) as usize).get();
-        k = k + 1;
+        k += 1;
       }
       x.top = f.base + lab.height;
       k = 0;
       while k < arity {
         push(mut x, keep[k as usize]);
-        k = k + 1;
+        k += 1;
       }
       f.pc = lab.pc;
       f.nl = li;
@@ -1679,7 +1679,7 @@ fn do_call(mut x: Exe, target: i32) -> i32 {
     let mut lanes = make([]u64, np, 0);
     let mut k: usize = np;
     while k > 0 {
-      k = k - 1;
+      k -= 1;
       lanes[k] = pop(mut x);
     }
     match call_import(mut x, target, lanes) {
@@ -1719,21 +1719,21 @@ fn do_call(mut x: Exe, target: i32) -> i32 {
   let mut k: usize = 0;
   while k < total {
     locals.push(0);
-    k = k + 1;
+    k += 1;
   }
   k = 0;
   while k < np {
     locals.set(k, x.vs.get((x.top - np as i32 + k as i32) as usize).get());
-    k = k + 1;
+    k += 1;
   }
-  x.top = x.top - np as i32;
+  x.top -= np as i32;
   let frame = Frame { func: target, code: fn2.code, pc: 0, locals, labels: Vec.default(), nl: 0, base: x.top };
   if x.nframes < x.frames.len() as i32 {
     x.frames.set(x.nframes as usize, frame);
   } else {
     x.frames.push(frame);
   }
-  x.nframes = x.nframes + 1;
+  x.nframes += 1;
   return 0;
 }
 // ---- the run loop -----------------------------------------------------------------------
@@ -1791,7 +1791,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     let mut k: usize = 0;
     while k < el.funcs.len() {
       x.ftable.push(el.funcs.get(k).get());
-      k = k + 1;
+      k += 1;
     }
   }
   for d in m.datas.items() {
@@ -1807,7 +1807,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     let mut k: usize = 0;
     while k < d.bytes.len() {
       x.mem[(d.offset + k as i32) as usize] = d.bytes.get(k).get();
-      k = k + 1;
+      k += 1;
     }
   }
   // the entry frame
@@ -1816,12 +1816,12 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
   let mut k: usize = 0;
   while k < total {
     locals.push(0);
-    k = k + 1;
+    k += 1;
   }
   k = 0;
   while k < args.len() {
     locals.set(k, args.get(k).get());
-    k = k + 1;
+    k += 1;
   }
   x.frames.push(Frame { func: target, code: fn2.code, pc: 0, locals, labels: Vec.default(), nl: 0, base: 0 });
   x.nframes = 1;
@@ -1842,22 +1842,22 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
       let mut k2: usize = 0;
       while k2 < nr {
         keep[k2] = x.vs.get((x.top - nr as i32 + k2 as i32) as usize).get();
-        k2 = k2 + 1;
+        k2 += 1;
       }
       x.top = done.base;
-      x.nframes = x.nframes - 1;
+      x.nframes -= 1;
       if x.nframes == 0 {
         k2 = 0;
         while k2 < nr {
           out.results.push(keep[k2 as usize]);
-          k2 = k2 + 1;
+          k2 += 1;
         }
         break;
       }
       k2 = 0;
       while k2 < nr {
         push(mut x, keep[k2 as usize]);
-        k2 = k2 + 1;
+        k2 += 1;
       }
     }
   }

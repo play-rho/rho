@@ -134,7 +134,7 @@ pub fn inc_manifest_coarse(txt: string) -> u64 {
     let mut i: usize = 0;
     while i < blen as usize {
       hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
-      i = i + 1;
+      i += 1;
     }
   };
   let mut tb: Vec[u8] = Vec.default();
@@ -146,7 +146,7 @@ pub fn inc_manifest_coarse(txt: string) -> u64 {
       if txt[4 + blen as usize + i] != tbv[i] {
         return 0;
       }
-      i = i + 1;
+      i += 1;
     }
   };
   if rd_u8(mut r) != 7 {
@@ -202,7 +202,7 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
     let mut i: usize = 0;
     while i < blen as usize {
       hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
-      i = i + 1;
+      i += 1;
     }
   };
   let mut tb: Vec[u8] = Vec.default();
@@ -214,7 +214,7 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       if txt[4 + blen as usize + i] != tbv[i] {
         return Vec.default();
       }
-      i = i + 1;
+      i += 1;
     }
   };
   if rd_u8(mut r) != 7 {
@@ -241,7 +241,7 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
     let mut pi: u32 = 0;
     while pi < np {
       planes.push(rd_i32(mut r));
-      pi = pi + 1;
+      pi += 1;
     }
     let ldig = rd_u64(mut r);
     let nt = rd_u32(mut r);
@@ -249,14 +249,14 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
     let mut ti: u32 = 0;
     while ti < nt {
       touched.push(rd_str(mut r));
-      ti = ti + 1;
+      ti += 1;
     }
     let nfd = rd_u32(mut r);
     let mut fdigs2: Vec[u64] = Vec.default();
     let mut fi7: u32 = 0;
     while fi7 < nfd {
       fdigs2.push(rd_u64(mut r));
-      fi7 = fi7 + 1;
+      fi7 += 1;
     }
     let nl2 = rd_u32(mut r);
     let mut lits2: Vec[Vec[string]] = Vec.default();
@@ -267,17 +267,17 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       let mut lj7: u32 = 0;
       while lj7 < nl3 {
         l3.push(rd_str(mut r));
-        lj7 = lj7 + 1;
+        lj7 += 1;
       }
       lits2.push(l3);
-      li7 = li7 + 1;
+      li7 += 1;
     }
     let ngf = rd_u32(mut r);
     let mut flags2: Vec[u8] = Vec.default();
     let mut gi7: u32 = 0;
     while gi7 < ngf {
       flags2.push(rd_u8(mut r));
-      gi7 = gi7 + 1;
+      gi7 += 1;
     }
     let neq = rd_u32(mut r);
     let mut eqs2: Vec[Vec[i32]] = Vec.default();
@@ -288,10 +288,10 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       let mut gq8: u32 = 0;
       while gq8 < neq2 {
         q3.push(rd_i32(mut r));
-        gq8 = gq8 + 1;
+        gq8 += 1;
       }
       eqs2.push(q3);
-      gq7 = gq7 + 1;
+      gq7 += 1;
     }
     let nhs = rd_u32(mut r);
     let mut hsh2: Vec[Vec[i32]] = Vec.default();
@@ -302,10 +302,10 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       let mut gh8: u32 = 0;
       while gh8 < nhs2 {
         h3.push(rd_i32(mut r));
-        gh8 = gh8 + 1;
+        gh8 += 1;
       }
       hsh2.push(h3);
-      gh7 = gh7 + 1;
+      gh7 += 1;
     }
     let ordn2 = rd_u32(mut r);
     let ne2 = rd_u32(mut r);
@@ -318,13 +318,13 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       let mut ej2: u32 = 0;
       while ej2 < ne3 {
         l2.push(rd_str(mut r));
-        ej2 = ej2 + 1;
+        ej2 += 1;
       }
       edges2.push(IncEdges { fname: fname2, edges: l2 });
-      ei2 = ei2 + 1;
+      ei2 += 1;
     }
     rows.push(IncRow { nkey, sdig, rpath, rsum, sname, planes, ldig, touched, ordn: ordn2, edges: edges2, fdigs: fdigs2, lits: lits2, flags: flags2, eqs: eqs2, hsh: hsh2 });
-    i2 = i2 + 1;
+    i2 += 1;
   }
   if r.err != "" || r.at != 4 + blen as usize {
     return Vec.default();
@@ -358,9 +358,9 @@ pub fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay]
     if row_i >= 0 {
       out.inc.push(inc_row_of(rows.get(row_i as usize).get(), oi));
       skip.set(oi, 1);
-      nhit = nhit + 1;
+      nhit += 1;
     }
-    oi = oi + 1;
+    oi += 1;
   }
   return nhit;
 }
@@ -387,7 +387,7 @@ pub fn inc_row_map(rows: Vec[IncRow]) -> Map[string, i64] {
   while ri < rows.len() {
     let rw = rows.get(ri).get();
     m.put(inc_row_key(rw.nkey, rw.sdig), ri as i64);
-    ri = ri + 1;
+    ri += 1;
   }
   return m;
 }
@@ -467,7 +467,7 @@ pub fn inc_probe_item(oi: usize, it: ParItem, rows: Vec[IncRow], rmap: Map[strin
                       let mut gi2: usize = 0;
                       while gi2 < scnt.get(0).get() as usize {
                         rfns.push(inc_stub_fn(rw.edges.get(gi2).get().fname, rw.flags.get(gi2).get() as i32));
-                        gi2 = gi2 + 1;
+                        gi2 += 1;
                       }
                       schi = 1;
                     } else {
@@ -573,7 +573,7 @@ pub fn par_w1out_sized(n: usize) -> ParW1Out {
       o.rwlits.push(Vec.default());
       o.rwids.push(Vec.default());
       o.klogs.push(Vec.default());
-      zi = zi + 1;
+      zi += 1;
     }
   };
   return o;
@@ -632,10 +632,10 @@ pub fn par_probe_worker(k: i32, park: i32, items: Vec[ParItem], rows: Vec[IncRow
             let mut bi: usize = 0;
             while bi < fb.len() {
               b.push(fb.get(bi).get());
-              bi = bi + 1;
+              bi += 1;
             }
           };
-          fi = fi + 1;
+          fi += 1;
         }
       };
       let wds = out.deltas.get(oi).get();
@@ -644,7 +644,7 @@ pub fn par_probe_worker(k: i32, park: i32, items: Vec[ParItem], rows: Vec[IncRow
         let mut di: usize = 0;
         while di < wds.len() {
           ser_wdelta(mut b, wds.get(di).get());
-          di = di + 1;
+          di += 1;
         }
       };
       let sds = out.slices.get(oi).get();
@@ -653,7 +653,7 @@ pub fn par_probe_worker(k: i32, park: i32, items: Vec[ParItem], rows: Vec[IncRow
         let mut si: usize = 0;
         while si < sds.len() {
           ser_sdelta(mut b, sds.get(si).get());
-          si = si + 1;
+          si += 1;
         }
       };
       let cds = out.cmps.get(oi).get();
@@ -662,7 +662,7 @@ pub fn par_probe_worker(k: i32, park: i32, items: Vec[ParItem], rows: Vec[IncRow
         let mut ci: usize = 0;
         while ci < cds.len() {
           ser_cdelta(mut b, cds.get(ci).get());
-          ci = ci + 1;
+          ci += 1;
         }
       };
       let eds = out.enums.get(oi).get();
@@ -671,7 +671,7 @@ pub fn par_probe_worker(k: i32, park: i32, items: Vec[ParItem], rows: Vec[IncRow
         let mut ei: usize = 0;
         while ei < eds.len() {
           ser_edelta(mut b, eds.get(ei).get());
-          ei = ei + 1;
+          ei += 1;
         }
       };
       if out.rwfns.get(oi).get().len() > 0 {
@@ -689,10 +689,10 @@ pub fn par_probe_worker(k: i32, park: i32, items: Vec[ParItem], rows: Vec[IncRow
               let mut bi2: usize = 0;
               while bi2 < rb.len() {
                 b.push(rb.get(bi2).get());
-                bi2 = bi2 + 1;
+                bi2 += 1;
               }
             };
-            ri2 = ri2 + 1;
+            ri2 += 1;
           }
         };
         let rlits = out.rwlits.get(oi).get();
@@ -701,7 +701,7 @@ pub fn par_probe_worker(k: i32, park: i32, items: Vec[ParItem], rows: Vec[IncRow
           let mut li: usize = 0;
           while li < rlits.len() {
             ser_str(mut b, rlits.get(li).get());
-            li = li + 1;
+            li += 1;
           }
         };
         let rids = out.rwids.get(oi).get();
@@ -719,7 +719,7 @@ pub fn par_probe_worker(k: i32, park: i32, items: Vec[ParItem], rows: Vec[IncRow
     }
     let bv = b.items();
     let _ = io.write_file(par_pr_file(k, pid, oi as i32), str_from_bytes(bv, b.len() as i32));
-    oi = oi + park as usize;
+    oi += park as usize;
   }
   return 0;
 }
@@ -751,7 +751,7 @@ pub fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[E
       return 0;
     }
     pids.push(r);
-    k = k + 1;
+    k += 1;
   }
   if fell {
     return inc_frag_try(items, coarse, ls, es, cmap, mut out, mut skip, mac, warmhit);
@@ -760,7 +760,7 @@ pub fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[E
     let mut wi: usize = 0;
     while wi < pids.len() {
       let _ = native_wait();
-      wi = wi + 1;
+      wi += 1;
     }
   };
   let mut nhit: i32 = 0;
@@ -791,7 +791,7 @@ pub fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[E
                 } else {
                   r2.err = "ship";
                 }
-                fi = fi + 1;
+                fi += 1;
               }
               if r2.err == "" {
                 let nw = rd_u32(mut r2) as usize;
@@ -801,21 +801,21 @@ pub fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[E
                   let mut d = wdelta_blank();
                   rd_wdelta_into(mut r2, mut d);
                   wds.push(d);
-                  di = di + 1;
+                  di += 1;
                 }
                 let ns = rd_u32(mut r2) as usize;
                 let mut sds: Vec[SDelta] = Vec.default();
                 let mut si: usize = 0;
                 while r2.err == "" && si < ns {
                   sds.push(rd_sdelta(mut r2));
-                  si = si + 1;
+                  si += 1;
                 }
                 let nc = rd_u32(mut r2) as usize;
                 let mut cds: Vec[CDelta] = Vec.default();
                 let mut ci: usize = 0;
                 while r2.err == "" && ci < nc {
                   cds.push(rd_cdelta(mut r2));
-                  ci = ci + 1;
+                  ci += 1;
                 }
                 let ne = rd_u32(mut r2) as usize;
                 let mut eds: Vec[EDelta] = Vec.default();
@@ -829,7 +829,7 @@ pub fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[E
                       r2.err = "ship";
                     },
                   }
-                  ei = ei + 1;
+                  ei += 1;
                 }
                 let scar = rd_u8(mut r2);
                 let mut rfns: Vec[IrFunc] = Vec.default();
@@ -847,14 +847,14 @@ pub fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[E
                     } else {
                       r2.err = "ship";
                     }
-                    ri3 = ri3 + 1;
+                    ri3 += 1;
                   }
                   if r2.err == "" {
                     let nl = rd_u32(mut r2) as usize;
                     let mut li: usize = 0;
                     while r2.err == "" && li < nl {
                       rlits.push(rd_str(mut r2));
-                      li = li + 1;
+                      li += 1;
                     }
                     let ni = rd_u32(mut r2) as usize;
                     let mut ii: usize = 0;
@@ -863,7 +863,7 @@ pub fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[E
                       let key = rd_str(mut r2);
                       let cdig = rd_u64(mut r2);
                       rids.push(IncInh { kind, key, cdig });
-                      ii = ii + 1;
+                      ii += 1;
                     }
                   }
                 }
@@ -880,7 +880,7 @@ pub fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[E
                   }
                   out.inc.push(inc_row_of(rows.get(row_i).get(), oi));
                   skip.set(oi, 1);
-                  nhit = nhit + 1;
+                  nhit += 1;
                   shipped = true;
                 }
               }
@@ -895,7 +895,7 @@ pub fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[E
     // the absent or rotten ship: a plain miss — the wave lowers
     // this ordinal fresh (the standing soundness law; the brood
     // never widens a hit)
-    oi = oi + 1;
+    oi += 1;
   }
   return nhit;
 }
@@ -926,7 +926,7 @@ pub fn inc_cons_check(cons: Vec[IncCons], ls: Layouts, es: Vec[ELay]) -> string 
             return "cons content drift (elay): " + row.key;
           }
         }
-        ei = ei + 1;
+        ei += 1;
       }
       if !found {
         if row.cdig == 0 {
@@ -961,13 +961,13 @@ pub fn inc_cal_check(cal: Vec[IncCal], cmap: Vec[CalEnt]) -> string {
           sg = cmap.get(mi).get().sig;
           found = true;
         }
-        mi = mi + 1;
+        mi += 1;
       }
     };
     if row.sig == "" {
       // a runtime seat (k.*, ext:*, a bare prelude helper) — the
       // version tag owns it
-      ci = ci + 1;
+      ci += 1;
       continue;
     }
     if !found {
@@ -976,7 +976,7 @@ pub fn inc_cal_check(cal: Vec[IncCal], cmap: Vec[CalEnt]) -> string {
     if sg != row.sig {
       return "cal sig drift: " + row.name;
     }
-    ci = ci + 1;
+    ci += 1;
   }
   return "";
 }
@@ -998,12 +998,12 @@ pub fn par_w2_worker(k: i32, park: i32, ordered: Vec[IrFunc], rt: Vec[string], n
   let mut ni: usize = 0;
   while ni < ordered.len() {
     names.push(ordered.get(ni).get().name);
-    ni = ni + 1;
+    ni += 1;
   }
   let mut ri: usize = 0;
   while ri < rt.len() {
     names.push(rt.get(ri).get());
-    ri = ri + 1;
+    ri += 1;
   }
   let mut out: Vec[u8] = Vec.default();
   let mut done: u32 = 0;
@@ -1013,7 +1013,7 @@ pub fn par_w2_worker(k: i32, park: i32, ordered: Vec[IrFunc], rt: Vec[string], n
     // I-5 CUT 4b-2 — the parent-probed road: an ordinal the
     // parent already shipped from the asm cache needs no worker
     if o < pfrag.len() && len(pfrag.get(o).get()) > 0 {
-      o = o + park as usize;
+      o += park as usize;
       continue;
     }
     let f0 = ordered.get(o).get();
@@ -1067,7 +1067,7 @@ pub fn par_w2_worker(k: i32, park: i32, ordered: Vec[IrFunc], rt: Vec[string], n
       Result.Ok(at) => {
         if fence_scan(at, mut fragv) == "" {
           shipped = true;
-          hits = hits + 1;
+          hits += 1;
         }
       },
       Result.Err(_) => {},
@@ -1102,11 +1102,11 @@ pub fn par_w2_worker(k: i32, park: i32, ordered: Vec[IrFunc], rt: Vec[string], n
       let mut bi: usize = 0;
       while bi < fragv.len() {
         out.push(fragv.get(bi).get());
-        bi = bi + 1;
+        bi += 1;
       }
-      done = done + 1;
+      done += 1;
     }
-    o = o + park as usize;
+    o += park as usize;
   }
   ser_u8(mut out, 3);
   ser_u32(mut out, done);
@@ -1154,7 +1154,7 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
       if oi5 >= pfrag.len() || len(pfrag.get(oi5).get()) == 0 {
         allshipped = false;
       }
-      oi5 = oi5 + 1;
+      oi5 += 1;
     }
   };
   let mut tothits_pre: u32 = 0;
@@ -1162,9 +1162,9 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
     let mut oi6: usize = 0;
     while oi6 < ordered.len() {
       if oi6 < pfrag.len() && len(pfrag.get(oi6).get()) > 0 {
-        tothits_pre = tothits_pre + 1;
+        tothits_pre += 1;
       }
-      oi6 = oi6 + 1;
+      oi6 += 1;
     }
   };
   if allshipped {
@@ -1175,7 +1175,7 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
       let mut fiP: usize = 0;
       while fiP < ordered.len() {
         fnamesP.push(ordered.get(fiP).get().name);
-        fiP = fiP + 1;
+        fiP += 1;
       }
     };
     {
@@ -1185,9 +1185,9 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
         let fgP = pfrag.get(fiP2).get();
         if len(fgP) >= 4 {
           let nb = fgP[0] as u32 + (fgP[1] as u32 << 8) + (fgP[2] as u32 << 16) + (fgP[3] as u32 << 24);
-          wantP = wantP + nb as usize;
+          wantP += nb as usize;
         }
-        fiP2 = fiP2 + 1;
+        fiP2 += 1;
       }
       a.reserve(wantP);
     };
@@ -1199,7 +1199,7 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
         },
         Result.Ok(_) => {},
       }
-      oiP = oiP + 1;
+      oiP += 1;
     }
     match isel_par_tail_arm64(mut a, rt, 1, pool, 0, gseed, fnamesP, mut syms, Vec.default()) {
       Result.Err(et) => {
@@ -1225,13 +1225,13 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
       return Result.Err("par: isel child escaped exit");
     }
     pids2.push(r);
-    forked = forked + 1;
-    k = k + 1;
+    forked += 1;
+    k += 1;
   }
   let mut w: i32 = 0;
   while w < park {
     let _wp = native_wait();
-    w = w + 1;
+    w += 1;
   }
   let mut frags: Vec[[]u8] = Vec.default();
   let mut tothits: u32 = 0;
@@ -1242,11 +1242,11 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
       // (the workers only isel the misses their stride owns)
       if fi < pfrag.len() && len(pfrag.get(fi).get()) > 0 {
         frags.push(pfrag.get(fi).get());
-        tothits = tothits + 1;
+        tothits += 1;
       } else {
         frags.push(frag0);
       }
-      fi = fi + 1;
+      fi += 1;
     }
   };
   let mut ki: i32 = 0;
@@ -1272,13 +1272,13 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
             let mut bi: u32 = 0;
             while bi < flen {
               fb.push(rd_u8(mut r2));
-              bi = bi + 1;
+              bi += 1;
             }
             if r2.err != "" {
               return Result.Err("par: isel worker " + format("{}", ki) + " fragment short");
             }
             frags.set(ord as usize, fb.items());
-            seen = seen + 1;
+            seen += 1;
           } else {
             if tag == 2 {
               let msg = rd_str(mut r2);
@@ -1289,7 +1289,7 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
               if cnt != seen {
                 return Result.Err("par: isel worker " + format("{}", ki) + " incomplete");
               }
-              tothits = tothits + whits;
+              tothits += whits;
               stop = true;
             }
           }
@@ -1301,7 +1301,7 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
         let _ = unlink(rp2);
       },
     }
-    ki = ki + 1;
+    ki += 1;
   }
   // THE MERGE RESERVE (the tree-scale OOM find, C-3.1): the
   // merge grew the artifact buffer by Vec's doubling law — at
@@ -1322,9 +1322,9 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
       let fg2 = frags.get(fi2).get();
       if len(fg2) >= 4 {
         let nb = fg2[0] as u32 + (fg2[1] as u32 << 8) + (fg2[2] as u32 << 16) + (fg2[3] as u32 << 24);
-        want = want + nb as usize;
+        want += nb as usize;
       }
-      fi2 = fi2 + 1;
+      fi2 += 1;
     }
     a.reserve(want);
   };
@@ -1340,7 +1340,7 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
       },
       Result.Ok(_) => {},
     }
-    oi = oi + 1;
+    oi += 1;
   }
   if tothits > 0 {
     eprintf("native: isel-from-cache ({} of {} fns)\n", tothits as i64, ordered.len() as i64);
@@ -1352,7 +1352,7 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
     let mut fi: usize = 0;
     while fi < ordered.len() {
       fnames.push(ordered.get(fi).get().name);
-      fi = fi + 1;
+      fi += 1;
     }
   };
   match isel_par_tail_arm64(mut a, rt, 1, pool, 0, gseed, fnames, mut syms, Vec.default()) {

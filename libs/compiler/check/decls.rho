@@ -57,7 +57,7 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     let mut i: usize = 0;
     while i < n.args.len() {
       noresurrect(mut ck, n.args.get(i).get(), false);
-      i = i + 1;
+      i += 1;
     }
     return;
   }
@@ -71,7 +71,7 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     let mut i: usize = 0;
     while i < n.args.len() {
       noresurrect(mut ck, n.args.get(i).get(), false);
-      i = i + 1;
+      i += 1;
     }
     return;
   }
@@ -79,7 +79,7 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     let mut i: usize = 0;
     while i < n.stmts.len() {
       noresurrect(mut ck, n.stmts.get(i).get(), false);
-      i = i + 1;
+      i += 1;
     }
     match n.tail {
       Option.Some(t) => {
@@ -180,7 +180,7 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     let mut i: usize = 0;
     while i < n.arms.len() {
       noresurrect(mut ck, n.arms.get(i).get(), false);
-      i = i + 1;
+      i += 1;
     }
     return;
   }
@@ -254,7 +254,7 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     let mut i: usize = 0;
     while i < n.fvals.len() {
       noresurrect(mut ck, n.fvals.get(i).get(), false);
-      i = i + 1;
+      i += 1;
     }
     return;
   }
@@ -277,7 +277,7 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     let mut i: usize = 0;
     while i < n.pats.len() {
       noresurrect(mut ck, n.pats.get(i).get(), false);
-      i = i + 1;
+      i += 1;
     }
     return;
   }
@@ -336,12 +336,12 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     let mut i: usize = 0;
     while i < n.pats.len() {
       noresurrect(mut ck, n.pats.get(i).get(), false);
-      i = i + 1;
+      i += 1;
     }
     let mut j: usize = 0;
     while j < n.fpats.len() {
       noresurrect(mut ck, n.fpats.get(j).get(), false);
-      j = j + 1;
+      j += 1;
     }
     return;
   }
@@ -399,7 +399,7 @@ pub fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
     while i < d.members.len() {
       let s1 = d.members.get(i).get();
       if s1.kind != NodeKind.TypeSeat {
-        i = i + 1;
+        i += 1;
         continue;
       }
       let mut j: usize = 0;
@@ -416,9 +416,9 @@ pub fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
             }
           }
         }
-        j = j + 1;
+        j += 1;
       }
-      i = i + 1;
+      i += 1;
     }
   }
 }
@@ -442,9 +442,9 @@ pub fn owner_shadow_refusal(mut ck: Ck, f: Node) {
             bail(mut ck, "the method's type parameter '" + on + "' shadows the owner's");
             return;
           }
-          h = h + 1;
+          h += 1;
         }
-        g = g + 1;
+        g += 1;
       }
     },
     Option.None => {},
@@ -480,7 +480,7 @@ fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
               bail(mut ck, "enum '" + an + "' embeds itself without indirection " + "(ride a slice, a weak view, or a struct reference)");
               return true;
             }
-            i = i + 1;
+            i += 1;
           }
           // a fresh stack per branch (Vec has no pop; depth is
           // tiny and diamond shapes must not cross-match)
@@ -488,7 +488,7 @@ fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
           let mut ci: usize = 0;
           while ci < stack.len() {
             next.push(stack.get(ci).get());
-            ci = ci + 1;
+            ci += 1;
           }
           next.push(key);
           let mut bad = false;
@@ -496,12 +496,12 @@ fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
             let mut ti: usize = 0;
             while ti < vd.tuple_tys.len() {
               bad = enum_cycles_walk(mut ck, next, vd.tuple_tys.get(ti).get()) || bad;
-              ti = ti + 1;
+              ti += 1;
             }
             let mut fi: usize = 0;
             while fi < vd.fields.len() {
               bad = enum_cycles_walk(mut ck, next, vd.fields.get(fi).get().ty) || bad;
-              fi = fi + 1;
+              fi += 1;
             }
           }
           return bad;
@@ -524,12 +524,12 @@ pub fn check_enum_cycles(mut ck: Ck, d: Node, m: Module) {
     let mut ti: usize = 0;
     while ti < vd.tuple_tys.len() {
       enum_cycles_walk(mut ck, stack, vd.tuple_tys.get(ti).get());
-      ti = ti + 1;
+      ti += 1;
     }
     let mut fi: usize = 0;
     while fi < vd.fields.len() {
       enum_cycles_walk(mut ck, stack, vd.fields.get(fi).get().ty);
-      fi = fi + 1;
+      fi += 1;
     }
   }
 }
@@ -551,7 +551,7 @@ fn ffi_lanes(ck: Ck, t: Ty) -> i32 {
     Ty.Tuple(els) => {
       let mut n = 0;
       for i in 0..len(els) {
-        n = n + ffi_lanes(ck, els[i]);
+        n += ffi_lanes(ck, els[i]);
       }
       return n;
     },
@@ -570,13 +570,13 @@ fn ffi_lanes(ck: Ck, t: Ty) -> i32 {
               let mut row = 0;
               let mut ti: usize = 0;
               while ti < v.tuple_tys.len() {
-                row = row + ffi_lanes(ck, v.tuple_tys.get(ti).get());
-                ti = ti + 1;
+                row += ffi_lanes(ck, v.tuple_tys.get(ti).get());
+                ti += 1;
               }
               let mut fi: usize = 0;
               while fi < v.fields.len() {
-                row = row + ffi_lanes(ck, v.fields.get(fi).get().ty);
-                fi = fi + 1;
+                row += ffi_lanes(ck, v.fields.get(fi).get().ty);
+                fi += 1;
               }
               if row > widest {
                 widest = row;

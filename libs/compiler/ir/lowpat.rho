@@ -62,11 +62,11 @@ pub fn enum_row_load(mut lw: Lower, el: ELay, p: Val, off: u32) -> Val {
     let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, p, off + bo));
     let w = lw.f.emit(lw.cur, lt, IrOp.SlotSet(lk, Val.Reg(out), Val.Reg(lv), li as u32));
     if lk == 1 || lk == 3 {
-      bo = bo + 8;
+      bo += 8;
     } else {
-      bo = bo + 4;
+      bo += 4;
     }
-    li = li + 1;
+    li += 1;
   }
   return Val.Reg(out);
 }
@@ -150,11 +150,11 @@ pub fn pat_field_base(mut lw: Lower, base: u32, off: u32, ft: Ty) -> (u32, Optio
       let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(base), off + bo));
       let _wv = lw.f.emit(lw.cur, lt, IrOp.SlotSet(lk, Val.Reg(nb), Val.Reg(lv), li as u32));
       if lk == 1 || lk == 3 {
-        bo = bo + 8;
+        bo += 8;
       } else {
-        bo = bo + 4;
+        bo += 4;
       }
-      li = li + 1;
+      li += 1;
     }
     return (nb, Option.None, el);
   }
@@ -210,7 +210,7 @@ pub fn low_pat_struct(mut lw: Lower, pat: Node, base: u32, st: Ty, fail_b: u32, 
             return;
           }
         }
-        j = j + 1;
+        j += 1;
       }
       return;
     },
@@ -281,8 +281,8 @@ pub fn low_pat_tuple(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], st:
           return;
         }
         low_subpat(mut lw, pat.pats.get(i).get(), sbase, slanes, slot, et, fail_b, oj);
-        slot = slot + el.len() as u32;
-        i = i + 1;
+        slot += el.len() as u32;
+        i += 1;
       }
       return;
     },
@@ -415,8 +415,8 @@ pub fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay],
     if lw.err != "" {
       return;
     }
-    slot = slot + span_of(mut lw, ft);
-    pi = pi + 1;
+    slot += span_of(mut lw, ft);
+    pi += 1;
   }
   // named subpatterns (struct form): declaration order lays the
   // slots, so field di sits at 1 + the spans before it
@@ -430,8 +430,8 @@ pub fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay],
         let mut ds: u32 = 1;
         let mut pre: usize = 0;
         while pre < di {
-          ds = ds + span_of(mut lw, v.fields.get(pre).get().ty);
-          pre = pre + 1;
+          ds += span_of(mut lw, v.fields.get(pre).get().ty);
+          pre += 1;
         }
         if fi2 < pat.fpats.len() {
           low_subpat(mut lw, pat.fpats.get(fi2).get(), sbase, e0.lanes, ds, ft, fail_b, oj);
@@ -443,9 +443,9 @@ pub fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay],
           return;
         }
       }
-      di = di + 1;
+      di += 1;
     }
-    fi2 = fi2 + 1;
+    fi2 += 1;
   }
   // the or-alternative's binders ride to the shared ok
   match oj {
@@ -458,7 +458,7 @@ pub fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay],
           if o.tnames.get(ti).get() == nm {
             found = ti as i32;
           }
-          ti = ti + 1;
+          ti += 1;
         }
         if found >= 0 {
           args.push(Val.Reg(o.temps.get(found as usize).get()));
@@ -655,7 +655,7 @@ pub fn collect_binders(mut lw: Lower, pat: Node, sopt: Option[ELay], st: Ty, mut
       let ft = lay.variant_payload_ty(v, pi as i32);
       let fe = elay_opt(mut lw, ft);
       collect_binders(mut lw, pat.pats.get(pi).get(), fe, ft, mut names, mut tys);
-      pi = pi + 1;
+      pi += 1;
     }
     let mut fi2: usize = 0;
     while fi2 < pat.fnames.len() {
@@ -672,9 +672,9 @@ pub fn collect_binders(mut lw: Lower, pat: Node, sopt: Option[ELay], st: Ty, mut
             tys.push(ft);
           }
         }
-        di = di + 1;
+        di += 1;
       }
-      fi2 = fi2 + 1;
+      fi2 += 1;
     }
     return;
   }
@@ -686,7 +686,7 @@ pub fn collect_binders(mut lw: Lower, pat: Node, sopt: Option[ELay], st: Ty, mut
         while i < pat.pats.len() && i < len(elems) {
           let et = elems[i as usize];
           collect_binders(mut lw, pat.pats.get(i).get(), elay_opt(mut lw, et), et, mut names, mut tys);
-          i = i + 1;
+          i += 1;
         }
         return;
       },
@@ -708,7 +708,7 @@ pub fn collect_binders(mut lw: Lower, pat: Node, sopt: Option[ELay], st: Ty, mut
             let ft = l.ftys.get(fi as usize).get();
             collect_binders(mut lw, pat.fpats.get(j).get(), elay_opt(mut lw, ft), ft, mut names, mut tys);
           }
-          j = j + 1;
+          j += 1;
         }
       },
       Result.Err(_) => {},
@@ -732,7 +732,7 @@ pub fn or_join_tail(mut lw: Lower, oj: OrJoin) {
         if oj.tnames.get(ti).get() == nm {
           found = ti as i32;
         }
-        ti = ti + 1;
+        ti += 1;
       }
       if found >= 0 {
         args.push(Val.Reg(oj.temps.get(found as usize).get()));
@@ -766,7 +766,7 @@ pub fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slan
       // W.0.2.3b: a pair binder joins as a Buf2 row param
       let pr = lw.f.block_param_row(ok_b, IrTy.Buf2, lanes00());
       pregs.push(pr);
-      ni = ni + 1;
+      ni += 1;
       continue;
     }
     if bt_tuple {
@@ -776,7 +776,7 @@ pub fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slan
       }
       let pr = lw.f.block_param_row(ok_b, row_ir_ty_of(bt, el), el);
       pregs.push(pr);
-      ni = ni + 1;
+      ni += 1;
       continue;
     }
     match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, bt, mut lw.elog) {
@@ -797,7 +797,7 @@ pub fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slan
         }
       },
     }
-    ni = ni + 1;
+    ni += 1;
   }
   // the alternatives, one block each; a fail lands on the next
   let mut ai: usize = 0;
@@ -833,8 +833,8 @@ pub fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slan
                 if lw.err != "" {
                   return;
                 }
-                slot = slot + el.len() as u32;
-                i = i + 1;
+                slot += el.len() as u32;
+                i += 1;
               }
             },
             _ => {
@@ -879,7 +879,7 @@ pub fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slan
                       return;
                     }
                   }
-                  j = j + 1;
+                  j += 1;
                 }
               },
             }
@@ -897,7 +897,7 @@ pub fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slan
     }
     lw.cur = next_b;
     lw.dead = false;
-    ai = ai + 1;
+    ai += 1;
   }
   lw.cur = ok_b;
   lw.dead = false;
@@ -906,7 +906,7 @@ pub fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slan
   while ni < names.len() {
     lw.binds.push(Bind { name: names.get(ni).get(), reg: pregs.get(ni).get(), ty: tys.get(ni).get(), borrow: true });
     lw.ck.locals.push(Local { name: names.get(ni).get(), ty: tys.get(ni).get(), is_mut: false, consumed: false });
-    ni = ni + 1;
+    ni += 1;
   }
 }
 pub fn tuple_bind_pat(mut lw: Lower, p: Node, t: Ty, base: u32, tlanes: Vec[u32], off: u32) {
@@ -938,7 +938,7 @@ pub fn tuple_bind_pat(mut lw: Lower, p: Node, t: Ty, base: u32, tlanes: Vec[u32]
               let lk = tlanes.get((slot + j) as usize).get();
               let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(base), slot + j));
               let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(dst), Val.Reg(lv), j));
-              j = j + 1;
+              j += 1;
             }
             lw.binds.push(Bind { name: sub.name, reg: dst, ty: et, borrow: true });
             lw.ck.locals.push(Local { name: sub.name, ty: et, is_mut: sub.is_mut, consumed: false });
@@ -948,8 +948,8 @@ pub fn tuple_bind_pat(mut lw: Lower, p: Node, t: Ty, base: u32, tlanes: Vec[u32]
             tuple_bind_pat(mut lw, sub, et, base, tlanes, slot);
           }
         }
-        slot = slot + el.len() as u32;
-        i = i + 1;
+        slot += el.len() as u32;
+        i += 1;
       }
       return;
     },

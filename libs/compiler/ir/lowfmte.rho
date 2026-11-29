@@ -79,11 +79,11 @@ pub fn low_concat[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
   while pi < np {
     let pc = pieces.get(pi).get();
     if pc.kind == NodeKind.Str {
-      joined = joined + pc.sval;
+      joined += pc.sval;
     } else {
       all_lit = false;
     }
-    pi = pi + 1;
+    pi += 1;
   }
   if all_lit {
     return low_buf_lit(mut lw, joined);
@@ -124,7 +124,7 @@ pub fn low_concat[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
       return Val.I64(0);
     }
     bases.push(row_base_of(pv));
-    qi = qi + 1;
+    qi += 1;
   }
   // total = sum of lens
   let mut total = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(bases.get(0).get()), 1));
@@ -132,7 +132,7 @@ pub fn low_concat[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
   while ti < np {
     let ln = buf_lane(mut lw, bases.get(ti).get(), 1, IrTy.I32);
     total = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(total), Val.Reg(ln)));
-    ti = ti + 1;
+    ti += 1;
   }
   // cap = total + total/2 + 1
   let half = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.DivS, Val.Reg(total), Val.I64(2)));
@@ -148,7 +148,7 @@ pub fn low_concat[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
     let b1 = buf_lane(mut lw, b, 1, IrTy.I32);
     let _f = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_fill", vec4(Val.Reg(d), Val.Reg(run), Val.Reg(b0), Val.Reg(b1))));
     run = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(run), Val.Reg(b1)));
-    fi = fi + 1;
+    fi += 1;
   }
   // every piece's +1 releases; the result pair = (d, total)
   let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
@@ -157,7 +157,7 @@ pub fn low_concat[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
   let mut ri: usize = 0;
   while ri < np {
     let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(bases.get(ri).get())));
-    ri = ri + 1;
+    ri += 1;
   }
   return Val.Reg(out);
 }
@@ -255,13 +255,13 @@ pub fn low_slice_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
         };
         let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
         if lk == 1 || lk == 3 {
-          bo = bo + 8;
+          bo += 8;
         } else {
-          bo = bo + 4;
+          bo += 4;
         }
-        li = li + 1;
+        li += 1;
       }
-      i = i + 1;
+      i += 1;
       continue;
     }
     match el_lanes {
@@ -275,11 +275,11 @@ pub fn low_slice_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
           let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
           let w2 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
           if lk == 1 || lk == 3 {
-            bo = bo + 8;
+            bo += 8;
           } else {
-            bo = bo + 4;
+            bo += 4;
           }
-          li = li + 1;
+          li += 1;
         }
       },
       Option.None => {
@@ -297,7 +297,7 @@ pub fn low_slice_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
         }
       },
     }
-    i = i + 1;
+    i += 1;
   }
   let cnt = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(n)));
   let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
@@ -393,7 +393,7 @@ pub fn fmt_hole[WC: LowExprCore](mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32,
       args.push(Val.Reg(jsb2));
       lw.f.set_term(lw.cur, Term.Br(j, args));
       lw.dead = true;
-      ti = ti + 1;
+      ti += 1;
     }
     lw.cur = j;
     lw.dead = false;
@@ -727,7 +727,7 @@ pub fn low_fmt_call_native[WC: LowExprCore](mut lw: Lower, e: Node, is_fmt: bool
         } else {
           nfmt_run(mut lw, sub_str(lit, run_lo, i + 1), fd);
         }
-        i = i + 2;
+        i += 2;
         run_lo = i;
         continue;
       }
@@ -741,14 +741,14 @@ pub fn low_fmt_call_native[WC: LowExprCore](mut lw: Lower, e: Node, is_fmt: bool
           run_lo = i + 2;
           nfmt_hole(mut lw, e.args.get(ai as usize).get(), fd, fmtd_default(), wc);
         }
-        ai = ai + 1;
-        i = i + 2;
+        ai += 1;
+        i += 2;
         continue;
       }
       if i + 1 < len(lit) && lit[i + 1] == 58 {
         let mut j: usize = i + 2;
         while j < len(lit) && lit[j] != 125 && lit[j] != 123 {
-          j = j + 1;
+          j += 1;
         }
         if j >= len(lit) || lit[j] != 125 {
           lw.err = "lowering: a '{:' directive has no closing '}'";
@@ -773,7 +773,7 @@ pub fn low_fmt_call_native[WC: LowExprCore](mut lw: Lower, e: Node, is_fmt: bool
               run_lo = j + 1;
               nfmt_hole(mut lw, e.args.get(ai as usize).get(), fd, d, wc);
             }
-            ai = ai + 1;
+            ai += 1;
             i = j + 1;
           },
         }
@@ -789,14 +789,14 @@ pub fn low_fmt_call_native[WC: LowExprCore](mut lw: Lower, e: Node, is_fmt: bool
         } else {
           nfmt_run(mut lw, sub_str(lit, run_lo, i + 1), fd);
         }
-        i = i + 2;
+        i += 2;
         run_lo = i;
         continue;
       }
       lw.err = "lowering: a lone '}' in the format string";
       return Val.I64(0);
     }
-    i = i + 1;
+    i += 1;
   }
   if is_fmt {
     nb_append_lit(mut lw, mut b, sub_str(lit, run_lo, len(lit)));
@@ -1205,7 +1205,7 @@ pub fn nfmt_hole[WC: LowExprCore](mut lw: Lower, arg: Node, fd: i64, d: FmtSpec,
       }
       lw.f.set_term(lw.cur, Term.Br(j, Vec.default()));
       lw.dead = true;
-      ti = ti + 1;
+      ti += 1;
     }
     lw.cur = j;
     lw.dead = false;
@@ -1608,7 +1608,7 @@ pub fn low_fmt_call[WC: LowExprCore](mut lw: Lower, e: Node, is_fmt: bool, fd: i
     if ch == 123 {
       if i + 1 < len(lit) && lit[i + 1] == 123 {
         cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, i + 1));
-        i = i + 2;
+        i += 2;
         run_lo = i;
         continue;
       }
@@ -1617,14 +1617,14 @@ pub fn low_fmt_call[WC: LowExprCore](mut lw: Lower, e: Node, is_fmt: bool, fd: i
         run_lo = i + 2;
         let d = fmtd_default();
         cur = fmt_hole(mut lw, e.args.get(ai as usize).get(), d, cur, ai, wc);
-        ai = ai + 1;
-        i = i + 2;
+        ai += 1;
+        i += 2;
         continue;
       }
       if i + 1 < len(lit) && lit[i + 1] == 58 {
         let mut j: usize = i + 2;
         while j < len(lit) && lit[j] != 125 && lit[j] != 123 {
-          j = j + 1;
+          j += 1;
         }
         if j >= len(lit) || lit[j] != 125 {
           lw.err = "lowering: a '{:' directive has no closing '}'";
@@ -1639,7 +1639,7 @@ pub fn low_fmt_call[WC: LowExprCore](mut lw: Lower, e: Node, is_fmt: bool, fd: i
             cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, i));
             run_lo = j + 1;
             cur = fmt_hole(mut lw, e.args.get(ai as usize).get(), d, cur, ai, wc);
-            ai = ai + 1;
+            ai += 1;
             i = j + 1;
           },
         }
@@ -1651,14 +1651,14 @@ pub fn low_fmt_call[WC: LowExprCore](mut lw: Lower, e: Node, is_fmt: bool, fd: i
     if ch == 125 {
       if i + 1 < len(lit) && lit[i + 1] == 125 {
         cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, i + 1));
-        i = i + 2;
+        i += 2;
         run_lo = i;
         continue;
       }
       lw.err = "lowering: a lone '}' in the format string";
       return Val.I64(0);
     }
-    i = i + 1;
+    i += 1;
   }
   cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, len(lit)));
   let fin = cur;

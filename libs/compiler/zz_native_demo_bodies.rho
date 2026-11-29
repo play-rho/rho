@@ -52,7 +52,7 @@ pub fn dump_rw(machine: i32, code: []u8) {
   let mut i2: i32 = 0;
   while i2 < len(e) as i32 {
     printf("{}\n", e[i2 as usize] as i64);
-    i2 = i2 + 1;
+    i2 += 1;
   }
   return;
 }
@@ -80,7 +80,7 @@ pub fn dump(machine: i32, code: []u8) {
   let mut i = 0;
   while i < len(e) as i32 {
     printf("{}\n", e[i as usize] as i64);
-    i = i + 1;
+    i += 1;
   }
 }
 // the ISel demo payload: real IR -> amd64/arm64 bytes wrapped in
@@ -98,7 +98,7 @@ pub fn lanes1(n: i32) -> Vec[u32] {
   let mut i = 0;
   while i < n {
     v.push(1);
-    i = i + 1;
+    i += 1;
   }
   return v;
 }
@@ -144,7 +144,7 @@ pub fn rt9b_body_amd64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> 
     let mut z = 0;
     while z < len(cp) as i32 {
       a.emit8(cp[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9b_write");
@@ -152,7 +152,7 @@ pub fn rt9b_body_amd64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> 
     let mut z = 0;
     while z < len(wr) as i32 {
       a.emit8(wr[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9b_memset");
@@ -160,7 +160,7 @@ pub fn rt9b_body_amd64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> 
     let mut z = 0;
     while z < len(ms) as i32 {
       a.emit8(ms[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9b_exit");
@@ -168,7 +168,7 @@ pub fn rt9b_body_amd64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> 
     let mut z = 0;
     while z < len(ex) as i32 {
       a.emit8(ex[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   return a.finish();
@@ -203,7 +203,7 @@ pub fn rt9b_body_arm64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> 
     let mut z = 0;
     while z < len(cp) as i32 {
       a.emit8(cp[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9b_write");
@@ -211,7 +211,7 @@ pub fn rt9b_body_arm64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> 
     let mut z = 0;
     while z < len(wr) as i32 {
       a.emit8(wr[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9b_memset");
@@ -219,7 +219,7 @@ pub fn rt9b_body_arm64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> 
     let mut z = 0;
     while z < len(ms) as i32 {
       a.emit8(ms[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9b_exit");
@@ -227,7 +227,7 @@ pub fn rt9b_body_arm64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> 
     let mut z = 0;
     while z < len(ex) as i32 {
       a.emit8(ex[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   return a.finish_branches();
@@ -289,7 +289,7 @@ pub fn rt9c_body_amd64(al: []u8, ms: []u8, wr: []u8, ex: []u8) -> Result[[]u8, s
     let mut z = 0;
     while z < len(al) as i32 {
       a.emit8(al[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9c_memset");
@@ -297,7 +297,7 @@ pub fn rt9c_body_amd64(al: []u8, ms: []u8, wr: []u8, ex: []u8) -> Result[[]u8, s
     let mut z = 0;
     while z < len(ms) as i32 {
       a.emit8(ms[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9c_write");
@@ -305,7 +305,7 @@ pub fn rt9c_body_amd64(al: []u8, ms: []u8, wr: []u8, ex: []u8) -> Result[[]u8, s
     let mut z = 0;
     while z < len(wr) as i32 {
       a.emit8(wr[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9c_exit");
@@ -313,7 +313,7 @@ pub fn rt9c_body_amd64(al: []u8, ms: []u8, wr: []u8, ex: []u8) -> Result[[]u8, s
     let mut z = 0;
     while z < len(ex) as i32 {
       a.emit8(ex[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   return a.finish();
@@ -366,7 +366,7 @@ pub fn rt9c_body_arm64(al: []u8, ms: []u8, wr: []u8, ex: []u8) -> Result[[]u8, s
     let mut z = 0;
     while z < len(al) as i32 {
       a.emit8(al[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9c_memset");
@@ -374,7 +374,7 @@ pub fn rt9c_body_arm64(al: []u8, ms: []u8, wr: []u8, ex: []u8) -> Result[[]u8, s
     let mut z = 0;
     while z < len(ms) as i32 {
       a.emit8(ms[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9c_write");
@@ -382,7 +382,7 @@ pub fn rt9c_body_arm64(al: []u8, ms: []u8, wr: []u8, ex: []u8) -> Result[[]u8, s
     let mut z = 0;
     while z < len(wr) as i32 {
       a.emit8(wr[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9c_exit");
@@ -390,7 +390,7 @@ pub fn rt9c_body_arm64(al: []u8, ms: []u8, wr: []u8, ex: []u8) -> Result[[]u8, s
     let mut z = 0;
     while z < len(ex) as i32 {
       a.emit8(ex[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   return a.finish_branches();
@@ -447,7 +447,7 @@ pub fn rt9d_body_amd64(pd: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
     let mut z = 0;
     while z < len(pd) as i32 {
       a.emit8(pd[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9d_write");
@@ -455,7 +455,7 @@ pub fn rt9d_body_amd64(pd: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
     let mut z = 0;
     while z < len(wr) as i32 {
       a.emit8(wr[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9d_exit");
@@ -463,7 +463,7 @@ pub fn rt9d_body_amd64(pd: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
     let mut z = 0;
     while z < len(ex) as i32 {
       a.emit8(ex[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   return a.finish();
@@ -528,7 +528,7 @@ pub fn rt9d_body_arm64(pd: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
     let mut z = 0;
     while z < len(pd) as i32 {
       a.emit8(pd[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9d_write");
@@ -536,7 +536,7 @@ pub fn rt9d_body_arm64(pd: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
     let mut z = 0;
     while z < len(wr) as i32 {
       a.emit8(wr[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label("rt9d_exit");
@@ -544,7 +544,7 @@ pub fn rt9d_body_arm64(pd: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
     let mut z = 0;
     while z < len(ex) as i32 {
       a.emit8(ex[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   return a.finish_branches();
@@ -594,31 +594,31 @@ pub fn rt7a_body_amd64(si: []u8, su: []u8, sb: []u8, wr: []u8, ex: []u8) -> Resu
   let mut z = 0;
   while z < len(si) as i32 {
     a.emit8(si[z as usize]);
-    z = z + 1;
+    z += 1;
   }
   a.label("fn_su");
   z = 0;
   while z < len(su) as i32 {
     a.emit8(su[z as usize]);
-    z = z + 1;
+    z += 1;
   }
   a.label("fn_sb");
   z = 0;
   while z < len(sb) as i32 {
     a.emit8(sb[z as usize]);
-    z = z + 1;
+    z += 1;
   }
   a.label("fn_wr");
   z = 0;
   while z < len(wr) as i32 {
     a.emit8(wr[z as usize]);
-    z = z + 1;
+    z += 1;
   }
   a.label("fn_ex");
   z = 0;
   while z < len(ex) as i32 {
     a.emit8(ex[z as usize]);
-    z = z + 1;
+    z += 1;
   }
   return a.finish();
 }
@@ -668,31 +668,31 @@ pub fn rt7a_body_arm64(si: []u8, su: []u8, sb: []u8, wr: []u8, ex: []u8) -> Resu
   let mut z = 0;
   while z < len(si) as i32 {
     a.emit8(si[z as usize]);
-    z = z + 1;
+    z += 1;
   }
   a.label("fn_su");
   z = 0;
   while z < len(su) as i32 {
     a.emit8(su[z as usize]);
-    z = z + 1;
+    z += 1;
   }
   a.label("fn_sb");
   z = 0;
   while z < len(sb) as i32 {
     a.emit8(sb[z as usize]);
-    z = z + 1;
+    z += 1;
   }
   a.label("fn_wr");
   z = 0;
   while z < len(wr) as i32 {
     a.emit8(wr[z as usize]);
-    z = z + 1;
+    z += 1;
   }
   a.label("fn_ex");
   z = 0;
   while z < len(ex) as i32 {
     a.emit8(ex[z as usize]);
-    z = z + 1;
+    z += 1;
   }
   return a.finish_branches();
 }
@@ -854,7 +854,7 @@ pub fn f1_body_amd64() -> Result[[]u8, string] {
       },
       Result.Ok(_) => {},
     }
-    z = z + 1;
+    z += 1;
   }
   return a.finish();
 }
@@ -868,7 +868,7 @@ pub fn f1_const_arm64(mut a: Asm, rd: i32, v: i64) {
     if slice != 0 {
       mn_movk_hw(mut a, rd, slice as i32, hw);
     }
-    hw = hw + 1;
+    hw += 1;
   }
 }
 pub fn f1_print_arm64(mut a: Asm) {
@@ -1020,7 +1020,7 @@ pub fn f1_body_arm64() -> Result[[]u8, string] {
       },
       Result.Ok(_) => {},
     }
-    z = z + 1;
+    z += 1;
   }
   return a.finish_branches();
 }
@@ -1049,7 +1049,7 @@ pub fn f2_body_amd64() -> Result[[]u8, string] {
     mn_mov_r64_r64(mut a, 6, 4);
     mn_mov_r64_imm32(mut a, 2, 1);
     mn_call(mut a, "fn_nwrite");
-    i = i + 1;
+    i += 1;
   }
   mn_mov_r64_imm32(mut a, 7, 0);
   mn_call(mut a, "fn_nexit");
@@ -1064,7 +1064,7 @@ pub fn f2_body_amd64() -> Result[[]u8, string] {
       },
       Result.Ok(_) => {},
     }
-    z = z + 1;
+    z += 1;
   }
   return a.finish();
 }
@@ -1083,7 +1083,7 @@ pub fn f2_body_arm64() -> Result[[]u8, string] {
       if slice != 0 {
         mn_movk_hw(mut a, 9, slice as i32, hw);
       }
-      hw = hw + 1;
+      hw += 1;
     }
     mn_fmov_d_x(mut a, 0, 9);
     mn_add_imm(mut a, 0, 31, 16);
@@ -1096,7 +1096,7 @@ pub fn f2_body_arm64() -> Result[[]u8, string] {
     mn_add_imm(mut a, 1, 31, 0);
     mn_movz(mut a, 2, 1);
     mn_bl(mut a, "fn_nwrite");
-    i = i + 1;
+    i += 1;
   }
   mn_movz(mut a, 0, 0);
   mn_bl(mut a, "fn_nexit");
@@ -1111,7 +1111,7 @@ pub fn f2_body_arm64() -> Result[[]u8, string] {
       },
       Result.Ok(_) => {},
     }
-    z = z + 1;
+    z += 1;
   }
   return a.finish_branches();
 }
@@ -1152,7 +1152,7 @@ pub fn f3_body_amd64() -> Result[[]u8, string] {
     mn_mov_r64_r64(mut a, 6, 4);
     mn_mov_r64_imm32(mut a, 2, 1);
     mn_call(mut a, "fn_nwrite");
-    i = i + 2;
+    i += 2;
   }
   mn_mov_r64_imm32(mut a, 7, 0);
   mn_call(mut a, "fn_nexit");
@@ -1167,7 +1167,7 @@ pub fn f3_body_amd64() -> Result[[]u8, string] {
       },
       Result.Ok(_) => {},
     }
-    z = z + 1;
+    z += 1;
   }
   return a.finish();
 }
@@ -1187,7 +1187,7 @@ pub fn f3_body_arm64() -> Result[[]u8, string] {
       if slice != 0 {
         mn_movk_hw(mut a, 9, slice as i32, hw);
       }
-      hw = hw + 1;
+      hw += 1;
     }
     mn_fmov_d_x(mut a, 0, 9);
     mn_movz(mut a, 1, vals[i + 1] as i32);
@@ -1201,7 +1201,7 @@ pub fn f3_body_arm64() -> Result[[]u8, string] {
     mn_add_imm(mut a, 1, 31, 0);
     mn_movz(mut a, 2, 1);
     mn_bl(mut a, "fn_nwrite");
-    i = i + 2;
+    i += 2;
   }
   mn_movz(mut a, 0, 0);
   mn_bl(mut a, "fn_nexit");
@@ -1216,7 +1216,7 @@ pub fn f3_body_arm64() -> Result[[]u8, string] {
       },
       Result.Ok(_) => {},
     }
-    z = z + 1;
+    z += 1;
   }
   return a.finish_branches();
 }

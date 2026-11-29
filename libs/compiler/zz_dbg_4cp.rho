@@ -36,7 +36,7 @@ fn main() -> i32 {
           rx_end = fs4 as i64;
         }
       }
-      p4 = p4 + 1;
+      p4 += 1;
     }
     printf("4C: data_page={} rx_end={}\n", has_data_page, rx_end);
     assert(has_data_page);
@@ -69,7 +69,7 @@ fn main() -> i32 {
     let mut i5: usize = 0;
     while i5 < len(ex) {
       assert(ex[i5] == ex2[i5]);
-      i5 = i5 + 1;
+      i5 += 1;
     }
   };
   // the archive+dylib MIX refuses (the registered later row)

@@ -51,8 +51,8 @@ pub fn sub_str(s: string, lo: usize, hi: usize) -> string {
   let mut out = "";
   let mut i = lo;
   while i < hi {
-    out = out + char_str(s[i]);
-    i = i + 1;
+    out += char_str(s[i]);
+    i += 1;
   }
   return out;
 }
@@ -180,8 +180,8 @@ pub fn ntuple_show(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32, m
         if lw.err != "" {
           return;
         }
-        slot = slot + el.len() as u32;
-        i = i + 1;
+        slot += el.len() as u32;
+        i += 1;
       }
       nb_append_lit(mut lw, mut sub, "]");
       return;
@@ -203,8 +203,8 @@ pub fn ntuple_show(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32, m
         if lw.err != "" {
           return;
         }
-        slot = slot + el.len() as u32;
-        i = i + 1;
+        slot += el.len() as u32;
+        i += 1;
       }
       // the 1-tuple closes with ',)' (formatting 5.1b)
       if len(elems) == 1 {
@@ -282,8 +282,8 @@ pub fn nfmt_zeros() -> string {
   let mut s = "";
   let mut i: i64 = 0;
   while i < 1024 {
-    s = s + "0";
-    i = i + 1;
+    s += "0";
+    i += 1;
   }
   return s;
 }
@@ -291,8 +291,8 @@ pub fn nfmt_spaces() -> string {
   let mut s = "";
   let mut i: i64 = 0;
   while i < 1024 {
-    s = s + " ";
-    i = i + 1;
+    s += " ";
+    i += 1;
   }
   return s;
 }
@@ -379,7 +379,7 @@ pub fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: 
       args.push(Val.Reg(jsb2));
       lw.f.set_term(lw.cur, Term.Br(j, args));
       lw.dead = true;
-      ti = ti + 1;
+      ti += 1;
     }
     lw.cur = j;
     lw.dead = false;
@@ -409,8 +409,8 @@ pub fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: 
         if lw.err != "" {
           return s2;
         }
-        slot = slot + el.len() as u32;
-        i = i + 1;
+        slot += el.len() as u32;
+        i += 1;
       }
       return fmt_cat_lit(mut lw, s2, "]");
     },
@@ -431,8 +431,8 @@ pub fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: 
         if lw.err != "" {
           return s2;
         }
-        slot = slot + el.len() as u32;
-        i = i + 1;
+        slot += el.len() as u32;
+        i += 1;
       }
       // the 1-tuple closes with ',)' — the trailing comma is the
       // only distinguishing syntax (formatting 5.1b)

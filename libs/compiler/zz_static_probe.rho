@@ -48,12 +48,12 @@ fn main() {
                     if len(sy.name) > 0 && (sy.ntype & 1) == 1 {
                       printf("  sym [{}] type={}\n", sy.name, sy.ntype);
                     }
-                    q = q + 1;
+                    q += 1;
                   }
                 },
               }
             }
-            i = i + 1;
+            i += 1;
           }
           if ar.symdef >= 0 {
             match symdef_rows(d, ar.members.get(ar.symdef as usize).get()) {
@@ -64,7 +64,7 @@ fn main() {
                 let mut r: usize = 0;
                 while r < rows.len() {
                   printf("symdef [{}] -> {}\n", rows.get(r).get().name, rows.get(r).get().member_hdr);
-                  r = r + 1;
+                  r += 1;
                 }
               },
             }

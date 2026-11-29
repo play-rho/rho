@@ -826,6 +826,16 @@ static void run_case_child(const TCase *tc, int vfd) {
                 fwrite(bin->buf, 1, bin->len, df);
                 fclose(df);
             }
+            // the named text form beside the binary (wasm2wat's
+            // anonymous view cannot name the slots this debug leg
+            // exists to read)
+            snprintf(dp, sizeof dp, "%s/%d.wat", dumpd,
+                     (int)getpid());
+            FILE *wf = fopen(dp, "wb");
+            if (wf) {
+                fputs(wasm_wat(m), wf);
+                fclose(wf);
+            }
         }
         WModule *ld = wasm_load(bin->buf, bin->len);
         if (!ld) {

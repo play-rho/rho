@@ -29,7 +29,7 @@ pub fn encode_code(code: Vec[WInstr]) -> []u8 {
   let mut i: usize = 0;
   while i < code.len() {
     encode_instr(mut out, code.get(i).get());
-    i = i + 1;
+    i += 1;
   }
   return out.items();
 }
@@ -110,7 +110,7 @@ pub fn encode_instr(mut out: Vec[u8], in2: WInstr) {
       let mut i: usize = 0;
       while i <= in2.imm as usize && i < in2.targets.len() {
         wasm.put_uleb(mut out, in2.targets.get(i).get() as u64);
-        i = i + 1;
+        i += 1;
       }
     },
     WOp.Call => {
@@ -283,7 +283,7 @@ pub fn read_code(body: []u8) -> Result[Vec[WInstr], string] {
     let mut in2 = instr(op, 0);
     match op {
       WOp.Block | WOp.Loop | WOp.If => {
-        depth = depth + 1;
+        depth += 1;
         let bt = match rd.byte() {
           Result.Ok(b) => b,
           Result.Err(_) => {
@@ -331,7 +331,7 @@ pub fn read_code(body: []u8) -> Result[Vec[WInstr], string] {
             },
           };
           in2.targets.push(t);
-          i = i + 1;
+          i += 1;
         }
       },
       WOp.I32Const => {
@@ -360,8 +360,8 @@ pub fn read_code(body: []u8) -> Result[Vec[WInstr], string] {
           if b < 0 {
             return Result.Ok(out);
           }
-          bits = bits + b as f64 * pow2(k as i64 * 8);
-          k = k + 1;
+          bits += b as f64 * pow2(k as i64 * 8);
+          k += 1;
         }
         in2.fimm = f64_of_f32_bits(bits as u32);
       },
@@ -374,7 +374,7 @@ pub fn read_code(body: []u8) -> Result[Vec[WInstr], string] {
             return Result.Ok(out);
           }
           bits = bits | b as u64 << k as u64 * 8;
-          k = k + 1;
+          k += 1;
         }
         in2.fimm = f64_of_bits(bits);
       },
@@ -395,7 +395,7 @@ pub fn read_code(body: []u8) -> Result[Vec[WInstr], string] {
           out.push(in2);
           return Result.Ok(out);
         }
-        depth = depth - 1;
+        depth -= 1;
       },
       _ => {},
     }
@@ -410,15 +410,15 @@ pub fn pow2(n: i64) -> f64 {
   if n >= 0 {
     let mut i: i64 = 0;
     while i < n {
-      out = out * 2.0;
-      i = i + 1;
+      out *= 2.0;
+      i += 1;
     }
     return out;
   }
   let mut i = n;
   while i < 0 {
-    out = out / 2.0;
-    i = i + 1;
+    out /= 2.0;
+    i += 1;
   }
   return out;
 }
@@ -498,7 +498,7 @@ pub fn resolve_targets(code: Vec[WInstr]) {
         } else {
           stack.set(sp, ob);
         }
-        sp = sp + 1;
+        sp += 1;
       },
       WOp.Else => {
         // the enclosing IF jumps here on false; the else body
@@ -516,7 +516,7 @@ pub fn resolve_targets(code: Vec[WInstr]) {
         if sp == 0 {
         } else {
           // the function's own END: nothing above it
-          sp = sp - 1;
+          sp -= 1;
           let ob = stack.get(sp).get();
           let after = pc + 1;
           if ob.is_if && !ob.saw_else {
@@ -556,6 +556,6 @@ pub fn resolve_targets(code: Vec[WInstr]) {
       },
       _ => {},
     }
-    pc = pc + 1;
+    pc += 1;
   }
 }

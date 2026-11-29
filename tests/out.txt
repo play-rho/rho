@@ -482,6 +482,7 @@ ok   file:tests/lang/have_threads_shadow_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
 ok   file:tests/lang/iflet_test.rho
 ok   file:tests/lang/imm_lane_test.rho
+ok   file:tests/lang/impl_target_generic_enum_test.rho
 ok   file:tests/lang/index_cast_wrap_inbounds_test.rho
 ok   file:tests/lang/index_cast_wrap_trap_test.rho
 ok   file:tests/lang/index_lanes_test.rho
@@ -732,4 +733,4 @@ ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-734/734 passed
+735/735 passed

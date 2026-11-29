@@ -189,7 +189,7 @@ pub fn elay_managed(ck: Ck, ls: Layouts, el: ELay) -> bool {
       if is_managed_field_ty(ck, ls, ft) {
         return true;
       }
-      fi = fi + 1;
+      fi += 1;
     }
   }
   return false;
@@ -306,7 +306,7 @@ pub fn arel_steps_of(ck: Ck, mut ls: Layouts, home: Module, t: Ty) -> Vec[ERelSt
       for i in 0..len(elems) {
         let et = elems[i];
         agg_step_push(ck, mut ls, home, et, bo, mut out);
-        bo = bo + agg_field_width(ck, ls, home, et);
+        bo += agg_field_width(ck, ls, home, et);
       }
     },
     Ty.Array(els, n) => {
@@ -316,7 +316,7 @@ pub fn arel_steps_of(ck: Ck, mut ls: Layouts, home: Module, t: Ty) -> Vec[ERelSt
         let mut c: u32 = 0;
         while c < n {
           agg_step_push(ck, mut ls, home, et, c * cw, mut out);
-          c = c + 1;
+          c += 1;
         }
       }
     },
@@ -386,7 +386,7 @@ fn agg_step_push(ck: Ck, mut ls: Layouts, home: Module, et: Ty, bo: u32, mut out
             out.push(ERelStep.ERelEnum(bo + o2, p2));
           },
         }
-        i = i + 1;
+        i += 1;
       }
     },
     _ => {},
@@ -403,9 +403,9 @@ fn agg_field_width(ck: Ck, ls: Layouts, home: Module, t: Ty) -> u32 {
       let mut w: u32 = 0;
       for lk in el.items() {
         if lk == 1 || lk == 3 {
-          w = w + 8;
+          w += 8;
         } else {
-          w = w + 4;
+          w += 4;
         }
       }
       return w;
@@ -494,7 +494,7 @@ pub fn walk_acts_for(ck: Ck, mut ls: Layouts, home: Module, ftys: Vec[Ty], offs:
       },
       _ => {},
     }
-    i = i + 1;
+    i += 1;
   }
   return acts;
 }
@@ -560,25 +560,25 @@ pub fn erel_plan_of(ck: Ck, ls: Layouts, el: ELay) -> ERelPlan {
           while q < w {
             let lk = el.lanes.get((slot + q) as usize).get();
             if lk == 1 || lk == 3 {
-              bo = bo + 8;
+              bo += 8;
             } else {
-              bo = bo + 4;
+              bo += 4;
             }
-            q = q + 1;
+            q += 1;
           }
-          slot = slot + w;
+          slot += w;
         },
         Result.Err(_) => {
-          bo = bo + 4;
-          slot = slot + 1;
+          bo += 4;
+          slot += 1;
         },
       }
-      fi = fi + 1;
+      fi += 1;
     }
     if steps.len() > 0 {
       variants.push(ERelVariant { vi: vi as u32, steps });
     }
-    vi = vi + 1;
+    vi += 1;
   }
   return ERelPlan { variants };
 }
@@ -616,11 +616,11 @@ pub fn ELay.packed_off(self: ELay, slot: u32) -> u32 {
   while i < slot && i < self.lanes.len() as u32 {
     let lk = self.lanes.get(i as usize).get();
     if lk == 1 || lk == 3 {
-      bo = bo + 8;
+      bo += 8;
     } else {
-      bo = bo + 4;
+      bo += 4;
     }
-    i = i + 1;
+    i += 1;
   }
   return bo;
 }
@@ -684,7 +684,7 @@ pub fn Layouts.slice_elem_register(mut self: Layouts, el: Ty, key: string) -> u3
     if self.slice_elem_keys.get(i).get() == key {
       return i as u32;
     }
-    i = i + 1;
+    i += 1;
   }
   self.slice_elems.push(el);
   self.slice_elem_keys.push(key);
@@ -701,7 +701,7 @@ pub fn Layouts.cmp_register(mut self: Layouts, l: Layout) -> usize {
     if self.cmp_keys.get(i).get() == l.key {
       return i;
     }
-    i = i + 1;
+    i += 1;
   }
   self.cmp_keys.push(l.key);
   self.cmp_lays.push(l);
@@ -719,7 +719,7 @@ pub fn Layouts.find(self: Layouts, key: string) -> Option[Layout] {
     if self.entries.get(i).get().key == key {
       return Option.Some(self.entries.get(i).get());
     }
-    i = i + 1;
+    i += 1;
   }
   return Option.None;
 }
@@ -776,7 +776,7 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
             let mut j: usize = 0;
             while j < sub.len() {
               out.push(sub.get(j).get());
-              j = j + 1;
+              j += 1;
             }
           },
           Result.Err(msg) => {
@@ -798,9 +798,9 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
               let mut j: usize = 0;
               while j < sub.len() {
                 out.push(sub.get(j).get());
-                j = j + 1;
+                j += 1;
               }
-              i = i + 1;
+              i += 1;
             }
           },
           Result.Err(msg) => {
@@ -921,9 +921,9 @@ pub fn enum_row_width(el: ELay) -> u32 {
   let mut w: u32 = 0;
   for lk in el.lanes.items() {
     if lk == 1 || lk == 3 {
-      w = w + 8;
+      w += 8;
     } else {
-      w = w + 4;
+      w += 4;
     }
   }
   return w;
@@ -973,7 +973,7 @@ pub fn Layouts.consult(mut self: Layouts, k: string) {
     if self.consults.get(i).get() == k {
       return;
     }
-    i = i + 1;
+    i += 1;
   }
   self.consults.push(k);
 }
@@ -1073,14 +1073,14 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
                 if lw2 > ea {
                   ea = lw2;
                 }
-                w = w + lw2;
+                w += lw2;
               }
             },
             Result.Err(msg) => {
               return Result.Err("layout: the field '" + f.name + "' of '" + decl.name + "' " + msg);
             },
           }
-          ti = ti + 1;
+          ti += 1;
         }
         sz = w;
         a = ea;
@@ -1101,7 +1101,7 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
               if lw2 > ea {
                 ea = lw2;
               }
-              w = w + lw2;
+              w += lw2;
             }
             sz = w;
             a = ea;
@@ -1149,7 +1149,7 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
     off = (off + a - 1) / a * a;
     offs.push(off);
     ftys.push(ft);
-    off = off + sz;
+    off += sz;
   }
   let size = (off + 7) / 8 * 8;
   // §24: a Drop impl seats the walker even when no field needs
@@ -1183,9 +1183,9 @@ pub fn args_key(args: []Ty) -> string {
   let mut s = "";
   for i in 0..len(args) {
     if i > 0 {
-      s = s + ",";
+      s += ",";
     }
-    s = s + render(args[i]);
+    s += render(args[i]);
   }
   return s;
 }
@@ -1207,7 +1207,7 @@ fn inst_enum_decl(mut ck: Ck, decl: Node, names: Vec[string], args: []Ty, sfx: s
     let mut tk: usize = 0;
     while tk < v.tuple_tys.len() {
       tt.push(proj_resolve(mut ck, ty_gsub(v.tuple_tys.get(tk).get(), names, args), decl.gparams));
-      tk = tk + 1;
+      tk += 1;
     }
     let mut fs: Vec[Field] = Vec.default();
     for fl in v.fields.items() {
@@ -1223,7 +1223,7 @@ fn gparam_names(decl: Node) -> Vec[string] {
   let mut i: usize = 0;
   while i < decl.gparams.len() {
     names.push(decl.gparams.get(i).get().name);
-    i = i + 1;
+    i += 1;
   }
   return names;
 }
@@ -1312,7 +1312,7 @@ pub fn elayout_of_inst_w(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], home: Modul
     if es.get(i).get().key == key {
       return Result.Ok(es.get(i).get());
     }
-    i = i + 1;
+    i += 1;
   }
   if decl.kind != NodeKind.EnumDecl {
     return Result.Err("layout: '" + decl.name + "' is not an enum");
@@ -1336,7 +1336,7 @@ pub fn elayout_of_inst_w(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], home: Modul
     let mut ei2: usize = prelen;
     while ei2 < es.len() {
       elog.push(EDelta { key: es.get(ei2).get().key, elay: es.get(ei2).get(), local_id: ei2 as u32 });
-      ei2 = ei2 + 1;
+      ei2 += 1;
     }
   };
   return Result.Ok(out);
@@ -1361,7 +1361,7 @@ pub fn assign_layouts(ck: Ck) -> Layouts {
         let _ = layout_of(ck, mut ls, m, d);
       }
     }
-    mi = mi + 1;
+    mi += 1;
   }
   // assign walker ids in entry order (entries are references —
   // the walkers vec and the table stay one object)
@@ -1372,7 +1372,7 @@ pub fn assign_layouts(ck: Ck) -> Layouts {
       e.walker = ls.walkers.len() as u32 + 1;
       ls.walkers.push(e);
     }
-    ei = ei + 1;
+    ei += 1;
   }
   // CUT 2C — THE COMPLETION LAW: every generic INSTANCE the
   // checker minted (ck.ginsts, its own deterministic order)
@@ -1408,7 +1408,7 @@ pub fn assign_layouts(ck: Ck) -> Layouts {
     let mut ei3: usize = 0;
     while ei3 < ls.entries.len() {
       let _ = ls.cmp_register(ls.entries.get(ei3).get());
-      ei3 = ei3 + 1;
+      ei3 += 1;
     }
   };
   return ls;
@@ -1505,7 +1505,7 @@ pub fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty
       for i in 0..len(elems) {
         match payload_slots(ck, ls, mut es, home, elems[i]) {
           Result.Ok(w) => {
-            n2 = n2 + w;
+            n2 += w;
           },
           Result.Err(msg) => {
             return Result.Err(msg);
@@ -1608,7 +1608,7 @@ fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty, slo
             if slot < off + w {
               return payload_lane(ck, ls, mut es, home, elems[i], slot - off);
             }
-            off = off + w;
+            off += w;
           },
           Result.Err(msg) => {
             return Result.Err(msg);
@@ -1661,7 +1661,7 @@ pub fn elayout_of(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], home: Module, decl
     if es.get(i).get().key == key {
       return Result.Ok(es.get(i).get());
     }
-    i = i + 1;
+    i += 1;
   }
   if decl.kind != NodeKind.EnumDecl {
     return Result.Err("layout: '" + decl.name + "' is not an enum");
@@ -1686,10 +1686,10 @@ pub fn elayout_of(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], home: Module, decl
         },
         Result.Ok(wn) => {
           row.push(ft);
-          n = n + wn;
+          n += wn;
         },
       }
-      fi = fi + 1;
+      fi += 1;
     }
     if n > maxs {
       maxs = n;
@@ -1724,17 +1724,17 @@ pub fn elayout_of(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], home: Module, decl
                 Result.Err(_) => {},
               }
             }
-            off = off + wn;
+            off += wn;
           },
           Result.Err(_) => {
             fi2 = fields_len(v);
           },
         }
-        fi2 = fi2 + 1;
+        fi2 += 1;
       }
     }
     lanes.push(best);
-    si = si + 1;
+    si += 1;
   }
   let out = ELay { key, decl, home, nslots, lanes, vtys, vslots };
   es.push(out);
@@ -1773,7 +1773,7 @@ pub fn assign_es(ck: Ck) -> Vec[ELay] {
         let _ = elayout_of(ck, mut ls, mut es, m, d);
       }
     }
-    mi = mi + 1;
+    mi += 1;
   }
   // CUT 2C — the completion law's enum half: every generic ENUM
   // instance pre-registers (the same retirement of the lazy

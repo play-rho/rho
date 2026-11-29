@@ -764,7 +764,7 @@ pub fn fn_has_div(f: IrFunc) -> bool {
         },
         _ => {},
       }
-      ii = ii + 1;
+      ii += 1;
     }
   }
   return false;
@@ -955,7 +955,7 @@ pub fn emit_amd64_trap_seq(mut a: Asm, msg: string, ml: string) {
     let mut z = 0;
     while z < len(msg) as i32 {
       a.emit8(msg[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label(ov);
@@ -1083,7 +1083,7 @@ pub fn emit_arm64_trap_seq(mut a: Asm, msg: string, ml: string) {
     let mut z = 0;
     while z < len(msg) as i32 {
       a.emit8(msg[z as usize]);
-      z = z + 1;
+      z += 1;
     }
     // pad to the 4-alignment B demands (the padding never
     // prints — the walker's length covers the real bytes only)
@@ -1094,7 +1094,7 @@ pub fn emit_arm64_trap_seq(mut a: Asm, msg: string, ml: string) {
     let mut q = 0;
     while q < pad {
       a.emit8(0);
-      q = q + 1;
+      q += 1;
     }
   };
   a.label(ov);
@@ -1243,7 +1243,7 @@ pub fn emit_movabs(mut a: Asm, rm: i32, v: i64) {
   while sh < 64 {
     let byte = v >> sh as i64 & 255;
     a.emit8(byte as u8);
-    sh = sh + 8;
+    sh += 8;
   }
 }
 // mov [rbp-8(slot)-...], src — a spill store through a GPR (the
@@ -1284,7 +1284,7 @@ pub fn emit_amd64_loadx(mut a: Asm, dr: i32, br: i32, off: i32, rexw: bool, opc2
       let mut pi = 0;
       while pi < pre.len() {
         a.emit8(pre.get(pi).get() as u8);
-        pi = pi + 1;
+        pi += 1;
       }
       let m = 68 | (dr & 7) << 3;
       a.emit8(m as u8);
@@ -1301,7 +1301,7 @@ pub fn emit_amd64_loadx(mut a: Asm, dr: i32, br: i32, off: i32, rexw: bool, opc2
     let mut pi = 0;
     while pi < pre.len() {
       a.emit8(pre.get(pi).get() as u8);
-      pi = pi + 1;
+      pi += 1;
     }
     let modrm = 64 | (dr & 7) << 3 | br & 7;
     a.emit8(modrm as u8);
@@ -1318,7 +1318,7 @@ pub fn emit_amd64_loadx(mut a: Asm, dr: i32, br: i32, off: i32, rexw: bool, opc2
     let mut pi = 0;
     while pi < pre.len() {
       a.emit8(pre.get(pi).get() as u8);
-      pi = pi + 1;
+      pi += 1;
     }
     let m = 132 | (dr & 7) << 3;
     a.emit8(m as u8);
@@ -1335,7 +1335,7 @@ pub fn emit_amd64_loadx(mut a: Asm, dr: i32, br: i32, off: i32, rexw: bool, opc2
   let mut pi = 0;
   while pi < pre.len() {
     a.emit8(pre.get(pi).get() as u8);
-    pi = pi + 1;
+    pi += 1;
   }
   let modrm = 128 | (dr & 7) << 3 | br & 7;
   a.emit8(modrm as u8);

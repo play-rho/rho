@@ -130,7 +130,7 @@ pub fn dylib_header_c(funcs: Vec[IrFunc], exports: Vec[string], install_name: st
           if export_matches(funcs.get(fi).get().name, want) {
             hit = fi as i64;
           }
-          fi = fi + 1;
+          fi += 1;
         }
       };
       if hit < 0 {
@@ -150,7 +150,7 @@ pub fn dylib_header_c(funcs: Vec[IrFunc], exports: Vec[string], install_name: st
               ps.push(ct);
             },
           }
-          pi = pi + 1;
+          pi += 1;
         }
       };
       let rt: string = if f.ret_void {
@@ -174,10 +174,10 @@ pub fn dylib_header_c(funcs: Vec[IrFunc], exports: Vec[string], install_name: st
         let mut si: usize = 0;
         while si < ps.len() {
           if si > 0 {
-            acc = acc + ", ";
+            acc += ", ";
           }
-          acc = acc + ps.get(si).get();
-          si = si + 1;
+          acc += ps.get(si).get();
+          si += 1;
         }
       };
       if ps.len() == 0 {
@@ -199,10 +199,10 @@ pub fn dylib_header_c(funcs: Vec[IrFunc], exports: Vec[string], install_name: st
     let mut li: usize = 0;
     while li < h.len() {
       if li > 0 {
-        out = out + "\n";
+        out += "\n";
       }
-      out = out + h.get(li).get();
-      li = li + 1;
+      out += h.get(li).get();
+      li += 1;
     }
   };
   return Result.Ok(out + "\n");
@@ -250,7 +250,7 @@ pub fn mint_repoint_arm64(mut code: []u8, fn_off: i64, to: i64) -> Result[i64, s
         let immhi = w >> 5 & 131071;
         let mut imm = immhi << 2 | immlo;
         if imm >= 1048576 {
-          imm = imm - 2097152;
+          imm -= 2097152;
         }
         let target = (p & -4096) + (imm << 12) + (w2 >> 10 & 4095);
         if target == fn_off {
@@ -266,13 +266,13 @@ pub fn mint_repoint_arm64(mut code: []u8, fn_off: i64, to: i64) -> Result[i64, s
           code[(p + 5) as usize] = (w2n >> 8 & 255) as u8;
           code[(p + 6) as usize] = (w2n >> 16 & 255) as u8;
           code[(p + 7) as usize] = (w2n >> 24 & 255) as u8;
-          n = n + 1;
-          p = p + 8;
+          n += 1;
+          p += 8;
         } else {
-          p = p + 4;
+          p += 4;
         }
       } else {
-        p = p + 4;
+        p += 4;
       }
     } else {
       if is_adr {
@@ -280,7 +280,7 @@ pub fn mint_repoint_arm64(mut code: []u8, fn_off: i64, to: i64) -> Result[i64, s
         let immhi2 = w >> 5 & 131071;
         let mut imm2 = immhi2 << 2 | immlo2;
         if imm2 >= 1048576 {
-          imm2 = imm2 - 2097152;
+          imm2 -= 2097152;
         }
         if p + imm2 == fn_off {
           // re-encode the ADR against the thunk (the ±1MiB law)
@@ -293,11 +293,11 @@ pub fn mint_repoint_arm64(mut code: []u8, fn_off: i64, to: i64) -> Result[i64, s
           code[(p + 1) as usize] = (wn2 >> 8 & 255) as u8;
           code[(p + 2) as usize] = (wn2 >> 16 & 255) as u8;
           code[(p + 3) as usize] = (wn2 >> 24 & 255) as u8;
-          n = n + 1;
+          n += 1;
         }
-        p = p + 4;
+        p += 4;
       } else {
-        p = p + 4;
+        p += 4;
       }
     }
   }
@@ -313,7 +313,7 @@ pub fn mint_repoint_amd64(mut code: []u8, fn_off: i64, to: i64) -> Result[i64, s
       let rel: i64 = code[(p + 3) as usize] as i64 | code[(p + 4) as usize] as i64 << 8 | code[(p + 5) as usize] as i64 << 16 | code[(p + 6) as usize] as i64 << 24;
       let mut rels = rel;
       if rels >= 2147483648 as i64 {
-        rels = rels - 4294967296 as i64;
+        rels -= 4294967296 as i64;
       }
       if p + 7 + rels == fn_off {
         let d = to - (p + 7);
@@ -321,11 +321,11 @@ pub fn mint_repoint_amd64(mut code: []u8, fn_off: i64, to: i64) -> Result[i64, s
         code[(p + 4) as usize] = (d >> 8 & 255) as u8;
         code[(p + 5) as usize] = (d >> 16 & 255) as u8;
         code[(p + 6) as usize] = (d >> 24 & 255) as u8;
-        n = n + 1;
+        n += 1;
       }
-      p = p + 7;
+      p += 7;
     } else {
-      p = p + 1;
+      p += 1;
     }
   }
   return Result.Ok(n);
@@ -343,9 +343,9 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
       while si5 < syms2.len() {
         if export_matches(syms2.get(si5).get().name, want) {
           hit = si5 as i64;
-          hits = hits + 1;
+          hits += 1;
         }
-        si5 = si5 + 1;
+        si5 += 1;
       }
       if hits == 0 {
         return Result.Err("native: --export " + want + " names no module fn (the dylib exports module fns alone)");
@@ -373,9 +373,9 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
       while si6 < syms2.len() {
         if export_matches(syms2.get(si6).get().name, wantc) {
           hitc = si6 as i64;
-          hitsc = hitsc + 1;
+          hitsc += 1;
         }
-        si6 = si6 + 1;
+        si6 += 1;
       }
       if hitsc == 0 {
         return Result.Err("native: fn_sym's target '" + wantc + "' names no module fn (the callback thunk)");
@@ -390,7 +390,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
           if trow.get(ei6).get() == hitc {
             owned = true;
           }
-          ei6 = ei6 + 1;
+          ei6 += 1;
         }
       };
       if !owned {
@@ -519,7 +519,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
       push_w32(mut band, 4181721979);
       // b -60 (back to the export's bl at t0+52)
       push_w32(mut band, 402653169);
-      bi = bi + 1;
+      bi += 1;
     }
   };
   let mut code1 = make([]u8, base as usize + band.len() as usize);
@@ -530,7 +530,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
     let mut bi2: usize = 0;
     while bi2 < band.len() {
       code1[base as usize + bi2] = band.items()[bi2];
-      bi2 = bi2 + 1;
+      bi2 += 1;
     }
   };
   // THE MINT RE-POINT (the dylib-callback row): every fn_sym
@@ -553,7 +553,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
         },
         Result.Ok(_) => {},
       }
-      mi = mi + 1;
+      mi += 1;
     }
   };
   // the exported rows RE-POINT at their thunks (the C symbol's
@@ -583,7 +583,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
       syms2.push(NativeSym { off: t0b as i32, name: "dylib_thunk_" + nm3 });
       syms2.push(NativeSym { off: (t0b + 40) as i32, name: "dylib_thunk_p_" + nm3 });
       syms2.push(NativeSym { off: (t0b + 104) as i32, name: "dylib_thunk_q_" + nm3 });
-      bi3 = bi3 + 1;
+      bi3 += 1;
     }
   };
   // D2d cut 2: THE SYMTAB PATCH SEATS — the emitter seated the
@@ -617,7 +617,7 @@ pub fn dylib_thunk_band(code0: []u8, mut syms2: Vec[NativeSym], dylib_exports: V
       code1[cell + 5] = (d6 >> 40 & 255) as u8;
       code1[cell + 6] = (d6 >> 48 & 255) as u8;
       code1[cell + 7] = (d6 >> 56 & 255) as u8;
-      pi6 = pi6 + 1;
+      pi6 += 1;
     }
   };
   // the END row re-patched past the band (the emitter's own
@@ -660,9 +660,9 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
       while si5 < syms2.len() {
         if export_matches(syms2.get(si5).get().name, want) {
           hit = si5 as i64;
-          hits = hits + 1;
+          hits += 1;
         }
-        si5 = si5 + 1;
+        si5 += 1;
       }
       if hits == 0 {
         return Result.Err("native: --export " + want + " names no module fn (the dylib exports module fns alone)");
@@ -690,9 +690,9 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
       while si6 < syms2.len() {
         if export_matches(syms2.get(si6).get().name, wantc) {
           hitc = si6 as i64;
-          hitsc = hitsc + 1;
+          hitsc += 1;
         }
-        si6 = si6 + 1;
+        si6 += 1;
       }
       if hitsc == 0 {
         return Result.Err("native: fn_sym's target '" + wantc + "' names no module fn (the callback thunk)");
@@ -707,7 +707,7 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
           if trow.get(ei6).get() == hitc {
             owned = true;
           }
-          ei6 = ei6 + 1;
+          ei6 += 1;
         }
       };
       if !owned {
@@ -810,7 +810,7 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
       band.push(93);
       // ret (C3) — the C caller's return address
       band.push(195);
-      bi = bi + 1;
+      bi += 1;
     }
   };
   let mut code1 = make([]u8, base as usize + band.len() as usize);
@@ -821,7 +821,7 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
     let mut bi2: usize = 0;
     while bi2 < band.len() {
       code1[base as usize + bi2] = band.items()[bi2];
-      bi2 = bi2 + 1;
+      bi2 += 1;
     }
   };
   // THE MINT RE-POINT's amd64 twin: the fn_sym mint's lea now
@@ -842,7 +842,7 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
         },
         Result.Ok(_) => {},
       }
-      mi = mi + 1;
+      mi += 1;
     }
   };
   // the exported rows RE-POINT at their thunks (the TRUE entry);
@@ -862,7 +862,7 @@ pub fn dylib_thunk_band_amd64(code0: []u8, mut syms2: Vec[NativeSym], dylib_expo
       };
       syms2.push(NativeSym { off: t0b as i32, name: "dylib_thunk_" + nm3b });
       syms2.push(NativeSym { off: (t0b + 14) as i32, name: "dylib_thunk_p_" + nm3b });
-      bi3 = bi3 + 1;
+      bi3 += 1;
     }
   };
   return Result.Ok(code1);
@@ -936,7 +936,7 @@ fn rs_proto_of(f: IrFunc, want: string) -> Result[string, string] {
           ps.push("_: " + ct);
         },
       }
-      pi = pi + 1;
+      pi += 1;
     }
   };
   let rt: string = if f.ret_void {
@@ -956,10 +956,10 @@ fn rs_proto_of(f: IrFunc, want: string) -> Result[string, string] {
     let mut si: usize = 0;
     while si < ps.len() {
       if si > 0 {
-        acc = acc + ", ";
+        acc += ", ";
       }
-      acc = acc + ps.get(si).get();
-      si = si + 1;
+      acc += ps.get(si).get();
+      si += 1;
     }
   };
   return Result.Ok("        pub fn " + want + "(" + acc + ") -> " + rt + ";");
@@ -982,7 +982,7 @@ pub fn dylib_header_rs(funcs: Vec[IrFunc], exports: Vec[string], install_name: s
           if export_matches(funcs.get(fi).get().name, want) {
             hit = fi as i64;
           }
-          fi = fi + 1;
+          fi += 1;
         }
       };
       if hit < 0 {
@@ -1004,8 +1004,8 @@ pub fn dylib_header_rs(funcs: Vec[IrFunc], exports: Vec[string], install_name: s
   {
     let mut li: usize = 0;
     while li < h.len() {
-      out = out + h.get(li).get() + "\n";
-      li = li + 1;
+      out += h.get(li).get() + "\n";
+      li += 1;
     }
   };
   return Result.Ok(out);
@@ -1028,7 +1028,7 @@ pub fn pc_soname_of(install_name: string) -> string {
         stem = install_name[(ai + 1) as usize..len(install_name) as usize];
         ai = 0 - 1;
       }
-      ai = ai - 1;
+      ai -= 1;
     }
   }
   return stem;
@@ -1058,7 +1058,7 @@ pub fn dylib_pc(exports: Vec[string], install_name: string) -> string {
         stem = install_name[(ai + 1) as usize..len(install_name) as usize];
         ai = 0 - 1;
       }
-      ai = ai - 1;
+      ai -= 1;
     }
   }
   let mut nm = stem;
@@ -1074,7 +1074,7 @@ pub fn dylib_pc(exports: Vec[string], install_name: string) -> string {
     let mut xi0: usize = 0;
     while xi0 < exports.len() {
       ex.push(exports.get(xi0).get());
-      xi0 = xi0 + 1;
+      xi0 += 1;
     }
   };
   let mut si: usize = 0;
@@ -1086,26 +1086,26 @@ pub fn dylib_pc(exports: Vec[string], install_name: string) -> string {
         ex.set(si, ex.get(sj).get());
         ex.set(sj, tmp);
       }
-      sj = sj + 1;
+      sj += 1;
     }
-    si = si + 1;
+    si += 1;
   }
   let mut out = "# rho native library metadata (D2e cut 1) — the consumer's link row. DO NOT EDIT.\n";
-  out = out + "name=" + nm + "\n";
-  out = out + "soname=" + stem + "\n";
+  out += "name=" + nm + "\n";
+  out += "soname=" + stem + "\n";
   let mut exline = "";
   {
     let mut xi2: usize = 0;
     while xi2 < ex.len() {
       if xi2 > 0 {
-        exline = exline + " ";
+        exline += " ";
       }
-      exline = exline + ex.get(xi2).get();
-      xi2 = xi2 + 1;
+      exline += ex.get(xi2).get();
+      xi2 += 1;
     }
   };
-  out = out + "exports=" + exline + "\n";
-  out = out + "version=0.4.0\n";
+  out += "exports=" + exline + "\n";
+  out += "version=0.4.0\n";
   return out;
 }
 pub fn dylib_header_beside(funcs: Vec[IrFunc], exports: Vec[string], install_name: string) -> Result[[]u8, string] {

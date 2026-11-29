@@ -168,7 +168,7 @@ pub fn dyn_laws(mut ck: Ck, t: Ty) {
   let mut nseats: usize = 0;
   for mem in tr.members.items() {
     if mem.kind == NodeKind.TypeSeat {
-      nseats = nseats + 1;
+      nseats += 1;
     }
   }
   if nseats == 0 && len(pins) > 0 {
@@ -226,7 +226,7 @@ pub fn dyn_laws(mut ck: Ck, t: Ty) {
         },
         Option.None => {},
       }
-      pp = pp + 1;
+      pp += 1;
     }
     if self_sig {
       bail(mut ck, "trait '" + tr_name + "' is not dyn-able: method '" + mn + "' carries 'Self' in its signature — the dyn call site knows the trait, not the concrete type (type-system §32.2)");
@@ -422,7 +422,7 @@ pub fn ty_validate_pub(mut ck: Ck, t: Ty) {
             if ck.cur_gps.get(gi).get().name == qname {
               isgp = true;
             }
-            gi = gi + 1;
+            gi += 1;
           }
           if !isgp {
             bail(mut ck, "unknown type '" + qname + "'");
@@ -521,7 +521,7 @@ pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
             if ck.cur_gps.get(gi).get().name == qname {
               isgp = true;
             }
-            gi = gi + 1;
+            gi += 1;
           }
           if !isgp {
             if pin_seat != "" {
@@ -582,7 +582,7 @@ pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
             bail(mut ck, "'" + base + "' is not bounded by a trait declaring the seat '" + seat + "'");
           }
         }
-        gi2 = gi2 + 1;
+        gi2 += 1;
       }
       if !isgp2 {
         bail(mut ck, "'" + base + "." + seat + "' is not a projection: '" + base + "' is not a generic parameter of this declaration");
@@ -717,13 +717,13 @@ pub fn find_drop_clone(ck: Ck, tname: string, targs: []Ty) -> Option[Node] {
       let mut j: usize = 0;
       while j < im.methods.len() {
         if im.methods.get(j).get().kind == NodeKind.TypeSeat {
-          j = j + 1;
+          j += 1;
           continue;
         }
         if im.methods.get(j).get().name == "drop" {
           fd = im.methods.get(j).get();
         }
-        j = j + 1;
+        j += 1;
       }
       for gi in ck.ginsts.items() {
         if gi.f.name == fd.name && gi.f.owner == fd.owner && gi.home.path == im.home.path && targs_same(gi.targs, targs) {
@@ -795,7 +795,7 @@ pub fn tail_set_walk(n: Node, mut offs: Vec[u32]) {
           },
           Option.None => {},
         }
-        i = i + 1;
+        i += 1;
       }
       return;
     },

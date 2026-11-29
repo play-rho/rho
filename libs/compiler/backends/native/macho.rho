@@ -61,7 +61,7 @@ fn w64le(mut w: W, v: i64) {
   let mut sh = 0;
   while sh < 64 {
     w.b.push((v >> sh as i64 & 255) as u8);
-    sh = sh + 8;
+    sh += 8;
   }
 }
 // CS blob fields are big-endian (the kernel's own byte order)
@@ -97,7 +97,7 @@ fn macho_seg(mut w: W, name: string, vmaddr: i64, vmsize: i64, fileoff: i64, fil
     } else {
       w8(mut w, 0);
     }
-    ni = ni + 1;
+    ni += 1;
   }
   w64le(mut w, vmaddr);
   w64le(mut w, vmsize);
@@ -112,7 +112,7 @@ fn cstr(mut w: W, s: string) {
   let mut i = 0;
   while i < len(s) as i32 {
     w8(mut w, s[i as usize] as i64);
-    i = i + 1;
+    i += 1;
   }
   w8(mut w, 0);
 }
@@ -160,7 +160,7 @@ fn cstr16(mut w: W, s: string) {
   let mut i = len(s) as i64 + 1;
   while i < 16 {
     w8(mut w, 0);
-    i = i + 1;
+    i += 1;
   }
 }
 // the demo payload: exit(42) through the macOS arm64 syscall convention
@@ -233,7 +233,7 @@ fn ffi_bind_stream_ord(sym_offs: Vec[i64], sym_names: Vec[string], ords: Vec[i64
     v.push(114);
     v_uleb(mut v, sym_offs.get(i).get());
     v.push(144);
-    i = i + 1;
+    i += 1;
   }
   v.push(0);
   return v;
@@ -263,7 +263,7 @@ fn w_load_dylib_cmd(mut w: W, cmd: i64, path: string) {
   let mut pi4: i64 = 0;
   while pi4 < pads {
     w8(mut w, 0);
-    pi4 = pi4 + 1;
+    pi4 += 1;
   }
 }
 fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64, symoff: i64, nsyms: i64, stroff: i64, strsize: i64, dico_off: i64, dbg_off: i64, dl: DwLens, n_ext: i64, bind_off: i64, bind_size: i64, exp_off: i64, n_dyl: i64, dyl_paths: Vec[string], is_dylib: bool, install_name: string, trie_off: i64, trie_size: i64, n_local_syms: i64, n_extdef_syms: i64, st_text_len: i64, st_data_len: i64, rebase_off: i64, rebase_size: i64) -> W {
@@ -437,13 +437,13 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
     let mut zi2 = 0;
     while zi2 < 12 {
       w32le(mut w, 0);
-      zi2 = zi2 + 1;
+      zi2 += 1;
     }
   } else {
     let mut zi = 0;
     while zi < 18 {
       w32le(mut w, 0);
-      zi = zi + 1;
+      zi += 1;
     }
   }
   // LC_LOAD_DYLINKER /usr/lib/dyld — THE ALIGNMENT LAW (session
@@ -468,7 +468,7 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
   let mut ui = 0;
   while ui < 16 {
     w8(mut w, uid[ui as usize] as i64);
-    ui = ui + 1;
+    ui += 1;
   }
   // LC_BUILD_VERSION: platform macOS(1), minos 11.0.0, sdk 11.0.0,
   // one tool entry (ld(3), version 0) — the 32-byte shape
@@ -507,7 +507,7 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
       let mut di2: usize = 0;
       while di2 < dyl_paths.len() {
         w_load_dylib(mut w, dyl_paths.get(di2).get());
-        di2 = di2 + 1;
+        di2 += 1;
       }
       w32le(mut w, 12);
       w32le(mut w, 56);
@@ -609,7 +609,7 @@ fn v64le(mut v: Vec[u8], x: i64) {
   let mut sh = 0;
   while sh < 64 {
     v.push((x >> sh as i64 & 255) as u8);
-    sh = sh + 8;
+    sh += 8;
   }
 }
 // write one static arm64-mac executable: `code` is the entry image
@@ -650,7 +650,7 @@ pub fn ffi_exts_of(syms: Vec[NativeSym]) -> (Vec[i64], Vec[string]) {
           if nm[pi2] != pre[pi2] {
             pre_ok = false;
           }
-          pi2 = pi2 + 1;
+          pi2 += 1;
         }
         if pre_ok {
           offs.push(s2.off as i64);
@@ -694,7 +694,7 @@ pub fn dylib_thunks_of(syms: Vec[NativeSym]) -> Vec[i64] {
           if nm2[pi4] != prep2[pi4] {
             isp2 = false;
           }
-          pi4 = pi4 + 1;
+          pi4 += 1;
         }
         let mut isq2 = true;
         let preq2 = "dylib_thunk_q_";
@@ -703,7 +703,7 @@ pub fn dylib_thunks_of(syms: Vec[NativeSym]) -> Vec[i64] {
           if nm2[pi5] != preq2[pi5] {
             isq2 = false;
           }
-          pi5 = pi5 + 1;
+          pi5 += 1;
         }
         if isp2 || isq2 {
           offs.push(s4.off as i64);
@@ -769,7 +769,7 @@ fn macho_seat_fix(code: []u8, code_len: i64, dl: DwLens, n_ext: i64, bind_size: 
       le_off = (st_end + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
     }
     cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl, n_ext, le_off + 8, bind_size, le_off + 8, n_dyl, dyl_paths, is_dylib, install_name, 0, trie_size, 0, 0, st_text_len, st_data_len, 0, 0);
-    guard = guard + 1;
+    guard += 1;
   }
   return MachoSeat { text_off, le_off };
 }
@@ -887,7 +887,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       if ext_offs.get(bi2).get() < 0 || ext_offs.get(bi2).get() + 12 > len(code) as i64 {
         return Result.Err("macho: the extern stub for " + ext_names.get(bi2).get() + " leaves the code image (internal — the isel seats stubs inside)");
       }
-      bi2 = bi2 + 1;
+      bi2 += 1;
     }
   };
   // the bind stream targets the GOT SLOTS (8 bytes each from
@@ -897,7 +897,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     let mut ei: i64 = 0;
     while ei < n_ext {
       slot_offs.push(ei * 8);
-      ei = ei + 1;
+      ei += 1;
     }
   };
   // the per-symbol library ordinals: 1..len(dys) the helper
@@ -912,7 +912,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       } else {
         o
       });
-      ei5 = ei5 + 1;
+      ei5 += 1;
     }
   };
   let mut dyl_paths: Vec[string] = Vec.default();
@@ -920,7 +920,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     let mut di3: usize = 0;
     while di3 < dys.len() {
       dyl_paths.push(dys.get(di3).get().path);
-      di3 = di3 + 1;
+      di3 += 1;
     }
   };
   let n_dyl: i64 = dys.len() as i64;
@@ -958,7 +958,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
         bind_names.push(nm9);
         bind_ords.push(ext_ords.get(ei9).get());
       }
-      ei9 = ei9 + 1;
+      ei9 += 1;
     }
   };
   let bind = ffi_bind_stream_ord(bind_offs, bind_names, bind_ords);
@@ -975,14 +975,14 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       let mut pi3: usize = 0;
       while pi3 < pre_offs.len() {
         cells.push(pre_offs.get(pi3).get());
-        pi3 = pi3 + 1;
+        pi3 += 1;
       }
     };
     {
       let mut ri4: usize = 0;
       while ri4 < st.rebase.len() {
         cells.push(st.rebase.get(ri4).get());
-        ri4 = ri4 + 1;
+        ri4 += 1;
       }
     };
     if cells.len() > 0 {
@@ -994,7 +994,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
         rebase.push(34);
         v_uleb(mut rebase, cells.get(ci5).get());
         rebase.push(81);
-        ci5 = ci5 + 1;
+        ci5 += 1;
       }
       rebase.push(0);
     }
@@ -1013,7 +1013,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     let mut si6: usize = 0;
     while si6 < syms.len() {
       exported.push(false);
-      si6 = si6 + 1;
+      si6 += 1;
     }
   };
   if is_dylib {
@@ -1024,9 +1024,9 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       while si6 < syms.len() {
         if export_matches(syms.get(si6).get().name, want) {
           hit = si6 as i32;
-          hits = hits + 1;
+          hits += 1;
         }
-        si6 = si6 + 1;
+        si6 += 1;
       }
       if hits == 0 {
         return Result.Err("macho: --export " + want + " names no module fn (the dylib exports module fns alone)");
@@ -1072,7 +1072,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       exp_syms.push("_" + exports.get(ei8).get());
       exp_rows.push(exp_of.get(ei8).get());
       exp_addrs.push(0);
-      ei8 = ei8 + 1;
+      ei8 += 1;
     }
   }
   // the trie's size feeds the seat; the ADDRESSES need text_off
@@ -1096,7 +1096,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       let mut ri: usize = 0;
       while ri < exp_rows.len() {
         exp_addrs.set(ri, text_off + syms.get(exp_rows.get(ri).get() as usize).get().off as i64);
-        ri = ri + 1;
+        ri += 1;
       }
     };
     trie = trie_serialize(trie_build(exp_syms, exp_addrs));
@@ -1219,11 +1219,11 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     let mut ci4: usize = 0;
     while ci4 < exported.len() {
       if exported.get(ci4).get() {
-        n_extdef_syms = n_extdef_syms + 1;
+        n_extdef_syms += 1;
       } else {
-        n_local_syms = n_local_syms + 1;
+        n_local_syms += 1;
       }
-      ci4 = ci4 + 1;
+      ci4 += 1;
     }
   }
   let cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms + n_ext, stroff, strsize, dico_off, le2 + le_len, dl, n_ext, bind_off, bind_size, exp_off, n_dyl, dyl_paths, is_dylib, install_name, trie_off, trie_size, n_local_syms, n_extdef_syms, st_text_len, st_data_len, rebase_off, rebase_size);
@@ -1276,12 +1276,12 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
   let mut hi = 0;
   while hi < h.b.len() as i32 {
     out.push(h.b.items()[hi as usize]);
-    hi = hi + 1;
+    hi += 1;
   }
   let mut ci = 0;
   while ci < cmds.b.len() as i32 {
     out.push(cmds.b.items()[ci as usize]);
-    ci = ci + 1;
+    ci += 1;
   }
   if out.len() as i64 > text_off {
     return Result.Err("macho: the command stream overran text_off (internal)");
@@ -1294,7 +1294,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
   ci = 0;
   while ci < len(code) as i32 {
     out.push(code[ci as usize]);
-    ci = ci + 1;
+    ci += 1;
   }
   // D2c cut 2: the __init_offsets CONTENT — one u32 at the seat's
   // own aligned gap position: the initializer's __TEXT-relative
@@ -1322,7 +1322,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       let mut ti9: usize = 0;
       while ti9 < st.text.len() {
         out.push(st.text.get(ti9).get());
-        ti9 = ti9 + 1;
+        ti9 += 1;
       }
     }
   }
@@ -1348,7 +1348,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       out.set(adrp_at + 5, (w2 >> 8 & 255) as u8);
       out.set(adrp_at + 6, (w2 >> 16 & 255) as u8);
       out.set(adrp_at + 7, (w2 >> 24 & 255) as u8);
-      ei2 = ei2 + 1;
+      ei2 += 1;
     }
   }
   // D2c cut 2 + E2 cut 4: the runtime-init patches — every
@@ -1398,7 +1398,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
         while ti2 < thunk_offs.len() {
           patch_sites.push(thunk_offs.get(ti2).get());
           patch_kinds.push(1);
-          ti2 = ti2 + 1;
+          ti2 += 1;
         }
       };
       if thr_off >= 0 {
@@ -1437,7 +1437,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
           out.set(at2 + 5, (w4 >> 8 & 255) as u8);
           out.set(at2 + 6, (w4 >> 16 & 255) as u8);
           out.set(at2 + 7, (w4 >> 24 & 255) as u8);
-          psi = psi + 1;
+          psi += 1;
         }
       }
     }
@@ -1455,7 +1455,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     let mut gi2: i64 = 0;
     while gi2 < MACHO_PAGE {
       out.push(0);
-      gi2 = gi2 + 1;
+      gi2 += 1;
     }
     // CUT 9: the archive data band rides the page's tail (the
     // __sdat section names these bytes), then the PREBOUND
@@ -1468,7 +1468,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       let mut si8: usize = 0;
       while si8 < st.data.len() {
         out.set((le_off + n_ext * 8 + si8 as i64) as usize, st.data.get(si8).get());
-        si8 = si8 + 1;
+        si8 += 1;
       }
     };
     {
@@ -1484,7 +1484,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
         out.set(sat + 5, (sv >> 40 & 255) as u8);
         out.set(sat + 6, (sv >> 48 & 255) as u8);
         out.set(sat + 7, (sv >> 56 & 255) as u8);
-        pi9 = pi9 + 1;
+        pi9 += 1;
       }
     }
   }
@@ -1499,7 +1499,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     let mut zi = 0;
     while zi < 6 {
       out.push(0);
-      zi = zi + 1;
+      zi += 1;
     }
   };
   if nsyms > 0 {
@@ -1522,7 +1522,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
         out.push(0);
         v64le(mut out, TEXT_BASE + text_off + s.off as i64);
       }
-      si2 = si2 + 1;
+      si2 += 1;
     }
     {
       let mut si3: usize = 0;
@@ -1536,7 +1536,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
           out.push(0);
           v64le(mut out, TEXT_BASE + text_off + s.off as i64);
         }
-        si3 = si3 + 1;
+        si3 += 1;
       }
     };
     // D2b's undefined rows seat BEFORE the strtab (the nlist
@@ -1555,13 +1555,13 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
         out.push(0);
         out.push(ext_ords.get(ei3).get() as u8);
         v64le(mut out, 0);
-        ei3 = ei3 + 1;
+        ei3 += 1;
       }
     }
     let mut ti: usize = 0;
     while ti < strtab.len() {
       out.push(strtab.get(ti).get());
-      ti = ti + 1;
+      ti += 1;
     }
   } else {
     out.push(0);
@@ -1571,7 +1571,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     let mut zi2 = 0;
     while zi2 < 4 {
       out.push(0);
-      zi2 = zi2 + 1;
+      zi2 += 1;
     }
   }
   // D2b: the bind stream (the undefined rows seat earlier, with
@@ -1584,12 +1584,12 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
       let mut ri5: usize = 0;
       while ri5 < rebase.len() {
         out.push(rebase.get(ri5).get());
-        ri5 = ri5 + 1;
+        ri5 += 1;
       }
     };
     while bi2 < bind.len() {
       out.push(bind.get(bi2).get());
-      bi2 = bi2 + 1;
+      bi2 += 1;
     }
     if !is_dylib {
       out.push(0);
@@ -1605,7 +1605,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     let mut ti3: usize = 0;
     while ti3 < trie.len() {
       out.push(trie.get(ti3).get());
-      ti3 = ti3 + 1;
+      ti3 += 1;
     }
   }
   while out.len() as i64 < sig_off {
@@ -1646,12 +1646,12 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
   let mut ri = 0;
   while ri < len(reqh) as i32 {
     w8(mut cd, reqh[ri as usize] as i64);
-    ri = ri + 1;
+    ri += 1;
   }
   let mut zi2 = 0;
   while zi2 < 32 {
     w8(mut cd, 0);
-    zi2 = zi2 + 1;
+    zi2 += 1;
   }
   // the code hashes, one SHA-256 per 16 KiB page of [0, sig_off).
   // THE LAST-PAGE RAW LAW: the final partial page hashes at its raw
@@ -1669,15 +1669,15 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     let mut bi = 0;
     while bi < plen {
       page[bi as usize] = img[(base + bi) as usize];
-      bi = bi + 1;
+      bi += 1;
     }
     let ph = sha256(page);
     let mut phi = 0;
     while phi < len(ph) as i32 {
       w8(mut cd, ph[phi as usize] as i64);
-      phi = phi + 1;
+      phi += 1;
     }
-    pi = pi + 1;
+    pi += 1;
   }
   // the SuperBlob: index (CD at 36, requirements, the empty CMS
   // wrapper); the requirements body is the same 12 bytes slot -2
@@ -1695,19 +1695,19 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
   let mut si = 0;
   while si < cd.b.len() as i32 {
     sb.b.push(cd.b.items()[si as usize]);
-    si = si + 1;
+    si += 1;
   }
   let mut ri2 = 0;
   while ri2 < req.b.len() as i32 {
     sb.b.push(req.b.items()[ri2 as usize]);
-    ri2 = ri2 + 1;
+    ri2 += 1;
   }
   w32be(mut sb, CSMAGIC_CMS);
   w32be(mut sb, 8);
   let mut fi = 0;
   while fi < sb.b.len() as i32 {
     out.push(sb.b.items()[fi as usize]);
-    fi = fi + 1;
+    fi += 1;
   }
   // D2b: the extern image's linkedit rides past the GOT page —
   // the file_end pad (and the DWARF seats below) ride the le2 base
@@ -1763,7 +1763,7 @@ pub fn macho_static_syms_d(code: []u8, syms: Vec[NativeSym], dfns: Vec[DwarfFn])
     let mut ei4: i64 = 0;
     while ei4 < n_ext2 {
       slot_offs2.push(ei4 * 8);
-      ei4 = ei4 + 1;
+      ei4 += 1;
     }
   };
   let mut probe_ords: Vec[i64] = Vec.default();
@@ -1771,7 +1771,7 @@ pub fn macho_static_syms_d(code: []u8, syms: Vec[NativeSym], dfns: Vec[DwarfFn])
     let mut pi3: usize = 0;
     while pi3 < exts2.1.len() {
       probe_ords.push(1);
-      pi3 = pi3 + 1;
+      pi3 += 1;
     }
   };
   let seat = macho_seat_fix(code, len(code) as i64, dw_lens(probe), n_ext2, ffi_bind_stream_ord(slot_offs2, exts2.1, probe_ords).len() as i64, 0, Vec.default(), false, "", 0, 0, 0);

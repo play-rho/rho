@@ -62,7 +62,7 @@ fn wr5_cw_written_has(mut written: Vec[string], n: string) -> bool {
     if written.get(i).get() == n {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }
@@ -85,7 +85,7 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
                     }
                     p = pairs.len();
                   }
-                  p = p + 1;
+                  p += 1;
                 }
               }
             },
@@ -137,7 +137,7 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
     let mut i: usize = 0;
     while i < e.args.len() {
       wr5_cw_mark_expr(mut e.args.get(i).get(), pairs, mut written);
-      i = i + 1;
+      i += 1;
     }
     return;
   }
@@ -151,7 +151,7 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
     let mut i: usize = 0;
     while i < e.args.len() {
       wr5_cw_mark_expr(mut e.args.get(i).get(), pairs, mut written);
-      i = i + 1;
+      i += 1;
     }
     return;
   }
@@ -180,12 +180,12 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
     let mut i: usize = 0;
     while i < e.fvals.len() {
       wr5_cw_mark_expr(mut e.fvals.get(i).get(), pairs, mut written);
-      i = i + 1;
+      i += 1;
     }
     let mut j: usize = 0;
     while j < e.pats.len() {
       wr5_cw_mark_expr(mut e.pats.get(j).get(), pairs, mut written);
-      j = j + 1;
+      j += 1;
     }
     return;
   }
@@ -282,9 +282,9 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
                 written.push(bnd.get(bi).get());
                 p = pairs.len();
               }
-              p = p + 1;
+              p += 1;
             }
-            bi = bi + 1;
+            bi += 1;
           }
         },
         Option.None => {},
@@ -315,7 +315,7 @@ fn wr5_cw_mark_stmts(mut b: Node, pairs: Vec[CwPair], mut written: Vec[string]) 
   let mut i: usize = 0;
   while i < b.stmts.len() {
     wr5_cw_mark_one_stmt(mut b.stmts.get(i).get(), pairs, mut written);
-    i = i + 1;
+    i += 1;
   }
   match b.tail {
     Option.Some(t) => {
@@ -340,7 +340,7 @@ fn wr5_cw_mark_one_stmt(mut st: Node, pairs: Vec[CwPair], mut written: Vec[strin
         written.push(st.name);
         p = pairs.len();
       }
-      p = p + 1;
+      p += 1;
     }
     return;
   }
@@ -361,7 +361,7 @@ fn wr5_cw_mark_one_stmt(mut st: Node, pairs: Vec[CwPair], mut written: Vec[strin
               written.push(l.segs.get(0).get());
               p = pairs.len();
             }
-            p = p + 1;
+            p += 1;
           }
         }
       },
@@ -459,7 +459,7 @@ pub fn wr5_const_width_pass(mut b: Node) {
             tracked = true;
             p = pairs.len();
           }
-          p = p + 1;
+          p += 1;
         }
         if !tracked {
           pairs.push(CwPair { base: st.name, width: cw });
@@ -469,13 +469,13 @@ pub fn wr5_const_width_pass(mut b: Node) {
             },
             Option.None => {},
           }
-          i = i + 1;
+          i += 1;
           continue;
         }
       }
     }
     wr5_cw_mark_one_stmt(mut st, pairs, mut written);
-    i = i + 1;
+    i += 1;
   }
 }
 fn wr5_const_width_of_stmt(st: Node) -> i64 {
@@ -503,7 +503,7 @@ pub fn wr5_signed_block_pass(mut b: Node) {
       if st.kind as i32 == NodeKind.If as i32 {
         wr5_mark_one_if(mut st, "");
       }
-      w = w + 1;
+      w += 1;
       continue;
     }
     // W.R5 cut 3: the signed idiom — the sign induction (the
@@ -519,7 +519,7 @@ pub fn wr5_signed_block_pass(mut b: Node) {
               let mut a = -1;
               let mut k = w;
               while k > 0 {
-                k = k - 1;
+                k -= 1;
                 let p = b.stmts.get(k).get();
                 if p.kind as i32 == NodeKind.Let as i32 && p.name == gp.ivar {
                   a = k as i32;
@@ -543,7 +543,7 @@ pub fn wr5_signed_block_pass(mut b: Node) {
                 let mut pk = (a + 1) as usize;
                 while pk < w {
                   wr5_sign_scan_stmt(mut b.stmts.get(pk).get(), gp.ivar, 0, false, mut bad, mut budget);
-                  pk = pk + 1;
+                  pk += 1;
                 }
                 match st.body {
                   Option.Some(bd) => {
@@ -589,7 +589,7 @@ pub fn wr5_signed_block_pass(mut b: Node) {
                   let mut a = -1;
                   let mut k = w;
                   while k > 0 {
-                    k = k - 1;
+                    k -= 1;
                     let p = b.stmts.get(k).get();
                     if p.kind as i32 == NodeKind.Let as i32 && p.name == iv {
                       a = k as i32;
@@ -626,7 +626,7 @@ pub fn wr5_signed_block_pass(mut b: Node) {
                     let mut pk = (a + 1) as usize;
                     while pk < w {
                       wr5_sign_scan_stmt(mut b.stmts.get(pk).get(), iv, 0, false, mut bad, mut budget);
-                      pk = pk + 1;
+                      pk += 1;
                     }
                     match st.body {
                       Option.Some(bd) => {
@@ -667,7 +667,7 @@ pub fn wr5_signed_block_pass(mut b: Node) {
               let mut ln = -1;
               let mut k = w;
               while k > 0 {
-                k = k - 1;
+                k -= 1;
                 let p = b.stmts.get(k).get();
                 if p.kind as i32 == NodeKind.Let as i32 && p.name == sp.snap {
                   ln = k as i32;
@@ -698,7 +698,7 @@ pub fn wr5_signed_block_pass(mut b: Node) {
                 let mut pk = (ln + 1) as usize;
                 while pk < w {
                   wr5_snap_scan_stmt(mut b.stmts.get(pk).get(), sp.base, sp.snap, mut bad);
-                  pk = pk + 1;
+                  pk += 1;
                 }
                 if !bad.get(0).get() {
                   match st.body {
@@ -717,6 +717,6 @@ pub fn wr5_signed_block_pass(mut b: Node) {
         Option.None => {},
       }
     }
-    w = w + 1;
+    w += 1;
   }
 }

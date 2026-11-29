@@ -73,7 +73,7 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
     let mut ti0: usize = 0;
     while ti0 < og && ti0 < len(targs) {
       tvec.push(targs[ti0 as usize]);
-      ti0 = ti0 + 1;
+      ti0 += 1;
     }
     bnames.push("Self");
     btys = make([]Ty, len(btys) + 1, Ty.Err);
@@ -101,7 +101,7 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
     let mut ti: usize = 0;
     while ti < og && ti < len(targs) {
       tvec.push(targs[ti]);
-      ti = ti + 1;
+      ti += 1;
     }
     self_inst = Option.Some(Ty.App(f.owner, tvec.items(), ""));
   }
@@ -124,7 +124,7 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
       Option.None => {},
     }
     cl.params.push(q);
-    pi = pi + 1;
+    pi += 1;
   }
   match f.ret {
     Option.Some(r) => {
@@ -297,7 +297,7 @@ fn mk_debug_braced(name: string, fields: Vec[Field], of_self: bool) -> Node {
       subj.name = f.name;
     }
     e = mk_bin_1(e, "+", mk_debug_hole(subj));
-    i = i + 1;
+    i += 1;
   }
   return mk_bin_1(e, "+", mk_str_1(" }"));
 }
@@ -336,7 +336,7 @@ fn mk_debug_enum(sp: Span, decl: Node) -> Node {
         } else {
           body = Option.Some(mk_bin_1(body.get(), "+", piece));
         }
-        k = k + 1;
+        k += 1;
       }
       if body == Option.None {
         arm.body = Option.Some(mk_str_1(v.name + "()"));
@@ -504,7 +504,7 @@ pub fn mk_zero(ck: Ck, sp: Span, t: Ty) -> Option[Node] {
                     return Option.None;
                   },
                 }
-                i = i + 1;
+                i += 1;
               }
             } else {
               let mut i: usize = 0;
@@ -519,7 +519,7 @@ pub fn mk_zero(ck: Ck, sp: Span, t: Ty) -> Option[Node] {
                     return Option.None;
                   },
                 }
-                i = i + 1;
+                i += 1;
               }
             }
             return Option.Some(call);
@@ -677,7 +677,7 @@ fn mpe_path(sp: Span, segs: Vec[string]) -> Node {
   let mut i: usize = 0;
   while i < segs.len() {
     p2.segs.push(segs.get(i).get());
-    i = i + 1;
+    i += 1;
   }
   return p2;
 }

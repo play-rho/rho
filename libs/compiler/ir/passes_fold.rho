@@ -272,13 +272,13 @@ pub fn used_outside(nf: IrFunc, def_block: Vec[i32], r: u32) -> bool {
         if op_uses(OpRef { op: b.insts.get(ii).get().op }, r) {
           return true;
         }
-        ii = ii + 1;
+        ii += 1;
       }
       if term_uses(b.term, r) {
         return true;
       }
     }
-    bi = bi + 1;
+    bi += 1;
   }
   return false;
 }
@@ -315,7 +315,7 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
                 },
                 _ => {},
               }
-              ai0 = ai0 + 1;
+              ai0 += 1;
             }
           },
           IrOp.Cast(_, cv) => {
@@ -328,16 +328,16 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
           },
           _ => {},
         }
-        ii0 = ii0 + 1;
+        ii0 += 1;
       }
-      bi0 = bi0 + 1;
+      bi0 += 1;
     }
     let mut r0: u32 = 0;
     while r0 < nf.next_reg {
       if def_block.get(r0 as usize).get() >= 0 {
         ext_used.set(r0 as usize, used_outside(nf, def_block, r0));
       }
-      r0 = r0 + 1;
+      r0 += 1;
     }
   };
   // one op box for the whole walk — re-seeded per inst, rewritten
@@ -398,7 +398,7 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
           };
           if foldable && !ext_used.get(ins.dst as usize).get() && !callfn_arg.get(ins.dst as usize).get() && !cast_op.get(ins.dst as usize).get() {
             sub.set(ins.dst as usize, Option.Some(v));
-            ii = ii + 1;
+            ii += 1;
             continue;
           }
         },
@@ -420,7 +420,7 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
         _ => {},
       }
       if trapped {
-        ii = ii + 1;
+        ii += 1;
         continue;
       }
       if all_imm {
@@ -452,7 +452,7 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
       } else {
         kept.push(Inst { dst: ins.dst, op: op2 });
       }
-      ii = ii + 1;
+      ii += 1;
     }
     if !trapped {
       nf.blocks.get(bi).get().insts = kept;
@@ -460,7 +460,7 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
       subst_term(mut tbox, sub);
       nf.blocks.get(bi).get().term = tbox.term;
     }
-    bi = bi + 1;
+    bi += 1;
   }
   return nf;
 }

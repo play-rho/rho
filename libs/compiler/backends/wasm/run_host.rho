@@ -40,7 +40,7 @@ pub fn lab_push(mut f: Frame, lab: Label) {
   } else {
     f.labels.push(lab);
   }
-  f.nl = f.nl + 1;
+  f.nl += 1;
 }
 pub struct Exe {
   m: WModule,
@@ -72,14 +72,14 @@ pub fn push(mut x: Exe, v: u64) {
   } else {
     x.vs.push(v);
   }
-  x.top = x.top + 1;
+  x.top += 1;
 }
 pub fn pop(mut x: Exe) -> u64 {
   if x.top == 0 {
     trap(mut x, "stack underflow");
     return 0;
   }
-  x.top = x.top - 1;
+  x.top -= 1;
   return x.vs.get(x.top as usize).get();
 }
 pub fn trap(mut x: Exe, why: string) {
@@ -126,7 +126,7 @@ fn bit_len(v: u64) -> i32 {
   let mut n = 0;
   let mut r = v;
   while r != 0 {
-    n = n + 1;
+    n += 1;
     r = r >> 1;
   }
   return n;
@@ -151,12 +151,12 @@ fn isqrt_shift(m: u64, t: i32) -> Sq {
     rem = rem << 2 | hi << 1 | lo;
     let trial = q << 2 | 1;
     if rem >= trial {
-      rem = rem - trial;
+      rem -= trial;
       q = q << 1 | 1;
     } else {
       q = q << 1;
     }
-    j = j - 1;
+    j -= 1;
   }
   return Sq { q, rem };
 }
@@ -184,8 +184,8 @@ pub fn f64_root(d: f64) -> f64 {
   // an odd exponent doubles the significand and pays itself back:
   // sqrt(m * 2^e) = sqrt(2m * 2^(e-1)) with both halves exact
   if e % 2 != 0 {
-    m = m * 2;
-    e = e - 1;
+    m *= 2;
+    e -= 1;
   }
   let nb = bit_len(m);
   // the scale keeps the radicand in [2^106, 2^108): 54-bit root
@@ -197,7 +197,7 @@ pub fn f64_root(d: f64) -> f64 {
   let sr = isqrt_shift(m, t);
   let mut r = sr.q >> 1;
   if (sr.q & 1) == 1 && (sr.rem != 0 || (r & 1) == 1) {
-    r = r + 1;
+    r += 1;
   }
   // the leading bit of r sits at e/2 - t/2 + 1, i.e. the value is
   // (r / 2^52) * 2^k with k that exponent plus 52
@@ -206,7 +206,7 @@ pub fn f64_root(d: f64) -> f64 {
     // the round carried to 2^53 (one past the 53-bit significand):
     // halve back into range and step the exponent up
     r = r >> 1;
-    bias = bias + 1;
+    bias += 1;
   }
   return wasm.f64_from_bits(bias as u64 << 52 | r - 4503599627370496);
 }
@@ -239,7 +239,7 @@ fn host_random_get(mut x: Exe, a0: u64, a1: u64) -> u64 {
   let mut i: u64 = 0;
   while i < ln && buf + i < mem_size(x) as u64 {
     x.mem[(buf + i) as usize] = (165 ^ (i & 255) as u8) as u8;
-    i = i + 1;
+    i += 1;
   }
   return 0;
 }
@@ -277,10 +277,10 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
       } else {
         x.files.get(fidx as usize).get().data.push(b);
       }
-      k = k + 1;
+      k += 1;
     }
-    written = written + ln as u64;
-    i = i + 1;
+    written += ln as u64;
+    i += 1;
   }
   if nwr + 4 as u64 <= mem_size(x) as u64 {
     wr_u32(mut x.mem, nwr, written as u32);
@@ -392,20 +392,20 @@ fn host_poll_oneoff(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
       let mut k = 0;
       while k < 32 {
         x.mem[(ev + k as u64) as usize] = 0;
-        k = k + 1;
+        k += 1;
       }
       let mut j = 0;
       while j < 8 {
         x.mem[(ev + j as u64) as usize] = x.mem[(sub + j as u64) as usize];
-        j = j + 1;
+        j += 1;
       }
       if tag == 1 {
         // event: errno u16 @8 stays 0, type u16 @10 = fd_read
         x.mem[(ev + 10) as usize] = 1;
       }
-      wrote = wrote + 1;
+      wrote += 1;
     }
-    i = i + 1;
+    i += 1;
   }
   wr_u32(mut x.mem, a3, wrote as u32);
   return 0;
@@ -448,7 +448,7 @@ fn vfs_find(x: Exe, path: string) -> i32 {
     if !n.deleted && n.path == path {
       found = fi as i32;
     }
-    fi = fi + 1;
+    fi += 1;
   }
   return found;
 }
@@ -470,7 +470,7 @@ fn vfs_child_name(dir: string, p: string) -> Option[string] {
     if p[j as usize] == 47 {
       return Option.None;
     }
-    j = j + 1;
+    j += 1;
   }
   return Option.Some(p[(pre + 1) as usize..len(p) as usize]);
 }
@@ -482,7 +482,7 @@ fn vfs_parent(path: string) -> string {
     if path[i as usize] == 47 {
       at = i;
     }
-    i = i + 1;
+    i += 1;
   }
   if at <= 0 {
     return "";
@@ -525,7 +525,7 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
   let mut i: u64 = 0;
   while i < plen {
     pb[i as usize] = x.mem[(a2 + i) as usize];
-    i = i + 1;
+    i += 1;
   }
   let path = str_from_bytes(pb, plen as i32);
   // preview1's bit law (boot's shim): writing = creat or fdflags
@@ -632,14 +632,14 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     let mut k = 0;
     while k < n as i32 {
       x.mem[(addr as i32 + k) as usize] = ent.data.get((ent.cur + k) as usize).get();
-      k = k + 1;
+      k += 1;
     }
-    ent.cur = ent.cur + n as i32;
-    got = got + n as u64;
+    ent.cur += n as i32;
+    got += n as u64;
     if n < ln {
       break;
     }
-    i = i + 1;
+    i += 1;
   }
   if a3 + 4 <= mem_size(x) as u64 {
     wr_u32(mut x.mem, a3, got as u32);
@@ -692,7 +692,7 @@ fn put_filestat(mut x: Exe, out: u64, idx: i32) {
   let mut k = 0;
   while k < 64 {
     x.mem[(out + k as u64) as usize] = 0;
-    k = k + 1;
+    k += 1;
   }
   let ino = (idx + 1) as u64;
   wr_u32(mut x.mem, out + 8, ino as u32);
@@ -713,7 +713,7 @@ fn host_path_filestat_get(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u6
   let mut i: u64 = 0;
   while i < plen {
     pb[i as usize] = x.mem[(a2 + i) as usize];
-    i = i + 1;
+    i += 1;
   }
   let path = str_from_bytes(pb, plen as i32);
   let idx = vfs_find(x, path);
@@ -741,7 +741,7 @@ fn host_fd_fdstat_get(mut x: Exe, a0: u64, a1: u64) -> u64 {
   let mut k = 0;
   while k < 24 {
     x.mem[(a1 + k as u64) as usize] = 0;
-    k = k + 1;
+    k += 1;
   }
   if a0 >= 4 {
     if !vfs_fd_ok(x, a0) {
@@ -779,7 +779,7 @@ fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u
   while fi < x.files.len() {
     let n = x.files.get(fi).get();
     if n.deleted {
-      fi = fi + 1;
+      fi += 1;
       continue;
     }
     match vfs_child_name(dir, n.path) {
@@ -790,16 +790,16 @@ fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u
           if seen.get(si).get() == name {
             dup = true;
           }
-          si = si + 1;
+          si += 1;
         }
         if dup {
-          fi = fi + 1;
+          fi += 1;
           continue;
         }
         seen.push(name);
         if skip > 0 {
-          skip = skip - 1;
-          fi = fi + 1;
+          skip -= 1;
+          fi += 1;
           continue;
         }
         let namlen = len(name) as u64;
@@ -811,7 +811,7 @@ fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u
           }
           break;
         }
-        next = next + 1;
+        next += 1;
         wr_u32(mut x.mem, a1 + wrote, next as u32);
         wr_u32(mut x.mem, a1 + wrote + 4, (next >> 32) as u32);
         let ino = (fi + 1) as u64;
@@ -822,13 +822,13 @@ fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u
         let mut c = 0;
         while c < namlen as i32 {
           x.mem[(a1 + wrote + 24 + c as u64) as usize] = name[c as usize] as u8;
-          c = c + 1;
+          c += 1;
         }
-        wrote = wrote + entlen;
+        wrote += entlen;
       },
       Option.None => {},
     }
-    fi = fi + 1;
+    fi += 1;
   }
   wr_u32(mut x.mem, a4, wrote as u32);
   return 0;
@@ -839,7 +839,7 @@ fn host_path_of(x: Exe, a1: u64, a2: u64) -> string {
   let mut i: u64 = 0;
   while i < a2 {
     pb[i as usize] = x.mem[(a1 + i) as usize];
-    i = i + 1;
+    i += 1;
   }
   return str_from_bytes(pb, a2 as i32);
 }
@@ -891,7 +891,7 @@ fn host_path_rename(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5:
       t.deleted = true;
       t.open = false;
     }
-    fi = fi + 1;
+    fi += 1;
   }
   // the node moves with its subtree: every descriptor of the old
   // path renames, and every descendant prefix rewrites
@@ -900,7 +900,7 @@ fn host_path_rename(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5:
   while fj < x.files.len() {
     let mut n = x.files.get(fj).get();
     if n.deleted {
-      fj = fj + 1;
+      fj += 1;
       continue;
     }
     if n.path == old {
@@ -913,7 +913,7 @@ fn host_path_rename(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5:
         n.path = new + "/" + tail;
       }
     }
-    fj = fj + 1;
+    fj += 1;
   }
   return 0;
 }
@@ -942,7 +942,7 @@ fn host_path_unlink_file(mut x: Exe, a0: u64, a1: u64, a2: u64) -> u64 {
       n.deleted = true;
       n.open = false;
     }
-    fi = fi + 1;
+    fi += 1;
   }
   return 0;
 }
@@ -971,7 +971,7 @@ fn host_path_remove_directory(mut x: Exe, a0: u64, a1: u64, a2: u64) -> u64 {
       n.deleted = true;
       n.open = false;
     }
-    fi = fi + 1;
+    fi += 1;
   }
   return 0;
 }
@@ -1001,7 +1001,7 @@ pub fn rd_u32(mem: []u8, at: u64) -> u32 {
   let mut k = 0;
   while k < 4 {
     v = v | mem[(at as i32 + k) as usize] as u32 << k as u32 * 8;
-    k = k + 1;
+    k += 1;
   }
   return v;
 }
@@ -1010,7 +1010,7 @@ pub fn rd_u64(mem: []u8, at: u64) -> u64 {
   let mut k = 0;
   while k < 8 {
     v = v | mem[(at as i32 + k) as usize] as u64 << k as u64 * 8;
-    k = k + 1;
+    k += 1;
   }
   return v;
 }
@@ -1018,13 +1018,13 @@ pub fn wr_u32(mut mem: []u8, at: u64, v: u32) {
   let mut k = 0;
   while k < 4 {
     mem[(at as i32 + k) as usize] = (v >> k as u32 * 8 & 255) as u8;
-    k = k + 1;
+    k += 1;
   }
 }
 pub fn wr_u64(mut mem: []u8, at: u64, v: u64) {
   let mut k = 0;
   while k < 8 {
     mem[(at as i32 + k) as usize] = (v >> k as u64 * 8 & 255) as u8;
-    k = k + 1;
+    k += 1;
   }
 }

@@ -58,7 +58,7 @@ pub fn dynpair_walker_of(mut lw: Lower) -> u32 {
     if lw.ls.walkers.get(i).get().key == "dynpair" {
       return lw.ls.walkers.get(i).get().walker;
     }
-    i = i + 1;
+    i += 1;
   }
   let id = lw.ls.walkers.len() as u32 + 1;
   let mut acts: Vec[WalkAct] = Vec.default();
@@ -88,7 +88,7 @@ pub fn dyn_materialize(mut lw: Lower, val: u32, tr: Node, conc: Ty) -> u32 {
   let mut nm: u32 = 0;
   for mem in tr.members.items() {
     if mem.kind != NodeKind.TypeSeat {
-      nm = nm + 1;
+      nm += 1;
     }
   }
   // the VT block: walker 0 (the boxes are 0 by grammar)
@@ -112,7 +112,7 @@ pub fn dyn_materialize(mut lw: Lower, val: u32, tr: Node, conc: Ty) -> u32 {
         return 0;
       },
     }
-    k = k + 1;
+    k += 1;
   }
   // the pair block: the shared walker's record rides the header
   let wid = dynpair_walker_of(mut lw);
@@ -174,7 +174,7 @@ pub fn low_dyn_dispatch[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC, dt: Ty)
       mem = Option.Some(m0);
       break;
     }
-    slotk = slotk + 1;
+    slotk += 1;
   }
   let mm = match mem {
     Option.Some(m1) => {
@@ -220,7 +220,7 @@ pub fn low_dyn_dispatch[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC, dt: Ty)
     // its own reg (the fn-value call law)
     let ar = materialize(mut lw, av, ir_ty(pt));
     args.push(Val.Reg(ar));
-    ai = ai + 1;
+    ai += 1;
   }
   let mut ret_t = Ty.Unit;
   match mm.ret {

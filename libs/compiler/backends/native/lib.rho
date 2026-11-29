@@ -426,7 +426,7 @@ fn marks_of(marks: Vec[FnMarks], name: string) -> Vec[LineMark] {
     if marks.get(i).get().name == name {
       return marks.get(i).get().marks;
     }
-    i = i + 1;
+    i += 1;
   }
   return Vec.default();
 }
@@ -443,7 +443,7 @@ fn lines_since(dbg: bool, name: string, a: Asm, since: usize, mut lines: Vec[FnL
   let mut i: usize = since;
   while i < a.lnotes.len() {
     notes.push(a.lnotes.get(i).get());
-    i = i + 1;
+    i += 1;
   }
   lines.push(FnLines { name, notes });
 }
@@ -463,12 +463,12 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
     let mut fi: usize = 0;
     while fi < funcs.len() {
       names.push(funcs.get(fi).get().name);
-      fi = fi + 1;
+      fi += 1;
     }
     let mut ri: usize = 0;
     while ri < rt.len() {
       names.push(rt.get(ri).get());
-      ri = ri + 1;
+      ri += 1;
     }
     let mut i: usize = 0;
     while i < names.len() {
@@ -477,9 +477,9 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
         if i != j && names.get(i).get() == names.get(j).get() {
           return Result.Err("isel_module_rt_amd64: duplicate fn '" + names.get(i).get() + "'");
         }
-        j = j + 1;
+        j += 1;
       }
-      i = i + 1;
+      i += 1;
     }
     // the panic seats join the dup check's own set
     let mut pi: usize = 0;
@@ -489,9 +489,9 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
         if names.get(fi2).get() == panic_rt_name(pi) {
           return Result.Err("isel_module_rt_amd64: duplicate fn '" + panic_rt_name(pi) + "'");
         }
-        fi2 = fi2 + 1;
+        fi2 += 1;
       }
-      pi = pi + 1;
+      pi += 1;
     }
   };
   let mut a = Asm.new();
@@ -517,7 +517,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       if rn == "k.env_sizes" || rn == "k.env_get" || rn == "k.arg_sizes" || rn == "k.arg_get" {
         wants_env = true;
       }
-      we = we + 1;
+      we += 1;
     }
     if wants_env && dlinit == 0 {
       // THE CALL-FRAME LAW: the amd64 head ENTERS through a call
@@ -680,12 +680,12 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
     let mut ci: usize = 0;
     while ci < rt.len() {
       names2.push(rt.get(ci).get());
-      ci = ci + 1;
+      ci += 1;
     }
     let mut pi2: usize = 0;
     while pi2 < 4 {
       names2.push(panic_rt_name(pi2));
-      pi2 = pi2 + 1;
+      pi2 += 1;
     }
   };
   for nm in names2.items() {
@@ -717,7 +717,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
           return Result.Err("isel: no label for fn '" + fnames.get(fi3).get() + "' (the symtab's own walk)");
         },
       }
-      fi3 = fi3 + 1;
+      fi3 += 1;
     }
     let mut ri2: usize = 0;
     while ri2 < names2.len() {
@@ -729,7 +729,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
           return Result.Err("isel: no label for rt fn '" + names2.get(ri2).get() + "' (the symtab's own walk)");
         },
       }
-      ri2 = ri2 + 1;
+      ri2 += 1;
     }
   };
   // D2d cut 2: THE END ROW rides the amd64 tail too (the
@@ -746,7 +746,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       let d: i64 = offs.get(di).get() as i64 - anchor as i64;
       a.emit32le((d & 4294967295) as u32);
       a.emit32le((d >> 32 & 4294967295) as u32);
-      di = di + 1;
+      di += 1;
     }
     // the END row's own seat (patched at finish)
     a.emit32le(0);
@@ -761,7 +761,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
         names2.get(li - fnames.len()).get()
       };
       a.emit32le(len(nm2) as u32);
-      li = li + 1;
+      li += 1;
     }
     // the END row names nothing (its hit never prints)
     a.emit32le(0);
@@ -777,7 +777,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       for si2 in 0..len(nm3) {
         a.emit8(nm3[si2]);
       }
-      bi2 = bi2 + 1;
+      bi2 += 1;
     }
   };
   {
@@ -789,7 +789,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
         names2.get(si3 - fnames.len()).get()
       };
       syms.push(NativeSym { off: offs.get(si3).get(), name: nm4 });
-      si3 = si3 + 1;
+      si3 += 1;
     }
   };
   // the anchor marker (the arm64 twin's own channel)
@@ -818,7 +818,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
             if lb[pi2] != pre[pi2] {
               pre_ok = false;
             }
-            pi2 = pi2 + 1;
+            pi2 += 1;
           }
           if pre_ok {
             let mut seen = false;
@@ -827,14 +827,14 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
               if stubs.get(si4).get() == lb {
                 seen = true;
               }
-              si4 = si4 + 1;
+              si4 += 1;
             }
             if !seen {
               stubs.push(lb);
             }
           }
         }
-        ni = ni + 1;
+        ni += 1;
       }
     };
     {
@@ -945,7 +945,7 @@ pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
     let mut wi: usize = 0;
     while wi < funcs.len() {
       funcs.get(wi).get().widen_buf_lane0_mac();
-      wi = wi + 1;
+      wi += 1;
     }
   }
   let mut names: Vec[string] = Vec.default();
@@ -953,12 +953,12 @@ pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
     let mut fi: usize = 0;
     while fi < funcs.len() {
       names.push(funcs.get(fi).get().name);
-      fi = fi + 1;
+      fi += 1;
     }
     let mut ri: usize = 0;
     while ri < rt.len() {
       names.push(rt.get(ri).get());
-      ri = ri + 1;
+      ri += 1;
     }
     let mut i: usize = 0;
     while i < names.len() {
@@ -967,9 +967,9 @@ pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
         if i != j && names.get(i).get() == names.get(j).get() {
           return Result.Err("isel_module_rt_arm64: duplicate fn '" + names.get(i).get() + "'");
         }
-        j = j + 1;
+        j += 1;
       }
-      i = i + 1;
+      i += 1;
     }
   };
   match isel_par_head_arm64(funcs, rt, walkers, mac, vpool, gcells, dlinit) {
@@ -1107,7 +1107,7 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
       if rn == "k.env_sizes" || rn == "k.env_get" || rn == "k.arg_sizes" || rn == "k.arg_get" {
         wants_env = true;
       }
-      we = we + 1;
+      we += 1;
     }
     if wants_env && mac == 0 {
       // x9 = argc; x10 = envp = sp + 8*(argc+2); x11 = argv
@@ -1346,14 +1346,14 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
     let mut ci: usize = 0;
     while ci < rt.len() {
       names.push(rt.get(ci).get());
-      ci = ci + 1;
+      ci += 1;
     }
   };
   {
     let mut pi: usize = 0;
     while pi < 4 {
       names.push(panic_rt_name(pi));
-      pi = pi + 1;
+      pi += 1;
     }
   };
   // the collision refusal (the law): a user fn named exactly
@@ -1366,9 +1366,9 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
         if fnames.get(fi2).get() == panic_rt_name(pi2) {
           return Result.Err("isel: the fn '" + fnames.get(fi2).get() + "' collides with the panic runtime's own seat");
         }
-        pi2 = pi2 + 1;
+        pi2 += 1;
       }
-      fi2 = fi2 + 1;
+      fi2 += 1;
     }
   };
   for nm in names.items() {
@@ -1440,7 +1440,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
           return Result.Err("isel: no label for fn '" + fnames.get(fi3).get() + "' (the symtab's own walk)");
         },
       }
-      fi3 = fi3 + 1;
+      fi3 += 1;
     }
     let mut ri2: usize = 0;
     while ri2 < names.len() {
@@ -1452,7 +1452,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
           return Result.Err("isel: no label for rt fn '" + names.get(ri2).get() + "' (the symtab's own walk)");
         },
       }
-      ri2 = ri2 + 1;
+      ri2 += 1;
     }
   };
   // D2d cut 2: THE SYNTHETIC TAIL ROWS — the export thunks (the
@@ -1475,7 +1475,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       let d: i64 = offs.get(di).get() as i64 - anchor as i64;
       a.emit32le((d & 4294967295) as u32);
       a.emit32le((d >> 32 & 4294967295) as u32);
-      di = di + 1;
+      di += 1;
     }
     // the thunk rows' pre-zeroed patch seats
     {
@@ -1483,7 +1483,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       while ti < thunks.len() {
         a.emit32le(0);
         a.emit32le(0);
-        ti = ti + 1;
+        ti += 1;
       }
     };
     // the END row's own seat (patched at finish)
@@ -1500,13 +1500,13 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
         names.get(li - fnames.len()).get()
       };
       a.emit32le(len(nm2) as u32);
-      li = li + 1;
+      li += 1;
     }
     {
       let mut ti2: usize = 0;
       while ti2 < thunks.len() {
         a.emit32le((len(thunks.get(ti2).get()) + 6) as u32);
-        ti2 = ti2 + 1;
+        ti2 += 1;
       }
     };
     // the END row names nothing (its hit never prints)
@@ -1525,7 +1525,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       for si2 in 0..len(nm3) {
         a.emit8(nm3[si2]);
       }
-      bi2 = bi2 + 1;
+      bi2 += 1;
     }
     {
       let mut ti3: usize = 0;
@@ -1534,7 +1534,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
         for si3 in 0..len(tn) {
           a.emit8(tn[si3]);
         }
-        ti3 = ti3 + 1;
+        ti3 += 1;
       }
     }
   };
@@ -1550,7 +1550,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
         names.get(si3 - fnames.len()).get()
       };
       syms.push(NativeSym { off: offs.get(si3).get(), name: nm4 });
-      si3 = si3 + 1;
+      si3 += 1;
     }
   };
   // D2d cut 2: the ANCHOR MARKER rides the syms channel (the
@@ -1580,7 +1580,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
             if lb[pi2] != pre[pi2] {
               pre_ok = false;
             }
-            pi2 = pi2 + 1;
+            pi2 += 1;
           }
           if pre_ok {
             let mut seen = false;
@@ -1589,7 +1589,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
               if stubs.get(si4).get() == lb {
                 seen = true;
               }
-              si4 = si4 + 1;
+              si4 += 1;
             }
             if !seen {
               stubs.push(lb);
@@ -1635,7 +1635,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
     let mut vi: usize = 0;
     while vi < len(vpool) as usize {
       a.emit8(vpool[vi]);
-      vi = vi + 1;
+      vi += 1;
     }
   }
   let mut imgb: []u8 = match a.finish_branches() {

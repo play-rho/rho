@@ -108,7 +108,7 @@ fn eqa_trap(mut a: Asm, mac: i32) {
     let mut z = 0;
     while z < len(full) as i32 {
       a.emit8(full[z as usize]);
-      z = z + 1;
+      z += 1;
     }
     let mut pad = 4 - len(full) as i32 % 4;
     if pad == 4 {
@@ -117,7 +117,7 @@ fn eqa_trap(mut a: Asm, mac: i32) {
     let mut q = 0;
     while q < pad {
       a.emit8(0);
-      q = q + 1;
+      q += 1;
     }
   };
   a.label(ml + "over");

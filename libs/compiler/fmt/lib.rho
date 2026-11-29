@@ -64,7 +64,7 @@ fn f_new(text: string, comments: Vec[Comment]) -> F {
     if text[i as usize] == 10 {
       starts.push((i + 1) as u32);
     }
-    i = i + 1;
+    i += 1;
   }
   return F { buf: Vec.default(), comments, next: 0, text, line_starts: starts, sdepth: 0 };
 }
@@ -81,7 +81,7 @@ fn put(mut f: F, s: string) {
   let mut i = 0;
   while i < n {
     f.buf.push(s[i as usize]);
-    i = i + 1;
+    i += 1;
   }
 }
 fn put_ch(mut f: F, c: u8) {
@@ -91,7 +91,7 @@ fn put_indent(mut f: F, depth: i32) {
   let mut i = 0;
   while i < depth {
     put(mut f, "  ");
-    i = i + 1;
+    i += 1;
   }
 }
 // the comment bytes from the normalized source
@@ -99,7 +99,7 @@ fn put_comment(mut f: F, c: Comment) {
   let mut i = 0;
   while i < c.len as i32 {
     f.buf.push(f.text[(c.off as i32 + i) as usize]);
-    i = i + 1;
+    i += 1;
   }
 }
 // replay every comment starting on lines (prev, line] — the leading
@@ -109,7 +109,7 @@ fn leading(mut f: F, line: u32, depth: i32) {
     put_indent(mut f, depth);
     put_comment(mut f, f.comments.get(f.next).get());
     put(mut f, "\n");
-    f.next = f.next + 1;
+    f.next += 1;
   }
 }
 // comments on EXACTLY this line drain onto the current output line
@@ -117,7 +117,7 @@ fn on_line(mut f: F, line: u32) {
   while f.next < f.comments.len() && f.comments.get(f.next).get().line == line {
     put(mut f, " ");
     put_comment(mut f, f.comments.get(f.next).get());
-    f.next = f.next + 1;
+    f.next += 1;
   }
 }
 // the 1-based line of a span's start; 0 for the null span
@@ -170,10 +170,10 @@ fn f_gparams(mut f: F, gps: Vec[GParam]) {
           put(mut f, ", ");
         }
         put(mut f, gps.get(i).get().bounds.get(b).get());
-        b = b + 1;
+        b += 1;
       }
     }
-    i = i + 1;
+    i += 1;
   }
   put(mut f, "]");
 }
@@ -198,7 +198,7 @@ fn f_params(mut f: F, ps: Vec[Param]) {
     if ps.get(i).get().variadic {
       put(mut f, "...");
     }
-    i = i + 1;
+    i += 1;
   }
   put(mut f, ")");
 }
@@ -281,13 +281,13 @@ fn f_string_lit(mut f: F, s: string, triple: bool) {
       let mut k = 0;
       while k < sz {
         put_ch(mut f, s[(i + k) as usize]);
-        k = k + 1;
+        k += 1;
       }
-      i = i + sz - 1;
+      i += sz - 1;
     } else {
       put_hex_escape(mut f, c);
     }
-    i = i + 1;
+    i += 1;
   }
   put_ch(mut f, 34);
 }
@@ -320,7 +320,7 @@ fn utf8_seq_len(s: string, at: i32, n: i32) -> i32 {
       return 0;
     }
     cp = cp << 6 | (cc & 63) as u32;
-    k = k + 1;
+    k += 1;
   }
   let overlong = size == 2 && cp < 128 || size == 3 && cp < 2048 || size == 4 && cp < 65536;
   if overlong || cp > 1114111 || cp >= 55296 && cp <= 57343 {
@@ -349,7 +349,7 @@ fn f_call_args(mut f: F, n: Node) {
       put(mut f, "mut ");
     }
     f_expr(mut f, n.args.get(i).get(), 0);
-    i = i + 1;
+    i += 1;
   }
   put(mut f, ")");
 }
@@ -405,7 +405,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
               put(mut f, byte_str(c));
             }
           }
-          i = i + 1;
+          i += 1;
         }
         return;
       }
@@ -446,7 +446,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
         put(mut f, ".");
       }
       put(mut f, n.segs.get(i).get());
-      i = i + 1;
+      i += 1;
     }
     return;
   }
@@ -515,7 +515,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
         put(mut f, ".");
       }
       put(mut f, n.segs.get(i).get());
-      i = i + 1;
+      i += 1;
     }
     if n.texprs.len() > 0 {
       put(mut f, "[");
@@ -525,7 +525,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
           put(mut f, ", ");
         }
         put(mut f, p_ty(n.texprs.get(t).get()));
-        t = t + 1;
+        t += 1;
       }
       put(mut f, "]");
     }
@@ -542,13 +542,13 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
       let fv = n.fvals.get(v).get();
       if fv.kind == NodeKind.Path && fv.segs.len() == 1 && fv.segs.get(0).get() == n.fnames.get(v).get() {
         put(mut f, n.fnames.get(v).get());
-        v = v + 1;
+        v += 1;
         continue;
       }
       put(mut f, n.fnames.get(v).get());
       put(mut f, ": ");
       f_expr(mut f, fv, 0);
-      v = v + 1;
+      v += 1;
     }
     if n.fvals.len() > 0 {
       put(mut f, " ");
@@ -589,7 +589,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
         put(mut f, ", ");
       }
       f_expr(mut f, n.pats.get(i).get(), 0);
-      i = i + 1;
+      i += 1;
     }
     put(mut f, "]");
     return;
@@ -616,7 +616,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
         put(mut f, ", ");
       }
       f_expr(mut f, n.pats.get(i).get(), 0);
-      i = i + 1;
+      i += 1;
     }
     if n.pats.len() == 1 {
       put(mut f, ",");
@@ -691,7 +691,7 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
           put(mut f, "mut ");
         }
         put(mut f, n.params.get(i).get().name);
-        i = i + 1;
+        i += 1;
       }
       put(mut f, "| ");
       match n.body {
@@ -825,7 +825,7 @@ fn f_pat(mut f: F, n: Node) {
         put(mut f, " | ");
       }
       f_pat(mut f, n.pats.get(i).get());
-      i = i + 1;
+      i += 1;
     }
     return;
   }
@@ -842,7 +842,7 @@ fn f_pat(mut f: F, n: Node) {
         put(mut f, "mut ");
       }
       f_pat(mut f, sub);
-      i = i + 1;
+      i += 1;
     }
     if n.pats.len() == 1 {
       put(mut f, ",");
@@ -857,7 +857,7 @@ fn f_pat(mut f: F, n: Node) {
         put(mut f, ".");
       }
       put(mut f, n.segs.get(i).get());
-      i = i + 1;
+      i += 1;
     }
     if n.ival == 1 {
       put(mut f, "(");
@@ -867,7 +867,7 @@ fn f_pat(mut f: F, n: Node) {
           put(mut f, ", ");
         }
         f_pat(mut f, n.pats.get(p).get());
-        p = p + 1;
+        p += 1;
       }
       put(mut f, ")");
     } else if n.ival == 2 {
@@ -880,7 +880,7 @@ fn f_pat(mut f: F, n: Node) {
           put(mut f, ", ");
         }
         put(mut f, n.fnames.get(b).get());
-        b = b + 1;
+        b += 1;
       }
       put(mut f, " }");
     }
@@ -893,7 +893,7 @@ fn f_pat(mut f: F, n: Node) {
         put(mut f, ".");
       }
       put(mut f, n.segs.get(i).get());
-      i = i + 1;
+      i += 1;
     }
     put(mut f, " { ");
     let mut fp: usize = 0;
@@ -904,7 +904,7 @@ fn f_pat(mut f: F, n: Node) {
       put(mut f, n.fnames.get(fp).get());
       put(mut f, ": ");
       f_pat(mut f, n.fpats.get(fp).get());
-      fp = fp + 1;
+      fp += 1;
     }
     put(mut f, " }");
     return;
@@ -1056,7 +1056,7 @@ fn f_let_else_stmt(mut f: F, m: Node, depth: i32) {
     if !le {
       put(mut f, "\n");
     }
-    i = i + 1;
+    i += 1;
   }
   match cont.tail {
     Option.Some(ct) => {
@@ -1361,7 +1361,7 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
         put(mut f, ",");
       }
       put(mut f, "\n");
-      a = a + 1;
+      a += 1;
     }
     put_indent(mut f, depth);
     put(mut f, "}");
@@ -1467,9 +1467,9 @@ fn f_wheres(mut f: F, wh: Vec[GParam]) {
         put(mut f, ", ");
       }
       put(mut f, wh.get(i).get().bounds.get(b).get());
-      b = b + 1;
+      b += 1;
     }
-    i = i + 1;
+    i += 1;
   }
 }
 fn f_fn_decl_bare(mut f: F, n: Node, depth: i32, bare: bool) {
@@ -1541,7 +1541,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         put(mut f, "#[repr(C)]");
         on_line(mut f, head_line);
         put(mut f, "\n");
-        head_line = head_line + 1;
+        head_line += 1;
       }
       let mut field_line = head_line + 1;
       put_indent(mut f, 0);
@@ -1583,7 +1583,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         // ride it; a one-line struct claims none
         on_line(mut f, fl);
         put(mut f, "\n");
-        field_line = field_line + 1;
+        field_line += 1;
       }
       put(mut f, "}");
       on_line(mut f, d.end_line);
@@ -1615,7 +1615,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
               put(mut f, ", ");
             }
             put(mut f, p_ty(v.tuple_tys.get(t).get()));
-            t = t + 1;
+            t += 1;
           }
           put(mut f, ")");
         } else if v.form == 2 {
@@ -1631,7 +1631,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
             put(mut f, v.fields.get(t).get().name);
             put(mut f, ": ");
             put(mut f, p_ty(v.fields.get(t).get().ty));
-            t = t + 1;
+            t += 1;
           }
           put(mut f, " }");
         }
@@ -1655,7 +1655,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
             put(mut f, ", ");
           }
           put(mut f, d.supers.get(si).get());
-          si = si + 1;
+          si += 1;
         }
       }
       put(mut f, " {\n");
@@ -1700,7 +1700,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
             put(mut f, ".");
           }
           put(mut f, d.trait_segs.get(s0).get());
-          s0 = s0 + 1;
+          s0 += 1;
         }
         put(mut f, " for ");
         put(mut f, d.target);
@@ -1716,7 +1716,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
             put(mut f, ".");
           }
           put(mut f, d.trait_segs.get(s).get());
-          s = s + 1;
+          s += 1;
         }
         // W.0.2.3i: the trait's own type args
         if d.texprs.len() > 0 {
@@ -1727,7 +1727,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
               put(mut f, ", ");
             }
             put(mut f, p_ty(d.texprs.get(t2).get()));
-            t2 = t2 + 1;
+            t2 += 1;
           }
           put(mut f, "]");
         }
@@ -1741,7 +1741,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
               put(mut f, ", ");
             }
             put(mut f, d.targs.get(t).get());
-            t = t + 1;
+            t += 1;
           }
           put(mut f, "]");
         }
@@ -1767,11 +1767,11 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
               Option.None => {},
             }
             put(mut f, ";\n");
-            m = m + 1;
+            m += 1;
             continue;
           }
           f_fn_decl_bare(mut f, mp, 1, true);
-          m = m + 1;
+          m += 1;
         }
         put(mut f, "}\n");
       }
@@ -1824,7 +1824,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
           put(mut f, ".");
         }
         put(mut f, d.use_segs.get(s).get());
-        s = s + 1;
+        s += 1;
       }
       if d.use_star {
         put(mut f, ".*");
@@ -1847,7 +1847,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
   while f.next < f.comments.len() {
     put_comment(mut f, f.comments.get(f.next).get());
     put(mut f, "\n");
-    f.next = f.next + 1;
+    f.next += 1;
   }
   return str_from_bytes(f.buf.items(), f.buf.len() as i32);
 }

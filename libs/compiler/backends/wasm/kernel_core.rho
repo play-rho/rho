@@ -241,7 +241,7 @@ fn build_alloc(mut f: KFn, ctx: KCtx, thr: bool) {
   let mut i = 0;
   while i < 6 {
     f.locals.push(I32);
-    i = i + 1;
+    i += 1;
   }
   // W.0.2.3h h4 (§27-8): the whole body mutates allocator state
   // (class heads, the bump, the end word) — it rides the lock; the
@@ -1093,7 +1093,7 @@ fn build_panic(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 4 {
     f.locals.push(I32);
-    i = i + 1;
+    i += 1;
   }
   // "panic: " at 1024 by immediate stores
   k(mut f, WOp.I32Const, 1024);
@@ -1369,7 +1369,7 @@ fn build_strequal(mut f: KFn) {
   let mut i = 0;
   while i < 4 {
     f.params.push(I32);
-    i = i + 1;
+    i += 1;
   }
   f.results.push(I32);
   // local 4: i
@@ -1462,7 +1462,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   let mut si = 0;
   while si < 7168 {
     state.push(0);
-    si = si + 1;
+    si += 1;
   }
   put_u32(mut state, K_OFF_BUMP, K_HEAP_BASE as u32);
   put_u32(mut state, K_OFF_POOLTOP, K_HEAP_BASE as u32);
@@ -1515,7 +1515,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
     let mut ri = 0;
     while ri < 32 * (1 + nwalkers) {
       recs.push(0);
-      ri = ri + 1;
+      ri += 1;
     }
     let mut r = 1;
     while r <= nwalkers {
@@ -1524,7 +1524,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
       recs.set((at + 1) as usize, (r >> 8 & 255) as u8);
       recs.set((at + 2) as usize, (r >> 16 & 255) as u8);
       recs.set((at + 3) as usize, (r >> 24 & 255) as u8);
-      r = r + 1;
+      r += 1;
     }
     let rv = WData { offset: 8192, bytes: recs };
     m.datas.push(rv);
@@ -1548,7 +1548,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   let mut poi = 0;
   while poi < 5 {
     pop_.push(I32);
-    poi = poi + 1;
+    poi += 1;
   }
   pop_.push(I64);
   pop_.push(I64);
@@ -1860,7 +1860,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   while ei < names.len() {
     let e = WExport { kind: ExpKind.Func, name: names.get(ei).get(), idx: idxs.get(ei).get() };
     m.exports.push(e);
-    ei = ei + 1;
+    ei += 1;
   }
   let mem = WExport { kind: ExpKind.Mem, name: "memory", idx: 0 };
   m.exports.push(mem);

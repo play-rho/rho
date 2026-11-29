@@ -36,7 +36,7 @@ pub fn set_args(mut g: Gen, t: u32, args: Vec[Val]) {
             g.code.push(instr(WOp.LocalGet, sli as u64));
             let dli = g.locs.get((p.reg + q) as usize).get();
             g.code.push(instr(WOp.LocalSet, dli as u64));
-            q = q + 1;
+            q += 1;
           }
         },
         _ => {
@@ -48,7 +48,7 @@ pub fn set_args(mut g: Gen, t: u32, args: Vec[Val]) {
       let li = g.locs.get(p.reg as usize).get();
       g.code.push(instr(WOp.LocalSet, li as u64));
     }
-    i = i + 1;
+    i += 1;
   }
 }
 // push every slot local of a row value in slot order
@@ -58,7 +58,7 @@ pub fn load_row(mut g: Gen, base: u32) {
   while q < n {
     let li = g.locs.get((base + q) as usize).get();
     g.code.push(instr(WOp.LocalGet, li as u64));
-    q = q + 1;
+    q += 1;
   }
 }
 // push one IR value onto the wasm stack
@@ -121,7 +121,7 @@ pub fn pool_str(mut g: Gen, s: string) -> i32 {
   }
   let wd = WData { offset: off, bytes: d };
   g.m.datas.push(wd);
-  g.pool = g.pool + len(s) as i32 + 1;
+  g.pool += len(s) as i32 + 1;
   return off;
 }
 // one plain tower seat

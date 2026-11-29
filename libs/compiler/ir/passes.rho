@@ -63,10 +63,10 @@ pub fn remap_line_marks(pre_dsts: Vec[i32], post: IrFunc, mut marks: Vec[LineMar
           return "remap: dst " + format("{}", d as i64) + " defined twice in the post stream (the fresh-vreg law broke)";
         }
         seat.put(d, ord2);
-        ord2 = ord2 + 1;
-        ii = ii + 1;
+        ord2 += 1;
+        ii += 1;
       }
-      bi = bi + 1;
+      bi += 1;
     }
   };
   // the survivors: (pre ordinal, post ordinal), pre order —
@@ -87,8 +87,8 @@ pub fn remap_line_marks(pre_dsts: Vec[i32], post: IrFunc, mut marks: Vec[LineMar
         },
         Option.None => {},
       }
-      ord1 = ord1 + 1;
-      pi = pi + 1;
+      ord1 += 1;
+      pi += 1;
     }
   };
   // the remap itself — marks are at-non-decreasing (the lower's
@@ -106,7 +106,7 @@ pub fn remap_line_marks(pre_dsts: Vec[i32], post: IrFunc, mut marks: Vec[LineMar
       return "remap: a mark's ordinal broke the lower's walk order";
     }
     while cur < so.len() && so.get(cur).get() < m.at as i32 {
-      cur = cur + 1;
+      cur += 1;
     }
     if cur < so.len() {
       let nat = sn.get(cur).get();
@@ -121,14 +121,14 @@ pub fn remap_line_marks(pre_dsts: Vec[i32], post: IrFunc, mut marks: Vec[LineMar
     }
     // past the last survivor: the trailing region folded — the
     // mark owns nothing and drops
-    mi = mi + 1;
+    mi += 1;
   }
   marks.clear();
   {
     let mut oi: usize = 0;
     while oi < out.len() {
       marks.push(out.get(oi).get());
-      oi = oi + 1;
+      oi += 1;
     }
   };
   return "";

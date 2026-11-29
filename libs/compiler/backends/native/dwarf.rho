@@ -88,7 +88,7 @@ pub fn debug_line_bytes(fns: Vec[DwarfFn]) -> Vec[u8] {
           if files.get(wi).get() == p0 {
             found = (wi + 1) as i32;
           }
-          wi = wi + 1;
+          wi += 1;
         }
       };
       if found == 0 {
@@ -96,7 +96,7 @@ pub fn debug_line_bytes(fns: Vec[DwarfFn]) -> Vec[u8] {
         found = files.len() as i32;
       }
       fidx.push(found);
-      fi0 = fi0 + 1;
+      fi0 += 1;
     }
   };
   // ---- the header ----
@@ -177,13 +177,13 @@ pub fn debug_line_bytes(fns: Vec[DwarfFn]) -> Vec[u8] {
       }
       // DW_LNS_copy
       prog.push(1);
-      ni = ni + 1;
+      ni += 1;
     }
     // DW_LNE_end_sequence: 00 <uleb ext_len=1> 01
     prog.push(0);
     prog.push(1);
     prog.push(1);
-    fi = fi + 1;
+    fi += 1;
   }
   // header_length: the program's start is header_length bytes
   // after the field's own end (4 + 2 + 4 = 10 bytes in)
@@ -199,12 +199,12 @@ pub fn debug_line_bytes(fns: Vec[DwarfFn]) -> Vec[u8] {
   let mut ci: usize = 0;
   while ci < hdr.len() {
     out.push(hdr.get(ci).get());
-    ci = ci + 1;
+    ci += 1;
   }
   let mut cj: usize = 0;
   while cj < prog.len() {
     out.push(prog.get(cj).get());
-    cj = cj + 1;
+    cj += 1;
   }
   return out;
 }
@@ -282,7 +282,7 @@ pub fn debug_sections(fns: Vec[DwarfFn]) -> DwarfOut {
     }
     while i < len(nm) {
       die.push(nm[i] as u8);
-      i = i + 1;
+      i += 1;
     }
   };
   die.push(0);
@@ -314,7 +314,7 @@ pub fn debug_sections(fns: Vec[DwarfFn]) -> DwarfOut {
     let mut ci: usize = 0;
     while ci < die.len() {
       info.push(die.get(ci).get());
-      ci = ci + 1;
+      ci += 1;
     }
   };
   let lv = debug_line_bytes(fns);

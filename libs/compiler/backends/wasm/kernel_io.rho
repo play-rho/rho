@@ -29,7 +29,7 @@ pub fn build_io_read(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 3 {
     f.params.push(ValT.I32);
-    i = i + 1;
+    i += 1;
   }
   f.results.push(ValT.I32);
   k(mut f, WOp.I32Const, K_IO_IOV as u64);
@@ -60,7 +60,7 @@ pub fn build_io_write(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 3 {
     f.params.push(ValT.I32);
-    i = i + 1;
+    i += 1;
   }
   f.results.push(ValT.I32);
   k(mut f, WOp.I32Const, K_IO_IOV as u64);
@@ -84,7 +84,7 @@ pub fn build_io_open(mut f: KFn, ctx: KCtx) {
   let mut i = 0;
   while i < 3 {
     f.params.push(ValT.I32);
-    i = i + 1;
+    i += 1;
   }
   f.results.push(ValT.I32);
   k(mut f, WOp.I32Const, 3);

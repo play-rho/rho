@@ -226,7 +226,7 @@ pub fn arm64_load_imm(mut a: Asm, rd: i32, v: i64) {
     if slice != 0 {
       arm64_movk(mut a, rd, slice as i32, hw);
     }
-    hw = hw + 1;
+    hw += 1;
   }
 }
 // a spill load into x10
@@ -292,7 +292,7 @@ pub fn arm64_vcode(name: string) -> Result[i32, string] {
       return Result.Err("isel_arm64: not a v-register: " + name);
     }
     n = n * 10 + (c - 48) as i32;
-    i = i + 1;
+    i += 1;
   }
   if n < 0 || n > 29 {
     return Result.Err("isel_arm64: not a v-register: " + name);

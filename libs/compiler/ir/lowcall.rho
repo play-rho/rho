@@ -120,7 +120,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
     let mut si: usize = 0;
     while si < recv.segs.len() {
       combined.push(recv.segs.get(si).get());
-      si = si + 1;
+      si += 1;
     }
     combined.push(e.name);
     match resolve_path(lw.ck, lw.ck.cur_mod, combined) {
@@ -133,7 +133,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
               if fd.params.get(vi).get().variadic {
                 plain = false;
               }
-              vi = vi + 1;
+              vi += 1;
             }
             match q.home {
               Option.Some(h) => {
@@ -178,7 +178,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
                       return Val.I64(0);
                     }
                     args.push(v);
-                    ai = ai + 1;
+                    ai += 1;
                   }
                   let mut ret_t = Ty.Unit;
                   match tf.ret {
@@ -293,11 +293,11 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
                   lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)))
                 };
                 let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
-                bo = bo + 4;
+                bo += 4;
                 if lk == 1 || lk == 3 {
-                  bo = bo + 4;
+                  bo += 4;
                 }
-                li = li + 1;
+                li += 1;
               }
             },
             Option.None => {
@@ -324,7 +324,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
               }
             },
           }
-          i = i + 1;
+          i += 1;
         }
         let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
         let _s0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(d), 0));
@@ -525,13 +525,13 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
       let mut pj: usize = 0;
       while pj < cur2.segs.len() {
         rev.push(cur2.segs.get(pj).get());
-        pj = pj + 1;
+        pj += 1;
       }
     }
     let mut segs: Vec[string] = Vec.default();
     let mut ri: usize = rev.len();
     while ri > 0 {
-      ri = ri - 1;
+      ri -= 1;
       segs.push(rev.get(ri).get());
     }
     if segs.len() >= 2 {
@@ -597,7 +597,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
     let extra = impl_lane_candidates(lw.ck, owner, e.name, e.args.len() + 1);
     while ti < extra.len() {
       cands.push(extra.get(ti).get());
-      ti = ti + 1;
+      ti += 1;
     }
   }
   if cands.len() == 0 {
@@ -619,9 +619,9 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
     let c = cands.get(i).get();
     if c.f.params.len() == want_np {
       picked = i as i32;
-      hits = hits + 1;
+      hits += 1;
     }
-    i = i + 1;
+    i += 1;
   }
   if hits > 1 {
     picked = -1;
@@ -630,7 +630,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
     while ci < cands.len() {
       let c = cands.get(ci).get();
       if c.f.params.len() != want_np {
-        ci = ci + 1;
+        ci += 1;
         continue;
       }
       let mut ok = true;
@@ -644,13 +644,13 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
         if !same(at, pt) && !same(at, Ty.Err) {
           ok = false;
         }
-        ai = ai + 1;
+        ai += 1;
       }
       if ok {
         picked = ci as i32;
-        hits = hits + 1;
+        hits += 1;
       }
-      ci = ci + 1;
+      ci += 1;
     }
   }
   if hits != 1 || picked < 0 {
@@ -711,12 +711,12 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
                     if ots.decl.gparams.get(dj2).get().name == ogpn {
                       dupe2 = true;
                     }
-                    dj2 = dj2 + 1;
+                    dj2 += 1;
                   }
                   if !dupe2 {
-                    nown = nown + 1;
+                    nown += 1;
                   }
-                  ogp = ogp + 1;
+                  ogp += 1;
                 }
                 let mut own_tys = make([]Ty, nown, Ty.Err);
                 if nown > 0 {
@@ -731,19 +731,19 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
                       if ots.decl.gparams.get(dj3).get().name == onm2 {
                         dupe3 = true;
                       }
-                      dj3 = dj3 + 1;
+                      dj3 += 1;
                     }
                     if !dupe3 {
                       onames.push(onm2);
                       own_tysv.push(Ty.Err);
                     }
-                    on = on + 1;
+                    on += 1;
                   }
                   let mut gnames: Vec[string] = Vec.default();
                   let mut gn: usize = 0;
                   while gn < ots.decl.gparams.len() {
                     gnames.push(ots.decl.gparams.get(gn).get().name);
-                    gn = gn + 1;
+                    gn += 1;
                   }
                   // gparamize over owner AND own names: the method's
                   // own variables must reach Var form to bind
@@ -751,12 +751,12 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
                   let mut cn: usize = 0;
                   while cn < gnames.len() {
                     cnames.push(gnames.get(cn).get());
-                    cn = cn + 1;
+                    cn += 1;
                   }
                   let mut cn2: usize = 0;
                   while cn2 < onames.len() {
                     cnames.push(onames.get(cn2).get());
-                    cn2 = cn2 + 1;
+                    cn2 += 1;
                   }
                   let mut pi2: usize = 1;
                   while pi2 < target.f.params.len() {
@@ -773,7 +773,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
                                 if onames.get(vi2).get() == vn {
                                   own_tysv.set(vi2, at2);
                                 }
-                                vi2 = vi2 + 1;
+                                vi2 += 1;
                               }
                             } else {
                               let _ = unify_into(mut lw.ck, pts, at2, onames, mut own_tysv);
@@ -783,12 +783,12 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
                       },
                       Option.None => {},
                     }
-                    pi2 = pi2 + 1;
+                    pi2 += 1;
                   }
                   let mut oi4: usize = 0;
                   while oi4 < own_tysv.len() {
                     own_tys[oi4 as usize] = own_tysv.get(oi4).get();
-                    oi4 = oi4 + 1;
+                    oi4 += 1;
                   }
                 }
                 let mut gi: usize = 0;
@@ -812,7 +812,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
                       found = true;
                     }
                   }
-                  gi = gi + 1;
+                  gi += 1;
                 }
               }
             },
@@ -870,7 +870,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
       return Val.I64(0);
     }
     args.push(v);
-    ai = ai + 1;
+    ai += 1;
   }
   let mut ret_t = Ty.Unit;
   match target.f.ret {

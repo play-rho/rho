@@ -170,9 +170,9 @@ pub fn render(t: Ty) -> string {
       let mut out = "fn(";
       for i in 0..len(ps) {
         if i > 0 {
-          out = out + ", ";
+          out += ", ";
         }
-        out = out + render(ps[i]);
+        out += render(ps[i]);
       }
       // the ret rides a one-element slice; a unit ret renders as no
       // ret at all (boot's ty_fmt law — the slice is the fix-19
@@ -192,9 +192,9 @@ pub fn render(t: Ty) -> string {
       let mut out = name + "[";
       for i in 0..len(args) {
         if i > 0 {
-          out = out + ", ";
+          out += ", ";
         }
-        out = out + render(args[i]);
+        out += render(args[i]);
       }
       return out + "]";
     },
@@ -238,10 +238,10 @@ pub fn render(t: Ty) -> string {
       let mut acc = "";
       for i in 0..len(pins) {
         if i > 0 {
-          acc = acc + ", ";
+          acc += ", ";
         }
         let pin = pins[i];
-        acc = acc + pin.0 + " = " + render(pin.1);
+        acc += pin.0 + " = " + render(pin.1);
       }
       return "dyn " + tr + "[" + acc + "]";
     },
@@ -255,9 +255,9 @@ pub fn render(t: Ty) -> string {
       let mut out = "(";
       for i in 0..len(els) {
         if i > 0 {
-          out = out + ", ";
+          out += ", ";
         }
-        out = out + render(els[i]);
+        out += render(els[i]);
       }
       return out + ")";
     },

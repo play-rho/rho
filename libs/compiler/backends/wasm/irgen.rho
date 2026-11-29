@@ -143,7 +143,7 @@ fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
                 if out.get(k).get() == nm {
                   known = true;
                 }
-                k = k + 1;
+                k += 1;
               }
               if !known {
                 out.push(nm);
@@ -163,7 +163,7 @@ fn push_b(mut v: []u8, b: u8) -> []u8 {
   let mut i: usize = 0;
   while i < n {
     grown[i] = v[i];
-    i = i + 1;
+    i += 1;
   }
   grown[n] = b;
   return grown;
@@ -194,7 +194,7 @@ fn ext_import_of(key: string) -> Result[ExtImp, string] {
   let mut mb = make([]u8, 0, 0);
   while at < n && key[at] != 58 {
     mb = push_b(mut mb, key[at]);
-    at = at + 1;
+    at += 1;
   }
   // D2b: module "C" is the native FFI lane's selector — the wasm
   // road's two-segment extern names a wasm module, and a module
@@ -203,13 +203,13 @@ fn ext_import_of(key: string) -> Result[ExtImp, string] {
   if len(mb) == 1 && mb[0] == 67 {
     return Result.Err("extern \"C\" is the native FFI lane (D2b) — the wasm road's two-segment extern names a wasm module");
   }
-  at = at + 1;
+  at += 1;
   let mut nb = make([]u8, 0, 0);
   while at < n && key[at] != 58 {
     nb = push_b(mut nb, key[at]);
-    at = at + 1;
+    at += 1;
   }
-  at = at + 1;
+  at += 1;
   let mod_s = str_from_bytes(mb, len(mb) as i32);
   let nm = str_from_bytes(nb, len(nb) as i32);
   let mut ps: Vec[ValT] = Vec.default();
@@ -233,7 +233,7 @@ fn ext_import_of(key: string) -> Result[ExtImp, string] {
         ps.push(rune_lane(key[at]));
       }
     }
-    at = at + 1;
+    at += 1;
   }
   if len(mod_s) == 0 || len(nm) == 0 {
     return Result.Err("irgen: malformed extern key '" + key + "'");
@@ -256,7 +256,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
         m.imports.push(WImport { module: xi.module, field: xi.field, tyidx: m.types.len() as i32 - 1 });
       },
     }
-    ei = ei + 1;
+    ei += 1;
   }
   // W.0.2.3g: the records must cover EVERY walker id — the struct
   // + closure walkers (1..nwalkers) AND the slice-elem family
@@ -292,14 +292,14 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   let mut ki: usize = 0;
   while ki < g.m.funcs.len() {
     reg(mut g, g.m.funcs.get(ki).get().name, base as i32 + ki as i32);
-    ki = ki + 1;
+    ki += 1;
   }
   // W.R10: the user host imports sit at the section's head — their
   // ext keys resolve to their own import indices
   let mut ei2: usize = 0;
   while ei2 < exts.len() {
     reg(mut g, exts.get(ei2).get(), ei2 as i32);
-    ei2 = ei2 + 1;
+    ei2 += 1;
   }
   // the dispatch table: [0 = dummy (also the eq engine's step-0
   // black-marking sentinel)][drop walkers — k.release dispatches
@@ -319,7 +319,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       let wf = gen_walker_fn(mut g, wl, widx);
       g.m.funcs.push(wf);
       seg.push(widx);
-      wi = wi + 1;
+      wi += 1;
     }
     // the managed slice-element walkers (slice 7b): one per
     // registered rc element kind, right after the struct walkers
@@ -339,7 +339,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       widx = (g.m.imports.len() + g.m.funcs.len()) as i32;
       g.m.funcs.push(swf);
       seg.push(widx);
-      si2 = si2 + 1;
+      si2 += 1;
     }
     // the eq steps continue the id space, the hash steps continue
     // the eq region (H1.20 slices 5a/5b)
@@ -352,7 +352,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       widx = (g.m.imports.len() + g.m.funcs.len()) as i32;
       g.m.funcs.push(sf);
       seg.push(widx);
-      ei = ei + 1;
+      ei += 1;
     }
     g.hash_base = seg.len() as i32;
     let mut hi: usize = 0;
@@ -363,7 +363,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       widx = (g.m.imports.len() + g.m.funcs.len()) as i32;
       g.m.funcs.push(hf);
       seg.push(widx);
-      hi = hi + 1;
+      hi += 1;
     }
     g.m.table_min = seg.len() as i32;
     g.m.elems.push(WElem { offset: 0, funcs: seg });
@@ -389,7 +389,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
                 if fnrefs.get(si).get() == nm {
                   seen = true;
                 }
-                si = si + 1;
+                si += 1;
               }
               if !seen {
                 fnrefs.push(nm);
@@ -403,7 +403,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
                 if fnrefs.get(sj).get() == nm2 {
                   seen2 = true;
                 }
-                sj = sj + 1;
+                sj += 1;
               }
               if !seen2 {
                 fnrefs.push(nm2);
@@ -411,9 +411,9 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
             },
             _ => {},
           }
-          ii0 = ii0 + 1;
+          ii0 += 1;
         }
-        bi0 = bi0 + 1;
+        bi0 += 1;
       }
     }
   };
@@ -428,7 +428,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     let mut si: usize = 0;
     while si < fnrefs.len() {
       g.fnslots.put(fnrefs.get(si).get(), base_slot + si as i32);
-      si = si + 1;
+      si += 1;
     }
     g.m.table_min = base_slot + fnrefs.len() as i32;
   };
@@ -473,12 +473,12 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
           } else {
             pl.push(vt_of_k(lane_k(pp.ty)));
           }
-          q2 = q2 + 1;
+          q2 += 1;
         }
-        qi = qi + 1;
+        qi += 1;
       }
       g.planes_of.put(pf2.name, pl);
-      pi = pi + 1;
+      pi += 1;
     }
   };
   let mut fi: usize = 0;
@@ -494,7 +494,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     let idx = (g.m.imports.len() + g.m.funcs.len()) as i32;
     g.m.funcs.push(body);
     reg(mut g, f.name, idx);
-    fi = fi + 1;
+    fi += 1;
   }
   // §24: the drop hooks' Call immediates resolve now — every user
   // fn (the drop methods included) is registered above
@@ -544,7 +544,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
           return Result.Err("irgen: fn-value target '" + fnrefs.get(ti).get() + "' was not lowered");
         },
       }
-      ti = ti + 1;
+      ti += 1;
     }
     if g.m.elems.len() > 0 {
       g.m.elems.set(0, WElem { offset: 0, funcs: seg2 });
@@ -754,7 +754,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     let mut bi: usize = 0;
     while bi < st.bytes.len() {
       nb.push(srcb[bi as usize]);
-      bi = bi + 1;
+      bi += 1;
     }
     let words = vec3w(K_OFF_BUMP, K_OFF_END, K_OFF_POOLTOP);
     let mut wi2: usize = 0;
@@ -764,10 +764,10 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       let mut q: usize = 0;
       while q < 4 {
         nb.set(base as usize + q, (v % 256) as u8);
-        v = v / 256;
-        q = q + 1;
+        v /= 256;
+        q += 1;
       }
-      wi2 = wi2 + 1;
+      wi2 += 1;
     }
     g.m.datas.set(0, WData { offset: st.offset, bytes: nb });
   };
@@ -788,8 +788,8 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
       let vt = vt_of_k(target.lane_of(pr.reg + q));
       ps.push(vt);
       code.push(instr(WOp.LocalGet, slot as u64));
-      slot = slot + 1;
-      q = q + 1;
+      slot += 1;
+      q += 1;
     }
   }
   let mut rs: Vec[ValT] = Vec.default();
@@ -798,7 +798,7 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
       let mut q2: u32 = 0;
       while q2 < target.ret_lanes.len() as u32 {
         rs.push(vt_of_k(target.ret_lanes.get(q2 as usize).get()));
-        q2 = q2 + 1;
+        q2 += 1;
       }
     } else {
       rs.push(lane_of(target.ret));
@@ -938,11 +938,11 @@ fn gen_walker_fn(mut g: Gen, l: Layout, my_idx: i32) -> WFunc {
               wgen_enum_walk(mut g, mut code, sub, 1);
             },
           }
-          si = si + 1;
+          si += 1;
         }
       },
     }
-    ai = ai + 1;
+    ai += 1;
   }
   code.push(instr(WOp.End, 0));
   let mut wl: Vec[ValT] = Vec.default();
@@ -992,7 +992,7 @@ fn wgen_enum_walk(mut g: Gen, mut code: Vec[WInstr], pl: ERelPlan, aloc: u64) {
           wgen_enum_walk(mut g, mut code, sub, aloc + 1);
         },
       }
-      j = j + 1;
+      j += 1;
     }
     code.push(instr(WOp.End, 0));
   }
@@ -1023,7 +1023,7 @@ fn agg_cell_stride(steps: Vec[ERelStep]) -> u32 {
     if so > mx {
       mx = so;
     }
-    i = i + 1;
+    i += 1;
   }
   if mx < 4 {
     return 4;
@@ -1123,7 +1123,7 @@ fn gen_slice_walker_fn(mut g: Gen, el: Ty, cell_steps: Vec[ERelStep], cell_strid
           wgen_enum_walk(mut g, mut acode, sub, 4);
         },
       }
-      sti = sti + 1;
+      sti += 1;
     }
     acode.push(instr(WOp.LocalGet, 2));
     acode.push(instr(WOp.I32Const, 1));
@@ -1263,7 +1263,7 @@ fn gen_hash_step_fn(mut g: Gen, plan: Vec[CmpSlot], key: string) -> WFunc {
     code.push(void_ctrl(WOp.If));
     emit_hash_slot(mut g, mut code, plan.get(i).get());
     code.push(void_ctrl(WOp.End));
-    i = i + 1;
+    i += 1;
   }
   code.push(instr(WOp.I32Const, 0));
   code.push(instr(WOp.End, 0));
@@ -1337,11 +1337,11 @@ fn emit_hash_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
           let mut si: usize = 0;
           while si < vp.len() {
             emit_hash_slot(mut g, mut code, vp.get(si).get());
-            si = si + 1;
+            si += 1;
           }
           code.push(void_ctrl(WOp.End));
         }
-        vi = vi + 1;
+        vi += 1;
       }
     },
   }
@@ -1356,7 +1356,7 @@ fn emit_plan_steps(mut g: Gen, mut code: Vec[WInstr], plan: Vec[CmpSlot]) {
   let mut i: usize = 0;
   while i < plan.len() {
     emit_one_slot(mut g, mut code, plan.get(i).get());
-    i = i + 1;
+    i += 1;
   }
 }
 fn emit_one_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
@@ -1442,11 +1442,11 @@ fn emit_one_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
           let mut si: usize = 0;
           while si < vp.len() {
             emit_one_slot(mut g, mut code, vp.get(si).get());
-            si = si + 1;
+            si += 1;
           }
           code.push(void_ctrl(WOp.End));
         }
-        vi = vi + 1;
+        vi += 1;
       }
     },
   }

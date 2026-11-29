@@ -34,19 +34,23 @@ import re
 import sys
 
 GAP = r"(?P<gap>(?:[ ]*//[^\n]*\n|[ ]*\n)*)"
+# the tail increment rides in both spellings since the 2026-11-29
+# compound-assign sweep moved the tree onto the += forms — the
+# long form stays for the unconverted remainder
+INC = r"(?:(?P=iv) = (?P=iv) \+ 1;|(?P=iv) \+= 1;)"
 EL_PAT = re.compile(
     r"(?P<ind>[ ]*)let mut (?P<iv>\w+): usize = 0;\n"
     + GAP
     + r"(?P=ind)while (?P=iv) < (?P<coll>[\w.]+)\.len\(\) \{\n"
     r"(?P=ind)  let (?P<el>\w+) = (?P=coll)\.get\((?P=iv)\)\.get\(\);\n"
-    r"(?P<body>(?:.*?\n)*?)(?P=ind)  (?P=iv) = (?P=iv) \+ 1;\n"
+    r"(?P<body>(?:.*?\n)*?)(?P=ind)  " + INC + r"\n"
     r"(?P=ind)\}"
 )
 RANGE_PAT = re.compile(
     r"(?P<ind>[ ]*)let mut (?P<iv>\w+): usize = 0;\n"
     + GAP
     + r"(?P=ind)while (?P=iv) < len\((?P<coll>[\w.]+)\) \{\n"
-    r"(?P<body>(?:.*?\n)*?)(?P=ind)  (?P=iv) = (?P=iv) \+ 1;\n"
+    r"(?P<body>(?:.*?\n)*?)(?P=ind)  " + INC + r"\n"
     r"(?P=ind)\}"
 )
 

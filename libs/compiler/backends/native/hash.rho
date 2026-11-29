@@ -191,7 +191,7 @@ fn ha_trap(mut a: Asm) {
     let mut z = 0;
     while z < len(full) as i32 {
       a.emit8(full[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label(ml + "over");

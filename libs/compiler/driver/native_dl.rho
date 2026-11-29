@@ -257,14 +257,14 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   let d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
                     if d.gparams.len() > 0 {
-                      di = di + 1;
+                      di += 1;
                       continue;
                     }
                     if d.owner != "" {
                       match lookup_type(ck, m, d.owner) {
                         Option.Some(ots) => {
                           if ots.decl.gparams.len() > 0 {
-                            di = di + 1;
+                            di += 1;
                             continue;
                           }
                         },
@@ -282,7 +282,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                       let mm = d.methods.get(ki).get();
                       // W.0.4.0 2a: a seat pin lowers nothing
                       if mm.kind == NodeKind.TypeSeat {
-                        ki = ki + 1;
+                        ki += 1;
                         continue;
                       }
                       if mm.gparams.len() == 0 {
@@ -291,10 +291,10 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                           return Result.Err(le2);
                         }
                       }
-                      ki = ki + 1;
+                      ki += 1;
                     }
                   }
-                  di = di + 1;
+                  di += 1;
                 }
               }
               {
@@ -303,14 +303,14 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                 while di2 < pm.pf.decls.len() {
                   let d2 = pm.pf.decls.get(di2).get();
                   if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
-                    di2 = di2 + 1;
+                    di2 += 1;
                     continue;
                   }
                   if d2.owner != "" {
                     match lookup_type(ck, pm, d2.owner) {
                       Option.Some(ots) => {
                         if ots.decl.gparams.len() > 0 {
-                          di2 = di2 + 1;
+                          di2 += 1;
                           continue;
                         }
                       },
@@ -321,7 +321,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   if le5 != "" {
                     return Result.Err(le5);
                   }
-                  di2 = di2 + 1;
+                  di2 += 1;
                 }
               };
               {
@@ -336,14 +336,14 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   // instantiation — never lowers (the driver's
                   // own law, the wasm arm's twin)
                   if inst.clone.gparams.len() > 0 {
-                    ii = ii + 1;
+                    ii += 1;
                     continue;
                   }
                   let le3 = lower_into_native_d(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name, dbg, mut nlp, mut nlv, mut fmarks);
                   if le3 != "" {
                     return Result.Err(le3);
                   }
-                  ii = ii + 1;
+                  ii += 1;
                 }
               };
               // F4: the callee signature table — a float const
@@ -361,7 +361,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                       pln2 = cf.reg_lanes.get(pr as usize).get() as i32;
                     }
                     lanes2.push(pln2);
-                    pi2 = pi2 + 1;
+                    pi2 += 1;
                   }
                   sigs.push(CalleeSig { name: cf.name, planes: lanes2 });
                 }
@@ -386,7 +386,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   if rce != "" {
                     return Result.Err(rce);
                   }
-                  fi = fi + 1;
+                  fi += 1;
                 }
               };
               // N1.1i cut 1: the static cells rewrite (GGet/GSet
@@ -410,8 +410,8 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                       },
                       _ => {},
                     }
-                    cur = cur + wdt;
-                    si = si + 1;
+                    cur += wdt;
+                    si += 1;
                   }
                 };
                 let mut fi: usize = 0;
@@ -420,7 +420,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   if se != "" {
                     return Result.Err(se);
                   }
-                  fi = fi + 1;
+                  fi += 1;
                 }
               };
               // const call args materialize (the type-file law:
@@ -433,7 +433,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   if fe != "" {
                     return Result.Err(fe);
                   }
-                  fi = fi + 1;
+                  fi += 1;
                 }
               };
               // H2a: the walker synthesis — BEFORE the reachability
@@ -449,7 +449,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   let mut wi: usize = 0;
                   while wi < wo.fns.len() {
                     funcs.push(wo.fns.get(wi).get());
-                    wi = wi + 1;
+                    wi += 1;
                   }
                   wslots = wo.slots;
                 },
@@ -468,12 +468,12 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   let mut ei: usize = 0;
                   while ei < eo.fns.len() {
                     funcs.push(eo.fns.get(ei).get());
-                    ei = ei + 1;
+                    ei += 1;
                   }
                   let mut ei2: usize = 0;
                   while ei2 < eo.slots.len() {
                     wslots.push(eo.slots.get(ei2).get());
-                    ei2 = ei2 + 1;
+                    ei2 += 1;
                   }
                 },
               }
@@ -491,12 +491,12 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   let mut hi: usize = 0;
                   while hi < ho.fns.len() {
                     funcs.push(ho.fns.get(hi).get());
-                    hi = hi + 1;
+                    hi += 1;
                   }
                   let mut hi2: usize = 0;
                   while hi2 < ho.slots.len() {
                     wslots.push(ho.slots.get(hi2).get());
-                    hi2 = hi2 + 1;
+                    hi2 += 1;
                   }
                 },
               }
@@ -514,7 +514,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   let mut ti: usize = 0;
                   while ti < tfs.len() {
                     funcs.push(tfs.get(ti).get());
-                    ti = ti + 1;
+                    ti += 1;
                   }
                 },
               }
@@ -534,7 +534,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   if ends_with(funcs.get(fi5).get().name, ".$main_entry") {
                     entry = funcs.get(fi5).get().name;
                   }
-                  fi5 = fi5 + 1;
+                  fi5 += 1;
                 }
               };
               let mut ordered: Vec[IrFunc] = Vec.default();
@@ -547,7 +547,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                 while wi2 < wslots.len() {
                   queue.push(wslots.get(wi2).get().fn_name);
                   seen.push(wslots.get(wi2).get().fn_name);
-                  wi2 = wi2 + 1;
+                  wi2 += 1;
                 }
               };
               // D2c: the dylib road seeds the EXPORTS into the
@@ -568,15 +568,15 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                         if seen.get(si4).get() == nm3 {
                           known3 = true;
                         }
-                        si4 = si4 + 1;
+                        si4 += 1;
                       }
                       if !known3 {
                         seen.push(nm3);
                         queue.push(nm3);
                       }
-                      hits = hits + 1;
+                      hits += 1;
                     }
-                    fi3 = fi3 + 1;
+                    fi3 += 1;
                   }
                   if hits == 0 {
                     return Result.Err("native: --export " + want + " names no module fn (the dylib exports module fns alone)");
@@ -589,7 +589,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
               let mut head: usize = 0;
               while head < queue.len() {
                 let want = queue.get(head).get();
-                head = head + 1;
+                head += 1;
                 let mut fi2: usize = 0;
                 while fi2 < funcs.len() {
                   if funcs.get(fi2).get().name == want {
@@ -605,7 +605,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                               if seen.get(si3).get() == tn {
                                 known2 = true;
                               }
-                              si3 = si3 + 1;
+                              si3 += 1;
                             }
                             if !known2 {
                               seen.push(tn);
@@ -623,7 +623,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                               if seen.get(sf3).get() == tn {
                                 knownf = true;
                               }
-                              sf3 = sf3 + 1;
+                              sf3 += 1;
                             }
                             if !knownf {
                               seen.push(tn);
@@ -637,7 +637,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                               if seen.get(sc3).get() == tn {
                                 knownc = true;
                               }
-                              sc3 = sc3 + 1;
+                              sc3 += 1;
                             }
                             if !knownc {
                               seen.push(tn);
@@ -657,7 +657,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                               if seen.get(ss3).get() == tn {
                                 knowns = true;
                               }
-                              ss3 = ss3 + 1;
+                              ss3 += 1;
                             }
                             if !knowns {
                               seen.push(tn);
@@ -666,12 +666,12 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                           },
                           _ => {},
                         }
-                        ii3 = ii3 + 1;
+                        ii3 += 1;
                       }
                     }
                     ordered.push(f2);
                   }
-                  fi2 = fi2 + 1;
+                  fi2 += 1;
                 }
               }
               if ordered.len() == 0 {
@@ -710,7 +710,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                         },
                         _ => {},
                       }
-                      ii4 = ii4 + 1;
+                      ii4 += 1;
                     }
                   }
                 }
@@ -787,7 +787,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                 let mut psi: usize = 0;
                 while psi < pstrs.len() {
                   pseed.push(pstrs.get(psi).get());
-                  psi = psi + 1;
+                  psi += 1;
                 }
               }
               {
@@ -799,7 +799,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                     },
                     _ => {},
                   }
-                  si = si + 1;
+                  si += 1;
                 }
               };
               match native_lower_pool(ordered, if mac == 1 {
@@ -996,7 +996,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                         },
                         _ => {},
                       }
-                      ii5 = ii5 + 1;
+                      ii5 += 1;
                     }
                   }
                 }
@@ -1275,8 +1275,8 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                 if mac == 1 {
                   let mut psi: usize = 0;
                   while psi < pstrs.len() {
-                    poolcur = poolcur + len(pstrs.get(psi).get()) as i64;
-                    psi = psi + 1;
+                    poolcur += len(pstrs.get(psi).get()) as i64;
+                    psi += 1;
                   }
                 }
                 let mut si: usize = 0;
@@ -1301,7 +1301,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                       gcells.push(gc);
                       gcells.push(GCell { off: coff3 + 8, is_f: 0, ival: len(sv) as i64, fval: 0.0 });
                       wdt = 16;
-                      poolcur = poolcur + len(sv) as i64;
+                      poolcur += len(sv) as i64;
                     },
                     CVal.VI(iv) => {
                       gc.ival = iv;
@@ -1329,8 +1329,8 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                       gcells.push(gc);
                     },
                   }
-                  coff3 = coff3 + wdt;
-                  si = si + 1;
+                  coff3 += wdt;
+                  si += 1;
                 }
               };
               let mut gbytes: i64 = 0;
@@ -1339,13 +1339,13 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                 while si < ck.statics.len() {
                   match ck.statics.get(si).get().val {
                     CVal.VS(sv2) => {
-                      gbytes = gbytes + 16;
+                      gbytes += 16;
                     },
                     _ => {
-                      gbytes = gbytes + 8;
+                      gbytes += 8;
                     },
                   }
-                  si = si + 1;
+                  si += 1;
                 }
               };
               let gseed: i64 = GCELL_BASE + gbytes;
@@ -1369,7 +1369,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                         fm.push(FnMarks { name: fmarks.get(ri2).get().name, file: fmarks.get(ri2).get().file, marks: fmarks.get(ri2).get().marks });
                       }
                     }
-                    ri2 = ri2 + 1;
+                    ri2 += 1;
                   }
                 }
                 eprintf("native: debug lines ({} marked fns)\n", fm.len() as i64);
@@ -1408,11 +1408,11 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                           },
                           _ => {},
                         }
-                        ii6 = ii6 + 1;
+                        ii6 += 1;
                       }
-                      bi6 = bi6 + 1;
+                      bi6 += 1;
                     }
-                    mi2 = mi2 + 1;
+                    mi2 += 1;
                   }
                   if leftover {
                     return Result.Err("native-mac: this literal shape waits for a later darwin cut (whole-string printf/eprintf ride N1.1c)");
@@ -1437,18 +1437,18 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                         match b8.insts.get(ii8).get().op {
                           IrOp.Call(tn8, _) => {
                             if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.open_dir" && tn8 != "k.getdents" && tn8 != "k.env_sizes" && tn8 != "k.env_get" && tn8 != "k.arg_sizes" && tn8 != "k.arg_get" && tn8 != "k.slice_copy" && tn8 != "k.futex_wait" && tn8 != "k.futex_wake" && tn8 != "k.thread_spawn" && tn8 != "k.thread_join" && tn8 != "k.thread_entry" && bad == "" {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.open_dir" && tn8 != "k.getdents" && tn8 != "k.env_sizes" && tn8 != "k.env_get" && tn8 != "k.arg_sizes" && tn8 != "k.arg_get" && tn8 != "k.slice_copy" && tn8 != "k.futex_wait" && tn8 != "k.futex_wake" && tn8 != "k.thread_spawn" && tn8 != "k.thread_join" && tn8 != "k.thread_entry" && tn8 != "k.clock_get" && tn8 != "k.rand_get" && tn8 != "k.fd_stat" && tn8 != "k.fd_size" && tn8 != "k.path_stat" && tn8 != "k.path_rename" && tn8 != "k.path_unlink" && tn8 != "k.path_rmdir" && tn8 != "k.lseek" && tn8 != "k.lseek_tell" && tn8 != "k.ppoll" && tn8 != "k.path_open" && bad == "" {
                                 bad = tn8;
                               }
                             }
                           },
                           _ => {},
                         }
-                        ii8 = ii8 + 1;
+                        ii8 += 1;
                       }
-                      bi8 = bi8 + 1;
+                      bi8 += 1;
                     }
-                    mi4 = mi4 + 1;
+                    mi4 += 1;
                   }
                   if bad != "" {
                     return Result.Err("native-mac: the kernel fn '" + bad + "' waits for a later darwin cut (N1.1f carries the counted-block kernel + the concat family + equality)");
@@ -1483,7 +1483,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                                 if cbnames.get(zi).get() == nmc {
                                   seen = true;
                                 }
-                                zi = zi + 1;
+                                zi += 1;
                               }
                             };
                             if !seen {
@@ -1505,12 +1505,12 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   let mut ti9: usize = 0;
                   while ti9 < dylib_exports.len() {
                     thunks_all.push(dylib_exports.get(ti9).get());
-                    ti9 = ti9 + 1;
+                    ti9 += 1;
                   }
                   let mut ti10: usize = 0;
                   while ti10 < cbnames.len() {
                     thunks_all.push(cbnames.get(ti10).get());
-                    ti10 = ti10 + 1;
+                    ti10 += 1;
                   }
                 };
                 let ires2 = if dbg {
@@ -1584,13 +1584,13 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                               if nm5[ki5] != pre5[ki5] {
                                 ok5 = false;
                               }
-                              ki5 = ki5 + 1;
+                              ki5 += 1;
                             }
                             if ok5 {
                               wants.push(nm5[9..len(nm5) as usize]);
                             }
                           }
-                          si5 = si5 + 1;
+                          si5 += 1;
                         }
                       };
                       let mut di5: usize = 0;
@@ -1603,7 +1603,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                             return Result.Err("dylib: " + ed);
                           },
                         }
-                        di5 = di5 + 1;
+                        di5 += 1;
                       }
                       // THE SYSTEM-DYLIB ROW (the by-name fallback,
                       // libSystem generalized): every want NO
@@ -1630,9 +1630,9 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                                     if dyl_rows.get(ori).get().exports.get(oei).get() == w2 {
                                       owned = true;
                                     }
-                                    oei = oei + 1;
+                                    oei += 1;
                                   }
-                                  ori = ori + 1;
+                                  ori += 1;
                                 }
                               };
                               if !owned {
@@ -1641,7 +1641,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                             }
                           };
                           dyl_rows.push(DylibRow { path: sysdyns.get(sdi).get(), exports: claimed });
-                          sdi = sdi + 1;
+                          sdi += 1;
                         }
                       }
                     }
@@ -1736,7 +1736,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                               if w1 == wantw1 && w2 == wantw2 {
                                 found = qi as i64;
                               }
-                              qi = qi + 4;
+                              qi += 4;
                             }
                           };
                           if found < 0 {
@@ -1754,7 +1754,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                           let mut si2: usize = 0;
                           while si2 < syms2.len() {
                             syms2.get(si2).get().off = syms2.get(si2).get().off + toff2;
-                            si2 = si2 + 1;
+                            si2 += 1;
                           }
                         };
                         // E2 cut 4's own seat law: the marker rides
@@ -1780,7 +1780,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                           while di < dfns2.len() {
                             dfns2.get(di).get().slo = dfns2.get(di).get().slo + toff2 as i64;
                             dfns2.get(di).get().end = dfns2.get(di).get().end + toff2 as i64;
-                            di = di + 1;
+                            di += 1;
                           }
                         };
                         // the --dylib rows rode the HOISTED

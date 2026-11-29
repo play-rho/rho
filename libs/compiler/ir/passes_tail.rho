@@ -45,7 +45,7 @@ pub fn reg_used(f: IrFunc, r: u32, skip_block: u32, skip_inst: usize) -> bool {
     let mut ii: usize = 0;
     while ii < b.insts.len() {
       if bi == skip_block as usize && ii == skip_inst {
-        ii = ii + 1;
+        ii += 1;
         continue;
       }
       let ins = b.insts.get(ii).get();
@@ -55,7 +55,7 @@ pub fn reg_used(f: IrFunc, r: u32, skip_block: u32, skip_inst: usize) -> bool {
         },
         false => {},
       }
-      ii = ii + 1;
+      ii += 1;
     }
     match term_uses(b.term, r) {
       true => {
@@ -63,7 +63,7 @@ pub fn reg_used(f: IrFunc, r: u32, skip_block: u32, skip_inst: usize) -> bool {
       },
       false => {},
     }
-    bi = bi + 1;
+    bi += 1;
   }
   return false;
 }
@@ -76,7 +76,7 @@ pub fn tco_func(f: IrFunc) -> IrFunc {
   while bi < nf.blocks.len() {
     let b = nf.blocks.get(bi).get();
     if b.insts.len() == 0 {
-      bi = bi + 1;
+      bi += 1;
       continue;
     }
     // the trailing release run (the epilogue), then the call
@@ -94,7 +94,7 @@ pub fn tco_func(f: IrFunc) -> IrFunc {
       if !is_rel {
         break;
       }
-      ci = ci - 1;
+      ci -= 1;
     }
     let last = b.insts.get(ci).get();
     let mut tail: Option[Vec[Val]] = Option.None;
@@ -133,19 +133,19 @@ pub fn tco_func(f: IrFunc) -> IrFunc {
         let mut k: usize = 0;
         while k < call_idx as usize {
           kept.push(b.insts.get(k).get());
-          k = k + 1;
+          k += 1;
         }
         k = (call_idx + 1) as usize;
         while k < b.insts.len() {
           kept.push(b.insts.get(k).get());
-          k = k + 1;
+          k += 1;
         }
         nf.blocks.get(bi).get().insts = kept;
         nf.blocks.get(bi).get().term = Term.Br(0, args);
       },
       Option.None => {},
     }
-    bi = bi + 1;
+    bi += 1;
   }
   return nf;
 }
@@ -160,18 +160,18 @@ pub fn single_use(f: IrFunc, r: u32, user_block: u32, user_idx: usize) -> bool {
     let mut ii: usize = 0;
     while ii < b.insts.len() {
       if bi == user_block as usize && ii == user_idx {
-        ii = ii + 1;
+        ii += 1;
         continue;
       }
       if op_uses(OpRef { op: b.insts.get(ii).get().op }, r) {
-        uses = uses + 1;
+        uses += 1;
       }
-      ii = ii + 1;
+      ii += 1;
     }
     if term_uses(b.term, r) {
-      uses = uses + 1;
+      uses += 1;
     }
-    bi = bi + 1;
+    bi += 1;
   }
   return uses == 0;
 }
@@ -207,7 +207,7 @@ pub fn concat_flat(f: IrFunc) -> IrFunc {
                     },
                     _ => {},
                   }
-                  jj = jj + 1;
+                  jj += 1;
                 }
                 if left_cat && single_use(nf, l, bi as u32, ii) {
                   let mut nargs: Vec[Val] = Vec.default();
@@ -223,9 +223,9 @@ pub fn concat_flat(f: IrFunc) -> IrFunc {
         },
         _ => {},
       }
-      ii = ii + 1;
+      ii += 1;
     }
-    bi = bi + 1;
+    bi += 1;
   }
   return nf;
 }
@@ -280,7 +280,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
               },
               _ => {},
             }
-            ai = ai + 1;
+            ai += 1;
           }
         },
         IrOp.Call(name, args) => {
@@ -302,9 +302,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
         },
         _ => {},
       }
-      ii0 = ii0 + 1;
+      ii0 += 1;
     }
-    bi0 = bi0 + 1;
+    bi0 += 1;
   }
   if cands.len() == 0 {
     return nf;
@@ -332,7 +332,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
                 // escapes (slice 5's Atomic lesson, the counting
                 // twin's own shape)
                 if nf.reg_tys.get(x as usize).get() == IrTy.Shared {
-                  aii = aii + 1;
+                  aii += 1;
                   continue;
                 }
                 let mut src = -1;
@@ -361,7 +361,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           },
           _ => {},
         }
-        aii = aii + 1;
+        aii += 1;
       }
     }
   }
@@ -373,11 +373,11 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       while ci < cands.len() {
         let r = cands.get(ci).get();
         if bad.get(ci as usize).get() {
-          ci = ci + 1;
+          ci += 1;
           continue;
         }
         if !esc_op_mentions(OpRef { op: ins.op }, r, cand_of, alias_cand) {
-          ci = ci + 1;
+          ci += 1;
           continue;
         }
         // W.R3 cut 2: loads/stores/releases may now sit in ANY
@@ -457,7 +457,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             bad.set(ci as usize, true);
           },
         }
-        ci = ci + 1;
+        ci += 1;
       }
     }
     // the terminator mentioning a candidate rejects it
@@ -467,7 +467,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       if !bad.get(ci2 as usize).get() && esc_term_mentions(b.term, r2, cand_of, alias_cand) {
         bad.set(ci2 as usize, true);
       }
-      ci2 = ci2 + 1;
+      ci2 += 1;
     }
   }
   // the CallFn-arg guard over the surviving candidates' loads
@@ -479,10 +479,10 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
         if callfn_arg.get(ldsts.get(ci3).get().get(li).get() as usize).get() {
           bad.set(ci3, true);
         }
-        li = li + 1;
+        li += 1;
       }
     }
-    ci3 = ci3 + 1;
+    ci3 += 1;
   }
   // rewrite: substitute the loads, drop the allocs/stores/releases
   let mut live: Vec[bool] = Vec.default();
@@ -490,7 +490,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
     let mut ci: usize = 0;
     while ci < cands.len() {
       live.push(!bad.get(ci as usize).get());
-      ci = ci + 1;
+      ci += 1;
     }
   };
   // ---- W.R3 cut 2: cross-block store-to-load forwarding -------------------
@@ -510,7 +510,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       if !bad.get(ci as usize).get() {
         anylive = true;
       }
-      ci = ci + 1;
+      ci += 1;
     }
     if !anylive {
       return nf;
@@ -549,9 +549,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           },
           _ => {},
         }
-        ii = ii + 1;
+        ii += 1;
       }
-      bi = bi + 1;
+      bi += 1;
     }
   };
   // the load sites (live candidates only): block, idx, dst, cand
@@ -587,9 +587,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           },
           _ => {},
         }
-        ii = ii + 1;
+        ii += 1;
       }
-      bi = bi + 1;
+      bi += 1;
     }
   };
   // successors per block (from the terminators)
@@ -609,7 +609,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
         _ => {},
       }
       succs.push(ss);
-      bi = bi + 1;
+      bi += 1;
     }
   };
   // the per-block in-states (sparse) and reachability
@@ -620,7 +620,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
     let mut bi: usize = 0;
     while bi < nb {
       instate.push(EscState { keys: Vec.default(), sets: Vec.default() });
-      bi = bi + 1;
+      bi += 1;
     }
   };
   if nb > 0 {
@@ -632,7 +632,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
     let mut bi: usize = 0;
     while bi < nb {
       if !reached.get(bi).get() {
-        bi = bi + 1;
+        bi += 1;
         continue;
       }
       let b = nf.blocks.get(bi).get();
@@ -652,7 +652,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
                   // that may be last from here to the block's end
                   let mut one: Vec[i32] = Vec.default();
                   one.push(scur);
-                  scur = scur + 1;
+                  scur += 1;
                   esc_sp_set(mut st.keys, mut st.sets, ci * 128 + off as i32, one);
                 }
               },
@@ -674,7 +674,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
                       ld_ans.set(j, esc_sp_get(st.keys, st.sets, ci * 128 + off as i32));
                       j = ld_dst.len();
                     }
-                    j = j + 1;
+                    j += 1;
                   }
                 }
               },
@@ -683,14 +683,14 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           },
           _ => {},
         }
-        ii = ii + 1;
+        ii += 1;
       }
       // propagate the exit state to the successors
       let mut si: usize = 0;
       while si < succs.get(bi).get().len() {
         let sb = succs.get(bi).get().get(si).get() as i32;
         if sb < 0 || sb >= nb as i32 {
-          si = si + 1;
+          si += 1;
           continue;
         }
         if !reached.get(sb as usize).get() {
@@ -702,9 +702,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             sweeping = true;
           }
         }
-        si = si + 1;
+        si += 1;
       }
-      bi = bi + 1;
+      bi += 1;
     }
   }
   // the per-load decision: singleton (or all-equal) sets
@@ -719,7 +719,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       if ans.len() == 0 {
         // an unreachable load site — the candidate keeps its block
         bad.set(ci as usize, true);
-        j = j + 1;
+        j += 1;
         continue;
       }
       // the distinct ids in the answer
@@ -727,7 +727,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       let mut q: usize = 0;
       while q < ans.len() {
         esc_set_add(mut ids, ans.get(q).get());
-        q = q + 1;
+        q += 1;
       }
       if ids.len() == 1 && ids.get(0).get() == -1 {
         // zero-fresh on every path (cut 1's law; F32 candidates
@@ -745,7 +745,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             if !esc_val_eq(s_val.get(ids.get(q2).get() as usize).get(), v0) {
               same = false;
             }
-            q2 = q2 + 1;
+            q2 += 1;
           }
           if same {
             sub.set(d as usize, Option.Some(v0));
@@ -754,7 +754,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           }
         }
       }
-      j = j + 1;
+      j += 1;
     }
   };
   // a load whose candidate went bad must not substitute: rebuild
@@ -763,14 +763,14 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
     let mut ci: usize = 0;
     while ci < cands.len() {
       live.set(ci, !bad.get(ci as usize).get());
-      ci = ci + 1;
+      ci += 1;
     }
     let mut j: usize = 0;
     while j < ld_dst.len() {
       if !live.get(ld_cand.get(j).get() as usize).get() {
         sub.set(ld_dst.get(j).get() as usize, Option.None);
       }
-      j = j + 1;
+      j += 1;
     }
   };
   // resolve chains: a substituted load may feed a store whose
@@ -794,7 +794,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           },
           _ => {},
         }
-        r = r + 1;
+        r += 1;
       }
     }
   };
@@ -871,7 +871,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
         let repl = Inst { dst: ins.dst, op: boxr.op };
         kept.push(repl);
       }
-      ii = ii + 1;
+      ii += 1;
     }
     // the substitution is UNCONDITIONAL: a consumer of a
     // substituted load may sit in a block that drops nothing
@@ -879,7 +879,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
     let tbox = TermRef { term: b.term };
     subst_term(mut tbox, sub);
     nf.blocks.get(rw).get().term = tbox.term;
-    rw = rw + 1;
+    rw += 1;
   }
   return nf;
 }
@@ -906,7 +906,7 @@ pub fn esc_hit_args(args: Vec[Val], r: u32, cand_of: Vec[i32], alias_cand: Vec[i
     if esc_hit(args.get(i).get(), r, cand_of, alias_cand) {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }
@@ -933,7 +933,7 @@ pub fn esc_mentions_args(args: Vec[Val], r: u32) -> bool {
     if esc_mentions(args.get(i).get(), r) {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }
@@ -1046,7 +1046,7 @@ pub fn esc_lane_ok(offs: Vec[u32], tys: Vec[IrTy], off: u32, t: IrTy) -> bool {
     if offs.get(i).get() == off {
       return tys.get(i).get() == t;
     }
-    i = i + 1;
+    i += 1;
   }
   return true;
 }
@@ -1056,7 +1056,7 @@ pub fn esc_has_store(offs: Vec[u32], off: u32) -> bool {
     if offs.get(i).get() == off {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }
@@ -1066,7 +1066,7 @@ pub fn esc_lane_note(mut offs: Vec[Vec[u32]], mut tys: Vec[Vec[IrTy]], ci: usize
     if offs.get(ci).get().get(i).get() == off {
       return;
     }
-    i = i + 1;
+    i += 1;
   }
   offs.get(ci).get().push(off);
   tys.get(ci).get().push(t);
@@ -1084,7 +1084,7 @@ pub fn esc_set_add(mut s: Vec[i32], id: i32) {
     if s.get(i).get() == id {
       return;
     }
-    i = i + 1;
+    i += 1;
   }
   s.push(id);
 }
@@ -1094,7 +1094,7 @@ pub fn esc_sp_find(keys: Vec[i32], key: i32) -> i32 {
     if keys.get(i).get() == key {
       return i as i32;
     }
-    i = i + 1;
+    i += 1;
   }
   return -1;
 }
@@ -1118,7 +1118,7 @@ pub fn esc_sp_get(keys: Vec[i32], sets: Vec[Vec[i32]], key: i32) -> Vec[i32] {
   let mut q: usize = 0;
   while q < sv.len() {
     out.push(sv.get(q).get());
-    q = q + 1;
+    q += 1;
   }
   return out;
 }
@@ -1133,10 +1133,10 @@ pub fn esc_sp_copy(st: EscState) -> EscState {
     let mut q: usize = 0;
     while q < sv.len() {
       one.push(sv.get(q).get());
-      q = q + 1;
+      q += 1;
     }
     sets.push(one);
-    i = i + 1;
+    i += 1;
   }
   return EscState { keys, sets };
 }
@@ -1155,7 +1155,7 @@ pub fn esc_sp_join(mut dst: EscState, src: EscState) -> bool {
       let mut q: usize = 0;
       while q < sv.len() {
         one.push(sv.get(q).get());
-        q = q + 1;
+        q += 1;
       }
       dst.keys.push(key);
       dst.sets.push(one);
@@ -1165,13 +1165,13 @@ pub fn esc_sp_join(mut dst: EscState, src: EscState) -> bool {
       let mut q: usize = 0;
       while q < sv.len() {
         esc_set_add(mut dst.sets.get(j as usize).get(), sv.get(q).get());
-        q = q + 1;
+        q += 1;
       }
       if dst.sets.get(j as usize).get().len() != before {
         grew = true;
       }
     }
-    i = i + 1;
+    i += 1;
   }
   let mut j: usize = 0;
   while j < dst.keys.len() {
@@ -1182,7 +1182,7 @@ pub fn esc_sp_join(mut dst: EscState, src: EscState) -> bool {
         grew = true;
       }
     }
-    j = j + 1;
+    j += 1;
   }
   return grew;
 }

@@ -158,13 +158,13 @@ fn u64_dec(v: u64) -> string {
   let mut x = v;
   while x > 0 {
     buf[n] = 48 + (x % 10) as u8;
-    x = x / 10;
-    n = n + 1;
+    x /= 10;
+    n += 1;
   }
   let mut out = "";
   while n > 0 {
-    n = n - 1;
-    out = out + str_from_bytes(buf[n..n + 1], 1);
+    n -= 1;
+    out += str_from_bytes(buf[n..n + 1], 1);
   }
   return out;
 }
@@ -242,7 +242,7 @@ pub fn parse_args(mut args: []string) -> Cli {
   let mut i: usize = 2;
   while i < len(args) {
     c.paths.push(args[i]);
-    i = i + 1;
+    i += 1;
   }
   if c.paths.len() == 0 {
     c.usage_error = true;
@@ -388,9 +388,9 @@ fn run_hex16(d: []u8) -> string {
     let b = d[i] as i32;
     let hi = b >> 4;
     let lo = b & 15;
-    s = s + hex[hi as usize..(hi + 1) as usize];
-    s = s + hex[lo as usize..(lo + 1) as usize];
-    i = i + 1;
+    s += hex[hi as usize..(hi + 1) as usize];
+    s += hex[lo as usize..(lo + 1) as usize];
+    i += 1;
   }
   return s;
 }
@@ -664,7 +664,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 if dd.kind == NodeKind.ConstDecl && dd.name == name {
                   decl = Option.Some(dd);
                 }
-                di = di + 1;
+                di += 1;
               }
               // W.0.2.3h h4 (§27-5): the CAPABILITY consts live in
               // the prelude — have_threads is overridable like any
@@ -677,7 +677,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   if pd.kind == NodeKind.ConstDecl && pd.name == name {
                     decl = Option.Some(pd);
                   }
-                  pi = pi + 1;
+                  pi += 1;
                 }
               }
               // W.R19 C2: a dotted path — `--set mod.sub.NAME=v` —
@@ -722,7 +722,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     if md.kind == NodeKind.ConstDecl && md.name == rest {
                       decl = Option.Some(md);
                     }
-                    mi = mi + 1;
+                    mi += 1;
                   }
                   if decl != Option.None {
                     name = rest;
@@ -751,7 +751,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   }
                 },
               }
-              si = si + 1;
+              si += 1;
             }
           };
           match check.check_graph_seeded(g, set_seed) {
@@ -782,7 +782,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               let mut mi: usize = 0;
               while mi < g.modules.len() {
                 mods.push(g.modules.get(mi).get());
-                mi = mi + 1;
+                mi += 1;
               }
               for md in mods.items() {
                 let mut di2: usize = 0;
@@ -791,7 +791,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   if dd.kind == NodeKind.ExternDecl && dd.ext_mod == "C" {
                     return Result.Err("extern \"C\" is the native FFI lane (D2b) — the wasm road's two-segment extern names a wasm module");
                   }
-                  di2 = di2 + 1;
+                  di2 += 1;
                 }
               }
               // the layout pre-passes (walker ids + field
@@ -810,14 +810,14 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     // a GENERIC-OWNER method is the same law — its
                     // variables ride the owner (H1.20)
                     if d.gparams.len() > 0 {
-                      di = di + 1;
+                      di += 1;
                       continue;
                     }
                     if d.owner != "" {
                       match lookup_type(ck, m, d.owner) {
                         Option.Some(ots) => {
                           if ots.decl.gparams.len() > 0 {
-                            di = di + 1;
+                            di += 1;
                             continue;
                           }
                         },
@@ -835,7 +835,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                       let mm = d.methods.get(ki).get();
                       // W.0.4.0 2a: a seat pin lowers nothing
                       if mm.kind == NodeKind.TypeSeat {
-                        ki = ki + 1;
+                        ki += 1;
                         continue;
                       }
                       if mm.gparams.len() == 0 {
@@ -844,10 +844,10 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                           return Result.Err(le2);
                         }
                       }
-                      ki = ki + 1;
+                      ki += 1;
                     }
                   }
-                  di = di + 1;
+                  di += 1;
                 }
               }
               // the prelude's plain fns lower like any module's
@@ -860,7 +860,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 while di2 < pm.pf.decls.len() {
                   let d2 = pm.pf.decls.get(di2).get();
                   if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
-                    di2 = di2 + 1;
+                    di2 += 1;
                     continue;
                   }
                   // a generic-owner method lowers only as its
@@ -870,7 +870,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     match lookup_type(ck, pm, d2.owner) {
                       Option.Some(ots) => {
                         if ots.decl.gparams.len() > 0 {
-                          di2 = di2 + 1;
+                          di2 += 1;
                           continue;
                         }
                       },
@@ -881,7 +881,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   if le5 != "" {
                     return Result.Err(le5);
                   }
-                  di2 = di2 + 1;
+                  di2 += 1;
                 }
               };
               // B3 (module-system §5): a `Result[(), E]` main gets
@@ -916,14 +916,14 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 // instantiation re-consults and mints a fresh
                 // gparam-less clone that does
                 if inst.clone.gparams.len() > 0 {
-                  ii = ii + 1;
+                  ii += 1;
                   continue;
                 }
                 let le3 = lower_into(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name, threads);
                 if le3 != "" {
                   return Result.Err(le3);
                 }
-                ii = ii + 1;
+                ii += 1;
               }
               // the test wrappers (H1.22): each block lowers as a
               // unit fn under a '$'-unique name and exports as
@@ -949,16 +949,16 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   let mut si: usize = 0;
                   while si < seen.len() {
                     if seen.get(si).get() == t.name {
-                      dup = dup + 1;
+                      dup += 1;
                     }
-                    si = si + 1;
+                    si += 1;
                   }
                   if dup > 0 {
-                    export = export + "#" + format("{}", dup as i64);
+                    export += "#" + format("{}", dup as i64);
                   }
                   seen.push(t.name);
                   test_exports.push(TestExport { ir_name, export });
-                  ti = ti + 1;
+                  ti += 1;
                 }
               }
               // the statics' globals ride the module (H1.20
@@ -995,7 +995,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               let mut te: usize = 0;
               while te < test_exports.len() {
                 names.push(test_exports.get(te).get().export);
-                te = te + 1;
+                te += 1;
               }
               match gen_module2(mut funcs, ls, gdefs, test_exports, threads) {
                 Result.Err(e) => {
@@ -1038,7 +1038,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                         }
                       }
                       m2.funcs.set(fi2, f2);
-                      fi2 = fi2 + 1;
+                      fi2 += 1;
                     }
                   }
                   // W.R10 tail: --export f (repeatable) — the named
@@ -1058,7 +1058,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                         if m2.funcs.get(fi3).get().name == want {
                           hit = fi3 as i32;
                         }
-                        fi3 = fi3 + 1;
+                        fi3 += 1;
                       }
                       if hit < 0 {
                         let mut mi3: usize = 0;
@@ -1074,19 +1074,19 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                                 if m2.funcs.get(fi4).get().name == ir_name {
                                   hit = fi4 as i32;
                                 }
-                                fi4 = fi4 + 1;
+                                fi4 += 1;
                               }
                             }
-                            di8 = di8 + 1;
+                            di8 += 1;
                           }
-                          mi3 = mi3 + 1;
+                          mi3 += 1;
                         }
                       }
                       if hit < 0 {
                         return Result.Err("--export: '" + want + "' is not an emitted fn");
                       }
                       m2.exports.push(WExport { kind: ExpKind.Func, name: want, idx: m2.imports.len() as i32 + hit });
-                      ei = ei + 1;
+                      ei += 1;
                     }
                   };
                   return Result.Ok(BuildOut { bytes: write(m2).items(), test_exports: names, m: m2, warns: ck.warns });
@@ -1105,11 +1105,11 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
 pub fn dump_types_of(ck: Ck) -> string {
   let mut out = "";
   for m in ck.g.modules.items() {
-    out = out + "module " + m.path + "\n";
+    out += "module " + m.path + "\n";
     let mut di: usize = 0;
     while di < m.pf.decls.len() {
       out = dump_types_decl_ck(out, m.pf.decls.get(di).get(), ck);
-      di = di + 1;
+      di += 1;
     }
   }
   return out;
@@ -1150,8 +1150,8 @@ pub fn dump_ast(fname: string, src: string) -> string {
       let mut out = "file " + fname + "\n";
       let mut i: usize = 0;
       while i < pf.decls.len() {
-        out = out + dump_node(pf.decls.get(i).get(), 1);
-        i = i + 1;
+        out += dump_node(pf.decls.get(i).get(), 1);
+        i += 1;
       }
       return out;
     },

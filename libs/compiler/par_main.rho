@@ -201,7 +201,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
           pln2 = cf.reg_lanes.get(pr as usize).get() as i32;
         }
         lanes2.push(pln2);
-        pi2 = pi2 + 1;
+        pi2 += 1;
       }
       sigs.push(CalleeSig { name: cf.name, planes: lanes2 });
     }
@@ -236,8 +236,8 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         },
         _ => {},
       }
-      cur = cur + wdt;
-      si = si + 1;
+      cur += wdt;
+      si += 1;
     }
   };
   let mut pstrs: Vec[string] = Vec.default();
@@ -265,7 +265,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       if funcs.get(qi7).get().blocks.len() == 0 {
         rw_stubs = true;
       }
-      qi7 = qi7 + 1;
+      qi7 += 1;
     }
   };
   // I-5 CUT 4b-2 — the stub road's walker pass: the
@@ -301,7 +301,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       let mut wi: usize = 0;
       while wi < wo.fns.len() {
         funcs.push(wo.fns.get(wi).get());
-        wi = wi + 1;
+        wi += 1;
       }
       wslots = wo.slots;
     },
@@ -323,7 +323,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     let mut zi4: usize = 0;
     while zi4 < rwcnt.len() {
       rowEdgesOf.push(Vec.default());
-      zi4 = zi4 + 1;
+      zi4 += 1;
     }
   };
   if park2 > 0 {
@@ -341,7 +341,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             rw_llists.push(Vec.default());
           }
           rw_ledges.push(row3.edges.get(fi8).get().edges);
-          fi8 = fi8 + 1;
+          fi8 += 1;
         }
       }
     }
@@ -368,7 +368,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             if f6.blocks.len() > 0 {
               alive6 = true;
             }
-            k6 = k6 + 1;
+            k6 += 1;
           }
         };
         if alive6 {
@@ -382,8 +382,8 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         rw_eqcap.push(Vec.default());
         rw_hshcap.push(Vec.default());
       }
-      cur6 = cur6 + n6;
-      o6 = o6 + 1;
+      cur6 += n6;
+      o6 += 1;
     }
   }
   // I-5 CUT 4b-2 — the stub road's synth pre-seeds: the
@@ -408,7 +408,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         } else {
           rw_phs.push(Vec.default());
         }
-        gi8 = gi8 + 1;
+        gi8 += 1;
       }
     }
   }
@@ -425,12 +425,12 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       let mut ei: usize = 0;
       while ei < eo.fns.len() {
         funcs.push(eo.fns.get(ei).get());
-        ei = ei + 1;
+        ei += 1;
       }
       let mut ei2: usize = 0;
       while ei2 < eo.slots.len() {
         wslots.push(eo.slots.get(ei2).get());
-        ei2 = ei2 + 1;
+        ei2 += 1;
       }
     },
   }
@@ -453,12 +453,12 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       let mut hi: usize = 0;
       while hi < ho.fns.len() {
         funcs.push(ho.fns.get(hi).get());
-        hi = hi + 1;
+        hi += 1;
       }
       let mut hi2: usize = 0;
       while hi2 < ho.slots.len() {
         wslots.push(ho.slots.get(hi2).get());
-        hi2 = hi2 + 1;
+        hi2 += 1;
       }
     },
   }
@@ -492,7 +492,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                 gi7 = ni7 as i64;
                 ni7 = rw_lnames.len();
               }
-              ni7 = ni7 + 1;
+              ni7 += 1;
             }
           };
           if gi7 >= 0 {
@@ -506,7 +506,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                   if tgts.get(di7).get() == nm7 {
                     dupe7 = true;
                   }
-                  di7 = di7 + 1;
+                  di7 += 1;
                 }
                 if !dupe7 {
                   tgts.push(nm7);
@@ -527,7 +527,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                       tb8 = funcs.get(fj8).get().takes_box;
                       fj8 = funcs.len();
                     }
-                    fj8 = fj8 + 1;
+                    fj8 += 1;
                   }
                   if !tb8 {
                     let mut dupe8 = false;
@@ -536,7 +536,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                       if tgts.get(di8).get() == nm8 {
                         dupe8 = true;
                       }
-                      di8 = di8 + 1;
+                      di8 += 1;
                     }
                     if !dupe8 {
                       tgts.push(nm8);
@@ -545,7 +545,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                 },
                 _ => {},
               }
-              ii7 = ii7 + 1;
+              ii7 += 1;
             }
           }
         }
@@ -567,7 +567,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
               live9 = funcs.get(fj9).get().blocks.len() > 0;
               fj9 = funcs.len();
             }
-            fj9 = fj9 + 1;
+            fj9 += 1;
           }
         };
         if !live9 {
@@ -580,7 +580,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                 owner = ni9 as i64;
                 ni9 = rw_lnames.len();
               }
-              ni9 = ni9 + 1;
+              ni9 += 1;
             }
           };
           if owner >= 0 {
@@ -595,10 +595,10 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                   if cnt9 == owner as usize {
                     ri9 = rj9 as i64;
                   }
-                  cnt9 = cnt9 + 1;
-                  ej9 = ej9 + 1;
+                  cnt9 += 1;
+                  ej9 += 1;
                 }
-                rj9 = rj9 + 1;
+                rj9 += 1;
               }
             };
             if ri9 >= 0 {
@@ -611,7 +611,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                     cached = ci9 as i64;
                     ci9 = cnk.len();
                   }
-                  ci9 = ci9 + 1;
+                  ci9 += 1;
                 }
               };
               if cached < 0 {
@@ -631,7 +631,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                   shpfn.push(df10.get(fj10).get());
                   fj10 = df10.len();
                 }
-                fj10 = fj10 + 1;
+                fj10 += 1;
               }
             }
           }
@@ -651,7 +651,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       let mut ti: usize = 0;
       while ti < tfs.len() {
         funcs.push(tfs.get(ti).get());
-        ti = ti + 1;
+        ti += 1;
       }
     },
   }
@@ -679,8 +679,8 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         let mut lo: usize = 0;
         let mut oi6: usize = 0;
         while oi6 < o5 {
-          lo = lo + rwcnt.get(oi6).get() as usize;
-          oi6 = oi6 + 1;
+          lo += rwcnt.get(oi6).get() as usize;
+          oi6 += 1;
         }
         let n5 = rwcnt.get(o5).get() as usize;
         if lo + n5 <= funcs.len() {
@@ -688,7 +688,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
           let mut si6: usize = 0;
           while si6 < n5 {
             sl.push(funcs.get(lo + si6).get());
-            si6 = si6 + 1;
+            si6 += 1;
           }
           // I-5 CUT 4b-2 — THE STUB-ITEM SKIP: a
           // sidecar-hit ordinal's fns ride as STUBS
@@ -706,7 +706,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
               if sl.get(qi2).get().blocks.len() > 0 {
                 any_live = true;
               }
-              qi2 = qi2 + 1;
+              qi2 += 1;
             }
           };
           if any_live {
@@ -739,7 +739,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                 } else {
                   live_flags.push(0);
                 }
-                qi3 = qi3 + 1;
+                qi3 += 1;
               }
             };
             // I-5 cut 4b-1: the fdig fill LEFT this seat
@@ -768,9 +768,9 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                   if re5.edges.get(ej6).get() != le5.edges.get(ej6).get() {
                     return Result.Err("inc: manifest edge drift at ordinal " + format("{}", o5 as i64) + " (" + re5.fname + " edge " + format("{}", ej6 as i64) + ")");
                   }
-                  ej6 = ej6 + 1;
+                  ej6 += 1;
                 }
-                ei6 = ei6 + 1;
+                ei6 += 1;
               }
               // THE LITS BELT (cut 4a's own — the literal
               // VALUES are id-free content, so it rides
@@ -791,9 +791,9 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                     if lw.get(lm6).get() != ll.get(lm6).get() {
                       return Result.Err("inc: manifest lits drift at ordinal " + format("{}", o5 as i64) + " (fn " + format("{}", lk6 as i64) + " lit " + format("{}", lm6 as i64) + ")");
                     }
-                    lm6 = lm6 + 1;
+                    lm6 += 1;
                   }
-                  lk6 = lk6 + 1;
+                  lk6 += 1;
                 }
               };
               // THE FLAGS BELT (cut 4b-2's own — the
@@ -808,7 +808,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                   if row.flags.get(qk6).get() != live_flags.get(qk6).get() {
                     return Result.Err("inc: manifest flags drift at ordinal " + format("{}", o5 as i64) + " (fn " + format("{}", qk6 as i64) + ")");
                   }
-                  qk6 = qk6 + 1;
+                  qk6 += 1;
                 }
               };
               // THE EQS/HSH BELT (cut 4b-2's own,
@@ -832,9 +832,9 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                     if re6.get(qf6).get() != le6.get(qf6).get() {
                       return Result.Err("inc: manifest step drift at ordinal " + format("{}", o5 as i64) + " (eq fn " + format("{}", qe6 as i64) + " idx " + format("{}", qf6 as i64) + ")");
                     }
-                    qf6 = qf6 + 1;
+                    qf6 += 1;
                   }
-                  qe6 = qe6 + 1;
+                  qe6 += 1;
                 }
                 let mut qh6: usize = 0;
                 while qh6 < hshcap_o.len() {
@@ -848,9 +848,9 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                     if rh6.get(qi6b).get() != lh6.get(qi6b).get() {
                       return Result.Err("inc: manifest step drift at ordinal " + format("{}", o5 as i64) + " (hash fn " + format("{}", qh6 as i64) + " idx " + format("{}", qi6b as i64) + ")");
                     }
-                    qi6b = qi6b + 1;
+                    qi6b += 1;
                   }
-                  qh6 = qh6 + 1;
+                  qh6 += 1;
                 }
               } else {
                 mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: row.edges, fdigs: row.fdigs, lits: row.lits, flags: row.flags, eqs: eqcap_o, hsh: hshcap_o });
@@ -864,7 +864,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       // post-pool — BufLits already Const pairs —
       // so the row's fdig mints the same form
       // there; the belt's arming rides unchanged)
-      ri2 = ri2 + 1;
+      ri2 += 1;
     }
     // I-1: the mint's close — the final table digest
     // captured HERE (the post-synth tables' own); I-5
@@ -897,7 +897,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       if ends_with(funcs.get(fi5).get().name, ".$main_entry") {
         entry = funcs.get(fi5).get().name;
       }
-      fi5 = fi5 + 1;
+      fi5 += 1;
     }
   };
   let mut ordered: Vec[IrFunc] = Vec.default();
@@ -910,7 +910,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     while wi2 < wslots.len() {
       queue.push(wslots.get(wi2).get().fn_name);
       seen.put(wslots.get(wi2).get().fn_name, 1);
-      wi2 = wi2 + 1;
+      wi2 += 1;
     }
   };
   // the index + the edge lists — I-5 CUT 1's DUAL
@@ -933,8 +933,8 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     {
       let mut oi7: usize = 0;
       while oi7 < rwcnt.len() {
-        itemfns = itemfns + rwcnt.get(oi7).get() as usize;
-        oi7 = oi7 + 1;
+        itemfns += rwcnt.get(oi7).get() as usize;
+        oi7 += 1;
       }
     };
     if itemfns > funcs.len() {
@@ -965,7 +965,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         let mut ej7: usize = 0;
         while ej7 < r2.edges.len() {
           mine.push(r2.edges.get(ej7).get());
-          ej7 = ej7 + 1;
+          ej7 += 1;
         }
       } else {
         let mut bi3: usize = 0;
@@ -994,27 +994,27 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
               },
               _ => {},
             }
-            ii3 = ii3 + 1;
+            ii3 += 1;
           }
-          bi3 = bi3 + 1;
+          bi3 += 1;
         }
       }
       edges.push(mine);
       // advance the ordinal cursor inside the item band
       if fi2 < itemfns && oiC < rwcnt.len() {
-        posC = posC + 1;
+        posC += 1;
         if posC >= rwcnt.get(oiC).get() as usize {
-          oiC = oiC + 1;
+          oiC += 1;
           posC = 0;
         }
       }
-      fi2 = fi2 + 1;
+      fi2 += 1;
     }
   };
   let mut head: usize = 0;
   while head < queue.len() {
     let want = queue.get(head).get();
-    head = head + 1;
+    head += 1;
     match nidx.get(want) {
       Option.Some(fi4) => {
         let f2 = funcs.get(fi4).get();
@@ -1063,7 +1063,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
               gi5 = ni5 as i64;
               ni5 = rw_lnames.len();
             }
-            ni5 = ni5 + 1;
+            ni5 += 1;
           }
         };
         if gi5 >= 0 {
@@ -1098,7 +1098,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             },
             _ => {},
           }
-          ii4 = ii4 + 1;
+          ii4 += 1;
         }
       }
     }
@@ -1169,7 +1169,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     let mut psi: usize = 0;
     while psi < pstrs.len() {
       pseed.push(pstrs.get(psi).get());
-      psi = psi + 1;
+      psi += 1;
     }
   }
   {
@@ -1181,7 +1181,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         },
         _ => {},
       }
-      si = si + 1;
+      si += 1;
     }
   };
   let pool_base: i64 = if mac == 1 {
@@ -1208,7 +1208,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             got = ni9 as i64;
             ni9 = rw_lnames.len();
           }
-          ni9 = ni9 + 1;
+          ni9 += 1;
         }
       };
       if got >= 0 {
@@ -1301,7 +1301,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                 pidx.put(ordered.get(pi2).get().name, pi2);
               },
             }
-            pi2 = pi2 + 1;
+            pi2 += 1;
           }
         };
         let mut fidx: Map[string, usize] = Map.default();
@@ -1314,7 +1314,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                 fidx.put(funcs.get(fi9).get().name, fi9);
               },
             }
-            fi9 = fi9 + 1;
+            fi9 += 1;
           }
         };
         let mut ri4: usize = 0;
@@ -1372,7 +1372,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                   }
                 },
               }
-              ei9 = ei9 + 1;
+              ei9 += 1;
             }
           };
           if row4.fdigs.len() == 0 {
@@ -1391,7 +1391,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
               if row4.fdigs.get(fj9).get() != fill.get(fj9).get() {
                 return Result.Err("inc: manifest fdig drift at ordinal " + format("{}", row4.ordn as i64) + " (fn " + format("{}", fj9 as i64) + ")");
               }
-              fj9 = fj9 + 1;
+              fj9 += 1;
             }
           } else {
             // off-warm: the row REFRESHES to today's
@@ -1400,7 +1400,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             // next warm hit's belt rides)
             rw_mrows.set(ri4, IncRow { nkey: row4.nkey, sdig: row4.sdig, rpath: row4.rpath, rsum: row4.rsum, sname: row4.sname, planes: row4.planes, ldig: row4.ldig, touched: row4.touched, ordn: row4.ordn, edges: row4.edges, fdigs: fill, lits: row4.lits, flags: row4.flags, eqs: row4.eqs, hsh: row4.hsh });
           }
-          ri4 = ri4 + 1;
+          ri4 += 1;
         }
         // the mint sweep (§4's law): capture what
         // the OLD manifest anchored before the write
@@ -1449,7 +1449,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                 gi4 = ni4 as i64;
                 ni4 = rw_lnames.len();
               }
-              ni4 = ni4 + 1;
+              ni4 += 1;
             }
           };
           if gi4 >= 0 {
@@ -1457,7 +1457,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             let mut ei4: usize = 0;
             while ei4 < eds4.len() {
               wants_note(eds4.get(ei4).get(), mut w4);
-              ei4 = ei4 + 1;
+              ei4 += 1;
             }
           }
         } else {
@@ -1470,7 +1470,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                 },
                 _ => {},
               }
-              ii5 = ii5 + 1;
+              ii5 += 1;
             }
           }
         }
@@ -1749,8 +1749,8 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     if mac == 1 {
       let mut psi: usize = 0;
       while psi < pstrs.len() {
-        poolcur = poolcur + len(pstrs.get(psi).get()) as i64;
-        psi = psi + 1;
+        poolcur += len(pstrs.get(psi).get()) as i64;
+        psi += 1;
       }
     }
     let mut si: usize = 0;
@@ -1775,7 +1775,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
           gcells.push(gc);
           gcells.push(GCell { off: coff3 + 8, is_f: 0, ival: len(sv) as i64, fval: 0.0 });
           wdt = 16;
-          poolcur = poolcur + len(sv) as i64;
+          poolcur += len(sv) as i64;
         },
         CVal.VI(iv) => {
           gc.ival = iv;
@@ -1803,8 +1803,8 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
           gcells.push(gc);
         },
       }
-      coff3 = coff3 + wdt;
-      si = si + 1;
+      coff3 += wdt;
+      si += 1;
     }
   };
   let mut gbytes: i64 = 0;
@@ -1813,13 +1813,13 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     while si < ck.statics.len() {
       match ck.statics.get(si).get().val {
         CVal.VS(sv2) => {
-          gbytes = gbytes + 16;
+          gbytes += 16;
         },
         _ => {
-          gbytes = gbytes + 8;
+          gbytes += 8;
         },
       }
-      si = si + 1;
+      si += 1;
     }
   };
   let gseed: i64 = GCELL_BASE + gbytes;

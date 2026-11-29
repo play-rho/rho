@@ -71,7 +71,7 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty], visiting: []string) -> 
     let mut all_id = true;
     let mut si2: usize = 0;
     while si2 < e.segs.len() {
-      si2 = si2 + 1;
+      si2 += 1;
     }
     if all_id {
       let mut cur = ck.g.root;
@@ -94,7 +94,7 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty], visiting: []string) -> 
         if !ok2 {
           break;
         }
-        si3 = si3 + 1;
+        si3 += 1;
       }
       if ok2 {
         let leaf = e.segs.get(e.segs.len() - 1).get();
@@ -424,7 +424,7 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
         // substitutes Const nodes only; never a silent non-fold)
         if d.init.get().kind == NodeKind.Tuple {
           bail(mut ck, "the initializer of '" + d.name + "' is a tuple literal — a tuple literal is not a comptime value");
-          di = di + 1;
+          di += 1;
           continue;
         }
         // W.0.2.3c: the array twin (the repeat form is
@@ -432,7 +432,7 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
         // text — it has no type here)
         if d.init.get().kind == NodeKind.ArrayRep {
           bail(mut ck, "the initializer of '" + d.name + "' is an array literal — an array literal is not a comptime value");
-          di = di + 1;
+          di += 1;
           continue;
         }
         match eval_const(mut ck, d.init.get(), want, vis.items()) {
@@ -485,7 +485,7 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
         }
       }
     }
-    di = di + 1;
+    di += 1;
   }
 }
 // fold one module's statics into ck.statics (H1.20 slice 6): the
@@ -612,7 +612,7 @@ pub fn fold_graph_consts(mut ck: Ck) {
   let mut guard: i32 = 0;
   while progress && guard < 64 {
     progress = false;
-    guard = guard + 1;
+    guard += 1;
     for m in ck.g.modules.items() {
       ck.cur_mod = m;
       for d in m.pf.decls.items() {
@@ -693,7 +693,7 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
       if c >= 48 && c <= 57 {
         digs.push(c);
         if seen_dot {
-          e10 = e10 - 1;
+          e10 -= 1;
         }
         any = true;
       } else {
@@ -706,7 +706,7 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
             let mut eneg = false;
             if j < len(val) && (val[j] == 45 || val[j] == 43) {
               eneg = val[j] == 45;
-              j = j + 1;
+              j += 1;
             }
             let mut ev: i64 = 0;
             let mut eany = false;
@@ -716,15 +716,15 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
               }
               ev = ev * 10 + (val[j] as i64 - 48);
               eany = true;
-              j = j + 1;
+              j += 1;
             }
             if !eany {
               return Result.Err("--set: '" + val + "' is not a float");
             }
             if eneg {
-              e10 = e10 - ev;
+              e10 -= ev;
             } else {
-              e10 = e10 + ev;
+              e10 += ev;
             }
             i = len(val);
             break;
@@ -732,7 +732,7 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
           return Result.Err("--set: '" + val + "' is not a float");
         }
       }
-      i = i + 1;
+      i += 1;
     }
     if !any {
       return Result.Err("--set: '" + val + "' is not a float");
@@ -764,7 +764,7 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
     }
     v = v * 10 + (c - 48) as u64;
     any = true;
-    ci = ci + 1;
+    ci += 1;
   }
   if !any {
     return Result.Err("--set: '" + val + "' is not an integer");

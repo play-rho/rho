@@ -71,7 +71,7 @@ pub fn instantiate[W: WalkStmt](mut ck: Ck, f: Node, home: Module, targs: []Ty, 
   let mut g: usize = 0;
   while g < f.gparams.len() {
     names.push(f.gparams.get(g).get().name);
-    g = g + 1;
+    g += 1;
   }
   return instantiate_with(mut ck, f, home, names, targs, wlk);
 }

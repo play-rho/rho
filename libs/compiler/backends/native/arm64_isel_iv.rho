@@ -33,7 +33,7 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
         CLS_GPR
       };
       ivs.push(Interval { vreg: r as i32, cls, start: 0, end: 0 });
-      r = r + 1;
+      r += 1;
     }
     let mut bi: usize = 0;
     while bi < f.blocks.len() {
@@ -44,7 +44,7 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
         let mut qi: usize = 0;
         while qi < b.params.len() {
           ivs.get(b.params.get(qi).get().reg as usize).get().start = bs;
-          qi = qi + 1;
+          qi += 1;
         }
       };
       let mut ii: usize = 0;
@@ -63,7 +63,7 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
               if ins.dst as usize + dq < nr {
                 ivs.get(ins.dst as usize + dq).get().start = pos;
               }
-              dq = dq + 1;
+              dq += 1;
             }
           },
           IrOp.Call(_, _) => {
@@ -74,7 +74,7 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
               if ins.dst as usize + dq2 < nr {
                 ivs.get(ins.dst as usize + dq2).get().start = pos;
               }
-              dq2 = dq2 + 1;
+              dq2 += 1;
             }
           },
           IrOp.FnRef(_) => {
@@ -85,7 +85,7 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
               if ins.dst as usize + dqf < nr {
                 ivs.get(ins.dst as usize + dqf).get().start = pos;
               }
-              dqf = dqf + 1;
+              dqf += 1;
             }
           },
           IrOp.CloRef(_, _) => {
@@ -95,7 +95,7 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
               if ins.dst as usize + dqc < nr {
                 ivs.get(ins.dst as usize + dqc).get().start = pos;
               }
-              dqc = dqc + 1;
+              dqc += 1;
             }
           },
           IrOp.CallFn(_, _, _) => {
@@ -105,7 +105,7 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
               if ins.dst as usize + dqk < nr {
                 ivs.get(ins.dst as usize + dqk).get().start = pos;
               }
-              dqk = dqk + 1;
+              dqk += 1;
             }
           },
           _ => {
@@ -210,7 +210,7 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
                 },
                 _ => {},
               }
-              oi = oi + 1;
+              oi += 1;
             }
           },
           IrOp.Store(_, base, val, _) => {
@@ -250,7 +250,7 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
                   if ivs.get(r as usize + k).get().end < pos {
                     ivs.get(r as usize + k).get().end = pos;
                   }
-                  k = k + 1;
+                  k += 1;
                 }
               },
               _ => {},
@@ -304,12 +304,12 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
                     if r as usize + qcr as usize < nr && ivs.get(r as usize + qcr as usize).get().end < pos {
                       ivs.get(r as usize + qcr as usize).get().end = pos;
                     }
-                    qcr = qcr + 1;
+                    qcr += 1;
                   }
                 },
                 _ => {},
               }
-              ci = ci + 1;
+              ci += 1;
             }
           },
           IrOp.CloRef(_, bv2) => {
@@ -334,7 +334,7 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
                   if pr3 as usize + q4 as usize < nr && ivs.get(pr3 as usize + q4 as usize).get().end < pos {
                     ivs.get(pr3 as usize + q4 as usize).get().end = pos;
                   }
-                  q4 = q4 + 1;
+                  q4 += 1;
                 }
               },
               _ => {},
@@ -348,17 +348,17 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
                     if r4c as usize + q5 as usize < nr && ivs.get(r4c as usize + q5 as usize).get().end < pos {
                       ivs.get(r4c as usize + q5 as usize).get().end = pos;
                     }
-                    q5 = q5 + 1;
+                    q5 += 1;
                   }
                 },
                 _ => {},
               }
-              ci4 = ci4 + 1;
+              ci4 += 1;
             }
           },
           _ => {},
         }
-        ii = ii + 1;
+        ii += 1;
       }
       let tpos = bs + 1 + b.insts.len() as i32;
       match b.term {
@@ -372,7 +372,7 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
                 if r as usize + qr as usize < nr && ivs.get(r as usize + qr as usize).get().end < tpos {
                   ivs.get(r as usize + qr as usize).get().end = tpos;
                 }
-                qr = qr + 1;
+                qr += 1;
               }
             },
             _ => {},
@@ -391,12 +391,12 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
                   if r as usize + qe as usize < nr && ivs.get(r as usize + qe as usize).get().end < tpos {
                     ivs.get(r as usize + qe as usize).get().end = tpos;
                   }
-                  qe = qe + 1;
+                  qe += 1;
                 }
               },
               _ => {},
             }
-            qi = qi + 1;
+            qi += 1;
           }
         },
         Term.BrIf(c, _, at, _, ae) => {
@@ -417,12 +417,12 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
                   if r as usize + qe2 as usize < nr && ivs.get(r as usize + qe2 as usize).get().end < tpos {
                     ivs.get(r as usize + qe2 as usize).get().end = tpos;
                   }
-                  qe2 = qe2 + 1;
+                  qe2 += 1;
                 }
               },
               _ => {},
             }
-            qi = qi + 1;
+            qi += 1;
           }
           let mut ri: usize = 0;
           while ri < ae.len() {
@@ -433,24 +433,24 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
                   if r as usize + qe3 as usize < nr && ivs.get(r as usize + qe3 as usize).get().end < tpos {
                     ivs.get(r as usize + qe3 as usize).get().end = tpos;
                   }
-                  qe3 = qe3 + 1;
+                  qe3 += 1;
                 }
               },
               _ => {},
             }
-            ri = ri + 1;
+            ri += 1;
           }
         },
         _ => {},
       }
-      bi = bi + 1;
+      bi += 1;
     }
     let mut pr: usize = 0;
     while pr < nr {
       if ivs.get(pr).get().end < ivs.get(pr).get().start {
         ivs.get(pr).get().end = ivs.get(pr).get().start;
       }
-      pr = pr + 1;
+      pr += 1;
     }
     // the back-edge keep-alive (the loop law): a vreg live at a
     // loop header's entry per the linear walk must stay live TO
@@ -475,13 +475,13 @@ pub fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
                 if iv2.start <= hdr_base && iv2.end > hdr_base && iv2.end < edge_pos {
                   ivs.get(ri2).get().end = edge_pos;
                 }
-                ri2 = ri2 + 1;
+                ri2 += 1;
               }
             }
           },
           _ => {},
         }
-        si = si + 1;
+        si += 1;
       }
     }
   };

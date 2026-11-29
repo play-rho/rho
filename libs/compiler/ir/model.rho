@@ -622,7 +622,7 @@ pub fn IrFunc.set_ret_lanes(mut self, lanes: Vec[u32]) {
 // allocate the next virtual register, recording its type
 pub fn IrFunc.vreg(mut self, ty: IrTy) -> u32 {
   let r = self.next_reg;
-  self.next_reg = self.next_reg + 1;
+  self.next_reg += 1;
   self.reg_tys.push(ty);
   self.reg_lanes.push(lane_k(ty));
   return r;
@@ -641,10 +641,10 @@ pub fn IrFunc.vregs_typed(mut self, ty: IrTy, lanes: Vec[u32]) -> u32 {
   let base = self.next_reg;
   let mut i: u32 = 0;
   while i < n {
-    self.next_reg = self.next_reg + 1;
+    self.next_reg += 1;
     self.reg_tys.push(ty);
     self.reg_lanes.push(lanes.get(i as usize).get());
-    i = i + 1;
+    i += 1;
   }
   return base;
 }
@@ -896,7 +896,7 @@ pub fn IrFunc.widen_buf_lane0_mac(mut self) {
           },
           _ => {},
         }
-        ii = ii + 1;
+        ii += 1;
       }
       // THE PARAM PROPAGATION: a block param fed by a lane-1
       // edge arg carries the same pointer across the edge —
@@ -918,7 +918,7 @@ pub fn IrFunc.widen_buf_lane0_mac(mut self) {
         },
         _ => {},
       }
-      bi = bi + 1;
+      bi += 1;
     }
   }
 }
@@ -973,7 +973,7 @@ pub fn IrFunc.widen_edge_args_mac(mut self, bt: usize, args: Vec[Val]) -> bool {
         _ => {},
       }
     }
-    i = i + 1;
+    i += 1;
   }
   return flipped;
 }
@@ -1039,7 +1039,7 @@ pub fn ir_fn_name(m: Module, f: Node) -> string {
   let mut overs = 0;
   for d in m.pf.decls.items() {
     if d.kind == NodeKind.Fn && d.name == f.name && d.owner == f.owner {
-      overs = overs + 1;
+      overs += 1;
     }
     if d.kind == NodeKind.ImplDecl {
       for mm in d.methods.items() {
@@ -1047,7 +1047,7 @@ pub fn ir_fn_name(m: Module, f: Node) -> string {
           continue;
         }
         if mm.name == f.name && mm.owner == f.owner {
-          overs = overs + 1;
+          overs += 1;
         }
       }
     }
@@ -1058,16 +1058,16 @@ pub fn ir_fn_name(m: Module, f: Node) -> string {
   let mut sig = "#" + format("{}", f.params.len() as i64);
   let mut pi: usize = 0;
   while pi < f.params.len() {
-    sig = sig + ".";
+    sig += ".";
     match f.params.get(pi).get().ty {
       Option.Some(t) => {
-        sig = sig + render(t);
+        sig += render(t);
       },
       Option.None => {
-        sig = sig + "_";
+        sig += "_";
       },
     }
-    pi = pi + 1;
+    pi += 1;
   }
   return base + sig;
 }

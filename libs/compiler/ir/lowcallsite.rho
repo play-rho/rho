@@ -107,11 +107,11 @@ pub fn low_pack_variadic[WC: LowExprCore](mut lw: Lower, e: Node, from: i32, el:
           let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
           let w2 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
           if lk == 1 || lk == 3 {
-            bo = bo + 8;
+            bo += 8;
           } else {
-            bo = bo + 4;
+            bo += 4;
           }
-          li = li + 1;
+          li += 1;
         }
       },
       Option.None => {
@@ -127,7 +127,7 @@ pub fn low_pack_variadic[WC: LowExprCore](mut lw: Lower, e: Node, from: i32, el:
         }
       },
     }
-    i = i + 1;
+    i += 1;
   }
   let cnt = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(n)));
   let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
@@ -151,7 +151,7 @@ fn push_cand_unique(mut cands: Vec[Node], mut homes: Vec[Module], f: Node, home:
     if cands.get(i).get() == f {
       return;
     }
-    i = i + 1;
+    i += 1;
   }
   cands.push(f);
   homes.push(home);
@@ -195,7 +195,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                       pw = Option.Some(ps2[ai as usize]);
                     }
                     args.push(wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), pw));
-                    ai = ai + 1;
+                    ai += 1;
                   }
                   let key = ext_key(it.ext_mod, it.name, it.ty_ann.get());
                   // E1's linux seats: THE ANCHORS intercepted at the
@@ -276,7 +276,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                             IrTy.I64
                           };
                           margs.push(Val.Reg(materialize(mut lw, args.get(mi2).get(), mt2)));
-                          mi2 = mi2 + 1;
+                          mi2 += 1;
                         }
                       }
                       if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {
@@ -936,7 +936,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
           let mut i: usize = 0;
           while i < overs.len() {
             push_cand_unique(mut cands, mut homes, overs.get(i).get().f, overs.get(i).get().home);
-            i = i + 1;
+            i += 1;
           }
         },
         Option.None => {},
@@ -964,7 +964,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
         if !is_method {
           push_cand_unique(mut cands, mut homes, o.f, o.home);
         }
-        i = i + 1;
+        i += 1;
       }
     },
     Option.None => {},
@@ -983,7 +983,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
                   let mut i: usize = 0;
                   while i < overs.len() {
                     push_cand_unique(mut cands, mut homes, overs.get(i).get().f, overs.get(i).get().home);
-                    i = i + 1;
+                    i += 1;
                   }
                 },
                 Option.None => {},
@@ -1009,9 +1009,9 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
     let okc = !variadic && e.args.len() == fixed || variadic && e.args.len() >= fixed - 1;
     if okc {
       picked = i as i32;
-      hits = hits + 1;
+      hits += 1;
     }
-    i = i + 1;
+    i += 1;
   }
   if hits > 1 {
     picked = -1;
@@ -1020,7 +1020,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
     while ci < cands.len() {
       let c = cands.get(ci).get();
       if c.params.len() != e.args.len() {
-        ci = ci + 1;
+        ci += 1;
         continue;
       }
       // a GENERIC candidate never exact-matches: its param types
@@ -1028,8 +1028,8 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
       // lookup below) is its disambiguator (H1.20)
       if c.gparams.len() > 0 {
         picked = ci as i32;
-        hits = hits + 1;
-        ci = ci + 1;
+        hits += 1;
+        ci += 1;
         continue;
       }
       let mut ok = true;
@@ -1043,13 +1043,13 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
         if !same(at, pt) && !same(at, Ty.Err) {
           ok = false;
         }
-        ai = ai + 1;
+        ai += 1;
       }
       if ok {
         picked = ci as i32;
-        hits = hits + 1;
+        hits += 1;
       }
-      ci = ci + 1;
+      ci += 1;
     }
   }
   if hits == 0 {
@@ -1109,7 +1109,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
       return Val.I64(0);
     }
     args.push(v);
-    ai = ai + 1;
+    ai += 1;
   }
   if tvar {
     let el = match target.params.get(tfixed - 1).get().ty {

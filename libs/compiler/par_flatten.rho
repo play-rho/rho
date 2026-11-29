@@ -151,7 +151,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
         sds0.push(Vec.default());
         cds0.push(Vec.default());
         eds0.push(Vec.default());
-        zi = zi + 1;
+        zi += 1;
       }
     };
     // I-2 (the table replay): the warm read — a gated
@@ -338,7 +338,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
             let mut si3: usize = 0;
             while si3 < sds.len() {
               slocals.push(sds.get(si3).get().local_id);
-              si3 = si3 + 1;
+              si3 += 1;
             }
           };
           {
@@ -351,7 +351,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                     found2 = true;
                     sglobs.push(sids.get(ki3).get());
                   }
-                  ki3 = ki3 + 1;
+                  ki3 += 1;
                 }
               };
               if !found2 {
@@ -369,7 +369,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                 // stays so the stamp remap stays total;
                 // a stamp that ever rode one of these
                 // ids would refuse at synth, loudly)
-                snext = snext + 1;
+                snext += 1;
               }
             }
           };
@@ -384,7 +384,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                   if ekeys.get(ki5).get() == ed.key {
                     efound = true;
                   }
-                  ki5 = ki5 + 1;
+                  ki5 += 1;
                 }
               };
               if !efound {
@@ -405,7 +405,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
             let mut ci3: usize = 0;
             while ci3 < cds.len() {
               clocals.push(cds.get(ci3).get().local_id);
-              ci3 = ci3 + 1;
+              ci3 += 1;
             }
           };
           {
@@ -430,7 +430,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                     found3 = true;
                     fidx3 = ki4;
                   }
-                  ki4 = ki4 + 1;
+                  ki4 += 1;
                 }
               };
               if found3 {
@@ -462,7 +462,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                   found = true;
                   gids.push(rids.get(ki2).get());
                 }
-                ki2 = ki2 + 1;
+                ki2 += 1;
               }
             };
             if !found {
@@ -483,7 +483,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                 if d.drop_name[si as usize] == 46 {
                   lastdot = si;
                 }
-                si = si + 1;
+                si += 1;
               }
               let hp = if lastdot < 0 {
                 ""
@@ -501,9 +501,9 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                 Option.Some(par_dummy_node(dn2))
               };
               ls.walkers.push(Layout { key: d.key, decl: par_dummy_node(""), home: par_dummy_module(hp), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: next_id, drop_m: dm, acts: d.acts });
-              next_id = next_id + 1;
+              next_id += 1;
             }
-            di = di + 1;
+            di += 1;
           }
           // I-5 CUT 0 (the remap's no-op law,
           // registered docs-first in incremental.md
@@ -548,7 +548,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                           if slocals.get(j3b).get() == id3 {
                             ins3.op = IrOp.WalkStamp(v3, sglobs.get(j3b).get());
                           }
-                          j3b = j3b + 1;
+                          j3b += 1;
                         }
                       }
                     },
@@ -559,7 +559,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                           if lids.get(j4).get() == id4 {
                             ins3.op = IrOp.WalkStampId(v4, gids.get(j4).get());
                           }
-                          j4 = j4 + 1;
+                          j4 += 1;
                         }
                       }
                     },
@@ -570,7 +570,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                           if lids.get(j5).get() == id5 {
                             ins3.op = IrOp.WalkStampReg(v5, gids.get(j5).get());
                           }
-                          j5 = j5 + 1;
+                          j5 += 1;
                         }
                       }
                     },
@@ -583,7 +583,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                           if clocals.get(j10).get() == ix10 {
                             ins3.op = IrOp.EqStep(cglobs.get(j10).get());
                           }
-                          j10 = j10 + 1;
+                          j10 += 1;
                         }
                       }
                     },
@@ -594,25 +594,25 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                           if clocals.get(j11).get() == ix11 {
                             ins3.op = IrOp.HashStep(cglobs.get(j11).get());
                           }
-                          j11 = j11 + 1;
+                          j11 += 1;
                         }
                       }
                     },
                     _ => {},
                   }
                   b3.insts.set(ii3, ins3);
-                  ii3 = ii3 + 1;
+                  ii3 += 1;
                 }
                 f3.blocks.set(bi3, b3);
-                bi3 = bi3 + 1;
+                bi3 += 1;
               }
               fg.set(fi2, f3);
-              fi2 = fi2 + 1;
+              fi2 += 1;
             }
             w1o.frags.set(oi, fg);
           }
         }
-        oi = oi + 1;
+        oi += 1;
       }
       // flatten in ordinal order (a sidecar hit's
       // POST-REWRITE fns ride in place of the
@@ -642,9 +642,9 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
         let mut gi2: usize = 0;
         while gi2 < fg2.len() {
           funcs.push(fg2.get(gi2).get());
-          gi2 = gi2 + 1;
+          gi2 += 1;
         }
-        oi2 = oi2 + 1;
+        oi2 += 1;
       }
       rw_coarse = inc_coarse;
       rw_items = piv;

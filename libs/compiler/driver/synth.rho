@@ -166,7 +166,7 @@ fn rc_op_names(o: IrOp, r: u32) -> bool {
         if rc_val_names(vals.get(i).get(), r) {
           return true;
         }
-        i = i + 1;
+        i += 1;
       }
       return false;
     },
@@ -185,7 +185,7 @@ fn rc_op_names(o: IrOp, r: u32) -> bool {
         if rc_val_names(vals.get(i).get(), r) {
           return true;
         }
-        i = i + 1;
+        i += 1;
       }
       return false;
     },
@@ -195,7 +195,7 @@ fn rc_op_names(o: IrOp, r: u32) -> bool {
         if rc_val_names(args.get(i).get(), r) {
           return true;
         }
-        i = i + 1;
+        i += 1;
       }
       return false;
     },
@@ -238,7 +238,7 @@ fn rc_op_names(o: IrOp, r: u32) -> bool {
         if rc_val_names(vals.get(i).get(), r) {
           return true;
         }
-        i = i + 1;
+        i += 1;
       }
       return false;
     },
@@ -260,7 +260,7 @@ fn rc_op_names(o: IrOp, r: u32) -> bool {
         if rc_val_names(args.get(i).get(), r) {
           return true;
         }
-        i = i + 1;
+        i += 1;
       }
       return false;
     },
@@ -461,7 +461,7 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
       if pr as usize < nr {
         owns.set(pr as usize, true);
       }
-      pi = pi + 1;
+      pi += 1;
     }
     for b in f.blocks.items() {
       {
@@ -471,7 +471,7 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
           if qr as usize < nr {
             owns.set(qr as usize, true);
           }
-          qi = qi + 1;
+          qi += 1;
         }
       };
       for ins in b.insts.items() {
@@ -562,8 +562,8 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
                 if ins.dst as usize < nr {
                   immortal.set(ins.dst as usize, immortal.get(r as usize).get());
                 }
-                dropped = dropped + 1;
-                wins = wins + 1;
+                dropped += 1;
+                wins += 1;
                 cut = true;
               } else {
                 if RC_ELIDE_WIN > 0 && (rc_elide_ty_ok(ty) || ty == IrTy.Ref) && wins < RC_ELIDE_WIN_MAX && r as usize < nr && owns.get(r as usize).get() {
@@ -611,7 +611,7 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
                         break;
                       }
                     }
-                    k = k + 1;
+                    k += 1;
                   }
                   if jj >= 0 {
                     // the copy keeps d's own value and lifetime —
@@ -634,7 +634,7 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
                             Val.Reg(r2m) => {
                               if r2m as usize < nr && immortal.get(r2m as usize).get() != 0 {
                                 mid_cut = true;
-                                dropped = dropped + 1;
+                                dropped += 1;
                               }
                             },
                             _ => {},
@@ -645,10 +645,10 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
                       if !mid_cut {
                         ni.push(mid);
                       }
-                      m = m + 1;
+                      m += 1;
                     }
-                    dropped = dropped + 2;
-                    wins = wins + 1;
+                    dropped += 2;
+                    wins += 1;
                     ii = jj as usize;
                     cut = true;
                   }
@@ -664,7 +664,7 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
               if RC_ELIDE_IMMORTAL > 0 && r as usize < nr && immortal.get(r as usize).get() != 0 {
                 // the pool/fn-table guard no-ops the call — nothing
                 // observed, nothing counted, the op leaves
-                dropped = dropped + 1;
+                dropped += 1;
                 cut = true;
               }
             },
@@ -676,10 +676,10 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
       if !cut {
         ni.push(ins);
       }
-      ii = ii + 1;
+      ii += 1;
     }
     b.insts = ni;
-    bi = bi + 1;
+    bi += 1;
   }
   return dropped;
 }
@@ -834,7 +834,7 @@ pub fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string 
       }
     }
     b.insts = ni;
-    bi = bi + 1;
+    bi += 1;
   }
   return "";
 }
@@ -894,7 +894,7 @@ pub fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) 
               if keys.get(ki).get() == key {
                 idx = ki as i64;
               }
-              ki = ki + 1;
+              ki += 1;
             }
           };
           if idx < 0 {
@@ -950,7 +950,7 @@ pub fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) 
               if keys.get(ki).get() == key {
                 idx = ki as i64;
               }
-              ki = ki + 1;
+              ki += 1;
             }
           };
           if idx < 0 {
@@ -1053,7 +1053,7 @@ pub fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) 
       }
     }
     b.insts = ni;
-    bi = bi + 1;
+    bi += 1;
   }
   return "";
 }
@@ -1084,7 +1084,7 @@ pub fn rt_has(rt: Vec[string], name: string) -> bool {
     if rt.get(i).get() == name {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }
@@ -1114,7 +1114,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
           match targs.get(ci).get() {
             Val.I64(x) => {
               let vreg = f.next_reg;
-              f.next_reg = f.next_reg + 1;
+              f.next_reg += 1;
               f.reg_tys.push(IrTy.I64);
               f.reg_lanes.push(1);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
@@ -1122,7 +1122,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
             },
             Val.F64v(x) => {
               let vreg = f.next_reg;
-              f.next_reg = f.next_reg + 1;
+              f.next_reg += 1;
               f.reg_tys.push(IrTy.F64);
               f.reg_lanes.push(3);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
@@ -1132,7 +1132,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
               nargs.push(targs.get(ci).get());
             },
           }
-          ci = ci + 1;
+          ci += 1;
         }
         b.term = Term.Br(bt, nargs);
       },
@@ -1143,7 +1143,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
           match at.get(ci).get() {
             Val.I64(x) => {
               let vreg = f.next_reg;
-              f.next_reg = f.next_reg + 1;
+              f.next_reg += 1;
               f.reg_tys.push(IrTy.I64);
               f.reg_lanes.push(1);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
@@ -1151,7 +1151,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
             },
             Val.F64v(x) => {
               let vreg = f.next_reg;
-              f.next_reg = f.next_reg + 1;
+              f.next_reg += 1;
               f.reg_tys.push(IrTy.F64);
               f.reg_lanes.push(3);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
@@ -1161,7 +1161,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
               nat.push(at.get(ci).get());
             },
           }
-          ci = ci + 1;
+          ci += 1;
         }
         let mut nae: Vec[Val] = Vec.default();
         let mut cj: usize = 0;
@@ -1169,7 +1169,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
           match ae.get(cj).get() {
             Val.I64(x) => {
               let vreg = f.next_reg;
-              f.next_reg = f.next_reg + 1;
+              f.next_reg += 1;
               f.reg_tys.push(IrTy.I64);
               f.reg_lanes.push(1);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
@@ -1177,7 +1177,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
             },
             Val.F64v(x) => {
               let vreg = f.next_reg;
-              f.next_reg = f.next_reg + 1;
+              f.next_reg += 1;
               f.reg_tys.push(IrTy.F64);
               f.reg_lanes.push(3);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
@@ -1187,7 +1187,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
               nae.push(ae.get(cj).get());
             },
           }
-          cj = cj + 1;
+          cj += 1;
         }
         b.term = Term.BrIf(c, bt, nat, be, nae);
       },
@@ -1209,14 +1209,14 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
               if sigs.get(si).get().name == cname {
                 planes = Option.Some(sigs.get(si).get().planes);
               }
-              si = si + 1;
+              si += 1;
             }
           };
           while ci < cargs.len() {
             match cargs.get(ci).get() {
               Val.I64(x) => {
                 let vreg = f.next_reg;
-                f.next_reg = f.next_reg + 1;
+                f.next_reg += 1;
                 f.reg_tys.push(IrTy.I64);
                 f.reg_lanes.push(1);
                 ni.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
@@ -1236,7 +1236,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                   Option.None => {},
                 }
                 let vreg = f.next_reg;
-                f.next_reg = f.next_reg + 1;
+                f.next_reg += 1;
                 let cty = if pln == 2 {
                   IrTy.F32
                 } else {
@@ -1252,7 +1252,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                 nargs.push(cargs.get(ci).get());
               },
             }
-            ci = ci + 1;
+            ci += 1;
           }
           if any_const {
             ni.push(Inst { dst: ins.dst, op: IrOp.Call(cname, nargs) });
@@ -1266,7 +1266,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
           match sv {
             Val.I64(x) => {
               let vreg = f.next_reg;
-              f.next_reg = f.next_reg + 1;
+              f.next_reg += 1;
               f.reg_tys.push(IrTy.I64);
               f.reg_lanes.push(1);
               ni.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
@@ -1275,7 +1275,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
             },
             Val.F64v(x) => {
               let vreg = f.next_reg;
-              f.next_reg = f.next_reg + 1;
+              f.next_reg += 1;
               f.reg_tys.push(IrTy.F64);
               f.reg_lanes.push(3);
               ni.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
@@ -1295,7 +1295,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
           match cv2 {
             Val.F64v(x2) => {
               let vreg = f.next_reg;
-              f.next_reg = f.next_reg + 1;
+              f.next_reg += 1;
               f.reg_tys.push(IrTy.F64);
               f.reg_lanes.push(3);
               ni.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x2)) });
@@ -1312,7 +1312,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
       }
     }
     f.blocks.get(bi).get().insts = ni;
-    bi = bi + 1;
+    bi += 1;
   }
   // THE TYPE-FILE INVARIANT's honest gate: after the fixup every
   // fn's three files agree (the stamp rewrite's vreg() seats

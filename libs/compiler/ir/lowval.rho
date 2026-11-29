@@ -220,11 +220,11 @@ pub fn low_field_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
           let lv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(lk, Val.Reg(b), li as u32));
           let _w4 = lw.f.emit(lw.cur, lt2, IrOp.Store(lt2, Val.Reg(rr), Val.Reg(lv), off + bo));
           if lk == 1 || lk == 3 {
-            bo = bo + 8;
+            bo += 8;
           } else {
-            bo = bo + 4;
+            bo += 4;
           }
-          li = li + 1;
+          li += 1;
         }
         if is_rc(lw, rt) {
           let _rb5 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
@@ -487,12 +487,12 @@ pub fn low_closure[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc
         caps.get(ci).get().off = off;
         let mut wi: usize = 0;
         while wi < ws.len() {
-          off = off + ws.get(wi).get();
-          wi = wi + 1;
+          off += ws.get(wi).get();
+          wi += 1;
         }
       },
     }
-    ci = ci + 1;
+    ci += 1;
   }
   // a managed capture seats a walker (one synthetic Layout per
   // closure, appended to the shared walker table — gen_module
@@ -514,10 +514,10 @@ pub fn low_closure[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc
         Option.None => {},
       }
     }
-    mi = mi + 1;
+    mi += 1;
   }
   let fname = lw.f.name + "$cl" + format("{}", lw.nclos as i64);
-  lw.nclos = lw.nclos + 1;
+  lw.nclos += 1;
   let mut wid: u32 = 0;
   if managed {
     // cut 2c — THE IDEMPOTENT BOX LAW: the capture box is keyed
@@ -532,7 +532,7 @@ pub fn low_closure[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc
         if lw.ls.walkers.get(wi0).get().key == fname {
           reuse = lw.ls.walkers.get(wi0).get().walker;
         }
-        wi0 = wi0 + 1;
+        wi0 += 1;
       }
     };
     if reuse > 0 {
@@ -613,7 +613,7 @@ pub fn low_closure[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc
     if lw.err != "" || lw.dead {
       return Val.I64(0);
     }
-    fi = fi + 1;
+    fi += 1;
   }
   // the box's own +1 (alloc arrives at rc 0; the value owns one)
   let _br = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(boxr)));
@@ -684,7 +684,7 @@ pub fn low_closure_fn[WC: LowExprCore](mut lw: Lower, e: Node, fname: string, ca
     let mut cap_mut = false;
     let mut mi = lw.ck.locals.len();
     while mi > 0 {
-      mi = mi - 1;
+      mi -= 1;
       let lo = lw.ck.locals.get(mi).get();
       if lo.name == ce.name {
         cap_mut = lo.is_mut;
@@ -750,7 +750,7 @@ pub fn low_closure_fn[WC: LowExprCore](mut lw: Lower, e: Node, fname: string, ca
   let mut j = mark;
   while j < lw.ck.locals.len() {
     lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
-    j = j + 1;
+    j += 1;
   }
   if lw2.err != "" {
     return Result.Err(lw2.err);
@@ -1139,7 +1139,7 @@ pub fn low_struct_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty],
             if e.fnames.get(li).get() == f.name {
               listed = true;
             }
-            li = li + 1;
+            li += 1;
           }
           let fi2 = field_index_of(l.decl, f.name);
           let ft = l.ftys.get(fi2 as usize).get();
@@ -1156,8 +1156,8 @@ pub fn low_struct_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty],
             }
           };
           if listed {
-            lane_base = lane_base + flanes;
-            ki = ki + 1;
+            lane_base += flanes;
+            ki += 1;
             continue;
           }
           if same(ft, Ty.Str) || is_slice_ty(ft) || is_fn_ty(ft) {
@@ -1205,8 +1205,8 @@ pub fn low_struct_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty],
             }
             let _st2 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(p), Val.Reg(lv), off));
           }
-          lane_base = lane_base + flanes;
-          ki = ki + 1;
+          lane_base += flanes;
+          ki += 1;
         }
       }
       let mut i: usize = fi0;
@@ -1276,11 +1276,11 @@ pub fn low_struct_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty],
                     let lv = lw.f.emit(lw.cur, lt2, IrOp.SlotGet(lk, Val.Reg(b), li as u32));
                     let _w3 = lw.f.emit(lw.cur, lt2, IrOp.Store(lt2, Val.Reg(p), Val.Reg(lv), off + bo));
                     if lk == 1 || lk == 3 {
-                      bo = bo + 8;
+                      bo += 8;
                     } else {
-                      bo = bo + 4;
+                      bo += 4;
                     }
-                    li = li + 1;
+                    li += 1;
                   }
                 },
                 _ => {
@@ -1291,7 +1291,7 @@ pub fn low_struct_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty],
             },
           }
         }
-        i = i + 1;
+        i += 1;
       }
       // zero-safe omitted fields read zero (the kernel fills)
       let r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(p)));
@@ -1322,7 +1322,7 @@ pub fn low_field[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
     let mut ci: usize = 0;
     while ci < recv0.segs.len() {
       combined.push(recv0.segs.get(ci).get());
-      ci = ci + 1;
+      ci += 1;
     }
     combined.push(e.name);
     match resolve_path(lw.ck, lw.ck.cur_mod, combined) {
@@ -1335,7 +1335,7 @@ pub fn low_field[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
               if fd.params.get(vi).get().variadic {
                 plain = false;
               }
-              vi = vi + 1;
+              vi += 1;
             }
             match q.home {
               Option.Some(h) => {
@@ -1553,11 +1553,11 @@ pub fn low_field[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
             let lv = lw.f.emit(lw.cur, lt2, IrOp.Load(lt2, Val.Reg(rr), off + bo));
             let _w2 = lw.f.emit(lw.cur, lt2, IrOp.SlotSet(lk, Val.Reg(out), Val.Reg(lv), li as u32));
             if lk == 1 || lk == 3 {
-              bo = bo + 8;
+              bo += 8;
             } else {
-              bo = bo + 4;
+              bo += 4;
             }
-            li = li + 1;
+            li += 1;
           }
           if ty_agg_managed(lw, ft) {
             low_agg_ref_walk(mut lw, out, ft, true);

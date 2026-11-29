@@ -126,7 +126,7 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
             sds2.push(Vec.default());
             cds2.push(Vec.default());
             eds2.push(Vec.default());
-            zi2 = zi2 + 1;
+            zi2 += 1;
           }
         };
         // I-2 (the table replay), the sequential road's
@@ -208,14 +208,14 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
         let d = m.pf.decls.get(di).get();
         if d.kind == NodeKind.Fn {
           if d.gparams.len() > 0 {
-            di = di + 1;
+            di += 1;
             continue;
           }
           if d.owner != "" {
             match lookup_type(ck, m, d.owner) {
               Option.Some(ots) => {
                 if ots.decl.gparams.len() > 0 {
-                  di = di + 1;
+                  di += 1;
                   continue;
                 }
               },
@@ -237,10 +237,10 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
                 return Result.Err(le2);
               }
             }
-            ki = ki + 1;
+            ki += 1;
           }
         }
-        di = di + 1;
+        di += 1;
       }
     }
     {
@@ -249,14 +249,14 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
       while di2 < pm.pf.decls.len() {
         let d2 = pm.pf.decls.get(di2).get();
         if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
-          di2 = di2 + 1;
+          di2 += 1;
           continue;
         }
         if d2.owner != "" {
           match lookup_type(ck, pm, d2.owner) {
             Option.Some(ots) => {
               if ots.decl.gparams.len() > 0 {
-                di2 = di2 + 1;
+                di2 += 1;
                 continue;
               }
             },
@@ -267,7 +267,7 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
         if le5 != "" {
           return Result.Err(le5);
         }
-        di2 = di2 + 1;
+        di2 += 1;
       }
     };
     {

@@ -71,7 +71,7 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
       if len(sv) > 0 {
         offs.push(total);
         strs.push(sv);
-        total = total + len(sv) as i64;
+        total += len(sv) as i64;
       }
     }
   };
@@ -95,7 +95,7 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
               if strs.get(si).get() == sv {
                 off = offs.get(si).get();
               }
-              si = si + 1;
+              si += 1;
             }
             if off < 0 {
               // the EMPTY literal seats at offset 0: a zero-length
@@ -110,7 +110,7 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
               }
               strs.push(sv);
               offs.push(off);
-              total = total + len(sv) as i64;
+              total += len(sv) as i64;
             }
             ni.push(Inst { dst: ins.dst, op: IrOp.Const(Val.I64(base + off)) });
             ni.push(Inst { dst: ins.dst + 1, op: IrOp.Const(Val.I64(len(sv) as i64)) });
@@ -123,7 +123,7 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
         }
       }
       b.insts = ni;
-      bi = bi + 1;
+      bi += 1;
     }
   }
   if total > 1048576 {
@@ -146,7 +146,7 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
     for ci in 0..len(sv) {
       pool[base + ci] = sv[ci];
     }
-    pi = pi + 1;
+    pi += 1;
   }
   return Result.Ok(pool);
 }
@@ -181,7 +181,7 @@ pub fn native_pool_patch_fn(mut f: IrFunc, t: PoolTab, base: i64) -> string {
             if t.strs.get(si).get() == sv {
               off = t.offs.get(si).get();
             }
-            si = si + 1;
+            si += 1;
           }
           if off < 0 {
             return "native: a live literal absent from the rows pool table: " + f.name;
@@ -198,7 +198,7 @@ pub fn native_pool_patch_fn(mut f: IrFunc, t: PoolTab, base: i64) -> string {
     }
     b.insts = ni;
     f.blocks.set(bi, b);
-    bi = bi + 1;
+    bi += 1;
   }
   return "";
 }
@@ -233,7 +233,7 @@ pub fn native_replay_stub(mut f: IrFunc, tgts: Vec[string], t: PoolTab, base: i6
             if tgts.get(di2).get() == nm {
               hit = true;
             }
-            di2 = di2 + 1;
+            di2 += 1;
           }
           if hit {
             ins.op = IrOp.FnRef("k.fnt$" + nm);
@@ -242,10 +242,10 @@ pub fn native_replay_stub(mut f: IrFunc, tgts: Vec[string], t: PoolTab, base: i6
         _ => {},
       }
       b.insts.set(ii, ins);
-      ii = ii + 1;
+      ii += 1;
     }
     f.blocks.set(bi, b);
-    bi = bi + 1;
+    bi += 1;
   }
   let pe = native_pool_patch_fn(mut f, t, base);
   if pe != "" {
@@ -269,7 +269,7 @@ pub fn native_lower_pool_rows(funcs: Vec[IrFunc], names: Vec[string], per: Vec[V
     if pe != "" {
       return Result.Err(pe);
     }
-    fi = fi + 1;
+    fi += 1;
   }
   let mut pool = make([]u8, t.total as usize, 0);
   let mut pi: usize = 0;
@@ -279,7 +279,7 @@ pub fn native_lower_pool_rows(funcs: Vec[IrFunc], names: Vec[string], per: Vec[V
     for ci in 0..len(sv) {
       pool[bo + ci] = sv[ci];
     }
-    pi = pi + 1;
+    pi += 1;
   }
   return Result.Ok(pool);
 }
@@ -404,7 +404,7 @@ pub fn native_mac_print_rewrite_w(funcs: Vec[IrFunc], mut pool: MacPool, mut fnl
                 if drops.get(di2).get() == rb {
                   dropped = true;
                 }
-                di2 = di2 + 1;
+                di2 += 1;
               }
             },
             _ => {},
@@ -413,15 +413,15 @@ pub fn native_mac_print_rewrite_w(funcs: Vec[IrFunc], mut pool: MacPool, mut fnl
             ni.push(ins);
           }
         } else {
-          ii = ii + extra - 1;
+          ii += extra - 1;
         }
-        ii = ii + 1;
+        ii += 1;
       }
       b.insts = ni;
-      bi = bi + 1;
+      bi += 1;
     }
     fnlits.push(mylits);
-    fi = fi + 1;
+    fi += 1;
   }
   return "";
 }
@@ -496,7 +496,7 @@ pub fn native_fntramp_for(tf: IrFunc) -> IrFunc {
     let mut ri: usize = 0;
     while ri < tf.ret_lanes.len() {
       t.ret_lanes.push(tf.ret_lanes.get(ri).get());
-      ri = ri + 1;
+      ri += 1;
     }
   };
   t.push_block(block_new(0));
@@ -518,7 +518,7 @@ pub fn native_fntramp_for(tf: IrFunc) -> IrFunc {
             lane_k(pp.ty)
           };
           lanes.push(lnp);
-          q = q + 1;
+          q += 1;
         }
       };
       // param_row allocates the width AND records the signature
@@ -537,7 +537,7 @@ pub fn native_fntramp_for(tf: IrFunc) -> IrFunc {
       let mut ri2: usize = 0;
       while ri2 < tf.ret_lanes.len() {
         rl.push(tf.ret_lanes.get(ri2).get());
-        ri2 = ri2 + 1;
+        ri2 += 1;
       }
     } else {
       rl.push(0);
@@ -577,7 +577,7 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
                 if targets.get(di).get() == nm {
                   dupe = true;
                 }
-                di = di + 1;
+                di += 1;
               }
               if !dupe {
                 let mut fj: usize = 0;
@@ -588,13 +588,13 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
                     }
                     fj = funcs.len();
                   }
-                  fj = fj + 1;
+                  fj += 1;
                 }
               }
             },
             _ => {},
           }
-          ii = ii + 1;
+          ii += 1;
         }
       }
     }
@@ -617,7 +617,7 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
                 if targets.get(di2).get() == nm {
                   hit = true;
                 }
-                di2 = di2 + 1;
+                di2 += 1;
               }
               if hit {
                 keep = Inst { dst: ins.dst, op: IrOp.FnRef("k.fnt$" + nm) };
@@ -628,7 +628,7 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
           ni.push(keep);
         }
         b.insts = ni;
-        bi = bi + 1;
+        bi += 1;
       }
     }
   };
@@ -642,7 +642,7 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
           out.push(native_fntramp_for(funcs.get(fj2).get()));
           fj2 = funcs.len();
         }
-        fj2 = fj2 + 1;
+        fj2 += 1;
       }
     }
   };
@@ -676,7 +676,7 @@ pub fn native_synth_fntramps_w(funcs: Vec[IrFunc], targets: Vec[string], shapes:
                 if targets.get(di2).get() == nm {
                   hit = true;
                 }
-                di2 = di2 + 1;
+                di2 += 1;
               }
               if hit {
                 keep = Inst { dst: ins.dst, op: IrOp.FnRef("k.fnt$" + nm) };
@@ -687,7 +687,7 @@ pub fn native_synth_fntramps_w(funcs: Vec[IrFunc], targets: Vec[string], shapes:
           ni.push(keep);
         }
         b.insts = ni;
-        bi = bi + 1;
+        bi += 1;
       }
     }
   };
@@ -702,7 +702,7 @@ pub fn native_synth_fntramps_w(funcs: Vec[IrFunc], targets: Vec[string], shapes:
           seated = true;
           fj2 = funcs.len();
         }
-        fj2 = fj2 + 1;
+        fj2 += 1;
       }
       if !seated {
         let mut si3: usize = 0;
@@ -712,7 +712,7 @@ pub fn native_synth_fntramps_w(funcs: Vec[IrFunc], targets: Vec[string], shapes:
             seated = true;
             si3 = shapes.len();
           }
-          si3 = si3 + 1;
+          si3 += 1;
         }
       }
       if !seated {

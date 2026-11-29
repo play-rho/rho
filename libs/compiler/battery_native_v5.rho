@@ -580,7 +580,14 @@ test "native seam N1.1f-6: the FNV hash family pins its bytes (both ISAs, the ke
   match rt_fn_bytes_amd64("k.fnv_i64") {
     Result.Ok(b) => {
       // the 64-lane mix (P6's hash-function cut — the wasm
-      // kernel_eq twin's three-round form): 4C 8B F0 (mov r8,rsi);
+      // kernel_eq twin's three-round form): 49 89 F0 (mov r8,rsi —
+      // the emitter's 89 /r seating: REX.WB, rsi in the reg lane,
+      // r8 in the rm lane; 4C 8B F0 is the OTHER encoding of the
+      // same move and is what the cut's first draft of these pins
+      // carried — re-derived 2026-11-29 session 206 after the
+      // tier-1 red, every other pinned position held, and the
+      // re-derived set byte-matches the cross-compiled
+      // linux/amd64 artifact's k.fnv_i64 whole, 68/68);
       // xor r8,rdi = 49 31 F8 (REX.WB — r8 rides the R/M field;
       // the r11 eor's own law); the two mix-constant movabs
       // 49 B9/49 BA (A = 0xbf58476d1ce4e5b9, B =
@@ -591,7 +598,7 @@ test "native seam N1.1f-6: the FNV hash family pins its bytes (both ISAs, the ke
       // mn_imul_r64(8,10) encodes C2, the first draft's D1 read
       // the source into REG); the SysV return seat mov rax,r8 + ret
       assert(len(b) == 68);
-      assert(b[0] == 76 && b[1] == 139 && b[2] == 240);
+      assert(b[0] == 73 && b[1] == 137 && b[2] == 240);
       assert(b[3] == 73 && b[4] == 49 && b[5] == 248);
       assert(b[6] == 73 && b[7] == 185 && b[8] == 185 && b[9] == 229 && b[12] == 109 && b[13] == 71 && b[15] == 191);
       assert(b[16] == 73 && b[17] == 186 && b[18] == 235 && b[19] == 17 && b[22] == 187 && b[23] == 73 && b[25] == 148);

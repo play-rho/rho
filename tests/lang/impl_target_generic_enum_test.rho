@@ -1,0 +1,23 @@
+// spec: W.R19 B6 — the target-spell's arity law, pass-side edge:
+// a bracketed target on a GENERIC ENUM matches the enum's own
+// parameter list and the impl is lawful — the Eq impl dispatches
+// through the user's eq (the law reads the shared gparams field,
+// every decl kind; a mismatched count refuses at the declaration,
+// tests/diag/impl_target_arity_test.rho's row)
+// exit: 0
+// out: true
+enum Opt2[T] {
+  None,
+  Some(T),
+}
+impl[T] Eq for Opt2[T] {
+  fn eq(self, other: Opt2[T]) -> bool {
+    return true;
+  }
+}
+fn main() -> i32 {
+  let a = Opt2.Some(1);
+  let b = Opt2.Some(2);
+  printf("{}\n", a == b);
+  return 0;
+}

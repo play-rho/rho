@@ -395,7 +395,7 @@ pub fn rt_amd64_str(mut a: Asm, s: string, base: string) {
     let mut z = 0;
     while z < len(s) as i32 {
       a.emit8(s[z as usize]);
-      z = z + 1;
+      z += 1;
     }
   };
   a.label(base + "ov");

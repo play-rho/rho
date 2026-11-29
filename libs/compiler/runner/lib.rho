@@ -42,7 +42,7 @@ pub fn sorted_names(names: []string) -> []string {
         out[k + gap] = t;
         swapped = true;
       }
-      k = k + 1;
+      k += 1;
     }
   }
   return out;
@@ -59,7 +59,7 @@ pub fn str_gt(a: string, b: string) -> bool {
     if a[i as usize] != b[i as usize] {
       return a[i as usize] > b[i as usize];
     }
-    i = i + 1;
+    i += 1;
   }
   return len(a) > len(b);
 }
@@ -76,12 +76,12 @@ pub fn str_contains(hay: string, needle: string) -> bool {
       if hay[i + k] != needle[k] {
         hit = false;
       }
-      k = k + 1;
+      k += 1;
     }
     if hit {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   return false;
 }
@@ -116,12 +116,12 @@ pub fn case_fuel_of(pin: u64) -> u64 {
         Result.Err(_) => {
           // an invalid export is ignored (boot's getenv+strtoull
           // reads 0 and falls through — the belt is the caller's)
-          i = i + 1;
+          i += 1;
           continue;
         },
       }
     }
-    i = i + 1;
+    i += 1;
   }
   if pin != 0 && pin != FUEL_ERR {
     return pin;
@@ -149,7 +149,7 @@ fn pin_u64(s: string) -> Result[u64, string] {
       return Result.Err("malformed // fuel: '" + s + "' — want plain digits 1..2^64-1");
     }
     v = v * 10 + d;
-    at = at + 1;
+    at += 1;
   }
   if v == 0 {
     return Result.Err("malformed // fuel: '" + s + "' — want plain digits 1..2^64-1");
@@ -170,7 +170,7 @@ fn fuel_pin_of(src: string) -> u64 {
     if starts_with_at(src, "// fuel:", i) {
       let mut j = i + 8;
       while j < len(src) && src[j] != 10 {
-        j = j + 1;
+        j += 1;
       }
       let mut body = take(src, i + 8, j - (i + 8));
       body = trim_ascii(body);
@@ -184,7 +184,7 @@ fn fuel_pin_of(src: string) -> u64 {
       }
       i = j;
     }
-    i = i + 1;
+    i += 1;
   }
   return pin;
 }
@@ -250,9 +250,9 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
         let mut ni: usize = 0;
         while ni < names.len() {
           if matches_filter("block:" + p + ":" + names.get(ni).get(), filter) {
-            surviving = surviving + 1;
+            surviving += 1;
           }
-          ni = ni + 1;
+          ni += 1;
         }
         if surviving > 0 {
           let b = match driver.build_wasm_tests(p) {
@@ -309,7 +309,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
         at = oi;
         oi = order.len();
       }
-      oi = oi + 1;
+      oi += 1;
     }
     if at == order.len() {
       order.push(rows.get(ri).get());
@@ -321,30 +321,30 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
       let mut shift = order.len() - 1;
       while shift > at {
         order.set(shift, order.get(shift - 1).get());
-        shift = shift - 1;
+        shift -= 1;
       }
       order.set(at, rows.get(ri).get());
     }
-    ri = ri + 1;
+    ri += 1;
   }
   let mut text = "";
   let mut passed = 0;
   let mut total = 0;
   for row in order.items() {
-    total = total + 1;
+    total += 1;
     let verdict = if row.is_file {
       run_file_case(row.key, row.fuel)
     } else {
       run_block_case(ctx.mods.get(row.modi as usize).get().m, row.key, row.fuel)
     };
     if verdict.ok {
-      passed = passed + 1;
-      text = text + "ok   " + row.disp + "\n";
+      passed += 1;
+      text += "ok   " + row.disp + "\n";
     } else {
-      text = text + "FAIL " + row.disp + ": " + verdict.why + "\n";
+      text += "FAIL " + row.disp + ": " + verdict.why + "\n";
     }
   }
-  text = text + format("{}/{} passed\n", passed as i64, total as i64);
+  text += format("{}/{} passed\n", passed as i64, total as i64);
   return Result.Ok(RunReport { text, passed, total });
 }
 // one block entry in its own fresh instance (the isolation law:
@@ -412,7 +412,7 @@ fn scan_test_blocks(src: string) -> Vec[string] {
       if boundary {
         let mut j: usize = i + 6;
         while j < n && src[j] != 34 {
-          j = j + 1;
+          j += 1;
         }
         if j < n {
           out.push(take(src, i + 6, j - (i + 6)));
@@ -420,7 +420,7 @@ fn scan_test_blocks(src: string) -> Vec[string] {
         }
       }
     }
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -474,7 +474,7 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
       let mut ci: usize = 0;
       while ci < p2.comments.len() {
         comments.push(comment_text(norm, p2.comments.get(ci).get()));
-        ci = ci + 1;
+        ci += 1;
       }
     },
     Result.Err(e2) => {
@@ -483,11 +483,11 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
       while ln < n {
         let mut e3: usize = ln;
         while e3 < n && norm[e3] != 10 {
-          e3 = e3 + 1;
+          e3 += 1;
         }
         let mut k = ln;
         while k + 1 < e3 && (norm[k] == 32 || norm[k] == 9) {
-          k = k + 1;
+          k += 1;
         }
         if k + 1 < e3 && norm[k] == 47 && norm[k + 1] == 47 {
           comments.push(take(norm, k, e3 - k));
@@ -612,7 +612,7 @@ fn run_file_case(path: string, prescan: u64) -> Verdict {
           if !str_contains(e, h.expects.get(i).get()) {
             return Verdict { ok: false, why: "refusal misses '" + h.expects.get(i).get() + "': " + e };
           }
-          i = i + 1;
+          i += 1;
         }
         return Verdict { ok: true, why: "" };
       },
@@ -670,7 +670,7 @@ fn run_file_case(path: string, prescan: u64) -> Verdict {
       if !final_tail_match(r.out1, h.final_lines) {
         return Verdict { ok: false, why: "run " + format("{}", (r_i + 1) as i64) + "/3: final tail mismatch: got '" + flat_excerpt(r.out1) + "'" };
       }
-      r_i = r_i + 1;
+      r_i += 1;
     }
     return Verdict { ok: true, why: "" };
   }
@@ -692,7 +692,7 @@ fn run_file_case(path: string, prescan: u64) -> Verdict {
   // allocation-count witness rides the ordinary // out: pins
   let mut got_out = r.out1;
   if h.probe_heap {
-    got_out = got_out + "heap: bump=" + format("{}", r.heap_bump as i64) + "\n";
+    got_out += "heap: bump=" + format("{}", r.heap_bump as i64) + "\n";
   }
   // boot's golden law (testrun.c): out/err compare ONLY when pins
   // exist — a run may write more than it pins (the §3 panic rows:
@@ -703,8 +703,8 @@ fn run_file_case(path: string, prescan: u64) -> Verdict {
     let mut want_out = "";
     let mut i: usize = 0;
     while i < h.out_lines.len() {
-      want_out = want_out + h.out_lines.get(i).get() + "\n";
-      i = i + 1;
+      want_out += h.out_lines.get(i).get() + "\n";
+      i += 1;
     }
     if got_out != want_out {
       return Verdict { ok: false, why: "stdout '" + got_out + "' != '" + want_out + "'" };
@@ -714,8 +714,8 @@ fn run_file_case(path: string, prescan: u64) -> Verdict {
     let mut want_err = "";
     let mut j: usize = 0;
     while j < h.err_lines.len() {
-      want_err = want_err + h.err_lines.get(j).get() + "\n";
-      j = j + 1;
+      want_err += h.err_lines.get(j).get() + "\n";
+      j += 1;
     }
     if r.out2 != want_err {
       return Verdict { ok: false, why: "stderr '" + r.out2 + "' != '" + want_err + "'" };
@@ -738,8 +738,8 @@ fn final_tail_match(out: string, finals: Vec[string]) -> bool {
   let mut want = "";
   let mut i: usize = 0;
   while i < finals.len() {
-    want = want + finals.get(i).get() + "\n";
-    i = i + 1;
+    want += finals.get(i).get() + "\n";
+    i += 1;
   }
   if len(out) < len(want) {
     return false;
@@ -758,11 +758,11 @@ fn flat_excerpt(s: string) -> string {
   let mut i: usize = 0;
   while i < len(s) && i < 120 {
     if s[i] == 10 {
-      out = out + "\\n";
+      out += "\\n";
     } else {
-      out = out + take(s, i, 1);
+      out += take(s, i, 1);
     }
-    i = i + 1;
+    i += 1;
   }
   return out;
 }
@@ -800,7 +800,7 @@ fn pin_i32(s: string) -> Result[i32, string] {
     if v > 2147483648 {
       return Result.Err("malformed // exit: '" + s + "' — want [+-]?digits in i32 range");
     }
-    at = at + 1;
+    at += 1;
   }
   if s[0] == 45 {
     v = -v;
@@ -831,7 +831,7 @@ fn ends_with_str(s: string, suf: string) -> bool {
     if s[len(s) - n + i] != suf[i] {
       return false;
     }
-    i = i + 1;
+    i += 1;
   }
   return true;
 }
@@ -852,10 +852,10 @@ fn trim_ascii(s: string) -> string {
   let mut a: usize = 0;
   let mut b: usize = len(s);
   while a < b && (s[a] == 32 || s[a] == 9) {
-    a = a + 1;
+    a += 1;
   }
   while b > a && (s[b - 1] == 32 || s[b - 1] == 9) {
-    b = b - 1;
+    b -= 1;
   }
   return take(s, a, b - a);
 }

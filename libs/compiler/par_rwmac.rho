@@ -67,7 +67,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
               if funcs.get(fcur + ki3s).get().blocks.len() > 0 {
                 stub3 = false;
               }
-              ki3s = ki3s + 1;
+              ki3s += 1;
             }
           };
           if stub3 {
@@ -75,9 +75,9 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
             let mut li3s: usize = 0;
             while li3s < lits3s.len() {
               let _ = mac_pool_off(mut rpool, lits3s.get(li3s).get());
-              li3s = li3s + 1;
+              li3s += 1;
             }
-            nrw = nrw + 1;
+            nrw += 1;
           } else {
             // the sidecar hit: the pool offsets moved
             // (a miss shifted the tail) — re-seat them.
@@ -112,14 +112,14 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                           return Result.Err("inc: rewrite sidecar id drift at ordinal " + format("{}", oi3 as i64));
                         }
                         let rowa = ids3.get(iri).get();
-                        iri = iri + 1;
+                        iri += 1;
                         let mut pa: i64 = -1;
                         let mut wa: usize = 0;
                         while wa < ls.walkers.len() {
                           if ls.walkers.get(wa).get().key == rowa.key {
                             pa = wa as i64 + 1;
                           }
-                          wa = wa + 1;
+                          wa += 1;
                         }
                         if pa < 0 {
                           return Result.Err("inc: rewrite sidecar id absent: " + rowa.key);
@@ -136,14 +136,14 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                           return Result.Err("inc: rewrite sidecar id drift at ordinal " + format("{}", oi3 as i64));
                         }
                         let rowa2 = ids3.get(iri).get();
-                        iri = iri + 1;
+                        iri += 1;
                         let mut pa2: i64 = -1;
                         let mut wa2: usize = 0;
                         while wa2 < ls.walkers.len() {
                           if ls.walkers.get(wa2).get().key == rowa2.key {
                             pa2 = wa2 as i64 + 1;
                           }
-                          wa2 = wa2 + 1;
+                          wa2 += 1;
                         }
                         if pa2 < 0 {
                           return Result.Err("inc: rewrite sidecar id absent: " + rowa2.key);
@@ -160,14 +160,14 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                           return Result.Err("inc: rewrite sidecar id drift at ordinal " + format("{}", oi3 as i64));
                         }
                         let rowa3 = ids3.get(iri).get();
-                        iri = iri + 1;
+                        iri += 1;
                         let mut pa3: i64 = -1;
                         let mut sa3: usize = 0;
                         while sa3 < ls.slice_elem_keys.len() {
                           if ls.slice_elem_keys.get(sa3).get() == rowa3.key {
                             pa3 = sa3 as i64;
                           }
-                          sa3 = sa3 + 1;
+                          sa3 += 1;
                         }
                         if pa3 < 0 {
                           return Result.Err("inc: rewrite sidecar id absent: " + rowa3.key);
@@ -181,14 +181,14 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                           return Result.Err("inc: rewrite sidecar id drift at ordinal " + format("{}", oi3 as i64));
                         }
                         let rowa4 = ids3.get(iri).get();
-                        iri = iri + 1;
+                        iri += 1;
                         let mut pa4: i64 = -1;
                         let mut ca4: usize = 0;
                         while ca4 < ls.cmp_keys.len() {
                           if ls.cmp_keys.get(ca4).get() == rowa4.key {
                             pa4 = ca4 as i64;
                           }
-                          ca4 = ca4 + 1;
+                          ca4 += 1;
                         }
                         if pa4 < 0 {
                           return Result.Err("inc: rewrite sidecar id absent: " + rowa4.key);
@@ -205,14 +205,14 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                           return Result.Err("inc: rewrite sidecar id drift at ordinal " + format("{}", oi3 as i64));
                         }
                         let rowa5 = ids3.get(iri).get();
-                        iri = iri + 1;
+                        iri += 1;
                         let mut pa5: i64 = -1;
                         let mut ca5: usize = 0;
                         while ca5 < ls.cmp_keys.len() {
                           if ls.cmp_keys.get(ca5).get() == rowa5.key {
                             pa5 = ca5 as i64;
                           }
-                          ca5 = ca5 + 1;
+                          ca5 += 1;
                         }
                         if pa5 < 0 {
                           return Result.Err("inc: rewrite sidecar id absent: " + rowa5.key);
@@ -227,12 +227,12 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                       _ => {},
                     }
                     b3a.insts.set(ai, insa);
-                    ai = ai + 1;
+                    ai += 1;
                   }
                   f3a.blocks.set(bi3a, b3a);
-                  bi3a = bi3a + 1;
+                  bi3a += 1;
                 }
-                ki3a = ki3a + 1;
+                ki3a += 1;
               }
             };
             if iri != ids3.len() {
@@ -267,12 +267,12 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                               bad3 = tn3 + " arg is not a register (the fixup law broke)";
                             },
                           }
-                          li3 = li3 + 1;
+                          li3 += 1;
                         }
                       },
                       _ => {},
                     }
-                    ii3 = ii3 + 1;
+                    ii3 += 1;
                   }
                 }
               };
@@ -293,23 +293,23 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                         if preg.get(hi).get() == ins4.dst {
                           ins4.op = IrOp.Const(Val.I64(poff.get(hi).get()));
                         }
-                        hi = hi + 1;
+                        hi += 1;
                       }
                     },
                     _ => {},
                   }
                   b4.insts.set(ii4, ins4);
-                  ii4 = ii4 + 1;
+                  ii4 += 1;
                 }
                 f3.blocks.set(bi4, b4);
-                bi4 = bi4 + 1;
+                bi4 += 1;
               }
-              ki3 = ki3 + 1;
+              ki3 += 1;
             }
             if li3 != lits3.len() {
               return Result.Err("inc: rewrite sidecar literal drift at ordinal " + format("{}", oi3 as i64));
             }
-            nrw = nrw + 1;
+            nrw += 1;
           }
         } else {
           // the live chain on this slice, the pool
@@ -319,7 +319,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
             let mut ki4: usize = 0;
             while ki4 < n3 {
               slice.push(funcs.get(fcur + ki4).get());
-              ki4 = ki4 + 1;
+              ki4 += 1;
             }
           };
           let mut fnlits4: Vec[Vec[string]] = Vec.default();
@@ -334,7 +334,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
               if rce4 != "" {
                 return Result.Err(rce4);
               }
-              ki5 = ki5 + 1;
+              ki5 += 1;
             }
           };
           {
@@ -344,7 +344,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
               if se4 != "" {
                 return Result.Err(se4);
               }
-              ki6 = ki6 + 1;
+              ki6 += 1;
             }
           };
           {
@@ -354,7 +354,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
               if fe4 != "" {
                 return Result.Err(fe4);
               }
-              ki7 = ki7 + 1;
+              ki7 += 1;
             }
           };
           // the sidecar mint: the item's post-rewrite
@@ -379,7 +379,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                 let mut fj5: usize = 0;
                 while fj5 < fl5.len() {
                   flat4.push(fl5.get(fj5).get());
-                  fj5 = fj5 + 1;
+                  fj5 += 1;
                 }
               }
             };
@@ -431,10 +431,10 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                       },
                       _ => {},
                     }
-                    ai10 = ai10 + 1;
+                    ai10 += 1;
                   }
                 }
-                ki10 = ki10 + 1;
+                ki10 += 1;
               }
             };
             let rb4 = rw_rec_build(slice, flat4, idrows4);
@@ -446,8 +446,8 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
             }
           }
         }
-        fcur = fcur + n3;
-        oi3 = oi3 + 1;
+        fcur += n3;
+        oi3 += 1;
       }
       // the synth tail (the walkers ride the live chain
       // whole — their own cache is a later cut)
@@ -457,7 +457,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
           let mut ki8: usize = fcur;
           while ki8 < funcs.len() {
             tail4.push(funcs.get(ki8).get());
-            ki8 = ki8 + 1;
+            ki8 += 1;
           }
         };
         let mut tdl4: Vec[Vec[string]] = Vec.default();
@@ -480,7 +480,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
             if fe5 != "" {
               return Result.Err(fe5);
             }
-            ki9 = ki9 + 1;
+            ki9 += 1;
           }
         }
       }
@@ -501,7 +501,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
         if rce != "" {
           return Result.Err(rce);
         }
-        fi = fi + 1;
+        fi += 1;
       }
     };
     {
@@ -511,7 +511,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
         if se != "" {
           return Result.Err(se);
         }
-        fi = fi + 1;
+        fi += 1;
       }
     };
     {
@@ -521,7 +521,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
         if fe != "" {
           return Result.Err(fe);
         }
-        fi = fi + 1;
+        fi += 1;
       }
     }
   }

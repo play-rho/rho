@@ -68,7 +68,7 @@ pub fn dlinit_head_amd64(mut a: Asm, mut syms: Vec[NativeSym]) {
       a.emit8(((68 + 8 * xk) as i32) as u8);
       a.emit8(36);
       a.emit8(((8 * xk) as i32) as u8);
-      xk = xk + 1;
+      xk += 1;
     }
   };
   // mov rdi, 0x600000; mov rsi, 0x1000; lea rdx,[rsp-0x10]
@@ -124,7 +124,7 @@ pub fn dlinit_head_amd64(mut a: Asm, mut syms: Vec[NativeSym]) {
     let mut wi: i32 = 0;
     while wi < 8 {
       a.emit8((winlen >> 8 * (wi as u64) & 255) as u8);
-      wi = wi + 1;
+      wi += 1;
     }
   };
   a.emit8(186);
@@ -193,7 +193,7 @@ pub fn dlinit_tail_amd64(mut a: Asm) {
       a.emit8(((68 + 8 * xj) as i32) as u8);
       a.emit8(36);
       a.emit8(((8 * xj) as i32) as u8);
-      xj = xj - 1;
+      xj -= 1;
     }
   };
   a.emit8(72);

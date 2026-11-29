@@ -195,13 +195,13 @@ pub fn k_emit(mut m: WModule, mut f: KFn, name: string) -> i32 {
   let mut i: usize = 0;
   while i < f.params.len() {
     ps.push(f.params.get(i).get());
-    i = i + 1;
+    i += 1;
   }
   let mut rs: Vec[ValT] = Vec.default();
   i = 0;
   while i < f.results.len() {
     rs.push(f.results.get(i).get());
-    i = i + 1;
+    i += 1;
   }
   let t = WType { params: ps, results: rs };
   m.types.push(t);
@@ -221,7 +221,7 @@ pub fn put_str(mut state: Vec[u8], off: i32, s: string) {
   let mut i = 0;
   while i < len(s) as i32 {
     state.set((off + i) as usize, s[i as usize]);
-    i = i + 1;
+    i += 1;
   }
   state.set((off + len(s) as i32) as usize, 0);
 }

@@ -32,9 +32,9 @@ pub fn parse_pattern(mut p: P) -> Result[Node, string] {
     // trailing comma; 'mut' marks binders (let position only —
     // the checker refuses it in match arms); elements otherwise
     // take the full pattern grammar (literals, variants, nesting)
-    p.pos = p.pos + 1;
+    p.pos += 1;
     if p_at(p, TokKind.RP) {
-      p.pos = p.pos + 1;
+      p.pos += 1;
       return Result.Err("'()' never parses: the unit value has no " + "literal and the unit type is unnameable");
     }
     let mut n = node(NodeKind.PatTuple, p_span(p));
@@ -44,7 +44,7 @@ pub fn parse_pattern(mut p: P) -> Result[Node, string] {
         let mut b = node(NodeKind.PatBind, p_span(p));
         b.name = p_text(p, 0);
         b.is_mut = true;
-        p.pos = p.pos + 1;
+        p.pos += 1;
         b
       } else {
         match parse_pattern(mut p) {
@@ -82,7 +82,7 @@ pub fn parse_pattern(mut p: P) -> Result[Node, string] {
     // shapes, local — pexpr depends on this module, the cycle
     // refuses)
     let t = p.toks.get(p.pos as usize).get();
-    p.pos = p.pos + 1;
+    p.pos += 1;
     let mut lit = node(NodeKind.Int, t.span);
     if k as i32 == TokKind.Int as i32 {
       lit.ival = t.ival;
@@ -110,7 +110,7 @@ pub fn parse_pattern(mut p: P) -> Result[Node, string] {
   if k as i32 == TokKind.Ident as i32 {
     if p_text(p, 0) == "_" {
       let n = node(NodeKind.PatWild, p_span(p));
-      p.pos = p.pos + 1;
+      p.pos += 1;
       p_stamp_end(p, mut n);
       return Result.Ok(n);
     }
@@ -121,7 +121,7 @@ pub fn parse_pattern(mut p: P) -> Result[Node, string] {
     if nk as i32 == TokKind.LP as i32 || nk as i32 == TokKind.LBrace as i32 || nk as i32 == TokKind.Dot as i32 {
       let mut n = node(NodeKind.PatVariant, p_span(p));
       n.segs.push(p_text(p, 0));
-      p.pos = p.pos + 1;
+      p.pos += 1;
       while p_eat(mut p, TokKind.Dot) {
         let s = match p_expect_ident(mut p, "a variant path segment") {
           Result.Ok(x) => x,
@@ -166,8 +166,8 @@ pub fn parse_pattern(mut p: P) -> Result[Node, string] {
           if p_kind_at(p, cursor - p.pos) as i32 == TokKind.Ident as i32 && p_kind_at(p, cursor + 1 - p.pos) as i32 == TokKind.Colon as i32 {
             is_struct_pat = true;
           }
-          cursor = cursor + 1;
-          depth = depth + 1;
+          cursor += 1;
+          depth += 1;
           if depth > 256 {
             break;
           }
@@ -240,7 +240,7 @@ pub fn parse_pattern(mut p: P) -> Result[Node, string] {
     }
     let mut n = node(NodeKind.PatBind, p_span(p));
     n.name = p_text(p, 0);
-    p.pos = p.pos + 1;
+    p.pos += 1;
     p_stamp_end(p, mut n);
     return Result.Ok(n);
   }

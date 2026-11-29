@@ -101,7 +101,7 @@ pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Ve
   let mut mi: usize = 0;
   while mi < ar.members.len() {
     by_hdr.put(ar.members.get(mi).get().hdr_off, mi);
-    mi = mi + 1;
+    mi += 1;
   }
   // the walk's own state: the satisfied names (seeded with the
   // provided — they answer debts without pulling), the pulled
@@ -110,20 +110,20 @@ pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Ve
   let mut pi: usize = 0;
   while pi < provided.len() {
     satisfied.put(provided.get(pi).get(), true);
-    pi = pi + 1;
+    pi += 1;
   }
   let mut pulled: Map[i64, bool] = Map.default();
   let mut work: Vec[string] = Vec.default();
   let mut wi: usize = 0;
   while wi < roots.len() {
     work.push(roots.get(wi).get());
-    wi = wi + 1;
+    wi += 1;
   }
   let mut layout = LinkLayout { members: Vec.default(), placed: Vec.default(), sect_bases: Vec.default(), text_end: text_base, data_end: data_base };
   wi = 0;
   while wi < work.len() {
     let nm = work.get(wi).get();
-    wi = wi + 1;
+    wi += 1;
     if satisfied.has(nm) {
       continue;
     }
@@ -220,13 +220,13 @@ pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Ve
         tcur = align_up(tcur, sc.align);
         bases.push(tcur);
         layout.placed.push(PlacedSect { member: mi2, sect: si2, seg: sc.seg, name: sc.sect, addr: tcur, size: sc.size });
-        tcur = tcur + sc.size;
+        tcur += sc.size;
       } else {
         if sc.seg == "__DATA" || sc.seg == "__DATA_CONST" {
           dcur = align_up(dcur, sc.align);
           bases.push(dcur);
           layout.placed.push(PlacedSect { member: mi2, sect: si2, seg: sc.seg, name: sc.sect, addr: dcur, size: sc.size });
-          dcur = dcur + sc.size;
+          dcur += sc.size;
         } else {
           if sc.seg == "__LD" {
             // THE LINKER-PRIVATE DROP LAW (cut 9b's live find: the
@@ -242,10 +242,10 @@ pub fn select_and_place(d: string, ar: Archive, roots: Vec[string], provided: Ve
           }
         }
       }
-      si2 = si2 + 1;
+      si2 += 1;
     }
     layout.sect_bases.push(bases);
-    mi2 = mi2 + 1;
+    mi2 += 1;
   }
   layout.text_end = tcur;
   layout.data_end = dcur;
@@ -266,7 +266,7 @@ pub fn placed_syms(layout: LinkLayout) -> Map[string, i64] {
         out.put(s.name, bases.get(s.sect as usize).get() + s.value);
       }
     }
-    mi = mi + 1;
+    mi += 1;
   }
   return out;
 }
@@ -312,10 +312,10 @@ pub fn plan_got(layout: LinkLayout) -> Result[GotPlan, string] {
             slots.push(LinkSym { name: nm, addr: base + slots.len() as i64 * 8 });
           }
         }
-        rj = rj + 1;
+        rj += 1;
       }
     }
-    mi = mi + 1;
+    mi += 1;
   }
   return Result.Ok(GotPlan { slots, base, size: slots.len() as i64 * 8 });
 }
@@ -357,7 +357,7 @@ pub fn build_bands(d: string, ar: Archive, lay: LinkLayout, gp: GotPlan, provide
     let mut gi: usize = 0;
     while gi < gp.slots.len() {
       slot_by_name.put(gp.slots.get(gi).get().name, gp.slots.get(gi).get().addr);
-      gi = gi + 1;
+      gi += 1;
     }
   };
   let mut member_syms: Vec[Vec[LinkSym]] = Vec.default();
@@ -390,7 +390,7 @@ pub fn build_bands(d: string, ar: Archive, lay: LinkLayout, gp: GotPlan, provide
     }
     member_syms.push(resolve_syms(obj, bases, undefs));
     member_got.push(gvec);
-    mi = mi + 1;
+    mi += 1;
   }
   // the bands: every byte between the bases is written or zero.
   // THE BAND-BASE LAW: the text band seats at the FIRST placed
@@ -404,7 +404,7 @@ pub fn build_bands(d: string, ar: Archive, lay: LinkLayout, gp: GotPlan, provide
     let mut zi: i64 = 0;
     while zi < lay.text_end - tbase {
       text.push(0);
-      zi = zi + 1;
+      zi += 1;
     }
   };
   let mut data: Vec[u8] = Vec.default();
@@ -412,7 +412,7 @@ pub fn build_bands(d: string, ar: Archive, lay: LinkLayout, gp: GotPlan, provide
     let mut zi: i64 = 0;
     while zi < gp.base + gp.size - dbase {
       data.push(0);
-      zi = zi + 1;
+      zi += 1;
     }
   };
   // the UNSIGNED rebase cells (absolute vm seats while they
@@ -479,7 +479,7 @@ pub fn build_bands(d: string, ar: Archive, lay: LinkLayout, gp: GotPlan, provide
       let mut bi: i64 = 0;
       while bi < 8 {
         data.set((at + bi) as usize, (seat2 >> bi * 8 & 255) as u8);
-        bi = bi + 1;
+        bi += 1;
       }
     }
   };
@@ -487,7 +487,7 @@ pub fn build_bands(d: string, ar: Archive, lay: LinkLayout, gp: GotPlan, provide
     let mut ci: usize = 0;
     while ci < rebase.len() {
       rebase.set(ci, rebase.get(ci).get() - dbase);
-      ci = ci + 1;
+      ci += 1;
     }
   };
   return Result.Ok(LinkBands { text_base: tbase, text, data_base: dbase, data, rebase });
@@ -524,7 +524,7 @@ fn member_index_by_hdr(ar: Archive, hdr: i64) -> usize {
     if ar.members.get(i).get().hdr_off == hdr {
       return i;
     }
-    i = i + 1;
+    i += 1;
   }
   return 0;
 }
@@ -543,7 +543,7 @@ fn patch_into(mut band: Vec[u8], band_base: i64, sect_addr: i64, d: string, m: A
     let mut zi: usize = 0;
     while zi < sc.size as usize {
       content.push(d[(m.data_off + sc.off + zi as i64) as usize]);
-      zi = zi + 1;
+      zi += 1;
     }
   };
   match apply_relocs(mut content, sect_addr, member_syms.get(p.member).get(), obj.relocs.get(p.sect).get(), member_got.get(p.member).get(), mut reb) {
@@ -556,7 +556,7 @@ fn patch_into(mut band: Vec[u8], band_base: i64, sect_addr: i64, d: string, m: A
   let mut wi: usize = 0;
   while wi < content.len() {
     band.set(at as usize + wi, content.get(wi).get());
-    wi = wi + 1;
+    wi += 1;
   }
   return Result.Ok(true);
 }

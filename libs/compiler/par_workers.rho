@@ -96,7 +96,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
     // bytes and throw them away (the warm worker's skip stays
     // empty: its product IS the lower)
     if skip.len() > 0 && skip.get(o).get() == 1 {
-      o = o + park as usize;
+      o += park as usize;
       continue;
     }
     let it = items.get(o).get();
@@ -142,11 +142,11 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
               let mut bi: usize = 0;
               while bi < fb.len() {
                 out.push(fb.get(bi).get());
-                bi = bi + 1;
+                bi += 1;
               }
             },
           }
-          i2 = i2 + 1;
+          i2 += 1;
         }
         if wfail != "" {
           let mut eb2: Vec[u8] = Vec.default();
@@ -165,7 +165,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
         let mut di: usize = pre;
         while di < wlog.len() {
           ser_wdelta(mut out, wlog.get(di).get());
-          di = di + 1;
+          di += 1;
         }
         // the slice segment (tag 5)
         ser_u8(mut out, 5);
@@ -175,7 +175,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
         let mut si2: usize = spre;
         while si2 < slog.len() {
           ser_sdelta(mut out, slog.get(si2).get());
-          si2 = si2 + 1;
+          si2 += 1;
         }
         // the compare segment (tag 6)
         ser_u8(mut out, 6);
@@ -185,7 +185,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
         let mut ci2: usize = cpre;
         while ci2 < clog.len() {
           ser_cdelta(mut out, clog.get(ci2).get());
-          ci2 = ci2 + 1;
+          ci2 += 1;
         }
         // the enum-row segment (tag 7)
         ser_u8(mut out, 7);
@@ -195,7 +195,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
         let mut ei: usize = epre;
         while ei < elog.len() {
           ser_edelta(mut out, elog.get(ei).get());
-          ei = ei + 1;
+          ei += 1;
         }
         // the consult segment (tag 9, I-3 cut 2b): this item's
         // layout/elay consult keys, the worker's own view — the
@@ -208,7 +208,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
           let mut ki9: usize = 0;
           while ki9 < ls.consults.len() {
             ser_str(mut out, ls.consults.get(ki9).get());
-            ki9 = ki9 + 1;
+            ki9 += 1;
           }
         }
         // the record trailer (tag 3 + the count of segment kinds)
@@ -233,7 +233,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
         }
       },
     }
-    o = o + park as usize;
+    o += park as usize;
   }
   return 0;
 }
@@ -252,7 +252,7 @@ pub fn w1_remap_cplan(plan: Vec[CmpSlot], clocals: Vec[u32], cglobs: Vec[u32]) -
             if clocals.get(j).get() == ix as u32 {
               ix2 = cglobs.get(j).get() as i32;
             }
-            j = j + 1;
+            j += 1;
           }
         }
         out.push(CmpSlot.CRef(o, ix2));
@@ -262,7 +262,7 @@ pub fn w1_remap_cplan(plan: Vec[CmpSlot], clocals: Vec[u32], cglobs: Vec[u32]) -
         let mut ri: usize = 0;
         while ri < rows.len() {
           rrows.push(w1_remap_cplan(rows.get(ri).get(), clocals, cglobs));
-          ri = ri + 1;
+          ri += 1;
         }
         out.push(CmpSlot.CEnum(o, rrows));
       },
@@ -285,7 +285,7 @@ pub fn w1_remap_cplan(plan: Vec[CmpSlot], clocals: Vec[u32], cglobs: Vec[u32]) -
         out.push(CmpSlot.CStr(o, o2));
       },
     }
-    pi = pi + 1;
+    pi += 1;
   }
   return out;
 }
@@ -315,19 +315,19 @@ pub fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: V
       return "par: wave-0 child escaped exit";
     }
     pids0.push(r0);
-    k0 = k0 + 1;
+    k0 += 1;
   }
   let mut w0: i32 = 0;
   while w0 < park {
     let _ = native_wait();
-    w0 = w0 + 1;
+    w0 += 1;
   }
   let mut oi0: usize = 0;
   while oi0 < items.len() {
     // I-7 — a pre-filled ordinal has no worker record (the
     // worker skipped it); its store-loaded vecs stand as-is
     if skip.len() > 0 && skip.get(oi0).get() == 1 {
-      oi0 = oi0 + 1;
+      oi0 += 1;
       continue;
     }
     let wk0 = oi0 % (park as usize);
@@ -350,8 +350,8 @@ pub fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: V
             let mut fi0: u32 = 0;
             while fi0 < nf0 {
               let bl0 = rd_u32(mut r3);
-              r3.at = r3.at + bl0 as usize;
-              fi0 = fi0 + 1;
+              r3.at += bl0 as usize;
+              fi0 += 1;
             }
           } else {
             if tag0 == 4 {
@@ -363,7 +363,7 @@ pub fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: V
                 let mut d3 = WDelta { key: "", home_path: "", drop_name: "", acts: Vec.default(), local_id: 0, offs: Vec.default(), ftys: Vec.default(), size: 0, kind: 0, decl_name: "", args: Vec.default() };
                 rd_wdelta_into(mut r3, mut d3);
                 ds0.push(d3);
-                di0 = di0 + 1;
+                di0 += 1;
               }
               wdeltas.set(oi0, ds0);
             }
@@ -374,7 +374,7 @@ pub fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: V
               let mut si0: u32 = 0;
               while si0 < ns0 {
                 sds0.push(rd_sdelta(mut r3));
-                si0 = si0 + 1;
+                si0 += 1;
               }
               sdeltas.set(oi0, sds0);
             }
@@ -385,7 +385,7 @@ pub fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: V
               let mut ci0: u32 = 0;
               while ci0 < nc0 {
                 cds0.push(rd_cdelta(mut r3));
-                ci0 = ci0 + 1;
+                ci0 += 1;
               }
               cdeltas.set(oi0, cds0);
             }
@@ -403,7 +403,7 @@ pub fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: V
                     eds0.push(el0b);
                   },
                 }
-                ei0 = ei0 + 1;
+                ei0 += 1;
               }
               edeltas.set(oi0, eds0);
             }
@@ -419,7 +419,7 @@ pub fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: V
         let _ = unlink(rp0);
       },
     }
-    oi0 = oi0 + 1;
+    oi0 += 1;
   }
   return "";
 }
@@ -452,9 +452,9 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
     let mut si: usize = 0;
     while si < skip.len() {
       if skip.get(si).get() == 0 {
-        nmiss = nmiss + 1;
+        nmiss += 1;
       }
-      si = si + 1;
+      si += 1;
     }
   };
   if skip.len() > 0 && nmiss == 0 {
@@ -482,13 +482,13 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
       return "par: child escaped exit";
     }
     pids.push(r);
-    forked = forked + 1;
-    k = k + 1;
+    forked += 1;
+    k += 1;
   }
   let mut w: i32 = 0;
   while w < pk {
     let _wp = native_wait();
-    w = w + 1;
+    w += 1;
   }
   // PER-RECORD reads: each ordinal's own small file (the memory
   // law — one record's text in memory at a time); worker o % pk
@@ -498,7 +498,7 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
   let mut oi: usize = 0;
   while oi < items.len() {
     if skip.len() > 0 && skip.get(oi).get() == 1 {
-      oi = oi + 1;
+      oi += 1;
       continue;
     }
     let wk = oi % (pk as usize);
@@ -535,7 +535,7 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
                   got.push(f2);
                 }
               }
-              fi = fi + 1;
+              fi += 1;
             }
             if badread != "" {
               return badread;
@@ -564,14 +564,14 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
                 let mut oi5: u32 = 0;
                 while oi5 < nof {
                   woffs.push(rd_u32(mut r2));
-                  oi5 = oi5 + 1;
+                  oi5 += 1;
                 }
                 let nft = rd_u32(mut r2);
                 let mut wftys: Vec[Ty] = Vec.default();
                 let mut ti5: u32 = 0;
                 while ti5 < nft {
                   wftys.push(rd_ty_rho(mut r2));
-                  ti5 = ti5 + 1;
+                  ti5 += 1;
                 }
                 let wkind = rd_u8(mut r2);
                 let wdname = rd_str(mut r2);
@@ -580,7 +580,7 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
                 let mut ai5: u32 = 0;
                 while ai5 < nargs {
                   wargs.push(rd_ty_rho(mut r2));
-                  ai5 = ai5 + 1;
+                  ai5 += 1;
                 }
                 let na = rd_u32(mut r2);
                 let mut acts: Vec[WalkAct] = Vec.default();
@@ -601,10 +601,10 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
                       }
                     }
                   }
-                  ai = ai + 1;
+                  ai += 1;
                 }
                 ds.push(WDelta { key, home_path: hp, drop_name: dn, acts, local_id: lid, offs: woffs, ftys: wftys, size: wsize, kind: wkind, decl_name: wdname, args: wargs });
-                di = di + 1;
+                di += 1;
               }
               if r2.err != "" {
                 return "par: ordinal " + format("{}", dord) + " walker delta corrupt";
@@ -621,7 +621,7 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
                 // hand-parse here drifted off ser_sdelta's format
                 // when SDelta grew its steps/stride fields)
                 sds.push(rd_sdelta(mut r2));
-                si4 = si4 + 1;
+                si4 += 1;
               }
               if r2.err != "" {
                 return "par: ordinal " + format("{}", sord) + " slice delta corrupt";
@@ -641,10 +641,10 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
                 let mut pi2: u32 = 0;
                 while pi2 < npl {
                   pl.push(rd_cmpslot(mut r2));
-                  pi2 = pi2 + 1;
+                  pi2 += 1;
                 }
                 cds.push(CDelta { key: ckey, plan: pl, local_id: clid });
-                ci4 = ci4 + 1;
+                ci4 += 1;
               }
               if r2.err != "" {
                 return "par: ordinal " + format("{}", cord) + " cmp delta corrupt";
@@ -667,7 +667,7 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
                     eds.push(EDelta { key: ekey, elay: el2, local_id: elid });
                   },
                 }
-                ei4 = ei4 + 1;
+                ei4 += 1;
               }
               if r2.err != "" {
                 return "par: ordinal " + format("{}", eord) + " enum delta corrupt";
@@ -681,7 +681,7 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
               let mut ki2: u32 = 0;
               while ki2 < nkd {
                 kds.push(rd_str(mut r2));
-                ki2 = ki2 + 1;
+                ki2 += 1;
               }
               if r2.err != "" {
                 return "par: ordinal " + format("{}", kord) + " consult segment corrupt";
@@ -714,7 +714,7 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
         let _ = unlink(rp1);
       },
     }
-    oi = oi + 1;
+    oi += 1;
   }
   out.inc = inc_rows;
   return "";
@@ -781,7 +781,7 @@ pub fn par_iprobe_worker(k: i32, park: i32, ordered: Vec[IrFunc], rowfd: Vec[u64
       let bv = b.items();
       let _ = io.write_file(par_ipr_file(k, pid, oi as i32), str_from_bytes(bv, b.len() as i32));
     }
-    oi = oi + park as usize;
+    oi += park as usize;
   }
   return 0;
 }

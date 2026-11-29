@@ -54,7 +54,7 @@ pub fn refine_bare_variant(mut ck: Ck, mut pat: Node, t: Ty) -> i32 {
                 ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: pat.span.off, kind: 4, ty: Ty.Err, aux: 0, text: pat.name });
                 return 1;
               }
-              i = i + 1;
+              i += 1;
             }
           }
         },
@@ -79,7 +79,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
         while i < pat.pats.len() {
           let mut sub = pat.pats.get(i).get();
           pat_binders(mut ck, mut sub, els[i as usize]);
-          i = i + 1;
+          i += 1;
         }
         return;
       },
@@ -168,7 +168,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               if ts.decl.variants.get(i).get().name == vname {
                 vd = Option.Some(ts.decl.variants.get(i).get());
               }
-              i = i + 1;
+              i += 1;
             }
             match vd {
               Option.None => {
@@ -181,7 +181,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                 let mut gi2: usize = 0;
                 while gi2 < ts.decl.gparams.len() {
                   gnames.push(ts.decl.gparams.get(gi2).get().name);
-                  gi2 = gi2 + 1;
+                  gi2 += 1;
                 }
                 if v.form == 1 {
                   if pat.pats.len() != v.tuple_tys.len() {
@@ -195,7 +195,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                     // gparams carry the bounds)
                     let pt = impls.proj_resolve(mut ck, ty_gsub(ty_gparamize(v.tuple_tys.get(j).get(), gnames), gnames, args), ts.decl.gparams);
                     pat_binders(mut ck, mut pat.pats.get(j).get(), pt);
-                    j = j + 1;
+                    j += 1;
                   }
                 }
                 if v.form == 2 {
@@ -220,7 +220,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                           return;
                         }
                       }
-                      di = di + 1;
+                      di += 1;
                     }
                     if !found {
                       bail(mut ck, "no payload field '" + fname + "' in '" + name + "." + vname + "'");
@@ -231,7 +231,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                     } else {
                       declare(mut ck, fname, ft, false);
                     }
-                    j = j + 1;
+                    j += 1;
                   }
                 }
               },
@@ -271,7 +271,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
             let mut gi: usize = 0;
             while gi < ts.decl.gparams.len() {
               gnames.push(ts.decl.gparams.get(gi).get().name);
-              gi = gi + 1;
+              gi += 1;
             }
             let has_sub = gnames.len() == len(args);
             let mut j: usize = 0;
@@ -291,7 +291,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                     return;
                   }
                 }
-                di = di + 1;
+                di += 1;
               }
               if !found {
                 bail(mut ck, "no field '" + fname + "' in '" + name + "'");
@@ -301,7 +301,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                 ft = tyutil.ty_gsub(ft, gnames, args);
               }
               pat_binders(mut ck, mut pat.fpats.get(j).get(), ft);
-              j = j + 1;
+              j += 1;
             }
           },
           Option.None => {
@@ -345,12 +345,12 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               if first_names.get(fi).get() == names.get(ni).get() {
                 hit = true;
               }
-              fi = fi + 1;
+              fi += 1;
             }
             if !hit {
               sets_match = false;
             }
-            ni = ni + 1;
+            ni += 1;
           }
         }
         if !sets_match {
@@ -360,11 +360,11 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
         // (name-keyed reuse — later alternatives do not redeclare)
         let reuse_floor = ck.locals.len();
         ck.scope_floor = reuse_floor as usize;
-        ai = ai + 1;
+        ai += 1;
         continue;
       }
       pat_binders(mut ck, mut alt, t);
-      ai = ai + 1;
+      ai += 1;
     }
     ck.scope_floor = outer as usize;
     return;
@@ -393,19 +393,19 @@ pub fn collect_binders(pat: Node, mut out: Vec[string]) {
     let mut j: usize = 0;
     while j < pat.pats.len() {
       collect_binders(pat.pats.get(j).get(), mut out);
-      j = j + 1;
+      j += 1;
     }
     let mut j2: usize = 0;
     while j2 < pat.fpats.len() {
       collect_binders(pat.fpats.get(j2).get(), mut out);
-      j2 = j2 + 1;
+      j2 += 1;
     }
   }
   if k == NodeKind.PatOr || k == NodeKind.PatTuple {
     let mut i: usize = 0;
     while i < pat.pats.len() {
       collect_binders(pat.pats.get(i).get(), mut out);
-      i = i + 1;
+      i += 1;
     }
   }
 }
@@ -430,7 +430,7 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
           if !pat_irrefutable(pat.pats.get(i).get(), et, ck) {
             return false;
           }
-          i = i + 1;
+          i += 1;
         }
         return true;
       },
@@ -454,7 +454,7 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
             let mut gi: usize = 0;
             while gi < ts.decl.gparams.len() {
               gnames.push(ts.decl.gparams.get(gi).get().name);
-              gi = gi + 1;
+              gi += 1;
             }
             let has_sub = gnames.len() == len(args);
             let mut j: usize = 0;
@@ -465,7 +465,7 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
                 if ts.decl.fields.get(di).get().name == pat.fnames.get(j).get() {
                   ft = ts.decl.fields.get(di).get().ty;
                 }
-                di = di + 1;
+                di += 1;
               }
               if has_sub {
                 ft = tyutil.ty_gsub(ft, gnames, args);
@@ -473,7 +473,7 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
               if !pat_irrefutable(pat.fpats.get(j).get(), ft, ck) {
                 return false;
               }
-              j = j + 1;
+              j += 1;
             }
             return true;
           },
@@ -499,7 +499,7 @@ pub fn pat_is_wild(pat: Node) -> bool {
       if pat_is_wild(pat.pats.get(i).get()) {
         return true;
       }
-      i = i + 1;
+      i += 1;
     }
   }
   return false;
@@ -522,7 +522,7 @@ pub fn pat_is_bool_lit(pat: Node, val: bool) -> bool {
       if pat_is_bool_lit(pat.pats.get(i).get(), val) {
         return true;
       }
-      i = i + 1;
+      i += 1;
     }
   }
   return false;
@@ -534,7 +534,7 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
   while i < arms.len() {
     let arm = arms.get(i).get();
     if arm.guard != Option.None {
-      i = i + 1;
+      i += 1;
       continue;
     }
     let pat = arm.lhs.get();
@@ -544,7 +544,7 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
     if pat_irrefutable(pat, scrut_t, ck) {
       return true;
     }
-    i = i + 1;
+    i += 1;
   }
   // enum scrutinee: all variants listed closes the match
   match scrut_t {
@@ -557,7 +557,7 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
             while ai < arms.len() {
               let pat = arms.get(ai).get().lhs.get();
               collect_variant_names(pat, mut seen);
-              ai = ai + 1;
+              ai += 1;
             }
             let mut vi: usize = 0;
             while vi < ts.decl.variants.len() {
@@ -568,13 +568,13 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
                 if seen.get(si).get() == vn {
                   found = true;
                 }
-                si = si + 1;
+                si += 1;
               }
               if !found {
                 bail(mut ck, "variant '" + vn + "' uncovered");
                 return false;
               }
-              vi = vi + 1;
+              vi += 1;
             }
             return true;
           }
@@ -602,7 +602,7 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
         if pat_is_bool_lit(pat, false) {
           hf = true;
         }
-        ai = ai + 1;
+        ai += 1;
       }
       if ht && hf {
         return true;
@@ -631,7 +631,7 @@ pub fn collect_variant_names(pat: Node, mut seen: Vec[string]) {
     let mut i: usize = 0;
     while i < pat.pats.len() {
       collect_variant_names(pat.pats.get(i).get(), mut seen);
-      i = i + 1;
+      i += 1;
     }
   }
 }

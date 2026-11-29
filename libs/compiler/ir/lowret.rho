@@ -43,9 +43,9 @@ pub fn ret_row_seats(lanes: Vec[u32], road: i32) -> bool {
   let mut fl: u32 = 0;
   for lk in lanes.items() {
     if lk == 2 || lk == 3 {
-      fl = fl + 1;
+      fl += 1;
     } else {
-      g = g + 1;
+      g += 1;
     }
   }
   return g <= gprs && fl <= 8;
@@ -63,11 +63,11 @@ pub fn box_ret_row(mut lw: Lower, rv: Val) -> Val {
       while q < lanes.len() as u32 {
         let lk = lanes.get(q as usize).get();
         if lk == 1 || lk == 3 {
-          size = size + 8;
+          size += 8;
         } else {
-          size = size + 4;
+          size += 4;
         }
-        q = q + 1;
+        q += 1;
       }
       let bx = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(size as i64))));
       let mut bo: u32 = LHDR;
@@ -78,11 +78,11 @@ pub fn box_ret_row(mut lw: Lower, rv: Val) -> Val {
         let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row), q2));
         let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(bx), Val.Reg(lv), bo));
         if lk == 1 || lk == 3 {
-          bo = bo + 8;
+          bo += 8;
         } else {
-          bo = bo + 4;
+          bo += 4;
         }
-        q2 = q2 + 1;
+        q2 += 1;
       }
       let _br = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(bx)));
       return Val.Reg(bx);
@@ -106,11 +106,11 @@ pub fn unbox_call_row(mut lw: Lower, nm: string, args: Vec[Val], ret_t: Ty, rel:
     let lt = ty_of_lane(lk);
     lw.f.emit_at(lw.cur, base + q, IrOp.Load(lt, Val.Reg(bx), bo));
     if lk == 1 || lk == 3 {
-      bo = bo + 8;
+      bo += 8;
     } else {
-      bo = bo + 4;
+      bo += 4;
     }
-    q = q + 1;
+    q += 1;
   }
   let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(bx))));
   return Val.Reg(base);

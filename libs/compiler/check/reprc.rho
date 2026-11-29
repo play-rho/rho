@@ -383,12 +383,12 @@ pub fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
                 let mut vi: usize = 0;
                 while vi < ts2.decl.variants.len() {
                   if vi > 0 {
-                    body = body + ", ";
+                    body += ", ";
                   }
-                  body = body + ts2.decl.variants.get(vi).get().name;
-                  vi = vi + 1;
+                  body += ts2.decl.variants.get(vi).get().name;
+                  vi += 1;
                 }
-                body = body + " } " + sh.enum_name + ";";
+                body += " } " + sh.enum_name + ";";
                 edecls.push(body);
               },
               Option.None => {},
@@ -396,7 +396,7 @@ pub fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
           }
         }
         flds.push(CFld { name: fd.name, off: run, cty: sh.cty, row_n: rown });
-        run = run + sh.sz;
+        run += sh.sz;
         if sh.al > maxal {
           maxal = sh.al;
         }
@@ -414,7 +414,7 @@ pub fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
               if d.gparams.get(gi).get().name == nm {
                 why = "a generic parameter is not a C shape (a repr(C) struct is concrete in 0.4.0)";
               }
-              gi = gi + 1;
+              gi += 1;
             }
           },
           _ => {},

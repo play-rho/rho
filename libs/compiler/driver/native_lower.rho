@@ -39,7 +39,7 @@ fn lower_into_t(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: Vec[ELay], 
             funcs.push(pf);
           },
         }
-        i = i + 1;
+        i += 1;
       }
       return "";
     },
@@ -72,7 +72,7 @@ pub fn join_dwarf(syms: Vec[NativeSym], lines: Vec[FnLines], fm: Vec[FnMarks], t
           start = syms.get(si).get().off - toff;
           found = true;
         }
-        si = si + 1;
+        si += 1;
       }
     };
     let mut file = "";
@@ -82,7 +82,7 @@ pub fn join_dwarf(syms: Vec[NativeSym], lines: Vec[FnLines], fm: Vec[FnMarks], t
         if fm.get(fi).get().name == lrow.name {
           file = fm.get(fi).get().file;
         }
-        fi = fi + 1;
+        fi += 1;
       }
     };
     if found && file != "" && lrow.notes.len() > 0 {
@@ -105,7 +105,7 @@ pub fn join_dwarf(syms: Vec[NativeSym], lines: Vec[FnLines], fm: Vec[FnMarks], t
           if so > start as i64 && so < end {
             end = so;
           }
-          ei = ei + 1;
+          ei += 1;
         }
       };
       let seat0 = (start + toff) as i64;
@@ -136,7 +136,7 @@ pub fn lower_into_native_d(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: 
         nl = nlv.get(hi).get();
         hit = true;
       }
-      hi = hi + 1;
+      hi += 1;
     }
     if !hit {
       match io.read_file(m.path) {
@@ -171,7 +171,7 @@ pub fn lower_into_native_d(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: 
             let mut ii: usize = 0;
             while ii < b0.insts.len() {
               dseq.push(b0.insts.get(ii).get().dst as i32);
-              ii = ii + 1;
+              ii += 1;
             }
           }
         };
@@ -188,7 +188,7 @@ pub fn lower_into_native_d(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: 
             funcs.push(pf);
           },
         }
-        i = i + 1;
+        i += 1;
       }
       return "";
     },
@@ -215,7 +215,7 @@ pub fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: Vec[ELay]
             funcs.push(pf);
           },
         }
-        i = i + 1;
+        i += 1;
       }
       return "";
     },

@@ -338,7 +338,7 @@ pub fn lower_fn_all_t2_d(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
   let mut gi: usize = 0;
   while gi < f.gparams.len() {
     gnames.push(f.gparams.get(gi).get().name);
-    gi = gi + 1;
+    gi += 1;
   }
   // the return type (the ? channel rides cur_ret)
   let mut ret_t = Ty.Unit;
@@ -445,7 +445,7 @@ pub fn lower_fn_all_t2_d(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
       },
     }
     lw.ck.locals.push(Local { name: pr.name, ty: t, is_mut: pr.is_mut, consumed: false });
-    pi = pi + 1;
+    pi += 1;
   }
   // the body: statements then the value tail
   match f.body {
@@ -473,7 +473,7 @@ pub fn lower_fn_all_t2_d(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
   let mut j = mark;
   while j < lw.ck.locals.len() {
     lw.ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false });
-    j = j + 1;
+    j += 1;
   }
   if lw.err != "" {
     return Result.Err(lw.err);
@@ -484,7 +484,7 @@ pub fn lower_fn_all_t2_d(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
   let mut ci: usize = 0;
   while ci < lw.clos.len() {
     out.push(lw.clos.get(ci).get());
-    ci = ci + 1;
+    ci += 1;
   }
   // the registry-delta write-backs (cut 2b): the registration
   // deltas ride the bare-Vec mut params home — the funcs
@@ -1266,11 +1266,11 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
             let w2 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
             if lk == 1 || lk == 3 {
-              bo = bo + 8;
+              bo += 8;
             } else {
-              bo = bo + 4;
+              bo += 4;
             }
-            li = li + 1;
+            li += 1;
           }
         },
         Option.None => {
@@ -1358,7 +1358,7 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
             } else {
               zero_row_span(mut lw, base, e.lanes, slot, sub.nslots);
             }
-            slot = slot + sub.nslots;
+            slot += sub.nslots;
           },
           Option.None => {
             // a managed pair payload (string/slice): the argument
@@ -1383,7 +1383,7 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
               } else {
                 zero_row_span(mut lw, base, e.lanes, slot, 2);
               }
-              slot = slot + 2;
+              slot += 2;
             } else {
               let is_tup = match ft {
                 Ty.Tuple(_) => true,
@@ -1414,7 +1414,7 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
                 } else {
                   zero_row_span(mut lw, base, e.lanes, slot, tel.len() as u32);
                 }
-                slot = slot + tel.len() as u32;
+                slot += tel.len() as u32;
               } else {
                 let kk = e.lanes.get(slot as usize).get();
                 if ai >= 0 {
@@ -1429,18 +1429,18 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
                 } else {
                   zero_row_slot(mut lw, base, e.lanes, slot);
                 }
-                slot = slot + 1;
+                slot += 1;
               }
             }
           },
         }
       },
     }
-    k2 = k2 + 1;
+    k2 += 1;
   }
   while slot < e.nslots {
     zero_row_slot(mut lw, base, e.lanes, slot);
-    slot = slot + 1;
+    slot += 1;
   }
   return Val.Reg(base);
 }
@@ -1588,7 +1588,7 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         } else {
           zero_row_slot(mut lw, fbase, re.lanes, k2);
         }
-        k2 = k2 + 1;
+        k2 += 1;
       }
       unwind_to(mut lw, -1, LowCore { });
       if lw.err != "" {
