@@ -899,7 +899,11 @@ the landed slices — lives in the phase file; this is the map onto them.
       720s budget by itself, so no tier-0 composition containing it
       can meet the contract; the batteries fly whole at the
       pre-commit tier (whose skip line names the tier honestly),
-      and the everyday gate answers ~260s by the same ledger. The
+      and the everyday gate answers ~260s by the same ledger.
+      **The post-fmtbatch wall measured 2026-11-29 (session 204,
+      the full tier-0 flight green 28/51 + 23 skipped): 242s** —
+      leg 4's batch verb and 2e's batching ride inside, the wall's
+      everyday band moves to ~240s. The
       tier-assignment is registry-only (the leg ids' tier column in
       `tools/gate.sh`); no target-coverage cell moved
       (targets.md §3's rows are the sandbox legs', which stay).
