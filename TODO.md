@@ -681,7 +681,18 @@ the landed slices — lives in the phase file; this is the map onto them.
       self road)** — the target-arity law lands in
       check/lib.rho's impl seat BEFORE the home law (boot's text
       byte-for-byte; the old spelling refused through the
-      instance-arity audit text instead), the
+      instance-arity audit text instead), and the SAME SESSION
+      generalized the law to EVERY trait (both roads: the probe's
+      `impl[T] Eq for Wrap[T]` on a non-generic struct was boot's
+      silent-accept-at-check / dead-callee-at-emit hole — the
+      machinery cannot engage, so the spell refuses at the
+      declaration now, boot's check2.c common path +
+      checktest's b6-target-arity-eq row + tests/diag/
+      impl_target_arity_test.rho on floor.txt; derives are
+      exempt — the derive grammar carries no parameter list, and
+      a generic target under a derive stays the derive lane's
+      own named refusal, the diag fixture that caught the first
+      cut's ordering), the
       fully-determined-instance law lands in exprty's literal
       arm (the open position reads as the enclosing fn's own
       gparam when cur_gps carries the name — the abstract body

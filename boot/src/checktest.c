@@ -1072,6 +1072,20 @@ static void b5_derive_law(void) {
         "  }\n"
         "}\n",
         "the target's type-parameter list (1) must match the struct's (0)");
+    // the arity law is the target spell's own, every trait alike —
+    // a bracketed target on a non-generic struct under a non-Drop
+    // trait refuses at the declaration (the emit could never
+    // materialize the method; the old answer was the emit's dead
+    // callee, one trait too late)
+    expect_fail("b6-target-arity-eq",
+        "struct Wrap { n: i32 }\n"
+        "impl[T] Eq for Wrap[T] {\n"
+        "  fn eq(self, other: Wrap) -> bool {\n"
+        "    return self.n == other.n;\n"
+        "  }\n"
+        "}\n",
+        "impl Eq for 'Wrap' — the target's type-parameter list (1) "
+        "must match the struct's (0)");
     // the instance must be fully determined: an unconstrained
     // parameter refuses at the literal
     expect_fail("b6-unconstrained",

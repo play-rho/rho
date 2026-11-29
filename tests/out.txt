@@ -90,6 +90,7 @@ ok   file:tests/diag/clone_mut_self_test.rho
 ok   file:tests/diag/clone_sealed_test.rho
 ok   file:tests/diag/closure_arg_type_test.rho
 ok   file:tests/diag/closure_arity_test.rho
+ok   file:tests/diag/closure_loop_stack_test.rho
 ok   file:tests/diag/closure_rebind_test.rho
 ok   file:tests/diag/closure_ret_frame_test.rho
 ok   file:tests/diag/closure_want_test.rho
@@ -198,6 +199,7 @@ ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/if_arms_unify_test.rho
 ok   file:tests/diag/if_cond_bool_test.rho
 ok   file:tests/diag/iflet_eq_test.rho
+ok   file:tests/diag/impl_target_arity_test.rho
 ok   file:tests/diag/impl_where_bad_test.rho
 ok   file:tests/diag/index_bool_test.rho
 ok   file:tests/diag/index_float_string_test.rho
@@ -730,4 +732,4 @@ ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-732/732 passed
+734/734 passed

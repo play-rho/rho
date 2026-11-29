@@ -729,23 +729,38 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
             }
         }
     }
+    // the target-spell's arity law (W.R19 B6, generalized): a
+    // bracketed target names the impl's own parameters against the
+    // target's declared ones — impl[T] Drop for Wrap[T] and
+    // impl[T] Eq for Wrap[T] alike. A bracketed spell on a
+    // non-generic target (or any count mismatch) leaves the impl's
+    // machinery unable to engage — the emit never materializes the
+    // method for the concrete target (the dead-impl hole the B6
+    // probe found boot answering at the emit, one trait too late) —
+    // so the spell refuses at the declaration, every trait alike.
+    // Derives are exempt: the derive grammar carries no parameter
+    // list (the bracketed spell is unspellable there), and a
+    // generic TARGET under a derive is the derive lane's own named
+    // refusal below
+    if (!im->u.impl_.derived && tts
+               && ALEN(im->u.impl_.targs)
+               != ALEN(tts->decl->u.struct_.gparams)) {
+        diag_err(im->span, "impl %s for '%s' — the target's "
+                 "type-parameter list (%zu) must match the "
+                 "struct's (%zu)",
+                 sym_str(tsegs[ALEN(tsegs) - 1]), sym_str(target),
+                 ALEN(im->u.impl_.targs),
+                 tts->decl->kind == ND_STRUCT
+                     ? ALEN(tts->decl->u.struct_.gparams) : 0);
+        c->ok = false;
+        return;
+    }
     // the Drop laws (§24-6): a user struct, in its home module.
     // B6 (W.R19): the generic target spell — impl[T] Drop for
     // Wrap[T] — must match the struct's own parameter list: a
     // bracketed target on a non-generic struct refuses, and the
     // arity must be exact (the hook instantiates per instance)
     if (is_drop_trait(c, trait)) {
-        if (tts && ALEN(im->u.impl_.targs)
-                   != ALEN(tts->decl->u.struct_.gparams)) {
-            diag_err(im->span, "impl Drop for '%s' — the target's "
-                     "type-parameter list (%zu) must match the "
-                     "struct's (%zu)",
-                     sym_str(target), ALEN(im->u.impl_.targs),
-                     tts->decl->kind == ND_STRUCT
-                         ? ALEN(tts->decl->u.struct_.gparams) : 0);
-            c->ok = false;
-            return;
-        }
         if (!tts || tts->decl->kind != ND_STRUCT) {
             diag_err(im->span, "a Drop impl targets a user struct ('%s' "
                      "is not one; enums are inline values with no death "

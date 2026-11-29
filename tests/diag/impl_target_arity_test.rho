@@ -1,0 +1,20 @@
+// spec: W.R19 B6 — the target-spell's arity law, every trait
+// alike: a bracketed target names the impl's own parameters
+// against the target's declared ones, and a mismatch refuses at
+// the declaration (the machinery cannot engage — the emit never
+// materializes the method for the concrete target, the dead-impl
+// hole the B6 probe found boot answering at the emit, one trait
+// too late). The bracketed target's list is NAMES ONLY (the
+// impl's own parameters), never concrete types.
+// expect: impl Eq for 'Wrap' — the target's type-parameter list (1) must match the struct's (0)
+struct Wrap {
+  n: i32,
+}
+impl[T] Eq for Wrap[T] {
+  fn eq(self, other: Wrap) -> bool {
+    return self.n == other.n;
+  }
+}
+fn main() -> i32 {
+  return 0;
+}

@@ -1116,6 +1116,24 @@ test "make, the ? channel, labels, and unknown types refuse by name" {
       assert(str_contains(e, "the target's type-parameter list (0) must match the struct's (1)"));
     },
   }
+  // the arity law is the target spell's own, every trait alike
+  // (the generalized law: a bracketed target under a non-Drop
+  // trait refuses at the declaration — the emit could never
+  // materialize the method)
+  match check.check_src("struct Wrap { n: i32 }\nimpl[T] Eq for Wrap[T] {\n  fn eq(self, other: Wrap) -> bool {\n    return self.n == other.n;\n  }\n}\n") {
+    Result.Ok(ck) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "impl Eq for 'Wrap' — the target's type-parameter list (1) must match the struct's (0)"));
+    },
+  }
+  match check.check_src("struct Wrap[T] { pub v: T }\nimpl[T: Show] Show for Wrap[T] {\n  fn to_str(self) -> string {\n    return \"w\";\n  }\n}\n") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
+  }
   // B3 (W.R19): the sigil laws through the self checker — the same
   // rows boot's checktest b3_labels_law pins
   match check.check_src("fn main() -> i32 { let x: i64 = 'outer: loop { break 'outer 5 as i64; }; 'count: while x > 0 { break 'count; continue 'count; } return 0; }") {

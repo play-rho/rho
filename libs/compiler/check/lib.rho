@@ -350,15 +350,20 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // fixtures pinned the lane)
   match lookup_type(ck, m, d.target) {
     Option.Some(ts) => {
-      // W.R19 B6 cut 2: the generic target spell — impl[T] Drop for
-      // Wrap[T] — must match the struct's own parameter list: a
-      // bracketed target on a non-generic struct refuses, and the
-      // arity must be exact (the hook instantiates per instance;
-      // boot's check2.c Drop block's own law, one text both roads —
-      // the law fires BEFORE the home law so a mismatched spell
-      // names the arity, never the home)
-      if tn == "Drop" && ts.decl.kind == NodeKind.StructDecl && d.targs.len() != ts.decl.gparams.len() {
-        bail(mut ck, "impl Drop for '" + d.target + "' — the target's type-parameter list (" + format("{}", d.targs.len() as i64) + ") must match the struct's (" + format("{}", ts.decl.gparams.len() as i64) + ")");
+      // W.R19 B6: the target-spell's arity law, every trait alike —
+      // a bracketed target names the impl's own parameters against
+      // the target's declared ones (impl[T] Drop for Wrap[T] and
+      // impl[T] Eq for Wrap[T] alike); a bracketed spell on a
+      // non-generic target (or any count mismatch) leaves the
+      // machinery unable to engage, so the spell refuses at the
+      // declaration (boot's check2.c law generalized, one text both
+      // roads — the law fires BEFORE the home law so a mismatched
+      // spell names the arity, never the home). Derives are exempt:
+      // the derive grammar carries no parameter list, and a generic
+      // TARGET under a derive is the derive lane's own named refusal
+      // below
+      if !d.derived && d.targs.len() != ts.decl.gparams.len() {
+        bail(mut ck, "impl " + tn + " for '" + d.target + "' — the target's type-parameter list (" + format("{}", d.targs.len() as i64) + ") must match the struct's (" + format("{}", ts.decl.gparams.len() as i64) + ")");
         return;
       }
       // §16.1: Option/Result's Debug impls are prelude-owned (the
