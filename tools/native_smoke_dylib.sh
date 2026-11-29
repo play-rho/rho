@@ -392,7 +392,7 @@ fn main() -> i32 {
 EOF
     # the wasm-target refusal: [native] rows ride the native lane only
     wrc=$(cap 60 sh -c "cd '$TMP/pkgapp' && RHO_ROOT='$REPO' '$REPO/build/rho' pkg build main.rho" 2>&1)
-    printf '%s\n' "$wrc" | grep -q "rides --target=native-\*" \
+    printf '%s\n' "$wrc" | grep -q "rides a native target" \
         || fail "the wasm-target refusal: ($wrc)"
     # the lock: the [[native]] row pins the artifact's identity
     cap 60 sh -c "cd '$TMP/pkgapp' && RHO_ROOT='$REPO' '$REPO/build/rho' pkg lock" \
@@ -486,7 +486,7 @@ CEOF
     # the row refuses the non-mac lanes by name (the ELF roads
     # bind against export tables — the boot CLI's own law)
     xrc=$(cap 30 sh -c "./build/rho build $TMP/n150m.rho --target=linux/amd64 --system-dylib=/usr/lib/libz.1.dylib" 2>&1)
-    printf '%s\n' "$xrc" | grep -q "rides the mac native lane" \
+    printf '%s\n' "$xrc" | grep -q "rides the darwin lane" \
         || fail "the amd64 refusal: ($xrc)"
     say "leg 8 ok: the mac system-dylib row (libz from the shared cache through the by-name fallback — compress2/uncompress roundtrip rc=0; the non-mac lanes refuse by name)"
 

@@ -400,18 +400,18 @@ done
 if [ -x ./build/rho-self ]; then
   for arch in amd64 arm64; do
     cp tests/ir/native5.rho "$TMP/cli_$arch.rho"
-    cap 120 ./build/rho-self build "$TMP/cli_$arch.rho" --target=native-$arch \
+    cap 120 ./build/rho-self build "$TMP/cli_$arch.rho" --target=linux/$arch \
         >"$TMP/cli_${arch}.log" 2>&1 \
         || fail "rho-self native build $arch: $(tail -1 "$TMP/cli_${arch}.log")"
-    [ -s "$TMP/cli_$arch.$arch" ] || fail "no $arch artifact through the CLI"
+    [ -s "$TMP/cli_$arch.linux-$arch" ] || fail "no $arch artifact through the CLI"
     case "$arch" in amd64) platform=linux/amd64 ;; arm64) platform=linux/arm64 ;; esac
-    cp "$TMP/cli_$arch.$arch" "$TMP/demo"
+    cp "$TMP/cli_$arch.linux-$arch" "$TMP/demo"
     out=$(cap 55 docker run --rm --platform "$platform" \
           -v "$TMP:/smoke" "$ALPINE" \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
     rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
     [ "$rc" = 42 ] || fail "cli $arch exec: expected rc=42, got '${rc:-none}' ($out)"
-    say "leg 3 ok: rho-self --target=native-$arch builds + execs exit 42"
+    say "leg 3 ok: rho-self --target=linux/$arch builds + execs exit 42"
   done
   # the refusal names the target
   cp tests/ir/native1.rho "$TMP/cliref.rho"
@@ -441,12 +441,12 @@ if [ -x ./build/rho-self ]; then
   for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88 native90 native92; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
-    cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
+    cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=linux/$arch \
         >"$TMP/cli9_$arch.log" 2>&1 \
         || fail "rho-self probe build $arch: $(tail -1 "$TMP/cli9_$arch.log")"
-    [ -s "$TMP/cli9_$arch.$arch" ] || fail "no probe $arch artifact"
+    [ -s "$TMP/cli9_$arch.linux-$arch" ] || fail "no probe $arch artifact"
     case "$arch" in amd64) platform=linux/amd64 ;; arm64) platform=linux/arm64 ;; esac
-    cp "$TMP/cli9_$arch.$arch" "$TMP/demo"
+    cp "$TMP/cli9_$arch.linux-$arch" "$TMP/demo"
     out=$(cap 55 docker run --rm --platform "$platform" \
           -v "$TMP:/smoke" "$ALPINE" \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
@@ -823,10 +823,10 @@ if [ -x ./build/rho-self ]; then
       [ "$rc" = 42 ] || fail "cli74 $arch: expected rc=42, got '${rc:-none}' ($out)"
       # the drop ORDER is the walker's semantics: the cells
       # release in order (the wasm lane's own reference bytes)
-      printf 'd3\nd2\nd1\nd7\nok74\nd10\nd11\n' > "$TMP/n74.$arch.exp"
-      printf '%s\n' "$out" | grep -v '^rc=' > "$TMP/n74.$arch.out"
-      cmp -s "$TMP/n74.$arch.exp" "$TMP/n74.$arch.out" \
-        || fail "cli74 $arch: the walker's drop order diverges from the wasm lane's ($(cat "$TMP/n74.$arch.out" | tr '\n' ' '))"
+      printf 'd3\nd2\nd1\nd7\nok74\nd10\nd11\n' > "$TMP/n74.linux-$arch.exp"
+      printf '%s\n' "$out" | grep -v '^rc=' > "$TMP/n74.linux-$arch.out"
+      cmp -s "$TMP/n74.linux-$arch.exp" "$TMP/n74.linux-$arch.out" \
+        || fail "cli74 $arch: the walker's drop order diverges from the wasm lane's ($(cat "$TMP/n74.linux-$arch.out" | tr '\n' ' '))"
       say "leg 3 ok: native74 $arch runs the managed slice-element walkers (the lit walk, the fn-edge, fill+range retain, the empty stamp — drops in wasm's order, exit 42)"
     elif [ "$probe" = native75 ]; then
       [ "$rc" = 42 ] || fail "cli75 $arch: expected rc=42, got '${rc:-none}' ($out)"
@@ -835,10 +835,10 @@ if [ -x ./build/rho-self ]; then
       # signature, the retained-pointer law over chained reads,
       # the fill's fresh row, the variadic pack, the nested
       # [][]i32 class)
-      printf 'abc|de\nabc\nabc\nde\nxy xy xy\nxy xy\none TWO three\n[head] (tail)\n1 3 4 5\n2 1 3\nok75\n' > "$TMP/n75.$arch.exp"
-      printf '%s\n' "$out" | grep -v '^rc=' > "$TMP/n75.$arch.out"
-      cmp -s "$TMP/n75.$arch.exp" "$TMP/n75.$arch.out" \
-        || fail "cli75 $arch: the pair-cell surface's stdout diverges from boot's reference ($(cat "$TMP/n75.$arch.out" | tr '\n' ' '))"
+      printf 'abc|de\nabc\nabc\nde\nxy xy xy\nxy xy\none TWO three\n[head] (tail)\n1 3 4 5\n2 1 3\nok75\n' > "$TMP/n75.linux-$arch.exp"
+      printf '%s\n' "$out" | grep -v '^rc=' > "$TMP/n75.linux-$arch.out"
+      cmp -s "$TMP/n75.linux-$arch.exp" "$TMP/n75.linux-$arch.out" \
+        || fail "cli75 $arch: the pair-cell surface's stdout diverges from boot's reference ($(cat "$TMP/n75.linux-$arch.out" | tr '\n' ' '))"
       say "leg 3 ok: native75 $arch runs the pair-cell element surface ([]string + [][]i32: reads, fills, clones, stores, packs — boot's bytes, exit 42)"
     elif [ "$probe" = native76 ]; then
       [ "$rc" = 42 ] || fail "cli76 $arch: expected rc=42, got '${rc:-none}' ($out)"
@@ -846,10 +846,10 @@ if [ -x ./build/rho-self ]; then
       # byte-pinned against boot's reference (the signed-saturation
       # law — trunc_sat S form regardless of the target's sign;
       # arm64 rides FCVTZS alone, amd64 the cvtt+fixup)
-      printf '1 -1\n2147483647 2147483647 2147483647 -2147483648\n0 0\n9223372036854775807 -9223372036854775808\n2147483647 9223372036854775807\n2 2147483647 -2147483648 9223372036854775807\npre\n5\n65\n9\n-7.0 4000000000.0 18446744073709552000.0\n2.0\nok76\n' > "$TMP/n76.$arch.exp"
-      printf '%s\n' "$out" | grep -v '^rc=' > "$TMP/n76.$arch.out"
-      cmp -s "$TMP/n76.$arch.exp" "$TMP/n76.$arch.out" \
-        || fail "cli76 $arch: the cast family's stdout diverges from boot's reference ($(cat "$TMP/n76.$arch.out" | tr '\n' ' '))"
+      printf '1 -1\n2147483647 2147483647 2147483647 -2147483648\n0 0\n9223372036854775807 -9223372036854775808\n2147483647 9223372036854775807\n2 2147483647 -2147483648 9223372036854775807\npre\n5\n65\n9\n-7.0 4000000000.0 18446744073709552000.0\n2.0\nok76\n' > "$TMP/n76.linux-$arch.exp"
+      printf '%s\n' "$out" | grep -v '^rc=' > "$TMP/n76.linux-$arch.out"
+      cmp -s "$TMP/n76.linux-$arch.exp" "$TMP/n76.linux-$arch.out" \
+        || fail "cli76 $arch: the cast family's stdout diverges from boot's reference ($(cat "$TMP/n76.linux-$arch.out" | tr '\n' ' '))"
       say "leg 3 ok: native76 $arch runs the float<->int cast family (trunc_sat S + int converts, all edges — boot's bytes, exit 42)"
     elif [ "$probe" = native77 ]; then
       [ "$rc" = 42 ] || fail "cli77 $arch: expected rc=42, got '${rc:-none}' ($out)"
@@ -857,10 +857,10 @@ if [ -x ./build/rho-self ]; then
       # against boot's reference (cvtsi2ss + the halving fixup
       # with addss on amd64; the SCVTF/UCVTF S-forms on arm64;
       # the float->int edge tail — -0.0, f32 NaN, denormal)
-      printf -- '-7.0 4000000000.0 -9.0 7.0\n9007199254740992.0 16777216.0 16777215.0\n-9223372036854775800.0 18446744073709552000.0\n3.5 0.0\npre\n12345678848.0\n45.0\n0 0 0\n-7.0 -7.0\nok77\n' > "$TMP/n77.$arch.exp"
-      printf '%s\n' "$out" | grep -v '^rc=' > "$TMP/n77.$arch.out"
-      cmp -s "$TMP/n77.$arch.exp" "$TMP/n77.$arch.out" \
-        || fail "cli77 $arch: the int->f32 seat's stdout diverges from boot's reference ($(cat "$TMP/n77.$arch.out" | tr '\n' ' '))"
+      printf -- '-7.0 4000000000.0 -9.0 7.0\n9007199254740992.0 16777216.0 16777215.0\n-9223372036854775800.0 18446744073709552000.0\n3.5 0.0\npre\n12345678848.0\n45.0\n0 0 0\n-7.0 -7.0\nok77\n' > "$TMP/n77.linux-$arch.exp"
+      printf '%s\n' "$out" | grep -v '^rc=' > "$TMP/n77.linux-$arch.out"
+      cmp -s "$TMP/n77.linux-$arch.exp" "$TMP/n77.linux-$arch.out" \
+        || fail "cli77 $arch: the int->f32 seat's stdout diverges from boot's reference ($(cat "$TMP/n77.linux-$arch.out" | tr '\n' ' '))"
       say "leg 3 ok: native77 $arch runs the int->f32 seat (all four converts + the edges — boot's bytes, exit 42)"
     elif [ "$probe" = native78 ]; then
       [ "$rc" = 42 ] || fail "cli78 $arch: expected rc=42, got '${rc:-none}' ($out)"
@@ -1007,12 +1007,12 @@ if [ -x ./build/rho-self ]; then
   # reload and trips the value checks (exit N / missing row)
   for arch in amd64 arm64; do
     cp tests/ir/native81.rho "$TMP/park81_$arch.rho"
-    cap 500 ./build/rho-self build "$TMP/park81_$arch.rho" --target=native-$arch \
+    cap 500 ./build/rho-self build "$TMP/park81_$arch.rho" --target=linux/$arch \
         >"$TMP/park81_$arch.log" 2>&1 \
         || fail "rho-self park81 build $arch: $(tail -1 "$TMP/park81_$arch.log")"
-    [ -s "$TMP/park81_$arch.$arch" ] || fail "no park81 $arch artifact"
+    [ -s "$TMP/park81_$arch.linux-$arch" ] || fail "no park81 $arch artifact"
     case "$arch" in amd64) platform=linux/amd64 ;; arm64) platform=linux/arm64 ;; esac
-    cp "$TMP/park81_$arch.$arch" "$TMP/demo"
+    cp "$TMP/park81_$arch.linux-$arch" "$TMP/demo"
     out=$(cap 55 docker run --rm --platform "$platform" \
           -v "$TMP:/smoke" "$ALPINE" \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
@@ -1155,17 +1155,17 @@ if [ -x ./build/rho-self ]; then
     if command -v docker >/dev/null 2>&1 \
        && docker image inspect docker.m.daocloud.io/library/alpine:3.20 >/dev/null 2>&1; then
         for elfisa in amd64 arm64; do
-            cap 120 ./build/rho-self build "$TMP/pbt.rho" --target=native-$elfisa \
+            cap 120 ./build/rho-self build "$TMP/pbt.rho" --target=linux/$elfisa \
                 >"$TMP/pbt-$elfisa.log" 2>&1 \
                 || fail "rho-self native-$elfisa panicbt build: $(tail -1 "$TMP/pbt-$elfisa.log")"
-            [ -s "$TMP/pbt.$elfisa" ] || fail "no panicbt artifact ($elfisa)"
-            chmod +x "$TMP/pbt.$elfisa"
+            [ -s "$TMP/pbt.linux-$elfisa" ] || fail "no panicbt artifact ($elfisa)"
+            chmod +x "$TMP/pbt.linux-$elfisa"
             eout=$(cap 55 docker run --rm --platform linux/$elfisa \
                    -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                   /smoke/pbt.$elfisa 2>&1; true)
+                   /smoke/pbt.linux-$elfisa 2>&1; true)
             erc=$(cap 55 docker run --rm --platform linux/$elfisa \
                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                  sh -c '/smoke/pbt.'$elfisa' >/dev/null 2>&1; echo $?')
+                  sh -c '/smoke/pbt.linux-'$elfisa' >/dev/null 2>&1; echo $?')
             [ "$erc" = "101" ] || fail "panicbt ELF exec ($elfisa): expected rc=101, got '$erc'"
             printf '%s\n' "$eout" | head -1 | grep -q '^panic: boom at the bottom$' \
                 || fail "panicbt ELF header ($elfisa): ($eout)"

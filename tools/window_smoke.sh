@@ -8,12 +8,12 @@ window_elf_legs() {
   for probe in native154 native155 native156 native157; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
-    cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
+    cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=linux/$arch \
         >"$TMP/cli9_$arch.log" 2>&1 \
         || fail "rho-self probe build $arch: $(tail -1 "$TMP/cli9_$arch.log")"
-    [ -s "$TMP/cli9_$arch.$arch" ] || fail "no probe $arch artifact"
+    [ -s "$TMP/cli9_$arch.linux-$arch" ] || fail "no probe $arch artifact"
     case "$arch" in amd64) platform=linux/amd64 ;; arm64) platform=linux/arm64 ;; esac
-    cp "$TMP/cli9_$arch.$arch" "$TMP/demo"
+    cp "$TMP/cli9_$arch.linux-$arch" "$TMP/demo"
     out=$(cap 55 docker run --rm --platform "$platform" \
           -v "$TMP:/smoke" "$ALPINE" \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)

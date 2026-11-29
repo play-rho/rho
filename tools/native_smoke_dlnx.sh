@@ -30,17 +30,17 @@ fi
        && docker image inspect docker.m.daocloud.io/library/alpine:3.20 >/dev/null 2>&1; then
         cp tests/ir/native140.rho "$TMP/n140.rho"
         for road in amd64 arm64; do
-            cap 120 ./build/rho-self build "$TMP/n140.rho" --target=native-$road \
+            cap 120 ./build/rho-self build "$TMP/n140.rho" --target=linux/$road \
                 >"$TMP/n140-$road.log" 2>&1 \
                 || fail "rho-self native-$road D2-LNX build: $(tail -1 "$TMP/n140-$road.log")"
-            [ -s "$TMP/n140.$road" ] || fail "no D2-LNX artifact ($road)"
-            chmod +x "$TMP/n140.$road"
+            [ -s "$TMP/n140.linux-$road" ] || fail "no D2-LNX artifact ($road)"
+            chmod +x "$TMP/n140.linux-$road"
             nout=$(cap 55 docker run --rm --platform linux/$road \
                    -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                   sh -c '/smoke/n140.'"$road"' < /dev/null 2>&1'; true)
+                   sh -c '/smoke/n140.linux-'"$road"' < /dev/null 2>&1'; true)
             nrc=$(cap 55 docker run --rm --platform linux/$road \
                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                  sh -c '/smoke/n140.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
+                  sh -c '/smoke/n140.linux-'"$road"' </dev/null >/dev/null 2>&1; echo $?')
             [ "$nrc" = 0 ] || fail "n140 exec ($road): expected rc=0, got '$nrc'"
             printf '%s\n' "$nout" | grep -q '^pid ok$' \
                 || fail "n140 stdout ($road): ($nout)"
@@ -52,17 +52,17 @@ fi
         # table answering dlsym)
         cp tests/ir/native141.rho "$TMP/n141.rho"
         for road in amd64 arm64; do
-            cap 120 ./build/rho-self build "$TMP/n141.rho" --target=native-$road \
+            cap 120 ./build/rho-self build "$TMP/n141.rho" --target=linux/$road \
                 >"$TMP/n141-$road.log" 2>&1 \
                 || fail "rho-self native-$road D2-LNX dlsym build: $(tail -1 "$TMP/n141-$road.log")"
-            [ -s "$TMP/n141.$road" ] || fail "no dlsym artifact ($road)"
-            chmod +x "$TMP/n141.$road"
+            [ -s "$TMP/n141.linux-$road" ] || fail "no dlsym artifact ($road)"
+            chmod +x "$TMP/n141.linux-$road"
             dout=$(cap 55 docker run --rm --platform linux/$road \
                    -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                   sh -c '/smoke/n141.'"$road"' < /dev/null 2>&1'; true)
+                   sh -c '/smoke/n141.linux-'"$road"' < /dev/null 2>&1'; true)
             drc=$(cap 55 docker run --rm --platform linux/$road \
                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                  sh -c '/smoke/n141.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
+                  sh -c '/smoke/n141.linux-'"$road"' </dev/null >/dev/null 2>&1; echo $?')
             [ "$drc" = 0 ] || fail "n141 exec ($road): expected rc=0, got '$drc'"
             printf '%s\n' "$dout" | grep -q '^dlsym ok$' \
                 || fail "n141 stdout ($road): ($dout)"
@@ -181,17 +181,17 @@ fi
         # PCS stacks it — its own later row)
         cp tests/ir/native148.rho "$TMP/n148.rho"
         for road in amd64 arm64; do
-            cap 120 ./build/rho-self build "$TMP/n148.rho" --target=native-$road \
+            cap 120 ./build/rho-self build "$TMP/n148.rho" --target=linux/$road \
                 >"$TMP/n148-$road.log" 2>&1 \
                 || fail "rho-self native-$road variadic build: $(tail -1 "$TMP/n148-$road.log")"
-            [ -s "$TMP/n148.$road" ] || fail "no variadic artifact ($road)"
-            chmod +x "$TMP/n148.$road"
+            [ -s "$TMP/n148.linux-$road" ] || fail "no variadic artifact ($road)"
+            chmod +x "$TMP/n148.linux-$road"
             nout8=$(cap 55 docker run --rm --platform linux/$road \
                    -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                   sh -c '/smoke/n148.'"$road"' < /dev/null 2>/dev/null'; true)
+                   sh -c '/smoke/n148.linux-'"$road"' < /dev/null 2>/dev/null'; true)
             nrc8=$(cap 55 docker run --rm --platform linux/$road \
                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                  sh -c '/smoke/n148.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
+                  sh -c '/smoke/n148.linux-'"$road"' </dev/null >/dev/null 2>&1; echo $?')
             [ "$nrc8" = 0 ] || fail "n148 exec ($road): expected rc=0, got '$nrc8'"
             printf '%s\n' "$nout8" | grep -q '^ints 41 1 84$' \
                 || fail "n148 stdout line 1 ($road): ($nout8)"
@@ -228,14 +228,14 @@ fi
         # refusal rides the battery's own row
         cp tests/ir/native149.rho "$TMP/n149.rho"
         for road in amd64 arm64; do
-            cap 120 ./build/rho-self build "$TMP/n149.rho" --target=native-$road \
+            cap 120 ./build/rho-self build "$TMP/n149.rho" --target=linux/$road \
                 >"$TMP/n149-$road.log" 2>&1 \
                 || fail "rho-self native-$road callback build: $(tail -1 "$TMP/n149-$road.log")"
-            [ -s "$TMP/n149.$road" ] || fail "no callback artifact ($road)"
-            chmod +x "$TMP/n149.$road"
+            [ -s "$TMP/n149.linux-$road" ] || fail "no callback artifact ($road)"
+            chmod +x "$TMP/n149.linux-$road"
             crc=$(cap 55 docker run --rm --platform linux/$road \
                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                  sh -c '/smoke/n149.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
+                  sh -c '/smoke/n149.linux-'"$road"' </dev/null >/dev/null 2>&1; echo $?')
             [ "$crc" = 0 ] || fail "n149 exec ($road): qsort's callback sort failed, rc='$crc'"
         done
         # D2f cut 1 — THE REAL-LIBRARY VERTICAL PROOF's first row:
@@ -248,14 +248,14 @@ fi
                 docker.m.daocloud.io/library/alpine:3.20 \
                 cat /lib/libz.so.1.3.2 > "$TMP/libz-$road.so" \
                 || fail "libz extract ($road)"
-            cap 120 ./build/rho-self build "$TMP/n150.rho" --target=native-$road \
+            cap 120 ./build/rho-self build "$TMP/n150.rho" --target=linux/$road \
                 --dylib="$TMP/libz-$road.so" >"$TMP/n150-$road.log" 2>&1 \
                 || fail "rho-self native-$road zlib build: $(tail -1 "$TMP/n150-$road.log")"
-            [ -s "$TMP/n150.$road" ] || fail "no zlib artifact ($road)"
-            chmod +x "$TMP/n150.$road"
+            [ -s "$TMP/n150.linux-$road" ] || fail "no zlib artifact ($road)"
+            chmod +x "$TMP/n150.linux-$road"
             zrc=$(cap 55 docker run --rm --platform linux/$road \
                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                  sh -c '/smoke/n150.'"$road"' </dev/null >/dev/null 2>&1; echo $?')
+                  sh -c '/smoke/n150.linux-'"$road"' </dev/null >/dev/null 2>&1; echo $?')
             [ "$zrc" = 0 ] || fail "n150 exec ($road): the zlib roundtrip failed, rc='$zrc'"
         done
         # D2f cut 3's OPEN TWIN — THE AMD64 CALLEE-SAVED

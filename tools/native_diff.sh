@@ -42,15 +42,15 @@ for f in tests/ir/native1.rho tests/ir/native3.rho tests/ir/native4.rho tests/ir
   # the native lane: the CLI seam, both arches (the fixture's
   # module siblings ride along — a `use` resolves beside the file)
   for arch in amd64 arm64; do
-    cp "$f" "$TMP/$base.$arch.rho"
+    cp "$f" "$TMP/$base.linux-$arch.rho"
     if [ -f "tests/ir/${base}lib.rho" ]; then
       cp "tests/ir/${base}lib.rho" "$TMP/${base}lib.rho"
     fi
-    cap 120 ./build/rho-self build "$TMP/$base.$arch.rho" --target=native-$arch \
-        >"$TMP/$base.$arch.log" 2>&1 \
-        || { echo "FAIL native build: $f $arch: $(tail -1 "$TMP/$base.$arch.log")"; failn=$((failn+1)); continue; }
-    [ -s "$TMP/$base.$arch.$arch" ] || { echo "FAIL no artifact: $f $arch"; failn=$((failn+1)); continue; }
-    cp "$TMP/$base.$arch.$arch" "$TMP/demo"
+    cap 120 ./build/rho-self build "$TMP/$base.linux-$arch.rho" --target=linux/$arch \
+        >"$TMP/$base.linux-$arch.log" 2>&1 \
+        || { echo "FAIL native build: $f $arch: $(tail -1 "$TMP/$base.linux-$arch.log")"; failn=$((failn+1)); continue; }
+    [ -s "$TMP/$base.linux-$arch.linux-$arch" ] || { echo "FAIL no artifact: $f $arch"; failn=$((failn+1)); continue; }
+    cp "$TMP/$base.linux-$arch.linux-$arch" "$TMP/demo"
     case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
     out=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
@@ -80,10 +80,10 @@ else
   failn=$((failn + 1))
 fi
 for arch in amd64 arm64; do
-  cp tests/ir/native2.rho "$TMP/n2.$arch.rho"
-  if cap 120 ./build/rho-self build "$TMP/n2.$arch.rho" --target=native-$arch \
-      >"$TMP/n2.$arch.log" 2>&1 && [ -s "$TMP/n2.$arch.$arch" ]; then
-    cp "$TMP/n2.$arch.$arch" "$TMP/demo"
+  cp tests/ir/native2.rho "$TMP/n2.linux-$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n2.linux-$arch.rho" --target=linux/$arch \
+      >"$TMP/n2.linux-$arch.log" 2>&1 && [ -s "$TMP/n2.linux-$arch.linux-$arch" ]; then
+    cp "$TMP/n2.linux-$arch.linux-$arch" "$TMP/demo"
     case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
     nrc=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo $?' 2>&1 | tail -1)
@@ -94,7 +94,7 @@ for arch in amd64 arm64; do
       failn=$((failn + 1))
     fi
   else
-    echo "FAIL native build: native2 $arch: $(tail -1 "$TMP/n2.$arch.log")"
+    echo "FAIL native build: native2 $arch: $(tail -1 "$TMP/n2.linux-$arch.log")"
     failn=$((failn + 1))
   fi
 done
@@ -112,11 +112,11 @@ PROBES="native15 native16 native17 native18 native19 native20 native21 native22 
 for probe in $PROBES; do
   cap 60 ./build/rho build tests/ir/$probe.rho -o "$TMP/$probe.wasm" >/dev/null 2>&1
   for arch in amd64 arm64; do
-    cp tests/ir/$probe.rho "$TMP/$probe.$arch.rho"
-    cap 120 ./build/rho-self build "$TMP/$probe.$arch.rho" --target=native-$arch \
-        >"$TMP/$probe.$arch.log" 2>&1 \
-        || { echo "FAIL native build: $probe $arch: $(tail -1 "$TMP/$probe.$arch.log")"; failn=$((failn + 1)); continue; }
-    cp "$TMP/$probe.$arch.$arch" "$TMP/p_$probe.$arch.bin"
+    cp tests/ir/$probe.rho "$TMP/$probe.linux-$arch.rho"
+    cap 120 ./build/rho-self build "$TMP/$probe.linux-$arch.rho" --target=linux/$arch \
+        >"$TMP/$probe.linux-$arch.log" 2>&1 \
+        || { echo "FAIL native build: $probe $arch: $(tail -1 "$TMP/$probe.linux-$arch.log")"; failn=$((failn + 1)); continue; }
+    cp "$TMP/$probe.linux-$arch.linux-$arch" "$TMP/p_$probe.linux-$arch.bin"
   done
 done
 for arch in amd64 arm64; do
@@ -127,12 +127,12 @@ for arch in amd64 arm64; do
   {
     echo 'cd /smoke'
     for probe in $PROBES; do
-      [ -s "$TMP/p_$probe.$arch.bin" ] || continue
-      echo "chmod +x p_$probe.$arch.bin"
+      [ -s "$TMP/p_$probe.linux-$arch.bin" ] || continue
+      echo "chmod +x p_$probe.linux-$arch.bin"
       echo "echo \"@@ $probe OUT\""
-      echo "./p_$probe.$arch.bin 2>/dev/null; echo rc=\$?"
+      echo "./p_$probe.linux-$arch.bin 2>/dev/null; echo rc=\$?"
       echo "echo \"@@ $probe ERR\""
-      echo "./p_$probe.$arch.bin 2>&1 >/dev/null"
+      echo "./p_$probe.linux-$arch.bin 2>&1 >/dev/null"
       echo "echo \"@@ $probe END\""
     done
   } > "$TMP/batch_$arch.sh"
@@ -152,12 +152,12 @@ for probe in $PROBES; do
   woutv=$(cap 60 wasmtime run "$TMP/$probe.wasm" 2>"$TMP/$probe.werr"); wrc=$?
   werrv=$(cat "$TMP/$probe.werr")
   for arch in amd64 arm64; do
-    [ -s "$TMP/p_$probe.$arch.bin" ] || continue
-    [ -f "$TMP/$probe.$arch.out" ] || { echo "FAIL: $probe $arch diverged (no batched record)"; failn=$((failn + 1)); continue; }
-    outraw=$(cat "$TMP/$probe.$arch.out")
+    [ -s "$TMP/p_$probe.linux-$arch.bin" ] || continue
+    [ -f "$TMP/$probe.linux-$arch.out" ] || { echo "FAIL: $probe $arch diverged (no batched record)"; failn=$((failn + 1)); continue; }
+    outraw=$(cat "$TMP/$probe.linux-$arch.out")
     nrc=$(printf '%s\n' "$outraw" | sed -n 's/^rc=//p')
     noutv=$(printf '%s\n' "$outraw" | sed '$d')
-    nerrv=$(cat "$TMP/$probe.$arch.err" 2>/dev/null)
+    nerrv=$(cat "$TMP/$probe.linux-$arch.err" 2>/dev/null)
     if [ "$nrc" = "$wrc" ] && [ "$noutv" = "$woutv" ] && [ "$nerrv" = "$werrv" ]; then
       pass=$((pass + 1))
     else
@@ -209,9 +209,9 @@ else
   failn=$((failn + 1))
 fi
 for arch in amd64 arm64; do
-  cp tests/ir/native9.rho "$TMP/n9.$arch.rho"
-  if cap 120 ./build/rho-self build "$TMP/n9.$arch.rho" --target=native-$arch >"$TMP/n9.$arch.log" 2>&1; then
-    cp "$TMP/n9.$arch.$arch" "$TMP/demo"
+  cp tests/ir/native9.rho "$TMP/n9.linux-$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n9.linux-$arch.rho" --target=linux/$arch >"$TMP/n9.linux-$arch.log" 2>&1; then
+    cp "$TMP/n9.linux-$arch.linux-$arch" "$TMP/demo"
     case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
     out=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
@@ -223,7 +223,7 @@ for arch in amd64 arm64; do
       failn=$((failn + 1))
     fi
   else
-    echo "FAIL native build: native9 $arch: $(tail -1 "$TMP/n9.$arch.log")"
+    echo "FAIL native build: native9 $arch: $(tail -1 "$TMP/n9.linux-$arch.log")"
     failn=$((failn + 1))
   fi
 done
@@ -240,10 +240,10 @@ else
   failn=$((failn + 1))
 fi
 for arch in amd64 arm64; do
-  cp tests/ir/native10.rho "$TMP/n10.$arch.rho"
-  if cap 120 ./build/rho-self build "$TMP/n10.$arch.rho" --target=native-$arch \
-      >"$TMP/n10.$arch.log" 2>&1 && [ -s "$TMP/n10.$arch.$arch" ]; then
-    cp "$TMP/n10.$arch.$arch" "$TMP/demo"
+  cp tests/ir/native10.rho "$TMP/n10.linux-$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n10.linux-$arch.rho" --target=linux/$arch \
+      >"$TMP/n10.linux-$arch.log" 2>&1 && [ -s "$TMP/n10.linux-$arch.linux-$arch" ]; then
+    cp "$TMP/n10.linux-$arch.linux-$arch" "$TMP/demo"
     case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
     out=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
@@ -255,7 +255,7 @@ for arch in amd64 arm64; do
       failn=$((failn + 1))
     fi
   else
-    echo "FAIL native build: native10 $arch: $(tail -1 "$TMP/n10.$arch.log")"
+    echo "FAIL native build: native10 $arch: $(tail -1 "$TMP/n10.linux-$arch.log")"
     failn=$((failn + 1))
   fi
 done
@@ -271,10 +271,10 @@ else
   failn=$((failn + 1))
 fi
 for arch in amd64 arm64; do
-  cp tests/ir/native11.rho "$TMP/n11.$arch.rho"
-  if cap 120 ./build/rho-self build "$TMP/n11.$arch.rho" --target=native-$arch \
-      >"$TMP/n11.$arch.log" 2>&1 && [ -s "$TMP/n11.$arch.$arch" ]; then
-    cp "$TMP/n11.$arch.$arch" "$TMP/demo"
+  cp tests/ir/native11.rho "$TMP/n11.linux-$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n11.linux-$arch.rho" --target=linux/$arch \
+      >"$TMP/n11.linux-$arch.log" 2>&1 && [ -s "$TMP/n11.linux-$arch.linux-$arch" ]; then
+    cp "$TMP/n11.linux-$arch.linux-$arch" "$TMP/demo"
     case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
     nrc=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" "$ALPINE" \
           sh -c '/smoke/demo; echo $?' 2>&1 | tail -1)
@@ -285,7 +285,7 @@ for arch in amd64 arm64; do
       failn=$((failn + 1))
     fi
   else
-    echo "FAIL native build: native11 $arch: $(tail -1 "$TMP/n11.$arch.log")"
+    echo "FAIL native build: native11 $arch: $(tail -1 "$TMP/n11.linux-$arch.log")"
     failn=$((failn + 1))
   fi
 done
@@ -302,10 +302,10 @@ else
   failn=$((failn + 1))
 fi
 for arch in amd64 arm64; do
-  cp tests/ir/native12.rho "$TMP/n12.$arch.rho"
-  if cap 120 ./build/rho-self build "$TMP/n12.$arch.rho" --target=native-$arch \
-      >"$TMP/n12.$arch.log" 2>&1 && [ -s "$TMP/n12.$arch.$arch" ]; then
-    cp "$TMP/n12.$arch.$arch" "$TMP/demo"
+  cp tests/ir/native12.rho "$TMP/n12.linux-$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n12.linux-$arch.rho" --target=linux/$arch \
+      >"$TMP/n12.linux-$arch.log" 2>&1 && [ -s "$TMP/n12.linux-$arch.linux-$arch" ]; then
+    cp "$TMP/n12.linux-$arch.linux-$arch" "$TMP/demo"
     case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
     nrc=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" $ALPINE \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo $?' 2>&1 | tail -1)
@@ -316,7 +316,7 @@ for arch in amd64 arm64; do
       failn=$((failn + 1))
     fi
   else
-    echo "FAIL native build: native12 $arch: $(tail -1 "$TMP/n12.$arch.log")"
+    echo "FAIL native build: native12 $arch: $(tail -1 "$TMP/n12.linux-$arch.log")"
     failn=$((failn + 1))
   fi
 done
@@ -332,10 +332,10 @@ else
   failn=$((failn + 1))
 fi
 for arch in amd64 arm64; do
-  cp tests/ir/native14.rho "$TMP/n14.$arch.rho"
-  if cap 120 ./build/rho-self build "$TMP/n14.$arch.rho" --target=native-$arch \
-      >"$TMP/n14.$arch.log" 2>&1 && [ -s "$TMP/n14.$arch.$arch" ]; then
-    cp "$TMP/n14.$arch.$arch" "$TMP/demo"
+  cp tests/ir/native14.rho "$TMP/n14.linux-$arch.rho"
+  if cap 120 ./build/rho-self build "$TMP/n14.linux-$arch.rho" --target=linux/$arch \
+      >"$TMP/n14.linux-$arch.log" 2>&1 && [ -s "$TMP/n14.linux-$arch.linux-$arch" ]; then
+    cp "$TMP/n14.linux-$arch.linux-$arch" "$TMP/demo"
     case "$arch" in amd64) plat=linux/amd64 ;; arm64) plat=linux/arm64 ;; esac
     nrc=$(cap 55 docker run --rm --platform "$plat" -v "$TMP:/smoke" $ALPINE \
           sh -c 'chmod +x /smoke/demo && /smoke/demo; echo $?' 2>&1 | tail -1)
@@ -346,7 +346,7 @@ for arch in amd64 arm64; do
       failn=$((failn + 1))
     fi
   else
-    echo "FAIL native build: native14 $arch: $(tail -1 "$TMP/n14.$arch.log")"
+    echo "FAIL native build: native14 $arch: $(tail -1 "$TMP/n14.linux-$arch.log")"
     failn=$((failn + 1))
   fi
 done

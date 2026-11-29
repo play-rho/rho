@@ -91,17 +91,17 @@
         # widths of use (100 fetch_adds + the second spawn's 5)
         cp tests/ir/native138.rho "$TMP/thr.rho"
         for e2isa in amd64 arm64; do
-            cap 120 ./build/rho-self build "$TMP/thr.rho" --target=native-$e2isa \
+            cap 120 ./build/rho-self build "$TMP/thr.rho" --target=linux/$e2isa \
                 >"$TMP/thr-$e2isa.log" 2>&1 \
                 || fail "rho-self native-$e2isa thr build: $(tail -1 "$TMP/thr-$e2isa.log")"
-            [ -s "$TMP/thr.$e2isa" ] || fail "no thr artifact ($e2isa)"
-            chmod +x "$TMP/thr.$e2isa"
+            [ -s "$TMP/thr.linux-$e2isa" ] || fail "no thr artifact ($e2isa)"
+            chmod +x "$TMP/thr.linux-$e2isa"
             tout=$(cap 55 docker run --rm --platform linux/$e2isa \
                    -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                   sh -c '/smoke/thr.'$e2isa' < /dev/null 2>&1'; true)
+                   sh -c '/smoke/thr.linux-'$e2isa' < /dev/null 2>&1'; true)
             trc=$(cap 55 docker run --rm --platform linux/$e2isa \
                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                  sh -c '/smoke/thr.'$e2isa' </dev/null >/dev/null 2>&1; echo $?')
+                  sh -c '/smoke/thr.linux-'$e2isa' </dev/null >/dev/null 2>&1; echo $?')
             [ "$trc" = 0 ] || fail "thr exec ($e2isa): expected rc=0, got '$trc'"
             printf '%s\n' "$tout" | grep -q '^e2 threads linux ok$' \
                 || fail "thr stdout ($e2isa): ($tout)"
@@ -113,17 +113,17 @@
         # end states 42/42)
         cp tests/ir/native126.rho "$TMP/n126.rho"
         for e2isa in amd64 arm64; do
-            cap 120 ./build/rho-self build "$TMP/n126.rho" --target=native-$e2isa \
+            cap 120 ./build/rho-self build "$TMP/n126.rho" --target=linux/$e2isa \
                 >"$TMP/n126-$e2isa.log" 2>&1 \
                 || fail "rho-self native-$e2isa n126 build: $(tail -1 "$TMP/n126-$e2isa.log")"
-            [ -s "$TMP/n126.$e2isa" ] || fail "no n126 artifact ($e2isa)"
-            chmod +x "$TMP/n126.$e2isa"
+            [ -s "$TMP/n126.linux-$e2isa" ] || fail "no n126 artifact ($e2isa)"
+            chmod +x "$TMP/n126.linux-$e2isa"
             nout=$(cap 55 docker run --rm --platform linux/$e2isa \
                    -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                   sh -c '/smoke/n126.'$e2isa' < /dev/null 2>&1'; true)
+                   sh -c '/smoke/n126.linux-'$e2isa' < /dev/null 2>&1'; true)
             nrc=$(cap 55 docker run --rm --platform linux/$e2isa \
                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                  sh -c '/smoke/n126.'$e2isa' </dev/null >/dev/null 2>&1; echo $?')
+                  sh -c '/smoke/n126.linux-'$e2isa' </dev/null >/dev/null 2>&1; echo $?')
             [ "$nrc" = 0 ] || fail "n126 exec ($e2isa): expected rc=0, got '$nrc'"
             printf '%s\n' "$nout" | grep -q '^mutex 42 rwlock 42$' \
                 || fail "n126 stdout ($e2isa): ($nout)"
@@ -134,16 +134,16 @@
         # allocations, the deterministic 400) on both roads
         cp tests/ir/native139.rho "$TMP/ctr.rho"
         for e2isa in amd64 arm64; do
-            cap 120 ./build/rho-self build "$TMP/ctr.rho" --target=native-$e2isa \
+            cap 120 ./build/rho-self build "$TMP/ctr.rho" --target=linux/$e2isa \
                 >"$TMP/ctr-$e2isa.log" 2>&1 \
                 || fail "rho-self native-$e2isa ctr build: $(tail -1 "$TMP/ctr-$e2isa.log")"
-            chmod +x "$TMP/ctr.$e2isa"
+            chmod +x "$TMP/ctr.linux-$e2isa"
             cout2=$(cap 55 docker run --rm --platform linux/$e2isa \
                     -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                    sh -c '/smoke/ctr.'$e2isa' < /dev/null 2>&1'; true)
+                    sh -c '/smoke/ctr.linux-'$e2isa' < /dev/null 2>&1'; true)
             crc2=$(cap 55 docker run --rm --platform linux/$e2isa \
                    -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
-                   sh -c '/smoke/ctr.'$e2isa' </dev/null >/dev/null 2>&1; echo $?')
+                   sh -c '/smoke/ctr.linux-'$e2isa' </dev/null >/dev/null 2>&1; echo $?')
             [ "$crc2" = 0 ] || fail "ctr exec ($e2isa): expected rc=0, got '$crc2'"
             printf '%s\n' "$cout2" | grep -q '^e2 contention ok$' \
                 || fail "ctr stdout ($e2isa): ($cout2)"
