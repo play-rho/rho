@@ -1594,10 +1594,8 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // the OUTER fn's cur_ret)
     let saved_ret = ck.cur_ret;
     ck.cur_ret = ret_t;
-    // B3's loop-stack law (the closure-boundary clause): the body
-    // checks against an EMPTY loop stack — a break/continue inside
-    // the closure never targets an enclosing loop (boot's ck_fn_body
-    // law: the fresh fn frame carries no loops; inst_family's own
+    // B3's closure-boundary clause: the body checks against an
+    // EMPTY loop stack (boot's ck_fn_body law; inst_family's own
     // save/reset is the same shape on the instantiation road)
     let saved_loops = ck.loops;
     ck.loops = Vec.default();

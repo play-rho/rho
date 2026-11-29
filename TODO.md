@@ -206,12 +206,25 @@ the landed slices — lives in the phase file; this is the map onto them.
       record; the ring relaunches with the fuel heal and
       the release lands on its park).
       → [`docs/roadmap/phase-w-0-4-register.md`](docs/roadmap/phase-w-0-4-register.md)
-- [ ] **W.R19 — the surface-law batch** (lawed in spec 2026-11-23, code
+- [x] **W.R19 — the surface-law batch** (lawed in spec 2026-11-23, code
       pending; the spec is the source of truth, this row is the
       landing order). Every item below must land on **both**
       compilers (boot C + self rho) and, where it is visible to
       `fmt`, in **both** printers — the two-consumer law
-      (`spec/formatting.md` §9).
+      (`spec/formatting.md` §9). **THE BATCH LANDS WHOLE
+      2026-11-29 (session 205 close-out)** — A (defects), B1–B7
+      (B3/B5/B7 session 203; B6 cut 1 boot + cut 2 self, 89fac5a9),
+      C1/C2, D1/D2, and E's std sweep (cuts 1–2: the if-let
+      adoption and the compound-assign migration with its mask
+      law) are all landed; the batch's last cells were B6 cut 2
+      and the target-spell arity law's generalization to every
+      trait (ee3e1da9), both verified by the day's flights (suite
+      734/734, selftest 2726/0, batteries whole, diffself floor
+      81/81, tier-0 gate green). The tree-wide censuses (the
+      3,411/708 while-for ratio, the 3,761 accumulations, the
+      3,948 explicit Option matches) stay as the syntax backlog's
+      standing input — adoption continues opportunistically, the
+      batch itself is whole.
       **A · defects, no decision needed:** A1 `..=` on a `for` head
       prints `..` in both printers and silently drops the final
       iteration (`boot/include/ast.h:258` and

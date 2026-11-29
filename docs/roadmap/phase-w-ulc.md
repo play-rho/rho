@@ -5,6 +5,8 @@ Registered 2026-11-29 (session 205; the profile row went green
 — the ladder the surface RFC registered
 ([`../design/ulc-surface.md`](../design/ulc-surface.md) §"The cut
 order"), expanded into cuts with their seats, laws, and tests.
+The row this map expands lives in TODO.md (`W.ulc`); the
+phase-file law's backlink is this line.
 Nothing here starts before its prerequisites row below is green;
 every cut is one commit-sized landing with its own tests, and a
 cut that cannot finish whole in one landing splits further rather

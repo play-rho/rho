@@ -215,7 +215,7 @@ fn four(v: i64) -> string {
   let s = format("{}", a);
   // the pad rides the literal's own slice (the width is bounded
   // at three zeros — the append class's loop never fires here)
-  let pad = "0000"[0..(4 - len(s) as usize)];
+  let pad = "0000"[0..4 - len(s) as usize];
   if neg {
     return "-" + pad + s;
   }
