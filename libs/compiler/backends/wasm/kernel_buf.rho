@@ -362,16 +362,27 @@ pub fn build_sretain(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.I32GeU, 0);
   k_v(mut f, WOp.If);
+  // mem[hdr] += 1 — the bump lane, inline (boot's kernel twin:
+  // the nested retain call re-tested the same boundary; the RHO_
+  // CALL_PROFILE census had the string-RC wrappers at 29% of all
+  // interpreted calls, each paying a second nested frame)
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Const, 24);
   k(mut f, WOp.I32Sub, 0);
-  k(mut f, WOp.Call, ctx.retain as u64);
-  k(mut f, WOp.Drop, 0);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 24);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Store, 0);
   k_end(mut f);
   k(mut f, WOp.LocalGet, 0);
 }
 pub fn build_srelease(mut f: KFn, ctx: KCtx) {
   f.params.push(ValT.I32);
+  f.locals.push(ValT.I32);
+  f.locals.push(ValT.I32);
   k(mut f, WOp.LocalGet, 0);
   // the literal/pool boundary rides the state word (defect 78's
   // relocated heap): literals may extend past K_HEAP_BASE
@@ -379,10 +390,29 @@ pub fn build_srelease(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.I32GeU, 0);
   k_v(mut f, WOp.If);
+  // hdr = p - 24; the last count hands the whole decrement back
+  // to release's own seat (the death walk needs its decrement,
+  // not a second one); the shared-count lane bumps inline
+  // (boot's kernel twin)
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Const, 24);
   k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 1);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Eq, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.Call, ctx.release as u64);
+  k_v(mut f, WOp.Else);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Store, 0);
+  k_end(mut f);
   k_end(mut f);
 }
 // ---- sb_cat(sb, p, l) -> sb ---------------------------------------------------------------

@@ -1328,8 +1328,15 @@ static void build_slice_copy(KFn *f, KCtx ctx) {
 }
 
 // k_sretain(p) -> p / k_srelease(p): the data-pointer forms — pool
-// pointers no-op, block pointers shift to the header's base.
+// pointers no-op, block pointers shift to the header's base. The
+// count bump rides INLINE (the RHO_CALL_PROFILE census: json's
+// string-RC wrappers were 29% of all interpreted calls, each paying
+// a second nested call into retain/release that re-tested the same
+// boundary — sretain's own pooltop test already covers the header,
+// the block zone rides entirely above it, so the nested call bought
+// nothing but a frame).
 static void build_sretain(KFn *f, KCtx ctx) {
+    (void)ctx;
     f->nparams = 1;
     f->params[0] = VT_I32;
     f->nresults = 1;
@@ -1340,9 +1347,13 @@ static void build_sretain(KFn *f, KCtx ctx) {
     k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
     k(f, OP_I32_GE_U, 0);
     k_v(f, OP_IF);
+    // mem[hdr] += 1 — the bump lane, inline (retain's own pool
+    // no-op lane is unreachable here: the header sits above the
+    // pool zone by the same boundary the test just passed)
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 24); k(f, OP_I32_SUB, 0);
-    k(f, OP_CALL, ctx.retain);
-    k(f, OP_DROP, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 24); k(f, OP_I32_SUB, 0);
+    K_MEM_LOAD(); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+    K_MEM_STORE();
     k(f, OP_END, 0);
     k(f, OP_LOCAL_GET, 0);
 }
@@ -1351,13 +1362,30 @@ static void build_srelease(KFn *f, KCtx ctx) {
     f->nparams = 1;
     f->params[0] = VT_I32;
     f->n = 0;
+    f->nlocals = 2;
+    f->locals[0] = VT_I32;   // 1: hdr
+    f->locals[1] = VT_I32;   // 2: rc
     k(f, OP_LOCAL_GET, 0);
     // the literal/pool boundary rides the state word (defect 78)
     k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
     k(f, OP_I32_GE_U, 0);
     k_v(f, OP_IF);
+    // hdr = p - 24; the last count hands the whole decrement back
+    // to release's own seat (the death walk needs its decrement,
+    // not a second one); the shared-count lane bumps inline
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 24); k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_SET, 1);
+    k(f, OP_LOCAL_GET, 1); K_MEM_LOAD(); k(f, OP_I32_CONST, 1);
+    k(f, OP_I32_EQ, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 1);
     k(f, OP_CALL, ctx.release);
+    k(f, OP_ELSE, 0);
+    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_LOCAL_GET, 1); K_MEM_LOAD(); k(f, OP_I32_CONST, 1);
+    k(f, OP_I32_SUB, 0);
+    K_MEM_STORE();
+    k(f, OP_END, 0);
     k(f, OP_END, 0);
 }
 
