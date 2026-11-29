@@ -1,0 +1,140 @@
+# Phase W.ulc — the user-level concurrency code window
+
+Registered 2026-11-29 (session 205; the profile row went green
+2026-11-23, session 187). This file is the code window's TODO map
+— the ladder the surface RFC registered
+([`../design/ulc-surface.md`](../design/ulc-surface.md) §"The cut
+order"), expanded into cuts with their seats, laws, and tests.
+Nothing here starts before its prerequisites row below is green;
+every cut is one commit-sized landing with its own tests, and a
+cut that cannot finish whole in one landing splits further rather
+than skipping.
+
+## Prerequisites — all three seat finds, landed
+
+The profile's own law: *every ulc parking seat rides a working
+wake*; the finds were the profile's price of admission and all
+three are in the tree:
+
+| find | the find | the landing |
+| --- | --- | --- |
+| A (P1) | the mac `k.futex_wake` emitted `UL_UNFAIR_LOCK`'s op word while waiters parked in `UL_COMPARE_AND_WAIT`'s — the wake never delivered, every blocked §27-2 wait paid its full 50ms bound | landed: `rt_arm64_mac_sync.rho` emits the class-matching `UL_COMPARE_AND_WAIT \| ULF_WAKE_ALL` word (the 257 immediate; the file's own comment carries the class-must-match-the-wait law and the wrapper's re-check loop) |
+| B | the mac spawn table is 64 births per process LIFETIME (slots claim monotonically, join never frees) — the settled law, empirically confirmed; the two missing pins were the over-limit refusal itself and the many-thread fan-out shape | landed: `tests/threads/spawn_slots_limit_test.rho` (the 65th birth refuses by name, exit 101, deterministic by construction) + the spawn leg's must-fail judging carrying the `// exit:`/`// err:` inversion law |
+| C | `std.time` refused on the mac native road — the clock anchor rode linux-only svc numbers | landed: `k.clock_get` in `rt_arm64_mac_sync.rho` (libSystem's `clock_gettime_nsec_np` through the module's own stub band; the fold to the caller's timespec pair rides udiv/msub; native158's RFC3339 fixture judges the seat E2E, both docker twins through the same fixture) |
+
+The recycle ROW Find B recorded (clear-at-join + generation bits)
+stays what the settled law says it is — a recorded
+reconsideration item for the OS-thread spawn table; the ULC handle
+law adopts recycling by design (cut 3 below), not as a repair.
+
+## The profile record (the five answers, one line each)
+
+The numbers and their reasoning live in
+[`../design/ulc.md`](../design/ulc.md) (measured: a cooperative
+switch parking the complete AAPCS64 set is 6.6ns — call-class;
+spawn+join through the shipped seats ~94µs; work-stealing
+rejected by the profile's own table; a switch is NOT a release
+point, a task DEATH is; native fuel answers yield-points-only;
+compile lanes stay fork; wasm-threads refuses ulc by name). The
+surface's every open point — `Task[T]` generic, the panic and
+stack laws, the structured exit, the refusal matrix's mechanism,
+the Mailbox/timer seats — is settled in
+[`../design/ulc-surface.md`](../design/ulc-surface.md). This file
+does not re-argue either; it sequences the work.
+
+## The cut ladder
+
+### CUT 2 — the switch seats (arm64 one seat, two OSes; amd64 its own)
+
+One asm seat per ABI class, not per OS: arm64-mac and arm64-linux
+share the PCS parking set (x19–x28, x29/x30 — the dylib thunk's
+callee-saved law is the precedent for what a park must carry);
+amd64 parks the SysV set. The context block is the task struct's
+head: the switch swaps SP + the callee-saved set + the limit word
+(the per-task stack law's one limit word, §"The per-task stack").
+The seat is probe-pinned: the 6.6ns call-class number re-measured
+through the rho-emitted seat (the probe's own method —
+`tools/ulc_probe_c.sh`'s switch leg against the emitted twin;
+median-of-N interleaved, the same A/B discipline the PERF probes
+law down). Tests: the assembly battery rides
+`battery_native*.rho`'s conventions (byte-pinned prologues where
+the class history demands it — the byte-ladder class struck the
+fnv constants and the 1e9 divisor both); a round-trip fixture
+parks in task A, switches to B, switches back, and proves every
+callee-saved cell and the stack contents byte-identical.
+
+### CUT 3 — the runner: FIFO, birth/death tails, the exit protocol, recycling handles
+
+The scheduler is the profile's DECIDED shape: cooperative,
+deterministic, single-runner-per-thread, thread-affine tasks, FIFO
+ready queue. The runner loop, the birth tail (first dispatch), the
+death tail (the release point — cut 5's table lands its
+semantics), and main's return joining in spawn order (the surface
+RFC's exit protocol). The handle table recycles at join with
+generation bits in the handle word — a stale join on a recycled
+slot refuses by name (Find B's lesson adopted by design; the
+64-lifetime shape is explicitly not carried over). Tests: the
+spawn/join/yield E2E fixture family under the `// concurrent:`
+marker law (repeat-run verified by final state — yield-point
+determinism makes most ulc fixtures canary-eligible, the profile's
+own gift); the stale-join refusal, the join-once law (a second
+join refuses), the exhaustion refusal (a LIVE-tasks refusal, never
+a lifetime cap).
+
+### CUT 4 — the `Task[T]` surface
+
+`task.spawn/join/yield/count` with `Task[T]` generic (results ride
+the join — the RFC's type rows), the panic law (printed at the
+death, surfaced at the join as the task's result), the
+`RHO_TASK_STACK`/`RHO_TASK_FUEL` knobs (test seats in testrun's
+precedent shape). Tests: the result plumb both directions (a task
+returning a value, a task panicking), the count seat's honesty
+under nested spawns, the stack-overflow law (one limit word per
+task, the host's own page-guard class).
+
+### CUT 5 — the RC interaction + the refusal matrix
+
+The profile's RC table lands in code: a switch point releases
+NOTHING, a task DEATH releases the task's own frame (the release
+table's rows pinned by differential counts — `RHO_CALL_PROFILE`'s
+k.release census over a yield-heavy vs a death-heavy fixture, the
+delta pinned). The refusal matrix rides the checker's task-body
+reach walk: every §27-2 blocking seat (`wait`, `Mutex.with`,
+`Channel.recv`) reachable from a task body refuses AT BUILD (the
+capability interlock's shape — the named refusal beats the hang).
+Tests: the reach walk's fixture family (direct call, through a
+helper fn, through a closure — the call-graph law's own shapes;
+the refusal text byte-same on both compilers where the checker is
+shared, boot's own seat if the walk lands there first — one text,
+both roads, the B-batch's two-consumer law).
+
+### CUT 6 — `Mailbox[T]` + `sleep_ns` + the timer wheel
+
+The ulc-aware seats the §27-2 refusal names as its alternative: a
+channel receive that YIELDS the runner (the deadlock class
+retires), the timer wheel behind `sleep_ns`. One runner, no locks
+(the RFC's own words). Tests: the mailbox E2E under the marker
+law, the timer's ordering law (FIFO at equal deadlines), the
+fuel-parity fixture (yield points burn their parity — two ops two
+burns holds across a switch).
+
+### CUT 7 — the spec cuts land LAST
+
+`spec/syntax.md` §27-9 (the task surface), the §9 symbol rows for
+every name the window added (`task`, `Task`, its methods,
+`Mailbox`), the never-list row — the window's first spec act
+landing last, when every name has its implementation (the
+register's own close-order law). The wasm-threads interlock
+refusal lands here too: ulc programs refuse `--target=wasm32/
+wasi-threads` by name (the profile's answer, one text, the CLI's
+refusal family). The docs-consistency gate leg refuses grammar
+growth without the §9 rows — this cut is what makes the window
+close lawful.
+
+## Acceptance
+
+The window is green when every cut above has landed whole with its
+tests, the tier-0 gate holds its band with the ulc legs aboard,
+and the profile's revisit conditions are still un-triggered
+(work-stealing stays rejected; a multicore ulc demand re-opens the
+question against the profile's own table).

@@ -623,7 +623,18 @@ TODO items (in rough value order, none scheduled yet):
   THREE SEAT FINDS, registered here (the profiling itself
   surfaced them; all fixes are libs/ rows for the post-park
   window, Find A first — every ulc parking seat rides a working
-  wake):
+  wake). **THE CODE WINDOW'S TODO MAP LANDED 2026-11-29
+  (session 205)**: [`phase-w-ulc.md`](phase-w-ulc.md) carries the
+  ladder — the prerequisites table (all three finds' landed
+  records), the profile record, and cuts 2–7 with their seats,
+  laws, tests, and acceptance; the RFC's cut order is the map's
+  spine. **THE FINDS ARE ALL LANDED IN THE TREE**: find-a's
+  class-matching wake word (the 257 immediate, the
+  class-must-match law in the file's own comment), find-b's
+  over-limit pin (`tests/threads/spawn_slots_limit_test.rho` —
+  the 65th birth refuses by name, exit 101, deterministic by
+  construction; c1945683), find-c's mac clock seat
+  (`k.clock_get`, native158's RFC3339 fixture E2E; 009e18c7).
   **ulc.find-a (P1)** — rt_arm64_mac_sync's `k.futex_wake` emits
   op word `0x102` (`UL_UNFAIR_LOCK`'s queue) while
   `k.futex_wait` parks waiters in `UL_COMPARE_AND_WAIT`'s: THE

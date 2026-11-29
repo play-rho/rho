@@ -745,7 +745,7 @@ the landed slices — lives in the phase file; this is the map onto them.
       `spec/type-system.md` §17/§20/§24–§26/§28.2,
       `spec/module-system.md` §2/§8, `spec/spec.md` §1.1/§3/§6,
       `spec/formatting.md` §8/§9
-- [ ] **W.R20 — the gate's own runtime** (registered 2026-11-24; can
+- [x] **W.R20 — the gate's own runtime** (registered 2026-11-24; can
       land before W.R19, it changes no language semantics). Measured:
       gate #4 is **39m38s**, of which the self printer's leg alone is
       ~10 min because it pays a **1.56 s process floor per file** over
@@ -853,6 +853,14 @@ the landed slices — lives in the phase file; this is the map onto them.
       laws, the walked count, the mode difference, the failure
       naming). selftest 2723/0, the suite 728/728, cli_golden 37
       rows byte-identical, legs 4/14/fb green.*
+      **THE ROW LANDS WHOLE 2026-11-29 (session 205 close-out)** —
+      the registered contract's five changes (build-once, batch
+      per leg, tiered execution, leg concurrency, incremental
+      reuse verified true) are all landed with their cuts above,
+      the fmtbatch verb was the last owed cell (session 204), and
+      the one wall-clock contract holds by the same ledger: the
+      post-fmtbatch tier-0 flight answers 242s against the
+      under-ten-minutes band (the PERF table's row records it).
       *Cut 3 landed 2026-11-25 (tools-only, mid-flight, session
       192): 2d's request-channel fanout — the 46 re-host rows ride
       `runner.test_paths` in at most four in-process chunks
