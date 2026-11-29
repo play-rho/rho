@@ -572,12 +572,28 @@ static void emit_call(Em *em, Node *n) {
     }
     if (s && s->builtin_len) {
         // len(e): the pair's len lane; the operand's +1 releases —
-        // unless the operand was a field read whose copy pair the
-        // I4 seat closed (the park below is the read's own
-        // consumption, this death its unconditional return: keep
-        // and death net zero, FR_NO_KEEP says both skip)
+        // unless the read's copy pair and this death net zero (the
+        // I4 seat's FR_NO_KEEP for a field read; P3 cut 3's in-place
+        // lane read for a BARE LOCAL — the census's Map.put/get
+        // len(state) guard paid both calls per operation for a lane
+        // that touches no count). Any other shape OWNS its +1 — the
+        // park and the release stay load-bearing there.
         Node *recv = n->kind == ND_CALL
                      ? n->u.call.args[0] : n->u.method.args[0];
+        Sem *rs = sem_of(recv);
+        u32 len_cap_off, len_cap_idx;
+        if (recv->kind == ND_PATH
+            && ALEN(recv->u.path.segs) == 1
+            && rs && rs->local && rs->loc && rs->ty
+            && ty_is_buf(rs->loc->ty)
+            // a plain local only — a CAPTURED binding loads from its
+            // box, never a frame slot (diffself's closures row caught
+            // the first draft reading slot junk inside a closure)
+            && !emit_capture_info(em, rs->loc, &len_cap_off,
+                                  &len_cap_idx)) {
+            e(em, OP_LOCAL_GET, slot_of(em, rs->loc) + 1);
+            return;
+        }
         u32 b = new_slots_for(em, sem_of(recv)->ty);
         int fr = emit_field_read(em, recv, true);
         if (fr == FR_NOT_FIELD) emit_expr(em, recv);
@@ -1788,20 +1804,14 @@ int emit_field_read(Em *em, Node *n, bool want_no_keep) {
 }
 
 // ---- PERF P3 cut 1: the net-zero borrow-pair elision -------------------
-// `let x = self.f;` where every use of x is a borrow seat and the fn
-// never reassigns the field: the read's +1 and the binding's scope-death
-// -1 net zero and both skip — the I4 pair law seated across statements
-// (std's hoisted probe handles are the shape: put/get/remove hoist
-// keys/vals/state to locals and pay thirteen rc calls per operation
-// for handles that never escape). Conservative by construction: the
-// walk descends a WHITELIST of statement/expression shapes and any
-// other construct (a match arm, a closure, a spawn, a slice op)
-// refuses the mark for the whole fn; the use-shape allowlist IS the
-// emitter's own borrow set — the index receiver (borrow_pair/park_pair,
-// both self-contained) and len's operand (the I4 seat); one unknown
-// use shape refuses; and a field assignment anywhere in the fn refuses
-// (the pair is load-bearing in a fn that swaps the field — rehash
-// itself keeps its pairs).
+// `let x = self.f;` with every use in the borrow set and the field never
+// reassigned here: the read's +1 and the scope-death -1 net zero and both
+// skip (std's hoisted probe handles are the shape). Conservative: the walk
+// descends a WHITELIST of shapes — anything else (a match arm, a closure,
+// a spawn, a slice op) refuses the mark for the whole fn; the use allowlist
+// IS the emitter's borrow set (the index receiver, len's operand); a field
+// assignment anywhere refuses (the pair is load-bearing in a fn that swaps
+// the field — rehash keeps its pairs).
 
 static bool borrow_walk(Node *n, Sym x, Sym f, bool x_ok, Node *self_let,
                         bool *x_rebind, bool *field_assign) {

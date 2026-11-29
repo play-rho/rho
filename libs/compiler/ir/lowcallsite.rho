@@ -409,6 +409,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
         let a0 = e.args.get(0).get();
         let mut done = false;
         let mut v = Val.I64(0);
+        let mut handled = false;
         if a0.kind == NodeKind.Field {
           lw.no_keep_ask = true;
           lw.no_keep_done = false;
@@ -416,7 +417,24 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
           done = lw.no_keep_done;
           lw.no_keep_ask = false;
           lw.no_keep_done = false;
-        } else {
+          handled = true;
+        } else if a0.kind == NodeKind.Path && a0.segs.len() == 1 {
+          // P3 cut 3: a bare local slice operand reads its len lane
+          // IN PLACE — the binding read's copy keep and this seat's
+          // unconditional death net zero (boot's emit twin carries
+          // the same door; the RHO_CALL_PROFILE census: Map.put/
+          // get's len(state) hoist guard paid the pair on every
+          // operation for a lane read that touches no count). A
+          // capture misses lookup_bind and keeps the ordinary road.
+          let nm = a0.segs.get(0).get();
+          if let Option.Some(b) = lookup_bind(lw, nm) {
+            if same(b.ty, Ty.Str) || is_slice_ty(b.ty) {
+              let ln = lw.f.emit(lw.cur, ir_ty(Ty.Usize), IrOp.SlotGet(0, Val.Reg(b.reg), 1));
+              return Val.Reg(ln);
+            }
+          }
+        }
+        if !handled {
           v = wc.low_expr_w(mut lw, a0, Option.Some(at));
         }
         if lw.err != "" || lw.dead {
