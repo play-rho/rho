@@ -42,23 +42,25 @@ blockers distinguished from capabilities that can safely arrive later.
 benches (n-body, a json round-trip, a hash walk, a text-parse
 walk), rho-built wasm under wasmtime vs rust-wasm vs hand-written
 V8 JS, median of 7 on one dev host, one clock for every column
-(2026-11-28, the post-W.R19 re-take, the host at its resident
-background load — the same convention the 2026-11-11 table rode;
-re-run with `tools/bench_line.sh`; the tinygo column rides the
-release cut's toolchain host). One build convention holds both
-wasm columns — an optimized rho timed against an unoptimized rust
-is not a measurement: rho carries the pinned `-O` stage (wasm-opt
-125, `-O3 --enable-multivalue --enable-nontrapping-float-to-int`),
-the rust twin gets `rustc --target wasm32-wasip1 -O` and then the
-same binaryen flags by hand (rustc's wasm backend carries no
-binaryen), and the V8 column is node's own JIT:
+(2026-11-30, the post-P3-cut-2/3 re-take — the string-RC kernel
+fold and the len-local pair landed between the 2026-11-28 table
+and this one; the host at its resident background load — the same
+convention the 2026-11-11 table rode; re-run with
+`tools/bench_line.sh`; the tinygo column rides the release cut's
+toolchain host). One build convention holds both wasm columns —
+an optimized rho timed against an unoptimized rust is not a
+measurement: rho carries the pinned `-O` stage (wasm-opt 125,
+`-O3 --enable-multivalue --enable-nontrapping-float-to-int`), the
+rust twin gets `rustc --target wasm32-wasip1 -O` and then the same
+binaryen flags by hand (rustc's wasm backend carries no binaryen),
+and the V8 column is node's own JIT:
 
 | bench | rho-wasm | rust-wasm | v8 js | rho/rust |
 | --- | ---: | ---: | ---: | ---: |
-| n-body (500k steps) | 29.2ms | 24.6ms | 39.8ms | 1.2x |
-| json (20k records round-trip) | 56.8ms | 27.6ms | 24.7ms | 2.1x |
-| hash walk (400k puts+probes) | 52.8ms | 19.6ms | 42.8ms | 2.7x |
-| text parse (200k lines) | 71.1ms | 44.7ms | 83.8ms | 1.6x |
+| n-body (500k steps) | 28.0ms | 23.8ms | 39.3ms | 1.2x |
+| json (20k records round-trip) | 36.6ms | 27.7ms | 24.7ms | 1.3x |
+| hash walk (400k puts+probes) | 30.0ms | 19.3ms | 42.5ms | 1.6x |
+| text parse (200k lines) | 55.1ms | 45.5ms | 84.6ms | 1.2x |
 
 The script also prints every column's checksum — the same-task
 guard, so a twin that stops doing the work shows up as a mismatch
@@ -72,29 +74,27 @@ it is honest: rho's json document is longer, because its f64 text
 renders an integral value as `3.0` (895,711 bytes against the
 twins' 815,711; the sums agree, 959,289).
 
-**The honest sentence**: the bars are MISSED on three of the four
-benches at this tree — rho-wasm runs 1.6x–2.7x rust-wasm and
-0.8x–2.3x V8 JS on them (text parse 1.6x, json 2.1x, hash walk
-2.7x rust — the worst cell now) — so the "first-line wasm
-language" claim is DEMOTED for 0.4.0 (the register's downgrade
-clause); it returns when the bars hold. The n-body row MEETS its
-bar (1.2x rust, ahead of V8), and it is the row that shows what
-the last three cuts bought: it was 41.5x rust when this line was
-first measured with an unoptimized rho against an optimized rust,
-9.0x once both columns were built the same way, and 1.2x after
-the slice-index borrow and the `f64_sqrt` builtin. The json row
-is no longer the outlier — the worst cell is the hash walk now,
-and the text-parse miss is the closest (1.6x, ahead of V8). What
-the bars never covered still stands: hello-wasm is 14,976 B raw /
-3,283 B gzipped without the `-O` stage (3,090 B / 1,524 B with
-it; bars: 15 KB / 8 KB — held), the kernel floor is 3,071 B under
-the pinned `-O` stage (bar: 3 KB — MISSED by 71 B; it was 2,955 B
-at the 2026-11-11 run), the RC cost is measured per bench (the
-interpreter's `RHO_RC_COUNT` probe: the json round-trip rides
-15,425,130 retains / 15,384,958 releases and the hash walk
-9,200,282 / 9,200,337 — the json traffic fell ~6.6x from the
-~101M retains the last table rode, the elision classes' own
-headroom, already cut once by the slice-index borrow), and the
+**The honest sentence**: the ≤1.5x-rust bars now HOLD on three of
+the four benches at this tree — n-body 1.2x (meets), json 1.3x
+(meets — it was 2.1x at the 2026-11-28 re-take; the ownership
+elisions, the string-RC kernel fold and the len-local pair moved
+it), text parse 1.2x (meets; ahead of V8) — and the hash walk
+remains the one miss at 1.6x rust, its remaining per-op cost the
+`Option`-cell representation whose measured −16.8% shape is walled
+behind the uninit-form decision (phase-perf's P6 row owns the
+ceiling). The ≥1.5x-over-V8 bars still miss on three of four (V8
+wins json outright; n-body and the hash walk sit just under the
+bar), so the "first-line wasm language" claim stays DEMOTED for
+0.4.0 on the V8 leg (the register's downgrade clause); it returns
+when those hold. What the bars never covered still stands:
+hello-wasm is 14,516 B raw / 3,167 B gzipped without the `-O`
+stage (1,691 B / 987 B with it; bars: 15 KB / 8 KB — held), the
+kernel floor is 938 B under the pinned `-O` stage (bar: 3 KB —
+held with 3.2x margin; it was 3,071 B before P7's export prune),
+the RC cost is measured per bench (the interpreter's
+`RHO_RC_COUNT` probe: the hash walk now rides 1,200,074 direct
+retains for its 800k operations — the string-RC ops ride the
+folded kernels' inline bumps the probe no longer counts), and the
 deterministic toolchain, the sandbox lanes, and the method never
 depended on the bars.
 

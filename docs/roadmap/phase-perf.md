@@ -179,7 +179,14 @@ release cut re-measures with the full line).
    42.3ms v8 (1.2x), json 60.6 / 29.2 / 27.9 (2.1x), hashwalk
    60.3 / 21.0 / 47.1 (2.9x), textparse 75.8 / 49.3 / 89.0 (1.5x);
    hello 3090 B with -O; the tier-0 pair under its budgets (29.9 /
-   61.2 against 45/90). W.R19's A/C batches + B4 + C2 landed before
+   61.2 against 45/90). **The post-cut re-take recorded 2026-11-30
+   (session 206b, the official median-of-7 line after cut 2 + cut 3
+   + I4/I8 — the README table re-points here)**: n-body 28.0ms rho /
+   23.8ms rust / 39.3ms v8 (1.2x), json 36.6 / 27.7 / 24.7 (1.3x —
+   the ≤1.5x-rust bar now HOLDS), hashwalk 30.0 / 19.3 / 42.5 (1.6x
+   — the one miss, the cell-representation ceiling), textparse
+   55.1 / 45.5 / 84.6 (1.2x — holds); hello 1,691 B with -O, the
+   kernel floor 938 B. W.R19's A/C batches + B4 + C2 landed before
    this line; the remaining B items ride the surface, not the perf
    seats.
 3. P1 and P2 are the first two rows: they are design decisions that
