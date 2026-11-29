@@ -1765,6 +1765,39 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
     if (em.thr_spawn_used && g_emit_threads) {
         em.m->import_memory = true;
     }
+    // PERF I8 (the park/load fold): the emitter parks an intermediate
+    // with local.set and the very next instruction reloads it with
+    // local.get of the SAME slot — the adjacent pair is exactly
+    // local.tee's semantics (store + keep on the stack), so this
+    // finalize pass folds it: one instruction leaves the stream per
+    // pair, the interpreted lane saves the dispatch, and the
+    // artifact shrinks. Structured control makes the compaction
+    // safe: branch immediates are label DEPTHS, never pc offsets,
+    // and a set/get pair sits at a plain-instruction position by
+    // construction (the wasm road carries no pc-keyed line rows).
+    // The census (RHO_OP_PAIRS, 2026-11-29) named the class: 6.2%
+    // of json's and 9.8% of hashwalk's adjacent pairs — hashwalk's
+    // #1. Fuel accounting reads the folded stream (fewer ops, every
+    // ceiling holds); the canary sizes re-pin in the same landing.
+    {
+        for (usize fi = 0; fi < ALEN(em.m->funcs); fi++) {
+            WFunc *f = &em.m->funcs[fi];
+            usize n = ALEN(f->code), w = 0;
+            for (usize i = 0; i < n; i++) {
+                if (i + 1 < n && f->code[i].op == OP_LOCAL_SET
+                    && f->code[i + 1].op == OP_LOCAL_GET
+                    && f->code[i].imm == f->code[i + 1].imm) {
+                    f->code[i].op = OP_LOCAL_TEE;
+                    f->code[w++] = f->code[i];
+                    i++;   // the reload is consumed, never copied
+                    continue;
+                }
+                f->code[w++] = f->code[i];
+            }
+            if (w != n)
+                ((ArrHdr *)((void *)f->code))[-1].len = w;
+        }
+    }
 
     return em.m;
 }

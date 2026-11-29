@@ -24,11 +24,46 @@ use model.WInstr;
 use model.instr;
 use std.collections.Vec;
 // ---- encode ---------------------------------------------------------------------------
+// PERF I8 (the park/load fold): the emitter parks an intermediate with
+// local.set and the very next instruction reloads it with local.get of
+// the SAME slot — the adjacent pair is exactly local.tee's semantics
+// (store + keep on the stack), so the encoder folds it before the bytes
+// exist: one instruction leaves the stream per pair. Structured control
+// makes the removal safe (branch immediates are label depths, never pc
+// offsets; resolve_targets re-derives its pcs from the encoded bytes at
+// load time). The census (RHO_OP_PAIRS, 2026-11-29) named the class:
+// 6.2% of json's and 9.8% of hashwalk's adjacent pairs — hashwalk's #1.
+// Measured on the boot twin (the same fold at its finalize,
+// emit_stmt.c): json interpreted 2.68 -> 2.61 s (−2.6%), hashwalk
+// 1.46 -> 1.43 s (−2.1%), median-of-5 interleaved. Fuel accounting
+// reads the folded stream (fewer ops, every ceiling holds). Boot's
+// own kernel fns fold in the same pass — the seeds of the self-built
+// kernels ride this encoder's output.
+fn tee_fold(code: Vec[WInstr]) -> Vec[WInstr] {
+  let mut out: Vec[WInstr] = Vec.default();
+  let n = code.len();
+  let mut i: usize = 0;
+  while i < n {
+    let cur = code.get(i).get();
+    if cur.op == WOp.LocalSet && i + 1 < n {
+      let nxt = code.get(i + 1).get();
+      if nxt.op == WOp.LocalGet && nxt.imm == cur.imm {
+        out.push(instr(WOp.LocalTee, cur.imm));
+        i += 2;
+        continue;
+      }
+    }
+    out.push(cur);
+    i += 1;
+  }
+  return out;
+}
 pub fn encode_code(code: Vec[WInstr]) -> []u8 {
+  let folded = tee_fold(code);
   let out: Vec[u8] = Vec.default();
   let mut i: usize = 0;
-  while i < code.len() {
-    encode_instr(mut out, code.get(i).get());
+  while i < folded.len() {
+    encode_instr(mut out, folded.get(i).get());
     i += 1;
   }
   return out.items();
