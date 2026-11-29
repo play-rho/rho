@@ -1225,15 +1225,12 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
               },
               Val.F64v(x) => {
                 let mut pln = 3;
-                match planes {
-                  Option.Some(ls2) => {
-                    if ci < ls2.len() {
-                      if ls2.get(ci).get() == 2 {
-                        pln = 2;
-                      }
+                if let Option.Some(ls2) = planes {
+                  if ci < ls2.len() {
+                    if ls2.get(ci).get() == 2 {
+                      pln = 2;
                     }
-                  },
-                  Option.None => {},
+                  }
                 }
                 let vreg = f.next_reg;
                 f.next_reg += 1;

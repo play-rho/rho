@@ -463,15 +463,12 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
     }
     if d.kind == NodeKind.Fn {
       let mut overs: Vec[FnSym] = Vec.default();
-      match ms.fns.get(d.name) {
-        Option.Some(existing) => {
-          let mut j: usize = 0;
-          while j < existing.len() {
-            overs.push(existing.get(j).get());
-            j += 1;
-          }
-        },
-        Option.None => {},
+      if let Option.Some(existing) = ms.fns.get(d.name) {
+        let mut j: usize = 0;
+        while j < existing.len() {
+          overs.push(existing.get(j).get());
+          j += 1;
+        }
       }
       overs.push(FnSym { f: d, home: m });
       ms.fns.put(d.name, overs);
@@ -483,15 +480,12 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
           continue;
         }
         let mut overs: Vec[FnSym] = Vec.default();
-        match ms.fns.get(f.name) {
-          Option.Some(existing) => {
-            let mut j: usize = 0;
-            while j < existing.len() {
-              overs.push(existing.get(j).get());
-              j += 1;
-            }
-          },
-          Option.None => {},
+        if let Option.Some(existing) = ms.fns.get(f.name) {
+          let mut j: usize = 0;
+          while j < existing.len() {
+            overs.push(existing.get(j).get());
+            j += 1;
+          }
         }
         overs.push(FnSym { f, home: m });
         ms.fns.put(f.name, overs);
@@ -529,22 +523,16 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
 // the writer and the reader agree on these rungs so the round
 // trip is stable)
 fn mod_scope_ts(ms: ModSyms, m: Module, name: string) -> Option[TypeSym] {
-  match ms.types.get(name) {
-    Option.Some(t) => {
-      return Option.Some(t);
-    },
-    Option.None => {},
+  if let Option.Some(t) = ms.types.get(name) {
+    return Option.Some(t);
   }
-  match m.imports.get(name) {
-    Option.Some(b) => {
-      if !b.is_module {
-        let it = b.item.get();
-        if it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl || it.kind == NodeKind.TraitDecl {
-          return Option.Some(TypeSym { decl: it, home: b.home.get() });
-        }
+  if let Option.Some(b) = m.imports.get(name) {
+    if !b.is_module {
+      let it = b.item.get();
+      if it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl || it.kind == NodeKind.TraitDecl {
+        return Option.Some(TypeSym { decl: it, home: b.home.get() });
       }
-    },
-    Option.None => {},
+    }
   }
   return Option.None;
 }
@@ -639,19 +627,13 @@ fn stamp_fn_sig(ck: Ck, ms: ModSyms, m: Module, mut d: Node) {
   let mut i: usize = 0;
   while i < d.params.len() {
     let pr = d.params.get(i).get();
-    match pr.ty {
-      Option.Some(t) => {
-        d.params.set(i, Param { name: pr.name, ty: Option.Some(stamp_ty(ck, ms, m, t)), is_mut: pr.is_mut, variadic: pr.variadic });
-      },
-      Option.None => {},
+    if let Option.Some(t) = pr.ty {
+      d.params.set(i, Param { name: pr.name, ty: Option.Some(stamp_ty(ck, ms, m, t)), is_mut: pr.is_mut, variadic: pr.variadic });
     }
     i += 1;
   }
-  match d.ret {
-    Option.Some(rt) => {
-      d.ret = Option.Some(stamp_ty(ck, ms, m, rt));
-    },
-    Option.None => {},
+  if let Option.Some(rt) = d.ret {
+    d.ret = Option.Some(stamp_ty(ck, ms, m, rt));
   }
 }
 fn stamp_module_decls(ck: Ck, ms: ModSyms, m: Module) {
@@ -685,11 +667,8 @@ fn stamp_module_decls(ck: Ck, ms: ModSyms, m: Module) {
         vi += 1;
       }
     } else if d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl || d.kind == NodeKind.ExternDecl {
-      match d.ty_ann {
-        Option.Some(t) => {
-          d.ty_ann = Option.Some(stamp_ty(ck, ms, m, t));
-        },
-        Option.None => {},
+      if let Option.Some(t) = d.ty_ann {
+        d.ty_ann = Option.Some(stamp_ty(ck, ms, m, t));
       }
     } else if d.kind == NodeKind.TraitDecl {
       let mut mi: usize = 0;
@@ -755,11 +734,8 @@ pub fn suffix_ty_of(e: Node) -> Option[Ty] {
   }
   if e.kind == NodeKind.Binary {
     let l = suffix_ty_of(e.lhs.get());
-    match l {
-      Option.Some(_) => {
-        return l;
-      },
-      Option.None => {},
+    if let Option.Some(_) = l {
+      return l;
     }
     return suffix_ty_of(e.rhs.get());
   }
@@ -780,15 +756,12 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
     let mut d = pf.decls.get(di).get();
     if d.kind == NodeKind.Fn {
       let mut overs: Vec[FnSym] = Vec.default();
-      match ck.pre.fns.get(d.name) {
-        Option.Some(existing) => {
-          let mut j: usize = 0;
-          while j < existing.len() {
-            overs.push(existing.get(j).get());
-            j += 1;
-          }
-        },
-        Option.None => {},
+      if let Option.Some(existing) = ck.pre.fns.get(d.name) {
+        let mut j: usize = 0;
+        while j < existing.len() {
+          overs.push(existing.get(j).get());
+          j += 1;
+        }
       }
       overs.push(FnSym { f: d, home: m });
       ck.pre.fns.put(d.name, overs);
@@ -841,15 +814,12 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
           continue;
         }
         let mut overs: Vec[FnSym] = Vec.default();
-        match ck.pre.fns.get(f2.name) {
-          Option.Some(existing) => {
-            let mut j: usize = 0;
-            while j < existing.len() {
-              overs.push(existing.get(j).get());
-              j += 1;
-            }
-          },
-          Option.None => {},
+        if let Option.Some(existing) = ck.pre.fns.get(f2.name) {
+          let mut j: usize = 0;
+          while j < existing.len() {
+            overs.push(existing.get(j).get());
+            j += 1;
+          }
         }
         overs.push(FnSym { f: f2, home: m });
         ck.pre.fns.put(f2.name, overs);
@@ -875,11 +845,8 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
 // the split itself created). Runs once, after the syms pass,
 // before any check walk reads gparams.
 fn a1_is_trait(ck: Ck, m: Module, name: string) -> bool {
-  match lookup_type(ck, m, name) {
-    Option.Some(ts) => {
-      return ts.decl.kind == NodeKind.TraitDecl;
-    },
-    Option.None => {},
+  if let Option.Some(ts) = lookup_type(ck, m, name) {
+    return ts.decl.kind == NodeKind.TraitDecl;
   }
   return false;
 }
@@ -1072,53 +1039,44 @@ pub fn ty_expand_aliases(ck: Ck, t: Ty) -> Ty {
       // the source printer keeps the authored spelling — boot's
       // annotation seat's twin)
       if text.contains(name, ".") {
-        match resolve_qualified_type(ck, name) {
-          Option.Some(qts) => {
-            // the leaf = the segment after the LAST dot (a forward
-            // scan with the same find+slice idiom the qualified
-            // walk rides — the span-tuple projections' lexer seams
-            // stay out of the checker)
-            let mut leaf = name;
-            let mut scan = name;
-            loop {
-              let di2 = match text.find(scan, ".") {
-                Option.Some(d2) => d2,
-                Option.None => len(scan),
-              };
-              if di2 == len(scan) {
-                break;
-              }
-              leaf = scan[di2 + 1..len(scan)];
-              scan = leaf;
+        if let Option.Some(qts) = resolve_qualified_type(ck, name) {
+          // the leaf = the segment after the LAST dot (a forward
+          // scan with the same find+slice idiom the qualified
+          // walk rides — the span-tuple projections' lexer seams
+          // stay out of the checker)
+          let mut leaf = name;
+          let mut scan = name;
+          loop {
+            let di2 = match text.find(scan, ".") {
+              Option.Some(d2) => d2,
+              Option.None => len(scan),
+            };
+            if di2 == len(scan) {
+              break;
             }
-            let mut exq2: Vec[Ty] = Vec.default();
-            for qi in 0..len(args) {
-              exq2.push(ty_expand_aliases(ck, args[qi]));
-            }
-            return Ty.App(leaf, exq2.items(), qts.home.path);
-          },
-          Option.None => {},
+            leaf = scan[di2 + 1..len(scan)];
+            scan = leaf;
+          }
+          let mut exq2: Vec[Ty] = Vec.default();
+          for qi in 0..len(args) {
+            exq2.push(ty_expand_aliases(ck, args[qi]));
+          }
+          return Ty.App(leaf, exq2.items(), qts.home.path);
         }
       }
-      match lookup_type(ck, ck.cur_mod, name) {
-        Option.Some(ts) => {
-          if ts.decl.kind == NodeKind.TypeSeat {
-            match ts.decl.ty_ann {
-              Option.Some(rhs) => {
-                if len(args) == 0 {
-                  return ty_expand_aliases(ck, rhs);
-                }
-                // A6: arguments on an alias use refuse by name (a
-                // generic alias is reserved to 0.5) — boot's text
-                let mut ck2 = ck;
-                bail(mut ck2, "the alias '" + name + "' takes no type arguments (a generic alias is reserved to 0.5)");
-                return t;
-              },
-              Option.None => {},
+      if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, name) {
+        if ts.decl.kind == NodeKind.TypeSeat {
+          if let Option.Some(rhs) = ts.decl.ty_ann {
+            if len(args) == 0 {
+              return ty_expand_aliases(ck, rhs);
             }
+            // A6: arguments on an alias use refuse by name (a
+            // generic alias is reserved to 0.5) — boot's text
+            let mut ck2 = ck;
+            bail(mut ck2, "the alias '" + name + "' takes no type arguments (a generic alias is reserved to 0.5)");
+            return t;
           }
-        },
-        Option.None => {},
+        }
       }
       if len(args) == 0 {
         return t;
@@ -1140,20 +1098,14 @@ pub fn ty_expand_aliases(ck: Ck, t: Ty) -> Ty {
         match bels[0] {
           Ty.App(bn, _, _) => {
             if !text.contains(bn, ".") {
-              match ck.cur_mod.imports.get(bn) {
-                Option.Some(b) => {
-                  if b.is_module && b.m != Option.None {
-                    match b.m.get().items.get(seat) {
-                      Option.Some(it) => {
-                        if it.is_pub && (it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl || it.kind == NodeKind.TraitDecl) {
-                          return Ty.App(seat, make([]Ty, 0, Ty.Err), b.m.get().path);
-                        }
-                      },
-                      Option.None => {},
+              if let Option.Some(b) = ck.cur_mod.imports.get(bn) {
+                if b.is_module && b.m != Option.None {
+                  if let Option.Some(it) = b.m.get().items.get(seat) {
+                    if it.is_pub && (it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl || it.kind == NodeKind.TraitDecl) {
+                      return Ty.App(seat, make([]Ty, 0, Ty.Err), b.m.get().path);
                     }
                   }
-                },
-                Option.None => {},
+                }
               }
             }
           },
@@ -1230,58 +1182,37 @@ pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
   // return annotation kept the home's stamp — the mixed pair
   // refused; boot's ck_home_type twin)
   if m.path != ck.alt_home.path && ck.alt_home.path != "<none>" {
-    match syms_of(ck, ck.alt_home) {
-      Option.Some(hs) => {
-        match hs.types.get(name) {
-          Option.Some(t) => {
-            return Option.Some(t);
-          },
-          Option.None => {},
-        }
-      },
-      Option.None => {},
-    }
-    match ck.alt_home.imports.get(name) {
-      Option.Some(b) => {
-        if !b.is_module {
-          let it = b.item.get();
-          if it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl || it.kind == NodeKind.TraitDecl {
-            return Option.Some(TypeSym { decl: it, home: b.home.get() });
-          }
-        }
-      },
-      Option.None => {},
-    }
-  }
-  match syms_of(ck, m) {
-    Option.Some(ms) => {
-      match ms.types.get(name) {
-        Option.Some(t) => {
-          return Option.Some(t);
-        },
-        Option.None => {},
+    if let Option.Some(hs) = syms_of(ck, ck.alt_home) {
+      if let Option.Some(t) = hs.types.get(name) {
+        return Option.Some(t);
       }
-    },
-    Option.None => {},
-  }
-  // item-imported types (use other.Q;)
-  match m.imports.get(name) {
-    Option.Some(b) => {
+    }
+    if let Option.Some(b) = ck.alt_home.imports.get(name) {
       if !b.is_module {
         let it = b.item.get();
         if it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl || it.kind == NodeKind.TraitDecl {
           return Option.Some(TypeSym { decl: it, home: b.home.get() });
         }
       }
-    },
-    Option.None => {},
+    }
+  }
+  if let Option.Some(ms) = syms_of(ck, m) {
+    if let Option.Some(t) = ms.types.get(name) {
+      return Option.Some(t);
+    }
+  }
+  // item-imported types (use other.Q;)
+  if let Option.Some(b) = m.imports.get(name) {
+    if !b.is_module {
+      let it = b.item.get();
+      if it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl || it.kind == NodeKind.TraitDecl {
+        return Option.Some(TypeSym { decl: it, home: b.home.get() });
+      }
+    }
   }
   // root build params reach every module as root-const prelude
-  match ck.pre.types.get(name) {
-    Option.Some(t) => {
-      return Option.Some(t);
-    },
-    Option.None => {},
+  if let Option.Some(t) = ck.pre.types.get(name) {
+    return Option.Some(t);
   }
   // the emit-side last resort (boot's ck_lookup_type_emit): the
   // LOWERING's re-walk meets concrete types from modules the
@@ -1295,16 +1226,10 @@ pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
         gi += 1;
         continue;
       }
-      match syms_of(ck, gm) {
-        Option.Some(gs) => {
-          match gs.types.get(name) {
-            Option.Some(t) => {
-              return Option.Some(t);
-            },
-            Option.None => {},
-          }
-        },
-        Option.None => {},
+      if let Option.Some(gs) = syms_of(ck, gm) {
+        if let Option.Some(t) = gs.types.get(name) {
+          return Option.Some(t);
+        }
       }
       gi += 1;
     }
@@ -1318,23 +1243,14 @@ pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
 // is the mirror (payload consumers only — annotations keep the
 // strict import-scoped law)
 pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
-  match lookup_type(ck, m, name) {
-    Option.Some(t) => {
-      return Option.Some(t);
-    },
-    Option.None => {},
+  if let Option.Some(t) = lookup_type(ck, m, name) {
+    return Option.Some(t);
   }
   for cm in m.closure.items() {
-    match syms_of(ck, cm) {
-      Option.Some(ms) => {
-        match ms.types.get(name) {
-          Option.Some(t) => {
-            return Option.Some(t);
-          },
-          Option.None => {},
-        }
-      },
-      Option.None => {},
+    if let Option.Some(ms) = syms_of(ck, cm) {
+      if let Option.Some(t) = ms.types.get(name) {
+        return Option.Some(t);
+      }
     }
   }
   // the emit-side last resort (boot's ck_lookup_type_emit): a
@@ -1342,16 +1258,10 @@ pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
   // imported the type its concrete fields name — the whole graph
   // resolves in load order
   for gm in ck.g.modules.items() {
-    match syms_of(ck, gm) {
-      Option.Some(gs) => {
-        match gs.types.get(name) {
-          Option.Some(t) => {
-            return Option.Some(t);
-          },
-          Option.None => {},
-        }
-      },
-      Option.None => {},
+    if let Option.Some(gs) = syms_of(ck, gm) {
+      if let Option.Some(t) = gs.types.get(name) {
+        return Option.Some(t);
+      }
     }
   }
   return Option.None;
@@ -1418,26 +1328,17 @@ pub fn stamped_ts(ck: Ck, stamp: string, name: string) -> Option[TypeSym] {
     return Option.None;
   }
   if stamp == "<prelude>" {
-    match ck.pre.types.get(name) {
-      Option.Some(t0) => {
-        return Option.Some(t0);
-      },
-      Option.None => {},
+    if let Option.Some(t0) = ck.pre.types.get(name) {
+      return Option.Some(t0);
     }
     return Option.None;
   }
   for gm in ck.g.modules.items() {
     if gm.path == stamp {
-      match syms_of(ck, gm) {
-        Option.Some(ms) => {
-          match mod_scope_ts(ms, gm, name) {
-            Option.Some(t) => {
-              return Option.Some(t);
-            },
-            Option.None => {},
-          }
-        },
-        Option.None => {},
+      if let Option.Some(ms) = syms_of(ck, gm) {
+        if let Option.Some(t) = mod_scope_ts(ms, gm, name) {
+          return Option.Some(t);
+        }
       }
       return Option.None;
     }
@@ -1469,35 +1370,26 @@ pub fn method_candidates(ck: Ck, from: Module, owner: string, name: string) -> V
       i += 1;
       continue;
     }
-    match syms_of(ck, m) {
-      Option.Some(ms) => {
-        match ms.fns.get(name) {
-          Option.Some(overs) => {
-            let mut j: usize = 0;
-            while j < overs.len() {
-              let o = overs.get(j).get();
-              if o.f.owner == owner {
-                out.push(o);
-              }
-              j += 1;
-            }
-          },
-          Option.None => {},
+    if let Option.Some(ms) = syms_of(ck, m) {
+      if let Option.Some(overs) = ms.fns.get(name) {
+        let mut j: usize = 0;
+        while j < overs.len() {
+          let o = overs.get(j).get();
+          if o.f.owner == owner {
+            out.push(o);
+          }
+          j += 1;
         }
-      },
-      Option.None => {},
+      }
     }
     i += 1;
   }
-  match ck.pre.fns.get(name) {
-    Option.Some(overs) => {
-      for o in overs.items() {
-        if o.f.owner == owner {
-          out.push(o);
-        }
+  if let Option.Some(overs) = ck.pre.fns.get(name) {
+    for o in overs.items() {
+      if o.f.owner == owner {
+        out.push(o);
       }
-    },
-    Option.None => {},
+    }
   }
   return out;
 }
@@ -1638,75 +1530,51 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
   // own ladder's tail. Boot's ck_home_value twin
   let mut home_hit = false;
   if ck.alt_home.path != "<none>" && ck.alt_home.path != ck.cur_mod.path {
-    match syms_of(ck, ck.alt_home) {
-      Option.Some(hs) => {
-        match hs.fns.get(name) {
-          Option.Some(overs) => {
-            home_hit = true;
-            let mut i: usize = 0;
-            while i < overs.len() {
-              push_fn_unique(mut out, overs.get(i).get().f);
-              i += 1;
-            }
-          },
-          Option.None => {},
+    if let Option.Some(hs) = syms_of(ck, ck.alt_home) {
+      if let Option.Some(overs) = hs.fns.get(name) {
+        home_hit = true;
+        let mut i: usize = 0;
+        while i < overs.len() {
+          push_fn_unique(mut out, overs.get(i).get().f);
+          i += 1;
         }
-      },
-      Option.None => {},
+      }
     }
-    match ck.alt_home.imports.get(name) {
-      Option.Some(b) => {
-        if !b.is_module {
-          let it = b.item.get();
-          if it.kind == NodeKind.Fn {
-            match syms_of(ck, b.home.get()) {
-              Option.Some(hs) => {
-                match hs.fns.get(it.name) {
-                  Option.Some(overs) => {
-                    home_hit = true;
-                    let mut i: usize = 0;
-                    while i < overs.len() {
-                      push_fn_unique(mut out, overs.get(i).get().f);
-                      i += 1;
-                    }
-                  },
-                  Option.None => {},
-                }
-              },
-              Option.None => {},
+    if let Option.Some(b) = ck.alt_home.imports.get(name) {
+      if !b.is_module {
+        let it = b.item.get();
+        if it.kind == NodeKind.Fn {
+          if let Option.Some(hs) = syms_of(ck, b.home.get()) {
+            if let Option.Some(overs) = hs.fns.get(it.name) {
+              home_hit = true;
+              let mut i: usize = 0;
+              while i < overs.len() {
+                push_fn_unique(mut out, overs.get(i).get().f);
+                i += 1;
+              }
             }
           }
         }
-      },
-      Option.None => {},
+      }
     }
   }
   if !home_hit {
-    match syms_of(ck, ck.cur_mod) {
-      Option.Some(ms) => {
-        match ms.fns.get(name) {
-          Option.Some(overs) => {
-            let mut i: usize = 0;
-            while i < overs.len() {
-              push_fn_unique(mut out, overs.get(i).get().f);
-              i += 1;
-            }
-          },
-          Option.None => {},
+    if let Option.Some(ms) = syms_of(ck, ck.cur_mod) {
+      if let Option.Some(overs) = ms.fns.get(name) {
+        let mut i: usize = 0;
+        while i < overs.len() {
+          push_fn_unique(mut out, overs.get(i).get().f);
+          i += 1;
         }
-      },
-      Option.None => {},
+      }
     }
   }
-  match ck.pre.fns.get(name) {
-    Option.Some(overs) => {
-      let mut i: usize = 0;
-      while i < overs.len() {
-        push_fn_unique(mut out, overs.get(i).get().f);
-        i += 1;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(overs) = ck.pre.fns.get(name) {
+    let mut i: usize = 0;
+    while i < overs.len() {
+      push_fn_unique(mut out, overs.get(i).get().f);
+      i += 1;
+    }
   }
   // item-imported fns (use other.f;): the home's full overload set
   // rides the name (module-system §2 — resolve_path's law; the
@@ -1719,30 +1587,21 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
   // shadow-home law gates the whole source: the site's imports
   // answer only when the home's scope missed the name
   if !home_hit {
-    match ck.cur_mod.imports.get(name) {
-      Option.Some(b) => {
-        if !b.is_module {
-          let it = b.item.get();
-          if it.kind == NodeKind.Fn {
-            match syms_of(ck, b.home.get()) {
-              Option.Some(hs) => {
-                match hs.fns.get(it.name) {
-                  Option.Some(overs) => {
-                    let mut i: usize = 0;
-                    while i < overs.len() {
-                      push_fn_unique(mut out, overs.get(i).get().f);
-                      i += 1;
-                    }
-                  },
-                  Option.None => {},
-                }
-              },
-              Option.None => {},
+    if let Option.Some(b) = ck.cur_mod.imports.get(name) {
+      if !b.is_module {
+        let it = b.item.get();
+        if it.kind == NodeKind.Fn {
+          if let Option.Some(hs) = syms_of(ck, b.home.get()) {
+            if let Option.Some(overs) = hs.fns.get(it.name) {
+              let mut i: usize = 0;
+              while i < overs.len() {
+                push_fn_unique(mut out, overs.get(i).get().f);
+                i += 1;
+              }
             }
           }
         }
-      },
-      Option.None => {},
+      }
     }
   }
   return out;
@@ -1906,19 +1765,16 @@ pub fn prelude_variant_owner(ck: Ck, name: string) -> string {
     if which == 1 {
       oname = "Result";
     }
-    match ck.pre.types.get(oname) {
-      Option.Some(ts) => {
-        if ts.decl.kind == NodeKind.EnumDecl {
-          let mut i: usize = 0;
-          while i < ts.decl.variants.len() {
-            if ts.decl.variants.get(i).get().name == name {
-              return oname;
-            }
-            i += 1;
+    if let Option.Some(ts) = ck.pre.types.get(oname) {
+      if ts.decl.kind == NodeKind.EnumDecl {
+        let mut i: usize = 0;
+        while i < ts.decl.variants.len() {
+          if ts.decl.variants.get(i).get().name == name {
+            return oname;
           }
+          i += 1;
         }
-      },
-      Option.None => {},
+      }
     }
     which += 1;
   }

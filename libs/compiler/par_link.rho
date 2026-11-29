@@ -321,11 +321,8 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
           while ejP < rrP.edges.len() {
             let nmP = rrP.edges.get(ejP).get().fname;
             let mut oiP: i64 = -1;
-            match nseat.get(nmP) {
-              Option.Some(fiP3) => {
-                oiP = fiP3;
-              },
-              Option.None => {},
+            if let Option.Some(fiP3) = nseat.get(nmP) {
+              oiP = fiP3;
             }
             if oiP >= 0 && ejP < rrP.fdigs.len() {
               rowfd.set(oiP as usize, rrP.fdigs.get(ejP).get());

@@ -175,15 +175,12 @@ pub fn proj_resolve(mut ck: Ck, t: Ty, gps: Vec[GParam]) -> Ty {
               // the bound must DECLARE the seat (the first such
               // bound with an impl for the target wins)
               let mut declares = false;
-              match lookup_type(ck, ck.cur_mod, b) {
-                Option.Some(ts0) => {
-                  for sm0 in ts0.decl.members.items() {
-                    if sm0.kind == NodeKind.TypeSeat && sm0.name == seat {
-                      declares = true;
-                    }
+              if let Option.Some(ts0) = lookup_type(ck, ck.cur_mod, b) {
+                for sm0 in ts0.decl.members.items() {
+                  if sm0.kind == NodeKind.TypeSeat && sm0.name == seat {
+                    declares = true;
                   }
-                },
-                Option.None => {},
+                }
               }
               if !declares {
                 continue;
@@ -199,20 +196,17 @@ pub fn proj_resolve(mut ck: Ck, t: Ty, gps: Vec[GParam]) -> Ty {
                     if mm.kind != NodeKind.TypeSeat || mm.name != seat {
                       continue;
                     }
-                    match mm.ty_ann {
-                      Option.Some(pt) => {
-                        if im.generic && im.targ_names.len() > 0 && len(bargs) == im.targ_names.len() {
-                          let mut tnv: Vec[string] = Vec.default();
-                          let mut ti3: usize = 0;
-                          while ti3 < im.targ_names.len() {
-                            tnv.push(im.targ_names.get(ti3).get());
-                            ti3 += 1;
-                          }
-                          return ty_gsub(pt, tnv, bargs);
+                    if let Option.Some(pt) = mm.ty_ann {
+                      if im.generic && im.targ_names.len() > 0 && len(bargs) == im.targ_names.len() {
+                        let mut tnv: Vec[string] = Vec.default();
+                        let mut ti3: usize = 0;
+                        while ti3 < im.targ_names.len() {
+                          tnv.push(im.targ_names.get(ti3).get());
+                          ti3 += 1;
                         }
-                        return pt;
-                      },
-                      Option.None => {},
+                        return ty_gsub(pt, tnv, bargs);
+                      }
+                      return pt;
                     }
                   }
                 }
@@ -334,16 +328,10 @@ pub fn drop_method_of(ck: Ck, home: Module, name: string) -> Option[Node] {
   return Option.None;
 }
 pub fn lookup_type_admission(ck: Ck, name: string) -> Option[TypeSym] {
-  match syms_of(ck, ck.cur_mod) {
-    Option.Some(ms) => {
-      match ms.types.get(name) {
-        Option.Some(t) => {
-          return Option.Some(t);
-        },
-        Option.None => {},
-      }
-    },
-    Option.None => {},
+  if let Option.Some(ms) = syms_of(ck, ck.cur_mod) {
+    if let Option.Some(t) = ms.types.get(name) {
+      return Option.Some(t);
+    }
   }
   match ck.pre.types.get(name) {
     Option.Some(t) => {
@@ -619,55 +607,52 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
           _ => {},
         }
       }
-      match lookup_type_admission(ck, name) {
-        Option.Some(ts) => {
-          if ts.decl.kind == NodeKind.StructDecl {
-            for f in ts.decl.fields.items() {
-              match f.ty {
+      // a DECLARED variant payload disables the default hash
+      // too (defect 51's law, mirroring the eq side)
+      if let Option.Some(ts) = lookup_type_admission(ck, name) {
+        if ts.decl.kind == NodeKind.StructDecl {
+          for f in ts.decl.fields.items() {
+            match f.ty {
+              Ty.Slice(els) => {
+                return Result.Err("never-hashable slot");
+              },
+              Ty.Fn(ps, rs) => {
+                return Result.Err("never-hashable slot");
+              },
+              _ => {},
+            }
+          }
+        }
+        if ts.decl.kind == NodeKind.EnumDecl {
+          for v in ts.decl.variants.items() {
+            let mut pi: usize = 0;
+            while pi < v.tuple_tys.len() {
+              match v.tuple_tys.get(pi).get() {
                 Ty.Slice(els) => {
-                  return Result.Err("never-hashable slot");
+                  return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
                 },
                 Ty.Fn(ps, rs) => {
-                  return Result.Err("never-hashable slot");
+                  return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
                 },
                 _ => {},
               }
+              pi += 1;
+            }
+            let mut fi2: usize = 0;
+            while fi2 < v.fields.len() {
+              match v.fields.get(fi2).get().ty {
+                Ty.Slice(els) => {
+                  return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
+                },
+                Ty.Fn(ps, rs) => {
+                  return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
+                },
+                _ => {},
+              }
+              fi2 += 1;
             }
           }
-          if ts.decl.kind == NodeKind.EnumDecl {
-            // a DECLARED variant payload disables the default hash
-            // too (defect 51's law, mirroring the eq side)
-            for v in ts.decl.variants.items() {
-              let mut pi: usize = 0;
-              while pi < v.tuple_tys.len() {
-                match v.tuple_tys.get(pi).get() {
-                  Ty.Slice(els) => {
-                    return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
-                  },
-                  Ty.Fn(ps, rs) => {
-                    return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
-                  },
-                  _ => {},
-                }
-                pi += 1;
-              }
-              let mut fi2: usize = 0;
-              while fi2 < v.fields.len() {
-                match v.fields.get(fi2).get().ty {
-                  Ty.Slice(els) => {
-                    return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
-                  },
-                  Ty.Fn(ps, rs) => {
-                    return Result.Err("'" + name + "' has a " + "never-hashable slot (variant '" + v.name + "'); impl Hash in its home module to hash");
-                  },
-                  _ => {},
-                }
-                fi2 += 1;
-              }
-            }
-          }
-        },
-        Option.None => {},
+        }
       }
       return Result.Ok(true);
     },
@@ -1150,11 +1135,8 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
         bail(mut ck, name + " is never printable");
         return false;
       }
-      match impl_show_to_str(ck, ck.cur_mod, t) {
-        Option.Some(im) => {
-          return true;
-        },
-        Option.None => {},
+      if let Option.Some(im) = impl_show_to_str(ck, ck.cur_mod, t) {
+        return true;
       }
       bail(mut ck, "'" + name + "' is not printable (no visible Show impl)");
       return false;
@@ -1255,11 +1237,8 @@ pub fn ty_debuggable(mut ck: Ck, t: Ty) -> bool {
         }
         return true;
       }
-      match impl_print_method(ck, ck.cur_mod, t, true) {
-        Option.Some(im) => {
-          return true;
-        },
-        Option.None => {},
+      if let Option.Some(im) = impl_print_method(ck, ck.cur_mod, t, true) {
+        return true;
       }
       bail(mut ck, "'" + name + "' is not debug-printable (no visible Debug impl)");
       return false;
@@ -1324,15 +1303,12 @@ fn supers_carry(ck: Ck, name: string, b: string) -> bool {
       let mut cb: usize = 0;
       while cb < cgp.bounds.len() {
         let sb = cgp.bounds.get(cb).get();
-        match lookup_type(ck, ck.cur_mod, sb) {
-          Option.Some(s) => {
-            if s.decl.kind == NodeKind.TraitDecl {
-              if trait_supers_contain(ck, s.decl, b, 0) {
-                return true;
-              }
+        if let Option.Some(s) = lookup_type(ck, ck.cur_mod, sb) {
+          if s.decl.kind == NodeKind.TraitDecl {
+            if trait_supers_contain(ck, s.decl, b, 0) {
+              return true;
             }
-          },
-          Option.None => {},
+          }
         }
         cb += 1;
       }
@@ -1349,15 +1325,12 @@ fn trait_supers_contain(ck: Ck, tr: Node, b: string, depth: i32) -> bool {
     if tr.supers.get(si).get() == b {
       return true;
     }
-    match lookup_type(ck, ck.cur_mod, tr.supers.get(si).get()) {
-      Option.Some(s) => {
-        if s.decl.kind == NodeKind.TraitDecl {
-          if trait_supers_contain(ck, s.decl, b, depth + 1) {
-            return true;
-          }
+    if let Option.Some(s) = lookup_type(ck, ck.cur_mod, tr.supers.get(si).get()) {
+      if s.decl.kind == NodeKind.TraitDecl {
+        if trait_supers_contain(ck, s.decl, b, depth + 1) {
+          return true;
         }
-      },
-      Option.None => {},
+      }
     }
     si += 1;
   }

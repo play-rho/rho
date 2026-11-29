@@ -729,12 +729,9 @@ fn parse_type_one(mut p: P) -> Result[Ty, string] {
     p.pos += 1;
     return Result.Ok(Ty.SelfT);
   }
-  match ty_of_keyword(k) {
-    Option.Some(t) => {
-      p.pos += 1;
-      return Result.Ok(t);
-    },
-    Option.None => {},
+  if let Option.Some(t) = ty_of_keyword(k) {
+    p.pos += 1;
+    return Result.Ok(t);
   }
   if k as i32 == TokKind.Ident as i32 {
     let name = p.toks.get(p.pos as usize).get().text;

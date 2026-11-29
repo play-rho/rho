@@ -90,37 +90,34 @@ pub fn low_cap_read(mut lw: Lower, ce: CapEnt) -> Val {
       return Val.I64(0);
     },
   };
-  match re {
-    Option.Some(el) => {
-      // an enum row capture: slot-by-slot loads, unmanaged
-      let base3 = lw.f.vregs_row(el.lanes);
-      let mut bo: u32 = 0;
-      let mut li: usize = 0;
-      while li < el.lanes.len() {
-        let lk = el.lanes.get(li).get();
-        lw.f.emit_at(lw.cur, base3 + li as u32, IrOp.Load(ty_of_lane(lk), Val.Reg(lw.box_reg), ce.off + bo));
-        if lk == 1 || lk == 3 {
-          bo += 8;
-        } else {
-          bo += 4;
-        }
-        li += 1;
-      }
-      // the S1.3 conversion: the captured row reads out of the box
-      // WITH its payload +1s (the walk over the parked copy —
-      // boot's capture-read twin)
-      if elay_has_managed(lw, el) {
-        low_enum_ref_walk(mut lw, base3, el, true);
-      }
-      return Val.Reg(base3);
-    },
-    Option.None => {},
-  }
+  // an enum row capture: slot-by-slot loads, unmanaged
+  // the S1.3 conversion: the captured row reads out of the box
+  // WITH its payload +1s (the walk over the parked copy —
+  // boot's capture-read twin)
   // the inline-aggregate conversion: a captured tuple/array row
   // reads out of the box lane by lane WITH its managed +1s (the
   // enum arm's own shape — the walk over the parked copy; the
   // PRE-EXISTING fallthrough loaded ONE lane as the whole row, so
   // a scalar tuple capture misread every element past lane 0)
+  if let Option.Some(el) = re {
+    let base3 = lw.f.vregs_row(el.lanes);
+    let mut bo: u32 = 0;
+    let mut li: usize = 0;
+    while li < el.lanes.len() {
+      let lk = el.lanes.get(li).get();
+      lw.f.emit_at(lw.cur, base3 + li as u32, IrOp.Load(ty_of_lane(lk), Val.Reg(lw.box_reg), ce.off + bo));
+      if lk == 1 || lk == 3 {
+        bo += 8;
+      } else {
+        bo += 4;
+      }
+      li += 1;
+    }
+    if elay_has_managed(lw, el) {
+      low_enum_ref_walk(mut lw, base3, el, true);
+    }
+    return Val.Reg(base3);
+  }
   match t {
     Ty.Tuple(_) | Ty.Array(_, _) => {
       let tl = tuple_elem_lanes(mut lw, t);
@@ -171,18 +168,15 @@ pub fn cap_widths(mut lw: Lower, t: Ty) -> Result[Vec[u32], string] {
       return Result.Err(msg);
     },
     Result.Ok(oe) => {
-      match oe {
-        Option.Some(el) => {
-          for lk in el.lanes.items() {
-            if lk == 1 || lk == 3 {
-              out.push(8);
-            } else {
-              out.push(4);
-            }
+      if let Option.Some(el) = oe {
+        for lk in el.lanes.items() {
+          if lk == 1 || lk == 3 {
+            out.push(8);
+          } else {
+            out.push(4);
           }
-          return Result.Ok(out);
-        },
-        Option.None => {},
+        }
+        return Result.Ok(out);
       }
     },
   }
@@ -234,11 +228,8 @@ pub fn closure_caps(mut lw: Lower, clo: Node) -> Vec[CapEnt] {
     st.decls.push(clo.params.get(pi).get().name);
     pi += 1;
   }
-  match clo.body {
-    Option.Some(b) => {
-      cap_scan(mut lw, b, mut st);
-    },
-    Option.None => {},
+  if let Option.Some(b) = clo.body {
+    cap_scan(mut lw, b, mut st);
   }
   return st.caps;
 }
@@ -290,21 +281,18 @@ pub fn cap_hit(mut lw: Lower, name: string, mut st: CapScan) {
       // enclosing frame resolves through the ENCLOSING closure's
       // own capture table (its scan walked this body through — the
       // entry is already seated in its box)
-      match cap_lookup(lw, name) {
-        Option.Some(ce) => {
-          let mut j: usize = 0;
-          let mut have = false;
-          while j < st.caps.len() {
-            if st.caps.get(j).get().name == name {
-              have = true;
-            }
-            j += 1;
+      if let Option.Some(ce) = cap_lookup(lw, name) {
+        let mut j: usize = 0;
+        let mut have = false;
+        while j < st.caps.len() {
+          if st.caps.get(j).get().name == name {
+            have = true;
           }
-          if !have {
-            st.caps.push(CapEnt { name, ty: ce.ty, off: 0 });
-          }
-        },
-        Option.None => {},
+          j += 1;
+        }
+        if !have {
+          st.caps.push(CapEnt { name, ty: ce.ty, off: 0 });
+        }
       }
     },
   }
@@ -335,11 +323,8 @@ pub fn pat_names(pat: Node, mut out: Vec[string]) {
   }
 }
 pub fn cap_scan_opt(mut lw: Lower, o: Option[Node], mut st: CapScan) {
-  match o {
-    Option.Some(n) => {
-      cap_scan(mut lw, n, mut st);
-    },
-    Option.None => {},
+  if let Option.Some(n) = o {
+    cap_scan(mut lw, n, mut st);
   }
 }
 pub fn cap_scan(mut lw: Lower, n: Node, mut st: CapScan) {
@@ -384,11 +369,8 @@ pub fn cap_scan(mut lw: Lower, n: Node, mut st: CapScan) {
     cap_scan_opt(mut lw, n.scrutinee, mut st);
     for arm in n.arms.items() {
       cs_push_scope(mut st);
-      match arm.lhs {
-        Option.Some(p) => {
-          pat_names(p, mut st.decls);
-        },
-        Option.None => {},
+      if let Option.Some(p) = arm.lhs {
+        pat_names(p, mut st.decls);
       }
       cap_scan_opt(mut lw, arm.guard, mut st);
       cap_scan_opt(mut lw, arm.body, mut st);

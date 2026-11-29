@@ -63,11 +63,8 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
   let mut btys = targs;
   if f.owner != "" {
     let mut og: usize = len(targs);
-    match lookup_type_closure(ck, ck.cur_mod, f.owner) {
-      Option.Some(ots) => {
-        og = ots.decl.gparams.len() as usize;
-      },
-      Option.None => {},
+    if let Option.Some(ots) = lookup_type_closure(ck, ck.cur_mod, f.owner) {
+      og = ots.decl.gparams.len() as usize;
     }
     let mut tvec: Vec[Ty] = Vec.default();
     let mut ti0: usize = 0;
@@ -91,11 +88,8 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
   let mut self_inst: Option[Ty] = Option.None;
   if f.owner != "" && f.params.len() > 0 && f.params.get(0).get().ty == Option.None {
     let mut og: usize = len(targs);
-    match lookup_type_closure(ck, ck.cur_mod, f.owner) {
-      Option.Some(ots) => {
-        og = ots.decl.gparams.len() as usize;
-      },
-      Option.None => {},
+    if let Option.Some(ots) = lookup_type_closure(ck, ck.cur_mod, f.owner) {
+      og = ots.decl.gparams.len() as usize;
     }
     let mut tvec: Vec[Ty] = Vec.default();
     let mut ti: usize = 0;
@@ -110,34 +104,22 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
     let pr = f.params.get(pi).get();
     let mut q = Param { name: pr.name, ty: Option.None, is_mut: pr.is_mut, variadic: pr.variadic };
     if pi == 0 {
-      match self_inst {
-        Option.Some(st) => {
-          q.ty = Option.Some(st);
-        },
-        Option.None => {},
+      if let Option.Some(st) = self_inst {
+        q.ty = Option.Some(st);
       }
     }
-    match pr.ty {
-      Option.Some(t) => {
-        q.ty = Option.Some(proj_resolve(mut ck, ty_gsub(ty_gparamize(t, bnames), bnames, btys), f.gparams));
-      },
-      Option.None => {},
+    if let Option.Some(t) = pr.ty {
+      q.ty = Option.Some(proj_resolve(mut ck, ty_gsub(ty_gparamize(t, bnames), bnames, btys), f.gparams));
     }
     cl.params.push(q);
     pi += 1;
   }
-  match f.ret {
-    Option.Some(r) => {
-      cl.ret = Option.Some(proj_resolve(mut ck, ty_gsub(ty_gparamize(r, bnames), bnames, btys), f.gparams));
-    },
-    Option.None => {},
+  if let Option.Some(r) = f.ret {
+    cl.ret = Option.Some(proj_resolve(mut ck, ty_gsub(ty_gparamize(r, bnames), bnames, btys), f.gparams));
   }
-  match f.body {
-    Option.Some(b) => {
-      // 2c: the mint resolves projections at the concrete types (30.4)
-      cl.body = Option.Some(clone_mono_node(mut ck, b, bnames, btys, f.gparams));
-    },
-    Option.None => {},
+  if let Option.Some(b) = f.body {
+    // 2c: the mint resolves projections at the concrete types (30.4)
+    cl.body = Option.Some(clone_mono_node(mut ck, b, bnames, btys, f.gparams));
   }
   return cl;
 }
@@ -379,17 +361,14 @@ pub fn mk_zero(ck: Ck, sp: Span, t: Ty) -> Option[Node] {
       if len(els) == 0 {
         return Option.None;
       }
-      match mk_zero(ck, sp, els[0]) {
-        Option.Some(z) => {
-          let mut rep = parse.node(NodeKind.ArrayRep, sp);
-          rep.elem = Option.Some(els[0]);
-          let mut cnt = parse.node(NodeKind.Int, sp);
-          cnt.ival = n as u64;
-          rep.count = Option.Some(cnt);
-          rep.fill = Option.Some(z);
-          return Option.Some(rep);
-        },
-        Option.None => {},
+      if let Option.Some(z) = mk_zero(ck, sp, els[0]) {
+        let mut rep = parse.node(NodeKind.ArrayRep, sp);
+        rep.elem = Option.Some(els[0]);
+        let mut cnt = parse.node(NodeKind.Int, sp);
+        cnt.ival = n as u64;
+        rep.count = Option.Some(cnt);
+        rep.fill = Option.Some(z);
+        return Option.Some(rep);
       }
       return Option.None;
     },
@@ -473,59 +452,56 @@ pub fn mk_zero(ck: Ck, sp: Span, t: Ty) -> Option[Node] {
         n.name = "None";
         return Option.Some(n);
       }
-      match lookup_type(ck, ck.cur_mod, name) {
-        Option.Some(ts) => {
-          if ts.decl.kind == NodeKind.EnumDecl {
-            if ts.decl.variants.len() == 0 {
-              return Option.None;
-            }
-            let v0 = ts.decl.variants.get(0).get();
-            if v0.form == 0 {
-              let mut p = parse.node(NodeKind.Path, sp);
-              p.segs.push(ts.decl.name);
-              let mut n = parse.node(NodeKind.Field, sp);
-              n.lhs = Option.Some(p);
-              n.name = v0.name;
-              return Option.Some(n);
-            }
+      if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, name) {
+        if ts.decl.kind == NodeKind.EnumDecl {
+          if ts.decl.variants.len() == 0 {
+            return Option.None;
+          }
+          let v0 = ts.decl.variants.get(0).get();
+          if v0.form == 0 {
             let mut p = parse.node(NodeKind.Path, sp);
             p.segs.push(ts.decl.name);
-            let mut call = parse.node(NodeKind.Method, sp);
-            call.lhs = Option.Some(p);
-            call.name = v0.name;
-            if v0.form == 1 {
-              let mut i: usize = 0;
-              while i < v0.tuple_tys.len() {
-                match mk_zero(ck, sp, v0.tuple_tys.get(i).get()) {
-                  Option.Some(z) => {
-                    call.args.push(z);
-                  },
-                  Option.None => {
-                    return Option.None;
-                  },
-                }
-                i += 1;
-              }
-            } else {
-              let mut i: usize = 0;
-              while i < v0.fields.len() {
-                let vf = v0.fields.get(i).get();
-                match mk_zero(ck, sp, vf.ty) {
-                  Option.Some(z) => {
-                    call.args.push(z);
-                    call.arg_names.push(vf.name);
-                  },
-                  Option.None => {
-                    return Option.None;
-                  },
-                }
-                i += 1;
-              }
-            }
-            return Option.Some(call);
+            let mut n = parse.node(NodeKind.Field, sp);
+            n.lhs = Option.Some(p);
+            n.name = v0.name;
+            return Option.Some(n);
           }
-        },
-        Option.None => {},
+          let mut p = parse.node(NodeKind.Path, sp);
+          p.segs.push(ts.decl.name);
+          let mut call = parse.node(NodeKind.Method, sp);
+          call.lhs = Option.Some(p);
+          call.name = v0.name;
+          if v0.form == 1 {
+            let mut i: usize = 0;
+            while i < v0.tuple_tys.len() {
+              match mk_zero(ck, sp, v0.tuple_tys.get(i).get()) {
+                Option.Some(z) => {
+                  call.args.push(z);
+                },
+                Option.None => {
+                  return Option.None;
+                },
+              }
+              i += 1;
+            }
+          } else {
+            let mut i: usize = 0;
+            while i < v0.fields.len() {
+              let vf = v0.fields.get(i).get();
+              match mk_zero(ck, sp, vf.ty) {
+                Option.Some(z) => {
+                  call.args.push(z);
+                  call.arg_names.push(vf.name);
+                },
+                Option.None => {
+                  return Option.None;
+                },
+              }
+              i += 1;
+            }
+          }
+          return Option.Some(call);
+        }
       }
       return Option.None;
     },

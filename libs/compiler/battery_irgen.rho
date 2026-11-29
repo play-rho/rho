@@ -451,26 +451,23 @@ fn has_structured_loop(m: WModule) -> bool {
             depth = depth - 1;
             if sdep.len() > 0 && sdep.get(sdep.len() - 1).get() == depth {
               let s = starts.pop();
-              match s {
-                Option.Some(si) => {
-                  let mut has_br0 = false;
-                  let mut has_tbl = false;
-                  let mut j = si as usize + 1;
-                  while j < i {
-                    let o2 = code.get(j).get().op;
-                    if o2 == WOp.Br && code.get(j).get().imm == 0 {
-                      has_br0 = true;
-                    }
-                    if o2 == WOp.BrTable {
-                      has_tbl = true;
-                    }
-                    j = j + 1;
+              if let Option.Some(si) = s {
+                let mut has_br0 = false;
+                let mut has_tbl = false;
+                let mut j = si as usize + 1;
+                while j < i {
+                  let o2 = code.get(j).get().op;
+                  if o2 == WOp.Br && code.get(j).get().imm == 0 {
+                    has_br0 = true;
                   }
-                  if has_br0 && !has_tbl {
-                    return true;
+                  if o2 == WOp.BrTable {
+                    has_tbl = true;
                   }
-                },
-                Option.None => {},
+                  j = j + 1;
+                }
+                if has_br0 && !has_tbl {
+                  return true;
+                }
               }
               sdep.pop();
             }

@@ -1107,11 +1107,8 @@ test "fn forms parse into the model" {
       assert(d.body.get().kind == NodeKind.Block);
       let st = d.body.get().stmts.get(0).get();
       assert(st.kind == NodeKind.Return);
-      match st.expr1 {
-        Option.Some(x) => {
-          assert(false);
-        },
-        Option.None => {},
+      if let Option.Some(x) = st.expr1 {
+        assert(false);
       }
     },
     Result.Err(e) => {
@@ -1169,11 +1166,8 @@ test "fn forms parse into the model" {
       assert(d.name == "scale");
       let p0 = d.params.get(0).get();
       assert(p0.name == "self");
-      match p0.ty {
-        Option.Some(x) => {
-          assert(false);
-        },
-        Option.None => {},
+      if let Option.Some(x) = p0.ty {
+        assert(false);
       }
       assert(!p0.is_mut);
     },
@@ -1186,11 +1180,8 @@ test "fn forms parse into the model" {
       let p0 = pf.decls.get(0).get().params.get(0).get();
       assert(p0.is_mut);
       assert(p0.name == "self");
-      match p0.ty {
-        Option.Some(x) => {
-          assert(false);
-        },
-        Option.None => {},
+      if let Option.Some(x) = p0.ty {
+        assert(false);
       }
     },
     Result.Err(e) => {
@@ -1296,11 +1287,8 @@ test "aggregate declarations parse" {
       assert(tr.name == "Show2");
       assert(tr.members.len() == 2);
       assert(tr.members.get(0).get().name == "to_str");
-      match tr.members.get(0).get().body {
-        Option.Some(x) => {
-          assert(false);
-        },
-        Option.None => {},
+      if let Option.Some(x) = tr.members.get(0).get().body {
+        assert(false);
       }
       assert(tr.members.get(1).get().name == "d");
       assert(tr.members.get(1).get().body.get().kind == NodeKind.Block);
@@ -1342,11 +1330,8 @@ test "const static extern use and test parse" {
       let c0 = pf.decls.get(0).get();
       assert(c0.kind == NodeKind.ConstDecl);
       assert(c0.name == "N");
-      match c0.ty_ann {
-        Option.Some(t) => {
-          assert(false);
-        },
-        Option.None => {},
+      if let Option.Some(t) = c0.ty_ann {
+        assert(false);
       }
       assert(c0.init.get().ival == 4);
       let c1 = pf.decls.get(1).get();
@@ -1372,11 +1357,8 @@ test "const static extern use and test parse" {
       let x0 = pf.decls.get(3).get();
       assert(x0.kind == NodeKind.ExternDecl);
       assert(x0.name == "putc");
-      match x0.init {
-        Option.Some(x) => {
-          assert(false);
-        },
-        Option.None => {},
+      if let Option.Some(x) = x0.init {
+        assert(false);
       }
       match x0.ty_ann {
         Option.Some(t) => {
@@ -1471,11 +1453,8 @@ test "blocks parse statements and tail expressions" {
     Result.Ok(pf) => {
       let b = pf.decls.get(0).get().body.get();
       assert(b.stmts.len() == 1);
-      match b.tail {
-        Option.Some(_) => {
-          assert(false);
-        },
-        Option.None => {},
+      if let Option.Some(_) = b.tail {
+        assert(false);
       }
     },
     Result.Err(e) => {

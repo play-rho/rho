@@ -588,16 +588,13 @@ fn parse_const_static_extern(mut p: P) -> Result[Node, string] {
       });
     }
     let mut ok_ty = false;
-    match n.ty_ann {
-      Option.Some(t) => {
-        match t {
-          Ty.Fn(ps, r) => {
-            ok_ty = true;
-          },
-          _ => {},
-        }
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.ty_ann {
+      match t {
+        Ty.Fn(ps, r) => {
+          ok_ty = true;
+        },
+        _ => {},
+      }
     }
     if !ok_ty {
       return Result.Err("a two-segment extern annotates a fn type");

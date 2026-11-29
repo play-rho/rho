@@ -397,11 +397,8 @@ pub fn inc_probe_item(oi: usize, it: ParItem, rows: Vec[IncRow], rmap: Map[strin
   // the row: name + source digest (the rpath compare below
   // re-derives the whole content key — belt over belt)
   let mut row_i: i64 = -1;
-  match rmap.get(inc_row_key(nkey, sdig)) {
-    Option.Some(ri) => {
-      row_i = ri;
-    },
-    Option.None => {},
+  if let Option.Some(ri) = rmap.get(inc_row_key(nkey, sdig)) {
+    row_i = ri;
   }
   if row_i >= 0 {
     let rw = rows.get(row_i as usize).get();

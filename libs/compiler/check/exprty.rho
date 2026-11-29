@@ -182,18 +182,12 @@ fn f4b_pure_expr(n: Node) -> bool {
     },
     NodeKind.Binary => {
       let mut okl = false;
-      match n.lhs {
-        Option.Some(r) => {
-          okl = f4b_pure_expr(r);
-        },
-        Option.None => {},
+      if let Option.Some(r) = n.lhs {
+        okl = f4b_pure_expr(r);
       }
       let mut okr = false;
-      match n.rhs {
-        Option.Some(r) => {
-          okr = f4b_pure_expr(r);
-        },
-        Option.None => {},
+      if let Option.Some(r) = n.rhs {
+        okr = f4b_pure_expr(r);
       }
       return okl && okr;
     },
@@ -257,24 +251,18 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // default, no want-adaptation (explicit is explicit; `1usize`
     // at an i32 site is a width mismatch), the fit rule rides the
     // suffix as its own consumer
-    match int_suffix_ty(e.name) {
-      Option.Some(st) => {
-        if !int_fits(st, e.ival, false) {
-          bail(mut ck, "integer literal " + format("{}", e.ival) + " does not fit '" + render(st) + "'");
-          return Ty.Err;
-        }
-        return st;
-      },
-      Option.None => {},
+    if let Option.Some(st) = int_suffix_ty(e.name) {
+      if !int_fits(st, e.ival, false) {
+        bail(mut ck, "integer literal " + format("{}", e.ival) + " does not fit '" + render(st) + "'");
+        return Ty.Err;
+      }
+      return st;
     }
     let mut t = Ty.I32;
-    match want {
-      Option.Some(w) => {
-        if ty_is_int(w) {
-          t = w;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(w) = want {
+      if ty_is_int(w) {
+        t = w;
+      }
     }
     if !int_fits(t, e.ival, false) {
       bail(mut ck, "integer literal " + format("{}", e.ival) + " does not fit '" + render(t) + "'");
@@ -284,13 +272,10 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
   }
   if k == NodeKind.Float {
     let mut t = Ty.F64;
-    match want {
-      Option.Some(w) => {
-        if ty_is_float(w) {
-          t = w;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(w) = want {
+      if ty_is_float(w) {
+        t = w;
+      }
     }
     if !float_fits(t, e.fval) {
       bail(mut ck, "float literal out of range for '" + render(t) + "'");
@@ -310,18 +295,15 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
   // the divergence expression: any consumer, never a value
   if k == NodeKind.Path {
     let name = e.segs.get(e.segs.len() - 1).get();
-    match lookup_local(ck, name) {
-      Option.Some(t) => {
-        // §28.2-2: the Iterator operand moved into its for — the
-        // value is exhausted (or still driving the loop); rebind
-        // a copy before the 'for' to use it after
-        if e.segs.len() == 1 && local_consumed(ck, name) {
-          bail(mut ck, "'" + name + "' was moved into its 'for' loop — rebind a copy before the loop to use it after");
-          return Ty.Err;
-        }
-        return t;
-      },
-      Option.None => {},
+    // §28.2-2: the Iterator operand moved into its for — the
+    // value is exhausted (or still driving the loop); rebind
+    // a copy before the 'for' to use it after
+    if let Option.Some(t) = lookup_local(ck, name) {
+      if e.segs.len() == 1 && local_consumed(ck, name) {
+        bail(mut ck, "'" + name + "' was moved into its 'for' loop — rebind a copy before the loop to use it after");
+        return Ty.Err;
+      }
+      return t;
     }
     match resolve_path(ck, ck.cur_mod, e.segs) {
       Option.Some(s) => {
@@ -331,29 +313,23 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
         // a bare variant constructor by the consumer type (F1.4):
         // the consumer's enum owns the name
         if e.segs.len() == 1 {
-          match want {
-            Option.Some(w) => {
-              match w {
-                Ty.App(wn, wa, _) => {
-                  match lookup_type(ck, ck.cur_mod, wn) {
-                    Option.Some(ts) => {
-                      if ts.decl.kind == NodeKind.EnumDecl {
-                        let mut i: usize = 0;
-                        while i < ts.decl.variants.len() {
-                          if ts.decl.variants.get(i).get().name == name {
-                            return variant_ctor_ty(mut ck, e, ts.decl, name, want, ExprCore { wlk });
-                          }
-                          i += 1;
-                        }
+          if let Option.Some(w) = want {
+            match w {
+              Ty.App(wn, wa, _) => {
+                if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, wn) {
+                  if ts.decl.kind == NodeKind.EnumDecl {
+                    let mut i: usize = 0;
+                    while i < ts.decl.variants.len() {
+                      if ts.decl.variants.get(i).get().name == name {
+                        return variant_ctor_ty(mut ck, e, ts.decl, name, want, ExprCore { wlk });
                       }
-                    },
-                    Option.None => {},
+                      i += 1;
+                    }
                   }
-                },
-                _ => {},
-              }
-            },
-            Option.None => {},
+                }
+              },
+              _ => {},
+            }
           }
         }
         // a dotted unit-variant path: Enum.Variant (F1.4 — the
@@ -361,19 +337,16 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
         if e.segs.len() == 2 {
           let ename = e.segs.get(0).get();
           let vname2 = e.segs.get(1).get();
-          match lookup_type(ck, ck.cur_mod, ename) {
-            Option.Some(ts) => {
-              if ts.decl.kind == NodeKind.EnumDecl {
-                let mut i: usize = 0;
-                while i < ts.decl.variants.len() {
-                  if ts.decl.variants.get(i).get().name == vname2 {
-                    return variant_ctor_ty(mut ck, e, ts.decl, vname2, want, ExprCore { wlk });
-                  }
-                  i += 1;
+          if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, ename) {
+            if ts.decl.kind == NodeKind.EnumDecl {
+              let mut i: usize = 0;
+              while i < ts.decl.variants.len() {
+                if ts.decl.variants.get(i).get().name == vname2 {
+                  return variant_ctor_ty(mut ck, e, ts.decl, vname2, want, ExprCore { wlk });
                 }
+                i += 1;
               }
-            },
-            Option.None => {},
+            }
           }
         }
         let owner = prelude_variant_owner(ck, name);
@@ -391,33 +364,27 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       // CUT 11c: the negated suffixed literal — the suffix types it
       // outright, the want never applies. Law 3: an unsigned suffix
       // has no negative value to name
-      match int_suffix_ty(e.expr1.get().name) {
-        Option.Some(st) => {
-          if same(st, Ty.U8) || same(st, Ty.U16) || same(st, Ty.U32) || same(st, Ty.U64) || same(st, Ty.Usize) {
-            bail(mut ck, "a negated literal cannot be '" + render(st) + "'");
-            return Ty.Err;
-          }
-          if !int_fits(st, e.expr1.get().ival, true) {
-            bail(mut ck, "integer literal -" + format("{}", e.expr1.get().ival) + " does not fit '" + render(st) + "'");
-            return Ty.Err;
-          }
-          return st;
-        },
-        Option.None => {},
+      if let Option.Some(st) = int_suffix_ty(e.expr1.get().name) {
+        if same(st, Ty.U8) || same(st, Ty.U16) || same(st, Ty.U32) || same(st, Ty.U64) || same(st, Ty.Usize) {
+          bail(mut ck, "a negated literal cannot be '" + render(st) + "'");
+          return Ty.Err;
+        }
+        if !int_fits(st, e.expr1.get().ival, true) {
+          bail(mut ck, "integer literal -" + format("{}", e.expr1.get().ival) + " does not fit '" + render(st) + "'");
+          return Ty.Err;
+        }
+        return st;
       }
     }
     if e.op == "-" && e.expr1.get().kind == NodeKind.Int {
-      match want {
-        Option.Some(w) => {
-          if ty_is_int(w) {
-            if !int_fits(w, e.expr1.get().ival, true) {
-              bail(mut ck, "integer literal -" + format("{}", e.expr1.get().ival) + " does not fit '" + render(w) + "'");
-              return Ty.Err;
-            }
-            return w;
+      if let Option.Some(w) = want {
+        if ty_is_int(w) {
+          if !int_fits(w, e.expr1.get().ival, true) {
+            bail(mut ck, "integer literal -" + format("{}", e.expr1.get().ival) + " does not fit '" + render(w) + "'");
+            return Ty.Err;
           }
-        },
-        Option.None => {},
+          return w;
+        }
       }
     }
     let t = expr_ty_g(mut ck, e.expr1.get(), want, wlk);
@@ -464,13 +431,10 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // the consumer chain: left first (with want for literal
     // adaptation), right adapts to left's determined type
     let mut lw: Option[Ty] = Option.None;
-    match want {
-      Option.Some(w) => {
-        if !is_comparison(op) {
-          lw = Option.Some(w);
-        }
-      },
-      Option.None => {},
+    if let Option.Some(w) = want {
+      if !is_comparison(op) {
+        lw = Option.Some(w);
+      }
     }
     let l = expr_ty_g(mut ck, e.lhs.get(), lw, wlk);
     if ty_is_err(l) {
@@ -610,20 +574,14 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
   }
   if k == NodeKind.As {
     let mut to: Option[Ty] = Option.None;
-    match e.to {
-      Option.Some(t) => {
-        to = Option.Some(t);
-      },
-      Option.None => {},
+    if let Option.Some(t) = e.to {
+      to = Option.Some(t);
     }
     let mut want_l: Option[Ty] = Option.None;
-    match to {
-      Option.Some(t) => {
-        if ty_is_int(t) || ty_is_float(t) {
-          want_l = Option.Some(t);
-        }
-      },
-      Option.None => {},
+    if let Option.Some(t) = to {
+      if ty_is_int(t) || ty_is_float(t) {
+        want_l = Option.Some(t);
+      }
     }
     let t0 = expr_ty_g(mut ck, e.expr1.get(), want_l, wlk);
     if ty_is_err(t0) {
@@ -646,13 +604,10 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
         match t0 {
           Ty.App(name0, _, _) => {
             if same(t, Ty.I32) {
-              match lookup_type(ck, ck.cur_mod, name0) {
-                Option.Some(ts) => {
-                  if ts.decl.kind == NodeKind.EnumDecl {
-                    ok = true;
-                  }
-                },
-                Option.None => {},
+              if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, name0) {
+                if ts.decl.kind == NodeKind.EnumDecl {
+                  ok = true;
+                }
               }
             }
           },
@@ -675,31 +630,28 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
   if k == NodeKind.If {
     // comptime pruning (B5.1): only the live branch is checked —
     // the dead branch is parsed but its errors vanish
-    match comptime_bool(mut ck, e.cond.get()) {
-      Option.Some(live) => {
-        // the CONDITION itself is live code: a comptime-foldable
-        // ill-typed mix once slipped the check and died later at
-        // lowering (defect 92 — boot even COMPILED it, a pure
-        // differential divergence). The fold still drives the
-        // prune; the check catches the type error here.
-        let lc = expr_ty_g(mut ck, e.cond.get(), Option.Some(Ty.Bool), wlk);
-        if !same(lc, Ty.Bool) && !ty_is_err(lc) {
-          bail(mut ck, "the condition must be bool, got '" + render(lc) + "'");
-        }
-        if live {
-          let bt = wlk.block_ty_w(mut ck, e.then_blk.get(), want);
-          return bt;
-        }
-        match e.else_blk {
-          Option.Some(eb) => {
-            return else_arm_ty(mut ck, eb, want, wlk);
-          },
-          Option.None => {
-            return Ty.Unit;
-          },
-        }
-      },
-      Option.None => {},
+    // the CONDITION itself is live code: a comptime-foldable
+    // ill-typed mix once slipped the check and died later at
+    // lowering (defect 92 — boot even COMPILED it, a pure
+    // differential divergence). The fold still drives the
+    // prune; the check catches the type error here.
+    if let Option.Some(live) = comptime_bool(mut ck, e.cond.get()) {
+      let lc = expr_ty_g(mut ck, e.cond.get(), Option.Some(Ty.Bool), wlk);
+      if !same(lc, Ty.Bool) && !ty_is_err(lc) {
+        bail(mut ck, "the condition must be bool, got '" + render(lc) + "'");
+      }
+      if live {
+        let bt = wlk.block_ty_w(mut ck, e.then_blk.get(), want);
+        return bt;
+      }
+      match e.else_blk {
+        Option.Some(eb) => {
+          return else_arm_ty(mut ck, eb, want, wlk);
+        },
+        Option.None => {
+          return Ty.Unit;
+        },
+      }
     }
     let cond = expr_ty_g(mut ck, e.cond.get(), Option.Some(Ty.Bool), wlk);
     if !same(cond, Ty.Bool) && !ty_is_err(cond) {
@@ -769,17 +721,14 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     if bad_idx {
       // W.0.2.4a: an OPEN binding freezes to the demanded usize;
       // the re-check agrees
-      match e.idx {
-        Option.Some(ix) => {
-          let fz = oin_try_freeze2(mut ck, ix, Ty.Usize);
-          if fz == 0 {
-            let it2 = expr_ty_g(mut ck, ix, Option.Some(Ty.Usize), wlk);
-            bad_idx = !ty_is_err(it2) && !same(it2, Ty.Usize) && !ty_is_int(it2);
-          } else if fz == 2 {
-            bad_idx = false;
-          }
-        },
-        Option.None => {},
+      if let Option.Some(ix) = e.idx {
+        let fz = oin_try_freeze2(mut ck, ix, Ty.Usize);
+        if fz == 0 {
+          let it2 = expr_ty_g(mut ck, ix, Option.Some(Ty.Usize), wlk);
+          bad_idx = !ty_is_err(it2) && !same(it2, Ty.Usize) && !ty_is_int(it2);
+        } else if fz == 2 {
+          bad_idx = false;
+        }
       }
     }
     match rt {
@@ -852,22 +801,16 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // twin (a wrapped huge bound was the runtime OOB the probe
     // measured on both compilers)
     let mut neg_bound = false;
-    match e.lo {
-      Option.Some(lo) => {
-        if neg_bare_lit(lo) {
-          neg_bound = true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(lo) = e.lo {
+      if neg_bare_lit(lo) {
+        neg_bound = true;
+      }
     }
     if !neg_bound {
-      match e.hi {
-        Option.Some(hi) => {
-          if neg_bare_lit(hi) {
-            neg_bound = true;
-          }
-        },
-        Option.None => {},
+      if let Option.Some(hi) = e.hi {
+        if neg_bare_lit(hi) {
+          neg_bound = true;
+        }
       }
     }
     if neg_bound {
@@ -889,23 +832,17 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // slice 10's bounds are the index law's twin — W.R19 C1: any
     // integer width converts checked (type-system §20); the emit's
     // guards answer the defined panic
-    match e.lo {
-      Option.Some(lo) => {
-        let lot = expr_ty_g(mut ck, lo, Option.Some(Ty.Usize), wlk);
-        if !ty_is_err(lot) && !same(lot, Ty.Usize) && !ty_is_int(lot) {
-          bail(mut ck, "slice bound needs usize, got '" + render(lot) + "'");
-        }
-      },
-      Option.None => {},
+    if let Option.Some(lo) = e.lo {
+      let lot = expr_ty_g(mut ck, lo, Option.Some(Ty.Usize), wlk);
+      if !ty_is_err(lot) && !same(lot, Ty.Usize) && !ty_is_int(lot) {
+        bail(mut ck, "slice bound needs usize, got '" + render(lot) + "'");
+      }
     }
-    match e.hi {
-      Option.Some(hi) => {
-        let hit = expr_ty_g(mut ck, hi, Option.Some(Ty.Usize), wlk);
-        if !ty_is_err(hit) && !same(hit, Ty.Usize) && !ty_is_int(hit) {
-          bail(mut ck, "slice bound needs usize, got '" + render(hit) + "'");
-        }
-      },
-      Option.None => {},
+    if let Option.Some(hi) = e.hi {
+      let hit = expr_ty_g(mut ck, hi, Option.Some(Ty.Usize), wlk);
+      if !ty_is_err(hit) && !same(hit, Ty.Usize) && !ty_is_int(hit) {
+        bail(mut ck, "slice bound needs usize, got '" + render(hit) + "'");
+      }
     }
     return rt;
   }
@@ -914,20 +851,17 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // consumer threads its element types per position; a tvar want
     // threads nothing (defect 96's law)
     let mut wt: Option[Ty] = Option.None;
-    match want {
-      Option.Some(w) => {
-        match w {
-          Ty.Tuple(els) => {
-            if len(els) != e.pats.len() {
-              bail(mut ck, "tuple consumer '" + render(w) + "' has " + format("{}", len(els)) + " element(s) but the literal has " + format("{}", e.pats.len()));
-            } else {
-              wt = Option.Some(w);
-            }
-          },
-          _ => {},
-        }
-      },
-      Option.None => {},
+    if let Option.Some(w) = want {
+      match w {
+        Ty.Tuple(els) => {
+          if len(els) != e.pats.len() {
+            bail(mut ck, "tuple consumer '" + render(w) + "' has " + format("{}", len(els)) + " element(s) but the literal has " + format("{}", e.pats.len()));
+          } else {
+            wt = Option.Some(w);
+          }
+        },
+        _ => {},
+      }
     }
     let mut elems: Vec[Ty] = Vec.default();
     let mut i: usize = 0;
@@ -988,28 +922,22 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // W.0.2.3c: [v; N] — the fill types the element (or rides the
     // consumer's element); evaluated ONCE per position at emit
     let mut el: Option[Ty] = Option.None;
-    match want {
-      Option.Some(w) => {
-        match w {
-          Ty.Array(aels, _) => {
-            if len(aels) > 0 {
-              el = Option.Some(aels[0]);
-            }
-          },
-          _ => {},
-        }
-      },
-      Option.None => {},
+    if let Option.Some(w) = want {
+      match w {
+        Ty.Array(aels, _) => {
+          if len(aels) > 0 {
+            el = Option.Some(aels[0]);
+          }
+        },
+        _ => {},
+      }
     }
     let vt = expr_ty_g(mut ck, e.expr1.get(), el, wlk);
     if ty_is_err(vt) {
       return Ty.Err;
     }
-    match el {
-      Option.Some(wantel) => {
-        unify_assign(mut ck, wantel, vt, "the array fill");
-      },
-      Option.None => {},
+    if let Option.Some(wantel) = el {
+      unify_assign(mut ck, wantel, vt, "the array fill");
     }
     return Ty.Array(make([]Ty, 1, vt), e.ival as u32);
   }
@@ -1017,79 +945,70 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // W.0.2.3c: under an array-typed consumer the same comma list
     // is an ARRAY literal — elements type against the array's
     // element, the arity must match exactly
-    match want {
-      Option.Some(w) => {
-        match w {
-          Ty.Array(aels, an) => {
-            if e.pats.len() as u32 != an {
-              bail(mut ck, "array consumer '" + render(w) + "' has arity " + format("{}", an as i64) + " but the literal has " + format("{}", e.pats.len() as i64) + " element(s)");
-              return Ty.Err;
-            }
-            if len(aels) > 0 {
-              let mut ai: usize = 0;
-              while ai < e.pats.len() {
-                let at = expr_ty_g(mut ck, e.pats.get(ai).get(), Option.Some(aels[0]), wlk);
-                unify_assign(mut ck, aels[0], at, "the array element");
-                ai += 1;
-              }
-            }
-            return w;
-          },
-          _ => {},
-        }
-      },
-      Option.None => {},
-    }
     // a slice literal: the elements (fvals) unify pairwise; a
     // consumer slice types them. A TVAR element (a []T param
     // meeting the literal at a call site — defect 98) takes the
     // free path: the elements default and the call-site unify
     // binds T (boot's law); an empty literal takes its want
     // whatever the element, as before
-    let mut strict_want: Option[Ty] = Option.None;
-    match want {
-      Option.Some(w) => {
-        match w {
-          Ty.Slice(els) => {
-            if e.pats.len() == 0 {
-              return w;
+    if let Option.Some(w) = want {
+      match w {
+        Ty.Array(aels, an) => {
+          if e.pats.len() as u32 != an {
+            bail(mut ck, "array consumer '" + render(w) + "' has arity " + format("{}", an as i64) + " but the literal has " + format("{}", e.pats.len() as i64) + " element(s)");
+            return Ty.Err;
+          }
+          if len(aels) > 0 {
+            let mut ai: usize = 0;
+            while ai < e.pats.len() {
+              let at = expr_ty_g(mut ck, e.pats.get(ai).get(), Option.Some(aels[0]), wlk);
+              unify_assign(mut ck, aels[0], at, "the array element");
+              ai += 1;
             }
-            let mut elem_is_var = false;
-            if len(els) > 0 {
-              match els[0] {
-                Ty.Var(vn2) => {
-                  elem_is_var = true;
-                },
-                _ => {},
-              }
-            }
-            if !elem_is_var {
-              strict_want = Option.Some(w);
-            }
-          },
-          _ => {},
-        }
-      },
-      Option.None => {},
+          }
+          return w;
+        },
+        _ => {},
+      }
     }
-    match strict_want {
-      Option.Some(w) => {
-        match w {
-          Ty.Slice(els) => {
-            let mut i: usize = 0;
-            while i < e.pats.len() {
-              let et = expr_ty_g(mut ck, e.pats.get(i).get(), Option.Some(els[0]), wlk);
-              if !same(els[0], et) {
-                bail(mut ck, "slice elements must share one type ('" + render(els[0]) + "' vs '" + render(et) + "')");
-              }
-              i += 1;
-            }
+    let mut strict_want: Option[Ty] = Option.None;
+    if let Option.Some(w) = want {
+      match w {
+        Ty.Slice(els) => {
+          if e.pats.len() == 0 {
             return w;
-          },
-          _ => {},
-        }
-      },
-      Option.None => {},
+          }
+          let mut elem_is_var = false;
+          if len(els) > 0 {
+            match els[0] {
+              Ty.Var(vn2) => {
+                elem_is_var = true;
+              },
+              _ => {},
+            }
+          }
+          if !elem_is_var {
+            strict_want = Option.Some(w);
+          }
+        },
+        _ => {},
+      }
+    }
+    if let Option.Some(w) = strict_want {
+      match w {
+        Ty.Slice(els) => {
+          let mut i: usize = 0;
+          while i < e.pats.len() {
+            let et = expr_ty_g(mut ck, e.pats.get(i).get(), Option.Some(els[0]), wlk);
+            if !same(els[0], et) {
+              bail(mut ck, "slice elements must share one type ('" + render(els[0]) + "' vs '" + render(et) + "')");
+            }
+            i += 1;
+          }
+          return w;
+        },
+        _ => {},
+      }
     }
     if e.pats.len() == 0 {
       bail(mut ck, "an empty slice literal needs a consumer type");
@@ -1354,11 +1273,8 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
   }
   if k == NodeKind.Make {
     let mut elem = Ty.Err;
-    match e.elem {
-      Option.Some(t) => {
-        elem = t;
-      },
-      Option.None => {},
+    if let Option.Some(t) = e.elem {
+      elem = t;
     }
     // the enclosing generic's variables bind here (boot's
     // g_tvars_for): an abstract body's make([]T, n, v) unifies its
@@ -1428,11 +1344,8 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       let mut ref_ok = false;
       match it {
         Ty.App(aname, _, _) => {
-          match lookup_type(ck, ck.cur_mod, aname) {
-            Option.Some(ts2) => {
-              ref_ok = ts2.decl.kind == NodeKind.StructDecl;
-            },
-            Option.None => {},
+          if let Option.Some(ts2) = lookup_type(ck, ck.cur_mod, aname) {
+            ref_ok = ts2.decl.kind == NodeKind.StructDecl;
           }
         },
         _ => {},
@@ -1515,11 +1428,8 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       ck.closure_floor = closure_floor;
     }
     let mut ret_t = Ty.Unit;
-    match e.ret {
-      Option.Some(r) => {
-        ret_t = r;
-      },
-      Option.None => {},
+    if let Option.Some(r) = e.ret {
+      ret_t = r;
     }
     let mut cnames: Vec[string] = Vec.default();
     let mut cgi: usize = 0;
@@ -1543,29 +1453,26 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     }
     if short_form {
       let mut adopted = false;
-      match want {
-        Option.Some(w) => {
-          match w {
-            Ty.Fn(wps, wret) => {
-              if len(wps) == e.params.len() {
-                for ai in 0..len(wps) {
-                  e.params.get(ai).get().ty = Option.Some(wps[ai]);
-                }
-                ret_t = wret[0];
-                // install the ret too — the emitter's fn-table row
-                // reads the node (a NULL ret built a unit row while
-                // the call expected the value: stack underflow)
-                let mut e2 = e;
-                if e2.ret == Option.None {
-                  e2.ret = Option.Some(wret[0]);
-                }
-                adopted = true;
+      // install the ret too — the emitter's fn-table row
+      // reads the node (a NULL ret built a unit row while
+      // the call expected the value: stack underflow)
+      if let Option.Some(w) = want {
+        match w {
+          Ty.Fn(wps, wret) => {
+            if len(wps) == e.params.len() {
+              for ai in 0..len(wps) {
+                e.params.get(ai).get().ty = Option.Some(wps[ai]);
               }
-            },
-            _ => {},
-          }
-        },
-        Option.None => {},
+              ret_t = wret[0];
+              let mut e2 = e;
+              if e2.ret == Option.None {
+                e2.ret = Option.Some(wret[0]);
+              }
+              adopted = true;
+            }
+          },
+          _ => {},
+        }
       }
       if !adopted {
         bail(mut ck, "a short closure's parameters infer from the consumer — annotate the fn type at the consumer");
@@ -1573,11 +1480,8 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     }
     for pr in e.params.items() {
       let mut pt = Ty.Err;
-      match pr.ty {
-        Option.Some(a) => {
-          pt = ty_gparamize(a, cnames);
-        },
-        Option.None => {},
+      if let Option.Some(a) = pr.ty {
+        pt = ty_gparamize(a, cnames);
       }
       ps.push(pt);
       declare(mut ck, pr.name, pt, pr.is_mut);
@@ -1599,12 +1503,9 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     // save/reset is the same shape on the instantiation road)
     let saved_loops = ck.loops;
     ck.loops = Vec.default();
-    match e.body {
-      Option.Some(b) => {
-        capture_scan(mut ck, b, closure_floor);
-        wlk.block_ty_w(mut ck, b, Option.Some(ret_t));
-      },
-      Option.None => {},
+    if let Option.Some(b) = e.body {
+      capture_scan(mut ck, b, closure_floor);
+      wlk.block_ty_w(mut ck, b, Option.Some(ret_t));
     }
     ck.loops = saved_loops;
     ck.cur_ret = saved_ret;
@@ -1662,12 +1563,9 @@ pub fn assign_check[W: WalkStmt](mut ck: Ck, s: Node, wlk: W) {
       // see it (spec: a const is immutable and folded at compile
       // time; the check-side refusal once fell through to the
       // lowerer's no-binding text)
-      match ck.consts.get(name) {
-        Option.Some(_) => {
-          bail(mut ck, "cannot assign to const '" + name + "'");
-          return;
-        },
-        Option.None => {},
+      if let Option.Some(_) = ck.consts.get(name) {
+        bail(mut ck, "cannot assign to const '" + name + "'");
+        return;
       }
     }
     if idx >= 0 && lhs.kind == NodeKind.Path && !is_handle(ck.locals.get(idx as usize).get().ty) {
@@ -1794,14 +1692,11 @@ pub fn match_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
     let outer_locals = ck.locals.len();
     ck.scope_floor = ck.locals.len();
     pat_binders(mut ck, mut arm.lhs.get(), scrut_t);
-    match arm.guard {
-      Option.Some(g) => {
-        let gt = expr_ty_g(mut ck, g, Option.Some(Ty.Bool), wlk);
-        if !same(gt, Ty.Bool) && !ty_is_err(gt) {
-          bail(mut ck, "a guard must be bool, got '" + render(gt) + "'");
-        }
-      },
-      Option.None => {},
+    if let Option.Some(g) = arm.guard {
+      let gt = expr_ty_g(mut ck, g, Option.Some(Ty.Bool), wlk);
+      if !same(gt, Ty.Bool) && !ty_is_err(gt) {
+        bail(mut ck, "a guard must be bool, got '" + render(gt) + "'");
+      }
     }
     // W.R7: a statement-led arm wraps into a block IN PLACE — the
     // checker and the emitter only ever see the block form;
@@ -1871,13 +1766,10 @@ pub fn field_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
       i += 1;
     }
     combined.push(e.name);
-    match resolve_path(ck, ck.cur_mod, combined) {
-      Option.Some(q) => {
-        if q.f != Option.None || q.item != Option.None {
-          return q.ty;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(q) = resolve_path(ck, ck.cur_mod, combined) {
+      if q.f != Option.None || q.item != Option.None {
+        return q.ty;
+      }
     }
     // module-system §5's own named refusal (boot's twin): the
     // combined path missed, but the field names a STATIC in the
@@ -1885,16 +1777,13 @@ pub fn field_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
     // modules, and the refusal teaches it
     if recv.segs.len() == 1 {
       let bname = recv.segs.get(0).get();
-      match ck.cur_mod.imports.get(bname) {
-        Option.Some(b) => {
-          if b.is_module {
-            if static_in_module(ck, b.m.get(), e.name) {
-              bail(mut ck, "'" + e.name + "' is a static — statics never leave their home module (module-system §5)");
-              return Ty.Err;
-            }
+      if let Option.Some(b) = ck.cur_mod.imports.get(bname) {
+        if b.is_module {
+          if static_in_module(ck, b.m.get(), e.name) {
+            bail(mut ck, "'" + e.name + "' is a static — statics never leave their home module (module-system §5)");
+            return Ty.Err;
           }
-        },
-        Option.None => {},
+        }
       }
     }
   }
@@ -1902,19 +1791,16 @@ pub fn field_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
   // threads from the consumer)
   if recv.kind == NodeKind.Path && recv.segs.len() == 1 {
     let ename = recv.segs.get(0).get();
-    match lookup_type(ck, ck.cur_mod, ename) {
-      Option.Some(ts) => {
-        if ts.decl.kind == NodeKind.EnumDecl {
-          let mut i: usize = 0;
-          while i < ts.decl.variants.len() {
-            if ts.decl.variants.get(i).get().name == e.name {
-              return variant_ctor_ty(mut ck, e, ts.decl, e.name, want, ExprCore { wlk });
-            }
-            i += 1;
+    if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, ename) {
+      if ts.decl.kind == NodeKind.EnumDecl {
+        let mut i: usize = 0;
+        while i < ts.decl.variants.len() {
+          if ts.decl.variants.get(i).get().name == e.name {
+            return variant_ctor_ty(mut ck, e, ts.decl, e.name, want, ExprCore { wlk });
           }
+          i += 1;
         }
-      },
-      Option.None => {},
+      }
     }
   }
   let rt = expr_ty_g(mut ck, recv, Option.None, wlk);
@@ -1927,11 +1813,8 @@ pub fn field_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
       // own scope). A site-declared same-named type never steals
       // the read; the closure fallback (a payload type the
       // consumer never imported by name) stands for unstamped Tys
-      match stamped_ts(ck, stamp, name) {
-        Option.Some(ts0) => {
-          return field_ts_ty(mut ck, e, name, args, ts0);
-        },
-        Option.None => {},
+      if let Option.Some(ts0) = stamped_ts(ck, stamp, name) {
+        return field_ts_ty(mut ck, e, name, args, ts0);
       }
       match lookup_type_closure(ck, ck.cur_mod, name) {
         Option.Some(ts) => {

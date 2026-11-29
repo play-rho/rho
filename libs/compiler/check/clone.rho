@@ -54,132 +54,69 @@ pub fn clone_mono_node(mut ck: Ck, n: Node, names: Vec[string], tys: []Ty, gps: 
   m.use_as = n.use_as;
   m.use_star = n.use_star;
   // the type positions substitute
-  match n.ty_ann {
-    Option.Some(t) => {
-      m.ty_ann = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
-    },
-    Option.None => {},
+  if let Option.Some(t) = n.ty_ann {
+    m.ty_ann = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
   }
-  match n.ret {
-    Option.Some(t) => {
-      m.ret = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
-    },
-    Option.None => {},
+  if let Option.Some(t) = n.ret {
+    m.ret = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
   }
-  match n.to {
-    Option.Some(t) => {
-      m.to = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
-    },
-    Option.None => {},
+  if let Option.Some(t) = n.to {
+    m.to = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
   }
-  match n.elem {
-    Option.Some(t) => {
-      m.elem = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
-    },
-    Option.None => {},
+  if let Option.Some(t) = n.elem {
+    m.elem = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
   }
   // child nodes recurse
-  match n.body {
-    Option.Some(x) => {
-      m.body = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.body {
+    m.body = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.init {
-    Option.Some(x) => {
-      m.init = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.init {
+    m.init = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.expr1 {
-    Option.Some(x) => {
-      m.expr1 = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.expr1 {
+    m.expr1 = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.lhs {
-    Option.Some(x) => {
-      m.lhs = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.lhs {
+    m.lhs = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.rhs {
-    Option.Some(x) => {
-      m.rhs = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.rhs {
+    m.rhs = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.cond {
-    Option.Some(x) => {
-      m.cond = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.cond {
+    m.cond = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.then_blk {
-    Option.Some(x) => {
-      m.then_blk = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.then_blk {
+    m.then_blk = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.else_blk {
-    Option.Some(x) => {
-      m.else_blk = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.else_blk {
+    m.else_blk = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.scrutinee {
-    Option.Some(x) => {
-      m.scrutinee = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.scrutinee {
+    m.scrutinee = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.guard {
-    Option.Some(x) => {
-      m.guard = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.guard {
+    m.guard = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.callee {
-    Option.Some(x) => {
-      m.callee = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.callee {
+    m.callee = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.idx {
-    Option.Some(x) => {
-      m.idx = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.idx {
+    m.idx = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.lo {
-    Option.Some(x) => {
-      m.lo = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.lo {
+    m.lo = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.hi {
-    Option.Some(x) => {
-      m.hi = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.hi {
+    m.hi = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.count {
-    Option.Some(x) => {
-      m.count = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.count {
+    m.count = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.fill {
-    Option.Some(x) => {
-      m.fill = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.fill {
+    m.fill = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
-  match n.tail {
-    Option.Some(x) => {
-      m.tail = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
-    },
-    Option.None => {},
+  if let Option.Some(x) = n.tail {
+    m.tail = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
   // vectors copy per element (params substitute their types)
   for g in n.gparams.items() {
@@ -194,11 +131,8 @@ pub fn clone_mono_node(mut ck: Ck, n: Node, names: Vec[string], tys: []Ty, gps: 
   }
   for pr in n.params.items() {
     let mut q = Param { name: pr.name, ty: Option.None, is_mut: pr.is_mut, variadic: pr.variadic };
-    match pr.ty {
-      Option.Some(t) => {
-        q.ty = Option.Some(ty_gsub(t, names, tys));
-      },
-      Option.None => {},
+    if let Option.Some(t) = pr.ty {
+      q.ty = Option.Some(ty_gsub(t, names, tys));
     }
     m.params.push(q);
   }
@@ -318,25 +252,16 @@ pub fn clone_default_member(mut ck: Ck, mem: Node, target: string, self_ty: Ty) 
   }
   for pr in mem.params.items() {
     let mut q = Param { name: pr.name, ty: Option.None, is_mut: pr.is_mut, variadic: pr.variadic };
-    match pr.ty {
-      Option.Some(t) => {
-        q.ty = Option.Some(ty_self_subst(t, self_ty));
-      },
-      Option.None => {},
+    if let Option.Some(t) = pr.ty {
+      q.ty = Option.Some(ty_self_subst(t, self_ty));
     }
     cl.params.push(q);
   }
-  match mem.ret {
-    Option.Some(r) => {
-      cl.ret = Option.Some(ty_self_subst(r, self_ty));
-    },
-    Option.None => {},
+  if let Option.Some(r) = mem.ret {
+    cl.ret = Option.Some(ty_self_subst(r, self_ty));
   }
-  match mem.body {
-    Option.Some(b) => {
-      cl.body = Option.Some(clone_subst_node(mut ck, b, self_ty, mem.gparams));
-    },
-    Option.None => {},
+  if let Option.Some(b) = mem.body {
+    cl.body = Option.Some(clone_subst_node(mut ck, b, self_ty, mem.gparams));
   }
   return cl;
 }
@@ -351,21 +276,15 @@ pub fn node_diverges(n: Node) -> bool {
   if k == NodeKind.ExprStmt {
     // a trailing `panic(..);` statement diverges like a return
     // (boot's law; the parity gap surfaced by the drop panic pin)
-    match n.expr1 {
-      Option.Some(e) => {
-        return node_diverges(e);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      return node_diverges(e);
     }
     return false;
   }
   if k == NodeKind.Unsafe {
     // W.R11: the window's exit-ness is its body's
-    match n.expr1 {
-      Option.Some(b) => {
-        return node_diverges(b);
-      },
-      Option.None => {},
+    if let Option.Some(b) = n.expr1 {
+      return node_diverges(b);
     }
     return false;
   }
@@ -389,11 +308,8 @@ pub fn node_diverges(n: Node) -> bool {
   if k == NodeKind.If {
     let td = node_diverges(n.then_blk.get());
     let mut ed = false;
-    match n.else_blk {
-      Option.Some(e) => {
-        ed = node_diverges(e);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.else_blk {
+      ed = node_diverges(e);
     }
     return td && ed;
   }
@@ -439,11 +355,8 @@ pub fn loop_has_break(n: Node) -> bool {
     return true;
   }
   if k == NodeKind.Unsafe {
-    match n.expr1 {
-      Option.Some(b) => {
-        return loop_has_break(b);
-      },
-      Option.None => {},
+    if let Option.Some(b) = n.expr1 {
+      return loop_has_break(b);
     }
     return false;
   }
@@ -521,11 +434,8 @@ pub fn capture_scan(mut ck: Ck, n: Node, floor: usize) {
   }
 }
 pub fn push_opt(mut kids: Vec[Node], o: Option[Node]) {
-  match o {
-    Option.Some(k) => {
-      kids.push(k);
-    },
-    Option.None => {},
+  if let Option.Some(k) = o {
+    kids.push(k);
   }
 }
 pub fn collect_children(n: Node, mut kids: Vec[Node]) {

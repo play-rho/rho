@@ -127,18 +127,15 @@ pub fn field_arg_index(v: VariantDef, k: i32, nargs: i32, arg_names: Vec[string]
 // enum-typed want resolution for BARE variant names in call or
 // value position: Some(1), Ok(2), Red(3), Nothing
 pub fn bare_ctor_enum(mut lw: Lower, name: string, want: Option[Ty]) -> Option[ELay] {
-  match want {
-    Option.Some(w) => {
-      match elay_for(mut lw, w) {
-        Result.Ok(e) => {
-          if variant_index_of(e.decl, name) >= 0 {
-            return Option.Some(e);
-          }
-        },
-        Result.Err(_) => {},
-      }
-    },
-    Option.None => {},
+  if let Option.Some(w) = want {
+    match elay_for(mut lw, w) {
+      Result.Ok(e) => {
+        if variant_index_of(e.decl, name) >= 0 {
+          return Option.Some(e);
+        }
+      },
+      Result.Err(_) => {},
+    }
   }
   return Option.None;
 }
@@ -181,11 +178,8 @@ pub fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, 
   let mut ti: usize = 0;
   while ti < target.params.len() && ti < e.args.len() {
     let mut pt = Ty.Err;
-    match target.params.get(ti).get().ty {
-      Option.Some(t) => {
-        pt = ty_gparamize(t, names);
-      },
-      Option.None => {},
+    if let Option.Some(t) = target.params.get(ti).get().ty {
+      pt = ty_gparamize(t, names);
     }
     let at = expr_ty(mut lw.ck, e.args.get(ti).get(), Option.Some(pt));
     if lw.ck.err != "" {

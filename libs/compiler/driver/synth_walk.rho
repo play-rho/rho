@@ -1329,20 +1329,6 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
     // -2 while the body runs (transient retains never re-fire the
     // walker), the call passes the raw block reference, and the
     // restore rewrites rc to exactly 0
-    match l.drop_m {
-      Option.Some(dm) => {
-        let mut ca: Vec[Val] = Vec.default();
-        ca.push(Val.Reg(0));
-        let mut hb = blocks.get(0).get();
-        hb.insts.push(Inst { dst: 0, op: IrOp.Store(IrTy.I32, Val.Reg(0), Val.I64(-2), 0) });
-        hb.insts.push(Inst { dst: nr, op: IrOp.Call(ir_fn_name(l.home, dm), ca) });
-        nr += 1;
-        tys.push(IrTy.I64);
-        lanes.push(1);
-        hb.insts.push(Inst { dst: 0, op: IrOp.Store(IrTy.I32, Val.Reg(0), Val.I64(0), 0) });
-      },
-      Option.None => {},
-    }
     // THE WALK ACTS: the layout's own field classification (the
     // single home — the draft re-derived it here and released
     // enum-field tag words as refs, a shape boot's ty_is_rc guard
@@ -1352,6 +1338,17 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
     // variant body Brs into the skip block, no params); block ids
     // are list positions, so every block pushes in id order and
     // fills through the aliasing Vec entries
+    if let Option.Some(dm) = l.drop_m {
+      let mut ca: Vec[Val] = Vec.default();
+      ca.push(Val.Reg(0));
+      let mut hb = blocks.get(0).get();
+      hb.insts.push(Inst { dst: 0, op: IrOp.Store(IrTy.I32, Val.Reg(0), Val.I64(-2), 0) });
+      hb.insts.push(Inst { dst: nr, op: IrOp.Call(ir_fn_name(l.home, dm), ca) });
+      nr += 1;
+      tys.push(IrTy.I64);
+      lanes.push(1);
+      hb.insts.push(Inst { dst: 0, op: IrOp.Store(IrTy.I32, Val.Reg(0), Val.I64(0), 0) });
+    }
     let mut st = NsWalk { blocks, cur: 0, nr, tys, lanes };
     let mut ai2: usize = 0;
     while ai2 < l.acts.len() {

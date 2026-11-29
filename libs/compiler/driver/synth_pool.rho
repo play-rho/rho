@@ -447,11 +447,8 @@ pub fn new_mac_pool() -> MacPool {
 // emitted pool bytes stay byte-identical (the determinism law is
 // the proof)
 pub fn mac_pool_off(mut p: MacPool, s: string) -> i64 {
-  match p.seen.get(s) {
-    Option.Some(o) => {
-      return o;
-    },
-    Option.None => {},
+  if let Option.Some(o) = p.seen.get(s) {
+    return o;
   }
   let o = p.tot;
   p.seen.put(s, o);

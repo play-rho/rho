@@ -448,28 +448,25 @@ pub fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay],
     fi2 += 1;
   }
   // the or-alternative's binders ride to the shared ok
-  match oj {
-    Option.Some(o) => {
-      let mut args: Vec[Val] = Vec.default();
-      for nm in o.names.items() {
-        let mut ti: usize = 0;
-        let mut found = -1;
-        while ti < o.tnames.len() {
-          if o.tnames.get(ti).get() == nm {
-            found = ti as i32;
-          }
-          ti += 1;
+  if let Option.Some(o) = oj {
+    let mut args: Vec[Val] = Vec.default();
+    for nm in o.names.items() {
+      let mut ti: usize = 0;
+      let mut found = -1;
+      while ti < o.tnames.len() {
+        if o.tnames.get(ti).get() == nm {
+          found = ti as i32;
         }
-        if found >= 0 {
-          args.push(Val.Reg(o.temps.get(found as usize).get()));
-        } else {
-          args.push(Val.I64(0));
-        }
+        ti += 1;
       }
-      lw.f.set_term(lw.cur, Term.Br(o.ok_b, args));
-      lw.dead = true;
-    },
-    Option.None => {},
+      if found >= 0 {
+        args.push(Val.Reg(o.temps.get(found as usize).get()));
+      } else {
+        args.push(Val.I64(0));
+      }
+    }
+    lw.f.set_term(lw.cur, Term.Br(o.ok_b, args));
+    lw.dead = true;
   }
 }
 // one payload subpattern at (row base, slot)

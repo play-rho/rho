@@ -82,12 +82,9 @@ use ir.Val;
 // with a JUMP_SLOT rela)
 fn note_call_arm64(mut a: Asm, name: string, mac: i32) {
   let _ = mac;
-  match ffi_sym_of(name) {
-    Option.Some(sym) => {
-      a.note_branch("stub_" + sym, 2483027968 as u32, 26);
-      return;
-    },
-    Option.None => {},
+  if let Option.Some(sym) = ffi_sym_of(name) {
+    a.note_branch("stub_" + sym, 2483027968 as u32, 26);
+    return;
   }
   a.note_branch("fn_" + name, 2483027968 as u32, 26);
 }
@@ -182,24 +179,21 @@ pub fn isel_arm_call_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
           // the mac variadic extras: the stacked band (never a
           // register seat — the float lanes ride their own store
           // class through the band's wfp channel)
-          match va_named {
-            Option.Some(vn) => {
-              if ci >= vn {
-                wslot.push(off);
-                wseat.push(wseat.len() as i32);
-                if lane_is_flty(lane_at(f, r2 as i32)) {
-                  wfp.push(lane_at(f, r2 as i32));
-                } else {
-                  wfp.push(0);
-                }
-                ci += 1;
-                continue;
-              }
-            },
-            Option.None => {},
-          }
           // R1: the row arg's class groups — the landing's
           // twin walk (never split within a class)
+          if let Option.Some(vn) = va_named {
+            if ci >= vn {
+              wslot.push(off);
+              wseat.push(wseat.len() as i32);
+              if lane_is_flty(lane_at(f, r2 as i32)) {
+                wfp.push(lane_at(f, r2 as i32));
+              } else {
+                wfp.push(0);
+              }
+              ci += 1;
+              continue;
+            }
+          }
           if r2 as usize < f.reg_tys.len() && is_row(f, r2 as usize) {
             let w = row_w(f, r2 as usize);
             let mut glanes: Vec[u32] = Vec.default();

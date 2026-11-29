@@ -1079,28 +1079,22 @@ pub fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wd
               mi0 += 1;
             }
           };
-          match home0 {
-            Option.Some(hm0) => {
-              let mut decl0: Option[Node] = Option.None;
-              {
-                let mut dj0: usize = 0;
-                while dj0 < hm0.pf.decls.len() {
-                  if hm0.pf.decls.get(dj0).get().name == d0.decl_name {
-                    decl0 = Option.Some(hm0.pf.decls.get(dj0).get());
-                  }
-                  dj0 += 1;
+          if let Option.Some(hm0) = home0 {
+            let mut decl0: Option[Node] = Option.None;
+            {
+              let mut dj0: usize = 0;
+              while dj0 < hm0.pf.decls.len() {
+                if hm0.pf.decls.get(dj0).get().name == d0.decl_name {
+                  decl0 = Option.Some(hm0.pf.decls.get(dj0).get());
                 }
-              };
-              match decl0 {
-                Option.Some(dd0) => {
-                  let throwaway0: Vec[WDelta] = Vec.default();
-                  let vv0 = d0.args.items();
-                  let _ = layout_of_inst_w(ck, mut ls, hm0, dd0, vv0, mut throwaway0);
-                },
-                Option.None => {},
+                dj0 += 1;
               }
-            },
-            Option.None => {},
+            };
+            if let Option.Some(dd0) = decl0 {
+              let throwaway0: Vec[WDelta] = Vec.default();
+              let vv0 = d0.args.items();
+              let _ = layout_of_inst_w(ck, mut ls, hm0, dd0, vv0, mut throwaway0);
+            }
           }
         } else {
           let mut lastdot0: i64 = -1;

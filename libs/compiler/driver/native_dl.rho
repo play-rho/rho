@@ -191,23 +191,17 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                         found9 = true;
                         let mut ok9 = true;
                         for p9 in d9.params.items() {
-                          match p9.ty {
-                            Option.Some(pt9) => {
-                              if !c_lane_seat_ok(ck, m9, pt9) {
-                                ok9 = false;
-                              }
-                            },
-                            Option.None => {},
+                          if let Option.Some(pt9) = p9.ty {
+                            if !c_lane_seat_ok(ck, m9, pt9) {
+                              ok9 = false;
+                            }
                           }
                         }
                         let mut bad_ret = false;
-                        match d9.ret {
-                          Option.Some(rt9) => {
-                            if !same(rt9, Ty.Unit) && !c_lane_seat_ok(ck, m9, rt9) {
-                              bad_ret = true;
-                            }
-                          },
-                          Option.None => {},
+                        if let Option.Some(rt9) = d9.ret {
+                          if !same(rt9, Ty.Unit) && !c_lane_seat_ok(ck, m9, rt9) {
+                            bad_ret = true;
+                          }
                         }
                         if bad_ret {
                           return Result.Err("native: --export " + want9 + " leaves the scalar C seat (a managed or row return; the dylib exports the scalar class alone in this cut)");
@@ -239,17 +233,14 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
               // B3 (module-system §5): the protocol wrapper (the wasm
               // arm's own law — Ok exits 0; Err prints `error: ` +
               // the Debug text to stderr and exits 1)
-              match check.main_is_protocol(ck.g.root) {
-                Option.Some(mfn) => {
-                  let wrap = check.mint_main_entry(mfn);
-                  let le6 = lower_into_native(mut funcs, ck, mut ls, es, ck.g.root, wrap, wrap.name);
-                  if le6 != "" {
-                    return Result.Err(le6);
-                  }
-                },
-                Option.None => {},
-              }
               // prelude's plain fns, the generic instances
+              if let Option.Some(mfn) = check.main_is_protocol(ck.g.root) {
+                let wrap = check.mint_main_entry(mfn);
+                let le6 = lower_into_native(mut funcs, ck, mut ls, es, ck.g.root, wrap, wrap.name);
+                if le6 != "" {
+                  return Result.Err(le6);
+                }
+              }
               for m in ck.g.modules.items() {
                 eprintf("native: lower {} ({} fns)\n", m.path, funcs.len() as i64);
                 let mut di: usize = 0;
@@ -261,14 +252,11 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                       continue;
                     }
                     if d.owner != "" {
-                      match lookup_type(ck, m, d.owner) {
-                        Option.Some(ots) => {
-                          if ots.decl.gparams.len() > 0 {
-                            di += 1;
-                            continue;
-                          }
-                        },
-                        Option.None => {},
+                      if let Option.Some(ots) = lookup_type(ck, m, d.owner) {
+                        if ots.decl.gparams.len() > 0 {
+                          di += 1;
+                          continue;
+                        }
                       }
                     }
                     let le = lower_into_native_d(mut funcs, ck, mut ls, es, m, d, d.name, dbg, mut nlp, mut nlv, mut fmarks);
@@ -307,14 +295,11 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                     continue;
                   }
                   if d2.owner != "" {
-                    match lookup_type(ck, pm, d2.owner) {
-                      Option.Some(ots) => {
-                        if ots.decl.gparams.len() > 0 {
-                          di2 += 1;
-                          continue;
-                        }
-                      },
-                      Option.None => {},
+                    if let Option.Some(ots) = lookup_type(ck, pm, d2.owner) {
+                      if ots.decl.gparams.len() > 0 {
+                        di2 += 1;
+                        continue;
+                      }
                     }
                   }
                   let le5 = lower_into_native_d(mut funcs, ck, mut ls, es, pm, d2, d2.name, dbg, mut nlp, mut nlv, mut fmarks);

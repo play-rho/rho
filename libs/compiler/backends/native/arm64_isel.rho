@@ -390,11 +390,8 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i3
               // pairs it with its GOT slot (dyld-bound on mac, a
               // JUMP_SLOT rela on the ELF roads' dyn blob)
               let mut ffi_ok = false;
-              match ffi_sym_of(name) {
-                Option.Some(_) => {
-                  ffi_ok = true;
-                },
-                Option.None => {},
+              if let Option.Some(_) = ffi_sym_of(name) {
+                ffi_ok = true;
               }
               // D2d's mac variadic row LANDED: the tail no longer
               // refuses — the call window stacks every extra into

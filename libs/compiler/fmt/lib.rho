@@ -188,12 +188,9 @@ fn f_params(mut f: F, ps: Vec[Param]) {
       put(mut f, "mut ");
     }
     put(mut f, ps.get(i).get().name);
-    match ps.get(i).get().ty {
-      Option.Some(t) => {
-        put(mut f, ": ");
-        put(mut f, p_ty(t));
-      },
-      Option.None => {},
+    if let Option.Some(t) = ps.get(i).get().ty {
+      put(mut f, ": ");
+      put(mut f, p_ty(t));
     }
     if ps.get(i).get().variadic {
       put(mut f, "...");
@@ -478,11 +475,8 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
   if k == NodeKind.Slice as i32 {
     f_expr(mut f, opt_node(n.lhs), 12);
     put(mut f, "[");
-    match n.lo {
-      Option.Some(lo) => {
-        f_expr(mut f, lo, 0);
-      },
-      Option.None => {},
+    if let Option.Some(lo) = n.lo {
+      f_expr(mut f, lo, 0);
     }
     // W.R19 A9/B1: the authored form — the closed bit prints `..=`
     // (boot's twin's law; the textual +1 desugar used to leak
@@ -492,11 +486,8 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     } else {
       put(mut f, "..");
     }
-    match n.hi {
-      Option.Some(hi) => {
-        f_expr(mut f, hi, 0);
-      },
-      Option.None => {},
+    if let Option.Some(hi) = n.hi {
+      f_expr(mut f, hi, 0);
     }
     put(mut f, "]");
     return;
@@ -571,12 +562,9 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     }
     put(mut f, ", ");
     f_expr(mut f, opt_node(n.count), 0);
-    match n.fill {
-      Option.Some(fill) => {
-        put(mut f, ", ");
-        f_expr(mut f, fill, 0);
-      },
-      Option.None => {},
+    if let Option.Some(fill) = n.fill {
+      put(mut f, ", ");
+      f_expr(mut f, fill, 0);
     }
     put(mut f, ")");
     return;
@@ -627,17 +615,14 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
   if k == NodeKind.TupIx as i32 {
     // W.0.2.3b: chained projections parenthesize — the lexer reads
     // `0.1` as one float, so `(t.0).1` is the only form
-    match n.lhs {
-      Option.Some(r) => {
-        if r.kind as i32 == NodeKind.TupIx as i32 {
-          put(mut f, "(");
-          f_expr(mut f, r, 0);
-          put(mut f, ")");
-        } else {
-          f_expr(mut f, r, 12);
-        }
-      },
-      Option.None => {},
+    if let Option.Some(r) = n.lhs {
+      if r.kind as i32 == NodeKind.TupIx as i32 {
+        put(mut f, "(");
+        f_expr(mut f, r, 0);
+        put(mut f, ")");
+      } else {
+        f_expr(mut f, r, 12);
+      }
     }
     put(mut f, ".");
     put(mut f, format("{}", n.ival));
@@ -694,27 +679,18 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
         i += 1;
       }
       put(mut f, "| ");
-      match n.body {
-        Option.Some(b) => {
-          match b.tail {
-            Option.Some(t) => {
-              f_expr(mut f, t, 0);
-            },
-            Option.None => {},
-          }
-        },
-        Option.None => {},
+      if let Option.Some(b) = n.body {
+        if let Option.Some(t) = b.tail {
+          f_expr(mut f, t, 0);
+        }
       }
       return;
     }
     put(mut f, "fn");
     f_params(mut f, n.params);
-    match n.ret {
-      Option.Some(t) => {
-        put(mut f, " -> ");
-        put(mut f, p_ty(t));
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.ret {
+      put(mut f, " -> ");
+      put(mut f, p_ty(t));
     }
     // W.R15 (spec/formatting.md §3.1): the closure body IS a block
     // — it breaks like every other block, at the carrying
@@ -928,12 +904,9 @@ fn f_stmt_inline(mut f: F, n: Node) {
         put(mut f, n.name);
       },
     }
-    match n.ty_ann {
-      Option.Some(t) => {
-        put(mut f, ": ");
-        put(mut f, p_ty(t));
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.ty_ann {
+      put(mut f, ": ");
+      put(mut f, p_ty(t));
     }
     put(mut f, " = ");
     f_expr(mut f, opt_node(n.init), 0);
@@ -995,12 +968,9 @@ fn f_stmt_inline(mut f: F, n: Node) {
       put(mut f, n.label);
     }
     // B3 (W.R19): the carried value rides beside the label
-    match n.expr1 {
-      Option.Some(v) => {
-        put(mut f, " ");
-        f_expr(mut f, v, 0);
-      },
-      Option.None => {},
+    if let Option.Some(v) = n.expr1 {
+      put(mut f, " ");
+      f_expr(mut f, v, 0);
     }
     put(mut f, ";");
     return;
@@ -1058,22 +1028,19 @@ fn f_let_else_stmt(mut f: F, m: Node, depth: i32) {
     }
     i += 1;
   }
-  match cont.tail {
-    Option.Some(ct) => {
-      leading(mut f, span_line(f, ct.span), depth);
-      put_indent(mut f, depth);
-      f.sdepth = depth;
-      if let_else_arm(ct) {
-        f_stmt(mut f, ct, depth);
-      } else if ct.kind as i32 == NodeKind.Match as i32 || ct.kind as i32 == NodeKind.If as i32 || ct.kind as i32 == NodeKind.While as i32 || ct.kind as i32 == NodeKind.Loop as i32 {
-        f_stmt(mut f, ct, depth);
-        put(mut f, "\n");
-      } else {
-        f_expr(mut f, ct, 0);
-        put(mut f, "\n");
-      }
-    },
-    Option.None => {},
+  if let Option.Some(ct) = cont.tail {
+    leading(mut f, span_line(f, ct.span), depth);
+    put_indent(mut f, depth);
+    f.sdepth = depth;
+    if let_else_arm(ct) {
+      f_stmt(mut f, ct, depth);
+    } else if ct.kind as i32 == NodeKind.Match as i32 || ct.kind as i32 == NodeKind.If as i32 || ct.kind as i32 == NodeKind.While as i32 || ct.kind as i32 == NodeKind.Loop as i32 {
+      f_stmt(mut f, ct, depth);
+      put(mut f, "\n");
+    } else {
+      f_expr(mut f, ct, 0);
+      put(mut f, "\n");
+    }
   }
 }
 // B1 (§8): the authored if-let prints back from its parse-time
@@ -1127,27 +1094,24 @@ fn f_block(mut f: F, b: Node, depth: i32) {
       put(mut f, "\n");
     }
   }
-  match b.tail {
-    Option.Some(t) => {
-      leading(mut f, span_line(f, t.span), depth + 1);
-      put_indent(mut f, depth + 1);
-      // the tail prints at this block's statement depth, so a
-      // control/block EXPRESSION tail breaks where it sits
-      f.sdepth = depth + 1;
-      if let_else_arm(t) {
-        // B1: the tail fold — the splice made this match the
-        // block's tail; the helper emits the let line and the
-        // folded continuation whole, trailing newline included
-        f_let_else_stmt(mut f, t, depth + 1);
-      } else if t.kind as i32 == NodeKind.Match as i32 || t.kind as i32 == NodeKind.If as i32 || t.kind as i32 == NodeKind.While as i32 || t.kind as i32 == NodeKind.Loop as i32 {
-        f_stmt(mut f, t, depth + 1);
-        put(mut f, "\n");
-      } else {
-        f_expr(mut f, t, 0);
-        put(mut f, "\n");
-      }
-    },
-    Option.None => {},
+  // the tail prints at this block's statement depth, so a
+  // control/block EXPRESSION tail breaks where it sits
+  // B1: the tail fold — the splice made this match the
+  // block's tail; the helper emits the let line and the
+  // folded continuation whole, trailing newline included
+  if let Option.Some(t) = b.tail {
+    leading(mut f, span_line(f, t.span), depth + 1);
+    put_indent(mut f, depth + 1);
+    f.sdepth = depth + 1;
+    if let_else_arm(t) {
+      f_let_else_stmt(mut f, t, depth + 1);
+    } else if t.kind as i32 == NodeKind.Match as i32 || t.kind as i32 == NodeKind.If as i32 || t.kind as i32 == NodeKind.While as i32 || t.kind as i32 == NodeKind.Loop as i32 {
+      f_stmt(mut f, t, depth + 1);
+      put(mut f, "\n");
+    } else {
+      f_expr(mut f, t, 0);
+      put(mut f, "\n");
+    }
   }
 }
 fn f_stmt(mut f: F, n: Node, depth: i32) {
@@ -1272,18 +1236,15 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
     }
     put(mut f, " in ");
     f_expr(mut f, opt_node(n.init), 1);
-    match n.hi {
-      Option.Some(h) => {
-        // W.R19 A1: the closed head keeps its `..=` — the silent
-        // rewrite to `..` dropped the final iteration
-        if n.closed {
-          put(mut f, "..=");
-        } else {
-          put(mut f, "..");
-        }
-        f_expr(mut f, h, 1);
-      },
-      Option.None => {},
+    // W.R19 A1: the closed head keeps its `..=` — the silent
+    // rewrite to `..` dropped the final iteration
+    if let Option.Some(h) = n.hi {
+      if n.closed {
+        put(mut f, "..=");
+      } else {
+        put(mut f, "..");
+      }
+      f_expr(mut f, h, 1);
     }
     put(mut f, " {");
     on_line(mut f, span_line(f, n.span));
@@ -1332,12 +1293,9 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
         },
         Option.None => {
           f_pat(mut f, opt_node(arm.lhs));
-          match arm.guard {
-            Option.Some(g) => {
-              put(mut f, " if ");
-              f_expr(mut f, g, 0);
-            },
-            Option.None => {},
+          if let Option.Some(g) = arm.guard {
+            put(mut f, " if ");
+            f_expr(mut f, g, 0);
           }
         },
       }
@@ -1377,22 +1335,16 @@ fn f_arm_stmt(mut f: F, n: Node) {
   if k == NodeKind.Return as i32 {
     if n.is_become {
       put(mut f, "become");
-      match n.expr1 {
-        Option.Some(e) => {
-          put(mut f, " ");
-          f_expr(mut f, e, 0);
-        },
-        Option.None => {},
+      if let Option.Some(e) = n.expr1 {
+        put(mut f, " ");
+        f_expr(mut f, e, 0);
       }
       return;
     }
     put(mut f, "return");
-    match n.expr1 {
-      Option.Some(e) => {
-        put(mut f, " ");
-        f_expr(mut f, e, 0);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      put(mut f, " ");
+      f_expr(mut f, e, 0);
     }
     return;
   }
@@ -1415,12 +1367,9 @@ fn f_arm_stmt(mut f: F, n: Node) {
       put(mut f, n.label);
     }
     if k == NodeKind.BreakK as i32 {
-      match n.expr1 {
-        Option.Some(v) => {
-          put(mut f, " ");
-          f_expr(mut f, v, 0);
-        },
-        Option.None => {},
+      if let Option.Some(v) = n.expr1 {
+        put(mut f, " ");
+        f_expr(mut f, v, 0);
       }
     }
     return;
@@ -1485,12 +1434,9 @@ fn f_fn_decl_bare(mut f: F, n: Node, depth: i32, bare: bool) {
   put(mut f, n.name);
   f_gparams(mut f, n.gparams);
   f_params(mut f, n.params);
-  match n.ret {
-    Option.Some(t) => {
-      put(mut f, " -> ");
-      put(mut f, p_ty(t));
-    },
-    Option.None => {},
+  if let Option.Some(t) = n.ret {
+    put(mut f, " -> ");
+    put(mut f, p_ty(t));
   }
   f_wheres(mut f, n.wheres);
   put(mut f, " {");
@@ -1523,11 +1469,8 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       put(mut f, "type ");
       put(mut f, d.name);
       put(mut f, " = ");
-      match d.ty_ann {
-        Option.Some(t) => {
-          put(mut f, p_ty(t));
-        },
-        Option.None => {},
+      if let Option.Some(t) = d.ty_ann {
+        put(mut f, p_ty(t));
       }
       put(mut f, ";\n");
     } else if k == NodeKind.Fn as i32 {
@@ -1672,19 +1615,13 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         put(mut f, "fn ");
         put(mut f, mm.name);
         f_params(mut f, mm.params);
-        match mm.ret {
-          Option.Some(t) => {
-            put(mut f, " -> ");
-            put(mut f, p_ty(t));
-          },
-          Option.None => {},
+        if let Option.Some(t) = mm.ret {
+          put(mut f, " -> ");
+          put(mut f, p_ty(t));
         }
-        match mm.body {
-          Option.Some(b) => {
-            put(mut f, " ");
-            f_expr(mut f, b, 0);
-          },
-          Option.None => {},
+        if let Option.Some(b) = mm.body {
+          put(mut f, " ");
+          f_expr(mut f, b, 0);
         }
         put(mut f, ",\n");
       }
@@ -1760,11 +1697,8 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
             put(mut f, "type ");
             put(mut f, mp.name);
             put(mut f, " = ");
-            match mp.ty_ann {
-              Option.Some(t) => {
-                put(mut f, p_ty(t));
-              },
-              Option.None => {},
+            if let Option.Some(t) = mp.ty_ann {
+              put(mut f, p_ty(t));
             }
             put(mut f, ";\n");
             m += 1;
@@ -1797,19 +1731,13 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       } else {
         put(mut f, d.name);
       }
-      match d.ty_ann {
-        Option.Some(t) => {
-          put(mut f, ": ");
-          put(mut f, p_ty(t));
-        },
-        Option.None => {},
+      if let Option.Some(t) = d.ty_ann {
+        put(mut f, ": ");
+        put(mut f, p_ty(t));
       }
-      match d.init {
-        Option.Some(init) => {
-          put(mut f, " = ");
-          f_expr(mut f, init, 0);
-        },
-        Option.None => {},
+      if let Option.Some(init) = d.init {
+        put(mut f, " = ");
+        f_expr(mut f, init, 0);
       }
       put(mut f, ";\n");
     } else if k == NodeKind.UseDecl as i32 {

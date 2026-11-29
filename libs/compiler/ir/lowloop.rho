@@ -32,13 +32,10 @@ pub fn carried_names2(lw: Lower, bodies: Vec[Node]) -> Vec[string] {
   }
   let mut out: Vec[string] = Vec.default();
   for nm in all.items() {
-    match lookup_bind(lw, nm) {
-      Option.Some(b) => {
-        if b.name != "" {
-          out.push(nm);
-        }
-      },
-      Option.None => {},
+    if let Option.Some(b) = lookup_bind(lw, nm) {
+      if b.name != "" {
+        out.push(nm);
+      }
     }
   }
   return out;
@@ -98,11 +95,8 @@ pub fn carried_names(lw: Lower, body: Node) -> Vec[string] {
   collect_assigned(mut names, body);
   let mut out: Vec[string] = Vec.default();
   for name in names.items() {
-    match lookup_bind(lw, name) {
-      Option.Some(_) => {
-        out.push(name);
-      },
-      Option.None => {},
+    if let Option.Some(_) = lookup_bind(lw, name) {
+      out.push(name);
     }
   }
   return out;
@@ -134,32 +128,29 @@ pub fn loop_skeleton(mut lw: Lower, body: Node, label: string, res_ty: Ty) -> Lo
   // params wait in the ctx for the loop's end
   let mut exit_regs: Vec[u32] = Vec.default();
   for name in carried.items() {
-    match lookup_bind(lw, name) {
-      Option.Some(b) => {
-        // an enum- or buffer-typed carried var rides as a ROW param
-        let ce = match row_lanes_of(lw.ck, lw.ls, mut lw.es, b.ty) {
-          Result.Ok(o) => o,
-          Result.Err(msg) => {
-            lw.err = "lowering: " + msg;
-            return LoopCtx { header, exit, carried: Vec.default(), exit_regs: Vec.default(), label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops, res_reg: 0, res_ty };
-          },
-        };
-        match ce {
-          Option.Some(el) => {
-            let hp = lw.f.block_param_row(header, row_ir_ty_of(b.ty, el), el);
-            rebind(mut lw, name, hp);
-            let ep = lw.f.block_param_row(exit, row_ir_ty_of(b.ty, el), el);
-            exit_regs.push(ep);
-          },
-          Option.None => {
-            let hp = lw.f.block_param(header, ir_ty(b.ty));
-            rebind(mut lw, name, hp);
-            let ep = lw.f.block_param(exit, ir_ty(b.ty));
-            exit_regs.push(ep);
-          },
-        }
-      },
-      Option.None => {},
+    // an enum- or buffer-typed carried var rides as a ROW param
+    if let Option.Some(b) = lookup_bind(lw, name) {
+      let ce = match row_lanes_of(lw.ck, lw.ls, mut lw.es, b.ty) {
+        Result.Ok(o) => o,
+        Result.Err(msg) => {
+          lw.err = "lowering: " + msg;
+          return LoopCtx { header, exit, carried: Vec.default(), exit_regs: Vec.default(), label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops, res_reg: 0, res_ty };
+        },
+      };
+      match ce {
+        Option.Some(el) => {
+          let hp = lw.f.block_param_row(header, row_ir_ty_of(b.ty, el), el);
+          rebind(mut lw, name, hp);
+          let ep = lw.f.block_param_row(exit, row_ir_ty_of(b.ty, el), el);
+          exit_regs.push(ep);
+        },
+        Option.None => {
+          let hp = lw.f.block_param(header, ir_ty(b.ty));
+          rebind(mut lw, name, hp);
+          let ep = lw.f.block_param(exit, ir_ty(b.ty));
+          exit_regs.push(ep);
+        },
+      }
     }
   }
   // B3: the value-loop's exit param — the carried enum/buffer row

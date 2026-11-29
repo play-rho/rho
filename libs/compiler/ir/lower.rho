@@ -342,11 +342,8 @@ pub fn lower_fn_all_t2_d(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
   }
   // the return type (the ? channel rides cur_ret)
   let mut ret_t = Ty.Unit;
-  match f.ret {
-    Option.Some(r) => {
-      ret_t = ty_gparamize(r, gnames);
-    },
-    Option.None => {},
+  if let Option.Some(r) = f.ret {
+    ret_t = ty_gparamize(r, gnames);
   }
   ck.cur_ret = ret_t;
   let void_ret = same(ret_t, Ty.Unit);
@@ -377,11 +374,8 @@ pub fn lower_fn_all_t2_d(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
   // (rho's Vec aliasing carries the pushes across the by-value
   // copies the lower makes)
   lw.ls.consults.clear();
-  match ret_lanes {
-    Option.Some(ls3) => {
-      lw.f.set_ret_lanes(ls3);
-    },
-    Option.None => {},
+  if let Option.Some(ls3) = ret_lanes {
+    lw.f.set_ret_lanes(ls3);
   }
   // the params live in the fn's own scope (blanked at the end,
   // exactly fn_check's pop); the fn scope dies at every exit —
@@ -634,13 +628,10 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     // the divergence: trap and die (the message is the string
     // literal expression — panic's argument is always literal)
     let mut msg = "?";
-    match e.expr1 {
-      Option.Some(m) => {
-        if m.kind == NodeKind.Str {
-          msg = m.sval;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(m) = e.expr1 {
+      if m.kind == NodeKind.Str {
+        msg = m.sval;
+      }
     }
     lw.f.set_term(lw.cur, Term.Trap(msg));
     lw.dead = true;
@@ -692,13 +683,10 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // an int/float target adapts literals (boot's law — the checker
   // threaded the same want)
   let mut want_o: Option[Ty] = Option.None;
-  match e.to {
-    Option.Some(t) => {
-      if ty_is_int(t) || ty_is_float(t) {
-        want_o = Option.Some(t);
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t) = e.to {
+    if ty_is_int(t) || ty_is_float(t) {
+      want_o = Option.Some(t);
+    }
   }
   let st = expr_ty(mut lw.ck, e.expr1.get(), want_o);
   if lw.ck.err != "" {
@@ -713,40 +701,37 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       return Val.I64(0);
     },
     Result.Ok(oe) => {
-      match oe {
-        Option.Some(el) => {
-          let v = low_expr(mut lw, e.expr1.get(), Option.Some(st));
-          if lw.err != "" || lw.dead {
-            return Val.I64(0);
-          }
-          match v {
-            Val.Reg(b) => {
-              // the tag read rides the match lowering's own law
-              // (SlotGet 0 — the row's first lane), never TagOf:
-              // TagOf is the boot lane's op and the native isels
-              // refuse it by name (the ring leg-2 find: fmt's
-              // `kind as i32` reached the isel and died); the
-              // wasm road's bytes never move — the lane conv is
-              // the identity on the tag's i32 lane
-              let tag = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
-              // the operand-park law (boot's emit_enum_as_tag twin):
-              // the parked row owns its payload +1s — the tag read
-              // is a borrow, the row's own counts die HERE, above
-              // the read-out tag; PEEK rows (w.get()) own nothing
-              if elay_has_managed(lw, el) {
-                if enum_eq_operand_owns(mut lw, e.expr1.get()) {
-                  low_enum_ref_walk(mut lw, b, el, false);
-                }
+      // the tag read rides the match lowering's own law
+      // (SlotGet 0 — the row's first lane), never TagOf:
+      // TagOf is the boot lane's op and the native isels
+      // refuse it by name (the ring leg-2 find: fmt's
+      // `kind as i32` reached the isel and died); the
+      // wasm road's bytes never move — the lane conv is
+      // the identity on the tag's i32 lane
+      // the operand-park law (boot's emit_enum_as_tag twin):
+      // the parked row owns its payload +1s — the tag read
+      // is a borrow, the row's own counts die HERE, above
+      // the read-out tag; PEEK rows (w.get()) own nothing
+      if let Option.Some(el) = oe {
+        let v = low_expr(mut lw, e.expr1.get(), Option.Some(st));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        match v {
+          Val.Reg(b) => {
+            let tag = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
+            if elay_has_managed(lw, el) {
+              if enum_eq_operand_owns(mut lw, e.expr1.get()) {
+                low_enum_ref_walk(mut lw, b, el, false);
               }
-              return Val.Reg(tag);
-            },
-            _ => {
-              lw.err = "lowering: 'as' on an enum needs a row value";
-              return Val.I64(0);
-            },
-          }
-        },
-        Option.None => {},
+            }
+            return Val.Reg(tag);
+          },
+          _ => {
+            lw.err = "lowering: 'as' on an enum needs a row value";
+            return Val.I64(0);
+          },
+        }
       }
     },
   }
@@ -1019,11 +1004,8 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             // payload lanes (boot's copy-arm twin)
             let scaled4 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(ipb), Val.I64(sz as i64)));
             let addr5 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(scaled4)));
-            match elay_lookup(lw, el2) {
-              Option.Some(ew) => {
-                low_enum_ref_walk_mem(mut lw, addr5, ew, true);
-              },
-              Option.None => {},
+            if let Option.Some(ew) = elay_lookup(lw, el2) {
+              low_enum_ref_walk_mem(mut lw, addr5, ew, true);
             }
           } else {
             let sh = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(2)));
@@ -1212,31 +1194,28 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       // beyond the first (one fill +1 cannot serve N cells — the
       // copies-alias hole the conversion exists to close; boot's
       // make-fill twin)
-      match elay_lookup(lw, el) {
-        Option.Some(mfel) => {
-          if elay_has_managed(lw, mfel) {
-            let nz2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(ipb), Val.I64(0)));
-            let rt_b2 = new_block(mut lw);
-            let skip_b2 = new_block(mut lw);
-            let rjoin2 = new_block(mut lw);
-            lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(nz2), rt_b2, Vec.default(), skip_b2, Vec.default()));
-            lw.cur = rt_b2;
-            lw.dead = false;
-            low_enum_ref_walk(mut lw, row_base_of(fv), mfel, true);
-            lw.f.set_term(lw.cur, Term.Br(rjoin2, Vec.default()));
-            lw.cur = skip_b2;
-            lw.dead = false;
-            lw.f.set_term(lw.cur, Term.Br(rjoin2, Vec.default()));
-            lw.cur = rjoin2;
-            lw.dead = false;
-          }
-        },
-        Option.None => {},
-      }
       // the inline-aggregate conversion: a managed tuple/array
       // fill retains per cell beyond the first — the row walk over
       // the parked fill value (one fill +1 cannot serve N cells;
       // boot's make-fill twin)
+      if let Option.Some(mfel) = elay_lookup(lw, el) {
+        if elay_has_managed(lw, mfel) {
+          let nz2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(ipb), Val.I64(0)));
+          let rt_b2 = new_block(mut lw);
+          let skip_b2 = new_block(mut lw);
+          let rjoin2 = new_block(mut lw);
+          lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(nz2), rt_b2, Vec.default(), skip_b2, Vec.default()));
+          lw.cur = rt_b2;
+          lw.dead = false;
+          low_enum_ref_walk(mut lw, row_base_of(fv), mfel, true);
+          lw.f.set_term(lw.cur, Term.Br(rjoin2, Vec.default()));
+          lw.cur = skip_b2;
+          lw.dead = false;
+          lw.f.set_term(lw.cur, Term.Br(rjoin2, Vec.default()));
+          lw.cur = rjoin2;
+          lw.dead = false;
+        }
+      }
       if ty_agg_managed(lw, el) {
         let nz3 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(ipb), Val.I64(0)));
         let rt_b3 = new_block(mut lw);
@@ -1532,14 +1511,11 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         match ret_t {
           Ty.App(_, ra, _) => {
             if len(oa) == 2 && len(ra) == 2 && !same(oa[1], ra[1]) {
-              match from_method(lw.ck, lw.ck.cur_mod, ra[1], oa[1]) {
-                Option.Some(im) => {
-                  q_from = Option.Some(find_method_in(im, "from"));
-                  q_home = Option.Some(im.home);
-                  q_ety = oa[1];
-                  q_fty = ra[1];
-                },
-                Option.None => {},
+              if let Option.Some(im) = from_method(lw.ck, lw.ck.cur_mod, ra[1], oa[1]) {
+                q_from = Option.Some(find_method_in(im, "from"));
+                q_home = Option.Some(im.home);
+                q_ety = oa[1];
+                q_fty = ra[1];
               }
             }
           },

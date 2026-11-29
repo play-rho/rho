@@ -498,11 +498,8 @@ pub fn run_file(path: string) -> i32 {
   // unchanged — the VM is the universal road (a wasm-road or
   // interpreted run never reaches the seats: the probe answers
   // -1 and the attempt is a no-op)
-  match run_file_native(path) {
-    Option.Some(code) => {
-      return code;
-    },
-    Option.None => {},
+  if let Option.Some(code) = run_file_native(path) {
+    return code;
   }
   match build_wasm(path) {
     Result.Err(e) => {
@@ -735,11 +732,8 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 },
                 Option.Some(d) => {
                   let mut ann = Ty.Bool;
-                  match d.ty_ann {
-                    Option.Some(t) => {
-                      ann = t;
-                    },
-                    Option.None => {},
+                  if let Option.Some(t) = d.ty_ann {
+                    ann = t;
                   }
                   match check.parse_set_value(val, ann) {
                     Result.Ok(v) => {
@@ -814,14 +808,11 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                       continue;
                     }
                     if d.owner != "" {
-                      match lookup_type(ck, m, d.owner) {
-                        Option.Some(ots) => {
-                          if ots.decl.gparams.len() > 0 {
-                            di += 1;
-                            continue;
-                          }
-                        },
-                        Option.None => {},
+                      if let Option.Some(ots) = lookup_type(ck, m, d.owner) {
+                        if ots.decl.gparams.len() > 0 {
+                          di += 1;
+                          continue;
+                        }
                       }
                     }
                     let le = lower_into(mut funcs, ck, mut ls, es, m, d, d.name, threads);
@@ -867,14 +858,11 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   // instances (the registry walk below — the main
                   // walk's law)
                   if d2.owner != "" {
-                    match lookup_type(ck, pm, d2.owner) {
-                      Option.Some(ots) => {
-                        if ots.decl.gparams.len() > 0 {
-                          di2 += 1;
-                          continue;
-                        }
-                      },
-                      Option.None => {},
+                    if let Option.Some(ots) = lookup_type(ck, pm, d2.owner) {
+                      if ots.decl.gparams.len() > 0 {
+                        di2 += 1;
+                        continue;
+                      }
                     }
                   }
                   let le5 = lower_into(mut funcs, ck, mut ls, es, pm, d2, d2.name, threads);
@@ -888,16 +876,6 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               // the protocol wrapper — _start calls it in main's
               // place (Ok exits 0; Err prints `error: ` + the
               // Debug text to stderr and exits 1)
-              match check.main_is_protocol(ck.g.root) {
-                Option.Some(mfn) => {
-                  let wrap = check.mint_main_entry(mfn);
-                  let le6 = lower_into(mut funcs, ck, mut ls, es, ck.g.root, wrap, wrap.name, threads);
-                  if le6 != "" {
-                    return Result.Err(le6);
-                  }
-                },
-                Option.None => {},
-              }
               // the generic instances (H1.20): first-use order; the
               // list can grow while a clone's body lowers (nested
               // instantiations), so the walk is INDEX-BASED — a
@@ -906,6 +884,13 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               // cut broke this law and the nested-instantiation
               // callers died at irgen 'unknown callee'; the re-host
               // leg's standing red, session 140's find)
+              if let Option.Some(mfn) = check.main_is_protocol(ck.g.root) {
+                let wrap = check.mint_main_entry(mfn);
+                let le6 = lower_into(mut funcs, ck, mut ls, es, ck.g.root, wrap, wrap.name, threads);
+                if le6 != "" {
+                  return Result.Err(le6);
+                }
+              }
               let mut ii: usize = 0;
               while ii < ck.ginsts.len() {
                 let inst = ck.ginsts.get(ii).get();

@@ -30,13 +30,10 @@ use parse.Node;
 // mutable-ck moment; the lowering finds the clone in the ginsts
 // registry by template + targs
 fn mint_owner_method[W: WalkStmt](mut ck: Ck, hit: Option[ImplSym], aargs: []Ty, mname: string, wlk: W) {
-  match hit {
-    Option.Some(im) => {
-      if im.generic && im.targ_names.len() == len(aargs) {
-        let _cl = instantiate_method_g(mut ck, find_method_in(im, mname), im.home, im.targ_names, aargs, wlk);
-      }
-    },
-    Option.None => {},
+  if let Option.Some(im) = hit {
+    if im.generic && im.targ_names.len() == len(aargs) {
+      let _cl = instantiate_method_g(mut ck, find_method_in(im, mname), im.home, im.targ_names, aargs, wlk);
+    }
   }
 }
 pub fn mint_generic_drop[W: WalkStmt](mut ck: Ck, at: Ty, wlk: W) {
@@ -98,13 +95,10 @@ pub fn verify_inst_bounds(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) 
     return false;
   }
   if f.owner != "" {
-    match lookup_type_closure(ck, ck.cur_mod, f.owner) {
-      Option.Some(ots) => {
-        if !impls.bounds_ok(mut ck, ots.decl, names, tvec) {
-          return false;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(ots) = lookup_type_closure(ck, ck.cur_mod, f.owner) {
+      if !impls.bounds_ok(mut ck, ots.decl, names, tvec) {
+        return false;
+      }
     }
   }
   return true;

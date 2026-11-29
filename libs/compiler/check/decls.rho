@@ -39,20 +39,14 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     return;
   }
   if n.kind == NodeKind.Field || n.kind == NodeKind.TupIx {
-    match n.lhs {
-      Option.Some(b) => {
-        noresurrect(mut ck, b, true);
-      },
-      Option.None => {},
+    if let Option.Some(b) = n.lhs {
+      noresurrect(mut ck, b, true);
     }
     return;
   }
   if n.kind == NodeKind.Method {
-    match n.lhs {
-      Option.Some(b) => {
-        noresurrect(mut ck, b, true);
-      },
-      Option.None => {},
+    if let Option.Some(b) = n.lhs {
+      noresurrect(mut ck, b, true);
     }
     let mut i: usize = 0;
     while i < n.args.len() {
@@ -62,11 +56,8 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     return;
   }
   if n.kind == NodeKind.Call {
-    match n.callee {
-      Option.Some(cl) => {
-        noresurrect(mut ck, cl, false);
-      },
-      Option.None => {},
+    if let Option.Some(cl) = n.callee {
+      noresurrect(mut ck, cl, false);
     }
     let mut i: usize = 0;
     while i < n.args.len() {
@@ -81,101 +72,62 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
       noresurrect(mut ck, n.stmts.get(i).get(), false);
       i += 1;
     }
-    match n.tail {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.tail {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.Let {
-    match n.init {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.init {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.Assign {
-    match n.lhs {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.lhs {
+      noresurrect(mut ck, t, false);
     }
-    match n.rhs {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.rhs {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.If {
-    match n.cond {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.cond {
+      noresurrect(mut ck, t, false);
     }
-    match n.then_blk {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.then_blk {
+      noresurrect(mut ck, t, false);
     }
-    match n.else_blk {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.else_blk {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.While || n.kind == NodeKind.Loop {
-    match n.cond {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.cond {
+      noresurrect(mut ck, t, false);
     }
-    match n.body {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.body {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.For {
-    match n.init {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.init {
+      noresurrect(mut ck, t, false);
     }
-    match n.hi {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.hi {
+      noresurrect(mut ck, t, false);
     }
-    match n.body {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.body {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.Match {
-    match n.scrutinee {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.scrutinee {
+      noresurrect(mut ck, t, false);
     }
     let mut i: usize = 0;
     while i < n.arms.len() {
@@ -185,68 +137,41 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     return;
   }
   if n.kind == NodeKind.Arm {
-    match n.lhs {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.lhs {
+      noresurrect(mut ck, t, false);
     }
-    match n.guard {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.guard {
+      noresurrect(mut ck, t, false);
     }
-    match n.body {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.body {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.Return || n.kind == NodeKind.Defer || n.kind == NodeKind.ExprStmt || n.kind == NodeKind.Unsafe || n.kind == NodeKind.Q || n.kind == NodeKind.Panic || n.kind == NodeKind.WeakFrom || n.kind == NodeKind.WeakNone {
-    match n.expr1 {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.expr1 {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.Index {
-    match n.lhs {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.lhs {
+      noresurrect(mut ck, t, false);
     }
-    match n.idx {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.idx {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.Slice {
-    match n.lhs {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.lhs {
+      noresurrect(mut ck, t, false);
     }
-    match n.lo {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.lo {
+      noresurrect(mut ck, t, false);
     }
-    match n.hi {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.hi {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
@@ -259,17 +184,11 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     return;
   }
   if n.kind == NodeKind.Make {
-    match n.count {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.count {
+      noresurrect(mut ck, t, false);
     }
-    match n.fill {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.fill {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
@@ -282,53 +201,35 @@ pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     return;
   }
   if n.kind == NodeKind.ArrayRep {
-    match n.expr1 {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.expr1 {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.Unary {
-    match n.expr1 {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.expr1 {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.Binary {
-    match n.lhs {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.lhs {
+      noresurrect(mut ck, t, false);
     }
-    match n.rhs {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.rhs {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.Closure {
-    match n.body {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.body {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
   if n.kind == NodeKind.As {
-    match n.expr1 {
-      Option.Some(t) => {
-        noresurrect(mut ck, t, false);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.expr1 {
+      noresurrect(mut ck, t, false);
     }
     return;
   }
@@ -373,18 +274,15 @@ pub fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
     // back a for-in — the desugar resolves the prelude's trait
     if d.name != "Iterator" && mem.name == "next" && mem.params.len() == 1 && mem.params.get(0).get().name == "self" && mem.params.get(0).get().ty == Option.None && mem.params.get(0).get().is_mut {
       let mut iter_shape = false;
-      match mem.ret {
-        Option.Some(r2) => {
-          match r2 {
-            Ty.App(rn, rargs, _) => {
-              if rn == "Option" && len(rargs) == 1 {
-                iter_shape = true;
-              }
-            },
-            _ => {},
-          }
-        },
-        Option.None => {},
+      if let Option.Some(r2) = mem.ret {
+        match r2 {
+          Ty.App(rn, rargs, _) => {
+            if rn == "Option" && len(rargs) == 1 {
+              iter_shape = true;
+            }
+          },
+          _ => {},
+        }
       }
       if iter_shape {
         bail(mut ck, "the iterator shape ('fn next(mut self) -> Option[T]') is sealed to the prelude's Iterator trait and its impls");
@@ -431,23 +329,20 @@ pub fn owner_shadow_refusal(mut ck: Ck, f: Node) {
   if f.owner == "" || f.gparams.len() == 0 {
     return;
   }
-  match lookup_type(ck, ck.cur_mod, f.owner) {
-    Option.Some(ots) => {
-      let mut g: usize = 0;
-      while g < ots.decl.gparams.len() {
-        let on = ots.decl.gparams.get(g).get().name;
-        let mut h: usize = 0;
-        while h < f.gparams.len() {
-          if f.gparams.get(h).get().name == on {
-            bail(mut ck, "the method's type parameter '" + on + "' shadows the owner's");
-            return;
-          }
-          h += 1;
+  if let Option.Some(ots) = lookup_type(ck, ck.cur_mod, f.owner) {
+    let mut g: usize = 0;
+    while g < ots.decl.gparams.len() {
+      let on = ots.decl.gparams.get(g).get().name;
+      let mut h: usize = 0;
+      while h < f.gparams.len() {
+        if f.gparams.get(h).get().name == on {
+          bail(mut ck, "the method's type parameter '" + on + "' shadows the owner's");
+          return;
         }
-        g += 1;
+        h += 1;
       }
-    },
-    Option.None => {},
+      g += 1;
+    }
   }
 }
 // check every module's declarations over a loaded graph — the
@@ -562,30 +457,27 @@ fn ffi_lanes(ck: Ck, t: Ty) -> i32 {
       return cnt as i32;
     },
     Ty.App(name, _, _) => {
-      match lookup_type(ck, ck.cur_mod, name) {
-        Option.Some(ts) => {
-          if ts.decl.kind == NodeKind.EnumDecl {
-            let mut widest = 0;
-            for v in ts.decl.variants.items() {
-              let mut row = 0;
-              let mut ti: usize = 0;
-              while ti < v.tuple_tys.len() {
-                row += ffi_lanes(ck, v.tuple_tys.get(ti).get());
-                ti += 1;
-              }
-              let mut fi: usize = 0;
-              while fi < v.fields.len() {
-                row += ffi_lanes(ck, v.fields.get(fi).get().ty);
-                fi += 1;
-              }
-              if row > widest {
-                widest = row;
-              }
+      if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, name) {
+        if ts.decl.kind == NodeKind.EnumDecl {
+          let mut widest = 0;
+          for v in ts.decl.variants.items() {
+            let mut row = 0;
+            let mut ti: usize = 0;
+            while ti < v.tuple_tys.len() {
+              row += ffi_lanes(ck, v.tuple_tys.get(ti).get());
+              ti += 1;
             }
-            return 1 + widest;
+            let mut fi: usize = 0;
+            while fi < v.fields.len() {
+              row += ffi_lanes(ck, v.fields.get(fi).get().ty);
+              fi += 1;
+            }
+            if row > widest {
+              widest = row;
+            }
           }
-        },
-        Option.None => {},
+          return 1 + widest;
+        }
       }
       return 1;
     },

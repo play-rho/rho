@@ -347,11 +347,8 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
             },
           }
         } else {
-          match mm2.body {
-            Option.Some(_) => {
-              h = r_f(h, mm2.name);
-            },
-            Option.None => {},
+          if let Option.Some(_) = mm2.body {
+            h = r_f(h, mm2.name);
           }
         }
       }
@@ -437,14 +434,11 @@ pub fn fold_prefixes(ck: Ck) -> Vec[u64] {
     for d in m.pf.decls.items() {
       if d.kind == NodeKind.ConstDecl {
         if !seen.has(d.name) {
-          match ck.consts.get(d.name) {
-            Option.Some(v) => {
-              h = r_f(h, m.path);
-              h = r_f(h, d.name);
-              h = r_f(h, cval_text(v));
-              seen.put(d.name, true);
-            },
-            Option.None => {},
+          if let Option.Some(v) = ck.consts.get(d.name) {
+            h = r_f(h, m.path);
+            h = r_f(h, d.name);
+            h = r_f(h, cval_text(v));
+            seen.put(d.name, true);
           }
         }
       }
@@ -580,11 +574,8 @@ pub fn manifest_text_rows(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[strin
       while ci < m.closure.len() {
         let cm = m.closure.get(ci).get();
         let mut ix = "<miss>";
-        match hexes.get(cm.path) {
-          Option.Some(v) => {
-            ix = v;
-          },
-          Option.None => {},
+        if let Option.Some(v) = hexes.get(cm.path) {
+          ix = v;
         }
         out += "  dep " + cm.path + " " + ix + "\n";
         ci += 1;
@@ -657,11 +648,8 @@ pub fn verb_ckdigest(path: string, ver: string, setn: Vec[string], setv: Vec[str
         },
         Option.Some(d) => {
           let mut ann = Ty.Bool;
-          match d.ty_ann {
-            Option.Some(t) => {
-              ann = t;
-            },
-            Option.None => {},
+          if let Option.Some(t) = d.ty_ann {
+            ann = t;
           }
           match check.parse_set_value(val, ann) {
             Result.Ok(v) => {
@@ -1704,26 +1692,23 @@ pub fn replay_rows(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[string], set
           Option.None
         },
       };
-      match rec_o {
-        Option.Some(rec) => {
-          // C-3.1's all-or-nothing seat: ONE journaled walk; a
-          // refusal unwinds inside the seat (the journal reversed,
-          // the ck-level growth popped) and this loop's cold walk
-          // re-seats the module. The dry+apply doubling (the
-          // transients' 2x) is gone; the walk's semantics are the
-          // apply pass's own — the pass every byte law already
-          // proved
-          match rec_replay_unwind(mut cur, m, rec) {
-            Result.Ok(c2) => {
-              cur = c2;
-              rode = true;
-            },
-            Result.Err(e) => {
-              why_miss = e;
-            },
-          }
-        },
-        Option.None => {},
+      // C-3.1's all-or-nothing seat: ONE journaled walk; a
+      // refusal unwinds inside the seat (the journal reversed,
+      // the ck-level growth popped) and this loop's cold walk
+      // re-seats the module. The dry+apply doubling (the
+      // transients' 2x) is gone; the walk's semantics are the
+      // apply pass's own — the pass every byte law already
+      // proved
+      if let Option.Some(rec) = rec_o {
+        match rec_replay_unwind(mut cur, m, rec) {
+          Result.Ok(c2) => {
+            cur = c2;
+            rode = true;
+          },
+          Result.Err(e) => {
+            why_miss = e;
+          },
+        }
       }
     }
     if !rode {

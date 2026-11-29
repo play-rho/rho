@@ -158,11 +158,8 @@ pub fn layout_for(mut lw: Lower, t: Ty) -> Result[Layout, string] {
       // type never steals the layout); the closure fallback (a
       // payload type the consumer never imported by name, the
       // checker's field-access law) stands for unstamped Tys
-      match stamped_ts(lw.ck, stamp, name) {
-        Option.Some(ts0) => {
-          return layout_ts(mut lw, name, args, ts0);
-        },
-        Option.None => {},
+      if let Option.Some(ts0) = stamped_ts(lw.ck, stamp, name) {
+        return layout_ts(mut lw, name, args, ts0);
       }
       match lookup_type_closure(lw.ck, lw.ck.cur_mod, name) {
         Option.Some(ts) => {

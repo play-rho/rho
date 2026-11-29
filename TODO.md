@@ -531,6 +531,50 @@ the landed slices — lives in the phase file; this is the map onto them.
       the live-grip row found zero long-form increments left to
       convert). The accretion back-stop: the census re-counts
       stay the backlog's input.
+      **Cut 3 landed 2026-11-29 (session 206, the if-let adoption,
+      tree-wide)**: the clear-shape census counts 865 two-arm
+      `Option.Some(B) => { BODY }, _ => {}` matches across
+      libs/compiler and std, and the migration moves 864 of them
+      onto `if let` (the one hold is std/collections' weak-peek
+      row — cut 1's own named exclusion, the peeked-Option
+      ownership law's binder keeps its match). The tool's own
+      find, healed before any landing: a nested clear-shape match
+      (an outer site's body carrying an inner one) made the
+      bottom-up order eat the lines between the two blocks — the
+      outer span went stale the moment the inner replacement
+      shrank its interior; the landed loop applies OUTERMOST
+      spans only per pass and re-detects on the rewritten body
+      until the census answers zero (the corrupted first draft
+      never left the working tree — the whole-tree compile
+      caught the parse cascade at fmt/lib.rho and the tree
+      reverted clean). The renderings heal through the formatter's
+      own pass — which exposed THE LANDING'S OWN FIND, a latent
+      boot-parser defect the 864 new authored if-lets turned
+      tree-wide: the `if let` desugar minted its synthesized match
+      with `p_new` AFTER the body parsed, so the node's span was the
+      NEXT statement's first token (lines past its own body), and
+      the formatter's comment drain keys on the statement's start
+      line — every fmt round replayed the comments under that line
+      ahead of the if-let, walking each block up one statement per
+      pass (the 2-pass fixpoint law broken; lowval.rho's
+      five-comment run oscillating past cap_lookup/consts). Fixed at
+      both compilers' desugars (boot/src/parse.c rides the `if`
+      token's span off the discarded ND_IF shell; self's
+      parse/pexpr.rho m.span = n.span), after which the adoption's
+      raw output IS its own fixpoint byte-for-byte — the 29 files an
+      earlier unfixed `fmt -w` had touched came back to the HEAD
+      comment placements (a HEAD-anchored audit: 18 displaced
+      blocks, each restored above its original anchor statement, the
+      re-audit answering 0). The tier-0 gate's own flight caught the
+      arc's last stale pin — panic_cov's nonliteral-allowlist anchor
+      at lower.rho:645, a line the adoption's shrink moved to 636
+      (the generic trap re-mint's site, its reason unchanged) —
+      re-pinned in the same landing. The whole-tree compile answers
+      clean, and the verification battery re-flies (fmtbatch 231
+      green, the canary re-mint byte-identical twice against its
+      pin, selftest 2726/0, the tier-1 suite 568/568, tests/ 735/735
+      byte-identical to out.txt, diffself's floor, GATE GREEN tier 0
+      28/51 + 23 skipped wall 246s).
       Remaining order:
       B1/B2 (the printer's
       surface-form policy — B2 LANDED 2026-11-27, session 199, one

@@ -1188,6 +1188,17 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
                 a2->u.arm.body = eb;
             }
             APUSH(m->u.match_.arms, a2);
+            // the desugar rides the `if` token's span: p_new took the
+            // CURRENT token's span, and at this point the cursor sits
+            // past the whole form (the next statement's first token,
+            // or the closing `}`) — a span lines AFTER the node's own
+            // body. The formatter's comment drain keys on the
+            // statement's start line, so the late span replayed every
+            // comment under that line ahead of the if-let (each fmt
+            // round walking the comments up one statement — the
+            // fixpoint law broken, found by the if-let adoption's
+            // first whole-tree fmt walk)
+            m->span = n->span;
             p_stamp_end(p, m);
             return m;
         }

@@ -441,15 +441,12 @@ pub fn low_enum_ref_walk(mut lw: Lower, row: u32, el: ELay, retain: bool) {
             // enclosing row's lanes may be WIDER — copy_row
             // converts per slot, the unification-widens-by-position
             // law) and the walk recurses
-            match elay_lookup(lw, ft) {
-              Option.Some(sub) => {
-                if elay_has_managed(lw, sub) {
-                  let lsub = lw.f.vregs_row(sub.lanes);
-                  copy_row(mut lw, row, el.lanes, slot, lsub, sub.lanes, 0, sub.nslots);
-                  low_enum_ref_walk(mut lw, lsub, sub, retain);
-                }
-              },
-              Option.None => {},
+            if let Option.Some(sub) = elay_lookup(lw, ft) {
+              if elay_has_managed(lw, sub) {
+                let lsub = lw.f.vregs_row(sub.lanes);
+                copy_row(mut lw, row, el.lanes, slot, lsub, sub.lanes, 0, sub.nslots);
+                low_enum_ref_walk(mut lw, lsub, sub, retain);
+              }
             }
           }
         }
@@ -534,22 +531,19 @@ pub fn low_enum_ref_walk_at(mut lw: Lower, base: u32, off: u32, el: ELay, retain
             // conversion below is copy_row's own law, the
             // unification-widens-by-position law) and the walk
             // recurses at the copied row's true head
-            match elay_lookup(lw, ft) {
-              Option.Some(sub) => {
-                if elay_has_managed(lw, sub) {
-                  let lsub = lw.f.vregs_row(sub.lanes);
-                  let mut q: u32 = 0;
-                  while q < sub.nslots {
-                    let kf = el.lanes.get((slot + q) as usize).get();
-                    let kt = sub.lanes.get(q as usize).get();
-                    let gv = lw.f.emit(lw.cur, ty_of_lane(kf), IrOp.SlotGet(kf, Val.Reg(base), off + slot + q));
-                    let _ = lw.f.emit(lw.cur, ty_of_lane(kt), IrOp.SlotSet(kt, Val.Reg(lsub), Val.Reg(gv), q));
-                    q += 1;
-                  }
-                  low_enum_ref_walk(mut lw, lsub, sub, retain);
+            if let Option.Some(sub) = elay_lookup(lw, ft) {
+              if elay_has_managed(lw, sub) {
+                let lsub = lw.f.vregs_row(sub.lanes);
+                let mut q: u32 = 0;
+                while q < sub.nslots {
+                  let kf = el.lanes.get((slot + q) as usize).get();
+                  let kt = sub.lanes.get(q as usize).get();
+                  let gv = lw.f.emit(lw.cur, ty_of_lane(kf), IrOp.SlotGet(kf, Val.Reg(base), off + slot + q));
+                  let _ = lw.f.emit(lw.cur, ty_of_lane(kt), IrOp.SlotSet(kt, Val.Reg(lsub), Val.Reg(gv), q));
+                  q += 1;
                 }
-              },
-              Option.None => {},
+                low_enum_ref_walk(mut lw, lsub, sub, retain);
+              }
             }
           }
         }
@@ -641,14 +635,11 @@ pub fn low_enum_ref_walk_mem(mut lw: Lower, addr: u32, el: ELay, retain: bool) {
             };
             let _k = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(nm, vec1(Val.Reg(pv))));
           } else {
-            match elay_lookup(lw, ft) {
-              Option.Some(sub) => {
-                if elay_has_managed(lw, sub) {
-                  let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(a), Val.I64(bo as i64)));
-                  low_enum_ref_walk_mem(mut lw, a2, sub, retain);
-                }
-              },
-              Option.None => {},
+            if let Option.Some(sub) = elay_lookup(lw, ft) {
+              if elay_has_managed(lw, sub) {
+                let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(a), Val.I64(bo as i64)));
+                low_enum_ref_walk_mem(mut lw, a2, sub, retain);
+              }
             }
           }
         }
@@ -761,20 +752,17 @@ pub fn stamp_slice_walker(mut lw: Lower, d: u32, el: Ty) {
   // 0 (the plan's tag dispatch inside the loop; the wasm gen and
   // the native synth see no distinct enum arm, the agg arm's
   // ERelEnum step is the whole cell)
-  match elay_lookup(lw, el) {
-    Option.Some(el_lay) => {
-      if elay_has_managed(lw, el_lay) {
-        let plan = erel_plan_of(lw.ck, lw.ls, el_lay);
-        let mut steps: Vec[ERelStep] = Vec.default();
-        steps.push(ERelStep.ERelEnum(0, plan));
-        let stride = agg_total_width(lw.ck, lw.ls, lw.ck.cur_mod, el);
-        let idx = lw.ls.slice_elem_register(el, render(el));
-        lw.ls.slice_agg_set(idx, steps, stride);
-        lw.slog.push(SDelta { key: render(el), el, steps, stride, local_id: idx });
-        let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
-        return;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(el_lay) = elay_lookup(lw, el) {
+    if elay_has_managed(lw, el_lay) {
+      let plan = erel_plan_of(lw.ck, lw.ls, el_lay);
+      let mut steps: Vec[ERelStep] = Vec.default();
+      steps.push(ERelStep.ERelEnum(0, plan));
+      let stride = agg_total_width(lw.ck, lw.ls, lw.ck.cur_mod, el);
+      let idx = lw.ls.slice_elem_register(el, render(el));
+      lw.ls.slice_agg_set(idx, steps, stride);
+      lw.slog.push(SDelta { key: render(el), el, steps, stride, local_id: idx });
+      let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
+      return;
+    }
   }
 }

@@ -107,11 +107,8 @@ pub fn load_val(mut g: Gen, v: Val, t: IrTy) {
 // content — a repeated literal reuses its first pooling (boot's
 // law; the key is the content itself, never a hash alone)
 pub fn pool_str(mut g: Gen, s: string) -> i32 {
-  match g.pool_of.get(s) {
-    Option.Some(hit) => {
-      return hit;
-    },
-    Option.None => {},
+  if let Option.Some(hit) = g.pool_of.get(s) {
+    return hit;
   }
   let off = g.pool_base + g.pool;
   g.pool_of.put(s, off);

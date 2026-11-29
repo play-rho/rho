@@ -146,13 +146,10 @@ pub fn low_dyn_dispatch[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC, dt: Ty)
     },
   };
   let mut trd: Option[Node] = Option.None;
-  match lookup_type(lw.ck, lw.ck.cur_mod, tname) {
-    Option.Some(ts) => {
-      if ts.decl.kind == NodeKind.TraitDecl {
-        trd = Option.Some(ts.decl);
-      }
-    },
-    Option.None => {},
+  if let Option.Some(ts) = lookup_type(lw.ck, lw.ck.cur_mod, tname) {
+    if ts.decl.kind == NodeKind.TraitDecl {
+      trd = Option.Some(ts.decl);
+    }
   }
   let tr = match trd {
     Option.Some(t0) => {
@@ -223,11 +220,8 @@ pub fn low_dyn_dispatch[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC, dt: Ty)
     ai += 1;
   }
   let mut ret_t = Ty.Unit;
-  match mm.ret {
-    Option.Some(r0) => {
-      ret_t = r0;
-    },
-    Option.None => {},
+  if let Option.Some(r0) = mm.ret {
+    ret_t = r0;
   }
   if same(ret_t, Ty.Unit) {
     let _c = lw.f.emit(lw.cur, IrTy.Bool, IrOp.CallFn(Val.Reg(base), args, 0));
@@ -286,13 +280,10 @@ pub fn dyn_arg_at[WC: LowExprCore](mut lw: Lower, arg: Node, pt: Ty, wc: WC) -> 
         _ => {},
       }
       let mut trd: Option[Node] = Option.None;
-      match lookup_type(lw.ck, lw.ck.cur_mod, tname) {
-        Option.Some(ts) => {
-          if ts.decl.kind == NodeKind.TraitDecl {
-            trd = Option.Some(ts.decl);
-          }
-        },
-        Option.None => {},
+      if let Option.Some(ts) = lookup_type(lw.ck, lw.ck.cur_mod, tname) {
+        if ts.decl.kind == NodeKind.TraitDecl {
+          trd = Option.Some(ts.decl);
+        }
       }
       let tr = match trd {
         Option.Some(t0) => {

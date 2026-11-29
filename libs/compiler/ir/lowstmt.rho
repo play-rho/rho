@@ -102,24 +102,21 @@ pub fn pop_scope_effects[WC: LowExprCore](mut lw: Lower, wc: WC) {
   while di > 0 {
     di -= 1;
     let d = sc.defers.get(di).get();
-    match d.expr1 {
-      Option.Some(x) => {
-        // `defer` carries either a raw expression (a call) or an
-        // assignment: replay the assign as a statement, the
-        // expression as a discarded value (boot's law — the
-        // discard releases by kind, the emit_discard_value twin)
-        if x.kind == NodeKind.Assign {
-          low_assign(mut lw, mut x, wc);
-        } else {
-          let dv = wc.low_expr_w(mut lw, x, Option.None);
-          let dt = expr_ty(mut lw.ck, x, Option.None);
-          if lw.ck.err != "" {
-            lw.ck.err = "";
-          }
-          low_discard_val(mut lw, dv, dt);
+    // `defer` carries either a raw expression (a call) or an
+    // assignment: replay the assign as a statement, the
+    // expression as a discarded value (boot's law — the
+    // discard releases by kind, the emit_discard_value twin)
+    if let Option.Some(x) = d.expr1 {
+      if x.kind == NodeKind.Assign {
+        low_assign(mut lw, mut x, wc);
+      } else {
+        let dv = wc.low_expr_w(mut lw, x, Option.None);
+        let dt = expr_ty(mut lw.ck, x, Option.None);
+        if lw.ck.err != "" {
+          lw.ck.err = "";
         }
-      },
-      Option.None => {},
+        low_discard_val(mut lw, dv, dt);
+      }
     }
     if lw.err != "" || lw.dead {
       di = 0;
@@ -143,17 +140,14 @@ pub fn pop_scope_effects[WC: LowExprCore](mut lw: Lower, wc: WC) {
           // binding's row (the ctor's absorb; boot's emit_value_
           // release enum arm — scope ends and param deaths both
           // ride here, the fn epilogue unwinds through this seat)
-          match elay_lookup(lw, b.ty) {
-            Option.Some(del) => {
-              if elay_has_managed(lw, del) {
-                low_enum_ref_walk(mut lw, b.reg, del, false);
-              }
-            },
-            Option.None => {},
-          }
           // the inline-aggregate conversion: a tuple/array
           // binding's managed elements die with the scope (the
           // law-6 revisit; boot's emit_value_release arm twin)
+          if let Option.Some(del) = elay_lookup(lw, b.ty) {
+            if elay_has_managed(lw, del) {
+              low_enum_ref_walk(mut lw, b.reg, del, false);
+            }
+          }
           if ty_agg_managed(lw, b.ty) {
             low_agg_ref_walk(mut lw, b.reg, b.ty, false);
           }
@@ -180,21 +174,18 @@ pub fn unwind_to[WC: LowExprCore](mut lw: Lower, to: i32, wc: WC) {
     while di > 0 {
       di -= 1;
       let d = sc.defers.get(di).get();
-      match d.expr1 {
-        Option.Some(x) => {
-          if x.kind == NodeKind.Assign {
-            low_assign(mut lw, mut x, wc);
-          } else {
-            // the discarded-value law (the emit_discard_value twin)
-            let dv2 = wc.low_expr_w(mut lw, x, Option.None);
-            let dt2 = expr_ty(mut lw.ck, x, Option.None);
-            if lw.ck.err != "" {
-              lw.ck.err = "";
-            }
-            low_discard_val(mut lw, dv2, dt2);
+      // the discarded-value law (the emit_discard_value twin)
+      if let Option.Some(x) = d.expr1 {
+        if x.kind == NodeKind.Assign {
+          low_assign(mut lw, mut x, wc);
+        } else {
+          let dv2 = wc.low_expr_w(mut lw, x, Option.None);
+          let dt2 = expr_ty(mut lw.ck, x, Option.None);
+          if lw.ck.err != "" {
+            lw.ck.err = "";
           }
-        },
-        Option.None => {},
+          low_discard_val(mut lw, dv2, dt2);
+        }
       }
       if lw.err != "" || lw.dead {
         return;
@@ -221,17 +212,14 @@ pub fn unwind_to[WC: LowExprCore](mut lw: Lower, to: i32, wc: WC) {
           // binding's payload +1s die on the unwind path (one
           // emit-time walk among several — the flows-on paths keep
           // their bindings, boot's saved-nscopes law)
-          match elay_lookup(lw, b.ty) {
-            Option.Some(del) => {
-              if elay_has_managed(lw, del) {
-                low_enum_ref_walk(mut lw, b.reg, del, false);
-              }
-            },
-            Option.None => {},
-          }
           // the inline-aggregate conversion's divergence twin: a
           // tuple/array binding's managed elements die on the
           // unwind path (one emit-time walk among several)
+          if let Option.Some(del) = elay_lookup(lw, b.ty) {
+            if elay_has_managed(lw, del) {
+              low_enum_ref_walk(mut lw, b.reg, del, false);
+            }
+          }
           if ty_agg_managed(lw, b.ty) {
             low_agg_ref_walk(mut lw, b.reg, b.ty, false);
           }
@@ -260,11 +248,8 @@ pub fn low_block_value[WC: LowExprCore](mut lw: Lower, b: Node, want: Option[Ty]
     i += 1;
   }
   let mut out = Val.I64(0);
-  match b.tail {
-    Option.Some(t) => {
-      out = wc.low_expr_w(mut lw, t, want);
-    },
-    Option.None => {},
+  if let Option.Some(t) = b.tail {
+    out = wc.low_expr_w(mut lw, t, want);
   }
   if lw.nscopes > my {
     pop_scope_effects(mut lw, wc);
@@ -285,16 +270,13 @@ pub fn low_block_stmt[WC: LowExprCore](mut lw: Lower, b: Node, wc: WC) {
     }
     i += 1;
   }
-  match b.tail {
-    Option.Some(t) => {
-      let tv = wc.low_expr_w(mut lw, t, Option.None);
-      let tt = expr_ty(mut lw.ck, t, Option.None);
-      if lw.ck.err != "" {
-        lw.ck.err = "";
-      }
-      low_discard_val(mut lw, tv, tt);
-    },
-    Option.None => {},
+  if let Option.Some(t) = b.tail {
+    let tv = wc.low_expr_w(mut lw, t, Option.None);
+    let tt = expr_ty(mut lw.ck, t, Option.None);
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
+    low_discard_val(mut lw, tv, tt);
   }
   if lw.nscopes > my {
     pop_scope_effects(mut lw, wc);
@@ -312,38 +294,35 @@ pub fn low_stmt[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
   }
   let k = s.kind;
   if k == NodeKind.ExprStmt {
-    match s.expr1 {
-      Option.Some(e) => {
-        // the discarded-value law (boot's ND_EXPR_STMT twin): a
-        // managed result releases here, scalars just die.
-        // PERF I4: a bare field read's copy pair nets zero — the
-        // ask lowers the read with no keep and the discard skips
-        // (low_field consumes the ask at entry, so nothing nested
-        // may answer it)
-        if e.kind == NodeKind.Field {
-          lw.no_keep_ask = true;
-          lw.no_keep_done = false;
-          let ev = low_field(mut lw, e, Option.None, wc);
-          let skip = lw.no_keep_done;
-          lw.no_keep_ask = false;
-          lw.no_keep_done = false;
-          let et = expr_ty(mut lw.ck, e, Option.None);
-          if lw.ck.err != "" {
-            lw.ck.err = "";
-          }
-          if !skip {
-            low_discard_val(mut lw, ev, et);
-          }
-        } else {
-          let ev = wc.low_expr_w(mut lw, e, Option.None);
-          let et = expr_ty(mut lw.ck, e, Option.None);
-          if lw.ck.err != "" {
-            lw.ck.err = "";
-          }
+    // the discarded-value law (boot's ND_EXPR_STMT twin): a
+    // managed result releases here, scalars just die.
+    // PERF I4: a bare field read's copy pair nets zero — the
+    // ask lowers the read with no keep and the discard skips
+    // (low_field consumes the ask at entry, so nothing nested
+    // may answer it)
+    if let Option.Some(e) = s.expr1 {
+      if e.kind == NodeKind.Field {
+        lw.no_keep_ask = true;
+        lw.no_keep_done = false;
+        let ev = low_field(mut lw, e, Option.None, wc);
+        let skip = lw.no_keep_done;
+        lw.no_keep_ask = false;
+        lw.no_keep_done = false;
+        let et = expr_ty(mut lw.ck, e, Option.None);
+        if lw.ck.err != "" {
+          lw.ck.err = "";
+        }
+        if !skip {
           low_discard_val(mut lw, ev, et);
         }
-      },
-      Option.None => {},
+      } else {
+        let ev = wc.low_expr_w(mut lw, e, Option.None);
+        let et = expr_ty(mut lw.ck, e, Option.None);
+        if lw.ck.err != "" {
+          lw.ck.err = "";
+        }
+        low_discard_val(mut lw, ev, et);
+      }
     }
     return;
   }
@@ -361,15 +340,12 @@ pub fn low_stmt[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
   }
   if k == NodeKind.Return {
     let mut rv = Val.I64(0);
-    match s.expr1 {
-      Option.Some(e) => {
-        let mut want: Option[Ty] = Option.None;
-        if !same(lw.ck.cur_ret, Ty.Unit) {
-          want = Option.Some(lw.ck.cur_ret);
-        }
-        rv = wc.low_expr_w(mut lw, e, want);
-      },
-      Option.None => {},
+    if let Option.Some(e) = s.expr1 {
+      let mut want: Option[Ty] = Option.None;
+      if !same(lw.ck.cur_ret, Ty.Unit) {
+        want = Option.Some(lw.ck.cur_ret);
+      }
+      rv = wc.low_expr_w(mut lw, e, want);
     }
     if lw.err != "" || lw.dead {
       return;
@@ -565,11 +541,8 @@ pub fn low_stmt[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
     // open too (intrinsic calls re-resolve here)
     let save = lw.ck.in_unsafe;
     lw.ck.in_unsafe = true;
-    match s.expr1 {
-      Option.Some(b) => {
-        low_stmt(mut lw, b, wc);
-      },
-      Option.None => {},
+    if let Option.Some(b) = s.expr1 {
+      low_stmt(mut lw, b, wc);
     }
     lw.ck.in_unsafe = save;
     return;
@@ -581,46 +554,40 @@ pub fn low_let[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
   // W.0.2.3b: the destructuring let — park the initializer's row,
   // bind each binder's element lanes (the match-bind borrow law:
   // lane copies, no retains)
-  match s.lhs {
-    Option.Some(pt) => {
-      match s.ty_ann {
-        Option.Some(Ty.Tuple(elems)) => {
-          let v = wc.low_expr_w(mut lw, s.init.get(), Option.Some(s.ty_ann.get()));
-          if lw.err != "" || lw.dead {
-            return;
-          }
-          let mut tlanes: Vec[u32] = Vec.default();
-          let mut i = 0;
-          while i < len(elems) as i32 {
-            let el = tuple_elem_lanes(mut lw, elems[i as usize]);
-            let mut j: usize = 0;
-            while j < el.len() {
-              tlanes.push(el.get(j).get());
-              j += 1;
-            }
-            i += 1;
-          }
-          if lw.err != "" {
-            return;
-          }
-          let base = materialize(mut lw, v, row_ir_ty_of(s.ty_ann.get(), tlanes));
-          tuple_bind_pat(mut lw, pt, Ty.Tuple(elems), base, tlanes, 0);
+  if let Option.Some(pt) = s.lhs {
+    match s.ty_ann {
+      Option.Some(Ty.Tuple(elems)) => {
+        let v = wc.low_expr_w(mut lw, s.init.get(), Option.Some(s.ty_ann.get()));
+        if lw.err != "" || lw.dead {
           return;
-        },
-        _ => {
-          lw.err = "lowering: a destructuring let without a tuple type";
+        }
+        let mut tlanes: Vec[u32] = Vec.default();
+        let mut i = 0;
+        while i < len(elems) as i32 {
+          let el = tuple_elem_lanes(mut lw, elems[i as usize]);
+          let mut j: usize = 0;
+          while j < el.len() {
+            tlanes.push(el.get(j).get());
+            j += 1;
+          }
+          i += 1;
+        }
+        if lw.err != "" {
           return;
-        },
-      }
-    },
-    Option.None => {},
+        }
+        let base = materialize(mut lw, v, row_ir_ty_of(s.ty_ann.get(), tlanes));
+        tuple_bind_pat(mut lw, pt, Ty.Tuple(elems), base, tlanes, 0);
+        return;
+      },
+      _ => {
+        lw.err = "lowering: a destructuring let without a tuple type";
+        return;
+      },
+    }
   }
   let mut want: Option[Ty] = Option.None;
-  match s.ty_ann {
-    Option.Some(a) => {
-      want = Option.Some(a);
-    },
-    Option.None => {},
+  if let Option.Some(a) = s.ty_ann {
+    want = Option.Some(a);
   }
   match s.init {
     Option.Some(init) => {
@@ -653,13 +620,10 @@ pub fn low_let[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
               // the trait decl (the check's coercion law already
               // proved it visible; the lower re-derives the members)
               let mut trd: Option[Node] = Option.None;
-              match lookup_type(lw.ck, lw.ck.cur_mod, tname) {
-                Option.Some(ts) => {
-                  if ts.decl.kind == NodeKind.TraitDecl {
-                    trd = Option.Some(ts.decl);
-                  }
-                },
-                Option.None => {},
+              if let Option.Some(ts) = lookup_type(lw.ck, lw.ck.cur_mod, tname) {
+                if ts.decl.kind == NodeKind.TraitDecl {
+                  trd = Option.Some(ts.decl);
+                }
               }
               let tr = match trd {
                 Option.Some(t0) => {
@@ -869,13 +833,10 @@ pub fn low_assign[WC: LowExprCore](mut lw: Lower, mut s: Node, wc: WC) {
               },
               _ => {
                 let mut trd2: Option[Node] = Option.None;
-                match lookup_type(lw.ck, lw.ck.cur_mod, tname) {
-                  Option.Some(ts2) => {
-                    if ts2.decl.kind == NodeKind.TraitDecl {
-                      trd2 = Option.Some(ts2.decl);
-                    }
-                  },
-                  Option.None => {},
+                if let Option.Some(ts2) = lookup_type(lw.ck, lw.ck.cur_mod, tname) {
+                  if ts2.decl.kind == NodeKind.TraitDecl {
+                    trd2 = Option.Some(ts2.decl);
+                  }
                 }
                 let tr2 = match trd2 {
                   Option.Some(t2) => {
@@ -921,13 +882,10 @@ pub fn low_assign[WC: LowExprCore](mut lw: Lower, mut s: Node, wc: WC) {
         if is_rc(lw, t) || is_weak_ty(t) {
           let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
         } else {
-          match elay_lookup(lw, t) {
-            Option.Some(oel) => {
-              if elay_has_managed(lw, oel) {
-                low_enum_ref_walk(mut lw, b.reg, oel, false);
-              }
-            },
-            Option.None => {},
+          if let Option.Some(oel) = elay_lookup(lw, t) {
+            if elay_has_managed(lw, oel) {
+              low_enum_ref_walk(mut lw, b.reg, oel, false);
+            }
           }
           // the inline-aggregate conversion: a tuple/array
           // rebind's old managed elements die before the new row
@@ -964,20 +922,14 @@ pub fn low_if[WC: LowExprCore](mut lw: Lower, s: Node, want: Option[Ty], wc: WC)
   // ('nosuchname is not a local or a const here' — the lower-side
   // gap of the B5.1 prune, the self twin of boot's slice-8a
   // closure pre-scan find)
-  match comptime_bool(mut lw.ck, s.cond.get()) {
-    Option.Some(live) => {
-      if live {
-        return low_inline_arm(mut lw, s.then_blk.get(), want, wc);
-      }
-      match s.else_blk {
-        Option.Some(eb) => {
-          return low_inline_arm(mut lw, eb, want, wc);
-        },
-        Option.None => {},
-      }
-      return Val.I64(0);
-    },
-    Option.None => {},
+  if let Option.Some(live) = comptime_bool(mut lw.ck, s.cond.get()) {
+    if live {
+      return low_inline_arm(mut lw, s.then_blk.get(), want, wc);
+    }
+    if let Option.Some(eb) = s.else_blk {
+      return low_inline_arm(mut lw, eb, want, wc);
+    }
+    return Val.I64(0);
   }
   let c = wc.low_expr_w(mut lw, s.cond.get(), Option.Some(Ty.Bool));
   if lw.err != "" || lw.dead {
@@ -990,11 +942,8 @@ pub fn low_if[WC: LowExprCore](mut lw: Lower, s: Node, want: Option[Ty], wc: WC)
   // names assigned inside the arms ride the join (boot's locals)
   let mut abodies: Vec[Node] = Vec.default();
   abodies.push(s.then_blk.get());
-  match s.else_blk {
-    Option.Some(eb0) => {
-      abodies.push(eb0);
-    },
-    Option.None => {},
+  if let Option.Some(eb0) = s.else_blk {
+    abodies.push(eb0);
   }
   let carried = carried_names2(lw, abodies);
   let cpregs = carry_params(mut lw, join, carried);
@@ -1002,27 +951,24 @@ pub fn low_if[WC: LowExprCore](mut lw: Lower, s: Node, want: Option[Ty], wc: WC)
     return Val.I64(0);
   }
   let mut vreg: Option[u32] = Option.None;
-  match want {
-    Option.Some(w) => {
-      // an enum- or buffer-valued if joins through a ROW param
-      match row_lanes_of(lw.ck, lw.ls, mut lw.es, w) {
-        Result.Err(msg) => {
-          lw.err = "lowering: " + msg;
-          return Val.I64(0);
-        },
-        Result.Ok(we) => {
-          match we {
-            Option.Some(wel) => {
-              vreg = Option.Some(lw.f.block_param_row(join, row_ir_ty_of(w, wel), wel));
-            },
-            Option.None => {
-              vreg = Option.Some(lw.f.block_param(join, ir_ty(w)));
-            },
-          }
-        },
-      }
-    },
-    Option.None => {},
+  // an enum- or buffer-valued if joins through a ROW param
+  if let Option.Some(w) = want {
+    match row_lanes_of(lw.ck, lw.ls, mut lw.es, w) {
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return Val.I64(0);
+      },
+      Result.Ok(we) => {
+        match we {
+          Option.Some(wel) => {
+            vreg = Option.Some(lw.f.block_param_row(join, row_ir_ty_of(w, wel), wel));
+          },
+          Option.None => {
+            vreg = Option.Some(lw.f.block_param(join, ir_ty(w)));
+          },
+        }
+      },
+    }
   }
   lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), then_b, Vec.default(), else_b, Vec.default()));
   // then arm

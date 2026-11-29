@@ -57,37 +57,34 @@ pub fn zero_safe_ck(mut ck: Ck, t: Ty) -> bool {
       if name == "Option" {
         return true;
       }
-      match lookup_type(ck, ck.cur_mod, name) {
-        Option.Some(ts) => {
-          if ts.decl.kind == NodeKind.EnumDecl {
-            if ts.decl.variants.len() == 0 {
-              return true;
-            }
-            let v0 = ts.decl.variants.get(0).get();
-            if v0.form == 0 {
-              return true;
-            }
-            if v0.form == 1 {
-              let mut i: usize = 0;
-              while i < v0.tuple_tys.len() {
-                if !zero_safe_ck(mut ck, v0.tuple_tys.get(i).get()) {
-                  return false;
-                }
-                i += 1;
-              }
-              return true;
-            }
-            let mut i2: usize = 0;
-            while i2 < v0.fields.len() {
-              if !zero_safe_ck(mut ck, v0.fields.get(i2).get().ty) {
+      if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, name) {
+        if ts.decl.kind == NodeKind.EnumDecl {
+          if ts.decl.variants.len() == 0 {
+            return true;
+          }
+          let v0 = ts.decl.variants.get(0).get();
+          if v0.form == 0 {
+            return true;
+          }
+          if v0.form == 1 {
+            let mut i: usize = 0;
+            while i < v0.tuple_tys.len() {
+              if !zero_safe_ck(mut ck, v0.tuple_tys.get(i).get()) {
                 return false;
               }
-              i2 += 1;
+              i += 1;
             }
             return true;
           }
-        },
-        Option.None => {},
+          let mut i2: usize = 0;
+          while i2 < v0.fields.len() {
+            if !zero_safe_ck(mut ck, v0.fields.get(i2).get().ty) {
+              return false;
+            }
+            i2 += 1;
+          }
+          return true;
+        }
       }
       return false;
     },

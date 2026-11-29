@@ -377,21 +377,18 @@ pub fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
             }
           }
           if !seen {
-            match lookup_type(ck, m, sh.enum_name) {
-              Option.Some(ts2) => {
-                let mut body = "typedef enum { ";
-                let mut vi: usize = 0;
-                while vi < ts2.decl.variants.len() {
-                  if vi > 0 {
-                    body += ", ";
-                  }
-                  body += ts2.decl.variants.get(vi).get().name;
-                  vi += 1;
+            if let Option.Some(ts2) = lookup_type(ck, m, sh.enum_name) {
+              let mut body = "typedef enum { ";
+              let mut vi: usize = 0;
+              while vi < ts2.decl.variants.len() {
+                if vi > 0 {
+                  body += ", ";
                 }
-                body += " } " + sh.enum_name + ";";
-                edecls.push(body);
-              },
-              Option.None => {},
+                body += ts2.decl.variants.get(vi).get().name;
+                vi += 1;
+              }
+              body += " } " + sh.enum_name + ";";
+              edecls.push(body);
             }
           }
         }
@@ -441,15 +438,12 @@ pub fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
 pub fn repr_c_crossing(mut ck: Ck, m: Module, d: Node, t: Ty) {
   match t {
     Ty.App(name, _args, _stamp) => {
-      match lookup_type(ck, m, name) {
-        Option.Some(ts) => {
-          if ts.decl.kind == NodeKind.StructDecl && ts.decl.repr_c {
-            if ts.decl.gparams.len() > 0 {
-              bail(mut ck, "the FFI whitelist: the repr(C) crossing is concrete (0.4.0) — '" + render(t) + "' is generic; the by-value class crosses instantiated scalars, pin a concrete struct");
-            }
+      if let Option.Some(ts) = lookup_type(ck, m, name) {
+        if ts.decl.kind == NodeKind.StructDecl && ts.decl.repr_c {
+          if ts.decl.gparams.len() > 0 {
+            bail(mut ck, "the FFI whitelist: the repr(C) crossing is concrete (0.4.0) — '" + render(t) + "' is generic; the by-value class crosses instantiated scalars, pin a concrete struct");
           }
-        },
-        Option.None => {},
+        }
       }
     },
     _ => {},

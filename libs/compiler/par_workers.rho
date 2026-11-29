@@ -793,13 +793,10 @@ pub fn par_items(ck: Ck) -> Vec[ParItem] {
         if d.gparams.len() == 0 {
           let mut skip = false;
           if d.owner != "" {
-            match lookup_type(ck, m, d.owner) {
-              Option.Some(ots) => {
-                if ots.decl.gparams.len() > 0 {
-                  skip = true;
-                }
-              },
-              Option.None => {},
+            if let Option.Some(ots) = lookup_type(ck, m, d.owner) {
+              if ots.decl.gparams.len() > 0 {
+                skip = true;
+              }
             }
           }
           if !skip {
@@ -822,13 +819,10 @@ pub fn par_items(ck: Ck) -> Vec[ParItem] {
       if d2.gparams.len() == 0 {
         let mut skip2 = false;
         if d2.owner != "" {
-          match lookup_type(ck, pm, d2.owner) {
-            Option.Some(ots2) => {
-              if ots2.decl.gparams.len() > 0 {
-                skip2 = true;
-              }
-            },
-            Option.None => {},
+          if let Option.Some(ots2) = lookup_type(ck, pm, d2.owner) {
+            if ots2.decl.gparams.len() > 0 {
+              skip2 = true;
+            }
           }
         }
         if !skip2 {

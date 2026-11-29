@@ -162,156 +162,150 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
   // one IR call to the ext key (the ownership paths never touch a
   // host scalar)
   if callee.kind == NodeKind.Path && callee.segs.len() == 1 {
-    match resolve_path(lw.ck, lw.ck.cur_mod, callee.segs) {
-      Option.Some(sm) => {
-        match sm.item {
-          Option.Some(it) => {
-            if it.kind == NodeKind.ExternDecl && len(it.ext_mod) > 0 {
-              match it.ty_ann {
-                Option.Some(Ty.Fn(ps2, rs2)) => {
-                  // D2-LNX cut 5: the C variadic tail — the marker
-                  // param provides no want; the extras lower bare
-                  // and the key's 'V' rune carries the tail to the
-                  // native isel (the amd64 AL law; the mac road's
-                  // named refusal)
-                  let va_tail = it.ext_mod == "C" && len(ps2) >= 2 && match ps2[len(ps2) - 1] {
-                    Ty.Variad => {
-                      true
-                    },
-                    _ => {
-                      false
-                    },
-                  };
-                  let named2 = if va_tail {
-                    len(ps2) - 1
-                  } else {
-                    len(ps2)
-                  };
-                  let mut args: Vec[Val] = Vec.default();
-                  let mut ai: usize = 0;
-                  while ai < e.args.len() {
-                    let mut pw: Option[Ty] = Option.None;
-                    if ai < named2 {
-                      pw = Option.Some(ps2[ai as usize]);
-                    }
-                    args.push(wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), pw));
-                    ai += 1;
-                  }
-                  let key = ext_key(it.ext_mod, it.name, it.ty_ann.get());
-                  // E1's linux seats: THE ANCHORS intercepted at the
-                  // native lower — clock_time_get/random_get's extern
-                  // calls rewrite to k.clock_get/k.rand_get on the
-                  // linux roads (the env seat's own pattern; the args
-                  // ride their seats whole — the clock's precision
-                  // middle moves to the syscall's tp seat in the
-                  // leaf); cut 2 joins THE STAT FAMILY —
-                  // fd_fdstat_get/fd_filestat_get/path_filestat_get
-                  // rewrite to k.fd_stat/k.fd_size/k.path_stat, the
-                  // args riding their seats whole too (the path leaf
-                  // ignores the fd/flags/len lanes — the cell's
-                  // NUL-terminated path is std's own len+1 zero
-                  // tail, the io_open law); cut 3 joins THE WRITE
-                  // FAMILY + THE SEEK PAIR — path_rename/path_
-                  // unlink_file/path_remove_directory/fd_seek/
-                  // fd_tell rewrite to k.path_rename/k.path_unlink/
-                  // k.path_rmdir/k.lseek/k.lseek_tell, the args
-                  // riding whole (the whence table IS POSIX's —
-                  // no remap); the mac road refuses the
-                  // class by name (the raw-svc wall — E1's register,
-                  // session 150: every E1 mac seat rides
-                  // struct-writing syscalls into the same child
-                  // memory)
-                  if lw.native && (it.name == "clock_time_get" || it.name == "random_get" || it.name == "fd_fdstat_get" || it.name == "fd_filestat_get" || it.name == "path_filestat_get" || it.name == "path_rename" || it.name == "path_unlink_file" || it.name == "path_remove_directory" || it.name == "fd_seek" || it.name == "fd_tell" || it.name == "poll_oneoff" || it.name == "path_open") {
-                    // ulc.find-c's heal (session 204): the CLOCK
-                    // class alone leaves the raw-svc wall on the
-                    // mac road — k.clock_get seats through
-                    // libSystem's clock_gettime_nsec_np (the
-                    // pthread stub class, no private svc); the
-                    // os-seed/stat/fs-write anchors keep the
-                    // linux-roads-alone law (their syscalls write
-                    // structs into shared child memory)
-                    if lw.ck.road == 1 || lw.ck.road == 2 || lw.ck.road == 3 && it.name == "clock_time_get" {
-                      let callee2 = if it.name == "clock_time_get" {
-                        "k.clock_get"
-                      } else if it.name == "random_get" {
-                        "k.rand_get"
-                      } else if it.name == "fd_fdstat_get" {
-                        "k.fd_stat"
-                      } else if it.name == "fd_filestat_get" {
-                        "k.fd_size"
-                      } else if it.name == "path_filestat_get" {
-                        "k.path_stat"
-                      } else if it.name == "path_rename" {
-                        "k.path_rename"
-                      } else if it.name == "path_unlink_file" {
-                        "k.path_unlink"
-                      } else if it.name == "path_remove_directory" {
-                        "k.path_rmdir"
-                      } else if it.name == "fd_seek" {
-                        "k.lseek"
-                      } else if it.name == "fd_tell" {
-                        "k.lseek_tell"
-                      } else if it.name == "poll_oneoff" {
-                        "k.ppoll"
-                      } else {
-                        "k.path_open"
-                      };
-                      // THE REPACK (path_open alone): the leaf seats
-                      // FIVE args — the path, oflags, rights, fdflags,
-                      // and the out cell (the extern's 3rd/5th/6th/8th/
-                      // 9th) — the clock leaf's own adaptation law
-                      let mut margs: Vec[Val] = Vec.default();
-                      if it.name == "path_open" {
-                        margs.push(Val.Reg(materialize(mut lw, args.get(2).get(), ir_ty(ps2[2]))));
-                        margs.push(Val.Reg(materialize(mut lw, args.get(4).get(), ir_ty(ps2[4]))));
-                        margs.push(Val.Reg(materialize(mut lw, args.get(5).get(), ir_ty(ps2[5]))));
-                        margs.push(Val.Reg(materialize(mut lw, args.get(7).get(), ir_ty(ps2[7]))));
-                        margs.push(Val.Reg(materialize(mut lw, args.get(8).get(), ir_ty(ps2[8]))));
-                      } else {
-                        let mut mi2: usize = 0;
-                        while mi2 < args.len() {
-                          let mt2 = if mi2 < len(ps2) {
-                            ir_ty(ps2[mi2])
-                          } else {
-                            IrTy.I64
-                          };
-                          margs.push(Val.Reg(materialize(mut lw, args.get(mi2).get(), mt2)));
-                          mi2 += 1;
-                        }
-                      }
-                      if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {
-                        return Val.Reg(lw.f.emit(lw.cur, ir_ty(rs2[0]), IrOp.Call(callee2, margs)));
-                      }
-                      let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee2, margs));
-                      return Val.I64(0);
-                    }
-                  }
-                  // THE MAC REFUSAL'S ISEL SEAT (the whole-gate
-                  // run's catch, 2026-11-20): the road-3 named
-                  // refusal MOVED OUT of the lower whole — the
-                  // lower walks DEAD bodies (the std packages'
-                  // E1-carrying fns, pruned at the isel per
-                  // program), and refusing there broke every mac
-                  // build whose std graph carries them
-                  // (native106's read_dir died at open_raw). The
-                  // isel sees only LIVE bodies: the named law now
-                  // fires exactly at the live call sites, the
-                  // dead bodies lower plain and drop out — the
-                  // shim/std exemption whack-a-mole retired
-                  if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {
-                    return Val.Reg(lw.f.emit(lw.cur, ir_ty(rs2[0]), IrOp.Call(key, args)));
-                  }
-                  let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(key, args));
-                  return Val.I64(0);
+    if let Option.Some(sm) = resolve_path(lw.ck, lw.ck.cur_mod, callee.segs) {
+      if let Option.Some(it) = sm.item {
+        if it.kind == NodeKind.ExternDecl && len(it.ext_mod) > 0 {
+          match it.ty_ann {
+            Option.Some(Ty.Fn(ps2, rs2)) => {
+              // D2-LNX cut 5: the C variadic tail — the marker
+              // param provides no want; the extras lower bare
+              // and the key's 'V' rune carries the tail to the
+              // native isel (the amd64 AL law; the mac road's
+              // named refusal)
+              let va_tail = it.ext_mod == "C" && len(ps2) >= 2 && match ps2[len(ps2) - 1] {
+                Ty.Variad => {
+                  true
                 },
-                _ => {},
+                _ => {
+                  false
+                },
+              };
+              let named2 = if va_tail {
+                len(ps2) - 1
+              } else {
+                len(ps2)
+              };
+              let mut args: Vec[Val] = Vec.default();
+              let mut ai: usize = 0;
+              while ai < e.args.len() {
+                let mut pw: Option[Ty] = Option.None;
+                if ai < named2 {
+                  pw = Option.Some(ps2[ai as usize]);
+                }
+                args.push(wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), pw));
+                ai += 1;
               }
-            }
-          },
-          Option.None => {},
+              let key = ext_key(it.ext_mod, it.name, it.ty_ann.get());
+              // E1's linux seats: THE ANCHORS intercepted at the
+              // native lower — clock_time_get/random_get's extern
+              // calls rewrite to k.clock_get/k.rand_get on the
+              // linux roads (the env seat's own pattern; the args
+              // ride their seats whole — the clock's precision
+              // middle moves to the syscall's tp seat in the
+              // leaf); cut 2 joins THE STAT FAMILY —
+              // fd_fdstat_get/fd_filestat_get/path_filestat_get
+              // rewrite to k.fd_stat/k.fd_size/k.path_stat, the
+              // args riding their seats whole too (the path leaf
+              // ignores the fd/flags/len lanes — the cell's
+              // NUL-terminated path is std's own len+1 zero
+              // tail, the io_open law); cut 3 joins THE WRITE
+              // FAMILY + THE SEEK PAIR — path_rename/path_
+              // unlink_file/path_remove_directory/fd_seek/
+              // fd_tell rewrite to k.path_rename/k.path_unlink/
+              // k.path_rmdir/k.lseek/k.lseek_tell, the args
+              // riding whole (the whence table IS POSIX's —
+              // no remap); the mac road refuses the
+              // class by name (the raw-svc wall — E1's register,
+              // session 150: every E1 mac seat rides
+              // struct-writing syscalls into the same child
+              // memory)
+              if lw.native && (it.name == "clock_time_get" || it.name == "random_get" || it.name == "fd_fdstat_get" || it.name == "fd_filestat_get" || it.name == "path_filestat_get" || it.name == "path_rename" || it.name == "path_unlink_file" || it.name == "path_remove_directory" || it.name == "fd_seek" || it.name == "fd_tell" || it.name == "poll_oneoff" || it.name == "path_open") {
+                // ulc.find-c's heal (session 204): the CLOCK
+                // class alone leaves the raw-svc wall on the
+                // mac road — k.clock_get seats through
+                // libSystem's clock_gettime_nsec_np (the
+                // pthread stub class, no private svc); the
+                // os-seed/stat/fs-write anchors keep the
+                // linux-roads-alone law (their syscalls write
+                // structs into shared child memory)
+                if lw.ck.road == 1 || lw.ck.road == 2 || lw.ck.road == 3 && it.name == "clock_time_get" {
+                  let callee2 = if it.name == "clock_time_get" {
+                    "k.clock_get"
+                  } else if it.name == "random_get" {
+                    "k.rand_get"
+                  } else if it.name == "fd_fdstat_get" {
+                    "k.fd_stat"
+                  } else if it.name == "fd_filestat_get" {
+                    "k.fd_size"
+                  } else if it.name == "path_filestat_get" {
+                    "k.path_stat"
+                  } else if it.name == "path_rename" {
+                    "k.path_rename"
+                  } else if it.name == "path_unlink_file" {
+                    "k.path_unlink"
+                  } else if it.name == "path_remove_directory" {
+                    "k.path_rmdir"
+                  } else if it.name == "fd_seek" {
+                    "k.lseek"
+                  } else if it.name == "fd_tell" {
+                    "k.lseek_tell"
+                  } else if it.name == "poll_oneoff" {
+                    "k.ppoll"
+                  } else {
+                    "k.path_open"
+                  };
+                  // THE REPACK (path_open alone): the leaf seats
+                  // FIVE args — the path, oflags, rights, fdflags,
+                  // and the out cell (the extern's 3rd/5th/6th/8th/
+                  // 9th) — the clock leaf's own adaptation law
+                  let mut margs: Vec[Val] = Vec.default();
+                  if it.name == "path_open" {
+                    margs.push(Val.Reg(materialize(mut lw, args.get(2).get(), ir_ty(ps2[2]))));
+                    margs.push(Val.Reg(materialize(mut lw, args.get(4).get(), ir_ty(ps2[4]))));
+                    margs.push(Val.Reg(materialize(mut lw, args.get(5).get(), ir_ty(ps2[5]))));
+                    margs.push(Val.Reg(materialize(mut lw, args.get(7).get(), ir_ty(ps2[7]))));
+                    margs.push(Val.Reg(materialize(mut lw, args.get(8).get(), ir_ty(ps2[8]))));
+                  } else {
+                    let mut mi2: usize = 0;
+                    while mi2 < args.len() {
+                      let mt2 = if mi2 < len(ps2) {
+                        ir_ty(ps2[mi2])
+                      } else {
+                        IrTy.I64
+                      };
+                      margs.push(Val.Reg(materialize(mut lw, args.get(mi2).get(), mt2)));
+                      mi2 += 1;
+                    }
+                  }
+                  if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {
+                    return Val.Reg(lw.f.emit(lw.cur, ir_ty(rs2[0]), IrOp.Call(callee2, margs)));
+                  }
+                  let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee2, margs));
+                  return Val.I64(0);
+                }
+              }
+              // THE MAC REFUSAL'S ISEL SEAT (the whole-gate
+              // run's catch, 2026-11-20): the road-3 named
+              // refusal MOVED OUT of the lower whole — the
+              // lower walks DEAD bodies (the std packages'
+              // E1-carrying fns, pruned at the isel per
+              // program), and refusing there broke every mac
+              // build whose std graph carries them
+              // (native106's read_dir died at open_raw). The
+              // isel sees only LIVE bodies: the named law now
+              // fires exactly at the live call sites, the
+              // dead bodies lower plain and drop out — the
+              // shim/std exemption whack-a-mole retired
+              if len(rs2) > 0 && !same(rs2[0], Ty.Unit) {
+                return Val.Reg(lw.f.emit(lw.cur, ir_ty(rs2[0]), IrOp.Call(key, args)));
+              }
+              let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(key, args));
+              return Val.I64(0);
+            },
+            _ => {},
+          }
         }
-      },
-      Option.None => {},
+      }
     }
   }
   // Enum.Variant(payload) through the CALL shape: a two-segment
@@ -319,45 +313,42 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
   if callee.kind == NodeKind.Path && callee.segs.len() == 2 {
     let ename = callee.segs.get(0).get();
     let vname = callee.segs.get(1).get();
-    match lookup_type(lw.ck, lw.ck.cur_mod, ename) {
-      Option.Some(ts) => {
-        if ts.decl.kind == NodeKind.EnumDecl {
-          // a GENERIC enum constructs per INSTANCE: the call's
-          // own type carries the instance (annotation-driven or
-          // payload-inferred at the checker) — App args route
-          // through elayout_of_inst (H1.20)
-          let et = expr_ty(mut lw.ck, e, want);
-          if lw.ck.err != "" {
-            lw.ck.err = "";
-          }
-          match et {
-            Ty.App(n2, iargs, _) => {
-              if n2 == ename && len(iargs) > 0 {
-                match elay_for(mut lw, Ty.App(ename, iargs, "")) {
-                  Result.Ok(el) => {
-                    return wc.low_variant_ctor_w(mut lw, ts.decl, el, vname, e.args, e.arg_names);
-                  },
-                  Result.Err(msg) => {
-                    lw.err = "lowering: " + msg;
-                    return Val.I64(0);
-                  },
-                }
-              }
-            },
-            _ => {},
-          }
-          match elay_for(mut lw, Ty.App(ename, ls_empty(), "")) {
-            Result.Ok(el) => {
-              return wc.low_variant_ctor_w(mut lw, ts.decl, el, vname, e.args, e.arg_names);
-            },
-            Result.Err(msg) => {
-              lw.err = "lowering: " + msg;
-              return Val.I64(0);
-            },
-          }
+    if let Option.Some(ts) = lookup_type(lw.ck, lw.ck.cur_mod, ename) {
+      if ts.decl.kind == NodeKind.EnumDecl {
+        // a GENERIC enum constructs per INSTANCE: the call's
+        // own type carries the instance (annotation-driven or
+        // payload-inferred at the checker) — App args route
+        // through elayout_of_inst (H1.20)
+        let et = expr_ty(mut lw.ck, e, want);
+        if lw.ck.err != "" {
+          lw.ck.err = "";
         }
-      },
-      Option.None => {},
+        match et {
+          Ty.App(n2, iargs, _) => {
+            if n2 == ename && len(iargs) > 0 {
+              match elay_for(mut lw, Ty.App(ename, iargs, "")) {
+                Result.Ok(el) => {
+                  return wc.low_variant_ctor_w(mut lw, ts.decl, el, vname, e.args, e.arg_names);
+                },
+                Result.Err(msg) => {
+                  lw.err = "lowering: " + msg;
+                  return Val.I64(0);
+                },
+              }
+            }
+          },
+          _ => {},
+        }
+        match elay_for(mut lw, Ty.App(ename, ls_empty(), "")) {
+          Result.Ok(el) => {
+            return wc.low_variant_ctor_w(mut lw, ts.decl, el, vname, e.args, e.arg_names);
+          },
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return Val.I64(0);
+          },
+        }
+      }
     }
   }
   // a call through a FN VALUE: the callee is an expression of fn
@@ -384,25 +375,19 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
   let name = callee.segs.get(0).get();
   // a LOCAL binding shadowing any fn symbol: the value call
   {
-    match lookup_bind(lw, name) {
-      Option.Some(b) => {
-        if is_fn_ty(b.ty) {
-          return low_fn_value_call(mut lw, e, want, wc);
-        }
-      },
-      Option.None => {},
+    if let Option.Some(b) = lookup_bind(lw, name) {
+      if is_fn_ty(b.ty) {
+        return low_fn_value_call(mut lw, e, want, wc);
+      }
     }
   };
   // a CAPTURE shadowing any fn symbol (a closure body calling a
   // captured fn value): the pair loads from the box
   {
-    match cap_lookup(lw, name) {
-      Option.Some(ce) => {
-        if is_fn_ty(ce.ty) {
-          return low_fn_value_call(mut lw, e, want, wc);
-        }
-      },
-      Option.None => {},
+    if let Option.Some(ce) = cap_lookup(lw, name) {
+      if is_fn_ty(ce.ty) {
+        return low_fn_value_call(mut lw, e, want, wc);
+      }
     }
   };
   if name == "len" {
@@ -920,81 +905,60 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
     return Val.I64(0);
   }
   // a BARE variant ctor by consumer want (Some(1), Ok(2), Red(3))
-  match bare_ctor_enum(mut lw, name, want) {
-    Option.Some(el) => {
-      return wc.low_variant_ctor_w(mut lw, el.decl, el, name, e.args, e.arg_names);
-    },
-    Option.None => {},
+  if let Option.Some(el) = bare_ctor_enum(mut lw, name, want) {
+    return wc.low_variant_ctor_w(mut lw, el.decl, el, name, e.args, e.arg_names);
   }
   // the candidates: this module's overload set, then the prelude's
   let mut cands: Vec[Node] = Vec.default();
   let mut homes: Vec[Module] = Vec.default();
-  match syms_of(lw.ck, lw.ck.cur_mod) {
-    Option.Some(ms) => {
-      match ms.fns.get(name) {
-        Option.Some(overs) => {
-          let mut i: usize = 0;
-          while i < overs.len() {
-            push_cand_unique(mut cands, mut homes, overs.get(i).get().f, overs.get(i).get().home);
-            i += 1;
-          }
-        },
-        Option.None => {},
-      }
-    },
-    Option.None => {},
-  }
-  match lw.ck.pre.fns.get(name) {
-    Option.Some(overs) => {
+  if let Option.Some(ms) = syms_of(lw.ck, lw.ck.cur_mod) {
+    if let Option.Some(overs) = ms.fns.get(name) {
       let mut i: usize = 0;
       while i < overs.len() {
-        // THE METHOD-ROW FILTER (G6's superdiff find, the
-        // pipelines row): the prelude's method groups (B2's
-        // Option/Result rows) key their simple names into the
-        // pre table — `map` gathers Option.map and Result.map
-        // beside any free map — and as same-arity generics they
-        // refuse what the checker itself resolved. A method row
-        // (its first param named self) never joins the FREE-call
-        // lane: dot syntax owns it (UFCS is §9.3's never list)
-        let o = overs.get(i).get();
-        let mut is_method = false;
-        if o.f.params.len() > 0 && o.f.params.get(0).get().name == "self" {
-          is_method = true;
-        }
-        if !is_method {
-          push_cand_unique(mut cands, mut homes, o.f, o.home);
-        }
+        push_cand_unique(mut cands, mut homes, overs.get(i).get().f, overs.get(i).get().home);
         i += 1;
       }
-    },
-    Option.None => {},
+    }
+  }
+  if let Option.Some(overs) = lw.ck.pre.fns.get(name) {
+    let mut i: usize = 0;
+    while i < overs.len() {
+      // THE METHOD-ROW FILTER (G6's superdiff find, the
+      // pipelines row): the prelude's method groups (B2's
+      // Option/Result rows) key their simple names into the
+      // pre table — `map` gathers Option.map and Result.map
+      // beside any free map — and as same-arity generics they
+      // refuse what the checker itself resolved. A method row
+      // (its first param named self) never joins the FREE-call
+      // lane: dot syntax owns it (UFCS is §9.3's never list)
+      let o = overs.get(i).get();
+      let mut is_method = false;
+      if o.f.params.len() > 0 && o.f.params.get(0).get().name == "self" {
+        is_method = true;
+      }
+      if !is_method {
+        push_cand_unique(mut cands, mut homes, o.f, o.home);
+      }
+      i += 1;
+    }
   }
   // item-imported fns (use other.f;): the home's full overload set
   // rides the name — the checker's call_candidates law
-  match lw.ck.cur_mod.imports.get(name) {
-    Option.Some(b) => {
-      if !b.is_module {
-        let it = b.item.get();
-        if it.kind == NodeKind.Fn {
-          match syms_of(lw.ck, b.home.get()) {
-            Option.Some(hs) => {
-              match hs.fns.get(it.name) {
-                Option.Some(overs) => {
-                  let mut i: usize = 0;
-                  while i < overs.len() {
-                    push_cand_unique(mut cands, mut homes, overs.get(i).get().f, overs.get(i).get().home);
-                    i += 1;
-                  }
-                },
-                Option.None => {},
-              }
-            },
-            Option.None => {},
+  if let Option.Some(b) = lw.ck.cur_mod.imports.get(name) {
+    if !b.is_module {
+      let it = b.item.get();
+      if it.kind == NodeKind.Fn {
+        if let Option.Some(hs) = syms_of(lw.ck, b.home.get()) {
+          if let Option.Some(overs) = hs.fns.get(it.name) {
+            let mut i: usize = 0;
+            while i < overs.len() {
+              push_cand_unique(mut cands, mut homes, overs.get(i).get().f, overs.get(i).get().home);
+              i += 1;
+            }
           }
         }
       }
-    },
-    Option.None => {},
+    }
   }
   // arity filter (the checker's law: a variadic's extras pack into
   // the rest slice, so a call past the fixed params matches), then
@@ -1123,11 +1087,8 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
     args.push(rv);
   }
   let mut ret_t = Ty.Unit;
-  match target.ret {
-    Option.Some(r) => {
-      ret_t = r;
-    },
-    Option.None => {},
+  if let Option.Some(r) = target.ret {
+    ret_t = r;
   }
   let ir_name = ir_fn_name(ihome, target);
   if same(ret_t, Ty.Unit) {

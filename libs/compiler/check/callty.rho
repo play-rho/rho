@@ -81,13 +81,10 @@ use varty.printf_anchor_ok;
 fn repr_c_call_seat(mut ck: Ck, fname: string, t: Ty) {
   match t {
     Ty.App(name, _args, _stamp) => {
-      match lookup_type(ck, ck.cur_mod, name) {
-        Option.Some(ts) => {
-          if ts.decl.kind == NodeKind.StructDecl && ts.decl.repr_c && ts.decl.gparams.len() == 0 {
-            bail(mut ck, "the by-value repr(C) crossing needs the FFI machinery (W.ffi-native, 0.4.0): '" + fname + "' crosses '" + render(t) + "' by value — the signature is law, the call seat is the dlopen row");
-          }
-        },
-        Option.None => {},
+      if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, name) {
+        if ts.decl.kind == NodeKind.StructDecl && ts.decl.repr_c && ts.decl.gparams.len() == 0 {
+          bail(mut ck, "the by-value repr(C) crossing needs the FFI machinery (W.ffi-native, 0.4.0): '" + fname + "' crosses '" + render(t) + "' by value — the signature is law, the call seat is the dlopen row");
+        }
       }
     },
     _ => {},
@@ -95,11 +92,8 @@ fn repr_c_call_seat(mut ck: Ck, fname: string, t: Ty) {
 }
 pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> Ty {
   let mut callee: Option[Node] = Option.None;
-  match e.callee {
-    Option.Some(c) => {
-      callee = Option.Some(c);
-    },
-    Option.None => {},
+  if let Option.Some(c) = e.callee {
+    callee = Option.Some(c);
   }
   match callee {
     Option.None => {
@@ -151,94 +145,88 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
       // ck_call branch; the lowering resolves the name to the
       // import's index)
       if c.segs.len() == 1 {
-        match resolve_path(ck, ck.cur_mod, c.segs) {
-          Option.Some(sm) => {
-            match sm.item {
-              Option.Some(it) => {
-                if it.kind == NodeKind.ExternDecl && len(it.ext_mod) > 0 {
-                  match it.ty_ann {
-                    Option.Some(Ty.Fn(ps2, rs2)) => {
-                      // D2-LNX cut 5: the C variadic tail — the
-                      // trailing `...` marker (lawful on the C lane
-                      // alone; the decl walk refused every other
-                      // seat) widens the call's arity law to
-                      // `>= named` and each extra must be a C scalar
-                      // by the same whitelist (boot's check_call.c
-                      // twin)
-                      let va_tail = it.ext_mod == "C" && len(ps2) >= 2 && match ps2[len(ps2) - 1] {
-                        Ty.Variad => {
-                          true
-                        },
-                        _ => {
-                          false
-                        },
-                      };
-                      let named2 = if va_tail {
-                        len(ps2) - 1
-                      } else {
-                        len(ps2)
-                      };
-                      // W.0.4.0 §31.4 (3b): the by-value repr(C)
-                      // crossing's CALL seat rides W.ffi-native (the
-                      // dlopen row) — the signature is law, the call
-                      // machinery is not built; refuse loudly, never
-                      // pass a reference where C expects bytes
-                      let mut ci: usize = 0;
-                      while ci < named2 {
-                        repr_c_call_seat(mut ck, name, ps2[ci]);
-                        ci += 1;
-                      }
-                      if len(rs2) == 1 {
-                        repr_c_call_seat(mut ck, name, rs2[0]);
-                      }
-                      let mut i2: usize = 0;
-                      while i2 < e.args.len() {
-                        let mut pw2: Option[Ty] = Option.None;
-                        if i2 < named2 {
-                          pw2 = Option.Some(ps2[i2 as usize]);
-                        }
-                        let at2 = wc.expr_ty_w(mut ck, e.args.get(i2).get(), pw2);
-                        // the call lane's same-type law (the want
-                        // adapts literals only — the extern lane had
-                        // the want-without-compare hole in BOTH
-                        // twins)
-                        if i2 < named2 && !same(ps2[i2 as usize], at2) && !ty_is_err(at2) {
-                          bail(mut ck, "argument " + format("{}", i2 as i64 + 1) + " of '" + name + "' must be '" + render(ps2[i2 as usize]) + "', got '" + render(at2) + "'");
-                          return Ty.Err;
-                        }
-                        // the variadic extras: a C scalar each (the
-                        // same whitelist — the managed seat refuses
-                        // by name)
-                        if i2 >= named2 && va_tail && !ty_is_err(at2) && !c_lane_seat_ok(ck, ck.cur_mod, at2) {
-                          bail(mut ck, "the variadic extras of '" + name + "' cross as C scalars (integers, floats, bool, ptr[T], a payload-free enum) — '" + render(at2) + "' is managed");
-                          return Ty.Err;
-                        }
-                        i2 += 1;
-                      }
-                      if e.args.len() < named2 || !va_tail && e.args.len() > named2 {
-                        bail(mut ck, "'" + name + "' takes " + if va_tail {
-                          "at least "
-                        } else {
-                          ""
-                        } + format("{}", named2 as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
-                        return Ty.Err;
-                      }
-                      if len(rs2) > 0 {
-                        return rs2[0];
-                      }
-                      return Ty.Unit;
+        // D2-LNX cut 5: the C variadic tail — the
+        // trailing `...` marker (lawful on the C lane
+        // alone; the decl walk refused every other
+        // seat) widens the call's arity law to
+        // `>= named` and each extra must be a C scalar
+        // by the same whitelist (boot's check_call.c
+        // twin)
+        // W.0.4.0 §31.4 (3b): the by-value repr(C)
+        // crossing's CALL seat rides W.ffi-native (the
+        // dlopen row) — the signature is law, the call
+        // machinery is not built; refuse loudly, never
+        // pass a reference where C expects bytes
+        // the call lane's same-type law (the want
+        // adapts literals only — the extern lane had
+        // the want-without-compare hole in BOTH
+        // twins)
+        // the variadic extras: a C scalar each (the
+        // same whitelist — the managed seat refuses
+        // by name)
+        if let Option.Some(sm) = resolve_path(ck, ck.cur_mod, c.segs) {
+          if let Option.Some(it) = sm.item {
+            if it.kind == NodeKind.ExternDecl && len(it.ext_mod) > 0 {
+              match it.ty_ann {
+                Option.Some(Ty.Fn(ps2, rs2)) => {
+                  let va_tail = it.ext_mod == "C" && len(ps2) >= 2 && match ps2[len(ps2) - 1] {
+                    Ty.Variad => {
+                      true
                     },
                     _ => {
-                      bail(mut ck, "'" + name + "' is not callable");
-                      return Ty.Err;
+                      false
                     },
+                  };
+                  let named2 = if va_tail {
+                    len(ps2) - 1
+                  } else {
+                    len(ps2)
+                  };
+                  let mut ci: usize = 0;
+                  while ci < named2 {
+                    repr_c_call_seat(mut ck, name, ps2[ci]);
+                    ci += 1;
                   }
-                }
-              },
-              Option.None => {},
+                  if len(rs2) == 1 {
+                    repr_c_call_seat(mut ck, name, rs2[0]);
+                  }
+                  let mut i2: usize = 0;
+                  while i2 < e.args.len() {
+                    let mut pw2: Option[Ty] = Option.None;
+                    if i2 < named2 {
+                      pw2 = Option.Some(ps2[i2 as usize]);
+                    }
+                    let at2 = wc.expr_ty_w(mut ck, e.args.get(i2).get(), pw2);
+                    if i2 < named2 && !same(ps2[i2 as usize], at2) && !ty_is_err(at2) {
+                      bail(mut ck, "argument " + format("{}", i2 as i64 + 1) + " of '" + name + "' must be '" + render(ps2[i2 as usize]) + "', got '" + render(at2) + "'");
+                      return Ty.Err;
+                    }
+                    if i2 >= named2 && va_tail && !ty_is_err(at2) && !c_lane_seat_ok(ck, ck.cur_mod, at2) {
+                      bail(mut ck, "the variadic extras of '" + name + "' cross as C scalars (integers, floats, bool, ptr[T], a payload-free enum) — '" + render(at2) + "' is managed");
+                      return Ty.Err;
+                    }
+                    i2 += 1;
+                  }
+                  if e.args.len() < named2 || !va_tail && e.args.len() > named2 {
+                    bail(mut ck, "'" + name + "' takes " + if va_tail {
+                      "at least "
+                    } else {
+                      ""
+                    } + format("{}", named2 as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
+                    return Ty.Err;
+                  }
+                  if len(rs2) > 0 {
+                    return rs2[0];
+                  }
+                  return Ty.Unit;
+                },
+                _ => {
+                  bail(mut ck, "'" + name + "' is not callable");
+                  return Ty.Err;
+                },
+              }
             }
-          },
-          Option.None => {},
+          }
         }
       }
       // the builtin f64_sqrt(x): the hardware root — one f64
@@ -328,15 +316,12 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
       } else if c.segs.len() == 2 {
         // Enum.Variant(payload) — a variant constructor
         let ename = c.segs.get(0).get();
-        match lookup_type(ck, ck.cur_mod, ename) {
-          Option.Some(ts) => {
-            if ts.decl.kind == NodeKind.EnumDecl {
-              // the consumer's want carries the instance (a bare
-              // Option.None return types at the fn's own Option[T])
-              return variant_ctor_ty(mut ck, e, ts.decl, c.segs.get(1).get(), want, wc);
-            }
-          },
-          Option.None => {},
+        // the consumer's want carries the instance (a bare
+        // Option.None return types at the fn's own Option[T])
+        if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, ename) {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            return variant_ctor_ty(mut ck, e, ts.decl, c.segs.get(1).get(), want, wc);
+          }
         }
         match resolve_path(ck, ck.cur_mod, c.segs) {
           Option.Some(sm) => {
@@ -377,29 +362,23 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
       if cands.len() == 0 {
         // a bare variant constructor by the consumer type (Ok(1),
         // None): the consumer's enum owns the name
-        match want {
-          Option.Some(w) => {
-            match w {
-              Ty.App(wn, wa, _) => {
-                match lookup_type(ck, ck.cur_mod, wn) {
-                  Option.Some(ts) => {
-                    if ts.decl.kind == NodeKind.EnumDecl {
-                      let mut i: usize = 0;
-                      while i < ts.decl.variants.len() {
-                        if ts.decl.variants.get(i).get().name == name {
-                          return variant_ctor_ty(mut ck, e, ts.decl, name, want, wc);
-                        }
-                        i += 1;
-                      }
+        if let Option.Some(w) = want {
+          match w {
+            Ty.App(wn, wa, _) => {
+              if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, wn) {
+                if ts.decl.kind == NodeKind.EnumDecl {
+                  let mut i: usize = 0;
+                  while i < ts.decl.variants.len() {
+                    if ts.decl.variants.get(i).get().name == name {
+                      return variant_ctor_ty(mut ck, e, ts.decl, name, want, wc);
                     }
-                  },
-                  Option.None => {},
+                    i += 1;
+                  }
                 }
-              },
-              _ => {},
-            }
-          },
-          Option.None => {},
+              }
+            },
+            _ => {},
+          }
         }
         let owner = prelude_variant_owner(ck, name);
         if owner != "" {
@@ -434,11 +413,8 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
           if printf_anchor_ok(mut ck, e, wc) {
             picks.push(f);
             let mut rt = Ty.Unit;
-            match f.ret {
-              Option.Some(r) => {
-                rt = r;
-              },
-              Option.None => {},
+            if let Option.Some(r) = f.ret {
+              rt = r;
             }
             rets.push(rt);
             let mut no_tys: Vec[Ty] = Vec.default();
@@ -479,25 +455,22 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
         while i < need {
           let mut pt = Ty.Err;
           let mut pt_key = Ty.Err;
-          match f.params.get(i).get().ty {
-            Option.Some(t) => {
-              pt_key = ty_gparamize_fresh(t, cnames, fnames);
-              // 2c: a projection param resolves at the BOUND base
-              // (30.4) — the table's entry names the concrete
-              // type, the candidate's gparams carry the bounds
-              match pt_key {
-                Ty.Proj(_, _, _) => {
-                  pt_key = proj_resolve(mut ck, ty_gsub(pt_key, fnames, tys.items()), f.gparams);
-                },
-                _ => {},
-              }
-              pt = ty_wash_fresh(pt_key, cnames, fnames);
-            },
-            Option.None => {},
-          }
+          // 2c: a projection param resolves at the BOUND base
+          // (30.4) — the table's entry names the concrete
+          // type, the candidate's gparams carry the bounds
           // the arg's own checking rides the declared-rendered
           // want (a fresh spelling never reaches a diagnostic);
           // the unify rides the fresh key
+          if let Option.Some(t) = f.params.get(i).get().ty {
+            pt_key = ty_gparamize_fresh(t, cnames, fnames);
+            match pt_key {
+              Ty.Proj(_, _, _) => {
+                pt_key = proj_resolve(mut ck, ty_gsub(pt_key, fnames, tys.items()), f.gparams);
+              },
+              _ => {},
+            }
+            pt = ty_wash_fresh(pt_key, cnames, fnames);
+          }
           let at = wc.expr_ty_w(mut ck, e.args.get(i).get(), Option.Some(pt));
           if ty_is_err(at) {
             fits = false;
@@ -513,13 +486,10 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
               Ty.Dyn(tname2, _) => {
                 match at {
                   Ty.App(an, _, _) => {
-                    match lookup_type(ck, ck.cur_mod, tname2) {
-                      Option.Some(ts2) => {
-                        if ts2.decl.kind == NodeKind.TraitDecl && has_visible_impl(ck, ck.cur_mod, tname2, an) {
-                          dynco = true;
-                        }
-                      },
-                      Option.None => {},
+                    if let Option.Some(ts2) = lookup_type(ck, ck.cur_mod, tname2) {
+                      if ts2.decl.kind == NodeKind.TraitDecl && has_visible_impl(ck, ck.cur_mod, tname2, an) {
+                        dynco = true;
+                      }
                     }
                     if !dynco {
                       fits = false;
@@ -649,11 +619,8 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       return Ty.Err;
     }
     let mut el = at;
-    match want_el {
-      Option.Some(w) => {
-        el = w;
-      },
-      _ => {},
+    if let Option.Some(w) = want_el {
+      el = w;
     }
     if !(same(el, Ty.Bool) || is_int_ty(el)) {
       bail(mut ck, "Atomic[" + render(el) + "] holds one integer or bool (type-system §27-2); a managed value rides Shared");
@@ -688,11 +655,8 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
     let mut ref_ok = false;
     match at2 {
       Ty.App(aname, _, _) => {
-        match lookup_type(ck, ck.cur_mod, aname) {
-          Option.Some(ts2) => {
-            ref_ok = ts2.decl.kind == NodeKind.StructDecl;
-          },
-          Option.None => {},
+        if let Option.Some(ts2) = lookup_type(ck, ck.cur_mod, aname) {
+          ref_ok = ts2.decl.kind == NodeKind.StructDecl;
         }
       },
       _ => {},
@@ -708,19 +672,16 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
   // method shape
   if recv.kind == NodeKind.Path && recv.segs.len() == 1 {
     let ename = recv.segs.get(0).get();
-    match lookup_type(ck, ck.cur_mod, ename) {
-      Option.Some(ts) => {
-        if ts.decl.kind == NodeKind.EnumDecl {
-          let mut i: usize = 0;
-          while i < ts.decl.variants.len() {
-            if ts.decl.variants.get(i).get().name == e.name {
-              return variant_ctor_ty(mut ck, e, ts.decl, e.name, want, wc);
-            }
-            i += 1;
+    if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, ename) {
+      if ts.decl.kind == NodeKind.EnumDecl {
+        let mut i: usize = 0;
+        while i < ts.decl.variants.len() {
+          if ts.decl.variants.get(i).get().name == e.name {
+            return variant_ctor_ty(mut ck, e, ts.decl, e.name, want, wc);
           }
+          i += 1;
         }
-      },
-      Option.None => {},
+      }
     }
   }
   // module-qualified call: `use m;` then m.f(args) — the receiver
@@ -734,180 +695,162 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       si += 1;
     }
     combined.push(e.name);
-    match resolve_path(ck, ck.cur_mod, combined) {
-      Option.Some(s) => {
-        match s.f {
-          Option.Some(f) => {
-            // §24-8: the death-check hook is never callable
-            if is_drop_method(ck, f) {
-              bail(mut ck, "'drop' runs at the death check and cannot be called — write a second, ordinary method for explicit close and call it from 'drop'");
-              return Ty.Err;
-            }
-            // a GENERIC through a module binding: the raw signature
-            // would check args against tvars — inference owns the
-            // args and the site instantiation (the plain-call
-            // lane's law; boot's pick_overload twin)
-            if f.gparams.len() > 0 {
-              let mut cands: Vec[Node] = Vec.default();
-              match syms.syms_of(ck, home_of_fn(ck, f)) {
-                Option.Some(ms) => {
-                  match ms.fns.get(f.name) {
-                    Option.Some(overs) => {
-                      let mut oi: usize = 0;
-                      while oi < overs.len() {
-                        cands.push(overs.get(oi).get().f);
-                        oi += 1;
-                      }
-                    },
-                    Option.None => {},
-                  }
-                },
-                Option.None => {},
-              }
-              if cands.len() == 0 {
-                bail(mut ck, "no overloads visible for '" + f.name + "'");
-                return Ty.Err;
-              }
-              let mut picks: Vec[Node] = Vec.default();
-              let mut rets: Vec[Ty] = Vec.default();
-              let mut ptys: Vec[[]Ty] = Vec.default();
-              let mut ci: usize = 0;
-              while ci < cands.len() {
-                let cf = cands.get(ci).get();
-                let fixed = cf.params.len();
-                let variadic = fixed > 0 && cf.params.get(fixed - 1).get().variadic;
-                let mut need = fixed;
-                if variadic {
-                  need = fixed - 1;
-                }
-                if !variadic && e.args.len() != fixed || variadic && e.args.len() < need {
-                  ci += 1;
-                  continue;
-                }
-                let mut names: Vec[string] = Vec.default();
-                let mut tys: Vec[Ty] = Vec.default();
-                let mut gi: usize = 0;
-                while gi < cf.gparams.len() {
-                  names.push(cf.gparams.get(gi).get().name);
-                  tys.push(Ty.Err);
-                  gi += 1;
-                }
-                let mut cnames: Vec[string] = Vec.default();
-                let mut cgi: usize = 0;
-                while cgi < cf.gparams.len() {
-                  cnames.push(cf.gparams.get(cgi).get().name);
-                  cgi += 1;
-                }
-                // the variable-identity seam (rung (3)): fresh
-                // spellings inside the dance; the declared list
-                // stays the read-out's key
-                let fnames: Vec[string] = fresh_tvars(cf.gparams);
-                let mut fits = true;
-                let mut i: usize = 0;
-                while i < need {
-                  let mut pt = Ty.Err;
-                  let mut pt_key = Ty.Err;
-                  match cf.params.get(i).get().ty {
-                    Option.Some(t) => {
-                      pt_key = ty_gparamize_fresh(t, cnames, fnames);
-                      pt = ty_wash_fresh(pt_key, cnames, fnames);
-                    },
-                    Option.None => {},
-                  }
-                  let at = wc.expr_ty_w(mut ck, e.args.get(i).get(), Option.Some(pt));
-                  if ty_is_err(at) {
-                    fits = false;
-                  } else {
-                    // the plain lane's law: unify_into binds an
-                    // OPEN var and requires same-type once bound
-                    if !unify_into(mut ck, pt_key, at, fnames, mut tys) {
-                      fits = false;
-                    }
-                  }
-                  let mut marked = false;
-                  if i < e.arg_mut.len() {
-                    marked = e.arg_mut.get(i).get();
-                  }
-                  if marked != cf.params.get(i).get().is_mut {
-                    fits = false;
-                  }
-                  i += 1;
-                }
-                if fits && cf.gparams.len() > 0 {
-                  if !bounds_ok(mut ck, cf, names, mut tys) {
-                    fits = false;
-                  }
-                }
-                if fits {
-                  picks.push(cf);
-                  rets.push(fn_ret_of_subst(cf, names, tys));
-                  ptys.push(tys.items());
-                }
-                ci += 1;
-              }
-              if picks.len() == 1 {
-                let pf = picks.get(0).get();
-                if pf.gparams.len() > 0 {
-                  let its = ptys.get(0).get();
-                  let mut bound = true;
-                  for bi in 0..len(its) {
-                    if same(its[bi], Ty.Err) {
-                      bound = false;
-                    }
-                    match its[bi] {
-                      Ty.Var(_) => {
-                        bound = false;
-                      },
-                      _ => {},
-                    }
-                  }
-                  if bound {
-                    let _ic = wc.instantiate_w(mut ck, pf, home_of_fn(ck, pf), its);
-                  }
-                }
-                return rets.get(0).get();
-              }
-              if picks.len() > 1 {
-                bail(mut ck, "ambiguous call to '" + f.name + "'");
-                return Ty.Err;
-              }
-              bail(mut ck, "no overload of '" + f.name + "' matches the argument types");
-              return Ty.Err;
-            }
-            if e.args.len() != f.params.len() {
-              bail(mut ck, "'" + e.name + "' expects " + format("{}", f.params.len() as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
-              return Ty.Err;
-            }
-            let mut pi: usize = 0;
-            while pi < f.params.len() {
-              let mut pt = Ty.Err;
-              match f.params.get(pi).get().ty {
-                Option.Some(t) => {
-                  pt = t;
-                },
-                Option.None => {},
-              }
-              let at = wc.expr_ty_w(mut ck, e.args.get(pi).get(), Option.Some(pt));
-              // boot's exact call-arg wording (ordinal + callee,
-              // pinned across compilers by the diag suites)
-              if !ty_is_err(at) && !same(pt, at) {
-                bail(mut ck, "argument " + format("{}", pi as i64 + 1) + " of '" + f.name + "' has type '" + render(at) + "', expected '" + render(pt) + "'");
-              }
-              pi += 1;
-            }
-            match f.ret {
-              Option.Some(r) => {
-                return r;
-              },
-              Option.None => {
-                return Ty.Unit;
-              },
-            }
-          },
-          Option.None => {},
+    // §24-8: the death-check hook is never callable
+    // a GENERIC through a module binding: the raw signature
+    // would check args against tvars — inference owns the
+    // args and the site instantiation (the plain-call
+    // lane's law; boot's pick_overload twin)
+    // the variable-identity seam (rung (3)): fresh
+    // spellings inside the dance; the declared list
+    // stays the read-out's key
+    // the plain lane's law: unify_into binds an
+    // OPEN var and requires same-type once bound
+    // boot's exact call-arg wording (ordinal + callee,
+    // pinned across compilers by the diag suites)
+    if let Option.Some(s) = resolve_path(ck, ck.cur_mod, combined) {
+      if let Option.Some(f) = s.f {
+        if is_drop_method(ck, f) {
+          bail(mut ck, "'drop' runs at the death check and cannot be called — write a second, ordinary method for explicit close and call it from 'drop'");
+          return Ty.Err;
         }
-      },
-      Option.None => {},
+        if f.gparams.len() > 0 {
+          let mut cands: Vec[Node] = Vec.default();
+          if let Option.Some(ms) = syms.syms_of(ck, home_of_fn(ck, f)) {
+            if let Option.Some(overs) = ms.fns.get(f.name) {
+              let mut oi: usize = 0;
+              while oi < overs.len() {
+                cands.push(overs.get(oi).get().f);
+                oi += 1;
+              }
+            }
+          }
+          if cands.len() == 0 {
+            bail(mut ck, "no overloads visible for '" + f.name + "'");
+            return Ty.Err;
+          }
+          let mut picks: Vec[Node] = Vec.default();
+          let mut rets: Vec[Ty] = Vec.default();
+          let mut ptys: Vec[[]Ty] = Vec.default();
+          let mut ci: usize = 0;
+          while ci < cands.len() {
+            let cf = cands.get(ci).get();
+            let fixed = cf.params.len();
+            let variadic = fixed > 0 && cf.params.get(fixed - 1).get().variadic;
+            let mut need = fixed;
+            if variadic {
+              need = fixed - 1;
+            }
+            if !variadic && e.args.len() != fixed || variadic && e.args.len() < need {
+              ci += 1;
+              continue;
+            }
+            let mut names: Vec[string] = Vec.default();
+            let mut tys: Vec[Ty] = Vec.default();
+            let mut gi: usize = 0;
+            while gi < cf.gparams.len() {
+              names.push(cf.gparams.get(gi).get().name);
+              tys.push(Ty.Err);
+              gi += 1;
+            }
+            let mut cnames: Vec[string] = Vec.default();
+            let mut cgi: usize = 0;
+            while cgi < cf.gparams.len() {
+              cnames.push(cf.gparams.get(cgi).get().name);
+              cgi += 1;
+            }
+            let fnames: Vec[string] = fresh_tvars(cf.gparams);
+            let mut fits = true;
+            let mut i: usize = 0;
+            while i < need {
+              let mut pt = Ty.Err;
+              let mut pt_key = Ty.Err;
+              if let Option.Some(t) = cf.params.get(i).get().ty {
+                pt_key = ty_gparamize_fresh(t, cnames, fnames);
+                pt = ty_wash_fresh(pt_key, cnames, fnames);
+              }
+              let at = wc.expr_ty_w(mut ck, e.args.get(i).get(), Option.Some(pt));
+              if ty_is_err(at) {
+                fits = false;
+              } else {
+                if !unify_into(mut ck, pt_key, at, fnames, mut tys) {
+                  fits = false;
+                }
+              }
+              let mut marked = false;
+              if i < e.arg_mut.len() {
+                marked = e.arg_mut.get(i).get();
+              }
+              if marked != cf.params.get(i).get().is_mut {
+                fits = false;
+              }
+              i += 1;
+            }
+            if fits && cf.gparams.len() > 0 {
+              if !bounds_ok(mut ck, cf, names, mut tys) {
+                fits = false;
+              }
+            }
+            if fits {
+              picks.push(cf);
+              rets.push(fn_ret_of_subst(cf, names, tys));
+              ptys.push(tys.items());
+            }
+            ci += 1;
+          }
+          if picks.len() == 1 {
+            let pf = picks.get(0).get();
+            if pf.gparams.len() > 0 {
+              let its = ptys.get(0).get();
+              let mut bound = true;
+              for bi in 0..len(its) {
+                if same(its[bi], Ty.Err) {
+                  bound = false;
+                }
+                match its[bi] {
+                  Ty.Var(_) => {
+                    bound = false;
+                  },
+                  _ => {},
+                }
+              }
+              if bound {
+                let _ic = wc.instantiate_w(mut ck, pf, home_of_fn(ck, pf), its);
+              }
+            }
+            return rets.get(0).get();
+          }
+          if picks.len() > 1 {
+            bail(mut ck, "ambiguous call to '" + f.name + "'");
+            return Ty.Err;
+          }
+          bail(mut ck, "no overload of '" + f.name + "' matches the argument types");
+          return Ty.Err;
+        }
+        if e.args.len() != f.params.len() {
+          bail(mut ck, "'" + e.name + "' expects " + format("{}", f.params.len() as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
+          return Ty.Err;
+        }
+        let mut pi: usize = 0;
+        while pi < f.params.len() {
+          let mut pt = Ty.Err;
+          if let Option.Some(t) = f.params.get(pi).get().ty {
+            pt = t;
+          }
+          let at = wc.expr_ty_w(mut ck, e.args.get(pi).get(), Option.Some(pt));
+          if !ty_is_err(at) && !same(pt, at) {
+            bail(mut ck, "argument " + format("{}", pi as i64 + 1) + " of '" + f.name + "' has type '" + render(at) + "', expected '" + render(pt) + "'");
+          }
+          pi += 1;
+        }
+        match f.ret {
+          Option.Some(r) => {
+            return r;
+          },
+          Option.None => {
+            return Ty.Unit;
+          },
+        }
+      }
     }
   }
   // an associated fn call: the receiver PATH names the owner type
@@ -918,11 +861,8 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
   // type; the resolution rides the module bindings
   let mut owner_ts: Option[TypeSym] = Option.None;
   if recv.kind == NodeKind.Path && recv.segs.len() == 1 {
-    match lookup_type(ck, ck.cur_mod, recv.segs.get(0).get()) {
-      Option.Some(ts0) => {
-        owner_ts = Option.Some(ts0);
-      },
-      Option.None => {},
+    if let Option.Some(ts0) = lookup_type(ck, ck.cur_mod, recv.segs.get(0).get()) {
+      owner_ts = Option.Some(ts0);
     }
   } else if recv.kind == NodeKind.Field {
     // the chain walk collects innermost-first; the qualified path
@@ -947,253 +887,238 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       segs.push(rev.get(ri).get());
     }
     if segs.len() >= 2 {
-      match resolve_path(ck, ck.cur_mod, segs) {
-        Option.Some(s9) => {
-          match s9.item {
-            Option.Some(it9) => {
-              if it9.kind == NodeKind.StructDecl || it9.kind == NodeKind.EnumDecl {
-                owner_ts = Option.Some(TypeSym { decl: it9, home: s9.home.get() });
-              }
-            },
-            Option.None => {},
+      if let Option.Some(s9) = resolve_path(ck, ck.cur_mod, segs) {
+        if let Option.Some(it9) = s9.item {
+          if it9.kind == NodeKind.StructDecl || it9.kind == NodeKind.EnumDecl {
+            owner_ts = Option.Some(TypeSym { decl: it9, home: s9.home.get() });
           }
-        },
-        Option.None => {},
+        }
       }
     }
   }
-  match owner_ts {
-    Option.Some(ts) => {
-      if ts.decl.kind == NodeKind.StructDecl || ts.decl.kind == NodeKind.EnumDecl {
-        let aname = ts.decl.name;
-        let assoc = method_candidates(ck, ck.cur_mod, aname, e.name);
-        let mut apicks: Vec[FnSym] = Vec.default();
-        let mut arets: Vec[Ty] = Vec.default();
-        let mut ai: usize = 0;
-        while ai < assoc.len() {
-          let af = assoc.get(ai).get().f;
-          // associated: the first param is NOT the bare self
-          let selfless = af.params.len() == 0 || af.params.get(0).get().ty != Option.None;
-          if !selfless {
-            ai += 1;
-            continue;
+  // associated: the first param is NOT the bare self
+  // the owner's variables BIND FROM THE ARGUMENTS (the
+  // §21 law's receiver-less side: a seated static fn's
+  // grafted T unifies with the argument that mentions
+  // it — Vec.with_capacity(4, 0) binds T := i32; the
+  // exact-`same` matcher alone refused every owner-var
+  // param render-identically, found at F3)
+  // the binding table carries ONLY the bound entries —
+  // an unbound owner var stays itself (a positional Err
+  // placeholder would substitute Ty.Err over the open
+  // var and refuse render-identically)
+  // prior bindings substitute into the declared seat
+  // the raw ret when nothing bound — the legacy
+  // consumers (the §25 want lane below) read the
+  // pre-identity App form ('open positions are the
+  // declared tvar'); the substitution applies only
+  // where the arguments actually seated the vars
+  // the PLAIN-owner SelfT ret (registered 2026-11-12,
+  // the ByteBuf.default() row): an impl method's
+  // `-> Self` substitutes the impl's target — the
+  // generic owners' lanes below substitute their own
+  // (the want lane, the instantiate lane), but a plain
+  // impl's ret came back RAW and the consumer read the
+  // unresolved 'Self' (same-module bodies worked — the
+  // Self walk resolves at home; only the cross-module
+  // plain impl broke)
+  // §25 (W.0.3.0a): a self-less GENERIC associated call
+  // takes its instance from the consumer's want (the
+  // variant-ctor law's own): let v: Vec[i32] = Vec.default().
+  // The generic-ness rides the OWNER's decl (an impl
+  // method's own gparams stay empty — the impl's [T]
+  // instantiates the struct's slot). THE TEMPLATE GUARD
+  // (boot's generic_ctx twin): inside a generic body the
+  // want-driven registration would seat a VAR-KEYED
+  // instance (default$T over a bare var) that the
+  // lowerer then refuses ("this element kind rides a
+  // later wave") — templates pass the GENERIC fn through
+  // and never register; the clone's re-check seats the
+  // concrete instance its own want carries
+  // the template ctx: NO registration (a
+  // var-keyed instance never lowers); the
+  // ret takes the want's shape — Self
+  // substituted AND the owner's own
+  // variables bound positionally from the
+  // want's args (the non-template branch's
+  // instantiate_method_g binding; a grafted
+  // ret Vec[T] once stayed raw and the
+  // annotation compared against an open
+  // var — the canary's second layer)
+  // THE IDENTITY LAW (rung (3)): the owner's
+  // vars bind from the want's args BEFORE
+  // the Self graft — the graft embeds the
+  // want's CALLER-side vars, and a later
+  // name-keyed bind over the owner's
+  // same-named gparams re-bound them (the
+  // double-wrap: Vec.default() at want
+  // Vec[weak[T]] read Vec[weak[weak[T]]]).
+  // Binding first, the grafted vars stay
+  // the caller's own — never the callee's keys
+  // the owner's own variables, receiver-args
+  // shape — the SelfT ret binds the instance
+  // inside the clone (instantiate_with's own
+  // law); the registry key keeps the shape
+  // the lowerer matches
+  // stamp the instance for the lowerer (a bare
+  // type-name receiver types as nothing there;
+  // texprs is unused on method calls)
+  // C-2a: the stamp's own row — addressed by
+  // the node's source seat (tail_offs's law:
+  // the tree has no node identity), the one
+  // body-level mutation the walk applies
+  if let Option.Some(ts) = owner_ts {
+    if ts.decl.kind == NodeKind.StructDecl || ts.decl.kind == NodeKind.EnumDecl {
+      let aname = ts.decl.name;
+      let assoc = method_candidates(ck, ck.cur_mod, aname, e.name);
+      let mut apicks: Vec[FnSym] = Vec.default();
+      let mut arets: Vec[Ty] = Vec.default();
+      let mut ai: usize = 0;
+      while ai < assoc.len() {
+        let af = assoc.get(ai).get().f;
+        let selfless = af.params.len() == 0 || af.params.get(0).get().ty != Option.None;
+        if !selfless {
+          ai += 1;
+          continue;
+        }
+        if e.args.len() != af.params.len() {
+          ai += 1;
+          continue;
+        }
+        let mut onames9: Vec[string] = Vec.default();
+        let mut gi9: usize = 0;
+        while gi9 < ts.decl.gparams.len() {
+          onames9.push(ts.decl.gparams.get(gi9).get().name);
+          gi9 += 1;
+        }
+        let mut bnames9: Vec[string] = Vec.default();
+        let mut btys9: Vec[Ty] = Vec.default();
+        let mut afits = true;
+        let mut pi2: usize = 0;
+        while pi2 < af.params.len() {
+          let mut apt = Ty.Err;
+          if let Option.Some(t) = af.params.get(pi2).get().ty {
+            apt = t;
           }
-          if e.args.len() != af.params.len() {
-            ai += 1;
-            continue;
-          }
-          // the owner's variables BIND FROM THE ARGUMENTS (the
-          // §21 law's receiver-less side: a seated static fn's
-          // grafted T unifies with the argument that mentions
-          // it — Vec.with_capacity(4, 0) binds T := i32; the
-          // exact-`same` matcher alone refused every owner-var
-          // param render-identically, found at F3)
-          let mut onames9: Vec[string] = Vec.default();
-          let mut gi9: usize = 0;
-          while gi9 < ts.decl.gparams.len() {
-            onames9.push(ts.decl.gparams.get(gi9).get().name);
-            gi9 += 1;
-          }
-          // the binding table carries ONLY the bound entries —
-          // an unbound owner var stays itself (a positional Err
-          // placeholder would substitute Ty.Err over the open
-          // var and refuse render-identically)
-          let mut bnames9: Vec[string] = Vec.default();
-          let mut btys9: Vec[Ty] = Vec.default();
-          let mut afits = true;
-          let mut pi2: usize = 0;
-          while pi2 < af.params.len() {
-            let mut apt = Ty.Err;
-            match af.params.get(pi2).get().ty {
-              Option.Some(t) => {
-                apt = t;
-              },
-              Option.None => {},
-            }
-            let aat = wc.expr_ty_w(mut ck, e.args.get(pi2).get(), Option.Some(apt));
-            // prior bindings substitute into the declared seat
-            let sub_apt = ty_gsub(ty_gparamize(apt, onames9), bnames9, btys9.items());
-            let mut ok9 = !ty_is_err(aat);
-            if ok9 {
-              match sub_apt {
-                Ty.Var(vn) => {
-                  let mut vi9: usize = 0;
-                  let mut hit9 = false;
-                  while vi9 < onames9.len() {
-                    if onames9.get(vi9).get() == vn {
-                      hit9 = true;
-                      let mut bound9 = false;
-                      let mut bi9: usize = 0;
-                      while bi9 < bnames9.len() {
-                        if bnames9.get(bi9).get() == vn {
-                          bound9 = true;
-                          if !same(btys9.get(bi9).get(), aat) {
-                            ok9 = false;
-                          }
+          let aat = wc.expr_ty_w(mut ck, e.args.get(pi2).get(), Option.Some(apt));
+          let sub_apt = ty_gsub(ty_gparamize(apt, onames9), bnames9, btys9.items());
+          let mut ok9 = !ty_is_err(aat);
+          if ok9 {
+            match sub_apt {
+              Ty.Var(vn) => {
+                let mut vi9: usize = 0;
+                let mut hit9 = false;
+                while vi9 < onames9.len() {
+                  if onames9.get(vi9).get() == vn {
+                    hit9 = true;
+                    let mut bound9 = false;
+                    let mut bi9: usize = 0;
+                    while bi9 < bnames9.len() {
+                      if bnames9.get(bi9).get() == vn {
+                        bound9 = true;
+                        if !same(btys9.get(bi9).get(), aat) {
+                          ok9 = false;
                         }
-                        bi9 += 1;
                       }
-                      if !bound9 {
-                        bnames9.push(vn);
-                        btys9.push(aat);
-                      }
+                      bi9 += 1;
                     }
-                    vi9 += 1;
-                  }
-                  if !hit9 {
-                    if !same(sub_apt, aat) {
-                      ok9 = false;
+                    if !bound9 {
+                      bnames9.push(vn);
+                      btys9.push(aat);
                     }
                   }
-                },
-                _ => {
+                  vi9 += 1;
+                }
+                if !hit9 {
                   if !same(sub_apt, aat) {
                     ok9 = false;
                   }
-                },
+                }
+              },
+              _ => {
+                if !same(sub_apt, aat) {
+                  ok9 = false;
+                }
+              },
+            }
+          }
+          if !ok9 {
+            afits = false;
+          }
+          pi2 += 1;
+        }
+        if afits {
+          apicks.push(assoc.get(ai).get());
+          match af.ret {
+            Option.Some(r) => {
+              if bnames9.len() > 0 {
+                arets.push(ty_gsub(ty_gparamize(r, onames9), bnames9, btys9.items()));
+              } else {
+                arets.push(r);
               }
-            }
-            if !ok9 {
-              afits = false;
-            }
-            pi2 += 1;
+            },
+            Option.None => {
+              arets.push(Ty.Unit);
+            },
           }
-          if afits {
-            apicks.push(assoc.get(ai).get());
-            match af.ret {
-              Option.Some(r) => {
-                // the raw ret when nothing bound — the legacy
-                // consumers (the §25 want lane below) read the
-                // pre-identity App form ('open positions are the
-                // declared tvar'); the substitution applies only
-                // where the arguments actually seated the vars
-                if bnames9.len() > 0 {
-                  arets.push(ty_gsub(ty_gparamize(r, onames9), bnames9, btys9.items()));
-                } else {
-                  arets.push(r);
-                }
-              },
-              Option.None => {
-                arets.push(Ty.Unit);
-              },
-            }
-          }
-          ai += 1;
         }
-        if apicks.len() == 1 {
-          let apicked = apicks.get(0).get().f;
-          let ahome = apicks.get(0).get().home;
-          // the PLAIN-owner SelfT ret (registered 2026-11-12,
-          // the ByteBuf.default() row): an impl method's
-          // `-> Self` substitutes the impl's target — the
-          // generic owners' lanes below substitute their own
-          // (the want lane, the instantiate lane), but a plain
-          // impl's ret came back RAW and the consumer read the
-          // unresolved 'Self' (same-module bodies worked — the
-          // Self walk resolves at home; only the cross-module
-          // plain impl broke)
-          if ts.decl.gparams.len() == 0 {
-            let mut selfnames: Vec[string] = Vec.default();
-            selfnames.push("Self");
-            let selftys = make([]Ty, 1, Ty.App(aname, [], ""));
-            arets.set(0, ty_gsub(arets.get(0).get(), selfnames, selftys));
-          }
-          // §25 (W.0.3.0a): a self-less GENERIC associated call
-          // takes its instance from the consumer's want (the
-          // variant-ctor law's own): let v: Vec[i32] = Vec.default().
-          // The generic-ness rides the OWNER's decl (an impl
-          // method's own gparams stay empty — the impl's [T]
-          // instantiates the struct's slot). THE TEMPLATE GUARD
-          // (boot's generic_ctx twin): inside a generic body the
-          // want-driven registration would seat a VAR-KEYED
-          // instance (default$T over a bare var) that the
-          // lowerer then refuses ("this element kind rides a
-          // later wave") — templates pass the GENERIC fn through
-          // and never register; the clone's re-check seats the
-          // concrete instance its own want carries
-          if ts.decl.gparams.len() > 0 {
-            match want {
-              Option.Some(w) => {
-                match w {
-                  Ty.App(wname, wargs, _) => {
-                    if wname == aname && len(wargs) == ts.decl.gparams.len() {
-                      if ck.cur_gps.len() > 0 {
-                        // the template ctx: NO registration (a
-                        // var-keyed instance never lowers); the
-                        // ret takes the want's shape — Self
-                        // substituted AND the owner's own
-                        // variables bound positionally from the
-                        // want's args (the non-template branch's
-                        // instantiate_method_g binding; a grafted
-                        // ret Vec[T] once stayed raw and the
-                        // annotation compared against an open
-                        // var — the canary's second layer)
-                        // THE IDENTITY LAW (rung (3)): the owner's
-                        // vars bind from the want's args BEFORE
-                        // the Self graft — the graft embeds the
-                        // want's CALLER-side vars, and a later
-                        // name-keyed bind over the owner's
-                        // same-named gparams re-bound them (the
-                        // double-wrap: Vec.default() at want
-                        // Vec[weak[T]] read Vec[weak[weak[T]]]).
-                        // Binding first, the grafted vars stay
-                        // the caller's own — never the callee's keys
-                        let mut snames: Vec[string] = Vec.default();
-                        snames.push("Self");
-                        let mut stys = make([]Ty, 1, w);
-                        let mut onames: Vec[string] = Vec.default();
-                        let mut gi7: usize = 0;
-                        while gi7 < ts.decl.gparams.len() {
-                          onames.push(ts.decl.gparams.get(gi7).get().name);
-                          gi7 += 1;
-                        }
-                        let subr0 = ty_gsub(ty_gparamize(arets.get(0).get(), onames), onames, wargs);
-                        let subr = ty_gsub(subr0, snames, stys);
-                        arets.set(0, subr);
-                      } else {
-                        // the owner's own variables, receiver-args
-                        // shape — the SelfT ret binds the instance
-                        // inside the clone (instantiate_with's own
-                        // law); the registry key keeps the shape
-                        // the lowerer matches
-                        let mut inames2: Vec[string] = Vec.default();
-                        let mut gi6: usize = 0;
-                        while gi6 < ts.decl.gparams.len() {
-                          inames2.push(ts.decl.gparams.get(gi6).get().name);
-                          gi6 += 1;
-                        }
-                        let _acl = wc.instantiate_method_g_w(mut ck, apicked, ahome, inames2, wargs);
-                        // stamp the instance for the lowerer (a bare
-                        // type-name receiver types as nothing there;
-                        // texprs is unused on method calls)
-                        e.texprs = Vec.default();
-                        e.texprs.push(w);
-                        // C-2a: the stamp's own row — addressed by
-                        // the node's source seat (tail_offs's law:
-                        // the tree has no node identity), the one
-                        // body-level mutation the walk applies
-                        ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 1, ty: w, aux: 0, text: "" });
-                        return w;
-                      }
+        ai += 1;
+      }
+      if apicks.len() == 1 {
+        let apicked = apicks.get(0).get().f;
+        let ahome = apicks.get(0).get().home;
+        if ts.decl.gparams.len() == 0 {
+          let mut selfnames: Vec[string] = Vec.default();
+          selfnames.push("Self");
+          let selftys = make([]Ty, 1, Ty.App(aname, [], ""));
+          arets.set(0, ty_gsub(arets.get(0).get(), selfnames, selftys));
+        }
+        if ts.decl.gparams.len() > 0 {
+          if let Option.Some(w) = want {
+            match w {
+              Ty.App(wname, wargs, _) => {
+                if wname == aname && len(wargs) == ts.decl.gparams.len() {
+                  if ck.cur_gps.len() > 0 {
+                    let mut snames: Vec[string] = Vec.default();
+                    snames.push("Self");
+                    let mut stys = make([]Ty, 1, w);
+                    let mut onames: Vec[string] = Vec.default();
+                    let mut gi7: usize = 0;
+                    while gi7 < ts.decl.gparams.len() {
+                      onames.push(ts.decl.gparams.get(gi7).get().name);
+                      gi7 += 1;
                     }
-                  },
-                  _ => {},
+                    let subr0 = ty_gsub(ty_gparamize(arets.get(0).get(), onames), onames, wargs);
+                    let subr = ty_gsub(subr0, snames, stys);
+                    arets.set(0, subr);
+                  } else {
+                    let mut inames2: Vec[string] = Vec.default();
+                    let mut gi6: usize = 0;
+                    while gi6 < ts.decl.gparams.len() {
+                      inames2.push(ts.decl.gparams.get(gi6).get().name);
+                      gi6 += 1;
+                    }
+                    let _acl = wc.instantiate_method_g_w(mut ck, apicked, ahome, inames2, wargs);
+                    e.texprs = Vec.default();
+                    e.texprs.push(w);
+                    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 1, ty: w, aux: 0, text: "" });
+                    return w;
+                  }
                 }
               },
-              Option.None => {},
+              _ => {},
             }
           }
-          return arets.get(0).get();
         }
-        if apicks.len() > 1 {
-          bail(mut ck, "ambiguous associated fn '" + e.name + "' for '" + aname + "'");
-          return Ty.Err;
-        }
-        bail(mut ck, "no associated fn '" + e.name + "' for '" + aname + "' matches the argument types");
+        return arets.get(0).get();
+      }
+      if apicks.len() > 1 {
+        bail(mut ck, "ambiguous associated fn '" + e.name + "' for '" + aname + "'");
         return Ty.Err;
       }
-    },
-    Option.None => {},
+      bail(mut ck, "no associated fn '" + e.name + "' for '" + aname + "' matches the argument types");
+      return Ty.Err;
+    }
   }
   let rt = wc.expr_ty_w(mut ck, recv, Option.None);
   // weak views: the prelude's methods over the element type
@@ -1251,25 +1176,19 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
             let mut ai3: usize = 0;
             while ai3 < e.args.len() {
               let mut want3: Option[Ty] = Option.None;
-              match mem.params.get(ai3 + 1).get().ty {
-                Option.Some(pt4) => {
-                  // §32.2 constraint 4: the pins ride the WHOLE
-                  // signature — ty_dyn_pins binds the member's
-                  // Self-seat projections by the pin's seat name
-                  // first, ty_gsub the bare seat names after
-                  want3 = Option.Some(ty_gsub(ty_dyn_pins(pt4, dnames, dtys), dnames, dtys));
-                },
-                Option.None => {},
+              // §32.2 constraint 4: the pins ride the WHOLE
+              // signature — ty_dyn_pins binds the member's
+              // Self-seat projections by the pin's seat name
+              // first, ty_gsub the bare seat names after
+              if let Option.Some(pt4) = mem.params.get(ai3 + 1).get().ty {
+                want3 = Option.Some(ty_gsub(ty_dyn_pins(pt4, dnames, dtys), dnames, dtys));
               }
               let at4 = wc.expr_ty_w(mut ck, e.args.get(ai3).get(), want3);
-              match want3 {
-                Option.Some(w4) => {
-                  if !same(w4, at4) && !ty_is_err(at4) {
-                    bail(mut ck, "argument " + format("{}", (ai3 + 1) as i64) + " of '" + e.name + "' has type '" + render(at4) + "', expected '" + render(w4) + "'");
-                    return Ty.Err;
-                  }
-                },
-                Option.None => {},
+              if let Option.Some(w4) = want3 {
+                if !same(w4, at4) && !ty_is_err(at4) {
+                  bail(mut ck, "argument " + format("{}", (ai3 + 1) as i64) + " of '" + e.name + "' has type '" + render(at4) + "', expected '" + render(w4) + "'");
+                  return Ty.Err;
+                }
               }
               ai3 += 1;
             }
@@ -1301,42 +1220,36 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       for gp in ck.cur_gps.items() {
         if gp.name == n {
           for b in gp.bounds.items() {
-            match lookup_type(ck, ck.cur_mod, b) {
-              Option.Some(ts) => {
-                if ts.decl.kind == NodeKind.TraitDecl {
-                  for mem in ts.decl.members.items() {
-                    if mem.name == e.name && mem.params.len() == e.args.len() + 1 {
-                      // boot's ck_bound_method law whole: the
-                      // member's Self resolves against the RECEIVER
-                      // — the ret AND every parameter (ty_gsub's
-                      // SelfT arm) — and each argument types against
-                      // its substituted parameter by the consumer
-                      // rule. fn_ret_of rode the raw decl: the ret
-                      // kept an unresolved SelfT (session 81's
-                      // return-lane compare made it loud —
-                      // 'Pair[Self]' vs 'Pair[T]'), and the args
-                      // were never checked on this path at all
-                      let mut snames: Vec[string] = Vec.default();
-                      snames.push("Self");
-                      let recv = make([]Ty, 1, Ty.Var(n));
-                      let mut ai: usize = 0;
-                      while ai < e.args.len() {
-                        let mut want: Option[Ty] = Option.None;
-                        match mem.params.get(ai + 1).get().ty {
-                          Option.Some(pt) => {
-                            want = Option.Some(ty_gsub(pt, snames, recv));
-                          },
-                          Option.None => {},
-                        }
-                        let _ = wc.expr_ty_w(mut ck, e.args.get(ai).get(), want);
-                        ai += 1;
+            // boot's ck_bound_method law whole: the
+            // member's Self resolves against the RECEIVER
+            // — the ret AND every parameter (ty_gsub's
+            // SelfT arm) — and each argument types against
+            // its substituted parameter by the consumer
+            // rule. fn_ret_of rode the raw decl: the ret
+            // kept an unresolved SelfT (session 81's
+            // return-lane compare made it loud —
+            // 'Pair[Self]' vs 'Pair[T]'), and the args
+            // were never checked on this path at all
+            if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, b) {
+              if ts.decl.kind == NodeKind.TraitDecl {
+                for mem in ts.decl.members.items() {
+                  if mem.name == e.name && mem.params.len() == e.args.len() + 1 {
+                    let mut snames: Vec[string] = Vec.default();
+                    snames.push("Self");
+                    let recv = make([]Ty, 1, Ty.Var(n));
+                    let mut ai: usize = 0;
+                    while ai < e.args.len() {
+                      let mut want: Option[Ty] = Option.None;
+                      if let Option.Some(pt) = mem.params.get(ai + 1).get().ty {
+                        want = Option.Some(ty_gsub(pt, snames, recv));
                       }
-                      return ty_gsub(fn_ret_of(mem), snames, recv);
+                      let _ = wc.expr_ty_w(mut ck, e.args.get(ai).get(), want);
+                      ai += 1;
                     }
+                    return ty_gsub(fn_ret_of(mem), snames, recv);
                   }
                 }
-              },
-              Option.None => {},
+              }
             }
           }
         }
@@ -1580,29 +1493,26 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
     // call-through-field sugar (defect 18, boot's law): x.f(args)
     // with f a FIELD of fn type — retype as a field read plus a
     // fn-value call (the receiver expression rides unchanged)
-    match lookup_type(ck, ck.cur_mod, owner) {
-      Option.Some(ts) => {
-        if ts.decl.kind == NodeKind.StructDecl {
-          let mut fi2: usize = 0;
-          while fi2 < ts.decl.fields.len() {
-            if ts.decl.fields.get(fi2).get().name == e.name {
-              match ts.decl.fields.get(fi2).get().ty {
-                Ty.Fn(ps2, rs2) => {
-                  let mut fld = parse.node(NodeKind.Field, e.span);
-                  fld.lhs = e.lhs;
-                  fld.name = e.name;
-                  e.callee = Option.Some(fld);
-                  e.kind = NodeKind.Call;
-                  return call_ty(mut ck, e, want, wc);
-                },
-                _ => {},
-              }
+    if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, owner) {
+      if ts.decl.kind == NodeKind.StructDecl {
+        let mut fi2: usize = 0;
+        while fi2 < ts.decl.fields.len() {
+          if ts.decl.fields.get(fi2).get().name == e.name {
+            match ts.decl.fields.get(fi2).get().ty {
+              Ty.Fn(ps2, rs2) => {
+                let mut fld = parse.node(NodeKind.Field, e.span);
+                fld.lhs = e.lhs;
+                fld.name = e.name;
+                e.callee = Option.Some(fld);
+                e.kind = NodeKind.Call;
+                return call_ty(mut ck, e, want, wc);
+              },
+              _ => {},
             }
-            fi2 += 1;
           }
+          fi2 += 1;
         }
-      },
-      Option.None => {},
+      }
     }
     bail(mut ck, "no method '" + e.name + "' for '" + owner + "'");
     return Ty.Err;
@@ -1614,23 +1524,20 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
   // consumer's closure when the name was never imported)
   let mut gnames: Vec[string] = Vec.default();
   let mut gargs = make([]Ty, 0, Ty.Err);
-  match lookup_type_closure(ck, ck.cur_mod, owner) {
-    Option.Some(ots) => {
-      let mut gi: usize = 0;
-      while gi < ots.decl.gparams.len() {
-        gnames.push(ots.decl.gparams.get(gi).get().name);
-        gi += 1;
-      }
-      match rt {
-        Ty.App(rn, ra, _) => {
-          if rn == owner {
-            gargs = ra;
-          }
-        },
-        _ => {},
-      }
-    },
-    Option.None => {},
+  if let Option.Some(ots) = lookup_type_closure(ck, ck.cur_mod, owner) {
+    let mut gi: usize = 0;
+    while gi < ots.decl.gparams.len() {
+      gnames.push(ots.decl.gparams.get(gi).get().name);
+      gi += 1;
+    }
+    match rt {
+      Ty.App(rn, ra, _) => {
+        if rn == owner {
+          gargs = ra;
+        }
+      },
+      _ => {},
+    }
   }
   let mut picks: Vec[FnSym] = Vec.default();
   let mut rets: Vec[Ty] = Vec.default();
@@ -1716,15 +1623,12 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
     while i < need {
       let mut pt = Ty.Err;
       let mut pt_key = Ty.Err;
-      match f.params.get(i).get().ty {
-        Option.Some(t) => {
-          // 2c: a projection param resolves at the bound base (30.4) —
-          // the candidate's gparams carry the bounds
-          pt_key = proj_resolve(mut ck, ty_gsub(ty_gparamize_fresh(t, all_names, all_fnames), gfnames, gargs), f.gparams);
-          // the arg's checking want reads the DECLARED spellings
-          pt = ty_wash_fresh(pt_key, all_names, all_fnames);
-        },
-        Option.None => {},
+      // 2c: a projection param resolves at the bound base (30.4) —
+      // the candidate's gparams carry the bounds
+      // the arg's checking want reads the DECLARED spellings
+      if let Option.Some(t) = f.params.get(i).get().ty {
+        pt_key = proj_resolve(mut ck, ty_gsub(ty_gparamize_fresh(t, all_names, all_fnames), gfnames, gargs), f.gparams);
+        pt = ty_wash_fresh(pt_key, all_names, all_fnames);
       }
       let at = wc.expr_ty_w(mut ck, e.args.get(i - 1).get(), Option.Some(pt));
       if ty_is_err(at) {
@@ -1740,13 +1644,10 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
           Ty.Dyn(tname3, _) => {
             match at {
               Ty.App(an3, _, _) => {
-                match lookup_type(ck, ck.cur_mod, tname3) {
-                  Option.Some(ts3) => {
-                    if ts3.decl.kind == NodeKind.TraitDecl && has_visible_impl(ck, ck.cur_mod, tname3, an3) {
-                      dynco2 = true;
-                    }
-                  },
-                  Option.None => {},
+                if let Option.Some(ts3) = lookup_type(ck, ck.cur_mod, tname3) {
+                  if ts3.decl.kind == NodeKind.TraitDecl && has_visible_impl(ck, ck.cur_mod, tname3, an3) {
+                    dynco2 = true;
+                  }
                 }
                 if !dynco2 {
                   fits = false;

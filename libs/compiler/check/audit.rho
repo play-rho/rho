@@ -218,13 +218,10 @@ pub fn dyn_laws(mut ck: Ck, t: Ty) {
     let mut self_sig = ty_self_in(fn_ret_of(mem));
     let mut pp: usize = 1;
     while pp < mem.params.len() {
-      match mem.params.get(pp).get().ty {
-        Option.Some(pt) => {
-          if ty_self_in(pt) {
-            self_sig = true;
-          }
-        },
-        Option.None => {},
+      if let Option.Some(pt) = mem.params.get(pp).get().ty {
+        if ty_self_in(pt) {
+          self_sig = true;
+        }
       }
       pp += 1;
     }
@@ -332,11 +329,8 @@ pub fn dyn_coerce(mut ck: Ck, ann: Ty, got: Ty) -> bool {
   let mut ok = false;
   match got {
     Ty.App(gname, _, _) => {
-      match lookup_type(ck, ck.cur_mod, tr) {
-        Option.Some(ts) => {
-          ok = ts.decl.kind == NodeKind.TraitDecl && impls.has_visible_impl(ck, ck.cur_mod, tr, gname);
-        },
-        Option.None => {},
+      if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, tr) {
+        ok = ts.decl.kind == NodeKind.TraitDecl && impls.has_visible_impl(ck, ck.cur_mod, tr, gname);
       }
     },
     _ => {},
@@ -377,32 +371,26 @@ pub fn ty_validate_pub(mut ck: Ck, t: Ty) {
       // arms are boot's one check_annotation)
       let mut qname = name;
       let mut qhit: Option[TypeSym] = Option.None;
-      match stamped_ts(ck, st, name) {
-        Option.Some(sts) => {
-          qhit = Option.Some(sts);
-        },
-        Option.None => {},
+      if let Option.Some(sts) = stamped_ts(ck, st, name) {
+        qhit = Option.Some(sts);
       }
       if qhit == Option.None && text.contains(name, ".") {
-        match resolve_qualified_type(ck, name) {
-          Option.Some(qts) => {
-            qhit = Option.Some(qts);
-            let mut leaf = name;
-            let mut scan = name;
-            loop {
-              let di4 = match text.find(scan, ".") {
-                Option.Some(d4) => d4,
-                Option.None => len(scan),
-              };
-              if di4 == len(scan) {
-                break;
-              }
-              leaf = scan[di4 + 1..len(scan)];
-              scan = leaf;
+        if let Option.Some(qts) = resolve_qualified_type(ck, name) {
+          qhit = Option.Some(qts);
+          let mut leaf = name;
+          let mut scan = name;
+          loop {
+            let di4 = match text.find(scan, ".") {
+              Option.Some(d4) => d4,
+              Option.None => len(scan),
+            };
+            if di4 == len(scan) {
+              break;
             }
-            qname = leaf;
-          },
-          Option.None => {},
+            leaf = scan[di4 + 1..len(scan)];
+            scan = leaf;
+          }
+          qname = leaf;
         }
       }
       let hit = match qhit {
@@ -460,35 +448,29 @@ pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
       // annotation stamp; the name ladder only on the miss)
       let mut qname = name;
       let mut qhit: Option[TypeSym] = Option.None;
-      match stamped_ts(ck, st, name) {
-        Option.Some(sts) => {
-          qhit = Option.Some(sts);
-        },
-        Option.None => {},
+      if let Option.Some(sts) = stamped_ts(ck, st, name) {
+        qhit = Option.Some(sts);
       }
       // W.R19 A5: the qualified form 'mod.Type[args]' resolves
       // through the scope's module bindings (boot's annotation
       // seat's twin); the arity rides the resolved decl
       if qhit == Option.None && text.contains(name, ".") {
-        match resolve_qualified_type(ck, name) {
-          Option.Some(qts) => {
-            qhit = Option.Some(qts);
-            let mut leaf = name;
-            let mut scan = name;
-            loop {
-              let di3 = match text.find(scan, ".") {
-                Option.Some(d3) => d3,
-                Option.None => len(scan),
-              };
-              if di3 == len(scan) {
-                break;
-              }
-              leaf = scan[di3 + 1..len(scan)];
-              scan = leaf;
+        if let Option.Some(qts) = resolve_qualified_type(ck, name) {
+          qhit = Option.Some(qts);
+          let mut leaf = name;
+          let mut scan = name;
+          loop {
+            let di3 = match text.find(scan, ".") {
+              Option.Some(d3) => d3,
+              Option.None => len(scan),
+            };
+            if di3 == len(scan) {
+              break;
             }
-            qname = leaf;
-          },
-          Option.None => {},
+            leaf = scan[di3 + 1..len(scan)];
+            scan = leaf;
+          }
+          qname = leaf;
         }
       }
       // the qualified miss falls to the ordinary ladder under the
@@ -567,15 +549,12 @@ pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
           isgp2 = true;
           let mut seat_ok = false;
           for b in ck.cur_gps.get(gi2).get().bounds.items() {
-            match lookup_type(ck, ck.cur_mod, b) {
-              Option.Some(ts3) => {
-                for sm3 in ts3.decl.members.items() {
-                  if sm3.kind == NodeKind.TypeSeat && sm3.name == seat {
-                    seat_ok = true;
-                  }
+            if let Option.Some(ts3) = lookup_type(ck, ck.cur_mod, b) {
+              for sm3 in ts3.decl.members.items() {
+                if sm3.kind == NodeKind.TypeSeat && sm3.name == seat {
+                  seat_ok = true;
                 }
-              },
-              Option.None => {},
+              }
             }
           }
           if !seat_ok {
@@ -664,11 +643,8 @@ pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
         let mut ref = false;
         match el {
           Ty.App(sname, _, _) => {
-            match lookup_type(ck, ck.cur_mod, sname) {
-              Option.Some(ts2) => {
-                ref = ts2.decl.kind == NodeKind.StructDecl;
-              },
-              Option.None => {},
+            if let Option.Some(ts2) = lookup_type(ck, ck.cur_mod, sname) {
+              ref = ts2.decl.kind == NodeKind.StructDecl;
             }
           },
           _ => {},
@@ -748,14 +724,11 @@ pub fn find_drop_clone(ck: Ck, tname: string, targs: []Ty) -> Option[Node] {
 pub fn tail_set_walk(n: Node, mut offs: Vec[u32]) {
   match n.kind {
     NodeKind.Block => {
-      match n.tail {
-        Option.Some(t) => {
-          if t.kind == NodeKind.If || t.kind == NodeKind.Match {
-            tail_set_walk(t, mut offs);
-          }
-          return;
-        },
-        Option.None => {},
+      if let Option.Some(t) = n.tail {
+        if t.kind == NodeKind.If || t.kind == NodeKind.Match {
+          tail_set_walk(t, mut offs);
+        }
+        return;
       }
       if n.stmts.len() == 0 {
         return;
@@ -766,45 +739,33 @@ pub fn tail_set_walk(n: Node, mut offs: Vec[u32]) {
       return;
     },
     NodeKind.If => {
-      match n.then_blk {
-        Option.Some(tb) => {
-          tail_set_walk(tb, mut offs);
-        },
-        Option.None => {},
+      if let Option.Some(tb) = n.then_blk {
+        tail_set_walk(tb, mut offs);
       }
-      match n.else_blk {
-        Option.Some(eb) => {
-          tail_set_walk(eb, mut offs);
-        },
-        Option.None => {},
+      if let Option.Some(eb) = n.else_blk {
+        tail_set_walk(eb, mut offs);
       }
       return;
     },
     NodeKind.Match => {
       let mut i: usize = 0;
       while i < n.arms.len() {
-        match n.arms.get(i).get().body {
-          Option.Some(b) => {
-            // statement-led arms (W.R7): the bare statement IS the
-            // tail; only a return can be a become among them
-            if b.kind == NodeKind.Return {
-              offs.push(b.span.off);
-            } else {
-              tail_set_walk(b, mut offs);
-            }
-          },
-          Option.None => {},
+        // statement-led arms (W.R7): the bare statement IS the
+        // tail; only a return can be a become among them
+        if let Option.Some(b) = n.arms.get(i).get().body {
+          if b.kind == NodeKind.Return {
+            offs.push(b.span.off);
+          } else {
+            tail_set_walk(b, mut offs);
+          }
         }
         i += 1;
       }
       return;
     },
     NodeKind.Unsafe => {
-      match n.expr1 {
-        Option.Some(u) => {
-          tail_set_walk(u, mut offs);
-        },
-        Option.None => {},
+      if let Option.Some(u) = n.expr1 {
+        tail_set_walk(u, mut offs);
       }
       return;
     },

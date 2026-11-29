@@ -167,21 +167,15 @@ fn oin_mentions_ex(e: Node, name: string, excl_off: u32) -> bool {
     if oin_mentions_ex(e.lhs.get(), name, excl_off) {
       return true;
     }
-    match e.lo {
-      Option.Some(x) => {
-        if oin_mentions_ex(x, name, excl_off) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(x) = e.lo {
+      if oin_mentions_ex(x, name, excl_off) {
+        return true;
+      }
     }
-    match e.hi {
-      Option.Some(x) => {
-        if oin_mentions_ex(x, name, excl_off) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(x) = e.hi {
+      if oin_mentions_ex(x, name, excl_off) {
+        return true;
+      }
     }
     return false;
   }
@@ -228,22 +222,16 @@ fn oin_mentions_ex(e: Node, name: string, excl_off: u32) -> bool {
   // (a closure's capture copies at one width; its body's reads
   // pin it)
   if k == NodeKind.If {
-    match e.cond {
-      Option.Some(cd) => {
-        if oin_mentions_ex(cd, name, excl_off) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(cd) = e.cond {
+      if oin_mentions_ex(cd, name, excl_off) {
+        return true;
+      }
     }
     if oin_stmt_mentions_ex(e.then_blk.get(), name, excl_off) {
       return true;
     }
-    match e.else_blk {
-      Option.Some(b) => {
-        return oin_stmt_mentions_ex(b, name, excl_off);
-      },
-      Option.None => {},
+    if let Option.Some(b) = e.else_blk {
+      return oin_stmt_mentions_ex(b, name, excl_off);
     }
     return false;
   }
@@ -255,22 +243,16 @@ fn oin_mentions_ex(e: Node, name: string, excl_off: u32) -> bool {
       }
       bi2 += 1;
     }
-    match e.tail {
-      Option.Some(t) => {
-        return oin_mentions_ex(t, name, excl_off);
-      },
-      Option.None => {},
+    if let Option.Some(t) = e.tail {
+      return oin_mentions_ex(t, name, excl_off);
     }
     return false;
   }
   if k == NodeKind.Match {
-    match e.scrutinee {
-      Option.Some(sc) => {
-        if oin_mentions_ex(sc, name, excl_off) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(sc) = e.scrutinee {
+      if oin_mentions_ex(sc, name, excl_off) {
+        return true;
+      }
     }
     let mut ai2: usize = 0;
     while ai2 < e.arms.len() {
@@ -282,28 +264,19 @@ fn oin_mentions_ex(e: Node, name: string, excl_off: u32) -> bool {
     return false;
   }
   if k == NodeKind.While || k == NodeKind.Loop {
-    match e.cond {
-      Option.Some(cd) => {
-        if oin_mentions_ex(cd, name, excl_off) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(cd) = e.cond {
+      if oin_mentions_ex(cd, name, excl_off) {
+        return true;
+      }
     }
-    match e.body {
-      Option.Some(b) => {
-        return oin_stmt_mentions_ex(b, name, excl_off);
-      },
-      Option.None => {},
+    if let Option.Some(b) = e.body {
+      return oin_stmt_mentions_ex(b, name, excl_off);
     }
     return false;
   }
   if k == NodeKind.Closure {
-    match e.body {
-      Option.Some(b) => {
-        return oin_stmt_mentions_ex(b, name, excl_off);
-      },
-      Option.None => {},
+    if let Option.Some(b) = e.body {
+      return oin_stmt_mentions_ex(b, name, excl_off);
     }
     return false;
   }
@@ -344,39 +317,27 @@ fn oin_stmt_mentions_ex(st: Node, name: string, excl_off: u32) -> bool {
     }
   }
   if k == NodeKind.If {
-    match st.cond {
-      Option.Some(cd) => {
-        if oin_mentions_ex(cd, name, excl_off) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(cd) = st.cond {
+      if oin_mentions_ex(cd, name, excl_off) {
+        return true;
+      }
     }
     if oin_stmt_mentions_ex(st.then_blk.get(), name, excl_off) {
       return true;
     }
-    match st.else_blk {
-      Option.Some(b) => {
-        return oin_stmt_mentions_ex(b, name, excl_off);
-      },
-      Option.None => {},
+    if let Option.Some(b) = st.else_blk {
+      return oin_stmt_mentions_ex(b, name, excl_off);
     }
     return false;
   }
   if k == NodeKind.While || k == NodeKind.Loop {
-    match st.cond {
-      Option.Some(cd) => {
-        if oin_mentions_ex(cd, name, excl_off) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(cd) = st.cond {
+      if oin_mentions_ex(cd, name, excl_off) {
+        return true;
+      }
     }
-    match st.body {
-      Option.Some(b) => {
-        return oin_stmt_mentions_ex(b, name, excl_off);
-      },
-      Option.None => {},
+    if let Option.Some(b) = st.body {
+      return oin_stmt_mentions_ex(b, name, excl_off);
     }
     return false;
   }
@@ -384,38 +345,26 @@ fn oin_stmt_mentions_ex(st: Node, name: string, excl_off: u32) -> bool {
     if st.name == name {
       return true;
     }
-    match st.init {
-      Option.Some(it) => {
-        if oin_mentions_ex(it, name, excl_off) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(it) = st.init {
+      if oin_mentions_ex(it, name, excl_off) {
+        return true;
+      }
     }
-    match st.hi {
-      Option.Some(h) => {
-        if oin_mentions_ex(h, name, excl_off) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(h) = st.hi {
+      if oin_mentions_ex(h, name, excl_off) {
+        return true;
+      }
     }
-    match st.body {
-      Option.Some(b) => {
-        return oin_stmt_mentions_ex(b, name, excl_off);
-      },
-      Option.None => {},
+    if let Option.Some(b) = st.body {
+      return oin_stmt_mentions_ex(b, name, excl_off);
     }
     return false;
   }
   if k == NodeKind.Match {
-    match st.scrutinee {
-      Option.Some(sc) => {
-        if oin_mentions_ex(sc, name, excl_off) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(sc) = st.scrutinee {
+      if oin_mentions_ex(sc, name, excl_off) {
+        return true;
+      }
     }
     let mut ai: usize = 0;
     while ai < st.arms.len() {
@@ -427,19 +376,13 @@ fn oin_stmt_mentions_ex(st: Node, name: string, excl_off: u32) -> bool {
     return false;
   }
   if k == NodeKind.Arm {
-    match st.guard {
-      Option.Some(g) => {
-        if oin_mentions_ex(g, name, excl_off) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(g) = st.guard {
+      if oin_mentions_ex(g, name, excl_off) {
+        return true;
+      }
     }
-    match st.body {
-      Option.Some(b) => {
-        return oin_stmt_mentions_ex(b, name, excl_off);
-      },
-      Option.None => {},
+    if let Option.Some(b) = st.body {
+      return oin_stmt_mentions_ex(b, name, excl_off);
     }
     return false;
   }
@@ -451,29 +394,20 @@ fn oin_stmt_mentions_ex(st: Node, name: string, excl_off: u32) -> bool {
       }
       i += 1;
     }
-    match st.tail {
-      Option.Some(t) => {
-        return oin_mentions_ex(t, name, excl_off);
-      },
-      Option.None => {},
+    if let Option.Some(t) = st.tail {
+      return oin_mentions_ex(t, name, excl_off);
     }
     return false;
   }
   if k == NodeKind.Unsafe {
-    match st.expr1 {
-      Option.Some(x) => {
-        return oin_stmt_mentions_ex(x, name, excl_off);
-      },
-      Option.None => {},
+    if let Option.Some(x) = st.expr1 {
+      return oin_stmt_mentions_ex(x, name, excl_off);
     }
     return false;
   }
   if k == NodeKind.Closure {
-    match st.body {
-      Option.Some(b) => {
-        return oin_stmt_mentions_ex(b, name, excl_off);
-      },
-      Option.None => {},
+    if let Option.Some(b) = st.body {
+      return oin_stmt_mentions_ex(b, name, excl_off);
     }
     return false;
   }
@@ -576,13 +510,10 @@ pub fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
           // the desugared for's rewritten statement — the child IS it
           if am.kind == NodeKind.While {
             // only the cond precedes the body (desugared or parsed)
-            match am.cond {
-              Option.Some(cd) => {
-                if oin_mentions(cd, name) {
-                  return 1;
-                }
-              },
-              Option.None => {},
+            if let Option.Some(cd) = am.cond {
+              if oin_mentions(cd, name) {
+                return 1;
+              }
             }
           } else {
             if am.kind != NodeKind.Loop {
@@ -599,14 +530,11 @@ pub fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
         // own pre-parts — everything but the child — are the
         // scan (a statement fetch at i == len would walk off
         // the array)
-        match fri.blk.tail {
-          Option.Some(tl) => {
-            let excl2 = ck.oin_frames.get(f2 + 1).get().blk.span.off;
-            if oin_mentions_ex(tl, name, excl2) {
-              return 1;
-            }
-          },
-          Option.None => {},
+        if let Option.Some(tl) = fri.blk.tail {
+          let excl2 = ck.oin_frames.get(f2 + 1).get().blk.span.off;
+          if oin_mentions_ex(tl, name, excl2) {
+            return 1;
+          }
         }
       }
     }

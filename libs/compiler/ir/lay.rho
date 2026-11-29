@@ -345,30 +345,27 @@ fn agg_step_push(ck: Ck, mut ls: Layouts, home: Module, et: Ty, bo: u32, mut out
       out.push(ERelStep.ERelBuf(bo));
     },
     Ty.App(name, args, _) => {
-      match lookup_type(ck, home, name) {
-        Option.Some(ts) => {
-          if ts.decl.kind == NodeKind.StructDecl {
-            out.push(ERelStep.ERelRef(bo));
-          } else {
-            if ts.decl.kind == NodeKind.EnumDecl {
-              let mut es5 = new_es();
-              let sub = if len(args) > 0 {
-                elayout_of_inst(ck, mut ls, mut es5, ts.home, ts.decl, args)
-              } else {
-                elayout_of(ck, mut ls, mut es5, ts.home, ts.decl)
-              };
-              match sub {
-                Result.Ok(el) => {
-                  if elay_managed(ck, ls, el) {
-                    out.push(ERelStep.ERelEnum(bo, erel_plan_of(ck, ls, el)));
-                  }
-                },
-                Result.Err(_) => {},
-              }
+      if let Option.Some(ts) = lookup_type(ck, home, name) {
+        if ts.decl.kind == NodeKind.StructDecl {
+          out.push(ERelStep.ERelRef(bo));
+        } else {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            let mut es5 = new_es();
+            let sub = if len(args) > 0 {
+              elayout_of_inst(ck, mut ls, mut es5, ts.home, ts.decl, args)
+            } else {
+              elayout_of(ck, mut ls, mut es5, ts.home, ts.decl)
+            };
+            match sub {
+              Result.Ok(el) => {
+                if elay_managed(ck, ls, el) {
+                  out.push(ERelStep.ERelEnum(bo, erel_plan_of(ck, ls, el)));
+                }
+              },
+              Result.Err(_) => {},
             }
           }
-        },
-        Option.None => {},
+        }
       }
     },
     Ty.Tuple(_) | Ty.Array(_, _) => {
@@ -425,35 +422,32 @@ pub fn walk_acts_for(ck: Ck, mut ls: Layouts, home: Module, ftys: Vec[Ty], offs:
     let off = offs.get(i).get();
     match ft {
       Ty.App(name, args, _) => {
-        match lookup_type(ck, home, name) {
-          Option.Some(ts) => {
-            if ts.decl.kind == NodeKind.StructDecl {
-              acts.push(WalkAct.WRel(off));
-            } else {
-              // the S1.3 conversion's walker-family join: a
-              // managed-payload enum field dies tag-dispatched —
-              // the ELay rides the act (a throwaway es resolves
-              // it, content-identical to the canonical table's
-              // entry; the act carries data, never identity)
-              if ts.decl.kind == NodeKind.EnumDecl {
-                let mut es2 = new_es();
-                let sub = if len(args) > 0 {
-                  elayout_of_inst(ck, mut ls, mut es2, ts.home, ts.decl, args)
-                } else {
-                  elayout_of(ck, mut ls, mut es2, ts.home, ts.decl)
-                };
-                match sub {
-                  Result.Ok(el) => {
-                    if elay_managed(ck, ls, el) {
-                      acts.push(WalkAct.WEnumRel(off, erel_plan_of(ck, ls, el)));
-                    }
-                  },
-                  Result.Err(_) => {},
-                }
+        // the S1.3 conversion's walker-family join: a
+        // managed-payload enum field dies tag-dispatched —
+        // the ELay rides the act (a throwaway es resolves
+        // it, content-identical to the canonical table's
+        // entry; the act carries data, never identity)
+        if let Option.Some(ts) = lookup_type(ck, home, name) {
+          if ts.decl.kind == NodeKind.StructDecl {
+            acts.push(WalkAct.WRel(off));
+          } else {
+            if ts.decl.kind == NodeKind.EnumDecl {
+              let mut es2 = new_es();
+              let sub = if len(args) > 0 {
+                elayout_of_inst(ck, mut ls, mut es2, ts.home, ts.decl, args)
+              } else {
+                elayout_of(ck, mut ls, mut es2, ts.home, ts.decl)
+              };
+              match sub {
+                Result.Ok(el) => {
+                  if elay_managed(ck, ls, el) {
+                    acts.push(WalkAct.WEnumRel(off, erel_plan_of(ck, ls, el)));
+                  }
+                },
+                Result.Err(_) => {},
               }
             }
-          },
-          Option.None => {},
+          }
         }
       },
       Ty.Str => {
@@ -524,25 +518,22 @@ pub fn erel_plan_of(ck: Ck, ls: Layouts, el: ELay) -> ERelPlan {
       } else {
         match ft {
           Ty.App(n2, a2, _) => {
-            match lookup_type_closure(ck, ck.cur_mod, n2) {
-              Option.Some(ts2) => {
-                if ts2.decl.kind == NodeKind.EnumDecl {
-                  let sub2 = if len(a2) > 0 {
-                    elayout_of_inst(ck, mut ls, mut es4, ts2.home, ts2.decl, a2)
-                  } else {
-                    elayout_of(ck, mut ls, mut es4, ts2.home, ts2.decl)
-                  };
-                  match sub2 {
-                    Result.Ok(el2) => {
-                      steps.push(ERelStep.ERelEnum(bo, erel_plan_of(ck, ls, el2)));
-                    },
-                    Result.Err(_) => {},
-                  }
+            if let Option.Some(ts2) = lookup_type_closure(ck, ck.cur_mod, n2) {
+              if ts2.decl.kind == NodeKind.EnumDecl {
+                let sub2 = if len(a2) > 0 {
+                  elayout_of_inst(ck, mut ls, mut es4, ts2.home, ts2.decl, a2)
                 } else {
-                  steps.push(ERelStep.ERelRef(bo));
+                  elayout_of(ck, mut ls, mut es4, ts2.home, ts2.decl)
+                };
+                match sub2 {
+                  Result.Ok(el2) => {
+                    steps.push(ERelStep.ERelEnum(bo, erel_plan_of(ck, ls, el2)));
+                  },
+                  Result.Err(_) => {},
                 }
-              },
-              Option.None => {},
+              } else {
+                steps.push(ERelStep.ERelRef(bo));
+              }
             }
           },
           _ => {
@@ -980,11 +971,8 @@ pub fn Layouts.consult(mut self: Layouts, k: string) {
 pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[Layout, string] {
   let key = layout_key(home, decl);
   ls.consult("L" + key);
-  match ls.find(key) {
-    Option.Some(hit) => {
-      return Result.Ok(hit);
-    },
-    Option.None => {},
+  if let Option.Some(hit) = ls.find(key) {
+    return Result.Ok(hit);
   }
   if decl.kind != NodeKind.StructDecl {
     return Result.Err("layout: '" + decl.name + "' is not a struct");
@@ -1157,12 +1145,9 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
   // cut, so the decl lookup suffices
   let mut drop_m: Option[Node] = Option.None;
   if decl.gparams.len() == 0 {
-    match drop_method_of(ck, home, decl.name) {
-      Option.Some(df) => {
-        drop_m = Option.Some(df);
-        walker = 1;
-      },
-      Option.None => {},
+    if let Option.Some(df) = drop_method_of(ck, home, decl.name) {
+      drop_m = Option.Some(df);
+      walker = 1;
     }
   }
   let acts = walk_acts_for(ck, mut ls, home, ftys, offs);
@@ -1247,11 +1232,8 @@ pub fn layout_of_inst(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args: [
 pub fn layout_of_inst_w(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args: []Ty, mut wlog: Vec[WDelta]) -> Result[Layout, string] {
   let sfx = args_key(args);
   let key = layout_key(home, decl) + "$" + sfx;
-  match ls.find(key) {
-    Option.Some(hit) => {
-      return Result.Ok(hit);
-    },
-    Option.None => {},
+  if let Option.Some(hit) = ls.find(key) {
+    return Result.Ok(hit);
   }
   if decl.kind != NodeKind.StructDecl {
     return Result.Err("layout: '" + decl.name + "' is not a struct");
@@ -1271,12 +1253,9 @@ pub fn layout_of_inst_w(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args:
   // §24 d2: the instance's generic Drop hook — the check side
   // minted the method clone when the instance was typed; the
   // suffixed decl clone hides the name, so the lookup is explicit
-  match check.find_drop_clone(ck, decl.name, args) {
-    Option.Some(dm) => {
-      out.drop_m = Option.Some(dm);
-      out.walker = 1;
-    },
-    Option.None => {},
+  if let Option.Some(dm) = check.find_drop_clone(ck, decl.name, args) {
+    out.drop_m = Option.Some(dm);
+    out.walker = 1;
   }
   if out.walker > 0 {
     // the lazy id: assign now, in creation order (the pre-pass's
@@ -1287,11 +1266,8 @@ pub fn layout_of_inst_w(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args:
     // (home, dm) pair that re-resolves to exactly this string
     // (the last-dot split; a zero Module counts no overloads)
     let mut dn = "";
-    match out.drop_m {
-      Option.Some(dm2) => {
-        dn = ir_fn_name(home, dm2);
-      },
-      Option.None => {},
+    if let Option.Some(dm2) = out.drop_m {
+      dn = ir_fn_name(home, dm2);
     }
     wlog.push(WDelta { key: out.key, home_path: home.path, drop_name: dn, acts: out.acts, local_id: out.walker, offs: out.offs, ftys: out.ftys, size: out.size, kind: 1, decl_name: decl.name, args: vec_tys(args) });
     ls.walkers.push(out);

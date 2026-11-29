@@ -125,25 +125,22 @@ pub fn tco_func(f: IrFunc) -> IrFunc {
       },
       _ => {},
     }
-    match tail {
-      Option.Some(args) => {
-        // drop the call, keep the epilogue releases, branch to
-        // the entry with the new row
-        let mut kept: Vec[Inst] = Vec.default();
-        let mut k: usize = 0;
-        while k < call_idx as usize {
-          kept.push(b.insts.get(k).get());
-          k += 1;
-        }
-        k = (call_idx + 1) as usize;
-        while k < b.insts.len() {
-          kept.push(b.insts.get(k).get());
-          k += 1;
-        }
-        nf.blocks.get(bi).get().insts = kept;
-        nf.blocks.get(bi).get().term = Term.Br(0, args);
-      },
-      Option.None => {},
+    // drop the call, keep the epilogue releases, branch to
+    // the entry with the new row
+    if let Option.Some(args) = tail {
+      let mut kept: Vec[Inst] = Vec.default();
+      let mut k: usize = 0;
+      while k < call_idx as usize {
+        kept.push(b.insts.get(k).get());
+        k += 1;
+      }
+      k = (call_idx + 1) as usize;
+      while k < b.insts.len() {
+        kept.push(b.insts.get(k).get());
+        k += 1;
+      }
+      nf.blocks.get(bi).get().insts = kept;
+      nf.blocks.get(bi).get().term = Term.Br(0, args);
     }
     bi += 1;
   }
@@ -784,12 +781,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
       while r < nr {
         match sub.get(r).get() {
           Option.Some(Val.Reg(x)) => {
-            match sub.get(x as usize).get() {
-              Option.Some(v2) => {
-                sub.set(r, Option.Some(v2));
-                resolving = true;
-              },
-              Option.None => {},
+            if let Option.Some(v2) = sub.get(x as usize).get() {
+              sub.set(r, Option.Some(v2));
+              resolving = true;
             }
           },
           _ => {},

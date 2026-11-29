@@ -223,11 +223,8 @@ pub fn dump_node(n: Node, d: i32) -> string {
     }
     out += render_gparams(n.gparams);
     out += " (" + render_params(n.params) + ")";
-    match n.ret {
-      Option.Some(t) => {
-        out += " -> " + check.render(t);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.ret {
+      out += " -> " + check.render(t);
     }
     // A1: the where seat rides the dump
     if n.wheres.len() > 0 {
@@ -237,11 +234,8 @@ pub fn dump_node(n: Node, d: i32) -> string {
       out += " pub";
     }
     out += "\n";
-    match n.body {
-      Option.Some(b) => {
-        out += dump_node(b, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(b) = n.body {
+      out += dump_node(b, d + 1);
     }
     return out;
   }
@@ -361,32 +355,23 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.TypeSeat {
     out += "type " + n.name;
-    match n.ty_ann {
-      Option.Some(t) => {
-        out += " = " + check.render(t);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.ty_ann {
+      out += " = " + check.render(t);
     }
     out += "\n";
     return out;
   }
   if k == NodeKind.ConstDecl {
     out += "const " + n.name;
-    match n.ty_ann {
-      Option.Some(t) => {
-        out += " : " + check.render(t);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.ty_ann {
+      out += " : " + check.render(t);
     }
     if n.is_pub {
       out += " pub";
     }
     out += "\n";
-    match n.init {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.init {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -404,11 +389,8 @@ pub fn dump_node(n: Node, d: i32) -> string {
       out += " pub";
     }
     out += "\n";
-    match n.init {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.init {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -450,22 +432,16 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.TestDecl {
     out += "test " + ast_escape(n.test_name, false) + "\n";
-    match n.body {
-      Option.Some(b) => {
-        out += dump_node(b, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(b) = n.body {
+      out += dump_node(b, d + 1);
     }
     return out;
   }
   // the minimal statement/expression floor (H1.4 grows this)
   if k == NodeKind.Unsafe {
     out += "unsafe\n";
-    match n.expr1 {
-      Option.Some(b) => {
-        out += dump_node(b, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(b) = n.expr1 {
+      out += dump_node(b, d + 1);
     }
     return out;
   }
@@ -476,11 +452,8 @@ pub fn dump_node(n: Node, d: i32) -> string {
       out += dump_node(n.stmts.get(i).get(), d + 1);
       i += 1;
     }
-    match n.tail {
-      Option.Some(t) => {
-        out += ind(d + 1) + "tail\n" + dump_node(t, d + 2);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.tail {
+      out += ind(d + 1) + "tail\n" + dump_node(t, d + 2);
     }
     return out;
   }
@@ -491,21 +464,15 @@ pub fn dump_node(n: Node, d: i32) -> string {
     } else {
       out += "return\n";
     }
-    match n.expr1 {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
   if k == NodeKind.ExprStmt {
     out += "expr;\n";
-    match n.expr1 {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -539,29 +506,23 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   // ---- statements & expressions (B2.2) ----
   if k == NodeKind.Let {
-    match n.lhs {
-      Option.Some(pt) => {
-        // W.0.2.3b: the destructuring let — pattern, then init
-        out += "let-pat : ";
-        match n.ty_ann {
-          Option.Some(t) => {
-            out += check.render(t);
-          },
-          Option.None => {
-            out += "_";
-          },
-        }
-        out += "\n";
-        out += dump_pat(pt, d + 1);
-        match n.init {
-          Option.Some(e) => {
-            out += dump_node(e, d + 1);
-          },
-          Option.None => {},
-        }
-        return out;
-      },
-      Option.None => {},
+    // W.0.2.3b: the destructuring let — pattern, then init
+    if let Option.Some(pt) = n.lhs {
+      out += "let-pat : ";
+      match n.ty_ann {
+        Option.Some(t) => {
+          out += check.render(t);
+        },
+        Option.None => {
+          out += "_";
+        },
+      }
+      out += "\n";
+      out += dump_pat(pt, d + 1);
+      if let Option.Some(e) = n.init {
+        out += dump_node(e, d + 1);
+      }
+      return out;
     }
     out += "let ";
     if n.is_mut {
@@ -577,11 +538,8 @@ pub fn dump_node(n: Node, d: i32) -> string {
       },
     }
     out += "\n";
-    match n.init {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.init {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -591,39 +549,24 @@ pub fn dump_node(n: Node, d: i32) -> string {
     } else {
       out += "assign " + n.assign_op + "\n";
     }
-    match n.lhs {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.lhs {
+      out += dump_node(e, d + 1);
     }
-    match n.rhs {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.rhs {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
   if k == NodeKind.If {
     out += "if\n";
-    match n.cond {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.cond {
+      out += dump_node(e, d + 1);
     }
-    match n.then_blk {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.then_blk {
+      out += dump_node(e, d + 1);
     }
-    match n.else_blk {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.else_blk {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -643,23 +586,14 @@ pub fn dump_node(n: Node, d: i32) -> string {
         out += "for " + n.name + "\n";
       }
     }
-    match n.init {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.init {
+      out += dump_node(e, d + 1);
     }
-    match n.hi {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.hi {
+      out += dump_node(e, d + 1);
     }
-    match n.body {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.body {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -669,17 +603,11 @@ pub fn dump_node(n: Node, d: i32) -> string {
     } else {
       out += "while\n";
     }
-    match n.cond {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.cond {
+      out += dump_node(e, d + 1);
     }
-    match n.body {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.body {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -689,21 +617,15 @@ pub fn dump_node(n: Node, d: i32) -> string {
     } else {
       out += "loop\n";
     }
-    match n.body {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.body {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
   if k == NodeKind.Match {
     out += "match\n";
-    match n.scrutinee {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.scrutinee {
+      out += dump_node(e, d + 1);
     }
     let mut i: usize = 0;
     while i < n.arms.len() {
@@ -714,11 +636,8 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.Defer {
     out += "defer\n";
-    match n.expr1 {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -729,11 +648,8 @@ pub fn dump_node(n: Node, d: i32) -> string {
       out += "break _\n";
     }
     // B3 (W.R19): the carried value dumps as a child row
-    match n.expr1 {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -745,11 +661,8 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.Call {
     out += "call\n";
-    match n.callee {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.callee {
+      out += dump_node(e, d + 1);
     }
     let mut i: usize = 0;
     while i < n.args.len() {
@@ -770,11 +683,8 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.Method {
     out += "method " + n.name + "\n";
-    match n.lhs {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.lhs {
+      out += dump_node(e, d + 1);
     }
     let mut i: usize = 0;
     while i < n.args.len() {
@@ -792,37 +702,25 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.Field {
     out += "field " + n.name + "\n";
-    match n.lhs {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.lhs {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
   if k == NodeKind.Index {
     out += "index\n";
-    match n.lhs {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.lhs {
+      out += dump_node(e, d + 1);
     }
-    match n.idx {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.idx {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
   if k == NodeKind.Slice {
     out += "slice\n";
-    match n.lhs {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.lhs {
+      out += dump_node(e, d + 1);
     }
     match n.lo {
       Option.Some(e) => {
@@ -872,24 +770,15 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.Make {
     out += "make []";
-    match n.elem {
-      Option.Some(t) => {
-        out += check.render(t);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.elem {
+      out += check.render(t);
     }
     out += "\n";
-    match n.count {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.count {
+      out += dump_node(e, d + 1);
     }
-    match n.fill {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.fill {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -905,11 +794,8 @@ pub fn dump_node(n: Node, d: i32) -> string {
   if k == NodeKind.ArrayRep {
     // W.0.2.3c: the repeat fill — the value, then the arity
     out += "array-rep " + format("{}", n.ival) + "\n";
-    match n.expr1 {
-      Option.Some(v0) => {
-        out += dump_node(v0, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(v0) = n.expr1 {
+      out += dump_node(v0, d + 1);
     }
     return out;
   }
@@ -924,21 +810,15 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.TupIx {
     out += "tuple-ix " + format("{}", n.ival) + "\n";
-    match n.lhs {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.lhs {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
   if k == NodeKind.WeakFrom {
     out += "weak.from\n";
-    match n.expr1 {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -948,81 +828,54 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.Unary {
     out += "unary " + n.op + "\n";
-    match n.expr1 {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
   if k == NodeKind.Binary {
     out += "binary " + n.op + "\n";
-    match n.lhs {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.lhs {
+      out += dump_node(e, d + 1);
     }
-    match n.rhs {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.rhs {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
   if k == NodeKind.Closure {
     out += "closure (" + render_params(n.params) + ")";
-    match n.ret {
-      Option.Some(t) => {
-        out += " -> " + check.render(t);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.ret {
+      out += " -> " + check.render(t);
     }
     out += "\n";
-    match n.body {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.body {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
   if k == NodeKind.Q {
     out += "q\n";
-    match n.expr1 {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
   if k == NodeKind.As {
     out += "as ";
-    match n.to {
-      Option.Some(t) => {
-        out += check.render(t);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.to {
+      out += check.render(t);
     }
     out += "\n";
-    match n.expr1 {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
   if k == NodeKind.Panic {
     out += "panic\n";
-    match n.expr1 {
-      Option.Some(e) => {
-        out += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      out += dump_node(e, d + 1);
     }
     return out;
   }
@@ -1030,24 +883,15 @@ pub fn dump_node(n: Node, d: i32) -> string {
 }
 pub fn dump_arm(n: Node, d: i32) -> string {
   let mut out = ind(d) + "arm\n";
-  match n.lhs {
-    Option.Some(pa) => {
-      out += dump_pat(pa, d + 1);
-    },
-    Option.None => {},
+  if let Option.Some(pa) = n.lhs {
+    out += dump_pat(pa, d + 1);
   }
-  match n.guard {
-    Option.Some(g) => {
-      out += ind(d + 1) + "guard\n" + dump_node(g, d + 2);
-    },
-    Option.None => {},
+  if let Option.Some(g) = n.guard {
+    out += ind(d + 1) + "guard\n" + dump_node(g, d + 2);
   }
   out += ind(d + 1) + "body\n";
-  match n.body {
-    Option.Some(b) => {
-      out += dump_node(b, d + 2);
-    },
-    Option.None => {},
+  if let Option.Some(b) = n.body {
+    out += dump_node(b, d + 2);
   }
   return out;
 }
@@ -1065,11 +909,8 @@ pub fn dump_pat(n: Node, d: i32) -> string {
   }
   if k == NodeKind.PatLit {
     let mut o = out + "pat-lit\n";
-    match n.expr1 {
-      Option.Some(e) => {
-        o += dump_node(e, d + 1);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.expr1 {
+      o += dump_node(e, d + 1);
     }
     return o;
   }
@@ -1222,11 +1063,8 @@ pub fn dump_binder(out: string, kind: string, name: string, t: Option[Ty], d: i3
 }
 pub fn dump_types_stmts(out: string, n: Node, d: i32, ck: Ck) -> string {
   if n.kind == NodeKind.Unsafe {
-    match n.expr1 {
-      Option.Some(b) => {
-        return dump_types_stmts(out, b, d, ck);
-      },
-      Option.None => {},
+    if let Option.Some(b) = n.expr1 {
+      return dump_types_stmts(out, b, d, ck);
     }
     return out;
   }
@@ -1240,22 +1078,16 @@ pub fn dump_types_stmts(out: string, n: Node, d: i32, ck: Ck) -> string {
     return o;
   }
   if n.kind == NodeKind.Let {
-    match n.lhs {
-      Option.Some(pt) => {
-        // W.0.2.3b: one row per pattern binder, in pattern order
-        return dump_types_pat_binders(out, pt, d);
-      },
-      Option.None => {},
+    // W.0.2.3b: one row per pattern binder, in pattern order
+    if let Option.Some(pt) = n.lhs {
+      return dump_types_pat_binders(out, pt, d);
     }
     return dump_binder(out, "let", n.name, n.ty_ann, d, "<error>");
   }
   if n.kind == NodeKind.If {
     let mut o = dump_types_stmts(out, n.then_blk.get(), d, ck);
-    match n.else_blk {
-      Option.Some(e) => {
-        o = dump_types_stmts(o, e, d, ck);
-      },
-      Option.None => {},
+    if let Option.Some(e) = n.else_blk {
+      o = dump_types_stmts(o, e, d, ck);
     }
     return o;
   }
@@ -1294,29 +1126,23 @@ pub fn dump_types_fn_body(out: string, f: Node, d: i32, ck: Ck) -> string {
       Option.Some(_) => {},
     }
     if i == 0 && pt_none && f.owner != "" && f.params.get(0).get().name == "self" {
-      match check.lookup_type(ck, ck.cur_mod, f.owner) {
-        Option.Some(ots2) => {
-          if ots2.decl.gparams.len() > 0 {
-            let mut targs: Vec[Ty] = Vec.default();
-            let mut si: usize = 0;
-            while si < ots2.decl.gparams.len() {
-              targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
-              si += 1;
-            }
-            pt = Option.Some(Ty.App(f.owner, targs.items(), ""));
+      if let Option.Some(ots2) = check.lookup_type(ck, ck.cur_mod, f.owner) {
+        if ots2.decl.gparams.len() > 0 {
+          let mut targs: Vec[Ty] = Vec.default();
+          let mut si: usize = 0;
+          while si < ots2.decl.gparams.len() {
+            targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
+            si += 1;
           }
-        },
-        Option.None => {},
+          pt = Option.Some(Ty.App(f.owner, targs.items(), ""));
+        }
       }
     }
     o = dump_binder(o, "param", f.params.get(i).get().name, pt, d, "<inferred>");
     i += 1;
   }
-  match f.body {
-    Option.Some(b) => {
-      o = dump_types_stmts(o, b, d, ck);
-    },
-    Option.None => {},
+  if let Option.Some(b) = f.body {
+    o = dump_types_stmts(o, b, d, ck);
   }
   return o;
 }
@@ -1342,23 +1168,20 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     // broke the monomorphization's substitution)
     let mut gnames: Vec[string] = Vec.default();
     if n.owner != "" {
-      match check.lookup_type(ck, ck.cur_mod, n.owner) {
-        Option.Some(ots) => {
-          for og in ots.decl.gparams.items() {
-            let mut clash = false;
-            let mut hj: usize = 0;
-            while hj < n.gparams.len() {
-              if n.gparams.get(hj).get().name == og.name {
-                clash = true;
-              }
-              hj += 1;
+      if let Option.Some(ots) = check.lookup_type(ck, ck.cur_mod, n.owner) {
+        for og in ots.decl.gparams.items() {
+          let mut clash = false;
+          let mut hj: usize = 0;
+          while hj < n.gparams.len() {
+            if n.gparams.get(hj).get().name == og.name {
+              clash = true;
             }
-            if !clash {
-              gnames.push(og.name);
-            }
+            hj += 1;
           }
-        },
-        Option.None => {},
+          if !clash {
+            gnames.push(og.name);
+          }
+        }
       }
     }
     let mut ni2: usize = 0;
@@ -1396,19 +1219,16 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
         Option.Some(_) => {},
       }
       if j == 0 && pt_none && n.owner != "" && n.params.get(0).get().name == "self" {
-        match check.lookup_type(ck, ck.cur_mod, n.owner) {
-          Option.Some(ots2) => {
-            if ots2.decl.gparams.len() > 0 {
-              let mut targs: Vec[Ty] = Vec.default();
-              let mut si: usize = 0;
-              while si < ots2.decl.gparams.len() {
-                targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
-                si += 1;
-              }
-              pt = Option.Some(Ty.App(n.owner, targs.items(), ""));
+        if let Option.Some(ots2) = check.lookup_type(ck, ck.cur_mod, n.owner) {
+          if ots2.decl.gparams.len() > 0 {
+            let mut targs: Vec[Ty] = Vec.default();
+            let mut si: usize = 0;
+            while si < ots2.decl.gparams.len() {
+              targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
+              si += 1;
             }
-          },
-          Option.None => {},
+            pt = Option.Some(Ty.App(n.owner, targs.items(), ""));
+          }
         }
       }
       o += n.params.get(j).get().name + ": " + ty_or_self(pt);

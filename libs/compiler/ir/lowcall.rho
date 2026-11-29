@@ -123,105 +123,93 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
       si += 1;
     }
     combined.push(e.name);
-    match resolve_path(lw.ck, lw.ck.cur_mod, combined) {
-      Option.Some(q) => {
-        match q.f {
-          Option.Some(fd) => {
-            let mut plain = fd.gparams.len() == 0;
-            let mut vi: usize = 0;
-            while vi < fd.params.len() {
-              if fd.params.get(vi).get().variadic {
-                plain = false;
-              }
-              vi += 1;
+    // a GENERIC through a module binding: the registry
+    // replay — the checker instantiated the clone at
+    // the site; the clone's concrete params become the
+    // plain block's own target (low_call's law)
+    // D1 §32.1's arg lane (the module-qualified seat)
+    if let Option.Some(q) = resolve_path(lw.ck, lw.ck.cur_mod, combined) {
+      if let Option.Some(fd) = q.f {
+        let mut plain = fd.gparams.len() == 0;
+        let mut vi: usize = 0;
+        while vi < fd.params.len() {
+          if fd.params.get(vi).get().variadic {
+            plain = false;
+          }
+          vi += 1;
+        }
+        if let Option.Some(h) = q.home {
+          let mut tf = fd;
+          let mut th = h;
+          let mut tplain = plain;
+          if fd.gparams.len() > 0 {
+            match low_generic_target(mut lw, e, fd) {
+              Result.Err(msg) => {
+                lw.err = "lowering: " + msg;
+                return Val.I64(0);
+              },
+              Result.Ok(pair) => {
+                tf = pair.clone;
+                th = pair.home;
+                tplain = true;
+              },
             }
-            match q.home {
-              Option.Some(h) => {
-                // a GENERIC through a module binding: the registry
-                // replay — the checker instantiated the clone at
-                // the site; the clone's concrete params become the
-                // plain block's own target (low_call's law)
-                let mut tf = fd;
-                let mut th = h;
-                let mut tplain = plain;
-                if fd.gparams.len() > 0 {
-                  match low_generic_target(mut lw, e, fd) {
-                    Result.Err(msg) => {
-                      lw.err = "lowering: " + msg;
-                      return Val.I64(0);
-                    },
-                    Result.Ok(pair) => {
-                      tf = pair.clone;
-                      th = pair.home;
-                      tplain = true;
-                    },
-                  }
-                }
-                if tplain && tf.params.len() == e.args.len() {
-                  let mut args: Vec[Val] = Vec.default();
-                  let mut ai: usize = 0;
-                  while ai < e.args.len() {
-                    let pt = match tf.params.get(ai).get().ty {
-                      Option.Some(pt0) => pt0,
-                      Option.None => Ty.Err,
-                    };
-                    // D1 §32.1's arg lane (the module-qualified seat)
-                    let v = match dyn_arg_at(mut lw, e.args.get(ai as usize).get(), pt, wc) {
-                      Option.Some(pv) => {
-                        pv
-                      },
-                      Option.None => {
-                        wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), Option.Some(pt))
-                      },
-                    };
-                    if lw.err != "" || lw.dead {
-                      return Val.I64(0);
+          }
+          if tplain && tf.params.len() == e.args.len() {
+            let mut args: Vec[Val] = Vec.default();
+            let mut ai: usize = 0;
+            while ai < e.args.len() {
+              let pt = match tf.params.get(ai).get().ty {
+                Option.Some(pt0) => pt0,
+                Option.None => Ty.Err,
+              };
+              let v = match dyn_arg_at(mut lw, e.args.get(ai as usize).get(), pt, wc) {
+                Option.Some(pv) => {
+                  pv
+                },
+                Option.None => {
+                  wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), Option.Some(pt))
+                },
+              };
+              if lw.err != "" || lw.dead {
+                return Val.I64(0);
+              }
+              args.push(v);
+              ai += 1;
+            }
+            let mut ret_t = Ty.Unit;
+            if let Option.Some(r) = tf.ret {
+              ret_t = r;
+            }
+            let ir_name = ir_fn_name(th, tf);
+            if same(ret_t, Ty.Unit) {
+              let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(ir_name, args));
+              return Val.I64(0);
+            }
+            match row_lanes_of(lw.ck, lw.ls, mut lw.es, ret_t) {
+              Result.Err(msg) => {
+                lw.err = "lowering: " + msg;
+                return Val.I64(0);
+              },
+              Result.Ok(re) => {
+                match re {
+                  Option.Some(rel) => {
+                    if lw.native && !ret_row_seats(rel, lw.ck.road) {
+                      return unbox_call_row(mut lw, ir_name, args, ret_t, rel);
                     }
-                    args.push(v);
-                    ai += 1;
-                  }
-                  let mut ret_t = Ty.Unit;
-                  match tf.ret {
-                    Option.Some(r) => {
-                      ret_t = r;
-                    },
-                    Option.None => {},
-                  }
-                  let ir_name = ir_fn_name(th, tf);
-                  if same(ret_t, Ty.Unit) {
-                    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(ir_name, args));
-                    return Val.I64(0);
-                  }
-                  match row_lanes_of(lw.ck, lw.ls, mut lw.es, ret_t) {
-                    Result.Err(msg) => {
-                      lw.err = "lowering: " + msg;
-                      return Val.I64(0);
-                    },
-                    Result.Ok(re) => {
-                      match re {
-                        Option.Some(rel) => {
-                          if lw.native && !ret_row_seats(rel, lw.ck.road) {
-                            return unbox_call_row(mut lw, ir_name, args, ret_t, rel);
-                          }
-                          let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
-                          lw.f.emit_at(lw.cur, base, IrOp.Call(ir_name, args));
-                          return Val.Reg(base);
-                        },
-                        Option.None => {
-                          return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.Call(ir_name, args)));
-                        },
-                      }
-                    },
-                  }
+                    let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
+                    lw.f.emit_at(lw.cur, base, IrOp.Call(ir_name, args));
+                    return Val.Reg(base);
+                  },
+                  Option.None => {
+                    return Val.Reg(lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.Call(ir_name, args)));
+                  },
                 }
               },
-              Option.None => {},
             }
-          },
-          Option.None => {},
+          }
         }
-      },
-      Option.None => {},
+      }
     }
   }
   // x.hash(): the structural FNV-1a walk (H1.20 slice 5b).
@@ -345,21 +333,18 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
     // the call (boot's law — the intercept is the native fold's
     // route only); a derived impl has no member and falls to the
     // fold below
-    match impl_method_for(mut lw, ht, "Hash", "hash") {
-      Option.Some(im) => {
-        let rv0 = wc.low_expr_w(mut lw, recv, Option.Some(ht));
-        if lw.err != "" || lw.dead {
-          return Val.I64(0);
-        }
-        let rv = Val.Reg(materialize(mut lw, rv0, IrTy.Ref));
-        let name2 = ir_fn_name(im.home, im.m);
-        let r = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call(name2, vec1(rv)));
-        return Val.Reg(r);
-      },
-      Option.None => {},
-    }
     // a struct receiver: through the engine — the receiver's +1
     // is a temporary borrow for the walk
+    if let Option.Some(im) = impl_method_for(mut lw, ht, "Hash", "hash") {
+      let rv0 = wc.low_expr_w(mut lw, recv, Option.Some(ht));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      let rv = Val.Reg(materialize(mut lw, rv0, IrTy.Ref));
+      let name2 = ir_fn_name(im.home, im.m);
+      let r = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call(name2, vec1(rv)));
+      return Val.Reg(r);
+    }
     match layout_for(mut lw, ht) {
       Result.Ok(l) => {
         let idx = cmp_register_for(mut lw, l);
@@ -460,52 +445,49 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
   let mut assoc = false;
   if recv.kind == NodeKind.Path && recv.segs.len() == 1 {
     let ename = recv.segs.get(0).get();
-    match lookup_type(lw.ck, lw.ck.cur_mod, ename) {
-      Option.Some(ts) => {
-        if ts.decl.kind == NodeKind.EnumDecl {
-          // Enum.Variant(payload): the ctor through the method
-          // shape — a GENERIC enum constructs at the call's own
-          // instance (H1.20: the checker's annotation-driven or
-          // payload-inferred type)
-          let et = expr_ty(mut lw.ck, e, want);
-          if lw.ck.err != "" {
-            lw.ck.err = "";
-          }
-          match et {
-            Ty.App(n2, iargs, _) => {
-              if n2 == ename && len(iargs) > 0 {
-                match elay_for(mut lw, Ty.App(ename, iargs, "")) {
-                  Result.Ok(el) => {
-                    return wc.low_variant_ctor_w(mut lw, ts.decl, el, e.name, e.args, e.arg_names);
-                  },
-                  Result.Err(msg) => {
-                    lw.err = "lowering: " + msg;
-                    return Val.I64(0);
-                  },
-                }
+    // Enum.Variant(payload): the ctor through the method
+    // shape — a GENERIC enum constructs at the call's own
+    // instance (H1.20: the checker's annotation-driven or
+    // payload-inferred type)
+    // §25: only a real VARIANT name rides the ctor — an
+    // associated call on an enum owner (Mode.default())
+    // falls through to the method path
+    if let Option.Some(ts) = lookup_type(lw.ck, lw.ck.cur_mod, ename) {
+      if ts.decl.kind == NodeKind.EnumDecl {
+        let et = expr_ty(mut lw.ck, e, want);
+        if lw.ck.err != "" {
+          lw.ck.err = "";
+        }
+        match et {
+          Ty.App(n2, iargs, _) => {
+            if n2 == ename && len(iargs) > 0 {
+              match elay_for(mut lw, Ty.App(ename, iargs, "")) {
+                Result.Ok(el) => {
+                  return wc.low_variant_ctor_w(mut lw, ts.decl, el, e.name, e.args, e.arg_names);
+                },
+                Result.Err(msg) => {
+                  lw.err = "lowering: " + msg;
+                  return Val.I64(0);
+                },
               }
-            },
-            _ => {},
-          }
-          // §25: only a real VARIANT name rides the ctor — an
-          // associated call on an enum owner (Mode.default())
-          // falls through to the method path
-          if variant_index_of(ts.decl, e.name) >= 0 {
-            match elay_for(mut lw, Ty.App(ename, ls_empty(), "")) {
-              Result.Ok(el) => {
-                return wc.low_variant_ctor_w(mut lw, ts.decl, el, e.name, e.args, e.arg_names);
-              },
-              Result.Err(msg) => {
-                lw.err = "lowering: " + msg;
-                return Val.I64(0);
-              },
             }
+          },
+          _ => {},
+        }
+        if variant_index_of(ts.decl, e.name) >= 0 {
+          match elay_for(mut lw, Ty.App(ename, ls_empty(), "")) {
+            Result.Ok(el) => {
+              return wc.low_variant_ctor_w(mut lw, ts.decl, el, e.name, e.args, e.arg_names);
+            },
+            Result.Err(msg) => {
+              lw.err = "lowering: " + msg;
+              return Val.I64(0);
+            },
           }
         }
-        owner = ename;
-        assoc = true;
-      },
-      Option.None => {},
+      }
+      owner = ename;
+      assoc = true;
     }
   }
   // W.R19 A5 cut 2: a dotted receiver chain — mod.Type.m(args)
@@ -535,19 +517,13 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
       segs.push(rev.get(ri).get());
     }
     if segs.len() >= 2 {
-      match resolve_path(lw.ck, lw.ck.cur_mod, segs) {
-        Option.Some(s) => {
-          match s.item {
-            Option.Some(it) => {
-              if it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl {
-                owner = it.name;
-                assoc = true;
-              }
-            },
-            Option.None => {},
+      if let Option.Some(s) = resolve_path(lw.ck, lw.ck.cur_mod, segs) {
+        if let Option.Some(it) = s.item {
+          if it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl {
+            owner = it.name;
+            assoc = true;
           }
-        },
-        Option.None => {},
+        }
       }
     }
   }
@@ -667,166 +643,160 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
   // the registry entry keyed by the method decl + the receiver's
   // owner args — the checker registered it at the pick)
   if target.f.owner != "" {
-    match lookup_type(lw.ck, lw.ck.cur_mod, target.f.owner) {
-      Option.Some(ots) => {
-        if ots.decl.gparams.len() > 0 {
-          let rty = expr_ty(mut lw.ck, recv, Option.None);
-          if lw.ck.err != "" {
-            lw.ck.err = "";
-          }
-          // the ASSOCIATED form's receiver is a bare type name —
-          // it types as nothing; the checker stamped the call's
-          // instance on texprs (W.0.3.0a)
-          let mut rty2 = rty;
-          let mut rty_ok = false;
-          match rty2 {
-            Ty.App(rn0, _, _) => {
-              if rn0 == target.f.owner {
-                rty_ok = true;
-              }
-            },
-            _ => {},
-          }
-          if !rty_ok && e.texprs.len() > 0 {
-            rty2 = e.texprs.get(0).get();
-          }
-          let mut found = false;
-          match rty2 {
-            Ty.App(rn, ra, _) => {
-              if rn == target.f.owner {
-                // W.0.2.3a: the registry key is the receiver's owner
-                // args ++ the method's OWN args — rebuild the own
-                // half by the checker's inference (the args bind
-                // what the receiver cannot)
-                // the OWN parameters only: an impl method's
-                // f.gparams carry the impl's graft — names the
-                // owner already binds are not the method's own
-                let mut ogp: usize = 0;
-                let mut nown: usize = 0;
-                while ogp < target.f.gparams.len() {
-                  let ogpn = target.f.gparams.get(ogp).get().name;
-                  let mut dupe2 = false;
-                  let mut dj2: usize = 0;
-                  while dj2 < ots.decl.gparams.len() {
-                    if ots.decl.gparams.get(dj2).get().name == ogpn {
-                      dupe2 = true;
-                    }
-                    dj2 += 1;
-                  }
-                  if !dupe2 {
-                    nown += 1;
-                  }
-                  ogp += 1;
-                }
-                let mut own_tys = make([]Ty, nown, Ty.Err);
-                if nown > 0 {
-                  let mut onames: Vec[string] = Vec.default();
-                  let mut own_tysv: Vec[Ty] = Vec.default();
-                  let mut on: usize = 0;
-                  while on < target.f.gparams.len() {
-                    let onm2 = target.f.gparams.get(on).get().name;
-                    let mut dupe3 = false;
-                    let mut dj3: usize = 0;
-                    while dj3 < ots.decl.gparams.len() {
-                      if ots.decl.gparams.get(dj3).get().name == onm2 {
-                        dupe3 = true;
-                      }
-                      dj3 += 1;
-                    }
-                    if !dupe3 {
-                      onames.push(onm2);
-                      own_tysv.push(Ty.Err);
-                    }
-                    on += 1;
-                  }
-                  let mut gnames: Vec[string] = Vec.default();
-                  let mut gn: usize = 0;
-                  while gn < ots.decl.gparams.len() {
-                    gnames.push(ots.decl.gparams.get(gn).get().name);
-                    gn += 1;
-                  }
-                  // gparamize over owner AND own names: the method's
-                  // own variables must reach Var form to bind
-                  let mut cnames: Vec[string] = Vec.default();
-                  let mut cn: usize = 0;
-                  while cn < gnames.len() {
-                    cnames.push(gnames.get(cn).get());
-                    cn += 1;
-                  }
-                  let mut cn2: usize = 0;
-                  while cn2 < onames.len() {
-                    cnames.push(onames.get(cn2).get());
-                    cn2 += 1;
-                  }
-                  let mut pi2: usize = 1;
-                  while pi2 < target.f.params.len() {
-                    match target.f.params.get(pi2).get().ty {
-                      Option.Some(pt0) => {
-                        let pts = ty_gsub(ty_gparamize(pt0, cnames), gnames, ra);
-                        if pi2 - 1 < e.args.len() {
-                          let at2 = expr_ty(mut lw.ck, e.args.get(pi2 - 1).get(), Option.Some(pts));
-                          if !ty_is_err(at2) {
-                            if pt_is_var(pts) {
-                              let vn = var_name(pts);
-                              let mut vi2: usize = 0;
-                              while vi2 < onames.len() {
-                                if onames.get(vi2).get() == vn {
-                                  own_tysv.set(vi2, at2);
-                                }
-                                vi2 += 1;
-                              }
-                            } else {
-                              let _ = unify_into(mut lw.ck, pts, at2, onames, mut own_tysv);
-                            }
-                          }
-                        }
-                      },
-                      Option.None => {},
-                    }
-                    pi2 += 1;
-                  }
-                  let mut oi4: usize = 0;
-                  while oi4 < own_tysv.len() {
-                    own_tys[oi4 as usize] = own_tysv.get(oi4).get();
-                    oi4 += 1;
-                  }
-                }
-                let mut gi: usize = 0;
-                while gi < lw.ck.ginsts.len() && !found {
-                  let inst = lw.ck.ginsts.get(gi).get();
-                  if inst.f == target.f && len(inst.targs) == len(ra) + len(own_tys) {
-                    let mut ok3 = true;
-                    for k3 in 0..len(ra) {
-                      if !same(inst.targs[k3], ra[k3]) {
-                        ok3 = false;
-                      }
-                    }
-                    for k4 in 0..len(own_tys) {
-                      if !same(inst.targs[len(ra) as usize + k4], own_tys[k4]) {
-                        ok3 = false;
-                      }
-                    }
-                    if ok3 {
-                      target = FnSym { f: inst.clone, home: inst.home };
-                      mhome = inst.home;
-                      found = true;
-                    }
-                  }
-                  gi += 1;
-                }
-              }
-            },
-            _ => {},
-          }
-          if !found {
-            // the registry missed (checker/lowering drift): the
-            // raw decl's variables cannot lower
-            lw.err = "lowering: the method instance of '" + target.f.owner + "." + e.name + "' was not registered";
-            return Val.I64(0);
-          }
+    // the ASSOCIATED form's receiver is a bare type name —
+    // it types as nothing; the checker stamped the call's
+    // instance on texprs (W.0.3.0a)
+    // W.0.2.3a: the registry key is the receiver's owner
+    // args ++ the method's OWN args — rebuild the own
+    // half by the checker's inference (the args bind
+    // what the receiver cannot)
+    // the OWN parameters only: an impl method's
+    // f.gparams carry the impl's graft — names the
+    // owner already binds are not the method's own
+    // gparamize over owner AND own names: the method's
+    // own variables must reach Var form to bind
+    // the registry missed (checker/lowering drift): the
+    // raw decl's variables cannot lower
+    if let Option.Some(ots) = lookup_type(lw.ck, lw.ck.cur_mod, target.f.owner) {
+      if ots.decl.gparams.len() > 0 {
+        let rty = expr_ty(mut lw.ck, recv, Option.None);
+        if lw.ck.err != "" {
+          lw.ck.err = "";
         }
-      },
-      Option.None => {},
+        let mut rty2 = rty;
+        let mut rty_ok = false;
+        match rty2 {
+          Ty.App(rn0, _, _) => {
+            if rn0 == target.f.owner {
+              rty_ok = true;
+            }
+          },
+          _ => {},
+        }
+        if !rty_ok && e.texprs.len() > 0 {
+          rty2 = e.texprs.get(0).get();
+        }
+        let mut found = false;
+        match rty2 {
+          Ty.App(rn, ra, _) => {
+            if rn == target.f.owner {
+              let mut ogp: usize = 0;
+              let mut nown: usize = 0;
+              while ogp < target.f.gparams.len() {
+                let ogpn = target.f.gparams.get(ogp).get().name;
+                let mut dupe2 = false;
+                let mut dj2: usize = 0;
+                while dj2 < ots.decl.gparams.len() {
+                  if ots.decl.gparams.get(dj2).get().name == ogpn {
+                    dupe2 = true;
+                  }
+                  dj2 += 1;
+                }
+                if !dupe2 {
+                  nown += 1;
+                }
+                ogp += 1;
+              }
+              let mut own_tys = make([]Ty, nown, Ty.Err);
+              if nown > 0 {
+                let mut onames: Vec[string] = Vec.default();
+                let mut own_tysv: Vec[Ty] = Vec.default();
+                let mut on: usize = 0;
+                while on < target.f.gparams.len() {
+                  let onm2 = target.f.gparams.get(on).get().name;
+                  let mut dupe3 = false;
+                  let mut dj3: usize = 0;
+                  while dj3 < ots.decl.gparams.len() {
+                    if ots.decl.gparams.get(dj3).get().name == onm2 {
+                      dupe3 = true;
+                    }
+                    dj3 += 1;
+                  }
+                  if !dupe3 {
+                    onames.push(onm2);
+                    own_tysv.push(Ty.Err);
+                  }
+                  on += 1;
+                }
+                let mut gnames: Vec[string] = Vec.default();
+                let mut gn: usize = 0;
+                while gn < ots.decl.gparams.len() {
+                  gnames.push(ots.decl.gparams.get(gn).get().name);
+                  gn += 1;
+                }
+                let mut cnames: Vec[string] = Vec.default();
+                let mut cn: usize = 0;
+                while cn < gnames.len() {
+                  cnames.push(gnames.get(cn).get());
+                  cn += 1;
+                }
+                let mut cn2: usize = 0;
+                while cn2 < onames.len() {
+                  cnames.push(onames.get(cn2).get());
+                  cn2 += 1;
+                }
+                let mut pi2: usize = 1;
+                while pi2 < target.f.params.len() {
+                  if let Option.Some(pt0) = target.f.params.get(pi2).get().ty {
+                    let pts = ty_gsub(ty_gparamize(pt0, cnames), gnames, ra);
+                    if pi2 - 1 < e.args.len() {
+                      let at2 = expr_ty(mut lw.ck, e.args.get(pi2 - 1).get(), Option.Some(pts));
+                      if !ty_is_err(at2) {
+                        if pt_is_var(pts) {
+                          let vn = var_name(pts);
+                          let mut vi2: usize = 0;
+                          while vi2 < onames.len() {
+                            if onames.get(vi2).get() == vn {
+                              own_tysv.set(vi2, at2);
+                            }
+                            vi2 += 1;
+                          }
+                        } else {
+                          let _ = unify_into(mut lw.ck, pts, at2, onames, mut own_tysv);
+                        }
+                      }
+                    }
+                  }
+                  pi2 += 1;
+                }
+                let mut oi4: usize = 0;
+                while oi4 < own_tysv.len() {
+                  own_tys[oi4 as usize] = own_tysv.get(oi4).get();
+                  oi4 += 1;
+                }
+              }
+              let mut gi: usize = 0;
+              while gi < lw.ck.ginsts.len() && !found {
+                let inst = lw.ck.ginsts.get(gi).get();
+                if inst.f == target.f && len(inst.targs) == len(ra) + len(own_tys) {
+                  let mut ok3 = true;
+                  for k3 in 0..len(ra) {
+                    if !same(inst.targs[k3], ra[k3]) {
+                      ok3 = false;
+                    }
+                  }
+                  for k4 in 0..len(own_tys) {
+                    if !same(inst.targs[len(ra) as usize + k4], own_tys[k4]) {
+                      ok3 = false;
+                    }
+                  }
+                  if ok3 {
+                    target = FnSym { f: inst.clone, home: inst.home };
+                    mhome = inst.home;
+                    found = true;
+                  }
+                }
+                gi += 1;
+              }
+            }
+          },
+          _ => {},
+        }
+        if !found {
+          lw.err = "lowering: the method instance of '" + target.f.owner + "." + e.name + "' was not registered";
+          return Val.I64(0);
+        }
+      }
     }
   }
   // the receiver's +1 moves into param 0 (an associated call
@@ -873,11 +843,8 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
     ai += 1;
   }
   let mut ret_t = Ty.Unit;
-  match target.f.ret {
-    Option.Some(r2) => {
-      ret_t = r2;
-    },
-    Option.None => {},
+  if let Option.Some(r2) = target.f.ret {
+    ret_t = r2;
   }
   let ir_name = ir_fn_name(mhome, target.f);
   if same(ret_t, Ty.Unit) {

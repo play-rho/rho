@@ -1875,11 +1875,8 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
       // pre-pass: a forward callee (generic instances lower after
       // their callers) is not in the module's WFunc list yet.
       let mut nres = callee_results(g, idx);
-      match g.nres_of.get(name) {
-        Option.Some(n2) => {
-          nres = n2;
-        },
-        Option.None => {},
+      if let Option.Some(n2) = g.nres_of.get(name) {
+        nres = n2;
       }
       if nres > 1 {
         let mut d2: u32 = nres as u32;

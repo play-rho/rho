@@ -1259,11 +1259,8 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
               // fixups-scan emission); the ELF writer pairs the stub
               // with its JUMP_SLOT GOT slot
               let mut ffi_ok = false;
-              match ffi_sym_of(name) {
-                Option.Some(_) => {
-                  ffi_ok = true;
-                },
-                Option.None => {},
+              if let Option.Some(_) = ffi_sym_of(name) {
+                ffi_ok = true;
               }
               if !ffi_ok {
                 // E2's entry stub alone rides the mac lane now —

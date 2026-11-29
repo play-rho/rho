@@ -20,28 +20,22 @@ use parse.Field;
 pub fn spawn_sees_weak(ck: Ck, n: Node) -> bool {
   if n.kind == NodeKind.Path {
     if n.segs.len() == 1 {
-      match lookup_local(ck, n.segs.get(0).get()) {
-        Option.Some(t) => {
-          match t {
-            Ty.Weak(els) => {
-              return true;
-            },
-            _ => {},
-          }
-        },
-        Option.None => {},
+      if let Option.Some(t) = lookup_local(ck, n.segs.get(0).get()) {
+        match t {
+          Ty.Weak(els) => {
+            return true;
+          },
+          _ => {},
+        }
       }
     }
     return false;
   }
   if n.kind == NodeKind.Call {
-    match n.callee {
-      Option.Some(c) => {
-        if c.kind != NodeKind.Path && spawn_sees_weak(ck, c) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(c) = n.callee {
+      if c.kind != NodeKind.Path && spawn_sees_weak(ck, c) {
+        return true;
+      }
     }
     let mut i: usize = 0;
     while i < n.args.len() {
@@ -53,13 +47,10 @@ pub fn spawn_sees_weak(ck: Ck, n: Node) -> bool {
     return false;
   }
   if n.kind == NodeKind.Method {
-    match n.lhs {
-      Option.Some(r) => {
-        if spawn_sees_weak(ck, r) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(r) = n.lhs {
+      if spawn_sees_weak(ck, r) {
+        return true;
+      }
     }
     let mut i2: usize = 0;
     while i2 < n.args.len() {
@@ -71,122 +62,83 @@ pub fn spawn_sees_weak(ck: Ck, n: Node) -> bool {
     return false;
   }
   if n.kind == NodeKind.Closure {
-    match n.body {
-      Option.Some(b) => {
-        return spawn_sees_weak_stmt(ck, b);
-      },
-      Option.None => {},
+    if let Option.Some(b) = n.body {
+      return spawn_sees_weak_stmt(ck, b);
     }
     return false;
   }
   if n.kind == NodeKind.Binary {
-    match n.lhs {
-      Option.Some(l) => {
-        if spawn_sees_weak(ck, l) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(l) = n.lhs {
+      if spawn_sees_weak(ck, l) {
+        return true;
+      }
     }
-    match n.rhs {
-      Option.Some(r2) => {
-        if spawn_sees_weak(ck, r2) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(r2) = n.rhs {
+      if spawn_sees_weak(ck, r2) {
+        return true;
+      }
     }
     return false;
   }
   if n.kind == NodeKind.Unary {
-    match n.expr1 {
-      Option.Some(u) => {
-        return spawn_sees_weak(ck, u);
-      },
-      Option.None => {},
+    if let Option.Some(u) = n.expr1 {
+      return spawn_sees_weak(ck, u);
     }
     return false;
   }
   if n.kind == NodeKind.Field {
-    match n.lhs {
-      Option.Some(f) => {
-        return spawn_sees_weak(ck, f);
-      },
-      Option.None => {},
+    if let Option.Some(f) = n.lhs {
+      return spawn_sees_weak(ck, f);
     }
     return false;
   }
   if n.kind == NodeKind.Index {
-    match n.lhs {
-      Option.Some(r3) => {
-        if spawn_sees_weak(ck, r3) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(r3) = n.lhs {
+      if spawn_sees_weak(ck, r3) {
+        return true;
+      }
     }
-    match n.idx {
-      Option.Some(x) => {
-        if spawn_sees_weak(ck, x) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(x) = n.idx {
+      if spawn_sees_weak(ck, x) {
+        return true;
+      }
     }
     return false;
   }
   if n.kind == NodeKind.If {
-    match n.cond {
-      Option.Some(c) => {
-        if spawn_sees_weak(ck, c) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(c) = n.cond {
+      if spawn_sees_weak(ck, c) {
+        return true;
+      }
     }
-    match n.then_blk {
-      Option.Some(tb) => {
-        if spawn_sees_weak_stmt(ck, tb) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(tb) = n.then_blk {
+      if spawn_sees_weak_stmt(ck, tb) {
+        return true;
+      }
     }
-    match n.else_blk {
-      Option.Some(eb) => {
-        if spawn_sees_weak_stmt(ck, eb) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(eb) = n.else_blk {
+      if spawn_sees_weak_stmt(ck, eb) {
+        return true;
+      }
     }
     return false;
   }
   if n.kind == NodeKind.Match {
-    match n.scrutinee {
-      Option.Some(sc) => {
-        if spawn_sees_weak(ck, sc) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(sc) = n.scrutinee {
+      if spawn_sees_weak(ck, sc) {
+        return true;
+      }
     }
     for arm in n.arms.items() {
-      match arm.guard {
-        Option.Some(g) => {
-          if spawn_sees_weak(ck, g) {
-            return true;
-          }
-        },
-        Option.None => {},
+      if let Option.Some(g) = arm.guard {
+        if spawn_sees_weak(ck, g) {
+          return true;
+        }
       }
-      match arm.body {
-        Option.Some(ab) => {
-          if spawn_sees_weak_stmt(ck, ab) {
-            return true;
-          }
-        },
-        Option.None => {},
+      if let Option.Some(ab) = arm.body {
+        if spawn_sees_weak_stmt(ck, ab) {
+          return true;
+        }
       }
     }
     return false;
@@ -202,90 +154,60 @@ fn spawn_sees_weak_stmt(ck: Ck, n: Node) -> bool {
       }
       i += 1;
     }
-    match n.tail {
-      Option.Some(t) => {
-        return spawn_sees_weak(ck, t);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.tail {
+      return spawn_sees_weak(ck, t);
     }
     return false;
   }
   if n.kind == NodeKind.Let {
-    match n.init {
-      Option.Some(iv) => {
-        return spawn_sees_weak(ck, iv);
-      },
-      Option.None => {},
+    if let Option.Some(iv) = n.init {
+      return spawn_sees_weak(ck, iv);
     }
     return false;
   }
   if n.kind == NodeKind.Assign {
-    match n.lhs {
-      Option.Some(lh) => {
-        if lh.kind == NodeKind.Index {
-          match lh.lhs {
-            Option.Some(lr) => {
-              if spawn_sees_weak(ck, lr) {
-                return true;
-              }
-            },
-            Option.None => {},
-          }
-          match lh.idx {
-            Option.Some(lx) => {
-              if spawn_sees_weak(ck, lx) {
-                return true;
-              }
-            },
-            Option.None => {},
+    if let Option.Some(lh) = n.lhs {
+      if lh.kind == NodeKind.Index {
+        if let Option.Some(lr) = lh.lhs {
+          if spawn_sees_weak(ck, lr) {
+            return true;
           }
         }
-        if lh.kind == NodeKind.Field {
-          match lh.lhs {
-            Option.Some(fr) => {
-              if spawn_sees_weak(ck, fr) {
-                return true;
-              }
-            },
-            Option.None => {},
+        if let Option.Some(lx) = lh.idx {
+          if spawn_sees_weak(ck, lx) {
+            return true;
           }
         }
-      },
-      Option.None => {},
+      }
+      if lh.kind == NodeKind.Field {
+        if let Option.Some(fr) = lh.lhs {
+          if spawn_sees_weak(ck, fr) {
+            return true;
+          }
+        }
+      }
     }
-    match n.rhs {
-      Option.Some(rh) => {
-        return spawn_sees_weak(ck, rh);
-      },
-      Option.None => {},
+    if let Option.Some(rh) = n.rhs {
+      return spawn_sees_weak(ck, rh);
     }
     return false;
   }
   if n.kind == NodeKind.ExprStmt || n.kind == NodeKind.Return || n.kind == NodeKind.Defer {
-    match n.expr1 {
-      Option.Some(x1) => {
-        return spawn_sees_weak(ck, x1);
-      },
-      Option.None => {},
+    if let Option.Some(x1) = n.expr1 {
+      return spawn_sees_weak(ck, x1);
     }
     return false;
   }
   if n.kind == NodeKind.While || n.kind == NodeKind.Loop {
-    match n.cond {
-      Option.Some(c2) => {
-        if spawn_sees_weak(ck, c2) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(c2) = n.cond {
+      if spawn_sees_weak(ck, c2) {
+        return true;
+      }
     }
-    match n.body {
-      Option.Some(b2) => {
-        if spawn_sees_weak_stmt(ck, b2) {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(b2) = n.body {
+      if spawn_sees_weak_stmt(ck, b2) {
+        return true;
+      }
     }
     return false;
   }

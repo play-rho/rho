@@ -138,23 +138,17 @@ fn seat_of(rec: DecRec, off: u32) -> Option[usize] {
 // the body splice both frames share: the loop body's statements
 // plus its tail as a trailing ExprStmt, pushed onto the fresh block
 fn for_splice_body(n: Node, mut blk: Node) {
-  match n.body {
-    Option.Some(ob) => {
-      let mut k: usize = 0;
-      while k < ob.stmts.len() {
-        blk.stmts.push(ob.stmts.get(k).get());
-        k += 1;
-      }
-      match ob.tail {
-        Option.Some(t) => {
-          let mut es = parse.node(NodeKind.ExprStmt, lex.span(0, 0));
-          es.expr1 = Option.Some(t);
-          blk.stmts.push(es);
-        },
-        Option.None => {},
-      }
-    },
-    Option.None => {},
+  if let Option.Some(ob) = n.body {
+    let mut k: usize = 0;
+    while k < ob.stmts.len() {
+      blk.stmts.push(ob.stmts.get(k).get());
+      k += 1;
+    }
+    if let Option.Some(t) = ob.tail {
+      let mut es = parse.node(NodeKind.ExprStmt, lex.span(0, 0));
+      es.expr1 = Option.Some(t);
+      blk.stmts.push(es);
+    }
   }
 }
 // ONE For rewritten in place — the mirror of stmtty's desugar, the
@@ -291,158 +285,107 @@ fn desugar_walk(mut n: Node, rec: DecRec, mut used: Vec[bool]) -> string {
       i += 1;
     }
   };
-  match n.tail {
-    Option.Some(t) => {
-      let e3 = desugar_walk(mut t, rec, mut used);
-      if e3 != "" {
-        return e3;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t) = n.tail {
+    let e3 = desugar_walk(mut t, rec, mut used);
+    if e3 != "" {
+      return e3;
+    }
   }
-  match n.init {
-    Option.Some(t2) => {
-      let e4 = desugar_walk(mut t2, rec, mut used);
-      if e4 != "" {
-        return e4;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t2) = n.init {
+    let e4 = desugar_walk(mut t2, rec, mut used);
+    if e4 != "" {
+      return e4;
+    }
   }
-  match n.body {
-    Option.Some(t3) => {
-      let e5 = desugar_walk(mut t3, rec, mut used);
-      if e5 != "" {
-        return e5;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t3) = n.body {
+    let e5 = desugar_walk(mut t3, rec, mut used);
+    if e5 != "" {
+      return e5;
+    }
   }
-  match n.expr1 {
-    Option.Some(t4) => {
-      let e6 = desugar_walk(mut t4, rec, mut used);
-      if e6 != "" {
-        return e6;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t4) = n.expr1 {
+    let e6 = desugar_walk(mut t4, rec, mut used);
+    if e6 != "" {
+      return e6;
+    }
   }
-  match n.lhs {
-    Option.Some(t5) => {
-      let e7 = desugar_walk(mut t5, rec, mut used);
-      if e7 != "" {
-        return e7;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t5) = n.lhs {
+    let e7 = desugar_walk(mut t5, rec, mut used);
+    if e7 != "" {
+      return e7;
+    }
   }
-  match n.rhs {
-    Option.Some(t6) => {
-      let e8 = desugar_walk(mut t6, rec, mut used);
-      if e8 != "" {
-        return e8;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t6) = n.rhs {
+    let e8 = desugar_walk(mut t6, rec, mut used);
+    if e8 != "" {
+      return e8;
+    }
   }
-  match n.cond {
-    Option.Some(t7) => {
-      let e9 = desugar_walk(mut t7, rec, mut used);
-      if e9 != "" {
-        return e9;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t7) = n.cond {
+    let e9 = desugar_walk(mut t7, rec, mut used);
+    if e9 != "" {
+      return e9;
+    }
   }
-  match n.then_blk {
-    Option.Some(t8) => {
-      let e10 = desugar_walk(mut t8, rec, mut used);
-      if e10 != "" {
-        return e10;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t8) = n.then_blk {
+    let e10 = desugar_walk(mut t8, rec, mut used);
+    if e10 != "" {
+      return e10;
+    }
   }
-  match n.else_blk {
-    Option.Some(t9) => {
-      let e11 = desugar_walk(mut t9, rec, mut used);
-      if e11 != "" {
-        return e11;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t9) = n.else_blk {
+    let e11 = desugar_walk(mut t9, rec, mut used);
+    if e11 != "" {
+      return e11;
+    }
   }
-  match n.scrutinee {
-    Option.Some(t10) => {
-      let e12 = desugar_walk(mut t10, rec, mut used);
-      if e12 != "" {
-        return e12;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t10) = n.scrutinee {
+    let e12 = desugar_walk(mut t10, rec, mut used);
+    if e12 != "" {
+      return e12;
+    }
   }
-  match n.guard {
-    Option.Some(t11) => {
-      let e13 = desugar_walk(mut t11, rec, mut used);
-      if e13 != "" {
-        return e13;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t11) = n.guard {
+    let e13 = desugar_walk(mut t11, rec, mut used);
+    if e13 != "" {
+      return e13;
+    }
   }
-  match n.callee {
-    Option.Some(t12) => {
-      let e14 = desugar_walk(mut t12, rec, mut used);
-      if e14 != "" {
-        return e14;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t12) = n.callee {
+    let e14 = desugar_walk(mut t12, rec, mut used);
+    if e14 != "" {
+      return e14;
+    }
   }
-  match n.idx {
-    Option.Some(t13) => {
-      let e15 = desugar_walk(mut t13, rec, mut used);
-      if e15 != "" {
-        return e15;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t13) = n.idx {
+    let e15 = desugar_walk(mut t13, rec, mut used);
+    if e15 != "" {
+      return e15;
+    }
   }
-  match n.lo {
-    Option.Some(t14) => {
-      let e16 = desugar_walk(mut t14, rec, mut used);
-      if e16 != "" {
-        return e16;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t14) = n.lo {
+    let e16 = desugar_walk(mut t14, rec, mut used);
+    if e16 != "" {
+      return e16;
+    }
   }
-  match n.hi {
-    Option.Some(t15) => {
-      let e17 = desugar_walk(mut t15, rec, mut used);
-      if e17 != "" {
-        return e17;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t15) = n.hi {
+    let e17 = desugar_walk(mut t15, rec, mut used);
+    if e17 != "" {
+      return e17;
+    }
   }
-  match n.count {
-    Option.Some(t16) => {
-      let e18 = desugar_walk(mut t16, rec, mut used);
-      if e18 != "" {
-        return e18;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t16) = n.count {
+    let e18 = desugar_walk(mut t16, rec, mut used);
+    if e18 != "" {
+      return e18;
+    }
   }
-  match n.fill {
-    Option.Some(t17) => {
-      let e19 = desugar_walk(mut t17, rec, mut used);
-      if e19 != "" {
-        return e19;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(t17) = n.fill {
+    let e19 = desugar_walk(mut t17, rec, mut used);
+    if e19 != "" {
+      return e19;
+    }
   }
   {
     let mut a: usize = 0;
@@ -501,38 +444,29 @@ fn desugar_walk(mut n: Node, rec: DecRec, mut used: Vec[bool]) -> string {
 fn for_prepass(m: Module, rec: DecRec, mut used: Vec[bool]) -> string {
   for d in m.pf.decls.items() {
     if d.kind == NodeKind.Fn {
-      match d.body {
-        Option.Some(b) => {
-          let e = desugar_walk(mut b, rec, mut used);
-          if e != "" {
-            return e;
-          }
-        },
-        Option.None => {},
+      if let Option.Some(b) = d.body {
+        let e = desugar_walk(mut b, rec, mut used);
+        if e != "" {
+          return e;
+        }
       }
     }
     if d.kind == NodeKind.ImplDecl {
       for mf in d.methods.items() {
-        match mf.body {
-          Option.Some(b2) => {
-            let e2 = desugar_walk(mut b2, rec, mut used);
-            if e2 != "" {
-              return e2;
-            }
-          },
-          Option.None => {},
+        if let Option.Some(b2) = mf.body {
+          let e2 = desugar_walk(mut b2, rec, mut used);
+          if e2 != "" {
+            return e2;
+          }
         }
       }
     }
     if d.kind == NodeKind.TestDecl {
-      match d.body {
-        Option.Some(b3) => {
-          let e3 = desugar_walk(mut b3, rec, mut used);
-          if e3 != "" {
-            return e3;
-          }
-        },
-        Option.None => {},
+      if let Option.Some(b3) = d.body {
+        let e3 = desugar_walk(mut b3, rec, mut used);
+        if e3 != "" {
+          return e3;
+        }
       }
     }
   }
@@ -583,19 +517,16 @@ fn ck_unwind(mut undo: Vec[CkUndo]) {
       }
     }
     if u.tag == 2 {
-      match u.ms {
-        Option.Some(ms2v) => {
-          let mut ms2 = ms2v;
-          match u.oldfns {
-            Option.Some(v) => {
-              ms2.fns.put(u.fname, v);
-            },
-            Option.None => {
-              let _r = ms2.fns.remove(u.fname);
-            },
-          }
-        },
-        Option.None => {},
+      if let Option.Some(ms2v) = u.ms {
+        let mut ms2 = ms2v;
+        match u.oldfns {
+          Option.Some(v) => {
+            ms2.fns.put(u.fname, v);
+          },
+          Option.None => {
+            let _r = ms2.fns.remove(u.fname);
+          },
+        }
       }
     }
     if u.tag == 3 {
@@ -711,28 +642,19 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
     }
   }
   if n.kind == NodeKind.Field || n.kind == NodeKind.TupIx || n.kind == NodeKind.Index {
-    match n.lhs {
-      Option.Some(b) => {
-        stamp_rows(mut b, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(b) = n.lhs {
+      stamp_rows(mut b, rows, seats, mut applied, mut undo);
     }
     if n.kind == NodeKind.Index {
-      match n.idx {
-        Option.Some(b2) => {
-          stamp_rows(mut b2, rows, seats, mut applied, mut undo);
-        },
-        Option.None => {},
+      if let Option.Some(b2) = n.idx {
+        stamp_rows(mut b2, rows, seats, mut applied, mut undo);
       }
     }
     return;
   }
   if n.kind == NodeKind.Call {
-    match n.callee {
-      Option.Some(cl) => {
-        stamp_rows(mut cl, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(cl) = n.callee {
+      stamp_rows(mut cl, rows, seats, mut applied, mut undo);
     }
     let mut a3: usize = 0;
     while a3 < n.args.len() {
@@ -749,11 +671,8 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
   // inside a method call's arguments is unreachable and its
   // rows refuse at the applied check
   if n.kind == NodeKind.Method {
-    match n.lhs {
-      Option.Some(rcv) => {
-        stamp_rows(mut rcv, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(rcv) = n.lhs {
+      stamp_rows(mut rcv, rows, seats, mut applied, mut undo);
     }
     let mut a4: usize = 0;
     while a4 < n.args.len() {
@@ -768,11 +687,8 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
       stamp_rows(mut n.stmts.get(i).get(), rows, seats, mut applied, mut undo);
       i += 1;
     }
-    match n.tail {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.tail {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
     return;
   }
@@ -782,98 +698,59 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
   // without this arm every stamp inside an assignment's right
   // side is unreachable (close_check@93504's own shape)
   if n.kind == NodeKind.Assign {
-    match n.lhs {
-      Option.Some(l2) => {
-        stamp_rows(mut l2, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(l2) = n.lhs {
+      stamp_rows(mut l2, rows, seats, mut applied, mut undo);
     }
-    match n.rhs {
-      Option.Some(r2) => {
-        stamp_rows(mut r2, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(r2) = n.rhs {
+      stamp_rows(mut r2, rows, seats, mut applied, mut undo);
     }
     return;
   }
   if n.kind == NodeKind.Let {
-    match n.init {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.init {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
-    match n.rhs {
-      Option.Some(t2) => {
-        stamp_rows(mut t2, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t2) = n.rhs {
+      stamp_rows(mut t2, rows, seats, mut applied, mut undo);
     }
     return;
   }
   if n.kind == NodeKind.If {
-    match n.cond {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.cond {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
-    match n.then_blk {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.then_blk {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
-    match n.else_blk {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.else_blk {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
     return;
   }
   if n.kind == NodeKind.While || n.kind == NodeKind.Loop {
-    match n.cond {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.cond {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
-    match n.body {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.body {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
     return;
   }
   if n.kind == NodeKind.For {
-    match n.init {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.init {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
-    match n.hi {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.hi {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
-    match n.body {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.body {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
     return;
   }
   if n.kind == NodeKind.Match {
-    match n.scrutinee {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.scrutinee {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
     let mut i2: usize = 0;
     while i2 < n.arms.len() {
@@ -883,77 +760,47 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
     return;
   }
   if n.kind == NodeKind.Arm {
-    match n.lhs {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.lhs {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
-    match n.guard {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.guard {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
-    match n.body {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.body {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
     return;
   }
   if n.kind == NodeKind.Return || n.kind == NodeKind.Defer || n.kind == NodeKind.ExprStmt || n.kind == NodeKind.Unsafe || n.kind == NodeKind.Q || n.kind == NodeKind.Panic || n.kind == NodeKind.WeakFrom || n.kind == NodeKind.Unary || n.kind == NodeKind.As || n.kind == NodeKind.ArrayRep {
-    match n.expr1 {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.expr1 {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
     return;
   }
   if n.kind == NodeKind.Binary {
-    match n.lhs {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.lhs {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
-    match n.rhs {
-      Option.Some(t2) => {
-        stamp_rows(mut t2, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t2) = n.rhs {
+      stamp_rows(mut t2, rows, seats, mut applied, mut undo);
     }
     return;
   }
   if n.kind == NodeKind.Closure {
-    match n.body {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.body {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
     return;
   }
   if n.kind == NodeKind.Slice {
-    match n.lhs {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.lhs {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
-    match n.lo {
-      Option.Some(t2) => {
-        stamp_rows(mut t2, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t2) = n.lo {
+      stamp_rows(mut t2, rows, seats, mut applied, mut undo);
     }
-    match n.hi {
-      Option.Some(t3) => {
-        stamp_rows(mut t3, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t3) = n.hi {
+      stamp_rows(mut t3, rows, seats, mut applied, mut undo);
     }
     return;
   }
@@ -966,17 +813,11 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
     return;
   }
   if n.kind == NodeKind.Make {
-    match n.count {
-      Option.Some(t) => {
-        stamp_rows(mut t, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t) = n.count {
+      stamp_rows(mut t, rows, seats, mut applied, mut undo);
     }
-    match n.fill {
-      Option.Some(t2) => {
-        stamp_rows(mut t2, rows, seats, mut applied, mut undo);
-      },
-      Option.None => {},
+    if let Option.Some(t2) = n.fill {
+      stamp_rows(mut t2, rows, seats, mut applied, mut undo);
     }
     return;
   }
@@ -1193,14 +1034,11 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
       // that shape live in THIS record (the consumer's own walk;
       // empty seats = no For anywhere, the digest's own law)
       if rec.fors.len() > 0 {
-        match clone.body {
-          Option.Some(cb) => {
-            let ce = desugar_walk(mut cb, rec, mut seats_used);
-            if ce != "" {
-              return Result.Err("ck replay: " + ce + " (member clone) in " + m.path);
-            }
-          },
-          Option.None => {},
+        if let Option.Some(cb) = clone.body {
+          let ce = desugar_walk(mut cb, rec, mut seats_used);
+          if ce != "" {
+            return Result.Err("ck replay: " + ce + " (member clone) in " + m.path);
+          }
         }
       }
       // the single-pass law: the push is real and journaled (a
@@ -1210,29 +1048,23 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
       u1.oldlen = d.methods.len();
       undo.push(u1);
       d.methods.push(clone);
-      match syms_of(ck, m) {
-        Option.Some(ms0v) => {
-          let mut ms0 = ms0v;
-          let mut u2 = undo_seat(2, d);
-          u2.ms = Option.Some(ms0);
-          u2.fname = row.name;
-          u2.oldfns = ms0.fns.get(row.name);
-          undo.push(u2);
-          let mut overs: Vec[FnSym] = Vec.default();
-          match ms0.fns.get(row.name) {
-            Option.Some(existing) => {
-              let mut j: usize = 0;
-              while j < existing.len() {
-                overs.push(existing.get(j).get());
-                j += 1;
-              }
-            },
-            Option.None => {},
+      if let Option.Some(ms0v) = syms_of(ck, m) {
+        let mut ms0 = ms0v;
+        let mut u2 = undo_seat(2, d);
+        u2.ms = Option.Some(ms0);
+        u2.fname = row.name;
+        u2.oldfns = ms0.fns.get(row.name);
+        undo.push(u2);
+        let mut overs: Vec[FnSym] = Vec.default();
+        if let Option.Some(existing) = ms0.fns.get(row.name) {
+          let mut j: usize = 0;
+          while j < existing.len() {
+            overs.push(existing.get(j).get());
+            j += 1;
           }
-          overs.push(FnSym { f: clone, home: m });
-          ms0.fns.put(row.name, overs);
-        },
-        Option.None => {},
+        }
+        overs.push(FnSym { f: clone, home: m });
+        ms0.fns.put(row.name, overs);
       }
     }
   };
@@ -1375,29 +1207,20 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
   {
     for d in m.pf.decls.items() {
       if d.kind == NodeKind.Fn {
-        match d.body {
-          Option.Some(b) => {
-            stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, d.name), mut applied, mut undo);
-          },
-          Option.None => {},
+        if let Option.Some(b) = d.body {
+          stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, d.name), mut applied, mut undo);
         }
       }
       if d.kind == NodeKind.ImplDecl {
         for mf in d.methods.items() {
-          match mf.body {
-            Option.Some(b) => {
-              stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, mf.name), mut applied, mut undo);
-            },
-            Option.None => {},
+          if let Option.Some(b) = mf.body {
+            stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, mf.name), mut applied, mut undo);
           }
         }
       }
       if d.kind == NodeKind.TestDecl {
-        match d.body {
-          Option.Some(b) => {
-            stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, "$test"), mut applied, mut undo);
-          },
-          Option.None => {},
+        if let Option.Some(b) = d.body {
+          stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, "$test"), mut applied, mut undo);
         }
       }
     }
@@ -1516,14 +1339,11 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
         // the frame whole (no For, the walk idles; empty seats
         // skip the walk whole — the digest's own law)
         if rec.fors.len() > 0 {
-          match cl.body {
-            Option.Some(cb) => {
-              let ce = desugar_walk(mut cb, rec, mut seats_used);
-              if ce != "" {
-                return Result.Err("ck replay: " + ce + " (instance clone) in " + m.path);
-              }
-            },
-            Option.None => {},
+          if let Option.Some(cb) = cl.body {
+            let ce = desugar_walk(mut cb, rec, mut seats_used);
+            if ce != "" {
+              return Result.Err("ck replay: " + ce + " (instance clone) in " + m.path);
+            }
           }
         }
         ck.ginsts.push(GInst { f: fnd, home: hm, targs: g.targs, clone: cl });
@@ -1538,11 +1358,8 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
   {
     {
       for cl in clones.items() {
-        match cl.body {
-          Option.Some(b) => {
-            stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, cl.name), mut applied, mut undo);
-          },
-          Option.None => {},
+        if let Option.Some(b) = cl.body {
+          stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, cl.name), mut applied, mut undo);
         }
       }
     };

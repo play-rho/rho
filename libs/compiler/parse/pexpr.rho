@@ -1493,6 +1493,17 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
         },
       }
       m.arms.push(a2);
+      // the desugar rides the `if` token's span: node() took the
+      // CURRENT token's span, and at this point the cursor sits past
+      // the whole form (the next statement's first token, or the
+      // closing `}`) — a span lines AFTER the node's own body. The
+      // formatter's comment drain keys on the statement's start line,
+      // so the late span replayed every comment under that line ahead
+      // of the if-let (each fmt round walking the comments up one
+      // statement — the fixpoint law broken, found by the if-let
+      // adoption's first whole-tree fmt walk; boot's parse twin
+      // carries the same heal)
+      m.span = n.span;
       p_stamp_end(p, mut m);
       return Result.Ok(m);
     }

@@ -110,7 +110,7 @@ SELF_NONLITERAL_ALLOW = {
         " runtime — the literals are label fragments",
     "libs/compiler/ir/lowidx.rho:215":
         "the bounds seat threads the message its call sites mint",
-    "libs/compiler/ir/lower.rho:645":
+    "libs/compiler/ir/lower.rho:636":
         "the generic trap re-mint threads a message built earlier",
 }
 

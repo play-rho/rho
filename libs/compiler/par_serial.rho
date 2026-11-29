@@ -188,19 +188,16 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
     // arm's own law — Ok exits 0; Err prints `error: ` + the
     // Debug text to stderr and exits 1); the SERIAL lane's own
     // copy (the driver's twin is the non-par fallback)
-    match main_is_protocol(ck.g.root) {
-      Option.Some(mfn) => {
-        let wrap = mint_main_entry(mfn);
-        let le6 = lower_into_native(mut funcs, ck, mut ls, es, ck.g.root, wrap, wrap.name);
-        if le6 != "" {
-          return Result.Err(le6);
-        }
-      },
-      Option.None => {},
-    }
     // the same lower walks as build_wasm_g (no test
     // wrappers on the native road): every module, the
     // prelude's plain fns, the generic instances
+    if let Option.Some(mfn) = main_is_protocol(ck.g.root) {
+      let wrap = mint_main_entry(mfn);
+      let le6 = lower_into_native(mut funcs, ck, mut ls, es, ck.g.root, wrap, wrap.name);
+      if le6 != "" {
+        return Result.Err(le6);
+      }
+    }
     for m in ck.g.modules.items() {
       eprintf("native: lower {} ({} fns)\n", m.path, funcs.len() as i64);
       let mut di: usize = 0;
@@ -212,14 +209,11 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
             continue;
           }
           if d.owner != "" {
-            match lookup_type(ck, m, d.owner) {
-              Option.Some(ots) => {
-                if ots.decl.gparams.len() > 0 {
-                  di += 1;
-                  continue;
-                }
-              },
-              Option.None => {},
+            if let Option.Some(ots) = lookup_type(ck, m, d.owner) {
+              if ots.decl.gparams.len() > 0 {
+                di += 1;
+                continue;
+              }
             }
           }
           let le = lower_into_native(mut funcs, ck, mut ls, es, m, d, d.name);
@@ -253,14 +247,11 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
           continue;
         }
         if d2.owner != "" {
-          match lookup_type(ck, pm, d2.owner) {
-            Option.Some(ots) => {
-              if ots.decl.gparams.len() > 0 {
-                di2 += 1;
-                continue;
-              }
-            },
-            Option.None => {},
+          if let Option.Some(ots) = lookup_type(ck, pm, d2.owner) {
+            if ots.decl.gparams.len() > 0 {
+              di2 += 1;
+              continue;
+            }
           }
         }
         let le5 = lower_into_native(mut funcs, ck, mut ls, es, pm, d2, d2.name);

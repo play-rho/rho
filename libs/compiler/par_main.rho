@@ -1015,22 +1015,19 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   while head < queue.len() {
     let want = queue.get(head).get();
     head += 1;
-    match nidx.get(want) {
-      Option.Some(fi4) => {
-        let f2 = funcs.get(fi4).get();
-        let mine = edges.get(fi4).get();
-        for tn in mine.items() {
-          match seen.get(tn) {
-            Option.Some(_) => {},
-            Option.None => {
-              seen.put(tn, 1);
-              queue.push(tn);
-            },
-          }
+    if let Option.Some(fi4) = nidx.get(want) {
+      let f2 = funcs.get(fi4).get();
+      let mine = edges.get(fi4).get();
+      for tn in mine.items() {
+        match seen.get(tn) {
+          Option.Some(_) => {},
+          Option.None => {
+            seen.put(tn, 1);
+            queue.push(tn);
+          },
         }
-        ordered.push(f2);
-      },
-      Option.None => {},
+      }
+      ordered.push(f2);
     }
   }
   if ordered.len() == 0 {

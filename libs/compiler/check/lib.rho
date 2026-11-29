@@ -224,15 +224,12 @@ fn trait_reaches(ck: Ck, from: Node, target: string, depth: i32) -> bool {
     if sname == target {
       return true;
     }
-    match lookup_type(ck, ck.cur_mod, sname) {
-      Option.Some(s) => {
-        if s.decl.kind == NodeKind.TraitDecl {
-          if trait_reaches(ck, s.decl, target, depth + 1) {
-            return true;
-          }
+    if let Option.Some(s) = lookup_type(ck, ck.cur_mod, sname) {
+      if s.decl.kind == NodeKind.TraitDecl {
+        if trait_reaches(ck, s.decl, target, depth + 1) {
+          return true;
         }
-      },
-      Option.None => {},
+      }
     }
   }
   return false;
@@ -285,24 +282,18 @@ fn super_impls_here(mut ck: Ck, tr: Node, target: string, m: Module, depth: i32)
 fn seat_member(mut ck: Ck, mut d: Node, m: Module, f: Node, self_ty: Ty) {
   d.methods.push(f);
   ck.rec.members.push(CkNamed { owner: d.span.off, name: f.name, ty: self_ty });
-  match syms_of(ck, m) {
-    Option.Some(ms0) => {
-      let mut ms = ms0;
-      let mut overs: Vec[FnSym] = Vec.default();
-      match ms.fns.get(f.name) {
-        Option.Some(existing) => {
-          let mut j: usize = 0;
-          while j < existing.len() {
-            overs.push(existing.get(j).get());
-            j += 1;
-          }
-        },
-        Option.None => {},
+  if let Option.Some(ms0) = syms_of(ck, m) {
+    let mut ms = ms0;
+    let mut overs: Vec[FnSym] = Vec.default();
+    if let Option.Some(existing) = ms.fns.get(f.name) {
+      let mut j: usize = 0;
+      while j < existing.len() {
+        overs.push(existing.get(j).get());
+        j += 1;
       }
-      overs.push(FnSym { f, home: m });
-      ms.fns.put(f.name, overs);
-    },
-    Option.None => {},
+    }
+    overs.push(FnSym { f, home: m });
+    ms.fns.put(f.name, overs);
   }
 }
 fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
@@ -441,49 +432,43 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       return;
     }
     if is_dflt || is_cln {
-      match lookup_type(ck, m, d.target) {
-        Option.Some(ts) => {
-          if ts.decl.kind != NodeKind.StructDecl {
-            bail(mut ck, "derive " + tn + " targets a struct in this cut — an enum's " + if is_dflt {
-              "zero law"
-            } else {
-              "tag dispatch"
-            } + " hand-writes the impl");
-            return;
-          }
-          if ts.decl.gparams.len() > 0 {
-            bail(mut ck, "a derive targets a non-generic aggregate in 0.4.0 — a generic target hand-writes the impl with its own bounds");
-            return;
-          }
-          if is_dflt {
-            for f in ts.decl.fields.items() {
-              if !zero_safe_ck(mut ck, f.ty) {
-                bail(mut ck, "derive Default cannot derive '" + d.target + "' — a non-zero-safe slot ('" + render(f.ty) + "') refuses; hand-write the impl");
-                return;
-              }
-            }
-          }
-        },
-        Option.None => {},
-      }
-    }
-    match lookup_type(ck, m, d.target) {
-      Option.Some(ts) => {
-        if ts.decl.kind != NodeKind.StructDecl && ts.decl.kind != NodeKind.EnumDecl {
-          bail(mut ck, "a derive targets a user struct or enum ('" + d.target + "' is not one)");
+      if let Option.Some(ts) = lookup_type(ck, m, d.target) {
+        if ts.decl.kind != NodeKind.StructDecl {
+          bail(mut ck, "derive " + tn + " targets a struct in this cut — an enum's " + if is_dflt {
+            "zero law"
+          } else {
+            "tag dispatch"
+          } + " hand-writes the impl");
           return;
         }
-        // §16.1: the derive's own named refusals (a generic
-        // target, the hygiene law) live with the mint (build.rho)
-        if is_dbg {
-          let why = debug_derive_refusal(ts.decl);
-          if why != "" {
-            bail(mut ck, why);
-            return;
+        if ts.decl.gparams.len() > 0 {
+          bail(mut ck, "a derive targets a non-generic aggregate in 0.4.0 — a generic target hand-writes the impl with its own bounds");
+          return;
+        }
+        if is_dflt {
+          for f in ts.decl.fields.items() {
+            if !zero_safe_ck(mut ck, f.ty) {
+              bail(mut ck, "derive Default cannot derive '" + d.target + "' — a non-zero-safe slot ('" + render(f.ty) + "') refuses; hand-write the impl");
+              return;
+            }
           }
         }
-      },
-      Option.None => {},
+      }
+    }
+    if let Option.Some(ts) = lookup_type(ck, m, d.target) {
+      if ts.decl.kind != NodeKind.StructDecl && ts.decl.kind != NodeKind.EnumDecl {
+        bail(mut ck, "a derive targets a user struct or enum ('" + d.target + "' is not one)");
+        return;
+      }
+      // §16.1: the derive's own named refusals (a generic
+      // target, the hygiene law) live with the mint (build.rho)
+      if is_dbg {
+        let why = debug_derive_refusal(ts.decl);
+        if why != "" {
+          bail(mut ck, why);
+          return;
+        }
+      }
     }
     let mut safe = false;
     if tn == "Eq" {
@@ -544,18 +529,15 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           have = true;
         }
       }
-      match lookup_type(ck, m, d.target) {
-        Option.Some(ts) => {
-          if !have {
-            let sty = Ty.App(d.target, make([]Ty, 0, Ty.Err), "");
-            let mut dm = mint_debug_method(d, ts.decl);
-            seat_member(mut ck, mut d, m, dm, sty);
-            dm.params.get(0).get().ty = Option.Some(sty);
-            ck.rec.recv.push(CkNamed { owner: d.span.off, name: dm.name, ty: sty });
-            fn_check(mut ck, dm);
-          }
-        },
-        Option.None => {},
+      if let Option.Some(ts) = lookup_type(ck, m, d.target) {
+        if !have {
+          let sty = Ty.App(d.target, make([]Ty, 0, Ty.Err), "");
+          let mut dm = mint_debug_method(d, ts.decl);
+          seat_member(mut ck, mut d, m, dm, sty);
+          dm.params.get(0).get().ty = Option.Some(sty);
+          ck.rec.recv.push(CkNamed { owner: d.span.off, name: dm.name, ty: sty });
+          fn_check(mut ck, dm);
+        }
       }
     }
     // B5: the Clone/Default mints seat exactly like Debug's (the
@@ -563,32 +545,29 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     // nothing); Default re-checks its zero law here silently, and
     // Clone's slot law rides the minted body's own check
     if is_dflt || is_cln {
-      match lookup_type(ck, m, d.target) {
-        Option.Some(ts) => {
-          let mut lawful = true;
-          if is_dflt {
-            for f in ts.decl.fields.items() {
-              if !zero_safe_ck(mut ck, f.ty) {
-                lawful = false;
-              }
+      if let Option.Some(ts) = lookup_type(ck, m, d.target) {
+        let mut lawful = true;
+        if is_dflt {
+          for f in ts.decl.fields.items() {
+            if !zero_safe_ck(mut ck, f.ty) {
+              lawful = false;
             }
           }
-          if lawful && d.methods.len() == 0 {
-            let sty = Ty.App(d.target, make([]Ty, 0, Ty.Err), "");
-            let mut dm = if is_cln {
-              mint_clone_method(d, ts.decl)
-            } else {
-              mint_default_method(mut ck, d, ts.decl)
-            };
-            seat_member(mut ck, mut d, m, dm, sty);
-            if is_cln {
-              dm.params.get(0).get().ty = Option.Some(sty);
-              ck.rec.recv.push(CkNamed { owner: d.span.off, name: dm.name, ty: sty });
-            }
-            fn_check(mut ck, dm);
+        }
+        if lawful && d.methods.len() == 0 {
+          let sty = Ty.App(d.target, make([]Ty, 0, Ty.Err), "");
+          let mut dm = if is_cln {
+            mint_clone_method(d, ts.decl)
+          } else {
+            mint_default_method(mut ck, d, ts.decl)
+          };
+          seat_member(mut ck, mut d, m, dm, sty);
+          if is_cln {
+            dm.params.get(0).get().ty = Option.Some(sty);
+            ck.rec.recv.push(CkNamed { owner: d.span.off, name: dm.name, ty: sty });
           }
-        },
-        Option.None => {},
+          fn_check(mut ck, dm);
+        }
       }
     }
     return;
@@ -596,14 +575,11 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // the Default laws (§25): user aggregates, home module, the
   // sealed shape
   if tn == "Default" {
-    match lookup_type(ck, m, d.target) {
-      Option.Some(ts) => {
-        if ts.decl.kind != NodeKind.StructDecl && ts.decl.kind != NodeKind.EnumDecl {
-          bail(mut ck, "a Default impl targets a user struct or enum ('" + d.target + "' is not one)");
-          return;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(ts) = lookup_type(ck, m, d.target) {
+      if ts.decl.kind != NodeKind.StructDecl && ts.decl.kind != NodeKind.EnumDecl {
+        bail(mut ck, "a Default impl targets a user struct or enum ('" + d.target + "' is not one)");
+        return;
+      }
     }
     for f in d.methods.items() {
       if f.kind == NodeKind.TypeSeat {
@@ -621,14 +597,11 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // the Clone laws (§26): user aggregates, the sealed shape
   // (the home-module law rides the generic trait-impl law above)
   if tn == "Clone" {
-    match lookup_type(ck, m, d.target) {
-      Option.Some(ts) => {
-        if ts.decl.kind != NodeKind.StructDecl && ts.decl.kind != NodeKind.EnumDecl {
-          bail(mut ck, "a Clone impl targets a user struct or enum ('" + d.target + "' is not one; a builtin copy is a library fn's business)");
-          return;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(ts) = lookup_type(ck, m, d.target) {
+      if ts.decl.kind != NodeKind.StructDecl && ts.decl.kind != NodeKind.EnumDecl {
+        bail(mut ck, "a Clone impl targets a user struct or enum ('" + d.target + "' is not one; a builtin copy is a library fn's business)");
+        return;
+      }
     }
     for f in d.methods.items() {
       if f.kind == NodeKind.TypeSeat {
@@ -647,14 +620,11 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // the Drop laws (§24-6): a user struct, concrete in this cut —
   // d2 owns the generic targets; the shape is sealed
   if tn == "Drop" {
-    match lookup_type(ck, m, d.target) {
-      Option.Some(ts) => {
-        if ts.decl.kind != NodeKind.StructDecl {
-          bail(mut ck, "a Drop impl targets a user struct ('" + d.target + "' is not one; enums are inline values with no death check, builtins and slices carry no hook)");
-          return;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(ts) = lookup_type(ck, m, d.target) {
+      if ts.decl.kind != NodeKind.StructDecl {
+        bail(mut ck, "a Drop impl targets a user struct ('" + d.target + "' is not one; enums are inline values with no death check, builtins and slices carry no hook)");
+        return;
+      }
     }
     for f in d.methods.items() {
       if f.kind == NodeKind.TypeSeat {
@@ -670,128 +640,119 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     }
   }
   // satisfaction: every body-less member implemented; defaults fill
-  match lookup_type(ck, m, tn) {
-    Option.Some(ts) => {
-      // W.0.2.3i: the trait's own arguments — arity-checked (the
-      // member-signature substitution rides boot's shape compare;
-      // self's satisfaction is name-keyed)
-      if ts.decl.gparams.len() > 0 && d.texprs.len() != ts.decl.gparams.len() {
-        // boot check2.c's exact wording (session 58)
-        bail(mut ck, "impl of '" + tn + "' wants " + format("{}", ts.decl.gparams.len() as i64) + " trait argument(s), got " + format("{}", d.texprs.len() as i64));
-        return;
-      }
-      if ts.decl.gparams.len() == 0 && d.texprs.len() > 0 {
-        // W.0.4.0 §30.5: the gparam era's Iterator[T] spelling —
-        // the NAMED old-arity diagnostic (boot check2.c's exact
-        // wording), keyed on the PRELUDE's Iterator decl
-        let mut is_iter_decl = false;
-        if tn == "Iterator" {
-          match lookup_type(ck, ck.prelude, "Iterator") {
-            Option.Some(its) => {
-              if its.decl == ts.decl {
-                is_iter_decl = true;
-              }
-            },
-            Option.None => {},
+  if let Option.Some(ts) = lookup_type(ck, m, tn) {
+    // W.0.2.3i: the trait's own arguments — arity-checked (the
+    // member-signature substitution rides boot's shape compare;
+    // self's satisfaction is name-keyed)
+    if ts.decl.gparams.len() > 0 && d.texprs.len() != ts.decl.gparams.len() {
+      // boot check2.c's exact wording (session 58)
+      bail(mut ck, "impl of '" + tn + "' wants " + format("{}", ts.decl.gparams.len() as i64) + " trait argument(s), got " + format("{}", d.texprs.len() as i64));
+      return;
+    }
+    if ts.decl.gparams.len() == 0 && d.texprs.len() > 0 {
+      // W.0.4.0 §30.5: the gparam era's Iterator[T] spelling —
+      // the NAMED old-arity diagnostic (boot check2.c's exact
+      // wording), keyed on the PRELUDE's Iterator decl
+      let mut is_iter_decl = false;
+      if tn == "Iterator" {
+        if let Option.Some(its) = lookup_type(ck, ck.prelude, "Iterator") {
+          if its.decl == ts.decl {
+            is_iter_decl = true;
           }
         }
-        if is_iter_decl {
-          bail(mut ck, "the element of 'Iterator' is the associated seat 'Item' (0.4.0) — spell 'impl Iterator for " + d.target + "' and pin 'type Item = ...;' (trait arguments are the old arity)");
-          return;
-        }
-        bail(mut ck, "'" + tn + "' takes no trait arguments");
+      }
+      if is_iter_decl {
+        bail(mut ck, "the element of 'Iterator' is the associated seat 'Item' (0.4.0) — spell 'impl Iterator for " + d.target + "' and pin 'type Item = ...;' (trait arguments are the old arity)");
         return;
       }
-      // W.0.4.0 §30.2 (2b): the impl pins every declared seat
-      // exactly once — a pin naming a seat the trait does not
-      // declare, a doubly-pinned seat, an unpinned seat, and an
-      // unresolved name in a pin are declaration errors naming
-      // the seat (the pin's right side walks as an annotation
-      // over the impl's visible names: its own generics, Self)
-      {
-        let mut k: usize = 0;
-        while k < d.methods.len() {
-          let pin = d.methods.get(k).get();
-          if pin.kind != NodeKind.TypeSeat {
-            k += 1;
-            continue;
-          }
-          let mut declared = false;
-          for sm in ts.decl.members.items() {
-            if sm.kind == NodeKind.TypeSeat && sm.name == pin.name {
-              declared = true;
-            }
-          }
-          if !declared {
-            bail(mut ck, "the trait '" + tn + "' declares no seat '" + pin.name + "'");
-            return;
-          }
-          let mut dbl = false;
-          let mut j: usize = 0;
-          while j < k {
-            let other = d.methods.get(j).get();
-            if other.kind == NodeKind.TypeSeat && other.name == pin.name {
-              dbl = true;
-            }
-            j += 1;
-          }
-          if dbl {
-            bail(mut ck, "the seat '" + pin.name + "' is pinned twice in this impl");
-            return;
-          }
-          // the pin's type expression resolves under the impl's
-          // own generics (the receiver's Self law rides the
-          // methods' own walk below)
-          let saved_gps5 = ck.cur_gps;
-          ck.cur_gps = Vec.default();
-          for gp5 in d.gparams.items() {
-            ck.cur_gps.push(gp5);
-          }
-          match pin.ty_ann {
-            Option.Some(pt5) => {
-              ty_validate_pin(mut ck, pt5, pin.name);
-            },
-            Option.None => {},
-          }
-          ck.cur_gps = saved_gps5;
+      bail(mut ck, "'" + tn + "' takes no trait arguments");
+      return;
+    }
+    // W.0.4.0 §30.2 (2b): the impl pins every declared seat
+    // exactly once — a pin naming a seat the trait does not
+    // declare, a doubly-pinned seat, an unpinned seat, and an
+    // unresolved name in a pin are declaration errors naming
+    // the seat (the pin's right side walks as an annotation
+    // over the impl's visible names: its own generics, Self)
+    {
+      let mut k: usize = 0;
+      while k < d.methods.len() {
+        let pin = d.methods.get(k).get();
+        if pin.kind != NodeKind.TypeSeat {
           k += 1;
-        }
-        for sm2 in ts.decl.members.items() {
-          if sm2.kind != NodeKind.TypeSeat {
-            continue;
-          }
-          let mut pinned = false;
-          for other2 in d.methods.items() {
-            if other2.kind == NodeKind.TypeSeat && other2.name == sm2.name {
-              pinned = true;
-            }
-          }
-          if !pinned {
-            bail(mut ck, "the impl does not pin the seat '" + sm2.name + "' (required by the trait)");
-            return;
-          }
-        }
-      };
-      for mem in ts.decl.members.items() {
-        // 2b: a seat's provision is the pin block above
-        if mem.kind == NodeKind.TypeSeat {
           continue;
         }
-        let mut found = false;
+        let mut declared = false;
+        for sm in ts.decl.members.items() {
+          if sm.kind == NodeKind.TypeSeat && sm.name == pin.name {
+            declared = true;
+          }
+        }
+        if !declared {
+          bail(mut ck, "the trait '" + tn + "' declares no seat '" + pin.name + "'");
+          return;
+        }
+        let mut dbl = false;
         let mut j: usize = 0;
-        while j < d.methods.len() {
-          if d.methods.get(j).get().name == mem.name {
-            found = true;
+        while j < k {
+          let other = d.methods.get(j).get();
+          if other.kind == NodeKind.TypeSeat && other.name == pin.name {
+            dbl = true;
           }
           j += 1;
         }
-        if !found && mem.body == Option.None {
-          bail(mut ck, "the impl is missing '" + mem.name + "'");
+        if dbl {
+          bail(mut ck, "the seat '" + pin.name + "' is pinned twice in this impl");
+          return;
+        }
+        // the pin's type expression resolves under the impl's
+        // own generics (the receiver's Self law rides the
+        // methods' own walk below)
+        let saved_gps5 = ck.cur_gps;
+        ck.cur_gps = Vec.default();
+        for gp5 in d.gparams.items() {
+          ck.cur_gps.push(gp5);
+        }
+        if let Option.Some(pt5) = pin.ty_ann {
+          ty_validate_pin(mut ck, pt5, pin.name);
+        }
+        ck.cur_gps = saved_gps5;
+        k += 1;
+      }
+      for sm2 in ts.decl.members.items() {
+        if sm2.kind != NodeKind.TypeSeat {
+          continue;
+        }
+        let mut pinned = false;
+        for other2 in d.methods.items() {
+          if other2.kind == NodeKind.TypeSeat && other2.name == sm2.name {
+            pinned = true;
+          }
+        }
+        if !pinned {
+          bail(mut ck, "the impl does not pin the seat '" + sm2.name + "' (required by the trait)");
           return;
         }
       }
-    },
-    Option.None => {},
+    };
+    for mem in ts.decl.members.items() {
+      // 2b: a seat's provision is the pin block above
+      if mem.kind == NodeKind.TypeSeat {
+        continue;
+      }
+      let mut found = false;
+      let mut j: usize = 0;
+      while j < d.methods.len() {
+        if d.methods.get(j).get().name == mem.name {
+          found = true;
+        }
+        j += 1;
+      }
+      if !found && mem.body == Option.None {
+        bail(mut ck, "the impl is missing '" + mem.name + "'");
+        return;
+      }
+    }
   }
   // A1 (type-system §4): the supertrait impl gate — §15's pinned
   // Ord/Eq edge generalized to the declared supers (the prelude's
@@ -799,13 +760,10 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // transitively, must have an impl for this target in the same
   // module; cyclic sets refuse at the trait's own declaration, so
   // the walk terminates (the depth cap is defensive)
-  match lookup_type(ck, m, tn) {
-    Option.Some(ts) => {
-      if !super_impls_here(mut ck, ts.decl, d.target, m, 0) {
-        return;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(ts) = lookup_type(ck, m, tn) {
+    if !super_impls_here(mut ck, ts.decl, d.target, m, 0) {
+      return;
+    }
   }
   // default-body members the impl omits MATERIALIZE as real methods
   // of the target (type-system §4): cloned with Self bound to the
@@ -822,29 +780,23 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     }
     self_ty = Ty.App(d.target, tinst.items(), "");
   }
-  match lookup_type(ck, m, tn) {
-    Option.Some(ts) => {
-      for mem in ts.decl.members.items() {
-        let mut provided = false;
-        let mut j: usize = 0;
-        while j < d.methods.len() {
-          if d.methods.get(j).get().name == mem.name {
-            provided = true;
-          }
-          j += 1;
+  if let Option.Some(ts) = lookup_type(ck, m, tn) {
+    for mem in ts.decl.members.items() {
+      let mut provided = false;
+      let mut j: usize = 0;
+      while j < d.methods.len() {
+        if d.methods.get(j).get().name == mem.name {
+          provided = true;
         }
-        if !provided {
-          match mem.body {
-            Option.Some(_) => {
-              let clone = clone_default_member(mut ck, mem, d.target, self_ty);
-              seat_member(mut ck, mut d, m, clone, self_ty);
-            },
-            Option.None => {},
-          }
+        j += 1;
+      }
+      if !provided {
+        if let Option.Some(_) = mem.body {
+          let clone = clone_default_member(mut ck, mem, d.target, self_ty);
+          seat_member(mut ck, mut d, m, clone, self_ty);
         }
       }
-    },
-    Option.None => {},
+    }
   }
   // stamp the receiver's type on the node for EVERY impl method
   // (defect 48's law, mirroring boot): a NULL self type emits one
@@ -906,35 +858,26 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     // escapes the impl to call sites or the lowering)
     let mut pi3: usize = 0;
     while pi3 < mf.params.len() {
-      match mf.params.get(pi3).get().ty {
-        Option.Some(t) => {
-          let pinned = ty_self_subst(t, self_ty);
-          mf.params.get(pi3).get().ty = Option.Some(pinned);
-          // C-2a: the Self pin's row (logged unconditionally —
-          // the identity subst rides too; replay assigns)
-          ck.rec.pins.push(CkPin { owner: d.span.off, name: mf.name, sub: pi3 as u32, ty: pinned });
-        },
-        Option.None => {},
+      if let Option.Some(t) = mf.params.get(pi3).get().ty {
+        let pinned = ty_self_subst(t, self_ty);
+        mf.params.get(pi3).get().ty = Option.Some(pinned);
+        // C-2a: the Self pin's row (logged unconditionally —
+        // the identity subst rides too; replay assigns)
+        ck.rec.pins.push(CkPin { owner: d.span.off, name: mf.name, sub: pi3 as u32, ty: pinned });
       }
       pi3 += 1;
     }
-    match mf.ret {
-      Option.Some(r2) => {
-        let pinned2 = ty_self_subst(r2, self_ty);
-        mf.ret = Option.Some(pinned2);
-        // the ret seat: 0xffffffff (no param index reaches it)
-        ck.rec.pins.push(CkPin { owner: d.span.off, name: mf.name, sub: 4294967295, ty: pinned2 });
-      },
-      Option.None => {},
+    if let Option.Some(r2) = mf.ret {
+      let pinned2 = ty_self_subst(r2, self_ty);
+      mf.ret = Option.Some(pinned2);
+      // the ret seat: 0xffffffff (no param index reaches it)
+      ck.rec.pins.push(CkPin { owner: d.span.off, name: mf.name, sub: 4294967295, ty: pinned2 });
     }
     fn_check(mut ck, mf);
     // the §24-5 no-resurrect walk rides the same pass
     if tn == "Drop" && mf.name == "drop" {
-      match mf.body {
-        Option.Some(b) => {
-          noresurrect(mut ck, b, false);
-        },
-        Option.None => {},
+      if let Option.Some(b) = mf.body {
+        noresurrect(mut ck, b, false);
       }
     }
     k2 += 1;
@@ -1050,48 +993,45 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       // A6: the module-level alias — the right side validates here
       // (unknown names, arity) and the chain must terminate (one
       // text with boot). Emits nothing; every use expanded in place
-      match d.ty_ann {
-        Option.Some(rhs) => {
-          ty_validate(mut ck, rhs);
-          let mut cur = rhs;
-          let mut guard: i32 = 0;
-          while guard < 64 {
-            guard += 1;
-            match cur {
-              Ty.App(cn, cargs, _) => {
-                if len(cargs) > 0 {
-                  break;
-                }
-                match lookup_type(ck, m, cn) {
-                  Option.Some(ts2) => {
-                    if ts2.decl.kind != NodeKind.TypeSeat {
-                      break;
-                    }
-                    if ts2.decl == d || ts2.decl.name == d.name {
-                      bail(mut ck, "a type alias chain must terminate (cycle at '" + d.name + "')");
-                      break;
-                    }
-                    match ts2.decl.ty_ann {
-                      Option.Some(nxt) => {
-                        cur = nxt;
-                      },
-                      Option.None => {
-                        break;
-                      },
-                    }
-                  },
-                  Option.None => {
-                    break;
-                  },
-                }
-              },
-              _ => {
+      if let Option.Some(rhs) = d.ty_ann {
+        ty_validate(mut ck, rhs);
+        let mut cur = rhs;
+        let mut guard: i32 = 0;
+        while guard < 64 {
+          guard += 1;
+          match cur {
+            Ty.App(cn, cargs, _) => {
+              if len(cargs) > 0 {
                 break;
-              },
-            }
+              }
+              match lookup_type(ck, m, cn) {
+                Option.Some(ts2) => {
+                  if ts2.decl.kind != NodeKind.TypeSeat {
+                    break;
+                  }
+                  if ts2.decl == d || ts2.decl.name == d.name {
+                    bail(mut ck, "a type alias chain must terminate (cycle at '" + d.name + "')");
+                    break;
+                  }
+                  match ts2.decl.ty_ann {
+                    Option.Some(nxt) => {
+                      cur = nxt;
+                    },
+                    Option.None => {
+                      break;
+                    },
+                  }
+                },
+                Option.None => {
+                  break;
+                },
+              }
+            },
+            _ => {
+              break;
+            },
           }
-        },
-        Option.None => {},
+        }
       }
     }
     if d.kind == NodeKind.EnumDecl {
@@ -1144,21 +1084,15 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
         }
         let mut pi5: usize = 0;
         while pi5 < mm2.params.len() {
-          match mm2.params.get(pi5).get().ty {
-            Option.Some(pt4) => {
-              mm2.params.get(pi5).get().ty = Option.Some(rewrite_seats(pt4, d));
-              ty_validate_decl(mut ck, mm2.params.get(pi5).get().ty.get());
-            },
-            Option.None => {},
+          if let Option.Some(pt4) = mm2.params.get(pi5).get().ty {
+            mm2.params.get(pi5).get().ty = Option.Some(rewrite_seats(pt4, d));
+            ty_validate_decl(mut ck, mm2.params.get(pi5).get().ty.get());
           }
           pi5 += 1;
         }
-        match mm2.ret {
-          Option.Some(rt4) => {
-            mm2.ret = Option.Some(rewrite_seats(rt4, d));
-            ty_validate_decl(mut ck, mm2.ret.get());
-          },
-          Option.None => {},
+        if let Option.Some(rt4) = mm2.ret {
+          mm2.ret = Option.Some(rewrite_seats(rt4, d));
+          ty_validate_decl(mut ck, mm2.ret.get());
         }
         mmi += 1;
       }
@@ -1220,15 +1154,12 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       // the implicit owner-generics ride FIRST (B7.5's law —
       // the graft fn_check does has not run yet at walk time)
       if d.owner != "" {
-        match lookup_type(ck, m, d.owner) {
-          Option.Some(ots2) => {
-            let mut og3: usize = 0;
-            while og3 < ots2.decl.gparams.len() {
-              ck.cur_gps.push(ots2.decl.gparams.get(og3).get());
-              og3 += 1;
-            }
-          },
-          Option.None => {},
+        if let Option.Some(ots2) = lookup_type(ck, m, d.owner) {
+          let mut og3: usize = 0;
+          while og3 < ots2.decl.gparams.len() {
+            ck.cur_gps.push(ots2.decl.gparams.get(og3).get());
+            og3 += 1;
+          }
         }
       }
       let mut gi3: usize = 0;
@@ -1238,23 +1169,17 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       }
       let mut pi4: usize = 0;
       while pi4 < d.params.len() {
-        match d.params.get(pi4).get().ty {
-          Option.Some(pt3) => {
-            // W.R19 A5: the qualified type path validates through
-            // the dotted-aware seat (the syms table's own stamp
-            // walk dissolves the leaf for the emit; the audit arm
-            // resolves the binding chain here)
-            ty_validate_decl(mut ck, pt3);
-          },
-          Option.None => {},
+        if let Option.Some(pt3) = d.params.get(pi4).get().ty {
+          // W.R19 A5: the qualified type path validates through
+          // the dotted-aware seat (the syms table's own stamp
+          // walk dissolves the leaf for the emit; the audit arm
+          // resolves the binding chain here)
+          ty_validate_decl(mut ck, pt3);
         }
         pi4 += 1;
       }
-      match d.ret {
-        Option.Some(rt3) => {
-          ty_validate_decl(mut ck, rt3);
-        },
-        Option.None => {},
+      if let Option.Some(rt3) = d.ret {
+        ty_validate_decl(mut ck, rt3);
       }
       ck.cur_gps = saved_gps2;
     }
@@ -1313,44 +1238,41 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
         // name. Boot's check.c twin law
         let mut va_tail = false;
         if d.ext_mod == "C" {
-          match d.ty_ann {
-            Option.Some(t) => {
-              match t {
-                Ty.Fn(cps, crs) => {
-                  for vpi in 0..len(cps) {
-                    match cps[vpi] {
-                      Ty.Variad => {
-                        if vpi == len(cps) - 1 && len(cps) >= 2 {
-                          va_tail = true;
-                        } else {
-                          bail(mut ck, "the variadic tail '...' rides the extern \"C\" annotation alone (the C lane's LAST parameter, one named parameter before it — D2-LNX cut 5)");
-                        }
-                      },
-                      _ => {},
-                    }
+          if let Option.Some(t) = d.ty_ann {
+            match t {
+              Ty.Fn(cps, crs) => {
+                for vpi in 0..len(cps) {
+                  match cps[vpi] {
+                    Ty.Variad => {
+                      if vpi == len(cps) - 1 && len(cps) >= 2 {
+                        va_tail = true;
+                      } else {
+                        bail(mut ck, "the variadic tail '...' rides the extern \"C\" annotation alone (the C lane's LAST parameter, one named parameter before it — D2-LNX cut 5)");
+                      }
+                    },
+                    _ => {},
                   }
-                  let named = if va_tail {
-                    len(cps) - 1
-                  } else {
-                    len(cps)
-                  };
-                  let mut cpi: usize = 0;
-                  while cpi < named {
-                    if !c_lane_seat_ok(ck, m, cps[cpi]) {
-                      bail(mut ck, "extern \"C\" seats cross as C scalars (integers, floats, bool, ptr[T], a payload-free enum) — '" + render(cps[cpi]) + "' is managed; pass ptr[T] and a length parameter");
-                    }
-                    cpi += 1;
+                }
+                let named = if va_tail {
+                  len(cps) - 1
+                } else {
+                  len(cps)
+                };
+                let mut cpi: usize = 0;
+                while cpi < named {
+                  if !c_lane_seat_ok(ck, m, cps[cpi]) {
+                    bail(mut ck, "extern \"C\" seats cross as C scalars (integers, floats, bool, ptr[T], a payload-free enum) — '" + render(cps[cpi]) + "' is managed; pass ptr[T] and a length parameter");
                   }
-                  if len(crs) == 1 && !same(crs[0], Ty.Unit) {
-                    if !c_lane_seat_ok(ck, m, crs[0]) {
-                      bail(mut ck, "extern \"C\" seats cross as C scalars (integers, floats, bool, ptr[T], a payload-free enum) — '" + render(crs[0]) + "' is managed; return a scalar or write through an out-pointer");
-                    }
+                  cpi += 1;
+                }
+                if len(crs) == 1 && !same(crs[0], Ty.Unit) {
+                  if !c_lane_seat_ok(ck, m, crs[0]) {
+                    bail(mut ck, "extern \"C\" seats cross as C scalars (integers, floats, bool, ptr[T], a payload-free enum) — '" + render(crs[0]) + "' is managed; return a scalar or write through an out-pointer");
                   }
-                },
-                _ => {},
-              }
-            },
-            Option.None => {},
+                }
+              },
+              _ => {},
+            }
           }
         }
         // the C-lane narrowing's refusal stands alone (a second
@@ -1358,109 +1280,103 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
         // never rides past it)
         if ck.err == "" {
           let mut fty: Option[Ty] = Option.None;
-          match d.ty_ann {
-            Option.Some(t) => {
-              match t {
-                Ty.Fn(_, _) => {
-                  fty = Option.Some(t);
-                },
-                _ => {},
-              }
-            },
-            Option.None => {},
+          if let Option.Some(t) = d.ty_ann {
+            match t {
+              Ty.Fn(_, _) => {
+                fty = Option.Some(t);
+              },
+              _ => {},
+            }
           }
-          match fty {
-            Option.Some(ft) => {
-              match ft {
-                Ty.Fn(ps, rs) => {
-                  // D2-LNX cut 5: the C lane's lawful trailing
-                  // marker skips every walk (the decl walk above
-                  // accepted it); every other Variad seat refuses
-                  // here by name (boot's check.c twin)
-                  let va_tail2 = d.ext_mod == "C" && len(ps) >= 2 && match ps[len(ps) - 1] {
+          if let Option.Some(ft) = fty {
+            match ft {
+              Ty.Fn(ps, rs) => {
+                // D2-LNX cut 5: the C lane's lawful trailing
+                // marker skips every walk (the decl walk above
+                // accepted it); every other Variad seat refuses
+                // here by name (boot's check.c twin)
+                let va_tail2 = d.ext_mod == "C" && len(ps) >= 2 && match ps[len(ps) - 1] {
+                  Ty.Variad => {
+                    true
+                  },
+                  _ => {
+                    false
+                  },
+                };
+                let named2 = if va_tail2 {
+                  len(ps) - 1
+                } else {
+                  len(ps)
+                };
+                for pi in 0..len(ps) {
+                  let pt = ps[pi];
+                  let bad = match pt {
                     Ty.Variad => {
-                      true
+                      if va_tail2 && pi == len(ps) - 1 {
+                        ""
+                      } else {
+                        " (the variadic tail rides the extern \"C\" annotation alone — D2-LNX cut 5)"
+                      }
                     },
-                    _ => {
-                      false
-                    },
+                    Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — pass a struct reference or separate scalars)",
+                    Ty.Fn(_, _) => " (rho-internal shape)",
+                    Ty.Weak(_) => " (rho-internal shape)",
+                    Ty.Shared(_) => " (rho-internal shape)",
+                    Ty.Atomic(_) => " (rho-internal shape)",
+                    Ty.V128 => " (rho-internal shape)",
+                    _ => "",
                   };
-                  let named2 = if va_tail2 {
-                    len(ps) - 1
-                  } else {
-                    len(ps)
+                  if bad != "" {
+                    bail(mut ck, "the FFI whitelist: '" + render(pt) + "' never crosses the boundary" + bad);
+                  }
+                }
+                if len(rs) == 1 {
+                  let rt = rs[0];
+                  let bad2 = match rt {
+                    Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — return a struct reference or take an out-pointer)",
+                    Ty.Fn(_, _) => " (rho-internal shape)",
+                    Ty.Weak(_) => " (rho-internal shape)",
+                    Ty.Shared(_) => " (rho-internal shape)",
+                    Ty.Atomic(_) => " (rho-internal shape)",
+                    Ty.V128 => " (rho-internal shape)",
+                    _ => "",
                   };
-                  for pi in 0..len(ps) {
-                    let pt = ps[pi];
-                    let bad = match pt {
-                      Ty.Variad => {
-                        if va_tail2 && pi == len(ps) - 1 {
-                          ""
-                        } else {
-                          " (the variadic tail rides the extern \"C\" annotation alone — D2-LNX cut 5)"
-                        }
-                      },
-                      Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — pass a struct reference or separate scalars)",
-                      Ty.Fn(_, _) => " (rho-internal shape)",
-                      Ty.Weak(_) => " (rho-internal shape)",
-                      Ty.Shared(_) => " (rho-internal shape)",
-                      Ty.Atomic(_) => " (rho-internal shape)",
-                      Ty.V128 => " (rho-internal shape)",
-                      _ => "",
-                    };
-                    if bad != "" {
-                      bail(mut ck, "the FFI whitelist: '" + render(pt) + "' never crosses the boundary" + bad);
-                    }
+                  if bad2 != "" {
+                    bail(mut ck, "the FFI whitelist: '" + render(rt) + "' never crosses the boundary" + bad2);
                   }
-                  if len(rs) == 1 {
-                    let rt = rs[0];
-                    let bad2 = match rt {
-                      Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — return a struct reference or take an out-pointer)",
-                      Ty.Fn(_, _) => " (rho-internal shape)",
-                      Ty.Weak(_) => " (rho-internal shape)",
-                      Ty.Shared(_) => " (rho-internal shape)",
-                      Ty.Atomic(_) => " (rho-internal shape)",
-                      Ty.V128 => " (rho-internal shape)",
-                      _ => "",
-                    };
-                    if bad2 != "" {
-                      bail(mut ck, "the FFI whitelist: '" + render(rt) + "' never crosses the boundary" + bad2);
-                    }
+                }
+                // the lane backstop (the emitter-side walk in boot):
+                // one lane per boundary seat — a payload enum's
+                // tag+row must not silently drop its tail lanes
+                for pi2 in 0..named2 {
+                  let pt2 = ps[pi2];
+                  let seats = ffi_seat(ck, pt2);
+                  if seats != 1 {
+                    bail(mut ck, "the FFI whitelist: extern '" + d.name + "' argument " + format("{}", pi2 + 1) + " lowers to " + format("{}", seats) + " lanes — one lane per boundary seat (pass a pointer or split the scalars)");
                   }
-                  // the lane backstop (the emitter-side walk in boot):
-                  // one lane per boundary seat — a payload enum's
-                  // tag+row must not silently drop its tail lanes
-                  for pi2 in 0..named2 {
-                    let pt2 = ps[pi2];
-                    let seats = ffi_seat(ck, pt2);
-                    if seats != 1 {
-                      bail(mut ck, "the FFI whitelist: extern '" + d.name + "' argument " + format("{}", pi2 + 1) + " lowers to " + format("{}", seats) + " lanes — one lane per boundary seat (pass a pointer or split the scalars)");
-                    }
+                }
+                if len(rs) == 1 {
+                  let rt2 = rs[0];
+                  let seats2 = ffi_seat(ck, rt2);
+                  if seats2 != 1 {
+                    bail(mut ck, "the FFI whitelist: extern '" + d.name + "' result lowers to " + format("{}", seats2) + " lanes — no sret lowering exists; return one lane");
                   }
-                  if len(rs) == 1 {
-                    let rt2 = rs[0];
-                    let seats2 = ffi_seat(ck, rt2);
-                    if seats2 != 1 {
-                      bail(mut ck, "the FFI whitelist: extern '" + d.name + "' result lowers to " + format("{}", seats2) + " lanes — no sret lowering exists; return one lane");
-                    }
-                  }
-                  // W.0.4.0 §31.4 (3b): the signature whitelist grows
-                  // the repr(C) by-value class — a #[repr(C)] struct in
-                  // a two-segment extern's seats crosses as the payload
-                  // copy (sret by the platform rule, the CLay row's
-                  // classification). The class is CONCRETE: a generic
-                  // repr(C) decl never crosses in 0.4.0
-                  for pi3 in 0..named2 {
-                    repr_c_crossing(mut ck, m, d, ps[pi3]);
-                  }
-                  if len(rs) == 1 {
-                    repr_c_crossing(mut ck, m, d, rs[0]);
-                  }
-                },
-                _ => {},
-              }
-            },
-            Option.None => {},
+                }
+                // W.0.4.0 §31.4 (3b): the signature whitelist grows
+                // the repr(C) by-value class — a #[repr(C)] struct in
+                // a two-segment extern's seats crosses as the payload
+                // copy (sret by the platform rule, the CLay row's
+                // classification). The class is CONCRETE: a generic
+                // repr(C) decl never crosses in 0.4.0
+                for pi3 in 0..named2 {
+                  repr_c_crossing(mut ck, m, d, ps[pi3]);
+                }
+                if len(rs) == 1 {
+                  repr_c_crossing(mut ck, m, d, rs[0]);
+                }
+              },
+              _ => {},
+            }
           }
         }
       }
@@ -1620,11 +1536,8 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
       },
       Option.Some(d) => {
         let mut ann = Ty.Bool;
-        match d.ty_ann {
-          Option.Some(t) => {
-            ann = t;
-          },
-          Option.None => {},
+        if let Option.Some(t) = d.ty_ann {
+          ann = t;
         }
         let parsed = parse_set_value(val, ann);
         match parsed {

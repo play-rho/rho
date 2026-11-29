@@ -127,11 +127,8 @@ pub fn wr5_pair_of(cond: Node) -> Option[Wr5Pair] {
           let mut signed = false;
           if le.kind as i32 == NodeKind.As as i32 {
             let mut tgt_ok = false;
-            match le.to {
-              Option.Some(t) => {
-                tgt_ok = is_signed_int_ty(t);
-              },
-              Option.None => {},
+            if let Option.Some(t) = le.to {
+              tgt_ok = is_signed_int_ty(t);
             }
             if !tgt_ok {
               return Option.None;
@@ -199,20 +196,17 @@ fn wr5_poison(p: Wr5Pair, n: string) -> bool {
 // and a name-based marker would forge proofs for the shadow's
 // accesses. The arm's pattern rides lhs (the match walk's law).
 fn wr5_pat_binds(pat: Option[Node], n: string) -> bool {
-  match pat {
-    Option.Some(pn) => {
-      let mut bnd: Vec[string] = Vec.default();
-      collect_binders(pn, mut bnd);
-      let mut i: usize = 0;
-      while i < bnd.len() {
-        if bnd.get(i).get() == n {
-          return true;
-        }
-        i += 1;
+  if let Option.Some(pn) = pat {
+    let mut bnd: Vec[string] = Vec.default();
+    collect_binders(pn, mut bnd);
+    let mut i: usize = 0;
+    while i < bnd.len() {
+      if bnd.get(i).get() == n {
+        return true;
       }
-      return false;
-    },
-    Option.None => {},
+      i += 1;
+    }
+    return false;
   }
   return false;
 }
@@ -220,17 +214,14 @@ fn wr5_pat_binds(pat: Option[Node], n: string) -> bool {
 // pattern binds joins the poison set before the body walk (the
 // arm guard runs before the bind takes effect — it still proves)
 fn wr5_pat_poisons(pat: Option[Node], p: Wr5Pair, mut written: Vec[string]) {
-  match pat {
-    Option.Some(pn) => {
-      let mut bnd: Vec[string] = Vec.default();
-      collect_binders(pn, mut bnd);
-      for n in bnd.items() {
-        if wr5_poison(p, n) {
-          written.push(n);
-        }
+  if let Option.Some(pn) = pat {
+    let mut bnd: Vec[string] = Vec.default();
+    collect_binders(pn, mut bnd);
+    for n in bnd.items() {
+      if wr5_poison(p, n) {
+        written.push(n);
       }
-    },
-    Option.None => {},
+    }
   }
 }
 // ---- W.R5 cut 5: the if-guard form --------------------------------------------------
@@ -257,57 +248,39 @@ pub fn wr5_mark_one_if(mut e: Node, ivar: string) {
   if e.kind as i32 != NodeKind.If as i32 {
     return;
   }
-  match e.cond {
-    Option.Some(cd) => {
-      // the first conjunct of an && chain is the guard
-      // (short-circuit: everything after it evaluates only when
-      // it held)
-      let mut first = cd;
-      let mut has_rest = false;
-      if cd.kind as i32 == NodeKind.Binary as i32 && cd.op == "&&" {
-        match cd.lhs {
-          Option.Some(l) => {
-            first = l;
-            has_rest = true;
-          },
-          Option.None => {},
+  if let Option.Some(cd) = e.cond {
+    // the first conjunct of an && chain is the guard
+    // (short-circuit: everything after it evaluates only when
+    // it held)
+    let mut first = cd;
+    let mut has_rest = false;
+    if cd.kind as i32 == NodeKind.Binary as i32 && cd.op == "&&" {
+      if let Option.Some(l) = cd.lhs {
+        first = l;
+        has_rest = true;
+      }
+    }
+    if let Option.Some(gp) = wr5_pair_of(first) {
+      if !gp.signed || ivar != "" && gp.ivar == ivar {
+        let mut written: Vec[string] = Vec.default();
+        if has_rest {
+          if let Option.Some(r) = cd.rhs {
+            wr5_mark_expr(mut r, gp, mut written);
+          }
+        }
+        if let Option.Some(tb) = e.then_blk {
+          wr5_mark_stmts(mut tb, gp, mut written);
         }
       }
-      match wr5_pair_of(first) {
-        Option.Some(gp) => {
-          if !gp.signed || ivar != "" && gp.ivar == ivar {
-            let mut written: Vec[string] = Vec.default();
-            if has_rest {
-              match cd.rhs {
-                Option.Some(r) => {
-                  wr5_mark_expr(mut r, gp, mut written);
-                },
-                Option.None => {},
-              }
-            }
-            match e.then_blk {
-              Option.Some(tb) => {
-                wr5_mark_stmts(mut tb, gp, mut written);
-              },
-              Option.None => {},
-            }
-          }
-        },
-        Option.None => {},
+    }
+    // else-if chains carry their own guard tests
+    if let Option.Some(eb) = e.else_blk {
+      if eb.kind as i32 == NodeKind.If as i32 {
+        wr5_mark_one_if(mut eb, ivar);
+      } else {
+        wr5_if_guards_expr(mut eb, ivar);
       }
-      // else-if chains carry their own guard tests
-      match e.else_blk {
-        Option.Some(eb) => {
-          if eb.kind as i32 == NodeKind.If as i32 {
-            wr5_mark_one_if(mut eb, ivar);
-          } else {
-            wr5_if_guards_expr(mut eb, ivar);
-          }
-        },
-        Option.None => {},
-      }
-    },
-    Option.None => {},
+    }
   }
 }
 // the body-wide hunt for if-guards on the validated ivar
@@ -318,32 +291,23 @@ fn wr5_if_guards_expr(mut e: Node, ivar: string) {
     return;
   }
   if k == NodeKind.Match as i32 {
-    match e.scrutinee {
-      Option.Some(sc) => {
-        wr5_if_guards_expr(mut sc, ivar);
-      },
-      Option.None => {},
+    if let Option.Some(sc) = e.scrutinee {
+      wr5_if_guards_expr(mut sc, ivar);
     }
     for a in e.arms.items() {
-      match a.guard {
-        Option.Some(g) => {
-          wr5_if_guards_expr(mut g, ivar);
-        },
-        Option.None => {},
+      if let Option.Some(g) = a.guard {
+        wr5_if_guards_expr(mut g, ivar);
       }
-      match a.body {
-        Option.Some(bd) => {
-          if bd.kind as i32 == NodeKind.Block as i32 {
-            wr5_if_guards_stmt(mut bd, ivar);
+      if let Option.Some(bd) = a.body {
+        if bd.kind as i32 == NodeKind.Block as i32 {
+          wr5_if_guards_stmt(mut bd, ivar);
+        } else {
+          if bd.kind as i32 == NodeKind.If as i32 {
+            wr5_mark_one_if(mut bd, ivar);
           } else {
-            if bd.kind as i32 == NodeKind.If as i32 {
-              wr5_mark_one_if(mut bd, ivar);
-            } else {
-              wr5_if_guards_expr(mut bd, ivar);
-            }
+            wr5_if_guards_expr(mut bd, ivar);
           }
-        },
-        Option.None => {},
+        }
       }
     }
     return;
@@ -361,11 +325,8 @@ pub fn wr5_if_guards_stmt(mut st: Node, ivar: string) {
       wr5_if_guards_stmt(mut st.stmts.get(i).get(), ivar);
       i += 1;
     }
-    match st.tail {
-      Option.Some(t) => {
-        wr5_if_guards_expr(mut t, ivar);
-      },
-      Option.None => {},
+    if let Option.Some(t) = st.tail {
+      wr5_if_guards_expr(mut t, ivar);
     }
     return;
   }
@@ -377,76 +338,49 @@ pub fn wr5_if_guards_stmt(mut st: Node, ivar: string) {
     // no write to ivar can live inside a nested loop (the
     // validated discipline refused it) — if-guards on ivar
     // still prove there
-    match st.cond {
-      Option.Some(cd) => {
-        wr5_if_guards_expr(mut cd, ivar);
-      },
-      Option.None => {},
+    if let Option.Some(cd) = st.cond {
+      wr5_if_guards_expr(mut cd, ivar);
     }
-    match st.body {
-      Option.Some(bd) => {
-        wr5_if_guards_stmt(mut bd, ivar);
-      },
-      Option.None => {},
+    if let Option.Some(bd) = st.body {
+      wr5_if_guards_stmt(mut bd, ivar);
     }
     return;
   }
   if k == NodeKind.Loop as i32 || k == NodeKind.For as i32 {
     if k == NodeKind.For as i32 {
-      match st.init {
-        Option.Some(iv) => {
-          wr5_if_guards_expr(mut iv, ivar);
-        },
-        Option.None => {},
+      if let Option.Some(iv) = st.init {
+        wr5_if_guards_expr(mut iv, ivar);
       }
     }
-    match st.body {
-      Option.Some(bd) => {
-        wr5_if_guards_stmt(mut bd, ivar);
-      },
-      Option.None => {},
+    if let Option.Some(bd) = st.body {
+      wr5_if_guards_stmt(mut bd, ivar);
     }
     return;
   }
   if k == NodeKind.Let as i32 {
-    match st.init {
-      Option.Some(iv) => {
-        wr5_if_guards_expr(mut iv, ivar);
-      },
-      Option.None => {},
+    if let Option.Some(iv) = st.init {
+      wr5_if_guards_expr(mut iv, ivar);
     }
     return;
   }
   if k == NodeKind.Assign as i32 {
-    match st.rhs {
-      Option.Some(r) => {
-        wr5_if_guards_expr(mut r, ivar);
-      },
-      Option.None => {},
+    if let Option.Some(r) = st.rhs {
+      wr5_if_guards_expr(mut r, ivar);
     }
-    match st.lhs {
-      Option.Some(l) => {
-        wr5_if_guards_expr(mut l, ivar);
-      },
-      Option.None => {},
+    if let Option.Some(l) = st.lhs {
+      wr5_if_guards_expr(mut l, ivar);
     }
     return;
   }
   if k == NodeKind.ExprStmt as i32 || k == NodeKind.Return as i32 {
-    match st.expr1 {
-      Option.Some(x) => {
-        wr5_if_guards_expr(mut x, ivar);
-      },
-      Option.None => {},
+    if let Option.Some(x) = st.expr1 {
+      wr5_if_guards_expr(mut x, ivar);
     }
     return;
   }
   if k == NodeKind.Unsafe as i32 {
-    match st.expr1 {
-      Option.Some(x) => {
-        wr5_if_guards_stmt(mut x, ivar);
-      },
-      Option.None => {},
+    if let Option.Some(x) = st.expr1 {
+      wr5_if_guards_stmt(mut x, ivar);
     }
     return;
   }
@@ -455,63 +389,45 @@ pub fn wr5_if_guards_stmt(mut st: Node, ivar: string) {
 fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
   let k = e.kind as i32;
   if k == NodeKind.Index as i32 {
-    match e.idx {
-      Option.Some(ix) => {
-        if ix.kind as i32 == NodeKind.Path as i32 && ix.segs.len() == 1 && ix.segs.get(0).get() == p.ivar {
-          match e.lhs {
-            Option.Some(rv) => {
-              if rv.kind as i32 == NodeKind.Path as i32 && rv.segs.len() == 1 && rv.segs.get(0).get() == p.base {
-                let mut wbad = false;
-                let mut wi: usize = 0;
-                while wi < written.len() {
-                  if wr5_poison(p, written.get(wi).get()) {
-                    wbad = true;
-                    break;
-                  }
-                  wi += 1;
-                }
-                if !wbad {
-                  // the guard proves this access — the check drops
-                  e.no_bcheck = true;
-                }
+    if let Option.Some(ix) = e.idx {
+      if ix.kind as i32 == NodeKind.Path as i32 && ix.segs.len() == 1 && ix.segs.get(0).get() == p.ivar {
+        if let Option.Some(rv) = e.lhs {
+          if rv.kind as i32 == NodeKind.Path as i32 && rv.segs.len() == 1 && rv.segs.get(0).get() == p.base {
+            let mut wbad = false;
+            let mut wi: usize = 0;
+            while wi < written.len() {
+              if wr5_poison(p, written.get(wi).get()) {
+                wbad = true;
+                break;
               }
-            },
-            Option.None => {},
+              wi += 1;
+            }
+            if !wbad {
+              // the guard proves this access — the check drops
+              e.no_bcheck = true;
+            }
           }
         }
-        wr5_mark_expr(mut ix, p, mut written);
-      },
-      Option.None => {},
+      }
+      wr5_mark_expr(mut ix, p, mut written);
     }
-    match e.lhs {
-      Option.Some(rv) => {
-        wr5_mark_expr(mut rv, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(rv) = e.lhs {
+      wr5_mark_expr(mut rv, p, mut written);
     }
     return;
   }
   if k == NodeKind.Binary as i32 {
-    match e.lhs {
-      Option.Some(l) => {
-        wr5_mark_expr(mut l, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(l) = e.lhs {
+      wr5_mark_expr(mut l, p, mut written);
     }
-    match e.rhs {
-      Option.Some(r) => {
-        wr5_mark_expr(mut r, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(r) = e.rhs {
+      wr5_mark_expr(mut r, p, mut written);
     }
     return;
   }
   if k == NodeKind.Unary as i32 {
-    match e.expr1 {
-      Option.Some(x) => {
-        wr5_mark_expr(mut x, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(x) = e.expr1 {
+      wr5_mark_expr(mut x, p, mut written);
     }
     return;
   }
@@ -524,11 +440,8 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
     return;
   }
   if k == NodeKind.Method as i32 || k == NodeKind.Field as i32 {
-    match e.lhs {
-      Option.Some(l) => {
-        wr5_mark_expr(mut l, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(l) = e.lhs {
+      wr5_mark_expr(mut l, p, mut written);
     }
     let mut i: usize = 0;
     while i < e.args.len() {
@@ -538,23 +451,14 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
     return;
   }
   if k == NodeKind.Slice as i32 {
-    match e.lhs {
-      Option.Some(l) => {
-        wr5_mark_expr(mut l, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(l) = e.lhs {
+      wr5_mark_expr(mut l, p, mut written);
     }
-    match e.lo {
-      Option.Some(l) => {
-        wr5_mark_expr(mut l, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(l) = e.lo {
+      wr5_mark_expr(mut l, p, mut written);
     }
-    match e.hi {
-      Option.Some(h) => {
-        wr5_mark_expr(mut h, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(h) = e.hi {
+      wr5_mark_expr(mut h, p, mut written);
     }
     return;
   }
@@ -567,17 +471,11 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
     return;
   }
   if k == NodeKind.Make as i32 {
-    match e.count {
-      Option.Some(cn) => {
-        wr5_mark_expr(mut cn, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(cn) = e.count {
+      wr5_mark_expr(mut cn, p, mut written);
     }
-    match e.fill {
-      Option.Some(fl) => {
-        wr5_mark_expr(mut fl, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(fl) = e.fill {
+      wr5_mark_expr(mut fl, p, mut written);
     }
     return;
   }
@@ -585,20 +483,14 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
     return;
   }
   if k == NodeKind.WeakFrom as i32 || k == NodeKind.Q as i32 || k == NodeKind.Panic as i32 {
-    match e.expr1 {
-      Option.Some(x) => {
-        wr5_mark_expr(mut x, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(x) = e.expr1 {
+      wr5_mark_expr(mut x, p, mut written);
     }
     return;
   }
   if k == NodeKind.As as i32 {
-    match e.expr1 {
-      Option.Some(x) => {
-        wr5_mark_expr(mut x, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(x) = e.expr1 {
+      wr5_mark_expr(mut x, p, mut written);
     }
     return;
   }
@@ -607,56 +499,38 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
     return;
   }
   if k == NodeKind.If as i32 {
-    match e.cond {
-      Option.Some(cd) => {
-        wr5_mark_expr(mut cd, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(cd) = e.cond {
+      wr5_mark_expr(mut cd, p, mut written);
     }
-    match e.then_blk {
-      Option.Some(tb) => {
-        wr5_mark_stmts(mut tb, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(tb) = e.then_blk {
+      wr5_mark_stmts(mut tb, p, mut written);
     }
-    match e.else_blk {
-      Option.Some(eb) => {
-        if eb.kind as i32 == NodeKind.If as i32 {
-          wr5_mark_expr(mut eb, p, mut written);
-        } else {
-          wr5_mark_stmts(mut eb, p, mut written);
-        }
-      },
-      Option.None => {},
+    if let Option.Some(eb) = e.else_blk {
+      if eb.kind as i32 == NodeKind.If as i32 {
+        wr5_mark_expr(mut eb, p, mut written);
+      } else {
+        wr5_mark_stmts(mut eb, p, mut written);
+      }
     }
     return;
   }
   if k == NodeKind.Match as i32 {
-    match e.scrutinee {
-      Option.Some(sc) => {
-        wr5_mark_expr(mut sc, p, mut written);
-      },
-      Option.None => {},
+    if let Option.Some(sc) = e.scrutinee {
+      wr5_mark_expr(mut sc, p, mut written);
     }
     for a in e.arms.items() {
-      match a.guard {
-        Option.Some(g) => {
-          wr5_mark_expr(mut g, p, mut written);
-        },
-        Option.None => {},
+      if let Option.Some(g) = a.guard {
+        wr5_mark_expr(mut g, p, mut written);
       }
       // defect 86: a pattern binding of a tracked name shadows it
       // for the arm's body — poison before the body walk
       wr5_pat_poisons(a.lhs, p, mut written);
-      match a.body {
-        Option.Some(bd) => {
-          if bd.kind as i32 == NodeKind.Block as i32 {
-            wr5_mark_stmts(mut bd, p, mut written);
-          } else {
-            wr5_mark_expr(mut bd, p, mut written);
-          }
-        },
-        Option.None => {},
+      if let Option.Some(bd) = a.body {
+        if bd.kind as i32 == NodeKind.Block as i32 {
+          wr5_mark_stmts(mut bd, p, mut written);
+        } else {
+          wr5_mark_expr(mut bd, p, mut written);
+        }
       }
     }
     return;
@@ -673,11 +547,8 @@ pub fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
   for st in b.stmts.items() {
     let k = st.kind as i32;
     if k == NodeKind.Let as i32 {
-      match st.init {
-        Option.Some(iv) => {
-          wr5_mark_expr(mut iv, p, mut written);
-        },
-        Option.None => {},
+      if let Option.Some(iv) = st.init {
+        wr5_mark_expr(mut iv, p, mut written);
       }
       // a shadowing let stops the name from naming the guarded
       // binding — poison from here on
@@ -687,30 +558,21 @@ pub fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
     } else {
       if k == NodeKind.Assign as i32 {
         // the rhs evaluates before the target is written
-        match st.rhs {
-          Option.Some(r) => {
-            wr5_mark_expr(mut r, p, mut written);
-          },
-          Option.None => {},
+        if let Option.Some(r) = st.rhs {
+          wr5_mark_expr(mut r, p, mut written);
         }
-        match st.lhs {
-          Option.Some(l) => {
-            wr5_mark_expr(mut l, p, mut written);
-            if l.kind as i32 == NodeKind.Path as i32 && l.segs.len() == 1 {
-              if wr5_poison(p, l.segs.get(0).get()) {
-                written.push(l.segs.get(0).get());
-              }
+        if let Option.Some(l) = st.lhs {
+          wr5_mark_expr(mut l, p, mut written);
+          if l.kind as i32 == NodeKind.Path as i32 && l.segs.len() == 1 {
+            if wr5_poison(p, l.segs.get(0).get()) {
+              written.push(l.segs.get(0).get());
             }
-          },
-          Option.None => {},
+          }
         }
       } else {
         if k == NodeKind.ExprStmt as i32 || k == NodeKind.Return as i32 {
-          match st.expr1 {
-            Option.Some(x) => {
-              wr5_mark_expr(mut x, p, mut written);
-            },
-            Option.None => {},
+          if let Option.Some(x) = st.expr1 {
+            wr5_mark_expr(mut x, p, mut written);
           }
         } else {
           if k == NodeKind.Defer as i32 {
@@ -723,47 +585,29 @@ pub fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
                 // this walk threads the OUTER pair through the
                 // nested body (its guard still dominates); the
                 // nested while runs its own pass at its check
-                match st.cond {
-                  Option.Some(cd) => {
-                    wr5_mark_expr(mut cd, p, mut written);
-                  },
-                  Option.None => {},
+                if let Option.Some(cd) = st.cond {
+                  wr5_mark_expr(mut cd, p, mut written);
                 }
-                match st.body {
-                  Option.Some(bd) => {
-                    wr5_mark_stmts(mut bd, p, mut written);
-                  },
-                  Option.None => {},
+                if let Option.Some(bd) = st.body {
+                  wr5_mark_stmts(mut bd, p, mut written);
                 }
               } else {
                 if k == NodeKind.Loop as i32 {
-                  match st.body {
-                    Option.Some(bd) => {
-                      wr5_mark_stmts(mut bd, p, mut written);
-                    },
-                    Option.None => {},
+                  if let Option.Some(bd) = st.body {
+                    wr5_mark_stmts(mut bd, p, mut written);
                   }
                 } else {
                   if k == NodeKind.For as i32 {
-                    match st.init {
-                      Option.Some(iv) => {
-                        wr5_mark_expr(mut iv, p, mut written);
-                      },
-                      Option.None => {},
+                    if let Option.Some(iv) = st.init {
+                      wr5_mark_expr(mut iv, p, mut written);
                     }
-                    match st.body {
-                      Option.Some(bd) => {
-                        wr5_mark_stmts(mut bd, p, mut written);
-                      },
-                      Option.None => {},
+                    if let Option.Some(bd) = st.body {
+                      wr5_mark_stmts(mut bd, p, mut written);
                     }
                   } else {
                     if k == NodeKind.Unsafe as i32 {
-                      match st.expr1 {
-                        Option.Some(x) => {
-                          wr5_mark_stmts(mut x, p, mut written);
-                        },
-                        Option.None => {},
+                      if let Option.Some(x) = st.expr1 {
+                        wr5_mark_stmts(mut x, p, mut written);
                       }
                     }
                   }
@@ -775,11 +619,8 @@ pub fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
       }
     }
   }
-  match b.tail {
-    Option.Some(t) => {
-      wr5_mark_expr(mut t, p, mut written);
-    },
-    Option.None => {},
+  if let Option.Some(t) = b.tail {
+    wr5_mark_expr(mut t, p, mut written);
   }
 }
 // ---- W.R5 cut 3: the signed idiom's sign proof ------------------------
@@ -819,32 +660,20 @@ fn wr5_sign_scan_expr(mut e: Node, ivar: string, mode: i32, in_nested_loop: bool
   // walk (closures are skipped — captures are by value)
   let k = e.kind as i32;
   if k == NodeKind.If as i32 {
-    match e.cond {
-      Option.Some(cd) => {
-        wr5_sign_scan_expr(mut cd, ivar, mode, in_nested_loop, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(cd) = e.cond {
+      wr5_sign_scan_expr(mut cd, ivar, mode, in_nested_loop, mut bad, mut budget);
     }
-    match e.then_blk {
-      Option.Some(tb) => {
-        wr5_sign_scan_stmt(mut tb, ivar, mode, in_nested_loop, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(tb) = e.then_blk {
+      wr5_sign_scan_stmt(mut tb, ivar, mode, in_nested_loop, mut bad, mut budget);
     }
-    match e.else_blk {
-      Option.Some(eb) => {
-        wr5_sign_scan_stmt(mut eb, ivar, mode, in_nested_loop, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(eb) = e.else_blk {
+      wr5_sign_scan_stmt(mut eb, ivar, mode, in_nested_loop, mut bad, mut budget);
     }
     return;
   }
   if k == NodeKind.Match as i32 {
-    match e.scrutinee {
-      Option.Some(sc) => {
-        wr5_sign_scan_expr(mut sc, ivar, mode, in_nested_loop, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(sc) = e.scrutinee {
+      wr5_sign_scan_expr(mut sc, ivar, mode, in_nested_loop, mut bad, mut budget);
     }
     for a in e.arms.items() {
       // defect 86: the arm pattern binds the tracked name — the
@@ -852,17 +681,11 @@ fn wr5_sign_scan_expr(mut e: Node, ivar: string, mode: i32, in_nested_loop: bool
       if wr5_pat_binds(a.lhs, ivar) {
         bad.set(0, true);
       }
-      match a.guard {
-        Option.Some(g) => {
-          wr5_sign_scan_expr(mut g, ivar, mode, in_nested_loop, mut bad, mut budget);
-        },
-        Option.None => {},
+      if let Option.Some(g) = a.guard {
+        wr5_sign_scan_expr(mut g, ivar, mode, in_nested_loop, mut bad, mut budget);
       }
-      match a.body {
-        Option.Some(bd) => {
-          wr5_sign_scan_stmt(mut bd, ivar, mode, in_nested_loop, mut bad, mut budget);
-        },
-        Option.None => {},
+      if let Option.Some(bd) = a.body {
+        wr5_sign_scan_stmt(mut bd, ivar, mode, in_nested_loop, mut bad, mut budget);
       }
     }
     return;
@@ -887,100 +710,79 @@ pub fn wr5_sign_scan_stmt(mut st: Node, ivar: string, mode: i32, in_nested_loop:
     if st.name == ivar {
       bad.set(0, true);
     }
-    match st.init {
-      Option.Some(iv) => {
-        wr5_sign_scan_expr(mut iv, ivar, mode, in_nested_loop, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(iv) = st.init {
+      wr5_sign_scan_expr(mut iv, ivar, mode, in_nested_loop, mut bad, mut budget);
     }
     return;
   }
   if k == NodeKind.Assign as i32 {
-    match st.rhs {
-      Option.Some(r) => {
-        wr5_sign_scan_expr(mut r, ivar, mode, in_nested_loop, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(r) = st.rhs {
+      wr5_sign_scan_expr(mut r, ivar, mode, in_nested_loop, mut bad, mut budget);
     }
-    match st.lhs {
-      Option.Some(l) => {
-        if l.kind as i32 == NodeKind.Path as i32 && l.segs.len() == 1 && l.segs.get(0).get() == ivar {
-          if mode == 2 {
-            // deferred writes run between iterations
-            bad.set(0, true);
+    if let Option.Some(l) = st.lhs {
+      if l.kind as i32 == NodeKind.Path as i32 && l.segs.len() == 1 && l.segs.get(0).get() == ivar {
+        if mode == 2 {
+          // deferred writes run between iterations
+          bad.set(0, true);
+        } else {
+          if mode == 0 {
+            // pre-loop: a plain reset to a non-negative literal
+            let mut ok = st.plain;
+            if ok {
+              match st.rhs {
+                Option.Some(r) => {
+                  ok = wr5_nonneg_int_lit(r);
+                },
+                Option.None => {
+                  ok = false;
+                },
+              }
+            }
+            if !ok {
+              bad.set(0, true);
+            }
           } else {
-            if mode == 0 {
-              // pre-loop: a plain reset to a non-negative literal
-              let mut ok = st.plain;
-              if ok {
-                match st.rhs {
-                  Option.Some(r) => {
-                    ok = wr5_nonneg_int_lit(r);
-                  },
-                  Option.None => {
-                    ok = false;
-                  },
+            if in_nested_loop {
+              // unbounded multiplicity
+              bad.set(0, true);
+            } else {
+              // body: exactly `i = i + 1` / `i += 1`, once
+              let mut ok = false;
+              if st.plain {
+                if let Option.Some(r) = st.rhs {
+                  if r.kind as i32 == NodeKind.Binary as i32 && r.op == "+" {
+                    if let Option.Some(a) = r.lhs {
+                      if let Option.Some(b2) = r.rhs {
+                        if a.kind as i32 == NodeKind.Path as i32 && a.segs.len() == 1 && a.segs.get(0).get() == ivar && b2.kind as i32 == NodeKind.Int as i32 && b2.ival == 1 {
+                          ok = true;
+                        }
+                        if b2.kind as i32 == NodeKind.Path as i32 && b2.segs.len() == 1 && b2.segs.get(0).get() == ivar && a.kind as i32 == NodeKind.Int as i32 && a.ival == 1 {
+                          ok = true;
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              if !st.plain && st.assign_op == "+=" {
+                if let Option.Some(r) = st.rhs {
+                  if r.kind as i32 == NodeKind.Int as i32 && r.ival == 1 {
+                    ok = true;
+                  }
                 }
               }
               if !ok {
                 bad.set(0, true);
-              }
-            } else {
-              if in_nested_loop {
-                // unbounded multiplicity
-                bad.set(0, true);
               } else {
-                // body: exactly `i = i + 1` / `i += 1`, once
-                let mut ok = false;
-                if st.plain {
-                  match st.rhs {
-                    Option.Some(r) => {
-                      if r.kind as i32 == NodeKind.Binary as i32 && r.op == "+" {
-                        match r.lhs {
-                          Option.Some(a) => {
-                            match r.rhs {
-                              Option.Some(b2) => {
-                                if a.kind as i32 == NodeKind.Path as i32 && a.segs.len() == 1 && a.segs.get(0).get() == ivar && b2.kind as i32 == NodeKind.Int as i32 && b2.ival == 1 {
-                                  ok = true;
-                                }
-                                if b2.kind as i32 == NodeKind.Path as i32 && b2.segs.len() == 1 && b2.segs.get(0).get() == ivar && a.kind as i32 == NodeKind.Int as i32 && a.ival == 1 {
-                                  ok = true;
-                                }
-                              },
-                              Option.None => {},
-                            }
-                          },
-                          Option.None => {},
-                        }
-                      }
-                    },
-                    Option.None => {},
-                  }
-                }
-                if !st.plain && st.assign_op == "+=" {
-                  match st.rhs {
-                    Option.Some(r) => {
-                      if r.kind as i32 == NodeKind.Int as i32 && r.ival == 1 {
-                        ok = true;
-                      }
-                    },
-                    Option.None => {},
-                  }
-                }
-                if !ok {
+                budget.set(0, budget.get(0).get() + 1);
+                if budget.get(0).get() > 1 {
                   bad.set(0, true);
-                } else {
-                  budget.set(0, budget.get(0).get() + 1);
-                  if budget.get(0).get() > 1 {
-                    bad.set(0, true);
-                  }
                 }
               }
             }
           }
         }
-      },
-      Option.None => {},
+      }
     }
     return;
   }
@@ -988,50 +790,32 @@ pub fn wr5_sign_scan_stmt(mut st: Node, ivar: string, mode: i32, in_nested_loop:
     // runs at a scope exit — inside the body that is between
     // iterations; write timing is scope-dependent, so any
     // write/binding inside refuses
-    match st.expr1 {
-      Option.Some(x) => {
-        wr5_sign_scan_stmt(mut x, ivar, 2, in_nested_loop, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(x) = st.expr1 {
+      wr5_sign_scan_stmt(mut x, ivar, 2, in_nested_loop, mut bad, mut budget);
     }
     return;
   }
   if k == NodeKind.While as i32 {
-    match st.cond {
-      Option.Some(cd) => {
-        wr5_sign_scan_expr(mut cd, ivar, mode, true, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(cd) = st.cond {
+      wr5_sign_scan_expr(mut cd, ivar, mode, true, mut bad, mut budget);
     }
-    match st.body {
-      Option.Some(bd) => {
-        wr5_sign_scan_stmt(mut bd, ivar, mode, true, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(bd) = st.body {
+      wr5_sign_scan_stmt(mut bd, ivar, mode, true, mut bad, mut budget);
     }
     return;
   }
   if k == NodeKind.Loop as i32 {
-    match st.body {
-      Option.Some(bd) => {
-        wr5_sign_scan_stmt(mut bd, ivar, mode, true, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(bd) = st.body {
+      wr5_sign_scan_stmt(mut bd, ivar, mode, true, mut bad, mut budget);
     }
     return;
   }
   if k == NodeKind.For as i32 {
-    match st.init {
-      Option.Some(iv) => {
-        wr5_sign_scan_expr(mut iv, ivar, mode, true, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(iv) = st.init {
+      wr5_sign_scan_expr(mut iv, ivar, mode, true, mut bad, mut budget);
     }
-    match st.body {
-      Option.Some(bd) => {
-        wr5_sign_scan_stmt(mut bd, ivar, mode, true, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(bd) = st.body {
+      wr5_sign_scan_stmt(mut bd, ivar, mode, true, mut bad, mut budget);
     }
     return;
   }
@@ -1040,20 +824,14 @@ pub fn wr5_sign_scan_stmt(mut st: Node, ivar: string, mode: i32, in_nested_loop:
     return;
   }
   if k == NodeKind.ExprStmt as i32 || k == NodeKind.Return as i32 {
-    match st.expr1 {
-      Option.Some(x) => {
-        wr5_sign_scan_expr(mut x, ivar, mode, in_nested_loop, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(x) = st.expr1 {
+      wr5_sign_scan_expr(mut x, ivar, mode, in_nested_loop, mut bad, mut budget);
     }
     return;
   }
   if k == NodeKind.Unsafe as i32 {
-    match st.expr1 {
-      Option.Some(x) => {
-        wr5_sign_scan_stmt(mut x, ivar, mode, in_nested_loop, mut bad, mut budget);
-      },
-      Option.None => {},
+    if let Option.Some(x) = st.expr1 {
+      wr5_sign_scan_stmt(mut x, ivar, mode, in_nested_loop, mut bad, mut budget);
     }
     return;
   }
@@ -1069,11 +847,8 @@ fn wr5_sign_scan_stmts(mut b: Node, ivar: string, mode: i32, in_nested_loop: boo
     wr5_sign_scan_stmt(mut b.stmts.get(i).get(), ivar, mode, in_nested_loop, mut bad, mut budget);
     i += 1;
   }
-  match b.tail {
-    Option.Some(t) => {
-      wr5_sign_scan_expr(mut t, ivar, mode, in_nested_loop, mut bad, mut budget);
-    },
-    Option.None => {},
+  if let Option.Some(t) = b.tail {
+    wr5_sign_scan_expr(mut t, ivar, mode, in_nested_loop, mut bad, mut budget);
   }
 }
 // runs after the block's statements are checked (the flags it
@@ -1149,32 +924,20 @@ pub fn wr5_len_call_base(le: Node) -> Option[string] {
 fn wr5_snap_scan_expr(mut e: Node, base: string, snap: string, mut bad: Vec[bool]) {
   let k = e.kind as i32;
   if k == NodeKind.If as i32 {
-    match e.cond {
-      Option.Some(cd) => {
-        wr5_snap_scan_expr(mut cd, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(cd) = e.cond {
+      wr5_snap_scan_expr(mut cd, base, snap, mut bad);
     }
-    match e.then_blk {
-      Option.Some(tb) => {
-        wr5_snap_scan_stmt(mut tb, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(tb) = e.then_blk {
+      wr5_snap_scan_stmt(mut tb, base, snap, mut bad);
     }
-    match e.else_blk {
-      Option.Some(eb) => {
-        wr5_snap_scan_stmt(mut eb, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(eb) = e.else_blk {
+      wr5_snap_scan_stmt(mut eb, base, snap, mut bad);
     }
     return;
   }
   if k == NodeKind.Match as i32 {
-    match e.scrutinee {
-      Option.Some(sc) => {
-        wr5_snap_scan_expr(mut sc, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(sc) = e.scrutinee {
+      wr5_snap_scan_expr(mut sc, base, snap, mut bad);
     }
     for a in e.arms.items() {
       // defect 86: the arm pattern binds the measured binding or
@@ -1182,17 +945,11 @@ fn wr5_snap_scan_expr(mut e: Node, base: string, snap: string, mut bad: Vec[bool
       if wr5_pat_binds(a.lhs, base) || wr5_pat_binds(a.lhs, snap) {
         bad.set(0, true);
       }
-      match a.guard {
-        Option.Some(g) => {
-          wr5_snap_scan_expr(mut g, base, snap, mut bad);
-        },
-        Option.None => {},
+      if let Option.Some(g) = a.guard {
+        wr5_snap_scan_expr(mut g, base, snap, mut bad);
       }
-      match a.body {
-        Option.Some(bd) => {
-          wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
-        },
-        Option.None => {},
+      if let Option.Some(bd) = a.body {
+        wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
       }
     }
     return;
@@ -1215,80 +972,53 @@ pub fn wr5_snap_scan_stmt(mut st: Node, base: string, snap: string, mut bad: Vec
     if st.name == base || st.name == snap {
       bad.set(0, true);
     }
-    match st.init {
-      Option.Some(iv) => {
-        wr5_snap_scan_expr(mut iv, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(iv) = st.init {
+      wr5_snap_scan_expr(mut iv, base, snap, mut bad);
     }
     return;
   }
   if k == NodeKind.Assign as i32 {
-    match st.rhs {
-      Option.Some(r) => {
-        wr5_snap_scan_expr(mut r, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(r) = st.rhs {
+      wr5_snap_scan_expr(mut r, base, snap, mut bad);
     }
-    match st.lhs {
-      Option.Some(l) => {
-        if l.kind as i32 == NodeKind.Path as i32 && l.segs.len() == 1 {
-          if l.segs.get(0).get() == base || l.segs.get(0).get() == snap {
-            bad.set(0, true);
-          }
+    if let Option.Some(l) = st.lhs {
+      if l.kind as i32 == NodeKind.Path as i32 && l.segs.len() == 1 {
+        if l.segs.get(0).get() == base || l.segs.get(0).get() == snap {
+          bad.set(0, true);
         }
-      },
-      Option.None => {},
+      }
     }
     return;
   }
   if k == NodeKind.Defer as i32 {
     // conservative: a deferred rebind's timing is scope-
     // dependent, and refusing is always sound
-    match st.expr1 {
-      Option.Some(x) => {
-        wr5_snap_scan_stmt(mut x, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(x) = st.expr1 {
+      wr5_snap_scan_stmt(mut x, base, snap, mut bad);
     }
     return;
   }
   if k == NodeKind.While as i32 {
-    match st.cond {
-      Option.Some(cd) => {
-        wr5_snap_scan_expr(mut cd, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(cd) = st.cond {
+      wr5_snap_scan_expr(mut cd, base, snap, mut bad);
     }
-    match st.body {
-      Option.Some(bd) => {
-        wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(bd) = st.body {
+      wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
     }
     return;
   }
   if k == NodeKind.Loop as i32 {
-    match st.body {
-      Option.Some(bd) => {
-        wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(bd) = st.body {
+      wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
     }
     return;
   }
   if k == NodeKind.For as i32 {
-    match st.init {
-      Option.Some(iv) => {
-        wr5_snap_scan_expr(mut iv, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(iv) = st.init {
+      wr5_snap_scan_expr(mut iv, base, snap, mut bad);
     }
-    match st.body {
-      Option.Some(bd) => {
-        wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(bd) = st.body {
+      wr5_snap_scan_stmt(mut bd, base, snap, mut bad);
     }
     return;
   }
@@ -1297,20 +1027,14 @@ pub fn wr5_snap_scan_stmt(mut st: Node, base: string, snap: string, mut bad: Vec
     return;
   }
   if k == NodeKind.ExprStmt as i32 || k == NodeKind.Return as i32 {
-    match st.expr1 {
-      Option.Some(x) => {
-        wr5_snap_scan_expr(mut x, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(x) = st.expr1 {
+      wr5_snap_scan_expr(mut x, base, snap, mut bad);
     }
     return;
   }
   if k == NodeKind.Unsafe as i32 {
-    match st.expr1 {
-      Option.Some(x) => {
-        wr5_snap_scan_stmt(mut x, base, snap, mut bad);
-      },
-      Option.None => {},
+    if let Option.Some(x) = st.expr1 {
+      wr5_snap_scan_stmt(mut x, base, snap, mut bad);
     }
     return;
   }
@@ -1325,10 +1049,7 @@ fn wr5_snap_scan_stmts(mut b: Node, base: string, snap: string, mut bad: Vec[boo
     wr5_snap_scan_stmt(mut b.stmts.get(i).get(), base, snap, mut bad);
     i += 1;
   }
-  match b.tail {
-    Option.Some(t) => {
-      wr5_snap_scan_expr(mut t, base, snap, mut bad);
-    },
-    Option.None => {},
+  if let Option.Some(t) = b.tail {
+    wr5_snap_scan_expr(mut t, base, snap, mut bad);
   }
 }

@@ -139,17 +139,14 @@ pub fn low_array_ix_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
       // the S1.3 conversion: the old cell's payload +1s die first
       // — the walk over the binding's slots at the cell BEFORE the
       // new lanes move in (boot's array-ix-store twin)
-      match elay_lookup(lw, et) {
-        Option.Some(ael) => {
-          if elay_has_managed(lw, ael) {
-            low_enum_ref_walk_at(mut lw, b.reg, off, ael, false);
-          }
-        },
-        Option.None => {},
-      }
       // the inline-aggregate conversion: a tuple/array cell's old
       // managed elements die before the new lanes move in (boot's
       // array-ix-store aggregate arm twin)
+      if let Option.Some(ael) = elay_lookup(lw, et) {
+        if elay_has_managed(lw, ael) {
+          low_enum_ref_walk_at(mut lw, b.reg, off, ael, false);
+        }
+      }
       if ty_agg_managed(lw, et) {
         low_agg_ref_walk_at(mut lw, b.reg, off, et, false);
       }
@@ -222,12 +219,9 @@ pub fn low_index_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
   let mut borrowed = false;
   let mut bv = Val.I64(0);
   if lhs.lhs.get().kind == NodeKind.Path {
-    match low_path_borrow(mut lw, lhs.lhs.get()) {
-      Option.Some(pv) => {
-        bv = pv;
-        borrowed = true;
-      },
-      Option.None => {},
+    if let Option.Some(pv) = low_path_borrow(mut lw, lhs.lhs.get()) {
+      bv = pv;
+      borrowed = true;
     }
   }
   if !borrowed {
@@ -499,12 +493,9 @@ pub fn low_index[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
   let mut borrowed = false;
   let mut bv = Val.I64(0);
   if e.lhs.get().kind == NodeKind.Path {
-    match low_path_borrow(mut lw, e.lhs.get()) {
-      Option.Some(pv) => {
-        bv = pv;
-        borrowed = true;
-      },
-      Option.None => {},
+    if let Option.Some(pv) = low_path_borrow(mut lw, e.lhs.get()) {
+      bv = pv;
+      borrowed = true;
     }
   }
   if !borrowed {
@@ -814,14 +805,11 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
   // the join's value param (a ROW when the arms produce an enum)
   let mut want_t = Ty.Unit;
   let mut is_value = false;
-  match want {
-    Option.Some(w) => {
-      if !same(w, Ty.Unit) && !same(w, Ty.Err) {
-        is_value = true;
-        want_t = w;
-      }
-    },
-    Option.None => {},
+  if let Option.Some(w) = want {
+    if !same(w, Ty.Unit) && !same(w, Ty.Err) {
+      is_value = true;
+      want_t = w;
+    }
   }
   let mut jreg: u32 = 0;
   let mut jis_row = false;
@@ -848,11 +836,8 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
   let mut abodies: Vec[Node] = Vec.default();
   let mut ai3: usize = 0;
   while ai3 < e.arms.len() {
-    match e.arms.get(ai3).get().body {
-      Option.Some(bd) => {
-        abodies.push(bd);
-      },
-      Option.None => {},
+    if let Option.Some(bd) = e.arms.get(ai3).get().body {
+      abodies.push(bd);
     }
     ai3 += 1;
   }
@@ -897,19 +882,16 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
     }
     // the guard: fail falls to the next arm; the pass edge
     // continues in a FRESH block (the body's own)
-    match arm.guard {
-      Option.Some(g) => {
-        let c = wc.low_expr_w(mut lw, g, Option.Some(Ty.Bool));
-        if lw.err != "" || lw.dead {
-          return Val.I64(0);
-        }
-        let cr = materialize(mut lw, c, IrTy.Bool);
-        let pass_b = new_block(mut lw);
-        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), pass_b, Vec.default(), fail_b, Vec.default()));
-        lw.cur = pass_b;
-        lw.dead = false;
-      },
-      Option.None => {},
+    if let Option.Some(g) = arm.guard {
+      let c = wc.low_expr_w(mut lw, g, Option.Some(Ty.Bool));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      let cr = materialize(mut lw, c, IrTy.Bool);
+      let pass_b = new_block(mut lw);
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), pass_b, Vec.default(), fail_b, Vec.default()));
+      lw.cur = pass_b;
+      lw.dead = false;
     }
     let body = match arm.body {
       Option.Some(b0) => b0,

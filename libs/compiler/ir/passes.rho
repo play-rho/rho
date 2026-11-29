@@ -77,15 +77,12 @@ pub fn remap_line_marks(pre_dsts: Vec[i32], post: IrFunc, mut marks: Vec[LineMar
     let mut ord1: i32 = 0;
     let mut pi: usize = 0;
     while pi < pre_dsts.len() {
-      match seat.get(pre_dsts.get(pi).get()) {
-        Option.Some(n) => {
-          if sn.len() > 0 && n <= sn.get(sn.len() - 1).get() {
-            return "remap: the post stream reordered an inst (the alignment law's own guard)";
-          }
-          so.push(ord1);
-          sn.push(n);
-        },
-        Option.None => {},
+      if let Option.Some(n) = seat.get(pre_dsts.get(pi).get()) {
+        if sn.len() > 0 && n <= sn.get(sn.len() - 1).get() {
+          return "remap: the post stream reordered an inst (the alignment law's own guard)";
+        }
+        so.push(ord1);
+        sn.push(n);
       }
       ord1 += 1;
       pi += 1;

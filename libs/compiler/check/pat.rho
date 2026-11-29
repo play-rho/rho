@@ -37,28 +37,25 @@ use std.collections.Vec;
 pub fn refine_bare_variant(mut ck: Ck, mut pat: Node, t: Ty) -> i32 {
   match t {
     Ty.App(name, args, _) => {
-      match lookup_type(ck, ck.cur_mod, name) {
-        Option.Some(ts) => {
-          if ts.decl.kind == NodeKind.EnumDecl {
-            let mut i: usize = 0;
-            while i < ts.decl.variants.len() {
-              if ts.decl.variants.get(i).get().name == pat.name {
-                if ts.decl.variants.get(i).get().form != 0 {
-                  bail(mut ck, "variant '" + pat.name + "' carries a payload — bind it ('" + pat.name + "(...)')");
-                  return 2;
-                }
-                pat.kind = NodeKind.PatVariant;
-                let mut sg: Vec[string] = Vec.default();
-                sg.push(pat.name);
-                pat.segs = sg;
-                ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: pat.span.off, kind: 4, ty: Ty.Err, aux: 0, text: pat.name });
-                return 1;
+      if let Option.Some(ts) = lookup_type(ck, ck.cur_mod, name) {
+        if ts.decl.kind == NodeKind.EnumDecl {
+          let mut i: usize = 0;
+          while i < ts.decl.variants.len() {
+            if ts.decl.variants.get(i).get().name == pat.name {
+              if ts.decl.variants.get(i).get().form != 0 {
+                bail(mut ck, "variant '" + pat.name + "' carries a payload — bind it ('" + pat.name + "(...)')");
+                return 2;
               }
-              i += 1;
+              pat.kind = NodeKind.PatVariant;
+              let mut sg: Vec[string] = Vec.default();
+              sg.push(pat.name);
+              pat.segs = sg;
+              ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: pat.span.off, kind: 4, ty: Ty.Err, aux: 0, text: pat.name });
+              return 1;
             }
+            i += 1;
           }
-        },
-        Option.None => {},
+        }
       }
     },
     _ => {},
@@ -121,31 +118,28 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
   if k == NodeKind.PatLit {
     // the literal rides expr1 (a parsed expression node)
     let mut lt = Ty.I32;
-    match pat.expr1 {
-      Option.Some(l) => {
-        if l.kind == NodeKind.Str {
-          lt = Ty.Str;
-        } else if l.kind == NodeKind.Bool {
-          lt = Ty.Bool;
-        } else if l.kind == NodeKind.Float {
-          lt = Ty.F64;
-        } else if ty_is_int(t) {
-          // THE PATTERN-LITERAL WIDTH LAW: a bare integer literal
-          // pattern takes the scrutinee's own width when its value
-          // fits — boot's expression law (an `x: u32 = 0` and an
-          // `x: i64 = 0` both need no cast) extended to patterns,
-          // at EVERY integer width, riding the SAME int_fits +
-          // range-bail law as expressions (boot's pattern site
-          // refuses an out-of-range literal with the identical
-          // wording); the enum-field patterns ride it (IrOp's u32
-          // slots, Val's i64 slots, matched with bare literals)
-          if !int_fits(t, l.ival, false) {
-            bail(mut ck, "integer literal " + format("{}", l.ival) + " does not fit '" + render(t) + "'");
-          }
-          lt = t;
+    // THE PATTERN-LITERAL WIDTH LAW: a bare integer literal
+    // pattern takes the scrutinee's own width when its value
+    // fits — boot's expression law (an `x: u32 = 0` and an
+    // `x: i64 = 0` both need no cast) extended to patterns,
+    // at EVERY integer width, riding the SAME int_fits +
+    // range-bail law as expressions (boot's pattern site
+    // refuses an out-of-range literal with the identical
+    // wording); the enum-field patterns ride it (IrOp's u32
+    // slots, Val's i64 slots, matched with bare literals)
+    if let Option.Some(l) = pat.expr1 {
+      if l.kind == NodeKind.Str {
+        lt = Ty.Str;
+      } else if l.kind == NodeKind.Bool {
+        lt = Ty.Bool;
+      } else if l.kind == NodeKind.Float {
+        lt = Ty.F64;
+      } else if ty_is_int(t) {
+        if !int_fits(t, l.ival, false) {
+          bail(mut ck, "integer literal " + format("{}", l.ival) + " does not fit '" + render(t) + "'");
         }
-      },
-      Option.None => {},
+        lt = t;
+      }
     }
     unify_assign(mut ck, t, lt, "the literal pattern");
     return;
@@ -507,13 +501,10 @@ pub fn pat_is_wild(pat: Node) -> bool {
 // a bool match closes on both literals (the literal rides expr1)
 pub fn pat_is_bool_lit(pat: Node, val: bool) -> bool {
   if pat.kind == NodeKind.PatLit {
-    match pat.expr1 {
-      Option.Some(l) => {
-        if l.kind == NodeKind.Bool && l.bval == val {
-          return true;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(l) = pat.expr1 {
+      if l.kind == NodeKind.Bool && l.bval == val {
+        return true;
+      }
     }
   }
   if pat.kind == NodeKind.PatOr {

@@ -88,11 +88,8 @@ pub fn collect_assigned(mut names: Vec[string], n: Node) {
   }
 }
 pub fn walk_opt_child(mut names: Vec[string], o: Option[Node]) {
-  match o {
-    Option.Some(t) => {
-      collect_assigned(mut names, t);
-    },
-    Option.None => {},
+  if let Option.Some(t) = o {
+    collect_assigned(mut names, t);
   }
 }
 // resolve a name as a fn VALUE (unique overload, plain fn): the
@@ -104,22 +101,13 @@ pub fn is_prelude_anchor(lw: Lower, name: string) -> bool {
   if name != "thread_spawn" && name != "thread_join" && name != "io_read" && name != "io_write" && name != "io_open" && name != "io_close" && name != "str_ptr" && name != "slice_ptr" && name != "str_from_bytes" {
     return false;
   }
-  match syms_of(lw.ck, lw.ck.cur_mod) {
-    Option.Some(ms) => {
-      match ms.fns.get(name) {
-        Option.Some(overs) => {
-          return overs.len() == 0;
-        },
-        Option.None => {},
-      }
-    },
-    Option.None => {},
+  if let Option.Some(ms) = syms_of(lw.ck, lw.ck.cur_mod) {
+    if let Option.Some(overs) = ms.fns.get(name) {
+      return overs.len() == 0;
+    }
   }
-  match lw.ck.cur_mod.imports.get(name) {
-    Option.Some(b) => {
-      return false;
-    },
-    Option.None => {},
+  if let Option.Some(b) = lw.ck.cur_mod.imports.get(name) {
+    return false;
   }
   match lw.ck.pre.fns.get(name) {
     Option.Some(overs2) => {
@@ -134,21 +122,15 @@ pub fn is_prelude_anchor(lw: Lower, name: string) -> bool {
 pub fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
   let mut cands: Vec[Node] = Vec.default();
   let mut homes: Vec[Module] = Vec.default();
-  match syms_of(lw.ck, lw.ck.cur_mod) {
-    Option.Some(ms) => {
-      match ms.fns.get(name) {
-        Option.Some(overs) => {
-          let mut i: usize = 0;
-          while i < overs.len() {
-            cands.push(overs.get(i).get().f);
-            homes.push(overs.get(i).get().home);
-            i += 1;
-          }
-        },
-        Option.None => {},
+  if let Option.Some(ms) = syms_of(lw.ck, lw.ck.cur_mod) {
+    if let Option.Some(overs) = ms.fns.get(name) {
+      let mut i: usize = 0;
+      while i < overs.len() {
+        cands.push(overs.get(i).get().f);
+        homes.push(overs.get(i).get().home);
+        i += 1;
       }
-    },
-    Option.None => {},
+    }
   }
   // the shadow law (the call resolution's own): a module-local fn
   // hides the prelude's same-named fn — the prelude's overloads
@@ -156,46 +138,34 @@ pub fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
   // io_read shadowing the anchor was two candidates and the value
   // form died 'not a local or a const here' while calls resolved)
   if cands.len() == 0 {
-    match lw.ck.pre.fns.get(name) {
-      Option.Some(overs) => {
-        let mut i: usize = 0;
-        while i < overs.len() {
-          cands.push(overs.get(i).get().f);
-          homes.push(overs.get(i).get().home);
-          i += 1;
-        }
-      },
-      Option.None => {},
+    if let Option.Some(overs) = lw.ck.pre.fns.get(name) {
+      let mut i: usize = 0;
+      while i < overs.len() {
+        cands.push(overs.get(i).get().f);
+        homes.push(overs.get(i).get().home);
+        i += 1;
+      }
     }
   }
   // an item-imported fn value (use other.f; let g = f;): the
   // home's full overload set rides the name — the call law's
   // candidate set, value form included
-  match lw.ck.cur_mod.imports.get(name) {
-    Option.Some(b) => {
-      if !b.is_module {
-        let it = b.item.get();
-        if it.kind == NodeKind.Fn {
-          match syms_of(lw.ck, b.home.get()) {
-            Option.Some(hs) => {
-              match hs.fns.get(it.name) {
-                Option.Some(overs) => {
-                  let mut i: usize = 0;
-                  while i < overs.len() {
-                    cands.push(overs.get(i).get().f);
-                    homes.push(overs.get(i).get().home);
-                    i += 1;
-                  }
-                },
-                Option.None => {},
-              }
-            },
-            Option.None => {},
+  if let Option.Some(b) = lw.ck.cur_mod.imports.get(name) {
+    if !b.is_module {
+      let it = b.item.get();
+      if it.kind == NodeKind.Fn {
+        if let Option.Some(hs) = syms_of(lw.ck, b.home.get()) {
+          if let Option.Some(overs) = hs.fns.get(it.name) {
+            let mut i: usize = 0;
+            while i < overs.len() {
+              cands.push(overs.get(i).get().f);
+              homes.push(overs.get(i).get().home);
+              i += 1;
+            }
           }
         }
       }
-    },
-    Option.None => {},
+    }
   }
   if cands.len() != 1 {
     return Option.None;

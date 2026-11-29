@@ -559,11 +559,8 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   let mut entry_idx2 = -1;
   for f in funcs.items() {
     if ends_with(f.name, ".$main_entry") {
-      match g.fidx.get(f.name) {
-        Option.Some(i) => {
-          entry_idx2 = i;
-        },
-        Option.None => {},
+      if let Option.Some(i) = g.fidx.get(f.name) {
+        entry_idx2 = i;
       }
     }
   }
@@ -643,76 +640,73 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // live-run chase find: wasmtime's children share only the
   // host-provided memory)
   if threads {
-    match g.fidx.get("ext:wasi:thread-spawn:i>i") {
-      Option.Some(_) => {
-        g.m.import_mem_mod = "env";
-        let mut ec: Vec[WInstr] = Vec.default();
-        // fi = atomic.load(K_THR_BASE + slot*8)
-        ec.push(instr(WOp.LocalGet, 1));
-        ec.push(instr(WOp.I32Const, 3));
-        ec.push(instr(WOp.I32Shl, 0));
-        ec.push(instr(WOp.I32Const, 7168));
-        ec.push(instr(WOp.I32Add, 0));
-        ec.push(instr(WOp.Atomic, 0x10));
-        ec.push(instr(WOp.LocalSet, 2));
-        // box = atomic.load(+4)
-        ec.push(instr(WOp.LocalGet, 1));
-        ec.push(instr(WOp.I32Const, 3));
-        ec.push(instr(WOp.I32Shl, 0));
-        ec.push(instr(WOp.I32Const, 7172));
-        ec.push(instr(WOp.I32Add, 0));
-        ec.push(instr(WOp.Atomic, 0x10));
-        ec.push(instr(WOp.LocalSet, 3));
-        // call_indirect (box) -> () at table[fi]
-        ec.push(instr(WOp.LocalGet, 3));
-        ec.push(instr(WOp.LocalGet, 2));
-        let mut cps: Vec[ValT] = Vec.default();
-        cps.push(ValT.I32);
-        let crs: Vec[ValT] = Vec.default();
-        g.m.types.push(WType { params: cps, results: crs });
-        ec.push(instr(WOp.CallIndirect, (g.m.types.len() as i32 - 1) as u64));
-        // done |= 1 << (tid & 63) — atomically; the old value drops
-        ec.push(instr(WOp.I32Const, 7680));
-        ec.push(instr(WOp.I64Const, 1));
-        ec.push(instr(WOp.LocalGet, 0));
-        ec.push(instr(WOp.I32Const, 63));
-        ec.push(instr(WOp.I32And, 0));
-        ec.push(instr(WOp.I64ExtendI32U, 0));
-        ec.push(instr(WOp.I64Shl, 0));
-        ec.push(instr(WOp.Atomic, 0x34));
-        ec.push(instr(WOp.Drop, 0));
-        // NOTIFY the mask's waiters — the futex contract: an rmw
-        // does NOT wake a sleeping wait64 (wasmtime's -S threads
-        // proved it live: the parent slept forever while the bit
-        // stood set); wake ALL (count -1)
-        ec.push(instr(WOp.I32Const, 7680));
-        ec.push(instr(WOp.I32Const, 4294967295));
-        ec.push(instr(WOp.Atomic, 0x00));
-        ec.push(instr(WOp.Drop, 0));
-        // the spawn moved the closure's +1 in: the entry owns it
-        match g.fidx.get("k.release") {
-          Option.Some(rel) => {
-            ec.push(instr(WOp.LocalGet, 3));
-            ec.push(instr(WOp.Call, rel as u64));
-          },
-          Option.None => {
-            return Result.Err("irgen: the kernel release is unregistered");
-          },
-        }
-        ec.push(instr(WOp.End, 0));
-        let mut eps: Vec[ValT] = Vec.default();
-        eps.push(ValT.I32);
-        eps.push(ValT.I32);
-        let ers: Vec[ValT] = Vec.default();
-        g.m.types.push(WType { params: eps, results: ers });
-        let mut elocals: Vec[ValT] = Vec.default();
-        elocals.push(ValT.I32);
-        elocals.push(ValT.I32);
-        let eidx = (g.m.imports.len() + g.m.funcs.len()) as i32;
-        g.m.funcs.push(WFunc { tyidx: g.m.types.len() as i32 - 1, locals: elocals, code: ec, name: "wasi_thread_start", pub_name: false });
-        g.m.exports.push(WExport { kind: ExpKind.Func, name: "wasi_thread_start", idx: eidx });
-      },
-      Option.None => {},
+    // fi = atomic.load(K_THR_BASE + slot*8)
+    // box = atomic.load(+4)
+    // call_indirect (box) -> () at table[fi]
+    // done |= 1 << (tid & 63) — atomically; the old value drops
+    // NOTIFY the mask's waiters — the futex contract: an rmw
+    // does NOT wake a sleeping wait64 (wasmtime's -S threads
+    // proved it live: the parent slept forever while the bit
+    // stood set); wake ALL (count -1)
+    // the spawn moved the closure's +1 in: the entry owns it
+    if let Option.Some(_) = g.fidx.get("ext:wasi:thread-spawn:i>i") {
+      g.m.import_mem_mod = "env";
+      let mut ec: Vec[WInstr] = Vec.default();
+      ec.push(instr(WOp.LocalGet, 1));
+      ec.push(instr(WOp.I32Const, 3));
+      ec.push(instr(WOp.I32Shl, 0));
+      ec.push(instr(WOp.I32Const, 7168));
+      ec.push(instr(WOp.I32Add, 0));
+      ec.push(instr(WOp.Atomic, 0x10));
+      ec.push(instr(WOp.LocalSet, 2));
+      ec.push(instr(WOp.LocalGet, 1));
+      ec.push(instr(WOp.I32Const, 3));
+      ec.push(instr(WOp.I32Shl, 0));
+      ec.push(instr(WOp.I32Const, 7172));
+      ec.push(instr(WOp.I32Add, 0));
+      ec.push(instr(WOp.Atomic, 0x10));
+      ec.push(instr(WOp.LocalSet, 3));
+      ec.push(instr(WOp.LocalGet, 3));
+      ec.push(instr(WOp.LocalGet, 2));
+      let mut cps: Vec[ValT] = Vec.default();
+      cps.push(ValT.I32);
+      let crs: Vec[ValT] = Vec.default();
+      g.m.types.push(WType { params: cps, results: crs });
+      ec.push(instr(WOp.CallIndirect, (g.m.types.len() as i32 - 1) as u64));
+      ec.push(instr(WOp.I32Const, 7680));
+      ec.push(instr(WOp.I64Const, 1));
+      ec.push(instr(WOp.LocalGet, 0));
+      ec.push(instr(WOp.I32Const, 63));
+      ec.push(instr(WOp.I32And, 0));
+      ec.push(instr(WOp.I64ExtendI32U, 0));
+      ec.push(instr(WOp.I64Shl, 0));
+      ec.push(instr(WOp.Atomic, 0x34));
+      ec.push(instr(WOp.Drop, 0));
+      ec.push(instr(WOp.I32Const, 7680));
+      ec.push(instr(WOp.I32Const, 4294967295));
+      ec.push(instr(WOp.Atomic, 0x00));
+      ec.push(instr(WOp.Drop, 0));
+      match g.fidx.get("k.release") {
+        Option.Some(rel) => {
+          ec.push(instr(WOp.LocalGet, 3));
+          ec.push(instr(WOp.Call, rel as u64));
+        },
+        Option.None => {
+          return Result.Err("irgen: the kernel release is unregistered");
+        },
+      }
+      ec.push(instr(WOp.End, 0));
+      let mut eps: Vec[ValT] = Vec.default();
+      eps.push(ValT.I32);
+      eps.push(ValT.I32);
+      let ers: Vec[ValT] = Vec.default();
+      g.m.types.push(WType { params: eps, results: ers });
+      let mut elocals: Vec[ValT] = Vec.default();
+      elocals.push(ValT.I32);
+      elocals.push(ValT.I32);
+      let eidx = (g.m.imports.len() + g.m.funcs.len()) as i32;
+      g.m.funcs.push(WFunc { tyidx: g.m.types.len() as i32 - 1, locals: elocals, code: ec, name: "wasi_thread_start", pub_name: false });
+      g.m.exports.push(WExport { kind: ExpKind.Func, name: "wasi_thread_start", idx: eidx });
     }
   }
   // the test wrappers ride their own exports (H1.22): the runner
@@ -837,26 +831,23 @@ fn gen_walker_fn(mut g: Gen, l: Layout, my_idx: i32) -> WFunc {
   // raw block reference with NO retain, and the restore rewrites
   // rc to exactly 0. The Call's index patches after the user fns
   // register (they generate after this segment).
-  match l.drop_m {
-    Option.Some(dm) => {
-      code.push(instr(WOp.LocalGet, 0));
-      code.push(instr(WOp.I32Const, 4294967294));
-      code.push(instr(WOp.I32Store, 0));
-      code.push(instr(WOp.LocalGet, 0));
-      code.push(instr(WOp.Call, 0));
-      let hook_at = code.len() as i32 - 1;
-      code.push(instr(WOp.LocalGet, 0));
-      code.push(instr(WOp.I32Const, 0));
-      code.push(instr(WOp.I32Store, 0));
-      g.drop_hooks.push(DropHook { wfn: my_idx, at: hook_at, name: ir_fn_name(l.home, dm) });
-    },
-    Option.None => {},
-  }
   // THE WALK ACTS (the layout's own list — the single
   // classification; the draft re-derived it here and released
   // enum-field tag words as refs, boot's ty_is_rc guard having
   // skipped them — the lanes had drifted with no test row over
   // the shape)
+  if let Option.Some(dm) = l.drop_m {
+    code.push(instr(WOp.LocalGet, 0));
+    code.push(instr(WOp.I32Const, 4294967294));
+    code.push(instr(WOp.I32Store, 0));
+    code.push(instr(WOp.LocalGet, 0));
+    code.push(instr(WOp.Call, 0));
+    let hook_at = code.len() as i32 - 1;
+    code.push(instr(WOp.LocalGet, 0));
+    code.push(instr(WOp.I32Const, 0));
+    code.push(instr(WOp.I32Store, 0));
+    g.drop_hooks.push(DropHook { wfn: my_idx, at: hook_at, name: ir_fn_name(l.home, dm) });
+  }
   let mut ai: usize = 0;
   while ai < l.acts.len() {
     match l.acts.get(ai).get() {

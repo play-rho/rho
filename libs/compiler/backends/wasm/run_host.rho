@@ -782,51 +782,48 @@ fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u
       fi += 1;
       continue;
     }
-    match vfs_child_name(dir, n.path) {
-      Option.Some(name) => {
-        let mut dup = false;
-        let mut si: usize = 0;
-        while si < seen.len() {
-          if seen.get(si).get() == name {
-            dup = true;
-          }
-          si += 1;
+    // nothing fit at all: NOSPC, nothing consumed
+    if let Option.Some(name) = vfs_child_name(dir, n.path) {
+      let mut dup = false;
+      let mut si: usize = 0;
+      while si < seen.len() {
+        if seen.get(si).get() == name {
+          dup = true;
         }
-        if dup {
-          fi += 1;
-          continue;
+        si += 1;
+      }
+      if dup {
+        fi += 1;
+        continue;
+      }
+      seen.push(name);
+      if skip > 0 {
+        skip -= 1;
+        fi += 1;
+        continue;
+      }
+      let namlen = len(name) as u64;
+      let entlen = 24 as u64 + namlen;
+      if wrote + entlen > a2 {
+        if wrote == 0 {
+          return 51;
         }
-        seen.push(name);
-        if skip > 0 {
-          skip -= 1;
-          fi += 1;
-          continue;
-        }
-        let namlen = len(name) as u64;
-        let entlen = 24 as u64 + namlen;
-        if wrote + entlen > a2 {
-          if wrote == 0 {
-            // nothing fit at all: NOSPC, nothing consumed
-            return 51;
-          }
-          break;
-        }
-        next += 1;
-        wr_u32(mut x.mem, a1 + wrote, next as u32);
-        wr_u32(mut x.mem, a1 + wrote + 4, (next >> 32) as u32);
-        let ino = (fi + 1) as u64;
-        wr_u32(mut x.mem, a1 + wrote + 8, ino as u32);
-        wr_u32(mut x.mem, a1 + wrote + 12, (ino >> 32) as u32);
-        wr_u32(mut x.mem, a1 + wrote + 16, namlen as u32);
-        x.mem[(a1 + wrote + 20) as usize] = n.kind;
-        let mut c = 0;
-        while c < namlen as i32 {
-          x.mem[(a1 + wrote + 24 + c as u64) as usize] = name[c as usize] as u8;
-          c += 1;
-        }
-        wrote += entlen;
-      },
-      Option.None => {},
+        break;
+      }
+      next += 1;
+      wr_u32(mut x.mem, a1 + wrote, next as u32);
+      wr_u32(mut x.mem, a1 + wrote + 4, (next >> 32) as u32);
+      let ino = (fi + 1) as u64;
+      wr_u32(mut x.mem, a1 + wrote + 8, ino as u32);
+      wr_u32(mut x.mem, a1 + wrote + 12, (ino >> 32) as u32);
+      wr_u32(mut x.mem, a1 + wrote + 16, namlen as u32);
+      x.mem[(a1 + wrote + 20) as usize] = n.kind;
+      let mut c = 0;
+      while c < namlen as i32 {
+        x.mem[(a1 + wrote + 24 + c as u64) as usize] = name[c as usize] as u8;
+        c += 1;
+      }
+      wrote += entlen;
     }
     fi += 1;
   }

@@ -119,46 +119,40 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
       while gn < 8 {
         gn += 1;
         let mut stepped = false;
-        match want_n {
-          Option.Some(w) => {
-            match w {
-              Ty.Paren(wp) => {
-                if len(wp) == 1 {
-                  want_n = Option.Some(wp[0]);
-                  stepped = true;
-                }
-              },
-              _ => {},
-            }
-          },
-          Option.None => {},
+        if let Option.Some(w) = want_n {
+          match w {
+            Ty.Paren(wp) => {
+              if len(wp) == 1 {
+                want_n = Option.Some(wp[0]);
+                stepped = true;
+              }
+            },
+            _ => {},
+          }
         }
         if !stepped {
           break;
         }
       }
       let mut args: Vec[Ty] = Vec.default();
-      match want_n {
-        Option.Some(w) => {
-          match w {
-            Ty.App(wn, wa, _) => {
-              if wn == decl.name {
-                for qi in 0..len(wa) {
-                  args.push(wa[qi]);
-                }
+      if let Option.Some(w) = want_n {
+        match w {
+          Ty.App(wn, wa, _) => {
+            if wn == decl.name {
+              for qi in 0..len(wa) {
+                args.push(wa[qi]);
               }
-            },
-            Ty.AppQ(waq) => {
-              if decl.name == "Option" {
-                for qi in 0..len(waq) {
-                  args.push(waq[qi]);
-                }
+            }
+          },
+          Ty.AppQ(waq) => {
+            if decl.name == "Option" {
+              for qi in 0..len(waq) {
+                args.push(waq[qi]);
               }
-            },
-            _ => {},
-          }
-        },
-        Option.None => {},
+            }
+          },
+          _ => {},
+        }
       }
       if vd.form == 0 {
         if decl.gparams.len() > 0 && args.len() == 0 {
@@ -283,13 +277,10 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
         // enum's home rides the TypeSym (cur_mod fallback = the
         // declaring scope itself, never refuses)
         let mut vhome = ck.cur_mod;
-        match lookup_type(ck, ck.cur_mod, decl.name) {
-          Option.Some(vts) => {
-            if vts.decl == decl {
-              vhome = vts.home;
-            }
-          },
-          Option.None => {},
+        if let Option.Some(vts) = lookup_type(ck, ck.cur_mod, decl.name) {
+          if vts.decl == decl {
+            vhome = vts.home;
+          }
         }
         if !field_visible(ck, vhome, want_pub) {
           bail(mut ck, "the field '" + fname + "' of '" + decl.name + "." + vname + "' is package-private inside '" + field_pkg(vhome) + "'");
@@ -747,18 +738,15 @@ pub fn intrinsic_ty[WC: WalkCore](mut ck: Ck, mut e: Node, ns: string, nm: strin
         return Ty.Err;
       },
     }
-    match want {
-      Option.Some(w) => {
-        match w {
-          Ty.Ptr(wels) => {
-            e.intr = id;
-            ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
-            return w;
-          },
-          _ => {},
-        }
-      },
-      Option.None => {},
+    if let Option.Some(w) = want {
+      match w {
+        Ty.Ptr(wels) => {
+          e.intr = id;
+          ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
+          return w;
+        },
+        _ => {},
+      }
     }
     bail(mut ck, "intrinsics.core.reinterpret needs the consumer's element type (annotate the binding)");
     return Ty.Err;

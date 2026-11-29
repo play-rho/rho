@@ -1656,13 +1656,10 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
             return Result.Err(e);
           },
           Result.Ok(suff) => {
-            match suff {
-              Option.Some(s) => {
-                t.text = s;
-                after = hx.at + len(s) as i32;
-                t.span = span(start as u32, (after - start) as u32);
-              },
-              Option.None => {},
+            if let Option.Some(s) = suff {
+              t.text = s;
+              after = hx.at + len(s) as i32;
+              t.span = span(start as u32, (after - start) as u32);
             }
           },
         }
@@ -1705,13 +1702,10 @@ pub fn scan_full(src: string) -> Result[ScanOut, string] {
             return Result.Err(e);
           },
           Result.Ok(suff) => {
-            match suff {
-              Option.Some(s) => {
-                t.text = s;
-                after = st.at + len(s) as i32;
-                t.span = span(start as u32, (after - start) as u32);
-              },
-              Option.None => {},
+            if let Option.Some(s) = suff {
+              t.text = s;
+              after = st.at + len(s) as i32;
+              t.span = span(start as u32, (after - start) as u32);
             }
           },
         }

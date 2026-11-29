@@ -115,11 +115,8 @@ fn readable(p: string) -> bool {
 // carries the answers; the once-per-build seats (find_pkg_dir,
 // std_base, the entry probe) stay on the plain read
 fn readable_g(mut g: Graph, p: string) -> bool {
-  match g.probes.get(p) {
-    Option.Some(v) => {
-      return v;
-    },
-    Option.None => {},
+  if let Option.Some(v) = g.probes.get(p) {
+    return v;
   }
   let v = readable(p);
   g.probes.put(p, v);
@@ -150,11 +147,8 @@ fn base_of(p: string) -> string {
   return p;
 }
 fn readable_exact_g(mut g: Graph, p: string) -> bool {
-  match g.probes.get("e:" + p) {
-    Option.Some(v) => {
-      return v;
-    },
-    Option.None => {},
+  if let Option.Some(v) = g.probes.get("e:" + p) {
+    return v;
   }
   let mut v = false;
   match read_dir(dir_of(p)) {
@@ -424,21 +418,15 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: usi
         return Result.Err(e);
       },
     };
-    match host.items.get(last) {
-      Option.Some(it) => {
-        if it.is_pub {
-          return Result.Ok(Option.Some(item_binding(bind_as, it, host)));
-        }
-      },
-      Option.None => {},
+    if let Option.Some(it) = host.items.get(last) {
+      if it.is_pub {
+        return Result.Ok(Option.Some(item_binding(bind_as, it, host)));
+      }
     }
-    match host.reexports.get(last) {
-      Option.Some(rx) => {
-        let mut b = rx;
-        b.name = bind_as;
-        return Result.Ok(Option.Some(b));
-      },
-      Option.None => {},
+    if let Option.Some(rx) = host.reexports.get(last) {
+      let mut b = rx;
+      b.name = bind_as;
+      return Result.Ok(Option.Some(b));
     }
   }
   // the file-module item branch: the second-to-last segment names
@@ -458,17 +446,14 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: usi
           return Result.Err(e);
         },
       };
-      match landed.items.get(last) {
-        Option.Some(it) => {
-          if !it.is_pub {
-            return Result.Err("'" + last + "' is not pub in '" + landed.path + "'");
-          }
-          if landed.pkg_dir != "" && !path_in_package(m.path, landed.pkg_dir) {
-            return Result.Err("'" + landed.path + "' is package-private inside '" + landed.pkg_dir + "'");
-          }
-          return Result.Ok(Option.Some(item_binding(bind_as, it, landed)));
-        },
-        Option.None => {},
+      if let Option.Some(it) = landed.items.get(last) {
+        if !it.is_pub {
+          return Result.Err("'" + last + "' is not pub in '" + landed.path + "'");
+        }
+        if landed.pkg_dir != "" && !path_in_package(m.path, landed.pkg_dir) {
+          return Result.Err("'" + landed.path + "' is package-private inside '" + landed.pkg_dir + "'");
+        }
+        return Result.Ok(Option.Some(item_binding(bind_as, it, landed)));
       }
     }
   }
@@ -682,27 +667,24 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
           },
         });
       }
-      match sub {
-        Option.Some(s) => {
-          let ks = s.items.keys();
-          for key in ks.items() {
-            let it = s.items.get(key).get();
-            if it.is_pub {
-              m.reexports.put(key, item_binding(key, it, s));
-              // spec §6: pub use BINDS the item — the facade's own
-              // body uses the name too (boot mods.c's twin put; the
-              // sibling-import row's root, session 130)
-              match bind_import(mut m, item_binding(key, it, s), pdotted + "." + key) {
-                Result.Ok(_) => {},
-                Result.Err(e) => {
-                  return Result.Err(e);
-                },
-              }
+      // spec §6: pub use BINDS the item — the facade's own
+      // body uses the name too (boot mods.c's twin put; the
+      // sibling-import row's root, session 130)
+      if let Option.Some(s) = sub {
+        let ks = s.items.keys();
+        for key in ks.items() {
+          let it = s.items.get(key).get();
+          if it.is_pub {
+            m.reexports.put(key, item_binding(key, it, s));
+            match bind_import(mut m, item_binding(key, it, s), pdotted + "." + key) {
+              Result.Ok(_) => {},
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
             }
           }
-          return Result.Ok(true);
-        },
-        Option.None => {},
+        }
+        return Result.Ok(true);
       }
       bi += 1;
       continue;
@@ -780,21 +762,18 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
           return Result.Err(e);
         },
       };
-      match sub.items.get(last) {
-        Option.Some(it) => {
-          if it.is_pub {
-            m.reexports.put(bind_as, item_binding(bind_as, it, sub));
-            match bind_import(mut m, item_binding(bind_as, it, sub), dotted) {
-              Result.Ok(_) => {
-                return Result.Ok(true);
-              },
-              Result.Err(e) => {
-                return Result.Err(e);
-              },
-            }
+      if let Option.Some(it) = sub.items.get(last) {
+        if it.is_pub {
+          m.reexports.put(bind_as, item_binding(bind_as, it, sub));
+          match bind_import(mut m, item_binding(bind_as, it, sub), dotted) {
+            Result.Ok(_) => {
+              return Result.Ok(true);
+            },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
           }
-        },
-        Option.None => {},
+        }
       }
     }
     bi += 1;
@@ -802,14 +781,11 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
   return Result.Err("pub use: nothing named '" + last + "' to re-export under '" + m.path + "'");
 }
 fn load_module(mut g: Graph, path: string) -> Result[Module, string] {
-  match g.by_path.get(path) {
-    Option.Some(cached) => {
-      if cached.load_state == 1 {
-        return Result.Err("module cycle through '" + path + "'");
-      }
-      return Result.Ok(cached);
-    },
-    Option.None => {},
+  if let Option.Some(cached) = g.by_path.get(path) {
+    if cached.load_state == 1 {
+      return Result.Err("module cycle through '" + path + "'");
+    }
+    return Result.Ok(cached);
   }
   let mut m = mod_new(mut g, path, false);
   m.load_state = 1;
