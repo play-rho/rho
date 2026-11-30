@@ -540,6 +540,10 @@ the landed slices — lives in the phase file; this is the map onto them.
       **The adoption continues 2026-11-29 (session 206, the
       compiler tree)**: libs/compiler's own sources ride the same
       exact-shape sweep — 3,882 compound forms across 148 files
+      (the fresh census 2026-12-01, session 208: the long-form
+      exact-shape count stands at 550 tree-wide against 3,985
+      compound forms — the sweeps took ~3,250 and the remainder is
+      the converter-refusable shapes plus the mask-law holds)
       (locals, fields, index slots; no RHS carries an operator
       weaker than +, and every audited call-bearing RHS is a pure
       read), the boot-fmt fixpoint holds over the whole moved set
