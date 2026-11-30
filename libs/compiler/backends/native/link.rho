@@ -299,9 +299,7 @@ pub fn plan_got(layout: LinkLayout) -> Result[GotPlan, string] {
   while mi < layout.members.len() {
     let obj = layout.members.get(mi).get().obj;
     for rows in obj.relocs.items() {
-      let mut rj: usize = 0;
-      while rj < rows.len() {
-        let r = rows.get(rj).get();
+      for r in rows.items() {
         if r.rtype == 5 || r.rtype == 6 {
           if r.symnum < 0 || r.symnum >= obj.syms.len() as i64 {
             return Result.Err("static: member " + layout.members.get(mi).get().name + " has a GOT row naming symbol " + format("{}", r.symnum) + " past its table");
@@ -312,7 +310,6 @@ pub fn plan_got(layout: LinkLayout) -> Result[GotPlan, string] {
             slots.push(LinkSym { name: nm, addr: base + slots.len() as i64 * 8 });
           }
         }
-        rj += 1;
       }
     }
     mi += 1;

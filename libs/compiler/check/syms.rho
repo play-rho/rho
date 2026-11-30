@@ -855,15 +855,12 @@ fn a1_split(ck: Ck, m: Module, gps: Vec[GParam]) -> Vec[GParam] {
   for g in gps.items() {
     let mut kept: Vec[string] = Vec.default();
     let mut tail: Vec[string] = Vec.default();
-    let mut bi: usize = 0;
-    while bi < g.bounds.len() {
-      let b = g.bounds.get(bi).get();
+    for b in g.bounds.items() {
       if a1_is_trait(ck, m, b) {
         kept.push(b);
       } else {
         tail.push(b);
       }
-      bi += 1;
     }
     // the parameter keeps its source position; the split tail
     // appends right after it (source order: [K: Eq, Hash, V] is
@@ -887,9 +884,7 @@ fn a1_fold(mut ck: Ck, d: Node) {
         // append the item's bounds (idempotent: a replayed node
         // never double-appends)
         let mut bs = d.gparams.get(gi).get().bounds;
-        let mut bi: usize = 0;
-        while bi < w.bounds.len() {
-          let b = w.bounds.get(bi).get();
+        for b in w.bounds.items() {
           let mut have = false;
           let mut ki: usize = 0;
           while ki < bs.len() {
@@ -901,7 +896,6 @@ fn a1_fold(mut ck: Ck, d: Node) {
           if !have {
             bs.push(b);
           }
-          bi += 1;
         }
       }
       gi += 1;
@@ -939,9 +933,7 @@ fn a1_normalize_decl(mut ck: Ck, m: Module, mut d: Node) {
         if d.gparams.get(gi).get().name == w.name {
           found = true;
           let mut bs = d.gparams.get(gi).get().bounds;
-          let mut bi: usize = 0;
-          while bi < w.bounds.len() {
-            let b = w.bounds.get(bi).get();
+          for b in w.bounds.items() {
             let mut have = false;
             let mut ki: usize = 0;
             while ki < bs.len() {
@@ -953,7 +945,6 @@ fn a1_normalize_decl(mut ck: Ck, m: Module, mut d: Node) {
             if !have {
               bs.push(b);
             }
-            bi += 1;
           }
           d.gparams.set(gi, GParam { name: d.gparams.get(gi).get().name, bounds: bs });
         }

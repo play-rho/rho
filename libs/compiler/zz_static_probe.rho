@@ -28,9 +28,7 @@ fn main() {
         },
         Result.Ok(ar) => {
           printf("archive members={} symdef={}\n", ar.members.len() as i64, ar.symdef);
-          let mut i: usize = 0;
-          while i < ar.members.len() {
-            let m = ar.members.get(i).get();
+          for m in ar.members.items() {
             printf("member [{}] hdr={} size={}\n", m.name, m.hdr_off, m.size);
             // an object member: walk its defined externs (N_EXT
             // set at all — defined and undefined both print; the
@@ -42,18 +40,14 @@ fn main() {
                 },
                 Result.Ok(o) => {
                   printf("  obj cputype={} sections={}\n", o.cputype, o.sections.len() as i64);
-                  let mut q: usize = 0;
-                  while q < o.syms.len() {
-                    let sy = o.syms.get(q).get();
+                  for sy in o.syms.items() {
                     if len(sy.name) > 0 && (sy.ntype & 1) == 1 {
                       printf("  sym [{}] type={}\n", sy.name, sy.ntype);
                     }
-                    q += 1;
                   }
                 },
               }
             }
-            i += 1;
           }
           if ar.symdef >= 0 {
             match symdef_rows(d, ar.members.get(ar.symdef as usize).get()) {

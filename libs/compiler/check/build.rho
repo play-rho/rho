@@ -485,9 +485,7 @@ pub fn mk_zero(ck: Ck, sp: Span, t: Ty) -> Option[Node] {
               i += 1;
             }
           } else {
-            let mut i: usize = 0;
-            while i < v0.fields.len() {
-              let vf = v0.fields.get(i).get();
+            for vf in v0.fields.items() {
               match mk_zero(ck, sp, vf.ty) {
                 Option.Some(z) => {
                   call.args.push(z);
@@ -497,7 +495,6 @@ pub fn mk_zero(ck: Ck, sp: Span, t: Ty) -> Option[Node] {
                   return Option.None;
                 },
               }
-              i += 1;
             }
           }
           return Option.Some(call);

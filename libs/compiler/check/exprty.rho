@@ -1108,9 +1108,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           let fname = e.fnames.get(fi).get();
           let mut found = false;
           let mut want_f = Ty.Err;
-          let mut di: usize = 0;
-          while di < ts.decl.fields.len() {
-            let df = ts.decl.fields.get(di).get();
+          for df in ts.decl.fields.items() {
             if df.name == fname {
               found = true;
               want_f = df.ty;
@@ -1121,7 +1119,6 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
                 return Ty.Err;
               }
             }
-            di += 1;
           }
           if !found {
             bail(mut ck, "'" + tname + "' has no field '" + fname + "'");

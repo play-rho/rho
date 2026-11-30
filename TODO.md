@@ -224,7 +224,27 @@ the landed slices — lives in the phase file; this is the map onto them.
       3,411/708 while-for ratio, the 3,761 accumulations, the
       3,948 explicit Option matches) stay as the syntax backlog's
       standing input — adoption continues opportunistically, the
-      batch itself is whole.
+      batch itself is whole. **The while→for adoption's
+      clear-shape exhaustion, measured 2026-11-30 (session 206b)**:
+      the converter's own patterns census 180 element-walk matches
+      across 70 files — and the converter converts 10, refusing
+      170: the matches are overwhelmingly bodies that USE their
+      index (the nested two-level walks over blocks/insts and
+      params/bounds — parallel-index shapes the for-in form cannot
+      carry by the converter's own law), so the clear-shape class
+      is exhausted at ~10 sites in 8 files (link.rho, build.rho,
+      exprty.rho, impls.rho, syms.rho, driver/lib.rho, fmt/lib.rho,
+      zz_static_probe.rho; loop_audit green, the fmt fixpoint
+      holds, the batteries fly whole). The 3,411-while census
+      stands as P4's retired row's standing input, no longer an
+      adoption queue. THE EXHAUSTION'S OWN GATE CATCH (same day):
+      modernize_loops' leg-tb live grip row pinned link.rho's
+      "10 canonical -e shapes" — the batch emptied that supply, a
+      dry sweep of every libs/compiler file answers 0, and the row
+      went red on its own landed truth; the flip keeps the
+      live-text substrate but grafts one canonical walk into the
+      live copy and demands the count at EXACTLY 1, so a future
+      live shape the census missed answers 2 and names itself.
       **A · defects, no decision needed:** A1 `..=` on a `for` head
       prints `..` in both printers and silently drops the final
       iteration (`boot/include/ast.h:258` and

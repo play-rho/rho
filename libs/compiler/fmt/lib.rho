@@ -1016,9 +1016,7 @@ fn f_let_else_stmt(mut f: F, m: Node, depth: i32) {
   put(mut f, "};");
   put(mut f, "\n");
   let cont = opt_node(m.arms.get(0).get().body);
-  let mut i: usize = 0;
-  while i < cont.stmts.len() {
-    let st = cont.stmts.get(i).get();
+  for st in cont.stmts.items() {
     leading(mut f, span_line(f, st.span), depth);
     put_indent(mut f, depth);
     let le = let_else_arm(st);
@@ -1026,7 +1024,6 @@ fn f_let_else_stmt(mut f: F, m: Node, depth: i32) {
     if !le {
       put(mut f, "\n");
     }
-    i += 1;
   }
   if let Option.Some(ct) = cont.tail {
     leading(mut f, span_line(f, ct.span), depth);

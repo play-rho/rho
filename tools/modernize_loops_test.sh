@@ -222,9 +222,28 @@ case "$out" in *modernize_loops*) ;; *) echo "FAIL 11 no usage text: $out"; bad=
 # the rest of its pattern matches reference the index and keep it; the
 # row flips when the modernization wave lands, control-4's shape)
 cp libs/compiler/backends/native/link.rho "$WORK/live_copy.rho"
+# the wave's clear-shape class is EXHAUSTED tree-wide (the 2026-11-30
+# while→for batch emptied it: a -e dry sweep over every libs/compiler
+# file answers 0), so the live grip grafts one canonical walk into the
+# live copy — real tree text stays the substrate, and the count is
+# demanded at EXACTLY 1: a second conversion would be a live shape the
+# batch's exhaustion census missed, and the row names it
+cat >> "$WORK/live_copy.rho" <<'EOF'
+
+fn zz_grip_walk(rows: Vec[string]) -> i64 {
+  let mut n: i64 = 0;
+  let mut i: usize = 0;
+  while i < rows.len() {
+    let r = rows.get(i).get();
+    n = n + len(r) as i64;
+    i += 1;
+  }
+  return n;
+}
+EOF
 out=$($ML -e "$WORK/live_copy.rho")
 n=$(printf '%s\n' "$out" | sed 's/.*converted //')
-case "$n" in ''|0) echo "FAIL 12 live grip: $out"; bad=1 ;; esac
+case "$n" in 1) ;; *) echo "FAIL 12 live grip: $out (want exactly 1)"; bad=1 ;; esac
 $LA "$WORK/live_copy.rho" > /dev/null || { echo "FAIL 12 loop_audit red on converted copy"; bad=1; }
 
 # --- 13. -r the SURVIVOR class is REJECTED (the 2026-11-27 tier-0
