@@ -354,7 +354,7 @@ void emit_closure_walker(Em *em, Node *closure) {
             e(em, OP_I32_CONST, K_HDR_BYTES + cl.offs[i] + 4);
             e(em, OP_I32_ADD, 0);
             e(em, OP_I32_LOAD, 0);
-            e(em, OP_CALL, k_ids.release);
+            emit_release_fast(em);
         } else if (ty_is_managed_enum(em, ct)) {
             // the S1.3 conversion: the captured enum row's payload
             // +1s die through the tag-dispatched walk (the row in
@@ -642,7 +642,7 @@ void emit_fn_value_call(Em *em, Node *n) {
     e(em, OP_CALL_INDIRECT, tidx);
     // the callee VALUE's +1 (the box) releases after the call
     e(em, OP_LOCAL_GET, v + 1);
-    e(em, OP_CALL, k_ids.release);
+    emit_release_fast(em);
     (void)s;
 }
 
@@ -739,7 +739,7 @@ void emit_shared_walker(Em *em) {
     e(em, OP_I32_CONST, K_HDR_BYTES);
     e(em, OP_I32_ADD, 0);
     e(em, OP_I32_LOAD, 0);
-    e(em, OP_CALL, k_ids.release);
+    emit_release_fast(em);
     e(em, OP_END, 0);
     em->m->funcs[wf.idx - ALEN(em->m->imports)].code = em->code;
     em->m->funcs[wf.idx - ALEN(em->m->imports)].locals = em->locals;
@@ -771,12 +771,12 @@ void emit_dyn_pair_walker(Em *em) {
     e(em, OP_I32_CONST, K_HDR_BYTES);
     e(em, OP_I32_ADD, 0);
     e(em, OP_I32_LOAD, 0);
-    e(em, OP_CALL, k_ids.release);
+    emit_release_fast(em);
     e(em, OP_LOCAL_GET, 0);
     e(em, OP_I32_CONST, K_HDR_BYTES + 4);
     e(em, OP_I32_ADD, 0);
     e(em, OP_I32_LOAD, 0);
-    e(em, OP_CALL, k_ids.release);
+    emit_release_fast(em);
     e(em, OP_END, 0);
     em->m->funcs[wf.idx - ALEN(em->m->imports)].code = em->code;
     em->m->funcs[wf.idx - ALEN(em->m->imports)].locals = em->locals;
@@ -928,7 +928,7 @@ void emit_dyn_dispatch(Em *em, Node *n, Ty *dt) {
     // owns the pair +1 (ty_is_rc counts the kind), and the dispatch
     // borrows it only — pr's +1 dies here, after the call
     e(em, OP_LOCAL_GET, pr);
-    e(em, OP_CALL, k_ids.release);
+    emit_release_fast(em);
 }
 
 // A managed-element slice walker: the block's data (param 0) with

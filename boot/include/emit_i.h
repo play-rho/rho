@@ -203,6 +203,7 @@ void emit_slice_lit(Em *em, Node *n);
 void emit_pair_eq(Em *em, Node *n, bool ne);
 void emit_concat(Em *em, Node *n);
 void emit_format(Em *em, Node *call);
+void emit_release_fast(Em *em);
 
 // The shared format walk (F1.5): scan the literal, render every
 // placeholder (bare or directed) into the caller's string-builder

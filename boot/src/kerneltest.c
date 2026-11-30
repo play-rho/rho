@@ -1012,6 +1012,7 @@ static void kernel_exact_set(void) {
         "k.alloc",
         "k.retain",
         "k.release",
+        "k.release_dead",
         "k.wretain",
         "k.weak_get",
         "k.wrelease",

@@ -873,6 +873,17 @@ fn build_release(mut f: KFn, ctx: KCtx, thr: bool) {
   k_end(mut f);
   build_release_death_tail(mut f, ctx, thr);
 }
+// release_dead(p): the death tail ALONE — the emitter's inline fast
+// path owns the boundary test and the decrement, and calls here only
+// when its count reached 0 (the P3-compiled fold's twin law; boot's
+// build_release_dead carries the same shape). k.release itself stays
+// whole for the kernel-internal callers (srelease's death branch).
+fn build_release_dead(mut f: KFn, ctx: KCtx, thr: bool) {
+  f.params.push(I32);
+  f.locals.push(I32);
+  f.locals.push(I32);
+  build_release_death_tail(mut f, ctx, thr);
+}
 // W.0.2.3h h4 (§27-1): the Shared[T] cell's counting twins —
 // boot's build_atain/build_atrelease mirror. Every retain/release
 // the counting law inserts on a Shared value is an atomic RMW
@@ -1592,6 +1603,9 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   ctx2.release = k_emit(mut m, mut f, "k.release");
   ids.release = ctx2.release;
   f = knew();
+  build_release_dead(mut f, ctx2, threads);
+  ids.release_dead = k_emit(mut m, mut f, "k.release_dead");
+  f = knew();
   build_wretain(mut f);
   ids.wretain = k_emit(mut m, mut f, "k.wretain");
   f = knew();
@@ -1808,6 +1822,8 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   idxs.push(ids.retain);
   names.push("release");
   idxs.push(ids.release);
+  names.push("release_dead");
+  idxs.push(ids.release_dead);
   names.push("wretain");
   idxs.push(ids.wretain);
   names.push("wrelease");

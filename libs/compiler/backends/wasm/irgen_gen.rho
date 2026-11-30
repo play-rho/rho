@@ -20,6 +20,7 @@ use irgen_base.Gen;
 use irgen_slots.plan_slots;
 use ir.BinKind;
 use irgen_base.void_ctrl;
+use irgen_base.emit_release_fast;
 use irgen_base.lane_of;
 use irgen_base.irty_of_lane;
 use irgen_base.emit_wrap;
@@ -1361,20 +1362,23 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
               if g.f.ty_of(r5) == IrTy.Fn2 {
                 let boxi = g.locs.get((r5 + 1) as usize).get();
                 g.code.push(instr(WOp.LocalGet, boxi as u64));
-                g.code.push(instr(WOp.Call, g.ids.release as u64));
+                emit_release_fast(mut g, g.locs.get(r5 as usize).get());
               } else {
-                let rel_callee = if g.f.ty_of(r5) == IrTy.Shared && g.ids.atrelease > 0 {
-                  g.ids.atrelease
+                if g.f.ty_of(r5) == IrTy.Shared && g.ids.atrelease > 0 {
+                  load_val(mut g, v, IrTy.Ref);
+                  g.code.push(instr(WOp.Call, g.ids.atrelease as u64));
                 } else {
-                  g.ids.release
-                };
-                load_val(mut g, v, IrTy.Ref);
-                g.code.push(instr(WOp.Call, rel_callee as u64));
+                  load_val(mut g, v, IrTy.Ref);
+                  emit_release_fast(mut g, g.locs.get(r5 as usize).get());
+                }
               }
             }
           }
         },
         _ => {
+          // a non-register shape keeps the whole kernel: the fast
+          // path's rc scratch rides the dead register's slot, and a
+          // non-reg release has no such slot to lend
           load_val(mut g, v, IrTy.Ref);
           g.code.push(instr(WOp.Call, g.ids.release as u64));
         },

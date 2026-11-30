@@ -1456,7 +1456,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         e(&em, OP_CALL_INDIRECT, cit);
         // the spawn moved the closure's +1 in: the entry owns it
         e(&em, OP_LOCAL_GET, bx);
-        e(&em, OP_CALL, k_ids.release);
+        emit_release_fast(&em);
         // done |= 1 << (tid & 63) — atomically
         e(&em, OP_I32_CONST, K_THR_DONE);
         e(&em, OP_I64_CONST, 1);

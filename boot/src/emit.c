@@ -1490,7 +1490,7 @@ void emit_expr(Em *em, Node *n) {
         e(em, OP_LOCAL_GET, p2);
         e(em, OP_CALL, k_ids.wretain);   // preserves the view ptr
         e(em, OP_LOCAL_GET, p2);
-        e(em, OP_CALL, k_ids.release);   // the operand's rc +1 back
+        emit_release_fast(em);  // the operand's rc +1 back
         return;
     }
     case ND_WEAK_NONE: {

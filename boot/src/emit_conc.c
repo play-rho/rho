@@ -233,7 +233,7 @@ void emit_intrinsic(Em *em, Node *n, int id) {
         emit_expr(em, emit_intr_arg(n, 0));
         e(em, OP_I32_CONST, 16);
         e(em, OP_I32_SUB, 0);
-        e(em, OP_CALL, k_ids.release);
+        emit_release_fast(em);
         return;
     case INTR_REALLOC:
         emit_expr(em, emit_intr_arg(n, 0));
@@ -463,7 +463,7 @@ void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
         e(em, OP_LOCAL_GET, p);
         atomic(em, wide ? 0x11 : 0x10, K_HDR_BYTES);
         e(em, OP_LOCAL_GET, p);
-        e(em, OP_CALL, k_ids.release);
+        emit_release_fast(em);
         return;
     }
     if (op == 3) {   // store(v): unit — nothing yields
@@ -474,7 +474,7 @@ void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
         e(em, OP_LOCAL_GET, v);
         atomic(em, wide ? 0x18 : 0x17, K_HDR_BYTES);
         e(em, OP_LOCAL_GET, p);
-        e(em, OP_CALL, k_ids.release);
+        emit_release_fast(em);
         return;
     }
     if (op == 4 || op == 5) {   // fetch_add / fetch_sub
@@ -486,7 +486,7 @@ void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
         if (op == 4) atomic(em, wide ? 0x1F : 0x1E, K_HDR_BYTES);
         else atomic(em, wide ? 0x26 : 0x25, K_HDR_BYTES);
         e(em, OP_LOCAL_GET, p);
-        e(em, OP_CALL, k_ids.release);
+        emit_release_fast(em);
         return;
     }
     // cas(expect, want): the old value lands; equal-to-expect is
@@ -505,7 +505,7 @@ void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
     // the old-vs-expect compare rides the element's own width
     e(em, wide ? OP_I64_EQ : OP_I32_EQ, 0);
     e(em, OP_LOCAL_GET, p);
-    e(em, OP_CALL, k_ids.release);
+    emit_release_fast(em);
     return;
 }
 
@@ -533,7 +533,7 @@ static void emit_atomic_futex(Em *em, Node *n, Sem *s, Ty *el, u32 p) {
         e(em, OP_I32_CONST, 1);
         e(em, OP_I32_NE, 0);            // false only on the entry mismatch
         e(em, OP_LOCAL_GET, p);
-        e(em, OP_CALL, k_ids.release);
+        emit_release_fast(em);
         return;
     }
     // notify_all(): unit
@@ -542,7 +542,7 @@ static void emit_atomic_futex(Em *em, Node *n, Sem *s, Ty *el, u32 p) {
     atomic(em, 0x00, K_HDR_BYTES);
     e(em, OP_DROP, 0);                  // the woken count drops
     e(em, OP_LOCAL_GET, p);
-    e(em, OP_CALL, k_ids.release);
+    emit_release_fast(em);
     return;
 }
 

@@ -534,6 +534,23 @@ static void build_release(KFn *f, KCtx ctx, bool thr) {
     build_release_death_tail(f, ctx, thr);
 }
 
+// release_dead(p): the death tail ALONE — the caller (the emitter's
+// inline fast path, the P3-compiled fold) owns the boundary test and
+// the decrement, and calls here only when its count reached 0. Same
+// scratch contract as both release forms (local 1), same lock law
+// in the tail. k.release itself stays whole: the kernel-internal
+// callers (srelease's death branch, the buffer twins) keep paying
+// one call for the whole op, where the call was never the cost.
+static void build_release_dead(KFn *f, KCtx ctx, bool thr) {
+    f->nparams = 1;
+    f->params[0] = VT_I32;
+    f->n = 0;
+    f->nlocals = 2;
+    f->locals[0] = VT_I32;
+    f->locals[1] = VT_I32;
+    build_release_death_tail(f, ctx, thr);
+}
+
 // W.0.2.3h h4 (§27-1): the Shared[T] cell's counting twins. Every
 // retain/release the counting law inserts on a Shared value is an
 // atomic RMW (spec §1.4's shared amendment) — the insertion stays
@@ -1599,6 +1616,10 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
     u32 release = k_emit(m, &f, "k.release");
     ctx.release = release;
 
+    memset(&f, 0, sizeof f);
+    build_release_dead(&f, ctx, threads);
+    u32 release_dead = k_emit(m, &f, "k.release_dead");
+
     // W.0.2.3h h4 (§27-1): the Shared cell's atomic counting twins,
     // installed under the threads profile ONLY (an uncalled atomic
     // fn would still fail -W no-threads validation — D19); the ids
@@ -1732,6 +1753,7 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
     // refuse a module whose memory is not exported)
     struct { const char *name; u32 idx; } exps[] = {
         { "alloc", alloc }, { "retain", retain }, { "release", release },
+        { "release_dead", release_dead },
         { "wretain", wretain }, { "wrelease", wrelease }, { "panic", panic },
         { "print_i64", print_i64 }, { "print_u64", print_u64 },
         { "print_f64", print_f64 },
@@ -1755,6 +1777,7 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
     k_ids.alloc = alloc;
     k_ids.retain = retain;
     k_ids.release = release;
+    k_ids.release_dead = release_dead;
     k_ids.wretain = wretain;
     k_ids.weak_get = weak_get;
     k_ids.wrelease = wrelease;

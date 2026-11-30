@@ -194,7 +194,7 @@ void emit_assign_target(Em *em, Node *lhs) {
         // the receiver's +1 was a temporary borrow
         if (rs && rs->ty && ty_is_rc(em, rs->ty)) {
             e(em, OP_LOCAL_GET, p);
-            e(em, OP_CALL, k_ids.release);
+            emit_release_fast(em);
         }
         return;
     }

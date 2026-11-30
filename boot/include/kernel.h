@@ -161,7 +161,7 @@ void kernel_prune_exports(WModule *m, u32 nkernel);
 typedef struct KernelIds {
     u32 fd_write, proc_exit;   // W.R10: the live import indices
                     // (user imports may occupy the section's head)
-    u32 alloc, retain, release, wretain, wrelease, weak_get;
+    u32 alloc, retain, release, release_dead, wretain, wrelease, weak_get;
     // W.0.2.3h h4 (§27-1): the Shared cell's atomic counting twins
     // (0 on the plain profile — never installed, never called)
     u32 atain, atrelease;

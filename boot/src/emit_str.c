@@ -23,6 +23,46 @@ bool ty_is_buf(Ty *t) {
 
 // ---- the counting law for buffer values ---------------------------------------------
 
+// emit_release_fast — the plain release's fast path INLINE at the
+// site (the P3-compiled cut, both compilers' wasm lanes): the
+// boundary test and the decrement are the site's own instructions
+// now, and ONLY the last count calls k.release_dead (the death tail
+// stays out of line). The measured shape: json's compiled wall puts
+// the release class at ~18% (the probe ladder — no-op 20.5%,
+// decrement-only 18%, the forced-inline simulation -12%), and
+// binaryen never inlines a body holding a call, so the fold lives
+// here. Consumes the pointer from the stack exactly like the
+// k.release call it replaces; k.release itself stays whole for the
+// kernel-internal callers (srelease's death branch rides it). The
+// atomic lane (k_drop_of's twins) keeps its full call — the threads
+// profile owns no bench cell.
+void emit_release_fast(Em *em) {
+    u32 p = new_slot(em, ty_new(TY_I32));
+    u32 rc = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, p);
+    // pool pointers carry no header: release is a no-op (the
+    // literal/pool boundary rides the state word, defect 78)
+    e(em, OP_LOCAL_GET, p);
+    e(em, OP_I32_CONST, K_OFF_POOLTOP);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_I32_GE_U, 0);
+    ebtv(em, OP_IF);
+    e(em, OP_LOCAL_GET, p);
+    e(em, OP_LOCAL_GET, p);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_I32_CONST, 1);
+    e(em, OP_I32_SUB, 0);
+    e(em, OP_LOCAL_TEE, rc);
+    e(em, OP_I32_STORE, 0);
+    e(em, OP_LOCAL_GET, rc);
+    e(em, OP_I32_EQZ, 0);
+    ebtv(em, OP_IF);
+    e(em, OP_LOCAL_GET, p);
+    e(em, OP_CALL, k_ids.release_dead);
+    ebtv(em, OP_END);
+    ebtv(em, OP_END);
+}
+
 // release the +1 of a whole value parked at slots — kind-aware.
 // The S1.3 conversion (CUT 1): an enum row's managed payload lanes
 // die here too — the tag-dispatched walk releases the live
@@ -46,7 +86,7 @@ void emit_value_release(Em *em, Ty *t, u32 slot) {
     if (t && t->kind == TY_FN) {
         // the box rides the pair's second slot (0 = capture-free)
         e(em, OP_LOCAL_GET, slot + 1);
-        e(em, OP_CALL, k_ids.release);
+        emit_release_fast(em);
         return;
     }
     if (ty_is_rc(em, t)) {

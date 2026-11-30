@@ -18,6 +18,7 @@ use ops.WOp;
 use kernel_base;
 use kernel_base.KIds;
 use kernel_base.K_POOL_BASE;
+use kernel_base.K_OFF_POOLTOP;
 use ir.IrFunc;
 use ir.IrTy;
 use ir.BinKind;
@@ -156,6 +157,43 @@ pub fn void_ctrl(op: WOp) -> WInstr {
   let mut i = instr(op, 0);
   i.bt_void = true;
   return i;
+}
+// emit_release_fast — the plain release's fast path INLINE at the
+// site (the P3-compiled fold, both compilers' wasm lanes): the
+// boundary test and the decrement are the site's own instructions,
+// and ONLY the count that reaches zero calls k.release_dead (the
+// death tail stays out of line). Consumes the pointer from the
+// stack exactly like the k.release call it replaces; k.release
+// itself stays whole for the kernel-internal callers (srelease's
+// death branch rides it). The atomic lane keeps its whole call.
+pub fn emit_release_fast(mut g: Gen, rc: i32) {
+  // two scratch slots: $b parks the pointer, and RC lives in the
+  // RELEASED VALUE'S OWN slot (dead the moment the value hit the
+  // stack — the caller passes it; boot's twin allocates fresh
+  // slots, the irgen's layout is fixed at plan time)
+  let p = g.blocal;
+  g.code.push(instr(WOp.LocalSet, p as u64));
+  // pool pointers carry no header: release is a no-op (the
+  // literal/pool boundary rides the state word, defect 78)
+  g.code.push(instr(WOp.LocalGet, p as u64));
+  g.code.push(instr(WOp.I32Const, K_OFF_POOLTOP as u64));
+  g.code.push(instr(WOp.I32Load, 0));
+  g.code.push(instr(WOp.I32GeU, 0));
+  g.code.push(void_ctrl(WOp.If));
+  g.code.push(instr(WOp.LocalGet, p as u64));
+  g.code.push(instr(WOp.LocalGet, p as u64));
+  g.code.push(instr(WOp.I32Load, 0));
+  g.code.push(instr(WOp.I32Const, 1));
+  g.code.push(instr(WOp.I32Sub, 0));
+  g.code.push(instr(WOp.LocalTee, rc as u64));
+  g.code.push(instr(WOp.I32Store, 0));
+  g.code.push(instr(WOp.LocalGet, rc as u64));
+  g.code.push(instr(WOp.I32Eqz, 0));
+  g.code.push(void_ctrl(WOp.If));
+  g.code.push(instr(WOp.LocalGet, p as u64));
+  g.code.push(instr(WOp.Call, g.ids.release_dead as u64));
+  g.code.push(void_ctrl(WOp.End));
+  g.code.push(void_ctrl(WOp.End));
 }
 pub fn lane_of(t: IrTy) -> ValT {
   match t {

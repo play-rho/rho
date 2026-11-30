@@ -57,10 +57,10 @@ and the V8 column is node's own JIT:
 
 | bench | rho-wasm | rust-wasm | v8 js | rho/rust |
 | --- | ---: | ---: | ---: | ---: |
-| n-body (500k steps) | 28.0ms | 23.8ms | 39.3ms | 1.2x |
-| json (20k records round-trip) | 36.6ms | 27.7ms | 24.7ms | 1.3x |
-| hash walk (400k puts+probes) | 30.0ms | 19.3ms | 42.5ms | 1.6x |
-| text parse (200k lines) | 55.1ms | 45.5ms | 84.6ms | 1.2x |
+| n-body (500k steps) | 29.1ms | 25.2ms | 41.4ms | 1.2x |
+| json (20k records round-trip) | 36.8ms | 28.9ms | 26.4ms | 1.3x |
+| hash walk (400k puts+probes) | 31.2ms | 20.9ms | 45.2ms | 1.5x |
+| text parse (200k lines) | 55.9ms | 47.2ms | 87.9ms | 1.2x |
 
 The script also prints every column's checksum — the same-task
 guard, so a twin that stops doing the work shows up as a mismatch
@@ -74,19 +74,20 @@ it is honest: rho's json document is longer, because its f64 text
 renders an integral value as `3.0` (895,711 bytes against the
 twins' 815,711; the sums agree, 959,289).
 
-**The honest sentence**: the ≤1.5x-rust bars now HOLD on three of
-the four benches at this tree — n-body 1.2x (meets), json 1.3x
-(meets — it was 2.1x at the 2026-11-28 re-take; the ownership
-elisions, the string-RC kernel fold and the len-local pair moved
-it), text parse 1.2x (meets; ahead of V8) — and the hash walk
-remains the one miss at 1.6x rust, its remaining per-op cost the
-`Option`-cell representation whose measured −16.8% shape is walled
-behind the uninit-form decision (phase-perf's P6 row owns the
-ceiling). The ≥1.5x-over-V8 bars still miss on three of four (V8
-wins json outright; n-body and the hash walk sit just under the
-bar), so the "first-line wasm language" claim stays DEMOTED for
-0.4.0 on the V8 leg (the register's downgrade clause); it returns
-when those hold. What the bars never covered still stands:
+**The honest sentence**: the ≤1.5x-rust bars now HOLD on all four
+benches at this tree (the 2026-11-30 re-take) — n-body 1.2x (meets),
+json 1.3x (meets — it was 2.1x at the 2026-11-28 re-take; the
+ownership elisions, the string-RC kernel fold and the len-local pair
+moved it), text parse 1.2x (meets; ahead of V8), and the hash walk
+1.5x (meets at the bar's edge — it was 1.6x; the release fast-path
+fold, P3 cut 4, moved its 2M+ per-op `k.release` calls inline; the
+`Option`-cell ceiling whose measured −16.8% shape stays walled
+behind the uninit-form decision remains the row's next prize,
+phase-perf's P6 row owns it). The ≥1.5x-over-V8 bars still miss on
+three of four (V8 wins json outright; n-body and the hash walk sit
+just under the bar), so the "first-line wasm language" claim stays
+DEMOTED for 0.4.0 on the V8 leg (the register's downgrade clause);
+it returns when those hold. What the bars never covered still stands:
 hello-wasm is 14,516 B raw / 3,167 B gzipped without the `-O`
 stage (1,691 B / 987 B with it; bars: 15 KB / 8 KB — held), the
 kernel floor is 938 B under the pinned `-O` stage (bar: 3 KB —
