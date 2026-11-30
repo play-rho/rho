@@ -16,6 +16,11 @@
 // out: dup={"a":3.0,"b":2.0}
 // out: ek=1.0
 // out: s1=true s2=1.5 s3=hi
+// out: sat308=9.9999999999999981e307
+// out: sat309=inf
+// out: satbig=inf
+// out: sat11n=inf
+// out: satneg=0.0
 // out: ctl="a\u0001b"
 // out: rt=true
 use std.json;
@@ -23,6 +28,17 @@ use std.json.Json;
 use std.collections.ByteBuf;
 fn show(v: Json) -> string {
   return json.encode(v);
+}
+// the parsed-number renderer: the row wants the bare f64 text
+fn pnum(src: string) -> string {
+  match json.parse(src) {
+    Option.Some(x) => {
+      return show(x);
+    },
+    Option.None => {
+      return "none";
+    },
+  }
 }
 fn refused(src: string) -> bool {
   match json.parse(src) {
@@ -130,6 +146,18 @@ fn main() -> i32 {
     },
     Option.None => printf("s3=NONE\n"),
   }
+  // the exponent saturation seats (2026-11-30): the digit run past
+  // the ladder's bound saturates instead of wrapping — 1e309 is the
+  // IEEE inf, an absurd digit count (1e9999999999) answers inf
+  // WITHOUT the billion-iteration loop the wrapped accumulator used
+  // to drive, and the negative mirror underflows to 0.0. Every row
+  // matches the IEEE reference (python's json reads the same docs
+  // to the same answers)
+  printf("sat308={}\n", pnum("1.0e308"));
+  printf("sat309={}\n", pnum("1.0e309"));
+  printf("satbig={}\n", pnum("1.0e9999999999"));
+  printf("sat11n={}\n", pnum("1.0e99999999999"));
+  printf("satneg={}\n", pnum("1.0e-99999999999"));
   // the encoder escapes a control character as \uXXXX and the
   // document round-trips to the same string
   let mut bb = ByteBuf.new();

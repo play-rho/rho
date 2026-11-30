@@ -442,7 +442,15 @@ fn Parser.number(mut self) -> Option[Json] {
     while at < n {
       let c6 = src[at] as i32;
       if c6 >= 48 && c6 <= 57 {
-        e = e * 10 + digit(c6);
+        // the digit run saturates at 400 (any exponent past the
+        // ladder's bound answers the same IEEE saturation, so the
+        // accumulator stops growing there — the old shape wrapped
+        // i32 on an absurd digit run and its e/10 loop then ran for
+        // a billion iterations: "1.0e9999999999" exhausted the
+        // interpreter's fuel and span seconds compiled)
+        if e <= 400 {
+          e = e * 10 + digit(c6);
+        }
         at += 1;
         e_any = true;
       } else {
@@ -460,14 +468,30 @@ fn Parser.number(mut self) -> Option[Json] {
         val = val * pow10_f64(e);
       }
     } else {
-      let mut k = 0;
-      while k < e {
-        if eneg {
-          val = val / 10.0;
-        } else {
-          val = val * 10.0;
+      if e <= 400 {
+        let mut k = 0;
+        while k < e {
+          if eneg {
+            val = val / 10.0;
+          } else {
+            val = val * 10.0;
+          }
+          k += 1;
         }
-        k += 1;
+      } else {
+        // the saturation ladder: 19 x 10^22 steps overflow (or
+        // underflow) ANY finite mantissa, and a 0 mantissa keeps
+        // its sign through it — the defined IEEE answer without a
+        // per-digit loop
+        let mut k = 0;
+        while k < 19 {
+          if eneg {
+            val = val / pow10_f64(22);
+          } else {
+            val = val * pow10_f64(22);
+          }
+          k += 1;
+        }
       }
     }
   }
