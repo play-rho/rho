@@ -1,0 +1,28 @@
+// spec: prelude format — the plain-{} int hole family (P5 cut 2's
+// regression): every int width renders its edges through the fused
+// builder kernel byte-identically on every road — i64 MIN rides the
+// wrapping negation (digits from |v % 10|), u64 MAX the unsigned
+// loop — while the padded, zero-flag and base forms keep the
+// render+pad road. The pin is the bytes; both runners judge.
+// out: -128 -32768 -2147483648 -9223372036854775808
+// out: 255 65535 4294967295 18446744073709551615
+// out: 0 -1 42
+// out: ff FF 377 11111111
+// out: [   42][   -42][00042][42   ]
+// exit: 0
+fn main() -> i32 {
+  let a: i8 = -128;
+  let b: i16 = -32768;
+  let c: i32 = -2147483648;
+  let d: i64 = -9223372036854775808;
+  printf("{} {} {} {}\n", a, b, c, d);
+  let e: u8 = 255;
+  let f: u16 = 65535;
+  let g: u32 = 4294967295;
+  let h: u64 = 18446744073709551615;
+  printf("{} {} {} {}\n", e, f, g, h);
+  printf("{} {} {}\n", 0, -1, 42);
+  printf("{} {} {} {}\n", format("{:x}", 255), format("{:X}", 255), format("{:o}", 255), format("{:b}", 255));
+  printf("[{}][{}][{}][{}]\n", format("{:5}", 42), format("{:6}", -42), format("{:05}", 42), format("{:<5}", 42));
+  return 0;
+}

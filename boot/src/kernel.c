@@ -1152,13 +1152,35 @@ static void build_buf_fill(KFn *f) {
     f->n = 0;
     f->nlocals = 1;
     f->locals[0] = VT_I32;   // local4: i
+    // PERF (the fill's word lane): every string-append, builder cat,
+    // slice copy and make fill rides this one body — the byte loop
+    // was the measured term (the probe's word twin answered -16% on
+    // the textparse wall, checksums identical). Eight bytes per
+    // iteration over the i64 lane (align=0 hints — the addresses
+    // are arbitrary by the block layout), then the byte tail; the
+    // destination's offset folds once outside the loops.
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 1);
+    k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 0);
     k(f, OP_I32_CONST, 0);
     k(f, OP_LOCAL_SET, 4);
     k_v(f, OP_LOOP);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 3); k(f, OP_I32_LE_S, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 4); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 4); k(f, OP_I32_ADD, 0);
+    k(f, OP_I64_LOAD, 0);
+    k(f, OP_I64_STORE, 0);
+    k(f, OP_LOCAL_GET, 4); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_SET, 4);
+    k(f, OP_BR, 1);
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+    k_v(f, OP_LOOP);
     k(f, OP_LOCAL_GET, 4); k(f, OP_LOCAL_GET, 3); k(f, OP_I32_LT_S, 0);
     k_v(f, OP_IF);
-    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 1);
-    k(f, OP_LOCAL_GET, 4); k(f, OP_I32_ADD, 0); k(f, OP_I32_ADD, 0);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 4); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, 2); k(f, OP_LOCAL_GET, 4); k(f, OP_I32_ADD, 0);
     k(f, OP_I32_LOAD8_U, 0);
     k(f, OP_I32_STORE8, 0);

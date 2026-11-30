@@ -72,6 +72,13 @@ pub fn build_buf_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Add, 0);
 }
 // ---- buf_fill(dst_data, dst_off, src_data, n) ------------------------------------------
+// PERF (the fill's word lane): every string-append, builder cat,
+// slice copy and make fill rides this one body — the byte loop was
+// the measured term (the probe's word twin answered -16% on the
+// textparse wall, checksums identical). Eight bytes per iteration
+// over the i64 lane (align=0 hints — the addresses are arbitrary by
+// the block layout), then the byte tail; the destination's offset
+// folds once outside the loops. Boot's build_buf_fill is the twin.
 pub fn build_buf_fill(mut f: KFn) {
   let mut i = 0;
   while i < 4 {
@@ -80,17 +87,41 @@ pub fn build_buf_fill(mut f: KFn) {
   }
   // local 4: i
   f.locals.push(ValT.I32);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 0);
   k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.LocalSet, 4);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32LeS, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I64Load, 0);
+  k(mut f, WOp.I64Store, 0);
+  k(mut f, WOp.LocalGet, 4);
+  k(mut f, WOp.I32Const, 8);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 4);
+  k(mut f, WOp.Br, 1);
+  k_end(mut f);
+  k_end(mut f);
   k_v(mut f, WOp.Loop);
   k(mut f, WOp.LocalGet, 4);
   k(mut f, WOp.LocalGet, 3);
   k(mut f, WOp.I32LtS, 0);
   k_v(mut f, WOp.If);
   k(mut f, WOp.LocalGet, 0);
-  k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.LocalGet, 4);
-  k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.LocalGet, 4);
