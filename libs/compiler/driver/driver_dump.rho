@@ -762,6 +762,15 @@ pub fn dump_node(n: Node, d: i32) -> string {
     out += "\n";
     let mut fi: usize = 0;
     while fi < n.fvals.len() {
+      // the record update's base rides the EMPTY-fname element (the
+      // parse's own law — a field name can never be empty otherwise);
+      // boot parks it in the dedicated agg.base seat, which the
+      // dump-parity law's renderer never prints — the empty-named
+      // row skips here the same way
+      if n.fnames.get(fi).get() == "" {
+        fi += 1;
+        continue;
+      }
       out += ind(d + 1) + "field " + n.fnames.get(fi).get() + "\n";
       out += dump_node(n.fvals.get(fi).get(), d + 2);
       fi += 1;

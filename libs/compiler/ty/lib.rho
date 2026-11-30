@@ -199,13 +199,19 @@ pub fn render(t: Ty) -> string {
       return out + "]";
     },
     Ty.AppQ(args) => {
-      // B2: the authored postfix sugar renders authored (§8); the
-      // suffix repeats, so the inner type renders first
+      // B2: the sugar renders the CHASED (normalized) form — the
+      // dump-parity law. Boot's ty_fmt carries no AppQ at all (the
+      // parser mints the normalized App there), and its own note
+      // owns the split: the sugar's authored spelling rides the
+      // SOURCE printer only (fmt's f_ty, which sees the parse's
+      // own types); this renderer serves the dumps and the
+      // diagnostics. The suffix repeats, so a doubled sugar nests
+      // Option[Option[T]] through the recursion
       let mut out2 = "";
       if len(args) == 1 {
         out2 = render(args[0]);
       }
-      return out2 + "?";
+      return "Option[" + out2 + "]";
     },
     Ty.Paren(args) => {
       // B2: the authored grouping renders authored (§8)
