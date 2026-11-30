@@ -57,10 +57,10 @@ and the V8 column is node's own JIT:
 
 | bench | rho-wasm | rust-wasm | v8 js | rho/rust |
 | --- | ---: | ---: | ---: | ---: |
-| n-body (500k steps) | 29.1ms | 25.2ms | 41.4ms | 1.2x |
-| json (20k records round-trip) | 36.8ms | 28.9ms | 26.4ms | 1.3x |
-| hash walk (400k puts+probes) | 31.2ms | 20.9ms | 45.2ms | 1.5x |
-| text parse (200k lines) | 55.9ms | 47.2ms | 87.9ms | 1.2x |
+| n-body (500k steps) | 28.1ms | 24.4ms | 40.2ms | 1.2x |
+| json (20k records round-trip) | 34.0ms | 27.5ms | 25.5ms | 1.2x |
+| hash walk (400k puts+probes) | 29.4ms | 20.2ms | 43.3ms | 1.5x |
+| text parse (200k lines) | 52.6ms | 44.9ms | 85.2ms | 1.2x |
 
 The script also prints every column's checksum — the same-task
 guard, so a twin that stops doing the work shows up as a mismatch
@@ -78,9 +78,11 @@ twins' 815,711; the sums agree, 959,289).
 benches at this tree (the 2026-11-30 re-take) — n-body 1.2x (meets),
 json 1.3x (meets — it was 2.1x at the 2026-11-28 re-take; the
 ownership elisions, the string-RC kernel fold and the len-local pair
-moved it), text parse 1.2x (meets; ahead of V8), and the hash walk
-1.5x (meets at the bar's edge — it was 1.6x; the release fast-path
-fold, P3 cut 4, moved its 2M+ per-op `k.release` calls inline; the
+moved it), text parse 1.2x (meets; ahead of V8), and json now 1.2x (the
+parser's dispatch heads ride their locals in place — the peek/eof
+call chain the compiled-lane profile named), the hash walk 1.5x
+(meets at the bar's edge — it was 1.6x; the release fast-path fold,
+P3 cut 4, moved its 2M+ per-op `k.release` calls inline; the
 `Option`-cell ceiling whose measured −16.8% shape stays walled
 behind the uninit-form decision remains the row's next prize,
 phase-perf's P6 row owns it). The ≥1.5x-over-V8 bars still miss on

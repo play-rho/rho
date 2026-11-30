@@ -664,8 +664,15 @@ fn Parser.value(mut self) -> Option[Json] {
   self.ws();
   // the first byte picks the arm — the old shape tried three
   // keyword prefixes per value, each a slice copy, before the
-  // real arm ran
-  let c = self.peek();
+  // real arm ran. The peek rides IN PLACE (the dispatch head's
+  // local hoist: peek() -> eof() through the handle was two calls
+  // per value on the compiled lane's profile)
+  let vsrc = self.src;
+  let vat = self.at;
+  let mut c: i32 = -1;
+  if vat < len(vsrc) {
+    c = vsrc[vat] as i32;
+  }
   if c == 34 {
     match self.str_lit() {
       Option.Some(s) => {
@@ -704,7 +711,13 @@ fn Parser.value(mut self) -> Option[Json] {
     self.at += 1;
     let mut items: Vec[Json] = Vec.default();
     self.ws();
-    if self.peek() == 93 {
+    let asrc = self.src;
+    let aat = self.at;
+    let mut ac: i32 = -1;
+    if aat < len(asrc) {
+      ac = asrc[aat] as i32;
+    }
+    if ac == 93 {
       self.at += 1;
       return Option.Some(Json.Arr(items.items()));
     }
@@ -718,7 +731,12 @@ fn Parser.value(mut self) -> Option[Json] {
         },
       }
       self.ws();
-      let cc = self.peek();
+      let esrc = self.src;
+      let eat = self.at;
+      let mut cc: i32 = -1;
+      if eat < len(esrc) {
+        cc = esrc[eat] as i32;
+      }
       if cc == 44 {
         self.at += 1;
         continue;
@@ -734,7 +752,13 @@ fn Parser.value(mut self) -> Option[Json] {
     self.at += 1;
     let mut m: Vec[(string, Json)] = Vec.default();
     self.ws();
-    if self.peek() == 125 {
+    let osrc = self.src;
+    let oat = self.at;
+    let mut oc: i32 = -1;
+    if oat < len(osrc) {
+      oc = osrc[oat] as i32;
+    }
+    if oc == 125 {
       self.at += 1;
       return Option.Some(Json.Obj(m));
     }
@@ -742,7 +766,13 @@ fn Parser.value(mut self) -> Option[Json] {
       match self.str_lit() {
         Option.Some(k) => {
           self.ws();
-          if self.peek() != 58 {
+          let csrc = self.src;
+          let cat = self.at;
+          let mut ccol: i32 = -1;
+          if cat < len(csrc) {
+            ccol = csrc[cat] as i32;
+          }
+          if ccol != 58 {
             return Option.None;
           }
           self.at += 1;
@@ -774,7 +804,12 @@ fn Parser.value(mut self) -> Option[Json] {
         },
       }
       self.ws();
-      let cc = self.peek();
+      let dsrc = self.src;
+      let dat = self.at;
+      let mut cc: i32 = -1;
+      if dat < len(dsrc) {
+        cc = dsrc[dat] as i32;
+      }
       if cc == 44 {
         self.at += 1;
         continue;
@@ -794,7 +829,7 @@ pub fn parse(src: string) -> Option[Json] {
   match p.value() {
     Option.Some(v) => {
       p.ws();
-      if p.eof() {
+      if p.at >= len(p.src) {
         return Option.Some(v);
       }
       return Option.None;
