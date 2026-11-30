@@ -1,0 +1,244 @@
+// rt_amd64_bt.rho — the N1.d1 PANIC-BACKTRACE family carved out of
+// rt_amd64_os.rho at the 2,000-line law's demand (the
+// rt_arm64_mac_sync.rho carve's pattern): the shared write-to-stderr
+// helpers, the frame-chain walker (emit_rt_btw_amd64) and the panic
+// runtime (emit_rt_panic_amd64). Leaf: rt_amd64_pt's dispatcher calls
+// the seats through the use imports; the bytes are unchanged — the
+// batteries' byte pins prove the move.
+use emit.Asm;
+use mn.mn_push;
+use mn.mn_pop;
+use mn.mn_mov_mr_r;
+use mn.mn_call_reg;
+use mn.mn_js;
+use mn.mn_mov_r32_imm;
+use mn.mn_mov_r64_r64;
+use mn.mn_mov_r64_imm32;
+use mn.mn_call;
+use mn.mn_syscall;
+use mn.mn_ret;
+use mn.mn_movabs;
+use mn.mn_shr_r64_imm;
+use mn.mn_add_r64_r64;
+use mn.mn_shl_r64_imm;
+use mn.mn_mov_r_mr;
+use mn.mn_test_rr;
+use mn.mn_lea_rr;
+use mn.mn_and_r_imm;
+use mn.mn_add_r_imm8;
+use mn.mn_jne;
+use mn.mn_je;
+use mn.mn_jns;
+use mn.mn_jle;
+use mn.mn_ja;
+use mn.mn_jae;
+use mn.mn_mov_r_mr_disp8;
+use mn.mn_movb_mr_r8;
+use mn.mn_cmp_r64_r64;
+use mn.mn_cmp_r_imm;
+use mn.mn_dec_r64;
+use mn.mn_sub_r64_r64;
+use mn.mn_sub_rsp_imm8;
+use mn.mn_lea_r_disp8;
+// name ptr — the walker never returns, the borrow is free).
+// the shared write-to-stderr helper: rsi = buf, rdx = len.
+// Clobbers rax, rcx, r11, rdi (the syscall's own law)
+pub fn rt_amd64_wr(mut a: Asm) {
+  a.label("rt_wr");
+  mn_mov_r32_imm(mut a, 7, 2);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+  mn_ret(mut a);
+}
+// one inline constant + its print: jmp-over, bytes, lea rsi
+// [rip+.m], mov edx,#len, call rt_wr
+pub fn rt_amd64_str(mut a: Asm, s: string, base: string) {
+  a.emit8(233);
+  a.rel32(base + "ov", 0);
+  a.label(base + "m");
+  {
+    let mut z = 0;
+    while z < len(s) as i32 {
+      a.emit8(s[z as usize]);
+      z += 1;
+    }
+  };
+  a.label(base + "ov");
+  // lea rsi, [rip+disp32] (48 8D 35)
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(53);
+  a.rel32(base + "m", 0);
+  mn_mov_r32_imm(mut a, 2, len(s) as i32);
+  mn_call(mut a, "rt_wr");
+}
+pub fn emit_rt_btw_amd64(mut a: Asm) {
+  // the pinned prologue (55 48 89 e5) + the hex scratch frame
+  mn_push(mut a, 5);
+  mn_mov_r64_r64(mut a, 5, 4);
+  mn_sub_rsp_imm8(mut a, 64);
+  // lea r12, [rip+rt_symtab] (4C 8D 25) — the anchor
+  a.emit8(76);
+  a.emit8(141);
+  a.emit8(37);
+  a.rel32("rt_symtab", 0);
+  // PARK THE INCOMING SEATS FIRST: rt_wr's syscall returns in
+  // rax and sets rdi/rsi/rdx — the fp (rdi) and the first
+  // frame's pc (rsi) would not survive the header print
+  mn_mov_r64_r64(mut a, 13, 7);
+  mn_mov_r64_r64(mut a, 15, 6);
+  rt_amd64_str(mut a, "backtrace:\n", "rt_btw_bt");
+  // the optional first frame (the trap site's pc)
+  mn_test_rr(mut a, 15, 15);
+  mn_je(mut a, "rt_btw_walk");
+  mn_call(mut a, "rt_frame");
+  a.label("rt_btw_walk");
+  mn_mov_r64_imm32(mut a, 14, 0);
+  a.label("rt_btw_loop");
+  // the -4 law (the arm64 twin): a return address names the
+  // bl's own fn — the resolver sees pc-4; the handler's trap pc
+  // rides the r15 path unshifted
+  mn_mov_r_mr_disp8(mut a, 15, 13, 8);
+  mn_add_r_imm8(mut a, 15, -4);
+  mn_call(mut a, "rt_frame");
+  mn_mov_r_mr(mut a, 0, 13);
+  mn_test_rr(mut a, 0, 0);
+  mn_je(mut a, "rt_btw_done");
+  // the guards: aligned, strictly growing, under the cap
+  mn_mov_r64_r64(mut a, 1, 0);
+  mn_and_r_imm(mut a, 1, 15);
+  mn_jne(mut a, "rt_btw_done");
+  mn_cmp_r64_r64(mut a, 0, 13);
+  mn_jle(mut a, "rt_btw_done");
+  mn_cmp_r_imm(mut a, 14, 64);
+  mn_jns(mut a, "rt_btw_done");
+  mn_mov_r64_r64(mut a, 13, 0);
+  mn_add_r_imm8(mut a, 14, 1);
+  a.emit8(233);
+  a.rel32("rt_btw_loop", 0);
+  a.label("rt_btw_done");
+  // exit(101) — spec §7
+  mn_mov_r32_imm(mut a, 7, 101);
+  mn_mov_r32_imm(mut a, 0, 60);
+  mn_syscall(mut a);
+  // ---- rt_wr ----
+  rt_amd64_wr(mut a);
+  // ---- rt_frame (r15 = the pc): resolve + print one line ----
+  // preserves r12/r13/r14/r15/rbp (the walk loop's live set)
+  a.label("rt_frame");
+  // mov r11d, [r12] (45 8B 1C 24 — the count, zero-extended)
+  a.emit8(69);
+  a.emit8(139);
+  a.emit8(28);
+  a.emit8(36);
+  mn_lea_r_disp8(mut a, 8, 12, 8);
+  mn_mov_r64_r64(mut a, 1, 11);
+  mn_shl_r64_imm(mut a, 1, 3);
+  mn_lea_rr(mut a, 9, 8, 1);
+  mn_shr_r64_imm(mut a, 1, 1);
+  mn_lea_rr(mut a, 10, 9, 1);
+  mn_mov_r64_imm32(mut a, 0, 0);
+  mn_mov_r64_imm32(mut a, 2, 0);
+  a.label("rt_fr_scan");
+  mn_cmp_r64_r64(mut a, 0, 11);
+  mn_jae(mut a, "rt_fr_res");
+  mn_mov_r_mr(mut a, 6, 8);
+  mn_add_r64_r64(mut a, 6, 12);
+  mn_cmp_r64_r64(mut a, 6, 15);
+  mn_ja(mut a, "rt_fr_nx");
+  mn_mov_r64_r64(mut a, 2, 6);
+  // D2d cut 2: park the WINNING INDEX in rcx (dead through the
+  // scan; the hex loop's seat begins only at the resolve)
+  mn_mov_r64_r64(mut a, 1, 0);
+  // mov edi, [r9] (41 8B 39 — the entry's nlen, zero-extended)
+  a.emit8(65);
+  a.emit8(139);
+  a.emit8(57);
+  mn_mov_r64_r64(mut a, 3, 10);
+  a.label("rt_fr_nx");
+  // mov ecx, [r9] (41 8B 09 — the names cursor's advance)
+  a.emit8(65);
+  a.emit8(139);
+  a.emit8(9);
+  mn_add_r64_r64(mut a, 10, 1);
+  mn_add_r_imm8(mut a, 8, 8);
+  mn_add_r_imm8(mut a, 9, 4);
+  mn_add_r_imm8(mut a, 0, 1);
+  a.emit8(233);
+  a.rel32("rt_fr_scan", 0);
+  a.label("rt_fr_res");
+  mn_test_rr(mut a, 2, 2);
+  mn_je(mut a, "rt_fr_unk");
+  // D2d cut 2: THE END-ROW LAW (the arm64 twin) — the table's
+  // last row is the synthetic END: a hit there is a FOREIGN
+  // frame above the image and refuses to ?? (r11 is dead past
+  // the scan)
+  mn_add_r_imm8(mut a, 11, -1);
+  mn_cmp_r64_r64(mut a, 1, 11);
+  mn_je(mut a, "rt_fr_unk");
+  // best addr -> r9, nlen -> r8 (both cursors dead post-scan;
+  // the print calls clobber rdi/rsi — the stash survives them)
+  mn_mov_r64_r64(mut a, 9, 2);
+  mn_mov_r64_r64(mut a, 8, 7);
+  rt_amd64_str(mut a, "  ", "rt_btw_sp");
+  mn_mov_r64_r64(mut a, 6, 3);
+  mn_mov_r64_r64(mut a, 2, 8);
+  mn_call(mut a, "rt_wr");
+  rt_amd64_str(mut a, "+0x", "rt_btw_hx");
+  // off = pc - best, then the hex digits right-to-left at
+  // [rsp+31] (the nibble rides shr/shl/sub — no AND seat needed)
+  mn_mov_r64_r64(mut a, 1, 15);
+  mn_sub_r64_r64(mut a, 1, 9);
+  mn_lea_r_disp8(mut a, 8, 4, 31);
+  mn_mov_r64_imm32(mut a, 9, 0);
+  a.label("rt_fr_hx");
+  mn_mov_r64_r64(mut a, 0, 1);
+  mn_shr_r64_imm(mut a, 0, 4);
+  mn_mov_r64_r64(mut a, 11, 0);
+  mn_shl_r64_imm(mut a, 11, 4);
+  mn_mov_r64_r64(mut a, 7, 1);
+  mn_sub_r64_r64(mut a, 7, 11);
+  mn_cmp_r_imm(mut a, 7, 10);
+  mn_jns(mut a, "rt_fr_al");
+  mn_add_r_imm8(mut a, 7, 48);
+  a.emit8(233);
+  a.rel32("rt_fr_st", 0);
+  a.label("rt_fr_al");
+  mn_add_r_imm8(mut a, 7, 87);
+  a.label("rt_fr_st");
+  // mov [r8], dil (the low byte store — mn_movb_mr_r8's law)
+  mn_movb_mr_r8(mut a, 8, 7);
+  mn_dec_r64(mut a, 8);
+  mn_add_r_imm8(mut a, 9, 1);
+  mn_mov_r64_r64(mut a, 1, 0);
+  mn_test_rr(mut a, 1, 1);
+  mn_jne(mut a, "rt_fr_hx");
+  mn_lea_r_disp8(mut a, 6, 8, 1);
+  mn_mov_r64_r64(mut a, 2, 9);
+  mn_call(mut a, "rt_wr");
+  rt_amd64_str(mut a, "\n", "rt_btw_nl");
+  a.emit8(233);
+  a.rel32("rt_fr_ret", 0);
+  a.label("rt_fr_unk");
+  rt_amd64_str(mut a, "  ??\n", "rt_btw_uk");
+  a.label("rt_fr_ret");
+  mn_ret(mut a);
+}
+pub fn emit_rt_panic_amd64(mut a: Asm) {
+  // the pair: [rbp] = the trapping fn's rbp, [rbp+8] = the trap
+  // site (the trap seq's CALL return address)
+  mn_push(mut a, 5);
+  mn_mov_r64_r64(mut a, 5, 4);
+  mn_mov_r64_r64(mut a, 3, 7);
+  mn_mov_r64_r64(mut a, 14, 6);
+  rt_amd64_str(mut a, "panic: ", "rt_pp_p");
+  mn_mov_r64_r64(mut a, 6, 3);
+  mn_mov_r64_r64(mut a, 2, 14);
+  mn_call(mut a, "rt_wr");
+  rt_amd64_str(mut a, "\n", "rt_pp_n");
+  // tail into the walk: fp = the own pair, first frame = none
+  mn_mov_r64_r64(mut a, 7, 5);
+  mn_mov_r64_imm32(mut a, 6, 0);
+  a.emit8(233);
+  a.rel32("fn_rt.btw", 0);
+}
