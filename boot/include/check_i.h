@@ -513,6 +513,9 @@ void ck_walk_pin_annotation(Ck *c, Node *pin, GParam *gps);   // 2b: a seat
                                                // annotation (impl gparams
                                                // + Self; unknown names
                                                // name the seat)
+// check_ann.c — the annotation family's module walk (the carve's
+// one de-static'd entry; check_graph's annotation pass rides it)
+void check_module_annotations(Ck *c, Module *m);
 bool ck_impl_visible_hand(Ck *c, Node *trait, Ty *t, Module *from);
 void ck_register_impl(Ck *c, Node *im, Module *home);
 Subst *ck_tvar_subst(Ck *c, GParam *gps);
