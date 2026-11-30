@@ -42,9 +42,9 @@ blockers distinguished from capabilities that can safely arrive later.
 benches (n-body, a json round-trip, a hash walk, a text-parse
 walk), rho-built wasm under wasmtime vs rust-wasm vs hand-written
 V8 JS, median of 7 on one dev host, one clock for every column
-(2026-11-30, the post-P3-cut-2/3 re-take — the string-RC kernel
-fold and the len-local pair landed between the 2026-11-28 table
-and this one; the host at its resident background load — the same
+(2026-12-01, the post-P5-cut-2 re-take — the fill's word lane
+landed between the 2026-11-30 table and this one; two consecutive
+takes agreed within noise at the host's settled load — the same
 convention the 2026-11-11 table rode; re-run with
 `tools/bench_line.sh`; the tinygo column rides the release cut's
 toolchain host). One build convention holds both wasm columns —
@@ -57,10 +57,10 @@ and the V8 column is node's own JIT:
 
 | bench | rho-wasm | rust-wasm | v8 js | rho/rust |
 | --- | ---: | ---: | ---: | ---: |
-| n-body (500k steps) | 28.1ms | 24.4ms | 40.2ms | 1.2x |
-| json (20k records round-trip) | 34.0ms | 27.5ms | 25.5ms | 1.2x |
-| hash walk (400k puts+probes) | 29.4ms | 20.2ms | 43.3ms | 1.5x |
-| text parse (200k lines) | 52.6ms | 44.9ms | 85.2ms | 1.2x |
+| n-body (500k steps) | 27.8ms | 24.0ms | 40.4ms | 1.2x |
+| json (20k records round-trip) | 33.7ms | 28.1ms | 25.9ms | 1.2x |
+| hash walk (400k puts+probes) | 29.1ms | 20.2ms | 44.5ms | 1.4x |
+| text parse (200k lines) | 51.4ms | 46.9ms | 86.5ms | 1.1x |
 
 The script also prints every column's checksum — the same-task
 guard, so a twin that stops doing the work shows up as a mismatch
@@ -75,23 +75,23 @@ renders an integral value as `3.0` (895,711 bytes against the
 twins' 815,711; the sums agree, 959,289).
 
 **The honest sentence**: the ≤1.5x-rust bars now HOLD on all four
-benches at this tree (the 2026-11-30 re-take) — n-body 1.2x (meets),
-json 1.3x (meets — it was 2.1x at the 2026-11-28 re-take; the
-ownership elisions, the string-RC kernel fold and the len-local pair
-moved it), text parse 1.2x (meets; ahead of V8), and json now 1.2x (the
-parser's dispatch heads ride their locals in place — the peek/eof
-call chain the compiled-lane profile named), the hash walk 1.5x
-(meets at the bar's edge — it was 1.6x; the release fast-path fold,
-P3 cut 4, moved its 2M+ per-op `k.release` calls inline; the
+benches at this tree (the 2026-12-01 re-take) — n-body 1.2x (meets),
+json 1.2x (meets — it was 2.1x at the 2026-11-28 re-take; the
+ownership elisions, the string-RC kernel fold, the len-local pair
+and the parser's dispatch heads riding their locals in place moved
+it), the hash walk 1.4x (meets — it was 1.6x; the release fast-path
+fold P3 cut 4 moved its 2M+ per-op `k.release` calls inline, and the
 `Option`-cell ceiling whose measured −16.8% shape stays walled
 behind the uninit-form decision remains the row's next prize,
-phase-perf's P6 row owns it). The ≥1.5x-over-V8 bars still miss on
+phase-perf's P6 row owns it), and text parse 1.1x (meets; ahead of
+V8 — the fill's word lane moved its build half, P5 cut 2's −5.7%
+compiled and −12% interpreted). The ≥1.5x-over-V8 bars still miss on
 three of four (V8 wins json outright; n-body and the hash walk sit
 just under the bar), so the "first-line wasm language" claim stays
 DEMOTED for 0.4.0 on the V8 leg (the register's downgrade clause);
 it returns when those hold. What the bars never covered still stands:
-hello-wasm is 14,516 B raw / 3,167 B gzipped without the `-O`
-stage (1,691 B / 987 B with it; bars: 15 KB / 8 KB — held), the
+hello-wasm is 14,694 B raw / 3,197 B gzipped without the `-O`
+stage (1,737 B / 1,006 B with it; bars: 15 KB / 8 KB — held), the
 kernel floor is 938 B under the pinned `-O` stage (bar: 3 KB —
 held with 3.2x margin; it was 3,071 B before P7's export prune),
 the RC cost is measured per bench (the interpreter's
