@@ -538,6 +538,13 @@ void ck_drop_inst_for(Ck *c, Node *decl, Ty *inst);
 bool ck_is_drop_method(Ck *c, Node *method);
 void ck_check_drop_body(Ck *c, Node *method);
 
+// the satisfaction set (check2.c) — the instantiation registry
+// (check2_mono.c) consults it for existing impls; both TUs share
+// the one registry
+extern ImplSym **all_impls;
+bool ck_trait_supers_contain(Ck *c, Node *trait, Sym bound, int depth);
+Node *ck_impl_of_method(Node *method);   // the impl carrying a method
+
 extern Ck *g_ck;   // the active checker (diagnostic helpers)
 
 #endif // CHECK_I_H
