@@ -71,6 +71,19 @@ void build_fmt_f64_digits(KFn *f, KCtx ctx, bool sprint);
 void build_print_f64(KFn *f, KCtx ctx, bool sprint);
 void build_sprint_bits(KFn *f);
 void build_sprint_f64_fix(KFn *f, KCtx ctx);
+// the string/counted-buffer/decimal-text family (kernel_str.c)
+void build_print_i64(KFn *f, KCtx ctx, bool sprint);
+void build_print_u64(KFn *f, KCtx ctx, bool sprint);
+void build_strequal(KFn *f);
+void build_buf_alloc(KFn *f, KCtx ctx);
+void build_buf_fill(KFn *f);
+void build_strcat2(KFn *f, KCtx ctx);
+void build_append(KFn *f, KCtx ctx);
+void build_append_ch(KFn *f, KCtx ctx);
+void build_slice_copy(KFn *f, KCtx ctx);
+void build_sretain(KFn *f, KCtx ctx);
+void build_srelease(KFn *f, KCtx ctx);
+void build_sb_cat(KFn *f, KCtx ctx);
 void build_sb_fill(KFn *f, KCtx ctx);
 void build_sb_zfill(KFn *f, KCtx ctx);
 
