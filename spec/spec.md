@@ -749,7 +749,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | ---- | ---------- |
 | S2.2 int literals, defaults | lang/literals |
 | S2.2 int literal WIDTH SUFFIX (11c): the type is pinned, fit is in the suffix's type, unsigned negation refuses, a suffixed literal resolves an overload uniquely, the suffix is printed | lang/{literals,int_suffix}, diag/{int_suffix_unknown_suffix,int_suffix_unsigned_neg} |
-| T20/§20 **pending C1** `make`'s count: any integer, minimum 0 after checked conversion, negative or target-unrepresentable values panic `index out of range` at runtime | current anchors: `lang/make_negative_test`, `lang/make_negative_var_test`, `diag/make_count_type_test`, `diag/make_neg_unfit_test`; new C1 conversion fixtures are registered at landing and migrate these anchors in the same commit |
+| T20/§20 **landed 2026-11-28 (W.R19 C1)** `make`'s count and every §20 conversion seat: any integer, minimum 0 after checked conversion, negative or target-unrepresentable values panic `index out of range` at runtime | anchors: `lang/make_negative_test`, `lang/make_negative_var_test`, `lang/index_signed_test`, `lang/index_wide_test`, `lang/index_neg_wide_test`, `lang/slice_bound_neg_wide_test`, `lang/make_neg_wide_test`, `diag/make_count_type_test` |
 | S2.3 float literal fit (refusals) | diag |
 | S2.5 verbatim triple-quoted; exact escape set | multiline, lang/escapes |
 | S4.1 bounds grammar; variadic placement | lang/generics, diag |
