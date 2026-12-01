@@ -170,8 +170,12 @@ the landed slices — lives in the phase file; this is the map onto them.
       roundtrip SKIPs on the qemu-user anon-exec wall, its
       byte-truth flew binding). Cut 3's first flight suspended
       honestly (the runner's one named refusal, the ABI laws
-      recorded in phase-w-ulc.md for the resume). Cuts 3-7 ride
-      the ladder.
+      recorded in phase-w-ulc.md for the resume; the session-210
+      prep answered the resume's first question — the allocator's
+      seed/grow ABI is in the phase file to the line and the
+      far-band seat is RETIRED for the static x27-cells region +
+      k.alloc'd context blocks, the band-seat decision rides
+      there). Cuts 3-7 ride the ladder.
       → [`docs/roadmap/phase-w-ulc.md`](docs/roadmap/phase-w-ulc.md)
 - [ ] **W.0.5 (windows)** — PE/COFF writer + Win64 ABI isel +
       DLL-import kernel tails + CreateProcess on the dispatch table's
