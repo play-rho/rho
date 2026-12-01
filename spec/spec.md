@@ -402,7 +402,7 @@ weak back-edge pattern never meets these panics.
 - A build parameter is a **top-level `const` addressed by its dotted
   path**: `--set name=value` names the entry file's const, and
   `--set mod.sub.NAME=value` names any module's top-level const by
-  its module path (lawed 2026-11-23; implementation pending, row
+  its module path (lawed 2026-11-23; LANDED 2026-11-28, session 200, row
   W.R19 C2). The path must resolve to a declared `const` at compile
   time — an unknown path, a non-`const` target (`static`, a local),
   a malformed value, a type mismatch, or an out-of-range value

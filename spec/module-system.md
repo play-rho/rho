@@ -29,8 +29,8 @@ declaration — or two import bindings of one name — is a compile
 error naming both. **A duplicate is a collision**: two `use` lines
 that bind one name refuse even when their target and alias are
 identical. A repeated import is a mistake to delete, never a
-silent no-op (lawed 2026-11-24; implementation pending, row W.R19
-A8 — the 42 tracked files that carry such a line are cleaned in
+silent no-op (lawed 2026-11-24; LANDED 2026-11-28, session 200, row W.R19
+A8 — the 42 tracked files that carried such a line were cleaned in
 the same landing). Item bindings never cross a package boundary: a
 package's items are reachable from outside only qualified through
 its facade (§4). `use geom.{a, b as c};` expands to one plain `use`
@@ -131,8 +131,8 @@ use it.
 One fully substituted `(trait, type)` pair has exactly **one** impl
 in the whole program. A second hand-written or derived impl is an
 error at its own declaration, not an ambiguity deferred until a
-call site sees both (lawed 2026-11-24; implementation pending, row
-W.R19 B7). Operator traits and the other sealed traits keep their
+call site sees both (lawed 2026-11-24; LANDED WHOLE 2026-11-29,
+session 203, row W.R19 B7). Operator traits and the other sealed traits keep their
 stricter home-module rules (`type-system.md` §15, §24–§26, §28.2);
 those rules further restrict the placement allowed here.
 

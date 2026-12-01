@@ -866,7 +866,7 @@ rest on this table's template).
 `len` returns `usize`. Indexing and allocation ultimately operate
 on a target-width `usize`, but the following positions accept **any
 integer type** and perform one checked conversion at the seat
-(lawed 2026-11-23; implementation pending, row W.R19 C1):
+(lawed 2026-11-23; LANDED 2026-11-28, session 200, row W.R19 C1):
 
 - the operand of built-in indexing `s[i]` (fixed arrays additionally
   follow §23's computed-index purity and frame-view rules);
@@ -1198,7 +1198,7 @@ container death, process wind-down). Ten laws:
    (enums are inline values with no death check; builtins and
    slices carry no user hook — a slice's cells die through
    their own types' hooks). **The target may be generic**
-   (lawed 2026-11-23; implementation pending, row W.R19 B6;
+   (lawed 2026-11-23; LANDED WHOLE, sessions 203/205, row W.R19 B6;
    `impl[T] Drop for Box[T]`): the impl's own bounds govern
    whether an instantiation satisfies it, and the hook runs per
    instantiation exactly as a concrete target's does.
@@ -1266,8 +1266,8 @@ Three additive surfaces, one law each:
    body in §16.1. `Ord` and `Show` have no derive; `Drop` and every
    trait outside the closed set also refuse by name.
 
-   **`derive Default`** (lawed 2026-11-23; implementation pending,
-   row W.R19 B5) requires a struct target whose every field is
+   **`derive Default`** (lawed 2026-11-23; LANDED WHOLE 2026-11-29,
+   session 203, row W.R19 B5) requires a struct target whose every field is
    zero-safe at the declaration, the same condition
    `syntax.md` §6.2 uses for omitted literal fields. The derived
    body is the empty struct literal. A struct with any non-zero-safe
@@ -1318,7 +1318,7 @@ consult, W.0.4.0h row 4):
    may compare or copy however it likes), but `weak` and `fn`
    payloads refuse at the layout as always.
 4. **`derive Clone` is a deep slotwise copy** (lawed 2026-11-23;
-   implementation pending, row W.R19 B5): the derive constructs a
+   LANDED WHOLE 2026-11-29, session 203, row W.R19 B5): the derive constructs a
    fresh struct or enum value and initializes every field or
    payload with that slot's `clone()`. Scalars copy natively;
    immutable strings share their buffer through the native string
