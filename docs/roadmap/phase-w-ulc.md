@@ -159,6 +159,34 @@ the mark-vanish triage table at the end):**
   first, so a fault-free vanish eliminates it. The resume's
   tracer run walks this table in order; nothing here is
   guesswork either.
+- **THE BAND-SEAT DECISION (2026-12-01 session 210, the
+  resume's first question ANSWERED docs-side)**: the far
+  band at `[x27+0x7EF00000, 0x7F000000)` is NOT
+  mapping-provable and the resumed runner must not seat
+  state there. The mapping law (the D2e wide-law class): one
+  mmap of 4GiB+64MiB with x27 aligned UP inside it — the
+  usable-from-x27 span is the remainder, and the align-up
+  distance varies with the ASLR roll, so a ~2GiB offset is
+  mapped on kind rolls and out on cruel ones. The PROVABLE
+  region is the static x27-cells band the E2 seats already
+  reserve: the allocator lock `[x27+33464]`, the thread
+  table `[33472, 33992)`, `GCELL_BASE` 33992 — small fixed
+  offsets the fresh mmap's zero-fill always covers (the
+  align-up distance is page-grained; `x27+34KB` is inside
+  every roll). The thread seat's own pattern is the
+  precedent: fixed state in the static cells, per-thread
+  windows established from the base cell at entry. THE
+  RESUME'S DESIGN STEER: the runner's fixed tables (the
+  handle table, the ready-queue head, the current-task word,
+  the generation bits) ride the static cells past the
+  gcells' base (one reservation, the same repayment law the
+  lock's seat records); per-task CONTEXT BLOCKS and STACKS
+  ride k.alloc (absolute pointers, the heap's own law — the
+  class-span law bounds their spans), and the far band
+  retires unless a future profile demands multi-MiB stacks
+  the heap cannot carry — at which point the own-mmap form
+  (the fresh zero-filled mapping the sync module's comment
+  names) is the pattern, never a bare offset off x27.
 **THE DEBUG SEAT LANDED 2026-12-01 (the same session, the
 tools band)**: `tools/ulc_mark_trace.sh` — the watchpoint
 tracer, the resume's first step automated: given a binary
