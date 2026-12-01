@@ -48,6 +48,91 @@ does not re-argue either; it sequences the work.
 
 ### CUT 2 — the switch seats (arm64 one seat, two OSes; amd64 its own)
 
+**LANDED 2026-12-01 (session 209)** — the seat the runner will
+call exists on all three lanes, probe-pinned per the cut's own
+acceptance:
+
+- **The seats**: `emit_task_switch_arm64` in
+  `rt_arm64_os.rho` (the shared-leaf file — ONE body serves
+  arm64-mac and arm64-linux, both dispatchers arm
+  `k.task_switch` through it; the switch runs no syscall, so
+  no OS-conditional byte exists, proven byte-identical
+  mac==linux by the probe) and `emit_task_switch_amd64` in
+  `rt_amd64_os.rho` (the SysV park; the resume point rides
+  the STACK — SysV parks the return address at [rsp] on
+  entry — so the seat parks rsp pointing AT the parked
+  return address and the restore's `ret` pops it; no
+  separate lr slot and no xmm rows, every xmm caller-saved
+  per the D2d thunk's own law). The arm64 park: x19–x28 at
+  0..79, fp/lr at 80..95, d8–d15 at 96..159, sp at 160, the
+  limit word at 168 — the RFC's 176-byte head; the swap
+  moves no limit (a switch runs no check — the exhaustion
+  law stays the runtime's per-current-stack read, the
+  publish wiring rides the runner cut where the window cell
+  exists). Four new mn encoders (mn_str_d_imm/mn_ldr_d_imm,
+  mn_mov_x_sp/mn_mov_sp_x), each word pinned against the
+  system assembler before landing.
+- **The pins**: `battery_ulc.rho` (4 rows, the gate's
+  battery_* glob picks it into leg 2b as its own process) —
+  the seats' structural words (the arm64 stream's 45
+  instructions: the sp park E9 03 00 91, the x30 store, the
+  d-lane twins' FD-base words, the sp restore, the ret; the
+  amd64 stream's 55 bytes: the no-disp prologue 48 89 1F,
+  the rsp park/restore, the C3), the mac==linux
+  byte-identity law, and the four new encoders'
+  assembler-derived words.
+- **The probe** (`tools/ulc_seat_probe.sh`): dumps the seats
+  through the compiler's own byte getters (a generated zz
+  fixture, written and removed around the leg), byte-compares
+  the arm64 seat against the system assembler's fresh
+  reference .s whole, then round-trips the EMITTED bytes:
+  a sentinel fill parks in task A, switches to B (B writes
+  its ran-mark on its own stack), switches back; every
+  callee-saved cell reads back, A's rows are word-identical
+  across two identical call sites (the re-park law), and the
+  task's marker persisted. The cost leg measures ns/switch
+  median-of-5 interleaved against the C twin. The amd64 lane
+  rides the same harness under docker (linux/amd64 via qemu,
+  the smoke's alpine law; the rho-ulc-probe toolchain image
+  builds once beside the probe — `--platform linux/amd64` on
+  the BUILD too, the first draft's arm64-tagged image was
+  the run leg's own find). THE AMD64 ROUNDTRIP'S OWN FIND
+  (2026-12-01, the leg's first flight): THIS docker's
+  qemu-user refuses anonymous executable pages whole — an
+  `mov eax,42; ret` sanity page segfaults under both the
+  mprotect RW→RX transition and the /proc/self/mem loader
+  write (the kernel only executes loader-mapped .text here).
+  The probe now carries the exec-sanity gate IN the amd64
+  container leg: the byte-truth still flew binding (the
+  emitted amd64 seat byte-matches the linux assembler's
+  reference, `bytes-ok`), the roundtrip leg SKIPs with the
+  named reason and rides a real linux box (the register's
+  own pending-lane convention — the same seat the ELF DWARF
+  rows wait on). THE HARNESS'S OWN LESSONS (the inline-asm
+  class, registered for every future park-probe): operands
+  bound to explicit-register variables got clang keeping its
+  own live values in x19–x28 ACROSS declared clobbers — the
+  round trip's parks and call now live in ONE noinline asm
+  block fed through a single plain pointer operand (an
+  operand the template never references is dead and clang
+  deletes the feed — the stale-x0 crash); a basic
+  (operand-less) asm takes no %% escapes; and a global read
+  only by basic asm gets its stores dead-stripped — the
+  trampoline's back lane now rides the task's OWN context
+  block (offset 176/64), which is the runner's design
+  anyway.
+- **The numbers** (median-of-5 interleaved, the probe's own
+  A/B, the native arm64 lane): the C twin answers 5.7–6.4
+  ns/switch (the STP/LDP pair form, 13 instructions); the
+  emitted seat answers 7.1–9.5 ns/switch (the
+  single-transfer form, 45 instructions — the mn module had
+  no pair encoders and the single-transfer encoders' words
+  were provable against the assembler without adding the
+  byte-ladder surface; the ~2 ns delta is the form's own
+  cost, the profile's call-class band either way). The
+  runner cut owns any revisit (a pair-form seat if a profile
+  ever shows the switch on a wall).
+
 One asm seat per ABI class, not per OS: arm64-mac and arm64-linux
 share the PCS parking set (x19–x28, x29/x30 — the dylib thunk's
 callee-saved law is the precedent for what a park must carry);

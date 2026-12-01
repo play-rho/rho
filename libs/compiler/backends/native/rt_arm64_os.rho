@@ -51,6 +51,10 @@ use hash_arm64.rt_h_acc_store_arm64;
 use mn.mn_ldr_x;
 use mn.mn_ldr_x_imm;
 use mn.mn_str_x_imm;
+use mn.mn_ldr_d_imm;
+use mn.mn_str_d_imm;
+use mn.mn_mov_x_sp;
+use mn.mn_mov_sp_x;
 use mn.mn_str_x30_pre;
 use mn.mn_ldr_x30_post;
 use mn.mn_ldr_w;
@@ -1427,5 +1431,66 @@ pub fn emit_thread_join_arm64(mut a: Asm) {
   mn_movz(mut a, 0, 0);
   a.emit32le(2831242227 as u32);
   mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+}
+
+// ---- W.ulc cut 2: the cooperative switch seat (the profile's
+// DECIDED shape — docs/design/ulc.md — one seat per ABI class;
+// arm64-mac and arm64-linux share the PCS parking set, so this
+// ONE body serves both roads and carries no OS-conditional byte).
+// x0 = the current task's context block, x1 = the next task's.
+// The block is the RFC's 176-byte head: x19-x28 at 0..79, x29/x30
+// at 80..95, d8-d15 at 96..159, the parked SP at 160, the task's
+// stack LIMIT word at 168 (the runner cut reads it; the swap
+// itself moves no limit — a switch runs no check, the exhaustion
+// law stays the runtime's per-current-stack read).
+// The resume point is x30 (AAPCS64 parks the return address in
+// the register, not on the stack): the park stores it whole and
+// the restore's ret jumps to the next task's own.
+pub fn emit_task_switch_arm64(mut a: Asm) {
+  mn_mov_x_sp(mut a, 9);
+  mn_str_x_imm(mut a, 19, 0, 0);
+  mn_str_x_imm(mut a, 20, 0, 8);
+  mn_str_x_imm(mut a, 21, 0, 16);
+  mn_str_x_imm(mut a, 22, 0, 24);
+  mn_str_x_imm(mut a, 23, 0, 32);
+  mn_str_x_imm(mut a, 24, 0, 40);
+  mn_str_x_imm(mut a, 25, 0, 48);
+  mn_str_x_imm(mut a, 26, 0, 56);
+  mn_str_x_imm(mut a, 27, 0, 64);
+  mn_str_x_imm(mut a, 28, 0, 72);
+  mn_str_x_imm(mut a, 29, 0, 80);
+  mn_str_x_imm(mut a, 30, 0, 88);
+  mn_str_d_imm(mut a, 8, 0, 96);
+  mn_str_d_imm(mut a, 9, 0, 104);
+  mn_str_d_imm(mut a, 10, 0, 112);
+  mn_str_d_imm(mut a, 11, 0, 120);
+  mn_str_d_imm(mut a, 12, 0, 128);
+  mn_str_d_imm(mut a, 13, 0, 136);
+  mn_str_d_imm(mut a, 14, 0, 144);
+  mn_str_d_imm(mut a, 15, 0, 152);
+  mn_str_x_imm(mut a, 9, 0, 160);
+  mn_ldr_x_imm(mut a, 19, 1, 0);
+  mn_ldr_x_imm(mut a, 20, 1, 8);
+  mn_ldr_x_imm(mut a, 21, 1, 16);
+  mn_ldr_x_imm(mut a, 22, 1, 24);
+  mn_ldr_x_imm(mut a, 23, 1, 32);
+  mn_ldr_x_imm(mut a, 24, 1, 40);
+  mn_ldr_x_imm(mut a, 25, 1, 48);
+  mn_ldr_x_imm(mut a, 26, 1, 56);
+  mn_ldr_x_imm(mut a, 27, 1, 64);
+  mn_ldr_x_imm(mut a, 28, 1, 72);
+  mn_ldr_x_imm(mut a, 29, 1, 80);
+  mn_ldr_x_imm(mut a, 30, 1, 88);
+  mn_ldr_d_imm(mut a, 8, 1, 96);
+  mn_ldr_d_imm(mut a, 9, 1, 104);
+  mn_ldr_d_imm(mut a, 10, 1, 112);
+  mn_ldr_d_imm(mut a, 11, 1, 120);
+  mn_ldr_d_imm(mut a, 12, 1, 128);
+  mn_ldr_d_imm(mut a, 13, 1, 136);
+  mn_ldr_d_imm(mut a, 14, 1, 144);
+  mn_ldr_d_imm(mut a, 15, 1, 152);
+  mn_ldr_x_imm(mut a, 9, 1, 160);
+  mn_mov_sp_x(mut a, 9);
   mn_ret64(mut a);
 }

@@ -120,6 +120,7 @@ use rt_arm64_os.emit_path_stat_arm64;
 use rt_arm64_os.emit_ppoll_arm64;
 use rt_arm64_os.emit_path_open_arm64;
 use rt_arm64_os.emit_futex_wait_arm64;
+use rt_arm64_os.emit_task_switch_arm64;
 use rt_arm64_os.emit_futex_wake_arm64;
 use rt_arm64_os.emit_thread_spawn_arm64;
 use rt_arm64_os.emit_thread_join_arm64;
@@ -290,6 +291,12 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   // E1's linux seats, cut 4 — the open family (THE FLAG MAP)
   if name == "k.path_open" {
     emit_path_open_arm64(mut a);
+    return Result.Ok(0);
+  }
+  // W.ulc cut 2 — the cooperative switch seat (the PCS is shared
+  // with the mac lane; one body, no OS-conditional byte)
+  if name == "k.task_switch" {
+    emit_task_switch_arm64(mut a);
     return Result.Ok(0);
   }
   // E2's linux window, cut 6a — the futex tail (the §27-2

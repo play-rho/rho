@@ -1047,6 +1047,33 @@ pub fn mn_str_x_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
   let w = 4177526784 as i64 | (imm / 8) as i64 << 10 | rn as i64 << 5 | rt as i64;
   a.emit32le(w as u32);
 }
+// STR Dt, [Xn, #imm] — the 64-bit SIMD&FP store (the ulc switch's
+// d8-d15 park; the imm12 scales by 8, 0 <= imm <= 32760, 8-aligned).
+// Word pinned against the system assembler: str d8, [x0, #96] =
+// FD 00 30 08, str d15, [x0, #152] = FD 00 4C 0F (W.ulc cut 2)
+pub fn mn_str_d_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
+  let w = 4244635648 as i64 | (imm / 8) as i64 << 10 | rn as i64 << 5 | rt as i64;
+  a.emit32le(w as u32);
+}
+// LDR Dt, [Xn, #imm] — the load twin (ldr d8, [x1, #96] =
+// FD 40 30 28, ldr d15, [x1, #152] = FD 40 4C 2F)
+pub fn mn_ldr_d_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
+  let w = 4248829952 as i64 | (imm / 8) as i64 << 10 | rn as i64 << 5 | rt as i64;
+  a.emit32le(w as u32);
+}
+// MOV Xd, SP — ADD Xd, SP, #0 (the only unsigned-offset form that
+// reads SP; ORR's register space cannot name it). The switch's
+// sp park. mov x9, sp = 91 00 03 E9
+pub fn mn_mov_x_sp(mut a: Asm, rd: i32) {
+  let w = 2432696320 as i64 | 31 as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
+}
+// MOV SP, Xn — ADD SP, Xn, #0 (Rd=31 names SP in the ADD space).
+// The switch's sp restore. mov sp, x9 = 91 00 01 3F
+pub fn mn_mov_sp_x(mut a: Asm, rn: i32) {
+  let w = 2432696320 as i64 | rn as i64 << 5 | 31 as i64;
+  a.emit32le(w as u32);
+}
 // BLR Xn (H1b: the walker's indirect call — the first the native
 // side ever emits; writes x30, the caller must park its own)
 pub fn mn_blr(mut a: Asm, rn: i32) {
