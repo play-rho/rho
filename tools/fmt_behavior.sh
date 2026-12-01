@@ -67,9 +67,13 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-# the runnable classes: corpus/lang/print/eq/params/std (the suites
-# whose fixtures are programs, not refusal rows); modsys rides its
-# own shadow trees and joins when the A-landing's census says so
+# the runnable classes: corpus/lang/print/eq/params/std + modsys
+# (the suites whose fixtures are programs, not refusal rows).
+# modsys joined 2026-12-02 — the A-landing (A8's duplicate-import
+# migration, 2026-11-28) was the census's own named precondition,
+# and the joined census answers 21/21 preserved with its 4 fmt-
+# refusing refusal rows skipped honestly; the subdirectory shadow
+# trees ride their top-level entries (only *_test.rho globs here).
 explicit=0
 if [ -n "${FMT_BEHAVIOR_FILES:-}" ]; then
     explicit=1
@@ -78,7 +82,8 @@ if [ -n "${FMT_BEHAVIOR_FILES:-}" ]; then
 else
     set -- tests/corpus/*_test.rho tests/lang/*_test.rho \
            tests/print/*_test.rho tests/eq/*_test.rho \
-           tests/params/*_test.rho tests/std/*_test.rho
+           tests/params/*_test.rho tests/std/*_test.rho \
+           tests/modsys/*_test.rho
 fi
 
 total=0
