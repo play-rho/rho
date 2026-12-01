@@ -160,7 +160,19 @@ the landed slices — lives in the phase file; this is the map onto them.
 - [ ] **W.ulc (0.4.x)** — user-level concurrency, profile-first
       (threads' own §4 treatment: stack-switch seats, scheduler shape,
       the RC/fuel interaction table, decided docs-first).
-      → the Phase W file
+      **Cut 2 LANDED 2026-12-01 (session 209)** — the cooperative
+      switch seats probe-pinned: one arm64 body for mac and linux
+      (the shared-PCS law), the amd64 SysV park (the resume rides
+      the stack), four assembler-derived mn encoders,
+      battery_ulc.rho's byte pins (4/4), and the seat probe's
+      round-trip + cost legs (the emitted seat 7.1-9.5 ns/switch,
+      the profile's call-class band; the amd64 container's
+      roundtrip SKIPs on the qemu-user anon-exec wall, its
+      byte-truth flew binding). Cut 3's first flight suspended
+      honestly (the runner's one named refusal, the ABI laws
+      recorded in phase-w-ulc.md for the resume). Cuts 3-7 ride
+      the ladder.
+      → [`docs/roadmap/phase-w-ulc.md`](docs/roadmap/phase-w-ulc.md)
 - [ ] **W.0.5 (windows)** — PE/COFF writer + Win64 ABI isel +
       DLL-import kernel tails + CreateProcess on the dispatch table's
       reserved row; cross-produced, wasmtime-minted first child.
