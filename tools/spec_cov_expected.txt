@@ -85,10 +85,13 @@ uncovered: syntax §8          # fmt-goldens (fmt verb)
 uncovered: syntax §9          # gate-leg (the register is a registration law)
 uncovered: type-system §18    # labeled-else (the audit's own note: shapes pin under §7/§2 labels)
 uncovered: type-system §32.5  # gap (the T1 revision — the anchor is the white-box
-#                              witness-table row re-pinning its (b) arm when D1's
-#                              emit lands, an emission-witness row, not a .rho
-#                              fixture; the dyn dispatch itself already rides
-#                              lang/dyn_* labels)
+#                              witness-table row; the (b) arm's re-pin SATISFIED
+#                              2026-11-13 (0840da4e, D1's emit cut — the row
+#                              counts the one dyn vtable indirect), and the
+#                              section stays a registered gap because its
+#                              anchor is a white-box emission-witness row no
+#                              .rho fixture can carry; the dyn dispatch itself
+#                              rides lang/dyn_* labels)
 
 # --- dangling citations (section does not exist) ----------------------
 
