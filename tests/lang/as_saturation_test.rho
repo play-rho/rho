@@ -1,0 +1,35 @@
+// spec: type-system §3 — the `as` matrix's unjudged rows. Floats
+// truncate toward zero and SATURATE out of range (both edges:
+// ±1e300 ride to the i32 bounds, computed +inf rides to the same
+// ceiling); NaN → 0 (reached deterministically as inf - inf, the
+// only NaN a pure source can build — literals cannot round to
+// inf, §1's fit law). Integers wrap/truncate two's complement:
+// the wide lane (i64 → i32 keeps the low word), and a negative
+// through a narrower lane (u8 takes the low byte, i8 the sign).
+// §3's own parity row: a const initializer's `as` fold truncates
+// exactly like the runtime cast (44 == 44; consts are
+// top-level declarations — the fn body takes the var path).
+// exit: 0
+// out: sat=2147483647 -2147483648
+// out: inf=2147483647 nan=0
+// out: wide=1
+// out: neg=255 -1
+// out: parity=44 44
+const N: i32 = 300;
+const M: u8 = N as u8;
+fn main() -> i32 {
+  let hi: f64 = 1e300;
+  let lo: f64 = -1e300;
+  printf("sat={} {}\n", hi as i32, lo as i32);
+  let big: f64 = 1e308;
+  let inf = big * 10.0;
+  let nan = inf - inf;
+  printf("inf={} nan={}\n", inf as i32, nan as i32);
+  let wide: i64 = 4294967297;
+  printf("wide={}\n", wide as i32);
+  let neg: i32 = 0 - 1;
+  printf("neg={} {}\n", neg as u8, neg as i8);
+  let v = 300;
+  printf("parity={} {}\n", M, v as u8);
+  return 0;
+}
