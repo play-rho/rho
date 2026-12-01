@@ -149,6 +149,7 @@ ok   file:tests/diag/dynlaws/unknown_pin_test.rho
 ok   file:tests/diag/enum_recursion_test.rho
 ok   file:tests/diag/enum_slice_payload_test.rho
 ok   file:tests/diag/escape_bad_test.rho
+ok   file:tests/diag/escape_surrogate_test.rho
 ok   file:tests/diag/exhaustive_test.rho
 ok   file:tests/diag/extern_arg_type_test.rho
 ok   file:tests/diag/extern_ffi_fn_param_test.rho
@@ -398,6 +399,7 @@ ok   file:tests/lang/arith_test.rho
 ok   file:tests/lang/array_dyn_cap_test.rho
 ok   file:tests/lang/array_dyn_index_test.rho
 ok   file:tests/lang/array_test.rho
+ok   file:tests/lang/as_saturation_test.rho
 ok   file:tests/lang/as_test.rho
 ok   file:tests/lang/assert_eq_panic_test.rho
 ok   file:tests/lang/assert_panic_test.rho
@@ -452,6 +454,8 @@ ok   file:tests/lang/enum_payload_release_test.rho
 ok   file:tests/lang/enum_slice_cell_test.rho
 ok   file:tests/lang/eprintf_test.rho
 ok   file:tests/lang/eq_memo_leak_test.rho
+ok   file:tests/lang/escape_unicode_test.rho
+ok   file:tests/lang/escape_utf8_verbatim_test.rho
 ok   file:tests/lang/escapes_test.rho
 ok   file:tests/lang/expr_test.rho
 ok   file:tests/lang/extern_ffi_test.rho
@@ -488,6 +492,7 @@ ok   file:tests/lang/index_cast_wrap_inbounds_test.rho
 ok   file:tests/lang/index_cast_wrap_trap_test.rho
 ok   file:tests/lang/index_lanes_test.rho
 ok   file:tests/lang/index_lanes_trap_test.rho
+ok   file:tests/lang/index_neg_wide_test.rho
 ok   file:tests/lang/index_signed_test.rho
 ok   file:tests/lang/index_usize_lit_test.rho
 ok   file:tests/lang/index_wide_test.rho
@@ -511,6 +516,7 @@ ok   file:tests/lang/loop_stack_if_block_test.rho
 ok   file:tests/lang/main_i32_test.rho
 ok   file:tests/lang/main_proto_test.rho
 ok   file:tests/lang/main_unit_test.rho
+ok   file:tests/lang/make_neg_wide_test.rho
 ok   file:tests/lang/make_negative_test.rho
 ok   file:tests/lang/make_negative_var_test.rho
 ok   file:tests/lang/marker_test.rho
@@ -523,6 +529,7 @@ ok   file:tests/lang/mut_test.rho
 ok   file:tests/lang/nested_enum_pat_test.rho
 ok   file:tests/lang/nested_tpl_law_test.rho
 ok   file:tests/lang/ok_or_test.rho
+ok   file:tests/lang/option_expect_panic_test.rho
 ok   file:tests/lang/option_test.rho
 ok   file:tests/lang/overload_test.rho
 ok   file:tests/lang/p3_borrow_handle_test.rho
@@ -548,6 +555,7 @@ ok   file:tests/lang/rem_zero_signed_test.rho
 ok   file:tests/lang/rem_zero_test.rho
 ok   file:tests/lang/rem_zero_u64_test.rho
 ok   file:tests/lang/repr_c_test.rho
+ok   file:tests/lang/result_expect_panic_test.rho
 ok   file:tests/lang/ret_row_box_test.rho
 ok   file:tests/lang/ret_tail_audit_test.rho
 ok   file:tests/lang/seat_field_payload_test.rho
@@ -561,6 +569,7 @@ ok   file:tests/lang/shared_cell_test.rho
 ok   file:tests/lang/shift_edges_test.rho
 ok   file:tests/lang/shift_mask_law_test.rho
 ok   file:tests/lang/shortcircuit_test.rho
+ok   file:tests/lang/slice_bound_neg_wide_test.rho
 ok   file:tests/lang/slice_closed_max_test.rho
 ok   file:tests/lang/slice_closed_openlo_max_test.rho
 ok   file:tests/lang/slice_fresh_copy_test.rho
@@ -717,6 +726,7 @@ ok   file:tests/std/weak_accessor_test.rho
 ok   file:tests/std/weak_edges_test.rho
 ok   file:tests/std/weakmap_test.rho
 ok   file:tests/std/weakvec_test.rho
+ok   file:tests/strops/bytes_multibyte_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
@@ -734,4 +744,4 @@ ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-736/736 passed
+746/746 passed
