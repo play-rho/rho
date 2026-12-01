@@ -1,0 +1,16 @@
+// spec: spec §3 (the panic catalog's `unwrap on empty` row) —
+// Result.expect(msg) panics with the CALLER'S message on the Err
+// side, the Option twin's law on the second prelude type. The Ok
+// side answers through first; the Err side pins the custom text
+// on stderr with exit 101.
+// exit: 101
+// out: happy=7
+// err: panic: bad!
+fn main() -> i32 {
+  let ok: Result[i32, string] = Result.Ok(7);
+  printf("happy={}\n", ok.expect("unreachable"));
+  let err: Result[i32, string] = Result.Err("boom");
+  let v = err.expect("bad!");
+  printf("v={}\n", v);
+  return 0;
+}

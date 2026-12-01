@@ -1,0 +1,17 @@
+// spec: spec §3 (the panic catalog's `unwrap on empty` row) —
+// Option.expect(msg) panics with the CALLER'S message, not the
+// prelude's own `unwrap on empty` text (the composed-message law:
+// panics carry no formatted payloads, the caller names the
+// failure). The happy path answers through first; the None side
+// pins the custom text on stderr with exit 101.
+// exit: 101
+// out: happy=7
+// err: panic: missing!
+fn main() -> i32 {
+  let some: Option[i32] = Option.Some(7);
+  printf("happy={}\n", some.expect("unreachable"));
+  let none: Option[i32] = Option.None;
+  let v = none.expect("missing!");
+  printf("v={}\n", v);
+  return 0;
+}
