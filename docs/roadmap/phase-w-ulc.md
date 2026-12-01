@@ -46,6 +46,66 @@ does not re-argue either; it sequences the work.
 
 ## The cut ladder
 
+### CUT 3 — the runner (FIFO, birth/death tails, the exit protocol, recycling handles)
+
+**THE FIRST FLIGHT SUSPENDED 2026-12-01 (session 209, session day
+one)**: the runner's kernel family was written whole
+(k.task_spawn/yield/join/count/death over the cut-2 switch seat,
+the mac lane's window band, the lower's intercept, the
+std.task raw surface, the E2E fixture) and flew to ONE named
+refusal short of green: the E2E answers `panic: task: the spawn
+mark vanished` — the spawn's RESERVED re-find misses its own
+mark post-k.alloc, deterministically (5/5 runs), while an lldb
+step-trace of the same first iteration reads the mark back as
+5 and takes the match. The suspicion set: the allocator's
+seed/grow path interacting with the band (the mark's window
+page vs the seed fill's reach), or a register the k.alloc
+clobbers that the seat trusts. THE SESSION'S ABI LAWS,
+discovered the hard way and STANDING for the resume:
+- **THE BASE-RELATIVE KERNEL ABI (the mac lane)**: window
+  addresses in kernel registers ride 32-bit window OFFSETS;
+  every memory access reconstructs with the base
+  (`add x1, x27, x0` — rt_wr's own shape). The band sits at
+  [x27+0x7EF00000, 0x7F000000) — 1MiB below the heap
+  ceiling, demand-zero like every fresh window cell.
+- **THE ALLOCATOR'S RETURN = THE ABSOLUTE POINTER** (the big
+  class rides whole 64-bit lanes: k.alloc answered
+  x27+0x10548 for 256KiB) — k.free takes it back verbatim;
+  the size word at [p+12] re-derives the class.
+- **THE ENTRY CROSSING = RAW**: fn_sym hands the fn's
+  ABSOLUTE code address and the extern crossing passes it
+  raw — a code address is not a window pointer; no base
+  rides it (the birth park's x30 stores x0 straight).
+- **THE WINDOW MAPPING's OWN SPAN VARIES WITH ASLR** (the
+  D2e wide-law class live at the plain exec): one
+  4GiB+64MiB mmap, x27 aligned up — the usable-from-x27 span
+  = 4GiB+64MiB minus the align-up distance; a band at
+  +0x7EF00000 is mapped on kind rolls and out on cruel
+  ones. THE RESUME'S FIRST QUESTION: is the runner's state
+  band in a mapping-provable span, or does it need its own
+  mmap (the thread seat's own pattern)?
+- **THE BYTE-LADDER CLASS STRUCK THE STREAM ONCE**: the join
+  seat's handle mask rode mn_and_r_imm — the AMD64 helper
+  (7 bytes) — desyncing the arm64 stream (the next seat's
+  label landed mid-word, nm vs the bytes disagreed by 4).
+  The masks ride shift pairs (lsl/lsr, the seated helpers)
+  until an arm64 AND-immediate encoder lands pinned.
+- **THE HARNESS'S INLINE-ASM CLASS** (registered under cut
+  2's record, the same session): explicit-register operands
+  let the compiler keep its own live values across declared
+  clobbers — the parks and calls live in ONE noinline asm
+  block fed by one plain pointer operand; a basic
+  (operand-less) asm takes no %% escapes; a global read
+  only by basic asm gets its stores dead-stripped.
+
+The work product reverted whole (the tree clean, no red
+riding); the resume order: the seat bytes re-derived (the
+probes' assembler references survive in the session note),
+the alloc's seed/grow ABI documented to the line (the mark's
+vanish reproduces under a debug seat with the alloc's own
+writes traced), THEN the flow re-flies. Nothing here is
+guesswork: every law above carries a measured repro.
+
 ### CUT 2 — the switch seats (arm64 one seat, two OSes; amd64 its own)
 
 **LANDED 2026-12-01 (session 209)** — the seat the runner will
