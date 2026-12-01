@@ -1023,18 +1023,21 @@ Registered with the 0.4.0 window (2026-11-10); the states:
 - **owned (D2, landed)** — `#[repr(C)]` and
   `#[repr(transparent)]` (§31's execution; the attribute set is
   closed at these two)
-- **registered** — postfix `T?`, including repeated application and
+- **owned (B2, landed)** — postfix `T?`, including repeated application and
   parenthesized composite types; `ptr` joins the reserved-word list
-  as a keyword type form (lawed 2026-11-23; implementation pending,
-  row W.R19 B2)
-- **registered** — apostrophe labels, value-carrying `break`, and
-  `loop` as an expression (lawed 2026-11-23; implementation pending,
-  row W.R19 B3)
-- **registered** — record update `S { ..old, x: 1 }` (lawed
-  2026-11-23; implementation pending, row W.R19 B4)
-- **registered** — `derive Default` and `derive Clone` join the
-  closed derive set (lawed 2026-11-23; implementation pending, row
-  W.R19 B5)
+  as a keyword type form (lawed 2026-11-23; LANDED 2026-11-27,
+  session 199 — the grammar byte-for-byte, the retired prefix
+  refuses by name)
+- **owned (B3, landed)** — apostrophe labels, value-carrying `break`, and
+  `loop` as an expression (lawed 2026-11-23; LANDED WHOLE
+  2026-11-29, session 203 — the unsigiled forms refuse by name)
+- **owned (B4, landed)** — record update `S { ..old, x: 1 }` (lawed
+  2026-11-23; LANDED 2026-11-28, session 200 — parse/check/
+  emit-lower/fmt, both compilers)
+- **owned (B5, landed)** — `derive Default` and `derive Clone` join the
+  closed derive set (lawed 2026-11-23; LANDED WHOLE 2026-11-29,
+  session 203 — struct targets, the widened zero-safe law one text
+  both roads)
 
 ### 9.2 Reserved for 0.5 (additive; the shape is fixed now)
 
