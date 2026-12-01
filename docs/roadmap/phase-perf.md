@@ -193,7 +193,27 @@ release cut re-measures with the full line).
    P3-cut-4 landing), textparse 51.4 / 46.9 / 86.5 (1.1x); hello
    1,737 B with -O, the kernel floor 938 B — the four bars hold. W.R19's A/C batches + B4 + C2 landed before
    this line; the remaining B items ride the surface, not the perf
-   seats.
+   seats. **The post-cut-2 census re-ran 2026-12-01 (session 209,
+   the fresh evidence pass — the register's own method, a census
+   before any code)**: the pair censuses (RHO_OP_PAIRS, the current
+   tree) put json at 614M pairs / 18.1M calls and hashwalk at 419M
+   pairs / 5.5M calls, and the top UNFUSED rows are the I5 cut-5
+   retirement's own class — the cheap ALU chains (hashwalk
+   i32_mul→i32_add 4.2%, i32_const→i32_mul 3.6%, i32_add→i32_const
+   2.1%; json's tops are the already-fused shapes) whose wins were
+   measured pure scaffolding. The call censuses name the remaining
+   population: hashwalk's k.retain/k.release (1.2M/800k — the
+   generic-slot receiver pairs inside Map.put/get, put still shows
+   two retain sites on self across its paths) sit beside the WALLED
+   Option-cell shape (Option.get 24.6% of its calls — P6's registered
+   ceiling), and json's calls are 75% the string-RC wrappers the
+   P3 cut-2/4 folds already thinned — every call class is 0.7–2.4%
+   of retired ops, the I3 arithmetic's noise band. Verdict: no row
+   enters — the worst cell (hashwalk 1.4x) stays behind the
+   spec-level uninit decision, the other three hold 1.1–1.2x with
+   their registered terms landed, and the interpreted lane's fusion
+   road stays at its plateau. The census rows are the standing
+   input for the next delta-driven entry.
 3. P1 and P2 are the first two rows: they are design decisions that
    later code would otherwise grow around. **Both retired on
    measurement 2026-11-28** (the census + probe records live in the
