@@ -1,0 +1,19 @@
+// spec: type-system §20 (W.R19 C1) — the 64-lane NEGATIVE index:
+// on a 32-bit-usize target a negative i64 must hit the conversion
+// guard (`index out of range`), never truncate into a small
+// unsigned lane or wrap into a huge positive one. The in-range
+// 64-lane index answers through first (the conversion's positive
+// half), then the negative value panics ahead of the bounds
+// compare. Pins the arm index_signed_test (i32) and
+// index_wide_test (the wide positive) leave unpinned.
+// exit: 101
+// out: in_range=30
+// err: panic: index out of range
+fn main() -> i32 {
+  let a = [10, 20, 30];
+  let p: i64 = 2;
+  printf("in_range={}\n", a[p]);
+  let n: i64 = 0 - 1;
+  printf("bad={}\n", a[n]);
+  return 0;
+}

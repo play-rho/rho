@@ -1,0 +1,18 @@
+// spec: type-system §20 (W.R19 C1) — the 64-lane NEGATIVE make
+// count: the count seat's checked conversion catches a negative
+// i64 before any allocation (make_negative_test pins the i32 and
+// folded-usize lanes; this row pins the wide lane — a 32-bit
+// usize target must never see the value truncated into a small
+// count or wrapped into a huge one). The in-range 64-lane count
+// answers through first.
+// exit: 101
+// out: in_range=5
+// err: panic: index out of range
+fn main() -> i32 {
+  let ok = make([]i32, 5i64);
+  printf("in_range={}\n", len(ok));
+  let n: i64 = 0 - 1;
+  let a = make([]i32, n);
+  printf("len={}\n", len(a));
+  return 0;
+}

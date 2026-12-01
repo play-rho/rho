@@ -1,0 +1,22 @@
+// spec: type-system §20 (W.R19 C1) — the 64-lane NEGATIVE slice
+// bound: a signed-64 `lo` below zero refuses at the conversion
+// seat (`index out of range`) before the bounds compare — the
+// slice-bound law's wide lane. The in-range 64-lane bounds answer
+// through first, then the negative bound panics. The comptime
+// spelled negative (`a[0..-1]`) is the diag arm's business
+// (slice_bound_neg_unsigned_test — the adaptive arm refuses it at
+// compile); this row pins the runtime VARIABLE the adaptation
+// cannot see.
+// exit: 101
+// out: in_range=2
+// err: panic: index out of range
+fn main() -> i32 {
+  let a = [10, 20, 30];
+  let lo: i64 = 0;
+  let hi: i64 = 2;
+  printf("in_range={}\n", len(a[lo..hi]));
+  let n: i64 = 0 - 1;
+  let s = a[n..2];
+  printf("len={}\n", len(s));
+  return 0;
+}
