@@ -14,6 +14,12 @@
 #   row 3  loud timeout: a LIVE holder plus RHO_SELFCLI_WAIT=2
 #          refuses (exit 75, named message) instead of sharing
 #          the file; the holder's lock is left intact.
+#   row 4  the liveness probe: selfcli_alive answers live for a
+#          live pid and dead for a dead one — the probe is ps-based
+#          (the 2026-12-01 find: kill -0 fails EPERM under a
+#          sandboxed caller for every out-of-sandbox pid, and the
+#          stale-heal then STEALS a live holder's lock; the probe
+#          must not trust the signal right)
 # Exit 0 = all rows green. Runtime ~30s (two interpreted builds).
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -28,6 +34,15 @@ cleanup() {
 trap cleanup EXIT INT TERM
 say() { printf 'selfcli-collision: %s\n' "$*"; }
 die() { printf 'selfcli-collision: FAIL: %s\n' "$*"; exit 1; }
+
+# ---- row 4: the liveness probe (runs first: no builds) --------------------------
+sleep 30 & LP=$!
+selfcli_alive "$LP" || die "row 4: the probe reads a LIVE pid as dead"
+kill "$LP" 2>/dev/null; wait "$LP" 2>/dev/null
+sleep 0.1 & DP=$!
+wait "$DP" 2>/dev/null
+selfcli_alive "$DP" && die "row 4: the probe reads a DEAD pid as live"
+say "row 4 ok: the liveness probe answers ps-truth (live stays live, dead reads dead)"
 
 # ---- row 1: concurrent isolation -----------------------------------------------
 printf 'fn main() -> i32 {\n  return 7;\n}\n' > "$T/a.rho"
@@ -72,4 +87,4 @@ esac
 [ -d "$SELFCLI_LOCK" ] || die "row 3: the timed-out caller released a lock it never held"
 say "row 3 ok: a live holder makes the waiter fail loud (75), the lock intact"
 
-say "PASS (3/3)"
+say "PASS (4/4)"

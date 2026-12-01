@@ -27,7 +27,7 @@ selfcli_acquire() {
   _cap=${RHO_SELFCLI_WAIT:-600}
   until mkdir "$SELFCLI_LOCK" 2>/dev/null; do
     _owner=$(cat "$SELFCLI_LOCK/pid" 2>/dev/null)
-    if [ -n "$_owner" ] && ! kill -0 "$_owner" 2>/dev/null; then
+    if [ -n "$_owner" ] && ! selfcli_alive "$_owner"; then
       # stale holder: its process is gone, the lock directory
       # stayed (SIGKILL runs no cleanup) — take it over
       rm -rf "$SELFCLI_LOCK"
@@ -44,6 +44,19 @@ selfcli_acquire() {
     sleep 1
   done
   printf '%s\n' "$$" > "$SELFCLI_LOCK/pid"
+}
+
+# THE LIVENESS PROBE (the 2026-12-01 ring-flight find, session
+# 210): `kill -0` FAILS with EPERM for any pid the caller may not
+# signal — a sandboxed caller reads EVERY out-of-sandbox pid as
+# dead and the stale-heal below STEALS a live holder's lock (the
+# ring's leg-2 lock was stolen mid-flight by a sandboxed gate leg's
+# shim exactly this way; the request file was clobbered and a
+# second compiler instance ran beside the flight). `ps -p` reads
+# the process table, not the signal right, so it answers the same
+# for live and dead pids from any context.
+selfcli_alive() {
+  ps -p "$1" >/dev/null 2>&1
 }
 
 selfcli_release() {
