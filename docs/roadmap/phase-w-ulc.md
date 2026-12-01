@@ -105,6 +105,60 @@ the alloc's seed/grow ABI documented to the line (the mark's
 vanish reproduces under a debug seat with the alloc's own
 writes traced), THEN the flow re-flies. Nothing here is
 guesswork: every law above carries a measured repro.
+**THE ALLOCATOR'S SEED/GROW ABI, DOCUMENTED TO THE LINE
+(2026-12-01 session 210, the resume order's second act, read
+off the standing tree — `rt_arm64_mac.rho`'s nalloc/k.alloc;
+the mark-vanish triage table at the end):**
+- **The static region** (below the bump): the raw bump head
+  `[x27+32896]`, the classes table `[x27+32904, +35*8)` (the
+  wasm kernel_base C0..C34 byte-for-byte), the class heads
+  `[x27+33184, +35*8)` (33184 = 32904+280) — demand-zero.
+- **THE SEED FILL'S EXACT REACH**: the first alloc's seed
+  branch writes ONLY the 35-entry classes table
+  (`[x27+32904, x27+33184)` — 280 bytes). The heads stay
+  zero; every other window cell is untouched by it. The fill
+  CANNOT be the mark's clobberer unless the mark sat inside
+  those 280 bytes (the handle table must not).
+- **THE BUMP LANE**: the block address is `cell+bump`
+  (cell = `[x27+32896]`); the seat-baked ceiling constant is
+  `0x7EFF8100` (the `0x7F000000` ceiling MINUS the cell
+  offset, plus the slack the CELL-OFFSET HALT law demands) —
+  the heap stays strictly under the pool band
+  `[x27+0x7F000000, +0x80000000)`. The first alloc answers
+  `gseed`'s cell (measured `x27+0x10548`); a spawn-time bump
+  is nowhere near the runner band at `+0x7EF00000` — the
+  band is demand-zero mapped window, reachable only by a
+  ~2 GiB bump.
+- **THE POP'S SCRUB LAW** (the clobberer class that CAN
+  reach): every free-list pop "scrubs the block whole to its
+  class size" and zeroes the count/walker words — anything
+  the runner parks INSIDE a recycled span dies at the pop.
+  The class-span law makes the scrub stay in-span, so a mark
+  outside every recycled span is safe from it. The pop's
+  validation loop reads `[p+8]` (the `0x7E12D00D` tombstone)
+  and `[p+12]` (the class size) before handing memory out.
+- **THE SCRATCH SET ACROSS k.alloc**: `x0, x1, x9, x10, x11,
+  x12` are kernel scratch; `x13` carries the caller's total
+  and `x14` the class size ACROSS the nalloc call — all
+  eight are dead for the caller on return. The lock seat
+  (`rt_alock_acq`, E2 native cut 3's futex/ulock form) adds
+  the syscall lane's `x16-x18` on darwin. A runner seat that
+  trusts ANY of these across `k.alloc` is the second
+  clobberer class — the triage's first read.
+- **THE TRIAGE TABLE** (the vanish's live candidates, in
+  the order the resume checks them): (1) the re-find's
+  address arithmetic — a trusted-across-alloc scratch in the
+  seat's own addressing (the x13/x14 law above) — the
+  tracer's first watchpoint settles it (the write hit's
+  frame vs the read miss's frame name the seats); (2) a mark
+  parked inside a recycled span (the scrub law) — settles by
+  the mark cell's address against the classes' spans; (3)
+  the seed fill — ELIMINATED by its 280-byte reach unless
+  the handle table sat at `[32904, 33184)`; (4) the band's
+  mapping under a cruel ASLR roll — the WRITE would fault
+  first, so a fault-free vanish eliminates it. The resume's
+  tracer run walks this table in order; nothing here is
+  guesswork either.
 **THE DEBUG SEAT LANDED 2026-12-01 (the same session, the
 tools band)**: `tools/ulc_mark_trace.sh` — the watchpoint
 tracer, the resume's first step automated: given a binary
