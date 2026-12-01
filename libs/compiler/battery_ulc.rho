@@ -20,7 +20,6 @@ use backends.native.mn_mov_r_mr;
 use nbat_builders.has_bytes;
 use nbat_builders.kb;
 use std.collections.vec_of;
-
 test "ulc cut 2: the arm64 switch seat pins its bytes (one body, both roads)" {
   match rt_fns_bytes_arm64(vec_of(["k.task_switch"])) {
     Result.Ok(b) => {
@@ -62,11 +61,15 @@ test "ulc cut 2: the arm64 switch seat pins its bytes (one body, both roads)" {
         Result.Ok(lb) => {
           let mut i: usize = 0;
           while i < len(mb) {
-            if mb[i] != lb[i] { same = false; }
+            if mb[i] != lb[i] {
+              same = false;
+            }
             i += 1;
           }
         },
-        Result.Err(_) => { same = false; },
+        Result.Err(_) => {
+          same = false;
+        },
       }
       assert(same);
     },
@@ -76,7 +79,6 @@ test "ulc cut 2: the arm64 switch seat pins its bytes (one body, both roads)" {
     },
   }
 }
-
 test "ulc cut 2: the amd64 switch seat pins its bytes (the SysV park)" {
   match rt_fn_bytes_amd64("k.task_switch") {
     Result.Ok(b) => {
@@ -101,7 +103,6 @@ test "ulc cut 2: the amd64 switch seat pins its bytes (the SysV park)" {
     },
   }
 }
-
 test "ulc cut 2: the d-lane and sp-move encoders pin their assembler words" {
   // each word assembled by the system assembler before the encoder
   // landed (tools/ulc_seat_probe.sh's reference .s files carry the
@@ -116,12 +117,18 @@ test "ulc cut 2: the d-lane and sp-move encoders pin their assembler words" {
   match a.finish() {
     Result.Ok(b) => {
       assert(len(b) == 24);
-      assert(has_bytes(b, kb(vec_of([8u8, 48u8, 0u8, 253u8]))));    // str d8
-      assert(has_bytes(b, kb(vec_of([15u8, 76u8, 0u8, 253u8]))));    // str d15
-      assert(has_bytes(b, kb(vec_of([40u8, 48u8, 64u8, 253u8]))));    // ldr d8
-      assert(has_bytes(b, kb(vec_of([47u8, 76u8, 64u8, 253u8]))));    // ldr d15
-      assert(has_bytes(b, kb(vec_of([233u8, 3u8, 0u8, 145u8]))));    // mov x9, sp
-      assert(has_bytes(b, kb(vec_of([63u8, 1u8, 0u8, 145u8]))));  // mov sp, x9
+      // str d8
+      assert(has_bytes(b, kb(vec_of([8u8, 48u8, 0u8, 253u8]))));
+      // str d15
+      assert(has_bytes(b, kb(vec_of([15u8, 76u8, 0u8, 253u8]))));
+      // ldr d8
+      assert(has_bytes(b, kb(vec_of([40u8, 48u8, 64u8, 253u8]))));
+      // ldr d15
+      assert(has_bytes(b, kb(vec_of([47u8, 76u8, 64u8, 253u8]))));
+      // mov x9, sp
+      assert(has_bytes(b, kb(vec_of([233u8, 3u8, 0u8, 145u8]))));
+      // mov sp, x9
+      assert(has_bytes(b, kb(vec_of([63u8, 1u8, 0u8, 145u8]))));
     },
     Result.Err(e) => {
       printf("encoder bytes refused: {}\n", e);
@@ -129,7 +136,6 @@ test "ulc cut 2: the d-lane and sp-move encoders pin their assembler words" {
     },
   }
 }
-
 test "ulc cut 2: the amd64 disp8/no-disp seat forms pin their encodings" {
   // the store twin: [rdi+8], rbp = 48 89 6F 08; [rdi], rbx = 48 89 1F
   // (mod=00); the load twin: rsp, [rsi+48] = 48 8B 66 30; rbx, [rsi] =
