@@ -63,18 +63,17 @@ symbol-space register).
 ## Where every row is pinned
 
 The binding index from rule to suite is
-[`spec/spec.md`](../spec/spec.md) §11's conformance map. Current
-rows below name existing anchors; the pending row names the fixture
-set that must migrate before C1 may be called landed:
+[`spec/spec.md`](../spec/spec.md) §11's conformance map. Every row
+below names its existing anchors (C1's landing 2026-11-28 retired
+the page's last pending row):
 
 | row | pinned by |
 | --- | --- |
 | `index out of bounds` / `slice out of bounds` | `lang/array_*`, `strops/slicing`, the truncation fuzz leg (truncated sources stay defined) |
-| maximum closed slice bound (defect A9) | new exit-101/stderr regression required by TODO.md W.R19 A9; not currently present |
-| `index out of range` | `lang/make_negative_test`, `lang/make_negative_var_test`, `lang/index_signed_test` |
-| `index out of range` (pending C1) | current `make` anchors above plus `diag/make_count_type_test` and `diag/make_neg_unfit_test`; new conversion fixtures are registered and these anchors migrate at C1's landing |
+| maximum closed slice bound (defect A9) | `lang/slice_closed_max_test.rho` (`a[0..=m]`) and `lang/slice_closed_openlo_max_test.rho` (`a[..=m]`) — both pin exit 101 + stderr on the wrapped-increment shape (W.R19 A9, landed 2026-11-26) |
+| `index out of range` | `lang/make_negative_test`, `lang/make_negative_var_test`, `lang/index_signed_test`, `lang/index_wide_test` (the 64-lane conversion, 2^32+k never reads k), and `diag/make_count_type_test`; C1 landed 2026-11-28 and the old pending row retires with its anchors in place |
 | `division by zero` | `corpus/082_panic_div_test.rho` pins constant `/0`; the runtime matrix is pinned whole on every road — `lang/div_zero_signed_test.rho` (i64), `lang/div_zero_s32_test.rho` (i32), `lang/div_zero_unsigned_test.rho` (usize), `lang/div_zero_u64_test.rho` (u64), `lang/rem_zero_signed_test.rho` (i64), `lang/rem_zero_s32_test.rho` (i32), `lang/rem_zero_test.rho` (usize), `lang/rem_zero_u64_test.rho` (u64) for the guards, `lang/divmin_test.rho` + `lang/modmin_test.rho` for A10's defined MIN/-1 answers |
-| `out of memory` | the allocator's own growth-failure stop (no fixture can force the host's memory ceiling deterministically) |
+| `out of memory` | the allocator's own growth-failure stop; `corpus/095_heap_block_ceiling_test.rho` pins the single-block ceiling deterministically (the refusal fires up front, before any grow — cheap on every road), while the host's own memory ceiling stays unforceable |
 | `stack overflow` | the interpreter's depth cap; `corpus/083_stack_overflow_test.rho` and the smoke batteries' recursion rows |
 | `eq cycle` | `corpus/084_eq_cycle_test.rho` |
 | `hash cycle` | `corpus/085_hash_cycle_test.rho` |
@@ -88,7 +87,7 @@ set that must migrate before C1 may be called landed:
 | `rand: random_get failed` | the wasi host contract plus the seat's own guard (a failing host is not forceable deterministically) |
 | `time: clock_time_get failed` | the wasi host contract plus the seat's own guard (same shape) |
 | `thread: spawn refused by host` | the capability const's compile-time pruning plus the emission seat — the honesty backstop no fixture can reach |
-| `thread: the spawn slot table is full` | the 64-slot table law (`spec/type-system.md` §27) plus the emission seat — forcing 64 live threads is load-dependent, not a fixture's business |
+| `thread: the spawn slot table is full` | `threads/spawn_slots_limit_test.rho` — deterministic (64 sequential spawn+join pairs ride the monotonic claim counter to the ceiling, the 65th birth refuses; no timing rides the verdict); the 64-slot table law itself is `spec/type-system.md` §27 |
 
 A current panic row without its anchor is a defect in this page —
 the catalog and the map move in the same commit or neither moves. A
