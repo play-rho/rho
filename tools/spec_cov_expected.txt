@@ -49,9 +49,15 @@
 # release hold.
 
 # --- uncovered top-level sections -------------------------------------
+# 2026-12-02: formatting §4's row retired — the string row left the
+# fmt-goldens channel for judged fixtures
+# (tests/lang/escape_utf8_verbatim_test.rho labels §4 and holds the
+# valid-UTF-8-verbatim row under fb surface markers;
+# escape_unicode_test.rho + bytes_multibyte_test.rho label it through
+# their §5/spec cross-references). The invalid-byte→hex half stays
+# fmttest's byte rows.
 uncovered: formatting §1      # fmt-goldens (scope prose)
 uncovered: formatting §2      # fmt-goldens (invariants)
-uncovered: formatting §4      # fmt-goldens (literal canonicalization)
 uncovered: formatting §5      # fmt-goldens (shapes)
 uncovered: formatting §6      # fmt-goldens (parenthesization)
 uncovered: formatting §7      # fmt-goldens (conformance)

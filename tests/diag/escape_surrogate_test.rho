@@ -1,0 +1,10 @@
+// spec: syntax §2.5 — a `\u{…}` escape names a SCALAR VALUE:
+// surrogates (D800-DFFF) are not scalars and refuse at the lexer,
+// before any string exists (the self lex's own law comment; this
+// row pins boot's refusal text for the same shape)
+// expect: invalid code point in \u escape
+fn main() -> i32 {
+  let s = "\u{D800}";
+  printf("len={}\n", len(s));
+  return 0;
+}

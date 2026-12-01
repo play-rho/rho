@@ -1,0 +1,21 @@
+// spec: formatting §4 (the string row) — a single-quoted string
+// re-escapes from its DECODED value: a VALID UTF-8 sequence rides
+// as its raw bytes (the law's own spellings: `\u{263A}` prints
+// `☺`, the hex pair rides as `é`), while invalid bytes escape
+// `\xhh` (that half is fmttest's byte rows). The two
+// `// fmt-preserves:`
+// markers hold the verbatim half under the fb instrument: if the
+// printer ever re-escaped valid UTF-8, the payloads would die at
+// the census and the leg would answer RED — the defect-85 class
+// guarded from the authored side. The behavior pins ride §5's
+// byte law: ☺ is three bytes, the pair decodes to é's two.
+// fmt-preserves: "☺"
+// fmt-preserves: "é"
+// exit: 0
+// out: bytes=3 pair=2 eq=true
+fn main() -> i32 {
+  let s = "\u{263A}";
+  let pair = "\xC3\xA9";
+  printf("bytes={} pair={} eq={}\n", len(s), len(pair), pair == "é");
+  return 0;
+}

@@ -1,0 +1,25 @@
+// spec: syntax §2.5 — the `\u{…}` escape encodes its scalar as
+// UTF-8 CONTENT BYTES (the byte law, spec §5), never a raw
+// codepoint word: E9 rides the 2-byte form (equals the literal
+// é), 4E2D the 3-byte form, 80 the 2-byte form's lower edge (7F
+// stays 1 byte — the boundary both ways), and the control set
+// (\0 \t \r) rides one byte each. The file rides its authored
+// escape spellings on purpose — tests/lang is leg 4's tier A
+// (fmt-succeeds), and the DECODER at parse time is part of what
+// this row exercises; fmt's canonicalization of these very
+// spellings is escape_utf8_verbatim_test's law (formatting §4's
+// string row, the fb markers). escapes_test pins the spelling
+// set; this row pins the ENCODINGS those spellings produce.
+// exit: 0
+// out: e9_eq=true e9_len=2
+// out: zh_len=3
+// out: lo_len=2 edge_len=1
+// out: nul=1 tab=1 ret=1
+fn main() -> i32 {
+  let e9 = "\u{E9}";
+  printf("e9_eq={} e9_len={}\n", e9 == "é", len(e9));
+  printf("zh_len={}\n", len("\u{4E2D}"));
+  printf("lo_len={} edge_len={}\n", len("\u{80}"), len("\u{7F}"));
+  printf("nul={} tab={} ret={}\n", len("\0"), len("\t"), len("\r"));
+  return 0;
+}
