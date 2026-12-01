@@ -105,6 +105,22 @@ the alloc's seed/grow ABI documented to the line (the mark's
 vanish reproduces under a debug seat with the alloc's own
 writes traced), THEN the flow re-flies. Nothing here is
 guesswork: every law above carries a measured repro.
+**THE DEBUG SEAT LANDED 2026-12-01 (the same session, the
+tools band)**: `tools/ulc_mark_trace.sh` — the watchpoint
+tracer, the resume's first step automated: given a binary
+and a cell's FILE address (nm's value; lldb rebases at the
+stop-at-entry launch), it runs the proven sequence
+(launch -s; the WRITE watchpoint; bounded continue+bt
+rounds) and reports every write hit's frame IN ORDER — the
+clobberer's identity, read from the binary's own symbols.
+The self-test (`tools/ulc_mark_trace_test.sh`, 5/5, 4.7s)
+proves the mechanics on a synthetic fixture: the victim's
+write named first, the clobberer's second, the order law,
+the honest hit count, and the refusal shapes. The next
+session's resume: rebuild the reverted fixture
+(lock-blocked during the ring's flight), run the tracer on
+the mark cell, and the writer between the mark and the
+miss names itself.
 
 ### CUT 2 — the switch seats (arm64 one seat, two OSes; amd64 its own)
 
