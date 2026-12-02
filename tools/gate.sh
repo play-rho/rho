@@ -162,7 +162,7 @@ leg_desc() {
     11) echo "self parser --dump-ast parity" ;;
     12) echo "truncation fuzz (boot + self parser)" ;;
     13) echo "self checker --dump-types parity" ;;
-    14) echo "docs structure (row D3)" ;;
+    14) echo "docs structure (row D3: sizes, log law, live links)" ;;
     pc) echo "panic catalog coverage (W.R21)" ;;
     eo) echo "the exit-oracle lint (every fixture judged by pins)" ;;
     tb) echo "the tool batteries (c_shadow_lint + modernize_loops + loop_audit + fmt_compare + handtail_census + stdcov)" ;;
@@ -1503,6 +1503,7 @@ leg_13() {
 # dated, no duplicated section headings, every open row indexed in
 # TODO.md is defined in a phase file
 leg_14() {
+    cap 60 python3 tools/link_lint.py || fail "leg 14: link_lint"
     cap 60 sh -c '
 bad=0
 # 1) the size law: docs/ and spec/ hard-capped at 2000 lines;
