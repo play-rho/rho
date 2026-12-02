@@ -77,7 +77,7 @@ the page's last pending row):
 | `stack overflow` | the interpreter's depth cap; `corpus/083_stack_overflow_test.rho` and the smoke batteries' recursion rows |
 | `eq cycle` | `corpus/084_eq_cycle_test.rho` |
 | `hash cycle` | `corpus/085_hash_cycle_test.rho` |
-| `unwrap on empty` | `lang/panic_test` (the one-line law), the Option/Result method rows (`lang/prelude_methods`) |
+| `unwrap on empty` | `corpus/081_panic_unwrap_test.rho` — `Option.get` on `None` is the one-line law; `lang/panic_test` and the method-family rows (`lang/prelude_methods`) ride exit-0 or other pins and never asserted this message (the resolution check's first find, healed 2026-12-02) |
 | `assertion failed` | `lang/assert_panic_test.rho` |
 | `assert_eq failed` | `lang/assert_eq_panic_test.rho` |
 | `the separator is empty` | `std/text_panic_test` |

@@ -42,13 +42,27 @@ Exclusions are explicit prefix rules (boot's own engine trap text —
 behavior); every excluded message is reported, never dropped in
 silence.
 
-The three registered checks per run:
+The four registered checks per run:
   (1) code-only  — a reachable message with no catalog row;
   (2) doc-only   — a catalog row nothing reaches (DOC_ONLY_ALLOW
       holds the registered pending rows, message-keyed);
   (3) unanchored — a current docs row the anchor table does not name
       (a row is anchored when some anchor row's FIRST CELL carries
-      the message as a literal backticked token).
+      the message as a literal backticked token);
+  (4) anchor resolution (cut 3) — the pin table's own citations are
+      checked against the tree, not merely echoed: every fixture-
+      shaped token in a pinned-by cell (a leading tests/ subdirectory
+      is the discriminator) must RESOLVE — an exact `.rho`, a bare
+      stem (its `.rho`, its `_test.rho`, or its prefix family), or a
+      `*` glob — and every resolved row must still ASSERT its
+      messages: some resolved fixture carries the message on a
+      `// err:` pin. A token resolving to nothing is a dead anchor
+      (the renamed/deleted class); a resolved row asserting none of
+      a message it names is unbacked. A row whose pinned-by cell
+      names NO fixture is a prose anchor and must be registered in
+      PROSE_ANCHOR_ALLOW message-keyed with a reason (the honest
+      rows: a host contract no fixture can force); an entry retires
+      when the row gains a fixture.
 
 Plus the catalogs-against-each-other diff: the two COMPLETE tables
 must name the same row set.
@@ -83,6 +97,19 @@ NONLITERAL_ALLOW = {
 
 # ---- catalog rows nothing reaches yet, message-keyed, with a reason ----
 DOC_ONLY_ALLOW = {}
+
+# ---- anchor rows no fixture pins (prose anchors), message-keyed, ----
+# ---- with a reason; an entry retires when the row gains a file ----
+PROSE_ANCHOR_ALLOW = {
+    "rand: random_get failed":
+        "the wasi host contract plus the seat's own guard — a failing"
+        " host is not forceable deterministically",
+    "time: clock_time_get failed":
+        "the wasi host contract plus the seat's own guard (same shape)",
+    "thread: spawn refused by host":
+        "the capability const's compile-time pruning plus the emission"
+        " seat — the honesty backstop no fixture can reach",
+}
 
 # ---- self-minted traps reachable only through a compiler defect ----
 # (an entry retires when the message becomes a catalog row — the
@@ -314,6 +341,99 @@ def parse_anchored(root):
     return anchored
 
 
+def parse_anchor_rows(root):
+    """The pin table as (message_alternatives, pinned_by_cell) pairs —
+    every row the resolution check judges. A row whose first cell
+    carries backticked tokens is a message row (the tokens are the
+    alternatives); one whose first cell is bare text (the defect-
+    named row) is a LABEL row — the label text keys it. Header and
+    separator rows never pass the cell shape."""
+    path = root / "docs/panics.md"
+    lines = path.read_text(errors="replace").split("\n")
+    rows, inside = [], False
+    for ln in lines:
+        if not inside and ln.startswith("## Where every row is pinned"):
+            inside = True
+            continue
+        if inside and ln.startswith("## "):
+            break
+        if inside and ln.startswith("|"):
+            cells = ln.split("|")
+            if len(cells) < 3:
+                continue
+            first = cells[1].strip()
+            pinned = cells[2]
+            if not pinned.strip():
+                continue
+            if first == "row" or set(first) <= {"-", " "}:
+                continue
+            msgs = re.findall(r"`([^`]+)`", cells[1])
+            rows.append((msgs if msgs else [first], pinned))
+    return rows
+
+
+def resolve_anchor(root, tok):
+    """The files one pinned-by token resolves to under tests/ — an
+    exact `.rho` name, a bare stem (its `.rho`, its `_test.rho`, then
+    its whole prefix family — a family stem names the family), or a
+    `*` glob. [] is a dead reference; that is the check's point."""
+    tdir = root / "tests"
+    if tok.endswith("*"):
+        return sorted(p for p in tdir.glob(tok) if p.is_file())
+    if tok.endswith(".rho"):
+        p = tdir / tok
+        return [p] if p.is_file() else []
+    hits = [p for p in (tdir / (tok + ".rho"), tdir / (tok + "_test.rho"))
+            if p.is_file()]
+    hits.extend(p for p in tdir.glob(tok + "*.rho") if p.is_file())
+    seen, out = set(), []
+    for p in hits:
+        if p not in seen:
+            seen.add(p)
+            out.append(p)
+    return out
+
+
+def resolve_anchors(root, message_universe):
+    """The resolution pass over the pin table: (report_counts, dead,
+    unbacked, fresh_prose, stale_prose). A row is FILE-BACKED when
+    any pinned-by token resolves; then every alternative that is a
+    known message must be asserted by some resolved fixture's
+    `// err:` pin (a first-cell token outside the message universe is
+    the row's LABEL, not a message — the defect-named rows). A row
+    with no resolved file is a prose anchor: every alternative must
+    carry a PROSE_ANCHOR_ALLOW entry."""
+    tdir = root / "tests"
+    test_dirs = ({d.name for d in tdir.iterdir() if d.is_dir()}
+                 if tdir.is_dir() else set())
+    dead, unbacked, fresh_prose, stale_prose = [], [], [], []
+    n_file = n_prose = 0
+    for msgs, pinned in parse_anchor_rows(root):
+        toks = [t for t in re.findall(r"`([^`]+)`", pinned)
+                if t.split("/", 1)[0] in test_dirs]
+        files = []
+        for t in toks:
+            r = resolve_anchor(root, t)
+            if r:
+                files.extend(r)
+            else:
+                dead.append(t)
+        if files:
+            n_file += 1
+            texts = [f.read_text(errors="replace") for f in files]
+            for m in msgs:
+                if m not in message_universe:
+                    continue
+                if not any(m in ln for t in texts for ln in t.split("\n")
+                           if ln.lstrip().startswith("// err:")):
+                    unbacked.append(f"{m} (no resolved anchor asserts it)")
+            stale_prose.extend(m for m in msgs if m in PROSE_ANCHOR_ALLOW)
+        else:
+            n_prose += 1
+            fresh_prose.extend(m for m in msgs if m not in PROSE_ANCHOR_ALLOW)
+    return (n_file, n_prose), dead, unbacked, fresh_prose, stale_prose
+
+
 def check(root):
     """Run the whole audit; return (report_lines, exit_code)."""
     out = []
@@ -383,6 +503,17 @@ def check(root):
         out.append("catalog drift: none (both tables name the same rows)")
     gap("unanchored (a row the anchor table does not name)",
         set(docs) - anchored)
+    (n_file, n_prose), dead, unbacked, fresh_prose, stale_prose = \
+        resolve_anchors(root, union | full)
+    out.append(f"anchor resolution: {n_file} file-backed,"
+               f" {n_prose} prose-anchored (all registered)")
+    gap("dead anchor (a pinned-by fixture resolves to no file)", dead)
+    gap("unbacked anchor (a message no resolved fixture asserts)",
+        unbacked)
+    gap("prose anchor (register it — no fixture pins the row)",
+        fresh_prose)
+    gap("stale prose-anchored allowlist (the row gained a fixture)",
+        stale_prose)
     gap("host anchor lost (a host stop's literal left boot/src)",
         host_missing)
 
@@ -398,9 +529,15 @@ def main():
                     help="register a pending catalog row (the battery's"
                     " mini tree seeds one; the real tree's DOC_ONLY_ALLOW"
                     " holds its own)")
+    ap.add_argument("--prose-allow", action="append", default=[],
+                    help="register a prose-anchored catalog row (the"
+                    " battery's mini tree seeds its own; the real tree's"
+                    " PROSE_ANCHOR_ALLOW holds its own)")
     args = ap.parse_args()
     for m in args.doc_allow:
         DOC_ONLY_ALLOW[m] = "battery-injected pending row"
+    for m in args.prose_allow:
+        PROSE_ANCHOR_ALLOW[m] = "battery-injected prose anchor"
     root = Path(args.root)
     if not (root / "docs/panics.md").exists():
         print(f"parse error: {root} does not look like the tree"

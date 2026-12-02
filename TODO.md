@@ -1149,6 +1149,30 @@ the landed slices — lives in the phase file; this is the map onto them.
       returns`) and carry INTERNAL_TRAP_ALLOW entries that say so
       out loud, retiring if either ever becomes a real row; the
       battery is 15 rows.*
+      *Cut 3 landed 2026-12-02 (session 212, tools-only — the
+      catalog's fixture anchors become checked facts): check (4),
+      ANCHOR RESOLUTION — the pin table's citations are now judged
+      against the tree, not echoed. Every fixture-shaped token in a
+      pinned-by cell (a leading `tests/` subdirectory is the
+      discriminator) must RESOLVE — an exact `.rho`, a bare stem
+      (its `.rho`, its `_test.rho`, or its whole prefix family), or
+      a `*` glob — and every resolved message row must still be
+      ASSERTED by some resolved fixture's `// err:` pin (a
+      non-backticked first cell is a label row — the defect-named
+      A9 row — keyed by its text, its citations still resolved). A
+      dead token, an unbacked message, or a row no fixture pins
+      trips the run; the prose rows (rand/time/spawn-refused — host
+      contracts no fixture can force) register message-keyed in
+      PROSE_ANCHOR_ALLOW with the page's own reasons, entries
+      retiring when the row gains a fixture. The first flight found
+      one real row: `unwrap on empty`'s anchor cited
+      `lang/panic_test` (asserts `deliberate`) and
+      `lang/prelude_methods` (an exit-0 surface row) — neither ever
+      asserted the message; the anchor heals to
+      `corpus/081_panic_unwrap_test.rho`, the one fixture that
+      pins it. The battery grows 16 → 20 rows (dead / unbacked /
+      stale-prose / family-glob), the gate's sc comment re-counts.*
+
 
 Sequencing of the new register (the user directive: windows last,
 the rest soon): the 0.3.0 tag closes → **N1.d1** (smallest,

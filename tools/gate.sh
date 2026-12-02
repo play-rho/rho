@@ -1610,7 +1610,7 @@ leg_tw() {
 # the two instruments that sat green outside the gate — the
 # silent-rot class again: spec_cov's label-vs-heading matrix
 # against its registered residual (spec-section drift trips both
-# ways), and panic_cov's own 16-row battery. The parent verdict
+# ways), and panic_cov's own 20-row battery. The parent verdict
 # itself already seats at leg pc, so it is not re-flown here.
 # Seconds each. Tier 0.
 leg_sc() {

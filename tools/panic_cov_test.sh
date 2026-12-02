@@ -21,6 +21,10 @@
 #  14  internal-trap retirement: the message became a catalog row
 #  15  self nonliteral slot: an unregistered dynamic minter trips
 #  16  a concatenated slot registers AND surfaces its literal
+#  17  dead anchor: a pinned-by fixture resolves to no file
+#  18  unbacked anchor: the resolved fixture drifted off the message
+#  19  stale prose allowlist: the prose row gained its fixture
+#  20  family resolution: the glob form resolves and stays green
 #
 # Output: one ok/FAIL line per row, then N/M passed; nonzero exit
 # on any FAIL.
@@ -37,7 +41,10 @@ else echo "FAIL $tot - $2"; fi }
 # preserves numbering).
 mini_tree() {
     rm -rf "$1"
-    mkdir -p "$1/boot/src" "$1/boot/prelude" "$1/std/x" "$1/docs"
+    mkdir -p "$1/boot/src" "$1/boot/prelude" "$1/std/x" "$1/docs" "$1/tests/lang"
+    # the fixture backing the resolution checks: one judged err pin
+    # (the tool reads it, never compiles it)
+    printf '// exit: 101\n// err: panic: a\nfn main() -> i32 {\n  let n: Option[i32] = Option.None;\n  let v = n.get();\n  return 0;\n}\n' > "$1/tests/lang/a_test.rho"
     cat > "$1/boot/src/kern.c" <<'EOF'
 // the host stops' strings live in this file: stack overflow,
 // out of memory, eq cycle, hash cycle
@@ -59,12 +66,15 @@ EOF
     for m in a b "stack overflow" "out of memory" "eq cycle" "hash cycle" "index out of range"; do
         printf '| `%s` | when |\n' "$m"
     done > "$1/catalog.rows"
-    # docs catalog + anchor table (every row named backticked)
+    # docs catalog + anchor table (every row named backticked; `a`
+    # rides its fixture so the resolution check exercises the
+    # file-backed path, the rest stay prose rows)
     {
         printf '# t\n\n## The catalog (complete)\n\n| panic | when |\n| --- | --- |\n'
         cat "$1/catalog.rows"
         printf '\n## Where every row is pinned\n\n| row | pinned by |\n| --- | --- |\n'
-        awk '{ print substr($0, 1, index($0, "| when")-2) " | the seat |" }' "$1/catalog.rows"
+        awk '{ pin = "the seat"; if ($0 ~ /^\| `a` \|/) pin = "`lang/a_test`";
+              print substr($0, 1, index($0, "| when")-2) " | " pin " |" }' "$1/catalog.rows"
     } > "$1/docs/panics.md"
     {
         printf '# t\n\n## 3. Panic catalog (complete)\n\n| panic | when |\n| --- | --- |\n'
@@ -79,9 +89,17 @@ EOF
 # the mini tree seeds `index out of range` as its pending row —
 # the real tree's DOC_ONLY_ALLOW retired at C1's landing (the row
 # became code-backed), so the battery registers its own via the
-# tool's --doc-allow seat
+# tool's --doc-allow seat; its prose anchor rows (`b`, the four host
+# stops, the pending row itself) register through --prose-allow the
+# same way — the real tree's PROSE_ANCHOR_ALLOW holds its own three
 pc() { python3 tools/panic_cov.py --root "$1" \
-    --doc-allow 'index out of range' 2>&1; }
+    --doc-allow 'index out of range' \
+    --prose-allow 'b' \
+    --prose-allow 'stack overflow' \
+    --prose-allow 'out of memory' \
+    --prose-allow 'eq cycle' \
+    --prose-allow 'hash cycle' \
+    --prose-allow 'index out of range' 2>&1; }
 
 # ---- 1: the real tree is green -----------------------------------------------
 # the real tree's allowlists are its own (the flag would mark the
@@ -252,6 +270,59 @@ pc "$T" > /tmp/pcov_t16.log 2>&1; rc=$?
 grep -q '^nonliteral message slot (register it with a reason): 1$' /tmp/pcov_t16.log \
     && grep -q '  part:' /tmp/pcov_t16.log && [ "$rc" -eq 1 ]
 row $? "concatenated slot registers and surfaces its literal (rc $rc)"
+
+# ---- 17: dead anchor trips -------------------------------------------------
+mini_tree "$T"
+python3 - "$T" <<'EOF'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]) / "docs/panics.md"
+p.write_text(p.read_text().replace("| `a` | `lang/a_test` |",
+                                   "| `a` | `lang/gone_test` |"))
+EOF
+pc "$T" > /tmp/pcov_t17.log 2>&1; rc=$?
+grep -q '^dead anchor (a pinned-by fixture resolves to no file): 1$' /tmp/pcov_t17.log \
+    && grep -q '  lang/gone_test' /tmp/pcov_t17.log && [ "$rc" -eq 1 ]
+row $? "dead anchor trips and names the token (rc $rc)"
+
+# ---- 18: unbacked anchor trips ----------------------------------------------
+# the drift shape: the fixture keeps its exit pin but LOSES the err
+# pin (a one-letter message would otherwise substring-match the
+# `panic:` prefix every err line carries)
+mini_tree "$T"
+printf '// exit: 101\nfn main() -> i32 {\n  return 0;\n}\n' > "$T/tests/lang/a_test.rho"
+pc "$T" > /tmp/pcov_t18.log 2>&1; rc=$?
+grep -q '^unbacked anchor (a message no resolved fixture asserts): 1$' /tmp/pcov_t18.log \
+    && grep -q '  a (no resolved anchor asserts it)' /tmp/pcov_t18.log && [ "$rc" -eq 1 ]
+row $? "unbacked anchor trips when the fixture drifts off the message (rc $rc)"
+
+# ---- 19: stale prose allowlist ------------------------------------------------
+mini_tree "$T"
+printf '// exit: 101\n// err: panic: b\n' > "$T/tests/lang/b_test.rho"
+python3 - "$T" <<'EOF'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]) / "docs/panics.md"
+p.write_text(p.read_text().replace("| `b` | the seat |", "| `b` | `lang/b_test` |"))
+EOF
+pc "$T" > /tmp/pcov_t19.log 2>&1; rc=$?
+grep -q '^stale prose-anchored allowlist (the row gained a fixture): 1$' /tmp/pcov_t19.log \
+    && [ "$rc" -eq 1 ]
+row $? "stale prose allowlist retires when the row gains its fixture (rc $rc)"
+
+# ---- 20: family resolution stays green ----------------------------------------
+mini_tree "$T"
+printf '// exit: 101\n// err: panic: a\n' > "$T/tests/lang/a2_test.rho"
+python3 - "$T" <<'EOF'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]) / "docs/panics.md"
+p.write_text(p.read_text().replace("| `a` | `lang/a_test` |", "| `a` | `lang/a_*` |"))
+EOF
+pc "$T" > /tmp/pcov_t20.log 2>&1; rc=$?
+grep -q '^anchor resolution: 1 file-backed, 6 prose-anchored (all registered)$' /tmp/pcov_t20.log \
+    && grep -q '^verdict: ok$' /tmp/pcov_t20.log && [ "$rc" -eq 0 ]
+row $? "family glob resolves; verdict green (rc $rc)"
 
 echo "$pass/$tot passed"
 [ "$pass" -eq "$tot" ]
