@@ -669,6 +669,7 @@ ok   file:tests/self/runner/file_expect_test.rho
 ok   file:tests/self/runner/file_ok_test.rho
 ok   file:tests/self/runner/fuel_pin_test.rho
 ok   file:tests/std/algorithms_test.rho
+ok   file:tests/std/bytebuf_span_test.rho
 ok   file:tests/std/bytebuf_test.rho
 ok   file:tests/std/collections_api_test.rho
 ok   file:tests/std/collections_f3_test.rho
@@ -720,6 +721,7 @@ ok   file:tests/std/utf8_test.rho
 ok   file:tests/std/vec_growth_struct_test.rho
 ok   file:tests/std/wasi_fdstat_test.rho
 ok   file:tests/std/wasi_test.rho
+ok   file:tests/std/wasm_accessor_test.rho
 ok   file:tests/std/wasm_bits_test.rho
 ok   file:tests/std/wasm_test.rho
 ok   file:tests/std/weak_accessor_test.rho
@@ -744,4 +746,4 @@ ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-746/746 passed
+748/748 passed

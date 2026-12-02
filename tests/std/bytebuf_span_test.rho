@@ -1,0 +1,30 @@
+// spec: std.collections — ByteBuf.push_span, the byte-span append
+// the stdcov census's first sweep found unnamed by the suite: the
+// encoder's plain runs ride it (push_str(s[a..b]) would
+// materialize a fresh string per call), so the pins cover the
+// span copy's edges — a mid-string span, a whole-string span, an
+// empty span, and the fill order across alternating spans and
+// push_str — all through to_string, which the buffer's own law
+// renders byte-for-byte.
+// exit: 0
+// out: hello
+// out: hellosay
+// out: hellosay
+// out: oneTWOthree
+use std.collections.ByteBuf;
+fn main() -> i32 {
+  let s = "say hello now";
+  let mut b = ByteBuf.with_capacity(4);
+  b.push_span(s, 4, 9);
+  printf("{}\n", b.to_string());
+  b.push_span(s, 0, 3);
+  printf("{}\n", b.to_string());
+  b.push_span(s, 7, 7);
+  printf("{}\n", b.to_string());
+  let mut c = ByteBuf.default();
+  c.push_str("one");
+  c.push_span("TWO!!", 0, 3);
+  c.push_str("three");
+  printf("{}\n", c.to_string());
+  return 0;
+}

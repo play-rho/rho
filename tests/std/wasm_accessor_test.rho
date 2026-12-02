@@ -1,0 +1,77 @@
+// spec: std.wasm — the module reader's accessor family the suite
+// had never named (the stdcov census's first sweep): len_types,
+// func_tyidx_at, len_globals, len_exports, len_elems, len_datas,
+// each_code, each_code_indexed, and each_name. The builder's add_*
+// side and the len_funcs/len_imports/len_names readers ride
+// wasm_test; these readers are pure in-memory section views over a
+// module built here (no file, no engine — deterministic order is
+// the Vec insertion order).
+// exit: 0
+// out: types 2 ty 1,0
+// out: g1 x2 el1 d1
+// out: code locals=3 body=7 b0=65
+// out: code@0 locals=3 body=7
+// out: name 0=run
+// out: name 1=helper
+use std.collections.Vec;
+use std.wasm;
+use std.wasm.Data;
+use std.wasm.Elem;
+use std.wasm.Export;
+use std.wasm.Func;
+use std.wasm.FuncType;
+use std.wasm.Global;
+use std.wasm.Module;
+use std.wasm.NameEnt;
+fn build() -> Module {
+  let mut m = wasm.new_module();
+  let mut p1: Vec[u8] = Vec.default();
+  p1.push(127);
+  let mut r1: Vec[u8] = Vec.default();
+  r1.push(126);
+  m.add_type(FuncType.new(p1, r1));
+  let mut p2: Vec[u8] = Vec.default();
+  let mut r2: Vec[u8] = Vec.default();
+  m.add_type(FuncType.new(p2, r2));
+  m.add_func(1);
+  m.add_func(0);
+  let mut init: Vec[u8] = Vec.default();
+  init.push(65);
+  init.push(0);
+  init.push(11);
+  m.add_global(Global.new(127, 0, init));
+  m.add_export(Export.new("run", 0, 0));
+  m.add_export(Export.new("mem", 2, 0));
+  let mut fs: Vec[i32] = Vec.default();
+  fs.push(0);
+  m.add_elem(Elem.new(0, fs));
+  let mut bs: Vec[u8] = Vec.default();
+  bs.push(1);
+  bs.push(2);
+  bs.push(3);
+  m.add_data(Data.new(0, bs));
+  m.add_name(NameEnt.new(0, "run"));
+  m.add_name(NameEnt.new(1, "helper"));
+  let mut loc: Vec[u8] = Vec.default();
+  loc.push(1);
+  loc.push(1);
+  loc.push(127);
+  let body = make([]u8, 7, 65);
+  m.add_code(Func.new(loc, body));
+  return m;
+}
+fn main() -> i32 {
+  let m = build();
+  printf("types {} ty {},{}\n", m.len_types(), m.func_tyidx_at(0), m.func_tyidx_at(1));
+  printf("g{} x{} el{} d{}\n", m.len_globals(), m.len_exports(), m.len_elems(), m.len_datas());
+  m.each_code(fn(locals: Vec[u8], body: []u8) {
+    printf("code locals={} body={} b0={}\n", locals.len(), len(body), body[0]);
+  });
+  m.each_code_indexed(fn(i: usize, locals: Vec[u8], body: []u8) {
+    printf("code@{} locals={} body={}\n", i, locals.len(), len(body));
+  });
+  m.each_name(fn(idx: i32, name: string) {
+    printf("name {}={}\n", idx, name);
+  });
+  return 0;
+}
