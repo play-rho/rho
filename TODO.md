@@ -856,6 +856,68 @@ the landed slices — lives in the phase file; this is the map onto them.
       `spec/type-system.md` §17/§20/§24–§26/§28.2,
       `spec/module-system.md` §2/§8, `spec/spec.md` §1.1/§3/§6,
       `spec/formatting.md` §8/§9
+- [ ] **W.recupd (0.4.x)** — the record-update follow-ups (registered
+      2026-12-03, session 213, docs-first off the measured probes —
+      the A10 precedent; both finds are B4-lane follow-ups the
+      session's own coverage audit caught while the G6 ring held
+      leg 2, so each heal is park-gated: Find B needs the boot
+      rebuild, Find A needs the libs window). **Find A — the self
+      check never refuses the enum-typed field**: boot's
+      record-update seat refuses an enum-typed field by name,
+      listed and unlisted (`check_expr.c:1553-1561` and the
+      unlisted walk below it — "the record update's enum-typed
+      field '%s' rides a later cut (the copy's retain walks by
+      tag)"); the self's seat (`check/exprty.rho:1107-1172`) has no
+      enum law at all — the tree's only "by tag" mention is the
+      lower's own comment (`ir/lowval.rho:1123`) CLAIMING the check
+      refuses, and the else branch it guards would `Load(Ref, off)`
+      the enum's tag slot and `k.retain` it (a small integer
+      dereferenced as a pointer — the corruption class, never
+      reached on boot because boot refuses first). Measured
+      2026-12-03 under boot: both spellings refuse with the named
+      text; the struct-typed field control passes whole (`5 1` —
+      the law does not over-fire on struct Apps). The self road's
+      behavioral answer rides the park (the lock law). The heal:
+      the twin refusal in exprty's listed walk (after the
+      visibility check, before the initializer walk, on the
+      SUBSTITUTED field type — boot substitutes before its TY_APP
+      test) plus the unlisted walk (the self has no walk over the
+      decl's unlisted fields today — a new loop skipping the
+      listed names), boot's text byte-for-byte; diag fixtures for
+      both spellings judged under both runners, red-before on self
+      until the twin lands (so the fixtures ride the heal's own
+      commit). The generic-indirection question rides the same
+      window's measurement: boot's test reads the substituted type,
+      so a Var position survives the abstract body — whether the
+      INSTANTIATED call re-refuses decides whether the mono body
+      re-checks the seat (measure before pinning). **Find B — the
+      monomorphizer loses the record update's base**:
+      `clone_subst`'s `ND_STRUCT_LIT` case (`check2_mono.c:266-283`)
+      clones segs/targs/fnames/fvals and never `u.agg.base`, so a
+      record update inside a generic fn body arrives at the
+      instance as a PLAIN literal. Measured 2026-12-03 under boot:
+      `upd[K](k: K, base: S) -> S { S { ..base, n: 7 } }` called
+      with `f=42` answers `s2.f=0` — param-base and let-base
+      shapes alike, silently; the SAME shape in a non-generic fn
+      answers 42 on both emit branches (the paren probe forces the
+      `!base_slotted` road and it copies), and with a MANAGED
+      unlisted field the instance's own re-check refuses "field
+      'name' must be initialized ('string' is not zero-safe)" —
+      the plain-literal completeness path, the base gone before
+      emit ever sees it. The heal is one line —
+      `m->u.agg.base = n->u.agg.base ? clone_subst(c,
+      n->u.agg.base, subs) : NULL;` — plus the positive fixture
+      (generic-body updates copy their unlisted fields, judged
+      under both runners; inst_family carries no AST clone of its
+      own, so the self likely never loses the base — measure the
+      probe on the self road before pinning). The two heals are
+      one boot-side and one self-side cut; the fixtures may share
+      one landing when the park opens the lanes. Acceptance: the
+      probes' fixtures green on both roads, red-before evidence
+      recorded (the Find B probe answers 0 under today's boot; the
+      Find A probes refuse under boot and ride silently on self),
+      the suite byte-green, the canaries re-pinned where the
+      emission moved them.
 - [x] **W.R20 — the gate's own runtime** (registered 2026-11-24; can
       land before W.R19, it changes no language semantics). Measured:
       gate #4 is **39m38s**, of which the self printer's leg alone is
