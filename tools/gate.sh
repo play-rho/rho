@@ -155,7 +155,7 @@ leg_desc() {
     6c) echo "std.fs cross-runtime" ;;
     7)  echo "conformance map (resolution + no empty rows)" ;;
     8)  echo "dump determinism (tokens + types)" ;;
-    9)  echo "port map" ;;
+    9)  echo "port map (battery + drift)" ;;
     9c) echo "wide-row seat law (no by-value IrOp/Term returns)" ;;
     9b) echo "ABI records on emitted binaries" ;;
     10) echo "self lexer --dump-tokens parity" ;;
@@ -1446,6 +1446,7 @@ exit $bad' || fail "dump determinism"
 
 # ---- 9: the port map (H0.3) ----------------------------------------------------------
 leg_9() {
+    cap 60 sh tools/portmap_test.sh || fail "leg 9: portmap_test"
     cap 60 python3 tools/portmap.py --check || fail "port map drift"
 }
 

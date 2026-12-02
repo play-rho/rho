@@ -14,11 +14,14 @@ for those the gate refuses empty counterpart rows. Count drift —
 a suite gaining or losing cases without the map being regenerated
 — is refused for every suite.
 
-Usage:  python3 tools/portmap.py [--check]
+Usage:  python3 tools/portmap.py [--check] [--root DIR]
         --check: regenerate to a temp file and diff against the
         committed map; exit 1 on drift (the gate's leg), 0 clean.
+        --root DIR re-points the tree (the battery's miniature
+        rows ride it; the committed map lives under <root>/tests).
 """
 
+import argparse
 import os
 import re
 import sys
@@ -214,8 +217,8 @@ SUITE_FILES = [
 ]
 
 
-def suite_cases(name):
-    path = os.path.join(ROOT, "boot", "src", f"{name}test.c")
+def suite_cases(root, name):
+    path = os.path.join(root, "boot", "src", f"{name}test.c")
     if not os.path.exists(path):
         return None
     src = open(path).read()
@@ -224,7 +227,7 @@ def suite_cases(name):
     return fns
 
 
-def gen_map():
+def gen_map(root):
     lines = [
         "# tests/self/portmap.md — the boot -> self port map (H0.3)",
         "",
@@ -237,7 +240,7 @@ def gen_map():
         "|---|---|---|---|",
     ]
     for name in SUITE_FILES:
-        fns = suite_cases(name)
+        fns = suite_cases(root, name)
         if fns is None:
             continue
         for fn in fns:
@@ -250,9 +253,16 @@ def gen_map():
 
 
 def main():
-    check = "--check" in sys.argv
-    out = gen_map()
-    path = os.path.join(ROOT, "tests", "self", "portmap.md")
+    ap = argparse.ArgumentParser(description="the H0.3 port map")
+    ap.add_argument("--check", action="store_true",
+                    help="diff the regenerated map against the committed"
+                    " one; exit 1 on drift")
+    ap.add_argument("--root", default=ROOT,
+                    help="the tree to scan (default: this checkout)")
+    args = ap.parse_args()
+    check = args.check
+    out = gen_map(args.root)
+    path = os.path.join(args.root, "tests", "self", "portmap.md")
     if check:
         if not os.path.exists(path):
             print("portmap: tests/self/portmap.md missing — regenerate")
