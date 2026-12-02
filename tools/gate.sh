@@ -166,7 +166,7 @@ leg_desc() {
     pc) echo "panic catalog coverage (W.R21)" ;;
     eo) echo "the exit-oracle lint (every fixture judged by pins)" ;;
     tb) echo "the tool batteries (c_shadow_lint + modernize_loops + loop_audit + fmt_compare + handtail_census)" ;;
-    tw) echo "the tool self-tests (cap rows + exit-oracle-lint rows + the selfcli collision/crlf/debug trio)" ;;
+    tw) echo "the tool self-tests (cap rows + exit-oracle-lint rows + the prelude embed + the selfcli collision/crlf/debug trio)" ;;
     sc) echo "the coverage instruments (spec_cov --expect + the panic_cov self-test)" ;;
     15) echo "native ring CI form (--skip-child: legs 1+3+4 over the parked child)" ;;
     15b) echo "child canary (N1.isl-lane: the parked child vs the interpreter)" ;;
@@ -1603,6 +1603,7 @@ leg_tb() {
 leg_tw() {
     cap 60 sh tools/cap_test.sh || fail "leg tw: cap_test"
     cap 60 sh tools/exit_oracle_lint_test.sh || fail "leg tw: exit_oracle_lint_test"
+    cap 60 sh tools/embed_prelude_test.sh || fail "leg tw: embed_prelude_test"
     cap 60 sh tools/selfcli_collision_test.sh || fail "leg tw: selfcli_collision_test"
     cap 60 sh tools/selfcli_crlf_test.sh || fail "leg tw: selfcli_crlf_test"
     cap 60 sh tools/selfcli_debug_test.sh || fail "leg tw: selfcli_debug_test"
