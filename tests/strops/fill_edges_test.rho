@@ -1,0 +1,172 @@
+// spec: spec §5 — strings are byte sequences; the fill kernel's
+// edge lengths. Every append, whole cat, slice copy, builder push
+// and with_capacity fill rides one word-wide fill body with a byte
+// tail (P5 cut 2), so the seam lengths (8k±1), the zero row, and
+// drifting destination offsets are pinned WHOLE per row — len,
+// the byte checksum, and the head/tail bytes — a body or tail
+// defect scrambles bytes, not just counts. The byte checksum also
+// pins ORDER against edge-only corruption: a swap that keeps the
+// sum loses to the head/tail pair at every row's own endpoints.
+// exit: 0
+// out: app n=0 len=0 sum=0
+// out: cat n=0 len=0 sum=0
+// out: app n=1 len=1 sum=97 head=97 tail=97
+// out: cat n=1 len=2 sum=194 head=97 tail=97
+// out: app n=2 len=2 sum=195 head=97 tail=98
+// out: app n=3 len=3 sum=294 head=97 tail=99
+// out: app n=4 len=4 sum=394 head=97 tail=100
+// out: app n=5 len=5 sum=495 head=97 tail=101
+// out: app n=6 len=6 sum=597 head=97 tail=102
+// out: app n=7 len=7 sum=700 head=97 tail=103
+// out: cat n=7 len=14 sum=1400 head=97 tail=103
+// out: slice n=7 len=5 sum=500 head=98 tail=102
+// out: app n=8 len=8 sum=804 head=97 tail=104
+// out: cat n=8 len=16 sum=1608 head=97 tail=104
+// out: slice n=8 len=6 sum=603 head=98 tail=103
+// out: app n=9 len=9 sum=909 head=97 tail=105
+// out: cat n=9 len=18 sum=1818 head=97 tail=105
+// out: slice n=9 len=7 sum=707 head=98 tail=104
+// out: app n=10 len=10 sum=1015 head=97 tail=106
+// out: slice n=10 len=8 sum=812 head=98 tail=105
+// out: app n=11 len=11 sum=1122 head=97 tail=107
+// out: slice n=11 len=9 sum=918 head=98 tail=106
+// out: app n=12 len=12 sum=1230 head=97 tail=108
+// out: slice n=12 len=10 sum=1025 head=98 tail=107
+// out: app n=13 len=13 sum=1339 head=97 tail=109
+// out: slice n=13 len=11 sum=1133 head=98 tail=108
+// out: app n=14 len=14 sum=1449 head=97 tail=110
+// out: slice n=14 len=12 sum=1242 head=98 tail=109
+// out: app n=15 len=15 sum=1560 head=97 tail=111
+// out: cat n=15 len=30 sum=3120 head=97 tail=111
+// out: slice n=15 len=13 sum=1352 head=98 tail=110
+// out: app n=16 len=16 sum=1672 head=97 tail=112
+// out: cat n=16 len=32 sum=3344 head=97 tail=112
+// out: slice n=16 len=14 sum=1463 head=98 tail=111
+// out: app n=17 len=17 sum=1785 head=97 tail=113
+// out: cat n=17 len=34 sum=3570 head=97 tail=113
+// out: slice n=17 len=15 sum=1575 head=98 tail=112
+// out: app n=18 len=18 sum=1899 head=97 tail=114
+// out: slice n=18 len=16 sum=1688 head=98 tail=113
+// out: app n=19 len=19 sum=2014 head=97 tail=115
+// out: slice n=19 len=17 sum=1802 head=98 tail=114
+// out: app n=20 len=20 sum=2130 head=97 tail=116
+// out: slice n=20 len=18 sum=1917 head=98 tail=115
+// out: app n=21 len=21 sum=2247 head=97 tail=117
+// out: slice n=21 len=19 sum=2033 head=98 tail=116
+// out: app n=22 len=22 sum=2365 head=97 tail=118
+// out: slice n=22 len=20 sum=2150 head=98 tail=117
+// out: app n=23 len=23 sum=2484 head=97 tail=119
+// out: cat n=23 len=46 sum=4968 head=97 tail=119
+// out: slice n=23 len=21 sum=2268 head=98 tail=118
+// out: app n=24 len=24 sum=2604 head=97 tail=120
+// out: cat n=24 len=48 sum=5208 head=97 tail=120
+// out: slice n=24 len=22 sum=2387 head=98 tail=119
+// out: vec n=0 len=0 sum=0
+// out: vec n=1 len=1 sum=171 head=171 tail=171
+// out: vec n=7 len=7 sum=1197 head=171 tail=171
+// out: vec n=8 len=8 sum=1368 head=171 tail=171
+// out: vec n=9 len=9 sum=1539 head=171 tail=171
+// out: vec n=15 len=15 sum=2565 head=171 tail=171
+// out: vec n=16 len=16 sum=2736 head=171 tail=171
+// out: vec n=17 len=17 sum=2907 head=171 tail=171
+// out: vec n=23 len=23 sum=3933 head=171 tail=171
+// out: vec n=24 len=24 sum=4104 head=171 tail=171
+// out: buf len=26 sum=2847 head=97 tail=122
+use std.collections.ByteBuf;
+use std.collections.Vec;
+fn main() -> i32 {
+  let alphabet = "abcdefghijklmnopqrstuvwxyz";
+  // lane 1 — the append sweep, every length 0..=24: one-byte
+  // slices appended onto the accumulator, the destination offset
+  // drifting mod 8 at every step, the byte tail walking every edge
+  let mut n: usize = 0;
+  while n <= 24 {
+    let mut s = "";
+    let mut i: usize = 0;
+    while i < n {
+      s = s + alphabet[i..i + 1];
+      i += 1;
+    }
+    let mut sum: u64 = 0;
+    let mut j: usize = 0;
+    while j < len(s) {
+      sum += s[j] as u64;
+      j += 1;
+    }
+    if n == 0 {
+      printf("app n={} len={} sum={}\n", n, len(s), sum);
+    } else {
+      printf("app n={} len={} sum={} head={} tail={}\n", n, len(s), sum, s[0] as u64, s[n - 1] as u64);
+    }
+    // lane 2 — the whole cat at the word seams: the accumulator +
+    // itself, a 2n-byte copy at a drifted offset
+    if n == 0 || n == 1 || n == 7 || n == 8 || n == 9 || n == 15 || n == 16 || n == 17 || n == 23 || n == 24 {
+      let t = s + s;
+      let mut sumt: u64 = 0;
+      let mut k: usize = 0;
+      while k < len(t) {
+        sumt += t[k] as u64;
+        k += 1;
+      }
+      if n == 0 {
+        printf("cat n={} len={} sum={}\n", n, len(t), sumt);
+      } else {
+        printf("cat n={} len={} sum={} head={} tail={}\n", n, len(t), sumt, t[0] as u64, t[2 * n - 1] as u64);
+      }
+    }
+    // lane 3 — the mid-slice copy at offset 1 at the word seams:
+    // length n-2 read one byte into the block, a fresh fill at an
+    // odd source offset
+    if n >= 7 {
+      let m = s[1..n - 1];
+      let mut summ: u64 = 0;
+      let mut k2: usize = 0;
+      while k2 < len(m) {
+        summ += m[k2] as u64;
+        k2 += 1;
+      }
+      printf("slice n={} len={} sum={} head={} tail={}\n", n, len(m), summ, m[0] as u64, m[n - 3] as u64);
+    }
+    n += 1;
+  }
+  // lane 4 — the scalar make fill at the word seams: the slice
+  // make's cap-element fill walks the same body (with_capacity's
+  // own fill never passes its n=0 length, so the slice make is the
+  // observable seat), every element the same byte
+  let fill: u8 = 171;
+  let mut m2: usize = 0;
+  while m2 <= 24 {
+    if m2 == 0 || m2 == 1 || m2 == 7 || m2 == 8 || m2 == 9 || m2 == 15 || m2 == 16 || m2 == 17 || m2 == 23 || m2 == 24 {
+      let v: []u8 = make([]u8, m2, fill);
+      let mut sumv: u64 = 0;
+      let mut k3: usize = 0;
+      while k3 < m2 {
+        sumv += v[k3] as u64;
+        k3 += 1;
+      }
+      if m2 == 0 {
+        printf("vec n={} len={} sum={}\n", m2, len(v), sumv);
+      } else {
+        printf("vec n={} len={} sum={} head={} tail={}\n", m2, len(v), sumv, v[0] as u64, v[m2 - 1] as u64);
+      }
+    }
+    m2 += 1;
+  }
+  // lane 5 — the builder lane: odd fragments pushed at drifting
+  // offsets through ByteBuf, to_string's whole-copy read back
+  let mut b = ByteBuf.with_capacity(3);
+  b.push_str("abc");
+  b.push_span(alphabet, 3, 10);
+  b.push_str("kl");
+  b.push_span(alphabet, 12, 24);
+  b.push_str("yz");
+  let built = b.to_string();
+  let mut sumb: u64 = 0;
+  let mut k4: usize = 0;
+  while k4 < len(built) {
+    sumb += built[k4] as u64;
+    k4 += 1;
+  }
+  printf("buf len={} sum={} head={} tail={}\n", len(built), sumb, built[0] as u64, built[25] as u64);
+  return 0;
+}
