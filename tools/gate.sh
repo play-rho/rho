@@ -48,7 +48,7 @@
 #         5 wasm-validate over every emitted binary (external leg)
 #         6 wasmtime run of the corpus, stdout+exit vs goldens
 #         6b/6c std.io / std.fs across both runtimes
-#         7 the §11 conformance map, no empty rows
+#         7 the §11 conformance map, resolution + no empty rows
 #         8 dump determinism (tokens + types, twice each)
 #         9 the self-test port map; 9c the wide-row seat law;
 #         9b the ABI records law on emitted binaries
@@ -153,7 +153,7 @@ leg_desc() {
     6)  echo "wasmtime run of the corpus" ;;
     6b) echo "std.io cross-runtime" ;;
     6c) echo "std.fs cross-runtime" ;;
-    7)  echo "conformance map" ;;
+    7)  echo "conformance map (resolution + no empty rows)" ;;
     8)  echo "dump determinism (tokens + types)" ;;
     9)  echo "port map" ;;
     9c) echo "wide-row seat law (no by-value IrOp/Term returns)" ;;
@@ -1411,9 +1411,11 @@ leg_6c() {
 
 # ---- 7: the conformance map ----------------------------------------------------------
 leg_7() {
+    cap 60 sh tools/conformance_test.sh || fail "leg 7: conformance_test"
     cap 60 python3 tools/conformance.py > /tmp/gate-map.log \
         || { tail -4 /tmp/gate-map.log; fail "empty conformance rows"; }
     grep -q "no empty rows" /tmp/gate-map.log || fail "map summary"
+    grep -q "no dead refs" /tmp/gate-map.log || fail "map resolution"
 }
 
 # ---- 8: dump determinism (H0.1) ------------------------------------------------------
