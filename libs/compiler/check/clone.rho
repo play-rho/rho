@@ -53,6 +53,27 @@ pub fn clone_mono_node(mut ck: Ck, n: Node, names: Vec[string], tys: []Ty, gps: 
   m.target = n.target;
   m.use_as = n.use_as;
   m.use_star = n.use_star;
+  // W.monoclone's self twin: the flat node's flag seats ride the
+  // clone. closed was measured user-visible — a generic body's
+  // closed slice answered the open form and panicked at the final
+  // element (boot's twin cell); is_become carries the §28.1
+  // tail-call guarantee; no_bcheck/borrow_init ride their own
+  // emitter rows; the printer/desugar seats (let_else/if_let/
+  // while_let/rng_pure/short_closure) and the decl-only scalars
+  // copy so no future seat can hang on them.
+  m.closed = n.closed;
+  m.is_become = n.is_become;
+  m.no_bcheck = n.no_bcheck;
+  m.borrow_init = n.borrow_init;
+  m.repr_c = n.repr_c;
+  m.intr = n.intr;
+  m.let_else = n.let_else;
+  m.if_let = n.if_let;
+  m.while_let = n.while_let;
+  m.rng_pure = n.rng_pure;
+  m.short_closure = n.short_closure;
+  m.derived = n.derived;
+  m.ext_mod = n.ext_mod;
   // the type positions substitute
   if let Option.Some(t) = n.ty_ann {
     m.ty_ann = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
@@ -114,6 +135,18 @@ pub fn clone_mono_node(mut ck: Ck, n: Node, names: Vec[string], tys: []Ty, gps: 
   }
   if let Option.Some(x) = n.fill {
     m.fill = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
+  }
+  // B1/A3: the authored range-pattern bounds and the for-head
+  // pattern are real nodes — they ride the clone deep (the printer
+  // reads the bounds back; the desugar expands the pattern)
+  if let Option.Some(x) = n.rng_lo {
+    m.rng_lo = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
+  }
+  if let Option.Some(x) = n.rng_hi {
+    m.rng_hi = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
+  }
+  if let Option.Some(x) = n.fpat {
+    m.fpat = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
   }
   if let Option.Some(x) = n.tail {
     m.tail = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
@@ -229,6 +262,23 @@ pub fn clone_mono_node(mut ck: Ck, n: Node, names: Vec[string], tys: []Ty, gps: 
   while txi < n.texprs.len() {
     m.texprs.push(ty_gsub(n.texprs.get(txi).get(), names, tys));
     txi += 1;
+  }
+  // the decl-only vector seats ride too (a cloned member may sit
+  // under a decl walk; hygiene)
+  for w in n.wheres.items() {
+    let mut wb: Vec[string] = Vec.default();
+    let mut wi: usize = 0;
+    while wi < w.bounds.len() {
+      wb.push(w.bounds.get(wi).get());
+      wi += 1;
+    }
+    m.wheres.push(GParam { name: w.name, bounds: wb });
+  }
+  for s in n.supers.items() {
+    m.supers.push(s);
+  }
+  for s2 in n.trait_segs.items() {
+    m.trait_segs.push(s2);
   }
   return m;
 }

@@ -931,7 +931,7 @@ the landed slices — lives in the phase file; this is the map onto them.
       both batteries green (6/6, 4/4), fmt fixpoints byte-clean on
       both edited `libs/` files, selftest 2726/0, gate leg 2d green
       through the new default road.
-- [ ] **W.monoclone (0.4.x)** — the monomorphizer's clone-drop class
+- [x] **W.monoclone (0.4.x)** — the monomorphizer's clone-drop class
       (registered 2026-12-03, session 213, docs-first off the
       measured probes — the A10 precedent): boot's `clone_subst`
       (`check2_mono.c`) deep-clones a generic fn's body per
@@ -987,7 +987,56 @@ the landed slices — lives in the phase file; this is the map onto them.
       answers clean: the only NodeKind outside clone_subst is
       ND_TYPE_SEAT (a trait-decl pin seat, never in a body) and
       the default case is loud.
-- [ ] **W.recupdenum (0.4.x)** — the self check never refuses the
+      **THE HEAL LANDS 2026-12-04 (session 214, one commit as
+      contracted)** — boot's `clone_subst` carries everything the
+      audit named: the node flags (`pmut`/`no_bcheck`/`is_become`/
+      `no_alloc`) copy beside `pub`/`end_line`; `ND_SLICE` copies
+      `u.range.closed`; `ND_STRUCT_LIT`/`ND_VARIANT` deep-clone
+      `u.agg.base`; the hygiene sweep copies
+      `LoopNode.sigil`/`syn_while_let`,
+      `ForNode.sigil`/`pat`(deep)/`closed`, `MatchNode.syn_if_let`,
+      and the `ArmNode` `let_else`/`rng_lo`(deep)/`rng_hi`(deep)/
+      `rng_pure` seats. Fixtures: `101_generic_record_update`
+      (f=42 n=7 / g=42 n=7 — red f=0 n=7),
+      `102_generic_record_update_managed` (kept 7 4 — red: the
+      completeness refusal), `103_generic_slice_closed` (r=60 c=60
+      — red: index out of bounds at w[2]),
+      `104_generic_mut_destructure` (r=3 — red: the false mut
+      refusal), `105_generic_become_self` (r=6, the green-twin
+      regression guard; T rides as a passthrough — an abstract T
+      takes no operators at the generic check, which the first
+      staged draft violated and the fixture now says),
+      `tests/diag/generic_become_cross_test.rho` (the emit's
+      named refusal fires on the cloned instance — red: silent
+      degradation, the 5,000,000-depth stack exhaustion).
+      **The self-road question answered by measurement, and the
+      row's assumption corrected**: self's mono DOES keep an AST
+      clone — `check/clone.rho`'s `clone_mono_node` (a flat
+      field-copy over the self Node's ~80 fields) — and it
+      dropped MORE than boot: `closed` (103 PANICKED on self:
+      index out of bounds where boot's red was r=30 — the same
+      lost bit, louder failure), `is_become`, `no_bcheck`,
+      `borrow_init`, the printer seats
+      (`let_else`/`if_let`/`while_let`/`rng_pure`/`short_closure`),
+      the deep seats `rng_lo`/`rng_hi`/`fpat`, and the decl-only
+      vectors (`wheres`/`supers`/`trait_segs`) — all copied in
+      the same commit (one heal, one commit, both compilers: the
+      class name is the contract). The self matrix re-measured
+      post-heal: 101 `f=42 n=7 / g=42 n=7`, 102 `kept 7 4`,
+      103 `r=60 c=60` (was the panic), 104 `r=3`, 105 `r=6`, the
+      5,000,000-depth self-recursive wall answers
+      `12500002500000` (=sum(1..5M), constant stack — the flag
+      rides), and the cross shape refuses by name with boot's
+      text (the instance-named diag `lower …aof$i32: 'become'
+      across functions …`). Suite 758/758, selftest 2726/0 — the
+      hunt that surfaced on the way: the testrun interp-pin
+      scanner's first draft took `ALEN` on a static needle table
+      and SIGSEGV'd every external-lane case (ALEN reads the
+      APUSH header a static table does not carry; sizeof math is
+      the fix, the crash reports named the frame) — healed in
+      the same window; cli_golden 37 rows byte-identical; fmt
+      fixpoints byte-clean on both edited `libs/` files.
+- [x] **W.recupdenum (0.4.x)** — the self check never refuses the
       record update's enum-typed field (registered 2026-12-03,
       session 213, docs-first off the measured probes; the B4
       lane's follow-up). Boot's record-update seat refuses an
@@ -1022,6 +1071,35 @@ the landed slices — lives in the phase file; this is the map onto them.
       Acceptance: the probes' fixtures green on both roads,
       red-before evidence recorded, the suite byte-green, the
       canaries re-pinned where the emission moves them.
+      **THE HEAL LANDS 2026-12-04 (session 214)** — exprty's
+      listed walk carries the enum law (after the visibility
+      check, before the initializer walk, on the SUBSTITUTED
+      probe — `ty_gparamize` + `ty_gsub` + `proj_resolve`, the
+      instance's concrete type) and the unlisted walk exists (a
+      new loop over the decl's fields skipping the listed names,
+      the same probe, boot's text byte-for-byte); both are
+      update-gated on `has_base` — plain literals keep their
+      enum fields. Red-before measured on self 2026-12-04: all
+      three shapes compiled clean where boot refused by name —
+      the listed shape answered `n=7` rc=0, the unlisted `n=7`,
+      and the managed-payload shape answered `add ` (the payload
+      SILENTLY DROPPED while the base's own match printed
+      `base add kept` — the row's corruption class made
+      user-visible). Green-after: all three refuse rc=1 with
+      boot's exact text; the plain-literal control compiles and
+      runs both roads (`add 4` — no over-fire); the
+      generic-indirection cell measured 2026-12-04: boot refuses
+      the abstract body (12:10, the update seat's own fire) and
+      self refuses at the instantiation — `check: the
+      instantiation of 'upd[Op]': the record update's enum-typed
+      field 'e' rides a later cut (the copy's retain walks by
+      tag)` — the mono body re-checks the seat, the Var position
+      survives the abstract body on self exactly as the row
+      asked. Fixtures: `tests/diag/recupd_enum_{listed,unlisted,
+      managed}_test.rho` (3/3; the suite is 758 files now);
+      suite 758/758 in 10s under the wasmtime default; selftest
+      2726/0; cli_golden 37 rows byte-identical; fmt fixpoint
+      byte-clean on the edited file.
 - [x] **W.R20 — the gate's own runtime** (registered 2026-11-24; can
       land before W.R19, it changes no language semantics). Measured:
       gate #4 is **39m38s**, of which the self printer's leg alone is

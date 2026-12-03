@@ -1,0 +1,22 @@
+// spec: type-system §— the managed-payload shape: the enum rides the
+// base unlisted and its payload is a managed string; pre-heal the
+// self road answered "add " (the payload silently dropped) where boot
+// refused by name (W.recupdenum)
+// expect: rides a later cut
+enum Op {
+  Add(string),
+  Sub(string),
+}
+struct S {
+  op: Op,
+  n: i32,
+}
+fn main() -> i32 {
+  let b = S { op: Op.Add("kept"), n: 1 };
+  let u = S { ..b, n: 7 };
+  match u.op {
+    Op.Add(s) => printf("add {}\n", s),
+    Op.Sub(s) => printf("sub {}\n", s),
+  }
+  return 0;
+}

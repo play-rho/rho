@@ -57,6 +57,40 @@ standing proof, `tools/selfcli_crlf_test.sh` (session 104: the
 strip had zero coverage, and a stray one-byte edit that
 dead-conditioned it left the whole suite green).
 
+**The test-runner knob (W.runner cut 4)**: `rho test` executes
+under `RHO_TEST_RUNNER`, `wasmtime` the default — the compiled
+case module runs as one external wasmtime invocation judged by
+the same laws (stdout/exit goldens; a defined panic is exit 101
+with the text on stderr) — and `interp` is the explicit fallback
+that restores the embedded interpreter. The interpreter-specific
+pins route back to the interp lane per case, by law: a `// fuel:`
+pin (instruction-exact budgets wasmtime cannot count), RHO_FUEL
+in the environment (the operator's interp lever), `//
+concurrent:` cases (the fresh-instance protocol) and the heap
+probe, a module importing the deterministic-shim externs
+(clock_time_get / random_get / the argv+environ readers — the
+interpreter's faked answers are what suite goldens pin), a
+source whose string literals read host-absolute paths or name the
+host-guard rows (`stack overflow` / `out of memory` — the guard
+is the interpreter's own recursion law; wasmtime's engine answers
+its own trap instead), and a block-form fixture (`test "…" { … }` —
+its fuel verdicts are the interpreter's metered semantics; the
+selftest's spin row pinned this law red: the same fixture on the
+wasmtime road answered the wall cap where the fuel verdict was
+pinned). The knob validates at the verb's head (an
+unknown value refuses by name, exit 2); a missing wasmtime binary
+refuses per case with the same guidance. The suite's output shape
+is byte-stable across the knob. `tools/testrunner_knob_test.sh`
+(5 rows, riding gate leg tw) is the standing proof; the first
+full flight found the two host-pin classes the scans own (the
+stack-overflow fixture answered wasmtime's trap; process_test saw
+the real argv) and both healed into the scan family in the same
+landing. The self-compiler channel's own face law: `-o` refuses at
+the face on every road (the request channel has no `-o` row — the
+artifact derives beside the source, and the user seat's `-o` is
+boot's driver's own; the flag silently minting two garbage path
+rows was the red the runner battery's rows 9–10 pin).
+
 ## Verbs
 
 **The CLI contract (F5, W.0.4.0f)**: `--help`/`--version` answer on

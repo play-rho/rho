@@ -45,6 +45,11 @@ ok   file:tests/corpus/098_f32_narrowing_test.rho
 ok   file:tests/corpus/099_int_f32_cast_test.rho
 ok   file:tests/corpus/0xx_never_match_test.rho
 ok   file:tests/corpus/100_enum_tag_as_test.rho
+ok   file:tests/corpus/101_generic_record_update_test.rho
+ok   file:tests/corpus/102_generic_record_update_managed_test.rho
+ok   file:tests/corpus/103_generic_slice_closed_test.rho
+ok   file:tests/corpus/104_generic_mut_destructure_test.rho
+ok   file:tests/corpus/105_generic_become_self_test.rho
 ok   file:tests/diag/alias_args_test.rho
 ok   file:tests/diag/alias_cycle_test.rho
 ok   file:tests/diag/amb_type_emit_test.rho
@@ -195,6 +200,7 @@ ok   file:tests/diag/forpat_variant_test.rho
 ok   file:tests/diag/futex_arity_refusal_test.rho
 ok   file:tests/diag/futex_lane_refusal_test.rho
 ok   file:tests/diag/generic_annotation_mismatch_test.rho
+ok   file:tests/diag/generic_become_cross_test.rho
 ok   file:tests/diag/generic_bound_ord_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/if_arms_unify_test.rho
@@ -274,6 +280,9 @@ ok   file:tests/diag/qmark_no_from_test.rho
 ok   file:tests/diag/qmark_prefix_test.rho
 ok   file:tests/diag/range_unsigned_test.rho
 ok   file:tests/diag/rebind_test.rho
+ok   file:tests/diag/recupd_enum_listed_test.rho
+ok   file:tests/diag/recupd_enum_managed_test.rho
+ok   file:tests/diag/recupd_enum_unlisted_test.rho
 ok   file:tests/diag/repr_c_attr_arg_test.rho
 ok   file:tests/diag/repr_c_attr_attach_test.rho
 ok   file:tests/diag/repr_c_attr_surface_test.rho
@@ -747,4 +756,4 @@ ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-749/749 passed
+758/758 passed

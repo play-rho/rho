@@ -1,0 +1,27 @@
+// spec: W.monoclone probe 4 — the node-level `is_become` flag rides
+// the clone: a cross-function `become` inside a GENERIC fn body lost
+// the flag, so the emit never applied the §28.1 seat — the non-
+// generic law refuses by name ("'become' across functions rides the
+// wasm tail-call proposal (a registered follow-up); self-recursion
+// only in this cut") and the generic shape silently degraded to a
+// plain call, exhausting the host stack at depth (measured: wasm
+// trap `call stack exhausted` at n=5,000,000 — red-before
+// 2026-12-03). The healed tree refuses like the non-generic twin;
+// the self-recursive tail form stays green below it.
+// expect: 'become' across functions
+fn aof[T](v: T, n: i64) -> i64 {
+  if n == 0 {
+    return 0;
+  }
+  become bof(v, n - 1);
+}
+fn bof[T](v: T, n: i64) -> i64 {
+  if n == 0 {
+    return 42;
+  }
+  become aof(v, n - 1);
+}
+fn main() -> i32 {
+  printf("r={}\n", aof(7, 5000000));
+  return 0;
+}

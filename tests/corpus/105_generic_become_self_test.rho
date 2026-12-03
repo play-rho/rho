@@ -1,0 +1,18 @@
+// spec: §28.1 — the self-recursive `become` inside a GENERIC fn body
+// keeps the guaranteed tail call: the instance's cloned ND_RETURN
+// carries is_become (W.monoclone's flag sweep) and the emit's
+// self-tail branch keys on callee identity. T rides as a passthrough
+// (an abstract T takes no operators at the generic check); the
+// 5,000,000-depth wall answered whole post-heal.
+// exit: 0
+// out: r=6
+fn count[T](t: T, n: i32, acc: i32) -> i32 {
+  if n == 0 {
+    return acc;
+  }
+  become count(t, n - 1, acc + n);
+}
+fn main() -> i32 {
+  printf("r={}\n", count(7, 3, 0));
+  return 0;
+}

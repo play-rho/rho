@@ -415,7 +415,13 @@ leg_2b() {
     # at 38/46 with zero FAILs). kernel_battery.rho joins the set
     # explicitly — the `battery_*` glob never matched it (the same
     # session's find: the kernel white-box pins rode sessions'
-    # manual runs alone)
+    # manual runs alone). W.runner cut 4: the blocks ride the
+    # RHO_TEST_RUNNER knob (wasmtime default; the interp pins —
+    # fuel rows, concurrent cases, the shim-import family — route
+    # back to the interpreter per case), so the wave's wall is the
+    # interp-pinned minority plus the self-compiler compile, not
+    # the interpreted self-compiler execution; the wave shape and
+    # the caps stay (the honest worst case)
     KBAT="libs/compiler/battery_*.rho libs/compiler/kernel_battery.rho"
     # session 181: THE SELFRUN SOLO LAW — battery_selfrun_floor holds
     # the heaviest interpreted pools of the set (it drives the self
@@ -1613,6 +1619,7 @@ leg_tw() {
     cap 90 sh tools/selfcli_collision_test.sh || fail "leg tw: selfcli_collision_test"
     cap 60 sh tools/selfcli_crlf_test.sh || fail "leg tw: selfcli_crlf_test"
     cap 60 sh tools/selfcli_debug_test.sh || fail "leg tw: selfcli_debug_test"
+    cap 90 sh tools/testrunner_knob_test.sh || fail "leg tw: testrunner_knob_test"
 }
 
 # ---- sc: the coverage instruments (the two greens nobody flew) -----------------------

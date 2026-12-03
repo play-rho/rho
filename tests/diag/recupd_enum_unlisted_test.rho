@@ -1,0 +1,19 @@
+// spec: type-system §— the record update's unlisted fields ride the
+// base; an enum-typed one refuses by the same law (the copy's retain
+// walks by tag) — the self road gained the unlisted walk with the
+// heal (W.recupdenum)
+// expect: rides a later cut
+enum Op {
+  Add(i32),
+  Sub(i32),
+}
+struct S {
+  op: Op,
+  n: i32,
+}
+fn main() -> i32 {
+  let b = S { op: Op.Add(4), n: 1 };
+  let u = S { ..b, n: 7 };
+  printf("n={}\n", u.n);
+  return 0;
+}

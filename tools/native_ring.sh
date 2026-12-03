@@ -1,19 +1,24 @@
 #!/bin/sh
 # native_ring.sh — the N1.x self -> native ring, time-capped (the
 # wasm ring's native twin; tools/ring.sh is the reference shape):
-#   leg 1 (the mirror-native): the self compiler UNDER boot's
-#     interpreter builds hello natively (the darwin-arm64 seat) and
-#     the binary RUNS on the host — stdout + exit byte-compared
-#     against boot's own wasm hello under wasmtime
+#   leg 1 (the mirror-native): the self compiler builds hello
+#     natively (the darwin-arm64 seat) and the binary RUNS on the
+#     host — stdout + exit byte-compared against boot's own wasm
+#     hello under wasmtime
 #   leg 2 (the native child): the self compiler compiled BY
-#     ITSELF into a native mac binary — the expensive leg, capped
-#     hard; --skip-child reuses an existing artifact
-#   leg 3 (the native grandchild): the native child, fed the same
-#     request channel (build/selfcli.txt under the lock), rebuilds
-#     hello to WASM — the artifact must be byte-identical to the
-#     interpreted mirror's (determinism across the seat: the same
-#     input gives the same bytes whatever host compiled the
-#     compiler) and the rebuilt wasm RUNS with boot's output
+#     ITSELF into a native mac binary — under the W.runner fast
+#     road this rides wasmtime (measured ~5 min whole-tree at the
+#     2026-12-03 landing; the interpreted era needed 42h+ and
+#     died at its fuel ceiling twice); RHO_SELF_RUNNER=interp
+#     restores the audited interpreted road (RHO_RING2_FUEL rides
+#     there); --skip-child reuses an existing artifact
+#   leg 3 (the native grandchild): the native child, fed the
+#     shared request channel (build/selfcli.txt under the lock —
+#     DELIBERATE: this leg exercises the child's fallback read),
+#     rebuilds hello to WASM — the artifact must be byte-identical
+#     to the mirror's (determinism across the seat: the same input
+#     gives the same bytes whatever host compiled the compiler)
+#     and the rebuilt wasm RUNS with boot's output
 #   leg 4 (native-on-native): the child builds hello NATIVELY too;
 #     that binary runs on the host with the same stdout + exit
 # Every leg capped; exit 1 on any divergence or refusal.
@@ -74,23 +79,21 @@ echo "native_ring leg 1 ok: self (interpreted) -> native hello; stdout + exit ==
 CHILD="$WORK/zz_selfcli.darwin-arm64"
 if [ "$SKIP_CHILD" = 0 ]; then
     rm -f "$CHILD" libs/compiler/zz_selfcli.darwin-arm64
-    # the whole-compiler native codegen under the interpreter —
-    # the slow leg (the wasm child's own law: the cap kills
-    # wedges, not patience); the g/w flags ride the wasm lane
-    # only, the native path ignores them. The default cap is the
-    # CI form (3h — ring78 measured lowering 1h57m + isel 24m +
-    # the emit/write tail ≥1h46m unfinished, so a default run
-    # caps inside emit/write: a wedge dies, patience doesn't);
-    # the release cut re-flies with RHO_RING2_CAP raised (the
-    # 0.3.0 record's own flight)
-    RING2_CAP="${RHO_RING2_CAP:-10800}"
-    # the 0.4.0 relaunch law (2026-11-23): the fuel ceiling, not
-    # the time cap, is the binding constraint at this tree size —
+    # the whole-compiler native codegen — the W.runner fast road
+    # rides wasmtime through the runner law (measured ~5 min
+    # whole-tree at the 2026-12-03 landing); RHO_SELF_RUNNER=interp
+    # restores the audited interpreted road, whose own law was:
+    # the cap kills wedges, not patience (ring78 measured lowering
+    # 1h57m + isel 24m + the emit/write tail ≥1h46m unfinished),
+    # and the 0.4.0 relaunch learned the FUEL ceiling binds first —
     # the 46800s release flight died at 2^44 instructions 27
     # minutes PAST its cap (the alarm kills the sh wrapper, the
     # interpreter runs on as the orphan), mid-lower at the last
     # module (isel_emit_arm64, 1815 fns in). RHO_RING2_FUEL rides
-    # the relaunch (2^46 = 4x headroom over the measured death).
+    # the interpreted road only (2^46 = 4x headroom over the
+    # measured death); the g/w flags ride the wasm lane only, the
+    # native path ignores them
+    RING2_CAP="${RHO_RING2_CAP:-10800}"
     RING2_FUEL="${RHO_RING2_FUEL:-17592186044416}"
     cap "$RING2_CAP" env RHO_FUEL="$RING2_FUEL" ./build/rho-self build \
         libs/compiler/zz_selfcli.rho --target=darwin/arm64 \

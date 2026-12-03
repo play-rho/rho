@@ -1,0 +1,22 @@
+// spec: W.monoclone probe 1b — the managed unlisted field through the
+// generic clone: with u.agg.base uncopied the update reached the
+// instance as a PLAIN literal and the completeness refusal fired
+// ("field 'name' must be initialized ('string' is not zero-safe)") —
+// a lawful update refused. Red-before measured 2026-12-03: the
+// refusal. Post-heal the base's managed field copies with its
+// retain (the record-update law, B4).
+// exit: 0
+// out: kept 7 4
+struct N {
+  name: string,
+  n: i32,
+}
+fn updn[T](v: T, base: N) -> N {
+  return N { ..base, n: 7 };
+}
+fn main() -> i32 {
+  let b = N { name: "kept", n: 1 };
+  let r = updn(5, b);
+  printf("{} {} {}\n", r.name, r.n, len(r.name));
+  return 0;
+}

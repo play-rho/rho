@@ -1,0 +1,17 @@
+// spec: W.monoclone probe 3 — the node-level `pmut` flag rides the
+// clone: a `let (mut a, b) = p` inside a GENERIC fn body lost the
+// binder's mut-ness and the following assignment falsely refused
+// ("assignment to 'a' requires a mut binding") — a lawful program
+// rejected. Red-before measured 2026-12-03: the refusal.
+// exit: 0
+// out: r=3
+fn wrapmut[T](v: T) -> i32 {
+  let p = (1, 2);
+  let (mut a, b) = p;
+  a = a + b;
+  return a;
+}
+fn main() -> i32 {
+  printf("r={}\n", wrapmut(7));
+  return 0;
+}

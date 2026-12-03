@@ -140,6 +140,17 @@ static Node *clone_subst(Ck *c, Node *n, Subst *subs) {
     Node *m = node_new(n->kind, n->span);
     m->pub = n->pub;
     m->end_line = n->end_line;
+    // W.monoclone: the node flags ride the clone. The dropped bits
+    // were measured user-visible in generic bodies — pmut: a mut
+    // destructure binder loses its mut-ness (assignment falsely
+    // refuses); is_become: the tail-call guarantee is silently lost;
+    // no_bcheck/no_alloc ride their own emitter rows. Printer-only
+    // seats copy in the same sweep so no future seat can hang on
+    // them (the audit's hygiene cells).
+    m->pmut = n->pmut;
+    m->no_bcheck = n->no_bcheck;
+    m->is_become = n->is_become;
+    m->no_alloc = n->no_alloc;
     switch (n->kind) {
     case ND_BLOCK:
         for (usize i = 0; i < ALEN(n->u.block.stmts); i++) {
@@ -171,18 +182,26 @@ static Node *clone_subst(Ck *c, Node *n, Subst *subs) {
         return m;
     case ND_WHILE: case ND_LOOP:
         m->u.loop_.label = n->u.loop_.label;
+        m->u.loop_.sigil = n->u.loop_.sigil;
+        m->u.loop_.syn_while_let = n->u.loop_.syn_while_let;
         m->u.loop_.cond = clone_subst(c, n->u.loop_.cond, subs);
         m->u.loop_.body = clone_subst(c, n->u.loop_.body, subs);
         return m;
     case ND_FOR:
         m->u.for_.label = n->u.for_.label;
         m->u.for_.var = n->u.for_.var;
+        m->u.for_.sigil = n->u.for_.sigil;
+        m->u.for_.closed = n->u.for_.closed;
+        // A3: the for-head pattern rides the clone (the desugar's
+        // binder lets expand from it at the re-check)
+        m->u.for_.pat = clone_subst(c, n->u.for_.pat, subs);
         m->u.for_.iter = clone_subst(c, n->u.for_.iter, subs);
         m->u.for_.hi = clone_subst(c, n->u.for_.hi, subs);
         m->u.for_.body = clone_subst(c, n->u.for_.body, subs);
         return m;
     case ND_MATCH:
         m->u.match_.scrutinee = clone_subst(c, n->u.match_.scrutinee, subs);
+        m->u.match_.syn_if_let = n->u.match_.syn_if_let;
         for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
             Node *t = clone_subst(c, n->u.match_.arms[i], subs);
             APUSH(m->u.match_.arms, t);
@@ -192,6 +211,13 @@ static Node *clone_subst(Ck *c, Node *n, Subst *subs) {
         m->u.arm.pat = clone_subst(c, n->u.arm.pat, subs);
         m->u.arm.guard = clone_subst(c, n->u.arm.guard, subs);
         m->u.arm.body = clone_subst(c, n->u.arm.body, subs);
+        // the printer seats ride (A2/B1): the let-else's synthesized
+        // refuted arm and the authored range pattern's bounds — the
+        // bounds are real nodes (the printer reads them back, §8)
+        m->u.arm.let_else = n->u.arm.let_else;
+        m->u.arm.rng_lo = clone_subst(c, n->u.arm.rng_lo, subs);
+        m->u.arm.rng_hi = clone_subst(c, n->u.arm.rng_hi, subs);
+        m->u.arm.rng_pure = n->u.arm.rng_pure;
         return m;
     case ND_RETURN: case ND_DEFER: case ND_EXPR_STMT: case ND_WEAK_FROM:
     case ND_Q: case ND_PANIC:
@@ -262,8 +288,17 @@ static Node *clone_subst(Ck *c, Node *n, Subst *subs) {
         m->u.range.recv = clone_subst(c, n->u.range.recv, subs);
         m->u.range.lo = clone_subst(c, n->u.range.lo, subs);
         m->u.range.hi = clone_subst(c, n->u.range.hi, subs);
+        // A9: the closed bound rides — a closed slice inside a
+        // generic body answered the open form's bounds pre-heal
+        // (s[1..=3] answered s[1..3])
+        m->u.range.closed = n->u.range.closed;
         return m;
     case ND_STRUCT_LIT: case ND_VARIANT:
+        // W.R19 B4: the record update's base rides the clone — the
+        // update reached the instance as a plain literal pre-heal
+        // (the base's fields silently dropped / the completeness
+        // refusal fired on managed unlisted fields)
+        m->u.agg.base = clone_subst(c, n->u.agg.base, subs);
         for (usize i = 0; i < ALEN(n->u.agg.segs); i++) {
             Sym t = n->u.agg.segs[i];
             APUSH(m->u.agg.segs, t);

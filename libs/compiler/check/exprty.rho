@@ -1131,6 +1131,23 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           // carry the bounds (the literal at Box2[C] wants
           // C.Item's pin, not the symbolic spelling)
           let probe = proj_resolve(mut ck, ty_gsub(gf, names, targs.items()), ts.decl.gparams);
+          // W.recupdenum: the record update's copy retains by tag —
+          // an enum-typed field refuses (boot's literal seat's law
+          // and text; the copy would Load(Ref) the tag slot, a small
+          // integer dereferenced as a pointer). Plain literals keep
+          // their enum fields — the law is update-gated.
+          if has_base {
+            match probe {
+              Ty.App(en, _, _) => match lookup_type(ck, ck.cur_mod, en) {
+              Option.Some(ets) => if ets.decl.kind == NodeKind.EnumDecl {
+              bail(mut ck, "the record update's enum-typed field '" + fname + "' rides a later cut (the copy's retain walks by tag)");
+              return Ty.Err;
+            },
+              Option.None => {},
+            },
+              _ => {},
+            }
+          }
           let got = expr_ty_g(mut ck, e.fvals.get(fi).get(), Option.Some(probe), wlk);
           if pt_is_var(gf) {
             let mut vi: usize = 0;
@@ -1169,6 +1186,35 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
             }
           }
           fi += 1;
+        }
+        // W.recupdenum: the unlisted fields ride the base — an
+        // enum-typed one refuses by the same law (the copy's retain
+        // walks by tag; boot's unlisted walk's text byte-for-byte)
+        if has_base {
+          for df2 in ts.decl.fields.items() {
+            let mut listed2 = false;
+            let mut ni: usize = 0;
+            while ni < e.fnames.len() {
+              if e.fnames.get(ni).get() == df2.name {
+                listed2 = true;
+              }
+              ni += 1;
+            }
+            if !listed2 {
+              let gf2 = ty_gparamize(df2.ty, names);
+              let probe2 = proj_resolve(mut ck, ty_gsub(gf2, names, targs.items()), ts.decl.gparams);
+              match probe2 {
+                Ty.App(en2, _, _) => match lookup_type(ck, ck.cur_mod, en2) {
+                Option.Some(ets2) => if ets2.decl.kind == NodeKind.EnumDecl {
+                bail(mut ck, "the record update's enum-typed field '" + df2.name + "' rides a later cut (the copy's retain walks by tag)");
+                return Ty.Err;
+              },
+                Option.None => {},
+              },
+                _ => {},
+              }
+            }
+          }
         }
         // B6 (W.R19) cut 2: the instance must be fully determined —
         // a parameter no field constrained leaves the type open

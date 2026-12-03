@@ -1,12 +1,19 @@
 #!/bin/sh
 # ring.sh — the H2.2 self chain, graded behaviorally and
 # time-capped:
-#   boot (trust root) -> mirror: the self compiler UNDER boot
-#   builds hello.wasm
+#   boot (trust root) -> mirror: the self compiler builds
+#   hello.wasm
 #   child: the self compiler compiled BY itself (child.wasm)
 #   grandchild: child.wasm under wasmtime builds hello again
 # The two hello artifacts byte-compare against each other and
 # against boot's own; the grandchild binary RUNS under wasmtime.
+# Under the W.runner fast road every rho-self leg rides wasmtime
+# through the runner law (tools/selfcli_run.sh) — the whole ring
+# answers in minutes where the interpreted era budgeted hours;
+# RHO_SELF_RUNNER=interp restores the audited interpreted road
+# (the RHO_FUEL rows ride there). The grandchild keeps its shared
+# request channel + lock write — it exercises the child's
+# fallback read.
 # Every leg capped; exit 1 on any divergence or refusal.
 #
 # Usage: tools/ring.sh [--skip-child]   (skip: reuse an existing
@@ -27,7 +34,10 @@ SKIP_CHILD=0
 [ "${1:-}" = "--skip-child" ] && SKIP_CHILD=1
 
 HELLO=tests/corpus/001_hello_test.rho
-WORK=/tmp/ring
+# in-tree staging (the WASI road's one-preopen law: the wasmtime
+# rho-self resolves request paths inside the tree; the grandchild's
+# io_crossrt law already staged here)
+WORK=build/ring
 mkdir -p "$WORK"
 
 # ---- boot's own hello (the reference artifact) -----------------------------------------
@@ -54,9 +64,11 @@ cmp -s "$WORK/boot-hello.out" "$WORK/mirror-hello.out" \
 CHILD=libs/compiler/zz_selfcli.wasm
 if [ "$SKIP_CHILD" = 0 ]; then
     rm -f "$CHILD"
-    # measured 2026-10-04: the child (the WHOLE compiler through the
-    # interpreter) outruns the old 2700s cap well before the fuel —
-    # the cap kills wed, not patience
+    # the W.runner fast road answers in minutes (the interpreted
+    # era: measured 2026-10-04, the child — the WHOLE compiler
+    # through the interpreter — outran the old 2700s cap well
+    # before the fuel); the cap kills wedges, not patience, on
+    # both roads
     cap 7200 env RHO_FUEL=17592186044416 ./build/rho-self build \
         libs/compiler/zz_selfcli.rho -g \
         || fail "child build (the self compiler compiling itself)"

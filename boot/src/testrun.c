@@ -37,6 +37,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -724,6 +725,13 @@ static WModule *compile_case(const char *path, char **sets, usize nsets,
     return emit_program(g);
 }
 
+// W.runner cut 4: the test-runner knob's helpers (defined below
+// the parent side; the lanes above call both)
+static bool case_wants_interp(const TCase *tc, WModule *m);
+static bool run_external_wasmtime(WBuf *bin, char **o1, usize *l1,
+                                  char **o2, usize *l2, int *code,
+                                  char *why, usize whycap);
+
 static void run_case_child(const TCase *tc, int vfd) {
     char *sink = malloc(SINK_CAP);
     sink[0] = 0;
@@ -848,8 +856,23 @@ static void run_case_child(const TCase *tc, int vfd) {
         char *o1, *o2;
         usize l1, l2;
         int code;
-        bool ok = wasm_run_capture(ld, "_start", case_fuel(tc), &o1, &l1,
-                                   &o2, &l2, &code, NULL);
+        bool ok;
+        if (case_wants_interp(tc, m)) {
+            ok = wasm_run_capture(ld, "_start", case_fuel(tc), &o1, &l1,
+                                  &o2, &l2, &code, NULL);
+        } else {
+            // W.runner cut 4: the wasmtime lane — the same module
+            // bytes, one external run; the judgment below is the
+            // same law (a defined panic is a non-zero exit whose
+            // text rides stderr)
+            char rwhy[REASON_CAP];
+            ok = run_external_wasmtime(bin, &o1, &l1, &o2, &l2, &code,
+                                       rwhy, sizeof rwhy);
+            if (!ok) {
+                verdict_write(vfd, false, rwhy);
+                _exit(1);
+            }
+        }
         if (!ok) {
             // a trap never reaches a defined stop (fuel cap,
             // unreachable): the trap diag renders into the sink
@@ -961,14 +984,29 @@ static void run_case_child(const TCase *tc, int vfd) {
         usize l1 = 0, l2 = 0;
         int code = -1;
         u32 heap_bump = 0;
-        bool ok = wasm_run_capture(ld, "_start", case_fuel(tc), &o1, &l1,
-                                   &o2, &l2, &code, &heap_bump);
+        bool ok;
         char why[REASON_CAP];
-        if (!ok) {
-            first_diag_line(sink, why, sizeof why);
-            verdict_write(vfd, false,
-                          why[0] ? why : "trapped (no defined stop)");
-            _exit(1);
+        if (case_wants_interp(tc, m)) {
+            ok = wasm_run_capture(ld, "_start", case_fuel(tc), &o1, &l1,
+                                   &o2, &l2, &code, &heap_bump);
+            if (!ok) {
+                // a trap never reaches a defined stop (fuel cap,
+                // unreachable): the trap diag renders into the sink
+                first_diag_line(sink, why, sizeof why);
+                verdict_write(vfd, false,
+                              why[0] ? why : "trapped (no defined stop)");
+                _exit(1);
+            }
+        } else {
+            // W.runner cut 4: the wasmtime lane — the same bytes,
+            // one external run; a defined panic is exit 101 with
+            // the message on stderr, judged by the same laws below
+            ok = run_external_wasmtime(bin, &o1, &l1, &o2, &l2, &code,
+                                       why, sizeof why);
+            if (!ok) {
+                verdict_write(vfd, false, why);
+                _exit(1);
+            }
         }
         if (code != tc->exit_code) {
             snprintf(why, sizeof why, "exit %d want %ld", code,
@@ -1065,6 +1103,225 @@ static void prime_block_graph(TCase *tc) {
 // so a crash lands under the debugger
 static void run_case_child(const TCase *tc, int vfd);
 
+// ---- W.runner cut 4: the test-runner knob ------------------------------
+//
+// RHO_TEST_RUNNER picks the execution lane for the suite's RUN
+// steps, default `wasmtime` (AGENTS.md's standing policy: the C
+// interpreter is correctness-only — the batteries and the language
+// tests ride the fast road). `interp` is the explicit fallback and
+// the mandatory lane for the interpreter-specific pins:
+//   - a `// fuel:` pin (instruction-exact — wasmtime cannot count)
+//   - RHO_FUEL set in the environment (the operator's interp lever)
+//   - `// concurrent:` cases (the fresh-instance protocol runs
+//     in-process) and the heap probe (`// heap:` pins the
+//     interpreter's allocator bump witness)
+//   - a module importing clock_time_get / random_get (the
+//     interpreter's deterministic shims are what the goldens pin;
+//     wasmtime answers the real host)
+// The knob is validated once at drv_test's head (unknown values
+// refuse by name, exit 2 — the runner law's explicitness), and a
+// missing wasmtime binary refuses per case with the same guidance.
+static int g_test_external = -1;   // -1 = unread
+
+static int test_runner_external(void) {
+    if (g_test_external < 0) {
+        const char *r = getenv("RHO_TEST_RUNNER");
+        if (r && strcmp(r, "interp") == 0) g_test_external = 0;
+        else g_test_external = 1;   // wasmtime is the default
+    }
+    return g_test_external;
+}
+
+// the interp-pin source classes (each a needle set below):
+//   - host pins: a string literal starting with '/' (host-absolute
+//     paths: the interpreter's io opens them, the WASI preopen
+//     cannot), or a host-guard row's text (`stack overflow` /
+//     `out of memory`: the guard is the interpreter's own
+//     recursion law, interp.c — wasmtime's engine answers its own
+//     trap instead of the defined panic)
+//   - block cases: a `test "…"` fixture (its fuel verdicts are
+//     the interpreter's metered semantics)
+// the textual scan under the pin checks: one 1 MiB read, substring
+// needles. Erring toward the interpreter: a missed shape shows as a
+// visible red (never silent), a false match only costs interp speed.
+static bool source_scan_hit(const TCase *tc, const char *const *needles,
+                            usize n) {
+    FILE *f = fopen(tc->path, "rb");
+    if (!f) return false;
+    usize cap = 1 << 20;
+    char *buf = malloc(cap);
+    if (!buf) {
+        fclose(f);
+        return true;   // cannot scan: take the safe lane
+    }
+    usize got = fread(buf, 1, cap - 1, f);
+    fclose(f);
+    buf[got] = 0;
+    bool hit = false;
+    for (usize i = 0; i < n && !hit; i++)
+        hit = strstr(buf, needles[i]) != NULL;
+    free(buf);
+    return hit;
+}
+
+static const char *const host_pin_needles[] = {
+    "\"/",
+    "stack overflow",
+    "out of memory",
+};
+
+static bool source_has_host_pins(const TCase *tc) {
+    // sizeof math, not ALEN — ALEN reads the APUSH header this
+    // static table does not carry
+    return source_scan_hit(tc, host_pin_needles,
+                           sizeof host_pin_needles
+                               / sizeof host_pin_needles[0]);
+}
+
+// a block-form fixture (`test "…" { … }` at top level): its
+// verdicts are the interpreter's fuel-metered semantics — a
+// nonterminating block answers the fuel budget there, and the
+// block isolation/statics-reset pins ride the interp heap. The
+// selftest's spin row pinned this law red: on the wasmtime road
+// the same fixture answered the 45s wall cap instead of the fuel
+// verdict. Textual scan, erring toward the interpreter (a false
+// match only costs interp speed).
+static bool source_has_block_cases(const TCase *tc) {
+    static const char *const needles[] = { "test \"" };
+    return source_scan_hit(tc, needles,
+                           sizeof needles / sizeof needles[0]);
+}
+
+// the interp-pin law: 1 = this case must ride the interpreter
+static bool case_wants_interp(const TCase *tc, WModule *m) {
+    if (!test_runner_external()) return true;
+    if (tc->fuel_set) return true;
+    {
+        bool pinned = false;
+        run_fuel_case(&pinned);
+        if (pinned) return true;   // the operator's RHO_FUEL lever
+    }
+    if (tc->concurrent || tc->conc_wasi) return true;
+    if (tc->probe_heap) return true;
+    if (source_has_host_pins(tc)) return true;
+    if (source_has_block_cases(tc)) return true;
+    if (m) {
+        for (usize i = 0; i < ALEN(m->imports); i++) {
+            const char *nm = m->imports[i].name;
+            if (!nm) continue;
+            // the deterministic-shim family (the interpreter's
+            // answers are what suite goldens pin; wasmtime answers
+            // the real host): the clock, the entropy, and the
+            // argv/environ readers
+            if (strcmp(nm, "clock_time_get") == 0
+                || strcmp(nm, "random_get") == 0
+                || strcmp(nm, "args_sizes_get") == 0
+                || strcmp(nm, "args_get") == 0
+                || strcmp(nm, "environ_sizes_get") == 0
+                || strcmp(nm, "environ_get") == 0) return true;
+        }
+    }
+    return false;
+}
+
+#define EXT_OUT_CAP (64u * 1024 * 1024)   // 64 MiB of captured output
+
+// one external run: the bytes land in a per-case temp file,
+// wasmtime executes it (the case's cwd, the `--dir .` preopen —
+// the same relative-path law the interpreter's host io rides),
+// stdout/stderr land in temp files, the exit status comes home
+// whole. Returns false with `why` when the runner itself dies
+// (missing binary, signal) — a defined rho panic is exit 101 and
+// rides home as a normal code.
+static bool run_external_wasmtime(WBuf *bin, char **o1, usize *l1,
+                                  char **o2, usize *l2, int *code,
+                                  char *why, usize whycap) {
+    char path[] = "/tmp/rho-testcase-XXXXXX";
+    char outp[] = "/tmp/rho-testout-XXXXXX";
+    char errp[] = "/tmp/rho-testerr-XXXXXX";
+    int wfd = mkstemp(path);
+    if (wfd < 0) {
+        snprintf(why, whycap, "wasmtime lane: mkstemp failed");
+        return false;
+    }
+    ssize_t wr = write(wfd, bin->buf, bin->len);
+    close(wfd);
+    if (wr < 0 || (usize)wr != bin->len) {
+        snprintf(why, whycap, "wasmtime lane: temp write failed");
+        unlink(path);
+        return false;
+    }
+    int ofd = mkstemp(outp);
+    int efd = mkstemp(errp);
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    if (pid < 0) {
+        snprintf(why, whycap, "wasmtime lane: fork failed");
+        close(ofd); close(efd);
+        unlink(path); unlink(outp); unlink(errp);
+        return false;
+    }
+    if (pid == 0) {
+        dup2(ofd, 1);
+        dup2(efd, 2);
+        close(ofd);
+        close(efd);
+        execlp("wasmtime", "wasmtime", "run", "--dir", ".", path,
+               (char *)NULL);
+        _exit(127);
+    }
+    close(ofd);
+    close(efd);
+    int st = 0;
+    waitpid(pid, &st, 0);
+    unlink(path);
+    bool ok = true;
+    if (WIFSIGNALED(st)) {
+        snprintf(why, whycap,
+                 "wasmtime lane: the external runner died by signal %d "
+                 "(RHO_TEST_RUNNER=interp is the explicit fallback)",
+                 WTERMSIG(st));
+        ok = false;
+    } else if (WIFEXITED(st) && WEXITSTATUS(st) == 127) {
+        snprintf(why, whycap,
+                 "RHO_TEST_RUNNER=wasmtime needs wasmtime on PATH "
+                 "(RHO_TEST_RUNNER=interp falls back to boot's interpreter)");
+        ok = false;
+    } else {
+        *code = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    }
+    // the captured streams, both files read whole (capped)
+    int fds[2] = { open(outp, O_RDONLY), open(errp, O_RDONLY) };
+    char **obuf[2] = { o1, o2 };
+    usize *olen[2] = { l1, l2 };
+    for (int i = 0; i < 2; i++) {
+        *obuf[i] = NULL;
+        *olen[i] = 0;
+        if (fds[i] < 0) continue;
+        off_t sz = lseek(fds[i], 0, SEEK_END);
+        lseek(fds[i], 0, SEEK_SET);
+        if (sz > 0 && (u64)sz <= EXT_OUT_CAP) {
+            char *buf = malloc((usize)sz + 1);
+            if (buf) {
+                ssize_t got = read(fds[i], buf, (usize)sz);
+                if (got > 0) {
+                    buf[got] = 0;
+                    *obuf[i] = buf;
+                    *olen[i] = (usize)got;
+                } else {
+                    free(buf);
+                }
+            }
+        }
+        close(fds[i]);
+    }
+    unlink(outp);
+    unlink(errp);
+    return ok;
+}
+
+
 static int run_case_inproc(const TCase *tc, char *why, usize cap) {
     int scratch[2];
     if (pipe(scratch) != 0) return 1;
@@ -1106,6 +1363,11 @@ static int run_case_forked(TCase *tc, char *why, usize cap) {
     }
     if (pid == 0) {
         close(pfd[0]);
+        // the wasmtime lane spawns a grandchild (one external run
+        // per case) — the child leads its own process group so the
+        // parent's overrun kill takes the whole group (the
+        // grandchild never survives a cap as an orphan)
+        setpgid(0, 0);
         run_case_child(tc, pfd[1]);
         _exit(1);   // unreachable
     }
@@ -1126,6 +1388,7 @@ static int run_case_forked(TCase *tc, char *why, usize cap) {
         if (w == pid) break;
         if (w < 0) break;
         if (now_s() > deadline) {
+            kill(-pid, SIGKILL);   // the group (child + grandchild)
             kill(pid, SIGKILL);
             waitpid(pid, &st, 0);
             timed_out = true;
@@ -1161,6 +1424,16 @@ static int run_case_forked(TCase *tc, char *why, usize cap) {
 // ---- the verb -------------------------------------------------------------------------
 
 int drv_test(const Cli *c) {
+    // W.runner cut 4: the runner knob validates ONCE at the head
+    // (a typo must never silently pick a lane; the explicit
+    // fallback is RHO_TEST_RUNNER=interp)
+    {
+        const char *r = getenv("RHO_TEST_RUNNER");
+        if (r && strcmp(r, "interp") != 0 && strcmp(r, "wasmtime") != 0) {
+            diag_say("rho test: unknown RHO_TEST_RUNNER '%s' (wasmtime|interp)", r);
+            return 2;
+        }
+    }
     TCase *cases = NULL;
     usize n = 0;
     const char *filter = NULL;

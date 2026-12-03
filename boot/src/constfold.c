@@ -330,10 +330,6 @@ static bool fold_expr(Ck *c, Node *e, CVal *out, Ty *ty_ctx) {
             // compare their sign-extended readings, unsigned types
             // their width-truncated bit patterns (fuzz seed 153:
             // (-51) >= 24 once folded true as a u64 compare)
-            if (getenv("RHO_CF_DBG"))
-                fprintf(stderr, "CF cmp: a=%llx b=%llx uns=%d\n",
-                        (unsigned long long)a, (unsigned long long)b,
-                        (int)uns);
             u64 wa, wb;
             if (uns) {
                 wa = wrap_int(a, eff);

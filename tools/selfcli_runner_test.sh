@@ -12,6 +12,11 @@
 #   row 3  the channel is really the env row: a RHO_SELFCLI_REQ
 #          naming a missing file refuses NAMING that path (the
 #          shared file's name must not appear)
+#   row 3b the A7 seat: an out-of-tree source builds through the
+#          staging law (the containing dir copies under the tree,
+#          the artifacts move back beside the original)
+#   row 3c a nonexistent source refuses by name (the read failure
+#          names the path)
 #   row 4  RHO_SELF_RUNNER=interp: the explicit fallback answers
 #          through the shared channel under the lock, lock
 #          released on exit (the historical law, still whole)
@@ -19,9 +24,14 @@
 #   row 6  per-invocation request files: two concurrent wasmtime
 #          roads leave no request litter beside their own names
 #          and both answer their own exit codes
+#   row 9  -o refuses at the face (the channel has no -o row; the
+#          artifact derives beside the source), nothing written
+#   row 10 the same refusal under the interp road (parity by
+#          construction — the refusal sits before the runner switch)
 #
-# Exit 0 = all rows green. Runtime ~40s (one interpreted build in
-# row 4; every wasmtime road rides the cached module).
+# Exit 0 = all rows green. Runtime ~50s (one interpreted build in
+# row 4; every wasmtime road rides the cached module; row 3b pays
+# one staged compile).
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -74,12 +84,12 @@ say "row 2 ok: the wasmtime road ignores the shared file and takes no lock"
 # directly (the interpreter's deterministic shim answers environ
 # empty — the env row is only readable on the wasmtime/native
 # roads, which is exactly why the shared file stays the interp
-# fallback). The env row rides /-relative (the WASI fd-3 law) and
-# the reader's refusal must name THE REQUEST PATH, never the
-# shared file
-REQ_MISS=${T#/}/absent.txt
-out=$(cap 60 wasmtime run --dir / --env "RHO_SELFCLI_REQ=$REQ_MISS" \
-    "$ROOT/build/selfcli.wasm" 2>&1); rc=$?
+# fallback). The env row rides ROOT-relative (the road's one
+# preopen, guest cwd = the tree root) and the reader's refusal must
+# name THE REQUEST PATH, never the shared file
+REQ_MISS=build/selfcli-runner-absent-probe.txt
+out=$(cd "$ROOT" && cap 60 wasmtime run --dir . --env "RHO_SELFCLI_REQ=$REQ_MISS" \
+    build/selfcli.wasm 2>&1); rc=$?
 [ "$rc" = 2 ] || die "row 3: rc=$rc, want 2 ($out)"
 case "$out" in
   *"$REQ_MISS"*) : ;;
@@ -89,6 +99,29 @@ case "$out" in
   *build/selfcli.txt*) die "row 3: the refusal names the shared file (the env row was ignored)" ;;
 esac
 say "row 3 ok: the reader consumes RHO_SELFCLI_REQ (a missing one refuses by its own name)"
+
+# ---- row 3b: the A7 seat — an out-of-tree source builds via staging -------------
+# the wasmtime road's one preopen is the tree root (the reserved
+# std/ law), so an out-of-tree source is STAGED: the containing
+# directory copies under build/selfcli-stage.$$ and the artifacts
+# move back beside the ORIGINAL source (A7: the artifact lands
+# beside the source, from a plain project directory)
+rm -f "$T/prog.wasm"
+out=$(cap 120 ./build/rho-self build "$T/prog.rho" 2>&1); rc=$?
+[ "$rc" = 0 ] || die "row 3b: the staged out-of-tree build failed (rc=$rc): $out"
+[ -s "$T/prog.wasm" ] || die "row 3b: the artifact never landed beside the original source"
+wasmtime run "$T/prog.wasm" >/dev/null 2>&1
+[ "$?" = 5 ] || die "row 3b: the staged artifact exits $?, want 5"
+say "row 3b ok: an out-of-tree source builds through staging (artifact beside the original)"
+
+# ---- row 3c: a nonexistent path refuses by name ---------------------------------
+out=$(cap 60 ./build/rho-self build "$T/absent_prog.rho" 2>&1); rc=$?
+[ "$rc" = 2 ] || die "row 3c: rc=$rc, want 2 ($out)"
+case "$out" in
+  *"cannot read"*) : ;;
+  *) die "row 3c: the refusal does not name the read failure: $out" ;;
+esac
+say "row 3c ok: a nonexistent source refuses by name"
 
 # ---- row 4: the explicit interp fallback ---------------------------------------
 out=$(cap 60 env RHO_SELF_RUNNER=interp ./build/rho-self run "$T/prog.rho" 2>/dev/null); rc=$?
@@ -119,4 +152,26 @@ wait "$p2"; r2=$?
 [ -d build/selfcli.lock ] && die "row 6: the wasmtime roads took a lock"
 say "row 6 ok: two concurrent wasmtime roads answer their own exit codes, lock-free"
 
-say "PASS (6/6)"
+# ---- row 9: -o refuses at the face (the derived-artifact law) ----
+rm -f "$T/row9_out.wasm"
+out=$(./build/rho-self build "$T/prog.rho" -o "$T/row9_out.wasm" 2>&1); rc=$?
+[ "$rc" = 2 ] || die "row 9: rc=$rc, want 2 ($out)"
+case "$out" in
+  *"-o is not a self-road flag"*) : ;;
+  *) die "row 9: the refusal does not name the flag: $out" ;;
+esac
+[ -f "$T/row9_out.wasm" ] && die "row 9: the refused -o wrote an artifact"
+say "row 9 ok: -o refuses by name on the wasmtime road, nothing written"
+
+# ---- row 10: the same refusal under the interp road (parity) ----
+rm -f "$T/row10_out.wasm"
+out=$(env RHO_SELF_RUNNER=interp ./build/rho-self build "$T/prog.rho" -o "$T/row10_out.wasm" 2>&1); rc=$?
+[ "$rc" = 2 ] || die "row 10: rc=$rc, want 2 ($out)"
+[ -f "$T/row10_out.wasm" ] && die "row 10: the refused -o wrote an artifact"
+case "$out" in
+  *"-o is not a self-road flag"*) : ;;
+  *) die "row 10: the interp road's refusal does not name the flag: $out" ;;
+esac
+say "row 10 ok: the interp road refuses -o identically (parity by construction)"
+
+say "PASS (10/10)"

@@ -1,0 +1,18 @@
+// spec: type-system §— the record update's enum-typed field rides a
+// later cut: the copy's retain walks by tag, and a small integer tag
+// must never dereference as a pointer (W.recupdenum, boot parity)
+// expect: rides a later cut
+enum Op {
+  Add(i32),
+  Sub(i32),
+}
+struct S {
+  op: Op,
+  n: i32,
+}
+fn main() -> i32 {
+  let b = S { op: Op.Add(4), n: 1 };
+  let u = S { ..b, op: Op.Sub(5), n: 7 };
+  printf("n={}\n", u.n);
+  return 0;
+}

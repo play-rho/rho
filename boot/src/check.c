@@ -186,21 +186,13 @@ Overload *ck_method_candidates(Ck *c, Module *from, Sym owner, Sym name,
             if (from->closure[ci] == m) in_closure = true;
         if (!in_closure && m != from) continue;
         ModSyms *ms = ck_syms_of(c, m);
-        if (!ms) { if (getenv("C2DBG")) fprintf(stderr, "CAND %s: no syms for %s\n", key, m->path); continue; }
+        if (!ms) continue;
         FnSym *fs = map_get(ms->fns, key);
-        if (!fs) {
-            if (getenv("C2DBG")) {
-                fprintf(stderr, "CAND %s: no fns in %s; keys:", key, m->path);
-                for (usize ki = 0; ki < map_len(ms->fns); ki++)
-                    fprintf(stderr, " '%s'", map_key(ms->fns, ki));
-                fprintf(stderr, "\n");
-            }
-            continue;
-        }
+        if (!fs) continue;
         for (usize oi = 0; oi < ALEN(fs->overs); oi++) {
             Node *f = fs->overs[oi].fn;
             if (!f->u.fn.owner.id) continue;
-            if (!sym_eq(f->u.fn.owner, owner)) { if (getenv("C2DBG")) fprintf(stderr, "CAND %s: owner '%s' != '%s' in %s\n", key, sym_str(f->u.fn.owner), sym_str(owner), m->path); continue; }
+            if (!sym_eq(f->u.fn.owner, owner)) continue;
             APUSH(out, fs->overs[oi]);
         }
     }

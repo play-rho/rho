@@ -1,0 +1,26 @@
+// spec: W.monoclone probe 1 — the record update `S { ..base, n: 7 }`
+// inside a GENERIC fn body must keep its base: the monomorphizer's
+// clone (boot/src/check2_mono.c clone_subst) never copied
+// u.agg.base, so the instance compiled the update as a PLAIN
+// literal (f answered 0 against a base of 42; the managed
+// unlisted-field shape trips the plain-literal completeness
+// refusal). Red-before measured 2026-12-03: f=0 n=7.
+// exit: 0
+// out: f=42 n=7
+// out: g=42 n=7
+struct S {
+  f: i32,
+  n: i32,
+}
+fn upd[T](v: T, base: S) -> S {
+  return S { ..base, n: 7 };
+}
+fn main() -> i32 {
+  let s0 = S { f: 42, n: 1 };
+  let s2 = upd(5, s0);
+  printf("f={} n={}\n", s2.f, s2.n);
+  let s3 = S { f: 42, n: 2 };
+  let s4 = upd(6, s3);
+  printf("g={} n={}\n", s4.f, s4.n);
+  return 0;
+}
