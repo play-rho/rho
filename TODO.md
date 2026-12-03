@@ -858,7 +858,7 @@ the landed slices — lives in the phase file; this is the map onto them.
       `spec/type-system.md` §17/§20/§24–§26/§28.2,
       `spec/module-system.md` §2/§8, `spec/spec.md` §1.1/§3/§6,
       `spec/formatting.md` §8/§9
-- [ ] **W.runner (0.4.x)** — execution runner separation: keep the C
+- [x] **W.runner (0.4.x)** — execution runner separation: keep the C
       interpreter (`boot/src/interp*.c`) correctness-only, run tests
       and heavy self-compiler workloads on `wasmtime` now, and leave a
       clean switch to `native` once the native backend stabilizes
@@ -931,6 +931,67 @@ the landed slices — lives in the phase file; this is the map onto them.
       both batteries green (6/6, 4/4), fmt fixpoints byte-clean on
       both edited `libs/` files, selftest 2726/0, gate leg 2d green
       through the new default road.
+      (3) **Ring & smoke fast path LANDED 2026-12-04**: ring.sh and
+      native_ring.sh ride the runner law through rho-self —
+      wasmtime the default, `RHO_SELF_RUNNER=interp` restoring the
+      audited interpreted road (the `RHO_RING2_FUEL` rows riding
+      there), ring.sh's work dir moved in-tree (`build/ring`, the
+      WASI road's one-preopen law), the grandchild/child legs
+      keeping their direct-execution and shared-channel laws.
+      MEASURED HONEST WALLS (session 215's probes, and the
+      correction they force): the whole-tree WASM self-compile
+      answers in wall minutes at the 2026-10-25 tree (~2 min,
+      re-flown byte-clean today) and in ~25-35 min at the 0.4.0
+      tree (177 modules, the closure +67% since 10-25 — check
+      ~2 min, the lower ~6s/module with the big modules
+      (ir/model 643 fns, ir/lay 675) dominating, isel+emit
+      minutes; the native road's progress lines name every
+      module). The `native_ring.sh` comment's "~5 min at the
+      2026-12-03 landing" was the 10-26-era number carried
+      unmeasured — the landing's verified legs were gate legs,
+      not the whole-tree wall — and re-points at these numbers.
+      The compile stays RC/kernel bound end to end (the perfmap
+      samples put ~55% in the five kernel twins; the profile
+      unchanged since the fast era) — the growth is the tree's
+      own size, and the registered performance levers (module
+      parallelism, the warm incremental cache, the RC classes)
+      own the wall from here. THE FLIGHT LESSONS THAT LANDED AS
+      LAWS: a bare alarm+exec outer guard kills only the sh and
+      ORPHANS the leg's runner (the G6 record's 2026-11-23 class,
+      reproduced — 17 and 40 CPU-minute orphans walked out of
+      this session's first flights); the legs now ride
+      `tools/cap.sh`'s group-kill watchdog through the explicit
+      `RHO_CAP_MAX` milestone knob (1..14400, a bad value refuses
+      by name; the 60s dev law stays the default), and
+      `cap_test.sh` grew rows 6-8 (8/8). The measure-on-a-quiet-
+      host law is real: the memory-bandwidth-bound compile
+      inflated ~10x under a host daemon's contention before the
+      probes separated the two.
+      (4) **Test runner fast path LANDED 2026-12-04**: `rho test`
+      executes under `RHO_TEST_RUNNER=wasmtime|interp` (wasmtime
+      the default) — the compiled case runs as one external
+      wasmtime invocation judged by the same stdout/exit laws (a
+      defined panic rides home as exit 101), the interp pins route
+      back per case (`// fuel:` pins, `RHO_FUEL`, concurrent +
+      heap probes, the host-pin source needles, block-form
+      fixtures, the deterministic-shim import family), the forked
+      lane leads its own process group so the overrun kill takes
+      the wasmtime grandchild, and the knob validates at the
+      verb's head (unknown refuses by name, exit 2, before any
+      case runs). `native` slots in when the native backend
+      stabilizes — the knob's law refuses unknown values by name,
+      so the third seat lands without a second migration.
+      Instruments: `tools/testrunner_knob_test.sh` at 15 rows —
+      EVERY `case_wants_interp` pin class now carries a battery
+      row (the default road, the interp fallback, the head
+      refusal, host-guard, shim argv/environ, fuel, concurrent,
+      heap, clock, block-form, the OOM needle, the
+      host-absolute-path needle, entropy, concurrent-wasi, the
+      `RHO_FUEL` lever) riding gate leg tw beside the cap battery
+      and the runner battery (10 rows). Verified: suite 762/762
+      under the default, selftest 2730/0, knob 15/15, cap 8/8,
+      diffself floor 81/81, cli_golden byte-identical, gate legs
+      1/tw/14 green.
 - [x] **W.monoclone (0.4.x)** — the monomorphizer's clone-drop class
       (registered 2026-12-03, session 213, docs-first off the
       measured probes — the A10 precedent): boot's `clone_subst`

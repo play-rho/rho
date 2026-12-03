@@ -7,11 +7,14 @@
 #     hello under wasmtime
 #   leg 2 (the native child): the self compiler compiled BY
 #     ITSELF into a native mac binary — under the W.runner fast
-#     road this rides wasmtime (measured ~5 min whole-tree at the
-#     2026-12-03 landing; the interpreted era needed 42h+ and
-#     died at its fuel ceiling twice); RHO_SELF_RUNNER=interp
-#     restores the audited interpreted road (RHO_RING2_FUEL rides
-#     there); --skip-child reuses an existing artifact
+#     road this rides wasmtime; the honest whole-tree walls
+#     (session 215's probes, TODO.md's W.runner row): ~2 min at
+#     the 2026-10-25 tree, ~25-35 min at the 0.4.0 tree (177
+#     modules — the compile is RC/kernel bound and the wall grew
+#     with the tree; the registered performance levers own it
+#     from here). RHO_SELF_RUNNER=interp restores the audited
+#     interpreted road (RHO_RING2_FUEL rides there); --skip-child
+#     reuses an existing artifact
 #   leg 3 (the native grandchild): the native child, fed the
 #     shared request channel (build/selfcli.txt under the lock —
 #     DELIBERATE: this leg exercises the child's fallback read),
@@ -82,8 +85,10 @@ CHILD="$WORK/zz_selfcli.darwin-arm64"
 if [ "$SKIP_CHILD" = 0 ]; then
     rm -f "$CHILD" libs/compiler/zz_selfcli.darwin-arm64
     # the whole-compiler native codegen — the W.runner fast road
-    # rides wasmtime through the runner law (measured ~5 min
-    # whole-tree at the 2026-12-03 landing); RHO_SELF_RUNNER=interp
+    # rides wasmtime through the runner law (the honest whole-tree
+    # walls: ~2 min at the 10-25 tree, ~25-35 min at the 0.4.0
+    # tree — session 215's probes, TODO.md's W.runner row);
+    # RHO_SELF_RUNNER=interp
     # restores the audited interpreted road, whose own law was:
     # the cap kills wedges, not patience (ring78 measured lowering
     # 1h57m + isel 24m + the emit/write tail ≥1h46m unfinished),

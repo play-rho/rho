@@ -33,6 +33,26 @@
 #          time_now_test's goldens pin the anchor shim's
 #          timestamp=1/resolution=1 (its clock_time_get import
 #          keeps wasmtime's real host clock away from the pins)
+#   row 10 the block-form class rides interp under the default:
+#          dump_esc_test is the tree's block-form fixture — its
+#          fuel verdicts are the interpreter's metered semantics
+#          (the spin-row's documented 45s-wall red is the class's
+#          why)
+#   row 11 the OOM-guard needle rides interp under the default:
+#          095 pins 'panic: out of memory' — the interpreter's own
+#          ceiling law (wasmtime's engine answers its own trap)
+#   row 12 the host-absolute-path needle rides interp: fs_test
+#          opens a /tmp host path — the WASI preopen cannot
+#   row 13 the entropy-shim class rides interp under the default:
+#          rand_os_test's seed pin holds ONLY under random_get's
+#          shim bytes (a wasmtime misroute answers a different
+#          word — a nondeterministic red, the reason this row
+#          exists)
+#   row 14 the concurrent-wasi variant rides interp like the true
+#          twin (spawn_join_test pins the marker's second form)
+#   row 15 the operator's RHO_FUEL lever rides interp under the
+#          default (the env lever is a per-case pin the knob
+#          cannot override — run_fuel_case consults it first)
 #
 # Exit 0 = all rows green. Seconds each; the fixtures are tiny.
 set -u
@@ -103,4 +123,35 @@ out=$(cap 60 ./build/rho test tests/std/time_now_test.rho 2>&1); rc=$?
 [ "$rc" = 0 ] || die "row 9: rc=$rc ($out)"
 say "row 9 ok: time_now_test rides interp under the default (its clock_time_get import keeps the host clock away from the anchor pins)"
 
-say "PASS (9/9)"
+# ---- row 10: the block-form class (interp under the default) ---------------------
+out=$(cap 60 ./build/rho test tests/lang/dump_esc_test.rho 2>&1); rc=$?
+[ "$rc" = 0 ] || die "row 10: rc=$rc ($out)"
+say "row 10 ok: dump_esc_test rides interp under the default (a block-form fixture's fuel verdicts are the interpreter's metered semantics)"
+
+# ---- row 11: the OOM-guard needle class (interp under the default) ---------------
+out=$(cap 60 ./build/rho test tests/corpus/095_heap_block_ceiling_test.rho 2>&1); rc=$?
+[ "$rc" = 0 ] || die "row 11: rc=$rc ($out)"
+say "row 11 ok: 095 rides interp under the default (its 'out of memory' guard row is the interpreter's own ceiling law)"
+
+# ---- row 12: the host-absolute-path needle class (interp under the default) ------
+out=$(cap 60 ./build/rho test tests/std/fs_test.rho 2>&1); rc=$?
+[ "$rc" = 0 ] || die "row 12: rc=$rc ($out)"
+say "row 12 ok: fs_test rides interp under the default (its host-absolute /tmp path opens through the interpreter's io, never a WASI preopen)"
+
+# ---- row 13: the entropy-shim class (interp under the default) -------------------
+out=$(cap 60 ./build/rho test tests/std/rand_os_test.rho 2>&1); rc=$?
+[ "$rc" = 0 ] || die "row 13: rc=$rc ($out)"
+say "row 13 ok: rand_os_test rides interp under the default (random_get's shim bytes are what its seed pin holds)"
+
+# ---- row 14: the concurrent-wasi variant (interp under the default) --------------
+out=$(cap 60 ./build/rho test tests/threads/spawn_join_test.rho 2>&1); rc=$?
+[ "$rc" = 0 ] || die "row 14: rc=$rc ($out)"
+say "row 14 ok: spawn_join_test rides interp under the default (the // concurrent: wasi variant routes like its true twin)"
+
+# ---- row 15: the operator's RHO_FUEL lever (interp under the default) ------------
+out=$(cap 60 env RHO_FUEL=16777216 ./build/rho test "$PROG" 2>&1); rc=$?
+[ "$rc" = 0 ] || die "row 15: rc=$rc ($out)"
+case "$out" in *"1/1 passed"*) : ;; *) die "row 15: no green count: $out" ;; esac
+say "row 15 ok: RHO_FUEL in the environment routes the case to interp under the default (the operator's lever beats the knob)"
+
+say "PASS (15/15)"
