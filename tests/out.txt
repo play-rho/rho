@@ -50,6 +50,9 @@ ok   file:tests/corpus/102_generic_record_update_managed_test.rho
 ok   file:tests/corpus/103_generic_slice_closed_test.rho
 ok   file:tests/corpus/104_generic_mut_destructure_test.rho
 ok   file:tests/corpus/105_generic_become_self_test.rho
+ok   file:tests/corpus/106_record_update_enum_plain_test.rho
+ok   file:tests/corpus/108_generic_hygiene_seats_test.rho
+ok   file:tests/corpus/109_stradv_append_ok_test.rho
 ok   file:tests/diag/alias_args_test.rho
 ok   file:tests/diag/alias_cycle_test.rho
 ok   file:tests/diag/amb_type_emit_test.rho
@@ -202,6 +205,7 @@ ok   file:tests/diag/futex_lane_refusal_test.rho
 ok   file:tests/diag/generic_annotation_mismatch_test.rho
 ok   file:tests/diag/generic_become_cross_test.rho
 ok   file:tests/diag/generic_bound_ord_test.rho
+ok   file:tests/diag/generic_recupd_enum_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/if_arms_unify_test.rho
 ok   file:tests/diag/if_cond_bool_test.rho
@@ -756,4 +760,4 @@ ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-758/758 passed
+762/762 passed

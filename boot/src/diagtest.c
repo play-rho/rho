@@ -69,8 +69,8 @@ static void warn_not_an_error(void) {
     diag_reset();
     static char wcap[512];
     diag_set_sink(wcap, sizeof wcap);
-    diag_warn(SPAN_NONE, "string '+=' allocates each append");
-    T_CHECK(strstr(wcap, "warning: string '+=' allocates each append") != NULL);
+    diag_warn(SPAN_NONE, "string rebuilt from itself");
+    T_CHECK(strstr(wcap, "warning: string rebuilt from itself") != NULL);
     T_CHECK(diag_errors() == 0);
     // the mute
     diag_set_warnings(false);

@@ -1,0 +1,38 @@
+// spec: W.recupdenum's positive control — the enum-field law fires
+// at the record-UPDATE seat only (exprty refuses `..base` when the
+// copy's retain would walk an enum tag by hand): a PLAIN record
+// literal that merely HAS an enum-typed field never walks a base's
+// tag, so it must stay green (the refusal must not over-fire). The
+// refusal's own rows live in tests/diag/recupd_enum_*.
+// exit: 0
+// out: add 4
+// out: sub 9
+enum Op {
+  Add,
+  Sub,
+}
+struct S {
+  n: i32,
+  op: Op,
+}
+fn main() -> i32 {
+  let s = S { n: 4, op: Op.Add };
+  match s.op {
+    Op.Add => {
+      printf("add {}\n", s.n);
+    },
+    Op.Sub => {
+      printf("sub {}\n", s.n);
+    },
+  }
+  let t = S { n: 9, op: Op.Sub };
+  match t.op {
+    Op.Add => {
+      printf("add {}\n", t.n);
+    },
+    Op.Sub => {
+      printf("sub {}\n", t.n);
+    },
+  }
+  return 0;
+}

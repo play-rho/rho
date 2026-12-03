@@ -892,13 +892,20 @@ static void repr_c_layout_pins(void) {
 }
 
 static void advisories_warn_not_refuse(void) {
+    // W.D7b retarget (2026-12-04, the measured law): the amortized
+    // shapes warn nothing — the compound append rides the kernel's
+    // in-place lane (build_append, capacity-backed) and the single
+    // store-consumed rebind with it; the CHAINED self-rebind is
+    // the quadratic family the lint names (the chain's intermediate
+    // breaks rc==1, so every concat fresh-allocates).
     static char cap[4096];
     diag_reset();
     diag_set_sink(cap, sizeof cap);
-    Ck *ck = build_inner("lints",
+    Ck *ck = build_inner("lints-fast-silent",
         "fn b(s: string) -> string {\n"
         "  let mut out = s;\n"
         "  out += \"x\";\n"
+        "  out = out + \"y\";\n"
         "  return out;\n"
         "}\n"
         "fn main() -> i32 {\n"
@@ -907,10 +914,26 @@ static void advisories_warn_not_refuse(void) {
         "}\n");
     T_CHECK(ck != NULL);
     t_ok(diag_errors() == 0, "advisories never refuse");
-    t_ok(strstr(cap, "warning: string '+=' allocates each append") != NULL,
-         "the '+=' advisory renders");
+    t_ok(strstr(cap, "rebuilt from itself") == NULL,
+         "the amortized shapes stay silent (+= and the single rebind)");
     t_ok(strstr(cap, "warning: let 'None' shares a prelude variant's name") != NULL,
          "the variant-name advisory renders");
+    diag_reset();
+    diag_set_sink(cap, sizeof cap);
+    ck = build_inner("lints-chain-warns",
+        "fn c(s: string) -> string {\n"
+        "  let mut out = s;\n"
+        "  out = out + \"a\" + \"b\";\n"
+        "  return out;\n"
+        "}\n"
+        "fn main() -> i32 {\n"
+        "  return 0;\n"
+        "}\n");
+    T_CHECK(ck != NULL);
+    t_ok(diag_errors() == 0, "advisories never refuse");
+    t_ok(strstr(cap, "warning: string rebuilt from itself "
+                     "across 'x = x + …' recopies the whole ") != NULL,
+         "the chained-rebind advisory renders");
     diag_reset();
 }
 

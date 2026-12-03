@@ -1567,6 +1567,52 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
   bail(mut ck, "the expression form is not checked yet (H1.7 slice)");
   return Ty.Err;
 }
+// W.D7b's retargeted string-rebind lint (2026-12-04, the A/B/D
+// bench): both fast shapes stay silent — the compound 'x += …'
+// append (~1.1 ms/pass) and the single 'x = x + …' rebind
+// (~1.5 ms/pass: the store lane consumes the left operand's
+// block) ride kernel build_append's in-place law (heap-resident,
+// rc==1, tail fits the cap). The CHAIN is the quadratic shape
+// ('x = x + a + b', or 'x = small + x'): the chain's intermediate
+// holds rc>1 and breaks the in-place law, so strcat2
+// fresh-allocates and recopies the whole string every step —
+// measured ~300-600 ms/pass against the append lane at the
+// 468KB, 8962-row manifest scale under wasmtime (the ByteBuf
+// per-byte fold: ~1.8 ms/pass). The advisory keys on the common
+// single-segment spelling — a store-through or multi-segment
+// target stays silent
+// the W.D7b subtree scan: does the target segment occur anywhere
+// in the rebind's rhs? Binaries walk both operands; everything
+// else is a leaf for this lint (the parser folds parens)
+fn stradv_mentions(n: Option[Node], seg: string) -> bool {
+  if let Option.Some(node) = n {
+    if node.kind == NodeKind.Path && node.segs.len() == 1 {
+      return node.segs.get(0).get() == seg;
+    }
+    if node.kind == NodeKind.Binary {
+      if stradv_mentions(node.lhs, seg) {
+        return true;
+      }
+      return stradv_mentions(node.rhs, seg);
+    }
+  }
+  return false;
+}
+// the fast single-concat shape 'x = x + …': the store lane
+// consumes the left operand's block (build_append's in-place
+// law) — no advisory on it
+fn stradv_fast_single(s: Node, seg: string) -> bool {
+  if let Option.Some(rb) = s.rhs {
+    if rb.kind == NodeKind.Binary && rb.op == "+" {
+      if let Option.Some(bl) = rb.lhs {
+        if bl.kind == NodeKind.Path && bl.segs.len() == 1 && bl.segs.get(0).get() == seg {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
 pub fn assign_check[W: WalkStmt](mut ck: Ck, s: Node, wlk: W) {
   let lhs = s.lhs.get();
   // the root of the store path: a local binding must be mut
@@ -1656,7 +1702,10 @@ pub fn assign_check[W: WalkStmt](mut ck: Ck, s: Node, wlk: W) {
       } else {
         unify_assign(mut ck, ck.locals.get(idx as usize).get().ty, rt, "the assignment to '" + name + "'");
       }
-      if !s.plain && s.assign_op == "+=" {
+      // W.D7b lint (retargeted 2026-12-04): warn on the chained
+      // plain self-rebind only — both fast shapes ride the
+      // in-place lane (the bench comment at stradv_mentions)
+      if s.plain {
         let mut lt_is_str = false;
         match ck.locals.get(idx as usize).get().ty {
           Ty.Str => {
@@ -1664,8 +1713,8 @@ pub fn assign_check[W: WalkStmt](mut ck: Ck, s: Node, wlk: W) {
           },
           _ => {},
         }
-        if lt_is_str {
-          advise(mut ck, "string '+=' allocates each append (quadratic growth); a buffer accumulator is the hot path");
+        if lt_is_str && !stradv_fast_single(s, name) && stradv_mentions(s.rhs, name) {
+          advise(mut ck, "string rebuilt from itself across 'x = x + …' recopies the whole string every step (quadratic); a compound 'x += …' append rides the in-place lane");
         }
       }
       return;
@@ -1674,8 +1723,11 @@ pub fn assign_check[W: WalkStmt](mut ck: Ck, s: Node, wlk: W) {
   // the store target's type threads as the rhs's want (a bare
   // Option.None element store types at the slot's own instance)
   let lt = expr_ty_g(mut ck, lhs, Option.None, wlk);
-  // W.D7b lint: string '+=' — the quadratic-append advisory
-  if !s.plain && s.assign_op == "+=" {
+  // W.D7b lint (retargeted 2026-12-04): the chained plain
+  // self-rebind — the scan rides stradv_mentions above. The lhs
+  // may be a store-through here; only the bare single-segment
+  // path target names itself (the lint's keyed spelling)
+  if s.plain && lhs.kind == NodeKind.Path && lhs.segs.len() == 1 {
     let mut lt_is_str2 = false;
     match lt {
       Ty.Str => {
@@ -1683,8 +1735,9 @@ pub fn assign_check[W: WalkStmt](mut ck: Ck, s: Node, wlk: W) {
       },
       _ => {},
     }
-    if lt_is_str2 {
-      advise(mut ck, "string '+=' allocates each append (quadratic growth); a buffer accumulator is the hot path");
+    let seg2 = lhs.segs.get(0).get();
+    if lt_is_str2 && !stradv_fast_single(s, seg2) && stradv_mentions(s.rhs, seg2) {
+      advise(mut ck, "string rebuilt from itself across 'x = x + …' recopies the whole string every step (quadratic); a compound 'x += …' append rides the in-place lane");
     }
   }
   if ty_is_err(lt) {

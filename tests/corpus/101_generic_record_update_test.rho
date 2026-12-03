@@ -4,7 +4,10 @@
 // u.agg.base, so the instance compiled the update as a PLAIN
 // literal (f answered 0 against a base of 42; the managed
 // unlisted-field shape trips the plain-literal completeness
-// refusal). Red-before measured 2026-12-03: f=0 n=7.
+// refusal). Red-before measured 2026-12-03: f=0 n=7. The two rows
+// ride TWO DISTINCT clones: row 2 instantiates upd at T=i64 (a
+// typed 64-bit passthrough), so the dedupe cannot replay row 1's
+// identical T=i32 instance — each clone must keep its own base.
 // exit: 0
 // out: f=42 n=7
 // out: g=42 n=7
@@ -19,8 +22,9 @@ fn main() -> i32 {
   let s0 = S { f: 42, n: 1 };
   let s2 = upd(5, s0);
   printf("f={} n={}\n", s2.f, s2.n);
+  let t64: i64 = 6;
   let s3 = S { f: 42, n: 2 };
-  let s4 = upd(6, s3);
+  let s4 = upd(t64, s3);
   printf("g={} n={}\n", s4.f, s4.n);
   return 0;
 }

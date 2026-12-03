@@ -1,0 +1,25 @@
+// spec: W.recupdenum's generic half — the record update's
+// enum-typed field rides a later cut, and the GENERIC body is
+// refused at the update seat while still ABSTRACT (the clone's
+// instantiate-then-heal order never reaches the instance for an
+// enum-tagged copy: the retain would walk a small integer tag as
+// a pointer). tests/diag/recupd_enum_listed_test.rho pins the
+// non-generic twin; this row pins the generic body's own seat.
+// expect: the record update's enum-typed field 'op' rides a later cut (the copy's retain walks by tag)
+enum Op {
+  Add,
+  Sub,
+}
+struct S {
+  op: Op,
+  n: i32,
+}
+fn upd[T](v: T, base: S) -> S {
+  return S { ..base, n: 7 };
+}
+fn main() -> i32 {
+  let b = S { op: Op.Add, n: 1 };
+  let u = upd(5, b);
+  printf("n={}\n", u.n);
+  return 0;
+}

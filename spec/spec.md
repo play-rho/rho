@@ -289,8 +289,9 @@ channel.
   diagnostic but never counted, never an exit code, and never part
   of the compatibility floor (§10's diagnostic exemption covers
   them). `--no-warn` mutes. Two advisories exist (0.2.1): a
-  `string '+='` (each append allocates — quadratic growth; the
-  buffer accumulator is the hot path) and a `let` binding named
+  string rebuilt from itself (`x = x + …` — each step recopies the
+  whole string, quadratic; compound `x += …` appends in place and
+  is the hot path) and a `let` binding named
   like a prelude variant (`None`/`Some`/`Ok`/`Err` — the bare
   name reads as a constructor). Advisories never refuse: a program
   that compiled under 0.2.0 still compiles with identical meaning.

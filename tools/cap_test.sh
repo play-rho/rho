@@ -8,6 +8,9 @@
 #   3 group kill: grandchildren die with the runner (no orphans)
 #   4 stdout and stderr both pass through
 #   5 the cap domain is refused outside 1..60 (0, 61, junk)
+#   6 RHO_CAP_MAX admits a raised cap (90 under 120) and it passes through
+#   7 a bad RHO_CAP_MAX refuses even for a small cap (junk, 0, 20000)
+#   8 a timeout under the raised knob still answers 124 fast
 #
 # Output: one ok/FAIL line per row, then N/M passed; nonzero exit
 # on any FAIL.
@@ -47,6 +50,23 @@ row $? "stdout+stderr passthrough (rc $rc)"; rm -f "$o" "$e"
 ./cap.sh -t junk true >/dev/null 2>&1; r3=$?
 [ "$r1" -eq 64 ] && [ "$r2" -eq 64 ] && [ "$r3" -eq 64 ]
 row $? "cap domain refused outside 1..60 ($r1/$r2/$r3)"
+
+# ---- 6: the raised knob admits a milestone cap ---------------------------------------
+RHO_CAP_MAX=120 ./cap.sh -t 90 sh -c 'exit 5' >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 5 ]; row $? "RHO_CAP_MAX admits the raised cap (want 5, got $rc)"
+
+# ---- 7: a bad knob refuses even for a small cap --------------------------------------
+RHO_CAP_MAX=junk ./cap.sh -t 10 true >/dev/null 2>&1; k1=$?
+RHO_CAP_MAX=0 ./cap.sh -t 10 true >/dev/null 2>&1; k2=$?
+RHO_CAP_MAX=20000 ./cap.sh -t 10 true >/dev/null 2>&1; k3=$?
+[ "$k1" -eq 64 ] && [ "$k2" -eq 64 ] && [ "$k3" -eq 64 ]
+row $? "bad RHO_CAP_MAX refused ($k1/$k2/$k3)"
+
+# ---- 8: the timeout law holds under the raised knob ----------------------------------
+t0=$(date +%s)
+RHO_CAP_MAX=120 ./cap.sh -t 2 sh -c 'sleep 30' >/dev/null 2>&1; rc=$?
+t1=$(date +%s); wall=$((t1 - t0))
+[ "$rc" -eq 124 ] && [ "$wall" -le 6 ]; row $? "timeout rc 124 under the knob (rc $rc, ${wall}s)"
 
 echo "$pass/$tot passed"
 [ "$pass" -eq "$tot" ]

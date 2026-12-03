@@ -1,0 +1,37 @@
+// spec: §5 diagnostics (the W.D7b lint retarget, 2026-12-04) —
+// BOTH fast string-accumulate shapes stay advisory-silent and
+// answer in the same amortized class: the compound 'out += piece'
+// append rides kernel build_append's in-place lane, and the
+// single self-rebind 'out = out + piece' is store-consumed into
+// the same in-place path (the store lane takes the left
+// operand's block). The quadratic shape is the CHAINED rebind
+// ('out = out + piece + sep' — the chain's intermediate holds
+// rc>1) — the retargeted lint warns there, never here.
+// exit: 0
+// out: 15 abcabcabc
+// out: 15 xyzxyzxyz
+fn accum_plus(n: i32, piece: string) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < n {
+    out += piece;
+    i += 1;
+  }
+  return out;
+}
+fn accum_rebind(n: i32, piece: string) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < n {
+    out = out + piece;
+    i = i + 1;
+  }
+  return out;
+}
+fn main() -> i32 {
+  let a = accum_plus(5, "abc");
+  printf("{} {}\n", len(a), a[0..9]);
+  let b = accum_rebind(5, "xyz");
+  printf("{} {}\n", len(b), b[0..9]);
+  return 0;
+}

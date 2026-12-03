@@ -34,7 +34,9 @@ cd "$ROOT"
 . "$ROOT/tools/selfcli_lock.sh"
 
 fail() { echo "NATIVE RING FAIL: $*"; exit 1; }
-cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+# the legs ride tools/cap.sh's group-kill law (the orphan-class
+# lesson the G6 record names; see ring.sh's cap for the law text)
+cap() { t=$1; shift; RHO_CAP_MAX=14400 "$ROOT/tools/cap.sh" -t "$t" "$@"; }
 
 # the mac seat only (the smoke's leg-4 law: the mac lane needs
 # the mac host); the docker linux seats ride a later cut

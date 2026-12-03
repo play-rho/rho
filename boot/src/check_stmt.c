@@ -111,6 +111,31 @@ bad:
     return false;
 }
 
+// the W.D7b path equality: same segment count, each Sym equal
+// (a non-path on either side is never the target)
+static bool stradv_same_path(Node *a, Node *t) {
+    if (a->kind != ND_PATH || t->kind != ND_PATH) return false;
+    usize na = ALEN(a->u.path.segs), nt = ALEN(t->u.path.segs);
+    if (na != nt) return false;
+    for (usize i = 0; i < na; i++)
+        if (!sym_eq(a->u.path.segs[i], t->u.path.segs[i]))
+            return false;
+    return true;
+}
+
+// the W.D7b subtree scan: does the target path occur anywhere in
+// the rebind's rhs? Binaries walk both operands (the parser
+// folds parens — no paren nodes reach the checker); everything
+// else is a leaf for this lint
+static bool stradv_mentions(Node *n, Node *t) {
+    if (!n) return false;
+    if (n->kind == ND_PATH) return stradv_same_path(n, t);
+    if (n->kind == ND_BINARY)
+        return stradv_mentions(n->u.binary.l, t)
+               || stradv_mentions(n->u.binary.r, t);
+    return false;
+}
+
 static void ck_stmt(Ck *c, Node *s) {
     switch (s->kind) {
     case ND_LET: {
@@ -291,14 +316,34 @@ static void ck_stmt(Ck *c, Node *s) {
             }
             }
         }
-        // W.D7b lint: string '+=' allocates a fresh string each
-        // append — quadratic growth; a buffer accumulator is the
-        // hot path (spec advice)
-        if (!s->u.assign.plain && s->u.assign.op == OP_ADD
-            && lt->kind == TY_STRING) {
-            diag_warn(s->span, "string '+=' allocates each append "
-                      "(quadratic growth); a buffer accumulator is "
-                      "the hot path");
+        // W.D7b lint (retargeted 2026-12-04 on the A/B/D bench):
+        // the plain self-rebind's fast shapes stay silent — the
+        // compound 'x += …' (~1.1 ms/pass) and the single
+        // 'x = x + …' (~1.5 ms/pass: the store lane consumes the
+        // left operand's block) both ride kernel build_append's
+        // in-place law (heap-resident, rc==1, tail fits the cap).
+        // The CHAIN is the quadratic shape ('x = x + a + b', or
+        // 'x = small + x'): the chain's intermediate holds rc>1
+        // and breaks the in-place law, so strcat2 fresh-allocates
+        // and recopies the whole string every step — measured
+        // ~300-600 ms/pass against the append lane at the 468KB,
+        // 8962-row manifest scale under wasmtime (the ByteBuf
+        // per-byte fold: ~1.8 ms/pass)
+        if (s->u.assign.plain && lt->kind == TY_STRING) {
+            Node *slh = s->u.assign.lhs;
+            Node *srh = s->u.assign.rhs;
+            // the fast single-concat shape 'x = x + …' — the
+            // store consumes the left operand's block
+            bool fast = srh->kind == ND_BINARY
+                        && srh->u.binary.op == OP_ADD
+                        && stradv_same_path(srh->u.binary.l, slh);
+            if (!fast && stradv_mentions(srh, slh)) {
+                diag_warn(s->span, "string rebuilt from itself "
+                          "across 'x = x + …' recopies the whole "
+                          "string every step (quadratic); a "
+                          "compound 'x += …' append rides the "
+                          "in-place lane");
+            }
         }
         return;
     }

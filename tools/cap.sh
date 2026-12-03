@@ -11,10 +11,28 @@
 # depends on — so the group kill reaches grandchildren even though
 # macOS ships no setsid(1).
 #
-# Usage: cap.sh [-t secs] cmd [args...]   (1 <= secs <= 60)
+# Usage: cap.sh [-t secs] cmd [args...]   (1 <= secs <= $MAX, 60
+# unless RHO_CAP_MAX raises it)
+#
+# RHO_CAP_MAX — the explicit milestone knob (W.runner's flight
+# lesson, 2026-12-04): the ring legs' big caps rode bare
+# alarm+exec wrappers whose expiry killed only the sh wrapper and
+# ORPHANED the leg's wasmtime runner (the exact class the G6
+# record names from the 2026-11-23 interpreted flight). The
+# milestone scripts raise this knob (1..14400) so their legs can
+# run long UNDER the group-kill law; unset it stays 60 and the
+# anti-infinite-loop dev law holds. A bad knob value refuses
+# (exit 64) — a typo must never silently widen the law.
 # Tested by tools/cap_test.sh.
 
 MAX=60
+case "${RHO_CAP_MAX-}" in
+    '') ;;
+    *[!0-9]*) echo "cap.sh: bad RHO_CAP_MAX: $RHO_CAP_MAX" >&2; exit 64 ;;
+    *) [ "$RHO_CAP_MAX" -ge 1 ] && [ "$RHO_CAP_MAX" -le 14400 ] || {
+           echo "cap.sh: RHO_CAP_MAX must be 1..14400 (got $RHO_CAP_MAX)" >&2; exit 64; }
+       MAX=$RHO_CAP_MAX ;;
+esac
 t=$MAX
 if [ "${1-}" = "-t" ]; then
     t=${2-}

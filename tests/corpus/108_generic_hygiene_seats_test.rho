@@ -1,0 +1,88 @@
+// spec: W.monoclone's hygiene sweep, behaviorally pinned — the
+// instance's cloned nodes must carry the WHOLE seat set, so each
+// seat below lives in a GENERIC fn body and the concrete call runs
+// the clone: the labeled loop's target and its break's carried
+// value (u.loop_.label + u.br), the while-let's synthesized
+// loop+match (u.loop_.syn_while_let), the closed for-range bound
+// (u.for_.closed), the let-else's synthesized refuted arm
+// (u.arm.let_else), and the authored range pattern's inclusive
+// bounds (u.arm.rng_lo/rng_hi). A dropped bit shows as the WRONG
+// printed answer or a refusal at the re-check (an unlabeled break,
+// an open range losing the last element, a let-else arm that no
+// longer diverges). The clone_subst sweep landed with 101-105;
+// these are the audit's remaining hygiene cells, each given its
+// own behavior row.
+// exit: 0
+// out: pick=7
+// out: drained=10
+// out: closed=15
+// out: else=-1 some=3
+// out: band=1 band=2
+// seat 1: the labeled loop — `break 'seek i` targets the sigil'd
+// loop AND carries the value; either bit lost refuses or binds unit
+fn pick[T](v: T) -> i32 {
+  let mut i: i32 = 0;
+  let got: i32 = 'seek: loop {
+    i += 1;
+    if i == 7 {
+      break 'seek i;
+    }
+  };
+  return got;
+}
+// seat 2: the while-let — the synthesized loop+match rides the
+// clone; the binder x must bind every iteration's payload
+fn drain[T](v: T, start: Option[i32]) -> i32 {
+  let mut cur: Option[i32] = start;
+  let mut got: i32 = 0;
+  while let Option.Some(x) = cur {
+    got = got + x;
+    if x > 1 {
+      cur = Option.Some(x - 1);
+    } else {
+      cur = Option.None;
+    }
+  }
+  return got;
+}
+// seat 3: the closed for-range — `lo..=hi` includes hi; the open
+// twin would answer 10 against this 15 (the dropped bound)
+fn span[T](v: T, lo: i32, hi: i32) -> i32 {
+  let mut s: i32 = 0;
+  for i in lo..=hi {
+    s = s + i;
+  }
+  return s;
+}
+// seat 4: the let-else — the Some path binds x; the None path MUST
+// diverge through the else arm (this row takes the return)
+fn grown[T](v: T, o: Option[i32]) -> i32 {
+  let Some(x) = o else {
+    return -1;
+  };
+  return x + 2;
+}
+// seat 5: the range pattern — the arm's inclusive bounds ride the
+// clone; 3 answers arm one (the ..= keeps 3 in), 7 answers arm two
+fn band[T](v: T, score: i32) -> i32 {
+  match score {
+    1..=3 => {
+      return 1;
+    },
+    4..=9 => {
+      return 2;
+    },
+    _ => {
+      return 3;
+    },
+  }
+}
+fn main() -> i32 {
+  printf("pick={}\n", pick(true));
+  printf("drained={}\n", drain("d", Option.Some(4)));
+  let hi64: i64 = 5;
+  printf("closed={}\n", span(hi64, 1, 5));
+  printf("else={} some={}\n", grown(7, Option.None), grown(8, Option.Some(1)));
+  printf("band={} band={}\n", band(9, 3), band(10, 7));
+  return 0;
+}

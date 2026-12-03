@@ -28,7 +28,11 @@ cd "$ROOT"
 . "$ROOT/tools/selfcli_lock.sh"
 
 fail() { echo "RING FAIL: $*"; exit 1; }
-cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+# the legs ride tools/cap.sh's group-kill law (W.runner's flight
+# lesson: a bare alarm+exec kills only this script and ORPHANS the
+# leg's wasmtime runner — cap.sh's setpgrp watchdog takes the whole
+# leg's process group). RHO_CAP_MAX admits the milestone caps.
+cap() { t=$1; shift; RHO_CAP_MAX=14400 "$ROOT/tools/cap.sh" -t "$t" "$@"; }
 
 SKIP_CHILD=0
 [ "${1:-}" = "--skip-child" ] && SKIP_CHILD=1
