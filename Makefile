@@ -28,16 +28,24 @@ $(BUILD)/rho: $(BOOT_OBJ)
 	@mkdir -p $(BUILD) $(BUILD)/inc
 	$(CC) $(CFLAGS) -o $@ $(BOOT_OBJ)
 
-# rho-self (H1.22): the self-hosted compiler behind boot's
-# interpreter — verbs run/test over one request file (the language
-# has no argv; the wrapper IS the CLI shim). The request write
-# rides the selfcli lock: exactly one writer of build/selfcli.txt
-# at a time (tools/selfcli_lock.sh — the sessions-38/49/51 law,
-# structural now)
-$(BUILD)/rho-self: $(BUILD)/rho libs/compiler/zz_selfcli.rho
+# rho-self (H1.22): the self-hosted compiler's channel — a thin
+# shim over the ONE runner law (tools/selfcli_run.sh, W.runner
+# cuts 1+2): RHO_SELF_RUNNER picks the road (wasmtime default over
+# the cached module below; native rides the parked child; interp
+# keeps the historical shared-file + lock channel)
+$(BUILD)/rho-self: $(BUILD)/rho tools/selfcli_run.sh libs/compiler/zz_selfcli.rho
 	@mkdir -p $(BUILD)
-	@printf '#!/bin/sh\nROOT=$$(cd "$$(dirname "$$0")/.." && pwd)\n# F5: the face flags answer before the channel wakes\ncase "$$1" in\n  --help|-h) echo "usage: rho-self <file.rho> [flags] (the self-hosted channel; rho build --target is the user seat)"; exit 0;;\n  --version|-V) echo "rho-self 0.4.0-dev (the internal channel)"; exit 0;;\nesac\n# one writer at a time: the request channel is shared global state\n. "$$ROOT/tools/selfcli_lock.sh"\nselfcli_acquire\n{ printf "%%s\\n" "$$1"; shift; for p in "$$@"; do case "$$p" in -g) printf "FLAGS:g\\n";; --emit-wat|-w) printf "FLAGS:w\\n";; --set=*) printf "SET:%%s\\n" "$${p#--set=}";; --export=*) printf "EXPORT:%%s\\n" "$${p#--export=}";; --target=*) printf "TARGET:%%s\\n" "$${p#--target=}";; --dylib=*) printf "DYLIB:%%s\\n" "$${p#--dylib=}";; --system-dylib=*) printf "SYSTEMDYN:%%s\\n" "$${p#--system-dylib=}";; --static=*) printf "STATIC:%%s\\n" "$${p#--static=}";; --debug) printf "DEBUG:1\\n";; --no-warn) printf "FLAGS:q\\n";; *) printf "%%s\\n" "$$p";; esac; done; } > "$$ROOT/build/selfcli.txt"\n# run without exec so every exit path releases the lock\n"$$ROOT/build/rho" run "$$ROOT/libs/compiler/zz_selfcli.rho"\nrc=$$?\nselfcli_release\nexit $$rc\n' > $@
+	@printf '#!/bin/sh\nexec sh "%s/tools/selfcli_run.sh" "$$@"\n' "$(CURDIR)" > $@
 	@chmod +x $@
+
+# the cached self module (W.runner cut 2): the whole self compiler
+# compiled once by boot, reused by every wasmtime-road invocation
+# (the wrapper re-mints when a source moves — its own find -newer
+# staleness law; this target is the explicit make form of the same
+# law)
+$(BUILD)/selfcli.wasm: $(BUILD)/rho $(wildcard libs/compiler/*.rho libs/compiler/*/*.rho libs/compiler/*/*/*.rho std/*/*.rho)
+	@mkdir -p $(BUILD)
+	./$(BUILD)/rho build libs/compiler/zz_selfcli.rho -o $@
 
 $(BUILD)/%.o: boot/src/%.c $(BOOT_HDR)
 	@mkdir -p $(BUILD)

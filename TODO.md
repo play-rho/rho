@@ -888,6 +888,49 @@ the landed slices — lives in the phase file; this is the map onto them.
       (`wasmtime | native | interp`), keeping C interp only for
       `--selftest` and interpreter-specific pins (instruction-exact
       `// fuel:`, deterministic fake clock/rand).
+      **Cuts 1+2 LANDED 2026-12-03 (session 214)** — the request
+      channel moved off the shared file: `zz_selfcli.rho` reads
+      `RHO_SELFCLI_REQ` (empty-or-absent falls back to
+      `build/selfcli.txt`) via `std.process.getenv`, and
+      `tools/selfcli_run.sh` is now the ONE runner law — the
+      `build/rho-self` shim delegates to it and boot's
+      `delegate_native` shells the same law, so the C side writes
+      no request and holds no `selfcli.lock` anymore. The three
+      roads behind `RHO_SELF_RUNNER=wasmtime|native|interp`
+      (default `wasmtime`): the wasmtime road runs the cached
+      `build/selfcli.wasm` (the wrapper's own `find -newer`
+      staleness law, a per-pid temp + rename mint so concurrent
+      first callers cannot corrupt the cache; `make
+      build/selfcli.wasm` is the explicit form) with an independent
+      per-invocation request file named by the env row — the WASI
+      road preopens `/` (`io_open` rides fd 3, the first preopen;
+      wasmtime resolves guest-relative paths from `/`; leading-slash
+      paths never open) and normalizes every caller path — relative
+      or absolute, any caller cwd — to its `/`-relative form, the
+      artifact deriving from the same normalized path so the write
+      lands at the true host place; the native road rides the
+      parked `build/ring/zz_selfcli.darwin-arm64` with the env row
+      in its real environment (the mac-arm64 env seat) and paths
+      host-native; the interp road keeps the historical
+      shared-file + lock channel byte-for-byte (the deterministic
+      environ shim answers empty, which is WHY the shared file
+      stays that road's only channel). Unknown runner values and a
+      missing wasmtime refuse by name. The `native_dl.rho` progress
+      seat: the ginsts walk — the phase the killed 42h ring sat
+      19h silent in (the registry grows under the walk, so the
+      per-module lower lines stop and nothing speaks until
+      `native: rewrites`) — logs its head line and per-500
+      progress; the diagnosis recorded: not a wedge, the
+      interpreted lower+ginsts phase simply costs more than any
+      patient cap (wasmtime answers the same phase in minutes).
+      Instruments: `tools/selfcli_runner_test.sh` (6 rows, riding
+      gate leg tw beside the trio) and the collision battery's
+      build rows re-pinned to `RHO_SELF_RUNNER=interp` (the lock's
+      laws guard the fallback's shared file; the wasmtime road's
+      no-lock half is the runner battery's rows 2 and 6). Verified:
+      both batteries green (6/6, 4/4), fmt fixpoints byte-clean on
+      both edited `libs/` files, selftest 2726/0, gate leg 2d green
+      through the new default road.
 - [ ] **W.monoclone (0.4.x)** — the monomorphizer's clone-drop class
       (registered 2026-12-03, session 213, docs-first off the
       measured probes — the A10 precedent): boot's `clone_subst`

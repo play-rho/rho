@@ -30,18 +30,31 @@ and `build/rho-pkg` as a symlink to `build/rho` (`rho pkg …` ==
 `build/rho-self <verb> …` runs the same verbs through the
 self-hosted compiler, which is how the floor's self-side legs
 (2b/2d/2e/2f/2g) and the cross-compiler parity legs (10/11/13) work.
-**One tree, one writer — enforced, not asked** (2026-10-15):
-`build/selfcli.txt` is shared global state, so every writer (the
-rho-self wrapper, ring.sh's grandchild) holds `build/selfcli.lock`
-across its whole window (`tools/selfcli_lock.sh`): concurrent
-rho-self calls now serialize instead of corrupting each other; a
-stale holder self-heals; a stuck one fails LOUD after
-`RHO_SELFCLI_WAIT` seconds (default 600) with exit 75.
-`tools/selfcli_collision_test.sh` is the standing proof. The request
-channel's CRLF law — a writer ending its lines `\r\n` must parse
-byte-identically to the LF form (`split_lines`' per-line `\r` strip) —
-rides its own standing proof, `tools/selfcli_crlf_test.sh` (session 104:
-the strip had zero coverage, and a stray one-byte edit that
+**The runner law (W.runner, 2026-12-03)**: one body owns every
+invocation — `tools/selfcli_run.sh`; the `build/rho-self` shim
+delegates to it and boot's native lane shells the same law.
+`RHO_SELF_RUNNER` picks the road, default `wasmtime`: the cached
+`build/selfcli.wasm` under wasmtime, each invocation writing its
+own request file named by the `RHO_SELFCLI_REQ` env row (the
+reader falls back to the shared `build/selfcli.txt` when the row
+is empty or absent), so concurrent callers share no state and take
+no lock. `native` rides the parked
+`build/ring/zz_selfcli.darwin-arm64`; `interp` keeps the
+historical channel. **One tree, one writer — enforced, not asked**
+(2026-10-15, now scoped to the interp road and any direct writer):
+`build/selfcli.txt` is shared global state, so its writers hold
+`build/selfcli.lock` across their whole window
+(`tools/selfcli_lock.sh`): concurrent interp calls serialize
+instead of corrupting each other; a stale holder self-heals; a
+stuck one fails LOUD after `RHO_SELFCLI_WAIT` seconds (default
+600) with exit 75. `tools/selfcli_collision_test.sh` (its build
+rows pinned to the interp road) and
+`tools/selfcli_runner_test.sh` (the runner switch + env channel +
+no-lock laws) are the standing proofs. The request channel's CRLF
+law — a writer ending its lines `\r\n` must parse byte-identically
+to the LF form (`split_lines`' per-line `\r` strip) — rides its own
+standing proof, `tools/selfcli_crlf_test.sh` (session 104: the
+strip had zero coverage, and a stray one-byte edit that
 dead-conditioned it left the whole suite green).
 
 ## Verbs

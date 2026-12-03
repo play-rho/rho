@@ -1597,17 +1597,20 @@ leg_tb() {
 # five tool batteries rode no gate leg at all (the silent-rot
 # class: green today, red in a month, nobody watching):
 # cap.sh's wrapper rows, the exit-oracle lint's mutation rows,
-# and the selfcli request channel's three laws — the lock's
-# collision proof, the CRLF request strip, the DEBUG:1
-# vocabulary. Seconds each. The selfcli trio shares the one
-# build/selfcli.txt channel (the lock's whole point), so they fly
-# strictly serially here, and AFTER leg 2d — the other writer of
-# the same channel
+# and the selfcli request channel's laws — the runner switch
+# (W.runner: the RHO_SELFCLI_REQ channel + RHO_SELF_RUNNER roads),
+# the lock's collision proof (the interp fallback's shared file),
+# the CRLF request strip, the DEBUG:1 vocabulary. Seconds each.
+# The selfcli batteries share the one build/selfcli.txt channel on
+# their interp rows (the lock's whole point), so they fly strictly
+# serially here, and AFTER leg 2d — the other writer of the same
+# channel
 leg_tw() {
     cap 60 sh tools/cap_test.sh || fail "leg tw: cap_test"
     cap 60 sh tools/exit_oracle_lint_test.sh || fail "leg tw: exit_oracle_lint_test"
     cap 60 sh tools/embed_prelude_test.sh || fail "leg tw: embed_prelude_test"
-    cap 60 sh tools/selfcli_collision_test.sh || fail "leg tw: selfcli_collision_test"
+    cap 90 sh tools/selfcli_runner_test.sh || fail "leg tw: selfcli_runner_test"
+    cap 90 sh tools/selfcli_collision_test.sh || fail "leg tw: selfcli_collision_test"
     cap 60 sh tools/selfcli_crlf_test.sh || fail "leg tw: selfcli_crlf_test"
     cap 60 sh tools/selfcli_debug_test.sh || fail "leg tw: selfcli_debug_test"
 }

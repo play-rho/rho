@@ -276,35 +276,37 @@ static int delegate_native(const Cli *c) {
         diag_usage("cannot read '%s': %s", c->paths[0], strerror(errno));
         return 2;
     }
-    char lockdir[4200], req[4200];
-    snprintf(lockdir, sizeof lockdir, "%s/build/selfcli.lock", root);
-    snprintf(req, sizeof req, "%s/build/selfcli.txt", root);
-    mkdir(lockdir, 0755);   // best effort; the wait loop below owns correctness
-    char pidf[4200];
-    snprintf(pidf, sizeof pidf, "%s/pid", lockdir);
-    FILE *pf = fopen(pidf, "w");
-    if (pf) { fprintf(pf, "%d\n", (int)getpid()); fclose(pf); }
-    FILE *rf = fopen(req, "w");
-    if (!rf) {
-        diag_usage("native lane: cannot write '%s'", req);
-        return 2;
+    // W.runner cuts 1+2: the ONE runner law (tools/selfcli_run.sh)
+    // owns the request channel and the runner switch — the C side
+    // writes no build/selfcli.txt and holds no selfcli lock anymore
+    // (the wasmtime default rides its own per-invocation request
+    // file named by RHO_SELFCLI_REQ; interp keeps the shared file
+    // under the lock, the wrapper's own branch). The dylib rows
+    // ride as argv, translated by the same law rho-self's CLI rides
+    // (D2e cut 3: the --dylib rows in order, the mac system-dylib
+    // row after them — the by-name fallback)
+    char cmd[16384];
+    {
+        int w = snprintf(cmd, sizeof cmd,
+                         "cd '%s' && sh './tools/selfcli_run.sh' build '%s' --target='%s'",
+                         root, src_abs, c->target);
+        usize off = (w > 0) ? (usize)w : sizeof cmd;
+        for (usize i = 0; i < ALEN(c->dylibs) && off < sizeof cmd; i++) {
+            w = snprintf(cmd + off, sizeof cmd - off, " --dylib='%s'",
+                         c->dylibs[i]);
+            off = (w > 0) ? off + (usize)w : sizeof cmd;
+        }
+        for (usize i = 0; i < ALEN(c->sysdyns) && off < sizeof cmd; i++) {
+            w = snprintf(cmd + off, sizeof cmd - off, " --system-dylib='%s'",
+                         c->sysdyns[i]);
+            off = (w > 0) ? off + (usize)w : sizeof cmd;
+        }
+        if (off >= sizeof cmd) {
+            diag_usage("native lane: the delegation command overflows its buffer");
+            return 2;
+        }
     }
-    fprintf(rf, "build\n%s\nTARGET:%s\n", src_abs, c->target);
-    // D2e cut 3: the --dylib rows ride the request (the CLI rows and
-    // the manifest's [native] derivation, in order — the selfcli law);
-    // the mac system-dylib row rides after them (the by-name fallback)
-    for (usize i = 0; i < ALEN(c->dylibs); i++)
-        fprintf(rf, "DYLIB:%s\n", c->dylibs[i]);
-    for (usize i = 0; i < ALEN(c->sysdyns); i++)
-        fprintf(rf, "SYSTEMDYN:%s\n", c->sysdyns[i]);
-    fclose(rf);
-    char cmd[8192];
-    snprintf(cmd, sizeof cmd,
-             "cd '%s' && RHO_FUEL=68719476736 './build/rho' run "
-             "libs/compiler/zz_selfcli.rho",
-             root);
     int rc = system(cmd);
-    remove(lockdir);
     if (rc != 0) {
         diag_usage("native lane: the self compiler's build failed");
         return 1;

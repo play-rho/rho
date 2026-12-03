@@ -313,9 +313,20 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                 // THE GROWTH LAW (the wave's seventh cut broke the
                 // wasm twin and the re-host leg died at irgen): the
                 // registry grows while a clone's body lowers, so
-                // the walk is INDEX-BASED, never a snapshot
+                // the walk is INDEX-BASED, never a snapshot.
+                // W.runner cut 1: this is the phase the 2026-12-03
+                // ring flight sat 19h silent in before "native:
+                // rewrites" (the registry grows under the walk, so
+                // the per-module lower lines stop and nothing
+                // speaks until rewrites) — one line at the walk's
+                // head and one per 500 instances keeps a future
+                // flight's log readable at the wedge
+                eprintf("native: ginsts ({} seeded)\n", ck.ginsts.len() as i64);
                 let mut ii: usize = 0;
                 while ii < ck.ginsts.len() {
+                  if ii % 500 == 0 {
+                    eprintf("native: ginsts {} ({} fns so far)\n", ii as i64, funcs.len() as i64);
+                  }
                   let inst = ck.ginsts.get(ii).get();
                   // A8: a gparam'd clone is a tvar-arg
                   // instantiation — never lowers (the driver's

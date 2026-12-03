@@ -1,15 +1,22 @@
-// zz_selfcli — the rho-self entry (H1.22): the wrapper script
-// (build/rho-self) writes the request to build/selfcli.txt — verb
-// on the first line, paths after, optional FLAGS:<word> line last
-// (g = -g symbol policy, w = --emit-wat) — and runs this driver
-// through boot's interpreter. The language has no argv yet, so
-// the file IS the argv. Verbs: run (boot's drv_run law), test
-// (the runner's exit law), build (the artifact + the symbol
-// policy: <path>.wasm, and <path>.wat when w rides the flags),
-// ckdigest (the check-cache digest mint — docs/check-cache.md
-// C-1: drop build/ck-manifest beside a normal check, inert).
+// zz_selfcli — the rho-self entry (H1.22): the caller's request —
+// verb on the first line, paths after, optional FLAGS:<word> line
+// last (g = -g symbol policy, w = --emit-wat) — arrives through
+// the request channel (W.runner cut 1): RHO_SELFCLI_REQ names the
+// caller's OWN request file (tools/selfcli_run.sh writes one per
+// invocation, so concurrent callers share no state and no lock),
+// and the empty-or-absent answer falls back to the ONE shared
+// file build/selfcli.txt, whose writers hold tools/selfcli_lock.sh's
+// lock (the interp road — the interpreter's deterministic shim
+// answers environ empty — and any direct writer). The language
+// has no argv yet, so the file IS the argv. Verbs: run (boot's
+// drv_run law), test (the runner's exit law), build (the artifact
+// + the symbol policy: <path>.wasm, and <path>.wat when w rides
+// the flags), ckdigest (the check-cache digest mint —
+// docs/check-cache.md C-1: drop build/ck-manifest beside a normal
+// check, inert).
 use std.io;
 use std.collections.Vec;
+use std.process;
 use driver;
 use driver.build_native_os_d;
 use driver.build_native_mac_dy;
@@ -63,10 +70,26 @@ fn drop_ext(p: string) -> string {
   }
   return p[..at];
 }
+// the request channel (W.runner cut 1): RHO_SELFCLI_REQ names the
+// caller's own request file; empty-or-absent falls back to the
+// shared file (the interp road's shim answers environ empty, and
+// direct writers keep the shared-file + lock protocol)
+fn request_path() -> string {
+  match process.getenv("RHO_SELFCLI_REQ") {
+    Option.Some(p) => {
+      if len(p) > 0 {
+        return p;
+      }
+    },
+    Option.None => {},
+  }
+  return "build/selfcli.txt";
+}
 fn main() -> i32 {
-  match io.read_file("build/selfcli.txt") {
+  let req = request_path();
+  match io.read_file(req) {
     Result.Err(e) => {
-      eprintf("rho-self: cannot read build/selfcli.txt: {}\n", e);
+      eprintf("rho-self: cannot read {}: {}\n", req, e);
       return 2;
     },
     Result.Ok(txt) => {
