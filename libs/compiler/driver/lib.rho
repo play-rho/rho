@@ -113,6 +113,7 @@ pub use native.build_native_dylib_mac2;
 pub use native.build_native_mac_dy2;
 pub use native.build_native_mac_st2;
 pub use native_dl.build_native_os_dl;
+pub use native_dl.build_native_os_dl_write_exit;
 pub use native_lower.lower_into_native;
 pub use native_lower.lower_into_native_d;
 pub use native_lower.DbgFnMarks;
@@ -594,6 +595,77 @@ pub fn build_full(path: string, debug: bool) -> Result[BuildOut, string] {
   let no_exports: Vec[string] = Vec.default();
   return build_wasm_g(path, false, debug, names, vals, no_exports, false);
 }
+// the wrapper's own stem derivation (zz_selfcli's drop_ext twin):
+// the artifact lands beside the source path the wrapper normalized
+// (the A7 staging law moves <stem>.* back beside the original)
+fn drop_ext(p: string) -> string {
+  let mut at: usize = 0;
+  let mut seen = false;
+  for i in 0..len(p) {
+    if p[i] == 46 {
+      at = i;
+      seen = true;
+    }
+  }
+  if !seen {
+    return p;
+  }
+  return p[..at];
+}
+// P8 lever 4 cut d: the write+exit tail shared by the build verb's
+// twins — THE EXIT SITE of the wasm lane. The whole-tree wasm
+// self-compile otherwise frees the compile graph at build_wasm_g's
+// frame death BEFORE the artifact lands, and the release walk costs
+// 15-25+ measured minutes regardless of when it runs (the teardown
+// storm: flight 3 stormed 25+ minutes on the graph-only walk and
+// was killed at 47 min with no artifact). Here the DRIVER writes
+// the bytes, prints the warns, and process.exit(0)s INSIDE its own
+// frame — nothing ever releases; the wall becomes phases + write +
+// exit. Boot's C driver never frees anything — the parity this
+// restores. The derivation and the warn loop are zz_selfcli's own,
+// byte-for-byte (the artifact path law and the path prefix law).
+fn build_out_write_exit(path: string, b: BuildOut, quiet: bool) {
+  let stem = drop_ext(path);
+  match io.write_file(stem + ".wasm", str_from_bytes(b.bytes, len(b.bytes) as i32)) {
+    Result.Err(e) => {
+      // the wrapper's write-fail arm, mirrored (text and code)
+      eprintf("rho-self: {}\n", e);
+      process.exit(1);
+    },
+    Result.Ok(_) => {},
+  }
+  // W.D7a: the advisory channel prints to stderr after a clean
+  // build, never touching the exit code; FLAGS:q (--no-warn) mutes
+  if !quiet {
+    let mut wi: usize = 0;
+    while wi < b.warns.len() {
+      eprintf("{}: warning: {}\n", path, b.warns.get(wi).get());
+      wi += 1;
+    }
+  }
+  process.exit(0);
+}
+// P8 lever 4 cut d: the build verb's write+exit twin of build_full
+// — build_wasm_g's exact arguments, then build_out_write_exit (the
+// storm's own seat: the exit rides out before the frame death can
+// start the 15-25+ minute release walk; boot's C driver never
+// frees — the parity this restores). The Err path returns unchanged
+// (the caller's error arm prints it); the Ok return is
+// unreachable-but-typed (the exit never comes back).
+pub fn build_full_write_exit(path: string, debug: bool, quiet: bool) -> Result[bool, string] {
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  let no_exports: Vec[string] = Vec.default();
+  match build_wasm_g(path, false, debug, names, vals, no_exports, false) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(b) => {
+      build_out_write_exit(path, b, quiet);
+      return Result.Ok(true);
+    },
+  }
+}
 // W.R10 tail: the build verb + --export f (repeatable) — the
 // request protocol's EXPORT:f lines land here; boot's
 // compile_path law mirrored (the named pub fn exports by its
@@ -602,6 +674,27 @@ pub fn build_full_exports(path: string, debug: bool, exports: Vec[string]) -> Re
   let names: Vec[string] = Vec.default();
   let vals: Vec[string] = Vec.default();
   return build_wasm_g(path, false, debug, names, vals, exports, false);
+}
+// P8 lever 4 cut d: the write+exit twin of build_full_exports (the
+// wrapper routes EVERY plain/-g/--export wasm build through this
+// shape — exports is a parameter here, not statics) — same tail as
+// build_full_write_exit: the driver writes stem.wasm, prints the
+// warns, and exits inside its own frames, so the compile graph
+// never releases (the 15-25+ minute teardown storm gone; boot's C
+// driver never frees — the parity this restores). Err returns
+// unchanged; the Ok return is unreachable-but-typed.
+pub fn build_full_exports_write_exit(path: string, debug: bool, exports: Vec[string], quiet: bool) -> Result[bool, string] {
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  match build_wasm_g(path, false, debug, names, vals, exports, false) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(b) => {
+      build_out_write_exit(path, b, quiet);
+      return Result.Ok(true);
+    },
+  }
 }
 // W.0.2.3h h4: the threads-profile build — the selfcli's
 // TARGET:wasm32/wasi-threads entry (D19 rides the lower; the

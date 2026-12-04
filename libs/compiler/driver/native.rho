@@ -145,7 +145,7 @@ pub fn build_native_mac(path: string) -> Result[[]u8, string] {
 // carry the named rows beside the file-backed --dylib rows
 pub fn build_native_mac_dy2(path: string, dylibs: Vec[string], sysdyns: Vec[string]) -> Result[[]u8, string] {
   let none: Vec[string] = Vec.default();
-  return build_native_os_dl_s(path, "arm64", 1, false, dylibs, none, sysdyns, none, "");
+  return build_native_os_dl_s(path, "arm64", 1, false, dylibs, none, sysdyns, none, "", false);
 }
 pub fn build_native_mac_dy(path: string, dylibs: Vec[string]) -> Result[[]u8, string] {
   let none: Vec[string] = Vec.default();
@@ -156,7 +156,7 @@ pub fn build_native_mac_dy(path: string, dylibs: Vec[string]) -> Result[[]u8, st
 // input); the merge is the two-run law's own
 pub fn build_native_mac_st2(path: string, dylibs: Vec[string], sysdyns: Vec[string], statics: Vec[string]) -> Result[[]u8, string] {
   let none: Vec[string] = Vec.default();
-  return build_native_os_dl_s(path, "arm64", 1, false, dylibs, statics, sysdyns, none, "");
+  return build_native_os_dl_s(path, "arm64", 1, false, dylibs, statics, sysdyns, none, "", false);
 }
 pub fn build_native_mac_st(path: string, dylibs: Vec[string], statics: Vec[string]) -> Result[[]u8, string] {
   return build_native_os_dd(path, "arm64", 1, false, dylibs, statics);
@@ -183,7 +183,7 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
 // writer takes the export trie
 pub fn build_native_dylib_mac2(path: string, dylibs: Vec[string], sysdyns: Vec[string], exports: Vec[string], install_name: string) -> Result[[]u8, string] {
   let none: Vec[string] = Vec.default();
-  return build_native_os_dl_s(path, "arm64", 1, false, dylibs, none, sysdyns, exports, install_name);
+  return build_native_os_dl_s(path, "arm64", 1, false, dylibs, none, sysdyns, exports, install_name, false);
 }
 pub fn build_native_dylib_mac(path: string, dylibs: Vec[string], exports: Vec[string], install_name: string) -> Result[[]u8, string] {
   // the artifact is SELECTED by its exports (the exec road

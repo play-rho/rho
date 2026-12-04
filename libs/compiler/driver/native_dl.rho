@@ -80,6 +80,7 @@ use backends.wasm.load;
 use std.wasm;
 use std.io;
 use std.process;
+use write_exit.native_write_exit;
 use fmt;
 use synth.CalleeSig;
 use synth.GCELL_BASE;
@@ -100,9 +101,18 @@ use backends.native.elf_needed_sos;
 // (every standing caller)
 pub fn build_native_os_dl(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[string], dylib_exports: Vec[string], install_name: string) -> Result[[]u8, string] {
   let none_sd: Vec[string] = Vec.default();
-  return build_native_os_dl_s(path, arch, mac, dbg, dylibs, statics, none_sd, dylib_exports, install_name);
+  return build_native_os_dl_s(path, arch, mac, dbg, dylibs, statics, none_sd, dylib_exports, install_name, false);
 }
-pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[string], sysdyns: Vec[string], dylib_exports: Vec[string], install_name: string) -> Result[[]u8, string] {
+// the write+exit face's exit site (drop_ext / native_write_exit)
+// lives in driver/write_exit.rho — carved one-way at the 2,000-line
+// law's own seam (P8 lever 4 cut d; the entry twin stays beside _s,
+// which it wraps — the exit must fire inside these frames, before
+// their death could pay the release walk)
+pub fn build_native_os_dl_write_exit(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[string], dylib_exports: Vec[string], install_name: string) -> Result[[]u8, string] {
+  let none_sd: Vec[string] = Vec.default();
+  return build_native_os_dl_s(path, arch, mac, dbg, dylibs, statics, none_sd, dylib_exports, install_name, true);
+}
+pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dylibs: Vec[string], statics: Vec[string], sysdyns: Vec[string], dylib_exports: Vec[string], install_name: string, write_exit: bool) -> Result[[]u8, string] {
   // the system-dylib row rides the MAC road alone (the ELF roads
   // read their libraries' export tables — a named fallback has
   // no table; the row's registered target is the cache-only mac
@@ -1438,7 +1448,23 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                 // the ELF roads moved to native_so.rho at the
                 // source-size law's repayment (a pure move — the
                 // same identifiers, the same bytes)
-                return build_elf_amd64(mac, dbg, dylibs, statics, dylib_exports, install_name, ordered, rt, wslots, gcells, gseed, pool, pool_top, fm, kcalls);
+                match build_elf_amd64(mac, dbg, dylibs, statics, dylib_exports, install_name, ordered, rt, wslots, gcells, gseed, pool, pool_top, fm, kcalls) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(img) => {
+                    // P8 lever 4 cut d: the write+exit tail — the
+                    // graph dies at THIS frame's death, so the
+                    // artifact write and the exit ride here (the
+                    // 15-25+ minute release walk — the teardown
+                    // storm — never starts; boot's C driver never
+                    // frees: the parity this restores)
+                    if write_exit {
+                      native_write_exit(path, arch, mac, install_name, img);
+                    }
+                    return Result.Ok(img);
+                  },
+                }
               }
               if arch == "arm64" && mac == 1 {
                 // N1.1b's cut-1 gates: the darwin lane refuses BY
@@ -1744,6 +1770,16 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                               return Result.Err(eh2);
                             },
                             Result.Ok(_) => {
+                              // P8 lever 4 cut d: the write+exit tail —
+                              // the graph dies at THIS frame's death, so
+                              // the artifact write and the exit ride here
+                              // (the 15-25+ minute release walk — the
+                              // teardown storm — never starts; boot's C
+                              // driver never frees: the parity this
+                              // restores)
+                              if write_exit {
+                                native_write_exit(path, arch, mac, install_name, imgdl);
+                              }
                               return Result.Ok(imgdl);
                             },
                           }
@@ -1888,6 +1924,16 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                             return Result.Err("macho: " + e);
                           },
                           Result.Ok(img) => {
+                            // P8 lever 4 cut d: the write+exit tail —
+                            // the graph dies at THIS frame's death, so
+                            // the artifact write and the exit ride here
+                            // (the 15-25+ minute release walk — the
+                            // teardown storm — never starts; boot's C
+                            // driver never frees: the parity this
+                            // restores)
+                            if write_exit {
+                              native_write_exit(path, arch, mac, install_name, img);
+                            }
                             return Result.Ok(img);
                           },
                         }
@@ -1897,7 +1943,23 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                 }
               }
               if arch == "arm64" {
-                return build_elf_arm64(mac, dbg, dylibs, statics, dylib_exports, install_name, ordered, rt, wslots, gcells, gseed, pool, pool_top, fm, kcalls);
+                match build_elf_arm64(mac, dbg, dylibs, statics, dylib_exports, install_name, ordered, rt, wslots, gcells, gseed, pool, pool_top, fm, kcalls) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(img) => {
+                    // P8 lever 4 cut d: the write+exit tail — the
+                    // graph dies at THIS frame's death, so the
+                    // artifact write and the exit ride here (the
+                    // 15-25+ minute release walk — the teardown
+                    // storm — never starts; boot's C driver never
+                    // frees: the parity this restores)
+                    if write_exit {
+                      native_write_exit(path, arch, mac, install_name, img);
+                    }
+                    return Result.Ok(img);
+                  },
+                }
               }
               return Result.Err("native: unknown arch '" + arch + "' (amd64|arm64)");
             },

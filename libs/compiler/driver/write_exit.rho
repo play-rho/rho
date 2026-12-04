@@ -1,0 +1,59 @@
+// driver.write_exit — P8 lever 4 cut d's exit site, carved whole out
+// of native_dl.rho at the 2,000-line law's own seam (the file's
+// write+exit family split one-way: this module imports nothing from
+// the driver package, and native_dl imports native_write_exit from
+// here — no module cycle). The design and its measured contract live
+// in phase-perf.md's P8 row: the release walk at the frame death
+// costs 15-25+ measured minutes regardless of when it runs (the
+// teardown storm), so the success tails write the artifact and
+// process.exit(0) INSIDE the driver's frames — nothing ever
+// releases. Boot's C driver never frees anything: the parity this
+// restores.
+use std.io;
+use std.process;
+// the wrapper's own stem derivation (zz_selfcli's drop_ext twin)
+pub fn drop_ext(p: string) -> string {
+  let mut at: usize = 0;
+  let mut seen = false;
+  for i in 0..len(p) {
+    if p[i] == 46 {
+      at = i;
+      seen = true;
+    }
+  }
+  if !seen {
+    return p;
+  }
+  return p[..at];
+}
+// P8 lever 4 cut d: THE EXIT SITE of the native lane — the success
+// tail's write+exit seat. The image bytes are final here (the ELF
+// writers' .h/.pc/.rs twins rode beside them inside, the debug map
+// remap was before), so the DRIVER writes what the wrapper would
+// have written (its exact derivation: install_name when the dylib
+// road named it, else drop_ext(path) + ".linux-<arch>"; the darwin
+// twin named for symmetry though no standing caller opts in there)
+// and process.exit(0)s INSIDE the driver's frames — nothing ever
+// releases; the wall becomes phases + write + exit. The native road
+// prints no warns (the writer fns return bytes alone), so the tail
+// prints nothing on success.
+pub fn native_write_exit(path: string, arch: string, mac: i32, install_name: string, img: []u8) {
+  let out = if len(install_name) > 0 {
+    install_name
+  } else {
+    if mac == 1 {
+      drop_ext(path) + ".darwin-arm64"
+    } else {
+      drop_ext(path) + ".linux-" + arch
+    }
+  };
+  match io.write_file(out, str_from_bytes(img, len(img) as i32)) {
+    Result.Err(e) => {
+      // the wrapper's write-fail arm, mirrored (text and code)
+      eprintf("rho-self: {}\n", e);
+      process.exit(1);
+    },
+    Result.Ok(_) => {},
+  }
+  process.exit(0);
+}

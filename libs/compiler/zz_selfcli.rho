@@ -22,6 +22,8 @@ use driver.build_native_os_d;
 use driver.build_native_mac_dy;
 use driver.build_native_mac_st;
 use driver.build_native_os_dl;
+use driver.build_native_os_dl_write_exit;
+use driver.build_full_exports_write_exit;
 use driver.build_native_dylib_mac;
 use driver.ck_ver;
 use ckcache;
@@ -300,12 +302,15 @@ fn main() -> i32 {
           // D2-LNX cut 3b: the --dylib rows ride the exec road
           // (the DT_NEEDED sonames, load-time binding); cut 4c:
           // the --static rows ride the same road (the archive
-          // merge) — either row set takes the _dl door
-          let built2 = if dylibs.len() > 0 || statics.len() > 0 {
-            driver.build_native_os_dl(live[0], arch, 0, dbg, dylibs, statics, Vec.default(), "")
-          } else {
-            driver.build_native_os_d(live[0], arch, 0, dbg)
-          };
+          // merge) — either row set takes the _dl door. P8 lever 4
+          // cut d: both exec shapes ride the write+exit twin (the
+          // plain road's _d door only defaults the same empty rows)
+          // — the DRIVER writes <stem>.linux-<arch> and exits the
+          // process inside its own frames, releasing nothing (the
+          // 15-25+ minute release walk at the frame death — the
+          // teardown storm — never starts; boot's C driver never
+          // frees: the parity this restores)
+          let built2 = driver.build_native_os_dl_write_exit(live[0], arch, 0, dbg, dylibs, statics, Vec.default(), "");
           match built2 {
             Result.Err(e) => {
               eprintf("{}: {}\n", live[0], e);
@@ -366,7 +371,13 @@ fn main() -> i32 {
             } else {
               "arm64"
             };
-            match driver.build_native_os_dl(live[0], darch, 0, false, dylibs, none2, exports, stemdl + ".so") {
+            // P8 lever 4 cut d: the .so road rides the write+exit
+            // twin — the DRIVER writes <stem>.so (the install name
+            // it was handed) and exits inside its own frames,
+            // releasing nothing (the 15-25+ minute release walk at
+            // the frame death — the teardown storm — never starts;
+            // boot's C driver never frees: the parity this restores)
+            match driver.build_native_os_dl_write_exit(live[0], darch, 0, false, dylibs, none2, exports, stemdl + ".so") {
               Result.Err(edl2) => {
                 eprintf("{}: {}\n", live[0], edl2);
                 return 1;
@@ -477,6 +488,34 @@ fn main() -> i32 {
         }
         let dbg = has_flag(flags, 103);
         let quiet = has_flag(flags, 113);
+        // P8 lever 4 cut d: the plain/-g/--export wasm build with
+        // no post-pass rides the write+exit twin — the DRIVER
+        // writes <stem>.wasm, prints the warns (muted by FLAGS:q),
+        // and exits the process inside its own frames, releasing
+        // nothing (the 15-25+ minute release walk at build_wasm_g's
+        // frame death — the teardown storm — never starts; boot's C
+        // driver never frees: the parity this restores). The
+        // threads profile and the --emit-wat face keep the old
+        // return path (the post-pass mutates b.m before the bytes
+        // are taken; the .wat prints from it — fast=false by
+        // construction there, so this lane never fires on them)
+        if target != "wasm32/wasi-threads" && !has_flag(flags, 119) {
+          match driver.build_full_exports_write_exit(live[0], dbg, exports, quiet) {
+            Result.Err(e) => {
+              // the shared error arm's text, verbatim (the path
+              // prefix keeps the diagnostic attributable and the
+              // diag suites' // expect: substrings working across
+              // compilers)
+              eprintf("{}: {}\n", live[0], e);
+              return 1;
+            },
+            Result.Ok(_) => {
+              // unreachable: the twin wrote the artifact and exited
+              // inside the driver's frames
+              return 0;
+            },
+          }
+        }
         // W.0.2.3h h4: the threads profile rides the BUILD (D19's
         // guard fires in the lower); the post-pass marks the
         // memory shared before the bytes are taken

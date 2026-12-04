@@ -1258,7 +1258,7 @@ test "macho: the system-dylib row — the by-name fallback (the LC_LOAD_DYLIB pa
   let none1: Vec[string] = Vec.default();
   let mut sd: Vec[string] = Vec.default();
   sd.push("/usr/lib/libz.1.dylib");
-  let img = match build_native_os_dl_s("tests/ir/native150.rho", "arm64", 1, false, none1, none1, sd, none1, "") {
+  let img = match build_native_os_dl_s("tests/ir/native150.rho", "arm64", 1, false, none1, none1, sd, none1, "", false) {
     Result.Ok(b) => {
       b
     },
@@ -1276,7 +1276,7 @@ test "macho: the system-dylib row — the by-name fallback (the LC_LOAD_DYLIB pa
   assert(text.contains(hay, "/usr/lib/libz.1.dylib"));
   assert(text.contains(hay, "/usr/lib/libSystem.B.dylib"));
   // determinism: two builds byte-identical
-  let img2 = match build_native_os_dl_s("tests/ir/native150.rho", "arm64", 1, false, none1, none1, sd, none1, "") {
+  let img2 = match build_native_os_dl_s("tests/ir/native150.rho", "arm64", 1, false, none1, none1, sd, none1, "", false) {
     Result.Ok(b2) => {
       b2
     },
@@ -1293,7 +1293,7 @@ test "macho: the system-dylib row — the by-name fallback (the LC_LOAD_DYLIB pa
   };
   // the ELF roads refuse the row by name (their dep reader
   // binds against export tables)
-  match build_native_os_dl_s("tests/ir/native150.rho", "arm64", 0, false, none1, none1, sd, none1, "") {
+  match build_native_os_dl_s("tests/ir/native150.rho", "arm64", 0, false, none1, none1, sd, none1, "", false) {
     Result.Ok(_) => {
       assert(false);
       return;
