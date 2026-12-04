@@ -396,17 +396,22 @@ static void p3_borrow_elision(void) {
 }
 
 // PERF P8 lever 1 cut 3: the store receiver's borrow-pair elision's
-// white-box. Two shapes over one scalar field: the loop stamping
+// white-box. Three shapes over one scalar field: the loop stamping
 // `x.n = v` with x a plain local (the mark fires — the fn's body
 // carries no k.retain call for the receiver read AND no inlined
-// release tail, i.e. no k.release_dead row), and the same store
+// release tail, i.e. no k.release_dead row), the same store
 // through a field-chain receiver `a.t.n = v` (the chain's value is
-// a temporary the store's pair must retire — both rows survive).
+// a temporary the store's pair must retire — both rows survive),
+// and the CAPTURED shape `capstamp` (a closure literal captures
+// the receiver mid-fn: the box takes its own +1 at the literal and
+// the closure value's death releases it, so both rows survive
+// there too — inside the closure body the binding loads from the
+// box, never a frame slot, which is the elision's capture refusal).
 // The counts read from --emit-wat, the p3 row's own pattern; the
 // artifact's run pins the payload's behavior.
 static void p3_store_pair_elision(void) {
     const char *d = freshdir();
-    char src[700], p[256], cmd[700];
+    char src[1100], p[256], cmd[700];
     snprintf(src, sizeof src,
              "struct T { n: i64, }\n"
              "struct P { t: T, }\n"
@@ -426,10 +431,28 @@ static void p3_store_pair_elision(void) {
              "  }\n"
              "  return a.t.n;\n"
              "}\n"
+             "fn capstamp(mut x: T, v: i64) -> i64 {\n"
+             "  let mut i: i64 = 0;\n"
+             "  while i < 4 {\n"
+             "    x.n = v;\n"
+             "    i = i + 1;\n"
+             "  }\n"
+             "  let g = fn() -> i64 {\n"
+             "    return x.n;\n"
+             "  };\n"
+             "  let mut m: i64 = 0;\n"
+             "  while m < 4 {\n"
+             "    x.n = m + 20;\n"
+             "    m = m + 1;\n"
+             "  }\n"
+             "  return g() + x.n;\n"
+             "}\n"
              "fn main() -> i32 {\n"
              "  let x = T { n: 0 };\n"
              "  let p = P { t: T { n: 0 } };\n"
-             "  printf(\"{} {}\\n\", stamp(mut x, 5), chain(mut p, 9));\n"
+             "  let x3 = T { n: 0 };\n"
+             "  printf(\"{} {} {}\\n\", stamp(mut x, 5), chain(mut p, 9), "
+             "capstamp(mut x3, 5));\n"
              "  return 0;\n"
              "}\n");
     snprintf(p, sizeof p, "%s/p3s.rho", d);
@@ -467,9 +490,11 @@ static void p3_store_pair_elision(void) {
     }
     if (!rid || !did) return;
     // per-fn body call counts: the elided stamp carries neither
-    // half of the receiver pair; the chain store pays both
-    static const char *fns[] = { "stamp", "chain" };
-    for (int fi = 0; fi < 2; fi++) {
+    // half of the receiver pair; the chain store pays both; the
+    // captured shape pays both too (the box's own +1 at the
+    // literal, the closure value's death release)
+    static const char *fns[] = { "stamp", "chain", "capstamp" };
+    for (int fi = 0; fi < 3; fi++) {
         u32 cnt[2] = { 0, 0 };
         for (int ki = 0; ki < 2; ki++) {
             snprintf(tmp, sizeof tmp, "%s/cnt", d);
@@ -488,14 +513,21 @@ static void p3_store_pair_elision(void) {
         if (fi == 0) {
             t_eq_i64(cnt[0], 0);
             t_eq_i64(cnt[1], 0);
-        } else {
+        } else if (fi == 1) {
             t_ok(cnt[0] >= 1, "the chain receiver keeps its retain (%u)",
                  cnt[0]);
             t_ok(cnt[1] >= 1, "the chain receiver keeps its release (%u)",
                  cnt[1]);
+        } else {
+            t_ok(cnt[0] >= 1, "the captured receiver keeps its retain (%u)",
+                 cnt[0]);
+            t_ok(cnt[1] >= 1, "the captured shape keeps its release (%u)",
+                 cnt[1]);
         }
     }
-    // the payload's behavior: four stores each, both values land
+    // the payload's behavior: four stores each, both values land,
+    // and the captured shape's read sees the post-capture stores
+    // (23 through the box, 23 through the outer handle)
     // (the runner takes SOURCE, not the artifact)
     snprintf(cmd, sizeof cmd, "./build/rho run %s/p3s.rho >%s/run 2>&1",
              d, d);
@@ -509,6 +541,8 @@ static void p3_store_pair_elision(void) {
         fclose(f);
     }
     t_ok(strstr(out, "5 9") != NULL, "the stamped fields read back: %s",
+         out);
+    t_ok(strstr(out, "9 46") != NULL, "the captured shape reads back: %s",
          out);
 }
 

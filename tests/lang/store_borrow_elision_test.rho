@@ -13,12 +13,40 @@
 // born and dies inside the fn (exactly one drop), the caller's
 // cells are still alive at the print and drop at this scope's own
 // end — on both roads.
+// The captured shape (the exclusion's behavioral twin): a local a
+// closure captures loads from the capture box inside the body —
+// never a frame slot — so an elision seat there must refuse (the
+// predicate's capture check). The box takes its own +1 at the
+// literal; the stores before and after the creation ride the
+// frame's own count on the SAME block, and the closure's read sees
+// the post-capture stores through the shared handle. The captured
+// instance survives its fn — caller, frame and box counts all
+// release without reaching zero — while the block-local twin's box
+// and binding die together at the block's end: exactly one drop.
+// The other release arms stamp through the same borrowed param
+// receiver: the enum field (a managed payload — the old row's
+// tag-dispatched walk fires before the new row lands), the tuple
+// row (its string lane's walk) and the fn box (the old box's
+// release, the new pair moved in). A broken borrow would corrupt
+// the variant's tag or payload, strand a lane or free the box —
+// the final match, both lane reads and the stored target's answer
+// would lie.
 // exit: 0
 // out: 999
 // out: 999 t
 // out: 7
 // out: 49
-// out: drops=1
+// out: 398
+// out: 199 a
+// out: 999
+// out: hot [h]
+// out: 999 k
+// out: 21
+// out: 2
+// out: cold
+// out: 40
+// out: 5
+// out: drops=2
 struct Cell {
   n: i64,
   tag: string,
@@ -26,11 +54,31 @@ struct Cell {
 struct Hold {
   c: Cell,
 }
+enum Mood {
+  Hot(string),
+  Cold,
+}
+struct Kit {
+  m: Mood,
+  t: (i64, string),
+  f: fn(i64) -> i64,
+}
 static mut drops: i32 = 0;
 impl Drop for Cell {
   fn drop(mut self) {
     drops = drops + 1;
   }
+}
+impl Drop for Kit {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn inc(x: i64) -> i64 {
+  return x + 1;
+}
+fn dbl(x: i64) -> i64 {
+  return x * 2;
 }
 fn stamp(mut s: Cell, k: i64) -> i64 {
   let mut i: i64 = 0;
@@ -62,6 +110,51 @@ fn chain(mut h: Hold, v: i64) -> i64 {
   }
   return h.c.n;
 }
+fn cap_stamp(mut c: Cell, k: i64) -> i64 {
+  // stores BEFORE the closure exists: the frame owns the count,
+  // the elided pairs ride it
+  let mut i: i64 = 0;
+  while i < k {
+    c.n = i;
+    c.tag = "b";
+    i = i + 1;
+  }
+  // the capture: the box takes its own +1; inside this body the
+  // binding loads from the box (never a frame slot) — an elision
+  // seat here must keep its pair
+  let g = fn() -> i64 {
+    return c.n;
+  };
+  // stores AFTER the creation, through the outer binding: still
+  // the frame's own count on the SAME block — the closure's read
+  // below must see them
+  let mut m: i64 = 0;
+  while m < k {
+    c.n = m + 100;
+    c.tag = "a";
+    m = m + 1;
+  }
+  // the closure's read and the outer read answer alike: one block
+  return g() + c.n;
+}
+fn stamp_kit(mut s: Kit, k: i64, hot: bool, g: fn(i64) -> i64) -> i64 {
+  // the three remaining field-store arms through the same
+  // borrowed param receiver: the enum row (managed payload — the
+  // old row's walk), the tuple row (its string lane's walk) and
+  // the fn box (the old box's release) stamp every iteration
+  let mut i: i64 = 0;
+  while i < k {
+    if hot {
+      s.m = Mood.Hot("h");
+    } else {
+      s.m = Mood.Cold;
+    }
+    s.t = (i, "k");
+    s.f = g;
+    i = i + 1;
+  }
+  return s.t.0;
+}
 fn main() -> i32 {
   let mut c = Cell { n: 0, tag: "z" };
   printf("{}\n", stamp(mut c, 1000));
@@ -71,9 +164,55 @@ fn main() -> i32 {
   let mut h = Hold { c: Cell { n: 0, tag: "q" } };
   printf("{}\n", chain(mut h, 7));
   printf("{}\n", die_here(50));
-  // one drop: die_here's block died at its own scope's end. c, h
-  // and the hold's cell are still alive here and drop after this
-  // print, at main's scope death
+  // the captured receiver: 100 stores before the literal, 100
+  // after, then the closure's read — one block answers both reads
+  // (the closure sees 199, the outer handle 199)
+  let mut c2 = Cell { n: 0, tag: "z" };
+  printf("{}\n", cap_stamp(mut c2, 100));
+  printf("{} {}\n", c2.n, c2.tag);
+  // the enum / tuple / fn field arms through the borrowed
+  // receiver: the variant's tag and payload, both lanes and the
+  // stored target's answer must survive 1000 overwrites
+  let mut kit = Kit { m: Mood.Cold, t: (0, "z"), f: dbl };
+  printf("{}\n", stamp_kit(mut kit, 1000, true, inc));
+  match kit.m {
+    Mood.Hot(v) => {
+      printf("hot [{}]\n", v);
+    },
+    Mood.Cold => {
+      printf("cold\n");
+    },
+  }
+  printf("{} {}\n", kit.t.0, kit.t.1);
+  printf("{}\n", kit.f(20));
+  // the other tag through the same shape
+  let mut kit2 = Kit { m: Mood.Hot("q"), t: (0, "z"), f: dbl };
+  printf("{}\n", stamp_kit(mut kit2, 3, false, dbl));
+  match kit2.m {
+    Mood.Hot(v) => {
+      printf("hot [{}]\n", v);
+    },
+    Mood.Cold => {
+      printf("cold\n");
+    },
+  }
+  printf("{}\n", kit2.f(20));
+  // the capture's own death law: a block-local Cell and its
+  // closure die together — the box's +1 and the binding's +1
+  // release at the block's end and drop exactly once
+  {
+    let cap = Cell { n: 5, tag: "s" };
+    let f = fn() -> i64 {
+      return cap.n;
+    };
+    printf("{}\n", f());
+  };
+  // two drops: die_here's block died at its own scope's end, and
+  // the block-local captured cell died with its box. cap_stamp's
+  // instance rode three counts (caller, frame, capture box) and
+  // dropped none of them inside the fn — c, h, c2 and the kits
+  // are still alive here (each kit's own drop rides main's scope
+  // death, after this print)
   printf("drops={}\n", drops);
   return 0;
 }
