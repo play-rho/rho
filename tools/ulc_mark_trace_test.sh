@@ -16,10 +16,31 @@ command -v lldb >/dev/null 2>&1 || { echo "ulc_mark_trace_test: SKIP (no lldb)";
 WORK=$(mktemp -d /tmp/ulc-trace-test.XXXXXX) || fail "mktemp"
 trap 'rm -rf "$WORK"' EXIT INT TERM
 
-# 1. the refusal shapes
-sh tools/ulc_mark_trace.sh 2>/dev/null && fail "no-args must fail"
-sh tools/ulc_mark_trace.sh "$WORK/absent" 0x1000 2>/dev/null && fail "absent-binary must fail"
-[ $? -eq 2 ] || true
+# 1. the refusal shapes — each rc and text pinned for real (the
+#    dead `[ $? -eq 2 ] || true` pin the audit caught rode here:
+#    the assertions were only nonzero, so a drift to rc 1 passed)
+rc=0; sh tools/ulc_mark_trace.sh 2>/dev/null || rc=$?
+[ "$rc" = 1 ] || fail "no-args: rc=$rc, want 1 (the usage expansion's own law)"
+out=$(sh tools/ulc_mark_trace.sh "$WORK/absent" 0x1000 2>&1); rc=$?
+[ "$rc" = 2 ] || fail "absent-binary: rc=$rc, want 2"
+case "$out" in
+  *"is not executable"*) : ;;
+  *) fail "absent-binary: the named refusal is missing: $out" ;;
+esac
+# the no-lldb refusal, forced on an lldb-bearing host: a private bin
+# dir carrying everything the tracer calls EXCEPT lldb, and nothing
+# else on PATH
+FAKE=$(mktemp -d /tmp/ulc-trace-fake.XXXXXX) || fail "mktemp fake"
+trap 'rm -rf "$WORK" "$FAKE"' EXIT INT TERM
+for t in mktemp rm nice; do
+  p=$(command -v "$t" 2>/dev/null) && ln -s "$p" "$FAKE/$t"
+done
+out=$(PATH="$FAKE" /bin/sh tools/ulc_mark_trace.sh /bin/sh 0x1000 2>&1); rc=$?
+[ "$rc" = 2 ] || fail "no-lldb: rc=$rc, want 2 (got: $out)"
+case "$out" in
+  *"needs lldb"*) : ;;
+  *) fail "no-lldb: the named refusal is missing: $out" ;;
+esac
 
 # 2. the synthetic fixture: victim writes, clobberer overwrites
 cat > "$WORK/fixture.c" <<'FIXT'
@@ -54,4 +75,4 @@ C=$(grep -n "clobberer" "$WORK/trace.txt" | head -1 | cut -d: -f1)
 # 5. the hit count is honest (the tool reports the rounds' total)
 grep -q "write hits on $CELL" "$WORK/trace.txt" || fail "the hit-count line missing"
 
-echo "ulc_mark_trace_test: 5/5 passed"
+echo "ulc_mark_trace_test: 7/7 passed"
