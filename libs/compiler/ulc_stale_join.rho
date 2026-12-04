@@ -1,0 +1,46 @@
+// ulc_stale_join — the stale-join refusal BY NAME (the recycled
+// slot's class): the first task's join frees its slot, the second
+// spawn recycles it (the slot's generation moves), the second
+// handle answers whole — and joining the FIRST handle refuses,
+// "task: stale join (the handle's generation is gone)", rc 101.
+// The generation bits in the handle word are exactly what turns
+// the reused slot from a silent wrong answer into a named refusal
+// (Find B's lesson adopted by design). The proof rides stdout
+// before the refusal so one judged run answers the whole law.
+// concurrent: true
+use std.task.task_spawn;
+use std.task.task_death;
+use std.task.task_join;
+fn body_a() {
+  task_death(11);
+}
+fn body_b() {
+  task_death(22);
+}
+fn main() -> i32 {
+  let mut h1: i64 = 0;
+  let mut h2: i64 = 0;
+  unsafe {
+    h1 = task_spawn(intrinsics.native.fn_sym(body_a));
+  }
+  let e1 = task_join(h1);
+  // slot 1 is FREE now (the join bumped its generation) — the
+  // second spawn rides the RECYCLED slot under the next generation
+  unsafe {
+    h2 = task_spawn(intrinsics.native.fn_sym(body_b));
+  }
+  let e2 = task_join(h2);
+  let g1 = h1 / 4294967296;
+  let s1 = h1 - g1 * 4294967296;
+  let g2 = h2 / 4294967296;
+  let s2 = h2 - g2 * 4294967296;
+  if s1 == s2 && g2 == g1 + 2 && e1 == 11 && e2 == 22 {
+    printf("ulc stale proof slot {} gen {} then {}\n", s1, g1, g2);
+    // the OLD handle: its generation is gone with the recycle
+    let e3 = task_join(h1);
+    printf("ulc stale bad {}\n", e3);
+    return 1;
+  }
+  printf("ulc stale bad h1 {} h2 {} e1 {} e2 {}\n", h1, h2, e1, e2);
+  return 1;
+}

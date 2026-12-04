@@ -120,6 +120,8 @@ pub use rt_arm64_pt.rt_emit_pt_arm64;
 pub use rt_arm64_pt.rt_emit_pt_arm64_seed;
 pub use rt_arm64.rt_emit_pt_arm64_mac;
 pub use rt_arm64_mac.rt_emit_pt_arm64_mac_seed;
+pub use rt_arm64_mac_ulc.ULC_BASE;
+pub use rt_arm64_mac_ulc.ULC_RESERVE;
 pub use rt_arm64.rt_fn_bytes_arm64;
 pub use rt_arm64.rt_fns_bytes_arm64_pool;
 pub use rt_arm64.rt_fns_bytes_arm64;
@@ -921,9 +923,12 @@ pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
   // [32904, 33184) + the heads [33184, 33464)) — GCELL_BASE's own;
   // E2 cut 3 reserves [33464, 33472) for the ALLOCATOR LOCK's word
   // and E2 cut 4 the THREAD TABLE [33472, 33992) (the slot table
-  // + its claim word — the seat law in driver/synth.rho), so the
-  // gcells seed at GCELL_BASE (33992) now
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, none, 33992);
+  // + its claim word — the seat law in driver/synth.rho), and
+  // W.ulc cut 3 the RUNNER BAND [33992, 33992+ULC_RESERVE) (the
+  // band-seat DECISION's one reservation — ULC_BASE's consts in
+  // rt_arm64_mac_ulc.rho), so the gcells seed at GCELL_BASE
+  // (ULC_BASE + ULC_RESERVE = 37128) now
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, none, ULC_BASE + ULC_RESERVE);
 }
 pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   let mut dead: Vec[NativeSym] = Vec.default();

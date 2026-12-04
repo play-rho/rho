@@ -1,0 +1,46 @@
+// ulc_recycle — the cut-3 handle-table recycling proof: the first
+// task's join FREES its slot (the generation bumps), the second
+// spawn REUSES that slot under the next generation, and both
+// handles answer — two lifetime spawns through one slot, the
+// LIVE-tasks law's own witness (the exhaustion cap counts live
+// tasks, never lifetime spawns). The generations move at BOTH
+// events (the join's free bumps, the spawn's claim bumps), so the
+// second handle reads gen+2 over the same slot. The mac native
+// road flies it (tools/ulc_e2e_fly.sh); the marker is the
+// concurrent family's own law.
+// concurrent: true
+use std.task.task_spawn;
+use std.task.task_death;
+use std.task.task_join;
+fn body_a() {
+  task_death(11);
+}
+fn body_b() {
+  task_death(22);
+}
+fn main() -> i32 {
+  let mut h1: i64 = 0;
+  let mut h2: i64 = 0;
+  unsafe {
+    h1 = task_spawn(intrinsics.native.fn_sym(body_a));
+  }
+  let e1 = task_join(h1);
+  // slot 1 is FREE now (the join bumped its generation) — the
+  // second spawn rides the RECYCLED slot under the next generation
+  unsafe {
+    h2 = task_spawn(intrinsics.native.fn_sym(body_b));
+  }
+  let e2 = task_join(h2);
+  // the handle word = gen << 32 | slot: the slot rides the low
+  // word (h - gen*2^32), the generation the high
+  let g1 = h1 / 4294967296;
+  let s1 = h1 - g1 * 4294967296;
+  let g2 = h2 / 4294967296;
+  let s2 = h2 - g2 * 4294967296;
+  if s1 == s2 && g2 == g1 + 2 && e1 == 11 && e2 == 22 && s1 == 1 {
+    printf("ulc recycle ok slot {} gen {} then {}\n", s1, g1, g2);
+    return 0;
+  }
+  printf("ulc recycle bad h1 {} h2 {} e1 {} e2 {}\n", h1, h2, e1, e2);
+  return 1;
+}

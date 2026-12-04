@@ -326,6 +326,68 @@ own gift); the stale-join refusal, the join-once law (a second
 join refuses), the exhaustion refusal (a LIVE-tasks refusal, never
 a lifetime cap).
 
+**CUT 3 LANDED (2026-12-05, session 217 — the resume; the first
+flight's refusal named, fixed, and flown green)**: the runner family
+re-derived whole per the resume order — the five kernels
+(k.task_spawn/yield/join/count/death) over the cut-2 switch seat,
+carved into `backends/native/rt_arm64_mac_ulc.rho` (the file-size
+law's repayment; the dispatch arms stay beside the mac seed), the
+FIXED band seated per the band-seat DECISION:
+`[x27+33992, 33992+3136)` one reservation past the thread table's
+claim word, `GCELL_BASE` moved to 37128 (the lock's repayment law
+again — the mark and the tables sit outside the seed fill's 280-byte
+reach and outside every allocator class span by construction),
+per-task CONTEXT BLOCKS (k.alloc(176)) and STACKS (k.alloc(16368))
+as absolute pointers, the spawn mark's RESERVED canary, the lower's
+task-anchor intercept (`ir/lowcallsite.rho` — mac native road; the
+other native roads refuse by name; wasm lowers the plain bodies),
+the `std.task` raw surface, and the E2E family.
+**THE MARK-VANISH NAMED BY THE TRACER** (`tools/ulc_mark_trace.sh`
+on the mark cell — the window cell has no nm symbol, so the load
+address came from the deterministic lldb-disabled-ASLR x27,
+3/3 identical launches, + the band offset): two write hits, both
+the spawn seat's own store, ZERO intervening writers; at the vanish
+the true cell held 5 while the re-find's address register read
+`x27+ULC_LIVE` — **triage row 1** (a trusted-across-k.alloc scratch
+in the seat's own addressing; the x13/x14 dead-scratch law live),
+reading the live-count word instead of the mark. The fix is the
+base-relative kernel ABI's own law: every access reconstructs with
+the base; the magic rides x12 (x11 feeds the handle). FOUR MORE
+scratch-class defects fell out of the flight and were fixed with it:
+the row-ladder helper's x9/x48 collision, the birth x27 seed's row
+offset (`[x13]` → `[x13,#64]` — a zero birth x27 faults the body's
+first window access), the yield publishing the new head instead of
+the popped slot as CURSLOT, and the join trusting x11 across its
+yield bl (now re-derived from the parked handle each pass).
+**THE REAP LAW** (documented at the ULC_REAP seat): deaths strictly
+serialize in a single-runner FIFO — only the current task runs and a
+death runs to its switch — so at most one ctx is ever pending reap,
+drained by the next death; the pending block is never pushed to a
+free list (no pop can hand it out mid-wait); the only residue is the
+final death's ctx at process exit, one unreferenced 192-byte block
+that dies with the window. **THE NUMBERS**: the E2E answers
+`ulc ok 66` byte-stable 30/30 runs; the registered refusal family
+flies whole — the recycling proof (same slot re-claimed, generation
++2, two lifetime spawns through one slot — the LIVE-tasks cap's own
+witness, no lifetime cap exists), the stale-join refusal by
+generation (`task: stale join (the handle's generation is gone)`),
+the join-once law (the second join rides the same stale arm), the
+exhaustion refusal (`task: the live task table is full (64)` — a
+LIVE-tasks refusal, never a lifetime cap) — five fixtures, five
+byte-stable runs each under `tools/ulc_e2e_fly.sh` (boot-driven
+builds through `zz_ulc_e2e_build.rho`, the machos reassembled and
+executed natively); every fixture carries the `// concurrent: true`
+marker. battery_ulc grows 5 → 6 rows (the four cut-2 seat pins
+untouched-green; the new row builds the whole family in-process and
+pins each artifact's own pool texts — a fixture that lost its
+refusal wiring names itself) and rides gate leg 2b, whose wave now
+ends with the fly (cap 300). Suite 764/764; fmt fixpoints on all
+touched files. **THE NAMED REMAINDER** (the ladder's next cells):
+the amd64/linux runner lanes (the anchors refuse by name there
+today), cut 4's `Task[T]`/panic/stack laws, cut 7's spec rows; the
+selfcli cache re-mints per the staleness law on the next self-road
+consumer.
+
 ### CUT 4 — the `Task[T]` surface
 
 `task.spawn/join/yield/count` with `Task[T]` generic (results ride

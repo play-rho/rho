@@ -4,7 +4,10 @@
 // law — a hand-written encoding is a pin that never flew):
 // tools/ulc_seat_probe.sh assembles the same instruction stream
 // fresh and byte-compares the seats whole; these rows pin the
-// structural words so a drift names its instruction.
+// structural words so a drift names its instruction. Cut 3's row
+// builds the E2E fixture natively in-process (twice — the A/B), so
+// the file carries the native-build fuel the driver batteries ride.
+// fuel: 274877906944
 use backends.native.Asm;
 use backends.native.rt_fns_bytes_arm64;
 use backends.native.rt_fns_bytes_arm64_mac;
@@ -17,6 +20,9 @@ use backends.native.mn_mov_mr_r_disp8;
 use backends.native.mn_mov_r_mr_disp8;
 use backends.native.mn_mov_mr_r;
 use backends.native.mn_mov_r_mr;
+use backends.native.ULC_BASE;
+use backends.native.ULC_RESERVE;
+use driver.build_native_mac;
 use nbat_builders.has_bytes;
 use nbat_builders.kb;
 use std.collections.vec_of;
@@ -158,6 +164,114 @@ test "ulc cut 2: the amd64 disp8/no-disp seat forms pin their encodings" {
     },
     Result.Err(e) => {
       printf("amd64 form bytes refused: {}\n", e);
+      assert(false);
+    },
+  }
+}
+test "ulc cut 3: the runner band seats its words and the E2E builds byte-identical twice" {
+  // THE BAND-SEAT DECISION's own numbers: the runner band starts one
+  // reservation past the thread table's claim word (33992) and
+  // GCELL_BASE moved past it (33992 + 3136 = 37128) — the spawn
+  // mark sits outside the seed fill's 280-byte reach ([32904, 33184))
+  // and outside every allocator class span (the heap bumps from
+  // GCELL_BASE + gbytes), the reach laws whole by construction
+  assert(ULC_BASE == 33992);
+  assert(ULC_RESERVE == 3136);
+  // the E2E fixture's mac-native build carries the runner band's
+  // structural words: the mark ladder (movz x9, #34040 — THE SPAWN
+  // MARK's cell, x27-relative), the birth x27 seed (str x27, [x13,
+  // #64] — the switch loads the whole callee-saved set, and a birth
+  // x27 of zero faults the body's first window access), the handle
+  // decode's shift pair (lsl x11, x0, #32 — the masks ride shifts,
+  // the byte-ladder law), the magic reload (movz x12, #5), and the
+  // three named refusals' trap texts. THE RE-FIND LAW this row
+  // memorializes: the spawn mark's re-find reconstructs its address
+  // from the base at every access — the tracer's write hits vs the
+  // read miss named the seat's own parked scratch (x9/x10 are the
+  // allocator's dead-across set), and a trusted-across-k.alloc
+  // address is the vanish's class
+  let mut b1: []u8 = make([]u8, 0);
+  let mut b2: []u8 = make([]u8, 0);
+  match build_native_mac("libs/compiler/ulc_e2e.rho") {
+    Result.Ok(b) => {
+      b1 = b;
+      assert(has_bytes(b, kb(vec_of([9u8, 159u8, 144u8, 210u8]))));
+      assert(has_bytes(b, kb(vec_of([187u8, 33u8, 0u8, 249u8]))));
+      assert(has_bytes(b, kb(vec_of([11u8, 124u8, 96u8, 211u8]))));
+      assert(has_bytes(b, kb(vec_of([172u8, 0u8, 128u8, 210u8]))));
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 115u8, 112u8, 97u8, 119u8, 110u8]))));
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 108u8, 105u8, 118u8, 101u8]))));
+      assert(has_bytes(b, kb(vec_of([115u8, 116u8, 97u8, 108u8, 101u8, 32u8, 106u8, 111u8, 105u8, 110u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc e2e build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  // the two-call determinism A/B: the second build rides
+  // byte-identical (the repeat-run invariant, the image's own law)
+  match build_native_mac("libs/compiler/ulc_e2e.rho") {
+    Result.Ok(b) => {
+      b2 = b;
+      assert(len(b1) == len(b2));
+      let mut same = true;
+      let mut i: usize = 0;
+      while i < len(b1) {
+        if b1[i] != b2[i] {
+          same = false;
+        }
+        i += 1;
+      }
+      assert(same);
+    },
+    Result.Err(e) => {
+      printf("ulc e2e second build refused: {}\n", e);
+      assert(false);
+    },
+  }
+}
+test "ulc cut 3: the refusal family builds whole and carries its own texts" {
+  // the four judged behaviors ride tools/ulc_e2e_fly.sh (rc + the
+  // named refusal texts, 5 runs each, byte-stable); this row pins
+  // the mac lane's builds + each artifact's own pool texts — a
+  // fixture that lost its refusal wiring names itself. The
+  // recycling proof's generations read gen+2 over one slot (the
+  // join's free bumps, the spawn's claim bumps), two lifetime
+  // spawns through one slot — the LIVE-tasks cap's own witness
+  match build_native_mac("libs/compiler/ulc_recycle.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 114u8, 101u8, 99u8, 121u8, 99u8, 108u8, 101u8, 32u8, 111u8, 107u8]))));
+    },
+    Result.Err(e) => {
+      printf("recycle build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_stale_join.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 115u8, 116u8, 97u8, 108u8, 101u8, 32u8, 112u8, 114u8, 111u8, 111u8, 102u8]))));
+      assert(has_bytes(b, kb(vec_of([115u8, 116u8, 97u8, 108u8, 101u8, 32u8, 106u8, 111u8, 105u8, 110u8, 32u8, 40u8, 116u8, 104u8, 101u8, 32u8, 104u8, 97u8, 110u8, 100u8]))));
+    },
+    Result.Err(e) => {
+      printf("stale build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_join_once.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 106u8, 111u8, 105u8, 110u8, 45u8, 111u8, 110u8, 99u8, 101u8]))));
+    },
+    Result.Err(e) => {
+      printf("join-once build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_full.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 108u8, 105u8, 118u8, 101u8, 32u8, 116u8, 97u8, 115u8, 107u8, 32u8, 116u8, 97u8, 98u8, 108u8, 101u8]))));
+    },
+    Result.Err(e) => {
+      printf("full build refused: {}\n", e);
       assert(false);
     },
   }

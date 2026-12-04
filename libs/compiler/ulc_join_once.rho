@@ -1,0 +1,28 @@
+// ulc_join_once — the join-once law: the first join answers the
+// death word and FREES the slot (generation bumps), so a second
+// join with the same handle refuses — "task: stale join (the
+// handle's generation is gone)", rc 101. The death word's
+// uniqueness is the point: exactly one joiner consumes it.
+// concurrent: true
+use std.task.task_spawn;
+use std.task.task_death;
+use std.task.task_join;
+fn body_one() {
+  task_death(77);
+}
+fn main() -> i32 {
+  let mut h1: i64 = 0;
+  unsafe {
+    h1 = task_spawn(intrinsics.native.fn_sym(body_one));
+  }
+  let e1 = task_join(h1);
+  if e1 == 77 {
+    printf("ulc join-once first {}\n", e1);
+    // the second join: the slot is free, the generation is gone
+    let e2 = task_join(h1);
+    printf("ulc join-once bad {}\n", e2);
+    return 1;
+  }
+  printf("ulc join-once bad first {}\n", e1);
+  return 1;
+}

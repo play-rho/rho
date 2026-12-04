@@ -627,6 +627,69 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
       }
     }
   }
+  // W.ulc cut 3 — THE TASK ANCHORS (std.task's raw surface): the
+  // mac native road intercepts these at the lower (the k.task_*
+  // runner kernels over the cut-2 switch seat); every other native
+  // road refuses by name (the proc anchors' own law — the runner
+  // joins the linux/amd64 lanes with their own cuts); the wasm
+  // road lowers the plain bodies (never called there). spawn takes
+  // the body's PLAIN ENTRY (intrinsics.native.fn_sym — THE RAW
+  // ENTRY CROSSING: the absolute code address, no base rides it);
+  // death never returns (the block's lawful tail rides the Trap,
+  // native_exit's own shape)
+  if name == "task_spawn" || name == "task_yield" || name == "task_join" || name == "task_count" || name == "task_death" {
+    if lw.native {
+      if lw.ck.road == 3 {
+        if name == "task_spawn" {
+          if e.args.len() == 1 {
+            let bv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I64));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let b0 = materialize(mut lw, bv, IrTy.I64);
+            return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.task_spawn", vec1(Val.Reg(b0)))));
+          }
+        }
+        if name == "task_join" {
+          if e.args.len() == 1 {
+            let hv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I64));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let h0 = materialize(mut lw, hv, IrTy.I64);
+            return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.task_join", vec1(Val.Reg(h0)))));
+          }
+        }
+        if name == "task_count" {
+          if e.args.len() == 0 {
+            return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.task_count", Vec.default())));
+          }
+        }
+        if name == "task_yield" {
+          if e.args.len() == 0 {
+            let _y = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.task_yield", Vec.default()));
+            return Val.I64(0);
+          }
+        }
+        if name == "task_death" {
+          if e.args.len() == 1 {
+            let dv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I64));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let d0 = materialize(mut lw, dv, IrTy.I64);
+            let _dx = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.task_death", vec1(Val.Reg(d0))));
+            lw.f.set_term(lw.cur, Term.Trap("task: death never returns"));
+            lw.dead = true;
+            return Val.I64(0);
+          }
+        }
+      } else {
+        lw.err = "lowering: the task anchors ride the mac native road today (the runner's mac cut)";
+        return Val.I64(0);
+      }
+    }
+  }
   // the exec anchors (the native run lane's seat, std.process's
   // spawn family): every native road seats the posix trio's
   // twins — the per-(os,isa) syscall-number tables live beside

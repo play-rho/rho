@@ -1,0 +1,41 @@
+// ulc_full — the exhaustion refusal: 64 live tasks fill the
+// handle table (the limbo bodies stay READY in the queue — main
+// never yields before the 65th spawn), and the 65th spawn refuses
+// — "task: the live task table is full (64)", rc 101. The cap is
+// the LIVE-tasks refusal: ulc_recycle proves lifetime spawns ride
+// one recycled slot, so no lifetime cap exists.
+// concurrent: true
+use std.task.task_spawn;
+use std.task.task_death;
+use std.task.task_yield;
+use std.task.task_count;
+fn limbo() {
+  // stays LIVE as long as it ever runs: the yield re-queues it at
+  // the FIFO's tail; main never joins, never yields
+  let mut n: i64 = 0;
+  while n < 1000000000 {
+    task_yield();
+    n += 1;
+  }
+  task_death(-1);
+}
+fn main() -> i32 {
+  let mut i: i64 = 0;
+  let mut last: i64 = 0;
+  unsafe {
+    while i < 64 {
+      last = task_spawn(intrinsics.native.fn_sym(limbo));
+      i += 1;
+    }
+  }
+  let g = last / 4294967296;
+  let s = last - g * 4294967296;
+  printf("ulc full armed slot {} gen {} live {}\n", s, g, task_count());
+  // the 65th spawn: the LIVE-tasks refusal, rc 101
+  let mut h65: i64 = 0;
+  unsafe {
+    h65 = task_spawn(intrinsics.native.fn_sym(limbo));
+  }
+  printf("ulc full bad {}\n", h65);
+  return 1;
+}

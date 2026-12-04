@@ -499,6 +499,16 @@ leg_2b() {
         [ "$pass" = "$tot" ] && [ "$pass" -gt 0 ] || fail "2b count drift"
         echo "self blocks: $pass/$tot passed (waves of four)"
     }
+    # W.ulc cut 3: the E2E family's flight harness joins the wave's
+    # lane — the batteries judge the seat bytes and the band's
+    # structural words, the fly judges the RUNS: five fixtures
+    # (spawn/join/yield E2E, the recycling proof, the stale-join
+    # refusal, the join-once law, the live-tasks exhaustion), each
+    # flown five times and judged byte-stable on rc + stdout + the
+    # named refusal text (the repeat-run invariant). Seconds each.
+    cap 300 sh tools/ulc_e2e_fly.sh 5 \
+        || fail "leg 2b: the ulc E2E family (tools/ulc_e2e_fly.sh)"
+    echo "ulc E2E family: five fixtures, five byte-stable runs each"
 }
 
 # ---- 2c: self-built modules validate (the kernel-template law) --------------------------

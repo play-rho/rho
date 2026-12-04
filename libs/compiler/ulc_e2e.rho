@@ -1,0 +1,51 @@
+// ulc_e2e — the W.ulc cut-3 resume's E2E fixture: three FIFO tasks
+// write their marks and die with distinct words; main joins in
+// spawn order and answers the sum. Deterministic by the profile's
+// own law (cooperative, single-runner, thread-affine, FIFO — no
+// preemption, no data races): the answer is byte-stable across
+// runs, the repeat-run invariant. The mac native road flies it:
+//   ./build/rho build libs/compiler/ulc_e2e.rho -o build/ulc_e2e \
+//     --target=darwin/arm64 && ./build/ulc_e2e   # "ulc ok 66", rc 0
+// concurrent: true
+use std.task.task_spawn;
+use std.task.task_yield;
+use std.task.task_join;
+use std.task.task_count;
+use std.task.task_death;
+static mut mark1: i64 = 0;
+static mut mark2: i64 = 0;
+static mut mark3: i64 = 0;
+fn body_one() {
+  mark1 = 11;
+  task_death(11);
+}
+fn body_two() {
+  task_yield();
+  mark2 = 22;
+  task_death(22);
+}
+fn body_three() {
+  mark3 = 33;
+  task_death(33);
+}
+fn main() -> i32 {
+  let mut h1: i64 = 0;
+  let mut h2: i64 = 0;
+  let mut h3: i64 = 0;
+  unsafe {
+    h1 = task_spawn(intrinsics.native.fn_sym(body_one));
+    h2 = task_spawn(intrinsics.native.fn_sym(body_two));
+    h3 = task_spawn(intrinsics.native.fn_sym(body_three));
+  }
+  printf("spawned {} live {}\n", h1, task_count());
+  let e1 = task_join(h1);
+  let e2 = task_join(h2);
+  let e3 = task_join(h3);
+  printf("marks {} {} {} exits {} {} {}\n", mark1, mark2, mark3, e1, e2, e3);
+  if e1 + e2 + e3 == 66 && mark1 == 11 && mark2 == 22 && mark3 == 33 && task_count() == 0 {
+    printf("ulc ok 66\n");
+    return 0;
+  }
+  printf("ulc bad\n");
+  return 1;
+}

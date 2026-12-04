@@ -23,6 +23,8 @@
 // pins it; the corpus diffself floor pins the behavior).
 use std.collections.Vec;
 use std.collections.vec_of;
+use backends.native.ULC_BASE;
+use backends.native.ULC_RESERVE;
 use lex;
 use parse;
 use modsys;
@@ -867,8 +869,18 @@ pub fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string 
 // build wrote its first static ON the lock word and k.alloc's
 // CASAL spun forever (the io suite fixture hung at its first
 // write; cut 3's "seed default moved to 33472" moved the
-// no-gcells BUMP seed alone, not the cells' base)
-pub const GCELL_BASE: i64 = 33992;
+// no-gcells BUMP seed alone, not the cells' base).
+// W.ulc cut 3's REPAYMENT (the band-seat DECISION): the runner's
+// fixed tables ride ONE reservation past the thread table's claim
+// word — [33992, 33992+ULC_RESERVE), the consts in
+// rt_arm64_mac.rho (the band's own law lives beside the kernels
+// that read it) — and GCELL_BASE moved past it, the lock's own
+// repayment law again. The SPAWN MARK (the RESERVED canary) sits
+// in that band: outside the seed fill's 280-byte reach
+// ([32904, 33184)) and outside every allocator class span (the
+// heap bump starts at GCELL_BASE + gbytes), the reach laws whole.
+// 33992 + 3136 = 37128
+pub const GCELL_BASE: i64 = ULC_BASE + ULC_RESERVE;
 fn gcell_lane_is_float(t: IrTy) -> bool {
   if t == IrTy.F64 {
     return true;

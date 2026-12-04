@@ -1,0 +1,41 @@
+// std.task — the user-level concurrency runner's raw surface
+// (W.ulc cut 3). The native mac road intercepts these at the lower
+// (the k.task_* runner kernels over the cut-2 switch seat); every
+// other native road refuses by name (the proc anchors' own law —
+// the runner joins the linux/amd64 lanes with their own cuts); the
+// wasm road lowers the plain bodies (never called there).
+// spawn takes the task body's PLAIN ENTRY address (the raw entry
+// crossing — intrinsics.native.fn_sym hands it) and answers the
+// handle (generation << 32 | slot); join waits the FIFO
+// round-robin and answers the body's death word once (a second
+// join refuses as stale — the generation law, Find B adopted by
+// design); death ends the calling task and never returns. The
+// bodies run on k.alloc stacks (absolute pointers, 16KiB spans);
+// the runner's fixed tables ride the static band past the thread
+// table (the band-seat DECISION's one reservation).
+// spawn a task: `body` is the fn's plain entry address
+// (`intrinsics.native.fn_sym(body_fn)` — the ptr carries the raw
+// word whole); the task enqueues on the FIFO ready queue and runs
+// when the runner reaches it
+pub fn task_spawn(body: ptr[u8]) -> i64 {
+  return -1;
+}
+// yield the runner: the calling task re-queues at the FIFO's tail
+// and the head runs; a plain return while nothing is ready
+pub fn task_yield() {
+  return;
+}
+// join the handle: waits (yielding) until the task dies, answers
+// the death word once, and frees the slot
+pub fn task_join(h: i64) -> i64 {
+  return -1;
+}
+// the live-task count (main never counts)
+pub fn task_count() -> i64 {
+  return 0;
+}
+// end the calling task with `exit` as its join word (never returns;
+// the body's lawful tail)
+pub fn task_death(exit: i64) {
+  return;
+}
