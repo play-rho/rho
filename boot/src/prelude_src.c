@@ -6,9 +6,9 @@
 
 const char PRELUDE_SRC[] =
     "// The rho prelude — ordinary rho source, compiled like user code.\n"
-    "// Staged by the waves (TODO B6.2): the type and trait surface is\n"
-    "// here from B4.1; the accessor methods arrive with B7.5's value\n"
-    "// receivers on generic enums.\n"
+    "// Whole since the early waves (B4.1 put the type and trait surface\n"
+    "// here; the accessor methods ride B7.5's value receivers on\n"
+    "// generic enums — both landed; this file stages nothing pending).\n"
     "enum Option[T] {\n"
     "  None,\n"
     "  Some(T),\n"
