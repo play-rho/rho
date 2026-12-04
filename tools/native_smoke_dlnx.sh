@@ -5,6 +5,16 @@
 # the leg counter belong to the parent — this file is a body, not
 # a program. The later D2-LNX cuts (the dlsym seat, the dylib
 # artifact, the static link) join here at their own seams.
+# OWNERSHIP NOTE (2026-12-05, the coverage audit's gap 7): the
+# native derived-artifact names this smoke pins (n143.linux-arm64,
+# n144x.linux-amd64, n142.so + its .h/.pc/.rs twins — the
+# native_write_exit derivation from P8 cut d) are judged HERE and
+# in the dylib/macseats smokes, i.e. at TIER 2 — the everyday
+# tier-0 gate never execs a native artifact, and the tier-0
+# batteries judge the write-FAIL arm and the refusal texts alone.
+# A derivation regression (a wrong suffix, install_name ignored)
+# therefore ships tier-0-green until this leg flies; that is the
+# accepted ownership — the smokes are the release gate's legs.
 # STANDALONE-SAFE (2026-11-21, the D2f re-flight's find): when
 # run directly (not sourced) the body seats its own helpers +
 # $TMP + $ROOT — a no-docker host still exits green through the
