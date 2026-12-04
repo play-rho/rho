@@ -166,7 +166,7 @@ leg_desc() {
     pc) echo "panic catalog coverage (W.R21)" ;;
     eo) echo "the exit-oracle lint (every fixture judged by pins)" ;;
     tb) echo "the tool batteries (c_shadow_lint + modernize_loops + loop_audit + fmt_compare + handtail_census + stdcov)" ;;
-    tw) echo "the tool self-tests (cap rows + exit-oracle-lint rows + the prelude embed + the selfcli collision/crlf/debug trio)" ;;
+    tw) echo "the tool self-tests (cap rows + exit-oracle-lint rows + the prelude embed + the selfcli collision/crlf/debug/warn quartet)" ;;
     sc) echo "the coverage instruments (spec_cov --expect + the panic_cov self-test)" ;;
     15) echo "native ring CI form (--skip-child: legs 1+3+4 over the parked child)" ;;
     15b) echo "child canary (N1.isl-lane: the parked child vs the interpreter)" ;;
@@ -1042,6 +1042,112 @@ assert not any(n.startswith("k.") for n in names), "kernel fn named in a no-g li
 d = open("testdata/sym/lib.wasm","rb").read()
 assert b"\x04name\x01" in d, "-g lost its name section"
 ' || fail "the -g artifact carries no names"
+    # P8 lever 4 cut d's buy-back: the -g policy through the
+    # write+exit TWIN itself (no --emit-wat — the twin road every
+    # plain/-g/--export build rides), then --export's whole face:
+    # the refusal names the fn and writes nothing, a real export
+    # lands in the artifact's export section, and a no-g app
+    # artifact resolves a MODULE fn through the cut b snapshot's
+    # bare->ir fallback (there the marking walk never ran, so the
+    # first match loop sees IR names only — the fallback is the
+    # only reader that can answer)
+    cap 120 ./build/rho-self build testdata/sym/lib.rho -g \
+        > /dev/null 2>&1 || fail "rho-self build lib -g (the twin road)"
+    python3 -c '
+import sys
+d = open("testdata/sym/lib.wasm","rb").read()
+i = 8
+def uleb(d, i):
+    r=0;s=0
+    while True:
+        b=d[i];i+=1;r|=(b&127)<<s
+        if not(b&128):break
+        s+=7
+    return r,i
+names = []
+while i < len(d):
+    sid=d[i];i+=1
+    size,i=uleb(d,i)
+    if sid==0:
+        sec=d[i:i+size];j=0
+        nl,j=uleb(sec,j);j+=nl;j+=1
+        _,j=uleb(sec,j)
+        cnt,j=uleb(sec,j)
+        for k in range(cnt):
+            idx,j=uleb(sec,j);l2,j=uleb(sec,j)
+            names.append(sec[j:j+l2].decode());j+=l2
+        break
+    i+=size
+assert "helper" in names, "-g via the twin lost the pub fn name: %r" % names
+assert "hidden" in names, "-g via the twin lost the private fn name: %r" % names
+' || fail "the twin-road -g artifact's name section violates the policy"
+    rm -f testdata/sym/lib.wasm
+    out=$(cap 120 ./build/rho-self build testdata/sym/lib.rho --export=missing 2>&1); rc=$?
+    [ "$rc" = 1 ] || fail "--export refusal rc=$rc, want 1 ($out)"
+    case "$out" in
+      *"--export: 'missing' is not an emitted fn"*) : ;;
+      *) fail "the export refusal does not name the fn: $out" ;;
+    esac
+    [ -f testdata/sym/lib.wasm ] && fail "the refused --export wrote an artifact"
+    cap 120 ./build/rho-self build testdata/sym/lib.rho --export=helper \
+        > /dev/null 2>&1 || fail "rho-self build lib --export=helper"
+    python3 -c '
+import sys
+d = open("testdata/sym/lib.wasm","rb").read()
+i = 8
+def uleb(d, i):
+    r=0;s=0
+    while True:
+        b=d[i];i+=1;r|=(b&127)<<s
+        if not(b&128):break
+        s+=7
+    return r,i
+exps = []
+while i < len(d):
+    sid=d[i];i+=1
+    size,i=uleb(d,i)
+    if sid==7:
+        j=i
+        cnt,j=uleb(d,j)
+        for k in range(cnt):
+            nl,j=uleb(d,j)
+            nm=d[j:j+nl].decode();j+=nl
+            _,j=uleb(d,j+1)
+            exps.append(nm)
+        break
+    i+=size
+assert "helper" in exps, "--export=helper missing from the export section: %r" % exps
+' || fail "the --export face lost its export"
+    cap 120 ./build/rho-self build testdata/sym_app.rho --export=helper \
+        > /dev/null 2>&1 || fail "rho-self build app --export=helper (the bare->ir fallback)"
+    python3 -c '
+import sys
+d = open("testdata/sym_app.wasm","rb").read()
+i = 8
+def uleb(d, i):
+    r=0;s=0
+    while True:
+        b=d[i];i+=1;r|=(b&127)<<s
+        if not(b&128):break
+        s+=7
+    return r,i
+exps = []
+while i < len(d):
+    sid=d[i];i+=1
+    size,i=uleb(d,i)
+    if sid==7:
+        j=i
+        cnt,j=uleb(d,j)
+        for k in range(cnt):
+            nl,j=uleb(d,j)
+            nm=d[j:j+nl].decode();j+=nl
+            _,j=uleb(d,j+1)
+            exps.append(nm)
+        break
+    i+=size
+assert "helper" in exps, "the bare->ir fallback lost the module fn export: %r" % exps
+' || fail "the --export fallback lost the module fn"
+    rm -f testdata/sym_app.wasm
     cap 120 ./build/rho-self build testdata/sym_app.rho > /dev/null 2>&1 \
         || fail "rho-self build app"
     python3 -c '
@@ -1050,7 +1156,7 @@ head = b"\x04name\x01"
 assert head not in d, "cli artifact carries a name section"
 ' || fail "the cli artifact carries names"
     rm -f testdata/sym/lib.wasm testdata/sym/lib.wat testdata/sym_app.wasm
-    echo "  name sections per policy + the wat dump sections present"
+    echo "  name sections per policy + the wat dump sections present + the twin-road -g/--export faces"
 }
 
 # ---- 2e: the mirror formats its own source (H1.21) --------------------------------------
@@ -1606,7 +1712,8 @@ leg_tb() {
 # and the selfcli request channel's laws — the runner switch
 # (W.runner: the RHO_SELFCLI_REQ channel + RHO_SELF_RUNNER roads),
 # the lock's collision proof (the interp fallback's shared file),
-# the CRLF request strip, the DEBUG:1 vocabulary. Seconds each.
+# the CRLF request strip, the DEBUG:1 vocabulary, and the W.D7b
+# advisory channel's self-road judge (the chained-rebuild warn). Seconds each.
 # The selfcli batteries share the one build/selfcli.txt channel on
 # their interp rows (the lock's whole point), so they fly strictly
 # serially here, and AFTER leg 2d — the other writer of the same
@@ -1619,6 +1726,7 @@ leg_tw() {
     cap 90 sh tools/selfcli_collision_test.sh || fail "leg tw: selfcli_collision_test"
     cap 60 sh tools/selfcli_crlf_test.sh || fail "leg tw: selfcli_crlf_test"
     cap 60 sh tools/selfcli_debug_test.sh || fail "leg tw: selfcli_debug_test"
+    cap 60 sh tools/selfcli_warn_test.sh || fail "leg tw: selfcli_warn_test"
     cap 90 sh tools/testrunner_knob_test.sh || fail "leg tw: testrunner_knob_test"
 }
 
