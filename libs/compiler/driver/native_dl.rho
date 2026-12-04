@@ -353,6 +353,53 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   ii += 1;
                 }
               };
+              // P8 lever 4 cut b: THE FREE — the check graph dies
+              // here on the native road too (the storm context is the
+              // wasm twin's: the whole-tree self-compile frees its
+              // entire compile graph at this frame's death and flight
+              // 1 measured 15+ minutes of pure release/retain there —
+              // phase-perf.md's P8 row — and the native road is the
+              // P8 wall road). Proven dead below this point by the
+              // reads: ck.syms/ck.pre/ck.consts are never read after
+              // check on this chain (the lowers all ran above — the
+              // last const read resolves inside a lower), ck.ginsts'
+              // walk just ended, ck.recs/rec hold the fold/graft/pin
+              // collector streams (never a native-road read), and the
+              // decl shells' only readers (the export seat walk, the
+              // module/prelude/ginsts lowers) are behind us — the
+              // rewrites, the synths, the reachability walk and the
+              // writers read funcs/ls rows alone. ck.statics STAYS
+              // alive: the statics rewrite, the pool seed, the gcell
+              // band and the gbytes count below still walk it (it
+              // dies at the gseed seat). ck.warns is never read on
+              // the native road (the writer fns return bytes alone)
+              let mut cf = ck;
+              cf.syms = Map.default();
+              cf.pre.fns = Map.default();
+              cf.pre.types = Map.default();
+              cf.pre.consts = Map.default();
+              cf.consts = Map.default();
+              cf.ginsts = Vec.default();
+              cf.tests = Vec.default();
+              cf.warns = Vec.default();
+              cf.recs = Vec.default();
+              cf.rec = check.new_ckrec("");
+              cf.locals = Vec.default();
+              cf.loops = Vec.default();
+              cf.tail_offs = Vec.default();
+              cf.oin_frames = Vec.default();
+              cf.cur_blk = Vec.default();
+              cf.clayouts = Vec.default();
+              {
+                let mut fmi: usize = 0;
+                while fmi < ck.g.modules.len() {
+                  let mut mmod = ck.g.modules.get(fmi).get();
+                  mmod.pf.decls = Vec.default();
+                  mmod.items = Map.default();
+                  fmi += 1;
+                }
+              };
+              cf.prelude.pf.decls = Vec.default();
               // F4: the callee signature table — a float const
               // arg materializes at the CALLEE's param lane (an
               // f32 arg rides the S width); both fixups read it
@@ -1356,6 +1403,12 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                 }
               };
               let gseed: i64 = GCELL_BASE + gbytes;
+              // the LAST ck.statics read is behind (the gcells band's
+              // walk and the gbytes count) — the statics registry
+              // dies here, before the debug remap and the writers
+              // (nothing on either road reads it again; the bss seed
+              // rode the gcells/gseed rows just built)
+              cf.statics = Vec.default();
               // N1.d2 CUT 3: THE REMAP AT THE ISEL'S DOOR — every
               // stream edit is done (pipeline, rc, statics, call
               // fixups, the pool rewrites); the dst snapshots

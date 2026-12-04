@@ -623,6 +623,16 @@ pub fn build_wasm_set_threads(path: string, names: Vec[string], vals: Vec[string
     },
   }
 }
+// P8 lever 4 cut b: one snapshot row for the post-gen naming walks
+// — the IR name (path + "." + decl), the bare decl name, and is_pub.
+// The walks read names only, so with these rows the whole check
+// graph can free before gen (the storm's mass: ck.syms' per-
+// expression sem/type records for every module)
+struct NameRow {
+  ir: string,
+  bare: string,
+  is_pub: bool,
+}
 fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[string], set_vals: Vec[string], exports: Vec[string], threads: bool) -> Result[BuildOut, string] {
   match modsys.load(path) {
     Result.Err(e) => {
@@ -990,6 +1000,88 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 names.push(test_exports.get(te).get().export);
                 te += 1;
               }
+              // P8 lever 4 cut b: the two post-gen walks (the
+              // lib/-g naming walk and the --export fallback) read
+              // NAMES only — snapshot those reads into flat rows now
+              // (IR name = path + "." + decl, the bare name, is_pub;
+              // has_main rides out of the same walk over the root)
+              // so the whole check graph can die before gen. The
+              // storm context: the whole-tree self-compile frees its
+              // entire compile graph in one place — this frame's
+              // death, BEFORE the artifact writes — and flight 1
+              // measured 15+ minutes of pure release/retain there
+              // (phase-perf.md's P8 row, the teardown storm); cut a
+              // freed the fn bodies at their lower seats, this cut
+              // frees the check tables themselves
+              let mut rows: Vec[NameRow] = Vec.default();
+              let mut snap_main = false;
+              {
+                let mut nmi: usize = 0;
+                while nmi < ck.g.modules.len() {
+                  let mmod = ck.g.modules.get(nmi).get();
+                  if mmod.is_root {
+                    let rd = mmod.pf.decls;
+                    for dd in rd.items() {
+                      if dd.kind == NodeKind.Fn && dd.name == "main" {
+                        snap_main = true;
+                      }
+                    }
+                  }
+                  let nds = mmod.pf.decls;
+                  for dd in nds.items() {
+                    if dd.kind == NodeKind.Fn && dd.owner == "" && dd.gparams.len() == 0 {
+                      rows.push(NameRow { ir: mmod.path + "." + dd.name, bare: dd.name, is_pub: dd.is_pub });
+                    }
+                  }
+                  nmi += 1;
+                }
+              };
+              // BuildOut carries the warns out — hold the handle
+              // across the free
+              let warns_out = ck.warns;
+              // THE FREE (the storm's remaining mass): from here the
+              // check tables are provably dead — gen_module2 takes no
+              // ck, the two post-gen walks re-point at
+              // `rows`/`snap_main`, BuildOut rides `warns_out`, and
+              // every lower (module fns, impl methods, the prelude,
+              // the ginsts, the test wrappers) is behind us. ck.syms
+              // is the dominant term (the per-expression sem/type
+              // records of every module); ck.pre is the prelude's
+              // twin; consts/ginsts/statics/tests were all consumed
+              // above (gdefs, the lowers, test_exports); recs/rec
+              // hold the fold/graft/pin collector streams (never a
+              // build-path read). The decl shells drop too — the
+              // walks read names only and the snapshot holds them
+              // (rho structs alias: every handle sees the release).
+              // The error paths below read none of this (the gen Err
+              // arm and the --export refusal touch no check table)
+              let mut cf = ck;
+              cf.syms = Map.default();
+              cf.pre.fns = Map.default();
+              cf.pre.types = Map.default();
+              cf.pre.consts = Map.default();
+              cf.consts = Map.default();
+              cf.ginsts = Vec.default();
+              cf.tests = Vec.default();
+              cf.statics = Vec.default();
+              cf.recs = Vec.default();
+              cf.rec = check.new_ckrec("");
+              cf.locals = Vec.default();
+              cf.loops = Vec.default();
+              cf.tail_offs = Vec.default();
+              cf.oin_frames = Vec.default();
+              cf.cur_blk = Vec.default();
+              cf.clayouts = Vec.default();
+              {
+                let mut fmi: usize = 0;
+                while fmi < ck.g.modules.len() {
+                  let mut mmod = ck.g.modules.get(fmi).get();
+                  mmod.pf.decls = Vec.default();
+                  mmod.items = Map.default();
+                  fmi += 1;
+                }
+              };
+              cf.prelude.pf.decls = Vec.default();
               match gen_module2(mut funcs, ls, gdefs, test_exports, threads) {
                 Result.Err(e) => {
                   return Result.Err("gen: " + e);
@@ -1003,34 +1095,29 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   // the symbol policy (H1.23, spec §7): a
                   // main-less artifact (not under the test verb)
                   // is a lib — its pub top-level user fns keep
-                  // their names; -g keeps every name
-                  let mut has_main = false;
-                  {
-                    let rd = g.root.pf.decls;
-                    for dd in rd.items() {
-                      if dd.kind == NodeKind.Fn && dd.name == "main" {
-                        has_main = true;
-                      }
-                    }
-                  };
-                  m2.lib_artifact = !has_main && !with_tests;
+                  // their names; -g keeps every name.
+                  // P8 lever 4 cut b: has_main rides the snapshot
+                  // (the decl shells died in the free before gen)
+                  m2.lib_artifact = !snap_main && !with_tests;
                   m2.debug_names = debug;
                   if m2.lib_artifact || m2.debug_names {
                     // mark the top-level user fns (never the
                     // prelude's) by their IR names; a named fn
                     // carries its BARE decl name (boot's law —
-                    // diagnostics never reference mangled names)
+                    // diagnostics never reference mangled names).
+                    // P8 lever 4 cut b: the walk reads the snapshot
+                    // rows (ir/bare/is_pub) — the decl shells are
+                    // gone; an IR name matches at most one row, so
+                    // the marks land exactly as the decl walk's did
                     let mut fi2: usize = 0;
                     while fi2 < m2.funcs.len() {
                       let mut f2 = m2.funcs.get(fi2).get();
                       f2.pub_name = false;
-                      for mmod in ck.g.modules.items() {
-                        for dd2 in mmod.pf.decls.items() {
-                          if dd2.kind == NodeKind.Fn && dd2.owner == "" && dd2.gparams.len() == 0 && f2.name == mmod.path + "." + dd2.name {
-                            f2.name = dd2.name;
-                            if dd2.is_pub {
-                              f2.pub_name = true;
-                            }
+                      for row in rows.items() {
+                        if f2.name == row.ir {
+                          f2.name = row.bare;
+                          if row.is_pub {
+                            f2.pub_name = true;
                           }
                         }
                       }
@@ -1058,25 +1145,25 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                         fi3 += 1;
                       }
                       if hit < 0 {
-                        let mut mi3: usize = 0;
-                        while mi3 < ck.g.modules.len() && hit < 0 {
-                          let mmod3 = ck.g.modules.get(mi3).get();
-                          let mut di8: usize = 0;
-                          while di8 < mmod3.pf.decls.len() && hit < 0 {
-                            let dd3 = mmod3.pf.decls.get(di8).get();
-                            if dd3.kind == NodeKind.Fn && dd3.owner == "" && dd3.gparams.len() == 0 && dd3.name == want {
-                              let ir_name = mmod3.path + "." + want;
-                              let mut fi4: usize = 0;
-                              while fi4 < m2.funcs.len() && hit < 0 {
-                                if m2.funcs.get(fi4).get().name == ir_name {
-                                  hit = fi4 as i32;
-                                }
-                                fi4 += 1;
+                        // P8 lever 4 cut b: the fallback reads the
+                        // snapshot rows in the decl walks' order
+                        // (module order, decl order) — the first row
+                        // whose bare name is `want` resolves through
+                        // its IR name, byte-for-byte the old decl
+                        // walk's resolution
+                        let mut ri3: usize = 0;
+                        while ri3 < rows.len() && hit < 0 {
+                          let row3 = rows.get(ri3).get();
+                          if row3.bare == want {
+                            let mut fi4: usize = 0;
+                            while fi4 < m2.funcs.len() && hit < 0 {
+                              if m2.funcs.get(fi4).get().name == row3.ir {
+                                hit = fi4 as i32;
                               }
+                              fi4 += 1;
                             }
-                            di8 += 1;
                           }
-                          mi3 += 1;
+                          ri3 += 1;
                         }
                       }
                       if hit < 0 {
