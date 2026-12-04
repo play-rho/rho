@@ -275,4 +275,16 @@ test "ulc cut 3: the refusal family builds whole and carries its own texts" {
       assert(false);
     },
   }
+  // the death-outside-a-task guard's own fixture: main has no
+  // current task, the kernel's honesty backstop fires by name (the
+  // catalog row's forceable anchor — the fly judges the run)
+  match build_native_mac("libs/compiler/ulc_death_outside.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([100u8, 101u8, 97u8, 116u8, 104u8, 32u8, 111u8, 117u8, 116u8, 115u8, 105u8, 100u8, 101u8, 32u8, 97u8]))));
+    },
+    Result.Err(e) => {
+      printf("death-outside build refused: {}\n", e);
+      assert(false);
+    },
+  }
 }

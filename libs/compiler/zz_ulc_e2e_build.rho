@@ -41,5 +41,8 @@ fn main() -> i32 {
   if one("full", "libs/compiler/ulc_full.rho") != 0 {
     return 1;
   }
+  if one("death_outside", "libs/compiler/ulc_death_outside.rho") != 0 {
+    return 1;
+  }
   return 0;
 }

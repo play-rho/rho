@@ -36,6 +36,9 @@ Every panic prints exactly `panic: <message>` on stderr and exits
 | `time: clock_time_get failed` | the host's `clock_time_get` returned failure (std.time's seat) |
 | `thread: spawn refused by host` | a spawn reached a host with no threads (the capability const prunes the path at compile time — this panic is the honesty backstop) |
 | `thread: the spawn slot table is full` | a spawn into an exhausted 64-slot spawn table ([`spec/type-system.md`](../spec/type-system.md) §27) |
+| `task: the live task table is full (64)` | a spawn into a runner whose 64 live-task table has no free slot (W.ulc cut 3 — the cap counts LIVE tasks, never a lifetime: slots recycle at join) |
+| `task: stale join (the handle's generation is gone)` | a `std.task.join` on a handle whose slot's generation has moved under it — a recycled slot or an already-joined task (the handle word carries generation bits; a stale join refuses by name, never answers a stranger's death word) |
+| `task: death outside a task` | `std.task.death` reached with no current task (main's own body) — the runner's honesty backstop; death is the task body's lawful tail |
 
 ## The boundary statements behind the table
 
@@ -88,6 +91,9 @@ the page's last pending row):
 | `time: clock_time_get failed` | the wasi host contract plus the seat's own guard (same shape) |
 | `thread: spawn refused by host` | the capability const's compile-time pruning plus the emission seat — the honesty backstop no fixture can reach |
 | `thread: the spawn slot table is full` | `threads/spawn_slots_limit_test.rho` — deterministic (64 sequential spawn+join pairs ride the monotonic claim counter to the ceiling, the 65th birth refuses; no timing rides the verdict); the 64-slot table law itself is `spec/type-system.md` §27 |
+| `task: the live task table is full (64)` | `libs/compiler/ulc_full.rho` (64 limbo tasks arm the table, the 65th spawn refuses) — judged by the ulc E2E fly (`tools/ulc_e2e_fly.sh`, gate leg 2b), five byte-stable runs each: the runner is the native mac road, no suite `// err:` pin can drive it (the prose-anchor reason in the tool carries the same words) |
+| `task: stale join (the handle's generation is gone)` | `libs/compiler/ulc_stale_join.rho` (the recycled slot's old handle refuses) and `libs/compiler/ulc_join_once.rho` (the second join rides the same arm) — the same fly |
+| `task: death outside a task` | `libs/compiler/ulc_death_outside.rho` (main calls `std.task.death` with no current task) — the same fly |
 
 A current panic row without its anchor is a defect in this page —
 the catalog and the map move in the same commit or neither moves. A

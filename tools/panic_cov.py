@@ -109,6 +109,20 @@ PROSE_ANCHOR_ALLOW = {
     "thread: spawn refused by host":
         "the capability const's compile-time pruning plus the emission"
         " seat — the honesty backstop no fixture can reach",
+    "task: the live task table is full (64)":
+        "forceable and forced — libs/compiler/ulc_full.rho arms the"
+        " table and the 65th spawn refuses; judged by the ulc E2E fly"
+        " (tools/ulc_e2e_fly.sh, gate leg 2b), five byte-stable runs:"
+        " the runner is the native mac road, no suite // err: pin can"
+        " drive it",
+    "task: stale join (the handle's generation is gone)":
+        "forceable and forced — libs/compiler/ulc_stale_join.rho"
+        " (the recycled slot's old handle) and ulc_join_once.rho (the"
+        " second join); the same fly, the same reason",
+    "task: death outside a task":
+        "forceable and forced — libs/compiler/ulc_death_outside.rho"
+        " (main calls std.task.death with no current task); the same"
+        " fly, the same reason",
 }
 
 # ---- self-minted traps reachable only through a compiler defect ----
@@ -122,6 +136,20 @@ INTERNAL_TRAP_ALLOW = {
     "match: unreachable fallthrough":
         "the exhaustiveness checker's backstop block; reaching this"
         " panic IS a checker defect (the boundary's own words)",
+    "task: death never returns":
+        "the dead tail after the death kernel's dispatch — the death"
+        " never returns to its caller (W.ulc cut 3's own law);"
+        " reaching this trap IS a runner defect",
+    "task: the death tail fell off":
+        "the death kernel's unreachable backstop after the reap/"
+        "dispatch tail — every path re-dispatches or traps first;"
+        " reaching this trap IS a runner defect",
+    "task: the spawn mark vanished":
+        "the spawn seat's RESERVED canary — the mark is written and"
+        " re-read within one kernel; a mismatch means the allocator"
+        " or another seat clobbered the band (the session-209 class,"
+        " named by tools/ulc_mark_trace.sh); reaching this trap IS a"
+        " runner/allocator defect",
 }
 
 # ---- dynamically built self-side message slots, by file:line ----

@@ -311,6 +311,9 @@ channel.
 | `unwrap on empty`     | prelude `Option.get` / `Result.unwrap` on None |
 | `thread: spawn refused by host` | a spawn reached a host with no threads (W.0.2.3h; the capability const prunes the path at compile time — this panic is the honesty backstop) |
 | `thread: the spawn slot table is full` | a spawn into an exhausted 64-slot spawn table (`type-system.md` §27) |
+| `task: the live task table is full (64)` | a spawn into a runner whose 64 live-task table has no free slot (W.ulc cut 3 — the cap counts LIVE tasks, never a lifetime: slots recycle at join) |
+| `task: stale join (the handle's generation is gone)` | a `std.task.join` on a handle whose slot's generation has moved under it — a recycled slot or an already-joined task (the handle word carries generation bits; a stale join refuses by name, never answers a stranger's death word) |
+| `task: death outside a task` | `std.task.death` reached with no current task (main's own body) — the runner's honesty backstop; death is the task body's lawful tail |
 | `the separator is empty` | a `std.text` splitter with an empty separator (`split`, `split_once`) |
 | `assertion failed` | prelude `assert(cond)` on a false condition |
 | `assert_eq failed` | prelude `assert_eq(a, b)` on unequal operands |

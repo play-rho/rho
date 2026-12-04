@@ -373,7 +373,10 @@ witness, no lifetime cap exists), the stale-join refusal by
 generation (`task: stale join (the handle's generation is gone)`),
 the join-once law (the second join rides the same stale arm), the
 exhaustion refusal (`task: the live task table is full (64)` — a
-LIVE-tasks refusal, never a lifetime cap) — five fixtures, five
+LIVE-tasks refusal, never a lifetime cap) and the death-outside-a-task
+honesty backstop (main calling `std.task.death` with no current task —
+`ulc_death_outside.rho`, forceable, the catalog row's anchor) — six
+fixtures, five
 byte-stable runs each under `tools/ulc_e2e_fly.sh` (boot-driven
 builds through `zz_ulc_e2e_build.rho`, the machos reassembled and
 executed natively); every fixture carries the `// concurrent: true`

@@ -1,0 +1,15 @@
+// ulc_death_outside — the death-outside-a-task guard BY NAME: main's
+// body has no current task (the runner's ULC_CUR word is 0 until the
+// first spawn stands a context up), so a std.task.death call reached
+// from main refuses "task: death outside a task", rc 101. The surface
+// exposes death to the task body's own tail (its lawful exit); main
+// reaching it is the runner's honesty backstop, and this fixture
+// forces it — the fly (tools/ulc_e2e_fly.sh, gate leg 2b) judges the
+// named refusal byte-stable across runs, the same law as the other
+// three refusal fixtures.
+// concurrent: true
+use std.task.task_death;
+fn main() -> i32 {
+  task_death(9);
+  return 0;
+}

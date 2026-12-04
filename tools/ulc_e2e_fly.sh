@@ -22,7 +22,7 @@ if [ $RC -ne 0 ]; then fail "the build vehicle refused (rc $RC): $(head -2 build
 grep -q "^begin e2e " build/ulc_fx.bytes.txt || { head -3 build/ulc_fx.bytes.txt; fail "no artifact stream"; }
 
 python3 -I - <<'PYEOF'
-names = ["e2e", "recycle", "stale_join", "join_once", "full"]
+names = ["e2e", "recycle", "stale_join", "join_once", "full", "death_outside"]
 lines = open("build/ulc_fx.bytes.txt").read().split()
 pos = 0
 for nm in names:
@@ -80,4 +80,5 @@ expect recycle     0   "ulc recycle ok slot 1 gen 1 then 3"       ""
 expect stale_join  101 "ulc stale proof slot 1 gen 1 then 3"      "task: stale join (the handle's generation is gone)"
 expect join_once   101 "ulc join-once first 77"                   "task: stale join (the handle's generation is gone)"
 expect full        101 "ulc full armed slot 64 gen 1 live 64"     "task: the live task table is full (64)"
+expect death_outside 101 ""                                         "task: death outside a task"
 echo "ulc_e2e_fly: all fixtures green, $RUNS runs each"
