@@ -604,8 +604,13 @@ static void emit_call(Em *em, Node *n) {
         if (fr == FR_NOT_FIELD) emit_expr(em, recv);
         emit_store_local(em, b, sem_of(recv)->ty);
         e(em, OP_LOCAL_GET, b + 1);
+        // the death-tail fold (P8 lever 1, stage 3): the operand's
+        // +1 dies in b — the seat's OWN park (new_slots_for above),
+        // not a borrow slot; FR_NO_KEEP owns nothing and skips the
+        // death as before. The stage-2 refusal is retired: b is a
+        // plain slot the seat itself parked, the predicate carries
         if (fr != FR_NO_KEEP)
-            emit_value_release(em, sem_of(recv)->ty, b);
+            emit_value_release_f(em, sem_of(recv)->ty, b, true);
         return;
     }
     if (s && s->builtin_as_slice) {

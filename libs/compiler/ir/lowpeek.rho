@@ -8,8 +8,8 @@ use model.IrOp;
 use check.same;
 use lower_state.Lower;
 use lowwalk.elay_lookup;
-use lowwalk.low_agg_ref_walk;
-use lowwalk.low_enum_ref_walk;
+use lowwalk.low_agg_ref_walk_f;
+use lowwalk.low_enum_ref_walk_f;
 use lowwalk.ty_agg_managed;
 use lowhelp.vec1;
 // EMIT the unwind's effects for a divergence on one path (a
@@ -24,6 +24,14 @@ use lowhelp.vec1;
 // death, so divergence paths run this BEFORE unwind_to). The
 // regs are the retain calls' own dsts (SSA values defined at the
 // match seat, dominating every arm block)
+// P8 lever 1 stage 3: EVERY entry here is a match-scrutinee park
+// (lowixe's low_match is the only pusher), so the walks fold —
+// the death-tail fold's scrutinee seat, boot's emit_cleanup +
+// emit_match-tail twins. The buffer and plain-handle lanes of the
+// parked rows emit the inline fast bodies (low_srelease_fast;
+// IrOp.Release already folds plain handles at irgen), the
+// Shared/atomic lanes keep their whole calls — the keep half is
+// untouched everywhere
 pub fn emit_peek_releases(mut lw: Lower, down_to: i32) {
   // a PURE emit-time walk (boot's saved-nscopes law): the release
   // fires on THIS runtime path only, and the stack STAYS for the
@@ -35,19 +43,23 @@ pub fn emit_peek_releases(mut lw: Lower, down_to: i32) {
     i -= 1;
     let ke = lw.keeps.get(i as usize).get();
     // the S1.3 conversion: an enum-park keep (ety set) releases
-    // tag-dispatched — the walk over the parked row; a peek keep
-    // keeps its k.release call (the retain's own dst)
+    // tag-dispatched — the walk over the parked row, folded (the
+    // scrutinee seat's own law); a peek keep keeps its k.release
+    // call (the retain's own dst)
     match elay_lookup(lw, ke.ety) {
       Option.Some(el) => {
-        low_enum_ref_walk(mut lw, ke.reg as u32, el, false);
+        low_enum_ref_walk_f(mut lw, ke.reg as u32, el, false, true);
       },
       Option.None => {
         // the inline-aggregate conversion: a managed tuple/array
-        // park releases through the aggregate walk — never the
-        // bare k.release (the row's base lane is not a ref)
+        // park releases through the aggregate walk, folded — never
+        // the bare k.release (the row's base lane is not a ref)
         if ty_agg_managed(lw, ke.ety) {
-          low_agg_ref_walk(mut lw, ke.reg as u32, ke.ety, false);
+          low_agg_ref_walk_f(mut lw, ke.reg as u32, ke.ety, false, true);
         } else {
+          // the defensive arm: no current entry reaches it (the
+          // pusher only parks managed enums/aggregates) — it keeps
+          // the whole call
           let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
         }
       },
@@ -68,18 +80,20 @@ pub fn emit_peek_releases_for_jump(mut lw: Lower, t: i32) {
     i -= 1;
     let ke = lw.keeps.get(i as usize).get();
     if ke.loops > t {
-      // the enum-park keep walks its release (the seat above's law)
+      // the enum-park keep walks its release, folded (the seat
+      // above's law)
       match elay_lookup(lw, ke.ety) {
         Option.Some(el) => {
-          low_enum_ref_walk(mut lw, ke.reg as u32, el, false);
+          low_enum_ref_walk_f(mut lw, ke.reg as u32, el, false, true);
         },
         Option.None => {
           // the inline-aggregate conversion: a managed tuple/array
-          // park releases through the aggregate walk (the twin
-          // above)
+          // park releases through the aggregate walk, folded (the
+          // twin above)
           if ty_agg_managed(lw, ke.ety) {
-            low_agg_ref_walk(mut lw, ke.reg as u32, ke.ety, false);
+            low_agg_ref_walk_f(mut lw, ke.reg as u32, ke.ety, false, true);
           } else {
+            // the defensive arm: whole call (never fires today)
             let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
           }
         },

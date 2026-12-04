@@ -124,9 +124,13 @@ void emit_value_release(Em *em, Ty *t, u32 slot) {
 
 // the death-tail-fold entry (P8 lever 1, stage 2): fold=true from
 // the enumerated slot-death seats only — emit_cleanup (the scope
-// deaths, the param deaths, the fn-exit unwind) and the binding
-// overwrite (the old value's discard). There the whole-call deaths
-// fold to the inline fast bodies — the buffer arm through
+// deaths, the param deaths, the fn-exit unwind), the binding
+// overwrite (the old value's discard), and — stage 3 — the match
+// scrutinee park (the tail release of emit_match; the divergence
+// paths already folded through emit_cleanup) and the index/slice
+// pair tails (emit_index/emit_slice/both index-store walkers' own
+// park_pair parks, plus len()'s operand park). There the whole-call
+// deaths fold to the inline fast bodies — the buffer arm through
 // emit_srelease_fast (k.srelease's own body at the site), the
 // plain-handle arm through emit_release_fast — because the released
 // value sits in a slot (this fn's `slot` operand IS the seat
@@ -136,9 +140,8 @@ void emit_value_release(Em *em, Ty *t, u32 slot) {
 // lane never folds), weak keeps wrelease, the stack-boxed discard
 // (emit_discard_value) keeps whole calls through the walks'
 // fold=false default, and the standing signature (fold=false) keeps
-// the mid-expression pair tails (index/slice receivers, the match
-// scrutinee) whole — the enumerated cut touches the death WALK
-// seats only.
+// the memory-borne walks and every un-enumerated seat whole — the
+// cut touches only deaths of slots the seat itself parked.
 void emit_value_release_f(Em *em, Ty *t, u32 slot, bool fold) {
     if (ty_is_buf(t)) {
         e(em, OP_LOCAL_GET, slot);

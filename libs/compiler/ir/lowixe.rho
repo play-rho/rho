@@ -68,6 +68,7 @@ use lowhelp.buf_lane;
 use lowhelp.row_base_of;
 use lowhelp.vec1;
 use lowhelp.is_weak_ty;
+use lowhelp.low_srelease_fast;
 use lowidx.bounds_check;
 use lowidx.signed_range_trap;
 use lowidx.wide_range_trap;
@@ -284,8 +285,12 @@ pub fn low_index_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
     // the receiver's borrow +1 dies here too (the tail's own law —
     // the early arm used to skip it, pinning the block's rc one
     // high: the stamped walker never fired at the binding's death)
+    // the death-tail fold (P8 lever 1, stage 3): the parked
+    // receiver's own +1 — base is this seat's park (a borrowed pair
+    // carried none and skips); the stage-2 refusal is retired
     if !borrowed {
-      let _rrt = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+      let pvt = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(base), 0));
+      low_srelease_fast(mut lw, pvt);
     }
     return;
   }
@@ -368,8 +373,12 @@ pub fn low_index_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
       }
     },
   }
+  // the death-tail fold (P8 lever 1, stage 3): the parked receiver's
+  // own +1 — base is this seat's park (a borrowed pair carried none
+  // and skips); the stage-2 refusal is retired
   if !borrowed {
-    let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+    let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(base), 0));
+    low_srelease_fast(mut lw, pv);
   }
 }
 // ---- impl-trait dispatch at operator sites (H1.20 slice 5c) ------------------------------
@@ -669,9 +678,13 @@ pub fn low_index[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
       },
     }
   }
-  // the receiver's +1 dies here (a borrowed pair carried none)
+  // the receiver's +1 dies here (a borrowed pair carried none) —
+  // the death-tail fold (P8 lever 1, stage 3): base is this seat's
+  // own park (low_expr_w's retained read), the stage-2 refusal
+  // retired; the keep half (the read's sretain above) stays whole
   if !borrowed {
-    let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+    let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(base), 0));
+    low_srelease_fast(mut lw, pv);
   }
   return out;
 }

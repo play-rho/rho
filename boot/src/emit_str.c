@@ -374,7 +374,12 @@ void emit_index(Em *em, Node *n) {
         e(em, elem_load(el), 0);
         emit_narrow_wrap(em, el);
     }
-    if (!borrowed) emit_value_release(em, st, b);
+    // the death-tail fold (P8 lever 1, stage 3): the parked copy's
+    // own +1 dies at b — b is this seat's park_pair slots (a
+    // borrowed pair carried none and skips), a plain slot the seat
+    // itself parked; the stage-2 refusal is retired. The KEEP half
+    // (the read's own retain above) stays a whole call
+    if (!borrowed) emit_value_release_f(em, st, b, true);
 }
 
 
@@ -664,7 +669,10 @@ void emit_slice(Em *em, Node *n) {
     e(em, OP_LOCAL_GET, hi);
     e(em, OP_LOCAL_GET, lo);
     e(em, OP_I32_SUB, 0);
-    emit_value_release(em, st, b);
+    // the death-tail fold (P8 lever 1, stage 3): the receiver copy's
+    // +1 dies at b — park_pair parks unconditionally here (no borrow
+    // elision on the slice seat), a plain slot the seat itself parked
+    emit_value_release_f(em, st, b, true);
 }
 
 // make([]T, n) zeroed / make([]T, n, fill) shared. The zeroed form
@@ -880,7 +888,9 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
     u32 eln0;
     (void)lanes_of_ty(em, el, &eln0);
     if (eln0 == 0) {
-        if (!borrowed) emit_value_release(em, st, b);
+        // the death-tail fold (stage 3): the parked receiver's +1
+        // dies at b — the seat's own park_pair slots
+        if (!borrowed) emit_value_release_f(em, st, b, true);
         return;
     }
     if (st_enum) {
@@ -918,7 +928,8 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
             }
             bo += (u32)emit_lane_bytes(ls[j]);
         }
-        if (!borrowed) emit_value_release(em, st, b);
+        // the death-tail fold (stage 3): the parked receiver's +1
+        if (!borrowed) emit_value_release_f(em, st, b, true);
         return;
     }
     if (ty_is_rc(em, el)) {
@@ -931,7 +942,8 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
     emit_elem_addr(em, b, i, elem_width(em, el));
     e(em, OP_LOCAL_GET, v);
     e(em, elem_store(el), 0);
-    if (!borrowed) emit_value_release(em, st, b);
+    // the death-tail fold (stage 3): the parked receiver's +1
+    if (!borrowed) emit_value_release_f(em, st, b, true);
 }
 
 // the plain-assign flow: the value already sits on the stack
@@ -1029,7 +1041,8 @@ void emit_index_store_target(Em *em, Node *lhs) {
             }
             bo += (u32)emit_lane_bytes(ls[j]);
         }
-        if (!borrowed) emit_value_release(em, st, b);
+        // the death-tail fold (stage 3): the parked receiver's +1
+        if (!borrowed) emit_value_release_f(em, st, b, true);
         return;
     }
     if (ty_is_rc(em, el)) {
@@ -1077,13 +1090,15 @@ void emit_index_store_target(Em *em, Node *lhs) {
             }
             bo += (u32)emit_lane_bytes(ls[j]);
         }
-        if (!borrowed) emit_value_release(em, st, b);
+        // the death-tail fold (stage 3): the parked receiver's +1
+        if (!borrowed) emit_value_release_f(em, st, b, true);
         return;
     }
     emit_elem_addr(em, b, i, elem_width(em, el));
     e(em, OP_LOCAL_GET, v);
     e(em, elem_store(el), 0);
-    if (!borrowed) emit_value_release(em, st, b);
+    // the death-tail fold (stage 3): the parked receiver's +1
+    if (!borrowed) emit_value_release_f(em, st, b, true);
 }
 
 // ---- the format walk (F1.5) ---------------------------------------------------------

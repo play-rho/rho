@@ -1111,9 +1111,17 @@ void emit_match(Em *em, Node *n, bool want_value) {
     // and the inline-aggregate conversion's managed tuples/arrays
     // through their walks — never a weak.get() peek:
     // the keep ent below owns that payload's death)
+    // P8 lever 1 stage 3: this seat JOINS the death-tail fold — the
+    // scrutinee park IS a slot death (sb is the match's own park,
+    // the same class emit_cleanup folds; the divergence paths'
+    // releases already fold through that walk since stage 2). The
+    // stage-2 refusal is retired: the predicate carries (the
+    // released value's own slot IS the operand), the keep half is
+    // untouched, and the Shared/atomic/weak arms keep their whole
+    // calls inside the fold entry
     if (st && (ty_is_buf(st) || ty_is_rc(em, st) || enum_park
                || agg_park))
-        emit_value_release(em, st, sb);
+        emit_value_release_f(em, st, sb, true);
     // the enum park's ent pops with its tail release (the peek-keep
     // pop law: the divergence paths already released through the
     // cleanup walk — each path exactly once)

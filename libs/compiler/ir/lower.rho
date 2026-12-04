@@ -234,6 +234,7 @@ use lowhelp.is_row_val;
 use lowhelp.is_unsigned;
 use lowhelp.is_weak_ty;
 use lowhelp.ls_empty;
+use lowhelp.low_srelease_fast;
 use lowhelp.st_name;
 use lowhelp.NBld;
 use lowidx.bounds_check;
@@ -1027,7 +1028,11 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       let out2 = lw.f.vregs_typed(IrTy.Buf2, lanes00());
       let q0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out2), Val.Reg(outb), 0));
       let q1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out2), Val.Reg(nl2), 1));
-      let _rr2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+      // the death-tail fold (P8 lever 1, stage 3): the receiver
+      // copy's own +1 — base is this seat's unconditional park (no
+      // borrow elision on the slice seat); the stage-2 refusal retired
+      let pv2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(base), 0));
+      low_srelease_fast(mut lw, pv2);
       return Val.Reg(out2);
     }
   }
@@ -1035,7 +1040,10 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
   let w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(np), 0));
   let w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(nl), 1));
-  let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+  // the death-tail fold (P8 lever 1, stage 3): the receiver copy's
+  // own +1 — base is this seat's unconditional park
+  let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(base), 0));
+  low_srelease_fast(mut lw, pv);
   return Val.Reg(out);
 }
 // make([]T, n) zeroed / make([]T, n, fill) shared. The zeroed form

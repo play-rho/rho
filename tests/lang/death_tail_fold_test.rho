@@ -6,17 +6,27 @@
 // the last count hands the death out of line), the plain-handle arm
 // folds through emit_release_fast, and the enum/agg walk's release
 // lanes fold with them (boot and the self road carry the same
-// predicate at the same seats). A broken fold corrupts rc: a
-// premature free recycles a live block under its holder — the
-// shared-buffer window below runs 1000 heap deaths and 1000
-// count-gated appends over a copied string and pins the copy's
-// bytes unchanged (the row that catches any rc==1-gate violation
-// the fold could introduce) — while a skipped or doubled death
-// strands a lane or frees before the rebind lands (the exactly-
-// once Drop pins and the loop read-backs catch those). The heap
-// deaths are real: every loop mints fresh format() blocks, so the
-// death tail fires a thousand times per seat, and the Drop counter
-// pins one drop per carrier, on both roads.
+// predicate at the same seats). STAGE 3 joins the two registered
+// remaining seat families: the MATCH SCRUTINEE park (a fresh
+// managed-enum scrutinee per iteration dies at the match tail
+// through the folded walk — scruteath's Drop pins fire exactly
+// once per carrier) and the INDEX/SLICE PAIR TAILS (the seats' own
+// park_pair parks: a temp's index read, a window slice, the len()
+// operand, the nested-index store's parked receiver — every death
+// a borrowed pair never owned stays elided, and the old cell's
+// memory-borne retires stay whole calls). A broken fold corrupts
+// rc: a premature free recycles a live block under its holder —
+// the shared-buffer windows below run 1000 heap deaths and 1000
+// count-gated appends over a copied string EACH (the stage-2
+// window and the stage-3 window that runs the new seats inside
+// the copy's lifetime) and pin the copies' bytes unchanged (the
+// rows that catch any rc==1-gate violation the fold could
+// introduce) — while a skipped or doubled death strands a lane or
+// frees before the rebind lands (the exactly-once Drop pins and
+// the loop read-backs catch those). The heap deaths are real:
+// every loop mints fresh format() blocks, so the death tail fires
+// a thousand times per seat, and the Drop counter pins one drop
+// per carrier, on both roads.
 // exit: 0
 // out: 7890
 // out: 499500
@@ -25,7 +35,13 @@
 // out: 499500
 // out: [abcdef]
 // out: 1006
-// out: drops=3000
+// out: 500500
+// out: 99000
+// out: 2
+// out: [xyzw]
+// out: 1004
+// out: 554000
+// out: drops=5000
 struct C3 {
   n: i64,
 }
@@ -109,6 +125,50 @@ fn boxes(k: i64) -> i64 {
   }
   return acc;
 }
+// ---- stage 3's seats -------------------------------------------------------------------
+// the match scrutinee seat: a fresh managed-enum park per
+// iteration — the read retained the payload's +1s, the match tail
+// releases them through the folded walk, and the carrier drops
+// exactly once (sum = 1000x len("m") + 0+1+...+999 = 500500)
+fn scrutdeath(k: i64) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i: i64 = 0;
+  while i < k {
+    acc = acc + match Slot3.Hold3("m", C3 { n: i }) {
+      Slot3.Hold3(s, t) => len(s) as i64 + t.n,
+      Slot3.Void3 => 0,
+    };
+    i = i + 1;
+  }
+  return acc;
+}
+// the index/slice/len tails: every receiver is a format() temp —
+// the seat parks it and its +1 dies at the folded tail (a plain
+// local receiver would borrow and carry no death at all). Each
+// iteration answers 97 + 2 (sum = 99000 over 1000)
+fn ixloop(k: i64) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i: i64 = 0;
+  while i < k {
+    let src = format("ab{}c", i % 10);
+    acc = acc + src[0] as i64 + len(src[1..3]) as i64;
+    i = i + 1;
+  }
+  return acc;
+}
+// the store tail: a nested-index lhs — the m[0] read is a temp the
+// store parks and its +1 dies at the folded tail, while the old
+// cell's own retire rides the memory-borne whole call (the kept
+// shape, witnessed by the read-back)
+fn storeloop(k: i64) -> i64 {
+  let mut m: [][]string = make([][]string, 2, make([]string, 2, "ab"));
+  let mut i: i64 = 0;
+  while i < k {
+    m[0][1] = format("q{}", i % 10);
+    i = i + 1;
+  }
+  return len(m[0][1]) as i64;
+}
 fn main() -> i32 {
   // the string seats: 1000 real param deaths + 1000 scope deaths
   // (sum len("w"+i) = 10x2 + 90x3 + 900x4 = 3890, plus 1000x4 for
@@ -142,8 +202,38 @@ fn main() -> i32 {
   }
   printf("[{}]\n", copy);
   printf("{}\n", len(base));
-  // drops: one() 1000 + over3 1000 + boxes 1000 — the carriers the
-  // fold releases are exactly the carriers that die
+  // THE STAGE-3 SEATS: the scrutinee death 1000x with Drop pins,
+  // the index/slice/len tails through temp receivers, the nested
+  // store tail
+  printf("{}\n", scrutdeath(1000));
+  printf("{}\n", ixloop(1000));
+  printf("{}\n", storeloop(1000));
+  // THE STAGE-3 WINDOW: the new fold's deaths run INSIDE a copy's
+  // lifetime — a fresh managed-enum scrutinee park + a fresh index
+  // and slice temp die every iteration, and a count-gated append
+  // hits the original. Any rc==1-gate slip in the new seats frees
+  // a block the copy still holds and these pins red
+  let mut base2 = "xy" + "zw";
+  let copy2 = base2;
+  let mut acc3: i64 = 0;
+  i = 0;
+  while i < 1000 {
+    acc3 = acc3 + match Slot3.Hold3("m", C3 { n: i }) {
+      Slot3.Hold3(_, t) => t.n,
+      Slot3.Void3 => 0,
+    };
+    let src2 = format("n{}m", i % 10);
+    acc3 = acc3 + src2[1] as i64 + len(src2[0..2]) as i64;
+    base2 = base2 + "!";
+    i = i + 1;
+  }
+  printf("[{}]\n", copy2);
+  printf("{}\n", len(base2));
+  printf("{}\n", acc3);
+  // drops: one() 1000 + over3 1000 + boxes 1000 (stage 2's seats)
+  // + scrutdeath 1000 + the stage-3 window's 1000 scrutinee
+  // carriers — the carriers the fold releases are exactly the
+  // carriers that die
   printf("drops={}\n", drops);
   return 0;
 }

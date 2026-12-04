@@ -758,11 +758,190 @@ static void p8_death_tail_fold(void) {
          "the folded seats read back: %s", out);
 }
 
+// PERF P8 lever 1, stage 3: the fold's SECOND WAVE — the match
+// scrutinee park and the index/slice pair tails join the death-tail
+// fold. The stage-2 predicate (the released value's own slot IS the
+// operand) carries to both: the scrutinee's park sb is the match's
+// own slots (the divergence paths already fold through emit_cleanup
+// since stage 2), and every pair tail releases a pair the seat
+// itself parked (borrow_pair/park_pair's fresh slots; len()'s
+// operand park). Per folded shape the fn body's WAT must carry ZERO
+// whole-call k.release/k.srelease rows AND >=1 k.release_dead row.
+// The kept shapes pin the refusal classes: the borrowed pair tail
+// carries NO death at all (the elision's zero-death law — the fold
+// must never mint one), the nested-index store's parked receiver
+// dies folded while its old cell's MEMORY-BORNE retire keeps its
+// whole srelease, and the managed-enum cell overwrite's old payload
+// dies through the memory walk (whole, never folded). A stage-2
+// finding this row also records honestly: the value-flow
+// emit_index_store has no live callers (the assign seat rides the
+// target flow, emit_index_store_target), so its three folded tails
+// are interface-honest maintenance — the live store seat is pinned
+// here through the target flow.
+static void p8_death_tail_fold3(void) {
+    const char *d = freshdir();
+    char src[1600], p[256], cmd[700];
+    snprintf(src, sizeof src,
+             "enum Mood { Hot(string), Cold, }\n"
+             "fn mk(i: i64) -> string {\n"
+             "  return \"xy\";\n"
+             "}\n"
+             "fn scrut(m: Mood) -> i64 {\n"
+             "  return match m {\n"
+             "    Mood.Hot(s) => len(s) as i64,\n"
+             "    Mood.Cold => 0,\n"
+             "  };\n"
+             "}\n"
+             "fn ixtail() -> i64 {\n"
+             "  return mk(1)[1] as i64;\n"
+             "}\n"
+             "fn sltail() -> i64 {\n"
+             "  return len(mk(2)[0..2]) as i64;\n"
+             "}\n"
+             "fn lentail() -> i64 {\n"
+             "  return len(mk(3)) as i64;\n"
+             "}\n"
+             "fn storenested() -> i64 {\n"
+             "  let mut m: [][]string = make([][]string, 2, "
+             "make([]string, 2, \"ab\"));\n"
+             "  m[0][1] = \"z\";\n"
+             "  return len(m[0][1]) as i64;\n"
+             "}\n"
+             "fn borrowread(s: string, i: i64) -> i64 {\n"
+             "  return s[i as i32] as i64;\n"
+             "}\n"
+             "fn memwalk() -> i64 {\n"
+             "  let mut ms: []Mood = make([]Mood, 2, Mood.Hot(\"w\"));\n"
+             "  ms[0] = Mood.Cold;\n"
+             "  return 4;\n"
+             "}\n"
+             "fn main() -> i32 {\n"
+             "  printf(\"{} {} {} {} {} {} {}\\n\", "
+             "scrut(Mood.Hot(\"abcd\")), ixtail(), sltail(), "
+             "lentail(), storenested(), borrowread(\"abc\", 1), "
+             "memwalk());\n"
+             "  return 0;\n"
+             "}\n");
+    snprintf(p, sizeof p, "%s/p83.rho", d);
+    FILE *f = fopen(p, "w");
+    if (!f) { t_ok(0, "p83 probe source unwritable"); return; }
+    fputs(src, f);
+    fclose(f);
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s/p83.rho -o %s/p83.wasm --emit-wat "
+             ">%s/out 2>&1", d, d, d);
+    t_eq_i64((i64)sh(cmd), 0);
+    char wat[256], tmp[256];
+    snprintf(wat, sizeof wat, "%s/p83.wasm.wat", d);
+    u32 rid = 0, sid = 0, did = 0;
+    const char *kernels[3] = { "k.release", "k.srelease",
+                               "k.release_dead" };
+    u32 *ids[3] = { &rid, &sid, &did };
+    for (int ki = 0; ki < 3; ki++) {
+        snprintf(tmp, sizeof tmp, "%s/sid", d);
+        snprintf(cmd, sizeof cmd,
+                 "awk '/\\(func \\$f[0-9]+_%s/{"
+                 "if(match($0,/\\$f[0-9]+/))"
+                 "{print substr($0,RSTART+2,RLENGTH-2)}}' %s | head -1 > %s",
+                 kernels[ki], wat, tmp);
+        (void)sh(cmd);
+        char sid2[64] = "";
+        f = fopen(tmp, "r");
+        if (f) {
+            if (fscanf(f, "%63s", sid2) != 1) sid2[0] = 0;
+            fclose(f);
+        }
+        t_ok(sid2[0], "the %s kernel fn is present", kernels[ki]);
+        if (sid2[0]) *ids[ki] = (u32)atoi(sid2);
+    }
+    if (!rid || !sid || !did) return;
+    // per-fn body call counts. The folded shapes: scrut (the match
+    // scrutinee park), ixtail (the index-read tail), sltail (the
+    // slice tail), lentail (the len() operand tail), storenested
+    // (the target-flow store tail over a parked nested-index
+    // receiver). The kept shapes: borrowread (a borrowed pair tail
+    // carries NO death at all), storenested's own whole srelease
+    // (the old pair cell's memory-borne retire, exactly 1), memwalk
+    // (the managed-enum cell overwrite's old payload rides the
+    // memory walk — its whole srelease stays)
+    static const char *fns[] = { "scrut", "ixtail", "sltail",
+                                 "lentail", "storenested",
+                                 "borrowread", "memwalk" };
+    for (int fi = 0; fi < 7; fi++) {
+        u32 rel = 0, srel = 0, dead = 0;
+        u32 *cids[3] = { &rel, &srel, &dead };
+        for (int ki = 0; ki < 3; ki++) {
+            snprintf(tmp, sizeof tmp, "%s/cnt", d);
+            snprintf(cmd, sizeof cmd,
+                     "awk '/func \\$f[0-9]+_%s[ ,]/{inf=1} "
+                     "inf&&$0~/call %u$/{n++} "
+                     "/^  \\)/{if(inf){print n+0; exit}}' %s > %s",
+                     fns[fi], *ids[ki], wat, tmp);
+            (void)sh(cmd);
+            f = fopen(tmp, "r");
+            if (f) {
+                if (fscanf(f, "%u", cids[ki]) != 1) *cids[ki] = 0;
+                fclose(f);
+            }
+        }
+        if (fi <= 3) {
+            // the folded shapes: zero whole-call deaths + the inline
+            // body's own release_dead row(s)
+            t_ok(rel == 0 && srel == 0,
+                 "%s: zero whole-call death rows (%u/%u)", fns[fi],
+                 rel, srel);
+            t_ok(dead >= 1, "%s: the inline death tail fires (%u)",
+                 fns[fi], dead);
+        } else if (fi == 4) {
+            // the store tail folds, and the OLD pair cell's death
+            // keeps its memory-borne whole call — exactly one (the
+            // elem-address retire at the cell; never the fold's)
+            t_ok(rel == 0 && srel == 1,
+                 "storenested: the tail folds, the old cell stays "
+                 "whole (%u/%u)", rel, srel);
+            t_ok(dead >= 1, "storenested: the inline death tail "
+                 "fires (%u)", dead);
+        } else if (fi == 5) {
+            // the borrowed pair tail: no death exists to fold — the
+            // elision's zero-death law (a whole call here would mean
+            // the fold minted a death the pair never owned)
+            t_ok(rel == 0 && srel == 0,
+                 "the borrowed pair tail carries no death at all "
+                 "(%u/%u)", rel, srel);
+        } else {
+            // the memory walk: the old Hot cell's payload dies
+            // through emit_enum_ref_walk_mem — its whole srelease
+            // stays (the walk reads through an address; the
+            // slot-borne predicate cannot carry it)
+            t_ok(srel >= 1,
+                 "the memory walk keeps its whole srelease (%u)",
+                 srel);
+        }
+    }
+    // the read-backs: every folded shape answers (scrut 4 = the
+    // payload's len; ixtail 121 = 'y'; sltail/lentail 2; storenested
+    // 1 = len("z"); borrowread 98 = 'b'; memwalk 4)
+    snprintf(cmd, sizeof cmd, "./build/rho run %s/p83.rho >%s/run 2>&1",
+             d, d);
+    (void)sh(cmd);
+    snprintf(tmp, sizeof tmp, "%s/run", d);
+    f = fopen(tmp, "r");
+    char out[96] = "";
+    if (f) {
+        usize got = fread(out, 1, sizeof out - 1, f);
+        out[got] = 0;
+        fclose(f);
+    }
+    t_ok(strstr(out, "4 121 2 2 1 98 4") != NULL,
+         "the stage-3 seats read back: %s", out);
+}
+
 static Test tests[] = {
     { "canary byte-identical", canary_byte_identical },
     { "p3 borrow-pair elision", p3_borrow_elision },
     { "p3 store-pair elision", p3_store_pair_elision },
     { "p8 death-tail fold", p8_death_tail_fold },
+    { "p8 death-tail fold stage 3", p8_death_tail_fold3 },
     { "symbol policy", symbol_policy },
     { "emit-wat completeness", emit_wat_complete },
     { "forward calls emit", forward_calls_emit },
