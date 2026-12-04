@@ -245,7 +245,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                 eprintf("native: lower {} ({} fns)\n", m.path, funcs.len() as i64);
                 let mut di: usize = 0;
                 while di < m.pf.decls.len() {
-                  let d = m.pf.decls.get(di).get();
+                  let mut d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
                     if d.gparams.len() > 0 {
                       di += 1;
@@ -263,11 +263,15 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                     if le != "" {
                       return Result.Err(le);
                     }
+                    // P8 lever 4: the body is consumed by its lower —
+                    // release it (rho structs alias; every later reader
+                    // of the decl reads kind/name/owner, never the body)
+                    d.body = Option.None;
                   }
                   if d.kind == NodeKind.ImplDecl {
                     let mut ki: usize = 0;
                     while ki < d.methods.len() {
-                      let mm = d.methods.get(ki).get();
+                      let mut mm = d.methods.get(ki).get();
                       // W.0.4.0 2a: a seat pin lowers nothing
                       if mm.kind == NodeKind.TypeSeat {
                         ki += 1;
@@ -278,6 +282,8 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                         if le2 != "" {
                           return Result.Err(le2);
                         }
+                        // P8 lever 4: release the lowered body
+                        mm.body = Option.None;
                       }
                       ki += 1;
                     }
@@ -289,7 +295,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                 let pm = ck.prelude;
                 let mut di2: usize = 0;
                 while di2 < pm.pf.decls.len() {
-                  let d2 = pm.pf.decls.get(di2).get();
+                  let mut d2 = pm.pf.decls.get(di2).get();
                   if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
                     di2 += 1;
                     continue;
@@ -306,6 +312,8 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   if le5 != "" {
                     return Result.Err(le5);
                   }
+                  // P8 lever 4: release the lowered body
+                  d2.body = Option.None;
                   di2 += 1;
                 }
               };
@@ -327,7 +335,7 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   if ii % 500 == 0 {
                     eprintf("native: ginsts {} ({} fns so far)\n", ii as i64, funcs.len() as i64);
                   }
-                  let inst = ck.ginsts.get(ii).get();
+                  let mut inst = ck.ginsts.get(ii).get();
                   // A8: a gparam'd clone is a tvar-arg
                   // instantiation — never lowers (the driver's
                   // own law, the wasm arm's twin)
@@ -339,6 +347,9 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   if le3 != "" {
                     return Result.Err(le3);
                   }
+                  // P8 lever 4: release the lowered body (the CLONE's
+                  // tree — the generic ORIGINALS keep theirs)
+                  inst.clone.body = Option.None;
                   ii += 1;
                 }
               };

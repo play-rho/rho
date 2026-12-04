@@ -794,7 +794,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               for m in ck.g.modules.items() {
                 let mut di: usize = 0;
                 while di < m.pf.decls.len() {
-                  let d = m.pf.decls.get(di).get();
+                  let mut d = m.pf.decls.get(di).get();
                   if d.kind == NodeKind.Fn {
                     // a generic decl lowers only as its instances
                     // (the registry walk below, first-use order);
@@ -816,11 +816,15 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     if le != "" {
                       return Result.Err(le);
                     }
+                    // P8 lever 4: the body is consumed by its lower —
+                    // release it (rho structs alias; every later reader
+                    // of the decl reads kind/name/owner, never the body)
+                    d.body = Option.None;
                   }
                   if d.kind == NodeKind.ImplDecl {
                     let mut ki: usize = 0;
                     while ki < d.methods.len() {
-                      let mm = d.methods.get(ki).get();
+                      let mut mm = d.methods.get(ki).get();
                       // W.0.4.0 2a: a seat pin lowers nothing
                       if mm.kind == NodeKind.TypeSeat {
                         ki += 1;
@@ -831,6 +835,8 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                         if le2 != "" {
                           return Result.Err(le2);
                         }
+                        // P8 lever 4: release the lowered body
+                        mm.body = Option.None;
                       }
                       ki += 1;
                     }
@@ -846,7 +852,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 let pm = ck.prelude;
                 let mut di2: usize = 0;
                 while di2 < pm.pf.decls.len() {
-                  let d2 = pm.pf.decls.get(di2).get();
+                  let mut d2 = pm.pf.decls.get(di2).get();
                   if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
                     di2 += 1;
                     continue;
@@ -866,6 +872,8 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   if le5 != "" {
                     return Result.Err(le5);
                   }
+                  // P8 lever 4: release the lowered body
+                  d2.body = Option.None;
                   di2 += 1;
                 }
               };
@@ -890,7 +898,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               }
               let mut ii: usize = 0;
               while ii < ck.ginsts.len() {
-                let inst = ck.ginsts.get(ii).get();
+                let mut inst = ck.ginsts.get(ii).get();
                 // A8 (§16.1): a gparam'd clone is a TVAR-ARG
                 // instantiation — minted while checking some RAW
                 // generic body (whose tvars rode the args). Raw
@@ -905,6 +913,9 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 if le3 != "" {
                   return Result.Err(le3);
                 }
+                // P8 lever 4: release the lowered body (the CLONE's
+                // tree — the generic ORIGINALS keep theirs)
+                inst.clone.body = Option.None;
                 ii += 1;
               }
               // the test wrappers (H1.22): each block lowers as a
@@ -985,6 +996,10 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 },
                 Result.Ok(m2v) => {
                   let mut m2 = m2v;
+                  // P8 lever 4: gen consumed the raw IR (m2 carries the
+                  // WFuncs) — drop the driver's handle so the IrFunc
+                  // vec frees before the naming/export walks
+                  funcs = Vec.default();
                   // the symbol policy (H1.23, spec §7): a
                   // main-less artifact (not under the test verb)
                   // is a lib — its pub top-level user fns keep
