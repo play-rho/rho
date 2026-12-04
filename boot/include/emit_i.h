@@ -185,6 +185,12 @@ void emit_narrow_wrap(Em *em, Ty *t);   // narrow-lane wrap (int law)
 
 bool ty_is_buf(Ty *t);                  // string or []T
 void emit_value_release(Em *em, Ty *t, u32 slot);
+// the death-tail-fold entry (P8 lever 1, stage 2): fold=true from
+// the enumerated slot-death seats only — emit_cleanup (scope
+// deaths, param deaths, the fn-exit unwind) and the binding
+// overwrite; fold=false keeps the mid-expression pair tails and
+// the match scrutinee whole
+void emit_value_release_f(Em *em, Ty *t, u32 slot, bool fold);
 // the assign family (emit_assign.c — the file-size cut's seat):
 // the ND_ASSIGN case's body and the target lowerer
 void emit_assign_stmt(Em *em, Node *n);
@@ -212,6 +218,12 @@ void emit_pair_eq(Em *em, Node *n, bool ne);
 void emit_concat(Em *em, Node *n);
 void emit_format(Em *em, Node *call);
 void emit_release_fast(Em *em);
+// the counted-buffer release's fast path INLINE at the site (the P8
+// lever 1 death-tail fold, stage 2): the pool guard, the header
+// shift and the decrement are the site's own instructions; only the
+// last count calls k.release_dead. Consumes the data pointer from
+// the stack exactly like the k.srelease call it replaces.
+void emit_srelease_fast(Em *em);
 
 // The shared format walk (F1.5): scan the literal, render every
 // placeholder (bare or directed) into the caller's string-builder
@@ -330,12 +342,19 @@ u32 enum_row_nfields(Em *em, Ty *inst, usize vi);
 bool enum_has_managed(Em *em, Ty *inst);   // a managed-payload enum
 bool ty_is_managed_enum(Em *em, Ty *t);     // the conversion seat guard
 void emit_enum_ref_walk(Em *em, Ty *inst, u32 base, bool retain);
+// the walk's death-tail-fold entry (P8 lever 1, stage 2): fold=true
+// from the slot-death seats — the walk's release lanes emit the
+// inline fast bodies; fold=false keeps every whole call
+void emit_enum_ref_walk_f(Em *em, Ty *inst, u32 base, bool retain,
+                          bool fold);
 void emit_enum_ref_walk_mem(Em *em, Ty *inst, bool retain);  // addr on stack
 // the inline-aggregate conversion (the spec's law-6 revisit): the
 // tag-less twin — a tuple/array row's managed elements retain on
 // copy, release at death
 bool ty_agg_managed(Em *em, Ty *t);    // the aggregate seat guard
 void emit_agg_ref_walk(Em *em, Ty *t, u32 base, bool retain); // row in slots
+void emit_agg_ref_walk_f(Em *em, Ty *t, u32 base, bool retain,
+                         bool fold);   // the fold-flag twin
 void emit_agg_ref_walk_mem(Em *em, Ty *t, u32 bo, bool retain); // addr+byteoff
 bool agg_elem_managed(Em *em, Ty *et); // one element's classification
 void agg_lane_walk(Em *em, Ty *et, u32 at, bool retain); // one element's walk

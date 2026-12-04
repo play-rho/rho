@@ -29,6 +29,7 @@ use lower_tymap.ir_ty;
 use lowhelp.copy_row;
 use lowhelp.is_buf_ty;
 use lowhelp.is_rc;
+use lowhelp.low_srelease_fast;
 use lowhelp.new_block;
 use lowhelp.tuple_elem_lanes;
 use lowhelp.ty_of_lane;
@@ -164,16 +165,30 @@ pub fn ty_agg_managed(lw: Lower, t: Ty) -> bool {
 }
 // one managed element's retain/release at its lane offset in a
 // row parked at base (retain PRESERVES — the dst is the copy's
-// own count, dropped; release consumes — the enum walk's own law)
+// own count, dropped; release consumes — the enum walk's own law).
+// fold (the P8 lever 1 death-tail fold's flag): on the release side
+// of a slot-borne walk the buffer lane emits the inline body
+// (low_srelease_fast); the rc lane routes IrOp.Release as always
+// (the wasm road's own law folds plain handles there, the atomic
+// twin keeps its whole call). The standing signature keeps
+// fold=false — the discard and every other seat keep whole calls.
 pub fn agg_lane_walk(mut lw: Lower, row: u32, off: u32, et: Ty, retain: bool) {
+  agg_lane_walk_f(mut lw, row, off, et, retain, false);
+}
+pub fn agg_lane_walk_f(mut lw: Lower, row: u32, off: u32, et: Ty, retain: bool, fold: bool) {
   if is_buf_ty(et) {
     let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(row), off));
-    let nm = if retain {
-      "k.sretain"
+    if retain {
+      let _rk = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sretain", vec1(Val.Reg(pv))));
     } else {
-      "k.srelease"
-    };
-    let _rk = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(nm, vec1(Val.Reg(pv))));
+      if fold {
+        // the death-tail fold: the inline body at the site (boot's
+        // agg_lane_walk_f twin)
+        low_srelease_fast(mut lw, pv);
+      } else {
+        let _rk2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(pv))));
+      }
+    }
     return;
   }
   match elay_lookup(lw, et) {
@@ -182,7 +197,7 @@ pub fn agg_lane_walk(mut lw: Lower, row: u32, off: u32, et: Ty, retain: bool) {
         // the offset flavor (the native row-surface law): a row+off
         // pseudo-base lands mid-row in the reg table — the base
         // stays a true row head, the offset rides the idx
-        low_enum_ref_walk_at(mut lw, row, off, el, retain);
+        low_enum_ref_walk_at_f(mut lw, row, off, el, retain, fold);
       }
     },
     Option.None => {
@@ -196,7 +211,7 @@ pub fn agg_lane_walk(mut lw: Lower, row: u32, off: u32, et: Ty, retain: bool) {
         }
       } else {
         if ty_agg_managed(lw, et) {
-          low_agg_ref_walk_at(mut lw, row, off, et, retain);
+          low_agg_ref_walk_at_f(mut lw, row, off, et, retain, fold);
         }
       }
     },
@@ -298,13 +313,16 @@ pub fn low_agg_ref_walk_mem(mut lw: Lower, addr: u32, t: Ty, retain: bool) {
 // emit_agg_ref_walk twin; JOINLESS — the enum sub-walks carry
 // their own diamonds, the aggregate itself needs none)
 pub fn low_agg_ref_walk(mut lw: Lower, row: u32, t: Ty, retain: bool) {
+  low_agg_ref_walk_f(mut lw, row, t, retain, false);
+}
+pub fn low_agg_ref_walk_f(mut lw: Lower, row: u32, t: Ty, retain: bool, fold: bool) {
   match t {
     Ty.Tuple(elems) => {
       let mut off: u32 = 0;
       for i in 0..len(elems) {
         let et = elems[i];
         if lane_elem_managed(lw, et) {
-          agg_lane_walk(mut lw, row, off, et, retain);
+          agg_lane_walk_f(mut lw, row, off, et, retain, fold);
         }
         let w = tuple_elem_lanes(mut lw, et);
         if lw.err != "" {
@@ -324,7 +342,7 @@ pub fn low_agg_ref_walk(mut lw: Lower, row: u32, t: Ty, retain: bool) {
           let ln = w.len() as u32;
           let mut c: u32 = 0;
           while c < n {
-            agg_lane_walk(mut lw, row, c * ln, et, retain);
+            agg_lane_walk_f(mut lw, row, c * ln, et, retain, fold);
             c += 1;
           }
         }
@@ -345,13 +363,16 @@ pub fn low_agg_ref_walk(mut lw: Lower, row: u32, t: Ty, retain: bool) {
 // — the off=0 path emits the plain walk's ops instruction for
 // instruction
 pub fn low_agg_ref_walk_at(mut lw: Lower, base: u32, off: u32, t: Ty, retain: bool) {
+  low_agg_ref_walk_at_f(mut lw, base, off, t, retain, false);
+}
+pub fn low_agg_ref_walk_at_f(mut lw: Lower, base: u32, off: u32, t: Ty, retain: bool, fold: bool) {
   match t {
     Ty.Tuple(elems) => {
       let mut foff: u32 = 0;
       for i in 0..len(elems) {
         let et = elems[i];
         if lane_elem_managed(lw, et) {
-          agg_lane_walk(mut lw, base, off + foff, et, retain);
+          agg_lane_walk_f(mut lw, base, off + foff, et, retain, fold);
         }
         let w = tuple_elem_lanes(mut lw, et);
         if lw.err != "" {
@@ -371,7 +392,7 @@ pub fn low_agg_ref_walk_at(mut lw: Lower, base: u32, off: u32, t: Ty, retain: bo
           let ln = w.len() as u32;
           let mut c: u32 = 0;
           while c < n {
-            agg_lane_walk(mut lw, base, off + c * ln, et, retain);
+            agg_lane_walk_f(mut lw, base, off + c * ln, et, retain, fold);
             c += 1;
           }
         }
@@ -389,6 +410,14 @@ pub fn low_agg_ref_walk_at(mut lw: Lower, base: u32, off: u32, t: Ty, retain: bo
 // variant-unified wide slot never rides a ref-typed kernel call —
 // the literal-lane bridge law, bit-exact by the conv family).
 pub fn low_enum_ref_walk(mut lw: Lower, row: u32, el: ELay, retain: bool) {
+  low_enum_ref_walk_f(mut lw, row, el, retain, false);
+}
+// the death-tail-fold entry (P8 lever 1, stage 2): fold=true from
+// the slot-death seats (the scope-death unwind, the rebind
+// overwrite) — the walk's buffer lanes emit the inline body on the
+// release side; the standing signature keeps fold=false (the
+// discard and every other seat keep whole calls)
+pub fn low_enum_ref_walk_f(mut lw: Lower, row: u32, el: ELay, retain: bool, fold: bool) {
   let mut vi: usize = 0;
   while vi < el.decl.variants.len() {
     let v = el.decl.variants.get(vi).get();
@@ -428,14 +457,18 @@ pub fn low_enum_ref_walk(mut lw: Lower, row: u32, el: ELay, retain: bool) {
         } else {
           if cls == 2 {
             // a buffer: the PTR lane's own kernel calls (the len
-            // lane carries no count)
+            // lane carries no count); the death-tail fold emits the
+            // inline body on the release side
             let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(el.lanes.get(slot as usize).get(), Val.Reg(row), slot));
-            let nm = if retain {
-              "k.sretain"
+            if retain {
+              let _k2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sretain", vec1(Val.Reg(pv))));
             } else {
-              "k.srelease"
-            };
-            let _k = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(nm, vec1(Val.Reg(pv))));
+              if fold {
+                low_srelease_fast(mut lw, pv);
+              } else {
+                let _k3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(pv))));
+              }
+            }
           } else {
             // a nested managed enum: the sub-row copies out (the
             // enclosing row's lanes may be WIDER — copy_row
@@ -445,7 +478,7 @@ pub fn low_enum_ref_walk(mut lw: Lower, row: u32, el: ELay, retain: bool) {
               if elay_has_managed(lw, sub) {
                 let lsub = lw.f.vregs_row(sub.lanes);
                 copy_row(mut lw, row, el.lanes, slot, lsub, sub.lanes, 0, sub.nslots);
-                low_enum_ref_walk(mut lw, lsub, sub, retain);
+                low_enum_ref_walk_f(mut lw, lsub, sub, retain, fold);
               }
             }
           }
@@ -481,6 +514,9 @@ pub fn low_enum_ref_walk(mut lw: Lower, row: u32, el: ELay, retain: bool) {
 // el.lanes from its own slot — the same ops copy_row emits when
 // the walk parks at a true head
 pub fn low_enum_ref_walk_at(mut lw: Lower, base: u32, off: u32, el: ELay, retain: bool) {
+  low_enum_ref_walk_at_f(mut lw, base, off, el, retain, false);
+}
+pub fn low_enum_ref_walk_at_f(mut lw: Lower, base: u32, off: u32, el: ELay, retain: bool, fold: bool) {
   let mut vi: usize = 0;
   while vi < el.decl.variants.len() {
     let v = el.decl.variants.get(vi).get();
@@ -517,14 +553,18 @@ pub fn low_enum_ref_walk_at(mut lw: Lower, base: u32, off: u32, el: ELay, retain
         } else {
           if cls == 2 {
             // a buffer: the PTR lane's own kernel calls (the len
-            // lane carries no count)
+            // lane carries no count); the death-tail fold emits the
+            // inline body on the release side
             let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(el.lanes.get(slot as usize).get(), Val.Reg(base), off + slot));
-            let nm = if retain {
-              "k.sretain"
+            if retain {
+              let _k2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sretain", vec1(Val.Reg(pv))));
             } else {
-              "k.srelease"
-            };
-            let _k = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(nm, vec1(Val.Reg(pv))));
+              if fold {
+                low_srelease_fast(mut lw, pv);
+              } else {
+                let _k3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(pv))));
+              }
+            }
           } else {
             // a nested managed enum: the sub-row copies out (the
             // enclosing row's lanes may be WIDER — the per-slot
@@ -542,7 +582,7 @@ pub fn low_enum_ref_walk_at(mut lw: Lower, base: u32, off: u32, el: ELay, retain
                   let _ = lw.f.emit(lw.cur, ty_of_lane(kt), IrOp.SlotSet(kt, Val.Reg(lsub), Val.Reg(gv), q));
                   q += 1;
                 }
-                low_enum_ref_walk(mut lw, lsub, sub, retain);
+                low_enum_ref_walk_f(mut lw, lsub, sub, retain, fold);
               }
             }
           }

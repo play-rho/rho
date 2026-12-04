@@ -92,8 +92,12 @@ void emit_assign_target(Em *em, Node *lhs) {
         u32 base = slot_of(em, s->loc);
         Ty *ty = s->loc->ty;
         // the old binding's +1 dies (before the new value parks; a
-        // self-assign's rhs already hold its own +1, so this is safe)
-        emit_value_release(em, ty, base);
+        // self-assign's rhs already hold its own +1, so this is
+        // safe). The death-tail fold's overwrite seat (P8 lever 1,
+        // stage 2): the old value's discard releases through the
+        // folded value-release — the inline fast bodies at the
+        // slot-borne death
+        emit_value_release_f(em, ty, base, true);
         int nsl = slots_of_ty(em, ty);
         for (int k = nsl - 1; k >= 0; k--) e(em, OP_LOCAL_SET, base + k);
         return;

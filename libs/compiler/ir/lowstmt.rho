@@ -49,6 +49,7 @@ use lowmetric.inst_count_of;
 use lower_tymap.ir_ty;
 use lowhelp.is_buf_ty;
 use lowhelp.is_rc;
+use lowhelp.low_srelease_fast;
 use lowhelp.new_block;
 use lowhelp.row_ir_ty_of;
 use lowhelp.tuple_elem_lanes;
@@ -60,7 +61,9 @@ use lowop.compound_op;
 use lowwalk.elay_has_managed;
 use lowwalk.elay_lookup;
 use lowwalk.low_agg_ref_walk;
+use lowwalk.low_agg_ref_walk_f;
 use lowwalk.low_enum_ref_walk;
+use lowwalk.low_enum_ref_walk_f;
 use lowwalk.ty_agg_managed;
 use lowwalk.low_discard_val;
 use lowhelp.buf_lane;
@@ -130,26 +133,34 @@ pub fn pop_scope_effects[WC: LowExprCore](mut lw: Lower, wc: WC) {
       i -= 1;
       let b = lw.binds.get(i).get();
       if b.name != "" && !b.borrow {
-        if is_rc(lw, b.ty) || is_weak_ty(b.ty) {
-          // a weak bind's wrc +1 dies with the scope (irgen routes
-          // the Weak-lane release to k.wrelease)
-          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
+        if is_buf_ty(b.ty) {
+          // the death-tail fold (P8 lever 1, stage 2): the buffer
+          // binding's +1 dies through the inline body — boot's
+          // emit_value_release buf arm at the scope-death seat
+          let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b.reg), 0));
+          low_srelease_fast(mut lw, pv);
         } else {
-          // the S1.3 conversion: an enum binding's payload +1s die
-          // with the scope — the tag-dispatched walk over the
-          // binding's row (the ctor's absorb; boot's emit_value_
-          // release enum arm — scope ends and param deaths both
-          // ride here, the fn epilogue unwinds through this seat)
-          // the inline-aggregate conversion: a tuple/array
-          // binding's managed elements die with the scope (the
-          // law-6 revisit; boot's emit_value_release arm twin)
-          if let Option.Some(del) = elay_lookup(lw, b.ty) {
-            if elay_has_managed(lw, del) {
-              low_enum_ref_walk(mut lw, b.reg, del, false);
+          if is_rc(lw, b.ty) || is_weak_ty(b.ty) {
+            // a weak bind's wrc +1 dies with the scope (irgen routes
+            // the Weak-lane release to k.wrelease)
+            let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
+          } else {
+            // the S1.3 conversion: an enum binding's payload +1s die
+            // with the scope — the tag-dispatched walk over the
+            // binding's row (the ctor's absorb; boot's emit_value_
+            // release enum arm — scope ends and param deaths both
+            // ride here, the fn epilogue unwinds through this seat)
+            // the inline-aggregate conversion: a tuple/array
+            // binding's managed elements die with the scope (the
+            // law-6 revisit; boot's emit_value_release arm twin)
+            if let Option.Some(del) = elay_lookup(lw, b.ty) {
+              if elay_has_managed(lw, del) {
+                low_enum_ref_walk_f(mut lw, b.reg, del, false, true);
+              }
             }
-          }
-          if ty_agg_managed(lw, b.ty) {
-            low_agg_ref_walk(mut lw, b.reg, b.ty, false);
+            if ty_agg_managed(lw, b.ty) {
+              low_agg_ref_walk_f(mut lw, b.reg, b.ty, false, true);
+            }
           }
         }
       }
@@ -203,25 +214,33 @@ pub fn unwind_to[WC: LowExprCore](mut lw: Lower, to: i32, wc: WC) {
       i -= 1;
       let b = lw.binds.get(i as usize).get();
       if b.name != "" && !b.borrow {
-        if is_rc(lw, b.ty) || is_weak_ty(b.ty) {
-          // a weak bind's wrc +1 dies with the scope (irgen routes
-          // the Weak-lane release to k.wrelease)
-          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
+        if is_buf_ty(b.ty) {
+          // the death-tail fold (P8 lever 1, stage 2): the buffer
+          // binding's +1 dies through the inline body on the unwind
+          // path too (the scope-death seat's own law)
+          let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b.reg), 0));
+          low_srelease_fast(mut lw, pv);
         } else {
-          // the S1.3 conversion's divergence twin: an enum
-          // binding's payload +1s die on the unwind path (one
-          // emit-time walk among several — the flows-on paths keep
-          // their bindings, boot's saved-nscopes law)
-          // the inline-aggregate conversion's divergence twin: a
-          // tuple/array binding's managed elements die on the
-          // unwind path (one emit-time walk among several)
-          if let Option.Some(del) = elay_lookup(lw, b.ty) {
-            if elay_has_managed(lw, del) {
-              low_enum_ref_walk(mut lw, b.reg, del, false);
+          if is_rc(lw, b.ty) || is_weak_ty(b.ty) {
+            // a weak bind's wrc +1 dies with the scope (irgen routes
+            // the Weak-lane release to k.wrelease)
+            let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
+          } else {
+            // the S1.3 conversion's divergence twin: an enum
+            // binding's payload +1s die on the unwind path (one
+            // emit-time walk among several — the flows-on paths keep
+            // their bindings, boot's saved-nscopes law)
+            // the inline-aggregate conversion's divergence twin: a
+            // tuple/array binding's managed elements die on the
+            // unwind path (one emit-time walk among several)
+            if let Option.Some(del) = elay_lookup(lw, b.ty) {
+              if elay_has_managed(lw, del) {
+                low_enum_ref_walk_f(mut lw, b.reg, del, false, true);
+              }
             }
-          }
-          if ty_agg_managed(lw, b.ty) {
-            low_agg_ref_walk(mut lw, b.reg, b.ty, false);
+            if ty_agg_managed(lw, b.ty) {
+              low_agg_ref_walk_f(mut lw, b.reg, b.ty, false, true);
+            }
           }
         }
       }
@@ -879,20 +898,28 @@ pub fn low_assign[WC: LowExprCore](mut lw: Lower, mut s: Node, wc: WC) {
         // wrc dies the same way; the S1.3 conversion: an enum
         // rebind's old payload +1s die tag-dispatched (the walk
         // over the OLD row before the rebind)
-        if is_rc(lw, t) || is_weak_ty(t) {
-          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
+        if is_buf_ty(t) {
+          // the death-tail fold (P8 lever 1, stage 2): the old
+          // buffer value's +1 dies through the inline body — boot's
+          // emit_value_release buf arm at the overwrite seat
+          let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b.reg), 0));
+          low_srelease_fast(mut lw, pv);
         } else {
-          if let Option.Some(oel) = elay_lookup(lw, t) {
-            if elay_has_managed(lw, oel) {
-              low_enum_ref_walk(mut lw, b.reg, oel, false);
+          if is_rc(lw, t) || is_weak_ty(t) {
+            let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
+          } else {
+            if let Option.Some(oel) = elay_lookup(lw, t) {
+              if elay_has_managed(lw, oel) {
+                low_enum_ref_walk_f(mut lw, b.reg, oel, false, true);
+              }
             }
-          }
-          // the inline-aggregate conversion: a tuple/array
-          // rebind's old managed elements die before the new row
-          // moves in (boot's assign-overwrite twin — it rides
-          // emit_value_release's aggregate arm)
-          if ty_agg_managed(lw, t) {
-            low_agg_ref_walk(mut lw, b.reg, t, false);
+            // the inline-aggregate conversion: a tuple/array
+            // rebind's old managed elements die before the new row
+            // moves in (boot's assign-overwrite twin — it rides
+            // emit_value_release's aggregate arm)
+            if ty_agg_managed(lw, t) {
+              low_agg_ref_walk_f(mut lw, b.reg, t, false, true);
+            }
           }
         }
         rebind(mut lw, name, r);

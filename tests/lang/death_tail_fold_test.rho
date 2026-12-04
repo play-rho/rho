@@ -1,0 +1,149 @@
+// spec: the death-tail inline fold (P8 lever 1, stage 2): the
+// enumerated slot-death seats — scope ends, param deaths, the
+// fn-exit unwind (emit_cleanup) and the binding overwrite — release
+// through the folded fast bodies. The buffer arm's k.srelease whole
+// call becomes the site's own pool guard + header decrement (only
+// the last count hands the death out of line), the plain-handle arm
+// folds through emit_release_fast, and the enum/agg walk's release
+// lanes fold with them (boot and the self road carry the same
+// predicate at the same seats). A broken fold corrupts rc: a
+// premature free recycles a live block under its holder — the
+// shared-buffer window below runs 1000 heap deaths and 1000
+// count-gated appends over a copied string and pins the copy's
+// bytes unchanged (the row that catches any rc==1-gate violation
+// the fold could introduce) — while a skipped or doubled death
+// strands a lane or frees before the rebind lands (the exactly-
+// once Drop pins and the loop read-backs catch those). The heap
+// deaths are real: every loop mints fresh format() blocks, so the
+// death tail fires a thousand times per seat, and the Drop counter
+// pins one drop per carrier, on both roads.
+// exit: 0
+// out: 7890
+// out: 499500
+// out: 1000
+// out: 499500
+// out: 499500
+// out: [abcdef]
+// out: 1006
+// out: drops=3000
+struct C3 {
+  n: i64,
+}
+enum Slot3 {
+  Void3,
+  Hold3(string, C3),
+}
+static mut drops: i32 = 0;
+impl Drop for C3 {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+// the string seats: the param's own +1 arrives owning the count (a
+// fresh block per call) and dies at the fn exit — the folded buf
+// arm's death tail fires per call; the loop body's fresh format()
+// block dies at the inner scope's end the same way
+fn strdeath(s: string, k: i64) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i: i64 = 0;
+  while i < k {
+    let w = format("w{}", i);
+    acc = acc + len(w) as i64 + len(s) as i64;
+    i = i + 1;
+  }
+  return acc;
+}
+// the plain-handle seat: a fresh cell moves into the param and dies
+// at the fn exit — the folded rc arm's death tail fires per call,
+// dropping exactly once inside the callee
+fn one(t: C3) -> i64 {
+  return t.n;
+}
+// the enum payload overwrite seat: every rebind releases the OLD
+// row's lanes through the folded walk (the string lane's buf arm,
+// the cell lane's rc arm), the fn-exit death releases the last row
+// — one drop per stored cell, the final read intact
+fn over3(init: Slot3, k: i64) -> i64 {
+  let mut c = init;
+  let mut i: i64 = 0;
+  while i < k {
+    c = Slot3.Hold3("t", C3 { n: i });
+    i = i + 1;
+  }
+  match c {
+    Slot3.Hold3(s, t) => {
+      return len(s) as i64 + t.n;
+    },
+    Slot3.Void3 => {
+      return 0;
+    },
+  }
+}
+// the tuple seat: a fresh row with a heap string lane dies at the
+// body scope's end through the folded agg walk
+fn tupledeath(k: i64) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i: i64 = 0;
+  while i < k {
+    let t = (i, format("b{}", i));
+    acc = acc + t.0;
+    i = i + 1;
+  }
+  return acc;
+}
+// the fn-box seat: a capturing closure and its carrier die together
+// at the block's end — the box's folded release walks the capture,
+// the binding's folded release drops exactly once
+fn boxes(k: i64) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i: i64 = 0;
+  while i < k {
+    {
+      let cp = C3 { n: i };
+      let g = fn() -> i64 {
+        return cp.n;
+      };
+      acc = acc + g();
+    };
+    i = i + 1;
+  }
+  return acc;
+}
+fn main() -> i32 {
+  // the string seats: 1000 real param deaths + 1000 scope deaths
+  // (sum len("w"+i) = 10x2 + 90x3 + 900x4 = 3890, plus 1000x4 for
+  // the param's own 4 bytes)
+  printf("{}\n", strdeath(format("head"), 1000));
+  // the plain-handle seat: 1000 fresh cells, one drop each inside
+  let mut acc: i64 = 0;
+  let mut i: i64 = 0;
+  while i < 1000 {
+    acc = acc + one(C3 { n: i });
+    i = i + 1;
+  }
+  printf("{}\n", acc);
+  // the enum overwrite seat: 1000 rebinds, the read-back intact
+  printf("{}\n", over3(Slot3.Void3, 1000));
+  // the tuple seat
+  printf("{}\n", tupledeath(1000));
+  // the fn-box seat
+  printf("{}\n", boxes(1000));
+  // THE SHARED-BUFFER WINDOW: copy a heap string, then run 1000
+  // folded heap deaths and 1000 count-gated appends against the
+  // original — the copy's bytes must survive every death and every
+  // in-place rewrite untouched
+  let mut base = "abc" + "def";
+  let copy = base;
+  i = 0;
+  while i < 1000 {
+    let tmp = format("z{}", i);
+    base = base + "!";
+    i = i + 1;
+  }
+  printf("[{}]\n", copy);
+  printf("{}\n", len(base));
+  // drops: one() 1000 + over3 1000 + boxes 1000 — the carriers the
+  // fold releases are exactly the carriers that die
+  printf("drops={}\n", drops);
+  return 0;
+}

@@ -898,3 +898,21 @@ TODO items (in rough value order, none scheduled yet):
   healed it; the for-binder's type should resolve through the
   slice's element type directly, the checker-side row rides the
   register).
+
+- [ ] **W.dropext (0.4.x, small) — the `-o`-less artifact name's
+      dotted-directory edge** (registered 2026-12-05, session 217,
+      the coverage audit's gap 9): `drop_ext`
+      (libs/compiler/driver/write_exit.rho — the wrapper's own twin,
+      byte-for-byte) cuts at the LAST dot anywhere in the path, so a
+      source at `/tmp/a.b/c.rho` derives stem `/tmp/a` and the
+      artifact lands at `/tmp/a.wasm` — one directory above the
+      source, silently. A7 staging masks it for runner builds; a
+      direct `-o`-less build from a dotted directory loses the
+      artifact. Inherited from the wrapper's pre-cut twin (not a cut
+      d regression; compatibility was the carve's law). THE OPEN
+      LAW: fix the derivation (cut at the last dot of the BASENAME
+      only) vs pin-and-document — the fix moves artifact placement
+      for dotted-directory users, a behavior change riding the
+      evolution law; the landing decides, then pins with a
+      cli_golden row building from a dotted directory asserting
+      exactly where the artifact landed.

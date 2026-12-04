@@ -434,6 +434,7 @@ ok   file:tests/lang/const_int_ty_test.rho
 ok   file:tests/lang/const_string_test.rho
 ok   file:tests/lang/const_test.rho
 ok   file:tests/lang/ctprune_test.rho
+ok   file:tests/lang/death_tail_fold_test.rho
 ok   file:tests/lang/default_test.rho
 ok   file:tests/lang/defer_test.rho
 ok   file:tests/lang/derive_test.rho
@@ -761,4 +762,4 @@ ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-763/763 passed
+764/764 passed

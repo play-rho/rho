@@ -364,24 +364,37 @@ bool ty_is_managed_enum(Em *em, Ty *t) {
 // PRESERVES its argument — the +1 counts for the copy that just
 // left, so the reloaded value drops; a release consumes.
 static void enum_ref_walk_ctx(Em *em, Ty *inst, u32 base,
-                              ValType *row_lanes, bool retain);
+                              ValType *row_lanes, bool retain, bool fold);
 
+// one managed payload field's retain/release. fold (the P8 lever 1
+// death-tail fold's flag): on the release side of a slot-borne walk
+// the rc and buffer lanes emit the inline fast bodies (the loaded
+// lane parks in the fold's own temps); retain=true and the
+// Shared/atomic twin always keep their whole calls.
 static void enum_ref_field(Em *em, Ty *ft, u32 base, ValType lane,
-                           ValType *lanes_from_base, bool retain) {
+                           ValType *lanes_from_base, bool retain,
+                           bool fold) {
     if (ty_is_rc(em, ft)) {
         emit_slot_load_conv(em, base, lane, VT_I32);
-        e(em, OP_CALL, retain ? k_keep_of(ft) : k_drop_of(ft));
-        if (retain) e(em, OP_DROP, 0);
+        if (!retain && fold && k_drop_of(ft) == k_ids.release)
+            emit_release_fast(em);
+        else {
+            e(em, OP_CALL, retain ? k_keep_of(ft) : k_drop_of(ft));
+            if (retain) e(em, OP_DROP, 0);
+        }
         return;
     }
     if (ty_is_buf(ft)) {
         emit_slot_load_conv(em, base, lane, VT_I32);
-        e(em, OP_CALL, retain ? k_ids.sretain : k_ids.srelease);
-        if (retain) e(em, OP_DROP, 0);
+        if (!retain && fold) emit_srelease_fast(em);
+        else {
+            e(em, OP_CALL, retain ? k_ids.sretain : k_ids.srelease);
+            if (retain) e(em, OP_DROP, 0);
+        }
         return;
     }
     if (ft->kind == TY_APP && enum_decl_of(em, ft))
-        enum_ref_walk_ctx(em, ft, base, lanes_from_base, retain);
+        enum_ref_walk_ctx(em, ft, base, lanes_from_base, retain, fold);
 }
 
 // the walk proper; row_lanes is the ENCLOSING row's lane types at
@@ -391,7 +404,7 @@ static void enum_ref_field(Em *em, Ty *ft, u32 base, ValType lane,
 // slots (a top-level park, a tuple element, an array cell — the
 // no-widening shapes)
 static void enum_ref_walk_ctx(Em *em, Ty *inst, u32 base,
-                              ValType *row_lanes, bool retain) {
+                              ValType *row_lanes, bool retain, bool fold) {
     ELayout *E = elayout_of(em, inst, NULL);
     if (!E || E->nslots <= 1) return;
     if (!row_lanes) row_lanes = E->lanes;
@@ -423,7 +436,7 @@ static void enum_ref_walk_ctx(Em *em, Ty *inst, u32 base,
                 }
                 enum_ref_field(em, ft, base + 1 + lane_off,
                                row_lanes[1 + lane_off],
-                               &row_lanes[1 + lane_off], retain);
+                               &row_lanes[1 + lane_off], retain, fold);
             }
             lane_off += ln;
         }
@@ -434,8 +447,18 @@ static void enum_ref_walk_ctx(Em *em, Ty *inst, u32 base,
     }
 }
 
+// the walk's death-tail-fold entry (P8 lever 1, stage 2): fold=true
+// from the slot-death seats (emit_value_release's arms) — the walk's
+// release lanes emit the inline fast bodies. The standing signature
+// keeps fold=false: every other seat (the stack-boxed discard, the
+// eq/as-tag parked rows, the retain sides) keeps its whole calls.
+void emit_enum_ref_walk_f(Em *em, Ty *inst, u32 base, bool retain,
+                          bool fold) {
+    enum_ref_walk_ctx(em, inst, base, NULL, retain, fold);
+}
+
 void emit_enum_ref_walk(Em *em, Ty *inst, u32 base, bool retain) {
-    enum_ref_walk_ctx(em, inst, base, NULL, retain);
+    enum_ref_walk_ctx(em, inst, base, NULL, retain, false);
 }
 
 // the memory flavor: the row's address on the stack (consumed).

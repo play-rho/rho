@@ -288,7 +288,12 @@ void emit_cleanup(Em *em, usize down_to) {
         }
         for (usize i = 0; i < ALEN(sc->ents); i++) {
             ScopeEnt *se = &sc->ents[ALEN(sc->ents) - 1 - i];
-            emit_value_release(em, se->ty, se->slot);
+            // the death-tail fold's seat (P8 lever 1, stage 2): the
+            // scope deaths, the param deaths and the fn-exit unwind
+            // release through the folded value-release (the inline
+            // fast bodies at slot-borne deaths; every other
+            // emit_value_release caller keeps its whole calls)
+            emit_value_release_f(em, se->ty, se->slot, true);
         }
         em->nscopes--;
     }

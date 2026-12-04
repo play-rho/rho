@@ -13,6 +13,9 @@ use model.IrTy;
 use model.IrOp;
 use model.lane_k;
 use model.block_new;
+use model.BinKind;
+use model.CmpKind;
+use model.Term;
 use check.Ty;
 use check.same;
 use check.render;
@@ -406,6 +409,60 @@ pub fn st_name(t: Ty) -> string {
 pub fn ls_empty() -> []Ty {
   let a: []Ty = make([]Ty, 0, Ty.Err);
   return a;
+}
+// ---- the death-tail fold (P8 lever 1, stage 2) -------------------------------------
+//
+// low_srelease_fast — the counted-buffer release's fast path INLINE
+// at the site: k.srelease's own body expressed in IR ops — the pool
+// guard (heap = p >= mem[pooltop]), the header shift (hdr = p - 24),
+// and the count law split in place: the LAST count (rc == 1) hands
+// the whole death to k.release with the header (release owns that
+// decrement and the death walk, exactly k.srelease's own death
+// branch), every other count decrements inline. The folded seat's
+// body carries NO whole k.srelease row — the boundary test and the
+// common-path decrement are the site's own ops; the death tail stays
+// out of line. Boot's twin is emit_srelease_fast (boot/src/
+// emit_str.c) — same predicate (slot-borne plain buffer deaths; the
+// stack-boxed discard and the memory walks keep whole calls), same
+// seats; boot's body ends in k.release_dead (the decrement-free
+// tail) because boot builds the wasm kernel and owns release_dead's
+// seat there, while this road hands off through release — the only
+// callee the shared IR can name on both backend roads. The constants
+// pin the kernel's layout the same way lay.rho's LHDR pins
+// K_HDR_BYTES (kernel.h: K_OFF_POOLTOP = 12; the counted buffer's
+// 24-byte header: rc@-24, wrc@-20, walker@-16, size@-12, len@-8,
+// cap@-4).
+pub const K_POOLTOP: u32 = 12;
+pub const BUF_HDR: u32 = 24;
+pub fn low_srelease_fast(mut lw: Lower, p: u32) {
+  let pt = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.I64(K_POOLTOP as i64), 0));
+  let heap = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GeU, Val.Reg(p), Val.Reg(pt)));
+  let body = new_block(mut lw);
+  let skip = new_block(mut lw);
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(heap), body, Vec.default(), skip, Vec.default()));
+  lw.cur = body;
+  lw.dead = false;
+  let hdr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(p), Val.I64(BUF_HDR as i64)));
+  let rc = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(hdr), 0));
+  let rc1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(rc), Val.I64(1)));
+  let last = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(rc), Val.I64(1)));
+  let dth = new_block(mut lw);
+  let keep = new_block(mut lw);
+  let cont = new_block(mut lw);
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(last), dth, Vec.default(), keep, Vec.default()));
+  lw.cur = keep;
+  lw.dead = false;
+  let _st = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Store(IrTy.I32, Val.Reg(hdr), Val.Reg(rc1), 0));
+  lw.f.set_term(lw.cur, Term.Br(cont, Vec.default()));
+  lw.cur = dth;
+  lw.dead = false;
+  let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(hdr))));
+  lw.f.set_term(lw.cur, Term.Br(cont, Vec.default()));
+  lw.cur = skip;
+  lw.dead = false;
+  lw.f.set_term(lw.cur, Term.Br(cont, Vec.default()));
+  lw.cur = cont;
+  lw.dead = false;
 }
 // THE BORROWING PAIR (the slice-index RC elision): a plain local
 // buffer binding's two lanes copy into a fresh Buf2 WITHOUT the

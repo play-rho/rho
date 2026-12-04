@@ -398,17 +398,19 @@ static void p3_borrow_elision(void) {
 // PERF P8 lever 1 cut 3: the store receiver's borrow-pair elision's
 // white-box. Three shapes over one scalar field: the loop stamping
 // `x.n = v` with x a plain local (the mark fires — the fn's body
-// carries no k.retain call for the receiver read AND no inlined
-// release tail, i.e. no k.release_dead row), the same store
-// through a field-chain receiver `a.t.n = v` (the chain's value is
-// a temporary the store's pair must retire — both rows survive),
-// and the CAPTURED shape `capstamp` (a closure literal captures
-// the receiver mid-fn: the box takes its own +1 at the literal and
-// the closure value's death releases it, so both rows survive
-// there too — inside the closure body the binding loads from the
-// box, never a frame slot, which is the elision's capture refusal).
-// The counts read from --emit-wat, the p3 row's own pattern; the
-// artifact's run pins the payload's behavior.
+// carries no k.retain call for the receiver read AND no receiver
+// release row; since the P8 stage-2 death-tail fold the body's ONLY
+// k.release_dead rows are x's own param death through emit_cleanup
+// — exactly two, the return path and the fallthrough), the same
+// store through a field-chain receiver `a.t.n = v` (the chain's
+// value is a temporary the store's pair must retire — both rows
+// survive), and the CAPTURED shape `capstamp` (a closure literal
+// captures the receiver mid-fn: the box takes its own +1 at the
+// literal and the closure value's death releases it, so both rows
+// survive there too — inside the closure body the binding loads
+// from the box, never a frame slot, which is the elision's capture
+// refusal). The counts read from --emit-wat, the p3 row's own
+// pattern; the artifact's run pins the payload's behavior.
 static void p3_store_pair_elision(void) {
     const char *d = freshdir();
     char src[1100], p[256], cmd[700];
@@ -511,8 +513,17 @@ static void p3_store_pair_elision(void) {
             }
         }
         if (fi == 0) {
+            // the pair's keep half stays elided; the release_dead
+            // count is the P8 stage-2 death-tail fold's own param
+            // death now (x: T dies twice through emit_cleanup — the
+            // return path and the fallthrough — each through
+            // emit_release_fast's inline body), not a receiver-pair
+            // row: exactly the two death-seat rows, no pair tail
             t_eq_i64(cnt[0], 0);
-            t_eq_i64(cnt[1], 0);
+            t_eq_i64(cnt[1], 2);
+            t_ok(cnt[1] == 2,
+                 "stamp's only release rows are the param death's (%u)",
+                 cnt[1]);
         } else if (fi == 1) {
             t_ok(cnt[0] >= 1, "the chain receiver keeps its retain (%u)",
                  cnt[0]);
@@ -546,10 +557,212 @@ static void p3_store_pair_elision(void) {
          out);
 }
 
+// PERF P8 lever 1, stage 2: the DEATH-TAIL INLINE FOLD's white-box.
+// The enumerated slot-death seats (emit_cleanup's scope deaths /
+// param deaths / fn-exit unwind, and the binding overwrite) release
+// through the folded value-release: the buffer arm's k.srelease
+// whole call becomes emit_srelease_fast's inline body (the pool
+// guard, the header shift and the decrement are the site's own
+// instructions; the death hand-off rides k.release_dead), the
+// plain-handle arm's k.release becomes emit_release_fast, and the
+// enum/agg walk's release lanes fold the same way (fold=true from
+// these seats only). Per folded seat shape the fn body's WAT must
+// carry ZERO whole-call k.release/k.srelease rows AND >=1
+// k.release_dead row (the inline body's own call row). The refused
+// shapes keep their whole calls: the stack-boxed discard
+// (emit_discard_value's own seat) keeps its k.srelease row, and a
+// Shared param's atomic twin keeps its whole k.atrelease row (built
+// under the threads target — a WAT-only shape, never run). The
+// artifact's run pins the payload's behavior.
+static void p8_death_tail_fold(void) {
+    const char *d = freshdir();
+    char src[1600], p[256], cmd[700];
+    snprintf(src, sizeof src,
+             "struct T { n: i64, }\n"
+             "enum Mood { Hot(string), Cold, }\n"
+             "enum Opt2 { Nope, Yep(T), }\n"
+             "enum Cell2 { Empty2, Full2(string), }\n"
+             "fn strparam(s: string) -> i64 {\n"
+             "  return len(s) as i64;\n"
+             "}\n"
+             "fn rcparam(t: T) -> i64 {\n"
+             "  return t.n;\n"
+             "}\n"
+             "fn enumpayload(m: Mood) -> i64 {\n"
+             "  return 7;\n"
+             "}\n"
+             "fn optpayload(o: Opt2) -> i64 {\n"
+             "  return 5;\n"
+             "}\n"
+             "fn ow(init: Cell2) -> i64 {\n"
+             "  let mut c = init;\n"
+             "  let mut i: i64 = 0;\n"
+             "  while i < 3 {\n"
+             "    c = Cell2.Full2(\"w\");\n"
+             "    i = i + 1;\n"
+             "  }\n"
+             "  return 9;\n"
+             "}\n"
+             "fn boxdeath() -> i64 {\n"
+             "  let g = fn() -> i64 {\n"
+             "    return 6;\n"
+             "  };\n"
+             "  return g();\n"
+             "}\n"
+             "fn disc() -> i32 {\n"
+             "  \"a\" + \"b\";\n"
+             "  return 3;\n"
+             "}\n"
+             "fn main() -> i32 {\n"
+             "  let t = T { n: 2 };\n"
+             "  printf(\"{} {} {} {} {} {} {}\\n\", strparam(\"abcd\"), "
+             "rcparam(t), enumpayload(Mood.Cold), optpayload(Opt2.Nope), "
+             "ow(Cell2.Empty2), boxdeath(), disc());\n"
+             "  return 0;\n"
+             "}\n");
+    snprintf(p, sizeof p, "%s/p8.rho", d);
+    FILE *f = fopen(p, "w");
+    if (!f) { t_ok(0, "p8 probe source unwritable"); return; }
+    fputs(src, f);
+    fclose(f);
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s/p8.rho -o %s/p8.wasm --emit-wat "
+             ">%s/out 2>&1", d, d, d);
+    t_eq_i64((i64)sh(cmd), 0);
+    char wat[256], tmp[256];
+    snprintf(wat, sizeof wat, "%s/p8.wasm.wat", d);
+    // the counting kernel fn ids: the whole-call deaths the fold
+    // removes (k.release, k.srelease), the inline body's own row
+    // (k.release_dead) and the atomic twin the fold must refuse
+    // (k.atrelease — absent on the plain profile, id 0 then)
+    u32 rid = 0, sid = 0, did = 0;
+    const char *kernels[3] = { "k.release", "k.srelease",
+                               "k.release_dead" };
+    u32 *ids[3] = { &rid, &sid, &did };
+    for (int ki = 0; ki < 3; ki++) {
+        snprintf(tmp, sizeof tmp, "%s/sid", d);
+        snprintf(cmd, sizeof cmd,
+                 "awk '/\\(func \\$f[0-9]+_%s/{"
+                 "if(match($0,/\\$f[0-9]+/))"
+                 "{print substr($0,RSTART+2,RLENGTH-2)}}' %s | head -1 > %s",
+                 kernels[ki], wat, tmp);
+        (void)sh(cmd);
+        char sid2[64] = "";
+        f = fopen(tmp, "r");
+        if (f) {
+            if (fscanf(f, "%63s", sid2) != 1) sid2[0] = 0;
+            fclose(f);
+        }
+        t_ok(sid2[0], "the %s kernel fn is present", kernels[ki]);
+        if (sid2[0]) *ids[ki] = (u32)atoi(sid2);
+    }
+    if (!rid || !sid || !did) return;
+    // per-fn body call counts: every folded seat shape carries zero
+    // whole-call death rows and at least one release_dead row (the
+    // inline body's own); the discard shape keeps its whole srelease
+    static const char *fns[] = { "strparam", "rcparam", "enumpayload",
+                                 "optpayload", "ow", "boxdeath",
+                                 "disc" };
+    for (int fi = 0; fi < 7; fi++) {
+        u32 rel = 0, srel = 0, dead = 0;
+        u32 *cids[3] = { &rel, &srel, &dead };
+        for (int ki = 0; ki < 3; ki++) {
+            snprintf(tmp, sizeof tmp, "%s/cnt", d);
+            snprintf(cmd, sizeof cmd,
+                     "awk '/func \\$f[0-9]+_%s[ ,]/{inf=1} "
+                     "inf&&$0~/call %u$/{n++} "
+                     "/^  \\)/{if(inf){print n+0; exit}}' %s > %s",
+                     fns[fi], *ids[ki], wat, tmp);
+            (void)sh(cmd);
+            f = fopen(tmp, "r");
+            if (f) {
+                if (fscanf(f, "%u", cids[ki]) != 1) *cids[ki] = 0;
+                fclose(f);
+            }
+        }
+        if (fi < 6) {
+            t_eq_i64(rel, 0);
+            t_eq_i64(srel, 0);
+            t_ok(rel == 0 && srel == 0,
+                 "%s: zero whole-call death rows (%u/%u)", fns[fi], rel,
+                 srel);
+            t_ok(dead >= 1, "%s: the inline death tail fires (%u)",
+                 fns[fi], dead);
+        } else {
+            t_ok(srel >= 1,
+                 "the stack-boxed discard keeps its whole srelease (%u)",
+                 srel);
+        }
+    }
+    // the refused Shared shape: a Shared param's scope death keeps
+    // its whole atomic atrelease row (the threads profile's own
+    // build; the shape is WAT-only — this host's shared-memory
+    // artifacts do not run)
+    snprintf(p, sizeof p, "%s/p8s.rho", d);
+    f = fopen(p, "w");
+    if (!f) { t_ok(0, "p8s probe source unwritable"); return; }
+    fputs("struct S { v: i32, }\n"
+          "fn shp(s: Shared[S]) -> i32 {\n"
+          "  return s.get().v;\n"
+          "}\n", f);
+    fclose(f);
+    snprintf(cmd, sizeof cmd,
+             "./build/rho build %s/p8s.rho -o %s/p8s.wasm --emit-wat "
+             "--target=wasm32/wasi-threads >%s/out2 2>&1", d, d, d);
+    t_eq_i64((i64)sh(cmd), 0);
+    snprintf(wat, sizeof wat, "%s/p8s.wasm.wat", d);
+    snprintf(tmp, sizeof tmp, "%s/atid", d);
+    snprintf(cmd, sizeof cmd,
+             "awk '/\\(func \\$f[0-9]+_k\\.atrelease/{"
+             "if(match($0,/\\$f[0-9]+/))"
+             "{print substr($0,RSTART+2,RLENGTH-2)}}' %s | head -1 > %s",
+             wat, tmp);
+    (void)sh(cmd);
+    char aid[64] = "";
+    f = fopen(tmp, "r");
+    if (f) {
+        if (fscanf(f, "%63s", aid) != 1) aid[0] = 0;
+        fclose(f);
+    }
+    t_ok(aid[0], "the atrelease kernel fn is present");
+    if (!aid[0]) return;
+    snprintf(tmp, sizeof tmp, "%s/acnt", d);
+    snprintf(cmd, sizeof cmd,
+             "awk '/func \\$f[0-9]+_shp[ ,]/{inf=1} "
+             "inf&&$0~/call %s$/{n++} "
+             "/^  \\)/{if(inf){print n+0; exit}}' %s > %s",
+             aid, wat, tmp);
+    (void)sh(cmd);
+    f = fopen(tmp, "r");
+    u32 arel = 0;
+    if (f) {
+        if (fscanf(f, "%u", &arel) != 1) arel = 0;
+        fclose(f);
+    }
+    t_ok(arel >= 1, "the Shared param keeps its atomic atrelease (%u)",
+         arel);
+    // the payload's behavior: every folded seat answers and the
+    // whole-call keep discards too (the runner takes SOURCE)
+    snprintf(cmd, sizeof cmd, "./build/rho run %s/p8.rho >%s/run 2>&1",
+             d, d);
+    (void)sh(cmd);
+    snprintf(tmp, sizeof tmp, "%s/run", d);
+    f = fopen(tmp, "r");
+    char out[96] = "";
+    if (f) {
+        usize got = fread(out, 1, sizeof out - 1, f);
+        out[got] = 0;
+        fclose(f);
+    }
+    t_ok(strstr(out, "4 2 7 5 9 6 3") != NULL,
+         "the folded seats read back: %s", out);
+}
+
 static Test tests[] = {
     { "canary byte-identical", canary_byte_identical },
     { "p3 borrow-pair elision", p3_borrow_elision },
     { "p3 store-pair elision", p3_store_pair_elision },
+    { "p8 death-tail fold", p8_death_tail_fold },
     { "symbol policy", symbol_policy },
     { "emit-wat completeness", emit_wat_complete },
     { "forward calls emit", forward_calls_emit },
