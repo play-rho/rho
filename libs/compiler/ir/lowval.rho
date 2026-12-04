@@ -165,11 +165,37 @@ pub fn low_field_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
         materialize(mut lw, v, ir_ty(ft))
       },
       };
-      let r = wc.low_expr_w(mut lw, lhs.lhs.get(), Option.Some(rt));
-      if lw.err != "" || lw.dead {
-        return;
+      // PERF I4 (pair 1, the store seat): THE RECEIVER-BORROW
+      // ELISION — a plain single-segment local receiver's read
+      // keeps (+1) only so this store can address it, and the
+      // tail's release (-1) returns it: assignment is a statement
+      // and no user code runs between the halves, so the binding
+      // cannot move or die while the store addresses it. The pair
+      // nets zero and both halves skip (low_field's read-seat twin;
+      // the index lane rides low_path_borrow). Every other receiver
+      // shape (capture reads, calls, nested fields) lowers exactly
+      // as before.
+      let mut borrow = false;
+      let mut breg: u32 = 0;
+      let recv0 = lhs.lhs.get();
+      if recv0.kind == NodeKind.Path && recv0.segs.len() == 1 {
+        if let Option.Some(b) = lookup_bind(lw, recv0.segs.get(0).get()) {
+          if !is_buf_ty(b.ty) && !is_fn_ty(b.ty) && !is_weak_ty(b.ty) && is_rc(lw, b.ty) {
+            borrow = true;
+            breg = b.reg;
+          }
+        }
       }
-      let rr = materialize(mut lw, r, IrTy.Ref);
+      let rr: u32 = match borrow {
+        true => breg,
+        false => {
+          let r = wc.low_expr_w(mut lw, lhs.lhs.get(), Option.Some(rt));
+          if lw.err != "" || lw.dead {
+            return;
+          }
+          materialize(mut lw, r, IrTy.Ref)
+        },
+      };
       if let Option.Some(sub) = fe {
         if !is_row_val(v) {
           lw.err = "lowering: the field store's value did not " + "lower to a row";
@@ -185,7 +211,7 @@ pub fn low_field_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
           low_enum_ref_walk_mem(mut lw, fa, sub, false);
         }
         enum_row_store(mut lw, b, sub, Val.Reg(rr), off);
-        if is_rc(lw, rt) {
+        if is_rc(lw, rt) && !borrow {
           let _rb3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
         }
         return;
@@ -223,7 +249,7 @@ pub fn low_field_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
           }
           li += 1;
         }
-        if is_rc(lw, rt) {
+        if is_rc(lw, rt) && !borrow {
           let _rb5 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
         }
         return;
@@ -238,7 +264,7 @@ pub fn low_field_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
         let np1 = buf_lane(mut lw, rv, 1, IrTy.I32);
         let w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(rr), Val.Reg(np0), off));
         let w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(rr), Val.Reg(np1), off + 4));
-        if is_rc(lw, rt) {
+        if is_rc(lw, rt) && !borrow {
           let _rb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
         }
         return;
@@ -252,7 +278,7 @@ pub fn low_field_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
         let np1 = buf_lane(mut lw, rv, 1, IrTy.I32);
         let w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(rr), Val.Reg(np0), off));
         let w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(rr), Val.Reg(np1), off + 4));
-        if is_rc(lw, rt) {
+        if is_rc(lw, rt) && !borrow {
           let _rb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
         }
         return;
@@ -271,8 +297,9 @@ pub fn low_field_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
         let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(old)));
       }
       let _ = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Store(ir_ty(ft), Val.Reg(rr), Val.Reg(rv), off));
-      // the receiver's +1 was a temporary borrow
-      if is_rc(lw, rt) {
+      // the receiver's +1 was a temporary borrow — already
+      // skipped at the read under pair 1's elision
+      if is_rc(lw, rt) && !borrow {
         let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
       }
     },

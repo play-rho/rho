@@ -1670,22 +1670,13 @@ int emit_field_read(Em *em, Node *n, bool want_no_keep) {
     // the receiver is a reference; the field loads inline
     Sem *rs = sem_of(n->u.field.recv);
     // THE RECEIVER-BORROW ELISION (pair 1): the read's keep and
-    // the tail's release net zero
-    bool borrow_recv = false;
-    if (n->u.field.recv->kind == ND_PATH
-        && ALEN(n->u.field.recv->u.path.segs) == 1
-        && rs && rs->local && rs->loc && rs->ty
-        && ty_is_rc(em, rs->ty)) {
-        u32 cap_off, cap_idx;
-        if (!emit_capture_info(em, rs->loc, &cap_off, &cap_idx))
-            borrow_recv = true;
-    }
+    // the tail's release net zero (the predicate is shared with
+    // the store seat, emit_assign.c)
+    bool borrow_recv = emit_recv_borrow_elidable(em, n->u.field.recv, rs);
     if (borrow_recv) {
         // the plain local read's lanes, minus the keep — the read's
         // +1 existed only for this load (pair 1 above)
-        u32 base = slot_of(em, rs->loc);
-        int nsl = slots_of_ty(em, rs->loc->ty);
-        for (int k = 0; k < nsl; k++) e(em, OP_LOCAL_GET, base + k);
+        emit_recv_borrow_read(em, rs);
     } else {
         emit_expr(em, n->u.field.recv);
     }
@@ -1801,6 +1792,33 @@ int emit_field_read(Em *em, Node *n, bool want_no_keep) {
     if (t && t->kind == TY_WEAK)
         e(em, OP_CALL, k_ids.wretain);
     return no_keep ? FR_NO_KEEP : FR_KEPT;
+}
+
+// THE RECEIVER-BORROW PREDICATE (pair 1, shared by the field-read
+// and field-store seats): a plain single-segment local receiver of
+// rc type, never captured — the read's keep and the tail's release
+// net zero, so both halves skip. The refusals mirror pair 1's law:
+// a capture read, a field chain, a call result, a weak/fn/managed
+// binding keep their ordinary pairs (the caller's tail is guarded
+// by the same answer — the halves never split).
+bool emit_recv_borrow_elidable(Em *em, Node *recv, Sem *rs) {
+    if (!recv || recv->kind != ND_PATH
+        || ALEN(recv->u.path.segs) != 1)
+        return false;
+    if (!rs || !rs->local || !rs->loc || !rs->ty
+        || !ty_is_rc(em, rs->ty))
+        return false;
+    u32 cap_off, cap_idx;
+    return !emit_capture_info(em, rs->loc, &cap_off, &cap_idx);
+}
+
+// the borrow-shaped read (pair 1): the binding's own slots, no
+// keep — the +1 existed only to address this expression, and the
+// binding is a local alive to scope end
+void emit_recv_borrow_read(Em *em, Sem *rs) {
+    u32 base = slot_of(em, rs->loc);
+    int nsl = slots_of_ty(em, rs->loc->ty);
+    for (int k = 0; k < nsl; k++) e(em, OP_LOCAL_GET, base + k);
 }
 
 // W.R3: the innermost active frame-slot binding for a name

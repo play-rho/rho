@@ -156,6 +156,14 @@ void emit_stmt(Em *em, Node *n);
 // death seat keeps or skips). FR_NOT_FIELD emitted nothing.
 enum { FR_NOT_FIELD = 0, FR_NO_KEEP = 1, FR_KEPT = 2 };
 int emit_field_read(Em *em, Node *n, bool want_no_keep);
+// PERF P8 lever 1 cut 3: the receiver-borrow pair's shared seats —
+// the pair-1 predicate (a plain single-segment non-captured rc
+// local receiver) and its borrow-shaped read. The field read
+// (emit.c) and the field store (emit_assign.c) both ride them: the
+// receiver's keep and the store tail's release net zero, so both
+// halves skip under one answer.
+bool emit_recv_borrow_elidable(Em *em, Node *recv, Sem *rs);
+void emit_recv_borrow_read(Em *em, Sem *rs);
 // emit_block with an optional result target: res != EM_NO_RES parks
 // the block's tail value into the res slots before the scope cleanup
 void emit_block_res(Em *em, Node *b, u32 res, Ty *res_ty);

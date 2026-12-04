@@ -1,0 +1,79 @@
+// spec: the store receiver's borrow-pair elision (P8 lever 1 cut 3,
+// pair 1's store seat): `s.f = v` with s a plain single-segment
+// local reads its receiver as a BORROW — the read's +1 and the
+// store tail's -1 net zero and both skip (the field-read twin,
+// emit_field_read / low_field; the index lane's borrow_pair). The
+// receiver is a local alive to scope end, so the borrow cannot
+// move or die mid-statement. The loops stamp many stores through
+// the borrowed receiver — a broken borrow would corrupt the block
+// or strand its count, and the final reads would lie. A
+// field-chain receiver (h.c.f = v) keeps its ordinary pair — the
+// chain's value is a temporary the store must retire. The Drop
+// counter pins the payload's own discipline: die_here's block is
+// born and dies inside the fn (exactly one drop), the caller's
+// cells are still alive at the print and drop at this scope's own
+// end — on both roads.
+// exit: 0
+// out: 999
+// out: 999 t
+// out: 7
+// out: 49
+// out: drops=1
+struct Cell {
+  n: i64,
+  tag: string,
+}
+struct Hold {
+  c: Cell,
+}
+static mut drops: i32 = 0;
+impl Drop for Cell {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn stamp(mut s: Cell, k: i64) -> i64 {
+  let mut i: i64 = 0;
+  while i < k {
+    s.n = i;
+    s.tag = "t";
+    i = i + 1;
+  }
+  return s.n;
+}
+fn die_here(k: i64) -> i64 {
+  // a let-bound receiver: the whole block is born and dies inside
+  // this frame — the loop's stores borrow it, the scope's death
+  // drops it exactly once
+  let mut s = Cell { n: 0, tag: "z" };
+  let mut i: i64 = 0;
+  while i < k {
+    s.n = i;
+    s.tag = "t";
+    i = i + 1;
+  }
+  return s.n;
+}
+fn chain(mut h: Hold, v: i64) -> i64 {
+  let mut i: i64 = 0;
+  while i < 3 {
+    h.c.n = v;
+    i = i + 1;
+  }
+  return h.c.n;
+}
+fn main() -> i32 {
+  let mut c = Cell { n: 0, tag: "z" };
+  printf("{}\n", stamp(mut c, 1000));
+  // the stamp's stores landed on the SHARED block: the caller
+  // reads the loop's final values back through its own handle
+  printf("{} {}\n", c.n, c.tag);
+  let mut h = Hold { c: Cell { n: 0, tag: "q" } };
+  printf("{}\n", chain(mut h, 7));
+  printf("{}\n", die_here(50));
+  // one drop: die_here's block died at its own scope's end. c, h
+  // and the hold's cell are still alive here and drop after this
+  // print, at main's scope death
+  printf("drops={}\n", drops);
+  return 0;
+}

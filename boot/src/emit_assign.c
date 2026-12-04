@@ -133,8 +133,23 @@ void emit_assign_target(Em *em, Node *lhs) {
         // park the value
         u32 v = new_slots_for(em, ft ? ft : ty_new(TY_I32));
         emit_store_local(em, v, ft ? ft : ty_new(TY_I32));
+        // PERF P8 lever 1 cut 3 — THE STORE RECEIVER'S BORROW-PAIR
+        // ELISION (pair 1's store seat): a plain single-segment
+        // local receiver's read keeps (+1) only so this store can
+        // address it, and the tail's release (-1) returns it:
+        // assignment is a statement and no user code runs between
+        // the halves, so the binding cannot move or die while the
+        // store addresses it — the pair nets zero and both skip
+        // (emit_field_read's read-seat twin; the index lane's
+        // borrow_pair). The receiver is a local alive to scope end,
+        // so the borrow cannot strand a dead reference. Every other
+        // receiver shape (capture reads, field chains, call
+        // results) keeps its ordinary pair.
+        bool borrow_recv = emit_recv_borrow_elidable(em, lhs->u.field.recv,
+                                                     rs);
         // receiver reference
-        emit_expr(em, lhs->u.field.recv);
+        if (borrow_recv) emit_recv_borrow_read(em, rs);
+        else emit_expr(em, lhs->u.field.recv);
         u32 p = new_slot(em, ty_new(TY_I32));
         e(em, OP_LOCAL_SET, p);
         // managed overwrite: release the old, store the new (the +1
@@ -191,8 +206,9 @@ void emit_assign_target(Em *em, Node *lhs) {
             e(em, OP_I32_ADD, 0); e(em, OP_LOCAL_GET, v);
             e(em, OP_I32_STORE, 0);
         }
-        // the receiver's +1 was a temporary borrow
-        if (rs && rs->ty && ty_is_rc(em, rs->ty)) {
+        // the receiver's +1 was a temporary borrow — already
+        // skipped at the read under pair 1's elision
+        if (rs && rs->ty && ty_is_rc(em, rs->ty) && !borrow_recv) {
             e(em, OP_LOCAL_GET, p);
             emit_release_fast(em);
         }
