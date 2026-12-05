@@ -176,7 +176,20 @@ the landed slices — lives in the phase file; this is the map onto them.
       seed/grow ABI is in the phase file to the line and the
       far-band seat is RETIRED for the static x27-cells region +
       k.alloc'd context blocks, the band-seat decision rides
-      there). Cuts 3-7 ride the ladder.
+      there). **Cut 3 LANDED 2026-12-05 (session 217, the mac lane;
+      the amd64/linux lane its registered remainder, landed the
+      same day, session 218)** — the runner family whole on BOTH
+      native roads: the five k.task_* kernels over the cut-2
+      switch seat (mac: `backends/native/rt_arm64_mac_ulc.rho`,
+      the x27 band; amd64: `rt_amd64_ulc.rho`, the SAME band
+      offsets addressed absolutely at BSS_BASE 0x600000), the
+      lower's task-anchor intercept on both roads (the other
+      native roads refuse by name; wasm lowers the plain bodies),
+      `std.task`'s raw surface, the six-fixture E2E family
+      (spawn/join/yield, recycling, stale-join, join-once,
+      live-tasks exhaustion, death-outside) byte-stable under
+      `tools/ulc_e2e_fly.sh` (gate leg 2b's tail), battery_ulc's
+      byte pins 9/9. Cuts 4-7 ride the ladder.
       → [`docs/roadmap/phase-w-ulc.md`](docs/roadmap/phase-w-ulc.md)
 - [ ] **W.0.5 (windows)** — PE/COFF writer + Win64 ABI isel +
       DLL-import kernel tails + CreateProcess on the dispatch table's

@@ -1,14 +1,22 @@
 #!/bin/sh
 # tools/ulc_e2e_fly.sh — the W.ulc cut-3 E2E family's flight harness
-# (the gate wiring rides at landing — the batteries' own lane or the
-# tool band; registered, not wired — the concurrent fold workstream
-# owns tools/gate.sh today): compiles all five
+# (wired as gate leg 2b's tail — the batteries judge the seat bytes,
+# this judges the RUNS): compiles all six
 # fixture programs through boot's in-process native mac lane (the
 # decimal-line vehicle libs/compiler/zz_ulc_e2e_build.rho),
 # reassembles the machos, and flies each N times, judging the
 # byte-stable answer per fixture — rc, stdout, and the named refusal
 # text on stderr (the repeat-run invariant). usage:
 #   ulc_e2e_fly.sh [runs]     # default 5
+# THE AMD64 LEG (cut 3's registered remainder): the vehicle also
+# builds the same six fixtures through the linux/amd64 road; the
+# amd64 artifacts are reassembled and judged AT BUILD LEVEL always
+# (ELF header, the pool texts, the runner band's structural words),
+# and EXECUTED only when a warm linux/amd64 lane exists on this
+# host (docker + the smoke's alpine image). A cold lane SKIPs with
+# the named reason and exits 0 — the probe's own SKIP convention
+# (tools/ulc_seat_probe.sh); the exec rides the tier-2 docker smoke
+# (tools/native_smoke_dlnx.sh's ulc leg) at release time.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -82,3 +90,118 @@ expect join_once   101 "ulc join-once first 77"                   "task: stale j
 expect full        101 "ulc full armed slot 64 gen 1 live 64"     "task: the live task table is full (64)"
 expect death_outside 101 ""                                         "task: death outside a task"
 echo "ulc_e2e_fly: all fixtures green, $RUNS runs each"
+
+# ---- THE AMD64 LEG (cut 3's registered remainder) ----
+# the amd64 streams sit after the mac streams; parse and judge them
+# at BUILD level (the exec is conditional below)
+python3 -I - <<'PYEOF'
+names = ["e2e", "recycle", "stale_join", "join_once", "full", "death_outside"]
+lines = open("build/ulc_fx.bytes.txt").read().split()
+pos = 0
+texts = {
+    "e2e": ["ulc ok 66"],
+    "recycle": ["ulc recycle ok"],
+    "stale_join": ["task: stale join (the handle's generation is gone)"],
+    "join_once": ["task: stale join (the handle's generation is gone)"],
+    "full": ["task: the live task table is full (64)"],
+    "death_outside": ["task: death outside a task"],
+}
+import sys
+# skip the mac streams whole (the same walk the mac parser ran)
+for nm in names:
+    while lines[pos] != "begin":
+        pos += 1
+    pos = pos + 3 + int(lines[pos + 2])
+for nm in names:
+    while pos < len(lines) and lines[pos] != "begin":
+        pos += 1
+    if pos >= len(lines) or lines[pos + 1] != nm + "-amd64":
+        print("stream order broke at " + nm + "-amd64")
+        sys.exit(1)
+    n = int(lines[pos + 2])
+    bs = bytes(int(x) for x in lines[pos + 3:pos + 3 + n])
+    assert len(bs) == n, "short stream " + nm
+    if bs[0:4] != b"\x7fELF":
+        print(nm + "-amd64: no ELF magic")
+        sys.exit(1)
+    if bs[18] != 62 or bs[19] != 0:
+        print(nm + "-amd64: not EM_X86_64")
+        sys.exit(1)
+    for want in texts[nm]:
+        if want.encode() not in bs:
+            print(nm + "-amd64: missing pool text [" + want + "]")
+            sys.exit(1)
+    open(f"build/ulc_fx_{nm}_amd64", "wb").write(bs)
+    pos = pos + 3 + n
+print("amd64 artifacts: " + ", ".join(names) + " (ELF, EM_X86_64, pool texts pinned)")
+PYEOF
+[ $? -eq 0 ] || fail "the amd64 artifact assembly or pool-text judgement failed"
+chmod +x build/ulc_fx_*_amd64 2>/dev/null
+echo "ulc_e2e_fly: amd64 artifacts built and build-judged (ELF + EM_X86_64 + pool texts)"
+
+# THE EXEC LANE (conditional — the probe's own SKIP convention):
+# a warm docker linux/amd64 lane (docker up + the smoke's alpine
+# image present) flies the family; a cold lane names the skip and
+# rides the tier-2 docker smoke
+exec_lane=1
+command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \
+  && docker image inspect docker.m.daocloud.io/library/alpine:3.20 >/dev/null 2>&1 || exec_lane=0
+if [ "$exec_lane" = 0 ]; then
+  echo "amd64: the artifacts are built and build-judged; the exec SKIPs —"
+  echo "       no warm linux/amd64 lane on this host (docker up + the smoke's"
+  echo "       alpine image); the exec rides the docker smoke's ulc leg,"
+  echo "       the standing tier-2 law (tools/native_smoke_dlnx.sh)"
+  exit 0
+fi
+
+expect_amd64() {
+  FX="$1"; RC_WANT="$2"; OUT_WANT="$3"; ERR_WANT="$4"
+  FIRST=""
+  K=1
+  while [ "$K" -le "$RUNS" ]; do
+    OUT=$(docker run --rm --platform linux/amd64 \
+          -v "$ROOT/build:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+          sh -c "/smoke/ulc_fx_${FX}_amd64 < /dev/null 2>&1"; true)
+    RC=$(docker run --rm --platform linux/amd64 \
+         -v "$ROOT/build:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+         sh -c "/smoke/ulc_fx_${FX}_amd64 </dev/null >/dev/null 2>&1; echo \$?"; true)
+    ERR=""
+    case "$OUT" in
+      *"$ERR_WANT"*) ERR="$ERR_WANT" ;;
+      *) ;;
+    esac
+    NOW="$RC|$OUT|$ERR"
+    if [ -z "$FIRST" ]; then
+      FIRST="$NOW"
+      case "$RC" in
+        *"$RC_WANT"*) ;;
+        *) fail "amd64 $FX run 1 rc=$RC want $RC_WANT out=[$OUT]" ;;
+      esac
+      case "$OUT" in
+        *"$OUT_WANT"*) ;;
+        *) fail "amd64 $FX stdout missing [$OUT_WANT]: [$OUT]" ;;
+      esac
+      # the named refusal text rides the merged stream (2>&1); ERR
+      # holds the needle iff OUT carried it — an empty ERR under a
+      # non-empty want is the missing-text failure (the mac lane's
+      # own judgment shape)
+      if [ -n "$ERR_WANT" ] && [ -z "$ERR" ]; then
+        fail "amd64 $FX stderr missing [$ERR_WANT]: [$OUT]"
+      fi
+    else
+      if [ "$NOW" != "$FIRST" ]; then
+        fail "amd64 $FX run $K diverged: [$NOW] (first=[$FIRST])"
+      fi
+    fi
+    K=$((K + 1))
+  done
+  echo "amd64 $FX: $RUNS/$RUNS identical (rc=$RC_WANT)"
+}
+
+expect_amd64 e2e           0   "ulc ok 66"                            ""
+expect_amd64 recycle       0   "ulc recycle ok slot 1 gen 1 then 3"   ""
+expect_amd64 stale_join    101 "ulc stale proof slot 1 gen 1 then 3"  "task: stale join (the handle's generation is gone)"
+expect_amd64 join_once     101 "ulc join-once first 77"              "task: stale join (the handle's generation is gone)"
+expect_amd64 full          101 "ulc full armed slot 64 gen 1 live 64" "task: the live task table is full (64)"
+expect_amd64 death_outside 101 ""                                     "task: death outside a task"
+echo "ulc_e2e_fly: amd64 exec green, $RUNS runs each"

@@ -22,9 +22,14 @@ use backends.native.mn_mov_mr_r;
 use backends.native.mn_mov_r_mr;
 use backends.native.ULC_BASE;
 use backends.native.ULC_RESERVE;
+use backends.native.ULC_AMD64_BASE;
+use backends.native.rt_fns_bytes_amd64_symtab;
 use driver.build_native_mac;
+use driver.build_native_os_dl;
 use nbat_builders.has_bytes;
 use nbat_builders.kb;
+use std.collections.Vec;
+use runner.str_contains;
 use std.collections.vec_of;
 test "ulc cut 2: the arm64 switch seat pins its bytes (one body, both roads)" {
   match rt_fns_bytes_arm64(vec_of(["k.task_switch"])) {
@@ -285,6 +290,212 @@ test "ulc cut 3: the refusal family builds whole and carries its own texts" {
     Result.Err(e) => {
       printf("death-outside build refused: {}\n", e);
       assert(false);
+    },
+  }
+}
+test "ulc cut 3 amd64: the runner family pins its bytes (the SysV lane)" {
+  // THE BAND'S ABSOLUTE SEAT (the lane's own addressing): the same
+  // band consts as the mac lane, addressed at BSS_BASE + off —
+  // 6291456 + 33992 = 6325448; the provable region is the
+  // below-gseed demand-zero bss (the first heap block lands at
+  // window offset 32896 + GCELL_BASE + gbytes = 70024+gbytes, a
+  // full ~33KB above the band's end at 37128)
+  printf("FAM base={}\n", ULC_AMD64_BASE);
+  if !(ULC_AMD64_BASE == 6325448) {
+    panic("FAM assert 1 failed");
+  }
+  // the family blob (the symtab-binding extractor: the trap seqs
+  // call fn_rt.panic, whose walk tail reads the rt_symtab anchor —
+  // the family form binds both; the real image binds the anchor in
+  // the module emitter's own tail). THE DISASSEMBLY RECORD: the
+  // whole stream was otool-verified instruction by instruction at
+  // landing (spawn 549 B, yield 236, join 201, count 11, death
+  // 377, then the cut-2 switch seat and the alloc/free/panic
+  // twins); these pins name the structural words so a drift names
+  // its instruction — the scratch law's seats:
+  // - mov [rsp], rdi = 48 89 3C 24 (the prologue scratch: the
+  //   body's entry parks on the STACK — nothing survives the
+  //   k.allocs in a register, the scratch-slot law)
+  // - mov qword [r9], 5 = 49 C7 01 05 00 00 00 (THE SPAWN MARK's
+  //   RESERVED canary at the absolute cell)
+  // - imul r10, r8, 48 = 4D 69 D0 30 00 00 00 (the row ladder's
+  //   product seat — the mn_imul_r64_imm encoder's pinned form)
+  // - the handle-table cell 0x00608508 rides every ladder (08 85
+  //   60 00 little-endian)
+  // - mov [rdx-16], rcx = 48 89 4A F0 (THE BIRTH SP SEED's entry
+  //   word on the stack's synthetic return slot — the SysV raw
+  //   entry crossing; NO base row exists on this road, the one-row
+  //   birth)
+  // - lea rsi, [rdx-16] = 48 8D 72 F0 (THE BIRTH SP SEED's -16 —
+  //   the parked row must name the qword the entry rides: the
+  //   switch's resume rets THROUGH it; the +0 form passed every
+  //   build-level pin and SEGV'd on the first exec, the ret reading
+  //   demand-zero [top]) and mov [rcx+48], rsi = 48 89 71 30 (the
+  //   parked SP row = the switch's resume seat) and
+  //   mov [rcx+56], rsi = 48 89 71 38 (the stack limit word)
+  // - cmp r8, 65 = 49 81 F8 41 00 00 00 (the LIVE-tasks bound)
+  // - shl rcx, 32 = 48 C1 E1 20 (the handle's gen lane)
+  // - mov rdi, r9 = 4C 89 CF / mov rsi, rcx = 48 89 CE (the
+  //   yield's dispatch pair: the cur ctx parks, the popped ctx
+  //   runs — the publish law's own two words)
+  // - mov eax, edi = 89 F8 (the join's slot decode: the LOW word,
+  //   zero-extended) and mov rax, [rsp] = 48 8B 04 24 (the parked
+  //   handle's reload — the loop re-derives EVERY pass, the mac
+  //   x11 law's amd64 twin)
+  // - mov rdx, [rdx+56] = 48 8B 52 38 (the death's stack-limit
+  //   read) and mov rdi, [rsp+8] = 48 8B 7C 24 08 (the dying ctx
+  //   rides home as the switch's park target)
+  match rt_fns_bytes_amd64_symtab(vec_of(["k.task_spawn", "k.task_yield", "k.task_join", "k.task_count", "k.task_death", "k.task_switch", "k.alloc", "nalloc", "k.free", "rt.panic", "rt.btw"])) {
+    Result.Ok(b) => {
+      printf("FAM len ok\n");
+      // the family total stays 2152 across the birth-seed heal: the
+      // +4 lea rides inside spawn's body and the extractor's
+      // pad-to-8 tail shrinks by the same 4 (the length pin pins
+      // the PADDED total — the seed's own bytes pin at assert 8)
+      if len(b) != 2152 {
+        printf("FAM LEN {}\n", len(b) as i64);
+      }
+      if !(len(b) == 2152) {
+        panic("FAM assert 2 failed");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 137u8, 60u8, 36u8]))) {
+        panic("FAM assert 3 failed");
+      }
+      if !has_bytes(b, kb(vec_of([73u8, 199u8, 65u8, 0u8, 5u8, 0u8, 0u8, 0u8]))) {
+        panic("FAM assert 4 failed");
+      }
+      if !has_bytes(b, kb(vec_of([77u8, 105u8, 208u8, 48u8, 0u8, 0u8, 0u8]))) {
+        panic("FAM assert 5 failed");
+      }
+      if !has_bytes(b, kb(vec_of([8u8, 133u8, 96u8, 0u8]))) {
+        panic("FAM assert 6 failed");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 137u8, 74u8, 240u8]))) {
+        panic("FAM assert 7 failed");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 141u8, 114u8, 240u8]))) {
+        panic("FAM assert 8 failed (the birth SP seed's -16 lea)");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 137u8, 113u8, 48u8]))) {
+        panic("FAM assert 8b failed (the parked SP row store)");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 137u8, 113u8, 56u8]))) {
+        panic("FAM assert 9 failed");
+      }
+      if !has_bytes(b, kb(vec_of([73u8, 129u8, 248u8, 65u8, 0u8, 0u8, 0u8]))) {
+        panic("FAM assert 10 failed");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 193u8, 225u8, 32u8]))) {
+        panic("FAM assert 11 failed");
+      }
+      if !has_bytes(b, kb(vec_of([76u8, 137u8, 207u8]))) {
+        panic("FAM assert 12 failed");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 137u8, 206u8]))) {
+        panic("FAM assert 13 failed");
+      }
+      if !has_bytes(b, kb(vec_of([137u8, 248u8]))) {
+        panic("FAM assert 14 failed");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 139u8, 4u8, 36u8]))) {
+        panic("FAM assert 15 failed");
+      }
+      if !has_bytes(b, kb(vec_of([73u8, 129u8, 248u8, 2u8, 0u8, 0u8, 0u8]))) {
+        panic("FAM assert 16 failed");
+      }
+      if !has_bytes(b, kb(vec_of([73u8, 139u8, 1u8]))) {
+        panic("FAM assert 17 failed");
+      }
+      if !has_bytes(b, kb(vec_of([232u8, 132u8, 96u8, 0u8]))) {
+        panic("FAM assert 18 failed");
+      }
+      if !has_bytes(b, kb(vec_of([73u8, 199u8, 65u8, 8u8, 2u8, 0u8, 0u8, 0u8]))) {
+        panic("FAM assert 19 failed");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 139u8, 82u8, 56u8]))) {
+        panic("FAM assert 20 failed");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 139u8, 124u8, 36u8, 8u8]))) {
+        panic("FAM assert 21 failed");
+      }
+      // the refusal family rides the trap seqs' inline messages —
+      // byte-same texts as the mac lane (the exhaustion text names
+      // 64 on both roads; the stale-join text is identical)
+      if !has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 115u8, 112u8, 97u8, 119u8, 110u8, 32u8, 109u8, 97u8, 114u8, 107u8]))) {
+        panic("FAM assert 22 failed");
+      }
+      if !has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 108u8, 105u8, 118u8, 101u8, 32u8, 116u8, 97u8, 115u8, 107u8]))) {
+        panic("FAM assert 23 failed");
+      }
+      if !has_bytes(b, kb(vec_of([115u8, 116u8, 97u8, 108u8, 101u8, 32u8, 106u8, 111u8, 105u8, 110u8]))) {
+        panic("FAM assert 24 failed");
+      }
+      if !has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 100u8, 101u8, 97u8, 116u8, 104u8, 32u8, 116u8, 97u8, 105u8, 108u8]))) {
+        panic("FAM assert 25 failed");
+      }
+      if !has_bytes(b, kb(vec_of([100u8, 101u8, 97u8, 116u8, 104u8, 32u8, 111u8, 117u8, 116u8, 115u8, 105u8, 100u8, 101u8]))) {
+        panic("FAM assert 26 failed");
+      }
+    },
+    Result.Err(e) => {
+      printf("amd64 family bytes refused: {}\n", e);
+      assert(false);
+    },
+  }
+}
+test "ulc cut 3 amd64: the E2E builds through the linux road byte-identical twice" {
+  // the amd64 verb (build_native_os_dl, the ELF exec road): the
+  // E2E's artifact carries the ELF magic + EM_X86_64 (62) and its
+  // own pool texts; the two-build A/B rides byte-identical (the
+  // repeat-run invariant — the mac row's own law on this road)
+  let none3: Vec[string] = Vec.default();
+  let mut b1: []u8 = make([]u8, 0);
+  match build_native_os_dl("libs/compiler/ulc_e2e.rho", "amd64", 0, false, none3, none3, none3, "") {
+    Result.Ok(b) => {
+      b1 = b;
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 62 && b[19] == 0);
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 111u8, 107u8, 32u8, 54u8, 54u8]))));
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 115u8, 112u8, 97u8, 119u8, 110u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc e2e amd64 build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  match build_native_os_dl("libs/compiler/ulc_e2e.rho", "amd64", 0, false, none3, none3, none3, "") {
+    Result.Ok(b) => {
+      assert(len(b) == len(b1));
+      let mut same = true;
+      let mut i: usize = 0;
+      while i < len(b1) {
+        if b1[i] != b[i] {
+          same = false;
+        }
+        i += 1;
+      }
+      assert(same);
+    },
+    Result.Err(e) => {
+      printf("ulc e2e amd64 second build refused: {}\n", e);
+      assert(false);
+    },
+  }
+}
+test "ulc cut 3 amd64: the arm64 lane refuses the anchors by name" {
+  // THE NAMED REMAINDER's own pin (the row stands alone — one
+  // build, the case cap's own budget): the E2E fixture through the
+  // arm64 verb REFUSES by name — the anchors seat on the mac and
+  // linux/amd64 roads only (the runner's remaining lane is cut 4's
+  // neighbor; a lost road gate names itself)
+  let none3: Vec[string] = Vec.default();
+  match build_native_os_dl("libs/compiler/ulc_e2e.rho", "arm64", 0, false, none3, none3, none3, "") {
+    Result.Ok(_) => {
+      printf("ulc e2e arm64 build SILENTLY SUCCEEDED (the road gate is gone)\n");
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the task anchors ride the mac and linux/amd64 native roads today"));
     },
   }
 }

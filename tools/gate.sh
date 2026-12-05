@@ -501,14 +501,22 @@ leg_2b() {
     }
     # W.ulc cut 3: the E2E family's flight harness joins the wave's
     # lane — the batteries judge the seat bytes and the band's
-    # structural words, the fly judges the RUNS: five fixtures
+    # structural words, the fly judges the RUNS: six fixtures
     # (spawn/join/yield E2E, the recycling proof, the stale-join
-    # refusal, the join-once law, the live-tasks exhaustion), each
+    # refusal, the join-once law, the live-tasks exhaustion, the
+    # death-outside backstop), each
     # flown five times and judged byte-stable on rc + stdout + the
     # named refusal text (the repeat-run invariant). Seconds each.
-    cap 300 sh tools/ulc_e2e_fly.sh 5 \
+    # Cut 3's amd64 leg rides the same tail: the artifacts are
+    # build-judged always, the runs join when a warm linux/amd64
+    # lane exists (cold SKIPs; the exec law is the tier-2 smoke's).
+    # THE CAP: 300 was the mac-only number; the amd64 leg doubled
+    # the vehicle's in-process builds (12 through boot's interp,
+    # the vehicle measured ~7 min of the landing-day fly's ~7.5-min
+    # wall, the exec legs 11 s) — the cap rides the measured whole.
+    cap 600 sh tools/ulc_e2e_fly.sh 5 \
         || fail "leg 2b: the ulc E2E family (tools/ulc_e2e_fly.sh)"
-    echo "ulc E2E family: five fixtures, five byte-stable runs each"
+    echo "ulc E2E family: six fixtures, five byte-stable runs each"
 }
 
 # ---- 2c: self-built modules validate (the kernel-template law) --------------------------

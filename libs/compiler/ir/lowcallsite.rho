@@ -628,10 +628,12 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
     }
   }
   // W.ulc cut 3 — THE TASK ANCHORS (std.task's raw surface): the
-  // mac native road intercepts these at the lower (the k.task_*
-  // runner kernels over the cut-2 switch seat); every other native
-  // road refuses by name (the proc anchors' own law — the runner
-  // joins the linux/amd64 lanes with their own cuts); the wasm
+  // mac native road AND the linux/amd64 native road (cut 3's
+  // registered remainder) intercept these at the lower (the
+  // k.task_* runner kernels over the cut-2 switch seat — the
+  // amd64 lane over the SysV park, rt_amd64_ulc.rho); every other
+  // native road refuses by name (the proc anchors' own law — the
+  // runner joins the linux/arm64 lane with its own cut); the wasm
   // road lowers the plain bodies (never called there). spawn takes
   // the body's PLAIN ENTRY (intrinsics.native.fn_sym — THE RAW
   // ENTRY CROSSING: the absolute code address, no base rides it);
@@ -639,7 +641,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
   // native_exit's own shape)
   if name == "task_spawn" || name == "task_yield" || name == "task_join" || name == "task_count" || name == "task_death" {
     if lw.native {
-      if lw.ck.road == 3 {
+      if lw.ck.road == 3 || lw.ck.road == 1 {
         if name == "task_spawn" {
           if e.args.len() == 1 {
             let bv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I64));
@@ -685,7 +687,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
           }
         }
       } else {
-        lw.err = "lowering: the task anchors ride the mac native road today (the runner's mac cut)";
+        lw.err = "lowering: the task anchors ride the mac and linux/amd64 native roads today (the runner's landed lanes)";
         return Val.I64(0);
       }
     }

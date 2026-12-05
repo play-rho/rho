@@ -225,3 +225,4 @@ carry the reason (boot-internal assertion, corpus-covered).
 | sym | p3_borrow_elision |  |  |
 | sym | p3_store_pair_elision |  |  |
 | sym | p8_death_tail_fold |  |  |
+| sym | p8_death_tail_fold3 |  |  |

@@ -1,8 +1,10 @@
 // std.task — the user-level concurrency runner's raw surface
-// (W.ulc cut 3). The native mac road intercepts these at the lower
-// (the k.task_* runner kernels over the cut-2 switch seat); every
+// (W.ulc cut 3). The native mac road AND the native linux/amd64
+// road intercept these at the lower (the k.task_* runner kernels
+// over the cut-2 switch seat — the mac lane's band and the amd64
+// lane's absolute 0x600000 band share the band consts); every
 // other native road refuses by name (the proc anchors' own law —
-// the runner joins the linux/amd64 lanes with their own cuts); the
+// the runner joins the linux/arm64 lane with its own cut); the
 // wasm road lowers the plain bodies (never called there).
 // spawn takes the task body's PLAIN ENTRY address (the raw entry
 // crossing — intrinsics.native.fn_sym hands it) and answers the
@@ -11,8 +13,11 @@
 // join refuses as stale — the generation law, Find B adopted by
 // design); death ends the calling task and never returns. The
 // bodies run on k.alloc stacks (absolute pointers, 16KiB spans);
-// the runner's fixed tables ride the static band past the thread
-// table (the band-seat DECISION's one reservation).
+// the runner's fixed tables ride the static band past the static
+// ladder's claim word (the band-seat DECISION's one reservation —
+// the same offsets [33992, 37128) on both lanes; on the amd64 road
+// they sit at absolute 0x600000+off, provably below the bump's
+// first-block reach).
 // spawn a task: `body` is the fn's plain entry address
 // (`intrinsics.native.fn_sym(body_fn)` — the ptr carries the raw
 // word whole); the task enqueues on the FIFO ready queue and runs

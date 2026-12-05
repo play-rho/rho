@@ -58,3 +58,34 @@ pub fn rt_fns_bytes_amd64(names: Vec[string]) -> Result[[]u8, string] {
   }
   return a.finish();
 }
+// the symtab-binding twin (W.ulc cut 3's amd64 lane — the battery's
+// extractor for the runner kernels): the ULC kernels' trap seqs
+// call fn_rt.panic, whose backtrace tail reads the rt_symtab
+// anchor — the family form binds the anchor at the tail padding so
+// the rel32 fixups resolve (a structural pin reads the words, not
+// the displacement noise; the real image binds the anchor inside
+// the module emitter's own tail)
+pub fn rt_fns_bytes_amd64_symtab(names: Vec[string]) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let mut i: usize = 0;
+  while i < names.len() {
+    a.label("fn_" + names.get(i).get());
+    match rt_emit_amd64(names.get(i).get(), mut a) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    i += 1;
+  }
+  while a.bytes.len() % 8 != 0 {
+    a.emit8(0);
+  }
+  a.label("rt_symtab");
+  let mut p: usize = 0;
+  while p < 8 {
+    a.emit8(0);
+    p += 1;
+  }
+  return a.finish();
+}

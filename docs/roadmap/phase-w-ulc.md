@@ -386,10 +386,69 @@ pins each artifact's own pool texts — a fixture that lost its
 refusal wiring names itself) and rides gate leg 2b, whose wave now
 ends with the fly (cap 300). Suite 764/764; fmt fixpoints on all
 touched files. **THE NAMED REMAINDER** (the ladder's next cells):
-the amd64/linux runner lanes (the anchors refuse by name there
-today), cut 4's `Task[T]`/panic/stack laws, cut 7's spec rows; the
+cut 4's `Task[T]`/panic/stack laws, cut 7's spec rows; the
 selfcli cache re-mints per the staleness law on the next self-road
 consumer.
+
+**THE AMD64/LINUX LANE LANDS (2026-12-05, session 218 — the
+remainder's first cell closed)**: the five kernels re-derived for
+the SysV road in `backends/native/rt_amd64_ulc.rho` (547 lines,
+twinned against the mac file — the band offsets are THAT file's
+own consts, `GCELL_BASE` untouched; the addressing is the road's:
+BSS_BASE 0x600000 + offset, every access a fresh imm32 load, the
+re-find law's absolute form). THE BAND SEAT IS PROVABLE HERE: the
+bump's cell seeds gcells at 37128, so the first heap block lands
+at 70024+gbytes — the band [33992, 37128) rides ~33KB below it in
+demand-zero bss no allocator class can reach (the linux bump never
+reuses; the spawn mark's canary cannot be clobbered). THE ABI
+DIFFERENCES NAMED AT THE SEAT: SysV parks the resume ON THE STACK
+(the synthetic return slot carries fn_sym's raw entry — the birth
+ctx seeds ONE row, the parked SP = top−16, the body enters at
+rsp ≡ 8, every nested call lands aligned) and there is NO window
+base register — the mac lane's x27 twins all became imm32 cells.
+The scratch/dead-across table re-derived (the sharp difference:
+only rax/rcx/rdx/rsi/rdi die across k.alloc here — but the LAW
+stands, every band address re-derives fresh), the call-frame law
+(≡8 entry, the prologue reaches ≡0, calls naked), the join's
+parked-handle stack slot (the mac x11 law's amd64 twin), the
+reap/death tail whole (k.free the honest no-op, the shape kept).
+THE LOWER'S ROAD GATE: `road == 3 || road == 1` (the arm64-linux
+road refuses by name — the runner joins it with its own cut, the
+refusal text names the landed lanes). TWO ENCODER SEATS: the IMM32
+imul form `mn_imul_r64_imm` (the row ladder; the imm8 form would
+silently wrap) and THE LATENT SIB FIX — `mn_mov_r_mr`'s rm=100
+arm never emitted its SIB byte (the load twin of the store's H3
+cut-7c fix; the next instruction's bytes were eaten as the SIB —
+latent since the form was written, first hit by the kernels'
+[rsp] scratch reads, pinned at `48 8B 04 24`). THE JUDGMENT:
+battery_ulc 6 → 9 rows (the family's structural pins at the symtab
+anchor + the E2E's byte-identical double-build + the arm64 road's
+named refusal); the fly builds the six amd64 artifacts through the
+vehicle and judges them AT BUILD LEVEL always (ELF magic,
+EM_X86_64, the pool texts byte-pinned) and EXECUTES them when a
+warm linux/amd64 lane exists (cold SKIPs by the probe's
+convention — the exec law is the tier-2 smoke's
+`native_smoke_dlnx.sh` ulc leg: rc + stdout + the named refusal
+texts per fixture); the mac streams' bytes and order unchanged.
+THE SCRATCH FILE LAW HELD: the session's probe file
+(`zz_bnv2_probe.rho`) left the tree before the commit; the empty
+stub test row the lane's first draft carried was removed — the
+arm64 refusal row stands alone and pins the refusal text. **THE
+EXEC LANE FLEW AT THE LANDING AND CAUGHT A REAL RUNTIME DEFECT**
+(the build-level pins' own blind spot, the mac lane's first-flight
+class again): the birth SP seed stored `top` where the switch's
+resume rets THROUGH the parked row (`rsp = [ctx+48]; ret` pops
+`[rsp]`) — every byte pin passed and the first exec SEGV'd, the
+ret reading demand-zero `[top]` and jumping to 0. The heal is the
+seed's `-16` (`lea rsi,[rdx-16]; mov [ctx+48],rsi` — the row must
+name the qword the entry rides), re-pinned at
+`48 8D 72 F0` + `48 89 71 30` (spawn grows +4 B; the family
+total stays 2152 — the extractor's pad-to-8 tail absorbs it).
+Green-after:
+the fly's exec lane 5/5 byte-stable on ALL SIX fixtures on BOTH
+roads (mac native + amd64 under docker/qemu, rc + stdout + the
+named refusal texts), `ulc ok 66` answering on the SysV lane —
+the tier-2 smoke's ulc leg owns the standing release-time exec.
 
 ### CUT 4 — the `Task[T]` surface
 

@@ -327,6 +327,21 @@ pub fn mn_imul_r64(mut a: Asm, dr: i32, sr: i32) {
   let m = 192 | (dr & 7) << 3 | sr & 7;
   a.emit8(m as u8);
 }
+// imul dr, sr, imm32 (REX.W 69 /r id — W.ulc cut 3's amd64 lane:
+// the ULC handle table's 48-byte row ladder, the arm64 madd's
+// twin; the IMM32 form is emitted ALWAYS — the imm8 form (the 6B
+// opcode) would silently wrap a future imm past 127).
+// Assembler-pinned (the F15 law): imul r10, r11, 48 rides the
+// 69-form bytes 4D 69 D3 30 00 00 00; imul rax, rcx, 48 =
+// 48 69 C1 30 00 00 00
+pub fn mn_imul_r64_imm(mut a: Asm, dr: i32, sr: i32, imm: i32) {
+  let rex = 72 | dr >> 3 << 2 | sr >> 3;
+  a.emit8(rex as u8);
+  a.emit8(105);
+  let m = 192 | (dr & 7) << 3 | sr & 7;
+  a.emit8(m as u8);
+  a.emit32le(imm as u32);
+}
 // mov dr8, [br] (8A /r mod=00 — the byte load twin of
 // mn_movb_mr_r8; the composite cores' sign move and value shifts)
 pub fn mn_ldrb_r8(mut a: Asm, dr: i32, br: i32) {
@@ -456,8 +471,20 @@ pub fn mn_mov_r_mr(mut a: Asm, dr: i32, br: i32) {
     a.emit8(m as u8);
     a.emit8(0);
   } else {
-    let m = (dr & 7) << 3 | br & 7;
-    a.emit8(m as u8);
+    let mut m = (dr & 7) << 3 | br & 7;
+    // the rsp/r12 SIB law (the store twin mn_mov_mr_r's own fix,
+    // H3 cut 7c — the load twin never needed it until W.ulc cut
+    // 3's amd64 kernels read their stack scratch at [rsp]): rm=100
+    // in mod=00 means a SIB byte FOLLOWS; without it the next
+    // instruction's bytes are eaten as the SIB and the load reads
+    // a scaled-index garbage address
+    if (br & 7) == 4 {
+      m = (dr & 7) << 3 | 4;
+      a.emit8(m as u8);
+      a.emit8(36);
+    } else {
+      a.emit8(m as u8);
+    }
   }
 }
 // mov [r64], r64 (REX.W 89 /r, mod=00 — the indirect store).

@@ -303,7 +303,57 @@ fi
             || fail "the amd64 register harness: ($gout)"
         printf '%s\n' "$gout" | grep -q '^rc=0$' \
             || fail "the amd64 register harness rc: ($gout)"
-        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac host leg — D2d mac row green); D2d cut 3 — the callback seat (qsort into the rho comparator, both ELF roads, rc=0); D2f cut 1 — the real-library row (alpine's own libz, the GNU-hash dep reader, the compress2/uncompress roundtrip rc=0 on both ELF roads); D2f cut 3's open twin CLOSED — the amd64 callee-saved register harness (the .so road's SysV file pinned around the allocator-carrying export, drift-free)"
+        # W.ulc cut 3's amd64 lane — THE RUNNER FAMILY'S EXEC LEG
+        # (the fly's conditional section owns the build-level
+        # judgement; this smoke owns the RUNS, the standing tier-2
+        # law): all six fixtures ride the self compiler's
+        # linux/amd64 road and exec under docker — rc, the stdout
+        # marker, and the named refusal text judged per fixture.
+        # THE DETERMINISM LAW: the fixtures repeat-run byte-stable
+        # by the profile's own shape (cooperative, single-runner,
+        # FIFO), so one judged run per fixture answers here; the
+        # fly's 5-run A/B on the mac road owns the repeat-run
+        # invariant
+        ulc_expect() {
+            FX="$1"; RC_WANT="$2"; OUT_WANT="$3"; ERR_WANT="$4"
+            cp "libs/compiler/ulc_$FX.rho" "$TMP/ulc_$FX.rho"
+            cap 120 ./build/rho-self build "$TMP/ulc_$FX.rho" \
+                --target=linux/amd64 >"$TMP/ulc-$FX.log" 2>&1 \
+                || fail "rho-self ulc-$FX amd64 build: $(tail -1 "$TMP/ulc-$FX.log")"
+            [ -s "$TMP/ulc_$FX.linux-amd64" ] || fail "no ulc-$FX amd64 artifact"
+            chmod +x "$TMP/ulc_$FX.linux-amd64"
+            uout=$(cap 55 docker run --rm --platform linux/amd64 \
+                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                   sh -c '/smoke/ulc_'"$FX"'.linux-amd64 < /dev/null 2>&1'; true)
+            urc=$(cap 55 docker run --rm --platform linux/amd64 \
+                  -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                  sh -c '/smoke/ulc_'"$FX"'.linux-amd64 </dev/null >/dev/null 2>&1; echo $?')
+            [ "$urc" = "$RC_WANT" ] || fail "ulc-$FX exec: expected rc=$RC_WANT, got '$urc' ($uout)"
+            case "$uout" in
+                *"$OUT_WANT"*) ;;
+                *) fail "ulc-$FX stdout missing [$OUT_WANT]: ($uout)" ;;
+            esac
+            if [ -n "$ERR_WANT" ]; then
+                uerr=$(cap 55 docker run --rm --platform linux/amd64 \
+                       -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                       sh -c '/smoke/ulc_'"$FX"'.linux-amd64 < /dev/null 2>&1 >/dev/null'; true)
+                case "$uerr" in
+                    *"$ERR_WANT"*) ;;
+                    *) fail "ulc-$FX stderr missing [$ERR_WANT]: ($uerr)" ;;
+                esac
+            fi
+        }
+        for fx in e2e recycle join_once full death_outside stale_join; do
+            case "$fx" in
+                e2e)           ulc_expect "$fx" 0   "ulc ok 66" "" ;;
+                recycle)       ulc_expect "$fx" 0   "ulc recycle ok slot 1 gen 1 then 3" "" ;;
+                join_once)     ulc_expect "$fx" 101 "ulc join-once first 77" "task: stale join (the handle's generation is gone)" ;;
+                full)          ulc_expect "$fx" 101 "ulc full armed slot 64 gen 1 live 64" "task: the live task table is full (64)" ;;
+                death_outside) ulc_expect "$fx" 101 "" "task: death outside a task" ;;
+                stale_join)    ulc_expect "$fx" 101 "ulc stale proof slot 1 gen 1 then 3" "task: stale join (the handle's generation is gone)" ;;
+            esac
+        done
+        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac host leg — D2d mac row green); D2d cut 3 — the callback seat (qsort into the rho comparator, both ELF roads, rc=0); D2f cut 1 — the real-library row (alpine's own libz, the GNU-hash dep reader, the compress2/uncompress roundtrip rc=0 on both ELF roads); D2f cut 3's open twin CLOSED — the amd64 callee-saved register harness (the .so road's SysV file pinned around the allocator-carrying export, drift-free); W.ulc cut 3's amd64 lane — the runner family execs whole (six fixtures, rc + stdout + the named refusal texts judged)"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

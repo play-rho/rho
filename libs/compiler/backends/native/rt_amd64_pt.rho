@@ -108,6 +108,11 @@ use rt_amd64_os.emit_path_open_amd64;
 use rt_amd64_os.emit_futex_wait_amd64;
 use rt_amd64_os.emit_futex_wake_amd64;
 use rt_amd64_os.emit_task_switch_amd64;
+use rt_amd64_ulc.emit_task_spawn_amd64;
+use rt_amd64_ulc.emit_task_yield_amd64;
+use rt_amd64_ulc.emit_task_join_amd64;
+use rt_amd64_ulc.emit_task_count_amd64;
+use rt_amd64_ulc.emit_task_death_amd64;
 use rt_amd64_os.emit_thread_spawn_amd64;
 use rt_amd64_os.emit_thread_join_amd64;
 use rt_amd64_os.emit_path_rename_amd64;
@@ -291,6 +296,31 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   // the resume point rides the stack, the ret pops it)
   if name == "k.task_switch" {
     emit_task_switch_amd64(mut a);
+    return Result.Ok(0);
+  }
+  // W.ulc cut 3's amd64 lane — the runner kernels over the SysV
+  // switch seat (rt_amd64_ulc.rho; the band consts are the mac
+  // lane's own offsets addressed absolutely at 0x600000 + off —
+  // the lane's band-seat and scratch laws live in that file's
+  // header, the twin's own record)
+  if name == "k.task_spawn" {
+    emit_task_spawn_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.task_yield" {
+    emit_task_yield_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.task_join" {
+    emit_task_join_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.task_count" {
+    emit_task_count_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.task_death" {
+    emit_task_death_amd64(mut a);
     return Result.Ok(0);
   }
   if name == "k.futex_wait" {
