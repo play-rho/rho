@@ -461,6 +461,58 @@ returning a value, a task panicking), the count seat's honesty
 under nested spawns, the stack-overflow law (one limit word per
 task, the host's own page-guard class).
 
+**THE EXECUTED DESIGN (registered 2026-12-05, docs-first off the
+RFC's decided rows and cut 3's landed kernels; the code follows in
+its own commit):**
+
+- **The surface**: `Task[T]` is a struct wrapping the handle word
+  (`std.task`'s own type, one field). `task.spawn_t[T](f: fn() ->
+  T) -> Task[T]` mints the closure pair's plain entry (the RFC's
+  "+1-move carrier law": the +1 the mint pays is the +1 the
+  join's move consumes) — the generic fn's monomorphized entry
+  crosses `fn_sym` whole; `Task.join(t) -> T` joins ONCE and
+  moves the result out. `task.yield()`/`task.count()` keep their
+  raw faces. The cut-3 raw surface (`task_spawn/join/death` over
+  i64 words) STAYS — it is the kernels' own ABI, not a second
+  user surface.
+- **The result cell**: the row's exit lane (+16) carries a
+  k.alloc'd slot for T (`i64`-shaped T may ride the lane raw —
+  the boxed form is the only shape this cut lands, one law both
+  roads); the task body's RETURN is the death tail's write
+  (`*slot = result` then `task_death(flag)`), the join moves the
+  slot out and frees it. The task body for `spawn_t` is a minted
+  wrapper fn (the closure call + the death write), the same mint
+  shape the closure pair already has.
+- **The panic law**: the row's state lane gains DEAD-PANICKED
+  (state 4) beside DEAD (2) — the task body's panic prints its
+  own frame chain at the death (the trampoline's fp = 0, the
+  walker's task-root stop — cut 3's shape) and the death tail
+  marks the row; `Task.join` on a DEAD-PANICKED row panics at the
+  join seat — `panic: task: joined a panicked task`, exit 101,
+  the join site's frame in the print, the runner continuing.
+  Deterministic, defined, no catch (the RFC's own wording).
+- **The stack law**: cut 3's ctx already carries the limit word
+  (+56) — cut 4 wires the SWITCH to publish the incoming task's
+  limit into the runner's current-limit cell (the mac lane's
+  window, the amd64 lane's absolute cell), so the runtime's
+  exhaustion check reads the CURRENT task's limit by one
+  indirection; main's limit seeds at the runner's start. Overflow
+  inside a task is the catalog's own `panic: stack overflow` with
+  the task's frame chain; the death tail cannot run past a blown
+  stack (the runner reclaims; the blown-stack exception is the
+  RC table's registered fallback). `RHO_TASK_STACK` rides the
+  startup init seat (the module's own `__init_offsets` face
+  reads env once and writes the band's stack-size cell — the
+  kernels read the cell at every spawn; unset keeps the default),
+  `RHO_TASK_FUEL` the testrun precedent's fuel seat.
+- **The band deltas**: the row gains the result-slot lane (+40 in
+  the handle table's 48-byte rows — the next lane beside next) or
+  the slot rides the ctx; the spawn kernel writes it, the death
+  kernel writes `*slot`, the join kernel moves + frees. Both
+  lanes (mac + amd64) land in the same commit, byte pins
+  re-derived, the fly's family extended by the result fixture and
+  the panicked-join fixture (the RFC's three-shape family).
+
 ### CUT 5 — the RC interaction + the refusal matrix
 
 The profile's RC table lands in code: a switch point releases
