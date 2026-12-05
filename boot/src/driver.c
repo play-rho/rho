@@ -329,7 +329,12 @@ static int delegate_native(const Cli *c) {
     }
     usize n = strlen(src_abs);
     char *base = arena_strndup(g_ar, src_abs, n);
+    char *slash = strrchr(base, '/');
     char *dot = strrchr(base, '.');
+    // W.dropext: the basename's last dot only — a dot in a
+    // directory component must never cut the stem (the artifact
+    // lands beside the source)
+    if (dot && slash && dot < slash) dot = 0;
     if (dot) *dot = 0;
     const char *art = arena_sprintf(g_ar, "%s.%s", base, arch);
     if (c->out && strcmp(art, c->out) != 0) {
@@ -390,7 +395,12 @@ int drv_build(const Cli *c) {
     if (!c->out) {
         usize n = strlen(c->paths[0]);
         char *base = arena_strndup(g_ar, c->paths[0], n);
+        char *slash = strrchr(base, '/');
         char *dot = strrchr(base, '.');
+        // W.dropext: the basename's last dot only — a dot in a
+        // directory component must never cut the stem (the
+        // artifact lands beside the source)
+        if (dot && slash && dot < slash) dot = 0;
         if (dot) *dot = 0;
         out = arena_sprintf(g_ar, "%s.wasm", base);
     }

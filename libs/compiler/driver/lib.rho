@@ -597,11 +597,19 @@ pub fn build_full(path: string, debug: bool) -> Result[BuildOut, string] {
 }
 // the wrapper's own stem derivation (zz_selfcli's drop_ext twin):
 // the artifact lands beside the source path the wrapper normalized
-// (the A7 staging law moves <stem>.* back beside the original)
+// (the A7 staging law moves <stem>.* back beside the original).
+// The basename's last dot only (W.dropext, 2026-12-05) — a dot in
+// a directory component must never cut the stem
 fn drop_ext(p: string) -> string {
+  let mut start: usize = 0;
+  for i in 0..len(p) {
+    if p[i] == 47 {
+      start = i + 1;
+    }
+  }
   let mut at: usize = 0;
   let mut seen = false;
-  for i in 0..len(p) {
+  for i in start..len(p) {
     if p[i] == 46 {
       at = i;
       seen = true;

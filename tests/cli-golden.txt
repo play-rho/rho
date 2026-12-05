@@ -193,6 +193,19 @@ eq Stats(42)
 [beta]
 done
 [exit 0]
+== ./build/rho build /tmp/cli-dropext/a.b/prog.rho
+[exit 0]
+== ls /tmp/cli-dropext/a.b/prog.wasm
+/tmp/cli-dropext/a.b/prog.wasm
+[exit 0]
+== ./build/rho build /tmp/cli-dropext/a.b/plain
+[exit 0]
+== ls /tmp/cli-dropext/a.b/plain.wasm
+/tmp/cli-dropext/a.b/plain.wasm
+[exit 0]
+== sh -c test ! -e /tmp/cli-dropext/a.wasm && echo beside
+beside
+[exit 0]
 == ./build/rho pkg
 rho: pkg needs a sub-verb: init | add | install | lock | vendor | build
 usage:

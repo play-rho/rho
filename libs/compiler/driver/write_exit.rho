@@ -11,11 +11,21 @@
 // restores.
 use std.io;
 use std.process;
-// the wrapper's own stem derivation (zz_selfcli's drop_ext twin)
+// the wrapper's own stem derivation (zz_selfcli's drop_ext twin):
+// the basename's last dot only (W.dropext, 2026-12-05) — a dot in
+// a directory component must never cut the stem, so the artifact
+// lands beside the source (a dotted dir + an extensionless basename
+// used to lose it one level up: /tmp/a.b/plain built /tmp/a.wasm)
 pub fn drop_ext(p: string) -> string {
+  let mut start: usize = 0;
+  for i in 0..len(p) {
+    if p[i] == 47 {
+      start = i + 1;
+    }
+  }
   let mut at: usize = 0;
   let mut seen = false;
-  for i in 0..len(p) {
+  for i in start..len(p) {
     if p[i] == 46 {
       at = i;
       seen = true;

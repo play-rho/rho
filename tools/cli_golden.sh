@@ -78,6 +78,19 @@ cp tests/canary/seed.rho /tmp/cli-build-default/prog.rho
 row ./build/rho build /tmp/cli-build-default/prog.rho
 row ls /tmp/cli-build-default/prog.wasm
 row wasmtime run /tmp/cli-build-default/prog.wasm
+# W.dropext: the stem cuts at the basename's last dot only — a
+# dotted directory must not steal the artifact one level up (the
+# extensionless basename is the live trigger: /tmp/a.b/plain used
+# to build /tmp/cli-dropext/a.wasm; the dotted basename keeps
+# landing beside the source — the heal must not overreach)
+rm -rf /tmp/cli-dropext && mkdir -p /tmp/cli-dropext/a.b
+cp tests/canary/seed.rho /tmp/cli-dropext/a.b/prog.rho
+cp tests/canary/seed.rho /tmp/cli-dropext/a.b/plain
+row ./build/rho build /tmp/cli-dropext/a.b/prog.rho
+row ls /tmp/cli-dropext/a.b/prog.wasm
+row ./build/rho build /tmp/cli-dropext/a.b/plain
+row ls /tmp/cli-dropext/a.b/plain.wasm
+row sh -c 'test ! -e /tmp/cli-dropext/a.wasm && echo beside'
 # pkg's own seats: the bare sub-verb and install's two refusals
 # (no manifest — the fixture parent carries no rho.toml, only its
 # app/ and dep/ do; extra arguments)
