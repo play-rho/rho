@@ -749,3 +749,213 @@ test "ulc cut 3 amd64: the arm64 lane refuses the anchors by name" {
     },
   }
 }
+test "ulc cut 5: the refusal matrix — every blocking seat reachable from a task body refuses at build" {
+  // THE CAPABILITY INTERLOCK's own family (the named refusal beats
+  // the hang): the reach walk rides BOTH task-anchor intercepts —
+  // the typed spawn_t gate (the closure, or a named fn) and the
+  // raw task_spawn anchor (the fn_sym-named body) — and refuses AT
+  // BUILD naming the seat. One fixture per shape (the call-graph
+  // law's own: direct, helper fn, nested closure, helper ->
+  // helper), one per seat family (Mutex.with, Channel.recv,
+  // RwLock.write, Atomic.wait — the truly-blocking set over
+  // std.sync plus the futex pair); each refusal fixture is
+  // single-seat so the text pins cleanly. The negative control
+  // (ulc_blk_ok — the yield-surface family alone) builds clean AND
+  // rides the fly as the eleventh fixture, the walk's non-overreach
+  // proof every flight. The refusal fixtures ride NO flight (they
+  // refuse the vehicle's build on purpose).
+  match build_native_mac("libs/compiler/ulc_blk_direct.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "Mutex.with"));
+      assert(str_contains(e, "the capability interlock"));
+    },
+    Result.Ok(_) => {
+      printf("ulc blk direct SILENTLY BUILT (the reach walk is gone)\n");
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_blk_helper.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "Mutex.with"));
+      assert(str_contains(e, "the capability interlock"));
+    },
+    Result.Ok(_) => {
+      printf("ulc blk helper SILENTLY BUILT (the walk's helper expansion is gone)\n");
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_blk_closure.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "Channel.recv"));
+      assert(str_contains(e, "the capability interlock"));
+    },
+    Result.Ok(_) => {
+      printf("ulc blk closure SILENTLY BUILT (the walk's closure descent is gone)\n");
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_blk_transitive.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "RwLock.write"));
+      assert(str_contains(e, "the capability interlock"));
+    },
+    Result.Ok(_) => {
+      printf("ulc blk transitive SILENTLY BUILT (the walk's transitive expansion is gone)\n");
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_blk_raw.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "Atomic.wait"));
+      assert(str_contains(e, "the capability interlock"));
+    },
+    Result.Ok(_) => {
+      printf("ulc blk raw SILENTLY BUILT (the raw intercept's walk is gone)\n");
+      assert(false);
+    },
+  }
+  // THE NEGATIVE CONTROL: the yield-surface body builds clean —
+  // the walk's non-overreach half (the fly judges its runs)
+  match build_native_mac("libs/compiler/ulc_blk_ok.rho") {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      printf("ulc blk ok build refused: {}\n", e);
+      assert(false);
+    },
+  }
+}
+test "ulc cut 3 amd64: the arm64 lane refuses the TYPED anchor by name (the road gate's typed twin)" {
+  // THE ROAD GATE'S TYPED TWIN (the coverage walk's gap): the cut-4
+  // typed fixture through the arm64 verb refuses by the SAME text —
+  // the typed intercept rides the shared gate (the anchors seat on
+  // the mac and linux/amd64 roads only; the raw row above pins the
+  // raw fixture's half, this pins the typed fixture's)
+  let none3: Vec[string] = Vec.default();
+  match build_native_os_dl("libs/compiler/ulc_result.rho", "arm64", 0, false, none3, none3, none3, "") {
+    Result.Ok(_) => {
+      printf("ulc typed arm64 build SILENTLY SUCCEEDED (the typed road gate is gone)\n");
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the task anchors ride the mac and linux/amd64 native roads today"));
+    },
+  }
+}
+test "ulc typed face: the lower's refusal lanes refuse by name (the build's own interlocks)" {
+  // THE TYPED FACE'S REFUSAL LANES (the coverage walk's gap, one
+  // batched row — battery builds are case-capped): each fixture is
+  // single-seat so the firing text pins cleanly. THE PIN'S TRUTH
+  // LAW: the refusal that actually fires is the pin — the unit
+  // body reaches the typed mint's own seat (the raw-surface note
+  // rides it); the six-field struct reads SCALAR at row_lanes_of
+  // this cut, so ITS firing text is the scalar lane's, while the
+  // NINE-lane array row reaches the ret-seats seat; the non-Task
+  // join and the mut capture are CHECKER-refused first (the lower's
+  // named seats sit beside them for the shapes the checker
+  // accepts). Each fixture rides no flight (they refuse the
+  // vehicle's build on purpose; nottask/mutcap refuse every road —
+  // the // expect: header marks them for the gate's build legs)
+  match build_native_mac("libs/compiler/ulc_t2_unit.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "spawn_t takes a fn() -> T returning a value"));
+      assert(str_contains(e, "the unit task rides the raw surface"));
+    },
+    Result.Ok(_) => {
+      printf("ulc t2 unit SILENTLY BUILT (the mint's unit seat is gone)\n");
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_t2_wide.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "spawn_t's scalar result rides the i64/i32/f64/f32 lanes this cut"));
+    },
+    Result.Ok(_) => {
+      printf("ulc t2 wide SILENTLY BUILT (the scalar-lane interlock is gone)\n");
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_t2_wide9.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "spawn_t's result rides the ret seats' simple rows this cut"));
+    },
+    Result.Ok(_) => {
+      printf("ulc t2 wide9 SILENTLY BUILT (the ret-seats interlock is gone)\n");
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_t2_nottask.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "no overload of 'task_join_t' matches the argument types"));
+    },
+    Result.Ok(_) => {
+      printf("ulc t2 nottask SILENTLY BUILT (the checker's Task-row seat is gone)\n");
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_t2_mutcap.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "cannot capture the mut value binding 'i'"));
+      assert(str_contains(e, "values copy; managed views capture"));
+    },
+    Result.Ok(_) => {
+      printf("ulc t2 mutcap SILENTLY BUILT (the capture law is gone)\n");
+      assert(false);
+    },
+  }
+}
+test "ulc env levers: the family carries the levers' own texts" {
+  // THE ENV LEVERS' POOL PIN (the fly's env-judgment section owns
+  // the live runs; this row pins the fuel fixture's own texts — a
+  // lost knob scan names itself): the fixture's answer, the two
+  // knob names riding the init seat's scans, and the burn seat's
+  // trip text (the yield kernel rides the image whole)
+  match build_native_mac("libs/compiler/ulc_t2_fuel.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 116u8, 50u8, 32u8, 102u8, 117u8, 101u8, 108u8, 32u8, 111u8, 107u8]))));
+      assert(has_bytes(b, kb(vec_of([82u8, 72u8, 79u8, 95u8, 84u8, 65u8, 83u8, 75u8, 95u8, 70u8, 85u8, 69u8, 76u8]))));
+      assert(has_bytes(b, kb(vec_of([82u8, 72u8, 79u8, 95u8, 84u8, 65u8, 83u8, 75u8, 95u8, 83u8, 84u8, 65u8, 67u8, 75u8]))));
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 116u8, 97u8, 115u8, 107u8, 32u8, 102u8, 117u8, 101u8, 108u8, 32u8, 105u8, 115u8, 32u8, 115u8, 112u8, 101u8, 110u8, 116u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc t2 fuel build refused: {}\n", e);
+      assert(false);
+    },
+  }
+}
+test "ulc typed face: the join2/env/str proofs carry their own texts" {
+  // THE TYPED FACE'S SECOND CUT'S POOL PIN (the fly judges the
+  // runs; this row pins each artifact's own pool texts): the
+  // one-join law's armed mark + the stale text (the generation
+  // law's typed twin), the captured-env lane's answer (the mint's
+  // healed I64-RAW env cell), and the managed result's ride (the
+  // slot lane's literal)
+  match build_native_mac("libs/compiler/ulc_t2_join2.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 116u8, 50u8, 32u8, 106u8, 111u8, 105u8, 110u8, 50u8, 32u8, 102u8, 105u8, 114u8, 115u8, 116u8, 32u8]))));
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 104u8, 97u8, 110u8, 100u8, 108u8, 101u8, 39u8, 115u8, 32u8, 103u8, 101u8, 110u8, 101u8, 114u8, 97u8, 116u8, 105u8, 111u8, 110u8, 32u8, 105u8, 115u8, 32u8, 103u8, 111u8, 110u8, 101u8, 41u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc t2 join2 build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_t2_env.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 116u8, 50u8, 32u8, 101u8, 110u8, 118u8, 32u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc t2 env build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_t2_str.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 116u8, 50u8, 32u8, 115u8, 116u8, 114u8, 32u8]))));
+      assert(has_bytes(b, kb(vec_of([116u8, 121u8, 112u8, 101u8, 100u8, 32u8, 115u8, 116u8, 114u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc t2 str build refused: {}\n", e);
+      assert(false);
+    },
+  }
+}

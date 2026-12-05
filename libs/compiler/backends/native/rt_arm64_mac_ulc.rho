@@ -226,11 +226,16 @@ fn ulc_row_arm64(mut a: Asm, slot: i32, rd: i32) {
 fn ulc_env_scan_arm64_mac(mut a: Asm, name: string, base: string, cell: i64, floor: i64, cap_shift: i64) {
   let nm = base + "m";
   let nlov = base + "ov";
-  // x9 = envp — [x27 + 0x7EFFFF8] (the guard band's top-8; the
-  // offset rides the movz/movk ladder — 0x7EFFFF8 = 0xFFF8 |
-  // 0x7EF << 16)
+  // x9 = envp — [x27 + 0x7EFFFFF8] (the guard band's top-8, the
+  // entry stub's own store seat; the offset rides the movz/movk
+  // ladder — 0x7EFFFFF8 = 0xFFF8 | 0x7EFF << 16. THE LADDER'S
+  // HEAL (the env-judgment flight's find): the movk carried 0x7EF,
+  // building 0x07EFFFF8 — a dead demand-zero cell one nibble-class
+  // below the capture seat — so the scan walked nothing and both
+  // levers (RHO_TASK_STACK, RHO_TASK_FUEL) kept their defaults
+  // silently, every build, from the seat's landing)
   mn_movz(mut a, 9, 65528);
-  mn_movk16(mut a, 9, 2031);
+  mn_movk16(mut a, 9, 32511);
   mn_add_rr(mut a, 9, 27, 9);
   mn_ldr_x(mut a, 9, 9);
   mn_cbz(mut a, 9, base + "dn");
@@ -271,15 +276,22 @@ fn ulc_env_scan_arm64_mac(mut a: Asm, name: string, base: string, cell: i64, flo
   mn_sub_imm(mut a, 13, 13, 1);
   mn_b(mut a, base + "cp");
   a.label(base + "mt");
-  // the decimal parse: x10 = the value start, x11 = the value
+  // the decimal parse: x10 = the value start, x11 = the value,
+  // x14 holds the radix 10 (the amd64 twin's imul-10/add-digit
+  // shape). THE RADIX LADDER'S HEAL (the env-judgment flight's
+  // second find): the madd rode the DIGIT as the multiplier and
+  // xzr as the addend — every decimal parsed to 0, the bounds
+  // then rejected every value, and the scan could never write —
+  // both levers dead a second way, beside the ladder's cell
   mn_movz(mut a, 11, 0);
+  mn_movz(mut a, 14, 10);
   a.label(base + "pd");
   mn_ldrb_imm(mut a, 12, 10, 0);
   mn_cbz(mut a, 12, base + "wr");
   mn_sub_imm(mut a, 12, 12, 48);
   mn_subs_imm(mut a, 31, 12, 9);
   mn_bcond(mut a, base + "wr", 8);
-  mn_madd(mut a, 11, 11, 12, 31);
+  mn_madd(mut a, 11, 11, 14, 12);
   mn_add_imm(mut a, 10, 10, 1);
   mn_b(mut a, base + "pd");
   a.label(base + "wr");

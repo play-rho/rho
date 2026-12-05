@@ -306,7 +306,8 @@ fi
         # W.ulc cut 3's amd64 lane — THE RUNNER FAMILY'S EXEC LEG
         # (the fly's conditional section owns the build-level
         # judgement; this smoke owns the RUNS, the standing tier-2
-        # law): all six fixtures ride the self compiler's
+        # law): all six cut-3 fixtures AND the four cut-4 typed
+        # fixtures ride the self compiler's
         # linux/amd64 road and exec under docker — rc, the stdout
         # marker, and the named refusal text judged per fixture.
         # THE DETERMINISM LAW: the fixtures repeat-run byte-stable
@@ -343,7 +344,7 @@ fi
                 esac
             fi
         }
-        for fx in e2e recycle join_once full death_outside stale_join; do
+        for fx in e2e recycle join_once full death_outside stale_join result panic_join nest ovf; do
             case "$fx" in
                 e2e)           ulc_expect "$fx" 0   "ulc ok 66" "" ;;
                 recycle)       ulc_expect "$fx" 0   "ulc recycle ok slot 1 gen 1 then 3" "" ;;
@@ -351,9 +352,13 @@ fi
                 full)          ulc_expect "$fx" 101 "ulc full armed slot 64 gen 1 live 64" "task: the live task table is full (64)" ;;
                 death_outside) ulc_expect "$fx" 101 "" "task: death outside a task" ;;
                 stale_join)    ulc_expect "$fx" 101 "ulc stale proof slot 1 gen 1 then 3" "task: stale join (the handle's generation is gone)" ;;
+                result)        ulc_expect "$fx" 0   "ulc typed 42" "" ;;
+                panic_join)    ulc_expect "$fx" 101 "ulc panic armed" "task: joined a panicked task" ;;
+                nest)          ulc_expect "$fx" 0   "ulc nest inner 2 outer 42 0" "" ;;
+                ovf)           ulc_expect "$fx" 101 "ulc ovf armed" "stack overflow" ;;
             esac
         done
-        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac host leg — D2d mac row green); D2d cut 3 — the callback seat (qsort into the rho comparator, both ELF roads, rc=0); D2f cut 1 — the real-library row (alpine's own libz, the GNU-hash dep reader, the compress2/uncompress roundtrip rc=0 on both ELF roads); D2f cut 3's open twin CLOSED — the amd64 callee-saved register harness (the .so road's SysV file pinned around the allocator-carrying export, drift-free); W.ulc cut 3's amd64 lane — the runner family execs whole (six fixtures, rc + stdout + the named refusal texts judged)"
+        say "leg 4 ok: D2-LNX cut 3 — the rho-built .so loads under musl (dlopen + dlsym through the export hash); cut 3b — the load-time binding (the lazy-init thunks, the calls cross) on BOTH ELF roads; cut 4c — the static merge (the prebound archive call, exit 62); cut 5 — the C variadic tail (printf's extras, the AL law, both ELF roads + the mac host leg — D2d mac row green); D2d cut 3 — the callback seat (qsort into the rho comparator, both ELF roads, rc=0); D2f cut 1 — the real-library row (alpine's own libz, the GNU-hash dep reader, the compress2/uncompress roundtrip rc=0 on both ELF roads); D2f cut 3's open twin CLOSED — the amd64 callee-saved register harness (the .so road's SysV file pinned around the allocator-carrying export, drift-free); W.ulc cut 3's amd64 lane — the runner family execs whole (ten fixtures — cut 3's six plus cut 4's typed result, panicked-join, nested count, stack-overflow — rc + stdout + the named refusal texts judged)"
     else
         say "leg 4 SKIP: docker/alpine absent — the D2-LNX legs ride the interpreter's cache"
     fi

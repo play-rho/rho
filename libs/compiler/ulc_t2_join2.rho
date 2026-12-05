@@ -1,0 +1,28 @@
+// ulc_t2_join2 — the typed face's ONE-JOIN law as a LIVE run (the
+// generation law's typed twin): main spawns ONCE through spawn_t,
+// the FIRST task_join_t answers the body's 42 (the row's slot lane
+// moving out), and the SECOND join rides the stale arm — the
+// generation is gone after the first join freed the slot — "task:
+// stale join (the handle's generation is gone)", exit 101. The
+// armed mark prints before the second join, so stdout carries the
+// first answer ("ulc t2 join2 first 42") on both verdicts.
+// Deterministic by the profile's own law (cooperative,
+// single-runner, FIFO — no timing rides the verdict); the stale
+// text's backtrace shape is the join-once fixture's own (the fly
+// judges it byte-stable across runs).
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  let mut first: i64 = 0;
+  unsafe {
+    let t = spawn_t(fn() -> i64 {
+      return 42;
+    });
+    first = task_join_t(t);
+    printf("ulc t2 join2 first {}\n", first);
+    let second = task_join_t(t);
+    printf("never {}\n", second);
+  }
+  return 0;
+}

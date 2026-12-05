@@ -1,0 +1,21 @@
+// ulc_t2_unit — the W.ulc typed face's UNIT-BODY refusal lane (the
+// lower's own interlock): spawn_t takes a fn() -> T RETURNING A
+// VALUE — the unit task rides the raw surface (task_spawn +
+// task_join). The unit literal reaches the typed mint and refuses
+// AT BUILD naming the seat ("spawn_t takes a fn() -> T returning a
+// value (the unit task rides the raw surface)"). Judged as a build
+// refusal by battery_ulc; it refuses the native roads' builds on
+// purpose and rides no flight (the wasm road lowers the plain
+// bodies, so the gate's wasm leg builds it whole).
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  unsafe {
+    let t = spawn_t(fn() {
+      return;
+    });
+    task_join_t(t);
+  }
+  return 0;
+}

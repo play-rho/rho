@@ -1,0 +1,22 @@
+// ulc_t2_wide9 — the W.ulc typed face's ret-seats refusal lane (the
+// lane-row shape): nine i64 lanes ride the row surface, and the mac
+// lane's eight-GPR ret seats refuse the ninth by name — "spawn_t's
+// result rides the ret seats' simple rows this cut" (the amd64
+// lane's five-seat bound is stricter still; the text is one). The
+// fixed-arity row's own cap holds here (9 x 8 = 72 bytes, well
+// under the 512 inline cap — the refusal is the SEATS', not the
+// size's). Judged as a build refusal by battery_ulc; it refuses the
+// native roads' builds on purpose and rides no flight.
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  unsafe {
+    let t = spawn_t(fn() -> [i64; 9] {
+      return [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    });
+    let a = task_join_t(t);
+    printf("never {}\n", a[0] as i64);
+  }
+  return 0;
+}

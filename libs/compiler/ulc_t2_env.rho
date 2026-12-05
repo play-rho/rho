@@ -1,0 +1,30 @@
+// ulc_t2_env — the captured-env lane as a LIVE run (the typed
+// face's closure carrier end to end): main's local x rides the
+// closure's env box through spawn_t's mint — the pair's env lane
+// parked into the carrier, the minted wrapper's reload, the body's
+// read — and task_join_t answers 42 (7 + 35). The env cell rides
+// the carrier I64-RAW (the mint's healed law: the box head's
+// ABSOLUTE word, full width — the window-offset view truncated it
+// past 4GiB and the wrapper faulted at the box head). Deterministic
+// by the profile's own law; the one answer line is byte-stable
+// across runs. The mac native road flies it (the vehicle +
+// tools/ulc_e2e_fly.sh): "ulc t2 env 42", rc 0.
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  let x: i64 = 7;
+  let mut got: i64 = 0;
+  unsafe {
+    let t = spawn_t(fn() -> i64 {
+      return x + 35;
+    });
+    got = task_join_t(t);
+  }
+  if got == 42 {
+    printf("ulc t2 env {}\n", got);
+    return 0;
+  }
+  printf("ulc t2 env bad {}\n", got);
+  return 1;
+}

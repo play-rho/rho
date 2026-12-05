@@ -1,0 +1,776 @@
+// lowtaskcall.rho — the task anchors' call lane (the 2,000-line
+// law's carve from lowcallsite.rho, the lowfnval precedent: the
+// body moved VERBATIM, the use block is exactly the names the body
+// references, the lane's laws live in the body's own comments).
+// The whole W.ulc cut-4/5 task-call lane lives here: the refusal
+// matrix's reach walk (the capability interlock — blk_* and the
+// seat table), the typed spawn mint (low_task_spawn_t), and the
+// typed join mint (low_task_join_t). The intercepts stay in
+// lowcallsite.rho (low_call's name table names these; both the raw
+// and the typed gates ride the walk from there — no use cycle:
+// this file stands on check/parse/model/lower_state alone)
+use model;
+use model.Val;
+use model.IrTy;
+use model.BinKind;
+use model.CmpKind;
+use model.IrOp;
+use model.Term;
+use model.IrParam;
+use model.func_new;
+use model.block_new;
+use check.Ty;
+use check.same;
+use check.expr_ty;
+use check.syms_of;
+use parse.Node;
+use parse.NodeKind;
+use std.collections.Vec;
+use lower_state.Lower;
+use lower_state.LowExprCore;
+use lower_state.materialize;
+use lower_state.lanes00;
+use lower_tymap.row_lanes_of;
+use lower_tymap.ir_ty;
+use lowhelp.row_ir_ty_of;
+use lowhelp.ty_of_lane;
+use lowhelp.row_base_of;
+use lowhelp.vec1;
+use lowhelp.layout_for;
+use lowhelp.new_block;
+use lowret.ret_row_seats;
+// W.ulc cut 5 — THE REFUSAL MATRIX (the reach walk). The §27-2
+// blocking seats — the truly-blocking set over std.sync's public
+// surface plus the futex pair — each with its one-line why:
+//   Mutex.with   — the scoped guard parks on the lock word while
+//                  held; under the single cooperative runner a
+//                  contended lock never releases (the holder is
+//                  the parked runner itself)
+//   RwLock.read  — parks on the state word while a writer holds
+//                  the bit
+//   RwLock.write — parks on the state word while any reader (or
+//                  the bit) holds it
+//   Channel.send — the bounded ring parks on the slot's sequence
+//                  word when full (the bool answers CLOSED, not
+//                  full — full truly parks)
+//   Channel.recv — parks on the slot's sequence word while no
+//                  sender has published
+//   Atomic.wait  — §27-2's futex wait parks on the cell
+//                  (intrinsic 59; the checker stamps the id on
+//                  the node, scope-free)
+// Every seat rides the METHOD shape (UFCS is §9.3's never list).
+// THE WALK: a worklist BFS from the task body's AST Node — the
+// typed gate's closure (or named fn) and the raw gate's
+// fn_sym-named body — descending statements and expressions;
+// every same-module free-fn call expands into the helper's own
+// body (the resolution low_call itself rides: syms_of's fns map,
+// the single non-generic free-fn row alone — std kernels and
+// imports never expand, so printf/task_spawn lower plain and the
+// walk stays bounded); nested closures enter the worklist as
+// their own bodies; the visited guard — keyed by the body node's
+// span offset (one module text, one offset per position) — folds
+// cycles and repeats. A seat match refuses AT BUILD with one
+// stable text (the seat name splices in): the named refusal
+// beats the hang. THE VETO: when a seat-named method's receiver
+// resolves CLEANLY to a non-seat owner, the name is the user's
+// own non-blocking method and the walk stands down; an
+// unresolvable receiver (a helper body's own binding, out of
+// this walk's scope) keeps the seat. THE ALIVE BAND: the module
+// releases each fn's AST body the moment its own lower completes
+// (P8 lever 4 — rho structs alias, the release frees the shared
+// node), so a body declared and lowered BEFORE the spawner is
+// gone when the gate fires; the walk verifies every body whose
+// AST is still alive — the spawned closures (the typed face's
+// canonical shape, alive inside the spawner's own tree) and the
+// fns declared after it — and a released body lowers unverified
+// rather than falsely refusing (the refusal stays exact). The
+// walk emits nothing — clean bodies lower byte-identical (the
+// fly's pins prove it).
+// THE REFUSAL (one stable text; the seat name splices in)
+fn blk_refuse(mut lw: Lower, seat: string) {
+  lw.err = "lowering: the task body reaches " + seat + " — a blocking seat would hang the single cooperative runner (the capability interlock); the yield surfaces are the task's only waits";
+}
+fn blk_seen_has(seen: Vec[u32], off: u32) -> bool {
+  let mut i: usize = 0;
+  while i < seen.len() {
+    if seen.get(i).get() == off {
+      return true;
+    }
+    i += 1;
+  }
+  return false;
+}
+// the same-module free-fn resolution (the call lane's own route,
+// narrowed): one non-generic free-fn row in the current module's
+// symbol table — the walk expands only that shape (methods,
+// generics, overloads and imports keep their own seats at their
+// own call names; the syms rows outlive the bodies, so a released
+// row still resolves and its body answers None)
+pub fn blk_resolve_fn(lw: Lower, name: string) -> Option[Node] {
+  if let Option.Some(ms) = syms_of(lw.ck, lw.ck.cur_mod) {
+    if let Option.Some(overs) = ms.fns.get(name) {
+      if overs.len() == 1 {
+        let f = overs.get(0).get().f;
+        if f.kind == NodeKind.Fn && f.owner == "" && f.gparams.len() == 0 {
+          return Option.Some(f);
+        }
+      }
+    }
+  }
+  return Option.None;
+}
+// the seat table: the method's NAME picks the row, the intrinsic
+// id decides the futex seat scope-free, and the receiver's
+// cleanly-resolved owner may veto (the user's own same-named
+// method)
+fn blk_seat_of(mut lw: Lower, e: Node) -> string {
+  if e.kind != NodeKind.Method {
+    return "";
+  }
+  if e.intr >= 48 {
+    if e.intr == 59 {
+      return "Atomic.wait";
+    }
+    return "";
+  }
+  let seat = if e.name == "with" {
+    "Mutex.with"
+  } else if e.name == "read" {
+    "RwLock.read"
+  } else if e.name == "write" {
+    "RwLock.write"
+  } else if e.name == "send" {
+    "Channel.send"
+  } else if e.name == "recv" {
+    "Channel.recv"
+  } else if e.name == "wait" {
+    "Atomic.wait"
+  } else {
+    ""
+  };
+  if seat == "" {
+    return "";
+  }
+  let owner = if e.name == "with" {
+    "Mutex"
+  } else if e.name == "read" || e.name == "write" {
+    "RwLock"
+  } else if e.name == "send" || e.name == "recv" {
+    "Channel"
+  } else {
+    "Atomic"
+  };
+  // THE VETO: a clean non-owner resolution is the user's own
+  // method — stand down. A failed resolution (a helper body's
+  // own binding) keeps the seat
+  if let Option.Some(recv) = e.lhs {
+    let rt = expr_ty(mut lw.ck, recv, Option.None);
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+      return seat;
+    }
+    match rt {
+      Ty.App(oname, _, _) => {
+        if oname != owner {
+          return "";
+        }
+      },
+      _ => {},
+    }
+  }
+  return seat;
+}
+// the visited guard at the push seat (the pop seat re-checks)
+fn blk_push_body(mut wl: Vec[Node], mut seen: Vec[u32], b: Node) {
+  if blk_seen_has(seen, b.span.off) {
+    return;
+  }
+  wl.push(b);
+}
+// THE WALK: one recursive descent over a body Node (fn decls and
+// closures carry their statements in .body; every other kind
+// descends its payloads kind-agnostically), answering the first
+// seat name in pre-order or "" clean. New bodies (closures and
+// same-module helper fns) join the worklist; the BFS driver
+// below pops them.
+fn blk_walk(mut lw: Lower, n: Node, mut wl: Vec[Node], mut seen: Vec[u32]) -> string {
+  let k = n.kind;
+  if k == NodeKind.Closure {
+    blk_push_body(mut wl, mut seen, n);
+    return "";
+  }
+  if k == NodeKind.Method {
+    let seat = blk_seat_of(mut lw, n);
+    if seat != "" {
+      return seat;
+    }
+  }
+  if k == NodeKind.Call {
+    // a helper-fn call expands into the helper's own body (the
+    // current module's free fns only — the header's law)
+    if let Option.Some(cl) = n.callee {
+      if cl.kind == NodeKind.Path && cl.segs.len() == 1 {
+        match blk_resolve_fn(lw, cl.segs.get(0).get()) {
+          Option.Some(hf) => {
+            blk_push_body(mut wl, mut seen, hf);
+          },
+          Option.None => {},
+        }
+      }
+    }
+  }
+  // the vec payloads (statements, call args, match arms, struct
+  // literals, patterns)
+  let mut vi: usize = 0;
+  while vi < n.stmts.len() {
+    let s = blk_walk(mut lw, n.stmts.get(vi).get(), mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+    vi += 1;
+  }
+  vi = 0;
+  while vi < n.args.len() {
+    let s = blk_walk(mut lw, n.args.get(vi).get(), mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+    vi += 1;
+  }
+  vi = 0;
+  while vi < n.arms.len() {
+    let s = blk_walk(mut lw, n.arms.get(vi).get(), mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+    vi += 1;
+  }
+  vi = 0;
+  while vi < n.fvals.len() {
+    let s = blk_walk(mut lw, n.fvals.get(vi).get(), mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+    vi += 1;
+  }
+  vi = 0;
+  while vi < n.pats.len() {
+    let s = blk_walk(mut lw, n.pats.get(vi).get(), mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+    vi += 1;
+  }
+  vi = 0;
+  while vi < n.fpats.len() {
+    let s = blk_walk(mut lw, n.fpats.get(vi).get(), mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+    vi += 1;
+  }
+  // the option payloads (the spawnsee precedent's own map, the
+  // statement and expression shapes whole)
+  if let Option.Some(x) = n.callee {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.lhs {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.rhs {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.cond {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.then_blk {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.else_blk {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.scrutinee {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.guard {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.idx {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.lo {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.hi {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.init {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.body {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.tail {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.expr1 {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.count {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.fill {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.rng_lo {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.rng_hi {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  if let Option.Some(x) = n.fpat {
+    let s = blk_walk(mut lw, x, mut wl, mut seen);
+    if s != "" {
+      return s;
+    }
+  }
+  return "";
+}
+// the BFS driver: pop a body, walk it, repeat — the visited set
+// folds the call graph's cycles. A released body (body None, P8
+// lever 4) answers clean — the alive band's own law
+fn task_body_reach_seat(mut lw: Lower, body: Node) -> string {
+  let mut wl: Vec[Node] = Vec.default();
+  let mut seen: Vec[u32] = Vec.default();
+  wl.push(body);
+  let mut qi: usize = 0;
+  while qi < wl.len() {
+    let cur = wl.get(qi).get();
+    qi += 1;
+    if blk_seen_has(seen, cur.span.off) {
+      continue;
+    }
+    seen.push(cur.span.off);
+    if let Option.Some(bn) = cur.body {
+      let seat = blk_walk(mut lw, bn, mut wl, mut seen);
+      if seat != "" {
+        return seat;
+      }
+    }
+  }
+  return "";
+}
+// the gate's own step: walk the body Node in hand — a seat sets
+// lw.err and answers true (both task-anchor intercepts ride this;
+// the walk never emits, so a refusal leaves the stream clean and
+// a clean body lowers byte-identical)
+pub fn blk_gate_refuses(mut lw: Lower, bodyn: Option[Node]) -> bool {
+  match bodyn {
+    Option.Some(bn) => {
+      let seat = task_body_reach_seat(mut lw, bn);
+      if seat != "" {
+        blk_refuse(mut lw, seat);
+        return true;
+      }
+    },
+    Option.None => {},
+  }
+  return false;
+}
+// W.ulc cut 4 — THE TYPED SPAWN MINT (task.spawn_t[T](f: fn() ->
+// T) -> Task[T]): the RFC's +1-move carrier law whole. The mint
+// evaluates f's pair (the +1s MOVE — nothing releases here), allocs
+// the result slot (the +1 the join's move consumes) and the
+// carrier (k.alloc(32): wrap@+16, entry@+24, env@+32, slot@+40 —
+// the E2 thread carrier's own shape with the slot lane), mints the
+// wrapper fn (THE CLOSURE BODY'S OWN MINT SHAPE: a sub-IrFunc
+// appended to the shared closure bag, entered through the spawn
+// kernel's birth trampoline with the carrier as param 0 — the
+// closure call, the death write into the slot, the carrier's and
+// the env's moved +1s released, then the raw death kernel with the
+// flag-clear word), and tags the spawn (x0 = carrier | 1 — the raw
+// surface's plain entries are even, the tag is unambiguous). The
+// wrapper's name rides k.taskw$ + the parent fn + the site counter
+// (deterministic across builds — the byte-stable answer law; the
+// reach BFS counts the SymAddr mint as a live edge, the callback
+// mint's own law). THE RESULT SHAPE: T lands in the slot packed
+// lane-wise (8-byte and 4-byte lanes — the unbox walk's own
+// arithmetic, no LHDR: the slot is raw bytes); wide rows the
+// native roads would unbox refuse by name this cut (the ret-seats
+// hole is cut 5's row). The slot's bytes MOVE lane by lane: T's
+// own managed lanes pass through with their counts untouched
+// (their walkers and stamps are cut 5's RC interaction).
+pub fn low_task_spawn_t[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val {
+  // W.ulc cut 5 — THE REFUSAL MATRIX rides the typed gate first:
+  // the body is the closure expr (or a named fn passed as the fn
+  // value); every §27-2 blocking seat reachable from it refuses
+  // AT BUILD — before any emission
+  let farg0 = e.args.get(0).get();
+  let mut bodyn: Option[Node] = Option.None;
+  if farg0.kind == NodeKind.Closure {
+    bodyn = Option.Some(farg0);
+  } else if farg0.kind == NodeKind.Path && farg0.segs.len() == 1 {
+    bodyn = blk_resolve_fn(lw, farg0.segs.get(0).get());
+  }
+  if blk_gate_refuses(mut lw, bodyn) {
+    return Val.I64(0);
+  }
+  // T from the fn's return row (the checker's own inference bound
+  // it at the call site)
+  let ft = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let mut rt_t = Ty.Unit;
+  let mut nargs: i32 = -1;
+  match ft {
+    Ty.Fn(ps, rs) => {
+      nargs = len(ps) as i32;
+      if len(rs) == 1 {
+        rt_t = rs[0];
+      }
+    },
+    _ => {},
+  }
+  if nargs != 0 || same(rt_t, Ty.Unit) {
+    lw.err = "lowering: spawn_t takes a fn() -> T returning a value (the unit task rides the raw surface)";
+    return Val.I64(0);
+  }
+  // the call's own type names the Task[T] instance (the checker's
+  // resolution — the struct row the mint answers)
+  let ct = expr_ty(mut lw.ck, e, Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let rel = match row_lanes_of(lw.ck, lw.ls, mut lw.es, rt_t) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(ro) => {
+      ro
+    },
+  };
+  let mut sz: i64 = 0;
+  match rel {
+    Option.Some(ls3) => {
+      if lw.native && !ret_row_seats(ls3, lw.ck.road) {
+        lw.err = "lowering: spawn_t's result rides the ret seats' simple rows this cut";
+        return Val.I64(0);
+      }
+      let n3: u32 = ls3.len() as u32;
+      let mut q: u32 = 0;
+      while q < n3 {
+        let lk = ls3.get(q as usize).get();
+        if lk == 1 || lk == 3 {
+          sz += 8;
+        } else {
+          sz += 4;
+        }
+        q += 1;
+      }
+    },
+    Option.None => {
+      let it = ir_ty(rt_t);
+      if !(it == IrTy.I64 || it == IrTy.I32 || it == IrTy.F64 || it == IrTy.F32) {
+        lw.err = "lowering: spawn_t's scalar result rides the i64/i32/f64/f32 lanes this cut";
+        return Val.I64(0);
+      }
+      if it == IrTy.I64 || it == IrTy.F64 {
+        sz = 8;
+      } else {
+        sz = 4;
+      }
+    },
+  }
+  // 1. the pair (the +1s move — the mint releases nothing here,
+  // the thread spawn's own law)
+  let pv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(ft));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let pair = materialize(mut lw, pv, IrTy.Fn2);
+  let entry = lw.f.emit(lw.cur, IrTy.I64, IrOp.SlotGet(0, Val.Reg(pair), 0));
+  let envb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.SlotGet(0, Val.Reg(pair), 1));
+  // 2. the result slot (the +1 the join's move consumes) — the
+  // payload address rides the carrier; the block's header stays
+  // with the retain
+  let slotb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(sz))));
+  let _sr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(slotb)));
+  let slotp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(slotb), Val.I64(16)));
+  // 3. THE WRAPPER MINT (the closure body's own shape: param 0 is
+  // the box — here the carrier; the body is pure IR, no user AST)
+  let wname = "k.taskw$" + lw.f.name + "$" + format("{}", lw.nclos as i64);
+  lw.nclos += 1;
+  let mut wf = func_new(wname, IrTy.Bool, true);
+  wf.push_block(block_new(0));
+  let cp = wf.param(IrTy.Ref);
+  wf.blocks.get(0).get().params.push(IrParam { reg: cp, ty: IrTy.Ref });
+  let en = wf.emit(0, IrTy.I64, IrOp.Load(IrTy.I64, Val.Reg(cp), 8));
+  // THE ENV CELL'S I64-RAW LAW (the +40 slot lane's own law, the
+  // captured-env flight's find): the cell rides the carrier as the
+  // box head's ABSOLUTE word — a Ref-typed load lands the lane-0
+  // window-offset view and the pair rebuild's lane park (the pair's
+  // lanes ride widened i64) would sxtw through the 32-bit view,
+  // dropping the base rebase the load had just paid (the segfault's
+  // exact seat: x0 = the truncated offset, fault at box+16)
+  let ev = wf.emit(0, IrTy.I64, IrOp.Load(IrTy.I64, Val.Reg(cp), 16));
+  let sl = wf.emit(0, IrTy.Ref, IrOp.Load(IrTy.Ref, Val.Reg(cp), 24));
+  // the carrier's own +1 dies at the load (the mint paid it) —
+  // the param rides the payload, the release takes the block
+  let cblk = wf.emit(0, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(cp), Val.I64(16)));
+  let _rc = wf.emit(0, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(cblk))));
+  // the closure pair, rebuilt from the carrier's lanes — CallFn's
+  // own ABI (the box rides param 0 IMPLICITLY from the pair's lane
+  // 1; the declared args start at x1/rsi, so the env is NOT a
+  // declared arg — the phantom seat shifted nothing for a 0-param
+  // body but broke the wasm signature law and mis-seated any
+  // future paramful face)
+  let pr = wf.vregs_typed(IrTy.Fn2, lanes00());
+  wf.emit_at(0, pr, IrOp.SlotSet(0, Val.Reg(pr), Val.Reg(en), 0));
+  wf.emit_at(0, pr, IrOp.SlotSet(0, Val.Reg(pr), Val.Reg(ev), 1));
+  match rel {
+    Option.Some(ls3) => {
+      let base = wf.vregs_typed(row_ir_ty_of(rt_t, ls3), ls3);
+      wf.emit_at(0, base, IrOp.CallFn(Val.Reg(pr), Vec.default(), ls3.len() as u32));
+      let mut bo: u32 = 0;
+      let n3: u32 = ls3.len() as u32;
+      let mut q: u32 = 0;
+      while q < n3 {
+        let lk = ls3.get(q as usize).get();
+        let lt = ty_of_lane(lk);
+        let _st = wf.emit(0, IrTy.I32, IrOp.Store(lt, Val.Reg(sl), Val.Reg(base + q), bo));
+        if lk == 1 || lk == 3 {
+          bo += 8;
+        } else {
+          bo += 4;
+        }
+        q += 1;
+      }
+    },
+    Option.None => {
+      let it = ir_ty(rt_t);
+      let rs = wf.emit(0, it, IrOp.CallFn(Val.Reg(pr), Vec.default(), 1));
+      let _st = wf.emit(0, IrTy.I32, IrOp.Store(it, Val.Reg(sl), Val.Reg(rs), 0));
+    },
+  }
+  // the env's moved +1 dies after the call — the store ran first,
+  // the result's bytes are out before the box can drop
+  let _re = wf.emit(0, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(ev))));
+  // the raw death (the flag-clear word — the join's tell rides the
+  // slot lane, never this word)
+  let _dx = wf.emit(0, IrTy.I64, IrOp.Call("k.task_death", vec1(Val.I64(0))));
+  wf.set_term(0, Term.Trap("task: the death tail fell off"));
+  lw.clos.push(wf);
+  // 4. the carrier (the mint's own +1: the wrapper consumes it)
+  let carb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(32))));
+  let _cr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(carb)));
+  let waddr = lw.f.vreg(IrTy.I64);
+  lw.f.emit_at(lw.cur, waddr, IrOp.SymAddr(wname));
+  let _w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I64, Val.Reg(carb), Val.Reg(waddr), 16));
+  let _w2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I64, Val.Reg(carb), Val.Reg(entry), 24));
+  // the env cell (+32) rides I64-RAW beside the slot lane — the
+  // Ref-typed store's 32-bit window view truncated the box head's
+  // absolute (the mac heap sits past 4GiB) and the wrapper's
+  // full-width reload inherited the truncation
+  let _w3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I64, Val.Reg(carb), Val.Reg(envb), 32));
+  // the +24 slot lane is I64-RAW (not the Ref window-offset
+  // convention): the spawn kernel reads it whole into the row's +40
+  // lane and the raw join answer hands it back as an absolute I64 —
+  // a Ref-typed store would land the 32-bit window offset and the
+  // kernel's full-word read would inherit the truncation. The
+  // wrapper's own Ref load keeps working beside it (its 32-bit load
+  // + base rebase reconstructs the same absolute)
+  let _w4 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I64, Val.Reg(carb), Val.Reg(slotp), 40));
+  // 5. THE TAGGED SPAWN (the raw kernel, the tag bit set — the word
+  // carries the carrier's PAYLOAD, block + 16). THE TAG'S ROAD LAW:
+  // the arm64 entries are 4-aligned, so the mac road tags bit 0
+  // (a plain entry is always even); the amd64 entries are
+  // byte-aligned and often ODD, so the linux/amd64 road tags
+  // BIT 63 — the text and the heap live below 2^63 there, and
+  // adding i64::MIN flips the bit carry-free (the kernel untags
+  // with the shift pair)
+  let tagv: i64 = if lw.ck.road == 3 {
+    1
+  } else {
+    -9223372036854775807 - 1
+  };
+  let cpay = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(carb), Val.I64(16)));
+  let tagged = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Add, Val.Reg(cpay), Val.I64(tagv)));
+  let tm = materialize(mut lw, Val.Reg(tagged), IrTy.I64);
+  let h = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.task_spawn", vec1(Val.Reg(tm))));
+  // 6. Task[T]{ h: h } — the struct literal's own shape (the box
+  // is k.alloc'd at the layout's size, the handle stores at the
+  // field's offset; the rc rewrites own the box's counts whole)
+  match layout_for(mut lw, ct) {
+    Result.Err(msg) => {
+      lw.err = "lowering: the task value's " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(l) => {
+      let p = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(l.size as i64))));
+      if l.walker > 0 {
+        let _ws = lw.f.emit(lw.cur, IrTy.I32, IrOp.WalkStampId(Val.Reg(p), l.walker));
+      }
+      let _w = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I64, Val.Reg(p), Val.Reg(h), l.offs.get(0).get()));
+      return Val.Reg(p);
+    },
+  }
+}
+// W.ulc cut 4 — THE TYPED JOIN MINT (task.join_t(t: Task[T]) ->
+// T): the RFC's one-move consumer (the face's shape delta is
+// named at the intercept above). The raw kernel answers the slot
+// payload's address for a typed row (bit 0 flagging
+// DEAD-PANICKED); the mint decodes, traps at the seat on the
+// panic bit (the join site's frame in the print — the classic
+// lane's exit 101; a task-side joiner dies its own panicked
+// death instead, the runner continuing), loads T's lanes out of
+// the slot (the move — the +1 the mint paid is the +1 this move
+// consumes), and frees the slot. T's own managed lanes ride the
+// move whole (the counts pass through untouched); their walkers
+// and stamps are cut 5's RC interaction. The wasm/plain road
+// keeps the surface's own body below (never called there).
+pub fn low_task_join_t[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val {
+  // T from the arg's Task[T] instance (the checker's own
+  // resolution carried the element)
+  let at = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let mut rt_t = Ty.Unit;
+  match at {
+    Ty.App(nm, iargs, _) => {
+      if nm == "Task" && len(iargs) == 1 {
+        rt_t = iargs[0];
+      }
+    },
+    _ => {},
+  }
+  if same(rt_t, Ty.Unit) {
+    lw.err = "lowering: task_join_t takes a Task[T] value";
+    return Val.I64(0);
+  }
+  let tv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(at));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let tbo = match layout_for(mut lw, at) {
+    Result.Err(msg) => {
+      lw.err = "lowering: the task value's " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(l) => {
+      l
+    },
+  };
+  let tb = row_base_of(tv);
+  let h = lw.f.emit(lw.cur, IrTy.I64, IrOp.Load(IrTy.I64, Val.Reg(tb), tbo.offs.get(0).get()));
+  let w = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.task_join", vec1(Val.Reg(h))));
+  let sb = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.And, Val.Reg(w), Val.I64(1)));
+  let tb2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Ne, Val.Reg(sb), Val.I64(0)));
+  let trap_b = new_block(mut lw);
+  let cont_b = new_block(mut lw);
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(tb2), trap_b, Vec.default(), cont_b, Vec.default()));
+  lw.f.set_term(trap_b, Term.Trap("task: joined a panicked task"));
+  lw.cur = cont_b;
+  lw.dead = false;
+  let slot = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.And, Val.Reg(w), Val.I64(-2)));
+  let jrel = match row_lanes_of(lw.ck, lw.ls, mut lw.es, rt_t) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(ro) => {
+      ro
+    },
+  };
+  let mut jv = Val.I64(0);
+  match jrel {
+    Option.Some(ls3) => {
+      let base = lw.f.vregs_typed(row_ir_ty_of(rt_t, ls3), ls3);
+      let n3: u32 = ls3.len() as u32;
+      let mut bo: u32 = 0;
+      let mut q: u32 = 0;
+      while q < n3 {
+        let lk = ls3.get(q as usize).get();
+        let lt = ty_of_lane(lk);
+        lw.f.emit_at(lw.cur, base + q, IrOp.Load(lt, Val.Reg(slot), bo));
+        if lk == 1 || lk == 3 {
+          bo += 8;
+        } else {
+          bo += 4;
+        }
+        q += 1;
+      }
+      jv = Val.Reg(base);
+    },
+    Option.None => {
+      let it = ir_ty(rt_t);
+      jv = Val.Reg(lw.f.emit(lw.cur, it, IrOp.Load(it, Val.Reg(slot), 0)));
+    },
+  }
+  // the slot's +1 dies here (the move consumed it)
+  let hb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(slot), Val.I64(16)));
+  let _hr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(hb))));
+  return jv;
+}

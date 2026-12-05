@@ -1,0 +1,31 @@
+// ulc_t2_wide — the W.ulc typed face's WIDE-RESULT refusal lane
+// (the struct shape): spawn_t's answer rides the ret seats' SIMPLE
+// rows this cut, and a six-field struct return refuses at the lower
+// naming its lane. THE FIRING SEAT (the pin's truth, the probe's
+// find): a struct row reads SCALAR at row_lanes_of this cut, so the
+// refusal that fires is the scalar lane's text — "spawn_t's scalar
+// result rides the i64/i32/f64/f32 lanes this cut"; the ret-seats
+// row's own text fires on the lane-row shape (ulc_t2_wide9's
+// [i64; 9]). Judged as a build refusal by battery_ulc; it refuses
+// the native roads' builds on purpose and rides no flight.
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+struct W {
+  a: i64,
+  b: i64,
+  c: i64,
+  d: i64,
+  e: i64,
+  f: i64,
+}
+fn main() -> i32 {
+  unsafe {
+    let t = spawn_t(fn() -> W {
+      return W { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6 };
+    });
+    let w = task_join_t(t);
+    printf("never {}\n", w.a as i64);
+  }
+  return 0;
+}

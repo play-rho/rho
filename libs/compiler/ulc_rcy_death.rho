@@ -1,0 +1,61 @@
+// ulc_rcy_death — the W.ulc cut-5 RC table's DEATH-HEAVY leg. Main
+// loops N=2000 spawn/join cycles through the TYPED face —
+// spawn_t + task_join_t — so the run pays 2000 births and 2000
+// deaths (ctx + stack + result slot + carrier alloc/free each;
+// the wrapper's env+carrier release pair at every death; the
+// death kernel's stack free + dead-ctx reap). The body answers its own
+// cycle's counter through the capture-free static pattern the fly
+// family proves (ulc_nest's static law): main writes the static
+// before each spawn, the body reads it on its own stack during
+// the join's wait — the cooperative law makes the one answer
+// deterministic. THE CAPTURE SHAPE IS RECORDED, NOT RIDDEN: the
+// task-text's closure form (return i) refuses at check ("cannot
+// capture the mut value binding"), and the immutable-copy form
+// segfaults (rc 139, one immutable i64 capture — the mint's env
+// lane never flew with a live env; the fly's ten closures are all
+// capture-free). The defect is the probe's own find, recorded in
+// the phase row. RC-free i64 padding between cycles stretches the
+// run into the sample window without touching the census
+// (register arithmetic only — no heap object, no retain/release).
+// Deterministic by the cooperative profile's own law
+// (single-runner, thread-affine, FIFO — no preemption): the
+// answer line is byte-stable across runs, the repeat-run
+// invariant. The probe's home is tools/probe-ulcrc/
+// (assemble.py, census.py, measure.sh); the fixtures live beside
+// the fly's family because the runner's only build lane — boot's
+// in-process driver.build_native_mac — resolves module deps from
+// the source path's root, and a tools/-rooted vehicle cannot
+// resolve the driver package (the vehicle
+// libs/compiler/zz_probe_ulcrc_build.rho carries the probe's own
+// two-fixture family; the standing vehicle zz_ulc_e2e_build.rho
+// and the fly are untouched, and these names are NOT added to
+// either).
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+// the body's answer seat: main writes it before each spawn, the
+// body reads it at its own run (during the join's wait, before
+// main's next write — the cooperative law's determinism)
+static mut cur: i64 = 0;
+fn main() -> i32 {
+  let mut acc: i64 = 0;
+  let mut i: i64 = 0;
+  while i < 2000 {
+    cur = i;
+    unsafe {
+      let t = spawn_t(fn() -> i64 {
+        return cur;
+      });
+      acc += task_join_t(t);
+    }
+    // the RC-free pad (the same law as the yield leg's pad)
+    let mut j: i64 = 0;
+    while j < 1600000 {
+      acc = acc * 6364136223846793005 + 1442695040888963407;
+      j += 1;
+    }
+    i += 1;
+  }
+  printf("ulc rcy death ok {}\n", acc);
+  return 0;
+}

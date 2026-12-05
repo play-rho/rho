@@ -1,0 +1,36 @@
+// ulc_blk_transitive — the W.ulc cut-5 refusal matrix's
+// TRANSITIVE shape: the task body calls one helper, the helper
+// calls another, and the second calls RwLock.write — the write
+// claim parks on the state word while any reader (or the writer
+// bit) holds it, so under the single cooperative runner the park
+// never drains. The walk's worklist expands helper into helper
+// (the visited guard folds cycles) and refuses AT BUILD naming
+// the seat two frames deep. Both helpers are declared AFTER
+// main: the module releases each fn's body the moment its own
+// lower completes (P8 lever 4), so the walk verifies the alive
+// band (the walk's own header names the law). Judged as a build
+// refusal by battery_ulc; it refuses the fly's build on purpose
+// and rides no flight.
+// concurrent: true
+use std.sync.RwLock;
+use std.task.spawn_t;
+fn main() -> i32 {
+  unsafe {
+    let _ = spawn_t(fn() -> i64 {
+      let mut rw = RwLock.new(0i64);
+      step(mut rw);
+      return 1;
+    });
+  }
+  return 0;
+}
+fn step(mut rw: RwLock[i64]) {
+  dive(mut rw);
+  return;
+}
+fn dive(mut rw: RwLock[i64]) {
+  rw.write(fn(v: i64) {
+    printf("never {}\n", v);
+  });
+  return;
+}

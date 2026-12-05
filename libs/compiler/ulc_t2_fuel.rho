@@ -1,0 +1,48 @@
+// ulc_t2_fuel — the W.ulc env levers as LIVE runs (the byte pins'
+// own flight, the typed face): main arms the entry stub's envp
+// capture (the std.process.environ reference — the scan's own
+// design law: an unarmed build reads the zero cell and keeps the
+// defaults), then spawns a task whose body hits three cooperative
+// points (task_yield) and answers 0; main joins and prints
+// "ulc t2 fuel ok", rc 0 — the unlimited default. THE ENV LAWS the
+// fly's expect_env judges (both deterministic: fixed cells, fixed
+// frames, no timing):
+//   unset            "ulc t2 fuel ok", rc 0
+//   RHO_TASK_FUEL=1  the budget holds one unit, the burn-to-zero
+//                    seat trips the runner's own named panic —
+//                    "task: the task fuel is spent" — the body's
+//                    row dies DEAD-PANICKED, the runner continues,
+//                    and the typed join refuses by name ("task:
+//                    joined a panicked task"), exit 101
+//   RHO_TASK_STACK=1024  the birth stack rides the cell's floor
+//                    (the init seat's 1024 floor), the wrapper's
+//                    carrier work plus the body's frames overflow
+//                    it — "stack overflow", exit 101: the cell
+//                    provably sizes the birth stack
+// concurrent: true
+use std.process.environ;
+use std.task.spawn_t;
+use std.task.task_join_t;
+use std.task.task_yield;
+fn main() -> i32 {
+  // the arming reference: the env family's kernels ride the module
+  // (the entry stub captures envp; the scan reads it at the first
+  // spawn's init seat — the walk's answer is unused by design)
+  let _ = environ();
+  let mut got: i64 = 0;
+  unsafe {
+    let t = spawn_t(fn() -> i64 {
+      task_yield();
+      task_yield();
+      task_yield();
+      return 0;
+    });
+    got = task_join_t(t);
+  }
+  if got == 0 {
+    printf("ulc t2 fuel ok\n");
+    return 0;
+  }
+  printf("ulc t2 fuel bad {}\n", got);
+  return 1;
+}

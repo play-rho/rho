@@ -1,0 +1,61 @@
+// ulc_rcy_yield — the W.ulc cut-5 RC table's YIELD-HEAVY leg. Main
+// spawns ONE task through the raw face; the body loops N=100000
+// cooperative points (task_yield between RC-free i64 arithmetic
+// pads — plain register arithmetic, no heap object touched, so no
+// retain/release can ride the loop — the pad only stretches the
+// run's wall into the sample window), then main joins it once.
+// Expected kernel mix: ~1e5-2e5 switches, 1 death, ~0 allocs
+// beyond the birth (ctx + stack). This is the differential's
+// quiet leg: the switch point's release rate pins as ZERO (the
+// static census: k.task_yield/k.task_switch carry no k.release bl
+// rows at all; the sample census: no k.release leaf in the whole
+// window). Deterministic by the cooperative profile's own law
+// (single-runner, thread-affine, FIFO — no preemption): the
+// answer line is byte-stable across runs, the repeat-run
+// invariant. The probe's home is tools/probe-ulcrc/ (assemble.py,
+// census.py, measure.sh); the fixtures live beside the fly's
+// family because the runner's only build lane — boot's in-process
+// driver.build_native_mac — resolves module deps from the source
+// path's root, and a tools/-rooted vehicle cannot resolve the
+// driver package (the vehicle
+// libs/compiler/zz_probe_ulcrc_build.rho carries the probe's own
+// two-fixture family; the standing vehicle zz_ulc_e2e_build.rho
+// and the fly are untouched, and these names are NOT added to
+// either).
+// concurrent: true
+use std.task.task_spawn;
+use std.task.task_yield;
+use std.task.task_join;
+use std.task.task_death;
+// the pad's observable seat: the accumulator lands here at the
+// body's end so the hot loop is real work the runner cannot drop
+static mut sink: i64 = 0;
+fn body() {
+  let mut acc: i64 = 1;
+  let mut i: i64 = 0;
+  while i < 100000 {
+    // the RC-free pad: 35000 wrap-mul/add steps per cooperative
+    // point (the tests/std props LCG, a proven wrapping idiom);
+    // i64 ops lower to registers — no kernel call can ride them
+    let mut j: i64 = 0;
+    while j < 35000 {
+      acc = acc * 6364136223846793005 + 1442695040888963407;
+      j += 1;
+    }
+    task_yield();
+    i += 1;
+  }
+  sink = acc;
+  task_death(acc);
+}
+fn main() -> i32 {
+  let mut w: i64 = 0;
+  unsafe {
+    let h = task_spawn(intrinsics.native.fn_sym(body));
+    w = task_join(h);
+  }
+  // the death word rides out whole; the loop count restates the
+  // pinned N so the answer names the fixture's own shape
+  printf("ulc rcy yield ok 100000 {}\n", w);
+  return 0;
+}

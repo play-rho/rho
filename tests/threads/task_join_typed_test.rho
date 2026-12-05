@@ -1,0 +1,27 @@
+// spec: W.ulc cut 4's wasm-road backstop (the coverage walk's own
+// pin): std.task's typed face (spawn_t + task_join_t) lowers its
+// PLAIN bodies on the wasm road — the runner's native roads
+// intercept the anchors at the lower, the wasm road never does, so
+// a typed join trips the surface's own honesty panic by name. This
+// row pins the law the raw-fixture family leaves unpinned: the
+// typed pair builds whole on wasi-threads (the plain bodies ride
+// the module), runs under the external engine, and the FIRST typed
+// join refuses — exit 101 with the pinned panic text (the
+// must-fail class: the exit/err headers invert the verdict law,
+// wasmtime_leg.py's spawn judge). Deterministic: one spawn, one
+// join, no timing rides the verdict.
+// concurrent: wasi
+// exit: 101
+// err: panic: task: the typed task surface needs the runner's native roads
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  unsafe {
+    let t = spawn_t(fn() -> i64 {
+      return 1;
+    });
+    let v = task_join_t(t);
+    printf("unreachable {}\n", v);
+  }
+  return 0;
+}

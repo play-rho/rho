@@ -1,0 +1,31 @@
+// ulc_blk_helper — the W.ulc cut-5 refusal matrix's HELPER shape
+// (the call-graph law's own): the task body calls a plain helper
+// fn and the helper calls Mutex.with. The reach walk expands the
+// same-module free fn into its own body and refuses AT BUILD
+// naming the seat — the hang hides one frame deep and the named
+// refusal still beats it. The helper is declared AFTER main: the
+// module releases each fn's body the moment its own lower
+// completes (P8 lever 4), so a body declared before the spawner
+// is already gone when the gate fires — the walk verifies the
+// alive band (the walk's own header names the law). Judged as a
+// build refusal by battery_ulc; it refuses the fly's build on
+// purpose and rides no flight.
+// concurrent: true
+use std.sync.Mutex;
+use std.task.spawn_t;
+fn main() -> i32 {
+  unsafe {
+    let _ = spawn_t(fn() -> i64 {
+      let mut m = Mutex.new(0i64);
+      grab(mut m);
+      return 1;
+    });
+  }
+  return 0;
+}
+fn grab(mut m: Mutex[i64]) {
+  m.with(fn(v: i64) {
+    printf("never {}\n", v);
+  });
+  return;
+}

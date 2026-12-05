@@ -603,6 +603,201 @@ the refusal text byte-same on both compilers where the checker is
 shared, boot's own seat if the walk lands there first — one text,
 both roads, the B-batch's two-consumer law).
 
+**THE RC TABLE'S DIFFERENTIAL COUNTS (2026-12-06, session 220 —
+the cut's probe-first half; the refusal matrix's own record rides
+another landing)**: the register's named instrument cannot count
+this lane, and the probe records that before measuring anything —
+`RHO_CALL_PROFILE` is boot/src/interp.c's interpreted-execution
+seat (one increment per CALL/CALL_INDIRECT per callee while the C
+interpreter walks wasm), and the runner exists only in NATIVE
+machos the interpreter cannot execute (the task anchors lower only
+on the mac/amd64 roads; the wasm/plain bodies are inert), so no
+interp census can see a runner artifact's k.release; the P8
+lever-1 probe's instruments are dead here too (the WAT-patch A/Bs
+are wasm-only, the perfmap is wasmtime-only — neither exists on a
+macho). THE CHOSEN INSTRUMENT, a two-legged census the probe owns
+end to end: (i) the STATIC bl census (tools/probe-ulcrc/census.py)
+— parse each artifact's LC_SYMTAB + `__text`, decode every arm64
+BL word (the fixed 4-byte form; exact, no instruction-stream
+ambiguity), count caller→kernel edges: a kernel with zero
+bl-to-release rows executes ZERO releases per event, whatever the
+dynamic mix; (ii) `sample` leaf windows over the two live fixtures
+with the PCs self-symbolized against each artifact's own symtab —
+this host's OS symbolicator returns cross-fixture stale names for
+these machos (every runner artifact of a size class shares one
+symbolication-cache key and the gate's fly flights poisoned it;
+the samples' PCs and tree counts are truthful, the names are not —
+the probe's own find). THE FIXTURES (the probe's own family, the
+standing vehicle pattern reduced to two mac rows —
+libs/compiler/zz_probe_ulcrc_build.rho; the vehicle and the fly
+untouched, the names not added to either; fixtures beside the fly
+family because the runner's only build lane, boot's in-process
+`driver.build_native_mac`, resolves module deps from the source
+path's root and a tools/-rooted vehicle cannot resolve the driver
+package): ulc_rcy_yield — the RAW face, ONE task whose body loops
+N=100000 cooperative points (task_yield between 35000-step RC-free
+LCG pads — register arithmetic, no heap object, so no
+retain/release can ride the loop; the pad only stretches the wall
+into the window), main joins once (~2e5 switch executions, 1
+birth, 1 death); ulc_rcy_death — the TYPED face, N=2000
+spawn_t/task_join_t cycles (2000 births + 2000 deaths: ctx +
+stack + slot + carrier each), the body answering through the
+capture-free static pattern ulc_nest proves — THE CAPTURE FIND,
+recorded not ridden: the task-text's closure form (`return i`)
+refuses at check ("cannot capture the mut value binding"), and the
+immutable-copy form SEGFAULTS (rc 139 on one immutable i64
+capture — the mint's env lane has never flown with a live env;
+the fly's ten closures are all capture-free), so the typed mint's
+capture lane is the probe's defect find — THE HEAL lands in the
+same tree below. Both
+fixtures byte-stable x3 ("ulc rcy yield ok 100000
+-488977355733140735", 3.1-3.4 s; "ulc rcy death ok
+6194191450558062744", ~3.3 s). THE COUNTS, exact — rows × events,
+not estimates: k.task_yield's body is the single switch bl
+(k.task_switch's tail) and k.task_switch carries ZERO bl rows of
+any kind, so A SWITCH RELEASES NOTHING — rate exactly 0 per
+switch, the battery_ulc 196-byte switch pin's no-bl law named
+from the other side; A TYPED DEATH RELEASES THE TASK'S OWN FRAME —
+the minted wrapper `k.taskw$…` carries k.release ×2 (the
+env+carrier pair, the null-env zero-guard making the call a no-op
+when the closure captures nothing, the CALL still paid) then
+tails into k.task_death, whose body frees the dying stack and
+reaps the previous dead ctx (k.free ×2); the join site moves the
+slot lane out with k.release ×1 on main's side — per cycle 3
+release-class calls + 2 frees, per 2000-cycle run 6000 k.release
++ 4000 k.free against the births' 10000 k.alloc (spawn kernel ×3:
+ctx + stack + trampoline seed; spawn site ×2: result slot +
+carrier) + 4000 k.retain (the +1 moves); the yield artifact's
+whole-text release rows = 1 (k.srelease's own tail — never
+executed on the loop path). THE DYNAMIC LEG, honest about its
+resolution: at the pads that seat both runs in the ~3-6 s band the
+per-death kernels hold ~0.4% of wall and sit under the sampler's
+≥5-sample display fold, so the leaf census corroborates the QUIET
+leg only — 0 release/retain/free/alloc-family leaf samples in
+~15.5k sampled leaves across six windows (the pads hold ~100% of
+every window; the one switch-family leaf, k.task_join, appears in
+the yield windows), and the physical footprints stay FLAT across
+the runs (928-960K yield, 1200-1248K death — 2000
+ctx+stack+slot+carrier cycles recycle inside a constant
+footprint; a per-death leak would climb with the cycles); no
+per-death leaf counts are reported because the instrument cannot
+resolve them at honest pads — the census rows above ARE the
+per-death release table. THE PROBE'S HOME: tools/probe-ulcrc/
+(assemble.py reassembles the machos from the vehicle's
+decimal-line stream, census.py counts the rows, measure.sh flies
+build → assemble → stability ×3 → sample windows ×3 → census end
+to end, re-runnable: `sh tools/probe-ulcrc/measure.sh [ROOT]`;
+today's flight rode a clean HEAD worktree because
+ir/lowcallsite.rho carried the concurrent refusal-matrix work's
+in-flight edits — the vehicle graph checks against HEAD only).
+
+**THE REFUSAL MATRIX + THE THREE HEALS + THE COVERAGE FAMILY
+(2026-12-06, session 220 — the cut's code half and the coverage
+sweep that made the env levers honest)**: THE WALK — the task
+anchors' gate grows a reach walk over the body's AST (a worklist
+BFS: every same-module non-generic free-fn call expands through
+`syms_of(ck, ck.cur_mod)` — the call lane's own route; nested
+closures join the worklist; a visited set keyed by body span folds
+cycles; kind-agnostic descent over every Node payload), riding
+BOTH intercepts — the typed spawn's closure expr and the raw
+`task_spawn`'s `intrinsics.native.fn_sym(body)` argument (intrinsic
+62, bare-path arg) — and refuses at build when any seat in the
+blocking table is reachable: `Mutex.with`, `RwLock.read`,
+`RwLock.write`, `Channel.send`, `Channel.recv`, `Atomic.wait`
+(intrinsic 59, scope-free). THE SEAT SET WAS CLASSIFIED, NOT
+ASSUMED: the hypothesis that Channel.send answers a bool on full
+is FALSE for this code — the bool answers CLOSED; on a full ring
+it spins its 64 budget then parks on the slot's sequence word, so
+it seats beside recv. THE TEXT, one stable string (the seat
+spliced): `the task body reaches <seat> — a blocking seat would
+hang the single cooperative runner (the capability interlock);
+the yield surfaces are the task's only waits`; name-based match
+with a veto — only a receiver resolving CLEANLY to a non-seat
+`Ty.App` owner stands down; an unresolvable receiver keeps the
+seat. THE ALIVE-BAND LAW (named in the walk's header, not
+hidden): P8 lever 4 frees every fn's AST body the moment its own
+lower completes (rho structs alias), so the walk verifies the
+bodies still alive at the gate — spawned closures (the typed
+face's canonical shape) and fns declared after the spawner — and
+a released body lowers unverified rather than falsely refusing;
+early-declared bodies riding released is the registered hole, a
+future row. Boot's C native verb refuses the whole ULC family by
+name already, so the register's both-compilers clause holds
+through the wholesale refusal; boot/src untouched. THE FIXTURES:
+six single-seat shapes (direct Mutex.with, helper-mediated, nested
+closure → Channel.recv, helper→helper → RwLock.write, the raw
+fn_sym body → Atomic.wait with the body declared after main per
+the alive band, and the negative control ulc_blk_ok) — the five
+refusal shapes battery-pinned on their Err texts, the negative
+control joined the fly as the 11th fixture (a positive control
+proving the walk's non-overreach every flight); battery_ulc 11/11.
+THE THREE HEALS the coverage sweep forced (each found by driving
+the seat live): (1) THE CAPTURE SEGV — the immutable-copy
+capture's rc 139 diagnosed in the mint: the pair rebuild parked
+the env (a Ref lane) through the generic SlotSet park whose sxtw
+passes the 32-bit view and drops the base rebase, the carrier's
+env cell was stored IrTy.Ref (a 32-bit store truncating the
+absolute heap pointer), and CallFn handed the env as a phantom
+declared arg (the box rides param 0 implicitly; declared args
+start at x1) — the heal: the env cell rides I64-RAW beside the
++40 slot lane's own law, CallFn args default; "ulc t2 env 42"
+green 5/5. (2) THE MAC ENV SCAN'S LADDER — the movk carried 0x7EF
+building 0x07EFFFF8, a dead demand-zero cell one nibble-class
+below the entry stub's 0x7EFFFFF8 capture seat: the scan walked
+nothing and BOTH levers (RHO_TASK_STACK, RHO_TASK_FUEL) kept
+their defaults silently, every build, from the seat's landing —
+movk 32511. (3) THE SCAN'S RADIX — the decimal parse's madd rode
+the DIGIT as multiplier and xzr as addend: every value parsed to
+0 and the bounds rejected everything, the levers dead a second
+way; the heal holds 10 in a register (the amd64 twin's imul-10
+shape — checked, correct there). LIVE PROOFS: `RHO_TASK_FUEL=1`
+trips `panic: task: the task fuel is spent` rc 101 byte-stable
+5/5 (the catalog's env-lever row now has its forceable flight);
+`RHO_TASK_STACK=1024` provably sizes the birth stack (the armed
+overflow's frame chain 29 lines vs 72 at default — measurement
+evidence, the pinned row is the ovf stability law). THE COVERAGE
+FAMILY (the survey's gaps healed): battery_ulc 15/15 (the typed
+road-gate twin on linux/arm64 asserting the shared gate text; the
+typed lower's refusal lanes pinned — unit body, the ret-seats row
+via `[i64; 9]` (a struct row reads scalar at row_lanes_of, so the
+six-field struct fires the scalar-lane text — the honest
+pin-flips recorded), the checker-first refusals
+(task_join_t of a non-Task, mut capture) pinned as they fire;
+the env knobs' texts); the fly 15 fixtures + THE ENV-JUDGMENT
+SECTION (the fuel trip, the STACK floor's green hold, the ovf
+stack pin — each byte-stable 5/5; the amd64 env twin wired behind
+the ELF env-seat's availability); the wasm/interp backstop pinned
+on both roads (tests/threads/task_join_typed_test.rho — `// exit:
+101` + `// err:` riding wasmtime_leg's must-fail law; the threads
+suite 13/13, the suite 765/765); the tier-2 dlnx smoke's ulc leg
+grows the four cut-4 typed fixtures (standalone-verified on the
+leg's exact pattern; the script's own run on this host dies
+earlier at the pre-existing n140 amd64 fault — pristine-base
+verified). THE CARVE: the heal pushed ir/lowcallsite.rho past the
+2,000-line law (2,003), so the whole task-call lane (the reach
+walk + both typed mints, 736 lines) moved VERBATIM into new
+libs/compiler/ir/lowtaskcall.rho (777 lines; blk_resolve_fn and
+blk_gate_refuses pubbed; the lowfnval precedent, no use cycle);
+lowcallsite back to 1,277; the 30-build vehicle outgrew the
+default fuel so the fly's vehicle line carries
+RHO_FUEL=274877906944 (the harness knob, not a language law).
+THE REGISTERED HOLES (named, next lanes' row): the amd64 ELF
+road's env seat is not the mac capture seat — the fuel twin
+SKIPs there with the named reason until its own leg lands; the
+amd64 EXIT TEARDOWN faults for a slot-lane local riding a pooled
+string (all work completes, then exit SIGSEGVs — the mint's own
+comment registers the managed lanes' walkers/stamps as this cut's
+RC interaction; t2_str pinned mac-green, amd64 SKIPped with the
+reason); and the pre-existing amd64 env-family exec faults
+(the gate's own native113/114 crash at rc 139, pristine-base
+verified under docker — a focused lane with the qemu-user/docker
+lanes owns them, not this cut). VERIFIED: battery 15/15,
+selftest 2792/0, the fly exit 0 (15 mac fixtures 5/5 + the env
+section + the amd64 build judgments + 13 amd64 exec green + the
+2 named skips), the threads suite 13/13, fmt fixpoints byte-clean
+on every touched file, every file under the 2,000-line law
+(largest: battery_ulc 961).
+
 ### CUT 6 — `Mailbox[T]` + `sleep_ns` + the timer wheel
 
 The ulc-aware seats the §27-2 refusal names as its alternative: a

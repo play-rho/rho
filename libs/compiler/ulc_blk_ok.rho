@@ -1,0 +1,32 @@
+// ulc_blk_ok — the W.ulc cut-5 refusal matrix's NEGATIVE control:
+// the reach walk's non-overreach proof. The task body uses only
+// the sanctioned surfaces — task_yield, the typed join, printf,
+// arithmetic — so the spawn builds clean and runs: the walk may
+// refuse only what reaches a §27-2 blocking seat, never the
+// yield-surface family. The fly carries this fixture as the
+// eleventh (rc 0, stdout "ulc blk ok", byte-stable per run), so
+// the walk's non-overreach rides every flight.
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+use std.task.task_yield;
+fn main() -> i32 {
+  let mut got: i64 = 0;
+  unsafe {
+    let t = spawn_t(fn() -> i64 {
+      let mut i: i64 = 0;
+      while i < 3 {
+        task_yield();
+        i += 1;
+      }
+      return 7;
+    });
+    got = task_join_t(t);
+  }
+  if got == 7 {
+    printf("ulc blk ok {}\n", got);
+    return 0;
+  }
+  printf("ulc blk ok bad {}\n", got);
+  return 1;
+}

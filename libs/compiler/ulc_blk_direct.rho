@@ -1,0 +1,23 @@
+// ulc_blk_direct — the W.ulc cut-5 refusal matrix's DIRECT shape:
+// the task body calls Mutex.with ITSELF. The scoped guard parks
+// on the lock word while held, and under the single cooperative
+// runner a contended lock never releases (the holder is the
+// parked runner) — a blocking seat reachable from a task body
+// refuses AT BUILD naming the seat (the named refusal beats the
+// hang). Judged as a build refusal by battery_ulc; it refuses the
+// fly's build on purpose and rides no flight.
+// concurrent: true
+use std.sync.Mutex;
+use std.task.spawn_t;
+fn main() -> i32 {
+  unsafe {
+    let _ = spawn_t(fn() -> i64 {
+      let mut m = Mutex.new(0i64);
+      m.with(fn(v: i64) {
+        printf("never {}\n", v);
+      });
+      return 1;
+    });
+  }
+  return 0;
+}

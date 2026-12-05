@@ -1,0 +1,30 @@
+// ulc_blk_raw — the W.ulc cut-5 refusal matrix's RAW-SURFACE
+// shape: the body reaches the spawn through the raw anchor
+// (task_spawn over intrinsics.native.fn_sym) and the named body
+// calls Atomic.wait — §27-2's futex wait parks on the cell, so
+// under the single cooperative runner the wake never comes. The
+// walk rides the raw intercept (the body fn's Node is the fn_sym
+// call's argument) and refuses AT BUILD naming the seat — the
+// raw surface and the typed face sit under one matrix. The body
+// is declared AFTER main: the module releases each fn's body the
+// moment its own lower completes (P8 lever 4), so a body
+// declared before the spawner is already gone when the gate
+// fires — the walk verifies the alive band (the walk's own
+// header names the law). Judged as a build refusal by
+// battery_ulc; it refuses the fly's build on purpose and rides
+// no flight.
+// concurrent: true
+use std.task.task_spawn;
+use std.task.task_death;
+fn main() -> i32 {
+  unsafe {
+    task_spawn(intrinsics.native.fn_sym(blk_raw_body));
+  }
+  return 0;
+}
+fn blk_raw_body() {
+  let cell = Atomic.new(0u32);
+  let _ = cell.wait(0u32);
+  task_death(0);
+  return;
+}

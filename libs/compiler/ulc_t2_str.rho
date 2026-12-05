@@ -1,0 +1,27 @@
+// ulc_t2_str — the MANAGED result's slot lane as a LIVE run (the
+// typed face's RC interaction guard, cut 5's own shape): the task
+// body's "typed str" rides the result slot lane-packed, the typed
+// join moves the lanes out with their counts untouched, and main
+// reads the string whole. The slot's bytes move lane by lane (the
+// mint's own store walk; no walker or stamp rides this lane yet —
+// the counts pass through untouched), so the answer is byte-stable
+// across runs. The mac native road flies it (the vehicle +
+// tools/ulc_e2e_fly.sh): "ulc t2 str typed str", rc 0.
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  let mut got: string = "";
+  unsafe {
+    let t = spawn_t(fn() -> string {
+      return "typed str";
+    });
+    got = task_join_t(t);
+  }
+  if got == "typed str" {
+    printf("ulc t2 str {}\n", got);
+    return 0;
+  }
+  printf("ulc t2 str bad\n");
+  return 1;
+}

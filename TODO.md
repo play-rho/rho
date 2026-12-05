@@ -207,7 +207,38 @@ the landed slices — lives in the phase file; this is the map onto them.
       GCELL_BASE 37160), the E2E family six → eight → ten
       (`ulc_result` + `ulc_panic_join` landed with the code,
       `nest` + `ovf` completing the register's test list),
-      battery_ulc 10/10. Cuts 5-7 ride the ladder.
+      battery_ulc 10/10. **Cut 5 LANDED 2026-12-06 (session 220,
+      same day)** — the refusal matrix (the reach walk over the
+      task body's AST at BOTH intercepts — typed closure + the raw
+      fn_sym arg; the seat table classified from the code:
+      Mutex.with, RwLock.read/write, Channel.send AND recv
+      (send's bool answers CLOSED, a full ring parks),
+      Atomic.wait; one stable named refusal; the alive-band law
+      named — P8's post-lower body frees bound the walk's
+      verifiable band), the RC table's differential counts (a
+      switch releases NOTHING — exact 0, the static bl census;
+      a typed death releases the frame: 3 release-class + 2 frees
+      per cycle, the recycling witness flat across 2000 cycles;
+      the register's RHO_CALL_PROFILE instrument recorded
+      interp-only, the probe owns a static-census + self-symbolized
+      sample instrument in tools/probe-ulcrc/), THREE heals the
+      coverage sweep forced (the mint's captured-env lane — sxtw
+      window-offset + 32-bit Ref store + phantom CallFn arg, the
+      rc-139 SEGV dead; the mac env scan's ladder addressing a
+      dead cell one nibble-class off; the scan's radix parse
+      reading every value 0 — RHO_TASK_FUEL/STACK now provably
+      engage, live proofs 5/5 byte-stable), and the coverage
+      family (battery 15/15 — the typed road-gate twin + the
+      lower's refusal lanes pinned with the firing-refusal-truth
+      flips; the fly 15 fixtures + the env-judgment section; the
+      wasm/interp backstop pinned both roads via wasmtime_leg's
+      must-fail law; the tier-2 dlnx smoke grows the typed
+      fixtures; lowcallsite carved per the law — the task-call
+      lane's 736 lines verbatim into ir/lowtaskcall.rho).
+      Registered holes: the amd64 ELF env seat, the amd64 exit
+      teardown for slot-lane managed locals, the pre-existing
+      amd64 env-family exec faults (native113/114) — next lanes.
+      battery_ulc 15/15; Cuts 6-7 ride the ladder.
       → [`docs/roadmap/phase-w-ulc.md`](docs/roadmap/phase-w-ulc.md)
 - [ ] **W.0.5 (windows)** — PE/COFF writer + Win64 ABI isel +
       DLL-import kernel tails + CreateProcess on the dispatch table's

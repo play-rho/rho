@@ -1,0 +1,19 @@
+// ulc_t2_nottask — the typed join's own seat: task_join_t takes a
+// Task[T] VALUE — a raw i64 carries no Task row, and the CHECKER
+// refuses first (the firing refusal is the pin's truth: "no
+// overload of 'task_join_t' matches the argument types"; the
+// lower's named seat — "task_join_t takes a Task[T] value" — sits
+// beside it for the shapes the checker accepts, e.g. the unit
+// instance). Judged as a build refusal by battery_ulc; it refuses
+// EVERY road's build (the checker is road-blind), so the // expect:
+// header marks it for the gate's build legs.
+// expect: no overload of 'task_join_t' matches the argument types
+// concurrent: true
+use std.task.task_join_t;
+fn main() -> i32 {
+  unsafe {
+    let x = task_join_t(7);
+    printf("never {}\n", x);
+  }
+  return 0;
+}

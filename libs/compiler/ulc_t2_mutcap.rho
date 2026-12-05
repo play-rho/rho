@@ -1,0 +1,23 @@
+// ulc_t2_mutcap — the typed face's capture-law refusal (the
+// checker's own guard beside the captured-env lane): a mut value
+// binding cannot cross a spawn_t closure — values copy, managed
+// views capture — and the instantiation refuses by name ("cannot
+// capture the mut value binding 'i' (values copy; managed views
+// capture)"). The captured-env lane's LIVE proof (the immutable
+// copy) rides ulc_t2_env. Judged as a build refusal by battery_ulc;
+// it refuses EVERY road's build (the checker is road-blind), so the
+// // expect: header marks it for the gate's build legs.
+// expect: cannot capture the mut value binding
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  let mut i: i64 = 0;
+  unsafe {
+    let t = spawn_t(fn() -> i64 {
+      return i;
+    });
+    i = task_join_t(t);
+  }
+  return 0;
+}

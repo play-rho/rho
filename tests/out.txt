@@ -761,5 +761,6 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
+ok   file:tests/threads/task_join_typed_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-764/764 passed
+765/765 passed
