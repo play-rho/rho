@@ -676,6 +676,18 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       Result.Ok(_) => {},
     }
     lines_since(marks.len() > 0, f.name, a, lprev, mut lines);
+    // P8 lever 4 cut e: the fn's IR is consumed by its isel —
+    // release its blocks (rho structs alias, so the callers'
+    // funcs/ordered handles see the release at once; every
+    // post-walk reader walks names/params alone — the dup check
+    // above and the entry jmp above ran before, the rt band,
+    // symtab and every container writer read names/syms below,
+    // and the drivers' post-isel ordered walks — the dylib
+    // header twins, the stub roads' length probes — all sit
+    // behind their isel seats). The walk binding itself is
+    // immutable — the release rides a local alias
+    let mut frel = f;
+    frel.blocks = Vec.default();
   }
   // the join disarms before the rt band (no note_inst fires
   // there, but the seat is explicit — a stale cursor cannot
@@ -1022,6 +1034,15 @@ pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
           }
         }
         lines_since(marks.len() > 0, f.name, a, lprev, mut lines);
+        // P8 lever 4 cut e: the fn's IR is consumed by its isel —
+        // release its blocks (the amd64 twin's own law: rho
+        // structs alias, the callers' handles see the release;
+        // the par tail below reads fnames alone, the mac lane's
+        // lane-0 widening ran before the walk, and every driver
+        // post-isel reader walks names/params alone; the release
+        // rides a local alias — the walk binding is immutable)
+        let mut frel = f;
+        frel.blocks = Vec.default();
       }
       // the join disarms before the rt band (the par tail's own
       // emission never notes an inst, but the seat is explicit)

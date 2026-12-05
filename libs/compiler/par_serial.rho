@@ -202,7 +202,7 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
       eprintf("native: lower {} ({} fns)\n", m.path, funcs.len() as i64);
       let mut di: usize = 0;
       while di < m.pf.decls.len() {
-        let d = m.pf.decls.get(di).get();
+        let mut d = m.pf.decls.get(di).get();
         if d.kind == NodeKind.Fn {
           if d.gparams.len() > 0 {
             di += 1;
@@ -220,16 +220,23 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
           if le != "" {
             return Result.Err(le);
           }
+          // P8 lever 4 cut e: the body is consumed by its lower —
+          // release it (the driver lane's landed cut-a twin; rho
+          // structs alias, so every later reader of the decl reads
+          // kind/name/owner, never the body)
+          d.body = Option.None;
         }
         if d.kind == NodeKind.ImplDecl {
           let mut ki: usize = 0;
           while ki < d.methods.len() {
-            let mm = d.methods.get(ki).get();
+            let mut mm = d.methods.get(ki).get();
             if mm.gparams.len() == 0 {
               let le2 = lower_into_native(mut funcs, ck, mut ls, es, m, mm, mm.owner + "." + mm.name);
               if le2 != "" {
                 return Result.Err(le2);
               }
+              // P8 lever 4 cut e: release the lowered body
+              mm.body = Option.None;
             }
             ki += 1;
           }
@@ -241,7 +248,7 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
       let pm = ck.prelude;
       let mut di2: usize = 0;
       while di2 < pm.pf.decls.len() {
-        let d2 = pm.pf.decls.get(di2).get();
+        let mut d2 = pm.pf.decls.get(di2).get();
         if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
           di2 += 1;
           continue;
@@ -258,6 +265,8 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
         if le5 != "" {
           return Result.Err(le5);
         }
+        // P8 lever 4 cut e: release the lowered body
+        d2.body = Option.None;
         di2 += 1;
       }
     };
@@ -267,6 +276,13 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
         if le3 != "" {
           return Result.Err(le3);
         }
+        // P8 lever 4 cut e: release the lowered body (the CLONE's
+        // tree — the generic ORIGINALS keep theirs: the replay lane
+        // and any mid-walk nested-instantiation mint deep-clones
+        // from them). The for-in binding is immutable — the
+        // release rides a local alias
+        let mut icrel = inst.clone;
+        icrel.body = Option.None;
       }
     }
   }

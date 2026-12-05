@@ -76,6 +76,8 @@ use par_types.Wants;
 use par_types.IncRow;
 use par_workers.par_items;
 use par_link.par_link;
+use par_tail.par_link_tail;
+use par_tail.ParTailArgs;
 use par_link.ParLinkArgs;
 use par_flatten.par_flatten;
 use par_flatten.ParFlatArgs;
@@ -186,6 +188,49 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       },
     }
   }
+  // P8 lever 4 cut e: THE FREE — the par road's twin of the
+  // driver lane's landed cut b (native_dl's seat; this road's
+  // whole-tree flight OOM'd at the wasm32 ceiling at the isel
+  // mark — phase-perf's P8 row — and the check graph was riding
+  // the whole tail here, unlike the sequential lane where cut b
+  // landed first). Proven dead below this point by the reads:
+  // every table reader (the warm wave, the inc reads/digest
+  // mints, the checker re-entries, lookup_type's resolution)
+  // lives inside par_flatten/par_serial/par_workers — all three
+  // have returned above — and par_main's own body reads
+  // ck.statics alone (the skeys band, the pool seed, the gcell
+  // band, the gbytes count). The WRITERS' needs stay seated:
+  // par_link's inc_interface_digest walks the decl SHELLS
+  // (kind/name/span — the bodies are gone by cut e's lower-seat
+  // frees in par_serial) and ck.ginsts' names/sigs, so decls and
+  // ginsts stay; ck.statics stays (the four reads mapped above;
+  // it dies at the gseed seat below); ck.g rides the graph.
+  // The IR (funcs/ordered), the layouts (ls/es — the inc tables
+  // digest folds them) and the rewrite belt carry the rest
+  let mut cf = ck;
+  cf.syms = Map.default();
+  cf.pre.fns = Map.default();
+  cf.pre.types = Map.default();
+  cf.pre.consts = Map.default();
+  cf.consts = Map.default();
+  cf.tests = Vec.default();
+  cf.warns = Vec.default();
+  cf.recs = Vec.default();
+  cf.rec = check.new_ckrec("");
+  cf.locals = Vec.default();
+  cf.loops = Vec.default();
+  cf.tail_offs = Vec.default();
+  cf.oin_frames = Vec.default();
+  cf.cur_blk = Vec.default();
+  cf.clayouts = Vec.default();
+  {
+    let mut fmi: usize = 0;
+    while fmi < ck.g.modules.len() {
+      let mut mmod = ck.g.modules.get(fmi).get();
+      mmod.items = Map.default();
+      fmi += 1;
+    }
+  };
   // F4: the callee signature table — a float const
   // arg materializes at the CALLEE's param lane (an
   // f32 arg rides the S width); both fixups read it
@@ -1717,140 +1762,12 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       }
     }
   };
-  // THE EMPTY-POOL TOP LAW (the boundary pool law's
-  // driver side): whenever the kernel rides, the top
-  // is the base + the pool length EVEN AT ZERO — the
-  // empty string of a zero-byte pool seats at the
-  // base, exactly one-past, and the guards' jbe/LS
-  // side must own it (pool_top 0 kept the dead
-  // compare for those images and the guard fell to
-  // the counted-block path — the p4 segfault). A
-  // kernel-free image keeps 0 (no guard ever runs)
-  let pool_top: i64 = if len(pool) > 0 || kcalls {
-    5242880 + len(pool) as i64
-  } else {
-    0
-  };
-  // N1.1i cut 1: the static cells — one per declared
-  // static (deterministic in ck.statics' order), the
-  // band past the nalloc cell; the seed grows so the
-  // first block never lands on a cell
-  let mut gcells: Vec[GCell] = Vec.default();
-  {
-    // the string cells need their POOL offsets — THE
-    // PRINTS-FIRST LAW's own walk: on mac the prints
-    // own the pool head (mac_pool_off's assignment),
-    // the statics seat past them — mirroring pseed's
-    // own order; linux (no print rewrite) starts at 0
-    let mut poolcur: i64 = 0;
-    if mac == 1 {
-      let mut psi: usize = 0;
-      while psi < pstrs.len() {
-        poolcur += len(pstrs.get(psi).get()) as i64;
-        psi += 1;
-      }
-    }
-    let mut si: usize = 0;
-    let mut coff3: i64 = GCELL_BASE;
-    while si < ck.statics.len() {
-      let st2 = ck.statics.get(si).get();
-      let mut gc = GCell { off: coff3, is_f: 0, ival: 0, fval: 0.0 };
-      let mut wdt: i64 = 8;
-      match st2.val {
-        CVal.VS(sv) => {
-          // N1.1i cut 2: THE PAIR CELL — the ptr rides
-          // the pool-relative const (the fill writes
-          // it; every consumer reconstructs through the
-          // rt boundary's dual test), the len its own
-          // cell
-          let pbase: i64 = if mac == 1 {
-            2130706432
-          } else {
-            5242880
-          };
-          gc.ival = pbase + poolcur;
-          gcells.push(gc);
-          gcells.push(GCell { off: coff3 + 8, is_f: 0, ival: len(sv) as i64, fval: 0.0 });
-          wdt = 16;
-          poolcur += len(sv) as i64;
-        },
-        CVal.VI(iv) => {
-          gc.ival = iv;
-          gcells.push(gc);
-        },
-        CVal.VU(uv) => {
-          gc.ival = uv as i64;
-          gcells.push(gc);
-        },
-        CVal.VF(fv) => {
-          // the F32 static's cell carries the f32
-          // encoding (the movss consumers)
-          if same(st2.ty, Ty.F32) {
-            gc.is_f = 2;
-          } else {
-            gc.is_f = 1;
-          }
-          gc.fval = fv;
-          gcells.push(gc);
-        },
-        CVal.VB(bv) => {
-          if bv {
-            gc.ival = 1;
-          }
-          gcells.push(gc);
-        },
-      }
-      coff3 += wdt;
-      si += 1;
-    }
-  };
-  let mut gbytes: i64 = 0;
-  {
-    let mut si: usize = 0;
-    while si < ck.statics.len() {
-      match ck.statics.get(si).get().val {
-        CVal.VS(sv2) => {
-          gbytes += 16;
-        },
-        _ => {
-          gbytes += 8;
-        },
-      }
-      si += 1;
-    }
-  };
-  let gseed: i64 = GCELL_BASE + gbytes;
-  // the isel/link tail rides its own module (session 127); the
-  // namespace digest rides home beside the artifact (the asm
-  // index's own law: the fold's true value only exists here)
-  let mut ndout: Vec[u64] = Vec.default();
-  // the arg-window bundle: the Vec handles alias, so rt/pstrs/
-  // ndout pushes inside par_link land in these locals exactly as
-  // the old mut params shared them
-  let lres = par_link(mut ParLinkArgs { path, arch, mac, park, ck, ordered, rt, pool, wslots, pool_top, gcells, gseed, park2, kcalls, pstrs, rw_stubs, rw_mrows, belt_onames, belt_oper, pool_base, pseed, rw_lnames, rw_tgts, ndout });
-  // THE ASM SWEEP, post-link (W.rm's registered follow-up): the
-  // fragments the OLD index anchored that the new rows' digest
-  // no longer owns retire beside the store sweep — the index
-  // writes only on the road that folded (an early refusal left
-  // ndout empty and the old index stands, the conservative law)
-  if asm_gated && ndout.len() > 0 {
-    let new_nd = ndout.get(0).get();
-    let aswept = inc_asm_sweep(asm_old_rows, asm_old_nd, rw_mrows, new_nd);
-    if aswept > 0 {
-      eprintf("native: inc store swept {} asm fragments\n", aswept as i64);
-    }
-    inc_asmindex_write(new_nd);
-  }
-  // THE HANDOFF SWEEP (the per-record unlink law's belt): the link
-  // closed whole — every wave handoff file still standing under
-  // build/ (a flaky un-read record, an iprobe ship) is per-build
-  // litter with no legitimate reader; retire them all. An early
-  // refusal returned above and keeps its records as evidence
-  let hswept = inc_handoff_sweep();
-  if hswept > 0 {
-    eprintf("native: inc swept {} wave handoff files\n", hswept as i64);
-  }
-  return lres;
+  // the link tail rides its own module (the 2,000-line law's
+  // cut-e carve, par_tail.rho — the write_exit.rho precedent, a
+  // PURE MOVE one-way: pool_top, the gcells band, the gbytes
+  // count and gseed, the statics registry's death seat (cut e's
+  // gseed twin), the par_link call, and the post-link sweeps)
+  return par_link_tail(mut ParTailArgs { path, arch, mac, park, park2, kcalls, ck, ordered, rt, pool, wslots, pstrs, rw_stubs, rw_mrows, belt_onames, belt_oper, pool_base, pseed, rw_lnames, rw_tgts, asm_gated, asm_old_rows, asm_old_nd });
 }
 pub fn wants_new() -> Wants {
   return Wants { nprint: false, npad: false, ndig: false, nz: false, nb: false, nbz: false, nsprint: false, nbapp: false, nflt: false, io: false, proc: false, exec: false, dir: false, env: false, clock: false, rand: false, fdstat: false, fdsize: false, pstat: false, prename: false, punlink: false, prmdir: false, lseek: false, ltell: false, ppoll: false, popen: false, scopy: false, streq: false, fnv: false, eq: false, hash: false, statics: false };
