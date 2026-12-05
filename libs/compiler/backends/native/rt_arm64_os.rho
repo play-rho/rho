@@ -11,6 +11,10 @@
 // pins and both canaries prove the split inert).
 use std.collections.Vec;
 use emit.Asm;
+use rt_arm64_mac_ulc.ULC_CUR;
+use rt_arm64_mac_ulc.ULC_CURSLOT;
+use rt_arm64_mac_ulc.ULC_DEATHV;
+use rt_arm64_mac_ulc.ULC_LIMIT;
 use iselh_f32.emit_arm64_trap_seq;
 use iselh_f32.emit_arm64_trap_seq_mac;
 use mn.mn_bl;
@@ -50,6 +54,7 @@ use hash_arm64.rt_h_acc_load_arm64;
 use hash_arm64.rt_h_acc_store_arm64;
 use mn.mn_ldr_x;
 use mn.mn_ldr_x_imm;
+use mn.mn_str_x;
 use mn.mn_str_x_imm;
 use mn.mn_ldr_d_imm;
 use mn.mn_str_d_imm;
@@ -426,13 +431,20 @@ pub fn rt_btw_str_arm64(mut a: Asm, s: string, base: string) {
   mn_bl(mut a, "rt_wr");
 }
 // rt.btw(x0 = the fp to walk from, x1 = the optional first
-// frame's pc — the trap site itself, 0 to start at the chain):
+// frame's pc — the trap site itself, 0 to start at the chain,
+// x2 = THE CUT-4 NO-EXIT FLAG — nonzero returns to the caller
+// after the walk instead of exiting (the task lane's panic; the
+// death tail follows), zero keeps the classic exit 101):
 // prints "backtrace:" + one "  name+0xNN" line per frame, then
-// exits 101. THE WALK: each frame's return address is [fp+8],
-// the caller's fp is [fp] (the prologue pair law); the walk
-// stops on fp==0, a misaligned fp, a non-growing fp (the chain
-// must climb toward the stack base), or 64 frames (the cap law
-// — a garbage fp from a frameless tail cannot loop the walker)
+// exits 101 or returns. THE FLAG'S OWN SEAT: x2 dies at the
+// first print (rt_wr's arg lane), so it parks at [sp+40] — the
+// hex scratch's spare half (rt_frame prints through
+// [sp..sp+32]) — and reads back at the tail. THE WALK: each
+// frame's return address is [fp+8], the caller's fp is [fp]
+// (the prologue pair law); the walk stops on fp==0, a
+// misaligned fp, a non-growing fp (the chain must climb toward
+// the stack base), or 64 frames (the cap law — a garbage fp
+// from a frameless tail cannot loop the walker)
 pub fn emit_rt_btw_arm64(mut a: Asm, mac: i32) {
   // the walk engine's own pair (it is CALLED — rt_frame's BLs
   // need a return site; the pair is also the discipline law)
@@ -441,6 +453,8 @@ pub fn emit_rt_btw_arm64(mut a: Asm, mac: i32) {
   // sub sp, sp, #64 — the hex digits' scratch (rt_frame prints
   // through [sp..sp+32])
   mn_sub_imm(mut a, 31, 31, 64);
+  // the flag's park (x2 dies at the first print)
+  mn_str_x_imm(mut a, 2, 31, 40);
   // ADR x28, rt_symtab — the anchor. rt.btw sits at the rt
   // band's tail and the symtab rides immediately after it, so
   // ADR's +-1MiB reach holds by construction on BOTH lanes (the
@@ -483,7 +497,17 @@ pub fn emit_rt_btw_arm64(mut a: Asm, mac: i32) {
   mn_add_w_imm(mut a, 14, 14, 1);
   mn_b(mut a, "rt_btw_loop");
   a.label("rt_btw_done");
-  // exit(101) — spec §7
+  // THE CUT-4 NO-EXIT FLAG: nonzero returns to the caller (the
+  // task lane's panic — the death tail follows the walk); the
+  // classic path exits 101 — spec §7. The return undoes the
+  // whole prologue (add sp, #64; ldp x29,x30,[sp],#16 — the
+  // walker is CALLED, its pair parks both)
+  mn_ldr_x_imm(mut a, 9, 31, 40);
+  mn_cbz(mut a, 9, "rt_btw_xit");
+  mn_add_imm(mut a, 31, 31, 64);
+  a.emit32le(2831252477 as u32);
+  mn_ret64(mut a);
+  a.label("rt_btw_xit");
   mn_movz(mut a, 0, 101);
   if mac == 1 {
     mn_movz(mut a, 16, 1);
@@ -586,7 +610,18 @@ pub fn emit_rt_btw_arm64(mut a: Asm, mac: i32) {
 // rt.panic(x0 = the raw message, w1 = its len): the unified
 // header, then the walk. The trap seqs BL here, so the walk's
 // FIRST frame is the return address INTO the trapping fn — the
-// trap site itself, named
+// trap site itself, named.
+// THE CUT-4 TASK LANE: a panic inside a task (ULC_CUR and
+// ULC_CURSLOT both nonzero — x27 is the live window at every trap
+// seat) prints the header and the task's own frame chain (the
+// birth ctx's scrub-zero fp row is the walker's task-root stop —
+// cut 3's shape) with rt.btw's no-exit flag set, then hands the
+// death tail the bit-63 word through the death kernel's parked
+// entry (ULC_DEATHV — the panic path must not lean on a link-time
+// kernel label: the panic walk lives in every module, the death
+// kernel only in the runner-carrying ones). The runner continues
+// past a panicked task; the typed join refuses by name at its
+// seat. Main's panic keeps the classic lane: print and exit 101.
 pub fn emit_rt_panic_arm64(mut a: Asm, mac: i32) {
   // the pair: [x29] = the trapping fn's fp, [x29+8] = the trap
   // site (stp x29,x30,[sp,#-16]! = 0xA9BF7BFD, mov x29,sp =
@@ -595,12 +630,41 @@ pub fn emit_rt_panic_arm64(mut a: Asm, mac: i32) {
   a.emit32le(2432697341 as u32);
   mn_mov_x(mut a, 19, 0);
   mn_mov_x(mut a, 20, 1);
+  // the in-task test: the runner band's current ctx and slot
+  mn_movz(mut a, 9, ULC_CUR as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x(mut a, 9, 9);
+  mn_cbz(mut a, 9, "rt_pp_classic");
+  mn_movz(mut a, 9, ULC_CURSLOT as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x(mut a, 9, 9);
+  mn_cbz(mut a, 9, "rt_pp_classic");
+  // THE TASK LANE: the header, the chain (no exit — x2 = 1), the
+  // indirect death tail with the panic flag word
+  rt_btw_str_arm64(mut a, "panic: ", "rt_pp_tp");
+  mn_mov_x(mut a, 1, 19);
+  mn_mov_x(mut a, 2, 20);
+  mn_bl(mut a, "rt_wr");
+  rt_btw_str_arm64(mut a, "\n", "rt_pp_tn");
+  mn_movz(mut a, 2, 1);
+  mn_mov_x(mut a, 0, 29);
+  mn_mov_x(mut a, 1, 31);
+  mn_bl(mut a, "fn_rt.btw");
+  mn_movz(mut a, 9, ULC_DEATHV as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x(mut a, 9, 9);
+  mn_cbz(mut a, 9, "rt_pp_classic");
+  mn_movn_x(mut a, 0, 0);
+  mn_blr(mut a, 9);
+  // THE CLASSIC LANE: the header, then the walk — exit 101
+  a.label("rt_pp_classic");
   rt_btw_str_arm64(mut a, "panic: ", "rt_pp_p");
   mn_mov_x(mut a, 1, 19);
   mn_mov_x(mut a, 2, 20);
   mn_bl(mut a, "rt_wr");
   rt_btw_str_arm64(mut a, "\n", "rt_pp_n");
   // tail into the walk: fp = the own pair, first frame = none
+  mn_movz(mut a, 2, 0);
   mn_mov_x(mut a, 0, 29);
   mn_mov_x(mut a, 1, 31);
   mn_b(mut a, "fn_rt.btw");
@@ -626,6 +690,8 @@ pub fn emit_rt_sig_arm64(mut a: Asm, mac: i32) {
   rt_btw_str_arm64(mut a, "panic: unreachable trap\n", "rt_sg_h");
   mn_mov_x(mut a, 0, 10);
   mn_mov_x(mut a, 1, 11);
+  // the classic exit lane (the cut-4 no-exit flag low)
+  mn_movz(mut a, 2, 0);
   mn_b(mut a, "fn_rt.btw");
 }
 // k.sigaction(x0 = sig, x1 = act, x2 = oldact) — the sigaction
@@ -1440,12 +1506,18 @@ pub fn emit_thread_join_arm64(mut a: Asm) {
 // x0 = the current task's context block, x1 = the next task's.
 // The block is the RFC's 176-byte head: x19-x28 at 0..79, x29/x30
 // at 80..95, d8-d15 at 96..159, the parked SP at 160, the task's
-// stack LIMIT word at 168 (the runner cut reads it; the swap
-// itself moves no limit — a switch runs no check, the exhaustion
-// law stays the runtime's per-current-stack read).
+// stack LIMIT word at 168.
 // The resume point is x30 (AAPCS64 parks the return address in
 // the register, not on the stack): the park stores it whole and
 // the restore's ret jumps to the next task's own.
+// THE CUT-4 STACK LAW: the swap PUBLISHES the incoming task's
+// limit word into the runner's current-limit cell (x27+ULC_LIMIT
+// — x27 is the incoming window base by then; one base serves both
+// tasks) after the loads, so the runtime's exhaustion check reads
+// the CURRENT task's limit by one indirection. Main's ctx rows
+// are scrub zeros, so every main resume republishes a 0 limit —
+// the cell's demand-zero birth and each resume agree: main rides
+// the host's own page-guard class (the unsigned-never compare).
 pub fn emit_task_switch_arm64(mut a: Asm) {
   mn_mov_x_sp(mut a, 9);
   mn_str_x_imm(mut a, 19, 0, 0);
@@ -1489,6 +1561,10 @@ pub fn emit_task_switch_arm64(mut a: Asm) {
   mn_ldr_d_imm(mut a, 13, 1, 136);
   mn_ldr_d_imm(mut a, 14, 1, 144);
   mn_ldr_d_imm(mut a, 15, 1, 152);
+  mn_ldr_x_imm(mut a, 9, 1, 168);
+  mn_movz(mut a, 10, ULC_LIMIT as i32);
+  mn_add_rr(mut a, 10, 27, 10);
+  mn_str_x(mut a, 9, 10);
   mn_ldr_x_imm(mut a, 9, 1, 160);
   mn_mov_sp_x(mut a, 9);
   mn_ret64(mut a);

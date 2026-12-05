@@ -123,6 +123,21 @@ PROSE_ANCHOR_ALLOW = {
         "forceable and forced — libs/compiler/ulc_death_outside.rho"
         " (main calls std.task.death with no current task); the same"
         " fly, the same reason",
+    "task: joined a panicked task":
+        "forceable and forced — libs/compiler/ulc_panic_join.rho"
+        " (the body panics mid-run, the runner continues, the typed"
+        " join refuses at its seat); the same fly, the same reason",
+    "task: the task fuel is spent":
+        "forceable through the RHO_TASK_FUEL env lever (the budget"
+        " burns to zero and the next cooperative point refuses) —"
+        " the env-lever class: no fly fixture rides it this cut, the"
+        " burn seat's bytes are the battery's pins",
+    "task: the typed task surface needs the runner's native roads":
+        "the wasm road's reach of the plain body (no runner there;"
+        " a generic T has no dummy return, so the body's refusal is"
+        " the named backstop); the native roads intercept at the"
+        " lower — the proc lanes' compile-time refusal names the"
+        " same truth",
 }
 
 # ---- self-minted traps reachable only through a compiler defect ----
@@ -150,6 +165,11 @@ INTERNAL_TRAP_ALLOW = {
         " or another seat clobbered the band (the session-209 class,"
         " named by tools/ulc_mark_trace.sh); reaching this trap IS a"
         " runner/allocator defect",
+    "task: the wrapper fell off":
+        "the typed spawn's birth trampoline's dead tail — the minted"
+        " wrapper's lawful tail is the death kernel (the result"
+        " lands, the env releases, the task dies), so a return to"
+        " the trampoline IS a lowering defect",
 }
 
 # ---- dynamically built self-side message slots, by file:line ----

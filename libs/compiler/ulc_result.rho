@@ -1,0 +1,29 @@
+// ulc_result — the W.ulc cut-4 typed face's result plumb: main
+// spawns a closure through spawn_t, joins ONCE, and the closure's
+// answer rides the row's slot lane out. The RFC's three-shape
+// family's first new shape: the result moving BOTH directions
+// (the +1-move carrier law's own ends). Deterministic by the
+// profile's own law (cooperative, single-runner, thread-affine,
+// FIFO — no preemption, no data races): the answer is byte-stable
+// across runs, the repeat-run invariant. The mac native road flies
+// it:
+//   ./build/rho build libs/compiler/ulc_result.rho -o build/ulc_result \
+//     --target=darwin/arm64 && ./build/ulc_result   # "ulc typed 42", rc 0
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  let mut got: i64 = 0;
+  unsafe {
+    let t = spawn_t(fn() -> i64 {
+      return 42;
+    });
+    got = task_join_t(t);
+  }
+  if got == 42 {
+    printf("ulc typed {}\n", got);
+    return 0;
+  }
+  printf("ulc typed bad {}\n", got);
+  return 1;
+}

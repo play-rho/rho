@@ -1,15 +1,17 @@
 #!/bin/sh
-# tools/ulc_e2e_fly.sh — the W.ulc cut-3 E2E family's flight harness
+# tools/ulc_e2e_fly.sh — the W.ulc E2E family's flight harness
 # (wired as gate leg 2b's tail — the batteries judge the seat bytes,
-# this judges the RUNS): compiles all six
-# fixture programs through boot's in-process native mac lane (the
+# this judges the RUNS): compiles all ten
+# fixture programs (cut 3's six, cut 4's four: the typed result,
+# the panicked-join, the nested count, the stack-overflow) through
+# boot's in-process native mac lane (the
 # decimal-line vehicle libs/compiler/zz_ulc_e2e_build.rho),
 # reassembles the machos, and flies each N times, judging the
 # byte-stable answer per fixture — rc, stdout, and the named refusal
 # text on stderr (the repeat-run invariant). usage:
 #   ulc_e2e_fly.sh [runs]     # default 5
 # THE AMD64 LEG (cut 3's registered remainder): the vehicle also
-# builds the same six fixtures through the linux/amd64 road; the
+# builds the same ten fixtures through the linux/amd64 road; the
 # amd64 artifacts are reassembled and judged AT BUILD LEVEL always
 # (ELF header, the pool texts, the runner band's structural words),
 # and EXECUTED only when a warm linux/amd64 lane exists on this
@@ -30,7 +32,7 @@ if [ $RC -ne 0 ]; then fail "the build vehicle refused (rc $RC): $(head -2 build
 grep -q "^begin e2e " build/ulc_fx.bytes.txt || { head -3 build/ulc_fx.bytes.txt; fail "no artifact stream"; }
 
 python3 -I - <<'PYEOF'
-names = ["e2e", "recycle", "stale_join", "join_once", "full", "death_outside"]
+names = ["e2e", "recycle", "stale_join", "join_once", "full", "death_outside", "result", "panic_join", "nest", "ovf"]
 lines = open("build/ulc_fx.bytes.txt").read().split()
 pos = 0
 for nm in names:
@@ -89,13 +91,17 @@ expect stale_join  101 "ulc stale proof slot 1 gen 1 then 3"      "task: stale j
 expect join_once   101 "ulc join-once first 77"                   "task: stale join (the handle's generation is gone)"
 expect full        101 "ulc full armed slot 64 gen 1 live 64"     "task: the live task table is full (64)"
 expect death_outside 101 ""                                         "task: death outside a task"
+expect result       0   "ulc typed 42"                              ""
+expect panic_join   101 "ulc panic armed"                           "task: joined a panicked task"
+expect nest         0   "ulc nest inner 2 outer 42 0"               ""
+expect ovf          101 "ulc ovf armed"                             "stack overflow"
 echo "ulc_e2e_fly: all fixtures green, $RUNS runs each"
 
 # ---- THE AMD64 LEG (cut 3's registered remainder) ----
 # the amd64 streams sit after the mac streams; parse and judge them
 # at BUILD level (the exec is conditional below)
 python3 -I - <<'PYEOF'
-names = ["e2e", "recycle", "stale_join", "join_once", "full", "death_outside"]
+names = ["e2e", "recycle", "stale_join", "join_once", "full", "death_outside", "result", "panic_join", "nest", "ovf"]
 lines = open("build/ulc_fx.bytes.txt").read().split()
 pos = 0
 texts = {
@@ -105,6 +111,10 @@ texts = {
     "join_once": ["task: stale join (the handle's generation is gone)"],
     "full": ["task: the live task table is full (64)"],
     "death_outside": ["task: death outside a task"],
+    "result": ["ulc typed "],
+    "panic_join": ["task: joined a panicked task"],
+    "nest": ["ulc nest "],
+    "ovf": ["stack overflow"],
 }
 import sys
 # skip the mac streams whole (the same walk the mac parser ran)
@@ -204,4 +214,8 @@ expect_amd64 stale_join    101 "ulc stale proof slot 1 gen 1 then 3"  "task: sta
 expect_amd64 join_once     101 "ulc join-once first 77"              "task: stale join (the handle's generation is gone)"
 expect_amd64 full          101 "ulc full armed slot 64 gen 1 live 64" "task: the live task table is full (64)"
 expect_amd64 death_outside 101 ""                                     "task: death outside a task"
+expect_amd64 result       0   "ulc typed 42"                          ""
+expect_amd64 panic_join   101 "ulc panic armed"                       "task: joined a panicked task"
+expect_amd64 nest         0   "ulc nest inner 2 outer 42 0"           ""
+expect_amd64 ovf          101 "ulc ovf armed"                         "stack overflow"
 echo "ulc_e2e_fly: amd64 exec green, $RUNS runs each"

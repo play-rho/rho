@@ -15,6 +15,63 @@
 // whole run. The fix is the base-relative kernel ABI's own law:
 // every memory access reconstructs with the base — the re-find
 // rebuilds the mark cell's address fresh (the fuel below).
+//
+// ============== THE CUT-4 DELTA (the typed task surface) ==============
+// The band grows 32 bytes past the handle table's tail for four
+// runner cells (GCELL_BASE rides synth's derivation — the fresh
+// mmap's zero-fill covers x27+37KB still, page-grained):
+//
+//   +37128 ULC_LIMIT   the CURRENT task's stack limit — the switch
+//                      publishes the incoming ctx's limit word into
+//                      it at every resume, so the runner's exhaustion
+//                      check reads the current limit by one
+//                      indirection; the cell's demand-zero birth IS
+//                      main's seed (a 0 limit is unsigned-never below
+//                      sp — main rides the host's own page-guard
+//                      class), and every main resume re-publishes its
+//                      ctx's scrub-zero limit word the same way
+//   +37136 ULC_STKSZ   the stack-size cell — RHO_TASK_STACK's write
+//                      seat (the init seat below); the spawn reads it
+//                      at every stack alloc, unset/floored keeps the
+//                      16368 default
+//   +37144 ULC_FUEL    the fuel cell — RHO_TASK_FUEL's write seat;
+//                      the yield burns one unit per cooperative point
+//                      while it reads nonzero, the spent trip is the
+//                      defined panic; unset (0) is unlimited
+//   +37152 ULC_DEATHV  the death kernel's own entry address — the
+//                      spawn parks it once (the module-wide
+//                      fn_k.task_death label, ADRP+ADD reach whole),
+//                      rt.panic's task lane calls the death tail
+//                      THROUGH it — a panic path must not lean on a
+//                      link-time kernel label (the panic walk lives in
+//                      every module; the death kernel only in the
+//                      runner-carrying ones)
+//
+// THE ROW gains its fifth lane: +40 = the RESULT-SLOT lane — the
+// k.alloc'd slot payload for the task's T (typed tasks only; raw
+// tasks keep the scrub zero). The spawn kernel copies it from the
+// mint's carrier, the wrapper's death write fills it, the typed
+// join moves it out and frees it (the +1-move carrier law: the +1
+// the mint pays is the +1 the join's move consumes).
+// THE STATE LANE gains DEAD-PANICKED (4) beside DEAD (2): the death
+// kernel reads the death word's bit 63 — the panic path's flag —
+// and marks 4 instead of 2. rt.panic's task lane prints the task's
+// own frame chain (the birth ctx's scrub-zero fp row is the
+// walker's task-root stop — cut 3's shape) and tails into the death
+// kernel with the flag word; the runner continues past a panicked
+// task, and the typed join refuses by name at its seat.
+// THE TYPED SPAWN ABI: x0's bit 0 names the mint (a carrier payload
+// | 1 — the raw surface's plain entries are even, the tag is
+// unambiguous). The mint's carrier (k.alloc(48): wrap@+16,
+// entry@+24, env@+32, slot@+40) reaches the wrapper through the
+// birth ctx's spare lane: the spawn seeds it at ctx payload +96
+// (the d8 park row — loaded into d8 at birth, read once by the
+// trampoline before any park; a register file row is 8 bytes and
+// the 176-byte head has no other spare) and points the birth lr at
+// the spawn kernel's own trampoline label, which moves the carrier
+// into x0 (the wrapper's param 0) and calls the minted wrapper's
+// plain entry. THE TAG LAW: the masks ride shifts (the byte-ladder
+// law), never an AND-immediate.
 use emit.Asm;
 use mn.mn_movz;
 use mn.mn_add_rr;
@@ -40,6 +97,10 @@ use mn.mn_orr_x;
 use mn.mn_subs_imm;
 use mn.mn_add_imm;
 use mn.mn_sub_imm;
+use mn.mn_ldrb_imm;
+use mn.mn_movk16;
+use mn.mn_blr;
+use mn.mn_mov_x_sp;
 use iselh_f32.emit_arm64_trap_seq;
 // ---- W.ulc cut 3 — THE RUNNER BAND (the band-seat DECISION's
 // one reservation) ----
@@ -56,7 +117,7 @@ use iselh_f32.emit_arm64_trap_seq;
 // align-up distance is page-grained). Every word here is
 // demand-zero at birth: the seed fill's 280-byte reach
 // ([32904, 33184)) is below the band, the statics' fill and the
-// heap bump start at the new GCELL_BASE (37128) — so the SPAWN
+// heap bump start at the new GCELL_BASE (37160) — so the SPAWN
 // MARK (the RESERVED canary) sits outside every allocator class
 // span and outside the seed fill's reach, the reach laws whole.
 //
@@ -86,28 +147,33 @@ use iselh_f32.emit_arm64_trap_seq;
 //                     exit — one unreferenced 192-byte block that
 //                     dies with the window, never a growing leak
 //   +64  the handle table: 64 slots x 48 bytes, slot 0 = main —
-//        [gen][state][exit][ctx][next] at +0/+8/+16/+24/+32.
-//        state: 0 FREE, 1 READY/RUNNING, 2 DEAD, 3 MAIN (never
-//        joined, never dead). The handle word = gen << 32 | slot
-//        (gen starts 1 on a fresh claim, so a handle is never 0);
-//        a join frees the slot (gen++, state FREE) — a second join
-//        rides the stale arm (the generation law, Find B adopted
-//        by design)
+//        [gen][state][exit][ctx][next][slot] at +0/+8/+16/+24/+32/
+//        +40. state: 0 FREE, 1 READY/RUNNING, 2 DEAD, 3 MAIN (never
+//        joined, never dead), 4 DEAD-PANICKED (the death word's bit
+//        63 flagged it — the typed join refuses by name). The
+//        handle word = gen << 32 | slot (gen starts 1 on a fresh
+//        claim, so a handle is never 0); a join frees the slot
+//        (gen++, state FREE) — a second join rides the stale arm
+//        (the generation law, Find B adopted by design)
 //
 // THE CONTEXT BLOCK (the RFC's 176-byte head, k.alloc(176) → class
 // 192, span 192, payload 176): the switch seat's own rows — x19-x28
 // at 0..79, fp/lr at 80..95, d8-d15 at 96..159, sp at 160, the
 // stack limit word at 168. A birth ctx seeds THREE rows only: lr =
 // the body's plain entry (THE RAW ENTRY CROSSING — fn_sym's
-// absolute code address, x30 stores it straight), sp = the private
-// stack's 16-aligned top, and x27 = the live window base (THE
-// BIRTH X27 SEED — the switch loads the whole callee-saved set,
-// and a birth x27 of zero would fault the body's first window
+// absolute code address, x30 stores it straight; a typed spawn
+// seeds the spawn kernel's own trampoline label instead), sp = the
+// private stack's 16-aligned top, and x27 = the live window base
+// (THE BIRTH X27 SEED — the switch loads the whole callee-saved
+// set, and a birth x27 of zero would fault the body's first window
 // access; the remaining rows ride the allocator's scrub zeros).
-// THE STACK: k.alloc(16368) → total (16368+23)&~7 = 16384 → class
-// 20's exact span — the top is block+16384 bic 15, the limit word
-// rides block+16 (cut 4 owns the exhaustion law's per-current-stack
-// read).
+// THE TYPED BIRTH: the carrier payload rides the ctx's +96 spare
+// lane (the d8 park row — its bits load into d8 harmlessly at the
+// birth dispatch; the trampoline reads the row before any fp code
+// runs, and the first yield overwrites the row with the real park).
+// THE STACK: k.alloc(req) → total (req+23)&~7 — the default
+// request 16368 gives class 20's exact span (16384); the top is
+// block+total bic 15, the limit word rides block+16.
 pub const ULC_BASE: i64 = 33992;
 pub const ULC_CUR: i64 = ULC_BASE;
 pub const ULC_RDY_HEAD: i64 = ULC_BASE + 16;
@@ -119,14 +185,23 @@ pub const ULC_REAP: i64 = ULC_BASE + 56;
 pub const ULC_TABLE: i64 = ULC_BASE + 64;
 pub const ULC_SLOT: i64 = 48;
 pub const ULC_NSLOTS: i64 = 64;
-pub const ULC_RESERVE: i64 = 64 + ULC_NSLOTS * ULC_SLOT;
+// THE CUT-4 CELLS: the band's tail past the handle table (the
+// four runner words — the limit, the stack size, the fuel, the
+// panic path's death entry) — GCELL_BASE = ULC_BASE + ULC_RESERVE
+// rides them whole (synth's derivation, no second seed anywhere)
+pub const ULC_CELLS: i64 = 32;
+pub const ULC_LIMIT: i64 = ULC_BASE + 64 + ULC_NSLOTS * ULC_SLOT;
+pub const ULC_STKSZ: i64 = ULC_LIMIT + 8;
+pub const ULC_FUEL: i64 = ULC_STKSZ + 8;
+pub const ULC_DEATHV: i64 = ULC_FUEL + 8;
+pub const ULC_RESERVE: i64 = 64 + ULC_NSLOTS * ULC_SLOT + ULC_CELLS;
 pub const ULC_MAGIC: i64 = 5;
 // THE BASE-RELATIVE KERNEL ABI (the session's own law): the band
 // words ride 32-bit window OFFSETS in kernel registers; every
 // access reconstructs with the base (add x9, x27, x9 — rt_wr's
 // own shape). THE HANDLE-TABLE LADDER: the row address is
 // x27+ULC_TABLE+slot*48 (madd rd, xslot, x8, x9 — the imm12
-// reach covers slot*48+32 whole). THE SCRATCH LAW: x8/x9 and rd
+// reach covers slot*48+40 whole). THE SCRATCH LAW: x8/x9 and rd
 // only — x8 is the kernel-unused indirect-result seat, x9 the
 // ladder's own; no caller keeps a value in either across the
 // helper, and every caller's slot register rides another number
@@ -137,19 +212,118 @@ fn ulc_row_arm64(mut a: Asm, slot: i32, rd: i32) {
   mn_add_rr(mut a, 9, 27, 9);
   mn_madd(mut a, rd, slot, 8, 9);
 }
-// ---- k.task_spawn (x0 = the body's plain entry) -> x0 = the
-// handle. The birth tail's seat: main's ctx stands up lazily
-// (slot 0 = main, the queue's own citizen), the task claims a
-// free slot (the LIVE-tasks refusal — never a lifetime cap),
-// the ctx and the stack ride k.alloc, the rows seed, the task
-// enqueues at the FIFO's tail, and the SPAWN MARK's re-find
-// answers the RESERVED seat's canary
+// THE CUT-4 INIT SEAT's scan (runs once, at the main stand-up
+// branch — the runner's own start; the design's module-init face
+// has no pre-main seat on the exec roads, so the once-per-process
+// branch is the landed seat): walk the envp cell (the entry
+// stub's wants_env capture — an unarmed build reads the zero cell
+// and keeps the default), match the `name=` prefix byte for byte,
+// parse the decimal, floor-and-cap it, and write the band cell.
+// x9-x14 are dead at this point (nothing but [sp] lives across
+// the branch — the scratch law whole). THE SHIFTS ONLY: the digit
+// mul rides madd, the bounds ride subs against register-held
+// constants (the imm12 walls).
+fn ulc_env_scan_arm64_mac(mut a: Asm, name: string, base: string, cell: i64, floor: i64, cap_shift: i64) {
+  let nm = base + "m";
+  let nlov = base + "ov";
+  // x9 = envp — [x27 + 0x7EFFFF8] (the guard band's top-8; the
+  // offset rides the movz/movk ladder — 0x7EFFFF8 = 0xFFF8 |
+  // 0x7EF << 16)
+  mn_movz(mut a, 9, 65528);
+  mn_movk16(mut a, 9, 2031);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x(mut a, 9, 9);
+  mn_cbz(mut a, 9, base + "dn");
+  a.label(base + "lp");
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, base + "dn");
+  // the name's inline bytes (the trap seq's own embedding law:
+  // B-over, the bytes 4-padded, ADR X11 back)
+  a.note_branch(nlov, 335544320 as u32, 26);
+  a.label(nm);
+  {
+    let mut z = 0;
+    while z < len(name) as i32 {
+      a.emit8(name[z as usize]);
+      z += 1;
+    }
+    let mut pad = 4 - len(name) as i32 % 4;
+    if pad == 4 {
+      pad = 0;
+    }
+    let mut q = 0;
+    while q < pad {
+      a.emit8(0);
+      q += 1;
+    }
+  };
+  a.label(nlov);
+  a.note_branch(nm, 268435456 as u32 | 11, 21);
+  mn_movz(mut a, 13, len(name) as i32);
+  a.label(base + "cp");
+  mn_cbz(mut a, 13, base + "mt");
+  mn_ldrb_imm(mut a, 14, 11, 0);
+  mn_ldrb_imm(mut a, 12, 10, 0);
+  mn_cmp_reg(mut a, 12, 14);
+  mn_bcond(mut a, base + "nx", 1);
+  mn_add_imm(mut a, 11, 11, 1);
+  mn_add_imm(mut a, 10, 10, 1);
+  mn_sub_imm(mut a, 13, 13, 1);
+  mn_b(mut a, base + "cp");
+  a.label(base + "mt");
+  // the decimal parse: x10 = the value start, x11 = the value
+  mn_movz(mut a, 11, 0);
+  a.label(base + "pd");
+  mn_ldrb_imm(mut a, 12, 10, 0);
+  mn_cbz(mut a, 12, base + "wr");
+  mn_sub_imm(mut a, 12, 12, 48);
+  mn_subs_imm(mut a, 31, 12, 9);
+  mn_bcond(mut a, base + "wr", 8);
+  mn_madd(mut a, 11, 11, 12, 31);
+  mn_add_imm(mut a, 10, 10, 1);
+  mn_b(mut a, base + "pd");
+  a.label(base + "wr");
+  // the bounds: below the floor or at/past the cap skips (the
+  // floor also answers the unset cell's 0 — one test, both laws)
+  mn_subs_imm(mut a, 31, 11, floor as i32);
+  mn_bcond(mut a, base + "dn", 3);
+  mn_movz(mut a, 12, 1);
+  mn_lsl_x_imm(mut a, 12, 12, cap_shift as i32);
+  mn_cmp_reg(mut a, 11, 12);
+  mn_bcond(mut a, base + "dn", 2);
+  // the write
+  mn_movz(mut a, 12, cell as i32);
+  mn_add_rr(mut a, 12, 27, 12);
+  mn_str_x(mut a, 11, 12);
+  a.label(base + "nx");
+  mn_add_imm(mut a, 9, 9, 8);
+  mn_b(mut a, base + "lp");
+  a.label(base + "dn");
+}
+// ---- k.task_spawn (x0 = the body's plain entry, or the mint's
+// carrier payload | 1) -> x0 = the handle. The birth tail's seat:
+// main's ctx stands up lazily (slot 0 = main, the queue's own
+// citizen — THE INIT SEAT rides the branch: the two knobs' env
+// lane reads once here), the task claims a free slot (the
+// LIVE-tasks refusal — never a lifetime cap), the ctx and the
+// stack ride k.alloc (the stack request reads ULC_STKSZ), the rows
+// seed (a typed spawn points the birth lr at the trampoline and
+// seeds the carrier into the ctx's +96 lane), the result-slot lane
+// rides row +40, the task enqueues at the FIFO's tail, and the
+// SPAWN MARK's re-find answers the RESERVED seat's canary
 pub fn emit_task_spawn_arm64_mac(mut a: Asm) {
   mn_str_x30_pre(mut a);
-  mn_sub_imm(mut a, 31, 31, 16);
-  // the two-word scratch: [sp] = the body's address, [sp+8] = the
-  // ctx payload (nothing else survives the k.allocs — x0-x14 are
-  // dead on the allocator's return, the scratch-set law)
+  // THE FRAME'S 16-ALIGNMENT LAW (Apple silicon faults a
+  // sp-relative store off the 16 phase — the SIGBUS class the
+  // first flight caught): the sizes ≡ 0 mod 16 keep every naked
+  // k.alloc call in the caller-≡0 / callee-≡8 phase cut 3's own
+  // frame held
+  mn_sub_imm(mut a, 31, 31, 32);
+  // the three-word scratch: [sp] = the tagged word (the body's
+  // address, or the carrier payload | 1), [sp+8] = the ctx payload,
+  // [sp+16] = the stack request (nothing else survives the
+  // k.allocs — x0-x14 are dead on the allocator's return, the
+  // scratch-set law)
   mn_str_x_imm(mut a, 0, 31, 0);
   // THE SPAWN MARK: the magic rides the mark cell BEFORE the
   // allocs (the RESERVED canary's write), through the seat's own
@@ -158,6 +332,15 @@ pub fn emit_task_spawn_arm64_mac(mut a: Asm) {
   mn_add_rr(mut a, 9, 27, 9);
   mn_movz(mut a, 10, ULC_MAGIC as i32);
   mn_str_x(mut a, 10, 9);
+  // THE CUT-4 DEATHV PARK: the death kernel's own entry address
+  // lands in its band cell at the first spawn — rt.panic's task
+  // lane calls the death tail through it (an in-task panic implies
+  // a spawn ran, so the cell always holds by then)
+  a.note_branch("fn_k.task_death", 2415919120 as u32, 22);
+  a.note_branch("fn_k.task_death", 2432696848 as u32, 12);
+  mn_movz(mut a, 9, ULC_DEATHV as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_str_x(mut a, 16, 9);
   // main's ctx, lazily: slot 0 is main (state MAIN, ctx = payload)
   mn_movz(mut a, 9, ULC_CUR as i32);
   mn_add_rr(mut a, 9, 27, 9);
@@ -165,6 +348,10 @@ pub fn emit_task_spawn_arm64_mac(mut a: Asm) {
   mn_cbz(mut a, 10, "ulc_sp_main");
   mn_b(mut a, "ulc_sp_havemain");
   a.label("ulc_sp_main");
+  // THE CUT-4 INIT SEAT: the knobs' env lane reads once per
+  // process (the runner's own start)
+  ulc_env_scan_arm64_mac(mut a, "RHO_TASK_STACK=", "ulc_sp_ns", ULC_STKSZ, 1024, 24);
+  ulc_env_scan_arm64_mac(mut a, "RHO_TASK_FUEL=", "ulc_sp_nf", ULC_FUEL, 1, 40);
   mn_movz(mut a, 0, 176);
   mn_str_x30_pre(mut a);
   mn_bl(mut a, "fn_k.alloc");
@@ -187,19 +374,46 @@ pub fn emit_task_spawn_arm64_mac(mut a: Asm) {
   mn_ldr_x30_post(mut a);
   mn_add_imm(mut a, 10, 0, 16);
   mn_str_x_imm(mut a, 10, 31, 8);
-  // the stack: request 16368 → total 16384, class 20's exact span
+  // the stack: THE CUT-4 CELL — the request reads ULC_STKSZ (the
+  // init seat's write; unset or below the 1024 floor keeps the
+  // 16368 default), total = (req+23) & ~7
+  mn_movz(mut a, 9, ULC_STKSZ as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x(mut a, 0, 9);
+  mn_subs_imm(mut a, 31, 0, 1024);
+  mn_bcond(mut a, "ulc_sp_stkd", 2);
   mn_movz(mut a, 0, 16368);
+  a.label("ulc_sp_stkd");
+  mn_str_x_imm(mut a, 0, 31, 16);
   mn_str_x30_pre(mut a);
   mn_bl(mut a, "fn_k.alloc");
   mn_ldr_x30_post(mut a);
-  // the birth rows (THE BIRTH X27 SEED; the raw entry crossing)
-  mn_movz(mut a, 12, 16384);
+  mn_ldr_x_imm(mut a, 12, 31, 16);
+  mn_add_imm(mut a, 12, 12, 23);
+  mn_movz(mut a, 13, 7);
+  mn_bic(mut a, 12, 12, 13);
   mn_add_rr(mut a, 14, 0, 12);
   mn_movz(mut a, 12, 15);
   mn_bic(mut a, 14, 14, 12);
+  // the birth rows (THE BIRTH X27 SEED; the raw entry crossing —
+  // the tag names the trampoline): x12 = the tagged word,
+  // x13 = the ctx payload, x14 = the top
   mn_ldr_x_imm(mut a, 12, 31, 0);
   mn_ldr_x_imm(mut a, 13, 31, 8);
-  mn_str_x_imm(mut a, 12, 13, 88);
+  mn_movz(mut a, 9, 1);
+  mn_bic(mut a, 9, 12, 9);
+  mn_lsl_x_imm(mut a, 10, 12, 63);
+  mn_lsr_x_imm(mut a, 10, 10, 63);
+  mn_cbz(mut a, 10, "ulc_sp_braw");
+  a.note_branch("ulc_sp_tramp", 2415919120 as u32, 22);
+  a.note_branch("ulc_sp_tramp", 2432696848 as u32, 12);
+  mn_str_x_imm(mut a, 16, 13, 88);
+  mn_str_x_imm(mut a, 9, 13, 96);
+  mn_b(mut a, "ulc_sp_bdone");
+  a.label("ulc_sp_braw");
+  mn_str_x_imm(mut a, 9, 13, 88);
+  mn_str_x_imm(mut a, 31, 13, 96);
+  a.label("ulc_sp_bdone");
   mn_str_x_imm(mut a, 27, 13, 64);
   mn_str_x_imm(mut a, 14, 13, 160);
   mn_add_imm(mut a, 12, 0, 16);
@@ -216,7 +430,9 @@ pub fn emit_task_spawn_arm64_mac(mut a: Asm) {
   mn_bcond(mut a, "ulc_sp_scan", 3);
   emit_arm64_trap_seq(mut a, "task: the live task table is full (64)", "ulc_sp_full");
   a.label("ulc_sp_found");
-  // the slot row: gen+1, READY, exit 0, ctx, next 0
+  // the slot row: gen+1, READY, exit 0, ctx, next 0 — and the
+  // CUT-4 RESULT-SLOT LANE at +40 (the typed mint's carrier
+  // carries the slot payload at its own +24)
   ulc_row_arm64(mut a, 11, 10);
   mn_ldr_x(mut a, 12, 10);
   mn_add_imm(mut a, 12, 12, 1);
@@ -227,6 +443,18 @@ pub fn emit_task_spawn_arm64_mac(mut a: Asm) {
   mn_ldr_x_imm(mut a, 12, 31, 8);
   mn_str_x_imm(mut a, 12, 10, 24);
   mn_str_x_imm(mut a, 31, 10, 32);
+  mn_ldr_x_imm(mut a, 12, 31, 0);
+  mn_movz(mut a, 9, 1);
+  mn_bic(mut a, 13, 12, 9);
+  mn_lsl_x_imm(mut a, 14, 12, 63);
+  mn_lsr_x_imm(mut a, 14, 14, 63);
+  mn_ldr_x_imm(mut a, 13, 13, 24);
+  mn_cbz(mut a, 14, "ulc_sp_rs0");
+  mn_str_x_imm(mut a, 13, 10, 40);
+  mn_b(mut a, "ulc_sp_rso");
+  a.label("ulc_sp_rs0");
+  mn_str_x_imm(mut a, 31, 10, 40);
+  a.label("ulc_sp_rso");
   // the FIFO's tail
   mn_movz(mut a, 9, ULC_RDY_TAIL as i32);
   mn_add_rr(mut a, 9, 27, 9);
@@ -270,32 +498,88 @@ pub fn emit_task_spawn_arm64_mac(mut a: Asm) {
   mn_ldr_x(mut a, 10, 9);
   mn_lsl_x_imm(mut a, 10, 10, 32);
   mn_orr_x(mut a, 0, 10, 11);
-  mn_add_imm(mut a, 31, 31, 16);
+  mn_add_imm(mut a, 31, 31, 32);
   mn_ldr_x30_post(mut a);
   mn_ret64(mut a);
+  // ---- THE CUT-4 BIRTH TRAMPOLINE: a typed spawn's birth lr
+  // points here (the label rides the spawn kernel's own stream —
+  // the ADRP+ADD far pair's reach holds by construction). x1 = the
+  // incoming task's own ctx (the switch's untouched arg register —
+  // the seat never writes it), and the typed birth seeded the
+  // carrier payload into the ctx's +96 spare lane: move it into
+  // x0 (the wrapper's param 0) and call the minted wrapper's
+  // plain entry through its parked word. A return here is a
+  // lowering defect (the wrapper's lawful tail is the death)
+  a.label("ulc_sp_tramp");
+  mn_ldr_x_imm(mut a, 0, 1, 96);
+  mn_ldr_x(mut a, 16, 0);
+  mn_blr(mut a, 16);
+  emit_arm64_trap_seq(mut a, "task: the wrapper fell off", "ulc_sp_wfell");
 }
 // ---- k.task_yield: the calling task re-queues at the FIFO's tail
 // and the head runs (a plain return while nothing is ready — a
 // yield before the first spawn is the runner's own no-op). The
 // switch parks the caller (main parks its process stack whole) and
 // rets into the head; the resume lands on the bl's own return, so
-// the tail is the plain restore
+// the tail is the plain restore. THE CUT-4 ENTRY CHECKS (both
+// run before the prologue — no stack is touched): the exhaustion
+// law reads the CURRENT task's limit through the switch's publish
+// cell (a 0 cell — main's seed — is unsigned-never below sp), and
+// the fuel seat burns one unit per cooperative point while
+// RHO_TASK_FUEL's cell reads nonzero
 pub fn emit_task_yield_arm64_mac(mut a: Asm) {
+  mn_mov_x_sp(mut a, 9);
+  mn_movz(mut a, 10, ULC_LIMIT as i32);
+  mn_add_rr(mut a, 10, 27, 10);
+  mn_ldr_x(mut a, 10, 10);
+  mn_cmp_reg(mut a, 9, 10);
+  mn_bcond(mut a, "ulc_sy_stok", 2);
+  emit_arm64_trap_seq(mut a, "stack overflow", "ulc_sy_ovm");
+  a.label("ulc_sy_stok");
+  mn_movz(mut a, 10, ULC_FUEL as i32);
+  mn_add_rr(mut a, 10, 27, 10);
+  mn_ldr_x(mut a, 10, 10);
+  mn_cbz(mut a, 10, "ulc_sy_fuok");
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_movz(mut a, 9, ULC_FUEL as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_str_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulc_sy_fusp");
+  mn_b(mut a, "ulc_sy_fuok");
+  a.label("ulc_sy_fusp");
+  emit_arm64_trap_seq(mut a, "task: the task fuel is spent", "ulc_sy_fum");
+  a.label("ulc_sy_fuok");
   mn_str_x30_pre(mut a);
   mn_movz(mut a, 9, ULC_RDY_HEAD as i32);
   mn_add_rr(mut a, 9, 27, 9);
   mn_ldr_x(mut a, 10, 9);
-  mn_cbz(mut a, 10, "ulc_sy_ret");
   mn_movz(mut a, 9, ULC_CUR as i32);
   mn_add_rr(mut a, 9, 27, 9);
   mn_ldr_x(mut a, 13, 9);
   mn_movz(mut a, 9, ULC_CURSLOT as i32);
   mn_add_rr(mut a, 9, 27, 9);
   mn_ldr_x(mut a, 14, 9);
+  // THE ZERO-SLOT LAW (the cut-3 latent class the probe's own
+  // round-robin named): main's slot number is 0, so a head cell of
+  // 0 with a task current names MAIN AT THE HEAD — fabricate the
+  // popped pair from slot 0's row and flow on (the death's own
+  // tomain law); curslot 0 is main's own yield — the plain return
+  // (the nothing-ready law, the pre-spawn no-op included)
+  mn_cbnz(mut a, 10, "ulc_sy_have");
+  mn_cbz(mut a, 14, "ulc_sy_ret");
+  mn_movz(mut a, 9, ULC_TABLE as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x_imm(mut a, 11, 9, 24);
+  mn_movz(mut a, 10, 0);
+  ulc_row_arm64(mut a, 10, 9);
+  mn_ldr_x_imm(mut a, 12, 9, 32);
+  mn_b(mut a, "ulc_sy_sethead");
+  a.label("ulc_sy_have");
   // pop the head (x13/x14 stay live — no kernel call runs here)
   ulc_row_arm64(mut a, 10, 9);
   mn_ldr_x_imm(mut a, 11, 9, 24);
   mn_ldr_x_imm(mut a, 12, 9, 32);
+  a.label("ulc_sy_sethead");
   mn_movz(mut a, 9, ULC_RDY_HEAD as i32);
   mn_add_rr(mut a, 9, 27, 9);
   mn_str_x(mut a, 12, 9);
@@ -340,12 +624,17 @@ pub fn emit_task_yield_arm64_mac(mut a: Asm) {
   mn_ldr_x30_post(mut a);
   mn_ret64(mut a);
 }
-// ---- k.task_join (x0 = the handle) -> x0 = the death word. The
-// wait rides the FIFO round-robin (yield until the slot reads
-// DEAD); the death word answers once and the slot frees (gen++,
-// state FREE) — a second join rides the stale arm (the generation
-// law). The handle decode rides SHIFT PAIRS (the byte-ladder
-// law), the row re-derived each pass (the loop bls task_yield)
+// ---- k.task_join (x0 = the handle) -> x0 = the death word, or
+// THE CUT-4 TYPED ANSWER: a row whose slot lane (+40) reads
+// nonzero is a typed task — the answer rides the slot payload's
+// address, bit 0 flagging DEAD-PANICKED (the mint's join lane
+// decodes both; the raw surface's word answers unchanged for slot
+// lanes of zero). The wait rides the FIFO round-robin (yield until
+// the slot reads DEAD or DEAD-PANICKED — state >= 2); the slot
+// frees once (gen++, state FREE) — a second join rides the stale
+// arm (the generation law). The handle decode rides SHIFT PAIRS
+// (the byte-ladder law), the row re-derived each pass (the loop
+// bls task_yield)
 pub fn emit_task_join_arm64_mac(mut a: Asm) {
   mn_str_x30_pre(mut a);
   mn_sub_imm(mut a, 31, 31, 16);
@@ -370,13 +659,22 @@ pub fn emit_task_join_arm64_mac(mut a: Asm) {
   mn_cmp_reg(mut a, 10, 12);
   mn_bcond(mut a, "ulc_sj_stale", 1);
   mn_ldr_x_imm(mut a, 10, 9, 8);
-  mn_movz(mut a, 12, 2);
-  mn_cmp_reg(mut a, 10, 12);
-  mn_bcond(mut a, "ulc_sj_dead", 0);
+  mn_subs_imm(mut a, 31, 10, 2);
+  mn_bcond(mut a, "ulc_sj_dead", 2);
   mn_bl(mut a, "fn_k.task_yield");
   mn_b(mut a, "ulc_sj_loop");
   a.label("ulc_sj_dead");
+  // THE CUT-4 TYPED ANSWER: the slot lane names a typed task
+  mn_ldr_x_imm(mut a, 13, 9, 40);
+  mn_cbz(mut a, 13, "ulc_sj_raw");
+  mn_lsr_x_imm(mut a, 14, 10, 2);
+  mn_lsl_x_imm(mut a, 14, 14, 63);
+  mn_lsr_x_imm(mut a, 14, 14, 63);
+  mn_orr_x(mut a, 0, 13, 14);
+  mn_b(mut a, "ulc_sj_free");
+  a.label("ulc_sj_raw");
   mn_ldr_x_imm(mut a, 0, 9, 16);
+  a.label("ulc_sj_free");
   mn_ldr_x(mut a, 10, 9);
   mn_add_imm(mut a, 10, 10, 1);
   mn_str_x(mut a, 10, 9);
@@ -396,14 +694,16 @@ pub fn emit_task_count_arm64_mac(mut a: Asm) {
   mn_ret64(mut a);
 }
 // ---- k.task_death (x0 = the death word): the DEATH TAIL — the
-// profile's release point. The slot reads DEAD with the word, the
-// live count falls, the dying task's stack frees (the death kernel
-// stands on it — the push moves only the header words at the
-// span's floor, the frames live at the top), the previous dead
-// ctx reaps (ULC_REAP — a freed ctx can never be the switch's
-// park target), ours parks in its place, the head dispatches (or
-// main), and the switch's ret never comes back — every path here
-// ends in another task's birth or resume
+// profile's release point. The slot reads DEAD with the word —
+// THE CUT-4 STATE LAW: the word's bit 63 is the panic path's flag
+// (rt.panic's task lane tails in with it) and marks DEAD-PANICKED
+// (4) instead of DEAD (2) — the live count falls, the dying task's
+// stack frees (the death kernel stands on it — the push moves only
+// the header words at the span's floor, the frames live at the
+// top), the previous dead ctx reaps (ULC_REAP — a freed ctx can
+// never be the switch's park target), ours parks in its place, the
+// head dispatches (or main), and the switch's ret never comes back
+// — every path here ends in another task's birth or resume
 pub fn emit_task_death_arm64_mac(mut a: Asm) {
   mn_str_x30_pre(mut a);
   mn_sub_imm(mut a, 31, 31, 16);
@@ -415,7 +715,15 @@ pub fn emit_task_death_arm64_mac(mut a: Asm) {
   ulc_row_arm64(mut a, 11, 10);
   mn_ldr_x_imm(mut a, 13, 10, 24);
   mn_str_x_imm(mut a, 13, 31, 8);
+  // THE CUT-4 STATE LAW: bit 63 of the death word names the
+  // panicked death (the shift-only test)
+  mn_lsr_x_imm(mut a, 14, 0, 63);
+  mn_cbz(mut a, 14, "ulc_sd_st2");
+  mn_movz(mut a, 12, 4);
+  mn_b(mut a, "ulc_sd_stx");
+  a.label("ulc_sd_st2");
   mn_movz(mut a, 12, 2);
+  a.label("ulc_sd_stx");
   mn_str_x_imm(mut a, 12, 10, 8);
   mn_ldr_x(mut a, 12, 31);
   mn_str_x_imm(mut a, 12, 10, 16);
@@ -424,7 +732,8 @@ pub fn emit_task_death_arm64_mac(mut a: Asm) {
   mn_ldr_x(mut a, 12, 9);
   mn_sub_imm(mut a, 12, 12, 1);
   mn_str_x(mut a, 12, 9);
-  // the dying stack: the ctx's limit word = block + 16
+  // the dying stack: the ctx's limit word = block + 16 (any
+  // stack size — the block base rides the limit word whole)
   mn_ldr_x_imm(mut a, 12, 13, 168);
   mn_sub_imm(mut a, 0, 12, 16);
   mn_bl(mut a, "fn_k.free");

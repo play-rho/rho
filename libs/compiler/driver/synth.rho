@@ -879,7 +879,9 @@ pub fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string 
 // in that band: outside the seed fill's 280-byte reach
 // ([32904, 33184)) and outside every allocator class span (the
 // heap bump starts at GCELL_BASE + gbytes), the reach laws whole.
-// 33992 + 3136 = 37128
+// 33992 + 3168 = 37160 (cut 4's four band cells ride the tail:
+// ULC_LIMIT 37128, ULC_STKSZ 37136, ULC_FUEL 37144, ULC_DEATHV
+// 37152 — GCELL_BASE derives from the const, never a number here)
 pub const GCELL_BASE: i64 = ULC_BASE + ULC_RESERVE;
 fn gcell_lane_is_float(t: IrTy) -> bool {
   if t == IrTy.F64 {

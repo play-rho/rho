@@ -183,24 +183,14 @@ test "native seam session 75b: the live-across active-set sweep pins its boundar
   // EXACT bytes the old O(calls x vregs) scan built (the
   // differential driver proved full byte-identity pre/post; the
   // pins below are the regression hold: the frame size is the
-  // slot set's observable)
-  let mut im: Vec[Inst] = Vec.default();
-  im.push(Inst { dst: 1, op: IrOp.Const(Val.I64(5)) });
-  im.push(Inst { dst: 2, op: IrOp.Const(Val.I64(1)) });
-  let mut ca: Vec[Val] = Vec.default();
-  ca.push(Val.Reg(1));
-  im.push(Inst { dst: 3, op: IrOp.Call("k.release", ca) });
-  im.push(Inst { dst: 4, op: IrOp.Bin(BinKind.Add, Val.Reg(3), Val.Reg(0)) });
-  let mut ca2: Vec[Val] = Vec.default();
-  ca2.push(Val.Reg(2));
-  im.push(Inst { dst: 5, op: IrOp.Call("k.release", ca2) });
-  im.push(Inst { dst: 6, op: IrOp.Bin(BinKind.Add, Val.Reg(5), Val.Reg(3)) });
-  let mut bm: Vec[IrBlock] = Vec.default();
-  bm.push(IrBlock { id: 0, params: Vec.default(), insts: im, term: Term.Ret(Val.Reg(6)) });
-  let p0 = vec_of([IrParam { reg: 0, ty: IrTy.I64 }]);
-  let f = IrFunc { name: "swp", params: p0, ret: IrTy.I64, ret_void: false, blocks: bm, next_reg: 7, reg_tys: Vec.default(), reg_lanes: iv64(7), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  // slot set's observable). THE FRESH-FN SHAPE: each isel below
+  // builds the fn through swp75b_func() — a SHARED fn value fed
+  // both isels lets the first isel's in-place IR passes leak
+  // into the second's input (the Vec buffers alias under the
+  // struct copy), and the second module then measures the
+  // mutation, not its own law.
   let mut fns: Vec[IrFunc] = Vec.default();
-  fns.push(f);
+  fns.push(swp75b_func());
   let rt = vec_of(["k.release"]);
   match isel_module_rt_amd64(fns, rt) {
     Result.Err(e) => {
@@ -219,8 +209,14 @@ test "native seam session 75b: the live-across active-set sweep pins its boundar
       // disp0, and its bound rode the mac layout wrong).
       // D2d cut 2 RE-PIN (measured): the symtab's END row adds
       // its 12 bytes (the 8-byte delta + the zero nlen) and the
-      // resolver's index law grows rt_frame 16 — 1059 -> 1087
-      assert(len(b) as i32 == 1087);
+      // resolver's index law grows rt_frame 16 — 1059 -> 1087.
+      // W.ulc CUT-4 RE-PIN (measured): the module panic walk
+      // gains the task lane (the ULC_CUR/ULC_CURSLOT absolute
+      // in-task reads, the no-exit flag's park + return tail,
+      // the indirect death through ULC_DEATHV) — every module
+      // carries it whole — 1087 -> 1279 (+192); the fn's own
+      // seats below sit byte-identical at their old offsets
+      assert(len(b) as i32 == 1279);
       // the prologue's frame: sub rsp,32 — FOUR 8-byte slots
       // (p0 parks at call1; v2 parks at call1; v3 parks at
       // call2; the args' own seats) — the slot set the sweep
@@ -233,7 +229,7 @@ test "native seam session 75b: the live-across active-set sweep pins its boundar
     },
   }
   let mut fns2: Vec[IrFunc] = Vec.default();
-  fns2.push(f);
+  fns2.push(swp75b_func());
   let rt2 = vec_of(["k.release"]);
   match isel_module_rt_arm64(fns2, rt2) {
     Result.Err(e) => {
@@ -249,8 +245,13 @@ test "native seam session 75b: the live-across active-set sweep pins its boundar
       // original pins stand, re-verified after the hash-arm64
       // stamp-park cure). D2d cut 2 RE-PIN (measured): the
       // symtab's END row adds its 12 bytes and the resolver's
-      // index law grows rt_frame 16 — 979 -> 1007
-      assert(len(b) as i32 == 1007);
+      // index law grows rt_frame 16 — 979 -> 1007. W.ulc CUT-4
+      // RE-PIN (measured): the module panic walk gains the task
+      // lane (the x27-window in-task reads, the no-exit flag's
+      // park + return tail, the indirect death through
+      // ULC_DEATHV) — 1007 -> 1167 (+160); every word pin below
+      // sits at its old offset, word-identical
+      assert(len(b) as i32 == 1167);
       // the fn's own sub (the imm grew with the fp pair; the
       // word sits past the 72-byte install head)
       assert(wd(b, 72) == 3506504703);
@@ -1860,6 +1861,25 @@ fn flt_sub_func(fname: string) -> IrFunc {
   let mut b1: Vec[IrBlock] = Vec.default();
   b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(1)) });
   return IrFunc { name: fname, params: Vec.default(), ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec.default(), reg_lanes: lanes64(2), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}
+// the session-75b row's boundary shape, freshly minted per isel
+// (the row's own comment names the aliasing law)
+fn swp75b_func() -> IrFunc {
+  let mut im: Vec[Inst] = Vec.default();
+  im.push(Inst { dst: 1, op: IrOp.Const(Val.I64(5)) });
+  im.push(Inst { dst: 2, op: IrOp.Const(Val.I64(1)) });
+  let mut ca: Vec[Val] = Vec.default();
+  ca.push(Val.Reg(1));
+  im.push(Inst { dst: 3, op: IrOp.Call("k.release", ca) });
+  im.push(Inst { dst: 4, op: IrOp.Bin(BinKind.Add, Val.Reg(3), Val.Reg(0)) });
+  let mut ca2: Vec[Val] = Vec.default();
+  ca2.push(Val.Reg(2));
+  im.push(Inst { dst: 5, op: IrOp.Call("k.release", ca2) });
+  im.push(Inst { dst: 6, op: IrOp.Bin(BinKind.Add, Val.Reg(5), Val.Reg(3)) });
+  let mut bm: Vec[IrBlock] = Vec.default();
+  bm.push(IrBlock { id: 0, params: Vec.default(), insts: im, term: Term.Ret(Val.Reg(6)) });
+  let p0 = vec_of([IrParam { reg: 0, ty: IrTy.I64 }]);
+  return IrFunc { name: "swp", params: p0, ret: IrTy.I64, ret_void: false, blocks: bm, next_reg: 7, reg_tys: Vec.default(), reg_lanes: iv64(7), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
 }
 test "native flt: f64_sqrt seats on both arches (the root's first native row)" {
   match isel_arm64(flt_sqrt_func("sq_a")) {

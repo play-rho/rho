@@ -314,6 +314,9 @@ channel.
 | `task: the live task table is full (64)` | a spawn into a runner whose 64 live-task table has no free slot (W.ulc cut 3 — the cap counts LIVE tasks, never a lifetime: slots recycle at join) |
 | `task: stale join (the handle's generation is gone)` | a `std.task.join` on a handle whose slot's generation has moved under it — a recycled slot or an already-joined task (the handle word carries generation bits; a stale join refuses by name, never answers a stranger's death word) |
 | `task: death outside a task` | `std.task.death` reached with no current task (main's own body) — the runner's honesty backstop; death is the task body's lawful tail |
+| `task: joined a panicked task` | the typed `std.task` join (cut 4's `task_join_t`) on a row whose body died panicked — the death word's bit 63 marks the row DEAD-PANICKED, the runner continues past it, and the join refuses by name at its seat (the join site's frame in the print, exit 101 on the classic lane) |
+| `task: the task fuel is spent` | a cooperative point (`std.task.yield`, the join's wait) with the `RHO_TASK_FUEL` budget burned to zero — the runner's per-task fuel seat reads 0 and the next yield refuses (unset is unlimited; the env lever is the forceable road, no fixture drives it) |
+| `task: the typed task surface needs the runner's native roads` | the typed face's plain body reached — the wasm road (no runner there; a generic `T` has no dummy return, so the body's refusal is the named backstop); the native runner roads intercept at the lower and never run it |
 | `the separator is empty` | a `std.text` splitter with an empty separator (`split`, `split_once`) |
 | `assertion failed` | prelude `assert(cond)` on a false condition |
 | `assert_eq failed` | prelude `assert_eq(a, b)` on unequal operands |

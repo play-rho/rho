@@ -1,0 +1,39 @@
+// ulc_ovf — the W.ulc cut-4 stack law as a LIVE run (the byte pins'
+// own flight): main arms, spawns (the typed face) a task whose body
+// recurses without bound with a cooperative yield at EVERY level,
+// and joins it. Each level holds a real frame (the +1 after the
+// recursive call — no tail-call collapse) and the yield kernel's
+// entry check reads the CURRENT task's limit word (the 16KiB
+// default — the switch's publish cell) before any prologue, so sp
+// deterministically descends past the limit mid-recursion. The trip
+// is the catalog's own "panic: stack overflow" with the task's own
+// frame chain (the walker's task-root stop — cut 3's shape), the
+// death word's bit 63 marks the row DEAD-PANICKED, the runner
+// CONTINUES, and the typed join refuses by name — "task: joined a
+// panicked task", the join site's frame in the print, exit 101.
+// Deterministic: one limit word, fixed frames — the trip depth is
+// fixed, so stderr is byte-stable across runs; no per-level
+// printing, no timing, no addresses on stdout (one armed line).
+// The mac native road flies it (the vehicle +
+// tools/ulc_e2e_fly.sh): rc 101, "ulc ovf armed" on stdout, the
+// overflow trip + the named refusal on stderr.
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+use std.task.task_yield;
+fn deep(n: i64) -> i64 {
+  task_yield();
+  return 1 + deep(n + 1);
+}
+fn main() -> i32 {
+  let mut got: i64 = 0;
+  unsafe {
+    let t = spawn_t(fn() -> i64 {
+      return deep(0);
+    });
+    printf("ulc ovf armed\n");
+    got = task_join_t(t);
+  }
+  printf("ulc ovf bad {}\n", got);
+  return 1;
+}

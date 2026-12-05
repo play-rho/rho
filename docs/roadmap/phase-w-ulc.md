@@ -513,6 +513,80 @@ its own commit):**
   re-derived, the fly's family extended by the result fixture and
   the panicked-join fixture (the RFC's three-shape family).
 
+**THE CODE LANDS (2026-12-06, session 220 — the typed face whole
+on both native roads, one uncommitted landing reviewed docs-side
+with every delta from the registered design named where the
+checker or the road taught it)**: the seats are the lower's typed
+intercept beside the raw five (`ir/lowcallsite.rho` — the two
+mint fns at the file tail), `std/task/lib.rho`'s typed face, the
+kernels' cut-4 deltas in `rt_arm64_mac_ulc.rho` +
+`rt_amd64_ulc.rho`, the panic family in `rt_arm64_os.rho` +
+`rt_amd64_os.rho` + `rt_amd64_bt.rho`, and the three new catalog
+rows in BOTH catalogs (`docs/panics.md` + spec §3) with
+`tools/panic_cov.py`'s allow entries riding the same tree.
+**THE FACE SHAPE DELTA**: the register wrote `Task.join(t) -> T`
+— the associated-generic face — and the rho checker refuses it:
+the associated pick fits its owner vars SHALLOWLY (a Var nested
+in the param's App never fits — callty's afits walk) where the C
+mirror unifies deep and accepts; the landed face is the FREE
+generic fn `task_join_t[T](t: Task[T]) -> T` — the vec_of law's
+own shape — while `Task[T]` itself lands exactly as registered
+(the one-field struct over the handle word). **THE RESULT SHAPE
+DELTA**: the register wrote "the boxed form is the only shape
+this cut lands"; the landing seats the slot as RAW BYTES packed
+lane-wise (8-byte and 4-byte lanes — the unbox walk's own
+arithmetic, no LHDR) for the ret-seats' simple rows, and the wide
+rows the native roads would unbox REFUSE BY NAME this cut (the
+ret-seats hole is cut 5's row); `spawn_t` takes `fn() -> T`
+returning a value (the unit task rides the raw surface).
+**THE TAG LAW**: the minted wrapper crosses the raw `k.task_spawn`
+kernel tagged — the mac road tags bit 0 (arm64 entries
+4-aligned, a plain entry is even), the linux/amd64 road tags
+BIT 63 (byte-aligned entries are often odd; the shift pair
+untags) — one kernel serving both faces. **THE PANIC LAW**:
+`rt.panic` gains the task lane on BOTH roads (the
+ULC_CUR/ULC_CURSLOT in-task reads; `rt.btw`'s no-exit flag —
+parks at [sp+40]/[rsp+48], returns past the walk; the indirect
+death through the ULC_DEATHV parked entry — the panic walk lives
+in every module, the death kernel only in the runner-carrying
+ones); the row reads DEAD-PANICKED and the typed join refuses
+`task: joined a panicked task` at the join site (exit 101 on the
+classic lane). **THE STACK LAW**: the switch PUBLISHES the
+incoming task's limit into the current-limit cell on both lanes
+(arm64 x27+ULC_LIMIT; amd64 the absolute ULC_AMD64_LIMIT seat);
+the yield's entry checks read it (exhaustion trips `stack
+overflow`, the catalog's own row) and burn RHO_TASK_FUEL;
+`RHO_TASK_STACK` rides the init seat's env scan. **THE BAND**:
+ULC_RESERVE 3136 → 3168 — four cells ride the table's tail
+(ULC_LIMIT 37128, ULC_STKSZ 37136, ULC_FUEL 37144, ULC_DEATHV
+37152; GCELL_BASE 37128 → 37160, synth's derivation whole).
+**THE LOWER**: `low_task_spawn_t` mints the wrapper fn
+(`k.taskw$<fn>$<n>`, deterministic — the byte-stable answer law)
+over the closure pair, allocs the result slot + the 32-byte
+carrier (wrap@+16 entry@+24 env@+32 slot@+40 — the slot lane
+rides the carrier as I64-RAW, the window-offset truncation hazard
+named in the code), tags the spawn, answers `Task[T]{h}`;
+`low_task_join_t` decodes the panic bit (And 1), traps at the
+seat, moves the lanes out, frees the slot. **THE E2E FAMILY**:
+the fly grows six → eight → (in this landing) TEN fixtures —
+`ulc_result` + `ulc_panic_join` landed with the code, `nest`
+(nested spawns + the count seat's honesty) + `ovf` (the live
+stack-overflow run) completing the register's test list; the
+fly's first ten-fixture flight flew this landing's tree — five
+byte-stable runs each on the mac lane AND the warm docker
+linux/amd64 lane (the amd64 exec leg green on the pair, not just
+build-judged); battery_ulc 10/10 (the new cut-4 row pins the
+typed image's words and the typed build's byte-identical
+double-build).
+**THE P8 DEBT CLOSED**: battery_native_v6's session-75b row
+re-pins measured (amd64 1087 → 1279 (+192), arm64 1007 → 1167
+(+160) — the module panic walk's task lane rides every module;
+the fn's own seats byte-identical at their old offsets), and the
+row's shape heals (each isel now builds a FRESH fn through
+`swp75b_func()` — the shared-fn value let the first isel's
+in-place IR passes alias into the second's input and measure the
+mutation, not its own law).
+
 ### CUT 5 — the RC interaction + the refusal matrix
 
 The profile's RC table lands in code: a switch point releases

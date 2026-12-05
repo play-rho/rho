@@ -1,0 +1,27 @@
+// ulc_panic_join — the W.ulc cut-4 panic law's both ends: the task
+// body panics mid-run (its own frame chain prints at the death —
+// the birth fp row is the walker's task-root stop, cut 3's shape),
+// the runner CONTINUES (the armed mark below prints after the
+// spawn, before the join), and the typed join answers the
+// panicked row by name — "task: joined a panicked task", the join
+// site's frame in the print, exit 101. Deterministic, defined, no
+// catch (the RFC's own wording). The mac native road flies it:
+//   ./build/rho build libs/compiler/ulc_panic_join.rho \
+//     -o build/ulc_panic_join --target=darwin/arm64 \
+//     && ./build/ulc_panic_join   # armed mark, then the named
+//                                 # refusal on stderr, rc 101
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  let mut got: i64 = 0;
+  unsafe {
+    let t = spawn_t(fn() -> i64 {
+      panic("the task body trips");
+    });
+    printf("ulc panic armed\n");
+    got = task_join_t(t);
+  }
+  printf("ulc panic bad {}\n", got);
+  return 1;
+}

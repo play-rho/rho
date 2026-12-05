@@ -34,9 +34,11 @@ use std.collections.vec_of;
 test "ulc cut 2: the arm64 switch seat pins its bytes (one body, both roads)" {
   match rt_fns_bytes_arm64(vec_of(["k.task_switch"])) {
     Result.Ok(b) => {
-      // 180 bytes = 45 instructions: the sp park, the 21 stores,
-      // the 21 loads, the sp restore, the ret
-      assert(len(b) == 180);
+      // 196 bytes = 49 instructions: the sp park, the 21 stores,
+      // the 21 loads, THE CUT-4 LIMIT PUBLISH (the incoming task's
+      // limit lands in the current-limit cell the cooperative
+      // points read), the sp restore, the ret
+      assert(len(b) == 196);
       // mov x9, sp = ADD X9, SP, #0 = E9 03 00 91 (the only
       // unsigned-offset form that reads SP; ORR's space has no SP)
       assert(b[0] == 233 && b[1] == 3 && b[2] == 0 && b[3] == 145);
@@ -52,10 +54,22 @@ test "ulc cut 2: the arm64 switch seat pins its bytes (one body, both roads)" {
       // ldr d15, [x1, #152] = 47 76 64 253 at stream byte 164 (the
       // d-lane restore's tail, the 42nd instruction)
       assert(b[164] == 47 && b[165] == 76 && b[166] == 64 && b[167] == 253);
+      // THE CUT-4 LIMIT PUBLISH: ldr x9, [x1, #168] = 29 54 40 F9
+      // (the incoming ctx's limit word) at stream byte 168
+      assert(b[168] == 41 && b[169] == 84 && b[170] == 64 && b[171] == 249);
+      // movz x10, #0x9108 (ULC_LIMIT — the current-limit cell,
+      // x27-relative) at stream byte 172
+      assert(b[172] == 10 && b[173] == 33 && b[174] == 146 && b[175] == 210);
+      // str x9, [x10] = 49 01 0 F9 at stream byte 180 (the cell
+      // write — the exhaustion check reads it at every yield)
+      assert(b[180] == 73 && b[181] == 1 && b[182] == 0 && b[183] == 249);
+      // ldr x9, [x1, #160] = 29 50 40 F9 at stream byte 184 (the sp
+      // reload, the park's own seat)
+      assert(b[184] == 41 && b[185] == 80 && b[186] == 64 && b[187] == 249);
       // mov sp, x9 = ADD SP, X9, #0 = 3F 01 00 91 (Rd=31 names SP)
-      assert(b[172] == 63 && b[173] == 1 && b[174] == 0 && b[175] == 145);
+      assert(b[188] == 63 && b[189] == 1 && b[190] == 0 && b[191] == 145);
       // ret = C0 03 5F D6 (the resume: x30 was the next task's own)
-      assert(b[176] == 192 && b[177] == 3 && b[178] == 95 && b[179] == 214);
+      assert(b[192] == 192 && b[193] == 3 && b[194] == 95 && b[195] == 214);
     },
     Result.Err(e) => {
       printf("arm64 seat bytes refused: {}\n", e);
@@ -66,7 +80,7 @@ test "ulc cut 2: the arm64 switch seat pins its bytes (one body, both roads)" {
   // the switch runs no syscall, so no OS-conditional byte exists
   match rt_fns_bytes_arm64_mac(vec_of(["k.task_switch"])) {
     Result.Ok(mb) => {
-      assert(len(mb) == 180);
+      assert(len(mb) == 196);
       let mut same = true;
       match rt_fns_bytes_arm64(vec_of(["k.task_switch"])) {
         Result.Ok(lb) => {
@@ -93,9 +107,10 @@ test "ulc cut 2: the arm64 switch seat pins its bytes (one body, both roads)" {
 test "ulc cut 2: the amd64 switch seat pins its bytes (the SysV park)" {
   match rt_fn_bytes_amd64("k.task_switch") {
     Result.Ok(b) => {
-      // 55 bytes: the six callee-saved stores, the rsp park, the
-      // six loads, the rsp restore, the ret
-      assert(len(b) == 55);
+      // 69 bytes: the six callee-saved stores, the rsp park, THE
+      // CUT-4 LIMIT PUBLISH (rax = [rsi+56] into the current-limit
+      // cell), the six loads, the rsp restore, the ret
+      assert(len(b) == 69);
       // mov [rdi], rbx = 48 89 1F (mod=00 — the zero offset rides
       // the no-disp form, the canonical encoding)
       assert(b[0] == 72 && b[1] == 137 && b[2] == 31);
@@ -103,10 +118,18 @@ test "ulc cut 2: the amd64 switch seat pins its bytes (the SysV park)" {
       // resume point rides the STACK — SysV parks the return
       // address at [rsp] on entry, the ret pops it)
       assert(has_bytes(b, kb(vec_of([72u8, 137u8, 103u8, 48u8]))));
+      // THE CUT-4 LIMIT PUBLISH: mov rax, [rsi+56] = 48 8B 46 38
+      // (the incoming ctx's limit word)
+      assert(has_bytes(b, kb(vec_of([72u8, 139u8, 70u8, 56u8]))));
+      // mov r9, 0x609108 = 49 C7 C1 08 91 60 00 (the current-limit
+      // cell's absolute seat — BSS 6291456 + ULC_LIMIT 37128)
+      assert(has_bytes(b, kb(vec_of([73u8, 199u8, 193u8, 8u8, 145u8, 96u8, 0u8]))));
+      // mov [r9], rax = 49 89 00 (the cell write)
+      assert(has_bytes(b, kb(vec_of([73u8, 137u8, 1u8]))));
       // mov rsp, [rsi+48] = 48 8B 66 30 (the switch itself)
       assert(has_bytes(b, kb(vec_of([72u8, 139u8, 102u8, 48u8]))));
       // ret = C3
-      assert(b[54] == 195);
+      assert(b[68] == 195);
     },
     Result.Err(e) => {
       printf("amd64 seat bytes refused: {}\n", e);
@@ -176,12 +199,14 @@ test "ulc cut 2: the amd64 disp8/no-disp seat forms pin their encodings" {
 test "ulc cut 3: the runner band seats its words and the E2E builds byte-identical twice" {
   // THE BAND-SEAT DECISION's own numbers: the runner band starts one
   // reservation past the thread table's claim word (33992) and
-  // GCELL_BASE moved past it (33992 + 3136 = 37128) — the spawn
+  // GCELL_BASE moved past it (33992 + 3168 = 37160 — cut 4's four
+  // band cells ride the table's tail: ULC_LIMIT 37128, ULC_STKSZ
+  // 37136, ULC_FUEL 37144, ULC_DEATHV 37152) — the spawn
   // mark sits outside the seed fill's 280-byte reach ([32904, 33184))
   // and outside every allocator class span (the heap bumps from
   // GCELL_BASE + gbytes), the reach laws whole by construction
   assert(ULC_BASE == 33992);
-  assert(ULC_RESERVE == 3136);
+  assert(ULC_RESERVE == 3168);
   // the E2E fixture's mac-native build carries the runner band's
   // structural words: the mark ladder (movz x9, #34040 — THE SPAWN
   // MARK's cell, x27-relative), the birth x27 seed (str x27, [x13,
@@ -285,10 +310,151 @@ test "ulc cut 3: the refusal family builds whole and carries its own texts" {
   // catalog row's forceable anchor — the fly judges the run)
   match build_native_mac("libs/compiler/ulc_death_outside.rho") {
     Result.Ok(b) => {
-      assert(has_bytes(b, kb(vec_of([100u8, 101u8, 97u8, 116u8, 104u8, 32u8, 111u8, 117u8, 116u8, 115u8, 105u8, 100u8, 101u8, 32u8, 97u8]))));
+      assert(has_bytes(b, kb(vec_of([100u8, 101u8, 97u8, 116u8, 104u8, 32u8, 111u8, 117u8, 116u8, 115u8, 105u8, 100u8, 101u8]))));
     },
     Result.Err(e) => {
       printf("death-outside build refused: {}\n", e);
+      assert(false);
+    },
+  }
+}
+test "ulc cut 4: the typed face's seats pin their words (the mac image)" {
+  // THE TYPED FIXTURE's own image pins the cut-4 words the
+  // extractor streams cannot show on this lane (the mac extractor
+  // binds no rt_symtab — the cut-3 band row's own pattern: the
+  // linked artifact carries the final kernels whole, and every
+  // needle here is relocation-free encoding, byte-identical in the
+  // extractor's stream). THE SPAWN'S TAG LAW: the tag rides the
+  // shift pair (lsl/lsr 63 — the masks ride shifts, never an
+  // AND-immediate), the typed birth parks the trampoline at the
+  // ctx's +88 and the carrier at +96, the raw birth zeroes the
+  // carrier lane; the result-slot lane rides row +40 (the typed
+  // store and the raw zero twin); the DEATHV park names the cell
+  // 37152 (0x9120); the trampoline reads the carrier through the
+  // switch's untouched arg register and calls the minted wrapper
+  // through its parked word. THE JOIN'S TYPED ANSWER: the row's +40
+  // lane loads, the state's bit 1 orrs into the answer (the
+  // DEAD-PANICKED flag the mint decodes). THE DEATH'S BIT-63
+  // SELECT: the death word's high bit names DEAD-PANICKED (4) over
+  // DEAD (2). THE YIELD'S ENTRY CHECKS: the exhaustion read names
+  // the current-limit cell 37128 (0x9108), the fuel burn names
+  // 37144 (0x9118)
+  match build_native_mac("libs/compiler/ulc_result.rho") {
+    Result.Ok(b) => {
+      // ldr x0, [x1, #96] = 20 30 64 F9 (the tramp's carrier load)
+      assert(has_bytes(b, kb(vec_of([32u8, 48u8, 64u8, 249u8]))));
+      // ldr x16, [x0] = 10 0 64 F9 (the wrap entry load)
+      assert(has_bytes(b, kb(vec_of([16u8, 0u8, 64u8, 249u8]))));
+      // blr x16 = 0 2 63 D6 (the wrapper's call)
+      assert(has_bytes(b, kb(vec_of([0u8, 2u8, 63u8, 214u8]))));
+      // str x16, [x13, #88] = B0 2D 0 F9 (the tramp parked at ctx+88)
+      assert(has_bytes(b, kb(vec_of([176u8, 45u8, 0u8, 249u8]))));
+      // str x9, [x13, #96] = A9 31 0 F9 (the carrier parked at ctx+96)
+      assert(has_bytes(b, kb(vec_of([169u8, 49u8, 0u8, 249u8]))));
+      // str x13, [x10, #40] = 4D 15 0 F9 (the row+40 typed store)
+      assert(has_bytes(b, kb(vec_of([77u8, 21u8, 0u8, 249u8]))));
+      // str xzr, [x10, #40] = 5F 15 0 F9 (the raw lane's zero twin)
+      assert(has_bytes(b, kb(vec_of([95u8, 21u8, 0u8, 249u8]))));
+      // movz x9, #0x9120 = 9 24 92 D2 (ULC_DEATHV — the spawn's
+      // park of the death kernel's entry for rt.panic's task lane)
+      assert(has_bytes(b, kb(vec_of([9u8, 36u8, 146u8, 210u8]))));
+      // movz x12, #0x9110 = C 22 92 D2 (ULC_STKSZ — the stack
+      // request cell the spawn reads)
+      assert(has_bytes(b, kb(vec_of([12u8, 34u8, 146u8, 210u8]))));
+      // movz x10, #0x9108 = A 21 92 D2 (ULC_LIMIT — the yield's
+      // exhaustion read and the switch's publish target)
+      assert(has_bytes(b, kb(vec_of([10u8, 33u8, 146u8, 210u8]))));
+      // movz x10, #0x9118 = A 23 92 D2 (ULC_FUEL — the burn cell)
+      assert(has_bytes(b, kb(vec_of([10u8, 35u8, 146u8, 210u8]))));
+      // ldr x13, [x9, #40] = 2D 15 64 F9 (the join's typed answer)
+      assert(has_bytes(b, kb(vec_of([45u8, 21u8, 64u8, 249u8]))));
+      // orr x0, x13, x14 = A0 1 E AA (the panic bit's orr)
+      assert(has_bytes(b, kb(vec_of([160u8, 1u8, 14u8, 170u8]))));
+      // lsr x14, x0, #63 = E FC 7F D3 (the death's bit-63 select)
+      assert(has_bytes(b, kb(vec_of([14u8, 252u8, 127u8, 211u8]))));
+      // the init seat's env scans + the named refusals' texts (the
+      // amd64 family row's texts 37-41 twin them)
+      assert(has_bytes(b, kb(vec_of([82u8, 72u8, 79u8, 95u8, 84u8, 65u8, 83u8, 75u8, 95u8, 83u8, 84u8, 65u8, 67u8, 75u8]))));
+      assert(has_bytes(b, kb(vec_of([82u8, 72u8, 79u8, 95u8, 84u8, 65u8, 83u8, 75u8, 95u8, 70u8, 85u8, 69u8, 76u8]))));
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 119u8, 114u8, 97u8, 112u8, 112u8, 101u8, 114u8, 32u8, 102u8, 101u8, 108u8, 108u8]))));
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 116u8, 97u8, 115u8, 107u8, 32u8, 102u8, 117u8, 101u8, 108u8, 32u8, 105u8, 115u8, 32u8, 115u8, 112u8, 101u8, 110u8, 116u8]))));
+      // the fixture's own answer text (the fly judges the run; the
+      // format literal's head pins the pool)
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 116u8, 121u8, 112u8, 101u8, 100u8, 32u8]))));
+    },
+    Result.Err(e) => {
+      printf("result build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  // THE PANIC LAW's own fixture: the death word's bit 63 marks the
+  // row DEAD-PANICKED and the typed join refuses by name — the
+  // pool's texts pin the law's two ends
+  match build_native_mac("libs/compiler/ulc_panic_join.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 116u8, 97u8, 115u8, 107u8, 32u8, 98u8, 111u8, 100u8, 121u8, 32u8, 116u8, 114u8, 105u8, 112u8, 115u8]))));
+      assert(has_bytes(b, kb(vec_of([116u8, 97u8, 115u8, 107u8, 58u8, 32u8, 106u8, 111u8, 105u8, 110u8, 101u8, 100u8, 32u8, 97u8, 32u8, 112u8, 97u8, 110u8, 105u8, 99u8, 107u8, 101u8, 100u8]))));
+    },
+    Result.Err(e) => {
+      printf("panic-join build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  // THE COUNT SEAT's honesty under nested spawns (ulc_nest — the
+  // typed face lowers from the task lane whole) and THE STACK LAW's
+  // live fixture (ulc_ovf — the yield kernel's exhaustion trip):
+  // each image pins its own pool texts (the fly judges the runs)
+  match build_native_mac("libs/compiler/ulc_nest.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 110u8, 101u8, 115u8, 116u8, 32u8]))));
+    },
+    Result.Err(e) => {
+      printf("nest build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_ovf.rho") {
+    Result.Ok(b) => {
+      // the fixture's armed mark
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 111u8, 118u8, 102u8, 32u8]))));
+      // the yield kernel's exhaustion trip text
+      assert(has_bytes(b, kb(vec_of([115u8, 116u8, 97u8, 99u8, 107u8, 32u8, 111u8, 118u8, 101u8, 114u8, 102u8, 108u8, 111u8, 119u8]))));
+    },
+    Result.Err(e) => {
+      printf("ovf build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  // the typed build's own A/B: the second build rides byte-identical
+  // (the repeat-run invariant, the band row's own law on the typed
+  // shape — the mint's wrapper name is compile-time stable)
+  let mut t1: []u8 = make([]u8, 0);
+  let mut t2: []u8 = make([]u8, 0);
+  match build_native_mac("libs/compiler/ulc_result.rho") {
+    Result.Ok(b) => {
+      t1 = b;
+    },
+    Result.Err(e) => {
+      printf("result first A/B build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_result.rho") {
+    Result.Ok(b) => {
+      t2 = b;
+      assert(len(t1) == len(t2));
+      let mut same = true;
+      let mut i: usize = 0;
+      while i < len(t1) {
+        if t1[i] != t2[i] {
+          same = false;
+        }
+        i += 1;
+      }
+      assert(same);
+    },
+    Result.Err(e) => {
+      printf("result second A/B build refused: {}\n", e);
       assert(false);
     },
   }
@@ -348,14 +514,20 @@ test "ulc cut 3 amd64: the runner family pins its bytes (the SysV lane)" {
   match rt_fns_bytes_amd64_symtab(vec_of(["k.task_spawn", "k.task_yield", "k.task_join", "k.task_count", "k.task_death", "k.task_switch", "k.alloc", "nalloc", "k.free", "rt.panic", "rt.btw"])) {
     Result.Ok(b) => {
       printf("FAM len ok\n");
-      // the family total stays 2152 across the birth-seed heal: the
-      // +4 lea rides inside spawn's body and the extractor's
-      // pad-to-8 tail shrinks by the same 4 (the length pin pins
-      // the PADDED total — the seed's own bytes pin at assert 8)
-      if len(b) != 2152 {
+      // the family total moved 2152 -> 3304 with cut 4: the typed
+      // tails (the spawn's tag/tramp/carrier law — the trampoline
+      // derefs the wrapper entry from the carrier's +0 lane, the
+      // tag reads bit 63 on this ISA — the row+40 store, the join's
+      // typed answer, the death's bit-63 select, the zero-slot
+      // fabricated pop), the yield's two entry checks, the panic
+      // family's task lane and the btw flag, and the init seat's
+      // two env scans ride the extractors' pad-to-8 tails (the
+      // length pin pins the PADDED total — the seed's own bytes pin
+      // at assert 8)
+      if len(b) != 3304 {
         printf("FAM LEN {}\n", len(b) as i64);
       }
-      if !(len(b) == 2152) {
+      if !(len(b) == 3304) {
         panic("FAM assert 2 failed");
       }
       if !has_bytes(b, kb(vec_of([72u8, 137u8, 60u8, 36u8]))) {
@@ -435,6 +607,84 @@ test "ulc cut 3 amd64: the runner family pins its bytes (the SysV lane)" {
       }
       if !has_bytes(b, kb(vec_of([100u8, 101u8, 97u8, 116u8, 104u8, 32u8, 111u8, 117u8, 116u8, 115u8, 105u8, 100u8, 101u8]))) {
         panic("FAM assert 26 failed");
+      }
+      // THE CUT-4 TYPED TAILS (the SysV lane's own words): the
+      // trampoline (rdi = [rsi+64], the ctx's +64 free lane — the
+      // switch never writes its arg registers, rsi = the incoming
+      // ctx at the resume), the carrier park, the row+40 result-slot
+      // store, the join's typed answer (rax = [r9+40], the state's
+      // bit-1 panic bit rides shr 2 / and 1 / or), the death's
+      // bit-63 select, and the yield's two entry checks
+      // (rsp vs [limit cell], the fuel burn) — the mac lane's twin
+      // words pin in the cut-4 row below
+      if !has_bytes(b, kb(vec_of([72u8, 139u8, 126u8, 64u8]))) {
+        panic("FAM assert 27 failed (the tramp's carrier load)");
+      }
+      // mov rax, [rdi] = 48 8B 07 (the wrapper entry's deref — the
+      // carrier's +0 lane parks the mint's SymAddr word)
+      if !has_bytes(b, kb(vec_of([72u8, 139u8, 7u8]))) {
+        panic("FAM assert 28 failed (the tramp's entry deref)");
+      }
+      if !has_bytes(b, kb(vec_of([255u8, 208u8]))) {
+        panic("FAM assert 28b failed (the tramp's call rax)");
+      }
+      if !has_bytes(b, kb(vec_of([73u8, 137u8, 72u8, 64u8]))) {
+        panic("FAM assert 29 failed (the carrier's ctx+64 park)");
+      }
+      if !has_bytes(b, kb(vec_of([73u8, 137u8, 73u8, 40u8]))) {
+        panic("FAM assert 30 failed (the row+40 result-slot store)");
+      }
+      if !has_bytes(b, kb(vec_of([73u8, 139u8, 65u8, 40u8]))) {
+        panic("FAM assert 31 failed (the join's typed answer load)");
+      }
+      // THE TAG'S ROAD LAW (this ISA's own words): the entries are
+      // byte-aligned and often ODD, so the tag reads BIT 63 (the
+      // text and the heap live below 2^63) — the extraction rides
+      // shr 63 and the untag the shift pair
+      if !has_bytes(b, kb(vec_of([72u8, 193u8, 232u8, 63u8]))) {
+        panic("FAM assert 31b failed (the tag's shr 63)");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 193u8, 225u8, 1u8]))) {
+        panic("FAM assert 31c failed (the untag's shl pair)");
+      }
+      // THE ZERO-SLOT LAW's own word: main's slot number is 0, so a
+      // head cell of 0 with a task current names MAIN AT THE HEAD —
+      // the yield fabricates the popped pair from slot 0's row (the
+      // death's own tomain law; curslot 0 keeps the plain return)
+      if !has_bytes(b, kb(vec_of([73u8, 139u8, 75u8, 24u8]))) {
+        panic("FAM assert 31d failed (the zero-slot fabricated pop)");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 193u8, 233u8, 2u8]))) {
+        panic("FAM assert 32 failed (the panic-bit shr 2)");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 193u8, 233u8, 63u8]))) {
+        panic("FAM assert 33 failed (the death's bit-63 select)");
+      }
+      if !has_bytes(b, kb(vec_of([73u8, 129u8, 248u8, 2u8, 0u8, 0u8, 0u8]))) {
+        panic("FAM assert 34 failed (the join's state>=2 wait)");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 137u8, 224u8]))) {
+        panic("FAM assert 35 failed (the yield's exhaustion head)");
+      }
+      if !has_bytes(b, kb(vec_of([72u8, 57u8, 196u8]))) {
+        panic("FAM assert 36 failed (the limit compare)");
+      }
+      // the init seat's two env scans: the knob names ride the scan
+      // seats inline (the mac lane's texts twin them)
+      if !has_bytes(b, kb(vec_of([82u8, 72u8, 79u8, 95u8, 84u8, 65u8, 83u8, 75u8, 95u8, 83u8, 84u8, 65u8, 67u8, 75u8]))) {
+        panic("FAM assert 37 failed (RHO_TASK_STACK)");
+      }
+      if !has_bytes(b, kb(vec_of([82u8, 72u8, 79u8, 95u8, 84u8, 65u8, 83u8, 75u8, 95u8, 70u8, 85u8, 69u8, 76u8]))) {
+        panic("FAM assert 38 failed (RHO_TASK_FUEL)");
+      }
+      if !has_bytes(b, kb(vec_of([115u8, 116u8, 97u8, 99u8, 107u8, 32u8, 111u8, 118u8, 101u8, 114u8, 102u8, 108u8, 111u8, 119u8]))) {
+        panic("FAM assert 39 failed (stack overflow)");
+      }
+      if !has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 116u8, 97u8, 115u8, 107u8, 32u8, 102u8, 117u8, 101u8, 108u8, 32u8, 105u8, 115u8, 32u8, 115u8, 112u8, 101u8, 110u8, 116u8]))) {
+        panic("FAM assert 40 failed (the task fuel is spent)");
+      }
+      if !has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 119u8, 114u8, 97u8, 112u8, 112u8, 101u8, 114u8, 32u8, 102u8, 101u8, 108u8, 108u8]))) {
+        panic("FAM assert 41 failed (the wrapper fell off)");
       }
     },
     Result.Err(e) => {

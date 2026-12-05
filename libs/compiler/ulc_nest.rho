@@ -1,0 +1,43 @@
+// ulc_nest — the W.ulc cut-4 count seat's honesty under nested
+// spawns: main spawns the parent THROUGH THE TYPED FACE, the
+// parent's body spawns the child the same way (spawn_t from inside
+// a task body — the typed face lowers from the task lane too),
+// joins the child, and answers child * 2 (21 * 2 = 42). The count
+// reads are the seat's own honesty: the parent's view right after
+// the child's spawn is 2 (parent + child — main never counts), and
+// main's post-join view is 0 (both rows died and freed). The count
+// crosses the task lane on a static (the cooperative profile's own
+// determinism — no preemption, no data races), so the one answer
+// line is byte-stable across runs, the repeat-run invariant. The
+// mac native road flies it (the vehicle +
+// tools/ulc_e2e_fly.sh):
+//   "ulc nest inner 2 outer 42 0", rc 0
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+use std.task.task_count;
+static mut inner_seen: i64 = 0;
+fn main() -> i32 {
+  let mut outer: i64 = 0;
+  unsafe {
+    let p = spawn_t(fn() -> i64 {
+      let mut child_res: i64 = 0;
+      unsafe {
+        let c = spawn_t(fn() -> i64 {
+          return 21;
+        });
+        inner_seen = task_count();
+        child_res = task_join_t(c);
+      }
+      return child_res * 2;
+    });
+    outer = task_join_t(p);
+  }
+  let post = task_count();
+  if outer == 42 && inner_seen == 2 && post == 0 {
+    printf("ulc nest inner {} outer {} {}\n", inner_seen, outer, post);
+    return 0;
+  }
+  printf("ulc nest bad inner {} outer {} post {}\n", inner_seen, outer, post);
+  return 1;
+}

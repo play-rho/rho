@@ -39,6 +39,9 @@ Every panic prints exactly `panic: <message>` on stderr and exits
 | `task: the live task table is full (64)` | a spawn into a runner whose 64 live-task table has no free slot (W.ulc cut 3 — the cap counts LIVE tasks, never a lifetime: slots recycle at join) |
 | `task: stale join (the handle's generation is gone)` | a `std.task.join` on a handle whose slot's generation has moved under it — a recycled slot or an already-joined task (the handle word carries generation bits; a stale join refuses by name, never answers a stranger's death word) |
 | `task: death outside a task` | `std.task.death` reached with no current task (main's own body) — the runner's honesty backstop; death is the task body's lawful tail |
+| `task: joined a panicked task` | the typed `std.task` join (cut 4's `task_join_t`) on a row whose body died panicked — the death word's bit 63 marks the row DEAD-PANICKED, the runner continues past it, and the join refuses by name at its seat (the join site's frame in the print, exit 101 on the classic lane) |
+| `task: the task fuel is spent` | a cooperative point (`std.task.yield`, the join's wait) with the `RHO_TASK_FUEL` budget burned to zero — the runner's per-task fuel seat reads 0 and the next yield refuses (unset is unlimited; the env lever is the forceable road, no fixture drives it) |
+| `task: the typed task surface needs the runner's native roads` | the typed face's plain body reached — the wasm road (no runner there; a generic `T` has no dummy return, so the body's refusal is the named backstop); the native runner roads intercept at the lower and never run it |
 
 ## The boundary statements behind the table
 
@@ -94,6 +97,9 @@ the page's last pending row):
 | `task: the live task table is full (64)` | `libs/compiler/ulc_full.rho` (64 limbo tasks arm the table, the 65th spawn refuses) — judged by the ulc E2E fly (`tools/ulc_e2e_fly.sh`, gate leg 2b), five byte-stable runs each: the runner is the native mac road, no suite `// err:` pin can drive it (the prose-anchor reason in the tool carries the same words) |
 | `task: stale join (the handle's generation is gone)` | `libs/compiler/ulc_stale_join.rho` (the recycled slot's old handle refuses) and `libs/compiler/ulc_join_once.rho` (the second join rides the same arm) — the same fly |
 | `task: death outside a task` | `libs/compiler/ulc_death_outside.rho` (main calls `std.task.death` with no current task) — the same fly |
+| `task: joined a panicked task` | `libs/compiler/ulc_panic_join.rho` (the body panics mid-run, the runner continues, the typed join refuses at its seat) — the same fly |
+| `task: the task fuel is spent` | the `RHO_TASK_FUEL` env lever's own refusal at the cooperative points (the burn seat rides every yield; the seat's bytes are the battery's pins) — the env-lever class, no fly fixture rides it this cut |
+| `task: the typed task surface needs the runner's native roads` | the wasm road's reach of the plain body (no runner there); the native roads intercept at the lower — the compile-time refusal on the proc lanes names the same truth |
 
 A current panic row without its anchor is a defect in this page —
 the catalog and the map move in the same commit or neither moves. A

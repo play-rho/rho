@@ -30,7 +30,7 @@ still resolves (`grep -rn '<id>' docs/`).
 | Targets — identifiers, roads, gate tiers (platform) | — | [`docs/targets.md`](docs/targets.md) | registered 2026-11-24; one row per target |
 | Phase PERF — the performance line | continuous | [`docs/roadmap/phase-perf.md`](docs/roadmap/phase-perf.md) | registered 2026-11-24; **no end target**; optimization rows start after W.R19 stabilizes, while W.R20's platform prerequisites may land first (§6); P3 cut 4 (the release fast-path fold, session 207) landed 2026-11-30 — hashwalk −5.7% compiled, the ≤1.5x-rust bar holds 4/4 at the re-take; P5 cut 2 (the fill's word lane) landed 2026-11-30 — the one fill body every append/cat/copy/make rides goes 8-byte wide, textparse −5.7% compiled / −12% interpreted, the sb-fusion probe retired on its own measurement; the official line re-took 2026-12-01 at the settled host — n-body 1.2x, json 1.2x, hashwalk 1.4x, textparse 1.1x, the four bars hold |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
-| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-12-05-session-217.md`](docs/status-log/2026-12-05-session-217.md) |
+| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-12-06-session-220.md`](docs/status-log/2026-12-06-session-220.md) |
 
 ## The open rows
 
@@ -189,7 +189,25 @@ the landed slices — lives in the phase file; this is the map onto them.
       (spawn/join/yield, recycling, stale-join, join-once,
       live-tasks exhaustion, death-outside) byte-stable under
       `tools/ulc_e2e_fly.sh` (gate leg 2b's tail), battery_ulc's
-      byte pins 9/9. Cuts 4-7 ride the ladder.
+      byte pins 9/9. **Cut 4 LANDED 2026-12-06 (session 220)** —
+      the typed face whole on both native roads: `Task[T]` (the
+      registered one-field struct over the handle word),
+      `spawn_t[T](f: fn() -> T) -> Task[T]` + the FREE-generic
+      `task_join_t[T](t: Task[T]) -> T` (the registered
+      associated-generic face refuses on the rho road — the
+      checker's associated pick fits its owner vars shallowly
+      while the C mirror unifies deep), the result slot RAW BYTES
+      lane-packed for the ret-seats' simple rows (wide rows refuse
+      by name this cut — cut 5's hole), the panic task lane +
+      DEAD-PANICKED + the typed join's named refusal on both
+      roads, the switch publishing the incoming task's stack
+      limit on both lanes (the yield's exhaustion + fuel checks
+      read it; RHO_TASK_STACK/RHO_TASK_FUEL ride the init seat's
+      env scans), the band +32 (ULC_LIMIT/STKSZ/FUEL/DEATHV;
+      GCELL_BASE 37160), the E2E family six → eight → ten
+      (`ulc_result` + `ulc_panic_join` landed with the code,
+      `nest` + `ovf` completing the register's test list),
+      battery_ulc 10/10. Cuts 5-7 ride the ladder.
       → [`docs/roadmap/phase-w-ulc.md`](docs/roadmap/phase-w-ulc.md)
 - [ ] **W.0.5 (windows)** — PE/COFF writer + Win64 ABI isel +
       DLL-import kernel tails + CreateProcess on the dispatch table's

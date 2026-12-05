@@ -9,6 +9,7 @@
 // pure seam (the file-size law's staged repayment; a pure move —
 // the byte pins and both canaries prove the split inert).
 use emit.Asm;
+use rt_amd64_ulc.ULC_AMD64_LIMIT;
 use mn.mn_push;
 use mn.mn_pop;
 use mn.mn_mov_mr_r;
@@ -657,6 +658,8 @@ pub fn emit_rt_sig_amd64(mut a: Asm) {
   rt_amd64_str(mut a, "panic: unreachable trap\n", "rt_sg_h");
   mn_mov_r64_r64(mut a, 7, 0);
   mn_mov_r64_r64(mut a, 6, 1);
+  // the classic exit lane (the cut-4 no-exit flag low — r11)
+  mn_mov_r64_imm32(mut a, 11, 0);
   a.emit8(233);
   a.rel32("fn_rt.btw", 0);
 }
@@ -1764,8 +1767,16 @@ pub fn emit_thread_join_amd64(mut a: Asm) {
 // restore's ret pops it; no separate lr slot and no xmm rows
 // (SysV keeps every xmm register caller-saved — the D2d thunk's
 // own law, the amd64 twin). The stack LIMIT word rides at 56 in
-// the runner's block (the arm64 seat's 168 twin); the swap moves
-// no limit — a switch runs no check.
+// the runner's block (the arm64 seat's 168 twin).
+// THE CUT-4 STACK LAW: the swap PUBLISHES the incoming task's
+// limit word into the runner's current-limit cell (the absolute
+// ULC_AMD64_LIMIT seat) after the loads — rax/r9 are the
+// caller-saved set's own dead-at-ret seats — so the runtime's
+// exhaustion check reads the CURRENT task's limit by one
+// indirection. Main's ctx rows are demand-zero zeros, so every
+// main resume republishes a 0 limit — the cell's bss birth and
+// each resume agree: main rides the host's own page-guard class
+// (the unsigned-never compare).
 pub fn emit_task_switch_amd64(mut a: Asm) {
   mn_mov_mr_r(mut a, 7, 3);
   mn_mov_mr_r_disp8(mut a, 7, 5, 8);
@@ -1780,6 +1791,9 @@ pub fn emit_task_switch_amd64(mut a: Asm) {
   mn_mov_r_mr_disp8(mut a, 13, 6, 24);
   mn_mov_r_mr_disp8(mut a, 14, 6, 32);
   mn_mov_r_mr_disp8(mut a, 15, 6, 40);
+  mn_mov_r_mr_disp8(mut a, 0, 6, 56);
+  mn_mov_r64_imm32(mut a, 9, ULC_AMD64_LIMIT as i32);
+  mn_mov_mr_r(mut a, 9, 0);
   mn_mov_r_mr_disp8(mut a, 4, 6, 48);
   mn_ret(mut a);
 }

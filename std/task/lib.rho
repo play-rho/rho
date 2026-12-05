@@ -1,32 +1,41 @@
 // std.task — the user-level concurrency runner's raw surface
-// (W.ulc cut 3). The native mac road AND the native linux/amd64
-// road intercept these at the lower (the k.task_* runner kernels
-// over the cut-2 switch seat — the mac lane's band and the amd64
-// lane's absolute 0x600000 band share the band consts); every
-// other native road refuses by name (the proc anchors' own law —
-// the runner joins the linux/arm64 lane with its own cut); the
-// wasm road lowers the plain bodies (never called there).
+// (W.ulc cut 3) and its typed face (W.ulc cut 4). The native mac
+// road AND the native linux/amd64 road intercept these at the
+// lower (the k.task_* runner kernels over the cut-2 switch seat —
+// the mac lane's band and the amd64 lane's absolute 0x600000 band
+// share the band consts); every other native road refuses by name
+// (the proc anchors' own law — the runner joins the linux/arm64
+// lane with its own cut); the wasm road lowers the plain bodies
+// (never called there).
 // spawn takes the task body's PLAIN ENTRY address (the raw entry
 // crossing — intrinsics.native.fn_sym hands it) and answers the
 // handle (generation << 32 | slot); join waits the FIFO
 // round-robin and answers the body's death word once (a second
 // join refuses as stale — the generation law, Find B adopted by
 // design); death ends the calling task and never returns. The
-// bodies run on k.alloc stacks (absolute pointers, 16KiB spans);
-// the runner's fixed tables ride the static band past the static
-// ladder's claim word (the band-seat DECISION's one reservation —
-// the same offsets [33992, 37128) on both lanes; on the amd64 road
-// they sit at absolute 0x600000+off, provably below the bump's
-// first-block reach).
+// bodies run on k.alloc stacks (absolute pointers, 16KiB spans by
+// default — RHO_TASK_STACK rides the runner's init seat and sizes
+// every stack the spawn allocates); the runner's fixed tables ride
+// the static band past the static ladder's claim word (the
+// band-seat DECISION's one reservation — the same offsets
+// [33992, 37160) on both lanes; on the amd64 road they sit at
+// absolute 0x600000+off, provably below the bump's first-block
+// reach).
 // spawn a task: `body` is the fn's plain entry address
 // (`intrinsics.native.fn_sym(body_fn)` — the ptr carries the raw
 // word whole); the task enqueues on the FIFO ready queue and runs
-// when the runner reaches it
+// when the runner reaches it. THE CUT-4 TAG: x0's bit 0 names the
+// typed mint (spawn_t's carrier | 1); a plain entry is even, so
+// the raw surface and the typed face share one kernel
 pub fn task_spawn(body: ptr[u8]) -> i64 {
   return -1;
 }
 // yield the runner: the calling task re-queues at the FIFO's tail
-// and the head runs; a plain return while nothing is ready
+// and the head runs; a plain return while nothing is ready. The
+// cooperative points carry the runner's own checks: the stack
+// limit the switch publishes (the exhaustion trip is the catalog's
+// stack overflow) and the RHO_TASK_FUEL budget (one unit per
+// yield while the cell reads nonzero; unset is unlimited)
 pub fn task_yield() {
   return;
 }
@@ -40,7 +49,40 @@ pub fn task_count() -> i64 {
   return 0;
 }
 // end the calling task with `exit` as its join word (never returns;
-// the body's lawful tail)
+// the body's lawful tail). The word's bit 63 names a PANICKED
+// death — rt.panic's task lane tails in with it after printing the
+// task's own frame chain; the row reads DEAD-PANICKED and the
+// typed join refuses by name at its seat
 pub fn task_death(exit: i64) {
   return;
+}
+// THE TYPED FACE (W.ulc cut 4): the handle word's carrier — one
+// field, the raw surface's own generation << 32 | slot word
+pub struct Task[T] {
+  h: i64,
+}
+// spawn a typed task: `f` runs on the runner's private stack, its
+// result lands in the row's slot lane (the +1-move carrier law:
+// the +1 the mint pays is the +1 the join's move consumes), and
+// Task.join answers it ONCE. The panic law composes: a task whose
+// body panics prints its own frame chain at the death, the runner
+// continues, and joining it refuses by name. The plain body keeps
+// the wasm road's lowering whole (never called there — the native
+// roads intercept the anchor at the lower)
+pub fn spawn_t[T](f: fn() -> T) -> Task[T] {
+  return Task[T] { h: -1 };
+}
+// join a typed task once: waits (yielding) until the task dies,
+// moves the result out of the row's slot lane, and frees the slot
+// (a second join rides the stale arm — the generation law). A
+// DEAD-PANICKED row refuses here: `task: joined a panicked task`,
+// the join site's frame in the print, exit 101. THE FACE'S SHAPE
+// DELTA (named at the lower's intercept): the registered design
+// wrote Task.join(t) -> T — the associated-generic face — and the
+// rho checker's associated pick fits its owner vars shallowly (a
+// Var nested in the param's App never fits, while the C mirror
+// unifies deep and accepts), so the landed face is the free
+// generic fn — the vec_of law's own shape
+pub fn task_join_t[T](t: Task[T]) -> T {
+  panic("task: the typed task surface needs the runner's native roads");
 }
