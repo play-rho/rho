@@ -45,9 +45,13 @@ grep -q 'out-line' "$o" && grep -q 'err-line' "$e" && [ "$rc" -eq 0 ]
 row $? "stdout+stderr passthrough (rc $rc)"; rm -f "$o" "$e"
 
 # ---- 5: cap domain -------------------------------------------------------------------
-./cap.sh -t 0 true >/dev/null 2>&1; r1=$?
-./cap.sh -t 61 true >/dev/null 2>&1; r2=$?
-./cap.sh -t junk true >/dev/null 2>&1; r3=$?
+# the DEFAULT domain's own law: the knob cleared per probe (an
+# ambient RHO_CAP_MAX from the caller must never widen this row —
+# the gate's legs are caller-env deterministic; empty matches
+# cap.sh's unset case)
+RHO_CAP_MAX= ./cap.sh -t 0 true >/dev/null 2>&1; r1=$?
+RHO_CAP_MAX= ./cap.sh -t 61 true >/dev/null 2>&1; r2=$?
+RHO_CAP_MAX= ./cap.sh -t junk true >/dev/null 2>&1; r3=$?
 [ "$r1" -eq 64 ] && [ "$r2" -eq 64 ] && [ "$r3" -eq 64 ]
 row $? "cap domain refused outside 1..60 ($r1/$r2/$r3)"
 
