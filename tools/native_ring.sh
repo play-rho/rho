@@ -12,7 +12,13 @@
 #     the 2026-10-25 tree, ~25-35 min at the 0.4.0 tree (177
 #     modules — the compile is RC/kernel bound and the wall grew
 #     with the tree; the registered performance levers own it
-#     from here). RHO_SELF_RUNNER=interp restores the audited
+#     from here). THE 2026-12-05 FIND (phase-perf's P8 row): the
+#     whole-tree native-target flight OOM'D at the wasm32 4.29-GiB
+#     ceiling at 2463 fns — the chunked-grow kernel law landed the
+#     same window (the huge-single-grow class is dead; the pool
+#     ceiling is architectural), and the memory cut that brings the
+#     native-target working set under the ceiling owns the road
+#     from here. RHO_SELF_RUNNER=interp restores the audited
 #     interpreted road (RHO_RING2_FUEL rides there); --skip-child
 #     reuses an existing artifact
 #   leg 3 (the native grandchild): the native child, fed the

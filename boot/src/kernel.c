@@ -360,7 +360,19 @@ static void build_alloc(KFn *f, KCtx ctx, bool thr) {
     k_oom(f, ctx.panic);
     k(f, OP_END, 0);
 
-    // if need > end: grow by ceil((need-end)/65536) pages; -1 -> panic
+    // if need > end: THE CHUNKED GROW — one memory.grow call per
+    // 256-page (16 MiB) step, never one giant request. THE LAW
+    // (the ring's leg-2 whole-tree flight, 2026-12-05): a single
+    // grow past ~512 MiB is REFUSED by the engine under wasmtime
+    // (memory.grow answers -1, the defined OOM panic) while the
+    // same total grows clean in small steps — the probes answered
+    // a ~1.1 GiB ceiling on the huge single grow vs 4.1 GiB
+    // chunked; the whole-tree self-compile died exactly on its
+    // funcs vector's 1-GiB doubling. Locals 1/4/5 are dead here
+    // (the free walk fell through; 5 is the scratch whose grow-path
+    // use re-writes it first); -1 at ANY step panics through the
+    // same defined tail — the end<need test after the loop decides,
+    // both the done exit and the refused exit land on it.
     k(f, OP_LOCAL_GET, 3);
     k(f, OP_I32_CONST, K_OFF_END); K_MEM_LOAD();
     k(f, OP_I32_GT_U, 0);    // unsigned: need may lawfully sit past 2^31
@@ -370,14 +382,49 @@ static void build_alloc(KFn *f, KCtx ctx, bool thr) {
     k(f, OP_I32_SUB, 0);
     k(f, OP_I32_CONST, 65535); k(f, OP_I32_ADD, 0);
     k(f, OP_I32_CONST, 16); k(f, OP_I32_SHR_U, 0);   // the gap as u32 pages
-    k(f, OP_MEMORY_GROW, 0);
-    k(f, OP_I32_CONST, 0); k(f, OP_I32_LT_S, 0);
+    k(f, OP_LOCAL_SET, 5);                           // remaining pages
+    k_v(f, OP_LOOP);
+    k_v(f, OP_BLOCK);
+    // remaining == 0: the grow is complete — leave through the block
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_I32_EQZ, 0);
+    k(f, OP_BR_IF, 0);
+    // step = min(remaining, 256) into local 4
+    k(f, OP_I32_CONST, 256); k(f, OP_LOCAL_SET, 4);
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_I32_CONST, 256);
+    k(f, OP_I32_LT_U, 0);
     k_v(f, OP_IF);
-    k_oom(f, ctx.panic);
+    k(f, OP_LOCAL_GET, 5); k(f, OP_LOCAL_SET, 4);
+    k(f, OP_END, 0);
+    // r = memory.grow(step) into local 1
+    k(f, OP_LOCAL_GET, 4);
+    k(f, OP_MEMORY_GROW, 0);
+    k(f, OP_LOCAL_SET, 1);
+    // r < 0: the refused exit — leave through the block, the
+    // end<need OOM test below decides
+    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_I32_CONST, 0);
+    k(f, OP_I32_LT_S, 0);
+    k(f, OP_BR_IF, 0);
+    // remaining -= step; continue
+    k(f, OP_LOCAL_GET, 5);
+    k(f, OP_LOCAL_GET, 4);
+    k(f, OP_I32_SUB, 0);
+    k(f, OP_LOCAL_SET, 5);
+    k(f, OP_BR, 1);
+    k(f, OP_END, 0);
     k(f, OP_END, 0);
     k(f, OP_I32_CONST, K_OFF_END);
     k(f, OP_MEMORY_SIZE, 0); k(f, OP_I32_CONST, 16); k(f, OP_I32_SHL, 0);
     K_MEM_STORE();
+    // end < need: the grow was refused mid-loop — the defined OOM
+    k(f, OP_I32_CONST, K_OFF_END); K_MEM_LOAD();
+    k(f, OP_LOCAL_GET, 3);
+    k(f, OP_I32_LT_U, 0);
+    k_v(f, OP_IF);
+    k_oom(f, ctx.panic);
+    k(f, OP_END, 0);
     k(f, OP_END, 0);
 
     // bump = need; header size = need - ptr (total block bytes);

@@ -489,12 +489,26 @@ fn build_alloc(mut f: KFn, ctx: KCtx, thr: bool) {
   k(mut f, WOp.Call, ctx.panic_fn as u64);
   k(mut f, WOp.Unreachable, 0);
   k_end(mut f);
-  // if need > end: grow by ceil((need-end)/65536) pages; -1 -> panic
+  // if need > end: THE CHUNKED GROW — one memory.grow call per
+  // 256-page (16 MiB) step, never one giant request. THE LAW (the
+  // ring's leg-2 whole-tree flight, 2026-12-05, boot kernel.c's
+  // twin riding the same edit): a single grow past ~512 MiB is
+  // REFUSED by the engine under wasmtime (memory.grow answers -1,
+  // the defined OOM panic) while the same total grows clean in
+  // small steps — the probes answered a ~1.1 GiB ceiling on the
+  // huge single grow vs 4.1 GiB chunked; the whole-tree
+  // self-compile died exactly on its funcs vector's 1-GiB
+  // doubling. Locals 1/4/5 are dead here (the free walk fell
+  // through; the link scratch's grow-path use re-writes it
+  // first); -1 at ANY step panics through the same defined tail —
+  // the end<need test after the loop decides, both the done exit
+  // and the refused exit land on it
   k(mut f, WOp.LocalGet, 3);
   k(mut f, WOp.I32Const, K_OFF_END as u64);
   k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.I32GtU, 0);
   k_v(mut f, WOp.If);
+  // local1 = ceil((need - end) / 65536) — the remaining pages
   k(mut f, WOp.LocalGet, 3);
   k(mut f, WOp.I32Const, K_OFF_END as u64);
   k(mut f, WOp.I32Load, 0);
@@ -503,9 +517,53 @@ fn build_alloc(mut f: KFn, ctx: KCtx, thr: bool) {
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Const, 16);
   k(mut f, WOp.I32ShrU, 0);
+  k(mut f, WOp.LocalSet, 1);
+  // the chunk loop (the class walk's own Loop{Block} idiom)
+  k_v(mut f, WOp.Loop);
+  k_v(mut f, WOp.Block);
+  // remaining == 0: the grow is complete — leave through the block
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Eqz, 0);
+  k(mut f, WOp.BrIf, 0);
+  // local5 = min(remaining, 256)
+  k(mut f, WOp.I32Const, 256);
+  k(mut f, WOp.LocalSet, 5);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Const, 256);
+  k(mut f, WOp.I32LtU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalSet, 5);
+  k_end(mut f);
+  // local4 = memory.grow(step)
+  k(mut f, WOp.LocalGet, 5);
   k(mut f, WOp.MemoryGrow, 0);
+  k(mut f, WOp.LocalSet, 4);
+  // local4 < 0: the refused exit — leave through the block, the
+  // end<need OOM test below decides
+  k(mut f, WOp.LocalGet, 4);
   k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.I32LtS, 0);
+  k(mut f, WOp.BrIf, 0);
+  // remaining -= step; continue
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 1);
+  k(mut f, WOp.Br, 1);
+  k_end(mut f);
+  k_end(mut f);
+  // [end] = memory.size * 65536 — both exits land here
+  k(mut f, WOp.I32Const, K_OFF_END as u64);
+  k(mut f, WOp.MemorySize, 0);
+  k(mut f, WOp.I32Const, 16);
+  k(mut f, WOp.I32Shl, 0);
+  k(mut f, WOp.I32Store, 0);
+  // end < need: the grow was refused mid-loop — the defined OOM
+  k(mut f, WOp.I32Const, K_OFF_END as u64);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.LocalGet, 3);
+  k(mut f, WOp.I32LtU, 0);
   k_v(mut f, WOp.If);
   // the OOM message parks at the panic buffer's tail (1248):
   // immediate stores — the panic line copy never reaches it
@@ -554,11 +612,6 @@ fn build_alloc(mut f: KFn, ctx: KCtx, thr: bool) {
   k(mut f, WOp.Call, ctx.panic_fn as u64);
   k(mut f, WOp.Unreachable, 0);
   k_end(mut f);
-  k(mut f, WOp.I32Const, K_OFF_END as u64);
-  k(mut f, WOp.MemorySize, 0);
-  k(mut f, WOp.I32Const, 16);
-  k(mut f, WOp.I32Shl, 0);
-  k(mut f, WOp.I32Store, 0);
   k_end(mut f);
   // bump = need; header size = need - ptr (total block bytes);
   // vt@8 = the zero-record (§1.6: fresh bump memory reads 0 — an
