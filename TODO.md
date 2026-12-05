@@ -30,7 +30,7 @@ still resolves (`grep -rn '<id>' docs/`).
 | Targets — identifiers, roads, gate tiers (platform) | — | [`docs/targets.md`](docs/targets.md) | registered 2026-11-24; one row per target |
 | Phase PERF — the performance line | continuous | [`docs/roadmap/phase-perf.md`](docs/roadmap/phase-perf.md) | registered 2026-11-24; **no end target**; optimization rows start after W.R19 stabilizes, while W.R20's platform prerequisites may land first (§6); P3 cut 4 (the release fast-path fold, session 207) landed 2026-11-30 — hashwalk −5.7% compiled, the ≤1.5x-rust bar holds 4/4 at the re-take; P5 cut 2 (the fill's word lane) landed 2026-11-30 — the one fill body every append/cat/copy/make rides goes 8-byte wide, textparse −5.7% compiled / −12% interpreted, the sb-fusion probe retired on its own measurement; the official line re-took 2026-12-01 at the settled host — n-body 1.2x, json 1.2x, hashwalk 1.4x, textparse 1.1x, the four bars hold |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
-| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-11-28-session-201.md`](docs/status-log/2026-11-28-session-201.md) |
+| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-12-05-session-217.md`](docs/status-log/2026-12-05-session-217.md) |
 
 ## The open rows
 
