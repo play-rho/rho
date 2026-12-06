@@ -112,6 +112,35 @@ pub fn rt_fns_bytes_arm64(names: Vec[string]) -> Result[[]u8, string] {
   }
   return a.finish_branches();
 }
+// the symtab-binding list form (the amd64 extractor's twin — W.ulc
+// cut 6 slice 2's battery lane: the trapping kernels' trap seqs bl
+// fn_rt.panic, whose walk tail reads the rt_symtab anchor — the
+// family form binds both, the zero anchor standing in for the
+// module emitter's own tail)
+pub fn rt_fns_bytes_arm64_symtab(names: Vec[string]) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let mut i: usize = 0;
+  while i < names.len() {
+    a.label("fn_" + names.get(i).get());
+    match rt_emit_arm64(names.get(i).get(), mut a) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    i += 1;
+  }
+  while a.bytes.len() % 8 != 0 {
+    a.emit8(0);
+  }
+  a.label("rt_symtab");
+  let mut p: usize = 0;
+  while p < 8 {
+    a.emit8(0);
+    p += 1;
+  }
+  return a.finish_branches();
+}
 // N1.1h cut 2: the darwin-seat byte twin (the battery's pin lane
 // — the x27 window routing laws pin their own bytes)
 pub fn rt_fns_bytes_arm64_mac(names: Vec[string]) -> Result[[]u8, string] {

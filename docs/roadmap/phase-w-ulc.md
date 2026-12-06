@@ -1124,6 +1124,124 @@ roads" byte-for-byte; exit_oracle_lint clean. Slice 3's
 remainder rides cut 7's close (the spec §9 symbol rows) + the
 catalog's formal close (the rows already sit in both tables).
 
+SLICE 2 LANDED (2026-12-06 — the amd64 SysV + arm64 ELF twins of
+the Mailbox/timer/idle kernels, whole). THE TWINS: rt_amd64_ulc.rho
+grew the cut-6 delta — the idle law's kernel (emit_task_idle_amd64:
+the wheel scan waking due rows off the PAST cell reading, the
+busy-poll re-scan, the row-0 gate at both the dispatch and the
+tight-stack stand-down seat, the named deadlock), the mailbox triple
+(emit_mb_new/send/recv_amd64: the 1064-byte block {cap, head, tail,
+waiter head, waiter count, wdst, wnext, ring}, the wdst direct
+hand-off, the waiter FIFO push, state 5 WAITING waited-on by the
+join's ==2/==4 law), sleep_ns (the wheel birth at cap 8, THE GROW —
+the cap doubles, the count rows copy whole, both fields — the row
+arm at payload+16+count*16, the park dispatch, the wake burn), and
+the clock (ulc_clock_now_amd64: the raw svc 228 CLOCK_MONOTONIC
+fold, secs*1e9+ns in the imul form) — the yield's cut-6 queue law
+(the re-enqueue precedes the head test; the OUR ctx re-read fresh at
+the publish: mov rdi, imm32 cell_cur; mov rsi, [rdi]), and the
+death's dispatch-to-main seat calling fn_k.task_idle (the asm's
+ulc64_sd_hq label at the head-dispatch read). rt_amd64_pt armed the
+five dispatch arms. THE ARM64 ELF TWIN — THE WINDOW-PLANE RECEIPT
+FIRST (rt_arm64_ulc.rho's own record): the linux/arm64 exec road has
+NO x27 window (the entry stub is the plain bl-tail/exit pair,
+nothing seeds x27, the body addresses absolutely), so the mac
+kernels cannot serve the road — the serving shape is the FULL
+absolute twin: rt_arm64_ulc.rho (the whole runner family — switch,
+spawn (the ADR x16 deathv park, the width-21 notes the far-pair law
+forces on the unaligned ELF CODE_OFF), yield, join, count, death,
+idle, the clock fold's movz/movk ladder, the mailbox triple,
+sleep_ns — birth lr/sp seeded, the x27 seed dead, the typed carrier
+in the ctx's +96 d8 lane, the tag on BIT 0), rt_arm64_pt re-armed
+k.task_switch + ten arms, and emit_rt_panic_arm64's three band reads
+branched (mac keeps the byte-identical x27-relative sequence; the
+ELF roads load 0x600000+off absolutely — rt_arm64_os.rho). The tag
+law (ir/lowtaskcall.rho): arm64 entries are 4-aligned on BOTH arm64
+roads — bit 0 tags roads 2/3, bit 63 stays the amd64's. THE GATES:
+the task anchors, the sleep/mailbox seats, and Mailbox.new ride
+roads {3,1,2} now (ir/lowcall.rho, ir/lowcallsite.rho — the wasm/
+interp roads keep the plain bodies and their named refusals, the
+slice-3 fixtures' own proof). THE REGISTRATION: par_main.rho +
+driver/native_dl_s.rho push k.task_idle unconditionally inside the
+ktasks gate (the death's dispatch-to-main seat leans on it — every
+task image carries it now), kcut6 carries the mb/sleep family and
+re-pushes switch/yield/idle only when ktasks did not (the band
+refuses duplicates). THE VEHICLE + FLY: zz_ulc_e2e_build.rho's
+amd64 section grew the seven yielding-seat fixtures (22 per stream,
+both roads 22), tools/ulc_e2e_fly.sh grew the amd64 names/texts/
+expect rows and the env judgments (RHO_TASK_FUEL 1/2/3 trip the
+burn seat, RHO_TASK_STACK=1024 the deadlock). THE BATTERY (20/20):
+the amd64 family row grew k.task_idle (3848) with the cut-6 shape's
+re-pins (the ==2/==4 join law, the fresh [cur] re-read 48 8B 3E
+replacing the retired dispatch pair), and the yielding seats' rows
+flipped to the family/emitter level on the ELF roads — the AMD64
+family row (5696: the clock cell 0x609128 in r9, the wheel 0x609130
+in r11, the svc, the imul 1e9 fold, the mint's x64 stride, the
+grow's shl, the texts) and the ARM64-ELF rows (the absolute twins'
+band ladders + the 3576-byte family; the yielding kernels' 5272-byte
+family with the svc/113/1064/552/1e9 needles; the typed face's +40
+slot words). THE LANE LAW THE BATTERY TAUGHT (registered, the
+file's own comment): block cases ride the interpreted runner (the
+fuel metering pins them), and an interpreted fixture build's
+instruction count inflates past the file's budget for the ELF-road
+mb kernels — measured: the arm64 E2E build exceeds 300 CPU-seconds
+under the interp (the wasmtime vehicle does it in ~2), the amd64 mb
+builds blow the file's fuel whole — so the ELF roads' fixture-level
+proofs live in the fly (the wasmtime vehicle + the docker execs)
+and the battery pins the KERNELS at the extractor level. THE
+CLOCK-FOLD FIND (the battery's own needle law's catch): the lx fold
+carried movk #15226 (0x3B7A) where 1e9's high half is 0x3B9A =
+15258 — the arm64 deadline math multiplied by 997,902,848 (0.21%
+slow); the fixtures never crossed the drift (equal-deadline FIFO
+answers stay ordered; the env oracles tolerate it), the needle miss
+named it, the fix landed (rt_arm64_ulc.rho), and the docker
+linux/arm64 flight re-flied the family whole: 22 fixtures + 4 env
+rows green with the fixed bytes. Two stale battery pins healed with
+it (the fixture pins named 0x6086C8/0x6086D0 — a pre-band-growth
+measurement no run had ever reached; today's artifacts carry the
+shared constants 0x609128/0x609130, measured fresh). VERIFIED (the
+final wiring pass): the fly whole — 69 artifacts per the vehicle's
+three streams (23 mac + 23 amd64 + 23 lx, sleep_main aboard), 83
+judgment rows green (the lx exec legs through docker
+linux/arm64 5/5 each, the env sections on all three roads, the
+mac byte-inertness receipt riding), battery_ulc 20/20, the suite
+767/767, selftest 2792/0, threads 15/15, spec_cov ok, panic_cov
+20/20, fmt fixpoints clean, all files under the 2,000-line law.
+REGISTERED: (a) HEALED (the review follow-up, same day) — the
+never-stood-up main's real-sleep corner was a LIVE CRASHER: main's
+first anchor a real sleep_ns with no prior spawn dispatched to a
+main whose ctx never stood up (the cell reads 0), answering rc 139
+at pc 0, live-proven on mac. The heal hoists each road's CUT-4 INIT
+SEAT into a shared helper (ulc_main_standup_arm64_mac / _amd64 /
+_arm64_lx, guarded by [ULC_CUR] == 0) called from the spawn's main
+branch AND the sleep_ns entry AND the mb_recv entry — all three
+roads; ulc_sleep_main (concurrent) is the fixture, riding all three
+fly lists, rc 0 "sleep main ok" byte-stable. THE RECV TWIN'S OWN
+CATCH (the standing fly's first lx leg named it): the recv entries
+took the hoist WITHOUT the sleep's arg stash — the helper's env
+scans, clock call, and k.alloc kill the caller-saved set whole, so
+main's recv read dead id/dst/esz registers and the pop path's copy
+loop wrote [x1 = 0] (mb_dead rc 139 on mac, live-proven). The fix
+rides the three recv emitters (the sleep's own stash shape, the
+three-arg twin: the id/dst/esz frame stashes + the stood-label
+restores + the ret unwinds) — mb_dead keeps its deadlock verdict
+(rc 101, the row-0 gate) and sleep_main answers rc 0 on all three
+roads, live-proven. THE FRAME LAW THE CATCH TAUGHT: the arm64
+stashes must sit BELOW str_x30_pre's own return slot (the frame
+top) — the first cut's 32-byte sub put the esz stash ON the x30
+slot, and the typed face's wake resume rets through the esz
+(pc 0x8, mb_e2e/mb_recv_ok rc 139) — the 48-byte sub keeps
+[sp+16..32] clear; (b) the
+panic-without-kernels ELF fault — an image with no runner kernels
+maps no runner band, so rt.panic's absolute band read faults
+(rc 139) on both ELF roads; pre-slice the same road read the
+unseeded x27 and faulted wilder — the class is old, the address is
+now honest; a kcalls-image band carve is the healed shape, parked;
+(c) the battery lane law above (the ELF fixture builds' interpreted
+cost — the fly owns the build proofs); (d) slice 1's registered
+pair rides on (the stale-cell stand-down's early-wake residual, the
+912-byte stub-risk window).
+
 ### CUT 7 — the spec cuts land LAST
 
 `spec/syntax.md` §27-9 (the task surface), the §9 symbol rows for

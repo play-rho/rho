@@ -345,6 +345,53 @@ fn ulc_env_scan_arm64_mac(mut a: Asm, name: string, base: string, cell: i64, flo
   a.label(base + "dn");
 }
 // ---- k.task_spawn (x0 = the body's plain entry, or the mint's
+// THE MAIN STAND-UP (the init seat hoisted out of the spawn's main
+// branch, session 221's slice-2 pass): the knobs' env lane, the
+// clock's init publication, and slot 0's row (state MAIN, ctx =
+// payload) — once per process, guarded by [ULC_CUR] == 0 at every
+// caller. THE FIRST-ANCHOR CORNER the hoist guards: main's real
+// sleep (or a woken recv park) as the program's FIRST anchor, with
+// no spawn ever run, parked slot 0's never-written ctx cell — the
+// wake's dispatch read ctx 0 (rc 139 at pc 0, the registered
+// residual a, live-proven by ulc_sleep_main before the heal). The
+// spawn's own seat rides the same helper: identical words, same
+// order — the battery pins hold
+fn ulc_main_standup_arm64(mut a: Asm, base: string) {
+  // the knobs' env lane reads once per process (the runner's own
+  // start)
+  ulc_env_scan_arm64_mac(mut a, "RHO_TASK_STACK=", base + "ns", ULC_STKSZ, 1024, 24);
+  ulc_env_scan_arm64_mac(mut a, "RHO_TASK_FUEL=", base + "nf", ULC_FUEL, 1, 40);
+  // THE CUT-6 CLOCK'S INIT PUBLICATION (the binder's ride): the
+  // stub's first call pulls dyld's binder, whose frame appetite is
+  // unbounded — run it ONCE here, on MAIN's PROCESS stack (deep
+  // enough whole), and publish the answer into ULC_TIME. Every
+  // later stub call (the idle scan, sleep_ns's deadline) rides the
+  // bound slot — a few hundred bytes, safe on a k.alloc'd task
+  // stack with the idle law's 4KiB slack below it. The answer law
+  // stays whole: nothing but the wheel ever reads the cell
+  mn_movz(mut a, 0, 4);
+  mn_str_x30_pre(mut a);
+  mn_bl(mut a, "stub_clock_gettime_nsec_np");
+  mn_ldr_x30_post(mut a);
+  mn_movz(mut a, 9, ULC_TIME as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_str_x(mut a, 0, 9);
+  mn_movz(mut a, 0, 176);
+  mn_str_x30_pre(mut a);
+  mn_bl(mut a, "fn_k.alloc");
+  mn_ldr_x30_post(mut a);
+  mn_add_imm(mut a, 10, 0, 16);
+  mn_str_x_imm(mut a, 10, 31, 8);
+  mn_movz(mut a, 9, ULC_TABLE as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_movz(mut a, 12, 3);
+  mn_str_x_imm(mut a, 12, 9, 8);
+  mn_str_x_imm(mut a, 10, 9, 24);
+  mn_movz(mut a, 9, ULC_CUR as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_str_x(mut a, 10, 9);
+}
+// ---- k.task_spawn (x0 = the body's plain entry, or the mint's
 // carrier payload | 1) -> x0 = the handle. The birth tail's seat:
 // main's ctx stands up lazily (slot 0 = main, the queue's own
 // citizen — THE INIT SEAT rides the branch: the two knobs' env
@@ -392,39 +439,10 @@ pub fn emit_task_spawn_arm64_mac(mut a: Asm) {
   mn_cbz(mut a, 10, "ulc_sp_main");
   mn_b(mut a, "ulc_sp_havemain");
   a.label("ulc_sp_main");
-  // THE CUT-4 INIT SEAT: the knobs' env lane reads once per
-  // process (the runner's own start)
-  ulc_env_scan_arm64_mac(mut a, "RHO_TASK_STACK=", "ulc_sp_ns", ULC_STKSZ, 1024, 24);
-  ulc_env_scan_arm64_mac(mut a, "RHO_TASK_FUEL=", "ulc_sp_nf", ULC_FUEL, 1, 40);
-  // THE CUT-6 CLOCK'S INIT PUBLICATION (the binder's ride): the
-  // stub's first call pulls dyld's binder, whose frame appetite is
-  // unbounded — run it ONCE here, on MAIN's PROCESS stack (deep
-  // enough whole), and publish the answer into ULC_TIME. Every
-  // later stub call (the idle scan, sleep_ns's deadline) rides the
-  // bound slot — a few hundred bytes, safe on a k.alloc'd task
-  // stack with the idle law's 4KiB slack below it. The answer law
-  // stays whole: nothing but the wheel ever reads the cell
-  mn_movz(mut a, 0, 4);
-  mn_str_x30_pre(mut a);
-  mn_bl(mut a, "stub_clock_gettime_nsec_np");
-  mn_ldr_x30_post(mut a);
-  mn_movz(mut a, 9, ULC_TIME as i32);
-  mn_add_rr(mut a, 9, 27, 9);
-  mn_str_x(mut a, 0, 9);
-  mn_movz(mut a, 0, 176);
-  mn_str_x30_pre(mut a);
-  mn_bl(mut a, "fn_k.alloc");
-  mn_ldr_x30_post(mut a);
-  mn_add_imm(mut a, 10, 0, 16);
-  mn_str_x_imm(mut a, 10, 31, 8);
-  mn_movz(mut a, 9, ULC_TABLE as i32);
-  mn_add_rr(mut a, 9, 27, 9);
-  mn_movz(mut a, 12, 3);
-  mn_str_x_imm(mut a, 12, 9, 8);
-  mn_str_x_imm(mut a, 10, 9, 24);
-  mn_movz(mut a, 9, ULC_CUR as i32);
-  mn_add_rr(mut a, 9, 27, 9);
-  mn_str_x(mut a, 10, 9);
+  // THE CUT-4 INIT SEAT (hoisted whole into ulc_main_standup_arm64 —
+  // the anchor parks share it now: the helper's own comment names
+  // the first-anchor corner class the hoist guards)
+  ulc_main_standup_arm64(mut a, "ulc_sp");
   a.label("ulc_sp_havemain");
   // the task's ctx (class 192, payload 176)
   mn_movz(mut a, 0, 176);
@@ -1300,6 +1318,36 @@ pub fn emit_mb_send_arm64_mac(mut a: Asm) {
 // resume burns its own unit (the two ops two burns law) and answers
 pub fn emit_mb_recv_arm64_mac(mut a: Asm) {
   mn_str_x30_pre(mut a);
+  // THE ARG STASHES (the scratch-set law — the stand-up's env scans,
+  // its clock bl, and its k.alloc kill x0-x14 whole): the id, the
+  // dst, and the esz ride the frame across the stand-up and return
+  // at the stood label — the sleep's own ns-stash shape, the recv's
+  // three-arg twin. THE FRAME LAW (the stashes vs the pre-store's
+  // return slot): str_x30_pre parks the CALLER's x30 at the frame
+  // TOP ([sp+48] after the sub) — the stashes at [sp+16..32] sit
+  // below it whole (the first cut's 32-byte sub put the esz stash
+  // ON the x30 slot: the wake resume rets through the esz — pc 0x8,
+  // the typed face's own crash class, live-proven)
+  mn_sub_imm(mut a, 31, 31, 48);
+  mn_str_x_imm(mut a, 0, 31, 16);
+  mn_str_x_imm(mut a, 1, 31, 24);
+  mn_str_x_imm(mut a, 2, 31, 32);
+  // THE FIRST-ANCHOR STAND-UP (the corner fix's recv twin): main's
+  // recv park as the program's first anchor stands slot 0 up
+  // before any park work — the woken recv dispatch reads a real
+  // ctx (the mb_dead shape keeps its verdict: the deadlock law's
+  // row-0 gate fires before any dispatch either way)
+  mn_movz(mut a, 9, ULC_CUR as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulc_mbr_stand");
+  mn_b(mut a, "ulc_mbr_stood");
+  a.label("ulc_mbr_stand");
+  ulc_main_standup_arm64(mut a, "ulc_mbr_su");
+  a.label("ulc_mbr_stood");
+  mn_ldr_x_imm(mut a, 0, 31, 16);
+  mn_ldr_x_imm(mut a, 1, 31, 24);
+  mn_ldr_x_imm(mut a, 2, 31, 32);
   // the entry checks (the yield's own head)
   mn_mov_x_sp(mut a, 9);
   mn_movz(mut a, 10, ULC_LIMIT as i32);
@@ -1367,6 +1415,9 @@ pub fn emit_mb_recv_arm64_mac(mut a: Asm) {
   a.label("ulc_mbr_wfsp");
   emit_arm64_trap_seq(mut a, "task: the task fuel is spent", "ulc_mbr_wfum");
   a.label("ulc_mbr_wfok");
+  // the wake's ret unwinds the arg frame (the pre-store's 16 rides
+  // the post-load; the stash sub's 48 rides this add)
+  mn_add_imm(mut a, 31, 31, 48);
   mn_ldr_x30_post(mut a);
   mn_ret64(mut a);
   // THE POP PATH: the ring's head value → dst, the head advances;
@@ -1381,6 +1432,8 @@ pub fn emit_mb_recv_arm64_mac(mut a: Asm) {
   ulc_copy_arm64(mut a, 15, 1, 2, "ulc_mbr_c");
   mn_add_imm(mut a, 9, 9, 1);
   mn_str_x_imm(mut a, 9, 0, 8);
+  // the pop's ret unwinds the arg frame whole
+  mn_add_imm(mut a, 31, 31, 48);
   mn_ldr_x30_post(mut a);
   mn_ret64(mut a);
 }
@@ -1401,6 +1454,21 @@ pub fn emit_sleep_ns_arm64_mac(mut a: Asm) {
   // [sp+24]=the deadline stash (the wheel work's allocs clobber the
   // registers); [sp..sp+8] rides the 32-byte frame's alignment only
   mn_str_x_imm(mut a, 0, 31, 16);
+  // THE FIRST-ANCHOR STAND-UP (the corner fix): main's real sleep
+  // as the program's first anchor, no spawn ever run, parked slot
+  // 0's never-written ctx cell — the wake's dispatch read ctx 0
+  // (rc 139, live-proven before this heal). The guard is
+  // [ULC_CUR] == 0: the stand-up runs once per process, the
+  // spawn's own seat already kept it whole, and every later anchor
+  // call sees the cell and skips
+  mn_movz(mut a, 9, ULC_CUR as i32);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulc_sls_stand");
+  mn_b(mut a, "ulc_sls_stood");
+  a.label("ulc_sls_stand");
+  ulc_main_standup_arm64(mut a, "ulc_sls_su");
+  a.label("ulc_sls_stood");
   // the stack-limit check (the yield's own head)
   mn_mov_x_sp(mut a, 9);
   mn_movz(mut a, 10, ULC_LIMIT as i32);

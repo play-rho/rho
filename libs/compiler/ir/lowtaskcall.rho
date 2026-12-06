@@ -644,13 +644,13 @@ pub fn low_task_spawn_t[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val 
   let _w4 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I64, Val.Reg(carb), Val.Reg(slotp), 40));
   // 5. THE TAGGED SPAWN (the raw kernel, the tag bit set — the word
   // carries the carrier's PAYLOAD, block + 16). THE TAG'S ROAD LAW:
-  // the arm64 entries are 4-aligned, so the mac road tags bit 0
-  // (a plain entry is always even); the amd64 entries are
-  // byte-aligned and often ODD, so the linux/amd64 road tags
-  // BIT 63 — the text and the heap live below 2^63 there, and
-  // adding i64::MIN flips the bit carry-free (the kernel untags
-  // with the shift pair)
-  let tagv: i64 = if lw.ck.road == 3 {
+  // the arm64 entries are 4-aligned on BOTH arm64 roads, so the mac
+  // road AND the arm64-ELF road tag bit 0 (a plain entry is always
+  // even); the amd64 entries are byte-aligned and often ODD, so the
+  // linux/amd64 road tags BIT 63 — the text and the heap live below
+  // 2^63 there, and adding i64::MIN flips the bit carry-free (the
+  // kernel untags with the shift pair)
+  let tagv: i64 = if lw.ck.road == 3 || lw.ck.road == 2 {
     1
   } else {
     -9223372036854775807 - 1

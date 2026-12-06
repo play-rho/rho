@@ -798,16 +798,15 @@ pub fn build_native_os_dl_s(path: string, arch: string, mac: i32, dbg: bool, dyl
                   rt.push("k.task_join");
                   rt.push("k.task_count");
                   rt.push("k.task_death");
-                  // cut 6: the death's dispatch-to-main seat leans on
-                  // the idle law whole (every MAC task image carries
-                  // it — the amd64 twin joins at cut 6's second slice,
-                  // its own death never calls the idle)
-                  if mac == 1 {
-                    rt.push("k.task_idle");
-                  }
+                  // cut 6 slice 2: the death's dispatch-to-main seat
+                  // leans on the idle law whole — EVERY task image
+                  // carries it now (the mac lane's shape; the amd64
+                  // and arm64-ELF twins joined at cut 6's second
+                  // slice)
+                  rt.push("k.task_idle");
                 }
                 // W.ulc cut 6: the yielding seats' family (slice 1:
-                // the mac lane — the idle law joins its callers)
+                // the mac lane; slice 2: the ELF twins' roads whole)
                 if kcut6 {
                   // the park dispatch and the sleep's immediate
                   // path lean on the switch and the yield seats —

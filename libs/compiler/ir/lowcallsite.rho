@@ -640,20 +640,19 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
     }
   }
   // W.ulc cut 3 — THE TASK ANCHORS (std.task's raw surface): the
-  // mac native road AND the linux/amd64 native road (cut 3's
-  // registered remainder) intercept these at the lower (the
-  // k.task_* runner kernels over the cut-2 switch seat — the
-  // amd64 lane over the SysV park, rt_amd64_ulc.rho); every other
-  // native road refuses by name (the proc anchors' own law — the
-  // runner joins the linux/arm64 lane with its own cut); the wasm
-  // road lowers the plain bodies (never called there). spawn takes
+  // native runner roads intercept these at the lower (the
+  // k.task_* runner kernels over the cut-2 switch seat — the mac
+  // lane, the amd64 lane over the SysV park, rt_amd64_ulc.rho,
+  // and the arm64-ELF absolute twins, rt_arm64_ulc.rho — cut 6's
+  // second slice landed the registered remainder); the wasm road
+  // lowers the plain bodies (never called there). spawn takes
   // the body's PLAIN ENTRY (intrinsics.native.fn_sym — THE RAW
   // ENTRY CROSSING: the absolute code address, no base rides it);
   // death never returns (the block's lawful tail rides the Trap,
   // native_exit's own shape)
   if name == "task_spawn" || name == "task_yield" || name == "task_join" || name == "task_count" || name == "task_death" {
     if lw.native {
-      if lw.ck.road == 3 || lw.ck.road == 1 {
+      if lw.ck.road == 3 || lw.ck.road == 1 || lw.ck.road == 2 {
         if name == "task_spawn" {
           if e.args.len() == 1 {
             // W.ulc cut 5 — the refusal matrix rides the raw
@@ -720,7 +719,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
           }
         }
       } else {
-        lw.err = "lowering: the task anchors ride the mac and linux/amd64 native roads today (the runner's landed lanes)";
+        lw.err = "lowering: the task anchors ride the runner's native roads (the landed lanes)";
         return Val.I64(0);
       }
     }
@@ -743,7 +742,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
   // prelude's methods dodge with their self lane)
   if name == "spawn_t" || name == "task_join_t" {
     if lw.native {
-      if lw.ck.road == 3 || lw.ck.road == 1 {
+      if lw.ck.road == 3 || lw.ck.road == 1 || lw.ck.road == 2 {
         if name == "spawn_t" {
           if e.args.len() == 1 {
             return low_task_spawn_t(mut lw, e, wc);
@@ -755,24 +754,24 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
           }
         }
       } else {
-        lw.err = "lowering: the task anchors ride the mac and linux/amd64 native roads today (the runner's landed lanes)";
+        lw.err = "lowering: the task anchors ride the runner's native roads (the landed lanes)";
         return Val.I64(0);
       }
     }
   }
-  // W.ulc cut 6 — THE YIELDING SEATS (slice 1: the mac road whole):
-  // the mailbox pair's mints (Mailbox.new rides low_method's
-  // module-qualified arm — the owner-prefixed face, the Vec.default
-  // law) and the timer wheel's raw anchor. THE ROAD LAW: these
-  // kernels exist on the mac arm64 road only this cut — every other
-  // native road refuses by name (cut 6's second slice carries the
-  // ELF twins); the wasm/interp roads lower the plain bodies (the
-  // slice-3 backstop). THE REFUSAL MATRIX STAYS CLOSED: these are
-  // YIELDING seats — they join neither the blocking table nor the
-  // walk
+  // W.ulc cut 6 — THE YIELDING SEATS (slice 1: the mac road; slice
+  // 2: the ELF twins' roads whole): the mailbox pair's mints
+  // (Mailbox.new rides low_method's module-qualified arm — the
+  // owner-prefixed face, the Vec.default law) and the timer wheel's
+  // raw anchor. THE ROAD LAW: the kernels exist on every native
+  // runner road now (mac arm64, linux amd64, linux arm64 — the
+  // absolute twins); the wasm/interp roads lower the plain bodies
+  // (the slice-3 backstop's named panics). THE REFUSAL MATRIX STAYS
+  // CLOSED: these are YIELDING seats — they join neither the
+  // blocking table nor the walk
   if name == "mailbox_send" || name == "mailbox_recv" || name == "sleep_ns" {
     if lw.native {
-      if lw.ck.road == 3 {
+      if lw.ck.road == 3 || lw.ck.road == 1 || lw.ck.road == 2 {
         if name == "mailbox_send" {
           if e.args.len() == 2 {
             return low_mailbox_send(mut lw, e, wc);
@@ -795,7 +794,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
           }
         }
       } else {
-        lw.err = "lowering: the sleep and mailbox anchors ride the mac native road this cut (the runner wheel's other lanes land in cut 6's second slice)";
+        lw.err = "lowering: the sleep and mailbox anchors ride the runner's native roads (the landed lanes; the wasm/interp roads keep the plain bodies)";
         return Val.I64(0);
       }
     }

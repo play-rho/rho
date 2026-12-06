@@ -15,6 +15,7 @@ use rt_arm64_mac_ulc.ULC_CUR;
 use rt_arm64_mac_ulc.ULC_CURSLOT;
 use rt_arm64_mac_ulc.ULC_DEATHV;
 use rt_arm64_mac_ulc.ULC_LIMIT;
+use iselh_a64.arm64_load_imm;
 use iselh_f32.emit_arm64_trap_seq;
 use iselh_f32.emit_arm64_trap_seq_mac;
 use mn.mn_bl;
@@ -612,16 +613,20 @@ pub fn emit_rt_btw_arm64(mut a: Asm, mac: i32) {
 // FIRST frame is the return address INTO the trapping fn — the
 // trap site itself, named.
 // THE CUT-4 TASK LANE: a panic inside a task (ULC_CUR and
-// ULC_CURSLOT both nonzero — x27 is the live window at every trap
-// seat) prints the header and the task's own frame chain (the
-// birth ctx's scrub-zero fp row is the walker's task-root stop —
-// cut 3's shape) with rt.btw's no-exit flag set, then hands the
-// death tail the bit-63 word through the death kernel's parked
-// entry (ULC_DEATHV — the panic path must not lean on a link-time
-// kernel label: the panic walk lives in every module, the death
-// kernel only in the runner-carrying ones). The runner continues
-// past a panicked task; the typed join refuses by name at its
-// seat. Main's panic keeps the classic lane: print and exit 101.
+// ULC_CURSLOT both nonzero — the band cells) prints the header and
+// the task's own frame chain (the birth ctx's scrub-zero fp row is
+// the walker's task-root stop — cut 3's shape) with rt.btw's
+// no-exit flag set, then hands the death tail the bit-63 word
+// through the death kernel's parked entry (ULC_DEATHV — the panic
+// path must not lean on a link-time kernel label: the panic walk
+// lives in every module, the death kernel only in the
+// runner-carrying ones). The runner continues past a panicked
+// task; the typed join refuses by name at its seat. Main's panic
+// keeps the classic lane: print and exit 101. THE CELL PLANE (cut
+// 6 slice 2): the mac road reads the cells through x27 (the
+// window base — its bytes are UNCHANGED, the mac=1 ladder below);
+// the arm64-ELF road has no window base (rt_arm64_ulc.rho's own
+// record), so its cells ride the absolute movz/movk ladders.
 pub fn emit_rt_panic_arm64(mut a: Asm, mac: i32) {
   // the pair: [x29] = the trapping fn's fp, [x29+8] = the trap
   // site (stp x29,x30,[sp,#-16]! = 0xA9BF7BFD, mov x29,sp =
@@ -631,12 +636,20 @@ pub fn emit_rt_panic_arm64(mut a: Asm, mac: i32) {
   mn_mov_x(mut a, 19, 0);
   mn_mov_x(mut a, 20, 1);
   // the in-task test: the runner band's current ctx and slot
-  mn_movz(mut a, 9, ULC_CUR as i32);
-  mn_add_rr(mut a, 9, 27, 9);
+  if mac == 1 {
+    mn_movz(mut a, 9, ULC_CUR as i32);
+    mn_add_rr(mut a, 9, 27, 9);
+  } else {
+    arm64_load_imm(mut a, 9, 6291456 + ULC_CUR);
+  }
   mn_ldr_x(mut a, 9, 9);
   mn_cbz(mut a, 9, "rt_pp_classic");
-  mn_movz(mut a, 9, ULC_CURSLOT as i32);
-  mn_add_rr(mut a, 9, 27, 9);
+  if mac == 1 {
+    mn_movz(mut a, 9, ULC_CURSLOT as i32);
+    mn_add_rr(mut a, 9, 27, 9);
+  } else {
+    arm64_load_imm(mut a, 9, 6291456 + ULC_CURSLOT);
+  }
   mn_ldr_x(mut a, 9, 9);
   mn_cbz(mut a, 9, "rt_pp_classic");
   // THE TASK LANE: the header, the chain (no exit — x2 = 1), the
@@ -650,8 +663,12 @@ pub fn emit_rt_panic_arm64(mut a: Asm, mac: i32) {
   mn_mov_x(mut a, 0, 29);
   mn_mov_x(mut a, 1, 31);
   mn_bl(mut a, "fn_rt.btw");
-  mn_movz(mut a, 9, ULC_DEATHV as i32);
-  mn_add_rr(mut a, 9, 27, 9);
+  if mac == 1 {
+    mn_movz(mut a, 9, ULC_DEATHV as i32);
+    mn_add_rr(mut a, 9, 27, 9);
+  } else {
+    arm64_load_imm(mut a, 9, 6291456 + ULC_DEATHV);
+  }
   mn_ldr_x(mut a, 9, 9);
   mn_cbz(mut a, 9, "rt_pp_classic");
   mn_movn_x(mut a, 0, 0);

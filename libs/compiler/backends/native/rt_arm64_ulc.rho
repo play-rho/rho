@@ -1,0 +1,1485 @@
+// native/rt_arm64_ulc.rho — the W.ulc runner family's ARM64/LINUX
+// lane (cut 6 slice 2: the registered remainder's road — the task
+// anchors refused by name there until the ELF twins landed). The
+// whole family twinned against rt_amd64_ulc.rho's ABSOLUTE law (the
+// band consts are rt_arm64_mac_ulc.rho's own — the offsets are
+// road-neutral; this lane addresses them ABSOLUTELY, the amd64
+// file's own record carries the band-seat proof).
+//
+// =================== THE WINDOW PLANE (the road's own law) ===================
+// THE MAC KERNELS CANNOT SERVE THIS ROAD: the mac file's kernels
+// address the band through x27 (the window base the darwin entry
+// stub establishes — one 4GiB+64MiB mmap, x27 aligned up), and this
+// road has NO window: the ELF exec entry stub is the plain
+// bl-tail/exit pair (iselh_entry.entry_stub_arm64 — no establish
+// seat, nothing ever seeds x27), the whole module body addresses
+// absolutely (the head's statics fill and walker table ride
+// 0x600000 + off ladders — isel_par_head_arm64's mac==0 arms), and
+// x27 stays the ABI's callee-saved zero. A mac word here would read
+// band offset 33992 RAW — an unmapped low address. THE FIXED
+// WINDOW'S OWN LAW (the linux dylib initializer's mincore probe,
+// mn_window_establish_fixed_linux) names the same seat: the exec
+// road's kernel PT_LOAD maps the 64MiB demand-zero bss AT BSS_BASE
+// 0x600000 (elf.rho's own const) and every window cell rides an
+// absolute address baked as a movz/movk ladder (0x600000 + offset;
+// every offset here is far below 2^31). THE PROVABLE REGION: the
+// bump's cell sits at window offset 32896 (absolute 0x608080) and
+// holds offsets SEEDED at gseed = GCELL_BASE + gbytes, so the FIRST
+// heap block lands at window offset 32896 + 37176 + gbytes —
+// everything below is demand-zero and never touched by the
+// allocator. The runner's fixed tables ride THE SAME BAND CONSTS as
+// the mac lane — [33992, 33992+ULC_RESERVE), cut 4's four cells and
+// cut 6's clock/wheel pair riding the band's grown tail — which
+// sits ~33KB below the bump's first-block reach, directly below the
+// gcells (37176 = GCELL_BASE, the shared synth const serves both
+// roads and moved with the band whole), above the static ladder's
+// claims ([0, 33184)), and past the mac-band offsets [33464, 33992)
+// which are FREE on linux (the linux E2 thread seats live at
+// absolute 0x611080 / 0x611280, a different reservation). Every
+// word is demand-zero at birth: the linux allocator has NO seed
+// fill in the band's reach and NO free-list pop scrub (the bump
+// never reuses — k.free is the honest no-op), so the SPAWN MARK's
+// canary cannot be clobbered by any other writer.
+//
+// THE BIRTH'S OWN ROAD LAWS (the mac lane's deltas named at the
+// seats): SysV parks the resume ON THE STACK for the amd64 lane,
+// and THIS lane keeps the arm64 rows — the switch loads the whole
+// callee-saved set, so a birth ctx seeds lr (ctx+88) = the body's
+// plain entry (THE RAW ENTRY CROSSING — fn_sym's absolute code
+// address, x30 stores it straight; a typed spawn seeds the spawn
+// kernel's own trampoline label instead) and sp (ctx+160) = the
+// private stack's 16-aligned top — but NOT x27: the birth x27 seed
+// dies with the window (the demand-zero ctx row loads 0 into x27 at
+// the first resume, and nothing on this road ever reads it — the
+// fact-not-scrub law the amd64 lane names). THE TYPED BIRTH: the
+// carrier payload parks in the ctx's +96 spare lane (the d8 park
+// row — the shared PCS parking set puts d8-d15 at 96..159 on BOTH
+// arm64 roads; the trampoline reads the row before any park), and
+// the typed tag rides BIT 0 (arm64 entries are 4-aligned on this
+// road too — the mint's own road law). THE STACK: k.alloc(req) →
+// total (req+23)&~7 — the default request 16368 gives class 20's
+// exact span; the top is block+total bic 15, the limit word rides
+// block+16.
+//
+// ============ THE SCRATCH / DEAD-ACROSS TABLE (read first — ============
+// ============ the whole game; the twins' defect classes ============
+// ============ were all violations of the mac file's twin)     ============
+// Register numbers are the mn helpers' arm64 numbering (x0-x30).
+// - fn_nalloc (the bump; its own documented contract at its seat):
+//   touches x0, x1, x9, x10, x11, x12 AND its x0 argument ALONE.
+// - k.alloc: DEAD ON RETURN: x0, x1, x9, x10, x11, x12 (the mac
+//   file's x13/x14 law's twin — nothing else survives; THE SHARP
+//   ABI DIFFERENCE FROM THE AMD64 LANE: there r8-r11 survive
+//   k.alloc; here the allocator's scratch set dies whole — the LAW
+//   STANDS ANYWAY: a kernel never trusts an address register
+//   across an alloc call, every band address re-derives from a
+//   fresh movz/movk ladder, the re-find law whole).
+// - k.free: the window allocator's free — x0, x9-x12 die (the
+//   amd64 lane's no-op contract does NOT transfer; this road frees
+//   for real, the mac lane's own contract).
+// - k.task_switch: parks x19-x28 + fp/lr + d8-d15 into the
+//   outgoing ctx and loads the incoming ctx's. CALLER-SAVED
+//   (x0-x17) NEVER survive a switch bl — the next task runs whole
+//   with them. The callee-saved set comes back only on ONE'S OWN
+//   resume; a kernel that runs a yield/join LOOP must treat every
+//   register but its stack frame as dead each pass. THE BIRTH
+//   HANDOFF: the switch never writes x0/x1 — at ANY resume they
+//   hold (outgoing ctx, incoming ctx), so the trampoline reads the
+//   incoming task's own ctx from x1.
+// - THE KERNEL SCRATCH SET: x8-x15 — x8/x9 the ladder's own seats,
+//   x10/x11/x12/x13/x14/x15 the scan and copy hands; NO kernel
+//   touches x16/x17 (the platform's intra-call scratch — the bls'
+//   own lanes), x18 (the platform register), or x19-x28 (the
+//   callee-saved set a running task owns whole).
+// - THE HANDLE-TABLE LADDER: rd = the row address (absolute table
+//   base + slot*48). THE SCRATCH LAW: rd, x9, x10 only — x9 rides
+//   the table base, x10 the ladder's product; no caller keeps a
+//   value in either across the helper, and every caller's slot
+//   register rides another number.
+use emit.Asm;
+use mn.mn_movz;
+use mn.mn_add_rr;
+use mn.mn_str_x;
+use mn.mn_str_x_imm;
+use mn.mn_str_d_imm;
+use mn.mn_ldr_x;
+use mn.mn_ldr_x_imm;
+use mn.mn_ldr_d_imm;
+use mn.mn_mov_x;
+use mn.mn_mov_x_sp;
+use mn.mn_mov_sp_x;
+use mn.mn_bic;
+use mn.mn_cbz;
+use mn.mn_cbnz;
+use mn.mn_cmp_reg;
+use mn.mn_bcond;
+use mn.mn_b;
+use mn.mn_bl;
+use mn.mn_blr;
+use mn.mn_ret64;
+use mn.mn_str_x30_pre;
+use mn.mn_ldr_x30_post;
+use mn.mn_madd;
+use mn.mn_lsl_x_imm;
+use mn.mn_lsr_x_imm;
+use mn.mn_orr_x;
+use mn.mn_subs_imm;
+use mn.mn_add_imm;
+use mn.mn_sub_imm;
+use mn.mn_ldrb_imm;
+use mn.mn_ldrb_idx;
+use mn.mn_strb_idx;
+use mn.mn_movk16;
+use mn.mn_movn_x;
+use mn.mn_svc;
+use iselh_f32.emit_arm64_trap_seq;
+use iselh_a64.arm64_load_imm;
+use rt_arm64_mac_ulc.ULC_BASE;
+use rt_arm64_mac_ulc.ULC_CUR;
+use rt_arm64_mac_ulc.ULC_RDY_HEAD;
+use rt_arm64_mac_ulc.ULC_RDY_TAIL;
+use rt_arm64_mac_ulc.ULC_LIVE;
+use rt_arm64_mac_ulc.ULC_CURSLOT;
+use rt_arm64_mac_ulc.ULC_MARK;
+use rt_arm64_mac_ulc.ULC_REAP;
+use rt_arm64_mac_ulc.ULC_TABLE;
+use rt_arm64_mac_ulc.ULC_MAGIC;
+use rt_arm64_mac_ulc.ULC_LIMIT;
+use rt_arm64_mac_ulc.ULC_STKSZ;
+use rt_arm64_mac_ulc.ULC_FUEL;
+use rt_arm64_mac_ulc.ULC_DEATHV;
+use rt_arm64_mac_ulc.ULC_TIME;
+use rt_arm64_mac_ulc.ULC_WHEEL;
+// THE BAND'S ABSOLUTE CELLS (the road's own addressing: BSS_BASE +
+// the shared band offsets — every kernel access rebuilds from a
+// fresh movz/movk ladder of the cell's absolute address; the
+// battery pins ULC_ARM64_BASE == 6291456 + 33992 and finds the
+// ladders in the emitted spawn bytes)
+pub const ULC_ARM64_BSS: i64 = 6291456;
+pub const ULC_ARM64_BASE: i64 = 6291456 + ULC_BASE;
+fn cell_cur() -> i64 {
+  return ULC_ARM64_BSS + ULC_CUR;
+}
+fn cell_head() -> i64 {
+  return ULC_ARM64_BSS + ULC_RDY_HEAD;
+}
+fn cell_tail() -> i64 {
+  return ULC_ARM64_BSS + ULC_RDY_TAIL;
+}
+fn cell_live() -> i64 {
+  return ULC_ARM64_BSS + ULC_LIVE;
+}
+fn cell_curslot() -> i64 {
+  return ULC_ARM64_BSS + ULC_CURSLOT;
+}
+fn cell_mark() -> i64 {
+  return ULC_ARM64_BSS + ULC_MARK;
+}
+fn cell_reap() -> i64 {
+  return ULC_ARM64_BSS + ULC_REAP;
+}
+fn cell_table() -> i64 {
+  return ULC_ARM64_BSS + ULC_TABLE;
+}
+fn cell_limit() -> i64 {
+  return ULC_ARM64_BSS + ULC_LIMIT;
+}
+fn cell_stksz() -> i64 {
+  return ULC_ARM64_BSS + ULC_STKSZ;
+}
+fn cell_fuel() -> i64 {
+  return ULC_ARM64_BSS + ULC_FUEL;
+}
+fn cell_deathv() -> i64 {
+  return ULC_ARM64_BSS + ULC_DEATHV;
+}
+fn cell_time() -> i64 {
+  return ULC_ARM64_BSS + ULC_TIME;
+}
+fn cell_wheel() -> i64 {
+  return ULC_ARM64_BSS + ULC_WHEEL;
+}
+// ---- k.task_switch (x0 = the current task's context block, x1 =
+// the next task's): THE SHARED SEAT'S ROAD FORM. One body served
+// both arm64 roads until cut 4's limit publish made the mac form's
+// x27 seat load-bearing (the park/restore pairs are the shared PCS
+// law — byte-identical roads while the publish was inert); this
+// road has NO window base (the file's head names the plane), so
+// slice 2 lands the road's own body: the same park, the same
+// restore, the publish ABSOLUTE. The block is the RFC's 176-byte
+// head: x19-x28 at 0..79, x29/x30 at 80..95, d8-d15 at 96..159,
+// the parked SP at 160, the task's stack LIMIT word at 168. The
+// resume point is x30 (AAPCS64 parks the return address in the
+// register): the park stores it whole and the restore's ret jumps
+// to the next task's own. THE CUT-4 STACK LAW: the swap PUBLISHES
+// the incoming task's limit word into the runner's current-limit
+// cell after the loads, so the runtime's exhaustion check reads
+// the CURRENT task's limit by one indirection; main's ctx rows are
+// demand-zero, so every main resume republishes a 0 limit (the
+// unsigned-never compare keeps main on the host's own page-guard
+// class)
+pub fn emit_task_switch_arm64_lx(mut a: Asm) {
+  mn_mov_x_sp(mut a, 9);
+  mn_str_x_imm(mut a, 19, 0, 0);
+  mn_str_x_imm(mut a, 20, 0, 8);
+  mn_str_x_imm(mut a, 21, 0, 16);
+  mn_str_x_imm(mut a, 22, 0, 24);
+  mn_str_x_imm(mut a, 23, 0, 32);
+  mn_str_x_imm(mut a, 24, 0, 40);
+  mn_str_x_imm(mut a, 25, 0, 48);
+  mn_str_x_imm(mut a, 26, 0, 56);
+  mn_str_x_imm(mut a, 27, 0, 64);
+  mn_str_x_imm(mut a, 28, 0, 72);
+  mn_str_x_imm(mut a, 29, 0, 80);
+  mn_str_x_imm(mut a, 30, 0, 88);
+  mn_str_d_imm(mut a, 8, 0, 96);
+  mn_str_d_imm(mut a, 9, 0, 104);
+  mn_str_d_imm(mut a, 10, 0, 112);
+  mn_str_d_imm(mut a, 11, 0, 120);
+  mn_str_d_imm(mut a, 12, 0, 128);
+  mn_str_d_imm(mut a, 13, 0, 136);
+  mn_str_d_imm(mut a, 14, 0, 144);
+  mn_str_d_imm(mut a, 15, 0, 152);
+  mn_str_x_imm(mut a, 9, 0, 160);
+  mn_ldr_x_imm(mut a, 19, 1, 0);
+  mn_ldr_x_imm(mut a, 20, 1, 8);
+  mn_ldr_x_imm(mut a, 21, 1, 16);
+  mn_ldr_x_imm(mut a, 22, 1, 24);
+  mn_ldr_x_imm(mut a, 23, 1, 32);
+  mn_ldr_x_imm(mut a, 24, 1, 40);
+  mn_ldr_x_imm(mut a, 25, 1, 48);
+  mn_ldr_x_imm(mut a, 26, 1, 56);
+  mn_ldr_x_imm(mut a, 27, 1, 64);
+  mn_ldr_x_imm(mut a, 28, 1, 72);
+  mn_ldr_x_imm(mut a, 29, 1, 80);
+  mn_ldr_x_imm(mut a, 30, 1, 88);
+  mn_ldr_d_imm(mut a, 8, 1, 96);
+  mn_ldr_d_imm(mut a, 9, 1, 104);
+  mn_ldr_d_imm(mut a, 10, 1, 112);
+  mn_ldr_d_imm(mut a, 11, 1, 120);
+  mn_ldr_d_imm(mut a, 12, 1, 128);
+  mn_ldr_d_imm(mut a, 13, 1, 136);
+  mn_ldr_d_imm(mut a, 14, 1, 144);
+  mn_ldr_d_imm(mut a, 15, 1, 152);
+  // THE LIMIT PUBLISH (the road's absolute form — no x27 rides it)
+  mn_ldr_x_imm(mut a, 9, 1, 168);
+  arm64_load_imm(mut a, 10, cell_limit());
+  mn_str_x(mut a, 9, 10);
+  mn_ldr_x_imm(mut a, 9, 1, 160);
+  mn_mov_sp_x(mut a, 9);
+  mn_ret64(mut a);
+}
+// THE HANDLE-TABLE LADDER (the mac ulc_row's twin, the absolute
+// form): rd = the row address (the table base + slot*48). THE
+// SCRATCH LAW: rd, x8, x9 only — x8 rides the row stride, x9 the
+// table base (the mac helper's own seats); no caller keeps a value
+// in either across the helper, and every caller's slot register
+// rides another number (the yield's popped slot in x10, the death's
+// in x11 — the self-multiply class the first flight caught live)
+fn ulc_row_arm64_lx(mut a: Asm, slot: i32, rd: i32) {
+  arm64_load_imm(mut a, 9, cell_table());
+  mn_movz(mut a, 8, 48);
+  mn_madd(mut a, rd, slot, 8, 9);
+}
+// THE CUT-4 INIT SEAT's scan (the mac lane's own law, the road's
+// form): the envp cell rides absolute 0x604070 (the ELF head's
+// _start-stack capture — the amd64 file's own seat; an unarmed
+// build reads the zero cell and keeps the default). THE W-REGISTER
+// LAW: the compare's byte loads park ONE byte each in W registers
+// whose loads ZERO-EXTEND in hardware — the mac file's own law; no
+// scrap-zero seat exists on this road (the amd64 file's three
+// zeroings were the x86 high-half class). x9-x14 are dead at this
+// point (nothing but [sp] lives across the branch — the scratch
+// law whole). THE SHIFTS ONLY: the digit mul rides madd, the
+// bounds ride subs against register-held constants (the imm12
+// walls; 1e9's cap rides the movk ladder)
+fn ulc_env_scan_arm64_lx(mut a: Asm, name: string, base: string, cell: i64, floor: i64, cap_shift: i64) {
+  let nm = base + "m";
+  let nlov = base + "ov";
+  // x9 = envp — [0x604070] (the head's capture cell; the amd64
+  // file's own seat — 6307952 = 0x604070, above the walker table's
+  // band the scan would walk as seed garbage)
+  arm64_load_imm(mut a, 9, 6307952);
+  mn_ldr_x(mut a, 9, 9);
+  mn_cbz(mut a, 9, base + "dn");
+  a.label(base + "lp");
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, base + "dn");
+  // the name's inline bytes (the trap seq's own embedding law:
+  // B-over, the bytes 4-padded, ADR X11 back — the linux head's
+  // own ADR law, the width-21 note)
+  a.note_branch(nlov, 335544320 as u32, 26);
+  a.label(nm);
+  {
+    let mut z = 0;
+    while z < len(name) as i32 {
+      a.emit8(name[z as usize]);
+      z += 1;
+    }
+    let mut pad = 4 - len(name) as i32 % 4;
+    if pad == 4 {
+      pad = 0;
+    }
+    let mut q = 0;
+    while q < pad {
+      a.emit8(0);
+      q += 1;
+    }
+  };
+  a.label(nlov);
+  a.note_branch(nm, 268435456 as u32 | 11, 21);
+  mn_movz(mut a, 13, len(name) as i32);
+  a.label(base + "cp");
+  mn_cbz(mut a, 13, base + "mt");
+  mn_ldrb_imm(mut a, 14, 11, 0);
+  mn_ldrb_imm(mut a, 12, 10, 0);
+  mn_cmp_reg(mut a, 12, 14);
+  mn_bcond(mut a, base + "nx", 1);
+  mn_add_imm(mut a, 11, 11, 1);
+  mn_add_imm(mut a, 10, 10, 1);
+  mn_sub_imm(mut a, 13, 13, 1);
+  mn_b(mut a, base + "cp");
+  a.label(base + "mt");
+  // the decimal parse: x10 = the value start, x11 = the value,
+  // x14 holds the radix 10 (the mac twin's own madd shape — the W
+  // loads zero-extend, the amd64 file's scrap-zero seats have no
+  // arm64 twin)
+  mn_movz(mut a, 11, 0);
+  mn_movz(mut a, 14, 10);
+  a.label(base + "pd");
+  mn_ldrb_imm(mut a, 12, 10, 0);
+  mn_cbz(mut a, 12, base + "wr");
+  mn_sub_imm(mut a, 12, 12, 48);
+  mn_subs_imm(mut a, 31, 12, 9);
+  mn_bcond(mut a, base + "wr", 8);
+  mn_madd(mut a, 11, 11, 14, 12);
+  mn_add_imm(mut a, 10, 10, 1);
+  mn_b(mut a, base + "pd");
+  a.label(base + "wr");
+  // the bounds: below the floor or at/past the cap skips (the
+  // floor also answers the unset cell's 0 — one test, both laws)
+  mn_subs_imm(mut a, 31, 11, floor as i32);
+  mn_bcond(mut a, base + "dn", 3);
+  mn_movz(mut a, 12, 1);
+  mn_lsl_x_imm(mut a, 12, 12, cap_shift as i32);
+  mn_cmp_reg(mut a, 11, 12);
+  mn_bcond(mut a, base + "dn", 2);
+  // the write
+  arm64_load_imm(mut a, 12, ULC_ARM64_BSS + cell);
+  mn_str_x(mut a, 11, 12);
+  a.label(base + "nx");
+  mn_add_imm(mut a, 9, 9, 8);
+  mn_b(mut a, base + "lp");
+  a.label(base + "dn");
+}
+// ---- k.task_spawn (x0 = the body's plain entry, or the mint's
+// carrier payload | 1) -> x0 = the handle. The birth tail's seat,
+// the mac lane's own shape over the absolute band: main's ctx
+// stands up lazily (slot 0 = main — THE INIT SEAT rides the branch:
+// THE MAIN STAND-UP (the init seat hoisted out of the spawn's main
+// branch, session 221's slice-2 pass): the knobs' env lane and
+// slot 0's row (state MAIN, ctx = payload) — once per process,
+// guarded by [ULC_CUR] == 0 at every caller. THE FIRST-ANCHOR
+// CORNER the hoist guards: main's real sleep (or a woken recv
+// park) as the program's FIRST anchor, with no spawn ever run,
+// parked slot 0's never-written ctx cell — the wake's dispatch
+// read ctx 0 (rc 139, the registered residual a, live-proven by
+// ulc_sleep_main before the heal). No clock publication rides this
+// road's stand-up: the linux clock is a raw svc (stateless, no
+// binder to warm), the cell's demand-zero birth is the seed the
+// idle/sleep publish over. The spawn's own seat rides the same
+// helper: identical words, same order
+fn ulc_main_standup_arm64_lx(mut a: Asm, base: string) {
+  ulc_env_scan_arm64_lx(mut a, "RHO_TASK_STACK=", base + "ns", ULC_STKSZ, 1024, 24);
+  ulc_env_scan_arm64_lx(mut a, "RHO_TASK_FUEL=", base + "nf", ULC_FUEL, 1, 40);
+  mn_movz(mut a, 0, 176);
+  mn_str_x30_pre(mut a);
+  mn_bl(mut a, "fn_k.alloc");
+  mn_ldr_x30_post(mut a);
+  mn_add_imm(mut a, 10, 0, 16);
+  mn_str_x_imm(mut a, 10, 31, 8);
+  arm64_load_imm(mut a, 9, cell_table());
+  mn_movz(mut a, 12, 3);
+  mn_str_x_imm(mut a, 12, 9, 8);
+  mn_str_x_imm(mut a, 10, 9, 24);
+  arm64_load_imm(mut a, 9, cell_cur());
+  mn_str_x(mut a, 10, 9);
+}
+// ---- k.task_spawn (x0 = the body's plain entry, or the mint's
+// carrier payload | 1) -> x0 = the handle. The birth tail's seat:
+// main's ctx stands up lazily (slot 0 = main, the queue's own
+// citizen — THE INIT SEAT rides the branch via the stand-up helper
+// above), the task claims a free slot (the LIVE-tasks refusal —
+// never a lifetime cap), the ctx and the stack ride k.alloc, the
+// rows seed (a typed spawn points the birth lr at the trampoline
+// and seeds the carrier into the ctx's +96 lane; the birth x27
+// store DIES with the window — this road has no window base, the
+// demand-zero +64 row loads 0 and nothing reads it), the
+// result-slot lane rides row +40, the task enqueues at the FIFO's
+// tail, and the SPAWN MARK's re-find answers the RESERVED seat's
+// canary. THE FRAME: 16-aligned sizes keep every naked k.alloc
+// call in the caller-≡0 phase (the mac spawn's own law)
+pub fn emit_task_spawn_arm64_lx(mut a: Asm) {
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 32);
+  // the three-word scratch: [sp] = the tagged word, [sp+8] = the
+  // ctx payload, [sp+16] = the stack request (nothing else survives
+  // the k.allocs — the scratch-set law)
+  mn_str_x_imm(mut a, 0, 31, 0);
+  // THE SPAWN MARK: the magic rides the mark cell BEFORE the
+  // allocs (the RESERVED canary's write), at the absolute seat
+  arm64_load_imm(mut a, 9, cell_mark());
+  mn_movz(mut a, 10, 5);
+  mn_str_x(mut a, 10, 9);
+  // THE CUT-4 DEATHV PARK: the death kernel's own entry address
+  // lands in its band cell at the first spawn — rt.panic's task
+  // lane calls the death tail through it. THE ADR LAW (the linux
+  // head's own): this road's CODE_OFF is not page-aligned, so the
+  // ADRP+ADD far pair's page math misses (the mac road pads to the
+  // page grid; the linux road stays under the width-21 ADR law
+  // until the ELF-side alignment cut — the head's registered debt;
+  // ADR's byte-granular delta is offset-constant-invariant, the
+  // +-1MiB reach holds for every image this family builds)
+  a.note_branch("fn_k.task_death", 268435456 as u32 | 16, 21);
+  arm64_load_imm(mut a, 9, cell_deathv());
+  mn_str_x(mut a, 16, 9);
+  // main's ctx, lazily: slot 0 is main (state MAIN, ctx = payload)
+  arm64_load_imm(mut a, 9, cell_cur());
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_sp_main");
+  mn_b(mut a, "ulcl_sp_havemain");
+  a.label("ulcl_sp_main");
+  // THE CUT-4 INIT SEAT (hoisted whole into ulc_main_standup_arm64_lx —
+  // the anchor parks share it now: the helper's own comment names
+  // the first-anchor corner class the hoist guards)
+  ulc_main_standup_arm64_lx(mut a, "ulcl_sp");
+  a.label("ulcl_sp_havemain");
+  // the task's ctx (class 192, payload 176)
+  mn_movz(mut a, 0, 176);
+  mn_str_x30_pre(mut a);
+  mn_bl(mut a, "fn_k.alloc");
+  mn_ldr_x30_post(mut a);
+  mn_add_imm(mut a, 10, 0, 16);
+  mn_str_x_imm(mut a, 10, 31, 8);
+  // the stack: THE CUT-4 CELL — the request reads ULC_STKSZ (the
+  // init seat's write; unset or below the 1024 floor keeps the
+  // 16368 default), total = (req+23) & ~7
+  arm64_load_imm(mut a, 9, cell_stksz());
+  mn_ldr_x(mut a, 0, 9);
+  mn_subs_imm(mut a, 31, 0, 1024);
+  mn_bcond(mut a, "ulcl_sp_stkd", 2);
+  mn_movz(mut a, 0, 16368);
+  a.label("ulcl_sp_stkd");
+  mn_str_x_imm(mut a, 0, 31, 16);
+  mn_str_x30_pre(mut a);
+  mn_bl(mut a, "fn_k.alloc");
+  mn_ldr_x30_post(mut a);
+  mn_ldr_x_imm(mut a, 12, 31, 16);
+  mn_add_imm(mut a, 12, 12, 23);
+  mn_movz(mut a, 13, 7);
+  mn_bic(mut a, 12, 12, 13);
+  mn_add_rr(mut a, 14, 0, 12);
+  mn_movz(mut a, 12, 15);
+  mn_bic(mut a, 14, 14, 12);
+  // the birth rows (THE RAW ENTRY CROSSING — the tag names the
+  // trampoline): x12 = the tagged word, x13 = the ctx payload,
+  // x14 = the top. THE BIRTH X27 SEED DIES WITH THE WINDOW (the
+  // road's own law — named at the file's head)
+  mn_ldr_x_imm(mut a, 12, 31, 0);
+  mn_ldr_x_imm(mut a, 13, 31, 8);
+  mn_movz(mut a, 9, 1);
+  mn_bic(mut a, 9, 12, 9);
+  mn_lsl_x_imm(mut a, 10, 12, 63);
+  mn_lsr_x_imm(mut a, 10, 10, 63);
+  mn_cbz(mut a, 10, "ulcl_sp_braw");
+  a.note_branch("ulcl_sp_tramp", 268435456 as u32 | 16, 21);
+  mn_str_x_imm(mut a, 16, 13, 88);
+  mn_str_x_imm(mut a, 9, 13, 96);
+  mn_b(mut a, "ulcl_sp_bdone");
+  a.label("ulcl_sp_braw");
+  mn_str_x_imm(mut a, 9, 13, 88);
+  mn_str_x_imm(mut a, 31, 13, 96);
+  a.label("ulcl_sp_bdone");
+  mn_str_x_imm(mut a, 14, 13, 160);
+  mn_add_imm(mut a, 12, 0, 16);
+  mn_str_x_imm(mut a, 12, 13, 168);
+  // the free-slot scan (state FREE; slot 0 is main, the walk
+  // starts at 1) — the exhaustion refusal is a LIVE-tasks refusal;
+  // the row re-derives fresh EVERY pass (the ladder's own law)
+  mn_movz(mut a, 11, 1);
+  a.label("ulcl_sp_scan");
+  ulc_row_arm64_lx(mut a, 11, 9);
+  mn_ldr_x_imm(mut a, 10, 9, 8);
+  mn_cbz(mut a, 10, "ulcl_sp_found");
+  mn_add_imm(mut a, 11, 11, 1);
+  mn_subs_imm(mut a, 31, 11, 65);
+  mn_bcond(mut a, "ulcl_sp_scan", 3);
+  emit_arm64_trap_seq(mut a, "task: the live task table is full (64)", "ulcl_sp_full");
+  a.label("ulcl_sp_found");
+  // the slot row: gen+1, READY, exit 0, ctx, next 0 — and the
+  // CUT-4 RESULT-SLOT LANE at +40 (the typed mint's carrier
+  // carries the slot payload at its own +24; the tag reads BIT 0 —
+  // arm64 entries are 4-aligned on this road too)
+  ulc_row_arm64_lx(mut a, 11, 10);
+  mn_ldr_x(mut a, 12, 10);
+  mn_add_imm(mut a, 12, 12, 1);
+  mn_str_x(mut a, 12, 10);
+  mn_movz(mut a, 12, 1);
+  mn_str_x_imm(mut a, 12, 10, 8);
+  mn_str_x_imm(mut a, 31, 10, 16);
+  mn_ldr_x_imm(mut a, 12, 31, 8);
+  mn_str_x_imm(mut a, 12, 10, 24);
+  mn_str_x_imm(mut a, 31, 10, 32);
+  mn_ldr_x_imm(mut a, 12, 31, 0);
+  mn_movz(mut a, 9, 1);
+  mn_bic(mut a, 13, 12, 9);
+  mn_lsl_x_imm(mut a, 14, 12, 63);
+  mn_lsr_x_imm(mut a, 14, 14, 63);
+  mn_ldr_x_imm(mut a, 13, 13, 24);
+  mn_cbz(mut a, 14, "ulcl_sp_rs0");
+  mn_str_x_imm(mut a, 13, 10, 40);
+  mn_b(mut a, "ulcl_sp_rso");
+  a.label("ulcl_sp_rs0");
+  mn_str_x_imm(mut a, 31, 10, 40);
+  a.label("ulcl_sp_rso");
+  // the FIFO's tail
+  arm64_load_imm(mut a, 9, cell_tail());
+  mn_ldr_x(mut a, 12, 9);
+  mn_cbz(mut a, 12, "ulcl_sp_emptyq");
+  ulc_row_arm64_lx(mut a, 12, 9);
+  mn_str_x_imm(mut a, 11, 9, 32);
+  mn_b(mut a, "ulcl_sp_qdone");
+  a.label("ulcl_sp_emptyq");
+  arm64_load_imm(mut a, 9, cell_head());
+  mn_str_x(mut a, 11, 9);
+  a.label("ulcl_sp_qdone");
+  arm64_load_imm(mut a, 9, cell_tail());
+  mn_str_x(mut a, 11, 9);
+  arm64_load_imm(mut a, 9, cell_live());
+  mn_ldr_x(mut a, 12, 9);
+  mn_add_imm(mut a, 12, 12, 1);
+  mn_str_x(mut a, 12, 9);
+  // THE RESERVED RE-FIND: the mark must still hold the magic —
+  // THE ABSOLUTE CELL LAW (the tracer's own naming, this road's
+  // form): the address rebuilds from the base fresh at every
+  // access (x9/x10 are the allocator's dead-across scratch set),
+  // and the magic rides x12 — x11 is the claimed slot number and
+  // it feeds the handle below
+  arm64_load_imm(mut a, 9, cell_mark());
+  mn_ldr_x(mut a, 10, 9);
+  mn_movz(mut a, 12, 5);
+  mn_cmp_reg(mut a, 10, 12);
+  mn_bcond(mut a, "ulcl_sp_ok", 0);
+  emit_arm64_trap_seq(mut a, "task: the spawn mark vanished", "ulcl_sp_van");
+  a.label("ulcl_sp_ok");
+  // the handle: gen << 32 | slot (the shift-pair law — the masks
+  // ride shifts, never an AND-immediate)
+  ulc_row_arm64_lx(mut a, 11, 9);
+  mn_ldr_x(mut a, 10, 9);
+  mn_lsl_x_imm(mut a, 10, 10, 32);
+  mn_orr_x(mut a, 0, 10, 11);
+  mn_add_imm(mut a, 31, 31, 32);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+  // ---- THE CUT-4 BIRTH TRAMPOLINE: a typed spawn's birth lr
+  // points here (the label rides the spawn kernel's own stream —
+  // the far pair's reach holds by construction). x1 = the incoming
+  // task's own ctx (the switch's untouched arg register), and the
+  // typed birth seeded the carrier payload into the ctx's +96
+  // spare lane: move it into x0 (the wrapper's param 0) and call
+  // the minted wrapper's plain entry through its parked word. A
+  // return here is a lowering defect (the wrapper's lawful tail is
+  // the death)
+  a.label("ulcl_sp_tramp");
+  mn_ldr_x_imm(mut a, 0, 1, 96);
+  mn_ldr_x(mut a, 16, 0);
+  mn_blr(mut a, 16);
+  emit_arm64_trap_seq(mut a, "task: the wrapper fell off", "ulcl_sp_wfell");
+}
+// ---- k.task_yield: the calling task re-queues at the FIFO's tail
+// and the head runs (a plain return while nothing is ready — a
+// yield before the first spawn is the runner's own no-op). THE
+// CUT-4 ENTRY CHECKS (both run before the prologue — no stack is
+// touched): the exhaustion law reads the CURRENT task's limit
+// through the switch's publish cell (a 0 cell — main's seed — is
+// unsigned-never below sp), and the fuel seat burns one unit per
+// cooperative point while RHO_TASK_FUEL's cell reads nonzero.
+// THE CUT-6 QUEUE LAW (the first-flight fix's own order, this
+// lane's twin): THE RE-ENQUEUE PRECEDES THE HEAD TEST — a yielding
+// task re-queues itself whole, so a lone task's yield pops ITSELF
+// and the drained-queue state is never a LIE at this seat (the
+// first flight's enqueue-after-pop order stole the run into the
+// dispatch-to-main ping-pong — the stale-ctx resume class ovf's rc
+// 139 named). THE ZERO-SLOT LAW: main never rides the ring — slot
+// 0's yield skips the re-enqueue (the plain return), and a PARKED
+// main is unreachable here whole (the old fabrication shape would
+// run a WAITING main; the park seats own the dispatch-to-main)
+pub fn emit_task_yield_arm64_lx(mut a: Asm) {
+  mn_mov_x_sp(mut a, 9);
+  arm64_load_imm(mut a, 10, cell_limit());
+  mn_ldr_x(mut a, 10, 10);
+  mn_cmp_reg(mut a, 9, 10);
+  mn_bcond(mut a, "ulcl_sy_stok", 2);
+  emit_arm64_trap_seq(mut a, "stack overflow", "ulcl_sy_ovm");
+  a.label("ulcl_sy_stok");
+  arm64_load_imm(mut a, 10, cell_fuel());
+  mn_ldr_x(mut a, 10, 10);
+  mn_cbz(mut a, 10, "ulcl_sy_fuok");
+  mn_sub_imm(mut a, 10, 10, 1);
+  arm64_load_imm(mut a, 9, cell_fuel());
+  mn_str_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_sy_fusp");
+  mn_b(mut a, "ulcl_sy_fuok");
+  a.label("ulcl_sy_fusp");
+  emit_arm64_trap_seq(mut a, "task: the task fuel is spent", "ulcl_sy_fum");
+  a.label("ulcl_sy_fuok");
+  mn_str_x30_pre(mut a);
+  // THE REGISTER PLAN (the scratch law — no kernel call runs until
+  // the switch): x13 = the cur ctx, x14 = the cur slot, x10 = the
+  // popped slot, x11 = the popped ctx, x12 = the new head; the row
+  // ladder's x9/x10 clobber set never holds a live value here (the
+  // cur slot rides x14, beside the ladder's seats)
+  arm64_load_imm(mut a, 9, cell_cur());
+  mn_ldr_x(mut a, 13, 9);
+  arm64_load_imm(mut a, 9, cell_curslot());
+  mn_ldr_x(mut a, 14, 9);
+  // THE RE-ENQUEUE PRECEDES THE HEAD TEST (the cut-6 queue law)
+  mn_cbz(mut a, 14, "ulcl_sy_noreq");
+  arm64_load_imm(mut a, 9, cell_tail());
+  mn_ldr_x(mut a, 12, 9);
+  mn_cbz(mut a, 12, "ulcl_sy_reqemp");
+  ulc_row_arm64_lx(mut a, 12, 9);
+  mn_str_x_imm(mut a, 14, 9, 32);
+  mn_b(mut a, "ulcl_sy_reqd");
+  a.label("ulcl_sy_reqemp");
+  arm64_load_imm(mut a, 9, cell_head());
+  mn_str_x(mut a, 14, 9);
+  a.label("ulcl_sy_reqd");
+  arm64_load_imm(mut a, 9, cell_tail());
+  mn_str_x(mut a, 14, 9);
+  ulc_row_arm64_lx(mut a, 14, 9);
+  mn_str_x_imm(mut a, 31, 9, 32);
+  a.label("ulcl_sy_noreq");
+  // the head re-reads after the re-enqueue (a drained ring grew the
+  // current back); a 0 head is MAIN's own yield — the plain return
+  arm64_load_imm(mut a, 9, cell_head());
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_sy_ret");
+  // pop the head's row: x11 = the popped ctx, x12 = the new head
+  ulc_row_arm64_lx(mut a, 10, 9);
+  mn_ldr_x_imm(mut a, 11, 9, 24);
+  mn_ldr_x_imm(mut a, 12, 9, 32);
+  // publish the new head (and the empty-tail repair)
+  arm64_load_imm(mut a, 9, cell_head());
+  mn_str_x(mut a, 12, 9);
+  mn_cbnz(mut a, 12, "ulcl_sy_q1");
+  arm64_load_imm(mut a, 9, cell_tail());
+  mn_str_x_imm(mut a, 31, 9, 0);
+  a.label("ulcl_sy_q1");
+  // the published current = the POPPED head; OUR CTX rides x13
+  // whole (the reads above ran no call — the scratch law's seats)
+  arm64_load_imm(mut a, 9, cell_cur());
+  mn_str_x(mut a, 11, 9);
+  arm64_load_imm(mut a, 9, cell_curslot());
+  mn_str_x(mut a, 10, 9);
+  mn_mov_x(mut a, 0, 13);
+  mn_mov_x(mut a, 1, 11);
+  mn_bl(mut a, "fn_k.task_switch");
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+  a.label("ulcl_sy_ret");
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+}
+// ---- k.task_join (x0 = the handle) -> x0 = the death word, or
+// THE CUT-4 TYPED ANSWER: a row whose slot lane (+40) reads
+// nonzero is a typed task — the answer rides the slot payload's
+// address, bit 0 flagging DEAD-PANICKED. The wait rides the FIFO
+// round-robin (yield until the slot reads DEAD (2) or
+// DEAD-PANICKED (4) precisely — state 5 WAITING is WAITED ON,
+// never answered dead); the slot frees once (gen++, state FREE) —
+// a second join rides the stale arm. The handle decode rides SHIFT
+// PAIRS (the byte-ladder law), the row re-derived each pass (the
+// loop bls task_yield — the x9-x14 dead-across law)
+pub fn emit_task_join_arm64_lx(mut a: Asm) {
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 16);
+  mn_str_x(mut a, 0, 31);
+  mn_lsl_x_imm(mut a, 11, 0, 32);
+  mn_lsr_x_imm(mut a, 11, 11, 32);
+  mn_cbz(mut a, 11, "ulcl_sj_stale");
+  mn_subs_imm(mut a, 31, 11, 65);
+  mn_bcond(mut a, "ulcl_sj_stale", 2);
+  a.label("ulcl_sj_loop");
+  // the row AND the slot re-derive from the parked handle each
+  // pass — the loop bls task_yield and x9-x15 are the kernels'
+  // dead-across scratch set; nothing but the stack word and the
+  // band lives across a kernel call
+  mn_ldr_x(mut a, 13, 31);
+  mn_lsl_x_imm(mut a, 11, 13, 32);
+  mn_lsr_x_imm(mut a, 11, 11, 32);
+  ulc_row_arm64_lx(mut a, 11, 9);
+  mn_ldr_x(mut a, 10, 9);
+  mn_lsr_x_imm(mut a, 12, 13, 32);
+  mn_cmp_reg(mut a, 10, 12);
+  mn_bcond(mut a, "ulcl_sj_stale", 1);
+  mn_ldr_x_imm(mut a, 10, 9, 8);
+  // THE CUT-6 STATE LAW: DEAD (2) and DEAD-PANICKED (4) answer the
+  // wait — state 5 WAITING (a mailbox or timer park) is WAITED ON,
+  // never answered dead (a >= 2 test would answer a parked task
+  // dead — the generation bits never move on a park)
+  mn_subs_imm(mut a, 31, 10, 2);
+  mn_bcond(mut a, "ulcl_sj_dead", 0);
+  mn_subs_imm(mut a, 31, 10, 4);
+  mn_bcond(mut a, "ulcl_sj_dead", 0);
+  mn_bl(mut a, "fn_k.task_yield");
+  mn_b(mut a, "ulcl_sj_loop");
+  a.label("ulcl_sj_dead");
+  // THE CUT-4 TYPED ANSWER: the slot lane names a typed task
+  mn_ldr_x_imm(mut a, 13, 9, 40);
+  mn_cbz(mut a, 13, "ulcl_sj_raw");
+  mn_lsr_x_imm(mut a, 14, 10, 2);
+  mn_lsl_x_imm(mut a, 14, 14, 63);
+  mn_lsr_x_imm(mut a, 14, 14, 63);
+  mn_orr_x(mut a, 0, 13, 14);
+  mn_b(mut a, "ulcl_sj_free");
+  a.label("ulcl_sj_raw");
+  mn_ldr_x_imm(mut a, 0, 9, 16);
+  a.label("ulcl_sj_free");
+  mn_ldr_x(mut a, 10, 9);
+  mn_add_imm(mut a, 10, 10, 1);
+  mn_str_x(mut a, 10, 9);
+  mn_str_x_imm(mut a, 31, 9, 8);
+  mn_add_imm(mut a, 31, 31, 16);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+  a.label("ulcl_sj_stale");
+  emit_arm64_trap_seq(mut a, "task: stale join (the handle's generation is gone)", "ulcl_sj_msg");
+}
+// ---- k.task_count -> x0 = the live-task count (main never
+// counts; the leaf runs no park — no call, no x30)
+pub fn emit_task_count_arm64_lx(mut a: Asm) {
+  arm64_load_imm(mut a, 9, cell_live());
+  mn_ldr_x(mut a, 0, 9);
+  mn_ret64(mut a);
+}
+// ---- k.task_death (x0 = the death word): the DEATH TAIL — the
+// profile's release point. The slot reads DEAD with the word —
+// THE CUT-4 STATE LAW: the word's bit 63 is the panic path's flag
+// (rt.panic's task lane tails in with it) and marks DEAD-PANICKED
+// (4) instead of DEAD (2) — the live count falls, the dying
+// task's stack frees (the death kernel stands on it — the push
+// moves only the header words at the span's floor), the previous
+// dead ctx reaps (ULC_REAP — the reap law's serialization
+// argument rides whole), ours parks in its place, the head
+// dispatches (or main — THE CUT-6 IDLE LAW at the dispatch-to-main
+// seat: wake due timers first, verdict 1 re-enters the head scan;
+// the deadlock panic when MAIN ITSELF sits WAITING with nothing
+// armed — the row-0 gate), and the switch's ret never comes back
+pub fn emit_task_death_arm64_lx(mut a: Asm) {
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 16);
+  mn_str_x(mut a, 0, 31);
+  arm64_load_imm(mut a, 9, cell_curslot());
+  mn_ldr_x(mut a, 11, 9);
+  mn_cbz(mut a, 11, "ulcl_sd_outside");
+  ulc_row_arm64_lx(mut a, 11, 10);
+  mn_ldr_x_imm(mut a, 13, 10, 24);
+  mn_str_x_imm(mut a, 13, 31, 8);
+  // THE CUT-4 STATE LAW: bit 63 of the death word names the
+  // panicked death (the shift-only test)
+  mn_lsr_x_imm(mut a, 14, 0, 63);
+  mn_cbz(mut a, 14, "ulcl_sd_st2");
+  mn_movz(mut a, 12, 4);
+  mn_b(mut a, "ulcl_sd_stx");
+  a.label("ulcl_sd_st2");
+  mn_movz(mut a, 12, 2);
+  a.label("ulcl_sd_stx");
+  mn_str_x_imm(mut a, 12, 10, 8);
+  mn_ldr_x(mut a, 12, 31);
+  mn_str_x_imm(mut a, 12, 10, 16);
+  arm64_load_imm(mut a, 9, cell_live());
+  mn_ldr_x(mut a, 12, 9);
+  mn_sub_imm(mut a, 12, 12, 1);
+  mn_str_x(mut a, 12, 9);
+  // the dying stack: the ctx's limit word = block + 16 (any
+  // stack size — the block base rides the limit word whole)
+  mn_ldr_x_imm(mut a, 12, 13, 168);
+  mn_sub_imm(mut a, 0, 12, 16);
+  mn_bl(mut a, "fn_k.free");
+  // the reap: the previous dead ctx frees, ours parks in its place
+  arm64_load_imm(mut a, 9, cell_reap());
+  mn_ldr_x(mut a, 0, 9);
+  mn_cbz(mut a, 0, "ulcl_sd_noreap");
+  mn_bl(mut a, "fn_k.free");
+  a.label("ulcl_sd_noreap");
+  mn_ldr_x_imm(mut a, 12, 31, 8);
+  arm64_load_imm(mut a, 9, cell_reap());
+  mn_str_x(mut a, 12, 9);
+  // the head dispatches (or main, when the queue empties — the
+  // idle's wake verdict re-enters here, the woken head dispatches;
+  // the dying ctx and the death word ride the frame scratch, so
+  // the svc inside the idle kernel lands harmlessly)
+  a.label("ulcl_sd_hq");
+  arm64_load_imm(mut a, 9, cell_head());
+  mn_ldr_x(mut a, 11, 9);
+  mn_cbz(mut a, 11, "ulcl_sd_tomain");
+  ulc_row_arm64_lx(mut a, 11, 9);
+  mn_ldr_x_imm(mut a, 13, 9, 24);
+  mn_ldr_x_imm(mut a, 12, 9, 32);
+  arm64_load_imm(mut a, 9, cell_head());
+  mn_str_x(mut a, 12, 9);
+  mn_cbnz(mut a, 12, "ulcl_sd_q1");
+  arm64_load_imm(mut a, 9, cell_tail());
+  mn_str_x_imm(mut a, 31, 9, 0);
+  a.label("ulcl_sd_q1");
+  mn_b(mut a, "ulcl_sd_go");
+  a.label("ulcl_sd_tomain");
+  // THE CUT-6 IDLE LAW at the death's dispatch-to-main seat: the
+  // dying task's park step found the queue empty — verdict 1 (a
+  // woken timer) re-enters the head scan, verdict 0 dispatches
+  // main; MAIN'S OWN ROW at state 5 names the deadlock (the idle's
+  // row-0 gate, whole)
+  mn_bl(mut a, "fn_k.task_idle");
+  mn_cbnz(mut a, 0, "ulcl_sd_hq");
+  arm64_load_imm(mut a, 9, cell_table());
+  mn_ldr_x_imm(mut a, 13, 9, 24);
+  mn_movz(mut a, 11, 0);
+  a.label("ulcl_sd_go");
+  arm64_load_imm(mut a, 9, cell_cur());
+  mn_str_x(mut a, 13, 9);
+  arm64_load_imm(mut a, 9, cell_curslot());
+  mn_str_x(mut a, 11, 9);
+  // the death tail's dispatch — the park target is the dying ctx,
+  // the resume the head's own; the ret never comes back
+  mn_ldr_x_imm(mut a, 0, 31, 8);
+  mn_mov_x(mut a, 1, 13);
+  mn_bl(mut a, "fn_k.task_switch");
+  emit_arm64_trap_seq(mut a, "task: the death tail fell off", "ulcl_sd_fell");
+  a.label("ulcl_sd_outside");
+  emit_arm64_trap_seq(mut a, "task: death outside a task", "ulcl_sd_outm");
+}
+// ================== THE CUT-6 DELTA (the mailbox + the wheel) ==================
+// The SysV file's own map carries whole (rt_amd64_ulc.rho's cut-6
+// header names the mailbox block, the wdst hand-off, the wheel
+// grow, the idle law, the row-0 gate, and the stand-down); this
+// lane's deltas: the CLOCK (linux's clock_gettime through the raw
+// svc — x8 = 113, CLOCK_MONOTONIC = 1, the {secs, ns} pair in the
+// kernel's own frame scratch, the answer composed WHOLE in x12),
+// the copy hands (x12 the index, x14 the byte), and the STAND-DOWN
+// (the raw svc keeps no frames below sp — the mac twin's libc
+// appetite has no arm64-linux form; the guard's SHAPE is the law
+// it lands for, the fly's env rows judge it live). THE SYSCALL
+// SCRATCH LAW: the svc clobbers the caller-saved set — no kernel
+// keeps a live caller-saved value across a call into k.task_idle;
+// every dispatch seat re-derives from the band or its frame
+// scratch.
+// the byte-copy loop: [x_src + i] -> [x_dst + i], i in x12, the
+// byte in x14 (the scratch law's hands; sizes <= 8 in this cut's
+// callers, the loop stays general)
+fn ulc_copy_arm64_lx(mut a: Asm, src: i32, dst: i32, cnt: i32, base: string) {
+  mn_movz(mut a, 12, 0);
+  a.label(base + "lp");
+  mn_cmp_reg(mut a, 12, cnt);
+  mn_bcond(mut a, base + "dn", 2);
+  mn_ldrb_idx(mut a, 14, src, 12);
+  mn_strb_idx(mut a, 14, dst, 12);
+  mn_add_imm(mut a, 12, 12, 1);
+  mn_b(mut a, base + "lp");
+  a.label(base + "dn");
+}
+// THE HOST CLOCK (linux): clock_gettime(CLOCK_MONOTONIC, &tp) —
+// the raw svc, the {secs, ns} pair parking at [sp+tpoff] and
+// [sp+tpoff+8] (THE CALLER OWNS THE SCRATCH: the idle's 32-byte
+// frame parks it at +8, the sleep's 48-byte frame at +32 — clear
+// of the sleep's own stashes, the collision class the amd64
+// file's first flight caught). The answer rides x12 whole in
+// nanoseconds (secs * 1e9 + ns — the madd form, 1e9 riding the
+// movz/movk ladder); the svc clobbers the caller-saved set (the
+// scratch law); the callers keep nothing live across
+fn ulc_clock_now_arm64_lx(mut a: Asm, tpoff: i32) {
+  mn_movz(mut a, 0, 1);
+  mn_add_imm(mut a, 1, 31, tpoff);
+  mn_movz(mut a, 8, 113);
+  mn_svc(mut a, 0);
+  mn_ldr_x(mut a, 0, 1);
+  mn_movz(mut a, 10, 56832);
+  mn_movk16(mut a, 10, 15258);
+  mn_ldr_x_imm(mut a, 13, 1, 8);
+  mn_madd(mut a, 12, 0, 10, 13);
+}
+// THE PARK DISPATCH TAIL (the mailbox/timer parks' shared stream,
+// the mac helper's twin): pops the ready head — or, when the queue
+// reads empty, hands the seat to the idle law (due timers first;
+// the deadlock panic when nothing is armed and a task sits
+// WAITING) — publishes the popped task as current, parks OUR ctx
+// (read fresh from the band at the publish — no caller-saved value
+// crosses the idle call), and rets into the head. Falls THROUGH
+// into the caller's resume tail (the switch's ret lands on the
+// bl's own return — the yield's own shape)
+fn ulc_park_dispatch_arm64_lx(mut a: Asm, base: string) {
+  a.label(base + "q");
+  arm64_load_imm(mut a, 9, cell_head());
+  mn_ldr_x(mut a, 11, 9);
+  mn_cbnz(mut a, 11, base + "h");
+  mn_bl(mut a, "fn_k.task_idle");
+  mn_cbnz(mut a, 0, base + "q");
+  // the idle answered MAIN: slot 0's row holds main's ctx
+  arm64_load_imm(mut a, 9, cell_table());
+  mn_ldr_x_imm(mut a, 13, 9, 24);
+  mn_movz(mut a, 11, 0);
+  mn_b(mut a, base + "g");
+  a.label(base + "h");
+  arm64_load_imm(mut a, 9, cell_head());
+  mn_ldr_x(mut a, 11, 9);
+  ulc_row_arm64_lx(mut a, 11, 9);
+  mn_ldr_x_imm(mut a, 13, 9, 24);
+  mn_ldr_x_imm(mut a, 12, 9, 32);
+  arm64_load_imm(mut a, 9, cell_head());
+  mn_str_x(mut a, 12, 9);
+  mn_cbnz(mut a, 12, base + "t");
+  arm64_load_imm(mut a, 9, cell_tail());
+  mn_str_x_imm(mut a, 31, 9, 0);
+  a.label(base + "t");
+  a.label(base + "g");
+  // the publish: OUR ctx reads before the target overwrites the cell
+  arm64_load_imm(mut a, 9, cell_cur());
+  mn_ldr_x(mut a, 14, 9);
+  mn_str_x(mut a, 13, 9);
+  arm64_load_imm(mut a, 9, cell_curslot());
+  mn_str_x(mut a, 11, 9);
+  mn_mov_x(mut a, 0, 14);
+  mn_mov_x(mut a, 1, 13);
+  mn_bl(mut a, "fn_k.task_switch");
+}
+// ---- k.task_idle (x0 = 1 when the head holds a woken timer, 0
+// when main dispatches — never returns through the trap): the
+// ready ring read empty at a dispatch seat. (a) wake every due
+// timer row (deadline <= the CLOCK CELL, unsigned — the scan
+// compacts the wheel in place, preserving the append order, and
+// enqueues the woken slots at the FIFO's tail); (b) rows exist but
+// none due: read the host monotonic clock, publish, re-scan — the
+// busy-poll idle, the PROFILE-FIRST v1; (c) NO timer armed and
+// MAIN ITSELF sits WAITING (row 0's state == 5): the deadlock law
+// trips by name. THE STAND-DOWN shares the row-0 gate (the
+// amd64 file's own shape: sp within 4KiB of the limit stands the
+// clock read down — verdict 0 when main is dispatchable, the
+// deadlock when main is parked). THE FRAME: sub 32 (the clock's
+// tp scratch at [sp+8]; the svc needs no call phase)
+pub fn emit_task_idle_arm64_lx(mut a: Asm) {
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 32);
+  a.label("ulcl_idl_loop");
+  // W = [ULC_WHEEL] (the wheel payload, 0 = never armed)
+  arm64_load_imm(mut a, 10, cell_wheel());
+  mn_ldr_x(mut a, 10, 10);
+  mn_cbz(mut a, 10, "ulcl_idl_dlchk");
+  mn_ldr_x(mut a, 11, 10);
+  mn_cbz(mut a, 11, "ulcl_idl_dlchk");
+  // the due test reads THE CLOCK CELL's current value — the host
+  // clock is read ONLY in the none-due branch below (the law's own
+  // (b): rows exist but none is due → read, publish, re-scan; a
+  // wheel-free image never touches the svc at a dispatch seat)
+  arm64_load_imm(mut a, 9, cell_time());
+  mn_ldr_x(mut a, 12, 9);
+  // the scan: x13 = the read cursor (bytes), x14 = the write
+  // cursor, x15 = the woke flag, x12 = the clock (the mac file's
+  // own hands; the row ladder's x9/x10 clobber set stays clear of
+  // them)
+  mn_movz(mut a, 13, 0);
+  mn_movz(mut a, 14, 0);
+  mn_movz(mut a, 15, 0);
+  a.label("ulcl_idl_scan");
+  mn_lsl_x_imm(mut a, 9, 11, 4);
+  mn_cmp_reg(mut a, 13, 9);
+  mn_bcond(mut a, "ulcl_idl_scdn", 2);
+  mn_add_imm(mut a, 9, 10, 16);
+  mn_add_rr(mut a, 9, 9, 13);
+  mn_ldr_x(mut a, 0, 9);
+  mn_cmp_reg(mut a, 12, 0);
+  mn_bcond(mut a, "ulcl_idl_due", 2);
+  // keep: the row compacts in place (the order survives — the
+  // FIFO-at-equal-deadlines law)
+  mn_add_imm(mut a, 1, 10, 16);
+  mn_add_rr(mut a, 1, 1, 14);
+  mn_ldr_x(mut a, 2, 9);
+  mn_str_x(mut a, 2, 1);
+  mn_ldr_x_imm(mut a, 2, 9, 8);
+  mn_str_x_imm(mut a, 2, 1, 8);
+  mn_add_imm(mut a, 14, 14, 16);
+  mn_b(mut a, "ulcl_idl_nxt");
+  a.label("ulcl_idl_due");
+  mn_ldr_x_imm(mut a, 1, 9, 8);
+  ulc_row_arm64_lx(mut a, 1, 2);
+  mn_movz(mut a, 3, 1);
+  mn_str_x_imm(mut a, 3, 2, 8);
+  mn_str_x_imm(mut a, 31, 2, 32);
+  // the woken slot enqueues at the FIFO's tail (the wake's own law)
+  arm64_load_imm(mut a, 9, cell_tail());
+  mn_ldr_x(mut a, 3, 9);
+  mn_cbz(mut a, 3, "ulcl_idl_emp");
+  ulc_row_arm64_lx(mut a, 3, 9);
+  mn_str_x_imm(mut a, 1, 9, 32);
+  mn_b(mut a, "ulcl_idl_qd");
+  a.label("ulcl_idl_emp");
+  arm64_load_imm(mut a, 9, cell_head());
+  mn_str_x(mut a, 1, 9);
+  a.label("ulcl_idl_qd");
+  arm64_load_imm(mut a, 9, cell_tail());
+  mn_str_x(mut a, 1, 9);
+  mn_movz(mut a, 15, 1);
+  a.label("ulcl_idl_nxt");
+  mn_add_imm(mut a, 13, 13, 16);
+  mn_b(mut a, "ulcl_idl_scan");
+  a.label("ulcl_idl_scdn");
+  mn_lsr_x_imm(mut a, 9, 14, 4);
+  mn_str_x(mut a, 9, 10);
+  mn_cbnz(mut a, 15, "ulcl_idl_wake");
+  // (b) THE BUSY POLL: rows exist but none is due — the host clock
+  // reads once here (the cell's only other reader is sleep_ns's
+  // deadline computation), publishes, and the loop head re-scans
+  // against the fresh cell. THE TIGHT-STACK STAND-DOWN guards the
+  // read: sp within 4KiB of the current limit stands down instead
+  // (verdict 0 when main is dispatchable, the named deadlock when
+  // main is parked — the cell-scan above already ran, so the rows
+  // the cell could prove due are already awake)
+  mn_mov_x_sp(mut a, 9);
+  arm64_load_imm(mut a, 10, cell_limit());
+  mn_ldr_x(mut a, 10, 10);
+  mn_add_imm(mut a, 10, 10, 4096);
+  mn_cmp_reg(mut a, 9, 10);
+  mn_bcond(mut a, "ulcl_idl_tight", 3);
+  ulc_clock_now_arm64_lx(mut a, 8);
+  arm64_load_imm(mut a, 9, cell_time());
+  mn_str_x(mut a, 12, 9);
+  mn_b(mut a, "ulcl_idl_loop");
+  a.label("ulcl_idl_wake");
+  mn_movz(mut a, 0, 1);
+  mn_add_imm(mut a, 31, 31, 32);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+  // (c) THE DEADLOCK LAW: no armed timer — MAIN'S OWN ROW decides
+  // (the row-0 gate): state 5 = main parked on a mailbox nobody can
+  // answer → the named panic; any other main state = main is the
+  // fallback → verdict 0
+  a.label("ulcl_idl_dlchk");
+  mn_movz(mut a, 11, 0);
+  ulc_row_arm64_lx(mut a, 11, 9);
+  mn_ldr_x_imm(mut a, 10, 9, 8);
+  mn_movz(mut a, 12, 5);
+  mn_cmp_reg(mut a, 10, 12);
+  mn_bcond(mut a, "ulcl_idl_dm", 0);
+  mn_movz(mut a, 0, 0);
+  mn_add_imm(mut a, 31, 31, 32);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+  // THE STAND-DOWN's own exit: main dispatchable → verdict 0; main
+  // parked (state 5) → nothing safe left — the deadlock names it
+  a.label("ulcl_idl_tight");
+  mn_movz(mut a, 11, 0);
+  ulc_row_arm64_lx(mut a, 11, 9);
+  mn_ldr_x_imm(mut a, 10, 9, 8);
+  mn_movz(mut a, 12, 5);
+  mn_cmp_reg(mut a, 10, 12);
+  mn_bcond(mut a, "ulcl_idl_dm", 0);
+  mn_movz(mut a, 0, 0);
+  mn_add_imm(mut a, 31, 31, 32);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+  a.label("ulcl_idl_dm");
+  mn_add_imm(mut a, 31, 31, 32);
+  emit_arm64_trap_seq(mut a, "the runner is deadlocked (no ready task, no armed timer)", "ulcl_idl_dmm");
+}
+// ---- k.mb_new (x0 = esz) -> x0 = the mailbox id (the block
+// payload; the handle rides whole). cap stores 64; the zero fields
+// ride the bump's demand-zero birth (the fact-not-scrub law — the
+// amd64 file's own note)
+pub fn emit_mb_new_arm64_lx(mut a: Asm) {
+  mn_str_x30_pre(mut a);
+  // req = 1064 + 64*esz (the header, the waiter table, the links,
+  // the ring)
+  mn_movz(mut a, 9, 64);
+  mn_madd(mut a, 0, 0, 9, 31);
+  mn_add_imm(mut a, 0, 0, 1064);
+  mn_str_x30_pre(mut a);
+  mn_bl(mut a, "fn_k.alloc");
+  mn_ldr_x30_post(mut a);
+  mn_add_imm(mut a, 0, 0, 16);
+  mn_movz(mut a, 9, 64);
+  mn_str_x(mut a, 9, 0);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+}
+// ---- k.mb_send (x0 = id, x1 = src, x2 = esz): the byte-copying
+// send, the mac kernel's own shape over the absolute band. A parked
+// waiter takes the value DIRECTLY (the wdst hand-off — no ring
+// store, the value never doubles): pop the waiter list's head,
+// copy the bytes into its registered dst, mark READY, enqueue at
+// the FIFO's tail. Otherwise the ring takes the bytes (a full ring
+// traps by name — the send never parks)
+pub fn emit_mb_send_arm64_lx(mut a: Asm) {
+  mn_str_x30_pre(mut a);
+  // the full law: tail == head + 64 → trap (the free-running
+  // cursors make the difference the ring's count)
+  mn_ldr_x_imm(mut a, 9, 0, 8);
+  mn_ldr_x_imm(mut a, 10, 0, 16);
+  mn_add_imm(mut a, 9, 9, 64);
+  mn_cmp_reg(mut a, 10, 9);
+  mn_bcond(mut a, "ulcl_mbs_full", 0);
+  // the waiter check
+  mn_ldr_x_imm(mut a, 11, 0, 32);
+  mn_cbz(mut a, 11, "ulcl_mbs_ring");
+  // THE DIRECT HAND-OFF: pop the waiter list's head
+  mn_ldr_x_imm(mut a, 12, 0, 24);
+  mn_movz(mut a, 9, 552);
+  mn_movz(mut a, 8, 8);
+  mn_madd(mut a, 13, 12, 8, 9);
+  mn_add_rr(mut a, 13, 0, 13);
+  mn_ldr_x(mut a, 14, 13);
+  mn_sub_imm(mut a, 14, 14, 1);
+  mn_str_x_imm(mut a, 14, 0, 24);
+  mn_sub_imm(mut a, 11, 11, 1);
+  mn_str_x_imm(mut a, 11, 0, 32);
+  // the value's one copy: src -> [wdst[slot]] — the entry holds the
+  // waiter's registered dst, the copy derefs it whole; the slot
+  // rides x13 across the copy (the loop's own hands are x12/x14:
+  // the index must never ride the slot)
+  mn_mov_x(mut a, 13, 12);
+  mn_movz(mut a, 9, 40);
+  mn_madd(mut a, 15, 13, 8, 9);
+  mn_add_rr(mut a, 15, 0, 15);
+  mn_ldr_x(mut a, 15, 15);
+  ulc_copy_arm64_lx(mut a, 1, 15, 2, "ulcl_mbs_w");
+  // mark READY, clear the row's link, enqueue at the tail
+  ulc_row_arm64_lx(mut a, 13, 9);
+  mn_movz(mut a, 10, 1);
+  mn_str_x_imm(mut a, 10, 9, 8);
+  mn_str_x_imm(mut a, 31, 9, 32);
+  arm64_load_imm(mut a, 9, cell_tail());
+  mn_ldr_x(mut a, 14, 9);
+  mn_cbz(mut a, 14, "ulcl_mbs_emp");
+  ulc_row_arm64_lx(mut a, 14, 9);
+  mn_str_x_imm(mut a, 13, 9, 32);
+  mn_b(mut a, "ulcl_mbs_qd");
+  a.label("ulcl_mbs_emp");
+  arm64_load_imm(mut a, 9, cell_head());
+  mn_str_x(mut a, 13, 9);
+  a.label("ulcl_mbs_qd");
+  arm64_load_imm(mut a, 9, cell_tail());
+  mn_str_x(mut a, 13, 9);
+  mn_b(mut a, "ulcl_mbs_done");
+  a.label("ulcl_mbs_ring");
+  // THE RING PATH: idx = tail & 63 (the mask rides the register
+  // form — the byte-ladder law), the bytes land at the ring's tail
+  // (id + 1064 + idx*esz); the address rides x15 — the copy loop's
+  // own hands are x12/x14 (the index must never ride the base or
+  // the data)
+  mn_movn_x(mut a, 12, 63);
+  mn_bic(mut a, 11, 10, 12);
+  mn_movz(mut a, 8, 1064);
+  mn_madd(mut a, 15, 11, 2, 8);
+  mn_add_rr(mut a, 15, 0, 15);
+  ulc_copy_arm64_lx(mut a, 1, 15, 2, "ulcl_mbs_r");
+  mn_add_imm(mut a, 10, 10, 1);
+  mn_str_x_imm(mut a, 10, 0, 16);
+  mn_b(mut a, "ulcl_mbs_done");
+  a.label("ulcl_mbs_full");
+  emit_arm64_trap_seq(mut a, "task: the mailbox ring is full", "ulcl_mbs_fm");
+  a.label("ulcl_mbs_done");
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+}
+// ---- k.mb_recv (x0 = id, x1 = dst, x2 = esz): the yielding
+// receive, the mac kernel's own shape over the absolute band.
+// Non-empty: pop the ring, copy out, answer. Empty: THE PARK — the
+// entry checks run first (the limit, then the burn: the mailbox
+// park is a cooperative point, the parity law), the task's dst
+// registers in the waiter table, the row marks 5 WAITING, the task
+// leaves the ready ring (the mailbox's list is the only record of
+// it), and the park dispatch runs (the head, the idle law, or the
+// deadlock panic). The wake lands the value in dst whole — the
+// resume burns its own unit (the two ops two burns law) and answers
+pub fn emit_mb_recv_arm64_lx(mut a: Asm) {
+  mn_str_x30_pre(mut a);
+  // THE ARG STASHES (the scratch-set law — the stand-up's env scans,
+  // its raw svc, and its k.alloc kill the caller-saved set whole):
+  // the id, the dst, and the esz ride the frame across the stand-up
+  // and return at the stood label — the sleep's own ns-stash shape,
+  // the recv's three-arg twin. THE FRAME LAW (the stashes vs the
+  // pre-store's return slot): str_x30_pre parks the CALLER's x30 at
+  // the frame TOP ([sp+48] after the sub) — the stashes at
+  // [sp+16..32] sit below it whole (the first cut's 32-byte sub put
+  // the esz stash ON the x30 slot: the wake resume rets through the
+  // esz — pc 0x8, the typed face's own crash class, live-proven)
+  mn_sub_imm(mut a, 31, 31, 48);
+  mn_str_x_imm(mut a, 0, 31, 16);
+  mn_str_x_imm(mut a, 1, 31, 24);
+  mn_str_x_imm(mut a, 2, 31, 32);
+  // THE FIRST-ANCHOR STAND-UP (the corner fix's recv twin): main's
+  // recv park as the program's first anchor stands slot 0 up
+  // before any park work — the woken recv dispatch reads a real
+  // ctx (the deadlock law's row-0 gate fires before any dispatch
+  // either way)
+  arm64_load_imm(mut a, 9, cell_cur());
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_mbr_stand");
+  mn_b(mut a, "ulcl_mbr_stood");
+  a.label("ulcl_mbr_stand");
+  ulc_main_standup_arm64_lx(mut a, "ulcl_mbr_su");
+  a.label("ulcl_mbr_stood");
+  mn_ldr_x_imm(mut a, 0, 31, 16);
+  mn_ldr_x_imm(mut a, 1, 31, 24);
+  mn_ldr_x_imm(mut a, 2, 31, 32);
+  // the entry checks (the yield's own head)
+  mn_mov_x_sp(mut a, 9);
+  arm64_load_imm(mut a, 10, cell_limit());
+  mn_ldr_x(mut a, 10, 10);
+  mn_cmp_reg(mut a, 9, 10);
+  mn_bcond(mut a, "ulcl_mbr_stok", 2);
+  emit_arm64_trap_seq(mut a, "stack overflow", "ulcl_mbr_ovm");
+  a.label("ulcl_mbr_stok");
+  arm64_load_imm(mut a, 9, cell_fuel());
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_mbr_fuok");
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_str_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_mbr_fusp");
+  mn_b(mut a, "ulcl_mbr_fuok");
+  a.label("ulcl_mbr_fusp");
+  emit_arm64_trap_seq(mut a, "task: the task fuel is spent", "ulcl_mbr_fum");
+  a.label("ulcl_mbr_fuok");
+  // non-empty → the pop path
+  mn_ldr_x_imm(mut a, 9, 0, 8);
+  mn_ldr_x_imm(mut a, 10, 0, 16);
+  mn_cmp_reg(mut a, 9, 10);
+  mn_bcond(mut a, "ulcl_mbr_pop", 1);
+  // EMPTY → THE PARK: wdst[slot] = dst, push the waiter list
+  arm64_load_imm(mut a, 9, cell_curslot());
+  mn_ldr_x(mut a, 11, 9);
+  mn_movz(mut a, 8, 8);
+  mn_movz(mut a, 9, 40);
+  mn_madd(mut a, 12, 11, 8, 9);
+  mn_add_rr(mut a, 12, 0, 12);
+  mn_str_x(mut a, 1, 12);
+  mn_ldr_x_imm(mut a, 13, 0, 32);
+  mn_cbz(mut a, 13, "ulcl_mbr_fst");
+  mn_ldr_x_imm(mut a, 14, 0, 24);
+  mn_add_imm(mut a, 14, 14, 1);
+  mn_b(mut a, "ulcl_mbr_psh");
+  a.label("ulcl_mbr_fst");
+  mn_movz(mut a, 14, 0);
+  a.label("ulcl_mbr_psh");
+  mn_movz(mut a, 9, 552);
+  mn_madd(mut a, 15, 11, 8, 9);
+  mn_add_rr(mut a, 15, 0, 15);
+  mn_str_x(mut a, 14, 15);
+  mn_str_x_imm(mut a, 11, 0, 24);
+  mn_add_imm(mut a, 13, 13, 1);
+  mn_str_x_imm(mut a, 13, 0, 32);
+  // the row marks WAITING (the generation bits never move)
+  ulc_row_arm64_lx(mut a, 11, 9);
+  mn_movz(mut a, 10, 5);
+  mn_str_x_imm(mut a, 10, 9, 8);
+  // the park dispatch (falls through to the resume)
+  ulc_park_dispatch_arm64_lx(mut a, "ulcl_mbrd");
+  // RESUME: the wake burn (the parity law's second op)
+  arm64_load_imm(mut a, 9, cell_fuel());
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_mbr_wfok");
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_str_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_mbr_wfsp");
+  mn_b(mut a, "ulcl_mbr_wfok");
+  a.label("ulcl_mbr_wfsp");
+  emit_arm64_trap_seq(mut a, "task: the task fuel is spent", "ulcl_mbr_wfum");
+  a.label("ulcl_mbr_wfok");
+  // the wake's ret unwinds the arg frame (the pre-store's 16 rides
+  // the post-load; the stash sub's 48 rides this add)
+  mn_add_imm(mut a, 31, 31, 48);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+  // THE POP PATH: the ring's head value → dst, the head advances;
+  // the address rides x15 — the copy loop's own hands are x12/x14
+  // (the index must never ride the base or the data)
+  a.label("ulcl_mbr_pop");
+  mn_movn_x(mut a, 12, 63);
+  mn_bic(mut a, 11, 9, 12);
+  mn_movz(mut a, 8, 1064);
+  mn_madd(mut a, 15, 11, 2, 8);
+  mn_add_rr(mut a, 15, 0, 15);
+  ulc_copy_arm64_lx(mut a, 15, 1, 2, "ulcl_mbr_c");
+  mn_add_imm(mut a, 9, 9, 1);
+  mn_str_x_imm(mut a, 9, 0, 8);
+  // the pop's ret unwinds the arg frame whole
+  mn_add_imm(mut a, 31, 31, 48);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+}
+// ---- k.sleep_ns (x0 = ns): THE TIMER WHEEL's arm, the mac
+// kernel's own shape over the absolute band. The stack-limit check
+// runs at the entry (the sleep is a cooperative point); the clock
+// reads ONCE (the deadline computation's seat — the tp parks at
+// [sp+32], CLEAR of the ns stash the deadline reads back: the
+// collision class the amd64 file's first flight caught) and
+// publishes ULC_TIME; a deadline already passed answers AT ONCE as
+// a plain yield (sleep_ns(0) = a yield — one burn, inside
+// task_yield's own entry). Otherwise the entry burn runs, a
+// {deadline, slot} row arms on the k.alloc'd wheel (the cap doubles
+// by realloc — alloc/copy/free; the GROW copies the COUNT rows,
+// both fields each — the first flight's own lesson), the row marks
+// 5 WAITING, and the park dispatch runs. The resume burns its own
+// unit (the two ops two burns law) and answers — nothing to copy:
+// the sleep's value is the wake
+pub fn emit_sleep_ns_arm64_lx(mut a: Asm) {
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 48);
+  // the frame: [sp+16] = the ns stash, [sp+24] = the deadline
+  // stash, [sp+32] = the clock's tp (two qwords); [sp..sp+8] rides
+  // the frame's alignment only
+  mn_str_x_imm(mut a, 0, 31, 16);
+  // THE FIRST-ANCHOR STAND-UP (the corner fix): main's real sleep
+  // as the program's first anchor, no spawn ever run, parked slot
+  // 0's never-written ctx cell — the wake's dispatch read ctx 0
+  // (rc 139, live-proven before this heal). The guard is
+  // [ULC_CUR] == 0; the stand-up runs once per process
+  arm64_load_imm(mut a, 9, cell_cur());
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_sls_stand");
+  mn_b(mut a, "ulcl_sls_stood");
+  a.label("ulcl_sls_stand");
+  ulc_main_standup_arm64_lx(mut a, "ulcl_sls_su");
+  a.label("ulcl_sls_stood");
+  // the stack-limit check (the yield's own head)
+  mn_mov_x_sp(mut a, 9);
+  arm64_load_imm(mut a, 10, cell_limit());
+  mn_ldr_x(mut a, 10, 10);
+  mn_cmp_reg(mut a, 9, 10);
+  mn_bcond(mut a, "ulcl_sls_stok", 2);
+  emit_arm64_trap_seq(mut a, "stack overflow", "ulcl_sls_ovm");
+  a.label("ulcl_sls_stok");
+  // the clock read + publish
+  ulc_clock_now_arm64_lx(mut a, 32);
+  arm64_load_imm(mut a, 9, cell_time());
+  mn_str_x(mut a, 12, 9);
+  mn_ldr_x_imm(mut a, 10, 31, 16);
+  mn_add_rr(mut a, 10, 12, 10);
+  mn_str_x_imm(mut a, 10, 31, 24);
+  mn_cmp_reg(mut a, 12, 10);
+  mn_bcond(mut a, "ulcl_sls_now", 2);
+  // THE PARK PATH: the entry burn
+  arm64_load_imm(mut a, 9, cell_fuel());
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_sls_fuok");
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_str_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_sls_fusp");
+  mn_b(mut a, "ulcl_sls_fuok");
+  a.label("ulcl_sls_fusp");
+  emit_arm64_trap_seq(mut a, "task: the task fuel is spent", "ulcl_sls_fum");
+  a.label("ulcl_sls_fuok");
+  // the wheel: W = [ULC_WHEEL]
+  arm64_load_imm(mut a, 10, cell_wheel());
+  mn_ldr_x(mut a, 9, 10);
+  mn_cbz(mut a, 9, "ulcl_sls_neww");
+  mn_b(mut a, "ulcl_sls_hadw");
+  a.label("ulcl_sls_neww");
+  // the wheel's birth: alloc(16 + 8*16), the payload parks
+  mn_movz(mut a, 0, 144);
+  mn_str_x30_pre(mut a);
+  mn_bl(mut a, "fn_k.alloc");
+  mn_ldr_x30_post(mut a);
+  mn_add_imm(mut a, 9, 0, 16);
+  mn_movz(mut a, 10, 8);
+  mn_str_x_imm(mut a, 10, 9, 8);
+  arm64_load_imm(mut a, 10, cell_wheel());
+  mn_str_x(mut a, 9, 10);
+  mn_b(mut a, "ulcl_sls_wok");
+  a.label("ulcl_sls_hadw");
+  mn_ldr_x(mut a, 11, 9);
+  mn_ldr_x_imm(mut a, 12, 9, 8);
+  mn_cmp_reg(mut a, 11, 12);
+  mn_bcond(mut a, "ulcl_sls_wok", 3);
+  // THE GROW: req = 16 + cap*32 (room for the doubled cap), the
+  // COUNT rows copy whole — both fields each (the first flight's
+  // own lesson: the single-scratch copy wrote the slot into the
+  // deadline and the count-pinned cap made every later arm re-grow)
+  mn_movz(mut a, 13, 32);
+  mn_madd(mut a, 0, 12, 13, 31);
+  mn_add_imm(mut a, 0, 0, 16);
+  mn_str_x30_pre(mut a);
+  mn_bl(mut a, "fn_k.alloc");
+  mn_ldr_x30_post(mut a);
+  mn_add_imm(mut a, 13, 0, 16);
+  mn_ldr_x(mut a, 14, 9);
+  mn_str_x(mut a, 14, 13);
+  mn_ldr_x_imm(mut a, 14, 9, 8);
+  mn_lsl_x_imm(mut a, 14, 14, 1);
+  mn_str_x_imm(mut a, 14, 13, 8);
+  mn_ldr_x(mut a, 14, 9);
+  mn_lsl_x_imm(mut a, 14, 14, 4);
+  mn_movz(mut a, 15, 0);
+  a.label("ulcl_sls_cp0");
+  mn_cmp_reg(mut a, 15, 14);
+  mn_bcond(mut a, "ulcl_sls_cp1", 2);
+  mn_add_imm(mut a, 8, 9, 16);
+  mn_add_rr(mut a, 8, 8, 15);
+  mn_ldr_x(mut a, 10, 8);
+  mn_ldr_x_imm(mut a, 2, 8, 8);
+  mn_add_imm(mut a, 12, 13, 16);
+  mn_add_rr(mut a, 12, 12, 15);
+  mn_str_x(mut a, 10, 12);
+  mn_str_x_imm(mut a, 2, 12, 8);
+  mn_add_imm(mut a, 15, 15, 16);
+  mn_b(mut a, "ulcl_sls_cp0");
+  a.label("ulcl_sls_cp1");
+  mn_sub_imm(mut a, 0, 9, 16);
+  mn_str_x30_pre(mut a);
+  mn_bl(mut a, "fn_k.free");
+  mn_ldr_x30_post(mut a);
+  mn_mov_x(mut a, 9, 13);
+  a.label("ulcl_sls_wok");
+  // rows[count] = {deadline, slot}; count++
+  arm64_load_imm(mut a, 10, cell_wheel());
+  mn_ldr_x(mut a, 10, 10);
+  mn_ldr_x(mut a, 11, 10);
+  mn_lsl_x_imm(mut a, 12, 11, 4);
+  mn_add_rr(mut a, 12, 10, 12);
+  mn_add_imm(mut a, 12, 12, 16);
+  mn_ldr_x_imm(mut a, 13, 31, 24);
+  mn_str_x(mut a, 13, 12);
+  arm64_load_imm(mut a, 9, cell_curslot());
+  mn_ldr_x(mut a, 11, 9);
+  mn_str_x_imm(mut a, 11, 12, 8);
+  mn_ldr_x(mut a, 13, 10);
+  mn_add_imm(mut a, 13, 13, 1);
+  mn_str_x(mut a, 13, 10);
+  // the row marks WAITING
+  ulc_row_arm64_lx(mut a, 11, 9);
+  mn_movz(mut a, 10, 5);
+  mn_str_x_imm(mut a, 10, 9, 8);
+  // the park dispatch (it re-derives our ctx itself — the band's
+  // own law, nothing caller-saved crosses the idle call)
+  ulc_park_dispatch_arm64_lx(mut a, "ulcl_slsd");
+  // RESUME: the wake burn (the parity law's second op)
+  arm64_load_imm(mut a, 9, cell_fuel());
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_sls_wfok");
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_str_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "ulcl_sls_wfsp");
+  mn_b(mut a, "ulcl_sls_wfok");
+  a.label("ulcl_sls_wfsp");
+  emit_arm64_trap_seq(mut a, "task: the task fuel is spent", "ulcl_sls_wfum");
+  a.label("ulcl_sls_wfok");
+  mn_add_imm(mut a, 31, 31, 48);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+  // the deadline already passed: A YIELD — the burn rides
+  // task_yield's own entry (one burn per sleep, the parity law);
+  // the wake unwinds through this kernel's epilogue whole
+  a.label("ulcl_sls_now");
+  mn_bl(mut a, "fn_k.task_yield");
+  mn_add_imm(mut a, 31, 31, 48);
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+}

@@ -753,7 +753,9 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/futex_handoff_test.rho
 ok   file:tests/threads/futex_seat_test.rho
 ok   file:tests/threads/futex_timeout_test.rho
+ok   file:tests/threads/mailbox_wasm_refusal_test.rho
 ok   file:tests/threads/nested_closure_test.rho
+ok   file:tests/threads/sleep_wasm_refusal_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_limit_test.rho
@@ -763,4 +765,4 @@ ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
 ok   file:tests/threads/task_join_typed_test.rho
 ok   file:tests/threads/threads_fanout_test.rho
-765/765 passed
+767/767 passed

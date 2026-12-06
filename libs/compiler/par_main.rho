@@ -1188,7 +1188,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       rt.push("k.thread_entry");
     }
     // W.ulc cut 3 + cut 6: the runner kernels and the yielding
-    // seats' family (the mac lane's band — the switch seat and the
+    // seats' family (the runner band — the switch seat and the
     // death's dispatch-to-main seat join their callers)
     if ktasks {
       rt.push("k.task_switch");
@@ -1197,13 +1197,11 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       rt.push("k.task_join");
       rt.push("k.task_count");
       rt.push("k.task_death");
-      // cut 6: the death's dispatch-to-main seat leans on the idle
-      // law whole (every MAC task image carries it — the amd64 twin
-      // joins at cut 6's second slice, its own death never calls the
-      // idle)
-      if mac == 1 {
-        rt.push("k.task_idle");
-      }
+      // cut 6 slice 2: the death's dispatch-to-main seat leans on
+      // the idle law whole — EVERY task image carries it now (the
+      // mac lane's shape; the amd64 and arm64-ELF twins joined at
+      // cut 6's second slice)
+      rt.push("k.task_idle");
     }
     if kcut6 {
       // the park dispatch and the sleep's immediate path lean on

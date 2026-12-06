@@ -336,6 +336,52 @@ the landed slices — lives in the phase file; this is the map onto them.
       macho-dylib battery 10/10). Registered for slice 2: the
       amd64/arm64 ELF twins, the stale-cell wake lag residual,
       the 912-byte stub-risk window.
+      **Cut 6 slice 2 LANDED 2026-12-06 (the same session)** — the
+      amd64 SysV + arm64 ELF twins whole: the idle/mailbox/sleep/
+      clock kernels on the amd64 road, the FULL absolute twin
+      family on linux/arm64 (rt_arm64_ulc.rho — the window-plane
+      receipt: the linux exec road has no x27 window, the mac
+      kernels cannot serve it, the ADR far-pair law for the
+      unaligned ELF CODE_OFF), the panic walk's band reads
+      branched (mac byte-identical, the ELF roads absolute), the
+      tag law (bit 0 on BOTH arm64 roads, bit 63 stays amd64's),
+      the gates lifted to roads {3,1,2} (the wasm/interp refusals
+      kept — the slice-3 fixtures' proof). THE FLY IS THREE ROADS:
+      the vehicle 69 builds (23×3, sleep_main aboard), the lx exec
+      legs through docker linux/arm64 5/5 each, the env sections
+      on all three roads — 83 judgment rows green. THE CLOCK-FOLD
+      FIND (the battery's needle law): the lx fold multiplied by
+      997,902,848 (movk #15226 where 1e9's high half is 0x3B9A) —
+      0.21% slow, the fixtures never crossed it, the fix landed,
+      two stale battery pins healed measured. THE CORNER HEALED
+      (the review follow-up): main's first anchor a real sleep
+      with no spawn was a LIVE CRASHER (the wake dispatched slot
+      0's never-written ctx cell, rc 139 at pc 0, live-proven) —
+      the CUT-4 INIT SEAT hoisted into a shared stand-up helper on
+      all three roads (guarded by [ULC_CUR]==0, called from the
+      spawn's main branch + the sleep entry + the recv entry),
+      ulc_sleep_main the fixture riding all three fly lists. THE
+      RECV TWIN'S OWN CATCH (the standing fly's first lx leg):
+      the recv entries took the hoist without the sleep's arg
+      stash — main's recv read dead registers (mb_dead rc 139,
+      live-proven) — fixed with the sleep's own stash shape, and
+      THE FRAME LAW it taught: the stashes must sit below
+      str_x30_pre's return slot (the first cut's 32-byte sub put
+      the esz stash ON the x30 slot and the wake resume rets
+      through it — the 48-byte sub keeps [sp+16..32] clear). THE
+      BATTERY'S LANE LAW (registered): interpreted ELF fixture
+      builds exceed the fuel/time budgets (the arm64 E2E build
+      >300 CPU-s under the interp; wasmtime does it in ~2) — the
+      ELF roads' fixture-level proofs live in the fly, the battery
+      pins the kernels at the extractor level (the amd64 family
+      row 5696 + the arm64-ELF rows, the svc/imul-1e9/1064
+      needles, the typed +40 slot words). battery 20/20; suite
+      767/767; selftest 2792/0; threads 15/15; spec_cov ok;
+      panic_cov 20/20; every file under the law. Registered:
+      (b) the panic-without-kernels ELF fault (no runner band →
+      rt.panic's absolute read faults rc 139 — the class is old,
+      the address now honest; a kcalls-image band carve parked);
+      (c) the battery lane law; (d) slice 1's pair rides on.
       → [`docs/roadmap/phase-w-ulc.md`](docs/roadmap/phase-w-ulc.md)
 - [ ] **W.0.5 (windows)** — PE/COFF writer + Win64 ABI isel +
       DLL-import kernel tails + CreateProcess on the dispatch table's

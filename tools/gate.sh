@@ -518,10 +518,17 @@ leg_2b() {
     # wall, the exec legs 11 s); cut 6's slice-1 mac section grew
     # the vehicle to 37 in-process builds (22 mac + 15 amd64) and
     # the measured whole rode ~15 min uncontended — the cap rides
-    # the measured whole again.
+    # the measured whole again. THE HEAL FOLLOW-UP (2026-12-06):
+    # the vehicle carries 69 builds (23 mac + 23 amd64 + 23 lx —
+    # sleep_main joined, the arm64-ELF stream added) and the wasmtime
+    # vehicle's own wall COLLAPSED with it — the measured whole (5
+    # runs each, the docker legs warm) rode 154 s, the cap's 8x
+    # headroom standing; 1200 keeps the promise about the slowest
+    # honest case (a cold docker cache or a loaded wave host), the
+    # measured number rides this comment.
     cap 1200 sh tools/ulc_e2e_fly.sh 5 \
         || fail "leg 2b: the ulc E2E family (tools/ulc_e2e_fly.sh)"
-    echo "ulc E2E family: the mac + amd64 sections, five byte-stable runs each"
+    echo "ulc E2E family: the mac + amd64 + lx sections, five byte-stable runs each"
 }
 
 # ---- 2c: self-built modules validate (the kernel-template law) --------------------------

@@ -1,0 +1,8 @@
+// ulc_sleep_main — the never-stood-up main corner: main sleeps first,
+// no spawn ever ran (the slice-2 registered residual a). concurrent: true
+use std.task.sleep_ns;
+fn main() -> i32 {
+  sleep_ns(50000000);
+  printf("sleep main ok\n");
+  return 0;
+}

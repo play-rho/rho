@@ -8,10 +8,17 @@
 // (mb_e2e, mb_timer, mb_fuel, mb_dead, mb_recv_ok — the yielding
 // seats' fixtures) plus the first-flight fixes' own two rows
 // (mb_wheel — the wheel grow; mb_dual — the per-site T sizing);
-// the amd64 road refuses those anchors this cut, so the amd64
-// section stays fifteen; the fly's parser walks the mac names list
-// whole (twenty-two) and the amd64 list (fifteen) in the streams'
-// own order
+// slice 2 grows the AMD64 section the same seven rows (the ELF
+// twins landed — the anchors lower on every runner road now), so
+// both streams carry twenty-two; the heal follow-up adds sleep_main
+// (the never-stood-up main's real-sleep corner, the registered
+// residual a's own fixture) to the mac and amd64 streams and grows
+// the LX section — the arm64-ELF verb's whole 23-fixture stream
+// (begin <name>-lx), so the standing harness flies the arm64-ELF
+// artifacts it could previously only prove by hand; the fly's
+// parser walks the mac names list whole (twenty-three), the amd64
+// list (twenty-three), and the lx list (twenty-three) in the
+// streams' own order
 // compiles all eleven fixture programs (cut 3's six, cut 4's four:
 // the typed result, the panicked-join, the nested count, the
 // stack-overflow; cut 5's one: the refusal walk's positive
@@ -60,6 +67,20 @@ fn one_amd64(name: string, path: string) -> i32 {
     },
     Result.Err(e) => {
       printf("err {}-amd64 {}\n", name, e);
+      return 1;
+    },
+  }
+}
+fn one_lx(name: string, path: string) -> i32 {
+  let none3: Vec[string] = Vec.default();
+  match build_native_os_dl(path, "arm64", 0, false, none3, none3, none3, "") {
+    Result.Ok(b) => {
+      printf("begin {}-lx {}\n", name, len(b) as i64);
+      dump(b);
+      return 0;
+    },
+    Result.Err(e) => {
+      printf("err {}-lx {}\n", name, e);
       return 1;
     },
   }
@@ -119,9 +140,9 @@ fn main() -> i32 {
   // THE CUT-6 SLICE-1 LANES (the yielding seats' five fixtures):
   // the mailbox E2E, the timer's FIFO law, the fuel parity, the
   // deadlock panic, and the walk's non-overreach mailbox half —
-  // THE MAC ROAD ONLY (the mailbox/sleep anchors refuse the amd64
-  // road by name this cut — the ELF twins are cut 6's second slice,
-  // so the amd64 section below stays the fifteen-fixture family)
+  // the mac streams first (the fly's parser walks the mac names
+  // whole), then the same seven ride the amd64 section below (the
+  // slice-2 twins)
   if one("mb_e2e", "libs/compiler/ulc_mb_e2e.rho") != 0 {
     return 1;
   }
@@ -141,6 +162,12 @@ fn main() -> i32 {
     return 1;
   }
   if one("mb_dual", "libs/compiler/ulc_mb_dual.rho") != 0 {
+    return 1;
+  }
+  // THE HEAL'S OWN FIXTURE (the registered residual a's corner):
+  // main's first anchor is a real sleep_ns, no spawn ever ran — the
+  // stand-up hoist's live proof (rc 0 "sleep main ok")
+  if one("sleep_main", "libs/compiler/ulc_sleep_main.rho") != 0 {
     return 1;
   }
   if one_amd64("e2e", "libs/compiler/ulc_e2e.rho") != 0 {
@@ -186,6 +213,110 @@ fn main() -> i32 {
     return 1;
   }
   if one_amd64("t2_str", "libs/compiler/ulc_t2_str.rho") != 0 {
+    return 1;
+  }
+  // THE CUT-6 SLICE-2 LANES (the yielding seats' seven fixtures
+  // through the SysV twins): the mailbox E2E, the timer's FIFO law,
+  // the fuel parity, the deadlock panic, the ready fast path, the
+  // wheel GROW, and the dual-T sizing — the amd64 streams close the
+  // vehicle (the fly's parser walks them in this order)
+  if one_amd64("mb_e2e", "libs/compiler/ulc_mb_e2e.rho") != 0 {
+    return 1;
+  }
+  if one_amd64("mb_timer", "libs/compiler/ulc_mb_timer.rho") != 0 {
+    return 1;
+  }
+  if one_amd64("mb_fuel", "libs/compiler/ulc_mb_fuel.rho") != 0 {
+    return 1;
+  }
+  if one_amd64("mb_dead", "libs/compiler/ulc_mb_dead.rho") != 0 {
+    return 1;
+  }
+  if one_amd64("mb_recv_ok", "libs/compiler/ulc_mb_recv_ok.rho") != 0 {
+    return 1;
+  }
+  if one_amd64("mb_wheel", "libs/compiler/ulc_mb_wheel.rho") != 0 {
+    return 1;
+  }
+  if one_amd64("mb_dual", "libs/compiler/ulc_mb_dual.rho") != 0 {
+    return 1;
+  }
+  // THE HEAL'S OWN FIXTURE rides the amd64 stream too (the SysV
+  // stand-up twin)
+  if one_amd64("sleep_main", "libs/compiler/ulc_sleep_main.rho") != 0 {
+    return 1;
+  }
+  // THE LX STREAM (the arm64-ELF verb's own 23): the fly's parser
+  // walks it last — the standing harness flies the ELF twins' run
+  // judgments now (the docker linux/arm64 lane; the build bytes
+  // were previously hand-proven only)
+  if one_lx("e2e", "libs/compiler/ulc_e2e.rho") != 0 {
+    return 1;
+  }
+  if one_lx("recycle", "libs/compiler/ulc_recycle.rho") != 0 {
+    return 1;
+  }
+  if one_lx("stale_join", "libs/compiler/ulc_stale_join.rho") != 0 {
+    return 1;
+  }
+  if one_lx("join_once", "libs/compiler/ulc_join_once.rho") != 0 {
+    return 1;
+  }
+  if one_lx("full", "libs/compiler/ulc_full.rho") != 0 {
+    return 1;
+  }
+  if one_lx("death_outside", "libs/compiler/ulc_death_outside.rho") != 0 {
+    return 1;
+  }
+  if one_lx("result", "libs/compiler/ulc_result.rho") != 0 {
+    return 1;
+  }
+  if one_lx("panic_join", "libs/compiler/ulc_panic_join.rho") != 0 {
+    return 1;
+  }
+  if one_lx("nest", "libs/compiler/ulc_nest.rho") != 0 {
+    return 1;
+  }
+  if one_lx("ovf", "libs/compiler/ulc_ovf.rho") != 0 {
+    return 1;
+  }
+  if one_lx("blk_ok", "libs/compiler/ulc_blk_ok.rho") != 0 {
+    return 1;
+  }
+  if one_lx("t2_fuel", "libs/compiler/ulc_t2_fuel.rho") != 0 {
+    return 1;
+  }
+  if one_lx("t2_join2", "libs/compiler/ulc_t2_join2.rho") != 0 {
+    return 1;
+  }
+  if one_lx("t2_env", "libs/compiler/ulc_t2_env.rho") != 0 {
+    return 1;
+  }
+  if one_lx("t2_str", "libs/compiler/ulc_t2_str.rho") != 0 {
+    return 1;
+  }
+  if one_lx("mb_e2e", "libs/compiler/ulc_mb_e2e.rho") != 0 {
+    return 1;
+  }
+  if one_lx("mb_timer", "libs/compiler/ulc_mb_timer.rho") != 0 {
+    return 1;
+  }
+  if one_lx("mb_fuel", "libs/compiler/ulc_mb_fuel.rho") != 0 {
+    return 1;
+  }
+  if one_lx("mb_dead", "libs/compiler/ulc_mb_dead.rho") != 0 {
+    return 1;
+  }
+  if one_lx("mb_recv_ok", "libs/compiler/ulc_mb_recv_ok.rho") != 0 {
+    return 1;
+  }
+  if one_lx("mb_wheel", "libs/compiler/ulc_mb_wheel.rho") != 0 {
+    return 1;
+  }
+  if one_lx("mb_dual", "libs/compiler/ulc_mb_dual.rho") != 0 {
+    return 1;
+  }
+  if one_lx("sleep_main", "libs/compiler/ulc_sleep_main.rho") != 0 {
     return 1;
   }
   return 0;
