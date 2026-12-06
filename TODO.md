@@ -239,6 +239,33 @@ the landed slices — lives in the phase file; this is the map onto them.
       teardown for slot-lane managed locals, the pre-existing
       amd64 env-family exec faults (native113/114) — next lanes.
       battery_ulc 15/15; Cuts 6-7 ride the ladder.
+      **The ELF seats heal LANDED 2026-12-06 (session 221)** —
+      cut 5's three registered holes closed, all one class: the
+      death-tail fold's pooltop guard load (Load I32 from const 12)
+      answered the CONSTANT BSS_BASE 0x600000 on both ELF isels
+      (mac keeps its [x27+12] window cell; the ELF layout's own
+      pool/bump boundary is the value the guard wants) —
+      native113/114's rc 139 AND the t2_str "exit teardown" were
+      the fold's FIRST folded death faulting on the unmapped cell
+      (the RC-interaction reading retired); the amd64 env scan
+      owns its caller scraps (the compare's al/r11b parks + the
+      parse's cl digit ride full-64-bit tests — the scan zeroes
+      eax/r11d/ecx once) — RHO_TASK_FUEL/STACK now provably
+      engage on the ELF road (battery family total re-pinned
+      3304 → 3312 measured), the fly lifts its skips: 15 amd64
+      fixtures exec 5/5 (t2_fuel + t2_str live) + the amd64 env
+      twin whole (the fuel trip, the STACK floor, the ovf pin —
+      the fuel lever linux-wide); native113/114 green on both ELF
+      roads under docker. The arm pushed isel_emit_arm64 past the
+      law (2,022 post-fmt), so the whole Load arm (239 lines)
+      carved verbatim into isel_load_arm64.rho (268; the walk
+      delegates, 1,792) — byte-neutral proven: native113/114
+      rebuilt on the carved module identical on all three roads,
+      battery 15/15. NEW pre-existing find registered: the
+      MAC env/args seat faults rc 139 on any non-empty walk
+      (native113's RHO_FUEL row, native114 whole, garbage-pointer
+      ldrsw; darwin artifacts byte-identical pristine-base) — a
+      focused mac lane owns it, next lanes.
       → [`docs/roadmap/phase-w-ulc.md`](docs/roadmap/phase-w-ulc.md)
 - [ ] **W.0.5 (windows)** — PE/COFF writer + Win64 ABI isel +
       DLL-import kernel tails + CreateProcess on the dispatch table's

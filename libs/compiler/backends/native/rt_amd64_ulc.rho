@@ -304,7 +304,25 @@ fn ulc_env_scan_amd64(mut a: Asm, name: string, base: string, cell: i64, floor: 
   a.emit8(141);
   a.emit8(29);
   a.rel32(nm, 0);
+  // THE BYTE-CMP ZERO LAW (the env twin's deafness, the fly's
+  // ELF-env-seat SKIP): the compare's two loads ride the byte MOVs
+  // (mn_ldrb_r8 parks one byte in the register's LOW lane and
+  // leaves the upper 56 bits holding the caller's scraps — rax
+  // rode the spawn's k.task_death lea, r11 the caller's own
+  // scratch), while the match test rides the FULL 64-bit cmp —
+  // every entry then mismatches on the high halves alone and the
+  // knob never engaged on this road (the mac twin compares the
+  // 32-bit W registers, whose loads zero-extend in hardware).
+  // This scan owns both registers dead at the walk (the plan
+  // above): zero them once before the loop — eax any time, r11
+  // strictly AFTER its name copy to rsi — the byte loads keep
+  // them clean.
+  a.emit8(49);
+  a.emit8(192);
   mn_mov_r64_r64(mut a, 6, 11);
+  a.emit8(69);
+  a.emit8(49);
+  a.emit8(219);
   mn_mov_r64_r64(mut a, 2, 10);
   mn_mov_r64_imm32(mut a, 8, len(name) as i32);
   a.label(base + "cp");
@@ -319,8 +337,22 @@ fn ulc_env_scan_amd64(mut a: Asm, name: string, base: string, cell: i64, floor: 
   mn_sub_r32_imm8(mut a, 8, 1);
   jmp64(mut a, base + "cp");
   a.label(base + "mt");
-  // the decimal parse: rdx = the value start, rax = the value
+  // the decimal parse: rdx = the value start, rax = the value.
+  // THE PARSE'S OWN SCRAP SEAT (the zero law's third register,
+  // found only by driving the seat live after the first two):
+  // rcx rides in from the caller with scraps in the upper 56
+  // bits while the digit load parks ONE BYTE in cl — the
+  // end-of-value testq and the digit-range cmpq are FULL 64-bit,
+  // so the scraps made every first digit fail the 0..9 range and
+  // the parse answered 0, the floor's own jb then skipped the
+  // write: both knobs deaf, byte-cmp fixed or not. The mac twin
+  // loads the digit into a W register (hardware zero-extend) and
+  // tests it 32-bit — this lane zeroes ecx once here, and the
+  // loop keeps it clean (movb touches cl alone; the subl is a
+  // 32-bit op that zero-extends into rcx)
   mn_mov_r64_imm32(mut a, 0, 0);
+  a.emit8(49);
+  a.emit8(201);
   a.label(base + "pd");
   mn_ldrb_r8(mut a, 1, 2);
   mn_test_rr(mut a, 1, 1);

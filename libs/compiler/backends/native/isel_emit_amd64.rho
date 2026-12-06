@@ -989,7 +989,39 @@ pub fn isel_emit_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
           }
         },
         IrOp.Load(lty, base, off) => {
-          match sel_opnd(mut sel, mut a, base) {
+          // THE ELF POOLTOP LAW (the death-tail fold's own seam, the
+          // ELF twins' rc 139): the shared fold (ir/lowhelp.
+          // low_srelease_fast, landed 53d6a0ec) guards the inline
+          // release with the wasm kernel-header's pooltop cell —
+          // Load(I32, Val.I64(K_POOLTOP=12), 0), kernel.h's
+          // K_OFF_POOLTOP. The wasm road owns that header; this
+          // road maps NOTHING at 0xc, so the raw load faulted the
+          // FIRST folded death (any make()/string local's scope
+          // death — native113/114 and every env-family exec, rc
+          // 139, both ELF roads). The ELF layout already pins the
+          // boundary the guard wants: the literal pool is
+          // [0x500000, 0x600000) (elf.rho's budget) and the bump's
+          // first block rides at 0x608080 + seed — so the guard's
+          // VALUE is the constant BSS_BASE 0x600000: p >= it is
+          // heap (release), below is literal-or-null (skip), and
+          // the compare never dereferences. The mac twin keeps its
+          // window cell ([x27+12], the arm64 isel's const-base law)
+          // — this arm is this road's own
+          let mut pt_elf = false;
+          match base {
+            Val.I64(x0) => {
+              if x0 == 12 && off == 0 && lty == IrTy.I32 {
+                pt_elf = true;
+              }
+            },
+            _ => {},
+          }
+          let bs_r: Result[string, string] = if pt_elf {
+            Result.Ok("")
+          } else {
+            sel_opnd(mut sel, mut a, base)
+          };
+          match bs_r {
             Result.Err(e) => {
               return Result.Err(e);
             },
@@ -999,7 +1031,20 @@ pub fn isel_emit_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
               // tail, F4b the S width)
               let flt = lane_is_flty(lane_at(f, ins.dst as i32));
               let fln = lane_at(f, ins.dst as i32);
-              let mut didf = false;
+              let mut didf = pt_elf;
+              if pt_elf {
+                match amd64_regcode(h.reg) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(dr) => {
+                    emit_movabs(mut a, dr, 6291456);
+                  },
+                }
+                if h.scratch {
+                  sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                }
+              }
               if flt {
                 match amd64_xmmcode(h.reg) {
                   Result.Err(e) => {

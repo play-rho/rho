@@ -798,6 +798,77 @@ section + the amd64 build judgments + 13 amd64 exec green + the
 on every touched file, every file under the 2,000-line law
 (largest: battery_ulc 961).
 
+THE ELF SEATS HEAL (cut 5's registered holes closed, 2026-12-06
+session 221): all three holes were ONE defect class wearing three
+hats, plus one more of the same class the heal's live drive
+surfaced. (1) THE ELF POOLTOP LAW: the death-tail fold
+(ir/lowhelp.low_srelease_fast, landed 53d6a0ec) guards the inline
+release with the wasm kernel-header's pooltop cell —
+Load(I32, Val.I64(K_POOLTOP=12), 0). The wasm road owns that
+header; the mac arm64 road reaches its window twin through the
+const-base law ([x27+12]); the ELF roads map NOTHING at 12, so
+the raw load faulted the FIRST folded death — any make()/string
+local's scope death — which is exactly what native113/114's rc
+139 and t2_str's "exit teardown" were (the "RC interaction"
+reading is retired: the load faulted before any walker ran; the
+pooled string local dies at main's scope exit, so the fault
+landed at exit). Both isels now answer the guard's exact shape
+(I64-const 12, off 0, I32) on their ELF lanes with the CONSTANT
+BSS_BASE 0x600000 — the ELF layout already pins the boundary the
+guard wants (literal pool [0x500000, 0x600000), the bump's first
+block at 0x608080 + seed), so p >= it is heap (release), below
+is literal-or-null (skip), and the compare never dereferences;
+the arm64 ELF check rides behind the existing mac window branch
+so the mac road's bytes are untouched. THE CARVE: the arm pushed
+isel_emit_arm64.rho past the 2,000-line law after the fmt
+fixpoint (it landed at 2,022 — HEAD was 16 lines under), so the
+whole Load arm (239 lines, the arm the law joined) moved
+verbatim into new backends/native/isel_load_arm64.rho (268
+lines; one pubbed fn, `isel_arm_load_arm64`, the isel_arms
+sibling shape — leaf uses only, no cycle); the walk delegates
+and answers 1,792. THE CARVE IS BYTE-NEUTRAL, proven not
+assumed: native113 + native114 rebuilt on the carved module are
+byte-identical to their pre-carve artifacts on darwin/arm64,
+linux/arm64 AND linux/amd64 (the whole Load lane's output — the
+mac window loads, the ELF pooltop seat, the ref reconstruction,
+every width law — unchanged), and battery_ulc's byte pins stay
+15/15. (2) THE ENV SCAN'S SCRAP
+ZERO LAWS (three registers, one class): the amd64 scan parks one
+BYTE per load — the match loop's al/r11b, the parse's cl digit —
+while every test that reads them is FULL 64-bit; the caller's
+scraps rode the high halves, every entry mismatched on the high
+bits alone, and every parsed value failed the digit range so the
+value answered 0 and the floor's jb skipped the write —
+RHO_TASK_FUEL/RHO_TASK_STACK NEVER engaged on the ELF road, at
+any commit, byte-cmp healed or not. The scan now zeroes eax,
+r11d (strictly after its name copy to rsi) and ecx (the parse's
+own scrap seat) once each; the mac twin's W-register loads
+zero-extend in hardware, so only the amd64 lane needed it. THE
+SKIPS LIFTED: the fly's t2_fuel + t2_str amd64 rows now exec live
+(5/5 byte-stable each) and the amd64 env twin rides whole — the
+fuel trip (rc 101, the named panic), the STACK floor's green
+hold, the ovf stack pin, all under docker (the fuel lever
+linux-wide). THE LIVE PROOFS on the ELF roads: native113 answers
+both oracles on linux/amd64 AND linux/arm64 ("n=0 fuel=none" /
+"n=1 fuel=68719476736" under env -i), native114 answers its argv
+walk, t2_str's exit is clean. ONE NEW PRE-EXISTING FIND
+REGISTERED (the heal's own drive surfaced it): the MAC env/args
+seat faults rc 139 on any non-empty walk — native113's
+RHO_FUEL=… row dies before its print, native114 dies at exit
+after printing "n=1 last=" with an EMPTY argv[0] — the crash
+seat is an ldrsw through a garbage pointer (0x214d38-class, no
+high bits) near the env-get walk; the darwin artifacts are
+BYTE-IDENTICAL pristine-base (HEAD worktree A/B), so the fault
+predates this heal whole and a focused mac lane owns it (next
+lanes' row, the mac twin of what the ELF law just closed).
+VERIFIED: the fly exit 0 with every skip lifted (15 mac + 15
+amd64 fixtures 5/5 byte-stable, both env sections green),
+battery_ulc 15/15, native113/114 green on linux/amd64 +
+linux/arm64 under docker, native113/114 darwin exec
+byte-identical pristine-base, fmt fixpoints clean on every
+touched file (--fmtbatch --check — the bare-fmt stdout trap
+named in session 220's gate find).
+
 ### CUT 6 — `Mailbox[T]` + `sleep_ns` + the timer wheel
 
 The ulc-aware seats the §27-2 refusal names as its alternative: a

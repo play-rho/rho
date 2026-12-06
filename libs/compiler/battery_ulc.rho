@@ -514,20 +514,25 @@ test "ulc cut 3 amd64: the runner family pins its bytes (the SysV lane)" {
   match rt_fns_bytes_amd64_symtab(vec_of(["k.task_spawn", "k.task_yield", "k.task_join", "k.task_count", "k.task_death", "k.task_switch", "k.alloc", "nalloc", "k.free", "rt.panic", "rt.btw"])) {
     Result.Ok(b) => {
       printf("FAM len ok\n");
-      // the family total moved 2152 -> 3304 with cut 4: the typed
-      // tails (the spawn's tag/tramp/carrier law — the trampoline
+      // the family total moved 2152 -> 3304 with cut 4 (the typed
+      // tails: the spawn's tag/tramp/carrier law — the trampoline
       // derefs the wrapper entry from the carrier's +0 lane, the
       // tag reads bit 63 on this ISA — the row+40 store, the join's
       // typed answer, the death's bit-63 select, the zero-slot
-      // fabricated pop), the yield's two entry checks, the panic
+      // fabricated pop, the yield's two entry checks, the panic
       // family's task lane and the btw flag, and the init seat's
-      // two env scans ride the extractors' pad-to-8 tails (the
-      // length pin pins the PADDED total — the seed's own bytes pin
-      // at assert 8)
-      if len(b) != 3304 {
+      // two env scans ride the extractors' pad-to-8 tails) and
+      // 3304 -> 3312 with the ELF seats heal (the env scans' scrap
+      // zero laws: the compare loop's two register zeroings and
+      // the parse's digit zeroing ride both scans — the measured
+      // +8, not the derived +14, is the pin: the seed's own byte
+      // shape answers, the arm64-mirror arithmetic doesn't; the
+      // length pin pins the PADDED total — the seed's own bytes
+      // pin at assert 8)
+      if len(b) != 3312 {
         printf("FAM LEN {}\n", len(b) as i64);
       }
-      if !(len(b) == 3304) {
+      if !(len(b) == 3312) {
         panic("FAM assert 2 failed");
       }
       if !has_bytes(b, kb(vec_of([72u8, 137u8, 60u8, 36u8]))) {

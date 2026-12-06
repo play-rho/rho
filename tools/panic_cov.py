@@ -177,10 +177,10 @@ SELF_NONLITERAL_ALLOW = {
     "libs/compiler/backends/native/iselh_f32.rho:1113":
         "the darwin twin wrapper passes its caller's message through"
         " — the literal seats are its callers",
-    "libs/compiler/backends/native/isel_emit_amd64.rho:1744":
+    "libs/compiler/backends/native/isel_emit_amd64.rho:1789":
         "the trap label seat builds the DWARF label's message at"
         " runtime — the literals are label fragments",
-    "libs/compiler/backends/native/isel_emit_arm64.rho:1814":
+    "libs/compiler/backends/native/isel_emit_arm64.rho:1622":
         "the trap label seat builds the DWARF label's message at"
         " runtime — the literals are label fragments",
     "libs/compiler/ir/lowidx.rho:215":

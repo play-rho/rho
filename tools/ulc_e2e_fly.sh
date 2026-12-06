@@ -299,32 +299,17 @@ expect_amd64 panic_join   101 "ulc panic armed"                       "task: joi
 expect_amd64 nest         0   "ulc nest inner 2 outer 42 0"           ""
 expect_amd64 ovf          101 "ulc ovf armed"                         "stack overflow"
 expect_amd64 blk_ok       0   "ulc blk ok"                            ""
-# amd64 t2_fuel + t2_str: the execs SKIP with the named reasons (the
-# script's own law) — BOTH defects pre-existing at the committed
-# base (pristine worktree aa9cc5cc verified under alpine; neither
-# seat is this family's file):
-#   t2_fuel  std.process's env family segfaults on the ELF road
-#            (tests/ir/native113 + native114 twin it — the first
-#            env/arg kernel call faults, capture armed or not)
-#   t2_str   the process exit tears down wrong for a slot-lane
-#            local riding a POOLED string (all work completes —
-#            spawn, join, the compare, the format print — then the
-#            exit faults; the mint's own comment registers the
-#            managed lanes' walkers/stamps as cut 5's RC
-#            interaction, and the RC classes are P8's standing
-#            lever)
-# The BUILD-level judgment above owns both artifacts' bytes; the mac
-# road owns both fixtures' live runs (green, 5/5 each). The seats'
-# heals lift these skips (and the env twin below)
-echo "amd64 t2_fuel: exec SKIP — std.process's env family segfaults on"
-echo "       the ELF road at HEAD (native113/114 twin it, pristine-verified);"
-echo "       the build-level judgment owns the artifact, the mac road owns"
-echo "       the live runs"
-echo "amd64 t2_str: exec SKIP — the exit teardown faults for a slot-lane"
-echo "       local riding a pooled string (the work completes whole; the"
-echo "       managed lanes' RC interaction is cut 5's registered row); the"
-echo "       build-level judgment owns the artifact, the mac road owns the"
-echo "       live runs"
+# THE HEALED SEATS (cut 5's registered holes, lifted by the ELF
+# pooltop law + the env scan's scrap zero laws): t2_fuel was the
+# death-tail fold's pooltop guard load faulting on its first folded
+# death (tests/ir/native113 + native114 twin it, rc 139 — the ELF
+# roads mapped nothing at the kernel-header's cell 12), and t2_str
+# was the same fault riding main's scope death of a pooled string
+# local at exit (the "RC interaction" reading is retired — the load
+# faulted before any walker ran). Both exec live here now,
+# byte-stable, the fly's own law
+expect_amd64 t2_fuel      0   "ulc t2 fuel ok"                          ""
+expect_amd64 t2_str       0   "ulc t2 str typed str"                    ""
 expect_amd64 t2_join2     101 "ulc t2 join2 first 42"                 "task: stale join (the handle's generation is gone)"
 expect_amd64 t2_env       0   "ulc t2 env 42"                         ""
 echo "ulc_e2e_fly: amd64 exec green, $RUNS runs each"
@@ -333,10 +318,15 @@ echo "ulc_e2e_fly: amd64 exec green, $RUNS runs each"
 # controlled-env law through docker — the knob rides the container
 # command line (docker passes no host env), the judgments mirror
 # expect_env's shape. A cold lane never reaches here (the exec
-# lane's named SKIP exits above). THE ELF ENV SEAT GUARD: the fuel
-# fixture arms std.process's env family, which segfaults on this
-# road at HEAD (the skip above names it) — the twin rides
-# elf_env_ok, wired the moment the ELF env seat heals
+# lane's named SKIP exits above). THE ELF ENV SEAT HEALED: the
+# scan's deafness was caller scraps riding the register high
+# halves — the byte compare's two loads park ONE byte each in
+# al/r11b while the match cmpq is full 64-bit, and the parse's
+# digit load parks one byte in cl while its range cmpq is full
+# 64-bit (the mac twin's W-register loads zero-extend in
+# hardware) — the scan now zeroes all three once and the twin
+# rides whole: the fuel trip, the STACK floor's green hold, the
+# ovf stack pin
 expect_amd64_env() {
   FX="$1"; ENVV="$2"; RC_WANT="$3"; OUT_WANT="$4"; ERR_WANT="$5"
   FIRST=""
@@ -376,11 +366,10 @@ expect_amd64_env() {
   done
   echo "amd64 env $FX [$ENVV]: $RUNS/$RUNS identical (rc=$RC_WANT)"
 }
-elf_env_ok=0
+elf_env_ok=1
 if [ "$elf_env_ok" = 1 ]; then
-  expect_amd64_env t2_fuel "RHO_TASK_FUEL=1" 101 "ulc t2 fuel" "the task fuel is spent"
+  expect_amd64_env t2_fuel "RHO_TASK_FUEL=1"   101 ""                 "the task fuel is spent"
+  expect_amd64_env t2_fuel "RHO_TASK_STACK=1024" 0 "ulc t2 fuel ok"   ""
+  expect_amd64_env ovf     "RHO_TASK_STACK=1024" 101 "ulc ovf armed" "stack overflow"
   echo "ulc_e2e_fly: the amd64 env twin green (the fuel lever linux-wide)"
-else
-  echo "amd64 env twin: SKIP — the ELF env seat's defect above; the twin is"
-  echo "       wired (elf_env_ok=1) the moment that seat heals"
 fi
