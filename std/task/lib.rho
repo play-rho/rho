@@ -18,7 +18,7 @@
 // every stack the spawn allocates); the runner's fixed tables ride
 // the static band past the static ladder's claim word (the
 // band-seat DECISION's one reservation — the same offsets
-// [33992, 37160) on both lanes; on the amd64 road they sit at
+// [33992, 37176) on both lanes; on the amd64 road they sit at
 // absolute 0x600000+off, provably below the bump's first-block
 // reach).
 // spawn a task: `body` is the fn's plain entry address
@@ -85,4 +85,57 @@ pub fn spawn_t[T](f: fn() -> T) -> Task[T] {
 // generic fn — the vec_of law's own shape
 pub fn task_join_t[T](t: Task[T]) -> T {
   panic("task: the typed task surface needs the runner's native roads");
+}
+// THE MAILBOX (W.ulc cut 6): the yielding channel — a task parking
+// on an empty mailbox YIELDS the runner (the deadlock class the
+// §27-2 refusal names as its alternative). The handle is a
+// kernel-owned heap block (cap 64's ring, the waiter table, the
+// links) ridden as a raw i64 — the block lives to process exit
+// (there is no close in this cut), and T's lane law is the ring's
+// own: scalar T (i64/u64/f64/bool/i32-class) rides whole, a wide T
+// refuses at build by name. The face rides the mac arm64 road this
+// cut (the runner wheel's other lanes land in cut 6's second
+// slice); the wasm/interp roads answer the named refusal through
+// the plain bodies (the slice-3 backstop). THE NEW FACE'S SHAPE
+// DELTA (named at the lower's intercept): the design wrote
+// mailbox_new[T]() — the free generic face — and the rho checker
+// cannot bind a free generic fn's T with zero args ("cannot infer
+// the type argument(s)"), so the constructor rides the
+// owner-prefixed associated shape — the Vec.default law (no fresh
+// gparam, the owner's own T binds from the annotation; the cut-4
+// associated refusal does not apply — that hole was a fn's OWN var
+// nested in a param's App)
+pub struct Mailbox[T] {
+  id: i64,
+}
+pub fn Mailbox.new() -> Mailbox[T] {
+  return Mailbox[T] { id: -1 };
+}
+// send a value: never parks — a parked receiver takes the bytes
+// directly (the wake's one copy), a full ring traps by name
+// ("task: the mailbox ring is full"). THE REFUSAL LAW: send is a
+// YIELDING seat — it joins neither the blocking table nor the walk
+pub fn mailbox_send[T](m: Mailbox[T], v: T) {
+  panic("task: the mailbox surface needs the runner's native roads");
+}
+// receive a value: non-empty pops the ring and answers; empty
+// PARKS THE TASK (state 5 WAITING — the task leaves the ready
+// ring, the mailbox's waiter list is the only record of it) until
+// a send wakes it with the value. A recv nobody can ever answer
+// trips the runner's deadlock panic
+// ("panic: the runner is deadlocked (no ready task, no armed
+// timer)", rc 101). A parked-and-joined task waits whole — the
+// generation bits never move on a park
+pub fn mailbox_recv[T](m: Mailbox[T]) -> T {
+  panic("task: the mailbox surface needs the runner's native roads");
+}
+// sleep for ns nanoseconds on the runner's timer wheel: the task
+// parks WAITING until the deadline passes (the idle scan's
+// busy-poll is the profile-first v1), then answers. A deadline
+// already past answers at once; sleep_ns(0) is a yield. The clock
+// cell is read only here and at the idle scan — the yield points
+// stay clock-free, so a program's answer stays independent of
+// timing (the ordering pins ride FIFO-at-equal-deadlines)
+pub fn sleep_ns(ns: i64) {
+  panic("task: the mailbox surface needs the runner's native roads");
 }

@@ -1,0 +1,30 @@
+// ulc_blk_mbchan — the W.ulc cut-6 walk's non-overreach control's
+// refusing twin: the SAME task-body shape as ulc_mb_recv_ok with
+// Channel.recv in the seat — the receive parks on the slot's
+// sequence word while no sender has published, so under the single
+// cooperative runner it waits for a wake that never comes: the §27-2
+// blocking seat refuses the spawn AT BUILD naming the seat. The
+// mailbox twin (mailbox_recv — the yielding seat) builds and rides
+// the fly: the pair proves the seat table's edge — the walk refuses
+// the blocking seat, never the yielding one.
+// Judged as a build refusal by battery_ulc; it refuses the fly's
+// build on purpose and rides no flight.
+// concurrent: true
+use std.sync.Channel;
+use std.task.spawn_t;
+fn main() -> i32 {
+  unsafe {
+    let _ = spawn_t(fn() -> i64 {
+      let mut ch = Channel.new(1usize, 0i64);
+      return match ch.recv() {
+        Option.Some(v) => {
+          return v;
+        },
+        Option.None => {
+          return 0;
+        },
+      };
+    });
+  }
+  return 0;
+}

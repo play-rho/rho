@@ -97,7 +97,17 @@ use isel_arms_arm64.CallFnArmArgs;
 use isel_arms_arm64.isel_arm_callfn_arm64;
 use isel_arms_arm64.isel_arm_cmp_arm64;
 use isel_load_arm64.isel_arm_load_arm64;
+use isel_load_arm64.lane0_memseat_arm64;
+use isel_load_arm64.sel_lane0_base_arm64;
 pub fn isel_emit_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs: Vec[Interval], tgt: Target, lp: string, mac: i32, any_call: bool, lr_at: i32, fp_off: i32, fsz: i32) -> Result[bool, string] {
+  // THE MAC POOLTOP GATE (the death-tail fold's seam, this fix):
+  // the per-fn lane-0 memory-seat scan, computed once — the Load
+  // arm's ceiling answer for the guard load (Load(I32, I64(12), 0),
+  // low_srelease_fast's own shape) rides it, and the arm's base
+  // rebuild needs no fn-wide state (its gate is the per-inst lane
+  // test). A fn whose deaths already ride the widened plane keeps
+  // every byte it was built with
+  let pt_fn = mac == 1 && lane0_memseat_arm64(f);
   let nr = f.next_reg as usize;
   let mut bi: usize = 0;
   // N1.d2 CUT 2 — the line-note join: the walk's inst ordinal
@@ -855,7 +865,7 @@ pub fn isel_emit_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
           }
         },
         IrOp.Load(lty, base, off) => {
-          match isel_arm_load_arm64(mut a, f, mut sel, ins, lty, base, off, mac, lp) {
+          match isel_arm_load_arm64(mut a, f, mut sel, ins, lty, base, off, mac, pt_fn, lp) {
             Result.Err(e) => {
               return Result.Err(e);
             },
@@ -1058,38 +1068,56 @@ pub fn isel_emit_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
             Result.Err(e) => {
               return Result.Err(e);
             },
-            Result.Ok(bs_) => {
-              // THE UNALIGNED-WIDE LAW (session 52): a WIDE store
-              // at a 4-mod-8 offset (the enum payload lane at
-              // tag+4) LEAs the address into x11 — the def park,
-              // free mid-store — RIGHT AFTER the base resolves:
-              // the value's spill reload would claim x10 later,
-              // and a late x10 LEA would clobber the value's seat
-              // (the m1-reassign row's segfault — the address and
-              // the reload cannot share x10). Every form below
-              // then addresses [x11]; the aligned forms keep
-              // their historical bytes
-              let mut lea_wide = false;
-              let mut br_pre = -1;
-              match arm64_regcode(bs_) {
-                Result.Err(e) => {
-                  return Result.Err(e);
-                },
-                Result.Ok(br0) => {
-                  if mem_scale(sty) == 8 && off % 8 != 0 {
-                    arm64_unaligned_lea_r(mut a, 11, br0, off);
-                    lea_wide = true;
-                  }
-                  br_pre = br0;
-                },
-              }
+            Result.Ok(bs_0) => {
               match sel_opnd64(mut sel, mut a, val) {
                 Result.Err(e) => {
                   return Result.Err(e);
                 },
                 Result.Ok(vs) => {
+                  // THE LANE-0 BASE REBUILD (the Store arm's deref
+                  // seam — the Load arm's own law, this fix): a
+                  // LANE-0 register base rides the RAW window-offset
+                  // plane and the STR faulted PAGEZERO — the
+                  // death-tail fold's keep path (Store(I32, hdr, rc1),
+                  // the rc store-back beside the load the Load arm
+                  // carries) and the make() fill loop's byte stores.
+                  // The mirror rebuilds below 2GiB through x27
+                  // (idempotent for full pointers, cbz-guarded for
+                  // the null lane), the seat's own register
+                  // untouched — the header offset stays raw for the
+                  // release call, k.release's dual test normalizes
+                  // it. It seats AFTER the value resolves so the
+                  // mirror knows the value's claim: a const value
+                  // parks x17 (the make fill's zero byte) and the
+                  // mirror takes x16 — without the order the store
+                  // dereferenced the VALUE as its base
+                  // (strb w17, [x17], x17 = 0 — environ's first
+                  // fill byte, the fix's own first-flight catch)
+                  let bs_ = sel_lane0_base_arm64(mut a, f, base, mac, lp, bs_0, vs);
+                  // THE UNALIGNED-WIDE LAW (session 52): a WIDE store
+                  // at a 4-mod-8 offset (the enum payload lane at
+                  // tag+4) LEAs the address into x11 — the def park,
+                  // free mid-store. The LEA targets x11 (never the
+                  // value's x10 reload seat), so it rides after the
+                  // value resolves; every form below then addresses
+                  // [x11]; the aligned forms keep their historical
+                  // bytes
+                  let mut lea_wide = false;
+                  let mut br_pre = -1;
+                  match arm64_regcode(bs_) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(br0) => {
+                      if mem_scale(sty) == 8 && off % 8 != 0 {
+                        arm64_unaligned_lea_r(mut a, 11, br0, off);
+                        lea_wide = true;
+                      }
+                      br_pre = br0;
+                    },
+                  }
                   // the effective base register: x11 when the LEA
-                  // fired, the base's own seat otherwise
+                  // fired, the mirror or the base's own seat otherwise
                   let br = if lea_wide {
                     11
                   } else {

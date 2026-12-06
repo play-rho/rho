@@ -54,6 +54,7 @@ use lowhelp.is_buf_ty;
 use lowhelp.is_fn_ty;
 use lowdyn.low_dyn_dispatch;
 use lowdyn.dyn_arg_at;
+use lowtaskcall.low_mailbox_new;
 use lowhelp.is_rc;
 use lowhelp.is_slice_ty;
 use check.ty_is_scalar;
@@ -116,6 +117,36 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
   // as the direct named call — no receiver, generics and
   // variadics ride their own slices
   if recv.kind == NodeKind.Path {
+    // W.ulc cut 6 — THE MAILBOX CONSTRUCTOR's seat (slice 1: the
+    // mac road whole): Mailbox.new() rides the module-qualified arm
+    // first — the owner's own T binds from the call's resolved type
+    // (the annotation's bind, the Vec.default law), and the mint
+    // allocs the kernel block whole. The face delta is named at the
+    // mint (the zero-arg free generic is the checker's inference
+    // hole — the owner-prefixed shape carries no fresh gparam, so
+    // the cut-4 associated refusal does not apply). Every other
+    // native road refuses by name; the wasm/interp roads keep the
+    // plain body (the slice-3 backstop)
+    if recv.segs.len() == 1 && recv.segs.get(0).get() == "Mailbox" && e.name == "new" {
+      if lw.native {
+        if lw.ck.road == 3 {
+          if e.args.len() == 0 {
+            // the T source is the checker's OWN STAMP on the node
+            // (the want bind the pick wrote — e.texprs[0]): the
+            // zero-arg call binds the owner's T from the annotation,
+            // and the mint reads THAT — a registry scan would answer
+            // the last instantiation for every site (the dual-T
+            // corruption class the per-site stamp retires). The
+            // target fn resolves through the owner's namespace (the
+            // module-qualified path answers free fns only)
+            return low_mailbox_new(mut lw, e, wc);
+          }
+        } else {
+          lw.err = "lowering: the sleep and mailbox anchors ride the mac native road this cut (the runner wheel's other lanes land in cut 6's second slice)";
+          return Val.I64(0);
+        }
+      }
+    }
     let mut combined: Vec[string] = Vec.default();
     let mut si: usize = 0;
     while si < recv.segs.len() {

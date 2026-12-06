@@ -1,0 +1,40 @@
+// ulc_mb_dual — the NEW MINT's per-site element law: Mailbox.new()
+// for TWO scalar element types (i64 and i32) in ONE program. Each
+// call site's block is sized by ITS OWN T (1064 + 64*esz — 1576 for
+// the i64 site, 1320 for the i32 site); the retired registry
+// last-match scan sized BOTH sites by the later instantiation, so
+// an i64 mailbox whose block was cut for i32 wrote 64*8 bytes past
+// it (the silent heap corruption the battery row's movz needles pin
+// shut — each site's own size word names its own T). Main pre-fills
+// both mailboxes, one spawned task recv-drains both lanes (the i64
+// and the i32 answers), and the joined sum pins both elements whole.
+// rc 0, "ulc mb dual ok 17", byte-stable per run.
+// concurrent: true
+use std.task.Mailbox;
+use std.task.mailbox_send;
+use std.task.mailbox_recv;
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  let m64: Mailbox[i64] = Mailbox.new();
+  let m32: Mailbox[i32] = Mailbox.new();
+  let v64: i64 = 9;
+  let v32: i32 = 8;
+  mailbox_send(m64, v64);
+  mailbox_send(m32, v32);
+  let mut got: i64 = 0;
+  unsafe {
+    let t = spawn_t(fn() -> i64 {
+      let a: i64 = mailbox_recv(m64);
+      let b: i32 = mailbox_recv(m32);
+      return a + b as i64;
+    });
+    got = task_join_t(t);
+  }
+  if got == 17 {
+    printf("ulc mb dual ok {}\n", got);
+    return 0;
+  }
+  printf("ulc mb dual bad {}\n", got);
+  return 1;
+}

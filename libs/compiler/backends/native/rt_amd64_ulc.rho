@@ -14,14 +14,15 @@
 // offset here is far below 2^31). THE PROVABLE REGION: the bump
 // allocator's cell sits at window offset 32896 (absolute 0x608080)
 // and holds offsets SEEDED at gseed = GCELL_BASE + gbytes, so the
-// FIRST heap block lands at window offset 32896 + 37160 + gbytes =
-// 70056+gbytes — everything below is demand-zero and never touched
+// FIRST heap block lands at window offset 32896 + 37176 + gbytes =
+// 70072+gbytes — everything below is demand-zero and never touched
 // by the allocator. The runner's fixed tables ride THE SAME BAND
 // CONSTS as the mac lane — [33992, 33992+ULC_RESERVE) = [33992,
-// 37160), the four cut-4 cells (limit, stack size, fuel, the
-// panic path's death entry) riding the band's grown tail — which
+// 37176), the four cut-4 cells (limit, stack size, fuel, the
+// panic path's death entry) and cut 6's clock/wheel pair riding
+// the band's grown tail — which
 // sits ~33KB below the bump's first-block reach, directly below
-// the gcells (37160 = GCELL_BASE, the shared synth const serves
+// the gcells (37176 = GCELL_BASE, the shared synth const serves
 // both roads and moved with the band whole), above the static
 // ladder's claims ([0,
 // 33184): the walker table, the eq/hash engines, the nalloc cell,
@@ -36,7 +37,7 @@
 // TIGHTNESS NAMED (not this cut's repair): the linux E2 thread
 // band [69760, 70280) sits INSIDE the bump's growth path (the
 // first block at 70048+gbytes lands in it for gbytes < 232) —
-// first block at 70056+gbytes lands in it for gbytes < 224) —
+// first block at 70072+gbytes lands in it for gbytes < 208) —
 // pre-existing since E2's linux cut 7 and lethal only to thread
 // fixtures that bump more than ~32KB; this cut's band provably
 // rides BELOW that path.

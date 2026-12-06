@@ -317,6 +317,9 @@ channel.
 | `task: joined a panicked task` | the typed `std.task` join (cut 4's `task_join_t`) on a row whose body died panicked — the death word's bit 63 marks the row DEAD-PANICKED, the runner continues past it, and the join refuses by name at its seat (the join site's frame in the print, exit 101 on the classic lane) |
 | `task: the task fuel is spent` | a cooperative point (`std.task.yield`, the join's wait) with the `RHO_TASK_FUEL` budget burned to zero — the runner's per-task fuel seat reads 0 and the next yield refuses (unset is unlimited; the env lever is the forceable road, no fixture drives it) |
 | `task: the typed task surface needs the runner's native roads` | the typed face's plain body reached — the wasm road (no runner there; a generic `T` has no dummy return, so the body's refusal is the named backstop); the native runner roads intercept at the lower and never run it |
+| `task: the mailbox ring is full` | a `mailbox_send` into a mailbox whose value ring is at capacity — the bounded ring's cap backstop (W.ulc cut 6; the ring's cap word is the send kernel's own guard) |
+| `task: the mailbox surface needs the runner's native roads` | a mailbox program's plain body reached on a road without the runner (the wasm/interp backstop, W.ulc cut 6's twin of the typed row above); the native runner roads intercept at the lower and never run it |
+| `the runner is deadlocked (no ready task, no armed timer)` | the idle law found the ready ring empty, the timer wheel empty, and a waiter parked on a mailbox no live task can ever send — the deadlock-by-wait class retires by name at the idle scan (W.ulc cut 6, rc 101) |
 | `the separator is empty` | a `std.text` splitter with an empty separator (`split`, `split_once`) |
 | `assertion failed` | prelude `assert(cond)` on a false condition |
 | `assert_eq failed` | prelude `assert_eq(a, b)` on unequal operands |

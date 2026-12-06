@@ -1,0 +1,17 @@
+// ulc_mb_dead — the deadlock law's own fixture: main parks on a
+// mailbox nobody will ever send, no other task exists, no timer is
+// armed — the runner's idle law trips the named panic rc 101 (the
+// deadlock-by-wait class retires BY NAME, the §27-2 refusal's
+// runtime twin). Main's park reads curslot 0, so the classic lane
+// prints and exits whole:
+//   panic: the runner is deadlocked (no ready task, no armed timer)
+// Byte-stable across runs.
+// concurrent: true
+use std.task.Mailbox;
+use std.task.mailbox_recv;
+fn main() -> i32 {
+  let m: Mailbox[i64] = Mailbox.new();
+  let v = mailbox_recv(m);
+  printf("ulc mb dead got {}\n", v);
+  return 0;
+}

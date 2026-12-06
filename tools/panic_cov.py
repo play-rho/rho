@@ -138,6 +138,20 @@ PROSE_ANCHOR_ALLOW = {
         " the named backstop); the native roads intercept at the"
         " lower — the proc lanes' compile-time refusal names the"
         " same truth",
+    "task: the mailbox ring is full":
+        "the ring's cap backstop — no standing fixture fills a"
+        " mailbox this cut (the E2E drains as it goes; the cap"
+        " word's bytes are the battery's pins)",
+    "task: the mailbox surface needs the runner's native roads":
+        "the wasm road's reach of a mailbox body (no runner there);"
+        " the native roads intercept at the lower — the amd64 verb's"
+        " compile-time refusal on the sleep/mailbox anchors names"
+        " the same truth",
+    "the runner is deadlocked (no ready task, no armed timer)":
+        "forceable and forced — libs/compiler/ulc_mb_dead.rho (a"
+        " waiter parked on a mailbox no live task can send, the"
+        " wheel unarmed); judged by the ulc E2E fly, five byte-stable"
+        " runs: the same fly class as the table's ulc rows",
 }
 
 # ---- self-minted traps reachable only through a compiler defect ----
@@ -180,7 +194,7 @@ SELF_NONLITERAL_ALLOW = {
     "libs/compiler/backends/native/isel_emit_amd64.rho:1789":
         "the trap label seat builds the DWARF label's message at"
         " runtime — the literals are label fragments",
-    "libs/compiler/backends/native/isel_emit_arm64.rho:1622":
+    "libs/compiler/backends/native/isel_emit_arm64.rho:1650":
         "the trap label seat builds the DWARF label's message at"
         " runtime — the literals are label fragments",
     "libs/compiler/ir/lowidx.rho:215":

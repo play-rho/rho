@@ -869,6 +869,68 @@ byte-identical pristine-base, fmt fixpoints clean on every
 touched file (--fmtbatch --check — the bare-fmt stdout trap
 named in session 220's gate find).
 
+THE MAC SEAT HEAL (the registered find closed, 2026-12-06 session
+221's second arc): the mac rc-139 was NEVER the env seat — it was
+the death-tail fold's own seam on the darwin lane, TWO lowering
+holes the env family merely surfaced first (native106 — readdir,
+no env use — was ALSO rc 139 at pristine HEAD; any executed
+counted-buffer death faulted). (1) THE LANE-0 RAW DEREF: the
+fold's hdr arithmetic (hdr = p - 24) rides an I32-lane Sub dst —
+an Option row's payload extracts through a plain slot read, no
+Buf2 base for the widening's rule to flip — and the isel's
+Load/Store REGISTER-base lanes reached the deref RAW: `ldrsw x6,
+[x5]` with x5 = the 0x211de8-class window offset, x27 =
+0x300000000 beside it. The Load arm's own comment had NAMED the
+seat ("the LANE-0 BASE LAW") without emitting it. THE MIRROR
+(sel_lane0_base_arm64, both arms): below 2GiB the base rebuilds
+through x27 in a scratch register (idempotent for full pointers,
+cbz-guarded for the null lane — zero stays raw zero), the seat's
+own register untouched (the header offset stays raw for the
+release call — k.release's dual test normalizes it); the Store
+arm resolves the VALUE first so the mirror knows the value's
+claim (a const value parks x17 — the make fill's zero byte — and
+the mirror takes x16; the first flight caught the collision as
+strb w17,[x17], x17 = 0, environ's own first fill byte). (2) THE
+PHANTOM GUARD: the mac window does NOT mirror the kernel header
+at +12 — the cell is walker 1's stamp word (the walker table
+rides [x27, id*8]), so the guard read 1 and every non-null
+payload classed heap. THE MAC POOLTOP LAW: in fns carrying a
+lane-0 memory seat (the per-fn scan lane0_memseat_arm64, computed
+once per fn), Load(I32, I64(12), 0) answers the CONSTANT
+0x7F000000 — the k.sretain/k.srelease leaves' own membership
+ceiling (p >= it is literal-or-null/skip, below is heap/release,
+null folds into the same unsigned compare) — the darwin twin of
+the ELF road's 0x600000 from b995a698. THE GATE BUYS
+BYTE-INERTNESS FOR THE PLANE THE MIRROR NEVER TOUCHES: lane-1
+bases pass the mirror with zero new words, and a lane-1 STORE
+whose value needs no materialization keeps its exact sequence —
+the standing artifacts do not move. The one deliberate reorder
+rides INSIDE the store arm (the LEA now sits after the value's
+seating so the mirror knows the value's claim): a lane-1 store
+whose value materializes (a const's x17 ladder, a spill's x10
+reload) emits the same words in a new order — those artifacts'
+bytes move by design, the seat's own comment names it, and the
+panic census re-point (1622 → 1650) is that reorder's receipt —
+and THE REGISTERED RESIDUAL rides that gate honestly: a green fn
+(no
+lane-0 seats) still answers its guard from the walker stamp
+(1), so a literal-pool pointer's folded death in such a fn
+mis-releases (should SKIP) — silent, rare (the corpus is green),
+and the ungated ceiling law + the byte re-pins own the class as a
+E2E without the env family (the scope-death rc==1 arm, the
+shared-pair store-back arm, the literal SKIP arm), the
+interpreter and the mac artifact answering the same deterministic
+line — wired as gate leg 2t (the wasm oracle + the mac exec,
+tier 1; the ELF roads build-judge — the offset plane is not
+theirs). THE LIVE PROOFS (all rc 0, the gate's own rows):
+native113's three rows (empty env, the fuel lever, the 4KiB
+edge), native114's argv rows (argv[0] the REAL path now),
+native106 — rc 139 at pristine HEAD — answering its readdir
+walk. VERIFIED: the exec matrix green under the caps, the suite
+765/765, fmt fixpoints clean, every file under the law, the
+panic census re-pointed (the trap seat's line moved again with
+the Store arm's reorder: 1622 → 1650, the same row).
+
 ### CUT 6 — `Mailbox[T]` + `sleep_ns` + the timer wheel
 
 The ulc-aware seats the §27-2 refusal names as its alternative: a
@@ -878,6 +940,174 @@ retires), the timer wheel behind `sleep_ns`. One runner, no locks
 law, the timer's ordering law (FIFO at equal deadlines), the
 fuel-parity fixture (yield points burn their parity — two ops two
 burns holds across a switch).
+
+THE DESIGN (authored 2026-12-06, session 221, docs-first — the
+implementation slices land against this text):
+
+THE MAILBOX IS A HEAP OBJECT, THE KERNELS ARE BYTE-COPYING. A
+`Mailbox[T]` handle is a k.alloc'd block: {cap, head, tail,
+waiter-head} over a value ring the block owns, plus the waiter
+slot-number list (a singly-linked list THROUGH the block — the
+slot rows gain nothing, the parked task is simply not re-enqueued
+on the ready ring and the mailbox's list is the only record of
+it). The kernel family — `k.mb_new() -> id`, `k.mb_send(id, src,
+size)` (copy the value bytes into the ring; if a waiter is
+parked, pop its slot number, copy the bytes into the dst that
+waiter's recv registered in the mailbox's wdst table, mark
+READY, enqueue at the ready tail — THE WDST LAW, LANDED: the
+row's +40 lane is the typed join's own slot pointer (cut 4), and
+a wake value parked there would corrupt that join, so the wake
+copies into the waiter's registered dst — the one-copy law
+whole, no new row lane, the row's +40 untouched),
+`k.mb_recv(id, dst, size)` (non-empty: pop the ring, copy out,
+return; empty: state=5 WAITING, register this task's dst in the
+wdst table, push its slot number on the waiter list, switch —
+the value arrives through the registered wdst lane at the
+send's wake). The generic face lands as FREE GENERIC
+fns exactly like cut 4's spawn_t pair (`mailbox_send[T](m:
+Mailbox[T], v: T)`, `mailbox_recv[T](m: Mailbox[T]) -> T`) —
+with ONE LANDED SHAPE DELTA at the constructor: the design's
+`mailbox_new[T]()` free generic became the associated
+`Mailbox.new()` (the Vec.default law — the checker cannot bind a
+zero-arg free generic's T and refuses "cannot infer the type
+argument(s)", so the owner-prefixed shape rides, the owner's own
+T binding from the annotation; the cut-4 associated refusal does
+not apply — that hole was a fn's OWN var nested in a param's
+App); the ginst mints know T's size and pass it whole. T'S LANE LAW: scalar T (i64/u64/f64/bool/
+i32-class) rides the ring whole; WIDE T refuses by name at build
+(`the mailbox value's type is a wide row — the scalar lanes are
+this cut's ring law`) — the cut-4 ret-seats hole is NOT reopened
+here, it is the same row. THE STATE LAW: 5 WAITING joins the
+runner's states beside 1 READY/RUNNING and 2/4 DEAD — a stale
+join of a WAITING task answers the stale-join refusal as today
+(the generation bits never move on a park).
+
+THE TIMER WHEEL IS A HEAP ROW LIST BESIDE THE RUNNER'S OWN CLOCK.
+`sleep_ns(ns: i64)` computes deadline = the runner's clock cell +
+ns, appends a {deadline, slot} row to a k.alloc'd wheel array,
+marks the task WAITING-TIMER, and switches. THE RUNNER'S IDLE LAW
+(the determinism's own seat): the switch, finding the ready ring
+empty, (a) wakes every due timer row (deadline <= the clock) and
+enqueues their slots; (b) if rows exist but none is due, reads
+the host monotonic clock, publishes it into the clock cell, and
+re-scans — the busy-poll idle is the PROFILE-FIRST v1 (named in
+the row, the power-shaped park is a revisit-condition, not a
+promise); (c) if NO timer is armed and a task sits WAITING on a
+mailbox, the runner checks the deadlock law — no ready task, no
+armed timer, a waiter parked on a mailbox no live task can ever
+send — and trips the named panic `panic: the runner is deadlocked
+(no ready task, no armed timer)` rc 101 (the deadlock-by-wait
+class retires by NAME, the §27-2 refusal's runtime twin). THE
+CLOCK: one band cell, the host monotonic nanoseconds, read ONLY
+at the idle scan and at sleep_ns's deadline computation — the
+yield points never read it (the fuel/limit checks stay
+clock-free), so a program's ANSWER stays independent of timing
+(the marker law's repeat-run verification holds; the ordering
+pins ride FIFO-at-equal-deadlines and the one-runner
+yield-point determinism).
+
+THE REFUSAL MATRIX STAYS CLOSED: Mailbox.send/recv are YIELDING
+seats — they join NEITHER the blocking table NOR the refusal
+walk; the walk's non-overreach control grows a fixture (a task
+body that calls mailbox_recv BUILDS while the same body with
+Channel.recv still refuses — the pair proves the seat table's
+edge). THE WASM/INTERP BACKSTOP: the raw Mailbox kernels join
+the ULC family's refusal class on the roads without a runner —
+a wasm/interp run of a mailbox program answers the named refusal
+through the same must-fail law the typed test rides (the
+threads-suite pin grows the row).
+
+THE SLICES (each lands whole with its tests before the next
+starts): SLICE 1 — the mac arm64 road whole (the band grows the
+clock cell — ULC_TIME — and the re-pins ride the measured deltas
+with attribution; std/task's surface; the three fixtures: the
+mailbox E2E under the marker law — two tasks, one sends i64s one
+recvs, the count seat pins the wake; the timer's ordering law —
+three sleeps of equal deadline answer FIFO; the fuel-parity
+fixture — two ops two burns holds across a mailbox switch; the
+fly grows the rows; battery_ulc pins the new band words and the
+kernel bytes); SLICE 2 — the amd64 + arm64 ELF twins of every
+kernel and the fly's docker exec legs (the ELF seats heal's
+lanes carry this now); SLICE 3 — the wasm/interp backstop rows,
+the spec §9 symbol rows riding cut 7's close, and the panic
+catalog's deadlock row.
+
+SLICE 1 LANDED (2026-12-06, session 221's review pass — the
+implementation arrived delegated, the review + the live drive
+owned it into the tree). THE KERNELS (rt_arm64_mac_ulc): the
+mailbox block {cap 64 ring, the waiter table, the wdst table,
+the links} with k.mb_new/send/recv — the send's wake copies into
+the REGISTERED DST (the design's +40 lane was the typed join's
+own pointer; the wake value would corrupt it — the wdst-table law
+amended into the design above), recv parks state 5 WAITING; the
+wheel births at cap 8 and DOUBLES on the ninth concurrent arm
+(the count rows copy whole, both fields each); sleep_ns arms
+{deadline, slot} rows and parks; the idle law rides the drained
+queue at the PARK seats and the death's dispatch-to-main seat —
+(a) the cell-scan wakes due rows (the cell holds a PAST
+monotonic reading, so cell >= deadline implies now >= deadline:
+never early, maybe late — the determinism law's own arithmetic),
+(b) none-due reads the stub, publishes, re-scans, (c) wheel
+empty + MAIN'S OWN ROW at state 5 = the named deadlock rc 101.
+THE ROW-0 GATE (the review's own find, landed): a waiter parked
+while main is merely yielded-out is NOT a deadlock — main is the
+dispatch-to-main fallback; only main parked (row 0 state 5)
+names the panic. THE TIGHT-STACK STAND-DOWN guards the stub:
+sp within 4KiB of the limit skips the libc call (its frames
+would descend past the task's reserve band) — verdict 0 when
+main is dispatchable, the deadlock when main itself is parked
+(the armed-timer corner rides the same text; the catalog's prose
+names it). THE QUEUE LAW (the review's biggest find, the ovf rc
+139's own seat): the yield re-enqueues the current BEFORE the
+head test — cut 3's order restored — so a lone task's yield pops
+ITSELF and the drained state is never a lie at the yield seat;
+the yield's idle intercept retired (the park seats own the
+drained law whole); the first flight's enqueue-after-pop order
+made every sole-task yield read the queue drained and stole the
+run into a main↔child dispatch ping-pong whose stale-ctx resume
+faulted at pc 0 — ovf (no mailbox in sight) named it. THE FACE:
+Mailbox[T] handle + Mailbox.new()/mailbox_send/mailbox_recv +
+sleep_ns — the SHAPE DELTA the design records above (the
+zero-arg free generic cannot bind T; the Vec.default law); the
+plain bodies (wasm/interp) all panic by name (the slice-3
+backstop's interim form). THE MINTS: per-site T from the
+checker's own stamp on the call node (e.texprs[0]) — the
+registry last-match scan answered the last instantiation's T for
+every site (the dual-T sizing corruption; ulc_mb_dual + the
+battery's block-size pins own the counterfactual). THE BAND:
+ULC_TIME 37160 + ULC_WHEEL 37168 (ULC_CELLS 32 → 48, RESERVE
+3168 → 3184, GCELL_BASE 37160 → 37176) — re-pinned measured, the
+stale comments healed. THE FIXTURES: mb_e2e (the count seat),
+mb_timer (FIFO at equal deadlines — "ulc timer 9 8 1 2 3"),
+mb_fuel (the park/wake parity — RHO_TASK_FUEL 1/2/3 trip at the
+join, the park, and the wake byte-stable), mb_dead (the deadlock
+live), mb_recv_ok (the ready fast path), mb_wheel (the GROW
+live — ten concurrent arms, "ulc wheel 1 2 3 4 5 6 7 8 9 10"),
+mb_dual (the two instantiations, each block its own esz — "ulc
+mb dual ok 17"), ulc_blk_mbchan (the walk's non-overreach pair);
+the fly 22 mac fixtures + the amd64 fifteen, the battery pins
+the band cells and the kernel texts (18 blocks). THE CARVE THE
+LAW FORCED: the registration growth pushed driver/native_dl.rho
+past the 2,000-line law (2,023) — build_native_os_dl_s moved
+verbatim into driver/native_dl_s.rho (one pubbed fn, the
+write_exit/native_so sibling shape; the re-export through
+driver/lib.rho — the pub-use law: the facade only — native.rho's
+import re-pointed; the macho-dylib battery's pins proved the
+move byte-neutral). THE CATALOG: three rows in both tables (the
+ring full, the surface backstop, the deadlock) — panic_cov ok,
+the self-test 20/20. VERIFIED: the fly exit 0 whole (22 mac
+fixtures 5/5 byte-stable + the env section + the amd64 build
+judgments), battery_ulc 18/18, selftest 2792/0, the suite
+765/765, the threads suite 13/13, ovf's named verdict live
+(rc 101, the chain in stderr), leg 14 green, leg 2t green at
+tier 1, fmt fixpoints clean, every file under the law.
+REGISTERED FOR SLICE 2: the amd64 + arm64 ELF twins (the road
+gate refuses the anchors today), the stale-cell stand-down's
+early-wake residual (the cell-scan wakes a row whose deadline
+passed the CELL but not now — answers unchanged, the wake may
+lag one poll), and the 912-byte stub-risk window inside the
+stand-down's margin when the idle must read the clock on a
+parked-main image.
 
 ### CUT 7 — the spec cuts land LAST
 

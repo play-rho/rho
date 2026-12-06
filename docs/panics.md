@@ -42,6 +42,9 @@ Every panic prints exactly `panic: <message>` on stderr and exits
 | `task: joined a panicked task` | the typed `std.task` join (cut 4's `task_join_t`) on a row whose body died panicked — the death word's bit 63 marks the row DEAD-PANICKED, the runner continues past it, and the join refuses by name at its seat (the join site's frame in the print, exit 101 on the classic lane) |
 | `task: the task fuel is spent` | a cooperative point (`std.task.yield`, the join's wait) with the `RHO_TASK_FUEL` budget burned to zero — the runner's per-task fuel seat reads 0 and the next yield refuses (unset is unlimited; the env lever is the forceable road, no fixture drives it) |
 | `task: the typed task surface needs the runner's native roads` | the typed face's plain body reached — the wasm road (no runner there; a generic `T` has no dummy return, so the body's refusal is the named backstop); the native runner roads intercept at the lower and never run it |
+| `task: the mailbox ring is full` | a `mailbox_send` into a mailbox whose value ring is at capacity — the bounded ring's cap backstop (W.ulc cut 6; the ring's cap word is the send kernel's own guard) |
+| `task: the mailbox surface needs the runner's native roads` | a mailbox program's plain body reached on a road without the runner (the wasm/interp backstop, W.ulc cut 6's twin of the typed row above); the native runner roads intercept at the lower and never run it |
+| `the runner is deadlocked (no ready task, no armed timer)` | the idle law found the ready ring empty, the timer wheel empty, and a waiter parked on a mailbox no live task can ever send — the deadlock-by-wait class retires by name at the idle scan (W.ulc cut 6, rc 101) |
 
 ## The boundary statements behind the table
 
@@ -100,6 +103,9 @@ the page's last pending row):
 | `task: joined a panicked task` | `libs/compiler/ulc_panic_join.rho` (the body panics mid-run, the runner continues, the typed join refuses at its seat) — the same fly |
 | `task: the task fuel is spent` | the `RHO_TASK_FUEL` env lever's own refusal at the cooperative points (the burn seat rides every yield; the seat's bytes are the battery's pins) — the env-lever class, no fly fixture rides it this cut |
 | `task: the typed task surface needs the runner's native roads` | the wasm road's reach of the plain body (no runner there); the native roads intercept at the lower — the compile-time refusal on the proc lanes names the same truth |
+| `task: the mailbox ring is full` | the ring's cap backstop — no standing fixture fills a mailbox this cut (the E2E drains as it goes; the cap word's bytes are the battery's pins) — the prose-anchor class, the reason in the tool carries the same words |
+| `task: the mailbox surface needs the runner's native roads` | the wasm road's reach of a mailbox body (no runner there); the native roads intercept at the lower — the amd64 verb's compile-time refusal on the sleep/mailbox anchors names the same truth (the battery's road-gate row pins the text) |
+| `the runner is deadlocked (no ready task, no armed timer)` | `libs/compiler/ulc_mb_dead.rho` (a waiter parked on a mailbox no live task can send, the wheel unarmed) — judged by the ulc E2E fly, five byte-stable runs: the runner is the native mac road, no suite `// err:` pin can drive it (the same fly class as the table's ulc rows) |
 
 A current panic row without its anchor is a defect in this page —
 the catalog and the map move in the same commit or neither moves. A

@@ -45,7 +45,9 @@ grep -q "^begin e2e " build/ulc_fx.bytes.txt || { head -3 build/ulc_fx.bytes.txt
 
 python3 -I - <<'PYEOF'
 names = ["e2e", "recycle", "stale_join", "join_once", "full", "death_outside", "result", "panic_join", "nest", "ovf", "blk_ok",
-         "t2_fuel", "t2_join2", "t2_env", "t2_str"]
+         "t2_fuel", "t2_join2", "t2_env", "t2_str",
+         "mb_e2e", "mb_timer", "mb_fuel", "mb_dead", "mb_recv_ok",
+         "mb_wheel", "mb_dual"]
 lines = open("build/ulc_fx.bytes.txt").read().split()
 pos = 0
 for nm in names:
@@ -113,6 +115,25 @@ expect t2_fuel      0   "ulc t2 fuel ok"                            ""
 expect t2_join2     101 "ulc t2 join2 first 42"                     "task: stale join (the handle's generation is gone)"
 expect t2_env       0   "ulc t2 env 42"                             ""
 expect t2_str       0   "ulc t2 str typed str"                      ""
+# THE CUT-6 SLICE-1 LANES (the yielding seats' five): the mailbox
+# E2E (the park-before-send wake pinned by the spawn order), the
+# timer's FIFO law (three equal deadlines answer in the arm order
+# after main's two immediate answers), the fuel parity (the unset
+# run here; the trip seats ride the env section below), the
+# deadlock panic (main parks on a mailbox nobody answers), and the
+# walk's non-overreach mailbox half (a task body calling
+# mailbox_recv builds and runs)
+expect mb_e2e       0   "ulc mb e2e ok 60"                          ""
+expect mb_timer     0   "ulc timer 9 8 1 2 3"                       ""
+expect mb_fuel      0   "ulc mb fuel ok 16"                         ""
+expect mb_dead      101 ""                                          "panic: the runner is deadlocked (no ready task, no armed timer)"
+expect mb_recv_ok   0   "ulc mb recv ok 7"                          ""
+# the wheel GROW (the ninth arm re-grows: cap doubles, the
+# count rows copy whole) and the dual-T sizing (the two
+# instantiations in one program, each block its own esz) — the
+# first-flight fixes' own live rows
+expect mb_wheel     0   "ulc wheel 1 2 3 4 5 6 7 8 9 10"            ""
+expect mb_dual      0   "ulc mb dual ok 17"                         ""
 echo "ulc_e2e_fly: all fixtures green, $RUNS runs each"
 
 # ---- THE ENV-JUDGMENT SECTION (the levers' own live runs) ----
@@ -169,16 +190,43 @@ expect_env() {
 expect_env t2_fuel "RHO_TASK_FUEL=1"   101 ""                     "task: the task fuel is spent"
 expect_env t2_fuel "RHO_TASK_STACK=1024" 0 "ulc t2 fuel ok"       ""
 expect_env ovf     "RHO_TASK_STACK=1024" 101 "ulc ovf armed"       "stack overflow"
-echo "ulc_e2e_fly: the env-judgment section green (the fuel trip live, the floor + the ovf stack pin)"
+# THE CUT-6 FUEL-PARITY LAWS (the mailbox park/wake burn exactly as
+# task_yield — one budget unit per op, the named panic every trip):
+# 1 trips at main's join yield (the t2 law's own seat), 2 trips at
+# THE MAILBOX PARK (the recv entry checks run before any waiter
+# registration), 3 parks the receiver first and trips at THE
+# MAILBOX WAKE (the resume burn) — all three byte-stable, stdout
+# empty, the join refusal tailing the panicked row's trip
+expect_env mb_fuel "RHO_TASK_FUEL=1"   101 ""                     "task: the task fuel is spent"
+expect_env mb_fuel "RHO_TASK_FUEL=2"   101 ""                     "task: the task fuel is spent"
+expect_env mb_fuel "RHO_TASK_FUEL=3"   101 ""                     "task: the task fuel is spent"
+# THE STAND-DOWN GATE (the tight-stack row-0 law's own live
+# row): under the 1KiB floor every idle seat reads sp-tight, so
+# mb_dead's park trips the deadlock through the STAND-DOWN's
+# row-0 gate (main parked, nothing safe left to run) — the same
+# named verdict the plain dlchk path answers at the default stack
+expect_env mb_dead "RHO_TASK_STACK=1024" 101 ""                     "panic: the runner is deadlocked"
+echo "ulc_e2e_fly: the env-judgment section green (the fuel trip live, the floor + the ovf stack pin, the mailbox park/wake parity)"
 
 # ---- THE AMD64 LEG (cut 3's registered remainder) ----
-# the amd64 streams sit after the mac streams; parse and judge them
-# at BUILD level (the exec is conditional below)
+# the amd64 streams sit after the mac streams; the mac section grew
+# cut 6's five slice-1 lanes (mac-only — the amd64 road refuses the
+# mailbox/sleep anchors this cut), so the skip walk reads the whole
+# twenty-name mac list and the parse list stays the fifteen-fixture
+# amd64 family (the exec is conditional below)
 python3 -I - <<'PYEOF'
+mac_names = ["e2e", "recycle", "stale_join", "join_once", "full", "death_outside", "result", "panic_join", "nest", "ovf", "blk_ok",
+             "t2_fuel", "t2_join2", "t2_env", "t2_str",
+             "mb_e2e", "mb_timer", "mb_fuel", "mb_dead", "mb_recv_ok",
+         "mb_wheel", "mb_dual"]
 names = ["e2e", "recycle", "stale_join", "join_once", "full", "death_outside", "result", "panic_join", "nest", "ovf", "blk_ok",
          "t2_fuel", "t2_join2", "t2_env", "t2_str"]
 lines = open("build/ulc_fx.bytes.txt").read().split()
 pos = 0
+for nm in mac_names:
+    while lines[pos] != "begin":
+        pos += 1
+    pos = pos + 3 + int(lines[pos + 2])
 texts = {
     "e2e": ["ulc ok 66"],
     "recycle": ["ulc recycle ok"],
@@ -197,11 +245,6 @@ texts = {
     "t2_str": ["ulc t2 str ", "typed str"],
 }
 import sys
-# skip the mac streams whole (the same walk the mac parser ran)
-for nm in names:
-    while lines[pos] != "begin":
-        pos += 1
-    pos = pos + 3 + int(lines[pos + 2])
 for nm in names:
     while pos < len(lines) and lines[pos] != "begin":
         pos += 1

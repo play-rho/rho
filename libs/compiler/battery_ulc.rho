@@ -22,6 +22,8 @@ use backends.native.mn_mov_mr_r;
 use backends.native.mn_mov_r_mr;
 use backends.native.ULC_BASE;
 use backends.native.ULC_RESERVE;
+use backends.native.ULC_TIME;
+use backends.native.ULC_WHEEL;
 use backends.native.ULC_AMD64_BASE;
 use backends.native.rt_fns_bytes_amd64_symtab;
 use driver.build_native_mac;
@@ -199,14 +201,24 @@ test "ulc cut 2: the amd64 disp8/no-disp seat forms pin their encodings" {
 test "ulc cut 3: the runner band seats its words and the E2E builds byte-identical twice" {
   // THE BAND-SEAT DECISION's own numbers: the runner band starts one
   // reservation past the thread table's claim word (33992) and
-  // GCELL_BASE moved past it (33992 + 3168 = 37160 — cut 4's four
-  // band cells ride the table's tail: ULC_LIMIT 37128, ULC_STKSZ
-  // 37136, ULC_FUEL 37144, ULC_DEATHV 37152) — the spawn
+  // GCELL_BASE moved past it (33992 + 3168 = 37160 at cut 4 — cut
+  // 4's four band cells ride the table's tail: ULC_LIMIT 37128,
+  // ULC_STKSZ 37136, ULC_FUEL 37144, ULC_DEATHV 37152) — cut 6's
+  // slice 1 grew the tail two cells (THE RE-PIN, measured on the
+  // consts, never derived: ULC_CELLS 32 -> 48, ULC_RESERVE 3168 ->
+  // 3184, GCELL_BASE 37160 -> 37176): ULC_TIME 37160 (the clock
+  // cell — the host monotonic nanoseconds, read only at the idle
+  // scan and sleep_ns's deadline computation) and ULC_WHEEL 37168
+  // (the timer wheel's block pointer). The spawn
   // mark sits outside the seed fill's 280-byte reach ([32904, 33184))
   // and outside every allocator class span (the heap bumps from
-  // GCELL_BASE + gbytes), the reach laws whole by construction
+  // GCELL_BASE + gbytes), the reach laws whole by construction; the
+  // amd64 lane's own pin (ULC_AMD64_BASE == 6291456 + ULC_BASE)
+  // does not move — the base consts never changed
   assert(ULC_BASE == 33992);
-  assert(ULC_RESERVE == 3168);
+  assert(ULC_RESERVE == 3184);
+  assert(ULC_TIME == 37160);
+  assert(ULC_WHEEL == 37168);
   // the E2E fixture's mac-native build carries the runner band's
   // structural words: the mark ladder (movz x9, #34040 — THE SPAWN
   // MARK's cell, x27-relative), the birth x27 seed (str x27, [x13,
@@ -960,6 +972,151 @@ test "ulc typed face: the join2/env/str proofs carry their own texts" {
     },
     Result.Err(e) => {
       printf("ulc t2 str build refused: {}\n", e);
+      assert(false);
+    },
+  }
+}
+test "ulc cut 6: the yielding seats' images pin the band cells and the kernel texts (the mac lane)" {
+  // THE CUT-6 BAND CELLS' OWN NEEDLES (the slice-1 images carry the
+  // final kernels whole, the cut-4 row's own pattern): the clock
+  // cell's ladder (movz x9, #0x9128 — ULC_TIME 37160, the idle
+  // scan's publish target and sleep_ns's deadline seat) and the
+  // wheel cell's (movz x10, #0x9130 — ULC_WHEEL 37168, the block
+  // pointer the sleep arms and the idle compacts), plus the named
+  // texts the kernels carry: the ring's full trap, the deadlock's
+  // panic, the fuel's burn (the parity texts), and each fixture's
+  // own answer. THE FLY JUDGES THE RUNS; this row pins the bytes so
+  // a lost kernel names itself
+  match build_native_mac("libs/compiler/ulc_mb_e2e.rho") {
+    Result.Ok(b) => {
+      // movz x9, #0x9128 (ULC_TIME — the clock cell)
+      assert(has_bytes(b, kb(vec_of([9u8, 37u8, 146u8, 210u8]))));
+      // movz x10, #0x9130 (ULC_WHEEL — the wheel pointer)
+      assert(has_bytes(b, kb(vec_of([10u8, 38u8, 146u8, 210u8]))));
+      // the send kernel's full-ring trap text
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 109u8, 97u8, 105u8, 108u8, 98u8, 111u8, 120u8, 32u8, 114u8, 105u8, 110u8, 103u8, 32u8, 105u8, 115u8, 32u8, 102u8, 117u8, 108u8, 108u8]))));
+      // the recv kernel's fuel-burn text (the park/wake parity seats)
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 116u8, 97u8, 115u8, 107u8, 32u8, 102u8, 117u8, 101u8, 108u8, 32u8, 105u8, 115u8, 32u8, 115u8, 112u8, 101u8, 110u8, 116u8]))));
+      // the fixture's own answer
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 109u8, 98u8, 32u8, 101u8, 50u8, 101u8, 32u8, 111u8, 107u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc mb e2e build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_mb_timer.rho") {
+    Result.Ok(b) => {
+      // the wheel cell rides (the sleep arms, the idle compacts)
+      assert(has_bytes(b, kb(vec_of([10u8, 38u8, 146u8, 210u8]))));
+      // the FIFO law's format prefix (the pool text — the run
+      // answer "ulc timer 9 8 1 2 3" is the fly's own judgment)
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 116u8, 105u8, 109u8, 101u8, 114u8, 32u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc mb timer build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_mb_dead.rho") {
+    Result.Ok(b) => {
+      // THE DEADLOCK PANIC's text (the idle law's own trap — the
+      // fly judges the run, this pins the seat's message whole)
+      assert(has_bytes(b, kb(vec_of([116u8, 104u8, 101u8, 32u8, 114u8, 117u8, 110u8, 110u8, 101u8, 114u8, 32u8, 105u8, 115u8, 32u8, 100u8, 101u8, 97u8, 100u8, 108u8, 111u8, 99u8, 107u8, 101u8, 100u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc mb dead build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  match build_native_mac("libs/compiler/ulc_mb_recv_ok.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 109u8, 98u8, 32u8, 114u8, 101u8, 99u8, 118u8, 32u8, 111u8, 107u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc mb recv ok build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  // the fuel parity fixture's own texts (the answer + the knob the
+  // env rows judge)
+  match build_native_mac("libs/compiler/ulc_mb_fuel.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 109u8, 98u8, 32u8, 102u8, 117u8, 101u8, 108u8, 32u8, 111u8, 107u8]))));
+      assert(has_bytes(b, kb(vec_of([82u8, 72u8, 79u8, 95u8, 84u8, 65u8, 83u8, 75u8, 95u8, 70u8, 85u8, 69u8, 76u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc mb fuel build refused: {}\n", e);
+      assert(false);
+    },
+  }
+  // THE WHEEL GROW'S OWN IMAGE (the tenth arm re-grows — the cap
+  // doubles, the count rows copy whole): the format prefix rides the
+  // pool whole (both the answer arm and the failure arm), the run is
+  // the fly's judgment
+  match build_native_mac("libs/compiler/ulc_mb_wheel.rho") {
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 119u8, 104u8, 101u8, 101u8, 108u8, 32u8]))));
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 119u8, 104u8, 101u8, 101u8, 108u8, 32u8, 98u8, 97u8, 100u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc mb wheel build refused: {}\n", e);
+      assert(false);
+    },
+  }
+}
+test "ulc cut 6: the walk's mailbox twin refuses and the road gate holds (the seat table's edge)" {
+  // THE PAIR'S REFUSING HALF: the same task-body shape as
+  // ulc_mb_recv_ok with Channel.recv in the seat — the blocking
+  // seat refuses the spawn AT BUILD naming the seat, while the
+  // mailbox twin (the yielding seat) builds clean and rides the
+  // fly: the walk refuses the blocking seat, never the yielding one
+  match build_native_mac("libs/compiler/ulc_blk_mbchan.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "Channel.recv"));
+      assert(str_contains(e, "the capability interlock"));
+    },
+    Result.Ok(_) => {
+      printf("ulc blk mbchan SILENTLY BUILT (the seat table's edge is gone)\n");
+      assert(false);
+    },
+  }
+  // THE ROAD GATE: the mailbox E2E through the amd64 verb refuses
+  // by name — the sleep and mailbox anchors ride the mac arm64 road
+  // this cut (the ELF twins are cut 6's second slice); the arm64
+  // verb's own gate answers the same text (the anchors' law)
+  let none3: Vec[string] = Vec.default();
+  match build_native_os_dl("libs/compiler/ulc_mb_e2e.rho", "amd64", 0, false, none3, none3, none3, "") {
+    Result.Err(e) => {
+      assert(str_contains(e, "the sleep and mailbox anchors ride the mac native road this cut"));
+    },
+    Result.Ok(_) => {
+      printf("ulc mb e2e amd64 SILENTLY BUILT (the road gate is gone)\n");
+      assert(false);
+    },
+  }
+}
+test "ulc cut 6: the mailbox NEW mint sizes each site's block by its own T (the dual-element law)" {
+  // THE PER-SITE T PIN (ulc_mb_dual instantiates Mailbox.new() for
+  // TWO element types in one program): the mint's block request is
+  // 1064 + 64*esz, and each site's request rides the node's own
+  // texprs stamp — movz x0, #1576 (the i64 site's 1064+512) and
+  // movz x0, #1320 (the i32 site's 1064+256) each appear exactly
+  // once. The retired ginst-registry scan matched the LAST entry,
+  // so both sites emitted 1320 and the i64 site's size word was
+  // gone (the 64*8-bytes-past write this row pins shut). The
+  // fixture's own answer rides beside them (the run is the fly's)
+  match build_native_mac("libs/compiler/ulc_mb_dual.rho") {
+    Result.Ok(b) => {
+      // movz x0, #1576 (the Mailbox[i64] site's block request)
+      assert(has_bytes(b, kb(vec_of([0u8, 197u8, 128u8, 210u8]))));
+      // movz x0, #1320 (the Mailbox[i32] site's block request)
+      assert(has_bytes(b, kb(vec_of([0u8, 165u8, 128u8, 210u8]))));
+      // the fixture's own answer
+      assert(has_bytes(b, kb(vec_of([117u8, 108u8, 99u8, 32u8, 109u8, 98u8, 32u8, 100u8, 117u8, 97u8, 108u8, 32u8, 111u8, 107u8]))));
+    },
+    Result.Err(e) => {
+      printf("ulc mb dual build refused: {}\n", e);
       assert(false);
     },
   }

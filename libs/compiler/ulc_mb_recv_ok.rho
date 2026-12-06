@@ -1,0 +1,32 @@
+// ulc_mb_recv_ok — the refusal matrix's non-overreach control's
+// mailbox half: a task body calling mailbox_recv BUILDS (the
+// yielding seat joins neither the blocking table nor the reach
+// walk) and runs. The twin ulc_blk_mbchan pins the same body shape
+// with Channel.recv refusing at build — the pair proves the seat
+// table's edge. Main pre-fills the mailbox, so the body's recv
+// answers without parking (the park-and-wake proof rides the E2E
+// whole). rc 0, "ulc mb recv ok 7", byte-stable per run.
+// concurrent: true
+use std.task.Mailbox;
+use std.task.mailbox_send;
+use std.task.mailbox_recv;
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  let m: Mailbox[i64] = Mailbox.new();
+  let v: i64 = 7;
+  mailbox_send(m, v);
+  let mut got: i64 = 0;
+  unsafe {
+    let t = spawn_t(fn() -> i64 {
+      return mailbox_recv(m);
+    });
+    got = task_join_t(t);
+  }
+  if got == 7 {
+    printf("ulc mb recv ok {}\n", got);
+    return 0;
+  }
+  printf("ulc mb recv ok bad {}\n", got);
+  return 1;
+}

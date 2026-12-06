@@ -1,0 +1,132 @@
+// ulc_mb_wheel — the timer wheel's GROW as a live run: the wheel
+// births at cap 8, so the tenth concurrent sleeper crosses the arm
+// that re-grows (the doubling: new.cap = cap*2, the count rows copy
+// whole — both fields; the first flight's own lesson named at the
+// grow's comment). Ten sleepers arm in 1-10 order at the SAME
+// deadline; the wake order is the arm order (FIFO at equal
+// deadlines — the idle scan compacts in place, the append order
+// survives the grow's copy); each sleeper appends its mark at its
+// wake and the join order pins the count. Deterministic (the marks
+// ride the one-runner law; the deadlines are equal, so no timing
+// reads into the answer), byte-stable across runs. The mac native
+// road flies it:
+//   "ulc wheel 1 2 3 4 5 6 7 8 9 10", rc 0
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+use std.task.sleep_ns;
+static mut m0: i64 = 0;
+static mut m1: i64 = 0;
+static mut m2: i64 = 0;
+static mut m3: i64 = 0;
+static mut m4: i64 = 0;
+static mut m5: i64 = 0;
+static mut m6: i64 = 0;
+static mut m7: i64 = 0;
+static mut m8: i64 = 0;
+static mut m9: i64 = 0;
+static mut ordn: i64 = 0;
+fn mark(which: i64) {
+  unsafe {
+    if ordn == 0 {
+      m0 = which;
+    } else {
+      if ordn == 1 {
+        m1 = which;
+      } else {
+        if ordn == 2 {
+          m2 = which;
+        } else {
+          if ordn == 3 {
+            m3 = which;
+          } else {
+            if ordn == 4 {
+              m4 = which;
+            } else {
+              if ordn == 5 {
+                m5 = which;
+              } else {
+                if ordn == 6 {
+                  m6 = which;
+                } else {
+                  if ordn == 7 {
+                    m7 = which;
+                  } else {
+                    if ordn == 8 {
+                      m8 = which;
+                    } else {
+                      m9 = which;
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    ordn += 1;
+  }
+}
+fn main() -> i32 {
+  unsafe {
+    let t1 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(1);
+      return 1;
+    });
+    let t2 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(2);
+      return 2;
+    });
+    let t3 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(3);
+      return 3;
+    });
+    let t4 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(4);
+      return 4;
+    });
+    let t5 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(5);
+      return 5;
+    });
+    let t6 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(6);
+      return 6;
+    });
+    let t7 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(7);
+      return 7;
+    });
+    let t8 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(8);
+      return 8;
+    });
+    let t9 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(9);
+      return 9;
+    });
+    let t10 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(10);
+      return 10;
+    });
+    let a = task_join_t(t1) + task_join_t(t2) + task_join_t(t3) + task_join_t(t4) + task_join_t(t5);
+    let b = task_join_t(t6) + task_join_t(t7) + task_join_t(t8) + task_join_t(t9) + task_join_t(t10);
+    if a + b == 55 && ordn == 10 && m0 == 1 && m1 == 2 && m2 == 3 && m3 == 4 && m4 == 5 && m5 == 6 && m6 == 7 && m7 == 8 && m8 == 9 && m9 == 10 {
+      printf("ulc wheel {} {} {} {} {} {} {} {} {} {}\n", m0, m1, m2, m3, m4, m5, m6, m7, m8, m9);
+      return 0;
+    }
+    printf("ulc wheel bad {} {}\n", a + b, ordn);
+    return 1;
+  }
+}

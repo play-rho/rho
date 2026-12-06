@@ -87,7 +87,7 @@ tier_ge() { [ "$TIER" -ge "$1" ]; }
 # tiers (the sandbox legs' exec oracles, the docker twins) gate
 # those halves inside their bodies with tier_ge — targets.md §3/§4
 # own which half sits where
-LEG_IDS="1 2 2b 2c 2r 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s 2d 2f 2g 2e 2kl 2jc 2mx 2h 3 4 5 6 6b 6c 7 8 9 9c 9b 10 11 12 13 14 pc eo tb tw sc 15 15b 16 17 ns fb b0"
+LEG_IDS="1 2 2b 2c 2r 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s 2t 2d 2f 2g 2e 2kl 2jc 2mx 2h 3 4 5 6 6b 6c 7 8 9 9c 9b 10 11 12 13 14 pc eo tb tw sc 15 15b 16 17 ns fb b0"
 
 # a typo'd RHO_GATE_ONLY would silently select nothing and answer
 # GREEN — every selection is validated against the registry first
@@ -114,6 +114,7 @@ leg_tier() {
     # owning 74% of the wall (728–758s, over the budget by itself);
     # the batteries fly whole at the pre-commit tier instead
     1|2|2e|4|2jc|2kl|2h|b0|7|9|9c|14|pc|eo|tb|tw|sc|fb|2i|2j|2k|2l|2m|2n|2o|2p|2q|2s) echo 0 ;;
+    2t) echo 1 ;;
     # tier 1 — pre-commit (2b joined here per the same cell)
     2b|2c|2r|2d|2f|2g|3|5|6|6b|6c|8|9b|10|11|12|13|17) echo 1 ;;
     # tier 2 — release
@@ -138,6 +139,7 @@ leg_desc() {
     2o) echo "A-class RC elision E2E: the Ref window class (native112)" ;;
     2p) echo "native env seat E2E: environ answers the real process (native113)" ;;
     2q) echo "args seat E2E: argv answers the real process (native114)" ;;
+    2t) echo "death-tail seat E2E: the mac lane-0 deref + the ceiling guard (native159)" ;;
     2s) echo "Drop dispatch seat: the walker dispatch bound's encoding on the mac road (native74)" ;;
     2d) echo "self re-hosts the floor suites under its own runner" ;;
     2f) echo "self determinism canary (byte-identical rebuild)" ;;
@@ -203,7 +205,7 @@ run_body() {
     case "$1" in
     1) leg_1 ;; 2) leg_2 ;; 2b) leg_2b ;; 2c) leg_2c ;; 2r) leg_2r ;;
     2i) leg_2i ;; 2j) leg_2j ;; 2k) leg_2k ;; 2l) leg_2l ;; 2m) leg_2m ;;
-    2n) leg_2n ;; 2o) leg_2o ;; 2p) leg_2p ;; 2q) leg_2q ;; 2s) leg_2s ;;
+    2n) leg_2n ;; 2o) leg_2o ;; 2p) leg_2p ;; 2q) leg_2q ;; 2s) leg_2s ;; 2t) leg_2t ;;
     2d) leg_2d ;; 2f) leg_2f ;; 2g) leg_2g ;; 2e) leg_2e ;;
     2kl) leg_2kl ;; 2jc) leg_2jc ;; 2mx) leg_2mx ;; 2h) leg_2h ;;
     3) leg_3 ;; 4) leg_4 ;; 5) leg_5 ;; 6) leg_6 ;;
@@ -513,10 +515,13 @@ leg_2b() {
     # THE CAP: 300 was the mac-only number; the amd64 leg doubled
     # the vehicle's in-process builds (12 through boot's interp,
     # the vehicle measured ~7 min of the landing-day fly's ~7.5-min
-    # wall, the exec legs 11 s) — the cap rides the measured whole.
-    cap 600 sh tools/ulc_e2e_fly.sh 5 \
+    # wall, the exec legs 11 s); cut 6's slice-1 mac section grew
+    # the vehicle to 37 in-process builds (22 mac + 15 amd64) and
+    # the measured whole rode ~15 min uncontended — the cap rides
+    # the measured whole again.
+    cap 1200 sh tools/ulc_e2e_fly.sh 5 \
         || fail "leg 2b: the ulc E2E family (tools/ulc_e2e_fly.sh)"
-    echo "ulc E2E family: six fixtures, five byte-stable runs each"
+    echo "ulc E2E family: the mac + amd64 sections, five byte-stable runs each"
 }
 
 # ---- 2c: self-built modules validate (the kernel-template law) --------------------------
@@ -679,226 +684,9 @@ leg_2k() {
     rm -rf "$FST"
 }
 
-# ---- 2l: the native readdir seat E2E (session 136) ---------------------------------------
-# native106 is the readdir family's fixture: std.fs's read_dir on
-# the mac native road through k.open_dir + k.getdents. The listed
-# dir is the tree's own std/ (identical beside every runner); TWO
-# NEGATIVE rows beside the count (a missing dir and a FILE read as
-# a dir): the errno TEXT diverges by host number system (the
-# registered divergence), only the branch shape is pinned
-leg_2l() {
-    sandbox_init readdir tests/ir/native106.rho
-    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
-        sandbox_build "$tgt"
-    done
-    want=$( printf 'n=16 io=1 fs=1 proc=1\nneg1=e\nneg2=e' )
-    if tier_ge 1; then
-        chmod +x "$FST/tests/ir/native106.darwin-arm64"
-        got=$( cd "$FST" && cap 30 ./tests/ir/native106.darwin-arm64 2>/dev/null )
-        [ "$got" = "$want" ] \
-            || { rm -rf "$FST"; fail "readdir exec drift: '$got'"; }
-    else
-        echo "  (exec rows SKIP (tier 1): the read_dir oracle exec)"
-    fi
-    # THE ELF TWINS' LIVE SEAT: the same oracle under docker (tier
-    # 2). NOTE the osxfs law: the docker-desktop bind mount answers
-    # EINVAL to O_DIRECTORY and the seats open O_RDONLY plain
-    # (getdents64 itself reports ENOTDIR, so the error surface is
-    # unchanged on real linux)
-    if tier_ge 2 && docker_ready; then
-        chmod +x "$FST/tests/ir/native106.linux-arm64" "$FST/tests/ir/native106.linux-amd64"
-        for pair in linux/arm64:arm64 linux/amd64:amd64; do
-            plat=${pair%%:*}
-            isa=${pair##*:}
-            got2=$( cap 55 docker run --rm --platform "$plat" \
-                    -v "$FST:/probe" docker.m.daocloud.io/library/alpine:3.20 \
-                    sh -c "cd /probe && ./tests/ir/native106.$isa" 2>/dev/null )
-            [ "$got2" = "$want" ] \
-                || { rm -rf "$FST"; fail "readdir ELF exec drift ($isa): '$got2'"; }
-        done
-        echo "  the ELF twins exec the oracle line under docker (arm64 + amd64)"
-    elif tier_ge 2; then
-        echo "  (docker unavailable — the ELF exec rows SKIP, the smoke's own law)"
-    else
-        echo "  (the docker twins SKIP (tier 2))"
-    fi
-    rm -rf "$FST"
-}
-
-# ---- 2m: the arg-window bundle E2E (session 136's fourth find) ---------------------------
-# native108 is the bundle law's fixture: the 18-field state as
-# ONE bundled reference — a single lane, no window — builds on
-# every native road and the mac artifact EXECS '125' (tier 1;
-# native107 is the LANE-counting refusal twin, pinned refusal-side
-# in battery_native_v4)
-leg_2m() {
-    sandbox_init argwin tests/ir/native108.rho
-    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
-        sandbox_build "$tgt"
-    done
-    if tier_ge 1; then
-        chmod +x "$FST/tests/ir/native108.darwin-arm64"
-        got=$( cap 30 "$FST/tests/ir/native108.darwin-arm64" 2>/dev/null )
-        [ "$got" = "125" ] \
-            || { rm -rf "$FST"; fail "argwin exec drift: '$got'"; }
-    else
-        echo "  (exec rows SKIP (tier 1): the bundle oracle exec)"
-    fi
-    rm -rf "$FST"
-}
-
-# ---- 2n: the fuse adjacency E2E (the child walker crash's fix) ---------------------------
-# native111 is the fuse-adjacency law's fixture: a compare whose
-# brif consumer sits beyond a CALL must materialize its verdict —
-# the fused flags die at every intervening instruction. The mac
-# artifact EXECS the wasm oracle line: 'eq:1 ne:1' (tier 1)
-leg_2n() {
-    sandbox_init fuseadj tests/ir/native111.rho
-    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
-        sandbox_build "$tgt"
-    done
-    if tier_ge 1; then
-        chmod +x "$FST/tests/ir/native111.darwin-arm64"
-        got=$( cap 30 "$FST/tests/ir/native111.darwin-arm64" 2>/dev/null )
-        [ "$got" = "eq:1 ne:1" ] \
-            || { rm -rf "$FST"; fail "fuseadj exec drift: '$got'"; }
-    else
-        echo "  (exec rows SKIP (tier 1): the fuse oracle exec)"
-    fi
-    rm -rf "$FST"
-}
-
-# ---- 2o: the A-class RC elision E2E (the restored fixture) ------------------------------
-# native112 is the A-class row's Ref shape: all four roads build
-# through the self compiler (wasmtime), and the mac artifact EXECS
-# the wasm road's oracle byte-for-byte (tier 1) — a racing interior
-# drop prints zeros (the allocator-exception law's wrong-answer
-# oracle)
-leg_2o() {
-    sandbox_init aclass tests/ir/native112.rho
-    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
-        sandbox_build "$tgt"
-    done
-    sandbox_build_wasm
-    [ -s "$FST/tests/ir/native112.wasm" ] \
-        || { rm -rf "$FST"; fail "aclass wasm artifact missing"; }
-    if tier_ge 1; then
-        ( cd "$FST" && cap 30 wasmtime run tests/ir/native112.wasm > oracle.txt 2>/dev/null )
-        chmod +x "$FST/tests/ir/native112.darwin-arm64"
-        cap 30 "$FST/tests/ir/native112.darwin-arm64" > "$FST/got.txt" 2>/dev/null
-        cmp -s "$FST/oracle.txt" "$FST/got.txt" \
-            || { rm -rf "$FST"; fail "aclass exec drift (mac vs wasm oracle)"; }
-    else
-        echo "  (exec rows SKIP (tier 1): the wasm oracle + the mac exec)"
-    fi
-    rm -rf "$FST"
-}
-
-# ---- 2p: the native env seat E2E (the RHO_FUEL lever's lane) ----------------------------
-# native113 is THE NATIVE ENV SEAT's fixture: std.process.environ
-# answers the REAL process environment on the mac road. Two
-# deterministic execs (tier 1): 'env -i' prints the shim-parity
-# line ('n=0 fuel=none'), and 'env -i RHO_FUEL=…' prints 'n=1
-# fuel=…' — the exact lane the runner's case_fuel_of reads. The
-# wasm road's RUN is host-dependent and pinned nowhere; the ELF
-# roads' docker twins ride tier 2
-leg_2p() {
-    sandbox_init envseat tests/ir/native113.rho
-    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
-        sandbox_build "$tgt"
-    done
-    if tier_ge 1; then
-        chmod +x "$FST/tests/ir/native113.darwin-arm64"
-        got=$( cap 30 env -i "$FST/tests/ir/native113.darwin-arm64" 2>/dev/null )
-        [ "$got" = "n=0 fuel=none" ] \
-            || { rm -rf "$FST"; fail "envseat empty-env drift: '$got'"; }
-        got2=$( cap 30 env -i RHO_FUEL=68719476736 "$FST/tests/ir/native113.darwin-arm64" 2>/dev/null )
-        [ "$got2" = "n=1 fuel=68719476736" ] \
-            || { rm -rf "$FST"; fail "envseat fuel drift: '$got2'"; }
-        # the edge probe: a 4KiB value beside an empty one — the
-        # sizes' byte sum and the get loop's copy cross page-shaped
-        # buffers
-        LV=$( printf 'x%.0s' $(seq 1 4096) )
-        got3=$( cap 30 env -i "LONG=$LV" "EMPTY=" RHO_FUEL=7 "$FST/tests/ir/native113.darwin-arm64" 2>/dev/null )
-        [ "$got3" = "n=3 fuel=7" ] \
-            || { rm -rf "$FST"; fail "envseat edge drift: '$got3'"; }
-    else
-        echo "  (exec rows SKIP (tier 1): the env seat's three deterministic execs)"
-    fi
-    # THE ELF TWINS' LIVE SEAT (the head's own capture — the _start
-    # stack block walked into the bss cells): the same env -i pair
-    # under docker (tier 2)
-    if tier_ge 2 && docker_ready; then
-        chmod +x "$FST/tests/ir/native113.linux-arm64" "$FST/tests/ir/native113.linux-amd64"
-        for pair in linux/arm64:arm64 linux/amd64:amd64; do
-            plat=${pair%%:*}
-            isa=${pair##*:}
-            got4=$( cap 55 docker run --rm --platform "$plat" -v "$FST:/probe" \
-                    docker.m.daocloud.io/library/alpine:3.20 \
-                    sh -c "env -i /probe/tests/ir/native113.$isa" 2>/dev/null )
-            [ "$got4" = "n=0 fuel=none" ] \
-                || { rm -rf "$FST"; fail "envseat ELF empty drift ($isa): '$got4'"; }
-            got5=$( cap 55 docker run --rm --platform "$plat" -v "$FST:/probe" \
-                    docker.m.daocloud.io/library/alpine:3.20 \
-                    sh -c "env -i RHO_FUEL=68719476736 /probe/tests/ir/native113.$isa" 2>/dev/null )
-            [ "$got5" = "n=1 fuel=68719476736" ] \
-                || { rm -rf "$FST"; fail "envseat ELF fuel drift ($isa): '$got5'"; }
-        done
-        echo "  the ELF twins answer the env oracles under docker (the fuel lever linux-wide)"
-    elif tier_ge 2; then
-        echo "  (docker unavailable — the ELF env rows SKIP, 2l's own law)"
-    else
-        echo "  (the docker twins SKIP (tier 2))"
-    fi
-    rm -rf "$FST"
-}
-
-# ---- 2q: the args seat E2E (the argv twin riding the env capture) ----------------------
-# native114 is the args family's fixture: './prog a b c' answers
-# 'n=4 last=c' (argv[0] + three args, the last arg the
-# path-independent witness); bare './prog' answers 'n=1' (the
-# argv[0] row — the program's own name, shape-pinned by suffix).
-# The interpreter line is 'n=0 last=none' (the shim); the wasm
-# road's RUN is host-dependent and pinned nowhere
-leg_2q() {
-    sandbox_init argsseat tests/ir/native114.rho
-    for tgt in darwin/arm64 linux/amd64 linux/arm64; do
-        sandbox_build "$tgt"
-    done
-    if tier_ge 1; then
-        chmod +x "$FST/tests/ir/native114.darwin-arm64"
-        got=$( cap 30 "$FST/tests/ir/native114.darwin-arm64" a b c 2>/dev/null )
-        [ "$got" = "n=4 last=c" ] \
-            || { rm -rf "$FST"; fail "argsseat argv drift: '$got'"; }
-        got2=$( cap 30 "$FST/tests/ir/native114.darwin-arm64" 2>/dev/null )
-        case "$got2" in
-            n=1\ last=*darwin-arm64) ;;
-            *) { rm -rf "$FST"; fail "argsseat argv0 drift: '$got2'"; } ;;
-        esac
-    else
-        echo "  (exec rows SKIP (tier 1): the argv oracle execs)"
-    fi
-    # THE ELF TWINS' LIVE SEAT: './prog a b c' answers the same
-    # 'n=4 last=c' under docker (the head's stack-block capture)
-    if tier_ge 2 && docker_ready; then
-        chmod +x "$FST/tests/ir/native114.linux-arm64" "$FST/tests/ir/native114.linux-amd64"
-        for pair in linux/arm64:arm64 linux/amd64:amd64; do
-            plat=${pair%%:*}
-            isa=${pair##*:}
-            got3=$( cap 55 docker run --rm --platform "$plat" -v "$FST:/probe" \
-                    docker.m.daocloud.io/library/alpine:3.20 \
-                    sh -c "/probe/tests/ir/native114.$isa a b c" 2>/dev/null )
-            [ "$got3" = "n=4 last=c" ] \
-                || { rm -rf "$FST"; fail "argsseat ELF drift ($isa): '$got3'"; }
-        done
-        echo "  the ELF twins answer the argv oracle under docker"
-    elif tier_ge 2; then
-        echo "  (docker unavailable — the ELF argv rows SKIP, the smoke's own law)"
-    else
-        echo "  (the docker twins SKIP (tier 2))"
-    fi
-    rm -rf "$FST"
-}
+# the native-fixture legs 2l..2q + 2t live in tools/gate_legs_2nat.sh
+# (the carve above) — sourced here, after the shared helpers:
+. "$ROOT/tools/gate_legs_2nat.sh"
 
 # ---- 2s: the Drop dispatch seat (session 198) --------------------------------------------
 # native74 is the managed slice-element walker E2E — the fixture whose
@@ -1929,13 +1717,13 @@ run_leg 2r
 # waves of four (W.R20a + W.R20c)
 if [ -n "$ONLY" ]; then
     _grp_want=""
-    for _id in 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s; do
+    for _id in 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s 2t; do
         leg_selected "$_id" && _grp_want="$_grp_want $_id"
     done
-    [ -z "$_grp_want" ] || { build_selfmod; run_group 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s; }
+    [ -z "$_grp_want" ] || { build_selfmod; run_group 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s 2t; }
 else
     build_selfmod
-    run_group 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s
+    run_group 2i 2j 2k 2l 2m 2n 2o 2p 2q 2s 2t
 fi
 
 run_leg 2d

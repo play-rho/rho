@@ -85,6 +85,11 @@ use mn.mn_movk16;
 use mn.mn_mov_x;
 use rt_arm64_mac_ulc.emit_task_spawn_arm64_mac;
 use rt_arm64_mac_ulc.emit_task_yield_arm64_mac;
+use rt_arm64_mac_ulc.emit_task_idle_arm64_mac;
+use rt_arm64_mac_ulc.emit_mb_new_arm64_mac;
+use rt_arm64_mac_ulc.emit_mb_send_arm64_mac;
+use rt_arm64_mac_ulc.emit_mb_recv_arm64_mac;
+use rt_arm64_mac_ulc.emit_sleep_ns_arm64_mac;
 use rt_arm64_mac_ulc.emit_task_join_arm64_mac;
 use rt_arm64_mac_ulc.emit_task_count_arm64_mac;
 use rt_arm64_mac_ulc.emit_task_death_arm64_mac;
@@ -302,6 +307,31 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
   }
   if name == "k.task_death" {
     emit_task_death_arm64_mac(mut a);
+    return Result.Ok(0);
+  }
+  // W.ulc cut 6 — THE YIELDING SEATS: the Mailbox[T] family (the
+  // byte-copying kernels over the k.alloc'd block), the timer
+  // wheel's arm, and the idle law's kernel — slice 1 rides the mac
+  // arm64 road (the amd64/arm64-ELF twins are cut 6's second slice;
+  // the roads without them refuse the anchors by name at the lower)
+  if name == "k.task_idle" {
+    emit_task_idle_arm64_mac(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.mb_new" {
+    emit_mb_new_arm64_mac(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.mb_send" {
+    emit_mb_send_arm64_mac(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.mb_recv" {
+    emit_mb_recv_arm64_mac(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.sleep_ns" {
+    emit_sleep_ns_arm64_mac(mut a);
     return Result.Ok(0);
   }
   if name == "mac.print" {

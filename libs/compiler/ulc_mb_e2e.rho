@@ -1,0 +1,57 @@
+// ulc_mb_e2e — the W.ulc cut-6 mailbox E2E: two tasks through one
+// Mailbox[i64]. THE WAKE IS PINNED BY THE SPAWN ORDER: the receiver
+// spawns first, runs first (FIFO), and its first recv finds the
+// ring empty — the task PARKS (state 5 WAITING, off the ready ring,
+// the mailbox's waiter list the only record of it) before any send
+// exists; the sender's first send then lifts it (the direct
+// hand-off into the waiter's registered dst), the rest ring, and
+// both die joined. THE TYPED FACE RIDES WHOLE: the receiver is a
+// spawn_t task, its row's +40 slot lane stays the join's own (the
+// wake's one copy lands in the waiter table's dst lane — the row's
+// lane untouched), and task_join_t answers its sum after the park.
+// The count seat pins the wake: every task died and freed — 0 live.
+// Deterministic by the profile's own law (cooperative,
+// single-runner, FIFO — the park precedes every send by the spawn
+// order alone), so the answer is byte-stable across runs. The mac
+// native road flies it:
+//   "ulc mb e2e got 60" + "ulc mb e2e ok 60", rc 0
+// concurrent: true
+use std.task.Mailbox;
+use std.task.mailbox_send;
+use std.task.mailbox_recv;
+use std.task.spawn_t;
+use std.task.task_join_t;
+use std.task.task_count;
+fn main() -> i32 {
+  let m: Mailbox[i64] = Mailbox.new();
+  let mut got: i64 = 0;
+  let mut sr: i64 = 0;
+  unsafe {
+    let r = spawn_t(fn() -> i64 {
+      let mut acc: i64 = 0;
+      let mut i: i64 = 0;
+      while i < 5 {
+        acc += mailbox_recv(m);
+        i += 1;
+      }
+      return acc;
+    });
+    let s = spawn_t(fn() -> i64 {
+      let mut v: i64 = 10;
+      while v <= 14 {
+        mailbox_send(m, v);
+        v += 1;
+      }
+      return 0;
+    });
+    sr = task_join_t(s);
+    got = task_join_t(r);
+  }
+  printf("ulc mb e2e got {}\n", got);
+  if got == 60 && sr == 0 && task_count() == 0 {
+    printf("ulc mb e2e ok 60\n");
+    return 0;
+  }
+  printf("ulc mb e2e bad {} {}\n", got, sr);
+  return 1;
+}

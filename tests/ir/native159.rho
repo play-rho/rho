@@ -1,0 +1,49 @@
+// native159.rho — the death-tail seat's own E2E (the rc 139 class
+// WITHOUT the env family): low_srelease_fast's inline fold — the
+// guard (heap iff the offset rides below the literal floor
+// 0x7F000000), the header shift (hdr = p - 24) and the count split
+// (rc == 1 hands the death to k.release, every other count stores
+// rc - 1 inline) — walked by PLAIN counted-buffer deaths. The
+// interpreter keeps its deterministic line (pinned by this run's
+// own output; the parity law's stronger form holds: the mac
+// artifact answers the same line). The mac road's exec rows:
+// the helper's scope death takes the release arm (the allocator
+// keeps answering — the next make() rides the same window), the
+// shared pair's death takes the store-back arm (the survivor's
+// byte intact), and the literal's death is the guard's SKIP arm
+// (a pool literal is never released — at HEAD this seat faulted
+// PAGEZERO on EVERY executed death: the lane-0 deref reached the
+// ldrsw raw (x5 = the 0x211de8-class offset, x27 = the
+// 0x300000000 window base) and the guard read walker 1's high
+// word at [x27+12]; the lane-0 mirror + the ceiling answer it —
+// isel_load_arm64.rho's sel_lane0_base_arm64 + the mac pooltop
+// law, and the Store arm's rebuild beside it, 2026-12-06)
+// the buffer dies at THIS fn's scope exit — the rc == 1 arm (the
+// release hand-off), the seat the env family's raw_list rode
+fn scoped_death(n: i32) -> i32 {
+  let mut t = make([]u8, 40, 0);
+  let mut i: i32 = 0;
+  let mut acc: i32 = 0;
+  while i < n {
+    t[i as usize] = (i % 7) as u8;
+    acc += t[i as usize] as i32;
+    i += 1;
+  }
+  return acc;
+}
+fn main() -> i32 {
+  let mut acc: i32 = scoped_death(40);
+  // the shared pair: one copy dies while the survivor lives (the
+  // store-back arm — the inline decrement the Load arm's rebuild
+  // protects beside the rc read)
+  let mut keep = make([]u8, 24, 0);
+  let alias = keep;
+  keep[3] = 9;
+  acc += alias[3] as i32;
+  // the literal: the guard's SKIP arm (a pool literal is never
+  // released — the ceiling compare owns it)
+  let lit = "native159";
+  acc += len(lit) as i32;
+  printf("acc={} alive={}\n", acc as i64, keep[3] as i64);
+  return 0;
+}

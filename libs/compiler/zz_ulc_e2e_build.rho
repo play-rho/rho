@@ -4,8 +4,14 @@
 // THE FAMILY LAW (the coverage walk's growth): the vehicle carries
 // the family WHOLE — the eleven-fixture cut-3/4/5 lanes above plus
 // the typed face's second cut (t2_fuel, t2_join2, t2_env, t2_str),
-// fifteen per road; the fly's parser walks both names lists in the
-// streams' own order
+// fifteen per road; cut 6's slice 1 grows the MAC section five more
+// (mb_e2e, mb_timer, mb_fuel, mb_dead, mb_recv_ok — the yielding
+// seats' fixtures) plus the first-flight fixes' own two rows
+// (mb_wheel — the wheel grow; mb_dual — the per-site T sizing);
+// the amd64 road refuses those anchors this cut, so the amd64
+// section stays fifteen; the fly's parser walks the mac names list
+// whole (twenty-two) and the amd64 list (fifteen) in the streams'
+// own order
 // compiles all eleven fixture programs (cut 3's six, cut 4's four:
 // the typed result, the panicked-join, the nested count, the
 // stack-overflow; cut 5's one: the refusal walk's positive
@@ -108,6 +114,33 @@ fn main() -> i32 {
     return 1;
   }
   if one("t2_str", "libs/compiler/ulc_t2_str.rho") != 0 {
+    return 1;
+  }
+  // THE CUT-6 SLICE-1 LANES (the yielding seats' five fixtures):
+  // the mailbox E2E, the timer's FIFO law, the fuel parity, the
+  // deadlock panic, and the walk's non-overreach mailbox half —
+  // THE MAC ROAD ONLY (the mailbox/sleep anchors refuse the amd64
+  // road by name this cut — the ELF twins are cut 6's second slice,
+  // so the amd64 section below stays the fifteen-fixture family)
+  if one("mb_e2e", "libs/compiler/ulc_mb_e2e.rho") != 0 {
+    return 1;
+  }
+  if one("mb_timer", "libs/compiler/ulc_mb_timer.rho") != 0 {
+    return 1;
+  }
+  if one("mb_fuel", "libs/compiler/ulc_mb_fuel.rho") != 0 {
+    return 1;
+  }
+  if one("mb_dead", "libs/compiler/ulc_mb_dead.rho") != 0 {
+    return 1;
+  }
+  if one("mb_recv_ok", "libs/compiler/ulc_mb_recv_ok.rho") != 0 {
+    return 1;
+  }
+  if one("mb_wheel", "libs/compiler/ulc_mb_wheel.rho") != 0 {
+    return 1;
+  }
+  if one("mb_dual", "libs/compiler/ulc_mb_dual.rho") != 0 {
     return 1;
   }
   if one_amd64("e2e", "libs/compiler/ulc_e2e.rho") != 0 {

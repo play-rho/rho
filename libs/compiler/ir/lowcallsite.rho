@@ -75,6 +75,8 @@ use lowtaskcall.blk_gate_refuses;
 use lowtaskcall.blk_resolve_fn;
 use lowtaskcall.low_task_join_t;
 use lowtaskcall.low_task_spawn_t;
+use lowtaskcall.low_mailbox_send;
+use lowtaskcall.low_mailbox_recv;
 pub fn low_pack_variadic[WC: LowExprCore](mut lw: Lower, e: Node, from: i32, el: Ty, wc: WC) -> Val {
   let el_lanes = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, el, mut lw.elog) {
     Result.Err(msg) => {
@@ -754,6 +756,46 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
         }
       } else {
         lw.err = "lowering: the task anchors ride the mac and linux/amd64 native roads today (the runner's landed lanes)";
+        return Val.I64(0);
+      }
+    }
+  }
+  // W.ulc cut 6 — THE YIELDING SEATS (slice 1: the mac road whole):
+  // the mailbox pair's mints (Mailbox.new rides low_method's
+  // module-qualified arm — the owner-prefixed face, the Vec.default
+  // law) and the timer wheel's raw anchor. THE ROAD LAW: these
+  // kernels exist on the mac arm64 road only this cut — every other
+  // native road refuses by name (cut 6's second slice carries the
+  // ELF twins); the wasm/interp roads lower the plain bodies (the
+  // slice-3 backstop). THE REFUSAL MATRIX STAYS CLOSED: these are
+  // YIELDING seats — they join neither the blocking table nor the
+  // walk
+  if name == "mailbox_send" || name == "mailbox_recv" || name == "sleep_ns" {
+    if lw.native {
+      if lw.ck.road == 3 {
+        if name == "mailbox_send" {
+          if e.args.len() == 2 {
+            return low_mailbox_send(mut lw, e, wc);
+          }
+        }
+        if name == "mailbox_recv" {
+          if e.args.len() == 1 {
+            return low_mailbox_recv(mut lw, e, wc);
+          }
+        }
+        if name == "sleep_ns" {
+          if e.args.len() == 1 {
+            let nv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I64));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let n0 = materialize(mut lw, nv, IrTy.I64);
+            let _sn = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.sleep_ns", vec1(Val.Reg(n0))));
+            return Val.I64(0);
+          }
+        }
+      } else {
+        lw.err = "lowering: the sleep and mailbox anchors ride the mac native road this cut (the runner wheel's other lanes land in cut 6's second slice)";
         return Val.I64(0);
       }
     }

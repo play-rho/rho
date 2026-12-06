@@ -1,0 +1,81 @@
+// ulc_mb_timer — the timer wheel's ordering law: three tasks sleep
+// the SAME deadline; the wake order is the arm order — FIFO at
+// equal deadlines (the idle scan compacts the wheel in place and
+// enqueues the due slots in the append order). Main answers its own
+// immediate sleeps first — sleep_ns(0) is a yield, a past deadline
+// answers at once; neither arms a wheel row (the marks 9 and 8
+// prove main never blocked) — then spawns the three sleepers in
+// 1-2-3 order and joins; each sleeper appends its mark at its wake,
+// the one-runner law pins the answer. Deterministic (the deadlines
+// are equal, so the wake order is the arm order — no timing reads
+// into the answer), byte-stable across runs. The mac native road
+// flies it:
+//   "ulc timer 9 8 1 2 3", rc 0
+// concurrent: true
+use std.task.spawn_t;
+use std.task.task_join_t;
+use std.task.sleep_ns;
+static mut seq0: i64 = 0;
+static mut seq1: i64 = 0;
+static mut seq2: i64 = 0;
+static mut seq3: i64 = 0;
+static mut seq4: i64 = 0;
+static mut ordn: i64 = 0;
+fn mark(which: i64) {
+  unsafe {
+    if ordn == 0 {
+      seq0 = which;
+    } else {
+      if ordn == 1 {
+        seq1 = which;
+      } else {
+        if ordn == 2 {
+          seq2 = which;
+        } else {
+          if ordn == 3 {
+            seq3 = which;
+          } else {
+            seq4 = which;
+          }
+        }
+      }
+    }
+    ordn += 1;
+  }
+}
+fn main() -> i32 {
+  // the immediate answers: a zero sleep is a yield, a past deadline
+  // answers at once — neither arms a wheel row
+  sleep_ns(0);
+  sleep_ns(-1000000);
+  mark(9);
+  mark(8);
+  unsafe {
+    let t1 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(1);
+      return 1;
+    });
+    let t2 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(2);
+      return 2;
+    });
+    let t3 = spawn_t(fn() -> i64 {
+      sleep_ns(50000000);
+      mark(3);
+      return 3;
+    });
+    let a = task_join_t(t1);
+    let b = task_join_t(t2);
+    let c = task_join_t(t3);
+    // the full FIFO proof: the marks read 9 8 (main's immediate
+    // answers) then 1 2 3 — the sleepers wake in the arm order
+    if a + b + c == 6 && ordn == 5 && seq0 == 9 && seq1 == 8 && seq2 == 1 && seq3 == 2 && seq4 == 3 {
+      printf("ulc timer {} {} {} {} {}\n", seq0, seq1, seq2, seq3, seq4);
+      return 0;
+    }
+    printf("ulc timer bad {} {} {} {}\n", a, b, c, ordn);
+    return 1;
+  }
+}

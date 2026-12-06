@@ -36,6 +36,7 @@ use lowhelp.row_ir_ty_of;
 use lowhelp.ty_of_lane;
 use lowhelp.row_base_of;
 use lowhelp.vec1;
+use lowhelp.vec3;
 use lowhelp.layout_for;
 use lowhelp.new_block;
 use lowret.ret_row_seats;
@@ -773,4 +774,222 @@ pub fn low_task_join_t[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val {
   let hb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(slot), Val.I64(16)));
   let _hr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(hb))));
   return jv;
+}
+// W.ulc cut 6 — THE MAILBOX LANE (slice 1: the mac road whole —
+// every other native road refuses the anchors by name at the
+// intercept; the wasm/interp roads keep the plain bodies, the
+// slice-3 backstop). The mints sit beside the typed spawn/join
+// pair: the refusal matrix stays CLOSED (mailbox send/recv are
+// YIELDING seats — they join neither the blocking table nor the
+// walk), and the kernels are byte-copying over the k.alloc'd block
+// (the rt file's own map: cap/head/tail/waiter-head/waiter-count,
+// the waiter table, the links, the ring).
+// THE LANE LAW: scalar T (i64/u64/f64/bool/i32-class — bool rides
+// the I32 lane whole) measures the ring's stride; the wide rows
+// refuse by name at the mint (the design's ring law — the cut-4
+// ret-seats hole stays shut).
+// THE FACE DELTA (named at the intercept): the design wrote
+// mailbox_new[T]() — the free generic face — and the rho checker
+// cannot bind a free generic fn's T with zero args ("cannot infer
+// the type argument(s)", probed on this tree), nor a call-site
+// turbofish; the owner-prefixed associated fn binds the owner's own
+// T from the annotation (the Vec.default law — no fresh gparam, so
+// the cut-4 associated refusal does not apply: that hole was a fn's
+// OWN var nested in a param's App, and Mailbox.new carries none).
+// mailbox_send/mailbox_recv land exactly as designed — the free
+// generic fns, T riding the args.
+fn mb_scalar_size(mut lw: Lower, t: Ty) -> i64 {
+  match row_lanes_of(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return -1;
+    },
+    Result.Ok(ro) => {
+      match ro {
+        Option.Some(_) => {
+          lw.err = "lowering: the mailbox value's type is a wide row — the scalar lanes are this cut's ring law";
+          return -1;
+        },
+        Option.None => {},
+      }
+    },
+  }
+  let it = ir_ty(t);
+  if it == IrTy.I64 || it == IrTy.U64 || it == IrTy.F64 {
+    return 8;
+  }
+  if it == IrTy.I32 || it == IrTy.U32 || it == IrTy.F32 || it == IrTy.Bool {
+    return 4;
+  }
+  lw.err = "lowering: the mailbox value's type is a wide row — the scalar lanes are this cut's ring law";
+  return -1;
+}
+fn mb_elem_ty(mut lw: Lower, t: Ty) -> Ty {
+  let mut t0 = Ty.Unit;
+  match t {
+    Ty.App(nm, iargs, _) => {
+      if nm == "Mailbox" && len(iargs) == 1 {
+        t0 = iargs[0];
+      }
+    },
+    _ => {},
+  }
+  if same(t0, Ty.Unit) && lw.ck.err == "" {
+    lw.err = "lowering: the mailbox anchor takes a Mailbox[T] value";
+  }
+  return t0;
+}
+// THE NEW MINT: Mailbox.new() -> Mailbox[T] — T from the call SITE's
+// own resolved instance: the checker stamps the want bind (the
+// annotation's Mailbox[T]) on the node's texprs at the pick
+// (W.0.3.0a — the same stamp the generic-owner method lane reads),
+// so two element types in one program answer two exact blocks. The
+// old ginst-registry scan matched by LAST entry — a program
+// instantiating Mailbox.new() for two element types sized every
+// site by the later T, and an i64 mailbox sized for i32 wrote
+// 64*8 bytes past its block (the per-site law lives on the node).
+// The block k.allocs whole (cap 64 stored; the zero fields ride
+// the allocator's scrub zeros, the birth ctx's own law) and the
+// handle is the payload address as the raw i64 — the block is
+// kernel-owned memory, unmanaged by design (a mailbox lives to
+// process exit in this cut; there is no close, and the alloc's +1
+// never releases)
+pub fn low_mailbox_new[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val {
+  let mut t0 = Ty.Unit;
+  if e.texprs.len() > 0 {
+    match e.texprs.get(0).get() {
+      Ty.App(nm, iargs, _) => {
+        if nm == "Mailbox" && len(iargs) == 1 {
+          t0 = iargs[0];
+        }
+      },
+      _ => {},
+    }
+  }
+  if same(t0, Ty.Unit) {
+    lw.err = "lowering: mailbox_new needs its element type pinned — annotate the binding (let m: Mailbox[i64] = Mailbox.new())";
+    return Val.I64(0);
+  }
+  let mut cargs: []Ty = make([]Ty, 1);
+  cargs[0] = t0;
+  let ct = Ty.App("Mailbox", cargs, "");
+  let esz = mb_scalar_size(mut lw, t0);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  // the block: 1064 + 64*esz usable payload (the header, the
+  // waiter table, the links, the ring)
+  let req: i64 = 1064 + 64 * esz;
+  let b = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(req))));
+  let _c = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I64, Val.Reg(b), Val.I64(64), 16));
+  match layout_for(mut lw, ct) {
+    Result.Err(msg) => {
+      lw.err = "lowering: the mailbox value's " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(l) => {
+      let p = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(l.size as i64))));
+      if l.walker > 0 {
+        let _ws = lw.f.emit(lw.cur, IrTy.I32, IrOp.WalkStampId(Val.Reg(p), l.walker));
+      }
+      let id = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Add, Val.Reg(b), Val.I64(16)));
+      let _w = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I64, Val.Reg(p), Val.Reg(id), l.offs.get(0).get()));
+      return Val.Reg(p);
+    },
+  }
+}
+// THE SEND MINT: mailbox_send[T](m, v) — the value's bytes through
+// an owned scratch (the kernel reads them through an address; the
+// release rides the call, the io_open law). The send never parks:
+// a parked waiter takes the value directly, a full ring traps by
+// name at the kernel. Unit answer
+pub fn low_mailbox_send[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val {
+  let at = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let t0 = mb_elem_ty(mut lw, at);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  let esz = mb_scalar_size(mut lw, t0);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  let mv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(at));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let mbo = match layout_for(mut lw, at) {
+    Result.Err(msg) => {
+      lw.err = "lowering: the mailbox value's " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(l) => {
+      l
+    },
+  };
+  let mbp = row_base_of(mv);
+  let id = lw.f.emit(lw.cur, IrTy.I64, IrOp.Load(IrTy.I64, Val.Reg(mbp), mbo.offs.get(0).get()));
+  let vt = expr_ty(mut lw.ck, e.args.get(1).get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let vv = wc.low_expr_w(mut lw, e.args.get(1).get(), Option.Some(vt));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let lane = ir_ty(t0);
+  let v = materialize(mut lw, vv, lane);
+  let sb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(esz))));
+  let _st = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(lane, Val.Reg(sb), Val.Reg(v), 16));
+  let sbp = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Add, Val.Reg(sb), Val.I64(16)));
+  let _sd = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.mb_send", vec3(Val.Reg(id), Val.Reg(sbp), Val.I64(esz))));
+  let _rel = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(sb))));
+  return Val.I64(0);
+}
+// THE RECV MINT: mailbox_recv[T](m) -> T — the value lands in an
+// owned scratch through the kernel (which parks the task whole when
+// the ring reads empty — the wake copies into the registered dst
+// and the resume answers), T's lane loads out, the scratch releases.
+// The move is the mint's own: a scalar T's bytes carry nothing
+// managed (the lane law), so the load is the whole story
+pub fn low_mailbox_recv[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val {
+  let at = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let t0 = mb_elem_ty(mut lw, at);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  let esz = mb_scalar_size(mut lw, t0);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  let mv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(at));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let mbo = match layout_for(mut lw, at) {
+    Result.Err(msg) => {
+      lw.err = "lowering: the mailbox value's " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(l) => {
+      l
+    },
+  };
+  let mbp = row_base_of(mv);
+  let id = lw.f.emit(lw.cur, IrTy.I64, IrOp.Load(IrTy.I64, Val.Reg(mbp), mbo.offs.get(0).get()));
+  let sb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(esz))));
+  let sbp = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Add, Val.Reg(sb), Val.I64(16)));
+  let _rc = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.mb_recv", vec3(Val.Reg(id), Val.Reg(sbp), Val.I64(esz))));
+  let lane = ir_ty(t0);
+  let v = lw.f.emit(lw.cur, lane, IrOp.Load(lane, Val.Reg(sb), 16));
+  let _rel = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(sb))));
+  return Val.Reg(v);
 }

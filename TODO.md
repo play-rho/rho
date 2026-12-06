@@ -266,6 +266,76 @@ the landed slices — lives in the phase file; this is the map onto them.
       (native113's RHO_FUEL row, native114 whole, garbage-pointer
       ldrsw; darwin artifacts byte-identical pristine-base) — a
       focused mac lane owns it, next lanes.
+      **The MAC seat heal LANDED 2026-12-06 (session 221)** —
+      the find was NEVER the env seat: it was the death-tail
+      fold's darwin seam, two lowering holes (native106, no env
+      use, was rc 139 at pristine HEAD too — any executed
+      counted-buffer death faulted): the lane-0 raw deref (the
+      fold's hdr arithmetic rides an I32-lane Sub dst the
+      widening's Buf2 rule never flips — the isel's register-base
+      lanes reached the deref RAW, the Load arm's own comment
+      naming the seat without emitting it) healed by the
+      sel_lane0_base_arm64 mirror in BOTH arms (below 2GiB the
+      base rebuilds through x27, cbz-guarded for null, the seat's
+      register untouched; the Store resolves the value first so
+      the mirror dodges the const value's x17 claim — the first
+      flight caught strb w17,[x17], x17 = 0); and the PHANTOM
+      GUARD ([x27+12] is walker 1's stamp word on mac, the guard
+      read 1, every non-null payload classed heap) healed by the
+      MAC pooltop law — fns carrying a lane-0 memory seat answer
+      Load(I32,I64(12),0) with the CONSTANT 0x7F000000 (the
+      sretain/srelease leaves' own ceiling), the darwin twin of
+      the ELF law. The gate buys byte-inertness for green fns;
+      the registered residual: a green fn's guard still reads the
+      walker stamp, so a literal-pool pointer's folded death
+      there mis-releases — the ungated law + re-pins own it as a
+      follow-up row. native159 (the seat E2E without the env
+      family: the rc==1 arm, the store-back arm, the literal SKIP
+      arm; interp and mac answer the same line) wired as gate leg
+      2t; native113/114/106 green whole (the tier-1 rows + the
+      4KiB edge). [The landing review's own finds, healed before
+      the commit: leg 2t was registered in leg_desc/run_body but
+      NOT in LEG_IDS/leg_tier/the sandbox wave — the claimed
+      verification was unreachable; registered tier 1 and flown
+      green; the phase file's byte-inertness sentence narrowed to
+      the plane the mirror never touches (the store arm's
+      value-first reorder moves bytes for value-materializing
+      lane-1 stores — deliberate, documented at the seat).]
+      **Cut 6 slice 1 LANDED 2026-12-06 (session 221, the review
+      pass)** — Mailbox[T] + sleep_ns + the timer wheel whole on
+      the mac arm64 road: the kernels (the 64-ring mailbox block
+      with the wdst-table wake law — the design's +40 lane was
+      the typed join's own pointer; the wheel doubling on the
+      ninth arm, count rows both fields; sleep_ns + the idle law
+      whole), the row-0 deadlock gate (main parked = the named
+      panic; main merely yielded-out = the dispatch-to-main
+      fallback), the tight-stack stand-down guarding the clock
+      stub, THE QUEUE LAW (the yield re-enqueues before the head
+      test — cut 3's order restored; the first flight's
+      enqueue-after-pop made every sole-task yield read the queue
+      drained and stole the run into a main↔child ping-pong whose
+      stale-ctx resume was ovf's rc 139 — ovf has NO mailbox in
+      sight), the mints' per-site T from the checker's own node
+      stamp (the registry last-match scan was the dual-T sizing
+      corruption), the band +2 cells (ULC_TIME 37160 / ULC_WHEEL
+      37168, RESERVE 3184, GCELL_BASE 37176) re-pinned measured,
+      the std face with the Mailbox.new() shape delta (the
+      zero-arg free generic cannot bind T), all three plain
+      bodies panicking by name, the road gate refusing the
+      anchors on the ELF roads (slice 2's row), the walk's
+      non-overreach pair (ulc_blk_mbchan: the mailbox body
+      builds, the Channel.recv twin refuses). The fly 22 mac
+      fixtures 5/5 + the env section (the fuel parity 1/2/3
+      trips live, the stand-down gate's own RHO_TASK_STACK=1024
+      mb_dead row) + the amd64 fifteen build-judged; battery_ulc
+      18/18 (the band cells, the kernel texts, the dual-T block
+      sizes with the counterfactual, the walk pair, the road
+      gate); the panic catalog +3 rows both tables (panic_cov
+      ok, self-test 20/20); native_dl carved per the law
+      (driver/native_dl_s.rho, byte-neutral proven by the
+      macho-dylib battery 10/10). Registered for slice 2: the
+      amd64/arm64 ELF twins, the stale-cell wake lag residual,
+      the 912-byte stub-risk window.
       → [`docs/roadmap/phase-w-ulc.md`](docs/roadmap/phase-w-ulc.md)
 - [ ] **W.0.5 (windows)** — PE/COFF writer + Win64 ABI isel +
       DLL-import kernel tails + CreateProcess on the dispatch table's

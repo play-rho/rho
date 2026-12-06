@@ -116,7 +116,7 @@ use synth_walk.native_synth_hashsteps;
 use synth_walk.native_synth_walkers;
 use synth.rt_has;
 use native_dl.build_native_os_dl;
-use native_dl.build_native_os_dl_s;
+use native_dl_s.build_native_os_dl_s;
 // N1.1g: the eq step synthesis rides the comparison plans
 // session 59: the slice-element walker synth rides the Bin laws
 // D2-LNX cut 3: the .so artifact road (the dlinit module build +

@@ -1089,6 +1089,8 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   // allocates over
   let mut kcalls = false;
   let mut kthreads = false;
+  let mut ktasks = false;
+  let mut kcut6 = false;
   let mut kfirst = "";
   {
     for f3 in ordered.items() {
@@ -1133,6 +1135,16 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                 if tn == "k.thread_spawn" || tn == "k.thread_join" {
                   kthreads = true;
                 }
+                // W.ulc cut 3 + cut 6: the runner family and the
+                // yielding seats ride only when a member kernel is
+                // called (the switch seat and the idle law join
+                // their callers)
+                if tn == "k.task_spawn" || tn == "k.task_yield" || tn == "k.task_join" || tn == "k.task_count" || tn == "k.task_death" {
+                  ktasks = true;
+                }
+                if tn == "k.mb_new" || tn == "k.mb_send" || tn == "k.mb_recv" || tn == "k.sleep_ns" {
+                  kcut6 = true;
+                }
                 if kfirst == "" {
                   kfirst = tn;
                 }
@@ -1174,6 +1186,39 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     }
     if kthreads && mac == 1 {
       rt.push("k.thread_entry");
+    }
+    // W.ulc cut 3 + cut 6: the runner kernels and the yielding
+    // seats' family (the mac lane's band — the switch seat and the
+    // death's dispatch-to-main seat join their callers)
+    if ktasks {
+      rt.push("k.task_switch");
+      rt.push("k.task_spawn");
+      rt.push("k.task_yield");
+      rt.push("k.task_join");
+      rt.push("k.task_count");
+      rt.push("k.task_death");
+      // cut 6: the death's dispatch-to-main seat leans on the idle
+      // law whole (every MAC task image carries it — the amd64 twin
+      // joins at cut 6's second slice, its own death never calls the
+      // idle)
+      if mac == 1 {
+        rt.push("k.task_idle");
+      }
+    }
+    if kcut6 {
+      // the park dispatch and the sleep's immediate path lean on
+      // the switch and the yield seats — pushed here only when the
+      // task family's own gate did not already carry them (the
+      // band refuses duplicates)
+      if !ktasks {
+        rt.push("k.task_switch");
+        rt.push("k.task_yield");
+        rt.push("k.task_idle");
+      }
+      rt.push("k.mb_new");
+      rt.push("k.mb_send");
+      rt.push("k.mb_recv");
+      rt.push("k.sleep_ns");
     }
     // THE WEAK FAMILY (the wasm kernel_core twin — the
     // ledger's kernel-surface law: every family the

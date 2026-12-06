@@ -1,0 +1,59 @@
+// ulc_mb_fuel — the fuel-parity fixture: the mailbox park and its
+// wake burn their cooperative units EXACTLY as task_yield — two ops
+// two burns holds across a mailbox switch. THE ENV LAWS the fly's
+// expect_env judges (all deterministic: fixed cells, fixed frames,
+// no timing; the receiver spawns first, so its first recv finds the
+// ring empty and the park is guaranteed):
+//   unset            the receiver parks, the sender's first send
+//                    lifts it, the second value rings, the sum
+//                    answers — "ulc mb fuel ok 16", rc 0
+//   RHO_TASK_FUEL=1  main's join yield burns the budget's last
+//                    unit — the trip is the runner's own named
+//                    panic, "task: the task fuel is spent", exit
+//                    101 (stdout empty)
+//   RHO_TASK_FUEL=2  the receiver's recv ENTRY burns last — the
+//                    trip is THE MAILBOX PARK SEAT (the entry checks
+//                    run before any waiter registration), the row
+//                    dies DEAD-PANICKED, and the typed join refuses
+//                    by name — exit 101 (stdout empty)
+//   RHO_TASK_FUEL=3  the receiver parks (entry 3->2), the send
+//                    wakes it, and the WAKE's resume burn takes the
+//                    last unit — the trip is THE MAILBOX WAKE SEAT,
+//                    exit 101 (stdout empty)
+// concurrent: true
+use std.process.environ;
+use std.task.Mailbox;
+use std.task.mailbox_send;
+use std.task.mailbox_recv;
+use std.task.spawn_t;
+use std.task.task_join_t;
+fn main() -> i32 {
+  // the arming reference: the env family's kernels ride the module
+  // (the entry stub captures envp; the scan reads it at the first
+  // spawn's init seat — the walk's answer is unused by design)
+  let _ = environ();
+  let m: Mailbox[i64] = Mailbox.new();
+  let mut got: i64 = 0;
+  unsafe {
+    let r = spawn_t(fn() -> i64 {
+      let a = mailbox_recv(m);
+      let b = mailbox_recv(m);
+      return a + b;
+    });
+    let s = spawn_t(fn() -> i64 {
+      let v1: i64 = 7;
+      let v2: i64 = 9;
+      mailbox_send(m, v1);
+      mailbox_send(m, v2);
+      return 0;
+    });
+    let sr = task_join_t(s);
+    got = task_join_t(r);
+    if sr == 0 && got == 16 {
+      printf("ulc mb fuel ok {}\n", got);
+      return 0;
+    }
+    printf("ulc mb fuel bad {} {}\n", got, sr);
+    return 1;
+  }
+}
