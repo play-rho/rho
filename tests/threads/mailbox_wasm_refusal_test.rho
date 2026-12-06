@@ -1,0 +1,24 @@
+// spec: W.ulc cut 6 slice 3's wasm-road backstop (the cut-4 typed
+// row's own pattern): std.task's mailbox face lowers its PLAIN
+// bodies on the wasm road — the runner's native roads intercept the
+// anchors at the lower, the wasm road never does, so the FIRST
+// mailbox op trips the surface's own honesty panic by name. This
+// row pins the send/recv pair's refusal: the face builds whole on
+// plain wasi (the plain bodies ride the module), runs under the
+// external engine, and the send refuses — exit 101 with the pinned
+// panic text (the must-fail class: the exit/err headers invert the
+// verdict law, wasmtime_leg.py's spawn judge). Deterministic: one
+// send, no timing rides the verdict (the recv never runs).
+// concurrent: wasi
+// exit: 101
+// err: panic: task: the mailbox surface needs the runner's native roads
+use std.task.Mailbox;
+use std.task.mailbox_send;
+use std.task.mailbox_recv;
+fn main() -> i32 {
+  let m: Mailbox[i64] = Mailbox.new();
+  mailbox_send(m, 1);
+  let v: i64 = mailbox_recv(m);
+  printf("unreachable {}\n", v);
+  return 0;
+}

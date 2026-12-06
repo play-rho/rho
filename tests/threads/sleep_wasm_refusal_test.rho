@@ -1,0 +1,18 @@
+// spec: W.ulc cut 6 slice 3's wasm-road backstop (the mailbox row's
+// twin): std.task's sleep anchor lowers its PLAIN body on the wasm
+// road — the runner's native roads intercept at the lower, the wasm
+// road never does — so sleep_ns trips the surface's own honesty
+// panic by name before any wheel work exists. The must-fail class:
+// exit 101 with the pinned panic text (the exit/err headers invert
+// the verdict law, wasmtime_leg.py's spawn judge). Deterministic:
+// one anchor call, no timing rides the verdict (a zero sleep never
+// answers — the panic precedes it).
+// concurrent: wasi
+// exit: 101
+// err: panic: task: the mailbox surface needs the runner's native roads
+use std.task.sleep_ns;
+fn main() -> i32 {
+  sleep_ns(0);
+  printf("unreachable\n");
+  return 0;
+}

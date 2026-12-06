@@ -1109,6 +1109,21 @@ lag one poll), and the 912-byte stub-risk window inside the
 stand-down's margin when the idle must read the clock on a
 parked-main image.
 
+SLICE 3's BACKSTOP ROWS LANDED EARLY (2026-12-06, the same
+session — independent of the ELF twins, so they did not wait):
+tests/threads/mailbox_wasm_refusal_test.rho (the send/recv pair
+trips the plain body's named panic on the wasm road) and
+tests/threads/sleep_wasm_refusal_test.rho (the sleep anchor's
+twin) — the cut-4 typed row's own must-fail pattern (the
+exit/err headers, wasmtime_leg's judge, gate legs 5+6 pick the
+fixtures up by their markers with zero wiring). Proven on BOTH
+roads: the interp judges 101 + the text (the suite grew 13 →
+15), and the plain-wasm build + wasmtime run answers rc 101 +
+"panic: task: the mailbox surface needs the runner's native
+roads" byte-for-byte; exit_oracle_lint clean. Slice 3's
+remainder rides cut 7's close (the spec §9 symbol rows) + the
+catalog's formal close (the rows already sit in both tables).
+
 ### CUT 7 — the spec cuts land LAST
 
 `spec/syntax.md` §27-9 (the task surface), the §9 symbol rows for
