@@ -1,0 +1,20 @@
+{
+  "name": "@play-rho/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "rho": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@play-rho/compiler": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "test": "echo \"@play-rho/cli: no tests yet\"",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  }
+}

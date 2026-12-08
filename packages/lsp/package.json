@@ -1,0 +1,20 @@
+{
+  "name": "@play-rho/lsp",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "rho-lsp": "./dist/server.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@play-rho/compiler": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "test": "echo \"@play-rho/lsp: no tests yet\"",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  }
+}
