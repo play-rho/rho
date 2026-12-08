@@ -1035,9 +1035,18 @@ Registered with the 0.4.0 window (2026-11-10); the states:
   2026-11-23; LANDED 2026-11-28, session 200 — parse/check/
   emit-lower/fmt, both compilers)
 - **owned (B5, landed)** — `derive Default` and `derive Clone` join the
-  closed derive set (lawed 2026-11-23; LANDED WHOLE 2026-11-29,
-  session 203 — struct targets, the widened zero-safe law one text
+  closed derive set (lawed 2026-11-23; LANDED WHOLE
+  2026-11-29, session 203 — struct targets, the widened zero-safe law one text
   both roads)
+- **owned (W.ulc, landed)** — the `std.task` surface: `task_spawn`/
+  `task_yield`/`task_join`/`task_count`/`task_death`, the typed
+  `Task[T]` face (`spawn_t`, `task_join_t`), `Mailbox[T]`
+  (`Mailbox.new`, `mailbox_send`, `mailbox_recv`), and `sleep_ns` —
+  anchored std names with NO grammar growth (no keyword, no new
+  expression form; the never-list stays shut, `async`/`await`
+  included). The capability law, the runner roads, the
+  `wasm32/wasi-threads` refusal, and the blocking-seat interlock
+  live in `type-system.md` §27-9
 
 ### 9.2 Reserved for 0.5 (additive; the shape is fixed now)
 
@@ -1073,7 +1082,10 @@ literal nor a lifetime, and the reference model has none, `spec.md`
 `0o` and byte-string `b""` literals; `#[derive]` (the derive
 STATEMENT, `type-system.md` §25, is the one form); a formatted
 `panic` (the divergence expression takes one string, §6.6 —
-compose with `format`).
+compose with `format`); a blocking sync seat inside a task body
+(`Mutex.with`, `RwLock.read`/`write`, `Channel.send`/`recv`,
+`Atomic.wait`) — the build-time refusal is the interlock
+(`type-system.md` §27-9), never a runtime deadlock.
 
 ### 9.4 Frozen
 

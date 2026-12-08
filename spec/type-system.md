@@ -1354,7 +1354,7 @@ generic-impl law unchanged.
 ## 27. Threads and capability gating (W.0.2.3h, 0.2.x additive)
 
 Sharing is **explicit**, and thread availability is a **build-time
-capability, never a runtime probe**. Eight laws:
+capability, never a runtime probe**. Nine laws:
 
 1. **`Shared[T]` — the atomic-counting wrapper** (a builtin type
    former, `T` a struct type): a value that crosses a thread
@@ -1458,6 +1458,43 @@ capability, never a runtime probe**. Eight laws:
    plain until the Shared native seat lands, so a fixture
    never touches one struct concurrently from two threads —
    the contended twins ride that row).
+9. **The user-level task surface (W.ulc, 0.4.x)** — a second
+   concurrency face beside the OS threads: ONE cooperative
+   runner per program. The surface is anchored std names, not
+   grammar — no keyword, no new expression form (§9 of
+   `syntax.md`'s symbol register owns the names; the never-list
+   stays shut, `async`/`await` included): the raw anchor
+   `task_spawn(body: ptr[u8]) -> i64` with
+   `task_yield`/`task_join`/`task_count`/`task_death`, the
+   typed face `Task[T]` (`spawn_t[T](f: fn() -> T) -> Task[T]`,
+   `task_join_t[T](t: Task[T]) -> T` — the result rides the
+   typed slot lane), `Mailbox[T]` (`Mailbox.new`,
+   `mailbox_send`, `mailbox_recv` — send parks the sender on a
+   full ring, recv parks the receiver until a value hands
+   off), and `sleep_ns(ns: i64)` (the deadline wheel — equal
+   deadlines fire in insertion order; the wheel's capacity
+   doubles as it fills). The capability is the runner road:
+   the surface answers on the native exec roads (mac-arm64,
+   linux/amd64, linux/arm64) and refuses on the runner-less
+   roads by name at RUNTIME with the plain bodies kept there
+   (`panic: task: the mailbox surface needs the runner's
+   native roads` — the sleep pair names its own), so the
+   refusal is provable byte-for-byte on every road; ulc
+   programs refuse the `wasm32/wasi-threads` target outright
+   at build — the OS-threads profile has no cooperative
+   runner, and the two faces never mix. THE INTERLOCK IS
+   BUILD-TIME on the native roads: a task body whose
+   reachable call set touches a blocking seat (`Mutex.with`,
+   `RwLock.read`/`write`, `Channel.send`/`recv`,
+   `Atomic.wait`) refuses at build with the one text (`the
+   task body reaches <seat> — a blocking seat would hang the
+   single cooperative runner (the capability interlock); the
+   yield surfaces are the task's only waits`). The scheduling
+   is deterministic: the yield points are the only reordering
+   seats (spawn order, then the wheel's deadline/insertion
+   order), so ulc fixtures pin byte-stable output across
+   runs — `// concurrent: true` still marks them (spec §12),
+   as with the OS-threads face.
 
 ## 28. `become` and the Iterator protocol (W.0.2.3i, 0.2.x additive)
 
