@@ -134,6 +134,24 @@ function genProgram(r) {
   if (r.chance(0.3)) {
     s += `  let mut set: Set[string] = set_new();\n  set.insert("k");\n  let n = set.len();\n`;
   }
+  // New-in-0.1 surfaces: tuples, dyn Trait boxes, operator traits, for-over-Map.
+  if (r.chance(0.35)) {
+    s += `  let t = (${r.int(0, 9)}, "${r.pick(["a", "bb", "ccc"])}");\n  let (tn, ts) = t;\n  x0 += tn + ts.len();\n`;
+  }
+  if (r.chance(0.35)) {
+    s += `  let mut m2: Map[string, i32] = map_new();\n  m2.set("k${r.int(0, 9)}", ${r.int(1, 9)});\n  m2.set("z", ${r.int(1, 9)});\n  for (wk, wv) in m2 {\n    x0 += wv * wk.len();\n  }\n`;
+  }
+  if (r.chance(0.3)) {
+    // P implements Cmp and Add so ordering and compound assignment route
+    // through the impls; the generated comparisons exercise the sign-only
+    // dispatch and the assign-back paths.
+    s = `struct P {\n  x: i32,\n  y: i32\n}\nimpl Cmp for P {\n  fn cmp(self, other: P) -> i32 {\n    return self.x - other.x;\n  }\n}\nimpl Add for P {\n  fn add(self, other: P) -> P {\n    P { x: self.x + other.x, y: self.y + other.y }\n  }\n}\n` + s;
+    s += `  let p1 = P { x: ${r.int(0, 5)}, y: ${r.int(0, 5)} };\n  let p2 = P { x: ${r.int(0, 5)}, y: ${r.int(0, 5)} };\n  p1 += p2;\n  if p1 < p2 {\n    x0 += 1;\n  }\n  if p1 > p2 {\n    x0 += 2;\n  }\n`;
+  }
+  if (r.chance(0.3)) {
+    s = `trait Area {\n  fn area(self) -> i32;\n}\nstruct C {\n  r: i32\n}\nimpl Area for C {\n  fn area(self) -> i32 {\n    return self.r * self.r;\n  }\n}\nstruct S {\n  w: i32\n}\nimpl Area for S {\n  fn area(self) -> i32 {\n    return self.w;\n  }\n}\n` + s;
+    s += `  let shapes: Array[dyn Area] = array_new();\n  shapes.push(C { r: ${r.int(1, 4)} });\n  shapes.push(S { w: ${r.int(1, 4)} });\n  for sh in shapes {\n    x0 += sh.area();\n  }\n`;
+  }
   // Guarded early returns keep the program total.
   s += `  if x0 > 1000000 {\n    return 1;\n  }\n  return ${r.chance(0.5) ? "0" : genExpr(r, 2)};\n}\n`;
   // A stray comment somewhere (the formatter must never lose it).
