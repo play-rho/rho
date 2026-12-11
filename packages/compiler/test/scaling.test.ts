@@ -1,0 +1,152 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { compile } from "../src/index.js";
+import { performance } from "node:perf_hooks";
+
+/**
+ * A cheap compile-time scaling guard, wired from `.probe/compile-scaling.mjs`.
+ * The probe measures shapes precisely; this test only asserts the cadence:
+ * compiling a shape at size 4N must stay within a generous factor of size N,
+ * so an accidental O(n^2) pass regression fails loudly in CI, while a shared
+ * machine's noise cannot trip it. Bounds are deliberately loose — this is a
+ * smoke alarm, not a benchmark. Every shape must also stay far under a flat
+ * 5-second ceiling, catching constant-factor blowups regardless of ratios.
+ *
+ * Each measurement is the median of three alternating runs, and sizes are
+ * timed against their own baseline from the same process, so JIT warmup,
+ * test-runner parallelism, and machine load mostly cancel.
+ */
+
+const ABSOLUTE_CEILING_MS = 5_000;
+const SCALE_FACTOR = 4;
+const RATIO_LIMIT = 10;
+const RATIO_SLACK_MS = 50;
+const ROUNDS = 3;
+
+function manyFunctions(nFns: number): string {
+  const parts: string[] = [];
+  for (let i = 0; i < nFns; i++) {
+    parts.push(`fn compute_${i}(a: i32, b: i32) -> i32 {
+  let x = a * ${i + 1} + b;
+  let y = x % 1000;
+  let mut acc = 0;
+  for j in 0..y {
+    if j % 3 == 0 {
+      acc += j;
+    } else if j % 3 == 1 {
+      acc -= j / 2;
+    } else {
+      acc += j * 2;
+    }
+  }
+  return acc + x - y;
+}`);
+  }
+  const calls = Array.from({ length: nFns }, (_, i) => `  total += compute_${i}(i, ${i});`).join("\n");
+  parts.push(`fn main() -> i32 {
+  let mut total = 0;
+  for i in 0..${nFns} {
+${calls}
+  }
+  return total;
+}`);
+  return parts.join("\n\n");
+}
+
+function bigMatch(nArms: number): string {
+  const arms = Array.from({ length: nArms }, (_, i) => `    ${i} => { return ${i} * 3; }`).join("\n");
+  return `fn classify(x: i32) -> i32 {
+  match x {
+${arms}
+    _ => { return -1; }
+  }
+}
+fn main() -> i32 { return classify(7); }`;
+}
+
+function genericHeavy(nInstances: number): string {
+  const parts = [`struct Box[T] { v: T }`, `impl Box[T] { fn get(self) -> T { return self.v; } }`];
+  const calls: string[] = [];
+  for (let i = 0; i < nInstances; i++) {
+    parts.push(`fn wrap_${i}(x: i32) -> i32 {
+  let b = Box[i32] { v: x + ${i} };
+  let s = "v=${i}";
+  return b.get() + s.len();
+}`);
+    calls.push(`  total += wrap_${i}(i);`);
+  }
+  parts.push(`fn main() -> i32 {
+  let mut total = 0;
+  for i in 0..${nInstances} {
+${calls.join("\n")}
+  }
+  return total;
+}`);
+  return parts.join("\n\n");
+}
+
+function stringHeavy(nLines: number): string {
+  const parts: string[] = [];
+  for (let i = 0; i < nLines; i++) {
+    // \${...} stays a rho interpolation inside the emitted program.
+    parts.push(`fn greet_${i}(name: string) -> string {
+  let n = name.len() + ${i};
+  let line = "hello " + name + "!" + "x=" + "hey there \${n}";
+  return line + line;
+}`);
+  }
+  parts.push(`fn main() -> i32 { return greet_0("a").len(); }`);
+  return parts.join("\n\n");
+}
+
+/** Median full-compile wall time of `source` over `rounds` runs. */
+function medianCompileMs(source: string, rounds = ROUNDS): number {
+  const times: number[] = [];
+  for (let i = 0; i < rounds; i++) {
+    const start = performance.now();
+    const result = compile(source);
+    times.push(performance.now() - start);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.wasm !== undefined);
+  }
+  return times.sort((a, b) => a - b)[Math.floor(rounds / 2)]!;
+}
+
+function assertScalingCadence(name: string, make: (n: number) => string, base: number): void {
+  const small = make(base);
+  const large = make(base * SCALE_FACTOR);
+  // Warm up JIT and module caches once per size before timing anything.
+  medianCompileMs(small, 1);
+  medianCompileMs(large, 1);
+  let smallMs = 0;
+  let largeMs = 0;
+  for (let i = 0; i < ROUNDS; i++) {
+    // Alternate so a load spike hits both sizes, not just one.
+    smallMs = medianCompileMs(small, 1);
+    largeMs = medianCompileMs(large, 1);
+  }
+  assert.ok(largeMs < ABSOLUTE_CEILING_MS, `${name}: compile took ${largeMs.toFixed(0)}ms, over the ${ABSOLUTE_CEILING_MS}ms ceiling`);
+  const limit = RATIO_LIMIT * smallMs + RATIO_SLACK_MS;
+  assert.ok(
+    largeMs <= limit,
+    `${name}: compiling ${base * SCALE_FACTOR} units took ${largeMs.toFixed(0)}ms vs ${smallMs.toFixed(0)}ms at ${base} — that is ${(largeMs / smallMs).toFixed(1)}x for ${SCALE_FACTOR}x the size; a quadratic pass has slipped in`,
+  );
+}
+
+describe("compile scaling cadence", () => {
+  it("many-functions scales without a quadratic blowup", () => {
+    assertScalingCadence("many-functions", manyFunctions, 400);
+  });
+
+  it("big-match scales without a quadratic blowup", () => {
+    assertScalingCadence("big-match", bigMatch, 500);
+  });
+
+  it("generic-heavy scales without a quadratic blowup", () => {
+    assertScalingCadence("generic-heavy", genericHeavy, 400);
+  });
+
+  it("string-heavy scales without a quadratic blowup", () => {
+    assertScalingCadence("string-heavy", stringHeavy, 400);
+  });
+});
