@@ -2455,7 +2455,11 @@ function emitUtf8DecodeStep(
   w.byte(OP_I32_LT_U);
   w.byte(OP_IF).byte(BLOCK_VOID);
   // Three-byte lead E0..EF. E0 excludes overlong (second byte >= 0xA0) and ED
-  // excludes surrogates (second byte <= 0x9F).
+  // excludes surrogates (second byte <= 0x9F). The surrogate law applies to
+  // the ED lead ONLY: `b != 0xED`, spelled as `(b < 0xED) | (b > 0xED)`,
+  // because ED sits mid-range — a plain `b < 0xED` would wrongly bind the
+  // second byte of EE/EF leads too (U+FEFF and all of U+F000..U+FFFF decode
+  // as three U+FFFD).
   konst(1);
   set(L.ok);
   andOk(() => have(2));
@@ -2473,6 +2477,10 @@ function emitUtf8DecodeStep(
     get(L.b);
     konst(0xed);
     w.byte(OP_I32_LT_U);
+    get(L.b);
+    konst(0xed);
+    w.byte(OP_I32_GT_U);
+    w.byte(OP_I32_OR);
     byteAt(1);
     konst(0xa0);
     w.byte(OP_I32_LT_U);

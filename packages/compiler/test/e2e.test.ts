@@ -2841,3 +2841,40 @@ describe("misc lowering paths", () => {
     assert.equal(value, 4 + 40 + 1 + 144);
   });
 });
+
+describe("UTF-8 decode: EE/EF leads accept second bytes A0..BF (regression)", () => {
+  // The three-byte decoder's surrogate-exclusion law applies to the ED lead
+  // only, but it was spelled `b < 0xED | second < 0xA0`, which wrongly bound
+  // EE/EF leads too: U+FEFF, U+FFFD itself and all of U+F000..U+FFFF decoded
+  // as three U+FFFD. Raw bytes reach the runtime decoder through read_line.
+  const encoder = new TextEncoder();
+  async function charsCountOf(bytes: Uint8Array): Promise<{ count: number; printed: string }> {
+    const result = compile(`fn main() -> i32 {\n  let line = read_line();\n  println(line.chars_count());\n  return line.chars_count() as i32;\n}\n`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    let idx = 0;
+    let printed = "";
+    const instance = await instantiateRho(
+      result.wasm!.slice(),
+      (text) => (printed += text),
+      () => (idx++ === 0 ? bytes : null),
+    );
+    const value = (instance.exports["main"] as () => number)();
+    return { count: value, printed };
+  }
+
+  const cases: Array<[string, Uint8Array, number]> = [
+    ["BOM U+FEFF", new Uint8Array([0xef, 0xbb, 0xbf, 0x0a]), 1],
+    ["U+FFFD itself", new Uint8Array([0xef, 0xbf, 0xbd, 0x0a]), 1],
+    ["U+E000 (private use, EE lead)", new Uint8Array([0xee, 0xa0, 0x80, 0x0a]), 1],
+    ["U+F000 (EF lead A0 second)", new Uint8Array([0xef, 0xa0, 0x80, 0x0a]), 1],
+    ["U+FFFD-ed U+FFFE", new Uint8Array([0xef, 0xbf, 0xbe, 0x0a]), 1],
+    ["ED high surrogate lead still rejected", new Uint8Array([0xed, 0xa0, 0x80, 0x0a]), 3],
+    ["euro sign E2 82 AC", new Uint8Array([0xe2, 0x82, 0xac, 0x0a]), 1],
+  ];
+  for (const [name, bytes, want] of cases) {
+    it(`decodes ${name} to ${want} scalar(s)`, async () => {
+      const { count } = await charsCountOf(bytes);
+      assert.equal(Number(count), want);
+    });
+  }
+});
