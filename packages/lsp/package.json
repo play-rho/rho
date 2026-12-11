@@ -2,8 +2,20 @@
   "name": "@play-rho/lsp",
   "version": "0.1.0",
   "type": "module",
+  "main": "./dist/src/server.js",
+  "types": "./dist/src/server.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/server.d.ts",
+      "import": "./dist/src/server.js"
+    },
+    "./analysis": {
+      "types": "./dist/src/analysis.d.ts",
+      "import": "./dist/src/analysis.js"
+    }
+  },
   "bin": {
-    "rho-lsp": "./dist/server.js"
+    "rho-lsp": "./dist/src/server.js"
   },
   "files": [
     "dist"
@@ -14,7 +26,7 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",
-    "test": "echo \"@play-rho/lsp: no tests yet\"",
+    "test": "node --test dist/test/*.test.js",
     "clean": "rm -rf dist tsconfig.tsbuildinfo"
   }
 }

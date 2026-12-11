@@ -1,44 +1,866 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync } from "node:fs";
-import { compile, VERSION } from "@play-rho/compiler";
+/**
+ * CLI entry point for rho (`rho build`, `rho check`, `rho run`, `rho test`,
+ * `rho fmt`).
+ */
 
-const args = process.argv.slice(2);
-const cmd = args[0];
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import {
+  checkProject,
+  compileProject,
+  formatDiagnostic,
+  formatResult,
+  instantiateRho,
+  locateDiagnostic,
+  RhoOOM,
+  VERSION,
+  Diagnostic,
+  ProjectModuleInfo,
+  ProjectOptions,
+} from "@play-rho/compiler";
 
-if (!cmd || cmd === "--help" || cmd === "-h") {
+function printHelp(): void {
   console.log(`rho ${VERSION} — WebAssembly-first programming language`);
   console.log("");
   console.log("Usage:");
-  console.log("  rho build <file.rho> [-o out.wasm]");
-  console.log("  rho --version");
-  process.exit(0);
+  console.log("  rho build <file.rho> [-o out.wasm]         Compile to WebAssembly binary");
+  console.log("  rho check <file.rho>                       Type-check without emitting Wasm");
+  console.log("  rho run <file.rho> [--wasmtime]            Compile and run main()");
+  console.log("  rho test [paths...] [--list] [--wasmtime]  Run *.test.rho files");
+  console.log("  rho fmt [paths...] [--check]               Format *.rho files in place");
+  console.log("  rho --version                              Print version");
+  console.log("");
+  console.log(
+    "rho run: stdin is read in full before the program starts; pipe input or press Ctrl-D to end interactive input.",
+  );
+  console.log(
+    "rho test: with no paths, every *.test.rho under the current directory runs; --list only names them.",
+  );
+  console.log(
+    "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; a directory argument is searched the way rho test searches one.",
+  );
+  console.log("");
+  console.log(
+    'Imports (`import "vector.rho";`) resolve relative to the importing file on disk; every imported item is used qualified (vector::Item).',
+  );
 }
 
-if (cmd === "--version" || cmd === "-V") {
-  console.log(`rho ${VERSION}`);
-  process.exit(0);
+/** Print diagnostics each against its own file, with true per-file positions. */
+function printProjectDiagnostics(
+  diagnostics: Diagnostic[],
+  modules: ProjectModuleInfo[],
+  rootLabel: string,
+): void {
+  for (const d of diagnostics) {
+    const { module, local } = locateDiagnostic(d, modules);
+    const label = module.base === 0 ? rootLabel : module.path;
+    console.error(formatDiagnostic(module.source, local, label));
+  }
 }
 
-if (cmd === "build") {
-  const input = args[1];
-  if (!input) {
+/** Diagnostics of one source, each addressed to the file it came from. */
+function printDiagnostics(source: string, diagnostics: Diagnostic[], filename: string): void {
+  for (const d of diagnostics) {
+    console.error(formatDiagnostic(source, d, filename));
+  }
+}
+
+/**
+ * The disk resolver the CLI compiles with: an import path as written,
+ * resolved against the importing file's directory; returns the file's source
+ * or null when it cannot be read.
+ */
+function diskResolver(): NonNullable<ProjectOptions["resolve"]> {
+  return (path, importingFile) => {
+    const baseDir = dirname(resolve(importingFile === "<root>" ? process.cwd() : importingFile));
+    try {
+      return readFileSync(resolve(baseDir, path), "utf8");
+    } catch {
+      return null;
+    }
+  };
+}
+
+function readSource(input: string): string {
+  try {
+    return readFileSync(input, "utf8");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: failed to read '${input}': ${msg}`);
+    process.exit(1);
+  }
+}
+
+/** One command's arguments, parsed strictly. */
+interface ParsedArgs {
+  /** The single input file, when the command takes exactly one. */
+  input: string;
+  /** Every positional argument in order; `rho test` takes a list of paths. */
+  inputs: string[];
+  /** The flags given that take no value. */
+  flags: Set<string>;
+  /** The values of flags that take one (`-o`). */
+  values: Map<string, string>;
+}
+
+/**
+ * Parse one command's arguments strictly: exactly one input file (or, with
+ * `multipleInputs`, a list of paths that may be empty), and every
+ * `-`-prefixed token one of the command's flags. Anything else is a hard
+ * error naming what the command accepts — never silently ignored, which is
+ * how `rho build x.rho --out y.wasm` once wrote out.wasm. `valueFlags` are
+ * the flags that must be followed by a value.
+ */
+function parseArgs(
+  cmd: string,
+  args: string[],
+  allowed: string[],
+  hint: string,
+  valueFlags: string[] = [],
+  multipleInputs = false,
+): ParsedArgs {
+  const positional: string[] = [];
+  const flags = new Set<string>();
+  const values = new Map<string, string>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg.startsWith("-")) {
+      if (!allowed.includes(arg)) {
+        console.error(`error: unknown flag '${arg}' for 'rho ${cmd}'`);
+        console.error(hint);
+        process.exit(1);
+      }
+      if (valueFlags.includes(arg)) {
+        const value = args[++i];
+        if (value === undefined) {
+          console.error(`error: flag '${arg}' needs a value (${hint})`);
+          process.exit(1);
+        }
+        values.set(arg, value);
+      } else {
+        flags.add(arg);
+      }
+    } else {
+      positional.push(arg);
+    }
+  }
+  if (positional.length === 0 && !multipleInputs) {
     console.error("error: missing input file");
     process.exit(1);
   }
-  const outIdx = args.indexOf("-o");
-  const output = outIdx !== -1 && args[outIdx + 1] ? args[outIdx + 1]! : "out.wasm";
-  const source = readFileSync(input, "utf8");
-  const result = compile(source);
-  if (!result.ok || !result.wasm) {
-    for (const d of result.diagnostics) {
-      console.error(`${d.severity}: ${d.message}`);
-    }
+  if (positional.length > 1 && !multipleInputs) {
+    console.error(`error: unexpected argument '${positional[1]}'`);
     process.exit(1);
   }
-  writeFileSync(output, result.wasm);
-  console.log(`wrote ${output} (${result.wasm.length} bytes)`);
-  process.exit(0);
+  return { input: positional[0] ?? "", inputs: positional, flags, values };
 }
 
-console.error(`error: unknown command '${cmd}'`);
-process.exit(1);
+/** How many stdin bytes each `fd_read` refill may hand the module. */
+const STDIN_CHUNK = 64 * 1024;
+
+/**
+ * All of standard input, served to the module in pieces. Reading it up front
+ * keeps `rho run` simple: a pipe or redirect ends on its own, and from a
+ * terminal the visitor presses Ctrl-D (see --help). A stdin that cannot be
+ * read at all behaves as empty.
+ */
+function stdinSource(): () => Uint8Array | null {
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(readFileSync(0));
+  } catch {
+    bytes = new Uint8Array(0);
+  }
+  let offset = 0;
+  return () => {
+    if (offset >= bytes.length) return null;
+    const chunk = bytes.subarray(offset, Math.min(offset + STDIN_CHUNK, bytes.length));
+    offset += chunk.length;
+    return chunk;
+  };
+}
+
+/** What calling a compiled module's `main()` in-process did. */
+type MainRun =
+  | { ok: true; ret: unknown; printed: boolean }
+  | { ok: false; kind: "no-main" | "oom"; reason: string };
+
+/**
+ * Instantiate a compiled module and call its `main()` in-process — the engine
+ * both `rho run` and `rho test` share. Whatever the module writes goes to
+ * `write` (fd 1 counts as program stdout), and its `read_line()` input comes
+ * from `read`. A run that cannot happen — there is no `main` to call — or
+ * cannot finish — the allocator hit the memory limit — comes back as
+ * `ok: false`; anything else, a wasm trap above all, is thrown, and the two
+ * callers differ on what that should do to the process.
+ */
+async function runMainInNode(
+  wasm: Uint8Array<ArrayBuffer>,
+  write: (text: string, fd: number) => void,
+  read: () => Uint8Array | null,
+): Promise<MainRun> {
+  let printed = false;
+  const instance = await instantiateRho(
+    wasm,
+    (text, fd) => {
+      if (fd !== 2) printed = true;
+      write(text, fd);
+    },
+    read,
+  );
+  const main = instance.exports["main"];
+  if (typeof main !== "function") {
+    return { ok: false, kind: "no-main", reason: "does not define a 'main' function" };
+  }
+  let ret: unknown;
+  try {
+    ret = (main as () => unknown)();
+  } catch (err) {
+    if (err instanceof RhoOOM) {
+      // The program allocated beyond the memory limit; a clean runtime
+      // error instead of a bare trap.
+      return { ok: false, kind: "oom", reason: "out of memory" };
+    }
+    throw err;
+  }
+  return { ok: true, ret, printed };
+}
+
+/** What handing a compiled module to an external wasmtime did. */
+interface WasmtimeRun {
+  /** The process status, or 1 when wasmtime could not run the module at all. */
+  status: number;
+  /** What the module wrote to stdout; captured only on request. */
+  stdout: string;
+  /** Why wasmtime could not be spawned, when it could not. */
+  spawnError: string | null;
+}
+
+/**
+ * Hand a compiled module to an external `wasmtime run` — the other engine
+ * `rho run` and `rho test` share. The module exports a `_start` WASI-command
+ * wrapper that calls main and relays its result through proc_exit, so
+ * `wasmtime run` makes the process exit status main()'s return, the way the
+ * in-process path relays it too. `-W unknown-imports-trap` links the
+ * allocator's `rho.oom` import — wasmtime has no host hooks to bind it to,
+ * and a run that ends normally never calls it; if it does fire, the trap is
+ * wasmtime's way of reporting the failed allocation. With `capture`, what the
+ * module writes to stdout is collected instead of passed through.
+ */
+function runWithWasmtime(wasm: Uint8Array<ArrayBuffer>, capture: boolean): WasmtimeRun {
+  const dir = mkdtempSync(join(tmpdir(), "rho-run-"));
+  const wasmPath = join(dir, "module.wasm");
+  try {
+    writeFileSync(wasmPath, wasm);
+    const proc = spawnSync("wasmtime", ["run", "-W", "unknown-imports-trap", wasmPath], {
+      stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
+      encoding: "utf8",
+    });
+    if (proc.error) {
+      return { status: 1, stdout: "", spawnError: proc.error.message };
+    }
+    return { status: proc.status ?? 1, stdout: proc.stdout ?? "", spawnError: null };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The `//` header lines a test file may declare at its very top. */
+interface TestHeader {
+  title?: string;
+  expect?: string;
+  expectPrint?: string[];
+}
+
+/**
+ * Read a test file's metadata: a leading run of `// title:`, `// expect:` and
+ * `// expect-print:` lines — exactly the convention `tools/examples.mjs`
+ * applies to the showcased examples, down to the required ": " and the
+ * trimming — except that for a test no line is required, and a repeated
+ * `// title:` or `// expect:` means the last one wins. The first top-of-file
+ * line that is not one of the three (a blank line, code, any other comment)
+ * ends the header; nothing later in the file counts.
+ */
+function parseTestHeader(text: string): TestHeader {
+  const header: TestHeader = {};
+  const expectPrint: string[] = [];
+  let rest = text;
+  for (;;) {
+    const match = /^\/\/ (title|expect|expect-print): (.*)\n?/.exec(rest);
+    if (!match) break;
+    if (match[1] === "expect-print") {
+      expectPrint.push(match[2]!.trim());
+    } else if (match[1] === "title") {
+      header.title = match[2]!.trim();
+    } else {
+      header.expect = match[2]!.trim();
+    }
+    rest = rest.slice(match[0].length);
+  }
+  if (expectPrint.length > 0) header.expectPrint = expectPrint;
+  return header;
+}
+
+/** Directories a `rho test` / `rho fmt` search never enters. */
+const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist"]);
+
+/**
+ * Every file under `root` whose name ends with `suffix`, recursively — the
+ * one search `rho test` (for `*.test.rho`) and `rho fmt` (for `*.rho`) share.
+ * The search skips `node_modules`, the build output directories `build` and
+ * `dist`, and hidden entries (a leading dot), and it never follows symlinks,
+ * so a cycle cannot loop the walk. The result is sorted, so a run reports its
+ * files in the same order every time.
+ */
+function discoverRhoFiles(root: string, suffix: string): string[] {
+  const found: string[] = [];
+  const walk = (dir: string): void => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      // A directory that cannot be read simply holds nothing to run.
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIPPED_SEARCH_DIRS.has(entry.name)) walk(full);
+      } else if (entry.isFile() && entry.name.endsWith(suffix)) {
+        found.push(full);
+      }
+    }
+  };
+  walk(root);
+  return found.sort();
+}
+
+/** Every `*.test.rho` under `root`, recursively — see `discoverRhoFiles`. */
+function discoverTests(root: string): string[] {
+  return discoverRhoFiles(root, ".test.rho");
+}
+
+/** Why a run's stdout is not the `// expect-print:` lines. */
+function expectPrintReason(expected: string[], stdout: string): string {
+  const lines = stdout.split("\n");
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop(); // the final newline
+  for (let i = 0; i < Math.max(expected.length, lines.length); i++) {
+    const want = expected[i];
+    const got = lines[i];
+    if (got !== want) {
+      const gotText = got === undefined ? "missing" : JSON.stringify(got);
+      const wantText = want === undefined ? "no line" : JSON.stringify(want);
+      return `stdout line ${i + 1} is ${gotText}, expected ${wantText}`;
+    }
+  }
+  return "stdout did not match the '// expect-print:' lines";
+}
+
+/** What one test file did under `rho test`. */
+interface TestOutcome {
+  /** The result line's name: the file's `// title:`, else its path from cwd. */
+  name: string;
+  passed: boolean;
+  /** Why the test failed, when it did. */
+  reason?: string;
+  /** A full diagnostic (a compile error) printed under the result line. */
+  diagnostic?: string;
+}
+
+/**
+ * Compile and run one test file, checking the headers it declares — the laws
+ * the showcased examples are held to: `// expect:` states what `main()` must
+ * return, the `// expect-print:` lines state its whole stdout, and a file
+ * with no headers at all still must compile and run without trapping. The
+ * same engines `rho run` uses do the running; a compile error, a trap or any
+ * failed check is a failed test, never a crashed `rho test`.
+ */
+async function runOneTest(file: string, wasmtime: boolean): Promise<TestOutcome> {
+  const path = relative(process.cwd(), file);
+  let source: string;
+  try {
+    source = readFileSync(file, "utf8");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { name: path, passed: false, reason: `failed to read: ${msg}` };
+  }
+  const header = parseTestHeader(source);
+  const name = header.title ?? path;
+  const expectedLines = header.expectPrint;
+
+  const project = compileProject(source, { path: file, resolve: diskResolver() });
+  const result = project.result;
+  if (!result.ok || !result.wasm) {
+    // A file that does not compile is a failed test carrying the first
+    // diagnostic, addressed the way `rho check` would address it.
+    const first = result.diagnostics[0];
+    if (first === undefined) {
+      return { name, passed: false, reason: "failed to compile" };
+    }
+    const { module, local } = locateDiagnostic(first, project.modules);
+    const label = module.base === 0 ? path : module.path;
+    return {
+      name,
+      passed: false,
+      reason: "failed to compile",
+      diagnostic: formatDiagnostic(module.source, local, label),
+    };
+  }
+
+  if (wasmtime) {
+    // The in-process path notices a missing main() when it instantiates and
+    // looks for the export; wasmtime cannot see that (a library module runs,
+    // vacuously, to exit status 0), so the export list is checked here to
+    // give both engines the same verdict.
+    let hasMain: boolean;
+    try {
+      const mod = new WebAssembly.Module(result.wasm.slice());
+      hasMain = WebAssembly.Module.exports(mod).some((exp) => exp.name === "main");
+    } catch (err) {
+      return {
+        name,
+        passed: false,
+        reason: err instanceof Error ? err.message : String(err),
+      };
+    }
+    if (!hasMain) {
+      return { name, passed: false, reason: "does not define a 'main' function" };
+    }
+    const run = runWithWasmtime(result.wasm.slice(), true);
+    if (run.spawnError !== null) {
+      return { name, passed: false, reason: `failed to run wasmtime: ${run.spawnError}` };
+    }
+    if (header.expect !== undefined) {
+      // Through wasmtime the only relayed value of main() is the exit status
+      // it handed to proc_exit, truncated to the low byte.
+      if (String(run.status) !== header.expect) {
+        return {
+          name,
+          passed: false,
+          reason: `expected ${header.expect}, wasmtime exited with ${run.status}`,
+        };
+      }
+    } else if (run.status !== 0) {
+      return { name, passed: false, reason: `wasmtime exited with ${run.status}` };
+    }
+    if (expectedLines !== undefined) {
+      const want = expectedLines.join("\n") + "\n";
+      if (run.stdout !== want) {
+        return { name, passed: false, reason: expectPrintReason(expectedLines, run.stdout) };
+      }
+    }
+    return { name, passed: true };
+  }
+
+  // A test does not read this process's stdin: every read_line() inside it
+  // sees end-of-input, whatever the `rho test` invocation itself was fed.
+  let stdout = "";
+  let run: MainRun;
+  try {
+    run = await runMainInNode(
+      result.wasm.slice(),
+      (text, fd) => {
+        if (fd !== 2) stdout += text;
+      },
+      () => null,
+    );
+  } catch (err) {
+    // A trapped run is a failed test carrying the trap's message.
+    return { name, passed: false, reason: err instanceof Error ? err.message : String(err) };
+  }
+  if (!run.ok) {
+    return { name, passed: false, reason: run.reason };
+  }
+  if (header.expect !== undefined && String(run.ret) !== header.expect) {
+    return {
+      name,
+      passed: false,
+      reason: `main() returned ${String(run.ret)}, expected ${header.expect}`,
+    };
+  }
+  if (expectedLines !== undefined) {
+    const want = expectedLines.join("\n") + "\n";
+    if (stdout !== want) {
+      return { name, passed: false, reason: expectPrintReason(expectedLines, stdout) };
+    }
+  }
+  return { name, passed: true };
+}
+
+async function runCommand(): Promise<void> {
+  const args = process.argv.slice(2);
+  const cmd = args[0];
+
+  if (!cmd || cmd === "--help" || cmd === "-h") {
+    printHelp();
+    process.exit(0);
+  }
+
+  if (cmd === "--version" || cmd === "-V") {
+    console.log(`rho ${VERSION}`);
+    process.exit(0);
+  }
+
+  if (cmd === "check") {
+    const { input } = parseArgs("check", args.slice(1), [], "rho check accepts no flags");
+    const source = readSource(input);
+    const project = checkProject(source, { path: input, resolve: diskResolver() });
+    if (project.diagnostics.length > 0) {
+      printProjectDiagnostics(project.diagnostics, project.modules, input);
+    }
+    if (!project.ok) {
+      process.exit(1);
+    }
+    console.log(`${input}: ok`);
+    process.exit(0);
+  }
+
+  if (cmd === "build") {
+    const { input, values } = parseArgs(
+      "build",
+      args.slice(1),
+      ["-o"],
+      "accepted flags: -o <out.wasm>",
+      ["-o"],
+    );
+    const output = values.get("-o") ?? "out.wasm";
+    const source = readSource(input);
+    const project = compileProject(source, { path: input, resolve: diskResolver() });
+    const result = project.result;
+    if (result.diagnostics.length > 0) {
+      printProjectDiagnostics(result.diagnostics, project.modules, input);
+    }
+    if (!result.ok || !result.wasm) {
+      process.exit(1);
+    }
+    try {
+      mkdirSync(dirname(output), { recursive: true });
+      writeFileSync(output, result.wasm);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to write '${output}': ${msg}`);
+      process.exit(1);
+    }
+    console.log(`wrote ${output} (${result.wasm.length} bytes)`);
+    process.exit(0);
+  }
+
+  if (cmd === "run") {
+    const { input, flags } = parseArgs(
+      "run",
+      args.slice(1),
+      ["--wasmtime"],
+      "accepted flags: --wasmtime",
+    );
+    const useWasmtime = flags.has("--wasmtime");
+    const source = readSource(input);
+    const project = compileProject(source, { path: input, resolve: diskResolver() });
+    const result = project.result;
+    if (result.diagnostics.length > 0) {
+      printProjectDiagnostics(result.diagnostics, project.modules, input);
+    }
+    if (!result.ok || !result.wasm) {
+      process.exit(1);
+    }
+
+    if (useWasmtime) {
+      const run = runWithWasmtime(result.wasm.slice(), false);
+      if (run.spawnError !== null) {
+        console.error(`error: failed to run wasmtime: ${run.spawnError}`);
+        process.exit(1);
+      }
+      process.exit(run.status);
+    }
+
+    // fd 1 is the program's output, fd 2 its errors. A program that printed
+    // to stdout has said what it has to say, so its return value stays quiet.
+    const run = await runMainInNode(
+      result.wasm.slice(),
+      (text, fd) => {
+        if (fd === 2) {
+          process.stderr.write(text);
+        } else {
+          process.stdout.write(text);
+        }
+      },
+      stdinSource(),
+    );
+    if (!run.ok) {
+      if (run.kind === "oom") {
+        console.error(run.reason);
+      } else {
+        console.error(`error: module '${input}' ${run.reason}`);
+      }
+      process.exit(1);
+    }
+    if (run.ret !== undefined && !run.printed) {
+      console.log(String(run.ret));
+    }
+    // Exit with the status main() returned: i32 and i64 results truncated to
+    // the low byte, the way a WASI proc_exit truncates too, and 0 for a unit
+    // main. An i64 result arrives as a BigInt.
+    const status =
+      typeof run.ret === "number"
+        ? run.ret & 255
+        : typeof run.ret === "bigint"
+          ? Number(run.ret & 255n)
+          : 0;
+    process.exit(status);
+  }
+
+  if (cmd === "test") {
+    const { inputs, flags } = parseArgs(
+      "test",
+      args.slice(1),
+      ["--wasmtime", "--list"],
+      "accepted flags: --wasmtime, --list",
+      [],
+      true,
+    );
+    const listOnly = flags.has("--list");
+    const useWasmtime = flags.has("--wasmtime");
+
+    // With no paths the working directory is searched; each path given is one
+    // file to run as it stands, or a directory searched with the same rules.
+    const files = new Set<string>();
+    for (const root of inputs.length > 0 ? inputs : [process.cwd()]) {
+      let stats;
+      try {
+        stats = statSync(root);
+      } catch {
+        console.error(`error: '${root}' does not exist`);
+        process.exit(1);
+      }
+      // Roots are taken through realpath, so a path spelled through a symlink
+      // (/tmp for /private/tmp on macOS, say) displays and dedupes as the
+      // path relative to the working directory, which the kernel already
+      // reports spelled out.
+      let base: string;
+      try {
+        base = realpathSync(root);
+      } catch {
+        base = resolve(root);
+      }
+      if (stats.isDirectory()) {
+        for (const file of discoverTests(base)) files.add(resolve(file));
+      } else {
+        files.add(resolve(base));
+      }
+    }
+    const ordered = [...files].sort();
+    if (ordered.length === 0) {
+      console.error(
+        inputs.length > 0
+          ? `error: no '*.test.rho' test files found under ${inputs.join(", ")}`
+          : "error: no '*.test.rho' test files found under the current directory",
+      );
+      process.exit(1);
+    }
+
+    if (listOnly) {
+      for (const file of ordered) {
+        console.log(relative(process.cwd(), file));
+      }
+      process.exit(0);
+    }
+
+    let passed = 0;
+    let failed = 0;
+    for (const file of ordered) {
+      const outcome = await runOneTest(file, useWasmtime);
+      if (outcome.passed) {
+        passed += 1;
+        console.log(`✔ ${outcome.name}`);
+      } else {
+        failed += 1;
+        console.log(`✘ ${outcome.name} — ${outcome.reason}`);
+        // A compile failure carries its first diagnostic the way `rho check`
+        // prints it, on stderr so the result lines stay one per test.
+        if (outcome.diagnostic !== undefined) {
+          console.error(outcome.diagnostic);
+        }
+      }
+    }
+    console.log(`${passed} passed, ${failed} failed`);
+    process.exit(failed > 0 ? 1 : 0);
+  }
+
+  if (cmd === "fmt") {
+    const { inputs, flags } = parseArgs(
+      "fmt",
+      args.slice(1),
+      ["--check"],
+      "accepted flags: --check",
+      [],
+      true,
+    );
+    const checkOnly = flags.has("--check");
+
+    // The files to format: each path given is one file as it stands, or a
+    // directory searched for *.rho with the same rules `rho test` searches
+    // with; with no paths the working directory is searched.
+    let hadDirectory = false;
+    const files = new Set<string>();
+    for (const root of inputs.length > 0 ? inputs : [process.cwd()]) {
+      let stats;
+      try {
+        stats = statSync(root);
+      } catch {
+        console.error(`error: '${root}' does not exist`);
+        process.exit(1);
+      }
+      // Roots are taken through realpath, the way `rho test` takes them, so a
+      // path spelled through a symlink displays and dedupes as the path
+      // relative to the working directory.
+      let base: string;
+      try {
+        base = realpathSync(root);
+      } catch {
+        base = resolve(root);
+      }
+      if (stats.isDirectory()) {
+        hadDirectory = true;
+        for (const file of discoverRhoFiles(base, ".rho")) files.add(resolve(file));
+      } else {
+        files.add(resolve(base));
+      }
+    }
+    const ordered = [...files].sort();
+    if (ordered.length === 0) {
+      console.error(
+        inputs.length > 0
+          ? `error: no '*.rho' files found under ${inputs.join(", ")}`
+          : "error: no '*.rho' files found under the current directory",
+      );
+      process.exit(1);
+    }
+
+    // One explicitly named file keeps the single-file behavior: quiet, its
+    // messages as they have always been. Anything else — several files, a
+    // directory, or the default search — is a batch: one line per touched
+    // file and a closing summary.
+    if (inputs.length === 1 && !hadDirectory) {
+      const input = inputs[0]!;
+      const source = readSource(input);
+      const result = formatResult(source);
+      if (result.diagnostics.length > 0) {
+        printDiagnostics(source, result.diagnostics, input);
+        process.exit(1);
+      }
+      if (result.unplacedComments > 0) {
+        // A comment is never dropped: a file the formatter cannot handle completely is left alone.
+        console.error(
+          `${input}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
+        );
+        // Such a file is not a verified-formatted file, so --check fails on it.
+        process.exit(checkOnly ? 1 : 0);
+      }
+      if (checkOnly) {
+        if (result.changed) {
+          console.error(`${input}: not formatted`);
+          process.exit(1);
+        }
+        process.exit(0);
+      }
+      if (result.changed) {
+        writeFileSync(input, result.text, "utf8");
+        console.log(`formatted ${input}`);
+      }
+      process.exit(0);
+    }
+
+    // The batch: one bad file is one failed file, never a dead run — every
+    // other file is still formatted or checked, and the summary counts it.
+    let formatted = 0; // rewritten in place
+    let already = 0; // already formatted, nothing written
+    let unformatted = 0; // --check: formatting it would change it
+    let checked = 0; // --check: verified formatted
+    let warnings = 0; // left alone: a comment the formatter cannot place
+    let failed = 0; // unreadable or unparseable
+    for (const file of ordered) {
+      const label = relative(process.cwd(), file);
+      let source: string;
+      try {
+        source = readFileSync(file, "utf8");
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to read '${label}': ${msg}`);
+        failed += 1;
+        continue;
+      }
+      const result = formatResult(source);
+      if (result.diagnostics.length > 0) {
+        printDiagnostics(source, result.diagnostics, label);
+        failed += 1;
+        continue;
+      }
+      if (result.unplacedComments > 0) {
+        warnings += 1;
+        if (checkOnly) {
+          console.log(`unplaced comments: ${label}`);
+        } else {
+          // A comment is never dropped: the file stays exactly as it is.
+          console.error(
+            `${label}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
+          );
+        }
+        continue;
+      }
+      if (checkOnly) {
+        if (result.changed) {
+          console.log(`unformatted: ${label}`);
+          unformatted += 1;
+        } else {
+          checked += 1;
+        }
+        continue;
+      }
+      if (result.changed) {
+        try {
+          writeFileSync(file, result.text, "utf8");
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.error(`error: failed to write '${label}': ${msg}`);
+          failed += 1;
+          continue;
+        }
+        console.log(`formatted ${label}`);
+        formatted += 1;
+      } else {
+        already += 1;
+      }
+    }
+
+    const parts: string[] = [];
+    if (checkOnly) {
+      if (checked > 0) parts.push(`${checked} formatted`);
+      if (unformatted > 0) parts.push(`${unformatted} unformatted`);
+    } else {
+      if (formatted > 0) parts.push(`${formatted} formatted`);
+      if (already > 0) parts.push(`${already} already formatted`);
+    }
+    if (warnings > 0) parts.push(`${warnings} warning${warnings === 1 ? "" : "s"}`);
+    if (failed > 0) parts.push(`${failed} failed`);
+    console.log(parts.join(", "));
+    process.exit(failed > 0 || (checkOnly && (unformatted > 0 || warnings > 0)) ? 1 : 0);
+  }
+
+  console.error(`error: unknown command '${cmd}'`);
+  printHelp();
+  process.exit(1);
+}
+
+await runCommand();

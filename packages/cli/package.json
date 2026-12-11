@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",
-    "test": "echo \"@play-rho/cli: no tests yet\"",
+    "test": "node --test test/*.test.mjs",
     "clean": "rm -rf dist tsconfig.tsbuildinfo"
   }
 }

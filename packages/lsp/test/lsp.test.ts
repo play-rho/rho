@@ -1,0 +1,2912 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { PassThrough } from "node:stream";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { VERSION, formatResult } from "@play-rho/compiler";
+import {
+  CompletionItemKind,
+  DiagnosticSeverity,
+  DocumentHighlightKind,
+  LspServer,
+  MessageType,
+  RHO_BUILTIN_FUNCTIONS,
+  RHO_BUILTIN_TYPES,
+  RHO_KEYWORDS,
+  SymbolKind,
+  positionToOffset,
+  spanToRange,
+  type CompletionItem,
+  type DocumentSymbol,
+  type Hover,
+  type InitializeResult,
+  type LspLocation,
+  type LspPosition,
+  type LspRange,
+  type LspTextEdit,
+  type LogMessageParams,
+  type PrepareRenameResult,
+  type PublishDiagnosticsParams,
+  type WorkspaceEdit,
+} from "../src/handlers.js";
+import {
+  ContentLengthParser,
+  JSON_RPC_ERROR_CODES,
+  encodeMessage,
+  type JsonRpcMessage,
+  type JsonRpcNotification,
+  type JsonRpcResponse,
+} from "../src/transport.js";
+import { serverInfo, startStdioServer } from "../src/server.js";
+
+interface TestHarness {
+  server: LspServer;
+  notifications: Array<{ method: string; params: unknown }>;
+  exitCodes: number[];
+  request: (method: string, params?: unknown) => JsonRpcResponse;
+  notify: (method: string, params?: unknown) => void;
+  lastDiagnostics: (uri: string) => PublishDiagnosticsParams | undefined;
+}
+
+function createHarness(): TestHarness {
+  const notifications: Array<{ method: string; params: unknown }> = [];
+  const exitCodes: number[] = [];
+  let nextId = 1;
+
+  const server = new LspServer({
+    sendNotification: (method, params) => {
+      notifications.push({ method, params });
+    },
+    onExit: (code) => {
+      exitCodes.push(code);
+    },
+  });
+
+  return {
+    server,
+    notifications,
+    exitCodes,
+    request(method: string, params?: unknown): JsonRpcResponse {
+      const msg: JsonRpcMessage =
+        params !== undefined
+          ? { jsonrpc: "2.0", id: nextId++, method, params }
+          : { jsonrpc: "2.0", id: nextId++, method };
+      const resp = server.handleMessage(msg);
+      assert.ok(resp !== undefined, `Expected response for request ${method}`);
+      return resp;
+    },
+    notify(method: string, params?: unknown): void {
+      const msg: JsonRpcNotification =
+        params !== undefined
+          ? { jsonrpc: "2.0", method, params }
+          : { jsonrpc: "2.0", method };
+      const resp = server.handleMessage(msg);
+      assert.equal(resp, undefined);
+    },
+    lastDiagnostics(uri: string): PublishDiagnosticsParams | undefined {
+      for (let i = notifications.length - 1; i >= 0; i--) {
+        const n = notifications[i]!;
+        if (n.method === "textDocument/publishDiagnostics") {
+          const p = n.params as PublishDiagnosticsParams;
+          if (p.uri === uri) return p;
+        }
+      }
+      return undefined;
+    },
+  };
+}
+
+/** The 0-based position of `needle`'s first occurrence at or after `from`. */
+function positionOf(source: string, needle: string, from?: string): LspPosition {
+  const base = from !== undefined ? source.indexOf(from) : 0;
+  const offset = source.indexOf(needle, base);
+  assert.ok(offset >= 0, `fixture must contain '${needle}'`);
+  const lines = source.slice(0, offset).split("\n");
+  return { line: lines.length - 1, character: lines[lines.length - 1]!.length };
+}
+
+const SAMPLE_URI = "file:///workspace/sample.rho";
+const SAMPLE_SOURCE = [
+  "struct Point {",
+  "  x: i32,",
+  "  y: i32,",
+  "}",
+  "",
+  "enum Color {",
+  "  Red,",
+  "  Green,",
+  "  Rgb(i32),",
+  "}",
+  "",
+  "fn add(a: i32, b: i32) -> i32 {",
+  "  let sum = a + b;",
+  "  sum",
+  "}",
+  "",
+  "fn main() -> i32 {",
+  "  let p = Point { x: 10, y: 20 };",
+  "  let c = Color::Red;",
+  "  let total = add(p.x, p.y);",
+  "  let res = match c {",
+  "    Color::Red => total,",
+  "    Color::Green => 0,",
+  "    Color::Rgb(v) => v,",
+  "  };",
+  "  res",
+  "}",
+].join("\n");
+
+describe("JSON-RPC 2.0 Content-Length transport", () => {
+  it("encodes and parses a single JSON-RPC message", () => {
+    const parser = new ContentLengthParser();
+    const request: JsonRpcMessage = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { processId: null },
+    };
+
+    const frame = encodeMessage(request);
+    assert.ok(frame.toString("ascii").startsWith("Content-Length: "));
+
+    const events = parser.push(frame);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.kind, "message");
+    if (events[0]?.kind === "message") {
+      assert.deepEqual(events[0].message, request);
+    }
+    assert.equal(parser.pendingBytes(), 0);
+  });
+
+  it("handles chunked headers, split bodies, and multiple messages in one chunk", () => {
+    const parser = new ContentLengthParser();
+    const m1: JsonRpcMessage = { jsonrpc: "2.0", id: 1, method: "shutdown" };
+    const m2: JsonRpcMessage = { jsonrpc: "2.0", method: "exit" };
+    const combined = Buffer.concat([encodeMessage(m1), encodeMessage(m2)]);
+
+    // Feed 3 bytes at a time to test arbitrary framing boundaries.
+    const received: JsonRpcMessage[] = [];
+    for (let i = 0; i < combined.byteLength; i += 3) {
+      const slice = combined.subarray(i, Math.min(i + 3, combined.byteLength));
+      for (const ev of parser.push(slice)) {
+        assert.equal(ev.kind, "message");
+        if (ev.kind === "message") received.push(ev.message);
+      }
+    }
+
+    assert.deepEqual(received, [m1, m2]);
+    assert.equal(parser.pendingBytes(), 0);
+  });
+
+  it("uses UTF-8 byte lengths for multi-byte characters and parses extra headers", () => {
+    const parser = new ContentLengthParser();
+    const msg: JsonRpcMessage = {
+      jsonrpc: "2.0",
+      id: "utf8-1",
+      method: "textDocument/didOpen",
+      params: { text: "// rho \u03c1 \u4e2d\u6587 \ud83d\ude80" },
+    };
+    const body = Buffer.from(JSON.stringify(msg), "utf8");
+    // Verify byte length differs from string character length.
+    assert.ok(body.byteLength > JSON.stringify(msg).length);
+
+    const raw = Buffer.concat([
+      Buffer.from(
+        `content-type: application/vscode-jsonrpc; charset=utf-8\r\ncontent-length: ${body.byteLength}\r\n\r\n`,
+        "ascii",
+      ),
+      body,
+    ]);
+
+    // Split right in the middle of a multi-byte UTF-8 sequence.
+    const mid = raw.byteLength - 5;
+    assert.equal(parser.push(raw.subarray(0, mid)).length, 0);
+    const events = parser.push(raw.subarray(mid));
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.kind, "message");
+    if (events[0]?.kind === "message") {
+      assert.deepEqual(events[0].message, msg);
+    }
+  });
+
+  it("recovers from malformed headers and invalid JSON", () => {
+    const parser = new ContentLengthParser();
+    const badHeader = Buffer.from("X-Unknown: 123\r\n\r\n", "ascii");
+    const badJsonBody = Buffer.from("{not-json", "utf8");
+    const badJsonFrame = Buffer.concat([
+      Buffer.from(`Content-Length: ${badJsonBody.byteLength}\r\n\r\n`, "ascii"),
+      badJsonBody,
+    ]);
+    const goodMsg: JsonRpcMessage = { jsonrpc: "2.0", id: 9, method: "shutdown" };
+    const goodFrame = encodeMessage(goodMsg);
+
+    const events = parser.push(Buffer.concat([badHeader, badJsonFrame, goodFrame]));
+    assert.equal(events.length, 3);
+    assert.equal(events[0]?.kind, "error");
+    assert.equal(events[1]?.kind, "error");
+    if (events[1]?.kind === "error") {
+      assert.equal(events[1].code, JSON_RPC_ERROR_CODES.PARSE_ERROR);
+    }
+    assert.equal(events[2]?.kind, "message");
+    if (events[2]?.kind === "message") {
+      assert.deepEqual(events[2].message, goodMsg);
+    }
+  });
+});
+
+describe("LSP lifecycle and stdio wiring", () => {
+  it("reports server info and required capabilities on initialize", () => {
+    assert.deepEqual(serverInfo(), { name: "@play-rho/lsp", version: VERSION });
+
+    const h = createHarness();
+    const resp = h.request("initialize", { processId: null, rootUri: null, capabilities: {} });
+    assert.equal(resp.error, undefined);
+
+    const result = resp.result as InitializeResult;
+    assert.equal(result.capabilities.textDocumentSync, 1);
+    assert.equal(result.capabilities.hoverProvider, true);
+    assert.equal(result.capabilities.definitionProvider, true);
+    assert.deepEqual(result.capabilities.completionProvider, {
+      triggerCharacters: [".", ":"],
+    });
+    assert.equal(result.capabilities.documentSymbolProvider, true);
+    assert.equal(result.capabilities.documentHighlightProvider, true);
+    assert.deepEqual(result.capabilities.renameProvider, { prepareProvider: true });
+    assert.equal(result.capabilities.referencesProvider, true);
+    assert.equal(result.capabilities.documentFormattingProvider, true);
+    assert.deepEqual(result.serverInfo, { name: "@play-rho/lsp", version: VERSION });
+
+    h.notify("initialized", {});
+
+    const shutdownResp = h.request("shutdown", null);
+    assert.equal(shutdownResp.result, null);
+    h.notify("exit");
+    assert.deepEqual(h.exitCodes, [0]);
+  });
+
+  it("exits with code 1 if exit is received before shutdown and returns METHOD_NOT_FOUND for unknown requests", () => {
+    const h = createHarness();
+    const unknown = h.request("workspace/doesNotExist", {});
+    assert.ok(unknown.error !== undefined);
+    assert.equal(unknown.error.code, JSON_RPC_ERROR_CODES.METHOD_NOT_FOUND);
+
+    h.notify("exit");
+    assert.deepEqual(h.exitCodes, [1]);
+  });
+
+  it("processes framed requests end-to-end through startStdioServer streams", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const outParser = new ContentLengthParser();
+    const received: JsonRpcMessage[] = [];
+    let exitCode: number | undefined;
+
+    output.on("data", (chunk: Buffer) => {
+      for (const ev of outParser.push(chunk)) {
+        if (ev.kind === "message") received.push(ev.message);
+      }
+    });
+
+    const running = startStdioServer(input, output, (code) => {
+      exitCode = code;
+    });
+
+    input.write(
+      encodeMessage({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { processId: null, rootUri: null, capabilities: {} },
+      }),
+    );
+    input.write(encodeMessage({ jsonrpc: "2.0", method: "initialized", params: {} }));
+    input.write(
+      encodeMessage({
+        jsonrpc: "2.0",
+        method: "textDocument/didOpen",
+        params: {
+          textDocument: {
+            uri: SAMPLE_URI,
+            languageId: "rho",
+            version: 1,
+            text: SAMPLE_SOURCE,
+          },
+        },
+      }),
+    );
+    input.write(encodeMessage({ jsonrpc: "2.0", id: 2, method: "shutdown" }));
+    input.write(encodeMessage({ jsonrpc: "2.0", method: "exit" }));
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    running.stop();
+
+    assert.equal(exitCode, 0);
+    assert.equal(received.length, 3);
+    const initResp = received[0] as JsonRpcResponse;
+    assert.equal(initResp.id, 1);
+    assert.equal((initResp.result as InitializeResult).capabilities.hoverProvider, true);
+
+    const diagNotif = received[1] as JsonRpcNotification;
+    assert.equal(diagNotif.method, "textDocument/publishDiagnostics");
+    assert.deepEqual((diagNotif.params as PublishDiagnosticsParams).diagnostics, []);
+
+    const shutdownResp = received[2] as JsonRpcResponse;
+    assert.equal(shutdownResp.id, 2);
+    assert.equal(shutdownResp.result, null);
+  });
+
+  it("runs as a standalone stdio process and exits cleanly with code 0", async () => {
+    const serverPath = fileURLToPath(new URL("../src/server.js", import.meta.url));
+    const child = spawn(process.execPath, [serverPath], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+
+    const parser = new ContentLengthParser();
+    const responses: JsonRpcMessage[] = [];
+    child.stdout.on("data", (chunk: Buffer) => {
+      for (const ev of parser.push(chunk)) {
+        if (ev.kind === "message") responses.push(ev.message);
+      }
+    });
+
+    child.stdin.write(
+      encodeMessage({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { processId: process.pid, rootUri: null, capabilities: {} },
+      }),
+    );
+    child.stdin.write(encodeMessage({ jsonrpc: "2.0", id: 2, method: "shutdown" }));
+    child.stdin.write(encodeMessage({ jsonrpc: "2.0", method: "exit" }));
+    child.stdin.end();
+
+    const exitCode = await new Promise<number | null>((resolve, reject) => {
+      child.on("error", reject);
+      child.on("close", (code) => resolve(code));
+    });
+
+    assert.equal(exitCode, 0);
+    assert.equal(responses.length, 2);
+    assert.equal((responses[0] as JsonRpcResponse).id, 1);
+    assert.equal((responses[1] as JsonRpcResponse).id, 2);
+    assert.equal((responses[1] as JsonRpcResponse).result, null);
+  });
+});
+
+describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
+  it("publishes empty diagnostics for valid rho source", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: SAMPLE_URI,
+        languageId: "rho",
+        version: 1,
+        text: SAMPLE_SOURCE,
+      },
+    });
+
+    const published = h.lastDiagnostics(SAMPLE_URI);
+    assert.ok(published !== undefined);
+    assert.equal(published.uri, SAMPLE_URI);
+    assert.deepEqual(published.diagnostics, []);
+  });
+
+  it("publishes accurate 0-based diagnostics for type errors and clears on fix/close", () => {
+    const h = createHarness();
+    const brokenUri = "file:///workspace/broken.rho";
+    const brokenSource = [
+      "fn bad() -> i32 {",
+      "  let x: i32 = true;",
+      "  x",
+      "}",
+    ].join("\n");
+
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: brokenUri,
+        languageId: "rho",
+        version: 1,
+        text: brokenSource,
+      },
+    });
+
+    const published = h.lastDiagnostics(brokenUri);
+    assert.ok(published !== undefined);
+    assert.ok(published.diagnostics.length > 0);
+
+    const first = published.diagnostics[0]!;
+    assert.equal(first.severity, DiagnosticSeverity.Error);
+    assert.equal(first.source, "rho");
+    // Line 1 (0-based) is `  let x: i32 = true;`, where `true` starts at col 15 and ends at col 19.
+    assert.equal(first.range.start.line, 1);
+    assert.equal(first.range.start.character, 15);
+    assert.equal(first.range.end.line, 1);
+    assert.equal(first.range.end.character, 19);
+
+    // Fix the error via didChange -> diagnostics clear.
+    const fixedSource = [
+      "fn bad() -> i32 {",
+      "  let x: i32 = 42;",
+      "  x",
+      "}",
+    ].join("\n");
+
+    h.notify("textDocument/didChange", {
+      textDocument: { uri: brokenUri, version: 2 },
+      contentChanges: [{ text: fixedSource }],
+    });
+
+    const afterFix = h.lastDiagnostics(brokenUri);
+    assert.ok(afterFix !== undefined);
+    assert.deepEqual(afterFix.diagnostics, []);
+
+    // Re-introduce error then close -> didClose clears diagnostics.
+    h.notify("textDocument/didChange", {
+      textDocument: { uri: brokenUri, version: 3 },
+      contentChanges: [{ text: brokenSource }],
+    });
+    assert.ok((h.lastDiagnostics(brokenUri)?.diagnostics.length ?? 0) > 0);
+
+    h.notify("textDocument/didClose", {
+      textDocument: { uri: brokenUri },
+    });
+    assert.deepEqual(h.lastDiagnostics(brokenUri)?.diagnostics, []);
+  });
+
+  it("converts spans and positions accurately across lines", () => {
+    const src = "fn f() -> i32 {\n  let abc = 1;\n  abc\n}";
+    const abcOffset = src.indexOf("abc");
+    const range = spanToRange(src, { start: abcOffset, end: abcOffset + 3 });
+    assert.deepEqual(range, {
+      start: { line: 1, character: 6 },
+      end: { line: 1, character: 9 },
+    });
+    assert.equal(positionToOffset(src, { line: 1, character: 6 }), abcOffset);
+  });
+
+  it("publishes no diagnostics for a BOM'd or CRLF file", () => {
+    // Editors hand the server the bytes they read: a UTF-8 BOM and CRLF line
+    // endings must behave exactly like a plain LF file.
+    const h = createHarness();
+    const bomUri = "file:///workspace/bom.rho";
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: bomUri,
+        languageId: "rho",
+        version: 1,
+        text: "﻿fn main() -> i32 {\r\n  0\r\n}\r\n",
+      },
+    });
+    const published = h.lastDiagnostics(bomUri);
+    assert.ok(published !== undefined);
+    assert.deepEqual(published.diagnostics, [], JSON.stringify(published.diagnostics));
+  });
+});
+
+describe("LSP hover", () => {
+  it("returns signature/type info for functions, structs, enums, fields, locals, and primitives", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: SAMPLE_URI,
+        languageId: "rho",
+        version: 1,
+        text: SAMPLE_SOURCE,
+      },
+    });
+
+    // Hover on function call `add` at line 19: `  let total = add(p.x, p.y);`
+    const fnHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 19, character: 15 },
+    }).result as Hover | null;
+    assert.ok(fnHover !== null);
+    assert.equal(fnHover.contents.kind, "markdown");
+    assert.match(fnHover.contents.value, /fn add\(a: i32, b: i32\) -> i32/);
+
+    // Hover on struct name `Point` in struct literal at line 17: `  let p = Point { x: 10, y: 20 };`
+    const structHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 17, character: 11 },
+    }).result as Hover | null;
+    assert.ok(structHover !== null);
+    assert.match(structHover.contents.value, /struct Point/);
+    assert.match(structHover.contents.value, /x: i32/);
+    assert.match(structHover.contents.value, /y: i32/);
+
+    // Hover on enum name `Color` in `Color::Red` at line 18: `  let c = Color::Red;`
+    const enumHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 18, character: 12 },
+    }).result as Hover | null;
+    assert.ok(enumHover !== null);
+    assert.match(enumHover.contents.value, /enum Color/);
+    assert.match(enumHover.contents.value, /Red/);
+    assert.match(enumHover.contents.value, /Rgb\(i32\)/);
+
+    // Hover on primitive type `i32` in `fn add(a: i32, b: i32) -> i32 {` at line 11
+    const primHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 11, character: 11 },
+    }).result as Hover | null;
+    assert.ok(primHover !== null);
+    assert.match(primHover.contents.value, /i32/);
+    assert.match(primHover.contents.value, /primitive/i);
+
+    // Hover on local variable `total` at line 21: `    Color::Red => total,`
+    const localHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 21, character: 20 },
+    }).result as Hover | null;
+    assert.ok(localHover !== null);
+    assert.match(localHover.contents.value, /let total: i32/);
+
+    // Hover on field access `p.x` (`x` is at col 20 on line 19)
+    const fieldHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 19, character: 20 },
+    }).result as Hover | null;
+    assert.ok(fieldHover !== null);
+    assert.match(fieldHover.contents.value, /Point\.x: i32/);
+  });
+});
+
+describe("LSP go-to-definition", () => {
+  it("resolves functions, structs, enums, and local let bindings", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: SAMPLE_URI,
+        languageId: "rho",
+        version: 1,
+        text: SAMPLE_SOURCE,
+      },
+    });
+
+    // Definition of `add` from call site at line 19, col 15 -> `fn add` at line 11, col 3..6
+    const fnDef = h.request("textDocument/definition", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 19, character: 15 },
+    }).result as LspLocation | null;
+    assert.ok(fnDef !== null);
+    assert.equal(fnDef.uri, SAMPLE_URI);
+    assert.deepEqual(fnDef.range, {
+      start: { line: 11, character: 3 },
+      end: { line: 11, character: 6 },
+    });
+
+    // Definition of `Point` from struct literal at line 17, col 11 -> `struct Point` at line 0, col 7..12
+    const structDef = h.request("textDocument/definition", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 17, character: 11 },
+    }).result as LspLocation | null;
+    assert.ok(structDef !== null);
+    assert.equal(structDef.uri, SAMPLE_URI);
+    assert.deepEqual(structDef.range, {
+      start: { line: 0, character: 7 },
+      end: { line: 0, character: 12 },
+    });
+
+    // Definition of `Color` from `Color::Red` at line 18, col 12 -> `enum Color` at line 5, col 5..10
+    const enumDef = h.request("textDocument/definition", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 18, character: 12 },
+    }).result as LspLocation | null;
+    assert.ok(enumDef !== null);
+    assert.equal(enumDef.uri, SAMPLE_URI);
+    assert.deepEqual(enumDef.range, {
+      start: { line: 5, character: 5 },
+      end: { line: 5, character: 10 },
+    });
+
+    // Definition of local `let sum` from tail expr `  sum` at line 13, col 3 -> `  let sum = a + b;` at line 12, col 6..9
+    const letDef = h.request("textDocument/definition", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 13, character: 3 },
+    }).result as LspLocation | null;
+    assert.ok(letDef !== null);
+    assert.equal(letDef.uri, SAMPLE_URI);
+    assert.deepEqual(letDef.range, {
+      start: { line: 12, character: 6 },
+      end: { line: 12, character: 9 },
+    });
+
+    // Definition of local `let total` from match arm at line 21, col 20 -> `  let total = ...` at line 19, col 6..11
+    const totalDef = h.request("textDocument/definition", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 21, character: 20 },
+    }).result as LspLocation | null;
+    assert.ok(totalDef !== null);
+    assert.equal(totalDef.uri, SAMPLE_URI);
+    assert.deepEqual(totalDef.range, {
+      start: { line: 19, character: 6 },
+      end: { line: 19, character: 11 },
+    });
+  });
+});
+
+describe("LSP completion", () => {
+  it("returns keywords, primitive/builtin types, and in-file declared symbols", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: SAMPLE_URI,
+        languageId: "rho",
+        version: 1,
+        text: SAMPLE_SOURCE,
+      },
+    });
+
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 25, character: 2 },
+    }).result as CompletionItem[];
+
+    const byLabel = new Map(items.map((item) => [item.label, item]));
+
+    // Every rho keyword is present.
+    for (const kw of RHO_KEYWORDS) {
+      const item = byLabel.get(kw);
+      assert.ok(item !== undefined, `Missing keyword completion: ${kw}`);
+      assert.equal(item.kind, CompletionItemKind.Keyword);
+    }
+
+    // Every primitive and builtin type is present.
+    const requiredBuiltins = [
+      "i32",
+      "i64",
+      "f32",
+      "f64",
+      "bool",
+      "byte",
+      "char",
+      "string",
+      "unit",
+      "Option",
+      "Result",
+      "Array",
+      "Map",
+      "Set",
+      "Bytes",
+      "weak",
+    ];
+    for (const builtin of requiredBuiltins) {
+      assert.ok(
+        byLabel.has(builtin),
+        `Missing primitive/builtin type completion: ${builtin}`,
+      );
+    }
+    assert.equal(RHO_BUILTIN_TYPES.length, requiredBuiltins.length);
+
+    // In-file declared symbols (fns, structs, enums) and locals in scope are present.
+    assert.equal(byLabel.get("add")?.kind, CompletionItemKind.Function);
+    assert.equal(byLabel.get("main")?.kind, CompletionItemKind.Function);
+    assert.equal(byLabel.get("Point")?.kind, CompletionItemKind.Struct);
+    assert.equal(byLabel.get("Color")?.kind, CompletionItemKind.Enum);
+    assert.equal(byLabel.get("total")?.kind, CompletionItemKind.Variable);
+  });
+
+  it("completes struct fields on '.' and enum variants on '::'", () => {
+    const h = createHarness();
+    const dotUri = "file:///workspace/trigger.rho";
+    const triggerSource = [
+      "struct Point { x: i32, y: i32 }",
+      "enum Color { Red, Green, Rgb(i32) }",
+      "fn test(p: Point) -> i32 {",
+      "  let a = p.",
+      "  let b = Color::",
+      "  0",
+      "}",
+    ].join("\n");
+
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: dotUri,
+        languageId: "rho",
+        version: 1,
+        text: triggerSource,
+      },
+    });
+
+    const dotItems = h.request("textDocument/completion", {
+      textDocument: { uri: dotUri },
+      position: { line: 3, character: 12 },
+    }).result as CompletionItem[];
+    assert.deepEqual(
+      dotItems.map((i) => i.label),
+      ["x", "y"],
+    );
+    assert.equal(dotItems[0]?.kind, CompletionItemKind.Field);
+
+    const enumItems = h.request("textDocument/completion", {
+      textDocument: { uri: dotUri },
+      position: { line: 4, character: 17 },
+    }).result as CompletionItem[];
+    assert.deepEqual(
+      enumItems.map((i) => i.label),
+      ["Red", "Green", "Rgb"],
+    );
+    assert.equal(enumItems[0]?.kind, CompletionItemKind.EnumMember);
+  });
+});
+
+describe("LSP documentSymbol", () => {
+  it("returns DocumentSymbol entries for all top-level functions, structs, and enums with accurate ranges", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: SAMPLE_URI,
+        languageId: "rho",
+        version: 1,
+        text: SAMPLE_SOURCE,
+      },
+    });
+
+    const symbols = h.request("textDocument/documentSymbol", {
+      textDocument: { uri: SAMPLE_URI },
+    }).result as DocumentSymbol[];
+
+    assert.equal(symbols.length, 4);
+
+    const [pointSym, colorSym, addSym, mainSym] = symbols;
+    assert.ok(pointSym && colorSym && addSym && mainSym);
+
+    assert.equal(pointSym.name, "Point");
+    assert.equal(pointSym.kind, SymbolKind.Struct);
+    assert.deepEqual(pointSym.selectionRange, {
+      start: { line: 0, character: 7 },
+      end: { line: 0, character: 12 },
+    });
+    assert.equal(pointSym.range.start.line, 0);
+    assert.equal(pointSym.range.end.line, 3);
+    assert.deepEqual(
+      pointSym.children?.map((c) => c.name),
+      ["x", "y"],
+    );
+
+    assert.equal(colorSym.name, "Color");
+    assert.equal(colorSym.kind, SymbolKind.Enum);
+    assert.deepEqual(colorSym.selectionRange, {
+      start: { line: 5, character: 5 },
+      end: { line: 5, character: 10 },
+    });
+    assert.equal(colorSym.range.start.line, 5);
+    assert.equal(colorSym.range.end.line, 9);
+    assert.deepEqual(
+      colorSym.children?.map((c) => c.name),
+      ["Red", "Green", "Rgb"],
+    );
+
+    assert.equal(addSym.name, "add");
+    assert.equal(addSym.kind, SymbolKind.Function);
+    assert.deepEqual(addSym.selectionRange, {
+      start: { line: 11, character: 3 },
+      end: { line: 11, character: 6 },
+    });
+    assert.equal(addSym.range.start.line, 11);
+    assert.equal(addSym.range.end.line, 14);
+
+    assert.equal(mainSym.name, "main");
+    assert.equal(mainSym.kind, SymbolKind.Function);
+    assert.deepEqual(mainSym.selectionRange, {
+      start: { line: 16, character: 3 },
+      end: { line: 16, character: 7 },
+    });
+    assert.equal(mainSym.range.start.line, 16);
+    assert.equal(mainSym.range.end.line, 26);
+  });
+
+  it("reports impl blocks with their methods, selecting the trait name when there is one", () => {
+    const h = createHarness();
+    const source = [
+      "struct Counter {",
+      "  n: i32,",
+      "}",
+      "",
+      "impl Counter {",
+      "  fn bump(self) -> i32 {",
+      "    self.n + 1",
+      "  }",
+      "}",
+      "",
+      "trait Draw {",
+      "  fn area(self) -> i32;",
+      "}",
+      "",
+      "impl Draw for Counter {",
+      "  fn area(self) -> i32 {",
+      "    0",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: "file:///workspace/impls.rho", languageId: "rho", version: 1, text: source },
+    });
+
+    const symbols = h.request("textDocument/documentSymbol", {
+      textDocument: { uri: "file:///workspace/impls.rho" },
+    }).result as DocumentSymbol[];
+
+    assert.deepEqual(
+      symbols.map((symbol) => [symbol.name, symbol.kind]),
+      [
+        ["Counter", SymbolKind.Struct],
+        ["Counter", SymbolKind.Class],
+        ["Draw", SymbolKind.Interface],
+        ["Draw for Counter", SymbolKind.Class],
+      ],
+    );
+
+    const inherent = symbols[1]!;
+    assert.equal(inherent.detail, "impl");
+    assert.deepEqual(inherent.selectionRange, {
+      start: { line: 4, character: 5 },
+      end: { line: 4, character: 12 },
+    });
+    assert.deepEqual(
+      inherent.children?.map((child) => [child.name, child.kind]),
+      [["bump", SymbolKind.Method]],
+    );
+    // The parser types a bare `self` as `Self`.
+    assert.equal(inherent.children![0]!.detail, "(self: Self) -> i32");
+
+    const traitImpl = symbols[3]!;
+    assert.deepEqual(traitImpl.selectionRange, {
+      start: { line: 14, character: 5 },
+      end: { line: 14, character: 9 },
+    });
+    assert.deepEqual(
+      traitImpl.children?.map((child) => child.name),
+      ["area"],
+    );
+  });
+});
+
+// A document exercising the whole current language: generic declarations with
+// an instantiation, a for loop over an inclusive range, an `as` cast, a
+// closure value, multi-payload enum variants with a nested match, literal
+// patterns, and the stdin/map/set builtins (function and method forms).
+const NEW_SYNTAX_URI = "file:///workspace/new-syntax.rho";
+const NEW_SYNTAX_SOURCE = [
+  "struct Pair[T] {",
+  "  a: T,",
+  "  b: T,",
+  "}",
+  "",
+  "enum Shape {",
+  "  Pt(i32, string),",
+  "  Unit,",
+  "}",
+  "",
+  "fn main() -> i32 {",
+  "  let mut total = 0;",
+  "  for i in 0..10 {",
+  "    total += i;",
+  "  }",
+  "  let shrink = fn(x: i32) -> i32 {",
+  "    return x;",
+  "  };",
+  "  let half = shrink(4);",
+  "  let p = Pair[i32] { a: 1, b: 2 };",
+  "  let s = Shape::Pt(3, \"three\");",
+  "  let area = match s {",
+  "    Shape::Pt(n, label) => n + p.a,",
+  "    Shape::Unit => 0,",
+  "  };",
+  "  let line = read_line();",
+  "  let m: Map[string, i32] = map_new();",
+  "  m.set(\"k\", 1);",
+  "  let gone = m.remove(\"k\");",
+  "  let lit = match total {",
+  "    0 => 1,",
+  "    _ => 2,",
+  "  };",
+  "  total + half + p.a + p.b + area + lit + str_len(line) + (if gone { 1 } else { 0 })",
+  "}",
+].join("\n");
+
+function openNewSyntax(h: TestHarness): void {
+  h.notify("textDocument/didOpen", {
+    textDocument: {
+      uri: NEW_SYNTAX_URI,
+      languageId: "rho",
+      version: 1,
+      text: NEW_SYNTAX_SOURCE,
+    },
+  });
+}
+
+describe("LSP diagnostics on the current language", () => {
+  it("publishes no diagnostics for for/range, casts, closures, generics and multi-payload matches", () => {
+    const h = createHarness();
+    openNewSyntax(h);
+
+    const published = h.lastDiagnostics(NEW_SYNTAX_URI);
+    assert.ok(published !== undefined);
+    assert.deepEqual(published.diagnostics, []);
+  });
+
+  it("positions a type error inside a closure body and clears on fix", () => {
+    const h = createHarness();
+    const closureUri = "file:///workspace/closure-error.rho";
+    const broken = [
+      "fn main() -> i32 {",
+      "  let f = fn(x: i32) -> i32 {",
+      "    let bad: i32 = \"nope\";",
+      "    x",
+      "  };",
+      "  f(1)",
+      "}",
+    ].join("\n");
+
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: closureUri, languageId: "rho", version: 1, text: broken },
+    });
+
+    const published = h.lastDiagnostics(closureUri);
+    assert.ok(published !== undefined);
+    assert.equal(published.diagnostics.length, 1);
+    const diag = published.diagnostics[0]!;
+    assert.equal(diag.severity, DiagnosticSeverity.Error);
+    assert.equal(diag.message, "initializing 'bad': expected 'i32', found 'string'");
+    // The error is the `"nope"` literal on the closure body's first line.
+    assert.deepEqual(diag.range, {
+      start: { line: 2, character: 19 },
+      end: { line: 2, character: 25 },
+    });
+
+    const fixed = broken.replace('"nope"', "0");
+    h.notify("textDocument/didChange", {
+      textDocument: { uri: closureUri, version: 2 },
+      contentChanges: [{ text: fixed }],
+    });
+    assert.deepEqual(h.lastDiagnostics(closureUri)?.diagnostics, []);
+  });
+
+  it("positions a type error inside a for loop body", () => {
+    const h = createHarness();
+    const forUri = "file:///workspace/for-error.rho";
+    const broken = [
+      "fn main() -> i32 {",
+      "  for i in 0..=10 {",
+      "    let bad: i32 = true;",
+      "  }",
+      "  0",
+      "}",
+    ].join("\n");
+
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: forUri, languageId: "rho", version: 1, text: broken },
+    });
+
+    const published = h.lastDiagnostics(forUri);
+    assert.ok(published !== undefined);
+    assert.equal(published.diagnostics.length, 1);
+    const diag = published.diagnostics[0]!;
+    assert.equal(diag.message, "initializing 'bad': expected 'i32', found 'bool'");
+    assert.equal(diag.range.start.line, 2);
+    assert.equal(diag.range.start.character, 19);
+    assert.equal(diag.range.end.character, 23);
+  });
+});
+
+describe("LSP hover on the current language", () => {
+  it("hovering a for loop variable shows its checker-resolved type", () => {
+    const h = createHarness();
+    openNewSyntax(h);
+
+    // `total += i;` — the `i` use inside the loop body.
+    const hover = h.request("textDocument/hover", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 13, character: 13 },
+    }).result as Hover | null;
+    assert.ok(hover !== null);
+    assert.match(hover.contents.value, /\(loop variable\) i: i32/);
+  });
+
+  it("hovering inside a closure shows its parameter and its value's fn type", () => {
+    const h = createHarness();
+    openNewSyntax(h);
+
+    // `return x;` inside the closure body.
+    const paramHover = h.request("textDocument/hover", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 16, character: 11 },
+    }).result as Hover | null;
+    assert.ok(paramHover !== null);
+    assert.match(paramHover.contents.value, /\(parameter\) x: i32/);
+
+    // `shrink(4)` — the closure-valued let binding.
+    const valueHover = h.request("textDocument/hover", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 18, character: 14 },
+    }).result as Hover | null;
+    assert.ok(valueHover !== null);
+    assert.match(valueHover.contents.value, /let shrink: \(i32\) -> i32/);
+  });
+
+  it("hovers built-in functions and multi-payload variants", () => {
+    const h = createHarness();
+    openNewSyntax(h);
+
+    // `read_line()` — a builtin function call.
+    const builtinHover = h.request("textDocument/hover", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 25, character: 15 },
+    }).result as Hover | null;
+    assert.ok(builtinHover !== null);
+    assert.match(builtinHover.contents.value, /fn read_line\(\) -> string/);
+    assert.match(builtinHover.contents.value, /standard input/);
+
+    // `Shape` in `Shape::Pt(3, "three")` — the enum lists the multi-payload variant.
+    const enumHover = h.request("textDocument/hover", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 20, character: 12 },
+    }).result as Hover | null;
+    assert.ok(enumHover !== null);
+    assert.match(enumHover.contents.value, /enum Shape/);
+    assert.match(enumHover.contents.value, /Pt\(i32, string\)/);
+
+    // `Pt` in the same path — the variant signature shows both payload types.
+    const variantHover = h.request("textDocument/hover", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 20, character: 18 },
+    }).result as Hover | null;
+    assert.ok(variantHover !== null);
+    assert.match(variantHover.contents.value, /Shape::Pt\(i32, string\)/);
+  });
+
+  it("types match pattern bindings of multi-payload variants", () => {
+    const h = createHarness();
+    openNewSyntax(h);
+
+    // `Shape::Pt(n, label) => ...` — the first payload binds an i32.
+    const nHover = h.request("textDocument/hover", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 22, character: 14 },
+    }).result as Hover | null;
+    assert.ok(nHover !== null);
+    assert.match(nHover.contents.value, /let n: i32/);
+
+    // The second payload slot binds a string.
+    const labelHover = h.request("textDocument/hover", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 22, character: 17 },
+    }).result as Hover | null;
+    assert.ok(labelHover !== null);
+    assert.match(labelHover.contents.value, /let label: string/);
+  });
+});
+
+describe("LSP go-to-definition on the current language", () => {
+  it("jumps from a loop body to the for header and from a closure body to its parameter", () => {
+    const h = createHarness();
+    openNewSyntax(h);
+
+    // `i` used in the loop body resolves to the header at line 12.
+    const loopDef = h.request("textDocument/definition", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 13, character: 13 },
+    }).result as LspLocation | null;
+    assert.ok(loopDef !== null);
+    assert.deepEqual(loopDef.range, {
+      start: { line: 12, character: 6 },
+      end: { line: 12, character: 7 },
+    });
+
+    // `x` returned inside the closure resolves to its parameter at line 15.
+    const paramDef = h.request("textDocument/definition", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 16, character: 11 },
+    }).result as LspLocation | null;
+    assert.ok(paramDef !== null);
+    assert.deepEqual(paramDef.range, {
+      start: { line: 15, character: 18 },
+      end: { line: 15, character: 19 },
+    });
+  });
+});
+
+describe("LSP completion on the current language", () => {
+  it("offers the as keyword and every built-in function", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/builtins.rho";
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri,
+        languageId: "rho",
+        version: 1,
+        text: "fn main() -> i32 {\n  0\n}\n",
+      },
+    });
+
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri },
+      position: { line: 1, character: 2 },
+    }).result as CompletionItem[];
+    const byLabel = new Map(items.map((item) => [item.label, item]));
+
+    // `as` is reserved by the lexer and completed like any other keyword.
+    assert.equal(byLabel.get("as")?.kind, CompletionItemKind.Keyword);
+
+    for (const builtin of RHO_BUILTIN_FUNCTIONS) {
+      const item = byLabel.get(builtin.name);
+      assert.ok(item !== undefined, `Missing built-in function completion: ${builtin.name}`);
+      assert.equal(item.kind, CompletionItemKind.Function);
+      assert.equal(item.detail, builtin.detail);
+    }
+    assert.match(byLabel.get("read_line")?.detail ?? "", /-> string/);
+    assert.match(byLabel.get("map_remove")?.detail ?? "", /-> bool/);
+    assert.match(byLabel.get("set_remove")?.detail ?? "", /-> bool/);
+  });
+
+  it("completes the loop variable and closure parameters in their scopes", () => {
+    const h = createHarness();
+    openNewSyntax(h);
+
+    // Inside the loop body: the loop variable is a visible local.
+    const inLoop = h.request("textDocument/completion", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 13, character: 13 },
+    }).result as CompletionItem[];
+    const loopItem = inLoop.find((item) => item.label === "i");
+    assert.ok(loopItem !== undefined, "the loop variable should be completed");
+    assert.equal(loopItem.kind, CompletionItemKind.Variable);
+
+    // Inside the closure body: the closure parameter is a visible local.
+    const inClosure = h.request("textDocument/completion", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+      position: { line: 16, character: 11 },
+    }).result as CompletionItem[];
+    const paramItem = inClosure.find((item) => item.label === "x");
+    assert.ok(paramItem !== undefined, "the closure parameter should be completed");
+    assert.equal(paramItem.kind, CompletionItemKind.Variable);
+  });
+
+  it("completes multi-payload enum variants on '::'", () => {
+    const h = createHarness();
+    const variantUri = "file:///workspace/variant-completion.rho";
+    const variantSource = [
+      "enum Shape {",
+      "  Pt(i32, string),",
+      "  Unit,",
+      "}",
+      "fn probe(s: Shape) -> i32 {",
+      "  let a = Shape::",
+      "  0",
+      "}",
+    ].join("\n");
+
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: variantUri, languageId: "rho", version: 1, text: variantSource },
+    });
+
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: variantUri },
+      position: { line: 5, character: 17 },
+    }).result as CompletionItem[];
+    assert.deepEqual(items.map((item) => item.label), ["Pt", "Unit"]);
+    assert.equal(items[0]?.kind, CompletionItemKind.EnumMember);
+    assert.match(items[0]?.detail ?? "", /Shape::Pt\(i32, string\)/);
+    assert.match(items[1]?.detail ?? "", /Shape::Unit/);
+  });
+});
+
+describe("LSP documentSymbol on the current language", () => {
+  it("reports generic declarations and multi-payload variants with payload details", () => {
+    const h = createHarness();
+    openNewSyntax(h);
+
+    const symbols = h.request("textDocument/documentSymbol", {
+      textDocument: { uri: NEW_SYNTAX_URI },
+    }).result as DocumentSymbol[];
+    assert.equal(symbols.length, 3);
+
+    const [pairSym, shapeSym, mainSym] = symbols;
+    assert.ok(pairSym && shapeSym && mainSym);
+
+    assert.equal(pairSym.name, "Pair");
+    assert.equal(pairSym.kind, SymbolKind.Struct);
+    assert.deepEqual(pairSym.children?.map((child) => child.name), ["a", "b"]);
+
+    assert.equal(shapeSym.name, "Shape");
+    assert.equal(shapeSym.kind, SymbolKind.Enum);
+    assert.equal(shapeSym.children?.length, 2);
+    const ptSym = shapeSym.children![0]!;
+    const unitSym = shapeSym.children![1]!;
+    assert.equal(ptSym.name, "Pt");
+    assert.equal(ptSym.detail, "(i32, string)");
+    assert.equal(unitSym.name, "Unit");
+    assert.equal(unitSym.detail, "Shape");
+
+    assert.equal(mainSym.name, "main");
+    assert.equal(mainSym.kind, SymbolKind.Function);
+    assert.equal(mainSym.range.start.line, 10);
+    assert.equal(mainSym.range.end.line, 34);
+  });
+});
+
+// A file nested far past the parser's nesting limit. The parser reports the
+// nesting as a normal diagnostic instead of overflowing its stack.
+const DEEP_URI = "file:///workspace/too-deep.rho";
+function deepSource(n: number): string {
+  return `fn main() -> i32 { ${"(".repeat(n)}1${")".repeat(n)} }`;
+}
+
+describe("LSP robustness against pathological messages", () => {
+  it("survives a didOpen of a file nested past the parser limit and publishes the nesting diagnostic", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: DEEP_URI,
+        languageId: "rho",
+        version: 1,
+        text: deepSource(5000),
+      },
+    });
+
+    const published = h.lastDiagnostics(DEEP_URI);
+    assert.ok(published !== undefined);
+    assert.ok(published.diagnostics.length > 0);
+    assert.match(published.diagnostics[0]!.message, /nested too deeply/);
+
+    // The server is still alive and answers follow-up requests.
+    const symbols = h.request("textDocument/documentSymbol", {
+      textDocument: { uri: DEEP_URI },
+    });
+    assert.equal(symbols.error, undefined);
+    assert.equal((symbols.result as DocumentSymbol[]).length, 1);
+
+    // And a fix through didChange clears the diagnostics.
+    h.notify("textDocument/didChange", {
+      textDocument: { uri: DEEP_URI, version: 2 },
+      contentChanges: [{ text: "fn main() -> i32 { 7 }\n" }],
+    });
+    assert.deepEqual(h.lastDiagnostics(DEEP_URI)?.diagnostics, []);
+  });
+
+  it("a notification that throws an internal error is reported via window/logMessage and the server keeps serving", () => {
+    const h = createHarness();
+    // A legal JSON-RPC envelope around a hostile payload: the document is
+    // null, so handling the notification throws a TypeError.
+    h.notify("textDocument/didOpen", {
+      textDocument: null as unknown as {
+        uri: string;
+        languageId: string;
+        version: number;
+        text: string;
+      },
+    });
+
+    const log = h.notifications.find((n) => n.method === "window/logMessage");
+    assert.ok(log !== undefined, "expected a window/logMessage report");
+    const params = log.params as LogMessageParams;
+    assert.equal(params.type, MessageType.Error);
+    assert.match(params.message, /Internal error handling textDocument\/didOpen/);
+
+    // The server keeps serving: a normal didOpen still publishes diagnostics.
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: SAMPLE_URI,
+        languageId: "rho",
+        version: 1,
+        text: SAMPLE_SOURCE,
+      },
+    });
+    const published = h.lastDiagnostics(SAMPLE_URI);
+    assert.ok(published !== undefined);
+    assert.deepEqual(published.diagnostics, []);
+  });
+
+  it("a request that throws internally answers INTERNAL_ERROR and the server keeps serving", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: SAMPLE_URI,
+        languageId: "rho",
+        version: 1,
+        text: SAMPLE_SOURCE,
+      },
+    });
+
+    // `position: null` passes the defined-params check, so onHover throws
+    // while reading it; the response must be an internal error, not a crash.
+    const resp = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: null,
+    } as unknown as { textDocument: { uri: string }; position: { line: number; character: number } });
+    assert.equal(resp.error?.code, JSON_RPC_ERROR_CODES.INTERNAL_ERROR);
+    assert.ok(
+      h.notifications.some((n) => n.method === "window/logMessage"),
+      "request errors should be logged like notification errors",
+    );
+
+    // Still serving: a well-formed hover on the same document answers.
+    const hover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 19, character: 15 },
+    }).result as Hover | null;
+    assert.ok(hover !== null);
+    assert.match(hover.contents.value, /fn add/);
+  });
+
+  it("survives a pathological didOpen end-to-end through the stdio server process", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const outParser = new ContentLengthParser();
+    const received: JsonRpcMessage[] = [];
+    let exitCode: number | undefined;
+
+    output.on("data", (chunk: Buffer) => {
+      for (const ev of outParser.push(chunk)) {
+        if (ev.kind === "message") received.push(ev.message);
+      }
+    });
+
+    const running = startStdioServer(input, output, (code) => {
+      exitCode = code;
+    });
+
+    input.write(
+      encodeMessage({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { processId: null, rootUri: null, capabilities: {} },
+      }),
+    );
+    input.write(
+      encodeMessage({
+        jsonrpc: "2.0",
+        method: "textDocument/didOpen",
+        params: {
+          textDocument: {
+            uri: DEEP_URI,
+            languageId: "rho",
+            version: 1,
+            text: deepSource(5000),
+          },
+        },
+      }),
+    );
+    input.write(
+      encodeMessage({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "textDocument/documentSymbol",
+        params: { textDocument: { uri: DEEP_URI } },
+      }),
+    );
+    input.write(encodeMessage({ jsonrpc: "2.0", id: 3, method: "shutdown" }));
+    input.write(encodeMessage({ jsonrpc: "2.0", method: "exit" }));
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    running.stop();
+
+    assert.equal(exitCode, 0, "the server must exit cleanly, not crash");
+    const diag = received.find(
+      (m) => "method" in m && m.method === "textDocument/publishDiagnostics",
+    ) as JsonRpcNotification | undefined;
+    assert.ok(diag !== undefined, "the nesting diagnostic must be published");
+    const published = diag.params as PublishDiagnosticsParams;
+    assert.ok(published.diagnostics.length > 0);
+    assert.match(published.diagnostics[0]!.message, /nested too deeply/);
+
+    const symbols = received.find((m) => "id" in m && m.id === 2) as JsonRpcResponse | undefined;
+    assert.ok(symbols !== undefined, "the follow-up request must be answered");
+    assert.equal(symbols.error, undefined);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Multi-file projects: imports resolve best-effort from disk.
+// ---------------------------------------------------------------------------
+
+const VEC_SOURCE = [
+  "struct Vec3 { a: i32, b: i32, c: i32 }",
+  "",
+  "enum Color {",
+  "  Red,",
+  "  Green,",
+  "}",
+  "",
+  "fn make(x: i32, y: i32) -> i32 {",
+  "  return x + y;",
+  "}",
+  "",
+  "fn pick[T](flag: bool, a: T, b: T) -> T {",
+  "  let chosen = if flag { a } else { b };",
+  "  chosen",
+  "}",
+].join("\n");
+
+describe("LSP multi-file projects", () => {
+  /** A scratch directory holding vec.rho and main.rho, plus its file URI. */
+  function withProject(mainLines: string[]): { dir: string; uri: string; vecUri: string; main: string } {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-"));
+    writeFileSync(join(dir, "vec.rho"), VEC_SOURCE);
+    const main = mainLines.join("\n");
+    writeFileSync(join(dir, "main.rho"), `${main}\n`);
+    return {
+      dir,
+      main,
+      uri: pathToFileURL(join(dir, "main.rho")).href,
+      vecUri: pathToFileURL(join(dir, "vec.rho")).href,
+    };
+  }
+
+  it("diagnoses a missing import on the import line", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/lonely.rho";
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri,
+        languageId: "rho",
+        version: 1,
+        text: 'import "ghost.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+      },
+    });
+
+    const published = h.lastDiagnostics(uri);
+    assert.ok(published !== undefined);
+    assert.equal(published.diagnostics.length, 1);
+    const diag = published.diagnostics[0]!;
+    assert.equal(diag.severity, DiagnosticSeverity.Error);
+    assert.match(diag.message, /cannot resolve import 'ghost\.rho'/);
+    // The import is the first line; the diagnostic sits on it.
+    assert.equal(diag.range.start.line, 0);
+    assert.equal(diag.range.start.character, 0);
+  });
+
+  it("surfaces a broken imported module on the import line, naming the module", () => {
+    const h = createHarness();
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-"));
+    try {
+      writeFileSync(join(dir, "bad.rho"), "fn f() -> i32 { return x; }\n");
+      const main = 'import "bad.rho";\n\nfn main() -> i32 {\n  bad::f()\n}\n';
+      writeFileSync(join(dir, "main.rho"), main);
+      const uri = pathToFileURL(join(dir, "main.rho")).href;
+
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: main },
+      });
+
+      const published = h.lastDiagnostics(uri);
+      assert.ok(published !== undefined);
+      assert.ok(published.diagnostics.length >= 1);
+      const diag = published.diagnostics[0]!;
+      assert.equal(diag.range.start.line, 0, "the import line carries the module's error");
+      assert.match(diag.message, /bad\.rho/);
+      assert.match(diag.message, /undefined variable 'x'/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a valid two-module pair over disk produces no false diagnostics", () => {
+    const h = createHarness();
+    const { dir, uri, main } = withProject([
+      'import "vec.rho";',
+      "",
+      "fn main() -> i32 {",
+      "  let n = vec::make(20, 22);",
+      "  let v = vec::Vec3 { a: 1, b: 2, c: 3 };",
+      "  n + v.a",
+      "}",
+    ]);
+    try {
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: `${main}\n` },
+      });
+      const published = h.lastDiagnostics(uri);
+      assert.ok(published !== undefined);
+      assert.deepEqual(published.diagnostics, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("hover resolves module-qualified modules, functions, types, and variants", () => {
+    const h = createHarness();
+    const { dir, uri, main } = withProject([
+      'import "vec.rho";',
+      "",
+      "fn main() -> i32 {",
+      "  let p = vec::make(1, 2);",
+      "  let v = vec::Vec3 { a: 1, b: 2, c: 3 };",
+      "  let e = vec::Color::Red;",
+      "  let m = match e {",
+      "    vec::Color::Red => 1,",
+      "    vec::Color::Green => 2,",
+      "  };",
+      "  p + v.a + m",
+      "}",
+    ]);
+    try {
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: `${main}\n` },
+      });
+
+      const hoverAt = (line: number, character: number): Hover | null =>
+        h.request("textDocument/hover", {
+          textDocument: { uri },
+          position: { line, character },
+        }).result as Hover | null;
+
+      // `vec::make` — the module segment and the function.
+      const moduleHover = hoverAt(3, 11);
+      assert.ok(moduleHover !== null);
+      assert.match(moduleHover.contents.value, /\(module\) vec/);
+
+      const fnHover = hoverAt(3, 16);
+      assert.ok(fnHover !== null);
+      assert.match(fnHover.contents.value, /fn vec::make\(x: i32, y: i32\) -> i32/);
+
+      // `vec::Vec3` struct literal type.
+      const structHover = hoverAt(4, 16);
+      assert.ok(structHover !== null);
+      assert.match(structHover.contents.value, /\(struct\) vec::Vec3/);
+      assert.match(structHover.contents.value, /a: i32/);
+
+      // `vec::Color::Red` as a value.
+      const variantHover = hoverAt(5, 23);
+      assert.ok(variantHover !== null);
+      assert.match(variantHover.contents.value, /vec::Color::Red/);
+
+      // In a pattern: the module segment and the variant.
+      const patternModuleHover = hoverAt(7, 5);
+      assert.ok(patternModuleHover !== null);
+      assert.match(patternModuleHover.contents.value, /\(module\) vec/);
+
+      const patternVariantHover = hoverAt(7, 17);
+      assert.ok(patternVariantHover !== null);
+      assert.match(patternVariantHover.contents.value, /vec::Color::Red/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("definition on a qualified function, type, enum, and variant lands in the imported file", () => {
+    const h = createHarness();
+    const { dir, uri, vecUri, main } = withProject([
+      'import "vec.rho";',
+      "",
+      "fn main() -> i32 {",
+      "  let n = vec::make(20, 22);",
+      "  let v: vec::Vec3 = vec::Vec3 { a: 1, b: 2, c: 3 };",
+      "  let e = vec::Color::Red;",
+      "  let m = match e {",
+      "    vec::Color::Red => 1,",
+      "    vec::Color::Green => 2,",
+      "  };",
+      "  n + v.a + m",
+      "}",
+    ]);
+    try {
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: `${main}\n` },
+      });
+      assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics, []);
+
+      const defAt = (line: number, character: number): LspLocation | null =>
+        h.request("textDocument/definition", {
+          textDocument: { uri },
+          position: { line, character },
+        }).result as LspLocation | null;
+
+      // `make` in `vec::make(20, 22)` -> `fn make` at vec.rho line 7.
+      const fnDef = defAt(3, 16);
+      assert.ok(fnDef !== null);
+      assert.equal(fnDef.uri, vecUri);
+      assert.deepEqual(fnDef.range, {
+        start: { line: 7, character: 3 },
+        end: { line: 7, character: 7 },
+      });
+
+      // `Vec3` in the type annotation `let v: vec::Vec3` -> the struct decl.
+      const typeDef = defAt(4, 15);
+      assert.ok(typeDef !== null);
+      assert.equal(typeDef.uri, vecUri);
+      assert.deepEqual(typeDef.range, {
+        start: { line: 0, character: 7 },
+        end: { line: 0, character: 11 },
+      });
+
+      // `Vec3` in the struct literal `vec::Vec3 { ... }` -> the same decl.
+      const litDef = defAt(4, 27);
+      assert.ok(litDef !== null);
+      assert.equal(litDef.uri, vecUri);
+      assert.deepEqual(litDef.range, {
+        start: { line: 0, character: 7 },
+        end: { line: 0, character: 11 },
+      });
+
+      // `Color` in the value `vec::Color::Red` -> the enum decl.
+      const enumDef = defAt(5, 16);
+      assert.ok(enumDef !== null);
+      assert.equal(enumDef.uri, vecUri);
+      assert.deepEqual(enumDef.range, {
+        start: { line: 2, character: 5 },
+        end: { line: 2, character: 10 },
+      });
+
+      // `Red` in the same path -> the variant decl.
+      const variantDef = defAt(5, 23);
+      assert.ok(variantDef !== null);
+      assert.equal(variantDef.uri, vecUri);
+      assert.deepEqual(variantDef.range, {
+        start: { line: 3, character: 2 },
+        end: { line: 3, character: 5 },
+      });
+
+      // In a match pattern: `Color` (the pre-joined `vec::Color` name) and `Red`.
+      const patternEnumDef = defAt(7, 11);
+      assert.ok(patternEnumDef !== null);
+      assert.equal(patternEnumDef.uri, vecUri);
+      assert.deepEqual(patternEnumDef.range, {
+        start: { line: 2, character: 5 },
+        end: { line: 2, character: 10 },
+      });
+
+      const patternVariantDef = defAt(7, 17);
+      assert.ok(patternVariantDef !== null);
+      assert.equal(patternVariantDef.uri, vecUri);
+      assert.deepEqual(patternVariantDef.range, {
+        start: { line: 3, character: 2 },
+        end: { line: 3, character: 5 },
+      });
+
+      // Same-file definitions in the importing file are untouched.
+      const localDef = defAt(10, 2);
+      assert.ok(localDef !== null);
+      assert.equal(localDef.uri, uri);
+      assert.deepEqual(localDef.range, {
+        start: { line: 3, character: 6 },
+        end: { line: 3, character: 7 },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("definition on the module segment and on the import line opens the imported file", () => {
+    const h = createHarness();
+    const { dir, uri, vecUri, main } = withProject([
+      'import "vec.rho";',
+      "",
+      "fn main() -> i32 {",
+      "  let n = vec::make(20, 22);",
+      "  let v: vec::Vec3 = vec::Vec3 { a: 1, b: 2, c: 3 };",
+      "  n + v.a",
+      "}",
+    ]);
+    try {
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: `${main}\n` },
+      });
+
+      const defAt = (line: number, character: number): LspLocation | null =>
+        h.request("textDocument/definition", {
+          textDocument: { uri },
+          position: { line, character },
+        }).result as LspLocation | null;
+
+      const fileTop = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+
+      // The module segment of a qualified reference, in every position kind:
+      // call callee, type annotation, struct literal.
+      for (const [line, character] of [
+        [3, 11],
+        [4, 10],
+        [4, 22],
+      ] as const) {
+        const loc = defAt(line, character);
+        assert.ok(loc !== null, `expected a location at ${line}:${character}`);
+        assert.equal(loc.uri, vecUri);
+        assert.deepEqual(loc.range, fileTop);
+      }
+
+      // The `import` keyword and the path string both open the imported file.
+      const keywordDef = defAt(0, 2);
+      assert.ok(keywordDef !== null);
+      assert.equal(keywordDef.uri, vecUri);
+      assert.deepEqual(keywordDef.range, fileTop);
+
+      const pathDef = defAt(0, 10);
+      assert.ok(pathDef !== null);
+      assert.equal(pathDef.uri, vecUri);
+      assert.deepEqual(pathDef.range, fileTop);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("definition on a generic function instantiated across modules lands on the generic", () => {
+    const h = createHarness();
+    const { dir, uri, vecUri, main } = withProject([
+      'import "vec.rho";',
+      "",
+      "fn main() -> i32 {",
+      "  let n = vec::pick(true, 1, 2);",
+      '  let s = vec::pick(false, "ab", "cd");',
+      "  n + str_len(s)",
+      "}",
+    ]);
+    try {
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: `${main}\n` },
+      });
+      // Both instantiations (i32 and string) type-check across the boundary.
+      assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics, []);
+
+      const defAt = (line: number, character: number): LspLocation | null =>
+        h.request("textDocument/definition", {
+          textDocument: { uri },
+          position: { line, character },
+        }).result as LspLocation | null;
+
+      // Each use site jumps to the one generic declaration, not an instance.
+      for (const line of [3, 4]) {
+        const loc = defAt(line, 16);
+        assert.ok(loc !== null, `expected a location on line ${line}`);
+        assert.equal(loc.uri, vecUri);
+        assert.deepEqual(loc.range, {
+          start: { line: 11, character: 3 },
+          end: { line: 11, character: 7 },
+        });
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("definition with a missing import file returns no location and keeps serving", () => {
+    const h = createHarness();
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-"));
+    try {
+      const main = [
+        'import "ghost.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  let x = ghost::probe(1);",
+        "  x",
+        "}",
+      ].join("\n");
+      writeFileSync(join(dir, "main.rho"), `${main}\n`);
+      const uri = pathToFileURL(join(dir, "main.rho")).href;
+
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: `${main}\n` },
+      });
+
+      const defAt = (line: number, character: number): LspLocation | null =>
+        h.request("textDocument/definition", {
+          textDocument: { uri },
+          position: { line, character },
+        }).result as LspLocation | null;
+
+      // The import path string and the unresolvable qualified reference have
+      // no target; the server answers null instead of crashing.
+      assert.equal(defAt(0, 10), null);
+      assert.equal(defAt(3, 11), null);
+      assert.equal(defAt(3, 17), null);
+
+      // Same-file definition still works next to the broken import.
+      const localDef = defAt(4, 2);
+      assert.ok(localDef !== null);
+      assert.equal(localDef.uri, uri);
+      assert.deepEqual(localDef.range, {
+        start: { line: 3, character: 6 },
+        end: { line: 3, character: 7 },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("definition on a module the file does not import returns no location", () => {
+    const h = createHarness();
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-"));
+    try {
+      // vec.rho pulls in util.rho, so util is loaded in the project — but
+      // main.rho imports only vec, and imports are not re-exported.
+      writeFileSync(join(dir, "util.rho"), "fn answer() -> i32 {\n  return 42;\n}\n");
+      writeFileSync(
+        join(dir, "vec.rho"),
+        'import "util.rho";\n\nfn make(x: i32, y: i32) -> i32 {\n  return x + y;\n}\n',
+      );
+      const main = [
+        'import "vec.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  let n = vec::make(1, 2);",
+        "  let u = util::answer();",
+        "  n + u",
+        "}",
+      ].join("\n");
+      writeFileSync(join(dir, "main.rho"), `${main}\n`);
+      const uri = pathToFileURL(join(dir, "main.rho")).href;
+      const vecUri = pathToFileURL(join(dir, "vec.rho")).href;
+
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: `${main}\n` },
+      });
+
+      const defAt = (line: number, character: number): LspLocation | null =>
+        h.request("textDocument/definition", {
+          textDocument: { uri },
+          position: { line, character },
+        }).result as LspLocation | null;
+
+      // `util::answer` is the not-imported diagnostic case: null, no crash.
+      assert.equal(defAt(4, 11), null);
+      assert.equal(defAt(4, 18), null);
+
+      // The imported module keeps resolving right next to it.
+      assert.equal(defAt(0, 10)?.uri, vecUri);
+      const fnDef = defAt(3, 16);
+      assert.ok(fnDef !== null);
+      assert.equal(fnDef.uri, vecUri);
+      assert.deepEqual(fnDef.range, {
+        start: { line: 2, character: 3 },
+        end: { line: 2, character: 7 },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Rename, references & formatting
+// ---------------------------------------------------------------------------
+
+const SHADOW_URI = "file:///workspace/shadow.rho";
+const SHADOW_SOURCE = [
+  "struct Point {",                  //  0
+  "  x: i32,",                       //  1
+  "  y: i32,",                       //  2
+  "}",                               //  3
+  "",                                //  4
+  "enum Color {",                    //  5
+  "  Red,",                          //  6
+  "  Green,",                        //  7
+  "  Rgb(i32, i32),",                //  8
+  "}",                               //  9
+  "",                                // 10
+  "fn add(a: i32, b: i32) -> i32 {", // 11
+  "  a + b",                         // 12
+  "}",                               // 13
+  "",                                // 14
+  "fn main() -> i32 {",              // 15
+  "  let total = 1;",                // 16
+  "  for i in 0..3 {",               // 17
+  "    let total = i;",              // 18
+  "    total + 0;",                  // 19
+  "  }",                             // 20
+  "  let f = fn(x: i32) -> i32 { total + x };", // 21
+  "  let p = Point { x: 1, y: 2 };", // 22
+  "  let c = Color::Red;",           // 23
+  "  let m = match c {",             // 24
+  "    Color::Red => 1,",            // 25
+  "    Color::Rgb(r, g) => r + g,",  // 26
+  "    _ => 0,",                     // 27
+  "  };",                            // 28
+  "  add(p.x, total);",              // 29
+  "  println(m);",                   // 30
+  "  m",                             // 31
+  "}",                               // 32
+  "",                                // 33
+].join("\n");
+
+function openShadow(h: TestHarness): void {
+  h.notify("textDocument/didOpen", {
+    textDocument: { uri: SHADOW_URI, languageId: "rho", version: 3, text: SHADOW_SOURCE },
+  });
+}
+
+function prepareRename(h: TestHarness, line: number, character: number): PrepareRenameResult | null {
+  return h.request("textDocument/prepareRename", {
+    textDocument: { uri: SHADOW_URI },
+    position: { line, character },
+  }).result as PrepareRenameResult | null;
+}
+
+function rename(
+  h: TestHarness,
+  line: number,
+  character: number,
+  newName: string,
+): JsonRpcResponse {
+  return h.request("textDocument/rename", {
+    textDocument: { uri: SHADOW_URI },
+    position: { line, character },
+    newName,
+  });
+}
+
+/** Apply a WorkspaceEdit's edits to the source, the way an editor would. */
+function applyEdits(source: string, edits: LspTextEdit[]): string {
+  let out = source;
+  for (let i = edits.length - 1; i >= 0; i--) {
+    const edit = edits[i]!;
+    const start = positionToOffset(source, edit.range.start);
+    const end = positionToOffset(source, edit.range.end);
+    out = out.slice(0, start) + edit.newText + out.slice(end);
+  }
+  return out;
+}
+
+describe("LSP prepareRename", () => {
+  it("reports the range and placeholder of locals, declarations and variants", () => {
+    const h = createHarness();
+    openShadow(h);
+
+    // The outer `let total` (line 16, columns 6..11).
+    const local = prepareRename(h, 16, 7);
+    assert.ok(local !== null);
+    assert.equal(local.placeholder, "total");
+    assert.deepEqual(local.range, {
+      start: { line: 16, character: 6 },
+      end: { line: 16, character: 11 },
+    });
+
+    // The declaration of `add`, from its own name and from the call site.
+    for (const [line, character] of [[11, 4], [29, 3]] as const) {
+      const fn = prepareRename(h, line, character);
+      assert.ok(fn !== null, `expected prepareRename at ${line}:${character}`);
+      assert.equal(fn.placeholder, "add");
+      assert.deepEqual(fn.range, {
+        start: { line: 11, character: 3 },
+        end: { line: 11, character: 6 },
+      });
+    }
+
+    // The enum variant, from the value `Color::Red` and from the match arm.
+    for (const [line, character] of [[23, 17], [25, 12]] as const) {
+      const variant = prepareRename(h, line, character);
+      assert.ok(variant !== null, `expected prepareRename at ${line}:${character}`);
+      assert.equal(variant.placeholder, "Red");
+      assert.deepEqual(variant.range, {
+        start: { line: 6, character: 2 },
+        end: { line: 6, character: 5 },
+      });
+    }
+  });
+
+  it("refuses keywords, strings, fields, builtins and blank positions with null", () => {
+    const h = createHarness();
+    const source = [
+      "struct Point {",
+      "  x: i32,",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      '  let s = "text";',
+      "  let p = Point { x: 1 };",
+      "  println(p.x);",
+      "  p",
+      "}",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SHADOW_URI, languageId: "rho", version: 1, text: source },
+    });
+
+    assert.equal(prepareRename(h, 5, 2), null, "the `let` keyword is not renamable");
+    assert.equal(prepareRename(h, 5, 12), null, "the string literal is not renamable");
+    assert.equal(prepareRename(h, 1, 2), null, "a struct field declaration is not renamable");
+    assert.equal(prepareRename(h, 6, 18), null, "a struct literal field is not renamable");
+    assert.equal(prepareRename(h, 7, 4), null, "a builtin function is not renamable");
+    assert.equal(prepareRename(h, 7, 12), null, "a field access is not renamable");
+    assert.equal(prepareRename(h, 3, 0), null, "a blank line has nothing to rename");
+    assert.equal(prepareRename(h, 99, 0), null, "a position past the file has nothing to rename");
+  });
+});
+
+describe("LSP rename", () => {
+  it("renames a shadowed local to exactly its own occurrences, edits sorted", () => {
+    const h = createHarness();
+    openShadow(h);
+
+    const resp = rename(h, 16, 7, "sum");
+    assert.equal(resp.error, undefined);
+    const edit = resp.result as WorkspaceEdit | null;
+    assert.ok(edit !== null);
+    assert.equal(edit.documentChanges.length, 1);
+    const change = edit.documentChanges[0]!;
+    assert.equal(change.textDocument.uri, SHADOW_URI);
+    assert.equal(change.textDocument.version, 3);
+
+    // Declaration, the closure capture, and the argument — not the shadow.
+    assert.deepEqual(
+      change.edits.map((e) => e.range),
+      [
+        { start: { line: 16, character: 6 }, end: { line: 16, character: 11 } },
+        { start: { line: 21, character: 30 }, end: { line: 21, character: 35 } },
+        { start: { line: 29, character: 11 }, end: { line: 29, character: 16 } },
+      ],
+    );
+    assert.ok(change.edits.every((e) => e.newText === "sum"));
+
+    const renamed = applyEdits(SHADOW_SOURCE, change.edits);
+    assert.match(renamed, /let sum = 1;/);
+    assert.match(renamed, /\{ sum \+ x \}/);
+    assert.match(renamed, /add\(p\.x, sum\);/);
+    // The inner binding and its use keep their name.
+    assert.match(renamed, /let total = i;/);
+    assert.match(renamed, /    total \+ 0;/);
+  });
+
+  it("renaming from inside the shadow covers only the shadow", () => {
+    const h = createHarness();
+    openShadow(h);
+
+    const resp = rename(h, 18, 9, "inner");
+    const edit = resp.result as WorkspaceEdit | null;
+    assert.ok(edit !== null);
+    const edits = edit.documentChanges[0]!.edits;
+    assert.deepEqual(
+      edits.map((e) => e.range),
+      [
+        { start: { line: 18, character: 8 }, end: { line: 18, character: 13 } },
+        { start: { line: 19, character: 4 }, end: { line: 19, character: 9 } },
+      ],
+    );
+    const renamed = applyEdits(SHADOW_SOURCE, edits);
+    assert.match(renamed, /let inner = i;/);
+    assert.match(renamed, /    inner \+ 0;/);
+    assert.match(renamed, /let total = 1;/, "the outer binding is untouched");
+  });
+
+  it("renaming from a closure capture resolves to the captured outer binding", () => {
+    const h = createHarness();
+    openShadow(h);
+
+    const resp = rename(h, 21, 31, "kept");
+    const edit = resp.result as WorkspaceEdit | null;
+    assert.ok(edit !== null);
+    const edits = edit.documentChanges[0]!.edits;
+    assert.equal(edits.length, 3, "declaration, the capture, and the argument");
+    const renamed = applyEdits(SHADOW_SOURCE, edits);
+    assert.match(renamed, /\{ kept \+ x \}/);
+    assert.match(renamed, /let total = i;/, "the shadow is untouched");
+  });
+
+  it("renames loop variables, pattern bindings, functions, types and variants", () => {
+    const h = createHarness();
+    openShadow(h);
+
+    const editsOf = (line: number, character: number, newName: string): LspTextEdit[] => {
+      const resp = rename(h, line, character, newName);
+      assert.equal(resp.error, undefined);
+      const edit = resp.result as WorkspaceEdit | null;
+      assert.ok(edit !== null, `expected a rename at ${line}:${character}`);
+      return edit.documentChanges[0]!.edits;
+    };
+
+    // The loop variable: its header and its use in the body.
+    const loop = editsOf(17, 6, "k");
+    assert.deepEqual(loop.map((e) => e.range), [
+      { start: { line: 17, character: 6 }, end: { line: 17, character: 7 } },
+      { start: { line: 18, character: 16 }, end: { line: 18, character: 17 } },
+    ]);
+
+    // A match-arm pattern binding covers its own uses in the arm.
+    const bound = editsOf(26, 15, "rr");
+    assert.deepEqual(bound.map((e) => e.range), [
+      { start: { line: 26, character: 15 }, end: { line: 26, character: 16 } },
+      { start: { line: 26, character: 24 }, end: { line: 26, character: 25 } },
+    ]);
+
+    // The function: declaration and call site.
+    const fn = editsOf(11, 4, "plus");
+    assert.deepEqual(fn.map((e) => e.range), [
+      { start: { line: 11, character: 3 }, end: { line: 11, character: 6 } },
+      { start: { line: 29, character: 2 }, end: { line: 29, character: 5 } },
+    ]);
+    assert.match(applyEdits(SHADOW_SOURCE, fn), /plus\(p\.x, total\);/);
+
+    // The struct, from its literal.
+    const struct = editsOf(22, 11, "Pt");
+    assert.deepEqual(struct.map((e) => e.range), [
+      { start: { line: 0, character: 7 }, end: { line: 0, character: 12 } },
+      { start: { line: 22, character: 10 }, end: { line: 22, character: 15 } },
+    ]);
+
+    // The enum, from a pattern's qualifier segment.
+    const en = editsOf(25, 5, "Hue");
+    assert.deepEqual(en.map((e) => e.range), [
+      { start: { line: 5, character: 5 }, end: { line: 5, character: 10 } },
+      { start: { line: 23, character: 10 }, end: { line: 23, character: 15 } },
+      { start: { line: 25, character: 4 }, end: { line: 25, character: 9 } },
+      { start: { line: 26, character: 4 }, end: { line: 26, character: 9 } },
+    ]);
+
+    // The variant: declaration, value use, pattern use.
+    const variant = editsOf(6, 2, "Crimson");
+    assert.deepEqual(variant.map((e) => e.range), [
+      { start: { line: 6, character: 2 }, end: { line: 6, character: 5 } },
+      { start: { line: 23, character: 17 }, end: { line: 23, character: 20 } },
+      { start: { line: 25, character: 11 }, end: { line: 25, character: 14 } },
+    ]);
+    const recolored = applyEdits(SHADOW_SOURCE, variant);
+    assert.match(recolored, /let c = Color::Crimson;/);
+    assert.match(recolored, /    Color::Crimson => 1,/);
+  });
+
+  it("answers INVALID_PARAMS with the reason for an unusable new name", () => {
+    const h = createHarness();
+    openShadow(h);
+
+    for (const newName of ["", "9x", "a-b", "with space", "fn", "let"]) {
+      const resp = rename(h, 16, 7, newName);
+      assert.ok(resp.error !== undefined, `expected an error for ${JSON.stringify(newName)}`);
+      assert.equal(resp.error.code, JSON_RPC_ERROR_CODES.INVALID_PARAMS);
+      assert.ok(resp.error.message.length > 0);
+    }
+    // The keyword case names the keyword; the identifier case names the input.
+    const keyword = rename(h, 16, 7, "fn").error!;
+    assert.match(keyword.message, /reserved keyword/);
+    const ident = rename(h, 16, 7, "9x").error!;
+    assert.match(ident.message, /not a valid identifier/);
+
+    // The document keeps working after the refusals, unchanged.
+    const after = rename(h, 16, 7, "sum");
+    assert.equal(after.error, undefined);
+  });
+
+  it("answers null when the position is not renamable and keeps serving", () => {
+    const h = createHarness();
+    openShadow(h);
+
+    const resp = rename(h, 5, 2, "anything"); // the `enum` keyword of line 5
+    assert.equal(resp.error, undefined);
+    assert.equal(resp.result, null);
+
+    // On the string literal of another document state: equally null.
+    h.notify("textDocument/didChange", {
+      textDocument: { uri: SHADOW_URI, version: 4 },
+      contentChanges: [{ text: 'fn main() -> i32 {\n  let s = "text";\n  0\n}\n' }],
+    });
+    const onString = h.request("textDocument/rename", {
+      textDocument: { uri: SHADOW_URI },
+      position: { line: 1, character: 12 },
+      newName: "anything",
+    });
+    assert.equal(onString.result, null);
+  });
+
+  it("answers null for an unknown document and for module-qualified names", () => {
+    const h = createHarness();
+
+    // No didOpen yet.
+    const unknown = h.request("textDocument/rename", {
+      textDocument: { uri: "file:///workspace/never-opened.rho" },
+      position: { line: 0, character: 0 },
+      newName: "x",
+    });
+    assert.equal(unknown.result, null);
+    assert.deepEqual(
+      h.request("textDocument/references", {
+        textDocument: { uri: "file:///workspace/never-opened.rho" },
+        position: { line: 0, character: 0 },
+        context: { includeDeclaration: true },
+      }).result,
+      [],
+    );
+
+    // A module-qualified use resolves in the imported file, which this
+    // single-document rename cannot edit — null, not a half-renamed document.
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-rename-"));
+    try {
+      writeFileSync(
+        join(dir, "vec.rho"),
+        "fn make(x: i32, y: i32) -> i32 {\n  return x + y;\n}\n",
+      );
+      const main = [
+        'import "vec.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  let n = vec::make(20, 22);",
+        "  n",
+        "}",
+      ].join("\n");
+      writeFileSync(join(dir, "main.rho"), `${main}\n`);
+      const uri = pathToFileURL(join(dir, "main.rho")).href;
+
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: `${main}\n` },
+      });
+      const qualified = h.request("textDocument/rename", {
+        textDocument: { uri },
+        position: { line: 3, character: 16 },
+        newName: "build",
+      });
+      assert.equal(qualified.result, null);
+
+      // Same-file rename still works next to the import: the local `n` of
+      // `let n = ...` with its use in the tail.
+      const local = h.request("textDocument/rename", {
+        textDocument: { uri },
+        position: { line: 4, character: 2 },
+        newName: "seen",
+      });
+      const edit = local.result as WorkspaceEdit | null;
+      assert.ok(edit !== null);
+      assert.deepEqual(
+        edit.documentChanges[0]!.edits.map((e) => e.range.start),
+        [
+          { line: 3, character: 6 },
+          { line: 4, character: 2 },
+        ],
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("LSP references", () => {
+  it("lists every reference in source order, honoring includeDeclaration", () => {
+    const h = createHarness();
+    openShadow(h);
+
+    const references = (includeDeclaration: boolean): LspLocation[] =>
+      h.request("textDocument/references", {
+        textDocument: { uri: SHADOW_URI },
+        position: { line: 16, character: 7 },
+        context: { includeDeclaration },
+      }).result as LspLocation[];
+
+    const withDecl = references(true);
+    assert.deepEqual(
+      withDecl.map((loc) => loc.range.start),
+      [
+        { line: 16, character: 6 },
+        { line: 21, character: 30 },
+        { line: 29, character: 11 },
+      ],
+    );
+    assert.ok(withDecl.every((loc) => loc.uri === SHADOW_URI));
+
+    const withoutDecl = references(false);
+    assert.deepEqual(withoutDecl.map((loc) => loc.range.start), [
+      { line: 21, character: 30 },
+      { line: 29, character: 11 },
+    ]);
+  });
+
+  it("is shadowing-aware and defaults to including the declaration", () => {
+    const h = createHarness();
+    openShadow(h);
+
+    // From the shadowed binding: two occurrences, declaration included even
+    // without an explicit context.
+    const refs = h.request("textDocument/references", {
+      textDocument: { uri: SHADOW_URI },
+      position: { line: 18, character: 9 },
+    }).result as LspLocation[];
+    assert.deepEqual(refs.map((loc) => loc.range.start), [
+      { line: 18, character: 8 },
+      { line: 19, character: 4 },
+    ]);
+
+    // A function: the declaration and the call site.
+    const fnRefs = h.request("textDocument/references", {
+      textDocument: { uri: SHADOW_URI },
+      position: { line: 29, character: 3 },
+      context: { includeDeclaration: true },
+    }).result as LspLocation[];
+    assert.deepEqual(fnRefs.map((loc) => loc.range.start), [
+      { line: 11, character: 3 },
+      { line: 29, character: 2 },
+    ]);
+  });
+});
+
+describe("LSP formatting", () => {
+  it("returns one whole-document edit with the formatter's output", () => {
+    const h = createHarness();
+    const messy = "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n";
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SHADOW_URI, languageId: "rho", version: 1, text: messy },
+    });
+
+    const resp = h.request("textDocument/formatting", {
+      textDocument: { uri: SHADOW_URI },
+      options: { tabSize: 2, insertSpaces: true },
+    });
+    assert.equal(resp.error, undefined);
+    const edits = resp.result as LspTextEdit[] | null;
+    assert.ok(edits !== null);
+    assert.equal(edits.length, 1);
+    const edit = edits[0]!;
+    assert.deepEqual(edit.range.start, { line: 0, character: 0 });
+    assert.deepEqual(edit.range.end, { line: 4, character: 0 });
+    assert.equal(edit.newText, formatResult(messy).text);
+
+    // Formatting the result again changes nothing.
+    h.notify("textDocument/didChange", {
+      textDocument: { uri: SHADOW_URI, version: 2 },
+      contentChanges: [{ text: edit.newText }],
+    });
+    const again = h.request("textDocument/formatting", {
+      textDocument: { uri: SHADOW_URI },
+      options: { tabSize: 2, insertSpaces: true },
+    }).result as LspTextEdit[] | null;
+    assert.deepEqual(again, []);
+  });
+
+  it("keeps comments and never drops an unplaceable one", () => {
+    const h = createHarness();
+    const commented = [
+      "fn main() -> i32 {",
+      "  // own line",
+      "  let x = 1; // trailing",
+      "  x",
+      "}",
+      "",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SHADOW_URI, languageId: "rho", version: 1, text: commented },
+    });
+
+    const edits = h.request("textDocument/formatting", {
+      textDocument: { uri: SHADOW_URI },
+      options: { tabSize: 2, insertSpaces: true },
+    }).result as LspTextEdit[] | null;
+    assert.ok(edits !== null, "a comment-ful but placeable program formats");
+    const formatted = edits.length === 1 ? edits[0]!.newText : commented;
+    assert.match(formatted, /\/\/ own line/);
+    assert.match(formatted, /\/\/ trailing/);
+
+    // A comment the printer cannot place: the source comes back untouched.
+    const unplaceable = "fn main() -> i32 {\n  let x /* mid */ = 1;\n  x\n}\n";
+    h.notify("textDocument/didChange", {
+      textDocument: { uri: SHADOW_URI, version: 2 },
+      contentChanges: [{ text: unplaceable }],
+    });
+    const refused = h.request("textDocument/formatting", {
+      textDocument: { uri: SHADOW_URI },
+      options: { tabSize: 2, insertSpaces: true },
+    }).result as LspTextEdit[] | null;
+    assert.equal(refused, null, "the formatter must refuse rather than move or drop the comment");
+  });
+
+  it("refuses a program that does not parse and answers null for unknown documents", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: SHADOW_URI,
+        languageId: "rho",
+        version: 1,
+        text: "fn f( { return 1; }\n",
+      },
+    });
+    assert.equal(
+      h.request("textDocument/formatting", {
+        textDocument: { uri: SHADOW_URI },
+        options: { tabSize: 2, insertSpaces: true },
+      }).result,
+      null,
+    );
+
+    assert.equal(
+      h.request("textDocument/formatting", {
+        textDocument: { uri: "file:///workspace/never-opened.rho" },
+        options: { tabSize: 2, insertSpaces: true },
+      }).result,
+      null,
+    );
+  });
+});
+
+describe("LSP documentHighlight", () => {
+  const HIGHLIGHT_URI = "file:///workspace/highlight.rho";
+  const HIGHLIGHT_SOURCE = [
+    "fn main() -> i32 {",
+    "  let mut total = 0;",
+    "  total += 1;",
+    "  let other = 2;",
+    "  other = other + total;",
+    "  total",
+    "}",
+  ].join("\n");
+
+  const openHighlight = (h: TestHarness): void => {
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: HIGHLIGHT_URI,
+        languageId: "rho",
+        version: 1,
+        text: HIGHLIGHT_SOURCE,
+      },
+    });
+  };
+
+  /** The highlights at `position`, mapped back to their source text. */
+  const highlightsAt = (
+    h: TestHarness,
+    uri: string,
+    source: string,
+    position: LspPosition,
+  ): Array<{ text: string; kind?: number }> => {
+    const result = h.request("textDocument/documentHighlight", {
+      textDocument: { uri },
+      position,
+    }).result as Array<{ range: LspRange; kind?: number }>;
+    return result.map((highlight) => {
+      const found = {
+        text: source.slice(
+          positionToOffset(source, highlight.range.start),
+          positionToOffset(source, highlight.range.end),
+        ),
+      };
+      return highlight.kind !== undefined ? { ...found, kind: highlight.kind } : found;
+    });
+  };
+
+  it("classifies let bindings and assignment targets as writes and uses as reads", () => {
+    const h = createHarness();
+    openHighlight(h);
+
+    // Caret on the `let mut total` name: the binding is a write, the `+=`
+    // target is a write, and the two plain uses are reads.
+    const decl = highlightsAt(h, HIGHLIGHT_URI, HIGHLIGHT_SOURCE, positionOf(HIGHLIGHT_SOURCE, "total"));
+    assert.deepEqual(decl, [
+      { text: "total", kind: DocumentHighlightKind.Write },
+      { text: "total", kind: DocumentHighlightKind.Write },
+      { text: "total", kind: DocumentHighlightKind.Read },
+      { text: "total", kind: DocumentHighlightKind.Read },
+    ]);
+
+    // Caret on the assignment target of `other = other + total;`: the left
+    // name is a write, the occurrence inside the value is a read.
+    const target = highlightsAt(
+      h,
+      HIGHLIGHT_URI,
+      HIGHLIGHT_SOURCE,
+      positionOf(HIGHLIGHT_SOURCE, "other = other"),
+    );
+    assert.deepEqual(target, [
+      { text: "other", kind: DocumentHighlightKind.Write },
+      { text: "other", kind: DocumentHighlightKind.Write },
+      { text: "other", kind: DocumentHighlightKind.Read },
+    ]);
+
+    // A declaration name with no value uses carries no kind at all.
+    assert.deepEqual(
+      highlightsAt(h, HIGHLIGHT_URI, HIGHLIGHT_SOURCE, positionOf(HIGHLIGHT_SOURCE, "main")),
+      [{ text: "main" }],
+    );
+  });
+
+  it("is shadowing-aware: a shadowed binding and its shadow highlight separately", () => {
+    const shadowUri = "file:///workspace/highlight-shadow.rho";
+    const SHADOW_SOURCE = [
+      "fn main() -> i32 {",
+      "  let n = 1;",
+      "  let n = 2;",
+      "  n",
+      "}",
+    ].join("\n");
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: shadowUri, languageId: "rho", version: 1, text: SHADOW_SOURCE },
+    });
+
+    // The outer binding: the uses below are the inner shadow's.
+    assert.deepEqual(
+      highlightsAt(h, shadowUri, SHADOW_SOURCE, positionOf(SHADOW_SOURCE, "n = 1")),
+      [{ text: "n", kind: DocumentHighlightKind.Write }],
+    );
+    // The shadow: its own declaration and its use.
+    assert.deepEqual(
+      highlightsAt(h, shadowUri, SHADOW_SOURCE, positionOf(SHADOW_SOURCE, "n = 2")),
+      [
+        { text: "n", kind: DocumentHighlightKind.Write },
+        { text: "n", kind: DocumentHighlightKind.Read },
+      ],
+    );
+  });
+
+  it("answers nothing for keywords, literals, fields, and unknown documents", () => {
+    const h = createHarness();
+    openHighlight(h);
+    assert.deepEqual(
+      highlightsAt(h, HIGHLIGHT_URI, HIGHLIGHT_SOURCE, positionOf(HIGHLIGHT_SOURCE, "let mut")),
+      [],
+      "a keyword is not a symbol",
+    );
+    assert.deepEqual(
+      highlightsAt(h, HIGHLIGHT_URI, HIGHLIGHT_SOURCE, positionOf(HIGHLIGHT_SOURCE, "= 2;")),
+      [],
+      "a literal is not a symbol",
+    );
+
+    const fieldsUri = "file:///workspace/highlight-fields.rho";
+    const FIELDS_SOURCE = [
+      "struct Point { x: i32 }",
+      "fn main() -> i32 {",
+      "  let p = Point { x: 1 };",
+      "  p.x",
+      "}",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: fieldsUri, languageId: "rho", version: 1, text: FIELDS_SOURCE },
+    });
+    assert.deepEqual(
+      highlightsAt(h, fieldsUri, FIELDS_SOURCE, positionOf(FIELDS_SOURCE, "x", "  p.")),
+      [],
+      "a field access resolves to no highlightable declaration",
+    );
+
+    assert.deepEqual(
+      highlightsAt(h, "file:///workspace/never-opened.rho", "", { line: 0, character: 0 }),
+      [],
+    );
+  });
+});
+
+describe("LSP completion: receiver methods", () => {
+  const METHODS_URI = "file:///workspace/methods.rho";
+  const METHODS_SOURCE = [
+    "struct Counter {",
+    "  n: i32,",
+    "}",
+    "",
+    "impl Counter {",
+    "  fn bump(self) -> i32 {",
+    "    self.n + 1",
+    "  }",
+    "  fn add(self, by: i32) -> i32 {",
+    "    self.n + by",
+    "  }",
+    "}",
+    "",
+    "enum Color {",
+    "  Red,",
+    "}",
+    "",
+    "impl Color {",
+    "  fn mix(self, other: Color) -> Color {",
+    "    other",
+    "  }",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let c = Counter { n: 1 };",
+    "  let d = c.bump();",
+    "  let col: Color = Color::Red;",
+    "  let m = col.mix(col);",
+    "  let s = \"abc\";",
+    "  let sl = s.len();",
+    "  let a: Array[i32] = array_new();",
+    "  a.push(1);",
+    "  let map: Map[string, i32] = map_new();",
+    "  map.set(\"k\", 1);",
+    "  let set: Set[bool] = set_new();",
+    "  set.add(true);",
+    "  let b = bytes_new();",
+    "  b.push(65);",
+    "  0",
+    "}",
+  ].join("\n");
+
+  const openMethods = (h: TestHarness): void => {
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: METHODS_URI,
+        languageId: "rho",
+        version: 1,
+        text: METHODS_SOURCE,
+      },
+    });
+  };
+
+  const completionsAt = (h: TestHarness, position: LspPosition): CompletionItem[] =>
+    h.request("textDocument/completion", {
+      textDocument: { uri: METHODS_URI },
+      position,
+    }).result as CompletionItem[];
+
+  it("completes struct fields and impl methods on a struct receiver, self omitted", () => {
+    const h = createHarness();
+    openMethods(h);
+
+    // Caret at the start of the member name after `c.`: the fields come
+    // first, then the impl methods of every impl block.
+    const items = completionsAt(h, positionOf(METHODS_SOURCE, "bump", "let d = c."));
+    assert.deepEqual(items.map((item) => item.label), ["n", "bump", "add"]);
+    assert.equal(items[0]!.kind, CompletionItemKind.Field);
+    assert.equal(items[0]!.detail, "i32");
+    assert.equal(items[1]!.kind, CompletionItemKind.Method);
+    assert.equal(items[1]!.detail, "fn bump() -> i32");
+    assert.equal(items[2]!.detail, "fn add(by: i32) -> i32");
+
+    // Caret at the end of a partially typed member: filtered to the prefix.
+    const filtered = completionsAt(h, positionOf(METHODS_SOURCE, "(", "let d = c.bump"));
+    assert.deepEqual(filtered.map((item) => item.label), ["bump"]);
+  });
+
+  it("completes builtin methods with the receiver's concrete type arguments", () => {
+    const h = createHarness();
+    openMethods(h);
+
+    const stringItems = completionsAt(h, positionOf(METHODS_SOURCE, "len", "let sl = s."));
+    assert.deepEqual(stringItems.map((item) => item.label), [
+      "len",
+      "chars",
+      "char_at",
+      "chars_count",
+    ]);
+    assert.equal(stringItems[0]!.kind, CompletionItemKind.Method);
+    assert.equal(stringItems[0]!.detail, "fn len() -> i32");
+    assert.equal(stringItems[1]!.detail, "fn chars() -> Array[char]");
+    assert.equal(stringItems[3]!.detail, "fn chars_count() -> i32");
+
+    const arrayItems = completionsAt(h, positionOf(METHODS_SOURCE, "push", "a."));
+    assert.deepEqual(arrayItems.map((item) => item.label), ["push", "pop", "get", "set", "len"]);
+    assert.equal(arrayItems[0]!.detail, "fn push(value: i32) -> unit");
+    assert.equal(arrayItems[1]!.detail, "fn pop() -> i32");
+
+    const mapItems = completionsAt(h, positionOf(METHODS_SOURCE, "set", "map."));
+    assert.deepEqual(mapItems.map((item) => item.label), [
+      "set",
+      "get",
+      "has",
+      "remove",
+      "len",
+      "keys",
+      "values",
+    ]);
+    assert.equal(mapItems[0]!.detail, "fn set(key: string, value: i32) -> unit");
+    assert.equal(mapItems[1]!.detail, "fn get(key: string) -> Option[i32]");
+    assert.equal(mapItems[5]!.detail, "fn keys() -> Array[string]");
+
+    const setItems = completionsAt(h, positionOf(METHODS_SOURCE, "add", "set."));
+    assert.deepEqual(setItems.map((item) => item.label), ["add", "has", "remove", "len"]);
+    assert.equal(setItems[0]!.detail, "fn add(value: bool) -> unit");
+
+    const bytesItems = completionsAt(h, positionOf(METHODS_SOURCE, "push", "b."));
+    assert.deepEqual(bytesItems.map((item) => item.label), ["push", "get", "len"]);
+    assert.equal(bytesItems[0]!.detail, "fn push(value: i32) -> unit");
+  });
+
+  it("completes enum variants after '::' and impl methods on an enum receiver", () => {
+    const h = createHarness();
+    openMethods(h);
+
+    const variants = completionsAt(h, positionOf(METHODS_SOURCE, "Red;", "Color::"));
+    assert.deepEqual(variants.map((item) => item.label), ["Red"]);
+    assert.equal(variants[0]!.kind, CompletionItemKind.EnumMember);
+
+    const methods = completionsAt(h, positionOf(METHODS_SOURCE, "mix(", "let m = col."));
+    assert.deepEqual(methods.map((item) => item.label), ["mix"]);
+    assert.equal(methods[0]!.kind, CompletionItemKind.Method);
+    assert.equal(methods[0]!.detail, "fn mix(other: Color) -> Color");
+  });
+
+  it("offers no method completions when the receiver's type is unknown", () => {
+    const h = createHarness();
+    // `nope.` does not parse, so no receiver resolves: the general
+    // completions, none of them fields or methods.
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: METHODS_URI,
+        languageId: "rho",
+        version: 1,
+        text: "fn main() -> i32 {\n  let x = nope.\n  0\n}\n",
+      },
+    });
+    const items = completionsAt(h, { line: 1, character: 15 });
+    assert.ok(items.some((item) => item.kind === CompletionItemKind.Keyword));
+    assert.ok(!items.some((item) => item.kind === CompletionItemKind.Method));
+    assert.ok(!items.some((item) => item.kind === CompletionItemKind.Field));
+  });
+
+  it("reads the receiver's declared type text when the checker has not run", () => {
+    const h = createHarness();
+    // `let k = m.` does not parse, so the checker never runs; the declared
+    // `Map[string, i32]` type still names the receiver and its methods.
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: "file:///workspace/broken-receiver.rho",
+        languageId: "rho",
+        version: 1,
+        text: "fn main() -> i32 {\n  let m: Map[string, i32] = map_new();\n  let k = m.\n  0\n}\n",
+      },
+    });
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: "file:///workspace/broken-receiver.rho" },
+      position: { line: 2, character: 12 },
+    }).result as CompletionItem[];
+    assert.deepEqual(items.map((item) => item.label), [
+      "set",
+      "get",
+      "has",
+      "remove",
+      "len",
+      "keys",
+      "values",
+    ]);
+    assert.ok(items.every((item) => item.kind === CompletionItemKind.Method));
+    assert.equal(items[1]!.detail, "fn get(key: string) -> Option[i32]");
+  });
+
+  it("completes generic impl methods on a generic struct receiver with concrete details", () => {
+    const h = createHarness();
+    // The receiver resolves to the checker's monomorphized `Pair[i32]` while
+    // the impl block is authored as `impl Pair[T]`: methods must still be
+    // offered, with `T` substituted by the receiver's `i32` in the details.
+    const source = [
+      "struct Pair[T] {",
+      "  a: T,",
+      "  b: T,",
+      "}",
+      "",
+      "impl Pair[T] {",
+      "  fn swap(self) -> Pair[T] {",
+      "    self",
+      "  }",
+      "  fn first(self) -> T {",
+      "    self.a",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let p: Pair[i32] = Pair { a: 1, b: 2 };",
+      "  let x = p.swap();",
+      "  0",
+      "}",
+    ].join("\n");
+    const uri = "file:///workspace/generic-methods.rho";
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri },
+      position: positionOf(source, "swap()", "let x = p."),
+    }).result as CompletionItem[];
+
+    assert.deepEqual(items.map((item) => item.label), ["a", "b", "swap", "first"]);
+    assert.equal(items[0]!.kind, CompletionItemKind.Field);
+    assert.equal(items[2]!.kind, CompletionItemKind.Method);
+    assert.equal(items[2]!.detail, "fn swap() -> Pair[i32]");
+    assert.equal(items[3]!.detail, "fn first() -> i32");
+  });
+
+  it("completes generic impl methods on a generic enum receiver", () => {
+    const h = createHarness();
+    const source = [
+      "enum Opt[T] {",
+      "  Some(T),",
+      "  None,",
+      "}",
+      "",
+      "impl Opt[T] {",
+      "  fn get(self) -> T {",
+      "    0",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let o: Opt[i32] = Opt::Some(3);",
+      "  let y = o.get();",
+      "  0",
+      "}",
+    ].join("\n");
+    const uri = "file:///workspace/generic-enum-methods.rho";
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri },
+      position: positionOf(source, "get()", "let y = o."),
+    }).result as CompletionItem[];
+
+    assert.deepEqual(items.map((item) => item.label), ["get"]);
+    assert.equal(items[0]!.kind, CompletionItemKind.Method);
+    assert.equal(items[0]!.detail, "fn get() -> i32");
+  });
+
+  it("substitutes multi-argument and nested generic receivers in impl details", () => {
+    const h = createHarness();
+    const source = [
+      "struct Wrap[T] {",
+      "  v: T,",
+      "}",
+      "",
+      "impl Wrap[T] {",
+      "  fn rep(self) -> Array[T] {",
+      "    array_new()",
+      "  }",
+      "}",
+      "",
+      "struct M2[K, V] {",
+      "  k: K,",
+      "  v: V,",
+      "}",
+      "",
+      "impl M2[K, V] {",
+      "  fn flip(self) -> M2[V, K] {",
+      "    self",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let w: Wrap[Array[i32]] = Wrap { v: array_new() };",
+      "  let r = w.rep();",
+      "  let m: M2[i32, string] = M2 { k: 1, v: \"s\" };",
+      "  let f = m.flip();",
+      "  0",
+      "}",
+    ].join("\n");
+    const uri = "file:///workspace/generic-multi-methods.rho";
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+
+    const nested = h.request("textDocument/completion", {
+      textDocument: { uri },
+      position: positionOf(source, "rep()", "let r = w."),
+    }).result as CompletionItem[];
+    assert.deepEqual(nested.map((item) => item.label), ["v", "rep"]);
+    // The argument itself is generic: `Array[i32]` substitutes for `T`.
+    assert.equal(nested[1]!.detail, "fn rep() -> Array[Array[i32]]");
+
+    const multi = h.request("textDocument/completion", {
+      textDocument: { uri },
+      position: positionOf(source, "flip()", "let f = m."),
+    }).result as CompletionItem[];
+    assert.deepEqual(multi.map((item) => item.label), ["k", "v", "flip"]);
+    assert.equal(multi[0]!.detail, "i32");
+    assert.equal(multi[1]!.detail, "string");
+    assert.equal(multi[2]!.detail, "fn flip() -> M2[string, i32]");
+  });
+
+  it("offers only fields for a generic receiver whose impl does not exist", () => {
+    const h = createHarness();
+    const source = [
+      "struct Bare[T] {",
+      "  b: T,",
+      "}",
+      "",
+      "struct Other[T] {",
+      "  o: T,",
+      "}",
+      "",
+      "impl Other[T] {",
+      "  fn draw(self) -> T {",
+      "    self.o",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let q: Bare[i32] = Bare { b: 1 };",
+      "  let n = q.b;",
+      "  0",
+      "}",
+    ].join("\n");
+    const uri = "file:///workspace/generic-no-impl.rho";
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri },
+      position: positionOf(source, "b", "let n = "),
+    }).result as CompletionItem[];
+
+    // `Bare` has no impl block: no methods from `Other`'s may leak in.
+    assert.deepEqual(items.map((item) => item.label), ["b"]);
+    assert.equal(items[0]!.kind, CompletionItemKind.Field);
+  });
+});

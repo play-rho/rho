@@ -1,0 +1,793 @@
+import * as vscode from "vscode";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import * as path from "node:path";
+import { resolveServerCommand } from "./serverCommand.js";
+
+export { resolveServerCommand } from "./serverCommand.js";
+export type { ResolvedServerCommand } from "./serverCommand.js";
+
+interface LspPosition {
+  line: number;
+  character: number;
+}
+
+interface LspRange {
+  start: LspPosition;
+  end: LspPosition;
+}
+
+interface LspLocation {
+  uri: string;
+  range: LspRange;
+}
+
+interface LspDiagnostic {
+  range: LspRange;
+  severity?: number;
+  code?: string | number;
+  source?: string;
+  message: string;
+}
+
+interface PublishDiagnosticsParams {
+  uri: string;
+  diagnostics: LspDiagnostic[];
+}
+
+interface LspMarkupContent {
+  kind: string;
+  value: string;
+}
+
+interface LspHoverResult {
+  contents: LspMarkupContent | string | Array<string | { language: string; value: string }>;
+  range?: LspRange;
+}
+
+interface LspCompletionItem {
+  label: string;
+  kind?: number;
+  detail?: string;
+  documentation?: string | LspMarkupContent;
+  insertText?: string;
+}
+
+interface LspCompletionList {
+  isIncomplete?: boolean;
+  items: LspCompletionItem[];
+}
+
+interface LspTextEdit {
+  range: LspRange;
+  newText: string;
+}
+
+interface LspWorkspaceEdit {
+  documentChanges?: Array<{
+    textDocument: { uri: string; version?: number };
+    edits: LspTextEdit[];
+  }>;
+  changes?: { [uri: string]: LspTextEdit[] };
+}
+
+interface LspPrepareRenameResult {
+  range: LspRange;
+  placeholder?: string;
+}
+
+interface LspDocumentHighlight {
+  range: LspRange;
+  kind?: number;
+}
+
+interface JsonRpcMessage {
+  jsonrpc: "2.0";
+  id?: number | string;
+  method?: string;
+  params?: unknown;
+  result?: unknown;
+  error?: { code: number; message: string; data?: unknown };
+}
+
+interface PendingRequest {
+  resolve: (value: unknown) => void;
+  reject: (reason: Error) => void;
+}
+
+function toVscodeRange(range: LspRange): vscode.Range {
+  return new vscode.Range(
+    new vscode.Position(range.start.line, range.start.character),
+    new vscode.Position(range.end.line, range.end.character),
+  );
+}
+
+function toVscodeSeverity(severity: number | undefined): vscode.DiagnosticSeverity {
+  switch (severity) {
+    case 1:
+      return vscode.DiagnosticSeverity.Error;
+    case 2:
+      return vscode.DiagnosticSeverity.Warning;
+    case 3:
+      return vscode.DiagnosticSeverity.Information;
+    case 4:
+      return vscode.DiagnosticSeverity.Hint;
+    default:
+      return vscode.DiagnosticSeverity.Error;
+  }
+}
+
+function toVscodeCompletionKind(kind: number | undefined): vscode.CompletionItemKind | undefined {
+  if (kind === undefined || kind < 1 || kind > 25) {
+    return undefined;
+  }
+  return (kind - 1) as vscode.CompletionItemKind;
+}
+
+function toVscodeHighlightKind(kind: number | undefined): vscode.DocumentHighlightKind {
+  if (kind === 2) {
+    return vscode.DocumentHighlightKind.Write;
+  }
+  if (kind === 1) {
+    return vscode.DocumentHighlightKind.Read;
+  }
+  return vscode.DocumentHighlightKind.Text;
+}
+
+function formatHoverContents(
+  contents: LspHoverResult["contents"],
+): vscode.MarkdownString | string | Array<vscode.MarkdownString | string> {
+  if (typeof contents === "string") {
+    return new vscode.MarkdownString(contents);
+  }
+  if (Array.isArray(contents)) {
+    return contents.map((entry) => {
+      if (typeof entry === "string") {
+        return new vscode.MarkdownString(entry);
+      }
+      return new vscode.MarkdownString(`\`\`\`${entry.language}\n${entry.value}\n\`\`\``);
+    });
+  }
+  return new vscode.MarkdownString(contents.value);
+}
+
+/**
+ * The client capabilities the extension declares at initialize. Exported so
+ * a test can pin what the server is told (rename with prepare support,
+ * document highlights and formatting among them) without a running editor.
+ */
+export function clientCapabilities(): Record<string, unknown> {
+  return {
+    textDocument: {
+      synchronization: {
+        didSave: true,
+      },
+      hover: {
+        contentFormat: ["markdown", "plaintext"],
+      },
+      completion: {
+        completionItem: {
+          documentationFormat: ["markdown", "plaintext"],
+        },
+      },
+      definition: {},
+      documentHighlight: {},
+      references: {},
+      rename: {
+        prepareSupport: true,
+      },
+      formatting: {},
+      publishDiagnostics: {},
+    },
+  };
+}
+
+/**
+ * Lightweight stdio JSON-RPC 2.0 client for `@play-rho/lsp` (`rho-lsp`).
+ * Uses only Node built-in modules and the VS Code API to keep packaging minimal.
+ */
+class RhoLspClient implements vscode.Disposable {
+  private proc: ChildProcessWithoutNullStreams | undefined;
+  private readBuffer: Buffer = Buffer.alloc(0);
+  private nextRequestId = 1;
+  private pending = new Map<number, PendingRequest>();
+  private initialized = false;
+  private disposed = false;
+  private readonly diagnostics: vscode.DiagnosticCollection;
+  private readonly output: vscode.OutputChannel;
+  private readonly extensionPath: string;
+  private readonly subscriptions: vscode.Disposable[] = [];
+
+  constructor(extensionPath: string, output: vscode.OutputChannel) {
+    this.extensionPath = extensionPath;
+    this.output = output;
+    this.diagnostics = vscode.languages.createDiagnosticCollection("rho");
+  }
+
+  async start(): Promise<void> {
+    if (this.proc !== undefined) {
+      return;
+    }
+
+    const config = vscode.workspace.getConfiguration("rho.lsp");
+    const enabled = config.get<boolean>("enabled", true);
+    if (!enabled) {
+      this.output.appendLine("rho-lsp is disabled by configuration (rho.lsp.enabled = false).");
+      return;
+    }
+
+    const configuredPath = config.get<string>("path", "rho-lsp");
+    const configuredArgs = config.get<string[]>("args", []);
+    const launch = resolveServerCommand(this.extensionPath, configuredPath, configuredArgs);
+
+    this.output.appendLine(`Starting rho-lsp: ${launch.command} ${launch.args.join(" ")}`.trim());
+
+    // Inside VS Code `process.execPath` is Electron: without this variable it
+    // would open another editor window instead of running the script as Node.
+    const child = spawn(launch.command, launch.args, {
+      stdio: ["pipe", "pipe", "pipe"],
+      cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+      ...(launch.runWithNode
+        ? { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }
+        : {}),
+    });
+
+    this.proc = child;
+    this.readBuffer = Buffer.alloc(0);
+    this.initialized = false;
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      this.handleStdout(chunk);
+    });
+
+    child.stderr.on("data", (chunk: Buffer) => {
+      const text = chunk.toString("utf8").trimEnd();
+      if (text.length > 0) {
+        this.output.appendLine(`[stderr] ${text}`);
+      }
+    });
+
+    // A server that was stopped on purpose may report its exit only after its
+    // replacement started; it must not touch the state of that replacement.
+    child.on("error", (err: Error) => {
+      this.output.appendLine(`Failed to launch rho-lsp: ${err.message}`);
+      if (err.message.includes("ENOENT") && !path.isAbsolute(launch.command)) {
+        this.output.appendLine(
+          `'${launch.command}' was not found on PATH. Install @play-rho/lsp ` +
+            `(its bin is \`rho-lsp\`) or point "rho.lsp.path" at the executable.`,
+        );
+      }
+      if (this.proc !== child) return;
+      this.rejectAllPending(err);
+      this.proc = undefined;
+      this.initialized = false;
+    });
+
+    child.on("exit", (code: number | null, signal: NodeJS.Signals | null) => {
+      this.output.appendLine(
+        `rho-lsp exited (code=${code ?? "null"}, signal=${signal ?? "null"}).`,
+      );
+      if (this.proc !== child) return;
+      this.rejectAllPending(new Error("rho-lsp process exited"));
+      this.proc = undefined;
+      this.initialized = false;
+    });
+
+    const rootFolder = vscode.workspace.workspaceFolders?.[0];
+    try {
+      await this.sendRequest("initialize", {
+        processId: process.pid,
+        rootUri: rootFolder ? rootFolder.uri.toString() : null,
+        capabilities: clientCapabilities(),
+        clientInfo: {
+          name: "rho",
+          version: "0.1.0",
+        },
+      });
+
+      this.sendNotification("initialized", {});
+      this.initialized = true;
+      this.output.appendLine("rho-lsp initialized.");
+
+      for (const doc of vscode.workspace.textDocuments) {
+        if (doc.languageId === "rho") {
+          this.didOpen(doc);
+        }
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.output.appendLine(`rho-lsp initialization failed: ${message}`);
+    }
+  }
+
+  registerProviders(context: vscode.ExtensionContext): void {
+    const selector: vscode.DocumentFilter = { language: "rho" };
+
+    this.subscriptions.push(
+      vscode.workspace.onDidOpenTextDocument((doc) => {
+        if (doc.languageId === "rho") {
+          this.didOpen(doc);
+        }
+      }),
+      vscode.workspace.onDidChangeTextDocument((event) => {
+        if (event.document.languageId === "rho") {
+          this.didChange(event.document);
+        }
+      }),
+      vscode.workspace.onDidSaveTextDocument((doc) => {
+        if (doc.languageId === "rho") {
+          this.didSave(doc);
+        }
+      }),
+      vscode.workspace.onDidCloseTextDocument((doc) => {
+        if (doc.languageId === "rho") {
+          this.didClose(doc);
+        }
+      }),
+      vscode.languages.registerHoverProvider(selector, {
+        provideHover: (doc, pos) => this.provideHover(doc, pos),
+      }),
+      vscode.languages.registerCompletionItemProvider(
+        selector,
+        {
+          provideCompletionItems: (doc, pos) => this.provideCompletionItems(doc, pos),
+        },
+        ".",
+        ":",
+      ),
+      vscode.languages.registerDefinitionProvider(selector, {
+        provideDefinition: (doc, pos) => this.provideDefinition(doc, pos),
+      }),
+      vscode.languages.registerDocumentHighlightProvider(selector, {
+        provideDocumentHighlights: (doc, pos) => this.provideDocumentHighlights(doc, pos),
+      }),
+      vscode.languages.registerRenameProvider(selector, {
+        prepareRename: (doc, pos) => this.providePrepareRename(doc, pos),
+        provideRenameEdits: (doc, pos, newName) => this.provideRenameEdits(doc, pos, newName),
+      }),
+      vscode.languages.registerDocumentFormattingEditProvider(selector, {
+        provideDocumentFormattingEdits: (doc) => this.provideDocumentFormattingEdits(doc),
+      }),
+    );
+
+    context.subscriptions.push(...this.subscriptions);
+  }
+
+  async stop(): Promise<void> {
+    // Claim the child: a second stop (dispose racing deactivate, or a restart
+    // command racing teardown) must not send shutdown into a replacement
+    // process started meanwhile.
+    const child = this.proc;
+    if (child === undefined) {
+      return;
+    }
+    this.proc = undefined;
+    this.initialized = false;
+    try {
+      await Promise.race([
+        this.sendRequestOn(child, "shutdown", null),
+        new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+      ]);
+      this.sendNotificationOn(child, "exit", undefined);
+    } catch {
+      // Ignore shutdown errors during teardown.
+    }
+
+    this.rejectAllPending(new Error("rho-lsp client stopped"));
+    if (!child.killed) {
+      child.kill();
+    }
+    if (!this.disposed) {
+      this.diagnostics.clear();
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    void this.stop();
+    this.diagnostics.dispose();
+    for (const sub of this.subscriptions) {
+      sub.dispose();
+    }
+    this.subscriptions.length = 0;
+  }
+
+  private didOpen(doc: vscode.TextDocument): void {
+    if (!this.initialized) return;
+    this.sendNotification("textDocument/didOpen", {
+      textDocument: {
+        uri: doc.uri.toString(),
+        languageId: doc.languageId,
+        version: doc.version,
+        text: doc.getText(),
+      },
+    });
+  }
+
+  private didChange(doc: vscode.TextDocument): void {
+    if (!this.initialized) return;
+    this.sendNotification("textDocument/didChange", {
+      textDocument: {
+        uri: doc.uri.toString(),
+        version: doc.version,
+      },
+      contentChanges: [{ text: doc.getText() }],
+    });
+  }
+
+  private didSave(doc: vscode.TextDocument): void {
+    if (!this.initialized) return;
+    this.sendNotification("textDocument/didSave", {
+      textDocument: {
+        uri: doc.uri.toString(),
+      },
+      text: doc.getText(),
+    });
+  }
+
+  private didClose(doc: vscode.TextDocument): void {
+    this.diagnostics.delete(doc.uri);
+    if (!this.initialized) return;
+    this.sendNotification("textDocument/didClose", {
+      textDocument: {
+        uri: doc.uri.toString(),
+      },
+    });
+  }
+
+  private async provideHover(
+    doc: vscode.TextDocument,
+    position: vscode.Position,
+  ): Promise<vscode.Hover | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/hover", {
+        textDocument: { uri: doc.uri.toString() },
+        position: { line: position.line, character: position.character },
+      })) as LspHoverResult | null;
+
+      if (result === null || result === undefined) {
+        return undefined;
+      }
+      const contents = formatHoverContents(result.contents);
+      const range = result.range !== undefined ? toVscodeRange(result.range) : undefined;
+      return new vscode.Hover(contents, range);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async provideCompletionItems(
+    doc: vscode.TextDocument,
+    position: vscode.Position,
+  ): Promise<vscode.CompletionItem[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/completion", {
+        textDocument: { uri: doc.uri.toString() },
+        position: { line: position.line, character: position.character },
+      })) as LspCompletionItem[] | LspCompletionList | null;
+
+      if (result === null || result === undefined) {
+        return undefined;
+      }
+      const rawItems = Array.isArray(result) ? result : result.items;
+      return rawItems.map((entry) => {
+        const item = new vscode.CompletionItem(entry.label, toVscodeCompletionKind(entry.kind));
+        if (entry.detail !== undefined) {
+          item.detail = entry.detail;
+        }
+        if (entry.insertText !== undefined) {
+          item.insertText = entry.insertText;
+        }
+        if (entry.documentation !== undefined) {
+          item.documentation =
+            typeof entry.documentation === "string"
+              ? entry.documentation
+              : new vscode.MarkdownString(entry.documentation.value);
+        }
+        return item;
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async provideDefinition(
+    doc: vscode.TextDocument,
+    position: vscode.Position,
+  ): Promise<vscode.Location | vscode.Location[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/definition", {
+        textDocument: { uri: doc.uri.toString() },
+        position: { line: position.line, character: position.character },
+      })) as LspLocation | LspLocation[] | null;
+
+      if (result === null || result === undefined) {
+        return undefined;
+      }
+      if (Array.isArray(result)) {
+        return result.map(
+          (loc) => new vscode.Location(vscode.Uri.parse(loc.uri), toVscodeRange(loc.range)),
+        );
+      }
+      return new vscode.Location(vscode.Uri.parse(result.uri), toVscodeRange(result.range));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Every occurrence of the symbol under the cursor, with Read/Write where
+   * the server classifies one. undefined (or an empty list) keeps the editor
+   * quiet at positions that are not a symbol.
+   */
+  private async provideDocumentHighlights(
+    doc: vscode.TextDocument,
+    position: vscode.Position,
+  ): Promise<vscode.DocumentHighlight[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/documentHighlight", {
+        textDocument: { uri: doc.uri.toString() },
+        position: { line: position.line, character: position.character },
+      })) as LspDocumentHighlight[] | null;
+
+      if (result === null || result === undefined || result.length === 0) {
+        return undefined;
+      }
+      return result.map(
+        (entry) =>
+          new vscode.DocumentHighlight(toVscodeRange(entry.range), toVscodeHighlightKind(entry.kind)),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * A range signals "renamable here"; undefined lets VS Code skip the
+   * rename command at that position.
+   */
+  private async providePrepareRename(
+    doc: vscode.TextDocument,
+    position: vscode.Position,
+  ): Promise<{ range: vscode.Range; placeholder: string } | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/prepareRename", {
+        textDocument: { uri: doc.uri.toString() },
+        position: { line: position.line, character: position.character },
+      })) as LspPrepareRenameResult | null;
+
+      if (result === null || result === undefined) {
+        return undefined;
+      }
+      return {
+        range: toVscodeRange(result.range),
+        placeholder: result.placeholder ?? "",
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async provideRenameEdits(
+    doc: vscode.TextDocument,
+    position: vscode.Position,
+    newName: string,
+  ): Promise<vscode.WorkspaceEdit | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/rename", {
+        textDocument: { uri: doc.uri.toString() },
+        position: { line: position.line, character: position.character },
+        newName,
+      })) as LspWorkspaceEdit | null;
+
+      if (result === null || result === undefined) {
+        return undefined;
+      }
+      const edit = new vscode.WorkspaceEdit();
+      for (const change of result.documentChanges ?? []) {
+        const uri = vscode.Uri.parse(change.textDocument.uri);
+        for (const editItem of change.edits) {
+          edit.replace(uri, toVscodeRange(editItem.range), editItem.newText);
+        }
+      }
+      for (const [uri, edits] of Object.entries(result.changes ?? {})) {
+        const target = vscode.Uri.parse(uri);
+        for (const editItem of edits) {
+          edit.replace(target, toVscodeRange(editItem.range), editItem.newText);
+        }
+      }
+      return edit;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The whole-document replacement the server proposes, or undefined when
+   * formatting is refused (parse errors, or a comment that would have to
+   * move — the formatter never drops one).
+   */
+  private async provideDocumentFormattingEdits(
+    doc: vscode.TextDocument,
+  ): Promise<vscode.TextEdit[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/formatting", {
+        textDocument: { uri: doc.uri.toString() },
+        options: { tabSize: 2, insertSpaces: true },
+      })) as LspTextEdit[] | null;
+
+      if (result === null || result === undefined) {
+        return undefined;
+      }
+      return result.map((editItem) =>
+        vscode.TextEdit.replace(toVscodeRange(editItem.range), editItem.newText),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  private sendRequest(method: string, params: unknown): Promise<unknown> {
+    const child = this.proc;
+    if (child === undefined || child.killed) {
+      return Promise.reject(new Error("rho-lsp process is not running"));
+    }
+    return this.sendRequestOn(child, method, params);
+  }
+
+  private sendRequestOn(
+    child: ChildProcessWithoutNullStreams,
+    method: string,
+    params: unknown,
+  ): Promise<unknown> {
+    if (child.killed) {
+      return Promise.reject(new Error("rho-lsp process is not running"));
+    }
+
+    const id = this.nextRequestId++;
+    const payload: JsonRpcMessage = { jsonrpc: "2.0", id, method, params };
+
+    return new Promise<unknown>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.writeMessage(child, payload);
+    });
+  }
+
+  private sendNotification(method: string, params: unknown): void {
+    const child = this.proc;
+    if (child === undefined || child.killed) {
+      return;
+    }
+    this.sendNotificationOn(child, method, params);
+  }
+
+  private sendNotificationOn(
+    child: ChildProcessWithoutNullStreams,
+    method: string,
+    params: unknown,
+  ): void {
+    const payload: JsonRpcMessage =
+      params === undefined
+        ? { jsonrpc: "2.0", method }
+        : { jsonrpc: "2.0", method, params };
+    this.writeMessage(child, payload);
+  }
+
+  private writeMessage(child: ChildProcessWithoutNullStreams, message: JsonRpcMessage): void {
+    const body = Buffer.from(JSON.stringify(message), "utf8");
+    const header = Buffer.from(`Content-Length: ${body.byteLength}\r\n\r\n`, "ascii");
+    child.stdin.write(Buffer.concat([header, body]));
+  }
+
+  private handleStdout(chunk: Buffer): void {
+    this.readBuffer = Buffer.concat([this.readBuffer, chunk]);
+
+    while (true) {
+      const headerEnd = this.readBuffer.indexOf("\r\n\r\n");
+      if (headerEnd === -1) {
+        return;
+      }
+
+      const headerText = this.readBuffer.subarray(0, headerEnd).toString("ascii");
+      const match = /Content-Length:\s*(\d+)/i.exec(headerText);
+      if (match === null || match[1] === undefined) {
+        this.output.appendLine(`Malformed LSP header from rho-lsp: ${headerText}`);
+        this.readBuffer = this.readBuffer.subarray(headerEnd + 4);
+        continue;
+      }
+
+      const contentLength = Number.parseInt(match[1], 10);
+      const messageStart = headerEnd + 4;
+      const messageEnd = messageStart + contentLength;
+      if (this.readBuffer.byteLength < messageEnd) {
+        return;
+      }
+
+      const bodyText = this.readBuffer.subarray(messageStart, messageEnd).toString("utf8");
+      this.readBuffer = this.readBuffer.subarray(messageEnd);
+
+      try {
+        const message = JSON.parse(bodyText) as JsonRpcMessage;
+        this.dispatchMessage(message);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.output.appendLine(`Failed to parse JSON-RPC message: ${msg}`);
+      }
+    }
+  }
+
+  private dispatchMessage(message: JsonRpcMessage): void {
+    if (message.id !== undefined && typeof message.id === "number" && message.method === undefined) {
+      const pending = this.pending.get(message.id);
+      if (pending !== undefined) {
+        this.pending.delete(message.id);
+        if (message.error !== undefined) {
+          pending.reject(new Error(`LSP error ${message.error.code}: ${message.error.message}`));
+        } else {
+          pending.resolve(message.result);
+        }
+      }
+      return;
+    }
+
+    if (message.method === "textDocument/publishDiagnostics" && message.params !== undefined) {
+      this.handlePublishDiagnostics(message.params as PublishDiagnosticsParams);
+    }
+  }
+
+  private handlePublishDiagnostics(params: PublishDiagnosticsParams): void {
+    const uri = vscode.Uri.parse(params.uri);
+    const diags = params.diagnostics.map((d) => {
+      const diag = new vscode.Diagnostic(
+        toVscodeRange(d.range),
+        d.message,
+        toVscodeSeverity(d.severity),
+      );
+      diag.source = d.source ?? "rho";
+      if (d.code !== undefined) {
+        diag.code = d.code;
+      }
+      return diag;
+    });
+    this.diagnostics.set(uri, diags);
+  }
+
+  private rejectAllPending(error: Error): void {
+    for (const entry of this.pending.values()) {
+      entry.reject(error);
+    }
+    this.pending.clear();
+  }
+}
+
+let activeClient: RhoLspClient | undefined;
+
+export function activate(context: vscode.ExtensionContext): void {
+  const output = vscode.window.createOutputChannel("rho Language Server");
+  const client = new RhoLspClient(context.extensionPath, output);
+  activeClient = client;
+
+  client.registerProviders(context);
+
+  const restartCommand = vscode.commands.registerCommand("rho.restartServer", async () => {
+    output.appendLine("Restarting rho-lsp...");
+    await client.stop();
+    await client.start();
+  });
+
+  context.subscriptions.push(output, client, restartCommand);
+  void client.start();
+}
+
+export async function deactivate(): Promise<void> {
+  if (activeClient !== undefined) {
+    await activeClient.stop();
+    activeClient = undefined;
+  }
+}

@@ -1,0 +1,3149 @@
+/**
+ * Pure language analysis for rho: diagnostics, lexical scopes, hover,
+ * completion, document symbols, highlights, rename and references over a
+ * single source text.
+ *
+ * This module is the Node-free half of the language server. It never touches
+ * `fs`/`path`/`child_process`, and the compiler is passed in rather than
+ * imported: the only static import of `@play-rho/compiler` is type-only, so a
+ * browser bundle that includes this module (the playground imports it) does
+ * not pull any of the compiler's code along. The LSP server passes the real
+ * compiler module in; the playground passes the lazily loaded `CompilerApi`.
+ *
+ * Positions are LSP 3.17 style: 0-based `line`/`character` pairs. Spans are
+ * the compiler's half-open 0-based offsets. `spanToRange` and
+ * `positionToOffset` translate between the two.
+ */
+
+import type * as Compiler from "@play-rho/compiler";
+
+// The AST and checker types this module works on, all type-only: nothing in
+// this file references the compiler at run time (see the file header).
+type BlockExpr = Compiler.BlockExpr;
+type CheckResult = Compiler.CheckResult;
+type Diagnostic = Compiler.Diagnostic;
+type EnumDecl = Compiler.EnumDecl;
+type EnumDef = Compiler.EnumDef;
+type EnumVariant = Compiler.EnumVariant;
+type Expr = Compiler.Expr;
+type FnDecl = Compiler.FnDecl;
+type FnSignature = Compiler.FnSignature;
+type LetStmt = Compiler.LetStmt;
+type Module = Compiler.Module;
+type PathExpr = Compiler.PathExpr;
+type Pattern = Compiler.Pattern;
+type ProjectModuleInfo = Compiler.ProjectModuleInfo;
+type RhoType = Compiler.RhoType;
+type Span = Compiler.Span;
+type Stmt = Compiler.Stmt;
+type StructDecl = Compiler.StructDecl;
+type StructDef = Compiler.StructDef;
+type StructField = Compiler.StructField;
+type Token = Compiler.Token;
+type TraitDecl = Compiler.TraitDecl;
+type TypeExpr = Compiler.TypeExpr;
+type VariantPat = Compiler.VariantPat;
+
+/**
+ * The compiler functions the analysis needs at run time. Everything else in
+ * this module works on the materialized AST and check tables only.
+ */
+export type AnalysisCompiler = Pick<typeof Compiler, "tokenize" | "check" | "parse">;
+
+/** Multi-file tables the server attaches when the document's imports resolved from disk. */
+export interface ProjectTables {
+  modules: Compiler.ProjectModuleInfo[];
+  functions: Map<string, Compiler.FnSignature>;
+  ctx: Compiler.CheckResult["ctx"];
+}
+
+/**
+ * The analyzed state of one source text: tokens, the AST, the checker's
+ * tables (when the program type-checked far enough) and the diagnostics.
+ * Everything the hover, completion and outline queries need is here.
+ */
+export interface AnalysisDoc {
+  text: string;
+  tokens: Token[];
+  module: Module;
+  analysis?: CheckResult;
+  diagnostics: Diagnostic[];
+  /** Present only in the LSP server, when imports resolved from a real file. */
+  project?: ProjectTables;
+}
+
+/**
+ * Tokenize and type-check `text`, falling back to the parser's own
+ * diagnostics when the checker cannot run (e.g. a file nested past its
+ * limit). This is the same analysis pass diagnostics, hover, completion and
+ * the outline share, so one call serves all of them.
+ */
+export function createAnalysisDoc(compiler: AnalysisCompiler, text: string): AnalysisDoc {
+  const tokens = compiler.tokenize(text).tokens;
+  try {
+    const analysis = compiler.check(text);
+    return {
+      text,
+      tokens,
+      module: analysis.module,
+      analysis,
+      diagnostics: analysis.diagnostics,
+    };
+  } catch {
+    const parsed = compiler.parse(text);
+    return {
+      text,
+      tokens,
+      module: parsed.module,
+      diagnostics: parsed.diagnostics,
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// LSP Protocol Data Structures
+// ---------------------------------------------------------------------------
+
+export interface LspPosition {
+  line: number;
+  character: number;
+}
+
+export interface LspRange {
+  start: LspPosition;
+  end: LspPosition;
+}
+
+export interface LspLocation {
+  uri: string;
+  range: LspRange;
+}
+
+export const DiagnosticSeverity = {
+  Error: 1,
+  Warning: 2,
+  Information: 3,
+  Hint: 4,
+} as const;
+
+export interface LspDiagnostic {
+  range: LspRange;
+  severity?: number;
+  code?: string | number;
+  source?: string;
+  message: string;
+}
+
+export interface PublishDiagnosticsParams {
+  uri: string;
+  diagnostics: LspDiagnostic[];
+}
+
+export interface MarkupContent {
+  kind: "markdown" | "plaintext";
+  value: string;
+}
+
+export interface Hover {
+  contents: MarkupContent;
+  range?: LspRange;
+}
+
+export const CompletionItemKind = {
+  Text: 1,
+  Method: 2,
+  Function: 3,
+  Constructor: 4,
+  Field: 5,
+  Variable: 6,
+  Class: 7,
+  Interface: 8,
+  Module: 9,
+  Property: 10,
+  Unit: 11,
+  Value: 12,
+  Enum: 13,
+  Keyword: 14,
+  Snippet: 15,
+  EnumMember: 20,
+  Struct: 22,
+  TypeParameter: 25,
+} as const;
+
+export interface CompletionItem {
+  label: string;
+  kind?: number;
+  detail?: string;
+  documentation?: string | MarkupContent;
+  insertText?: string;
+}
+
+export const SymbolKind = {
+  File: 1,
+  Module: 2,
+  Namespace: 3,
+  Package: 4,
+  Class: 5,
+  Method: 6,
+  Property: 7,
+  Field: 8,
+  Constructor: 9,
+  Enum: 10,
+  Interface: 11,
+  Function: 12,
+  Variable: 13,
+  Constant: 14,
+  EnumMember: 22,
+  Struct: 23,
+} as const;
+
+export interface DocumentSymbol {
+  name: string;
+  detail?: string;
+  kind: number;
+  range: LspRange;
+  selectionRange: LspRange;
+  children?: DocumentSymbol[];
+}
+
+/** A single text replacement, as `textDocument/formatting` and rename return it. */
+export interface LspTextEdit {
+  range: LspRange;
+  newText: string;
+}
+
+// ---------------------------------------------------------------------------
+// Language Metadata (Keywords, Primitives & Builtin Types)
+// ---------------------------------------------------------------------------
+
+export const RHO_KEYWORDS: readonly string[] = [
+  "fn",
+  "let",
+  "mut",
+  "struct",
+  "enum",
+  "match",
+  "if",
+  "else",
+  "while",
+  "return",
+  "break",
+  "continue",
+  "true",
+  "false",
+  "pub",
+  "import",
+  "trait",
+  "impl",
+  "for",
+  "as",
+];
+
+export interface BuiltinTypeInfo {
+  name: string;
+  category: "primitive" | "builtin";
+  detail: string;
+  documentation: string;
+}
+
+export const RHO_BUILTIN_TYPES: readonly BuiltinTypeInfo[] = [
+  {
+    name: "i32",
+    category: "primitive",
+    detail: "primitive type",
+    documentation: "32-bit signed integer primitive type.",
+  },
+  {
+    name: "i64",
+    category: "primitive",
+    detail: "primitive type",
+    documentation: "64-bit signed integer primitive type.",
+  },
+  {
+    name: "f32",
+    category: "primitive",
+    detail: "primitive type",
+    documentation: "32-bit IEEE 754 floating-point primitive type.",
+  },
+  {
+    name: "f64",
+    category: "primitive",
+    detail: "primitive type",
+    documentation: "64-bit IEEE 754 floating-point primitive type.",
+  },
+  {
+    name: "bool",
+    category: "primitive",
+    detail: "primitive type",
+    documentation: "Boolean primitive type (`true` or `false`).",
+  },
+  {
+    name: "byte",
+    category: "primitive",
+    detail: "primitive type",
+    documentation: "8-bit unsigned byte primitive type.",
+  },
+  {
+    name: "char",
+    category: "primitive",
+    detail: "primitive type",
+    documentation: "Unicode scalar value primitive type.",
+  },
+  {
+    name: "string",
+    category: "primitive",
+    detail: "primitive type",
+    documentation: "UTF-8 reference-counted heap string type.",
+  },
+  {
+    name: "unit",
+    category: "primitive",
+    detail: "primitive type",
+    documentation: "Unit primitive type `()` carrying no runtime value.",
+  },
+  {
+    name: "Option",
+    category: "builtin",
+    detail: "builtin type",
+    documentation: "Optional value representing either `Some(T)` or `None`.",
+  },
+  {
+    name: "Result",
+    category: "builtin",
+    detail: "builtin type",
+    documentation: "Result type representing either success `Ok(T)` or error `Err(E)`.",
+  },
+  {
+    name: "Array",
+    category: "builtin",
+    detail: "builtin type",
+    documentation: "Growable contiguous heap-allocated array `Array[T]`.",
+  },
+  {
+    name: "Map",
+    category: "builtin",
+    detail: "builtin type",
+    documentation: "Key-value hash map `Map[K, V]`.",
+  },
+  {
+    name: "Set",
+    category: "builtin",
+    detail: "builtin type",
+    documentation: "Hash set of unique elements `Set[T]`.",
+  },
+  {
+    name: "Bytes",
+    category: "builtin",
+    detail: "builtin type",
+    documentation: "Mutable or immutable byte buffer.",
+  },
+  {
+    name: "weak",
+    category: "builtin",
+    detail: "builtin type",
+    documentation: "Non-owning weak reference `weak[T]` for breaking reference cycles.",
+  },
+];
+
+/**
+ * The builtin type of `name`, if there is one. A lookup over the plain
+ * metadata array, not a top-level `Map`: the module's top level stays free of
+ * calls, so bundlers can tree-shake everything a page does not use.
+ */
+function builtinTypeOf(name: string): BuiltinTypeInfo | undefined {
+  return RHO_BUILTIN_TYPES.find((info) => info.name === name);
+}
+
+/** A built-in function the checker resolves without a user declaration. */
+export interface BuiltinFunctionInfo {
+  name: string;
+  /** Full signature as written in rho, with type parameters where inferred. */
+  detail: string;
+  documentation: string;
+}
+
+/**
+ * Every built-in function of the current language, kept in step with the
+ * checker's builtin list: `print` family, string/array/bytes/map/set/weak
+ * helpers, and the stdin reader.
+ */
+export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
+  {
+    name: "print",
+    detail: "fn print(value) -> unit",
+    documentation: "Print a value to stdout without a trailing newline.",
+  },
+  {
+    name: "println",
+    detail: "fn println(value) -> unit",
+    documentation: "Print a value to stdout followed by a newline.",
+  },
+  {
+    name: "eprint",
+    detail: "fn eprint(value) -> unit",
+    documentation: "Print a value to stderr without a trailing newline.",
+  },
+  {
+    name: "eprintln",
+    detail: "fn eprintln(value) -> unit",
+    documentation: "Print a value to stderr followed by a newline.",
+  },
+  {
+    name: "read_line",
+    detail: "fn read_line() -> string",
+    documentation:
+      "Read one line from standard input without the trailing newline; returns an empty string at end of input.",
+  },
+  {
+    name: "str_len",
+    detail: "fn str_len(s: string) -> i32",
+    documentation: "Return the length of a string in bytes.",
+  },
+  {
+    name: "str_chars",
+    detail: "fn str_chars(s: string) -> Array[char]",
+    documentation:
+      "Return the string's characters as a snapshot array; each invalid UTF-8 byte yields U+FFFD.",
+  },
+  {
+    name: "str_char_at",
+    detail: "fn str_char_at(s: string, index: i32) -> Option[char]",
+    documentation:
+      "Return the character at a character index (the positions chars() yields), or None when the index is out of range.",
+  },
+  {
+    name: "str_chars_count",
+    detail: "fn str_chars_count(s: string) -> i32",
+    documentation:
+      "Return the number of characters (Unicode scalar values) in a string; invalid UTF-8 bytes count as U+FFFD each.",
+  },
+  {
+    name: "array_new",
+    detail: "fn array_new[T]() -> Array[T]",
+    documentation: "Create an empty array; the element type is inferred from use.",
+  },
+  {
+    name: "array_push",
+    detail: "fn array_push(a: Array[T], value: T) -> unit",
+    documentation: "Append a value to the end of an array.",
+  },
+  {
+    name: "array_pop",
+    detail: "fn array_pop(a: Array[T]) -> T",
+    documentation: "Remove and return the last element of an array.",
+  },
+  {
+    name: "array_get",
+    detail: "fn array_get(a: Array[T], index: i32) -> T",
+    documentation: "Return the element of an array at `index`.",
+  },
+  {
+    name: "array_set",
+    detail: "fn array_set(a: Array[T], index: i32, value: T) -> unit",
+    documentation: "Overwrite the element of an array at `index`.",
+  },
+  {
+    name: "array_len",
+    detail: "fn array_len(a: Array[T]) -> i32",
+    documentation: "Return the number of elements of an array.",
+  },
+  {
+    name: "bytes_new",
+    detail: "fn bytes_new() -> Bytes",
+    documentation: "Create an empty, growable byte buffer.",
+  },
+  {
+    name: "bytes_push",
+    detail: "fn bytes_push(b: Bytes, value: i32) -> unit",
+    documentation: "Append a byte value to the end of a byte buffer.",
+  },
+  {
+    name: "bytes_get",
+    detail: "fn bytes_get(b: Bytes, index: i32) -> i32",
+    documentation: "Return the byte of a buffer at `index` as an i32.",
+  },
+  {
+    name: "bytes_len",
+    detail: "fn bytes_len(b: Bytes) -> i32",
+    documentation: "Return the number of bytes in a buffer.",
+  },
+  {
+    name: "map_new",
+    detail: "fn map_new[K, V]() -> Map[K, V]",
+    documentation: "Create an empty map; key and value types are inferred from use.",
+  },
+  {
+    name: "map_set",
+    detail: "fn map_set(m: Map[K, V], key: K, value: V) -> unit",
+    documentation: "Insert or overwrite `key` with `value` in a map.",
+  },
+  {
+    name: "map_get",
+    detail: "fn map_get(m: Map[K, V], key: K) -> Option[V]",
+    documentation: "Return `Some(value)` when `key` is present, `None` otherwise.",
+  },
+  {
+    name: "map_has",
+    detail: "fn map_has(m: Map[K, V], key: K) -> bool",
+    documentation: "Return whether `key` is present in a map.",
+  },
+  {
+    name: "map_len",
+    detail: "fn map_len(m: Map[K, V]) -> i32",
+    documentation: "Return the number of entries of a map.",
+  },
+  {
+    name: "map_remove",
+    detail: "fn map_remove(m: Map[K, V], key: K) -> bool",
+    documentation: "Remove `key` from a map; returns whether it was present.",
+  },
+  {
+    name: "map_keys",
+    detail: "fn map_keys(m: Map[K, V]) -> Array[K]",
+    documentation:
+      "Return the map's keys as a snapshot array (later changes to the map are not reflected).",
+  },
+  {
+    name: "map_values",
+    detail: "fn map_values(m: Map[K, V]) -> Array[V]",
+    documentation:
+      "Return the map's values as a snapshot array (later changes to the map are not reflected).",
+  },
+  {
+    name: "set_new",
+    detail: "fn set_new[T]() -> Set[T]",
+    documentation: "Create an empty set; the element type is inferred from use.",
+  },
+  {
+    name: "set_add",
+    detail: "fn set_add(s: Set[T], value: T) -> unit",
+    documentation: "Add a value to a set; duplicates are ignored.",
+  },
+  {
+    name: "set_has",
+    detail: "fn set_has(s: Set[T], value: T) -> bool",
+    documentation: "Return whether `value` is a member of a set.",
+  },
+  {
+    name: "set_len",
+    detail: "fn set_len(s: Set[T]) -> i32",
+    documentation: "Return the number of elements of a set.",
+  },
+  {
+    name: "set_remove",
+    detail: "fn set_remove(s: Set[T], value: T) -> bool",
+    documentation: "Remove `value` from a set; returns whether it was present.",
+  },
+  {
+    name: "weak_new",
+    detail: "fn weak_new(value: T) -> weak[T]",
+    documentation: "Create a non-owning weak reference to a heap value.",
+  },
+  {
+    name: "weak_upgrade",
+    detail: "fn weak_upgrade(w: weak[T]) -> Option[T]",
+    documentation: "Return `Some(value)` when the weak reference is still alive, `None` otherwise.",
+  },
+];
+
+/** The builtin function of `name`, if there is one (see `builtinTypeOf`). */
+function builtinFunctionOf(name: string): BuiltinFunctionInfo | undefined {
+  return RHO_BUILTIN_FUNCTIONS.find((info) => info.name === name);
+}
+
+// ---------------------------------------------------------------------------
+// Coordinate & Span Conversion Helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * 1-based line and column of a 0-based offset, counted in UTF-16 code units.
+ * Local copy of the compiler's `offsetToLineCol`: the compiler ships to the
+ * browser as its own lazily loaded bundle, and this module must not call into
+ * it (see the file header), so the ten-line helper lives here.
+ */
+function lineColAt(source: string, offset: number): { line: number; col: number } {
+  const clamped = Math.max(0, Math.min(offset, source.length));
+  let line = 1;
+  let col = 1;
+  for (let i = 0; i < clamped; i++) {
+    if (source.charCodeAt(i) === 10) {
+      line++;
+      col = 1;
+    } else {
+      col++;
+    }
+  }
+  return { line, col };
+}
+
+/**
+ * Convert a compiler Span (0-based offsets) into an LSP Range (0-based line/character).
+ */
+export function spanToRange(source: string, span: Span): LspRange {
+  const start = lineColAt(source, span.start);
+  const end = lineColAt(source, Math.max(span.end, span.start));
+  return {
+    start: { line: start.line - 1, character: start.col - 1 },
+    end: { line: end.line - 1, character: end.col - 1 },
+  };
+}
+
+/**
+ * Convert a 0-based LSP Position into a 0-based character offset in `source`.
+ */
+export function positionToOffset(source: string, position: LspPosition): number {
+  if (position.line < 0) return 0;
+  let line = 0;
+  let lineStart = 0;
+  while (line < position.line && lineStart < source.length) {
+    const nl = source.indexOf("\n", lineStart);
+    if (nl === -1) {
+      return source.length;
+    }
+    lineStart = nl + 1;
+    line++;
+  }
+  if (line < position.line) {
+    return source.length;
+  }
+  const nextNl = source.indexOf("\n", lineStart);
+  let lineEnd = nextNl === -1 ? source.length : nextNl;
+  if (lineEnd > lineStart && source.charCodeAt(lineEnd - 1) === 13) {
+    lineEnd--;
+  }
+  return Math.min(lineStart + Math.max(0, position.character), lineEnd);
+}
+
+export function comparePositions(a: LspPosition, b: LspPosition): number {
+  if (a.line !== b.line) return a.line - b.line;
+  return a.character - b.character;
+}
+
+export function ensureSelectionInsideRange(
+  selectionRange: LspRange,
+  outerRange: LspRange,
+): LspRange {
+  const start =
+    comparePositions(selectionRange.start, outerRange.start) < 0
+      ? outerRange.start
+      : comparePositions(selectionRange.start, outerRange.end) > 0
+        ? outerRange.end
+        : selectionRange.start;
+  const end =
+    comparePositions(selectionRange.end, outerRange.end) > 0
+      ? outerRange.end
+      : comparePositions(selectionRange.end, start) < 0
+        ? start
+        : selectionRange.end;
+  return { start, end };
+}
+
+export function diagnosticToLsp(source: string, diag: Diagnostic): LspDiagnostic {
+  const lspDiag: LspDiagnostic = {
+    range: spanToRange(source, { start: diag.start, end: diag.end }),
+    severity:
+      diag.severity === "warning"
+        ? DiagnosticSeverity.Warning
+        : DiagnosticSeverity.Error,
+    source: "rho",
+    message: diag.message,
+  };
+  if (diag.code !== undefined) {
+    lspDiag.code = diag.code;
+  }
+  return lspDiag;
+}
+
+export function applyContentChanges(
+  text: string,
+  changes: TextDocumentContentChangeEvent[],
+): string {
+  let current = text;
+  for (const change of changes) {
+    if (change.range !== undefined) {
+      const start = positionToOffset(current, change.range.start);
+      const end = positionToOffset(current, change.range.end);
+      current = current.slice(0, start) + change.text + current.slice(end);
+    } else {
+      current = change.text;
+    }
+  }
+  return current;
+}
+
+/** A `didChange` content change as the LSP sends it. */
+export interface TextDocumentContentChangeEvent {
+  range?: LspRange;
+  text: string;
+}
+
+export function spanContains(span: Span, offset: number): boolean {
+  return offset >= span.start && offset < span.end;
+}
+
+export function spanContainsInclusive(span: Span, offset: number): boolean {
+  return offset >= span.start && offset <= span.end;
+}
+
+export function isIdentCharCode(ch: number): boolean {
+  return (
+    (ch >= 65 && ch <= 90) ||
+    (ch >= 97 && ch <= 122) ||
+    (ch >= 48 && ch <= 57) ||
+    ch === 95
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Formatting Helpers
+// ---------------------------------------------------------------------------
+
+export function formatTypeExpr(typeExpr: TypeExpr): string {
+  switch (typeExpr.kind) {
+    case "NamedType":
+      if (typeExpr.typeArgs.length > 0) {
+        return `${typeExpr.name}[${typeExpr.typeArgs.map(formatTypeExpr).join(", ")}]`;
+      }
+      return typeExpr.name;
+    case "UnitType":
+      return "()";
+    case "ErrorType":
+      return "<error>";
+    default:
+      return "<unknown>";
+  }
+}
+
+export function formatRhoType(type: RhoType): string {
+  switch (type.kind) {
+    case "prim":
+      return type.name;
+    case "struct":
+      return type.def.name;
+    case "enum":
+      return type.def.name;
+    case "weak":
+      return `weak[${formatRhoType(type.inner)}]`;
+    case "array":
+      return `Array[${formatRhoType(type.elem)}]`;
+    case "bytes":
+      return "Bytes";
+    case "map":
+      return `Map[${formatRhoType(type.key)}, ${formatRhoType(type.val)}]`;
+    case "set":
+      return `Set[${formatRhoType(type.elem)}]`;
+    case "fn":
+      return `(${type.params.map(formatRhoType).join(", ")}) -> ${formatRhoType(type.ret)}`;
+    case "error":
+      return "<error>";
+    default: {
+      const candidate = type as { name?: unknown };
+      return typeof candidate.name === "string" ? candidate.name : "unknown";
+    }
+  }
+}
+
+export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
+  const pubPrefix = fn.isPub ? "pub " : "";
+  if (sig !== undefined) {
+    const params = sig.params
+      .map((p) => `${p.name}: ${formatRhoType(p.type)}`)
+      .join(", ");
+    const ret = formatRhoType(sig.returnType);
+    return `${pubPrefix}fn ${sig.name}(${params}) -> ${ret}`;
+  }
+  const params = fn.params
+    .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
+    .join(", ");
+  const ret =
+    fn.returnType !== undefined ? formatTypeExpr(fn.returnType) : "unit";
+  return `${pubPrefix}fn ${fn.name}(${params}) -> ${ret}`;
+}
+
+export function formatFnDetail(fn: FnDecl, sig?: FnSignature): string {
+  if (sig !== undefined) {
+    const params = sig.params
+      .map((p) => `${p.name}: ${formatRhoType(p.type)}`)
+      .join(", ");
+    return `(${params}) -> ${formatRhoType(sig.returnType)}`;
+  }
+  const params = fn.params
+    .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
+    .join(", ");
+  const ret =
+    fn.returnType !== undefined ? formatTypeExpr(fn.returnType) : "unit";
+  return `(${params}) -> ${ret}`;
+}
+
+export function formatStructDecl(decl: StructDecl, def?: StructDef): string {
+  const pubPrefix = decl.isPub ? "pub " : "";
+  if (def !== undefined && def.fields.length > 0) {
+    const body = def.fields
+      .map((f) => `  ${f.name}: ${formatRhoType(f.type)},`)
+      .join("\n");
+    return `${pubPrefix}struct ${decl.name} {\n${body}\n}`;
+  }
+  if (decl.fields.length === 0) {
+    return `${pubPrefix}struct ${decl.name} {}`;
+  }
+  const body = decl.fields
+    .map((f) => `  ${f.name}: ${formatTypeExpr(f.type)},`)
+    .join("\n");
+  return `${pubPrefix}struct ${decl.name} {\n${body}\n}`;
+}
+
+export function formatEnumDecl(decl: EnumDecl, def?: EnumDef): string {
+  const pubPrefix = decl.isPub ? "pub " : "";
+  if (def !== undefined && def.variants.length > 0) {
+    const body = def.variants
+      .map((v) => {
+        const payloads = v.payloads ?? (v.payload !== undefined ? [v.payload] : []);
+        return payloads.length > 0
+          ? `  ${v.name}(${payloads.map(formatRhoType).join(", ")}),`
+          : `  ${v.name},`;
+      })
+      .join("\n");
+    return `${pubPrefix}enum ${decl.name} {\n${body}\n}`;
+  }
+  if (decl.variants.length === 0) {
+    return `${pubPrefix}enum ${decl.name} {}`;
+  }
+  const body = decl.variants
+    .map((v) =>
+      v.payload !== undefined && v.payload.length > 0
+        ? `  ${v.name}(${v.payload.map(formatTypeExpr).join(", ")}),`
+        : `  ${v.name},`,
+    )
+    .join("\n");
+  return `${pubPrefix}enum ${decl.name} {\n${body}\n}`;
+}
+
+export function formatVariantSignature(
+  enumName: string,
+  variant: EnumVariant,
+  def?: EnumDef,
+): string {
+  const layout = def?.variants.find((v) => v.name === variant.name);
+  if (layout !== undefined) {
+    const payloads = layout.payloads ?? (layout.payload !== undefined ? [layout.payload] : []);
+    return payloads.length > 0
+      ? `${enumName}::${layout.name}(${payloads.map(formatRhoType).join(", ")})`
+      : `${enumName}::${layout.name}`;
+  }
+  if (variant.payload !== undefined && variant.payload.length > 0) {
+    return `${enumName}::${variant.name}(${variant.payload.map(formatTypeExpr).join(", ")})`;
+  }
+  return `${enumName}::${variant.name}`;
+}
+
+export function rhoMarkdown(code: string, extraDoc?: string): MarkupContent {
+  const block = `\`\`\`rho\n${code}\n\`\`\``;
+  return {
+    kind: "markdown",
+    value: extraDoc !== undefined ? `${block}\n\n${extraDoc}` : block,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// AST / Token Lookup & Lexical Scope Analysis
+// ---------------------------------------------------------------------------
+
+export function findTokenAtOffset(tokens: Token[], source: string, offset: number): Token | undefined {
+  for (const tok of tokens) {
+    if (tok.kind === "Eof") continue;
+    if (spanContains(tok.span, offset)) {
+      return tok;
+    }
+  }
+  // If cursor sits right at the end of an identifier (e.g. before whitespace/EOF),
+  // resolve to that identifier token.
+  const nextCh = offset < source.length ? source.charCodeAt(offset) : 0;
+  if (!isIdentCharCode(nextCh)) {
+    for (const tok of tokens) {
+      if (tok.kind === "Ident" && tok.span.end === offset) {
+        return tok;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function findIdentBeforeOffset(tokens: Token[], offset: number): Token | undefined {
+  let prev: Token | undefined;
+  for (const tok of tokens) {
+    if (tok.kind === "Eof") break;
+    if (tok.span.end <= offset) {
+      prev = tok;
+    } else {
+      break;
+    }
+  }
+  return prev !== undefined && prev.kind === "Ident" ? prev : undefined;
+}
+
+export function findFnDecl(module: Module, name: string): FnDecl | undefined {
+  for (const item of module.items) {
+    if (item.kind === "FnDecl" && item.name === name) {
+      return item;
+    }
+  }
+  return undefined;
+}
+
+export function findStructDecl(module: Module, name: string): StructDecl | undefined {
+  for (const item of module.items) {
+    if (item.kind === "StructDecl" && item.name === name) {
+      return item;
+    }
+  }
+  return undefined;
+}
+
+export function findEnumDecl(module: Module, name: string): EnumDecl | undefined {
+  for (const item of module.items) {
+    if (item.kind === "EnumDecl" && item.name === name) {
+      return item;
+    }
+  }
+  return undefined;
+}
+
+export function findEnclosingFn(module: Module, offset: number): FnDecl | undefined {
+  for (const item of module.items) {
+    if (item.kind === "FnDecl" && spanContainsInclusive(item.span, offset)) {
+      return item;
+    }
+  }
+  return undefined;
+}
+
+export interface LocalBinding {
+  kind: "param" | "let" | "pattern" | "for";
+  name: string;
+  nameSpan: Span;
+  isMut: boolean;
+  typeText: string;
+  resolvedType?: RhoType;
+}
+
+function collectPatternBindings(
+  pattern: Pattern,
+  analysis: CheckResult | undefined,
+  out: Map<string, LocalBinding>,
+): void {
+  const info = analysis?.patternInfo.get(pattern);
+  switch (pattern.kind) {
+    case "IdentPat": {
+      const binding: LocalBinding = {
+        kind: "pattern",
+        name: pattern.name,
+        nameSpan: pattern.span,
+        isMut: false,
+        typeText: "unknown",
+      };
+      out.set(pattern.name, binding);
+      return;
+    }
+    case "VariantPat": {
+      // The resolved shape of the pattern: `fields` has one entry per payload
+      // slot (multi-payload variants included); `binding` is the legacy
+      // single-payload view kept for out-of-tree consumers.
+      const fieldInfos =
+        info !== undefined && info.kind === "variant" ? info.fields : [];
+      const legacyBindingType =
+        info !== undefined && info.kind === "variant" && info.binding !== undefined
+          ? info.binding.type
+          : undefined;
+      for (let i = 0; i < pattern.fields.length; i++) {
+        const fieldPat = pattern.fields[i]!;
+        if (fieldPat.kind === "IdentPat") {
+          const slotInfo = fieldInfos[i];
+          const slotType =
+            slotInfo !== undefined && slotInfo.kind === "bind"
+              ? slotInfo.type
+              : legacyBindingType;
+          const binding: LocalBinding = {
+            kind: "pattern",
+            name: fieldPat.name,
+            nameSpan: fieldPat.span,
+            isMut: false,
+            typeText: slotType !== undefined ? formatRhoType(slotType) : "unknown",
+          };
+          if (slotType !== undefined) {
+            binding.resolvedType = slotType;
+          }
+          out.set(fieldPat.name, binding);
+        } else {
+          collectPatternBindings(fieldPat, analysis, out);
+        }
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+function collectLocalsInExpr(
+  expr: Expr,
+  offset: number,
+  analysis: CheckResult | undefined,
+  locals: Map<string, LocalBinding>,
+): void {
+  if (!spanContainsInclusive(expr.span, offset)) return;
+  switch (expr.kind) {
+    case "BlockExpr":
+      collectLocalsInBlock(expr, offset, analysis, locals);
+      return;
+    case "IfExpr":
+      if (spanContainsInclusive(expr.cond.span, offset)) {
+        collectLocalsInExpr(expr.cond, offset, analysis, locals);
+      } else if (spanContainsInclusive(expr.thenBranch.span, offset)) {
+        collectLocalsInBlock(expr.thenBranch, offset, analysis, locals);
+      } else if (
+        expr.elseBranch !== undefined &&
+        spanContainsInclusive(expr.elseBranch.span, offset)
+      ) {
+        if (expr.elseBranch.kind === "IfExpr") {
+          collectLocalsInExpr(expr.elseBranch, offset, analysis, locals);
+        } else {
+          collectLocalsInBlock(expr.elseBranch, offset, analysis, locals);
+        }
+      }
+      return;
+    case "MatchExpr":
+      if (spanContainsInclusive(expr.scrutinee.span, offset)) {
+        collectLocalsInExpr(expr.scrutinee, offset, analysis, locals);
+        return;
+      }
+      for (const arm of expr.arms) {
+        if (spanContainsInclusive(arm.span, offset)) {
+          collectPatternBindings(arm.pattern, analysis, locals);
+          if (spanContainsInclusive(arm.body.span, offset)) {
+            collectLocalsInExpr(arm.body, offset, analysis, locals);
+          }
+          return;
+        }
+      }
+      return;
+    case "UnaryExpr":
+      collectLocalsInExpr(expr.operand, offset, analysis, locals);
+      return;
+    case "BinaryExpr":
+      collectLocalsInExpr(expr.left, offset, analysis, locals);
+      collectLocalsInExpr(expr.right, offset, analysis, locals);
+      return;
+    case "CallExpr":
+      collectLocalsInExpr(expr.callee, offset, analysis, locals);
+      for (const arg of expr.args) {
+        collectLocalsInExpr(arg, offset, analysis, locals);
+      }
+      return;
+    case "FieldExpr":
+      collectLocalsInExpr(expr.object, offset, analysis, locals);
+      return;
+    case "StructLitExpr":
+      for (const field of expr.fields) {
+        collectLocalsInExpr(field.value, offset, analysis, locals);
+      }
+      return;
+    case "ClosureExpr":
+      // Closure parameters shadow outer names for the rest of the signature
+      // and the whole body; captured outer names were added by the caller.
+      for (const param of expr.params) {
+        if (
+          spanContainsInclusive(param.nameSpan, offset) ||
+          param.nameSpan.end <= offset
+        ) {
+          locals.set(param.name, {
+            kind: "param",
+            name: param.name,
+            nameSpan: param.nameSpan,
+            isMut: false,
+            typeText: formatTypeExpr(param.type),
+          });
+        }
+        if (spanContainsInclusive(param.nameSpan, offset)) {
+          return;
+        }
+      }
+      collectLocalsInBlock(expr.body, offset, analysis, locals);
+      return;
+    default:
+      return;
+  }
+}
+
+function makeLetBinding(
+  stmt: LetStmt,
+  analysis: CheckResult | undefined,
+): LocalBinding {
+  const checkedType =
+    analysis?.localTypes.get(stmt) ?? analysis?.typeOf.get(stmt.init);
+  const typeText =
+    checkedType !== undefined && checkedType.kind !== "error"
+      ? formatRhoType(checkedType)
+      : stmt.type !== undefined
+        ? formatTypeExpr(stmt.type)
+        : "unknown";
+  const binding: LocalBinding = {
+    kind: "let",
+    name: stmt.name,
+    nameSpan: stmt.nameSpan,
+    isMut: stmt.isMut,
+    typeText,
+  };
+  if (checkedType !== undefined && checkedType.kind !== "error") {
+    binding.resolvedType = checkedType;
+  }
+  return binding;
+}
+
+function collectLocalsInBlock(
+  block: BlockExpr,
+  offset: number,
+  analysis: CheckResult | undefined,
+  locals: Map<string, LocalBinding>,
+): void {
+  for (const stmt of block.stmts) {
+    if (stmt.span.start > offset) {
+      break;
+    }
+    if (stmt.kind === "LetStmt") {
+      // If cursor is inside the initializer of `let x = expr`, descend before
+      // introducing `x` so `let x = x + 1` resolves to the outer `x`.
+      if (spanContainsInclusive(stmt.init.span, offset)) {
+        collectLocalsInExpr(stmt.init, offset, analysis, locals);
+        return;
+      }
+      if (
+        spanContainsInclusive(stmt.nameSpan, offset) ||
+        stmt.span.end <= offset
+      ) {
+        locals.set(stmt.name, makeLetBinding(stmt, analysis));
+      }
+      if (spanContainsInclusive(stmt.nameSpan, offset)) {
+        return;
+      }
+      continue;
+    }
+
+    if (spanContainsInclusive(stmt.span, offset)) {
+      collectLocalsInStmt(stmt, offset, analysis, locals);
+      return;
+    }
+  }
+
+  if (
+    block.tail !== undefined &&
+    spanContainsInclusive(block.tail.span, offset)
+  ) {
+    collectLocalsInExpr(block.tail, offset, analysis, locals);
+  }
+}
+
+function collectLocalsInStmt(
+  stmt: Stmt,
+  offset: number,
+  analysis: CheckResult | undefined,
+  locals: Map<string, LocalBinding>,
+): void {
+  switch (stmt.kind) {
+    case "WhileStmt":
+      if (spanContainsInclusive(stmt.cond.span, offset)) {
+        collectLocalsInExpr(stmt.cond, offset, analysis, locals);
+      } else if (spanContainsInclusive(stmt.body.span, offset)) {
+        collectLocalsInBlock(stmt.body, offset, analysis, locals);
+      }
+      return;
+    case "ForStmt": {
+      // Inside the iterable the loop variable does not exist yet; from its
+      // name onward it is an immutable binding whose type the checker resolved.
+      const iterable =
+        stmt.iterable.kind === "range"
+          ? [stmt.iterable.start, stmt.iterable.end]
+          : [stmt.iterable.expr];
+      for (const part of iterable) {
+        if (spanContainsInclusive(part.span, offset)) {
+          collectLocalsInExpr(part, offset, analysis, locals);
+          return;
+        }
+      }
+      if (
+        spanContainsInclusive(stmt.nameSpan, offset) ||
+        stmt.nameSpan.end <= offset
+      ) {
+        const checkedType = analysis?.forVarTypes.get(stmt);
+        const binding: LocalBinding = {
+          kind: "for",
+          name: stmt.name,
+          nameSpan: stmt.nameSpan,
+          isMut: false,
+          typeText:
+            checkedType !== undefined && checkedType.kind !== "error"
+              ? formatRhoType(checkedType)
+              : "unknown",
+        };
+        if (checkedType !== undefined && checkedType.kind !== "error") {
+          binding.resolvedType = checkedType;
+        }
+        locals.set(stmt.name, binding);
+        if (spanContainsInclusive(stmt.nameSpan, offset)) {
+          return;
+        }
+      }
+      collectLocalsInBlock(stmt.body, offset, analysis, locals);
+      return;
+    }
+    case "AssignStmt":
+      if (
+        stmt.target.kind === "FieldTarget" &&
+        spanContainsInclusive(stmt.target.object.span, offset)
+      ) {
+        collectLocalsInExpr(stmt.target.object, offset, analysis, locals);
+      } else if (spanContainsInclusive(stmt.value.span, offset)) {
+        collectLocalsInExpr(stmt.value, offset, analysis, locals);
+      }
+      return;
+    case "ReturnStmt":
+      if (
+        stmt.value !== undefined &&
+        spanContainsInclusive(stmt.value.span, offset)
+      ) {
+        collectLocalsInExpr(stmt.value, offset, analysis, locals);
+      }
+      return;
+    case "ExprStmt":
+      collectLocalsInExpr(stmt.expr, offset, analysis, locals);
+      return;
+    default:
+      return;
+  }
+}
+
+/**
+ * Every local binding visible at `offset` inside `fn`: its parameters, then
+ * the `let`s, pattern bindings and loop variables of the blocks that contain
+ * the position, with the checker's resolved types where available.
+ */
+export function collectVisibleLocals(
+  fn: FnDecl,
+  offset: number,
+  analysis: CheckResult | undefined,
+): Map<string, LocalBinding> {
+  const locals = new Map<string, LocalBinding>();
+  const sig = analysis?.functions.get(fn.name);
+
+  for (let i = 0; i < fn.params.length; i++) {
+    const param = fn.params[i]!;
+    const sigParam = sig?.params[i];
+    const resolved =
+      sigParam !== undefined && sigParam.type.kind !== "error"
+        ? sigParam.type
+        : undefined;
+    const binding: LocalBinding = {
+      kind: "param",
+      name: param.name,
+      nameSpan: param.nameSpan,
+      isMut: false,
+      typeText:
+        resolved !== undefined
+          ? formatRhoType(resolved)
+          : formatTypeExpr(param.type),
+    };
+    if (resolved !== undefined) {
+      binding.resolvedType = resolved;
+    }
+    locals.set(param.name, binding);
+  }
+
+  if (spanContainsInclusive(fn.body.span, offset)) {
+    collectLocalsInBlock(fn.body, offset, analysis, locals);
+  }
+
+  return locals;
+}
+
+export type AstContext =
+  | { kind: "type"; name: string; span: Span }
+  | { kind: "fnDecl"; decl: FnDecl }
+  | { kind: "structDecl"; decl: StructDecl }
+  | { kind: "structFieldDecl"; structDecl: StructDecl; field: StructField }
+  | { kind: "enumDecl"; decl: EnumDecl }
+  | { kind: "enumVariantDecl"; enumDecl: EnumDecl; variant: EnumVariant }
+  | { kind: "fieldAccess"; object: Expr; field: string; fieldSpan: Span }
+  | { kind: "structLitName"; structName: string; span: Span }
+  | { kind: "structLitField"; structName: string; field: string; fieldSpan: Span }
+  | { kind: "path"; expr: PathExpr }
+  | { kind: "variantPat"; pat: VariantPat };
+
+function findContextInTypeExpr(
+  typeExpr: TypeExpr,
+  offset: number,
+): AstContext | undefined {
+  if (!spanContainsInclusive(typeExpr.span, offset)) return undefined;
+  if (typeExpr.kind === "NamedType") {
+    for (const arg of typeExpr.typeArgs) {
+      const inner = findContextInTypeExpr(arg, offset);
+      if (inner !== undefined) return inner;
+    }
+    return { kind: "type", name: typeExpr.name, span: typeExpr.span };
+  }
+  return undefined;
+}
+
+function findContextInPattern(
+  pattern: Pattern,
+  offset: number,
+): AstContext | undefined {
+  if (!spanContainsInclusive(pattern.span, offset)) return undefined;
+  if (pattern.kind === "VariantPat") {
+    for (const field of pattern.fields) {
+      if (spanContainsInclusive(field.span, offset)) {
+        const inner = findContextInPattern(field, offset);
+        if (inner !== undefined) return inner;
+        return undefined;
+      }
+    }
+    return { kind: "variantPat", pat: pattern };
+  }
+  return undefined;
+}
+
+function findContextInExpr(expr: Expr, offset: number): AstContext | undefined {
+  if (!spanContainsInclusive(expr.span, offset)) return undefined;
+  switch (expr.kind) {
+    case "PathExpr":
+      return { kind: "path", expr };
+    case "FieldExpr":
+      if (spanContainsInclusive(expr.fieldSpan, offset)) {
+        return {
+          kind: "fieldAccess",
+          object: expr.object,
+          field: expr.field,
+          fieldSpan: expr.fieldSpan,
+        };
+      }
+      return findContextInExpr(expr.object, offset);
+    case "StructLitExpr":
+      if (spanContainsInclusive(expr.nameSpan, offset)) {
+        return {
+          kind: "structLitName",
+          structName: expr.name,
+          span: expr.nameSpan,
+        };
+      }
+      for (const field of expr.fields) {
+        if (spanContainsInclusive(field.nameSpan, offset)) {
+          return {
+            kind: "structLitField",
+            structName: expr.name,
+            field: field.name,
+            fieldSpan: field.nameSpan,
+          };
+        }
+        const inner = findContextInExpr(field.value, offset);
+        if (inner !== undefined) return inner;
+      }
+      return undefined;
+    case "CallExpr": {
+      const inCallee = findContextInExpr(expr.callee, offset);
+      if (inCallee !== undefined) return inCallee;
+      for (const arg of expr.args) {
+        const inArg = findContextInExpr(arg, offset);
+        if (inArg !== undefined) return inArg;
+      }
+      return undefined;
+    }
+    case "UnaryExpr":
+      return findContextInExpr(expr.operand, offset);
+    case "BinaryExpr":
+      return (
+        findContextInExpr(expr.left, offset) ??
+        findContextInExpr(expr.right, offset)
+      );
+    case "BlockExpr":
+      return findContextInBlock(expr, offset);
+    case "IfExpr":
+      return (
+        findContextInExpr(expr.cond, offset) ??
+        findContextInBlock(expr.thenBranch, offset) ??
+        (expr.elseBranch !== undefined
+          ? expr.elseBranch.kind === "IfExpr"
+            ? findContextInExpr(expr.elseBranch, offset)
+            : findContextInBlock(expr.elseBranch, offset)
+          : undefined)
+      );
+    case "MatchExpr": {
+      const inScrutinee = findContextInExpr(expr.scrutinee, offset);
+      if (inScrutinee !== undefined) return inScrutinee;
+      for (const arm of expr.arms) {
+        if (spanContainsInclusive(arm.span, offset)) {
+          const inPat = findContextInPattern(arm.pattern, offset);
+          if (inPat !== undefined) return inPat;
+          return findContextInExpr(arm.body, offset);
+        }
+      }
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+function findContextInStmt(stmt: Stmt, offset: number): AstContext | undefined {
+  if (!spanContainsInclusive(stmt.span, offset)) return undefined;
+  switch (stmt.kind) {
+    case "LetStmt":
+      if (stmt.type !== undefined) {
+        const inType = findContextInTypeExpr(stmt.type, offset);
+        if (inType !== undefined) return inType;
+      }
+      return findContextInExpr(stmt.init, offset);
+    case "AssignStmt":
+      if (stmt.target.kind === "FieldTarget") {
+        if (spanContainsInclusive(stmt.target.fieldSpan, offset)) {
+          return {
+            kind: "fieldAccess",
+            object: stmt.target.object,
+            field: stmt.target.field,
+            fieldSpan: stmt.target.fieldSpan,
+          };
+        }
+        const inObj = findContextInExpr(stmt.target.object, offset);
+        if (inObj !== undefined) return inObj;
+      }
+      return findContextInExpr(stmt.value, offset);
+    case "WhileStmt":
+      return (
+        findContextInExpr(stmt.cond, offset) ??
+        findContextInBlock(stmt.body, offset)
+      );
+    case "ReturnStmt":
+      return stmt.value !== undefined
+        ? findContextInExpr(stmt.value, offset)
+        : undefined;
+    case "ExprStmt":
+      return findContextInExpr(stmt.expr, offset);
+    default:
+      return undefined;
+  }
+}
+
+function findContextInBlock(
+  block: BlockExpr,
+  offset: number,
+): AstContext | undefined {
+  if (!spanContainsInclusive(block.span, offset)) return undefined;
+  for (const stmt of block.stmts) {
+    const inner = findContextInStmt(stmt, offset);
+    if (inner !== undefined) return inner;
+  }
+  if (block.tail !== undefined) {
+    return findContextInExpr(block.tail, offset);
+  }
+  return undefined;
+}
+
+/**
+ * What the AST node at `offset` is: a declaration name, a type position, a
+ * field access, a struct literal field, a (possibly qualified) path or a
+ * variant pattern. The hover and go-to-definition queries dispatch on it.
+ */
+export function findAstContext(module: Module, offset: number): AstContext | undefined {
+  for (const item of module.items) {
+    if (!spanContainsInclusive(item.span, offset)) continue;
+    switch (item.kind) {
+      case "FnDecl":
+        if (spanContainsInclusive(item.nameSpan, offset)) {
+          return { kind: "fnDecl", decl: item };
+        }
+        for (const param of item.params) {
+          const inType = findContextInTypeExpr(param.type, offset);
+          if (inType !== undefined) return inType;
+        }
+        if (item.returnType !== undefined) {
+          const inRet = findContextInTypeExpr(item.returnType, offset);
+          if (inRet !== undefined) return inRet;
+        }
+        return findContextInBlock(item.body, offset);
+      case "StructDecl":
+        if (spanContainsInclusive(item.nameSpan, offset)) {
+          return { kind: "structDecl", decl: item };
+        }
+        for (const field of item.fields) {
+          if (spanContainsInclusive(field.nameSpan, offset)) {
+            return { kind: "structFieldDecl", structDecl: item, field };
+          }
+          const inType = findContextInTypeExpr(field.type, offset);
+          if (inType !== undefined) return inType;
+        }
+        return undefined;
+      case "EnumDecl":
+        if (spanContainsInclusive(item.nameSpan, offset)) {
+          return { kind: "enumDecl", decl: item };
+        }
+        for (const variant of item.variants) {
+          if (spanContainsInclusive(variant.nameSpan, offset)) {
+            return { kind: "enumVariantDecl", enumDecl: item, variant };
+          }
+          if (variant.payload !== undefined) {
+            for (const payloadType of variant.payload) {
+              const inType = findContextInTypeExpr(payloadType, offset);
+              if (inType !== undefined) return inType;
+            }
+          }
+        }
+        return undefined;
+      default:
+        break;
+    }
+  }
+  return undefined;
+}
+
+export function resolveStructDefByName(
+  doc: AnalysisDoc,
+  name: string,
+): StructDef | undefined {
+  const looked = doc.analysis?.ctx.lookup(name);
+  if (looked !== undefined && looked.kind === "struct") {
+    return looked.def;
+  }
+  return undefined;
+}
+
+export function resolveEnumDefByName(
+  doc: AnalysisDoc,
+  name: string,
+): EnumDef | undefined {
+  const looked = doc.analysis?.ctx.lookup(name);
+  if (looked !== undefined && looked.kind === "enum") {
+    return looked.def;
+  }
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Hover
+// ---------------------------------------------------------------------------
+
+/**
+ * The hover of the symbol at `position`, or null when the position is not on
+ * a symbol (whitespace, a comment, an unknown name). Pure: works on the
+ * analysis tables of `doc` only.
+ */
+export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
+  const offset = positionToOffset(doc.text, position);
+  const token = findTokenAtOffset(doc.tokens, doc.text, offset);
+  if (token === undefined || token.kind === "Eof") return null;
+
+  const word = token.text;
+  const range = spanToRange(doc.text, token.span);
+  const ctx = findAstContext(doc.module, offset);
+
+  if (ctx !== undefined) {
+    const contextHover = hoverFromContext(doc, ctx, word, range);
+    if (contextHover !== null) return contextHover;
+  }
+
+  // Check lexical scope inside enclosing function for params, locals, and patterns.
+  const enclosingFn = findEnclosingFn(doc.module, offset);
+  if (enclosingFn !== undefined) {
+    const locals = collectVisibleLocals(enclosingFn, offset, doc.analysis);
+    const local = locals.get(word);
+    if (local !== undefined) {
+      const code =
+        local.kind === "param"
+          ? `(parameter) ${local.name}: ${local.typeText}`
+          : local.kind === "for"
+            ? `(loop variable) ${local.name}: ${local.typeText}`
+            : `let ${local.isMut ? "mut " : ""}${local.name}: ${local.typeText}`;
+      return { contents: rhoMarkdown(code), range };
+    }
+  }
+
+  // Fallback to top-level declarations, enum variants, and primitive/builtin types.
+  const fnDecl = findFnDecl(doc.module, word);
+  if (fnDecl !== undefined) {
+    const sig = doc.analysis?.functions.get(fnDecl.name);
+    return { contents: rhoMarkdown(formatFnSignature(fnDecl, sig)), range };
+  }
+
+  // Built-in functions: declared names always win (the checker lets a user
+  // function of the same name shadow them).
+  const builtinFn = builtinFunctionOf(word);
+  if (builtinFn !== undefined) {
+    return {
+      contents: rhoMarkdown(builtinFn.detail, builtinFn.documentation),
+      range,
+    };
+  }
+
+  const structDecl = findStructDecl(doc.module, word);
+  if (structDecl !== undefined) {
+    const def = resolveStructDefByName(doc, structDecl.name);
+    return { contents: rhoMarkdown(formatStructDecl(structDecl, def)), range };
+  }
+
+  const enumDecl = findEnumDecl(doc.module, word);
+  if (enumDecl !== undefined) {
+    const def = resolveEnumDefByName(doc, enumDecl.name);
+    return { contents: rhoMarkdown(formatEnumDecl(enumDecl, def)), range };
+  }
+
+  for (const item of doc.module.items) {
+    if (item.kind === "EnumDecl") {
+      const variant = item.variants.find((v) => v.name === word);
+      if (variant !== undefined) {
+        const def = resolveEnumDefByName(doc, item.name);
+        return {
+          contents: rhoMarkdown(formatVariantSignature(item.name, variant, def)),
+          range,
+        };
+      }
+    }
+  }
+
+  return hoverForBuiltinType(word, range);
+}
+
+function hoverFromContext(
+  doc: AnalysisDoc,
+  ctx: AstContext,
+  word: string,
+  range: LspRange,
+): Hover | null {
+  switch (ctx.kind) {
+    case "type": {
+      // Qualified type (`vector::Point`): the module segment and the item
+      // resolve through the merged project tables.
+      if (ctx.name.includes("::")) {
+        const parts = ctx.name.split("::");
+        if (parts.length === 2) {
+          if (word === parts[0]) {
+            const moduleHover = hoverForImportedModule(doc, parts[0]!, range);
+            if (moduleHover !== null) return moduleHover;
+          }
+          const itemHover = hoverForQualifiedItem(
+            doc,
+            parts[0]!,
+            parts[1]!,
+            undefined,
+            range,
+          );
+          if (itemHover !== null) return itemHover;
+        }
+      }
+      const structDecl = findStructDecl(doc.module, word);
+      if (structDecl !== undefined) {
+        const def = resolveStructDefByName(doc, structDecl.name);
+        return { contents: rhoMarkdown(formatStructDecl(structDecl, def)), range };
+      }
+      const enumDecl = findEnumDecl(doc.module, word);
+      if (enumDecl !== undefined) {
+        const def = resolveEnumDefByName(doc, enumDecl.name);
+        return { contents: rhoMarkdown(formatEnumDecl(enumDecl, def)), range };
+      }
+      return hoverForBuiltinType(word, range);
+    }
+    case "fnDecl": {
+      const sig = doc.analysis?.functions.get(ctx.decl.name);
+      return { contents: rhoMarkdown(formatFnSignature(ctx.decl, sig)), range };
+    }
+    case "structDecl": {
+      const def = resolveStructDefByName(doc, ctx.decl.name);
+      return { contents: rhoMarkdown(formatStructDecl(ctx.decl, def)), range };
+    }
+    case "structFieldDecl": {
+      const def = resolveStructDefByName(doc, ctx.structDecl.name);
+      const layout = def?.fields.find((f) => f.name === ctx.field.name);
+      const fieldType =
+        layout !== undefined
+          ? formatRhoType(layout.type)
+          : formatTypeExpr(ctx.field.type);
+      return {
+        contents: rhoMarkdown(
+          `(field) ${ctx.structDecl.name}.${ctx.field.name}: ${fieldType}`,
+        ),
+        range,
+      };
+    }
+    case "enumDecl": {
+      const def = resolveEnumDefByName(doc, ctx.decl.name);
+      return { contents: rhoMarkdown(formatEnumDecl(ctx.decl, def)), range };
+    }
+    case "enumVariantDecl": {
+      const def = resolveEnumDefByName(doc, ctx.enumDecl.name);
+      return {
+        contents: rhoMarkdown(
+          formatVariantSignature(ctx.enumDecl.name, ctx.variant, def),
+        ),
+        range,
+      };
+    }
+    case "fieldAccess": {
+      const objType = doc.analysis?.typeOf.get(ctx.object);
+      if (objType !== undefined && objType.kind === "struct") {
+        const field = objType.def.fields.find((f) => f.name === ctx.field);
+        if (field !== undefined) {
+          return {
+            contents: rhoMarkdown(
+              `(field) ${objType.def.name}.${field.name}: ${formatRhoType(field.type)}`,
+            ),
+            range,
+          };
+        }
+      }
+      return null;
+    }
+    case "structLitName": {
+      // Qualified struct literal (`vec::Vec3 { ... }`): the module segment
+      // and the type resolve through the merged project tables.
+      if (ctx.structName.includes("::")) {
+        const parts = ctx.structName.split("::");
+        if (parts.length === 2) {
+          if (word === parts[0]) {
+            const moduleHover = hoverForImportedModule(doc, parts[0]!, range);
+            if (moduleHover !== null) return moduleHover;
+          }
+          const itemHover = hoverForQualifiedItem(
+            doc,
+            parts[0]!,
+            parts[1]!,
+            undefined,
+            range,
+          );
+          if (itemHover !== null) return itemHover;
+        }
+        return null;
+      }
+      const structDecl = findStructDecl(doc.module, ctx.structName);
+      if (structDecl !== undefined) {
+        const def = resolveStructDefByName(doc, structDecl.name);
+        return { contents: rhoMarkdown(formatStructDecl(structDecl, def)), range };
+      }
+      return null;
+    }
+    case "structLitField": {
+      const structDecl = findStructDecl(doc.module, ctx.structName);
+      const def = resolveStructDefByName(doc, ctx.structName);
+      const layout = def?.fields.find((f) => f.name === ctx.field);
+      if (layout !== undefined) {
+        return {
+          contents: rhoMarkdown(
+            `(field) ${ctx.structName}.${layout.name}: ${formatRhoType(layout.type)}`,
+          ),
+          range,
+        };
+      }
+      const astField = structDecl?.fields.find((f) => f.name === ctx.field);
+      if (astField !== undefined) {
+        return {
+          contents: rhoMarkdown(
+            `(field) ${ctx.structName}.${astField.name}: ${formatTypeExpr(astField.type)}`,
+          ),
+          range,
+        };
+      }
+      return null;
+    }
+    case "path": {
+      // Module-qualified references: `vector::helper`, `vector::Point`,
+      // `vector::Color::Red` — the module segment, the item, or the variant.
+      const qualifiedSegs = ctx.expr.segments;
+      const qualifiedHead = qualifiedSegs[0];
+      if (
+        qualifiedHead !== undefined &&
+        qualifiedSegs.length >= 2 &&
+        qualifiedSegs.length <= 3 &&
+        importedModule(doc, qualifiedHead) !== undefined
+      ) {
+        if (word === qualifiedHead) {
+          return hoverForImportedModule(doc, qualifiedHead, range);
+        }
+        const itemHover = hoverForQualifiedItem(
+          doc,
+          qualifiedHead,
+          qualifiedSegs[1]!,
+          qualifiedSegs.length === 3 ? qualifiedSegs[2] : undefined,
+          range,
+        );
+        if (itemHover !== null) return itemHover;
+        return null;
+      }
+      const seg0 = ctx.expr.segments[0];
+      const seg1 = ctx.expr.segments[1];
+      if (seg0 !== undefined && word === seg0) {
+        const enumDecl = findEnumDecl(doc.module, seg0);
+        if (enumDecl !== undefined) {
+          const def = resolveEnumDefByName(doc, enumDecl.name);
+          return { contents: rhoMarkdown(formatEnumDecl(enumDecl, def)), range };
+        }
+      }
+      if (seg0 !== undefined && seg1 !== undefined && word === seg1) {
+        const enumDecl = findEnumDecl(doc.module, seg0);
+        const variant = enumDecl?.variants.find((v) => v.name === seg1);
+        if (enumDecl !== undefined && variant !== undefined) {
+          const def = resolveEnumDefByName(doc, enumDecl.name);
+          return {
+            contents: rhoMarkdown(
+              formatVariantSignature(enumDecl.name, variant, def),
+            ),
+            range,
+          };
+        }
+      }
+      return null;
+    }
+    case "variantPat": {
+      // Qualified pattern (`vector::Color::Red`): the enumName arrives
+      // pre-joined; hover names the module, the enum, or the variant.
+      if (ctx.pat.enumName !== undefined && ctx.pat.enumName.includes("::")) {
+        const parts = ctx.pat.enumName.split("::");
+        if (parts.length === 2) {
+          if (word === parts[0]) {
+            return hoverForImportedModule(doc, parts[0]!, range);
+          }
+          const itemHover = hoverForQualifiedItem(
+            doc,
+            parts[0]!,
+            parts[1]!,
+            ctx.pat.variantName,
+            range,
+          );
+          if (itemHover !== null) return itemHover;
+        }
+        return null;
+      }
+      if (ctx.pat.enumName !== undefined && word === ctx.pat.enumName) {
+        const enumDecl = findEnumDecl(doc.module, ctx.pat.enumName);
+        if (enumDecl !== undefined) {
+          const def = resolveEnumDefByName(doc, enumDecl.name);
+          return { contents: rhoMarkdown(formatEnumDecl(enumDecl, def)), range };
+        }
+      }
+      if (word === ctx.pat.variantName) {
+        if (ctx.pat.enumName !== undefined) {
+          const enumDecl = findEnumDecl(doc.module, ctx.pat.enumName);
+          const variant = enumDecl?.variants.find(
+            (v) => v.name === ctx.pat.variantName,
+          );
+          if (enumDecl !== undefined && variant !== undefined) {
+            const def = resolveEnumDefByName(doc, enumDecl.name);
+            return {
+              contents: rhoMarkdown(
+                formatVariantSignature(enumDecl.name, variant, def),
+              ),
+              range,
+            };
+          }
+        }
+      }
+      return null;
+    }
+  }
+}
+
+function hoverForBuiltinType(name: string, range: LspRange): Hover | null {
+  const info = builtinTypeOf(name);
+  if (info === undefined) return null;
+  const prefix = info.category === "primitive" ? "(primitive type)" : "(builtin type)";
+  return {
+    contents: rhoMarkdown(`${prefix} ${info.name}`, info.documentation),
+    range,
+  };
+}
+
+/** The import of module `name` in the open document, when resolved. */
+function importedModule(doc: AnalysisDoc, name: string): ProjectModuleInfo | undefined {
+  const project = doc.project;
+  if (project === undefined) return undefined;
+  const root = project.modules[0];
+  if (root === undefined) return undefined;
+  return root.imports.some((imp) => imp.module === name)
+    ? project.modules.find((m) => m.name === name)
+    : undefined;
+}
+
+/** Hover for the module segment of a qualified reference (`vector::helper`). */
+function hoverForImportedModule(
+  doc: AnalysisDoc,
+  name: string,
+  range: LspRange,
+): Hover | null {
+  const module = importedModule(doc, name);
+  if (module === undefined) return null;
+  return {
+    contents: rhoMarkdown(`(module) ${name}`, `imported from "${module.path}"`),
+    range,
+  };
+}
+
+/**
+ * Hover for a module-qualified item through the merged project tables:
+ * `vector::helper` (a function), `vector::Point` (a type),
+ * `vector::Color::Red` (a variant). Returns null outside project mode.
+ */
+function hoverForQualifiedItem(
+  doc: AnalysisDoc,
+  moduleName: string,
+  itemName: string,
+  variantName: string | undefined,
+  range: LspRange,
+): Hover | null {
+  const project = doc.project;
+  if (project === undefined) return null;
+  if (importedModule(doc, moduleName) === undefined) return null;
+  const qualified = `${moduleName}::${itemName}`;
+
+  if (variantName === undefined) {
+    const sig = project.functions.get(qualified);
+    if (sig !== undefined) {
+      const params = sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ");
+      return {
+        contents: rhoMarkdown(`(function) fn ${qualified}(${params}) -> ${formatRhoType(sig.returnType)}`),
+        range,
+      };
+    }
+  }
+
+  const type = project.ctx.lookup(qualified);
+  if (type?.kind === "struct") {
+    const fields = type.def.fields
+      .map((f) => `${f.name}: ${formatRhoType(f.type)}`)
+      .join(", ");
+    return { contents: rhoMarkdown(`(struct) ${qualified} { ${fields} }`), range };
+  }
+  if (type?.kind === "enum") {
+    const def = type.def;
+    if (variantName !== undefined) {
+      const variant = def.variants.find((v) => v.name === variantName);
+      if (variant !== undefined) {
+        const text =
+          variant.payloads.length > 0
+            ? `${qualified}::${variant.name}(${variant.payloads.map(formatRhoType).join(", ")})`
+            : `${qualified}::${variant.name}`;
+        return { contents: rhoMarkdown(`(variant) ${text}`), range };
+      }
+      return null;
+    }
+    const variants = def.variants.map((v) => v.name).join(", ");
+    return { contents: rhoMarkdown(`(enum) ${qualified} { ${variants} }`), range };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Completion
+// ---------------------------------------------------------------------------
+
+/**
+ * The completion items at `position`: the `.` and `::` trigger completions
+ * when the characters before the word resolve to a typed receiver or an enum,
+ * and otherwise in-file declarations, in-scope locals, builtin types, builtin
+ * functions and keywords, in that order. Pure and synchronous: it reads the
+ * analysis tables of `doc`, never recompiles anything.
+ */
+export function completionsAt(doc: AnalysisDoc, position: LspPosition): CompletionItem[] {
+  const offset = positionToOffset(doc.text, position);
+
+  // Walk back across any partial identifier prefix to inspect trigger characters.
+  let prefixStart = offset;
+  while (prefixStart > 0 && isIdentCharCode(doc.text.charCodeAt(prefixStart - 1))) {
+    prefixStart--;
+  }
+
+  // Trigger `.`: complete the receiver type's fields and methods, filtered to
+  // the partial member name being typed (clients filter again their own way).
+  if (prefixStart >= 1 && doc.text.charCodeAt(prefixStart - 1) === 46 /* '.' */) {
+    const dotItems = dotCompletions(doc, prefixStart - 1, offset);
+    if (dotItems !== undefined) {
+      return filterByPrefix(dotItems, doc.text.slice(prefixStart, offset));
+    }
+  }
+
+  // Trigger `::`: complete variants when qualifier resolves to a known enum.
+  if (prefixStart >= 2 && doc.text.slice(prefixStart - 2, prefixStart) === "::") {
+    const variantItems = colonColonCompletions(doc, prefixStart - 2);
+    if (variantItems !== undefined) {
+      return variantItems;
+    }
+  }
+
+  const items: CompletionItem[] = [];
+  const seen = new Set<string>();
+  const add = (item: CompletionItem): void => {
+    if (seen.has(item.label)) return;
+    seen.add(item.label);
+    items.push(item);
+  };
+
+  // 1. In-file declared top-level symbols (fns, structs, enums).
+  for (const item of doc.module.items) {
+    switch (item.kind) {
+      case "FnDecl": {
+        if (item.name === "<error>") break;
+        const sig = doc.analysis?.functions.get(item.name);
+        add({
+          label: item.name,
+          kind: CompletionItemKind.Function,
+          detail: formatFnSignature(item, sig),
+        });
+        break;
+      }
+      case "StructDecl": {
+        if (item.name === "<error>") break;
+        add({
+          label: item.name,
+          kind: CompletionItemKind.Struct,
+          detail: `struct ${item.name}`,
+        });
+        break;
+      }
+      case "EnumDecl": {
+        if (item.name === "<error>") break;
+        add({
+          label: item.name,
+          kind: CompletionItemKind.Enum,
+          detail: `enum ${item.name}`,
+        });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // 2. Local bindings and parameters in scope at cursor.
+  const enclosingFn = findEnclosingFn(doc.module, offset);
+  if (enclosingFn !== undefined) {
+    const locals = collectVisibleLocals(enclosingFn, offset, doc.analysis);
+    for (const local of locals.values()) {
+      add({
+        label: local.name,
+        kind: CompletionItemKind.Variable,
+        detail: local.typeText,
+      });
+    }
+  }
+
+  // 3. Primitive and builtin types.
+  for (const builtin of RHO_BUILTIN_TYPES) {
+    add({
+      label: builtin.name,
+      kind: CompletionItemKind.Class,
+      detail: builtin.detail,
+      documentation: builtin.documentation,
+    });
+  }
+
+  // 4. Built-in functions (print family, collections, stdin, weak refs).
+  for (const builtin of RHO_BUILTIN_FUNCTIONS) {
+    add({
+      label: builtin.name,
+      kind: CompletionItemKind.Function,
+      detail: builtin.detail,
+      documentation: builtin.documentation,
+    });
+  }
+
+  // 5. rho keywords.
+  for (const kw of RHO_KEYWORDS) {
+    add({
+      label: kw,
+      kind: CompletionItemKind.Keyword,
+      detail: "keyword",
+    });
+  }
+
+  return items;
+}
+
+/** The items whose label starts with the partial word typed after a trigger. */
+function filterByPrefix(items: CompletionItem[], prefix: string): CompletionItem[] {
+  if (prefix === "") return items;
+  return items.filter((item) => item.label.startsWith(prefix));
+}
+
+/**
+ * The type the expression before a `.` resolves to, as far as completions
+ * need it: a user type by name, or a builtin collection shape with its
+ * concrete type arguments where the checker resolved them.
+ */
+type ReceiverInfo =
+  | { kind: "struct"; name: string }
+  | { kind: "enum"; name: string }
+  | { kind: "string" }
+  | { kind: "bytes" }
+  | { kind: "array"; typeArgs?: RhoType[] }
+  | { kind: "set"; typeArgs?: RhoType[] }
+  | { kind: "map"; typeArgs?: RhoType[] };
+
+function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
+  switch (type.kind) {
+    case "prim":
+      return type.name === "string" ? { kind: "string" } : undefined;
+    case "struct":
+      return { kind: "struct", name: type.def.name };
+    case "enum":
+      return { kind: "enum", name: type.def.name };
+    case "array":
+      return { kind: "array", typeArgs: [type.elem] };
+    case "bytes":
+      return { kind: "bytes" };
+    case "map":
+      return { kind: "map", typeArgs: [type.key, type.val] };
+    case "set":
+      return { kind: "set", typeArgs: [type.elem] };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The receiver's type straight off the checker: when the cursor sits in the
+ * member name of a field access, the accessed object's resolved type is the
+ * receiver — whatever expression it is (`self.x`, `make().`, `a.b.`), not
+ * just a local's name.
+ */
+function receiverFromContext(doc: AnalysisDoc, offset: number): ReceiverInfo | undefined {
+  if (doc.analysis === undefined) return undefined;
+  const ctx = findAstContext(doc.module, offset);
+  if (ctx === undefined || ctx.kind !== "fieldAccess") return undefined;
+  const type = doc.analysis.typeOf.get(ctx.object);
+  return type !== undefined ? receiverOfRhoType(type) : undefined;
+}
+
+/**
+ * The receiver's type from the identifier before the dot, read out of the
+ * visible local's resolved type. This path works while the program is
+ * mid-edit (`let a = p.` does not parse, so there is no field access whose
+ * object the checker has typed) — it only needs the tokens and the scope.
+ */
+function receiverFromLocal(doc: AnalysisDoc, dotOffset: number): ReceiverInfo | undefined {
+  const receiverToken = findIdentBeforeOffset(doc.tokens, dotOffset);
+  if (receiverToken === undefined) return undefined;
+  const enclosingFn = findEnclosingFn(doc.module, dotOffset);
+  if (enclosingFn === undefined) return undefined;
+  const local = collectVisibleLocals(enclosingFn, dotOffset, doc.analysis).get(
+    receiverToken.text,
+  );
+  if (local === undefined) return undefined;
+  if (local.resolvedType !== undefined) return receiverOfRhoType(local.resolvedType);
+  // The checker has not run (a broken program mid-edit): read the shape off
+  // the printed type of the binding's declaration.
+  const text = local.typeText;
+  if (text.startsWith("Array[")) return { kind: "array" };
+  if (text.startsWith("Map[")) return { kind: "map" };
+  if (text.startsWith("Set[")) return { kind: "set" };
+  if (text === "Bytes") return { kind: "bytes" };
+  if (text === "string") return { kind: "string" };
+  if (findStructDecl(doc.module, text) !== undefined) return { kind: "struct", name: text };
+  if (findEnumDecl(doc.module, text) !== undefined) return { kind: "enum", name: text };
+  return undefined;
+}
+
+/** One builtin method: its signature (receiver omitted) and its documentation's builtin. */
+interface BuiltinMethodSpec {
+  name: string;
+  /** Signature over the receiver type's own parameter names (`T`, `K`, `V`). */
+  signature: string;
+  /** The `RHO_BUILTIN_FUNCTIONS` entry whose documentation describes the method. */
+  builtin: string;
+}
+
+const STRING_METHODS: readonly BuiltinMethodSpec[] = [
+  { name: "len", signature: "fn len() -> i32", builtin: "str_len" },
+  { name: "chars", signature: "fn chars() -> Array[char]", builtin: "str_chars" },
+  { name: "char_at", signature: "fn char_at(index: i32) -> Option[char]", builtin: "str_char_at" },
+  { name: "chars_count", signature: "fn chars_count() -> i32", builtin: "str_chars_count" },
+];
+
+const ARRAY_METHODS: readonly BuiltinMethodSpec[] = [
+  { name: "push", signature: "fn push(value: T) -> unit", builtin: "array_push" },
+  { name: "pop", signature: "fn pop() -> T", builtin: "array_pop" },
+  { name: "get", signature: "fn get(index: i32) -> T", builtin: "array_get" },
+  { name: "set", signature: "fn set(index: i32, value: T) -> unit", builtin: "array_set" },
+  { name: "len", signature: "fn len() -> i32", builtin: "array_len" },
+];
+
+const BYTES_METHODS: readonly BuiltinMethodSpec[] = [
+  { name: "push", signature: "fn push(value: i32) -> unit", builtin: "bytes_push" },
+  { name: "get", signature: "fn get(index: i32) -> i32", builtin: "bytes_get" },
+  { name: "len", signature: "fn len() -> i32", builtin: "bytes_len" },
+];
+
+const MAP_METHODS: readonly BuiltinMethodSpec[] = [
+  { name: "set", signature: "fn set(key: K, value: V) -> unit", builtin: "map_set" },
+  { name: "get", signature: "fn get(key: K) -> Option[V]", builtin: "map_get" },
+  { name: "has", signature: "fn has(key: K) -> bool", builtin: "map_has" },
+  { name: "remove", signature: "fn remove(key: K) -> bool", builtin: "map_remove" },
+  { name: "len", signature: "fn len() -> i32", builtin: "map_len" },
+  { name: "keys", signature: "fn keys() -> Array[K]", builtin: "map_keys" },
+  { name: "values", signature: "fn values() -> Array[V]", builtin: "map_values" },
+];
+
+const SET_METHODS: readonly BuiltinMethodSpec[] = [
+  { name: "add", signature: "fn add(value: T) -> unit", builtin: "set_add" },
+  { name: "has", signature: "fn has(value: T) -> bool", builtin: "set_has" },
+  { name: "remove", signature: "fn remove(value: T) -> bool", builtin: "set_remove" },
+  { name: "len", signature: "fn len() -> i32", builtin: "set_len" },
+];
+
+/** Replace the receiver type's parameter names with their concrete types. */
+function substituteTypeNames(
+  signature: string,
+  names: readonly string[],
+  args: RhoType[] | undefined,
+): string {
+  if (args === undefined) return signature;
+  let result = signature;
+  for (let i = 0; i < names.length && i < args.length; i++) {
+    result = result.replace(new RegExp(`\\b${names[i]}\\b`, "g"), formatRhoType(args[i]!));
+  }
+  return result;
+}
+
+/** The builtin methods of a string/Array/Bytes/Map/Set receiver. */
+function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
+  let methods: readonly BuiltinMethodSpec[];
+  let typeParamNames: readonly string[] = [];
+  let typeArgs: RhoType[] | undefined;
+  switch (receiver.kind) {
+    case "string":
+      methods = STRING_METHODS;
+      break;
+    case "array":
+      methods = ARRAY_METHODS;
+      typeParamNames = ["T"];
+      typeArgs = receiver.typeArgs;
+      break;
+    case "bytes":
+      methods = BYTES_METHODS;
+      break;
+    case "map":
+      methods = MAP_METHODS;
+      typeParamNames = ["K", "V"];
+      typeArgs = receiver.typeArgs;
+      break;
+    case "set":
+      methods = SET_METHODS;
+      typeParamNames = ["T"];
+      typeArgs = receiver.typeArgs;
+      break;
+    default:
+      return [];
+  }
+  return methods.map((spec) => {
+    const item: CompletionItem = {
+      label: spec.name,
+      kind: CompletionItemKind.Method,
+      detail: substituteTypeNames(spec.signature, typeParamNames, typeArgs),
+    };
+    const builtin = builtinFunctionOf(spec.builtin);
+    if (builtin !== undefined) {
+      item.documentation = builtin.documentation;
+    }
+    return item;
+  });
+}
+
+/**
+ * The methods the document's impl blocks provide for `typeName` (a struct or
+ * an enum): every method of an `impl TypeName` or `impl Trait for TypeName`
+ * block, with `self` left out of the shown arguments. An inherent and a
+ * trait method of the same name appear once, inherent first.
+ *
+ * `typeName` may be the checker's monomorphized spelling (`Pair[i32]`) while
+ * the impl blocks are authored over the generic type (`impl Pair[T]`), so the
+ * match is on the base name and the impl's parameter names are substituted
+ * with the receiver's concrete arguments in the shown signatures.
+ */
+function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionItem[] {
+  const targetName = baseTypeName(typeName);
+  const receiverArgs = typeArgsText(typeName);
+  const items: CompletionItem[] = [];
+  const seen = new Set<string>();
+  for (const item of doc.module.items) {
+    if (item.kind !== "ImplDecl") continue;
+    if (item.targetType.kind !== "NamedType" || baseTypeName(item.targetType.name) !== targetName) {
+      continue;
+    }
+    // The impl's own parameter names (`impl Pair[T]` -> `["T"]`): authored on
+    // the target type's argument list, one plain name per parameter.
+    const paramNames = item.targetType.typeArgs
+      .filter((arg) => arg.kind === "NamedType" && arg.typeArgs.length === 0)
+      .map((arg) => (arg as { name: string }).name);
+    for (const method of item.methods) {
+      if (method.name === "<error>" || seen.has(method.name)) continue;
+      seen.add(method.name);
+      // `self` is the receiver: the shown signature starts at the first argument.
+      const selfFirst = method.params[0]?.name === "self" ? 1 : 0;
+      const params = method.params
+        .slice(selfFirst)
+        .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
+        .join(", ");
+      const ret = method.returnType !== undefined ? formatTypeExpr(method.returnType) : "unit";
+      items.push({
+        label: method.name,
+        kind: CompletionItemKind.Method,
+        detail: substituteTypeTexts(`fn ${method.name}(${params}) -> ${ret}`, paramNames, receiverArgs),
+      });
+    }
+  }
+  return items;
+}
+
+/** The type name without its generic arguments (`Pair[i32]` -> `Pair`). */
+function baseTypeName(name: string): string {
+  const open = name.indexOf("[");
+  return open === -1 ? name : name.slice(0, open);
+}
+
+/**
+ * The concrete type arguments of a checker-resolved type name, as display
+ * text (`Pair[i32]` -> `["i32"]`, `Map[i32, string]` -> `["i32", "string"]`).
+ * Undefined when the name carries no argument list.
+ */
+function typeArgsText(name: string): string[] | undefined {
+  const open = name.indexOf("[");
+  if (open === -1 || !name.endsWith("]")) return undefined;
+  const inner = name.slice(open + 1, name.length - 1);
+  // Split on top-level commas: an argument may itself be generic
+  // (`Pair[Array[i32]]` has one argument, not two).
+  const args: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === "[") {
+      depth++;
+    } else if (ch === "]") {
+      depth--;
+    } else if (ch === "," && depth === 0) {
+      args.push(inner.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  args.push(inner.slice(start).trim());
+  return args;
+}
+
+/**
+ * Replace the impl's parameter names with the receiver's concrete argument
+ * types (`fn swap() -> Pair[T]` over receiver `Pair[i32]` -> `-> Pair[i32]`).
+ * Without a resolved argument list the authored parameter names stay, which
+ * is honest about what the impl block declares.
+ */
+function substituteTypeTexts(
+  signature: string,
+  names: readonly string[],
+  args: readonly string[] | undefined,
+): string {
+  if (args === undefined) return signature;
+  let result = signature;
+  for (let i = 0; i < names.length && i < args.length; i++) {
+    result = result.replace(new RegExp(`\\b${names[i]}\\b`, "g"), args[i]!);
+  }
+  return result;
+}
+
+/** The fields of the struct `structName`, checker layout when available. */
+function fieldCompletionsOf(doc: AnalysisDoc, structName: string): CompletionItem[] {
+  const structDecl = findStructDecl(doc.module, structName);
+  const structDef = resolveStructDefByName(doc, structName);
+  if (structDef !== undefined && structDef.fields.length > 0) {
+    return structDef.fields.map((f) => ({
+      label: f.name,
+      kind: CompletionItemKind.Field,
+      detail: formatRhoType(f.type),
+    }));
+  }
+  if (structDecl !== undefined) {
+    return structDecl.fields.map((f) => ({
+      label: f.name,
+      kind: CompletionItemKind.Field,
+      detail: formatTypeExpr(f.type),
+    }));
+  }
+  return [];
+}
+
+/**
+ * The completions for a `.` at `dotOffset` with the caret at `cursorOffset`:
+ * the receiver type's fields and methods, or undefined when the receiver's
+ * type is unknown (the caller then offers the general completions). A struct
+ * receiver lists its fields and then its impl blocks' methods; an enum
+ * receiver lists its impl blocks' methods; builtin collections list their
+ * methods with concrete type arguments where the checker resolved them.
+ */
+function dotCompletions(
+  doc: AnalysisDoc,
+  dotOffset: number,
+  cursorOffset: number,
+): CompletionItem[] | undefined {
+  const receiver =
+    receiverFromContext(doc, cursorOffset) ?? receiverFromLocal(doc, dotOffset);
+  if (receiver === undefined) return undefined;
+  if (receiver.kind === "struct") {
+    return [
+      ...fieldCompletionsOf(doc, receiver.name),
+      ...implMethodCompletions(doc, receiver.name),
+    ];
+  }
+  if (receiver.kind === "enum") {
+    return implMethodCompletions(doc, receiver.name);
+  }
+  return builtinMethodCompletions(receiver);
+}
+
+function colonColonCompletions(
+  doc: AnalysisDoc,
+  colonOffset: number,
+): CompletionItem[] | undefined {
+  const qualifierToken = findIdentBeforeOffset(doc.tokens, colonOffset);
+  if (qualifierToken === undefined) {
+    return undefined;
+  }
+
+  const enumDecl = findEnumDecl(doc.module, qualifierToken.text);
+  if (enumDecl === undefined) return undefined;
+  const enumDef = resolveEnumDefByName(doc, enumDecl.name);
+
+  return enumDecl.variants.map((variant) => ({
+    label: variant.name,
+    kind: CompletionItemKind.EnumMember,
+    detail: formatVariantSignature(enumDecl.name, variant, enumDef),
+  }));
+}
+
+/** Completions for a source the analysis could not attach context to. */
+export function defaultStaticCompletions(): CompletionItem[] {
+  const items: CompletionItem[] = [];
+  for (const builtin of RHO_BUILTIN_TYPES) {
+    items.push({
+      label: builtin.name,
+      kind: CompletionItemKind.Class,
+      detail: builtin.detail,
+      documentation: builtin.documentation,
+    });
+  }
+  for (const builtin of RHO_BUILTIN_FUNCTIONS) {
+    items.push({
+      label: builtin.name,
+      kind: CompletionItemKind.Function,
+      detail: builtin.detail,
+      documentation: builtin.documentation,
+    });
+  }
+  for (const kw of RHO_KEYWORDS) {
+    items.push({
+      label: kw,
+      kind: CompletionItemKind.Keyword,
+      detail: "keyword",
+    });
+  }
+  return items;
+}
+
+// ---------------------------------------------------------------------------
+// Document Symbols
+// ---------------------------------------------------------------------------
+
+/**
+ * The outline of the document: top-level functions, structs (with their
+ * fields), enums (with their variants), traits (with their method
+ * signatures) and impl blocks (with their methods), each with the range of
+ * the declaration and of its name.
+ */
+export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
+  const symbols: DocumentSymbol[] = [];
+  for (const item of doc.module.items) {
+    switch (item.kind) {
+      case "FnDecl": {
+        if (item.name === "<error>") break;
+        const range = spanToRange(doc.text, item.span);
+        const selectionRange = ensureSelectionInsideRange(
+          spanToRange(doc.text, item.nameSpan),
+          range,
+        );
+        const sig = doc.analysis?.functions.get(item.name);
+        symbols.push({
+          name: item.name,
+          detail: formatFnDetail(item, sig),
+          kind: SymbolKind.Function,
+          range,
+          selectionRange,
+        });
+        break;
+      }
+      case "StructDecl": {
+        if (item.name === "<error>") break;
+        const range = spanToRange(doc.text, item.span);
+        const selectionRange = ensureSelectionInsideRange(
+          spanToRange(doc.text, item.nameSpan),
+          range,
+        );
+        const symbol: DocumentSymbol = {
+          name: item.name,
+          detail: "struct",
+          kind: SymbolKind.Struct,
+          range,
+          selectionRange,
+        };
+        if (item.fields.length > 0) {
+          symbol.children = item.fields.map((field) => {
+            const fieldRange = ensureSelectionInsideRange(
+              spanToRange(doc.text, field.span),
+              range,
+            );
+            const fieldSel = ensureSelectionInsideRange(
+              spanToRange(doc.text, field.nameSpan),
+              fieldRange,
+            );
+            return {
+              name: field.name,
+              detail: formatTypeExpr(field.type),
+              kind: SymbolKind.Field,
+              range: fieldRange,
+              selectionRange: fieldSel,
+            };
+          });
+        }
+        symbols.push(symbol);
+        break;
+      }
+      case "EnumDecl": {
+        if (item.name === "<error>") break;
+        const range = spanToRange(doc.text, item.span);
+        const selectionRange = ensureSelectionInsideRange(
+          spanToRange(doc.text, item.nameSpan),
+          range,
+        );
+        const symbol: DocumentSymbol = {
+          name: item.name,
+          detail: "enum",
+          kind: SymbolKind.Enum,
+          range,
+          selectionRange,
+        };
+        if (item.variants.length > 0) {
+          symbol.children = item.variants.map((variant) => {
+            const varRange = ensureSelectionInsideRange(
+              spanToRange(doc.text, variant.span),
+              range,
+            );
+            const varSel = ensureSelectionInsideRange(
+              spanToRange(doc.text, variant.nameSpan),
+              varRange,
+            );
+            const detail =
+              variant.payload !== undefined && variant.payload.length > 0
+                ? `(${variant.payload.map(formatTypeExpr).join(", ")})`
+                : item.name;
+            return {
+              name: variant.name,
+              detail,
+              kind: SymbolKind.EnumMember,
+              range: varRange,
+              selectionRange: varSel,
+            };
+          });
+        }
+        symbols.push(symbol);
+        break;
+      }
+      case "TraitDecl": {
+        if (item.name === "<error>") break;
+        const range = spanToRange(doc.text, item.span);
+        const selectionRange = ensureSelectionInsideRange(
+          spanToRange(doc.text, item.nameSpan),
+          range,
+        );
+        const symbol: DocumentSymbol = {
+          name: item.name,
+          detail: "trait",
+          kind: SymbolKind.Interface,
+          range,
+          selectionRange,
+        };
+        if (item.methods.length > 0) {
+          symbol.children = item.methods.map((method) => {
+            const methodRange = ensureSelectionInsideRange(
+              spanToRange(doc.text, method.span),
+              range,
+            );
+            const methodSel = ensureSelectionInsideRange(
+              spanToRange(doc.text, method.nameSpan),
+              methodRange,
+            );
+            const params = method.params
+              .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
+              .join(", ");
+            const ret =
+              method.returnType !== undefined
+                ? formatTypeExpr(method.returnType)
+                : "unit";
+            return {
+              name: method.name,
+              detail: `(${params}) -> ${ret}`,
+              kind: SymbolKind.Method,
+              range: methodRange,
+              selectionRange: methodSel,
+            };
+          });
+        }
+        symbols.push(symbol);
+        break;
+      }
+      case "ImplDecl": {
+        const target = formatTypeExpr(item.targetType);
+        if (target === "<error>") break;
+        const range = spanToRange(doc.text, item.span);
+        // An impl block names a trait and a type instead of one identifier;
+        // the trait name, when present, is where the selection goes.
+        const nameSpan = item.traitNameSpan ?? item.targetType.span;
+        const selectionRange = ensureSelectionInsideRange(
+          spanToRange(doc.text, nameSpan),
+          range,
+        );
+        const symbol: DocumentSymbol = {
+          name: item.traitName !== undefined ? `${item.traitName} for ${target}` : target,
+          detail: "impl",
+          // The LSP kind set has no impl; clients render Class as a
+          // container of methods, which is what an impl block is.
+          kind: SymbolKind.Class,
+          range,
+          selectionRange,
+        };
+        if (item.methods.length > 0) {
+          symbol.children = item.methods
+            .filter((method) => method.name !== "<error>")
+            .map((method) => {
+              const methodRange = ensureSelectionInsideRange(
+                spanToRange(doc.text, method.span),
+                range,
+              );
+              const methodSel = ensureSelectionInsideRange(
+                spanToRange(doc.text, method.nameSpan),
+                methodRange,
+              );
+              return {
+                name: method.name,
+                detail: formatFnDetail(method),
+                kind: SymbolKind.Method,
+                range: methodRange,
+                selectionRange: methodSel,
+              };
+            });
+        }
+        symbols.push(symbol);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  return symbols;
+}
+
+// ---------------------------------------------------------------------------
+// References & Rename
+// ---------------------------------------------------------------------------
+
+/** What kind of declaration the symbol under the cursor is. */
+export type RenameTargetKind =
+  | "local" // parameters, lets, pattern bindings, loop variables, closure parameters
+  | "fn"
+  | "struct"
+  | "enum"
+  | "variant"
+  | "trait";
+
+/**
+ * The symbol a rename or a references query resolves to. Its identity across
+ * the document is the declaration's name span: two occurrences belong to the
+ * same symbol exactly when their resolutions name the same span, which is
+ * what makes the queries shadowing-aware.
+ */
+export interface RenameTarget {
+  kind: RenameTargetKind;
+  name: string;
+  /** The declaration's name span, half-open offsets into `doc.text`. */
+  nameSpan: Span;
+}
+
+/**
+ * The outcome of resolving one identifier position for rename. `undefined`
+ * means the position is a plain name use whose owner the lexical scope and
+ * the top-level declarations decide; `null` means the position is
+ * definitively not renamable (a field, a type position, a module-qualified
+ * segment) and must not fall through.
+ */
+type TargetLookup = RenameTarget | null | undefined;
+
+function sameSpan(a: Span, b: Span): boolean {
+  return a.start === b.start && a.end === b.end;
+}
+
+/** Whether `name` is a module loaded anywhere in the document's project. */
+function isProjectModuleName(doc: AnalysisDoc, name: string): boolean {
+  return doc.project?.modules.some((m) => m.name === name) ?? false;
+}
+
+/**
+ * What the identifier at a context position is, mirroring
+ * `definitionFromContext` in the server: declaration names resolve to
+ * themselves, type positions to the struct or enum they name, paths to the
+ * enum or variant they qualify. Field positions are refused outright: a
+ * rename there would silently hit an unrelated local of the same name, which
+ * hover tolerates but rename must not. Module-qualified segments resolve in
+ * the imported file, which a single-document rename cannot edit, so they are
+ * not renamable here either.
+ */
+function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): TargetLookup {
+  switch (ctx.kind) {
+    case "fnDecl":
+      return { kind: "fn", name: ctx.decl.name, nameSpan: ctx.decl.nameSpan };
+    case "structDecl":
+      return { kind: "struct", name: ctx.decl.name, nameSpan: ctx.decl.nameSpan };
+    case "enumDecl":
+      return { kind: "enum", name: ctx.decl.name, nameSpan: ctx.decl.nameSpan };
+    case "enumVariantDecl":
+      return { kind: "variant", name: ctx.variant.name, nameSpan: ctx.variant.nameSpan };
+    case "fieldAccess":
+    case "structLitField":
+    case "structFieldDecl":
+      // Fields are not renamable: their occurrences (`obj.field`, struct
+      // literal names) resolve by type, not by scope, and this module's scope
+      // walk would misread them.
+      return null;
+    case "type": {
+      if (ctx.name.includes("::")) return null;
+      const structDecl = findStructDecl(doc.module, word);
+      if (structDecl !== undefined) {
+        return { kind: "struct", name: structDecl.name, nameSpan: structDecl.nameSpan };
+      }
+      const enumDecl = findEnumDecl(doc.module, word);
+      if (enumDecl !== undefined) {
+        return { kind: "enum", name: enumDecl.name, nameSpan: enumDecl.nameSpan };
+      }
+      // A type position is never a variable: primitives and unknown names
+      // stop here instead of falling through to the lexical scope.
+      return null;
+    }
+    case "structLitName": {
+      if (ctx.structName.includes("::")) return null;
+      const structDecl = findStructDecl(doc.module, ctx.structName);
+      return structDecl !== undefined
+        ? { kind: "struct", name: structDecl.name, nameSpan: structDecl.nameSpan }
+        : null;
+    }
+    case "path": {
+      const seg0 = ctx.expr.segments[0];
+      const seg1 = ctx.expr.segments[1];
+      // Module-qualified (`vec::make`, `vec::Color::Red`): the declaration
+      // lives in the imported file, outside a single-document rename.
+      if (
+        seg0 !== undefined &&
+        ctx.expr.segments.length >= 2 &&
+        ctx.expr.segments.length <= 3 &&
+        importedModule(doc, seg0) !== undefined
+      ) {
+        return null;
+      }
+      // A module loaded in the project but not imported here (the
+      // "not imported" diagnostic case): equally out of reach.
+      if (seg0 !== undefined && ctx.expr.segments.length >= 2 && isProjectModuleName(doc, seg0)) {
+        return null;
+      }
+      if (seg0 !== undefined && word === seg0) {
+        const enumDecl = findEnumDecl(doc.module, seg0);
+        if (enumDecl !== undefined) {
+          return { kind: "enum", name: enumDecl.name, nameSpan: enumDecl.nameSpan };
+        }
+      }
+      if (seg0 !== undefined && seg1 !== undefined && word === seg1) {
+        const enumDecl = findEnumDecl(doc.module, seg0);
+        const variant = enumDecl?.variants.find((v) => v.name === seg1);
+        if (enumDecl !== undefined && variant !== undefined) {
+          return { kind: "variant", name: variant.name, nameSpan: variant.nameSpan };
+        }
+      }
+      // A single-segment path is an ordinary name use: the caller resolves it
+      // through the lexical scope and the top-level declarations. A qualified
+      // path that matched neither segment never does — its segments name
+      // module items, not locals.
+      return ctx.expr.segments.length >= 2 ? null : undefined;
+    }
+    case "variantPat": {
+      // Qualified pattern (`vec::Color::Red`): the declaration is in the
+      // imported file, outside a single-document rename.
+      const enumName = ctx.pat.enumName;
+      if (enumName !== undefined && enumName.includes("::")) return null;
+      if (enumName !== undefined && word === enumName) {
+        const enumDecl = findEnumDecl(doc.module, enumName);
+        if (enumDecl !== undefined) {
+          return { kind: "enum", name: enumDecl.name, nameSpan: enumDecl.nameSpan };
+        }
+      }
+      if (enumName !== undefined && word === ctx.pat.variantName) {
+        const enumDecl = findEnumDecl(doc.module, enumName);
+        const variant = enumDecl?.variants.find((v) => v.name === ctx.pat.variantName);
+        if (enumDecl !== undefined && variant !== undefined) {
+          return { kind: "variant", name: variant.name, nameSpan: variant.nameSpan };
+        }
+      }
+      return undefined;
+    }
+  }
+}
+
+/**
+ * What the identifier `word` at `offset` (the start of its token) resolves
+ * to, if anything. Resolution mirrors go-to-definition: the AST context
+ * first, then the lexical scope inside the enclosing function, then the
+ * top-level declarations — so a local of the same name shadows a top-level
+ * one exactly as the checker sees it.
+ */
+function resolveIdent(doc: AnalysisDoc, offset: number, word: string): RenameTarget | null {
+  const ctx = findAstContext(doc.module, offset);
+  if (ctx !== undefined) {
+    const target = targetFromContext(doc, ctx, word);
+    if (target !== undefined) return target;
+    // undefined: a plain name use — scope and declarations decide below.
+  }
+
+  const enclosingFn = findEnclosingFn(doc.module, offset);
+  if (enclosingFn !== undefined) {
+    const locals = collectVisibleLocals(enclosingFn, offset, doc.analysis);
+    const local = locals.get(word);
+    if (local !== undefined) {
+      return { kind: "local", name: local.name, nameSpan: local.nameSpan };
+    }
+  }
+
+  const fnDecl = findFnDecl(doc.module, word);
+  if (fnDecl !== undefined) {
+    return { kind: "fn", name: fnDecl.name, nameSpan: fnDecl.nameSpan };
+  }
+  const structDecl = findStructDecl(doc.module, word);
+  if (structDecl !== undefined) {
+    return { kind: "struct", name: structDecl.name, nameSpan: structDecl.nameSpan };
+  }
+  const enumDecl = findEnumDecl(doc.module, word);
+  if (enumDecl !== undefined) {
+    return { kind: "enum", name: enumDecl.name, nameSpan: enumDecl.nameSpan };
+  }
+  for (const item of doc.module.items) {
+    if (item.kind === "EnumDecl") {
+      const variant = item.variants.find((v) => v.name === word);
+      if (variant !== undefined) {
+        return { kind: "variant", name: variant.name, nameSpan: variant.nameSpan };
+      }
+    }
+  }
+  // Traits have no value uses, but type-parameter bounds (`fn f[T: Draw]`)
+  // and impl headers (`impl Draw for Counter`) name them like any identifier.
+  for (const item of doc.module.items) {
+    if (item.kind === "TraitDecl" && item.name === word) {
+      return { kind: "trait", name: item.name, nameSpan: item.nameSpan };
+    }
+  }
+  return null;
+}
+
+/**
+ * What the position renames, or null when it is not on a renamable symbol
+ * (whitespace, a string literal, a keyword, a field, a builtin, a
+ * module-qualified segment). Pure: reads the analysis tables only.
+ */
+export function resolveRenameTargetAt(doc: AnalysisDoc, position: LspPosition): RenameTarget | null {
+  const offset = positionToOffset(doc.text, position);
+  const token = findTokenAtOffset(doc.tokens, doc.text, offset);
+  if (token === undefined || token.kind !== "Ident") return null;
+  return resolveIdent(doc, token.span.start, token.text);
+}
+
+/**
+ * Every occurrence of `target` in the document, declaration first position
+ * included only when `includeDeclaration`. Each identifier token whose text
+ * matches is resolved exactly like the cursor position would be, so an inner
+ * binding of the same name is never counted for the shadowed outer one.
+ * Occurrences are returned in source order. Rename and references are
+ * user-triggered requests (not per-keystroke), so resolving each of the —
+ * typically few — matching tokens against the shared analysis tables is
+ * comfortably fast.
+ */
+export function collectReferences(
+  doc: AnalysisDoc,
+  target: RenameTarget,
+  includeDeclaration: boolean,
+): Span[] {
+  const found: Span[] = [];
+  for (const token of doc.tokens) {
+    if (token.kind !== "Ident" || token.text !== target.name) continue;
+    const resolved = resolveIdent(doc, token.span.start, token.text);
+    if (resolved === null || !sameSpan(resolved.nameSpan, target.nameSpan)) continue;
+    const isDeclaration = sameSpan(token.span, target.nameSpan);
+    if (isDeclaration && !includeDeclaration) continue;
+    found.push(token.span);
+  }
+  return found;
+}
+
+/**
+ * The error message for an unusable rename target name, or undefined when
+ * `name` is a legal rho identifier that is not a keyword.
+ */
+export function validateRenameName(name: string): string | undefined {
+  if (name.length === 0) return "the new name is empty";
+  const firstIsDigit = name.charCodeAt(0) >= 48 && name.charCodeAt(0) <= 57;
+  if (firstIsDigit || [...name].some((ch) => !isIdentCharCode(ch.charCodeAt(0)))) {
+    return `'${name}' is not a valid identifier`;
+  }
+  if (RHO_KEYWORDS.includes(name)) return `'${name}' is a reserved keyword`;
+  return undefined;
+}
+
+/**
+ * The text edits that rename every occurrence of `target` to `newName`, in
+ * ascending position order (disjoint ranges, ready for a WorkspaceEdit).
+ * Empty when the position is not renamable; call `validateRenameName` for
+ * the new name first.
+ */
+export function renameEditsAt(
+  doc: AnalysisDoc,
+  position: LspPosition,
+  newName: string,
+): LspTextEdit[] {
+  const target = resolveRenameTargetAt(doc, position);
+  if (target === null) return [];
+  return collectReferences(doc, target, true).map((span) => ({
+    range: spanToRange(doc.text, span),
+    newText: newName,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Document Highlights
+// ---------------------------------------------------------------------------
+
+/** LSP `DocumentHighlightKind` values, as the protocol numbers them. */
+export const DocumentHighlightKind = {
+  Text: 0,
+  Read: 1,
+  Write: 2,
+} as const;
+
+/** One occurrence of the symbol under the cursor, with its access kind. */
+export interface DocumentHighlight {
+  range: LspRange;
+  kind?: number;
+}
+
+/**
+ * Where a name is provably written or introduced, keyed by span start (name
+ * spans never share one). Writes are assignment targets (`x = ` and the whole
+ * `+=` family) and `let` declarations' initial bindings. Every other binding
+ * introduction — parameters, loop variables, pattern bindings, closure
+ * parameters — plus declaration names are neither reads nor writes.
+ */
+interface OccurrenceKinds {
+  writes: Set<number>;
+  plainBindings: Set<number>;
+  declNames: Set<number>;
+}
+
+function collectKindsInPattern(pattern: Pattern, kinds: OccurrenceKinds): void {
+  switch (pattern.kind) {
+    case "IdentPat":
+      kinds.plainBindings.add(pattern.span.start);
+      return;
+    case "VariantPat":
+      for (const field of pattern.fields) collectKindsInPattern(field, kinds);
+      return;
+    case "StructPat":
+      for (const field of pattern.fields) collectKindsInPattern(field.pattern, kinds);
+      return;
+    case "OrPat":
+      for (const alt of pattern.alts) collectKindsInPattern(alt, kinds);
+      return;
+    default:
+      return;
+  }
+}
+
+function collectKindsInExpr(expr: Expr, kinds: OccurrenceKinds): void {
+  switch (expr.kind) {
+    case "UnaryExpr":
+      collectKindsInExpr(expr.operand, kinds);
+      return;
+    case "BinaryExpr":
+      collectKindsInExpr(expr.left, kinds);
+      collectKindsInExpr(expr.right, kinds);
+      return;
+    case "CallExpr":
+      collectKindsInExpr(expr.callee, kinds);
+      for (const arg of expr.args) collectKindsInExpr(arg, kinds);
+      return;
+    case "FieldExpr":
+      collectKindsInExpr(expr.object, kinds);
+      return;
+    case "TryExpr":
+    case "CastExpr":
+      collectKindsInExpr(expr.expr, kinds);
+      return;
+    case "InterpStringExpr":
+      for (const part of expr.parts) {
+        if (part.kind === "expr") collectKindsInExpr(part.expr, kinds);
+      }
+      return;
+    case "StructLitExpr":
+      for (const field of expr.fields) collectKindsInExpr(field.value, kinds);
+      return;
+    case "BlockExpr":
+      collectKindsInBlock(expr, kinds);
+      return;
+    case "IfExpr":
+      collectKindsInExpr(expr.cond, kinds);
+      collectKindsInBlock(expr.thenBranch, kinds);
+      if (expr.elseBranch !== undefined) {
+        if (expr.elseBranch.kind === "IfExpr") collectKindsInExpr(expr.elseBranch, kinds);
+        else collectKindsInBlock(expr.elseBranch, kinds);
+      }
+      return;
+    case "MatchExpr":
+      collectKindsInExpr(expr.scrutinee, kinds);
+      for (const arm of expr.arms) {
+        collectKindsInPattern(arm.pattern, kinds);
+        if (arm.guard !== undefined) collectKindsInExpr(arm.guard, kinds);
+        collectKindsInExpr(arm.body, kinds);
+      }
+      return;
+    case "ClosureExpr":
+      for (const param of expr.params) kinds.plainBindings.add(param.nameSpan.start);
+      collectKindsInBlock(expr.body, kinds);
+      return;
+    default:
+      return;
+  }
+}
+
+function collectKindsInBlock(block: BlockExpr, kinds: OccurrenceKinds): void {
+  for (const stmt of block.stmts) collectKindsInStmt(stmt, kinds);
+  if (block.tail !== undefined) collectKindsInExpr(block.tail, kinds);
+}
+
+function collectKindsInStmt(stmt: Stmt, kinds: OccurrenceKinds): void {
+  switch (stmt.kind) {
+    case "LetStmt":
+      kinds.writes.add(stmt.nameSpan.start);
+      collectKindsInExpr(stmt.init, kinds);
+      return;
+    case "AssignStmt":
+      // A `VarTarget`'s span is the variable name itself; a field target
+      // writes the field, so its base object is still just read.
+      if (stmt.target.kind === "VarTarget") kinds.writes.add(stmt.target.span.start);
+      else collectKindsInExpr(stmt.target.object, kinds);
+      collectKindsInExpr(stmt.value, kinds);
+      return;
+    case "WhileStmt":
+      collectKindsInExpr(stmt.cond, kinds);
+      collectKindsInBlock(stmt.body, kinds);
+      return;
+    case "ForStmt":
+      kinds.plainBindings.add(stmt.nameSpan.start);
+      if (stmt.iterable.kind === "range") {
+        collectKindsInExpr(stmt.iterable.start, kinds);
+        collectKindsInExpr(stmt.iterable.end, kinds);
+      } else {
+        collectKindsInExpr(stmt.iterable.expr, kinds);
+      }
+      collectKindsInBlock(stmt.body, kinds);
+      return;
+    case "ReturnStmt":
+      if (stmt.value !== undefined) collectKindsInExpr(stmt.value, kinds);
+      return;
+    case "ExprStmt":
+      collectKindsInExpr(stmt.expr, kinds);
+      return;
+    default:
+      return;
+  }
+}
+
+function collectKindsInFn(fn: FnDecl, kinds: OccurrenceKinds): void {
+  for (const param of fn.params) kinds.plainBindings.add(param.nameSpan.start);
+  collectKindsInBlock(fn.body, kinds);
+}
+
+function occurrenceKindsOf(doc: AnalysisDoc): OccurrenceKinds {
+  const kinds: OccurrenceKinds = {
+    writes: new Set(),
+    plainBindings: new Set(),
+    declNames: new Set(),
+  };
+  for (const item of doc.module.items) {
+    switch (item.kind) {
+      case "FnDecl":
+        kinds.declNames.add(item.nameSpan.start);
+        collectKindsInFn(item, kinds);
+        break;
+      case "StructDecl":
+        kinds.declNames.add(item.nameSpan.start);
+        for (const field of item.fields) kinds.declNames.add(field.nameSpan.start);
+        break;
+      case "EnumDecl":
+        kinds.declNames.add(item.nameSpan.start);
+        for (const variant of item.variants) kinds.declNames.add(variant.nameSpan.start);
+        break;
+      case "TraitDecl":
+        kinds.declNames.add(item.nameSpan.start);
+        for (const method of item.methods) {
+          kinds.declNames.add(method.nameSpan.start);
+          for (const param of method.params) kinds.plainBindings.add(param.nameSpan.start);
+        }
+        break;
+      case "ImplDecl":
+        for (const method of item.methods) {
+          kinds.declNames.add(method.nameSpan.start);
+          collectKindsInFn(method, kinds);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  return kinds;
+}
+
+/**
+ * Every occurrence of the symbol under the cursor, with Read/Write where the
+ * analysis can tell them apart: assignment targets and `let` bindings' names
+ * are writes (kind Write), plain name uses are reads (kind Read), and
+ * introductions the list does not provably cover — parameters, loop and
+ * pattern bindings, declaration names of functions and types — carry no kind.
+ * Returns [] when the position is not on a highlightable symbol (whitespace,
+ * a keyword, a string, a field). Pure: reads the analysis tables only.
+ */
+export function documentHighlightsAt(doc: AnalysisDoc, position: LspPosition): DocumentHighlight[] {
+  const target = resolveRenameTargetAt(doc, position);
+  if (target === null) return [];
+  const spans = collectReferences(doc, target, true);
+  if (spans.length === 0) return [];
+  const kinds = occurrenceKindsOf(doc);
+  return spans.map((span) => {
+    const highlight: DocumentHighlight = { range: spanToRange(doc.text, span) };
+    let kind: number | undefined;
+    if (kinds.writes.has(span.start)) {
+      kind = DocumentHighlightKind.Write;
+    } else if (!kinds.plainBindings.has(span.start) && !kinds.declNames.has(span.start)) {
+      kind = DocumentHighlightKind.Read;
+    }
+    if (kind !== undefined) highlight.kind = kind;
+    return highlight;
+  });
+}

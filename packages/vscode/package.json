@@ -1,0 +1,94 @@
+{
+  "name": "rho",
+  "displayName": "rho",
+  "description": "Language support (syntax highlighting, language configuration, and LSP client) for the rho programming language.",
+  "version": "0.1.0",
+  "publisher": "play-rho",
+  "license": "MIT",
+  "type": "commonjs",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "rho",
+    "wasm",
+    "webassembly",
+    "language",
+    "lsp"
+  ],
+  "activationEvents": [
+    "onLanguage:rho"
+  ],
+  "main": "./dist/extension.js",
+  "files": [
+    "dist",
+    "syntaxes",
+    "language-configuration.json"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "rho",
+        "aliases": [
+          "rho",
+          "Rho"
+        ],
+        "extensions": [
+          ".rho"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "rho",
+        "scopeName": "source.rho",
+        "path": "./syntaxes/rho.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "rho.restartServer",
+        "title": "rho: Restart Language Server"
+      }
+    ],
+    "configuration": {
+      "title": "rho",
+      "properties": {
+        "rho.lsp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the rho Language Server (rho-lsp)."
+        },
+        "rho.lsp.path": {
+          "type": "string",
+          "default": "rho-lsp",
+          "description": "Path or command name for the rho-lsp executable."
+        },
+        "rho.lsp.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Additional command-line arguments passed to rho-lsp."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "smoke": "RHO_VSCODE_SMOKE=1 node --test test/smoke.test.mjs",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  },
+  "devDependencies": {
+    "@play-rho/compiler": "workspace:*",
+    "@types/vscode": "1.85.0",
+    "@vscode/test-electron": "^3.1.0"
+  }
+}

@@ -1,0 +1,967 @@
+/**
+ * Black-box tests of the `rho` command line: each run starts the built CLI as
+ * a new process, exactly the way a user does.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { VERSION, instantiateRho } from "@play-rho/compiler";
+
+const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+const EXAMPLES = fileURLToPath(new URL("../../../examples/", import.meta.url));
+
+/** Run the CLI and return its exit status and output. */
+function rho(...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+}
+
+/** Run the CLI with bytes piped to its stdin. */
+function rhoWithStdin(input, ...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", input });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+}
+
+/** Run the CLI from inside `dir`, so `rho test` discovery sees that tree. */
+function rhoIn(dir, ...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+}
+
+/** Run `body` with a scratch directory, removed afterwards. */
+async function inScratch(body) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-cli-"));
+  try {
+    return await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const hasWasmtime = spawnSync("wasmtime", ["--version"], { encoding: "utf8" }).status === 0;
+
+describe("rho CLI", () => {
+  it("prints its version and usage", () => {
+    assert.equal(rho("--version").stdout, `rho ${VERSION}\n`);
+    const help = rho("--help");
+    assert.equal(help.status, 0);
+    for (const command of ["rho build", "rho check", "rho run", "rho test", "rho fmt"]) {
+      assert.ok(help.stdout.includes(command), `usage should list '${command}'`);
+    }
+  assert.match(help.stdout, /stdin is read in full before the program starts; pipe input or press Ctrl-D/);
+  assert.match(help.stdout, /rho test: with no paths, every \*\.test\.rho under the current directory runs/);
+  assert.match(help.stdout, /rho fmt: with no paths, every \*\.rho under the current directory is formatted/);
+});
+
+  it("rejects an unknown command, a missing file argument and a missing file", () => {
+    const unknown = rho("frobnicate");
+    assert.equal(unknown.status, 1);
+    assert.match(unknown.stderr, /unknown command 'frobnicate'/);
+
+    assert.equal(rho("check").status, 1);
+    assert.equal(rho("build").status, 1);
+    assert.equal(rho("run").status, 1);
+
+    const missing = rho("check", join(tmpdir(), "rho-does-not-exist.rho"));
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /failed to read/);
+  });
+
+  it("rejects unknown flags on every command, naming what it accepts", () =>
+    inScratch((dir) => {
+      const file = join(dir, "small.rho");
+      writeFileSync(file, "fn main() -> i32 { 0 }\n");
+
+      // The shape of the old defect: `rho build x.rho --out y.wasm` once
+      // wrote out.wasm as if no flag had been given.
+      const out = join(dir, "out.wasm");
+      const build = rho("build", file, "--out", out);
+      assert.equal(build.status, 1);
+      assert.match(build.stderr, /error: unknown flag '--out' for 'rho build'/);
+      assert.match(build.stderr, /accepted flags: -o <out\.wasm>/);
+      assert.equal(existsSync(out), false, "nothing should be written");
+
+      const check = rho("check", file, "--strict");
+      assert.equal(check.status, 1);
+      assert.match(check.stderr, /error: unknown flag '--strict' for 'rho check'/);
+
+      const run = rho("run", file, "--jit");
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /error: unknown flag '--jit' for 'rho run'/);
+      assert.match(run.stderr, /accepted flags: --wasmtime/);
+
+      const fmt = rho("fmt", file, "--in-place");
+      assert.equal(fmt.status, 1);
+      assert.match(fmt.stderr, /error: unknown flag '--in-place' for 'rho fmt'/);
+      assert.match(fmt.stderr, /accepted flags: --check/);
+
+      const test = rho("test", file, "--parallel");
+      assert.equal(test.status, 1);
+      assert.match(test.stderr, /error: unknown flag '--parallel' for 'rho test'/);
+      assert.match(test.stderr, /accepted flags: --wasmtime, --list/);
+    }));
+
+  it("rejects '-o' without a value and more than one input file", () =>
+    inScratch((dir) => {
+      const file = join(dir, "small.rho");
+      writeFileSync(file, "fn main() -> i32 { 0 }\n");
+      const other = join(dir, "other.rho");
+      writeFileSync(other, "fn main() -> i32 { 1 }\n");
+
+      const noValue = rho("build", file, "-o");
+      assert.equal(noValue.status, 1);
+      assert.match(noValue.stderr, /error: flag '-o' needs a value/);
+
+      const twoChecked = rho("check", file, other);
+      assert.equal(twoChecked.status, 1);
+      assert.ok(
+        twoChecked.stderr.includes(`error: unexpected argument '${other}'`),
+        twoChecked.stderr,
+      );
+
+      const twoBuilt = rho("build", file, other);
+      assert.equal(twoBuilt.status, 1);
+      assert.match(twoBuilt.stderr, /error: unexpected argument/);
+    }));
+
+  it("check: accepts the examples and prints '<file>: ok'", () => {
+    // The command the website's "Get started" section shows.
+    const file = join(EXAMPLES, "03-result.rho");
+    const result = rho("check", file);
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, `${file}: ok\n`);
+  });
+
+  it("check: reports every type error once, with line, source and caret", () =>
+    inScratch((dir) => {
+      const file = join(dir, "broken.rho");
+      writeFileSync(
+        file,
+        'fn main() -> i32 {\n  let x: i32 = "text";\n  let y: bool = 1;\n  x\n}\n',
+      );
+      const result = rho("check", file);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, /(?:^|\/)broken\.rho:2:16: error\[E0200\]: initializing 'x': expected 'i32', found 'string'$/m);
+      assert.match(result.stderr, /(?:^|\/)broken\.rho:3:17: error\[E0200\]: initializing 'y': expected 'bool', found 'i32'$/m);
+      assert.match(result.stderr, /\n2 \| {3}let x: i32 = "text";\n  \| {16}\^{6}\n/);
+    }));
+
+  it("build: writes a module that runs, to the requested path", () =>
+    inScratch(async (dir) => {
+      const out = join(dir, "nested", "fib.wasm");
+      const result = rho("build", join(EXAMPLES, "01-fibonacci.rho"), "-o", out);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /wrote .*fib\.wasm \(\d+ bytes\)\n$/);
+
+      const instance = await instantiateRho(readFileSync(out));
+      assert.equal(instance.exports.main(), 55);
+      assert.equal(instance.exports.__rho_live_objects(), 0);
+    }));
+
+  it("build: fails without writing when the program does not compile", () =>
+    inScratch((dir) => {
+      const file = join(dir, "bad.rho");
+      writeFileSync(file, 'fn main() -> i32 {\n  "no"\n}\n');
+      const out = join(dir, "out.wasm");
+      const result = rho("build", file, "-o", out);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /error\[E0200\]: block value: expected 'i32', found 'string'/);
+      assert.equal(existsSync(out), false, "no module should be written");
+    }));
+
+  it("build: reports an unwritable output path as one clean error", () =>
+    inScratch((dir) => {
+      const out = join(dir, "already-a-directory");
+      mkdirSync(out);
+      const result = rho("build", join(EXAMPLES, "01-fibonacci.rho"), "-o", out);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /^error: failed to write '.*already-a-directory': /);
+      assert.equal(result.stderr.split("\n").length, 2, "one message, no stack trace");
+    }));
+
+  it("run: prints what main() returns and exits with it, truncated to 0..255", () => {
+    // The other command the website shows. The exit status is main's return
+    // value like process.exit semantics (0..255), matching an i32 result.
+    const result = rho("run", join(EXAMPLES, "01-fibonacci.rho"));
+    assert.equal(result.status, 55);
+    assert.equal(result.stdout, "55\n");
+    assert.equal(rho("run", join(EXAMPLES, "bench", "sum-loop.rho")).stdout, "500000500000\n");
+  });
+
+  it("run: prints what the program writes, stdout and stderr apart", () =>
+    inScratch((dir) => {
+      const file = join(dir, "hello.rho");
+      writeFileSync(
+        file,
+        'fn main() -> i32 {\n  println("hello");\n  println(3.5);\n  println(-0.0);\n  eprintln("to stderr");\n  0\n}\n',
+      );
+      const result = rho("run", file);
+      assert.equal(result.status, 0);
+      // The program has printed; its return value stays quiet.
+      assert.equal(result.stdout, "hello\n3.5\n-0\n");
+      assert.equal(result.stderr, "to stderr\n");
+    }));
+
+  it("run: prints a main() return value when the program writes nothing", () =>
+    inScratch((dir) => {
+      const file = join(dir, "quiet.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  7\n}\n");
+      const result = rho("run", file);
+      assert.equal(result.status, 7);
+      assert.equal(result.stdout, "7\n");
+    }));
+
+  it("run: a unit main exits 0, a negative or large i32 wraps to 0..255", () =>
+    inScratch((dir) => {
+      const unit = join(dir, "unit.rho");
+      writeFileSync(unit, "fn main() {\n  println(\"side effect\");\n}\n");
+      assert.equal(rho("run", unit).status, 0);
+
+      const negative = join(dir, "negative.rho");
+      writeFileSync(negative, "fn main() -> i32 {\n  -1\n}\n");
+      assert.equal(rho("run", negative).status, 255);
+
+      const large = join(dir, "large.rho");
+      writeFileSync(large, "fn main() -> i32 {\n  300\n}\n");
+      assert.equal(rho("run", large).status, 44);
+    }));
+
+  it("run: an i64 main's return is the exit status too, wrapped to 0..255", () =>
+    inScratch((dir) => {
+      const wide = join(dir, "wide.rho");
+      writeFileSync(wide, "fn main() -> i64 {\n  300\n}\n");
+      const result = rho("run", wide);
+      assert.equal(result.status, 44);
+      assert.equal(result.stdout, "300\n");
+
+      const huge = join(dir, "huge.rho");
+      writeFileSync(huge, "fn main() -> i64 {\n  4294967340\n}\n"); // 2^32 + 44
+      assert.equal(rho("run", huge).status, 44);
+    }));
+
+  it("run: pipes stdin to read_line(), which the program echoes and measures", () =>
+    inScratch((dir) => {
+      const file = join(dir, "echo.rho");
+      writeFileSync(
+        file,
+        'fn main() -> i32 {\n  let line = read_line();\n  print(line);\n  print("\\n");\n  str_len(line)\n}\n',
+      );
+      const result = rhoWithStdin("hello rho\n", "run", file);
+      assert.equal(result.status, 9, `stdout: ${JSON.stringify(result.stdout)} stderr: ${result.stderr}`);
+      assert.equal(result.stdout, "hello rho\n");
+
+      // A second call sees only the first line of the same pipe.
+      const firstOnly = rhoWithStdin("first line\nsecond line\n", "run", file);
+      assert.equal(firstOnly.status, 10);
+      assert.equal(firstOnly.stdout, "first line\n");
+
+      // CRLF endings are stripped, and empty stdin reads as an empty string.
+      const crlf = rhoWithStdin("crlf line\r\n", "run", file);
+      assert.equal(crlf.status, 9);
+      assert.equal(crlf.stdout, "crlf line\n");
+
+      const empty = rhoWithStdin("", "run", file);
+      assert.equal(empty.status, 0);
+      assert.equal(empty.stdout, "\n");
+    }));
+
+  it("run: stdin laws — one 200KB line, binary garbage, and empty stdin", () =>
+    inScratch((dir) => {
+      const file = join(dir, "echolen.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  let line = read_line();\n  println(line.len());\n  0\n}\n");
+
+      // A single 200,000-byte line is served across four 64 KiB stdin chunk
+      // refills before the newline; read_line must hand back the whole line.
+      const big = spawnSync(process.execPath, [CLI, "run", file], {
+        encoding: "utf8",
+        input: Buffer.concat([Buffer.alloc(200000, 0x78), Buffer.from("\n")]),
+      });
+      assert.equal(big.status, 0, `stderr: ${big.stderr}`);
+      assert.equal(big.stdout, "200000\n");
+
+      // NUL and invalid UTF-8 bytes reach the program unchanged (no crash, no
+      // replacement characters): a 9-byte garbage line measures as length 9.
+      const garbage = spawnSync(process.execPath, [CLI, "run", file], {
+        encoding: "utf8",
+        input: Buffer.from([0x00, 0xc0, 0xc1, 0xf5, 0xff, 0x80, 0xed, 0xa0, 0x80, 0x0a]),
+      });
+      assert.equal(garbage.status, 0, `stderr: ${garbage.stderr}`);
+      assert.equal(garbage.stdout, "9\n");
+
+      // Empty stdin gives read_line() the empty string, length 0.
+      const empty = spawnSync(process.execPath, [CLI, "run", file], { encoding: "utf8", input: "" });
+      assert.equal(empty.status, 0, `stderr: ${empty.stderr}`);
+      assert.equal(empty.stdout, "0\n");
+    }));
+
+  it("run --wasmtime: reads piped stdin the same way", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+    inScratch((dir) => {
+      const file = join(dir, "echo.rho");
+      writeFileSync(
+        file,
+        'fn main() -> i32 {\n  let line = read_line();\n  print(line);\n  print("\\n");\n  0\n}\n',
+      );
+      const result = rhoWithStdin("wasmtime was fed this line\n", "run", file, "--wasmtime");
+      assert.equal(result.status, 0);
+      assert.match(result.stdout, /wasmtime was fed this line\n/);
+    }));
+
+  it("run --wasmtime: prints what the program writes", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+    inScratch((dir) => {
+      const file = join(dir, "hello.rho");
+      writeFileSync(file, 'fn main() -> i32 {\n  println("hello");\n  println(3.5);\n  0\n}\n');
+      const result = rho("run", file, "--wasmtime");
+      assert.equal(result.status, 0);
+      assert.match(result.stdout, /hello\n/);
+      assert.match(result.stdout, /3\.5\n/);
+    }));
+
+  it("run: reports a trap and exits non-zero", () =>
+    inScratch((dir) => {
+      const file = join(dir, "zero.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n");
+      const result = rho("run", file);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /divide by zero/);
+    }));
+
+  it("run --wasmtime: exits with main()'s status like the Node.js path, with no experimental warning", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+    inScratch((dir) => {
+      const large = join(dir, "large.rho");
+      writeFileSync(large, "fn main() -> i32 {\n  300\n}\n");
+      const result = rho("run", large, "--wasmtime");
+      assert.equal(result.status, 44, `stderr: ${result.stderr}`);
+      assert.doesNotMatch(result.stderr, /experimental/i);
+
+      const unit = join(dir, "unit.rho");
+      writeFileSync(unit, "fn main() {\n  println(\"side effect\");\n}\n");
+      assert.equal(rho("run", unit, "--wasmtime").status, 0);
+    }));
+
+  it("run --wasmtime: runs the same module through wasmtime and leaves no temporary file", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () => {
+    const scratchDirs = () =>
+      readdirSync(tmpdir()).filter((name) => name.startsWith("rho-run-")).sort();
+    const before = scratchDirs();
+    const result = rho("run", join(EXAMPLES, "01-fibonacci.rho"), "--wasmtime");
+    // The status is main()'s return; wasmtime executes the module as a WASI
+    // command through its generated `_start`, so nothing is printed.
+    assert.equal(result.status, 55);
+    assert.equal(result.stdout, "");
+    assert.deepEqual(scratchDirs(), before, "the temporary module must be removed on every exit path");
+  });
+
+  it("fmt: reformats in place and keeps every comment", () =>
+    inScratch((dir) => {
+      const file = join(dir, "messy.rho");
+      writeFileSync(
+        file,
+        "// file comment\nfn   twice(n:i32)->i32{ // doc\n  // body\n  let y=n*2; // double\n  y\n}\n",
+      );
+      const result = rho("fmt", file);
+      assert.equal(result.status, 0);
+      assert.match(result.stdout, /formatted .*messy\.rho\n$/);
+      // A comment after `{` moves to its own line, inside the body it describes.
+      assert.equal(
+        readFileSync(file, "utf8"),
+        "// file comment\nfn twice(n: i32) -> i32 {\n  // doc\n  // body\n  let y = n * 2; // double\n  y\n}\n",
+      );
+    }));
+
+  it("fmt: a BOM'd CRLF file compiles and is normalized to BOM-less LF", () =>
+    inScratch((dir) => {
+      // Editors write the BOM and CRLF silently; `rho fmt` accepts the file
+      // (the lexer strips a leading BOM) and rewrites it in canonical form.
+      const file = join(dir, "bom.rho");
+      writeFileSync(file, Buffer.concat([
+        Buffer.from([0xef, 0xbb, 0xbf]),
+        Buffer.from("fn main() -> i32 {\r\n  0\r\n}\r\n", "utf8"),
+      ]));
+      const check = rho("fmt", file, "--check");
+      assert.equal(check.status, 1, `stderr: ${check.stderr}`);
+      assert.match(check.stderr, /not formatted/);
+
+      const formatted = rho("fmt", file);
+      assert.equal(formatted.status, 0, `stderr: ${formatted.stderr}`);
+      const after = readFileSync(file, "utf8");
+      assert.equal(after, "fn main() -> i32 {\n  0\n}\n", "BOM gone, LF endings, formatted");
+      assert.equal(rho("fmt", file, "--check").status, 0);
+      // And the rewritten file still runs.
+      assert.equal(rho("run", file).status, 0);
+    }));
+
+  it("fmt --check: exits 1 for unformatted source, 0 for formatted source", () =>
+    inScratch((dir) => {
+      const file = join(dir, "check.rho");
+      writeFileSync(file, "fn main()->i32{1}\n");
+      const dirty = rho("fmt", file, "--check");
+      assert.equal(dirty.status, 1);
+      assert.match(dirty.stderr, /not formatted/);
+      assert.equal(readFileSync(file, "utf8"), "fn main()->i32{1}\n", "--check must not write");
+
+      assert.equal(rho("fmt", file).status, 0);
+      assert.equal(rho("fmt", file, "--check").status, 0);
+    }));
+
+  it("fmt: leaves a file untouched, comment included, when a comment cannot be placed", () =>
+    inScratch((dir) => {
+      const file = join(dir, "interior.rho");
+      const source = "fn main() -> i32 {\n  let x = 1 + /* inside */ 2;\n  x\n}\n";
+      writeFileSync(file, source);
+      const result = rho("fmt", file);
+      assert.equal(result.status, 0);
+      assert.match(result.stderr, /left unchanged, 1 comment\(s\)/);
+      assert.equal(readFileSync(file, "utf8"), source);
+    }));
+
+  it("fmt: accepts the examples as they are, so they stay canonical", () => {
+    for (const example of ["01-fibonacci.rho", "04-collections.rho", "07-numbers.rho"]) {
+      assert.equal(rho("fmt", join(EXAMPLES, example), "--check").status, 0, example);
+    }
+  });
+
+  // A file nested far past the parser's nesting limit: the compiler reports
+  // it as a normal compile error, never as a raw JS stack overflow.
+  it("check: reports a too-deep file through the normal diagnostics path", () =>
+    inScratch((dir) => {
+      const file = join(dir, "deep.rho");
+      const source = `fn main() -> i32 { ${"(".repeat(5000)}1${")".repeat(5000)} }\n`;
+      writeFileSync(file, source);
+      const result = rho("check", file);
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /deep\.rho:1:\d+: error\[E0100\]: expression is nested too deeply/,
+      );
+      assert.ok(!result.stderr.includes("Maximum call stack"), result.stderr);
+      assert.ok(result.stderr.split("\n").length < 10, "one clean diagnostic, no cascade");
+    }));
+
+  it("fmt --check: rejects a too-deep file through the normal diagnostics path", () =>
+    inScratch((dir) => {
+      const file = join(dir, "deep.rho");
+      const source = `fn main() -> i32 { 0${"+1".repeat(5000)} }\n`;
+      writeFileSync(file, source);
+      const result = rho("fmt", file, "--check");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /error\[E0100\]: expression is nested too deeply/);
+      assert.ok(!result.stderr.includes("Maximum call stack"), result.stderr);
+      // The file is left untouched.
+      assert.equal(readFileSync(file, "utf8"), source);
+    }));
+
+  // ------------------------------------------------------------------
+  // rho fmt over many files: discovery, --check, per-file failures.
+  // ------------------------------------------------------------------
+
+  /**
+   * A *.rho tree exercising every discovery rule `rho fmt` shares with
+   * `rho test`: three found files at three depths, and everything the search
+   * must skip (each holding text that would fail the run if picked up).
+   */
+  function writeFormatTree(root) {
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, "a.rho"), "fn a()->i32{1}\n");
+    mkdirSync(join(root, "nested", "deep"), { recursive: true });
+    writeFileSync(join(root, "nested", "b.rho"), "fn b()->i32{2}\n");
+    writeFileSync(join(root, "nested", "deep", "c.rho"), "fn c()->i32{3}\n");
+    for (const skipped of [
+      join(root, "node_modules", "x.rho"),
+      join(root, "build", "y.rho"),
+      join(root, "dist", "y.rho"),
+      join(root, ".hidden", "z.rho"),
+      join(root, "nested", "notes.txt"),
+    ]) {
+      mkdirSync(dirname(skipped), { recursive: true });
+      writeFileSync(skipped, "this is not rho source\n");
+    }
+  }
+
+  it("fmt: formats several files in one run, with a summary line", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "a.rho"), "fn a()->i32{1}\n");
+      writeFileSync(join(dir, "b.rho"), "fn b() -> i32 {\n  2\n}\n");
+      writeFileSync(join(dir, "c.rho"), "fn c()->i32{3}\n");
+      const result = rhoIn(dir, "fmt", "a.rho", "b.rho", "c.rho");
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        result.stdout,
+        ["formatted a.rho", "formatted c.rho", "2 formatted, 1 already formatted", ""].join("\n"),
+      );
+      assert.equal(readFileSync(join(dir, "a.rho"), "utf8"), "fn a() -> i32 {\n  1\n}\n");
+      assert.equal(readFileSync(join(dir, "b.rho"), "utf8"), "fn b() -> i32 {\n  2\n}\n");
+    }));
+
+  it("fmt: a directory argument is searched for *.rho like rho test searches it", () =>
+    inScratch((dir) => {
+      writeFormatTree(join(dir, "code"));
+      const result = rhoIn(dir, "fmt", "code");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(
+        result.stdout,
+        [
+          "formatted code/a.rho",
+          "formatted code/nested/b.rho",
+          "formatted code/nested/deep/c.rho",
+          "3 formatted",
+          "",
+        ].join("\n"),
+      );
+      // What the search must skip stays untouched.
+      assert.equal(
+        readFileSync(join(dir, "code", "node_modules", "x.rho"), "utf8"),
+        "this is not rho source\n",
+      );
+    }));
+
+  it("fmt: with no paths the current directory is searched", () =>
+    inScratch((dir) => {
+      writeFormatTree(dir);
+      const result = rhoIn(dir, "fmt");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(
+        result.stdout,
+        [
+          "formatted a.rho",
+          "formatted nested/b.rho",
+          "formatted nested/deep/c.rho",
+          "3 formatted",
+          "",
+        ].join("\n"),
+      );
+    }));
+
+  it("fmt --check: verifies every file, names each offender, exits 1", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "ok.rho"), "fn ok() -> i32 {\n  1\n}\n");
+      writeFileSync(join(dir, "dirty.rho"), "fn dirty()->i32{2}\n");
+      writeFileSync(
+        join(dir, "interior.rho"),
+        "fn main() -> i32 {\n  let x = 1 + /* inside */ 2;\n  x\n}\n",
+      );
+      const result = rhoIn(dir, "fmt", "--check", ".");
+      assert.equal(result.status, 1);
+      assert.equal(
+        result.stdout,
+        [
+          "unformatted: dirty.rho",
+          "unplaced comments: interior.rho",
+          "1 formatted, 1 unformatted, 1 warning",
+          "",
+        ].join("\n"),
+      );
+      // --check never writes: the dirty file is still dirty.
+      assert.equal(readFileSync(join(dir, "dirty.rho"), "utf8"), "fn dirty()->i32{2}\n");
+    }));
+
+  it("fmt --check: exits 0 when every file found is already formatted", () => {
+    // The check CI would run over the showcased examples.
+    const result = rho("fmt", "--check", EXAMPLES);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(result.stderr, "");
+    assert.match(result.stdout, /^\d+ formatted\n$/);
+  });
+
+  it("fmt: finding nothing says so and exits 1, a missing path is a clean error", () =>
+    inScratch((dir) => {
+      const empty = rhoIn(dir, "fmt");
+      assert.equal(empty.status, 1);
+      assert.match(empty.stderr, /error: no '\*\.rho' files found under the current directory/);
+
+      mkdirSync(join(dir, "only-notes"));
+      writeFileSync(join(dir, "only-notes", "notes.txt"), "not rho\n");
+      const noRho = rhoIn(dir, "fmt", "only-notes");
+      assert.equal(noRho.status, 1);
+      assert.match(noRho.stderr, /error: no '\*\.rho' files found under/);
+
+      const missing = rhoIn(dir, "fmt", "no-such.rho");
+      assert.equal(missing.status, 1);
+      assert.match(missing.stderr, /error: 'no-such\.rho' does not exist/);
+    }));
+
+  it("fmt: a file that fails to parse is one failed file, not a dead run", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "good.rho"), "fn good()->i32{1}\n");
+      writeFileSync(join(dir, "broken.rho"), "fn broken( {\n");
+      const result = rhoIn(dir, "fmt", ".");
+      assert.equal(result.status, 1);
+      // The good file was still formatted, the broken one left and reported.
+      assert.equal(result.stdout, ["formatted good.rho", "1 formatted, 1 failed", ""].join("\n"));
+      assert.match(result.stderr, /broken\.rho:1:\d+: error\[E0100\]/);
+      assert.equal(readFileSync(join(dir, "broken.rho"), "utf8"), "fn broken( {\n");
+      assert.equal(readFileSync(join(dir, "good.rho"), "utf8"), "fn good() -> i32 {\n  1\n}\n");
+    }));
+
+  it("fmt: a file with an unplaced comment is skipped with a warning, never rewritten", () =>
+    inScratch((dir) => {
+      const interior = "fn main() -> i32 {\n  let x = 1 + /* inside */ 2;\n  x\n}\n";
+      writeFileSync(join(dir, "interior.rho"), interior);
+      writeFileSync(join(dir, "ok.rho"), "fn ok() -> i32 {\n  1\n}\n");
+      const result = rhoIn(dir, "fmt", ".");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stderr, /interior\.rho: left unchanged, 1 comment\(s\)/);
+      assert.equal(result.stdout, ["1 already formatted, 1 warning", ""].join("\n"));
+      assert.equal(readFileSync(join(dir, "interior.rho"), "utf8"), interior);
+
+      // Under --check such a file fails the check, named with its reason.
+      const checked = rhoIn(dir, "fmt", "--check", ".");
+      assert.equal(checked.status, 1);
+      assert.match(checked.stdout, /unplaced comments: interior\.rho/);
+    }));
+
+  it("fmt --check: an unplaced comment fails a single explicit file too", () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "interior.rho"),
+        "fn main() -> i32 {\n  let x = 1 + /* inside */ 2;\n  x\n}\n",
+      );
+      const result = rho("fmt", join(dir, "interior.rho"), "--check");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /left unchanged, 1 comment\(s\)/);
+      assert.equal(
+        readFileSync(join(dir, "interior.rho"), "utf8"),
+        "fn main() -> i32 {\n  let x = 1 + /* inside */ 2;\n  x\n}\n",
+      );
+    }));
+
+  // ------------------------------------------------------------------
+  // rho test: discovery, the example-header contract, the summary.
+  // ------------------------------------------------------------------
+
+  it("test: discovers *.test.rho under nested directories, skipping everything else", () =>
+    inScratch((dir) => {
+      // A file the search must find at each depth; the titled one shows its
+      // title, the others their paths relative to the working directory.
+      writeFileSync(join(dir, "a.test.rho"), "fn main() -> i32 {\n  0\n}\n");
+      mkdirSync(join(dir, "nested", "deep"), { recursive: true });
+      writeFileSync(
+        join(dir, "nested", "b.test.rho"),
+        "// title: Nested\n// expect: 2\nfn main() -> i32 {\n  1 + 1\n}\n",
+      );
+      writeFileSync(join(dir, "nested", "deep", "c.test.rho"), "fn main() -> i32 {\n  0\n}\n");
+      // Everything the search must skip: build output, dependencies, hidden
+      // directories, and files that are not *.test.rho. Each would fail the
+      // run (or add a line) if a buggy search picked it up.
+      for (const skipped of [
+        join(dir, "node_modules", "x.test.rho"),
+        join(dir, "build", "y.test.rho"),
+        join(dir, "dist", "y.test.rho"),
+        join(dir, ".hidden", "z.test.rho"),
+        join(dir, "nested", "plain.rho"),
+      ]) {
+        mkdirSync(dirname(skipped), { recursive: true });
+        writeFileSync(skipped, 'fn main() -> i32 {\n  let x: i32 = "no";\n  x\n}\n');
+      }
+
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(
+        result.stdout,
+        [
+          "✔ a.test.rho",
+          "✔ Nested",
+          "✔ nested/deep/c.test.rho",
+          "3 passed, 0 failed",
+          "",
+        ].join("\n"),
+      );
+    }));
+
+  it("test --list: prints the files it found, one per line, and runs none", () =>
+    inScratch((dir) => {
+      // A file that would fail if --list ran anything.
+      writeFileSync(
+        join(dir, "broken.test.rho"),
+        'fn main() -> i32 {\n  let x: i32 = "no";\n  x\n}\n',
+      );
+      mkdirSync(join(dir, "sub"));
+      writeFileSync(join(dir, "sub", "ok.test.rho"), "fn main() -> i32 {\n  0\n}\n");
+      const listed = rhoIn(dir, "test", "--list");
+      assert.equal(listed.status, 0);
+      assert.equal(listed.stderr, "");
+      assert.equal(listed.stdout, "broken.test.rho\nsub/ok.test.rho\n");
+    }));
+
+  it("test: a file with CRLF line endings runs like the same file with LF", () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "crlf.test.rho"),
+        "// title: CRLF\r\n// expect: 6\r\nfn main() -> i32 {\r\n  2 + 4\r\n}\r\n",
+      );
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(result.stdout, "✔ CRLF\n1 passed, 0 failed\n");
+    }));
+
+  it("test: a wrong '// expect:' fails with the reason, and the run exits 1", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "ok.test.rho"), "// expect: 6\nfn main() -> i32 {\n  2 + 4\n}\n");
+      writeFileSync(
+        join(dir, "sums.test.rho"),
+        "// title: Sums\n// expect: 5\nfn main() -> i32 {\n  2 + 2\n}\n",
+      );
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1);
+      assert.equal(
+        result.stdout,
+        ["✔ ok.test.rho", "✘ Sums — main() returned 4, expected 5", "1 passed, 1 failed", ""].join(
+          "\n",
+        ),
+      );
+    }));
+
+  it("test: a '// expect-print:' mismatch names the first differing line", () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "mismatch.test.rho"),
+        '// expect-print: hello\n// expect-print: world\nfn main() -> i32 {\n  println("hello");\n  println("whirled");\n  0\n}\n',
+      );
+      // A program that prints the expected lines and then keeps going also
+      // mismatches: the header states the whole stdout.
+      writeFileSync(
+        join(dir, "extra.test.rho"),
+        '// expect-print: one\nfn main() -> i32 {\n  println("one");\n  println("two");\n  0\n}\n',
+      );
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stdout,
+        /✘ mismatch\.test\.rho — stdout line 2 is "whirled", expected "world"\n/,
+      );
+      assert.match(result.stdout, /✘ extra\.test\.rho — stdout line 2 is "two", expected no line\n/);
+      assert.match(result.stdout, /0 passed, 2 failed\n$/);
+    }));
+
+  it("test: a file that does not compile is a failed test with its first diagnostic", () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "broken.test.rho"),
+        'fn main() -> i32 {\n  let x: i32 = "no";\n  x\n}\n',
+      );
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "✘ broken.test.rho — failed to compile\n0 passed, 1 failed\n");
+      // The diagnostic is reported against the file's path from the working
+      // directory, like `rho check` reports it.
+      assert.match(
+        result.stderr,
+        /(?:^|\n)broken\.test\.rho:2:16: error\[E0200\]: initializing 'x': expected 'i32', found 'string'/,
+      );
+    }));
+
+  it("test: a trapped run and a file without main are failed tests", () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "zero.test.rho"),
+        "fn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n",
+      );
+      writeFileSync(join(dir, "library.test.rho"), "fn helper() -> i32 {\n  3\n}\n");
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1);
+      assert.match(result.stdout, /✘ zero\.test\.rho — divide by zero\n/);
+      assert.match(result.stdout, /✘ library\.test\.rho — does not define a 'main' function\n/);
+      assert.match(result.stdout, /0 passed, 2 failed\n$/);
+    }));
+
+  it("test: a missing path is a clean error", () => {
+    const result = rho("test", join(tmpdir(), "rho-no-such-path"));
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /error: '.*' does not exist/);
+    assert.equal(result.stdout, "");
+  });
+
+  it("test: finding nothing says so and exits 1", () =>
+    inScratch((dir) => {
+      const empty = rhoIn(dir, "test");
+      assert.equal(empty.status, 1);
+      assert.match(empty.stderr, /error: no '\*\.test\.rho' test files found under the current directory/);
+
+      const emptyDir = rhoIn(dir, "test", join(dir, "also-nothing"));
+      assert.equal(emptyDir.status, 1);
+      assert.equal(existsSync(join(dir, "also-nothing")), false);
+
+      mkdirSync(join(dir, "only-plain"));
+      writeFileSync(join(dir, "only-plain", "plain.rho"), "fn main() -> i32 {\n  0\n}\n");
+      const noTestsInside = rhoIn(dir, "test", join(dir, "only-plain"));
+      assert.equal(noTestsInside.status, 1);
+      assert.match(noTestsInside.stderr, /error: no '\*\.test\.rho' test files found under/);
+    }));
+
+  it("test: an explicit file runs as given, an explicit directory is searched", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "one.test.rho"), "// expect: 1\nfn main() -> i32 {\n  1\n}\n");
+      writeFileSync(join(dir, "two.test.rho"), "// expect: 2\nfn main() -> i32 {\n  2\n}\n");
+      // An explicitly named file needs no *.test.rho name to be believed.
+      writeFileSync(join(dir, "plain.rho"), "// expect: 4\nfn main() -> i32 {\n  4\n}\n");
+      mkdirSync(join(dir, "sub"));
+      writeFileSync(join(dir, "sub", "three.test.rho"), "// expect: 3\nfn main() -> i32 {\n  3\n}\n");
+
+      const result = rhoIn(dir, "test", join(dir, "one.test.rho"), join(dir, "plain.rho"), join(dir, "sub"));
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(
+        result.stdout,
+        ["✔ one.test.rho", "✔ plain.rho", "✔ sub/three.test.rho", "3 passed, 0 failed", ""].join(
+          "\n",
+        ),
+      );
+    }));
+
+  it("test: the showcased examples pass their own headers", () => {
+    const result = rho("test", join(EXAMPLES, "01-fibonacci.rho"));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "✔ Fibonacci\n1 passed, 0 failed\n");
+  });
+
+  it(
+    "test --wasmtime: checks the same headers through wasmtime",
+    { skip: hasWasmtime ? false : "wasmtime is not on PATH" },
+    () =>
+      inScratch((dir) => {
+        writeFileSync(
+          join(dir, "add.test.rho"),
+          "// title: Wasmtime addition\n// expect: 5\nfn main() -> i32 {\n  2 + 3\n}\n",
+        );
+        writeFileSync(
+          join(dir, "wrong.test.rho"),
+          "// expect: 6\nfn main() -> i32 {\n  2 + 3\n}\n",
+        );
+        // wasmtime cannot observe a missing main, so the export list is
+        // checked the way the in-process engine would.
+        writeFileSync(join(dir, "library.test.rho"), "fn helper() -> i32 {\n  3\n}\n");
+        const result = rhoIn(dir, "test", "--wasmtime");
+        assert.equal(result.status, 1);
+        assert.match(result.stdout, /✔ Wasmtime addition\n/);
+        assert.match(result.stdout, /✘ wrong\.test\.rho — expected 6, wasmtime exited with 5\n/);
+        assert.match(result.stdout, /✘ library\.test\.rho — does not define a 'main' function\n/);
+        assert.match(result.stdout, /1 passed, 2 failed\n$/);
+      }),
+  );
+
+  // ------------------------------------------------------------------
+  // Multi-file programs: imports resolve from disk next to the input file.
+  // ------------------------------------------------------------------
+
+  it("build+run: two files, the import resolves next to the input file", () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "vector.rho"),
+        [
+          "struct Point { x: i32, y: i32 }",
+          "",
+          "fn make(x: i32, y: i32) -> Point {",
+          "  return Point { x: x, y: y };",
+          "}",
+          "",
+          "fn sum(p: Point) -> i32 {",
+          "  return p.x + p.y;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const main = join(dir, "main.rho");
+      writeFileSync(
+        main,
+        [
+          'import "vector.rho";',
+          "",
+          "fn main() -> i32 {",
+          "  let p = vector::make(20, 22);",
+          '  println("${vector::sum(p)}");',
+          "  return vector::sum(p);",
+          "}",
+          "",
+        ].join("\n"),
+      );
+
+      const out = join(dir, "out.wasm");
+      const built = rho("build", main, "-o", out);
+      assert.equal(built.status, 0, built.stderr);
+      assert.ok(existsSync(out));
+
+      const nodeRun = rho("run", main);
+      assert.equal(nodeRun.status, 42, nodeRun.stderr);
+      assert.equal(nodeRun.stdout, "42\n");
+
+      if (hasWasmtime) {
+        const wasmtimeRun = rho("run", main, "--wasmtime");
+        assert.equal(wasmtimeRun.status, 42, wasmtimeRun.stderr);
+        assert.equal(wasmtimeRun.stdout, "42\n");
+      }
+    }));
+
+  it("check: passes a three-file chain and a library without main", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "c.rho"), "fn deepest() -> i32 { return 100; }\n");
+      writeFileSync(
+        join(dir, "b.rho"),
+        'import "c.rho";\nfn deeper() -> i32 { return c::deepest() + 10; }\n',
+      );
+      writeFileSync(
+        join(dir, "a.rho"),
+        'import "b.rho";\nfn deep() -> i32 { return b::deeper() + 1; }\n',
+      );
+      writeFileSync(
+        join(dir, "main.rho"),
+        'import "a.rho";\nfn main() -> i32 { return a::deep(); }\n',
+      );
+      const result = rho("check", join(dir, "main.rho"));
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /main\.rho: ok/);
+    }));
+
+  it("errors name the file they came from", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "bad.rho"), "fn f() -> i32 { return x; }\n");
+      writeFileSync(
+        join(dir, "main.rho"),
+        'import "bad.rho";\nfn main() -> i32 { return bad::f(); }\n',
+      );
+      const result = rho("check", join(dir, "main.rho"));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /bad\.rho:1:24: error/);
+      assert.match(result.stderr, /undefined variable 'x'/);
+    }));
+
+  it("a missing import file is a clean error naming the path", () =>
+    inScratch((dir) => {
+      const main = join(dir, "main.rho");
+      writeFileSync(main, 'import "nope.rho";\nfn main() -> i32 { return 0; }\n');
+      const result = rho("check", main);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /cannot resolve import 'nope\.rho'/);
+      assert.match(result.stderr, /1:1: error/);
+    }));
+
+  it("a circular import names the chain and a module's main is rejected", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "a.rho"), 'import "b.rho";\nfn af() -> i32 { return 1; }\n');
+      writeFileSync(join(dir, "b.rho"), 'import "a.rho";\nfn bf() -> i32 { return 2; }\n');
+      writeFileSync(
+        join(dir, "main.rho"),
+        'import "a.rho";\nfn main() -> i32 { return 0; }\n',
+      );
+      const cycle = rho("check", join(dir, "main.rho"));
+      assert.equal(cycle.status, 1);
+      assert.match(cycle.stderr, /circular import: a -> b -> a/);
+
+      writeFileSync(
+        join(dir, "lib.rho"),
+        "fn f() -> i32 { return 1; }\nfn main() -> i32 { return 2; }\n",
+      );
+      writeFileSync(
+        join(dir, "main.rho"),
+        'import "lib.rho";\nfn main() -> i32 { return lib::f(); }\n',
+      );
+      const modMain = rho("check", join(dir, "main.rho"));
+      assert.equal(modMain.status, 1);
+      assert.match(modMain.stderr, /main is only valid in the program's root file/);
+    }));
+});
