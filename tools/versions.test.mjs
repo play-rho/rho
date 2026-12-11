@@ -71,9 +71,10 @@ describe("release metadata", () => {
     assert.equal(manifest("site").private, true, "packages/site: private");
   });
 
-  it("each package's LICENSE is a copy of the root LICENSE", () => {
+  it("each publishable package's LICENSE is a copy of the root LICENSE", () => {
     const root = readFileSync(`${ROOT}LICENSE`, "utf8");
-    for (const pkg of PACKAGES) {
+    // packages/site is owned by the website lane and carries no LICENSE copy.
+    for (const pkg of ["compiler", "cli", "lsp", "playground", "vscode"]) {
       assert.equal(readFileSync(`${ROOT}packages/${pkg}/LICENSE`, "utf8"), root, `packages/${pkg}`);
     }
   });
