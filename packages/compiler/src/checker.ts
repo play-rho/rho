@@ -2268,7 +2268,7 @@ class Checker {
       targetType.kind !== "enum"
     ) {
       this.error(
-        `cannot impl operator trait '${traitDecl.name}' for '${tName}': primitive types keep their built-in operators and cannot be overloaded`,
+        `cannot impl '${traitDecl.name}' for '${tName}': primitives keep their built-in operators`,
         decl.traitNameSpan ?? decl.span,
       );
       return;
@@ -2883,9 +2883,8 @@ class Checker {
       (placeType.kind === "struct" || placeType.kind === "enum") &&
       COMPOUND_BINARY_OP[op] !== undefined
     ) {
-      const bin = COMPOUND_BINARY_OP[op]!;
       this.error(
-        `compound assignment '${op}' is not supported on user types yet; write 'x = x ${bin} y'`,
+        `compound assignment '${op}' is not supported on user types; write 'x = x ${COMPOUND_BINARY_OP[op]} y'`,
         span,
       );
       return;
@@ -2908,9 +2907,9 @@ class Checker {
    * Dispatch a binary operator whose left operand is a user struct/enum to the
    * operator trait impl (`impl Add for Vec2` for `+`). The lookup mirrors
    * `checkMethodCallExpr`: concrete impls through the method table, generic
-   * impls materialized per instantiation. The impl's trait must be the
-   * operator's trait — an inherent method of the same name does not satisfy
-   * the operator, because the operator contract is the trait.
+   * impls materialized per instantiation. The impl must be the operator's
+   * trait — an inherent method of the same name does not satisfy the
+   * operator, because the operator contract is the trait.
    */
   private checkOperatorBinary(
     expr: BinaryExpr,
@@ -2921,44 +2920,21 @@ class Checker {
     const dispatch = BINARY_OPERATOR_TRAITS[op]!;
     const tName = typeName(leftType);
     let sig = this.methods.get(tName)?.get(dispatch.method);
-    if (
-      sig === undefined &&
-      (leftType.kind === "struct" || leftType.kind === "enum")
-    ) {
-      sig = this.instantiateGenericMethod(leftType, dispatch.method, expr.span);
-      if (sig === undefined) {
-        sig = this.instantiateGenericTraitMethod(leftType, dispatch.method, expr.span);
-      }
-    }
-    if (sig !== undefined && sig.traitName !== dispatch.trait) {
-      if (sig.traitName === undefined) {
-        this.error(
-          `'${tName}' has an inherent method '${dispatch.method}', but operator '${op}' dispatches through the trait; write 'impl ${dispatch.trait} for ${tName} {{ fn ${dispatch.method}(self, other: ${tName}) -> ${tName} {{ ... }} }}'`,
-          expr.span,
-        );
-      } else {
-        this.error(
-          `operator '${op}' on '${tName}' resolves to '${sig.traitName}', which does not provide it; write 'impl ${dispatch.trait} for ${tName}'`,
-          expr.span,
-        );
-      }
-      sig = undefined;
-    }
     if (sig === undefined) {
+      // Callers guarantee a struct/enum receiver; the casts feed the generic
+      // instantiation path, which is a no-op for concrete types.
+      const recv = leftType as StructType | EnumType;
+      sig = this.instantiateGenericMethod(recv, dispatch.method, expr.span);
+      if (sig === undefined) {
+        sig = this.instantiateGenericTraitMethod(recv, dispatch.method, expr.span);
+      }
+    }
+    if (sig === undefined || sig.traitName !== dispatch.trait) {
       this.error(
-        `operator '${op}' is not defined for type '${tName}'; write 'impl ${dispatch.trait} for ${tName}' with a '${dispatch.method}' method to use '${op}'`,
+        `operator '${op}' is not defined for '${tName}'; write 'impl ${dispatch.trait} for ${tName}'`,
         expr.span,
       );
       this.checkExpr(expr.right, undefined);
-      return { kind: "error" };
-    }
-
-    const selfType = sig.params[0]?.type;
-    if (selfType !== undefined && !typesEqual(selfType, leftType)) {
-      this.error(
-        `impl method '${dispatch.method}' takes self as '${typeName(selfType)}', but the operand is '${tName}'`,
-        expr.left.span,
-      );
       return { kind: "error" };
     }
     const rhsParam = sig.params[1];
@@ -2984,12 +2960,9 @@ class Checker {
             sig = this.instantiateGenericTraitMethod(operandType, "neg", expr.span);
           }
         }
-        if (sig !== undefined && sig.traitName !== "Neg") {
-          sig = undefined;
-        }
-        if (sig === undefined) {
+        if (sig === undefined || sig.traitName !== "Neg") {
           this.error(
-            `cannot negate a value of type '${tName}'; write 'impl Neg for ${tName}' with a 'neg' method to use unary '-'`,
+            `cannot negate '${tName}'; write 'impl Neg for ${tName}' to use unary '-'`,
             expr.span,
           );
           return { kind: "error" };
@@ -3047,7 +3020,7 @@ class Checker {
         const unsupported = firstUnsupportedTupleElem(leftType.def);
         if (unsupported !== undefined) {
           this.error(
-            `cannot compare tuples of type '${typeName(leftType)}' with '${op}': element type '${typeName(unsupported)}' does not support equality (only non-unit primitives and nested tuples do)`,
+            `cannot compare '${typeName(leftType)}' with '${op}': element type '${typeName(unsupported)}' does not support equality`,
             resultSpan,
           );
           return { kind: "error" };
@@ -3090,7 +3063,7 @@ class Checker {
       if (!comparable || !typesEqual(leftType, rightType)) {
         if (leftType.kind === "struct" || leftType.kind === "enum") {
           this.error(
-            `ordering comparison '${op}' is not supported for user type '${typeName(leftType)}' yet; only '==' / '!=' (via 'impl Eq') are; compare the fields you need`,
+            `ordering '${op}' is not supported for '${typeName(leftType)}' yet; only '==' / '!=' are (via 'impl Eq')`,
             resultSpan,
           );
         } else {
@@ -4110,7 +4083,7 @@ class Checker {
           );
         } else {
           this.error(
-            `tuple '${typeName(objectType)}' has no field '${expr.field}'; tuple fields are accessed by index like 't.0'`,
+            `tuple '${typeName(objectType)}' has no field '${expr.field}' (fields are 't.0', 't.1', ...)`,
             expr.fieldSpan,
           );
         }
@@ -5253,7 +5226,7 @@ class Checker {
     const def = tupleT.kind === "struct" && tupleT.def.isTuple ? tupleT.def : undefined;
     if (def !== undefined && pat.names.length !== def.fields.length) {
       this.error(
-        `destructuring pattern binds ${pat.names.length} name(s), but tuple '${typeName(tupleT)}' has ${def.fields.length} field(s)`,
+        `pattern binds ${pat.names.length} name(s), but '${typeName(tupleT)}' has ${def.fields.length} field(s)`,
         pat.span,
       );
     }
@@ -5375,7 +5348,7 @@ class Checker {
     // tuple. A new tuple replaces the old one whole.
     if (objectType.kind === "struct" && objectType.def.isTuple) {
       this.error(
-        `tuple fields are immutable; '${fieldTarget.field}' cannot be assigned — bind a new tuple instead`,
+        "tuple fields are immutable; bind a new tuple instead",
         fieldTarget.fieldSpan,
       );
       this.checkExpr(stmt.value, undefined);
@@ -5524,7 +5497,7 @@ class Checker {
     const def = varType.kind === "struct" && varType.def.isTuple ? varType.def : undefined;
     if (def !== undefined && pat.names.length !== def.fields.length) {
       this.error(
-        `destructuring pattern binds ${pat.names.length} name(s), but the loop variable '${typeName(varType)}' has ${def.fields.length} field(s)`,
+        `pattern binds ${pat.names.length} name(s), but the loop variable '${typeName(varType)}' has ${def.fields.length} field(s)`,
         pat.span,
       );
     }
@@ -5631,20 +5604,14 @@ class Checker {
  */
 function firstUnsupportedTupleElem(def: StructDef): RhoType | undefined {
   for (const field of def.fields) {
-    const bad = eqUnsupportedElem(field.type);
-    if (bad !== undefined) return bad;
+    const t = field.type;
+    if (t.kind === "prim" && t.name !== "unit") continue;
+    if (t.kind === "struct" && t.def.isTuple && firstUnsupportedTupleElem(t.def) === undefined) {
+      continue;
+    }
+    return t;
   }
   return undefined;
-}
-
-function eqUnsupportedElem(t: RhoType): RhoType | undefined {
-  if (t.kind === "prim") {
-    return t.name === "unit" ? t : undefined;
-  }
-  if (t.kind === "struct" && t.def.isTuple) {
-    return firstUnsupportedTupleElem(t.def);
-  }
-  return t;
 }
 
 // ----------------------------------------------------------------------

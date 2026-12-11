@@ -5681,12 +5681,20 @@ export function emitWasm(module: IrModule): Uint8Array {
     // parameters). Variant name law: `k8` = i64 key, `_v8` = i64 value (which
     // implies the 24-byte wide table), `_v8f` = f64 value. Pairs ride word
     // slots in the array (pair pointers), so the base array helpers serve all.
-    { name: "rho_map_pairs", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WORD_SLOT, WORD_SLOT) },
-    { name: "rho_map_pairsk8", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WIDE_SLOT, WORD_SLOT) },
-    { name: "rho_map_pairs_v8", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WORD_SLOT, WIDE_SLOT) },
-    { name: "rho_map_pairs_v8f", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WORD_SLOT, F64_SLOT) },
-    { name: "rho_map_pairsk8_v8", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WIDE_SLOT, WIDE_SLOT) },
-    { name: "rho_map_pairsk8_v8f", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WIDE_SLOT, F64_SLOT) },
+    ...[
+      ["rho_map_pairs", WORD_SLOT, WORD_SLOT],
+      ["rho_map_pairsk8", WIDE_SLOT, WORD_SLOT],
+      ["rho_map_pairs_v8", WORD_SLOT, WIDE_SLOT],
+      ["rho_map_pairs_v8f", WORD_SLOT, F64_SLOT],
+      ["rho_map_pairsk8_v8", WIDE_SLOT, WIDE_SLOT],
+      ["rho_map_pairsk8_v8f", WIDE_SLOT, F64_SLOT],
+    ].map(([name, keySlot, valueSlot]) => ({
+      name: name as string,
+      params: [I, I, I, I, I, I, I, I],
+      results: [I],
+      calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"],
+      body: () => emitRhoMapPairsBody(keySlot as SlotWidth, valueSlot as SlotWidth),
+    })),
 
     // Borrowed-receiver twins of the wide collection helpers (`_b` suffix,
     // always last after every width suffix). Bodies are identical except they

@@ -1080,7 +1080,7 @@ class Parser {
     if (this.at("LParen")) {
       if (isMut) {
         this.error(
-          "tuple destructuring declares immutable bindings; drop 'mut' and bind each element with its own 'let mut' if you need mutability",
+          "tuple destructuring binds immutable names; drop 'mut'",
           this.peek().span,
         );
       }
@@ -1138,7 +1138,7 @@ class Parser {
     const span = mergeSpans(start, rparen?.span ?? this.prev().span);
     if (names.length === 1) {
       this.error(
-        "a one-element destructuring pattern is not supported: '(x)' is just 'x'; write 'let x = ...' without the parentheses",
+        "a one-element destructuring pattern is not supported; write 'let x = ...' without the parentheses",
         span,
       );
     } else if (names.length === 0) {
@@ -1661,7 +1661,7 @@ class Parser {
           const commaTok = this.advance();
           if (this.at("RParen")) {
             this.error(
-              "single-element tuples are not supported: '(x)' is just 'x'; drop the trailing comma",
+              "single-element tuples are not supported; '(x)' is just 'x'",
               commaTok.span,
             );
             const rparen = this.expect("RParen", "')'");
@@ -2090,7 +2090,7 @@ class Parser {
       const span = mergeSpans(start, rparen?.span ?? this.prev().span);
       if (elems.length < 2) {
         this.error(
-          "a one-element pattern in parentheses is just that pattern; a tuple pattern needs at least two elements",
+          "a one-element pattern in parentheses is just that pattern; tuples need at least two elements",
           span,
         );
         return elems.length === 1 ? elems[0]! : ({ kind: "WildcardPat", span } as Pattern);
