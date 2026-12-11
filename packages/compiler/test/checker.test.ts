@@ -301,7 +301,7 @@ describe("type checker", () => {
     );
   });
 
-  it("rejects iterating a value that is not an Array, Set, Bytes or integer range", () => {
+  it("rejects iterating a value that is not an Array, Set, Map, Bytes or integer range", () => {
     const nonIterable = `
       fn main() -> i32 {
         for x in 42 {
@@ -315,24 +315,6 @@ describe("type checker", () => {
     assert.ok(
       res.diagnostics.some((d) => d.message.includes("cannot iterate a value of type 'i32'")),
       JSON.stringify(res.diagnostics),
-    );
-
-    const map = `
-      fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
-        for x in m {
-          0;
-        }
-        0
-      }
-    `;
-    const resMap = check(map);
-    assert.equal(resMap.ok, false);
-    assert.ok(
-      resMap.diagnostics.some((d) =>
-        d.message.includes("cannot iterate a value of type 'Map[string, i32]'"),
-      ),
-      JSON.stringify(resMap.diagnostics),
     );
   });
 });
@@ -705,8 +687,12 @@ describe("operator/type mismatch matrix", () => {
     ]) {
       const res = check(src(expr));
       assert.equal(res.ok, false, expr);
+      // Structs and enums get the operator-dispatch message (they CAN have
+      // == through `impl Eq`); arrays and maps keep the plain comparison one.
       assert.ok(
-        res.diagnostics.some((d) => d.message.includes("cannot compare")),
+        res.diagnostics.some(
+          (d) => d.message.includes("cannot compare") || d.message.includes("is not defined for"),
+        ),
         `${expr}: ${JSON.stringify(res.diagnostics)}`,
       );
     }

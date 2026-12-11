@@ -122,6 +122,7 @@ export interface ImportDecl {
 // Type expressions
 
 export type TypeExpr = NamedType | UnitType | FnTypeExpr | DynTypeExpr | ErrorType;
+export type TypeExpr = NamedType | UnitType | FnTypeExpr | TupleTypeExpr | ErrorType;
 
 export interface NamedType {
   kind: "NamedType";
@@ -162,6 +163,17 @@ export interface FnTypeExpr {
   span: Span;
 }
 
+/**
+ * A tuple type written `(T1, T2, ...)` with at least two element types: the
+ * parenthesized list without `->` and without exactly one element. `()` is the
+ * unit type and `(T)` is just `T`, so neither collides with this form.
+ */
+export interface TupleTypeExpr {
+  kind: "TupleTypeExpr";
+  elems: TypeExpr[];
+  span: Span;
+}
+
 export interface ErrorType {
   kind: "ErrorType";
   span: Span;
@@ -184,8 +196,30 @@ export interface LetStmt {
   isMut: boolean;
   name: string;
   nameSpan: Span;
+  /**
+   * Tuple destructuring: `let (a, b) = t;`. When present, `name`/`nameSpan`
+   * are unused placeholders and the binding list defines the names.
+   */
+  destructure?: DestructurePattern;
   type?: TypeExpr;
   init: Expr;
+  span: Span;
+}
+
+/**
+ * The `(a, b, ..)` binding list of a destructuring `let` or `for`. Every
+ * element is a plain name, the wildcard `_`, or a nested pattern in
+ * parentheses; the bindings are immutable, exactly like every other `let` /
+ * `for` binding. At least two elements are required: `(x)` would be a
+ * parenthesized `x`, not a pattern.
+ */
+export type DestructureElem =
+  | { kind: "name"; name: string; nameSpan: Span; wildcard: boolean }
+  | { kind: "nested"; pattern: DestructurePattern; span: Span };
+
+export interface DestructurePattern {
+  kind: "DestructurePattern";
+  elems: DestructureElem[];
   span: Span;
 }
 
@@ -246,6 +280,11 @@ export interface ForStmt {
   /** The loop variable; immutable inside `body`. */
   name: string;
   nameSpan: Span;
+  /**
+   * Tuple destructuring of the loop variable: `for (k, v) in m { ... }`.
+   * When present, `name`/`nameSpan` are unused placeholders.
+   */
+  destructure?: DestructurePattern;
   iterable: ForIterable;
   body: BlockExpr;
   span: Span;
@@ -315,6 +354,7 @@ export type Expr =
   | TryExpr
   | CastExpr
   | StructLitExpr
+  | TupleExpr
   | BlockExpr
   | IfExpr
   | MatchExpr
@@ -443,6 +483,18 @@ export interface StructLitExpr {
   span: Span;
 }
 
+/**
+ * A tuple expression `(a, b, ...)` with at least two elements. Tuples are
+ * immutable fixed-size products; elements are accessed by integer index
+ * (`t.0`, `t.1`) and destructured by `let (x, y) = t;` / `for (x, y) in ...`.
+ * There are no single-element tuples: `(x)` is just `x`.
+ */
+export interface TupleExpr {
+  kind: "TupleExpr";
+  elems: Expr[];
+  span: Span;
+}
+
 export interface BlockExpr {
   kind: "BlockExpr";
   stmts: Stmt[];
@@ -507,9 +559,23 @@ export type Pattern =
   | LitPat
   | VariantPat
   | StructPat
+  | TuplePat
   | RangePat
   | OrPat
   | ErrorPat;
+
+/**
+ * A tuple pattern: `(a, b)`, `(a, (b, c))`, `(x, _)`. It matches a tuple
+ * value element-wise; every element is a nested pattern, so literals,
+ * wildcards, bindings and enum/struct/tuple patterns all nest. At least two
+ * elements are required (a one-element list is a parenthesized pattern, not
+ * a tuple).
+ */
+export interface TuplePat {
+  kind: "TuplePat";
+  elems: Pattern[];
+  span: Span;
+}
 
 export interface WildcardPat {
   kind: "WildcardPat";

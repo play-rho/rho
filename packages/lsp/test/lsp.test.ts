@@ -1231,6 +1231,111 @@ describe("LSP documentSymbol on the current language", () => {
   });
 });
 
+describe("LSP tuples, destructuring and for-over-Map", () => {
+  const TUPLE_URI = "file:///workspace/tuples.rho";
+  const TUPLE_SOURCE = [
+    "fn main() -> i32 {",
+    "  let t = (10, \"abc\");",
+    "  let (n, s) = t;",
+    "  let m: Map[string, i32] = map_new();",
+    "  m.set(\"a\", 3);",
+    "  for (k, v) in m {",
+    "    print(n + k.len() + v);",
+    "  }",
+    "  return t.0 + t.1.len();",
+    "}",
+  ].join("\n");
+
+  function openTuple(h: ReturnType<typeof createHarness>): void {
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: TUPLE_URI, languageId: "rho", version: 1, text: TUPLE_SOURCE },
+    });
+  }
+
+  it("publishes no diagnostics for valid tuple syntax", () => {
+    const h = createHarness();
+    openTuple(h);
+    const diags = h.lastDiagnostics(TUPLE_URI);
+    assert.ok(diags !== undefined);
+    assert.deepEqual(
+      diags.diagnostics.filter((d) => d.severity === DiagnosticSeverity.Error),
+      [],
+      JSON.stringify(diags.diagnostics),
+    );
+  });
+
+  it("hovers a tuple element access with its element type", () => {
+    const h = createHarness();
+    openTuple(h);
+    // `t.0` on the last return line: the caret sits on the digit after the dot.
+    const hover = h.request("textDocument/hover", {
+      textDocument: { uri: TUPLE_URI },
+      position: positionOf(TUPLE_SOURCE, "0 + t.1", "return"),
+    }).result as Hover | null;
+    assert.ok(hover !== null, "expected a hover on t.0");
+    assert.match(hover.contents.value, /\(i32, string\)\.0: i32/);
+  });
+
+  it("completes the positional fields of a tuple receiver", () => {
+    const h = createHarness();
+    const src = [
+      "fn probe() -> i32 {",
+      "  let t = (10, \"abc\");",
+      "  return t.;",
+      "}",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: TUPLE_URI, languageId: "rho", version: 1, text: src },
+    });
+    // The caret sits right after the dot of `t.` (the dot is one character
+    // past the `t` that positionOf finds).
+    const tPos = positionOf(src, "t.;");
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: TUPLE_URI },
+      position: { line: tPos.line, character: tPos.character + 2 },
+    }).result as CompletionItem[];
+    const labels = items.map((item) => item.label);
+    assert.ok(labels.includes("0"), `expected field '0' in ${JSON.stringify(labels)}`);
+    assert.ok(labels.includes("1"), `expected field '1' in ${JSON.stringify(labels)}`);
+    const zero = items.find((item) => item.label === "0");
+    assert.equal(zero?.kind, CompletionItemKind.Field);
+    assert.match(zero?.detail ?? "", /i32/);
+  });
+
+  it("completes the bindings of a destructuring let with their element types", () => {
+    const h = createHarness();
+    openTuple(h);
+    // Inside the for body, the destructured let names are visible locals.
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: TUPLE_URI },
+      position: positionOf(TUPLE_SOURCE, "print(n"),
+    }).result as CompletionItem[];
+    const n = items.find((item) => item.label === "n");
+    assert.ok(n !== undefined, "destructured 'n' should be completed");
+    assert.equal(n.kind, CompletionItemKind.Variable);
+    assert.match(n.detail ?? "", /i32/);
+    const s = items.find((item) => item.label === "s");
+    assert.ok(s !== undefined, "destructured 's' should be completed");
+    assert.match(s.detail ?? "", /string/);
+  });
+
+  it("completes the destructured loop variables of a Map loop", () => {
+    const h = createHarness();
+    openTuple(h);
+    // Inside the `for (k, v) in m` body: k is a string, v an i32.
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: TUPLE_URI },
+      position: positionOf(TUPLE_SOURCE, "k.len()"),
+    }).result as CompletionItem[];
+    const k = items.find((item) => item.label === "k");
+    assert.ok(k !== undefined, "loop key 'k' should be completed");
+    assert.match(k.detail ?? "", /string/);
+    const v = items.find((item) => item.label === "v");
+    assert.ok(v !== undefined, "loop value 'v' should be completed");
+    assert.match(v.detail ?? "", /i32/);
+  });
+});
+
 // A file nested far past the parser's nesting limit. The parser reports the
 // nesting as a normal diagnostic instead of overflowing its stack.
 const DEEP_URI = "file:///workspace/too-deep.rho";

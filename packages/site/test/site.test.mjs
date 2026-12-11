@@ -81,14 +81,15 @@ describe("built website", () => {
     // data. The landing page and the worker must not inherit any of it.
     assert.ok(gzipKb("playground.js") < 28, "playground.js grew past its budget");
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");
-    // 78: the compiler carries the union of the width-monomorphized
-    // collection runtime (word/wide slot variants) and the speed runtime
+    // 80: the compiler carries the union of the width-monomorphized
+    // collection runtime (word/wide slot variants, plus the rho_map_pairs
+    // snapshot variants for `for (k, v) in m`) and the speed runtime
     // (n-ary concat with scalar fast-path pieces, immortal literals,
     // word-at-a-time hash), the demand-driven runtime-inclusion machinery
     // (body scanner + inclusion graph) — which more than pays for itself by
     // halving the emitted modules — and the dyn Trait object machinery
     // (parse/check of `dyn` types, vtable emission and dispatch thunks).
-    assert.ok(gzipKb("compiler.js") < 78, "compiler.js grew past its budget");
+    assert.ok(gzipKb("compiler.js") < 80, "compiler.js grew past its budget");
   });
 });
 

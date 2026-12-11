@@ -16,6 +16,8 @@ import {
   AssignTarget,
   BinaryOp,
   BlockExpr,
+  DestructureElem,
+  DestructurePattern,
   EnumDecl,
   Expr,
   FnDecl,
@@ -308,6 +310,8 @@ function formatTypeExpr(t: TypeExpr): string {
       return `(${t.params.map(formatTypeExpr).join(", ")}) -> ${formatTypeExpr(t.ret)}`;
     case "DynTypeExpr":
       return `dyn ${t.name}`;
+    case "TupleTypeExpr":
+      return `(${t.elems.map(formatTypeExpr).join(", ")})`;
     case "ErrorType":
       return "_";
   }
@@ -372,6 +376,8 @@ function formatPattern(ctx: FormatContext, pat: Pattern): string {
       const op = pat.inclusive ? "..=" : "..";
       return `${formatExpr(ctx, pat.start, 0)}${op}${formatExpr(ctx, pat.end, 0)}`;
     }
+    case "TuplePat":
+      return `(${pat.elems.map((p) => formatPattern(ctx, p)).join(", ")})`;
     case "OrPat":
       return pat.alts.map((alt) => formatPattern(ctx, alt)).join(" | ");
     case "ErrorPat":
@@ -499,6 +505,8 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
         .join(", ");
       return `${expr.name}${tyArgs} { ${fields} }`;
     }
+    case "TupleExpr":
+      return `(${expr.elems.map((e) => formatExpr(ctx, e, level)).join(", ")})`;
     case "BlockExpr":
       return formatBlock(ctx, expr, level);
     case "IfExpr":
@@ -514,11 +522,26 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
   }
 }
 
+/** Print a destructuring element: a name, a wildcard, or a nested pattern. */
+function formatDestructureElem(elem: DestructureElem): string {
+  if (elem.kind === "name") {
+    return elem.wildcard ? "_" : elem.name;
+  }
+  return formatDestructurePattern(elem.pattern);
+}
+
+function formatDestructurePattern(pat: DestructurePattern): string {
+  return `(${pat.elems.map(formatDestructureElem).join(", ")})`;
+}
+
 function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
   switch (stmt.kind) {
     case "LetStmt": {
       const mut = stmt.isMut ? "mut " : "";
       const ty = stmt.type !== undefined ? `: ${formatTypeExpr(stmt.type)}` : "";
+      if (stmt.destructure !== undefined) {
+        return `let ${formatDestructurePattern(stmt.destructure)}${ty} = ${formatExpr(ctx, stmt.init, level)};`;
+      }
       return `let ${mut}${stmt.name}${ty} = ${formatExpr(ctx, stmt.init, level)};`;
     }
     case "AssignStmt":
@@ -527,10 +550,14 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
       return `while ${formatExpr(ctx, stmt.cond, level)} ${formatBlock(ctx, stmt.body, level)}`;
     case "ForStmt": {
       const iterable = stmt.iterable;
+      const varText =
+        stmt.destructure !== undefined
+          ? formatDestructurePattern(stmt.destructure)
+          : stmt.name;
       const header =
         iterable.kind === "range"
-          ? `for ${stmt.name} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
-          : `for ${stmt.name} in ${formatExpr(ctx, iterable.expr, level)}`;
+          ? `for ${varText} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
+          : `for ${varText} in ${formatExpr(ctx, iterable.expr, level)}`;
       return `${header} ${formatBlock(ctx, stmt.body, level)}`;
     }
     case "ReturnStmt":

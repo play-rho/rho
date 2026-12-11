@@ -44,6 +44,15 @@ export interface StructDef {
   genericBase?: string;
   /** Concrete type arguments of the instantiation, parallel to the params. */
   typeArgs?: RhoType[];
+  /**
+   * True for tuple types: anonymous fixed-size product types written
+   * `(T1, T2, ...)`. A tuple IS a struct in every pass that follows — same
+   * heap layout, same RC treatment, same drop dispatch — with positional
+   * fields named `"0"`, `"1"`, ... and no user-writable name. `name` holds
+   * the canonical spelling (`"(i32, string)"`), which is also the key the
+   * type is interned under.
+   */
+  isTuple?: boolean;
 }
 
 /** Storage of one payload slot inside an enum variant. */
@@ -660,6 +669,32 @@ export class TypeContext {
     if (existing !== undefined) return existing;
     const t: DynType = { kind: "dyn", traitName };
     this.dyns.set(key, t);
+   * Intern a tuple type for the given element types. Tuples are anonymous
+   * structs: the canonical instance is keyed by its printed spelling
+   * (`"(i32, string)"`), its fields are positional (`"0"`, `"1"`, ...) laid
+   * out exactly like struct fields, and every pass after the checker treats
+   * it through the ordinary struct machinery (allocation, field access, RC,
+   * drop dispatch). Two occurrences of the same element-type list share one
+   * def, so `typesEqual` stays nominal (same def) and still agrees with the
+   * structural spelling.
+   */
+  tupleType(elems: RhoType[]): StructType {
+    const key = `(${elems.map(typeName).join(", ")})`;
+    const existing = this.named.get(key);
+    if (existing !== undefined && existing.kind === "struct" && existing.def.isTuple) {
+      return existing;
+    }
+    const typeId = this.nextTypeId++;
+    const zeroSpan: Span = { start: 0, end: 0 };
+    const def = layoutStructFields(
+      elems.map((type, index) => ({ name: String(index), type, nameSpan: zeroSpan })),
+      typeId,
+    );
+    def.name = key;
+    def.nameSpan = zeroSpan;
+    def.isTuple = true;
+    const t: StructType = { kind: "struct", def };
+    this.named.set(key, t);
     return t;
   }
 

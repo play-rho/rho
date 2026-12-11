@@ -447,19 +447,246 @@ describe("collections: Map.keys() and Map.values()", () => {
   });
 });
 
+describe("collections: for over Map[K, V]", () => {
+  it("iterates (key, value) pairs, visiting each live entry once", async () => {
+    // 4 is set twice; the loop sees it once: 4*40 + 2*20 + 9*90 = 1010.
+    await runMain(
+      `
+      fn main() -> i64 {
+        let m: Map[i32, i32] = map_new();
+        m.set(4, 40);
+        m.set(2, 20);
+        m.set(9, 90);
+        m.set(4, 40);
+        let mut acc: i64 = 0;
+        for (k, v) in m {
+          acc += k as i64 * v as i64;
+        }
+        return acc;
+      }
+    `,
+      1010n,
+    );
+  });
+
+  it("binds the whole pair when not destructured (kv.0 / kv.1)", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[string, i32] = map_new();
+        m.set("a", 3);
+        m.set("bb", 7);
+        let mut total = 0;
+        for kv in m {
+          total += kv.1 * kv.0.len();
+        }
+        return total;
+      }
+    `,
+      17,
+    );
+  });
+
+  it("iterates string-keyed maps with heap keys and values, leak-free", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[string, string] = map_new();
+        m.set("alpha", "aa");
+        m.set("beta", "bbb");
+        m.set("alpha", "cc");
+        let mut n = 0;
+        for (k, v) in m {
+          n += k.len() + v.len();
+        }
+        return n;
+      }
+    `,
+      // alpha(5)+cc(2) + beta(4)+bbb(3) = 14
+      14,
+    );
+  });
+
+  it("covers the i64-value (wide table) and i64-key pair variants", async () => {
+    await runMain(
+      `
+      fn main() -> i64 {
+        let mv: Map[string, i64] = map_new();
+        mv.set("x", 100);
+        mv.set("yy", 20);
+        let mut acc: i64 = 0;
+        for (k, v) in mv {
+          acc += k.len() as i64 * v;
+        }
+        let mk: Map[i64, i32] = map_new();
+        mk.set(10, 4);
+        mk.set(20, 5);
+        for (k, v) in mk {
+          acc += k / 10 + v as i64;
+        }
+        return acc;
+      }
+    `,
+      // 1*100 + 2*20 = 140; keys 10/10+20/10=3, values 4+5=9 => 152
+      152n,
+    );
+  });
+
+  it("covers the f64-value pair variant", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[i32, f64] = map_new();
+        m.set(1, 2.5);
+        m.set(2, 3.5);
+        let mut acc = 0;
+        for (_, v) in m {
+          acc += v as i32;
+        }
+        return acc;
+      }
+    `,
+      // 2.5 -> 2, 3.5 -> 3 (as truncates)
+      5,
+    );
+  });
+
+  it("mutation inside the body cannot change the running snapshot", async () => {
+    // Two iterations happen; the entries added by the body only show in len().
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[i32, i32] = map_new();
+        m.set(1, 10);
+        m.set(2, 20);
+        let mut count = 0;
+        for (k, v) in m {
+          count += k + v;
+          m.set(100 + count, count);
+        }
+        return count * 10 + m.len();
+      }
+    `,
+      // body: (1+10) + (2+20) = 33 -> 330; map grew to 4
+      334,
+    );
+  });
+
+  it("removal inside the body does not disturb the snapshot either", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[i32, i32] = map_new();
+        for i in 0..20 {
+          m.set(i, i * 2);
+        }
+        let mut seen = 0;
+        let mut sum = 0;
+        for (k, v) in m {
+          seen += 1;
+          sum += v;
+          m.remove(k);
+        }
+        return seen * 1000 + sum;
+      }
+    `,
+      // 20 entries, values 0..38 even => 20000 + 380
+      20380,
+    );
+  });
+
+  it("an empty map runs the loop zero times", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[string, i32] = map_new();
+        let mut n = 7;
+        for (k, v) in m {
+          n = 99;
+        }
+        for kv in m {
+          n = 99;
+        }
+        return n;
+      }
+    `,
+      7,
+    );
+  });
+
+  it("supports wildcards and nested destructuring in the loop header", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[i32, (i32, i32)] = map_new();
+        m.set(1, (10, 2));
+        m.set(2, (20, 3));
+        let mut acc = 0;
+        for (k, (a, _)) in m {
+          acc += k * a;
+        }
+        return acc;
+      }
+    `,
+      50,
+    );
+  });
+
+  it("iterates a 10k-entry map once, ending at zero live objects", async () => {
+    await runMain(
+      `
+      fn main() -> i64 {
+        let m: Map[i32, i32] = map_new();
+        for i in 0..10000 {
+          m.set(i, 1);
+        }
+        let mut count: i64 = 0;
+        let mut keys: i64 = 0;
+        for (k, v) in m {
+          count += v as i64;
+          keys += k as i64;
+        }
+        return count * 100000 + keys;
+      }
+    `,
+      // 10000 entries, key sum 0..9999 = 49995000 => 1000000000 + 49995000
+      1049995000n,
+    );
+  });
+
+  it("for-over-Map in a unit-returning helper verifies statically", () => {
+    const src = `
+      fn walk(m: Map[string, i32]) {
+        for (k, v) in m {
+          print(k.len() + v);
+        }
+      }
+      fn main() -> i32 {
+        let m: Map[string, i32] = map_new();
+        m.set("xy", 3);
+        walk(m);
+        return 0;
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, JSON.stringify(result.rcVerify));
+  });
+});
+
 describe("collections: iteration rejections", () => {
-  it("rejects for over a Map directly (iterate keys()/values() instead)", () => {
+  it("rejects destructuring a Map loop into the wrong arity", () => {
     reject(
       `
       fn main() -> i32 {
         let m: Map[string, i32] = map_new();
-        for x in m {
+        for (k, v, extra) in m {
           0;
         }
         0
       }
     `,
-      "cannot iterate a value of type 'Map[string, i32]'",
+      "binds 3 name(s)",
     );
   });
 

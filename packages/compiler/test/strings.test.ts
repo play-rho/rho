@@ -460,19 +460,6 @@ describe("strings: type checking", () => {
       "str_chars argument",
     );
   });
-
-  it("still rejects iterating a Map directly", () => {
-    reject(
-      `fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
-        for k in m {
-          return 0;
-        }
-        return 1;
-      }`,
-      "cannot iterate",
-    );
-  });
 });
 
 describe("collections: Bytes as map keys and set elements", () => {

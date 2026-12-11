@@ -52,6 +52,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ordinary RC rules and the leak checks stay exact. Unsupported in 0.1: downcasting,
   sub-trait upcasts (`dyn Sub` to `dyn Super`), boxing scalars, and method values on
   trait objects.
+- Tuples: fixed-size immutable product types written `(a, b)` and typed `(T1, T2)`
+  in every type position — parameters, returns, `let` annotations, struct fields,
+  enum payloads and generic arguments. Elements are positional (`t.0`, `t.1`,
+  nested chains like `t.1.0` included; a non-numeric or out-of-bounds index is a
+  compile error), destructured by `let (a, b) = t` and by `for` patterns (nesting
+  and `_` wildcards included), and matched with tuple patterns in `match`
+  (`(a, b) => ...`, resolved through the struct-pattern machinery). `==`/`!=`
+  compare element-wise when every element type supports equality — non-unit
+  primitives and nested tuples; a tuple holding a struct, enum or unit element is
+  rejected. There are no single-element tuples: `(x)` is just `x` and `(x,)` is a
+  syntax error. Tuples are anonymous structs underneath — same heap layout, same
+  reference counting, same drop dispatch — so the RC balance checker treats them
+  exactly like structs.
+- Operator overloading through twelve predefined traits: `Add`, `Sub`, `Mul`,
+  `Div`, `Rem` (binary arithmetic), `Neg` (unary minus), `BitAnd`, `BitOr`,
+  `BitXor`, `Shl`, `Shr` (bitwise and shifts) and `Eq` (providing both `==` and
+  `!=`). `impl Add for Vec2 { fn add(self, other: Vec2) -> Vec2 { ... } }` needs no
+  trait declaration; the operator dispatches at compile time to the impl's
+  monomorphized method, exactly like a trait-method call, for concrete impls,
+  generic trait impls (`impl Add for Box[T]`) and operators inside generic bodies
+  (`T: Add` bounds admit `a + b` on the parameter). Primitives keep their built-in
+  operators — an operator-trait impl targeting a primitive is rejected — and
+  ordering comparisons (`<` and friends) and compound assignment on overloaded
+  types are documented as future work with pointed diagnostics.
+- `for` directly over a `Map[K, V]`: `for (k, v) in m` (or `for kv in m`, reading
+  `kv.0`/`kv.1`) iterates one snapshot of the table's live entries taken at loop
+  entry, built by a new single-pass `rho_map_pairs` runtime family that allocates
+  a fresh `(K, V)` pair object per entry with dup'd references to heap keys and
+  values (six variants over the key/value slot widths). Mutating the map inside
+  the body is safe because of the snapshot law — the same one Set iteration has —
+  and the visit order is the hash-table slot order, deliberately unspecified.
+- LSP: tuple element access completes its positional fields (with a mid-edit
+  fallback that reads the element count straight off the tuple literal when the
+  program does not typecheck yet), hovers as `(field) (i32, string).0: i32`, and
+  destructured `let`/`for` bindings appear in completions with their element
+  types.
+- `examples/21-tuples-and-operators.rho`, a showcased program combining tuple
+  destructuring, `for` over a `Map`, and `Add`/`Eq` impls (compiled, run and
+  checked against its `// expect:` header like every example).
 
 ### Fixed
 

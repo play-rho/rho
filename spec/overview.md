@@ -66,11 +66,23 @@ conversions are explicit with `as` (see the cast table in section 3).
   `struct Name[T]`.
 - `enum Name { Variant(T, U), Empty }`: a variant carries zero, one or several payloads.
   Enums can be generic (`enum Tree[T]`) and recursive.
+- Tuples `(T1, T2, ...)`: anonymous fixed-size products with at least two elements.
+  The type is written `(i32, string)` in every type position — parameters, returns,
+  `let` annotations, struct fields, enum payloads, generic arguments (`Array[(i32, i32)]`).
+  Elements are positional (`t.0`, `t.1`, nested chains like `t.1.0` included); the index
+  must be an integer literal, and an out-of-bounds or non-numeric index is a compile
+  error. Tuples are immutable — no field assignment, even on a `let mut` tuple; a new
+  tuple replaces the old one whole. There are no single-element tuples: `(x)` is just
+  `x`, and `(x,)` is a syntax error. Underneath, a tuple is an anonymous struct: same
+  heap layout, same reference counting, same drop dispatch, so a tuple holding strings
+  or arrays participates in RC exactly like a struct with those fields.
 - Traits: `trait Name { fn method(self) -> T; }` and `impl Name for Type { ... }`. Method
   calls are resolved at compile time; impls are written for concrete types or over the bare
   parameters of a generic type (`impl Draw for Wrap[T]`). Every call site devirtualizes:
   each instantiation calls its concrete impl directly. For erased dispatch a concrete
   value can be boxed behind a `dyn Trait` trait object — see "Dynamic dispatch" below.
+  The predefined operator traits (below) are part of this machinery: `impl Add for Vec2
+  { ... }` needs no trait declaration of the language user.
 - Trait bounds: a generic function declares what it needs from its type parameters with
   `fn draw[T: Shape](x: T)` (several traits with `T: Draw + Hashable`), and a generic
   struct or enum bounds its own parameters the same way (`struct Box[T: Draw]`). At each
@@ -96,7 +108,8 @@ conversions are explicit with `as` (see the cast table in section 3).
 - `Map[K, V]`: a hash table (FNV-1a over open addressing). `get` returns `Option[V]`;
   `set`, `has`, `remove` and `len` are the other operations, and `remove` returns whether
   the key was present. `keys()` returns an `Array[K]` and `values()` an `Array[V]`, each a
-  snapshot of the live entries. Keys are restricted to `string`, `i32`, `i64`, `byte`,
+  snapshot of the live entries; `for (k, v) in map` iterates one snapshot of fresh
+  `(K, V)` pair values (section 3). Keys are restricted to `string`, `i32`, `i64`, `byte`,
   `char`, `bool` and `Bytes`. A `Bytes` key hashes and compares by content, like a string
   key; `Bytes` are mutable, so pushing to a key already in a table leaves the entry
   reachable only under its old content.
@@ -133,10 +146,21 @@ order is unspecified and may change between releases.
     UTF-8 sequence yields one U+FFFD and consumes exactly one byte.
   - `for b in bytes` iterates `Bytes`, yielding a `byte` per element. The element count
     is read once at loop entry, like for arrays; the loop variable is a fresh `byte`.
-  - A `Map[K, V]` itself is not iterable; iterate `m.keys()` (`Array[K]`) or `m.values()`
-    (`Array[V]`), both snapshots of the live entries taken when the call runs, in
-    unspecified hash-table order.
+  - `for (k, v) in map` iterates a `Map[K, V]`: one snapshot pass over the table's live
+    entries builds an array of fresh `(K, V)` pair values at loop entry (each pair owning
+    its own reference to a heap key or value), and the loop iterates that array. Adding,
+    removing or overwriting entries inside the body therefore cannot change what the
+    running loop visits; the visit order is the hash table's slot order and therefore
+    unspecified — the same order `keys()` and `values()` have. Without destructuring,
+    `for kv in map` binds the whole pair, and `kv.0` / `kv.1` read the key and value.
+    The pattern may nest and use `_`: `for (k, (a, _)) in m`.
   - The loop variable is a fresh immutable binding per iteration.
+- Destructuring: `let (a, b) = t;` binds the elements of a tuple value positionally.
+  Patterns nest (`let (a, (b, c)) = t;`), every element is a name or `_`, all bindings
+  are immutable (`let mut (a, b) = ...` is rejected), the arity must match the tuple's
+  exactly, and the initializer is evaluated once before any name is bound. An optional
+  annotation types the whole tuple (`let (a, b): (i64, f64) = (1, 2);`) and its element
+  types guide literal inference.
 - Expressions: calls, field access, method calls, `if` and block expressions, and `match`.
 
 ### Operators and precedence
@@ -163,15 +187,52 @@ remainder truncate toward zero (`-7 / 2` is `-3`, `-7 % 2` is `-1`); a division 
 by zero traps at run time.
 
 - `==` and `!=` compare two values of the same comparable type: the numeric types,
-  `byte`, `char`, `bool` and `string`. `unit`, function values and aggregate values
-  (structs, enums, `Option`, arrays, maps, sets) cannot be compared.
-- `<` and friends need two values of the same numeric type, or two `char`s.
+  `byte`, `char`, `bool` and `string`; a user struct or enum with an
+  `impl Eq` (below); and tuples whose every element type supports it — element-wise,
+  recursing through nested tuples, with string elements compared by content. `unit`,
+  function values and the remaining aggregates (`Option`, arrays, maps, sets, and
+  structs/enums without an `Eq` impl) cannot be compared.
+- `<` and friends need two values of the same numeric type, or two `char`s. There is no
+  ordering comparison on user types or tuples yet; the diagnostic points at comparing
+  the fields you need.
 - `+` concatenates two strings as well as adding numbers; `"a" + 1` is an error that
   points at interpolation instead.
 - `&`, `|`, `^`, `<<`, `>>` work on `i32`, `i64` and `byte`. `>>` is arithmetic on
   `i32`/`i64` (sign-extending) and logical on `byte` (zero-filling). The shift count may
   be any integer type and is not coerced to the left operand's type; an integer literal
   count keeps its own `i32` even next to an `i64` left operand.
+
+### Operator overloading
+
+Twelve operator traits are predefined by the compiler — `Add`, `Sub`, `Mul`, `Div`,
+`Rem` (binary arithmetic), `Neg` (unary minus), `BitAnd`, `BitOr`, `BitXor`, `Shl`,
+`Shr` (bitwise and shifts) and `Eq` (`==`/`!=`) — so an impl needs no trait declaration:
+
+```rho
+impl Add for Vec2 {
+  fn add(self, other: Vec2) -> Vec2 { ... }
+}
+```
+
+- The laws, one per trait: `+` → `add`, `-` → `sub`, `*` → `mul`, `/` → `div`, `%` →
+  `rem`, unary `-` → `neg` (one parameter), `&` → `bitand`, `|` → `bitor`, `^` →
+  `bxor`, `<<` → `shl`, `>>` → `shr`, and both `==` and `!=` → `eq` (returning `bool`;
+  `!=` is the negation of the same method). Each binary method takes the left operand as
+  `self` and the right operand as its second parameter, and returns the type (`Self` in
+  the trait's declaration, `bool` for `Eq`).
+- The traits cannot be re-declared (`trait Add` is a duplicate-definition error), an
+  impl must supply the trait's method with the trait's shape (the ordinary trait
+  completeness checks), and an inherent method of the same name does not satisfy the
+  operator — the trait is the contract.
+- Dispatch is compile-time and monomorphized, exactly like a trait-method call: the
+  operator expression lowers to a direct call of the impl's mangled method. It applies
+  to user structs and enums, including generic trait impls (`impl Add for Box[T]`)
+  materialized per instantiation, and operators inside a generic body are re-checked
+  per instantiation, so a `T: Add` bound admits `a + b` on the parameter. Primitive
+  types keep their built-in operators: an operator-trait impl targeting a primitive is
+  rejected, so nothing can shadow the built-ins.
+- Compound assignment (`x += y`) has no overloaded form yet — the diagnostic points at
+  `x = x + y`.
 
 ### Casts: `expr as Type`
 
@@ -199,7 +260,10 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   bind by name, in any order; a pattern may carry one `..` rest, in any position, which
   absorbs the unlisted fields without binding them — `Point { x, .. }` and the bare
   `Point { .. }` are both allowed, while `.. name` is rejected because a rest cannot
-  bind; a pattern without `..` must list every field exactly once), range patterns
+  bind; a pattern without `..` must list every field exactly once), tuple patterns
+  `(a, b)` (at least two elements, matched element-wise; any pattern nests, so
+  `(0, (x, _))` is fine and a one-element parenthesized pattern is just that pattern),
+  range patterns
   `a..b` and `a..=b` (only over `i32`, `i64`, `byte` and `char`), and or-patterns
   `p1 | p2` (alternatives tried left to right; every alternative must bind the same
   name set with the same types, and the body runs once against the alternative that
