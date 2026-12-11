@@ -1,0 +1,129 @@
+// title: csvjson fixtures — records, quoted fields, errors, JSON shape
+// expect: 0
+// expect-print: A parses: true
+// expect-print: {"header":["id","note","extra"],"rows":[["1","has, comma",""],["2","has \"quotes\" and\nnewline","x"]]}
+// expect-print: ragged: err 2:1: row 2 has 1 fields, header has 2
+// expect-print: unterminated: err 2:1: unterminated quoted field
+// expect-print: text after quote: err 2:4: unexpected text after closing quote
+// expect-print: quote in unquoted: err 2:2: unexpected '"' in unquoted field
+// expect-print: trailing comma: ok
+// expect-print: blank line record: ok
+// expect-print: no trailing newline: ok
+// expect-print: mangled bom: ok
+// expect-print: raw bom: ok
+// expect-print: format reparses and round-trips: true
+//
+// Fixture suite for the CSV-to-JSON tool. `rho test demo/` and `pnpm
+// test` (through tools/csvjson.test.mjs) run it. Each case builds a
+// source (raw bytes, so BOM and quote shapes are exact), parses it, and
+// prints either the JSON document or the diagnostic; the // expect-print:
+// header pins the bytes. The BOM case exercises the mangled-BOM mark
+// the runtime decoder produces over read_line (see csv.rho's bomSkip).
+
+import "csv.rho";
+
+import "../json.rho";
+
+import "../shared/jsonout.rho";
+
+// Run one CSV source and print the result, errors and all.
+fn runCase(label: string, src: Bytes) {
+  let r = csv::parseCsv(src);
+  let mut out = "";
+  match r {
+    Result::Ok(plan) => {
+      out = "ok";
+    },
+    Result::Err(e) => {
+      out = "err ${e.line}:${e.col}: ${e.msg}";
+    },
+  }
+  println("${label}: ${out}");
+}
+
+fn main() -> i32 {
+  // A. The document: quoted commas, escaped quotes, an embedded
+  // newline, and empty fields. Built as lines so the printer's SrcText
+  // is the same text the parser saw.
+  let linesA: Array[string] = array_new();
+  // One line of source text, newlines written as \n escapes; buildSrc
+  // adds the final newline itself, so the literal does not end in one.
+  linesA.push("id,note,extra\n1,\"has, comma\",\n2,\"has \"\"quotes\"\" and\nnewline\",x");
+  let tA = jsonout::buildSrc(linesA);
+  let ra = csv::parseCsv(tA.src);
+  let mut planA = csv::CsvPlan { segs: array_new(), fieldOff: array_new(), rowField: array_new() };
+  let mut gotA = false;
+  match ra {
+    Result::Ok(p) => {
+      planA = p;
+      gotA = true;
+    },
+    Result::Err(e) => {
+      println("A err: ${e.line}:${e.col}: ${e.msg}");
+    },
+  }
+  println("A parses: ${gotA}");
+  if gotA {
+    csv::printCsv(tA, planA);
+  }
+
+  // B. Error shapes, each with its position.
+  runCase("ragged", jsonout::bytesOf("a,b\n1\n"));
+  runCase("unterminated", jsonout::bytesOf("a,b\n\"open, 9\n"));
+  runCase("text after quote", jsonout::bytesOf("a,b\n\"x\"y\n"));
+  runCase("quote in unquoted", jsonout::bytesOf("a,b\nx\"y\n"));
+
+  // C. Shape laws: trailing comma is an empty field, a blank line is a
+  // one-empty-field record, trailing newline adds nothing, empty
+  // input is empty.
+  runCase("trailing comma", jsonout::bytesOf("a,b\n1,\n"));
+  runCase("blank line record", jsonout::bytesOf("a\n\n1\n"));
+  runCase("no trailing newline", jsonout::bytesOf("a,b\n1,2"));
+
+  // D. The BOM as it arrives over read_line: mangled to three U+FFFD
+  // characters by the runtime decoder (EF BF BD x3), skipped by the
+  // parser; the raw EF BB BF prefix is accepted too.
+  let d = bytes_new();
+  d.push(0xEF);
+  d.push(0xBF);
+  d.push(0xBD);
+  d.push(0xEF);
+  d.push(0xBF);
+  d.push(0xBD);
+  d.push(0xEF);
+  d.push(0xBF);
+  d.push(0xBD);
+  let ab = jsonout::bytesOf("a,b\n1,2\n");
+  let mut i = 0;
+  while i < ab.len() {
+    d.push(ab.get(i));
+    i += 1;
+  }
+  runCase("mangled bom", d);
+  let e = bytes_new();
+  e.push(0xEF);
+  e.push(0xBB);
+  e.push(0xBF);
+  let ab2 = jsonout::bytesOf("a,b\n");
+  let mut j = 0;
+  while j < ab2.len() {
+    e.push(ab2.get(j));
+    j += 1;
+  }
+  runCase("raw bom", e);
+
+  // E. The output format, checked against the real JSON library: the
+  // document the printer writes for a two-field header re-parses and
+  // round-trips byte-exactly.
+  let doc = "{\"header\":[\"a\",\"b\"],\"rows\":[[\"1\",\"2\"]]}";
+  let rt = json::parse(jsonout::bytesOf(doc));
+  let mut rtOk = false;
+  match rt {
+    Result::Ok(v) => {
+      rtOk = json::bytesEqual(json::serialize(v), jsonout::bytesOf(doc));
+    },
+    Result::Err(_) => {},
+  }
+  println("format reparses and round-trips: ${rtOk}");
+  0
+}

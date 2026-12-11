@@ -161,6 +161,28 @@ struct Raw {
   msg: string,
 }
 
+// The encoding mark a BOM'd source starts with: the real EF BB BF
+// prefix, or — through read_line — the same mark as three U+FFFD
+// characters (EF BF BD three times), which the runtime's UTF-8 decoder
+// produces from it (a known decoder gap, reported upstream with a repro
+// in tools/csvjson.test.mjs). Returns the mark's length, or 0.
+fn bomSkip(src: Bytes) -> i32 {
+  let mut pos = 0;
+  if src.len() >= 3 && src.get(0) == 0xEF && src.get(1) == 0xBB && src.get(2) == 0xBF {
+    pos = 3;
+  }
+  // Through read_line the runtime decoder renders the mark (and any
+  // leading U+FFFD) as replacement characters, and the chars()
+  // snapshots taken for printing re-decode those bytes through the
+  // same gap, so the count in the byte image varies with the path
+  // taken. Any run of complete U+FFFD encodings at the head is the
+  // mark: skip it all.
+  while pos + 3 <= src.len() && src.get(pos) == 0xEF && src.get(pos + 1) == 0xBF && src.get(pos + 2) == 0xBD {
+    pos += 3;
+  }
+  pos
+}
+
 // How many diagnostics one run prints before the note that the rest were
 // dropped (the stream still lexes to the end either way).
 fn diagLimit() -> i32 {
@@ -1281,11 +1303,15 @@ fn printToken(t: jsonout::SrcText, tok: Tok, ps: jsonout::PrintState) -> jsonout
 // the header). Diagnostics also go to stderr, capped at diagLimit().
 pub fn lexAll(t: jsonout::SrcText) -> i32 {
   let mut c = Cursor { pos: 0, line: 1, lineStart: 0 };
-  // A UTF-8 BOM at the very start is an encoding mark, not source: skip
-  // its three bytes like the compiler's lexer does. They still count
-  // toward line 1's columns.
-  if peek(t.src, 0) == 0xEF && peek(t.src, 1) == 0xBB && peek(t.src, 2) == 0xBF {
-    c = advance(t.src, c, 3);
+  // A UTF-8 BOM at the very start is an encoding mark, not source:
+  // skip it like the compiler's lexer does. Through read_line the
+  // runtime's UTF-8 decoder turns the mark into three U+FFFD
+  // characters (a known decoder gap, reported upstream), so the
+  // mangled form is a mark too. Either way the bytes count toward
+  // line 1's columns.
+  let bom = bomSkip(t.src);
+  if bom > 0 {
+    c = advance(t.src, c, bom);
   }
   let mut errs = 0;
   let mut reported = 0;
