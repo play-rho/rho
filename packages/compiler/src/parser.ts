@@ -796,6 +796,33 @@ class Parser {
       return { kind: "ErrorType", span: this.peek().span };
     }
     try {
+      // `dyn Trait` — a trait object type. The trait name may be
+      // module-qualified (`draw::Shape`) but carries no type arguments.
+      if (this.at("Dyn")) {
+        const start = this.advance().span;
+        const nameTok = this.expect("Ident", "trait name after 'dyn'");
+        let name = nameTok?.text ?? "<error>";
+        let endSpan = nameTok?.span ?? start;
+        if (this.at("ColonColon")) {
+          const segments = [name];
+          while (this.eat("ColonColon")) {
+            const seg = this.expect("Ident", "identifier after '::'");
+            if (!seg) break;
+            segments.push(seg.text);
+            endSpan = seg.span;
+          }
+          name = segments.join("::");
+        }
+        if (this.at("LBracket")) {
+          this.error("'dyn' types take no type arguments: write 'dyn " + name + "'", this.peek().span);
+          // Consume the bracketed list so parsing can continue.
+          this.advance();
+          while (!this.at("RBracket") && !this.atEof()) this.advance();
+          this.eat("RBracket");
+        }
+        return { kind: "DynTypeExpr", name, span: mergeSpans(start, endSpan) };
+      }
+
       if (this.at("LParen")) {
         const start = this.advance().span;
         if (this.eat("RParen")) {

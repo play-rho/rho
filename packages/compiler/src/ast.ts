@@ -121,12 +121,26 @@ export interface ImportDecl {
 
 // Type expressions
 
-export type TypeExpr = NamedType | UnitType | FnTypeExpr | ErrorType;
+export type TypeExpr = NamedType | UnitType | FnTypeExpr | DynTypeExpr | ErrorType;
 
 export interface NamedType {
   kind: "NamedType";
   name: string;
   typeArgs: TypeExpr[];
+  span: Span;
+}
+
+/**
+ * A trait object type, written `dyn Trait`. Values of this type are heap
+ * boxes carrying a per-(concrete type, trait) vtable pointer plus the
+ * concrete value as a strong reference. The trait must be a declared trait
+ * name; type arguments are not part of the syntax (traits have no type
+ * parameters of their own).
+ */
+export interface DynTypeExpr {
+  kind: "DynTypeExpr";
+  /** The trait's name as written, possibly module-qualified (`draw::Shape`). */
+  name: string;
   span: Span;
 }
 
