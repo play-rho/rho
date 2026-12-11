@@ -192,9 +192,10 @@ by zero traps at run time.
   recursing through nested tuples, with string elements compared by content. `unit`,
   function values and the remaining aggregates (`Option`, arrays, maps, sets, and
   structs/enums without an `Eq` impl) cannot be compared.
-- `<` and friends need two values of the same numeric type, or two `char`s. There is no
-  ordering comparison on user types or tuples yet; the diagnostic points at comparing
-  the fields you need.
+- `<` and friends need two values of the same numeric type, two `char`s, or two values
+  of a user struct/enum with an `impl Cmp` (below) — the operator compares the impl
+  method's i32 result against zero. Tuples cannot be ordered; spell out the field
+  comparison you need.
 - `+` concatenates two strings as well as adding numbers; `"a" + 1` is an error that
   points at interpolation instead.
 - `&`, `|`, `^`, `<<`, `>>` work on `i32`, `i64` and `byte`. `>>` is arithmetic on
@@ -204,9 +205,10 @@ by zero traps at run time.
 
 ### Operator overloading
 
-Twelve operator traits are predefined by the compiler — `Add`, `Sub`, `Mul`, `Div`,
+Thirteen operator traits are predefined by the compiler — `Add`, `Sub`, `Mul`, `Div`,
 `Rem` (binary arithmetic), `Neg` (unary minus), `BitAnd`, `BitOr`, `BitXor`, `Shl`,
-`Shr` (bitwise and shifts) and `Eq` (`==`/`!=`) — so an impl needs no trait declaration:
+`Shr` (bitwise and shifts), `Eq` (`==`/`!=`) and `Cmp` (`<`, `<=`, `>`, `>=`) — so an
+impl needs no trait declaration:
 
 ```rho
 impl Add for Vec2 {
@@ -220,6 +222,15 @@ impl Add for Vec2 {
   `!=` is the negation of the same method). Each binary method takes the left operand as
   `self` and the right operand as its second parameter, and returns the type (`Self` in
   the trait's declaration, `bool` for `Eq`).
+- `Cmp` provides all four ordering operators from one method, `cmp(self, other: T) ->
+  i32`, Rust-shaped: the method returns a negative value when `self` orders before
+  `other`, zero when they tie, and a positive value when it orders after. A `-1/0/1`
+  discipline is recommended but not enforced — the operators compare only the sign, so
+  `self.tenths - other.tenths` is a valid `cmp`. `a < b` is `a.cmp(b) < 0`, `a > b` is
+  `a.cmp(b) > 0`, `a <= b` is `a.cmp(b) <= 0`, and `a >= b` is `a.cmp(b) >= 0` — the
+  expression's type is `bool`, and only these four operators route through `Cmp`
+  (`==`/`!=` stay on `Eq`). Tuples are equality-only: ordering on a tuple stays
+  rejected, and ordering a named struct is what an `impl Cmp` is for.
 - The traits cannot be re-declared (`trait Add` is a duplicate-definition error), an
   impl must supply the trait's method with the trait's shape (the ordinary trait
   completeness checks), and an inherent method of the same name does not satisfy the
@@ -228,11 +239,21 @@ impl Add for Vec2 {
   operator expression lowers to a direct call of the impl's mangled method. It applies
   to user structs and enums, including generic trait impls (`impl Add for Box[T]`)
   materialized per instantiation, and operators inside a generic body are re-checked
-  per instantiation, so a `T: Add` bound admits `a + b` on the parameter. Primitive
-  types keep their built-in operators: an operator-trait impl targeting a primitive is
-  rejected, so nothing can shadow the built-ins.
-- Compound assignment (`x += y`) has no overloaded form yet — the diagnostic points at
-  `x = x + y`.
+  per instantiation, so a `T: Add` bound admits `a + b` on the parameter (and `T: Cmp`
+  admits `a < b`). Primitive types keep their built-in operators: an operator-trait
+  impl targeting a primitive is rejected, so nothing can shadow the built-ins.
+- Compound assignment rides the same traits: when the place's type has the matching
+  impl, `x += y`, `x -= y`, `x *= y`, `x /= y`, `x %= y`, `x &= y`, `x |= y`, `x ^= y`,
+  `x <<= y` and `x >>= y` lower to the binary operator's impl call with the result
+  assigned back — the same law as `x = x + y` (the old value drops, the new binds) and
+  the same mutability law as plain assignment (`x` must be `let mut`, a struct field's
+  root must be, and the impl method takes `self` by value). This holds for a plain
+  local, a struct field (`h.acc += v`) and a captured `let mut` (the write goes through
+  the shared cell). Primitives and strings keep their builtin fast paths: numeric
+  compound assignment stays a machine op, and string `+=` keeps its in-place fold —
+  a trait impl can never shadow them. A user type without the impl gets a pointed
+  diagnostic (`type 'V' has no impl of 'Add'; 'x += y' needs one`), as does an
+  ordering operator on a type without `impl Cmp`.
 
 ### Casts: `expr as Type`
 

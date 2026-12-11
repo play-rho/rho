@@ -346,12 +346,16 @@ Works today:
   (`impl Draw for Wrap[T]`), inherent `impl` including generic `impl Pair[T] { ... }`, and
   method calls resolved at compile time
 - Operator overloading through the predefined traits `Add`, `Sub`, `Mul`, `Div`, `Rem`,
-  `Neg`, `BitAnd`, `BitOr`, `BitXor`, `Shl`, `Shr` and `Eq`:
+  `Neg`, `BitAnd`, `BitOr`, `BitXor`, `Shl`, `Shr`, `Eq` and `Cmp`:
   `impl Add for Vec2 { fn add(self, other: Vec2) -> Vec2 { ... } }` makes `+` (and each
   of the others, and unary `-` via `Neg`, and `==`/`!=` via `Eq`) work on your own
   structs and enums, dispatched monomorphically at compile time exactly like a trait
-  method; primitives keep their built-in operators and cannot be overloaded, and there
-  are no ordering comparisons (`<`, `<=`, `>`, `>=`) on user types yet
+  method. `impl Cmp for V { fn cmp(self, other: V) -> i32 { ... } }` provides `<`, `<=`,
+  `>`, `>=` — the method returns negative/zero/positive and the operators compare its
+  sign. Compound assignment rides the same traits (`x += y` lowers to the `Add` call
+  with the result stored back, on locals, struct fields and captured `let mut`);
+  primitives keep their built-in operators and strings keep the in-place `+=` fold, and
+  neither can be overloaded
 - Tuples `(a, b)` with `(T1, T2)` types in every type position — parameters, returns,
   `let` annotations, struct fields, enum payloads, generic arguments — with positional
   access `t.0`/`t.1` (nested chains included: `t.1.0`), destructuring `let (a, b) = t`
@@ -400,8 +404,6 @@ Works today:
 
 Does not exist yet:
 
-- Ordering comparisons (`<`, `<=`, `>`, `>=`) on user types, and compound assignment
-  (`+=` and friends) on overloaded operators — spell out `x = x + y` for now
 - Packages on npm and an extension on the VS Code Marketplace
 
 ## Get started

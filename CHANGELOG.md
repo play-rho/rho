@@ -8,6 +8,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Ordering comparisons on user types through a thirteenth predefined operator
+  trait, `Cmp`. `impl Cmp for V { fn cmp(self, other: V) -> i32 { ... } }`
+  provides `<`, `<=`, `>` and `>=`: the method returns a negative value when
+  `self` orders before `other`, zero on a tie, positive after (Rust-shaped; a
+  `-1/0/1` discipline is recommended, but the operators read only the sign, so
+  `self.tenths - other.tenths` is a valid `cmp`). Each operator lowers at
+  compile time through the same operator-trait dispatch as `+` to the impl's
+  monomorphized method followed by a comparison against zero — `a < b` is
+  `a.cmp(b) < 0` — and the expression's type is `bool`; `==`/`!=` stay on `Eq`.
+  It works on structs and enums, generic trait impls materialize per
+  instantiation, and a `T: Cmp` bound admits `a < b` on the parameter. Tuples
+  stay equality-only (ordering a tuple is rejected), primitives keep their
+  built-in comparisons (`impl Cmp for i32` is rejected by the same law as
+  `Add`), an inherent `cmp` does not satisfy the operator, and a `cmp` whose
+  return type is not `i32` fails the ordinary trait-completeness check.
+- Compound assignment on overloaded operator types. When the place's type has
+  the matching operator-trait impl, `x += y` (and `-=`, `*=`, `/=`, `%=`, `&=`,
+  `|=`, `^=`, `<<=`, `>>=`) lowers to the binary operator's impl call with the
+  result assigned back — the same RC law as `x = x + y` (the old value drops,
+  the new binds, leak-check verified) and the same mutability law as plain
+  assignment (`x` must be `let mut`). It applies to plain locals, struct
+  fields (`h.acc += v`) and captured `let mut` variables (the write goes
+  through the shared cell). Primitives and strings keep their builtin fast
+  paths — numeric compound assignment stays a machine op and string `+=` keeps
+  its amortized in-place fold — and a user type without the impl gets a
+  pointed diagnostic (`type 'V' has no impl of 'Add'; 'x += y' needs one`).
 - Manifest-based projects in the CLI. A `rho.toml` file (`[package]` with
   `name`, `version`, `entry`; defaults are the directory's name, `0.1.0` and
   `src/main.rho`) describes a project that `rho build`, `rho run` and
@@ -65,17 +91,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   syntax error. Tuples are anonymous structs underneath — same heap layout, same
   reference counting, same drop dispatch — so the RC balance checker treats them
   exactly like structs.
-- Operator overloading through twelve predefined traits: `Add`, `Sub`, `Mul`,
+- Operator overloading through thirteen predefined traits: `Add`, `Sub`, `Mul`,
   `Div`, `Rem` (binary arithmetic), `Neg` (unary minus), `BitAnd`, `BitOr`,
-  `BitXor`, `Shl`, `Shr` (bitwise and shifts) and `Eq` (providing both `==` and
-  `!=`). `impl Add for Vec2 { fn add(self, other: Vec2) -> Vec2 { ... } }` needs no
+  `BitXor`, `Shl`, `Shr` (bitwise and shifts), `Eq` (providing both `==` and
+  `!=`) and `Cmp` (providing all four ordering operators — see Added below).
+  `impl Add for Vec2 { fn add(self, other: Vec2) -> Vec2 { ... } }` needs no
   trait declaration; the operator dispatches at compile time to the impl's
   monomorphized method, exactly like a trait-method call, for concrete impls,
   generic trait impls (`impl Add for Box[T]`) and operators inside generic bodies
   (`T: Add` bounds admit `a + b` on the parameter). Primitives keep their built-in
-  operators — an operator-trait impl targeting a primitive is rejected — and
-  ordering comparisons (`<` and friends) and compound assignment on overloaded
-  types are documented as future work with pointed diagnostics.
+  operators — an operator-trait impl targeting a primitive is rejected.
 - `for` directly over a `Map[K, V]`: `for (k, v) in m` (or `for kv in m`, reading
   `kv.0`/`kv.1`) iterates one snapshot of the table's live entries taken at loop
   entry, built by a new single-pass `rho_map_pairs` runtime family that allocates
