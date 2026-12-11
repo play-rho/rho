@@ -2472,6 +2472,37 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
     assert.equal(out, "c=日\n𐍈!\n");
   });
 
+  it("interpolates a lone char at every UTF-8 width, pinning the exact stdout bytes", async () => {
+    // `let s = "${c}";` is the one-piece scalar path: with no literal text to
+    // ride along, lowering formats the char through rho_fmt_char alone. That
+    // helper once wrote multi-byte sequences without masking the continuation
+    // bytes; this pins the exact bytes for all four UTF-8 widths (1, 2, 3 and
+    // 4 bytes: U+007F, U+00E9, U+4E2D, U+10348).
+    const out = await runPrinting(`
+      fn main() -> i32 {
+        let c1 = '\\x7f';
+        let c2 = 'é';
+        let c3 = '中';
+        let c4 = '𐍈';
+        let s1 = "\${c1}";
+        let s2 = "\${c2}";
+        let s3 = "\${c3}";
+        let s4 = "\${c4}";
+        println(s1);
+        println(s2);
+        println(s3);
+        println(s4);
+        return 0;
+      }
+    `);
+    assert.equal(out, "\x7f\né\n中\n𐍈\n");
+    // And the very bytes on the wire, one line per width, each ending in \n.
+    assert.equal(
+      Buffer.from(out, "utf8").toString("hex"),
+      "7f0a" + "c3a90a" + "e4b8ad0a" + "f0908d880a",
+    );
+  });
+
   it("a byte spelled -1 wraps to 255, while the literal 256 is out of range", async () => {
     // `-1` is unary minus on the in-range literal 1, so byte arithmetic's wrap
     // law applies; the literal itself may not exceed 255.
