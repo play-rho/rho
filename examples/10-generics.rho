@@ -1,0 +1,45 @@
+// title: Generics
+// expect: 33
+
+struct Pair[T] {
+  a: T,
+  b: T,
+}
+
+// Inherent impls can be generic.
+impl Pair[T] {
+  fn swapped(self) -> Pair[T] {
+    Pair { a: self.b, b: self.a }
+  }
+}
+
+enum Tree[T] {
+  Leaf(T),
+  Fork(Tree[T], Tree[T]),
+}
+
+// Type parameters are inferred from the arguments at each call.
+fn depth[T](t: Tree[T]) -> i32 {
+  match t {
+    Tree::Leaf(_) => 1,
+    Tree::Fork(l, r) => {
+      let dl = depth(l);
+      let dr = depth(r);
+      if dl > dr {
+        dl + 1
+      } else {
+        dr + 1
+      }
+    },
+  }
+}
+
+fn main() -> i32 {
+  let p = Pair { a: 10, b: 20 };
+  let q = p.swapped();
+
+  // No type arguments at call sites: `depth` sees `Tree[i32]` on its own.
+  let t: Tree[i32] = Tree::Fork(Tree::Leaf(1), Tree::Fork(Tree::Leaf(2), Tree::Leaf(3)));
+
+  p.b + q.b + depth(t)
+}

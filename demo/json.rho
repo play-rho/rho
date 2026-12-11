@@ -1,0 +1,2081 @@
+// JSON — a parser, serializer and structural equality over Bytes.
+//
+// demo/json.rho is the library. `demo/main.rho` runs the showcase; the
+// fixtures and laws live in demo/json.test.rho (`rho test demo/`).
+//
+// LAWS
+// - Values: `Json` below. Object keys are raw UTF-8 held as `Bytes`; members
+//   are kept sorted by key bytes, so serialization is canonical, and a
+//   duplicate key keeps the first position with the last value.
+// - Numbers without '.' or 'e' that fit i64 parse exactly as `Json::Int`;
+//   every other number parses as `Json::Float`, the nearest f64, computed by
+//   an exact decimal-to-binary conversion (a small bignum on 30-bit limbs),
+//   so 0.1, 1e300 and 1e-323 all parse bit-exactly. Integers beyond i64
+//   become floats, and exponents beyond f64's range round the way IEEE
+//   rounding would: 1e400 parses to infinity, 1e-400 to zero.
+// - Serialization is compact. Floats are printed as the shortest decimal
+//   (no exponent notation) that parses back to the identical double; the
+//   form is a fixed point: serialize(parse(text)) reparses to an equal
+//   value, and serialize(parse(serialize(v))) == serialize(v). Non-finite
+//   floats serialize as 1e999 / -1e999 so they too round-trip.
+// - `equal` is structural. `Json::Int(n)` and `Json::Float(x)` compare
+//   numerically (x == n as f64), which is what the round-trip law needs
+//   when an integral float serializes without a decimal point.
+// - Whitespace is allowed between every pair of tokens, exactly where
+//   RFC 8259 allows it: `{ "a" : [ 1 , 2 ] , "b" : { "c" : null } }`
+//   parses like its compact spelling.
+// - Malformed input never traps: `parse` returns `Result[Json, JErr]` with
+//   a message and the byte offset of the offending byte.
+//
+// LANGUAGE-DRIVEN CHOICES (dogfooding notes, expanded in demo/README.md):
+// - rho strings are opaque (no char access), so documents and string values
+//   are `Bytes`, not `string`. Bytes cannot be Map keys and strings cannot
+//   be ordered, so objects are a key-sorted `Array[Member]` rather than a
+//   `Map[string, Json]`.
+// - Errors propagate with `?`: `let p = parseString(b, i)?;` everywhere in
+//   the parser. (The first compiler build rejected aggregate Ok payloads
+//   through `?` with an internal RC-balance error; these sites held manual
+//   match statements until that fix landed upstream.)
+
+// ---------------------------------------------------------------- values --
+
+pub enum Json {
+  Null,
+  Bool(bool),
+  Int(i64),
+  Float(f64),
+  Str(Bytes),
+  Arr(Array[Json]),
+  Obj(Array[Member]),
+}
+
+pub struct Member {
+  key: Bytes,
+  val: Json,
+}
+
+pub struct JErr {
+  msg: string,
+  pos: i32,
+}
+
+// A parsed value plus the position just past it.
+struct Parsed {
+  val: Json,
+  pos: i32,
+}
+
+// Parser helpers all return `Parsed`: the value (or a placeholder when the
+// value was already consumed, as with object members) plus the position
+// just past it. One shared result type keeps the recursive frame slim.
+pub fn errMsg(e: JErr) -> string {
+  e.msg
+}
+
+pub fn errPos(e: JErr) -> i32 {
+  e.pos
+}
+
+// ------------------------------------------------------------ primitives --
+
+fn peek(b: Bytes, i: i32) -> i32 {
+  if i < b.len() {
+    b.get(i)
+  } else {
+    -1
+  }
+}
+
+fn isDigit(c: i32) -> bool {
+  c >= 0x30 && c <= 0x39
+}
+
+fn isHex(c: i32) -> bool {
+  isDigit(c) || c >= 0x41 && c <= 0x46 || c >= 0x61 && c <= 0x66
+}
+
+fn hexVal(c: i32) -> i32 {
+  if c >= 0x30 && c <= 0x39 {
+    c - 0x30
+  } else {
+    if c >= 0x41 && c <= 0x46 {
+      c - 0x41 + 10
+    } else {
+      c - 0x61 + 10
+    }
+  }
+}
+
+fn skipWs(b: Bytes, pos: i32) -> i32 {
+  let mut p = pos;
+  let mut c = peek(b, p);
+  while c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D {
+    p += 1;
+    c = peek(b, p);
+  }
+  p
+}
+
+fn fail(msg: string, pos: i32) -> Result[Parsed, JErr] {
+  Result::Err(JErr { msg: msg, pos: pos })
+}
+
+// UTF-8 encode one scalar into `out`.
+fn utf8Encode(out: Bytes, cp: i32) {
+  if cp < 0x80 {
+    out.push(cp);
+  } else {
+    if cp < 0x800 {
+      out.push(0xC0 | cp >> 6);
+      out.push(0x80 | cp & 0x3F);
+    } else {
+      if cp < 0x10000 {
+        out.push(0xE0 | cp >> 12);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      } else {
+        out.push(0xF0 | cp >> 18);
+        out.push(0x80 | cp >> 12 & 0x3F);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      }
+    }
+  }
+}
+
+// Byte-wise lexicographic compare; -1, 0 or 1.
+fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
+  let n = if a.len() < b.len() {
+    a.len()
+  } else {
+    b.len()
+  };
+  let mut i = 0;
+  while i < n {
+    let x = a.get(i);
+    let y = b.get(i);
+    if x < y {
+      return -1;
+    }
+    if x > y {
+      return 1;
+    }
+    i += 1;
+  }
+  if a.len() < b.len() {
+    return -1;
+  }
+  if a.len() > b.len() {
+    return 1;
+  }
+  0
+}
+
+pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a.get(i) != b.get(i) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+// ---------------------------------------------------------------- parser --
+
+// Parse a complete JSON document: one value plus optional whitespace.
+pub fn parse(text: Bytes) -> Result[Json, JErr] {
+  let start = skipWs(text, 0);
+  let p = parseValue(text, start)?;
+  let tail = skipWs(text, p.pos);
+  if tail != text.len() {
+    return Result::Err(JErr { msg: "trailing characters after value", pos: tail });
+  }
+  Result::Ok(p.val)
+}
+
+// One pending container on the parser's explicit stack. The container
+// recursion of the grammar is driven by this stack instead of call
+// recursion: the wasm call stack holds only a few hundred rho frames
+// (measured: a 10-local recursive function overflows near 400), which a
+// hostile document could exceed, so parsing must not recurse.
+struct Frame {
+  isObj: bool,
+  arr: Array[Json],
+  mem: Array[Member],
+  key: Bytes,
+}
+
+fn newFrame(isObj: bool) -> Frame {
+  Frame { isObj: isObj, arr: array_new(), mem: array_new(), key: bytes_new() }
+}
+
+// The key bytes of a parsed `Json::Str` (parseString's payload shape).
+fn strOf(v: Json) -> Bytes {
+  match v {
+    Json::Str(s) => s,
+    _ => bytes_new(),
+  }
+}
+
+// One `"key" :` pair head: the key's bytes and the position just past the
+// colon and following whitespace. Leading whitespace is part of the head,
+// so `{ "a" : 1 , "b" : 2 }` parses like its compact spelling.
+struct Keyed {
+  key: Bytes,
+  pos: i32,
+}
+
+fn parseKeyColon(b: Bytes, pos: i32) -> Result[Keyed, JErr] {
+  let start = skipWs(b, pos);
+  if peek(b, start) != 0x22 {
+    return Result::Err(JErr { msg: "expected object key string", pos: start });
+  }
+  let p = parseString(b, start)?;
+  let i = skipWs(b, p.pos);
+  if peek(b, i) != 0x3A {
+    return Result::Err(JErr { msg: "expected ':' after object key", pos: i });
+  }
+  Result::Ok(Keyed { key: strOf(p.val), pos: skipWs(b, i + 1) })
+}
+
+// Parse one complete document body: one value plus optional whitespace,
+// which `parse` checks. The container recursion of the grammar is driven
+// by the explicit Frame stack, so document depth is bounded by memory,
+// not by the wasm call stack (a recursive-descent shape overflowed near
+// 400 levels; this one parses 5000-deep documents).
+fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
+  let mut stack: Array[Frame] = array_new();
+  let mut i = skipWs(b, pos);
+  let mut v: Json = Json::Null;
+  // wantValue: the next token must start a value; otherwise v holds a
+  // completed value that attaches to the container on top of the stack.
+  let mut wantValue = true;
+  let mut running = true;
+  while running {
+    if wantValue {
+      i = skipWs(b, i);
+      let c = peek(b, i);
+      if c == 0x5B {
+        stack.push(newFrame(false));
+        i = skipWs(b, i + 1);
+        if peek(b, i) == 0x5D {
+          let f = stack.pop();
+          v = Json::Arr(f.arr);
+          i += 1;
+          wantValue = false;
+        }
+      } else {
+        if c == 0x7B {
+          stack.push(newFrame(true));
+          i = skipWs(b, i + 1);
+          let c2 = peek(b, i);
+          if c2 == 0x7D {
+            let f = stack.pop();
+            v = Json::Obj(f.mem);
+            i += 1;
+            wantValue = false;
+          } else {
+            let kh = parseKeyColon(b, i)?;
+            let mut f = stack.pop();
+            f.key = kh.key;
+            stack.push(f);
+            i = kh.pos;
+          }
+        } else if c == 0x22 {
+          let p = parseString(b, i)?;
+          v = p.val;
+          i = p.pos;
+          wantValue = false;
+        } else if c == 0x74 {
+          let p = parseLit(b, i, 't', 'r', 'u', 'e', Json::Bool(true))?;
+          v = p.val;
+          i = p.pos;
+          wantValue = false;
+        } else if c == 0x66 {
+          let p = parseLit5(b, i, 'f', 'a', 'l', 's', 'e', Json::Bool(false))?;
+          v = p.val;
+          i = p.pos;
+          wantValue = false;
+        } else if c == 0x6E {
+          let p = parseLit(b, i, 'n', 'u', 'l', 'l', Json::Null)?;
+          v = p.val;
+          i = p.pos;
+          wantValue = false;
+        } else if c == 0x2D || isDigit(c) {
+          let p = parseNumber(b, i)?;
+          v = p.val;
+          i = p.pos;
+          wantValue = false;
+        } else {
+          if c == -1 {
+            return fail("unexpected end of input", i);
+          }
+          return fail("unexpected character", i);
+        }
+      }
+    } else {
+      // v is complete: attach it to the innermost open container, closing
+      // containers (and bubbling their value up) until a comma continues
+      // one or the document ends.
+      let mut attaching = true;
+      while attaching {
+        if stack.len() == 0 {
+          return Result::Ok(Parsed { val: v, pos: i });
+        }
+        i = skipWs(b, i);
+        let c = peek(b, i);
+        let mut f = stack.pop();
+        if f.isObj {
+          insertMember(f.mem, f.key, v);
+          if c == 0x2C {
+            let kh = parseKeyColon(b, i + 1)?;
+            f.key = kh.key;
+            stack.push(f);
+            i = kh.pos;
+            attaching = false;
+            wantValue = true;
+          } else {
+            if c == 0x7D {
+              v = Json::Obj(f.mem);
+              i += 1;
+            } else {
+              if c == -1 {
+                return fail("unterminated object", i);
+              }
+              return fail("expected ',' or '}' in object", i);
+            }
+          }
+        } else {
+          f.arr.push(v);
+          if c == 0x2C {
+            stack.push(f);
+            i = skipWs(b, i + 1);
+            attaching = false;
+            wantValue = true;
+          } else {
+            if c == 0x5D {
+              v = Json::Arr(f.arr);
+              i += 1;
+            } else {
+              if c == -1 {
+                return fail("unterminated array", i);
+              }
+              return fail("expected ',' or ']' in array", i);
+            }
+          }
+        }
+      }
+    }
+  }
+  fail("unreachable", pos)
+}
+
+// Match a four-character literal word ("true", "null").
+fn parseLit(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, v: Json) -> Result[Parsed, JErr] {
+  let ok = peek(b, pos) == a as i32 && peek(b, pos + 1) == c as i32 && peek(b, pos + 2) == d as i32 && peek(b, pos + 3) == e as i32;
+  if ok {
+    Result::Ok(Parsed { val: v, pos: pos + 4 })
+  } else {
+    fail("invalid literal", pos)
+  }
+}
+
+// Match the five-character literal "false".
+fn parseLit5(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, f: char, v: Json) -> Result[Parsed, JErr] {
+  let ok = peek(b, pos) == a as i32 && peek(b, pos + 1) == c as i32 && peek(b, pos + 2) == d as i32 && peek(b, pos + 3) == e as i32 && peek(b, pos + 4) == f as i32;
+  if ok {
+    Result::Ok(Parsed { val: v, pos: pos + 5 })
+  } else {
+    fail("invalid literal", pos)
+  }
+}
+
+// Parse one string body; the opening quote is at `pos`. Escapes are
+// decoded; \uXXXX surrogate pairs combine to one astral scalar and encode
+// as four UTF-8 bytes; lone surrogate escapes are rejected (strict UTF-8
+// law). Raw bytes >= 0x20 pass through unvalidated: the document is
+// expected to be valid UTF-8 already.
+fn parseString(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
+  let mut out = bytes_new();
+  let mut i = pos + 1;
+  let mut c = peek(b, i);
+  while c != 0x22 && c != -1 {
+    if c < 0x20 {
+      return Result::Err(JErr { msg: "unescaped control character in string", pos: i });
+    }
+    if c == 0x5C {
+      i = parseEscape(b, i, out)?;
+    } else {
+      out.push(c);
+      i += 1;
+    }
+    c = peek(b, i);
+  }
+  if c == -1 {
+    return Result::Err(JErr { msg: "unterminated string", pos: i });
+  }
+  Result::Ok(Parsed { val: Json::Str(out), pos: i + 1 })
+}
+
+// Decode one escape sequence whose backslash is at `i`, appending its bytes
+// to `out`; returns the position just past the escape.
+fn parseEscape(b: Bytes, i: i32, out: Bytes) -> Result[i32, JErr] {
+  let e = peek(b, i + 1);
+  if e == 0x22 {
+    out.push(0x22);
+    return Result::Ok(i + 2);
+  }
+  if e == 0x5C {
+    out.push(0x5C);
+    return Result::Ok(i + 2);
+  }
+  if e == 0x2F {
+    out.push(0x2F);
+    return Result::Ok(i + 2);
+  }
+  if e == 0x62 {
+    out.push(0x08);
+    return Result::Ok(i + 2);
+  }
+  if e == 0x66 {
+    out.push(0x0C);
+    return Result::Ok(i + 2);
+  }
+  if e == 0x6E {
+    out.push(0x0A);
+    return Result::Ok(i + 2);
+  }
+  if e == 0x72 {
+    out.push(0x0D);
+    return Result::Ok(i + 2);
+  }
+  if e == 0x74 {
+    out.push(0x09);
+    return Result::Ok(i + 2);
+  }
+  if e == 0x75 {
+    return parseUnicodeEscape(b, i, out);
+  }
+  Result::Err(JErr { msg: "invalid escape sequence", pos: i })
+}
+
+// Decode \uXXXX at backslash `i`, combining surrogate pairs. Astral code
+// points encode as four UTF-8 bytes. rho has no \u escape in source
+// literals, so pairs are assembled arithmetically here.
+fn parseUnicodeEscape(b: Bytes, i: i32, out: Bytes) -> Result[i32, JErr] {
+  let cp = hex4(b, i + 2);
+  if cp < 0 {
+    return Result::Err(JErr { msg: "bad \\u escape", pos: i + 2 });
+  }
+  if cp >= 0xD800 && cp <= 0xDBFF {
+    let isPair = peek(b, i + 6) == 0x5C && peek(b, i + 7) == 0x75;
+    if !isPair {
+      return Result::Err(JErr { msg: "high surrogate not followed by low surrogate", pos: i });
+    }
+    let lo = hex4(b, i + 8);
+    if lo < 0xDC00 || lo > 0xDFFF {
+      return Result::Err(JErr { msg: "high surrogate not followed by low surrogate", pos: i + 6 });
+    }
+    let scalar = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
+    utf8Encode(out, scalar);
+    return Result::Ok(i + 12);
+  }
+  if cp >= 0xDC00 && cp <= 0xDFFF {
+    return Result::Err(JErr { msg: "lone low surrogate escape", pos: i });
+  }
+  utf8Encode(out, cp);
+  Result::Ok(i + 6)
+}
+
+// Read four hex digits at `i`; -1 if any is not hex.
+fn hex4(b: Bytes, i: i32) -> i32 {
+  let mut v = 0;
+  let mut k = 0;
+  while k < 4 {
+    let c = peek(b, i + k);
+    if !isHex(c) {
+      return -1;
+    }
+    v = v * 16 + hexVal(c);
+    k += 1;
+  }
+  v
+}
+
+// Insert keeping members sorted by key bytes. An existing equal key keeps
+// its position and takes the new value (last value wins).
+fn insertMember(members: Array[Member], key: Bytes, val: Json) {
+  let mut idx = 0;
+  while idx < members.len() && bytesCompare(members.get(idx).key, key) < 0 {
+    idx += 1;
+  }
+  if idx < members.len() && bytesEqual(members.get(idx).key, key) {
+    members.set(idx, Member { key: key, val: val });
+    return;
+  }
+  members.push(Member { key: key, val: val });
+  let mut j = members.len() - 1;
+  while j > idx {
+    members.set(j, members.get(j - 1));
+    j -= 1;
+  }
+  members.set(idx, Member { key: key, val: val });
+}
+
+// -------------------------------------------------------------- numbers --
+
+// Grammar: -? ( 0 | [1-9][0-9]* ) ( . [0-9]+ )? ( [eE] [+-]? [0-9]+ )?
+// Integers that fit i64 stay exact; everything else becomes the nearest
+// f64 through the exact decimal conversion.
+fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
+  let start = pos;
+  let mut i = pos;
+  let neg = peek(b, i) == 0x2D;
+  if neg {
+    i += 1;
+  }
+  let c0 = peek(b, i);
+  if !isDigit(c0) {
+    return Result::Err(JErr { msg: "expected a digit in number", pos: i });
+  }
+  if c0 == 0x30 {
+    let n1 = peek(b, i + 1);
+    if isDigit(n1) {
+      return Result::Err(JErr { msg: "leading zero in number", pos: i + 1 });
+    }
+    i += 1;
+  } else {
+    while isDigit(peek(b, i)) {
+      i += 1;
+    }
+  }
+  let mut isFloat = false;
+  if peek(b, i) == 0x2E {
+    isFloat = true;
+    i += 1;
+    if !isDigit(peek(b, i)) {
+      return Result::Err(JErr { msg: "expected a digit after '.'", pos: i });
+    }
+    while isDigit(peek(b, i)) {
+      i += 1;
+    }
+  }
+  let ec = peek(b, i);
+  let mut expVal: i64 = 0;
+  if ec == 0x65 || ec == 0x45 {
+    isFloat = true;
+    i += 1;
+    let sc = peek(b, i);
+    let mut eneg = false;
+    if sc == 0x2B {
+      i += 1;
+    } else {
+      if sc == 0x2D {
+        eneg = true;
+        i += 1;
+      }
+    }
+    if !isDigit(peek(b, i)) {
+      return Result::Err(JErr { msg: "expected a digit in exponent", pos: i });
+    }
+    let mut e: i64 = 0;
+    while isDigit(peek(b, i)) {
+      e = e * 10 + (peek(b, i) - 0x30) as i64;
+      if e > 1000000 {
+        e = 1000000; // saturate: beyond every exponent this format keeps
+      }
+      i += 1;
+    }
+    expVal = if eneg {
+      -e
+    } else {
+      e
+    };
+  }
+
+  if !isFloat {
+    let intOut = parseIntExact(b, start, i, neg);
+    match intOut {
+      Result::Ok(n) => {
+        if neg && n == 0 {
+          // "-0" is float negative zero, so serialization is a fixed
+          // point ("-0" -> -0.0 -> "-0"); unsigned zero stays an Int.
+          return Result::Ok(Parsed { val: Json::Float(-0.0), pos: i });
+        }
+        return Result::Ok(Parsed { val: Json::Int(n), pos: i });
+      },
+      Result::Err(_) => {}, // overflow: fall through to the exact float path
+    }
+  }
+  let num = numberFloat(b, start, i, neg, expVal);
+  Result::Ok(Parsed { val: Json::Float(num), pos: i })
+}
+
+// Accumulate the integer in [start, end) (with sign) into i64, accumulating
+// negated so i64::MIN fits. Err means "does not fit".
+fn parseIntExact(b: Bytes, start: i32, end: i32, neg: bool) -> Result[i64, unit] {
+  let mut n: i64 = 0;
+  let mut j = start;
+  if neg {
+    j += 1;
+  }
+  while j < end {
+    let d = (peek(b, j) - 0x30) as i64;
+    if n < -922337203685477580i64 {
+      return Result::Err(());
+    }
+    if n == -922337203685477580i64 && d > 8 {
+      return Result::Err(());
+    }
+    n = n * 10 - d;
+    j += 1;
+  }
+  if !neg {
+    // The negated accumulator can only be i64::MIN itself here; -(-2^63)
+    // does not fit a positive i64 (the literal 2^63 is out of range).
+    if n < -9223372036854775807i64 {
+      return Result::Err(());
+    }
+    n = -n;
+  }
+  Result::Ok(n)
+}
+
+// Every number that is not an exact i64 goes through here.
+fn numberFloat(b: Bytes, start: i32, end: i32, neg: bool, expVal: i64) -> f64 {
+  // Collect significant digits and the decimal exponent of their scale.
+  let mut d: Array[byte] = array_new();
+  let mut j = start;
+  if neg {
+    j += 1;
+  }
+  let mut fracCount = 0;
+  let mut inFrac = false;
+  while j < end {
+    let c = peek(b, j);
+    if c == 0x2E {
+      inFrac = true;
+    } else {
+      if c == 0x65 || c == 0x45 {
+        j = end;
+      } else {
+        d.push((c - 0x30) as byte);
+        if inFrac {
+          fracCount += 1;
+        }
+      }
+    }
+    j += 1;
+  }
+  let e10 = expVal as i32 - fracCount;
+  exactDecimalToDouble(d, e10, neg)
+}
+
+// Convert D * 10^e10 (D a digit string, sign `neg`) to the nearest f64,
+// exactly. Fast path: mantissa below 2^53 and |e10| <= 22 is a single
+// correctly-rounded multiply/divide against an exact power of ten
+// (Clinger's bound). Slow path: bignum.
+fn exactDecimalToDouble(d: Array[byte], e10: i32, neg: bool) -> f64 {
+  // Strip leading zeros.
+  let mut s = 0;
+  while s < d.len() && d.get(s) as i32 == 0 {
+    s += 1;
+  }
+  if s == d.len() {
+    let zero = 0.0;
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  // Strip trailing zeros, folding them into the exponent.
+  let mut e = d.len();
+  let mut exp = e10;
+  while e > s && d.get(e - 1) as i32 == 0 {
+    e -= 1;
+    exp += 1;
+  }
+  // Cap at 800 significant digits: more than doubles can distinguish.
+  if e - s > 800 {
+    e = s + 800;
+  }
+  let mut dd: Array[byte] = array_new();
+  let mut idx = s;
+  while idx < e {
+    dd.push(d.get(idx));
+    idx += 1;
+  }
+
+  // Fast path.
+  if exp >= -22 && exp <= 22 {
+    let m = digitsToI64(dd);
+    if m > 0 {
+      let mf = m as f64;
+      let x = if exp >= 0 {
+        mf * pow10(exp)
+      } else {
+        mf / pow10(-exp)
+      };
+      return if neg {
+        -x
+      } else {
+        x
+      };
+    }
+  }
+
+  exactSlow(dd, exp, neg)
+}
+
+// The digit string as an i64; 0 when it would overflow, so the caller
+// falls back to the exact path. 18 digits never wrap i64, and the 2^53
+// bound keeps the f64 cast exact (no double rounding in the fast path).
+fn digitsToI64(dd: Array[byte]) -> i64 {
+  if dd.len() > 18 {
+    return 0;
+  }
+  let mut n: i64 = 0;
+  let mut i = 0;
+  while i < dd.len() {
+    n = n * 10 + dd.get(i) as i64;
+    i += 1;
+  }
+  if n >= 9007199254740992i64 {
+    return 0;
+  }
+  n
+}
+
+// Exact power of ten for 0 <= k <= 22 (all exactly representable).
+fn pow10(k: i32) -> f64 {
+  let mut x = 1.0;
+  let mut i = 0;
+  while i < k {
+    x = x * 10.0;
+    i += 1;
+  }
+  x
+}
+
+fn makeInf(neg: bool) -> f64 {
+  let x = 1e308 * 10.0;
+  if neg {
+    -x
+  } else {
+    x
+  }
+}
+
+// Bignum slow path. Value = D * 10^exp, |exp| in (22, ~1200].
+fn exactSlow(dd: Array[byte], exp: i32, neg: bool) -> f64 {
+  let n = bigFromDigits(dd);
+  if exp >= 0 {
+    if exp >= 310 {
+      return makeInf(neg); // D >= 1, so value >= 10^310 > 2^1024
+    }
+    let prod = bigMul(n, bigPow5(exp));
+    let bl = bigBitLen(prod);
+    let exp2 = bl + exp - 1;
+    if exp2 >= 1024 {
+      return makeInf(neg);
+    }
+    // M = round_even(prod / 2^(bl - 53)); the 10^exp factor cancels.
+    let m = roundRatio(prod, bigOne(), bl - 53);
+    let mut mm = bigToI64(m);
+    let mut expF = exp2;
+    if mm == 9007199254740992i64 {
+      mm = 4503599627370496i64;
+      expF += 1;
+      if expF >= 1024 {
+        return makeInf(neg);
+      }
+    }
+    return assemble(mm, expF, neg);
+  }
+  let k = -exp;
+  if k > 1200 {
+    let zero = 0.0; // value < 10^800 / 10^1200 < 2^-1075: rounds to zero
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  let bl5 = k * 23219 / 10000 + 1; // upper bound on bitlen(5^k)
+  let guess = bigBitLen(n) - bl5 - k - 1;
+  if guess + 1 <= -1076 {
+    let zero = 0.0;
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  if guess >= 1024 {
+    return makeInf(neg);
+  }
+  let den = bigPow5(k);
+  // Exact binary exponent: value in [2^e2, 2^(e2+1)).
+  let mut e2 = guess;
+  let shift = k + guess + 1;
+  if shift >= 0 {
+    if bigCompare(n, bigShiftLeft(den, shift)) >= 0 {
+      e2 = guess + 1;
+    }
+  } else {
+    if bigCompare(bigShiftLeft(n, -shift), den) >= 0 {
+      e2 = guess + 1;
+    }
+  }
+  let mut prec = 53;
+  if e2 < -1022 {
+    prec = e2 + 1075; // subnormal target precision
+  }
+  if prec <= 0 {
+    // Below the smallest subnormal: 0 or exactly the min subnormal.
+    let q = bigToI64(roundRatio(n, den, k - 1074));
+    let mut x = q as f64;
+    let mut steps = 1074;
+    while steps > 0 {
+      x = x / 2.0;
+      steps -= 1;
+    }
+    return if neg {
+      -x
+    } else {
+      x
+    };
+  }
+  // M = round_even(value / 2^(e2 + 1 - prec)) = round_even(n / (den * 2^t)).
+  let t = k + e2 + 1 - prec;
+  let m = roundRatio(n, den, t);
+  if prec == 53 {
+    let mut mm = bigToI64(m);
+    let mut expF = e2;
+    if mm == 9007199254740992i64 {
+      mm = 4503599627370496i64;
+      expF += 1;
+      if expF >= 1024 {
+        return makeInf(neg);
+      }
+    }
+    assemble(mm, expF, neg)
+  } else {
+    // Subnormal: value = m * 2^-1074 on the grid; m < 2^52. Scaling by
+    // two is exact because every intermediate is a grid multiple.
+    let mut x = bigToI64(m) as f64;
+    let mut steps = 1074;
+    while steps > 0 {
+      x = x / 2.0;
+      steps -= 1;
+    }
+    if neg {
+      -x
+    } else {
+      x
+    }
+  }
+}
+
+// Build the f64 for +/-m * 2^(exp2-52) with m in [2^52, 2^53]. Scaling by
+// two is exact: every intermediate has at most 53 significant bits and
+// stays on the representable grid.
+fn assemble(m: i64, exp2: i32, neg: bool) -> f64 {
+  let mut x = m as f64;
+  let mut n = exp2 - 52;
+  while n > 0 {
+    x = x * 2.0;
+    n -= 1;
+  }
+  while n < 0 {
+    x = x / 2.0;
+    n += 1;
+  }
+  if neg {
+    -x
+  } else {
+    x
+  }
+}
+
+// -------------------------------------------------------------- bignum --
+// Little-endian limbs of 30 bits in an Array[i64]; an empty array is zero.
+// 30-bit limbs keep every intermediate product inside i64.
+
+fn limbBits() -> i32 {
+  30
+}
+
+fn limbMask() -> i64 {
+  0x3FFFFFFFi64
+}
+
+fn bigOne() -> Array[i64] {
+  let a: Array[i64] = array_new();
+  a.push(1);
+  a
+}
+
+fn bigTrim(a: Array[i64]) {
+  let mut n = a.len();
+  while n > 0 && a.get(n - 1) == 0 {
+    n -= 1;
+  }
+  while a.len() > n {
+    a.pop();
+  }
+}
+
+fn bigIsZero(a: Array[i64]) -> bool {
+  a.len() == 0
+}
+
+fn bigIsOdd(a: Array[i64]) -> bool {
+  a.len() > 0 && a.get(0) % 2 == 1
+}
+
+// Multiply by a small scalar (<= 10^9) and add a small value.
+fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) -> Array[i64] {
+  let out: Array[i64] = array_new();
+  let mut carry = add;
+  let mut i = 0;
+  while i < a.len() {
+    let acc = a.get(i) * mul + carry;
+    out.push(acc & limbMask());
+    carry = acc >> limbBits();
+    i += 1;
+  }
+  while carry > 0 {
+    out.push(carry & limbMask());
+    carry = carry >> limbBits();
+  }
+  bigTrim(out);
+  out
+}
+
+fn bigFromDigits(dd: Array[byte]) -> Array[i64] {
+  let mut n: Array[i64] = array_new();
+  let mut i = 0;
+  while i < dd.len() {
+    // Up to 9 digits per step: 10^9 < 2^30.
+    let mut v: i64 = 0;
+    let mut cnt = 0;
+    while i < dd.len() && cnt < 9 {
+      v = v * 10 + dd.get(i) as i64;
+      i += 1;
+      cnt += 1;
+    }
+    n = bigMulSmallAdd(n, pow10i(cnt), v);
+  }
+  n
+}
+
+fn pow10i(cnt: i32) -> i64 {
+  let mut x: i64 = 1;
+  let mut i = 0;
+  while i < cnt {
+    x = x * 10;
+    i += 1;
+  }
+  x
+}
+
+fn bigFromI64(v: i64) -> Array[i64] {
+  let out: Array[i64] = array_new();
+  let mut x = v;
+  while x > 0 {
+    out.push(x & limbMask());
+    x = x >> limbBits();
+  }
+  out
+}
+
+// Reverse of bigFromI64; safe when the value fits two limbs.
+fn bigToI64(a: Array[i64]) -> i64 {
+  if a.len() == 0 {
+    return 0;
+  }
+  if a.len() == 1 {
+    return a.get(0);
+  }
+  a.get(0) | a.get(1) << limbBits()
+}
+
+fn bigCompare(a: Array[i64], b: Array[i64]) -> i32 {
+  let mut i = a.len();
+  while i > b.len() {
+    if a.get(i - 1) != 0 {
+      return 1;
+    }
+    i -= 1;
+  }
+  let mut j = b.len();
+  while j > a.len() {
+    if b.get(j - 1) != 0 {
+      return -1;
+    }
+    j -= 1;
+  }
+  let mut k = a.len();
+  while k > 0 {
+    let x = a.get(k - 1);
+    let y = b.get(k - 1);
+    if x > y {
+      return 1;
+    }
+    if x < y {
+      return -1;
+    }
+    k -= 1;
+  }
+  0
+}
+
+// Schoolbook multiply.
+fn bigMul(a: Array[i64], b: Array[i64]) -> Array[i64] {
+  if bigIsZero(a) || bigIsZero(b) {
+    let empty: Array[i64] = array_new();
+    return empty;
+  }
+  let out: Array[i64] = array_new();
+  let total = a.len() + b.len();
+  let mut k = 0;
+  while k < total {
+    out.push(0);
+    k += 1;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    let av = a.get(i);
+    if av != 0 {
+      let mut carry: i64 = 0;
+      let mut j = 0;
+      while j < b.len() {
+        let acc = out.get(i + j) + av * b.get(j) + carry;
+        out.set(i + j, acc & limbMask());
+        carry = acc >> limbBits();
+        j += 1;
+      }
+      let mut slot = i + b.len();
+      while carry > 0 {
+        let acc = out.get(slot) + carry;
+        out.set(slot, acc & limbMask());
+        carry = acc >> limbBits();
+        slot += 1;
+      }
+    }
+    i += 1;
+  }
+  bigTrim(out);
+  out
+}
+
+// 5^k by binary exponentiation.
+fn bigPow5(k: i32) -> Array[i64] {
+  let mut result = bigOne();
+  let mut base = bigFromI64(5);
+  let mut e = k;
+  while e > 0 {
+    if e % 2 == 1 {
+      result = bigMul(result, base);
+    }
+    e = e / 2;
+    if e > 0 {
+      base = bigMul(base, base);
+    }
+  }
+  result
+}
+
+fn bigBitLen(a: Array[i64]) -> i32 {
+  let n = a.len();
+  if n == 0 {
+    return 0;
+  }
+  let top = a.get(n - 1);
+  let mut bits = 0;
+  let mut v = top;
+  while v > 0 {
+    bits += 1;
+    v = v >> 1;
+  }
+  (n - 1) * limbBits() + bits
+}
+
+// Shift left by n >= 0 bits.
+fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
+  if bigIsZero(a) {
+    let empty: Array[i64] = array_new();
+    return empty;
+  }
+  if n == 0 {
+    return a;
+  }
+  let limbs = n / limbBits();
+  let bits = n % limbBits();
+  let out: Array[i64] = array_new();
+  let alen = a.len();
+  let mut i = 0;
+  while i < alen + limbs + 1 {
+    let loIdx = i - limbs;
+    let mut lo: i64 = 0;
+    let mut hi: i64 = 0;
+    if loIdx >= 0 && loIdx < alen {
+      lo = a.get(loIdx);
+    }
+    if bits > 0 && loIdx >= 1 && loIdx - 1 < alen {
+      hi = a.get(loIdx - 1);
+    }
+    let combined = if bits > 0 {
+      lo << bits | hi >> limbBits() - bits
+    } else {
+      lo
+    };
+    out.push(combined & limbMask());
+    i += 1;
+  }
+  bigTrim(out);
+  out
+}
+
+fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
+  let out: Array[i64] = array_new();
+  let mut carry: i64 = 0;
+  let mut i = 0;
+  let n = if a.len() > b.len() {
+    a.len()
+  } else {
+    b.len()
+  };
+  while i < n {
+    let av: i64 = if i < a.len() {
+      a.get(i)
+    } else {
+      0
+    };
+    let bv: i64 = if i < b.len() {
+      b.get(i)
+    } else {
+      0
+    };
+    let acc = av + bv + carry;
+    out.push(acc & limbMask());
+    carry = acc >> limbBits();
+    i += 1;
+  }
+  while carry > 0 {
+    out.push(carry & limbMask());
+    carry = carry >> limbBits();
+  }
+  bigTrim(out);
+  out
+}
+
+// a - b; requires a >= b.
+fn bigSub(a: Array[i64], b: Array[i64]) -> Array[i64] {
+  let out: Array[i64] = array_new();
+  let mut borrow: i64 = 0;
+  let mut i = 0;
+  while i < a.len() {
+    let bv: i64 = if i < b.len() {
+      b.get(i)
+    } else {
+      0
+    };
+    let acc = a.get(i) - bv - borrow;
+    if acc < 0 {
+      out.push(acc + (1 << limbBits()));
+      borrow = 1;
+    } else {
+      out.push(acc);
+      borrow = 0;
+    }
+    i += 1;
+  }
+  bigTrim(out);
+  out
+}
+
+struct DivMod {
+  q: Array[i64],
+  r: Array[i64],
+}
+
+// floor(a / b) as a bignum quotient plus the remainder. Binary long
+// division over a's bits.
+fn bigDivmod(a: Array[i64], b: Array[i64]) -> DivMod {
+  let mut q: Array[i64] = array_new();
+  let mut r: Array[i64] = array_new(); // zero
+  let bits = bigBitLen(a);
+  let mut k = bits - 1;
+  while k >= 0 {
+    let limb = k / limbBits();
+    let bit = a.get(limb) >> k % limbBits() & 1;
+    r = bigShiftLeft(r, 1);
+    if bit == 1 {
+      if r.len() == 0 {
+        r.push(1);
+      } else {
+        r.set(0, r.get(0) | 1);
+      }
+    }
+    if bigCompare(r, b) >= 0 {
+      r = bigSub(r, b);
+      q = bigAdd(bigShiftLeft(q, 1), bigOne());
+    } else {
+      q = bigShiftLeft(q, 1);
+    }
+    k -= 1;
+  }
+  DivMod { q: q, r: r }
+}
+
+// round_even(a / (b * 2^t)) as a bignum. Callers position t so the result
+// fits their use: a two-limb i64 in the parser, any width in the writer.
+fn roundRatio(a: Array[i64], b: Array[i64], t: i32) -> Array[i64] {
+  let mut num = a;
+  let mut den = b;
+  if t < 0 {
+    num = bigShiftLeft(a, -t);
+  } else {
+    if t > 0 {
+      den = bigShiftLeft(b, t);
+    }
+  }
+  let dm = bigDivmod(num, den);
+  // Fraction = dm.r / den; 2*r against den is the rounding bit.
+  let twice = bigAdd(dm.r, dm.r);
+  let c = bigCompare(twice, den);
+  if c > 0 {
+    return bigAdd(dm.q, bigOne());
+  }
+  if c == 0 && bigIsOdd(dm.q) {
+    // Exact tie: round to even.
+    return bigAdd(dm.q, bigOne());
+  }
+  dm.q
+}
+
+// Decimal digits of a non-negative bignum, most significant first.
+fn bigToDecimal(a: Array[i64]) -> Array[byte] {
+  let mut digits: Array[byte] = array_new(); // least significant first
+  let mut cur = a;
+  while !bigIsZero(cur) {
+    let dm = bigDivmodSmall(cur, 1000000000);
+    let mut r = dm.r;
+    let mut k = 0;
+    while k < 9 {
+      digits.push((r % 10) as byte);
+      r = r / 10;
+      k += 1;
+    }
+    cur = dm.q;
+  }
+  if digits.len() == 0 {
+    digits.push(0);
+    return digits;
+  }
+  // Drop the highest limb's padding zeros, then reverse.
+  let mut n = digits.len();
+  while n > 1 && digits.get(n - 1) as i32 == 0 {
+    n -= 1;
+  }
+  let out: Array[byte] = array_new();
+  let mut i = n;
+  while i > 0 {
+    out.push(digits.get(i - 1));
+    i -= 1;
+  }
+  out
+}
+
+struct DivModSmall {
+  q: Array[i64],
+  r: i64,
+}
+
+// Divide by a small scalar (<= 10^9), limb by limb from the top.
+fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
+  let q: Array[i64] = array_new();
+  let mut rem: i64 = 0;
+  let mut i = a.len();
+  while i > 0 {
+    // rem < 10^9, limb < 2^30: the accumulator fits i64.
+    let acc = rem << limbBits() | a.get(i - 1);
+    q.push(acc / d);
+    rem = acc % d;
+    i -= 1;
+  }
+  // q limbs were pushed most significant first; reverse in place.
+  let mut lo = 0;
+  let mut hi = q.len() - 1;
+  while lo < hi {
+    let tmp = q.get(lo);
+    q.set(lo, q.get(hi));
+    q.set(hi, tmp);
+    lo += 1;
+    hi -= 1;
+  }
+  bigTrim(q);
+  DivModSmall { q: q, r: rem }
+}
+
+// ----------------------------------------------------------- serializer --
+
+pub fn serialize(v: Json) -> Bytes {
+  let out = bytes_new();
+  writeJson(v, out);
+  out
+}
+
+fn pushChar(out: Bytes, c: char) {
+  out.push(c as i32);
+}
+
+// One open container being written: the value and how many children have
+// been emitted so far.
+struct WFrame {
+  v: Json,
+  idx: i32,
+}
+
+// Write v in compact canonical form. Like the parser, this walks an
+// explicit stack of containers, so document depth cannot overflow the
+// wasm call stack.
+fn writeJson(v: Json, out: Bytes) {
+  let mut stack: Array[WFrame] = array_new();
+  stack.push(WFrame { v: v, idx: 0 });
+  let mut child: Json = Json::Null;
+  while stack.len() > 0 {
+    let mut f = stack.pop();
+    match f.v {
+      Json::Arr(items) => {
+        if f.idx == 0 {
+          pushChar(out, '[');
+        }
+        if f.idx == items.len() {
+          pushChar(out, ']');
+        } else {
+          if f.idx > 0 {
+            pushChar(out, ',');
+          }
+          child = items.get(f.idx);
+          f.idx += 1;
+          stack.push(f);
+          writeTask(child, out, stack);
+        }
+      },
+      Json::Obj(members) => {
+        if f.idx == 0 {
+          pushChar(out, '{');
+        }
+        if f.idx == members.len() {
+          pushChar(out, '}');
+        } else {
+          if f.idx > 0 {
+            pushChar(out, ',');
+          }
+          let m = members.get(f.idx);
+          writeString(m.key, out);
+          pushChar(out, ':');
+          child = m.val;
+          f.idx += 1;
+          stack.push(f);
+          writeTask(child, out, stack);
+        }
+      },
+      _ => {
+        writeScalar(f.v, out);
+      },
+    }
+  }
+}
+
+// Emit one child: containers go back on the stack, scalars write now.
+fn writeTask(v: Json, out: Bytes, stack: Array[WFrame]) {
+  match v {
+    Json::Arr(_) => {
+      stack.push(WFrame { v: v, idx: 0 });
+    },
+    Json::Obj(_) => {
+      stack.push(WFrame { v: v, idx: 0 });
+    },
+    _ => {
+      writeScalar(v, out);
+    },
+  }
+}
+
+fn writeScalar(v: Json, out: Bytes) {
+  match v {
+    Json::Null => {
+      pushChar(out, 'n');
+      pushChar(out, 'u');
+      pushChar(out, 'l');
+      pushChar(out, 'l');
+    },
+    Json::Bool(x) => {
+      if x {
+        pushChar(out, 't');
+        pushChar(out, 'r');
+        pushChar(out, 'u');
+        pushChar(out, 'e');
+      } else {
+        pushChar(out, 'f');
+        pushChar(out, 'a');
+        pushChar(out, 'l');
+        pushChar(out, 's');
+        pushChar(out, 'e');
+      }
+    },
+    Json::Int(n) => {
+      writeInt(n, out);
+    },
+    Json::Float(x) => {
+      writeFloat(x, out);
+    },
+    Json::Str(s) => {
+      writeString(s, out);
+    },
+    _ => {},
+  }
+}
+
+fn writeInt(n: i64, out: Bytes) {
+  if n == 0 {
+    pushChar(out, '0');
+    return;
+  }
+  let neg = n < 0;
+  if neg {
+    pushChar(out, '-');
+  }
+  // Magnitude via negated arithmetic, safe for i64::MIN.
+  let mut m = if neg {
+    n
+  } else {
+    -n
+  };
+  let mut rev: Array[byte] = array_new();
+  while m != 0 {
+    rev.push((-(m % 10)) as byte);
+    m = m / 10;
+  }
+  let mut i = rev.len();
+  while i > 0 {
+    pushChar(out, (rev.get(i - 1) as i32 + 0x30) as byte as char);
+    i -= 1;
+  }
+}
+
+fn writeFloat(x: f64, out: Bytes) {
+  let neg = x < 0.0;
+  let ax = if neg {
+    -x
+  } else {
+    x
+  };
+  if ax != 0.0 && ax / 2.0 == ax {
+    // Infinity (NaN cannot reach the serializer: parsing never makes one).
+    if neg {
+      pushChar(out, '-');
+    }
+    pushChar(out, '1');
+    pushChar(out, 'e');
+    pushChar(out, '9');
+    pushChar(out, '9');
+    pushChar(out, '9');
+    return;
+  }
+  if ax == 0.0 {
+    if 1.0 / x < 0.0 {
+      pushChar(out, '-');
+    }
+    pushChar(out, '0');
+    return;
+  }
+  // Exact binary decomposition without bit casts: scale into [2^52, 2^53).
+  let mut y = ax;
+  let mut e2: i32 = 0;
+  while y >= 9007199254740992.0 {
+    y = y / 2.0;
+    e2 += 1;
+  }
+  while y < 4503599627370496.0 {
+    y = y * 2.0;
+    e2 -= 1;
+  }
+  let m = y as i64; // exact: y is an integer below 2^53
+  // Shortest decimal (no exponent notation) that parses back to ax.
+  let mut p = 0;
+  let mut d: Array[byte] = array_new();
+  let mut e10: i32 = 0;
+  let mut found = false;
+  while !found && p <= 400 {
+    // candidate = round_even(ax * 10^p) = round_even(m * 5^p * 2^(e2 + p))
+    let scaled = bigMul(bigFromI64(m), bigPow5(p));
+    let nBig = roundRatio(scaled, bigOne(), -(e2 + p));
+    let cand = stripDecimal(nBig, p);
+    let check = exactDecimalToDouble(cand.digits, cand.e10, false);
+    if check == ax {
+      d = cand.digits;
+      e10 = cand.e10;
+      found = true;
+    } else {
+      p += 1;
+    }
+  }
+  if !found {
+    // Unreachable: some p <= 400 always round-trips; keep total coverage.
+    d = bigToDecimal(bigFromI64(m));
+    e10 = e2;
+  }
+  if neg {
+    pushChar(out, '-');
+  }
+  writeDecimal(d, e10, out);
+}
+
+struct DecimalForm {
+  digits: Array[byte],
+  e10: i32,
+}
+
+// Value = digits * 10^e10 with no trailing-zero padding: N * 10^-p with
+// factors of ten folded away.
+fn stripDecimal(nBig: Array[i64], p: i32) -> DecimalForm {
+  if bigIsZero(nBig) {
+    let z: Array[byte] = array_new();
+    z.push(0);
+    return DecimalForm { digits: z, e10: 0 };
+  }
+  let mut cur = nBig;
+  let mut exp = p;
+  let mut dm = bigDivmodSmall(cur, 10);
+  while dm.r == 0 && !bigIsZero(dm.q) {
+    cur = dm.q;
+    exp -= 1;
+    dm = bigDivmodSmall(cur, 10);
+  }
+  DecimalForm { digits: bigToDecimal(cur), e10: -exp }
+}
+
+// Emit digits (most significant first) with exponent e10, no exponent
+// notation: e10 >= 0 appends zeros; e10 < 0 places the point inside or
+// prefixes "0.0...". digits has no leading zero.
+fn writeDecimal(d: Array[byte], e10: i32, out: Bytes) {
+  if e10 >= 0 {
+    pushDigitRun(d, out);
+    let mut z = 0;
+    while z < e10 {
+      pushChar(out, '0');
+      z += 1;
+    }
+    return;
+  }
+  let intCount = d.len() + e10;
+  if intCount > 0 {
+    // Point inside the digits: 1.5, 12.345, ...
+    let mut i = 0;
+    while i < d.len() {
+      pushChar(out, (d.get(i) as i32 + 0x30) as byte as char);
+      i += 1;
+      if i == intCount {
+        pushChar(out, '.');
+      }
+    }
+    return;
+  }
+  // Pure fraction: 0.5, 0.000..., 0.1
+  pushChar(out, '0');
+  pushChar(out, '.');
+  let mut z = 0;
+  while z < -e10 - d.len() {
+    pushChar(out, '0');
+    z += 1;
+  }
+  pushDigitRun(d, out);
+}
+
+fn pushDigitRun(d: Array[byte], out: Bytes) {
+  let mut i = 0;
+  while i < d.len() {
+    pushChar(out, (d.get(i) as i32 + 0x30) as byte as char);
+    i += 1;
+  }
+}
+
+fn writeString(s: Bytes, out: Bytes) {
+  pushChar(out, '"');
+  let mut i = 0;
+  while i < s.len() {
+    let c = s.get(i);
+    if c == 0x22 {
+      pushChar(out, '\\');
+      pushChar(out, '"');
+    } else {
+      if c == 0x5C {
+        pushChar(out, '\\');
+        pushChar(out, '\\');
+      } else {
+        if c == 0x08 {
+          pushChar(out, '\\');
+          pushChar(out, 'b');
+        } else {
+          if c == 0x0C {
+            pushChar(out, '\\');
+            pushChar(out, 'f');
+          } else {
+            if c == 0x0A {
+              pushChar(out, '\\');
+              pushChar(out, 'n');
+            } else {
+              if c == 0x0D {
+                pushChar(out, '\\');
+                pushChar(out, 'r');
+              } else {
+                if c == 0x09 {
+                  pushChar(out, '\\');
+                  pushChar(out, 't');
+                } else {
+                  if c < 0x20 {
+                    // Other control bytes as \u00xx.
+                    pushChar(out, '\\');
+                    pushChar(out, 'u');
+                    pushChar(out, '0');
+                    pushChar(out, '0');
+                    pushChar(out, hexChar(c >> 4 & 0xF));
+                    pushChar(out, hexChar(c & 0xF));
+                  } else {
+                    // Bytes >= 0x20 (including UTF-8 multibyte) pass through.
+                    pushChar(out, c as byte as char);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    i += 1;
+  }
+  pushChar(out, '"');
+}
+
+fn hexChar(v: i32) -> char {
+  match v {
+    0 => '0',
+    1 => '1',
+    2 => '2',
+    3 => '3',
+    4 => '4',
+    5 => '5',
+    6 => '6',
+    7 => '7',
+    8 => '8',
+    9 => '9',
+    10 => 'a',
+    11 => 'b',
+    12 => 'c',
+    13 => 'd',
+    14 => 'e',
+    _ => 'f',
+  }
+}
+
+// ------------------------------------------------------------- equality --
+
+// A pair of values left to compare.
+struct EqTask {
+  x: Json,
+  y: Json,
+}
+
+// Structural equality, driven by an explicit worklist so document depth
+// cannot overflow the wasm call stack (the recursive shape it replaces
+// ran out of stack near 600 levels). Int and Float compare numerically
+// (x == n as f64), which the round-trip law needs when an integral float
+// serializes without a decimal point.
+pub fn equal(a: Json, b: Json) -> bool {
+  let mut work: Array[EqTask] = array_new();
+  work.push(EqTask { x: a, y: b });
+  let mut ok = true;
+  while ok && work.len() > 0 {
+    let p = work.pop();
+    match p.x {
+      Json::Null => {
+        match p.y {
+          Json::Null => {},
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json::Bool(x) => {
+        match p.y {
+          Json::Bool(y) => {
+            if x != y {
+              ok = false;
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json::Int(n) => {
+        match p.y {
+          Json::Int(m) => {
+            if n != m {
+              ok = false;
+            }
+          },
+          Json::Float(x) => {
+            if !(x == n as f64) {
+              ok = false;
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json::Float(x) => {
+        match p.y {
+          Json::Float(y) => {
+            if !(x == y) {
+              ok = false;
+            }
+          },
+          Json::Int(n) => {
+            if !(x == n as f64) {
+              ok = false;
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json::Str(sa) => {
+        match p.y {
+          Json::Str(sb) => {
+            if !bytesEqual(sa, sb) {
+              ok = false;
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json::Arr(items) => {
+        match p.y {
+          Json::Arr(other) => {
+            if items.len() != other.len() {
+              ok = false;
+            } else {
+              let mut i = 0;
+              while i < items.len() {
+                work.push(EqTask { x: items.get(i), y: other.get(i) });
+                i += 1;
+              }
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json::Obj(members) => {
+        match p.y {
+          Json::Obj(other) => {
+            if members.len() != other.len() {
+              ok = false;
+            } else {
+              // Both member lists are sorted by key bytes: positional.
+              let mut i = 0;
+              while i < members.len() {
+                let m = members.get(i);
+                let o = other.get(i);
+                if !bytesEqual(m.key, o.key) {
+                  ok = false;
+                } else {
+                  work.push(EqTask { x: m.val, y: o.val });
+                }
+                i += 1;
+              }
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+    }
+  }
+  ok
+}
+
+// A value together with its depth from the root.
+struct DepthTask {
+  v: Json,
+  d: i32,
+}
+
+// Nesting depth: arrays and objects count; scalars are leaves. Worklist
+// driven, like the parser and equality, so depth is not stack-bound.
+pub fn depth(v: Json) -> i32 {
+  let mut work: Array[DepthTask] = array_new();
+  work.push(DepthTask { v: v, d: 1 });
+  let mut best = 1;
+  while work.len() > 0 {
+    let t = work.pop();
+    if t.d > best {
+      best = t.d;
+    }
+    match t.v {
+      Json::Arr(items) => {
+        let mut i = 0;
+        while i < items.len() {
+          work.push(DepthTask { v: items.get(i), d: t.d + 1 });
+          i += 1;
+        }
+      },
+      Json::Obj(members) => {
+        let mut i = 0;
+        while i < members.len() {
+          work.push(DepthTask { v: members.get(i).val, d: t.d + 1 });
+          i += 1;
+        }
+      },
+      _ => {},
+    }
+  }
+  best
+}
+
+// ----------------------------------------------------------------- demo --
+
+// The showcase: parse, canonicalize and re-parse a document, then check
+// deep nesting and error reporting. `demo/main.rho` calls this from its
+// `main`, because a file that others import cannot define `main` itself.
+pub fn runDemo() -> i32 {
+  let doc = bytes_new();
+  docJson(doc);
+  let parsed = parse(doc);
+  let mut v: Json = Json::Null;
+  match parsed {
+    Result::Ok(x) => {
+      v = x;
+    },
+    Result::Err(e) => {
+      println("parse failed: ${errMsg(e)} at ${errPos(e)}");
+      return 1;
+    },
+  }
+  let canon = serialize(v);
+  print("canonical: ");
+  printAscii(canon);
+  println("");
+  let again = parse(canon);
+  let mut v2: Json = Json::Null;
+  match again {
+    Result::Ok(x) => {
+      v2 = x;
+    },
+    Result::Err(_) => {
+      println("roundtrip: reparse failed");
+      return 1;
+    },
+  }
+  if equal(v, v2) && bytesEqual(serialize(v2), canon) {
+    println("roundtrip: ok");
+  } else {
+    println("roundtrip: FAILED");
+    return 1;
+  }
+  // 600-deep nesting survives parsing, serialization and re-parsing.
+  let deep = bytes_new();
+  let mut i = 0;
+  while i < 600 {
+    pushChar(deep, '[');
+    i += 1;
+  }
+  i = 0;
+  while i < 600 {
+    pushChar(deep, ']');
+    i += 1;
+  }
+  let mut dv: Json = Json::Null;
+  let d1 = parse(deep);
+  match d1 {
+    Result::Ok(x) => {
+      dv = x;
+    },
+    Result::Err(_) => {
+      println("depth: parse failed");
+      return 1;
+    },
+  }
+  let mut dv2: Json = Json::Null;
+  let d2 = parse(serialize(dv));
+  match d2 {
+    Result::Ok(x) => {
+      dv2 = x;
+    },
+    Result::Err(_) => {
+      println("depth: reparse failed");
+      return 1;
+    },
+  }
+  if depth(dv) == 600 && equal(dv, dv2) {
+    println("depth 600: ok");
+  } else {
+    println("depth: FAILED");
+    return 1;
+  }
+  // Malformed input reports a position instead of trapping.
+  let bad = bytes_new();
+  pushChar(bad, '{');
+  pushChar(bad, '"');
+  pushChar(bad, 'a');
+  pushChar(bad, '"');
+  let badRes = parse(bad);
+  match badRes {
+    Result::Err(e) => {
+      println("error demo at byte ${errPos(e)}: ${errMsg(e)}");
+    },
+    Result::Ok(_) => {
+      println("error demo: FAILED (parsed incomplete input)");
+      return 1;
+    },
+  }
+  0
+}
+
+// The demo document, one readable char push per byte (rho strings cannot
+// be read back, so fixtures are written through char pushes).
+fn docJson(doc: Bytes) {
+  put(doc, '{');
+  put(doc, '"');
+  put(doc, 'n');
+  put(doc, 'a');
+  put(doc, 'm');
+  put(doc, 'e');
+  put(doc, '"');
+  put(doc, ':');
+  put(doc, '"');
+  put(doc, 'r');
+  put(doc, 'h');
+  put(doc, 'o');
+  put(doc, ' ');
+  put(doc, 'J');
+  put(doc, 'S');
+  put(doc, 'O');
+  put(doc, 'N');
+  put(doc, ' ');
+  put(doc, 'd');
+  put(doc, 'e');
+  put(doc, 'm');
+  put(doc, 'o');
+  put(doc, '"');
+  put(doc, ',');
+  put(doc, '"');
+  put(doc, 'n');
+  put(doc, 'u');
+  put(doc, 'm');
+  put(doc, 's');
+  put(doc, '"');
+  put(doc, ':');
+  put(doc, '[');
+  put(doc, '0');
+  put(doc, ',');
+  put(doc, '0');
+  put(doc, '.');
+  put(doc, '5');
+  put(doc, ',');
+  put(doc, '-');
+  put(doc, '0');
+  put(doc, '.');
+  put(doc, '0');
+  put(doc, ',');
+  put(doc, '1');
+  put(doc, 'e');
+  put(doc, '9');
+  put(doc, '9');
+  put(doc, '9');
+  put(doc, ',');
+  put(doc, '1');
+  put(doc, 'e');
+  put(doc, '2');
+  put(doc, '0');
+  put(doc, ']');
+  put(doc, ',');
+  put(doc, '"');
+  put(doc, 'o');
+  put(doc, 'k');
+  put(doc, '"');
+  put(doc, ':');
+  put(doc, 't');
+  put(doc, 'r');
+  put(doc, 'u');
+  put(doc, 'e');
+  put(doc, ',');
+  put(doc, '"');
+  put(doc, 't');
+  put(doc, 'a');
+  put(doc, 'g');
+  put(doc, 's');
+  put(doc, '"');
+  put(doc, ':');
+  put(doc, '[');
+  put(doc, '"');
+  put(doc, 'j');
+  put(doc, 's');
+  put(doc, 'o');
+  put(doc, 'n');
+  put(doc, '"');
+  put(doc, ',');
+  put(doc, '"');
+  put(doc, 'w');
+  put(doc, 'a');
+  put(doc, 's');
+  put(doc, 'm');
+  put(doc, '"');
+  put(doc, ']');
+  put(doc, '}');
+}
+
+fn put(b: Bytes, c: char) {
+  b.push(c as i32);
+}
+
+// Print Bytes as text. Only ASCII documents render correctly: rho chars
+// beyond Latin-1 cannot be built at run time (byte -> char is Latin-1).
+fn printAscii(b: Bytes) {
+  let mut i = 0;
+  while i < b.len() {
+    let c = b.get(i);
+    if c >= 0x20 && c < 0x7F {
+      print("${c as byte as char}");
+    } else {
+      if c == 0x09 {
+        print("\t");
+      } else {
+        if c == 0x0A {
+          print("\n");
+        } else {
+          print("?");
+        }
+      }
+    }
+    i += 1;
+  }
+}

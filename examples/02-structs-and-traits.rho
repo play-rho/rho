@@ -1,0 +1,23 @@
+// title: Structs and traits
+// expect: 2100
+
+struct Order {
+  id: i32,
+  cents: i32,
+}
+
+trait Payable {
+  fn total(self) -> i32;
+}
+
+impl Payable for Order {
+  fn total(self) -> i32 {
+    // Add 5% tax using integer math.
+    self.cents * 105 / 100
+  }
+}
+
+fn main() -> i32 {
+  let order = Order { id: 7, cents: 2000 };
+  order.total()
+}

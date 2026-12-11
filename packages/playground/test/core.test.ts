@@ -1,0 +1,73 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import * as api from "@play-rho/compiler";
+import { formatValue, runProgram } from "../src/core.js";
+
+describe("runProgram", () => {
+  it("runs a program and reports its value, module size and heap state", async () => {
+    const result = await runProgram(api, "fn main() -> i32 {\n  6 * 7\n}\n");
+    assert.equal(result.ok, true);
+    assert.equal(result.value, "42");
+    assert.ok((result.wasmBytes ?? 0) > 0);
+    assert.equal(result.liveObjects, 0);
+    assert.ok((result.compileMs ?? Number.NaN) >= 0);
+  });
+
+  it("returns i64 values exactly, beyond what a JS number can hold", async () => {
+    const result = await runProgram(api, "fn main() -> i64 {\n  9007199254740993i64\n}\n");
+    assert.equal(result.value, "9007199254740993");
+  });
+
+  it("reports type errors with 1-based line and column", async () => {
+    const source = "fn main() -> i32 {\n  let x: i32 = \"text\";\n  x\n}\n";
+    const result = await runProgram(api, source);
+    assert.equal(result.ok, false);
+    assert.equal(result.diagnostics.length, 1);
+    const diagnostic = result.diagnostics[0]!;
+    assert.equal(diagnostic.severity, "error");
+    assert.equal(diagnostic.line, 2);
+    assert.ok(source.slice(diagnostic.start, diagnostic.end).includes('"text"'));
+    assert.ok(diagnostic.message.includes("expected 'i32'"));
+  });
+
+  it("reports a WebAssembly trap as a runtime error", async () => {
+    const result = await runProgram(api, "fn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n");
+    assert.equal(result.ok, false);
+    assert.match(result.runtimeError ?? "", /divide by zero/);
+    assert.equal(result.noMain, undefined);
+  });
+
+  it("explains when the program has no main function", async () => {
+    const result = await runProgram(api, "fn helper() -> i32 {\n  1\n}\n");
+    assert.equal(result.ok, false);
+    assert.equal(result.noMain, true);
+    assert.deepEqual(result.diagnostics, []);
+  });
+
+  it("leaves no object alive once collections go out of scope", async () => {
+    const result = await runProgram(
+      api,
+      [
+        "fn main() -> i32 {",
+        "  let names: Array[string] = array_new();",
+        "  names.push(\"rho\");",
+        "  let scores: Map[string, i32] = map_new();",
+        "  scores.set(\"rho\", 4);",
+        "  names.len() + scores.len()",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(result.value, "2");
+    assert.equal(result.liveObjects, 0);
+  });
+});
+
+describe("formatValue", () => {
+  it("prints bigint, unit, number and NaN readably", () => {
+    assert.equal(formatValue(42n), "42");
+    assert.equal(formatValue(undefined), "()");
+    assert.equal(formatValue(1.5), "1.5");
+    assert.equal(formatValue(Number.NaN), "NaN");
+  });
+});

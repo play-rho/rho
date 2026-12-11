@@ -1,0 +1,26 @@
+// title: Printing and string interpolation
+// expect: 9
+// expect-print: 2 + 3 = 5
+// expect-print: rho 1.5 true A 255 8192
+// expect-print: [rho, wasm, rocks]
+// expect-print: 3 x rings
+
+fn main() -> i32 {
+  print("2 + 3 = ");
+  println(2 + 3);
+
+  // Interpolation embeds any primitive: numbers, bool, char, string.
+  let lang = "rho";
+  println("${lang} ${1.5} ${true} ${'A'} ${255byte} ${8_192i64}");
+
+  let names: Array[string] = array_new();
+  names.push("rho");
+  names.push("wasm");
+  names.push("rocks");
+  println("[${names.get(0)}, ${names.get(1)}, ${names.get(2)}]");
+
+  let rings = 3;
+  println("${rings} x rings");
+
+  "rho".len() * rings
+}

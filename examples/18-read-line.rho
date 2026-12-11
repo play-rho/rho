@@ -1,0 +1,21 @@
+// title: Reading standard input
+// expect: 0
+// expect-print: 0 lines, 0 bytes
+
+// `read_line()` returns one line of stdin without its newline, and the
+// empty string at end of input. This run had no input piped in, so the
+// first call already saw end of input and the counts stay 0.
+fn main() -> i32 {
+  let mut lines = 0;
+  let mut bytes = 0;
+  while true {
+    let line = read_line();
+    if line == "" {
+      break;
+    }
+    lines += 1;
+    bytes += line.len();
+  }
+  println("${lines} lines, ${bytes} bytes");
+  lines
+}

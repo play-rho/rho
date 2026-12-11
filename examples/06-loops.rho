@@ -1,0 +1,19 @@
+// title: Loops
+// expect: 3012
+
+// Add the even numbers up to 10: 2 + 4 + 6 + 8 + 10 = 30.
+fn main() -> i32 {
+  let mut sum = 0;
+  let mut n = 0;
+  while n < 100 {
+    n += 1;
+    if n % 2 == 1 {
+      continue; // skip odd numbers
+    }
+    if n > 10 {
+      break; // stop after 10
+    }
+    sum += n;
+  }
+  sum * 100 + n
+}

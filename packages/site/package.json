@@ -1,0 +1,18 @@
+{
+  "name": "@play-rho/site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The rho website: the landing page and the playground, published to GitHub Pages.",
+  "dependencies": {
+    "@play-rho/compiler": "workspace:*",
+    "@play-rho/playground": "workspace:*"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "preview": "node serve.mjs",
+    "test": "node --test test/*.test.mjs",
+    "clean": "rm -rf dist"
+  }
+}

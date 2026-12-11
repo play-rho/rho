@@ -1,0 +1,18 @@
+// title: JSON demo — the showcase entry point
+// expect: 0
+// expect-print: canonical: {"name":"rho JSON demo","nums":[0,0.5,-0,1e999,100000000000000000000],"ok":true,"tags":["json","wasm"]}
+// expect-print: roundtrip: ok
+// expect-print: depth 600: ok
+// expect-print: error demo at byte 4: expected ':' after object key
+//
+// Run with: rho run demo/main.rho
+//
+// demo/json.rho is the library; this root file gives it a `main`. A file
+// that is imported cannot define `main` (E0210), so the entry point lives
+// here.
+
+import "json.rho";
+
+fn main() -> i32 {
+  json::runDemo()
+}

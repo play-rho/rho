@@ -1,0 +1,26 @@
+// title: Deterministic lifetimes with weak[T]
+// expect: 2099
+
+struct Sensor {
+  reading: i32,
+}
+
+// A weak reference observes without keeping alive.
+fn read(observer: weak[Sensor]) -> i32 {
+  match weak_upgrade(observer) {
+    Some(sensor) => sensor.reading,
+    None => -1,
+  }
+}
+
+fn main() -> i32 {
+  let mut sensor = Sensor { reading: 21 };
+  let observer = weak_new(sensor);
+  let before = read(observer);
+
+  // The first Sensor dies with its last strong reference.
+  sensor = Sensor { reading: 99 };
+  let after = read(observer);
+
+  before * 100 + after
+}

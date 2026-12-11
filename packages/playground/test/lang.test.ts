@@ -1,0 +1,678 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import * as api from "@play-rho/compiler";
+import { RHO_BUILTIN_FUNCTIONS, RHO_KEYWORDS } from "@play-rho/lsp/analysis";
+import { createLanguageService } from "../src/lang.js";
+
+const SAMPLE = [
+  "struct Point {",
+  "  x: i32,",
+  "  y: i32,",
+  "}",
+  "",
+  "enum Color {",
+  "  Red,",
+  "  Green,",
+  "}",
+  "",
+  "trait Draw {",
+  "  fn area(self) -> i32;",
+  "}",
+  "",
+  "fn add(a: i32, b: i32) -> i32 {",
+  "  let sum = a + b;",
+  "  sum",
+  "}",
+  "",
+  "fn main() -> i32 {",
+  "  let p = Point { x: 1, y: 2 };",
+  "  let total = add(p.x, p.y);",
+  "  total",
+  "}",
+  "",
+].join("\n");
+
+describe("createLanguageService completions", () => {
+  const service = createLanguageService(api);
+
+  it("offers the language keywords with kind keyword", () => {
+    const items = service.completions("fn main() -> i32 {\n  0\n}\n", 2, 3);
+    for (const keyword of RHO_KEYWORDS) {
+      const item = items.find((candidate) => candidate.label === keyword);
+      assert.ok(item !== undefined, `missing keyword completion: ${keyword}`);
+      assert.equal(item.kind, "keyword");
+    }
+  });
+
+  it("offers every builtin function with its exact signature as detail", () => {
+    const items = service.completions("", 1, 1);
+    for (const builtin of RHO_BUILTIN_FUNCTIONS) {
+      const item = items.find((candidate) => candidate.label === builtin.name);
+      assert.ok(item !== undefined, `missing builtin completion: ${builtin.name}`);
+      assert.equal(item.detail, builtin.detail);
+      assert.equal(item.kind, "function");
+    }
+  });
+
+  it("offers builtin types, and in-file declarations with their kinds", () => {
+    const items = service.completions(SAMPLE, 20, 3); // inside `fn main() ...`
+    const i32 = items.find((item) => item.label === "i32");
+    assert.equal(i32?.kind, "type");
+    const add = items.find((item) => item.label === "add");
+    assert.equal(add?.kind, "function");
+    assert.equal(add?.detail, "fn add(a: i32, b: i32) -> i32");
+    const point = items.find((item) => item.label === "Point");
+    assert.equal(point?.kind, "struct");
+    const color = items.find((item) => item.label === "Color");
+    assert.equal(color?.kind, "enum");
+  });
+
+  it("offers the identifiers in scope: parameters, lets and the loop variable", () => {
+    const inFn = service.completions(SAMPLE, 16, 7); // caret at the name of `let sum`
+    const sum = inFn.find((item) => item.label === "sum");
+    assert.equal(sum?.kind, "variable");
+    assert.equal(sum?.detail, "i32");
+    const a = inFn.find((item) => item.label === "a");
+    assert.equal(a?.detail, "i32");
+    // `total` belongs to `main`, not to `add`.
+    assert.equal(inFn.find((item) => item.label === "total"), undefined);
+
+    const loop = [
+      "fn main() -> i32 {",
+      "  let mut total = 0;",
+      "  for i in 0..10 {",
+      "    total += i;",
+      "  }",
+      "  total",
+      "}",
+      "",
+    ].join("\n");
+    const inLoop = service.completions(loop, 4, 14); // caret right before the `i` of `+= i`
+    const i = inLoop.find((item) => item.label === "i");
+    assert.equal(i?.kind, "variable");
+    assert.equal(i?.detail, "i32");
+  });
+
+  it("offers struct fields after a dot", () => {
+    const items = service.completions(SAMPLE, 22, 21); // caret after the `p.` of `p.x`
+    assert.deepEqual(
+      items.map((item) => item.label),
+      ["x", "y"],
+    );
+    assert.equal(items[0]?.kind, "field");
+    assert.equal(items[0]?.detail, "i32");
+  });
+
+  it("offers generic impl methods after a dot on a generic receiver", () => {
+    // The receiver resolves to the monomorphized `Pair[i32]` while the impl
+    // block is authored as `impl Pair[T]`: the method is still offered, with
+    // `T` substituted by `i32` in the shown signature.
+    const source = [
+      "struct Pair[T] {",
+      "  a: T,",
+      "  b: T,",
+      "}",
+      "",
+      "impl Pair[T] {",
+      "  fn swap(self) -> Pair[T] {",
+      "    self",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let p: Pair[i32] = Pair { a: 1, b: 2 };",
+      "  let x = p.swap();",
+      "  0",
+      "}",
+      "",
+    ].join("\n");
+    const items = service.completions(source, 14, 13); // caret at the `s` of `p.swap`
+    assert.deepEqual(
+      items.map((item) => item.label),
+      ["a", "b", "swap"],
+    );
+    assert.equal(items[2]?.kind, "method");
+    assert.equal(items[2]?.detail, "fn swap() -> Pair[i32]");
+  });
+
+  it("completes on an empty source and past the end of a line", () => {
+    const empty = service.completions("", 1, 1);
+    assert.ok(empty.length > RHO_KEYWORDS.length);
+    assert.ok(empty.some((item) => item.label === "println"));
+
+    const source = "fn main() -> i32 {\n  0\n}\n";
+    const pastEnd = service.completions(source, 2, 500); // column past the line
+    assert.ok(pastEnd.some((item) => item.label === "while"));
+    const pastSource = service.completions(source, 99, 3); // line past the file
+    assert.ok(pastSource.some((item) => item.label === "fn"));
+  });
+
+  it("does not throw on broken or hostile input", () => {
+    for (const source of [
+      "fn ( {",
+      "\u0000\u0001\ud800 garbage \"unterminated",
+      "let let let",
+      "fn main() -> i32 { (((((((((((((( 1 ))))))))))))))",
+    ]) {
+      const items = service.completions(source, 1, source.length + 5);
+      assert.ok(Array.isArray(items));
+      assert.ok(items.some((item) => item.label === "match"));
+    }
+  });
+});
+
+describe("createLanguageService hover", () => {
+  const service = createLanguageService(api);
+
+  it("shows the signature of a declared function", () => {
+    const hover = service.hover(SAMPLE, 22, 15); // `add` inside the call
+    assert.ok(hover !== undefined);
+    assert.equal(hover.contents, "fn add(a: i32, b: i32) -> i32");
+    assert.ok(hover.range !== undefined);
+    assert.equal(SAMPLE.slice(hover.range.start, hover.range.end), "add");
+  });
+
+  it("shows the checker-resolved type of a local and a field access", () => {
+    const total = service.hover(SAMPLE, 23, 3); // `total` in its own line
+    assert.ok(total !== undefined);
+    assert.equal(total.contents, "let total: i32");
+
+    const field = service.hover(SAMPLE, 22, 21); // the `x` of `p.x`
+    assert.ok(field !== undefined);
+    assert.equal(field.contents, "(field) Point.x: i32");
+  });
+
+  it("shows builtin functions with their documentation", () => {
+    const hover = service.hover("fn main() -> i32 {\n  println(1);\n  0\n}\n", 2, 4);
+    assert.ok(hover !== undefined);
+    assert.equal(hover.contents.split("\n")[0], "fn println(value) -> unit");
+    assert.match(hover.contents, /stdout followed by a newline/);
+  });
+
+  it("shows primitive and builtin types", () => {
+    const primitive = service.hover(SAMPLE, 2, 8); // `i32` of the Point field
+    assert.ok(primitive !== undefined);
+    assert.match(primitive.contents, /\(primitive type\) i32/);
+    const builtin = service.hover(
+      "fn main() -> i32 {\n  let m: Map[string, i32] = map_new();\n  0\n}\n",
+      2,
+      10,
+    );
+    assert.ok(builtin !== undefined);
+    assert.match(builtin.contents, /\(builtin type\) Map/);
+  });
+
+  it("returns nothing for blank lines, keywords and unknown names", () => {
+    assert.equal(service.hover(SAMPLE, 5, 1), undefined); // blank line
+    assert.equal(service.hover(SAMPLE, 22, 5), undefined); // the `let` keyword
+    assert.equal(service.hover("fn main() -> i32 {\n  mystery(1)\n}\n", 2, 4), undefined);
+    assert.equal(service.hover("", 1, 1), undefined);
+  });
+
+  it("does not throw on broken or hostile input", () => {
+    for (const source of ["fn ( {", "\u0000\ud800 \"unterminated", "let let let"]) {
+      const hover = service.hover(source, 1, Math.max(1, source.length));
+      assert.ok(hover === undefined || typeof hover.contents === "string");
+    }
+  });
+});
+
+describe("createLanguageService documentSymbols", () => {
+  const service = createLanguageService(api);
+
+  it("outlines functions, structs, enums and traits with their members", () => {
+    const symbols = service.documentSymbols(SAMPLE);
+    assert.deepEqual(
+      symbols.map((symbol) => `${symbol.name}:${symbol.kind}`),
+      ["Point:struct", "Color:enum", "Draw:trait", "add:function", "main:function"],
+    );
+
+    const point = symbols[0]!;
+    assert.deepEqual(
+      point.children?.map((child) => `${child.name}:${child.kind}`),
+      ["x:field", "y:field"],
+    );
+    assert.equal(SAMPLE.slice(point.nameStart, point.nameEnd), "Point");
+
+    const draw = symbols[2]!;
+    assert.deepEqual(
+      draw.children?.map((child) => `${child.name}:${child.kind}`),
+      ["area:method"],
+    );
+    // The parser types a bare `self` as `Self`.
+    assert.equal(draw.children![0]!.detail, "(self: Self) -> i32");
+  });
+
+  it("maps symbol ranges back to the source", () => {
+    const symbols = service.documentSymbols(SAMPLE);
+    const main = symbols[4]!;
+    assert.ok(main.detail !== undefined && main.detail.includes("-> i32"));
+    assert.equal(SAMPLE.slice(main.nameStart, main.nameEnd), "main");
+    assert.match(SAMPLE.slice(main.start, main.end), /^fn main\(\) -> i32 \{/);
+  });
+
+  it("returns an empty outline for an empty source and survives broken input", () => {
+    assert.deepEqual(service.documentSymbols(""), []);
+    for (const source of ["fn ( {", "\u0000\ud800 garbage"]) {
+      assert.ok(Array.isArray(service.documentSymbols(source)));
+    }
+  });
+
+  it("outlines impl blocks with their methods, inherent and trait", () => {
+    const source = [
+      "struct Counter {",
+      "  n: i32,",
+      "}",
+      "",
+      "impl Counter {",
+      "  fn bump(self) -> i32 {",
+      "    self.n + 1",
+      "  }",
+      "}",
+      "",
+      "trait Draw {",
+      "  fn area(self) -> i32;",
+      "}",
+      "",
+      "impl Draw for Counter {",
+      "  fn area(self) -> i32 {",
+      "    0",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    const symbols = service.documentSymbols(source);
+    assert.deepEqual(
+      symbols.map((symbol) => `${symbol.name}:${symbol.kind}`),
+      ["Counter:struct", "Counter:impl", "Draw:trait", "Draw for Counter:impl"],
+    );
+
+    const inherent = symbols[1]!;
+    assert.deepEqual(
+      inherent.children?.map((child) => `${child.name}:${child.kind}`),
+      ["bump:method"],
+    );
+    assert.equal(source.slice(inherent.nameStart, inherent.nameEnd), "Counter");
+    assert.ok(inherent.children![0]!.detail !== undefined);
+    assert.match(source.slice(inherent.children![0]!.start, inherent.children![0]!.end), /^fn bump/);
+
+    const traitImpl = symbols[3]!;
+    assert.deepEqual(
+      traitImpl.children?.map((child) => `${child.name}:${child.kind}`),
+      ["area:method"],
+    );
+    // The selection goes to the trait name of `impl Draw for Counter`.
+    assert.equal(source.slice(traitImpl.nameStart, traitImpl.nameEnd), "Draw");
+  });
+
+  it("outlines an impl block whose target failed to parse as nothing", () => {
+    assert.deepEqual(service.documentSymbols("impl for {\n}\n"), []);
+  });
+});
+
+describe("createLanguageService diagnostics", () => {
+  it("locates type errors with 1-based positions and offsets", () => {
+    const service = createLanguageService(api);
+    const source = 'fn main() -> i32 {\n  let x: i32 = "text";\n  x\n}\n';
+    const diagnostics = service.diagnostics(source);
+    assert.equal(diagnostics.length, 1);
+    const diagnostic = diagnostics[0]!;
+    assert.equal(diagnostic.line, 2);
+    assert.ok(source.slice(diagnostic.start, diagnostic.end).includes('"text"'));
+    assert.match(diagnostic.message, /expected 'i32', found 'string'/);
+  });
+
+  it("shares one analysis pass with the other queries and reports none for clean code", () => {
+    const service = createLanguageService(api);
+    assert.deepEqual(service.diagnostics(SAMPLE), []);
+    // The same service instance caches by source: a second query answers off
+    // the tables the first pass produced, and the results stay consistent.
+    assert.ok(service.completions(SAMPLE, 22, 15).length > 0);
+    assert.deepEqual(service.diagnostics(SAMPLE), []);
+  });
+});
+
+const SHADOW_PROGRAM = [
+  "fn main() -> i32 {",
+  "  let total = 1;",
+  "  for i in 0..3 {",
+  "    let total = i; // shadows the outer one",
+  "    total + 0;",
+  "  }",
+  "  let f = fn(x: i32) -> i32 { total + x };",
+  "  total",
+  "}",
+  "",
+].join("\n");
+
+describe("createLanguageService rename", () => {
+  const service = createLanguageService(api);
+
+  it("prepares the symbol under the position: name and declaration offsets", () => {
+    const target = service.prepareRename(SHADOW_PROGRAM, 2, 7); // the outer `let total`
+    assert.ok(target !== undefined);
+    assert.equal(target.name, "total");
+    assert.equal(SHADOW_PROGRAM.slice(target.start, target.end), "total");
+
+    const keyword = service.prepareRename(SHADOW_PROGRAM, 2, 3); // the `let` keyword
+    assert.equal(keyword, undefined);
+    const blank = service.prepareRename(SHADOW_PROGRAM, 1, 1);
+    assert.equal(blank, undefined);
+  });
+
+  it("renames a shadowed local to exactly its own occurrences", () => {
+    const result = service.rename(SHADOW_PROGRAM, 2, 7, "sum");
+    assert.ok(result !== undefined && "edits" in result);
+    assert.deepEqual(
+      result.edits.map((edit) => SHADOW_PROGRAM.slice(edit.start, edit.end)),
+      ["total", "total", "total"],
+    );
+    let renamed = SHADOW_PROGRAM;
+    for (const edit of [...result.edits].reverse()) {
+      renamed = renamed.slice(0, edit.start) + edit.text + renamed.slice(edit.end);
+    }
+    assert.match(renamed, /let sum = 1;/);
+    assert.match(renamed, /\{ sum \+ x \}/);
+    assert.match(renamed, /  sum\n\}/);
+    // The shadowing inner binding and its use keep their name.
+    assert.match(renamed, /let total = i;/);
+    assert.match(renamed, /    total \+ 0;/);
+  });
+
+  it("renaming from the shadow or from a closure capture lands on the right symbol", () => {
+    const fromShadow = service.rename(SHADOW_PROGRAM, 5, 5, "inner"); // the use inside the loop
+    assert.ok(fromShadow !== undefined && "edits" in fromShadow);
+    assert.equal(fromShadow.edits.length, 2);
+    let renamed = SHADOW_PROGRAM;
+    for (const edit of [...fromShadow.edits].reverse()) {
+      renamed = renamed.slice(0, edit.start) + edit.text + renamed.slice(edit.end);
+    }
+    assert.match(renamed, /let inner = i;/);
+    assert.match(renamed, /    inner \+ 0;/);
+    assert.match(renamed, /let total = 1;/);
+
+    const fromCapture = service.rename(SHADOW_PROGRAM, 7, 34, "kept"); // inside the closure body
+    assert.ok(fromCapture !== undefined && "edits" in fromCapture);
+    assert.equal(fromCapture.edits.length, 3, "declaration, capture, and tail use");
+  });
+
+  it("renames functions, loop variables and match-arm pattern bindings", () => {
+    const variantProgram = [
+      "enum Color {",
+      "  Red,",
+      "  Rgb(i32, i32),",
+      "}",
+      "",
+      "fn shade(c: Color) -> i32 {",
+      "  match c {",
+      "    Color::Red => 0,",
+      "    Color::Rgb(r, g) => r + g,",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  shade(Color::Red)",
+      "}",
+      "",
+    ].join("\n");
+
+    const red = service.rename(variantProgram, 2, 3, "Crimson");
+    assert.ok(red !== undefined && "edits" in red);
+    assert.equal(red.edits.length, 3, "declaration, value use, pattern use");
+    let recolored = variantProgram;
+    for (const edit of [...red.edits].reverse()) {
+      recolored = recolored.slice(0, edit.start) + edit.text + recolored.slice(edit.end);
+    }
+    assert.match(recolored, /  Crimson,/);
+    assert.match(recolored, /Color::Crimson => 0,/);
+    assert.match(recolored, /shade\(Color::Crimson\)/);
+
+    const bound = service.rename(variantProgram, 9, 16, "rr"); // `r` in the pattern
+    assert.ok(bound !== undefined && "edits" in bound);
+    assert.deepEqual(
+      bound.edits.map((edit) => variantProgram.slice(edit.start, edit.end)),
+      ["r", "r"],
+    );
+
+    const loop = [
+      "fn main() -> i32 {",
+      "  let mut total = 0;",
+      "  for i in 0..3 {",
+      "    total += i;",
+      "  }",
+      "  total",
+      "}",
+      "",
+    ].join("\n");
+    const loopRename = service.rename(loop, 3, 7, "k");
+    assert.ok(loopRename !== undefined && "edits" in loopRename);
+    assert.deepEqual(loopRename.edits.map((edit) => loop.slice(edit.start, edit.end)), ["i", "i"]);
+  });
+
+  it("rejects an unusable new name with the reason, keeping the document alone", () => {
+    for (const newName of ["", "9x", "a-b", "fn", "match"]) {
+      const result = service.rename(SHADOW_PROGRAM, 2, 7, newName);
+      assert.ok(result !== undefined && "error" in result, `expected an error for ${JSON.stringify(newName)}`);
+      assert.ok(result.error.length > 0);
+      assert.match(result.error, /keyword|identifier|empty/);
+    }
+    // A legal name keeps working after the refusals.
+    const ok = service.rename(SHADOW_PROGRAM, 2, 7, "sum");
+    assert.ok(ok !== undefined && "edits" in ok);
+  });
+
+  it("answers undefined for positions rename does not cover and survives broken input", () => {
+    assert.equal(service.rename("fn main() -> i32 {\n  print(1)\n}\n", 2, 4, "x"), undefined,
+      "a builtin function is not renamable");
+    const fields = "struct P { x: i32 }\nfn main() -> i32 {\n  let p = P { x: 1 };\n  p.x\n}\n";
+    assert.equal(service.rename(fields, 4, 4, "y"), undefined, "a field access is not renamable");
+    assert.equal(service.rename(fields, 1, 12, "y"), undefined, "a field declaration is not renamable");
+
+    for (const source of ["fn ( {", "\u0000\ud800 garbage"]) {
+      assert.equal(service.rename(source, 1, 1, "x"), undefined);
+      assert.ok(Array.isArray(service.references(source, 1, 1)));
+    }
+  });
+});
+
+describe("createLanguageService references", () => {
+  const service = createLanguageService(api);
+
+  it("lists references in source order, the declaration included by default", () => {
+    const refs = service.references(SHADOW_PROGRAM, 2, 7);
+    assert.deepEqual(
+      refs.map((ref) => SHADOW_PROGRAM.slice(ref.start, ref.end)),
+      ["total", "total", "total"],
+    );
+    const withoutDecl = service.references(SHADOW_PROGRAM, 2, 7, false);
+    assert.equal(withoutDecl.length, 2);
+    // Every reference is the same symbol as a rename would cover.
+    const rename = service.rename(SHADOW_PROGRAM, 2, 7, "z");
+    assert.ok(rename !== undefined && "edits" in rename);
+    assert.deepEqual(refs, rename.edits.map((edit) => ({ start: edit.start, end: edit.end })));
+  });
+
+  it("never counts a shadowing inner binding", () => {
+    const refs = service.references(SHADOW_PROGRAM, 5, 5); // the shadow
+    assert.equal(refs.length, 2);
+    const outer = service.references(SHADOW_PROGRAM, 2, 7);
+    for (const ref of refs) {
+      assert.ok(!outer.some((o) => o.start === ref.start), "the shadow is not a reference of the outer binding");
+    }
+  });
+});
+
+describe("createLanguageService format", () => {
+  const service = createLanguageService(api);
+
+  it("formats a messy program exactly like the compiler's formatter", () => {
+    const messy = "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n";
+    const formatted = service.format(messy);
+    assert.ok(formatted !== undefined);
+    assert.equal(formatted, api.format(messy));
+    assert.equal(formatted, "fn main() -> i32 {\n  let total = 1;\n  total + 0\n}\n");
+    // Already-formatted input comes back unchanged.
+    assert.equal(service.format(formatted), formatted);
+  });
+
+  it("keeps comments where they belong", () => {
+    const commented = [
+      "fn main() -> i32 {",
+      "  // own line",
+      "  let x = 1; // trailing",
+      "  x",
+      "}",
+      "",
+    ].join("\n");
+    const formatted = service.format(commented);
+    assert.ok(formatted !== undefined);
+    assert.match(formatted, /\/\/ own line/);
+    assert.match(formatted, /\/\/ trailing/);
+  });
+
+  it("refuses a program an unplaceable comment would break, and unparseable input", () => {
+    assert.equal(service.format("fn main() -> i32 {\n  let x /* mid */ = 1;\n  x\n}\n"), undefined);
+    assert.equal(service.format("fn f( { return 1; }\n"), undefined);
+    assert.equal(service.format(""), "");
+  });
+});
+
+describe("createLanguageService documentHighlights", () => {
+  const service = createLanguageService(api);
+  const PROGRAM = [
+    "fn main() -> i32 {",
+    "  let mut total = 0;",
+    "  total += 1;",
+    "  total",
+    "}",
+    "",
+  ].join("\n");
+
+  it("marks let bindings and assignment targets as writes and uses as reads", () => {
+    const decl = PROGRAM.indexOf("total");
+    const target = PROGRAM.indexOf("total += 1;"); // the `+=` target `total`
+    const use = PROGRAM.lastIndexOf("total");
+    // Caret on the target's name in the 1-based line 3.
+    const highlights = service.documentHighlights(PROGRAM, 3, target - PROGRAM.lastIndexOf("\n", target));
+    assert.deepEqual(highlights, [
+      { start: decl, end: decl + "total".length, kind: "write" },
+      { start: target, end: target + "total".length, kind: "write" },
+      { start: use, end: use + "total".length, kind: "read" },
+    ]);
+  });
+
+  it("marks a declaration name with no uses as text and answers nothing off-symbol", () => {
+    // `main` is declared but never used: its name carries no access kind.
+    const highlights = service.documentHighlights(PROGRAM, 1, 5); // the `main` name
+    assert.deepEqual(highlights, [
+      { start: PROGRAM.indexOf("main"), end: PROGRAM.indexOf("main") + "main".length, kind: "text" },
+    ]);
+
+    // A keyword, a blank line: nothing to highlight.
+    assert.deepEqual(service.documentHighlights(PROGRAM, 2, 3), []);
+    assert.deepEqual(service.documentHighlights(PROGRAM, 5, 1), []);
+    assert.deepEqual(service.documentHighlights("", 1, 1), []);
+  });
+});
+
+describe("createLanguageService receiver methods", () => {
+  const service = createLanguageService(api);
+  const PROGRAM = [
+    "struct Counter {",
+    "  n: i32,",
+    "}",
+    "",
+    "impl Counter {",
+    "  fn bump(self) -> i32 {",
+    "    self.n + 1",
+    "  }",
+    "}",
+    "",
+    "enum Color {",
+    "  Red,",
+    "}",
+    "",
+    "impl Color {",
+    "  fn mix(self, other: Color) -> Color {",
+    "    other",
+    "  }",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let c = Counter { n: 1 };",
+    "  let d = c.bump();",
+    "  let col: Color = Color::Red;",
+    "  let m = col.mix(col);",
+    "  let s = \"abc\";",
+    "  let sl = s.len();",
+    "  let a: Array[i32] = array_new();",
+    "  a.push(1);",
+    "  0",
+    "}",
+    "",
+  ].join("\n");
+
+  /** The caret column (1-based) just past a member-access dot on `line`. */
+  const afterDot = (line: number, receiver: string): number => {
+    const text = PROGRAM.split("\n")[line - 1]!;
+    return text.indexOf(receiver + ".") + receiver.length + 2;
+  };
+
+  it("offers struct fields and impl methods after a dot, self omitted", () => {
+    const line = 23; // `  let d = c.bump();`
+    const items = service.completions(PROGRAM, line, afterDot(line, "c"));
+    assert.deepEqual(items.map((item) => item.label), ["n", "bump"]);
+    assert.equal(items[0]!.kind, "field");
+    assert.equal(items[1]!.kind, "method");
+    assert.equal(items[1]!.detail, "fn bump() -> i32");
+  });
+
+  it("offers builtin methods with the receiver's concrete type arguments", () => {
+    const stringLine = 27; // `  let sl = s.len();`
+    const stringItems = service.completions(PROGRAM, stringLine, afterDot(stringLine, "s"));
+    assert.deepEqual(stringItems.map((item) => item.label), [
+      "len",
+      "chars",
+      "char_at",
+      "chars_count",
+    ]);
+    assert.equal(stringItems[0]!.kind, "method");
+    assert.equal(stringItems[0]!.detail, "fn len() -> i32");
+    assert.equal(stringItems[1]!.detail, "fn chars() -> Array[char]");
+    assert.equal(stringItems[3]!.detail, "fn chars_count() -> i32");
+
+    const arrayLine = 29; // `  a.push(1);`
+    const arrayItems = service.completions(PROGRAM, arrayLine, afterDot(arrayLine, "a"));
+    assert.deepEqual(
+      arrayItems.map((item) => item.label),
+      ["push", "pop", "get", "set", "len"],
+    );
+    assert.equal(arrayItems[0]!.detail, "fn push(value: i32) -> unit");
+    assert.equal(arrayItems[1]!.detail, "fn pop() -> i32");
+  });
+
+  it("offers enum impl methods after a dot and the variants after '::'", () => {
+    const mixLine = 25; // `  let m = col.mix(col);`
+    const items = service.completions(PROGRAM, mixLine, afterDot(mixLine, "col"));
+    assert.deepEqual(items.map((item) => item.label), ["mix"]);
+    assert.equal(items[0]!.kind, "method");
+    assert.equal(items[0]!.detail, "fn mix(other: Color) -> Color");
+
+    const variantLine = 24; // `  let col: Color = Color::Red;`
+    // The caret sits right after the `::`, as if the variant were mid-typing.
+    const variants = service.completions(
+      PROGRAM,
+      variantLine,
+      PROGRAM.split("\n")[23]!.indexOf("Color::") + 8,
+    );
+    assert.deepEqual(variants.map((item) => item.label), ["Red"]);
+    assert.equal(variants[0]!.kind, "enumMember");
+  });
+
+  it("offers no method completions when the receiver's type is unknown", () => {
+    const items = service.completions("fn main() -> i32 {\n  let x = nope.\n  0\n}\n", 2, 15);
+    assert.ok(items.some((item) => item.kind === "keyword"));
+    assert.ok(!items.some((item) => item.kind === "method"));
+    assert.ok(!items.some((item) => item.kind === "field"));
+  });
+});

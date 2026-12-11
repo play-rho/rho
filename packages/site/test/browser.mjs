@@ -1,0 +1,334 @@
+/**
+ * Drive a headless Chrome or Chromium through the DevTools protocol.
+ *
+ * Node's built-in WebSocket client is all this needs: no browser automation
+ * dependency. The site tests use it to load the built pages for real, and
+ *
+ *   node packages/site/test/browser.mjs [--out <dir>]
+ *
+ * takes pictures of both pages (light, dark, phone) for a visual check.
+ */
+
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const CANDIDATES = [
+  process.env["RHO_BROWSER"],
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "google-chrome",
+  "google-chrome-stable",
+  "chromium",
+  "chromium-browser",
+  "chrome",
+];
+
+/** The first Chrome or Chromium on this machine, or undefined. */
+export function findBrowser() {
+  for (const candidate of CANDIDATES) {
+    if (candidate === undefined) continue;
+    if (candidate.includes("/") || candidate.includes("\\")) {
+      if (existsSync(candidate)) return candidate;
+      continue;
+    }
+    const probe = spawnSync(candidate, ["--version"], { encoding: "utf8", timeout: 10000 });
+    if (probe.status === 0) return candidate;
+  }
+  return undefined;
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** One WebSocket to the browser; sessions address individual pages. */
+class Connection {
+  constructor(url) {
+    this.socket = new WebSocket(url);
+    this.nextId = 0;
+    this.pending = new Map();
+    this.listeners = new Set();
+    this.open = new Promise((resolve, reject) => {
+      this.socket.addEventListener("open", resolve, { once: true });
+      this.socket.addEventListener("error", () => reject(new Error("the DevTools connection failed")), {
+        once: true,
+      });
+    });
+    this.socket.addEventListener("message", (event) => {
+      const message = JSON.parse(String(event.data));
+      if (message.id !== undefined) {
+        const waiter = this.pending.get(message.id);
+        this.pending.delete(message.id);
+        if (message.error !== undefined) waiter?.reject(new Error(message.error.message));
+        else waiter?.resolve(message.result);
+        return;
+      }
+      for (const listener of this.listeners) listener(message);
+    });
+  }
+
+  static async connect(url) {
+    const connection = new Connection(url);
+    await connection.open;
+    return connection;
+  }
+
+  on(listener) {
+    this.listeners.add(listener);
+  }
+
+  send(method, params = {}, sessionId) {
+    const id = ++this.nextId;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  }
+}
+
+/** Start a browser with a throwaway profile; nothing of the user's Chrome is touched. */
+export async function launchBrowser(executable = findBrowser()) {
+  if (executable === undefined) {
+    throw new Error("no Chrome or Chromium found (set RHO_BROWSER to its executable)");
+  }
+  const profile = mkdtempSync(join(tmpdir(), "rho-browser-"));
+  const child = spawn(
+    executable,
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-extensions",
+      "--disable-background-networking",
+      "--disable-sync",
+      "--mute-audio",
+      "--hide-scrollbars",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`,
+      // Chromium refuses to start as root without this, and CI runners often
+      // cannot provide a sandbox. These tests only load this repository's pages.
+      ...(process.getuid?.() === 0 || process.env["CI"] === "true" ? ["--no-sandbox"] : []),
+      "about:blank",
+    ],
+    { stdio: ["ignore", "ignore", "pipe"] },
+  );
+
+  const endpoint = await new Promise((resolve, reject) => {
+    let seen = "";
+    const timer = setTimeout(
+      () => reject(new Error("the browser did not announce a DevTools endpoint")),
+      30000,
+    );
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => {
+      seen += chunk;
+      const match = /DevTools listening on (ws:\/\/\S+)/.exec(seen);
+      if (match !== null) {
+        clearTimeout(timer);
+        resolve(match[1]);
+      }
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`the browser exited before it was ready (code ${code})`));
+    });
+  });
+
+  const connection = await Connection.connect(endpoint);
+  return {
+    /** Open a page of the given size and color scheme. */
+    open: (options) => openPage(connection, options),
+    async close() {
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      await connection.send("Browser.close").catch(() => undefined);
+      await Promise.race([exited, delay(5000)]);
+      if (child.exitCode === null) child.kill("SIGKILL");
+      await Promise.race([exited, delay(5000)]);
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    },
+  };
+}
+
+async function openPage(
+  connection,
+  { url, width = 1280, height = 900, colorScheme = "light" },
+) {
+  const { targetId } = await connection.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await connection.send("Target.attachToTarget", { targetId, flatten: true });
+  const send = (method, params = {}) => connection.send(method, params, sessionId);
+  const problems = [];
+
+  connection.on((message) => {
+    if (message.sessionId !== sessionId) return;
+    if (message.method === "Runtime.exceptionThrown") {
+      const details = message.params.exceptionDetails;
+      problems.push(details.exception?.description ?? details.text);
+    } else if (message.method === "Log.entryAdded" && message.params.entry.level === "error") {
+      problems.push(`${message.params.entry.text} ${message.params.entry.url ?? ""}`.trim());
+    } else if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") {
+      problems.push(message.params.args.map((argument) => argument.value ?? argument.description).join(" "));
+    }
+  });
+
+  const viewport = { width, height, deviceScaleFactor: 1, mobile: false };
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Log.enable");
+  await send("Emulation.setDeviceMetricsOverride", viewport);
+  await send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value: colorScheme }],
+  });
+
+  const loaded = new Promise((resolve) => {
+    connection.on((message) => {
+      if (message.sessionId === sessionId && message.method === "Page.loadEventFired") resolve();
+    });
+  });
+  await send("Page.navigate", { url });
+  await Promise.race([
+    loaded,
+    delay(20000).then(() => {
+      throw new Error(`timed out loading ${url}`);
+    }),
+  ]);
+
+  return {
+    /** Uncaught exceptions, console errors and failed resource loads, in order. */
+    problems,
+    async evaluate(expression) {
+      const reply = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+      if (reply.exceptionDetails !== undefined) {
+        throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
+      }
+      return reply.result.value;
+    },
+    /** The report that a `?selftest` page writes when it has finished, or undefined until then. */
+    async selftest(timeoutMs = 60000) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const report = await this.evaluate("document.documentElement.dataset.selftest ?? null");
+        if (report !== null) return JSON.parse(report);
+        await delay(100);
+      }
+      throw new Error(`the selftest of ${url} did not finish within ${timeoutMs} ms`);
+    },
+    async click(selector) {
+      await this.evaluate(
+        `(() => { const node = document.querySelector(${JSON.stringify(selector)}); if (node === null) throw new Error("no element for ${selector}"); node.click(); return true; })()`,
+      );
+    },
+    /** Replace the text of a field the way typing would (an `input` event follows). */
+    async type(selector, text) {
+      await this.evaluate(
+        `(() => { const node = document.querySelector(${JSON.stringify(selector)}); if (node === null) throw new Error("no element for ${selector}"); node.focus(); node.value = ${JSON.stringify(text)}; node.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`,
+      );
+    },
+    async waitFor(expression, timeoutMs = 20000) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if ((await this.evaluate(`Boolean(${expression})`)) === true) return;
+        await delay(100);
+      }
+      throw new Error(`timed out waiting for ${expression}`);
+    },
+    /** Save a picture of the whole page, or of a region of it. */
+    async screenshot(file, clip) {
+      if (clip === undefined) {
+        const { cssContentSize } = await send("Page.getLayoutMetrics");
+        await send("Emulation.setDeviceMetricsOverride", {
+          ...viewport,
+          height: Math.ceil(cssContentSize.height),
+        });
+        await delay(150);
+      }
+      const { data } = await send("Page.captureScreenshot", {
+        format: "png",
+        captureBeyondViewport: true,
+        ...(clip === undefined ? {} : { clip: { ...clip, scale: 1 } }),
+      });
+      await send("Emulation.setDeviceMetricsOverride", viewport);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, Buffer.from(data, "base64"));
+    },
+    close: () => connection.send("Target.closeTarget", { targetId }),
+  };
+}
+
+// `node browser.mjs --out <dir>`: pictures of the built pages for a visual check.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const outFlag = process.argv.indexOf("--out");
+  const out = outFlag === -1 ? join(tmpdir(), "rho-site-pictures") : process.argv[outFlag + 1];
+  const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+  const { startStaticServer } = await import("../serve.mjs");
+  const server = await startStaticServer(dist);
+  const browser = await launchBrowser();
+  // name, path, viewport, color scheme, and an optional closer picture of one region
+  const top = { suffix: "top", x: 0, y: 0, width: 1280, height: 900 };
+  const phoneTop = { suffix: "top", x: 0, y: 0, width: 390, height: 844 };
+  const shots = [
+    ["landing-light", "/", 1280, 900, "light", top],
+    ["landing-dark", "/", 1280, 900, "dark", top],
+    ["landing-phone", "/", 390, 844, "light", phoneTop],
+    ["playground-light", "/playground/", 1280, 900, "light", undefined],
+    ["playground-dark", "/playground/", 1280, 900, "dark", undefined],
+  ];
+  try {
+    for (const [name, path, width, height, colorScheme, region] of shots) {
+      const page = await browser.open({ url: `${server.origin}${path}`, width, height, colorScheme });
+      if (path === "/") {
+        await page.evaluate(
+          "document.querySelectorAll('.btn-run, #run-benchmarks').forEach((button) => button.click())",
+        );
+        await page.waitFor(
+          "document.querySelectorAll('.run-output[data-state=\"done\"]').length === 5 && document.querySelector('td.pending') === null",
+        );
+      } else {
+        // Put the editor into a state that shows the language services: a
+        // program with a type error (squiggly underline), the caret after
+        // `p.` (field completions), opened with Ctrl+Space like a visitor.
+        const program =
+          "struct Point {\n  x: i32,\n  y: i32,\n}\n\nfn main() -> i32 {\n  let p = Point { x: 1, y: 2 };\n  p.x + p\n}\n";
+        const caret = program.indexOf("  p.x + p") + 4; // right after the `p.`, before the field
+        await page.evaluate(
+          `(() => { const textarea = document.querySelector("#editor-input"); textarea.focus(); textarea.value = ${JSON.stringify(program)}; textarea.setSelectionRange(${caret}, ${caret}); textarea.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`,
+        );
+        await page.click("#run");
+        await page.waitFor("document.querySelectorAll('.editor-diag span').length >= 1");
+        await page.evaluate(
+          `(() => { const textarea = document.querySelector("#editor-input"); textarea.setSelectionRange(${caret}, ${caret}); textarea.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", ctrlKey: true, bubbles: true, cancelable: true })); return true; })()`,
+        );
+        await page.waitFor("document.querySelector('.completion')?.hidden === false");
+      }
+      await page.screenshot(join(out, `${name}.png`));
+      if (region !== undefined) {
+        const { suffix, ...clip } = region;
+        await page.screenshot(join(out, `${name}-${suffix}.png`), clip);
+      }
+      if (path === "/playground/") {
+        // A second state of the same page: the caret on a name, so the
+        // occurrence highlight shows next to the diagnostics squiggles.
+        await page.evaluate(
+          "(() => { document.querySelector('#editor-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true; })()",
+        );
+        await page.evaluate(
+          `(() => { const textarea = document.querySelector("#editor-input"); const at = textarea.value.indexOf("  p.x + p") + 8; textarea.focus(); textarea.setSelectionRange(at, at); textarea.dispatchEvent(new Event("selectionchange", { bubbles: true })); return true; })()`,
+        );
+        await page.waitFor("document.querySelectorAll('.editor-hl span').length === 3");
+        await page.screenshot(join(out, `${name}-caret.png`));
+      }
+      if (page.problems.length > 0) {
+        console.log(`${name}: page problems:\n  ${page.problems.join("\n  ")}`);
+      }
+      await page.close();
+      console.log(`${name}: ${join(out, `${name}.png`)}`);
+    }
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "@play-rho/playground",
+  "version": "0.1.0",
+  "description": "Framework-free building blocks for the rho playground: program runner, syntax highlighter, code editor and share links.",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@play-rho/compiler": "workspace:*",
+    "@play-rho/lsp": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test dist/test/*.test.js",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  }
+}

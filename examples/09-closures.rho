@@ -1,0 +1,37 @@
+// title: Closures and function values
+// expect: 173
+
+// A function type in a parameter: (i32, i32) -> i32.
+fn combine(a: i32, b: i32, op: (i32, i32) -> i32) -> i32 {
+  op(a, b)
+}
+
+fn add(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+// A closure can build and return another closure.
+fn adder(n: i32) -> (i32) -> i32 {
+  fn(x: i32) -> i32 {
+    n + x
+  }
+}
+
+fn main() -> i32 {
+  // A bare function name is a value.
+  let direct = combine(10, 5, add);
+
+  // A closure can be passed like any other function value.
+  let mul = fn(a: i32, b: i32) -> i32 {
+    a * b
+  };
+  let viaClosure = combine(10, 5, mul);
+
+  // A closure captures `base` by value and stays immutable.
+  let base = 100;
+  let offset = fn(x: i32) -> i32 {
+    base + x
+  };
+
+  direct + viaClosure + offset(0) + adder(5)(3)
+}

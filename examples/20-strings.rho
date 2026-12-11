@@ -1,0 +1,23 @@
+// title: Strings, character by character
+// expect: 29
+fn main() -> i32 {
+  let s = "héllo 😀";
+  let mut n = 0;
+  for c in s {
+    n += 1;
+  }
+  let mut wide = 0;
+  for c in s.chars() {
+    if c as i32 > 127 {
+      wide += 1;
+    }
+  }
+  match s.char_at(1) {
+    Some(c) => {
+      return n + wide * 10 + c as i32 / 100;
+    },
+    None => {
+      return 0;
+    },
+  }
+}

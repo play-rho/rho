@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rho playground</title>
+  <meta name="description" content="Write, run and share rho programs in the browser. The compiler runs locally and the result executes in WebAssembly.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1016'/%3E%3Ctext x='32' y='47' font-size='44' text-anchor='middle' fill='%2340d6c4' font-family='Georgia,serif'%3Eρ%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../assets/site.css">
+  <script type="module" src="../assets/playground.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap pg-bar">
+      <a class="brand" href="../"><span class="glyph">ρ</span>rho</a>
+      <label class="visually-hidden" for="example">Example program</label>
+      <select class="select" id="example"></select>
+      <span class="spacer"></span>
+      <button class="btn" id="format" type="button" disabled title="Format the program (Alt+Shift+F)">Format</button>
+      <button class="btn" id="rename" type="button" disabled title="Rename the symbol at the caret (F2)">Rename</button>
+      <button class="btn" id="download" type="button" disabled>Download .wasm</button>
+      <button class="btn btn-primary" id="run" type="button">Run</button>
+      <p class="pg-status" id="status" aria-live="polite">Loading the compiler…</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="pg-main">
+      <div class="pg-col">
+        <span class="label" id="file-name">rho source</span>
+        <div class="editor" id="editor">
+          <pre aria-hidden="true"><code id="editor-code"></code></pre>
+          <textarea id="editor-input" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="rho source code"></textarea>
+        </div>
+      </div>
+      <div class="pg-side">
+        <div class="panel">
+          <span class="label">Outline</span>
+          <nav class="outline" id="outline" aria-label="Document outline">
+            <p class="outline-empty">No declarations.</p>
+          </nav>
+        </div>
+        <div class="panel">
+          <span class="label">Result</span>
+          <pre class="panel-body is-empty" id="output" aria-live="polite">Press Run to compile and execute.</pre>
+        </div>
+        <div class="panel">
+          <span class="label">Diagnostics</span>
+          <ul class="panel-body issue-list is-empty" id="diagnostics"></ul>
+        </div>
+        <div class="panel">
+          <span class="label">Share</span>
+          <div class="pg-share">
+            <input id="share-link" readonly aria-label="Link to this program">
+            <button class="btn btn-small" id="copy" type="button">Copy</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="pg-hint">
+      A program exports <code>main</code>; its return value is the result. Diagnostics update as you type,
+      and nothing runs until you press Run. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd>
+      on macOS) runs the program, <kbd>Ctrl</kbd>+<kbd>Space</kbd> lists completions at the caret, and
+      resting the mouse on a name shows its type. <kbd>F2</kbd> renames the symbol at the caret — every
+      use of it, shadowing included — and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> formats the program.
+      The Outline panel lists the program's declarations —
+      clicking one places the caret there, and the entry holding the caret stays highlighted.
+    </p>
+    <noscript><p class="pg-hint">The playground needs JavaScript: the compiler runs in your browser.</p></noscript>
+  </main>
+</body>
+</html>

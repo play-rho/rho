@@ -1,0 +1,22 @@
+// title: Result and the ? operator
+// expect: 20
+
+fn divide(a: i32, b: i32) -> Result[i32, string] {
+  if b == 0 {
+    return Result::Err("division by zero");
+  }
+  Result::Ok(a / b)
+}
+
+// `?` returns early with the Err value.
+fn quarter(a: i32, b: i32) -> Result[i32, string] {
+  let half = divide(a, 2)?;
+  divide(half, b)
+}
+
+fn main() -> i32 {
+  match quarter(80, 2) {
+    Result::Ok(value) => value,
+    Result::Err(_) => -1,
+  }
+}

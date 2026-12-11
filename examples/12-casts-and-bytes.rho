@@ -1,0 +1,49 @@
+// title: Casts and the byte law
+// expect: 350
+
+// byte is unsigned 8-bit: every arithmetic result is masked to the
+// low 8 bits, and >> shifts in zeros.
+fn byteLaw() -> i32 {
+  let a: byte = 200;
+  let b: byte = 100;
+  let mut score = 0;
+  if a + b == 44 {
+    score += 1; // 300 wraps to 44
+  }
+  if b - a == 156 {
+    score += 1; // -100 wraps to 156
+  }
+  if a << 1 == 144 {
+    score += 1; // 400 wraps to 144
+  }
+  if a >> 3 == 25 {
+    score += 1; // zeros come in from the left
+  }
+  score
+}
+
+// `as` converts between the numeric types; floats truncate toward zero
+// and saturate instead of wrapping.
+fn castLaw() -> i32 {
+  let mut score = 0;
+  if 3.9 as i32 == 3 {
+    score += 10; // truncates toward zero
+  }
+  if 1.5e20 as i32 == 2147483647 {
+    score += 20; // saturates at the top of i32
+  }
+  if (0.0 - 1.5e20) as i32 == -2147483648 {
+    score += 40; // and at the bottom
+  }
+  if 300.9 as byte == 255 {
+    score += 80; // float -> byte clamps to 0..255
+  }
+  if 5i32 as i64 == 5 {
+    score += 160; // widening keeps the value
+  }
+  score
+}
+
+fn main() -> i32 {
+  byteLaw() * 10 + castLaw()
+}
