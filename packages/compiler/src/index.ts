@@ -89,13 +89,26 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
       diagnostics: checked.diagnostics,
     };
   }
+  return compileChecked(checked, opts);
+}
 
+/**
+ * The post-check tail shared by `compile` and `compileProject`: lower to IR,
+ * tail-call optimize, insert RC, verify the balance, emit Wasm. The verifier
+ * must stay silent on anything that just went through `insertRc` — its failure
+ * branch is the internal-bug tripwire that maps to E0900 diagnostics.
+ */
+function compileChecked(
+  checked: CheckResult,
+  opts: { tailCallOpt?: boolean } | undefined,
+  forcedRcVerify?: RcVerifyResult, // test-only
+): CompileResult {
   const ir = lowerModule(checked);
   if (opts?.tailCallOpt !== false) {
     eliminateTailRecursion(ir);
   }
   insertRc(ir);
-  const rcVerify = verifyRcBalance(ir);
+  const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
   if (!rcVerify.ok) {
     return {
@@ -114,6 +127,24 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
     rcVerify,
     diagnostics: checked.diagnostics,
   };
+}
+
+/**
+ * Run the lowering + RC + emit tail of `compile` on an already-checked module,
+ * with the balance verifier's result replaced by `forcedRcVerify`.
+ *
+ * // test-only
+ * No rho source can reach `compile`'s tripwire branch: the deterministic RC
+ * pass must balance, so the verifier firing means a compiler bug. The test
+ * suite drives the branch through this injection point instead, pinning the
+ * failure shape (`ok: false`, E0900 diagnostics merged in). Not part of the
+ * supported API; do not call from production code.
+ */
+export function compileWithForcedRcVerify(
+  checked: CheckResult,
+  forcedRcVerify: RcVerifyResult,
+): CompileResult {
+  return compileChecked(checked, undefined, forcedRcVerify);
 }
 
 /** One multi-file compilation: the compile result plus project bookkeeping. */
@@ -143,33 +174,9 @@ export function compileProject(
 ): ProjectCompileResult {
   const project = buildProject(source, opts);
   const checked = project.check;
-  let result: CompileResult;
-  if (!checked.ok) {
-    result = { ok: false, diagnostics: checked.diagnostics };
-  } else {
-    const ir = lowerModule(checked);
-    if (opts.tailCallOpt !== false) {
-      eliminateTailRecursion(ir);
-    }
-    insertRc(ir);
-    const rcVerify = verifyRcBalance(ir);
-    if (!rcVerify.ok) {
-      result = {
-        ok: false,
-        ir,
-        rcVerify,
-        diagnostics: [...checked.diagnostics, ...rcBalanceDiagnostics(rcVerify)],
-      };
-    } else {
-      result = {
-        ok: true,
-        wasm: emitWasm(ir),
-        ir,
-        rcVerify,
-        diagnostics: checked.diagnostics,
-      };
-    }
-  }
+  const result: CompileResult = checked.ok
+    ? compileChecked(checked, opts)
+    : { ok: false, diagnostics: checked.diagnostics };
   return { result, composite: project.composite, modules: project.modules };
 }
 

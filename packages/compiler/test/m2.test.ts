@@ -787,4 +787,39 @@ describe("map remove + reinsert cycles", () => {
     assert.equal(result, 0);
     assert.equal(liveObjects, 0);
   });
+
+  it("survives 10,000 rounds of set/get/remove churn over rotating keys", async () => {
+    // Heavy mixing leaves tombstones in the hash table. The laws pinned here:
+    // lookups through tombstone-heavy buckets stay exact, a removed key reads
+    // as gone, a never-inserted key never reads as present, periodic
+    // re-inserts overwrite cleanly, and the table ends empty with nothing
+    // live — tombstones must neither corrupt results nor leak. Rotating keys
+    // of four different lengths spread the churn over several buckets.
+    const { result, liveObjects } = await runMain(`
+      fn main() -> i32 {
+        let m: Map[string, i32] = map_new();
+        let mut i = 0;
+        let mut checksum = 0;
+        while i < 10_000 {
+          let k = match i % 4 { 0 => "a", 1 => "bb", 2 => "ccc", _ => "dddd" };
+          m.set(k, i);
+          let got = match m.get(k) { Some(v) => v, None => -1 };
+          if got != i { return -1; }
+          if m.remove(k) != true { return -2; }
+          if m.has(k) { return -3; }
+          if m.has("zzzz") { return -4; }
+          if i % 10 == 0 {
+            m.set(k, i);
+            checksum += match m.get(k) { Some(v) => v, None => 0 };
+          }
+          i += 1;
+        }
+        if m.len() != 0 { return -5; }
+        return checksum;
+      }
+    `);
+    // checksum = 0 + 10 + 20 + ... + 9990 = 10 * (0 + 1 + ... + 999).
+    assert.equal(result, 4995000);
+    assert.equal(liveObjects, 0);
+  });
 });
