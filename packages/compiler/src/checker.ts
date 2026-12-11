@@ -779,6 +779,14 @@ class Checker {
         this.error(`trait '${item.name}' is already defined`, item.nameSpan);
         continue;
       }
+      for (const method of item.methods) {
+        if (method.params[0]?.isSelf !== true) {
+          this.error(
+            `trait method '${method.name}' must take 'self' as its first parameter`,
+            method.nameSpan,
+          );
+        }
+      }
       this.traits.set(item.name, item);
     }
 
@@ -2143,6 +2151,18 @@ class Checker {
     const genericDecl = this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!;
     const params = genericDecl.typeParams!;
 
+    // Every method must take `self` (same law as concrete impls): the
+    // receiver is params[0] at every call path, and a method without it can
+    // only produce a signature the call paths cannot honor.
+    for (const method of decl.methods) {
+      if (method.params[0]?.isSelf !== true) {
+        this.error(
+          `method '${method.name}' must take 'self' as its first parameter`,
+          method.nameSpan,
+        );
+      }
+    }
+
     if (decl.traitName !== undefined) {
       const traitDecl = this.traits.get(decl.traitName);
       if (traitDecl === undefined) {
@@ -2237,6 +2257,16 @@ class Checker {
     const implementedNames = new Set<string>();
     for (const method of decl.methods) {
       implementedNames.add(method.name);
+      // The dispatch model passes the receiver as params[0]; a method without
+      // `self` cannot be called as a method, so refuse it here instead of
+      // registering a signature the call paths cannot honor.
+      if (method.params[0]?.isSelf !== true) {
+        this.error(
+          `method '${method.name}' must take 'self' as its first parameter`,
+          method.nameSpan,
+        );
+        continue;
+      }
       const mangled = `${tName}__${method.name}`;
       if (this.functions.has(mangled)) {
         this.error(`method '${method.name}' is already defined on '${tName}'`, method.nameSpan);
@@ -3562,10 +3592,16 @@ class Checker {
       }
     }
 
-    const expectedArgCount = sig.params.length - 1;
+    // A method signature always carries `self` as params[0]; a signature with
+    // no parameters at all can only come from a recovery-parsed declaration
+    // (e.g. `fn area}self)`), so treat it as "expects nothing" rather than
+    // letting -1 drive the loop bounds below.
+    const expectedArgCount = Math.max(0, sig.params.length - 1);
     if (expr.args.length !== expectedArgCount) {
       this.error(
-        `method '${tName}::${methodName}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
+        sig.params.length === 0
+          ? `method '${tName}::${methodName}' must take 'self' (its declaration carries no parameters)`
+          : `method '${tName}::${methodName}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
         expr.span,
       );
     }
@@ -3608,10 +3644,15 @@ class Checker {
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
-    const expectedArgCount = req.params.length - 1;
+    // Same recovery law as the static path above: a parameter-less
+    // requirement signature means a recovery-parsed declaration, not a real
+    // -1 argument expectation.
+    const expectedArgCount = Math.max(0, req.params.length - 1);
     if (expr.args.length !== expectedArgCount) {
       this.error(
-        `method '${recvType.traitName}::${req.name}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
+        req.params.length === 0
+          ? `method '${recvType.traitName}::${req.name}' must take 'self' (its declaration carries no parameters)`
+          : `method '${recvType.traitName}::${req.name}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
         expr.span,
       );
     }

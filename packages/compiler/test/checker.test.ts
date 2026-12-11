@@ -1557,3 +1557,89 @@ describe("checker: generic argument inference from container shapes", () => {
     );
   });
 });
+
+describe("checker: every trait and impl method takes self", () => {
+  // The dispatch model passes the receiver as params[0]; a method without
+  // `self` used to register a parameter-less signature whose argument-count
+  // arithmetic went negative and crashed the checker on the first call.
+  // Found by .probe/fuzz.mjs (seed 1578, mutation of examples/13).
+  it("rejects a self-less trait method, at declaration", () => {
+    const result = compile("trait A { fn m() -> i32; }\nfn main() -> i32 { return 0; }");
+    assert.equal(result.ok, false);
+    assert.ok(
+      result.diagnostics.some((d) =>
+        d.message.includes("trait method 'm' must take 'self' as its first parameter"),
+      ),
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("rejects a self-less impl method, on both concrete and generic impls", () => {
+    const concrete = compile(
+      "trait A { fn m(self) -> i32; }\nstruct S { v: i32 }\nimpl A for S { fn m() -> i32 { return 5; } }\nfn main() -> i32 { return 0; }",
+    );
+    assert.equal(concrete.ok, false);
+    assert.ok(
+      concrete.diagnostics.some((d) =>
+        d.message.includes("method 'm' must take 'self' as its first parameter"),
+      ),
+      JSON.stringify(concrete.diagnostics),
+    );
+    const generic = compile(
+      "struct P[T] { v: T }\nimpl P[T] { fn get() -> i32 { return 1; } }\nfn main() -> i32 { return 0; }",
+    );
+    assert.equal(generic.ok, false);
+    assert.ok(
+      generic.diagnostics.some((d) =>
+        d.message.includes("method 'get' must take 'self' as its first parameter"),
+      ),
+      JSON.stringify(generic.diagnostics),
+    );
+  });
+
+  it("rejects a trait method whose first parameter is not self", () => {
+    const result = compile("trait A { fn m(x: i32) -> i32; }\nfn main() -> i32 { return 0; }");
+    assert.equal(result.ok, false);
+    assert.ok(
+      result.diagnostics.some((d) =>
+        d.message.includes("trait method 'm' must take 'self' as its first parameter"),
+      ),
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("a dyn call on a self-less trait method is a clean diagnostic, not a crash", () => {
+    const result = compile(
+      "trait A { fn m() -> i32; }\nstruct S { v: i32 }\nimpl A for S { fn m(self) -> i32 { return 5; } }\nfn main() -> i32 { let d = S { v: 1 } as dyn A; return d.m(); }",
+    );
+    assert.equal(result.ok, false);
+    assert.ok(
+      result.diagnostics.some((d) =>
+        d.message.includes("trait method 'm' must take 'self' as its first parameter"),
+      ),
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("the fuzz-found recovery shape stays a diagnostic, never a throw", () => {
+    // Minimal form of .probe/fuzz-fail/mut-1578.rho: a mangled impl method
+    // (`fn area}self)`) recovered without parameters, plus a truncated call.
+    const src = [
+      "struct Square {",
+      "}",
+      "trait Area {",
+      "}",
+      "impl Area for Square {",
+      "  fn area}self) -> i32 {",
+      "  }",
+      "}",
+      "fn score[T: Area + Described](shape: T) -> i32 {",
+      "  shape.area() + shape.describe().len()",
+      "fn main() -> i32 {",
+      "  let s = score(Square { side:",
+    ].join("\n");
+    const result = compile(src);
+    assert.equal(result.ok, false);
+    assert.ok(result.diagnostics.length > 0);
+  });
+});
