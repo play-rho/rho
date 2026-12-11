@@ -1458,6 +1458,65 @@ describe("print of a primitive writes digits straight to the host", () => {
     );
     assert.equal(printed, "min=-9223372036854775808\nmax=9223372036854775807\n");
   });
+
+  // The stream law: print/println go to fd 1, eprint/eprintln to fd 2, each
+  // an fd_write in program order. The CLI splits its output on these fds; the
+  // host callback receives `(text, fd)` per write, so the law is pinned here
+  // exactly as the WASI boundary delivers it (one entry per fd_write, chunk
+  // boundaries included).
+  async function streamOf(body: string): Promise<Array<[number, string]>> {
+    const result = compile(body);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, JSON.stringify(result.rcVerify));
+    const stream: Array<[number, string]> = [];
+    const instance = await instantiateRho(result.wasm!.slice(), (text, fd) => stream.push([fd, text]));
+    const value = (instance.exports["main"] as () => unknown)();
+    assert.equal(value, 0, "main returns 0");
+    const liveObjects = (instance.exports["__rho_live_objects"] as () => number)();
+    assert.equal(liveObjects, 0);
+    return stream;
+  }
+
+  it("print/println write fd 1 and eprint/eprintln write fd 2, in program order", async () => {
+    const stream = await streamOf(`fn main() -> i32 {
+      print("a");
+      print("b");
+      println("c");
+      eprint("E1");
+      eprintln("E2");
+      println(42);
+      eprintln(-7i64);
+      println("x\${1 + 1}y");
+      0
+    }`);
+    assert.deepEqual(stream, [
+      [1, "a"],
+      [1, "b"],
+      [1, "c"],
+      [1, "\n"],
+      [2, "E1"],
+      [2, "E2"],
+      [2, "\n"],
+      [1, "42\n"],
+      [2, "-7\n"],
+      [1, "x2y"],
+      [1, "\n"],
+    ]);
+    // The law in aggregate: the two streams carry disjoint texts, however the
+    // emitter chunks them.
+    const stdout = stream.filter(([fd]) => fd === 1).map(([, t]) => t).join("");
+    const stderr = stream.filter(([fd]) => fd === 2).map(([, t]) => t).join("");
+    assert.equal(stdout, "abc\n42\nx2y\n");
+    assert.equal(stderr, "E1E2\n-7\n");
+  });
+
+  it("a program that prints nothing performs no fd_write at all", async () => {
+    const stream = await streamOf(`fn main() -> i32 {
+      let x = 1 + 1;
+      0
+    }`);
+    assert.deepEqual(stream, [], "silent programs must leave both streams untouched");
+  });
 });
 
 describe("the `_start` WASI-command wrapper", () => {
