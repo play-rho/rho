@@ -1,6 +1,9 @@
 # Build, type-check and test every package on every push and pull request.
 # The site tests load the built website in headless Chrome; GitHub's Ubuntu
 # runners ship Chrome, so no browser needs to be installed.
+#
+# Publishing is release.yml's job, on tag pushes; the website deploy is
+# pages.yml's job, on master pushes.
 
 name: CI
 
@@ -31,6 +34,11 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
+
+      # Every language claim must still hold: one probe per claim, compiled
+      # and run through the real pipeline, leak-checked. Any red probe fails
+      # the build.
+      - run: node .probe/claimcheck.mjs
 
       # Runs every benchmark program and checks its result and heap.
       - run: node bench/run.mjs

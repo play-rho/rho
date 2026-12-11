@@ -7,3 +7,8 @@ coverage/
 *.wasm
 *.wat
 .vscode-test/
+
+# Release artifacts produced by vsce and pnpm pack
+*.vsix
+release-artifacts/
+target/
