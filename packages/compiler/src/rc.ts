@@ -257,6 +257,8 @@ function instrMentions(instr: IrInstr, local: number): boolean {
       return instr.dst === local || instr.payloads.some((p) => p.src === local);
     case "allocClosure":
       return instr.dst === local || instr.captures.some((c) => c.src === local);
+    case "allocDyn":
+      return instr.dst === local || instr.payload === local;
     case "binop":
       return instr.dst === local || instr.lhs === local || instr.rhs === local;
     case "unop":
@@ -401,6 +403,8 @@ function instrLocalMentions(instr: IrInstr): number[] {
       return [instr.dst, ...instr.fields.map((f) => f.src)];
     case "allocClosure":
       return [instr.dst, ...instr.captures.map((c) => c.src)];
+    case "allocDyn":
+      return [instr.dst, instr.payload];
     case "if":
       return [instr.cond];
     case "while":
@@ -717,6 +721,14 @@ class RcInserter {
           for (const capture of instr.captures) {
             this.consumeSlot(capture.src, state);
           }
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "allocDyn": {
+          // Allocation consumes the payload reference it stores.
+          this.consumeSlot(instr.payload, state);
           this.initSlot(instr.dst, out, state, "owned");
           out.push(instr);
           break;
@@ -1234,6 +1246,12 @@ class RcVerifier {
           for (const capture of instr.captures) {
             this.consumeSlot(capture.src);
           }
+          this.writeSlot(instr.dst);
+          break;
+        }
+
+        case "allocDyn": {
+          this.consumeSlot(instr.payload);
           this.writeSlot(instr.dst);
           break;
         }

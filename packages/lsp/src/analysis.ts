@@ -237,6 +237,7 @@ export const RHO_KEYWORDS: readonly string[] = [
   "impl",
   "for",
   "as",
+  "dyn",
 ];
 
 export interface BuiltinTypeInfo {
@@ -705,6 +706,8 @@ export function formatTypeExpr(typeExpr: TypeExpr): string {
         return `${typeExpr.name}[${typeExpr.typeArgs.map(formatTypeExpr).join(", ")}]`;
       }
       return typeExpr.name;
+    case "DynTypeExpr":
+      return `dyn ${typeExpr.name}`;
     case "UnitType":
       return "()";
     case "ErrorType":
@@ -734,6 +737,8 @@ export function formatRhoType(type: RhoType): string {
       return `Set[${formatRhoType(type.elem)}]`;
     case "fn":
       return `(${type.params.map(formatRhoType).join(", ")}) -> ${formatRhoType(type.ret)}`;
+    case "dyn":
+      return `dyn ${type.traitName}`;
     case "error":
       return "<error>";
     default: {
@@ -906,6 +911,28 @@ export function findEnumDecl(module: Module, name: string): EnumDecl | undefined
     }
   }
   return undefined;
+}
+
+/** The module's trait declaration with the given (possibly qualified) name. */
+export function findTraitDecl(module: Module, name: string): TraitDecl | undefined {
+  for (const item of module.items) {
+    if (item.kind === "TraitDecl" && item.name === name) {
+      return item;
+    }
+  }
+  return undefined;
+}
+
+/** One-line trait signature for hover/completions: `trait Shape { fn area(self) -> i32; }`. */
+export function formatTraitDecl(trait: TraitDecl): string {
+  const methods = trait.methods.map((m) => {
+    const params = m.params
+      .map((p) => (p.isSelf ? "self" : `${p.name}: ${formatTypeExpr(p.type)}`))
+      .join(", ");
+    const ret = m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : "";
+    return `fn ${m.name}(${params})${ret};`;
+  });
+  return `trait ${trait.name} {${methods.length > 0 ? ` ${methods.join(" ")} ` : ""}}`;
 }
 
 export function findEnclosingFn(module: Module, offset: number): FnDecl | undefined {
@@ -1289,6 +1316,11 @@ function findContextInTypeExpr(
     }
     return { kind: "type", name: typeExpr.name, span: typeExpr.span };
   }
+  // The trait name of a `dyn Trait` type: the name resolves through the
+  // ordinary type-position machinery (hover shows the trait declaration).
+  if (typeExpr.kind === "DynTypeExpr") {
+    return { kind: "type", name: typeExpr.name, span: typeExpr.span };
+  }
   return undefined;
 }
 
@@ -1605,6 +1637,12 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
     }
   }
 
+  // Traits: named in bounds, impl headers and `dyn Trait` type positions.
+  const traitDecl = findTraitDecl(doc.module, word);
+  if (traitDecl !== undefined) {
+    return { contents: rhoMarkdown(formatTraitDecl(traitDecl)), range };
+  }
+
   return hoverForBuiltinType(word, range);
 }
 
@@ -1644,6 +1682,10 @@ function hoverFromContext(
       if (enumDecl !== undefined) {
         const def = resolveEnumDefByName(doc, enumDecl.name);
         return { contents: rhoMarkdown(formatEnumDecl(enumDecl, def)), range };
+      }
+      const ctxTraitDecl = findTraitDecl(doc.module, word);
+      if (ctxTraitDecl !== undefined) {
+        return { contents: rhoMarkdown(formatTraitDecl(ctxTraitDecl)), range };
       }
       return hoverForBuiltinType(word, range);
     }
@@ -2007,6 +2049,15 @@ export function completionsAt(doc: AnalysisDoc, position: LspPosition): Completi
           label: item.name,
           kind: CompletionItemKind.Enum,
           detail: `enum ${item.name}`,
+        });
+        break;
+      }
+      case "TraitDecl": {
+        if (item.name === "<error>") break;
+        add({
+          label: item.name,
+          kind: CompletionItemKind.Interface,
+          detail: formatTraitDecl(item),
         });
         break;
       }

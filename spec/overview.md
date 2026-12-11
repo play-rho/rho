@@ -68,8 +68,9 @@ conversions are explicit with `as` (see the cast table in section 3).
   Enums can be generic (`enum Tree[T]`) and recursive.
 - Traits: `trait Name { fn method(self) -> T; }` and `impl Name for Type { ... }`. Method
   calls are resolved at compile time; impls are written for concrete types or over the bare
-  parameters of a generic type (`impl Draw for Wrap[T]`), so there is no dynamic dispatch
-  and no vtables anywhere.
+  parameters of a generic type (`impl Draw for Wrap[T]`). Every call site devirtualizes:
+  each instantiation calls its concrete impl directly. For erased dispatch a concrete
+  value can be boxed behind a `dyn Trait` trait object — see "Dynamic dispatch" below.
 - Trait bounds: a generic function declares what it needs from its type parameters with
   `fn draw[T: Shape](x: T)` (several traits with `T: Draw + Hashable`), and a generic
   struct or enum bounds its own parameters the same way (`struct Box[T: Draw]`). At each
@@ -276,6 +277,43 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   instantiating new types is stopped by the checker at depth 64 with an error naming
   the type.
 
+### Dynamic dispatch: `dyn Trait`
+
+- `dyn Trait` is a first-class type whose values are trait objects: a heap box carrying a
+  per-(concrete type, trait) vtable pointer plus the concrete value as a strong
+  reference. A `dyn Shape` value is pointer-sized like a string or an array, participates
+  in reference counting like every other heap object, and dropping the box releases the
+  value inside it.
+- A concrete value becomes a trait object with an explicit upcast, `expr as dyn Trait`,
+  whenever `expr`'s type implements the trait and is heap-allocated (a struct, an enum or
+  a `string`). The same upcast happens implicitly wherever a value flows into a
+  `dyn Trait` position — an annotated binding, an assignment, an argument, a `return`,
+  a struct field, an enum payload, a collection element — so a `Circle` can be pushed
+  into an `Array[dyn Shape]` without a cast. Boxing follows the ordinary heap rules:
+  assignment takes a new reference and both bindings stay usable.
+- One array holds mixed impls, and `for s in shapes { s.area(); }` dispatches per
+  element. Method calls on a trait object go through the vtable: the entry is chosen by
+  the trait's method declaration order, and the call lands on the concrete impl of the
+  value inside the box. The receiver law matches static calls exactly — the call consumes
+  a reference to the box, the method sees the boxed value as `self`, further parameters
+  pass unchanged — and trait methods may take additional parameters.
+- A `dyn Trait` value satisfies its own trait's bound: `fn render[T: Shape](s: T)` accepts
+  a `dyn Shape` argument, and the `render[dyn Shape]` instantiation keeps dispatching
+  through the vtable inside its body. `Option[dyn Shape]`, `weak[dyn Shape]`, struct
+  fields and collection elements hold trait objects like any other heap value.
+- Not supported in 0.1:
+  - **Downcasting** — a trait object cannot be matched on or cast back to a concrete
+    type; there is no runtime type test.
+  - **Sub-trait upcasts** — `dyn Sub` cannot widen to `dyn Super`; a box is tied to one
+    trait.
+  - **Non-heap payloads** — the source type must be heap-allocated; a scalar cannot be
+    boxed even when a trait declares a method for it.
+  - **Dyn method values** — `d.area` without a call is rejected; a method value needs a
+    concrete receiver.
+- Every declared trait is dyn-safe by construction: trait declarations cannot introduce
+  type parameters, so all trait method signatures are concrete and a flat vtable — one
+  slot per trait method, in declaration order — covers the whole trait.
+
 ### Strings
 
 - Immutable UTF-8. `+` concatenates strings; `==`/`!=` compare them; `.len()` (and
@@ -419,6 +457,22 @@ table keeps only the slots reachable code can still name. A hello-world is
 unused helpers the source defines; every module still imports `rho.oom` and
 exports `__rho_live_objects`.
 
+### Trait object representation
+
+A `dyn Trait` value reuses the closure object shape. The box is a heap object with the
+8-byte RC header, a type tag that routes `rho_drop` at the single payload slot, a
+funcref-table slot at +12 — the first slot of the (concrete type, trait) vtable — and
+the boxed value as a strong reference from +16. The vtable occupies consecutive
+funcref-table slots, one per trait method in declaration order; slot base + i names a
+hoisted thunk `dyn$Trait$Type$method` that loads the box's payload and tail-forwards to
+the concrete impl method `Type__method`, so a dispatch is one slot load, an add, and a
+signature-checked `call_indirect`. Boxes of the same (concrete type, trait) pair share
+one vtable; the emitter's dead-code walk keeps exactly the slots reachable code can
+still name, like the closure bodies it already compacts. Because the box's type tag is
+the payload layout's id, dropping a box runs the ordinary capture-disposal law: the
+payload reference is released through its own type's tag, recursively, by the iterative
+drop walk.
+
 ### Self-tail-recursion elimination
 
 Because 0.1.x targets standard WebAssembly without the tail-call proposal, a
@@ -482,7 +536,7 @@ the fix is not obvious from the span.
 ## 6. Roadmap
 
 - **0.1: close the gaps.** Output, strings, generic types, closures, `for` loops,
-  multi-file programs and the missing operators and patterns have landed, each with its
-  tests.
+  multi-file programs, the missing operators and patterns, and `dyn Trait` trait objects
+  have landed, each with its tests.
 - **0.2: compile rho with rho.** Once the language stops moving, the compiler is rewritten
   in rho and compiles itself to WebAssembly.

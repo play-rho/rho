@@ -39,6 +39,9 @@ import {
   blockDiverges,
   CheckResult,
   ClosureCapture,
+  DynMethodInfo,
+  DynUpcastInfo,
+  DynVtableEntry,
   EnumCtorInfo,
   FnCallInfo,
   FnValueInfo,
@@ -63,6 +66,7 @@ import {
   STRING_TYPE_TAG,
   ARRAY_TYPE_TAG,
   ClosureDef,
+  DynType,
   FieldLayout,
   FnSignature,
   FnType,
@@ -76,6 +80,7 @@ import {
   StructDef,
   WasmVal,
   isHeap,
+  typeName,
   wasmOf,
 } from "./types.js";
 
@@ -377,6 +382,18 @@ class Lowerer {
   private readonly fnRefSlots = new Map<string, { slot: number; name: string }>();
   /** Mangled method name -> funcref slot/name of its (shared) method-value body. */
   private readonly methodValueSlots = new Map<string, { slot: number; name: string }>();
+  /**
+   * "(trait, concrete type)" -> vtable base slot and entry count. One vtable
+   * per pair actually upcast in the program; every box of the pair stores the
+   * same base and dispatches with base + method index.
+   */
+  private readonly dynVtables = new Map<string, { slot: number; count: number }>();
+  /**
+   * Guard around the recursive evaluation of an upcast node: while the
+   * concrete value is being lowered, the node's own upcast record must not
+   * intercept again.
+   */
+  private dynUpcastDepth = 0;
 
   constructor(check: CheckResult) {
     this.check = check;
@@ -774,6 +791,135 @@ class Lowerer {
     return thunk;
   }
 
+  /**
+   * Emit a trait-object allocation for an upcast site: claim (or reuse) the
+   * (trait, concrete type) vtable, then allocate the box — the closure object
+   * shape with the vtable base in the fn-slot position and the payload value
+   * stored as a strong reference. `payload` must already hold an owned
+   * reference; the allocation consumes it.
+   */
+  private emitAllocDyn(info: DynUpcastInfo, dst: IrLocal, payload: IrLocal): void {
+    const layout = this.check.ctx.dynLayout(info.srcType);
+    const vtable = this.claimDynVtable(info.dynType.traitName, info.srcType, info.entries, info.dynType);
+    this.emit({
+      k: "allocDyn",
+      dst: dst.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      vtableSlot: vtable.slot,
+      vtableCount: vtable.count,
+      payloadOffset: layout.captures[0]?.offset ?? CLOSURE_SLOT_OFFSET + 4,
+      payload: payload.index,
+      payloadWasm: wasmOf(info.srcType) as WasmVal,
+    });
+  }
+
+  /**
+   * Claim the funcref-table slots of one (trait, concrete type) vtable: one
+   * consecutive slot per trait method in declaration order, each naming a
+   * hoisted thunk that forwards the box's payload to the concrete impl
+   * method. Every box of the pair stores the same base slot; a call adds the
+   * method's declaration index.
+   */
+  private claimDynVtable(
+    traitName: string,
+    srcType: RhoType,
+    entries: DynVtableEntry[],
+    dynType: DynType,
+  ): { slot: number; count: number } {
+    const key = `${traitName}::${typeName(srcType)}`;
+    const existing = this.dynVtables.get(key);
+    if (existing !== undefined) return existing;
+    const slot = this.table.length;
+    const typeMangled = typeName(srcType);
+    entries.forEach((entry, i) => {
+      const thunkName = `dyn$${traitName}$${typeMangled}$${entry.methodName}$${slot + i}`;
+      this.table.push(thunkName);
+      this.hoistedFuncs.push(this.buildDynThunk(thunkName, dynType, srcType, entry));
+    });
+    const vtable = { slot, count: entries.length };
+    this.dynVtables.set(key, vtable);
+    return vtable;
+  }
+
+  /**
+   * `dyn$...(box, p1..pn) { return Type__method(load box+16, p1..pn); }`: the
+   * hoisted body behind one vtable entry. The box parameter is owned; the
+   * payload is read with a fresh reference (the RC pass turns the heap
+   * loadField into a retain) and forwarded to the concrete method, which
+   * consumes it. The RC pass then releases the box itself at frame end —
+   * the method has finished by then, so forwarding the payload's ownership
+   * out of the box matches the monomorphized receiver law exactly. Like the
+   * other thunk builders, this can run while another function is being
+   * lowered, so the per-function state is saved and restored around it.
+   */
+  private buildDynThunk(name: string, dynType: DynType, payloadType: RhoType, entry: DynVtableEntry): IrFunc {
+    const saved = {
+      locals: this.locals,
+      emitList: this.emitList,
+      scopes: this.scopes,
+      tempCount: this.tempCount,
+      loopStack: this.loopStack,
+      sig: this.currentSig,
+      env: this.currentEnvLocal,
+    };
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = {
+      name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: entry.returnType,
+      declSpan: { start: 0, end: 0 },
+    };
+    this.currentEnvLocal = undefined;
+
+    const box = this.makeLocal(dynType, "$box", true, false);
+    const params: IrLocal[] = [box];
+    for (const pType of entry.paramTypes) {
+      params.push(this.makeLocal(pType, "$arg", true, false));
+    }
+    const layout = this.check.ctx.dynLayout(payloadType);
+    const payloadOffset = layout.captures[0]?.offset ?? CLOSURE_SLOT_OFFSET + 4;
+    const recv = this.newTemp(payloadType, "dynRecv");
+    this.emit({
+      k: "loadField",
+      dst: recv.index,
+      local: box.index,
+      offset: payloadOffset,
+      wasm: wasmOf(payloadType) as WasmVal,
+      heap: isHeap(payloadType),
+    });
+    const args = [recv.index, ...params.slice(1).map((l) => l.index)];
+    if (wasmOf(entry.returnType) !== "none") {
+      const retTemp = this.newTemp(entry.returnType, "dynRet");
+      this.emit({ k: "call", dst: retTemp.index, func: entry.mangled, args });
+      this.emit({ k: "return", src: retTemp.index });
+    } else {
+      this.emit({ k: "call", func: entry.mangled, args });
+      this.emit({ k: "return" });
+    }
+    const thunk: IrFunc = {
+      name,
+      params,
+      locals: this.locals,
+      retType: entry.returnType,
+      wasmRet: wasmOf(entry.returnType),
+      body: this.emitList,
+    };
+    this.locals = saved.locals;
+    this.emitList = saved.emitList;
+    this.scopes = saved.scopes;
+    this.tempCount = saved.tempCount;
+    this.loopStack = saved.loopStack;
+    this.currentSig = saved.sig;
+    this.currentEnvLocal = saved.env;
+    return thunk;
+  }
+
   /** Lower one hoisted closure body: `(env, params...) -> ret`. */
   lowerClosureBody(pending: PendingClosure): IrFunc {
     this.locals = [];
@@ -909,6 +1055,9 @@ class Lowerer {
    * `call_indirect` through table 0: the env object is passed as the callee's
    * first parameter, the arguments follow, and the funcref-table slot read
    * from env+12 sits on top of the stack as the dynamic table-index operand.
+   * `slotBias` positions a vtable entry: a trait object stores the first slot
+   * of its (concrete type, trait) table at +12, and a call adds the method's
+   * declaration index.
    */
   private emitCallIndirect(
     callee: IrLocal,
@@ -916,9 +1065,10 @@ class Lowerer {
     paramTypes: RhoType[],
     retType: RhoType,
     dst: IrLocal | undefined,
+    slotBias = 0,
   ): void {
     // The table slot lives at env+12; an i32 read needs no RC involvement.
-    const slot = this.newTemp(I32_TYPE, "fnslot");
+    let slot = this.newTemp(I32_TYPE, "fnslot");
     this.emit({
       k: "loadField",
       dst: slot.index,
@@ -927,6 +1077,20 @@ class Lowerer {
       wasm: "i32",
       heap: false,
     });
+    if (slotBias !== 0) {
+      const biased = this.newTemp(I32_TYPE, "fnslot");
+      const bias = this.newTemp(I32_TYPE, "fnslotBias");
+      this.emit({ k: "const", dst: bias.index, wasm: "i32", value: slotBias });
+      this.emit({
+        k: "binop",
+        dst: biased.index,
+        op: "add",
+        wasm: "i32",
+        lhs: slot.index,
+        rhs: bias.index,
+      });
+      slot = biased;
+    }
     const paramWasm = paramTypes
       .map((t) => wasmOf(t))
       .filter((w): w is WasmVal => w !== "none");
@@ -1794,6 +1958,32 @@ class Lowerer {
    * initialized it when every arm body returns early.
    */
   private evalExpr(expr: Expr, dst: IrLocal | undefined, completedReturns = false): void {
+    // A trait-object upcast recorded by the checker (`expr as dyn Trait` and
+    // every implicit flow into a dyn position): evaluate the concrete value
+    // into its own temp, then box it — one heap object carrying the vtable
+    // base and the value as a strong reference. The suppression counter keeps
+    // the recursive evaluation of the same node on the concrete path, and the
+    // node's recorded type flips back to the concrete one for the duration:
+    // several lowering paths (struct literals, casts, match arms) dispatch on
+    // the node's own type.
+    const upcast = this.check.dynUpcasts.get(expr);
+    if (upcast !== undefined && this.dynUpcastDepth === 0) {
+      const srcTemp = this.newTemp(upcast.srcType, "dynSrc");
+      this.dynUpcastDepth++;
+      this.check.typeOf.set(expr, upcast.srcType);
+      this.evalExpr(expr, srcTemp, completedReturns);
+      this.check.typeOf.set(expr, upcast.dynType);
+      this.dynUpcastDepth--;
+      if (dst === undefined || dst.wasm === "none") {
+        // Discarded position: the box still needs an owner so the RC pass
+        // releases it; a throwaway temp dies at frame end.
+        const box = this.newTemp(upcast.dynType, "dynBox");
+        this.emitAllocDyn(upcast, box, srcTemp);
+      } else {
+        this.emitAllocDyn(upcast, dst, srcTemp);
+      }
+      return;
+    }
     switch (expr.kind) {
       case "IntLitExpr": {
         if (dst === undefined) return;
@@ -2842,6 +3032,30 @@ class Lowerer {
         }
         return;
       }
+    }
+
+    // Trait-object method call: receiver.method(args...) on a `dyn Trait`.
+    // The receiver is the box; the call loads the vtable base from box+12,
+    // adds the method's declaration index, and dispatches through call_indirect
+    // with the box itself as the (consumed) first argument — the vtable thunk
+    // forwards the payload to the concrete impl method.
+    const dynCall = this.check.dynMethodCalls.get(expr);
+    if (dynCall !== undefined && expr.callee.kind === "FieldExpr") {
+      const object = (expr.callee as FieldExpr).object;
+      const recvTemp = this.newTemp(this.typeOf(object), "dynRecv");
+      this.evalExpr(object, recvTemp);
+      const args: number[] = [];
+      const count = Math.min(expr.args.length, dynCall.paramTypes.length);
+      for (let i = 0; i < count; i++) {
+        const argTemp = this.newTemp(dynCall.paramTypes[i]!, `arg${i}`);
+        this.evalExpr(expr.args[i]!, argTemp);
+        args.push(argTemp.index);
+      }
+      for (let i = count; i < expr.args.length; i++) {
+        this.evalExpr(expr.args[i]!, undefined);
+      }
+      this.emitCallIndirect(recvTemp, args, dynCall.paramTypes, dynCall.returnType, dst, dynCall.methodIndex);
+      return;
     }
 
     // Enum constructor call: Some(x) / Option::Some(x) / E::Two(a, b)

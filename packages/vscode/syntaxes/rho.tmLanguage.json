@@ -356,7 +356,7 @@
         },
         {
           "name": "keyword.declaration.rho",
-          "match": "\\b(fn|let|struct|enum|trait|impl)\\b"
+          "match": "\\b(fn|let|struct|enum|trait|impl|dyn)\\b"
         },
         {
           "name": "storage.modifier.rho",

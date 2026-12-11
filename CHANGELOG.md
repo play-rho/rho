@@ -40,6 +40,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   publish. Internal dependencies use the `workspace:^` protocol, which
   rewrites to published `^0.1.0` ranges on pack. `tools/versions.test.mjs`
   keeps every package version aligned with the compiler's `VERSION` export.
+- Dynamic dispatch: `dyn Trait` trait objects. A concrete value whose type implements a
+  trait can be boxed into a heap object carrying a per-(concrete type, trait) vtable plus
+  the value — `expr as dyn Trait`, or the same upcast implicit at annotated bindings,
+  assignments, arguments, returns, struct/enum fields and collection elements. Method
+  calls on a trait object load the vtable entry (trait methods in declaration order) and
+  dispatch at run time to the concrete impl; a heterogeneous `Array[dyn Shape]` dispatches
+  per element, a `dyn Shape` satisfies a `T: Shape` bound, and `Option[dyn Shape]`,
+  `weak[dyn Shape]`, struct fields and closures hold boxes like any other heap value.
+  Boxes reuse the closure object layout, so dropping one releases its payload through the
+  ordinary RC rules and the leak checks stay exact. Unsupported in 0.1: downcasting,
+  sub-trait upcasts (`dyn Sub` to `dyn Super`), boxing scalars, and method values on
+  trait objects.
 
 ### Fixed
 

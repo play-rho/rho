@@ -156,6 +156,34 @@ export type IrInstr =
       fnSlot: number;
       captures: IrClosureCapture[];
     }
+  /**
+   * Allocate a trait object (`expr as dyn Trait` or an implicit upcast): the
+   * closure object shape with the vtable base in the fn-slot position and the
+   * concrete value as the single capture.
+   *
+   *   +0/+4 strong/weak RC, +8 type tag (the payload layout's id, shared with
+   *   closures of the same capture type), +12 vtable base, +16 payload.
+   *
+   * The vtable base names the first of `vtableCount` consecutive funcref-table
+   * slots — one per trait method in declaration order, each a thunk that
+   * forwards the payload to the concrete impl method. The payload value is
+   * consumed and stored as a strong reference, so a dying box releases it
+   * through the ordinary closure-capture drop law.
+   */
+  | {
+      k: "allocDyn";
+      dst: number;
+      typeId: number;
+      size: number;
+      /** First funcref-table slot of the (concrete type, trait) vtable. */
+      vtableSlot: number;
+      /** Number of consecutive slots the vtable occupies. */
+      vtableCount: number;
+      /** Byte offset of the payload slot (always +16 today). */
+      payloadOffset: number;
+      payload: number;
+      payloadWasm: WasmVal;
+    }
   /** Copy a non-heap local (plain value copy). */
   | { k: "loadLocal"; dst: number; src: number; wasm: WasmVal }
   /** Bump-copy a heap local into a new owned slot (inserted by rc-insert). */
@@ -353,6 +381,8 @@ export function instrConsumes(instr: IrInstr, operand: number): boolean {
       return instr.payloads.some((p) => p.src === operand);
     case "allocClosure":
       return instr.captures.some((c) => c.src === operand);
+    case "allocDyn":
+      return operand === instr.payload;
     case "callIndirect":
       return operand === instr.callee || instr.args.includes(operand);
     case "return":

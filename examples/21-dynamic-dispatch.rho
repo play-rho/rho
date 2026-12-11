@@ -1,0 +1,78 @@
+// title: Dynamic dispatch with dyn Trait
+// expect: 125
+
+struct Circle {
+  radius: i32,
+}
+
+struct Square {
+  side: i32,
+}
+
+trait Area {
+  fn area(self) -> i32;
+}
+
+impl Area for Circle {
+  fn area(self) -> i32 {
+    3 * self.radius * self.radius
+  }
+}
+
+impl Area for Square {
+  fn area(self) -> i32 {
+    self.side * self.side
+  }
+}
+
+// `scale` shows a trait method with parameters past `self` dispatching
+// through the same vtable.
+trait Paint {
+  fn shade(self, coats: i32) -> i32;
+}
+
+impl Paint for Circle {
+  fn shade(self, coats: i32) -> i32 {
+    self.area() * coats
+  }
+}
+
+impl Paint for Square {
+  fn shade(self, coats: i32) -> i32 {
+    self.area() * coats + 1
+  }
+}
+
+// One array element type covers every impl; each element boxes its value
+// behind a vtable. The explicit upcast on the first push and the implicit
+// one on the second build the same kind of box.
+fn setup() -> Array[dyn Area] {
+  let shapes: Array[dyn Area] = array_new();
+  array_push(shapes, Circle { radius: 2 } as dyn Area);
+  array_push(shapes, Square { side: 5 });
+  shapes
+}
+
+// A dyn value also satisfies a bounded generic: this instance keeps
+// dispatching through the vtable inside its body.
+fn painted[T: Area](shape: T) -> i32 {
+  shape.area() + 1
+}
+
+fn main() -> i32 {
+  let shapes = setup();
+  let mut total = 0;
+  // Each iteration picks the impl of the value inside the box.
+  for s in shapes {
+    total += s.area();
+  }
+  // A call through the box with an extra argument; `as dyn Paint` widens
+  // the same concrete values into a second trait's boxes.
+  total += Circle { radius: 2 }.shade(2);
+  let square: dyn Paint = Square { side: 5 };
+  total += square.shade(2);
+  // 37 (the loop) + 24 + 51 (the shades) + 13 (painted) = 125.
+  let boxed: dyn Area = Circle { radius: 2 };
+  total += painted(boxed);
+  total
+}

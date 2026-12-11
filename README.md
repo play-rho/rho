@@ -122,8 +122,9 @@ fn main() -> i32 {
 
 A trait bound states what a generic function needs from its type parameter:
 `T: Shape` promises that every instantiation passes a type with an
-`impl Shape`, and the call `s.area()` dispatches statically to that impl —
-no vtables, no dynamic dispatch:
+`impl Shape`, and the call `s.area()` dispatches statically to that impl.
+When you want erased dispatch instead, `dyn Shape` boxes a concrete value
+behind a vtable — one array can mix impls and dispatch per element:
 
 ```rho
 trait Shape {
@@ -156,6 +157,49 @@ fn draw[T: Shape](s: T) -> i32 {
 
 fn main() -> i32 {
   draw(Circle { r: 2 }) + draw(Square { w: 5 })
+}
+```
+<!-- result: 37 -->
+
+The static path stays devirtualized; `dyn` is opt-in and per value. A `dyn Shape` is a
+heap box carrying a vtable pointer and the value, reference-counted like every heap
+object, and dropping it releases the value inside:
+
+```rho
+trait Shape {
+  fn area(self) -> i32;
+}
+
+struct Circle {
+  r: i32,
+}
+
+impl Shape for Circle {
+  fn area(self) -> i32 {
+    3 * self.r * self.r
+  }
+}
+
+struct Square {
+  w: i32,
+}
+
+impl Shape for Square {
+  fn area(self) -> i32 {
+    self.w * self.w
+  }
+}
+
+fn main() -> i32 {
+  let shapes: Array[dyn Shape] = array_new();
+  // Explicit upcast; the implicit one also works (next line).
+  array_push(shapes, Circle { r: 2 } as dyn Shape);
+  array_push(shapes, Square { w: 5 });
+  let mut total = 0;
+  for s in shapes {
+    total += s.area();
+  }
+  total
 }
 ```
 <!-- result: 37 -->
@@ -265,6 +309,13 @@ Works today:
   `fn draw[T: Shape](x: T)` and `struct Box[T: Draw]` — every instantiation must pass a
   type with an `impl` of each bounded trait, and a method call on the parameter dispatches
   statically to that impl
+- Dynamic dispatch through `dyn Trait` trait objects: `expr as dyn Trait` (and the same
+  upcast implicit at annotated bindings, assignments, arguments, returns, fields and
+  collection elements) boxes a heap value behind a per-(concrete type, trait) vtable;
+  `Array[dyn Shape]` mixes impls and `s.area()` dispatches per element; a `dyn Shape`
+  also satisfies a `T: Shape` bound; `Option[dyn Shape]` and `weak[dyn Shape]` work like
+  any heap value. No downcasting, no sub-trait upcasts (`dyn Sub` to `dyn Super`), and
+  no boxes over scalars
 - Your own generics: `struct Pair[T]`, `enum Tree[T]`, `fn id[T](x: T) -> T` — type
   arguments are always inferred from arguments and annotations, never written at call sites
 - Closures `fn(x: i32) -> i32 { ... }` and function types `(A, B) -> R` in parameter and
@@ -295,8 +346,6 @@ Works today:
 
 Does not exist yet:
 
-- Dynamic dispatch: trait impls and bounds are resolved entirely at compile time, and
-  methods never dispatch through vtables or trait objects
 - Tuples and operator overloading
 - `for` directly over a `Map` — iterate `m.keys()` or `m.values()` instead, which return
   snapshot arrays of the live entries in unspecified hash-table order

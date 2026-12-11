@@ -115,7 +115,23 @@ export type RhoType =
   | MapType
   | SetType
   | FnType
+  | DynType
   | ErrorRhoType;
+
+/**
+ * A trait object type, written `dyn Trait`. A value is a pointer-sized heap
+ * box: header + type tag, a funcref-table slot at +12 naming the first entry
+ * of the (concrete type, trait) vtable, and the concrete value as a strong
+ * reference at +16. The box is RC-managed like every other heap object;
+ * dropping it releases the payload through the ordinary closure-capture drop
+ * law (see `TypeContext.dynLayout`). Identity is by trait name; instances are
+ * interned by `TypeContext.internDyn`.
+ */
+export interface DynType {
+  kind: "dyn";
+  /** The declaring trait's (possibly module-qualified) name. */
+  traitName: string;
+}
 
 /**
  * A first-class function type, written `(T1, T2) -> R` or `() -> R`.
@@ -207,6 +223,7 @@ export function wasmOf(type: RhoType): WasmVal | "none" {
     case "map":
     case "set":
     case "fn":
+    case "dyn":
       return "i32"; // heap pointers
     case "error":
       return "i32";
@@ -226,6 +243,7 @@ export function isHeap(type: RhoType): boolean {
     case "map":
     case "set":
     case "fn":
+    case "dyn":
       return true;
     case "error":
       return false;
@@ -288,6 +306,7 @@ export function typesEqual(a: RhoType, b: RhoType): boolean {
       typesEqual(a.ret, b.ret)
     );
   }
+  if (a.kind === "dyn" && b.kind === "dyn") return a.traitName === b.traitName;
   return false;
 }
 
@@ -311,6 +330,8 @@ export function typeName(type: RhoType): string {
       return `Set[${typeName(type.elem)}]`;
     case "fn":
       return `(${type.params.map(typeName).join(", ")}) -> ${typeName(type.ret)}`;
+    case "dyn":
+      return `dyn ${type.traitName}`;
     case "error":
       return "<error>";
   }
@@ -485,6 +506,7 @@ export class TypeContext {
   private readonly prims = new Map<PrimName, PrimType>();
   private readonly named = new Map<string, RhoType>();
   private readonly fns = new Map<string, FnType>();
+  private readonly dyns = new Map<string, DynType>();
   private readonly closureLayouts = new Map<string, ClosureDef>();
   /** Heap cell layouts for mutably captured variables, keyed by value type. */
   private readonly cellLayouts = new Map<string, StructDef>();
@@ -625,6 +647,33 @@ export class TypeContext {
     const t: FnType = { kind: "fn", params, ret };
     this.fns.set(key, t);
     return t;
+  }
+
+  /**
+   * Intern a trait object type by trait name, so every mention of `dyn Shape`
+   * in a module resolves to the same object and `typesEqual`'s name compare
+   * agrees with pointer identity.
+   */
+  internDyn(traitName: string): DynType {
+    const key = `dyn ${traitName}`;
+    const existing = this.dyns.get(key);
+    if (existing !== undefined) return existing;
+    const t: DynType = { kind: "dyn", traitName };
+    this.dyns.set(key, t);
+    return t;
+  }
+
+  /**
+   * The heap layout of a `dyn Trait` box holding `payloadType`. The box reuses
+   * the closure object shape: header + type tag at +8, the vtable base (a
+   * funcref-table slot) at +12 where a closure keeps its hoisted body's slot,
+   * and the payload as the single "capture" from +16. Interning the layout per
+   * payload type is what lets `rho_drop` release the payload with the existing
+   * capture-disposal dispatch — a dying box drops exactly like a closure with
+   * one heap capture.
+   */
+  dynLayout(payloadType: RhoType): ClosureDef {
+    return this.closureLayout([payloadType]);
   }
 
   /**

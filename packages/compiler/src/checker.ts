@@ -19,6 +19,7 @@ import {
   CharLitExpr,
   ClosureExpr,
   ContinueStmt,
+  DynTypeExpr,
   Expr,
   ExprStmt,
   FieldExpr,
@@ -49,6 +50,7 @@ import {
   StructPat,
   StructPatField,
   TraitDecl,
+  TraitMethodSig,
   TryExpr,
   TypeExpr,
   TypeParamBound,
@@ -58,6 +60,7 @@ import {
 } from "./ast.js";
 import { Diagnostic, Span, DIAGNOSTIC_LIMIT_CODE, MAX_DIAGNOSTICS, diagnosticLimitNote, makeError, makeWarning } from "./span.js";
 import {
+  DynType,
   EnumDef,
   EnumType,
   FnSignature,
@@ -199,6 +202,44 @@ export interface FnCallInfo {
   retType: RhoType;
 }
 
+/** One vtable entry behind a `dyn Trait` box. */
+export interface DynVtableEntry {
+  /** The trait method's name (vtable slot = trait declaration order). */
+  methodName: string;
+  /** Mangled name of the concrete impl method the slot points at. */
+  mangled: string;
+  /** Static signature the thunk forwards: the impl method's concrete types. */
+  paramTypes: RhoType[];
+  returnType: RhoType;
+}
+
+/**
+ * One upcast site: `expr` (of concrete type `srcType`) flows into a
+ * `dyn Trait` position. `entries` is the vtable installed in every box this
+ * site builds, one per trait method in the trait's declaration order.
+ */
+export interface DynUpcastInfo {
+  /** The trait object type being constructed. */
+  dynType: DynType;
+  /** The concrete (heap) type of the upcast value. */
+  srcType: RhoType;
+  entries: DynVtableEntry[];
+}
+
+/**
+ * A method call on a `dyn Trait` receiver: dispatch through the receiver's
+ * vtable. `methodIndex` positions the call in the trait's declaration order;
+ * the static signature is the trait method's requirement signature with the
+ * `dyn Trait` receiver first.
+ */
+export interface DynMethodInfo {
+  traitName: string;
+  methodIndex: number;
+  /** Parameter types after the receiver, in declaration order. */
+  paramTypes: RhoType[];
+  returnType: RhoType;
+}
+
 export interface CheckResult {
   ok: boolean;
   diagnostics: Diagnostic[];
@@ -245,6 +286,10 @@ export interface CheckResult {
    * law in `noteLocalUse`).
    */
   boxedLocals: Map<LetStmt, StructDef>;
+  /** Upcast sites (`expr as dyn Trait` and implicit flows into dyn positions). */
+  dynUpcasts: Map<Expr, DynUpcastInfo>;
+  /** Method calls on `dyn Trait` receivers: vtable dispatch sites. */
+  dynMethodCalls: Map<CallExpr, DynMethodInfo>;
 }
 
 export interface EnumCtorInfo {
@@ -440,6 +485,16 @@ class Checker {
   readonly fnCalls = new Map<CallExpr, FnCallInfo>();
   readonly methodValues = new Map<FieldExpr, MethodValueInfo>();
   readonly boxedLocals = new Map<LetStmt, StructDef>();
+  /**
+   * Upcast sites: expressions whose value flows into a `dyn Trait` position
+   * (explicitly via `expr as dyn Trait`, implicitly via assignment, argument
+   * passing, returns, field/payload writes and branch tails). The lowerer
+   * evaluates the expression into its concrete temp, then boxes it: one heap
+   * object carrying the vtable base and the value as a strong reference.
+   */
+  readonly dynUpcasts = new Map<Expr, DynUpcastInfo>();
+  /** Method calls whose receiver is a `dyn Trait` value: vtable dispatch. */
+  readonly dynMethodCalls = new Map<CallExpr, DynMethodInfo>();
 
   /** Registered trait declarations. */
   private traits = new Map<string, TraitDecl>();
@@ -849,6 +904,12 @@ class Checker {
    * (which never takes arguments of its own).
    */
   private validateTypeExprInScope(te: TypeExpr, params: string[], where: string): void {
+    if (te.kind === "DynTypeExpr") {
+      if (!this.traits.has(te.name)) {
+        this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span);
+      }
+      return;
+    }
     if (te.kind !== "NamedType") return;
     if (te.name === "Self" && this.currentSelfType !== undefined) return;
     if (params.includes(te.name)) {
@@ -941,6 +1002,10 @@ class Checker {
    * for Box[T]` satisfies `Shape` for every `Box[X]`).
    */
   private hasTraitImpl(trait: string, type: RhoType): boolean {
+    // A trait object satisfies its own trait's bound: a `dyn Shape` value can
+    // flow into any generic position bounded by `T: Shape` (dispatch stays
+    // dynamic inside the instance body).
+    if (type.kind === "dyn") return type.traitName === trait;
     if (this.traitImpls.get(trait)?.has(typeName(type))) return true;
     if (type.kind === "struct" || type.kind === "enum") {
       const base = type.def.genericBase;
@@ -1024,6 +1089,9 @@ class Checker {
         return { kind: "error" };
       }
       return this.ctx.internFn(params, ret);
+    }
+    if (typeExpr.kind === "DynTypeExpr") {
+      return this.resolveDynType(typeExpr);
     }
     if (typeExpr.kind === "ErrorType") {
       return { kind: "error" };
@@ -1134,6 +1202,22 @@ class Checker {
       return { kind: "error" };
     }
     return found;
+  }
+
+  /**
+   * Resolve a written `dyn Trait` type. The name must be a declared trait
+   * (module qualification was already rewritten into the registered name);
+   * the trait's methods must be dyn-safe, which every trait in this release
+   * is by construction — method signatures are always concrete because trait
+   * declarations cannot declare type parameters. Returns the interned
+   * `DynType`.
+   */
+  private resolveDynType(typeExpr: DynTypeExpr): RhoType {
+    if (!this.traits.has(typeExpr.name)) {
+      this.error(`unknown trait '${typeExpr.name}' in 'dyn ${typeExpr.name}'`, typeExpr.span);
+      return { kind: "error" };
+    }
+    return this.ctx.internDyn(typeExpr.name);
   }
 
   /**
@@ -1490,6 +1574,7 @@ class Checker {
     instance: StructType | EnumType,
     methodName: string,
     span: Span,
+    wantTrait?: string,
   ): FnSignature | undefined {
     const base = instance.def.genericBase;
     if (base === undefined) return undefined;
@@ -1499,6 +1584,7 @@ class Checker {
     let traitName: string | undefined;
     let method: FnDecl | undefined;
     for (const [trait, candidate] of byTrait) {
+      if (wantTrait !== undefined && trait !== wantTrait) continue;
       const found = candidate.methods.find((m) => m.name === methodName);
       if (found !== undefined) {
         impl = candidate;
@@ -1782,6 +1868,12 @@ class Checker {
         this.inferFromArg(te.params[i]!, actual.params[i], bindings, span, what);
       }
       this.inferFromArg(te.ret, actual.ret, bindings, span, what);
+      return;
+    }
+    // A trait object type mentions no type parameters (traits cannot be
+    // generic here); ordinary equality applies.
+    if (te.kind === "DynTypeExpr") {
+      this.unify(actual, this.resolveTypeExpr(te), span, what);
       return;
     }
     // A type parameter: bind it, or check it stays consistent.
@@ -2326,8 +2418,130 @@ class Checker {
 
   checkExpr(expr: Expr, expected: RhoType | undefined): RhoType {
     const type = this.checkExprInner(expr, expected);
-    this.typeOf.set(expr, type);
-    return type;
+    const result = this.maybeRecordDynUpcast(expr, type, expected);
+    this.typeOf.set(expr, result);
+    return result;
+  }
+
+  /**
+   * Implicit upcast into a `dyn Trait` position. Every place a value flows
+   * into a context of type `dyn Trait` passes that expectation into
+   * `checkExpr` (let annotations, assignments, call arguments, returns,
+   * struct fields, enum payloads, branch tails), so this single hook covers
+   * them all: a heap-typed value whose type implements the trait is accepted
+   * and the site is recorded for the lowerer to box. A value that does not
+   * implement the trait is reported here and poisons the expression so the
+   * caller's unify does not add a second diagnostic.
+   */
+  private maybeRecordDynUpcast(expr: Expr, type: RhoType, expected: RhoType | undefined): RhoType {
+    if (expected === undefined || expected.kind !== "dyn") return type;
+    if (type.kind === "error") return type;
+    if (type.kind === "dyn") return type; // identity only; sub-trait upcasts are unsupported
+    if (typesEqual(type, expected)) return type;
+    if (!this.dynUpcastable(type)) {
+      // Leave non-heap sources (and fn/weak) to the caller's unify, whose
+      // message fits ("expected 'dyn Shape', found 'i32'").
+      return type;
+    }
+    if (!this.hasTraitImpl(expected.traitName, type)) {
+      this.error(
+        `cannot use '${typeName(type)}' as '${typeName(expected)}': '${typeName(type)}' does not implement '${expected.traitName}'`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    const entries = this.materializeDynVtable(expected.traitName, type, expr.span);
+    if (entries === undefined) return { kind: "error" };
+    this.dynUpcasts.set(expr, { dynType: expected, srcType: type, entries });
+    return expected;
+  }
+
+  /**
+   * Whether a value of this type can live as a `dyn Trait` payload: any heap
+   * type except function values (which have their own object convention) and
+   * weak references (not an impl receiver). Primitives qualify only when they
+   * are heap-allocated (string); numbers and bool stay out — their impl
+   * methods expect a pointer receiver the box does not have.
+   */
+  private dynUpcastable(type: RhoType): boolean {
+    if (!isHeap(type)) return false;
+    return type.kind === "struct" || type.kind === "enum" || type.kind === "prim";
+  }
+
+  /**
+   * Materialize the vtable entries of `traitName` for `concreteType`: one
+   * entry per trait method in declaration order, each pointing at the
+   * concrete impl method (instantiating generic impl methods on demand).
+   * Also verifies the impl's signatures match the trait's requirements —
+   * a mismatch is harmless for devirtualized calls (the impl method is
+   * called directly) but would corrupt a vtable-thunk forwarding.
+   */
+  private materializeDynVtable(traitName: string, concreteType: RhoType, span: Span): DynVtableEntry[] | undefined {
+    const traitDecl = this.traits.get(traitName);
+    if (traitDecl === undefined) return undefined;
+    const entries: DynVtableEntry[] = [];
+    for (const req of traitDecl.methods) {
+      const sig = this.materializeDynImplMethod(concreteType, traitName, req, span);
+      if (sig === undefined) return undefined;
+      const paramTypes: RhoType[] = [];
+      let mismatch = false;
+      for (let i = 1; i < req.params.length; i++) {
+        const reqType = this.resolveTypeExpr(req.params[i]!.type);
+        const implType = sig.params[i]?.type;
+        if (implType === undefined || !typesEqual(reqType, implType)) mismatch = true;
+        paramTypes.push(reqType);
+      }
+      if (mismatch) {
+        this.error(
+          `method '${req.name}' of the impl '${traitName} for ${typeName(concreteType)}' does not match the trait's parameter types; the trait object's vtable would forward the wrong types`,
+          span,
+        );
+        return undefined;
+      }
+      entries.push({
+        methodName: req.name,
+        mangled: sig.name,
+        paramTypes,
+        returnType: sig.returnType,
+      });
+    }
+    return entries;
+  }
+
+  /**
+   * The concrete impl method behind one vtable entry. Concrete impls have
+   * registered their methods up front; generic impls materialize the method
+   * for this instance on demand, exactly like a devirtualized call site.
+   */
+  private materializeDynImplMethod(
+    concreteType: RhoType,
+    traitName: string,
+    req: TraitMethodSig,
+    span: Span,
+  ): FnSignature | undefined {
+    if (concreteType.kind === "struct" || concreteType.kind === "enum") {
+      const base = concreteType.def.genericBase;
+      if (base !== undefined && this.genericTraitImpls.get(base)?.has(traitName)) {
+        const sig = this.instantiateGenericTraitMethod(concreteType, req.name, span, traitName);
+        return sig ?? undefined;
+      }
+    }
+    const sig = this.methods.get(typeName(concreteType))?.get(req.name);
+    if (sig === undefined) {
+      this.error(
+        `'${typeName(concreteType)}' has no method '${req.name}' for the '${traitName}' vtable`,
+        span,
+      );
+      return undefined;
+    }
+    if (sig.traitName !== undefined && sig.traitName !== traitName) {
+      this.error(
+        `method '${req.name}' on '${typeName(concreteType)}' belongs to trait '${sig.traitName}', not '${traitName}'`,
+        span,
+      );
+      return undefined;
+    }
+    return sig;
   }
 
   private checkExprInner(expr: Expr, expected: RhoType | undefined): RhoType {
@@ -2528,6 +2742,21 @@ class Checker {
     if (targetType.kind === "error") return targetType;
     if (fromType.kind === "error") return fromType;
 
+    // `expr as dyn Trait`: the upcast that boxes a concrete impl value. The
+    // same rules as the implicit coercion apply, plus the dyn-source cases:
+    // identity re-wraps (the box is rebuilt; cheap and obvious) and a
+    // different trait is the unsupported sub-trait upcast.
+    if (targetType.kind === "dyn") {
+      return this.checkDynCastExpr(expr, targetType, fromType);
+    }
+    if (fromType.kind === "dyn") {
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': downcasting a trait object is not supported`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+
     // Function values are heap identities with no numeric meaning; `as` is
     // defined only between numeric types and char/byte.
     if (targetType.kind === "fn" || fromType.kind === "fn") {
@@ -2592,6 +2821,44 @@ class Checker {
       expr.span,
     );
     return { kind: "error" };
+  }
+
+  /**
+   * `expr as dyn Trait`. A concrete heap value whose type implements the
+   * trait is recorded as an upcast site (the lowerer boxes it); a value that
+   * already is a `dyn` of the same trait re-wraps into a fresh box; any
+   * other source — a different trait's object (sub-trait upcasts are
+   * unsupported), a scalar, a function value — is a compile error.
+   */
+  private checkDynCastExpr(expr: CastExpr, targetType: DynType, fromType: RhoType): RhoType {
+    if (fromType.kind === "dyn") {
+      if (typesEqual(fromType, targetType)) {
+        return targetType;
+      }
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': upcasting between trait objects (dyn Sub to dyn Super) is not supported`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    if (!this.dynUpcastable(fromType)) {
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': only a value whose type implements '${targetType.traitName}' can become a trait object`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    if (!this.hasTraitImpl(targetType.traitName, fromType)) {
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': '${typeName(fromType)}' does not implement '${targetType.traitName}'`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    const entries = this.materializeDynVtable(targetType.traitName, fromType, expr.span);
+    if (entries === undefined) return { kind: "error" };
+    this.dynUpcasts.set(expr, { dynType: targetType, srcType: fromType, entries });
+    return targetType;
   }
 
   private resolveEnumCtor(
@@ -3230,6 +3497,14 @@ class Checker {
       }
     }
 
+    // A `dyn Trait` receiver: dispatch through the trait's method set. The
+    // method must be declared by the trait itself; the static signature is
+    // the trait's requirement signature (concrete by construction), and the
+    // lowering loads the vtable slot and goes through call_indirect.
+    if (recvType.kind === "dyn") {
+      return this.checkDynMethodCall(expr, callee, recvType);
+    }
+
     // User-defined impl / trait method
     const tName = typeName(recvType);
     let sig = this.methods.get(tName)?.get(methodName);
@@ -3306,6 +3581,59 @@ class Checker {
 
     this.methodCalls.set(expr, sig.name);
     return sig.returnType;
+  }
+
+  /**
+   * A method call on a `dyn Trait` receiver. The method must be part of the
+   * trait's declared method set; arguments are checked against the trait's
+   * requirement signature. Every trait is dyn-safe in this release (method
+   * signatures are concrete — trait declarations cannot declare type
+   * parameters), so no extra object-safety rule applies here. The receiver is
+   * consumed by the call exactly like a monomorphized method call's receiver.
+   */
+  private checkDynMethodCall(expr: CallExpr, callee: FieldExpr, recvType: DynType): RhoType {
+    const traitDecl = this.traits.get(recvType.traitName);
+    if (traitDecl === undefined) {
+      this.error(`unknown trait '${recvType.traitName}'`, callee.fieldSpan);
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    const methodIndex = traitDecl.methods.findIndex((m) => m.name === callee.field);
+    const req = traitDecl.methods[methodIndex];
+    if (req === undefined) {
+      this.error(
+        `trait '${recvType.traitName}' has no method '${callee.field}'`,
+        callee.fieldSpan,
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    const expectedArgCount = req.params.length - 1;
+    if (expr.args.length !== expectedArgCount) {
+      this.error(
+        `method '${recvType.traitName}::${req.name}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
+        expr.span,
+      );
+    }
+    const paramTypes: RhoType[] = [];
+    const count = Math.min(expr.args.length, expectedArgCount);
+    for (let i = 0; i < count; i++) {
+      const paramType = this.resolveTypeExpr(req.params[i + 1]!.type);
+      paramTypes.push(paramType);
+      const argType = this.checkExpr(expr.args[i]!, paramType);
+      this.unify(argType, paramType, expr.args[i]!.span, `argument ${i + 1} of '${req.name}'`);
+    }
+    for (let i = count; i < expr.args.length; i++) {
+      this.checkExpr(expr.args[i]!, undefined);
+    }
+    const returnType = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+    this.dynMethodCalls.set(expr, {
+      traitName: recvType.traitName,
+      methodIndex,
+      paramTypes,
+      returnType,
+    });
+    return returnType;
   }
 
   private tryCheckBuiltinFn(
@@ -5576,5 +5904,7 @@ export function checkModule(
     fnCalls: checker.fnCalls,
     methodValues: checker.methodValues,
     boxedLocals: checker.boxedLocals,
+    dynUpcasts: checker.dynUpcasts,
+    dynMethodCalls: checker.dynMethodCalls,
   };
 }

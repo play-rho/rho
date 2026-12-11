@@ -306,6 +306,8 @@ function formatTypeExpr(t: TypeExpr): string {
       // The parameter parentheses are part of the syntax: `(i32) -> i32`
       // keeps them, an empty list prints `()`.
       return `(${t.params.map(formatTypeExpr).join(", ")}) -> ${formatTypeExpr(t.ret)}`;
+    case "DynTypeExpr":
+      return `dyn ${t.name}`;
     case "ErrorType":
       return "_";
   }

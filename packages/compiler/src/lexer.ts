@@ -27,6 +27,7 @@ export type TokenKind =
   | "Impl"
   | "For"
   | "As"
+  | "Dyn"
   // Identifiers & literals
   | "Ident"
   | "IntLit"
@@ -124,6 +125,7 @@ const KEYWORDS: Readonly<Record<string, TokenKind>> = {
   impl: "Impl",
   for: "For",
   as: "As",
+  dyn: "Dyn",
 };
 
 function isDigit(ch: number): boolean {

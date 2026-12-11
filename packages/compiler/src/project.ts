@@ -518,6 +518,14 @@ function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
     for (const arg of te.typeArgs) rewriteTypeExpr(arg, ctx);
     return;
   }
+  // `dyn Trait` names a trait the same way an impl header does: an
+  // unqualified name of this module's trait gains the module prefix.
+  if (te.kind === "DynTypeExpr") {
+    if (!te.name.includes("::") && ctx.scope.traits.has(te.name) && ctx.scope.prefix !== "") {
+      te.name = ctx.scope.prefix + te.name;
+    }
+    return;
+  }
   if (te.kind === "FnTypeExpr") {
     for (const param of te.params) rewriteTypeExpr(param, ctx);
     rewriteTypeExpr(te.ret, ctx);
