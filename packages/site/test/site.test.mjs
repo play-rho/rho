@@ -212,6 +212,8 @@ describe("website in a real browser", () => {
       assert.ok(report.language.completion.count > 0, "the popup must list completions");
       assert.equal(report.language.escapeClosed, true, "Escape must close the popup");
       assert.match(report.language.hover, /fn main\(\) -> i32/);
+      assert.equal(report.language.hoverRendered, true, "resting the mouse must render the hover tooltip");
+      assert.match(report.language.hoverText, /fn main\(\) -> i32/);
       assert.equal(report.language.localInScope, true, "the local of the position must be completed");
       assert.match(report.timeout.output, /Stopped: the program did not finish/);
       assert.equal(report.highlighted, true, "the lexer's keyword coloring must be present in the editor");

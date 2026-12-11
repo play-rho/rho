@@ -38,7 +38,7 @@ import {
 } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { bracketMatching, indentOnInput, indentUnit } from "@codemirror/language";
-import { closeCompletion, startCompletion } from "@codemirror/autocomplete";
+import { closeBrackets, closeCompletion, startCompletion } from "@codemirror/autocomplete";
 import type { TokenSpan } from "./highlight.js";
 
 /** The editor surface the playground pages program against. */
@@ -163,6 +163,7 @@ export function attachCodeMirrorEditor(
       indentOnInput(),
       indentUnit.of("  "),
       bracketMatching(),
+      closeBrackets(),
       rectangularSelection(),
       highlightActiveLine(),
       highlightExtension,
@@ -212,18 +213,20 @@ export function attachCodeMirrorEditor(
     setSelection(start, end, options = {}) {
       const from = clamp(Math.min(start, end));
       const to = clamp(Math.max(start, end));
-      view.dispatch({ selection: EditorSelection.range(from, to), scrollIntoView: true });
+      // Focus first: listeners of the selection change below may need to know
+      // the editor has the focus (the occurrence marks and the outline do).
       if (options.focus !== false) view.focus();
+      view.dispatch({ selection: EditorSelection.range(from, to), scrollIntoView: true });
     },
 
     revealRange(start, end) {
       const from = clamp(Math.min(start, end));
       const to = clamp(Math.max(start, end));
+      view.focus();
       view.dispatch({
         selection: EditorSelection.range(from, to),
         effects: EditorView.scrollIntoView(EditorSelection.range(from, to), { y: "center" }),
       });
-      view.focus();
     },
 
     focus() {

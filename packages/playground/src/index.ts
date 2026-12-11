@@ -45,6 +45,7 @@ export {
  * here so a page depends on this package alone, not on CodeMirror directly.
  */
 export { autocompletion } from "@codemirror/autocomplete";
+export { keymap } from "@codemirror/view";
 export { lintGutter, setDiagnostics, type Diagnostic as CmDiagnostic } from "@codemirror/lint";
 export {
   createLanguageService,

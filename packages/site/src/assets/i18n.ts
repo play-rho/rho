@@ -27,6 +27,41 @@ export const LANGUAGES: ReadonlyArray<{ id: Lang; label: string }> = [
 const HTML_LANG: Record<Lang, string> = { en: "en", zh: "zh-CN" };
 
 /**
+ * The example dropdown's titles, by file. The `// title:` header of each
+ * example (English) is the fallback, so a newly added example shows up
+ * untranslated rather than missing; this map only needs entries for the
+ * ones worth translating. Keys are example file names, so the list stays
+ * honest with `examples/`.
+ */
+const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> = {
+  "01-fibonacci.rho": { en: "Fibonacci", zh: "斐波那契" },
+  "02-structs-and-traits.rho": { en: "Structs and traits", zh: "结构体与 trait" },
+  "03-result.rho": { en: "Result and the ? operator", zh: "Result 与 ? 运算符" },
+  "04-collections.rho": { en: "Collections", zh: "集合" },
+  "05-weak.rho": { en: "Deterministic lifetimes with weak[T]", zh: "weak[T] 与确定的生命周期" },
+  "06-loops.rho": { en: "Loops", zh: "循环" },
+  "07-numbers.rho": { en: "Numbers, characters and strings", zh: "数字、字符与字符串" },
+  "08-for-and-patterns.rho": { en: "For loops and match patterns", zh: "for 循环与 match 模式" },
+  "09-closures.rho": { en: "Closures and function values", zh: "闭包与函数值" },
+  "10-generics.rho": { en: "Generics", zh: "泛型" },
+  "11-printing.rho": { en: "Printing and string interpolation", zh: "打印与字符串插值" },
+  "12-casts-and-bytes.rho": { en: "Casts and the byte law", zh: "类型转换与 byte 法则" },
+  "13-trait-bounds.rho": { en: "Trait bounds on generics", zh: "泛型上的 trait 约束" },
+  "14-match-guards.rho": { en: "Match guards, or and range patterns", zh: "match 守卫、或模式与范围模式" },
+  "15-shared-captures.rho": { en: "Shared captures and method values", zh: "共享捕获与方法值" },
+  "16-struct-patterns.rho": { en: "Struct patterns", zh: "结构体模式" },
+  "17-sets-bytes-maps.rho": { en: "Sets, bytes and map snapshots", zh: "集合、字节与 Map 快照" },
+  "18-read-line.rho": { en: "Reading standard input", zh: "读取标准输入" },
+  "19-tail-recursion.rho": { en: "Deep tail recursion", zh: "深层尾递归" },
+  "20-strings.rho": { en: "Strings, character by character", zh: "逐个字符处理字符串" },
+};
+
+/** The title of one example, in `lang`; falls back to the file's own title. */
+export function exampleTitle(file: string, original: string, lang: Lang = current): string {
+  return EXAMPLE_TITLES[file]?.[lang] ?? original;
+}
+
+/**
  * All translatable strings. Keys with the same name in both languages are
  * checked for parity by the site tests; nothing may be empty. Template
  * placeholders use `{name}` and are filled by `tf`.

@@ -14,6 +14,7 @@ import {
   compileProgram,
   compilerUrl,
   createLanguageService,
+  keymap,
   lintGutter,
   loadCompiler,
   programFromUrl,
@@ -33,7 +34,7 @@ import {
 import { attachLanguageUi, type LanguageUi } from "./lang-ui.js";
 import { attachOutlineUi, type OutlineUi } from "./outline.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
-import { applyLang, initLangSwitch, initialLang, onLangChange, t, tf } from "./i18n.js";
+import { applyLang, exampleTitle, initLangSwitch, initialLang, onLangChange, t, tf } from "./i18n.js";
 
 /** How long after the last keystroke the program is checked. */
 const CHECK_DELAY_MS = 250;
@@ -134,7 +135,7 @@ function stdinBytes(): Uint8Array | undefined {
 const programs = new Map<string, string>();
 for (const example of examples) {
   programs.set(example.file, example.program);
-  const option = el("option", "", example.title);
+  const option = el("option", "", exampleTitle(example.file, example.title));
   option.value = example.file;
   select.append(option);
 }
@@ -416,13 +417,13 @@ editor.onDocChange(() => {
   checkSoon();
 });
 
-// Chords CodeMirror does not claim, offered to the page: Ctrl/Cmd+Enter runs,
-// Alt+Shift+F formats. The rename box keeps its own keys and closes first.
+// Alt+Shift+F formats. (Ctrl/Cmd+Enter is bound inside the editor's keymap,
+// with higher precedence than CodeMirror's own Mod-Enter, so a run never
+// leaves a stray blank line behind; this listener catches the chord when the
+// focus sits outside the editor, e.g. in the completion input's neighbors.)
 editorBox.addEventListener("keydown", (event) => {
-  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-    event.preventDefault();
-    void run();
-  } else if (event.altKey && event.shiftKey && event.code === "KeyF") {
+  if (event.defaultPrevented) return;
+  if (event.altKey && event.shiftKey && event.code === "KeyF") {
     event.preventDefault();
     formatProgram();
   }
@@ -466,6 +467,11 @@ copyButton.addEventListener("click", async () => {
 // re-render from the state they hold.
 onLangChange(() => {
   document.title = t("pg.title");
+  for (const option of [...select.options]) {
+    const file = option.value;
+    const example = examples.find((candidate) => candidate.file === file);
+    if (example !== undefined) option.textContent = exampleTitle(file, example.title);
+  }
   renderFileName();
   renderStatus();
   if (lastResult !== undefined) show(lastResult);
@@ -490,6 +496,26 @@ void compiler().then(
         activateOnTyping: true,
         icons: true,
       }),
+      keymap.of([
+        // The run chord, above CodeMirror's defaultKeymap (whose Mod-Enter
+        // would otherwise insert a blank line as well). `mac` maps the same
+        // chord to Cmd-Enter there, and plain Ctrl-Enter keeps working too.
+        {
+          key: "Mod-Enter",
+          run: () => {
+            void run();
+            return true;
+          },
+          mac: "Mod-Enter",
+        },
+        {
+          key: "Ctrl-Enter",
+          run: () => {
+            void run();
+            return true;
+          },
+        },
+      ]),
       rhoHoverTooltip(service),
       rhoOccurrences(service),
       lintGutter(),
@@ -542,6 +568,8 @@ const rhoPlayground = {
     focus: () => editor.focus(),
     openCompletions: () => editor.openCompletions(),
     closeCompletions: () => editor.closeCompletions(),
+    /** Viewport point of a document offset, for driving the mouse in tests. */
+    coordsAt: (pos: number) => editor.coordsAtPos(pos),
   },
 };
 (window as unknown as { rhoPlayground: typeof rhoPlayground }).rhoPlayground = rhoPlayground;
@@ -625,6 +653,30 @@ async function selftest(): Promise<void> {
   );
   const escapeClosed = await waitFor(() => popupNode() === null);
 
+  // The hover tooltip, rendered: rest the mouse on `main` in the error
+  // program the way a visitor would (real client coordinates, one move, the
+  // configured hover delay) and wait for the tooltip to appear.
+  const mainPos = errorProgram.indexOf("main") + 2;
+  const coords = rhoPlayground.editor.coordsAt(mainPos);
+  let hoverRendered = false;
+  let hoverText = "";
+  if (coords !== undefined) {
+    document
+      .querySelector(".cm-content")
+      ?.dispatchEvent(
+        new MouseEvent("mousemove", {
+          clientX: coords.left + 2,
+          clientY: (coords.top + coords.bottom) / 2,
+          bubbles: true,
+        }),
+      );
+    hoverRendered = await waitFor(() => document.querySelector(".rho-hover") !== null, 2000);
+    hoverText = document.querySelector(".rho-hover")?.textContent ?? "";
+    document
+      .querySelector(".cm-content")
+      ?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+  }
+
   const language = {
     squiggles,
     squiggleSeen,
@@ -632,6 +684,8 @@ async function selftest(): Promise<void> {
     completion,
     escapeClosed,
     hover: service?.hover(errorProgram, 1, 5)?.contents ?? "",
+    hoverRendered,
+    hoverText,
     localInScope: (service?.completions(errorProgram, 2, 7) ?? []).some((item) => item.label === "x"),
   };
 

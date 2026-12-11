@@ -303,12 +303,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           "struct Point {\n  x: i32,\n  y: i32,\n}\n\nfn main() -> i32 {\n  let p = Point { x: 1, y: 2 };\n  p.x + p\n}\n";
         const caret = program.indexOf("  p.x + p") + 4; // right after the `p.`, before the field
         await page.evaluate(
-          `(() => { window.rhoPlayground.editor.setText(${JSON.stringify(program)}); window.rhoPlayground.editor.setSelection(${caret}, ${caret}); return true; })()`,
+          `(() => { window.rhoPlayground.editor.setText(${JSON.stringify(program)}); window.rhoPlayground.editor.setCaret(${caret}); return true; })()`,
         );
         await page.click("#run");
         await page.waitFor("document.querySelectorAll('.cm-lintRange-error').length >= 1");
         await page.evaluate(
-          `(() => { window.rhoPlayground.editor.setSelection(${caret}, ${caret}); window.rhoPlayground.editor.openCompletions(); return true; })()`,
+          `(() => { window.rhoPlayground.editor.setCaret(${caret}); window.rhoPlayground.editor.openCompletions(); return true; })()`,
         );
         await page.waitFor("document.querySelector('.cm-tooltip-autocomplete') !== null");
       }
