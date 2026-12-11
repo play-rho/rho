@@ -7,3 +7,4 @@ coverage/
 *.wasm
 *.wat
 .vscode-test/
+.probe/fuzz-fail/
