@@ -1,5 +1,5 @@
 // title: Structs and traits
-// expect: 2100
+// expect: 4200
 
 struct Order {
   id: i32,
@@ -17,7 +17,14 @@ impl Payable for Order {
   }
 }
 
+// A parameter typed with the trait
+// takes any value implementing it,
+// as a `dyn Payable`.
+fn charge(p: dyn Payable) -> i32 {
+  p.total()
+}
+
 fn main() -> i32 {
   let order = Order { id: 7, cents: 2000 };
-  order.total()
+  order.total() + charge(order)
 }

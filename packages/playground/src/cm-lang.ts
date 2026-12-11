@@ -44,16 +44,25 @@ const CM_TYPE: Record<ServiceCompletionKind, string> = {
   enum: "enum",
   enumMember: "constant",
   type: "type",
+  trait: "interface",
 };
 
 function toCmCompletion(item: {
   label: string;
   detail?: string;
   kind?: ServiceCompletionKind;
+  apply?: string;
+  filterText?: string;
 }): Completion {
-  const completion: Completion = { label: item.label };
+  // CodeMirror matches what is typed against `label` and inserts it, so an
+  // item picked by one word and spelling another (`dyn Payable`, picked by
+  // typing `Payable`) carries the typed word as its label, shows the other
+  // and inserts it.
+  const completion: Completion = { label: item.filterText ?? item.label };
+  if (item.filterText !== undefined) completion.displayLabel = item.label;
   if (item.kind !== undefined) completion.type = CM_TYPE[item.kind];
   if (item.detail !== undefined) completion.detail = item.detail;
+  if (item.apply !== undefined) completion.apply = item.apply;
   return completion;
 }
 

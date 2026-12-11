@@ -58,6 +58,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The `Structs and traits` showcase (`examples/02-structs-and-traits.rho`, the
+  landing page's first tour stop) goes one step past the direct method call: a
+  `charge(p: dyn Payable)` parameter takes any value that implements the trait,
+  and `main` returns both totals (`4200`). The tour's copy, in both languages,
+  gains the sentence a reader needs at that point — a parameter is typed
+  `dyn Payable`, and a trait's name alone is not a type.
 - The four public packages (`@play-rho/compiler`, `@play-rho/cli`,
   `@play-rho/lsp`, `@play-rho/playground`) carry complete npm metadata —
   description, keywords, MIT license, repository, engines (node >= 24), a
@@ -119,6 +125,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A trait's bare name written where a type is expected — `fn f(p: Payable)`,
+  `let x: Payable = ...`, `Option[Payable]` — was reported as `unknown type
+  'Payable'`, although the trait is declared. The message now says the name is a
+  trait, not a type, and names both spellings: `dyn Payable` for a value of any
+  type implementing it, or the bound `[T: Payable]`. A trait with no trait object
+  form in 0.1 — one whose signatures name `Self`, the predefined operator traits
+  among them — is offered only the bound, and inside a generic declaration the
+  message names the field, parameter or return type it sits in. A name that is
+  nothing at all is still an unknown type.
+- Completion offered a trait's bare name wherever the cursor stood, type
+  position or not, although a trait is never a type by itself (`fn f(p: Payable)`
+  is `unknown type 'Payable'`), and in a type position it listed functions,
+  locals and keywords next to the types. The server now reads the position:
+  where a type is written it offers types only — a trait as the `dyn Trait`
+  item, which inserts both words and is matched by the trait's name — after
+  `dyn`, in a bound and after `impl` it offers the trait names, a cast only
+  its numeric targets, and everywhere else no trait name at all. The VS Code
+  client passes the item's text to insert and to match through, and the
+  playground popup applies the same item.
+- The playground editor did not indent: Enter copied the previous line's
+  indentation and a typed closing bracket stayed where it landed, because the
+  editor relied on a CodeMirror indent hook that needs a language package the
+  playground does not have. A bracket-following rule now answers Enter, a
+  closing bracket typed at the start of a line and the re-indent command —
+  relative to the indentation the document already has, and blind to brackets
+  inside strings, character literals and nested block comments.
 - `Array[f32]`, `Map[K, f32]` values (and the `Option[f32]` payloads and
   `(K, V)` pairs `for`-over-`Map` allocates) failed to instantiate at all:
   the lowerer passed f32-typed values straight into the word-slot runtime

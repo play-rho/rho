@@ -67,6 +67,52 @@ describe("createLanguageService completions", () => {
     assert.equal(color?.kind, "enum");
   });
 
+  it("offers a trait where a type is written as a dyn Trait item that inserts both words", () => {
+    const source = [
+      "trait Draw {",
+      "  fn area(self) -> i32;",
+      "}",
+      "struct Point {",
+      "  x: i32,",
+      "  y: i32,",
+      "}",
+      "impl Draw for Point {",
+      "  fn area(self) -> i32 {",
+      "    0",
+      "  }",
+      "}",
+      "fn paint(shape: Draw) -> i32 {",
+      "  0",
+      "}",
+      "fn main() -> i32 {",
+      "  let d: dyn Draw = Point { x: 1, y: 2 };",
+      "  paint(d)",
+      "}",
+    ].join("\n");
+
+    // After `Draw` in the parameter's type: matched by the name, spelled with `dyn`.
+    const typed = service.completions(source, 13, 21);
+    const item = typed.find((candidate) => candidate.label === "dyn Draw");
+    assert.equal(item?.kind, "trait");
+    assert.equal(item?.apply, "dyn Draw");
+    assert.equal(item?.filterText, "Draw");
+    assert.match(item?.detail ?? "", /trait Draw/);
+    assert.equal(typed.find((candidate) => candidate.label === "Draw"), undefined);
+    assert.equal(typed.find((candidate) => candidate.label === "paint"), undefined);
+
+    // After `dyn`, the trait goes by its bare name and nothing else is offered.
+    assert.deepEqual(
+      service.completions(source, 17, 15).map((candidate) => candidate.label),
+      ["Draw"],
+    );
+
+    // Where a value is written, no trait is offered at all.
+    const statement = service.completions(source, 18, 3);
+    assert.ok(statement.some((candidate) => candidate.label === "paint"));
+    assert.equal(statement.some((candidate) => candidate.label === "Draw"), false);
+    assert.equal(statement.some((candidate) => candidate.label === "dyn Draw"), false);
+  });
+
   it("offers the identifiers in scope: parameters, lets and the loop variable", () => {
     const inFn = service.completions(SAMPLE, 16, 7); // caret at the name of `let sum`
     const sum = inFn.find((item) => item.label === "sum");

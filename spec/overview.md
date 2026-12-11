@@ -82,7 +82,10 @@ conversions are explicit with `as` (see the cast table in section 3).
   each instantiation calls its concrete impl directly. For erased dispatch a concrete
   value can be boxed behind a `dyn Trait` trait object — see "Dynamic dispatch" below.
   The predefined operator traits (below) are part of this machinery: `impl Add for Vec2
-  { ... }` needs no trait declaration of the language user.
+  { ... }` needs no trait declaration of the language user. A trait's name is not a type:
+  it is written after `impl`, in a bound or after `dyn`. Where a type is expected
+  (`fn area(s: Shape)`), the checker reports it and names both spellings, `dyn Shape`
+  and `[T: Shape]`.
 - Trait bounds: a generic function declares what it needs from its type parameters with
   `fn draw[T: Shape](x: T)` (several traits with `T: Draw + Hashable`), and a generic
   struct or enum bounds its own parameters the same way (`struct Box[T: Draw]`). At each
@@ -395,9 +398,12 @@ type, `byte` or `char` on either side, and function types — is rejected by the
     boxed even when a trait declares a method for it.
   - **Dyn method values** — `d.area` without a call is rejected; a method value needs a
     concrete receiver.
-- Every declared trait is dyn-safe by construction: trait declarations cannot introduce
-  type parameters, so all trait method signatures are concrete and a flat vtable — one
-  slot per trait method, in declaration order — covers the whole trait.
+- A trait whose method signatures stay concrete is dyn-safe by construction: trait
+  declarations cannot introduce type parameters, so a flat vtable — one slot per trait
+  method, in declaration order — covers the whole trait. A signature may name `Self`
+  (`fn join(self, other: Self) -> Self`), which only the implementing type can resolve:
+  such a trait — every predefined operator trait among them — has no trait object form in
+  0.1 (`dyn Join` is rejected) and is reached through a bound (`[T: Join]`) or an impl.
 
 ### Strings
 

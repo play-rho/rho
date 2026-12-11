@@ -17,9 +17,11 @@ at it (setting `rho.lsp.path`), or drive it yourself over JSON-RPC on stdio.
 ## What it serves
 
 Diagnostics, hover with types and signatures, go to definition (across
-`import "file.rho";` boundaries), type-aware completion (after a dot: impl
-methods and the built-in collection methods with concrete type arguments),
-document symbols, document highlights, references, rename (with
+`import "file.rho";` boundaries), completion that answers for the position —
+after a dot the receiver's impl methods and built-in collection methods with
+concrete type arguments; where a type is written only types, a trait among
+them as the `dyn Trait` item; after `dyn`, in a bound and after `impl` the
+trait names — document symbols, document highlights, references, rename (with
 `prepareRename`, within the open document) and whole-document formatting that
 follows the same contract as `rho fmt`: a comment the formatter cannot place
 leaves the text untouched.

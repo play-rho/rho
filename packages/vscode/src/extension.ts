@@ -50,6 +50,7 @@ interface LspCompletionItem {
   detail?: string;
   documentation?: string | LspMarkupContent;
   insertText?: string;
+  filterText?: string;
 }
 
 interface LspCompletionList {
@@ -478,6 +479,9 @@ class RhoLspClient implements vscode.Disposable {
         }
         if (entry.insertText !== undefined) {
           item.insertText = entry.insertText;
+        }
+        if (entry.filterText !== undefined) {
+          item.filterText = entry.filterText;
         }
         if (entry.documentation !== undefined) {
           item.documentation =

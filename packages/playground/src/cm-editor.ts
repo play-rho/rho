@@ -1,9 +1,10 @@
 /**
  * A CodeMirror 6 editor for rho source: the editor behind the playground,
  * replacing the older textarea-over-backdrop pair. Line numbers, an active
- * line, history, bracket matching and auto-indent come with CodeMirror;
- * syntax coloring is driven by the compiler's own lexer (see `setHighlighter`
- * and `tokenSpansOf`), so the editor colors exactly what the language is.
+ * line, history and bracket matching come with CodeMirror; the indentation
+ * follows rho's own bracket rule (see `./indent.ts`); syntax coloring is
+ * driven by the compiler's own lexer (see `setHighlighter` and
+ * `tokenSpansOf`), so the editor colors exactly what the language is.
  *
  * The extensions that need the language services (completions, hover,
  * occurrence marks) are added later, when the compiler has loaded, through
@@ -35,10 +36,20 @@ import {
   StateEffect,
   StateField,
   type Extension,
+  type Transaction,
+  TransactionSpec,
 } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { bracketMatching, indentOnInput, indentUnit } from "@codemirror/language";
+import {
+  bracketMatching,
+  getIndentation,
+  IndentContext,
+  indentService,
+  indentString,
+  indentUnit,
+} from "@codemirror/language";
 import { closeBrackets, closeCompletion, startCompletion } from "@codemirror/autocomplete";
+import { indentColumn } from "./indent.js";
 import type { TokenSpan } from "./highlight.js";
 
 /** The editor surface the playground pages program against. */
@@ -100,6 +111,77 @@ export interface CodeMirrorEditorOptions {
 /** Force the highlight field to re-derive its decorations from the getter. */
 const RefreshHighlight = StateEffect.define<null>();
 
+/** A cursor between two brackets that close each other, as after typing the opening one. */
+const BRACKET_PAIR = /\(\)|\[\]|\{\}/;
+
+/**
+ * The indentation of the line at `pos`, by rho's bracket rule. CodeMirror asks
+ * for it when Enter is pressed, when a line is re-indented and from
+ * `indentOnCloser` below; the calls differ only in where the simulated line
+ * break — the cursor of the key press — sits on the line, if at all.
+ */
+function rhoIndent(context: IndentContext, pos: number): number {
+  const doc = context.state.doc;
+  const line = doc.lineAt(pos);
+  const breakAt = context.simulatedBreak;
+  // Enter between a just-opened bracket pair gives the closing bracket a
+  // line of its own; the indentation wanted is the one between them, so the
+  // closing bracket after the cursor is not looked at.
+  const splitting =
+    breakAt !== null &&
+    breakAt > line.from &&
+    BRACKET_PAIR.test(doc.sliceString(breakAt - 1, breakAt + 1));
+  const before = breakAt === null ? "" : line.text.slice(0, breakAt - line.from);
+  const after = splitting ? "" : line.text.slice((breakAt ?? line.from) - line.from);
+  const above: string[] = [];
+  const aboveIndented: number[] = [];
+  for (let number = 1; number < line.number; number++) {
+    const entry = doc.line(number);
+    above.push(entry.text);
+    // The column the editor reports for the line, which differs from the
+    // text's while a block is being re-indented top down.
+    aboveIndented.push(context.lineIndent(entry.from));
+  }
+  return indentColumn({
+    above,
+    aboveIndented,
+    before,
+    after,
+    unit: context.unit,
+    tabSize: context.state.tabSize,
+  });
+}
+
+/**
+ * Re-indent a line when a closing bracket typed at its start completes it:
+ * the bracket lines up with the line that opened it, whatever indentation
+ * Enter had left on the line before. CodeMirror's own `indentOnInput` does
+ * this from a language's data, and the playground has no `Language` to
+ * provide any.
+ */
+function indentOnCloser(): Extension {
+  return EditorState.transactionFilter.of((tr: Transaction): TransactionSpec | readonly TransactionSpec[] => {
+    if (!tr.isUserEvent("input.type") && !tr.isUserEvent("input.complete")) return tr;
+    const { state } = tr;
+    const { doc } = state;
+    const { head } = state.selection.main;
+    const line = doc.lineAt(head);
+    // Only a bracket that is the first thing on its line moves it.
+    if (!/^\s*[\])}]$/.test(doc.sliceString(line.from, head))) return tr;
+    const indent = getIndentation(state, line.from);
+    if (indent === null) return tr;
+    const current = /^\s*/.exec(line.text)![0];
+    const wanted = indentString(state, indent);
+    if (current === wanted) return tr;
+    return [
+      tr,
+      {
+        changes: { from: line.from, to: line.from + current.length, insert: wanted },
+        sequential: true,
+      },
+    ];
+  });
+}
 /**
  * Build the extension that colors the document from the compiler's token
  * spans. The getter lives in the closure and is filled in later; until then
@@ -160,7 +242,8 @@ export function attachCodeMirrorEditor(
       drawSelection(),
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
-      indentOnInput(),
+      indentService.of(rhoIndent),
+      indentOnCloser(),
       indentUnit.of("  "),
       bracketMatching(),
       closeBrackets(),

@@ -29,6 +29,9 @@ both always agree. Completions (auto-triggered while typing), hover tooltips,
 diagnostics squiggles and occurrence marks are CodeMirror extensions built on
 the language services in `@play-rho/playground`; the F2 rename box and the
 transient note are small hand-rolled overlays anchored with `coordsAtPos`.
+Indentation follows rho's brackets (`indent.ts` in the same package): Enter
+after a line that leaves one open goes a unit further in, and a closing bracket
+typed at the start of a line lines up with the line that opened it.
 
 The landing page and the run worker import `@play-rho/playground/core` — a
 subpath that excludes CodeMirror — so the editor bundle never reaches them.

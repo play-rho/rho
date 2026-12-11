@@ -541,3 +541,71 @@ describe("dyn trait objects: compile pipeline invariants", () => {
     assert.equal(live, 0);
   });
 });
+
+describe("a trait's bare name is not a type", () => {
+  const BOTH_WAYS =
+    "'Shape' is a trait, not a type: write 'dyn Shape' to take any value implementing " +
+    "it, or bound a type parameter with '[T: Shape]'";
+
+  it("says so wherever a type is written, naming both ways to write it", () => {
+    for (const source of [
+      `${TWO_IMPLS} fn area(s: Shape) -> i32 { return 0; }`,
+      `${TWO_IMPLS} fn make() -> Shape { return Circle { r: 1 }; }`,
+      `${TWO_IMPLS} fn main() -> i32 { let s: Shape = Circle { r: 1 }; return 0; }`,
+      `${TWO_IMPLS} fn main() -> i32 { let shapes: Array[Shape] = array_new(); return 0; }`,
+      `${TWO_IMPLS} fn main() -> i32 { let pair: (i32, Shape) = (1, Circle { r: 1 }); return 0; }`,
+      `struct Holder { inner: Shape }\n${TWO_IMPLS}`,
+    ]) {
+      expectError(source, BOTH_WAYS);
+    }
+  });
+
+  it("names the declaration the type sits in inside a generic", () => {
+    expectError(
+      `${TWO_IMPLS} struct Tagged[T] {\n  inner: Shape,\n}`,
+      "'Shape' is a trait, not a type in field 'inner' of struct 'Tagged': write 'dyn Shape'",
+    );
+    expectError(
+      `${TWO_IMPLS} fn tag[T](s: Shape) -> i32 { return 0; }`,
+      "'Shape' is a trait, not a type in parameter 's' of function 'tag': write 'dyn Shape'",
+    );
+  });
+
+  it("offers only the bound for a trait that has no trait-object form", () => {
+    // The predefined operator traits name Self in their signatures, and so
+    // may a declared trait: `dyn` of either is not a type this release has.
+    expectError(
+      `fn main() -> i32 { let x: Add = 1; return x; }`,
+      "'Add' is a trait, not a type: bound a type parameter with '[T: Add]'",
+    );
+    const join = `
+      struct Money { cents: i64 }
+      trait Join {
+        fn join(self, other: Self) -> Self;
+      }
+    `;
+    expectError(
+      `${join} fn both(p: Join) -> i64 { return 0; }`,
+      "'Join' is a trait, not a type: bound a type parameter with '[T: Join]'",
+    );
+  });
+
+  it("leaves a name that is nothing at all an unknown type", () => {
+    expectError(`fn main() -> i32 { let x: Nope = 1; return x; }`, "unknown type 'Nope'");
+  });
+
+  it("keeps every spelling it suggests working", async () => {
+    // The two forms the diagnostic names both compile and run: the trait
+    // object dispatches at run time, the bound monomorphizes.
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn as_object(s: dyn Shape) -> i32 { return s.area(); }
+      fn as_bound[T: Shape](s: T) -> i32 { return s.area(); }
+      fn main() -> i32 {
+        return as_object(Circle { r: 2 }) + as_bound(Square { w: 3 });
+      }
+    `);
+    assert.equal(value, 12 + 9);
+    assert.equal(live, 0);
+  });
+});

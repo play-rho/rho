@@ -547,6 +547,43 @@ function makeOperatorTraitDecl(spec: { trait: string; method: string; ret: "Self
   };
 }
 
+/** The one name a trait object's flat vtable cannot resolve for a trait. */
+const SELF_ONLY: readonly string[] = ["Self"];
+
+/**
+ * Whether `dyn Trait` can be written for this trait. A trait object's flat
+ * vtable needs every method signature concrete, and one that names `Self`
+ * (the predefined operator traits all do) is only known per implementing
+ * type.
+ */
+function canBeTraitObject(trait: TraitDecl): boolean {
+  return trait.methods.every(
+    (method) =>
+      method.params.every(
+        (param) => param.isSelf === true || !typeExprMentionsAny(param.type, SELF_ONLY),
+      ) &&
+      (method.returnType === undefined || !typeExprMentionsAny(method.returnType, SELF_ONLY)),
+  );
+}
+
+/**
+ * The diagnostic for a name that stands where a type is written and names no
+ * type. A trait is never a type of its own: a value of any type implementing
+ * it is `dyn Trait`, and the trait's name bounds a type parameter. A trait
+ * with no trait-object form (`canBeTraitObject`) leaves only the bound to
+ * suggest. `place` names the declaration the type sits in (` in field 'x' of
+ * struct 'S'`), or is empty.
+ */
+function notATypeName(traits: Map<string, TraitDecl>, name: string, place: string): string {
+  const trait = traits.get(name);
+  if (trait === undefined) return `unknown type '${name}'${place}`;
+  const bound = `bound a type parameter with '[T: ${name}]'`;
+  const object = canBeTraitObject(trait)
+    ? `write 'dyn ${name}' to take any value implementing it, or `
+    : "";
+  return `'${name}' is a trait, not a type${place}: ${object}${bound}`;
+}
+
 /** Builtin method names, for the "method values are not supported" diagnostic. */
 const BUILTIN_METHOD_NAMES = new Set([
   "push",
@@ -1072,7 +1109,7 @@ class Checker {
       return;
     }
     if (this.typeNameTaken(te.name) || this.ctx.primNames().has(te.name)) return;
-    this.error(`unknown type '${te.name}' in ${where}`, te.span);
+    this.error(notATypeName(this.traits, te.name, ` in ${where}`), te.span);
   }
 
   /**
@@ -1331,7 +1368,7 @@ class Checker {
     }
     const found = this.ctx.lookup(typeExpr.name);
     if (found === undefined) {
-      this.error(`unknown type '${typeExpr.name}'`, typeExpr.span);
+      this.error(notATypeName(this.traits, typeExpr.name, ""), typeExpr.span);
       return { kind: "error" };
     }
     return found;
@@ -1339,11 +1376,10 @@ class Checker {
 
   /**
    * Resolve a written `dyn Trait` type. The name must be a declared trait
-   * (module qualification was already rewritten into the registered name);
-   * the trait's methods must be dyn-safe, which every trait in this release
-   * is by construction — method signatures are always concrete because trait
-   * declarations cannot declare type parameters. Returns the interned
-   * `DynType`.
+   * (module qualification was already rewritten into the registered name).
+   * Signatures that stay concrete need no object-safety rule; ones naming
+   * `Self` have no trait-object form in this release (`canBeTraitObject`).
+   * Returns the interned `DynType`.
    */
   private resolveDynType(typeExpr: DynTypeExpr): RhoType {
     if (!this.traits.has(typeExpr.name)) {
@@ -3930,9 +3966,10 @@ class Checker {
   /**
    * A method call on a `dyn Trait` receiver. The method must be part of the
    * trait's declared method set; arguments are checked against the trait's
-   * requirement signature. Every trait is dyn-safe in this release (method
-   * signatures are concrete — trait declarations cannot declare type
-   * parameters), so no extra object-safety rule applies here. The receiver is
+   * requirement signature. No object-safety rule applies beyond that: a trait
+   * whose signatures stay concrete is dyn-safe by construction (declarations
+   * cannot declare type parameters), and one naming `Self` has no
+   * trait-object form in this release (`canBeTraitObject`). The receiver is
    * consumed by the call exactly like a monomorphized method call's receiver.
    */
   private checkDynMethodCall(expr: CallExpr, callee: FieldExpr, recvType: DynType): RhoType {

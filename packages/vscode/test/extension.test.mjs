@@ -452,6 +452,47 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(builtin.kind, fake.vscode.CompletionItemKind.Function);
   });
 
+  it("offers a trait where a type is written as a dyn Trait item carrying its text to insert and to match", async () => {
+    const traitUri = "file:///workspace/examples/payable.rho";
+    const traitSource = [
+      "trait Payable {",
+      "  fn total(self) -> i32;",
+      "}",
+      "struct Order {",
+      "  id: i32,",
+      "}",
+      "impl Payable for Order {",
+      "  fn total(self) -> i32 {",
+      "    self.id",
+      "  }",
+      "}",
+      "fn charge(p: Pay) -> i32 {",
+      "  p.total()",
+      "}",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(traitUri, traitSource));
+    await waitFor(() => fake.diagnostics.has(traitUri), "the opened document's diagnostics");
+
+    // The caret right after the half-written parameter type.
+    const items = await fake.providers.completion[0].provideCompletionItems(
+      document(traitUri, traitSource),
+      new fake.vscode.Position(11, 16),
+      {},
+    );
+    const labels = items.map((item) => item.label);
+    const item = items.find((entry) => entry.label === "dyn Payable");
+    assert.ok(item !== undefined, `the trait should be offered as dyn Payable: ${labels.join(", ")}`);
+    assert.equal(item.kind, fake.vscode.CompletionItemKind.Interface);
+    assert.equal(item.insertText, "dyn Payable");
+    assert.equal(item.filterText, "Payable");
+
+    // Only types belong there: no bare trait name, no function, no keyword but dyn.
+    assert.equal(labels.includes("Payable"), false);
+    assert.equal(labels.includes("charge"), false);
+    assert.deepEqual(labels.filter((label) => ["fn", "let", "dyn"].includes(label)), ["dyn"]);
+  });
+
   it("ignores documents in other languages", async () => {
     fake.events.open.emit(document("file:///workspace/readme.md", "# rho\n", "markdown"));
     await delay(150);

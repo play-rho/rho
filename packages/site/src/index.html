@@ -164,7 +164,9 @@
             <p data-i18n-html="tour.traits.body">
               A <code>trait</code> lists the methods a type must provide; an <code>impl</code>
               supplies them. Once the methods exist, <code>order.total()</code> is an ordinary
-              method call.
+              method call. To take any payable value, a parameter is typed
+              <code>dyn Payable</code>: <code>charge(order)</code> passes the order as one. A
+              trait's name alone is not a type.
             </p>
           </div>
           <figure class="code-card" data-example="02-structs-and-traits.rho">

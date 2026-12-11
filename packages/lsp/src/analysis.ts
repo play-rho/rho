@@ -176,6 +176,8 @@ export interface CompletionItem {
   detail?: string;
   documentation?: string | MarkupContent;
   insertText?: string;
+  /** The text a client matches the typed word against, when it is not the label. */
+  filterText?: string;
 }
 
 export const SymbolKind = {
@@ -2071,9 +2073,11 @@ function hoverForQualifiedItem(
 /**
  * The completion items at `position`: the `.` and `::` trigger completions
  * when the characters before the word resolve to a typed receiver or an enum,
- * and otherwise in-file declarations, in-scope locals, builtin types, builtin
- * functions and keywords, in that order. Pure and synchronous: it reads the
- * analysis tables of `doc`, never recompiles anything.
+ * and otherwise only what the position can take — types where a type is
+ * written, trait names where a bound or a `dyn` is written, and elsewhere
+ * in-file declarations, in-scope locals, builtin types, builtin functions and
+ * keywords, in that order. Pure and synchronous: it reads the analysis tables
+ * of `doc`, never recompiles anything.
  */
 export function completionsAt(doc: AnalysisDoc, position: LspPosition): CompletionItem[] {
   const offset = positionToOffset(doc.text, position);
@@ -2101,6 +2105,17 @@ export function completionsAt(doc: AnalysisDoc, position: LspPosition): Completi
     }
   }
 
+  return generalCompletions(doc, prefixStart);
+}
+
+/**
+ * The completions for a name whose partial identifier starts at `offset`,
+ * chosen by what that position asks for (`nameContextAt`). A trait's bare
+ * name is never a type: a type position offers it as a `dyn Trait` item that
+ * replaces the typed word with the whole spelling, a trait position offers it
+ * bare, and a value position leaves it out.
+ */
+function generalCompletions(doc: AnalysisDoc, offset: number): CompletionItem[] {
   const items: CompletionItem[] = [];
   const seen = new Set<string>();
   const add = (item: CompletionItem): void => {
@@ -2108,8 +2123,75 @@ export function completionsAt(doc: AnalysisDoc, position: LspPosition): Completi
     seen.add(item.label);
     items.push(item);
   };
+  const declaredTypes = (): void => {
+    for (const item of doc.module.items) {
+      if (item.kind === "StructDecl" && item.name !== "<error>") {
+        add({ label: item.name, kind: CompletionItemKind.Struct, detail: `struct ${item.name}` });
+      } else if (item.kind === "EnumDecl" && item.name !== "<error>") {
+        add({ label: item.name, kind: CompletionItemKind.Enum, detail: `enum ${item.name}` });
+      }
+    }
+  };
 
-  // 1. In-file declared top-level symbols (fns, structs, enums).
+  const context = nameContextAt(doc, offset);
+  switch (context) {
+    case "trait": {
+      for (const trait of declaredTraits(doc.module)) {
+        add({ label: trait.name, kind: CompletionItemKind.Interface, detail: formatTraitDecl(trait) });
+      }
+      return items;
+    }
+    case "cast":
+    case "type": {
+      for (const builtin of RHO_BUILTIN_TYPES) {
+        // A cast names a numeric type, `byte` or `char`; nothing else is a target.
+        if (context === "cast" && !CAST_TYPES.includes(builtin.name)) continue;
+        add({
+          label: builtin.name,
+          kind: CompletionItemKind.Class,
+          detail: builtin.detail,
+          documentation: builtin.documentation,
+        });
+      }
+      if (context === "type") {
+        declaredTypes();
+        for (const param of typeParamsInScope(doc, offset)) {
+          add({ label: param, kind: CompletionItemKind.TypeParameter, detail: "type parameter" });
+        }
+      }
+      add({ label: "dyn", kind: CompletionItemKind.Keyword, detail: "keyword" });
+      for (const trait of declaredTraits(doc.module)) {
+        add({
+          label: `dyn ${trait.name}`,
+          kind: CompletionItemKind.Interface,
+          detail: formatTraitDecl(trait),
+          documentation:
+            "A trait is not a type on its own: `dyn Trait` is the type of a heap box " +
+            "holding a value that implements the trait.",
+          insertText: `dyn ${trait.name}`,
+          filterText: trait.name,
+        });
+      }
+      return items;
+    }
+    case "typeOrTrait": {
+      declaredTypes();
+      for (const trait of declaredTraits(doc.module)) {
+        add({ label: trait.name, kind: CompletionItemKind.Interface, detail: formatTraitDecl(trait) });
+      }
+      return items;
+    }
+    case "implTarget":
+      // Only a declared struct or enum can be implemented for.
+      declaredTypes();
+      return items;
+    default:
+      break;
+  }
+
+  // 1. In-file declared top-level symbols (fns, structs, enums). A trait
+  // has no use as a bare name outside a bound, an impl header or after
+  // `dyn`, so it is not offered here.
   for (const item of doc.module.items) {
     switch (item.kind) {
       case "FnDecl": {
@@ -2137,15 +2219,6 @@ export function completionsAt(doc: AnalysisDoc, position: LspPosition): Completi
           label: item.name,
           kind: CompletionItemKind.Enum,
           detail: `enum ${item.name}`,
-        });
-        break;
-      }
-      case "TraitDecl": {
-        if (item.name === "<error>") break;
-        add({
-          label: item.name,
-          kind: CompletionItemKind.Interface,
-          detail: formatTraitDecl(item),
         });
         break;
       }
@@ -2197,6 +2270,285 @@ export function completionsAt(doc: AnalysisDoc, position: LspPosition): Completi
   }
 
   return items;
+}
+
+/** The module's trait declarations, in source order. */
+function declaredTraits(module: Module): TraitDecl[] {
+  return module.items.filter(
+    (item): item is TraitDecl => item.kind === "TraitDecl" && item.name !== "<error>",
+  );
+}
+
+/**
+ * The type parameter names a type written at `offset` may use: those of the
+ * enclosing fn, struct or enum declaration, and inside an impl block's body
+ * `Self` (the header names the type `Self` would stand for).
+ */
+function typeParamsInScope(doc: AnalysisDoc, offset: number): string[] {
+  for (const item of doc.module.items) {
+    if (!spanContainsInclusive(item.span, offset)) continue;
+    if (item.kind === "ImplDecl") {
+      // The header cannot hold a `{`, so the first one after `impl` opens the body.
+      const body = doc.tokens.find(
+        (token) => token.kind === "LBrace" && token.span.start > item.span.start,
+      );
+      return body !== undefined && offset > body.span.start ? ["Self"] : [];
+    }
+    if (item.kind === "FnDecl" || item.kind === "StructDecl" || item.kind === "EnumDecl") {
+      return item.typeParams ?? [];
+    }
+    break;
+  }
+  return [];
+}
+
+// ---------------------------------------------------------------------------
+// Completion context
+// ---------------------------------------------------------------------------
+
+/**
+ * What kind of name a completion position asks for, read off the significant
+ * tokens before the word being typed. A trait's bare name is never a type: it
+ * is written in a bound (`[T: Shape]`), after `impl`, or after `dyn`. So a
+ * type position offers traits as `dyn Trait`, a trait position offers them
+ * bare, and every other position leaves them out.
+ */
+type NameContext = "value" | "type" | "trait" | "typeOrTrait" | "implTarget" | "cast";
+
+/** The types a cast can name (`expr as Type`): the numbers, `byte` and `char`. */
+const CAST_TYPES: readonly string[] = ["i32", "i64", "f32", "f64", "byte", "char"];
+
+/** Which opener each closer token closes. */
+const OPENER_OF: Readonly<Record<string, string>> = {
+  RBrace: "LBrace",
+  RBracket: "LBracket",
+  RParen: "LParen",
+};
+
+/** Which closer each opener token needs. */
+const CLOSER_OF: Readonly<Record<string, string>> = {
+  LBrace: "RBrace",
+  LBracket: "RBracket",
+  LParen: "RParen",
+};
+
+/** The number of tokens that end at or before `offset`. */
+function tokenCountBefore(tokens: Token[], offset: number): number {
+  let lo = 0;
+  let hi = tokens.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (tokens[mid]!.span.end <= offset) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** The indices of the brackets `tokens[0..count)` leaves open, outermost first. */
+function openBrackets(tokens: Token[], count: number): number[] {
+  const open: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const kind = tokens[i]!.kind;
+    const opener = OPENER_OF[kind];
+    if (opener !== undefined) {
+      // A closer with nothing of its own to close (a stray `}`) is ignored.
+      if (open.length > 0 && tokens[open[open.length - 1]!]!.kind === opener) open.pop();
+    } else if (CLOSER_OF[kind] !== undefined) {
+      open.push(i);
+    }
+  }
+  return open;
+}
+
+/** The index of the bracket that the closer at `close` closes, or -1. */
+function openerBefore(tokens: Token[], close: number): number {
+  const opener = OPENER_OF[tokens[close]!.kind];
+  if (opener === undefined) return -1;
+  let depth = 0;
+  for (let i = close - 1; i >= 0; i--) {
+    const kind = tokens[i]!.kind;
+    if (kind === tokens[close]!.kind) depth++;
+    else if (kind === opener && depth-- === 0) return i;
+  }
+  return -1;
+}
+
+/** The index of the bracket that closes the opener at `open`, or -1. */
+function closeAfter(tokens: Token[], open: number): number {
+  const closer = CLOSER_OF[tokens[open]!.kind];
+  if (closer === undefined) return -1;
+  let depth = 0;
+  for (let i = open + 1; i < tokens.length; i++) {
+    const kind = tokens[i]!.kind;
+    if (kind === tokens[open]!.kind) depth++;
+    else if (kind === closer && depth-- === 0) return i;
+  }
+  return -1;
+}
+
+/**
+ * The index of the declared name before the bracket at `index`, across an
+ * optional type parameter list (`name[T](`), or -1 when there is none.
+ */
+function declNameBefore(tokens: Token[], index: number): number {
+  let at = index - 1;
+  if (at >= 0 && tokens[at]!.kind === "RBracket") at = openerBefore(tokens, at) - 1;
+  return at >= 0 && tokens[at]!.kind === "Ident" ? at : -1;
+}
+
+/** Whether the `(` at `index` lists the parameters of a fn declaration or closure. */
+function isParamList(tokens: Token[], index: number): boolean {
+  const name = declNameBefore(tokens, index);
+  if (name === -1) return tokens[index - 1]?.kind === "Fn";
+  return tokens[name - 1]?.kind === "Fn";
+}
+
+/** Whether the `[` at `index` is the type parameter list of a declaration. */
+function isTypeParamList(tokens: Token[], index: number): boolean {
+  const name = declNameBefore(tokens, index);
+  const keyword = name === -1 ? undefined : tokens[name - 1]?.kind;
+  return keyword === "Fn" || keyword === "Struct" || keyword === "Enum";
+}
+
+/** Whether the `{` at `index` opens the body of a declaration introduced by `keyword`. */
+function opensDeclBody(tokens: Token[], index: number, keyword: string): boolean {
+  const name = declNameBefore(tokens, index);
+  return name !== -1 && tokens[name - 1]?.kind === keyword;
+}
+
+/** The in-file — or, in a project, an imported module's — struct or enum called `name`. */
+function declaredTypeOf(doc: AnalysisDoc, name: string): StructDecl | EnumDecl | undefined {
+  const local = findStructDecl(doc.module, name) ?? findEnumDecl(doc.module, name);
+  if (local !== undefined) return local;
+  for (const module of doc.project?.modules ?? []) {
+    const imported = findStructDecl(module.ast, name) ?? findEnumDecl(module.ast, name);
+    if (imported !== undefined) return imported;
+  }
+  return undefined;
+}
+
+/** Whether `token` names a type, so a `[` right after it holds type arguments. */
+function isTypeName(doc: AnalysisDoc, token: Token | undefined): boolean {
+  return (
+    token !== undefined &&
+    token.kind === "Ident" &&
+    (builtinTypeOf(token.text) !== undefined || declaredTypeOf(doc, token.text) !== undefined)
+  );
+}
+
+/**
+ * What the name after the `:` that ends right before token index `at` is.
+ * `let x: T`, `let mut x: T` and `let (a, b): T` annotate wherever they stand;
+ * inside a struct body and a parameter list a colon annotates too. Every
+ * other colon (a struct literal's `Point { x: 1 }`, a struct pattern's
+ * `Point { x: px }`, a type parameter's bound) is told apart by the bracket
+ * it sits in.
+ */
+function colonContext(doc: AnalysisDoc, at: number): NameContext {
+  const tokens = doc.tokens;
+  const named = tokens[at - 2];
+  if (named?.kind === "Ident") {
+    if (tokens[at - 3]?.kind === "Let") return "type";
+    if (tokens[at - 3]?.kind === "Mut" && tokens[at - 4]?.kind === "Let") return "type";
+  }
+  if (named?.kind === "RParen") {
+    const opener = openerBefore(tokens, at - 2);
+    if (opener > 0 && tokens[opener - 1]?.kind === "Let") return "type";
+  }
+  const open = openBrackets(tokens, at);
+  const inner = open[open.length - 1];
+  if (inner === undefined) return "value";
+  const kind = tokens[inner]!.kind;
+  if (kind === "LBracket") return isTypeParamList(tokens, inner) ? "trait" : "value";
+  if (kind === "LBrace") return opensDeclBody(tokens, inner, "Struct") ? "type" : "value";
+  return isParamList(tokens, inner) ? "type" : "value";
+}
+
+/**
+ * What the bracket `inner` — the innermost of the open ones in `open` —
+ * holds: types (type arguments, an enum payload, a function type's list) or
+ * values.
+ */
+function bracketContext(doc: AnalysisDoc, open: number[], inner: number): NameContext {
+  const tokens = doc.tokens;
+  const before = tokens[inner - 1];
+  if (tokens[inner]!.kind === "LBracket") return isTypeName(doc, before) ? "type" : "value";
+  if (tokens[inner]!.kind !== "LParen") return "value";
+  // A fn declaration's or closure's own list holds parameter names, not types.
+  if (isParamList(tokens, inner)) return "value";
+  // A function type's list follows a type position (`cb: (i32,`) or a return arrow.
+  if (before?.kind === "Arrow") return "type";
+  if (before?.kind === "Colon") return colonContext(doc, inner) === "type" ? "type" : "value";
+  // An enum variant's payload: `Rgb(i32, i32)`.
+  const body = open[open.length - 2];
+  if (before?.kind === "Ident" && body !== undefined && opensDeclBody(tokens, body, "Enum")) {
+    return "type";
+  }
+  // `(A, B) -> R`, told by the arrow after the closing parenthesis.
+  const close = closeAfter(tokens, inner);
+  return close !== -1 && tokens[close + 1]?.kind === "Arrow" ? "type" : "value";
+}
+
+/**
+ * What kind of name the word starting at `offset` is: read off the tokens
+ * before it, so it also answers while the surrounding syntax is unfinished
+ * (`fn f(x: ` with the type not yet written).
+ */
+function nameContextAt(doc: AnalysisDoc, offset: number): NameContext {
+  const tokens = doc.tokens;
+  // A qualified path (`mod::Item`) asks for the kind of name its first segment does.
+  let at = tokenCountBefore(tokens, offset);
+  const word = at;
+  while (at >= 2 && tokens[at - 1]!.kind === "ColonColon") at -= 2;
+  if (at !== word && tokens[at - 1]?.kind === "Ident") at -= 1;
+
+  const previous = tokens[at - 1];
+  if (previous === undefined) return "value";
+  switch (previous.kind) {
+    case "Arrow":
+      return "type";
+    case "Dyn":
+      return "trait";
+    case "As":
+      return "cast";
+    case "Impl":
+      return "typeOrTrait";
+    case "For": {
+      // `impl Shape for |` names the type implemented for; `for x in ...` names
+      // a binding. The trait before `for` is the keyword's own (`impl for` is
+      // not written), an imported one, or follows the `impl` itself.
+      const trait = tokens[at - 2];
+      const implHeader =
+        trait?.kind === "Impl" ||
+        (trait?.kind === "Ident" &&
+          (tokens[at - 3]?.kind === "Impl" ||
+            tokens[at - 3]?.kind === "ColonColon" ||
+            findTraitDecl(doc.module, trait.text) !== undefined));
+      return implHeader ? "implTarget" : "value";
+    }
+    case "Colon":
+      return colonContext(doc, at);
+    case "Plus": {
+      const open = openBrackets(tokens, at);
+      const inner = open[open.length - 1];
+      return inner !== undefined &&
+        tokens[inner]!.kind === "LBracket" &&
+        isTypeParamList(tokens, inner)
+        ? "trait"
+        : "value";
+    }
+    case "LBracket":
+      // `Pair[|]` opens type arguments; `arr[|]` indexes.
+      return isTypeName(doc, tokens[at - 2]) ? "type" : "value";
+    case "LParen":
+    case "Comma": {
+      const open = openBrackets(tokens, at);
+      const inner = open[open.length - 1];
+      return inner === undefined ? "value" : bracketContext(doc, open, inner);
+    }
+    default:
+      return "value";
+  }
 }
 
 /** The items whose label starts with the partial word typed after a trigger. */

@@ -3088,7 +3088,7 @@ describe("LSP dyn trait objects", () => {
     assert.match(dHover.contents.value, /let d: dyn Shape/);
   });
 
-  it("offers trait declarations and the dyn keyword in completions", () => {
+  it("offers trait declarations after dyn and the dyn keyword where a type starts", () => {
     const h = createHarness();
     const source = [
       "trait Shape {",
@@ -3107,19 +3107,219 @@ describe("LSP dyn trait objects", () => {
       textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text: source },
     });
 
-    // Completion in a type position (after `dyn ` on the let line).
+    // After `dyn ` only a trait name can follow.
     const items = h.request("textDocument/completion", {
       textDocument: { uri: SAMPLE_URI },
-      position: { line: 8, character: 12 },
+      position: { line: 8, character: 13 },
     }).result as CompletionItem[];
-    assert.ok(Array.isArray(items));
-    const traitItem = items.find((item) => item.label === "Shape");
-    assert.ok(traitItem !== undefined, "trait names should be completable");
-    assert.equal(traitItem.kind, CompletionItemKind.Interface);
-    assert.match(traitItem.detail ?? "", /trait Shape/);
+    assert.deepEqual(
+      items.map((item) => item.label),
+      ["Shape"],
+    );
+    assert.equal(items[0]?.kind, CompletionItemKind.Interface);
+    assert.match(items[0]?.detail ?? "", /trait Shape/);
+
+    // Where the type starts, the `dyn` keyword is among the offers.
+    const start = h.request("textDocument/completion", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 8, character: 9 },
+    }).result as CompletionItem[];
     assert.ok(
-      items.some((item) => item.label === "dyn"),
+      start.some((item) => item.label === "dyn" && item.kind === CompletionItemKind.Keyword),
       "the dyn keyword should be completable",
     );
+  });
+});
+
+describe("LSP completion by position", () => {
+  /** Declarations every case sits below; `|` in a case marks the cursor. */
+  const FIXTURE = [
+    "trait Payable {",
+    "  fn total(self) -> i32;",
+    "}",
+    "trait Draw {",
+    "  fn draw(self) -> i32;",
+    "}",
+    "struct Order {",
+    "  id: i32,",
+    "}",
+    "struct Pair[T] {",
+    "  first: T,",
+    "}",
+    "enum Color {",
+    "  Red,",
+    "  Rgb(i32, i32),",
+    "}",
+    "impl Payable for Order {",
+    "  fn total(self) -> i32 {",
+    "    self.id",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+  const BUILTINS = RHO_BUILTIN_TYPES.map((builtin) => builtin.name);
+  const TYPES = [...BUILTINS, "Order", "Pair", "Color"];
+  const DYN_TRAITS = ["dyn Payable", "dyn Draw"];
+
+  /** The completion items at the `|` of `source`, a whole program. */
+  const itemsAt = (source: string): CompletionItem[] => {
+    const h = createHarness();
+    const cursor = source.indexOf("|");
+    assert.ok(cursor >= 0, "the case must mark the cursor with '|'");
+    const text = source.slice(0, cursor) + source.slice(cursor + 1);
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text },
+    });
+    const before = text.slice(0, cursor);
+    const lines = before.split("\n");
+    return h.request("textDocument/completion", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as CompletionItem[];
+  };
+
+  /** The completion labels at the `|` of `tail`, which follows the fixture. */
+  const labelsAt = (tail: string): string[] => itemsAt(FIXTURE + tail).map((item) => item.label);
+
+  it("offers only types where a type is written, a trait among them as dyn Trait", () => {
+    assert.deepEqual(labelsAt("fn test(p: |) -> i32 {\n  0\n}"), [
+      ...TYPES,
+      "dyn",
+      ...DYN_TRAITS,
+    ]);
+    // The same answer while the name is being typed.
+    assert.deepEqual(labelsAt("fn test(p: Pay|) -> i32 {\n  0\n}"), [
+      ...TYPES,
+      "dyn",
+      ...DYN_TRAITS,
+    ]);
+  });
+
+  it("matches a dyn Trait item by the trait's name and inserts both words", () => {
+    const item = itemsAt(FIXTURE + "fn test(p: Pay|) -> i32 {\n  0\n}").find(
+      (candidate) => candidate.label === "dyn Payable",
+    );
+    assert.ok(item !== undefined);
+    assert.equal(item.kind, CompletionItemKind.Interface);
+    assert.equal(item.insertText, "dyn Payable");
+    assert.equal(item.filterText, "Payable");
+    assert.match(item.detail ?? "", /trait Payable/);
+  });
+
+  it("reads annotations, return types, struct fields and type arguments as type positions", () => {
+    const typePosition = (labels: string[]): void => {
+      assert.ok(labels.includes("Order"), `a type position offers the types: ${labels.join(" ")}`);
+      assert.ok(!labels.includes("fn"), `a type position offers no keyword but dyn: ${labels.join(" ")}`);
+      assert.ok(!labels.includes("println"), `a type position offers no function: ${labels.join(" ")}`);
+    };
+    typePosition(labelsAt("fn main() -> i32 {\n  let order: Pay| = Order { id: 1 };\n  0\n}"));
+    typePosition(labelsAt("fn test() -> Pay| {\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let p: Pair[i32, Pay|] = Pair { first: 1 };\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let o: Option[Pay|] = Option::None;\n  0\n}"));
+    // Inside type arguments `dyn` is still followed by a trait's bare name.
+    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn Pay|] = Option::None;\n  0\n}"), [
+      "Payable",
+      "Draw",
+    ]);
+    typePosition(labelsAt("struct Box {\n  inner: Pay|,\n}\n"));
+    // Brackets after a type are its arguments, also where a value follows them.
+    typePosition(labelsAt("fn main() {\n  let p = Pair[Pay|] { first: 1 };\n  0\n}"));
+    // Brackets after anything else are an index.
+    const index = labelsAt("fn main() {\n  let a = array_new();\n  let x = a[Pay|];\n  0\n}");
+    assert.ok(index.includes("fn"), "an index is a value position");
+    assert.ok(!index.includes("Payable") && !index.includes("dyn Payable"));
+  });
+
+  it("reads a function type's list, a closure's parameters, a tuple annotation and an enum payload as type positions", () => {
+    const typePosition = (labels: string[]): void => {
+      assert.ok(labels.includes("Order"), `a type position offers the types: ${labels.join(" ")}`);
+      assert.ok(!labels.includes("fn"), `a type position offers no keyword but dyn: ${labels.join(" ")}`);
+    };
+    typePosition(labelsAt("fn main() {\n  let f: (i32, Pay|) -> i32 = fn(x: i32, y: i32) -> i32 { x };\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let f = fn(x: Pay|) -> i32 { x };\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let t: (i32, Pay|) = (1, \"a\");\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let (a, b): Pay| = (1, 2);\n  a\n}"));
+    const payload = itemsAt("enum Color {\n  Red,\n  Rgb(i32, Pay|),\n}\n").map((item) => item.label);
+    assert.ok(payload.includes("Color"));
+    assert.ok(!payload.includes("fn"));
+  });
+
+  it("offers a trait by its bare name after dyn, in a bound and after impl", () => {
+    assert.deepEqual(labelsAt("fn main() {\n  let d: dyn | = Order { id: 1 };\n  0\n}"), ["Payable", "Draw"]);
+    assert.deepEqual(labelsAt("fn test[T: |](x: T) -> i32 {\n  0\n}"), ["Payable", "Draw"]);
+    assert.deepEqual(labelsAt("fn test[T: Payable + |](x: T) -> i32 {\n  0\n}"), ["Payable", "Draw"]);
+    assert.deepEqual(labelsAt("impl | for Order {\n}"), ["Order", "Pair", "Color", "Payable", "Draw"]);
+    // What comes after `for` is the type implemented for, a predefined
+    // operator trait included.
+    assert.deepEqual(labelsAt("impl Draw for | {\n}"), ["Order", "Pair", "Color"]);
+    assert.deepEqual(labelsAt("impl Add for | {\n}"), ["Order", "Pair", "Color"]);
+    // A loop's `for` is not an impl header.
+    const loop = labelsAt("fn main() {\n  for | in xs {\n  }\n  0\n}");
+    assert.ok(loop.includes("fn"), `a loop variable is a value position: ${loop.join(" ")}`);
+  });
+
+  it("offers no bare trait name where a value is written", () => {
+    const valuePosition = (tail: string): void => {
+      const labels = labelsAt(tail);
+      assert.ok(labels.includes("fn"), `a value position offers the keywords: ${labels.join(" ")}`);
+      assert.ok(!labels.includes("Payable"), `a value position offers no trait name: ${labels.join(" ")}`);
+      assert.ok(!labels.includes("dyn Payable"), `a value position offers no type: ${labels.join(" ")}`);
+    };
+    valuePosition("fn main() -> i32 {\n  |\n  0\n}");
+    valuePosition("fn main() -> i32 {\n  let x = Pay|;\n  x\n}");
+    valuePosition("fn test(a: i32, b: i32) -> i32 {\n  a\n}\nfn main() -> i32 {\n  test(1, Pay|)\n}");
+    valuePosition("fn test(a: i32, |) -> i32 {\n  a\n}");
+    // A struct literal's field value and a struct pattern's binding, not its field's type.
+    valuePosition("fn main() -> i32 {\n  let o = Order {\n    id: Pay|,\n  };\n  o.id\n}");
+    valuePosition("fn main() -> i32 {\n  let Order { id: Pay| } = o;\n  0\n}");
+    // A tuple expression is not a tuple type.
+    valuePosition("fn main() {\n  let t = (1, Pay|);\n  0\n}");
+    valuePosition("fn main() -> i32 {\n  let a = 1 + Pay|;\n  a\n}");
+    valuePosition("fn main() -> i32 {\n  for x in Pay| {\n  }\n  0\n}");
+  });
+
+  it("offers a cast only the types a cast can name", () => {
+    assert.deepEqual(labelsAt("fn main() -> i32 {\n  let x = 1 as |;\n  x\n}"), [
+      "i32",
+      "i64",
+      "f32",
+      "f64",
+      "byte",
+      "char",
+      "dyn",
+      ...DYN_TRAITS,
+    ]);
+  });
+
+  it("offers the type parameters in scope, and Self only inside an impl block's body", () => {
+    const generic = itemsAt(FIXTURE + "fn wrap[T](x: |) -> T {\n  x\n}").find((item) => item.label === "T");
+    assert.ok(generic !== undefined, "the enclosing declaration's type parameter is a type");
+    assert.equal(generic.kind, CompletionItemKind.TypeParameter);
+
+    const body = labelsAt(
+      "impl Draw for Order {\n  fn combine(self, other: |) -> i32 {\n    0\n  }\n}",
+    );
+    assert.ok(body.includes("Self"), "an impl method may write Self");
+
+    // The header names the type Self would stand for, and a trait declaration has none.
+    const header = labelsAt("impl Draw for Pair[|] {\n}");
+    assert.ok(header.includes("Order"));
+    assert.ok(!header.includes("Self"));
+    const declaration = itemsAt("trait Join {\n  fn join(self, other: |) -> i32;\n}\n").map(
+      (item) => item.label,
+    );
+    assert.ok(!declaration.includes("Self"));
+  });
+
+  it("is not moved by comments, strings or a module qualifier before the cursor", () => {
+    const typePosition = (labels: string[]): void => {
+      assert.ok(labels.includes("Order"), `a type position offers the types: ${labels.join(" ")}`);
+      assert.ok(!labels.includes("fn"), `a type position offers no keyword but dyn: ${labels.join(" ")}`);
+    };
+    typePosition(labelsAt("fn test(p: /* } */ Pay|) -> i32 {\n  0\n}"));
+    typePosition(
+      labelsAt("fn main() -> i32 {\n  let s = \"}{([\";\n  let c = '}';\n  // {\n  /* { /* */ */\n  let o: Pay| = Order { id: 1 };\n  0\n}"),
+    );
+    typePosition(labelsAt("fn main() {\n  let v: vector::Pay| = 0;\n  0\n}"));
   });
 });

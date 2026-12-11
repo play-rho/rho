@@ -45,13 +45,18 @@ export type ServiceCompletionKind =
   | "struct"
   | "enum"
   | "enumMember"
-  | "type";
+  | "type"
+  | "trait";
 
 export interface ServiceCompletion {
   label: string;
   /** Signature or description shown next to the label. */
   detail?: string;
   kind?: ServiceCompletionKind;
+  /** The text that replaces the typed word when the item is picked, when it is not the label. */
+  apply?: string;
+  /** The text the typed word is matched against, when it is not the label. */
+  filterText?: string;
 }
 
 export interface ServiceHover {
@@ -132,7 +137,10 @@ export interface LanguageService {
    * language's keywords. After a `.` it offers the receiver type's fields and
    * methods — a struct's fields with its impl blocks' methods, an enum's impl
    * methods, and the builtin methods of string/Array/Bytes/Map/Set — after
-   * `::` the variants of the enum.
+   * `::` the variants of the enum. Where a type is written only types are
+   * offered, a trait among them as the `dyn Trait` item that inserts both
+   * words; a trait's bare name is offered only after `dyn`, in a bound and
+   * after `impl`.
    */
   completions(source: string, line: number, col: number): ServiceCompletion[];
   /** The type or signature of the symbol at a 1-based line and column. */
@@ -217,6 +225,10 @@ function completionKindName(kind: number | undefined): ServiceCompletionKind | u
       return "enumMember";
     case CompletionItemKind.Struct:
       return "struct";
+    case CompletionItemKind.Interface:
+      return "trait";
+    case CompletionItemKind.TypeParameter:
+      return "type";
     default:
       return undefined;
   }
@@ -266,6 +278,8 @@ function completionOf(item: CompletionItem): ServiceCompletion {
   if (item.detail !== undefined) result.detail = item.detail;
   const kind = completionKindName(item.kind);
   if (kind !== undefined) result.kind = kind;
+  if (item.insertText !== undefined) result.apply = item.insertText;
+  if (item.filterText !== undefined) result.filterText = item.filterText;
   return result;
 }
 

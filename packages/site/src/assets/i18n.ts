@@ -137,7 +137,7 @@ export const STRINGS: Record<Lang, Readonly<Record<string, string>>> = {
     "tour.stop4": "Stop 4",
     "tour.traits.title": "Structs and traits",
     "tour.traits.body":
-      "A <code>trait</code> lists the methods a type must provide; an <code>impl</code> supplies them. Once the methods exist, <code>order.total()</code> is an ordinary method call.",
+      "A <code>trait</code> lists the methods a type must provide; an <code>impl</code> supplies them. Once the methods exist, <code>order.total()</code> is an ordinary method call. To take any payable value, a parameter is typed <code>dyn Payable</code>: <code>charge(order)</code> passes the order as one. A trait's name alone is not a type.",
     "tour.result.title": "Result and the <code>?</code> operator",
     "tour.result.body":
       "<code>divide</code> returns either a value or an explanation. <code>?</code> leaves the enclosing function early with the error, so the happy path stays flat.",
@@ -318,7 +318,7 @@ export const STRINGS: Record<Lang, Readonly<Record<string, string>>> = {
     "tour.stop4": "第 4 站",
     "tour.traits.title": "结构体与 trait",
     "tour.traits.body":
-      "<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供实现。方法就位之后，<code>order.total()</code> 就是一次普通的方法调用。",
+      "<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供实现。方法就位之后，<code>order.total()</code> 就是一次普通的方法调用。要接收任何实现了该 trait 的值，参数写成 <code>dyn Payable</code>，<code>charge(order)</code> 传的就是这样一个值。trait 的名字本身不能当类型用。",
     "tour.result.title": "Result 与 <code>?</code> 运算符",
     "tour.result.body":
       "<code>divide</code> 返回值，或者返回一个解释。<code>?</code> 让函数提前带着错误返回，主流程因此保持平坦。",

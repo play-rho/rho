@@ -127,7 +127,7 @@ describe("built website", () => {
     // of the editor.
     assert.ok(gzipKb("playground.js") < 160, "playground.js grew past its budget");
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");
-    // 81: the compiler carries the union of the width-monomorphized
+    // 82: the compiler carries the union of the width-monomorphized
     // collection runtime (word/wide slot variants, plus the rho_map_pairs
     // snapshot variants for `for (k, v) in m`) and the speed runtime
     // (n-ary concat with scalar fast-path pieces, immortal literals,
@@ -136,8 +136,11 @@ describe("built website", () => {
     // halving the emitted modules — the dyn Trait object machinery (parse/
     // check of `dyn` types, vtable emission and dispatch thunks) and the
     // tuple/operator-trait machinery (76 -> 81: dyn Trait, then tuples,
-    // operator traits and for-over-Map landed in the compiler).
-    assert.ok(gzipKb("compiler.js") < 81, "compiler.js grew past its budget");
+    // operator traits and for-over-Map landed in the compiler). 81 -> 82:
+    // the checker's pointed diagnostic for a trait's name written where a
+    // type is expected, with the `Self` test that keeps it from suggesting a
+    // `dyn` the language does not have (the bundle had 127 bytes of room).
+    assert.ok(gzipKb("compiler.js") < 82, "compiler.js grew past its budget");
   });
 });
 
@@ -332,6 +335,86 @@ describe("website in a real browser", () => {
       } finally {
         await restored.close();
       }
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: Enter indents by the brackets, a typed closing bracket lines up, and a trait completes as dyn Trait", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      const text = () => page.evaluate("window.rhoPlayground.editor.getText()");
+      // Enter through the editor's own key handling.
+      const enter = () =>
+        page.evaluate(
+          "(() => { const el = document.querySelector('.cm-content'); el.focus(); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })); return true; })()",
+        );
+      const type = (typed) =>
+        page.evaluate(`window.rhoPlayground.editor.type(${JSON.stringify(typed)})`);
+
+      // Enter between a just-opened pair leaves the closing bracket a line of its own.
+      await page.evaluate(
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {}'); window.rhoPlayground.editor.setCaret(18); window.rhoPlayground.editor.focus(); true",
+      );
+      await enter();
+      assert.equal(await text(), "fn main() -> i32 {\n  \n}");
+      await type("if ready {");
+      await enter();
+      await type("run();");
+      await enter();
+      // Typed on the deeper line Enter left, the bracket pulls its line back.
+      await type("}");
+      assert.equal(
+        await text(),
+        "fn main() -> i32 {\n  if ready {\n    run();\n  }\n}",
+      );
+      await enter();
+      await type("0");
+      assert.equal(
+        await text(),
+        "fn main() -> i32 {\n  if ready {\n    run();\n  }\n  0\n}",
+      );
+
+      // Where a type is written, a trait is offered as `dyn Trait` and picked
+      // item spells both words.
+      const program = [
+        "struct Order {",
+        "  id: i32,",
+        "}",
+        "trait Payable {",
+        "  fn total(self) -> i32;",
+        "}",
+        "impl Payable for Order {",
+        "  fn total(self) -> i32 {",
+        "    self.id",
+        "  }",
+        "}",
+        "fn charge(p: ) -> i32 {",
+        "  p.total()",
+        "}",
+        "fn main() -> i32 {",
+        "  charge(Order { id: 7 })",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      await page.evaluate(
+        "(() => { const editor = window.rhoPlayground.editor; editor.setCaret(editor.getText().indexOf('p: )') + 3); editor.focus(); return true; })()",
+      );
+      await type("Pay");
+      await page.waitFor("document.querySelectorAll('.cm-tooltip-autocomplete li').length > 0");
+      const offered = await page.evaluate(
+        "[...document.querySelectorAll('.cm-tooltip-autocomplete li')].map((li) => li.textContent.replace(/\\s+/g, ' ').trim())",
+      );
+      assert.equal(offered.length, 1, `only the dyn item should match: ${offered.join(" | ")}`);
+      assert.ok(offered[0].startsWith("dyn Payable"), `the item spells both words: ${offered[0]}`);
+      // The popup ignores Enter for a moment after it opens (so a quickly
+      // typed Enter does not pick by accident); a visitor's pause.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await enter();
+      assert.match(await text(), /fn charge\(p: dyn Payable\) -> i32/);
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();

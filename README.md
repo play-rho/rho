@@ -161,6 +161,9 @@ fn main() -> i32 {
 ```
 <!-- result: 37 -->
 
+A trait's name alone is not a type: `fn area(s: Shape)` is an error whose message points to
+these two spellings.
+
 The static path stays devirtualized; `dyn` is opt-in and per value. A `dyn Shape` is a
 heap box carrying a vtable pointer and the value, reference-counted like every heap
 object, and dropping it releases the value inside:
@@ -532,8 +535,10 @@ wasmtime, where the only relayed value of `main()` is the exit status it handed 
 `proc_exit`, so only values in the low byte can be checked there.
 
 `@play-rho/lsp` is a language server (`rho-lsp`) with diagnostics, hover, go to definition,
-completion (type-aware after a dot: impl methods, built-in collection methods with concrete
-type arguments), document symbols, document highlights (every use of the caret symbol,
+completion that answers for the position (after a dot: impl methods, built-in collection
+methods with concrete type arguments; where a type is written: only types, a trait among
+them as the `dyn Trait` item; after `dyn`, in a bound and after `impl`: the trait names),
+document symbols, document highlights (every use of the caret symbol,
 read/write classified where provable), references, rename (with `prepareRename`) and
 whole-document
 formatting. Go to definition crosses imports: a qualified reference
