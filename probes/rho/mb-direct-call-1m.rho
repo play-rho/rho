@@ -1,0 +1,15 @@
+// Micro-bench: direct static call, 1_000_000 calls (control for the closure probe).
+
+fn inc(x: i32) -> i32 {
+  x + 1
+}
+
+fn main() -> i32 {
+  let mut acc = 1;
+  let mut i = 0;
+  while i < 1_000_000 {
+    acc = inc(acc);
+    i += 1;
+  }
+  acc
+}

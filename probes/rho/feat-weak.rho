@@ -1,0 +1,28 @@
+// Feature-cost probe: baseline plus weak references and upgrade.
+
+struct Sensor {
+  reading: i32,
+}
+
+fn read(observer: weak[Sensor]) -> i32 {
+  match weak_upgrade(observer) {
+    Some(sensor) => sensor.reading,
+    None => -1,
+  }
+}
+
+fn work(n: i32) -> i32 {
+  let mut acc = 0;
+  let mut i = 0;
+  while i < n {
+    let mut s = Sensor { reading: i };
+    let observer = weak_new(s);
+    acc += read(observer);
+    i += 1;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  work(10)
+}

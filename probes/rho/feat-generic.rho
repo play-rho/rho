@@ -1,0 +1,25 @@
+// Feature-cost probe: baseline plus a generic function and generic struct.
+
+fn id[T](x: T) -> T {
+  x
+}
+
+struct Pair[A, B] {
+  a: A,
+  b: B,
+}
+
+fn work(n: i32) -> i32 {
+  let p: Pair[i32, i32] = Pair { a: 3, b: 4 };
+  let mut acc = 0;
+  let mut i = 0;
+  while i < n {
+    acc += id(i) + p.a + p.b;
+    i += 1;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  work(10)
+}

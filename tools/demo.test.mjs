@@ -1,0 +1,443 @@
+/**
+ * Integration tests for the JSON demo under `demo/`.
+ *
+ * Covers, in order:
+ * 1. `demo/main.rho` and `demo/json.test.rho` compile as multi-file
+ *    projects, honor their `// expect:` / `// expect-print:` headers and
+ *    leave no heap objects behind.
+ * 2. Every `.rho` file under `demo/` is formatter-clean.
+ * 3. The same programs run under `rho run --wasmtime` (the CLI on PATH).
+ * 4. A seeded number fuzz: ~250 generated and hand-picked numeric inputs
+ *    are parsed by the rho library and re-serialized; each printed form is
+ *    checked bit-for-bit against what Node's own JSON.parse/Number give,
+ *    and reparsed by JSON.parse to confirm the printed form is valid
+ *    round-tripping JSON.
+ * 5. Measurements: compile time, wasm size, and a ~55 KB parse microbench
+ *    (node and wasmtime), printed for the report.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { performance } from "node:perf_hooks";
+import {
+  compile,
+  compileProject,
+  format,
+  instantiateRho,
+} from "../packages/compiler/dist/src/index.js";
+
+const demoDir = fileURLToPath(new URL("../demo/", import.meta.url));
+const rootDir = fileURLToPath(new URL("../", import.meta.url));
+const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
+
+const jsonSource = () => readFileSync(join(demoDir, "json.rho"), "utf8");
+
+/** A compileProject resolver reading imports from disk, like the CLI. */
+function diskResolver() {
+  return (path, importingFile) => {
+    try {
+      return readFileSync(join(dirname(importingFile), path), "utf8");
+    } catch {
+      return null;
+    }
+  };
+}
+
+async function runProject(entryPath) {
+  const project = compileProject(readFileSync(entryPath, "utf8"), {
+    path: entryPath,
+    resolve: diskResolver(),
+  });
+  const result = project.result;
+  assert.equal(
+    result.ok,
+    true,
+    `compile failed:\n${result.diagnostics.map((d) => d.message).join("\n")}`,
+  );
+  assert.equal(result.rcVerify?.ok, true, "RC balance verification failed");
+  const stdout = { text: "" };
+  const instance = await instantiateRho(result.wasm.slice(), (chunk, fd) => {
+    if (fd === 1) stdout.text += chunk;
+  });
+  const value = instance.exports.main();
+  const live = instance.exports.__rho_live_objects();
+  return { value, live, stdout: stdout.text, wasmBytes: result.wasm.length };
+}
+
+/** Read `// expect:` and `// expect-print:` from the top of a source. */
+function readHeader(source) {
+  const expectPrint = [];
+  const header = {};
+  let rest = source;
+  for (;;) {
+    const match = /^\/\/ (title|expect|expect-print): (.*)\n?/.exec(rest);
+    if (!match) break;
+    if (match[1] === "expect-print") {
+      expectPrint.push(match[2].trim());
+    } else {
+      header[match[1]] = match[2].trim();
+    }
+    rest = rest.slice(match[0].length);
+  }
+  return { ...header, expectPrint };
+}
+
+function runCli(args) {
+  return spawnSync("node", [cliPath, ...args], { encoding: "utf8" });
+}
+
+// ------------------------------------------------------------- programs --
+
+describe("json demo programs", () => {
+  for (const file of ["main.rho", "json.test.rho"]) {
+    it(`${file}: compiles, honors its headers, leaks nothing`, async () => {
+      const source = readFileSync(join(demoDir, file), "utf8");
+      const header = readHeader(source);
+      const { value, live, stdout, wasmBytes } = await runProject(
+        join(demoDir, file),
+      );
+      if (header.expect !== undefined) {
+        assert.equal(String(value), header.expect, "main() return value");
+      }
+      if (header.expectPrint.length > 0) {
+        assert.equal(
+          stdout,
+          header.expectPrint.join("\n") + "\n",
+          "stdout lines",
+        );
+      }
+      assert.equal(live, 0, "__rho_live_objects() must be 0 after main()");
+      assert.ok(wasmBytes > 0);
+    });
+  }
+
+  it("demo/*.rho are formatter-clean", () => {
+    for (const file of [
+      "json.rho",
+      "main.rho",
+      "json.test.rho",
+      "bench-json.rho",
+      "bench-build.rho",
+    ]) {
+      const source = readFileSync(join(demoDir, file), "utf8");
+      assert.equal(format(source), source, `${file} is not formatter-clean`);
+    }
+  });
+
+  it("both programs run under rho run --wasmtime", () => {
+    const wasmtime = spawnSync("wasmtime", ["--version"], { encoding: "utf8" });
+    if (wasmtime.error || wasmtime.status !== 0) {
+      return; // skipped: no wasmtime on PATH
+    }
+    for (const file of ["main.rho", "json.test.rho"]) {
+      const run = runCli(["run", join("demo", file), "--wasmtime"]);
+      assert.equal(run.status, 0, `wasmtime run failed for ${file}`);
+    }
+  });
+});
+
+// ----------------------------------------------------------------- fuzz --
+
+/** Deterministic LCG so the suite never flakes. */
+function makeRandom(seed) {
+  let s = seed;
+  return () => {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    return s / 0x80000000;
+  };
+}
+
+const WIDTH = 28; // padding width for one fuzz case, spaces to the right
+
+function pushCaseLines(cases) {
+  const lines = [];
+  lines.push("fn c28(b: Bytes, p1: char, p2: char, p3: char, p4: char, p5: char, p6: char, p7: char, p8: char, p9: char, p10: char, p11: char, p12: char, p13: char, p14: char, p15: char, p16: char, p17: char, p18: char, p19: char, p20: char, p21: char, p22: char, p23: char, p24: char, p25: char, p26: char, p27: char, p28: char) {");
+  for (let i = 1; i <= 28; i++) {
+    lines.push(`  b.push(p${i} as i32);`);
+  }
+  lines.push("}");
+  lines.push("");
+  lines.push("fn printAscii(b: Bytes) {");
+  lines.push("  let mut i = 0;");
+  lines.push("  while i < b.len() {");
+  lines.push("    let c = b.get(i);");
+  lines.push("    if c >= 0x20 && c < 0x7F {");
+  lines.push('      print("${c as byte as char}");');
+  lines.push("    } else {");
+  lines.push('      print("?");');
+  lines.push("    }");
+  lines.push("    i += 1;");
+  lines.push("  }");
+  lines.push("}");
+  lines.push("");
+  lines.push("fn main() -> i32 {");
+  for (const digits of cases) {
+    lines.push("  let f = bytes_new();");
+    const chars = [...digits.padEnd(WIDTH, " ")];
+    const args = chars
+      .map((ch) => (ch === " " ? "' '" : `'${ch}'`))
+      .join(", ");
+    lines.push(`  c28(f, ${args});`);
+    lines.push("  let r = parse(f);");
+    lines.push("  match r {");
+    lines.push("    Result::Ok(v) => {");
+    lines.push("      let text = serialize(v);");
+    lines.push("      printAscii(text);");
+    lines.push('      println("");');
+    lines.push("    },");
+    lines.push("    Result::Err(_) => {");
+    lines.push('      println("!");');
+    lines.push("    },");
+    lines.push("  }");
+  }
+  lines.push("  0");
+  lines.push("}");
+  return lines.join("\n");
+}
+
+function fuzzCases() {
+  const random = makeRandom(20261211);
+  const cases = [];
+  const digitChar = (r) => "0123456789"[Math.floor(r * 10)];
+
+  // Fast-path region: 1..16 mantissa digits, exponent -22..22.
+  for (let i = 0; i < 60; i++) {
+    const len = 1 + Math.floor(random() * 16);
+    let d = digitChar(0.1 + random() * 0.9); // 1..9: JSON forbids leading zeros
+    for (let k = 1; k < len; k++) {
+      d += digitChar(random());
+    }
+    const e = Math.floor(random() * 45) - 22;
+    if (random() < 0.5) {
+      cases.push(`${d}.${d}e${e}`);
+    } else {
+      cases.push(`${d}e${e}`);
+    }
+  }
+  // Slow-path region: wide exponents.
+  for (let i = 0; i < 60; i++) {
+    const len = 1 + Math.floor(random() * 16);
+    let d = digitChar(0.1 + random() * 0.9); // 1..9: JSON forbids leading zeros
+    for (let k = 1; k < len; k++) {
+      d += digitChar(random());
+    }
+    const e = Math.floor(random() * 620) - 320;
+    cases.push(`${d}e${e}`);
+  }
+  // Subnormal cluster.
+  for (let i = 0; i < 40; i++) {
+    const len = 1 + Math.floor(random() * 8);
+    let d = "";
+    for (let k = 0; k < len; k++) {
+      d += digitChar(random());
+    }
+    const e = -(320 + Math.floor(random() * 5));
+    cases.push(`0.${d}e${e}`);
+  }
+  // Power-of-two boundary integers.
+  for (const bits of [52, 53, 62, 63, 64]) {
+    const base = 2n ** BigInt(bits);
+    for (const off of [-2n, -1n, 0n, 1n, 2n]) {
+      cases.push((base + off).toString());
+    }
+  }
+  // Random pure integers, in and out of i64 range.
+  for (let i = 0; i < 30; i++) {
+    const len = 1 + Math.floor(random() * 25);
+    let d = digitChar(random() * 0.9 + 0.05); // 1..9 leading
+    for (let k = 1; k < len; k++) {
+      d += digitChar(random());
+    }
+    cases.push(random() < 0.5 ? "-" + d : d);
+  }
+  // Doubles from Node's own shortest repr (includes e-notation inputs).
+  for (let i = 0; i < 20; i++) {
+    const v = (random() * 2 - 1) * 10 ** (random() * 600 - 300);
+    cases.push(String(v));
+  }
+  // Hand-picked specials.
+  cases.push(
+    "0",
+    "-0",
+    "0.0",
+    "-0.0",
+    "1e999",
+    "-1e999",
+    "1e-999",
+    "9007199254740993",
+    "9223372036854775807",
+    "-9223372036854775808",
+    String(1.7976931348623157e308),
+    String(2.2250738585072014e-308),
+    String(Number.MIN_VALUE),
+    "0.0000001",
+  );
+  // The push width is fixed; keep only cases that fit.
+  return cases.filter((c) => c.length <= WIDTH - 2);
+}
+
+describe("json number fuzz vs Node", () => {
+  const cases = fuzzCases();
+
+  it(`parses and re-serializes ${cases.length} cases bit-exactly`, async () => {
+    // The library without its demo section, plus the generated driver.
+    const lib = jsonSource();
+    const cut = lib.indexOf("// ----------------------------------------------------------------- demo --");
+    assert.ok(cut > 0, "demo section marker not found in json.rho");
+    const source = lib.slice(0, cut) + "\n" + pushCaseLines(cases) + "\n";
+    const compiled = compile(source);
+    assert.equal(
+      compiled.ok,
+      true,
+      `fuzz program failed to compile:\n${compiled.diagnostics
+        .map((d) => d.message)
+        .join("\n")}`,
+    );
+    const stdout = { text: "" };
+    const instance = await instantiateRho(compiled.wasm.slice(), (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    });
+    assert.equal(instance.exports.main(), 0);
+    assert.equal(instance.exports.__rho_live_objects(), 0, "fuzz leaked");
+
+    const lines = stdout.text.split("\n");
+    if (lines[lines.length - 1] === "") lines.pop();
+    assert.equal(lines.length, cases.length, "one output line per case");
+
+    let checked = 0;
+    for (let i = 0; i < cases.length; i++) {
+      const digits = cases[i];
+      const rhoText = lines[i];
+      assert.ok(!rhoText.startsWith("!"), `case ${digits} failed to parse`);
+      if (/^-?\d+$/.test(digits) && digits !== "-0") {
+        // Integer law: fits i64 -> exact decimal out.
+        const v = BigInt(digits);
+        if (
+          v >= -(2n ** 63n) &&
+          v <= 2n ** 63n - 1n
+        ) {
+          assert.equal(BigInt(rhoText), v, `integer case ${digits}`);
+          checked += 1;
+          continue;
+        }
+      }
+      // Float law: the printed decimal denotes the identical double.
+      const expected = JSON.parse(digits);
+      const actual = Number(rhoText);
+      assert.ok(
+        Object.is(actual, expected),
+        `float case ${digits}: rho printed ${rhoText} (=${actual}), Node gives ${expected}`,
+      );
+      // The printed form must itself be valid JSON that parses back.
+      assert.ok(
+        Object.is(JSON.parse(rhoText), expected),
+        `reparse of ${rhoText} diverged from ${expected}`,
+      );
+      checked += 1;
+    }
+    assert.ok(checked >= cases.length);
+  });
+});
+
+// ---------------------------------------------------------- measurements --
+
+describe("json demo measurements (reported, not asserted hard)", () => {
+  it("compile time, wasm size, and the ~55 KB parse microbench", async () => {
+    const report = [];
+
+    const t0 = performance.now();
+    const single = compile(jsonSource());
+    const compileMs = performance.now() - t0;
+    assert.equal(single.ok, true);
+    report.push(`compile demo/json.rho: ${compileMs.toFixed(1)} ms`);
+    report.push(`wasm size (library): ${single.wasm.length.toLocaleString("en-US")} bytes`);
+
+    const tB0 = performance.now();
+    const bench = compileProject(readFileSync(join(demoDir, "bench-json.rho"), "utf8"), {
+      path: join(demoDir, "bench-json.rho"),
+      resolve: diskResolver(),
+    });
+    const benchCompileMs = performance.now() - tB0;
+    assert.equal(bench.result.ok, true);
+    report.push(
+      `compile demo/bench-json.rho (+json.rho): ${benchCompileMs.toFixed(1)} ms`,
+    );
+    report.push(
+      `wasm size (bench): ${bench.result.wasm.length.toLocaleString("en-US")} bytes`,
+    );
+
+    const sink = (chunk, fd) => {
+      if (fd === 2) process.stderr.write(chunk);
+    };
+    const runOnce = async () => {
+      const instance = await instantiateRho(bench.result.wasm.slice(), sink);
+      const t = performance.now();
+      const value = instance.exports.main();
+      return { ms: performance.now() - t, value, live: instance.exports.__rho_live_objects() };
+    };
+    await runOnce(); // warmup
+    const runs = [];
+    for (let i = 0; i < 5; i++) {
+      runs.push(await runOnce());
+    }
+    const best = runs.reduce((a, b) => (b.ms < a.ms ? b : a));
+    assert.equal(best.value, 55301, "bench checksum (document size)");
+    assert.equal(best.live, 0, "bench leaked");
+
+    // Build-only baseline: same document, no parsing.
+    const buildProj = compileProject(
+      readFileSync(join(demoDir, "bench-build.rho"), "utf8"),
+      {
+        path: join(demoDir, "bench-build.rho"),
+        resolve: diskResolver(),
+      },
+    );
+    assert.equal(buildProj.result.ok, true);
+    const buildInstance = await instantiateRho(
+      buildProj.result.wasm.slice(),
+      sink,
+    );
+    const tBuild = performance.now();
+    buildInstance.exports.main();
+    const buildMs = performance.now() - tBuild;
+
+    const perRound = (best.ms - buildMs) / 10;
+    report.push(
+      `bench (node): build 55,301-byte doc + 10x (parse + serialize + depth) = ${best.ms.toFixed(
+        1,
+      )} ms total; build alone ${buildMs.toFixed(2)} ms; ~${perRound.toFixed(
+        2,
+      )} ms per round (~${((55301 / 1024 / perRound) * 1000).toFixed(
+        0,
+      )} KB/s parsed and re-serialized)`,
+    );
+
+    const wasmtime = spawnSync("wasmtime", ["--version"], { encoding: "utf8" });
+    if (!wasmtime.error && wasmtime.status === 0) {
+      const walls = [];
+      for (let i = 0; i < 3; i++) {
+        const t = performance.now();
+        const proc = runCli(["run", join("demo", "bench-json.rho"), "--wasmtime"]);
+        walls.push(performance.now() - t);
+        // The exit status is main()'s return truncated to the low byte: the
+        // document size 55301 & 255 is 5, so status 5 IS the success value
+        // (the wasmtime path cannot print a quiet program's return value).
+        assert.equal(proc.status, 5, "wasmtime bench exit status = size & 255");
+      }
+      report.push(
+        `bench (wasmtime incl. startup): min ${Math.min(...walls).toFixed(0)} ms of 3`,
+      );
+    } else {
+      report.push("bench (wasmtime): skipped, no wasmtime on PATH");
+    }
+
+    console.log("---- json demo measurements ----");
+    for (const line of report) {
+      console.log(line);
+    }
+  });
+});

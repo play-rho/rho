@@ -1,0 +1,16 @@
+// Micro-bench: interpolation fold with 12 string operands, 50_000 times.
+// Constant 18-byte result: if the fold is linear in total length, this costs
+// roughly (18/3) x the 2-operand probe, not 6x its concat count.
+
+fn main() -> i32 {
+  let t = "ab";
+  let mut acc = 0;
+  let mut i = 0;
+  let mut s = "";
+  while i < 50_000 {
+    s = "${t}a${t}b${t}c${t}d${t}e${t}f";
+    acc += s.len();
+    i += 1;
+  }
+  acc
+}

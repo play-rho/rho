@@ -1,0 +1,21 @@
+// Feature-cost probe: baseline plus a struct with two fields.
+
+struct Point {
+  x: i32,
+  y: i32,
+}
+
+fn work(n: i32) -> i32 {
+  let mut acc = 0;
+  let mut i = 0;
+  while i < n {
+    let p = Point { x: i, y: i * 2 };
+    acc += p.x + p.y;
+    i += 1;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  work(10)
+}

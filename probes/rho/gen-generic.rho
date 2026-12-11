@@ -1,0 +1,15 @@
+// Generic vs concrete: generic `id[T]` in a 1M-iteration loop.
+
+fn id[T](x: T) -> T {
+  x
+}
+
+fn main() -> i32 {
+  let mut acc = 1;
+  let mut i = 0;
+  while i < 1_000_000 {
+    acc = id(acc);
+    i += 1;
+  }
+  acc
+}

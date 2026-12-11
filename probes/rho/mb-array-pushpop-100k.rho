@@ -1,0 +1,15 @@
+// Micro-bench: Array[i32] push 100_000 then pop all.
+
+fn main() -> i32 {
+  let a: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 100_000 {
+    a.push(i);
+    i += 1;
+  }
+  let mut acc = 0;
+  while a.len() > 0 {
+    acc += a.pop();
+  }
+  acc
+}

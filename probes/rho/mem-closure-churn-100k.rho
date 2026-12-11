@@ -1,0 +1,13 @@
+// Memory probe: create and drop 100_000 capturing closures.
+
+fn main() -> i32 {
+  let base = 7;
+  let mut acc = 0;
+  let mut i = 0;
+  while i < 100_000 {
+    let f = fn(x: i32) -> i32 { x + base };
+    acc += f(1);
+    i += 1;
+  }
+  acc
+}

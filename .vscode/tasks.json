@@ -1,0 +1,16 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      // The extension runs the language server from its build output.
+      "label": "rho: build extension",
+      "type": "shell",
+      "command": "pnpm --filter @play-rho/lsp --filter rho build",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "build",
+      "problemMatcher": "$tsc"
+    }
+  ]
+}

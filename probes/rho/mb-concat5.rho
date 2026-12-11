@@ -1,0 +1,14 @@
+// Micro-bench: 5-operand concat chain, 50_000 times (same fold as interp).
+
+fn main() -> i32 {
+  let t = "xyz";
+  let mut acc = 0;
+  let mut i = 0;
+  let mut s = "";
+  while i < 50_000 {
+    s = "a" + t + "bc" + t + "de";
+    acc += s.len();
+    i += 1;
+  }
+  acc
+}

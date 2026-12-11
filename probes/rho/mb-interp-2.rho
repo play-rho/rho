@@ -1,0 +1,15 @@
+// Micro-bench: interpolation fold with 2 string operands, 50_000 times.
+// Constant 3-byte result: time per fold shows the per-concat overhead.
+
+fn main() -> i32 {
+  let t = "ab";
+  let mut acc = 0;
+  let mut i = 0;
+  let mut s = "";
+  while i < 50_000 {
+    s = "x${t}";
+    acc += s.len();
+    i += 1;
+  }
+  acc
+}

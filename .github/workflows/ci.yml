@@ -1,0 +1,36 @@
+# Build, type-check and test every package on every push and pull request.
+# The site tests load the built website in headless Chrome; GitHub's Ubuntu
+# runners ship Chrome, so no browser needs to be installed.
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build, type-check and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # pnpm/action-setup reads the version from the `packageManager` field.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm test
+
+      # Runs every benchmark program and checks its result and heap.
+      - run: node bench/run.mjs

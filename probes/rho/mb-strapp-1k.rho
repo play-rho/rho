@@ -1,0 +1,11 @@
+// Micro-bench: `s += "abcde"` 1_000 times (amortized-growth check).
+
+fn main() -> i32 {
+  let mut s = "";
+  let mut i = 0;
+  while i < 1_000 {
+    s += "abcde";
+    i += 1;
+  }
+  s.len()
+}

@@ -1,29 +1,502 @@
 # rho
 
-A statically typed, WebAssembly-first programming language with deterministic reference-counted memory management.
+[![CI](https://github.com/play-rho/rho/actions/workflows/ci.yml/badge.svg)](https://github.com/play-rho/rho/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0a7f73.svg)](LICENSE)
+[![Website](https://img.shields.io/badge/website-play--rho.github.io%2Frho-0a7f73.svg)](https://play-rho.github.io/rho/)
 
-## Goals (0.1.x)
+A small, statically typed language that compiles to plain WebAssembly, with
+reference-counted memory: no garbage collector, no pauses, and modules from a
+few hundred bytes up — the emitted runtime is only what the program uses.
 
-- **Target**: Standard WebAssembly (linear memory + WASI), runnable on `wasmtime`, Node.js, and browsers.
-- **Memory Model**: Deterministic reference counting (Perceus/ARC-style IR pass) with object headers reserving both `strong_rc` and `weak_rc` from day one, keeping the IR and memory semantics portable to future native backends.
-- **Types**: Full Wasm numeric coverage (`i32`, `i64`, `f32`, `f64`), `bool`, `byte`, `char`, `string`, `unit`, algebraic data types (`struct`, `enum`), generics, traits, `weak[T]`, and built-in collections (`Array[T]`, `Map[K, V]`, `Set[T]`, `Bytes`, `Option[T]`, `Result[T, E]`).
-- **Ecosystem First**: 0.1.x is implemented in TypeScript under the `@play-rho/*` npm scope to deliver fast iteration, a responsive LSP, VS Code support, and a browser Playground. Self-hosting is planned for 0.2.x once the language stabilizes.
+**[Try it in your browser](https://play-rho.github.io/rho/playground/)** ·
+**[Website](https://play-rho.github.io/rho/)** ·
+[Language overview](spec/overview.md) · [Changelog](CHANGELOG.md)
 
-## Workspace Layout
+> rho is early work: the language and the tools still change often.
+> [Status](#status) lists exactly what works today and what does not.
 
-- `packages/compiler` (`@play-rho/compiler`) — Pure TypeScript compiler core (zero Node-only dependencies; runs in both Node.js and browsers).
-- `packages/cli` (`@play-rho/cli`) — The `rho` CLI (`build`, `run`, `test`, `fmt`, `check`).
-- `packages/lsp` (`@play-rho/lsp`) — Language Server Protocol implementation.
-- `spec/` — Concise language specification.
+## Why rho
 
-## Quick Start
+- **Deterministic memory.** Objects are reference-counted and freed the moment their last
+  owner goes away. There is no collector pass and no pause, and `weak[T]` observes a value
+  without keeping it alive.
+- **No null, no exceptions.** Absence is `Option[T]`, failure is `Result[T, E]`, and `?`
+  hands an error straight back to the caller.
+- **Data types, matched exhaustively.** `struct` and `enum` — with one or several payloads
+  per variant, generic if you like — taken apart by a `match` that must cover every value,
+  with or-patterns, guards, struct patterns, range patterns and float arms.
+- **Strict numbers.** `i32`, `i64`, `f32`, `f64`, `byte`, `bool`, `char` and `string`.
+  Nothing converts on its own; `as` converts what you ask for.
+- **Code is a value.** Closures capture by value — a captured `let mut` variable becomes
+  a shared cell — function types sit in parameters, fields and collection elements, and
+  your own generic types and functions are checked once per instantiation.
+- **One compiler, every tool.** The command line, the language server, the formatter and
+  the playground call the same package, written in TypeScript with no runtime dependencies.
+
+## A taste of the language
+
+```rho
+// `if` is an expression: the branch taken
+// is the value of the whole `if`.
+fn fib(n: i32) -> i32 {
+  if n <= 1 {
+    n
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+fn main() -> i32 {
+  fib(10)
+}
+```
+<!-- result: 55 -->
+
+Errors are values. `?` leaves the enclosing function early with the `Err`, so the happy
+path stays flat:
+
+```rho
+fn divide(a: i32, b: i32) -> Result[i32, string] {
+  if b == 0 {
+    return Result::Err("division by zero");
+  }
+  Result::Ok(a / b)
+}
+
+fn main() -> i32 {
+  match divide(84, 2) {
+    Result::Ok(value) => value,
+    Result::Err(_) => -1,
+  }
+}
+```
+<!-- result: 42 -->
+
+Control flow reads the same way. `for` walks exclusive and inclusive ranges and arrays,
+loop variables are immutable, and `match` takes variants apart or compares literals,
+with or-patterns, guards, struct patterns, range patterns and float arms available
+wherever they make sense:
+
+```rho
+enum Tree {
+  Tip,
+  Fork(Tree, i32, Tree),
+}
+
+fn sum(t: Tree) -> i32 {
+  match t {
+    Tree::Tip => 0,
+    Tree::Fork(left, value, right) => sum(left) + value + sum(right),
+  }
+}
+
+fn main() -> i32 {
+  let mut total = 0;
+  for n in 1..5 {
+    total += n;
+  }
+  total + sum(Tree::Fork(Tree::Tip, 20, Tree::Tip))
+}
+```
+<!-- result: 30 -->
+
+Closures and function types work anywhere a type does, and generic types and functions
+infer their type arguments from use — no type arguments at call sites:
+
+```rho
+struct Op[T] {
+  name: string,
+  apply: (T) -> T,
+}
+
+fn twice[T](v: T, f: (T) -> T) -> T {
+  f(f(v))
+}
+
+fn main() -> i32 {
+  let inc = Op { name: "inc", apply: fn(x: i32) -> i32 { x + 1 } };
+  twice(19, inc.apply)
+}
+```
+<!-- result: 21 -->
+
+A trait bound states what a generic function needs from its type parameter:
+`T: Shape` promises that every instantiation passes a type with an
+`impl Shape`, and the call `s.area()` dispatches statically to that impl —
+no vtables, no dynamic dispatch:
+
+```rho
+trait Shape {
+  fn area(self) -> i32;
+}
+
+struct Circle {
+  r: i32,
+}
+
+struct Square {
+  w: i32,
+}
+
+impl Shape for Circle {
+  fn area(self) -> i32 {
+    3 * self.r * self.r
+  }
+}
+
+impl Shape for Square {
+  fn area(self) -> i32 {
+    self.w * self.w
+  }
+}
+
+fn draw[T: Shape](s: T) -> i32 {
+  s.area()
+}
+
+fn main() -> i32 {
+  draw(Circle { r: 2 }) + draw(Square { w: 5 })
+}
+```
+<!-- result: 37 -->
+
+A program can also write while it runs. `println` and its siblings go out over WASI
+`fd_write`, in `rho run` as well as in the playground:
+
+```rho
+fn main() -> i32 {
+  for n in 1..5 {
+    println("${n} x ${n} = ${n * n}");
+  }
+  25
+}
+```
+<!-- result: 25 -->
+<!-- prints: 1 x 1 = 1 -->
+<!-- prints: 2 x 2 = 4 -->
+<!-- prints: 3 x 3 = 9 -->
+<!-- prints: 4 x 4 = 16 -->
+
+Every fenced program in this file is compiled and run by the test suite, straight from
+this file, checked against its `<!-- result: -->` and `<!-- prints: -->` annotations.
+
+A program can also span several files. An `import` names a `.rho` file relative to the
+importing file's directory, and the file's stem becomes the module's name:
+
+```text
+// main.rho
+import "vector.rho";
+
+fn main() -> i32 {
+  let p = vector::Point { x: 20, y: 22 };
+  vector::sum(p)
+}
+
+// vector.rho — sits next to main.rho
+struct Point {
+  x: i32,
+  y: i32,
+}
+
+fn sum(p: Point) -> i32 {
+  p.x + p.y
+}
+```
+
+The law:
+
+- Every imported item is used **qualified** — `vector::Item` for types, enums, traits
+  and structs, `vector::fn_name(...)` for functions, `vector::Color::Red` for enum
+  variants. Inside its own file an item keeps its plain name; from outside it is only
+  ever reached through the module's name. Two files can both define `helper` without
+  colliding.
+- There is **no flat re-export**: if `vector.rho` imports `math.rho`, the root does not
+  get `math::`. Each file imports what it uses; writing `math::add` without importing
+  `math.rho` is a diagnostic.
+- **Cycles are errors**: `circular import: a -> b -> a` names the chain. The same file
+  imported twice through different spellings (`"vector.rho"`, `"./vector.rho"`) is one
+  module.
+- Imported modules are checked too, and their diagnostics are reported under their own
+  file name. Generic functions declared in a module monomorphize per use site, across
+  module boundaries like local ones.
+- The **root file owns `main`**: a module that defines `main` is a diagnostic, and a
+  library file without one stays valid.
+- `rho build`, `rho check` and `rho run` resolve imports from disk, relative to the
+  input file. The playground and the website stay single-file: they compile one source
+  string, and an `import` there is a diagnostic.
+
+## Status
+
+Works today:
+
+- Functions with typed parameters, recursion and early `return`; monomorphic
+  self-recursive generic functions compile, and a runaway call overflows the stack at
+  run time — the depth limit is the embedder's (Node.js overflows near 7,000 frames;
+  wasmtime traps near 32,750)
+- `let`, `let mut`, assignment and every compound assignment: `+=`, `-=`, `*=`, `/=`, `%=`,
+  `&=`, `|=`, `^=`, `<<=`, `>>=`
+- `if`, `else if`, `else` and block expressions
+- `while`, `break` and `continue`; `for x in a..b` over exclusive ranges, `a..=b` over
+  inclusive ones (exact at `i64`'s bounds), `for x in array` over `Array[T]`, `for x in
+  set` over `Set[T]` (snapshotted at loop entry, unspecified hash-table order) and
+  `for b in bytes` over `Bytes`
+- `i32`, `i64`, `f32`, `f64`, `bool`, `char`, `string` and `unit`. Integer literals are
+  range-checked with a wrap window: an `i32` literal may spell anything in
+  `-2^31 .. 2^32-1` and the top half wraps (`2147483648` is `-2147483648`, `4294967295`
+  is `-1`); `i64` admits only its signed range, so its minimum is written
+  `-9223372036854775807i64 - 1`
+- `byte`, unsigned 8-bit: every arithmetic result is masked to the low 8 bits, `>>` shifts
+  in zeros, and `byte` literals carry a `byte` suffix (`200byte`)
+- Bitwise `&`, `|`, `^`, `<<` and `>>`, with a documented precedence order
+- `expr as Type` casts between the numeric types and `char`/`byte`: widening, wrapping
+  narrowing, float-to-int that truncates toward zero and saturates (never wraps), and
+  float-to-byte that clamps to 0..255
+- `struct`, including generic `struct Pair[T]`; `enum` with one or several payloads per
+  variant, including generic and recursive `enum Tree[T]`; exhaustive `match` on enum
+  values, struct patterns (`Point { x, y: py }`, with a `..` rest naming a subset of
+  fields: `Point { x, .. }`), range patterns (`1..=5`, `'a'..='z'`
+  over `i32`/`i64`/`byte`/`char`), or-patterns (`A(x) | B(x)`), arm guards
+  (`pat if cond => body`), and `match` on `i32`, `i64`, `byte`, `char`, `string`,
+  `bool` and float literals (floats and ranges always need a catch-all arm)
+- `trait`, `impl Trait for Type` for concrete types and for generic types
+  (`impl Draw for Wrap[T]`), inherent `impl` including generic `impl Pair[T] { ... }`, and
+  method calls resolved at compile time
+- Trait bounds on generic functions and on generic struct/enum type parameters:
+  `fn draw[T: Shape](x: T)` and `struct Box[T: Draw]` — every instantiation must pass a
+  type with an `impl` of each bounded trait, and a method call on the parameter dispatches
+  statically to that impl
+- Your own generics: `struct Pair[T]`, `enum Tree[T]`, `fn id[T](x: T) -> T` — type
+  arguments are always inferred from arguments and annotations, never written at call sites
+- Closures `fn(x: i32) -> i32 { ... }` and function types `(A, B) -> R` in parameter and
+  return positions, struct fields, enum payloads and collection elements; a bare function
+  name is a value; captures are by value and immutable, except that a captured `let mut`
+  variable becomes a shared cell the closure and the enclosing function both read and
+  write; method values (`h.op` with the receiver captured by value) turn any impl or
+  trait method into a function value
+- Built-in `Option[T]`, `Result[T, E]` and the `?` operator
+- `Array[T]`; `Map[K, V]` and `Set[T]` as hash tables with `remove`, whose keys and Set
+  elements are restricted to `string`, `i32`, `i64`, `byte`, `char` and `bool` — Array
+  elements and Map values hold any type, including `i64` and `f64`; `Map.keys()` and
+  `Map.values()` return snapshot arrays; `Bytes`
+- `weak[T]` with `weak_new` and `weak_upgrade`
+- String concatenation with `+`, interpolation `"${expr}"` for the primitive types,
+  string equality and `.len()`. In literals `\xNN` spells the Latin-1 scalar re-encoded
+  as UTF-8, so `"\xFF"` has length 2, not 1
+- Printing: `print`, `println`, `eprint` and `eprintln` over WASI `fd_write`, in `rho run`
+  (Node.js and `--wasmtime`) and in the playground
+- Input: `read_line()` returns one line of stdin without the newline; `rho run` reads
+  piped stdin (Ctrl-D ends interactive input) and the playground has an input box
+- Shortest round-trip float formatting with no exponent: `1.0` prints as `1`, `3.5` as
+  `3.5`, and huge floats spell out every digit
+- A command line, a formatter, a language server and a browser playground
+- Multi-file programs: `import "vector.rho";` with qualified access (`vector::Item`,
+  `vector::fn(...)`), resolved relative to the importing file by the CLI and the
+  language server
+
+Does not exist yet:
+
+- Dynamic dispatch: trait impls and bounds are resolved entirely at compile time, and
+  methods never dispatch through vtables or trait objects
+- Tuples and operator overloading
+- `for` directly over a `Map` — iterate `m.keys()` or `m.values()` instead, which return
+  snapshot arrays of the live entries in unspecified hash-table order
+- Packages on npm and an extension on the VS Code Marketplace
+
+## Get started
+
+The packages are not on npm yet, so start from a checkout. You need Node.js 24 and
+pnpm 10.
 
 ```bash
+git clone https://github.com/play-rho/rho.git
+cd rho
 pnpm install
 pnpm build
-pnpm test
+
+node packages/cli/dist/cli.js run examples/01-fibonacci.rho
+# 55
+node packages/cli/dist/cli.js check examples/03-result.rho
+# examples/03-result.rho: ok
 ```
+
+`rho run` executes the compiled module with the WebAssembly engine built into Node.js and
+exits with the status `main()` returned, truncated to 0..255 like any POSIX process. With
+[wasmtime](https://wasmtime.dev/) on your `PATH`, `rho run <file> --wasmtime` runs the same
+module there as a WASI command instead: the module carries a generated `_start` wrapper
+that calls `main()` and hands its result to `proc_exit`, so both paths exit alike. Wasmtime
+itself refuses to relay statuses of 126..255, treating them as shell-reserved; such runs end
+in its error rather than a status.
+
+Or skip the terminal: the [playground](https://play-rho.github.io/rho/playground/) runs the
+same compiler in your browser. Its editor has the language server's analysis behind it:
+<kbd>Ctrl</kbd>+<kbd>Space</kbd> lists the keywords, builtin functions and the identifiers in
+scope at the caret — after a dot it lists what the receiver actually has, from user-declared
+impl methods to the built-in `string`/`Array`/`Map`/`Set` methods with the concrete type
+arguments spelled out — resting the mouse on a name shows its type or signature, every use
+of the symbol under the caret lights up in the editor, and diagnostics
+are underlined at their ranges. <kbd>F2</kbd> renames the symbol at the caret across all its
+uses, shadowing respected, and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> — or the Format
+button — reformats the program, refusing and leaving the text untouched when a comment would
+have to move. An outline panel beside the editor lists the program's
+functions, structs, enums, traits and impl blocks with their members: clicking an entry
+places the caret at the declaration, and the entry holding the caret stays highlighted as
+it moves.
+
+## Tools
+
+| Command | Does |
+| --- | --- |
+| `rho build <file.rho> [-o <out.wasm>]` | Compile to a WebAssembly binary |
+| `rho check <file.rho>` | Type-check without emitting a module |
+| `rho run <file.rho> [--wasmtime]` | Compile and run `main()` |
+| `rho test [paths...] [--list] [--wasmtime]` | Run `*.test.rho` files and check their headers |
+| `rho fmt [paths...] [--check]` | Format `*.rho` files in place, or check that they are formatted |
+
+The formatter never drops a comment. When it cannot place one without moving it, for example
+a comment inside an expression, it leaves the file untouched and says so.
+
+Beyond the showcased examples, `demo/` carries a complete JSON tool written in rho and
+tested through the real toolchain: a parser with positioned error values, a canonical
+serializer (byte-sorted members, shortest round-trip floats via exact decimal
+conversion), and structural equality. `rho run demo/main.rho` shows it, `rho test demo/`
+runs its fixtures, and `tools/demo.test.mjs` — part of `pnpm test` — fuzzes its number
+handling against the host's JSON parser, runs both engines, and leak-checks. Its README
+records the language workarounds the program needed.
+
+`rho fmt` takes any number of paths: each file argument is formatted as given, each directory
+is searched for `*.rho` files the way `rho test` searches for `*.test.rho` files (recursive,
+skipping `node_modules`, `build`, `dist` and hidden directories), and with no paths the current
+directory is searched. Every rewritten file is reported with a `formatted <path>` line and the
+run ends with a summary. `--check` writes nothing: each file that is not formatted — or holds a
+comment the formatter cannot place — is named with a one-line reason, and the exit status is 1
+when any file fails the check.
+
+`rho test` is the test runner for the header convention the files in `examples/` already use.
+With no paths it walks the current directory for `*.test.rho` files — skipping `node_modules`,
+`build`, `dist` and hidden directories — and each path argument is one file to run as given or
+a directory to search the same way (`--list` only names what was found). Every file must
+compile and run without trapping; a `// expect:` header states what `main()` must return, and
+repeated `// expect-print:` lines state the program's whole stdout:
+
+```rho
+// title: Arithmetic holds
+// expect: 5
+// expect-print: 2 + 3 = 5
+
+fn main() -> i32 {
+  println("2 + 3 = ${2 + 3}");
+  2 + 3
+}
+```
+<!-- result: 5 -->
+<!-- prints: 2 + 3 = 5 -->
+
+Each file reports one line — `✔ name` when it passes, `✘ name — reason` when it does not —
+followed by an `N passed, M failed` summary; the exit status is 0 only when everything
+passed, and 1 when nothing was found at all. `name` is the file's `// title:`, or its path
+relative to the current directory. `--wasmtime` runs the same checks through an external
+wasmtime, where the only relayed value of `main()` is the exit status it handed to
+`proc_exit`, so only values in the low byte can be checked there.
+
+`@play-rho/lsp` is a language server (`rho-lsp`) with diagnostics, hover, go to definition,
+completion (type-aware after a dot: impl methods, built-in collection methods with concrete
+type arguments), document symbols, document highlights (every use of the caret symbol,
+read/write classified where provable), references, rename (with `prepareRename`) and
+whole-document
+formatting. Go to definition crosses imports: a qualified reference
+(`vector::Item`, the module segment, or the import line itself) opens the imported file at
+the declaration. Rename and references work within the open document: a module-qualified
+name reports as not renamable instead of half-renaming. Formatting follows the same
+contract as `rho fmt`: a comment the formatter cannot place leaves the text untouched.
+It speaks JSON-RPC over stdio and has no runtime dependencies. The pure
+analysis behind hover, completion, document symbols, references, rename and diagnostics
+lives in the package's
+`analysis` entry, which is free of Node APIs and takes the compiler as a parameter — the
+playground imports the same module, so the browser editor and the server cannot drift apart.
+
+## Packages
+
+| Package | Path | What it is | Status |
+| --- | --- | --- | --- |
+| `@play-rho/compiler` | `packages/compiler` | Lexer, error-recovering parser, type checker, IR, reference-counting pass, WebAssembly emitter | Tested |
+| `@play-rho/cli` | `packages/cli` | The `rho` command | Tested, each test starting the real command |
+| `@play-rho/lsp` | `packages/lsp` | The language server, plus the Node-free analysis the playground shares | Tested |
+| `@play-rho/playground` | `packages/playground` | Runner, highlighter, editor, share links and the language services (completions, hover, outline) for the playground | Tested |
+| `rho` | `packages/vscode` | VS Code extension: syntax highlighting and a language-server client | Headless tests against the real language server plus a real-host smoke test (`pnpm --filter rho smoke`); not on the Marketplace |
+| `@play-rho/site` | `packages/site` | The website: landing page and playground | Tested in headless Chrome |
+
+## Benchmarks
+
+```bash
+pnpm build
+node bench/run.mjs
+```
+
+The programs live in `examples/bench/`. For each one the runner reports the compile time,
+the module size, the time to instantiate and run it in Node.js, the value `main()` returned
+and the number of heap objects still alive afterwards, which is always 0. With `wasmtime` on
+your `PATH` it also times each module there.
+
+## Repository layout
+
+```
+examples/          Showcased rho programs; examples/bench/ holds the benchmarks
+packages/compiler  The compiler
+packages/cli       The rho command
+packages/lsp       The language server
+packages/playground  Playground building blocks
+packages/vscode    VS Code extension
+packages/site      Website (landing page and playground), published to GitHub Pages
+bench/             Benchmark runner
+tools/             Shared build helpers and the tests for examples/ and this file
+spec/              Language overview
+```
+
+## Development
+
+```bash
+pnpm build        # compile every package and build the website into packages/site/dist
+pnpm test         # unit tests, end-to-end WebAssembly runs, CLI, LSP, website
+pnpm typecheck
+```
+
+A few rules the repository keeps:
+
+- **`examples/*.rho` are the only place showcased programs are written.** The README's first
+  program, the playground, the website and the benchmarks all read them, and
+  `tools/examples.test.mjs` compiles and runs every one, checks the value in its
+  `// expect:` header, checks the stdout lines in its `// expect-print:` header when it has
+  one, and checks that it is already in formatted form.
+- **Every fenced `rho` block in this README is compiled**, and run when it has a `main`. A
+  `<!-- result: N -->` comment after a block states what `main()` must return, and
+  `<!-- prints: ... -->` comments state what it writes to stdout.
+- **The website only uses relative URLs**, so it works from GitHub Pages' `/rho/` sub-path
+  as well as from a local preview. Page scripts load the compiler lazily from
+  `assets/compiler.js`.
+
+To look at the website locally:
+
+```bash
+pnpm --filter @play-rho/site build
+pnpm --filter @play-rho/site preview        # http://127.0.0.1:4173/
+node packages/site/test/browser.mjs --out /tmp/rho-site   # screenshots for review
+```
+
+## Roadmap
+
+1. **0.1: close the gaps.** Output, strings, generic types, closures, `for` loops,
+   trait bounds, multi-file programs and the missing operators and patterns have landed,
+   each with its tests — the 0.1 pattern work is complete: `match` has or-patterns,
+   guards, struct patterns with `..` rest, range patterns and float arms.
+2. **0.2: compile rho with rho.** Once the language stops moving, the compiler is rewritten
+   in rho and compiles itself to WebAssembly.
+
+## History
+
+rho is a from-scratch restart. The two earlier lines of the project, which aimed at
+self-hosting and native backends first, are kept on the branches
+`backup/first-pass` and `backup/second-pass`.
 
 ## License
 
-MIT
+[MIT](LICENSE)

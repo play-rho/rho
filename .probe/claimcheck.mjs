@@ -1,0 +1,438 @@
+// Final claim-check suite for rho 0.1.x — one probe per language claim.
+// Green = claim verified through the REAL pipeline (compile + run + leak check).
+// Usage: node claimcheck.mjs [filter]
+import { compile, instantiateRho } from "../packages/compiler/dist/src/index.js";
+
+// 2000-arm literal match on a loop-computed scrutinee: the arm chain lowers
+// iteratively, so deep matches compile and run (and stay leak-free).
+const deepMatchSrc = (() => {
+  let s = "fn main() -> i32 {\n  let mut n = 0;\n  for i in 0..3 {\n    n = i;\n  }\n  match n {\n";
+  for (let k = 0; k < 2000; k++) s += `    ${k} => ${k},\n`;
+  s += "    _ => -1,\n  }\n}\n";
+  return s;
+})();
+
+// Each probe: name, source, expected stdout (string, may be ""), expected main() return.
+const P = [
+  // ---- printing & strings ----
+  ["print/int", 'fn main() -> i32 {\n  println(42);\n  return 0;\n}\n', "42\n", 0],
+  ["print/float-3.5", 'fn main() -> i32 {\n  println(3.5);\n  return 0;\n}\n', "3.5\n", 0],
+  ["print/float-1.0", 'fn main() -> i32 {\n  println(1.0);\n  return 0;\n}\n', "1\n", 0],
+  ["print/float-neg", 'fn main() -> i32 {\n  println(-0.5);\n  return 0;\n}\n', "-0.5\n", 0],
+  ["print/f32", 'fn main() -> i32 {\n  let f: f32 = 0.1;\n  println(f);\n  return 0;\n}\n', "0.1\n", 0],
+  ["print/eprint", 'fn main() -> i32 {\n  eprintln("to stderr");\n  return 0;\n}\n', "to stderr\n", 0],
+  ["print/interp-all", 'fn main() -> i32 {\n  let i: i64 = 7;\n  let f: f64 = 2.5;\n  print("i" + "${i}" + " f" + "${f}" + " c" + "${\'q\'}" + " b" + "${true}");\n  return 0;\n}\n', "i7 f2.5 cq btrue", 0],
+  ["interp/braces", 'fn main() -> i32 {\n  let s = "x=${ {5} }";\n  if s == "x=5" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["interp/struct-literal", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let s = "v=${ P { x: 9 }.x }";\n  if s == "v=9" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["print/byte-value", 'fn main() -> i32 {\n  let b: byte = 200;\n  let c: byte = 100;\n  println(b + c);\n  return 0;\n}\n', "44\n", 0],
+  ["string/eq-and-concat", 'fn main() -> i32 {\n  let s = "a" + "b" + "c";\n  if s == "abc" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["string/len", 'fn main() -> i32 {\n  let s = "héllo";\n  return s.len();\n}\n', "", 6],
+
+  // ---- for loops & ranges ----
+  ["for/range-exclusive", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 0..5 {\n    s += x;\n  }\n  return s;\n}\n', "", 10],
+  ["for/range-inclusive", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 1..=4 {\n    s += x;\n  }\n  return s;\n}\n', "", 10],
+  ["for/range-i64", 'fn main() -> i64 {\n  let mut s: i64 = 0;\n  for x in 0i64..3 {\n    s += x;\n  }\n  return s;\n}\n', "", 3n],
+  ["for/range-empty", 'fn main() -> i32 {\n  let mut s = 5;\n  for x in 3..3 {\n    s = 99;\n  }\n  return s;\n}\n', "", 5],
+  ["for/array", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(10);\n  a.push(20);\n  let mut s = 0;\n  for v in a {\n    s += v;\n  }\n  return s;\n}\n', "", 30],
+  ["for/array-strings-no-leak", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  a.push("x");\n  a.push("yy");\n  let mut n = 0;\n  for s in a {\n    n += s.len();\n  }\n  return n;\n}\n', "", 3],
+  ["for/break-continue", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 0..10 {\n    if x == 3 {\n      continue;\n    }\n    if x == 6 {\n      break;\n    }\n    s += x;\n  }\n  return s;\n}\n', "", 12],
+
+  // ---- bitwise / shifts / compound assigns / byte law ----
+  ["bit/precedence", 'fn main() -> i32 {\n  return 1 | 2 ^ 3 & 4;\n}\n', "", 3],
+  ["bit/shift-add", 'fn main() -> i32 {\n  return 1 << 2 + 3;\n}\n', "", 32],
+  ["bit/arith-shift", 'fn main() -> i32 {\n  let x: i32 = -8;\n  return x >> 1;\n}\n', "", -4],
+  ["bit/i64-xor", 'fn main() -> i64 {\n  let a: i64 = 12;\n  return a ^ 10;\n}\n', "", 6],
+  ["compound/all", 'fn main() -> i32 {\n  let mut x = 2;\n  x *= 3;\n  x += 4;\n  x <<= 2;\n  x /= 5;\n  x += 1;\n  x %= 7;\n  return x;\n}\n', "", 2],
+  ["compound/byte-law", 'fn main() -> i32 {\n  let mut b: byte = 200;\n  b += 100;\n  return b as i32;\n}\n', "", 44],
+  ["compound/byte-shl", 'fn main() -> i32 {\n  let b: byte = 200;\n  return (b << 1) as i32;\n}\n', "", 144],
+  ["hex/suffix-byte", 'fn main() -> i32 {\n  let b = 0xFFbyte;\n  return b as i32;\n}\n', "", 255],
+  ["hex/suffix-f64", 'fn main() -> i32 {\n  println(0xFFf64);\n  return 0;\n}\n', "255\n", 0],
+
+  // ---- casts ----
+  ["cast/i32-to-i64", 'fn main() -> i64 {\n  let x: i32 = -5;\n  return x as i64;\n}\n', "", -5n],
+  ["cast/i64-wrap", 'fn main() -> i32 {\n  let x: i64 = 4294967297;\n  return x as i32;\n}\n', "", 1],
+  ["cast/float-sat", 'fn main() -> i32 {\n  let f: f64 = 1e300;\n  return f as i32;\n}\n', "", 2147483647],
+  ["cast/float-nan", 'fn main() -> i32 {\n  let f: f64 = 0.0 / 0.0;\n  return f as i32;\n}\n', "", 0],
+  ["cast/trunc-toward-zero", 'fn main() -> i32 {\n  let f: f64 = -3.9;\n  return f as i32;\n}\n', "", -3],
+  ["cast/int-to-float", 'fn main() -> i32 {\n  let x: i32 = 7;\n  let f = x as f64;\n  if f == 7.0 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["cast/into-byte-clamp", 'fn main() -> i32 {\n  let f: f64 = 300.9;\n  return f as byte as i32;\n}\n', "", 255],
+  ["cast/int-to-byte-mask", 'fn main() -> i32 {\n  let x: i32 = 300;\n  return x as byte as i32;\n}\n', "", 44],
+  ["cast/byte-to-char", 'fn main() -> i32 {\n  let b: byte = 65;\n  let c = b as char;\n  if c == \'A\' {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+
+  // ---- match ----
+  ["match/i32-lit", 'fn main() -> i32 {\n  let x = 2;\n  match x {\n    1 => {\n      return 10;\n    }\n    2 => {\n      return 20;\n    }\n    _ => {\n      return 30;\n    }\n  }\n}\n', "", 20],
+  ["match/string-lit", 'fn main() -> i32 {\n  let s = "hi";\n  match s {\n    "hi" => {\n      return 1;\n    }\n    _ => {\n      return 2;\n    }\n  }\n}\n', "", 1],
+  ["match/bool-both", 'fn main() -> i32 {\n  let b = false;\n  match b {\n    true => {\n      return 1;\n    }\n    false => {\n      return 2;\n    }\n  }\n}\n', "", 2],
+  ["match/nested", 'enum Inner {\n  A(i32),\n  B\n}\nenum Outer {\n  W(Inner),\n  Z\n}\nfn main() -> i32 {\n  let o = Outer::W(Inner::A(5));\n  match o {\n    Outer::W(Inner::A(n)) => {\n      return n;\n    }\n    Outer::W(Inner::B) => {\n      return 0;\n    }\n    Outer::Z => {\n      return 0;\n    }\n    _ => {\n      return 0;\n    }\n  }\n}\n', "", 5],
+  ["match/multi-payload", 'enum E {\n  Two(i32, i32),\n  One(i32)\n}\nfn main() -> i32 {\n  match E::Two(20, 22) {\n    E::Two(a, b) => {\n      return a + b;\n    }\n    E::One(v) => {\n      return v;\n    }\n  }\n}\n', "", 42],
+  ["match/multi-payload-heap-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let e = E::Pair("abc", 4);\n  match e {\n    E::Pair(s, n) => {\n      return s.len() + n;\n    }\n    E::None2 => {\n      return 0;\n    }\n  }\n}\n', "", 7],
+  ["match/nested-literal", 'enum I {\n  V(i32)\n}\nenum O {\n  W(I)\n}\nfn main() -> i32 {\n  let o = O::W(I::V(9));\n  match o {\n    O::W(I::V(9)) => {\n      return 1;\n    }\n    O::W(_) => {\n      return 2;\n    }\n  }\n}\n', "", 1],
+  ["match/deep-2000-arms", deepMatchSrc, "", 2],
+  // A statement match whose arm blocks end in `return` has no tail, so the
+  // lowerer writes a default into the match's i64 carrier. That default must
+  // be an i64 zero — an i32 one fails engine-side wasm validation.
+  ["match/stmt-return-i64", 'fn pick(n: i64) -> i64 {\n  match n {\n    0 => {\n      return 5;\n    }\n    _ => {\n      return 6;\n    }\n  }\n}\nfn main() -> i64 {\n  return pick(0) + pick(3) * 10;\n}\n', "", 65n],
+  // Enum-payload arms with early returns exercise the same carrier default.
+  ["match/enum-early-return-i64", 'enum Opt {\n  Some(i64),\n  None\n}\nfn unwrap(o: Opt) -> i64 {\n  match o {\n    Opt::Some(v) => {\n      return v;\n    }\n    Opt::None => {\n      return -1;\n    }\n  }\n}\nfn main() -> i64 {\n  return unwrap(Opt::Some(41)) + 1;\n}\n', "", 42n],
+
+  // String character access: iteration, char-indexed lookup, char vs byte
+  // counts, the snapshot law, and Bytes keys hashing/comparing by content.
+  ["string/for-accents", 'fn main() -> i32 {\n  let mut n = 0;\n  for c in "héllo" {\n    n += c as i32 / 100;\n  }\n  return n;\n}\n', "", 6],
+  ["string/char-at-none", 'fn main() -> i32 {\n  let s = "héllo";\n  match s.char_at(1) {\n    Some(c) => {\n      return c as i32;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 233],
+  ["string/char-at-out-of-range", 'fn main() -> i32 {\n  let s = "hé";\n  match s.char_at(2) {\n    Some(_) => {\n      return 1;\n    }\n    None => {\n      return 2;\n    }\n  }\n}\n', "", 2],
+  ["string/chars-count-vs-len", 'fn main() -> i32 {\n  let s = "😀😀";\n  return s.chars_count() * 100 + s.len();\n}\n', "", 208],
+  ["string/chars-snapshot", 'fn main() -> i32 {\n  let cs = "aé😀".chars();\n  return cs.len() * 10 + cs.get(1) as i32 / 100;\n}\n', "", 32],
+  ["bytes/map-key-content-eq", 'fn main() -> i32 {\n  let mut m: Map[Bytes, i32] = map_new();\n  let mut k1 = bytes_new();\n  k1.push(104);\n  let mut k2 = bytes_new();\n  k2.push(104);\n  m.set(k1, 5);\n  m.set(k2, 7);\n  let mut probe = bytes_new();\n  probe.push(104);\n  match m.get(probe) {\n    Some(v) => {\n      return m.len() * 10 + v;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 17],
+
+  // ---- closures & function values ----
+  // Method value: `h.op` is a closure over a by-value copy of the receiver.
+  ["mval/struct-receiver", 'struct Counter {\n  n: i32\n}\nimpl Counter {\n  fn bump(self) -> i32 {\n    return self.n + 1;\n  }\n}\nfn main() -> i32 {\n  let c = Counter {\n    n: 41\n  };\n  let f = c.bump;\n  return f() + f();\n}\n', "", 84],
+  // Mutable capture: the closure and the enclosing function share one cell.
+  ["mutcap/increment", 'fn main() -> i32 {\n  let mut x = 0;\n  let inc = fn() -> unit {\n    x += 1;\n  };\n  inc();\n  inc();\n  x = 40;\n  return x;\n}\n', "", 40],
+  // Two closures over one cell: writes through either are visible to both.
+  ["mutcap/two-closures", 'fn main() -> i32 {\n  let mut x = 0;\n  let inc = fn() -> unit {\n    x += 2;\n  };\n  let get = fn() -> i32 {\n    return x;\n  };\n  inc();\n  inc();\n  let seen = get();\n  x = 41;\n  return seen + get();\n}\n', "", 45],
+  // A loop declaration allocates a fresh cell per iteration.
+  ["mutcap/loop-cells", 'fn main() -> i32 {\n  let fns: Array[() -> i32] = array_new();\n  for i in 0..3 {\n    let mut x = i * 10;\n    fns.push(fn() -> i32 {\n      x += 1;\n      return x;\n    });\n  }\n  return fns.get(0)() + fns.get(1)() + fns.get(2)() + fns.get(1)();\n}\n', "", 45],
+  // The cell outlives its function inside the closure env; freed with the last env (no leak).
+  ["mutcap/escape-no-leak", 'fn makeCounter() -> () -> i32 {\n  let mut n = 0;\n  return fn() -> i32 {\n    n += 1;\n    return n;\n  };\n}\nfn main() -> i32 {\n  let fns: Array[() -> i32] = array_new();\n  fns.push(makeCounter());\n  fns.push(makeCounter());\n  let a = fns.get(0)();\n  let b = fns.get(0)();\n  let c = fns.get(1)();\n  return a * 100 + b * 10 + c;\n}\n', "", 121],
+  ["closure/basic", 'fn main() -> i32 {\n  let f = fn(x: i32) -> i32 {\n    return x * 2;\n  };\n  return f(21);\n}\n', "", 42],
+  ["closure/capture-value", 'fn main() -> i32 {\n  let n = 10;\n  let f = fn(x: i32) -> i32 {\n    return x + n;\n  };\n  return f(5);\n}\n', "", 15],
+  ["closure/capture-heap-no-leak", 'fn main() -> i32 {\n  let s = "abc";\n  let f = fn() -> i32 {\n    return s.len();\n  };\n  return f();\n}\n', "", 3],
+  ["closure/fn-type-field", 'struct Hold {\n  op: (i32) -> i32\n}\nfn main() -> i32 {\n  let h = Hold {\n    op: fn(x: i32) -> i32 {\n      return x + 1;\n    }\n  };\n  return h.op(41);\n}\n', "", 42],
+  ["closure/fn-value", 'fn twice(x: i32) -> i32 {\n  return x * 2;\n}\nfn apply(f: (i32) -> i32, v: i32) -> i32 {\n  return f(v);\n}\nfn main() -> i32 {\n  return apply(twice, 8);\n}\n', "", 16],
+  ["closure/array-of-fn", 'fn main() -> i32 {\n  let a: Array[(i32) -> i32] = array_new();\n  a.push(fn(x: i32) -> i32 {\n    return x + 1;\n  });\n  a.push(fn(x: i32) -> i32 {\n    return x * 3;\n  });\n  return a.get(0)(1) + a.get(1)(2);\n}\n', "", 8],
+
+  // ---- generics ----
+  ["generic/struct", 'struct Pair[T] {\n  a: T,\n  b: T\n}\nfn main() -> i32 {\n  let p: Pair[i32] = Pair {\n    a: 1,\n    b: 2\n  };\n  return p.a + p.b;\n}\n', "", 3],
+  ["generic/struct-heap-no-leak", 'struct Pair[T] {\n  a: T,\n  b: T\n}\nfn main() -> i32 {\n  let p: Pair[string] = Pair {\n    a: "xx",\n    b: "yyy"\n  };\n  return p.a.len() + p.b.len();\n}\n', "", 5],
+  ["generic/fn-infer", 'fn id[T](x: T) -> T {\n  return x;\n}\nfn main() -> i32 {\n  return id(5);\n}\n', "", 5],
+  ["generic/enum-tree", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn depth[T](t: Tree[T]) -> i32 {\n  match t {\n    Tree::Leaf(_) => {\n      return 1;\n    }\n    Tree::Node(left, _) => {\n      return 1 + depth(left);\n    }\n  }\n}\nfn main() -> i32 {\n  let t: Tree[i32] = Tree::Node(Tree::Leaf(1), 2);\n  return depth(t);\n}\n', "", 2],
+  ["generic/recursive-heap-no-leak", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn main() -> i32 {\n  let t: Tree[string] = Tree::Node(Tree::Leaf("a"), "b");\n  match t {\n    Tree::Node(l, s) => {\n      return l_depth(l) + s.len();\n    }\n    Tree::Leaf(_) => {\n      return 0;\n    }\n  }\n}\nfn l_depth[T](t: Tree[T]) -> i32 {\n  return 1;\n}\n', "", 2],
+
+  // ---- input ----
+  ["io/read-line", 'fn main() -> i32 {\n  let line = read_line();\n  return line.len();\n}\n', "", 0],
+
+  ["match/or-pattern", 'enum E {\n  A(string),\n  B(string),\n  N\n}\nfn pick(e: E) -> string {\n  match e {\n    E::A(s) | E::B(s) => {\n      return s;\n    }\n    E::N => {\n      return "zz";\n    }\n  }\n}\nfn main() -> i32 {\n  let a = pick(E::A("ab"));\n  let b = pick(E::B("cdef"));\n  return a.len() * 10 + b.len() + pick(E::N).len() - 2;\n}\n', "", 24],
+  ["match/or-shared-prefix-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let mut total = 0;\n  let e1 = E::Pair("abcd", 2);\n  match e1 {\n    E::Pair(s, 1) | E::Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E::Pair(_, _) => {\n      total += 7;\n    }\n    E::None2 => {}\n  }\n  let e2 = E::Pair("zz", 3);\n  match e2 {\n    E::Pair(s, 1) | E::Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E::Pair(_, _) => {\n      total += 7;\n    }\n    E::None2 => {}\n  }\n  return total;\n}\n', "", 47],
+  ["match/guard-fallthrough", 'fn f(n: i32) -> i32 {\n  match n {\n    x if x > 100 => {\n      return 1;\n    }\n    x if x > 10 => {\n      return 2;\n    }\n    _ => {\n      return 3;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(500) * 100 + f(50) * 10 + f(5);\n}\n', "", 123],
+  ["match/guard-heap-binding", 'enum E {\n  S(string),\n  N\n}\nfn f(e: E) -> i32 {\n  match e {\n    E::S(s) if s.len() > 3 => {\n      return 100;\n    }\n    E::S(s) => {\n      return s.len();\n    }\n    E::N => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(E::S("abcdef")) * 10 + f(E::S("ab")) + f(E::N);\n}\n', "", 1002],
+  ["match/struct-pattern", 'struct Point {\n  x: i32,\n  y: i32\n}\nfn f(p: Point) -> i32 {\n  match p {\n    Point { x, y: yy } => {\n      return x * 10 + yy;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(Point { x: 3, y: 7 });\n}\n', "", 37],
+  ["match/range-pattern", 'fn f(n: i32) -> i32 {\n  match n {\n    1..=5 => {\n      return 1;\n    }\n    6..9 => {\n      return 2;\n    }\n    _ => {\n      return 3;\n    }\n  }\n}\nfn g(c: char) -> i32 {\n  match c {\n    \'a\'..=\'m\' => {\n      return 1;\n    }\n    _ => {\n      return 2;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(3) * 1000 + f(5) * 100 + f(6) * 10 + f(9) + f(20) - 3 + g(\'b\') - 1;\n}\n', "", 1123],
+  ["match/float-nan-wildcard", 'fn f(v: f64) -> i32 {\n  match v {\n    1.5 => {\n      return 1;\n    }\n    -2.25 => {\n      return 2;\n    }\n    _ => {\n      return 3;\n    }\n  }\n}\nfn main() -> i32 {\n  let nan = 0.0 / 0.0;\n  return f(1.5) * 1000 + f(-2.25) * 100 + f(nan) * 10 + f(0.1);\n}\n', "", 1233],
+  ["match/enum-struct-combo", 'struct Point {\n  x: i32,\n  y: i32\n}\nenum Shape {\n  Pt(Point),\n  Other\n}\nfn area(s: Shape) -> i32 {\n  match s {\n    Shape::Pt(Point { x, y }) => {\n      return x * y;\n    }\n    Shape::Other => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return area(Shape::Pt(Point { x: 4, y: 5 })) * 10 + area(Shape::Other);\n}\n', "", 200],
+
+  ["trait/bound-static", `trait Shape {
+  fn area(self) -> i32;
+}
+struct Circle {
+  r: i32,
+}
+impl Shape for Circle {
+  fn area(self) -> i32 {
+    return 3 * self.r * self.r;
+  }
+}
+struct Square {
+  w: i32,
+}
+impl Shape for Square {
+  fn area(self) -> i32 {
+    return self.w * self.w;
+  }
+}
+fn draw[T: Shape](s: T) -> i32 {
+  return s.area();
+}
+fn main() -> i32 {
+  let c: Circle = Circle {
+    r: 2,
+  };
+  let s: Square = Square {
+    w: 5,
+  };
+  return draw(c) + draw(s);
+}
+`, "", 37],
+  ["trait/bound-generic-recursion", `trait Shape {
+  fn area(self) -> i32;
+}
+struct Leaf {
+  n: i32,
+}
+impl Shape for Leaf {
+  fn area(self) -> i32 {
+    return self.n;
+  }
+}
+enum Tree[T] {
+  Tip(T),
+  Fork(Tree[T], Tree[T]),
+}
+fn total[T: Shape](t: Tree[T]) -> i32 {
+  match t {
+    Tree::Tip(x) => {
+      return x.area();
+    }
+    Tree::Fork(a, b) => {
+      return total(a) + total(b);
+    }
+  }
+}
+fn main() -> i32 {
+  let t: Tree[Leaf] = Tree::Fork(Tree::Tip(Leaf {
+    n: 4,
+  }), Tree::Fork(Tree::Tip(Leaf {
+    n: 5,
+  }), Tree::Tip(Leaf {
+    n: 6,
+  })));
+  return total(t);
+}
+`, "", 15],
+  ["trait/bound-generic-impl", `trait Draw {
+  fn draw(self) -> i32;
+}
+struct Dot {
+  n: i32,
+}
+impl Draw for Dot {
+  fn draw(self) -> i32 {
+    return self.n;
+  }
+}
+struct Wrap[T: Draw] {
+  inner: T,
+}
+impl Draw for Wrap[T] {
+  fn draw(self) -> i32 {
+    return self.inner.draw() + 100;
+  }
+}
+fn render[T: Draw](x: T) -> i32 {
+  return x.draw();
+}
+fn main() -> i32 {
+  let w: Wrap[Dot] = Wrap {
+    inner: Dot {
+      n: 7,
+    },
+  };
+  return render(w);
+}
+`, "", 107],
+  ["trait/bound-missing-impl", `trait Shape {
+  fn area(self) -> i32;
+}
+fn draw[T: Shape](s: T) -> i32 {
+  return s.area();
+}
+fn main() -> i32 {
+  return draw(5);
+}
+`, "COMPILE-REJECT", 0],
+
+  ["iter/set", 'fn main() -> i32 {\n  let s: Set[i32] = set_new();\n  s.add(3);\n  s.add(1);\n  s.add(4);\n  s.add(1);\n  let mut sum = 0;\n  for x in s {\n    sum += x;\n  }\n  return sum;\n}\n', "", 8],
+  ["iter/bytes", 'fn main() -> i32 {\n  let b = bytes_new();\n  b.push(10);\n  b.push(20);\n  b.push(30);\n  b.push(255);\n  b.push(300);\n  let mut sum: i32 = 0;\n  for v in b {\n    sum += v as i32;\n  }\n  return sum;\n}\n', "", 359],
+  ["iter/map-keys", 'fn main() -> i32 {\n  let m: Map[i32, i32] = map_new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 41);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k;\n  }\n  for v in m.values() {\n    sum += v;\n  }\n  return sum;\n}\n', "", 166],
+  ["iter/set-string-no-leak", 'fn main() -> i32 {\n  let s: Set[string] = set_new();\n  s.add("alpha");\n  s.add("beta");\n  s.add("alpha");\n  let mut n = 0;\n  for t in s {\n    n += t.len();\n  }\n  return n;\n}\n', "", 9],
+  ["iter/map-keys-no-leak", 'fn main() -> i32 {\n  let m: Map[string, i32] = map_new();\n  m.set("a", 5);\n  m.set("bb", 7);\n  m.set("ccc", 9);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k.len();\n  }\n  return sum;\n}\n', "", 6],
+
+  // ---- free-list reuse (size-class recycling under the RC heap) ----
+  // 200k struct alloc/drop cycles: every drop recycles the block, so the
+  // checksum is computed over freshly reused memory each iteration; peak
+  // memory stays at one page instead of ~5 MB of cumulative objects.
+  ["freelist/churn-peak-bound", `struct P {
+  x: i32,
+  y: i32,
+}
+fn main() -> i32 {
+  let mut acc = 0;
+  let mut i = 0;
+  while i < 200_000 {
+    let p = P {
+      x: i,
+      y: i * 7,
+    };
+    acc += p.x ^ p.y;
+    i += 1;
+  }
+  return acc;
+}
+`, "", 21809280],
+  // Mixed size classes churn together; every cycle re-verifies every value,
+  // so aliasing or stale-byte reuse across classes would corrupt the result.
+  ["freelist/reuse-correctness", `struct Cell {
+  a: i32,
+  b: i32,
+}
+fn cycle(i: i32) -> i32 {
+  let c = Cell {
+    a: i,
+    b: i * 3,
+  };
+  let mut long = "L";
+  let mut k = 0;
+  while k < 25 {
+    long += "0123456789";
+    k += 1;
+  }
+  let a: Array[i32] = array_new();
+  k = 0;
+  while k < 20 {
+    a.push(i + k);
+    k += 1;
+  }
+  let ok = c.a == i && c.b == i * 3 && a.len() == 20 && a.get(13) == i + 13 && long.len() == 251;
+  if ok {
+    return a.get(19) + long.len() - 251;
+  }
+  return 9999;
+}
+fn main() -> i32 {
+  let mut acc = 0;
+  let mut i = 0;
+  while i < 500 {
+    acc += cycle(i);
+    i += 1;
+  }
+  return acc;
+}
+`, "", 134250],
+  // Build a 10k map, drop it whole, rebuild — five times over: the slot
+  // arrays and key strings recycle, so the checksum over rebuilt values
+  // stays exact and the heap stays near one build's footprint.
+  ["freelist/map-churn", `fn build(n: i32) -> i32 {
+  let m: Map[string, i32] = map_new();
+  let mut i = 0;
+  while i < n {
+    m.set("key_\${i}", i * 2);
+    i += 1;
+  }
+  let mut sum = 0;
+  let mut i = 0;
+  while i < n {
+    sum += match m.get("key_\${i}") { Some(v) => v, None => -1 };
+    i += 1;
+  }
+  return sum + m.len();
+}
+fn main() -> i32 {
+  let mut acc = 0;
+  let mut r = 0;
+  while r < 5 {
+    acc += build(10_000);
+    r += 1;
+  }
+  return acc;
+}
+`, "", 500000000],
+
+
+
+  ["i64coll/array-sum", 'fn main() -> i64 {\n  let a: Array[i64] = array_new();\n  a.push(4294967297i64);\n  a.push(-9223372036854775807i64);\n  a.push(9223372036854775807i64);\n  let mut s: i64 = 0;\n  let mut i = 0;\n  while i < a.len() {\n    s += a.get(i);\n    i += 1;\n  }\n  return s;\n}\n', "", 4294967297n],
+  ["i64coll/map-i64-key-roundtrip", 'fn main() -> i64 {\n  let mut m: Map[i64, i64] = map_new();\n  m.set(1i64, 10i64);\n  m.set(4294967297i64, 20i64);\n  m.set(-9223372036854775807i64, 30i64);\n  let a = match m.get(1i64) { Some(v) => v, None => 0i64 };\n  let b = match m.get(4294967297i64) { Some(v) => v, None => 0i64 };\n  let c = match m.get(-9223372036854775807i64) { Some(v) => v, None => 0i64 };\n  return a + b + c;\n}\n', "", 60n],
+  ["i64coll/map-str-i64-values", 'fn main() -> i64 {\n  let mut m: Map[string, i64] = map_new();\n  m.set("a", 4294967297i64);\n  m.set("bb", 5000000000i64);\n  let vs = m.values();\n  let mut s: i64 = 0;\n  for v in vs {\n    s += v;\n  }\n  return s - (match m.get("bb") { Some(v) => v, None => 0i64 });\n}\n', "", 4294967297n],
+  ["i64coll/set-i64", 'fn main() -> i64 {\n  let mut s: Set[i64] = set_new();\n  s.add(4294967297i64);\n  s.add(4294967297i64);\n  s.add(1i64);\n  let gone = s.remove(1i64);\n  if gone && s.has(4294967297i64) && !s.has(1i64) {\n    return 4294967297i64;\n  }\n  return 0i64;\n}\n', "", 4294967297n],
+  ["i64coll/for-array-i64", 'fn main() -> i64 {\n  let a: Array[i64] = array_new();\n  a.push(4000000000i64);\n  a.push(5000000000i64);\n  let mut s: i64 = 0;\n  for x in a {\n    s += x;\n  }\n  return s;\n}\n', "", 9000000000n],
+
+  ["f64coll/array-ops-exact", 'fn main() -> i32 {\n  let mut a: Array[f64] = array_new();\n  a.push(0.1);\n  a.push(1e300);\n  a.push(5e-324);\n  a.set(2, 2.75);\n  let p = a.pop();\n  let mut ok = a.len() == 2 && p == 2.75 && a.get(0) == 0.1 && a.get(1) == 1e300;\n  a.set(0, -0.0);\n  let nz = 1.0 / a.get(0);\n  let pz = 1.0 / 0.0;\n  if ok && nz != pz && nz < pz && a.get(0) == 0.0 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["f64coll/array-growth-for-sum", 'fn main() -> i32 {\n  let mut a: Array[f64] = array_new();\n  let mut i = 0;\n  while i < 100 {\n    a.push(0.25 + i as f64);\n    i += 1;\n  }\n  let mut s = 0.0;\n  for x in a {\n    s += x;\n  }\n  if a.len() == 100 && s == 4975.0 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["f64coll/map-str-values-growth", 'fn main() -> i32 {\n  let mut m: Map[string, f64] = map_new();\n  let mut i = 0;\n  while i < 40 {\n    m.set("key-${i}", 0.5 + i as f64);\n    i += 1;\n  }\n  m.set("key-3", 1000.0);\n  let mut s = 0.0;\n  let mut n = 0;\n  for k in m.keys() {\n    s += match m.get(k) { Some(v) => v, None => 0.0 };\n    n += 1;\n  }\n  if n == 40 && s == 1796.5 && m.len() == 40 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["f64coll/map-i64-keys-nan", 'fn main() -> i32 {\n  let mut m: Map[i64, f64] = map_new();\n  m.set(4294967297i64, 0.0 / 0.0);\n  m.set(-1i64, -0.0);\n  let nan = match m.get(4294967297i64) { Some(v) => v, None => 1.0 };\n  let nz = 1.0 / match m.get(-1i64) { Some(v) => v, None => 1.0 };\n  let mut hitBig = false;\n  for k in m.keys() {\n    if k == 4294967297i64 {\n      hitBig = true;\n    }\n  }\n  if nan != nan && !(nan == nan) && nz < 0.0 && hitBig && m.len() == 2 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+
+  ["restp/subset-heap-unbound", 'struct Triple {\n  a: i32,\n  b: string,\n  c: i32\n}\nfn f(t: Triple) -> i32 {\n  match t {\n    Triple { a, .. } => {\n      return a;\n    }\n  }\n}\nfn main() -> i32 {\n  let x = f(Triple { a: 3, b: "heapy", c: 7 });\n  let y = f(Triple { a: 5, b: "zz", c: 9 });\n  return x * 10 + y;\n}\n', "", 35],
+  ["restp/positions", 'struct Triple {\n  a: i32,\n  b: i32,\n  c: i32\n}\nfn mid(t: Triple) -> i32 {\n  match t {\n    Triple { a, .., c } => {\n      return a * 100 + c;\n    }\n  }\n}\nfn lead(t: Triple) -> i32 {\n  match t {\n    Triple { .., c } => {\n      return c;\n    }\n  }\n}\nfn main() -> i32 {\n  return mid(Triple { a: 3, b: 44, c: 7 }) * 10 + lead(Triple { a: 1, b: 2, c: 9 });\n}\n', "", 3079],
+  ["restp/nested-or-guard", 'struct Point {\n  x: i32,\n  y: string\n}\nstruct Wrap {\n  p: Point,\n  tag: i32\n}\nfn g(w: Wrap) -> i32 {\n  match w {\n    Wrap { p: Point { x, .. }, tag } if x > 10 => {\n      return x * 10 + tag;\n    }\n    Wrap { p: Point { x: 1, y, .. }, tag } | Wrap { p: Point { y, x: 2, .. }, tag } => {\n      return y.len() + tag;\n    }\n    Wrap { .. } => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return g(Wrap { p: Point { x: 20, y: "heap" }, tag: 1 }) * 100\n    + g(Wrap { p: Point { x: 1, y: "abcd" }, tag: 2 }) * 10\n    + g(Wrap { p: Point { x: 2, y: "vv" }, tag: 3 })\n    + g(Wrap { p: Point { x: 3, y: "zz" }, tag: 4 });\n}\n', "", 20165],
+
+  ["devirt/hot-loop-capture", 'fn main() -> i32 {\n  let k = 7;\n  let f = fn(x: i32) -> i32 {\n    return x + k;\n  };\n  let mut acc = 1;\n  let mut i = 0;\n  while i < 1_000_000 {\n    acc = f(acc);\n    i += 1;\n  }\n  return acc;\n}\n', "", 7000001],
+  ["devirt/reassigned-fallback", 'fn main() -> i32 {\n  let mut g = fn() -> i32 {\n    return 10;\n  };\n  let a = g();\n  g = fn() -> i32 {\n    return 3;\n  };\n  let b = g();\n  return a * 100 + b;\n}\n', "", 1003],
+  ["devirt/method-value-frame", 'struct Counter {\n  n: i32\n}\nimpl Counter {\n  fn bump(self) -> i32 {\n    return self.n + 1;\n  }\n}\nfn main() -> i32 {\n  let c = Counter {\n    n: 40\n  };\n  let f = c.bump;\n  return f() * 3 + f();\n}\n', "", 164],
+  ["devirt/mutcap-cell-loop", 'fn main() -> i32 {\n  let mut x = 0;\n  let inc = fn() -> unit {\n    x += 1;\n  };\n  let mut i = 0;\n  while i < 100_000 {\n    inc();\n    i += 1;\n  }\n  return x;\n}\n', "", 100000],
+
+  ["borrow/pushpop-churn", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < 50 {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  while a.len() > 0 {\n    s += a.pop();\n  }\n  return s;\n}\n', "", 1225],
+  ["borrow/method-chain", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(40);\n  a.push(2);\n  let first = a.get(0);\n  let n = a.len();\n  let mut s = first + n;\n  if a.get(1) == 2 && a.len() == 2 {\n    s += 100;\n  }\n  let m: Map[i32, i32] = map_new();\n  m.set(7, 70);\n  if m.has(7) {\n    s += 1000;\n  }\n  s += match m.get(7) { Some(v) => v, None => 0 };\n  s += m.len();\n  return s;\n}\n', "", 1213],
+  ["borrow/recv-owned-path", 'fn make() -> Array[i32] {\n  let a: Array[i32] = array_new();\n  a.push(30);\n  return a;\n}\nfn extend(v: Array[i32]) -> i32 {\n  v.push(12);\n  return v.len();\n}\nfn main() -> i32 {\n  make().push(1);\n  let a = make();\n  let n = extend(a);\n  return n * 10 + make().get(0);\n}\n', "", 50],
+
+  // ---- self-tail-recursion elimination ----
+  // A tail-recursive run of 1,000,000 iterations must complete in one frame
+  // (the recursive call became a loop back-edge; plain recursion overflows).
+  ["tco/count-1e6", 'fn count(n: i64, acc: i64) -> i64 {\n  if n == 0i64 { acc } else { count(n - 1i64, acc + 1i64) }\n}\nfn main() -> i64 { count(1000000i64, 0i64) }\n', "", 1000000n],
+  // Tail call through a match arm with a heap parameter, leak-free.
+  ["tco/match-heap-param", 'enum E {\n  Leaf(i32),\n  Node(i32, E)\n}\nfn walk(e: E, acc: i32) -> i32 {\n  match e {\n    E::Leaf(_) => {\n      return acc;\n    }\n    E::Node(v, rest) => {\n      return walk(rest, acc + v);\n    }\n  }\n}\nfn main() -> i32 {\n  let e = E::Node(1, E::Node(2, E::Node(3, E::Leaf(4))));\n  return walk(e, 0);\n}\n', "", 6],
+
+  // ---- legacy guards ----
+  ["legacy/map-key-reject", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let m: Map[P, i32] = map_new();\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  ["legacy/import-reject", 'import std.io;\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+
+  // ---- adversarial audit: lexer & literal laws ----
+  ["lex/char-escape-reject", "fn main() -> i32 {\n  let c = '\\q';\n  return c as i32;\n}\n", "COMPILE-REJECT", 0],
+  ["lex/char-escape-set", "fn main() -> i64 {\n  let a = '\\0';\n  let b = '\\x41';\n  let c = '\\'';\n  let d = '\\\\';\n  let bi = (b as i32) as i64 * 10;\n  let ci = (c as i32) as i64;\n  let di = (d as i32) as i64;\n  return (a as i32) as i64 * 1000 + bi + ci + di;\n}\n", "", 781n],
+  ["lex/separator-law", 'fn main() -> i32 {\n  return 1__2 + 1_ + 0x_FF;\n}\n', "", 268],
+  ["lex/nul-string-len", 'fn main() -> i32 {\n  let s = "a\\x00b";\n  return s.len();\n}\n', "", 3],
+  ["lit/i32-wrap-window", 'fn main() -> i32 {\n  let x: i32 = 2147483648;\n  let y: i32 = 4294967295;\n  if x == -2147483648 && y == -1 { return 1; }\n  return 0;\n}\n', "", 1],
+  ["byte/edge-wrap", 'fn main() -> i32 {\n  let mut b: byte = 255;\n  b += 1;\n  let up = b as i32;\n  b = 0;\n  b -= 1;\n  let down = b as i32;\n  return up * 1000 + down;\n}\n', "", 255],
+
+  // ---- adversarial audit: weak cycles & drop timing ----
+  ["weak/self-cycle-collected", 'struct N {\n  s: Option[weak[N]]\n}\nfn main() -> i32 {\n  let mut n = N { s: None };\n  n.s = Some(weak_new(n));\n  n = N { s: None };\n  return 0;\n}\n', "", 0],
+  ["weak/mutual-cycle-none", 'struct A {\n  b: Option[weak[B]]\n}\nstruct B {\n  a: Option[weak[A]]\n}\nfn main() -> i32 {\n  let mut a = A { b: None };\n  let mut b = B { a: Some(weak_new(a)) };\n  a.b = Some(weak_new(b));\n  let w = match b.a { Some(w2) => w2, None => weak_new(A { b: None }) };\n  a = A { b: None };\n  b = B { a: None };\n  return match weak_upgrade(w) { Some(v) => 1, None => 0 };\n}\n', "", 0],
+  ["weak/read-then-reassign-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let w = weak_new(s);\n  let r = s.x + 1;\n  s = S { x: 6 };\n  let up = match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n  return up * 100 + r;\n}\n', "", 6],
+
+  // ---- adversarial audit: deep disposal ----
+  // A 10k-deep Cons chain built in a plain loop, dropped once at scope end:
+  // the disposal walk is iterative, so depth is bounded by memory, not the
+  // Wasm call stack (the recursive walk crashed near 7,800).
+  ["drop/deep-10k-cons-no-trap", 'enum List {\n  Nil,\n  Cons(i32, List),\n}\nfn main() -> i32 {\n  let mut list: List = List::Nil;\n  for i in 0..10000 {\n    list = List::Cons(i, list);\n  }\n  return 0;\n}\n', "", 0],
+
+  // ---- adversarial audit: ranges ----
+  ["range/i64-bottom-edge", 'fn main() -> i64 {\n  let min = -9223372036854775807i64 - 1;\n  let mut count: i64 = 0;\n  for i in min..=(min + 2) {\n    count += 1;\n  }\n  return count;\n}\n', "", 3n],
+  ["range/reversed-inclusive-empty", 'fn main() -> i32 {\n  let mut count = 0;\n  for i in 5..=3 {\n    count += 1;\n  }\n  return count;\n}\n', "", 0],
+
+  // ---- adversarial audit: checker laws ----
+  ["option/bare-none-with-option-field", 'struct P {\n  s: Option[i32]\n}\nfn main() -> i32 {\n  let p = P { s: None };\n  let o: Option[i32] = None;\n  return match p.s { Some(v) => v, None => 9 } + match o { Some(v) => v, None => 3 };\n}\n', "", 12],
+];
+
+function typeEq(a, b) {
+  if (typeof a === "bigint" || typeof b === "bigint") return BigInt(a) === BigInt(b);
+  return a === b;
+}
+
+let green = 0, red = 0, skip = 0;
+const reds = [];
+for (const [name, src, wantOut, wantRet] of P) {
+  if (process.argv[2] && !name.includes(process.argv[2])) { skip++; continue; }
+  const c = compile(src);
+  if (wantOut === "COMPILE-REJECT") {
+    if (!c.ok) { green++; console.log("OK  " + name + " (rejected: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 60) : "?") + ")"); }
+    else { red++; reds.push(name); console.log("RED " + name + " — expected rejection, compiled fine"); }
+    continue;
+  }
+  if (!c.ok) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+    continue;
+  }
+  try {
+    let out = "";
+    const instance = await instantiateRho(c.wasm.slice(), (t) => { out += t; });
+    const ret = instance.exports.main();
+    const live = instance.exports.__rho_live_objects();
+    if (!typeEq(ret, wantRet)) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — main()=" + ret + ", want " + wantRet);
+    } else if (out !== wantOut) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — stdout=" + JSON.stringify(out) + ", want " + JSON.stringify(wantOut));
+    } else if (live !== 0) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — leaked " + live + " objects");
+    } else {
+      green++;
+      console.log("OK  " + name + " -> " + ret + (out ? " out=" + JSON.stringify(out) : ""));
+    }
+  } catch (e) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+  }
+}
+console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
+if (reds.length) console.log("RED LIST: " + reds.join(", "));

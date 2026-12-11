@@ -1,0 +1,14 @@
+{
+  // Press F5 to open a second VS Code window with the rho extension loaded.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run the rho extension",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}/packages/vscode"],
+      "outFiles": ["${workspaceFolder}/packages/vscode/dist/**/*.js"],
+      "preLaunchTask": "rho: build extension"
+    }
+  ]
+}

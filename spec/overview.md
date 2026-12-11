@@ -1,49 +1,488 @@
 # rho 0.1.x Language Overview
 
+> **Status.** This overview describes the language rho 0.1.x implements today: everything
+> below is compiled and run by the test suite, nothing is marked "planned" that exists.
+> [README, Status](../README.md#status) is the complete, tested list of what works today
+> and what does not.
+
 ## 1. Design Principles
 
-1. **WebAssembly-first, Native-ready**: Emit clean, standard WebAssembly (linear memory + WASI) while keeping the IR and memory model portable to future native backends.
-2. **Deterministic Memory Management**: Reference counting (Perceus/ARC-style) inserted and verified in a dedicated IR pass. Heap objects carry an 8-byte header (`strong_rc: u32`, `weak_rc: u32`) from day one so `weak[T]` requires no layout redesign.
-3. **Orthogonal, Low-Noise Syntax**: Expression-oriented (`if`, `match`, blocks return values), immutable by default (`let` vs `let mut`), no `null`, no exceptions (`Result[T, E]` + `?`).
-4. **LSP as a First-Class Citizen**: Error-recovering parser, full source spans, mandatory top-level function type annotations for fast incremental checking.
+1. **WebAssembly first, native later.** The compiler emits clean, standard WebAssembly
+   modules with linear memory. Output goes through WASI preview1 `fd_write`; input
+   through `fd_read`. The IR and the memory model stay portable to future native
+   backends.
+2. **Deterministic memory management.** Reference counting (Perceus/ARC style), inserted
+   and verified in a dedicated IR pass. Heap objects carry an 8-byte header
+   (`strong_rc: u32`, `weak_rc: u32`), so `weak[T]` needs no layout of its own.
+   Freed memory is recycled, not abandoned: a block whose strong and weak counts
+   both reach zero goes back to a size-class free list — power-of-two classes
+   from 16 B to 2 GiB, one LIFO list per class, exact-class pops with no
+   splitting — and the next allocation of the same class takes it back with its
+   payload zeroed. The bump pointer therefore stops growing once the churn
+   reaches steady state: a program's peak memory tracks its live set rather than
+   its cumulative allocations, and reuses the same blocks in the same order on
+   every run. (Large requests beyond the class table, and buffers whose size the
+   runtime cannot recover — like a scalar-array element buffer below the minimum
+   class — are the documented exceptions: they are abandoned, never
+   misclassified.) Freeing a value walks its dying children iteratively: the
+   runtime queues them on a drop stack grown from the heap, so dropping depth is
+   bounded by linear memory, not by the embedder's call stack — a `Cons` chain
+   millions of levels deep drops without a trap.
+3. **Orthogonal, low-noise syntax.** Expression-oriented (`if`, `match` and blocks are
+   values), immutable by default (`let` versus `let mut`), no `null`, no exceptions
+   (`Result[T, E]` with `?`).
+4. **Tooling is part of the language.** An error-recovering parser, exact source spans and
+   mandatory type annotations on top-level functions, so editors get many diagnostics at
+   once and can check a file quickly. The parser also enforces a nesting-depth limit, so a
+   pathologically deep expression is reported as a normal compile error instead of
+   overflowing the compiler's stack.
 
 ## 2. Type System
 
-### Primitive Types (Full Wasm Coverage)
-- Integers: `i32`, `i64`, `byte` (`u8`)
-- Floats: `f32`, `f64`
-- Other primitives: `bool`, `char` (Unicode scalar), `string` (UTF-8 immutable), `unit`
+### Primitive types
 
-### Composite & Generic Types
-- `struct Name[T] { field: T }`
-- `enum Name[T] { Variant(T), Empty }`
-- Function types & closures: `fn(A, B) -> C`
-- Weak references: `weak[T]`
-- Traits: `trait Eq { ... }` / `impl Eq for T { ... }`
+- Integers: `i32`, `i64`. Integer literals take `_` separators and a type suffix
+  (`42i64`, `200byte`), and are range-checked against it — `256byte` and
+  `9_223_372_036_854_775_808i64` are errors. The `i32` check admits a wrap window: a
+  literal may spell anything in `-2^31 .. 2^32-1`, and the values above `2^31-1` wrap
+  two's-complement (`2147483648` is `-2147483648`, `4294967295` is `-1`). `i64` has no
+  such window — its range is the signed one, so its minimum is written
+  `-9223372036854775807i64 - 1`. A suffix also attaches to a hex literal: a whole-word
+  suffix (`0xFFbyte`, `0xFFf64`) ends the hex digit run, while a run that merely begins
+  like one (`0xffbeef`) stays hex.
+- `byte`: unsigned 8-bit. Every arithmetic result on byte operands is masked to the low
+  8 bits — `200 + 100` is `44`, `0 - 1` is `255`, `200 << 1` is `144` — and `>>` shifts
+  zeros in from the left.
+- Floats: `f32`, `f64`.
+- Other primitives: `bool`, `char` (a Unicode scalar), `string` (immutable UTF-8), `unit`.
 
-### Standard Built-in & Core Collection Types
-- `Option[T]` (`Some(T)` | `None`)
-- `Result[T, E]` (`Ok(T)` | `Err(E)`)
-- `Array[T]` — growable contiguous sequence
-- `Map[K, V]` — hash map
-- `Set[T]` — hash set
-- `Bytes` — mutable/sliceable byte buffer for I/O and binary formats
+Nothing converts implicitly: `i32` and `i64` cannot be mixed in one expression, and an
+integer literal takes its type from its suffix or from the context around it. Numeric
+conversions are explicit with `as` (see the cast table in section 3).
 
-## 3. Compiler Pipeline
+### Composite types
+
+- `struct Name { field: T }`, with mutable and nested fields, including generic
+  `struct Name[T]`.
+- `enum Name { Variant(T, U), Empty }`: a variant carries zero, one or several payloads.
+  Enums can be generic (`enum Tree[T]`) and recursive.
+- Traits: `trait Name { fn method(self) -> T; }` and `impl Name for Type { ... }`. Method
+  calls are resolved at compile time; impls are written for concrete types or over the bare
+  parameters of a generic type (`impl Draw for Wrap[T]`), so there is no dynamic dispatch
+  and no vtables anywhere.
+- Trait bounds: a generic function declares what it needs from its type parameters with
+  `fn draw[T: Shape](x: T)` (several traits with `T: Draw + Hashable`), and a generic
+  struct or enum bounds its own parameters the same way (`struct Box[T: Draw]`). At each
+  instantiation the concrete type argument must have an `impl` of every bounded trait —
+  checked again at every call site, so recursion and generic-calling-generic re-check the
+  bound per instantiation. Inside the body, a method call on a parameter declared with a
+  bare type parameter must be provided by one of that parameter's bounds, and it dispatches
+  statically to the impl of the concrete type the parameter was instantiated with.
+- Inherent impls: `impl Name { ... }`, including generic `impl Name[T] { ... }`.
+- Weak references: `weak[T]`, created with `weak_new` and turned into an `Option[T]` with
+  `weak_upgrade`.
+- Function types `(A, B) -> R` and `() -> R`, and closures (section 3). A bare function
+  name used as a value is a reference to that function.
+
+### Built-in generic and collection types
+
+- `Option[T]` (`Some(T)` or `None`)
+- `Result[T, E]` (`Ok(T)` or `Err(E)`), with `?` to return the error to the caller.
+  `?` unwraps any payload — primitives and aggregates (`string`, `Array`, structs,
+  `Map`) alike — exactly once per path: the success binding owns the payload, the
+  error return drops the rest.
+- `Array[T]`: a growable sequence (`push`, `pop`, `get`, `set`, `len`)
+- `Map[K, V]`: a hash table (FNV-1a over open addressing). `get` returns `Option[V]`;
+  `set`, `has`, `remove` and `len` are the other operations, and `remove` returns whether
+  the key was present. `keys()` returns an `Array[K]` and `values()` an `Array[V]`, each a
+  snapshot of the live entries. Keys are restricted to `string`, `i32`, `i64`, `byte`,
+  `char`, `bool` and `Bytes`. A `Bytes` key hashes and compares by content, like a string
+  key; `Bytes` are mutable, so pushing to a key already in a table leaves the entry
+  reachable only under its old content.
+- `Set[T]`: the same hash table under the same key restriction, with `add`, `has`,
+  `remove` and `len`. A `for` loop iterates its live elements.
+- `Bytes`: a growable byte buffer (`push`, `get`, `len`). A `for` loop yields its bytes.
+
+Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
+order is unspecified and may change between releases.
+
+## 3. Statements, expressions and patterns
+
+- Declarations: `let`, `let mut`, and assignment with `=`, `+=`, `-=`, `*=`, `/=`, `%=`,
+  `&=`, `|=`, `^=`, `<<=` and `>>=`.
+- Redeclaring a name in the same scope shadows the earlier binding from that point on,
+  and the new binding's initializer is still evaluated in the old scope: `let x = 1;
+  let x = x + 1;` binds `2`, and a closure written in the initializer captures the
+  shadowed binding.
+- Control flow: `if`, `else if`, `else`; `while`, `break`, `continue`; `return`;
+  and `for`:
+  - `for x in a..b` iterates the exclusive range, `for x in a..=b` the inclusive one.
+    Range bounds here are integer-typed (`i32`, `i64`, `byte`, `usize`) — the `char`
+    ranges of §match exist only in patterns. Both bounds are evaluated exactly once
+    before the loop runs, and an inclusive range
+    is exact at the top of `i64` — `for i in 9_223_372_036_854_775_805i64..=9_223_372_036_854_775_807i64`
+    runs three times instead of wrapping forever.
+  - `for x in array` iterates an `Array[T]`.
+  - `for x in set` iterates a `Set[T]`. The set is snapshotted into an array of its live
+    elements once at loop entry, so adding or removing elements inside the body cannot
+    change what the running loop visits; the visit order is the hash table's slot order
+    and therefore unspecified.
+  - `for c in string` iterates a snapshot `Array[char]` of the string's Unicode scalar
+    values, materialized once at loop entry. Each byte that cannot join a well-formed
+    UTF-8 sequence yields one U+FFFD and consumes exactly one byte.
+  - `for b in bytes` iterates `Bytes`, yielding a `byte` per element. The element count
+    is read once at loop entry, like for arrays; the loop variable is a fresh `byte`.
+  - A `Map[K, V]` itself is not iterable; iterate `m.keys()` (`Array[K]`) or `m.values()`
+    (`Array[V]`), both snapshots of the live entries taken when the call runs, in
+    unspecified hash-table order.
+  - The loop variable is a fresh immutable binding per iteration.
+- Expressions: calls, field access, method calls, `if` and block expressions, and `match`.
+
+### Operators and precedence
+
+Loosest binds lowest; each row binds tighter than the one above it:
+
+| Level | Operators |
+| --- | --- |
+| 1 | `\|\|` |
+| 2 | `&&` |
+| 3 | `==`, `!=` |
+| 4 | `<`, `<=`, `>`, `>=` |
+| 5 | `\|` |
+| 6 | `^` |
+| 7 | `&` |
+| 8 | `<<`, `>>` |
+| 9 | `+`, `-` |
+| 10 | `*`, `/`, `%` |
+
+Prefix `!` and unary `-` sit above all of them. The postfix cast `expr as Type` binds
+tighter than every operator, including unary minus: `-1e21 as i32` is
+`-(1e21 as i32)`, not `(-1e21) as i32`. `&&` and `||` short-circuit. Integer division and
+remainder truncate toward zero (`-7 / 2` is `-3`, `-7 % 2` is `-1`); a division or modulo
+by zero traps at run time.
+
+- `==` and `!=` compare two values of the same comparable type: the numeric types,
+  `byte`, `char`, `bool` and `string`. `unit`, function values and aggregate values
+  (structs, enums, `Option`, arrays, maps, sets) cannot be compared.
+- `<` and friends need two values of the same numeric type, or two `char`s.
+- `+` concatenates two strings as well as adding numbers; `"a" + 1` is an error that
+  points at interpolation instead.
+- `&`, `|`, `^`, `<<`, `>>` work on `i32`, `i64` and `byte`. `>>` is arithmetic on
+  `i32`/`i64` (sign-extending) and logical on `byte` (zero-filling). The shift count may
+  be any integer type and is not coerced to the left operand's type; an integer literal
+  count keeps its own `i32` even next to an `i64` left operand.
+
+### Casts: `expr as Type`
+
+Allowed pairs, with what they do:
+
+| From \ To | `i32` | `i64` | `f32` | `f64` | `byte` | `char` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `i32` | identity | sign-extend | convert | convert | low 8 bits | rejected |
+| `i64` | low 32 bits | identity | convert | convert | low 8 bits | rejected |
+| `f32` | truncate, saturate | truncate, saturate | identity | promote | truncate, clamp 0..255 | rejected |
+| `f64` | truncate, saturate | truncate, saturate | demote | identity | truncate, clamp 0..255 | rejected |
+| `byte` | zero-extend | zero-extend | rejected | rejected | identity | Latin-1 code point |
+| `char` | scalar value | rejected | rejected | rejected | low 8 bits | identity |
+
+"Truncate, saturate" means the float is cut toward zero and clamped at the target's
+bounds instead of wrapping: `3.9 as i32` is `3`, `1.5e20 as i32` is `2147483647`, and
+NaN becomes `0`. Float-to-byte saturates first and then clamps, so `300.9 as byte` is
+`255`, never a wrapped `44`. Every other pair — including anything that is not a numeric
+type, `byte` or `char` on either side, and function types — is rejected by the checker.
+
+### `match`
+
+- Patterns: wildcard `_`, bindings, literals (integer, float, char, string, bool), enum
+  variants (payloads may nest any pattern), struct patterns `Point { x, y: py }` (fields
+  bind by name, in any order; a pattern may carry one `..` rest, in any position, which
+  absorbs the unlisted fields without binding them — `Point { x, .. }` and the bare
+  `Point { .. }` are both allowed, while `.. name` is rejected because a rest cannot
+  bind; a pattern without `..` must list every field exactly once), range patterns
+  `a..b` and `a..=b` (only over `i32`, `i64`, `byte` and `char`), and or-patterns
+  `p1 | p2` (alternatives tried left to right; every alternative must bind the same
+  name set with the same types, and the body runs once against the alternative that
+  matched). An arm may carry a guard, `pat if cond => body`: `cond` is a bool
+  expression over the arm's bindings, evaluated only after the pattern matches; when
+  it is false the arm falls through to the next one.
+- Exhaustiveness: the arms must cover every value, or the checker reports an error.
+  Wildcards and bindings cover everything; a struct pattern covers its type when every
+  field it names covers — a `..` rest imposes no constraint on the unlisted fields, so
+  it never prevents coverage; an or-pattern covers when its alternatives cover jointly (over
+  an enum, the union of the variants its alternatives fully cover); variant arms are
+  counted conservatively per top-level variant — nested literals and ranges only
+  partially cover a variant, so after `Node::Pair(Some(a), Some(b))` a plain
+  `Node::Pair(_, _)` (or a catch-all) is still required. Guards, range patterns and
+  float literals never count toward exhaustiveness: a guarded arm may fall through, a
+  range covers a slice of values, and a float match always needs a catch-all (NaN
+  matches no literal pattern). When guards are the only thing keeping a match
+  incomplete, the diagnostic says "guarded arms do not count toward exhaustiveness".
+  An arm no value can reach warns "unreachable match arm"; guarded arms are never
+  reported unreachable and never make later arms unreachable.
+- On `i32`, `i64`, `byte`, `char`, `string`, `bool` and the float types: arms compare
+  literals (float literals only against float scrutinees), and a catch-all `_` is
+  required except for `bool`, where matching both `true` and `false` is enough.
+
+### Closures and function values
+
+- A closure is `fn(x: i32) -> i32 { ... }` — an anonymous function expression, with the
+  return type always written, `-> unit` included.
+- Function types `(A, B) -> R` and `() -> R` appear wherever a type appears: parameter
+  and return annotations, struct fields, enum payloads, `Array`/`Map`/`Set` element
+  types.
+- Captures are by value, taken when the closure is built: value types are copied,
+  `string`/`Array`/`Map`/`Set`/closures take a second owning reference to the same
+  value (both bindings stay usable; for the mutable collections the two names alias
+  one table, so a `push`/`set` through either is visible to both), and
+  `struct`/`enum` values are moved — using the original afterwards is a compile error.
+- Writes to a captured variable are rejected: captures are immutable copies. A `let`
+  cannot be written through a capture, and inside the closure an assignment to a
+  captured name is an error.
+- Mutable captures: a `let mut` variable captured by any closure is boxed into a heap
+  cell at its declaration. The enclosing function and every capturing closure read and
+  write the variable through that cell, so they all observe each other's writes, and
+  assignment through the capture is allowed. The cell lives as long as any party holds
+  a reference to it; a declaration inside a loop body allocates a fresh cell per
+  iteration, so each iteration's closures see only their own cell.
+- A method value (`h.op` without calling it) is a function value `(args) -> R` over a
+  by-value copy of the receiver, taken at the moment the method value is created: a
+  method value is a closure over a copy of the receiver (`self` is an immutable
+  binding, so a method never mutates its receiver). Heap receivers (`string`,
+  `struct`, `enum`, ...) move into the method value — using the original binding
+  afterwards is the usual moved-value compile error; value receivers are copied and
+  stay usable. Built-in collection methods (`push`, `get`, ...) are not first-class
+  and must be called.
+- Closures escape freely; reference counting keeps the captures — and the mutable
+  cells — alive as long as any closure does, and everything is released when the last
+  reference drops.
+
+### Generics
+
+- `struct Pair[T]`, `enum Tree[T]` (recursion included) and `fn id[T](x: T) -> T` are
+  written by the programmer; `impl Pair[T] { ... }` defines generic inherent methods.
+- Type arguments are always inferred — from call arguments or annotations. There are no
+  type arguments at call sites; struct literals may spell them out (`Pair[i32] { ... }`),
+  and a generic enum's variant constructors cannot infer from the payload, so an
+  annotation is needed (`let t: Tree[i32] = Tree::Leaf(3);`).
+- A type parameter that no parameter type mentions cannot be inferred and is rejected,
+  as is any use that leaves one uninferred.
+- Each instantiation is a separate monomorphic copy, type-checked when first needed —
+  a method body that only works for numbers is not checked until it is called with
+  numbers. A generic function that is never called is not checked at all.
+- Monomorphic self-recursion compiles (the same `T` is the same instance); calling it
+  without a base case overflows the stack at run time — the depth limit is the
+  embedder's (Node.js overflows near 7,000 frames; wasmtime traps near 32,750).
+  Recursion that keeps
+  instantiating new types is stopped by the checker at depth 64 with an error naming
+  the type.
+
+### Strings
+
+- Immutable UTF-8. `+` concatenates strings; `==`/`!=` compare them; `.len()` (and
+  `str_len`) counts bytes, not scalar values.
+- `chars()` returns the string's characters as a snapshot `Array[char]`; `char_at(i)`
+  takes a character index — the positions `chars()` yields, not a byte offset — and
+  returns `Option[char]`, `None` when out of range; `chars_count()` counts characters
+  where `len()` counts bytes (free forms: `str_chars`, `str_char_at`, `str_chars_count`).
+  All three decode UTF-8 with one law: a byte that cannot join a well-formed sequence
+  yields one U+FFFD and consumes exactly one byte, mirroring the encoding law that turns
+  an invalid code point into U+FFFD.
+- Interpolation: `"${expr}"` embeds a primitive value — any integer or float type,
+  `bool`, `char`, `string` — in the string; heap values (`Array`, `Map`, structs, enums)
+  are rejected with a message. Braces inside the body are depth-counted, so block,
+  `if`, `match` and struct-literal bodies interpolate whole (`${ {5} }`,
+  `${ P { x: 9 }.x }`). Integer, `byte` and `char` pieces are formatted directly into
+  the result buffer — the bytes are exactly what the `print` formatters produce —
+  while float and `bool` pieces go through their string formatters as before.
+- String literals understand `\n`, `\t`, `\r`, `\\`, `\"`, `\0` and `\xNN` with two hex
+  digits; character literals understand the same escapes (`\u` is not an escape — it is
+  rejected as an unknown escape sequence). `\xNN` is the Latin-1 scalar
+  with that code point, re-encoded as UTF-8: `"\xFF"` is a two-byte string that equals
+  `"ÿ"`, not a raw byte.
+- A leading UTF-8 BOM is skipped, so a BOM'd file compiles (a BOM elsewhere is the
+  usual unexpected-character error, and `rho fmt` rewrites a BOM'd file without one).
+  Lexer and parser messages echo control characters as `\u{XXXX}` escapes rather than
+  raw bytes.
+
+### Printing
+
+- `print`, `println`, `eprint` and `eprintln` take one primitive value (the same set
+  interpolation takes) and write it over WASI `fd_write`: stdout for the first two,
+  stderr for the last two, `println`/`eprintln` appending a newline. Integers, `byte`
+  and `char` values write through dedicated helpers that stage the digits in a small
+  scratch area and issue one `fd_write` per call, newline included — no intermediate
+  heap string; floats, booleans and strings go through their string form.
+- Floats print their shortest round-trip decimal, never an exponent: `1.0` prints as
+  `1`, `3.5` as `3.5`, `1e21` spells out all 22 digits, and `-0.0` prints as `-0`.
+  `f32` values keep `f32` precision. Booleans print `true`/`false`, chars print as
+  themselves, bytes print as decimal 0..255.
+- The `rho run` command wires `fd_write` up on both the Node.js and the `--wasmtime`
+  paths, and the playground shows printed output above the return value.
+
+## 4. Programs
+
+A program is a root file that exports a `main` function; its return value — an `i32`, an
+`i64` or `unit` — is the result of the program; `main` takes no parameters. A file
+without a `main` at all is accepted as a library by `rho check` and `rho build`, and a
+module that defines `main` is a diagnostic: the root owns the entry point.
+
+A program reads one line of standard input at a time with `read_line()` (WASI `fd_read`;
+the newline is stripped, and the empty string comes back at end of input).
+
+### Imports and multi-file programs
+
+`import "vector.rho";` at the top level of a file pulls in another file. The path is
+resolved relative to the importing file's directory, and the file's stem — which must be
+a usable identifier — becomes the module's name.
+
+The law:
+
+- Every imported item is used **qualified**: `vector::Item` for types, enums, traits and
+  structs, `vector::fn_name(...)` for functions, `vector::Color::Red` for enum variants.
+  Inside its own file an item keeps its plain name; two files can both define `helper`
+  without colliding.
+- **Nothing is re-exported**, not transitively: if `vector.rho` imports `math.rho`, the
+  root does not get `math::`. Each file imports what it uses, and a qualified reference
+  to a module the file does not import is a diagnostic.
+- **Cycles are compile errors** naming the chain (`circular import: a -> b -> a`). The
+  same file imported twice through different spellings is one module.
+- Imported modules are checked as part of the program, and their diagnostics are
+  reported under their own file name. Generic functions monomorphize per use site,
+  across module boundaries.
+- Only the **root file owns `main`**; a library module without one stays valid.
+- `rho build`, `rho check` and `rho run` resolve imports from disk, relative to the
+  input file; the language server resolves them best-effort for the open file, and its
+  go-to-definition follows qualified references into the imported files. Rename and
+  references (`textDocument/prepareRename`, `textDocument/rename`,
+  `textDocument/references`) and whole-document formatting (`textDocument/formatting`)
+  resolve within the open document only. The
+  playground compiles a single source string, so multi-file programs are a CLI and LSP
+  feature.
+
+Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
+and unbounded recursion overflows the embedder's stack. Allocating past the linear
+memory limit is not a bare trap: every module imports a `rho.oom` host function, the
+allocator calls it when `memory.grow` refuses, and the host ends the run with an
+`out of memory` error (`rho run` prints that on stderr and exits with status 1;
+`@play-rho/compiler` throws `RhoOOM` from `instantiateRho`).
+
+The abort is the whole out-of-memory contract. Every runtime allocation happens
+before the state changes it enables: an array's length and buffer pointer move only
+after the growth allocation succeeded, a map's rehashed slot table is installed only
+after its allocation succeeded, a concatenated string is built before its operands
+are released. When `rho.oom` fires, no half-mutated collection exists. The host
+throw ends the wasm call at that point, and the emitted code traps immediately
+after the call — so even a host shim that returns instead of throwing cannot resume
+the module. An aborted instance keeps no recoverable state: a caught `RhoOOM` means
+the program is gone, not paused, and re-calling its exports just fails again; the
+only response is to instantiate the module fresh (with a larger memory limit if one
+is warranted). Out of memory is not catchable from rho code, and no in-run recovery
+is offered.
+
+### Tests
+
+A file named `*.test.rho` is a test program. Its header lines — the same convention the
+showcased examples follow — are machine-checkable: an optional `// title:` naming the
+test, an optional `// expect:` stating what `main()` must return, and repeated
+`// expect-print:` lines stating the program's whole stdout, one line each. A file with
+no headers at all is still a test: it must compile and run without trapping.
+
+`rho test` runs those files. With no paths it discovers them under the current directory
+(skipping `node_modules`, `build`, `dist` and hidden directories), and each path argument
+is one file to run as given or a directory to search the same way. Both engines are the
+ones `rho run` uses, a compile error or a trap is a failed test rather than a crashed
+runner, and the exit status is 0 only when every test passed.
+
+## 5. Compiler Pipeline
 
 ```text
-Source (.rho)
-  -> Lexer (tokens + spans)
-  -> Parser (CST/AST with error recovery)
+Source (.rho)  — one file, or a project: the root plus every imported file
+  -> Lexer (tokens + spans, comments kept for the formatter)
+  -> Parser (AST with error recovery)
+  -> Project driver (resolve imports, detect cycles, flatten modules into one AST)
   -> Type Checker & Exhaustiveness Checker
   -> Lowering to Mid-level IR
+  -> Tail-Recursion Pass (self tail calls -> loops)
   -> RC Insertion Pass (dup/drop) + IR Balance Verifier
   -> Wasm Binary Emitter (.wasm)
 ```
 
-## 4. Milestones
+The emitted module carries only the runtime it uses. The emitter starts from
+what the lowered IR directly references (allocations, drops, the collection and
+text helpers a call site needs), pulls in helper dependencies transitively, and
+re-scans every included body at emit time so a drift can only fail the compile,
+never emit a dangling call. The same reachability walk covers user functions:
+a function nothing reachable calls — and closures whose creating code is
+unreachable — never reach the function or code sections, and the indirect-call
+table keeps only the slots reachable code can still name. A hello-world is
+~2.2 KB and a numeric kernel can be a few hundred bytes no matter how many
+unused helpers the source defines; every module still imports `rho.oom` and
+exports `__rho_live_objects`.
 
-- **M1**: Lexer, Parser, TypeChecker, IR + RC pass, Wasm Emitter for primitives, functions, structs, enums, `match`, generics, closures.
-- **M2**: Traits, modules (`pub`/`import`), `Result` + `?`, `weak[T]`, core collections (`Array`, `Map`, `Set`, `Bytes`), `rho fmt`.
-- **M3**: Rich diagnostics, `@play-rho/lsp`, VS Code extension, browser Playground.
-- **M4**: Benchmarks, spec freeze, `0.1.0` npm release -> begin `0.2.x` self-hosting.
+### Self-tail-recursion elimination
+
+Because 0.1.x targets standard WebAssembly without the tail-call proposal, a
+self tail call can only become a loop. After lowering, a dedicated pass rewrites
+every function whose recursive calls are ALL tail calls: the body is wrapped in
+one `while` loop and each self call is replaced by binding its arguments to the
+parameter locals followed by a jump back to the function entry. A run of N tail
+iterations therefore uses one stack frame instead of N; the depth proof is a
+tail-recursive count to 1,000,000 that completes where plain recursion overflows
+the stack.
+
+A call to the function itself qualifies as a tail call exactly when its result
+flows to the function's return value unchanged: `return f(...)`, the function's
+trailing expression, or the same position inside an `if`/`else` arm or a match's
+unguarded catch-all arm (`_ => f(...)`). A block-shaped match arm in tail
+position (`0 => { f(n - 1) }, ...`) also qualifies: the lowering suffix each
+non-final arm emits is recognized as a transparent skip under a provable
+flag-write discipline, and anything that does not match that exact shape keeps
+plain recursion. In every other match arm — literal, variant, struct or guarded
+— only the `return f(...)` form qualifies; an arm expression there stays a
+plain call. In a unit-returning function a trailing self call in statement
+position qualifies as well. Calls that do not qualify: a self call under
+`+`/`*`/any further computation, a self call inside a `while` body (that
+position loops, it does not return), mutual recursion (a call to a different
+function, even a mutually recursive one), and calls through function values.
+
+The pass bails per function — leaving plain, correct recursion in place — when
+a parameter's value is captured by any closure created inside the function,
+when a self call's argument shape cannot be re-bound safely, or when the
+transformed body would exceed 25,000 instructions: a machine-generated
+multi-thousand-arm match would collapse into one loop body past what engines
+instantiate as a single code object, and such functions keep the plain
+recursion that already worked. The rewrite keeps the RC discipline: re-binding
+a heap-typed parameter drops the reference it replaced, loop iterations release
+their own temporaries at the back-edge, and `verifyRcBalance` checks the
+transformed bodies like any lowered loop.
+
+### Diagnostics
+
+Every diagnostic carries a stable code, a source span, a severity (`error` or
+`warning`) and a plain-English message. Codes are grouped by phase, not per site —
+each phase speaks with one voice, and a message is pinned by at least one test:
+
+| codes | phase | meaning |
+|---|---|---|
+| `E0001`–`E0007`, `E0009` | lexer | unterminated block comment, string or char literal; malformed numeric literal, escape sequence or digit run; unexpected character |
+| `E0008` | all phases | truncation note appended when a phase stops reporting (see below) |
+| `E0100` | parser | syntax errors — `expected X, found Y`, misplaced tokens, nesting overflow |
+| `E0200` | type checker | type mismatches, undefined names, move/capture violations, pattern and exhaustiveness errors, generic-instantiation runaway, duplicate definitions |
+| `E0210` | project driver | import path and module-name errors (empty, absolute, non-`.rho`, reserved or duplicate module names, imports in non-root files) |
+| `E0211` | project driver | cannot resolve an import to a file |
+| `E0900` | emit | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
+| `W0200` | type checker | warnings: field-less structs, discarded `if` values, unreachable match arms |
+
+A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
+diagnostics; stopped reporting after 100"), so pathological input produces a bounded
+report and a bounded run. Messages follow one style: sentence case, identifiers and
+types in single quotes, `expected X, found Y` for syntax, and a repair hint wherever
+the fix is not obvious from the span.
+
+## 6. Roadmap
+
+- **0.1: close the gaps.** Output, strings, generic types, closures, `for` loops,
+  multi-file programs and the missing operators and patterns have landed, each with its
+  tests.
+- **0.2: compile rho with rho.** Once the language stops moving, the compiler is rewritten
+  in rho and compiles itself to WebAssembly.

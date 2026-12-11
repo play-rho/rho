@@ -1,0 +1,12 @@
+// Micro-bench: closure (call_indirect) dispatch, 1_000_000 calls.
+
+fn main() -> i32 {
+  let f = fn(x: i32) -> i32 { x + 1 };
+  let mut acc = 1;
+  let mut i = 0;
+  while i < 1_000_000 {
+    acc = f(acc);
+    i += 1;
+  }
+  acc
+}

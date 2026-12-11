@@ -1,0 +1,17 @@
+// Feature-cost probe: baseline plus string literals, concat and len.
+
+fn work(n: i32) -> i32 {
+  let mut acc = 0;
+  let mut i = 0;
+  let mut s = "rho";
+  while i < n {
+    s = s + "wasm";
+    acc += s.len();
+    i += 1;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  work(10)
+}

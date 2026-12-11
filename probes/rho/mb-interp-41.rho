@@ -1,0 +1,16 @@
+// Micro-bench: interpolation fold with 41 string operands, 50_000 times.
+// Constant 81-byte result: a quadratic fold would blow up here; a linear one
+// scales with bytes.
+
+fn main() -> i32 {
+  let t = "ab";
+  let mut acc = 0;
+  let mut i = 0;
+  let mut s = "";
+  while i < 50_000 {
+    s = "${t}1${t}2${t}3${t}4${t}5${t}6${t}7${t}8${t}9${t}a${t}b${t}c${t}d${t}e${t}f${t}g${t}h${t}i${t}j${t}k${t}l${t}m${t}n${t}o${t}p${t}q";
+    acc += s.len();
+    i += 1;
+  }
+  acc
+}

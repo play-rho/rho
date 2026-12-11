@@ -1,0 +1,18 @@
+// Feature-cost probe: baseline plus Map[string, i32] set/get.
+
+fn work(n: i32) -> i32 {
+  let m: Map[string, i32] = map_new();
+  let mut i = 0;
+  while i < n {
+    m.set("k", i);
+    i += 1;
+  }
+  match m.get("k") {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+fn main() -> i32 {
+  work(10)
+}
