@@ -2,10 +2,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   check,
+  compile,
   lowerModule,
   insertRc,
   verifyRcBalance,
   rcBalanceDiagnostics,
+  compileWithForcedRcVerify,
 } from "../src/index.js";
 
 /**
@@ -67,5 +69,48 @@ describe("rc: balance verifier failure contract", () => {
       assert.ok(d.message.startsWith("internal RC balance error in 'main': "), d.message);
       assert.ok(d.message.endsWith(v.message), "the verifier text is quoted");
     }
+  });
+
+  it("compile's tripwire branch returns ok:false with E0900 diagnostics merged in", () => {
+    // No rho source can drive `compile` into the tripwire: the deterministic
+    // RC pass must balance, so the verifier firing means a compiler bug. The
+    // failure shape is pinned through the test-only injection point, using a
+    // genuinely failing verifier result (the verifier run over pre-RC IR,
+    // which cannot balance).
+    const source = 'struct W {} fn main() -> i32 { let s = "x"; return s.len(); }';
+    const clean = compile(source);
+    assert.equal(clean.ok, true, JSON.stringify(clean.diagnostics));
+    assert.ok(
+      clean.diagnostics.some((d) => d.severity === "warning"),
+      "the source carries a field-less-struct warning, so the merge below is real",
+    );
+
+    const checked = check(source);
+    assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
+    const failing = verifyRcBalance(lowerModule(checked));
+    assert.equal(failing.ok, false, "pre-RC IR cannot balance, so this is a real failure result");
+
+    const result = compileWithForcedRcVerify(checked, failing);
+    assert.equal(result.ok, false, "the tripwire must fail the compile");
+    assert.equal(result.wasm, undefined, "no wasm is emitted past the tripwire");
+    assert.equal(result.rcVerify, failing);
+    assert.ok(result.ir, "the IR is still returned for debugging");
+
+    // The checker's own diagnostics (here: the warning) come first, then one
+    // E0900 per verifier diagnostic, with the documented message shape.
+    assert.equal(result.diagnostics.length, checked.diagnostics.length + failing.diagnostics.length);
+    const e0900 = result.diagnostics.filter((d) => d.code === "E0900");
+    assert.equal(e0900.length, failing.diagnostics.length);
+    for (const d of e0900) {
+      assert.equal(d.severity, "error");
+      assert.ok(d.message.startsWith("internal RC balance error in 'main': "), d.message);
+    }
+    assert.ok(
+      result.diagnostics
+        .slice(0, checked.diagnostics.length)
+        .every((d, i) => d === checked.diagnostics[i]),
+      "the checker's own diagnostics precede the E0900s, in order",
+    );
+    assert.equal(result.diagnostics[checked.diagnostics.length]!.code, "E0900");
   });
 });
