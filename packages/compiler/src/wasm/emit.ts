@@ -4198,6 +4198,100 @@ function emitHashTableSnapshotBody(pickKey: boolean, entry: SlotWidth, wideTable
   return w.bytes;
 }
 
+/**
+ * Emit the body shared by the `rho_map_pairs` variants: the single-pass pair
+ * snapshot behind `for (k, v) in m` (and `for kv in m`).
+ *
+ *   (m, arrTag, pairTypeId, pairSize, kHeap, vHeap, keyOff, valOff) -> i32
+ *
+ * The result is a fresh word-slot Array of freshly allocated (K, V) pair
+ * objects — one per live table entry, walked in slot order (hash-table order,
+ * deliberately unspecified). The pair objects are plain rho structs: the type
+ * id and size arrive from the lowerer (they are the interned `(K, V)` tuple
+ * type's), and the field offsets too, so the body stays layout-agnostic.
+ * Heap keys/values (narrow pointers — an 8-byte key/value is always a scalar)
+ * are `rho_dup`'d into the pair, so each pair holds its own strong references
+ * and `rho_drop` releases them through the ordinary struct-field walk when
+ * the snapshot array dies. The receiver is consumed (dropped) like in every
+ * other snapshot helper.
+ *
+ * `keySlot` picks the key load/store width (an i64 key rides the slot's
+ * 8-byte key field; every other key rides it as a word), and `valueSlot`
+ * picks the value width AND the table stride: a wide value implies the
+ * 24-byte wide table with the value at +16, a narrow one the 16-byte table
+ * with the value at +12.
+ */
+function emitRhoMapPairsBody(keySlot: SlotWidth, valueSlot: SlotWidth): Uint8Array {
+  const kWide = keySlot.size === 8;
+  const vWide = valueSlot.size === 8;
+  // params: 0=m, 1=arrTag, 2=pairTypeId, 3=pairSize, 4=kHeap, 5=vHeap, 6=keyOff, 7=valOff
+  // locals: 8=arr, 9=cap, 10=data, 11=i, 12=slot, 13=pair, 14=key, 15=val
+  const w = new ByteWriter();
+  w.raw(encodeLocals([
+    ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32,
+    valTypeByte(keySlot.wasm), valTypeByte(valueSlot.wasm),
+  ]));
+  const stride = vWide ? HT_SLOT_SIZE8 : HT_SLOT_SIZE;
+  // A wide value rides the 8-byte field at +16 (the key field spans +4..+12);
+  // a narrow one sits at +12 in the 16-byte slot.
+  const valSlotOffset = vWide ? HT_SLOT_SIZE8 - 8 : HT_SLOT_VAL;
+  const keyLd = loadOp(keySlot.wasm);
+  const keySt = storeOp(keySlot.wasm);
+  const valLd = loadOp(valueSlot.wasm);
+  const valSt = storeOp(valueSlot.wasm);
+
+  // arr = rho_array_new(arrTag)
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_ARRAY_NEW)).byte(OP_LOCAL_SET).u32(8);
+  // cap = m.cap; data = m.data; i = 0
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_CAP).byte(OP_LOCAL_SET).u32(9);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_DATA).byte(OP_LOCAL_SET).u32(10);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(11);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(11).byte(OP_LOCAL_GET).u32(9).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  // slot = data + i * stride; advance the cursor BEFORE any skip branch
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_LOCAL_GET).u32(11).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(12);
+  w.byte(OP_LOCAL_GET).u32(11).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(11);
+  // skip dead slots (control <= HT_CTRL_LIVE - 1 unsigned)
+  w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_I32_CONST).s32(HT_CTRL_LIVE - 1);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(0);
+  // pair = rho_alloc(pairSize, pairTypeId)
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(13);
+  // key = load slot.key (slot width); dup when heap
+  w.byte(OP_LOCAL_GET).u32(12).byte(keyLd.op).u32(keyLd.align).u32(HT_SLOT_KEY).byte(OP_LOCAL_SET).u32(14);
+  if (!kWide) {
+    w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(14).byte(OP_LOCAL_GET).u32(14).byte(OP_CALL).u32(rt(FN_RHO_DUP)).byte(OP_LOCAL_SET).u32(14);
+    w.byte(OP_END);
+  }
+  // pair[keyOff] = key (dynamic address: pair + keyOff, static offset 0)
+  w.byte(OP_LOCAL_GET).u32(13).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(14);
+  w.byte(keySt.op).u32(2).u32(0);
+  // val = load slot.val; dup when narrow heap
+  w.byte(OP_LOCAL_GET).u32(12).byte(valLd.op).u32(valLd.align).u32(valSlotOffset).byte(OP_LOCAL_SET).u32(15);
+  if (!vWide) {
+    w.byte(OP_LOCAL_GET).u32(5).byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(15).byte(OP_LOCAL_GET).u32(15).byte(OP_CALL).u32(rt(FN_RHO_DUP)).byte(OP_LOCAL_SET).u32(15);
+    w.byte(OP_END);
+  }
+  // pair[valOff] = val
+  w.byte(OP_LOCAL_GET).u32(13).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(15);
+  w.byte(valSt.op).u32(2).u32(0);
+  // push takes ownership of the pair and of a dup'd array reference
+  w.byte(OP_LOCAL_GET).u32(8).byte(OP_LOCAL_GET).u32(8).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+  w.byte(OP_LOCAL_GET).u32(13).byte(OP_CALL).u32(rt(FN_RHO_ARRAY_PUSH));
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  // The receiver was handed over: release it.
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(8).byte(OP_END);
+  return w.bytes;
+}
+
 /** Emit `rho_map_set(m, kLo, kHi, v, kStr, kHeap, vHeap)`; `v` rides `valueSlot`'s width. */
 function emitRhoMapSetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Array {
   const vWide = valueSlot.size === 8;
@@ -5580,6 +5674,19 @@ export function emitWasm(module: IrModule): Uint8Array {
       calls: ["rho_array_new8f", "rho_array_push8f", "rho_dup", "rho_drop"],
       body: (indexOf) => emitHashTableSnapshotBody(false, F64_SLOT, true, indexOf("rho_array_new8f"), indexOf("rho_array_push8f")),
     },
+
+    // Pair snapshots for `for (k, v) in m` / `for kv in m`: one pass over the
+    // live slots builds a fresh word-slot Array of freshly allocated (K, V)
+    // pair structs (the interned tuple type's typeId/size/offsets arrive as
+    // parameters). Variant name law: `k8` = i64 key, `_v8` = i64 value (which
+    // implies the 24-byte wide table), `_v8f` = f64 value. Pairs ride word
+    // slots in the array (pair pointers), so the base array helpers serve all.
+    { name: "rho_map_pairs", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WORD_SLOT, WORD_SLOT) },
+    { name: "rho_map_pairsk8", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WIDE_SLOT, WORD_SLOT) },
+    { name: "rho_map_pairs_v8", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WORD_SLOT, WIDE_SLOT) },
+    { name: "rho_map_pairs_v8f", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WORD_SLOT, F64_SLOT) },
+    { name: "rho_map_pairsk8_v8", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WIDE_SLOT, WIDE_SLOT) },
+    { name: "rho_map_pairsk8_v8f", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"], body: () => emitRhoMapPairsBody(WIDE_SLOT, F64_SLOT) },
 
     // Borrowed-receiver twins of the wide collection helpers (`_b` suffix,
     // always last after every width suffix). Bodies are identical except they

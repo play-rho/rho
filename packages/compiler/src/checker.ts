@@ -19,6 +19,7 @@ import {
   CharLitExpr,
   ClosureExpr,
   ContinueStmt,
+  DestructurePattern,
   Expr,
   ExprStmt,
   FieldExpr,
@@ -38,6 +39,7 @@ import {
   MatchExpr,
   Module,
   OrPat,
+  Param,
   PathExpr,
   Pattern,
   RangePat,
@@ -49,7 +51,11 @@ import {
   StructPat,
   StructPatField,
   TraitDecl,
+  TraitMethodSig,
   TryExpr,
+  TupleExpr,
+  TuplePat,
+  TupleTypeExpr,
   TypeExpr,
   TypeParamBound,
   UnaryExpr,
@@ -245,6 +251,13 @@ export interface CheckResult {
    * law in `noteLocalUse`).
    */
   boxedLocals: Map<LetStmt, StructDef>;
+  /**
+   * Operator expressions (`a + b`, `-a`, `a == b`) dispatched to a user
+   * operator-trait impl: node -> the mangled impl method to call
+   * (`Vec2__add`). The lowerer turns the node into a plain call of that
+   * function. `!=` maps to the same `__eq` impl as `==`; the lowerer negates.
+   */
+  operatorCalls: Map<Expr, string>;
 }
 
 export interface EnumCtorInfo {
@@ -398,6 +411,78 @@ const COMPOUND_BINARY_OP: Record<Exclude<AssignOp, "=">, BinaryOp> = {
   ">>=": ">>",
 };
 
+/**
+ * The predefined operator traits. Each is a compiler-provided `trait`
+ * declaration (a user `trait Add` is rejected as a duplicate), so an
+ * `impl Add for Vec2 { fn add(self, other: Vec2) -> Vec2 { ... } }` needs no
+ * trait declaration of its own. Dispatch is compile-time: `a + b` where `a`
+ * is a user struct/enum resolves to the impl's mangled method exactly like a
+ * trait-method call, and primitives keep their built-in operators (an impl
+ * targeting a primitive is rejected, so nothing can shadow them).
+ */
+const OPERATOR_TRAIT_SPECS: { trait: string; method: string; ret: "Self" | "bool" }[] = [
+  { trait: "Add", method: "add", ret: "Self" },
+  { trait: "Sub", method: "sub", ret: "Self" },
+  { trait: "Mul", method: "mul", ret: "Self" },
+  { trait: "Div", method: "div", ret: "Self" },
+  { trait: "Rem", method: "rem", ret: "Self" },
+  { trait: "Neg", method: "neg", ret: "Self" },
+  { trait: "BitAnd", method: "bitand", ret: "Self" },
+  { trait: "BitOr", method: "bitor", ret: "Self" },
+  { trait: "BitXor", method: "bxor", ret: "Self" },
+  { trait: "Shl", method: "shl", ret: "Self" },
+  { trait: "Shr", method: "shr", ret: "Self" },
+  // `Eq` provides both `==` and `!=`: the lowerer negates the impl result for `!=`.
+  { trait: "Eq", method: "eq", ret: "bool" },
+];
+
+const OPERATOR_TRAIT_NAMES: ReadonlySet<string> = new Set(OPERATOR_TRAIT_SPECS.map((s) => s.trait));
+
+/** Binary operator -> the operator trait and its method that provide it. */
+const BINARY_OPERATOR_TRAITS: Partial<Record<BinaryOp, { trait: string; method: string }>> = {
+  "+": { trait: "Add", method: "add" },
+  "-": { trait: "Sub", method: "sub" },
+  "*": { trait: "Mul", method: "mul" },
+  "/": { trait: "Div", method: "div" },
+  "%": { trait: "Rem", method: "rem" },
+  "&": { trait: "BitAnd", method: "bitand" },
+  "|": { trait: "BitOr", method: "bitor" },
+  "^": { trait: "BitXor", method: "bxor" },
+  "<<": { trait: "Shl", method: "shl" },
+  ">>": { trait: "Shr", method: "shr" },
+  "==": { trait: "Eq", method: "eq" },
+  "!=": { trait: "Eq", method: "eq" },
+};
+
+/** Build the synthetic `trait` declaration for one operator trait. */
+function makeOperatorTraitDecl(spec: { trait: string; method: string; ret: "Self" | "bool" }): TraitDecl {
+  const zero: Span = { start: 0, end: 0 };
+  const selfParam = (name: string): Param => ({
+    name,
+    nameSpan: zero,
+    type: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+    isSelf: true,
+    span: zero,
+  });
+  const params = spec.method === "neg" ? [selfParam("self")] : [selfParam("self"), selfParam("other")];
+  const returnType: TypeExpr = spec.ret === "bool" ? { kind: "NamedType", name: "bool", typeArgs: [], span: zero } : { kind: "NamedType", name: "Self", typeArgs: [], span: zero };
+  const method: TraitMethodSig = {
+    name: spec.method,
+    nameSpan: zero,
+    params,
+    returnType,
+    span: zero,
+  };
+  return {
+    kind: "TraitDecl",
+    isPub: true,
+    name: spec.trait,
+    nameSpan: zero,
+    methods: [method],
+    span: zero,
+  };
+}
+
 /** Builtin method names, for the "method values are not supported" diagnostic. */
 const BUILTIN_METHOD_NAMES = new Set([
   "push",
@@ -440,6 +525,7 @@ class Checker {
   readonly fnCalls = new Map<CallExpr, FnCallInfo>();
   readonly methodValues = new Map<FieldExpr, MethodValueInfo>();
   readonly boxedLocals = new Map<LetStmt, StructDef>();
+  readonly operatorCalls = new Map<Expr, string>();
 
   /** Registered trait declarations. */
   private traits = new Map<string, TraitDecl>();
@@ -716,6 +802,13 @@ class Checker {
   // ------------------------------------------------------------------
 
   collectTypeNames(module: Module): void {
+    // Pass 0a: the predefined operator traits come first, so a user trait of
+    // the same name is rejected as a duplicate and `impl Add for X` resolves
+    // without any user declaration.
+    for (const spec of OPERATOR_TRAIT_SPECS) {
+      this.traits.set(spec.trait, makeOperatorTraitDecl(spec));
+    }
+
     // Pass 0: register every trait name, so a type parameter bound may
     // reference a trait declared later in the file.
     for (const item of module.items) {
@@ -849,6 +942,10 @@ class Checker {
    * (which never takes arguments of its own).
    */
   private validateTypeExprInScope(te: TypeExpr, params: string[], where: string): void {
+    if (te.kind === "TupleTypeExpr") {
+      for (const elem of te.elems) this.validateTypeExprInScope(elem, params, where);
+      return;
+    }
     if (te.kind !== "NamedType") return;
     if (te.name === "Self" && this.currentSelfType !== undefined) return;
     if (params.includes(te.name)) {
@@ -1016,6 +1113,13 @@ class Checker {
   private resolveTypeExpr(typeExpr: TypeExpr): RhoType {
     if (typeExpr.kind === "UnitType") {
       return this.ctx.unit;
+    }
+    if (typeExpr.kind === "TupleTypeExpr") {
+      const elems = typeExpr.elems.map((e) => this.resolveTypeExpr(e));
+      if (elems.some((e) => e.kind === "error")) {
+        return { kind: "error" };
+      }
+      return this.ctx.tupleType(elems);
     }
     if (typeExpr.kind === "FnTypeExpr") {
       const params = typeExpr.params.map((p) => this.resolveTypeExpr(p));
@@ -1784,6 +1888,22 @@ class Checker {
       this.inferFromArg(te.ret, actual.ret, bindings, span, what);
       return;
     }
+    // A tuple type: descend into the elements so a generic annotation like
+    // `p: (T, i32)` still binds T from the argument's tuple elements.
+    if (te.kind === "TupleTypeExpr") {
+      if (!(actual.kind === "struct" && actual.def.isTuple)) {
+        // Only resolve when it mentions no type parameter (unbound type
+        // parameters cannot resolve outside an instantiation).
+        if ([...bindings.keys()].some((name) => typeExprMentionsAny(te, [name]))) return;
+        this.unify(actual, this.resolveTypeExpr(te), span, what);
+        return;
+      }
+      const count = Math.min(te.elems.length, actual.def.fields.length);
+      for (let i = 0; i < count; i++) {
+        this.inferFromArg(te.elems[i]!, actual.def.fields[i]!.type, bindings, span, what);
+      }
+      return;
+    }
     // A type parameter: bind it, or check it stays consistent.
     if (te.typeArgs.length === 0 && bindings.has(te.name)) {
       const bound = bindings.get(te.name);
@@ -2136,6 +2256,23 @@ class Checker {
       }
     }
 
+    // Operator traits cannot be implemented for primitives: they keep their
+    // built-in operators, and registering an `add` method on `i32` would
+    // promise a shadowing the operator dispatcher never honors. Non-operator
+    // trait impls on primitives keep their existing behavior. (Tuples are out
+    // of reach here by construction: a tuple type has no writable name.)
+    if (
+      traitDecl !== undefined &&
+      OPERATOR_TRAIT_NAMES.has(traitDecl.name) &&
+      targetType.kind !== "struct" &&
+      targetType.kind !== "enum"
+    ) {
+      this.error(
+        `cannot impl operator trait '${traitDecl.name}' for '${tName}': primitive types keep their built-in operators and cannot be overloaded`,
+        decl.traitNameSpan ?? decl.span,
+      );
+      return;
+    }
     const typeMethods = this.methods.get(tName) ?? new Map<string, FnSignature>();
     this.methods.set(tName, typeMethods);
 
@@ -2383,6 +2520,9 @@ class Checker {
 
       case "StructLitExpr":
         return this.checkStructLitExpr(expr, expected);
+
+      case "TupleExpr":
+        return this.checkTupleExpr(expr, expected);
 
       case "BlockExpr":
         return this.checkBlock(expr, expected);
@@ -2737,6 +2877,19 @@ class Checker {
    */
   private checkCompoundAssign(op: AssignOp, placeType: RhoType, valueType: RhoType, span: Span): void {
     if (op === "=" || placeType.kind === "error" || valueType.kind === "error") return;
+    // User types have no compound-operator form yet, even when the matching
+    // binary operator is overloaded: `x = x + y` spells it out.
+    if (
+      (placeType.kind === "struct" || placeType.kind === "enum") &&
+      COMPOUND_BINARY_OP[op] !== undefined
+    ) {
+      const bin = COMPOUND_BINARY_OP[op]!;
+      this.error(
+        `compound assignment '${op}' is not supported on user types yet; write 'x = x ${bin} y'`,
+        span,
+      );
+      return;
+    }
     if (op === "+=" && placeType.kind === "prim" && placeType.name === "string") {
       if (!typesEqual(valueType, placeType)) {
         this.error(
@@ -2751,10 +2904,99 @@ class Checker {
     this.checkArithOperands(binaryOp, placeType, valueType, span);
   }
 
+  /**
+   * Dispatch a binary operator whose left operand is a user struct/enum to the
+   * operator trait impl (`impl Add for Vec2` for `+`). The lookup mirrors
+   * `checkMethodCallExpr`: concrete impls through the method table, generic
+   * impls materialized per instantiation. The impl's trait must be the
+   * operator's trait — an inherent method of the same name does not satisfy
+   * the operator, because the operator contract is the trait.
+   */
+  private checkOperatorBinary(
+    expr: BinaryExpr,
+    leftType: RhoType,
+    op: BinaryOp,
+    _expected: RhoType | undefined,
+  ): RhoType {
+    const dispatch = BINARY_OPERATOR_TRAITS[op]!;
+    const tName = typeName(leftType);
+    let sig = this.methods.get(tName)?.get(dispatch.method);
+    if (
+      sig === undefined &&
+      (leftType.kind === "struct" || leftType.kind === "enum")
+    ) {
+      sig = this.instantiateGenericMethod(leftType, dispatch.method, expr.span);
+      if (sig === undefined) {
+        sig = this.instantiateGenericTraitMethod(leftType, dispatch.method, expr.span);
+      }
+    }
+    if (sig !== undefined && sig.traitName !== dispatch.trait) {
+      if (sig.traitName === undefined) {
+        this.error(
+          `'${tName}' has an inherent method '${dispatch.method}', but operator '${op}' dispatches through the trait; write 'impl ${dispatch.trait} for ${tName} {{ fn ${dispatch.method}(self, other: ${tName}) -> ${tName} {{ ... }} }}'`,
+          expr.span,
+        );
+      } else {
+        this.error(
+          `operator '${op}' on '${tName}' resolves to '${sig.traitName}', which does not provide it; write 'impl ${dispatch.trait} for ${tName}'`,
+          expr.span,
+        );
+      }
+      sig = undefined;
+    }
+    if (sig === undefined) {
+      this.error(
+        `operator '${op}' is not defined for type '${tName}'; write 'impl ${dispatch.trait} for ${tName}' with a '${dispatch.method}' method to use '${op}'`,
+        expr.span,
+      );
+      this.checkExpr(expr.right, undefined);
+      return { kind: "error" };
+    }
+
+    const selfType = sig.params[0]?.type;
+    if (selfType !== undefined && !typesEqual(selfType, leftType)) {
+      this.error(
+        `impl method '${dispatch.method}' takes self as '${typeName(selfType)}', but the operand is '${tName}'`,
+        expr.left.span,
+      );
+      return { kind: "error" };
+    }
+    const rhsParam = sig.params[1];
+    const rightType = this.checkExpr(expr.right, rhsParam?.type);
+    if (rhsParam !== undefined) {
+      this.unify(rightType, rhsParam.type, expr.right.span, `right operand of '${op}'`);
+    }
+    this.operatorCalls.set(expr, sig.name);
+    return sig.returnType;
+  }
+
   private checkUnaryExpr(expr: UnaryExpr, expected: RhoType | undefined): RhoType {
     if (expr.op === "-") {
       const operandType = this.checkExpr(expr.operand, expected);
       if (operandType.kind === "error") return operandType;
+      // Unary minus on a user type dispatches to `impl Neg for T`.
+      if (operandType.kind === "struct" || operandType.kind === "enum") {
+        const tName = typeName(operandType);
+        let sig = this.methods.get(tName)?.get("neg");
+        if (sig === undefined) {
+          sig = this.instantiateGenericMethod(operandType, "neg", expr.span);
+          if (sig === undefined) {
+            sig = this.instantiateGenericTraitMethod(operandType, "neg", expr.span);
+          }
+        }
+        if (sig !== undefined && sig.traitName !== "Neg") {
+          sig = undefined;
+        }
+        if (sig === undefined) {
+          this.error(
+            `cannot negate a value of type '${tName}'; write 'impl Neg for ${tName}' with a 'neg' method to use unary '-'`,
+            expr.span,
+          );
+          return { kind: "error" };
+        }
+        this.operatorCalls.set(expr, sig.name);
+        return sig.returnType;
+      }
       if (!isNumeric(operandType)) {
         this.error(
           `cannot negate value of type '${typeName(operandType)}'`,
@@ -2792,6 +3034,30 @@ class Checker {
         this.error("function values cannot be compared", resultSpan);
         return { kind: "error" };
       }
+      // Tuple structural equality: same tuple type, every element type itself
+      // supporting == (primitives except unit, and nested tuples).
+      if (leftType.kind === "struct" && leftType.def.isTuple) {
+        if (!typesEqual(rightType, leftType)) {
+          this.error(
+            `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
+            resultSpan,
+          );
+          return { kind: "error" };
+        }
+        const unsupported = firstUnsupportedTupleElem(leftType.def);
+        if (unsupported !== undefined) {
+          this.error(
+            `cannot compare tuples of type '${typeName(leftType)}' with '${op}': element type '${typeName(unsupported)}' does not support equality (only non-unit primitives and nested tuples do)`,
+            resultSpan,
+          );
+          return { kind: "error" };
+        }
+        return this.ctx.bool;
+      }
+      // User-type equality dispatches to `impl Eq for T` like any operator.
+      if (leftType.kind === "struct" || leftType.kind === "enum") {
+        return this.checkOperatorBinary(expr, leftType, op, expected);
+      }
       if (
         !typesEqual(leftType, rightType) ||
         !(isNumeric(leftType) || leftType.kind === "prim")
@@ -2822,10 +3088,17 @@ class Checker {
           leftType.name === "char" &&
           rightType.name === "char");
       if (!comparable || !typesEqual(leftType, rightType)) {
-        this.error(
-          `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
-          resultSpan,
-        );
+        if (leftType.kind === "struct" || leftType.kind === "enum") {
+          this.error(
+            `ordering comparison '${op}' is not supported for user type '${typeName(leftType)}' yet; only '==' / '!=' (via 'impl Eq') are; compare the fields you need`,
+            resultSpan,
+          );
+        } else {
+          this.error(
+            `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
+            resultSpan,
+          );
+        }
         return { kind: "error" };
       }
       return this.ctx.bool;
@@ -2834,6 +3107,11 @@ class Checker {
     // Arithmetic and bitwise: + - * / % & | ^ << >>
     const passExpected = expected !== undefined && isNumeric(expected) ? expected : undefined;
     const leftType = this.checkExpr(expr.left, passExpected);
+    // A user struct/enum receiver dispatches the operator to its impl at
+    // compile time (monomorphized, exactly like a trait-method call).
+    if (leftType.kind === "struct" || leftType.kind === "enum") {
+      return this.checkOperatorBinary(expr, leftType, op, expected);
+    }
     if (op === "+" && leftType.kind === "prim" && leftType.name === "string") {
       // Concatenation
       const rightType = this.checkExpr(expr.right, this.ctx.string);
@@ -3818,6 +4096,28 @@ class Checker {
   private checkFieldExpr(expr: FieldExpr): RhoType {
     const objectType = this.checkExpr(expr.object, undefined);
     if (objectType.kind === "error") return objectType;
+    // Tuple element access: `t.0`, `t.1`. The parser only produces digit
+    // field names here when the source wrote an integer literal, so a
+    // non-numeric name on a tuple is always a user error.
+    if (objectType.kind === "struct" && objectType.def.isTuple) {
+      const def = objectType.def;
+      const field = def.fields.find((f) => f.name === expr.field);
+      if (field === undefined) {
+        if (/^\d+$/.test(expr.field)) {
+          this.error(
+            `tuple '${typeName(objectType)}' has ${def.fields.length} field(s); index ${expr.field} is out of bounds`,
+            expr.fieldSpan,
+          );
+        } else {
+          this.error(
+            `tuple '${typeName(objectType)}' has no field '${expr.field}'; tuple fields are accessed by index like 't.0'`,
+            expr.fieldSpan,
+          );
+        }
+        return { kind: "error" };
+      }
+      return field.type;
+    }
     if (objectType.kind !== "struct") {
       // A user impl method (inherent or trait) on a primitive, enum, array,
       // ... receiver becomes a method value over a by-value receiver copy.
@@ -3938,6 +4238,37 @@ class Checker {
         );
       }
     }
+  }
+
+  /**
+   * A tuple expression `(a, b, ...)`: check every element (adapting unsuffixed
+   * literals to the expected tuple's element types when one is known and the
+   * arity matches) and type the expression as the interned tuple type.
+   */
+  private checkTupleExpr(expr: TupleExpr, expected: RhoType | undefined): RhoType {
+    const expectedTuple =
+      expected !== undefined && expected.kind === "struct" && expected.def.isTuple
+        ? expected
+        : undefined;
+    if (expectedTuple !== undefined && expectedTuple.def.fields.length !== expr.elems.length) {
+      this.error(
+        `tuple literal has ${expr.elems.length} element(s), but the expected type '${typeName(expectedTuple)}' has ${expectedTuple.def.fields.length}`,
+        expr.span,
+      );
+    }
+    const elemTypes: RhoType[] = [];
+    for (let i = 0; i < expr.elems.length; i++) {
+      const expectedElem =
+        expectedTuple !== undefined && i < expectedTuple.def.fields.length
+          ? expectedTuple.def.fields[i]!.type
+          : undefined;
+      const elemType = this.checkExpr(expr.elems[i]!, expectedElem);
+      elemTypes.push(elemType);
+    }
+    if (elemTypes.some((t) => t.kind === "error")) {
+      return { kind: "error" };
+    }
+    return this.ctx.tupleType(elemTypes);
   }
 
   private checkStructLitExpr(expr: StructLitExpr, expected: RhoType | undefined): RhoType {
@@ -4420,6 +4751,9 @@ class Checker {
       case "StructPat":
         return this.resolveStructPattern(pattern, expected, nested);
 
+      case "TuplePat":
+        return this.resolveTuplePattern(pattern, expected);
+
       case "RangePat":
         return this.resolveRangePattern(pattern, expected);
 
@@ -4528,6 +4862,42 @@ class Checker {
       this.patternInfo.set(sub.pattern, info);
       return info;
     });
+    return { kind: "struct", def, fields };
+  }
+
+  /**
+   * A tuple pattern `(a, b)` against a tuple scrutinee: every element is
+   * resolved against the corresponding field type. Resolution reuses the
+   * `struct` PatternInfo shape — a tuple IS a struct to every pass after the
+   * checker — so coverage analysis, binding collection and lowering all work
+   * through the ordinary struct-pattern path.
+   */
+  private resolveTuplePattern(pattern: TuplePat, expected: RhoType): PatternInfo {
+    if (expected.kind === "error") return { kind: "wildcard" };
+    if (!(expected.kind === "struct" && expected.def.isTuple)) {
+      this.error(
+        `tuple pattern requires a tuple scrutinee, found '${typeName(expected)}'`,
+        pattern.span,
+      );
+      return { kind: "wildcard" };
+    }
+    const def = expected.def;
+    if (pattern.elems.length !== def.fields.length) {
+      this.error(
+        `tuple pattern has ${pattern.elems.length} element(s), but tuple '${typeName(expected)}' has ${def.fields.length}`,
+        pattern.span,
+      );
+    }
+    const fields: PatternInfo[] = [];
+    const count = Math.min(pattern.elems.length, def.fields.length);
+    for (let i = 0; i < count; i++) {
+      const subInfo = this.resolvePattern(pattern.elems[i]!, def.fields[i]!.type, true);
+      this.patternInfo.set(pattern.elems[i]!, subInfo);
+      fields.push(subInfo);
+    }
+    for (let i = count; i < def.fields.length; i++) {
+      fields.push({ kind: "wildcard" }); // error recovery: missing element pattern
+    }
     return { kind: "struct", def, fields };
   }
 
@@ -4844,6 +5214,9 @@ class Checker {
   }
 
   private checkLetStmt(stmt: LetStmt): RhoType {
+    if (stmt.destructure !== undefined) {
+      return this.checkDestructuringLet(stmt, stmt.destructure);
+    }
     const annotated = stmt.type !== undefined ? this.resolveTypeExpr(stmt.type) : undefined;
     const initType = this.checkExpr(stmt.init, annotated);
     const bindingType = annotated ?? initType;
@@ -4852,6 +5225,57 @@ class Checker {
     }
     this.localTypes.set(stmt, bindingType);
     this.declareLocal(stmt.name, bindingType, stmt.isMut, stmt.nameSpan, stmt);
+    return this.ctx.unit;
+  }
+
+  /**
+   * `let (a, b) = t;`: the initializer must be a tuple with exactly as many
+   * elements as the pattern binds; every binding is immutable. The `let`
+   * statement's recorded local type is the tuple itself, which is what the
+   * lowerer reads to load each element out of the initializer value.
+   */
+  private checkDestructuringLet(stmt: LetStmt, pat: DestructurePattern): RhoType {
+    const annotated = stmt.type !== undefined ? this.resolveTypeExpr(stmt.type) : undefined;
+    const initType = this.checkExpr(stmt.init, annotated);
+    let tupleT = annotated ?? initType;
+    if (annotated !== undefined) {
+      this.unify(initType, annotated, stmt.init.span, `initializing destructuring pattern`);
+    }
+    if (!(tupleT.kind === "struct" && tupleT.def.isTuple)) {
+      if (tupleT.kind !== "error") {
+        this.error(
+          `destructuring requires a tuple value, found '${typeName(tupleT)}'`,
+          stmt.init.span,
+        );
+      }
+      tupleT = { kind: "error" };
+    }
+    const def = tupleT.kind === "struct" && tupleT.def.isTuple ? tupleT.def : undefined;
+    if (def !== undefined && pat.names.length !== def.fields.length) {
+      this.error(
+        `destructuring pattern binds ${pat.names.length} name(s), but tuple '${typeName(tupleT)}' has ${def.fields.length} field(s)`,
+        pat.span,
+      );
+    }
+    this.localTypes.set(stmt, tupleT);
+
+    const seen = new Set<string>();
+    for (let i = 0; i < pat.names.length; i++) {
+      const entry = pat.names[i]!;
+      if (!entry.wildcard) {
+        if (seen.has(entry.name)) {
+          this.error(`duplicate name '${entry.name}' in destructuring pattern`, entry.nameSpan);
+        }
+        seen.add(entry.name);
+      }
+      const elemType =
+        def !== undefined && i < def.fields.length ? def.fields[i]!.type : { kind: "error" as const };
+      if (!entry.wildcard) {
+        // Destructured bindings are never mutable, so they are never boxed;
+        // the letStmt link that drives boxing stays unset on purpose.
+        this.declareLocal(entry.name, elemType, false, entry.nameSpan);
+      }
+    }
     return this.ctx.unit;
   }
 
@@ -4947,6 +5371,16 @@ class Checker {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
     }
+    // Tuples are immutable: no field-by-field assignment, even on a `let mut`
+    // tuple. A new tuple replaces the old one whole.
+    if (objectType.kind === "struct" && objectType.def.isTuple) {
+      this.error(
+        `tuple fields are immutable; '${fieldTarget.field}' cannot be assigned — bind a new tuple instead`,
+        fieldTarget.fieldSpan,
+      );
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
     if (objectType.kind !== "struct") {
       this.error(
         `cannot access field '${fieldTarget.field}' on non-struct type '${typeName(objectType)}'`,
@@ -4999,10 +5433,10 @@ class Checker {
   /**
    * `for v in range_or_collection { body }`: the loop variable is immutable,
    * its type is the range bound type (both bounds must be the same integer-like
-   * type), the array element type, the `Set[T]` element type, or `byte` for
-   * `Bytes`. The iterable is checked but the bounds and the collection
-   * expression are evaluated once, at loop entry (a property of the lowering,
-   * not of this check).
+   * type), the array element type, the `Set[T]` element type, the `(K, V)`
+   * pair type for `Map[K, V]`, or `byte` for `Bytes`. The iterable is checked
+   * but the bounds and the collection expression are evaluated once, at loop
+   * entry (a property of the lowering, not of this check).
    */
   private checkForStmt(stmt: ForStmt): RhoType {
     let varType: RhoType;
@@ -5040,6 +5474,12 @@ class Checker {
         // Lowering materializes a snapshot Array[T] of the live elements at
         // loop entry, so the loop sees a stable view of the set.
         varType = iterType.elem;
+      } else if (iterType.kind === "map") {
+        // `for (k, v) in m` / `for kv in m`: the loop variable is a (K, V)
+        // pair. Lowering materializes one snapshot array of fresh pair objects
+        // at loop entry (hash-table slot order, same unspecified order
+        // keys()/values() have), so mutating the map in the body is safe.
+        varType = this.ctx.tupleType([iterType.key, iterType.val]);
       } else if (iterType.kind === "bytes") {
         varType = this.ctx.byte;
       } else if (iterType.kind === "prim" && iterType.name === "string") {
@@ -5048,7 +5488,7 @@ class Checker {
         varType = this.ctx.char;
       } else {
         this.error(
-          `cannot iterate a value of type '${typeName(iterType)}'; only Array[T] values, Set[T] values, Bytes values, string values and integer ranges can be iterated`,
+          `cannot iterate a value of type '${typeName(iterType)}'; only Array[T] values, Set[T] values, Map[K, V] values, Bytes values, string values and integer ranges can be iterated`,
           stmt.iterable.expr.span,
         );
         varType = { kind: "error" };
@@ -5061,7 +5501,7 @@ class Checker {
     // move-capture of a binding declared outside this depth is rejected.
     this.loopScopes.push(this.scope.length);
     this.pushScope();
-    this.declareLocal(stmt.name, varType, false, stmt.nameSpan);
+    this.declareForBindings(stmt, varType);
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
       this.checkBlock(stmt.body, this.ctx.unit);
@@ -5072,6 +5512,37 @@ class Checker {
     this.loopScopes.pop();
     this.popScope();
     return this.ctx.unit;
+  }
+
+  /** Declare the loop variable(s) of a `for`: a single name, or a destructured (k, v) pair. */
+  private declareForBindings(stmt: ForStmt, varType: RhoType): void {
+    if (stmt.destructure === undefined) {
+      this.declareLocal(stmt.name, varType, false, stmt.nameSpan);
+      return;
+    }
+    const pat = stmt.destructure;
+    const def = varType.kind === "struct" && varType.def.isTuple ? varType.def : undefined;
+    if (def !== undefined && pat.names.length !== def.fields.length) {
+      this.error(
+        `destructuring pattern binds ${pat.names.length} name(s), but the loop variable '${typeName(varType)}' has ${def.fields.length} field(s)`,
+        pat.span,
+      );
+    }
+    const seen = new Set<string>();
+    for (let i = 0; i < pat.names.length; i++) {
+      const entry = pat.names[i]!;
+      if (!entry.wildcard) {
+        if (seen.has(entry.name)) {
+          this.error(`duplicate name '${entry.name}' in destructuring pattern`, entry.nameSpan);
+        }
+        seen.add(entry.name);
+      }
+      const elemType =
+        def !== undefined && i < def.fields.length ? def.fields[i]!.type : { kind: "error" as const };
+      if (!entry.wildcard) {
+        this.declareLocal(entry.name, elemType, false, entry.nameSpan);
+      }
+    }
   }
 
   private checkReturnStmt(stmt: ReturnStmt): RhoType {
@@ -5145,6 +5616,35 @@ class Checker {
     this.fnCtx = undefined;
     this.currentModule = prevModule;
   }
+}
+
+// ----------------------------------------------------------------------
+// Tuple equality support
+// ----------------------------------------------------------------------
+
+/**
+ * The first element type of `def` that does not support `==`, or undefined
+ * when every element does. Equality is defined for non-unit primitives and,
+ * recursively, for tuples whose elements all support it; struct/enum elements
+ * are rejected even when an `impl Eq` exists (element comparisons inside a
+ * synthesized tuple comparison are not wired for user impls).
+ */
+function firstUnsupportedTupleElem(def: StructDef): RhoType | undefined {
+  for (const field of def.fields) {
+    const bad = eqUnsupportedElem(field.type);
+    if (bad !== undefined) return bad;
+  }
+  return undefined;
+}
+
+function eqUnsupportedElem(t: RhoType): RhoType | undefined {
+  if (t.kind === "prim") {
+    return t.name === "unit" ? t : undefined;
+  }
+  if (t.kind === "struct" && t.def.isTuple) {
+    return firstUnsupportedTupleElem(t.def);
+  }
+  return t;
 }
 
 // ----------------------------------------------------------------------
@@ -5488,6 +5988,9 @@ function typeExprMentionsAny(te: TypeExpr, names: readonly string[]): boolean {
   if (te.kind === "FnTypeExpr") {
     return te.params.some((p) => typeExprMentionsAny(p, names)) || typeExprMentionsAny(te.ret, names);
   }
+  if (te.kind === "TupleTypeExpr") {
+    return te.elems.some((e) => typeExprMentionsAny(e, names));
+  }
   if (te.kind !== "NamedType") return false;
   if (te.typeArgs.length === 0) return names.includes(te.name);
   return te.typeArgs.some((arg) => typeExprMentionsAny(arg, names));
@@ -5576,5 +6079,6 @@ export function checkModule(
     fnCalls: checker.fnCalls,
     methodValues: checker.methodValues,
     boxedLocals: checker.boxedLocals,
+    operatorCalls: checker.operatorCalls,
   };
 }

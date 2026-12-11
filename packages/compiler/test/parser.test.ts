@@ -575,8 +575,18 @@ describe("parser: diagnostic messages are pinned", () => {
     );
   }
 
-  it("a multi-parameter type without '->' is not a valid type", () => {
-    expectMessage("fn main() { let f: (i32, i32) = 0; }", "expected '->' after a function type's parameter list");
+  it("a single-element tuple literal with a trailing comma is rejected", () => {
+    expectMessage(
+      "fn main() { let x = (1,); }",
+      "single-element tuples are not supported: '(x)' is just 'x'; drop the trailing comma",
+    );
+  });
+
+  it("a one-element destructuring pattern is rejected", () => {
+    expectMessage(
+      "fn main() { let (x) = 1; }",
+      "a one-element destructuring pattern is not supported: '(x)' is just 'x'; write 'let x = ...' without the parentheses",
+    );
   });
 
   it("a missing semicolon between statements is reported", () => {

@@ -306,6 +306,8 @@ function formatTypeExpr(t: TypeExpr): string {
       // The parameter parentheses are part of the syntax: `(i32) -> i32`
       // keeps them, an empty list prints `()`.
       return `(${t.params.map(formatTypeExpr).join(", ")}) -> ${formatTypeExpr(t.ret)}`;
+    case "TupleTypeExpr":
+      return `(${t.elems.map(formatTypeExpr).join(", ")})`;
     case "ErrorType":
       return "_";
   }
@@ -370,6 +372,8 @@ function formatPattern(ctx: FormatContext, pat: Pattern): string {
       const op = pat.inclusive ? "..=" : "..";
       return `${formatExpr(ctx, pat.start, 0)}${op}${formatExpr(ctx, pat.end, 0)}`;
     }
+    case "TuplePat":
+      return `(${pat.elems.map((p) => formatPattern(ctx, p)).join(", ")})`;
     case "OrPat":
       return pat.alts.map((alt) => formatPattern(ctx, alt)).join(" | ");
     case "ErrorPat":
@@ -497,6 +501,8 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
         .join(", ");
       return `${expr.name}${tyArgs} { ${fields} }`;
     }
+    case "TupleExpr":
+      return `(${expr.elems.map((e) => formatExpr(ctx, e, level)).join(", ")})`;
     case "BlockExpr":
       return formatBlock(ctx, expr, level);
     case "IfExpr":
@@ -517,6 +523,12 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
     case "LetStmt": {
       const mut = stmt.isMut ? "mut " : "";
       const ty = stmt.type !== undefined ? `: ${formatTypeExpr(stmt.type)}` : "";
+      if (stmt.destructure !== undefined) {
+        const names = stmt.destructure.names
+          .map((n) => (n.wildcard ? "_" : n.name))
+          .join(", ");
+        return `let (${names})${ty} = ${formatExpr(ctx, stmt.init, level)};`;
+      }
       return `let ${mut}${stmt.name}${ty} = ${formatExpr(ctx, stmt.init, level)};`;
     }
     case "AssignStmt":
@@ -525,10 +537,14 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
       return `while ${formatExpr(ctx, stmt.cond, level)} ${formatBlock(ctx, stmt.body, level)}`;
     case "ForStmt": {
       const iterable = stmt.iterable;
+      const varText =
+        stmt.destructure !== undefined
+          ? `(${stmt.destructure.names.map((n) => (n.wildcard ? "_" : n.name)).join(", ")})`
+          : stmt.name;
       const header =
         iterable.kind === "range"
-          ? `for ${stmt.name} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
-          : `for ${stmt.name} in ${formatExpr(ctx, iterable.expr, level)}`;
+          ? `for ${varText} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
+          : `for ${varText} in ${formatExpr(ctx, iterable.expr, level)}`;
       return `${header} ${formatBlock(ctx, stmt.body, level)}`;
     }
     case "ReturnStmt":

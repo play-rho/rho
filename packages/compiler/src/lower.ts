@@ -16,6 +16,7 @@ import {
   CallExpr,
   CastExpr,
   ClosureExpr,
+  DestructurePattern,
   Expr,
   FieldExpr,
   FnDecl,
@@ -29,6 +30,7 @@ import {
   Stmt,
   StructLitExpr,
   TryExpr,
+  TupleExpr,
   UnaryExpr,
   WhileStmt,
   LetStmt,
@@ -190,6 +192,21 @@ function slotSuffix(type: RhoType | undefined): string {
  */
 function wideSlotSuffix(type: RhoType | undefined): string {
   return slotSuffix(type) === "" ? "" : "8";
+}
+
+/**
+ * The `rho_map_pairs` variant that builds (K, V) pair objects for a map with
+ * the given key/value types. The variant encodes the two pair-field widths:
+ * `k8` for an i64 key (everything hashable-but-wide), `v8`/`v8f` for an
+ * i64/f64 value (which always implies the 24-byte wide table). Narrow keys
+ * (i32-word scalars, string/Bytes pointers) and narrow values (word slots,
+ * including f32 and heap pointers) ride the base form.
+ */
+function mapPairsHelperName(key: RhoType, val: RhoType): string {
+  const kWide = wasmOf(key) === "i64" ? "k8" : "";
+  const vw = wasmOf(val);
+  const vWide = vw === "i64" ? "_v8" : vw === "f64" ? "_v8f" : "";
+  return `rho_map_pairs${kWide}${vWide}`;
 }
 
 const BOOL_TYPE: RhoType = { kind: "prim", name: "bool", wasm: "i32", heap: false };
@@ -1044,6 +1061,11 @@ class Lowerer {
       return;
     }
 
+    if (stmt.destructure !== undefined) {
+      this.lowerDestructuringLet(stmt.destructure, declared, stmt.init);
+      return;
+    }
+
     const local = this.makeLocal(declared, stmt.name, false, false);
 
     // The initializer is evaluated before the name enters scope, so a shadowing
@@ -1072,6 +1094,48 @@ class Lowerer {
     } else {
       this.emit({ k: "declareLocal", local: local.index });
     }
+  }
+
+  /**
+   * `let (a, b) = t;`: evaluate the initializer once, then read each bound
+   * element out of the tuple object into its own fresh local. Heap elements
+   * load with `heap: true`, so the RC pass gives every binding its own strong
+   * reference and the tuple itself (still owned by this scope) releases its
+   * references at scope end — the same discipline a struct field read uses.
+   */
+  private lowerDestructuringLet(pat: DestructurePattern, tupleType: RhoType, init: Expr): void {
+    if (tupleType.kind !== "struct") {
+      // Ill-typed initializer (compile already failed): evaluate for effect.
+      this.evalExpr(init, undefined);
+      return;
+    }
+    const def = tupleType.def;
+    const tuple = this.evalToTemp(init, "destructure");
+    if (tuple === undefined) return;
+    pat.names.forEach((entry, i) => {
+      if (entry.wildcard) return;
+      const slot = def.fields[i];
+      if (slot === undefined) return;
+      const wasm = wasmOf(slot.type);
+      if (wasm === "none") {
+        const local = this.makeLocal(slot.type, entry.name, false, false);
+        this.declareInScope(entry.name, local);
+        this.emit({ k: "declareLocal", local: local.index });
+        return;
+      }
+      const local = this.makeLocal(slot.type, entry.name, false, false);
+      const value = this.newTemp(slot.type, `destr.${entry.name}`);
+      this.emit({
+        k: "loadField",
+        dst: value.index,
+        local: tuple.index,
+        offset: slot.offset,
+        wasm: wasm as WasmVal,
+        heap: slot.heap,
+      });
+      this.declareInScope(entry.name, local);
+      this.emit({ k: "declareLocal", local: local.index, init: value.index });
+    });
   }
 
   /**
@@ -1470,6 +1534,9 @@ class Lowerer {
         case "StructLitExpr":
           for (const field of expr.fields) visitExpr(field.value);
           break;
+        case "TupleExpr":
+          for (const elem of expr.elems) visitExpr(elem);
+          break;
         case "InterpStringExpr":
           for (const part of expr.parts) {
             if (part.kind === "expr") visitExpr(part.expr);
@@ -1576,6 +1643,10 @@ class Lowerer {
     // - Bytes: the buffer is read byte by byte (`rho_bytes_len` /
     //   `rho_bytes_get`); byte elements are unboxed, so no snapshot is needed.
     const srcType = this.typeOf(iterable.expr);
+    /** Pair-layout facts for the map-pairs snapshot, set for Map sources. */
+    let mapPairs:
+      | { typeId: number; size: number; keyOff: number; valOff: number; kHeap: number; vHeap: number }
+      | undefined = undefined;
     let seqType: RhoType;
     let elemType: RhoType;
     let lenFunc: string;
@@ -1589,6 +1660,29 @@ class Lowerer {
       getFunc = `rho_array_get${slotSuffix(elemType)}`;
       getNeedsHeapFlag = true;
       snapFunc = `rho_set_elems${slotSuffix(elemType)}`;
+    } else if (srcType.kind === "map") {
+      // ---- for (k, v) in m / for kv in m ----
+      // One snapshot pass over the live slots builds a fresh Array[(K, V)] of
+      // freshly allocated pair objects (hash-table order, the same
+      // deliberately-unspecified order keys()/values() have). Every pair owns
+      // dup'd strong references to its heap key/value, so the loop iterates a
+      // stable view no matter what the body does to the map. The pairs ride a
+      // word-slot array (pair pointers), and the pair type is the loop
+      // variable's type the checker recorded.
+      elemType = varType;
+      seqType = { kind: "array", elem: elemType };
+      lenFunc = "rho_array_len";
+      getFunc = "rho_array_get";
+      getNeedsHeapFlag = true;
+      snapFunc = mapPairsHelperName(srcType.key, srcType.val);
+      mapPairs = {
+        typeId: elemType.kind === "struct" ? elemType.def.typeId : 0,
+        size: elemType.kind === "struct" ? elemType.def.size : 0,
+        keyOff: elemType.kind === "struct" ? elemType.def.fields[0]?.offset ?? 12 : 12,
+        valOff: elemType.kind === "struct" ? elemType.def.fields[1]?.offset ?? 16 : 16,
+        kHeap: isHeap(srcType.key) && wasmOf(srcType.key) !== "i64" ? 1 : 0,
+        vHeap: isHeap(srcType.val) && wasmOf(srcType.val) !== "i64" && wasmOf(srcType.val) !== "f64" ? 1 : 0,
+      };
     } else if (srcType.kind === "prim" && srcType.name === "string") {
       // The snapshot is Array[char]; char is a scalar, so the array is a plain
       // word-slot array and `rho_str_chars` decodes the whole string.
@@ -1617,7 +1711,9 @@ class Lowerer {
       // Materialize the snapshot; the snapshot helper consumes its receiver
       // (it drops it after the walk) and returns an owned array. The set
       // helper also takes the element-heap flag (its array holds strong refs);
-      // the string helper's chars are scalars, so it takes only the tag.
+      // the string helper's chars are scalars, so it takes only the tag. The
+      // map-pairs helper takes the tag plus the pair layout (typeId, size,
+      // field offsets) and the heap flags for key and value.
       const snap = this.newTemp(seqType, "forSnap");
       const snapArgs: number[] = [seqTemp.index];
       if (srcType.kind === "set") {
@@ -1629,6 +1725,16 @@ class Lowerer {
           "forSnapTag",
         ).index,
       );
+      if (mapPairs !== undefined) {
+        snapArgs.push(
+          this.emitConstI32(mapPairs.typeId, "forPairType").index,
+          this.emitConstI32(mapPairs.size, "forPairSize").index,
+          this.emitConstI32(mapPairs.kHeap, "forKeyHeap").index,
+          this.emitConstI32(mapPairs.vHeap, "forValHeap").index,
+          this.emitConstI32(mapPairs.keyOff, "forKeyOff").index,
+          this.emitConstI32(mapPairs.valOff, "forValOff").index,
+        );
+      }
       this.emit({
         k: "call",
         dst: snap.index,
@@ -1697,7 +1803,14 @@ class Lowerer {
       }
 
       this.pushScope();
-      this.declareInScope(stmt.name, loopVar);
+      if (stmt.destructure !== undefined) {
+        // `for (k, v) in ...`: read each binding out of the pair local, like a
+        // destructuring `let` of the loop variable (heap elements load with a
+        // fresh reference, so each binding owns its value for the iteration).
+        this.declareDestructuredLoopVars(stmt.destructure, loopVar);
+      } else {
+        this.declareInScope(stmt.name, loopVar);
+      }
       this.loopStack.push({ kind: "forArray", cursor });
       this.lowerStmtBlock(stmt.body);
       this.loopStack.pop();
@@ -1707,6 +1820,39 @@ class Lowerer {
     });
 
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * Bind the names of a `for (a, b)` destructuring pattern from `pair`, a
+   * local holding the loop's tuple value. Wildcards read nothing. Same field
+   * law as `lowerDestructuringLet`: heap fields load with `heap: true`, so the
+   * RC pass gives each binding a strong reference that dies with the iteration.
+   */
+  private declareDestructuredLoopVars(pat: DestructurePattern, pair: IrLocal): void {
+    if (pair.type.kind !== "struct") return;
+    const def = pair.type.def;
+    pat.names.forEach((entry, i) => {
+      if (entry.wildcard) return;
+      const slot = def.fields[i];
+      if (slot === undefined) return;
+      const wasm = wasmOf(slot.type);
+      const local = this.makeLocal(slot.type, entry.name, false, false);
+      this.declareInScope(entry.name, local);
+      if (wasm === "none") {
+        this.emit({ k: "declareLocal", local: local.index });
+        return;
+      }
+      const value = this.newTemp(slot.type, `forDestr.${entry.name}`);
+      this.emit({
+        k: "loadField",
+        dst: value.index,
+        local: pair.index,
+        offset: slot.offset,
+        wasm: wasm as WasmVal,
+        heap: slot.heap,
+      });
+      this.emit({ k: "declareLocal", local: local.index, init: value.index });
+    });
   }
 
   /**
@@ -1886,6 +2032,20 @@ class Lowerer {
       }
 
       case "UnaryExpr": {
+        // Overloaded unary minus: the checker resolved the node to a `neg`
+        // impl method; the call consumes the operand reference.
+        const negTarget = this.check.operatorCalls.get(expr);
+        if (negTarget !== undefined) {
+          const operandTemp = this.evalToTemp(expr.operand, "negOperand");
+          if (operandTemp === undefined) return;
+          if (dst === undefined) {
+            const discarded = this.newTemp(this.typeOf(expr), "negDiscard");
+            this.emit({ k: "call", dst: discarded.index, func: negTarget, args: [operandTemp.index] });
+          } else {
+            this.emit({ k: "call", dst: dst.index, func: negTarget, args: [operandTemp.index] });
+          }
+          return;
+        }
         if (dst === undefined) {
           this.evalExpr(expr.operand, undefined);
           return;
@@ -1951,6 +2111,10 @@ class Lowerer {
 
       case "StructLitExpr":
         this.lowerStructLit(expr, dst);
+        return;
+
+      case "TupleExpr":
+        this.lowerTupleExpr(expr, dst);
         return;
 
       case "BlockExpr":
@@ -2188,6 +2352,41 @@ class Lowerer {
       return;
     }
 
+    // Overloaded operator: the checker resolved the node to an impl method.
+    // The call consumes both operand references exactly like a method call;
+    // `!=` negates the shared `eq` impl's result.
+    const opTarget = this.check.operatorCalls.get(expr);
+    if (opTarget !== undefined) {
+      const lhsTemp = this.evalToTemp(expr.left, "opLhs");
+      const rhsTemp = this.evalToTemp(expr.right, "opRhs");
+      if (lhsTemp === undefined || rhsTemp === undefined) return;
+      if (expr.op === "!=") {
+        const eqTemp = this.newTemp(BOOL_TYPE, "opEq");
+        this.emit({ k: "call", dst: eqTemp.index, func: opTarget, args: [lhsTemp.index, rhsTemp.index] });
+        this.emit({ k: "unop", dst: dst.index, op: "not", wasm: "i32", src: eqTemp.index });
+      } else {
+        this.emit({ k: "call", dst: dst.index, func: opTarget, args: [lhsTemp.index, rhsTemp.index] });
+      }
+      return;
+    }
+
+    // Tuple structural equality: element-wise comparison, no impl involved.
+    const tupleLeftType = this.typeOf(expr.left);
+    if (
+      (expr.op === "==" || expr.op === "!=") &&
+      tupleLeftType.kind === "struct" &&
+      tupleLeftType.def.isTuple
+    ) {
+      const lhsTemp = this.evalToTemp(expr.left, "eqLhs");
+      const rhsTemp = this.evalToTemp(expr.right, "eqRhs");
+      if (lhsTemp === undefined || rhsTemp === undefined) return;
+      this.emitTupleCompare(lhsTemp, rhsTemp, tupleLeftType.def, dst);
+      if (expr.op === "!=") {
+        this.emit({ k: "unop", dst: dst.index, op: "not", wasm: "i32", src: dst.index });
+      }
+      return;
+    }
+
     const lhsTemp = this.evalToTemp(expr.left, "lhs");
     const rhsTemp = this.evalToTemp(expr.right, "rhs");
     if (lhsTemp === undefined || rhsTemp === undefined) return;
@@ -2227,6 +2426,75 @@ class Lowerer {
       rhs: rhsOperand.index,
       ...(mask ? { mask: true } : {}),
     });
+  }
+
+  /**
+   * Emit an element-wise tuple comparison of `lhs` and `rhs` (both locals
+   * holding tuple objects of layout `def`) into the bool local `dst`. Every
+   * element is read as a fresh reference and consumed by its own comparison —
+   * `rho_str_eq` for string elements, a recursive element-wise compare for
+   * nested tuples, a plain `eq` binop for scalars — and the results AND
+   * together into `dst`. Elements the checker rejected for equality never
+   * reach here.
+   */
+  private emitTupleCompare(lhs: IrLocal, rhs: IrLocal, def: StructDef, dst: IrLocal): void {
+    let started = false;
+    for (const field of def.fields) {
+      const wasm = wasmOf(field.type);
+      if (wasm === "none") continue; // unit element: compares as nothing
+      const l = this.newTemp(field.type, "eqL");
+      this.emit({
+        k: "loadField",
+        dst: l.index,
+        local: lhs.index,
+        offset: field.offset,
+        wasm: wasm as WasmVal,
+        heap: field.heap,
+      });
+      const r = this.newTemp(field.type, "eqR");
+      this.emit({
+        k: "loadField",
+        dst: r.index,
+        local: rhs.index,
+        offset: field.offset,
+        wasm: wasm as WasmVal,
+        heap: field.heap,
+      });
+      const target = started ? this.newTemp(BOOL_TYPE, "eqCmp") : dst;
+      if (isStringType(field.type)) {
+        this.emit({ k: "call", dst: target.index, func: "rho_str_eq", args: [l.index, r.index] });
+      } else if (field.type.kind === "struct" && field.type.def.isTuple) {
+        this.emitTupleCompare(l, r, field.type.def, target);
+      } else {
+        this.emit({
+          k: "binop",
+          dst: target.index,
+          op: "eq",
+          wasm,
+          lhs: l.index,
+          rhs: r.index,
+        });
+      }
+      if (!started) {
+        started = true;
+        continue;
+      }
+      const both = this.newTemp(BOOL_TYPE, "eqAll");
+      this.emit({
+        k: "binop",
+        dst: both.index,
+        op: "and",
+        wasm: "i32",
+        lhs: dst.index,
+        rhs: target.index,
+      });
+      this.emit({ k: "loadLocal", dst: dst.index, src: both.index, wasm: "i32" });
+    }
+    if (!started) {
+      // No comparable element (an all-unit tuple cannot be written — `()` is
+      // unit — but guard anyway): equal iff both sides exist.
+      this.emit({ k: "const", dst: dst.index, wasm: "i32", value: 1 });
+    }
   }
 
   private lowerTry(expr: TryExpr, dst: IrLocal | undefined): void {
@@ -3010,6 +3278,42 @@ class Lowerer {
       dst: dst.index,
       typeId: type.def.typeId,
       size: type.def.size,
+      fields,
+    });
+  }
+
+  /**
+   * A tuple literal `(a, b, ...)`: an anonymous struct allocation with the
+   * elements packed at their layout offsets — exactly `lowerStructLit`, minus
+   * the name. Tuple values are heap objects with the ordinary header, so the
+   * RC pass and the drop dispatch treat them like any struct.
+   */
+  private lowerTupleExpr(expr: TupleExpr, dst: IrLocal | undefined): void {
+    if (dst === undefined) {
+      for (const elem of expr.elems) this.evalExpr(elem, undefined);
+      return;
+    }
+    const tupleType = this.typeOf(expr);
+    if (tupleType.kind !== "struct") return;
+    const def = tupleType.def;
+    const fields: IrFieldInit[] = [];
+    expr.elems.forEach((elem, i) => {
+      const slot = def.fields[i];
+      if (slot === undefined) return; // error recovery: arity already reported
+      const wasm = wasmOf(slot.type);
+      if (wasm === "none") {
+        this.evalExpr(elem, undefined);
+        return;
+      }
+      const temp = this.evalToTemp(elem, `tuple.${i}`);
+      if (temp === undefined) return; // error recovery: slot stays zeroed
+      fields.push({ offset: slot.offset, src: temp.index, wasm: wasm as WasmVal });
+    });
+    this.emit({
+      k: "allocStruct",
+      dst: dst.index,
+      typeId: def.typeId,
+      size: def.size,
       fields,
     });
   }

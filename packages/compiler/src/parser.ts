@@ -11,6 +11,7 @@ import {
   BlockExpr,
   BreakStmt,
   ContinueStmt,
+  DestructurePattern,
   EnumDecl,
   EnumVariant,
   Expr,
@@ -43,6 +44,9 @@ import {
   StructPatField,
   TraitDecl,
   TraitMethodSig,
+  TupleExpr,
+  TuplePat,
+  TupleTypeExpr,
   TypeExpr,
   TypeParamBound,
   WhileStmt,
@@ -784,10 +788,12 @@ class Parser {
 
   /**
    * A type expression: a named type (possibly with `[...]` type arguments),
-   * the unit type `()`, or a function type `(T1, T2) -> R`. The function-type
-   * parameter list reuses the same parentheses as the unit type: `()` alone is
-   * unit, `() -> R` is a function type with no parameters, and a parenthesized
-   * single type without `->` is just that type (`(i32)` means i32).
+   * the unit type `()`, a tuple type `(T1, T2, ...)`, or a function type
+   * `(T1, T2) -> R`. The parenthesized forms share one grammar: `()` alone is
+   * unit, `() -> R` is a function type with no parameters, a single type in
+   * parentheses without `->` is just that type (`(i32)` means i32), two or
+   * more without `->` form a tuple type, and an arrow turns the list into a
+   * function type.
    */
   private parseTypeExpr(): TypeExpr {
     // Type expressions nest by direct recursion (`A[A[i32]]`, `() -> (i32)`),
@@ -821,8 +827,12 @@ class Parser {
         if (params.length === 1) {
           return params[0]!;
         }
-        this.error("expected '->' after a function type's parameter list", endSoFar);
-        return { kind: "ErrorType", span: mergeSpans(start, endSoFar) };
+        const tuple: TupleTypeExpr = {
+          kind: "TupleTypeExpr",
+          elems: params,
+          span: mergeSpans(start, endSoFar),
+        };
+        return tuple;
       }
 
       if (this.at("Ident")) {
@@ -1063,8 +1073,22 @@ class Parser {
   private parseLetStmt(): LetStmt {
     const letTok = this.advance();
     const isMut = this.eat("Mut") !== undefined;
-    const nameTok = this.expect("Ident", "variable name");
-    const name = nameTok?.text ?? "<error>";
+
+    // Tuple destructuring: `let (a, b) = t;`. Plain `let` only — a `mut`
+    // destructure has no meaning (tuple fields are immutable) and is rejected.
+    let destructure: DestructurePattern | undefined;
+    if (this.at("LParen")) {
+      if (isMut) {
+        this.error(
+          "tuple destructuring declares immutable bindings; drop 'mut' and bind each element with its own 'let mut' if you need mutability",
+          this.peek().span,
+        );
+      }
+      destructure = this.parseDestructureNames();
+    }
+
+    const nameTok = destructure !== undefined ? undefined : this.expect("Ident", "variable name");
+    const name = nameTok?.text ?? "_";
     const nameSpan = nameTok?.span ?? this.peek().span;
 
     let type: TypeExpr | undefined;
@@ -1081,10 +1105,46 @@ class Parser {
 
     const endSpan = semi?.span ?? init.span;
     const span = mergeSpans(letTok.span, endSpan);
-    if (type !== undefined) {
-      return { kind: "LetStmt", isMut, name, nameSpan, type, init, span };
+    const stmt: LetStmt = { kind: "LetStmt", isMut, name, nameSpan, init, span };
+    if (destructure !== undefined) stmt.destructure = destructure;
+    if (type !== undefined) stmt.type = type;
+    return stmt;
+  }
+
+  /**
+   * The `(a, b, _)` name list of a destructuring `let`/`for`. Every element is
+   * an identifier or the wildcard `_`; at least two are required, because
+   * `(x)` would be a parenthesized `x` and not a pattern.
+   */
+  private parseDestructureNames(): DestructurePattern {
+    const start = this.expect("LParen", "'('")!.span;
+    const names: { name: string; nameSpan: Span; wildcard: boolean }[] = [];
+    while (!this.at("RParen") && !this.atEof()) {
+      const tok = this.peek();
+      if (tok.kind === "Ident" && tok.text === "_") {
+        this.advance();
+        names.push({ name: "_", nameSpan: tok.span, wildcard: true });
+      } else if (tok.kind === "Ident") {
+        this.advance();
+        names.push({ name: tok.text, nameSpan: tok.span, wildcard: false });
+      } else {
+        this.error(`expected a binding name or '_' in destructuring pattern, found ${this.tokenDesc(tok)}`, tok.span);
+        // Recover: skip to the next comma or the closing paren.
+        while (!this.at("Comma") && !this.at("RParen") && !this.atEof()) this.advance();
+      }
+      if (!this.eat("Comma")) break;
     }
-    return { kind: "LetStmt", isMut, name, nameSpan, init, span };
+    const rparen = this.expect("RParen", "')'");
+    const span = mergeSpans(start, rparen?.span ?? this.prev().span);
+    if (names.length === 1) {
+      this.error(
+        "a one-element destructuring pattern is not supported: '(x)' is just 'x'; write 'let x = ...' without the parentheses",
+        span,
+      );
+    } else if (names.length === 0) {
+      this.error("destructuring pattern must bind at least one name", span);
+    }
+    return { kind: "DestructurePattern", names, span };
   }
 
   private parseWhileStmt(): WhileStmt {
@@ -1107,8 +1167,13 @@ class Parser {
    */
   private parseForStmt(): ForStmt {
     const start = this.advance().span; // 'for'
-    const nameTok = this.expect("Ident", "loop variable name");
-    const name = nameTok?.text ?? "<error>";
+    // Tuple destructuring of the loop variable: `for (k, v) in m { ... }`.
+    let destructure: DestructurePattern | undefined;
+    if (this.at("LParen")) {
+      destructure = this.parseDestructureNames();
+    }
+    const nameTok = destructure !== undefined ? undefined : this.expect("Ident", "loop variable name");
+    const name = nameTok?.text ?? "_";
     const nameSpan = nameTok?.span ?? this.peek().span;
 
     const inTok = this.peek();
@@ -1138,7 +1203,7 @@ class Parser {
     }
 
     const body = this.parseBlockExpr();
-    return {
+    const stmt: ForStmt = {
       kind: "ForStmt",
       name,
       nameSpan,
@@ -1146,6 +1211,8 @@ class Parser {
       body,
       span: mergeSpans(start, body.span),
     };
+    if (destructure !== undefined) stmt.destructure = destructure;
+    return stmt;
   }
 
   private parseReturnStmt(): ReturnStmt {
@@ -1306,6 +1373,74 @@ class Parser {
       }
 
       if (this.eat("Dot")) {
+        // Named field access: struct fields and method values (`p.x`, `h.op`).
+        if (this.at("Ident")) {
+          const fieldTok = this.advance();
+          expr = {
+            kind: "FieldExpr",
+            object: expr,
+            field: fieldTok.text,
+            fieldSpan: fieldTok.span,
+            span: mergeSpans(expr.span, fieldTok.span),
+          };
+          steps++;
+          this.depth++;
+          if (this.depth > Parser.MAX_NESTING_DEPTH) {
+            this.reportDepthOverflow(expr.span);
+            this.synchronizeDepthOverflow();
+            break;
+          }
+          continue;
+        }
+        // Integer-literal field access: tuple element selection (`t.0`, `t.1`).
+        // Only a bare numeral counts; `t.0i64` and friends stay errors.
+        const numTok = this.peek();
+        if (numTok.kind === "IntLit" && /^\d+$/.test(numTok.text)) {
+          this.advance();
+          expr = {
+            kind: "FieldExpr",
+            object: expr,
+            field: numTok.text,
+            fieldSpan: numTok.span,
+            span: mergeSpans(expr.span, numTok.span),
+          };
+          steps++;
+          this.depth++;
+          if (this.depth > Parser.MAX_NESTING_DEPTH) {
+            this.reportDepthOverflow(expr.span);
+            this.synchronizeDepthOverflow();
+            break;
+          }
+          continue;
+        }
+        // A dotted float token in field position splits into one tuple field
+        // access per numeral: `t.1.5` lexes as Dot + FloatLit("1.5") because
+        // the lexer joins `1.5` into one token, and the chain means `t.1.5`
+        // — field 1 of t, then field 5 of that. Only digits-and-dots split;
+        // suffixed or exponent spellings stay errors.
+        if (numTok.kind === "FloatLit" && /^\d+(\.\d+)+$/.test(numTok.text)) {
+          this.advance();
+          let consumed = numTok.span.start;
+          for (const part of numTok.text.split(".")) {
+            const fieldSpan = makeSpan(consumed, consumed + part.length);
+            consumed += part.length + 1;
+            expr = {
+              kind: "FieldExpr",
+              object: expr,
+              field: part,
+              fieldSpan,
+              span: mergeSpans(expr.span, fieldSpan),
+            };
+            steps++;
+            this.depth++;
+            if (this.depth > Parser.MAX_NESTING_DEPTH) {
+              this.reportDepthOverflow(expr.span);
+              this.synchronizeDepthOverflow();
+              break;
+            }
+          }
+          continue;
+        }
         const fieldTok = this.expect("Ident", "field name");
         const field = fieldTok?.text ?? "<error>";
         const fieldSpan = fieldTok?.span ?? this.prev().span;
@@ -1519,6 +1654,33 @@ class Parser {
           };
         }
         const inner = this.parseExpr(true);
+        // A comma turns the parenthesized expression into a tuple. There are
+        // no single-element tuples: `(x)` is just `x`, and `(x,)` is rejected
+        // with a note rather than silently becoming `x`.
+        if (this.at("Comma")) {
+          const commaTok = this.advance();
+          if (this.at("RParen")) {
+            this.error(
+              "single-element tuples are not supported: '(x)' is just 'x'; drop the trailing comma",
+              commaTok.span,
+            );
+            const rparen = this.expect("RParen", "')'");
+            return inner;
+          }
+          const elems: Expr[] = [inner];
+          while (true) {
+            elems.push(this.parseExpr(true));
+            if (!this.eat("Comma")) break;
+            if (this.at("RParen")) break; // tolerate a trailing comma in a >=2 tuple
+          }
+          const rparen = this.expect("RParen", "')'");
+          const tuple: TupleExpr = {
+            kind: "TupleExpr",
+            elems,
+            span: mergeSpans(start, rparen?.span ?? this.prev().span),
+          };
+          return tuple;
+        }
         this.expect("RParen", "')'");
         return inner;
       }
@@ -1912,6 +2074,28 @@ class Parser {
       }
 
       return { kind: "IdentPat", name: tok.text, span: tok.span };
+    }
+
+    // Tuple pattern: `(a, b)`, `(a, (b, c))`, `(x, _)`. At least two elements
+    // are required (a parenthesized single pattern is not a tuple), and `()`
+    // is the unit expression rather than a pattern.
+    if (tok.kind === "LParen") {
+      const start = this.advance().span;
+      const elems: Pattern[] = [];
+      while (!this.at("RParen") && !this.atEof()) {
+        elems.push(this.parsePattern());
+        if (!this.eat("Comma")) break;
+      }
+      const rparen = this.expect("RParen", "')' in pattern");
+      const span = mergeSpans(start, rparen?.span ?? this.prev().span);
+      if (elems.length < 2) {
+        this.error(
+          "a one-element pattern in parentheses is just that pattern; a tuple pattern needs at least two elements",
+          span,
+        );
+        return elems.length === 1 ? elems[0]! : ({ kind: "WildcardPat", span } as Pattern);
+      }
+      return { kind: "TuplePat", elems, span };
     }
 
     this.error(`expected pattern, found ${this.tokenDesc(tok)}`, tok.span);

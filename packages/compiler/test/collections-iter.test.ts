@@ -448,18 +448,18 @@ describe("collections: Map.keys() and Map.values()", () => {
 });
 
 describe("collections: iteration rejections", () => {
-  it("rejects for over a Map directly (iterate keys()/values() instead)", () => {
+  it("rejects destructuring a Map loop into the wrong arity", () => {
     reject(
       `
       fn main() -> i32 {
         let m: Map[string, i32] = map_new();
-        for x in m {
+        for (k, v, extra) in m {
           0;
         }
         0
       }
     `,
-      "cannot iterate a value of type 'Map[string, i32]'",
+      "binds 3 name(s)",
     );
   });
 
