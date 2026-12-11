@@ -13,7 +13,8 @@
  *
  * Options:
  *   --suite <name>   Which package suite(s) to run. Repeatable. Choose from:
- *                    compiler, cli, lsp, playground. Default: compiler cli lsp.
+ *                    compiler, cli, lsp, playground, vscode. Default: all of
+ *                    them (site needs a browser and stays with its own tests).
  *   --top <n>        How many worst files to print per package (default 12).
  *   --json <path>    Also write the full per-file machine-readable report here.
  *   --keep           Keep the raw V8 coverage JSON dirs under .probe/coverage-v8/
@@ -41,6 +42,9 @@ const SUITES = {
   cli: { cwd: "packages/cli", pattern: /^.+\.test\.mjs$/, dir: "test" },
   lsp: { cwd: "packages/lsp", pattern: /^.+\.test\.js$/, dir: "dist/test" },
   playground: { cwd: "packages/playground", pattern: /^.+\.test\.js$/, dir: "dist/test" },
+  vscode: { cwd: "packages/vscode", pattern: /^.+\.test\.mjs$/, dir: "test" },
+  // `site` is deliberately not a suite here: its tests need a browser. Run
+  // `pnpm --filter @play-rho/site test` for it instead.
 };
 
 function parseArgs(argv) {
@@ -49,10 +53,11 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === "--help" || a === "-h") {
       console.log(
-        "Usage: pnpm coverage [--suite compiler|cli|lsp|playground ...] [--top N] [--json PATH] [--keep]\n" +
+        "Usage: pnpm coverage [--suite compiler|cli|lsp|playground|vscode ...] [--top N] [--json PATH] [--keep]\n" +
           "Runs package test suites under NODE_V8_COVERAGE and reports the worst-covered\n" +
           "TypeScript source files (V8 ranges remapped through tsc source maps).\n" +
-          "Default suites: compiler cli lsp. Debug: --from DIR post-processes an\n" +
+          "Default suites: compiler cli lsp playground vscode (site needs a browser and\n" +
+          "is run with its own package tests). Debug: --from DIR post-processes an\n" +
           "existing NODE_V8_COVERAGE dir instead of running tests.",
       );
       process.exit(0);
@@ -72,7 +77,7 @@ function parseArgs(argv) {
       process.exit(2);
     }
   }
-  if (opts.suites.length === 0) opts.suites = ["compiler", "cli", "lsp"];
+  if (opts.suites.length === 0) opts.suites = ["compiler", "cli", "lsp", "playground", "vscode"];
   return opts;
 }
 
