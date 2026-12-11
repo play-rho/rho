@@ -183,6 +183,8 @@ const OP_F64_CONVERT_I32_S = 0xb7;
 const OP_F64_CONVERT_I64_S = 0xb9;
 const OP_F64_PROMOTE_F32 = 0xbb;
 const OP_I64_REINTERPRET_F64 = 0xbd;
+const OP_I32_REINTERPRET_F32 = 0xbc;
+const OP_F32_REINTERPRET_I32 = 0xbe;
 
 // `0xFC`-prefixed opcodes: the saturating truncations of the non-trapping
 // float-to-int conversion proposal, plus the bulk-memory `memory.copy` and
@@ -5130,6 +5132,11 @@ class FuncEmitter {
             case "ext64":
               w.byte(OP_I64_EXTEND_I32_U);
               break;
+            case "f32bits":
+              // An f32 value riding a word-typed runtime helper: same 4
+              // bytes, reinterpreted as i32 for the call.
+              w.byte(OP_I32_REINTERPRET_F32);
+              break;
           }
         }
         // Ownership of heap args transfers to callee: clear caller temp slots.
@@ -5142,6 +5149,11 @@ class FuncEmitter {
         if (instr.dst !== undefined) {
           const dst = this.wIdx(instr.dst);
           if (dst !== undefined) {
+            if (instr.resultConv === "bitsf32") {
+              // A word-typed runtime helper handing back f32 bits: the value
+              // reinterprets to f32 before it lands in the f32-typed temp.
+              w.byte(OP_F32_REINTERPRET_I32);
+            }
             w.byte(OP_LOCAL_SET).u32(dst);
           }
         } else {

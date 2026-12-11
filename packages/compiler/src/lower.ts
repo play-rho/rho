@@ -1631,6 +1631,14 @@ class Lowerer {
    * always sound. Bodies of nested closures do not count: their statements
    * target their own frame, not this one.
    */
+  private f32ArgConv(t: RhoType | undefined): IrArgConv | undefined {
+    return t !== undefined && t.kind === "prim" && t.name === "f32" ? "f32bits" : undefined;
+  }
+
+  private f32ResultConv(t: RhoType | undefined): IrArgConv | undefined {
+    return t !== undefined && t.kind === "prim" && t.name === "f32" ? "bitsf32" : undefined;
+  }
+
   private killFactsAssignedIn(block: BlockExpr): void {
     if (this.devirtFacts.size === 0) return;
     const names = new Set<string>();
@@ -1979,9 +1987,21 @@ class Lowerer {
           }
         } else if (getNeedsHeapFlag) {
           const heapFlag = this.emitConstI32(isHeap(elemType) ? 1 : 0, "forElemHeap");
-          this.emit({ k: "call", dst: elem.index, func: getFunc, args: [recv.index, idxArg.index, heapFlag.index] });
+          this.emit({
+            k: "call",
+            dst: elem.index,
+            func: getFunc,
+            args: [recv.index, idxArg.index, heapFlag.index],
+            resultConv: this.f32ResultConv(elemType),
+          });
         } else {
-          this.emit({ k: "call", dst: elem.index, func: getFunc, args: [recv.index, idxArg.index] });
+          this.emit({
+            k: "call",
+            dst: elem.index,
+            func: getFunc,
+            args: [recv.index, idxArg.index],
+            resultConv: this.f32ResultConv(elemType),
+          });
         }
         this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
       } else {
@@ -2927,7 +2947,12 @@ class Lowerer {
       return out;
     };
 
-    const emitCall = (func: string, args: number[], argConv?: (IrArgConv | undefined)[]): void => {
+    const emitCall = (
+      func: string,
+      args: number[],
+      argConv?: (IrArgConv | undefined)[],
+      resultConv?: IrArgConv,
+    ): void => {
       const call: IrInstr =
         dst !== undefined && dst.wasm !== "none"
           ? { k: "call", dst: dst.index, func, args }
@@ -2936,8 +2961,12 @@ class Lowerer {
       if (argConv !== undefined && argConv.some((c) => c !== undefined)) {
         (call as Extract<IrInstr, { k: "call" }>).argConv = argConv;
       }
+      if (resultConv !== undefined) {
+        (call as Extract<IrInstr, { k: "call" }>).resultConv = resultConv;
+      }
       this.emit(call);
     };
+
 
     const isStrType = (t: RhoType | undefined): number =>
       t !== undefined && t.kind === "prim" && t.name === "string" ? 1 : 0;
@@ -2970,6 +2999,12 @@ class Lowerer {
     ): { args: number[]; conv: (IrArgConv | undefined)[] } => {
       if (keyType !== undefined && keyType.kind === "prim" && keyType.name === "i64") {
         return { args: [keyLocal.index, keyLocal.index], conv: ["lo32", "hi32"] };
+      }
+      if (keyType !== undefined && keyType.kind === "prim" && keyType.name === "f32") {
+        // An f32 key or set element rides the word-typed key slot: same 4
+        // bytes, reinterpreted as i32 for the call.
+        const zero = this.emitConstI32(0, "keyHi");
+        return { args: [keyLocal.index, zero.index], conv: ["f32bits", undefined] };
       }
       const zero = this.emitConstI32(0, "keyHi");
       return { args: [keyLocal.index, zero.index], conv: [undefined, undefined] };
@@ -3060,26 +3095,44 @@ class Lowerer {
       }
       case "array_push": {
         const args = evalArgs();
-        emitCall(`rho_array_push${slotSuffix(info.typeArgs?.[0])}`, args.map((a) => a.index));
+        emitCall(
+          `rho_array_push${slotSuffix(info.typeArgs?.[0])}`,
+          args.map((a) => a.index),
+          [undefined, this.f32ArgConv(info.typeArgs?.[0])],
+        );
         return;
       }
       case "array_pop": {
         const args = evalArgs();
-        emitCall(`rho_array_pop${slotSuffix(info.typeArgs?.[0])}`, args.map((a) => a.index));
+        emitCall(
+          `rho_array_pop${slotSuffix(info.typeArgs?.[0])}`,
+          args.map((a) => a.index),
+          undefined,
+          this.f32ResultConv(info.typeArgs?.[0]),
+        );
         return;
       }
       case "array_get": {
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
-        emitCall(`rho_array_get${slotSuffix(elem)}`, [...args.map((a) => a.index), heapFlag.index]);
+        emitCall(
+          `rho_array_get${slotSuffix(elem)}`,
+          [...args.map((a) => a.index), heapFlag.index],
+          undefined,
+          this.f32ResultConv(elem),
+        );
         return;
       }
       case "array_set": {
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
-        emitCall(`rho_array_set${slotSuffix(elem)}`, [...args.map((a) => a.index), heapFlag.index]);
+        emitCall(
+          `rho_array_set${slotSuffix(elem)}`,
+          [...args.map((a) => a.index), heapFlag.index],
+          [undefined, undefined, this.f32ArgConv(elem)],
+        );
         return;
       }
       case "array_len": {
@@ -3135,7 +3188,7 @@ class Lowerer {
         emitCall(
           `rho_map_set${slotSuffix(info.typeArgs?.[1])}`,
           [args[0]!.index, ...key.args, value.index, kStr.index, kHeap.index, vHeap.index],
-          [undefined, ...key.conv, undefined, undefined, undefined, undefined],
+          [undefined, ...key.conv, this.f32ArgConv(info.typeArgs?.[1]), undefined, undefined, undefined, undefined],
         );
         return;
       }

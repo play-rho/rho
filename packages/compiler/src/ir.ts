@@ -73,7 +73,7 @@ export type IrUnOp = "neg" | "not";
  * - "hi32": take the high 32 bits of an i64 local (i64.shr_u 32, i32.wrap_i64)
  * - "ext64": zero-extend an i32 local to i64 (i64.extend_i32_u)
  */
-export type IrArgConv = "lo32" | "hi32" | "ext64";
+export type IrArgConv = "lo32" | "hi32" | "ext64" | "f32bits" | "bitsf32";
 
 export interface IrFieldInit {
   offset: number;
@@ -242,7 +242,7 @@ export type IrInstr =
    * callee neither takes nor drops the reference, and the caller keeps the
    * receiver local's ownership unchanged.
    */
-  | { k: "call"; dst?: number; func: string; args: number[]; argConv?: (IrArgConv | undefined)[]; borrowRecv?: boolean }
+  | { k: "call"; dst?: number; func: string; args: number[]; argConv?: (IrArgConv | undefined)[]; resultConv?: IrArgConv | undefined; borrowRecv?: boolean }
   /**
    * Call a function value: `callee` is a local holding a closure object; the
    * table slot is read from env+12 into `slot` by the lowerer and pushed as
