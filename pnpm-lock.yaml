@@ -21,7 +21,7 @@ importers:
   packages/cli:
     dependencies:
       '@play-rho/compiler':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../compiler
 
   packages/compiler: {}
@@ -29,16 +29,16 @@ importers:
   packages/lsp:
     dependencies:
       '@play-rho/compiler':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../compiler
 
   packages/playground:
     dependencies:
       '@play-rho/compiler':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../compiler
       '@play-rho/lsp':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../lsp
 
   packages/site:
