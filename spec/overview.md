@@ -604,7 +604,8 @@ the fix is not obvious from the span.
 ## 6. Roadmap
 
 - **0.1: close the gaps.** Output, strings, generic types, closures, `for` loops,
-  multi-file programs, the missing operators and patterns, and `dyn Trait` trait objects
-  have landed, each with its tests.
+  multi-file programs, tuples, the predefined operator traits, `for` directly over a
+  `Map`, and `dyn Trait` trait objects have landed, each with its tests; the CLI grew
+  manifest-based projects (`rho init`, `rho package`) and the packages publish to npm.
 - **0.2: compile rho with rho.** Once the language stops moving, the compiler is rewritten
   in rho and compiles itself to WebAssembly.
