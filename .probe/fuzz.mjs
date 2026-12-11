@@ -20,6 +20,7 @@
 // Any violation is written to .probe/fuzz-fail/ with the seed and mode, and
 // the process exits 1.
 import { readdirSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import childProcess from "node:child_process";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -303,7 +304,91 @@ function typeEq(a, b) {
   return a === b;
 }
 
+// Mutated programs may loop forever (a mutation can make a `while`
+// condition tautological, e.g. `while i <= i`). A synchronous wasm call
+// cannot be interrupted, so mutated programs execute in a fresh Worker that
+// the driver terminates on timeout: the run is abandoned (counted, not a
+// failure), and the thread survives. Generated programs (gen/expr/stress/
+// multi) terminate by construction and run in-thread.
+const MUT_RUN_MS = 1200;
+let runExceeded = 0;
+
+const RUNNER_SRC = `
+import { instantiateRho } from "../packages/compiler/dist/src/index.js";
+let lastWasm = null;
+process.on("message", async (msg) => {
+  if (msg === "die") process.exit(0);
+  try {
+    const results = [];
+    for (let i = 0; i < 2; i++) {
+      let out = "";
+      const instance = await instantiateRho(msg.wasm, (t) => { out += t; });
+      const ret = typeof instance.exports.main === "function" ? instance.exports.main() : undefined;
+      if (ret === undefined) { process.send({ kind: "norun" }); return; }
+      const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
+      results.push({ out, ret, live });
+    }
+    process.send({ kind: "ok", results });
+  } catch (e) {
+    process.send({ kind: e && e.name === "RhoExit" ? "exit" : "throw", message: String(e && e.stack || e) });
+  }
+});
+`;
+
+function runCompiledWorker(wasm, label, seed, mode, src) {
+  return new Promise((resolve) => {
+    const { spawn } = childProcess;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", RUNNER_SRC], {
+      cwd: repo,
+      stdio: ["ignore", "ignore", "pipe", "ipc"],
+    });
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill("SIGKILL");
+      runExceeded++;
+      if (!quiet) console.log(`  ... seed ${seed} run exceeded ${MUT_RUN_MS}ms (non-terminating program, run abandoned)`);
+      resolve();
+    }, MUT_RUN_MS);
+    child.on("message", (m) => {
+      if (settled) return;
+      if (m.kind === "ok") {
+        settled = true;
+        clearTimeout(timer);
+        child.kill("SIGKILL");
+        const [r0, r1] = m.results;
+        ranOk++;
+        if (r1.live > 0) fail(label, seed, mode, src, `leaked ${r1.live} objects after main()`);
+        if (r0.out !== r1.out) fail(label, seed, mode, src, `nondeterministic stdout: ${JSON.stringify(r0.out)} vs ${JSON.stringify(r1.out)}`);
+        if (!typeEq(r0.ret, r1.ret)) fail(label, seed, mode, src, `nondeterministic main(): ${r0.ret} vs ${r1.ret}`);
+        resolve();
+      } else if (m.kind === "norun" || m.kind === "exit") {
+        settled = true;
+        clearTimeout(timer);
+        child.kill("SIGKILL");
+        resolve();
+      } else {
+        settled = true;
+        clearTimeout(timer);
+        child.kill("SIGKILL");
+        fail(label, seed, mode, src, `worker run threw: ${m.message}`);
+        resolve();
+      }
+    });
+    child.on("error", (e) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fail(label, seed, mode, src, `worker spawn failed: ${e}`);
+      resolve();
+    });
+    child.send({ wasm: wasm.slice() });
+  });
+}
+
 async function runCompiled(wasm, label, seed, mode, src) {
+  if (mode === "mut") return runCompiledWorker(wasm, label, seed, mode, src);
   const runs = [];
   for (let i = 0; i < 2; i++) {
     let out = "";
@@ -350,7 +435,12 @@ function checkFormatter(src, label, seed, mode) {
 }
 
 async function fuzzOne(r, seed, mode, src, label) {
-  const c = compile(src);
+  let c;
+  try {
+    c = compile(src);
+  } catch (e) {
+    return fail(label, seed, mode, src, `compiler threw: ${e.stack || e}`);
+  }
   spanLaw(c.diagnostics, src, label, seed, mode);
   if (!c.ok) rejected++;
   if (mode === "expr") {
@@ -362,7 +452,11 @@ async function fuzzOne(r, seed, mode, src, label) {
     return runCompiled(c.wasm, label, seed, mode, src);
   }
   // Rejected: diagnostics must be well-formed (spanLaw already checked).
-  checkFormatter(src, label, seed, mode);
+  try {
+    checkFormatter(src, label, seed, mode);
+  } catch (e) {
+    fail(label, seed, mode, src, `formatter threw: ${e.stack || e}`);
+  }
 }
 
 // ---------- failure reporting ----------
@@ -416,6 +510,16 @@ for (let k = 0; k < totalSeeds; k++) {
   })();
   const label = `seed=${seed}`;
   if (!quiet && k % 500 === 0) console.log(`  ... ${k}/${totalSeeds} (${((Date.now() - t0) / 1000) | 0}s)`);
+  try {
+    await fuzzSeed(r, seed, mode, label);
+  } catch (e) {
+    // A compiler throw IS a fuzz failure; the per-mode handlers dump the
+    // source themselves, so here the seed alone identifies the case.
+    fail(label, seed, mode, "(see mode dump or regenerate)", `uncaught compiler throw: ${e.stack || e}`);
+  }
+}
+
+async function fuzzSeed(r, seed, mode, label) {
   if (mode === "expr") {
     // The oracle expression is fully literal; the generator knows its value,
     // but the runner only asserts determinism + leak-freedom — the exact
@@ -425,7 +529,7 @@ for (let k = 0; k < totalSeeds; k++) {
     const src = `fn main() -> i32 {\n  return ${e.s};\n}\n`;
     const c = compile(src);
     spanLaw(c.diagnostics, src, `expr@${seed}`, seed, "expr");
-    if (!c.ok) { fail(`expr@${seed}`, seed, "expr", src, `oracle program rejected: ${c.diagnostics[0]?.message}`); continue; }
+    if (!c.ok) { fail(`expr@${seed}`, seed, "expr", src, `oracle program rejected: ${c.diagnostics[0]?.message}`); return; }
     let out = "";
     const instance = await instantiateRho(c.wasm.slice(), (t) => { out += t; });
     const ret = instance.exports.main();
@@ -468,6 +572,6 @@ for (let k = 0; k < totalSeeds; k++) {
 }
 
 console.log(failures === 0
-  ? `FUZZ OK — ${totalSeeds} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${((Date.now() - t0) / 1000) | 0}s`
+  ? `FUZZ OK — ${totalSeeds} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${runExceeded} non-terminating runs abandoned, ${((Date.now() - t0) / 1000) | 0}s`
   : `FUZZ FAILED — ${failures} failure(s); see ${failDir}`);
 process.exit(failures === 0 ? 0 : 1);
