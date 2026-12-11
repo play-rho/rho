@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 /**
  * CLI entry point for rho (`rho build`, `rho check`, `rho run`, `rho test`,
- * `rho fmt`).
+ * `rho fmt`, `rho init`/`rho new`, `rho package`).
+ *
+ * Commands that take a rho file work standalone; `rho build`, `rho run` and
+ * `rho test` with no file argument, and `rho package` always, work on the
+ * enclosing rho.toml project instead (see manifest.ts).
  */
 
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -16,7 +21,7 @@ import {
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import {
   checkProject,
   compileProject,
@@ -27,19 +32,35 @@ import {
   RhoOOM,
   VERSION,
   Diagnostic,
+  ProjectCompileResult,
   ProjectModuleInfo,
   ProjectOptions,
 } from "@play-rho/compiler";
+import {
+  buildArtifactPath,
+  entryPath,
+  findManifest,
+  loadManifest,
+  ManifestError,
+  packageArchivePath,
+  scaffoldFiles,
+  scaffoldName,
+  Manifest,
+} from "./manifest.js";
+import { createZip } from "./zip.js";
 
 function printHelp(): void {
   console.log(`rho ${VERSION} — WebAssembly-first programming language`);
   console.log("");
   console.log("Usage:");
-  console.log("  rho build <file.rho> [-o out.wasm]         Compile to WebAssembly binary");
+  console.log("  rho build [<file.rho>] [-o out.wasm]       Compile to WebAssembly binary");
   console.log("  rho check <file.rho>                       Type-check without emitting Wasm");
-  console.log("  rho run <file.rho> [--wasmtime]            Compile and run main()");
+  console.log("  rho run [<file.rho>] [--wasmtime]          Compile and run main()");
   console.log("  rho test [paths...] [--list] [--wasmtime]  Run *.test.rho files");
   console.log("  rho fmt [paths...] [--check]               Format *.rho files in place");
+  console.log("  rho init [<dir>] [--force]                 Scaffold a hello-world project");
+  console.log("  rho new [<dir>] [--force]                  Alias for rho init");
+  console.log("  rho package                                Zip the project for distribution");
   console.log("  rho --version                              Print version");
   console.log("");
   console.log(
@@ -50,6 +71,10 @@ function printHelp(): void {
   );
   console.log(
     "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; a directory argument is searched the way rho test searches one.",
+  );
+  console.log("");
+  console.log(
+    "Projects: inside a directory with a rho.toml manifest (found by walking up, like cargo), 'rho build' writes target/<name>/<name>.wasm, 'rho run' builds and runs that module, 'rho test' searches the whole project, and 'rho package' writes target/package/<name>-<version>.zip holding the module, the sources and the manifest. With an explicit file argument those commands stay single-file.",
   );
   console.log("");
   console.log(
@@ -103,6 +128,63 @@ function readSource(input: string): string {
   }
 }
 
+/**
+ * A file's path for display: relative to the working directory when that is
+ * shorter, absolute otherwise — what every project command prints.
+ */
+function displayPath(path: string): string {
+  const rel = relative(process.cwd(), path);
+  return rel.length > 0 && !rel.startsWith("..") ? rel : path;
+}
+
+/**
+ * The enclosing project's manifest — `rho.toml` found by walking up from the
+ * working directory — loaded and validated, or a clean error and exit 1.
+ */
+function enclosingManifest(cmd: string): Manifest {
+  const found = findManifest(process.cwd());
+  if (found === null) {
+    console.error(
+      `error: no rho.toml found in this directory or above — 'rho ${cmd}' works inside a rho project; 'rho init' scaffolds one`,
+    );
+    process.exit(1);
+  }
+  return withManifestErrors(() => loadManifest(found));
+}
+
+/** Run a manifest step, turning its `ManifestError` into one clean exit-1 line. */
+function withManifestErrors<T>(body: () => T): T {
+  try {
+    return body();
+  } catch (err) {
+    if (err instanceof ManifestError) {
+      console.error(`error: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
+  }
+}
+
+/**
+ * Compile a project's entry file with the disk resolver, print every
+ * diagnostic, and return the loaded project (whose `result` carries the
+ * wasm). Exits 1 when the program does not compile — the shared front half
+ * of the manifest-mode `build`, `run` and `package` commands.
+ */
+function compileManifestEntry(manifest: Manifest): ProjectCompileResult {
+  const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
+  const source = readSource(entryDisplay);
+  const project = compileProject(source, { path: entryDisplay, resolve: diskResolver() });
+  const result = project.result;
+  if (result.diagnostics.length > 0) {
+    printProjectDiagnostics(result.diagnostics, project.modules, entryDisplay);
+  }
+  if (!result.ok || !result.wasm) {
+    process.exit(1);
+  }
+  return project;
+}
+
 /** One command's arguments, parsed strictly. */
 interface ParsedArgs {
   /** The single input file, when the command takes exactly one. */
@@ -117,11 +199,13 @@ interface ParsedArgs {
 
 /**
  * Parse one command's arguments strictly: exactly one input file (or, with
- * `multipleInputs`, a list of paths that may be empty), and every
- * `-`-prefixed token one of the command's flags. Anything else is a hard
- * error naming what the command accepts — never silently ignored, which is
- * how `rho build x.rho --out y.wasm` once wrote out.wasm. `valueFlags` are
- * the flags that must be followed by a value.
+ * `multipleInputs`, a list of paths that may be empty; or, with
+ * `allowNoInput`, no input at all — the manifest-aware commands fall back to
+ * the enclosing project then), and every `-`-prefixed token one of the
+ * command's flags. Anything else is a hard error naming what the command
+ * accepts — never silently ignored, which is how
+ * `rho build x.rho --out y.wasm` once wrote out.wasm. `valueFlags` are the
+ * flags that must be followed by a value.
  */
 function parseArgs(
   cmd: string,
@@ -130,6 +214,7 @@ function parseArgs(
   hint: string,
   valueFlags: string[] = [],
   multipleInputs = false,
+  allowNoInput = false,
 ): ParsedArgs {
   const positional: string[] = [];
   const flags = new Set<string>();
@@ -156,7 +241,7 @@ function parseArgs(
       positional.push(arg);
     }
   }
-  if (positional.length === 0 && !multipleInputs) {
+  if (positional.length === 0 && !multipleInputs && !allowNoInput) {
     console.error("error: missing input file");
     process.exit(1);
   }
@@ -314,15 +399,15 @@ function parseTestHeader(text: string): TestHeader {
 }
 
 /** Directories a `rho test` / `rho fmt` search never enters. */
-const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist"]);
+const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist", "target"]);
 
 /**
  * Every file under `root` whose name ends with `suffix`, recursively — the
  * one search `rho test` (for `*.test.rho`) and `rho fmt` (for `*.rho`) share.
- * The search skips `node_modules`, the build output directories `build` and
- * `dist`, and hidden entries (a leading dot), and it never follows symlinks,
- * so a cycle cannot loop the walk. The result is sorted, so a run reports its
- * files in the same order every time.
+ * The search skips `node_modules`, the build output directories `build`,
+ * `dist` and `target`, and hidden entries (a leading dot), and it never
+ * follows symlinks, so a cycle cannot loop the walk. The result is sorted, so
+ * a run reports its files in the same order every time.
  */
 function discoverRhoFiles(root: string, suffix: string): string[] {
   const found: string[] = [];
@@ -535,26 +620,39 @@ async function runCommand(): Promise<void> {
       ["-o"],
       "accepted flags: -o <out.wasm>",
       ["-o"],
+      false,
+      true,
     );
-    const output = values.get("-o") ?? "out.wasm";
-    const source = readSource(input);
-    const project = compileProject(source, { path: input, resolve: diskResolver() });
-    const result = project.result;
-    if (result.diagnostics.length > 0) {
-      printProjectDiagnostics(result.diagnostics, project.modules, input);
-    }
-    if (!result.ok || !result.wasm) {
-      process.exit(1);
+    // Project mode: no file named — compile the manifest's entry into the
+    // project's target directory. `-o` still names the output explicitly.
+    let wasm: Uint8Array<ArrayBufferLike>;
+    let output: string;
+    if (input === "") {
+      const manifest = enclosingManifest(cmd);
+      wasm = compileManifestEntry(manifest).result.wasm!;
+      output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
+    } else {
+      output = values.get("-o") ?? "out.wasm";
+      const source = readSource(input);
+      const project = compileProject(source, { path: input, resolve: diskResolver() });
+      const result = project.result;
+      if (result.diagnostics.length > 0) {
+        printProjectDiagnostics(result.diagnostics, project.modules, input);
+      }
+      if (!result.ok || !result.wasm) {
+        process.exit(1);
+      }
+      wasm = result.wasm;
     }
     try {
       mkdirSync(dirname(output), { recursive: true });
-      writeFileSync(output, result.wasm);
+      writeFileSync(output, wasm);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.error(`error: failed to write '${output}': ${msg}`);
+      console.error(`error: failed to write '${displayPath(output)}': ${msg}`);
       process.exit(1);
     }
-    console.log(`wrote ${output} (${result.wasm.length} bytes)`);
+    console.log(`wrote ${displayPath(output)} (${wasm.length} bytes)`);
     process.exit(0);
   }
 
@@ -564,20 +662,45 @@ async function runCommand(): Promise<void> {
       args.slice(1),
       ["--wasmtime"],
       "accepted flags: --wasmtime",
+      [],
+      false,
+      true,
     );
     const useWasmtime = flags.has("--wasmtime");
-    const source = readSource(input);
-    const project = compileProject(source, { path: input, resolve: diskResolver() });
-    const result = project.result;
-    if (result.diagnostics.length > 0) {
-      printProjectDiagnostics(result.diagnostics, project.modules, input);
-    }
-    if (!result.ok || !result.wasm) {
-      process.exit(1);
+    // Single-file mode compiles the named file; project mode builds the
+    // manifest's entry into target/<name>/<name>.wasm and runs that module.
+    let wasm: Uint8Array<ArrayBufferLike>;
+    let label: string;
+    if (input === "") {
+      const manifest = enclosingManifest(cmd);
+      const project = compileManifestEntry(manifest);
+      wasm = project.result.wasm!;
+      label = displayPath(withManifestErrors(() => entryPath(manifest)));
+      const out = buildArtifactPath(manifest);
+      try {
+        mkdirSync(dirname(out), { recursive: true });
+        writeFileSync(out, wasm);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to write '${displayPath(out)}': ${msg}`);
+        process.exit(1);
+      }
+    } else {
+      const source = readSource(input);
+      const project = compileProject(source, { path: input, resolve: diskResolver() });
+      const result = project.result;
+      if (result.diagnostics.length > 0) {
+        printProjectDiagnostics(result.diagnostics, project.modules, input);
+      }
+      if (!result.ok || !result.wasm) {
+        process.exit(1);
+      }
+      wasm = result.wasm;
+      label = input;
     }
 
     if (useWasmtime) {
-      const run = runWithWasmtime(result.wasm.slice(), false);
+      const run = runWithWasmtime(wasm.slice(), false);
       if (run.spawnError !== null) {
         console.error(`error: failed to run wasmtime: ${run.spawnError}`);
         process.exit(1);
@@ -586,9 +709,9 @@ async function runCommand(): Promise<void> {
     }
 
     // fd 1 is the program's output, fd 2 its errors. A program that printed
-    // to stdout has said what it has to say, so its return value stays quiet.
+    // has said what it has to say, so its return value stays quiet.
     const run = await runMainInNode(
-      result.wasm.slice(),
+      wasm.slice(),
       (text, fd) => {
         if (fd === 2) {
           process.stderr.write(text);
@@ -602,7 +725,7 @@ async function runCommand(): Promise<void> {
       if (run.kind === "oom") {
         console.error(run.reason);
       } else {
-        console.error(`error: module '${input}' ${run.reason}`);
+        console.error(`error: module '${label}' ${run.reason}`);
       }
       process.exit(1);
     }
@@ -633,10 +756,19 @@ async function runCommand(): Promise<void> {
     const listOnly = flags.has("--list");
     const useWasmtime = flags.has("--wasmtime");
 
-    // With no paths the working directory is searched; each path given is one
-    // file to run as it stands, or a directory searched with the same rules.
+    // With no paths, what to search: the enclosing project (the manifest is
+    // found by walking up from the working directory) when there is one, the
+    // working directory otherwise. Each path given is one file to run as it
+    // stands, or a directory searched with the same rules.
+    let defaultRoot = process.cwd();
+    if (inputs.length === 0) {
+      const found = findManifest(process.cwd());
+      if (found !== null) {
+        defaultRoot = withManifestErrors(() => loadManifest(found)).dir;
+      }
+    }
     const files = new Set<string>();
-    for (const root of inputs.length > 0 ? inputs : [process.cwd()]) {
+    for (const root of inputs.length > 0 ? inputs : [defaultRoot]) {
       let stats;
       try {
         stats = statSync(root);
@@ -665,7 +797,9 @@ async function runCommand(): Promise<void> {
       console.error(
         inputs.length > 0
           ? `error: no '*.test.rho' test files found under ${inputs.join(", ")}`
-          : "error: no '*.test.rho' test files found under the current directory",
+          : defaultRoot !== process.cwd()
+            ? `error: no '*.test.rho' test files found under the project at ${displayPath(defaultRoot)}`
+            : "error: no '*.test.rho' test files found under the current directory",
       );
       process.exit(1);
     }
@@ -856,6 +990,107 @@ async function runCommand(): Promise<void> {
     if (failed > 0) parts.push(`${failed} failed`);
     console.log(parts.join(", "));
     process.exit(failed > 0 || (checkOnly && (unformatted > 0 || warnings > 0)) ? 1 : 0);
+  }
+
+  if (cmd === "init" || cmd === "new") {
+    const { input: dirArg, flags } = parseArgs(
+      cmd,
+      args.slice(1),
+      ["--force"],
+      "accepted flags: --force",
+      [],
+      false,
+      true,
+    );
+    const force = flags.has("--force");
+    const target = resolve(process.cwd(), dirArg === "" ? "." : dirArg);
+
+    let targetIsDir = false;
+    try {
+      targetIsDir = statSync(target).isDirectory();
+    } catch {
+      // Does not exist yet; the scaffold creates it.
+    }
+    if (existsSync(target) && !targetIsDir) {
+      console.error(`error: '${displayPath(target)}' exists and is not a directory`);
+      process.exit(1);
+    }
+    if (targetIsDir) {
+      const contents = readdirSync(target);
+      if (contents.length > 0 && !force) {
+        console.error(
+          `error: refusing to scaffold into non-empty '${displayPath(target)}' — pass --force to add only the missing scaffold files`,
+        );
+        process.exit(1);
+      }
+    }
+
+    const name = withManifestErrors(() => scaffoldName(target));
+    let created = 0;
+    let kept = 0;
+    for (const [relPath, content] of Object.entries(scaffoldFiles(name))) {
+      const full = join(target, relPath);
+      const display = displayPath(full);
+      if (existsSync(full)) {
+        // --force never rewrites: an existing file is the visitor's work.
+        console.log(`kept ${display}`);
+        kept += 1;
+        continue;
+      }
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, content, "utf8");
+      console.log(`created ${display}`);
+      created += 1;
+    }
+    if (created === 0) {
+      console.log("nothing to scaffold: every scaffold file already exists");
+    } else {
+      console.log(
+        `scaffolded '${name}' — run 'rho run' inside ${displayPath(target)} to build and run it`,
+      );
+    }
+    process.exit(0);
+  }
+
+  if (cmd === "package") {
+    parseArgs("package", args.slice(1), [], "rho package accepts no flags", [], false, true);
+    const manifest = enclosingManifest(cmd);
+    const project = compileManifestEntry(manifest);
+    const wasm = project.result.wasm!;
+
+    // The archive: the compiled module, the manifest, and exactly the sources
+    // that produced the module, under their paths relative to rho.toml.
+    const entries = [
+      { name: `${manifest.name}.wasm`, data: wasm },
+      { name: "rho.toml", data: new Uint8Array(readFileSync(manifest.filePath)) },
+    ];
+    const seen = new Set<string>(["rho.toml", `${manifest.name}.wasm`]);
+    for (const module of project.modules) {
+      const absolute = resolve(process.cwd(), module.path);
+      const archivePath = relative(manifest.dir, absolute).split(sep).join("/");
+      if (seen.has(archivePath)) continue;
+      if (archivePath.startsWith("..")) {
+        console.error(
+          `error: '${displayPath(absolute)}' lies outside the project — sources must live under ${displayPath(manifest.dir)}`,
+        );
+        process.exit(1);
+      }
+      seen.add(archivePath);
+      entries.push({ name: archivePath, data: new Uint8Array(Buffer.from(module.source, "utf8")) });
+    }
+
+    const zip = createZip(entries);
+    const out = packageArchivePath(manifest);
+    try {
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, zip);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to write '${displayPath(out)}': ${msg}`);
+      process.exit(1);
+    }
+    console.log(`wrote ${displayPath(out)} (${entries.length} entries, ${zip.length} bytes)`);
+    process.exit(0);
   }
 
   console.error(`error: unknown command '${cmd}'`);

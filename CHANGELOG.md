@@ -6,6 +6,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Manifest-based projects in the CLI. A `rho.toml` file (`[package]` with
+  `name`, `version`, `entry`; defaults are the directory's name, `0.1.0` and
+  `src/main.rho`) describes a project that `rho build`, `rho run` and
+  `rho test` find by walking up from the working directory: `rho build`
+  writes `target/<name>/<name>.wasm`, `rho run` builds the entry and runs the
+  built module, and `rho test` searches the whole project. With an explicit
+  file argument the commands stay single-file. The manifest parser is a small
+  vendored TOML subset with positioned errors; unknown keys, wrong-typed
+  values and bad syntax are named at their line and column, never silently
+  ignored.
+- `rho init <dir>` (alias `rho new`) scaffolds a hello-world project —
+  `rho.toml`, `src/main.rho`, a `.gitignore` for `/target`. It refuses a
+  non-empty directory without `--force`, and `--force` only adds the missing
+  scaffold files, never rewriting an existing one.
+- `rho package` writes `target/package/<name>-<version>.zip` containing the
+  compiled module, the manifest, and exactly the sources that produced it.
+  The archive is deterministic: entries are sorted, stored uncompressed with
+  the fixed timestamp 1980-01-01, so repeated runs of the same sources produce
+  byte-identical zips (verified byte-for-byte in the CLI tests).
+- The `rho test` and `rho fmt` searches now also skip `target/`, the
+  directory the project commands write into.
+
+### Changed
+
+- The four public packages (`@play-rho/compiler`, `@play-rho/cli`,
+  `@play-rho/lsp`, `@play-rho/playground`) carry complete npm metadata —
+  description, keywords, MIT license, repository, engines (node >= 24), a
+  files whitelist shipping only built output plus README and LICENSE,
+  `sideEffects: false`, and `prepublishOnly` building and testing before any
+  publish. Internal dependencies use the `workspace:^` protocol, which
+  rewrites to published `^0.1.0` ranges on pack. `tools/versions.test.mjs`
+  keeps every package version aligned with the compiler's `VERSION` export.
+
 ### Fixed
 
 - Printing or interpolating any `char` above U+007F emitted invalid UTF-8: the
