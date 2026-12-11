@@ -377,6 +377,202 @@ fn main() -> i32 {
   ["weak/mutual-cycle-none", 'struct A {\n  b: Option[weak[B]]\n}\nstruct B {\n  a: Option[weak[A]]\n}\nfn main() -> i32 {\n  let mut a = A { b: None };\n  let mut b = B { a: Some(weak_new(a)) };\n  a.b = Some(weak_new(b));\n  let w = match b.a { Some(w2) => w2, None => weak_new(A { b: None }) };\n  a = A { b: None };\n  b = B { a: None };\n  return match weak_upgrade(w) { Some(v) => 1, None => 0 };\n}\n', "", 0],
   ["weak/read-then-reassign-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let w = weak_new(s);\n  let r = s.x + 1;\n  s = S { x: 6 };\n  let up = match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n  return up * 100 + r;\n}\n', "", 6],
 
+  // ---- dyn trait objects: runtime dispatch through vtables ----
+  // One Array[dyn Shape] holds two different impls; the loop must pick per
+  // element through the box's vtable (Circle 3*3*3 = 27, Square 4*4 = 16).
+  ["dyn/heterogeneous-array-dispatch", `trait Shape {
+  fn area(self) -> i32;
+}
+struct Circle {
+  r: i32
+}
+struct Square {
+  w: i32
+}
+impl Shape for Circle {
+  fn area(self) -> i32 {
+    return 3 * self.r * self.r;
+  }
+}
+impl Shape for Square {
+  fn area(self) -> i32 {
+    return self.w * self.w;
+  }
+}
+fn main() -> i32 {
+  let shapes: Array[dyn Shape] = array_new();
+  array_push(shapes, Circle { r: 3 } as dyn Shape);
+  array_push(shapes, Square { w: 4 });
+  let mut total = 0;
+  for s in shapes {
+    total += s.area();
+  }
+  return total;
+}
+`, "", 43],
+  // A box built in an inner scope must release its payload when it dies:
+  // the weak witness still upgrades while the box lives and finds the
+  // Circle dead once only the variable's own reference remains.
+  ["dyn/drop-scope-payload-freed", `trait T {
+  fn v(self) -> i32;
+}
+struct P {
+  a: i32
+}
+impl T for P {
+  fn v(self) -> i32 {
+    return self.a;
+  }
+}
+fn alive(w: weak[P]) -> i32 {
+  match weak_upgrade(w) {
+    Some(_) => {
+      return 1;
+    }
+    None => {
+      return 0;
+    }
+  }
+}
+fn box_holds_payload(p: P) -> i32 {
+  let w = weak_new(p);
+  let d: dyn T = p;
+  let mut checks = alive(w);
+  checks += d.v();
+  return checks;
+}
+fn make_dying_witness() -> weak[P] {
+  let p = P { a: 9 };
+  let w = weak_new(p);
+  let d: dyn T = p;
+  return w;
+}
+fn main() -> i32 {
+  // 1 (the box keeps the payload) + 9, then the box dies with the frame.
+  let mut checks = box_holds_payload(P { a: 9 });
+  // The witness's P died inside the helper: the box's payload slot was the
+  // payload's last strong reference, and the box is gone there too.
+  let w = make_dying_witness();
+  checks += alive(w);
+  return checks;
+}
+`, "", 10],
+  // A dyn argument satisfies the bound of a generic: the monomorphized
+  // instance body dispatches through the box's vtable.
+  ["dyn/through-generic-bound", `trait Shape {
+  fn area(self) -> i32;
+}
+struct Circle {
+  r: i32
+}
+struct Square {
+  w: i32
+}
+impl Shape for Circle {
+  fn area(self) -> i32 {
+    return self.r;
+  }
+}
+impl Shape for Square {
+  fn area(self) -> i32 {
+    return self.w * 100;
+  }
+}
+fn twice[T: Shape](s: T) -> i32 {
+  return s.area() + s.area();
+}
+fn main() -> i32 {
+  let mut acc = 0;
+  acc += twice(Circle { r: 7 });
+  let d: dyn Shape = Square { w: 3 };
+  acc += twice(d);
+  return acc;
+}
+`, "", 614],
+  // Upcasts compose with Option payloads and dyn-typed parameters, and a
+  // method with extra parameters dispatches with its arguments.
+  ["dyn/option-and-params", `trait Op {
+  fn apply(self, k: i32, tag: string) -> i32;
+}
+struct Adder {
+  base: i32
+}
+struct Muler {
+  base: i32
+}
+impl Op for Adder {
+  fn apply(self, k: i32, tag: string) -> i32 {
+    return self.base + k + tag.len();
+  }
+}
+impl Op for Muler {
+  fn apply(self, k: i32, tag: string) -> i32 {
+    return self.base * k + tag.len();
+  }
+}
+fn run(op: dyn Op, k: i32) -> i32 {
+  return op.apply(k, "ab");
+}
+fn main() -> i32 {
+  let mut acc = 0;
+  let opt: Option[dyn Op] = Some(Adder { base: 10 } as dyn Op);
+  match opt {
+    Some(op) => {
+      acc += run(op, 5);
+    }
+    None => {
+      acc += 1000;
+    }
+  }
+  let m = Muler { base: 10 };
+  acc += run(m, 5);
+  return acc;
+}
+`, "", 69],
+  // A weak[dyn Shape] upgrades to Option[dyn Shape] and dispatches.
+  ["dyn/weak-of-dyn", `trait Shape {
+  fn area(self) -> i32;
+}
+struct Square {
+  w: i32
+}
+impl Shape for Square {
+  fn area(self) -> i32 {
+    return self.w * self.w;
+  }
+}
+fn main() -> i32 {
+  let d: dyn Shape = Square { w: 6 };
+  let w = weak_new(d);
+  match weak_upgrade(w) {
+    Some(s) => {
+      return s.area();
+    }
+    None => {
+      return -1;
+    }
+  }
+}
+`, "", 36],
+  // Downcasting is rejected: no runtime type test exists in 0.1.
+  ["dyn/downcast-rejected", `trait T {
+  fn m(self) -> i32;
+}
+struct S {
+  a: i32
+}
+impl T for S {
+  fn m(self) -> i32 {
+    return self.a;
+  }
+}
+fn main() -> i32 {
+  let d: dyn T = S { a: 1 };
+  let back = d as S;
+  return back.m();
+}
+`, "COMPILE-REJECT", 0],
+
   // ---- adversarial audit: deep disposal ----
   // A 10k-deep Cons chain built in a plain loop, dropped once at scope end:
   // the disposal walk is iterative, so depth is bounded by memory, not the
