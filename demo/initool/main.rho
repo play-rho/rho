@@ -1,0 +1,31 @@
+// title: initool — INI to JSON, written in rho
+// expect: 0
+//
+// Run with: rho run demo/initool/main.rho < file.ini
+//
+// Reads INI on stdin and writes one JSON document on stdout mapping
+// section name to object of key to value; keys before any section
+// header land under "". On malformed input stdout stays empty, one
+// `initool: LINE:COL: message` line goes to stderr, and the exit
+// status is 1.
+
+import "ini.rho";
+
+import "../shared/jsonout.rho";
+
+fn main() -> i32 {
+  let lines = jsonout::readAllLines();
+  let t = jsonout::buildSrc(lines);
+  let r = ini::parseIni(t.src);
+  let mut exit = 0;
+  match r {
+    Result::Ok(plan) => {
+      ini::printJson(t, plan);
+    },
+    Result::Err(e) => {
+      eprintln("initool: ${e.line}:${e.col}: ${e.msg}");
+      exit = 1;
+    },
+  }
+  exit
+}

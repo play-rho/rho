@@ -79,30 +79,6 @@ fn fail(msg: string, line: i32, col: i32) -> Result[CsvPlan, CsvErr] {
   Result::Err(CsvErr { msg: msg, line: line, col: col })
 }
 
-// The encoding mark a BOM'd input starts with, and its length in the
-// byte image. A real EF BB BF prefix is the mark when the caller built
-// the bytes directly; through read_line the runtime's UTF-8 decoder
-// turns that prefix into three U+FFFD characters (a known decoder gap,
-// reported upstream with a repro in tools/csvjson.test.mjs), which
-// re-encode here as EF BF BD three times — the tool treats either form
-// as the mark and skips it. (A source that genuinely begins with three
-// U+FFFD characters is indistinguishable from a mangled BOM; no real
-// one does, and the cost of guessing is three lost replacement marks.)
-fn bomSkip(src: Bytes) -> i32 {
-  let mut pos = 0;
-  if src.len() >= 3 && src.get(0) == 0xEF && src.get(1) == 0xBB && src.get(2) == 0xBF {
-    pos = 3;
-  }
-  // Through read_line the runtime decoder renders the mark (and any
-  // leading U+FFFD) as replacement characters, and buildSrc's
-  // chars() snapshot re-decodes those bytes through the same gap, so
-  // the count in the byte image varies with the path taken. Any run
-  // of complete U+FFFD encodings at the head is the mark: skip it all.
-  while pos + 3 <= src.len() && src.get(pos) == 0xEF && src.get(pos + 1) == 0xBF && src.get(pos + 2) == 0xBD {
-    pos += 3;
-  }
-  pos
-}
 
 // Push the index entry of the field that just closed: its segments
 // (if any) are already in segs for a quoted field; an unquoted field
@@ -123,7 +99,7 @@ pub fn parseCsv(src: Bytes) -> Result[CsvPlan, CsvErr] {
   let rowField: Array[i32] = array_new();
   rowField.push(0);
 
-  let mut pos = bomSkip(src);
+  let mut pos = jsonout::bomSkip(src);
   let mut line = 1;
   let mut lineStart = 0;
   let mut fieldStart = pos;

@@ -1,0 +1,751 @@
+// initool — an INI parser and a normalized-INI writer, written in rho.
+//
+// Two programs share this library:
+//
+//   rho run demo/initool/main.rho  < file.ini   # INI  -> JSON
+//   rho run demo/initool/wmain.rho < file.ini   # INI  -> normalized INI
+//
+// The JSON document maps section name to an object of key to value;
+// keys before any section header land under the name "" (always first,
+// since they can only precede other sections). Values are strings,
+// never coerced. On malformed input the parsers return a message with
+// the 1-based line and byte column of the offending byte; mains turn
+// that into one stderr line and exit status 1, with stdout empty.
+//
+// LAWS
+// - Line-based. A record is one line; `read_line` already normalized
+//   CRLF, and the parser also accepts a `\r` before the line end for
+//   callers that hand it raw bytes. Blank lines separate nothing and
+//   are skipped; trailing blank lines never reach the parser (the
+//   shared reader drops them — see jsonout::readAllLines).
+// - Comments are whole-line only: a line whose first non-space byte is
+//   `;` or `#`. A `;` or `#` inside a key or value is data, which is
+//   why values that START with `;`, `#` or `[` must be quoted on
+//   output to survive the round trip.
+// - Sections: `[name]` alone on its line; the name is trimmed and must
+//   be non-empty; nothing may follow the `]`. Reopening a section
+//   merges into it, keeping its first position.
+// - Keys: text up to the first `=`, trimmed, non-empty. A line with no
+//   `=` is an error. Duplicate keys within a section: the LAST value
+//   wins and the FIRST position is kept — the same canonical law
+//   demo/json.rho applies to object members.
+// - Values, after trimming leading spaces: a `"..."` form where the
+//   escapes \n, \t, \r, \" and \\ unescape and any OTHER backslash
+//   sequence is literal data (so Windows-style paths in quotes
+//   survive), a `'...'` form with no escape processing at all, or raw
+//   text to the end of the line with trailing spaces trimmed (leading
+//   spaces were already consumed). `key=` is the empty value. Nothing
+//   after a closing quote but spaces is an error.
+// - The writer emits the normalized form: keys and section names raw
+//   (they were trimmed at parse), one blank-free `key = value` per
+//   line, sections in first-seen order. A value is written raw when
+//   provably safe — printable, no `"`, `\`, `;`, `#`, `[`, no
+//   leading/trailing space — and quoted otherwise, with `"` and `\`
+//   escaped and the escaped characters written as their escapes. The
+//   round trip parseIni(writeIni(parseIni(x))) yields the same
+//   document, byte for byte through main's JSON output.
+//
+// SHAPE (why it looks like this)
+// The parse builds a plan of byte ranges, the same way csvjson does:
+// keys are (start, end) ranges; values are segment lists in which an
+// escape becomes a marker, so unescaping materializes nothing. Items
+// hang off their sections as index lists, which is what lets a
+// reopened section append and a duplicate key update in place. rho
+// cannot turn Bytes into strings (see demo/json.rho's notes), and
+// printing walks the plan with the shared cursor printers, so both
+// passes stay linear in the input size.
+
+import "../shared/jsonout.rho";
+
+// One parse failure: message plus the 1-based line and byte column of
+// the byte that caused it.
+pub struct IniErr {
+  msg: string,
+  line: i32,
+  col: i32,
+}
+
+// The parse result. Keys are byte ranges; values are segs entry lists
+// — (start, end) ranges of contiguous source text, or the marker pair
+// (-2, cp) meaning one character with scalar value cp (the unescaping
+// of \n, \t, \r, \", \\). Items are parallel arrays; sections carry
+// their items as index lists so a reopened section can append and a
+// duplicate key can update its value in place.
+pub struct IniPlan {
+  segs: Array[i32],
+  valStart: Array[i32],
+  valEnd: Array[i32],
+  keyStart: Array[i32],
+  keyEnd: Array[i32],
+  secNameStart: Array[i32],
+  secNameEnd: Array[i32],
+  secItems: Array[Array[i32]],
+}
+
+fn fail(msg: string, line: i32, col: i32) -> Result[IniPlan, IniErr] {
+  Result::Err(IniErr { msg: msg, line: line, col: col })
+}
+
+// ------------------------------------------------------------ helpers --
+
+fn isSpaceOrTab(c: i32) -> bool {
+  c == 0x20 || c == 0x09
+}
+
+// Trim spaces and tabs off both ends of the range [a, b).
+fn trimStart(src: Bytes, a: i32, b: i32) -> i32 {
+  let mut i = a;
+  while i < b && isSpaceOrTab(src.get(i)) {
+    i += 1;
+  }
+  i
+}
+
+fn trimEnd(src: Bytes, a: i32, b: i32) -> i32 {
+  let mut i = b;
+  while i > a && isSpaceOrTab(src.get(i - 1)) {
+    i -= 1;
+  }
+  i
+}
+
+// Do two byte ranges hold the same bytes?
+fn rangeEq(src: Bytes, a1: i32, b1: i32, a2: i32, b2: i32) -> bool {
+  if b1 - a1 != b2 - a2 {
+    return false;
+  }
+  let mut i = 0;
+  while i < b1 - a1 {
+    if src.get(a1 + i) != src.get(a2 + i) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+// Find the section whose name equals the range, or -1.
+fn findSection(p: IniPlan, src: Bytes, a: i32, b: i32) -> i32 {
+  let mut s = 0;
+  while s < p.secNameStart.len() {
+    if rangeEq(src, p.secNameStart.get(s), p.secNameEnd.get(s), a, b) {
+      return s;
+    }
+    s += 1;
+  }
+  -1
+}
+
+// Find the item in section `sec` whose key equals the range, or -1.
+fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
+  let items = p.secItems.get(sec);
+  let mut k = 0;
+  while k < items.len() {
+    let i = items.get(k);
+    if rangeEq(src, p.keyStart.get(i), p.keyEnd.get(i), a, b) {
+      return i;
+    }
+    k += 1;
+  }
+  -1
+}
+
+// ------------------------------------------------------------ parsing --
+
+pub fn parseIni(src: Bytes) -> Result[IniPlan, IniErr] {
+  let mut plan = IniPlan { segs: array_new(), valStart: array_new(), valEnd: array_new(), keyStart: array_new(), keyEnd: array_new(), secNameStart: array_new(), secNameEnd: array_new(), secItems: array_new() };
+
+  let mut pos = jsonout::bomSkip(src);
+  let mut line = 1;
+  // The section items file into: -1 while only "" exists and no
+  // top-level key has opened it, else the section's index.
+  let mut curSection = -1;
+  let mut err = "";
+  let mut errLine = 0;
+  let mut errCol = 0;
+
+  while pos < src.len() && err == "" {
+    let lineStart = pos;
+    // Find the line's end; a \r there is a line terminator too, the
+    // way read_line strips it.
+    let mut p = pos;
+    while p < src.len() && src.get(p) != 0x0A {
+      p += 1;
+    }
+    let mut lineEnd = p;
+    if lineEnd > lineStart && src.get(lineEnd - 1) == 0x0D {
+      lineEnd -= 1;
+    }
+
+    // Classify the line from its first non-space byte.
+    let mut q = trimStart(src, lineStart, lineEnd);
+    if q < lineEnd {
+      let c = src.get(q);
+      if c == 0x3B || c == 0x23 {
+        // Whole-line comment; nothing else on the line matters.
+      } else {
+        if c == 0x5B {
+          // Section header: [name] alone, name trimmed and non-empty.
+          q += 1;
+          let nameStart = q;
+          let mut close = -1;
+          while q < lineEnd {
+            if src.get(q) == 0x5D {
+              close = q;
+              break;
+            }
+            q += 1;
+          }
+          if close < 0 {
+            err = "section header must end with ']'";
+            errLine = line;
+            errCol = lineEnd - lineStart + 1;
+          } else {
+            let na = trimStart(src, nameStart, close);
+            let nb = trimEnd(src, na, close);
+            if nb == na {
+              err = "empty section name";
+              errLine = line;
+              errCol = na - lineStart + 1;
+            } else {
+              let rest = trimStart(src, close + 1, lineEnd);
+              if rest < lineEnd {
+                err = "unexpected text after section header";
+                errLine = line;
+                errCol = rest - lineStart + 1;
+              } else {
+                let existing = findSection(plan, src, na, nb);
+                if existing >= 0 {
+                  // Reopening merges: items file into the first
+                  // position this name had.
+                  curSection = existing;
+                } else {
+                  plan.secNameStart.push(na);
+                  plan.secNameEnd.push(nb);
+                  let items: Array[i32] = array_new();
+                  plan.secItems.push(items);
+                  curSection = plan.secNameStart.len() - 1;
+                }
+              }
+            }
+          }
+        } else {
+          // Key line: text to the first '=', trimmed, then a value.
+          let keyStart = q;
+          let mut eq = -1;
+          while q < lineEnd {
+            if src.get(q) == 0x3D {
+              eq = q;
+              break;
+            }
+            q += 1;
+          }
+          if eq < 0 {
+            err = "expected '='";
+            errLine = line;
+            errCol = lineEnd - lineStart + 1;
+          } else {
+            let ka = trimStart(src, keyStart, eq);
+            let kb = trimEnd(src, ka, eq);
+            if kb == ka {
+              err = "empty key";
+              errLine = line;
+              errCol = ka - lineStart + 1;
+            } else {
+              // The value: after the '=', leading spaces consumed.
+              let mut v = trimStart(src, eq + 1, lineEnd);
+              let valOffStart = plan.segs.len();
+              let vc = if v < lineEnd {
+                src.get(v)
+              } else {
+                -1
+              };
+              if vc == 0x22 {
+                // "..." with escapes; line-based, so the closing
+                // quote must be on this line.
+                let openLine = line;
+                let openCol = v - lineStart + 1;
+                v += 1;
+                let mut closed = false;
+                while v < lineEnd && !closed {
+                  let ch = src.get(v);
+                  if ch == 0x22 {
+                    closed = true;
+                  } else {
+                    if ch == 0x5C {
+                      // Known escapes unescape; anything else keeps
+                      // its backslash as literal data, so quoted
+                      // Windows-style paths survive the round trip.
+                      if v + 1 < lineEnd {
+                        let esc = src.get(v + 1);
+                        let cp = if esc == 0x6E {
+                          10
+                        } else {
+                          if esc == 0x74 {
+                            9
+                          } else {
+                            if esc == 0x72 {
+                              13
+                            } else {
+                              if esc == 0x22 {
+                                34
+                              } else {
+                                if esc == 0x5C {
+                                  92
+                                } else {
+                                  -1
+                                }
+                              }
+                            }
+                          }
+                        };
+                        if cp >= 0 {
+                          plan.segs.push(-2);
+                          plan.segs.push(cp);
+                          v += 2;
+                        } else {
+                          // Literal backslash; the next byte is
+                          // ordinary text the main loop collects.
+                          plan.segs.push(v);
+                          plan.segs.push(v + 1);
+                          v += 1;
+                        }
+                      } else {
+                        // A backslash at end of line is literal.
+                        plan.segs.push(v);
+                        plan.segs.push(v + 1);
+                        v += 1;
+                      }
+                    } else {
+                      if ch == 0x0A {
+                        // Cannot happen inside a line; kept for safety.
+                        v += 1;
+                      } else {
+                        // Ordinary text runs raw; the next escape or
+                        // quote closes this segment.
+                        let runStart = v;
+                        while v < lineEnd && src.get(v) != 0x22 && src.get(v) != 0x5C {
+                          v += 1;
+                        }
+                        plan.segs.push(runStart);
+                        plan.segs.push(v);
+                      }
+                    }
+                  }
+                }
+                if err == "" {
+                  if !closed {
+                    err = "unterminated quoted value";
+                    errLine = openLine;
+                    errCol = openCol;
+                  } else {
+                    let rest = trimStart(src, v + 1, lineEnd);
+                    if rest < lineEnd {
+                      err = "unexpected text after value";
+                      errLine = line;
+                      errCol = rest - lineStart + 1;
+                    }
+                  }
+                }
+              } else {
+                if vc == 0x27 {
+                  // '...' raw, no escapes, closed on this line.
+                  let openLine = line;
+                  let openCol = v - lineStart + 1;
+                  v += 1;
+                  let runStart = v;
+                  let mut closed = false;
+                  while v < lineEnd {
+                    if src.get(v) == 0x27 {
+                      closed = true;
+                      break;
+                    }
+                    v += 1;
+                  }
+                  if !closed {
+                    err = "unterminated quoted value";
+                    errLine = openLine;
+                    errCol = openCol;
+                  } else {
+                    if v > runStart {
+                      plan.segs.push(runStart);
+                      plan.segs.push(v);
+                    }
+                    let rest = trimStart(src, v + 1, lineEnd);
+                    if rest < lineEnd {
+                      err = "unexpected text after value";
+                      errLine = line;
+                      errCol = rest - lineStart + 1;
+                    }
+                  }
+                } else {
+                  // Raw to end of line, trailing spaces trimmed.
+                  let vb = trimEnd(src, v, lineEnd);
+                  if vb > v {
+                    plan.segs.push(v);
+                    plan.segs.push(vb);
+                  }
+                }
+              }
+
+              if err == "" {
+                // File the item: new, or an update of a duplicate key
+                // in the current section (last value, first position).
+                // Keys before any header belong to "": the empty-name
+                // section, created on the first such key.
+                if curSection < 0 {
+                  plan.secNameStart.push(lineStart);
+                  plan.secNameEnd.push(lineStart);
+                  let items: Array[i32] = array_new();
+                  plan.secItems.push(items);
+                  curSection = 0;
+                }
+                let cur = curSection;
+                let items = plan.secItems.get(cur);
+                let mut target = -1;
+                let mut k = 0;
+                while k < items.len() {
+                  let i = items.get(k);
+                  if rangeEq(src, plan.keyStart.get(i), plan.keyEnd.get(i), ka, kb) {
+                    target = i;
+                    break;
+                  }
+                  k += 1;
+                }
+                if target >= 0 {
+                  // Last value wins; the old segments stay in segs,
+                  // unreferenced.
+                  plan.valStart.set(target, valOffStart);
+                  plan.valEnd.set(target, plan.segs.len());
+                } else {
+                  plan.keyStart.push(ka);
+                  plan.keyEnd.push(kb);
+                  plan.valStart.push(valOffStart);
+                  plan.valEnd.push(plan.segs.len());
+                  plan.secItems.get(cur).push(plan.keyStart.len() - 1);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Advance to the next line.
+    pos = lineEnd;
+    if pos < src.len() {
+      pos += 1;
+    }
+    line += 1;
+  }
+
+  if err != "" {
+    return fail(err, errLine, errCol);
+  }
+  Result::Ok(plan)
+}
+
+// ----------------------------------------------------------- printing --
+
+// The "" section always sorts first because it can only precede other
+// sections; the printer relies on that.
+pub fn printJson(t: jsonout::SrcText, p: IniPlan) {
+  let sections = p.secNameStart.len();
+  if sections == 0 {
+    print("{}\n");
+    return;
+  }
+  let mut ps = jsonout::PrintState { line: 0, charIdx: 0, byteOff: 0 };
+  print("{");
+  let mut s = 0;
+  while s < sections {
+    if s > 0 {
+      print(",");
+    }
+    print("\"");
+    ps = jsonout::printEscapedRange(t, p.secNameStart.get(s), p.secNameEnd.get(s), ps);
+    print("\":{");
+    let items = p.secItems.get(s);
+    let mut k = 0;
+    while k < items.len() {
+      if k > 0 {
+        print(",");
+      }
+      let i = items.get(k);
+      print("\"");
+      ps = jsonout::printEscapedRange(t, p.keyStart.get(i), p.keyEnd.get(i), ps);
+      print("\":\"");
+      ps = printValueJson(t, p, i, ps);
+      print("\"");
+      k += 1;
+    }
+    print("}");
+    s += 1;
+  }
+  print("}\n");
+}
+
+// One value as JSON text: ranges print escaped; an escape marker
+// prints the two-character escape itself, which is the JSON escape of
+// the character it yielded.
+fn printValueJson(t: jsonout::SrcText, p: IniPlan, i: i32, ps: jsonout::PrintState) -> jsonout::PrintState {
+  let mut st = ps;
+  let from = p.valStart.get(i);
+  let to = p.valEnd.get(i);
+  let mut j = from;
+  while j < to {
+    let a = p.segs.get(j);
+    let b = p.segs.get(j + 1);
+    if a == -2 {
+      if b == 10 {
+        print("\\n");
+      } else {
+        if b == 9 {
+          print("\\t");
+        } else {
+          if b == 13 {
+            print("\\r");
+          } else {
+            if b == 34 {
+              print("\\\"");
+            } else {
+              print("\\\\");
+            }
+          }
+        }
+      }
+    } else {
+      st = jsonout::printEscapedRange(t, a, b, st);
+    }
+    j += 2;
+  }
+  st
+}
+
+// The normalized INI form: "" items first, then every section header
+// and its items. Values print raw when provably safe, quoted
+// otherwise; the round trip through parseIni yields the same plan.
+pub fn printIni(t: jsonout::SrcText, p: IniPlan) {
+  let sections = p.secNameStart.len();
+  if sections == 0 {
+    return;
+  }
+  let mut ps = jsonout::PrintState { line: 0, charIdx: 0, byteOff: 0 };
+  // "" sorts first because its keys can only precede other sections.
+  let mut s = 0;
+  while s < sections {
+    if p.secNameEnd.get(s) > p.secNameStart.get(s) {
+      print("[");
+      ps = jsonout::printRawRange(t, p.secNameStart.get(s), p.secNameEnd.get(s), ps);
+      print("]\n");
+    }
+    let items = p.secItems.get(s);
+    let mut k = 0;
+    while k < items.len() {
+      let i = items.get(k);
+      ps = jsonout::printRawRange(t, p.keyStart.get(i), p.keyEnd.get(i), ps);
+      print(" = ");
+      ps = printValueIni(t, p, i, ps);
+      print("\n");
+      k += 1;
+    }
+    s += 1;
+  }
+}
+
+// One value in normalized INI form: raw when the segments hold only
+// safe bytes and no markers, quoted with INI escaping otherwise.
+fn printValueIni(t: jsonout::SrcText, p: IniPlan, i: i32, ps: jsonout::PrintState) -> jsonout::PrintState {
+  let mut st = ps;
+  let from = p.valStart.get(i);
+  let to = p.valEnd.get(i);
+  if valueIsSafe(t, p, i) {
+    let mut j = from;
+    while j < to {
+      let a = p.segs.get(j);
+      let b = p.segs.get(j + 1);
+      if a >= 0 {
+        st = jsonout::printRawRange(t, a, b, st);
+      }
+      j += 2;
+    }
+    return st;
+  }
+  print("\"");
+  let mut j = from;
+  while j < to {
+    let a = p.segs.get(j);
+    let b = p.segs.get(j + 1);
+    if a == -2 {
+      if b == 10 {
+        print("\\n");
+      } else {
+        if b == 9 {
+          print("\\t");
+        } else {
+          if b == 13 {
+            print("\\r");
+          } else {
+            if b == 34 {
+              print("\\\"");
+            } else {
+              print("\\\\");
+            }
+          }
+        }
+      }
+    } else {
+      // Raw text; `"` and `\` cannot appear inside a parsed quoted
+      // value but can in a raw one, and both must be escaped here.
+      st = printIniEscaped(t, a, b, st);
+    }
+    j += 2;
+  }
+  print("\"");
+  st
+}
+
+// Can the value print raw? Raw means: no escape markers, every range
+// byte printable (ASCII visible, or any non-ASCII byte — UTF-8 passes
+// through the parser untouched), and none of the bytes that would be
+// misread on the way back: quote, backslash, `;`, `#`, `[`, or a
+// space/tab at either end of the value.
+fn valueIsSafe(t: jsonout::SrcText, p: IniPlan, i: i32) -> bool {
+  let from = p.valStart.get(i);
+  let to = p.valEnd.get(i);
+  if to > from {
+    let a0 = p.segs.get(from);
+    if a0 < 0 {
+      return false;
+    }
+    let b1 = p.segs.get(to - 1);
+    if valueHasUnsafe(t, a0, b1) {
+      return false;
+    }
+  }
+  let mut j = from;
+  while j < to {
+    if p.segs.get(j) == -2 {
+      return false;
+    }
+    if p.segs.get(j) >= 0 && valueHasUnsafe(t, p.segs.get(j), p.segs.get(j + 1)) {
+      return false;
+    }
+    j += 2;
+  }
+  true
+}
+
+// Walk [a, b) through the line characters for the bytes the writer
+// cannot emit raw.
+fn valueHasUnsafe(t: jsonout::SrcText, a: i32, b: i32) -> bool {
+  let li = lineOf(t, a);
+  if li < 0 {
+    return true;
+  }
+  let chars = t.lineChars.get(li);
+  let ls = t.lineStarts.get(li);
+  let mut off = ls;
+  let mut ci = 0;
+  while ci < chars.len() && off < b {
+    let c = chars.get(ci);
+    let w = jsonout::utf8Len(c);
+    if off + w > a {
+      let cp = c as i32;
+      if cp == 0x22 || cp == 0x5C || cp == 0x3B || cp == 0x23 || cp == 0x5B {
+        return true;
+      }
+    }
+    off += w;
+    ci += 1;
+  }
+  // Leading or trailing space/tab is unsafe.
+  let firstCp = scalarAt(t, a);
+  let lastCp = scalarAt(t, b - 1);
+  if firstCp == 0x20 || firstCp == 0x09 || lastCp == 0x20 || lastCp == 0x09 {
+    return true;
+  }
+  false
+}
+
+// The scalar starting at byte offset `at`, or -1.
+fn scalarAt(t: jsonout::SrcText, at: i32) -> i32 {
+  let li = lineOf(t, at);
+  if li < 0 {
+    return -1;
+  }
+  let chars = t.lineChars.get(li);
+  let ls = t.lineStarts.get(li);
+  let mut off = ls;
+  let mut ci = 0;
+  while ci < chars.len() {
+    let c = chars.get(ci);
+    let w = jsonout::utf8Len(c);
+    if off + w > at {
+      return c as i32;
+    }
+    off += w;
+    ci += 1;
+  }
+  -1
+}
+
+// The index of the line containing byte offset `at`, or -1.
+fn lineOf(t: jsonout::SrcText, at: i32) -> i32 {
+  let mut li = 0;
+  while li < t.lines.len() {
+    if at < t.lineStarts.get(li) + t.lineBytes.get(li) + 1 {
+      return li;
+    }
+    li += 1;
+  }
+  -1
+}
+
+// Print [a, b) as text with INI escaping: `"` and `\` (and the control
+// characters a normalized file must carry escaped) go out as escapes,
+// everything else raw. Cursor-based like the JSON printer.
+fn printIniEscaped(t: jsonout::SrcText, a: i32, b: i32, ps: jsonout::PrintState) -> jsonout::PrintState {
+  let mut st = ps;
+  let mut chunk = "";
+  let li = lineOf(t, a);
+  if li < 0 {
+    return st;
+  }
+  let chars = t.lineChars.get(li);
+  let ls = t.lineStarts.get(li);
+  let mut off = ls;
+  let mut ci = 0;
+  while ci < chars.len() && off < b {
+    let c = chars.get(ci);
+    let w = jsonout::utf8Len(c);
+    if off + w > a {
+      let cp = c as i32;
+      if cp == 0x22 {
+        chunk = chunk + "\\\"";
+      } else {
+        if cp == 0x5C {
+          chunk = chunk + "\\\\";
+        } else {
+          if cp == 0x0A {
+            chunk = chunk + "\\n";
+          } else {
+            if cp == 0x0D {
+              chunk = chunk + "\\r";
+            } else {
+              if cp == 0x09 {
+                chunk = chunk + "\\t";
+              } else {
+                chunk = chunk + "${c}";
+              }
+            }
+          }
+        }
+      }
+    }
+    off += w;
+    ci += 1;
+  }
+  print(chunk);
+  st
+}

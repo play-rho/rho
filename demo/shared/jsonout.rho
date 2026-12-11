@@ -289,6 +289,17 @@ pub struct PrintState {
 // is what JSON requires of them.
 pub fn printEscapedRange(t: SrcText, a: i32, b: i32, ps: PrintState) -> PrintState {
   let mut st = ps;
+  // A backward jump means the caller is printing a range that lives
+  // earlier in the byte image than the cursor — an updated duplicate
+  // key's value, moved to the end by the last-value-wins law. Rewind
+  // to the line containing `a` and walk from there.
+  if a < st.byteOff {
+    st.line = lineOf(t, a);
+    if st.line >= 0 {
+      st.byteOff = t.lineStarts.get(st.line);
+      st.charIdx = 0;
+    }
+  }
   // Whole lines the range's start lies beyond: skip them unread.
   while st.line < t.lines.len() && t.lineStarts.get(st.line) + t.lineBytes.get(st.line) < a {
     st.line += 1;
@@ -337,4 +348,102 @@ pub fn printEscapedRange(t: SrcText, a: i32, b: i32, ps: PrintState) -> PrintSta
   }
   print(chunk);
   st
+}
+
+// The encoding mark a BOM'd input starts with, and the length to skip.
+// A real EF BB BF prefix is the mark when the caller built the bytes
+// directly; through read_line the runtime's UTF-8 decoder renders the
+// mark — and any leading U+FFFD — as replacement characters, and the
+// chars() snapshots taken for printing re-decode those bytes through
+// the same decoder gap (reported upstream: lead byte EF with a
+// continuation >= A0 is wrongly rejected, which covers U+FEFF and all
+// of U+F000..U+FFFF), so the count in a tool's byte image varies with
+// the path taken. Any run of complete U+FFFD encodings at the head is
+// treated as the mark and skipped whole. (A source that genuinely
+// begins with replacement characters is indistinguishable; no real one
+// does, and the cost of guessing is those characters.)
+pub fn bomSkip(src: Bytes) -> i32 {
+  let mut pos = 0;
+  if src.len() >= 3 && src.get(0) == 0xEF && src.get(1) == 0xBB && src.get(2) == 0xBF {
+    pos = 3;
+  }
+  while pos + 3 <= src.len() && src.get(pos) == 0xEF && src.get(pos + 1) == 0xBF && src.get(pos + 2) == 0xBD {
+    pos += 3;
+  }
+  pos
+}
+
+// Print [a, b) as raw text (no escaping), walking the line strings and
+// returning the advanced cursor — the non-JSON twin of
+// printEscapedRange, for writers that emit plain text.
+pub fn printRawRange(t: SrcText, a: i32, b: i32, ps: PrintState) -> PrintState {
+  let mut st = ps;
+  // Backward jumps rewind, same law as printEscapedRange: an updated
+  // duplicate key's value lives later in the byte image than the keys
+  // printed after it.
+  if a < st.byteOff {
+    st.line = lineOf(t, a);
+    if st.line >= 0 {
+      st.byteOff = t.lineStarts.get(st.line);
+      st.charIdx = 0;
+    }
+  }
+  while st.line < t.lines.len() && t.lineStarts.get(st.line) + t.lineBytes.get(st.line) < a {
+    st.line += 1;
+    st.charIdx = 0;
+    if st.line < t.lines.len() {
+      st.byteOff = t.lineStarts.get(st.line);
+    }
+  }
+  let mut chunk = "";
+  let mut n = 0;
+  while st.byteOff < b && st.line < t.lines.len() {
+    let chars = t.lineChars.get(st.line);
+    while st.charIdx < chars.len() && st.byteOff < b {
+      let c = chars.get(st.charIdx);
+      if st.byteOff >= a {
+        chunk = chunk + "${c}";
+        n += 1;
+        if n == chunkChars() {
+          print(chunk);
+          chunk = "";
+          n = 0;
+        }
+      }
+      st.charIdx += 1;
+      st.byteOff += 1;
+    }
+    if st.byteOff < b {
+      // The newline between two lines, when the range spans lines.
+      chunk = chunk + "\n";
+      n += 2;
+      if n >= chunkChars() {
+        print(chunk);
+        chunk = "";
+        n = 0;
+      }
+      st.line += 1;
+      st.charIdx = 0;
+      if st.line < t.lines.len() {
+        st.byteOff = t.lineStarts.get(st.line);
+      } else {
+        st.byteOff = b;
+      }
+    }
+  }
+  print(chunk);
+  st
+}
+
+// The index of the line containing byte offset `at`, or -1 when the
+// offset is past the end.
+fn lineOf(t: SrcText, at: i32) -> i32 {
+  let mut li = 0;
+  while li < t.lines.len() {
+    if at < t.lineStarts.get(li) + t.lineBytes.get(li) + 1 {
+      return li;
+    }
+    li += 1;
+  }
+  -1
 }
