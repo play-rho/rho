@@ -1,0 +1,37 @@
+// title: initool — INI to normalized INI, written in rho
+// expect: 0
+//
+// Run with: rho run demo/initool/wmain.rho < file.ini
+//
+// Reads INI on stdin and writes the normalized form: keys before any
+// section header first, then every section as [name] followed by its
+// `key = value` lines, sections in first-seen order, duplicate keys
+// collapsed to their last value, values quoted exactly when the raw
+// form would not survive the round trip. parseIni of this output
+// yields the same document as parseIni of the input — the round-trip
+// law the tests pin byte for byte through main.rho's JSON.
+//
+// On malformed input stdout stays empty, one
+// `initool: LINE:COL: message` line goes to stderr, and the exit
+// status is 1.
+
+import "ini.rho";
+
+import "../shared/jsonout.rho";
+
+fn main() -> i32 {
+  let lines = jsonout::readAllLines();
+  let t = jsonout::buildSrc(lines);
+  let r = ini::parseIni(t.src);
+  let mut exit = 0;
+  match r {
+    Result::Ok(plan) => {
+      ini::printIni(t, plan);
+    },
+    Result::Err(e) => {
+      eprintln("initool: ${e.line}:${e.col}: ${e.msg}");
+      exit = 1;
+    },
+  }
+  exit
+}
