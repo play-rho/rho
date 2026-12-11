@@ -2910,3 +2910,111 @@ describe("LSP completion: receiver methods", () => {
     assert.equal(items[0]!.kind, CompletionItemKind.Field);
   });
 });
+
+describe("LSP dyn trait objects", () => {
+  it("hovers the trait inside dyn types and shows dyn types in signatures", () => {
+    const h = createHarness();
+    const source = [
+      "struct Circle { r: i32 }",
+      "trait Shape {",
+      "  fn area(self) -> i32;",
+      "}",
+      "impl Shape for Circle {",
+      "  fn area(self) -> i32 { return 3 * self.r; }",
+      "}",
+      "fn describe(s: dyn Shape) -> i32 {",
+      "  return s.area();",
+      "}",
+      "fn main() -> i32 {",
+      "  let d: dyn Shape = Circle { r: 2 };",
+      "  return describe(d);",
+      "}",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text: source },
+    });
+
+    const findChar = (needle: string, occurrence: number): { line: number; character: number } => {
+      let idx = -1;
+      for (let i = 0; i < occurrence; i++) {
+        idx = source.indexOf(needle, idx + 1);
+      }
+      const before = source.slice(0, idx);
+      const line = before.split("\n").length - 1;
+      const character = idx - (before.lastIndexOf("\n") + 1);
+      return { line, character };
+    };
+    // N characters to the right of a found position (same line).
+    const offsetOf = (pos: { line: number; character: number }, n: number): { line: number; character: number } => {
+      return { line: pos.line, character: pos.character + n };
+    };
+
+    // Hover on the trait name inside the parameter type `dyn Shape`.
+    const paramHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: offsetOf(findChar("dyn Shape", 1), 4),
+    }).result as Hover | null;
+    assert.ok(paramHover !== null);
+    assert.match(paramHover.contents.value, /trait Shape/);
+    assert.match(paramHover.contents.value, /fn area\(self\) -> i32/);
+
+    // Hover on the trait name inside the let annotation `dyn Shape`.
+    const letHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: offsetOf(findChar("dyn Shape", 2), 4),
+    }).result as Hover | null;
+    assert.ok(letHover !== null);
+    assert.match(letHover.contents.value, /trait Shape/);
+
+    // Hover on the parameter itself shows the dyn type spelling.
+    const sHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: findChar("s: dyn", 1),
+    }).result as Hover | null;
+    assert.ok(sHover !== null);
+    assert.match(sHover.contents.value, /parameter\) s: dyn Shape/);
+
+    // Hover on the local shows the dyn type spelling too.
+    const dHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: offsetOf(findChar("let d:", 1), 4),
+    }).result as Hover | null;
+    assert.ok(dHover !== null);
+    assert.match(dHover.contents.value, /let d: dyn Shape/);
+  });
+
+  it("offers trait declarations and the dyn keyword in completions", () => {
+    const h = createHarness();
+    const source = [
+      "trait Shape {",
+      "  fn area(self) -> i32;",
+      "}",
+      "struct Circle { r: i32 }",
+      "impl Shape for Circle {",
+      "  fn area(self) -> i32 { return self.r; }",
+      "}",
+      "fn main() -> i32 {",
+      "  let d: dyn = Circle { r: 1 };",
+      "  return 0;",
+      "}",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text: source },
+    });
+
+    // Completion in a type position (after `dyn ` on the let line).
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 8, character: 12 },
+    }).result as CompletionItem[];
+    assert.ok(Array.isArray(items));
+    const traitItem = items.find((item) => item.label === "Shape");
+    assert.ok(traitItem !== undefined, "trait names should be completable");
+    assert.equal(traitItem.kind, CompletionItemKind.Interface);
+    assert.match(traitItem.detail ?? "", /trait Shape/);
+    assert.ok(
+      items.some((item) => item.label === "dyn"),
+      "the dyn keyword should be completable",
+    );
+  });
+});
