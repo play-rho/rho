@@ -121,8 +121,7 @@ export interface ImportDecl {
 
 // Type expressions
 
-export type TypeExpr = NamedType | UnitType | FnTypeExpr | DynTypeExpr | ErrorType;
-export type TypeExpr = NamedType | UnitType | FnTypeExpr | TupleTypeExpr | ErrorType;
+export type TypeExpr = NamedType | UnitType | FnTypeExpr | DynTypeExpr | TupleTypeExpr | ErrorType;
 
 export interface NamedType {
   kind: "NamedType";

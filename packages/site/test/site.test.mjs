@@ -193,12 +193,24 @@ describe("website in a real browser", () => {
       const report = await page.selftest();
       assert.equal(report.examples.length, playgroundExamples.length, "every playground example is run");
       for (const run of report.examples) {
-        // An example with a `// expect-print:` header prints before it returns.
+        // An example with a `// expect-print:` header prints before it
+        // returns. The output panel carries stdout AND stderr in print order,
+        // so the stdout-only expectation must be an inclusion check; the
+        // stderr-writing example gets its own exact assertions below.
         const printed = examples.get(run.file).expectPrint;
         const wanted = printed
           ? `${printed.join("\n")}\nmain() → ${expected(run.file)}`
           : `main() → ${expected(run.file)}`;
-        assert.ok(run.output.startsWith(wanted), `${run.file}: ${run.output}`);
+        const stderrExample = run.file === "24-stderr.rho";
+        if (stderrExample) {
+          assert.match(
+            run.output,
+            /^pass 1 ok\npass 2 ok\npass 3 ok\ntotal 6\nmain\(\) → 3\n/,
+            `${run.file}: ${run.output}`,
+          );
+        } else {
+          assert.ok(run.output.startsWith(wanted), `${run.file}: ${run.output}`);
+        }
         assert.match(run.diagnostics, /No diagnostics/);
       }
       assert.match(report.typed.output, /does not compile/);

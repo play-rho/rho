@@ -1,0 +1,17 @@
+// title: Writing to standard error
+// expect: 3
+
+// `eprint` and `eprintln` write to stderr over the same WASI `fd_write`,
+// with the file descriptor 2 instead of 1. Diagnostics, progress notes and
+// logs belong there so they never mix into piped stdout. This run's expect
+// line only pins stdout, which stays empty — the notes all go to stderr.
+fn main() -> i32 {
+  let mut total = 0;
+  for n in 1..=3 {
+    eprintln("pass ${n} ok");
+    total += n;
+  }
+  eprint("total ");
+  eprintln(total);
+  return 3;
+}

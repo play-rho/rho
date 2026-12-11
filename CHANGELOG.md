@@ -94,6 +94,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `Array[f32]`, `Map[K, f32]` values (and the `Option[f32]` payloads and
+  `(K, V)` pairs `for`-over-`Map` allocates) failed to instantiate at all:
+  the lowerer passed f32-typed values straight into the word-slot runtime
+  helpers whose parameters are i32, because the slot-suffix table only
+  monomorphizes i64 and f64. An f32 slot is the same 4 bytes, so the lowerer
+  now reinterprets the bits at every collection call boundary (`f32bits` /
+  `bitsf32` argument/result conversions on the IR call instruction). Map
+  keys and Set elements stay non-float by the hashability law; an 11-test
+  suite pins every path, all leak-free.
+- The runtime UTF-8 decoder rejected `EE`/`EF` lead bytes whose second byte
+  is `A0`..`BF`: the surrogate-exclusion law applies to the `ED` lead only,
+  but it was spelled `b < 0xED | second < 0xA0`, which bound `EE`/`EF`
+  sequences too — U+FEFF, U+FFFD itself and all of U+F000..U+FFFF arriving
+  over `read_line` decoded as three replacement characters. The law is now
+  `b != 0xED` explicitly.
+- A trait or impl method whose first parameter is not `self` compiled, and
+  the first call on it crashed the checker with an internal error (the
+  argument-count arithmetic on the parameter-less signature went negative).
+  Trait declarations, concrete impls and generic impls now reject such
+  methods with a pointed diagnostic. Found by the seeded fuzz
+  (`.probe/fuzz.mjs`), which this release also adds: grammar generation,
+  an exact i32 expression oracle, mutation of the repository's own sources,
+  stress shapes, multi-file projects, and the formatter invariants, all
+  seeded and reproducible.
 - Printing or interpolating any `char` above U+007F emitted invalid UTF-8: the
   Wasm helper that encodes a scalar as UTF-8 built its continuation bytes by
   shifting the code point right without masking the low six bits, so bit 6 (and,

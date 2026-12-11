@@ -669,6 +669,10 @@ export class TypeContext {
     if (existing !== undefined) return existing;
     const t: DynType = { kind: "dyn", traitName };
     this.dyns.set(key, t);
+    return t;
+  }
+
+  /**
    * Intern a tuple type for the given element types. Tuples are anonymous
    * structs: the canonical instance is keyed by its printed spelling
    * (`"(i32, string)"`), its fields are positional (`"0"`, `"1"`, ...) laid

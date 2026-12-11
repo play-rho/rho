@@ -54,6 +54,10 @@ const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> =
   "18-read-line.rho": { en: "Reading standard input", zh: "读取标准输入" },
   "19-tail-recursion.rho": { en: "Deep tail recursion", zh: "深层尾递归" },
   "20-strings.rho": { en: "Strings, character by character", zh: "逐个字符处理字符串" },
+  "21-dynamic-dispatch.rho": { en: "Dynamic dispatch with dyn Trait", zh: "dyn Trait 动态派发" },
+  "22-tuples-and-operators.rho": { en: "Tuples, operators and for-over-Map", zh: "元组、运算符与 for 遍历 Map" },
+  "23-patterns-strings.rho": { en: "Matching strings and character ranges", zh: "匹配字符串与字符范围" },
+  "24-stderr.rho": { en: "Writing to standard error", zh: "写入标准错误" },
 };
 
 /** The title of one example, in `lang`; falls back to the file's own title. */

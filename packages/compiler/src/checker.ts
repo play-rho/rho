@@ -1009,6 +1009,8 @@ class Checker {
       if (!this.traits.has(te.name)) {
         this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span);
       }
+      return;
+    }
     if (te.kind === "TupleTypeExpr") {
       for (const elem of te.elems) this.validateTypeExprInScope(elem, params, where);
       return;
@@ -1984,6 +1986,8 @@ class Checker {
     // generic here); ordinary equality applies.
     if (te.kind === "DynTypeExpr") {
       this.unify(actual, this.resolveTypeExpr(te), span, what);
+      return;
+    }
     // A tuple type: descend into the elements so a generic annotation like
     // `p: (T, i32)` still binds T from the argument's tuple elements.
     if (te.kind === "TupleTypeExpr") {

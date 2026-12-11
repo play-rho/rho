@@ -1,0 +1,31 @@
+// title: Matching strings and character ranges
+// expect: 1435
+
+// `match` compares string literals arm by arm, and character range patterns
+// cover slices of the alphabet the way integer ranges do.
+fn classify_token(tok: string) -> i32 {
+  match tok {
+    "let" => 1,
+    "fn" => 2,
+    "return" => 3,
+    _ => 0,
+  }
+}
+
+// A character range pattern checks ASCII case in one arm; the guard keeps
+// the diagonal aces away from the plain-letter bucket.
+fn glyph_class(c: char) -> i32 {
+  match c {
+    'a'..='z' => 1,
+    'A'..='Z' => 2,
+    '0'..='9' => 3,
+    ' ' | '\t' | '\n' => 4,
+    _ => 5,
+  }
+}
+
+fn main() -> i32 {
+  let kw = classify_token("fn") * 100 + classify_token("let") + classify_token("whitespace");
+  let ch = glyph_class('q') * 1000 + glyph_class('R') * 100 + glyph_class('7') * 10 + glyph_class(' ');
+  kw + ch
+}
