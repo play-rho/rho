@@ -1426,6 +1426,21 @@ class Lowerer {
         }
         return;
       }
+      // Overloaded compound assignment on a user struct/enum: `x op= y` calls
+      // the impl method and stores the result back. Passing the variable's own
+      // reference as `self` moves its current value into the call (the impl
+      // method takes self by value, so the old value drops exactly as in
+      // `x = x op y`) and the store binds the new one.
+      if (local.type.kind === "struct" || local.type.kind === "enum") {
+        const method = this.check.compoundAssignCalls.get(stmt);
+        const rhs = this.evalToTemp(stmt.value, "rhs");
+        if (method !== undefined && rhs !== undefined) {
+          const result = this.newTemp(local.type, "assignOp");
+          this.emit({ k: "call", dst: result.index, func: method, args: [local.index, rhs.index] });
+          this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: local.wasm });
+        }
+        return;
+      }
       // Compound assignment: x op= e
       const irOp = irOpForCompoundAssign(stmt.op, local.type);
       if (irOp === undefined) return;
@@ -1461,6 +1476,30 @@ class Lowerer {
       const temp = this.evalToTemp(stmt.value, "fieldVal");
       if (temp !== undefined) {
         this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: temp.index });
+      }
+      return;
+    }
+
+    // Overloaded compound field assignment on a user struct/enum: read the
+    // field as a fresh reference, call the impl method with it as `self`, and
+    // store the result back (the RC pass drops the field's old value on the
+    // overwrite — the same law as `x.f = x.f op y`).
+    if (field.type.kind === "struct" || field.type.kind === "enum") {
+      const method = this.check.compoundAssignCalls.get(stmt);
+      const cur = this.newTemp(field.type, "curField");
+      this.emit({
+        k: "loadField",
+        dst: cur.index,
+        local: objTemp.index,
+        offset: field.offset,
+        wasm: fieldWasm,
+        heap: field.heap,
+      });
+      const rhs = this.evalToTemp(stmt.value, "rhs");
+      if (method !== undefined && rhs !== undefined) {
+        const result = this.newTemp(field.type, "assignOp");
+        this.emit({ k: "call", dst: result.index, func: method, args: [cur.index, rhs.index] });
+        this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: result.index });
       }
       return;
     }
@@ -1561,6 +1600,30 @@ class Lowerer {
         const joined = this.newTemp(valueType, "appended");
         this.emit({ k: "call", dst: joined.index, func: "rho_str_concat", args: [cur.index, rhs.index] });
         this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: joined.index });
+      }
+      return;
+    }
+
+    // Overloaded compound assignment through a cell on a user struct/enum:
+    // read the cell's value as a fresh reference, call the impl method with
+    // it as `self`, and store the result back (the RC pass drops the cell's
+    // old value on the overwrite, mirroring `x = x op y` for boxed places).
+    if (valueType.kind === "struct" || valueType.kind === "enum") {
+      const method = this.check.compoundAssignCalls.get(stmt);
+      const cur = this.newTemp(valueType, "curCell");
+      this.emit({
+        k: "loadField",
+        dst: cur.index,
+        local: holderIndex,
+        offset,
+        wasm: fieldWasm,
+        heap: isHeap(valueType),
+      });
+      const rhs = this.evalToTemp(stmt.value, "rhs");
+      if (method !== undefined && rhs !== undefined) {
+        const result = this.newTemp(valueType, "assignOp");
+        this.emit({ k: "call", dst: result.index, func: method, args: [cur.index, rhs.index] });
+        this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: result.index });
       }
       return;
     }
@@ -2564,7 +2627,8 @@ class Lowerer {
 
     // Overloaded operator: the checker resolved the node to an impl method.
     // The call consumes both operand references exactly like a method call;
-    // `!=` negates the shared `eq` impl's result.
+    // `!=` negates the shared `eq` impl's result, and the ordering operators
+    // compare the shared `cmp` impl's i32 result against zero.
     const opTarget = this.check.operatorCalls.get(expr);
     if (opTarget !== undefined) {
       const lhsTemp = this.evalToTemp(expr.left, "opLhs");
@@ -2574,6 +2638,19 @@ class Lowerer {
         const eqTemp = this.newTemp(BOOL_TYPE, "opEq");
         this.emit({ k: "call", dst: eqTemp.index, func: opTarget, args: [lhsTemp.index, rhsTemp.index] });
         this.emit({ k: "unop", dst: dst.index, op: "not", wasm: "i32", src: eqTemp.index });
+      } else if (expr.op === "<" || expr.op === "<=" || expr.op === ">" || expr.op === ">=") {
+        const cmpTemp = this.newTemp(I32_TYPE, "opCmp");
+        this.emit({ k: "call", dst: cmpTemp.index, func: opTarget, args: [lhsTemp.index, rhsTemp.index] });
+        const zero = this.newTemp(I32_TYPE, "opCmpZero");
+        this.emit({ k: "const", dst: zero.index, wasm: "i32", value: 0 });
+        this.emit({
+          k: "binop",
+          dst: dst.index,
+          op: BINARY_IR_OP[expr.op],
+          wasm: "i32",
+          lhs: cmpTemp.index,
+          rhs: zero.index,
+        });
       } else {
         this.emit({ k: "call", dst: dst.index, func: opTarget, args: [lhsTemp.index, rhsTemp.index] });
       }

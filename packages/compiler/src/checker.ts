@@ -303,6 +303,13 @@ export interface CheckResult {
    * function. `!=` maps to the same `__eq` impl as `==`; the lowerer negates.
    */
   operatorCalls: Map<Expr, string>;
+  /**
+   * Compound assignments (`x += y`, `x <<= y`) whose place type is a user
+   * struct/enum with the matching operator-trait impl: statement -> the
+   * mangled impl method to call. The lowerer lowers the statement to that
+   * call and stores the result back into the place.
+   */
+  compoundAssignCalls: Map<AssignStmt, string>;
 }
 
 export interface EnumCtorInfo {
@@ -465,7 +472,7 @@ const COMPOUND_BINARY_OP: Record<Exclude<AssignOp, "=">, BinaryOp> = {
  * trait-method call, and primitives keep their built-in operators (an impl
  * targeting a primitive is rejected, so nothing can shadow them).
  */
-const OPERATOR_TRAIT_SPECS: { trait: string; method: string; ret: "Self" | "bool" }[] = [
+const OPERATOR_TRAIT_SPECS: { trait: string; method: string; ret: "Self" | "bool" | "i32" }[] = [
   { trait: "Add", method: "add", ret: "Self" },
   { trait: "Sub", method: "sub", ret: "Self" },
   { trait: "Mul", method: "mul", ret: "Self" },
@@ -479,6 +486,9 @@ const OPERATOR_TRAIT_SPECS: { trait: string; method: string; ret: "Self" | "bool
   { trait: "Shr", method: "shr", ret: "Self" },
   // `Eq` provides both `==` and `!=`: the lowerer negates the impl result for `!=`.
   { trait: "Eq", method: "eq", ret: "bool" },
+  // `Cmp` provides all four ordering operators: the lowerer compares the
+  // impl's i32 result against zero (negative / zero / positive).
+  { trait: "Cmp", method: "cmp", ret: "i32" },
 ];
 
 const OPERATOR_TRAIT_NAMES: ReadonlySet<string> = new Set(OPERATOR_TRAIT_SPECS.map((s) => s.trait));
@@ -497,10 +507,16 @@ const BINARY_OPERATOR_TRAITS: Partial<Record<BinaryOp, { trait: string; method: 
   ">>": { trait: "Shr", method: "shr" },
   "==": { trait: "Eq", method: "eq" },
   "!=": { trait: "Eq", method: "eq" },
+  // All four ordering operators share the one `cmp` method; the lowerer
+  // compares its i32 result against zero per operator.
+  "<": { trait: "Cmp", method: "cmp" },
+  "<=": { trait: "Cmp", method: "cmp" },
+  ">": { trait: "Cmp", method: "cmp" },
+  ">=": { trait: "Cmp", method: "cmp" },
 };
 
 /** Build the synthetic `trait` declaration for one operator trait. */
-function makeOperatorTraitDecl(spec: { trait: string; method: string; ret: "Self" | "bool" }): TraitDecl {
+function makeOperatorTraitDecl(spec: { trait: string; method: string; ret: "Self" | "bool" | "i32" }): TraitDecl {
   const zero: Span = { start: 0, end: 0 };
   const selfParam = (name: string): Param => ({
     name,
@@ -510,7 +526,10 @@ function makeOperatorTraitDecl(spec: { trait: string; method: string; ret: "Self
     span: zero,
   });
   const params = spec.method === "neg" ? [selfParam("self")] : [selfParam("self"), selfParam("other")];
-  const returnType: TypeExpr = spec.ret === "bool" ? { kind: "NamedType", name: "bool", typeArgs: [], span: zero } : { kind: "NamedType", name: "Self", typeArgs: [], span: zero };
+  const returnType: TypeExpr =
+    spec.ret === "Self"
+      ? { kind: "NamedType", name: "Self", typeArgs: [], span: zero }
+      : { kind: "NamedType", name: spec.ret, typeArgs: [], span: zero };
   const method: TraitMethodSig = {
     name: spec.method,
     nameSpan: zero,
@@ -581,6 +600,8 @@ class Checker {
   /** Method calls whose receiver is a `dyn Trait` value: vtable dispatch. */
   readonly dynMethodCalls = new Map<CallExpr, DynMethodInfo>();
   readonly operatorCalls = new Map<Expr, string>();
+  /** Compound assignments lowered to an operator-trait call (see CheckResult). */
+  readonly compoundAssignCalls = new Map<AssignStmt, string>();
 
   /** Registered trait declarations. */
   private traits = new Map<string, TraitDecl>();
@@ -3170,20 +3191,38 @@ class Checker {
   /**
    * Type rule for a compound assignment `place op= value`: the operands must be
    * compatible exactly as the corresponding binary operator requires. Numbers
-   * accept every compound operator, strings accept only `+=`.
+   * accept every compound operator, strings accept only `+=`, and a user
+   * struct/enum with the matching operator-trait impl lowers the statement to
+   * that impl call (the result is assigned back to the place, mirroring
+   * `x = x op y`).
    */
-  private checkCompoundAssign(op: AssignOp, placeType: RhoType, valueType: RhoType, span: Span): void {
+  private checkCompoundAssign(stmt: AssignStmt, op: AssignOp, placeType: RhoType, valueType: RhoType, span: Span): void {
     if (op === "=" || placeType.kind === "error" || valueType.kind === "error") return;
-    // User types have no compound-operator form yet, even when the matching
-    // binary operator is overloaded: `x = x + y` spells it out.
+    // A user struct/enum dispatches the compound form to the same operator
+    // trait as the binary form: `x += y` needs `impl Add for T` and lowers to
+    // the impl call with the result stored back.
     if (
       (placeType.kind === "struct" || placeType.kind === "enum") &&
       COMPOUND_BINARY_OP[op] !== undefined
     ) {
-      this.error(
-        `compound assignment '${op}' is not supported on user types; write 'x = x ${COMPOUND_BINARY_OP[op]} y'`,
-        span,
-      );
+      const binaryOp = COMPOUND_BINARY_OP[op]!;
+      const dispatch = BINARY_OPERATOR_TRAITS[binaryOp]!;
+      const tName = typeName(placeType);
+      const sig = this.resolveOperatorImpl(placeType, binaryOp, stmt.span);
+      if (sig === undefined) {
+        this.error(
+          `type '${tName}' has no impl of '${dispatch.trait}'; 'x ${op} y' needs one`,
+          stmt.span,
+        );
+        return;
+      }
+      // The impl method takes the right operand by the trait's declared type
+      // (`Self` throughout), so the value must match it exactly.
+      const rhsParam = sig.params[1];
+      if (rhsParam !== undefined) {
+        this.unify(valueType, rhsParam.type, span, `right operand of '${op}'`);
+      }
+      this.compoundAssignCalls.set(stmt, sig.name);
       return;
     }
     if (op === "+=" && placeType.kind === "prim" && placeType.name === "string") {
@@ -3201,12 +3240,34 @@ class Checker {
   }
 
   /**
-   * Dispatch a binary operator whose left operand is a user struct/enum to the
-   * operator trait impl (`impl Add for Vec2` for `+`). The lookup mirrors
+   * Resolve the operator-trait impl method providing `binaryOp` on `recv`
+   * (a user struct/enum), or undefined when there is none. The lookup mirrors
    * `checkMethodCallExpr`: concrete impls through the method table, generic
-   * impls materialized per instantiation. The impl must be the operator's
-   * trait — an inherent method of the same name does not satisfy the
-   * operator, because the operator contract is the trait.
+   * impls materialized per instantiation. The method must belong to the
+   * operator's trait — an inherent method of the same name does not satisfy
+   * the operator, because the operator contract is the trait.
+   */
+  private resolveOperatorImpl(recv: RhoType, binaryOp: BinaryOp, span: Span): FnSignature | undefined {
+    const dispatch = BINARY_OPERATOR_TRAITS[binaryOp]!;
+    const tName = typeName(recv);
+    let sig = this.methods.get(tName)?.get(dispatch.method);
+    if (sig === undefined) {
+      // Callers guarantee a struct/enum receiver; the casts feed the generic
+      // instantiation path, which is a no-op for concrete types.
+      const r = recv as StructType | EnumType;
+      sig = this.instantiateGenericMethod(r, dispatch.method, span);
+      if (sig === undefined) {
+        sig = this.instantiateGenericTraitMethod(r, dispatch.method, span);
+      }
+    }
+    if (sig === undefined || sig.traitName !== dispatch.trait) return undefined;
+    return sig;
+  }
+
+  /**
+   * Dispatch a binary operator whose left operand is a user struct/enum to the
+   * operator trait impl (`impl Add for Vec2` for `+`, `impl Cmp for T` for the
+   * ordering operators).
    */
   private checkOperatorBinary(
     expr: BinaryExpr,
@@ -3216,17 +3277,8 @@ class Checker {
   ): RhoType {
     const dispatch = BINARY_OPERATOR_TRAITS[op]!;
     const tName = typeName(leftType);
-    let sig = this.methods.get(tName)?.get(dispatch.method);
+    const sig = this.resolveOperatorImpl(leftType, op, expr.span);
     if (sig === undefined) {
-      // Callers guarantee a struct/enum receiver; the casts feed the generic
-      // instantiation path, which is a no-op for concrete types.
-      const recv = leftType as StructType | EnumType;
-      sig = this.instantiateGenericMethod(recv, dispatch.method, expr.span);
-      if (sig === undefined) {
-        sig = this.instantiateGenericTraitMethod(recv, dispatch.method, expr.span);
-      }
-    }
-    if (sig === undefined || sig.traitName !== dispatch.trait) {
       this.error(
         `operator '${op}' is not defined for '${tName}'; write 'impl ${dispatch.trait} for ${tName}'`,
         expr.span,
@@ -3351,6 +3403,18 @@ class Checker {
       if (leftType.kind === "error" || rightType.kind === "error") {
         return this.ctx.bool;
       }
+      // User-type ordering dispatches to `impl Cmp for T`: `a < b` compares
+      // `a.cmp(b)` against zero. Tuples stay equality-only — no tuple Cmp
+      // dispatch, so they fall through to the plain rejection below.
+      if (
+        leftType.kind === "enum" ||
+        (leftType.kind === "struct" && !leftType.def.isTuple)
+      ) {
+        const res = this.checkOperatorBinary(expr, leftType, op, expected);
+        // The Cmp trait's method returns i32; the ordering operators read
+        // only its sign, and the expression's type is bool.
+        return res.kind === "error" ? { kind: "error" } : this.ctx.bool;
+      }
       const comparable =
         (isNumeric(leftType) && isNumeric(rightType)) ||
         (leftType.kind === "prim" &&
@@ -3358,17 +3422,10 @@ class Checker {
           leftType.name === "char" &&
           rightType.name === "char");
       if (!comparable || !typesEqual(leftType, rightType)) {
-        if (leftType.kind === "struct" || leftType.kind === "enum") {
-          this.error(
-            `ordering '${op}' is not supported for '${typeName(leftType)}' yet; only '==' / '!=' are (via 'impl Eq')`,
-            resultSpan,
-          );
-        } else {
-          this.error(
-            `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
-            resultSpan,
-          );
-        }
+        this.error(
+          `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
+          resultSpan,
+        );
         return { kind: "error" };
       }
       return this.ctx.bool;
@@ -5721,7 +5778,7 @@ class Checker {
       // so a shift count may legitimately differ from the place type.
       const shift = stmt.op === "<<=" || stmt.op === ">>=";
       const valueType = this.checkExpr(stmt.value, shift ? undefined : local.type);
-      this.checkCompoundAssign(stmt.op, local.type, valueType, stmt.value.span);
+      this.checkCompoundAssign(stmt, stmt.op, local.type, valueType, stmt.value.span);
       return this.ctx.unit;
     }
 
@@ -5767,7 +5824,7 @@ class Checker {
     // Compound assignment: same operand rule as the binary operator.
     const shift = stmt.op === "<<=" || stmt.op === ">>=";
     const valueType = this.checkExpr(stmt.value, shift ? undefined : field.type);
-    this.checkCompoundAssign(stmt.op, field.type, valueType, stmt.value.span);
+    this.checkCompoundAssign(stmt, stmt.op, field.type, valueType, stmt.value.span);
     return this.ctx.unit;
   }
 
@@ -6433,5 +6490,6 @@ export function checkModule(
     dynUpcasts: checker.dynUpcasts,
     dynMethodCalls: checker.dynMethodCalls,
     operatorCalls: checker.operatorCalls,
+    compoundAssignCalls: checker.compoundAssignCalls,
   };
 }
