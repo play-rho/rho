@@ -4232,9 +4232,11 @@ function emitRhoMapPairsBody(keySlot: SlotWidth, valueSlot: SlotWidth): Uint8Arr
     valTypeByte(keySlot.wasm), valTypeByte(valueSlot.wasm),
   ]));
   const stride = vWide ? HT_SLOT_SIZE8 : HT_SLOT_SIZE;
-  // A wide value rides the 8-byte field at +16 (the key field spans +4..+12);
-  // a narrow one sits at +12 in the 16-byte slot.
-  const valSlotOffset = vWide ? HT_SLOT_SIZE8 - 8 : HT_SLOT_VAL;
+  // The value rides slot+12 in both layouts: 4 bytes in the 16-byte slot,
+  // 8 bytes at the same offset in the 24-byte wide-value slot (the key field
+  // spans +4..+12; the 8-byte value +12..+20). Same law rho_map_values8 and
+  // the map_set8 bodies follow.
+  const valSlotOffset = HT_SLOT_VAL;
   const keyLd = loadOp(keySlot.wasm);
   const keySt = storeOp(keySlot.wasm);
   const valLd = loadOp(valueSlot.wasm);
