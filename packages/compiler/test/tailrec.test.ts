@@ -231,9 +231,247 @@ describe("tailrec: IR shape", () => {
     assert.deepEqual(transformed, ["len"]);
     assert.equal(selfCalls(findFunc(ir, "len"), "len"), 0);
   });
+
+  it("a while loop inside a non-final match arm's body keeps the arm-skip transparent", () => {
+    // The flag-discipline walk must look through the arm body's while loop
+    // (its condition and body never write the armOk flag), so the tail call
+    // after the loop still re-enters the function directly.
+    const { ir, transformed } = tcoIr(`
+      fn walk(n: i64, acc: i64) -> i64 {
+        if n <= 0i64 { return acc; }
+        match n % 3i64 {
+          0 => {
+            let mut i = 0;
+            while i < 2 { i += 1; }
+            walk(n - 1i64, acc + 1i64)
+          },
+          1 => { walk(n - 1i64, acc + 1i64) },
+          _ => { walk(n - 1i64, acc + 1i64) },
+        }
+      }
+      fn main() -> i32 { walk(9, 0) as i32 }
+    `);
+    assert.deepEqual(transformed, ["walk"]);
+    assert.equal(selfCalls(findFunc(ir, "walk"), "walk"), 0);
+  });
+
+  it("passing a parameter's value as a tail-call argument transforms (the lowerer evaluates args into fresh temps)", () => {
+    // Re-binding writes arguments into parameter slots sequentially, so a
+    // slot would read its already-overwritten neighbor — but source programs
+    // never pass slots: `n` below reaches the call through a fresh temp, and
+    // the rewrite is safe. The defensive bail for a real slot argument is
+    // pinned at the IR level further down.
+    const { transformed } = tcoIr(`
+      fn f(n: i32, acc: i32) -> i32 {
+        if n == 0 { return acc; }
+        return f(n - 1, n);
+      }
+      fn main() -> i32 { f(3, 0) }
+    `);
+    assert.deepEqual(transformed, ["f"]);
+  });
+
+  it("bails when a self call's argument IS a parameter slot (the lowerer-change defense)", () => {
+    // The exported pass accepts any IrModule; if a future lowering handed it
+    // a call whose argument names a parameter slot directly, the sequential
+    // re-binding would read a clobbered value, so the site must stay
+    // unrewritten and the whole function bail to plain recursion. Source
+    // programs cannot produce this shape (the test above shows why), so the
+    // violation is injected into the lowered IR.
+    const src = `
+      fn f(n: i32, acc: i32) -> i32 {
+        if n == 0 { return acc; }
+        return f(n - 1, n);
+      }
+      fn main() -> i32 { f(3, 0) }
+    `;
+    const checked = check(src);
+    assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
+    const ir = lowerModule(checked);
+    const fn = ir.funcs.find((f) => f.name === "f")!;
+    const selfCall = fn.body.find((instr) => instr.k === "call" && instr.func === "f") as
+      | Extract<IrInstr, { k: "call" }>
+      | undefined;
+    assert.ok(selfCall, "a self call exists pre-transform");
+    assert.equal(selfCall.args.length, 2, "arity matches so the slot check is what fires");
+    selfCall.args[1] = fn.params[0]!.index;
+    assert.deepEqual(eliminateTailRecursion(ir).transformed, []);
+  });
+
+  // Each `x = x + 1i64;` lowers to four IR instructions, so the statement
+  // count tunes the flattened body size in steps of four: 6,200 statements
+  // land at 24,814 instructions (just under MAX_TRANSFORM_INSTRS), 6,400 at
+  // 25,614 (just over).
+  it("a body just under the 25,000-instruction bound still transforms", () => {
+    const churn = Array.from({ length: 6200 }, () => "    x = x + 1i64;").join("\n");
+    const { transformed } = tcoIr(`
+      fn f(n: i64, acc: i64) -> i64 {
+        if n == 0i64 { return acc; }
+        let mut x = 0i64;
+${churn}
+        return f(n - 1i64, x);
+      }
+      fn main() -> i64 { f(3i64, 0i64) }
+    `);
+    assert.deepEqual(transformed, ["f"], "just under the bound the rewrite still fires");
+  });
+
+  it("a body just over the 25,000-instruction bound keeps plain recursion", () => {
+    const churn = Array.from({ length: 6400 }, () => "    x = x + 1i64;").join("\n");
+    const { ir, transformed } = tcoIr(`
+      fn f(n: i64, acc: i64) -> i64 {
+        if n == 0i64 { return acc; }
+        let mut x = 0i64;
+${churn}
+        return f(n - 1i64, x);
+      }
+      fn main() -> i64 { f(2i64, 0i64) }
+    `);
+    assert.deepEqual(transformed, [], "the size guard keeps the function recursive");
+    assert.equal(selfCalls(findFunc(ir, "f"), "f"), 1, "the recursive call stays");
+  });
+
+  // The flag-discipline checks in the transparent-skip scan are a structural
+  // defense: today's lowering always satisfies them, so the reject paths are
+  // reachable only through IR built by hand (a future lowering change, or a
+  // host feeding its own IrModule to the exported pass). These tests clone
+  // the lowered module and inject violating writes to pin each reject.
+  const MATCH_WALK = `
+    fn walk(n: i64) -> i64 {
+      if n <= 0i64 { return 0; }
+      match n % 3i64 {
+        0 => { walk(n - 1i64) },
+        1 => { walk(n - 1i64) },
+        _ => { walk(n - 1i64) },
+      }
+    }
+    fn main() -> i32 { walk(5) as i32 }
+  `;
+
+  /** Lower MATCH_WALK; also return arm0's armOk flag slot. */
+  function loweredWalkWithFlag(): { ir: IrModule; flagSlot: number } {
+    const checked = check(MATCH_WALK);
+    assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
+    const ir = lowerModule(checked);
+    const fn = ir.funcs.find((f) => f.name === "walk");
+    assert.ok(fn, "walk lowered");
+    for (const instr of fn.body) {
+      if (instr.k === "declareLocal" && fn.locals[instr.local]?.name?.endsWith(".armOk")) {
+        return { ir, flagSlot: instr.local };
+      }
+    }
+    assert.fail("no armOk flag temp found in the lowered match");
+  }
+
+  function flagStore(flagSlot: number): IrInstr {
+    return { k: "storeLocal", dst: flagSlot, src: flagSlot, wasm: "i32" };
+  }
+
+  it("the pristine match still transforms (control for the injected-violation rejects)", () => {
+    const { ir } = loweredWalkWithFlag();
+    assert.deepEqual(eliminateTailRecursion(ir).transformed, ["walk"]);
+  });
+
+  it("rejects the skip when an if's else writes the flag deeper than one flat store", () => {
+    const { ir, flagSlot } = loweredWalkWithFlag();
+    const fn = ir.funcs.find((f) => f.name === "walk")!;
+    // Before the trailing return: after it the pass would bail at the
+    // trailing-carrier check before any suffix scan runs.
+    fn.body.splice(fn.body.length - 1, 0, {
+      k: "if",
+      cond: flagSlot,
+      then: [],
+      else: [flagStore(flagSlot), flagStore(flagSlot)],
+    });
+    assert.deepEqual(
+      eliminateTailRecursion(ir).transformed,
+      [],
+      "an unsanctioned flag write must reject the transparent skip",
+    );
+  });
+
+  it("rejects the skip when a while's condition writes the flag", () => {
+    const { ir, flagSlot } = loweredWalkWithFlag();
+    const fn = ir.funcs.find((f) => f.name === "walk")!;
+    fn.body.splice(fn.body.length - 1, 0, {
+      k: "while",
+      condInstrs: [flagStore(flagSlot)],
+      cond: flagSlot,
+      body: [],
+    });
+    assert.deepEqual(eliminateTailRecursion(ir).transformed, []);
+  });
+
+  it("rejects the skip when a while's body writes the flag", () => {
+    const { ir, flagSlot } = loweredWalkWithFlag();
+    const fn = ir.funcs.find((f) => f.name === "walk")!;
+    fn.body.splice(fn.body.length - 1, 0, {
+      k: "while",
+      condInstrs: [],
+      cond: flagSlot,
+      body: [flagStore(flagSlot)],
+    });
+    assert.deepEqual(eliminateTailRecursion(ir).transformed, []);
+  });
+
+  it("bails on a non-unit function whose body has no trailing return carrier", () => {
+    // The lowerer always synthesizes a trailing return for checked modules;
+    // through the pass's exported IrModule entry a hand-built body can end
+    // differently, and then no call can be a tail call.
+    const { ir } = loweredWalkWithFlag();
+    const fn = ir.funcs.find((f) => f.name === "walk")!;
+    const last = fn.body[fn.body.length - 1]!;
+    assert.equal(last.k, "return");
+    fn.body[fn.body.length - 1] = { k: "unreachable" };
+    assert.deepEqual(eliminateTailRecursion(ir).transformed, []);
+  });
 });
 
 describe("tailrec: behavior", () => {
+  it("a self call passing a parameter's value re-binds the swap correctly", async () => {
+    // f swaps its argument order each level; the rewrite must respect the
+    // fresh-temp evaluation and produce the swapped-accumulator result.
+    const { value } = await runMain(`
+      fn f(n: i32, acc: i32) -> i32 {
+        if n == 0 { return acc; }
+        return f(n - 1, n);
+      }
+      fn main() -> i32 { f(3, 0) }
+    `);
+    assert.equal(value, 1);
+  });
+
+  it("a body just over the 25,000-instruction bound runs correctly as plain recursion", async () => {
+    const churn = Array.from({ length: 6400 }, () => "    x = x + 1i64;").join("\n");
+    // Each level adds its 6,400 increments into the accumulator; two levels run.
+    const { value } = await runMain(`
+      fn f(n: i64, acc: i64) -> i64 {
+        if n == 0i64 { return acc; }
+        let mut x = 0i64;
+${churn}
+        return f(n - 1i64, acc + x);
+      }
+      fn main() -> i64 { f(2i64, 0i64) }
+    `);
+    assert.equal(value, 12800n);
+  });
+
+  it("a body just under the bound transforms and runs deep in constant stack", async () => {
+    const churn = Array.from({ length: 6200 }, () => "    x = x + 1i64;").join("\n");
+    // Plain recursion at depth 50,000 would blow the host stack; the
+    // transformed loop must chew through it with correct accounting.
+    const { value } = await runMain(`
+      fn f(n: i64, acc: i64) -> i64 {
+        if n == 0i64 { return acc; }
+        let mut x = 0i64;
+${churn}
+        return f(n - 1i64, acc + x);
+      }
+      fn main() -> i64 { f(50000i64, 0i64) }
+    `);
+    assert.equal(value, 50000n * 6200n);
+  });
+
   it("runs tail-recursive sum, fact, and fib correctly", async () => {
     const { value } = await runMain(`
       fn sum(n: i32, acc: i32) -> i32 {

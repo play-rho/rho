@@ -588,4 +588,78 @@ describe("borrow: runtime behavior per call shape", () => {
     assert.ok(!names.includes("rho_map_set"));
     assert.ok(!names.includes("rho_array_push"));
   });
+
+  // The scan window is BORROW_SCAN_LIMIT = 64 instructions after the receiver
+  // read. Each `+1` in a const chain lowers to two instructions (const, binop),
+  // so a chain of N ones spans 1 + 2*(N-1) instructions and tunes the call's
+  // scan offset by two per link; map.set's extra tag consts make the plain
+  // offset odd (7) and array.push's even (2), which together reach offsets
+  // 63, 64 (the last scanned slot), and 65 (one past the window).
+  it("a call at scan offset 63 (inside the window) borrows", async () => {
+    const key = Array(29).fill("1").join("+"); // call lands 63 instrs after the read
+    const source = `fn main() -> i32 {
+      let m: Map[i32, i32] = map_new();
+      m.set(${key}, 2);
+      return match m.get(29) { Some(v) => v, None => 0 };
+    }
+    `;
+    await runMain(source, 2);
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(callsOf(result.ir!).some((c) => c.func === "rho_map_set_b"), true);
+    assert.equal(dupCount(result.ir!), 0, "borrowed receivers must not dup");
+  });
+
+  it("a call at scan offset 64 (the last scanned slot) borrows", async () => {
+    const elem = Array(32).fill("1").join("+"); // call lands exactly 64 instrs after the read
+    const source = `fn main() -> i32 {
+      let a: Array[i32] = array_new();
+      a.push(${elem});
+      return a.len();
+    }
+    `;
+    await runMain(source, 1);
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(callsOf(result.ir!).some((c) => c.func === "rho_array_push_b"), true);
+    assert.equal(dupCount(result.ir!), 0, "borrowed receivers must not dup");
+  });
+
+  it("a call at scan offset 65 (one past the window) keeps the owned dup path", async () => {
+    // The consuming call sits one instruction beyond the scan cutoff: the
+    // rewrite never fires, and the ordinary `dup receiver; owned call` pair
+    // stays — correct and leak-free, just not borrowed.
+    const key = Array(30).fill("1").join("+"); // call lands 65 instrs after the read
+    const source = `fn main() -> i32 {
+      let m: Map[i32, i32] = map_new();
+      m.set(${key}, 2);
+      return match m.get(30) { Some(v) => v, None => 0 };
+    }
+    `;
+    await runMain(source, 2);
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(callsOf(result.ir!).some((c) => c.func === "rho_map_set"), true, "owned call kept");
+    assert.equal(callsOf(result.ir!).some((c) => c.func === "rho_map_set_b"), false);
+    assert.ok(dupCount(result.ir!) >= 1, "the owned path dups the receiver");
+  });
+
+  it("control flow at scan offset 64 (the cutoff lands mid-argument-chain) bails to the owned path", async () => {
+    // An if-expression in the key argument puts an `if` instruction exactly at
+    // the last scanned slot: the scan hits control flow at the boundary and
+    // keeps the dup. (The consuming call itself is far past the window.)
+    const key = Array(30).fill("1").join("+");
+    const source = `fn main() -> i32 {
+      let m: Map[i32, i32] = map_new();
+      let c = 1;
+      m.set(${key} + (if c > 0 { 1 } else { 2 }), 2);
+      return match m.get(31) { Some(v) => v, None => 0 };
+    }
+    `;
+    await runMain(source, 2);
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(callsOf(result.ir!).some((c) => c.func === "rho_map_set"), true, "owned call kept");
+    assert.ok(dupCount(result.ir!) >= 1, "the owned path dups the receiver");
+  });
 });
