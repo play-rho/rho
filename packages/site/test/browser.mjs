@@ -108,6 +108,9 @@ export async function launchBrowser(executable = findBrowser()) {
       "--disable-sync",
       "--mute-audio",
       "--hide-scrollbars",
+      // The tests read the pages' English strings; pin the browser language so
+      // the playground's own language sniffing starts from a known state.
+      "--lang=en-US",
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       // Chromium refuses to start as root without this, and CI runners often
@@ -182,6 +185,10 @@ async function openPage(
   await send("Emulation.setDeviceMetricsOverride", viewport);
   await send("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-color-scheme", value: colorScheme }],
+  });
+  await send("Emulation.setUserAgentOverride", {
+    userAgent: "Mozilla/5.0 (HeadlessChrome) rho-site-test",
+    acceptLanguage: "en-US,en;q=0.9",
   });
 
   const loaded = new Promise((resolve) => {
@@ -276,6 +283,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ["landing-phone", "/", 390, 844, "light", phoneTop],
     ["playground-light", "/playground/", 1280, 900, "light", undefined],
     ["playground-dark", "/playground/", 1280, 900, "dark", undefined],
+    ["playground-phone", "/playground/", 390, 844, "light", undefined],
   ];
   try {
     for (const [name, path, width, height, colorScheme, region] of shots) {
@@ -289,20 +297,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         );
       } else {
         // Put the editor into a state that shows the language services: a
-        // program with a type error (squiggly underline), the caret after
-        // `p.` (field completions), opened with Ctrl+Space like a visitor.
+        // program with a type error (squiggly underline) and the member
+        // completion popup open at the caret, as the Ctrl+Space flow opens it.
         const program =
           "struct Point {\n  x: i32,\n  y: i32,\n}\n\nfn main() -> i32 {\n  let p = Point { x: 1, y: 2 };\n  p.x + p\n}\n";
         const caret = program.indexOf("  p.x + p") + 4; // right after the `p.`, before the field
         await page.evaluate(
-          `(() => { const textarea = document.querySelector("#editor-input"); textarea.focus(); textarea.value = ${JSON.stringify(program)}; textarea.setSelectionRange(${caret}, ${caret}); textarea.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`,
+          `(() => { window.rhoPlayground.editor.setText(${JSON.stringify(program)}); window.rhoPlayground.editor.setSelection(${caret}, ${caret}); return true; })()`,
         );
         await page.click("#run");
-        await page.waitFor("document.querySelectorAll('.editor-diag span').length >= 1");
+        await page.waitFor("document.querySelectorAll('.cm-lintRange-error').length >= 1");
         await page.evaluate(
-          `(() => { const textarea = document.querySelector("#editor-input"); textarea.setSelectionRange(${caret}, ${caret}); textarea.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", ctrlKey: true, bubbles: true, cancelable: true })); return true; })()`,
+          `(() => { window.rhoPlayground.editor.setSelection(${caret}, ${caret}); window.rhoPlayground.editor.openCompletions(); return true; })()`,
         );
-        await page.waitFor("document.querySelector('.completion')?.hidden === false");
+        await page.waitFor("document.querySelector('.cm-tooltip-autocomplete') !== null");
       }
       await page.screenshot(join(out, `${name}.png`));
       if (region !== undefined) {
@@ -313,12 +321,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         // A second state of the same page: the caret on a name, so the
         // occurrence highlight shows next to the diagnostics squiggles.
         await page.evaluate(
-          "(() => { document.querySelector('#editor-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true; })()",
+          "(() => { document.querySelector('.cm-content').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true; })()",
         );
         await page.evaluate(
-          `(() => { const textarea = document.querySelector("#editor-input"); const at = textarea.value.indexOf("  p.x + p") + 8; textarea.focus(); textarea.setSelectionRange(at, at); textarea.dispatchEvent(new Event("selectionchange", { bubbles: true })); return true; })()`,
+          `(() => { const at = window.rhoPlayground.editor.getText().indexOf("  p.x + p") + 8; window.rhoPlayground.editor.setCaret(at); return true; })()`,
         );
-        await page.waitFor("document.querySelectorAll('.editor-hl span').length === 3");
+        await page.waitFor("document.querySelectorAll('.rho-occ').length === 3");
         await page.screenshot(join(out, `${name}-caret.png`));
       }
       if (page.problems.length > 0) {

@@ -6,7 +6,7 @@
  * (the textarea's bytes); the worker serves it as one chunk, then end of input.
  */
 
-import { executeProgram, type ExecutionResult } from "@play-rho/playground";
+import { executeProgram, type ExecutionResult } from "@play-rho/playground/core";
 
 const workerFile = "./run-worker.js";
 export const DEFAULT_LIMIT_MS = 5000;

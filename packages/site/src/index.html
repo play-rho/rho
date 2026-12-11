@@ -4,8 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>rho — a small, statically typed language for WebAssembly</title>
-  <meta name="description" content="rho compiles to plain WebAssembly with reference-counted memory: no garbage collector, no pauses, modules of a few kilobytes. Try it in your browser.">
+  <meta name="description" content="rho compiles to plain WebAssembly with reference-counted memory: no garbage collector, no pauses, modules of a few kilobytes. Try it in your browser." data-i18n-attr="content:landing.meta">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1016'/%3E%3Ctext x='32' y='47' font-size='44' text-anchor='middle' fill='%2340d6c4' font-family='Georgia,serif'%3Eρ%3C/text%3E%3C/svg%3E">
+  <script>
+    // The visitor's saved language, set before anything paints. Text swapping
+    // happens when the page module runs; this only avoids a flash in the
+    // language switch and in <html lang>.
+    (function () {
+      try {
+        var saved = localStorage.getItem("rho.lang");
+        var lang = saved === "zh" || saved === "en"
+          ? saved
+          : (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+        var root = document.documentElement;
+        root.dataset.lang = lang;
+        root.lang = lang === "zh" ? "zh-CN" : "en";
+      } catch (error) { /* storage unavailable: the page default (English) stays. */ }
+    })();
+  </script>
   <link rel="stylesheet" href="./assets/site.css">
   <script type="module" src="./assets/landing.js"></script>
 </head>
@@ -13,81 +29,118 @@
   <header class="topbar">
     <div class="wrap">
       <a class="brand" href="./"><span class="glyph">ρ</span>rho<span class="tag">0.1</span></a>
-      <nav aria-label="Sections">
-        <a href="#why">Why rho</a>
+      <nav aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
+        <a href="#language">Language</a>
         <a href="#tour">Tour</a>
         <a href="#numbers">Benchmarks</a>
         <a href="#tooling" class="optional">Tooling</a>
-        <a href="#status" class="optional">Status</a>
+        <a href="#install" class="optional">Install</a>
         <a href="./playground/">Playground</a>
         <a href="https://github.com/play-rho/rho" class="optional">GitHub&nbsp;↗</a>
       </nav>
+      <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.switch.aria">
+        <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
+        <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
+      </div>
     </div>
   </header>
 
   <main>
     <section class="hero">
       <div class="wrap">
-        <div>
-          <h1>Small programs. <em>Deterministic</em> memory. WebAssembly.</h1>
-          <p class="lede">
+        <div class="hero-copy">
+          <p class="eyebrow" data-i18n="hero.eyebrow">A small language for WebAssembly</p>
+          <h1 data-i18n-html="hero.title">Small programs. <em>Deterministic</em> memory. WebAssembly.</h1>
+          <p class="lede" data-i18n="hero.lede">
             rho is a statically typed language that compiles to plain WebAssembly.
             Objects are reference-counted and freed the moment their last owner goes away:
             no garbage collector, no pauses.
           </p>
           <div class="actions">
-            <a class="btn btn-primary" href="./playground/">Open the playground</a>
-            <a class="btn" href="#get-started">Get started</a>
+            <a class="btn btn-primary" href="./playground/" data-i18n="hero.cta.playground">Open the playground</a>
+            <a class="btn" href="#install" data-i18n="hero.cta.install">Get started</a>
           </div>
           <ul class="facts">
-            <li>No GC runtime</li>
-            <li>Modules of a few KB</li>
-            <li>Compiles in milliseconds</li>
-            <li>Runs on wasmtime, Node.js and in the browser</li>
+            <li data-i18n="hero.fact.gc">No GC runtime</li>
+            <li data-i18n="hero.fact.size">Modules of a few KB</li>
+            <li data-i18n="hero.fact.compile">Compiles in milliseconds</li>
+            <li data-i18n="hero.fact.where">Runs on wasmtime, Node.js and in the browser</li>
           </ul>
         </div>
 
         <figure class="code-card" data-example="01-fibonacci.rho">
           <figcaption class="code-card-bar">
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="name">01-fibonacci.rho</span>
-            <button class="btn btn-small btn-run" type="button">Run</button>
+            <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
           </figcaption>
           <pre class="code"><code><!-- @code --></code></pre>
-          <div class="run-output" data-state="idle">Compiles and runs in your browser.</div>
+          <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
         </figure>
       </div>
     </section>
 
-    <section class="section" id="why">
+    <section class="section" id="language">
       <div class="wrap">
         <div class="section-head">
-          <h2>Why rho</h2>
-          <p>One memory model, one error model and no implicit conversions, so a small program reads the way it runs.</p>
+          <p class="eyebrow" data-i18n="langspec.eyebrow">The language</p>
+          <h2 data-i18n="langspec.title">Small, strict, predictable</h2>
+          <p data-i18n="langspec.lede">
+            Six ideas cover most of the language, and the compiler enforces every one of them.
+            The spec spells out each rule in full.
+          </p>
+          <a class="spec-link" href="https://github.com/play-rho/rho/blob/master/spec/overview.md" data-i18n="langspec.spec">Read the language overview ↗</a>
         </div>
         <div class="features">
           <article class="feature">
-            <h3>Memory you can reason about</h3>
-            <p>Every object is reference-counted and freed the moment its last owner goes away, with no collector pass and no pause. A <code>weak[T]</code> reference watches an object without keeping it alive.</p>
+            <h3 data-i18n="langspec.types.title">Types you can trust</h3>
+            <p data-i18n-html="langspec.types.body">
+              <code>i32</code>, <code>i64</code>, <code>f32</code> and <code>f64</code>, plus
+              <code>byte</code>, <code>bool</code>, <code>char</code> and <code>string</code>, and
+              structs and enums of your own — generics included. Nothing converts on its own: when
+              two types meet, the compiler says so.
+            </p>
           </article>
           <article class="feature">
-            <h3>No null, no exceptions</h3>
-            <p>Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and <code>?</code> hands an error straight back to the caller. The type checker rejects a program that forgets a case.</p>
+            <h3 data-i18n="langspec.errors.title">Errors are values</h3>
+            <p data-i18n-html="langspec.errors.body">
+              Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and
+              <code>?</code> hands an error straight back to the caller. A program that forgets a
+              case does not compile.
+            </p>
           </article>
           <article class="feature">
-            <h3>Data types, taken apart safely</h3>
-            <p><code>struct</code> and <code>enum</code> with payloads, taken apart by <code>match</code>. Every arm returns the same type and every variant must be covered.</p>
+            <h3 data-i18n="langspec.match.title">Matching, exhaustively</h3>
+            <p data-i18n-html="langspec.match.body">
+              <code>match</code> takes a value apart: every variant must be covered and every arm
+              must return the same type. Guards, or-patterns, struct patterns, ranges and literal
+              arms keep each check as sharp as the data it inspects.
+            </p>
           </article>
           <article class="feature">
-            <h3>Traits, resolved at compile time</h3>
-            <p>A <code>trait</code> declares a method and an <code>impl</code> provides it. Calls become ordinary function calls in the module, and a missing method is a compile error.</p>
+            <h3 data-i18n="langspec.traits.title">Traits and generics</h3>
+            <p data-i18n-html="langspec.traits.body">
+              A <code>trait</code> declares a method, an <code>impl</code> provides it for a type,
+              and bounds like <code>fn draw[T: Shape](x: T)</code> put contracts on generic
+              functions. A missing impl is a compile error, not a runtime surprise.
+            </p>
           </article>
           <article class="feature">
-            <h3>Strict, predictable numbers</h3>
-            <p><code>i32</code>, <code>i64</code>, <code>f32</code> and <code>f64</code>, plus <code>byte</code>, <code>bool</code>, <code>char</code> and <code>string</code>. Nothing converts on its own: when two types meet, the compiler says so.</p>
+            <h3 data-i18n="langspec.collections.title">Collections with their own memory</h3>
+            <p data-i18n-html="langspec.collections.body">
+              <code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and
+              <code>Bytes</code> are built in and reference-counted like every other value.
+              <code>Map.get</code> returns an <code>Option</code>, because a key can be missing;
+              interpolation <code>"${expr}"</code> builds text without a builder API.
+            </p>
           </article>
           <article class="feature">
-            <h3>One compiler, every tool</h3>
-            <p>The command line, the language server, the formatter and this page call the same compiler package, written in TypeScript with no runtime dependencies.</p>
+            <h3 data-i18n="langspec.memory.title">Memory with no collector</h3>
+            <p data-i18n-html="langspec.memory.body">
+              Objects are reference-counted and freed the moment their last owner goes away — no
+              collector pass, no pauses, no tracing. <code>weak[T]</code> watches an object without
+              keeping it alive, and a finished program leaves zero live objects behind.
+            </p>
           </article>
         </div>
       </div>
@@ -96,71 +149,94 @@
     <section class="section" id="tour">
       <div class="wrap">
         <div class="section-head">
-          <h2>A tour in four programs</h2>
-          <p>Every program on this page is a real file in the repository, checked by the test suite. Press Run to compile and execute it here.</p>
+          <p class="eyebrow" data-i18n="tour.eyebrow">A guided tour</p>
+          <h2 data-i18n="tour.title">A tour in four programs</h2>
+          <p data-i18n="tour.lede">
+            Every program on this page is a real file in the repository, checked by the test suite.
+            Press Run to compile and execute it here.
+          </p>
         </div>
 
         <div class="tour-stop">
           <div>
-            <p class="step">Stop 1</p>
-            <h3>Structs and traits</h3>
-            <p>A <code>trait</code> lists methods and an <code>impl</code> supplies them for a type. A call such as <code>order.total()</code> compiles to a direct function call.</p>
+            <p class="step" data-i18n="tour.stop1">Stop 1</p>
+            <h3 data-i18n="tour.traits.title">Structs and traits</h3>
+            <p data-i18n-html="tour.traits.body">
+              A <code>trait</code> lists the methods a type must provide; an <code>impl</code>
+              supplies them. Once the methods exist, <code>order.total()</code> is an ordinary
+              method call.
+            </p>
           </div>
           <figure class="code-card" data-example="02-structs-and-traits.rho">
             <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">02-structs-and-traits.rho</span>
-              <button class="btn btn-small btn-run" type="button">Run</button>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
-            <div class="run-output" data-state="idle">Compiles and runs in your browser.</div>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
 
         <div class="tour-stop">
           <div>
-            <p class="step">Stop 2</p>
-            <h3>Result and the <code>?</code> operator</h3>
-            <p><code>divide</code> returns either a value or an explanation. <code>?</code> leaves the enclosing function early with the error, so the happy path stays flat.</p>
+            <p class="step" data-i18n="tour.stop2">Stop 2</p>
+            <h3 data-i18n-html="tour.result.title">Result and the <code>?</code> operator</h3>
+            <p data-i18n-html="tour.result.body">
+              <code>divide</code> returns either a value or an explanation. <code>?</code> leaves
+              the enclosing function early with the error, so the happy path stays flat.
+            </p>
           </div>
           <figure class="code-card" data-example="03-result.rho">
             <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">03-result.rho</span>
-              <button class="btn btn-small btn-run" type="button">Run</button>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
-            <div class="run-output" data-state="idle">Compiles and runs in your browser.</div>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
 
         <div class="tour-stop">
           <div>
-            <p class="step">Stop 3</p>
-            <h3>Collections</h3>
-            <p><code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and <code>Bytes</code> are built in and reference-counted like every other value. <code>Map.get</code> returns an <code>Option</code>, because a key can be missing.</p>
+            <p class="step" data-i18n="tour.stop3">Stop 3</p>
+            <h3 data-i18n="tour.collections.title">Collections</h3>
+            <p data-i18n-html="tour.collections.body">
+              <code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and
+              <code>Bytes</code> are built in and reference-counted like every other value.
+              <code>Map.get</code> returns an <code>Option</code>, because a key can be missing.
+            </p>
           </div>
           <figure class="code-card" data-example="04-collections.rho">
             <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">04-collections.rho</span>
-              <button class="btn btn-small btn-run" type="button">Run</button>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
-            <div class="run-output" data-state="idle">Compiles and runs in your browser.</div>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
 
         <div class="tour-stop">
           <div>
-            <p class="step">Stop 4</p>
-            <h3>Deterministic lifetimes</h3>
-            <p><code>observer</code> holds a weak reference. Reassigning <code>sensor</code> drops the last strong reference, so the first <code>Sensor</code> dies right there and the weak upgrade returns <code>None</code>.</p>
+            <p class="step" data-i18n="tour.stop4">Stop 4</p>
+            <h3 data-i18n="tour.weak.title">Deterministic lifetimes</h3>
+            <p data-i18n-html="tour.weak.body">
+              <code>observer</code> holds a weak reference. Reassigning <code>sensor</code> drops
+              the last strong reference, so the first <code>Sensor</code> dies right there and the
+              weak upgrade returns <code>None</code>.
+            </p>
           </div>
           <figure class="code-card" data-example="05-weak.rho">
             <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">05-weak.rho</span>
-              <button class="btn btn-small btn-run" type="button">Run</button>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
-            <div class="run-output" data-state="idle">Compiles and runs in your browser.</div>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
       </div>
@@ -169,23 +245,27 @@
     <section class="section" id="numbers">
       <div class="wrap">
         <div class="section-head">
-          <h2>By the numbers</h2>
-          <p>Compile the benchmark programs with the compiler behind this page and run them in this browser's WebAssembly engine. Nothing on this table is precomputed.</p>
+          <p class="eyebrow" data-i18n="bench.eyebrow">Benchmarks</p>
+          <h2 data-i18n="bench.title">By the numbers</h2>
+          <p data-i18n="bench.lede">
+            Compile the benchmark programs with the compiler behind this page and run them in this
+            browser's WebAssembly engine. Nothing on this table is precomputed.
+          </p>
         </div>
         <div class="bench-tools">
-          <button class="btn" id="run-benchmarks" type="button">Run benchmarks</button>
-          <span class="bench-note" id="bench-note">Measures a single cold run: the first execution of freshly compiled code.</span>
+          <button class="btn btn-primary" id="run-benchmarks" type="button" data-i18n="bench.run">Run benchmarks</button>
+          <span class="bench-note" id="bench-note" data-i18n="bench.note">Measures a single cold run: the first execution of freshly compiled code.</span>
         </div>
         <div class="table-scroll">
           <table>
             <thead>
               <tr>
-                <th scope="col">Program</th>
-                <th scope="col" class="num">Compile</th>
-                <th scope="col" class="num">Wasm size</th>
-                <th scope="col" class="num">Run</th>
-                <th scope="col" class="num">Returns</th>
-                <th scope="col" class="num">Objects alive</th>
+                <th scope="col" data-i18n="bench.th.program">Program</th>
+                <th scope="col" class="num" data-i18n="bench.th.compile">Compile</th>
+                <th scope="col" class="num" data-i18n="bench.th.bytes">Wasm size</th>
+                <th scope="col" class="num" data-i18n="bench.th.run">Run</th>
+                <th scope="col" class="num" data-i18n="bench.th.value">Returns</th>
+                <th scope="col" class="num" data-i18n="bench.th.alive">Objects alive</th>
               </tr>
             </thead>
             <tbody id="benchmark-rows">
@@ -214,100 +294,74 @@
                 <td class="num pending" data-field="alive">–</td>
               </tr>
             </tbody>
-            <caption>“Objects alive” counts heap objects after <code>main()</code> returns. Reference counting frees them deterministically, so a finished program leaves none.</caption>
+            <caption data-i18n-html="bench.caption">“Objects alive” counts heap objects after <code>main()</code> returns. Reference counting frees them deterministically, so a finished program leaves none.</caption>
           </table>
         </div>
-        <noscript><p class="muted">The benchmarks need JavaScript. The same programs run with <code>node bench/run.mjs</code> in a checkout.</p></noscript>
+        <noscript><p class="muted" data-i18n-html="bench.noscript">The benchmarks need JavaScript. The same programs run with <code>node bench/run.mjs</code> in a checkout.</p></noscript>
       </div>
     </section>
 
     <section class="section" id="tooling">
       <div class="wrap">
         <div class="section-head">
-          <h2>Tooling built on the same compiler</h2>
-          <p>Each tool is a small package that calls <code>@play-rho/compiler</code>; none of them re-implements the language.</p>
+          <p class="eyebrow" data-i18n="tooling.eyebrow">Tooling</p>
+          <h2 data-i18n="tooling.title">Tooling built on the same compiler</h2>
+          <p data-i18n-html="tooling.lede">
+            Each tool is a small package that calls <code>@play-rho/compiler</code>; none of them
+            re-implements the language.
+          </p>
         </div>
         <div class="tooling">
           <article class="tool">
-            <h3>Command line</h3>
-            <p><code>rho build</code>, <code>rho check</code>, <code>rho run</code>, <code>rho test</code> and <code>rho fmt</code>. The formatter never drops a comment: when it cannot place one it leaves the file alone and says so.</p>
+            <h3 data-i18n="tooling.cli.title">Command line</h3>
+            <p data-i18n-html="tooling.cli.body">
+              <code>rho build</code>, <code>rho check</code>, <code>rho run</code>,
+              <code>rho test</code> and <code>rho fmt</code>. The formatter never drops a comment:
+              when it cannot place one it leaves the file alone and says so.
+            </p>
           </article>
           <article class="tool">
-            <h3>Language server</h3>
-            <p>Diagnostics as you type, hover, go to definition, completion and document symbols. It speaks JSON-RPC over stdio and has no runtime dependencies.</p>
+            <h3 data-i18n="tooling.lsp.title">Language server</h3>
+            <p data-i18n-html="tooling.lsp.body">
+              Diagnostics as you type, hover, go to definition, completion and document symbols. It
+              speaks JSON-RPC over stdio and has no runtime dependencies.
+            </p>
           </article>
           <article class="tool">
-            <h3>A parser that recovers</h3>
-            <p>One syntax error does not hide the next. The compiler reports everything it can find in a single pass, each error with its line and a caret under the source.</p>
+            <h3 data-i18n="tooling.recover.title">A parser that recovers</h3>
+            <p data-i18n-html="tooling.recover.body">
+              One syntax error does not hide the next. The compiler reports everything it can find
+              in a single pass, each error with its line and a caret under the source.
+            </p>
           </article>
           <article class="tool">
-            <h3>Playground</h3>
-            <p>Edit, run and share programs in the browser. The highlighting comes from the compiler's own lexer, and a share link carries the whole program in the URL.</p>
+            <h3 data-i18n="tooling.pg.title">Playground</h3>
+            <p data-i18n-html="tooling.pg.body">
+              Edit, run and share programs in the browser. The highlighting comes from the
+              compiler's own lexer, and a share link carries the whole program in the URL.
+            </p>
           </article>
         </div>
-        <p class="muted" style="margin: 18px 0 0">A VS Code extension with syntax highlighting and a language-server client lives in the repository. It is not on the Marketplace yet.</p>
+        <p class="muted tooling-note" data-i18n="tooling.vscode">
+          A VS Code extension with syntax highlighting and a language-server client lives in the
+          repository.
+        </p>
       </div>
     </section>
 
-    <section class="section" id="status">
-      <div class="wrap">
-        <div class="section-head">
-          <h2>Honest status</h2>
-          <p>rho is young. This is exactly what the current compiler accepts, and what it does not.</p>
-        </div>
-        <div class="status">
-          <div class="status-col done">
-            <h3>Works today</h3>
-            <ul>
-              <li>Functions with typed parameters, recursion, early <code>return</code></li>
-              <li><code>let</code>, <code>let mut</code>, assignment and every compound assignment: <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>, <code>&amp;=</code>, <code>|=</code>, <code>^=</code>, <code>&lt;&lt;=</code> and <code>&gt;&gt;=</code></li>
-              <li><code>if</code>, <code>else if</code>, <code>else</code> and block expressions</li>
-              <li><code>while</code>, <code>break</code> and <code>continue</code>; <code>for x in a..b</code>, <code>a..=b</code>, <code>for x in array</code>, <code>for x in set</code> (snapshotted at loop entry) and <code>for b in bytes</code></li>
-              <li><code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>, <code>byte</code>, <code>bool</code>, <code>char</code>, <code>string</code> and <code>unit</code></li>
-              <li>Bitwise <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>&lt;&lt;</code> and <code>&gt;&gt;</code>; explicit <code>expr as Type</code> casts</li>
-              <li><code>struct</code> with mutable and nested fields, including generic <code>struct Pair[T]</code></li>
-              <li><code>enum</code> with several payloads per variant, generic and recursive enums, exhaustive <code>match</code> on variants and literals, with or-patterns, guards, struct patterns, range patterns and float arms</li>
-              <li><code>trait</code>, <code>impl Trait for Type</code> (generic types included), inherent <code>impl</code>, trait bounds like <code>fn draw[T: Shape](x: T)</code> and method calls</li>
-              <li>Your own generic functions, like <code>fn id[T](x: T) -&gt; T</code></li>
-              <li>Closures <code>fn(x: i32) -&gt; i32 { ... }</code>, function types and function values; captured <code>let mut</code> variables become shared cells, and method values (<code>h.op</code>) are function values</li>
-      <li>Multi-file programs: <code>import "vector.rho";</code> with qualified <code>vector::item</code> access, resolved by the CLI and the language server (the playground stays single-file)</li>
-              <li>Built-in <code>Option[T]</code>, <code>Result[T, E]</code> and the <code>?</code> operator</li>
-              <li><code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and <code>Bytes</code></li>
-              <li><code>weak[T]</code> with <code>weak_new</code> and <code>weak_upgrade</code></li>
-              <li>String concatenation with <code>+</code> and interpolation <code>"${expr}"</code></li>
-              <li><code>print</code>, <code>println</code>, <code>eprint</code>, <code>eprintln</code> and <code>read_line()</code> over WASI</li>
-              <li>Command line, formatter, language server and playground</li>
-            </ul>
-          </div>
-          <div class="status-col todo">
-            <h3>Does not exist yet</h3>
-            <ul>
-              <li>Dynamic dispatch: impls and bounds are resolved entirely at compile time, and methods never dispatch dynamically</li>
-              <li>Tuples and operator overloading</li>
-              <li><code>for</code> directly over a <code>Map</code> — iterate <code>m.keys()</code> or <code>m.values()</code> instead (snapshot arrays in unspecified hash-table order)</li>
-              <li>Packages on npm and an extension on the VS Code Marketplace</li>
-            </ul>
-          </div>
-        </div>
-        <ol class="roadmap">
-          <li>
-            <h3>Close the gaps <span class="version">0.1</span></h3>
-            <p>Output, strings, generic types, closures, <code>for</code> loops, trait bounds, multi-file programs and the missing operators and patterns have landed, each with its tests.</p>
-          </li>
-          <li>
-            <h3>Compile rho with rho <span class="version">0.2</span></h3>
-            <p>Once the language stops moving, the compiler is rewritten in rho and compiles itself to WebAssembly.</p>
-          </li>
-        </ol>
-      </div>
-    </section>
-
-    <section class="section" id="get-started">
+    <section class="section" id="install">
       <div class="wrap get-started">
         <div>
-          <h2>Get started</h2>
-          <p>The packages are not on npm yet, so start from a checkout. You need Node.js 24 and pnpm 10.</p>
-          <p>Or skip the terminal: the <a href="./playground/">playground</a> runs the same compiler in your browser.</p>
+          <p class="eyebrow" data-i18n="install.eyebrow">Get started</p>
+          <h2 data-i18n="install.title">Install</h2>
+          <p data-i18n="install.lede">
+            Build rho from a checkout — you need Node.js 24 and pnpm 10 — or try it first: the
+            playground runs the same compiler in your browser.
+          </p>
+          <p class="install-alt" data-i18n-html="install.playground">
+            Prefer to skip the terminal? The <a href="./playground/">playground</a> runs the same
+            compiler in your browser.
+          </p>
         </div>
         <pre class="terminal"><span class="prompt">$</span> git clone https://github.com/play-rho/rho.git
 <span class="prompt">$</span> cd rho
@@ -323,12 +377,12 @@
 
   <footer>
     <div class="wrap">
-      <span>rho · MIT License</span>
-      <nav aria-label="Project links">
+      <span data-i18n="footer.license">rho · MIT License</span>
+      <nav aria-label="Project links" data-i18n-attr="aria-label:footer.links">
         <a href="https://github.com/play-rho/rho">GitHub</a>
-        <a href="https://github.com/play-rho/rho/blob/master/README.md">README</a>
-        <a href="https://github.com/play-rho/rho/blob/master/CHANGELOG.md">Changelog</a>
-        <a href="https://github.com/play-rho/rho/blob/master/spec/overview.md">Language overview</a>
+        <a href="https://github.com/play-rho/rho/blob/master/README.md" data-i18n="footer.readme">README</a>
+        <a href="https://github.com/play-rho/rho/blob/master/CHANGELOG.md" data-i18n="footer.changelog">Changelog</a>
+        <a href="https://github.com/play-rho/rho/blob/master/spec/overview.md" data-i18n="footer.overview">Language overview</a>
       </nav>
     </div>
   </footer>

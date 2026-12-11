@@ -7,6 +7,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { listExamples } from "../../../tools/examples.mjs";
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { startStaticServer } from "../serve.mjs";
+// The copy dictionary, imported straight from its TypeScript source (Node
+// strips the types): it is the single source of truth for both languages.
+import { STRINGS } from "../src/assets/i18n.ts";
 
 const SITE = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(SITE, "dist");
@@ -60,6 +63,47 @@ describe("built website", () => {
     }
   });
 
+  it("carries no work-log or status-diary sections", () => {
+    for (const page of ["index.html", "playground/index.html"]) {
+      const html = readFileSync(join(DIST, page), "utf8");
+      for (const banned of [
+        "Honest status",
+        "Works today",
+        "Does not exist yet",
+        "roadmap",
+        "not on npm",
+        "not on the Marketplace",
+      ]) {
+        assert.ok(!html.includes(banned), `${page} must not contain '${banned}'`);
+      }
+    }
+  });
+
+  it("renders every data-i18n key from the copy dictionary, in both languages", () => {
+    const en = Object.keys(STRINGS.en).sort();
+    const zh = Object.keys(STRINGS.zh).sort();
+    assert.deepEqual(zh, en, "the two languages must carry exactly the same keys");
+    for (const [lang, strings] of [
+      ["en", STRINGS.en],
+      ["zh", STRINGS.zh],
+    ]) {
+      for (const [key, value] of Object.entries(strings)) {
+        assert.ok(value.trim().length > 0, `${lang}.${key} must not be empty`);
+      }
+    }
+    for (const page of ["index.html", "playground/index.html"]) {
+      const html = readFileSync(join(DIST, page), "utf8");
+      for (const [, attribute] of html.matchAll(/data-i18n(?:-html|-attr)?="([^"]+)"/g)) {
+        const keys = attribute.includes(":")
+          ? attribute.split(";").map((pair) => pair.slice(pair.indexOf(":") + 1))
+          : [attribute];
+        for (const key of keys) {
+          assert.ok(key in STRINGS.en, `${page}: key '${key}' is missing from the copy`);
+        }
+      }
+    }
+  });
+
   it("ships the compiler once, as its own lazily loaded script", async () => {
     const compiler = await import(pathToFileURL(join(DIST, "assets", "compiler.js")).href);
     assert.equal(typeof compiler.compile, "function");
@@ -72,14 +116,16 @@ describe("built website", () => {
     // data (the tour cards' sources and the playground dropdown), so these
     // budgets track the example set, not the compiler.
     const gzipKb = (file) => gzipSync(readFileSync(join(DIST, "assets", file))).length / 1024;
-    assert.ok(gzipKb("landing.js") < 10, "landing.js grew past its budget");
-    // 28: the playground carries the language services shared with the LSP
-    // (the pure analysis of @play-rho/lsp/analysis, compiler-free by design)
-    // plus the completion popup — with receiver-type method completions —
-    // hover tooltip, squiggle overlays, the caret's occurrence highlight,
-    // the F2 rename box and the format flow, and the showcased programs as
-    // data. The landing page and the worker must not inherit any of it.
-    assert.ok(gzipKb("playground.js") < 28, "playground.js grew past its budget");
+    assert.ok(gzipKb("landing.js") < 20, "landing.js grew past its budget");
+    // 160: the playground carries CodeMirror 6 (state, view, commands,
+    // language, autocomplete, lint — the editor is the product on this page),
+    // the language services shared with the LSP (the pure analysis of
+    // @play-rho/lsp/analysis, compiler-free by design), the completion popup,
+    // hover tooltip, squiggle and occurrence decorations, the F2 rename box,
+    // the bilingual copy and the showcased programs as data. The landing page
+    // and the worker import @play-rho/playground/core instead and stay free
+    // of the editor.
+    assert.ok(gzipKb("playground.js") < 160, "playground.js grew past its budget");
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");
     // 76: the compiler carries the union of the width-monomorphized
     // collection runtime (word/wide slot variants) and the speed runtime
@@ -154,17 +200,21 @@ describe("website in a real browser", () => {
       assert.match(report.typed.output, /does not compile/);
       assert.match(report.typed.diagnostics, /2:\d+\s*error:.*expected 'i32', found 'string'/);
       assert.match(report.trap.output, /Runtime error: divide by zero/);
-      // The editor's language services: the error is underlined, Ctrl+Space
-      // opens the completion popup at the caret, Escape closes it, and hover
-      // answers with the signature of the symbol under the position.
+      // The editor's language services: the error is underlined in the
+      // editor, typing alone opens the completion popup (the auto-trigger),
+      // Ctrl+Space opens it at the caret, Escape closes it, and hover answers
+      // with the signature of the symbol under the position.
+      assert.equal(report.language.squiggleSeen, true, "the squiggle must render in the editor");
       assert.ok(report.language.squiggles >= 1, `expected squiggle underlines, got ${report.language.squiggles}`);
+      assert.equal(report.language.autoComplete.open, true, "typing must open the completion popup");
+      assert.ok(report.language.autoComplete.count > 0, "the auto-triggered popup must list completions");
       assert.equal(report.language.completion.open, true, "Ctrl+Space must open the completion popup");
       assert.ok(report.language.completion.count > 0, "the popup must list completions");
-      assert.equal(report.language.closedAfterEscape, true, "Escape must close the popup");
+      assert.equal(report.language.escapeClosed, true, "Escape must close the popup");
       assert.match(report.language.hover, /fn main\(\) -> i32/);
       assert.equal(report.language.localInScope, true, "the local of the position must be completed");
       assert.match(report.timeout.output, /Stopped: the program did not finish/);
-      assert.equal(report.highlighted, true, "the colored copy behind the editor must match the text");
+      assert.equal(report.highlighted, true, "the lexer's keyword coloring must be present in the editor");
       assert.equal(report.shared, true, "the share link must carry the program in the editor");
       assert.match(report.status, /compiler ready/);
       assert.deepEqual(page.problems, []);
@@ -177,9 +227,8 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      await page.type(
-        "#editor-input",
-        'fn main() -> i32 {\n  println("hello from rho");\n  println(3.5);\n  0\n}\n',
+      await page.evaluate(
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  println(\"hello from rho\");\\n  println(3.5);\\n  0\\n}\\n')",
       );
       await page.click("#run");
       await page.waitFor("document.querySelector('#output .printed') !== null");
@@ -201,9 +250,8 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      await page.type(
-        "#editor-input",
-        'fn main() -> i32 {\n  let line = read_line();\n  print(line);\n  print("\\n");\n  str_len(line)\n}\n',
+      await page.evaluate(
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let line = read_line();\\n  print(line);\\n  print(\"\\\\n\");\\n  str_len(line)\\n}\\n')",
       );
       await page.type("#stdin", "typed input\nand a second line\n");
       await page.click("#run");
@@ -228,16 +276,18 @@ describe("website in a real browser", () => {
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
       const source = 'fn main() -> i32 {\n  let x: i32 = "text";\n  x\n}\n';
-      await page.type("#editor-input", source);
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(source)})`);
       await page.waitFor("document.querySelectorAll('#diagnostics button').length === 1");
       assert.match(
         await page.evaluate("document.querySelector('#diagnostics button').textContent"),
         /2:\d+\s*error:.*expected 'i32', found 'string'/,
       );
+      // The error renders in the editor itself, as a squiggle over the source.
+      await page.waitFor("document.querySelectorAll('.cm-lintRange-error').length === 1");
       await page.click("#diagnostics button");
       assert.deepEqual(
         await page.evaluate(
-          "(() => { const field = document.querySelector('#editor-input'); return [field.selectionStart, field.selectionEnd]; })()",
+          "(() => { const s = window.rhoPlayground.editor.selection(); return [s.start, s.end]; })()",
         ),
         [34, 40],
         "selecting the diagnostic should select the offending literal",
@@ -254,7 +304,7 @@ describe("website in a real browser", () => {
       try {
         await restored.waitFor("document.querySelector('#output').textContent.includes('does not compile')");
         assert.equal(
-          await restored.evaluate("document.querySelector('#editor-input').value"),
+          await restored.evaluate("window.rhoPlayground.editor.getText()"),
           source,
         );
         assert.match(
@@ -296,7 +346,7 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      await page.type("#editor-input", program);
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
       await page.waitFor("document.querySelectorAll('#outline .outline-item').length === 8");
       assert.deepEqual(
         await page.evaluate(
@@ -320,7 +370,7 @@ describe("website in a real browser", () => {
       );
       assert.deepEqual(
         await page.evaluate(
-          "(() => { const field = document.querySelector('#editor-input'); return [field.selectionStart, field.selectionEnd, document.activeElement === field]; })()",
+          "(() => { const s = window.rhoPlayground.editor.selection(); return [s.start, s.end, document.activeElement === document.querySelector('.cm-content')]; })()",
         ),
         [nameStart, nameEnd, true],
       );
@@ -337,9 +387,7 @@ describe("website in a real browser", () => {
       );
       const moveTo = program.indexOf("  0\n}");
       assert.ok(moveTo > 0, "the fixture must have a main body line to move the caret to");
-      await page.evaluate(
-        `(() => { const field = document.querySelector('#editor-input'); field.focus(); field.setSelectionRange(${moveTo}, ${moveTo}); return true; })()`,
-      );
+      await page.evaluate(`window.rhoPlayground.editor.setCaret(${moveTo})`);
       await page.waitFor(
         "[...document.querySelectorAll('#outline .outline-item')].findIndex((node) => node.classList.contains('is-current')) === 7",
       );
@@ -350,7 +398,7 @@ describe("website in a real browser", () => {
       );
 
       // An empty program leaves a quiet placeholder, not an error.
-      await page.type("#editor-input", "");
+      await page.evaluate("window.rhoPlayground.editor.setText('')");
       await page.waitFor("document.querySelector('#outline .outline-empty') !== null");
       assert.equal(await page.evaluate("document.querySelectorAll('#outline .outline-item').length"), 0);
       assert.match(
@@ -366,7 +414,7 @@ describe("website in a real browser", () => {
     const phone = await browser.open({ url: `${server.origin}/playground/`, width: 390, height: 844 });
     try {
       await phone.waitFor("document.querySelector('#output .value') !== null");
-      await phone.type("#editor-input", program);
+      await phone.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
       await phone.waitFor("document.querySelectorAll('#outline .outline-item').length === 8");
       assert.equal(
         await phone.evaluate(
@@ -404,18 +452,16 @@ describe("website in a real browser", () => {
 
       const messy = "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n";
       const formatted = "fn main() -> i32 {\n  let total = 1;\n  total + 0\n}\n";
-      await page.type("#editor-input", messy);
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(messy)})`);
       // The caret sits in the middle of the messy text; formatting keeps it,
       // approximately, by clamping into the new text.
-      await page.evaluate(
-        "(() => { const field = document.querySelector('#editor-input'); field.focus(); field.setSelectionRange(20, 20); return true; })()",
-      );
+      await page.evaluate("window.rhoPlayground.editor.setCaret(20)");
       await page.click("#format");
       await page.waitFor(
-        `document.querySelector('#editor-input').value === ${JSON.stringify(formatted)}`,
+        `window.rhoPlayground.editor.getText() === ${JSON.stringify(formatted)}`,
       );
       const caret = await page.evaluate(
-        "(() => { const field = document.querySelector('#editor-input'); return [field.selectionStart, field.selectionEnd]; })()",
+        "(() => { const s = window.rhoPlayground.editor.selection(); return [s.start, s.end]; })()",
       );
       assert.ok(caret[0] <= formatted.length && caret[1] <= formatted.length, "the caret must be clamped into the new text");
       // The usual input path ran: the share link carries the formatted text.
@@ -428,34 +474,34 @@ describe("website in a real browser", () => {
       );
 
       // Alt+Shift+F does the same without the button.
-      await page.type("#editor-input", messy);
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(messy)})`);
       await page.evaluate(
-        "(() => { const field = document.querySelector('#editor-input'); field.focus(); field.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', code: 'KeyF', altKey: true, shiftKey: true, bubbles: true, cancelable: true })); return true; })()",
+        "(() => { document.querySelector('.cm-content').dispatchEvent(new KeyboardEvent('keydown', { key: 'F', code: 'KeyF', altKey: true, shiftKey: true, bubbles: true, cancelable: true })); return true; })()",
       );
       await page.waitFor(
-        `document.querySelector('#editor-input').value === ${JSON.stringify(formatted)}`,
+        `window.rhoPlayground.editor.getText() === ${JSON.stringify(formatted)}`,
       );
 
       // A program the formatter must refuse (a comment it would have to
       // move) stays untouched, with a note in the status line.
       const unplaceable = "fn main() -> i32 {\n  let x /* mid */ = 1;\n  x\n}\n";
-      await page.type("#editor-input", unplaceable);
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(unplaceable)})`);
       await page.click("#format");
       await page.waitFor(
         "document.querySelector('#status').textContent.includes('Left unchanged')",
       );
       assert.equal(
-        await page.evaluate("document.querySelector('#editor-input').value"),
+        await page.evaluate("window.rhoPlayground.editor.getText()"),
         unplaceable,
       );
       // An already-formatted program says so instead of churns.
-      await page.type("#editor-input", formatted);
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(formatted)})`);
       await page.click("#format");
       await page.waitFor(
         "document.querySelector('#status').textContent.includes('Already formatted')",
       );
       assert.equal(
-        await page.evaluate("document.querySelector('#editor-input').value"),
+        await page.evaluate("window.rhoPlayground.editor.getText()"),
         formatted,
       );
       assert.deepEqual(page.problems, []);
@@ -472,14 +518,14 @@ describe("website in a real browser", () => {
 
       const program = "fn main() -> i32 {\n  let total = 1;\n  total + 0\n}\n";
       const renamed = "fn main() -> i32 {\n  let sum = 1;\n  sum + 0\n}\n";
-      await page.type("#editor-input", program);
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
       // The caret goes to the second use of `total`; F2 (and the button) open
       // the rename box prefilled with the symbol under it.
       await page.evaluate(
-        "(() => { const field = document.querySelector('#editor-input'); field.focus(); const caret = field.value.indexOf('total', field.value.indexOf('total') + 1); field.setSelectionRange(caret, caret); return true; })()",
+        `(() => { const text = window.rhoPlayground.editor.getText(); const caret = text.indexOf('total', text.indexOf('total') + 1); window.rhoPlayground.editor.setCaret(caret); return true; })()`,
       );
       await page.evaluate(
-        "(() => { document.querySelector('#editor-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); return true; })()",
+        "(() => { document.querySelector('.cm-content').dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); return true; })()",
       );
       await page.waitFor("document.querySelector('.rename')?.hidden === false");
       assert.equal(
@@ -500,7 +546,7 @@ describe("website in a real browser", () => {
       );
       await page.waitFor("document.querySelector('.rename')?.hidden === false");
       assert.equal(
-        await page.evaluate("document.querySelector('#editor-input').value"),
+        await page.evaluate("window.rhoPlayground.editor.getText()"),
         program,
         "an invalid name must not be applied",
       );
@@ -518,12 +564,12 @@ describe("website in a real browser", () => {
         "(() => { document.querySelector('.rename-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return true; })()",
       );
       await page.waitFor(
-        `document.querySelector('#editor-input').value === ${JSON.stringify(renamed)}`,
+        `window.rhoPlayground.editor.getText() === ${JSON.stringify(renamed)}`,
       );
       // The caret lands at the end of the renamed occurrence under it.
       assert.deepEqual(
         await page.evaluate(
-          "(() => { const field = document.querySelector('#editor-input'); return [field.selectionStart, field.selectionEnd]; })()",
+          "(() => { const s = window.rhoPlayground.editor.selection(); return [s.start, s.end]; })()",
         ),
         [41, 41],
         "the caret ends the renamed occurrence the visitor started from",
@@ -533,7 +579,7 @@ describe("website in a real browser", () => {
         "document.querySelector('#diagnostics').textContent.includes('No diagnostics')",
       );
       assert.equal(
-        await page.evaluate("document.querySelectorAll('.editor-diag span').length"),
+        await page.evaluate("document.querySelectorAll('.cm-lintRange-error').length"),
         0,
         "the renamed program must be squiggle-free",
       );
@@ -541,7 +587,7 @@ describe("website in a real browser", () => {
       // Escape cancels without touching the text. The caret ends the renamed
       // occurrence after a rename, so it goes back onto a name first.
       await page.evaluate(
-        "(() => { const field = document.querySelector('#editor-input'); field.focus(); const caret = field.value.indexOf('sum', field.value.indexOf('sum') + 1); field.setSelectionRange(caret, caret); field.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); return true; })()",
+        `(() => { const text = window.rhoPlayground.editor.getText(); const caret = text.indexOf('sum', text.indexOf('sum') + 1); window.rhoPlayground.editor.setCaret(caret); document.querySelector('.cm-content').dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); return true; })()`,
       );
       await page.waitFor("document.querySelector('.rename')?.hidden === false");
       assert.equal(
@@ -554,7 +600,7 @@ describe("website in a real browser", () => {
       );
       await page.waitFor("document.querySelector('.rename')?.hidden === true");
       assert.equal(
-        await page.evaluate("document.querySelector('#editor-input').value"),
+        await page.evaluate("window.rhoPlayground.editor.getText()"),
         renamed,
       );
 
@@ -568,7 +614,7 @@ describe("website in a real browser", () => {
 
       // A position rename does not cover answers with a transient note.
       await page.evaluate(
-        "(() => { const field = document.querySelector('#editor-input'); field.focus(); field.setSelectionRange(0, 0); field.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); return true; })()",
+        "(() => { window.rhoPlayground.editor.setCaret(0); document.querySelector('.cm-content').dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); return true; })()",
       );
       await page.waitFor("!document.querySelector('.editor-note').hidden");
       assert.match(
@@ -589,34 +635,96 @@ describe("website in a real browser", () => {
       await page.waitFor("!document.querySelector('#rename').disabled");
 
       // Put the caret on an identifier: both occurrences of `total` get the
-      // soft background, rendered as invisible-text markers like the squiggles.
-      const at = program.indexOf("total");
+      // soft background, rendered as CodeMirror mark decorations.
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
       await page.evaluate(
-        `(() => { const field = document.querySelector('#editor-input'); field.focus(); field.value = ${JSON.stringify(program)}; field.setSelectionRange(${at}, ${at}); field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("selectionchange", { bubbles: true })); return true; })()`,
+        `(() => { const at = window.rhoPlayground.editor.getText().indexOf('total'); window.rhoPlayground.editor.setCaret(at); return true; })()`,
       );
-      await page.waitFor("document.querySelectorAll('.editor-hl span').length === 2");
+      await page.waitFor("document.querySelectorAll('.rho-occ').length === 2");
       assert.deepEqual(
         await page.evaluate(
-          "[...document.querySelectorAll('.editor-hl span')].map((node) => node.textContent)",
+          "[...document.querySelectorAll('.rho-occ')].map((node) => node.textContent)",
         ),
         ["total", "total"],
         "every occurrence of the caret's symbol is highlighted",
       );
 
       // A caret on the `fn` keyword highlights nothing: the layer empties.
-      await page.evaluate(
-        "(() => { const field = document.querySelector('#editor-input'); field.setSelectionRange(0, 0); field.dispatchEvent(new Event('selectionchange', { bubbles: true })); return true; })()",
-      );
-      await page.waitFor("document.querySelectorAll('.editor-hl span').length === 0");
+      await page.evaluate("window.rhoPlayground.editor.setCaret(0)");
+      await page.waitFor("document.querySelectorAll('.rho-occ').length === 0");
 
       // Moving onto whitespace keeps it quiet — no noise off-symbol.
-      const blank = program.indexOf("  total + 0") + 1;
       await page.evaluate(
-        `(() => { const field = document.querySelector('#editor-input'); field.setSelectionRange(${blank}, ${blank}); field.dispatchEvent(new Event('selectionchange', { bubbles: true })); return true; })()`,
+        `(() => { const at = window.rhoPlayground.editor.getText().indexOf('  total + 0') + 1; window.rhoPlayground.editor.setCaret(at); return true; })()`,
       );
       await page.waitFor(
-        "document.activeElement === document.querySelector('#editor-input') && document.querySelectorAll('.editor-hl span').length === 0",
+        "document.activeElement === document.querySelector('.cm-content') && document.querySelectorAll('.rho-occ').length === 0",
       );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("language: the toggle switches the landing copy both ways, persists, and carries over", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/` });
+    try {
+      // The switch is live only once the page module has applied the copy.
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+
+      // Start from a known state, whichever language the browser sniffs.
+      await page.click(".lang-btn[data-lang-choice='en']");
+      await page.waitFor("document.documentElement.lang === 'en'");
+      assert.match(await page.evaluate("document.title"), /statically typed language/);
+
+      // Switch to Chinese: the heading, the title and <html lang> follow.
+      await page.click(".lang-btn[data-lang-choice='zh']");
+      await page.waitFor("document.documentElement.lang === 'zh-CN'");
+      assert.match(
+        await page.evaluate("document.querySelector('.hero h1').textContent"),
+        /内存确定/,
+      );
+      assert.match(await page.evaluate("document.title"), /WebAssembly/);
+      assert.equal(await page.evaluate("localStorage.getItem('rho.lang')"), "zh");
+      assert.equal(
+        await page.evaluate(
+          "document.querySelector('.lang-btn[data-lang-choice=\\'zh\\']').getAttribute('aria-pressed')",
+        ),
+        "true",
+      );
+      assert.equal(
+        await page.evaluate(
+          "document.querySelector('.lang-btn[data-lang-choice=\\'en\\']').getAttribute('aria-pressed')",
+        ),
+        "false",
+      );
+
+      // And back to English.
+      await page.click(".lang-btn[data-lang-choice='en']");
+      await page.waitFor("document.documentElement.lang === 'en'");
+      assert.match(
+        await page.evaluate("document.querySelector('.hero h1').textContent"),
+        /Deterministic/,
+      );
+
+      // Save Chinese again, then open the playground: it starts in the saved
+      // language, from the inline head script that runs before anything paints.
+      await page.click(".lang-btn[data-lang-choice='zh']");
+      await page.waitFor("document.documentElement.lang === 'zh-CN'");
+      const playground = await browser.open({ url: `${server.origin}/playground/` });
+      try {
+        await playground.waitFor("document.documentElement.lang === 'zh-CN'");
+        await playground.waitFor("document.querySelector('.pg-hint').textContent.includes('重命名')");
+        // The switch works both ways there too.
+        await playground.click(".lang-btn[data-lang-choice='en']");
+        await playground.waitFor("document.documentElement.lang === 'en'");
+        assert.match(
+          await playground.evaluate("document.querySelector('.pg-hint').textContent"),
+          /renames the symbol at the caret/,
+        );
+      } finally {
+        await playground.close();
+      }
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
