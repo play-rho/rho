@@ -117,7 +117,7 @@ order is unspecified and may change between releases.
 - Control flow: `if`, `else if`, `else`; `while`, `break`, `continue`; `return`;
   and `for`:
   - `for x in a..b` iterates the exclusive range, `for x in a..=b` the inclusive one.
-    Range bounds here are integer-typed (`i32`, `i64`, `byte`, `usize`) — the `char`
+    Range bounds here are integer-typed (`i32`, `i64`, `byte`) — the `char`
     ranges of §match exist only in patterns. Both bounds are evaluated exactly once
     before the loop runs, and an inclusive range
     is exact at the top of `i64` — `for i in 9_223_372_036_854_775_805i64..=9_223_372_036_854_775_807i64`

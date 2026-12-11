@@ -275,7 +275,7 @@ Works today:
   trait method into a function value
 - Built-in `Option[T]`, `Result[T, E]` and the `?` operator
 - `Array[T]`; `Map[K, V]` and `Set[T]` as hash tables with `remove`, whose keys and Set
-  elements are restricted to `string`, `i32`, `i64`, `byte`, `char` and `bool` — Array
+  elements are restricted to `string`, `i32`, `i64`, `byte`, `char`, `bool` and `Bytes` — Array
   elements and Map values hold any type, including `i64` and `f64`; `Map.keys()` and
   `Map.values()` return snapshot arrays; `Bytes`
 - `weak[T]` with `weak_new` and `weak_upgrade`

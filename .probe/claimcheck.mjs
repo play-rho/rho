@@ -389,6 +389,14 @@ fn main() -> i32 {
 
   // ---- adversarial audit: checker laws ----
   ["option/bare-none-with-option-field", 'struct P {\n  s: Option[i32]\n}\nfn main() -> i32 {\n  let p = P { s: None };\n  let o: Option[i32] = None;\n  return match p.s { Some(v) => v, None => 9 } + match o { Some(v) => v, None => 3 };\n}\n', "", 12],
+
+  // ---- type laws: there is no usize ----
+  // The integer types are i32, i64 and byte only; spec/overview.md once
+  // advertised a `usize` that never existed. Both spellings must be rejected
+  // with a clean unknown-type diagnostic.
+  ["type/usize-annotation-reject", 'fn main() -> i32 {\n  let u: usize = 0;\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  ["type/usize-cast-reject", 'fn main() -> i32 {\n  let u = 0usize;\n  return u;\n}\n', "COMPILE-REJECT", 0],
+  ["type/usize-as-cast-reject", 'fn main() -> i32 {\n  let u = 0 as usize;\n  return u;\n}\n', "COMPILE-REJECT", 0],
 ];
 
 function typeEq(a, b) {
