@@ -376,6 +376,10 @@ fn main() -> i32 {
   ["weak/self-cycle-collected", 'struct N {\n  s: Option[weak[N]]\n}\nfn main() -> i32 {\n  let mut n = N { s: None };\n  n.s = Some(weak_new(n));\n  n = N { s: None };\n  return 0;\n}\n', "", 0],
   ["weak/mutual-cycle-none", 'struct A {\n  b: Option[weak[B]]\n}\nstruct B {\n  a: Option[weak[A]]\n}\nfn main() -> i32 {\n  let mut a = A { b: None };\n  let mut b = B { a: Some(weak_new(a)) };\n  a.b = Some(weak_new(b));\n  let w = match b.a { Some(w2) => w2, None => weak_new(A { b: None }) };\n  a = A { b: None };\n  b = B { a: None };\n  return match weak_upgrade(w) { Some(v) => 1, None => 0 };\n}\n', "", 0],
   ["weak/read-then-reassign-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let w = weak_new(s);\n  let r = s.x + 1;\n  s = S { x: 6 };\n  let up = match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n  return up * 100 + r;\n}\n', "", 6],
+  // A weak carried inside an Option inside an enum payload, moved out through
+  // a match: the move must keep the weak count honest, and the upgrade must
+  // fail once the pointee's last strong is gone.
+  ["weak/enum-payload-move", 'struct S {\n  x: i32\n}\nenum Box {\n  Held(Option[weak[S]])\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let b = Box::Held(Some(weak_new(s)));\n  let w = match b { Box::Held(o) => match o { Some(x) => x, None => weak_new(S { x: 0 }) } };\n  s = S { x: 6 };\n  return match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n}\n', "", 0],
 
   // ---- adversarial audit: deep disposal ----
   // A 10k-deep Cons chain built in a plain loop, dropped once at scope end:
