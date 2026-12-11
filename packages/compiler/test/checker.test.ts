@@ -1325,6 +1325,44 @@ describe("checker: generic impl and runaway instantiation laws are pinned", () =
       "generic instantiation is runaway: the type name 'P[P[P[P[P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i...' exceeds 4096 characters, so a generic type or function recurses without converging",
     );
   });
+
+  it("a runaway fn-instance mangled name yields the stub error instead of a crash", () => {
+    // The fn-instance mangled name (`f__T0__T1__...`) grows with every type
+    // argument, independently of any single type's own key. A struct-nesting
+    // recursion alone cannot reach this branch — its type keys cross the same
+    // limit first (pinned above) — so this pins the fn-side stub with many
+    // moderately nested arguments: every struct key stays tiny and the
+    // instantiation depth stays shallow while the instance name passes 4096.
+    const n = 120;
+    const typeParams = Array.from({ length: n }, (_, i) => `T${i}`).join(", ");
+    const fnParams = Array.from({ length: n }, (_, i) => `a${i}: T${i}`).join(", ");
+    const callArgs = Array.from({ length: n }, (_, i) => `w${i}`).join(", ");
+    const lets = Array.from({ length: n }, (_, i) => {
+      let expr = "1";
+      for (let depth = 0; depth < 7; depth++) expr = `Wrap { v: ${expr} }`;
+      return `let w${i} = ${expr};`;
+    }).join("\n      ");
+    const source = `
+      struct Wrap[T] { v: T }
+      fn f[${typeParams}](${fnParams}) -> i32 { return 0; }
+      fn main() -> i32 {
+        ${lets}
+        return f(${callArgs});
+      }
+    `;
+    // The point of the stub: checking must come back with a diagnostic, never
+    // an exception, and the diagnostic names the runaway instance limit.
+    const result = check(source);
+    const hit = result.diagnostics.find((d) =>
+      d.message ===
+      "generic instantiation is runaway: the instance name of 'f' exceeds 4096 characters, so a generic type or function recurses without converging"
+    );
+    assert.ok(
+      hit !== undefined,
+      `expected the fn-instance runaway diagnostic, got ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
+    );
+    assert.equal(hit.code, "E0200");
+  });
 });
 
 describe("checker: multi-segment value paths are bounded", () => {
