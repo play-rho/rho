@@ -707,6 +707,10 @@ export function formatTypeExpr(typeExpr: TypeExpr): string {
       return typeExpr.name;
     case "UnitType":
       return "()";
+    case "TupleTypeExpr":
+      return `(${typeExpr.elems.map(formatTypeExpr).join(", ")})`;
+    case "FnTypeExpr":
+      return `(${typeExpr.params.map(formatTypeExpr).join(", ")}) -> ${formatTypeExpr(typeExpr.ret)}`;
     case "ErrorType":
       return "<error>";
     default:
@@ -979,6 +983,35 @@ function collectPatternBindings(
       }
       return;
     }
+    case "TuplePat": {
+      // The checker resolves a tuple pattern to the `struct` info shape (a
+      // tuple IS a struct to the passes), so element bindings resolve like
+      // struct-field patterns, one per positional field.
+      const fieldInfos =
+        info !== undefined && info.kind === "struct" ? info.fields : [];
+      for (let i = 0; i < pattern.elems.length; i++) {
+        const elemPat = pattern.elems[i]!;
+        if (elemPat.kind === "IdentPat") {
+          const slotInfo = fieldInfos[i];
+          const slotType =
+            slotInfo !== undefined && slotInfo.kind === "bind" ? slotInfo.type : undefined;
+          const binding: LocalBinding = {
+            kind: "pattern",
+            name: elemPat.name,
+            nameSpan: elemPat.span,
+            isMut: false,
+            typeText: slotType !== undefined ? formatRhoType(slotType) : "unknown",
+          };
+          if (slotType !== undefined) {
+            binding.resolvedType = slotType;
+          }
+          out.set(elemPat.name, binding);
+        } else {
+          collectPatternBindings(elemPat, analysis, out);
+        }
+      }
+      return;
+    }
     default:
       return;
   }
@@ -1045,6 +1078,11 @@ function collectLocalsInExpr(
     case "StructLitExpr":
       for (const field of expr.fields) {
         collectLocalsInExpr(field.value, offset, analysis, locals);
+      }
+      return;
+    case "TupleExpr":
+      for (const elem of expr.elems) {
+        collectLocalsInExpr(elem, offset, analysis, locals);
       }
       return;
     case "ClosureExpr":
@@ -1116,6 +1154,32 @@ function collectLocalsInBlock(
         collectLocalsInExpr(stmt.init, offset, analysis, locals);
         return;
       }
+      if (stmt.destructure !== undefined) {
+        // `let (a, b) = t;`: each name binds its own tuple field type once
+        // the pattern is past (mid-pattern has no bindings visible yet).
+        if (spanContainsInclusive(stmt.destructure.span, offset)) {
+          return;
+        }
+        const tupleType = analysis?.localTypes.get(stmt);
+        if (tupleType !== undefined && tupleType.kind === "struct") {
+          stmt.destructure.elems.forEach((elem, i) => {
+            if (elem.kind !== "name" || elem.wildcard) return;
+            const slot = tupleType.def.fields[i];
+            const binding: LocalBinding = {
+              kind: "let",
+              name: elem.name,
+              nameSpan: elem.nameSpan,
+              isMut: false,
+              typeText: slot !== undefined ? formatRhoType(slot.type) : "unknown",
+            };
+            if (slot !== undefined) {
+              binding.resolvedType = slot.type;
+            }
+            locals.set(elem.name, binding);
+          });
+        }
+        continue;
+      }
       if (
         spanContainsInclusive(stmt.nameSpan, offset) ||
         stmt.span.end <= offset
@@ -1169,7 +1233,31 @@ function collectLocalsInStmt(
           return;
         }
       }
-      if (
+      if (stmt.destructure !== undefined) {
+        // `for (k, v) in m`: each name binds its own tuple field type; the
+        // whole-pattern span itself has no bindings visible yet.
+        if (spanContainsInclusive(stmt.destructure.span, offset)) {
+          return;
+        }
+        const pairType = analysis?.forVarTypes.get(stmt);
+        if (pairType !== undefined && pairType.kind === "struct") {
+          stmt.destructure.elems.forEach((elem, i) => {
+            if (elem.kind !== "name" || elem.wildcard) return;
+            const slot = pairType.def.fields[i];
+            const binding: LocalBinding = {
+              kind: "for",
+              name: elem.name,
+              nameSpan: elem.nameSpan,
+              isMut: false,
+              typeText: slot !== undefined ? formatRhoType(slot.type) : "unknown",
+            };
+            if (slot !== undefined) {
+              binding.resolvedType = slot.type;
+            }
+            locals.set(elem.name, binding);
+          });
+        }
+      } else if (
         spanContainsInclusive(stmt.nameSpan, offset) ||
         stmt.nameSpan.end <= offset
       ) {
@@ -2074,6 +2162,9 @@ function filterByPrefix(items: CompletionItem[], prefix: string): CompletionItem
 type ReceiverInfo =
   | { kind: "struct"; name: string }
   | { kind: "enum"; name: string }
+  | { kind: "tuple"; type: RhoType }
+  /** Mid-edit fallback: a tuple literal whose element count is visible but whose types are not (the program does not typecheck yet). */
+  | { kind: "tupleShape"; count: number }
   | { kind: "string" }
   | { kind: "bytes" }
   | { kind: "array"; typeArgs?: RhoType[] }
@@ -2085,6 +2176,7 @@ function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
     case "prim":
       return type.name === "string" ? { kind: "string" } : undefined;
     case "struct":
+      if (type.def.isTuple) return { kind: "tuple", type };
       return { kind: "struct", name: type.def.name };
     case "enum":
       return { kind: "enum", name: type.def.name };
@@ -2141,7 +2233,43 @@ function receiverFromLocal(doc: AnalysisDoc, dotOffset: number): ReceiverInfo | 
   if (text === "string") return { kind: "string" };
   if (findStructDecl(doc.module, text) !== undefined) return { kind: "struct", name: text };
   if (findEnumDecl(doc.module, text) !== undefined) return { kind: "enum", name: text };
+  // A tuple binding mid-edit: the shape comes straight off the initializer's
+  // tuple literal, whose element count is all the field labels need.
+  const count = tupleInitShape(enclosingFn, receiverToken.text, dotOffset);
+  if (count !== undefined) return { kind: "tupleShape", count };
   return undefined;
+}
+
+/**
+ * The element count of the tuple literal a `let` binding was initialized
+ * from, found in the enclosing function before `before`. This is the
+ * mid-edit path: the program does not typecheck, so there is no resolved
+ * type to read — only the literal's shape.
+ */
+function tupleInitShape(fn: FnDecl, name: string, before: number): number | undefined {
+  const visitBlock = (block: BlockExpr): number | undefined => {
+    for (const stmt of block.stmts) {
+      if (stmt.span.start > before) return undefined;
+      if (stmt.kind === "LetStmt") {
+        if (
+          stmt.name === name &&
+          stmt.destructure === undefined &&
+          stmt.init.kind === "TupleExpr" &&
+          stmt.init.span.end <= before
+        ) {
+          return stmt.init.elems.length;
+        }
+      } else if (stmt.kind === "WhileStmt") {
+        const inBody = visitBlock(stmt.body);
+        if (inBody !== undefined) return inBody;
+      } else if (stmt.kind === "ForStmt") {
+        const inBody = visitBlock(stmt.body);
+        if (inBody !== undefined) return inBody;
+      }
+    }
+    return undefined;
+  };
+  return visitBlock(fn.body);
 }
 
 /** One builtin method: its signature (receiver omitted) and its documentation's builtin. */
@@ -2394,6 +2522,29 @@ function dotCompletions(
   }
   if (receiver.kind === "enum") {
     return implMethodCompletions(doc, receiver.name);
+  }
+  if (receiver.kind === "tuple") {
+    // Tuple element access: positional fields `0..n-1` with the checker's
+    // element types. Tuples have no methods, so this is the whole list.
+    const tupleType = receiver.type;
+    if (tupleType.kind !== "struct") return undefined;
+    return tupleType.def.fields.map((field) => ({
+      label: field.name,
+      kind: CompletionItemKind.Field,
+      detail: `.${field.name}: ${formatRhoType(field.type)}`,
+    }));
+  }
+  if (receiver.kind === "tupleShape") {
+    // Mid-edit: the labels are known, the element types are not yet.
+    const items: CompletionItem[] = [];
+    for (let i = 0; i < receiver.count; i++) {
+      items.push({
+        label: String(i),
+        kind: CompletionItemKind.Field,
+        detail: `.${i}: <unknown>`,
+      });
+    }
+    return items;
   }
   return builtinMethodCompletions(receiver);
 }
