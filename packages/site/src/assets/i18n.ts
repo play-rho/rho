@@ -58,6 +58,7 @@ const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> =
   "22-tuples-and-operators.rho": { en: "Tuples, operators and for-over-Map", zh: "元组、运算符与 for 遍历 Map" },
   "23-patterns-strings.rho": { en: "Matching strings and character ranges", zh: "匹配字符串与字符范围" },
   "24-stderr.rho": { en: "Writing to standard error", zh: "写入标准错误" },
+  "25-word-frequency.rho": { en: "Word frequency — traits, maps, tuples", zh: "词频统计：trait、Map 与元组" },
 };
 
 /** The title of one example, in `lang`; falls back to the file's own title. */
@@ -353,13 +354,13 @@ export const STRINGS: Record<Lang, Readonly<Record<string, string>>> = {
     "tooling.cli.body":
       "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho test</code> 和 <code>rho fmt</code>。格式化器绝不丢弃注释：放不下注释时就保持原样，并如实告知。",
     "tooling.lsp.title": "语言服务器",
-    "tooling.lsp.body": "输入时即时诊断、悬停提示、跳转定义、补全和文档符号。它通过 stdio 说 JSON-RPC，没有任何运行时依赖。",
-    "tooling.recover.title": "会恢复的解析器",
+    "tooling.lsp.body": "输入时即时诊断、悬停提示、跳转定义、补全和文档符号。它基于 stdio 使用 JSON-RPC 通信，没有任何运行时依赖。",
+    "tooling.recover.title": "能从错误中恢复的解析器",
     "tooling.recover.body": "一个语法错误不会掩盖下一个。编译器在一趟里报告它能找到的所有问题，每个错误都带着行号和源码下方的插入符。",
     "tooling.pg.title": "Playground",
     "tooling.pg.body":
       "在浏览器里编辑、运行并分享程序。高亮来自编译器自己的词法分析器，分享链接把整个程序装进 URL。",
-    "tooling.vscode": "仓库中还附带了带语法高亮和语言服务器客户端的 VS Code 扩展。",
+    "tooling.vscode": "仓库中还附带提供语法高亮与语言服务器客户端的 VS Code 扩展。",
 
     "install.eyebrow": "开始上手",
     "install.title": "安装",

@@ -1,0 +1,83 @@
+// title: Word frequency — traits, maps and tuples together
+// expect: 1
+// expect-print: #1 the × 4
+// expect-print: #2 fox × 2
+// expect-print: #3 jumps × 1
+
+// One small program exercising the pieces at once: a struct with a `Cmp`
+// impl so `<` orders it, a `Map[string, i32]` counted through `Option`
+// matching, `for (word, count) in m` iterating a snapshot of pairs, and an
+// insertion sort that orders by frequency, most counts first.
+struct Word {
+  text: string,
+  count: i32,
+}
+
+impl Cmp for Word {
+  fn cmp(self, other: Word) -> i32 {
+    // The natural order: `a < b` when a's count is smaller (a.cmp(b) < 0).
+    // The sort below uses it to bring the biggest counts to the front.
+    // Equal counts stay distinct, so the sort is stable in practice.
+    return self.count - other.count;
+  }
+}
+
+fn main() -> i32 {
+  let text = "the quick brown fox jumps over the lazy dog the end the fox";
+  let counts: Map[string, i32] = map_new();
+
+  // Words are built one character at a time: strings are immutable, and
+  // `cur += c` is the amortized in-place append, so the walk stays linear.
+  let mut cur = "";
+  for c in text {
+    if c == ' ' {
+      if cur.len() > 0 {
+        match counts.get(cur) {
+          Some(k) => counts.set(cur, k + 1),
+          None => counts.set(cur, 1),
+        }
+        cur = "";
+      }
+    } else {
+      cur += "${c}";
+    }
+  }
+  if cur.len() > 0 {
+    match counts.get(cur) {
+      Some(k) => counts.set(cur, k + 1),
+      None => counts.set(cur, 1),
+    }
+  }
+
+  let words: Array[Word] = array_new();
+  for (word, count) in counts {
+    words.push(Word { text: word, count: count });
+  }
+
+  let a: Array[Word] = array_new();
+  for w in words {
+    let mut slot = a.len();
+    a.push(w);
+    while slot > 0 {
+      let before = a.get(slot - 1);
+      if before < w {
+        a.set(slot, before);
+        a.set(slot - 1, w);
+        slot -= 1;
+      } else {
+        slot = 0;
+      }
+    }
+  }
+
+  let mut printed = 0;
+  let mut rank = 0;
+  while rank < a.len() && printed < 3 {
+    let w = a.get(rank);
+    println("#${rank + 1} ${w.text} × ${w.count}");
+    printed += 1;
+    rank += 1;
+  }
+  let top = a.get(0);
+  return top.count - 3;
+}
