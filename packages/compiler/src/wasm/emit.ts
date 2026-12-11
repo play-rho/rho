@@ -5074,6 +5074,32 @@ class FuncEmitter {
         return;
       }
 
+      case "allocDyn": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        // rho_alloc(size, typeId): the same closure-object shape; the type tag
+        // routes rho_drop at the payload (a single capture slot at +16).
+        w.byte(OP_I32_CONST).s32(instr.size);
+        w.byte(OP_I32_CONST).s32(instr.typeId);
+        w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        w.byte(OP_LOCAL_SET).u32(dst);
+        // Vtable base at +12 (renumbered when the reachability pass compacted
+        // the table): the first of vtableCount consecutive trait-method slots.
+        w.byte(OP_LOCAL_GET).u32(dst);
+        w.byte(OP_I32_CONST).s32(this.slotRemap?.get(instr.vtableSlot) ?? instr.vtableSlot);
+        w.byte(OP_I32_STORE).u32(2).u32(CLOSURE_FN_SLOT_OFFSET);
+        // Payload pointer at +16: a strong reference, consumed here.
+        const src = this.wIdx(instr.payload);
+        if (src !== undefined) {
+          const st = storeOp(instr.payloadWasm);
+          w.byte(OP_LOCAL_GET).u32(dst);
+          w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(st.op).u32(st.align).u32(instr.payloadOffset);
+          this.zeroIfHeap(instr.payload);
+        }
+        return;
+      }
+
       case "callIndirect": {
         const callee = this.wIdx(instr.callee);
         const slot = this.wIdx(instr.slot);
@@ -5727,6 +5753,16 @@ export function emitWasm(module: IrModule): Uint8Array {
             reachable.add(name);
             reachWorklist.push(callee);
           }
+        } else if (instr.k === "allocDyn") {
+          // A trait object's vtable spans consecutive slots.
+          for (let s = instr.vtableSlot; s < instr.vtableSlot + instr.vtableCount; s++) {
+            const name = rawTable[s];
+            const callee = name !== undefined ? allFuncs.get(name) : undefined;
+            if (name !== undefined && callee !== undefined && !reachable.has(name)) {
+              reachable.add(name);
+              reachWorklist.push(callee);
+            }
+          }
         } else if (instr.k === "if") {
           stack.push(instr.else, instr.then);
         } else if (instr.k === "while") {
@@ -5751,6 +5787,10 @@ export function emitWasm(module: IrModule): Uint8Array {
       for (const instr of stack.pop()!) {
         if (instr.k === "allocClosure") {
           referencedSlots.add(instr.fnSlot);
+        } else if (instr.k === "allocDyn") {
+          for (let s = instr.vtableSlot; s < instr.vtableSlot + instr.vtableCount; s++) {
+            referencedSlots.add(s);
+          }
         } else if (instr.k === "if") {
           stack.push(instr.else, instr.then);
         } else if (instr.k === "while") {
@@ -5831,6 +5871,7 @@ export function emitWasm(module: IrModule): Uint8Array {
           case "allocStruct":
           case "allocEnum":
           case "allocClosure":
+          case "allocDyn":
             called.add("rho_alloc");
             break;
           case "dup":
