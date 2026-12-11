@@ -429,7 +429,11 @@ without a `main` at all is accepted as a library by `rho check` and `rho build`,
 module that defines `main` is a diagnostic: the root owns the entry point.
 
 A program reads one line of standard input at a time with `read_line()` (WASI `fd_read`;
-the newline is stripped, and the empty string comes back at end of input).
+the newline is stripped, and the empty string comes back at end of input). One consequence
+to design around: a blank line and end of input are indistinguishable — both come back as
+the empty string, and calls at end of input keep returning it. A reader that must tell them
+apart (a parser feeding on a stream, for instance) bounds itself by the input's declared
+line count or a documented cap.
 
 ### Imports and multi-file programs
 
