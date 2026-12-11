@@ -1,0 +1,543 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { check, compile, formatResult, instantiateRho } from "../src/index.js";
+
+/** A formatted FormResult: the printed text plus the invariant it is canonical. */
+function formattedText(source: string): string {
+  const res = formatResult(source);
+  assert.equal(res.diagnostics.length, 0, JSON.stringify(res.diagnostics));
+  assert.equal(res.unplacedComments, 0);
+  return res.text;
+}
+
+/** Compile, run `main`, and assert the result and that no heap object leaked. */
+async function runMain(source: string): Promise<{ value: number | bigint; live: number; stdout: string }> {
+  const result = compile(source);
+  assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+  assert.ok(result.wasm, "expected wasm output");
+  assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+  let stdout = "";
+  const instance = await instantiateRho(result.wasm.slice(), (t) => {
+    stdout += t;
+  });
+  const main = instance.exports.main as () => number | bigint;
+  const live = instance.exports.__rho_live_objects as () => number;
+  const value = main();
+  return { value, live: live(), stdout };
+}
+
+/** Assert the source fails to compile with a diagnostic containing `needle`. */
+function expectError(source: string, needle: string): void {
+  const res = check(source);
+  assert.equal(res.ok, false, `expected a compile error, got ok`);
+  assert.ok(
+    res.diagnostics.some((d) => d.severity === "error" && d.message.includes(needle)),
+    `expected an error containing '${needle}', got: ${JSON.stringify(res.diagnostics.map((d) => d.message))}`,
+  );
+}
+
+/** The two-impl program the dispatch tests share: each impl answers differently. */
+const TWO_IMPLS = `
+  trait Shape {
+    fn area(self) -> i32;
+  }
+  struct Circle { r: i32 }
+  impl Shape for Circle {
+    fn area(self) -> i32 { return 3 * self.r * self.r; }
+  }
+  struct Square { w: i32 }
+  impl Shape for Square {
+    fn area(self) -> i32 { return self.w * self.w; }
+  }
+`;
+
+describe("dyn trait objects: construction and dispatch", () => {
+  it("dispatches a heterogeneous Array through one vtable per element", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let shapes: Array[dyn Shape] = array_new();
+        array_push(shapes, Circle { r: 2 } as dyn Shape);
+        array_push(shapes, Square { w: 5 });
+        let mut total = 0;
+        for s in shapes {
+          total = total + s.area();
+        }
+        return total;
+      }
+    `);
+    // Circle: 3*2*2 = 12; Square: 5*5 = 25 — the loop must pick per element.
+    assert.equal(value, 12 + 25);
+    assert.equal(live, 0);
+  });
+
+  it("upcasts implicitly on assignment, argument passing and let annotations", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn describe(s: dyn Shape) -> i32 {
+        return s.area() + 1;
+      }
+      fn main() -> i32 {
+        let a: dyn Shape = Circle { r: 1 };      // let annotation
+        let mut b: dyn Shape = Square { w: 1 };
+        b = Circle { r: 2 };                     // assignment
+        // argument passing, both explicit and implicit
+        return describe(a) + describe(b) + describe(Square { w: 3 } as dyn Shape);
+      }
+    `);
+    // a: 3+1; b reassigned to Circle r=2: 12+1; explicit Square 9+1.
+    assert.equal(value, 4 + 13 + 10);
+    assert.equal(live, 0);
+  });
+
+  it("keeps the receiver alive across a dyn method call, like a static call", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let d: dyn Shape = Circle { r: 3 };
+        let e = d;               // an RC copy: both names refer to the box
+        return d.area() + e.area();
+      }
+    `);
+    assert.equal(value, 27 + 27);
+    assert.equal(live, 0);
+  });
+
+  it("returns dyn boxes from functions and matches Option[dyn Shape]", async () => {
+    const { value, live, stdout } = await runMain(`
+      ${TWO_IMPLS}
+      fn make(pick: bool) -> dyn Shape {
+        if pick { return Circle { r: 4 }; }
+        return Square { w: 2 };
+      }
+      fn maybe(r: i32) -> Option[dyn Shape] {
+        if r > 0 { return Option::Some(Circle { r: r }); }
+        return Option::None;
+      }
+      fn main() -> i32 {
+        let mut acc = 0;
+        let a = make(true);
+        let b = make(false);
+        acc = acc + a.area() + b.area();   // 48 + 4
+        match maybe(3) {
+          Option::Some(s) => { acc = acc + s.area(); }   // 27
+          Option::None => { acc = acc + 1000; }
+        }
+        match maybe(-1) {
+          Option::Some(s) => { acc = acc + s.area(); }
+          Option::None => { acc = acc + 5; }            // None branch
+        }
+        print(acc);
+        return acc;
+      }
+    `);
+    assert.equal(value, 48 + 4 + 27 + 5);
+    assert.equal(live, 0);
+    assert.ok(stdout.includes(String(value)));
+  });
+
+  it("holds dyn boxes in struct fields and dispatches through field access", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      struct Holder { item: dyn Shape, extra: i32 }
+      fn main() -> i32 {
+        let h = Holder { item: Square { w: 6 }, extra: 1 };
+        let g = Holder { item: Circle { r: 1 }, extra: 2 };
+        return h.item.area() * g.extra + g.item.area() + h.extra;
+      }
+    `);
+    // 36*2 + 3 + 1 = 76.
+    assert.equal(value, 36 * 2 + 3 + 1);
+    assert.equal(live, 0);
+  });
+
+  it("dispatches trait methods with additional parameters through the vtable", async () => {
+    const { value, live } = await runMain(`
+      trait Op {
+        fn apply(self, k: i32, label: string) -> i32;
+      }
+      struct Adder { base: i32 }
+      impl Op for Adder {
+        fn apply(self, k: i32, label: string) -> i32 { return self.base + k + label.len(); }
+      }
+      struct Muler { base: i32 }
+      impl Op for Muler {
+        fn apply(self, k: i32, label: string) -> i32 { return self.base * k + label.len(); }
+      }
+      fn main() -> i32 {
+        let ops: Array[dyn Op] = array_new();
+        array_push(ops, Adder { base: 100 });
+        array_push(ops, Muler { base: 100 });
+        let mut total = 0;
+        for op in ops {
+          total = total + op.apply(2, "abc");
+        }
+        return total;
+      }
+    `);
+    // Adder: 100+2+3 = 105; Muler: 100*2+3 = 203.
+    assert.equal(value, 105 + 203);
+    assert.equal(live, 0);
+  });
+
+  it("satisfies a T: Shape bound with a dyn Shape argument (dispatch stays dynamic)", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn double[T: Shape](s: T) -> i32 {
+        return s.area() + s.area();
+      }
+      fn main() -> i32 {
+        let d: dyn Shape = Circle { r: 2 };
+        // The monomorphized instance double__dyn[Shape] must dispatch through
+        // the box's vtable: the same box yields 12 + 12.
+        return double(d) + double(Square { w: 3 });
+      }
+    `);
+    assert.equal(value, 24 + 18);
+    assert.equal(live, 0);
+  });
+
+  it("boxes a value while its variable keeps its own reference (RC dup semantics)", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let c = Circle { r: 1 };
+        let d: dyn Shape = c;   // boxes an RC copy
+        // The variable survives: rho heap assignment is a reference bump,
+        // so c and the box share the Circle until each dies.
+        return c.area() + d.area();
+      }
+    `);
+    assert.equal(value, 3 + 3);
+    assert.equal(live, 0);
+  });
+
+  it("boxes payloads of generic impls (impl Shape for Box[T])", async () => {
+    const { value, live } = await runMain(`
+      trait Shape {
+        fn area(self) -> i32;
+      }
+      struct Box[T] { v: T }
+      impl Shape for Box[string] {
+        fn area(self) -> i32 { return self.v.len(); }
+      }
+      fn main() -> i32 {
+        let b: Box[string] = Box { v: "hello" };
+        let d: dyn Shape = b;
+        return d.area();
+      }
+    `);
+    assert.equal(value, 5);
+    assert.equal(live, 0);
+  });
+});
+
+describe("dyn trait objects: RC, drop and weak references", () => {
+  it("releases the payload when the box dies at scope end (no leaks)", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let mut acc = 0;
+        {
+          let d: dyn Shape = Circle { r: 3 };
+          acc = d.area();
+        }
+        // The box (and its Circle payload) died with the inner scope.
+        return acc;
+      }
+    `);
+    assert.equal(value, 27);
+    assert.equal(live, 0);
+  });
+
+  it("drops the payload only when its last strong reference dies", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn upgraded(w: weak[Circle]) -> bool {
+        match weak_upgrade(w) {
+          Option::Some(_) => { return true; }
+          Option::None => { return false; }
+        }
+      }
+      fn main() -> i32 {
+        let c = Circle { r: 2 };
+        let w = weak_new(c);
+        {
+          let d: dyn Shape = c;   // second strong reference via the box
+          let e = d;              // third
+          if !upgraded(w) {
+            return -1;   // still alive while the box lives
+          }
+        }
+        // The box is gone; the variable's own reference remains.
+        if !upgraded(w) {
+          return -2;
+        }
+        return 1;
+      }
+    `);
+    assert.equal(value, 1);
+    assert.equal(live, 0);
+  });
+
+  it("keeps a weak[dyn Shape] itself and upgrades through it", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let d: dyn Shape = Square { w: 4 };
+        let w = weak_new(d);
+        match weak_upgrade(w) {
+          Option::Some(s) => { return s.area(); }
+          Option::None => { return -1; }
+        }
+      }
+    `);
+    assert.equal(value, 16);
+    assert.equal(live, 0);
+  });
+
+  it("returns boxes through loop iterations without leaking", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let mut acc = 0;
+        for i in 0..10 {
+          let d: dyn Shape = if i % 2 == 0 {
+            Circle { r: 1 }
+          } else {
+            Square { w: 2 }
+          };
+          acc = acc + d.area();
+        }
+        return acc;
+      }
+    `);
+    // 5 iterations of Circle r=1 (3) and 5 of Square w=2 (4).
+    assert.equal(value, 15 + 20);
+    assert.equal(live, 0);
+  });
+
+  it("captures a dyn box in a closure and dispatches on call", async () => {
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let d: dyn Shape = Circle { r: 2 };
+        let get = fn() -> dyn Shape { return d; };
+        let boxed = get();
+        return boxed.area();
+      }
+    `);
+    assert.equal(value, 12);
+    assert.equal(live, 0);
+  });
+});
+
+describe("dyn trait objects: errors", () => {
+  it("rejects dyn on a name that is not a trait", () => {
+    expectError(
+      `
+      struct S { a: i32 }
+      fn main() -> i32 { let d: dyn S = S { a: 1 }; return 0; }
+      `,
+      "unknown trait 'S'",
+    );
+  });
+
+  it("rejects a dyn method call outside the trait's method set", () => {
+    expectError(
+      `
+      trait T { fn m(self) -> i32; }
+      struct S { a: i32 }
+      impl T for S { fn m(self) -> i32 { return self.a; } }
+      fn main() -> i32 {
+        let d: dyn T = S { a: 1 };
+        return d.nope();
+      }
+      `,
+      "trait 'T' has no method 'nope'",
+    );
+  });
+
+  it("rejects an upcast from a type that does not implement the trait", () => {
+    expectError(
+      `
+      ${TWO_IMPLS}
+      struct Triangle { s: i32 }
+      fn main() -> i32 {
+        let d: dyn Shape = Triangle { s: 1 };
+        return 0;
+      }
+      `,
+      "does not implement 'Shape'",
+    );
+  });
+
+  it("rejects downcasting a trait object back to a concrete type", () => {
+    expectError(
+      `
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let d: dyn Shape = Circle { r: 1 };
+        let c = d as Circle;
+        return c.area();
+      }
+      `,
+      "downcasting a trait object is not supported",
+    );
+  });
+
+  it("rejects sub-trait upcasts (dyn Sub as dyn Super)", () => {
+    expectError(
+      `
+      struct A { x: i32 }
+      trait Sup { fn s(self) -> i32; }
+      trait Sub { fn t(self) -> i32; }
+      impl Sup for A { fn s(self) -> i32 { return self.x; } }
+      impl Sub for A { fn t(self) -> i32 { return self.x; } }
+      fn main() -> i32 {
+        let d: dyn Sub = A { x: 1 };
+        let e = d as dyn Sup;
+        return 0;
+      }
+      `,
+      "upcasting between trait objects",
+    );
+  });
+
+  it("rejects an implicit dyn-to-dyn widening in an annotated let", () => {
+    expectError(
+      `
+      struct A { x: i32 }
+      trait Sup { fn s(self) -> i32; }
+      trait Sub { fn t(self) -> i32; }
+      impl Sup for A { fn s(self) -> i32 { return self.x; } }
+      impl Sub for A { fn t(self) -> i32 { return self.x; } }
+      fn main() -> i32 {
+        let d: dyn Sub = A { x: 1 };
+        let e: dyn Sup = d;
+        return 0;
+      }
+      `,
+      "expected 'dyn Sup', found 'dyn Sub'",
+    );
+  });
+
+  it("rejects a non-heap upcast source (scalars cannot be trait objects)", () => {
+    expectError(
+      `
+      trait T { fn m(self) -> i32; }
+      struct S { a: i32 }
+      impl T for S { fn m(self) -> i32 { return self.a; } }
+      fn main() -> i32 {
+        let d: dyn T = 5;
+        return 0;
+      }
+      `,
+      "expected 'dyn T', found 'i32'",
+    );
+  });
+
+  it("rejects match on a trait object (no downcast, no scrutinee support)", () => {
+    expectError(
+      `
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let d: dyn Shape = Circle { r: 1 };
+        match d {
+          _ => { return 0; }
+        }
+      }
+      `,
+      "match scrutinee",
+    );
+  });
+
+  it("rejects comparing trait objects", () => {
+    expectError(
+      `
+      ${TWO_IMPLS}
+      fn main() -> i32 {
+        let a: dyn Shape = Circle { r: 1 };
+        let b: dyn Shape = Circle { r: 2 };
+        return a == b;
+      }
+      `,
+      "cannot compare",
+    );
+  });
+});
+
+describe("dyn trait objects: formatter", () => {
+  it("round-trips dyn types and explicit upcasts canonically", () => {
+    const source = `struct Circle {\n  r: i32,\n}\n\ntrait Shape {\n  fn area(self) -> i32;\n}\n\nimpl Shape for Circle {\n  fn area(self) -> i32 {\n    return 3 * self.r;\n  }\n}\n\nfn pick(flag: bool) -> dyn Shape {\n  if flag {\n    return Circle { r: 1 } as dyn Shape;\n  }\n  let d: Array[dyn Shape] = array_new();\n  let h: Option[dyn Shape] = Option::None;\n  let _ = h;\n  let _ = d;\n  return Circle { r: 2 };\n}\n`;
+    const once = formattedText(source);
+    assert.ok(once.includes("dyn Shape"), "formatted text should keep dyn types");
+    const twice = formattedText(once);
+    assert.equal(twice, once, "formatting dyn source is idempotent");
+    assert.equal(once, source, "already-canonical dyn source is untouched");
+  });
+
+  it("never loses a comment around an upcast", () => {
+    const source = [
+      "trait T { fn m(self) -> i32; }",
+      "struct S { a: i32 }",
+      "impl T for S { fn m(self) -> i32 { return self.a; } }",
+      "fn main() -> i32 {",
+      "  let d: dyn T = S { a: 1 };",
+      "  // keep me",
+      "  return d.m();",
+      "}",
+    ].join("\n");
+    const res = formatResult(source);
+    assert.equal(res.unplacedComments, 0);
+    assert.ok(res.text.includes("// keep me"));
+  });
+});
+
+describe("dyn trait objects: compile pipeline invariants", () => {
+  it("passes the RC balance verifier on a dispatch-heavy program", () => {
+    const result = compile(`
+      ${TWO_IMPLS}
+      fn feed[T: Shape](s: T) -> i32 {
+        return s.area();
+      }
+      fn main() -> i32 {
+        let arr: Array[dyn Shape] = array_new();
+        for i in 0..6 {
+          if i % 2 == 0 {
+            array_push(arr, Circle { r: i + 1 } as dyn Shape);
+          } else {
+            array_push(arr, Square { w: i + 1 });
+          }
+        }
+        let mut acc = 0;
+        for s in arr {
+          acc = acc + feed(s);
+        }
+        return acc;
+      }
+    `);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
+    assert.ok(result.rcVerify?.ok, JSON.stringify(result.rcVerify));
+  });
+
+  it("compiles a program whose only dyn use is in a generic instance body", async () => {
+    // A generic whose body dispatches dynamically is only discoverable
+    // through its dyn instantiation; the devirtualized instances of the same
+    // generic must keep working in the same program.
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn area_twice[T: Shape](s: T) -> i32 {
+        return s.area() + s.area();
+      }
+      fn main() -> i32 {
+        let c = Circle { r: 2 };
+        let d: dyn Shape = Square { w: 1 };
+        return area_twice(c) + area_twice(d);
+      }
+    `);
+    // Static instance: 12+12; dyn instance: 1+1.
+    assert.equal(value, 24 + 2);
+    assert.equal(live, 0);
+  });
+});
