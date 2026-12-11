@@ -627,6 +627,43 @@ fn main() -> i32 {
   ["op/string-result-no-leak", 'struct Name {\n  first: string,\n  last: string\n}\nimpl Add for Name {\n  fn add(self, other: Name) -> Name {\n    return Name {\n      first: self.first + other.first,\n      last: self.last + other.last\n    };\n  }\n}\nfn main() -> i32 {\n  let c = Name {\n    first: "ada",\n    last: "lovelace"\n  } + Name {\n    first: "grace",\n    last: "hopper"\n  };\n  return c.first.len() * 100 + c.last.len();\n}\n', "", 814],
   ["op/primitive-reject", 'impl Add for i32 {\n  fn add(self, other: i32) -> i32 {\n    return self + other;\n  }\n}\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
 
+  // ---- Cmp: ordering operators through impl Cmp (cmp returns i32; the ----
+  // ---- operators read only its sign), plus the rejections of the law. ----
+  // All four ordering operators from one cmp method, leak-checked.
+  ["op/cmp-all-four", 'struct V {\n  n: i32\n}\nimpl Cmp for V {\n  fn cmp(self, other: V) -> i32 {\n    if self.n < other.n {\n      return -1;\n    }\n    if self.n > other.n {\n      return 1;\n    }\n    return 0;\n  }\n}\nfn main() -> i32 {\n  let a = V { n: 5 };\n  let b = V { n: 7 };\n  let c = V { n: 5 };\n  let mut acc = 0;\n  if a < b {\n    acc += 1;\n  }\n  if b > a {\n    acc += 10;\n  }\n  if a <= c {\n    acc += 100;\n  }\n  if b >= a {\n    acc += 1000;\n  }\n  if a > b {\n    acc = 99;\n  }\n  return acc;\n}\n', "", 1111],
+  // The cmp result may be any negative/zero/positive i32 (here a subtraction).
+  ["op/cmp-sign-only", 'struct Temp {\n  tenths: i32\n}\nimpl Cmp for Temp {\n  fn cmp(self, other: Temp) -> i32 {\n    return self.tenths - other.tenths;\n  }\n}\nfn main() -> i32 {\n  let cold = Temp { tenths: -50 };\n  let hot = Temp { tenths: 300 };\n  let mut hits = 0;\n  if cold < hot {\n    hits += 1;\n  }\n  if hot >= hot && cold <= cold {\n    hits += 10;\n  }\n  return hits;\n}\n', "", 11],
+  // Ordering with string fields: the impl builds and drops strings, the
+  // operator sites stay leak-free.
+  ["op/cmp-string-no-leak", 'struct S {\n  name: string\n}\nimpl Cmp for S {\n  fn cmp(self, other: S) -> i32 {\n    if self.name.len() < other.name.len() {\n      return -1;\n    }\n    if self.name.len() > other.name.len() {\n      return 1;\n    }\n    return 0;\n  }\n}\nfn main() -> i32 {\n  let a = S { name: "ab" };\n  let b = S { name: "abcd" };\n  if a < b && b > a && a <= a {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  // A Cmp bound admits the ordering operators on the type parameter.
+  ["op/cmp-generic-bound", 'struct V {\n  n: i32\n}\nimpl Cmp for V {\n  fn cmp(self, other: V) -> i32 {\n    if self.n < other.n {\n      return -1;\n    }\n    if self.n > other.n {\n      return 1;\n    }\n    return 0;\n  }\n}\nfn bigger[T: Cmp](x: T, y: T) -> T {\n  if y > x {\n    return y;\n  }\n  return x;\n}\nfn main() -> i32 {\n  let r = bigger(V { n: 4 }, V { n: 9 });\n  return r.n;\n}\n', "", 9],
+  // Tuples are equality-only: no ordering on them, with or without intent.
+  ["op/tuple-ordering-reject", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (3, 4);\n  if a < b {\n    return 1;\n  }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  // Primitives keep their built-in comparisons: impl Cmp for i32 is rejected.
+  ["op/cmp-primitive-reject", 'impl Cmp for i32 {\n  fn cmp(self, other: i32) -> i32 {\n    return self - other;\n  }\n}\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  // The Cmp contract is cmp(self, other: T) -> i32; another return type is
+  // rejected by the ordinary trait-completeness check.
+  ["op/cmp-return-non-i32-reject", 'struct V {\n  n: i32\n}\nimpl Cmp for V {\n  fn cmp(self, other: V) -> bool {\n    return true;\n  }\n}\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+
+  // ---- Compound assignment on overloaded operator types: x += y lowers ----
+  // ---- to the trait call with the result stored back (same RC law as   ----
+  // ---- x = x + y); primitives and strings keep their fast paths.       ----
+  ["op/compound-add-local", 'struct Name {\n  first: string,\n  last: string\n}\nimpl Add for Name {\n  fn add(self, other: Name) -> Name {\n    return Name {\n      first: self.first + other.first,\n      last: self.last + other.last\n    };\n  }\n}\nfn main() -> i32 {\n  let mut a = Name {\n    first: "ada",\n    last: "lovelace"\n  };\n  let b = Name {\n    first: "grace",\n    last: "hopper"\n  };\n  a += b;\n  return a.first.len() * 100 + a.last.len();\n}\n', "", 814],
+  // The old value drops each iteration: 100 appends stay leak-free.
+  ["op/compound-add-loop", 'struct Name {\n  first: string\n}\nimpl Add for Name {\n  fn add(self, other: Name) -> Name {\n    return Name { first: self.first + other.first };\n  }\n}\nfn main() -> i32 {\n  let mut a = Name { first: "x" };\n  for i in 0..100 {\n    a += Name { first: "y" };\n  }\n  return a.first.len();\n}\n', "", 101],
+  // Compound assignment on a struct field routes through the impl too.
+  ["op/compound-add-field", 'struct Acc {\n  n: i32\n}\nimpl Add for Acc {\n  fn add(self, other: Acc) -> Acc {\n    return Acc { n: self.n + other.n };\n  }\n}\nstruct Holder {\n  acc: Acc\n}\nfn main() -> i32 {\n  let mut h = Holder { acc: Acc { n: 10 } };\n  h.acc += Acc { n: 32 };\n  return h.acc.n;\n}\n', "", 42],
+  // ...and on a captured 'let mut' variable, whose write goes through the
+  // shared cell.
+  ["op/compound-add-cell", 'struct Acc {\n  n: i32\n}\nimpl Add for Acc {\n  fn add(self, other: Acc) -> Acc {\n    return Acc { n: self.n + other.n };\n  }\n}\nfn main() -> i32 {\n  let mut x = Acc { n: 10 };\n  let bump = fn() -> unit {\n    x += Acc { n: 32 };\n  };\n  bump();\n  return x.n;\n}\n', "", 42],
+  // Shift compound forms route through Shl/Shr like the binary operators.
+  ["op/compound-shl-trait", 'struct Flags {\n  bits: i32\n}\nimpl Shl for Flags {\n  fn shl(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits << other.bits };\n  }\n}\nimpl Shr for Flags {\n  fn shr(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits >> other.bits };\n  }\n}\nfn main() -> i32 {\n  let mut f = Flags { bits: 12 };\n  f <<= Flags { bits: 10 };\n  f >>= Flags { bits: 0 };\n  return f.bits;\n}\n', "", 12288],
+  // Plain string += keeps its in-place fold: no trait routing for strings.
+  ["op/compound-string-fast-path", 'struct Wrap {\n  s: string\n}\nimpl Add for Wrap {\n  fn add(self, other: Wrap) -> Wrap {\n    return Wrap { s: self.s + other.s };\n  }\n}\nfn main() -> i32 {\n  let mut w = Wrap { s: "a" };\n  w += Wrap { s: "b" };\n  let mut s = "x";\n  s += "y";\n  s += "z";\n  return w.s.len() * 10 + s.len();\n}\n', "", 23],
+  // No impl, no compound form: the diagnostic names the missing trait.
+  ["op/compound-no-impl-reject", 'struct V {\n  n: i32\n}\nfn main() -> i32 {\n  let mut a = V { n: 1 };\n  let b = V { n: 2 };\n  a += b;\n  return a.n;\n}\n', "COMPILE-REJECT", 0],
+
   // ---- for over Map[K, V]: one rho_map_pairs snapshot, (K, V) pairs ----
   // The loop iterates a snapshot taken at loop entry (hash-table slot order,
   // deliberately unspecified), so mutation inside the body is safe; every
