@@ -1,20 +1,44 @@
 {
   "name": "@play-rho/cli",
   "version": "0.1.0",
+  "description": "The rho command: build, check, run, test and format rho programs, with manifest-based projects (rho init, rho new, rho package).",
+  "keywords": [
+    "rho",
+    "cli",
+    "webassembly",
+    "wasm",
+    "language",
+    "compiler"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/cli"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
   "type": "module",
+  "sideEffects": false,
   "bin": {
     "rho": "./dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "dependencies": {
-    "@play-rho/compiler": "workspace:*"
+    "@play-rho/compiler": "workspace:^"
   },
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
+    "prepublishOnly": "pnpm build && pnpm test",
     "clean": "rm -rf dist tsconfig.tsbuildinfo"
   }
 }
