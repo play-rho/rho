@@ -1,7 +1,28 @@
 {
   "name": "@play-rho/lsp",
   "version": "0.1.0",
+  "description": "The rho language server (rho-lsp): diagnostics, hover, completions, go to definition, references, rename and formatting over JSON-RPC stdio, plus the Node-free analysis the browser playground shares.",
+  "keywords": [
+    "rho",
+    "lsp",
+    "language-server",
+    "webassembly",
+    "wasm",
+    "language"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/lsp"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/src/server.js",
   "types": "./dist/src/server.d.ts",
   "exports": {
@@ -18,15 +39,18 @@
     "rho-lsp": "./dist/src/server.js"
   },
   "files": [
-    "dist"
+    "dist/src",
+    "README.md",
+    "LICENSE"
   ],
   "dependencies": {
-    "@play-rho/compiler": "workspace:*"
+    "@play-rho/compiler": "workspace:^"
   },
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",
     "test": "node --test dist/test/*.test.js",
+    "prepublishOnly": "pnpm build && pnpm test",
     "clean": "rm -rf dist tsconfig.tsbuildinfo"
   }
 }

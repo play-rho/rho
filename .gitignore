@@ -8,3 +8,8 @@ coverage/
 *.wat
 .vscode-test/
 .probe/fuzz-fail/
+
+# Release artifacts produced by vsce and pnpm pack
+*.vsix
+release-artifacts/
+target/

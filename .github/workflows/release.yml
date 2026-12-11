@@ -1,0 +1,149 @@
+# Cutting a release — the exact human steps
+# =========================================
+#
+#  1. Make sure master is green: `pnpm build && pnpm test` locally, CI green,
+#     and every probe OK (`node .probe/claimcheck.mjs`).
+#
+#  2. Update the CHANGELOG: move the [Unreleased] entries into a
+#     `## [0.1.0] - YYYY-MM-DD` section (Keep a Changelog format) and start a
+#     fresh empty `[Unreleased]`.
+#
+#  3. Check the version everywhere it lives — the release workflow re-checks
+#     every one of these against the tag and fails on any mismatch:
+#       - packages/compiler/package.json, packages/cli/package.json,
+#         packages/lsp/package.json, packages/playground/package.json,
+#         packages/vscode/package.json, packages/site/package.json
+#       - packages/compiler/src/index.ts (`export const VERSION = "..."`,
+#         the single source of truth; tools/versions.test.mjs enforces the
+#         package.json alignment at test time)
+#
+#  4. Commit, tag, and push both:
+#         git commit -am "release: 0.1.0"
+#         git tag -a v0.1.0 -m "rho 0.1.0"
+#         git push origin master v0.1.0
+#
+#  5. Watch the "Release" workflow run for the tag. It builds and tests,
+#     verifies the versions against the tag, publishes the four npm packages
+#     (@play-rho/compiler, @play-rho/cli, @play-rho/lsp,
+#     @play-rho/playground), packages the VS Code extension as a .vsix,
+#     packs the npm tarballs, and creates the GitHub Release with the .vsix
+#     and the four tarballs attached.
+#
+# Secrets required (Settings > Secrets and variables > Actions > Secrets):
+#   NPM_TOKEN  npm automation token with publish rights to the @play-rho
+#              scope. Set it once; every release uses it.
+#
+# Only github.com/play-rho/rho publishes (the publish job is gated on the
+# repository; a fork's tag push runs the tests and stops there). The website
+# deploy is pages.yml's job — triggered by the master push, not by the tag —
+# and stays separate from this file on purpose.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Build and test the tagged tree
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # pnpm/action-setup reads the version from the `packageManager` field.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: node .probe/claimcheck.mjs
+
+  publish:
+    name: Publish npm packages and create the release
+    needs: test
+    # A fork pushing a tag must not try to publish anywhere.
+    if: github.repository == 'play-rho/rho'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Every package.json version and the compiler's VERSION must equal the
+      # tag; a mismatch stops the release before anything is published.
+      - name: Verify versions match the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const tag = process.env.TAG.replace(/^v/, "");
+            const problems = [];
+            for (const pkg of ["compiler", "cli", "lsp", "playground", "vscode", "site"]) {
+              const manifest = JSON.parse(readFileSync(`packages/${pkg}/package.json`, "utf8"));
+              if (manifest.version !== tag) problems.push(`packages/${pkg}: ${manifest.version} != ${tag}`);
+            }
+            const source = readFileSync("packages/compiler/src/index.ts", "utf8");
+            const match = /export const VERSION = "(.+?)";/.exec(source);
+            if (!match || match[1] !== tag) problems.push(`compiler VERSION: ${match ? match[1] : "missing"} != ${tag}`);
+            if (problems.length > 0) {
+              console.error(`versions do not match tag ${process.env.TAG}:\n  ${problems.join("\n  ")}`);
+              process.exit(1);
+            }
+            console.log(`every version matches ${tag}`);
+          '
+
+      - run: pnpm build
+
+      # pnpm rewrites `workspace:^` dependency ranges to published `^x.y.z`
+      # ranges on publish; prepublishOnly builds and tests each package once
+      # more before its tarball leaves the machine.
+      - name: Publish the four packages to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: >
+          pnpm --filter @play-rho/compiler --filter @play-rho/cli
+          --filter @play-rho/lsp --filter @play-rho/playground
+          publish --access public --no-git-checks
+
+      # CI has network, so vsce can be fetched here; --no-dependencies keeps
+      # it from bundling node_modules (the extension has none in its payload).
+      - name: Package the VS Code extension
+        run: |
+          cd packages/vscode
+          npx --yes @vscode/vsce package --no-dependencies
+          mkdir -p ../../release-artifacts
+          cp rho-*.vsix ../../release-artifacts/
+
+      - name: Collect the npm tarballs
+        run: |
+          mkdir -p release-artifacts
+          pnpm --filter @play-rho/compiler --filter @play-rho/cli \
+            --filter @play-rho/lsp --filter @play-rho/playground \
+            pack --pack-destination release-artifacts
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" release-artifacts/* \
+            --title "rho $TAG" \
+            --notes "Published to npm: @play-rho/compiler, @play-rho/cli, @play-rho/lsp and @play-rho/playground. The editor extension is the .vsix; see the README for installing it."

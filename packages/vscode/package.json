@@ -5,6 +5,14 @@
   "version": "0.1.0",
   "publisher": "play-rho",
   "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/vscode"
+  },
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "bugs": "https://github.com/play-rho/rho/issues",
   "type": "commonjs",
   "engines": {
     "vscode": "^1.85.0"

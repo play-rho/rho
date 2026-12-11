@@ -346,14 +346,46 @@ it moves.
 
 | Command | Does |
 | --- | --- |
-| `rho build <file.rho> [-o <out.wasm>]` | Compile to a WebAssembly binary |
+| `rho build [<file.rho>] [-o <out.wasm>]` | Compile to a WebAssembly binary |
 | `rho check <file.rho>` | Type-check without emitting a module |
-| `rho run <file.rho> [--wasmtime]` | Compile and run `main()` |
+| `rho run [<file.rho>] [--wasmtime]` | Compile and run `main()` |
 | `rho test [paths...] [--list] [--wasmtime]` | Run `*.test.rho` files and check their headers |
 | `rho fmt [paths...] [--check]` | Format `*.rho` files in place, or check that they are formatted |
+| `rho init [<dir>] [--force]` | Scaffold a hello-world project (`rho new` is an alias) |
+| `rho package` | Zip the project's module, sources and manifest for distribution |
 
 The formatter never drops a comment. When it cannot place one without moving it, for example
 a comment inside an expression, it leaves the file untouched and says so.
+
+### Projects
+
+`rho build`, `rho run` and `rho test` also work on a whole project: when the working
+directory (or any directory above it) holds a `rho.toml` manifest, they act on the project
+the manifest describes, and with an explicit file argument they stay single-file commands.
+The manifest is TOML with one `[package]` table; `name`, `version` and `entry` all have
+defaults (the project directory's name, `0.1.0`, `src/main.rho`), while a misspelled key or
+a wrong-typed value is an error naming the line:
+
+```toml
+[package]
+name = "hello"
+version = "0.1.0"
+# entry = "src/main.rho"  # the default
+```
+
+`rho init <dir>` (or `rho init .` for the current directory, `rho new` as an alias)
+scaffolds a hello-world project — `rho.toml`, `src/main.rho`, a `.gitignore` for `/target` —
+refusing a non-empty directory without `--force`, and even `--force` only ever adds the
+missing scaffold files. Inside a project:
+
+- `rho build` writes the module to `target/<name>/<name>.wasm` (`-o` overrides the path).
+- `rho run` builds the entry and runs the built module; the manifest is found by walking up,
+  so any subdirectory of the project works.
+- `rho test` searches the whole project for `*.test.rho` files, rooted at the manifest.
+- `rho package` writes `target/package/<name>-<version>.zip` holding the compiled module,
+  the manifest, and exactly the sources that produced it. The archive is deterministic:
+  entries are sorted, stored uncompressed with a fixed timestamp, so two runs of the same
+  sources produce byte-identical zips.
 
 Beyond the showcased examples, `demo/` carries a complete JSON tool written in rho and
 tested through the real toolchain: a parser with positioned error values, a canonical
@@ -365,7 +397,7 @@ records the language workarounds the program needed.
 
 `rho fmt` takes any number of paths: each file argument is formatted as given, each directory
 is searched for `*.rho` files the way `rho test` searches for `*.test.rho` files (recursive,
-skipping `node_modules`, `build`, `dist` and hidden directories), and with no paths the current
+skipping `node_modules`, `build`, `dist`, `target` and hidden directories), and with no paths the current
 directory is searched. Every rewritten file is reported with a `formatted <path>` line and the
 run ends with a summary. `--check` writes nothing: each file that is not formatted — or holds a
 comment the formatter cannot place — is named with a one-line reason, and the exit status is 1
@@ -373,8 +405,9 @@ when any file fails the check.
 
 `rho test` is the test runner for the header convention the files in `examples/` already use.
 With no paths it walks the current directory for `*.test.rho` files — skipping `node_modules`,
-`build`, `dist` and hidden directories — and each path argument is one file to run as given or
-a directory to search the same way (`--list` only names what was found). Every file must
+`build`, `dist`, `target` and hidden directories — and each path argument is one file to run as given or
+a directory to search the same way (`--list` only names what was found). Inside a project the
+search is rooted at the `rho.toml` manifest instead of the current directory. Every file must
 compile and run without trapping; a `// expect:` header states what `main()` must return, and
 repeated `// expect-print:` lines state the program's whole stdout:
 
