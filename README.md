@@ -355,14 +355,6 @@ it moves.
 The formatter never drops a comment. When it cannot place one without moving it, for example
 a comment inside an expression, it leaves the file untouched and says so.
 
-Beyond the showcased examples, `demo/` carries a complete JSON tool written in rho and
-tested through the real toolchain: a parser with positioned error values, a canonical
-serializer (byte-sorted members, shortest round-trip floats via exact decimal
-conversion), and structural equality. `rho run demo/main.rho` shows it, `rho test demo/`
-runs its fixtures, and `tools/demo.test.mjs` — part of `pnpm test` — fuzzes its number
-handling against the host's JSON parser, runs both engines, and leak-checks. Its README
-records the language workarounds the program needed.
-
 `rho fmt` takes any number of paths: each file argument is formatted as given, each directory
 is searched for `*.rho` files the way `rho test` searches for `*.test.rho` files (recursive,
 skipping `node_modules`, `build`, `dist` and hidden directories), and with no paths the current
@@ -414,6 +406,23 @@ lives in the package's
 `analysis` entry, which is free of Node APIs and takes the compiler as a parameter — the
 playground imports the same module, so the browser editor and the server cannot drift apart.
 
+## Written in rho
+
+`demo/` holds production programs written in rho, each a real stdin→stdout tool with
+positioned diagnostics instead of traps, its own fixture file run by `rho test`, and a test
+harness in `tools/*.test.mjs` — part of every `pnpm test` — that compiles each program through
+the real toolchain, leak-checks it, runs both engines, and checks outputs against independent
+parsers on generated inputs. This is the production proof today: self-hosting (the compiler in
+rho) is 0.2.x and out of scope. Each tool's README records the language findings the program
+ran into.
+
+| Tool | Lines of rho | What it proves | How it is tested |
+| --- | --- | --- | --- |
+| [json](demo/README.md) | ~2,100 | Recursive parsing over an explicit container stack, exact decimal-to-double conversion (a small bignum on 30-bit limbs), a canonical serializer, structural equality | Fixture suite plus a ~250-case number fuzz against the host's JSON parser (`tools/demo.test.mjs`) |
+| [rholex](demo/rholex/README.md) | ~1,400 | A tokenizer for rho itself: the compiler's keyword table, numeric literal rules and maximal-munch operators, string interpolation with nested strings and comments, compiler-style recovery to a complete token stream | Every `.rho` file in the repo tokenizes cleanly; lexemes checked against the file's own bytes; a whitespace-normalized reconstruction re-lexes identically; malformed inputs of every diagnostic shape (`tools/rholex.test.mjs`) |
+| [csvjson](demo/csvjson/README.md) | ~390 | RFC 4180 CSV: quoted fields with embedded commas, newlines and escaped quotes; strict positioned errors; a complete-document-or-nothing error contract | 120 generated documents against an independent parser, byte-exact round trips, every error shape (`tools/csvjson.test.mjs`) |
+| [initool](demo/initool/README.md) | ~820 | INI sections, quoted and escaped values, duplicate keys with last-value-first-position, reopened sections merging, and a normalized-INI writer that is a round-trip fixed point | 120 generated documents against an independent parser, byte-exact `main(write(x)) == main(x)` and writer fixed point, every error shape (`tools/initool.test.mjs`) |
+
 ## Packages
 
 | Package | Path | What it is | Status |
@@ -441,6 +450,7 @@ your `PATH` it also times each module there.
 
 ```
 examples/          Showcased rho programs; examples/bench/ holds the benchmarks
+demo/              Production tools written in rho (see "Written in rho")
 packages/compiler  The compiler
 packages/cli       The rho command
 packages/lsp       The language server
@@ -448,7 +458,7 @@ packages/playground  Playground building blocks
 packages/vscode    VS Code extension
 packages/site      Website (landing page and playground), published to GitHub Pages
 bench/             Benchmark runner
-tools/             Shared build helpers and the tests for examples/ and this file
+tools/             Shared build helpers and the tests for examples/, demo/ and this file
 spec/              Language overview
 ```
 

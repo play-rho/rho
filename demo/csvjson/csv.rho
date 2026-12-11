@@ -79,7 +79,6 @@ fn fail(msg: string, line: i32, col: i32) -> Result[CsvPlan, CsvErr] {
   Result::Err(CsvErr { msg: msg, line: line, col: col })
 }
 
-
 // Push the index entry of the field that just closed: its segments
 // (if any) are already in segs for a quoted field; an unquoted field
 // leaves one range [fieldStart, pos) here when it has content.

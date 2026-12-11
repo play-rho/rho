@@ -161,7 +161,6 @@ struct Raw {
   msg: string,
 }
 
-
 // How many diagnostics one run prints before the note that the rest were
 // dropped (the stream still lexes to the end either way).
 fn diagLimit() -> i32 {
