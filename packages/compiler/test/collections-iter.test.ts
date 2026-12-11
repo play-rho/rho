@@ -1,0 +1,551 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { check, compile, instantiateRho } from "../src/index.js";
+
+/**
+ * Compile, statically verify RC balance, run `main`, and assert its return
+ * value AND that the program ends with zero live objects. Every runtime test
+ * in this file goes through here: iteration over collections is exactly the
+ * kind of path where a dropped or double-held reference hides, so leak safety
+ * is part of each assertion, not a separate test.
+ */
+async function runMain(
+  source: string,
+  expected: number | bigint,
+  wantOutput?: string,
+): Promise<string> {
+  const result = compile(source);
+  assert.equal(
+    result.ok,
+    true,
+    `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`,
+  );
+  assert.ok(result.wasm, "expected wasm output");
+  assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+
+  let out = "";
+  const instance = await instantiateRho(result.wasm.slice(), (t) => {
+    out += t;
+  });
+  const main = instance.exports["main"] as () => number | bigint;
+  const live = instance.exports["__rho_live_objects"] as () => number;
+  const value = main();
+  if (typeof expected === "bigint" || typeof value === "bigint") {
+    assert.equal(BigInt(value), BigInt(expected));
+  } else {
+    assert.equal(value, expected);
+  }
+  assert.equal(live(), 0, "program must end with zero live objects");
+  if (wantOutput !== undefined) {
+    assert.equal(out, wantOutput);
+  }
+  return out;
+}
+
+function reject(source: string, messagePart: string): void {
+  const result = check(source);
+  assert.equal(result.ok, false, "expected the program to be rejected");
+  assert.ok(
+    result.diagnostics.some((d) => d.message.includes(messagePart)),
+    JSON.stringify(result.diagnostics),
+  );
+}
+
+describe("collections: for over Set[T]", () => {
+  it("iterates a Set[i32], visiting each element once", async () => {
+    // 1 is added twice; the loop must see it once: 3 + 1 + 4 = 8.
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s: Set[i32] = set_new();
+        s.add(3);
+        s.add(1);
+        s.add(4);
+        s.add(1);
+        let mut sum = 0;
+        for x in s {
+          sum += x;
+        }
+        return sum;
+      }
+    `,
+      8,
+    );
+  });
+
+  it("iterates a Set[string] without leaking the elements", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s: Set[string] = set_new();
+        s.add("alpha");
+        s.add("beta");
+        s.add("alpha");
+        let mut n = 0;
+        for t in s {
+          n += t.len();
+        }
+        return n;
+      }
+    `,
+      9, // alpha (5) + beta (4); the second "alpha" is a no-op
+    );
+  });
+
+  it("concatenates a Set[string] into one string, leak-free", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s: Set[string] = set_new();
+        s.add("ab");
+        s.add("cde");
+        s.add("f");
+        s.add("ab");
+        let mut acc = "";
+        for t in s {
+          acc = acc + t;
+        }
+        return acc.len();
+      }
+    `,
+      6, // ab + cde + f; the second "ab" is a no-op
+    );
+  });
+
+  it("leaves an empty Set loop untouched", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s: Set[i32] = set_new();
+        let mut n = 7;
+        for x in s {
+          n = 99;
+        }
+        return n;
+      }
+    `,
+      7,
+    );
+  });
+
+  it("mutation during iteration cannot change the running snapshot", async () => {
+    // The snapshot is taken at loop entry: two iterations happen, the two
+    // elements added by the body only show up in the final len().
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s: Set[i32] = set_new();
+        s.add(1);
+        s.add(2);
+        let mut count = 0;
+        for x in s {
+          s.add(100 + count);
+          count += 1;
+        }
+        return count * 100 + s.len();
+      }
+    `,
+      204,
+    );
+  });
+
+  it("skips tombstones left by remove() (iteration = live elements only)", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s: Set[i32] = set_new();
+        for i in 0..30 {
+          s.add(i);
+        }
+        for i in 0..15 {
+          s.remove(i);
+        }
+        let mut sum = 0;
+        for x in s {
+          sum += x;
+        }
+        return sum;
+      }
+    `,
+      330, // 15 + 16 + ... + 29
+    );
+  });
+
+  it("iterates a 10k-element Set in one pass, ending at zero live objects", async () => {
+    await runMain(
+      `
+      fn main() -> i64 {
+        let s: Set[i32] = set_new();
+        for i in 0..10000 {
+          s.add(i);
+        }
+        let mut sum: i64 = 0;
+        for x in s {
+          sum += x as i64;
+        }
+        return sum;
+      }
+    `,
+      49995000n,
+    );
+  });
+
+  it("loops over a Set in a unit-returning function and prints each element", async () => {
+    // `print` order follows hash-table order, which is unspecified, so both
+    // orders are accepted; the leak check is the real point here.
+    const a = await runMain(
+      `
+      fn walk(s: Set[string]) {
+        for t in s {
+          print(t.len());
+        }
+      }
+      fn main() -> i32 {
+        let s: Set[string] = set_new();
+        s.add("xy");
+        s.add("z");
+        walk(s);
+        return 0;
+      }
+    `,
+      0,
+    );
+    assert.ok(a === "21" || a === "12", `unexpected print order: ${JSON.stringify(a)}`);
+  });
+});
+
+describe("collections: for over Bytes", () => {
+  it("yields each byte, masked to 8 bits", async () => {
+    // 300 pushes as byte 44 (300 & 255); 255 stays 255.
+    await runMain(
+      `
+      fn main() -> i32 {
+        let b = bytes_new();
+        b.push(10);
+        b.push(20);
+        b.push(30);
+        b.push(255);
+        b.push(300);
+        let mut sum: i32 = 0;
+        for v in b {
+          sum += v as i32;
+        }
+        return sum;
+      }
+    `,
+      359, // 10 + 20 + 30 + 255 + 44
+    );
+  });
+
+  it("an empty Bytes buffer runs the loop zero times", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let b = bytes_new();
+        let mut n = 7;
+        for v in b {
+          n = 99;
+        }
+        return n;
+      }
+    `,
+      7,
+    );
+  });
+
+  it("appends made by the body do not extend the iteration", async () => {
+    // Like array iteration, the element count is read once at loop entry;
+    // bytes pushed by the body land in the buffer but are not visited by the
+    // running loop.
+    await runMain(
+      `
+      fn main() -> i64 {
+        let b = bytes_new();
+        b.push(1);
+        b.push(2);
+        let mut sum: i64 = 0;
+        for v in b {
+          sum += v as i64;
+          b.push(5);
+        }
+        return sum * 10 + b.len() as i64;
+      }
+    `,
+      34n, // loop saw 1 + 2 = 3; the buffer holds 4 bytes afterwards
+    );
+  });
+});
+
+describe("collections: Map.keys() and Map.values()", () => {
+  it("sum over keys() and values() is order-independent", async () => {
+    await runMain(
+      `
+      fn main() -> i64 {
+        let m: Map[i32, i32] = map_new();
+        m.set(4, 40);
+        m.set(2, 20);
+        m.set(9, 90);
+        m.set(4, 41);
+        let mut ks: i64 = 0;
+        for k in m.keys() {
+          ks += k as i64;
+        }
+        let mut vs: i64 = 0;
+        for v in m.values() {
+          vs += v as i64;
+        }
+        return ks * 1000 + vs;
+      }
+    `,
+      15151n, // keys 4+2+9 = 15 (the overwritten 4 counts once), values 41+20+90 = 151
+    );
+  });
+
+  it("keys() of a string-keyed map holds strong refs and leaks nothing", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[string, i32] = map_new();
+        m.set("a", 5);
+        m.set("bb", 7);
+        m.set("ccc", 9);
+        let mut sum = 0;
+        for k in m.keys() {
+          sum += k.len();
+        }
+        for v in m.values() {
+          sum += v;
+        }
+        return sum;
+      }
+    `,
+      27, // key lengths 1+2+3 = 6, values 5+7+9 = 21
+    );
+  });
+
+  it("keys() contains the same multiset as an elementarily built sorted array", async () => {
+    // Order is hash-table order and unspecified, so the check matches each
+    // entry of a sorted expectation (built by pushing 0..9) exactly once.
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[i32, i32] = map_new();
+        for i in 0..10 {
+          m.set(i, i * i);
+        }
+        let expected: Array[i32] = array_new();
+        for i in 0..10 {
+          expected.push(i);
+        }
+        let ks = m.keys();
+        if ks.len() != expected.len() {
+          return 0;
+        }
+        let mut matches = 0;
+        for e in expected {
+          let mut seen = 0;
+          for k in ks {
+            if k == e {
+              seen += 1;
+            }
+          }
+          if seen == 1 {
+            matches += 1;
+          }
+        }
+        let mut vsum = 0;
+        for v in m.values() {
+          vsum += v;
+        }
+        if matches == 10 && vsum == 285 {
+          1
+        } else {
+          0
+        }
+      }
+    `,
+      1,
+    );
+  });
+
+  it("mutation during keys() iteration does not affect the snapshot", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[i32, i32] = map_new();
+        m.set(1, 10);
+        m.set(2, 20);
+        let mut count = 0;
+        let mut sum = 0;
+        for k in m.keys() {
+          sum += k;
+          m.set(100 + count, count);
+          count += 1;
+        }
+        return count * 1000 + sum * 10 + m.len();
+      }
+    `,
+      2034, // count 2, key sum 3, map grew to 4 entries (100, 101 added)
+    );
+  });
+
+  it("an empty map yields empty keys() and values()", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[string, i32] = map_new();
+        let mut n = 7;
+        for k in m.keys() {
+          n = 99;
+        }
+        for v in m.values() {
+          n = 99;
+        }
+        return n;
+      }
+    `,
+      7,
+    );
+  });
+
+  it("keys() of a 10k map sums in one pass, ending at zero live objects", async () => {
+    await runMain(
+      `
+      fn main() -> i64 {
+        let m: Map[i32, i32] = map_new();
+        for i in 0..10000 {
+          m.set(i, 1);
+        }
+        let mut sum: i64 = 0;
+        for k in m.keys() {
+          sum += k as i64;
+        }
+        return sum;
+      }
+    `,
+      49995000n,
+    );
+  });
+
+  it("the standalone map_keys form returns the same snapshot array", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[i32, i32] = map_new();
+        m.set(4, 40);
+        m.set(2, 20);
+        let ks = map_keys(m);
+        let mut sum = 0;
+        for k in ks {
+          sum += k;
+        }
+        return sum;
+      }
+    `,
+      6,
+    );
+  });
+});
+
+describe("collections: iteration rejections", () => {
+  it("rejects for over a Map directly (iterate keys()/values() instead)", () => {
+    reject(
+      `
+      fn main() -> i32 {
+        let m: Map[string, i32] = map_new();
+        for x in m {
+          0;
+        }
+        0
+      }
+    `,
+      "cannot iterate a value of type 'Map[string, i32]'",
+    );
+  });
+
+  it("rejects keys()/values() with arguments or on a non-map receiver", () => {
+    reject(
+      `
+      fn main() -> i32 {
+        let m: Map[string, i32] = map_new();
+        for k in m.keys(1) {
+          0;
+        }
+        0
+      }
+    `,
+      "type 'Map[string, i32]' has no method 'keys'",
+    );
+    reject(
+      `
+      fn main() -> i32 {
+        let s: Set[i32] = set_new();
+        for k in s.keys() {
+          0;
+        }
+        0
+      }
+    `,
+      "type 'Set[i32]' has no method 'keys'",
+    );
+  });
+
+  it("rejects map_keys over a non-map", () => {
+    reject(
+      `
+      fn main() -> i32 {
+        let s: Set[i32] = set_new();
+        let ks = map_keys(s);
+        0
+      }
+    `,
+      "map_keys expects Map[K, V], found 'Set[i32]'",
+    );
+  });
+});
+
+describe("collections: iteration compiles to balanced RC", () => {
+  it("a Set[string] parameter iterated in a helper verifies statically", () => {
+    // The loop lives in a function taking the set as a consumed parameter,
+    // exercising the parameter-frame drop path around the hidden snapshot.
+    const src = `
+      fn count(s: Set[string]) -> i32 {
+        let mut n = 0;
+        for t in s {
+          n += t.len();
+        }
+        n
+      }
+      fn main() -> i32 {
+        let s: Set[string] = set_new();
+        s.add("xy");
+        s.add("z");
+        count(s)
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, JSON.stringify(result.rcVerify));
+  });
+
+  it("a for loop over a Set in a unit-returning function verifies statically", () => {
+    // Unit functions with loops were historically where RC balance broke
+    // first, so the snapshot path gets the same scrutiny here.
+    const src = `
+      fn walk(s: Set[string]) {
+        for t in s {
+          print(t.len());
+        }
+      }
+      fn main() -> i32 {
+        let s: Set[string] = set_new();
+        s.add("xy");
+        walk(s);
+        return 0;
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, JSON.stringify(result.rcVerify));
+  });
+});

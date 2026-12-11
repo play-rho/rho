@@ -1,0 +1,3720 @@
+/**
+ * Lowering: checked AST -> mid-level IR.
+ *
+ * Expressions are evaluated into fresh local slots; heap-typed temporaries hold
+ * owned references. The RC pass (`rc.ts`) later makes ownership transfers and
+ * scope-end releases explicit by inserting Dup/Drop instructions.
+ */
+
+import {
+  AssignOp,
+  AssignStmt,
+  AssignTarget,
+  BinaryExpr,
+  BinaryOp,
+  BlockExpr,
+  CallExpr,
+  CastExpr,
+  ClosureExpr,
+  Expr,
+  FieldExpr,
+  FnDecl,
+  ForStmt,
+  IdentExpr,
+  IfExpr,
+  InterpStringExpr,
+  MatchArm,
+  MatchExpr,
+  Pattern,
+  Stmt,
+  StructLitExpr,
+  TryExpr,
+  UnaryExpr,
+  WhileStmt,
+  LetStmt,
+  ReturnStmt,
+} from "./ast.js";
+import {
+  BuiltinCallInfo,
+  blockDiverges,
+  CheckResult,
+  ClosureCapture,
+  EnumCtorInfo,
+  FnCallInfo,
+  FnValueInfo,
+  MethodValueInfo,
+  PatternInfo,
+} from "./checker.js";
+import {
+  IrArgConv,
+  IrBinOp,
+  IrClosureCapture,
+  IrEnumPayload,
+  IrFieldInit,
+  IrFunc,
+  IrInstr,
+  IrLocal,
+  InterpPieceKind,
+  IrModule,
+  STRING_POOL_BASE,
+} from "./ir.js";
+import {
+  ARRAY_HEAP_TYPE_TAG,
+  STRING_TYPE_TAG,
+  ARRAY_TYPE_TAG,
+  ClosureDef,
+  FieldLayout,
+  FnSignature,
+  FnType,
+  MAP_KHEAP_TYPE_TAG,
+  MAP_KVHEAP_TYPE_TAG,
+  MAP_TYPE_TAG,
+  MAP_VHEAP_TYPE_TAG,
+  RhoType,
+  SET_HEAP_TYPE_TAG,
+  SET_TYPE_TAG,
+  StructDef,
+  WasmVal,
+  isHeap,
+  wasmOf,
+} from "./types.js";
+
+const BINARY_IR_OP: Record<BinaryOp, IrBinOp> = {
+  "+": "add",
+  "-": "sub",
+  "*": "mul",
+  "/": "div",
+  "%": "rem",
+  "&": "and",
+  "|": "or",
+  "^": "xor",
+  "<<": "shl",
+  // ">>" is chosen per left type in lowerBinary (byte shifts logically,
+  // i32/i64 arithmetically); this entry keeps the Record total.
+  ">>": "shr_s",
+  "==": "eq",
+  "!=": "ne",
+  "<": "lt",
+  "<=": "le",
+  ">": "gt",
+  ">=": "ge",
+  "&&": "add", // unused: logical operators are short-circuited
+  "||": "add",
+};
+
+/**
+ * IR operator for a right shift on `left`'s type: `byte` holds unsigned 8-bit
+ * values, so `>>` shifts in zeros (`shr_u`); i32 and i64 are signed, so `>>`
+ * propagates the sign bit (`shr_s`).
+ */
+function irOpForRightShift(left: RhoType): IrBinOp {
+  return left.kind === "prim" && left.name === "byte" ? "shr_u" : "shr_s";
+}
+
+/** The IR operator each compound assignment lowers to (except `=` and string `+=`). */
+function irOpForCompoundAssign(op: AssignOp, targetType: RhoType): IrBinOp | undefined {
+  switch (op) {
+    case "+=":
+      return "add";
+    case "-=":
+      return "sub";
+    case "*=":
+      return "mul";
+    case "/=":
+      return "div";
+    case "%=":
+      return "rem";
+    case "&=":
+      return "and";
+    case "|=":
+      return "or";
+    case "^=":
+      return "xor";
+    case "<<=":
+      return "shl";
+    case ">>=":
+      return irOpForRightShift(targetType);
+    default:
+      return undefined;
+  }
+}
+
+/** True for the operators whose result on a `byte` left operand must be masked to 8 bits. */
+function masksByteResult(op: BinaryOp): boolean {
+  switch (op) {
+    case "+":
+    case "-":
+    case "*":
+    case "/":
+    case "%":
+    case "&":
+    case "|":
+    case "^":
+    case "<<":
+    case ">>":
+      return true;
+    default:
+      return false;
+  }
+}
+
+function isByteType(type: RhoType): boolean {
+  return type.kind === "prim" && type.name === "byte";
+}
+
+function isUnitType(type: RhoType): boolean {
+  return type.kind === "prim" && type.name === "unit";
+}
+
+/**
+ * Collection slots hold a value at its Wasm width: i64 elements and map
+ * values use the `8`-suffixed runtime variants with i64 params/results, f64
+ * ones the `8f`-suffixed variants with f64 params/results (both 8-byte slots;
+ * see the slot-law notes in wasm/emit.ts), everything else keeps the 4-byte
+ * word-slot helpers. Map keys are unaffected — they already ride the hash
+ * table's 8-byte key field as (lo, hi) halves. For the map snapshot helpers
+ * the suffix composes: the picked entry type gives the `8`/`8f` and a
+ * wide-valued table adds `_v8` (the 24-byte slot stride).
+ */
+function slotSuffix(type: RhoType | undefined): string {
+  if (type === undefined) return "";
+  const wasm = wasmOf(type);
+  return wasm === "i64" ? "8" : wasm === "f64" ? "8f" : "";
+}
+
+/**
+ * Suffix for the hash-table helpers that depend only on the slot byte width —
+ * `rho_map_new8` / `rho_map_has8` / `rho_map_remove8` and the snapshot `_v8`
+ * table-stride marker. Both wide value types (i64, f64) share the one `8`
+ * body; narrow values keep the unsuffixed form.
+ */
+function wideSlotSuffix(type: RhoType | undefined): string {
+  return slotSuffix(type) === "" ? "" : "8";
+}
+
+const BOOL_TYPE: RhoType = { kind: "prim", name: "bool", wasm: "i32", heap: false };
+const I32_TYPE: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
+const BYTE_TYPE: RhoType = { kind: "prim", name: "byte", wasm: "i32", heap: false };
+const CHAR_TYPE: RhoType = { kind: "prim", name: "char", wasm: "i32", heap: false };
+const STRING_TYPE: RhoType = { kind: "prim", name: "string", wasm: "i32", heap: true };
+
+/** Closure object offset of the hoisted body's funcref-table slot. */
+const CLOSURE_SLOT_OFFSET = 12;
+
+function isStringType(type: RhoType): boolean {
+  return type.kind === "prim" && type.name === "string";
+}
+
+/** The cell struct behind a boxed capture's env slot type (a struct type). */
+function cellDefOf(type: RhoType): StructDef | undefined {
+  return type.kind === "struct" ? type.def : undefined;
+}
+
+/**
+ * The loop a `break` / `continue` currently applies to. Plain `while` needs no
+ * bookkeeping (its condition is re-evaluated at the top), but the desugared
+ * `for` loops must advance their counter or index even when the body jumps
+ * back with `continue`.
+ */
+interface LoopCtx {
+  kind: "while" | "forRange" | "forArray";
+  /** forRange: the counter local; forArray: the index local. */
+  cursor?: IrLocal | undefined;
+  /** forRange inclusive: the end bound, for the "last iteration" guard. */
+  end?: IrLocal | undefined;
+  inclusive?: boolean | undefined;
+}
+
+/**
+ * Scope entry for a name captured by the closure body being lowered: the
+ * value lives in the environment object at `offset`, not in a local. Reads
+ * load from `$env + offset` (heap captures get an RC-dup'd reference; the
+ * capture slot itself stays owned by the closure object).
+ *
+ * A boxed (mutably captured) capture's env slot holds a strong reference to
+ * the variable's shared heap cell; reads and writes go through that cell.
+ */
+interface CaptureSlot {
+  capture: true;
+  offset: number;
+  type: RhoType;
+  /** True when the slot holds a shared mutable cell (boxed capture). */
+  boxed?: boolean;
+  /** For a boxed capture: the value type inside the cell and its layout. */
+  valueType?: RhoType;
+  cellDef?: StructDef;
+}
+
+/**
+ * Scope entry for a `let mut` variable boxed into a heap cell because a
+ * closure captured it mutably. `local` holds the cell pointer (its IR type is
+ * the cell struct); every read and write of the variable routes through the
+ * cell's single field, both in the enclosing function and in closures.
+ */
+interface CellSlot {
+  cell: true;
+  /** IrLocal index holding the cell pointer. */
+  local: number;
+  /** Type of the boxed value (the variable's declared type). */
+  valueType: RhoType;
+  /** Layout of the cell struct (its single field's offset and drop info). */
+  cellDef: StructDef;
+}
+
+type ScopeEntry = IrLocal | CaptureSlot | CellSlot;
+
+/**
+ * A closure expression site awaiting hoisting into its own module-level
+ * function `(env, params...) -> ret`.
+ */
+interface PendingClosure {
+  /** Hoisted function name; also the funcref-table entry for the site. */
+  name: string;
+  expr: ClosureExpr;
+  fnType: FnType;
+  layout: ClosureDef;
+  captures: ClosureCapture[];
+}
+
+/** The runtime function turning a value of `type` into its text. */
+/** The runtime formatter for each scalar concat piece kind (used only where a
+ * lone scalar piece has no sibling to ride into a concat with). */
+const FORMATTER_FOR_KIND: Record<InterpPieceKind, string> = {
+  str: "",
+  i32: "rho_fmt_i32",
+  byte: "rho_fmt_byte",
+  i64: "rho_fmt_i64",
+  char: "rho_fmt_char",
+};
+
+function textFormatter(type: RhoType): string | undefined {
+  if (type.kind !== "prim") return undefined;
+  switch (type.name) {
+    case "i32":
+      return "rho_fmt_i32";
+    case "byte":
+      return "rho_fmt_byte";
+    case "i64":
+      return "rho_fmt_i64";
+    case "char":
+      return "rho_fmt_char";
+    case "f32":
+      return "rho_fmt_f32";
+    case "f64":
+      return "rho_fmt_f64";
+    default:
+      return undefined;
+  }
+}
+
+/** The direct print helper that formats `type` without a heap string, or
+ * undefined when the type keeps the text path (strings, floats, bools,
+ * non-primitives — see evalAsText). */
+function printDirectHelper(type: RhoType): string | undefined {
+  if (type.kind !== "prim") return undefined;
+  switch (type.name) {
+    case "i32":
+      return "rho_print_i32";
+    case "byte":
+      return "rho_print_byte";
+    case "i64":
+      return "rho_print_i64";
+    case "char":
+      return "rho_print_char";
+    default:
+      return undefined;
+  }
+}
+
+class Lowerer {
+  private readonly check: CheckResult;
+  readonly poolBytes: number[] = [];
+  readonly poolEntries = new Map<string, { offset: number; len: number }>();
+
+  // Per-function state
+  private locals: IrLocal[] = [];
+  private emitList: IrInstr[] = [];
+  private scopes: Map<string, ScopeEntry>[] = [new Map()];
+  private tempCount = 0;
+  /** Innermost first: the loops whose bodies are being lowered. */
+  private loopStack: LoopCtx[] = [];
+  /** Signature of the function currently being lowered. */
+  currentSig: FnSignature | undefined;
+  /**
+   * The `$env` parameter while a hoisted closure body is being lowered; reads
+   * of capture names load their slots from this object.
+   */
+  private currentEnvLocal: IrLocal | undefined;
+  /**
+   * Devirtualization facts for the function being lowered: plain-local index
+   * -> hoisted callee name. A fact is set only when the local was initialized
+   * straight from a closure / method-value / fn-ref allocation made in this
+   * frame, so the object's funcref slot (and capture layout) is statically
+   * known. Every use that could change or lose that value kills the fact:
+   * reassignment, any expression use other than being a call's callee
+   * (arguments, stores, returns, captures — the value may escape), and any
+   * reassignment carried by a loop the local is used in. Cleared with the
+   * per-function state.
+   */
+  private readonly devirtFacts = new Map<number, string>();
+  /**
+   * Local index -> hoisted closure body name for values allocated by an
+   * `allocClosure` emitted in this frame (closure sites, method values,
+   * fn-reference thunks). Lets a `let` adopt the provenance of its init temp;
+   * indices are never reused within a function, so entries cannot alias.
+   */
+  private readonly closureProvenance = new Map<number, string>();
+
+  // Module-level closure state (funcref table + hoisted bodies)
+  /** Funcref table: slot i holds the function named here. */
+  readonly table: string[] = [];
+  /** Closure expression sites awaiting hoisting, in site order. */
+  readonly pendingClosures: PendingClosure[] = [];
+  /** Hoisted closure bodies and fn-reference thunks, in creation order. */
+  readonly hoistedFuncs: IrFunc[] = [];
+  private closureCounter = 0;
+  /** Top-level function name -> funcref slot/name of its (shared) thunk. */
+  private readonly fnRefSlots = new Map<string, { slot: number; name: string }>();
+  /** Mangled method name -> funcref slot/name of its (shared) method-value body. */
+  private readonly methodValueSlots = new Map<string, { slot: number; name: string }>();
+
+  constructor(check: CheckResult) {
+    this.check = check;
+  }
+
+  // ------------------------------------------------------------------
+  // Helpers
+  // ------------------------------------------------------------------
+
+  private typeOf(expr: Expr): RhoType {
+    return this.check.typeOf.get(expr) ?? { kind: "error" };
+  }
+
+  private pushScope(): void {
+    this.scopes.push(new Map());
+  }
+
+  private popScope(): void {
+    this.scopes.pop();
+  }
+
+  private declareInScope(name: string, entry: ScopeEntry): void {
+    this.scopes[this.scopes.length - 1]!.set(name, entry);
+  }
+
+  private lookupEntry(name: string): ScopeEntry | undefined {
+    for (let i = this.scopes.length - 1; i >= 0; i--) {
+      const found = this.scopes[i]!.get(name);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+
+  private lookupLocal(name: string): IrLocal | undefined {
+    const entry = this.lookupEntry(name);
+    return entry !== undefined && !("capture" in entry) && !("cell" in entry) ? entry : undefined;
+  }
+
+  private isAggregateType(type: RhoType): boolean {
+    return type.kind === "struct" || type.kind === "enum";
+  }
+
+  private makeLocal(type: RhoType, name: string | undefined, isParam: boolean, isTemp: boolean): IrLocal {
+    const wasm = wasmOf(type);
+    const local: IrLocal =
+      name !== undefined
+        ? {
+            index: this.locals.length,
+            name,
+            type,
+            wasm,
+            heap: isHeap(type),
+            isParam,
+            isTemp,
+          }
+        : {
+            index: this.locals.length,
+            type,
+            wasm,
+            heap: isHeap(type),
+            isParam,
+            isTemp,
+          };
+    this.locals.push(local);
+    return local;
+  }
+
+  private newTemp(type: RhoType, label: string): IrLocal {
+    this.tempCount++;
+    return this.makeLocal(type, `$t${this.tempCount}.${label}`, false, true);
+  }
+
+  private emit(instr: IrInstr): void {
+    this.emitList.push(instr);
+  }
+
+  /** Evaluate `expr` into a fresh temp and return it (undefined for unit). */
+  private evalToTemp(expr: Expr, label: string, completedReturns = false): IrLocal | undefined {
+    const type = this.typeOf(expr);
+    if (isUnitType(type)) {
+      this.evalExpr(expr, undefined);
+      return undefined;
+    }
+    const temp = this.newTemp(type, label);
+    this.evalExpr(expr, temp, completedReturns);
+    return temp;
+  }
+
+  private addString(value: string): { offset: number; len: number } {
+    const existing = this.poolEntries.get(value);
+    if (existing !== undefined) return existing;
+    const encoded = Array.from(new TextEncoder().encode(value));
+    // Every literal becomes a complete string OBJECT in the static pool whose
+    // strong-rc header carries the immortal sentinel: dup and drop are no-ops
+    // on it and in-place concat refuses it, so the literal never heap-freys
+    // and every mention shares one copy. Layout mirrors the heap object:
+    // strong_rc, weak_rc, type tag, len, capacity, then the UTF-8 bytes,
+    // padded so the next object starts 4-byte aligned.
+    const offset = this.poolBytes.length;
+    const immortal: number[] = [
+      ...i32LeBytes(IMMORTAL_RC),
+      0, 0, 0, 0, // weak_rc
+      ...i32LeBytes(STRING_TYPE_TAG),
+      ...i32LeBytes(encoded.length),
+      ...i32LeBytes(encoded.length), // capacity
+      ...encoded,
+    ];
+    while (immortal.length % 4 !== 0) immortal.push(0);
+    this.poolBytes.push(...immortal);
+    const entry = { offset, len: encoded.length };
+    this.poolEntries.set(value, entry);
+    return entry;
+  }
+
+  /** Read a local's current value into a fresh temp. */
+  private readLocal(local: IrLocal, label: string): IrLocal | undefined {
+    if (local.wasm === "none") return undefined;
+    const temp = this.newTemp(local.type, `read${label}`);
+    this.emit({ k: "loadLocal", dst: temp.index, src: local.index, wasm: local.wasm });
+    return temp;
+  }
+
+  /** Emit into a separate instruction list. */
+  private intoList<T>(list: IrInstr[], fn: () => T): T {
+    const outer = this.emitList;
+    this.emitList = list;
+    try {
+      return fn();
+    } finally {
+      this.emitList = outer;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Functions
+  // ------------------------------------------------------------------
+
+  lowerFunction(decl: FnDecl, sig: FnSignature): IrFunc {
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = sig;
+    this.currentEnvLocal = undefined;
+    this.devirtFacts.clear();
+    this.closureProvenance.clear();
+
+    const params: IrLocal[] = [];
+    for (const param of sig.params) {
+      const local = this.makeLocal(param.type, param.name, true, false);
+      params.push(local);
+      this.declareInScope(param.name, local);
+    }
+
+    this.lowerFnBody(decl.body);
+
+    // Guarantee Wasm stack validity at function end for non-unit return types
+    // when all paths return via nested `if`/`match` branches.
+    const wasmRet = wasmOf(sig.returnType);
+    const last = this.emitList[this.emitList.length - 1];
+    if (wasmRet !== "none" && last?.k !== "return" && last?.k !== "unreachable") {
+      this.emit({ k: "unreachable" });
+    }
+
+    return {
+      name: sig.name,
+      params,
+      locals: this.locals,
+      retType: sig.returnType,
+      wasmRet,
+      body: this.emitList,
+      declSpan: decl.nameSpan,
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // Closures and function values
+  //
+  // Representation (see also ClosureDef in types.ts and the drop dispatch in
+  // wasm/emit.ts):
+  //
+  //   closure object: +0/+4 strong/weak RC, +8 type tag (capture-layout id),
+  //   +12 funcref-table slot of the hoisted body, captures packed from +16
+  //   like struct fields (i64/f64 8-aligned).
+  //
+  // - Each closure EXPRESSION site claims one table slot and one hoisted
+  //   module-level function `closure$N(env, params...) -> ret`; the body reads
+  //   captures from `$env` at their layout offsets.
+  // - A bare reference to a top-level function (`let f = twice;`) produces the
+  //   same closure-object shape with zero captures and a shared per-(function,
+  //   signature) thunk `fnref$...(env, params) { return twice(params) }`,
+  //   since top-level functions take no env parameter themselves.
+  // - Calling a function-typed value loads the table slot from +12 and
+  //   dispatches with `call_indirect` (type = [env, params...] -> ret); the
+  //   call consumes an env reference, so the caller dups the value first.
+  //
+  // Capture sourcing at a site, mirroring the checker's discipline:
+  // - From a plain local, struct/enum captures MOVE (storeLocal consumes the
+  //   variable; the checker has invalidated it), everything else is copied or
+  //   RC-dup'd (loadLocal).
+  // - From an enclosing closure's capture slot, captures always take a fresh
+  //   reference (loadField with heap:true; the RC pass turns that into a
+  //   dupReg) so the outer env keeps its own reference.
+  // ------------------------------------------------------------------
+
+  /** Claim the funcref-table slot (and pending hoist) for a closure site. */
+  private claimClosureSlot(
+    expr: ClosureExpr,
+    fnType: FnType,
+    layout: ClosureDef,
+    captures: { name: string; type: RhoType }[],
+  ): { slot: number; name: string } {
+    const name = `closure$${this.closureCounter++}`;
+    const slot = this.table.length;
+    this.table.push(name);
+    this.pendingClosures.push({ name, expr, fnType, layout, captures });
+    return { slot, name };
+  }
+
+  /** Funcref slot of the shared thunk wrapping a top-level function. */
+  private fnRefSlot(info: FnValueInfo): { slot: number; name: string } {
+    const existing = this.fnRefSlots.get(info.fnName);
+    if (existing !== undefined) return existing;
+    const slot = this.table.length;
+    const thunkName = `fnref$${info.fnName}$${slot}`;
+    this.table.push(thunkName);
+    this.hoistedFuncs.push(this.buildFnRefThunk(thunkName, info));
+    const entry = { slot, name: thunkName };
+    this.fnRefSlots.set(info.fnName, entry);
+    return entry;
+  }
+
+  /**
+   * Funcref slot of the shared hoisted body behind every method value of one
+   * impl method: `(env, p1..pn) { return Type__op(load env+16, p1..pn); }`.
+   */
+  private methodValueSlot(info: MethodValueInfo): { slot: number; name: string } {
+    const existing = this.methodValueSlots.get(info.fnName);
+    if (existing !== undefined) return existing;
+    const slot = this.table.length;
+    const thunkName = `mval$${info.fnName}$${slot}`;
+    this.table.push(thunkName);
+    this.hoistedFuncs.push(this.buildMethodValueThunk(thunkName, info));
+    const entry = { slot, name: thunkName };
+    this.methodValueSlots.set(info.fnName, entry);
+    return entry;
+  }
+
+  /**
+   * `fnref$...(env, p1..pn) { return target(p1..pn); }`: adapts a top-level
+   * function (no env parameter) to the closure calling convention. The env
+   * parameter is owned and dropped by the RC pass at frame end; the target
+   * consumes the forwarded arguments directly. Thunks can be built while
+   * another function is being lowered (a fn value inside an expression), so
+   * the per-function lowering state is saved and restored around the build.
+   */
+  private buildFnRefThunk(name: string, info: FnValueInfo): IrFunc {
+    const saved = {
+      locals: this.locals,
+      emitList: this.emitList,
+      scopes: this.scopes,
+      tempCount: this.tempCount,
+      loopStack: this.loopStack,
+      sig: this.currentSig,
+      env: this.currentEnvLocal,
+    };
+    const sig = this.check.functions.get(info.fnName);
+    const retType = sig?.returnType ?? this.check.ctx.unit;
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = {
+      name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: retType,
+      declSpan: { start: 0, end: 0 },
+    };
+    this.currentEnvLocal = undefined;
+
+    const envLocal = this.makeLocal(info.fnType, "$env", true, false);
+    const params: IrLocal[] = [envLocal];
+    for (const p of sig?.params ?? []) {
+      const local = this.makeLocal(p.type, p.name, true, false);
+      params.push(local);
+      this.declareInScope(p.name, local);
+    }
+    const args = params.slice(1).map((l) => l.index);
+    if (wasmOf(retType) !== "none") {
+      const retTemp = this.newTemp(retType, "thunkRet");
+      this.emit({ k: "call", dst: retTemp.index, func: info.fnName, args });
+      this.emit({ k: "return", src: retTemp.index });
+    } else {
+      this.emit({ k: "call", func: info.fnName, args });
+      this.emit({ k: "return" });
+    }
+    const thunk: IrFunc = {
+      name,
+      params,
+      locals: this.locals,
+      retType,
+      wasmRet: wasmOf(retType),
+      body: this.emitList,
+    };
+    this.locals = saved.locals;
+    this.emitList = saved.emitList;
+    this.scopes = saved.scopes;
+    this.tempCount = saved.tempCount;
+    this.loopStack = saved.loopStack;
+    this.currentSig = saved.sig;
+    this.currentEnvLocal = saved.env;
+    return thunk;
+  }
+
+  /**
+   * `mval$...(env, p1..pn) { return Type__op(recv, p1..pn); }`: the hoisted
+   * body behind every method value of one impl method. The receiver is the
+   * method value's only capture, read from the env at its capture offset with
+   * a fresh reference (a dup for heap receivers, a plain load for values), so
+   * the env's own reference survives every call and the receiver lives as long
+   * as the method value does. Like fn-reference thunks, these can be built
+   * while another function is being lowered, so the per-function state is
+   * saved and restored around the build.
+   */
+  private buildMethodValueThunk(name: string, info: MethodValueInfo): IrFunc {
+    const saved = {
+      locals: this.locals,
+      emitList: this.emitList,
+      scopes: this.scopes,
+      tempCount: this.tempCount,
+      loopStack: this.loopStack,
+      sig: this.currentSig,
+      env: this.currentEnvLocal,
+    };
+    const methodSig = this.check.functions.get(info.fnName);
+    const retType = methodSig?.returnType ?? info.fnType.ret;
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = {
+      name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: retType,
+      declSpan: { start: 0, end: 0 },
+    };
+    this.currentEnvLocal = undefined;
+
+    const envLocal = this.makeLocal(info.fnType, "$env", true, false);
+    const params: IrLocal[] = [envLocal];
+    for (const p of info.fnType.params) {
+      const local = this.makeLocal(p, "$arg", true, false);
+      params.push(local);
+    }
+    const layout = this.check.ctx.closureLayout([info.recvType]);
+    const captureOffset = layout.captures[0]?.offset ?? CLOSURE_SLOT_OFFSET + 4;
+    const recv = this.newTemp(info.recvType, "mvalRecv");
+    this.emit({
+      k: "loadField",
+      dst: recv.index,
+      local: envLocal.index,
+      offset: captureOffset,
+      wasm: wasmOf(info.recvType) as WasmVal,
+      heap: isHeap(info.recvType),
+    });
+    const args = [recv.index, ...params.slice(1).map((l) => l.index)];
+    if (wasmOf(retType) !== "none") {
+      const retTemp = this.newTemp(retType, "mvalRet");
+      this.emit({ k: "call", dst: retTemp.index, func: info.fnName, args });
+      this.emit({ k: "return", src: retTemp.index });
+    } else {
+      this.emit({ k: "call", func: info.fnName, args });
+      this.emit({ k: "return" });
+    }
+    const thunk: IrFunc = {
+      name,
+      params,
+      locals: this.locals,
+      retType,
+      wasmRet: wasmOf(retType),
+      body: this.emitList,
+    };
+    this.locals = saved.locals;
+    this.emitList = saved.emitList;
+    this.scopes = saved.scopes;
+    this.tempCount = saved.tempCount;
+    this.loopStack = saved.loopStack;
+    this.currentSig = saved.sig;
+    this.currentEnvLocal = saved.env;
+    return thunk;
+  }
+
+  /** Lower one hoisted closure body: `(env, params...) -> ret`. */
+  lowerClosureBody(pending: PendingClosure): IrFunc {
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = {
+      name: pending.name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: pending.fnType.ret,
+      declSpan: pending.expr.span,
+    };
+    this.devirtFacts.clear();
+    this.closureProvenance.clear();
+
+    // The env parameter is an owned heap reference: the RC pass releases it
+    // when the body returns, matching the reference the call site handed over.
+    const envLocal = this.makeLocal(pending.fnType, "$env", true, false);
+    this.currentEnvLocal = envLocal;
+    const params: IrLocal[] = [envLocal];
+
+    pending.expr.params.forEach((param, i) => {
+      const type = pending.fnType.params[i] ?? { kind: "error" as const };
+      const local = this.makeLocal(type, param.name, true, false);
+      params.push(local);
+      this.declareInScope(param.name, local);
+    });
+    pending.captures.forEach((capture, i) => {
+      const slot = pending.layout.captures[i]!;
+      const cellDef = capture.boxed ? cellDefOf(capture.type) : undefined;
+      this.declareInScope(capture.name, {
+        capture: true,
+        offset: slot.offset,
+        type: capture.type,
+        ...(capture.boxed && cellDef !== undefined
+          ? { boxed: true, valueType: capture.valueType, cellDef }
+          : {}),
+      });
+    });
+
+    this.lowerFnBody(pending.expr.body);
+
+    const wasmRet = wasmOf(pending.fnType.ret);
+    const last = this.emitList[this.emitList.length - 1];
+    if (wasmRet !== "none" && last?.k !== "return" && last?.k !== "unreachable") {
+      this.emit({ k: "unreachable" });
+    }
+
+    this.currentEnvLocal = undefined;
+    return {
+      name: pending.name,
+      params,
+      locals: this.locals,
+      retType: pending.fnType.ret,
+      wasmRet,
+      body: this.emitList,
+    };
+  }
+
+  /** Read a capture slot out of the current closure's env into `dst`. */
+  private emitCaptureRead(dst: IrLocal, slot: CaptureSlot): void {
+    const env = this.currentEnvLocal;
+    if (env === undefined) return;
+    const wasm = wasmOf(slot.type);
+    if (wasm === "none") return;
+    // heap:true makes the RC pass turn this into load + dupReg, so the read
+    // yields an owned reference without touching the env's own.
+    this.emit({
+      k: "loadField",
+      dst: dst.index,
+      local: env.index,
+      offset: slot.offset,
+      wasm: wasm as WasmVal,
+      heap: isHeap(slot.type),
+    });
+  }
+
+  /** Read the boxed value out of a cell held by a local (fresh ref for heap values). */
+  private emitCellRead(dst: IrLocal, slot: CellSlot): void {
+    const wasm = wasmOf(slot.valueType);
+    if (wasm === "none") return;
+    this.emit({
+      k: "loadField",
+      dst: dst.index,
+      local: slot.local,
+      offset: slot.cellDef.fields[0]!.offset,
+      wasm: wasm as WasmVal,
+      heap: isHeap(slot.valueType),
+    });
+  }
+
+  /**
+   * Read the boxed value behind a boxed capture slot into `dst`: first take a
+   * fresh reference to the cell from the env, then read the value out of it.
+   * The cell temp is released at frame end; the cell itself stays owned by the
+   * env and every other capturing closure.
+   */
+  private emitBoxedCaptureRead(dst: IrLocal, slot: CaptureSlot): void {
+    const valueType = slot.valueType!;
+    const wasm = wasmOf(valueType);
+    if (wasm === "none") return;
+    const cell = this.newTemp(slot.type, "capCell");
+    this.emitCaptureRead(cell, slot);
+    this.emit({
+      k: "loadField",
+      dst: dst.index,
+      local: cell.index,
+      offset: slot.cellDef!.fields[0]!.offset,
+      wasm: wasm as WasmVal,
+      heap: isHeap(valueType),
+    });
+  }
+
+  /** Allocate the zero-capture closure object wrapping a top-level function. */
+  private emitFnRefAlloc(info: FnValueInfo, dst: IrLocal | undefined): void {
+    const target = dst ?? this.newTemp(info.fnType, "fnref");
+    const { slot, name } = this.fnRefSlot(info);
+    const layout = this.check.ctx.closureLayout([]);
+    this.emit({
+      k: "allocClosure",
+      dst: target.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      fnSlot: slot,
+      captures: [],
+    });
+    this.closureProvenance.set(target.index, name);
+  }
+
+  /**
+   * `call_indirect` through table 0: the env object is passed as the callee's
+   * first parameter, the arguments follow, and the funcref-table slot read
+   * from env+12 sits on top of the stack as the dynamic table-index operand.
+   */
+  private emitCallIndirect(
+    callee: IrLocal,
+    args: number[],
+    paramTypes: RhoType[],
+    retType: RhoType,
+    dst: IrLocal | undefined,
+  ): void {
+    // The table slot lives at env+12; an i32 read needs no RC involvement.
+    const slot = this.newTemp(I32_TYPE, "fnslot");
+    this.emit({
+      k: "loadField",
+      dst: slot.index,
+      local: callee.index,
+      offset: CLOSURE_SLOT_OFFSET,
+      wasm: "i32",
+      heap: false,
+    });
+    const paramWasm = paramTypes
+      .map((t) => wasmOf(t))
+      .filter((w): w is WasmVal => w !== "none");
+    const retWasm = wasmOf(retType);
+    const instr: IrInstr = {
+      k: "callIndirect",
+      callee: callee.index,
+      slot: slot.index,
+      args,
+      paramWasm,
+      retWasm,
+    };
+    if (dst !== undefined && dst.wasm !== "none" && retWasm !== "none") {
+      (instr as Extract<IrInstr, { k: "callIndirect" }>).dst = dst.index;
+    }
+    this.emit(instr);
+  }
+
+  /**
+   * Resolve a callee name to a devirtualizable callee: a plain (non-cell,
+   * non-capture) local of this frame that carries a live devirt fact. Scope
+   * resolution applies, so a same-named shadow never picks up an outer fact;
+   * boxed variables are read through a cell that another closure may have
+   * rewritten and never carry facts in the first place.
+   */
+  private devirtTarget(name: string): { local: IrLocal; hoisted: string } | undefined {
+    const entry = this.lookupEntry(name);
+    if (entry === undefined || "capture" in entry || "cell" in entry) return undefined;
+    const hoisted = this.devirtFacts.get(entry.index);
+    if (hoisted === undefined) return undefined;
+    return { local: entry, hoisted };
+  }
+
+  /** Function body: the tail expression (if any) is returned. */
+  private lowerFnBody(block: BlockExpr): void {
+    this.pushScope();
+    for (const stmt of block.stmts) {
+      this.lowerStmt(stmt);
+    }
+    const ret = this.currentSig!.returnType;
+    if (block.tail !== undefined) {
+      if (isUnitType(ret)) {
+        this.evalExpr(block.tail, undefined);
+      } else {
+        const temp = this.evalToTemp(block.tail, "fnTail", true);
+        if (temp !== undefined) {
+          this.emit({ k: "return", src: temp.index });
+        } else {
+          this.emit({ k: "return" });
+        }
+      }
+    }
+    this.popScope();
+  }
+
+  /** Statement-position block: the tail expression is evaluated and discarded. */
+  private lowerStmtBlock(block: BlockExpr): void {
+    this.pushScope();
+    for (const stmt of block.stmts) {
+      this.lowerStmt(stmt);
+    }
+    if (block.tail !== undefined) {
+      this.evalExpr(block.tail, undefined);
+    }
+    this.popScope();
+  }
+
+  // ------------------------------------------------------------------
+  // Statements
+  // ------------------------------------------------------------------
+
+  private lowerStmt(stmt: Stmt): void {
+    switch (stmt.kind) {
+      case "LetStmt":
+        this.lowerLet(stmt);
+        break;
+      case "AssignStmt":
+        this.lowerAssign(stmt);
+        break;
+      case "WhileStmt":
+        this.lowerWhile(stmt);
+        break;
+      case "ForStmt":
+        this.lowerFor(stmt);
+        break;
+      case "ReturnStmt":
+        this.lowerReturn(stmt);
+        break;
+      case "BreakStmt":
+        this.emit({ k: "brk" });
+        break;
+      case "ContinueStmt": {
+        // A `continue` in a desugared for loop must advance the counter or
+        // index before jumping back to the loop head, or the loop would spin
+        // on the same iteration forever.
+        const ctx = this.loopStack[this.loopStack.length - 1];
+        if (ctx !== undefined && ctx.kind !== "while") {
+          this.emitForStep(ctx);
+        }
+        this.emit({ k: "continue" });
+        break;
+      }
+      case "ExprStmt": {
+        this.evalToTemp(stmt.expr, "stmt");
+        break;
+      }
+    }
+  }
+
+  private lowerLet(stmt: LetStmt): void {
+    const declared = this.check.localTypes.get(stmt) ?? this.typeOf(stmt.init);
+    const cellDef = this.check.boxedLocals.get(stmt);
+    if (cellDef !== undefined) {
+      this.lowerBoxedLet(stmt, declared, cellDef);
+      return;
+    }
+
+    const local = this.makeLocal(declared, stmt.name, false, false);
+
+    // The initializer is evaluated before the name enters scope, so a shadowing
+    // redeclaration reads the value it shadows (`let x = 1; let x = x + 1;`
+    // binds 2), matching the checker's resolution; declaring first would make
+    // the initializer read the fresh, still-uninitialized local.
+    if (local.wasm === "none") {
+      this.evalExpr(stmt.init, undefined);
+      this.declareInScope(stmt.name, local);
+      this.emit({ k: "declareLocal", local: local.index });
+      return;
+    }
+
+    const temp = this.evalToTemp(stmt.init, `init.${stmt.name}`);
+    this.declareInScope(stmt.name, local);
+    if (temp !== undefined) {
+      this.emit({ k: "declareLocal", local: local.index, init: temp.index });
+      // Devirtualization: when the initializer was a closure object allocated
+      // right here (lambda, method value, or fn reference), the variable holds
+      // an object whose funcref slot is statically known — until some later
+      // use kills that fact (see devirtFacts).
+      const hoisted = this.closureProvenance.get(temp.index);
+      if (hoisted !== undefined) {
+        this.devirtFacts.set(local.index, hoisted);
+      }
+    } else {
+      this.emit({ k: "declareLocal", local: local.index });
+    }
+  }
+
+  /**
+   * A `let mut` variable that closures capture mutably: the value goes into a
+   * one-field heap cell allocated right here (a fresh cell per iteration when
+   * the declaration runs inside a loop). The variable's scope entry is a
+   * CellSlot, so every later read and write in this function routes through
+   * the cell, and each capturing closure dup's the cell pointer into its env.
+   */
+  private lowerBoxedLet(stmt: LetStmt, valueType: RhoType, cellDef: StructDef): void {
+    const cellType: RhoType = { kind: "struct", def: cellDef };
+    const local = this.makeLocal(cellType, stmt.name, false, false);
+
+    // Same ordering as `lowerLet`: the initializer evaluates before the name
+    // enters scope, so a shadowing redeclaration reads the value it shadows.
+    const init = this.evalToTemp(stmt.init, `init.${stmt.name}`);
+    this.declareInScope(stmt.name, { cell: true, local: local.index, valueType, cellDef });
+    const cell = this.newTemp(cellType, `cell.${stmt.name}`);
+    const fields: IrFieldInit[] = [];
+    const wasm = wasmOf(valueType);
+    if (init !== undefined && wasm !== "none") {
+      fields.push({ offset: cellDef.fields[0]!.offset, src: init.index, wasm: wasm as WasmVal });
+    }
+    this.emit({
+      k: "allocStruct",
+      dst: cell.index,
+      typeId: cellDef.typeId,
+      size: cellDef.size,
+      fields,
+    });
+    this.emit({ k: "declareLocal", local: local.index, init: cell.index });
+  }
+
+  private resolveTarget(
+    target: AssignTarget,
+  ):
+    | { kind: "local"; local: IrLocal }
+    | { kind: "cell"; slot: CellSlot }
+    | { kind: "capturedCell"; slot: CaptureSlot }
+    | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
+    | undefined {
+    if (target.kind === "VarTarget") {
+      const entry = this.lookupEntry(target.name);
+      if (entry === undefined) return undefined;
+      if ("cell" in entry) return { kind: "cell", slot: entry };
+      if ("capture" in entry) {
+        if (entry.boxed) return { kind: "capturedCell", slot: entry };
+        return undefined; // plain captured name: writes were rejected by the checker
+      }
+      return { kind: "local", local: entry };
+    }
+    const objType = this.typeOf(target.object);
+    if (objType.kind !== "struct") return undefined;
+    const field = objType.def.fields.find((f) => f.name === target.field);
+    if (field === undefined) return undefined;
+    const objTemp = this.newTemp(objType, "place");
+    this.evalExpr(target.object, objTemp);
+    return { kind: "field", objTemp, field };
+  }
+
+  private lowerAssign(stmt: AssignStmt): void {
+    const resolved = this.resolveTarget(stmt.target);
+    if (resolved === undefined) {
+      // Invalid target (compile already failed); evaluate for completeness.
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
+
+    if (resolved.kind === "cell") {
+      this.lowerCellAssign(stmt, resolved.slot);
+      return;
+    }
+    if (resolved.kind === "capturedCell") {
+      this.lowerCapturedCellAssign(stmt, resolved.slot);
+      return;
+    }
+
+    if (resolved.kind === "local") {
+      const local = resolved.local;
+      // Reassignment destroys any devirtualization proof for this variable:
+      // the value is whatever the right-hand side evaluates to.
+      this.devirtFacts.delete(local.index);
+      if (local.wasm === "none") {
+        this.evalExpr(stmt.value, undefined);
+        return;
+      }
+      if (stmt.op === "=") {
+        const temp = this.evalToTemp(stmt.value, `assign.${local.name ?? local.index}`);
+        if (temp !== undefined) {
+          this.emit({ k: "storeLocal", dst: local.index, src: temp.index, wasm: local.wasm });
+        }
+        return;
+      }
+      // Appending to a string hands the variable's own reference to the helper
+      // so that it can extend the string in place; the result is stored back.
+      if (isStringType(local.type) && stmt.op === "+=") {
+        const rhs = this.evalToTemp(stmt.value, "append");
+        if (rhs !== undefined) {
+          const joined = this.newTemp(local.type, "appended");
+          this.emit({ k: "call", dst: joined.index, func: "rho_str_concat", args: [local.index, rhs.index] });
+          this.emit({ k: "storeLocal", dst: local.index, src: joined.index, wasm: local.wasm });
+        }
+        return;
+      }
+      // Compound assignment: x op= e
+      const irOp = irOpForCompoundAssign(stmt.op, local.type);
+      if (irOp === undefined) return;
+      const cur = this.readLocal(local, ".cur");
+      const rhs = this.evalToTemp(stmt.value, "rhs");
+      if (cur !== undefined && rhs !== undefined) {
+        let rhsOperand = rhs;
+        if (stmt.op === "<<=" || stmt.op === ">>=") {
+          rhsOperand = this.convertShiftCount(rhs, local.type);
+        }
+        const result = this.newTemp(local.type, "assignOp");
+        this.emit({
+          k: "binop",
+          dst: result.index,
+          op: irOp,
+          wasm: local.wasm,
+          lhs: cur.index,
+          rhs: rhsOperand.index,
+          // Byte masking law: a compound assignment on a byte target masks.
+          ...(isByteType(local.type) ? { mask: true } : {}),
+        });
+        this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: local.wasm });
+      }
+      return;
+    }
+
+    // Field assignment
+    const { objTemp, field } = resolved;
+    if (field.size === 0) return;
+    const fieldWasm = wasmOf(field.type) as WasmVal;
+
+    if (stmt.op === "=") {
+      const temp = this.evalToTemp(stmt.value, "fieldVal");
+      if (temp !== undefined) {
+        this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: temp.index });
+      }
+      return;
+    }
+
+    // Compound field assignment
+    const irOp = irOpForCompoundAssign(stmt.op, field.type);
+    if (irOp === undefined) return;
+    const cur = this.newTemp(field.type, "curField");
+    this.emit({
+      k: "loadField",
+      dst: cur.index,
+      local: objTemp.index,
+      offset: field.offset,
+      wasm: fieldWasm,
+      heap: field.heap,
+    });
+    const rhs = this.evalToTemp(stmt.value, "rhs");
+    if (rhs === undefined) return;
+    let rhsOperand = rhs;
+    if (stmt.op === "<<=" || stmt.op === ">>=") {
+      rhsOperand = this.convertShiftCount(rhs, field.type);
+    }
+    const result = this.newTemp(field.type, "assignOp");
+    if (isStringType(field.type) && stmt.op === "+=") {
+      // The old field value was read as a new reference, so the helper builds
+      // a new string; storing it drops the one the field held.
+      this.emit({ k: "call", dst: result.index, func: "rho_str_concat", args: [cur.index, rhs.index] });
+    } else {
+      this.emit({
+        k: "binop",
+        dst: result.index,
+        op: irOp,
+        wasm: fieldWasm,
+        lhs: cur.index,
+        rhs: rhsOperand.index,
+        // Byte masking law: a compound assignment on a byte field masks.
+        ...(isByteType(field.type) ? { mask: true } : {}),
+      });
+    }
+    this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: result.index });
+  }
+
+  /**
+   * Assignment to a boxed variable from the enclosing function: the value is
+   * written straight into the variable's cell (whose pointer the variable's
+   * own local holds). The RC pass drops the old heap value before the
+   * overwrite and the new value's ownership moves into the cell.
+   */
+  private lowerCellAssign(stmt: AssignStmt, slot: CellSlot): void {
+    this.emitCellStore(slot.local, slot.valueType, slot.cellDef, stmt, String(slot.local));
+  }
+
+  /**
+   * Assignment to a boxed capture from inside a closure body: take a fresh
+   * reference to the shared cell out of the env, then store through it. The
+   * cell temp is released at frame end; the cell itself lives until the last
+   * env (or the enclosing function) drops its reference.
+   */
+  private lowerCapturedCellAssign(stmt: AssignStmt, slot: CaptureSlot): void {
+    const cell = this.newTemp(slot.type, "capCell");
+    this.emitCaptureRead(cell, slot);
+    const label = stmt.target.kind === "VarTarget" ? stmt.target.name : "cap";
+    this.emitCellStore(cell.index, slot.valueType!, slot.cellDef!, stmt, label);
+  }
+
+  /** Store `stmt.value` (or its compound-assignment result) into a cell's field. */
+  private emitCellStore(
+    holderIndex: number,
+    valueType: RhoType,
+    cellDef: StructDef,
+    stmt: AssignStmt,
+    label: string,
+  ): void {
+    const wasm = wasmOf(valueType);
+    if (wasm === "none") {
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
+    const fieldWasm = wasm as WasmVal;
+    const offset = cellDef.fields[0]!.offset;
+
+    if (stmt.op === "=") {
+      const temp = this.evalToTemp(stmt.value, `assign.${label}`);
+      if (temp !== undefined) {
+        this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: temp.index });
+      }
+      return;
+    }
+
+    // Appending through a cell: the current value is read as a fresh
+    // reference, so the helper builds a new string; storing it drops the one
+    // the cell held (inserted by the RC pass via dropField).
+    if (isStringType(valueType) && stmt.op === "+=") {
+      const cur = this.newTemp(valueType, "curCell");
+      this.emit({ k: "loadField", dst: cur.index, local: holderIndex, offset, wasm: fieldWasm, heap: true });
+      const rhs = this.evalToTemp(stmt.value, "append");
+      if (rhs !== undefined) {
+        const joined = this.newTemp(valueType, "appended");
+        this.emit({ k: "call", dst: joined.index, func: "rho_str_concat", args: [cur.index, rhs.index] });
+        this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: joined.index });
+      }
+      return;
+    }
+
+    // Compound assignment through the cell.
+    const irOp = irOpForCompoundAssign(stmt.op, valueType);
+    if (irOp === undefined) return;
+    const cur = this.newTemp(valueType, "curCell");
+    this.emit({
+      k: "loadField",
+      dst: cur.index,
+      local: holderIndex,
+      offset,
+      wasm: fieldWasm,
+      heap: isHeap(valueType),
+    });
+    const rhs = this.evalToTemp(stmt.value, "rhs");
+    if (rhs === undefined) return;
+    let rhsOperand = rhs;
+    if (stmt.op === "<<=" || stmt.op === ">>=") {
+      rhsOperand = this.convertShiftCount(rhs, valueType);
+    }
+    const result = this.newTemp(valueType, "assignOp");
+    this.emit({
+      k: "binop",
+      dst: result.index,
+      op: irOp,
+      wasm: fieldWasm,
+      lhs: cur.index,
+      rhs: rhsOperand.index,
+      // Byte masking law: a compound assignment on a byte target masks.
+      ...(isByteType(valueType) ? { mask: true } : {}),
+    });
+    this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: result.index });
+  }
+
+  private lowerWhile(stmt: WhileStmt): void {
+    // The loop body runs many times, and its condition is re-evaluated after
+    // every iteration: any assignment inside the body is loop-carried, so
+    // devirtualization facts die before the condition is lowered (a use in the
+    // condition must stay indirect when a later iteration may see a new value).
+    this.killFactsAssignedIn(stmt.body);
+    const condTemp = this.newTemp(BOOL_TYPE, "cond");
+
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      this.evalExpr(stmt.cond, condTemp);
+    });
+
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      this.loopStack.push({ kind: "while" });
+      this.lowerStmtBlock(stmt.body);
+      this.loopStack.pop();
+    });
+
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * Kill devirtualization facts for every variable assigned anywhere inside
+   * `block`, recursively (a loop body runs repeatedly and its condition is
+   * re-checked, so any assignment inside it is loop-carried: a local that is
+   * provably one closure before an iteration may hold another after it, and
+   * uses before the assignment in source order still execute after it on the
+   * next pass). Matching by name rather than by resolved local is
+   * deliberately loose — a same-named shadow only kills more facts, which is
+   * always sound. Bodies of nested closures do not count: their statements
+   * target their own frame, not this one.
+   */
+  private killFactsAssignedIn(block: BlockExpr): void {
+    if (this.devirtFacts.size === 0) return;
+    const names = new Set<string>();
+
+    const visitStmt = (stmt: Stmt): void => {
+      switch (stmt.kind) {
+        case "AssignStmt":
+          if (stmt.target.kind === "VarTarget") {
+            names.add(stmt.target.name);
+          } else {
+            visitExpr(stmt.target.object);
+          }
+          break;
+        case "LetStmt":
+          visitExpr(stmt.init);
+          break;
+        case "WhileStmt":
+          visitExpr(stmt.cond);
+          visitBlock(stmt.body);
+          break;
+        case "ForStmt":
+          if (stmt.iterable.kind === "range") {
+            visitExpr(stmt.iterable.start);
+            visitExpr(stmt.iterable.end);
+          } else {
+            visitExpr(stmt.iterable.expr);
+          }
+          visitBlock(stmt.body);
+          break;
+        case "ReturnStmt":
+          if (stmt.value !== undefined) visitExpr(stmt.value);
+          break;
+        case "ExprStmt":
+          visitExpr(stmt.expr);
+          break;
+        case "BreakStmt":
+        case "ContinueStmt":
+          break;
+      }
+    };
+
+    const visitExpr = (expr: Expr): void => {
+      switch (expr.kind) {
+        case "BlockExpr":
+          visitBlock(expr);
+          break;
+        case "IfExpr":
+          visitExpr(expr.cond);
+          visitBlock(expr.thenBranch);
+          if (expr.elseBranch !== undefined) {
+            if (expr.elseBranch.kind === "IfExpr") {
+              visitExpr(expr.elseBranch);
+            } else {
+              visitBlock(expr.elseBranch);
+            }
+          }
+          break;
+        case "MatchExpr":
+          visitExpr(expr.scrutinee);
+          for (const arm of expr.arms) {
+            if (arm.guard !== undefined) visitExpr(arm.guard);
+            visitExpr(arm.body);
+          }
+          break;
+        case "ClosureExpr":
+          break; // another function: its statements do not touch this frame
+        case "CallExpr":
+          visitExpr(expr.callee);
+          for (const arg of expr.args) visitExpr(arg);
+          break;
+        case "UnaryExpr":
+          visitExpr(expr.operand);
+          break;
+        case "BinaryExpr":
+          visitExpr(expr.left);
+          visitExpr(expr.right);
+          break;
+        case "FieldExpr":
+          visitExpr(expr.object);
+          break;
+        case "TryExpr":
+          visitExpr(expr.expr);
+          break;
+        case "CastExpr":
+          visitExpr(expr.expr);
+          break;
+        case "StructLitExpr":
+          for (const field of expr.fields) visitExpr(field.value);
+          break;
+        case "InterpStringExpr":
+          for (const part of expr.parts) {
+            if (part.kind === "expr") visitExpr(part.expr);
+          }
+          break;
+        default:
+          break;
+      }
+    };
+
+    const visitBlock = (b: BlockExpr): void => {
+      for (const stmt of b.stmts) visitStmt(stmt);
+      if (b.tail !== undefined) visitExpr(b.tail);
+    };
+
+    visitBlock(block);
+
+    for (const [index] of this.devirtFacts) {
+      const name = this.locals[index]?.name;
+      if (name !== undefined && names.has(name)) {
+        this.devirtFacts.delete(index);
+      }
+    }
+  }
+
+  /**
+   * Desugar `for` into the existing while machinery. The iterable is evaluated
+   * exactly once, at loop entry, into temps; the loop variable is re-bound at
+   * the top of every iteration exactly like a `let` inside the loop body, so
+   * the RC pass sees per-iteration ownership of heap elements.
+   */
+  private lowerFor(stmt: ForStmt): void {
+    const varType = this.check.forVarTypes.get(stmt) ?? { kind: "error" as const };
+    const iterable = stmt.iterable;
+
+    if (iterable.kind === "range") {
+      // ---- for v in a..b / a..=b ----
+      const startTemp = this.evalToTemp(iterable.start, "forStart");
+      const endTemp = this.evalToTemp(iterable.end, "forEnd");
+      const cursor = this.newTemp(varType, "forCtr");
+      if (startTemp !== undefined) {
+        this.emit({ k: "loadLocal", dst: cursor.index, src: startTemp.index, wasm: wasmOf(varType) as WasmVal });
+      }
+
+      const condTemp = this.newTemp(BOOL_TYPE, "forCond");
+      const condInstrs: IrInstr[] = [];
+      this.intoList(condInstrs, () => {
+        const lhs = this.newTemp(varType, "forCmpL");
+        this.emit({ k: "loadLocal", dst: lhs.index, src: cursor.index, wasm: cursor.wasm as WasmVal });
+        const rhs = this.newTemp(varType, "forCmpR");
+        if (endTemp !== undefined) {
+          this.emit({ k: "loadLocal", dst: rhs.index, src: endTemp.index, wasm: endTemp.wasm as WasmVal });
+        }
+        this.emit({
+          k: "binop",
+          dst: condTemp.index,
+          op: iterable.inclusive ? "le" : "lt",
+          wasm: cursor.wasm === "none" ? "i32" : cursor.wasm,
+          lhs: lhs.index,
+          rhs: rhs.index,
+        });
+      });
+
+      const bodyInstrs: IrInstr[] = [];
+      // The body re-runs every iteration: assignments inside it are
+      // loop-carried, so devirtualization facts die before the body lowers.
+      this.killFactsAssignedIn(stmt.body);
+      this.intoList(bodyInstrs, () => {
+        // Bind the loop variable from the counter, like `let v = ctr;`.
+        const loopVar = this.makeLocal(varType, stmt.name, false, false);
+        const value = this.newTemp(varType, "forVal");
+        this.emit({ k: "loadLocal", dst: value.index, src: cursor.index, wasm: cursor.wasm as WasmVal });
+        this.emit({ k: "declareLocal", local: loopVar.index, init: value.index });
+
+        this.pushScope();
+        this.declareInScope(stmt.name, loopVar);
+        this.loopStack.push({ kind: "forRange", cursor, end: endTemp, inclusive: iterable.inclusive });
+        this.lowerStmtBlock(stmt.body);
+        this.loopStack.pop();
+        this.popScope();
+
+        this.emitForStep({ kind: "forRange", cursor, end: endTemp, inclusive: iterable.inclusive });
+      });
+
+      this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+      return;
+    }
+
+    // ---- for v in array / set / string / bytes ----
+    //
+    // Every source lowers to the same index loop shape, so the RC pass and the
+    // balance checker see one discipline for all of them:
+    // - Array[T]: the array itself is the loop's sequence.
+    // - Set[T]: a hidden snapshot Array[T] is materialized once at loop entry
+    //   (`rho_set_elems` walks the live slots in slot order — hash-table
+    //   order, deliberately unspecified). The loop then iterates the snapshot
+    //   exactly like an array, so mutating the set inside the body cannot
+    //   affect the iteration, and the snapshot holds strong refs to heap
+    //   elements taken with `rho_dup` before the set is released.
+    // - string: a hidden snapshot Array[char] is materialized once at loop
+    //   entry (`rho_str_chars` decodes the UTF-8 bytes; each invalid byte
+    //   yields U+FFFD). The loop then iterates the snapshot exactly like an
+    //   array; a string is immutable, so the snapshot is always up to date.
+    // - Bytes: the buffer is read byte by byte (`rho_bytes_len` /
+    //   `rho_bytes_get`); byte elements are unboxed, so no snapshot is needed.
+    const srcType = this.typeOf(iterable.expr);
+    let seqType: RhoType;
+    let elemType: RhoType;
+    let lenFunc: string;
+    let getFunc: string;
+    let getNeedsHeapFlag: boolean;
+    let snapFunc: string | undefined; // set/string: the snapshot helper to run at loop entry
+    if (srcType.kind === "set") {
+      elemType = srcType.elem;
+      seqType = { kind: "array", elem: elemType };
+      lenFunc = "rho_array_len";
+      getFunc = `rho_array_get${slotSuffix(elemType)}`;
+      getNeedsHeapFlag = true;
+      snapFunc = `rho_set_elems${slotSuffix(elemType)}`;
+    } else if (srcType.kind === "prim" && srcType.name === "string") {
+      // The snapshot is Array[char]; char is a scalar, so the array is a plain
+      // word-slot array and `rho_str_chars` decodes the whole string.
+      elemType = CHAR_TYPE;
+      seqType = { kind: "array", elem: elemType };
+      lenFunc = "rho_array_len";
+      getFunc = `rho_array_get${slotSuffix(elemType)}`;
+      getNeedsHeapFlag = true;
+      snapFunc = "rho_str_chars";
+    } else if (srcType.kind === "bytes") {
+      elemType = BYTE_TYPE;
+      seqType = srcType;
+      lenFunc = "rho_bytes_len";
+      getFunc = "rho_bytes_get";
+      getNeedsHeapFlag = false;
+    } else {
+      elemType = srcType.kind === "array" ? srcType.elem : varType;
+      seqType = srcType;
+      lenFunc = "rho_array_len";
+      getFunc = `rho_array_get${slotSuffix(elemType)}`;
+      getNeedsHeapFlag = true;
+    }
+
+    let seqTemp = this.evalToTemp(iterable.expr, "forSeq");
+    if (snapFunc !== undefined && seqTemp !== undefined) {
+      // Materialize the snapshot; the snapshot helper consumes its receiver
+      // (it drops it after the walk) and returns an owned array. The set
+      // helper also takes the element-heap flag (its array holds strong refs);
+      // the string helper's chars are scalars, so it takes only the tag.
+      const snap = this.newTemp(seqType, "forSnap");
+      const snapArgs: number[] = [seqTemp.index];
+      if (srcType.kind === "set") {
+        snapArgs.push(this.emitConstI32(isHeap(elemType) ? 1 : 0, "forSnapHeap").index);
+      }
+      snapArgs.push(
+        this.emitConstI32(
+          isHeap(elemType) ? ARRAY_HEAP_TYPE_TAG : ARRAY_TYPE_TAG,
+          "forSnapTag",
+        ).index,
+      );
+      this.emit({
+        k: "call",
+        dst: snap.index,
+        func: snapFunc,
+        args: snapArgs,
+      });
+      seqTemp = snap;
+    }
+
+    const cursor = this.newTemp(I32_TYPE, "forIdx");
+    this.emit({ k: "const", dst: cursor.index, wasm: "i32", value: 0 });
+
+    // Length is read once at loop entry; the dup keeps the sequence owned by
+    // the enclosing scope for the element reads inside the body.
+    let lenTemp: IrLocal | undefined;
+    if (seqTemp !== undefined) {
+      const lenArg = this.newTemp(seqType, "forLenArg");
+      this.emit({ k: "loadLocal", dst: lenArg.index, src: seqTemp.index, wasm: "i32" });
+      lenTemp = this.newTemp(I32_TYPE, "forLen");
+      this.emit({ k: "call", dst: lenTemp.index, func: lenFunc, args: [lenArg.index] });
+    }
+
+    const condTemp = this.newTemp(BOOL_TYPE, "forCond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const lhs = this.newTemp(I32_TYPE, "forCmpL");
+      this.emit({ k: "loadLocal", dst: lhs.index, src: cursor.index, wasm: "i32" });
+      const rhs = this.newTemp(I32_TYPE, "forCmpR");
+      if (lenTemp !== undefined) {
+        this.emit({ k: "loadLocal", dst: rhs.index, src: lenTemp.index, wasm: "i32" });
+      }
+      this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: lhs.index, rhs: rhs.index });
+    });
+
+    const bodyInstrs: IrInstr[] = [];
+    // The body re-runs every iteration: assignments inside it are
+    // loop-carried, so devirtualization facts die before the body lowers.
+    this.killFactsAssignedIn(stmt.body);
+    this.intoList(bodyInstrs, () => {
+      const loopVar = this.makeLocal(elemType, stmt.name, false, false);
+      if (seqTemp !== undefined) {
+        // seq[idx]: the receiver is dup'd so the sequence stays owned by the
+        // loop (the runtime drops its argument), and the returned element is
+        // owned by the loop variable until the iteration ends.
+        const recv = this.newTemp(seqType, "forSeqElem");
+        this.emit({ k: "loadLocal", dst: recv.index, src: seqTemp.index, wasm: "i32" });
+        const idxArg = this.newTemp(I32_TYPE, "forIdxArg");
+        this.emit({ k: "loadLocal", dst: idxArg.index, src: cursor.index, wasm: "i32" });
+        const elem = this.newTemp(elemType, "forElem");
+        if (elem.wasm === "none") {
+          if (getNeedsHeapFlag) {
+            const heapFlag = this.emitConstI32(isHeap(elemType) ? 1 : 0, "forElemHeap");
+            this.emit({ k: "call", func: getFunc, args: [recv.index, idxArg.index, heapFlag.index] });
+          } else {
+            this.emit({ k: "call", func: getFunc, args: [recv.index, idxArg.index] });
+          }
+        } else if (getNeedsHeapFlag) {
+          const heapFlag = this.emitConstI32(isHeap(elemType) ? 1 : 0, "forElemHeap");
+          this.emit({ k: "call", dst: elem.index, func: getFunc, args: [recv.index, idxArg.index, heapFlag.index] });
+        } else {
+          this.emit({ k: "call", dst: elem.index, func: getFunc, args: [recv.index, idxArg.index] });
+        }
+        this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
+      } else {
+        this.emit({ k: "declareLocal", local: loopVar.index });
+      }
+
+      this.pushScope();
+      this.declareInScope(stmt.name, loopVar);
+      this.loopStack.push({ kind: "forArray", cursor });
+      this.lowerStmtBlock(stmt.body);
+      this.loopStack.pop();
+      this.popScope();
+
+      this.emitForStep({ kind: "forArray", cursor });
+    });
+
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * Emit the end-of-iteration step: advance the counter / index, so that it
+   * runs on every path back to the loop head (normal fall-through and
+   * `continue` alike).
+   *
+   * Inclusive ranges guard the increment with `if ctr == end { break }`:
+   * stepping past the bound first would wrap the counter (an i64 range ending
+   * at i64 max, or an i32 one at i32 max, would otherwise wrap negative and
+   * satisfy `<= end` forever). Comparing before incrementing keeps the step in
+   * range: it only runs while ctr < end, so ctr + 1 never overflows.
+   */
+  private emitForStep(ctx: LoopCtx): void {
+    if (ctx.kind === "while") return;
+    if (ctx.kind === "forRange") {
+      if (ctx.inclusive && ctx.end !== undefined) {
+        const lhs = this.newTemp(ctx.cursor!.type, "forEqL");
+        this.emit({ k: "loadLocal", dst: lhs.index, src: ctx.cursor!.index, wasm: ctx.cursor!.wasm as WasmVal });
+        const rhs = this.newTemp(ctx.cursor!.type, "forEqR");
+        this.emit({ k: "loadLocal", dst: rhs.index, src: ctx.end.index, wasm: ctx.end.wasm as WasmVal });
+        const isLast = this.newTemp(BOOL_TYPE, "forLast");
+        this.emit({
+          k: "binop",
+          dst: isLast.index,
+          op: "eq",
+          wasm: ctx.cursor!.wasm === "none" ? "i32" : ctx.cursor!.wasm,
+          lhs: lhs.index,
+          rhs: rhs.index,
+        });
+        this.emit({ k: "if", cond: isLast.index, then: [{ k: "brk" }], else: [] });
+      }
+      const one = this.newTemp(ctx.cursor!.type, "forOne");
+      this.emit({ k: "const", dst: one.index, wasm: ctx.cursor!.wasm === "none" ? "i32" : ctx.cursor!.wasm, value: 1 });
+      const next = this.newTemp(ctx.cursor!.type, "forNext");
+      this.emit({
+        k: "binop",
+        dst: next.index,
+        op: "add",
+        wasm: ctx.cursor!.wasm === "none" ? "i32" : ctx.cursor!.wasm,
+        lhs: ctx.cursor!.index,
+        rhs: one.index,
+      });
+      this.emit({ k: "storeLocal", dst: ctx.cursor!.index, src: next.index, wasm: ctx.cursor!.wasm as WasmVal });
+      return;
+    }
+    // forArray: advance the element index by one.
+    const one = this.newTemp(I32_TYPE, "forOne");
+    this.emit({ k: "const", dst: one.index, wasm: "i32", value: 1 });
+    const next = this.newTemp(I32_TYPE, "forNext");
+    this.emit({ k: "binop", dst: next.index, op: "add", wasm: "i32", lhs: ctx.cursor!.index, rhs: one.index });
+    this.emit({ k: "storeLocal", dst: ctx.cursor!.index, src: next.index, wasm: "i32" });
+  }
+
+  private lowerReturn(stmt: ReturnStmt): void {
+    const ret = this.currentSig?.returnType ?? { kind: "prim" as const, name: "unit" as const, wasm: "none" as const, heap: false };
+    if (stmt.value === undefined) {
+      this.emit({ k: "return" });
+      return;
+    }
+    if (isUnitType(ret)) {
+      this.evalExpr(stmt.value, undefined);
+      this.emit({ k: "return" });
+      return;
+    }
+    const temp = this.evalToTemp(stmt.value, "ret", true);
+    if (temp !== undefined) {
+      this.emit({ k: "return", src: temp.index });
+    } else {
+      this.emit({ k: "return" });
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Expressions: evaluate `expr` and write its value into `dst`
+  // ------------------------------------------------------------------
+
+  /**
+   * `completedReturns` marks a match whose value is returned right away (the
+   * function body's tail expression or a `return match`). Its completed-arm
+   * paths then end in an explicit `return` of the carrier instead of falling
+   * through, so every dispatch level structurally terminates and the
+   * auto-generated trailing return of the carrier is provably unreachable —
+   * the RC verifier otherwise sees a heap carrier consumed before any arm
+   * initialized it when every arm body returns early.
+   */
+  private evalExpr(expr: Expr, dst: IrLocal | undefined, completedReturns = false): void {
+    switch (expr.kind) {
+      case "IntLitExpr": {
+        if (dst === undefined) return;
+        const wasm = wasmOf(this.typeOf(expr));
+        if (wasm === "none") return;
+        const value: number | bigint =
+          wasm === "i64" ? expr.value : Number(expr.value);
+        this.emit({ k: "const", dst: dst.index, wasm, value });
+        return;
+      }
+
+      case "FloatLitExpr": {
+        if (dst === undefined) return;
+        const wasm = wasmOf(this.typeOf(expr));
+        if (wasm === "none") return;
+        this.emit({ k: "const", dst: dst.index, wasm, value: expr.value });
+        return;
+      }
+
+      case "BoolLitExpr": {
+        if (dst === undefined) return;
+        this.emit({ k: "const", dst: dst.index, wasm: "i32", value: expr.value ? 1 : 0 });
+        return;
+      }
+
+      case "CharLitExpr": {
+        if (dst === undefined) return;
+        this.emit({ k: "const", dst: dst.index, wasm: "i32", value: expr.value });
+        return;
+      }
+
+      case "StringLitExpr": {
+        if (dst === undefined) return;
+        const entry = this.addString(expr.value);
+        this.emit({ k: "loadStaticString", dst: dst.index, dataOffset: entry.offset, len: entry.len });
+        return;
+      }
+
+      case "InterpStringExpr":
+        this.lowerInterpString(expr, dst);
+        return;
+
+      case "UnitLitExpr":
+        return;
+
+      case "IdentExpr": {
+        const ctor = this.check.enumCtors.get(expr);
+        if (ctor !== undefined) {
+          if (dst !== undefined) this.emitAllocEnum(ctor, dst, []);
+          return;
+        }
+        const entry = this.lookupEntry(expr.name);
+        if (entry !== undefined && "capture" in entry) {
+          if (dst === undefined) return;
+          if (entry.boxed) {
+            // Boxed capture: read the value out of the shared cell.
+            this.emitBoxedCaptureRead(dst, entry);
+          } else {
+            this.emitCaptureRead(dst, entry);
+          }
+          return;
+        }
+        if (entry !== undefined && "cell" in entry) {
+          // Boxed variable in the enclosing function: read through the cell.
+          if (dst === undefined) return;
+          this.emitCellRead(dst, entry);
+          return;
+        }
+        const fnVal = this.check.fnValues.get(expr);
+        if (fnVal !== undefined) {
+          this.emitFnRefAlloc(fnVal, dst);
+          return;
+        }
+        if (entry === undefined || dst === undefined) return;
+        const local = entry as IrLocal;
+        // Any expression use other than being a call's callee kills the
+        // devirtualization proof: the value may escape (argument, store,
+        // return, capture) and the callee's behavior is invisible here.
+        this.devirtFacts.delete(local.index);
+        if (local.wasm === "none") return;
+        this.emit({ k: "loadLocal", dst: dst.index, src: local.index, wasm: local.wasm });
+        return;
+      }
+
+      case "PathExpr": {
+        const info = this.check.enumCtors.get(expr);
+        if (info === undefined || dst === undefined) return;
+        this.emitAllocEnum(info, dst, []);
+        return;
+      }
+
+      case "UnaryExpr": {
+        if (dst === undefined) {
+          this.evalExpr(expr.operand, undefined);
+          return;
+        }
+        const operandTemp = this.evalToTemp(expr.operand, "unop");
+        const wasm = wasmOf(this.typeOf(expr));
+        if (operandTemp === undefined || wasm === "none") return;
+        // Byte masking law: negating a byte masks the result to 8 bits.
+        const mask = expr.op === "-" && isByteType(this.typeOf(expr.operand));
+        this.emit({
+          k: "unop",
+          dst: dst.index,
+          op: expr.op === "-" ? "neg" : "not",
+          wasm,
+          src: operandTemp.index,
+          ...(mask ? { mask: true } : {}),
+        });
+        return;
+      }
+
+      case "BinaryExpr":
+        this.lowerBinary(expr, dst);
+        return;
+
+      case "CallExpr":
+        this.lowerCall(expr, dst);
+        return;
+
+      case "FieldExpr": {
+        const methodValue = this.check.methodValues.get(expr);
+        if (methodValue !== undefined) {
+          this.lowerMethodValue(expr, methodValue, dst);
+          return;
+        }
+        if (dst === undefined) {
+          this.evalExpr(expr.object, undefined);
+          return;
+        }
+        const objType = this.typeOf(expr.object);
+        if (objType.kind !== "struct") return;
+        const field = objType.def.fields.find((f) => f.name === expr.field);
+        if (field === undefined || field.size === 0) return;
+        const objTemp = this.evalToTemp(expr.object, "fieldBase");
+        if (objTemp === undefined) return;
+        this.emit({
+          k: "loadField",
+          dst: dst.index,
+          local: objTemp.index,
+          offset: field.offset,
+          wasm: wasmOf(field.type) as WasmVal,
+          heap: field.heap,
+        });
+        return;
+      }
+
+      case "TryExpr":
+        this.lowerTry(expr, dst);
+        return;
+
+      case "CastExpr":
+        this.lowerCast(expr, dst);
+        return;
+
+      case "StructLitExpr":
+        this.lowerStructLit(expr, dst);
+        return;
+
+      case "BlockExpr":
+        this.lowerValueBlock(expr, dst);
+        return;
+
+      case "IfExpr":
+        this.lowerIf(expr, dst, false);
+        return;
+
+      case "MatchExpr":
+        this.lowerMatch(expr, dst, completedReturns);
+        return;
+
+      case "ClosureExpr":
+        this.lowerClosureCreation(expr, dst);
+        return;
+
+      case "ErrorExpr":
+        return;
+    }
+  }
+
+  /**
+   * Create the closure object for a closure expression: claim the site's
+   * funcref slot, read/move/copy every capture into a temp, and allocate the
+   * env object with the captures packed at their layout offsets.
+   *
+   * Boxed (mutable) captures store a strong reference to the variable's cell:
+   * sourced from the function's cell local it arrives via loadLocal, which the
+   * RC pass turns into a `dup` (a retain — the function keeps its own
+   * reference), and from an enclosing closure's env slot as a fresh reference.
+   * The cell therefore outlives whichever party drops its reference last.
+   */
+  private lowerClosureCreation(expr: ClosureExpr, dst: IrLocal | undefined): void {
+    const info = this.check.closureSites.get(expr);
+    if (info === undefined) return;
+    const layout = this.check.ctx.closureLayout(info.captures.map((c) => c.type));
+    const { slot, name } = this.claimClosureSlot(expr, info.fnType, layout, info.captures);
+    // A closure in a discarded position still needs an owner so the RC pass
+    // can release it; a throwaway temp is dropped at frame end.
+    const target = dst ?? this.newTemp(info.fnType, "closure");
+
+    const captures: IrClosureCapture[] = [];
+    info.captures.forEach((capture, i) => {
+      const slotLayout = layout.captures[i]!;
+      const wasm = wasmOf(capture.type);
+      if (wasm === "none") return; // unit capture: no slot content
+      const temp = this.newTemp(capture.type, `cap.${capture.name}`);
+      const entry = this.lookupEntry(capture.name);
+      // Capturing a local into another closure's env escapes the frame: the
+      // new closure may outlive it, store it, or call it in another body —
+      // so the value's identity can no longer be proven here.
+      if (entry !== undefined && !("capture" in entry) && !("cell" in entry)) {
+        this.devirtFacts.delete(entry.index);
+      }
+      if (capture.boxed) {
+        if (entry !== undefined && "capture" in entry) {
+          // Shared cell referenced by an enclosing closure's env: fresh ref.
+          this.emitCaptureRead(temp, entry);
+        } else if (entry !== undefined && "cell" in entry) {
+          // Retain the function's own cell: loadLocal on a heap local makes
+          // the RC pass insert a dup, so both sides hold strong references.
+          this.emit({ k: "loadLocal", dst: temp.index, src: entry.local, wasm: wasm as WasmVal });
+        }
+      } else if (entry !== undefined && "capture" in entry) {
+        // Sourced from an enclosing closure's env: take a fresh reference.
+        this.emitCaptureRead(temp, entry);
+      } else if (entry !== undefined && "cell" in entry) {
+        // A boxed variable captured by value: never happens (every capture of
+        // a boxed variable is boxed), but read the value out for robustness.
+        this.emitCellRead(temp, entry);
+      } else if (entry !== undefined && this.isAggregateType(capture.type)) {
+        // Move: the checker invalidated the original; transfer its slot.
+        this.emit({ k: "storeLocal", dst: temp.index, src: entry.index, wasm: wasm as WasmVal });
+      } else if (entry !== undefined) {
+        // Copy (value types) or RC-dup (shared heap types).
+        this.emit({ k: "loadLocal", dst: temp.index, src: entry.index, wasm: wasm as WasmVal });
+      }
+      captures.push({ offset: slotLayout.offset, src: temp.index, wasm: wasm as WasmVal });
+    });
+
+    this.emit({
+      k: "allocClosure",
+      dst: target.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      fnSlot: slot,
+      captures,
+    });
+    this.closureProvenance.set(target.index, name);
+  }
+
+  /**
+   * Create a method value (`h.op` used without calling it): a closure object
+   * whose only capture is the receiver, taken by value at this moment.
+   *
+   * Receiver sourcing, mirroring the checker's by-value law:
+   * - A heap-typed local receiver (string/struct/enum/...) MOVES: the checker
+   *   invalidated the original, so the variable's slot transfers.
+   * - A value-typed local receiver is copied.
+   * - A receiver captured by an enclosing closure reads a fresh reference from
+   *   that environment (the method value's env takes it over).
+   * - Any other expression is evaluated once into a temp and that temp's
+   *   ownership flows into the env.
+   */
+  private lowerMethodValue(expr: FieldExpr, info: MethodValueInfo, dst: IrLocal | undefined): void {
+    const layout = this.check.ctx.closureLayout([info.recvType]);
+    const { slot, name } = this.methodValueSlot(info);
+    // A method value in a discarded position still needs an owner so the RC
+    // pass can release it; a throwaway temp is dropped at frame end.
+    const target = dst ?? this.newTemp(info.fnType, "mval");
+
+    const captures: IrClosureCapture[] = [];
+    const wasm = wasmOf(info.recvType);
+    if (wasm !== "none") {
+      const captureOffset = layout.captures[0]!.offset;
+      const object = expr.object;
+      const entry = object.kind === "IdentExpr" ? this.lookupEntry(object.name) : undefined;
+      // Method-value creation consumes the receiver (by-value move for heap
+      // receivers): whatever facts the receiver variable carried die here.
+      if (entry !== undefined && !("capture" in entry) && !("cell" in entry)) {
+        this.devirtFacts.delete(entry.index);
+      }
+      const temp = this.newTemp(info.recvType, "mval.recv");
+      if (entry !== undefined && "capture" in entry) {
+        // Sourced from an enclosing closure's env: take a fresh reference,
+        // whose ownership transfers into the method value's env.
+        this.emitCaptureRead(temp, entry);
+      } else if (entry !== undefined && "cell" in entry) {
+        // A mutable capture: only value receivers reach this path (the checker
+        // rejects moving a heap value out of a shared cell). Copy the value out.
+        this.emitCellRead(temp, entry);
+      } else if (entry !== undefined) {
+        if (isHeap(info.recvType)) {
+          // Move: the checker invalidated the original; transfer its slot.
+          this.emit({ k: "storeLocal", dst: temp.index, src: entry.index, wasm: wasm as WasmVal });
+        } else {
+          // Copy (value types).
+          this.emit({ k: "loadLocal", dst: temp.index, src: entry.index, wasm: wasm as WasmVal });
+        }
+      } else {
+        const evaluated = this.evalToTemp(object, "mval.recv");
+        if (evaluated !== undefined) {
+          this.emit({ k: "storeLocal", dst: temp.index, src: evaluated.index, wasm: wasm as WasmVal });
+        }
+      }
+      captures.push({ offset: captureOffset, src: temp.index, wasm: wasm as WasmVal });
+    }
+
+    this.emit({
+      k: "allocClosure",
+      dst: target.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      fnSlot: slot,
+      captures,
+    });
+    this.closureProvenance.set(target.index, name);
+  }
+
+  private emitAllocEnum(info: EnumCtorInfo, dst: IrLocal, payloadTemps: (IrLocal | undefined)[]): void {
+    const variant = info.def.variants[info.variantIndex]!;
+    const payloads: IrEnumPayload[] = [];
+    variant.slots.forEach((slot, slotIdx) => {
+      const wasm = wasmOf(slot.type);
+      if (wasm === "none") return;
+      const temp = payloadTemps[slotIdx];
+      if (temp === undefined) return; // error recovery: slot stays zeroed
+      payloads.push({
+        slot: slotIdx,
+        offset: slot.offset,
+        src: temp.index,
+        wasm: wasm as WasmVal,
+      });
+    });
+    this.emit({
+      k: "allocEnum",
+      dst: dst.index,
+      typeId: info.def.typeId,
+      size: info.def.size,
+      variantTag: info.variantIndex,
+      payloads,
+    });
+  }
+
+  /**
+   * Shift counts may have any int type, but the wasm shift instruction needs
+   * both operands at the left operand's width. Widen an i32 count to i64, or
+   * wrap an i64 count to i32; both keep the low bits the shift actually uses.
+   */
+  private convertShiftCount(count: IrLocal, leftType: RhoType): IrLocal {
+    const from = count.wasm;
+    const to = wasmOf(leftType);
+    if ((from === "i32" || from === "i64") && (to === "i32" || to === "i64") && from !== to) {
+      const converted = this.newTemp(leftType, "shiftCount");
+      this.emit({ k: "convertInt", dst: converted.index, src: count.index, to });
+      return converted;
+    }
+    return count;
+  }
+
+  private lowerBinary(expr: BinaryExpr, dst: IrLocal | undefined): void {
+    // Short-circuit logical operators
+    if (expr.op === "&&" || expr.op === "||") {
+      if (dst === undefined) {
+        this.evalExpr(expr.left, undefined);
+        this.evalExpr(expr.right, undefined);
+        return;
+      }
+      this.emit({ k: "declareLocal", local: dst.index });
+      const lhsTemp = this.evalToTemp(expr.left, "lhs");
+      if (lhsTemp === undefined) return;
+
+      const thenList: IrInstr[] = [];
+      const elseList: IrInstr[] = [];
+      if (expr.op === "&&") {
+        this.intoList(thenList, () => this.evalExpr(expr.right, dst));
+        this.intoList(elseList, () => {
+          this.emit({ k: "const", dst: dst.index, wasm: "i32", value: 0 });
+        });
+      } else {
+        this.intoList(thenList, () => {
+          this.emit({ k: "const", dst: dst.index, wasm: "i32", value: 1 });
+        });
+        this.intoList(elseList, () => this.evalExpr(expr.right, dst));
+      }
+      this.emit({ k: "if", cond: lhsTemp.index, then: thenList, else: elseList });
+      return;
+    }
+
+    if (dst === undefined) {
+      this.evalExpr(expr.left, undefined);
+      this.evalExpr(expr.right, undefined);
+      return;
+    }
+
+    const lhsTemp = this.evalToTemp(expr.left, "lhs");
+    const rhsTemp = this.evalToTemp(expr.right, "rhs");
+    if (lhsTemp === undefined || rhsTemp === undefined) return;
+
+    const leftType = this.typeOf(expr.left);
+    if (isStringType(leftType) && expr.op === "+") {
+      // Concatenation: the helper consumes both operands.
+      this.emit({ k: "call", dst: dst.index, func: "rho_str_concat", args: [lhsTemp.index, rhsTemp.index] });
+      return;
+    }
+    if (isStringType(leftType) && (expr.op === "==" || expr.op === "!=")) {
+      if (expr.op === "==") {
+        this.emit({ k: "call", dst: dst.index, func: "rho_str_eq", args: [lhsTemp.index, rhsTemp.index] });
+      } else {
+        const eqTemp = this.newTemp(BOOL_TYPE, "strEq");
+        this.emit({ k: "call", dst: eqTemp.index, func: "rho_str_eq", args: [lhsTemp.index, rhsTemp.index] });
+        this.emit({ k: "unop", dst: dst.index, op: "not", wasm: "i32", src: eqTemp.index });
+      }
+      return;
+    }
+
+    let rhsOperand = rhsTemp;
+    if (expr.op === "<<" || expr.op === ">>") {
+      rhsOperand = this.convertShiftCount(rhsTemp, leftType);
+    }
+    // Byte masking law: every arithmetic result on byte operands is reduced to
+    // its low 8 bits where the result is produced.
+    const mask = isByteType(leftType) && masksByteResult(expr.op);
+    const op = expr.op === ">>" ? irOpForRightShift(leftType) : BINARY_IR_OP[expr.op];
+    const operandWasm = wasmOf(leftType);
+    this.emit({
+      k: "binop",
+      dst: dst.index,
+      op,
+      wasm: operandWasm === "none" ? "i32" : operandWasm,
+      lhs: lhsTemp.index,
+      rhs: rhsOperand.index,
+      ...(mask ? { mask: true } : {}),
+    });
+  }
+
+  private lowerTry(expr: TryExpr, dst: IrLocal | undefined): void {
+    const info = this.check.tryInfos.get(expr);
+    if (info === undefined) {
+      this.evalExpr(expr.expr, undefined);
+      return;
+    }
+    const resTemp = this.evalToTemp(expr.expr, "tryRes");
+    if (resTemp === undefined) return;
+
+    const tagTemp = this.newTemp(I32_TYPE, "tryTag");
+    const zeroTemp = this.newTemp(I32_TYPE, "okTag");
+    const isOkTemp = this.newTemp(BOOL_TYPE, "isOk");
+    this.emit({ k: "enumTag", dst: tagTemp.index, local: resTemp.index });
+    this.emit({ k: "const", dst: zeroTemp.index, wasm: "i32", value: 0 });
+    this.emit({
+      k: "binop",
+      dst: isOkTemp.index,
+      op: "eq",
+      wasm: "i32",
+      lhs: tagTemp.index,
+      rhs: zeroTemp.index,
+    });
+
+    const okVariant = info.resultType.def.variants[0]!;
+    const errVariant = info.resultType.def.variants[1]!;
+    const okSlot = okVariant.slots[0]!;
+    const errSlot = errVariant.slots[0]!;
+
+    // Declare the destination before the branch like the `&&`/`||` and
+    // if-expression lowerings do. Without this, a heap payload written into
+    // `dst` only on the Ok path makes the RC inserter home `dst` to the
+    // then-branch frame, which drops it at branch end — before the statement
+    // after the `?` consumes it (E0900, use after move). A pre-declared slot
+    // keeps its home in the enclosing frame, so exactly one owner survives
+    // the join: the Ok path's dup is consumed by the next read, and the Err
+    // path returns without ever touching `dst`.
+    if (dst !== undefined) {
+      this.emit({ k: "declareLocal", local: dst.index });
+    }
+
+    const thenList: IrInstr[] = [];
+    this.intoList(thenList, () => {
+      if (dst !== undefined && wasmOf(info.okType) !== "none") {
+        this.emit({
+          k: "loadPayload",
+          dst: dst.index,
+          local: resTemp.index,
+          slot: 0,
+          offset: okSlot.offset,
+          wasm: wasmOf(info.okType) as WasmVal,
+          heap: okSlot.heap,
+        });
+      }
+    });
+
+    const elseList: IrInstr[] = [];
+    this.intoList(elseList, () => {
+      const errValTemp = this.newTemp(info.errType, "tryErr");
+      const hasErrValue = wasmOf(info.errType) !== "none";
+      if (hasErrValue) {
+        this.emit({
+          k: "loadPayload",
+          dst: errValTemp.index,
+          local: resTemp.index,
+          slot: 0,
+          offset: errSlot.offset,
+          wasm: wasmOf(info.errType) as WasmVal,
+          heap: errSlot.heap,
+        });
+      }
+      const retEnumTemp = this.newTemp(info.fnRetType, "tryRet");
+      this.emitAllocEnum(
+        { def: info.fnRetType.def, variantIndex: 1, payloadTypes: [info.errType] },
+        retEnumTemp,
+        [hasErrValue ? errValTemp : undefined],
+      );
+      this.emit({ k: "return", src: retEnumTemp.index });
+    });
+
+    this.emit({ k: "if", cond: isOkTemp.index, then: thenList, else: elseList });
+  }
+
+  /** `expr as T`: evaluate the operand, then convert it into `dst`. */
+  private lowerCast(expr: CastExpr, dst: IrLocal | undefined): void {
+    if (dst === undefined) {
+      this.evalExpr(expr.expr, undefined);
+      return;
+    }
+    const fromType = this.typeOf(expr.expr);
+    // The checker recorded the resolved target type on the CastExpr itself.
+    const toType = this.typeOf(expr);
+    const srcTemp = this.evalToTemp(expr.expr, "cast");
+    if (srcTemp === undefined) return;
+    this.emit({
+      k: "convert",
+      dst: dst.index,
+      src: srcTemp.index,
+      from: fromType,
+      to: toType,
+    });
+  }
+
+  private emitConstI32(value: number, label: string): IrLocal {
+    const t = this.newTemp(I32_TYPE, label);
+    this.emit({ k: "const", dst: t.index, wasm: "i32", value });
+    return t;
+  }
+
+  /**
+   * Evaluate `expr` into a fresh owned string: the value itself when it is a
+   * string, its text otherwise.
+   */
+  private evalAsText(expr: Expr, label: string): IrLocal | undefined {
+    const type = this.typeOf(expr);
+    if (isStringType(type)) return this.evalToTemp(expr, label);
+    if (type.kind === "prim" && type.name === "bool") {
+      const value = this.evalToTemp(expr, `${label}.bool`);
+      if (value === undefined) return undefined;
+      const text = this.newTemp(STRING_TYPE, label);
+      // Declared before the branches, so that its home is this block and the
+      // RC pass does not drop it where a branch ends.
+      this.emit({ k: "declareLocal", local: text.index });
+      const word = (value: string): IrInstr[] => {
+        const entry = this.addString(value);
+        return [{ k: "loadStaticString", dst: text.index, dataOffset: entry.offset, len: entry.len }];
+      };
+      this.emit({ k: "if", cond: value.index, then: word("true"), else: word("false") });
+      return text;
+    }
+    const formatter = textFormatter(type);
+    if (formatter === undefined) {
+      // Rejected by the checker: evaluate for its side effects only.
+      this.evalExpr(expr, undefined);
+      return undefined;
+    }
+    const value = this.evalToTemp(expr, `${label}.value`);
+    if (value === undefined) return undefined;
+    const text = this.newTemp(STRING_TYPE, label);
+    this.emit({ k: "call", dst: text.index, func: formatter, args: [value.index] });
+    return text;
+  }
+
+  /**
+   * `"a${x}b"`: evaluate every piece into a temp (text pieces are static
+   * immortal strings, so they cost no allocation) and join them with one
+   * n-ary concat — one size pass, one allocation, one copy per piece.
+   *
+   * Integer, byte and char pieces skip the format-to-temp-string round trip:
+   * their raw value rides the concat and is written straight into the result
+   * buffer, so an interpolation of numbers allocates once, not once per
+   * numeric piece. Floats and bools keep the string-piece path (the float
+   * formatter needs its bignum scratch; bools are static immortal words).
+   */
+  private lowerInterpString(expr: InterpStringExpr, dst: IrLocal | undefined): void {
+    const pieces: IrLocal[] = [];
+    const pieceKinds: InterpPieceKind[] = [];
+    let allStrings = true;
+    for (const part of expr.parts) {
+      let piece: IrLocal | undefined;
+      let kind: InterpPieceKind = "str";
+      if (part.kind === "text") {
+        if (dst === undefined) continue;
+        const entry = this.addString(part.value);
+        if (entry.len === 0) continue;
+        piece = this.newTemp(STRING_TYPE, "interp.text");
+        this.emit({ k: "loadStaticString", dst: piece.index, dataOffset: entry.offset, len: entry.len });
+      } else {
+        const scalarKind = this.interpScalarKind(part.expr);
+        if (scalarKind !== undefined && dst !== undefined) {
+          piece = this.evalToTemp(part.expr, "interp.part");
+          kind = scalarKind;
+        } else {
+          piece = this.evalAsText(part.expr, "interp.part");
+        }
+      }
+      if (piece !== undefined) {
+        pieces.push(piece);
+        pieceKinds.push(kind);
+        if (kind !== "str") allStrings = false;
+      }
+    }
+    if (dst === undefined) return;
+    if (pieces.length === 1) {
+      // A lone string piece is the result itself. A lone scalar piece has no
+      // other piece to ride along with, so format it into a string as before.
+      if (allStrings) {
+        this.emit({ k: "storeLocal", dst: dst.index, src: pieces[0]!.index, wasm: "i32" });
+      } else {
+        const text = this.newTemp(STRING_TYPE, "interp.part");
+        this.emit({
+          k: "call",
+          dst: text.index,
+          func: FORMATTER_FOR_KIND[pieceKinds[0]!],
+          args: [pieces[0]!.index],
+        });
+        this.emit({ k: "storeLocal", dst: dst.index, src: text.index, wasm: "i32" });
+      }
+    } else if (pieces.length >= 2) {
+      this.emit({
+        k: "concatN",
+        dst: dst.index,
+        pieces: pieces.map((p) => p.index),
+        ...(allStrings ? {} : { pieceKinds }),
+      });
+    }
+  }
+
+  /** The concat piece kind that formats `expr` directly, or undefined when the
+   * piece keeps the string path (strings, floats, bools, non-primitives). */
+  private interpScalarKind(expr: Expr): InterpPieceKind | undefined {
+    const type = this.typeOf(expr);
+    if (type.kind !== "prim") return undefined;
+    switch (type.name) {
+      case "i32":
+        return "i32";
+      case "byte":
+        return "byte";
+      case "i64":
+        return "i64";
+      case "char":
+        return "char";
+      default:
+        return undefined;
+    }
+  }
+
+  private lowerBuiltinCall(expr: CallExpr, info: BuiltinCallInfo, dst: IrLocal | undefined): void {
+    const evalArgs = (): IrLocal[] => {
+      const out: IrLocal[] = [];
+      if (info.isMethod && expr.callee.kind === "FieldExpr") {
+        const recv = this.evalToTemp((expr.callee as FieldExpr).object, "recv");
+        if (recv !== undefined) out.push(recv);
+      }
+      for (let i = 0; i < expr.args.length; i++) {
+        const a = this.evalToTemp(expr.args[i]!, `barg${i}`);
+        if (a !== undefined) out.push(a);
+      }
+      return out;
+    };
+
+    const emitCall = (func: string, args: number[], argConv?: (IrArgConv | undefined)[]): void => {
+      const call: IrInstr =
+        dst !== undefined && dst.wasm !== "none"
+          ? { k: "call", dst: dst.index, func, args }
+          : { k: "call", func, args };
+      // Record per-argument conversions only when one is actually needed.
+      if (argConv !== undefined && argConv.some((c) => c !== undefined)) {
+        (call as Extract<IrInstr, { k: "call" }>).argConv = argConv;
+      }
+      this.emit(call);
+    };
+
+    const isStrType = (t: RhoType | undefined): number =>
+      t !== undefined && t.kind === "prim" && t.name === "string" ? 1 : 0;
+    /**
+     * Hash-table key modes: 1 = a string object (the runtime hashes and
+     * compares its inline UTF-8 bytes at +20), 2 = a Bytes object (same len
+     * field, but the data buffer rides a pointer at +20, so the runtime goes
+     * through the indirection), 0 = any other primitive (the raw (lo, hi)
+     * words). The stored slot key stays the object pointer either way, so the
+     * table drops Bytes keys like any heap entry.
+     */
+    const keyMode = (t: RhoType | undefined): number => {
+      if (t === undefined) return 0;
+      if (t.kind === "prim" && t.name === "string") return 1;
+      if (t.kind === "bytes") return 2;
+      return 0;
+    };
+    const isHeapFlag = (t: RhoType | undefined): number =>
+      t !== undefined && isHeap(t) ? 1 : 0;
+
+    /**
+     * Key arguments for the hash-table runtime, which takes every key as two
+     * i32 params (lo, hi). i64 keys are split from their i64 local by the
+     * emitter ("lo32"/"hi32"); every other primitive key rides the low half
+     * with a zero high half.
+     */
+    const emitKeyArgs = (
+      keyType: RhoType | undefined,
+      keyLocal: IrLocal,
+    ): { args: number[]; conv: (IrArgConv | undefined)[] } => {
+      if (keyType !== undefined && keyType.kind === "prim" && keyType.name === "i64") {
+        return { args: [keyLocal.index, keyLocal.index], conv: ["lo32", "hi32"] };
+      }
+      const zero = this.emitConstI32(0, "keyHi");
+      return { args: [keyLocal.index, zero.index], conv: [undefined, undefined] };
+    };
+
+    switch (info.kind) {
+      case "print": {
+        const name = (expr.callee as IdentExpr).name;
+        const fd = this.emitConstI32(name.charAt(0) === "e" ? 2 : 1, "fd");
+        const newline = this.emitConstI32(name.endsWith("ln") ? 1 : 0, "newline");
+        let text: IrLocal | undefined;
+        if (expr.args.length === 1) {
+          // Fast path: an integer, byte or char argument rides a raw word into
+          // the direct print helper, which writes its digits (or its UTF-8
+          // bytes) into the runtime's print scratch and reaches the host
+          // through one fd_write — no heap string, no formatter call, no drop.
+          // Floats and bools keep the text path: the float formatter needs its
+          // bignum scratch, and a bool prints a static immortal word.
+          const arg = expr.args[0]!;
+          const direct = printDirectHelper(this.typeOf(arg));
+          if (direct !== undefined) {
+            const value = this.evalToTemp(arg, "print.value");
+            if (value !== undefined) {
+              emitCall(direct, [fd.index, value.index, newline.index]);
+              return;
+            }
+          }
+          text = this.evalAsText(arg, "print");
+        }
+        if (text === undefined) text = this.emitConstI32(0, "noText");
+        emitCall("rho_print", [fd.index, text.index, newline.index]);
+        return;
+      }
+      case "read_line": {
+        // The runtime helper returns a fresh string; at statement position the
+        // emitter drops the value the callee left behind.
+        emitCall("rho_read_line", []);
+        return;
+      }
+      case "weak_new": {
+        const args = evalArgs();
+        emitCall("rho_weak_new", args.map((a) => a.index));
+        return;
+      }
+      case "weak_upgrade": {
+        const args = evalArgs();
+        const opt = info.optionType!;
+        const typeId = this.emitConstI32(opt.def.typeId, "optTypeId");
+        const size = this.emitConstI32(opt.def.size, "optSize");
+        emitCall("rho_weak_upgrade", [...args.map((a) => a.index), typeId.index, size.index]);
+        return;
+      }
+      case "str_len": {
+        const args = evalArgs();
+        emitCall("rho_str_len", args.map((a) => a.index));
+        return;
+      }
+      case "str_chars": {
+        // The runtime decodes the UTF-8 bytes into a fresh word-slot
+        // Array[char] (each invalid byte yields U+FFFD) and consumes the
+        // receiver, exactly like the snapshot helpers. The chars are scalars,
+        // so the array needs only its type tag.
+        const args = evalArgs();
+        const tag = this.emitConstI32(ARRAY_TYPE_TAG, "charsTag");
+        emitCall("rho_str_chars", [args[0]!.index, tag.index]);
+        return;
+      }
+      case "str_char_at": {
+        // The runtime walks CHARACTER indexes (the positions chars() yields);
+        // a negative or past-the-end index builds the None variant.
+        const args = evalArgs();
+        const opt = info.optionType!;
+        const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
+        const optSize = this.emitConstI32(opt.def.size, "optSize");
+        emitCall("rho_str_char_at", [args[0]!.index, args[1]!.index, optTypeId.index, optSize.index]);
+        return;
+      }
+      case "str_chars_count": {
+        const args = evalArgs();
+        emitCall("rho_str_chars_count", args.map((a) => a.index));
+        return;
+      }
+      case "array_new": {
+        const elem = info.typeArgs?.[0];
+        const tag = this.emitConstI32(isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : ARRAY_TYPE_TAG, "arrTag");
+        emitCall(`rho_array_new${slotSuffix(elem)}`, [tag.index]);
+        return;
+      }
+      case "array_push": {
+        const args = evalArgs();
+        emitCall(`rho_array_push${slotSuffix(info.typeArgs?.[0])}`, args.map((a) => a.index));
+        return;
+      }
+      case "array_pop": {
+        const args = evalArgs();
+        emitCall(`rho_array_pop${slotSuffix(info.typeArgs?.[0])}`, args.map((a) => a.index));
+        return;
+      }
+      case "array_get": {
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        emitCall(`rho_array_get${slotSuffix(elem)}`, [...args.map((a) => a.index), heapFlag.index]);
+        return;
+      }
+      case "array_set": {
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        emitCall(`rho_array_set${slotSuffix(elem)}`, [...args.map((a) => a.index), heapFlag.index]);
+        return;
+      }
+      case "array_len": {
+        const args = evalArgs();
+        emitCall("rho_array_len", args.map((a) => a.index));
+        return;
+      }
+      case "bytes_new": {
+        emitCall("rho_bytes_new", []);
+        return;
+      }
+      case "bytes_push": {
+        const args = evalArgs();
+        emitCall("rho_bytes_push", args.map((a) => a.index));
+        return;
+      }
+      case "bytes_get": {
+        const args = evalArgs();
+        emitCall("rho_bytes_get", args.map((a) => a.index));
+        return;
+      }
+      case "bytes_len": {
+        const args = evalArgs();
+        emitCall("rho_bytes_len", args.map((a) => a.index));
+        return;
+      }
+      case "map_new": {
+        const kHeap = isHeapFlag(info.typeArgs?.[0]);
+        const vHeap = isHeapFlag(info.typeArgs?.[1]);
+        const tagVal =
+          kHeap && vHeap
+            ? MAP_KVHEAP_TYPE_TAG
+            : kHeap
+              ? MAP_KHEAP_TYPE_TAG
+              : vHeap
+                ? MAP_VHEAP_TYPE_TAG
+                : MAP_TYPE_TAG;
+        const tag = this.emitConstI32(tagVal, "mapTag");
+        // The value width decides the table's slot layout; the initial slot
+        // array must match (see rho_map_new8 / HT_SLOT_SIZE8). The layout is
+        // the same for i64 and f64 values, so the plain `8` body serves both.
+        emitCall(`rho_map_new${wideSlotSuffix(info.typeArgs?.[1])}`, [tag.index]);
+        return;
+      }
+      case "map_set": {
+        const args = evalArgs();
+        // args = [m, k, v]; a unit value evaluates to no temp, store a dummy 0.
+        const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);
+        const value = args[2] ?? this.emitConstI32(0, "unitVal");
+        const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
+        const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
+        const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
+        emitCall(
+          `rho_map_set${slotSuffix(info.typeArgs?.[1])}`,
+          [args[0]!.index, ...key.args, value.index, kStr.index, kHeap.index, vHeap.index],
+          [undefined, ...key.conv, undefined, undefined, undefined, undefined],
+        );
+        return;
+      }
+      case "map_get": {
+        const args = evalArgs();
+        const opt = info.optionType!;
+        const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);
+        const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
+        const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
+        const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
+        const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
+        const optSize = this.emitConstI32(opt.def.size, "optSize");
+        emitCall(
+          `rho_map_get${slotSuffix(info.typeArgs?.[1])}`,
+          [
+            args[0]!.index,
+            ...key.args,
+            kStr.index,
+            kHeap.index,
+            vHeap.index,
+            optTypeId.index,
+            optSize.index,
+          ],
+          [undefined, ...key.conv, undefined, undefined, undefined, undefined, undefined],
+        );
+        return;
+      }
+      case "map_has": {
+        const args = evalArgs();
+        const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);
+        const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
+        const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
+        // The value width decides the table's slot stride, so `has` probes
+        // through the wide variant on Map[K, i64] and Map[K, f64] alike.
+        emitCall(
+          `rho_map_has${wideSlotSuffix(info.typeArgs?.[1])}`,
+          [args[0]!.index, ...key.args, kStr.index, kHeap.index],
+          [undefined, ...key.conv, undefined, undefined],
+        );
+        return;
+      }
+      case "map_remove": {
+        const args = evalArgs();
+        const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);
+        const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
+        const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
+        const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
+        emitCall(
+          `rho_map_remove${wideSlotSuffix(info.typeArgs?.[1])}`,
+          [args[0]!.index, ...key.args, kStr.index, kHeap.index, vHeap.index],
+          [undefined, ...key.conv, undefined, undefined, undefined],
+        );
+        return;
+      }
+      case "map_len": {
+        const args = evalArgs();
+        emitCall("rho_map_len", args.map((a) => a.index));
+        return;
+      }
+      case "map_keys":
+      case "map_values": {
+        // The runtime walks the live slots in slot order (hash-table order,
+        // deliberately unspecified) and returns a fresh snapshot array; the
+        // receiver is consumed like in every other rho_map_* helper.
+        const args = evalArgs();
+        const picked = info.kind === "map_keys" ? info.typeArgs?.[0] : info.typeArgs?.[1];
+        const heapFlag = this.emitConstI32(isHeapFlag(picked), "snapHeap");
+        const tag = this.emitConstI32(
+          isHeapFlag(picked) ? ARRAY_HEAP_TYPE_TAG : ARRAY_TYPE_TAG,
+          "snapTag",
+        );
+        // Snapshot variant names compose two widths: the picked entry type
+        // (suffix `8`/`8f` = i64/f64 entries pushed from the 8-byte key/value
+        // field) and the map's value type (suffix `_v8` = the table itself
+        // uses the 24-byte wide-value slot layout the walk must stride).
+        emitCall(
+          `${info.kind === "map_keys" ? "rho_map_keys" : "rho_map_values"}${slotSuffix(picked)}${
+            wideSlotSuffix(info.typeArgs?.[1]) === "8" && info.kind === "map_keys" ? "_v8" : ""
+          }`,
+          [args[0]!.index, heapFlag.index, tag.index],
+        );
+        return;
+      }
+      case "set_new": {
+        const elem = info.typeArgs?.[0];
+        const tag = this.emitConstI32(isHeapFlag(elem) ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
+        emitCall("rho_set_new", [tag.index]);
+        return;
+      }
+      case "set_add": {
+        const args = evalArgs();
+        const elem = emitKeyArgs(info.typeArgs?.[0], args[1]!);
+        const eStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "eStr");
+        const eHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "eHeap");
+        emitCall(
+          "rho_set_add",
+          [args[0]!.index, ...elem.args, eStr.index, eHeap.index],
+          [undefined, ...elem.conv, undefined, undefined],
+        );
+        return;
+      }
+      case "set_has": {
+        const args = evalArgs();
+        const elem = emitKeyArgs(info.typeArgs?.[0], args[1]!);
+        const eStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "eStr");
+        const eHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "eHeap");
+        emitCall(
+          "rho_set_has",
+          [args[0]!.index, ...elem.args, eStr.index, eHeap.index],
+          [undefined, ...elem.conv, undefined, undefined],
+        );
+        return;
+      }
+      case "set_remove": {
+        const args = evalArgs();
+        const elem = emitKeyArgs(info.typeArgs?.[0], args[1]!);
+        const eStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "eStr");
+        const eHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "eHeap");
+        emitCall(
+          "rho_set_remove",
+          [args[0]!.index, ...elem.args, eStr.index, eHeap.index],
+          [undefined, ...elem.conv, undefined, undefined],
+        );
+        return;
+      }
+      case "set_len": {
+        const args = evalArgs();
+        emitCall("rho_set_len", args.map((a) => a.index));
+        return;
+      }
+    }
+  }
+
+  private lowerCall(expr: CallExpr, dst: IrLocal | undefined): void {
+    // Built-in function or method call
+    const builtin = this.check.builtinCalls.get(expr);
+    if (builtin !== undefined) {
+      this.lowerBuiltinCall(expr, builtin, dst);
+      return;
+    }
+
+    // User-defined method call: receiver.method(args...)
+    const methodMangled = this.check.methodCalls.get(expr);
+    if (methodMangled !== undefined && expr.callee.kind === "FieldExpr") {
+      const sig = this.check.functions.get(methodMangled);
+      if (sig !== undefined) {
+        const args: number[] = [];
+        const recvTemp = this.newTemp(sig.params[0]!.type, "selfArg");
+        this.evalExpr((expr.callee as FieldExpr).object, recvTemp);
+        args.push(recvTemp.index);
+        const count = Math.min(expr.args.length, sig.params.length - 1);
+        for (let i = 0; i < count; i++) {
+          const paramType = sig.params[i + 1]!.type;
+          const argTemp = this.newTemp(paramType, `arg${i}`);
+          this.evalExpr(expr.args[i]!, argTemp);
+          args.push(argTemp.index);
+        }
+        if (dst !== undefined && dst.wasm !== "none") {
+          this.emit({ k: "call", dst: dst.index, func: sig.name, args });
+        } else {
+          this.emit({ k: "call", func: sig.name, args });
+        }
+        return;
+      }
+    }
+
+    // Enum constructor call: Some(x) / Option::Some(x) / E::Two(a, b)
+    const ctor = this.check.enumCtors.get(expr);
+    if (ctor !== undefined) {
+      const payloads = ctor.def.variants[ctor.variantIndex]!.payloads;
+      if (payloads.length === 0) {
+        for (const arg of expr.args) this.evalExpr(arg, undefined);
+        if (dst !== undefined) this.emitAllocEnum(ctor, dst, []);
+        return;
+      }
+      const temps: (IrLocal | undefined)[] = [];
+      for (let i = 0; i < payloads.length; i++) {
+        const arg = expr.args[i];
+        const payloadType = payloads[i]!;
+        if (arg === undefined || wasmOf(payloadType) === "none") {
+          if (arg !== undefined) this.evalExpr(arg, undefined);
+          temps.push(undefined);
+          continue;
+        }
+        temps.push(this.evalToTemp(arg, `payload${i}`));
+      }
+      for (let i = payloads.length; i < expr.args.length; i++) {
+        this.evalExpr(expr.args[i]!, undefined);
+      }
+      if (dst !== undefined) this.emitAllocEnum(ctor, dst, temps);
+      return;
+    }
+
+    // Monomorphized generic function call: the checker resolved the call site
+    // to the mangled instance name (for example `id__i32`).
+    const genericTarget = this.check.genericCalls.get(expr);
+    if (genericTarget !== undefined) {
+      const sig = this.check.functions.get(genericTarget);
+      if (sig !== undefined) {
+        const args: number[] = [];
+        const count = Math.min(expr.args.length, sig.params.length);
+        for (let i = 0; i < count; i++) {
+          const paramType = sig.params[i]!.type;
+          const argTemp = this.newTemp(paramType, `arg${i}`);
+          this.evalExpr(expr.args[i]!, argTemp);
+          args.push(argTemp.index);
+        }
+        for (let i = count; i < expr.args.length; i++) {
+          this.evalExpr(expr.args[i]!, undefined);
+        }
+        if (dst !== undefined && dst.wasm !== "none") {
+          this.emit({ k: "call", dst: dst.index, func: sig.name, args });
+        } else {
+          this.emit({ k: "call", func: sig.name, args });
+        }
+        return;
+      }
+    }
+
+    // Call through a function-typed value: dispatch via the env object's
+    // table slot (call_indirect). The call consumes an env reference, so the
+    // callee value itself is dup'd for the call and any further uses keep
+    // their own reference.
+    const fnCall = this.check.fnCalls.get(expr);
+    if (fnCall !== undefined) {
+      // Devirtualization fast path: when the callee value is provably a
+      // closure object allocated in this frame whose funcref slot never
+      // changes (see devirtFacts), call the hoisted body directly with the
+      // env object as first argument — skipping the env+12 slot load, the
+      // signature-checked call_indirect, and one dup/drop pair. Arguments are
+      // evaluated after the env reference is taken, matching the indirect
+      // path's order: argument evaluation may move or kill the callee
+      // variable, but the call already holds its own reference.
+      const direct = expr.callee.kind === "IdentExpr" ? this.devirtTarget(expr.callee.name) : undefined;
+      if (direct !== undefined) {
+        const envArg = this.readLocal(direct.local, "fnenv");
+        if (envArg !== undefined) {
+          const args: number[] = [envArg.index];
+          const count = Math.min(expr.args.length, fnCall.paramTypes.length);
+          for (let i = 0; i < count; i++) {
+            const paramType = fnCall.paramTypes[i]!;
+            const argTemp = this.newTemp(paramType, `farg${i}`);
+            this.evalExpr(expr.args[i]!, argTemp);
+            if (wasmOf(paramType) !== "none") args.push(argTemp.index);
+          }
+          for (let i = count; i < expr.args.length; i++) {
+            this.evalExpr(expr.args[i]!, undefined);
+          }
+          if (dst !== undefined && dst.wasm !== "none") {
+            this.emit({ k: "call", dst: dst.index, func: direct.hoisted, args });
+          } else {
+            this.emit({ k: "call", func: direct.hoisted, args });
+          }
+          return;
+        }
+      }
+      const calleeTemp = this.evalToTemp(expr.callee, "fncallee");
+      const envArg = calleeTemp !== undefined ? this.readLocal(calleeTemp, "fnenv") : undefined;
+      if (envArg !== undefined) {
+        const args: number[] = [];
+        const count = Math.min(expr.args.length, fnCall.paramTypes.length);
+        for (let i = 0; i < count; i++) {
+          const paramType = fnCall.paramTypes[i]!;
+          const argTemp = this.newTemp(paramType, `farg${i}`);
+          this.evalExpr(expr.args[i]!, argTemp);
+          if (wasmOf(paramType) !== "none") args.push(argTemp.index);
+        }
+        for (let i = count; i < expr.args.length; i++) {
+          this.evalExpr(expr.args[i]!, undefined);
+        }
+        this.emitCallIndirect(envArg, args, fnCall.paramTypes, fnCall.retType, dst);
+        return;
+      }
+      // Ill-typed callee (compile already failed): evaluate for completeness.
+      for (const arg of expr.args) this.evalExpr(arg, undefined);
+      return;
+    }
+
+    // Regular function call
+    if (expr.callee.kind !== "IdentExpr") {
+      for (const arg of expr.args) this.evalExpr(arg, undefined);
+      return;
+    }
+    const sig = this.check.functions.get((expr.callee as IdentExpr).name);
+    if (sig === undefined) {
+      for (const arg of expr.args) this.evalExpr(arg, undefined);
+      return;
+    }
+
+    const args: number[] = [];
+    const count = Math.min(expr.args.length, sig.params.length);
+    for (let i = 0; i < count; i++) {
+      const paramType = sig.params[i]!.type;
+      const argTemp = this.newTemp(paramType, `arg${i}`);
+      this.evalExpr(expr.args[i]!, argTemp);
+      args.push(argTemp.index);
+    }
+    for (let i = count; i < expr.args.length; i++) {
+      this.evalExpr(expr.args[i]!, undefined);
+    }
+
+    if (dst !== undefined) {
+      this.emit({ k: "call", dst: dst.index, func: sig.name, args });
+    } else {
+      this.emit({ k: "call", func: sig.name, args });
+    }
+  }
+
+  private lowerStructLit(expr: StructLitExpr, dst: IrLocal | undefined): void {
+    const type = this.typeOf(expr);
+    if (type.kind !== "struct" || dst === undefined) {
+      for (const field of expr.fields) this.evalExpr(field.value, undefined);
+      return;
+    }
+    const fields: IrFieldInit[] = [];
+    for (const defField of type.def.fields) {
+      if (defField.size === 0) continue;
+      const provided = expr.fields.find((f) => f.name === defField.name);
+      if (provided === undefined) continue;
+      const temp = this.evalToTemp(provided.value, `field.${defField.name}`);
+      if (temp === undefined) continue;
+      fields.push({
+        offset: defField.offset,
+        src: temp.index,
+        wasm: wasmOf(defField.type) as WasmVal,
+      });
+    }
+    this.emit({
+      k: "allocStruct",
+      dst: dst.index,
+      typeId: type.def.typeId,
+      size: type.def.size,
+      fields,
+    });
+  }
+
+  /** Block in value position: tail expression goes into `dst`. */
+  private lowerValueBlock(block: BlockExpr, dst: IrLocal | undefined): void {
+    this.pushScope();
+    for (const stmt of block.stmts) {
+      this.lowerStmt(stmt);
+    }
+    if (block.tail !== undefined) {
+      this.evalExpr(block.tail, dst);
+    } else if (dst !== undefined) {
+      // Unit-valued block in value position (or one the checker typed as the
+      // expected type while every statement diverged): write a default so the
+      // destination slot is always initialized. The zero must match the
+      // destination slot's own wasm type — wasm rejects an i32 store into an
+      // i64/f32/f64 local even in statically dead code.
+      this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+    }
+    this.popScope();
+  }
+
+  private lowerIf(expr: IfExpr, dst: IrLocal | undefined, dstPreDeclared: boolean): void {
+    const condTemp = this.evalToTemp(expr.cond, "ifcond");
+    if (condTemp === undefined) {
+      // Ill-typed condition (compile already failed); lower branches best-effort.
+      this.lowerBranchBlock(expr.thenBranch, dst);
+      if (expr.elseBranch !== undefined) {
+        this.lowerBranchValue(expr.elseBranch, dst);
+      }
+      return;
+    }
+
+    if (dst !== undefined && !dstPreDeclared) {
+      this.emit({ k: "declareLocal", local: dst.index });
+    }
+
+    const thenList: IrInstr[] = [];
+    this.intoList(thenList, () => this.lowerBranchBlock(expr.thenBranch, dst));
+
+    const elseList: IrInstr[] = [];
+    if (expr.elseBranch !== undefined) {
+      this.intoList(elseList, () => this.lowerBranchValue(expr.elseBranch!, dst));
+    } else if (dst !== undefined) {
+      this.intoList(elseList, () => {
+        // Zero of the destination slot's own type (see lowerValueBlock).
+        this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+      });
+    }
+
+    this.emit({ k: "if", cond: condTemp.index, then: thenList, else: elseList });
+  }
+
+  /** Lower a then-branch block, writing its value into `dst`. */
+  private lowerBranchBlock(block: BlockExpr, dst: IrLocal | undefined): void {
+    this.pushScope();
+    for (const stmt of block.stmts) {
+      this.lowerStmt(stmt);
+    }
+    if (block.tail !== undefined) {
+      this.evalExpr(block.tail, dst);
+    } else if (dst !== undefined) {
+      // Zero of the destination slot's own type (see lowerValueBlock).
+      this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+    }
+    this.popScope();
+  }
+
+  /** Lower an else-branch (block or chained if), writing its value into `dst`. */
+  private lowerBranchValue(branch: BlockExpr | IfExpr, dst: IrLocal | undefined): void {
+    if (branch.kind === "BlockExpr") {
+      this.lowerBranchBlock(branch, dst);
+    } else {
+      this.lowerIf(branch, dst, true);
+    }
+  }
+
+  private lowerMatch(expr: MatchExpr, dst: IrLocal | undefined, completedReturns = false): void {
+    const scrutType = this.typeOf(expr.scrutinee);
+    const scrutTemp = this.evalToTemp(expr.scrutinee, "matchScrut");
+    if (scrutTemp === undefined) return;
+
+    // The match owns the scrutinee until an arm body consumes the bound values
+    // or the enclosing scope drops the match temp.
+    const matchLocal = this.newTemp(scrutType, "matchTmp");
+    this.emit({ k: "declareLocal", local: matchLocal.index, init: scrutTemp.index });
+
+    if (dst !== undefined) {
+      this.emit({ k: "declareLocal", local: dst.index });
+    }
+
+    // Find the chain terminator: the first arm whose body always runs (a
+    // wildcard or untracked pattern with no live guard). Arms after it are
+    // unreachable — the previous recursive build stopped lowering there, so
+    // the iterative build skips them the same way.
+    let terminator = expr.arms.length;
+    for (let i = 0; i < expr.arms.length; i++) {
+      const arm = expr.arms[i]!;
+      const info = this.check.patternInfo.get(arm.pattern);
+      const alwaysMatches = info === undefined || info.kind === "wildcard";
+      const guardLive = arm.guard !== undefined && !isUnitType(this.typeOf(arm.guard));
+      if (alwaysMatches && !guardLive) {
+        terminator = i;
+        break;
+      }
+    }
+
+    // The arm chain is assembled BOTTOM-UP so lowering stays O(1) JS stack
+    // per arm no matter how many arms there are (the recursive form nested
+    // one closure chain per arm and overflowed the compiler stack around
+    // 1000-2000 arms). Each arm emits its own dispatch block into a fresh
+    // list: an `armOk` flag (1 = this arm is still live), the pattern-test
+    // tree and the guarded body exactly as the recursive shape built them,
+    // with every rejection — a failed test node or a false guard — clearing
+    // the flag instead of referencing the rest of the chain, and one trailing
+    // `if` whose fail branch is the next arm's block. The next arm is
+    // therefore referenced exactly once per arm, and an N-arm chain lowers,
+    // verifies, and emits in O(N) — the previous per-consumer references
+    // doubled a guarded arm's remaining tail (2^k instructions for k guarded
+    // arms).
+    let failPath: IrInstr[];
+    if (terminator < expr.arms.length) {
+      const arm = expr.arms[terminator]!;
+      failPath = [];
+      this.intoList(failPath, () => {
+        // A wildcard arm keeps the guard's evaluation when the guard is
+        // ill-typed but side-effecting (checker already reported).
+        if (arm.guard !== undefined) this.evalExpr(arm.guard, undefined);
+        this.emitArmBody(arm, dst);
+      });
+    } else {
+      // Non-exhaustive match (checker already reported): guard the fallthrough.
+      failPath = [{ k: "unreachable" }];
+    }
+
+    for (let i = terminator - 1; i >= 0; i--) {
+      const arm = expr.arms[i]!;
+      const info = this.check.patternInfo.get(arm.pattern);
+      const armList: IrInstr[] = [];
+
+      // The arm's live flag and the constant it is cleared from. Scalars —
+      // no RC interaction.
+      const ok = this.newTemp(BOOL_TYPE, "armOk");
+      const okTrue = this.newTemp(BOOL_TYPE, "armOkYes");
+      const okFalse = this.newTemp(BOOL_TYPE, "armOkNo");
+      this.intoList(armList, () => {
+        this.emit({ k: "const", dst: okTrue.index, wasm: "i32", value: 1 });
+        this.emit({ k: "declareLocal", local: ok.index, init: okTrue.index });
+        this.emit({ k: "const", dst: okFalse.index, wasm: "i32", value: 0 });
+      });
+      const clearOk = (): void => {
+        this.emit({ k: "storeLocal", dst: ok.index, src: okFalse.index, wasm: "i32" });
+      };
+
+      // Runs once the arm's pattern fully matched, inside the test tree's
+      // innermost match continuation so the pattern bindings are still owned
+      // by frames that close only after the body ran (their frame-end drops
+      // must land after the body consumed them). A false guard clears `ok`
+      // instead of referencing the chain.
+      const runGuardedBody = (): void => {
+        const condTemp = arm.guard !== undefined ? this.evalToTemp(arm.guard, "armGuard") : undefined;
+        if (condTemp !== undefined) {
+          const thenList: IrInstr[] = [];
+          this.intoList(thenList, () => this.emitArmBody(arm, dst));
+          const elseList: IrInstr[] = [];
+          this.intoList(elseList, clearOk);
+          this.emit({ k: "if", cond: condTemp.index, then: thenList, else: elseList });
+          return;
+        }
+        // No guard, or a unit-typed guard (checker already reported) whose
+        // evaluation's side effects ran above: the body runs unconditionally.
+        this.emitArmBody(arm, dst);
+      };
+
+      // The arm's bindings must stay in scope for the guard and the body.
+      this.pushScope();
+      if (info === undefined || info.kind === "wildcard") {
+        this.intoList(armList, runGuardedBody);
+      } else {
+        this.intoList(armList, () => {
+          this.emitPatternTests(
+            info,
+            { local: matchLocal, type: scrutType },
+            runGuardedBody,
+            clearOk,
+          );
+        });
+      }
+      this.popScope();
+
+      // The arm's single fail branch: every rejection left `ok` at 0, and a
+      // completed body leaves it at 1 (skipping the rest of the chain). When
+      // the match's value is returned right away, the completed branch ends
+      // in an explicit return so every dispatch level structurally
+      // terminates (see `evalExpr`'s `completedReturns`): a value-typed body
+      // stored the carrier, so the branch returns it; a body the checker
+      // typed as diverging (always returns, breaks, or continues) never
+      // reaches past itself, so the branch is unreachable.
+      let completed: IrInstr[] = [];
+      if (completedReturns && dst !== undefined) {
+        completed =
+          arm.body.kind === "BlockExpr" && blockDiverges(arm.body)
+            ? [{ k: "unreachable" }]
+            : [{ k: "return", src: dst.index }];
+      }
+      this.intoList(armList, () => {
+        this.emit({ k: "if", cond: ok.index, then: completed, else: failPath });
+      });
+
+      failPath = armList;
+    }
+
+    this.emitInstrs(failPath);
+  }
+
+  /** Append a prebuilt instruction tail to the current emit list. */
+  private emitInstrs(instrs: IrInstr[]): void {
+    for (const instr of instrs) this.emit(instr);
+  }
+
+  /**
+   * Emit the test/bind tree for one pattern against `value`.
+   *
+   * Tests borrow: heap payload slots are dup'd for comparisons, so a rejected
+   * arm never consumes (and never drops) the scrutinee. Bindings take a dup'd
+   * owned reference per bound slot; the match retains ownership of the
+   * scrutinee and releases it when the enclosing scope ends.
+   *
+   * `bindingTargets` is set while the alternatives of an enclosing or-pattern
+   * are being tested: a bind then stores into the or's shared local instead of
+   * declaring its own (see the "or" case).
+   */
+  private emitPatternTests(
+    info: PatternInfo,
+    value: MatchValue,
+    onMatch: () => void,
+    onFail: () => void,
+    bindingTargets?: Map<string, IrLocal>,
+  ): void {
+    switch (info.kind) {
+      case "wildcard":
+        onMatch();
+        return;
+
+      case "bind": {
+        const shared = bindingTargets !== undefined ? bindingTargets.get(info.name) : undefined;
+        if (shared !== undefined) {
+          // Or-pattern alternative: store into the shared binding local
+          // declared when the or was entered. The local's scope entry already
+          // exists; only the value moves here.
+          if (shared.wasm !== "none") {
+            const temp = this.readMatchValue(value, `bind.${info.name}`);
+            if (temp !== undefined) {
+              this.emit({
+                k: "storeLocal",
+                dst: shared.index,
+                src: temp.index,
+                wasm: shared.wasm,
+              });
+            }
+          }
+          onMatch();
+          return;
+        }
+        const bindLocal = this.makeLocal(info.type, info.name, false, false);
+        this.declareInScope(info.name, bindLocal);
+        if (bindLocal.wasm !== "none") {
+          const temp = this.readMatchValue(value, `bind.${info.name}`);
+          if (temp !== undefined) {
+            this.emit({ k: "declareLocal", local: bindLocal.index, init: temp.index });
+          } else {
+            this.emit({ k: "declareLocal", local: bindLocal.index });
+          }
+        } else {
+          this.emit({ k: "declareLocal", local: bindLocal.index });
+        }
+        onMatch();
+        return;
+      }
+
+      case "lit": {
+        const lhs = this.readMatchValue(value, "litScrut");
+        const rhs = this.emitPatternLiteral(info);
+        if (lhs === undefined || rhs === undefined) {
+          // Ill-typed literal (compile already failed): run the body.
+          onMatch();
+          return;
+        }
+        const eq = this.newTemp(BOOL_TYPE, "litEq");
+        if (isStringType(info.type)) {
+          this.emit({ k: "call", dst: eq.index, func: "rho_str_eq", args: [lhs.index, rhs.index] });
+        } else {
+          const wasm = wasmOf(info.type);
+          this.emit({
+            k: "binop",
+            dst: eq.index,
+            op: "eq",
+            wasm: wasm === "none" ? "i32" : wasm,
+            lhs: lhs.index,
+            rhs: rhs.index,
+          });
+        }
+        const thenList: IrInstr[] = [];
+        this.intoList(thenList, onMatch);
+        const elseList: IrInstr[] = [];
+        this.intoList(elseList, onFail);
+        this.emit({ k: "if", cond: eq.index, then: thenList, else: elseList });
+        return;
+      }
+
+      case "range": {
+        const lhs = this.readMatchValue(value, "rngScrut");
+        if (lhs === undefined) {
+          onMatch();
+          return;
+        }
+        const wasm = wasmOf(info.type);
+        if (wasm === "none") {
+          onMatch();
+          return;
+        }
+        const loTemp = this.newTemp(info.type, "rngLo");
+        this.emit({ k: "const", dst: loTemp.index, wasm, value: info.lo });
+        const geTemp = this.newTemp(BOOL_TYPE, "rngGe");
+        this.emit({
+          k: "binop",
+          dst: geTemp.index,
+          op: "ge",
+          wasm,
+          lhs: lhs.index,
+          rhs: loTemp.index,
+        });
+        const hiTemp = this.newTemp(info.type, "rngHi");
+        this.emit({ k: "const", dst: hiTemp.index, wasm, value: info.hi });
+        const cmpOp: IrBinOp = info.inclusive ? "le" : "lt";
+        const leTemp = this.newTemp(BOOL_TYPE, "rngLe");
+        this.emit({
+          k: "binop",
+          dst: leTemp.index,
+          op: cmpOp,
+          wasm,
+          lhs: lhs.index,
+          rhs: hiTemp.index,
+        });
+        const inTemp = this.newTemp(BOOL_TYPE, "rngIn");
+        this.emit({
+          k: "binop",
+          dst: inTemp.index,
+          op: "and",
+          wasm: "i32",
+          lhs: geTemp.index,
+          rhs: leTemp.index,
+        });
+        const thenList: IrInstr[] = [];
+        this.intoList(thenList, onMatch);
+        const elseList: IrInstr[] = [];
+        this.intoList(elseList, onFail);
+        this.emit({ k: "if", cond: inTemp.index, then: thenList, else: elseList });
+        return;
+      }
+
+      case "struct": {
+        // The struct object to read fields from: the scrutinee itself, or a
+        // payload slot holding a nested struct value.
+        let structLocal = value.local;
+        if (value.slot !== undefined) {
+          const loaded = this.readMatchValue(value, "sub");
+          if (loaded === undefined) {
+            onMatch();
+            return;
+          }
+          structLocal = loaded;
+        }
+        const chainField = (fieldIdx: number): void => {
+          if (fieldIdx >= info.fields.length) {
+            onMatch();
+            return;
+          }
+          const field = info.def.fields[fieldIdx]!;
+          this.emitPatternTests(
+            info.fields[fieldIdx]!,
+            { local: structLocal, slot: { index: fieldIdx, offset: field.offset }, type: field.type },
+            () => chainField(fieldIdx + 1),
+            onFail,
+            bindingTargets,
+          );
+        };
+        chainField(0);
+        return;
+      }
+
+      case "variant": {
+        // The enum object to tag-test: the scrutinee itself, or a payload
+        // slot holding a nested enum value.
+        let enumLocal = value.local;
+        if (value.slot !== undefined) {
+          const loaded = this.readMatchValue(value, "sub");
+          if (loaded === undefined) {
+            onMatch();
+            return;
+          }
+          enumLocal = loaded;
+        }
+        const tagTemp = this.newTemp(I32_TYPE, "tag");
+        const constTemp = this.newTemp(I32_TYPE, "tagVal");
+        const cmpTemp = this.newTemp(BOOL_TYPE, "tagCmp");
+        this.emit({ k: "enumTag", dst: tagTemp.index, local: enumLocal.index });
+        this.emit({ k: "const", dst: constTemp.index, wasm: "i32", value: info.variantIndex });
+        this.emit({
+          k: "binop",
+          dst: cmpTemp.index,
+          op: "eq",
+          wasm: "i32",
+          lhs: tagTemp.index,
+          rhs: constTemp.index,
+        });
+
+        const thenList: IrInstr[] = [];
+        this.intoList(thenList, () => {
+          const chainSlot = (slotIdx: number): void => {
+            if (slotIdx >= info.fields.length) {
+              onMatch();
+              return;
+            }
+            const slot = info.def.variants[info.variantIndex]!.slots[slotIdx]!;
+            this.emitPatternTests(
+              info.fields[slotIdx]!,
+              { local: enumLocal, slot: { index: slotIdx, offset: slot.offset }, type: slot.type },
+              () => chainSlot(slotIdx + 1),
+              onFail,
+              bindingTargets,
+            );
+          };
+          chainSlot(0);
+        });
+        const elseList: IrInstr[] = [];
+        this.intoList(elseList, onFail);
+        this.emit({ k: "if", cond: cmpTemp.index, then: thenList, else: elseList });
+        return;
+      }
+
+      case "or": {
+        this.emitOrPattern(info, value, onMatch, onFail, bindingTargets);
+        return;
+      }
+
+      case "guarded":
+        // Only the arm-level wrapper carries guards; a guarded info never
+        // reaches the lowerer (the map stores the raw shape).
+        onMatch();
+        return;
+    }
+  }
+
+  /**
+   * Lower an or-pattern with a shared success path.
+   *
+   * Binding locals for every name bound across the alternatives are declared
+   * once up front (nested or-patterns reuse them via `bindingTargets`); each
+   * alternative is then tested in sequence, wrapped in `if (!matched)` so a
+   * later alternative never runs after one matched. A matched alternative
+   * stores its bindings into the shared locals and sets the flag; the body
+   * (and guard) is materialized exactly once, after all alternatives, behind
+   * the flag.
+   *
+   * Why the `!matched` wrappers matter for RC: when two alternatives share a
+   * test prefix (`E::Pair(s, 1) | E::Pair(s, 2)`), an alternative can bind a
+   * heap payload and then fail on a later slot. The next alternative's store
+   * into the shared local sees the merged "maybe owned" state and the rc pass
+   * inserts a defensive drop before the overwrite, so the abandoned partial
+   * binding is released instead of leaked, and an unassigned slot (holding 0)
+   * drops as a no-op. A single body emission also keeps every RC drop of the
+   * body in one place.
+   */
+  private emitOrPattern(
+    info: Extract<PatternInfo, { kind: "or" }>,
+    value: MatchValue,
+    onMatch: () => void,
+    onFail: () => void,
+    outerTargets: Map<string, IrLocal> | undefined,
+  ): void {
+    const targets = outerTargets ?? new Map<string, IrLocal>();
+
+    // Hoist one shared local per bound name (alternatives bind the same name
+    // set with the same types — checker-enforced). Nested or-patterns find
+    // their names already present and reuse these locals.
+    const binds: Extract<PatternInfo, { kind: "bind" }>[] = [];
+    this.collectOrBindings(info, binds);
+    for (const bind of binds) {
+      if (targets.has(bind.name)) continue;
+      const local = this.makeLocal(bind.type, bind.name, false, false);
+      this.emit({ k: "declareLocal", local: local.index });
+      targets.set(bind.name, local);
+      this.declareInScope(bind.name, local);
+    }
+
+    const flag = this.newTemp(BOOL_TYPE, "orMatched");
+    this.emit({ k: "declareLocal", local: flag.index });
+
+    for (const alt of info.alts) {
+      const altList: IrInstr[] = [];
+      this.intoList(altList, () => {
+        this.emitPatternTests(
+          alt,
+          value,
+          () => {
+            const hit = this.newTemp(I32_TYPE, "orHit");
+            this.emit({ k: "const", dst: hit.index, wasm: "i32", value: 1 });
+            this.emit({ k: "storeLocal", dst: flag.index, src: hit.index, wasm: "i32" });
+          },
+          () => {
+            // Fall through to the next alternative; the sequence continues
+            // with the next emitted instruction.
+          },
+          targets,
+        );
+      });
+      const tryTemp = this.newTemp(BOOL_TYPE, "orTry");
+      this.emit({ k: "unop", dst: tryTemp.index, op: "not", wasm: "i32", src: flag.index });
+      this.emit({ k: "if", cond: tryTemp.index, then: altList, else: [] });
+    }
+
+    // Shared success path: the guard and body run once, with whichever
+    // alternative's bindings are in the shared locals.
+    const thenList: IrInstr[] = [];
+    this.intoList(thenList, onMatch);
+    const elseList: IrInstr[] = [];
+    this.intoList(elseList, onFail);
+    this.emit({ k: "if", cond: flag.index, then: thenList, else: elseList });
+  }
+
+  /** Collect the shared bindings of an or-pattern; nested ors are transparent. */
+  private collectOrBindings(
+    info: PatternInfo,
+    out: Extract<PatternInfo, { kind: "bind" }>[],
+  ): void {
+    switch (info.kind) {
+      case "bind":
+        if (!out.some((b) => b.name === info.name)) out.push(info);
+        return;
+      case "variant":
+      case "struct":
+        for (const field of info.fields) this.collectOrBindings(field, out);
+        return;
+      case "or":
+        for (const alt of info.alts) this.collectOrBindings(alt, out);
+        return;
+      case "guarded":
+        this.collectOrBindings(info.inner, out);
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** Read the matched value into a fresh temp (dup'd when heap-typed). */
+  private readMatchValue(value: MatchValue, label: string): IrLocal | undefined {
+    if (value.slot === undefined) {
+      return this.readLocal(value.local, label);
+    }
+    const wasm = wasmOf(value.type);
+    if (wasm === "none") return undefined;
+    const temp = this.newTemp(value.type, label);
+    this.emit({
+      k: "loadPayload",
+      dst: temp.index,
+      local: value.local.index,
+      slot: value.slot.index,
+      offset: value.slot.offset,
+      wasm: wasm as WasmVal,
+      heap: isHeap(value.type),
+    });
+    return temp;
+  }
+
+  /** Build the literal value a `lit` pattern compares against. */
+  private emitPatternLiteral(info: Extract<PatternInfo, { kind: "lit" }>): IrLocal | undefined {
+    const lit = info.lit;
+    const wasm = wasmOf(info.type);
+    if (wasm === "none") return undefined;
+    const temp = this.newTemp(info.type, "litPat");
+    switch (lit.kind) {
+      case "IntLitExpr":
+        this.emit({
+          k: "const",
+          dst: temp.index,
+          wasm,
+          value: wasm === "i64" ? lit.value : Number(lit.value),
+        });
+        return temp;
+      case "FloatLitExpr":
+        // The emitter rounds to the literal's target width (f32/f64), the
+        // same rounding the scrutinee expression got, so equal spellings
+        // compare equal; NaN never compares equal to any literal.
+        this.emit({ k: "const", dst: temp.index, wasm, value: lit.value });
+        return temp;
+      case "BoolLitExpr":
+        this.emit({ k: "const", dst: temp.index, wasm: "i32", value: lit.value ? 1 : 0 });
+        return temp;
+      case "CharLitExpr":
+        this.emit({ k: "const", dst: temp.index, wasm: "i32", value: lit.value });
+        return temp;
+      case "StringLitExpr": {
+        const entry = this.addString(lit.value);
+        this.emit({ k: "loadStaticString", dst: temp.index, dataOffset: entry.offset, len: entry.len });
+        return temp;
+      }
+    }
+  }
+
+  /** Evaluate an arm body once its pattern has matched, writing `dst` if present. */
+  private emitArmBody(arm: MatchArm, dst: IrLocal | undefined): void {
+    this.pushScope();
+    if (dst !== undefined) {
+      const bodyType = this.typeOf(arm.body);
+      if (isUnitType(bodyType)) {
+        this.evalExpr(arm.body, undefined);
+        // Zero of the destination slot's own type (see lowerValueBlock).
+        this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+      } else {
+        const bodyTemp = this.evalToTemp(arm.body, "armBody");
+        if (bodyTemp !== undefined) {
+          this.emit({
+            k: "storeLocal",
+            dst: dst.index,
+            src: bodyTemp.index,
+            wasm: wasmOf(bodyType) as WasmVal,
+          });
+        }
+      }
+    } else {
+      this.evalExpr(arm.body, undefined);
+    }
+    this.popScope();
+  }
+}
+
+/** The value a pattern is being tested against: a local, or an enum payload slot. */
+interface MatchValue {
+  /** Local holding the scrutinee or the enum object owning the slot. */
+  local: IrLocal;
+  /** Defined when the value lives at `local + offset` (enum payload slot). */
+  slot?: { index: number; offset: number };
+  /** Type of the value being matched. */
+  type: RhoType;
+}
+
+/**
+ * Lower a checked module into IR.
+ */
+export function lowerModule(check: CheckResult): IrModule {
+  const lowerer = new Lowerer(check);
+  const module = check.module;
+  const funcs: IrFunc[] = [];
+
+  for (const name of check.fnOrder) {
+    const sig = check.functions.get(name)!;
+    const decl = check.fnDecls.get(name);
+    if (decl === undefined) continue;
+    funcs.push(lowerer.lowerFunction(decl, sig));
+  }
+
+  // Hoist closure bodies after user functions. Lowering a body can itself
+  // claim new closure sites (closures inside closures), so iterate until
+  // every pending site is hoisted.
+  let hoistIndex = 0;
+  while (hoistIndex < lowerer.pendingClosures.length) {
+    funcs.push(lowerer.lowerClosureBody(lowerer.pendingClosures[hoistIndex++]!));
+  }
+  funcs.push(...lowerer.hoistedFuncs);
+
+  return {
+    structs: check.ctx.structDefs(),
+    enums: check.ctx.enumDefs(),
+    closures: check.ctx.closureDefs(),
+    cells: check.ctx.cellDefs(),
+    funcs,
+    table: lowerer.table,
+    stringPool: {
+      bytes: lowerer.poolBytes,
+      entries: new Map(
+        Array.from(lowerer.poolEntries.entries()).map(([value, entry]) => [
+          value,
+          { offset: entry.offset, len: entry.len, bytes: [] as number[] },
+        ]),
+      ),
+    },
+    heapStart: align16(STRING_POOL_BASE + lowerer.poolBytes.length),
+  };
+}
+
+function align16(n: number): number {
+  return Math.ceil(n / 16) * 16;
+}
+
+/** Strong-rc sentinel marking a static pool object as immortal: dup and drop
+ * see it and return without touching the object (wasm/emit.ts). */
+const IMMORTAL_RC = 0x7fffffff;
+
+/** Four little-endian bytes of one i32 value. */
+function i32LeBytes(value: number): number[] {
+  return [value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff];
+}
+
+export type { IrModule, IrFunc, IrInstr, IrLocal } from "./ir.js";
+export { STRING_POOL_BASE };
+export type { Pattern, MatchArm };

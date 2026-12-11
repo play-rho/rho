@@ -1,0 +1,584 @@
+/**
+ * Abstract Syntax Tree (AST) node definitions for rho.
+ * All AST nodes are discriminated unions carrying exact source spans.
+ */
+
+import { Span } from "./span.js";
+
+export interface Module {
+  kind: "Module";
+  items: Item[];
+  span: Span;
+}
+
+export type Item = FnDecl | StructDecl | EnumDecl | ImportDecl | TraitDecl | ImplDecl;
+
+export interface Param {
+  name: string;
+  nameSpan: Span;
+  type: TypeExpr;
+  isSelf?: boolean;
+  span: Span;
+}
+
+/**
+ * One type parameter's trait bound: the `Draw + Hashable` part of `T: Draw + Hashable`.
+ * Traits are listed in written order with the span of each name.
+ */
+export interface TypeParamBound {
+  param: string;
+  traits: { name: string; nameSpan: Span }[];
+}
+
+export interface FnDecl {
+  kind: "FnDecl";
+  isPub: boolean;
+  name: string;
+  nameSpan: Span;
+  typeParams?: string[];
+  /** Trait bounds of the type parameters; present when at least one is bounded. */
+  typeParamBounds?: TypeParamBound[];
+  params: Param[];
+  returnType?: TypeExpr;
+  body: BlockExpr;
+  span: Span;
+}
+
+export interface StructField {
+  name: string;
+  nameSpan: Span;
+  type: TypeExpr;
+  span: Span;
+}
+
+export interface StructDecl {
+  kind: "StructDecl";
+  isPub: boolean;
+  name: string;
+  nameSpan: Span;
+  typeParams?: string[];
+  /** Trait bounds of the type parameters; present when at least one is bounded. */
+  typeParamBounds?: TypeParamBound[];
+  fields: StructField[];
+  span: Span;
+}
+
+export interface EnumVariant {
+  name: string;
+  nameSpan: Span;
+  payload?: TypeExpr[];
+  span: Span;
+}
+
+export interface EnumDecl {
+  kind: "EnumDecl";
+  isPub: boolean;
+  name: string;
+  nameSpan: Span;
+  typeParams?: string[];
+  /** Trait bounds of the type parameters; present when at least one is bounded. */
+  typeParamBounds?: TypeParamBound[];
+  variants: EnumVariant[];
+  span: Span;
+}
+
+export interface TraitMethodSig {
+  name: string;
+  nameSpan: Span;
+  params: Param[];
+  returnType?: TypeExpr;
+  span: Span;
+}
+
+export interface TraitDecl {
+  kind: "TraitDecl";
+  isPub: boolean;
+  name: string;
+  nameSpan: Span;
+  methods: TraitMethodSig[];
+  span: Span;
+}
+
+export interface ImplDecl {
+  kind: "ImplDecl";
+  traitName?: string;
+  traitNameSpan?: Span;
+  targetType: TypeExpr;
+  methods: FnDecl[];
+  span: Span;
+}
+
+export interface ImportDecl {
+  kind: "ImportDecl";
+  /**
+   * The module path exactly as written between the quotes (`"vector.rho"`).
+   * It resolves relative to the importing file's directory; the module's name
+   * is the file's stem and qualifies its items (`vector::Item`).
+   */
+  path: string;
+  span: Span;
+}
+
+// Type expressions
+
+export type TypeExpr = NamedType | UnitType | FnTypeExpr | ErrorType;
+
+export interface NamedType {
+  kind: "NamedType";
+  name: string;
+  typeArgs: TypeExpr[];
+  span: Span;
+}
+
+export interface UnitType {
+  kind: "UnitType";
+  span: Span;
+}
+
+/**
+ * A function type written `(T1, T2) -> R` or `() -> R`. The parentheses around
+ * the parameter list are part of the syntax: a single-parameter type keeps
+ * them (`(i32) -> i32`), and an empty list is `()` followed by `->` (without
+ * the arrow, `()` is the unit type).
+ */
+export interface FnTypeExpr {
+  kind: "FnTypeExpr";
+  params: TypeExpr[];
+  ret: TypeExpr;
+  span: Span;
+}
+
+export interface ErrorType {
+  kind: "ErrorType";
+  span: Span;
+}
+
+// Statements
+
+export type Stmt =
+  | LetStmt
+  | AssignStmt
+  | WhileStmt
+  | ForStmt
+  | ReturnStmt
+  | BreakStmt
+  | ContinueStmt
+  | ExprStmt;
+
+export interface LetStmt {
+  kind: "LetStmt";
+  isMut: boolean;
+  name: string;
+  nameSpan: Span;
+  type?: TypeExpr;
+  init: Expr;
+  span: Span;
+}
+
+export type AssignOp =
+  | "="
+  | "+="
+  | "-="
+  | "*="
+  | "/="
+  | "%="
+  | "&="
+  | "|="
+  | "^="
+  | "<<="
+  | ">>=";
+
+export type AssignTarget = VarTarget | FieldTarget;
+
+export interface VarTarget {
+  kind: "VarTarget";
+  name: string;
+  span: Span;
+}
+
+export interface FieldTarget {
+  kind: "FieldTarget";
+  object: Expr;
+  field: string;
+  fieldSpan: Span;
+  span: Span;
+}
+
+export interface AssignStmt {
+  kind: "AssignStmt";
+  target: AssignTarget;
+  op: AssignOp;
+  value: Expr;
+  span: Span;
+}
+
+export interface WhileStmt {
+  kind: "WhileStmt";
+  cond: Expr;
+  body: BlockExpr;
+  span: Span;
+}
+
+/**
+ * What a `for` statement iterates: an integer range written only in the for
+ * header (`a..b` exclusive, `a..=b` inclusive), or an Array[T] expression.
+ */
+export type ForIterable =
+  | { kind: "range"; start: Expr; end: Expr; inclusive: boolean }
+  | { kind: "expr"; expr: Expr };
+
+export interface ForStmt {
+  kind: "ForStmt";
+  /** The loop variable; immutable inside `body`. */
+  name: string;
+  nameSpan: Span;
+  iterable: ForIterable;
+  body: BlockExpr;
+  span: Span;
+}
+
+export interface ReturnStmt {
+  kind: "ReturnStmt";
+  value?: Expr;
+  span: Span;
+}
+
+export interface BreakStmt {
+  kind: "BreakStmt";
+  span: Span;
+}
+
+export interface ContinueStmt {
+  kind: "ContinueStmt";
+  span: Span;
+}
+
+export interface ExprStmt {
+  kind: "ExprStmt";
+  expr: Expr;
+  hasSemi: boolean;
+  span: Span;
+}
+
+// Expressions
+
+export type UnaryOp = "-" | "!";
+
+export type BinaryOp =
+  | "+"
+  | "-"
+  | "*"
+  | "/"
+  | "%"
+  | "=="
+  | "!="
+  | "<"
+  | "<="
+  | ">"
+  | ">="
+  | "&"
+  | "|"
+  | "^"
+  | "<<"
+  | ">>"
+  | "&&"
+  | "||";
+
+export type Expr =
+  | IntLitExpr
+  | FloatLitExpr
+  | BoolLitExpr
+  | CharLitExpr
+  | StringLitExpr
+  | InterpStringExpr
+  | UnitLitExpr
+  | IdentExpr
+  | PathExpr
+  | UnaryExpr
+  | BinaryExpr
+  | CallExpr
+  | FieldExpr
+  | TryExpr
+  | CastExpr
+  | StructLitExpr
+  | BlockExpr
+  | IfExpr
+  | MatchExpr
+  | ClosureExpr
+  | ErrorExpr;
+
+export interface IntLitExpr {
+  kind: "IntLitExpr";
+  raw: string;
+  value: bigint;
+  suffix?: string;
+  span: Span;
+}
+
+export interface FloatLitExpr {
+  kind: "FloatLitExpr";
+  raw: string;
+  value: number;
+  suffix?: string;
+  span: Span;
+}
+
+export interface BoolLitExpr {
+  kind: "BoolLitExpr";
+  value: boolean;
+  span: Span;
+}
+
+export interface CharLitExpr {
+  kind: "CharLitExpr";
+  value: number;
+  span: Span;
+}
+
+export interface StringLitExpr {
+  kind: "StringLitExpr";
+  value: string;
+  span: Span;
+}
+
+/** One piece of an interpolated string: literal text, or an embedded expression in `${...}`. */
+export type InterpPart = { kind: "text"; value: string } | { kind: "expr"; expr: Expr };
+
+/** A string with at least one embedded expression, such as `"total: ${total}"`. */
+export interface InterpStringExpr {
+  kind: "InterpStringExpr";
+  parts: InterpPart[];
+  span: Span;
+}
+
+export interface UnitLitExpr {
+  kind: "UnitLitExpr";
+  span: Span;
+}
+
+export interface IdentExpr {
+  kind: "IdentExpr";
+  name: string;
+  span: Span;
+}
+
+export interface PathExpr {
+  kind: "PathExpr";
+  segments: string[];
+  span: Span;
+}
+
+export interface UnaryExpr {
+  kind: "UnaryExpr";
+  op: UnaryOp;
+  operand: Expr;
+  span: Span;
+}
+
+export interface BinaryExpr {
+  kind: "BinaryExpr";
+  op: BinaryOp;
+  left: Expr;
+  right: Expr;
+  span: Span;
+}
+
+export interface CallExpr {
+  kind: "CallExpr";
+  callee: Expr;
+  args: Expr[];
+  span: Span;
+}
+
+export interface FieldExpr {
+  kind: "FieldExpr";
+  object: Expr;
+  field: string;
+  fieldSpan: Span;
+  span: Span;
+}
+
+export interface TryExpr {
+  kind: "TryExpr";
+  expr: Expr;
+  span: Span;
+}
+
+/** A postfix type conversion: `expr as Target` (for example `count as i64`). */
+export interface CastExpr {
+  kind: "CastExpr";
+  expr: Expr;
+  targetType: TypeExpr;
+  span: Span;
+}
+
+export interface StructLitField {
+  name: string;
+  nameSpan: Span;
+  value: Expr;
+  span: Span;
+}
+
+export interface StructLitExpr {
+  kind: "StructLitExpr";
+  name: string;
+  nameSpan: Span;
+  /** Explicit type arguments: `Pair[i32] { a: 1, b: 2 }`. Usually absent. */
+  typeArgs?: TypeExpr[];
+  fields: StructLitField[];
+  span: Span;
+}
+
+export interface BlockExpr {
+  kind: "BlockExpr";
+  stmts: Stmt[];
+  tail?: Expr;
+  span: Span;
+}
+
+export interface IfExpr {
+  kind: "IfExpr";
+  cond: Expr;
+  thenBranch: BlockExpr;
+  elseBranch?: BlockExpr | IfExpr;
+  span: Span;
+}
+
+export interface MatchArm {
+  pattern: Pattern;
+  /**
+   * Optional guard: `pat if cond => body`. `cond` is a bool expression over
+   * the arm's bindings, evaluated only after the pattern matches; when it is
+   * false the arm falls through to the next one. A guarded arm never counts
+   * toward exhaustiveness.
+   */
+  guard?: Expr;
+  body: Expr;
+  span: Span;
+}
+
+export interface MatchExpr {
+  kind: "MatchExpr";
+  scrutinee: Expr;
+  arms: MatchArm[];
+  span: Span;
+}
+
+/**
+ * A closure expression: `fn(x: i32) -> i32 { ... }`. Parameter types and the
+ * return type are required, matching top-level function declarations. Names
+ * from enclosing scopes that the body references are captured by value at
+ * closure creation; they are immutable inside the body. Each closure
+ * expression site compiles to its own module-level function plus a heap
+ * "environment" object holding the captured values.
+ */
+export interface ClosureExpr {
+  kind: "ClosureExpr";
+  params: Param[];
+  returnType: TypeExpr;
+  body: BlockExpr;
+  span: Span;
+}
+
+export interface ErrorExpr {
+  kind: "ErrorExpr";
+  span: Span;
+}
+
+// Patterns
+
+export type Pattern =
+  | WildcardPat
+  | IdentPat
+  | LitPat
+  | VariantPat
+  | StructPat
+  | RangePat
+  | OrPat
+  | ErrorPat;
+
+export interface WildcardPat {
+  kind: "WildcardPat";
+  span: Span;
+}
+
+export interface IdentPat {
+  kind: "IdentPat";
+  name: string;
+  span: Span;
+}
+
+export interface LitPat {
+  kind: "LitPat";
+  value: IntLitExpr | FloatLitExpr | BoolLitExpr | CharLitExpr | StringLitExpr;
+  span: Span;
+}
+
+export interface VariantPat {
+  kind: "VariantPat";
+  enumName?: string;
+  variantName: string;
+  fields: Pattern[];
+  span: Span;
+}
+
+export interface StructPatField {
+  name: string;
+  nameSpan: Span;
+  /** The sub-pattern after `:`, or a shorthand binding when written bare. */
+  pattern: Pattern;
+  span: Span;
+}
+
+/**
+ * A struct pattern: `Point { x, y }` or `Point { x: px, y: py }`. Named fields
+ * may be written in any order and bind by name; duplicates and unknown names
+ * are compile errors. A pattern may also carry one `..` rest, in any position,
+ * which absorbs the unlisted fields without binding them: `Point { x, .. }`.
+ */
+export interface StructPat {
+  kind: "StructPat";
+  name: string;
+  /** The named fields, in written order (the `..` rest is not an entry). */
+  fields: StructPatField[];
+  /**
+   * The `..` rest pattern, when written: `before` counts how many entries of
+   * `fields` were written ahead of it (so the formatter can print `..` back in
+   * its written position) and `span` covers the `..` token. Undefined when the
+   * pattern lists every field.
+   */
+  rest?: { before: number; span: Span };
+  span: Span;
+}
+
+/** Endpoint literal of a range pattern: integer (possibly negative) or char. */
+export type RangeEndpoint = IntLitExpr | CharLitExpr | FloatLitExpr;
+
+/**
+ * A range pattern: `1..=5` (inclusive) or `1..5` (exclusive). Allowed over
+ * `i32`, `i64`, `byte` and `char` scrutinees only. A range never satisfies
+ * exhaustiveness.
+ */
+export interface RangePat {
+  kind: "RangePat";
+  start: RangeEndpoint;
+  end: RangeEndpoint;
+  inclusive: boolean;
+  span: Span;
+}
+
+/**
+ * An or-pattern: `A(x) | B(x) => body`. Alternatives are tried left to right;
+ * the body runs once with the bindings of the first alternative that matched.
+ * Every alternative must bind the same name set with the same types.
+ */
+export interface OrPat {
+  kind: "OrPat";
+  alts: Pattern[];
+  span: Span;
+}
+
+export interface ErrorPat {
+  kind: "ErrorPat";
+  span: Span;
+}

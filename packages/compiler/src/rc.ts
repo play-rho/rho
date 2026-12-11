@@ -1,0 +1,1606 @@
+/**
+ * `rc-insert` pass: makes reference-count ownership explicit in the IR by
+ * inserting `Dup` / `Drop` style instructions for heap-allocated values
+ * (structs, enums, strings), plus `verifyRcBalance`, a static IR balance
+ * checker that validates ownership discipline after insertion.
+ *
+ * Ownership model:
+ *  - Every heap-typed local slot holds at most one owned reference.
+ *  - Reading a heap local bumps the refcount (`dup`) and yields a new owned slot.
+ *  - Consuming instructions (call args, stores, returns, field/payload writes)
+ *    take ownership (the source slot is zeroed at emission after the move).
+ *  - Every slot initialized within a scope is dropped exactly once at scope end
+ *    (or earlier on reassignment / return / break / continue).
+ *  - Drops are null-safe at runtime (rho_drop(0) is a no-op), so conservative
+ *    insertions on partially-initialized paths remain correct.
+ *
+ * Heap object header (8 bytes as per spec): strong_rc: u32, weak_rc: u32,
+ * followed by a u32 runtime type tag used by rho_drop for field disposal.
+ */
+
+import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { EnumDef, StructType, typeName } from "./types.js";
+import { Span } from "./span.js";
+
+/**
+ * Collection runtime calls whose receiver is only read, never stored anywhere.
+ * When rc-insert can prove the receiver local keeps its own reference across
+ * the call, it replaces the `dup receiver; call` pair with a single call to
+ * the `<name>_b` borrowed variant — the body is identical except it skips the
+ * final receiver drop, cutting two RC operations and the drop's header branch
+ * per call. The names must match the `_b` entries in
+ * packages/compiler/src/wasm/emit.ts (`borrowDefs` and the borrowed wide
+ * variants); the borrowed name is always the owned name plus `_b`, with the
+ * width suffixes (`8`, `8f`, `_v8`) staying in their usual places.
+ */
+const BORROW_RECEIVER: ReadonlySet<string> = new Set([
+  // Word-slot collection helpers.
+  "rho_array_push",
+  "rho_array_pop",
+  "rho_array_get",
+  "rho_array_set",
+  "rho_array_len",
+  "rho_bytes_push",
+  "rho_bytes_get",
+  "rho_bytes_len",
+  "rho_map_set",
+  "rho_map_get",
+  "rho_map_has",
+  "rho_map_len",
+  "rho_set_add",
+  "rho_set_has",
+  "rho_set_len",
+  "rho_map_remove",
+  "rho_set_remove",
+  "rho_set_elems",
+  "rho_map_keys",
+  "rho_map_values",
+  // Wide i64 (`8`) variants; `rho_map_has8` / `rho_map_remove8` serve f64
+  // tables too (only the slot stride differs).
+  "rho_array_push8",
+  "rho_array_pop8",
+  "rho_array_get8",
+  "rho_array_set8",
+  "rho_map_set8",
+  "rho_map_get8",
+  "rho_map_has8",
+  "rho_map_remove8",
+  "rho_set_elems8",
+  "rho_map_keys8",
+  "rho_map_keys_v8",
+  "rho_map_keys8_v8",
+  "rho_map_values8",
+  // Wide f64 (`8f`) variants.
+  "rho_array_push8f",
+  "rho_array_pop8f",
+  "rho_array_get8f",
+  "rho_array_set8f",
+  "rho_map_set8f",
+  "rho_map_get8f",
+  "rho_map_values8f",
+]);
+
+/**
+ * How far ahead rc-insert looks for the call that consumes a would-be receiver
+ * temp. Argument evaluation sits between the receiver read and the call, so a
+ * handful of loads/consts is normal; anything further out is left on the owned
+ * path.
+ */
+const BORROW_SCAN_LIMIT = 64;
+
+type SlotState = "uninit" | "owned" | "consumed" | "maybe";
+
+interface Frame {
+  kind: "func" | "block" | "loop";
+  /** Heap slots whose home is this frame, in initialization order. */
+  slots: number[];
+}
+
+interface WalkResult {
+  instrs: IrInstr[];
+  terminated: boolean;
+}
+
+/**
+ * One instruction list whose transformed instructions are being produced.
+ * `RcInserter.walk` drives a stack of these instead of recursing: lowered
+ * match arms nest one `if` per arm, so the tree's depth grows with the arm
+ * count and the recursive form overflowed the compiler stack on very large
+ * matches. A child frame carries the `job` its parent resumes with once the
+ * child's list is exhausted.
+ */
+interface WalkFrame {
+  /** The instruction list this frame is walking. */
+  instrs: IrInstr[];
+  /** Index of the next instruction to process. */
+  i: number;
+  /** Transformed instructions produced so far. */
+  out: IrInstr[];
+  /** Whether control cannot continue past this list. */
+  terminated: boolean;
+  /**
+   * Slot states at this list's entry. An `if` branch gets a clone; a `while`'s
+   * condition and body phases share the parent's map, like the recursive form.
+   */
+  state: Map<number, SlotState>;
+  /** The frame that spawned this one; undefined for the root frame. */
+  parent: WalkFrame | undefined;
+  /** How the parent consumes this frame's result. */
+  onDone: WalkJob | undefined;
+}
+
+/** What a parent frame does when a spawned child list finishes. */
+type WalkJob =
+  | {
+      kind: "ifThen";
+      instr: Extract<IrInstr, { k: "if" }>;
+      /** The else branch's cloned entry state, taken at the `if`. */
+      elseState: Map<number, SlotState>;
+    }
+  | {
+      kind: "ifElse";
+      instr: Extract<IrInstr, { k: "if" }>;
+      thenRes: WalkResult;
+      thenDrops: IrInstr[];
+      /** The then branch's state after its frame-end drops. */
+      thenState: Map<number, SlotState>;
+    }
+  | { kind: "whileCond"; instr: Extract<IrInstr, { k: "while" }> }
+  | {
+      kind: "whileBody";
+      instr: Extract<IrInstr, { k: "while" }>;
+      entryState: Map<number, SlotState>;
+      /** The walked condition instructions plus their frame-end drops. */
+      condInstrs: IrInstr[];
+    };
+
+/**
+ * One instruction list being verified. `RcVerifier.walk` drives a stack of
+ * these for the same reason as `RcInserter.walk`; slot/field state lives in
+ * the verifier's instance fields, so a frame only carries control state and
+ * the `job` its parent resumes with.
+ */
+interface VerifyFrame {
+  /** The instruction list this frame is walking. */
+  instrs: IrInstr[];
+  /** Index of the next instruction to process. */
+  i: number;
+  /** Whether control cannot continue past this list. */
+  terminated: boolean;
+  /** The frame that spawned this one; undefined for the root frame. */
+  parent: VerifyFrame | undefined;
+  /** How the parent consumes this frame's result. */
+  onDone: VerifyJob | undefined;
+}
+
+/** What a parent frame does when a spawned verifier child list finishes. */
+type VerifyJob =
+  | {
+      kind: "ifThen";
+      instr: Extract<IrInstr, { k: "if" }>;
+      /** The saved entry state `walkBranch` restores before the else walk. */
+      savedState: Map<number, SlotState>;
+    }
+  | {
+      kind: "ifElse";
+      instr: Extract<IrInstr, { k: "if" }>;
+      savedState: Map<number, SlotState>;
+      thenRes: { terminated: boolean };
+      /** The then branch's exit state, copied out of this.state. */
+      thenState: Map<number, SlotState>;
+    }
+  | { kind: "whileCond"; instr: Extract<IrInstr, { k: "while" }> }
+  | {
+      kind: "whileBody";
+      instr: Extract<IrInstr, { k: "while" }>;
+      entryState: Map<number, SlotState>;
+    };
+
+function cloneState(state: Map<number, SlotState>): Map<number, SlotState> {
+  return new Map(state);
+}
+
+/**
+ * Merge the knowledge about one slot from two control-flow paths.
+ *
+ * A slot that was never mentioned, never initialized, or already released on
+ * one path holds no reference there. If the other path released it too, the
+ * merge is "consumed" rather than "maybe" — loop frames re-drop their slots
+ * every iteration, so a slot that is untracked at loop entry and dropped at
+ * loop exit is balanced, and flagging it "maybe" would make every non-leaf
+ * function ending in a loop look unbalanced.
+ */
+function mergeSlotState(a: SlotState | undefined, b: SlotState | undefined): SlotState {
+  const absent = (s: SlotState | undefined): boolean => s === undefined || s === "uninit";
+  if (a === undefined && b === undefined) return "consumed"; // unreachable
+  if (absent(a) && b === "consumed") return "consumed";
+  if (a === "consumed" && absent(b)) return "consumed";
+  if (a === undefined || b === undefined) return "maybe"; // present on one path only
+  return a === b ? a : "maybe";
+}
+
+function mergeStates(a: Map<number, SlotState>, b: Map<number, SlotState>): Map<number, SlotState> {
+  const merged = new Map<number, SlotState>();
+  const keys = new Set<number>([...a.keys(), ...b.keys()]);
+  for (const key of keys) {
+    const sa = a.get(key);
+    const sb = b.get(key);
+    if (sa === undefined && sb === undefined) continue;
+    merged.set(key, mergeSlotState(sa, sb));
+  }
+  return merged;
+}
+
+/**
+ * Whether concatN piece `i` is a scalar value (an interpolation piece riding
+ * raw into the concat). Scalar pieces are formatted straight into the result
+ * buffer, so they are plain reads for RC purposes — only string pieces are
+ * consumed. A concat without piece kinds is all-string.
+ */
+function isScalarPiece(instr: Extract<IrInstr, { k: "concatN" }>, i: number): boolean {
+  const kind = instr.pieceKinds?.[i];
+  return kind !== undefined && kind !== "str";
+}
+
+/** Whether the instruction mentions `local` in any operand position. */
+function instrMentions(instr: IrInstr, local: number): boolean {
+  switch (instr.k) {
+    case "const":
+    case "loadStaticString":
+    case "convertInt":
+      return instr.dst === local;
+    case "concatN":
+      return instr.dst === local || instr.pieces.includes(local);
+    case "allocStruct":
+      return instr.dst === local || instr.fields.some((f) => f.src === local);
+    case "allocEnum":
+      return instr.dst === local || instr.payloads.some((p) => p.src === local);
+    case "allocClosure":
+      return instr.dst === local || instr.captures.some((c) => c.src === local);
+    case "binop":
+      return instr.dst === local || instr.lhs === local || instr.rhs === local;
+    case "unop":
+    case "convert":
+      return instr.dst === local || instr.src === local;
+    case "enumTag":
+      return instr.dst === local || instr.local === local;
+    case "loadField":
+    case "loadPayload":
+      return instr.dst === local || instr.local === local;
+    case "storeField":
+      return instr.local === local || instr.src === local;
+    case "loadLocal":
+      return instr.dst === local || instr.src === local;
+    case "dup":
+      return instr.dst === local || instr.src === local;
+    case "dupReg":
+      return instr.reg === local;
+    case "drop":
+      return instr.local === local;
+    case "dropField":
+      return instr.local === local;
+    case "storeLocal":
+      return instr.dst === local || instr.src === local;
+    case "declareLocal":
+      return instr.local === local || instr.init === local;
+    case "call":
+      return (
+        instr.dst === local ||
+        instr.args.includes(local)
+      );
+    case "callIndirect":
+      return instr.dst === local || instr.callee === local || instr.args.includes(local);
+    case "if":
+      return instr.cond === local;
+    case "while":
+      return instr.cond === local;
+    case "return":
+      return instr.src === local;
+    case "brk":
+    case "continue":
+    case "unreachable":
+      return false;
+  }
+}
+
+/**
+ * Whether the instruction only borrows (reads without consuming) `local`.
+ * Used by the borrowed-call lookahead: a read of the receiver source between
+ * the receiver load and the call is harmless — the reference it holds is
+ * untouched — while any consuming or writing mention is not.
+ */
+function instrBorrowsOnly(instr: IrInstr, local: number): boolean {
+  switch (instr.k) {
+    case "loadLocal":
+      return instr.src === local && instr.dst !== local;
+    case "enumTag":
+    case "loadField":
+    case "loadPayload":
+      return instr.local === local && instr.dst !== local;
+    case "storeField":
+      return instr.local === local;
+    case "dropField":
+      return instr.local === local;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Every instruction in the tree, in pre-order. Used to count local mentions
+ * before the walk so the pass knows when a temp's last reference has passed.
+ * Walks with an explicit stack: lowered match arms nest one `if` per arm, so
+ * the tree's depth grows with the arm count and a recursive walk would
+ * overflow the compiler stack on very large matches.
+ */
+function collectInstrs(list: IrInstr[]): IrInstr[] {
+  const out: IrInstr[] = [];
+  const stack: IrInstr[][] = [list];
+  while (stack.length > 0) {
+    const instrs = stack.pop()!;
+    for (const instr of instrs) {
+      out.push(instr);
+      if (instr.k === "if") {
+        stack.push(instr.else, instr.then);
+      } else if (instr.k === "while") {
+        stack.push(instr.body, instr.condInstrs);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Local indices an instruction mentions in any role (read, write, consume),
+ * per explicit kind so plain constants never alias a local index. Nested
+ * branch bodies are NOT included — the walk visits their instructions itself
+ * and retires their mentions there. Over-approximating here only delays an
+ * early drop; missing a role could cause one too early, so every kind that
+ * references a local is listed.
+ */
+function instrLocalMentions(instr: IrInstr): number[] {
+  switch (instr.k) {
+    case "const":
+      return [instr.dst];
+    case "loadStaticString":
+      return [instr.dst];
+    case "convertInt":
+    case "convert":
+    case "unop":
+      return [instr.dst, instr.src];
+    case "concatN":
+      return [instr.dst, ...instr.pieces];
+    case "loadLocal":
+    case "storeLocal":
+    case "dup":
+      return [instr.dst, instr.src];
+    case "declareLocal":
+      return instr.init !== undefined ? [instr.local, instr.init] : [instr.local];
+    case "binop":
+      return [instr.dst, instr.lhs, instr.rhs];
+    case "enumTag":
+      return [instr.dst, instr.local];
+    case "loadField":
+    case "loadPayload":
+      return [instr.dst, instr.local];
+    case "storeField":
+      return [instr.local, instr.src];
+    case "dupReg":
+      return [instr.reg];
+    case "drop":
+    case "dropField":
+      return [instr.local];
+    case "call":
+      return instr.dst !== undefined ? [instr.dst, ...instr.args] : [...instr.args];
+    case "callIndirect":
+      // `slot` is a static funcref-table index, not a local.
+      return instr.dst !== undefined ? [instr.dst, instr.callee, ...instr.args] : [instr.callee, ...instr.args];
+    case "allocEnum":
+      return [instr.dst, ...instr.payloads.map((p) => p.src)];
+    case "allocStruct":
+      return [instr.dst, ...instr.fields.map((f) => f.src)];
+    case "allocClosure":
+      return [instr.dst, ...instr.captures.map((c) => c.src)];
+    case "if":
+      return [instr.cond];
+    case "while":
+      return [instr.cond];
+    case "return":
+      return instr.src !== undefined ? [instr.src] : [];
+    case "brk":
+    case "continue":
+    case "unreachable":
+      return [];
+  }
+}
+
+class RcInserter {
+  private readonly module: IrModule;
+  private fn: IrFunc;
+  private frames: Frame[] = [];
+  /**
+   * Mentions of each local index still unprocessed by the walk. When it hits
+   * zero right after an instruction that reads a heap temp, that temp is
+   * provably dead (temps have unique indices, minted fresh per expression),
+   * so the pass may drop it on the spot instead of at scope end.
+   */
+  private remainingMentions = new Map<number, number>();
+
+  constructor(module: IrModule, fn: IrFunc) {
+    this.module = module;
+    this.fn = fn;
+    for (const instr of collectInstrs(fn.body)) {
+      for (const m of instrLocalMentions(instr)) {
+        this.remainingMentions.set(m, (this.remainingMentions.get(m) ?? 0) + 1);
+      }
+    }
+  }
+
+  /** Consume the current instruction's mentions before its case runs. */
+  private retireMentions(instr: IrInstr): void {
+    for (const m of instrLocalMentions(instr)) {
+      this.remainingMentions.set(m, (this.remainingMentions.get(m) ?? 1) - 1);
+    }
+  }
+
+  /**
+   * Whether the heap container `local` just read by this instruction is a
+   * dead temp that can be dropped right here. Only temps qualify (unique
+   * index, single expression), and only when the slot is owned: a borrowed
+   * or maybe-owned reference is not this frame's to release.
+   */
+  private isDeadTempContainer(local: number, state: Map<number, SlotState>): boolean {
+    return (
+      this.fn.locals[local]?.isTemp === true &&
+      this.isHeapSlot(local) &&
+      state.get(local) === "owned" &&
+      (this.remainingMentions.get(local) ?? 0) === 0
+    );
+  }
+
+  /** Drop a dead container now and mark the slot consumed for this frame. */
+  private dropDeadContainer(local: number, out: IrInstr[], state: Map<number, SlotState>): void {
+    out.push({ k: "drop", local });
+    state.set(local, "consumed");
+  }
+
+  private isHeapSlot(index: number): boolean {
+    return this.fn.locals[index]?.heap === true;
+  }
+
+  private structDefOfSlot(index: number) {
+    const local = this.fn.locals[index];
+    if (local === undefined || local.type.kind !== "struct") return undefined;
+    return (local.type as StructType).def;
+  }
+
+  /**
+   * Initialize a heap slot as owned. Inserts a defensive drop first when the
+   * slot may already hold an owned reference.
+   */
+  private initSlot(index: number, out: IrInstr[], state: Map<number, SlotState>, newState: SlotState): void {
+    if (!this.isHeapSlot(index)) return;
+    const prev = state.get(index) ?? "uninit";
+    if (prev === "owned" || prev === "maybe") {
+      out.push({ k: "drop", local: index });
+    }
+    if (!this.homeHas(index)) {
+      this.setHome(index);
+    }
+    state.set(index, newState);
+  }
+
+  /** Record ownership transfer out of a slot (consumption). */
+  private consumeSlot(index: number, state: Map<number, SlotState>): void {
+    if (!this.isHeapSlot(index)) return;
+    state.set(index, "consumed");
+  }
+
+  private homeHas(index: number): boolean {
+    // Home tracking is derived from frames: a slot is "homed" once it has been
+    // added to a frame's slot list. We track it in a set.
+    return this.homed.has(index);
+  }
+
+  private homed = new Set<number>();
+
+  private setHome(index: number): void {
+    this.homed.add(index);
+    this.frames[this.frames.length - 1]!.slots.push(index);
+  }
+
+  /** Insert drops for all initialized slots whose home is the current frame. */
+  private collectFrameEndDrops(state: Map<number, SlotState>): IrInstr[] {
+    const frame = this.frames[this.frames.length - 1]!;
+    const drops: IrInstr[] = [];
+    for (let i = frame.slots.length - 1; i >= 0; i--) {
+      const slot = frame.slots[i]!;
+      const s = state.get(slot) ?? "uninit";
+      if (s === "owned" || s === "maybe") {
+        drops.push({ k: "drop", local: slot });
+        state.set(slot, "consumed");
+      }
+    }
+    return drops;
+  }
+
+  /** Drop all frames' initialized slots (used before `return`). */
+  private dropAllFrames(out: IrInstr[], state: Map<number, SlotState>): void {
+    for (let fi = this.frames.length - 1; fi >= 0; fi--) {
+      const frame = this.frames[fi]!;
+      for (let i = frame.slots.length - 1; i >= 0; i--) {
+        const slot = frame.slots[i]!;
+        const s = state.get(slot) ?? "uninit";
+        if (s === "owned" || s === "maybe") {
+          out.push({ k: "drop", local: slot });
+          state.set(slot, "consumed");
+        }
+      }
+    }
+  }
+
+  /** Drop frames inside the nearest enclosing loop (used by break/continue). */
+  private dropFramesUpToLoop(out: IrInstr[], state: Map<number, SlotState>): number {
+    let loopIndex = -1;
+    for (let fi = this.frames.length - 1; fi >= 0; fi--) {
+      if (this.frames[fi]!.kind === "loop") {
+        loopIndex = fi;
+        break;
+      }
+    }
+    if (loopIndex === -1) return -1;
+    for (let fi = this.frames.length - 1; fi >= loopIndex; fi--) {
+      const frame = this.frames[fi]!;
+      for (let i = frame.slots.length - 1; i >= 0; i--) {
+        const slot = frame.slots[i]!;
+        const s = state.get(slot) ?? "uninit";
+        if (s === "owned" || s === "maybe") {
+          out.push({ k: "drop", local: slot });
+          state.set(slot, "consumed");
+        }
+      }
+    }
+    return loopIndex;
+  }
+
+  /**
+   * Look ahead in the current instruction list for the call that would consume
+   * the receiver temp created by the `loadLocal` at `from` (dst `recvTmp`, heap
+   * source `recvSrc`). Returns its index when the `dup` + owned-call pair can
+   * become one borrowed call, -1 otherwise.
+   *
+   * The window between the receiver read and the call holds only the argument
+   * evaluation: loads, constants, and allocations into fresh temps. The scan
+   * therefore accepts instructions that leave both locals untouched (and pure
+   * borrowed reads of the receiver source), and bails on anything else — any
+   * mention of the temp, any consuming/writing mention of the source, control
+   * flow, and any other call. Conservatism only costs a dup+drop on rare call
+   * shapes; it can never mis-borrow.
+   */
+  private findBorrowTarget(instrs: IrInstr[], from: number, recvTmp: number, recvSrc: number): number {
+    const limit = Math.min(instrs.length, from + 1 + BORROW_SCAN_LIMIT);
+    for (let i = from + 1; i < limit; i++) {
+      const instr = instrs[i]!;
+      if (instr.k === "call") {
+        if (
+          instr.args[0] === recvTmp &&
+          instr.borrowRecv !== true &&
+          instr.argConv?.[0] === undefined &&
+          BORROW_RECEIVER.has(instr.func)
+        ) {
+          return i;
+        }
+        // An argument-evaluation call is harmless when it leaves both locals
+        // untouched (an interpolated-string key evaluates calls between the
+        // receiver read and the set). Writing the receiver local, consuming
+        // it, or touching the temp means the rewrite is no longer valid.
+        if (instrMentions(instr, recvTmp)) return -1;
+        if (instr.dst === recvSrc) return -1;
+        if (instr.args.some((arg, idx) => !(instr.borrowRecv === true && idx === 0) && arg === recvSrc)) {
+          return -1;
+        }
+        continue;
+      }
+      if (instr.k === "callIndirect") {
+        if (instrMentions(instr, recvTmp)) return -1;
+        if (instr.callee === recvSrc || instr.args.includes(recvSrc) || instr.dst === recvSrc) return -1;
+        continue;
+      }
+      if (instr.k === "if" || instr.k === "while" || instr.k === "return" || instr.k === "brk" || instr.k === "continue") {
+        return -1; // control flow between the read and the call: keep the dup
+      }
+      if (instrMentions(instr, recvTmp)) return -1;
+      if (!instrBorrowsOnly(instr, recvSrc) && instrMentions(instr, recvSrc)) return -1;
+    }
+    return -1;
+  }
+
+  processFn(): IrInstr[] {
+    this.frames = [{ kind: "func", slots: [] }];
+    this.homed = new Set();
+    const state = new Map<number, SlotState>();
+
+    // Parameters enter as owned references owned by the callee.
+    for (const param of this.fn.params) {
+      if (this.isHeapSlot(param.index)) {
+        state.set(param.index, "owned");
+        this.setHome(param.index);
+      }
+    }
+
+    const result = this.walk(this.fn.body, state);
+    const out = [...result.instrs];
+    // Function frame end: drop params and surviving top-level slots.
+    out.push(...this.collectFrameEndDrops(state));
+    return out;
+  }
+
+  private walk(rootInstrs: IrInstr[], rootState: Map<number, SlotState>): WalkResult {
+    // Explicit-stack traversal over WalkFrames: each `if`/`while` spawns child
+    // frames that run to completion before the parent resumes after them, so
+    // the JS stack depth stays independent of the instruction tree's depth.
+    const stack: WalkFrame[] = [
+      {
+        instrs: rootInstrs,
+        i: 0,
+        out: [],
+        terminated: false,
+        state: rootState,
+        parent: undefined,
+        onDone: undefined,
+      },
+    ];
+    let result: WalkResult | undefined;
+
+    drive: while (stack.length > 0) {
+      const fr = stack[stack.length - 1]!;
+
+      // Frame exhausted: fold its result into the parent, or return it.
+      if (fr.i >= fr.instrs.length) {
+        const res: WalkResult = { instrs: fr.out, terminated: fr.terminated };
+        stack.pop();
+        if (fr.parent === undefined) {
+          result = res;
+          break;
+        }
+        this.resumeChild(fr, res, stack);
+        continue;
+      }
+
+      const instrs = fr.instrs;
+      const i = fr.i;
+      fr.i++;
+      const instr = instrs[i]!;
+      const out = fr.out;
+      const state = fr.state;
+      this.retireMentions(instr);
+      switch (instr.k) {
+        case "const":
+        case "loadStaticString": {
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "concatN": {
+          for (let i = 0; i < instr.pieces.length; i++) {
+            if (!isScalarPiece(instr, i)) {
+              this.consumeSlot(instr.pieces[i]!, state);
+            }
+          }
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "allocStruct": {
+          for (const field of instr.fields) {
+            this.consumeSlot(field.src, state);
+          }
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "allocEnum": {
+          // Allocation consumes every payload value it stores.
+          for (const payload of instr.payloads) {
+            this.consumeSlot(payload.src, state);
+          }
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "allocClosure": {
+          // Allocation consumes every capture value it stores.
+          for (const capture of instr.captures) {
+            this.consumeSlot(capture.src, state);
+          }
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "binop":
+        case "unop": {
+          if (instr.k === "binop") {
+            this.consumeSlot(instr.lhs, state);
+            this.consumeSlot(instr.rhs, state);
+          } else {
+            this.consumeSlot(instr.src, state);
+          }
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "convert": {
+          // Cast operands are non-heap scalars (checker-enforced), so the
+          // consume/init bookkeeping is a no-op; the instruction passes through.
+          this.consumeSlot(instr.src, state);
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "enumTag": {
+          // Borrows `local`; result is a plain i32 tag.
+          out.push(instr);
+          if (this.isDeadTempContainer(instr.local, state)) {
+            this.dropDeadContainer(instr.local, out, state);
+          }
+          break;
+        }
+
+        case "convertInt": {
+          // Plain integer width change: no heap involvement.
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "loadField":
+        case "loadPayload": {
+          this.initSlot(instr.dst, out, state, "owned");
+          if (instr.heap) {
+            out.push({ ...instr, heap: false });
+            out.push({ k: "dupReg", reg: instr.dst });
+          } else {
+            out.push(instr);
+          }
+          if (this.isDeadTempContainer(instr.local, state)) {
+            this.dropDeadContainer(instr.local, out, state);
+          }
+          break;
+        }
+
+        case "loadLocal": {
+          if (this.isHeapSlot(instr.src)) {
+            // Borrowed-receiver selection: a read of a heap local feeding a
+            // collection builtin becomes ONE borrowed call when the state
+            // machine can prove the source local keeps its own reference
+            // across the call. A dup would bump the refcount only for the
+            // callee to drop the copy immediately; the borrowed variant skips
+            // both operations and the receiver local's ownership is untouched.
+            // When the proof does not hold (uninit/consumed source, receiver
+            // temp written by another instruction, a consumed expression temp
+            // — which never matches this load pattern), the dup + owned call
+            // stay exactly as before.
+            const target = this.findBorrowTarget(instrs, i, instr.dst, instr.src);
+            if (target !== -1) {
+              const srcState = state.get(instr.src) ?? "uninit";
+              if (srcState === "owned" || srcState === "maybe") {
+                const callInstr = instrs[target] as Extract<IrInstr, { k: "call" }>;
+                instrs[target] = {
+                  ...callInstr,
+                  func: `${callInstr.func}_b`,
+                  args: [instr.src, ...callInstr.args.slice(1)],
+                  borrowRecv: true,
+                };
+                // The argument instructions between this load and the rewritten
+                // call are processed by the ordinary loop iterations that
+                // follow; the call case below handles the borrowed receiver.
+                break;
+              }
+            }
+            this.initSlot(instr.dst, out, state, "owned");
+            out.push({ k: "dup", dst: instr.dst, src: instr.src });
+          } else {
+            out.push(instr);
+          }
+          break;
+        }
+
+        case "dup": {
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "dupReg":
+        case "drop": {
+          out.push(instr);
+          break;
+        }
+
+        case "storeLocal": {
+          // Drop the old value of the destination before overwriting.
+          this.consumeSlot(instr.src, state);
+          if (this.isHeapSlot(instr.dst)) {
+            const prev = state.get(instr.dst) ?? "uninit";
+            if (prev === "owned" || prev === "maybe") {
+              out.push({ k: "drop", local: instr.dst });
+            }
+            if (!this.homeHas(instr.dst)) {
+              this.setHome(instr.dst);
+            }
+            state.set(instr.dst, "owned");
+          }
+          out.push(instr);
+          break;
+        }
+
+        case "declareLocal": {
+          if (instr.init !== undefined) {
+            this.consumeSlot(instr.init, state);
+          }
+          if (this.isHeapSlot(instr.local)) {
+            const prev = state.get(instr.local) ?? "uninit";
+            if (prev === "owned" || prev === "maybe") {
+              out.push({ k: "drop", local: instr.local });
+              state.set(instr.local, "consumed");
+            }
+            if (!this.homeHas(instr.local)) {
+              this.setHome(instr.local);
+            }
+            state.set(instr.local, instr.init !== undefined ? "owned" : "uninit");
+          }
+          out.push(instr);
+          break;
+        }
+
+        case "storeField": {
+          this.consumeSlot(instr.src, state);
+          // Overwriting a heap field drops the old value first.
+          const def = this.structDefOfSlot(instr.local);
+          const field = def?.fields.find((f) => f.offset === instr.offset);
+          if (field !== undefined && field.heap) {
+            if (field.weak) {
+              out.push({ k: "dropField", local: instr.local, offset: instr.offset, weak: true });
+            } else {
+              out.push({ k: "dropField", local: instr.local, offset: instr.offset });
+            }
+          }
+          out.push(instr);
+          // A container temp is dead after its last mention (unique index,
+          // minted per expression): dropping it here instead of at scope end
+          // keeps the object's strong count tracking the source program —
+          // observable through weak_upgrade, whose target must upgrade to
+          // None once the program's last strong reference is gone — and
+          // keeps peak memory tight under field-mutation loops.
+          if (this.isDeadTempContainer(instr.local, state)) {
+            this.dropDeadContainer(instr.local, out, state);
+          }
+          break;
+        }
+
+        case "call": {
+          // A borrowed receiver is only read: the slot's ownership state is
+          // left exactly as it was (the callee neither takes nor drops it).
+          for (let a = instr.borrowRecv === true ? 1 : 0; a < instr.args.length; a++) {
+            this.consumeSlot(instr.args[a]!, state);
+          }
+          if (instr.dst !== undefined) {
+            this.initSlot(instr.dst, out, state, "owned");
+          }
+          out.push(instr);
+          break;
+        }
+
+        case "callIndirect": {
+          // Same consumption discipline as a direct call: the env reference
+          // and the arguments transfer to the callee.
+          this.consumeSlot(instr.callee, state);
+          for (const arg of instr.args) {
+            this.consumeSlot(arg, state);
+          }
+          if (instr.dst !== undefined) {
+            this.initSlot(instr.dst, out, state, "owned");
+          }
+          out.push(instr);
+          break;
+        }
+
+        case "if": {
+          // Both branch states are cloned at the `if`, before any branch runs.
+          const thenState = cloneState(state);
+          const elseState = cloneState(state);
+
+          // Walk the branches to completion before this list resumes after
+          // the `if`: the then-child first, then the else-child.
+          this.frames.push({ kind: "block", slots: [] });
+          stack.push({
+            instrs: instr.then,
+            i: 0,
+            out: [],
+            terminated: false,
+            state: thenState,
+            parent: fr,
+            onDone: { kind: "ifThen", instr, elseState },
+          });
+          continue drive;
+        }
+
+        case "while": {
+          // Condition temporaries live in an implicit block frame. The
+          // condition and body phases share this list's state map.
+          this.frames.push({ kind: "block", slots: [] });
+          stack.push({
+            instrs: instr.condInstrs,
+            i: 0,
+            out: [],
+            terminated: false,
+            state,
+            parent: fr,
+            onDone: { kind: "whileCond", instr },
+          });
+          continue drive;
+        }
+
+        case "return": {
+          if (instr.src !== undefined) {
+            this.consumeSlot(instr.src, state);
+          }
+          this.dropAllFrames(out, state);
+          out.push(instr);
+          fr.terminated = true;
+          break;
+        }
+
+        case "brk":
+        case "continue": {
+          this.dropFramesUpToLoop(out, state);
+          out.push(instr);
+          fr.terminated = true;
+          break;
+        }
+
+        case "unreachable": {
+          out.push(instr);
+          break;
+        }
+      }
+    }
+
+    return result!;
+  }
+
+  /**
+   * Fold a finished child list's result back into its parent frame: compute
+   * the child's frame-end drops, pop its branch frame, and either spawn the
+   * next phase (the `if`'s else branch, the `while`'s body) or merge the
+   * branch states and append the resumed control instruction.
+   */
+  private resumeChild(child: WalkFrame, res: WalkResult, stack: WalkFrame[]): void {
+    const parent = child.parent!;
+    const job = child.onDone!;
+    switch (job.kind) {
+      case "ifThen": {
+        const thenDrops = this.collectFrameEndDrops(child.state);
+        this.frames.pop();
+
+        this.frames.push({ kind: "block", slots: [] });
+        stack.push({
+          instrs: job.instr.else,
+          i: 0,
+          out: [],
+          terminated: false,
+          state: job.elseState,
+          parent,
+          onDone: {
+            kind: "ifElse",
+            instr: job.instr,
+            thenRes: res,
+            thenDrops,
+            thenState: child.state,
+          },
+        });
+        return;
+      }
+
+      case "ifElse": {
+        const elseDrops = this.collectFrameEndDrops(child.state);
+        this.frames.pop();
+
+        const thenList = [...job.thenRes.instrs, ...job.thenDrops];
+        const elseList = [...res.instrs, ...elseDrops];
+        const state = parent.state;
+
+        if (job.thenRes.terminated && res.terminated) {
+          parent.terminated = true;
+        } else if (job.thenRes.terminated) {
+          for (const [k, v] of child.state) state.set(k, v);
+        } else if (res.terminated) {
+          for (const [k, v] of job.thenState) state.set(k, v);
+        } else {
+          const merged = mergeStates(job.thenState, child.state);
+          for (const [k, v] of merged) state.set(k, v);
+        }
+
+        parent.out.push({ k: "if", cond: job.instr.cond, then: thenList, else: elseList });
+        return;
+      }
+
+      case "whileCond": {
+        // The condition phase shares the parent's state map, so its drops
+        // collect against the same map.
+        const condDrops = this.collectFrameEndDrops(child.state);
+        this.frames.pop();
+
+        // Loop body frame: its slots are dropped every iteration.
+        const entryState = cloneState(parent.state);
+        this.frames.push({ kind: "loop", slots: [] });
+        stack.push({
+          instrs: job.instr.body,
+          i: 0,
+          out: [],
+          terminated: false,
+          state: parent.state,
+          parent,
+          onDone: {
+            kind: "whileBody",
+            instr: job.instr,
+            entryState,
+            condInstrs: [...res.instrs, ...condDrops],
+          },
+        });
+        return;
+      }
+
+      case "whileBody": {
+        const bodyDrops = this.collectFrameEndDrops(child.state);
+        this.frames.pop();
+
+        // Loop-carried states: a slot may hold the entry state (loop skipped)
+        // or the exit state (after >= 1 iterations).
+        const exitState = cloneState(parent.state);
+        for (const [k, v] of mergeStates(job.entryState, exitState)) {
+          parent.state.set(k, v);
+        }
+
+        parent.out.push({
+          k: "while",
+          condInstrs: job.condInstrs,
+          cond: job.instr.cond,
+          body: [...res.instrs, ...bodyDrops],
+        });
+        return;
+      }
+    }
+  }
+}
+
+export interface RcVerifyDiagnostic {
+  func: string;
+  message: string;
+  /** Span of the offending function's name, when the IR carried one. */
+  span?: Span;
+}
+
+export interface RcVerifyResult {
+  ok: boolean;
+  diagnostics: RcVerifyDiagnostic[];
+}
+
+type FieldKey = string;
+
+class RcVerifier {
+  private readonly fn: IrFunc;
+  private readonly state = new Map<number, SlotState>();
+  private readonly fieldState = new Map<FieldKey, SlotState>();
+  private readonly diagnostics: RcVerifyDiagnostic[] = [];
+
+  constructor(fn: IrFunc) {
+    this.fn = fn;
+  }
+
+  private isHeapSlot(index: number): boolean {
+    return this.fn.locals[index]?.heap === true;
+  }
+
+  private structDefOfSlot(index: number) {
+    const local = this.fn.locals[index];
+    if (local === undefined || local.type.kind !== "struct") return undefined;
+    return (local.type as StructType).def;
+  }
+
+  private slotName(index: number): string {
+    return this.fn.locals[index]?.name ?? `local${index}`;
+  }
+
+  private error(message: string): void {
+    const diag: RcVerifyDiagnostic =
+      this.fn.declSpan !== undefined
+        ? { func: this.fn.name, message, span: this.fn.declSpan }
+        : { func: this.fn.name, message };
+    this.diagnostics.push(diag);
+  }
+
+  private fieldKey(local: number, offset: number): FieldKey {
+    return `${local}:${offset}`;
+  }
+
+  private requireOwned(index: number, action: string): boolean {
+    const s = this.state.get(index) ?? "uninit";
+    if (s === "consumed") {
+      this.error(`slot '${this.slotName(index)}' is ${action} after being consumed (use after move)`);
+      return false;
+    }
+    if (s === "uninit") {
+      this.error(`slot '${this.slotName(index)}' is ${action} before initialization`);
+      return false;
+    }
+    return true;
+  }
+
+  private writeSlot(index: number): void {
+    if (!this.isHeapSlot(index)) return;
+    const s = this.state.get(index) ?? "uninit";
+    if (s === "owned") {
+      this.error(
+        `slot '${this.slotName(index)}' is overwritten while still owned (missing drop)`,
+      );
+    }
+    this.state.set(index, "owned");
+  }
+
+  private consumeSlot(index: number): void {
+    if (!this.isHeapSlot(index)) return;
+    this.requireOwned(index, "consumed");
+    this.state.set(index, "consumed");
+  }
+
+  /**
+   * Walk `instrs` with an explicit frame stack (see `RcInserter.walk`):
+   * lowered match arms nest one `if` per arm, so the recursive form overflowed
+   * the compiler stack on very large matches. Slot/field state lives in the
+   * instance fields, and branch walks rebind `this.state` exactly like the
+   * previous recursive formulation.
+   */
+  private walk(rootInstrs: IrInstr[]): { terminated: boolean } {
+    const stack: VerifyFrame[] = [
+      { instrs: rootInstrs, i: 0, terminated: false, parent: undefined, onDone: undefined },
+    ];
+    let result: { terminated: boolean } | undefined;
+
+    drive: while (stack.length > 0) {
+      const fr = stack[stack.length - 1]!;
+
+      if (fr.terminated) {
+        // Code after return/break/continue is unreachable; skip tracking.
+        fr.i = fr.instrs.length;
+      }
+
+      // Frame exhausted: fold its result into the parent, or return it.
+      if (fr.i >= fr.instrs.length) {
+        const res = { terminated: fr.terminated };
+        stack.pop();
+        if (fr.parent === undefined) {
+          result = res;
+          break;
+        }
+        this.resumeChild(fr, res, stack);
+        continue;
+      }
+
+      const instr = fr.instrs[fr.i]!;
+      fr.i++;
+      switch (instr.k) {
+        case "const":
+        case "loadStaticString":
+          this.writeSlot(instr.dst);
+          break;
+
+        case "concatN": {
+          for (let i = 0; i < instr.pieces.length; i++) {
+            if (!isScalarPiece(instr, i)) {
+              this.consumeSlot(instr.pieces[i]!);
+            }
+          }
+          this.writeSlot(instr.dst);
+          break;
+        }
+
+        case "allocStruct": {
+          for (const field of instr.fields) {
+            this.consumeSlot(field.src);
+            this.fieldState.set(this.fieldKey(instr.dst, field.offset), "owned");
+          }
+          this.writeSlot(instr.dst);
+          break;
+        }
+
+        case "allocEnum": {
+          for (const payload of instr.payloads) {
+            this.consumeSlot(payload.src);
+            this.fieldState.set(this.fieldKey(instr.dst, payload.offset), "owned");
+          }
+          this.writeSlot(instr.dst);
+          break;
+        }
+
+        case "allocClosure": {
+          for (const capture of instr.captures) {
+            this.consumeSlot(capture.src);
+          }
+          this.writeSlot(instr.dst);
+          break;
+        }
+
+        case "binop":
+          this.consumeSlot(instr.lhs);
+          this.consumeSlot(instr.rhs);
+          this.writeSlot(instr.dst);
+          break;
+
+        case "unop":
+          this.consumeSlot(instr.src);
+          this.writeSlot(instr.dst);
+          break;
+
+        case "convertInt":
+          this.writeSlot(instr.dst);
+          break;
+
+        case "convert":
+          // Non-heap operands only: the consume/write bookkeeping is a no-op.
+          this.consumeSlot(instr.src);
+          this.writeSlot(instr.dst);
+          break;
+
+        case "enumTag": {
+          const s = this.state.get(instr.local) ?? "uninit";
+          if (s === "uninit") {
+            this.error(`slot '${this.slotName(instr.local)}' is read before initialization`);
+          }
+          break;
+        }
+
+        case "loadField":
+        case "loadPayload": {
+          const s = this.state.get(instr.local) ?? "uninit";
+          if (s === "uninit") {
+            this.error(`slot '${this.slotName(instr.local)}' is read before initialization`);
+          }
+          if (instr.heap) {
+            this.error(`heap ${instr.k} survived rc-insert (missing dupReg)`);
+          }
+          this.writeSlot(instr.dst);
+          break;
+        }
+
+        case "loadLocal": {
+          if (this.isHeapSlot(instr.src)) {
+            this.error(`heap loadLocal survived rc-insert (should be dup)`);
+          }
+          break;
+        }
+
+        case "dup": {
+          this.requireOwned(instr.src, "duplicated");
+          this.writeSlot(instr.dst);
+          break;
+        }
+
+        case "dupReg": {
+          const s = this.state.get(instr.reg) ?? "uninit";
+          if (s !== "owned" && s !== "maybe") {
+            this.error(`dupReg on non-owned slot '${this.slotName(instr.reg)}'`);
+          }
+          break;
+        }
+
+        case "storeLocal": {
+          this.consumeSlot(instr.src);
+          if (this.isHeapSlot(instr.dst)) {
+            const s = this.state.get(instr.dst) ?? "uninit";
+            if (s === "owned") {
+              this.error(
+                `slot '${this.slotName(instr.dst)}' is overwritten while still owned (missing drop)`,
+              );
+            }
+            this.state.set(instr.dst, "owned");
+          }
+          break;
+        }
+
+        case "declareLocal": {
+          if (instr.init !== undefined) {
+            this.consumeSlot(instr.init);
+          }
+          if (this.isHeapSlot(instr.local)) {
+            if (instr.init !== undefined) {
+              this.state.set(instr.local, "owned");
+            } else {
+              const s = this.state.get(instr.local) ?? "uninit";
+              if (s === "owned") {
+                this.error(
+                  `slot '${this.slotName(instr.local)}' re-declared while still owned (missing drop)`,
+                );
+              }
+              this.state.set(instr.local, "uninit");
+            }
+          }
+          break;
+        }
+
+        case "storeField": {
+          const s = this.state.get(instr.local) ?? "uninit";
+          if (s === "uninit") {
+            this.error(`slot '${this.slotName(instr.local)}' is used before initialization`);
+          }
+          this.consumeSlot(instr.src);
+          const fs = this.fieldState.get(this.fieldKey(instr.local, instr.offset));
+          // Only a HEAP field holds a reference that must be released before
+          // an overwrite (scalar fields are freely assignable; this is what
+          // lets a mutable-capture cell take repeated stores in place).
+          const def = this.structDefOfSlot(instr.local);
+          const field = def?.fields.find((f) => f.offset === instr.offset);
+          if (fs === "owned" && field?.heap) {
+            this.error(`field overwritten without dropField in '${this.slotName(instr.local)}'`);
+          }
+          this.fieldState.set(this.fieldKey(instr.local, instr.offset), field?.heap ? "owned" : "consumed");
+          break;
+        }
+
+        case "dropField": {
+          const fs = this.fieldState.get(this.fieldKey(instr.local, instr.offset));
+          if (fs === "consumed") {
+            this.error(`double dropField on '${this.slotName(instr.local)}'`);
+          }
+          this.fieldState.set(this.fieldKey(instr.local, instr.offset), "consumed");
+          break;
+        }
+
+        case "drop": {
+          const s = this.state.get(instr.local) ?? "uninit";
+          if (s === "uninit") {
+            this.error(`drop of never-initialized slot '${this.slotName(instr.local)}'`);
+          }
+          this.state.set(instr.local, "consumed");
+          break;
+        }
+
+        case "call": {
+          // A borrowed receiver must currently hold a reference (the callee
+          // reads it), but the read does not consume the slot.
+          if (instr.borrowRecv === true && instr.args.length > 0) {
+            this.requireOwned(instr.args[0]!, "borrowed");
+          }
+          for (let a = instr.borrowRecv === true ? 1 : 0; a < instr.args.length; a++) {
+            this.consumeSlot(instr.args[a]!);
+          }
+          if (instr.dst !== undefined) {
+            this.writeSlot(instr.dst);
+          }
+          break;
+        }
+
+        case "callIndirect": {
+          this.consumeSlot(instr.callee);
+          for (const arg of instr.args) {
+            this.consumeSlot(arg);
+          }
+          if (instr.dst !== undefined) {
+            this.writeSlot(instr.dst);
+          }
+          break;
+        }
+
+        case "if": {
+          // walkBranch protocol: save this list's entry state, rebind
+          // this.state to the branch's clone, walk the branch, then copy the
+          // branch's exit state out and restore the saved state. The branches
+          // run as child frames; both entry states are taken at the `if`.
+          const entryState = new Map(this.state);
+          const thenState = new Map(this.state);
+          this.rebind(thenState);
+          stack.push({
+            instrs: instr.then,
+            i: 0,
+            terminated: false,
+            parent: fr,
+            onDone: { kind: "ifThen", instr, savedState: entryState },
+          });
+          continue drive;
+        }
+
+        case "while": {
+          stack.push({
+            instrs: instr.condInstrs,
+            i: 0,
+            terminated: false,
+            parent: fr,
+            onDone: { kind: "whileCond", instr },
+          });
+          continue drive;
+        }
+
+        case "return":
+          if (instr.src !== undefined) {
+            this.consumeSlot(instr.src);
+          }
+          fr.terminated = true;
+          break;
+
+        case "brk":
+        case "continue":
+          fr.terminated = true;
+          break;
+
+        case "unreachable":
+          fr.terminated = true;
+          break;
+      }
+    }
+
+    return result!;
+  }
+
+  /**
+   * Fold a finished verifier child list into its parent: copy the branch's
+   * exit state out of this.state, restore the saved entry state, and either
+   * spawn the next phase (the `if`'s else branch, the `while`'s body) or
+   * merge the branch states per the recursive formulation.
+   */
+  private resumeChild(child: VerifyFrame, res: { terminated: boolean }, stack: VerifyFrame[]): void {
+    const parent = child.parent!;
+    const job = child.onDone!;
+    switch (job.kind) {
+      case "ifThen": {
+        const thenState = new Map(this.state);
+        this.rebind(job.savedState);
+        const elseState = new Map(this.state);
+        const savedState = new Map(this.state);
+        this.rebind(elseState);
+        stack.push({
+          instrs: job.instr.else,
+          i: 0,
+          terminated: false,
+          parent,
+          onDone: {
+            kind: "ifElse",
+            instr: job.instr,
+            savedState,
+            thenRes: res,
+            thenState,
+          },
+        });
+        return;
+      }
+
+      case "ifElse": {
+        const elseState = new Map(this.state);
+        this.rebind(job.savedState);
+
+        if (job.thenRes.terminated && res.terminated) {
+          parent.terminated = true;
+        } else if (job.thenRes.terminated) {
+          this.state.clear();
+          for (const [k, v] of elseState) this.state.set(k, v);
+        } else if (res.terminated) {
+          this.state.clear();
+          for (const [k, v] of job.thenState) this.state.set(k, v);
+        } else {
+          this.state.clear();
+          const keys = new Set<number>([...job.thenState.keys(), ...elseState.keys()]);
+          for (const key of keys) {
+            const a = job.thenState.get(key);
+            const b = elseState.get(key);
+            if (a === undefined && b === undefined) continue;
+            this.state.set(key, mergeSlotState(a, b));
+          }
+        }
+        return;
+      }
+
+      case "whileCond": {
+        const entryState = new Map(this.state);
+        stack.push({
+          instrs: job.instr.body,
+          i: 0,
+          terminated: false,
+          parent,
+          onDone: { kind: "whileBody", instr: job.instr, entryState },
+        });
+        return;
+      }
+
+      case "whileBody": {
+        if (!res.terminated) {
+          // Loop-carried: slot state after the loop is entry/exit union.
+          const keys = new Set<number>([...job.entryState.keys(), ...this.state.keys()]);
+          const merged = new Map<number, SlotState>();
+          for (const key of keys) {
+            const a = job.entryState.get(key);
+            const b = this.state.get(key);
+            if (a === undefined && b === undefined) continue;
+            merged.set(key, mergeSlotState(a, b));
+          }
+          this.state.clear();
+          for (const [k, v] of merged) this.state.set(k, v);
+        } else {
+          // The body always terminates (every path returns, breaks, or
+          // continues): control never passes the loop, so the enclosing
+          // scope terminates too. The tail-recursion pass wraps whole
+          // function bodies in such loops; restoring the entry state keeps
+          // the bookkeeping defined for the (unreachable) code after it.
+          this.state.clear();
+          for (const [k, v] of job.entryState) this.state.set(k, v);
+          parent.terminated = true;
+        }
+        return;
+      }
+    }
+  }
+
+  private rebind(state: Map<number, SlotState>): void {
+    this.state.clear();
+    for (const [k, v] of state) this.state.set(k, v);
+  }
+
+  verify(): RcVerifyResult {
+    for (const param of this.fn.params) {
+      if (this.isHeapSlot(param.index)) {
+        this.state.set(param.index, "owned");
+      }
+    }
+
+    const result = this.walk(this.fn.body);
+
+    if (!result.terminated) {
+      for (const [index, s] of this.state) {
+        if (s === "owned") {
+          this.error(
+            `unbalanced RC: slot '${this.slotName(index)}' is never dropped or consumed at function exit`,
+          );
+        } else if (s === "maybe") {
+          this.error(
+            `unbalanced RC: slot '${this.slotName(index)}' has unresolved ownership at function exit`,
+          );
+        }
+      }
+    }
+
+    return { ok: this.diagnostics.length === 0, diagnostics: this.diagnostics };
+  }
+}
+
+/**
+ * Insert explicit RC management instructions into every function of the module.
+ * Mutates function bodies in place (replaces each `body` with the transformed list).
+ */
+export function insertRc(module: IrModule): IrModule {
+  for (const fn of module.funcs) {
+    fn.body = new RcInserter(module, fn).processFn();
+  }
+  return module;
+}
+
+/**
+ * Statically verify RC balance of a (post-insert) IR module.
+ * Returns per-function diagnostics; ok === true when every function is balanced.
+ */
+export function verifyRcBalance(module: IrModule): RcVerifyResult {
+  const all: RcVerifyDiagnostic[] = [];
+  for (const fn of module.funcs) {
+    const result = new RcVerifier(fn).verify();
+    all.push(...result.diagnostics);
+  }
+  return { ok: all.length === 0, diagnostics: all };
+}
+
+// Keep the type imports referenced for documentation tooling.
+export type { EnumDef };
+void typeName;

@@ -1,0 +1,179 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { compile, instantiateRho } from "../src/index.js";
+
+/**
+ * The runtime is included on demand: a helper enters the module only when the
+ * program (or an included helper, or the instruction emitter's direct
+ * allocations and RC ops) can reach it. These tests pin that property through
+ * the one number the binary layout makes exact — the code section's function
+ * count — so a regression back to unconditional emission trips them loudly.
+ */
+
+/** Parse the code section and count its function bodies. */
+function bodyCount(wasm: Uint8Array): number {
+  const readU32 = (b: Uint8Array, p: number): [number, number] => {
+    let r = 0, s = 0;
+    for (;;) {
+      const x = b[p++]!;
+      r |= (x & 0x7f) << s;
+      if ((x & 0x80) === 0) break;
+      s += 7;
+    }
+    return [r >>> 0, p];
+  };
+  let p = 8;
+  let codePayload = -1;
+  while (p < wasm.length) {
+    const id = wasm[p++]!;
+    const [size, after] = readU32(wasm, p);
+    p = after;
+    if (id === 10) codePayload = p;
+    p += size;
+  }
+  assert.ok(codePayload > 0, "module has a code section");
+  const [count] = readU32(wasm, codePayload);
+  return count;
+}
+
+function compileOk(source: string): Uint8Array {
+  const result = compile(source);
+  assert.equal(result.ok, true, `compile failed: ${result.diagnostics.map((d) => d.message).join("; ")}`);
+  assert.ok(result.wasm, "expected wasm bytes");
+  assert.equal(result.rcVerify?.ok, true, "RC balance must hold");
+  return result.wasm;
+}
+
+describe("emit: demand-driven runtime", () => {
+  it("a pure-arithmetic module carries only the leak counter, main and _start", () => {
+    const wasm = compileOk(`fn main() -> i32 { let mut s = 0; for i in 0..100 { s += i; } return s; }`);
+    // __rho_live_objects (always exported) + main + the _start wrapper. No
+    // allocator: nothing in the program allocates.
+    assert.equal(bodyCount(wasm), 3);
+  });
+
+  it("fib compiles to four functions: leak counter, fib, main, _start", () => {
+    const wasm = compileOk(
+      `fn fib(n: i64) -> i64 { if n < 2 { return n; } return fib(n-1) + fib(n-2); }` +
+        ` fn main() -> i32 { return fib(20) as i32; }`,
+    );
+    assert.equal(bodyCount(wasm), 4);
+  });
+
+  it("printing pulls the text path, not collections", () => {
+    const wasm = compileOk(`fn main() -> i32 { print("hi"); return 0; }`);
+    // print + drop + the disposal walk (drop, push, child) + the leak counter,
+    // + main + _start. The static literal allocates nothing.
+    assert.equal(bodyCount(wasm), 7);
+  });
+
+  it("a map program leaves out the float formatter, array, bytes and weak runtime", () => {
+    const wasm = compileOk(
+      `fn main() -> i32 {` +
+        ` let m: Map[i32, i32] = map_new(); m.set(1, 2);` +
+        ` let v = match m.get(1) { Some(x) => x, None => 0 };` +
+        ` return v; }`,
+    );
+    // The unconditional-40-helper layout ran this shape to 44+ bodies; the
+    // demand-driven one needs a dozen.
+    assert.ok(bodyCount(wasm) < 20, `map module has ${bodyCount(wasm)} bodies`);
+    assert.ok(wasm.length < 5000, `map module is ${wasm.length} bytes`);
+  });
+
+  it("float printing pulls the bignum helpers but not collections", () => {
+    const wasm = compileOk(`fn main() -> i32 { let pi: f64 = 3.14159; println(pi); return 0; }`);
+    assert.ok(bodyCount(wasm) < 20, `float module has ${bodyCount(wasm)} bodies`);
+  });
+
+  it("structs pull the disposal walk but no collection runtime", () => {
+    const wasm = compileOk(
+      `struct P { x: i32, y: i32 } fn main() -> i32 { let p = P { x: 1, y: 2 }; return p.x + p.y; }`,
+    );
+    // alloc + the disposal walk (drop, push, child) + the leak counter + main + _start.
+    assert.equal(bodyCount(wasm), 8);
+  });
+
+  it("an integer interpolation formats straight into the concat buffer", () => {
+    // The scalar pieces ride the concat raw: no rho_fmt_i32 temp path, no
+    // read_line/array runtime. alloc + drop + the walk trio + the leak counter
+    // + print + the tagged concat body + main + _start.
+    const wasm = compileOk(
+      `fn main() -> i32 { let s = "a\${5}b\${44}"; print(s); return s.len() as i32; }`,
+    );
+    assert.equal(bodyCount(wasm), 11);
+  });
+
+  it("a float interpolation keeps the format-to-string piece path", () => {
+    const wasm = compileOk(
+      `fn main() -> i32 { let pi: f64 = 1.5; let s = "a\${pi}b"; print(s); return s.len() as i32; }`,
+    );
+    // The float formatter and its bignum helpers are in; this shape stays on
+    // the string-piece path deliberately.
+    assert.ok(bodyCount(wasm) >= 15, `float interp module has ${bodyCount(wasm)} bodies`);
+  });
+
+  it("a weak field drags rho_weak_drop into the disposal walk", () => {
+    // Without the module-dependent weak edge out of rho_drop, the disposal
+    // walk would call an excluded helper (the emitter's validation throws).
+    const wasm = compileOk(
+      `struct N { s: Option[weak[N]] }` +
+        ` fn main() -> i32 {` +
+        ` let mut n = N { s: None };` +
+        ` n.s = Some(weak_new(n));` +
+        ` n = N { s: None };` +
+        ` return 0; }`,
+    );
+    assert.ok(bodyCount(wasm) > 8, "weak module carries the weak pair");
+  });
+});
+
+describe("emit: unreachable user functions are left out", () => {
+  const MAIN = `fn main() -> i32 { let mut s = 0; for i in 0..10 { s += i; } return s; }`;
+
+  it("dead helpers cost nothing: the body count matches the bare module's", () => {
+    const plain = compileOk(MAIN);
+    let withDead = MAIN;
+    for (let i = 0; i < 50; i++) {
+      withDead += ` fn unused_${i}(a: i32, b: i32) -> i32 { let t = a * b + ${i}; return t - a; }`;
+    }
+    assert.equal(bodyCount(compileOk(withDead)), bodyCount(plain));
+    // The whole binary stays the same size, too: no type-section entries, no
+    // code bodies, nothing.
+    assert.equal(compileOk(withDead).length, plain.length);
+  });
+
+  it("a dead call chain dies with its root, a live chain stays", () => {
+    // `helper` is called only from `alsoDead`, which nothing calls: both go.
+    const deadChain = compileOk(
+      `${MAIN} fn helper(n: i32) -> i32 { return n + 1; }` +
+        ` fn alsoDead(a: i32) -> i32 { return helper(a) + helper(a); }`,
+    );
+    assert.equal(bodyCount(deadChain), bodyCount(compileOk(MAIN)));
+    // The same helper reached through a real call stays, while the second-order
+    // dead caller still goes; the module runs and returns the wired-up value.
+    const liveChain = compileOk(
+      `fn main() -> i32 { let mut s = 0; for i in 0..10 { s += i; } return s + helper(1); }` +
+        ` fn helper(n: i32) -> i32 { return n + 1; }` +
+        ` fn alsoDead(a: i32) -> i32 { return helper(a) + helper(a); }`,
+    );
+    assert.equal(bodyCount(liveChain), bodyCount(compileOk(MAIN)) + 1);
+  });
+
+  it("a closure body stays when its creator is reachable and goes when it is not", async () => {
+    const liveSrc = `fn main() -> i32 { let f = fn(x: i32) -> i32 { x + 1 }; return f(1); }`;
+    const deadSrc =
+      `fn main() -> i32 { return 1; }` +
+      ` fn unused() -> i32 { let g = fn(y: i32) -> i32 { y * 2 }; return g(2); }`;
+    const bare = compileOk(`fn main() -> i32 { return 1; }`);
+    assert.ok(bodyCount(compileOk(liveSrc)) > bodyCount(bare), "the live closure body is in");
+    // The dead module's closure body and its funcref-table slot were only
+    // reachable through `unused`, so both leave with it.
+    assert.equal(bodyCount(compileOk(deadSrc)), bodyCount(bare));
+    // And the live module runs correctly through the (possibly compacted) table.
+    const result = compile(liveSrc);
+    assert.equal(result.ok, true);
+    const instance = await instantiateRho(result.wasm!.slice());
+    assert.equal((instance.exports["main"] as () => number)(), 2);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});

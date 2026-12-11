@@ -1,0 +1,835 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { check, compile, format, formatResult, instantiateRho } from "../src/index.js";
+
+/** Compile, run `main`, and assert the result and that no heap object leaked. */
+async function runMain(source: string): Promise<{ value: number | bigint; live: number }> {
+  const result = compile(source);
+  assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+  assert.ok(result.wasm, "expected wasm output");
+  assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+  const instance = await instantiateRho(result.wasm.slice());
+  const main = instance.exports.main as () => number | bigint;
+  const live = instance.exports.__rho_live_objects as () => number;
+  const value = main();
+  return { value, live: live() };
+}
+
+/** Assert the source fails to compile with a diagnostic containing `needle`. */
+function expectError(source: string, needle: string): void {
+  const res = check(source);
+  assert.equal(res.ok, false, `expected a compile error, got ok`);
+  assert.ok(
+    res.diagnostics.some((d) => d.severity === "error" && d.message.includes(needle)),
+    `expected an error containing '${needle}', got: ${JSON.stringify(res.diagnostics.map((d) => d.message))}`,
+  );
+}
+
+describe("user-defined generics: structs", () => {
+  it("monomorphizes a struct with value fields per argument set", async () => {
+    const { value, live } = await runMain(`
+      struct Pair[A, B] { a: A, b: B }
+
+      fn main() -> i32 {
+        let p: Pair[i32, bool] = Pair { a: 21, b: true };
+        let q: Pair[i32, byte] = Pair { a: 30, b: 7byte };
+        let mut acc = p.a;
+        if p.b { acc = acc * 2; }
+        if q.b == 7byte { acc = acc + 1; }
+        return acc + q.a;
+      }
+    `);
+    assert.equal(value, 73);
+    assert.equal(live, 0);
+  });
+
+  it("releases heap fields of a generic struct (no leaks)", async () => {
+    const { value, live } = await runMain(`
+      struct Box[T] { v: T, label: string }
+
+      fn main() -> i32 {
+        let b: Box[string] = Box { v: "payload", label: "kept" };
+        let mut n = b.label.len();
+        let inner: Box[Box[string]] = Box { v: b, label: "outer" };
+        n = n + inner.v.v.len() + inner.v.label.len();
+        return n;
+      }
+    `);
+    assert.equal(value, 15);
+    assert.equal(live, 0);
+  });
+
+  it("monomorphizes two-parameter structs and shares one instance per argument set", async () => {
+    const { value, live } = await runMain(`
+      struct Entry[K, V] { key: K, val: V }
+
+      fn main() -> i32 {
+        let a: Entry[string, i32] = Entry { key: "k", val: 3 };
+        let b: Entry[string, i32] = Entry { key: "k2", val: 4 };
+        let c: Entry[i32, string] = Entry { key: 5, val: "v" };
+        return a.val + b.val + c.key;
+      }
+    `);
+    assert.equal(value, 12);
+    assert.equal(live, 0);
+  });
+
+  it("instantiates through Array[T] and Map[K, V] fields and drops them", async () => {
+    const { value, live } = await runMain(`
+      struct Log[K, V] {
+        items: Array[Entry[K, V]],
+        index: Map[K, V],
+      }
+      struct Entry[K, V] { key: K, val: V }
+
+      fn main() -> i32 {
+        let mut log: Log[string, i32] = Log { items: array_new(), index: map_new() };
+        for i in 0..10 {
+          let e: Entry[string, i32] = Entry { key: "e\${i}", val: i };
+          log.items.push(e);
+          log.index.set("e\${i}", i);
+        }
+        let mut sum = 0;
+        for e in log.items {
+          sum = sum + e.val;
+        }
+        match log.index.get("e3") {
+          Option::Some(v) => { sum = sum + v * 100; }
+          Option::None => { sum = sum + 9999; }
+        }
+        return sum + log.items.len();
+      }
+    `);
+    // sum(0..9) = 45, + 3 * 100 from the map lookup, + 10 for the length.
+    assert.equal(value, 355);
+    assert.equal(live, 0);
+  });
+
+  it("errors when a generic struct is used without type arguments", () => {
+    expectError(
+      `
+      struct Pair[A, B] { a: A, b: B }
+      fn main() -> i32 {
+        let p: Pair = Pair[A, B] { a: 1, b: 2 };
+        return 0;
+      }
+      `,
+      "generic type 'Pair' requires type arguments",
+    );
+  });
+
+  it("errors on the wrong number of type arguments", () => {
+    expectError(
+      `
+      struct Pair[A, B] { a: A, b: B }
+      fn main() -> i32 {
+        let p: Pair[i32] = Pair[i32] { a: 1, b: 2 };
+        return 0;
+      }
+      `,
+      "expects 2 type argument(s), found 1",
+    );
+  });
+
+  it("errors on a type parameter that shadows a known type name", () => {
+    expectError(
+      `
+      struct P[i32] { v: i32 }
+      fn main() -> i32 { return 0; }
+      `,
+      "type parameter 'i32' shadows a known type name",
+    );
+  });
+
+  it("errors on a duplicate type parameter", () => {
+    expectError(
+      `
+      struct Q[T, T] { a: T, b: T }
+      fn main() -> i32 { return 0; }
+      `,
+      "duplicate type parameter 'T'",
+    );
+  });
+
+  it("infers a generic struct literal's arguments from its field values", async () => {
+    const { value, live } = await runMain(`
+      struct Box[T] { v: T, spare: T }
+
+      fn main() -> i32 {
+        let b = Box { v: 1, spare: 2 };
+        let s = Box { v: "xy", spare: "z" };
+        return b.v + b.spare + s.v.len() + s.spare.len();
+      }
+    `);
+    assert.equal(value, 6);
+    assert.equal(live, 0);
+  });
+
+  it("rejects a type parameter that appears in no field or payload type", () => {
+    expectError(
+      `
+      struct Unused[T] { v: i32 }
+      fn main() -> i32 { return 0; }
+      `,
+      "type parameter 'T' does not appear in any field type of 'Unused'",
+    );
+    expectError(
+      `
+      enum Vacant[T] { Empty, Full(i32) }
+      fn main() -> i32 { return 0; }
+      `,
+      "type parameter 'T' does not appear in any variant payload type of 'Vacant'",
+    );
+  });
+});
+
+describe("user-defined generics: enums", () => {
+  it("monomorphizes a non-recursive generic enum", async () => {
+    const { value, live } = await runMain(`
+      enum Shape[T] {
+        Point(T),
+        Tagged(T, T),
+      }
+
+      fn area(s: Shape[i32]) -> i32 {
+        return match s {
+          Shape::Point(_) => 0,
+          Shape::Tagged(w, h) => w * h,
+        };
+      }
+
+      fn main() -> i32 {
+        let a: Shape[i32] = Shape::Tagged(3, 4);
+        let b: Shape[string] = Shape::Point("origin");
+        return area(a) + b_match(b);
+      }
+
+      fn b_match(s: Shape[string]) -> i32 {
+        return match s {
+          Shape::Point(name) => name.len(),
+          Shape::Tagged(a, b) => a.len() + b.len(),
+        };
+      }
+    `);
+    assert.equal(value, 18);
+    assert.equal(live, 0);
+  });
+
+  it("monomorphizes the recursive generic enum Tree[T] with heap payloads dropped", async () => {
+    const { value, live } = await runMain(`
+      enum Tree[T] {
+        Leaf(T),
+        Node(Tree[T], T, Tree[T]),
+      }
+
+      fn count(t: Tree[string]) -> i32 {
+        return match t {
+          Tree::Leaf(_) => 1,
+          Tree::Node(l, _, r) => 1 + count(l) + count(r),
+        };
+      }
+
+      fn main() -> i32 {
+        let t: Tree[string] = Tree::Node(Tree::Leaf("l"), "m", Tree::Node(Tree::Leaf("x"), "y", Tree::Leaf("z")));
+        return count(t);
+      }
+    `);
+    // 1 root + 1 left leaf + 1 right node + its 3 leaves = 5 nodes visited.
+    assert.equal(value, 5);
+    assert.equal(live, 0);
+  });
+
+  it("builds and drops a 200-element Array[Tree[i32]] in a loop without leaks", async () => {
+    const { value, live } = await runMain(`
+      enum Tree[T] {
+        Leaf(T),
+        Node(Tree[T], T),
+      }
+
+      fn pull(t: Tree[i32]) -> i32 {
+        return match t {
+          Tree::Leaf(v) => v,
+          Tree::Node(sub, v) => pull(sub) + v,
+        };
+      }
+
+      fn main() -> i32 {
+        let mut forest: Array[Tree[i32]] = array_new();
+        for i in 0..200 {
+          if i % 2 == 0 {
+            forest.push(Tree::Leaf(i));
+          } else {
+            forest.push(Tree::Node(Tree::Leaf(i - 1), i));
+          }
+        }
+        let mut sum = 0;
+        for t in forest {
+          sum = sum + pull(t);
+        }
+        return sum + forest.len();
+      }
+    `);
+    // Even i contributes i; odd i contributes (i-1) + i.
+    assert.equal(value, 9900 + 19900 + 200);
+    assert.equal(live, 0);
+  });
+
+  it("errors when a generic enum constructor cannot pick an instantiation", () => {
+    expectError(
+      `
+      enum Tree[T] { Leaf(T), Node(Tree[T], T) }
+      fn main() -> i32 {
+        let t = Tree::Leaf(5);
+        return 0;
+      }
+      `,
+      "cannot infer the type arguments of generic enum 'Tree'",
+    );
+  });
+});
+
+describe("user-defined generics: functions and inference", () => {
+  it("infers type parameters from i32 and string arguments", async () => {
+    const { value, live } = await runMain(`
+      fn id[T](x: T) -> T { return x; }
+      fn pick[T](first: T, second: T, takeFirst: bool) -> T {
+        if takeFirst { return first; }
+        return second;
+      }
+
+      fn main() -> i32 {
+        let n = id(41);
+        let s: string = id("ab");
+        let m = pick(1, 2, false);
+        let t = pick("xx", "yy", true);
+        return n + m + s.len() + t.len();
+      }
+    `);
+    assert.equal(value, 47);
+    assert.equal(live, 0);
+  });
+
+  it("infers parameters structurally from Array[T] arguments", async () => {
+    const { value, live } = await runMain(`
+      fn total[T](xs: Array[T], weight: i32) -> i32 {
+        let mut acc = 0;
+        for x in xs {
+          acc = acc + weight;
+        }
+        return acc;
+      }
+
+      fn main() -> i32 {
+        let words: Array[string] = array_new();
+        words.push("a");
+        words.push("b");
+        words.push("c");
+        let nums: Array[i32] = array_new();
+        nums.push(10);
+        nums.push(20);
+        return total(words, 7) + total(nums, 1);
+      }
+    `);
+    // 3 words * 7 + 2 numbers * 1.
+    assert.equal(value, 23);
+    assert.equal(live, 0);
+  });
+
+  it("infers parameters from Pair[T, T] arguments and rejects mixed bindings", async () => {
+    const { value, live } = await runMain(`
+      struct Pair[A, B] { a: A, b: B }
+      fn clone2[T](p: Pair[T, T]) -> T { return p.a; }
+
+      fn main() -> i32 {
+        let p: Pair[i32, i32] = Pair { a: 5, b: 6 };
+        return clone2(p);
+      }
+    `);
+    assert.equal(value, 5);
+    assert.equal(live, 0);
+    expectError(
+      `
+      struct Pair[A, B] { a: A, b: B }
+      fn clone2[T](p: Pair[T, T]) -> T { return p.a; }
+      fn main() -> i32 {
+        let bad: Pair[bool, i32] = Pair { a: true, b: 1 };
+        let x = clone2(bad);
+        return 0;
+      }
+      `,
+      "cannot be both 'bool' and 'i32'",
+    );
+    expectError(
+      `
+      fn both[T](a: T, b: T) -> T { return a; }
+      fn main() -> i32 {
+        let x = both(1, "x");
+        return 0;
+      }
+      `,
+      "cannot be both 'i32' and 'string'",
+    );
+  });
+
+  it("reports uninferable type parameters with the spec'd diagnostic", () => {
+    expectError(
+      `
+      fn make[T]() -> T { return 0; }
+      fn main() -> i32 { return 0; }
+      `,
+      "does not appear in any parameter type",
+    );
+    expectError(
+      `
+      fn wrap[T](x: i32) -> T { return 0; }
+      fn main() -> i32 { return 0; }
+      `,
+      "does not appear in any parameter type",
+    );
+  });
+
+  it("errors on a wrong argument count at a generic call site", () => {
+    expectError(
+      `
+      fn id[T](x: T) -> T { return x; }
+      fn main() -> i32 {
+        let x = id();
+        return 0;
+      }
+      `,
+      "function 'id' expects 1 argument(s), found 0",
+    );
+  });
+
+  it("rejects explicit turbofish type arguments at call sites", () => {
+    expectError(
+      `
+      fn id[T](x: T) -> T { return x; }
+      fn main() -> i32 { return id[i32](5); }
+      `,
+      "explicit type arguments are not supported",
+    );
+  });
+
+  it("returns Option[T] from a generic function", async () => {
+    const { value, live } = await runMain(`
+      fn find[T](xs: Array[T], at: i32) -> Option[T] {
+        if at >= 0 && at < xs.len() {
+          return Option::Some(xs.get(at));
+        }
+        return Option::None;
+      }
+
+      fn main() -> i32 {
+        let words: Array[string] = array_new();
+        words.push("first");
+        words.push("second");
+        let mut acc = 0;
+        match find(words, 1) {
+          Option::Some(w) => { acc = acc + w.len(); }
+          Option::None => { acc = acc + 1000; }
+        }
+        match find(words, 9) {
+          Option::Some(w) => { acc = acc + 1000; }
+          Option::None => { acc = acc + 3; }
+        }
+        let hits: Array[i32] = array_new();
+        hits.push(30);
+        match find(hits, 0) {
+          Option::Some(v) => { acc = acc + v; }
+          Option::None => { acc = acc + 1; }
+        }
+        return acc;
+      }
+    `);
+    assert.equal(value, 39);
+    assert.equal(live, 0);
+  });
+
+  it("caches instances: two calls with the same argument types share one body", async () => {
+    const { value, live } = await runMain(`
+      fn id[T](x: T) -> T { return x; }
+
+      fn main() -> i32 {
+        let a = id(1);
+        let b = id(2);
+        let s: string = id("z");
+        return a + b + s.len();
+      }
+    `);
+    assert.equal(value, 4);
+    assert.equal(live, 0);
+    const res = check(`
+      fn id[T](x: T) -> T { return x; }
+      fn main() -> i32 {
+        let a = id(1);
+        let b = id(2);
+        let s: string = id("z");
+        return a + b + s.len();
+      }
+    `);
+    // id__i32 registered once; the string call uses id__string.
+    assert.ok(res.functions.has("id__i32"), "expected an id__i32 instance");
+    assert.ok(res.functions.has("id__string"), "expected an id__string instance");
+    const i32Instances = res.fnOrder.filter((n) => n === "id__i32");
+    assert.equal(i32Instances.length, 1, "instance must be cached, not duplicated");
+  });
+
+  it("monomorphizes recursive generic calls up to the runaway guard", () => {
+    // The chain doubles its type arguments every level, so the runaway guard
+    // must stop it; any diagnostic means the checker terminated.
+    const src = `
+      struct Pair[A, B] { a: A, b: B }
+      fn grow[T](x: T) -> Pair[T, T] {
+        return grow(Pair { a: x, b: x });
+      }
+      fn main() -> i32 {
+        let p = grow(1);
+        return p.a;
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("runaway")),
+      `expected a runaway diagnostic, got: ${JSON.stringify(res.diagnostics.map((d) => d.message))}`,
+    );
+  });
+
+  it("allows casts inside generic bodies when the parameter is numeric", async () => {
+    const { value, live } = await runMain(`
+      fn widen[T](x: T) -> i64 {
+        return x as i64;
+      }
+
+      fn main() -> i64 {
+        let a = widen(10);
+        let b = widen(20byte);
+        return a + b;
+      }
+    `);
+    assert.equal(value, 30n);
+    assert.equal(live, 0);
+  });
+
+  it("rejects a cast on an instantiation whose parameter is not castable", () => {
+    expectError(
+      `
+      fn widen[T](x: T) -> i64 { return x as i64; }
+      fn main() -> i32 {
+        let s = widen("text");
+        return 0;
+      }
+      `,
+      "casts are only defined between numeric types and char/byte",
+    );
+  });
+});
+
+describe("user-defined generics: inherent impls and methods", () => {
+  it("instantiates methods per receiver instantiation", async () => {
+    const { value, live } = await runMain(`
+      struct Pair[A, B] { a: A, b: B }
+
+      impl Pair[A, B] {
+        fn first(self) -> A { return self.a; }
+        fn second(self) -> B { return self.b; }
+        fn flipped(self) -> Pair[B, A] {
+          return Pair[B, A] { a: self.b, b: self.a };
+        }
+        fn sum(self) -> i32 { return self.first() + self.second(); }
+      }
+
+      fn main() -> i32 {
+        let nums: Pair[i32, i32] = Pair { a: 30, b: 12 };
+        let words: Pair[string, string] = Pair { a: "ab", b: "cde" };
+        let flippedBack: Pair[i32, i32] = nums.flipped().flipped();
+        let mut acc = nums.sum() + flippedBack.first();
+        acc = acc + words.first().len() + words.second().len();
+        let mixed: Pair[bool, i32] = Pair { a: true, b: 4 };
+        if mixed.first() { acc = acc + mixed.second(); }
+        return acc;
+      }
+    `);
+    assert.equal(value, 42 + 30 + 2 + 3 + 4);
+    assert.equal(live, 0);
+  });
+
+  it("errors when a method result is used with the wrong type", () => {
+    expectError(
+      `
+      struct Pair[A, B] { a: A, b: B }
+      impl Pair[A, B] {
+        fn first(self) -> A { return self.a; }
+      }
+      fn main() -> i32 {
+        let s: Pair[string, string] = Pair { a: "x", b: "y" };
+        let n: i32 = s.first();
+        return n;
+      }
+      `,
+      "expected 'i32', found 'string'",
+    );
+  });
+
+  it("calls generic methods on string-typed instantiations", async () => {
+    const { value, live } = await runMain(`
+      struct Pair[A, B] { a: A, b: B }
+
+      impl Pair[A, B] {
+        fn first(self) -> A { return self.a; }
+        fn second(self) -> B { return self.b; }
+        fn flipped(self) -> Pair[B, A] {
+          return Pair[B, A] { a: self.b, b: self.a };
+        }
+      }
+
+      fn main() -> i32 {
+        let p: Pair[i32, string] = Pair { a: 7, b: "hello" };
+        let q: Pair[string, i32] = p.flipped();
+        let mut acc = p.first() + q.second();
+        if q.first() == p.second() { acc = acc + 1; }
+        let both: Pair[i32, i32] = Pair { a: 3, b: 4 };
+        acc = acc + both.first() * both.second();
+        return acc;
+      }
+    `);
+    assert.equal(value, 7 + 7 + 1 + 12);
+    assert.equal(live, 0);
+  });
+
+  it("gives a generic enum an inherent impl and calls it through the instantiation", async () => {
+    const { value, live } = await runMain(`
+      enum Tree[T] {
+        Leaf(T),
+        Node(Tree[T], T),
+      }
+
+      impl Tree[T] {
+        fn size(self) -> i32 {
+          return match self {
+            Tree::Leaf(_) => 1,
+            Tree::Node(l, _) => 1 + l.size(),
+          };
+        }
+        fn deepest(self) -> Option[T] {
+          return match self {
+            Tree::Leaf(v) => Option::Some(v),
+            Tree::Node(l, _) => l.deepest(),
+          };
+        }
+      }
+
+      fn main() -> i32 {
+        let t: Tree[i32] = Tree::Node(Tree::Node(Tree::Leaf(9), 8), 7);
+        let mut acc = t.size() * 10;
+        match t.deepest() {
+          Option::Some(v) => { acc = acc + v; }
+          Option::None => { acc = acc + 1000; }
+        }
+        let leaf: Tree[string] = Tree::Leaf("done");
+        match leaf.deepest() {
+          Option::Some(s) => { acc = acc + s.len(); }
+          Option::None => { acc = acc + 1000; }
+        }
+        return acc;
+      }
+    `);
+    // size() = 3 -> 30; deepest of t = 9; deepest of leaf = "done" (4).
+    assert.equal(value, 30 + 9 + 4);
+    assert.equal(live, 0);
+  });
+
+  it("accepts a generic trait impl over the bare parameters and a concrete one", async () => {
+    const generic = await runMain(`
+      struct Pair[A, B] { a: A, b: B }
+      trait Show {
+        fn show(self) -> string;
+      }
+      impl Show for Pair[A, B] {
+        fn show(self) -> string { return "p"; }
+      }
+      fn main() -> i32 {
+        let p: Pair[i32, string] = Pair { a: 1, b: "xy" };
+        return p.show().len();
+      }
+    `);
+    assert.equal(generic.value, 1);
+    assert.equal(generic.live, 0);
+
+    const concrete = check(`
+      struct Pair[A, B] { a: A, b: B }
+      trait Show {
+        fn show(self) -> string;
+      }
+      impl Show for Pair[i32, i32] {
+        fn show(self) -> string { return "pair"; }
+      }
+      fn main() -> i32 {
+        let p: Pair[i32, i32] = Pair { a: 1, b: 2 };
+        return p.show().len();
+      }
+    `);
+    assert.equal(concrete.ok, true, JSON.stringify(concrete.diagnostics));
+  });
+
+  it("errors on an impl block of a generic type with concrete arguments", () => {
+    expectError(
+      `
+      struct Box[T] { v: T }
+      impl Box[i32] {
+        fn get(self) -> i32 { return self.v; }
+      }
+      fn main() -> i32 { return 0; }
+      `,
+      "must be parameterized by its type parameters",
+    );
+  });
+});
+
+describe("user-defined generics: nesting and built-ins", () => {
+  it("instantiates Pair[Pair[i32, string], Tree[i32]] and drops it", async () => {
+    const { value, live } = await runMain(`
+      struct Pair[A, B] { a: A, b: B }
+      enum Tree[T] {
+        Leaf(T),
+        Node(Tree[T], T),
+      }
+
+      fn main() -> i32 {
+        let inner: Pair[i32, string] = Pair { a: 5, b: "s" };
+        let tree: Tree[i32] = Tree::Leaf(9);
+        let outer: Pair[Pair[i32, string], Tree[i32]] = Pair { a: inner, b: tree };
+        let mut acc = outer.a.a;
+        match outer.b {
+          Tree::Leaf(v) => { acc = acc + v; }
+          Tree::Node(sub, v) => { acc = acc + v; }
+        }
+        return acc;
+      }
+    `);
+    assert.equal(value, 14);
+    assert.equal(live, 0);
+  });
+
+  it("keeps the built-in Option/Result/weak/Map/Set syntax working beside user generics", async () => {
+    const { value, live } = await runMain(`
+      struct Box[T] { v: T }
+
+      fn parse(n: i32) -> Result[string, i32] {
+        if n >= 0 { return Result::Ok("ok"); }
+        return Result::Err(n);
+      }
+
+      fn main() -> i32 {
+        let o: Option[Box[i32]] = Option::Some(Box { v: 5 });
+        let mut acc = 0;
+        match o {
+          Option::Some(b) => { acc = acc + b.v; }
+          Option::None => { acc = acc + 100; }
+        }
+        match parse(3) {
+          Result::Ok(s) => { acc = acc + s.len(); }
+          Result::Err(_) => { acc = acc + 100; }
+        }
+        let held: Box[i32] = Box { v: 7 };
+        let w: weak[Box[i32]] = weak_new(held);
+        match weak_upgrade(w) {
+          Option::Some(strong) => { acc = acc + strong.v; }
+          Option::None => { acc = acc + 100; }
+        }
+        let m: Map[string, i32] = map_new();
+        m.set("k", 4);
+        match m.get("k") {
+          Option::Some(v) => { acc = acc + v; }
+          Option::None => { acc = acc + 100; }
+        }
+        let st: Set[i32] = set_new();
+        st.add(2);
+        if st.has(2) { acc = acc + 2; }
+        return acc;
+      }
+    `);
+    assert.equal(value, 5 + 2 + 7 + 4 + 2);
+    assert.equal(live, 0);
+  });
+
+  it("deep-nests user generics inside built-in collections", async () => {
+    const { value, live } = await runMain(`
+      struct Pair[A, B] { a: A, b: B }
+
+      fn main() -> i32 {
+        let mut stack: Array[Pair[i32, Array[string]]] = array_new();
+        let mut words: Array[string] = array_new();
+        words.push("x");
+        words.push("yz");
+        stack.push(Pair { a: 1, b: words });
+        stack.push(Pair { a: 2, b: array_new() });
+        let mut acc = 0;
+        for item in stack {
+          acc = acc + item.a * 100;
+          for w in item.b {
+            acc = acc + w.len();
+          }
+        }
+        let lookup: Map[i32, Pair[i32, i32]] = map_new();
+        lookup.set(9, Pair { a: 3, b: 4 });
+        match lookup.get(9) {
+          Option::Some(p) => { acc = acc + p.a + p.b; }
+          Option::None => { acc = acc + 1000; }
+        }
+        return acc;
+      }
+    `);
+    assert.equal(value, 100 + 3 + 200 + 7);
+    assert.equal(live, 0);
+  });
+});
+
+describe("generics and the formatter", () => {
+  it("formats generic declarations and uses canonically, round-trip with comments", () => {
+    const src = [
+      "// A pair of values.",
+      "struct  Pair[A,B] { a: A, b: B }",
+      "",
+      "// Recursive tree.",
+      "enum  Tree[T] { Leaf(T), Node(Tree[T], T) }",
+      "",
+      "fn  id[T] ( x : T ) -> T { return x; } // identity",
+      "",
+      "impl Pair[A,B] {",
+      "  fn first(self) -> A { return self.a; } // first field",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  // Annotated use site.",
+      "  let  p : Pair[i32 , string] = Pair { a: 1, b: \"x\" };",
+      "  let q = id( p ); // inferred i32... no: Pair",
+      "  return q.first();",
+      "}",
+    ].join("\n");
+    const once = format(src);
+    assert.equal(formatResult(src).unplacedComments, 0, "no comment may be dropped");
+    for (const needle of [
+      "struct Pair[A, B] {",
+      "enum Tree[T] {",
+      "Node(Tree[T], T)",
+      "fn id[T](x: T) -> T {",
+      "let p: Pair[i32, string] = Pair { a: 1, b: \"x\" };",
+      "impl Pair[A, B] {",
+      "return self.a; // first field",
+      "// Annotated use site.",
+    ]) {
+      assert.ok(once.includes(needle), `formatted output should contain '${needle}':\n${once}`);
+    }
+    const twice = format(once);
+    assert.equal(twice, once, "formatting must be idempotent");
+  });
+
+  it("formats explicit type arguments on struct literals", () => {
+    const src = "struct Box[T] { v: T }\nfn main() -> i32 { let b = Box[T] { v: 1 }; return b.v; }";
+    const out = format(src);
+    assert.ok(out.includes("Box[T] { v: 1 }"), `expected explicit args kept:\n${out}`);
+    assert.equal(format(out), out);
+  });
+});

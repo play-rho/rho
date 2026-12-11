@@ -1,0 +1,707 @@
+/**
+ * Type representations for the rho type checker.
+ * Nominal typing: struct and enum types are identified by their declaration object.
+ */
+
+import { Span } from "./span.js";
+
+/** Wasm value representations used for rho types. */
+export type WasmVal = "i32" | "i64" | "f32" | "f64";
+
+export type PrimName =
+  | "i32"
+  | "i64"
+  | "f32"
+  | "f64"
+  | "bool"
+  | "byte"
+  | "char"
+  | "string"
+  | "unit";
+
+export interface FieldLayout {
+  name: string;
+  type: RhoType;
+  offset: number;
+  align: number;
+  size: number;
+  heap: boolean;
+  weak?: boolean;
+}
+
+export interface StructDef {
+  kind: "struct";
+  name: string;
+  nameSpan: Span;
+  fields: FieldLayout[];
+  size: number;
+  typeId: number;
+  /**
+   * For a monomorphized instantiation of a user-generic struct: the bare
+   * declared name (`Pair` for `Pair[i32, string]`). Undefined on concrete
+   * structs. `name` itself carries the canonical mangled key with arguments.
+   */
+  genericBase?: string;
+  /** Concrete type arguments of the instantiation, parallel to the params. */
+  typeArgs?: RhoType[];
+}
+
+/** Storage of one payload slot inside an enum variant. */
+export interface VariantSlotLayout {
+  /** Payload type stored in this slot. */
+  type: RhoType;
+  /** Byte offset from the object start (after the variant tag region). */
+  offset: number;
+  align: number;
+  size: number;
+  /** Whether the slot holds a reference-counted heap value. */
+  heap: boolean;
+  /** Whether the slot holds a weak reference (implies heap). */
+  weak: boolean;
+}
+
+/** Storage of one payload slot inside an enum variant. */
+export interface VariantSlotLayout {
+  /** Payload type stored in this slot. */
+  type: RhoType;
+  /** Byte offset from the object start (after the variant tag region). */
+  offset: number;
+  align: number;
+  size: number;
+  /** Whether the slot holds a reference-counted heap value. */
+  heap: boolean;
+  /** Whether the slot holds a weak reference (implies heap). */
+  weak: boolean;
+}
+
+export interface VariantLayout {
+  name: string;
+  /** Payload types in declaration order; empty for payload-less variants. */
+  payloads: RhoType[];
+  /** Per-slot storage layout, parallel to `payloads`. */
+  slots: VariantSlotLayout[];
+  /**
+   * Legacy single-payload view: set only when `payloads.length === 1`.
+   * Kept for out-of-tree display consumers; compiler code must use
+   * `payloads` / `slots`.
+   */
+  payload?: RhoType;
+}
+
+export interface EnumDef {
+  kind: "enum";
+  name: string;
+  nameSpan: Span;
+  variants: VariantLayout[];
+  size: number;
+  typeId: number;
+  /**
+   * For an on-demand instantiation of a generic enum: the bare declared name.
+   * `"Option"` / `"Result"` for the built-ins; a user generic enum puts its
+   * declared name here (`Tree` for `Tree[i32]`). Undefined on concrete enums.
+   */
+  genericBase?: string;
+  /** Concrete type arguments of the instantiation, parallel to the params. */
+  typeArgs?: RhoType[];
+}
+
+export type RhoType =
+  | PrimType
+  | StructType
+  | EnumType
+  | WeakType
+  | ArrayType
+  | BytesType
+  | MapType
+  | SetType
+  | FnType
+  | ErrorRhoType;
+
+/**
+ * A first-class function type, written `(T1, T2) -> R` or `() -> R`.
+ * Structural: two function types are equal when their parameter lists and
+ * return types are equal element-wise. Values of this type are heap objects
+ * (closure environments; see `ClosureDef`), so the type participates in RC.
+ * Instances are interned by `TypeContext.internFn`.
+ */
+export interface FnType {
+  kind: "fn";
+  params: RhoType[];
+  ret: RhoType;
+}
+
+/**
+ * Layout of a closure object's capture area (one def per distinct capture
+ * type list). Closure objects reuse the heap header: strong/weak RC at +0/+4,
+ * a runtime type tag at +8 (the `ClosureDef.typeId`), the table slot of the
+ * hoisted body at +12, then captures packed from +16 exactly like struct
+ * fields (i64/f64 8-aligned). `rho_drop` dispatches on the type tag and
+ * releases every heap capture, so this def mirrors a `StructDef` for the
+ * drop machinery.
+ */
+export interface ClosureDef {
+  kind: "closure";
+  typeId: number;
+  /** Capture slots in declaration order; offsets start at +16. */
+  captures: FieldLayout[];
+  size: number;
+}
+
+export interface WeakType {
+  kind: "weak";
+  inner: RhoType;
+}
+
+export interface ArrayType {
+  kind: "array";
+  elem: RhoType;
+}
+
+export interface BytesType {
+  kind: "bytes";
+}
+
+export interface MapType {
+  kind: "map";
+  key: RhoType;
+  val: RhoType;
+}
+
+export interface SetType {
+  kind: "set";
+  elem: RhoType;
+}
+
+export interface PrimType {
+  kind: "prim";
+  name: PrimName;
+  wasm: WasmVal | "none";
+  heap: boolean;
+}
+
+export interface StructType {
+  kind: "struct";
+  def: StructDef;
+}
+
+export interface EnumType {
+  kind: "enum";
+  def: EnumDef;
+}
+
+/** Poison type used for error recovery; suppresses cascading diagnostics. */
+export interface ErrorRhoType {
+  kind: "error";
+}
+
+/** Wasm-level representation of a rho type ("none" = no runtime value). */
+export function wasmOf(type: RhoType): WasmVal | "none" {
+  switch (type.kind) {
+    case "prim":
+      return type.wasm;
+    case "struct":
+    case "enum":
+    case "weak":
+    case "array":
+    case "bytes":
+    case "map":
+    case "set":
+    case "fn":
+      return "i32"; // heap pointers
+    case "error":
+      return "i32";
+  }
+}
+
+/** Whether values of this type live on the heap and participate in reference counting. */
+export function isHeap(type: RhoType): boolean {
+  switch (type.kind) {
+    case "prim":
+      return type.heap;
+    case "struct":
+    case "enum":
+    case "weak":
+    case "array":
+    case "bytes":
+    case "map":
+    case "set":
+    case "fn":
+      return true;
+    case "error":
+      return false;
+  }
+}
+
+export function isWeak(type: RhoType): boolean {
+  return type.kind === "weak";
+}
+
+export function isNumeric(type: RhoType): boolean {
+  return (
+    type.kind === "prim" &&
+    (type.name === "i32" ||
+      type.name === "i64" ||
+      type.name === "f32" ||
+      type.name === "f64" ||
+      type.name === "byte")
+  );
+}
+
+export function isIntLike(type: RhoType): boolean {
+  return (
+    type.kind === "prim" &&
+    (type.name === "i32" || type.name === "i64" || type.name === "byte")
+  );
+}
+
+export function isFloatLike(type: RhoType): boolean {
+  return type.kind === "prim" && (type.name === "f32" || type.name === "f64");
+}
+
+/** Whether a value of this type can be embedded in a string with `${...}` (every primitive but unit). */
+export function isFormattable(type: RhoType): boolean {
+  return type.kind === "prim" && type.name !== "unit";
+}
+
+export function isError(type: RhoType | undefined): boolean {
+  return type !== undefined && type.kind === "error";
+}
+
+/**
+ * Nominal type equality. Struct/enum types are identical when they share the same def.
+ */
+export function typesEqual(a: RhoType, b: RhoType): boolean {
+  if (a.kind === "error" || b.kind === "error") return true; // poison unifies with anything
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "prim" && b.kind === "prim") return a.name === b.name;
+  if (a.kind === "struct" && b.kind === "struct") return a.def === b.def;
+  if (a.kind === "enum" && b.kind === "enum") return a.def === b.def;
+  if (a.kind === "weak" && b.kind === "weak") return typesEqual(a.inner, b.inner);
+  if (a.kind === "array" && b.kind === "array") return typesEqual(a.elem, b.elem);
+  if (a.kind === "bytes" && b.kind === "bytes") return true;
+  if (a.kind === "map" && b.kind === "map") return typesEqual(a.key, b.key) && typesEqual(a.val, b.val);
+  if (a.kind === "set" && b.kind === "set") return typesEqual(a.elem, b.elem);
+  if (a.kind === "fn" && b.kind === "fn") {
+    return (
+      a.params.length === b.params.length &&
+      a.params.every((p, i) => typesEqual(p, b.params[i]!)) &&
+      typesEqual(a.ret, b.ret)
+    );
+  }
+  return false;
+}
+
+export function typeName(type: RhoType): string {
+  switch (type.kind) {
+    case "prim":
+      return type.name;
+    case "struct":
+      return type.def.name;
+    case "enum":
+      return type.def.name;
+    case "weak":
+      return `weak[${typeName(type.inner)}]`;
+    case "array":
+      return `Array[${typeName(type.elem)}]`;
+    case "bytes":
+      return "Bytes";
+    case "map":
+      return `Map[${typeName(type.key)}, ${typeName(type.val)}]`;
+    case "set":
+      return `Set[${typeName(type.elem)}]`;
+    case "fn":
+      return `(${type.params.map(typeName).join(", ")}) -> ${typeName(type.ret)}`;
+    case "error":
+      return "<error>";
+  }
+}
+
+/** Object header size in bytes: strong_rc (u32) + weak_rc (u32). */
+export const HEADER_SIZE = 8;
+/** Slot following the header for the runtime type tag (u32). */
+export const TYPE_TAG_OFFSET = 8;
+/** Reserved runtime type tags for built-in heap objects. */
+export const STRING_TYPE_TAG = 0;
+export const ARRAY_TYPE_TAG = 1;
+export const ARRAY_HEAP_TYPE_TAG = 2;
+export const BYTES_TYPE_TAG = 3;
+export const MAP_TYPE_TAG = 4;
+export const MAP_KHEAP_TYPE_TAG = 5;
+export const MAP_VHEAP_TYPE_TAG = 6;
+export const MAP_KVHEAP_TYPE_TAG = 7;
+export const SET_TYPE_TAG = 8;
+export const SET_HEAP_TYPE_TAG = 9;
+
+export function alignTo(offset: number, align: number): number {
+  return Math.ceil(offset / align) * align;
+}
+
+/** Field alignment for a rho type when stored inside a heap object. */
+export function alignOfType(type: RhoType): number {
+  const wasm = wasmOf(type);
+  if (wasm === "i64" || wasm === "f64") return 8;
+  return 4;
+}
+
+/** Size in bytes of a rho type when stored inside a heap object. */
+export function sizeOfType(type: RhoType): number {
+  const wasm = wasmOf(type);
+  switch (wasm) {
+    case "i64":
+    case "f64":
+      return 8;
+    case "none":
+      return 0;
+    default:
+      return 4;
+  }
+}
+
+/**
+ * Lay out struct fields. Fields start after the 8-byte RC header + 4-byte type tag.
+ */
+export function layoutStructFields(
+  fields: { name: string; type: RhoType; nameSpan: Span }[],
+  typeId: number,
+): StructDef {
+  const layouts: FieldLayout[] = [];
+  let cursor = TYPE_TAG_OFFSET + 4;
+  for (const field of fields) {
+    const align = alignOfType(field.type);
+    const size = sizeOfType(field.type);
+    const offset = alignTo(cursor, align);
+    layouts.push({
+      name: field.name,
+      type: field.type,
+      offset,
+      align,
+      size,
+      heap: isHeap(field.type),
+      weak: isWeak(field.type),
+    });
+    cursor = offset + size;
+  }
+  const size = alignTo(cursor, 8);
+  return {
+    kind: "struct",
+    name: "",
+    nameSpan: { start: 0, end: 0 },
+    fields: layouts,
+    size,
+    typeId,
+  };
+}
+
+/**
+ * Lay out enum variants. Layout: header (8) + type tag (4) + variant tag (4),
+ * then the payload slots packed one after another (each aligned by its wasm
+ * type, the same rule `layoutStructFields` uses). The enum size accommodates
+ * the largest variant payload area.
+ */
+export function layoutEnumVariants(
+  variants: { name: string; payloads?: RhoType[]; nameSpan: Span }[],
+  typeId: number,
+): EnumDef {
+  const layouts: VariantLayout[] = [];
+  const payloadBase = alignTo(TYPE_TAG_OFFSET + 8, 8); // variant tag at +12, payloads from +16
+  let maxPayloadEnd = payloadBase + 4;
+  for (const variant of variants) {
+    const types = variant.payloads ?? [];
+    const slots: VariantSlotLayout[] = [];
+    let cursor = payloadBase;
+    for (const payload of types) {
+      const align = alignOfType(payload);
+      const size = sizeOfType(payload);
+      const offset = alignTo(cursor, align);
+      slots.push({
+        type: payload,
+        offset,
+        align,
+        size,
+        heap: isHeap(payload),
+        weak: isWeak(payload),
+      });
+      cursor = offset + size;
+    }
+    if (cursor > maxPayloadEnd) maxPayloadEnd = cursor;
+    const layout: VariantLayout = {
+      name: variant.name,
+      payloads: types,
+      slots,
+    };
+    const single = types.length === 1 ? types[0] : undefined;
+    if (single !== undefined) {
+      layout.payload = single; // legacy single-payload view
+    }
+    layouts.push(layout);
+  }
+  const size = alignTo(maxPayloadEnd, 8);
+  return {
+    kind: "enum",
+    name: "",
+    nameSpan: { start: 0, end: 0 },
+    variants: layouts,
+    size,
+    typeId,
+  };
+}
+
+/**
+ * Lay out a closure object's capture area. The object is header (8) + type tag
+ * (4) + function table slot (4), with captures packed from +16 under the same
+ * alignment rule `layoutStructFields` applies to struct fields (i64/f64
+ * 8-aligned, everything else 4).
+ */
+export function layoutClosureCaptures(captureTypes: RhoType[], typeId: number): ClosureDef {
+  const layouts: FieldLayout[] = [];
+  let cursor = TYPE_TAG_OFFSET + 8; // fn table slot lives at +12; captures start at +16
+  captureTypes.forEach((type, index) => {
+    const align = alignOfType(type);
+    const size = sizeOfType(type);
+    const offset = alignTo(cursor, align);
+    layouts.push({
+      name: `cap${index}`,
+      type,
+      offset,
+      align,
+      size,
+      heap: isHeap(type),
+      weak: isWeak(type),
+    });
+    cursor = offset + size;
+  });
+  return {
+    kind: "closure",
+    typeId,
+    captures: layouts,
+    size: alignTo(cursor, 8),
+  };
+}
+
+/**
+ * Type context: interns primitive types and registers user-declared structs and enums.
+ */
+export class TypeContext {
+  private readonly prims = new Map<PrimName, PrimType>();
+  private readonly named = new Map<string, RhoType>();
+  private readonly fns = new Map<string, FnType>();
+  private readonly closureLayouts = new Map<string, ClosureDef>();
+  /** Heap cell layouts for mutably captured variables, keyed by value type. */
+  private readonly cellLayouts = new Map<string, StructDef>();
+  private nextTypeId = 16;
+
+  constructor() {
+    const primDefs: [PrimName, WasmVal | "none", boolean][] = [
+      ["i32", "i32", false],
+      ["i64", "i64", false],
+      ["f32", "f32", false],
+      ["f64", "f64", false],
+      ["bool", "i32", false],
+      ["byte", "i32", false],
+      ["char", "i32", false],
+      ["string", "i32", true],
+      ["unit", "none", false],
+    ];
+    for (const [name, wasm, heap] of primDefs) {
+      const t: PrimType = { kind: "prim", name, wasm, heap };
+      this.prims.set(name, t);
+      this.named.set(name, t);
+    }
+    this.named.set("Bytes", { kind: "bytes" });
+  }
+
+  prim(name: PrimName): PrimType {
+    const t = this.prims.get(name);
+    if (!t) throw new Error(`unknown primitive type: ${name}`);
+    return t;
+  }
+
+  /** Names of all primitive types (for declaration-time name validation). */
+  primNames(): Set<string> {
+    return new Set(this.prims.keys());
+  }
+
+  get i32(): PrimType {
+    return this.prim("i32");
+  }
+  get i64(): PrimType {
+    return this.prim("i64");
+  }
+  get f32(): PrimType {
+    return this.prim("f32");
+  }
+  get f64(): PrimType {
+    return this.prim("f64");
+  }
+  get bool(): PrimType {
+    return this.prim("bool");
+  }
+  get byte(): PrimType {
+    return this.prim("byte");
+  }
+  get char(): PrimType {
+    return this.prim("char");
+  }
+  get string(): PrimType {
+    return this.prim("string");
+  }
+  get unit(): PrimType {
+    return this.prim("unit");
+  }
+  get bytes(): BytesType {
+    return { kind: "bytes" };
+  }
+
+  getOrCreateOption(inner: RhoType): EnumType {
+    const key = `Option[${typeName(inner)}]`;
+    const existing = this.named.get(key);
+    if (existing !== undefined && existing.kind === "enum") {
+      return existing;
+    }
+    const zeroSpan: Span = { start: 0, end: 0 };
+    const t = this.defineEnum(key, zeroSpan, [
+      { name: "Some", payloads: [inner], nameSpan: zeroSpan },
+      { name: "None", nameSpan: zeroSpan },
+    ]);
+    t.def.genericBase = "Option";
+    t.def.typeArgs = [inner];
+    return t;
+  }
+
+  getOrCreateResult(okType: RhoType, errType: RhoType): EnumType {
+    const key = `Result[${typeName(okType)}, ${typeName(errType)}]`;
+    const existing = this.named.get(key);
+    if (existing !== undefined && existing.kind === "enum") {
+      return existing;
+    }
+    const zeroSpan: Span = { start: 0, end: 0 };
+    const t = this.defineEnum(key, zeroSpan, [
+      { name: "Ok", payloads: [okType], nameSpan: zeroSpan },
+      { name: "Err", payloads: [errType], nameSpan: zeroSpan },
+    ]);
+    t.def.genericBase = "Result";
+    t.def.typeArgs = [okType, errType];
+    return t;
+  }
+
+  /** Look up a type by name (primitives included); undefined if not registered. */
+  lookup(name: string): RhoType | undefined {
+    return this.named.get(name);
+  }
+
+  /**
+   * Register a struct type with the given field types. The returned def is filled
+   * in with name/layout so it can be referenced before field types are final.
+   */
+  defineStruct(name: string, nameSpan: Span, fieldTypes: { name: string; type: RhoType; nameSpan: Span }[]): StructType {
+    const typeId = this.nextTypeId++;
+    const def = layoutStructFields(fieldTypes, typeId);
+    def.name = name;
+    def.nameSpan = nameSpan;
+    const t: StructType = { kind: "struct", def };
+    this.named.set(name, t);
+    return t;
+  }
+
+  defineEnum(name: string, nameSpan: Span, variantTypes: { name: string; payloads?: RhoType[]; nameSpan: Span }[]): EnumType {
+    const typeId = this.nextTypeId++;
+    const def = layoutEnumVariants(variantTypes, typeId);
+    def.name = name;
+    def.nameSpan = nameSpan;
+    const t: EnumType = { kind: "enum", def };
+    this.named.set(name, t);
+    return t;
+  }
+
+  /**
+   * Intern a function type. Function types are structural, so the canonical
+   * instance is keyed by the printed type; `typesEqual` still compares
+   * structurally, which keeps the two notions independent.
+   */
+  internFn(params: RhoType[], ret: RhoType): FnType {
+    const key = `${typeName(ret)}<-${params.map(typeName).join("|")}`;
+    const existing = this.fns.get(key);
+    if (existing !== undefined) return existing;
+    const t: FnType = { kind: "fn", params, ret };
+    this.fns.set(key, t);
+    return t;
+  }
+
+  /**
+   * Intern a closure capture layout for the given capture type list. Two
+   * closure sites with the same capture types share one `typeId`, which is
+   * what `rho_drop` dispatches on; the layout is created on first use and
+   * reused afterwards.
+   */
+  closureLayout(captureTypes: RhoType[]): ClosureDef {
+    const key = captureTypes.map(typeName).join("|");
+    const existing = this.closureLayouts.get(key);
+    if (existing !== undefined) return existing;
+    const typeId = this.nextTypeId++;
+    const def = layoutClosureCaptures(captureTypes, typeId);
+    this.closureLayouts.set(key, def);
+    return def;
+  }
+
+  /**
+   * The heap cell type a mutably captured `let mut` variable lives in: a
+   * one-field struct (`value: T`) allocated at the declaration. The enclosing
+   * function and every capturing closure hold strong references to the cell;
+   * `rho_drop` releases the boxed value through the ordinary struct drop
+   * dispatch. Cells are invisible to the type system (a boxed variable still
+   * has type `T` everywhere) and are not registered as user-writable names.
+   */
+  cellDef(valueType: RhoType): StructDef {
+    const key = typeName(valueType);
+    const existing = this.cellLayouts.get(key);
+    if (existing !== undefined) return existing;
+    const typeId = this.nextTypeId++;
+    const zeroSpan: Span = { start: 0, end: 0 };
+    const def = layoutStructFields([{ name: "value", type: valueType, nameSpan: zeroSpan }], typeId);
+    def.name = `Cell[${key}]`;
+    this.cellLayouts.set(key, def);
+    return def;
+  }
+
+  /** All user-declared struct defs (for lowering and code emission). */
+  structDefs(): StructDef[] {
+    const out: StructDef[] = [];
+    for (const t of this.named.values()) {
+      if (t.kind === "struct") out.push(t.def);
+    }
+    return out;
+  }
+
+  enumDefs(): EnumDef[] {
+    const out: EnumDef[] = [];
+    for (const t of this.named.values()) {
+      if (t.kind === "enum") out.push(t.def);
+    }
+    return out;
+  }
+
+  /** Every closure capture layout registered for this module (for emission). */
+  closureDefs(): ClosureDef[] {
+    return Array.from(this.closureLayouts.values());
+  }
+
+  /** Every heap cell layout registered for this module (drop dispatch). */
+  cellDefs(): StructDef[] {
+    return Array.from(this.cellLayouts.values());
+  }
+}
+
+export interface FnSignature {
+  name: string;
+  nameSpan: Span;
+  params: { name: string; type: RhoType; nameSpan: Span }[];
+  returnType: RhoType;
+  declSpan: Span;
+  /**
+   * When the function is a method that comes from a `trait` impl block, the
+   * declaring trait's name; undefined for inherent methods and plain
+   * functions. The checker uses this to require a matching bound when a trait
+   * method is called on a type parameter.
+   */
+  traitName?: string;
+}

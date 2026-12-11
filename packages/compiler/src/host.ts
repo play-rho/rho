@@ -1,0 +1,198 @@
+/**
+ * Host side of the calls a rho module can import: the WASI preview1
+ * `fd_write`, which a program uses when it writes output; `fd_read`, which a
+ * program uses when it reads input with `read_line()`; `proc_exit`, which the
+ * module's generated `_start` wrapper uses to relay `main()`'s return value as
+ * the process exit status; and the compiler's own `rho.oom`, which the module's
+ * allocator calls when linear memory cannot grow further.
+ *
+ * Every module imports `rho.oom` — allocating is not optional — and a module
+ * with a `main` also imports `proc_exit`. A module that neither prints nor
+ * reads imports nothing else, and a library module imports only `rho.oom`. The
+ * compiler package stays free of Node-only APIs, so the text is handed to a
+ * callback and the input bytes come from one.
+ */
+
+/**
+ * Thrown by the `proc_exit` shim when a module's `_start` wrapper ends the
+ * program — real WASI never returns from that call, and neither do we. `code`
+ * is the status the wrapper relayed: `main()`'s return truncated to the low
+ * byte, 0..255, the value the surrounding process exits with.
+ */
+export class RhoExit extends Error {
+  readonly code: number;
+
+  constructor(code: number) {
+    super(`rho module exited with status ${code}`);
+    this.name = "RhoExit";
+    this.code = code;
+  }
+}
+
+/**
+ * Thrown by the `rho.oom` shim when the module's allocator cannot grow linear
+ * memory far enough — the program has allocated beyond the memory limit. The
+ * error surfaces as the program's runtime failure, in place of the bare trap
+ * the raw `unreachable` would have raised.
+ */
+export class RhoOOM extends Error {
+  constructor() {
+    super("out of memory");
+    this.name = "RhoOOM";
+  }
+}
+
+/** Receives decoded UTF-8 text as the module writes it. `fd` is 1 for output and 2 for errors. */
+export type WasiWrite = (text: string, fd: number) => void;
+
+/**
+ * Serves the bytes a program reads from standard input. Each call returns the
+ * next chunk of input, or null once the source is exhausted. A chunk longer
+ * than the module asked for keeps its unread remainder here until the next
+ * `fd_read`, so no byte is lost and a short read never blocks a longer one.
+ */
+export type WasiRead = () => Uint8Array | null;
+
+const STDIN_FD = 0;
+const STDIO = new Set([1, 2]);
+/** WASI errno: bad file descriptor. */
+const EBADF = 8;
+
+/**
+ * The import object for a rho module, plus the hook that tells it where the
+ * module's memory is. Most callers want `instantiateRho` instead. `read` is
+ * optional: without it the module gets no `fd_read` import to bind, so a
+ * module that reads input cannot instantiate — pass a source (an
+ * end-of-input source is `() => null`) whenever the program may call
+ * `read_line()`.
+ */
+export function wasiImports(
+  write: WasiWrite,
+  read?: WasiRead,
+): {
+  imports: WebAssembly.Imports;
+  attach: (instance: WebAssembly.Instance) => void;
+} {
+  let memory: WebAssembly.Memory | undefined;
+  let decoder = new TextDecoder();
+  // Views over the module's linear memory, cached across calls and refreshed
+  // only when growing the memory replaces the buffer behind `memory.buffer`.
+  let cachedBuffer: ArrayBuffer | undefined;
+  let view: DataView | undefined;
+  let bytes: Uint8Array | undefined;
+  const refreshViews = (): { view: DataView; bytes: Uint8Array } => {
+    const buffer = memory!.buffer;
+    if (view === undefined || bytes === undefined || buffer !== cachedBuffer) {
+      cachedBuffer = buffer;
+      view = new DataView(buffer);
+      bytes = new Uint8Array(buffer);
+    }
+    return { view: view!, bytes: bytes! };
+  };
+  // The unread remainder of the chunk the source returned last.
+  let pending: Uint8Array | undefined;
+  let pendingOffset = 0;
+
+  /** Copy up to `want` input bytes into `target` at `start`; returns how many landed. */
+  const pull = (target: Uint8Array, start: number, want: number): number => {
+    let filled = 0;
+    while (filled < want) {
+      if (pending === undefined || pendingOffset >= pending.length) {
+        const chunk = read?.();
+        pendingOffset = 0;
+        // A null or empty chunk is the end of the source.
+        if (chunk === null || chunk === undefined || chunk.length === 0) {
+          pending = undefined;
+          break;
+        }
+        pending = chunk;
+      }
+      const take = Math.min(want - filled, pending.length - pendingOffset);
+      target.set(pending.subarray(pendingOffset, pendingOffset + take), start + filled);
+      pendingOffset += take;
+      filled += take;
+    }
+    return filled;
+  };
+
+  const wasi: NonNullable<WebAssembly.Imports["wasi_snapshot_preview1"]> = {
+    // Every module with a `main` imports this for its `_start` wrapper, and
+    // never returns from it: the throw below is how the host ends the run.
+    proc_exit(code: number): never {
+      throw new RhoExit(code);
+    },
+    fd_write(fd: number, iovs: number, iovsLen: number, nwritten: number): number {
+      if (!STDIO.has(fd)) return EBADF;
+      if (memory === undefined) return EBADF;
+      const { view, bytes } = refreshViews();
+      let total = 0;
+      let text = "";
+      for (let i = 0; i < iovsLen; i++) {
+        const ptr = view.getUint32(iovs + i * 8, true);
+        const len = view.getUint32(iovs + i * 8 + 4, true);
+        // A character cut in two by an iovec boundary is finished by the next one.
+        text += decoder.decode(bytes.subarray(ptr, ptr + len), { stream: i < iovsLen - 1 });
+        total += len;
+      }
+      view.setUint32(nwritten, total, true);
+      write(text, fd);
+      return 0;
+    },
+  };
+
+  if (read !== undefined) {
+    wasi.fd_read = (fd: number, iovs: number, iovsLen: number, nread: number): number => {
+      if (fd !== STDIN_FD) return EBADF;
+      if (memory === undefined) return EBADF;
+      const { view, bytes } = refreshViews();
+      let total = 0;
+      let exhausted = false;
+      for (let i = 0; i < iovsLen && !exhausted; i++) {
+        const ptr = view.getUint32(iovs + i * 8, true);
+        const len = view.getUint32(iovs + i * 8 + 4, true);
+        const filled = pull(bytes, ptr, len);
+        total += filled;
+        // The source ran dry before the buffer was full.
+        exhausted = filled < len;
+      }
+      view.setUint32(nread, total, true);
+      return 0;
+    };
+  }
+
+  return {
+    attach(instance) {
+      const exported = instance.exports["memory"];
+      memory = exported instanceof WebAssembly.Memory ? exported : undefined;
+    },
+    imports: {
+      wasi_snapshot_preview1: wasi,
+      rho: {
+        // The allocator hits this when memory.grow refuses; the throw ends the
+        // run the way proc_exit ends it — never returning to the module.
+        oom(): never {
+          throw new RhoOOM();
+        },
+      },
+    },
+  };
+}
+
+/**
+ * Instantiate a compiled rho module. Whatever it writes goes to `write`; the
+ * bytes it reads with `read_line()` come from `read`, whose default is an
+ * end-of-input source, so a program that reads stdin sees it as empty unless
+ * a source is given. Calling the module's `_start` export ends the run by
+ * throwing `RhoExit`, carrying the status `main()` returned, and a program
+ * that allocates past the memory limit ends it by throwing `RhoOOM`.
+ */
+export async function instantiateRho(
+  wasm: BufferSource,
+  write: WasiWrite = () => {},
+  read: WasiRead = () => null,
+): Promise<WebAssembly.Instance> {
+  const host = wasiImports(write, read);
+  const { instance } = await WebAssembly.instantiate(wasm, host.imports);
+  host.attach(instance);
+  return instance;
+}

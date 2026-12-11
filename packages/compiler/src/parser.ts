@@ -1,0 +1,2045 @@
+/**
+ * Recursive-descent + Pratt expression parser for rho with error recovery.
+ * Collects multiple diagnostics instead of aborting on the first syntax error.
+ */
+
+import {
+  AssignOp,
+  AssignStmt,
+  AssignTarget,
+  BinaryOp,
+  BlockExpr,
+  BreakStmt,
+  ContinueStmt,
+  EnumDecl,
+  EnumVariant,
+  Expr,
+  FnDecl,
+  ForIterable,
+  ForStmt,
+  IfExpr,
+  ImplDecl,
+  ImportDecl,
+  IntLitExpr,
+  InterpPart,
+  FloatLitExpr,
+  Item,
+  LetStmt,
+  MatchArm,
+  MatchExpr,
+  Module,
+  OrPat,
+  Param,
+  Pattern,
+  RangeEndpoint,
+  RangePat,
+  ReturnStmt,
+  Stmt,
+  StructDecl,
+  StructField,
+  StructLitExpr,
+  StructLitField,
+  StructPat,
+  StructPatField,
+  TraitDecl,
+  TraitMethodSig,
+  TypeExpr,
+  TypeParamBound,
+  WhileStmt,
+} from "./ast.js";
+import {
+  Token,
+  TokenKind,
+  splitInterpolation,
+  tokenize,
+  unescapeCharLiteral,
+  unescapeStringLiteral,
+  unescapeStringText,
+} from "./lexer.js";
+import { Diagnostic, Span, DIAGNOSTIC_LIMIT_CODE, MAX_DIAGNOSTICS, diagnosticLimitNote, makeError, makeSpan, mergeSpans, visibleText } from "./span.js";
+
+export interface ParseResult {
+  module: Module;
+  diagnostics: Diagnostic[];
+}
+
+/**
+ * Binary operator precedence, loosest binds lowest. Bitwise operators sit
+ * between the comparison operators and the shift operators: `|` < `^` < `&` <
+ * `<< >>` < additive < multiplicative, while `||` < `&&` < equality <
+ * comparison stay below all of them.
+ */
+const BINARY_PRECEDENCE: Partial<Record<TokenKind, { prec: number; op: BinaryOp }>> = {
+  PipePipe: { prec: 1, op: "||" },
+  AmpAmp: { prec: 2, op: "&&" },
+  EqEq: { prec: 3, op: "==" },
+  BangEq: { prec: 3, op: "!=" },
+  Lt: { prec: 4, op: "<" },
+  LtEq: { prec: 4, op: "<=" },
+  Gt: { prec: 4, op: ">" },
+  GtEq: { prec: 4, op: ">=" },
+  Pipe: { prec: 5, op: "|" },
+  Caret: { prec: 6, op: "^" },
+  Amp: { prec: 7, op: "&" },
+  Shl: { prec: 8, op: "<<" },
+  Shr: { prec: 8, op: ">>" },
+  Plus: { prec: 9, op: "+" },
+  Minus: { prec: 9, op: "-" },
+  Star: { prec: 10, op: "*" },
+  Slash: { prec: 10, op: "/" },
+  Percent: { prec: 10, op: "%" },
+};
+
+const ASSIGN_OPS: Partial<Record<TokenKind, AssignOp>> = {
+  Eq: "=",
+  PlusEq: "+=",
+  MinusEq: "-=",
+  StarEq: "*=",
+  SlashEq: "/=",
+  PercentEq: "%=",
+  AmpEq: "&=",
+  PipeEq: "|=",
+  CaretEq: "^=",
+  ShlEq: "<<=",
+  ShrEq: ">>=",
+};
+
+const ITEM_START_TOKENS: ReadonlySet<TokenKind> = new Set([
+  "Fn",
+  "Struct",
+  "Enum",
+  "Pub",
+  "Import",
+  "Trait",
+  "Impl",
+]);
+
+const STMT_START_TOKENS: ReadonlySet<TokenKind> = new Set([
+  "Let",
+  "While",
+  "For",
+  "Return",
+  "Break",
+  "Continue",
+]);
+
+function isBlockLikeExpr(expr: Expr): boolean {
+  return (
+    expr.kind === "BlockExpr" ||
+    expr.kind === "IfExpr" ||
+    expr.kind === "MatchExpr" ||
+    expr.kind === "ClosureExpr"
+  );
+}
+
+function parseIntLiteralToken(tok: Token): IntLitExpr {
+  let raw = tok.text;
+  let suffix: string | undefined;
+
+  for (const s of ["i32", "i64", "byte"]) {
+    if (raw.endsWith(s)) {
+      suffix = s;
+      raw = raw.slice(0, raw.length - s.length);
+      break;
+    }
+  }
+
+  const cleaned = raw.replaceAll("_", "");
+  let value = 0n;
+  try {
+    value = BigInt(cleaned);
+  } catch {
+    value = 0n;
+  }
+
+  if (suffix !== undefined) {
+    return { kind: "IntLitExpr", raw: tok.text, value, suffix, span: tok.span };
+  }
+  return { kind: "IntLitExpr", raw: tok.text, value, span: tok.span };
+}
+
+function parseFloatLiteralToken(tok: Token): FloatLitExpr {
+  let raw = tok.text;
+  let suffix: string | undefined;
+
+  for (const s of ["f32", "f64"]) {
+    if (raw.endsWith(s)) {
+      suffix = s;
+      raw = raw.slice(0, raw.length - s.length);
+      break;
+    }
+  }
+
+  const cleaned = raw.replaceAll("_", "");
+  // A hex literal is an integer by grammar, and Number.parseFloat does not
+  // know the 0x prefix (`parseFloat("0xFF")` is 0), so a suffixed hex float
+  // takes its mantissa from a radix-16 parse: `0xFFf64` is 255.0.
+  const value = /^0[xX]/.test(cleaned)
+    ? Number.parseInt(cleaned, 16)
+    : Number.parseFloat(cleaned);
+
+  if (suffix !== undefined) {
+    return {
+      kind: "FloatLitExpr",
+      raw: tok.text,
+      value: Number.isNaN(value) ? 0 : value,
+      suffix,
+      span: tok.span,
+    };
+  }
+  return {
+    kind: "FloatLitExpr",
+    raw: tok.text,
+    value: Number.isNaN(value) ? 0 : value,
+    span: tok.span,
+  };
+}
+
+class Parser {
+  /**
+   * Nesting limit after which the parser reports a diagnostic and abandons
+   * the construct instead of recursing until the JavaScript stack overflows.
+   * Measured against the point where deep inputs overflow the default
+   * Node.js stack in some pipeline stage: the parser itself dies around 1000
+   * nested parens/blocks, the checker/lowering around 1000 else-if branches
+   * or 1600 `+` operands, and the formatter's recursive walk around 900
+   * nested matches. A uniform limit of 600 keeps every construct family at
+   * or below ~60% of its measured limit, and since every AST this parser can
+   * build is at most this deep, the downstream walkers stay inside their
+   * budget too.
+   */
+  private static readonly MAX_NESTING_DEPTH = 600;
+
+  private readonly tokens: Token[];
+  private readonly diagnostics: Diagnostic[];
+  private pos = 0;
+  /** Current nesting depth: guarded constructs plus accumulated operand spines. */
+  private depth: number;
+  /** Set once the nesting diagnostic has been reported for this parse. */
+  private reportedDepthOverflow = false;
+  /** Set once a diagnostic was dropped because the list hit MAX_DIAGNOSTICS. */
+  private truncated = false;
+
+  constructor(tokens: Token[], initialDiagnostics: Diagnostic[], startDepth = 0) {
+    this.tokens = tokens;
+    this.diagnostics = [...initialDiagnostics];
+    this.depth = startDepth;
+  }
+
+  private peek(offset = 0): Token {
+    const idx = this.pos + offset;
+    if (idx < this.tokens.length) {
+      return this.tokens[idx]!;
+    }
+    return this.tokens[this.tokens.length - 1]!;
+  }
+
+  private prev(): Token {
+    if (this.pos > 0) {
+      return this.tokens[this.pos - 1]!;
+    }
+    return this.tokens[0]!;
+  }
+
+  private at(kind: TokenKind): boolean {
+    return this.peek().kind === kind;
+  }
+
+  private atEof(): boolean {
+    return this.peek().kind === "Eof";
+  }
+
+  private advance(): Token {
+    const tok = this.peek();
+    if (tok.kind !== "Eof") {
+      this.pos++;
+    }
+    return tok;
+  }
+
+  private eat(kind: TokenKind): Token | undefined {
+    if (this.at(kind)) {
+      return this.advance();
+    }
+    return undefined;
+  }
+
+  private error(message: string, span?: Span, code = "E0100"): void {
+    if (this.diagnostics.length >= MAX_DIAGNOSTICS) {
+      this.truncated = true;
+      return;
+    }
+    this.diagnostics.push(makeError(message, span ?? this.peek().span, code));
+  }
+
+  private expect(kind: TokenKind, expectedLabel: string): Token | undefined {
+    if (this.at(kind)) {
+      return this.advance();
+    }
+    const got = this.peek();
+    const gotDesc = got.kind === "Eof" ? "end of file" : `'${visibleText(got.text)}'`;
+    this.error(`expected ${expectedLabel}, found ${gotDesc}`, got.span);
+    return undefined;
+  }
+
+  /** How a token reads inside a diagnostic: "end of file" or the quoted, printable text. */
+  private tokenDesc(tok: Token): string {
+    return tok.kind === "Eof" ? "end of file" : `'${visibleText(tok.text)}'`;
+  }
+
+  private synchronizeItem(): void {
+    if (!this.atEof()) {
+      this.advance();
+    }
+    while (!this.atEof() && !ITEM_START_TOKENS.has(this.peek().kind)) {
+      this.advance();
+    }
+  }
+
+  private synchronizeStmt(): void {
+    while (!this.atEof()) {
+      const k = this.peek().kind;
+      if (k === "Semi") {
+        this.advance();
+        return;
+      }
+      if (k === "RBrace" || STMT_START_TOKENS.has(k) || ITEM_START_TOKENS.has(k)) {
+        return;
+      }
+      this.advance();
+    }
+  }
+
+  /**
+   * Enter a nested construct (expression, pattern, or type). Reports the
+   * nesting diagnostic — once per parse — and runs error recovery when the
+   * construct would nest past MAX_NESTING_DEPTH; the caller then returns its
+   * error node immediately. Every caller pairs this with `leaveNesting`.
+   */
+  private enterNesting(span: Span): boolean {
+    this.depth++;
+    if (this.depth > Parser.MAX_NESTING_DEPTH) {
+      this.reportDepthOverflow(span);
+      this.synchronizeDepthOverflow();
+      return false;
+    }
+    return true;
+  }
+
+  private leaveNesting(): void {
+    this.depth--;
+  }
+
+  /**
+   * Error recovery after a nesting overflow: the overflowing construct is
+   * abandoned, so consume tokens up to — but not including — the closer
+   * (`)`, `]`, `}`) that ends one of the enclosing constructs, or up to a
+   * top-level `;`. The enclosing levels then unwind through their usual
+   * `expect` paths without a cascade of secondary errors.
+   */
+  private synchronizeDepthOverflow(): void {
+    // Bracket depth of everything consumed so far: the opens that are still
+    // unclosed belong to the enclosing constructs.
+    let opens = 0;
+    for (let i = 0; i < this.pos && i < this.tokens.length; i++) {
+      const k = this.tokens[i]!.kind;
+      if (k === "LParen" || k === "LBrace" || k === "LBracket") {
+        opens++;
+      } else if (k === "RParen" || k === "RBrace" || k === "RBracket") {
+        opens = Math.max(0, opens - 1);
+      }
+    }
+    // Consume up to the closer of the nearest enclosing construct: the
+    // overflowing construct's own brackets balance back to `entry`, and the
+    // next closer after that belongs to the enclosing level, which unwinds
+    // through its usual `expect` path.
+    const entry = opens;
+    while (!this.atEof()) {
+      const k = this.peek().kind;
+      if (k === "RParen" || k === "RBrace" || k === "RBracket") {
+        if (opens === entry) {
+          return; // closes an enclosing construct; leave it for the caller
+        }
+        opens--;
+        this.advance();
+        continue;
+      }
+      if (k === "Semi" && opens === entry) {
+        return; // statement boundary; leave it for the caller
+      }
+      if (k === "LParen" || k === "LBrace" || k === "LBracket") {
+        opens++;
+      }
+      this.advance();
+    }
+  }
+
+  parseModule(): ParseResult {
+    const items: Item[] = [];
+    const startSpan = this.peek().span;
+
+    while (!this.atEof()) {
+      const beforePos = this.pos;
+      const item = this.parseItem();
+      if (item !== undefined) {
+        items.push(item);
+      } else if (this.pos === beforePos) {
+        this.synchronizeItem();
+      }
+    }
+
+    const endSpan = this.prev().span;
+    if (this.truncated && !this.diagnostics.some((d) => d.code === DIAGNOSTIC_LIMIT_CODE)) {
+      this.diagnostics.push(diagnosticLimitNote());
+    }
+    return {
+      module: {
+        kind: "Module",
+        items,
+        span: mergeSpans(startSpan, endSpan),
+      },
+      diagnostics: this.diagnostics,
+    };
+  }
+
+  private parseItem(): Item | undefined {
+    const startTok = this.peek();
+    let isPub = false;
+    if (this.eat("Pub")) {
+      isPub = true;
+    }
+
+    const kind = this.peek().kind;
+    if (kind === "Fn") {
+      return this.parseFnDecl(isPub, startTok.span);
+    }
+    if (kind === "Struct") {
+      return this.parseStructDecl(isPub, startTok.span);
+    }
+    if (kind === "Enum") {
+      return this.parseEnumDecl(isPub, startTok.span);
+    }
+    if (kind === "Trait") {
+      return this.parseTraitDecl(isPub, startTok.span);
+    }
+    if (kind === "Impl" && !isPub) {
+      return this.parseImplDecl(startTok.span);
+    }
+    if (kind === "Import" && !isPub) {
+      return this.parseImportDecl();
+    }
+
+    const got = this.peek();
+    this.error(
+      `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', or 'import'), found ${this.tokenDesc(got)}`,
+      got.span,
+    );
+    this.synchronizeItem();
+    return undefined;
+  }
+
+  /**
+   * `import "vector.rho";` — a module path written as a string literal. The
+   * path resolves relative to the importing file's directory; the module's
+   * name is the file's stem and becomes the qualifier for its items
+   * (`vector::Item`). Only a string literal is accepted: dotted or `::`-joined
+   * module paths have no meaning while modules are plain files.
+   */
+  private parseImportDecl(): ImportDecl {
+    const start = this.advance().span;
+
+    let path = "";
+    const tok = this.peek();
+    if (tok.kind === "StringLit") {
+      this.advance();
+      path = unescapeStringLiteral(tok.text);
+    } else {
+      this.error(
+        `expected a module path string after 'import' (for example import "vector.rho"), found ${this.tokenDesc(tok)}`,
+        tok.span,
+      );
+    }
+
+    const semi = this.expect("Semi", "';'");
+    const end = semi ? semi.span : this.prev().span;
+    return { kind: "ImportDecl", path, span: mergeSpans(start, end) };
+  }
+
+  /**
+   * Parse the `[T, U: Draw + Hashable]` type parameter list of a declaration.
+   * Returns the bare parameter names plus, when at least one parameter carries
+   * a `: Trait (+ Trait)*` bound, the bounds as written.
+   */
+  private parseTypeParams(): { names: string[]; bounds?: TypeParamBound[] } | undefined {
+    if (!this.eat("LBracket")) return undefined;
+    const params: string[] = [];
+    let bounds: TypeParamBound[] | undefined;
+    while (!this.at("RBracket") && !this.atEof()) {
+      const tok = this.expect("Ident", "type parameter name");
+      if (!tok) break;
+      params.push(tok.text);
+      if (this.eat("Colon")) {
+        const traits: { name: string; nameSpan: Span }[] = [];
+        while (!this.at("RBracket") && !this.atEof()) {
+          const traitTok = this.expect("Ident", "trait name in bound");
+          if (traitTok) traits.push({ name: traitTok.text, nameSpan: traitTok.span });
+          if (!this.eat("Plus")) break;
+        }
+        if (traits.length > 0) {
+          bounds = bounds ?? [];
+          bounds.push({ param: tok.text, traits });
+        }
+      }
+      if (!this.eat("Comma")) break;
+    }
+    this.expect("RBracket", "']'");
+    return bounds !== undefined ? { names: params, bounds } : { names: params };
+  }
+
+  private parseParamList(): Param[] {
+    const params: Param[] = [];
+    this.expect("LParen", "'('");
+    while (!this.at("RParen") && !this.atEof() && !this.at("LBrace")) {
+      const before = this.pos;
+      const pName = this.expect("Ident", "parameter name");
+      if (!pName) {
+        while (!this.at("Comma") && !this.at("RParen") && !this.at("LBrace") && !this.atEof()) {
+          this.advance();
+        }
+        if (this.eat("Comma")) continue;
+        break;
+      }
+      if (pName.text === "self" && !this.at("Colon")) {
+        params.push({
+          name: "self",
+          nameSpan: pName.span,
+          type: { kind: "NamedType", name: "Self", typeArgs: [], span: pName.span },
+          isSelf: true,
+          span: pName.span,
+        });
+      } else {
+        this.expect("Colon", "':' after parameter name");
+        const pType = this.parseTypeExpr();
+        params.push({
+          name: pName.text,
+          nameSpan: pName.span,
+          type: pType,
+          span: mergeSpans(pName.span, pType.span),
+        });
+      }
+      if (!this.eat("Comma")) {
+        break;
+      }
+      if (this.pos === before) break;
+    }
+    this.expect("RParen", "')'");
+    return params;
+  }
+
+  private parseTraitDecl(isPub: boolean, startSpan: Span): TraitDecl {
+    this.expect("Trait", "'trait'");
+    const nameTok = this.expect("Ident", "trait name");
+    const name = nameTok?.text ?? "<error>";
+    const nameSpan = nameTok?.span ?? this.peek().span;
+    this.expect("LBrace", "'{'");
+
+    const methods: TraitMethodSig[] = [];
+    while (!this.at("RBrace") && !this.atEof()) {
+      const before = this.pos;
+      const fnTok = this.expect("Fn", "'fn' in trait declaration");
+      if (!fnTok) {
+        this.advance();
+        continue;
+      }
+      const mNameTok = this.expect("Ident", "method name");
+      const mName = mNameTok?.text ?? "<error>";
+      const mNameSpan = mNameTok?.span ?? this.peek().span;
+      const params = this.parseParamList();
+      let returnType: TypeExpr | undefined;
+      if (this.eat("Arrow")) {
+        returnType = this.parseTypeExpr();
+      }
+      const semi = this.eat("Semi");
+      const endSpan = semi?.span ?? returnType?.span ?? this.prev().span;
+      const sig: TraitMethodSig =
+        returnType !== undefined
+          ? { name: mName, nameSpan: mNameSpan, params, returnType, span: mergeSpans(fnTok.span, endSpan) }
+          : { name: mName, nameSpan: mNameSpan, params, span: mergeSpans(fnTok.span, endSpan) };
+      methods.push(sig);
+      if (this.pos === before) this.advance();
+    }
+
+    const rbrace = this.expect("RBrace", "'}'");
+    const endSpan = rbrace ? rbrace.span : this.prev().span;
+    return {
+      kind: "TraitDecl",
+      isPub,
+      name,
+      nameSpan,
+      methods,
+      span: mergeSpans(startSpan, endSpan),
+    };
+  }
+
+  private parseImplDecl(startSpan: Span): ImplDecl {
+    this.expect("Impl", "'impl'");
+    const firstType = this.parseTypeExpr();
+    let traitName: string | undefined;
+    let traitNameSpan: Span | undefined;
+    let targetType: TypeExpr;
+
+    if (this.eat("For")) {
+      if (firstType.kind === "NamedType") {
+        traitName = firstType.name;
+        traitNameSpan = firstType.span;
+      } else {
+        this.error("expected trait name before 'for'", firstType.span);
+      }
+      targetType = this.parseTypeExpr();
+    } else {
+      targetType = firstType;
+    }
+
+    this.expect("LBrace", "'{'");
+    const methods: FnDecl[] = [];
+    while (!this.at("RBrace") && !this.atEof()) {
+      const before = this.pos;
+      const mStart = this.peek().span;
+      const isPub = this.eat("Pub") !== undefined;
+      if (this.at("Fn")) {
+        methods.push(this.parseFnDecl(isPub, mStart));
+      } else {
+        this.error(`expected 'fn' in impl block, found ${this.tokenDesc(this.peek())}`, this.peek().span);
+        this.advance();
+      }
+      if (this.pos === before) this.advance();
+    }
+
+    const rbrace = this.expect("RBrace", "'}'");
+    const endSpan = rbrace ? rbrace.span : this.prev().span;
+    const decl: ImplDecl = {
+      kind: "ImplDecl",
+      targetType,
+      methods,
+      span: mergeSpans(startSpan, endSpan),
+    };
+    if (traitName !== undefined) {
+      decl.traitName = traitName;
+      if (traitNameSpan !== undefined) decl.traitNameSpan = traitNameSpan;
+    }
+    return decl;
+  }
+
+  private parseFnDecl(isPub: boolean, startSpan: Span): FnDecl {
+    this.expect("Fn", "'fn'");
+    const nameTok = this.expect("Ident", "function name");
+    const name = nameTok?.text ?? "<error>";
+    const nameSpan = nameTok?.span ?? this.peek().span;
+    const typeParams = this.parseTypeParams();
+    const params = this.parseParamList();
+
+    let returnType: TypeExpr | undefined;
+    if (this.eat("Arrow")) {
+      returnType = this.parseTypeExpr();
+    }
+
+    const body = this.parseBlockExpr();
+    const span = mergeSpans(startSpan, body.span);
+    const fn: FnDecl = { kind: "FnDecl", isPub, name, nameSpan, params, body, span };
+    if (typeParams !== undefined) {
+      fn.typeParams = typeParams.names;
+      if (typeParams.bounds !== undefined) fn.typeParamBounds = typeParams.bounds;
+    }
+    if (returnType !== undefined) fn.returnType = returnType;
+    return fn;
+  }
+
+  private parseStructDecl(isPub: boolean, startSpan: Span): StructDecl {
+    this.expect("Struct", "'struct'");
+    const nameTok = this.expect("Ident", "struct name");
+    const name = nameTok?.text ?? "<error>";
+    const nameSpan = nameTok?.span ?? this.peek().span;
+    const typeParams = this.parseTypeParams();
+
+    this.expect("LBrace", "'{'");
+    const fields: StructField[] = [];
+    while (!this.at("RBrace") && !this.atEof()) {
+      const before = this.pos;
+      const fName = this.expect("Ident", "field name");
+      if (!fName) {
+        while (!this.at("Comma") && !this.at("RBrace") && !this.atEof()) {
+          this.advance();
+        }
+        this.eat("Comma");
+        if (this.pos === before) this.advance();
+        continue;
+      }
+      this.expect("Colon", "':' after field name");
+      const fType = this.parseTypeExpr();
+      fields.push({
+        name: fName.text,
+        nameSpan: fName.span,
+        type: fType,
+        span: mergeSpans(fName.span, fType.span),
+      });
+      if (!this.eat("Comma")) {
+        if (!this.at("RBrace")) {
+          this.expect("Comma", "',' or '}'");
+        }
+        break;
+      }
+      if (this.pos === before) break;
+    }
+    const rbrace = this.expect("RBrace", "'}'");
+    const endSpan = rbrace ? rbrace.span : this.prev().span;
+
+    const decl: StructDecl = {
+      kind: "StructDecl",
+      isPub,
+      name,
+      nameSpan,
+      fields,
+      span: mergeSpans(startSpan, endSpan),
+    };
+    if (typeParams !== undefined) {
+      decl.typeParams = typeParams.names;
+      if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
+    }
+    return decl;
+  }
+
+  private parseEnumDecl(isPub: boolean, startSpan: Span): EnumDecl {
+    this.expect("Enum", "'enum'");
+    const nameTok = this.expect("Ident", "enum name");
+    const name = nameTok?.text ?? "<error>";
+    const nameSpan = nameTok?.span ?? this.peek().span;
+    const typeParams = this.parseTypeParams();
+
+    this.expect("LBrace", "'{'");
+    const variants: EnumVariant[] = [];
+    while (!this.at("RBrace") && !this.atEof()) {
+      const before = this.pos;
+      const vName = this.expect("Ident", "variant name");
+      if (!vName) {
+        while (!this.at("Comma") && !this.at("RBrace") && !this.atEof()) {
+          this.advance();
+        }
+        this.eat("Comma");
+        if (this.pos === before) this.advance();
+        continue;
+      }
+
+      let payload: TypeExpr[] | undefined;
+      let vEnd = vName.span;
+      if (this.eat("LParen")) {
+        payload = [];
+        while (!this.at("RParen") && !this.atEof() && !this.at("RBrace")) {
+          payload.push(this.parseTypeExpr());
+          if (!this.eat("Comma")) break;
+        }
+        const rparen = this.expect("RParen", "')'");
+        vEnd = rparen ? rparen.span : this.prev().span;
+      }
+
+      const variant: EnumVariant =
+        payload !== undefined
+          ? {
+              name: vName.text,
+              nameSpan: vName.span,
+              payload,
+              span: mergeSpans(vName.span, vEnd),
+            }
+          : {
+              name: vName.text,
+              nameSpan: vName.span,
+              span: mergeSpans(vName.span, vEnd),
+            };
+      variants.push(variant);
+
+      if (!this.eat("Comma")) {
+        if (!this.at("RBrace")) {
+          this.expect("Comma", "',' or '}'");
+        }
+        break;
+      }
+      if (this.pos === before) break;
+    }
+    const rbrace = this.expect("RBrace", "'}'");
+    const endSpan = rbrace ? rbrace.span : this.prev().span;
+
+    const decl: EnumDecl = {
+      kind: "EnumDecl",
+      isPub,
+      name,
+      nameSpan,
+      variants,
+      span: mergeSpans(startSpan, endSpan),
+    };
+    if (typeParams !== undefined) {
+      decl.typeParams = typeParams.names;
+      if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
+    }
+    return decl;
+  }
+
+  /**
+   * A type expression: a named type (possibly with `[...]` type arguments),
+   * the unit type `()`, or a function type `(T1, T2) -> R`. The function-type
+   * parameter list reuses the same parentheses as the unit type: `()` alone is
+   * unit, `() -> R` is a function type with no parameters, and a parenthesized
+   * single type without `->` is just that type (`(i32)` means i32).
+   */
+  private parseTypeExpr(): TypeExpr {
+    // Type expressions nest by direct recursion (`A[A[i32]]`, `() -> (i32)`),
+    // so the entry is guarded like the expression entry points.
+    if (!this.enterNesting(this.peek().span)) {
+      return { kind: "ErrorType", span: this.peek().span };
+    }
+    try {
+      if (this.at("LParen")) {
+        const start = this.advance().span;
+        if (this.eat("RParen")) {
+          const afterEmpty = this.peek();
+          if (afterEmpty.kind === "Arrow") {
+            this.advance();
+            const ret = this.parseTypeExpr();
+            return { kind: "FnTypeExpr", params: [], ret, span: mergeSpans(start, ret.span) };
+          }
+          return { kind: "UnitType", span: mergeSpans(start, this.prev().span) };
+        }
+        const params: TypeExpr[] = [this.parseTypeExpr()];
+        while (this.eat("Comma")) {
+          params.push(this.parseTypeExpr());
+        }
+        const rparen = this.expect("RParen", "')' in type");
+        const endSoFar = rparen?.span ?? this.prev().span;
+        if (this.at("Arrow")) {
+          this.advance();
+          const ret = this.parseTypeExpr();
+          return { kind: "FnTypeExpr", params, ret, span: mergeSpans(start, ret.span) };
+        }
+        if (params.length === 1) {
+          return params[0]!;
+        }
+        this.error("expected '->' after a function type's parameter list", endSoFar);
+        return { kind: "ErrorType", span: mergeSpans(start, endSoFar) };
+      }
+
+      if (this.at("Ident")) {
+        const nameTok = this.advance();
+        const typeArgs: TypeExpr[] = [];
+        let endSpan = nameTok.span;
+        // A `::` chain names an item through an imported module
+        // (`vector::Item`, `vector::Pair`); the segments join into one name the
+        // checker resolves through the module table.
+        let name = nameTok.text;
+        if (this.at("ColonColon")) {
+          const segments = [nameTok.text];
+          while (this.eat("ColonColon")) {
+            const seg = this.expect("Ident", "identifier after '::'");
+            if (!seg) break;
+            segments.push(seg.text);
+            endSpan = seg.span;
+          }
+          name = segments.join("::");
+        }
+        if (this.eat("LBracket")) {
+          while (!this.at("RBracket") && !this.atEof()) {
+            typeArgs.push(this.parseTypeExpr());
+            if (!this.eat("Comma")) break;
+          }
+          const rb = this.expect("RBracket", "']'");
+          endSpan = rb ? rb.span : this.prev().span;
+        }
+        return {
+          kind: "NamedType",
+          name,
+          typeArgs,
+          span: mergeSpans(nameTok.span, endSpan),
+        };
+      }
+
+      const bad = this.peek();
+      this.error(`expected type, found ${this.tokenDesc(bad)}`, bad.span);
+      return { kind: "ErrorType", span: bad.span };
+    } finally {
+      this.leaveNesting();
+    }
+  }
+
+  private parseBlockExpr(): BlockExpr {
+    // Blocks nest through the expression cycle (`{ { 1 } }`); guarding the
+    // entry keeps the per-level cost uniform with the other constructs.
+    if (!this.enterNesting(this.peek().span)) {
+      return { kind: "BlockExpr", stmts: [], span: this.peek().span };
+    }
+    try {
+      return this.parseBlockExprInner();
+    } finally {
+      this.leaveNesting();
+    }
+  }
+
+  private parseBlockExprInner(): BlockExpr {
+    const lbrace = this.expect("LBrace", "'{'");
+    const startSpan = lbrace?.span ?? this.peek().span;
+    if (!lbrace) {
+      return { kind: "BlockExpr", stmts: [], span: startSpan };
+    }
+
+    const stmts: Stmt[] = [];
+    let tail: Expr | undefined;
+
+    while (!this.at("RBrace") && !this.atEof()) {
+      const beforePos = this.pos;
+
+      // Stop if we hit a top-level item keyword (recover from missing '}').
+      // `fn` directly followed by `(` starts a closure expression, not an item.
+      if (ITEM_START_TOKENS.has(this.peek().kind) && !this.atClosureStart()) {
+        break;
+      }
+
+      if (this.at("Let")) {
+        stmts.push(this.parseLetStmt());
+        continue;
+      }
+      if (this.at("While")) {
+        stmts.push(this.parseWhileStmt());
+        continue;
+      }
+      if (this.at("For")) {
+        stmts.push(this.parseForStmt());
+        continue;
+      }
+      if (this.at("Return")) {
+        stmts.push(this.parseReturnStmt());
+        continue;
+      }
+      if (this.at("Break")) {
+        stmts.push(this.parseBreakStmt());
+        continue;
+      }
+      if (this.at("Continue")) {
+        stmts.push(this.parseContinueStmt());
+        continue;
+      }
+
+      // Skip stray semicolons
+      if (this.eat("Semi")) {
+        continue;
+      }
+
+      // Expression statement, assignment statement, or tail expression
+      const expr = this.parseExpr(true);
+
+      // Check for assignment operator (=, +=, -=)
+      const assignOp = ASSIGN_OPS[this.peek().kind];
+      if (assignOp !== undefined) {
+        this.advance();
+        const value = this.parseExpr(true);
+        const semi = this.expect("Semi", "';' after assignment");
+        const target = this.exprToAssignTarget(expr);
+        const endSpan = semi?.span ?? value.span;
+        if (target !== undefined) {
+          const assignStmt: AssignStmt = {
+            kind: "AssignStmt",
+            target,
+            op: assignOp,
+            value,
+            span: mergeSpans(expr.span, endSpan),
+          };
+          stmts.push(assignStmt);
+        }
+        continue;
+      }
+
+      if (this.eat("Semi")) {
+        stmts.push({
+          kind: "ExprStmt",
+          expr,
+          hasSemi: true,
+          span: mergeSpans(expr.span, this.prev().span),
+        });
+        continue;
+      }
+
+      // No semicolon: either tail expression before '}', or block-like expr stmt, or missing ';'
+      if (this.at("RBrace")) {
+        tail = expr;
+        break;
+      }
+
+      if (isBlockLikeExpr(expr)) {
+        stmts.push({
+          kind: "ExprStmt",
+          expr,
+          hasSemi: false,
+          span: expr.span,
+        });
+        continue;
+      }
+
+      // Missing semicolon between statements: report error and recover
+      if (expr.kind !== "ErrorExpr") {
+        this.error(
+          `expected ';' or '}' after expression, found ${this.tokenDesc(this.peek())}`,
+          this.peek().span,
+        );
+      }
+      stmts.push({
+        kind: "ExprStmt",
+        expr,
+        hasSemi: false,
+        span: expr.span,
+      });
+
+      if (this.pos === beforePos) {
+        this.synchronizeStmt();
+      }
+    }
+
+    const rbrace = this.expect("RBrace", "'}'");
+    const endSpan = rbrace?.span ?? this.prev().span;
+    const span = mergeSpans(startSpan, endSpan);
+    if (tail !== undefined) {
+      return { kind: "BlockExpr", stmts, tail, span };
+    }
+    return { kind: "BlockExpr", stmts, span };
+  }
+
+  /** True when the upcoming `fn` token starts a closure expression: `fn (`. */
+  private atClosureStart(): boolean {
+    return this.peek().kind === "Fn" && this.peek(1).kind === "LParen";
+  }
+
+  /**
+   * A closure expression: `fn(x: i32) -> i32 { ... }`. Parameter types and the
+   * return type are both required, matching top-level function declarations.
+   */
+  private parseClosureExpr(fnTok: Token): Expr {
+    const params = this.parseParamList();
+    const arrow = this.eat("Arrow");
+    if (arrow === undefined) {
+      this.error(
+        "a closure must declare a return type: 'fn(params) -> T { ... }'",
+        this.peek().span,
+      );
+      const body = this.at("LBrace") ? this.parseBlockExpr() : { kind: "BlockExpr" as const, stmts: [], span: this.peek().span };
+      return {
+        kind: "ClosureExpr",
+        params,
+        returnType: { kind: "ErrorType", span: this.prev().span },
+        body,
+        span: mergeSpans(fnTok.span, body.span),
+      };
+    }
+    const returnType = this.parseTypeExpr();
+    const body = this.parseBlockExpr();
+    return {
+      kind: "ClosureExpr",
+      params,
+      returnType,
+      body,
+      span: mergeSpans(fnTok.span, body.span),
+    };
+  }
+
+  private exprToAssignTarget(expr: Expr): AssignTarget | undefined {    if (expr.kind === "IdentExpr") {
+      return { kind: "VarTarget", name: expr.name, span: expr.span };
+    }
+    if (expr.kind === "FieldExpr") {
+      return {
+        kind: "FieldTarget",
+        object: expr.object,
+        field: expr.field,
+        fieldSpan: expr.fieldSpan,
+        span: expr.span,
+      };
+    }
+    this.error("invalid assignment target", expr.span);
+    return undefined;
+  }
+
+  private parseLetStmt(): LetStmt {
+    const letTok = this.advance();
+    const isMut = this.eat("Mut") !== undefined;
+    const nameTok = this.expect("Ident", "variable name");
+    const name = nameTok?.text ?? "<error>";
+    const nameSpan = nameTok?.span ?? this.peek().span;
+
+    let type: TypeExpr | undefined;
+    if (this.eat("Colon")) {
+      type = this.parseTypeExpr();
+    }
+
+    this.expect("Eq", "'=' in let binding");
+    const init = this.parseExpr(true);
+    const semi = this.expect("Semi", "';' after let statement");
+    if (!semi) {
+      // Do not double-consume next statement; just let loop continue cleanly
+    }
+
+    const endSpan = semi?.span ?? init.span;
+    const span = mergeSpans(letTok.span, endSpan);
+    if (type !== undefined) {
+      return { kind: "LetStmt", isMut, name, nameSpan, type, init, span };
+    }
+    return { kind: "LetStmt", isMut, name, nameSpan, init, span };
+  }
+
+  private parseWhileStmt(): WhileStmt {
+    const start = this.advance().span;
+    const cond = this.parseExpr(false);
+    const body = this.parseBlockExpr();
+    return {
+      kind: "WhileStmt",
+      cond,
+      body,
+      span: mergeSpans(start, body.span),
+    };
+  }
+
+  /**
+   * `for NAME in ITERABLE { BODY }`. ITERABLE is either a range (`a..b`
+   * exclusive or `a..=b` inclusive, allowed only here in the header) or an
+   * expression evaluating to an Array[T]. Ranges are not general expressions,
+   * so they never appear in the AST below a ForStmt header.
+   */
+  private parseForStmt(): ForStmt {
+    const start = this.advance().span; // 'for'
+    const nameTok = this.expect("Ident", "loop variable name");
+    const name = nameTok?.text ?? "<error>";
+    const nameSpan = nameTok?.span ?? this.peek().span;
+
+    const inTok = this.peek();
+    if (inTok.kind === "Ident" && inTok.text === "in") {
+      this.advance();
+    } else {
+      this.error(`expected 'in' after 'for ${name}', found ${this.tokenDesc(inTok)}`, inTok.span);
+    }
+
+    let iterable: ForIterable;
+    if (this.at("LBrace")) {
+      // Recover from a missing iterable without swallowing the body block.
+      const brace = this.peek();
+      this.error(`expected an iterable after 'in', found ${this.tokenDesc(brace)}`, brace.span);
+      iterable = { kind: "expr", expr: { kind: "ErrorExpr", span: brace.span } };
+    } else {
+      // Struct-literal syntax is off in the header, so `for x in items { }`
+      // reads `items` as the iterable and `{ }` as the body.
+      const first = this.parseExpr(false);
+      if (this.at("DotDot") || this.at("DotDotEq")) {
+        const opTok = this.advance();
+        const end = this.parseExpr(false);
+        iterable = { kind: "range", start: first, end, inclusive: opTok.kind === "DotDotEq" };
+      } else {
+        iterable = { kind: "expr", expr: first };
+      }
+    }
+
+    const body = this.parseBlockExpr();
+    return {
+      kind: "ForStmt",
+      name,
+      nameSpan,
+      iterable,
+      body,
+      span: mergeSpans(start, body.span),
+    };
+  }
+
+  private parseReturnStmt(): ReturnStmt {
+    const start = this.advance().span;
+    if (this.eat("Semi")) {
+      return { kind: "ReturnStmt", span: mergeSpans(start, this.prev().span) };
+    }
+    if (this.at("RBrace") || this.atEof()) {
+      this.expect("Semi", "';' after return");
+      return { kind: "ReturnStmt", span: start };
+    }
+    const value = this.parseExpr(true);
+    const semi = this.expect("Semi", "';' after return value");
+    return {
+      kind: "ReturnStmt",
+      value,
+      span: mergeSpans(start, semi?.span ?? value.span),
+    };
+  }
+
+  private parseBreakStmt(): BreakStmt {
+    const start = this.advance().span;
+    const semi = this.expect("Semi", "';' after break");
+    return { kind: "BreakStmt", span: mergeSpans(start, semi?.span ?? start) };
+  }
+
+  private parseContinueStmt(): ContinueStmt {
+    const start = this.advance().span;
+    const semi = this.expect("Semi", "';' after continue");
+    return { kind: "ContinueStmt", span: mergeSpans(start, semi?.span ?? start) };
+  }
+
+  private parseExpr(allowStructLit: boolean, minPrec = 1): Expr {
+    if (!this.enterNesting(this.peek().span)) {
+      return { kind: "ErrorExpr", span: this.peek().span };
+    }
+    try {
+      let left = this.parsePrefixExpr(allowStructLit);
+
+      // Every fold grows the left operand's tree one level, so the chain is
+      // charged against the nesting budget even though this loop is iterative
+      // (`1 + 1 + ... + 1` would otherwise build an arbitrarily deep AST and
+      // overflow the checker's and lowering's recursive walks downstream).
+      let folds = 0;
+      while (true) {
+        const info = BINARY_PRECEDENCE[this.peek().kind];
+        if (!info || info.prec < minPrec) {
+          break;
+        }
+        this.advance();
+        this.depth++;
+        folds++;
+        if (this.depth > Parser.MAX_NESTING_DEPTH) {
+          this.reportDepthOverflow(this.prev().span);
+          this.synchronizeDepthOverflow();
+          break;
+        }
+        const right = this.parseExpr(allowStructLit, info.prec + 1);
+        left = {
+          kind: "BinaryExpr",
+          op: info.op,
+          left,
+          right,
+          span: mergeSpans(left.span, right.span),
+        };
+      }
+      this.depth -= folds;
+
+      return left;
+    } finally {
+      this.leaveNesting();
+    }
+  }
+
+  /** Reports the nesting diagnostic once, at the construct that overflowed. */
+  private reportDepthOverflow(span: Span): void {
+    if (this.reportedDepthOverflow) {
+      return;
+    }
+    this.reportedDepthOverflow = true;
+    this.error(
+      `expression is nested too deeply (over ${Parser.MAX_NESTING_DEPTH} nesting levels); split it into smaller parts`,
+      span,
+    );
+  }
+
+  private parsePrefixExpr(allowStructLit: boolean): Expr {
+    if (this.at("Minus") || this.at("Bang")) {
+      // Unary operators chain by direct recursion (`- - - x`), so each level
+      // is guarded like any other nesting construct.
+      if (!this.enterNesting(this.peek().span)) {
+        return { kind: "ErrorExpr", span: this.peek().span };
+      }
+      try {
+        const opTok = this.advance();
+        const op = opTok.kind === "Minus" ? "-" : "!";
+        const operand = this.parsePrefixExpr(allowStructLit);
+        return {
+          kind: "UnaryExpr",
+          op,
+          operand,
+          span: mergeSpans(opTok.span, operand.span),
+        };
+      } finally {
+        this.leaveNesting();
+      }
+    }
+    return this.parsePostfixExpr(allowStructLit);
+  }
+
+  private parsePostfixExpr(allowStructLit: boolean): Expr {
+    let expr = this.parsePrimaryExpr(allowStructLit);
+
+    // Like binary folds, postfix steps (`f()`, `.x`, `?`, `as T`) deepen the
+    // expression tree once per iteration without recursion, so they are
+    // charged against the nesting budget too.
+    let steps = 0;
+    while (true) {
+      // rho has no array indexing; a '[' after an expression can only be an
+      // attempt at explicit type arguments ("turbofish"), which this release
+      // does not support: type arguments are inferred at call sites.
+      if (this.at("LBracket")) {
+        this.error(
+          "explicit type arguments are not supported here; type arguments are inferred from the call arguments, so write 'id(x)' rather than 'id[i32](x)'",
+          this.peek().span,
+        );
+        this.advance();
+        let depth = 1;
+        while (depth > 0 && !this.atEof()) {
+          const kind = this.advance().kind;
+          if (kind === "LBracket") depth++;
+          if (kind === "RBracket") depth--;
+        }
+        continue;
+      }
+
+      if (this.eat("LParen")) {
+        const args: Expr[] = [];
+        while (!this.at("RParen") && !this.atEof()) {
+          args.push(this.parseExpr(true));
+          if (!this.eat("Comma")) break;
+        }
+        const rparen = this.expect("RParen", "')'");
+        expr = {
+          kind: "CallExpr",
+          callee: expr,
+          args,
+          span: mergeSpans(expr.span, rparen?.span ?? this.prev().span),
+        };
+        steps++;
+        this.depth++;
+        if (this.depth > Parser.MAX_NESTING_DEPTH) {
+          this.reportDepthOverflow(expr.span);
+          this.synchronizeDepthOverflow();
+          break;
+        }
+        continue;
+      }
+
+      if (this.eat("Dot")) {
+        const fieldTok = this.expect("Ident", "field name");
+        const field = fieldTok?.text ?? "<error>";
+        const fieldSpan = fieldTok?.span ?? this.prev().span;
+        expr = {
+          kind: "FieldExpr",
+          object: expr,
+          field,
+          fieldSpan,
+          span: mergeSpans(expr.span, fieldSpan),
+        };
+        steps++;
+        this.depth++;
+        if (this.depth > Parser.MAX_NESTING_DEPTH) {
+          this.reportDepthOverflow(expr.span);
+          this.synchronizeDepthOverflow();
+          break;
+        }
+        continue;
+      }
+
+      const qTok = this.eat("Question");
+      if (qTok) {
+        expr = {
+          kind: "TryExpr",
+          expr,
+          span: mergeSpans(expr.span, qTok.span),
+        };
+        steps++;
+        this.depth++;
+        if (this.depth > Parser.MAX_NESTING_DEPTH) {
+          this.reportDepthOverflow(expr.span);
+          this.synchronizeDepthOverflow();
+          break;
+        }
+        continue;
+      }
+
+      // Postfix cast: `expr as Target`. It binds tighter than every binary
+      // operator, so `x as i64 + 1` parses as `(x as i64) + 1`, and casts
+      // chain: `v as i64 as f64`.
+      if (this.at("As")) {
+        this.advance();
+        const targetType = this.parseTypeExpr();
+        expr = {
+          kind: "CastExpr",
+          expr,
+          targetType,
+          span: mergeSpans(expr.span, targetType.span),
+        };
+        steps++;
+        this.depth++;
+        if (this.depth > Parser.MAX_NESTING_DEPTH) {
+          this.reportDepthOverflow(expr.span);
+          this.synchronizeDepthOverflow();
+          break;
+        }
+        continue;
+      }
+
+      break;
+    }
+    this.depth -= steps;
+
+    return expr;
+  }
+
+  private looksLikeStructLiteral(): boolean {
+    if (!this.at("LBrace")) return false;
+    const t1 = this.peek(1).kind;
+    if (t1 === "RBrace") return true;
+    const t2 = this.peek(2).kind;
+    return t1 === "Ident" && t2 === "Colon";
+  }
+
+  /**
+   * Parse an explicit type-argument list `[T, U]` in expression position,
+   * after the caller has seen the opening `[`. Returns undefined (with any
+   * diagnostics from the attempt retracted) when the contents do not parse as
+   * type arguments, so the caller can rewind and report a better error.
+   */
+  private tryParseExplicitTypeArgs(): TypeExpr[] | undefined {
+    if (!this.eat("LBracket")) return undefined;
+    const args: TypeExpr[] = [];
+    const beforeDiagnostics = this.diagnostics.length;
+    while (!this.at("RBracket") && !this.atEof()) {
+      const arg = this.parseTypeExpr();
+      if (arg.kind === "ErrorType") {
+        this.diagnostics.length = beforeDiagnostics;
+        return undefined;
+      }
+      args.push(arg);
+      if (!this.eat("Comma")) break;
+    }
+    const rb = this.expect("RBracket", "']'");
+    if (rb === undefined || args.length === 0) {
+      this.diagnostics.length = beforeDiagnostics;
+      return undefined;
+    }
+    return args;
+  }
+
+  private parsePrimaryExpr(allowStructLit: boolean): Expr {
+    const tok = this.peek();
+
+    switch (tok.kind) {
+      case "IntLit":
+        this.advance();
+        return parseIntLiteralToken(tok);
+
+      case "FloatLit":
+        this.advance();
+        return parseFloatLiteralToken(tok);
+
+      case "True":
+        this.advance();
+        return { kind: "BoolLitExpr", value: true, span: tok.span };
+
+      case "False":
+        this.advance();
+        return { kind: "BoolLitExpr", value: false, span: tok.span };
+
+      case "CharLit":
+        this.advance();
+        return {
+          kind: "CharLitExpr",
+          value: unescapeCharLiteral(tok.text),
+          span: tok.span,
+        };
+
+      case "StringLit": {
+        this.advance();
+        const pieces = splitInterpolation(tok.text);
+        if (!pieces.some((piece) => piece.kind === "expr")) {
+          return {
+            kind: "StringLitExpr",
+            value: unescapeStringLiteral(tok.text),
+            span: tok.span,
+          };
+        }
+        const parts: InterpPart[] = [];
+        for (const piece of pieces) {
+          if (piece.kind === "text") {
+            if (piece.text.length > 0) {
+              parts.push({ kind: "text", value: unescapeStringText(piece.text) });
+            }
+          } else {
+            const offset = tok.span.start + piece.start;
+            parts.push({ kind: "expr", expr: this.parseInterpolation(piece.text, offset) });
+          }
+        }
+        return { kind: "InterpStringExpr", parts, span: tok.span };
+      }
+
+      case "Ident": {
+        this.advance();
+        // Path expression: Enum::Variant, or module-qualified access such as
+        // vector::Item / vector::helper / vector::Color::Red.
+        if (this.at("ColonColon")) {
+          const segments = [tok.text];
+          let endSpan = tok.span;
+          while (this.eat("ColonColon")) {
+            const seg = this.expect("Ident", "identifier after '::'");
+            if (seg) {
+              segments.push(seg.text);
+              endSpan = seg.span;
+            } else {
+              break;
+            }
+          }
+          const qualifiedName = segments.join("::");
+          // Struct literal through a module: vector::Point { x: 1, y: 2 }.
+          if (allowStructLit && this.looksLikeStructLiteral()) {
+            return this.parseStructLitExpr(tok, qualifiedName, mergeSpans(tok.span, endSpan));
+          }
+          return {
+            kind: "PathExpr",
+            segments,
+            span: mergeSpans(tok.span, endSpan),
+          };
+        }
+
+        // Struct literal: Point { x: 1, y: 2 }
+        if (allowStructLit && this.looksLikeStructLiteral()) {
+          return this.parseStructLitExpr(tok);
+        }
+
+        // Generic struct literal with explicit type arguments: Pair[i32] { ... }.
+        // A '[' after an identifier is only consumed when a struct literal
+        // follows it; every other use (a turbofish call like `id[i32](5)`) is
+        // left for the postfix handler, which reports it with a targeted message.
+        if (allowStructLit && this.at("LBracket")) {
+          const save = this.pos;
+          const args = this.tryParseExplicitTypeArgs();
+          if (args !== undefined && this.looksLikeStructLiteral()) {
+            const lit = this.parseStructLitExpr(tok);
+            lit.typeArgs = args;
+            return lit;
+          }
+          this.pos = save;
+        }
+
+        return { kind: "IdentExpr", name: tok.text, span: tok.span };
+      }
+
+      case "LParen": {
+        const start = this.advance().span;
+        if (this.eat("RParen")) {
+          return {
+            kind: "UnitLitExpr",
+            span: mergeSpans(start, this.prev().span),
+          };
+        }
+        const inner = this.parseExpr(true);
+        this.expect("RParen", "')'");
+        return inner;
+      }
+
+      case "LBrace":
+        return this.parseBlockExpr();
+
+      case "If":
+        return this.parseIfExpr();
+
+      case "Match":
+        return this.parseMatchExpr();
+
+      case "Fn":
+        // In expression position `fn` only starts a closure: `fn(x: i32) -> i32 { ... }`.
+        if (this.atClosureStart()) {
+          this.advance();
+          return this.parseClosureExpr(tok);
+        }
+        this.error(
+          "expected '(' after 'fn' in a closure expression; closures are written 'fn(params) -> T { ... }'",
+          this.peek().span,
+        );
+        this.advance();
+        return { kind: "ErrorExpr", span: tok.span };
+
+      default: {
+        this.error(
+          `expected expression, found ${this.tokenDesc(tok)}`,
+          tok.span,
+        );
+        if (
+          !this.atEof() &&
+          tok.kind !== "RBrace" &&
+          tok.kind !== "RParen" &&
+          tok.kind !== "Semi" &&
+          tok.kind !== "Comma" &&
+          !ITEM_START_TOKENS.has(tok.kind)
+        ) {
+          this.advance();
+        }
+        return { kind: "ErrorExpr", span: tok.span };
+      }
+    }
+  }
+
+  private parseStructLitExpr(nameTok: Token, qualifiedName?: string, qualifiedSpan?: Span): StructLitExpr {
+    this.expect("LBrace", "'{'");
+    const fields: StructLitField[] = [];
+    while (!this.at("RBrace") && !this.atEof()) {
+      const fName = this.expect("Ident", "field name");
+      if (!fName) {
+        while (!this.at("Comma") && !this.at("RBrace") && !this.atEof()) {
+          this.advance();
+        }
+        this.eat("Comma");
+        continue;
+      }
+      this.expect("Colon", "':' after field name");
+      const value = this.parseExpr(true);
+      fields.push({
+        name: fName.text,
+        nameSpan: fName.span,
+        value,
+        span: mergeSpans(fName.span, value.span),
+      });
+      if (!this.eat("Comma")) {
+        break;
+      }
+    }
+    const rbrace = this.expect("RBrace", "'}'");
+    // The name is the bare identifier, or a `::`-qualified path
+    // (`vector::Point`) whose span covers every segment.
+    const name = qualifiedName ?? nameTok.text;
+    const nameSpan = qualifiedSpan ?? nameTok.span;
+    return {
+      kind: "StructLitExpr",
+      name,
+      nameSpan,
+      fields,
+      span: mergeSpans(nameTok.span, rbrace?.span ?? this.prev().span),
+    };
+  }
+
+  /**
+   * Parse the expression inside `${...}`. Its text is lexed on its own, so
+   * every span is moved by `offset` to address the whole file.
+   */
+  private parseInterpolation(text: string, offset: number): Expr {
+    const whole = makeSpan(offset, offset + text.length);
+    if (text.trim().length === 0) {
+      this.error("expected an expression in string interpolation", whole);
+      return { kind: "ErrorExpr", span: whole };
+    }
+    const lexed = tokenize(text);
+    for (const token of lexed.tokens) {
+      token.span = makeSpan(token.span.start + offset, token.span.end + offset);
+    }
+    for (const diag of lexed.diagnostics) {
+      diag.start += offset;
+      diag.end += offset;
+    }
+    // The sub-parser lexes on its own, but it runs on the same JavaScript
+    // stack, so it inherits the outer nesting budget.
+    const sub = new Parser(lexed.tokens, [], this.depth);
+    const expr = sub.parseExpr(true);
+    const after = sub.peek();
+    if (after.kind !== "Eof") {
+      sub.error(`unexpected '${after.text}' in string interpolation`, after.span);
+    }
+    this.diagnostics.push(...lexed.diagnostics, ...sub.diagnostics);
+    if (sub.truncated || this.diagnostics.length > MAX_DIAGNOSTICS) this.truncated = true;
+    return expr;
+  }
+
+  private parseIfExpr(): IfExpr {
+    // `else if` chains recurse directly (parseIfExpr -> parseIfExpr), so the
+    // entry is guarded like the expression entry points.
+    if (!this.enterNesting(this.peek().span)) {
+      const at = this.peek().span;
+      return {
+        kind: "IfExpr",
+        cond: { kind: "ErrorExpr", span: at },
+        thenBranch: { kind: "BlockExpr", stmts: [], span: at },
+        span: at,
+      };
+    }
+    try {
+      const start = this.advance().span;
+      const cond = this.parseExpr(false);
+      const thenBranch = this.parseBlockExpr();
+      let elseBranch: BlockExpr | IfExpr | undefined;
+
+      if (this.eat("Else")) {
+        if (this.at("If")) {
+          elseBranch = this.parseIfExpr();
+        } else {
+          elseBranch = this.parseBlockExpr();
+        }
+      }
+
+      const endSpan = elseBranch ? elseBranch.span : thenBranch.span;
+      const span = mergeSpans(start, endSpan);
+      if (elseBranch !== undefined) {
+        return { kind: "IfExpr", cond, thenBranch, elseBranch, span };
+      }
+      return { kind: "IfExpr", cond, thenBranch, span };
+    } finally {
+      this.leaveNesting();
+    }
+  }
+
+  private parseMatchExpr(): MatchExpr {
+    // Matches nest through the expression cycle (`match x { _ => match ... }`);
+    // guarding the entry keeps the per-level cost uniform with the other
+    // constructs, and the formatter walks these trees recursively too.
+    if (!this.enterNesting(this.peek().span)) {
+      const at = this.peek().span;
+      return { kind: "MatchExpr", scrutinee: { kind: "ErrorExpr", span: at }, arms: [], span: at };
+    }
+    try {
+      const start = this.advance().span;
+      const scrutinee = this.parseExpr(false);
+      this.expect("LBrace", "'{'");
+
+      const arms: MatchArm[] = [];
+      while (!this.at("RBrace") && !this.atEof()) {
+        const before = this.pos;
+        const pattern = this.parsePattern();
+        // Optional guard: `pat if cond => body`. The condition expression stops
+        // at `'=>'` because the arrow is not an operator.
+        let guard: Expr | undefined;
+        if (this.eat("If")) {
+          guard = this.parseExpr(false);
+        }
+        this.expect("FatArrow", "'=>'");
+        // A body starting with '{' is a block arm; parsing it through the
+        // binary-expression loop would glue a following `- literal` arm pattern
+        // onto it as a binary minus.
+        const body = this.at("LBrace") ? this.parseBlockExpr() : this.parseExpr(true);
+        const arm: MatchArm = {
+          pattern,
+          body,
+          span: mergeSpans(pattern.span, body.span),
+        };
+        if (guard !== undefined) {
+          arm.guard = guard;
+        }
+        arms.push(arm);
+        if (!this.eat("Comma")) {
+          // Comma is optional after block-bodied match arms or before '}'
+          if (!this.at("RBrace") && !isBlockLikeExpr(body)) {
+            this.expect("Comma", "',' or '}' after match arm");
+          }
+        }
+        if (this.pos === before) {
+          this.advance();
+        }
+      }
+
+      const rbrace = this.expect("RBrace", "'}'");
+      return {
+        kind: "MatchExpr",
+        scrutinee,
+        arms,
+        span: mergeSpans(start, rbrace?.span ?? this.prev().span),
+      };
+    } finally {
+      this.leaveNesting();
+    }
+  }
+
+  /**
+   * Parse a pattern, including or-pattern alternatives (`A(x) | B(x)`).
+   * Alternatives are tried left to right by the checker/lowerer.
+   */
+  private parsePattern(): Pattern {
+    // Variant patterns nest by direct recursion (`S(S(_))`), so the entry is
+    // guarded like the expression entry points.
+    if (!this.enterNesting(this.peek().span)) {
+      return { kind: "ErrorPat", span: this.peek().span };
+    }
+    try {
+      return this.parsePatternInner();
+    } finally {
+      this.leaveNesting();
+    }
+  }
+
+  private parsePatternInner(): Pattern {
+    const first = this.parsePatternPrimary();
+    if (!this.at("Pipe")) return first;
+
+    const alts: Pattern[] = [first];
+    while (this.eat("Pipe")) {
+      alts.push(this.parsePatternPrimary());
+    }
+    const span = mergeSpans(first.span, alts[alts.length - 1]!.span);
+    const or: OrPat = { kind: "OrPat", alts, span };
+    return or;
+  }
+
+  /** Parse one alternative of a pattern (no leading `|`). */
+  private parsePatternPrimary(): Pattern {
+    const tok = this.peek();
+
+    if (tok.kind === "Ident" && tok.text === "_") {
+      this.advance();
+      return { kind: "WildcardPat", span: tok.span };
+    }
+
+    if (tok.kind === "True" || tok.kind === "False") {
+      this.advance();
+      return this.maybeRangePattern({
+        kind: "LitPat",
+        value: {
+          kind: "BoolLitExpr",
+          value: tok.kind === "True",
+          span: tok.span,
+        },
+        span: tok.span,
+      });
+    }
+
+    if (tok.kind === "IntLit") {
+      this.advance();
+      const lit = parseIntLiteralToken(tok);
+      return this.maybeRangePattern({ kind: "LitPat", value: lit, span: tok.span });
+    }
+
+    if (tok.kind === "FloatLit") {
+      this.advance();
+      const lit = parseFloatLiteralToken(tok);
+      return this.maybeRangePattern({ kind: "LitPat", value: lit, span: tok.span });
+    }
+
+    if (tok.kind === "Minus" && (this.peek(1).kind === "IntLit" || this.peek(1).kind === "FloatLit")) {
+      const minus = this.advance();
+      const numTok = this.advance();
+      if (numTok.kind === "FloatLit") {
+        const lit = parseFloatLiteralToken(numTok);
+        const negLit: FloatLitExpr = {
+          kind: "FloatLitExpr",
+          raw: `-${lit.raw}`,
+          value: -lit.value,
+          ...(lit.suffix !== undefined ? { suffix: lit.suffix } : {}),
+          span: mergeSpans(minus.span, numTok.span),
+        };
+        return this.maybeRangePattern({ kind: "LitPat", value: negLit, span: negLit.span });
+      }
+      const lit = parseIntLiteralToken(numTok);
+      const negLit: IntLitExpr =
+        lit.suffix !== undefined
+          ? {
+              kind: "IntLitExpr",
+              raw: `-${lit.raw}`,
+              value: -lit.value,
+              suffix: lit.suffix,
+              span: mergeSpans(minus.span, numTok.span),
+            }
+          : {
+              kind: "IntLitExpr",
+              raw: `-${lit.raw}`,
+              value: -lit.value,
+              span: mergeSpans(minus.span, numTok.span),
+            };
+      return this.maybeRangePattern({ kind: "LitPat", value: negLit, span: negLit.span });
+    }
+
+    if (tok.kind === "CharLit") {
+      this.advance();
+      return this.maybeRangePattern({
+        kind: "LitPat",
+        value: {
+          kind: "CharLitExpr",
+          value: unescapeCharLiteral(tok.text),
+          span: tok.span,
+        },
+        span: tok.span,
+      });
+    }
+
+    if (tok.kind === "StringLit") {
+      this.advance();
+      return this.maybeRangePattern({
+        kind: "LitPat",
+        value: {
+          kind: "StringLitExpr",
+          value: unescapeStringLiteral(tok.text),
+          span: tok.span,
+        },
+        span: tok.span,
+      });
+    }
+
+    if (tok.kind === "Ident") {
+      this.advance();
+      // Qualified enum variant pattern: EnumName::Variant,
+      // Module::EnumName::Variant, or with payload fields
+      // (EnumName::Variant(p1, p2)). The segments before the last join into
+      // the enum's (possibly module-qualified) name.
+      if (this.eat("ColonColon")) {
+        const segments = [tok.text];
+        let variantTok = this.expect("Ident", "variant name after '::'");
+        while (variantTok !== undefined && this.at("ColonColon")) {
+          segments.push(variantTok.text);
+          this.advance();
+          variantTok = this.expect("Ident", "variant name after '::'");
+          if (variantTok === undefined) break;
+        }
+        const variantName = variantTok?.text ?? "<error>";
+        const enumName = segments.join("::");
+        const fields: Pattern[] = [];
+        let endSpan = variantTok?.span ?? this.prev().span;
+        if (this.eat("LParen")) {
+          while (!this.at("RParen") && !this.atEof() && !this.at("RBrace")) {
+            fields.push(this.parsePattern());
+            if (!this.eat("Comma")) break;
+          }
+          const rparen = this.expect("RParen", "')'");
+          endSpan = rparen?.span ?? this.prev().span;
+        }
+        return {
+          kind: "VariantPat",
+          enumName,
+          variantName,
+          fields,
+          span: mergeSpans(tok.span, endSpan),
+        };
+      }
+
+      // Unqualified variant pattern with payload: Some(x)
+      if (this.eat("LParen")) {
+        const fields: Pattern[] = [];
+        while (!this.at("RParen") && !this.atEof() && !this.at("RBrace")) {
+          fields.push(this.parsePattern());
+          if (!this.eat("Comma")) break;
+        }
+        const rparen = this.expect("RParen", "')'");
+        return {
+          kind: "VariantPat",
+          variantName: tok.text,
+          fields,
+          span: mergeSpans(tok.span, rparen?.span ?? this.prev().span),
+        };
+      }
+
+      // Struct pattern: Point { x, y: py }
+      if (this.at("LBrace")) {
+        return this.parseStructPatternRest(tok);
+      }
+
+      return { kind: "IdentPat", name: tok.text, span: tok.span };
+    }
+
+    this.error(`expected pattern, found ${this.tokenDesc(tok)}`, tok.span);
+    if (!this.atEof() && tok.kind !== "FatArrow" && tok.kind !== "RBrace") {
+      this.advance();
+    }
+    return { kind: "ErrorPat", span: makeSpan(tok.span.start, tok.span.end) };
+  }
+
+  /**
+   * After a literal pattern, check for a range operator and build a
+   * `RangePat` (`1..=5` inclusive, `1..5` exclusive). Integer, char and float
+   * endpoints produce a range for the checker to type-check; string and bool
+   * endpoints are rejected here (ranges never apply to them).
+   */
+  private maybeRangePattern(startPat: Pattern): Pattern {
+    if (!this.at("DotDot") && !this.at("DotDotEq")) return startPat;
+    if (startPat.kind !== "LitPat") return startPat;
+
+    const inclTok = this.eat("DotDotEq");
+    const inclusive = inclTok !== undefined;
+    if (!inclusive) this.eat("DotDot");
+
+    const fail = (why: string, span: Span): Pattern => {
+      this.error(why, span);
+      return { kind: "ErrorPat", span: makeSpan(startPat.span.start, this.prev().span.end) };
+    };
+
+    const start = startPat.value;
+    if (start.kind !== "IntLitExpr" && start.kind !== "CharLitExpr" && start.kind !== "FloatLitExpr") {
+      return fail("range pattern endpoints must be integer or char literals", startPat.span);
+    }
+
+    const endTok = this.peek();
+    let end: RangeEndpoint | undefined;
+    if (endTok.kind === "IntLit") {
+      this.advance();
+      end = parseIntLiteralToken(endTok);
+    } else if (endTok.kind === "FloatLit") {
+      this.advance();
+      end = parseFloatLiteralToken(endTok);
+    } else if (endTok.kind === "CharLit") {
+      this.advance();
+      end = {
+        kind: "CharLitExpr",
+        value: unescapeCharLiteral(endTok.text),
+        span: endTok.span,
+      };
+    } else {
+      return fail(`expected a literal after '${inclusive ? "..=" : ".."}' in range pattern`, endTok.span);
+    }
+
+    return {
+      kind: "RangePat",
+      start,
+      end,
+      inclusive,
+      span: mergeSpans(startPat.span, endTok.span),
+    };
+  }
+
+  /**
+   * Parse `{ field, name: pattern, .. }` after the struct name was consumed.
+   *
+   * Rest law: `..` may appear at most once, in any position (leading, middle
+   * or trailing — position carries no meaning since fields bind by name). The
+   * rest absorbs the unlisted fields without binding them, so `.. name`
+   * (binding the remainder as a value) is rejected here: only `,` or `}` may
+   * follow the `..` token.
+   */
+  private parseStructPatternRest(nameTok: Token): StructPat {
+    this.expect("LBrace", "'{'");
+    const fields: StructPatField[] = [];
+    let rest: { before: number; span: Span } | undefined;
+    while (!this.at("RBrace") && !this.atEof()) {
+      if (this.at("DotDot") || this.at("DotDotEq")) {
+        const restTok = this.advance();
+        if (rest !== undefined) {
+          this.error("'..' may appear at most once in a struct pattern", restTok.span);
+        } else {
+          rest = { before: fields.length, span: restTok.span };
+          // Anything but ',' or '}' after `..` reads as an attempt to bind the
+          // remainder (`.. rest`); rest patterns cannot bind.
+          if (!this.at("Comma") && !this.at("RBrace") && !this.atEof()) {
+            this.error("'..' rest patterns cannot bind; write '..' alone", this.peek().span);
+          }
+        }
+        // Skip the rest of this entry up to the next comma or the closing brace.
+        while (!this.at("Comma") && !this.at("RBrace") && !this.atEof()) this.advance();
+        if (this.eat("Comma")) continue;
+        break;
+      }
+      const fieldTok = this.expect("Ident", "field name in struct pattern");
+      if (fieldTok === undefined) {
+        this.advance();
+        continue;
+      }
+      let sub: Pattern = { kind: "IdentPat", name: fieldTok.text, span: fieldTok.span };
+      let endSpan = fieldTok.span;
+      if (this.eat("Colon")) {
+        sub = this.parsePattern();
+        endSpan = sub.span;
+      }
+      fields.push({
+        name: fieldTok.text,
+        nameSpan: fieldTok.span,
+        pattern: sub,
+        span: mergeSpans(fieldTok.span, endSpan),
+      });
+      if (!this.eat("Comma")) break;
+    }
+    const rbrace = this.expect("RBrace", "'}'");
+    const structPat: StructPat = {
+      kind: "StructPat",
+      name: nameTok.text,
+      fields,
+      span: mergeSpans(nameTok.span, rbrace?.span ?? this.prev().span),
+    };
+    if (rest !== undefined) structPat.rest = rest;
+    return structPat;
+  }
+}
+
+/**
+ * Lex and parse rho source code into an AST Module plus all collected diagnostics.
+ */
+export function parse(source: string): ParseResult {
+  const lex = tokenize(source);
+  const parser = new Parser(lex.tokens, lex.diagnostics);
+  return parser.parseModule();
+}

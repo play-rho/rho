@@ -1,0 +1,753 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { compile, format, formatResult, parse, scanComments } from "../src/index.js";
+
+// A compiled module with a `main` imports `proc_exit` for its generated
+// `_start` wrapper; these tests call `main` directly, so the shim never runs.
+const IMPORTS: WebAssembly.Imports = {
+  wasi_snapshot_preview1: { proc_exit: () => undefined },
+  rho: { oom: () => { throw new Error("out of memory"); } },
+};
+
+/** The AST with every span stripped, so two parses can be compared structurally. */
+function astShape(source: string): unknown {
+  const parsed = parse(source);
+  assert.deepEqual(parsed.diagnostics, [], "expected the source to parse cleanly");
+  const strip = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(strip);
+    if (node === null || typeof node !== "object") return node;
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      if (key === "span" || key.endsWith("Span")) continue;
+      out[key] = strip(value);
+    }
+    return out;
+  };
+  return strip(parsed.module);
+}
+
+function commentsOf(source: string): string[] {
+  return scanComments(source).map((c) => c.text.trimEnd());
+}
+
+/** The properties every formatted source must satisfy. */
+function assertWellFormatted(source: string, expected: string): void {
+  const result = formatResult(source);
+  assert.deepEqual(
+    result.diagnostics,
+    [],
+    `unexpected parse diagnostics: ${result.diagnostics.map((d) => d.message).join("; ")}`,
+  );
+  assert.equal(result.unplacedComments, 0, "every comment should be placeable");
+  assert.equal(result.text, expected);
+  assert.deepEqual(commentsOf(result.text), commentsOf(source), "comments must be kept, in order");
+  assert.deepEqual(astShape(result.text), astShape(source), "formatting must not change the AST");
+  assert.equal(format(result.text), result.text, "formatting must be idempotent");
+}
+
+/** Sources where a comment sits where the printer must not move it. */
+function assertLeftUntouched(source: string): void {
+  const result = formatResult(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.ok(result.unplacedComments > 0, "the unplaceable comment should be reported");
+  assert.equal(result.changed, false);
+  assert.equal(result.text, source);
+}
+
+describe("formatter: comments", () => {
+  it("keeps file-leading, item, statement and trailing-line comments", () => {
+    const messy = `// A program.
+// expect: 3
+
+/// Adds one.
+fn inc(x: i32) -> i32 {
+  // the body
+  let y = x + 1; // trailing
+  y
+}
+
+fn main() -> i32 {
+  inc(2)
+}
+// end of file`;
+    assertWellFormatted(
+      messy,
+      `// A program.
+// expect: 3
+
+/// Adds one.
+fn inc(x: i32) -> i32 {
+  // the body
+  let y = x + 1; // trailing
+  y
+}
+
+fn main() -> i32 {
+  inc(2)
+}
+// end of file
+`,
+    );
+  });
+
+  it("keeps the author's empty lines between statements, items and comment groups", () => {
+    const src = `fn main() -> i32 {
+  let a = 1;
+
+  // second group
+
+  let b = 2;
+  a + b
+}
+`;
+    assertWellFormatted(src, src);
+  });
+
+  it("keeps comments in struct bodies, including before the closing brace", () => {
+    assertWellFormatted(
+      `struct   P{ // brace line
+  /* horizontal */ x:i32,   // trailing x
+
+  // vertical
+  y:i32,
+  // done for now
+}`,
+      `struct P {
+  // brace line
+  /* horizontal */
+  x: i32, // trailing x
+
+  // vertical
+  y: i32,
+  // done for now
+}
+`,
+    );
+  });
+
+  it("keeps comments in enum variants, trait methods and impl methods", () => {
+    const src = `enum Shape {
+  // a circle
+  Circle(i32), // radius
+  Square(i32),
+}
+
+trait Named {
+  // every shape has one
+  fn name(self) -> string;
+}
+
+impl Named for Shape {
+  // by case
+  fn name(self) -> string {
+    "shape"
+  }
+}
+`;
+    assertWellFormatted(src, src);
+  });
+
+  it("keeps comments on match arms", () => {
+    const src = `fn pick(n: i32) -> i32 {
+  match n {
+    // the empty case
+    0 => 1, // one
+    _ => 0,
+  }
+}
+`;
+    // `n` is an i32: the checker rejects that, but the formatter only needs a parse.
+    assertWellFormatted(src, src);
+  });
+
+  it("expands an empty body that only holds a comment", () => {
+    assertWellFormatted(
+      `struct Empty { /* nothing yet */ }\nfn nothing() { // deliberate\n}\n`,
+      `struct Empty {
+  /* nothing yet */
+}
+
+fn nothing() {
+  // deliberate
+}
+`,
+    );
+  });
+
+  it("keeps a comment-only file", () => {
+    const src = `// nothing to format\n/* block\n   comment */\n`;
+    assertWellFormatted(src, src);
+  });
+
+  it("does not treat comment-looking text inside literals as comments", () => {
+    const src = `fn main() -> i32 {
+  let s = "// not a comment";
+  let c = '/';
+  1
+}
+`;
+    assertWellFormatted(src, src);
+  });
+
+  it("leaves the source untouched when a comment sits inside an expression", () => {
+    assertLeftUntouched(
+      `fn main() -> i32 {
+  let x = 1 + /* interior */ 2;
+  x
+}
+`,
+    );
+  });
+
+  it("leaves the source untouched when a comment sits in a declaration header", () => {
+    assertLeftUntouched(
+      `fn f(
+  // speed
+  n: i32,
+) -> i32 {
+  n
+}
+
+fn main() -> i32 {
+  f(1)
+}
+`,
+    );
+  });
+
+  it("leaves the source untouched when a comment sits between branches", () => {
+    assertLeftUntouched(
+      `fn main() -> i32 {
+  if true {
+    1
+  } /* between */ else {
+    2
+  }
+}
+`,
+    );
+  });
+
+  it("leaves syntactically invalid source untouched and reports why", () => {
+    const broken = `fn main( {\n`;
+    const result = formatResult(broken);
+    assert.equal(result.text, broken);
+    assert.equal(result.changed, false);
+    assert.ok(result.diagnostics.length > 0);
+    assert.equal(format(broken), broken);
+  });
+
+  it("reports changed=false for input that is already formatted", () => {
+    const src = `fn main() -> i32 {\n  1 // fine\n}\n`;
+    assert.equal(formatResult(src).changed, false);
+    assert.equal(formatResult(`fn main()->i32{1}`).changed, true);
+  });
+
+  it("keeps comment-free formatting identical to the documented style", () => {
+    const messy = `
+struct   Point{x:i32,y:i32,}
+trait Measurable{fn norm2(self)->i32;}
+impl Measurable for Point{fn norm2(self)->i32{self.x*self.x+self.y*self.y}}
+impl Point{fn x(self)->i32{self.x}}
+fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
+`;
+    assertWellFormatted(
+      messy,
+      `struct Point {
+  x: i32,
+  y: i32,
+}
+
+trait Measurable {
+  fn norm2(self) -> i32;
+}
+
+impl Measurable for Point {
+  fn norm2(self) -> i32 {
+    self.x * self.x + self.y * self.y
+  }
+}
+
+impl Point {
+  fn x(self) -> i32 {
+    self.x
+  }
+}
+
+fn main() -> i32 {
+  let p = Point { x: 3, y: 4 };
+  p.norm2()
+}
+`,
+    );
+  });
+
+  it("formats for loops into the canonical header form", () => {
+    assertWellFormatted(
+      `fn main()->i32{let mut s=0;for   i in 0..10{s+=i;}for j in 1..=10{s+=j;}for w in words{break;}for v in make() { continue; } s}`,
+      `fn main() -> i32 {
+  let mut s = 0;
+  for i in 0..10 {
+    s += i;
+  }
+  for j in 1..=10 {
+    s += j;
+  }
+  for w in words {
+    break;
+  }
+  for v in make() {
+    continue;
+  }
+  s
+}
+`,
+    );
+  });
+
+  it("keeps comments inside for bodies in place", () => {
+    const src = `fn main() -> i32 {
+  let mut sum = 0;
+  // sum the odds below ten
+  for i in 0..10 {
+    // skip the evens
+    if i % 2 == 0 {
+      continue; // even
+    }
+    sum += i; // add it
+    // done with this one
+  }
+  // the words
+  for w in words {
+    // nothing yet
+  }
+  sum
+}
+`;
+    assertWellFormatted(src, src);
+  });
+
+  it("leaves the source untouched when a comment sits in a for header", () => {
+    assertLeftUntouched(
+      `fn main() -> i32 {
+  for i in 0..10 /* header */ {
+    0;
+  }
+  0
+}
+`,
+    );
+  });
+
+  it("formats a for-loop program that still compiles and runs to the same value", async () => {
+    const src = `// nested sums\nfn main() -> i32 {\n  let mut acc = 0;\n  // outer\n  for i in 0..5 {\n    for j in 0..=i {\n      acc += j; // add\n    }\n  }\n  acc\n}\n`;
+    const out = format(src);
+    assert.equal(formatResult(src).unplacedComments, 0);
+    const run = async (text: string) => {
+      const compiled = compile(text);
+      assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+      const { instance } = await WebAssembly.instantiate(compiled.wasm!.slice(), IMPORTS);
+      const main = instance.exports["main"] as () => number;
+      const live = instance.exports["__rho_live_objects"] as () => number;
+      return { value: main(), live: live() };
+    };
+    const fromSrc = await run(src);
+    const fromOut = await run(out);
+    assert.equal(fromOut.value, fromSrc.value);
+    assert.equal(fromOut.live, fromSrc.live);
+    assert.equal(fromOut.value, 20);
+    assert.equal(fromOut.live, 0);
+  });
+
+  it("formats a program that still compiles and runs to the same value", async () => {
+    const src = `// doubled\nfn twice(n: i32) -> i32 {\n  // times two\n  n * 2 // easy\n}\nfn main() -> i32 {\n  twice(21)\n}\n`;
+    const out = format(src);
+    const run = async (text: string) => {
+      const compiled = compile(text);
+      assert.equal(compiled.ok, true);
+      const { instance } = await WebAssembly.instantiate(compiled.wasm!.slice(), IMPORTS);
+      return instance.exports["main"] as () => number;
+    };
+    assert.equal((await run(out))(), (await run(src))());
+    assert.equal((await run(out))(), 42);
+  });
+});
+
+describe("formatter: bitwise operators and compound assignments", () => {
+  it("normalizes spacing and keeps comments on bitwise expressions", () => {
+    assertWellFormatted(
+      `fn bits(x:i32)->i32{
+  // mask off the low nibble
+  let lo=x&0xF;// keep it
+  let mut y=lo;
+  y<<=2;// shift into place
+  y|=1;
+  y
+}
+`,
+      `fn bits(x: i32) -> i32 {
+  // mask off the low nibble
+  let lo = x & 0xF; // keep it
+  let mut y = lo;
+  y <<= 2; // shift into place
+  y |= 1;
+  y
+}
+`,
+    );
+  });
+
+  it("formats every bitwise operator and compound assignment with single spaces", () => {
+    assertWellFormatted(
+      `fn main()->i32{
+  let mut a=12&10|6^3<<2>>1;
+  a+=1;a-=1;a*=2;a/=2;a%=2;a&=3;a|=1;a^=5;a<<=2;a>>=1;
+  a
+}
+`,
+      `fn main() -> i32 {
+  let mut a = 12 & 10 | 6 ^ 3 << 2 >> 1;
+  a += 1;
+  a -= 1;
+  a *= 2;
+  a /= 2;
+  a %= 2;
+  a &= 3;
+  a |= 1;
+  a ^= 5;
+  a <<= 2;
+  a >>= 1;
+  a
+}
+`,
+    );
+  });
+
+  it("drops redundant parentheses the precedence rules make unnecessary", () => {
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let a = 1;
+  let b = 2;
+  a | b ^ (3 & 4) & (a << 2)
+}
+`,
+      `fn main() -> i32 {
+  let a = 1;
+  let b = 2;
+  a | b ^ 3 & 4 & a << 2
+}
+`,
+    );
+  });
+
+  it("keeps parentheses that carry meaning", () => {
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let a = 1;
+  let b = 2;
+  (a | b) ^ 3 & 1
+}
+`,
+      `fn main() -> i32 {
+  let a = 1;
+  let b = 2;
+  (a | b) ^ 3 & 1
+}
+`,
+    );
+  });
+
+  it("leaves a comment inside a bitwise expression in place, untouched", () => {
+    assertLeftUntouched(
+      `fn main() -> i32 {
+  let x = 1 & /* mid */ 2;
+  x
+}
+`,
+    );
+  });
+
+  it("formats a bitwise program that still compiles and runs to the same value", async () => {
+    const src = `// bits
+fn main() -> i32 {
+  // combine
+  let x = 12 & 10 | 1; // 9
+  x << 1
+}
+`;
+    const out = format(src);
+    assert.deepEqual(astShape(out), astShape(src));
+    const run = async (text: string) => {
+      const compiled = compile(text);
+      assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+      const { instance } = await WebAssembly.instantiate(compiled.wasm!.slice(), IMPORTS);
+      return instance.exports["main"] as () => number;
+    };
+    assert.equal((await run(out))(), (await run(src))());
+    assert.equal((await run(out))(), 18);
+  });
+});
+
+describe("formatter: `as` casts", () => {
+  it("prints casts canonically with spaces around `as`, keeping nearby comments", () => {
+    const messy = `// a program with casts
+fn main() -> i32 {
+  // width as 64-bit
+  let w = 7    as   i64 ;
+  let n = (1+2) as byte; // truncated
+  let big = 9 as i64  as f64;
+  let neg = -w as i64;
+  let explicit = (-n) as i64;
+  let ch = 'A' as i32;
+  ch + n as i32
+}`;
+    assertWellFormatted(
+      messy,
+      `// a program with casts
+fn main() -> i32 {
+  // width as 64-bit
+  let w = 7 as i64;
+  let n = (1 + 2) as byte; // truncated
+  let big = 9 as i64 as f64;
+  let neg = -w as i64;
+  let explicit = (-n) as i64;
+  let ch = 'A' as i32;
+  ch + n as i32
+}
+`,
+    );
+  });
+
+  it("formats a cast program that still compiles and runs to the same value", async () => {
+    const src = `fn main() -> i32 {
+  // masks to the low 8 bits
+  let masked = 300 as byte; // 44
+  masked as i32
+}
+`;
+    const out = format(src);
+    const run = async (text: string) => {
+      const compiled = compile(text);
+      assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+      const { instance } = await WebAssembly.instantiate(compiled.wasm!.slice(), IMPORTS);
+      return instance.exports["main"] as () => number;
+    };
+    assert.equal((await run(out))(), (await run(src))());
+    assert.equal((await run(out))(), 44);
+  });
+});
+
+describe("formatter: closures and function types", () => {
+  it("formats a closure literal like a fn body", () => {
+    const messy = `fn main() -> i32 {
+let f=fn( x : i32 )->i32{return x*2;};
+f(1)
+}
+`;
+    const expected = `fn main() -> i32 {
+  let f = fn(x: i32) -> i32 {
+    return x * 2;
+  };
+  f(1)
+}
+`;
+    assertWellFormatted(messy, expected);
+  });
+
+  it("formats multi-param function types with ', ' and ' -> '", () => {
+    const source = `fn apply(f: (i32, string) -> bool, v: i32, s: string) -> bool {
+  f(v, s)
+}
+`;
+    assertWellFormatted(source, source);
+  });
+
+  it("formats zero-parameter function types as () -> R", () => {
+    const source = `fn make() -> () -> i32 {
+  fn() -> i32 { return 1; }
+}
+fn main() -> i32 {
+  make()()
+}
+`;
+    const result = formatResult(source);
+    assert.equal(result.unplacedComments, 0);
+    assert.equal(format(result.text), result.text, "formatting must be idempotent");
+    assert.deepEqual(astShape(result.text), astShape(source), "formatting must not change the AST");
+  });
+
+  it("keeps comments inside closure bodies", () => {
+    const source = `fn main() -> i32 {
+  let f = fn(x: i32) -> i32 {
+    // double it
+    return x * 2; // times two
+  };
+  f(1)
+}
+`;
+    assertWellFormatted(source, source);
+  });
+
+  it("leaves the source untouched when a comment cannot stay in place", () => {
+    assertLeftUntouched(`fn main() -> i32 {
+  let f = fn(x: i32) -> i32 { return // header
+    x; };
+  f(1)
+}
+`);
+  });
+});
+
+describe("formatter: CRLF input", () => {
+  it("rewrites CRLF to LF, keeps every comment, and a second pass is idempotent", () => {
+    // `rho fmt --check` treats any CRLF file as unformatted, so the formatter
+    // must convert the line endings in one pass without losing a comment.
+    const crlf =
+      "// top of file\r\nfn main() -> i32 {\r\n  // leading comment\r\n  let x = 1;\r\n  return x; // trailing\r\n}\r\n";
+    const result = formatResult(crlf);
+    assert.equal(result.changed, true, "CRLF input must count as unformatted");
+    assert.equal(result.unplacedComments, 0, "every comment should be placeable");
+    assert.ok(result.text.includes("// top of file"), "file comment kept");
+    assert.ok(result.text.includes("// leading comment"), "body comment kept");
+    assert.ok(result.text.includes("// trailing"), "trailing comment kept");
+    assert.equal(result.text.includes("\r"), false, "output must use LF only");
+    assert.deepEqual(result.diagnostics, [], "the converted source must parse cleanly");
+
+    const second = formatResult(result.text);
+    assert.equal(second.changed, false, "the converted source is already formatted");
+    assert.equal(second.text, result.text);
+  });
+});
+
+describe("formatter: a UTF-8 BOM", () => {
+  it("formats a BOM'd CRLF file to BOM-less LF and stays idempotent", () => {
+    // The lexer strips a leading BOM as an encoding mark, so a BOM'd file
+    // parses and formats; the BOM does not survive into the output, exactly
+    // like the CR of CRLF.
+    const source = "﻿fn main() -> i32 {\r\n  print( 1 );\r\n  return 0;\r\n}\r\n";
+    const result = formatResult(source);
+    assert.deepEqual(result.diagnostics, [], JSON.stringify(result.diagnostics));
+    assert.equal(result.changed, true, "a BOM'd file is not in formatted form");
+    assert.equal(result.unplacedComments, 0);
+    assert.equal(result.text.charCodeAt(0), 0x66, "the output starts with 'f', not the BOM");
+    assert.equal(result.text.includes("\r"), false, "output must use LF only");
+    assert.deepEqual(parse(result.text).diagnostics, []);
+
+    const second = formatResult(result.text);
+    assert.equal(second.changed, false, "the output is already formatted");
+    assert.equal(second.text, result.text);
+  });
+
+  it("a BOM only at the start is skipped; one mid-file is an error", () => {
+    // Only a leading BOM is an encoding mark.
+    const clean = formatResult("fn main() -> i32 {\n  return 0;\n}\n");
+    assert.equal(clean.changed, false);
+    const midFile = "fn main() -> i32 {\n  return 0;\n}\n ﻿";
+    const result = formatResult(midFile);
+    assert.ok(
+      result.diagnostics.some((d) => d.message.includes("unexpected character '\\u{feff}'")),
+      JSON.stringify(result.diagnostics),
+    );
+  });
+});
+
+describe("formatter: adversarial comment positions", () => {
+  /** Sources where a comment sits where the printer cannot keep it: the whole
+   *  file must come back untouched with the count reported. */
+  const unplaceable: [string, string][] = [
+    [
+      "between a match arm's => and its expression",
+      "fn f(x: i32) -> i32 {\n  match x {\n    1 => /* mid */ 1,\n    _ => 2,\n  }\n}\nfn main() -> i32 { 0 }",
+    ],
+    [
+      "on the line a fat arrow ends, before the arm body",
+      "fn f(x: i32) -> i32 {\n  match x {\n    1 => // why\n      1,\n    _ => 2,\n  }\n}\nfn main() -> i32 { 0 }",
+    ],
+    [
+      "trailing on nested block closers",
+      "fn main() -> i32 {\n  if true {\n    if true {\n      1\n    } // inner\n  } // outer\n  else { 2 }\n}",
+    ],
+    [
+      "after a struct pattern's `..` rest",
+      "struct P { x: i32, y: i32 }\nfn f(p: P) -> i32 {\n  match p {\n    P { x, .. } /* after */ => x,\n  }\n}\nfn main() -> i32 { 0 }",
+    ],
+    [
+      "between an if condition and its opening brace",
+      "fn main() -> i32 {\n  if true /* c */ {\n    1\n  } else {\n    2\n  }\n}",
+    ],
+    [
+      "inside a for header",
+      "fn main() -> i32 {\n  for x in 0../* c */3 {\n    ignore(x);\n  }\n  return 0;\n}\nfn ignore(x: i32) -> i32 { 0 }",
+    ],
+    [
+      "inside a type annotation",
+      "fn f(x: Map/* c */[i32, i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
+    ],
+    [
+      "inside closure parameter list",
+      "fn main() -> i32 {\n  let f = fn(/* c */ x: i32) -> i32 { x };\n  f(1)\n}",
+    ],
+    [
+      "before a call's closing paren",
+      "fn main() -> i32 {\n  f(1 /* c */)\n}\nfn f(x: i32) -> i32 { x }",
+    ],
+  ];
+  for (const [name, source] of unplaceable) {
+    it(`leaves the source untouched: comment ${name}`, () => {
+      assertLeftUntouched(source);
+    });
+  }
+
+  it("a comment splits the `..=` token, so a range pattern reports a real parse error", () => {
+    // `0../* c */=5` lexes as `0`, `..`, `=`, `5` — comments are token
+    // separators — so the formatter reports the parse error and leaves the
+    // file alone. The same source without the comment formats fine.
+    const broken = "fn f(x: i32) -> i32 {\n  match x {\n    0../* c */=5 => 1,\n    _ => 2,\n  }\n}\nfn main() -> i32 { 0 }";
+    const result = formatResult(broken);
+    assert.equal(result.changed, false);
+    assert.equal(result.text, broken);
+    assert.ok(
+      result.diagnostics.some((d) => d.message.includes("range pattern")),
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("keeps a comment inside an interpolation body, reflowing the rest", () => {
+    const source = 'fn main() -> i32 {\n  let s = "v=${ /* c */ 1 }";\n  return 0;\n}';
+    const result = formatResult(source);
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.unplacedComments, 0, "the interpolation body keeps its comment");
+    assert.ok(result.text.includes("/* c */"), "the comment must survive verbatim");
+    assert.equal(format(result.text), result.text, "formatting must be idempotent");
+  });
+
+  it("formats an already-formatted file to itself, comments included", () => {
+    const source = "// lead\nfn main() -> i32 {\n  // alone\n  let x = 1; // trailing\n  return x;\n}\n";
+    const result = formatResult(source);
+    assert.equal(result.changed, false);
+    assert.equal(result.unplacedComments, 0);
+    assert.equal(result.text, source);
+  });
+});
+
+describe("format: declarations and expression shapes not exercised elsewhere", () => {
+  it("formats an import declaration as its own item", () => {
+    assertWellFormatted(
+      'import "a.rho";\nfn main() -> i32 {\n  0\n}\n',
+      'import "a.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+  });
+
+  it("keeps else-if chains, field accesses, casts and the try operator one-line where due", () => {
+    assertWellFormatted(
+      "fn main() -> i32 { if true { 1 } else if false { 2 } else { 3 } }\n",
+      "fn main() -> i32 {\n  if true {\n    1\n  } else if false {\n    2\n  } else {\n    3\n  }\n}\n",
+    );
+    assertWellFormatted(
+      "struct S { x: i32 }\nfn main() -> i64 { let s = S { x: 1 }; return s.x as i64; }\n",
+      "struct S {\n  x: i32,\n}\n\nfn main() -> i64 {\n  let s = S { x: 1 };\n  return s.x as i64;\n}\n",
+    );
+    const trySrc = "fn f(r: Result[i32, string]) -> i32 { return r?; }\n";
+    assertWellFormatted(trySrc, "fn f(r: Result[i32, string]) -> i32 {\n  return r?;\n}\n");
+  });
+});

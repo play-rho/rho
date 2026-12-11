@@ -1,0 +1,5580 @@
+/**
+ * Type checker for rho.
+ * Supports Wasm primitives, structs, enums, local type inference, mandatory
+ * top-level signatures, if/else expression typing, and match exhaustiveness.
+ * Produces span-backed diagnostics and never throws on type errors.
+ */
+
+import {
+  AssignOp,
+  AssignStmt,
+  AssignTarget,
+  BinaryExpr,
+  BinaryOp,
+  BlockExpr,
+  BoolLitExpr,
+  BreakStmt,
+  CallExpr,
+  CastExpr,
+  CharLitExpr,
+  ClosureExpr,
+  ContinueStmt,
+  Expr,
+  ExprStmt,
+  FieldExpr,
+  FnDecl,
+  EnumDecl,
+  FloatLitExpr,
+  ForStmt,
+  IdentExpr,
+  IfExpr,
+  ImplDecl,
+  IdentPat,
+  IntLitExpr,
+  InterpStringExpr,
+  LetStmt,
+  LitPat,
+  MatchArm,
+  MatchExpr,
+  Module,
+  OrPat,
+  PathExpr,
+  Pattern,
+  RangePat,
+  ReturnStmt,
+  Stmt,
+  StringLitExpr,
+  StructDecl,
+  StructLitExpr,
+  StructPat,
+  StructPatField,
+  TraitDecl,
+  TryExpr,
+  TypeExpr,
+  TypeParamBound,
+  UnaryExpr,
+  VariantPat,
+  WhileStmt,
+} from "./ast.js";
+import { Diagnostic, Span, DIAGNOSTIC_LIMIT_CODE, MAX_DIAGNOSTICS, diagnosticLimitNote, makeError, makeWarning } from "./span.js";
+import {
+  EnumDef,
+  EnumType,
+  FnSignature,
+  FnType,
+  PrimName,
+  PrimType,
+  RhoType,
+  StructDef,
+  StructType,
+  TypeContext,
+  isFloatLike,
+  isFormattable,
+  isHeap,
+  isIntLike,
+  isNumeric,
+  layoutEnumVariants,
+  layoutStructFields,
+  typeName,
+  typesEqual,
+} from "./types.js";
+
+export interface TryInfo {
+  resultType: EnumType;
+  okType: RhoType;
+  errType: RhoType;
+  fnRetType: EnumType;
+}
+
+/**
+ * The `expr as Target` conversion matrix between non-heap scalar types.
+ * Every pair not listed here (and not an identity) is a compile error.
+ * `byte` is unsigned 8-bit, `char` a Unicode scalar value.
+ */
+const CAST_TARGETS: Partial<Record<PrimName, PrimName[]>> = {
+  i32: ["i64", "f32", "f64", "byte"],
+  i64: ["i32", "f32", "f64", "byte"],
+  f32: ["f64", "i32", "i64", "byte"],
+  f64: ["f32", "i32", "i64", "byte"],
+  byte: ["i32", "i64", "char"],
+  char: ["i32", "byte"],
+};
+
+export interface BuiltinCallInfo {
+  kind:
+    | "weak_new"
+    | "weak_upgrade"
+    | "array_new"
+    | "array_push"
+    | "array_pop"
+    | "array_get"
+    | "array_set"
+    | "array_len"
+    | "bytes_new"
+    | "bytes_push"
+    | "bytes_get"
+    | "bytes_len"
+    | "map_new"
+    | "map_set"
+    | "map_get"
+    | "map_has"
+    | "map_len"
+    | "map_remove"
+    | "map_keys"
+    | "map_values"
+    | "set_new"
+    | "set_add"
+    | "set_has"
+    | "set_len"
+    | "set_remove"
+    | "str_len"
+    | "str_chars"
+    | "str_char_at"
+    | "str_chars_count"
+    | "print"
+    | "read_line";
+  /** True when invoked as `receiver.method(args...)` rather than `fn(receiver, args...)`. */
+  isMethod: boolean;
+  /** Type arguments / metadata needed by lowering. */
+  typeArgs?: RhoType[];
+  /** For weak_upgrade / map_get: the Option[T] EnumType returned. */
+  optionType?: EnumType;
+  /** For print, println, eprint and eprintln: the type of the value written. */
+  argType?: RhoType;
+}
+
+/** One value captured by a closure expression, in capture order. */
+export interface ClosureCapture {
+  /** Name of the captured variable in the enclosing scope. */
+  name: string;
+  /**
+   * Env slot type: the variable's own type, or — for a mutable capture — the
+   * heap cell type the variable lives in (the cell pointer is what the env
+   * slot holds).
+   */
+  type: RhoType;
+  /**
+   * True when this capture shares the variable through a mutable cell (see the
+   * boxed-local law): reads and writes go through the cell, both from the
+   * closure and from the enclosing function.
+   */
+  boxed?: boolean;
+  /** For a boxed capture: the type of the value inside the cell. */
+  valueType?: RhoType;
+}
+
+/** Checker resolution of a closure expression site, read by the lowerer. */
+export interface ClosureInfo {
+  /** Captures in first-reference order; also defines the env layout order. */
+  captures: ClosureCapture[];
+  /** The closure's own function type `(params) -> ret`. */
+  fnType: FnType;
+}
+
+/** A top-level function referenced as a first-class value (without calling it). */
+export interface FnValueInfo {
+  /** Mangled name of the referenced function. */
+  fnName: string;
+  fnType: FnType;
+}
+
+/**
+ * A method referenced as a value (`h.op` without calling it): a closure object
+ * over a BY-VALUE copy of the receiver. The receiver is the method value's
+ * only capture; the hoisted body reads it from the env and forwards to the
+ * mangled impl method.
+ */
+export interface MethodValueInfo {
+  /** Mangled name of the impl method (`Counter__bump`). */
+  fnName: string;
+  /** The method value's function type: method params minus the receiver. */
+  fnType: FnType;
+  /** Static type of the receiver, captured at creation. */
+  recvType: RhoType;
+}
+
+/** A call whose callee is a value of function type (dispatched via call_indirect). */
+export interface FnCallInfo {
+  paramTypes: RhoType[];
+  retType: RhoType;
+}
+
+export interface CheckResult {
+  ok: boolean;
+  diagnostics: Diagnostic[];
+  module: Module;
+  ctx: TypeContext;
+  /** Top-level function signatures (including mangled impl methods) in declaration order. */
+  functions: Map<string, FnSignature>;
+  fnOrder: string[];
+  /** Map from mangled function name to its FnDecl AST node. */
+  fnDecls: Map<string, FnDecl>;
+  /** Resolved type of every checked expression node. */
+  typeOf: Map<Expr, RhoType>;
+  /** Declared type of every let binding. */
+  localTypes: Map<LetStmt, RhoType>;
+  /** Declared type of every for-loop variable. */
+  forVarTypes: Map<ForStmt, RhoType>;
+  /** Enum constructor resolution for CallExpr / PathExpr nodes. */
+  enumCtors: Map<Expr, EnumCtorInfo>;
+  /** Pattern resolution for match arms. */
+  patternInfo: Map<Pattern, PatternInfo>;
+  /** Resolved method call -> mangled function name. */
+  methodCalls: Map<CallExpr, string>;
+  /** Resolved builtin call info. */
+  builtinCalls: Map<CallExpr, BuiltinCallInfo>;
+  /** Resolved `?` try expression info. */
+  tryInfos: Map<TryExpr, TryInfo>;
+  /**
+   * Generic function call sites: the CallExpr is resolved to the mangled name
+   * of the monomorphized instance it calls (for example `id__i32`).
+   */
+  genericCalls: Map<CallExpr, string>;
+  /** Closure expression sites with their captures (in env layout order). */
+  closureSites: Map<ClosureExpr, ClosureInfo>;
+  /** Identifiers used as first-class function values. */
+  fnValues: Map<IdentExpr, FnValueInfo>;
+  /** Calls dispatched through a function-typed value. */
+  fnCalls: Map<CallExpr, FnCallInfo>;
+  /** Method accesses used as values (`h.op` without calling it). */
+  methodValues: Map<FieldExpr, MethodValueInfo>;
+  /**
+   * `let` bindings captured MUTABLY by a closure, mapped to the heap cell type
+   * their value lives in. Both the enclosing function and every capturing
+   * closure read and write the variable through that cell (see the boxed-local
+   * law in `noteLocalUse`).
+   */
+  boxedLocals: Map<LetStmt, StructDef>;
+}
+
+export interface EnumCtorInfo {
+  def: EnumDef;
+  variantIndex: number;
+  /** Payload types of the variant, parallel to `def.variants[i].payloads`. */
+  payloadTypes: RhoType[];
+}
+
+/**
+ * Resolved shape of a pattern, recursive over payload slots.
+ *
+ * Coverage/exhaustiveness law: a pattern fully covers its column type when it
+ * matches every value — `_` and plain bindings always do; a literal or a
+ * range only matches some values; a variant pattern covers every value of its
+ * enum only when the enum has a single variant and every payload slot pattern
+ * fully covers its slot type; a struct pattern covers its struct only when
+ * every field pattern fully covers its field type — a `..` rest leaves the
+ * unlisted fields as wildcards, which impose no constraint, so the named
+ * fields alone decide; an or-pattern covers exactly when one of its
+ * alternatives covers. Guarded arms never cover anything (their condition may
+ * fail), so they never satisfy exhaustiveness, and ranges and float literals
+ * never do either.
+ */
+export type PatternInfo =
+  | { kind: "wildcard" }
+  /** Bind the whole matched value to a name (owned reference for heap types). */
+  | { kind: "bind"; name: string; type: RhoType }
+  /** Compare the matched value against a literal; binds nothing. */
+  | {
+      kind: "lit";
+      type: RhoType;
+      lit: IntLitExpr | FloatLitExpr | BoolLitExpr | CharLitExpr | StringLitExpr;
+      key: string;
+    }
+  | {
+      kind: "variant";
+      def: EnumDef;
+      variantIndex: number;
+      /** Sub-pattern per payload slot, parallel to the variant's payloads. */
+      fields: PatternInfo[];
+      /**
+       * Legacy single-payload view of slot 0: set only when the variant has
+       * exactly one payload and its sub-pattern is a binding or wildcard.
+       * Kept for out-of-tree consumers; compiler code must use `fields`.
+       */
+      binding?: { name: string; type: RhoType; isWildcard: boolean };
+    }
+  | {
+      kind: "struct";
+      def: StructDef;
+      /** Sub-pattern per struct field, parallel to `def.fields`. */
+      fields: PatternInfo[];
+    }
+  | {
+      kind: "range";
+      type: RhoType;
+      /** Range endpoints as runtime numbers (bigint for i64). */
+      lo: number | bigint;
+      hi: number | bigint;
+      inclusive: boolean;
+      /** Identity used by the unreachable-arm analysis. */
+      key: string;
+    }
+  | { kind: "or"; alts: PatternInfo[] }
+  | { kind: "guarded"; inner: PatternInfo };
+
+interface LocalVar {
+  type: RhoType;
+  mutable: boolean;
+  span: Span;
+  /** Index of the scope map this binding lives in (0 = function parameters). */
+  scopeIndex: number;
+  /** Unique id, used to key captures and once-only diagnostics per binding. */
+  id: number;
+  /**
+   * True after a closure captured this struct/enum variable by move: the
+   * object's ownership transferred into the closure environment, so any later
+   * use of the variable in the enclosing body is an error.
+   */
+  moved: boolean;
+  /**
+   * True once a closure captured this `let mut` variable MUTABLY: the variable
+   * is boxed into a heap cell shared by the enclosing function and every
+   * capturing closure (see `noteLocalUse`). Immutable bindings and parameters
+   * are never boxed.
+   */
+  boxed: boolean;
+  /** The `let` statement that declared this binding; undefined for parameters. */
+  letStmt?: LetStmt | undefined;
+}
+
+interface FnContext {
+  sig: FnSignature;
+  loopDepth: number;
+}
+
+/**
+ * A monomorphized generic function whose body still needs checking. Bodies are
+ * queued instead of checked inline so that a call site deep inside another
+ * body never re-enters `checkFnBody` (the checker keeps one fnCtx/scope stack).
+ */
+interface PendingFnInstance {
+  /** Mangled instance name, e.g. `id__i32` or `Pair[i32, string]__first`. */
+  mangled: string;
+  /** Deep clone of the declaration; fresh node identities for the type maps. */
+  decl: FnDecl;
+  /** Concrete bindings for the declaration's type parameters. */
+  bindings: Map<string, RhoType>;
+  /** Set when this instance is a method: the concrete receiver type for `Self`. */
+  selfType: RhoType | undefined;
+  /**
+   * Trait bounds of the instance's parameters that are declared with a bare
+   * type parameter type: parameter name -> type parameter name + bound traits.
+   */
+  paramBounds?: Map<string, { typeParam: string; traits: string[] }> | undefined;
+  /** Instantiation chain depth of this instance (runaway guard). */
+  depth: number;
+}
+
+/**
+ * Capture bookkeeping for one closure body being checked. `baseDepth` is the
+ * scope depth at which the closure's own scope starts: a reference to a
+ * binding declared at a smaller scope index is a capture. While a closure body
+ * is checked, one recorder per enclosing closure sits on `captureRecorders`;
+ * a reference that resolves past several closure boundaries captures into
+ * every closure it crosses (chained captures).
+ */
+interface CaptureRecorder {
+  baseDepth: number;
+  /** Captures in first-reference order; defines the env layout order. */
+  captures: ClosureCapture[];
+  /** Binding ids already captured. */
+  has: Set<number>;
+}
+
+/**
+ * The binary operator whose operand rule each compound assignment follows.
+ * `=` is not a compound operator and is handled before this table is consulted.
+ */
+const COMPOUND_BINARY_OP: Record<Exclude<AssignOp, "=">, BinaryOp> = {
+  "+=": "+",
+  "-=": "-",
+  "*=": "*",
+  "/=": "/",
+  "%=": "%",
+  "&=": "&",
+  "|=": "|",
+  "^=": "^",
+  "<<=": "<<",
+  ">>=": ">>",
+};
+
+/** Builtin method names, for the "method values are not supported" diagnostic. */
+const BUILTIN_METHOD_NAMES = new Set([
+  "push",
+  "pop",
+  "get",
+  "set",
+  "len",
+  "has",
+  "remove",
+  "add",
+]);
+
+/**
+ * The module qualifier of a merged-project name: `vector::Item` belongs to
+ * module `vector`; every plain name (and every built-in Option/Result def)
+ * belongs to the root file. Single-file programs have only the root.
+ */
+function moduleOfName(name: string): string {
+  const idx = name.indexOf("::");
+  return idx === -1 ? "" : name.slice(0, idx);
+}
+
+class Checker {
+  readonly diagnostics: Diagnostic[] = [];
+  readonly ctx = new TypeContext();
+  readonly functions = new Map<string, FnSignature>();
+  readonly fnOrder: string[] = [];
+  readonly fnDecls = new Map<string, FnDecl>();
+  readonly typeOf = new Map<Expr, RhoType>();
+  readonly localTypes = new Map<LetStmt, RhoType>();
+  readonly forVarTypes = new Map<ForStmt, RhoType>();
+  readonly enumCtors = new Map<Expr, EnumCtorInfo>();
+  readonly patternInfo = new Map<Pattern, PatternInfo>();
+  readonly methodCalls = new Map<CallExpr, string>();
+  readonly builtinCalls = new Map<CallExpr, BuiltinCallInfo>();
+  readonly tryInfos = new Map<TryExpr, TryInfo>();
+  readonly genericCalls = new Map<CallExpr, string>();
+  readonly closureSites = new Map<ClosureExpr, ClosureInfo>();
+  readonly fnValues = new Map<IdentExpr, FnValueInfo>();
+  readonly fnCalls = new Map<CallExpr, FnCallInfo>();
+  readonly methodValues = new Map<FieldExpr, MethodValueInfo>();
+  readonly boxedLocals = new Map<LetStmt, StructDef>();
+
+  /** Registered trait declarations. */
+  private traits = new Map<string, TraitDecl>();
+  /** Method lookup: typeName -> methodName -> FnSignature (with mangled name). */
+  private methods = new Map<string, Map<string, FnSignature>>();
+  /**
+   * Trait impl registry: trait name -> concrete type name -> the impl's span.
+   * A type parameter bound `T: Shape` is satisfied at an instantiation exactly
+   * when the concrete argument appears here (or the argument's generic base has
+   * a generic trait impl of the trait).
+   */
+  private traitImpls = new Map<string, Map<string, Span>>();
+  /**
+   * Generic trait impl templates: base type name -> trait name -> impl block
+   * (`impl Shape for Box[T]`). The impl is materialized per instantiation like
+   * a generic inherent impl method.
+   */
+  private genericTraitImpls = new Map<string, Map<string, ImplDecl>>();
+  /** Current `Self` type when resolving inside an `impl` block. */
+  private currentSelfType: RhoType | undefined;
+
+  // ------------------------------------------------------------------
+  // Generic declarations (monomorphized on use; see instantiateUserType)
+  // ------------------------------------------------------------------
+
+  /** User-generic struct/enum/fn templates, keyed by their bare declared name. */
+  private genericStructs = new Map<string, StructDecl>();
+  private genericEnums = new Map<string, EnumDecl>();
+  private genericFns = new Map<string, FnDecl>();
+  /** Inherent impls of generic types, keyed by the type's bare name. */
+  private genericImpls = new Map<string, ImplDecl[]>();
+  /**
+   * Type-parameter bindings of the generic body currently being resolved
+   * (`T` -> concrete type). Undefined outside generic instantiation contexts.
+   */
+  private typeBindings: Map<string, RhoType> | undefined = undefined;
+  /** Monomorphized function bodies waiting to be checked after top-level ones. */
+  private pendingInstances: PendingFnInstance[] = [];
+  /** Nested generic-instantiation depth (types and instance bodies alike). */
+  private instanceDepth = 0;
+  /**
+   * Trait bounds that apply to the parameters of the instance body currently
+   * being checked: parameter name -> the type parameter it declares plus the
+   * traits bounding it. Params whose declared type is a bare type parameter of
+   * a bounded generic (`s: T` under `T: Shape`) are what a method call on the
+   * parameter must be provided by. Undefined outside instance bodies.
+   */
+  private instanceParamBounds: Map<string, { typeParam: string; traits: string[] }> | undefined = undefined;
+  /**
+   * The same bounds keyed by local binding id, filled when an instance body
+   * declares its parameters; method-call checking reads it by receiver binding.
+   */
+  private bareParamBoundsById = new Map<number, { typeParam: string; traits: string[] }>();
+
+  /** Names a type parameter may not take: primitives and built-in generics. */
+  private static readonly RESERVED_TYPE_NAMES: ReadonlySet<string> = new Set([
+    "i32", "i64", "f32", "f64", "bool", "byte", "char", "string", "unit",
+    "Bytes", "Array", "Map", "Set", "weak", "Option", "Result", "Self",
+  ]);
+
+  /** The limit after which recursive generic instantiation is reported as runaway. */
+  private static readonly MAX_INSTANTIATION_DEPTH = 64;
+  /**
+   * Runaway guard companion: a recursion that doubles (or worse) its type
+   * arguments grows the mangled name exponentially, so a name beyond this
+   * length is reported as runaway long before the depth limit is reached.
+   */
+  private static readonly MAX_MANGLED_NAME_LENGTH = 4096;
+
+  /** Unqualified variant name -> list of enums containing it. */
+  private variantIndex = new Map<string, { def: EnumDef; variantIndex: number }[]>();
+
+  /**
+   * The module whose function body is currently being checked ("" = root).
+   * Derived from the (possibly module-mangled) function name, so it is also
+   * correct inside monomorphized instances and impl methods.
+   */
+  private currentModule = "";
+
+  private fnCtx: FnContext | undefined;
+  private scope: Map<string, LocalVar>[] = [new Map()];
+  /** Source of binding ids handed out by `declareLocal`. */
+  private nextBindingId = 1;
+  /** Capture recorders of the closure bodies currently being checked, innermost last. */
+  private captureRecorders: CaptureRecorder[] = [];
+  /**
+   * Scope index of the outermost per-iteration scope of each enclosing loop
+   * body. A binding declared at a smaller scope index outlives the loop's
+   * iterations, so moving it into a closure inside the loop is rejected (a
+   * second iteration would find the variable already moved out).
+   */
+  private loopScopes: number[] = [];
+  /** Set once a diagnostic was dropped because the list hit MAX_DIAGNOSTICS; read by checkModule to append the truncation note. */
+  truncated = false;
+
+  error(message: string, span: Span, code = "E0200"): void {
+    if (this.diagnostics.length >= MAX_DIAGNOSTICS) {
+      this.truncated = true;
+      return;
+    }
+    this.diagnostics.push(makeError(message, span, code));
+  }
+
+  warning(message: string, span: Span, code = "W0200"): void {
+    if (this.diagnostics.length >= MAX_DIAGNOSTICS) {
+      this.truncated = true;
+      return;
+    }
+    this.diagnostics.push(makeWarning(message, span, code));
+  }
+
+  private pushScope(): void {
+    this.scope.push(new Map());
+  }
+
+  private popScope(): void {
+    this.scope.pop();
+  }
+
+  private declareLocal(name: string, type: RhoType, mutable: boolean, span: Span, letStmt?: LetStmt): void {
+    this.scope[this.scope.length - 1]!.set(name, {
+      type,
+      mutable,
+      span,
+      scopeIndex: this.scope.length - 1,
+      id: this.nextBindingId++,
+      moved: false,
+      boxed: false,
+      letStmt,
+    });
+  }
+
+  private lookupLocal(name: string): LocalVar | undefined {
+    for (let i = this.scope.length - 1; i >= 0; i--) {
+      const found = this.scope[i]!.get(name);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+
+  private isAggregateType(type: RhoType): boolean {
+    return type.kind === "struct" || type.kind === "enum";
+  }
+
+  /**
+   * Account for a reference to a local binding: record captures into every
+   * enclosing closure the reference crosses, and enforce the capture rules.
+   *
+   * Capture discipline (documented for 0.1):
+   * - Value-typed captures (i32, i64, f32, f64, byte, bool, char) are copied
+   *   into the closure object at creation.
+   * - Reference-sharing heap types (string, array, map, set, bytes, weak,
+   *   closures) are captured with a reference-count bump: the original stays
+   *   usable afterwards.
+   * - Struct and enum captures MOVE the value into the closure object. The
+   *   original variable is invalidated; any later use is a "moved into a
+   *   closure" error. A struct/enum declared outside a loop body cannot be
+   *   moved into a closure created inside that loop (the next iteration would
+   *   read a moved-out variable); per-iteration bindings are fine.
+   * - Capturing a `let mut` variable BOXES it: the variable's value moves into
+   *   a heap cell at the declaration, the enclosing function reads and writes
+   *   through the cell, and every capturing closure holds a strong reference
+   *   to the same cell. Writes through the capture are allowed, and all parties
+   *   observe each other's writes. The cell dies with the last reference
+   *   (function frame or escaping closure environment).
+   * - When an enclosing closure already captured the binding, an inner
+   *   closure's capture sources from that environment (a fresh reference), so
+   *   it never consumes the original and never errors on reuse.
+   */
+  private noteLocalUse(binding: LocalVar, name: string, span: Span): void {
+    const active = this.captureRecorders.filter((r) => r.baseDepth > binding.scopeIndex);
+    if (active.length === 0) {
+      if (binding.moved) {
+        this.error(
+          `cannot use '${name}': it was moved into a closure and is no longer usable here`,
+          span,
+        );
+      }
+      return;
+    }
+
+    // A `let mut` variable referenced by any closure becomes a shared mutable
+    // cell. The capture's env slot holds the cell pointer; recording it is
+    // idempotent per binding, so later references (reads, writes, or captures
+    // by further closures) all see the same boxed law.
+    this.boxBinding(binding);
+
+    const capture = this.captureOf(binding, name);
+
+    const chainHas = active.some((r) => r.has.has(binding.id));
+    if (chainHas) {
+      // An enclosing closure already holds the value; inner captures take a
+      // fresh reference from that environment.
+      this.recordInto(active, binding, capture);
+      return;
+    }
+
+    if (binding.moved) {
+      this.error(
+        `cannot use '${name}': it was moved into a closure and is no longer usable here`,
+        span,
+      );
+      return;
+    }
+
+    this.recordInto(active, binding, capture);
+
+    if (binding.boxed) {
+      // Boxed captures never move and are never loop-restricted: the cell (not
+      // the value) is what crosses into the closure, and per-iteration cells
+      // are freshly allocated at the declaration.
+      return;
+    }
+
+    if (this.isAggregateType(binding.type)) {
+      binding.moved = true;
+      if (this.loopScopes.length > 0 && binding.scopeIndex < Math.max(...this.loopScopes)) {
+        this.error(
+          `cannot move '${name}' into a closure inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
+          span,
+        );
+      }
+    }
+  }
+
+  /** Add `capture` to every recorder in `active` that does not have the binding yet. */
+  private recordInto(active: CaptureRecorder[], binding: LocalVar, capture: ClosureCapture): void {
+    for (const r of active) {
+      if (!r.has.has(binding.id)) {
+        r.has.add(binding.id);
+        r.captures.push(capture);
+      }
+    }
+  }
+
+  /** The env-slot record a capture of `binding` takes (value or cell). */
+  private captureOf(binding: LocalVar, name: string): ClosureCapture {
+    if (binding.boxed) {
+      const cell = this.ctx.cellDef(binding.type);
+      return {
+        name,
+        type: { kind: "struct", def: cell },
+        boxed: true,
+        valueType: binding.type,
+      };
+    }
+    return { name, type: binding.type };
+  }
+
+  /**
+   * Whether a binding lives outside every closure body being checked, i.e.
+   * assigning to it from the current position would write through a capture.
+   * Based on scope position, not on whether the capture was recorded yet, so
+   * an assignment that is the FIRST reference inside the body is diagnosed as
+   * a captured write too.
+   */
+  private capturedByActiveChain(binding: LocalVar): boolean {
+    return this.captureRecorders.some((r) => r.baseDepth > binding.scopeIndex);
+  }
+
+  /**
+   * Box a `let mut` binding into a shared heap cell (the mutable-capture
+   * representation). Immutable bindings and parameters are never boxed.
+   * Idempotent; records the cell layout for the lowerer.
+   */
+  private boxBinding(binding: LocalVar): void {
+    if (!binding.mutable || binding.boxed || binding.letStmt === undefined) return;
+    binding.boxed = true;
+    this.boxedLocals.set(binding.letStmt, this.ctx.cellDef(binding.type));
+  }
+
+  // ------------------------------------------------------------------
+  // Item collection
+  // ------------------------------------------------------------------
+
+  collectTypeNames(module: Module): void {
+    // Pass 0: register every trait name, so a type parameter bound may
+    // reference a trait declared later in the file.
+    for (const item of module.items) {
+      if (item.kind !== "TraitDecl") continue;
+      if (this.traits.has(item.name)) {
+        this.error(`trait '${item.name}' is already defined`, item.nameSpan);
+        continue;
+      }
+      this.traits.set(item.name, item);
+    }
+
+    // Pass 1: register every type name — concrete structs/enums in the
+    // TypeContext, generic templates in the checker — so member validation and
+    // instantiation work regardless of declaration order, and a self-
+    // referential use (`struct Node[T] { next: Node[T] }`) finds its template.
+    for (const item of module.items) {
+      if (item.kind === "StructDecl") {
+        if (this.isGenericDecl(item.typeParams)) {
+          if (!this.checkGenericDecl(item.name, item.nameSpan, item.typeParams!)) continue;
+          this.genericStructs.set(item.name, item);
+          continue;
+        }
+        if (this.typeNameTaken(item.name)) {
+          this.error(`type '${item.name}' is already defined`, item.nameSpan);
+          continue;
+        }
+        this.ctx.defineStruct(item.name, item.nameSpan, []);
+      } else if (item.kind === "EnumDecl") {
+        if (this.isGenericDecl(item.typeParams)) {
+          if (!this.checkGenericDecl(item.name, item.nameSpan, item.typeParams!)) continue;
+          this.genericEnums.set(item.name, item);
+          continue;
+        }
+        if (this.typeNameTaken(item.name)) {
+          this.error(`type '${item.name}' is already defined`, item.nameSpan);
+          continue;
+        }
+        this.ctx.defineEnum(item.name, item.nameSpan, []);
+      }
+    }
+
+    // Pass 2: validate generic members now that every name is registered.
+    for (const item of module.items) {
+      if (item.kind === "StructDecl" && this.isGenericDecl(item.typeParams)) {
+        this.validateTypeParamBounds(item.typeParamBounds, item.name);
+        if (item.fields.length === 0) {
+          this.warning(`struct '${item.name}' has no fields`, item.nameSpan);
+        }
+        for (const field of item.fields) {
+          this.validateTypeExprInScope(field.type, item.typeParams!, `field '${field.name}' of struct '${item.name}'`);
+        }
+        this.requireParamsUsed(item.name, item.nameSpan, item.typeParams!, item.fields.map((f) => f.type), "field");
+      } else if (item.kind === "EnumDecl" && this.isGenericDecl(item.typeParams)) {
+        this.validateTypeParamBounds(item.typeParamBounds, item.name);
+        if (item.variants.length === 0) {
+          this.error(`enum '${item.name}' has no variants`, item.nameSpan);
+        }
+        const payloadTypes: TypeExpr[] = [];
+        for (const variant of item.variants) {
+          for (const payload of variant.payload ?? []) {
+            payloadTypes.push(payload);
+            this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`);
+          }
+        }
+        this.requireParamsUsed(item.name, item.nameSpan, item.typeParams!, payloadTypes, "variant payload");
+      }
+    }
+
+    // Single-file mode (`compile(source)` without a resolver). An import is
+    // parsed, but accepting it silently would let a program depend on a
+    // module that does not exist. Multi-file programs never reach this: the
+    // project driver consumes the imports before checking.
+    for (const item of module.items) {
+      if (item.kind === "ImportDecl") {
+        this.error(
+          "import declarations are not supported yet: a program is a single file",
+          item.span,
+        );
+      }
+    }
+  }
+
+  /** Whether a declaration carries type parameters (`[T, U]` after the name). */
+  private isGenericDecl(typeParams?: string[]): boolean {
+    return typeParams !== undefined && typeParams.length > 0;
+  }
+
+  /** Whether `name` is taken by a registered type or a generic template. */
+  private typeNameTaken(name: string): boolean {
+    return (
+      this.ctx.lookup(name) !== undefined ||
+      this.genericStructs.has(name) ||
+      this.genericEnums.has(name)
+    );
+  }
+
+  /**
+   * Validate the name and type parameters of a generic declaration:
+   * the name must not collide with another type (a generic whose name shadows
+   * a built-in generic such as `Option` would hijack its syntax), and every
+   * parameter must be a fresh name that is not itself a known type
+   * (`struct P[i32]` is rejected).
+   */
+  private checkGenericDecl(name: string, nameSpan: Span, typeParams: string[]): boolean {
+    if (this.typeNameTaken(name) || Checker.RESERVED_TYPE_NAMES.has(name)) {
+      this.error(`type '${name}' is already defined`, nameSpan);
+      return false;
+    }
+    const seen = new Set<string>();
+    for (const param of typeParams) {
+      if (seen.has(param)) {
+        this.error(`duplicate type parameter '${param}'`, nameSpan);
+        return false;
+      }
+      if (Checker.RESERVED_TYPE_NAMES.has(param)) {
+        this.error(
+          `type parameter '${param}' shadows a known type name; choose another name`,
+          nameSpan,
+        );
+        return false;
+      }
+      seen.add(param);
+    }
+    return true;
+  }
+
+  /**
+   * Declaration-time type check of a type expression inside a generic
+   * declaration: every named type must be a known type, a built-in generic
+   * with well-formed arguments, or one of the declaration's type parameters
+   * (which never takes arguments of its own).
+   */
+  private validateTypeExprInScope(te: TypeExpr, params: string[], where: string): void {
+    if (te.kind !== "NamedType") return;
+    if (te.name === "Self" && this.currentSelfType !== undefined) return;
+    if (params.includes(te.name)) {
+      if (te.typeArgs.length > 0) {
+        this.error(`type parameter '${te.name}' cannot take type arguments`, te.span);
+      }
+      return;
+    }
+    const builtinArity: Record<string, number> = {
+      Option: 1, Result: 2, weak: 1, Array: 1, Map: 2, Set: 1,
+    };
+    if (te.typeArgs.length > 0) {
+      const arity = builtinArity[te.name];
+      const generic = this.genericStructs.has(te.name) || this.genericEnums.has(te.name);
+      if (generic) {
+        const decl = this.genericStructs.get(te.name) ?? this.genericEnums.get(te.name)!;
+        if (te.typeArgs.length !== decl.typeParams!.length) {
+          this.error(
+            `type '${te.name}' expects ${decl.typeParams!.length} type argument(s), found ${te.typeArgs.length}`,
+            te.span,
+          );
+        }
+      } else if (arity === undefined) {
+        this.error(`unknown generic type '${te.name}'`, te.span);
+      } else if (te.typeArgs.length !== arity) {
+        this.error(
+          `${te.name} expects ${arity} type argument(s), found ${te.typeArgs.length}`,
+          te.span,
+        );
+      }
+      for (const arg of te.typeArgs) {
+        this.validateTypeExprInScope(arg, params, where);
+      }
+      return;
+    }
+    if (this.typeNameTaken(te.name) || this.ctx.primNames().has(te.name)) return;
+    this.error(`unknown type '${te.name}' in ${where}`, te.span);
+  }
+
+  /**
+   * Every type parameter of a generic struct/enum must appear in at least one
+   * field or variant payload type: otherwise no use site could ever determine
+   * it (there is no way to write it explicitly in this release).
+   */
+  private requireParamsUsed(
+    name: string,
+    nameSpan: Span,
+    params: string[],
+    memberTypes: TypeExpr[],
+    what: string,
+  ): void {
+    for (const param of params) {
+      if (!memberTypes.some((te) => typeExprMentionsAny(te, [param]))) {
+        this.error(
+          `type parameter '${param}' does not appear in any ${what} type of '${name}', so it cannot be inferred; it must appear in at least one ${what} type`,
+          nameSpan,
+        );
+      }
+    }
+  }
+
+  /**
+   * Declaration-time check of a type parameter bound list: every named trait
+   * must exist, and one parameter's list may not name the same trait twice.
+   */
+  private validateTypeParamBounds(bounds: TypeParamBound[] | undefined, declName: string): void {
+    if (bounds === undefined) return;
+    for (const bound of bounds) {
+      const seen = new Set<string>();
+      for (const trait of bound.traits) {
+        if (!this.traits.has(trait.name)) {
+          this.error(`unknown trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`, trait.nameSpan);
+          continue;
+        }
+        if (seen.has(trait.name)) {
+          this.error(
+            `duplicate trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`,
+            trait.nameSpan,
+          );
+          continue;
+        }
+        seen.add(trait.name);
+      }
+    }
+  }
+
+  /**
+   * Whether a `trait` impl exists for `type`: the registry of concrete trait
+   * impls, or a generic trait impl template of the type's base (`impl Shape
+   * for Box[T]` satisfies `Shape` for every `Box[X]`).
+   */
+  private hasTraitImpl(trait: string, type: RhoType): boolean {
+    if (this.traitImpls.get(trait)?.has(typeName(type))) return true;
+    if (type.kind === "struct" || type.kind === "enum") {
+      const base = type.def.genericBase;
+      if (base !== undefined) {
+        return this.genericTraitImpls.get(base)?.has(trait) ?? false;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Per-instantiation bound check: every concrete type argument bound to a
+   * bounded type parameter must have an impl of each bounding trait. Called
+   * with the fully inferred bindings of a generic call site and with the
+   * arguments of a generic struct/enum instantiation.
+   */
+  private checkBoundsSatisfied(
+    bounds: TypeParamBound[] | undefined,
+    bindings: Map<string, RhoType>,
+    span: Span,
+    declName: string,
+  ): void {
+    if (bounds === undefined) return;
+    for (const bound of bounds) {
+      const concrete = bindings.get(bound.param);
+      if (concrete === undefined || concrete.kind === "error") continue;
+      for (const trait of bound.traits) {
+        if (!this.traits.has(trait.name)) continue; // reported at declaration
+        if (!this.hasTraitImpl(trait.name, concrete)) {
+          this.error(
+            `'${typeName(concrete)}' does not implement '${trait.name}' (bound of parameter '${bound.param}' in '${declName}')`,
+            span,
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * Which of a declaration's parameters are declared with a bare type
+   * parameter (`s: T`): parameter name -> the type parameter and its traits
+   * (empty when the parameter carries no bound). A method call on such a
+   * parameter must be provided by one of the parameter's bounds, so unbounded
+   * ones are tracked too — with no traits, nothing can satisfy a method call.
+   * Parameters of composite types (`p: Pair[T]`) are resolved per
+   * instantiation instead and are not listed.
+   */
+  private bareParamBounds(
+    params: { name: string; type: TypeExpr }[],
+    typeParams: string[],
+    bounds: TypeParamBound[] | undefined,
+  ): Map<string, { typeParam: string; traits: string[] }> | undefined {
+    const byParam = new Map<string, TypeParamBound>();
+    for (const b of bounds ?? []) byParam.set(b.param, b);
+    let out: Map<string, { typeParam: string; traits: string[] }> | undefined;
+    for (const param of params) {
+      if (param.type.kind !== "NamedType" || param.type.typeArgs.length > 0) continue;
+      if (!typeParams.includes(param.type.name)) continue;
+      out = out ?? new Map();
+      const bound = byParam.get(param.type.name);
+      if (bound === undefined) {
+        out.set(param.name, { typeParam: param.type.name, traits: [] });
+        continue;
+      }
+      out.set(param.name, {
+        typeParam: bound.param,
+        traits: bound.traits.filter((t) => this.traits.has(t.name)).map((t) => t.name),
+      });
+    }
+    return out;
+  }
+
+  private resolveTypeExpr(typeExpr: TypeExpr): RhoType {
+    if (typeExpr.kind === "UnitType") {
+      return this.ctx.unit;
+    }
+    if (typeExpr.kind === "FnTypeExpr") {
+      const params = typeExpr.params.map((p) => this.resolveTypeExpr(p));
+      const ret = this.resolveTypeExpr(typeExpr.ret);
+      if (params.some((p) => p.kind === "error") || ret.kind === "error") {
+        return { kind: "error" };
+      }
+      return this.ctx.internFn(params, ret);
+    }
+    if (typeExpr.kind === "ErrorType") {
+      return { kind: "error" };
+    }
+    if (typeExpr.name === "Self" && this.currentSelfType !== undefined) {
+      return this.currentSelfType;
+    }
+    // A bare type parameter of the generic body currently being instantiated.
+    if (typeExpr.typeArgs.length === 0 && this.typeBindings !== undefined) {
+      const bound = this.typeBindings.get(typeExpr.name);
+      if (bound !== undefined) return bound;
+    }
+    if (typeExpr.typeArgs.length > 0) {
+      if (typeExpr.name === "Option") {
+        if (typeExpr.typeArgs.length !== 1) {
+          this.error(`Option expects 1 type argument, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          return { kind: "error" };
+        }
+        const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        if (inner.kind === "error") return inner;
+        return this.ctx.getOrCreateOption(inner);
+      }
+      if (typeExpr.name === "Result") {
+        if (typeExpr.typeArgs.length !== 2) {
+          this.error(`Result expects 2 type arguments, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          return { kind: "error" };
+        }
+        const okT = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        const errT = this.resolveTypeExpr(typeExpr.typeArgs[1]!);
+        if (okT.kind === "error" || errT.kind === "error") return { kind: "error" };
+        return this.ctx.getOrCreateResult(okT, errT);
+      }
+      if (typeExpr.name === "weak") {
+        if (typeExpr.typeArgs.length !== 1) {
+          this.error(`weak expects 1 type argument, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          return { kind: "error" };
+        }
+        const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        if (inner.kind === "error") return inner;
+        if (!isHeap(inner)) {
+          this.error(`weak[T] requires a heap-allocated type, found '${typeName(inner)}'`, typeExpr.span);
+          return { kind: "error" };
+        }
+        return { kind: "weak", inner };
+      }
+      if (typeExpr.name === "Array") {
+        if (typeExpr.typeArgs.length !== 1) {
+          this.error(`Array expects 1 type argument, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          return { kind: "error" };
+        }
+        const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        if (elem.kind === "error") return elem;
+        return { kind: "array", elem };
+      }
+      if (typeExpr.name === "Map") {
+        if (typeExpr.typeArgs.length !== 2) {
+          this.error(`Map expects 2 type arguments, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          return { kind: "error" };
+        }
+        const key = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        const val = this.resolveTypeExpr(typeExpr.typeArgs[1]!);
+        if (key.kind === "error" || val.kind === "error") return { kind: "error" };
+        if (!this.checkHashable(key, "Map keys", typeExpr.span)) return { kind: "error" };
+        return { kind: "map", key, val };
+      }
+      if (typeExpr.name === "Set") {
+        if (typeExpr.typeArgs.length !== 1) {
+          this.error(`Set expects 1 type argument, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          return { kind: "error" };
+        }
+        const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        if (elem.kind === "error") return elem;
+        if (!this.checkHashable(elem, "Set elements", typeExpr.span)) return { kind: "error" };
+        return { kind: "set", elem };
+      }
+      // A use site of a user-generic type: instantiate it (cached).
+      const genericDecl = this.genericStructs.get(typeExpr.name) ?? this.genericEnums.get(typeExpr.name);
+      if (genericDecl !== undefined) {
+        if (typeExpr.typeArgs.length !== genericDecl.typeParams!.length) {
+          this.error(
+            `type '${genericDecl.name}' expects ${genericDecl.typeParams!.length} type argument(s), found ${typeExpr.typeArgs.length}`,
+            typeExpr.span,
+          );
+          return { kind: "error" };
+        }
+        const args = typeExpr.typeArgs.map((te) => this.resolveTypeExpr(te));
+        if (args.some((a) => a.kind === "error")) return { kind: "error" };
+        return this.instantiateUserType(genericDecl, args, typeExpr.span);
+      }
+      this.error(
+        `unknown generic type '${typeExpr.name}'`,
+        typeExpr.span,
+      );
+      return { kind: "error" };
+    }
+    // A bare use of a user-generic type: usable only with explicit arguments.
+    const genericDecl = this.genericStructs.get(typeExpr.name) ?? this.genericEnums.get(typeExpr.name);
+    if (genericDecl !== undefined) {
+      this.error(
+        `generic type '${genericDecl.name}' requires type arguments; write '${genericDecl.name}[${genericDecl.typeParams!.join(", ")}]' with concrete types`,
+        typeExpr.span,
+      );
+      return { kind: "error" };
+    }
+    const found = this.ctx.lookup(typeExpr.name);
+    if (found === undefined) {
+      this.error(`unknown type '${typeExpr.name}'`, typeExpr.span);
+      return { kind: "error" };
+    }
+    return found;
+  }
+
+  /**
+   * Map keys and Set elements must be hashable: string, i32, i64, byte, char
+   * or bool. The runtime hashes the key's bytes and compares full keys, so
+   * anything without a fixed bit pattern (structs, enums, arrays, collections,
+   * floats' semantics aside, weak refs, unit) is rejected up front.
+   */
+  private checkHashable(t: RhoType, what: "Map keys" | "Set elements", span: Span): boolean {
+    if (t.kind === "error") return true; // poison: suppress cascading diagnostics
+    if (t.kind === "bytes") {
+      // Bytes hash and compare by content, exactly like string keys (the two
+      // objects share the len/data layout the table's text-key path reads).
+      return true;
+    }
+    if (
+      t.kind === "prim" &&
+      (t.name === "string" ||
+        t.name === "i32" ||
+        t.name === "i64" ||
+        t.name === "byte" ||
+        t.name === "char" ||
+        t.name === "bool")
+    ) {
+      return true;
+    }
+    this.error(
+      `${what} must be a primitive type like i32 or string; '${typeName(t)}' cannot be hashed`,
+      span,
+    );
+    return false;
+  }
+
+  collectTypeBodies(module: Module): void {
+    for (const item of module.items) {
+      if (item.kind === "StructDecl") {
+        if (this.isGenericDecl(item.typeParams)) continue; // instantiated per use
+        const registered = this.ctx.lookup(item.name);
+        if (registered === undefined || registered.kind !== "struct") continue;
+        const structType = registered as StructType;
+
+        const seen = new Set<string>();
+        const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [];
+        let duplicate = false;
+        for (const field of item.fields) {
+          if (seen.has(field.name)) {
+            this.error(`duplicate field '${field.name}' in struct '${item.name}'`, field.nameSpan);
+            duplicate = true;
+            continue;
+          }
+          seen.add(field.name);
+          fieldTypes.push({
+            name: field.name,
+            type: this.resolveTypeExpr(field.type),
+            nameSpan: field.nameSpan,
+          });
+        }
+        if (item.fields.length === 0) {
+          this.warning(
+            `struct '${item.name}' has no fields`,
+            item.nameSpan,
+          );
+        }
+        const updated = layoutStructFields(fieldTypes, structType.def.typeId);
+        structType.def.fields = updated.fields;
+        structType.def.size = updated.size;
+        if (duplicate) {
+          // Layout is still produced from the deduplicated field list.
+        }
+      } else if (item.kind === "EnumDecl") {
+        if (this.isGenericDecl(item.typeParams)) continue; // instantiated per use
+        const registered = this.ctx.lookup(item.name);
+        if (registered === undefined || registered.kind !== "enum") continue;
+
+        const seen = new Set<string>();
+        const variantTypes: { name: string; payloads?: RhoType[]; nameSpan: Span }[] = [];
+        for (const variant of item.variants) {
+          if (seen.has(variant.name)) {
+            this.error(`duplicate variant '${variant.name}' in enum '${item.name}'`, variant.nameSpan);
+            continue;
+          }
+          seen.add(variant.name);
+          if (variant.payload === undefined || variant.payload.length === 0) {
+            variantTypes.push({ name: variant.name, nameSpan: variant.nameSpan });
+          } else {
+            variantTypes.push({
+              name: variant.name,
+              payloads: variant.payload.map((t) => this.resolveTypeExpr(t)),
+              nameSpan: variant.nameSpan,
+            });
+          }
+        }
+        if (item.variants.length === 0) {
+          this.error(`enum '${item.name}' has no variants`, item.nameSpan);
+        }
+        const updated = layoutEnumVariants(variantTypes, registered.def.typeId);
+        registered.def.variants = updated.variants;
+        registered.def.size = updated.size;
+      }
+    }
+
+    // Build the unqualified variant lookup index. Generic instantiations
+    // created later register their variants through `indexEnumVariants`.
+    for (const def of this.ctx.enumDefs()) {
+      this.indexEnumVariants(def);
+    }
+  }
+
+  /** Add one enum def's variants to the unqualified variant lookup index. */
+  private indexEnumVariants(def: EnumDef): void {
+    def.variants.forEach((variant, index) => {
+      const existing = this.variantIndex.get(variant.name) ?? [];
+      existing.push({ def, variantIndex: index });
+      this.variantIndex.set(variant.name, existing);
+    });
+  }
+
+  /**
+   * Whether a user-defined enum (as opposed to the built-in Option/Result
+   * enums, whose synthesized names like `Option[i32]` carry brackets a user
+   * enum name cannot) registers a variant with the given unqualified name.
+   */
+  private hasUserVariantNamed(name: string): boolean {
+    const entries = this.variantIndex.get(name);
+    return (
+      entries !== undefined &&
+      entries.some((e) => !e.def.name.startsWith("Option[") && !e.def.name.startsWith("Result["))
+    );
+  }
+
+  /**
+   * Whether an enum's variants may be referenced unqualified from the module
+   * currently being checked: built-ins (Option/Result) may from anywhere; a
+   * user enum only from its own module (merged multi-file projects mangle
+   * module enum names, so `vector::Color` variants are module-scoped).
+   */
+  private variantVisibleInModule(def: EnumDef): boolean {
+    return def.genericBase !== undefined || moduleOfName(def.name) === this.currentModule;
+  }
+
+  // ------------------------------------------------------------------
+  // Monomorphization: user-generic types and functions
+  // ------------------------------------------------------------------
+
+  /**
+   * Instantiate a user-generic struct or enum for concrete `args`.
+   *
+   * The instantiation is cached under its canonical mangled key
+   * (`Pair[i32, string]`, matching `typeName`) in the TypeContext, so the
+   * resulting def flows into lowering and `rho_drop` like any concrete type.
+   * The placeholder is reserved under its key *before* the members are
+   * resolved, so a recursive reference (`enum Tree[T] { Node(Tree[T], T) }`)
+   * inside its own body hits the cache and keeps the late-filled def.
+   * Inherent impls of the base type are instantiated eagerly per instance so
+   * method resolution stays uniform with concrete impls.
+   */
+  private instantiateUserType(decl: StructDecl | EnumDecl, args: RhoType[], span: Span): RhoType {
+    const key = `${decl.name}[${args.map(typeName).join(", ")}]`;
+    if (key.length > Checker.MAX_MANGLED_NAME_LENGTH) {
+      this.error(
+        `generic instantiation is runaway: the type name '${key.slice(0, 80)}...' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
+        span,
+      );
+      return { kind: "error" };
+    }
+    const cached = this.ctx.lookup(key);
+    if (cached !== undefined && (cached.kind === "struct" || cached.kind === "enum")) {
+      return cached;
+    }
+    if (this.instanceDepth >= Checker.MAX_INSTANTIATION_DEPTH) {
+      this.error(
+        `generic instantiation depth limit (${Checker.MAX_INSTANTIATION_DEPTH}) exceeded while instantiating '${key}'; a generic type or function recurses without converging`,
+        span,
+      );
+      return { kind: "error" };
+    }
+    this.instanceDepth++;
+
+    const bindings = new Map<string, RhoType>();
+    decl.typeParams!.forEach((param, i) => bindings.set(param, args[i]!));
+
+    // Bounds of a generic struct/enum are checked at each instantiation, like
+    // a generic function's: every type argument must satisfy the parameter's
+    // trait bound (`Box[Circle]` needs `impl Shape for Circle`).
+    this.checkBoundsSatisfied(decl.typeParamBounds, bindings, span, decl.name);
+
+    // Reserve the key first so members referencing the same instantiation
+    // (recursion) resolve to this def instead of instantiating again.
+    if (decl.kind === "StructDecl") {
+      const structType = this.ctx.defineStruct(key, decl.nameSpan, []);
+      structType.def.genericBase = decl.name;
+      structType.def.typeArgs = args;
+      this.fillStructInstantiation(decl, structType, bindings);
+      this.instanceDepth--;
+      return structType;
+    }
+    const enumType = this.ctx.defineEnum(key, decl.nameSpan, []);
+    enumType.def.genericBase = decl.name;
+    enumType.def.typeArgs = args;
+    this.fillEnumInstantiation(decl, enumType, bindings);
+    this.instanceDepth--;
+    return enumType;
+  }
+
+  /** Resolve and lay out the fields of a fresh struct instantiation. */
+  private fillStructInstantiation(decl: StructDecl, target: StructType, bindings: Map<string, RhoType>): void {
+    const prevBindings = this.typeBindings;
+    this.typeBindings = bindings;
+    try {
+      const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [];
+      const seen = new Set<string>();
+      for (const field of decl.fields) {
+        if (seen.has(field.name)) {
+          this.error(`duplicate field '${field.name}' in struct '${decl.name}'`, field.nameSpan);
+          continue;
+        }
+        seen.add(field.name);
+        fieldTypes.push({
+          name: field.name,
+          type: this.resolveTypeExpr(field.type),
+          nameSpan: field.nameSpan,
+        });
+      }
+      const updated = layoutStructFields(fieldTypes, target.def.typeId);
+      target.def.fields = updated.fields;
+      target.def.size = updated.size;
+    } finally {
+      this.typeBindings = prevBindings;
+    }
+  }
+
+  /** Resolve and lay out the variants of a fresh enum instantiation. */
+  private fillEnumInstantiation(decl: EnumDecl, target: EnumType, bindings: Map<string, RhoType>): void {
+    const prevBindings = this.typeBindings;
+    this.typeBindings = bindings;
+    try {
+      const variantTypes: { name: string; payloads?: RhoType[]; nameSpan: Span }[] = [];
+      const seen = new Set<string>();
+      for (const variant of decl.variants) {
+        if (seen.has(variant.name)) {
+          this.error(`duplicate variant '${variant.name}' in enum '${decl.name}'`, variant.nameSpan);
+          continue;
+        }
+        seen.add(variant.name);
+        if (variant.payload === undefined || variant.payload.length === 0) {
+          variantTypes.push({ name: variant.name, nameSpan: variant.nameSpan });
+        } else {
+          variantTypes.push({
+            name: variant.name,
+            payloads: variant.payload.map((te) => this.resolveTypeExpr(te)),
+            nameSpan: variant.nameSpan,
+          });
+        }
+      }
+      const updated = layoutEnumVariants(variantTypes, target.def.typeId);
+      target.def.variants = updated.variants;
+      target.def.size = updated.size;
+      this.indexEnumVariants(target.def);
+    } finally {
+      this.typeBindings = prevBindings;
+    }
+  }
+
+  /**
+   * Instantiate the generic impl method `methodName` for the concrete
+   * `instance`, when an inherent impl of the instance's base declares it.
+   * Methods materialize lazily per call site (C++-style): only the methods
+   * actually called are checked for a given instantiation, so one invalid
+   * for some argument set never blocks the others. The name mangles per
+   * instantiation, extending the existing `Type__method` scheme:
+   * `Pair[i32, i32]__first`.
+   */
+  private instantiateGenericMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined {
+    const base = instance.def.genericBase;
+    if (base === undefined) return undefined;
+    const impls = this.genericImpls.get(base);
+    if (impls === undefined) return undefined;
+    const impl = impls.find((candidate) => candidate.methods.some((m) => m.name === methodName));
+    if (impl === undefined) return undefined;
+    const method = impl.methods.find((m) => m.name === methodName)!;
+    const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base)!;
+
+    const bindings = new Map<string, RhoType>();
+    const templateParams = genericDecl.typeParams!;
+    templateParams.forEach((param, i) => bindings.set(param, instance.def.typeArgs![i]!));
+
+    const key = instance.def.name;
+    const mangled = `${key}__${methodName}`;
+    if (this.functions.has(mangled)) {
+      const existing = this.functions.get(mangled)!;
+      if (existing.traitName !== undefined) {
+        // The name was taken by a trait impl method of the same instantiation.
+        this.error(`method '${methodName}' is already defined on '${key}'`, method.nameSpan);
+      }
+      return existing; // already materialized for this instance
+    }
+
+    const typeMethods = this.methods.get(key) ?? new Map<string, FnSignature>();
+    this.methods.set(key, typeMethods);
+
+    const prevSelf = this.currentSelfType;
+    const prevBindings = this.typeBindings;
+    this.currentSelfType = instance;
+    this.typeBindings = bindings;
+    let clone: FnDecl;
+    let sig: FnSignature;
+    try {
+      const params: FnSignature["params"] = method.params.map((param) => ({
+        name: param.name,
+        type: param.isSelf ? instance : this.resolveTypeExpr(param.type),
+        nameSpan: param.nameSpan,
+      }));
+      const returnType = method.returnType
+        ? this.resolveTypeExpr(method.returnType)
+        : this.ctx.unit;
+      sig = {
+        name: mangled,
+        nameSpan: method.nameSpan,
+        params,
+        returnType,
+        declSpan: method.span,
+      };
+      clone = deepCloneAst(method);
+    } finally {
+      this.currentSelfType = prevSelf;
+      this.typeBindings = prevBindings;
+    }
+
+    this.functions.set(mangled, sig);
+    this.fnDecls.set(mangled, clone);
+    this.fnOrder.push(mangled);
+    typeMethods.set(methodName, sig);
+    this.pendingInstances.push({
+      mangled,
+      decl: clone,
+      bindings,
+      selfType: instance,
+      // A method parameter declared with a bare type parameter of the generic
+      // target inherits the target's bounds (`impl Box[T: Shape]` bounds `x: T`).
+      paramBounds: this.bareParamBounds(method.params, templateParams, genericDecl.typeParamBounds),
+      depth: this.instanceDepth + 1,
+    });
+    return sig;
+  }
+
+  /**
+   * Materialize the method `methodName` of a generic trait impl template
+   * (`impl Shape for Box[T]`) for the concrete `instance`, when the template
+   * declares it. Runs after `instantiateGenericMethod` found no inherent
+   * method, so a trait impl method of the base materializes under the same
+   * per-instantiation mangled key (`Box[i32]__area`).
+   */
+  private instantiateGenericTraitMethod(
+    instance: StructType | EnumType,
+    methodName: string,
+    span: Span,
+  ): FnSignature | undefined {
+    const base = instance.def.genericBase;
+    if (base === undefined) return undefined;
+    const byTrait = this.genericTraitImpls.get(base);
+    if (byTrait === undefined) return undefined;
+    let impl: ImplDecl | undefined;
+    let traitName: string | undefined;
+    let method: FnDecl | undefined;
+    for (const [trait, candidate] of byTrait) {
+      const found = candidate.methods.find((m) => m.name === methodName);
+      if (found !== undefined) {
+        impl = candidate;
+        traitName = trait;
+        method = found;
+        break;
+      }
+    }
+    if (impl === undefined || traitName === undefined || method === undefined) return undefined;
+
+    const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base)!;
+    const bindings = new Map<string, RhoType>();
+    genericDecl.typeParams!.forEach((param, i) => bindings.set(param, instance.def.typeArgs![i]!));
+
+    const key = instance.def.name;
+    const mangled = `${key}__${methodName}`;
+    if (this.functions.has(mangled)) {
+      const existing = this.functions.get(mangled)!;
+      if (existing.traitName !== traitName) {
+        // Taken by an inherent method or by a concrete trait impl of this
+        // instantiation; either way the name maps to a different body.
+        this.error(`method '${methodName}' is already defined on '${key}'`, method.nameSpan);
+      }
+      return existing; // already materialized for this instance
+    }
+
+    const traitDecl = this.traits.get(traitName)!;
+    const typeMethods = this.methods.get(key) ?? new Map<string, FnSignature>();
+    this.methods.set(key, typeMethods);
+
+    const prevSelf = this.currentSelfType;
+    const prevBindings = this.typeBindings;
+    this.currentSelfType = instance;
+    this.typeBindings = bindings;
+    let clone: FnDecl;
+    let sig: FnSignature;
+    let reqRet: RhoType;
+    try {
+      const params: FnSignature["params"] = method.params.map((param) => ({
+        name: param.name,
+        type: param.isSelf ? instance : this.resolveTypeExpr(param.type),
+        nameSpan: param.nameSpan,
+      }));
+      const returnType = method.returnType
+        ? this.resolveTypeExpr(method.returnType)
+        : this.ctx.unit;
+      sig = {
+        name: mangled,
+        nameSpan: method.nameSpan,
+        params,
+        returnType,
+        declSpan: method.span,
+      };
+      sig.traitName = traitName;
+      // The trait's requirement signatures are concrete (traits have no type
+      // parameters of their own), so they resolve against this instance and
+      // must agree with the impl's concrete signature.
+      const req = traitDecl.methods.find((m) => m.name === methodName)!;
+      reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+      clone = deepCloneAst(method);
+    } finally {
+      this.currentSelfType = prevSelf;
+      this.typeBindings = prevBindings;
+    }
+    if (!typesEqual(sig.returnType, reqRet)) {
+      this.error(
+        `method '${methodName}' of the generic impl '${traitName} for ${base}[${genericDecl.typeParams!.join(", ")}]' returns '${typeName(sig.returnType)}', but trait '${traitName}' expects '${typeName(reqRet)}'`,
+        span,
+      );
+    }
+
+    this.functions.set(mangled, sig);
+    this.fnDecls.set(mangled, clone);
+    this.fnOrder.push(mangled);
+    typeMethods.set(methodName, sig);
+    this.pendingInstances.push({
+      mangled,
+      decl: clone,
+      bindings,
+      selfType: instance,
+      paramBounds: this.bareParamBounds(method.params, genericDecl.typeParams!, genericDecl.typeParamBounds),
+      depth: this.instanceDepth + 1,
+    });
+    return sig;
+  }
+
+  /**
+   * Instantiate a generic function for concrete `bindings`. The instance is
+   * cached by its canonical mangled name (`id__i32`; one segment per parameter
+   * type in parameter order); a later call with the same argument types reuses
+   * the first instance's body. The body itself is checked later, from the
+   * pending-instance queue.
+   */
+  private instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number): FnSignature {
+    const mangled = `${decl.name}__${[...bindings.values()].map(typeName).join("__")}`;
+    if (mangled.length > Checker.MAX_MANGLED_NAME_LENGTH) {
+      this.error(
+        `generic instantiation is runaway: the instance name of '${decl.name}' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
+        decl.nameSpan,
+      );
+      // Reuse (or fabricate) an instance so checking can continue without it.
+      const fallback = this.functions.get(`${decl.name}__<runaway>`);
+      if (fallback !== undefined) return fallback;
+      const stub: FnSignature = {
+        name: `${decl.name}__<runaway>`,
+        nameSpan: decl.nameSpan,
+        params: [],
+        returnType: { kind: "error" },
+        declSpan: decl.span,
+      };
+      this.functions.set(stub.name, stub);
+      return stub;
+    }
+    const existing = this.functions.get(mangled);
+    if (existing !== undefined) return existing;
+
+    const prevBindings = this.typeBindings;
+    this.typeBindings = bindings;
+    const params: FnSignature["params"] = decl.params.map((param) => ({
+      name: param.name,
+      type: this.resolveTypeExpr(param.type),
+      nameSpan: param.nameSpan,
+    }));
+    const returnType = decl.returnType
+      ? this.resolveTypeExpr(decl.returnType)
+      : this.ctx.unit;
+    this.typeBindings = prevBindings;
+
+    const sig: FnSignature = {
+      name: mangled,
+      nameSpan: decl.nameSpan,
+      params,
+      returnType,
+      declSpan: decl.span,
+    };
+    this.functions.set(mangled, sig);
+    this.fnDecls.set(mangled, deepCloneAst(decl));
+    this.fnOrder.push(mangled);
+    this.pendingInstances.push({
+      mangled,
+      decl: this.fnDecls.get(mangled)!,
+      bindings: new Map(bindings),
+      selfType: undefined,
+      paramBounds: this.bareParamBounds(decl.params, decl.typeParams!, decl.typeParamBounds),
+      depth,
+    });
+    return sig;
+  }
+
+  /**
+   * Check every queued monomorphized body. Checking one body may enqueue more
+   * (generic calls inside generic bodies), so this runs to a fixpoint. Each
+   * instance carries the depth of its instantiation chain; a chain that keeps
+   * producing new instances trips the runaway guard.
+   */
+  /** Check every queued monomorphized body (called by `checkModule`). */
+  processPendingInstances(): void {
+    while (this.pendingInstances.length > 0) {
+      const instance = this.pendingInstances.shift()!;
+      if (instance.depth > Checker.MAX_INSTANTIATION_DEPTH) {
+        this.error(
+          `generic instantiation depth limit (${Checker.MAX_INSTANTIATION_DEPTH}) exceeded while instantiating '${instance.mangled}'; a generic type or function recurses without converging`,
+          instance.decl.nameSpan,
+        );
+        continue;
+      }
+      const prevBindings = this.typeBindings;
+      const prevSelf = this.currentSelfType;
+      const prevParamBounds = this.instanceParamBounds;
+      this.typeBindings = instance.bindings;
+      this.currentSelfType = instance.selfType;
+      this.instanceParamBounds = instance.paramBounds;
+      this.instanceDepth = instance.depth;
+      try {
+        this.checkFnBody(instance.decl, this.functions.get(instance.mangled)!);
+      } finally {
+        this.instanceDepth = 0;
+        this.typeBindings = prevBindings;
+        this.currentSelfType = prevSelf;
+        this.instanceParamBounds = prevParamBounds;
+      }
+    }
+  }
+
+  /**
+   * Type-check a call to a generic function, inferring the type parameters
+   * from the argument expressions (this release has no explicit type
+   * arguments). Inference is structural per argument: the declared parameter
+   * type is matched against the argument's concrete type, binding parameters
+   * as they are met.
+   */
+  private checkGenericFnCall(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType {
+    const paramNames = decl.typeParams!;
+    const bindings = new Map<string, RhoType | undefined>(paramNames.map((p) => [p, undefined]));
+
+    if (expr.args.length !== decl.params.length) {
+      this.error(
+        `function '${decl.name}' expects ${decl.params.length} argument(s), found ${expr.args.length}`,
+        expr.span,
+      );
+    }
+
+    for (let i = 0; i < expr.args.length; i++) {
+      const arg = expr.args[i]!;
+      const paramDecl = decl.params[i];
+      const te = paramDecl?.type;
+      const mentions = te !== undefined && typeExprMentionsAny(te, paramNames);
+      // A parameter type that mentions a type parameter cannot drive literal
+      // adaptation, so the argument is checked without an expectation first;
+      // its inferred type is what binds the parameter.
+      const argType = this.checkExpr(
+        arg,
+        te !== undefined && !mentions ? this.resolveTypeExpr(te) : undefined,
+      );
+      if (te !== undefined) {
+        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`);
+      } else {
+        this.checkExpr(arg, undefined);
+      }
+    }
+    for (let i = decl.params.length; i < expr.args.length; i++) {
+      this.checkExpr(expr.args[i]!, undefined);
+    }
+
+    for (const [name, bound] of bindings) {
+      if (bound === undefined) {
+        // Declaration rules make this unreachable today (every parameter must
+        // appear in a parameter type); kept as the spec'd diagnostic and a
+        // recovery default.
+        this.error(`cannot infer type parameter '${name}'; add a type annotation`, expr.span);
+        bindings.set(name, this.ctx.i32);
+      }
+    }
+
+    // Every bound is re-checked at each instantiation: the concrete argument
+    // must have an impl of every trait the parameter is bounded by. A failed
+    // bound stops the call here — the instance is not formed, so its body
+    // adds no cascading errors.
+    const beforeBounds = this.diagnostics.length;
+    this.checkBoundsSatisfied(decl.typeParamBounds, bindings as Map<string, RhoType>, expr.span, decl.name);
+    if (this.diagnostics.length > beforeBounds) {
+      return { kind: "error" };
+    }
+
+    const sig = this.instantiateGenericFn(decl, bindings as Map<string, RhoType>, this.instanceDepth + 1);
+    this.genericCalls.set(expr, sig.name);
+    // Inference-only release: the caller's expectation does not pick instances.
+    return sig.returnType;
+  }
+
+  /**
+   * Structural inference: match declared type expression `te` (which may
+   * mention type parameters) against the concrete `actual`, binding parameters
+   * in `bindings`. Unification is per-kind: Array[T] against Array[string]
+   * binds T=string; a parameter met with two different types is an error.
+   */
+  private inferFromArg(
+    te: TypeExpr,
+    actual: RhoType | undefined,
+    bindings: Map<string, RhoType | undefined>,
+    span: Span,
+    what: string,
+  ): void {
+    if (actual === undefined || actual.kind === "error") return;
+    if (te.kind === "ErrorType" || te.kind === "UnitType") {
+      if (te.kind === "UnitType") this.unify(actual, this.ctx.unit, span, what);
+      return;
+    }
+    // A function type: descend into params and the return type so a generic
+    // callback parameter like `f: (T) -> i32` still binds T from the argument.
+    if (te.kind === "FnTypeExpr") {
+      if (actual.kind !== "fn") {
+        // Only resolve the declared type when it mentions no type parameter:
+        // an unbound parameter cannot be resolved outside an instantiation.
+        if ([...bindings.keys()].some((name) => typeExprMentionsAny(te, [name]))) return;
+        this.unify(actual, this.resolveTypeExpr(te), span, what);
+        return;
+      }
+      const count = Math.min(te.params.length, actual.params.length);
+      for (let i = 0; i < count; i++) {
+        this.inferFromArg(te.params[i]!, actual.params[i], bindings, span, what);
+      }
+      this.inferFromArg(te.ret, actual.ret, bindings, span, what);
+      return;
+    }
+    // A type parameter: bind it, or check it stays consistent.
+    if (te.typeArgs.length === 0 && bindings.has(te.name)) {
+      const bound = bindings.get(te.name);
+      if (bound === undefined) {
+        bindings.set(te.name, actual);
+        return;
+      }
+      if (!typesEqual(bound, actual)) {
+        this.error(
+          `type parameter '${te.name}' cannot be both '${typeName(bound)}' and '${typeName(actual)}'`,
+          span,
+        );
+      }
+      return;
+    }
+    if (te.typeArgs.length === 0) {
+      // Concrete declared type: ordinary equality.
+      this.unify(actual, this.resolveTypeExpr(te), span, what);
+      return;
+    }
+
+    const mismatch = (): void => {
+      this.error(`${what}: expected '${te.name}[...]', found '${typeName(actual)}'`, span);
+    };
+
+    // Structural descent for the built-in generic shapes.
+    if (te.name === "Array" && te.typeArgs.length === 1) {
+      if (actual.kind !== "array") return mismatch();
+      this.inferFromArg(te.typeArgs[0]!, actual.elem, bindings, span, what);
+      return;
+    }
+    if (te.name === "Set" && te.typeArgs.length === 1) {
+      if (actual.kind !== "set") return mismatch();
+      this.inferFromArg(te.typeArgs[0]!, actual.elem, bindings, span, what);
+      return;
+    }
+    if (te.name === "weak" && te.typeArgs.length === 1) {
+      if (actual.kind !== "weak") return mismatch();
+      this.inferFromArg(te.typeArgs[0]!, actual.inner, bindings, span, what);
+      return;
+    }
+    if (te.name === "Map" && te.typeArgs.length === 2) {
+      if (actual.kind !== "map") return mismatch();
+      this.inferFromArg(te.typeArgs[0]!, actual.key, bindings, span, what);
+      this.inferFromArg(te.typeArgs[1]!, actual.val, bindings, span, what);
+      return;
+    }
+    if ((te.name === "Option" || te.name === "Result") && actual.kind === "enum") {
+      const innerCount = te.name === "Option" ? 1 : 2;
+      if (actual.def.genericBase !== te.name || (actual.def.typeArgs?.length ?? 0) !== innerCount) {
+        return mismatch();
+      }
+      te.typeArgs.forEach((argTe, i) => {
+        this.inferFromArg(argTe, actual.def.typeArgs![i]!, bindings, span, what);
+      });
+      return;
+    }
+    // A user-generic struct/enum declared type: descend into the concrete
+    // instantiation's recorded type arguments.
+    const genericDecl = this.genericStructs.get(te.name) ?? this.genericEnums.get(te.name);
+    if (genericDecl !== undefined) {
+      if (te.typeArgs.length !== genericDecl.typeParams!.length) return mismatch();
+      if (actual.kind !== "struct" && actual.kind !== "enum") return mismatch();
+      if (actual.def.genericBase !== te.name) {
+        this.error(
+          `${what}: expected an instantiation of '${te.name}', found '${typeName(actual)}'`,
+          span,
+        );
+        return;
+      }
+      te.typeArgs.forEach((argTe, i) => {
+        this.inferFromArg(argTe, actual.def.typeArgs![i]!, bindings, span, what);
+      });
+      return;
+    }
+    // Concrete declared generic shape (built-in with concrete args).
+    this.unify(actual, this.resolveTypeExpr(te), span, what);
+  }
+
+  collectFnSignatures(module: Module): void {
+    for (const item of module.items) {
+      if (item.kind !== "FnDecl") continue;
+      const decl = item as FnDecl;
+
+      // Generic function template: not callable directly; monomorphized per
+      // call site with inferred type arguments.
+      if (this.isGenericDecl(decl.typeParams)) {
+        if (this.functions.has(decl.name) || this.genericFns.has(decl.name)) {
+          this.error(`function '${decl.name}' is already defined`, decl.nameSpan);
+          continue;
+        }
+        if (decl.name.startsWith("rho_")) {
+          this.error(`function name '${decl.name}' is reserved`, decl.nameSpan);
+          continue;
+        }
+        this.validateTypeParamBounds(decl.typeParamBounds, decl.name);
+        const paramNames = new Set<string>();
+        let duplicateParam = false;
+        for (const param of decl.params) {
+          if (paramNames.has(param.name)) {
+            this.error(`duplicate parameter name '${param.name}'`, param.nameSpan);
+            duplicateParam = true;
+            continue;
+          }
+          paramNames.add(param.name);
+          this.validateTypeExprInScope(param.type, decl.typeParams!, `parameter '${param.name}' of function '${decl.name}'`);
+        }
+        if (decl.returnType !== undefined) {
+          this.validateTypeExprInScope(decl.returnType, decl.typeParams!, `return type of function '${decl.name}'`);
+        }
+        // A never-called generic function is never instantiated, so its body's
+        // own type annotations are validated up front.
+        walkBodyTypeExprs(decl.body, (te) => {
+          this.validateTypeExprInScope(te, decl.typeParams!, `body of function '${decl.name}'`);
+        });
+        if (!duplicateParam) {
+          for (const tp of decl.typeParams!) {
+            const used = decl.params.some((param) => typeExprMentionsAny(param.type, [tp]));
+            if (!used) {
+              this.error(
+                `type parameter '${tp}' does not appear in any parameter type of function '${decl.name}', so it cannot be inferred; it must appear in at least one parameter type`,
+                decl.nameSpan,
+              );
+            }
+          }
+        }
+        this.genericFns.set(decl.name, decl);
+        continue;
+      }
+
+      if (this.functions.has(decl.name)) {
+        this.error(`function '${decl.name}' is already defined`, decl.nameSpan);
+        continue;
+      }
+      if (decl.name.startsWith("rho_")) {
+        this.error(`function name '${decl.name}' is reserved`, decl.nameSpan);
+        continue;
+      }
+
+      const paramNames = new Set<string>();
+      const params: FnSignature["params"] = [];
+      for (const param of decl.params) {
+        if (paramNames.has(param.name)) {
+          this.error(`duplicate parameter name '${param.name}'`, param.nameSpan);
+          continue;
+        }
+        paramNames.add(param.name);
+        params.push({
+          name: param.name,
+          type: this.resolveTypeExpr(param.type),
+          nameSpan: param.nameSpan,
+        });
+      }
+
+      const returnType = decl.returnType
+        ? this.resolveTypeExpr(decl.returnType)
+        : this.ctx.unit;
+
+      // The program's entry point must be callable with nothing: zero
+      // parameters, returning an integer status (i32) or a wider i64 value, or
+      // unit. A module without a `main` at all stays allowed (rho check and
+      // rho build accept libraries); a present `main` with another shape is
+      // one clear error. i64 is admitted because the showcased benchmark
+      // programs return their i64 totals from main.
+      if (decl.name === 'main') {
+        const returnsStatus =
+          returnType.kind === 'error' ||
+          (returnType.kind === 'prim' &&
+            (returnType.name === 'i32' || returnType.name === 'i64' || returnType.name === 'unit'));
+        if (params.length !== 0 || !returnsStatus) {
+          this.error(
+            `main must take no parameters and return i32, i64 or unit, found (${params
+              .map((p) => typeName(p.type))
+              .join(', ')}) -> ${typeName(returnType)}`,
+            decl.nameSpan,
+          );
+        }
+      }
+
+      const sig: FnSignature = {
+        name: decl.name,
+        nameSpan: decl.nameSpan,
+        params,
+        returnType,
+        declSpan: decl.span,
+      };
+      this.functions.set(decl.name, sig);
+      this.fnDecls.set(decl.name, decl);
+      this.fnOrder.push(decl.name);
+    }
+
+    // Collect impl blocks. Generic-target impls (`impl Pair[T]`) are recorded
+    // first, so concrete instantiations created while resolving the concrete
+    // impls below already see the generic impls' methods.
+    for (const item of module.items) {
+      if (item.kind !== "ImplDecl") continue;
+      if (this.isGenericImplTarget(item)) {
+        this.collectGenericImplDecl(item);
+      }
+    }
+    for (const item of module.items) {
+      if (item.kind !== "ImplDecl") continue;
+      if (this.isGenericImplTarget(item)) continue;
+      this.collectImplDecl(item);
+    }
+
+    // A method name may not be declared twice for the same generic base, in
+    // whichever combination of inherent and trait impl blocks: materializing
+    // both would map one mangled name to two bodies.
+    const bases = new Set<string>([...this.genericImpls.keys(), ...this.genericTraitImpls.keys()]);
+    for (const base of bases) {
+      const seen = new Map<string, string>();
+      const report = (methodName: string, implName: string, nameSpan: Span): void => {
+        const first = seen.get(methodName);
+        if (first !== undefined) {
+          this.error(`method '${methodName}' is already defined on '${base}'`, nameSpan);
+          return;
+        }
+        seen.set(methodName, implName);
+      };
+      for (const impl of this.genericImpls.get(base) ?? []) {
+        for (const method of impl.methods) report(method.name, "inherent", method.nameSpan);
+      }
+      for (const impl of this.genericTraitImpls.get(base)?.values() ?? []) {
+        for (const method of impl.methods) report(method.name, impl.traitName ?? "trait", method.nameSpan);
+      }
+    }
+  }
+
+  /**
+   * Whether an impl block targets a user-generic type in the parameterized
+   * form. Inherent impls of a generic type always are (`impl Pair[T]`, and an
+   * `impl Pair[i32]` is the mis-parameterized case this reports); a trait impl
+   * is the generic case only when its arguments are bare parameter names —
+   * concrete arguments (`impl Show for Pair[i32]`) are the supported
+   * concrete-instantiation trait impl.
+   */
+  private isGenericImplTarget(item: ImplDecl): boolean {
+    const te = item.targetType;
+    if (te.kind !== "NamedType") return false;
+    const genericDecl = this.genericStructs.get(te.name) ?? this.genericEnums.get(te.name);
+    if (genericDecl === undefined) return false;
+    if (item.traitName === undefined) return true;
+    return (
+      te.typeArgs.length === genericDecl.typeParams!.length &&
+      te.typeArgs.every(
+        (arg, i) =>
+          arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === genericDecl.typeParams![i],
+      )
+    );
+  }
+
+  /**
+   * Record an impl block whose target is a user-generic type.
+   *
+   * Inherent impls are parameterized by the type's own parameters
+   * (`impl Pair[T] { ... }`). Trait impls over the bare parameters
+   * (`impl Shape for Box[T]`) are generic trait impl templates: they make
+   * every instantiation of the type satisfy the trait (so `T: Shape` accepts
+   * a `Box[...]` argument) and materialize their methods per instantiation
+   * like generic inherent methods.
+   */
+  private collectGenericImplDecl(decl: ImplDecl): void {
+    const baseName = decl.targetType.kind === "NamedType" ? decl.targetType.name : "<error>";
+    const genericDecl = this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!;
+    const params = genericDecl.typeParams!;
+
+    if (decl.traitName !== undefined) {
+      const traitDecl = this.traits.get(decl.traitName);
+      if (traitDecl === undefined) {
+        this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span);
+        return;
+      }
+      // Completeness against the trait is checked on the template: method
+      // names and parameter counts. Return-type agreement is re-checked with
+      // concrete bindings when a method materializes.
+      const names = new Set(decl.methods.map((m) => m.name));
+      for (const req of traitDecl.methods) {
+        const impl = decl.methods.find((m) => m.name === req.name);
+        if (impl === undefined) {
+          this.error(
+            `missing method '${req.name}' in impl '${traitDecl.name}' for '${baseName}[${params.join(", ")}]'`,
+            decl.span,
+          );
+          continue;
+        }
+        if (impl.params.length !== req.params.length) {
+          this.error(
+            `method '${req.name}' has ${impl.params.length} parameter(s), but trait '${traitDecl.name}' expects ${req.params.length}`,
+            impl.nameSpan,
+          );
+        }
+      }
+      const byTrait = this.genericTraitImpls.get(baseName) ?? new Map<string, ImplDecl>();
+      byTrait.set(traitDecl.name, decl);
+      this.genericTraitImpls.set(baseName, byTrait);
+      return;
+    }
+
+    const targetTe = decl.targetType;
+    if (targetTe.kind !== "NamedType") return; // caller guarantees a named target
+    let ok = targetTe.typeArgs.length === params.length;
+    if (ok) {
+      targetTe.typeArgs.forEach((arg, i) => {
+        if (!(arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === params[i])) {
+          this.error(
+            `impl blocks for generic type '${baseName}' must be parameterized by its type parameters; write 'impl ${baseName}[${params.join(", ")}]'`,
+            arg.span,
+          );
+          ok = false;
+        }
+      });
+    } else {
+      this.error(
+        `impl blocks for generic type '${baseName}' must be parameterized by its type parameters; write 'impl ${baseName}[${params.join(", ")}]'`,
+        targetTe.span,
+      );
+    }
+    if (!ok) return;
+
+    const seen = new Set<string>();
+    for (const method of decl.methods) {
+      if (this.isGenericDecl(method.typeParams)) {
+        this.error(
+          `methods of a generic impl cannot declare their own type parameters`,
+          method.nameSpan,
+        );
+      }
+      if (seen.has(method.name)) {
+        this.error(`duplicate method '${method.name}' in impl of '${baseName}'`, method.nameSpan);
+      }
+      seen.add(method.name);
+    }
+
+    const list = this.genericImpls.get(baseName) ?? [];
+    list.push(decl);
+    this.genericImpls.set(baseName, list);
+  }
+
+  private collectImplDecl(decl: ImplDecl): void {
+    const targetType = this.resolveTypeExpr(decl.targetType);
+    if (targetType.kind === "error") return;
+    const tName = typeName(targetType);
+
+    let traitDecl: TraitDecl | undefined;
+    if (decl.traitName !== undefined) {
+      traitDecl = this.traits.get(decl.traitName);
+      if (traitDecl === undefined) {
+        this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span);
+      }
+    }
+
+    const typeMethods = this.methods.get(tName) ?? new Map<string, FnSignature>();
+    this.methods.set(tName, typeMethods);
+
+    const prevSelf = this.currentSelfType;
+    this.currentSelfType = targetType;
+
+    const implementedNames = new Set<string>();
+    for (const method of decl.methods) {
+      implementedNames.add(method.name);
+      const mangled = `${tName}__${method.name}`;
+      if (this.functions.has(mangled)) {
+        this.error(`method '${method.name}' is already defined on '${tName}'`, method.nameSpan);
+        continue;
+      }
+
+      const paramNames = new Set<string>();
+      const params: FnSignature["params"] = [];
+      for (const param of method.params) {
+        if (paramNames.has(param.name)) {
+          this.error(`duplicate parameter name '${param.name}'`, param.nameSpan);
+          continue;
+        }
+        paramNames.add(param.name);
+        params.push({
+          name: param.name,
+          type: param.isSelf ? targetType : this.resolveTypeExpr(param.type),
+          nameSpan: param.nameSpan,
+        });
+      }
+
+      const returnType = method.returnType
+        ? this.resolveTypeExpr(method.returnType)
+        : this.ctx.unit;
+
+      const sig: FnSignature = {
+        name: mangled,
+        nameSpan: method.nameSpan,
+        params,
+        returnType,
+        declSpan: method.span,
+      };
+      if (traitDecl !== undefined) sig.traitName = traitDecl.name;
+      this.functions.set(mangled, sig);
+      this.fnDecls.set(mangled, method);
+      this.fnOrder.push(mangled);
+      typeMethods.set(method.name, sig);
+    }
+
+    // Register the impl so type parameter bounds can be checked against it:
+    // `T: Shape` is satisfied at an instantiation by an `impl Shape for T`.
+    if (traitDecl !== undefined) {
+      const byType = this.traitImpls.get(traitDecl.name) ?? new Map<string, Span>();
+      if (!byType.has(tName)) byType.set(tName, decl.span);
+      this.traitImpls.set(traitDecl.name, byType);
+    }
+
+    if (traitDecl !== undefined) {
+      for (const req of traitDecl.methods) {
+        if (!implementedNames.has(req.name)) {
+          this.error(
+            `missing method '${req.name}' in impl '${traitDecl.name}' for '${tName}'`,
+            decl.span,
+          );
+          continue;
+        }
+        const implSig = typeMethods.get(req.name);
+        if (implSig !== undefined) {
+          if (implSig.params.length !== req.params.length) {
+            this.error(
+              `method '${req.name}' has ${implSig.params.length} parameter(s), but trait '${traitDecl.name}' expects ${req.params.length}`,
+              implSig.nameSpan,
+            );
+          }
+          const reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+          if (!typesEqual(implSig.returnType, reqRet)) {
+            this.error(
+              `method '${req.name}' returns '${typeName(implSig.returnType)}', but trait '${traitDecl.name}' expects '${typeName(reqRet)}'`,
+              implSig.nameSpan,
+            );
+          }
+        }
+      }
+    }
+
+    this.currentSelfType = prevSelf;
+  }
+
+  // ------------------------------------------------------------------
+  // Expression checking
+  // ------------------------------------------------------------------
+
+  /** Adapt an integer literal to the expected numeric type when representable. */
+  private checkIntLiteral(lit: IntLitExpr, expected: RhoType | undefined): RhoType {
+    const i32 = this.ctx.i32;
+    const i64 = this.ctx.i64;
+    const byte = this.ctx.byte;
+    const f32 = this.ctx.f32;
+    const f64 = this.ctx.f64;
+
+    if (lit.suffix === "i32") {
+      if (lit.value < -2147483648n || lit.value > 4294967295n) {
+        this.error(`integer literal ${lit.raw} is out of range for i32`, lit.span);
+        return { kind: "error" };
+      }
+      return i32;
+    }
+    if (lit.suffix === "i64") {
+      if (lit.value < -9223372036854775808n || lit.value > 9223372036854775807n) {
+        this.error(`integer literal ${lit.raw} is out of range for i64`, lit.span);
+        return { kind: "error" };
+      }
+      return i64;
+    }
+    if (lit.suffix === "byte") {
+      if (lit.value < 0n || lit.value > 255n) {
+        this.error(`integer literal ${lit.raw} is out of range for byte (0..255)`, lit.span);
+        return { kind: "error" };
+      }
+      return byte;
+    }
+
+    // `f32`/`f64` suffixes never reach here: the lexer turns a suffixed
+    // integer spelling into a float literal token, so an IntLitExpr always
+    // carries an integer (or no) suffix.
+
+    if (expected !== undefined) {
+      if (expected.kind === "prim") {
+        if (expected.name === "i32") {
+          if (lit.value < -2147483648n || lit.value > 4294967295n) {
+            this.error(
+              `integer literal ${lit.raw} is out of range for i32`,
+              lit.span,
+            );
+            return { kind: "error" };
+          }
+          return i32;
+        }
+        if (expected.name === "i64") {
+          if (lit.value < -9223372036854775808n || lit.value > 9223372036854775807n) {
+            this.error(
+              `integer literal ${lit.raw} is out of range for i64`,
+              lit.span,
+            );
+            return { kind: "error" };
+          }
+          return i64;
+        }
+        if (expected.name === "byte") {
+          if (lit.value < 0n || lit.value > 255n) {
+            this.error(
+              `integer literal ${lit.raw} is out of range for byte (0..255)`,
+              lit.span,
+            );
+            return { kind: "error" };
+          }
+          return byte;
+        }
+        if (expected.name === "f32" || expected.name === "f64") {
+          return expected.name === "f32" ? f32 : f64;
+        }
+      }
+    }
+
+    // Default: i32 with range check
+    if (lit.value < -2147483648n || lit.value > 4294967295n) {
+      this.error(
+        `integer literal ${lit.raw} does not fit in i32; add an 'i64' suffix or annotate the type`,
+        lit.span,
+      );
+      return { kind: "error" };
+    }
+    return i32;
+  }
+
+  private unify(found: RhoType, expected: RhoType, span: Span, context: string): RhoType {
+    if (found.kind === "error" || expected.kind === "error") {
+      return found;
+    }
+    if (typesEqual(found, expected)) {
+      return found;
+    }
+    this.error(
+      `${context}: expected '${typeName(expected)}', found '${typeName(found)}'`,
+      span,
+    );
+    return { kind: "error" };
+  }
+
+  checkExpr(expr: Expr, expected: RhoType | undefined): RhoType {
+    const type = this.checkExprInner(expr, expected);
+    this.typeOf.set(expr, type);
+    return type;
+  }
+
+  private checkExprInner(expr: Expr, expected: RhoType | undefined): RhoType {
+    switch (expr.kind) {
+      case "IntLitExpr":
+        return this.checkIntLiteral(expr, expected);
+
+      case "FloatLitExpr": {
+        if (expr.suffix === "f32") return this.ctx.f32;
+        if (expr.suffix === "f64") return this.ctx.f64;
+        if (expected !== undefined && isFloatLike(expected)) return expected;
+        return this.ctx.f64;
+      }
+
+      case "BoolLitExpr":
+        return this.ctx.bool;
+
+      case "CharLitExpr":
+        return this.ctx.char;
+
+      case "StringLitExpr":
+        return this.ctx.string;
+
+      case "InterpStringExpr":
+        return this.checkInterpStringExpr(expr);
+
+      case "UnitLitExpr":
+        return this.ctx.unit;
+
+      case "IdentExpr":
+        return this.checkIdentExpr(expr, expected);
+
+      case "PathExpr":
+        return this.checkPathExpr(expr, expected);
+
+      case "UnaryExpr":
+        return this.checkUnaryExpr(expr, expected);
+
+      case "BinaryExpr":
+        return this.checkBinaryExpr(expr, expected);
+
+      case "CallExpr":
+        return this.checkCallExpr(expr, expected);
+
+      case "FieldExpr":
+        return this.checkFieldExpr(expr);
+
+      case "TryExpr":
+        return this.checkTryExpr(expr);
+
+      case "CastExpr":
+        return this.checkCastExpr(expr);
+
+      case "StructLitExpr":
+        return this.checkStructLitExpr(expr, expected);
+
+      case "BlockExpr":
+        return this.checkBlock(expr, expected);
+
+      case "IfExpr":
+        return this.checkIfExpr(expr, expected);
+
+      case "MatchExpr":
+        return this.checkMatchExpr(expr, expected);
+
+      case "ClosureExpr":
+        return this.checkClosureExpr(expr);
+
+      case "ErrorExpr":
+        return { kind: "error" };
+    }
+  }
+
+  private checkIdentExpr(expr: IdentExpr, expected: RhoType | undefined): RhoType {
+    const local = this.lookupLocal(expr.name);
+    if (local !== undefined) {
+      this.noteLocalUse(local, expr.name, expr.span);
+      return local.type;
+    }
+    // Unqualified built-in Option::None. A struct field or enum payload whose
+    // type mentions Option[..]/Result[..] registers the built-in's variants in
+    // the unqualified index; that must not hide the built-in fallback, so only
+    // a user enum with its own `None` variant does.
+    if (expr.name === "None" && !this.functions.has("None") && !this.hasUserVariantNamed("None")) {
+      const optType =
+        expected !== undefined && expected.kind === "enum" && expected.def.genericBase === "Option"
+          ? expected
+          : this.ctx.getOrCreateOption(this.ctx.i32);
+      this.enumCtors.set(expr, { def: optType.def, variantIndex: 1, payloadTypes: [] });
+      return optType;
+    }
+    const fnSig = this.functions.get(expr.name);
+    if (fnSig !== undefined) {
+      // First-class function value: `let f = twice;` produces a zero-capture
+      // closure object wrapping the function.
+      const fnType = this.ctx.internFn(
+        fnSig.params.map((p) => p.type),
+        fnSig.returnType,
+      );
+      this.fnValues.set(expr, { fnName: fnSig.name, fnType });
+      return fnType;
+    }
+    if (this.genericFns.has(expr.name)) {
+      this.error(
+        `function '${expr.name}' must be called; its type arguments are inferred at the call site`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    this.error(`undefined variable '${expr.name}'`, expr.span);
+    return { kind: "error" };
+  }
+
+  private checkPathExpr(expr: PathExpr, expected: RhoType | undefined): RhoType {
+    if (expr.segments.length === 2) {
+      const enumName = expr.segments[0]!;
+      const variantName = expr.segments[1]!;
+      if (enumName === "Option" && variantName === "None") {
+        const optType =
+          expected !== undefined && expected.kind === "enum" && expected.def.genericBase === "Option"
+            ? expected
+            : this.ctx.getOrCreateOption(this.ctx.i32);
+        this.enumCtors.set(expr, { def: optType.def, variantIndex: 1, payloadTypes: [] });
+        return optType;
+      }
+      const info = this.resolveEnumCtor(enumName, variantName, expr.span, expected);
+      if (info !== undefined) {
+        this.enumCtors.set(expr, info);
+        if (info.payloadTypes.length > 0) {
+          this.error(
+            `variant '${info.def.name}::${info.def.variants[info.variantIndex]!.name}' has a payload; call it like a function`,
+            expr.span,
+          );
+        }
+        return { kind: "enum", def: info.def };
+      }
+      return { kind: "error" };
+    }
+    this.error(
+      `path '${expr.segments.join("::")}' has too many segments; at most module::Type::Variant is supported`,
+      expr.span,
+    );
+    return { kind: "error" };
+  }
+
+  private checkTryExpr(expr: TryExpr): RhoType {
+    const innerType = this.checkExpr(expr.expr, undefined);
+    if (innerType.kind === "error") return innerType;
+    if (innerType.kind !== "enum" || innerType.def.genericBase !== "Result" || !innerType.def.typeArgs || innerType.def.typeArgs.length !== 2) {
+      this.error(
+        `operator '?' requires a Result[T, E] value, found '${typeName(innerType)}'`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    const okType = innerType.def.typeArgs[0]!;
+    const errType = innerType.def.typeArgs[1]!;
+
+    const fnRet = this.fnCtx?.sig.returnType;
+    if (
+      fnRet === undefined ||
+      fnRet.kind !== "enum" ||
+      fnRet.def.genericBase !== "Result" ||
+      !fnRet.def.typeArgs ||
+      fnRet.def.typeArgs.length !== 2
+    ) {
+      this.error(
+        `operator '?' can only be used in a function returning Result[_, E]`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    const fnErrType = fnRet.def.typeArgs[1]!;
+    if (!typesEqual(errType, fnErrType)) {
+      this.error(
+        `incompatible error type in '?': expected '${typeName(fnErrType)}', found '${typeName(errType)}'`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+
+    this.tryInfos.set(expr, {
+      resultType: innerType,
+      okType,
+      errType,
+      fnRetType: fnRet,
+    });
+    return okType;
+  }
+
+  /**
+   * `expr as Target`: a numeric/char conversion checked against CAST_TARGETS.
+   * Casts never involve heap types, so lowering needs no RC handling.
+   */
+  private checkCastExpr(expr: CastExpr): RhoType {
+    const targetType = this.resolveTypeExpr(expr.targetType);
+    const fromType = this.checkExpr(expr.expr, undefined);
+    if (targetType.kind === "error") return targetType;
+    if (fromType.kind === "error") return fromType;
+
+    // Function values are heap identities with no numeric meaning; `as` is
+    // defined only between numeric types and char/byte.
+    if (targetType.kind === "fn" || fromType.kind === "fn") {
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': function types cannot be cast with 'as'`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+
+    // A castable scalar: i32, i64, f32, f64, byte, char. bool/string/unit and
+    // every heap type are excluded, in either position of the cast.
+    const castable = (t: RhoType): t is PrimType =>
+      t.kind === "prim" && CAST_TARGETS[t.name] !== undefined;
+
+    if (castable(fromType) && castable(targetType)) {
+      const from = fromType.name;
+      const to = targetType.name;
+
+      if (from === to) {
+        // Identity cast on a scalar type (`x as i32` when x is already i32).
+        return targetType;
+      }
+
+      const targets = CAST_TARGETS[from];
+      if (targets !== undefined && targets.includes(to)) {
+        return targetType;
+      }
+
+      // Specific, actionable reasons for the pairs people are most likely to try.
+      if (to === "char" && (from === "i32" || from === "i64")) {
+        this.error(
+          `cannot cast '${from}' to 'char': a char must stay a valid Unicode scalar value; cast to byte first for the Latin-1 range`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+      if (to === "char" && (from === "f32" || from === "f64")) {
+        this.error(
+          `cannot cast '${from}' to 'char': only byte can be cast to char (Latin-1)`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+      if (from === "char" && (to === "f32" || to === "f64")) {
+        this.error(
+          `cannot cast 'char' to '${to}': cast to i32 first`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}'`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+
+    this.error(
+      `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': casts are only defined between numeric types and char/byte`,
+      expr.span,
+    );
+    return { kind: "error" };
+  }
+
+  private resolveEnumCtor(
+    enumName: string,
+    variantName: string,
+    span: Span,
+    expected?: RhoType,
+  ): EnumCtorInfo | undefined {
+    const type = this.ctx.lookup(enumName);
+    if (type === undefined || type.kind !== "enum") {
+      // A user-generic enum referenced by its bare name resolves against the
+      // expected type, the only place the type arguments can come from.
+      const genericDecl = this.genericEnums.get(enumName);
+      if (genericDecl !== undefined) {
+        if (
+          expected !== undefined &&
+          expected.kind === "enum" &&
+          expected.def.genericBase === enumName
+        ) {
+          const def = expected.def;
+          const index = def.variants.findIndex((v) => v.name === variantName);
+          if (index === -1) {
+            this.error(`enum '${def.name}' has no variant '${variantName}'`, span);
+            return undefined;
+          }
+          return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
+        }
+        this.error(
+          `cannot infer the type arguments of generic enum '${enumName}' for '${enumName}::${variantName}'; add a type annotation mentioning '${enumName}[...]'`,
+          span,
+        );
+        return undefined;
+      }
+      this.error(`unknown enum '${enumName}'`, span);
+      return undefined;
+    }
+    const index = type.def.variants.findIndex((v) => v.name === variantName);
+    if (index === -1) {
+      this.error(
+        `enum '${enumName}' has no variant '${variantName}'`,
+        span,
+      );
+      return undefined;
+    }
+    const payloadTypes = type.def.variants[index]!.payloads;
+    return { def: type.def, variantIndex: index, payloadTypes };
+  }
+
+  /** `"${a + 1}"`: every embedded expression must be of a type that can be written as text. */
+  private checkInterpStringExpr(expr: InterpStringExpr): RhoType {
+    for (const part of expr.parts) {
+      if (part.kind !== "expr") continue;
+      const type = this.checkExpr(part.expr, undefined);
+      if (type.kind === "error") continue;
+      if (!isFormattable(type)) {
+        this.error(
+          `cannot put a value of type '${typeName(type)}' in a string; only numbers, bool, char and string can be embedded`,
+          part.expr.span,
+        );
+      }
+    }
+    return this.ctx.string;
+  }
+
+  /**
+   * Shared operand rule of a binary operator and its compound `op=` form:
+   * validates the operand types and returns the result type. `& | ^` require
+   * two int-like operands of the same type; `<< >>` require an int-like left
+   * operand and an int-like count of any int type; the remaining arithmetic
+   * operators follow the numeric rules (`%` is integer-only). The result type
+   * is the left operand's type throughout.
+   */
+  private checkArithOperands(op: BinaryOp, leftType: RhoType, rightType: RhoType, span: Span): RhoType {
+    if (leftType.kind === "error") return leftType;
+    if (rightType.kind === "error") return rightType;
+
+    if (op === "&" || op === "|" || op === "^") {
+      if (!isIntLike(leftType) || !isIntLike(rightType)) {
+        this.error(
+          `operator '${op}' requires integer operands (i32, i64 or byte), found '${typeName(leftType)}' and '${typeName(rightType)}'`,
+          span,
+        );
+        return { kind: "error" };
+      }
+      if (!typesEqual(leftType, rightType)) {
+        this.error(
+          `mismatched operand types for '${op}': '${typeName(leftType)}' and '${typeName(rightType)}'`,
+          span,
+        );
+        return { kind: "error" };
+      }
+      return leftType;
+    }
+
+    if (op === "<<" || op === ">>") {
+      if (!isIntLike(leftType)) {
+        this.error(
+          `left operand of '${op}' must be an integer (i32, i64 or byte), found '${typeName(leftType)}'`,
+          span,
+        );
+        return { kind: "error" };
+      }
+      if (!isIntLike(rightType)) {
+        this.error(
+          `shift count of '${op}' must be an integer (i32, i64 or byte), found '${typeName(rightType)}'`,
+          span,
+        );
+        return { kind: "error" };
+      }
+      return leftType;
+    }
+
+    if (op === "%") {
+      if (!isIntLike(leftType) || !isIntLike(rightType)) {
+        this.error(
+          `operator '%' requires integer operands (i32, i64 or byte), found '${typeName(leftType)}' and '${typeName(rightType)}'`,
+          span,
+        );
+        return { kind: "error" };
+      }
+    } else if (!isNumeric(leftType) || !isNumeric(rightType)) {
+      this.error(
+        `operator '${op}' requires numeric operands, found '${typeName(leftType)}' and '${typeName(rightType)}'`,
+        span,
+      );
+      return { kind: "error" };
+    }
+
+    if (!typesEqual(leftType, rightType)) {
+      this.error(
+        `mismatched operand types for '${op}': '${typeName(leftType)}' and '${typeName(rightType)}'`,
+        span,
+      );
+      return { kind: "error" };
+    }
+    return leftType;
+  }
+
+  /**
+   * Type rule for a compound assignment `place op= value`: the operands must be
+   * compatible exactly as the corresponding binary operator requires. Numbers
+   * accept every compound operator, strings accept only `+=`.
+   */
+  private checkCompoundAssign(op: AssignOp, placeType: RhoType, valueType: RhoType, span: Span): void {
+    if (op === "=" || placeType.kind === "error" || valueType.kind === "error") return;
+    if (op === "+=" && placeType.kind === "prim" && placeType.name === "string") {
+      if (!typesEqual(valueType, placeType)) {
+        this.error(
+          `cannot concatenate 'string' and '${typeName(valueType)}' with '+='; embed the value in a string with "\${...}"`,
+          span,
+        );
+      }
+      return;
+    }
+    const binaryOp = COMPOUND_BINARY_OP[op];
+    if (binaryOp === undefined) return;
+    this.checkArithOperands(binaryOp, placeType, valueType, span);
+  }
+
+  private checkUnaryExpr(expr: UnaryExpr, expected: RhoType | undefined): RhoType {
+    if (expr.op === "-") {
+      const operandType = this.checkExpr(expr.operand, expected);
+      if (operandType.kind === "error") return operandType;
+      if (!isNumeric(operandType)) {
+        this.error(
+          `cannot negate value of type '${typeName(operandType)}'`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+      return operandType;
+    }
+    // '!'
+    const operandType = this.checkExpr(expr.operand, this.ctx.bool);
+    if (operandType.kind === "error") return operandType;
+    return this.unify(operandType, this.ctx.bool, expr.operand.span, "operand of '!'");
+  }
+
+  private checkBinaryExpr(expr: BinaryExpr, expected: RhoType | undefined): RhoType {
+    const op = expr.op;
+    const resultSpan = expr.span;
+
+    if (op === "&&" || op === "||") {
+      const leftType = this.checkExpr(expr.left, this.ctx.bool);
+      const rightType = this.checkExpr(expr.right, this.ctx.bool);
+      this.unify(leftType, this.ctx.bool, expr.left.span, `left operand of '${op}'`);
+      this.unify(rightType, this.ctx.bool, expr.right.span, `right operand of '${op}'`);
+      return this.ctx.bool;
+    }
+
+    if (op === "==" || op === "!=") {
+      const leftType = this.checkExpr(expr.left, undefined);
+      const rightType = this.checkExpr(expr.right, leftType);
+      if (leftType.kind === "error" || rightType.kind === "error") {
+        return this.ctx.bool;
+      }
+      if (leftType.kind === "fn" || rightType.kind === "fn") {
+        this.error("function values cannot be compared", resultSpan);
+        return { kind: "error" };
+      }
+      if (
+        !typesEqual(leftType, rightType) ||
+        !(isNumeric(leftType) || leftType.kind === "prim")
+      ) {
+        this.error(
+          `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
+          resultSpan,
+        );
+        return { kind: "error" };
+      }
+      if (leftType.kind === "prim" && leftType.name === "unit") {
+        this.error("cannot compare unit values", resultSpan);
+        return { kind: "error" };
+      }
+      return this.ctx.bool;
+    }
+
+    if (op === "<" || op === "<=" || op === ">" || op === ">=") {
+      const leftType = this.checkExpr(expr.left, undefined);
+      const rightType = this.checkExpr(expr.right, leftType);
+      if (leftType.kind === "error" || rightType.kind === "error") {
+        return this.ctx.bool;
+      }
+      const comparable =
+        (isNumeric(leftType) && isNumeric(rightType)) ||
+        (leftType.kind === "prim" &&
+          rightType.kind === "prim" &&
+          leftType.name === "char" &&
+          rightType.name === "char");
+      if (!comparable || !typesEqual(leftType, rightType)) {
+        this.error(
+          `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
+          resultSpan,
+        );
+        return { kind: "error" };
+      }
+      return this.ctx.bool;
+    }
+
+    // Arithmetic and bitwise: + - * / % & | ^ << >>
+    const passExpected = expected !== undefined && isNumeric(expected) ? expected : undefined;
+    const leftType = this.checkExpr(expr.left, passExpected);
+    if (op === "+" && leftType.kind === "prim" && leftType.name === "string") {
+      // Concatenation
+      const rightType = this.checkExpr(expr.right, this.ctx.string);
+      if (rightType.kind !== "error" && !typesEqual(rightType, this.ctx.string)) {
+        this.error(
+          `cannot concatenate 'string' and '${typeName(rightType)}' with '+'; embed the value in a string with "\${...}"`,
+          expr.right.span,
+        );
+      }
+      return this.ctx.string;
+    }
+    // A shift count is not coerced to the left operand's type: any int type is
+    // accepted, so integer literals stay i32 even next to an i64 left operand.
+    const rightType =
+      op === "<<" || op === ">>"
+        ? this.checkExpr(expr.right, this.ctx.i32)
+        : this.checkExpr(expr.right, leftType);
+    if (leftType.kind === "error" || rightType.kind === "error") {
+      return leftType.kind === "error" ? leftType : rightType;
+    }
+
+    return this.checkArithOperands(op, leftType, rightType, resultSpan);
+  }
+
+  private checkCallExpr(expr: CallExpr, expected: RhoType | undefined): RhoType {
+    // Method call: receiver.method(args...)
+    if (expr.callee.kind === "FieldExpr") {
+      return this.checkMethodCallExpr(expr, expr.callee, expected);
+    }
+
+    // Enum variant construction: Some(x), Option::Some(x), Ok(x), Result::Ok(x), Err(e), Result::Err(e)
+    if (expr.callee.kind === "IdentExpr") {
+      const name = (expr.callee as IdentExpr).name;
+      // Built-in Option / Result constructors (when not shadowed by user enum/fn)
+      if (!this.functions.has(name) && !this.variantIndex.has(name)) {
+        if (name === "Some") {
+          return this.checkBuiltinOptionSome(expr, expected);
+        }
+        if (name === "Ok" || name === "Err") {
+          return this.checkBuiltinResultCtor(expr, name, expected);
+        }
+      }
+      // Built-in runtime functions
+      const builtinRet = this.tryCheckBuiltinFn(expr, name, expected);
+      if (builtinRet !== undefined) {
+        return builtinRet;
+      }
+
+      const candidates = this.variantIndex.get(name);
+      // Unqualified variant call only when it is not a function name.
+      // Candidates are scoped to the current module: an imported module's
+      // enum variants must be written qualified (vector::Color::Red(x)).
+      if (candidates !== undefined && !this.functions.has(name)) {
+        const visible = candidates.filter((c) => this.variantVisibleInModule(c.def));
+        if (visible.length > 0) {
+          return this.checkEnumCtorCall(expr, visible, expected);
+        }
+      }
+      // Generic function call: type parameters are inferred from the arguments.
+      const genericFn = this.genericFns.get(name);
+      if (genericFn !== undefined && !this.functions.has(name)) {
+        return this.checkGenericFnCall(expr, genericFn, expected);
+      }
+    } else if (expr.callee.kind === "PathExpr" && expr.callee.segments.length === 2) {
+      const path = expr.callee as PathExpr;
+      const enumName = path.segments[0]!;
+      const variantName = path.segments[1]!;
+      if (enumName === "Option" && variantName === "Some") {
+        return this.checkBuiltinOptionSome(expr, expected);
+      }
+      if (enumName === "Result" && (variantName === "Ok" || variantName === "Err")) {
+        return this.checkBuiltinResultCtor(expr, variantName, expected);
+      }
+      const info = this.resolveEnumCtor(enumName, variantName, expr.callee.span, expected);
+      if (info === undefined) return { kind: "error" };
+      return this.checkEnumCtorCallWithInfo(expr, info);
+    }
+
+    // Call through a function-typed value: the callee is any expression whose
+    // type is `(params) -> ret` (a closure, a function value, a fn-typed
+    // local, field, or call result). Lowered to call_indirect.
+    if (expr.callee.kind !== "IdentExpr" && expr.callee.kind !== "PathExpr") {
+      const calleeType = this.checkExpr(expr.callee, undefined);
+      if (calleeType.kind === "fn") {
+        return this.checkFnValueCall(expr, calleeType);
+      }
+      if (calleeType.kind !== "error") {
+        this.error(
+          `value of type '${typeName(calleeType)}' is not callable`,
+          expr.callee.span,
+        );
+      }
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return calleeType.kind === "error" ? calleeType : { kind: "error" };
+    }
+
+    const name = expr.callee.kind === "IdentExpr" ? (expr.callee as IdentExpr).name : "";
+    const sig = name !== "" ? this.functions.get(name) : undefined;
+    if (sig === undefined) {
+      if (expr.callee.kind === "IdentExpr") {
+        const local = this.lookupLocal(name);
+        if (local !== undefined) {
+          if (local.type.kind === "fn") {
+            return this.checkFnValueCall(expr, local.type);
+          }
+          this.error(
+            `value of type '${typeName(local.type)}' is not callable`,
+            expr.callee.span,
+          );
+        } else {
+          this.error(`undefined function '${name}'`, expr.callee.span);
+        }
+      } else {
+        this.error("only calls to named functions, methods, or function values are supported", expr.callee.span);
+      }
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return { kind: "error" };
+    }
+
+    if (expr.args.length !== sig.params.length) {
+      this.error(
+        `function '${name}' expects ${sig.params.length} argument(s), found ${expr.args.length}`,
+        expr.span,
+      );
+    }
+    const count = Math.min(expr.args.length, sig.params.length);
+    for (let i = 0; i < count; i++) {
+      const param = sig.params[i]!;
+      const argType = this.checkExpr(expr.args[i]!, param.type);
+      this.unify(argType, param.type, expr.args[i]!.span, `argument ${i + 1} of '${name}'`);
+    }
+    for (let i = count; i < expr.args.length; i++) {
+      this.checkExpr(expr.args[i]!, undefined);
+    }
+    return sig.returnType;
+  }
+
+  /** Check a call whose callee is a value of function type against that type. */
+  private checkFnValueCall(expr: CallExpr, fnType: FnType): RhoType {
+    // Check the callee expression itself so its type is recorded (and any
+    // capture it performs is accounted); direct calls skip this, value calls
+    // need it because the callee is an ordinary expression.
+    const calleeType = this.checkExpr(expr.callee, fnType);
+    this.unify(calleeType, fnType, expr.callee.span, "called value");
+    if (expr.args.length !== fnType.params.length) {
+      this.error(
+        `function of type '${typeName(fnType)}' expects ${fnType.params.length} argument(s), found ${expr.args.length}`,
+        expr.span,
+      );
+    }
+    const count = Math.min(expr.args.length, fnType.params.length);
+    for (let i = 0; i < count; i++) {
+      const paramType = fnType.params[i]!;
+      const argType = this.checkExpr(expr.args[i]!, paramType);
+      this.unify(argType, paramType, expr.args[i]!.span, `argument ${i + 1} of function call`);
+    }
+    for (let i = count; i < expr.args.length; i++) {
+      this.checkExpr(expr.args[i]!, undefined);
+    }
+    this.fnCalls.set(expr, { paramTypes: fnType.params, retType: fnType.ret });
+    return fnType.ret;
+  }
+
+  private checkBuiltinOptionSome(expr: CallExpr, expected: RhoType | undefined): RhoType {
+    if (expr.args.length !== 1) {
+      this.error(`Option::Some expects 1 argument, found ${expr.args.length}`, expr.span);
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    const expectedInner =
+      expected !== undefined && expected.kind === "enum" && expected.def.genericBase === "Option"
+        ? expected.def.typeArgs?.[0]
+        : undefined;
+    const argType = this.checkExpr(expr.args[0]!, expectedInner);
+    if (argType.kind === "error") return argType;
+    const inner = expectedInner ?? argType;
+    if (expectedInner !== undefined) {
+      this.unify(argType, expectedInner, expr.args[0]!.span, "Option::Some payload");
+    }
+    const optType = this.ctx.getOrCreateOption(inner);
+    this.enumCtors.set(expr, { def: optType.def, variantIndex: 0, payloadTypes: [inner] });
+    return optType;
+  }
+
+  private checkBuiltinResultCtor(
+    expr: CallExpr,
+    variant: "Ok" | "Err",
+    expected: RhoType | undefined,
+  ): RhoType {
+    if (expr.args.length !== 1) {
+      this.error(`Result::${variant} expects 1 argument, found ${expr.args.length}`, expr.span);
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    let resExpected: EnumType | undefined;
+    if (expected !== undefined && expected.kind === "enum" && expected.def.genericBase === "Result") {
+      resExpected = expected;
+    } else if (
+      this.fnCtx !== undefined &&
+      this.fnCtx.sig.returnType.kind === "enum" &&
+      this.fnCtx.sig.returnType.def.genericBase === "Result"
+    ) {
+      resExpected = this.fnCtx.sig.returnType;
+    }
+
+    const variantIndex = variant === "Ok" ? 0 : 1;
+    const expPayload = resExpected?.def.typeArgs?.[variantIndex];
+    const argType = this.checkExpr(expr.args[0]!, expPayload);
+    if (argType.kind === "error") return argType;
+
+    let okType: RhoType;
+    let errType: RhoType;
+    if (resExpected !== undefined && resExpected.def.typeArgs?.length === 2) {
+      okType = resExpected.def.typeArgs[0]!;
+      errType = resExpected.def.typeArgs[1]!;
+      this.unify(argType, variant === "Ok" ? okType : errType, expr.args[0]!.span, `Result::${variant} payload`);
+    } else if (variant === "Ok") {
+      okType = argType;
+      errType = this.ctx.i32;
+    } else {
+      okType = this.ctx.i32;
+      errType = argType;
+    }
+
+    const resType = this.ctx.getOrCreateResult(okType, errType);
+    this.enumCtors.set(expr, {
+      def: resType.def,
+      variantIndex,
+      payloadTypes: [variant === "Ok" ? okType : errType],
+    });
+    return resType;
+  }
+
+  private checkMethodCallExpr(
+    expr: CallExpr,
+    callee: FieldExpr,
+    _expected: RhoType | undefined,
+  ): RhoType {
+    const recvType = this.checkExpr(callee.object, undefined);
+    if (recvType.kind === "error") {
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return recvType;
+    }
+    const methodName = callee.field;
+
+    // Built-in collection / string methods
+    if (recvType.kind === "array") {
+      if (methodName === "push" && expr.args.length === 1) {
+        const vt = this.checkExpr(expr.args[0]!, recvType.elem);
+        this.unify(vt, recvType.elem, expr.args[0]!.span, "Array.push value");
+        this.builtinCalls.set(expr, { kind: "array_push", isMethod: true, typeArgs: [recvType.elem] });
+        return this.ctx.unit;
+      }
+      if (methodName === "pop" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "array_pop", isMethod: true, typeArgs: [recvType.elem] });
+        return recvType.elem;
+      }
+      if (methodName === "get" && expr.args.length === 1) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.get index");
+        this.builtinCalls.set(expr, { kind: "array_get", isMethod: true, typeArgs: [recvType.elem] });
+        return recvType.elem;
+      }
+      if (methodName === "set" && expr.args.length === 2) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.set index");
+        const vt = this.checkExpr(expr.args[1]!, recvType.elem);
+        this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.set value");
+        this.builtinCalls.set(expr, { kind: "array_set", isMethod: true, typeArgs: [recvType.elem] });
+        return this.ctx.unit;
+      }
+      if (methodName === "len" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "array_len", isMethod: true, typeArgs: [recvType.elem] });
+        return this.ctx.i32;
+      }
+    }
+    if (recvType.kind === "bytes") {
+      if (methodName === "push" && expr.args.length === 1) {
+        const vt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+          this.unify(vt, this.ctx.i32, expr.args[0]!.span, "Bytes.push value");
+        }
+        this.builtinCalls.set(expr, { kind: "bytes_push", isMethod: true });
+        return this.ctx.unit;
+      }
+      if (methodName === "get" && expr.args.length === 1) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.get index");
+        this.builtinCalls.set(expr, { kind: "bytes_get", isMethod: true });
+        return this.ctx.i32;
+      }
+      if (methodName === "len" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "bytes_len", isMethod: true });
+        return this.ctx.i32;
+      }
+    }
+    if (recvType.kind === "map") {
+      if (methodName === "set" && expr.args.length === 2) {
+        const kt = this.checkExpr(expr.args[0]!, recvType.key);
+        this.unify(kt, recvType.key, expr.args[0]!.span, "Map.set key");
+        const vt = this.checkExpr(expr.args[1]!, recvType.val);
+        this.unify(vt, recvType.val, expr.args[1]!.span, "Map.set value");
+        this.builtinCalls.set(expr, { kind: "map_set", isMethod: true, typeArgs: [recvType.key, recvType.val] });
+        return this.ctx.unit;
+      }
+      if (methodName === "get" && expr.args.length === 1) {
+        const kt = this.checkExpr(expr.args[0]!, recvType.key);
+        this.unify(kt, recvType.key, expr.args[0]!.span, "Map.get key");
+        const optType = this.ctx.getOrCreateOption(recvType.val);
+        this.builtinCalls.set(expr, {
+          kind: "map_get",
+          isMethod: true,
+          typeArgs: [recvType.key, recvType.val],
+          optionType: optType,
+        });
+        return optType;
+      }
+      if (methodName === "has" && expr.args.length === 1) {
+        const kt = this.checkExpr(expr.args[0]!, recvType.key);
+        this.unify(kt, recvType.key, expr.args[0]!.span, "Map.has key");
+        this.builtinCalls.set(expr, { kind: "map_has", isMethod: true, typeArgs: [recvType.key, recvType.val] });
+        return this.ctx.bool;
+      }
+      if (methodName === "remove" && expr.args.length === 1) {
+        const kt = this.checkExpr(expr.args[0]!, recvType.key);
+        this.unify(kt, recvType.key, expr.args[0]!.span, "Map.remove key");
+        this.builtinCalls.set(expr, { kind: "map_remove", isMethod: true, typeArgs: [recvType.key, recvType.val] });
+        return this.ctx.bool;
+      }
+      if (methodName === "len" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "map_len", isMethod: true, typeArgs: [recvType.key, recvType.val] });
+        return this.ctx.i32;
+      }
+      // keys()/values() materialize a snapshot array of the table's live
+      // entries (slot order, i.e. hash-table order): iterating one is safe
+      // even when the body mutates the map.
+      if (methodName === "keys" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "map_keys", isMethod: true, typeArgs: [recvType.key, recvType.val] });
+        return { kind: "array", elem: recvType.key };
+      }
+      if (methodName === "values" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "map_values", isMethod: true, typeArgs: [recvType.key, recvType.val] });
+        return { kind: "array", elem: recvType.val };
+      }
+    }
+    if (recvType.kind === "set") {
+      if (methodName === "add" && expr.args.length === 1) {
+        const vt = this.checkExpr(expr.args[0]!, recvType.elem);
+        this.unify(vt, recvType.elem, expr.args[0]!.span, "Set.add value");
+        this.builtinCalls.set(expr, { kind: "set_add", isMethod: true, typeArgs: [recvType.elem] });
+        return this.ctx.unit;
+      }
+      if (methodName === "has" && expr.args.length === 1) {
+        const vt = this.checkExpr(expr.args[0]!, recvType.elem);
+        this.unify(vt, recvType.elem, expr.args[0]!.span, "Set.has value");
+        this.builtinCalls.set(expr, { kind: "set_has", isMethod: true, typeArgs: [recvType.elem] });
+        return this.ctx.bool;
+      }
+      if (methodName === "remove" && expr.args.length === 1) {
+        const vt = this.checkExpr(expr.args[0]!, recvType.elem);
+        this.unify(vt, recvType.elem, expr.args[0]!.span, "Set.remove value");
+        this.builtinCalls.set(expr, { kind: "set_remove", isMethod: true, typeArgs: [recvType.elem] });
+        return this.ctx.bool;
+      }
+      if (methodName === "len" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "set_len", isMethod: true, typeArgs: [recvType.elem] });
+        return this.ctx.i32;
+      }
+    }
+    if (recvType.kind === "prim" && recvType.name === "string") {
+      if (methodName === "len" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "str_len", isMethod: true });
+        return this.ctx.i32;
+      }
+      // chars() materializes a snapshot Array[char] of the string's Unicode
+      // scalar values (see `lowerFor` for the same law at loop entry).
+      if (methodName === "chars" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "str_chars", isMethod: true });
+        return { kind: "array", elem: this.ctx.char };
+      }
+      // char_at(i) takes a CHARACTER index (the positions chars() yields), not
+      // a byte offset; out of range — negative or past the last character — is
+      // None, never a trap.
+      if (methodName === "char_at" && expr.args.length === 1) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "String.char_at index");
+        const optType = this.ctx.getOrCreateOption(this.ctx.char);
+        this.builtinCalls.set(expr, { kind: "str_char_at", isMethod: true, optionType: optType });
+        return optType;
+      }
+      if (methodName === "chars_count" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "str_chars_count", isMethod: true });
+        return this.ctx.i32;
+      }
+    }
+
+    // User-defined impl / trait method
+    const tName = typeName(recvType);
+    let sig = this.methods.get(tName)?.get(methodName);
+    if (
+      sig === undefined &&
+      (recvType.kind === "struct" || recvType.kind === "enum")
+    ) {
+      // Methods of generic inherent impls materialize lazily per call site;
+      // a generic trait impl method (`impl Shape for Box[T]`) materializes
+      // the same way when no inherent method of the name exists.
+      sig = this.instantiateGenericMethod(recvType, methodName, callee.fieldSpan);
+      if (sig === undefined) {
+        sig = this.instantiateGenericTraitMethod(recvType, methodName, callee.fieldSpan);
+      }
+    }
+    if (sig === undefined) {
+      // A struct field holding a function value is callable through the
+      // receiver: `record.handler(5)`.
+      if (recvType.kind === "struct") {
+        const field = recvType.def.fields.find((f) => f.name === methodName);
+        if (field !== undefined && field.type.kind === "fn") {
+          return this.checkFnValueCall(expr, field.type);
+        }
+      }
+      this.error(`type '${tName}' has no method '${methodName}'`, callee.fieldSpan);
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+
+    // Static-dispatch law for type parameters: inside a generic body, a method
+    // call on a parameter declared with a bare type parameter (`s: T`) must be
+    // provided by one of that parameter's trait bounds. The requirement has to
+    // be written on the parameter list, not guessed from one instantiation.
+    if (callee.object.kind === "IdentExpr") {
+      const recvName = (callee.object as IdentExpr).name;
+      const recvLocal = this.lookupLocal(recvName);
+      const bounds = recvLocal !== undefined ? this.bareParamBoundsById.get(recvLocal.id) : undefined;
+      if (bounds !== undefined) {
+        const satisfied = sig.traitName !== undefined && bounds.traits.includes(sig.traitName);
+        if (!satisfied) {
+          if (sig.traitName !== undefined) {
+            this.error(
+              `type parameter '${bounds.typeParam}' has no bound requiring '${methodName}'; add ': ${sig.traitName}'`,
+              callee.fieldSpan,
+            );
+          } else {
+            this.error(
+              `type parameter '${bounds.typeParam}' has no bound providing '${methodName}'; a method on a type parameter must come from one of its trait bounds`,
+              callee.fieldSpan,
+            );
+          }
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+      }
+    }
+
+    const expectedArgCount = sig.params.length - 1;
+    if (expr.args.length !== expectedArgCount) {
+      this.error(
+        `method '${tName}::${methodName}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
+        expr.span,
+      );
+    }
+    const count = Math.min(expr.args.length, expectedArgCount);
+    for (let i = 0; i < count; i++) {
+      const param = sig.params[i + 1]!;
+      const argType = this.checkExpr(expr.args[i]!, param.type);
+      this.unify(argType, param.type, expr.args[i]!.span, `argument ${i + 1} of '${methodName}'`);
+    }
+    for (let i = count; i < expr.args.length; i++) {
+      this.checkExpr(expr.args[i]!, undefined);
+    }
+
+    this.methodCalls.set(expr, sig.name);
+    return sig.returnType;
+  }
+
+  private tryCheckBuiltinFn(
+    expr: CallExpr,
+    name: string,
+    expected: RhoType | undefined,
+  ): RhoType | undefined {
+    switch (name) {
+      case "weak_new": {
+        if (expr.args.length !== 1) {
+          this.error(`weak_new expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const argType = this.checkExpr(expr.args[0]!, undefined);
+        if (argType.kind === "error") return argType;
+        if (!isHeap(argType)) {
+          this.error(`weak_new requires a heap-allocated value, found '${typeName(argType)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "weak_new", isMethod: false, typeArgs: [argType] });
+        return { kind: "weak", inner: argType };
+      }
+      case "weak_upgrade": {
+        if (expr.args.length !== 1) {
+          this.error(`weak_upgrade expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const argType = this.checkExpr(expr.args[0]!, undefined);
+        if (argType.kind === "error") return argType;
+        if (argType.kind !== "weak") {
+          this.error(`weak_upgrade requires a weak[T] value, found '${typeName(argType)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        const optType = this.ctx.getOrCreateOption(argType.inner);
+        this.builtinCalls.set(expr, {
+          kind: "weak_upgrade",
+          isMethod: false,
+          typeArgs: [argType.inner],
+          optionType: optType,
+        });
+        return optType;
+      }
+      case "array_new": {
+        if (expr.args.length !== 0) {
+          this.error(`array_new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
+        this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
+        return { kind: "array", elem };
+      }
+      case "array_push": {
+        if (expr.args.length !== 2) {
+          this.error(`array_push expects 2 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, undefined);
+        if (at.kind !== "array") {
+          this.error(`array_push expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        const vt = this.checkExpr(expr.args[1]!, at.elem);
+        this.unify(vt, at.elem, expr.args[1]!.span, "array_push value");
+        this.builtinCalls.set(expr, { kind: "array_push", isMethod: false, typeArgs: [at.elem] });
+        return this.ctx.unit;
+      }
+      case "array_pop": {
+        if (expr.args.length !== 1) {
+          this.error(`array_pop expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, undefined);
+        if (at.kind !== "array") {
+          this.error(`array_pop expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "array_pop", isMethod: false, typeArgs: [at.elem] });
+        return at.elem;
+      }
+      case "array_get": {
+        if (expr.args.length !== 2) {
+          this.error(`array_get expects 2 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, undefined);
+        if (at.kind !== "array") {
+          this.error(`array_get expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "array_get index");
+        this.builtinCalls.set(expr, { kind: "array_get", isMethod: false, typeArgs: [at.elem] });
+        return at.elem;
+      }
+      case "array_set": {
+        if (expr.args.length !== 3) {
+          this.error(`array_set expects 3 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, undefined);
+        if (at.kind !== "array") {
+          this.error(`array_set expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "array_set index");
+        const vt = this.checkExpr(expr.args[2]!, at.elem);
+        this.unify(vt, at.elem, expr.args[2]!.span, "array_set value");
+        this.builtinCalls.set(expr, { kind: "array_set", isMethod: false, typeArgs: [at.elem] });
+        return this.ctx.unit;
+      }
+      case "array_len": {
+        if (expr.args.length !== 1) {
+          this.error(`array_len expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, undefined);
+        if (at.kind !== "array") {
+          this.error(`array_len expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "array_len", isMethod: false, typeArgs: [at.elem] });
+        return this.ctx.i32;
+      }
+      case "bytes_new": {
+        if (expr.args.length !== 0) {
+          this.error(`bytes_new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "bytes_new", isMethod: false });
+        return this.ctx.bytes;
+      }
+      case "bytes_push": {
+        if (expr.args.length !== 2) {
+          this.error(`bytes_push expects 2 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_push receiver");
+        const vt = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+          this.unify(vt, this.ctx.i32, expr.args[1]!.span, "bytes_push value");
+        }
+        this.builtinCalls.set(expr, { kind: "bytes_push", isMethod: false });
+        return this.ctx.unit;
+      }
+      case "bytes_get": {
+        if (expr.args.length !== 2) {
+          this.error(`bytes_get expects 2 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_get receiver");
+        const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "bytes_get index");
+        this.builtinCalls.set(expr, { kind: "bytes_get", isMethod: false });
+        return this.ctx.i32;
+      }
+      case "bytes_len": {
+        if (expr.args.length !== 1) {
+          this.error(`bytes_len expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_len receiver");
+        this.builtinCalls.set(expr, { kind: "bytes_len", isMethod: false });
+        return this.ctx.i32;
+      }
+      case "map_new": {
+        if (expr.args.length !== 0) {
+          this.error(`map_new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
+        const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
+        this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
+        return { kind: "map", key, val };
+      }
+      case "map_set": {
+        if (expr.args.length !== 3) {
+          this.error(`map_set expects 3 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_set expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        const kt = this.checkExpr(expr.args[1]!, mt.key);
+        this.unify(kt, mt.key, expr.args[1]!.span, "map_set key");
+        const vt = this.checkExpr(expr.args[2]!, mt.val);
+        this.unify(vt, mt.val, expr.args[2]!.span, "map_set value");
+        this.builtinCalls.set(expr, { kind: "map_set", isMethod: false, typeArgs: [mt.key, mt.val] });
+        return this.ctx.unit;
+      }
+      case "map_get": {
+        if (expr.args.length !== 2) {
+          this.error(`map_get expects 2 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_get expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        const kt = this.checkExpr(expr.args[1]!, mt.key);
+        this.unify(kt, mt.key, expr.args[1]!.span, "map_get key");
+        const optType = this.ctx.getOrCreateOption(mt.val);
+        this.builtinCalls.set(expr, {
+          kind: "map_get",
+          isMethod: false,
+          typeArgs: [mt.key, mt.val],
+          optionType: optType,
+        });
+        return optType;
+      }
+      case "map_has": {
+        if (expr.args.length !== 2) {
+          this.error(`map_has expects 2 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_has expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        const kt = this.checkExpr(expr.args[1]!, mt.key);
+        this.unify(kt, mt.key, expr.args[1]!.span, "map_has key");
+        this.builtinCalls.set(expr, { kind: "map_has", isMethod: false, typeArgs: [mt.key, mt.val] });
+        return this.ctx.bool;
+      }
+      case "map_len": {
+        if (expr.args.length !== 1) {
+          this.error(`map_len expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_len expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "map_len", isMethod: false, typeArgs: [mt.key, mt.val] });
+        return this.ctx.i32;
+      }
+      case "map_remove": {
+        if (expr.args.length !== 2) {
+          this.error(`map_remove expects 2 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_remove expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        const kt = this.checkExpr(expr.args[1]!, mt.key);
+        this.unify(kt, mt.key, expr.args[1]!.span, "map_remove key");
+        this.builtinCalls.set(expr, { kind: "map_remove", isMethod: false, typeArgs: [mt.key, mt.val] });
+        return this.ctx.bool;
+      }
+      case "set_new": {
+        if (expr.args.length !== 0) {
+          this.error(`set_new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
+        this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
+        return { kind: "set", elem };
+      }
+      case "set_add": {
+        if (expr.args.length !== 2) {
+          this.error(`set_add expects 2 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, undefined);
+        if (st.kind !== "set") {
+          this.error(`set_add expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        const vt = this.checkExpr(expr.args[1]!, st.elem);
+        this.unify(vt, st.elem, expr.args[1]!.span, "set_add value");
+        this.builtinCalls.set(expr, { kind: "set_add", isMethod: false, typeArgs: [st.elem] });
+        return this.ctx.unit;
+      }
+      case "set_has": {
+        if (expr.args.length !== 2) {
+          this.error(`set_has expects 2 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, undefined);
+        if (st.kind !== "set") {
+          this.error(`set_has expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        const vt = this.checkExpr(expr.args[1]!, st.elem);
+        this.unify(vt, st.elem, expr.args[1]!.span, "set_has value");
+        this.builtinCalls.set(expr, { kind: "set_has", isMethod: false, typeArgs: [st.elem] });
+        return this.ctx.bool;
+      }
+      case "set_len": {
+        if (expr.args.length !== 1) {
+          this.error(`set_len expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, undefined);
+        if (st.kind !== "set") {
+          this.error(`set_len expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "set_len", isMethod: false, typeArgs: [st.elem] });
+        return this.ctx.i32;
+      }
+      case "set_remove": {
+        if (expr.args.length !== 2) {
+          this.error(`set_remove expects 2 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, undefined);
+        if (st.kind !== "set") {
+          this.error(`set_remove expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        const vt = this.checkExpr(expr.args[1]!, st.elem);
+        this.unify(vt, st.elem, expr.args[1]!.span, "set_remove value");
+        this.builtinCalls.set(expr, { kind: "set_remove", isMethod: false, typeArgs: [st.elem] });
+        return this.ctx.bool;
+      }
+      case "map_keys":
+      case "map_values": {
+        // keys()/values() return a snapshot Array[K] / Array[V] of the live
+        // entries in slot order (hash-table order, deliberately unspecified).
+        const wantKeys = name === "map_keys";
+        if (expr.args.length !== 1) {
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`${name} expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: wantKeys ? "map_keys" : "map_values", isMethod: false, typeArgs: [mt.key, mt.val] });
+        return { kind: "array", elem: wantKeys ? mt.key : mt.val };
+      }
+      case "str_len": {
+        if (expr.args.length !== 1) {
+          this.error(`str_len expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, this.ctx.string);
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "str_len argument");
+        this.builtinCalls.set(expr, { kind: "str_len", isMethod: false });
+        return this.ctx.i32;
+      }
+      case "str_chars": {
+        if (expr.args.length !== 1) {
+          this.error(`str_chars expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, this.ctx.string);
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "str_chars argument");
+        this.builtinCalls.set(expr, { kind: "str_chars", isMethod: false });
+        return { kind: "array", elem: this.ctx.char };
+      }
+      case "str_char_at": {
+        if (expr.args.length !== 2) {
+          this.error(`str_char_at expects 2 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, this.ctx.string);
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "str_char_at argument");
+        const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "str_char_at index");
+        const optType = this.ctx.getOrCreateOption(this.ctx.char);
+        this.builtinCalls.set(expr, { kind: "str_char_at", isMethod: false, optionType: optType });
+        return optType;
+      }
+      case "str_chars_count": {
+        if (expr.args.length !== 1) {
+          this.error(`str_chars_count expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, this.ctx.string);
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "str_chars_count argument");
+        this.builtinCalls.set(expr, { kind: "str_chars_count", isMethod: false });
+        return this.ctx.i32;
+      }
+      case "print":
+      case "println":
+      case "eprint":
+      case "eprintln": {
+        // A function of the same name in the program takes precedence.
+        if (this.functions.has(name)) return undefined;
+        if (expr.args.length > 1) {
+          this.error(`${name} takes at most 1 argument, found ${expr.args.length}`, expr.span);
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        let argType: RhoType | undefined;
+        if (expr.args.length === 1) {
+          argType = this.checkExpr(expr.args[0]!, undefined);
+          if (argType.kind === "error") {
+            argType = undefined;
+          } else if (!isFormattable(argType)) {
+            this.error(
+              `cannot write a value of type '${typeName(argType)}' with '${name}'; only numbers, bool, char and string can be written`,
+              expr.args[0]!.span,
+            );
+          }
+        }
+        const info: BuiltinCallInfo = { kind: "print", isMethod: false };
+        if (argType !== undefined) info.argType = argType;
+        this.builtinCalls.set(expr, info);
+        return this.ctx.unit;
+      }
+      case "read_line": {
+        // A function of the same name in the program takes precedence.
+        if (this.functions.has(name)) return undefined;
+        if (expr.args.length !== 0) {
+          this.error(`read_line expects 0 arguments, found ${expr.args.length}`, expr.span);
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "read_line", isMethod: false });
+        return this.ctx.string;
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  private checkEnumCtorCall(
+    expr: CallExpr,
+    candidates: { def: EnumDef; variantIndex: number }[],
+    expected: RhoType | undefined,
+  ): RhoType {
+    // Prefer a candidate matching the expected type (generic instantiations
+    // share variant names across argument sets), then one whose payload arity
+    // matches the argument count.
+    const expectedDef =
+      expected !== undefined && expected.kind === "enum"
+        ? candidates.find((c) => c.def === expected.def)
+        : undefined;
+    const matching = candidates.find(
+      (c) => c.def.variants[c.variantIndex]!.payloads.length === expr.args.length,
+    );
+    let chosen = expectedDef ?? matching ?? candidates[0]!;
+    // An unqualified variant of a user-generic enum with several same-arity
+    // instantiations and no expected type is genuinely ambiguous.
+    if (
+      expectedDef === undefined &&
+      chosen.def.genericBase !== undefined &&
+      this.genericEnums.has(chosen.def.genericBase)
+    ) {
+      const arityMatches = candidates.filter(
+        (c) => c.def.variants[c.variantIndex]!.payloads.length === expr.args.length,
+      );
+      const distinct = new Set(arityMatches.map((c) => c.def));
+      if (distinct.size > 1) {
+        const names = [...distinct].map((d) => `'${d.name}'`).join(", ");
+        this.error(
+          `variant '${chosen.def.variants[chosen.variantIndex]!.name}' is ambiguous between ${names}; add a type annotation to pick the instantiation`,
+          expr.span,
+        );
+        for (const arg of expr.args) this.checkExpr(arg, undefined);
+        return { kind: "error" };
+      }
+      if (arityMatches.length > 0) chosen = arityMatches[0]!;
+    }
+    const info: EnumCtorInfo = {
+      def: chosen.def,
+      variantIndex: chosen.variantIndex,
+      payloadTypes: chosen.def.variants[chosen.variantIndex]!.payloads,
+    };
+    return this.checkEnumCtorCallWithInfo(expr, info);
+  }
+
+  private checkEnumCtorCallWithInfo(expr: CallExpr, info: EnumCtorInfo): RhoType {
+    const variant = info.def.variants[info.variantIndex]!;
+    const payloads = variant.payloads;
+
+    if (payloads.length === 0) {
+      if (expr.args.length !== 0) {
+        this.error(
+          `variant '${info.def.name}::${variant.name}' takes no payload`,
+          expr.span,
+        );
+        for (const arg of expr.args) this.checkExpr(arg, undefined);
+      }
+    } else {
+      if (expr.args.length !== payloads.length) {
+        this.error(
+          `variant '${info.def.name}::${variant.name}' expects ${payloads.length} payload value(s), found ${expr.args.length}`,
+          expr.span,
+        );
+      }
+      const count = Math.min(expr.args.length, payloads.length);
+      for (let i = 0; i < count; i++) {
+        const argType = this.checkExpr(expr.args[i]!, payloads[i]);
+        this.unify(argType, payloads[i]!, expr.args[i]!.span, `payload ${i + 1} of '${info.def.name}::${variant.name}'`);
+      }
+      for (let i = count; i < expr.args.length; i++) {
+        this.checkExpr(expr.args[i]!, undefined);
+      }
+    }
+
+    this.enumCtors.set(expr, info);
+    return { kind: "enum", def: info.def };
+  }
+
+  private checkFieldExpr(expr: FieldExpr): RhoType {
+    const objectType = this.checkExpr(expr.object, undefined);
+    if (objectType.kind === "error") return objectType;
+    if (objectType.kind !== "struct") {
+      // A user impl method (inherent or trait) on a primitive, enum, array,
+      // ... receiver becomes a method value over a by-value receiver copy.
+      const sig = this.methods.get(typeName(objectType))?.get(expr.field);
+      if (sig !== undefined) {
+        return this.makeMethodValue(expr, objectType, sig);
+      }
+      // Builtin collection methods are not first-class: `arr.push` alone is an
+      // error (they mutate their receiver in place, which a by-value capture
+      // cannot express).
+      if (BUILTIN_METHOD_NAMES.has(expr.field)) {
+        this.error(
+          `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
+          expr.fieldSpan,
+        );
+        return { kind: "error" };
+      }
+      this.error(
+        `cannot access field '${expr.field}' on non-struct type '${typeName(objectType)}'`,
+        expr.fieldSpan,
+      );
+      return { kind: "error" };
+    }
+    const field = objectType.def.fields.find((f) => f.name === expr.field);
+    if (field === undefined) {
+      const sig = this.methods.get(typeName(objectType))?.get(expr.field);
+      if (sig !== undefined) {
+        return this.makeMethodValue(expr, objectType, sig);
+      }
+      this.error(
+        `struct '${objectType.def.name}' has no field '${expr.field}'`,
+        expr.fieldSpan,
+      );
+      return { kind: "error" };
+    }
+    return field.type;
+  }
+
+  /**
+   * A method accessed as a value (`h.op` without calling it): a closure object
+   * whose only capture is a BY-VALUE copy of the receiver, taken at the moment
+   * the method value is created. A method value is a closure over a copy of
+   * the receiver — rho has no references, so a method that mutates `self`
+   * mutates only the copy inside the method value's environment.
+   *
+   * Heap receivers (string, struct, enum, array, ...) transfer ownership into
+   * the environment: the original binding is moved and any later use of it is
+   * the usual "moved into a closure" error. Value receivers are copied and the
+   * original stays usable.
+   */
+  private makeMethodValue(expr: FieldExpr, recvType: RhoType, sig: FnSignature): RhoType {
+    this.consumeMethodValueReceiver(expr.object, recvType);
+    // The method value's function type is the method's signature without the
+    // receiver; calling it dispatches to a hoisted body that reads the receiver
+    // from the env and forwards to the mangled impl method.
+    const fnType = this.ctx.internFn(
+      sig.params.slice(1).map((p) => p.type),
+      sig.returnType,
+    );
+    this.methodValues.set(expr, { fnName: sig.name, fnType, recvType });
+    return fnType;
+  }
+
+  /**
+   * Apply the by-value receiver law to the object expression of a method
+   * value: heap-typed local receivers are moved (with the same diagnostics as
+   * closure captures), value receivers are copied, and a receiver that an
+   * enclosing closure already captured sources from that environment.
+   */
+  private consumeMethodValueReceiver(object: Expr, recvType: RhoType): void {
+    if (object.kind !== "IdentExpr") return; // evaluated at creation; nothing to invalidate
+    const name = object.name;
+    const binding = this.lookupLocal(name);
+    if (binding === undefined) return; // a function/type name or an error already reported
+
+    // checkExpr(expr.object) already ran noteLocalUse: captures are recorded,
+    // aggregates captured by an enclosing closure are already marked moved,
+    // and `let mut` bindings are boxed. What remains is the same-frame law.
+    const capturedByChain = this.captureRecorders.some((r) => r.baseDepth > binding.scopeIndex);
+    if (capturedByChain) {
+      // An enclosing closure already holds the value; the method value's env
+      // takes a fresh reference from that environment, so nothing moves.
+      if (binding.boxed && isHeap(recvType)) {
+        this.error(
+          `cannot move '${name}' into a method value: '${name}' is a mutable capture held in a shared cell`,
+          object.span,
+        );
+      }
+      return;
+    }
+
+    if (binding.moved) {
+      this.error(
+        `cannot use '${name}': it was moved into a closure and is no longer usable here`,
+        object.span,
+      );
+      return;
+    }
+
+    if (binding.boxed) {
+      if (isHeap(recvType)) {
+        this.error(
+          `cannot move '${name}' into a method value: '${name}' is a mutable capture held in a shared cell`,
+          object.span,
+        );
+        return;
+      }
+      // A value-typed receiver reads a copy out of the cell; nothing moves.
+      return;
+    }
+
+    if (isHeap(recvType)) {
+      binding.moved = true;
+      if (this.loopScopes.length > 0 && binding.scopeIndex < Math.max(...this.loopScopes)) {
+        this.error(
+          `cannot move '${name}' into a method value inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
+          object.span,
+        );
+      }
+    }
+  }
+
+  private checkStructLitExpr(expr: StructLitExpr, expected: RhoType | undefined): RhoType {
+    let structType: StructType | undefined;
+    /** Field values whose type the inference pass already recorded. */
+    let preChecked: Set<Expr> | undefined;
+
+    if (expr.typeArgs !== undefined && expr.typeArgs.length > 0) {
+      // Explicit type arguments: Pair[i32] { ... }.
+      const genericDecl = this.genericStructs.get(expr.name);
+      if (genericDecl === undefined) {
+        this.error(
+          `struct '${expr.name}' is not generic and takes no type arguments`,
+          expr.nameSpan,
+        );
+        for (const field of expr.fields) this.checkExpr(field.value, undefined);
+        return { kind: "error" };
+      }
+      if (expr.typeArgs.length !== genericDecl.typeParams!.length) {
+        this.error(
+          `type '${genericDecl.name}' expects ${genericDecl.typeParams!.length} type argument(s), found ${expr.typeArgs.length}`,
+          expr.nameSpan,
+        );
+        for (const field of expr.fields) this.checkExpr(field.value, undefined);
+        return { kind: "error" };
+      }
+      const args = expr.typeArgs.map((te) => this.resolveTypeExpr(te));
+      if (args.some((a) => a.kind === "error")) {
+        for (const field of expr.fields) this.checkExpr(field.value, undefined);
+        return { kind: "error" };
+      }
+      const instantiated = this.instantiateUserType(genericDecl, args, expr.nameSpan);
+      if (instantiated.kind !== "struct") {
+        for (const field of expr.fields) this.checkExpr(field.value, undefined);
+        return { kind: "error" };
+      }
+      structType = instantiated;
+    } else {
+      const registered = this.ctx.lookup(expr.name);
+      if (registered !== undefined && registered.kind === "struct") {
+        structType = registered;
+      } else if (this.genericStructs.has(expr.name)) {
+        // A generic struct literal without explicit arguments takes its type
+        // arguments from the expectation when one is written ...
+        const expectedStruct =
+          expected !== undefined &&
+          expected.kind === "struct" &&
+          expected.def.genericBase === expr.name
+            ? expected
+            : undefined;
+        if (expectedStruct !== undefined) {
+          structType = expectedStruct;
+        } else {
+          // ... and otherwise from the field value types.
+          const decl = this.genericStructs.get(expr.name)!;
+          const bindings = new Map<string, RhoType | undefined>(
+            decl.typeParams!.map((p) => [p, undefined]),
+          );
+          preChecked = new Set<Expr>();
+          for (const field of expr.fields) {
+            const declField = decl.fields.find((f) => f.name === field.name);
+            if (declField === undefined) {
+              this.checkExpr(field.value, undefined); // unknown-field error below
+              continue;
+            }
+            const valueType = this.checkExpr(field.value, undefined);
+            preChecked.add(field.value);
+            this.inferFromArg(declField.type, valueType, bindings, field.value.span, `field '${field.name}'`);
+          }
+          let unbound = false;
+          for (const [name, bound] of bindings) {
+            if (bound === undefined) {
+              unbound = true;
+              bindings.set(name, this.ctx.i32); // recovery default
+            }
+          }
+          if (unbound) {
+            const params = decl.typeParams!.join(", ");
+            this.error(
+              `cannot infer the type arguments of generic struct '${expr.name}' from its fields; add a type annotation such as 'let p: ${expr.name}[${params}]' or write '${expr.name}[${params}] { ... }'`,
+              expr.nameSpan,
+            );
+          }
+          const instantiated = this.instantiateUserType(
+            decl,
+            [...bindings.values()] as RhoType[],
+            expr.nameSpan,
+          );
+          if (instantiated.kind !== "struct") {
+            for (const field of expr.fields) {
+              if (!preChecked.has(field.value)) this.checkExpr(field.value, undefined);
+            }
+            return { kind: "error" };
+          }
+          structType = instantiated;
+        }
+      } else {
+        this.error(`unknown struct '${expr.name}'`, expr.nameSpan);
+        for (const field of expr.fields) this.checkExpr(field.value, undefined);
+        return { kind: "error" };
+      }
+    }
+
+    const provided = new Map<string, number>();
+    for (const field of expr.fields) {
+      if (provided.has(field.name)) {
+        this.error(
+          `duplicate field '${field.name}' in struct literal '${expr.name}'`,
+          field.nameSpan,
+        );
+      }
+      provided.set(field.name, 1);
+      const defField = structType.def.fields.find((f) => f.name === field.name);
+      if (defField === undefined) {
+        this.error(
+          `struct '${expr.name}' has no field '${field.name}'`,
+          field.nameSpan,
+        );
+        this.checkExpr(field.value, undefined);
+      } else {
+        const valueType =
+          preChecked !== undefined && preChecked.has(field.value)
+            ? this.typeOf.get(field.value) ?? { kind: "error" as const }
+            : this.checkExpr(field.value, defField.type);
+        this.unify(valueType, defField.type, field.value.span, `field '${field.name}'`);
+      }
+    }
+
+    for (const defField of structType.def.fields) {
+      if (!provided.has(defField.name)) {
+        this.error(
+          `missing field '${defField.name}' in struct literal '${expr.name}'`,
+          expr.nameSpan,
+        );
+      }
+    }
+
+    return structType;
+  }
+
+  /**
+   * A closure expression `fn(x: i32) -> i32 { ... }`.
+   *
+   * Parameter types and the return type are required (matching top-level
+   * functions). While the body is checked, a capture recorder sits on the
+   * stack: references that resolve past the closure's base scope are recorded
+   * as captures by `noteLocalUse`, which also enforces the capture rules
+   * (immutable captures by copy/move/share, boxed cells for `let mut`
+   * captures, struct/enum captures move). Inside the body, captured names
+   * resolve through the enclosing scopes, so shadowing by an inner `let`
+   * wins over the capture, exactly as written.
+   */
+  private checkClosureExpr(expr: ClosureExpr): RhoType {
+    const seenParams = new Set<string>();
+    const params: FnSignature["params"] = [];
+    for (const param of expr.params) {
+      if (seenParams.has(param.name)) {
+        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan);
+        continue;
+      }
+      seenParams.add(param.name);
+      params.push({
+        name: param.name,
+        type: this.resolveTypeExpr(param.type),
+        nameSpan: param.nameSpan,
+      });
+    }
+    const returnType = this.resolveTypeExpr(expr.returnType);
+
+    const fnType = this.ctx.internFn(
+      params.map((p) => p.type),
+      returnType,
+    );
+    const closureSig: FnSignature = {
+      name: "<closure>",
+      nameSpan: expr.span,
+      params,
+      returnType,
+      declSpan: expr.span,
+    };
+
+    const prevFnCtx = this.fnCtx;
+    this.fnCtx = { sig: closureSig, loopDepth: 0 };
+    const recorder: CaptureRecorder = { baseDepth: this.scope.length, captures: [], has: new Set() };
+    this.captureRecorders.push(recorder);
+    this.pushScope();
+    for (const param of params) {
+      this.declareLocal(param.name, param.type, false, param.nameSpan);
+    }
+    const bodyType = this.checkBlock(expr.body, returnType);
+    this.popScope();
+    this.captureRecorders.pop();
+    this.fnCtx = prevFnCtx;
+
+    // Same fall-through rule as top-level functions: a closure whose declared
+    // return type is non-unit must produce its result via a tail expression
+    // or a return statement. `return` inside a nested closure belongs to that
+    // closure, not to this one.
+    if (
+      expr.body.tail === undefined &&
+      bodyType.kind !== "error" &&
+      returnType.kind !== "error" &&
+      !typesEqual(this.ctx.unit, returnType) &&
+      !containsReturn(expr.body)
+    ) {
+      this.error(
+        `closure must return a value of type '${typeName(returnType)}'`,
+        expr.body.span,
+      );
+    }
+
+    this.closureSites.set(expr, {
+      captures: recorder.captures.map((c) => ({ ...c })),
+      fnType,
+    });
+    return fnType;
+  }
+
+  private checkBlock(block: BlockExpr, expected: RhoType | undefined): RhoType {
+    this.pushScope();
+    let resultType: RhoType = this.ctx.unit;
+
+    for (const stmt of block.stmts) {
+      this.checkStmt(stmt);
+    }
+
+    if (block.tail !== undefined) {
+      resultType = this.checkExpr(block.tail, expected);
+      if (expected !== undefined && resultType.kind !== "error") {
+        this.unify(resultType, expected, block.tail.span, "block value");
+      }
+    } else if (blockDiverges(block)) {
+      resultType = expected ?? this.ctx.unit;
+    } else if (expected !== undefined && !typesEqual(this.ctx.unit, expected)) {
+      // Block without a tail has unit type; leave unification to the caller context.
+      resultType = this.ctx.unit;
+    }
+
+    this.popScope();
+    return resultType;
+  }
+
+  private checkIfExpr(expr: IfExpr, expected: RhoType | undefined): RhoType {
+    const condType = this.checkExpr(expr.cond, this.ctx.bool);
+    this.unify(condType, this.ctx.bool, expr.cond.span, "if condition");
+
+    let branchExpected = expected;
+    if (expr.elseBranch === undefined) {
+      // if without else evaluates to unit
+      const thenType = this.checkBlock(expr.thenBranch, this.ctx.unit);
+      if (thenType.kind !== "error" && !typesEqual(thenType, this.ctx.unit)) {
+        this.warning(
+          "value of 'if' expression without 'else' is discarded",
+          expr.thenBranch.span,
+        );
+      }
+      return this.ctx.unit;
+    }
+
+    const thenType = this.checkBlock(expr.thenBranch, branchExpected);
+    let elseType: RhoType;
+    if (expr.elseBranch.kind === "IfExpr") {
+      elseType = this.checkIfExpr(expr.elseBranch, branchExpected);
+    } else {
+      elseType = this.checkBlock(expr.elseBranch, branchExpected);
+    }
+
+    if (thenType.kind === "error" || elseType.kind === "error") {
+      return thenType.kind === "error" ? thenType : elseType;
+    }
+    if (typesEqual(thenType, elseType)) {
+      return thenType;
+    }
+    this.error(
+      `incompatible 'if' branch types: '${typeName(thenType)}' and '${typeName(elseType)}'`,
+      expr.span,
+    );
+    return { kind: "error" };
+  }
+
+  private checkMatchExpr(expr: MatchExpr, expected: RhoType | undefined): RhoType {
+    const scrutineeType = this.checkExpr(expr.scrutinee, undefined);
+    if (scrutineeType.kind === "error") {
+      for (const arm of expr.arms) this.checkArmLoosely(arm, expected);
+      return expected ?? { kind: "error" };
+    }
+    const matchable =
+      scrutineeType.kind === "enum" ||
+      scrutineeType.kind === "struct" ||
+      scrutineeType.kind === "prim";
+    if (!matchable) {
+      this.error(
+        `match scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
+        expr.scrutinee.span,
+      );
+      for (const arm of expr.arms) this.checkArmLoosely(arm, expected);
+      return expected ?? { kind: "error" };
+    }
+
+    const infos: PatternInfo[] = [];
+    let resultType: RhoType | undefined;
+    let sawError = false;
+
+    for (const arm of expr.arms) {
+      const resolved = this.resolvePattern(arm.pattern, scrutineeType, false);
+      this.patternInfo.set(arm.pattern, resolved);
+      // The map keeps the raw shape for the lowerer; coverage analysis sees
+      // guarded arms wrapped so they never satisfy exhaustiveness.
+      infos.push(arm.guard !== undefined ? { kind: "guarded", inner: resolved } : resolved);
+
+      this.pushScope();
+      this.declarePatternBindings(resolved, arm.pattern.span);
+      if (arm.guard !== undefined) {
+        const guardType = this.checkExpr(arm.guard, this.ctx.bool);
+        const isBool = guardType.kind === "prim" && guardType.name === "bool";
+        if (!isBool && guardType.kind !== "error") {
+          this.error(
+            `match guard must be a bool expression, found '${typeName(guardType)}'`,
+            arm.guard.span,
+          );
+          sawError = true;
+        }
+      }
+      const armType = this.checkExpr(arm.body, expected);
+      this.popScope();
+
+      if (armType.kind === "error") {
+        sawError = true;
+        continue;
+      }
+      if (resultType === undefined) {
+        resultType = armType;
+      } else if (!typesEqual(resultType, armType)) {
+        this.error(
+          `match arm types disagree: expected '${typeName(resultType)}', found '${typeName(armType)}'`,
+          arm.body.span,
+        );
+        sawError = true;
+      }
+    }
+
+    // Unreachable arms: any unguarded arm whose values are all taken by the
+    // unguarded arms before it. A guarded arm is never reported unreachable
+    // (its guard may be false) and never makes a later arm unreachable.
+    for (let i = 0; i < expr.arms.length; i++) {
+      const info = infos[i]!;
+      if (info.kind === "guarded") continue;
+      const earlier = infos.slice(0, i).filter((e) => e.kind !== "guarded");
+      if (earlier.some((e) => e.kind === "wildcard" || e.kind === "bind")) {
+        this.warning(
+          "unreachable match arm: a previous arm already matches everything",
+          expr.arms[i]!.pattern.span,
+        );
+      } else if (coveredByAny(info, earlier, scrutineeType)) {
+        this.warning("unreachable match arm", expr.arms[i]!.pattern.span);
+      }
+    }
+
+    // Exhaustiveness. Guards, range patterns and float literals never
+    // contribute: an arm guarded with `if` may fall through, a range covers a
+    // slice of values, and floats always leave room for NaN, which matches no
+    // literal pattern.
+    if (scrutineeType.kind === "enum") {
+      const def = scrutineeType.def;
+      const missing: string[] = [];
+      def.variants.forEach((variant, index) => {
+        const fullyCovered = infos.some((info) => armCoversVariant(info, index, def));
+        if (!fullyCovered) missing.push(variant.name);
+      });
+      if (missing.length > 0) {
+        this.error(
+          this.exhaustiveMessage(
+            `match is not exhaustive: missing variant(s) ${missing.map((m) => `'${m}'`).join(", ")}`,
+            infos,
+          ),
+          expr.span,
+        );
+        sawError = true;
+      }
+    } else if (scrutineeType.kind === "struct") {
+      if (!infos.some((info) => coversWholeType(info, scrutineeType))) {
+        this.error(
+          this.exhaustiveMessage(
+            `match on ${typeName(scrutineeType)} is not exhaustive; add a total struct pattern or a catch-all '_ =>'`,
+            infos,
+          ),
+          expr.span,
+        );
+        sawError = true;
+      }
+    } else if (scrutineeType.kind === "prim" && scrutineeType.name === "bool") {
+      const hasTrue = infos.some((i) => matchesBoolValue(i, true));
+      const hasFalse = infos.some((i) => matchesBoolValue(i, false));
+      if (!(hasTrue && hasFalse)) {
+        this.error(
+          this.exhaustiveMessage(
+            "match on bool is not exhaustive: cover both 'true' and 'false', or add a catch-all '_ =>'",
+            infos,
+          ),
+          expr.span,
+        );
+        sawError = true;
+      }
+    } else {
+      if (!infos.some((info) => coversWholeType(info, scrutineeType))) {
+        this.error(
+          this.exhaustiveMessage(
+            `match on ${typeName(scrutineeType)} needs a catch-all arm; add '_ =>'`,
+            infos,
+          ),
+          expr.span,
+        );
+        sawError = true;
+      }
+    }
+
+    if (sawError) return { kind: "error" };
+    return resultType ?? this.ctx.unit;
+  }
+
+  /**
+   * Append the guarded-arms note to a non-exhaustive diagnostic when ignoring
+   * the guards would have made the match exhaustive.
+   */
+  private exhaustiveMessage(base: string, infos: PatternInfo[]): string {
+    if (!infos.some((i) => i.kind === "guarded")) return base;
+    return `${base} (guarded arms do not count toward exhaustiveness)`;
+  }
+
+  private checkArmLoosely(arm: MatchArm, expected: RhoType | undefined): void {
+    this.patternInfo.set(arm.pattern, { kind: "wildcard" });
+    if (arm.guard !== undefined) this.checkExpr(arm.guard, undefined);
+    this.checkExpr(arm.body, expected);
+  }
+
+  /** Declare every binding of a (possibly nested) resolved pattern in the current scope. */
+  private declarePatternBindings(info: PatternInfo, span: Span): void {
+    switch (info.kind) {
+      case "wildcard":
+      case "lit":
+      case "range":
+        return;
+      case "bind":
+        this.declareLocal(info.name, info.type, false, span);
+        return;
+      case "variant":
+      case "struct":
+        for (const field of info.fields) this.declarePatternBindings(field, span);
+        return;
+      case "or":
+        for (const alt of info.alts) this.declarePatternBindings(alt, span);
+        return;
+      case "guarded":
+        this.declarePatternBindings(info.inner, span);
+        return;
+    }
+  }
+
+  /**
+   * Resolve a pattern against the type it is matched against.
+   * `nested` marks payload-slot and struct-field positions: there a bare
+   * identifier binds the whole value even when the slot type is an enum (only
+   * the top level keeps the strict unknown-variant error for bare identifiers).
+   */
+  private resolvePattern(pattern: Pattern, expected: RhoType, nested: boolean): PatternInfo {
+    switch (pattern.kind) {
+      case "WildcardPat":
+      case "ErrorPat":
+        return { kind: "wildcard" };
+
+      case "LitPat":
+        return this.resolveLitPattern(pattern, expected);
+
+      case "IdentPat":
+        return this.resolveIdentPattern(pattern, expected, nested);
+
+      case "VariantPat":
+        return this.resolveVariantPattern(pattern, expected);
+
+      case "StructPat":
+        return this.resolveStructPattern(pattern, expected, nested);
+
+      case "RangePat":
+        return this.resolveRangePattern(pattern, expected);
+
+      case "OrPat":
+        return this.resolveOrPattern(pattern, expected, nested);
+    }
+  }
+
+  private resolveOrPattern(pattern: OrPat, expected: RhoType, nested: boolean): PatternInfo {
+    const alts = pattern.alts.map((alt) => {
+      const info = this.resolvePattern(alt, expected, nested);
+      this.patternInfo.set(alt, info);
+      return info;
+    });
+
+    // Every alternative must bind the same name set with the same types: the
+    // body runs once against whichever alternative matched.
+    const first = orBindings(alts[0]!);
+    for (let i = 1; i < alts.length; i++) {
+      const other = orBindings(alts[i]!);
+      for (const [name, type] of first) {
+        if (!other.has(name)) {
+          this.error(
+            `or-pattern alternatives must bind the same names: '${name}' is not bound by alternative ${i + 1}`,
+            pattern.alts[i]!.span,
+          );
+        } else if (!typesEqual(type, other.get(name)!)) {
+          this.error(
+            `or-pattern binds '${name}' with type '${typeName(type)}' in alternative 1, but '${typeName(other.get(name)!)}' in alternative ${i + 1}`,
+            pattern.alts[i]!.span,
+          );
+        }
+      }
+      for (const name of other.keys()) {
+        if (!first.has(name)) {
+          this.error(
+            `or-pattern alternatives must bind the same names: '${name}' is only bound by alternative ${i + 1}`,
+            pattern.alts[i]!.span,
+          );
+        }
+      }
+    }
+
+    return { kind: "or", alts };
+  }
+
+  private resolveStructPattern(pattern: StructPat, expected: RhoType, nested: boolean): PatternInfo {
+    if (expected.kind === "error") return { kind: "wildcard" };
+    if (expected.kind !== "struct") {
+      this.error(
+        `struct pattern '${pattern.name}' requires a struct scrutinee, found '${typeName(expected)}'`,
+        pattern.span,
+      );
+      return { kind: "wildcard" };
+    }
+    const def = expected.def;
+    if (pattern.name !== def.name && pattern.name !== def.genericBase) {
+      const named = this.ctx.lookup(pattern.name);
+      if (named === undefined || named.kind !== "struct") {
+        this.error(`unknown struct '${pattern.name}'`, pattern.span);
+        return { kind: "wildcard" };
+      }
+      this.error(
+        `pattern refers to struct '${pattern.name}' but scrutinee is '${def.name}'`,
+        pattern.span,
+      );
+    }
+
+    const written = new Map<string, StructPatField>();
+    for (const field of pattern.fields) {
+      if (written.has(field.name)) {
+        this.error(
+          `duplicate field '${field.name}' in struct pattern '${def.name}'`,
+          field.nameSpan,
+        );
+      }
+      written.set(field.name, field);
+    }
+    const unknown: string[] = [];
+    for (const field of pattern.fields) {
+      if (!def.fields.some((f) => f.name === field.name) && !unknown.includes(field.name)) {
+        unknown.push(field.name);
+      }
+    }
+    if (unknown.length > 0) {
+      this.error(
+        `struct '${def.name}' has no field(s) ${unknown.map((n) => `'${n}'`).join(", ")}`,
+        pattern.span,
+      );
+    }
+    const missing = def.fields.filter((f) => !written.has(f.name)).map((f) => `'${f.name}'`);
+    if (missing.length > 0 && pattern.rest === undefined) {
+      this.error(
+        `struct pattern is missing field(s) ${missing.join(", ")} of '${def.name}' (list every field, or absorb the rest with '..')`,
+        pattern.span,
+      );
+    }
+
+    // Unlisted fields (absorbed by `..`, or missing on an error path) resolve
+    // to wildcards: they impose no constraint, bind nothing, and the lowering
+    // never reads their slots — the scrutinee keeps owning them.
+    const fields: PatternInfo[] = def.fields.map((defField) => {
+      const sub = written.get(defField.name);
+      if (sub === undefined) return { kind: "wildcard" };
+      const info = this.resolvePattern(sub.pattern, defField.type, true);
+      this.patternInfo.set(sub.pattern, info);
+      return info;
+    });
+    return { kind: "struct", def, fields };
+  }
+
+  private resolveRangePattern(pattern: RangePat, expected: RhoType): PatternInfo {
+    if (expected.kind === "error") return { kind: "wildcard" };
+
+    const rejected = (why: string): PatternInfo => {
+      this.error(why, pattern.span);
+      return { kind: "range", type: expected, lo: 0, hi: 0, inclusive: true, key: "<error>" };
+    };
+
+    if (
+      expected.kind !== "prim" ||
+      (expected.name !== "i32" && expected.name !== "i64" && expected.name !== "byte" && expected.name !== "char")
+    ) {
+      return rejected(
+        `range patterns support i32, i64, byte and char scrutinees, found '${typeName(expected)}'`,
+      );
+    }
+
+    const start = pattern.start;
+    const end = pattern.end;
+    if (start.kind === "FloatLitExpr" || end.kind === "FloatLitExpr") {
+      return rejected(
+        "range patterns do not support float endpoints; floats are matched with literal patterns",
+      );
+    }
+    if (start.kind !== end.kind) {
+      return rejected(
+        start.kind === "CharLitExpr"
+          ? "range endpoints must both be char literals"
+          : "range endpoints must both be integer literals",
+      );
+    }
+
+    if (expected.name === "char") {
+      if (start.kind !== "CharLitExpr" || end.kind !== "CharLitExpr") {
+        return rejected("a range over char requires char literal endpoints");
+      }
+      return {
+        kind: "range",
+        type: expected,
+        lo: start.value,
+        hi: end.value,
+        inclusive: pattern.inclusive,
+        key: `char:${start.value}:${end.value}:${pattern.inclusive ? "in" : "ex"}`,
+      };
+    }
+
+    if (start.kind !== "IntLitExpr" || end.kind !== "IntLitExpr") {
+      return rejected(
+        `a range over ${expected.name} requires integer literal endpoints`,
+      );
+    }
+    const outOfRange = (lit: IntLitExpr): boolean => {
+      if (expected.name === "i32") return lit.value < -2147483648n || lit.value > 4294967295n;
+      if (expected.name === "byte") return lit.value < 0n || lit.value > 255n;
+      return false;
+    };
+    for (const lit of [start, end]) {
+      if (outOfRange(lit)) {
+        this.error(
+          expected.name === "byte"
+            ? `integer literal ${lit.raw} is out of range for byte (0..255)`
+            : `integer literal ${lit.raw} is out of range for i32`,
+          lit.span,
+        );
+      }
+    }
+    const lo = expected.name === "i64" ? start.value : Number(start.value);
+    const hi = expected.name === "i64" ? end.value : Number(end.value);
+    return {
+      kind: "range",
+      type: expected,
+      lo,
+      hi,
+      inclusive: pattern.inclusive,
+      key: `${expected.name}:${start.value}:${end.value}:${pattern.inclusive ? "in" : "ex"}`,
+    };
+  }
+
+  private resolveLitPattern(pattern: LitPat, expected: RhoType): PatternInfo {
+    const lit = pattern.value;
+    if (expected.kind === "error") return { kind: "wildcard" };
+
+    const invalid = (why: string): PatternInfo => {
+      this.error(why, pattern.span);
+      return { kind: "lit", type: expected, lit, key: "<error>" };
+    };
+
+    if (expected.kind !== "prim") {
+      return invalid(
+        `cannot match a literal pattern against type '${typeName(expected)}'`,
+      );
+    }
+
+    switch (lit.kind) {
+      case "IntLitExpr": {
+        if (expected.name === "i32" || expected.name === "i64" || expected.name === "byte") {
+          if (expected.name === "i32" && (lit.value < -2147483648n || lit.value > 4294967295n)) {
+            this.error(`integer literal ${lit.raw} is out of range for i32`, lit.span);
+          }
+          if (expected.name === "byte" && (lit.value < 0n || lit.value > 255n)) {
+            this.error(`integer literal ${lit.raw} is out of range for byte (0..255)`, lit.span);
+          }
+          return { kind: "lit", type: expected, lit, key: `${expected.name}:${lit.value}` };
+        }
+        return invalid(
+          `integer literal pattern requires an integer scrutinee, found '${expected.name}'`,
+        );
+      }
+      case "FloatLitExpr": {
+        if (expected.name !== "f32" && expected.name !== "f64") {
+          return invalid(
+            `float literal pattern requires a float scrutinee, found '${expected.name}'`,
+          );
+        }
+        if (lit.suffix !== undefined && lit.suffix !== expected.name) {
+          this.error(
+            `float literal ${lit.raw} has suffix '${lit.suffix}' but the scrutinee is '${expected.name}'`,
+            lit.span,
+          );
+        }
+        // Float literal patterns never satisfy exhaustiveness: NaN matches no
+        // literal and always falls to the wildcard.
+        return { kind: "lit", type: expected, lit, key: `${expected.name}:${lit.value}` };
+      }
+      case "BoolLitExpr": {
+        if (expected.name !== "bool") {
+          return invalid(`boolean literal pattern requires a bool scrutinee, found '${expected.name}'`);
+        }
+        return { kind: "lit", type: expected, lit, key: `bool:${lit.value}` };
+      }
+      case "CharLitExpr": {
+        if (expected.name !== "char") {
+          return invalid(`char literal pattern requires a char scrutinee, found '${expected.name}'`);
+        }
+        return { kind: "lit", type: expected, lit, key: `char:${lit.value}` };
+      }
+      case "StringLitExpr": {
+        if (expected.name !== "string") {
+          return invalid(`string literal pattern requires a string scrutinee, found '${expected.name}'`);
+        }
+        return { kind: "lit", type: expected, lit, key: `string:${JSON.stringify(lit.value)}` };
+      }
+    }
+  }
+
+  private resolveIdentPattern(pattern: IdentPat, expected: RhoType, nested: boolean): PatternInfo {
+    if (expected.kind === "error") return { kind: "wildcard" };
+
+    if (expected.kind === "enum") {
+      const def = expected.def;
+      // Bare payload-less variant names (None, Red) resolve as variant
+      // patterns — but only when the enum is visible in this module: an
+      // imported module's enum must be matched through qualified patterns.
+      const directIdx =
+        this.variantVisibleInModule(def)
+          ? def.variants.findIndex((v) => v.name === pattern.name)
+          : -1;
+      if (directIdx !== -1) {
+        const variant = def.variants[directIdx]!;
+        if (variant.payloads.length > 0) {
+          this.error(
+            `variant '${def.name}::${variant.name}' has a payload; use '${variant.name}(binding)'`,
+            pattern.span,
+          );
+          return withLegacyBinding({
+            kind: "variant",
+            def,
+            variantIndex: directIdx,
+            fields: variant.payloads.map(() => ({ kind: "wildcard" as const })),
+          });
+        }
+        return { kind: "variant", def, variantIndex: directIdx, fields: [] };
+      }
+      const candidates = this.variantIndex.get(pattern.name);
+      // Only variants visible in this module may match unqualified.
+      const visible = candidates?.filter((c) => this.variantVisibleInModule(c.def)) ?? [];
+      const match = visible.find((c) => c.def === def) ?? visible[0];
+      if (match !== undefined) {
+        const variant = match.def.variants[match.variantIndex]!;
+        if (match.def !== def) {
+          this.error(
+            `variant '${variant.name}' belongs to enum '${match.def.name}', not '${def.name}'`,
+            pattern.span,
+          );
+        }
+        if (variant.payloads.length > 0) {
+          this.error(
+            `variant '${match.def.name}::${variant.name}' has a payload; use '${variant.name}(binding)'`,
+            pattern.span,
+          );
+          return withLegacyBinding({
+            kind: "variant",
+            def: match.def,
+            variantIndex: match.variantIndex,
+            fields: variant.payloads.map(() => ({ kind: "wildcard" as const })),
+          });
+        }
+        return { kind: "variant", def: match.def, variantIndex: match.variantIndex, fields: [] };
+      }
+      if (nested) {
+        // Inside a variant pattern a bare identifier binds the whole slot value.
+        return { kind: "bind", name: pattern.name, type: expected };
+      }
+      this.error(
+        `unknown variant '${pattern.name}' in pattern; use 'Enum::Variant', 'Variant(binding)', or '_'`,
+        pattern.span,
+      );
+      return { kind: "wildcard" };
+    }
+
+    // Non-enum scrutinee: a bare identifier binds the whole scrutinee value
+    // (a catch-all binding arm).
+    return { kind: "bind", name: pattern.name, type: expected };
+  }
+
+  private resolveVariantPattern(pattern: VariantPat, expected: RhoType): PatternInfo {
+    if (expected.kind !== "enum") {
+      if (expected.kind !== "error") {
+        const name = pattern.enumName !== undefined ? `${pattern.enumName}::${pattern.variantName}` : pattern.variantName;
+        this.error(
+          `variant pattern '${name}' requires an enum scrutinee, found '${typeName(expected)}'`,
+          pattern.span,
+        );
+      }
+      return { kind: "wildcard" };
+    }
+    let targetDef = expected.def;
+    if (pattern.enumName !== undefined) {
+      if (targetDef.genericBase !== undefined && pattern.enumName === targetDef.genericBase) {
+        // Built-in Option/Result referenced by its generic base name.
+      } else {
+        const named = this.ctx.lookup(pattern.enumName);
+        if (named === undefined || named.kind !== "enum") {
+          this.error(`unknown enum '${pattern.enumName}'`, pattern.span);
+          return { kind: "wildcard" };
+        }
+        if (named.def !== targetDef) {
+          this.error(
+            `pattern refers to enum '${pattern.enumName}' but scrutinee is '${targetDef.name}'`,
+            pattern.span,
+          );
+        }
+        targetDef = named.def;
+      }
+    }
+    const index = targetDef.variants.findIndex((v) => v.name === pattern.variantName);
+    if (index === -1) {
+      this.error(
+        `enum '${targetDef.name}' has no variant '${pattern.variantName}'`,
+        pattern.span,
+      );
+      return { kind: "wildcard" };
+    }
+    const variant = targetDef.variants[index]!;
+    const payloads = variant.payloads;
+
+    if (payloads.length === 0) {
+      if (pattern.fields.length > 0) {
+        this.error(
+          `variant '${targetDef.name}::${variant.name}' has no payload`,
+          pattern.span,
+        );
+      }
+      return { kind: "variant", def: targetDef, variantIndex: index, fields: [] };
+    }
+
+    if (pattern.fields.length !== payloads.length) {
+      this.error(
+        `variant '${targetDef.name}::${variant.name}' expects ${payloads.length} pattern(s), found ${pattern.fields.length}`,
+        pattern.span,
+      );
+    }
+    const fields: PatternInfo[] = [];
+    const count = Math.min(pattern.fields.length, payloads.length);
+    for (let i = 0; i < count; i++) {
+      const subInfo = this.resolvePattern(pattern.fields[i]!, payloads[i]!, true);
+      this.patternInfo.set(pattern.fields[i]!, subInfo);
+      fields.push(subInfo);
+    }
+    for (let i = count; i < payloads.length; i++) {
+      fields.push({ kind: "wildcard" }); // error recovery: missing sub-pattern
+    }
+    return withLegacyBinding({ kind: "variant", def: targetDef, variantIndex: index, fields });
+  }
+
+  // ------------------------------------------------------------------
+  // Statement checking
+  // ------------------------------------------------------------------
+
+  checkStmt(stmt: Stmt): RhoType {
+    switch (stmt.kind) {
+      case "LetStmt":
+        return this.checkLetStmt(stmt);
+      case "AssignStmt":
+        return this.checkAssignStmt(stmt);
+      case "WhileStmt":
+        return this.checkWhileStmt(stmt);
+      case "ForStmt":
+        return this.checkForStmt(stmt);
+      case "ReturnStmt":
+        return this.checkReturnStmt(stmt);
+      case "BreakStmt":
+        return this.checkBreakStmt(stmt);
+      case "ContinueStmt":
+        return this.checkContinueStmt(stmt);
+      case "ExprStmt": {
+        const type = this.checkExpr(stmt.expr, undefined);
+        return type;
+      }
+    }
+  }
+
+  private checkLetStmt(stmt: LetStmt): RhoType {
+    const annotated = stmt.type !== undefined ? this.resolveTypeExpr(stmt.type) : undefined;
+    const initType = this.checkExpr(stmt.init, annotated);
+    const bindingType = annotated ?? initType;
+    if (annotated !== undefined) {
+      this.unify(initType, annotated, stmt.init.span, `initializing '${stmt.name}'`);
+    }
+    this.localTypes.set(stmt, bindingType);
+    this.declareLocal(stmt.name, bindingType, stmt.isMut, stmt.nameSpan, stmt);
+    return this.ctx.unit;
+  }
+
+  private placeMutabilityError(target: AssignTarget): string | undefined {
+    if (target.kind === "VarTarget") {
+      const local = this.lookupLocal(target.name);
+      if (local === undefined) return `undefined variable '${target.name}'`;
+      if (local.moved) {
+        return `cannot assign to '${target.name}': it was moved into a closure`;
+      }
+      if (this.capturedByActiveChain(local)) {
+        // A write from inside a closure body is allowed only for `let mut`
+        // variables, which box into a shared cell: both sides see the write.
+        // The write is also the capture point, so record it into the env.
+        if (local.mutable) {
+          this.boxBinding(local);
+          this.recordInto(
+            this.captureRecorders.filter((r) => r.baseDepth > local.scopeIndex),
+            local,
+            this.captureOf(local, target.name),
+          );
+          return undefined;
+        }
+        return `cannot assign to captured variable '${target.name}'; captures are immutable`;
+      }
+      if (local.boxed) return undefined;
+      if (!local.mutable) return `cannot assign to immutable variable '${target.name}'`;
+      return undefined;
+    }
+    // Field assignment: walk down to the root place
+    let object: Expr = target.object;
+    while (true) {
+      if (object.kind === "FieldExpr") {
+        object = (object as FieldExpr).object;
+        continue;
+      }
+      break;
+    }
+    if (object.kind === "IdentExpr") {
+      const local = this.lookupLocal((object as IdentExpr).name);
+      if (local === undefined) return `undefined variable '${(object as IdentExpr).name}'`;
+      if (local.moved) {
+        return `cannot assign to a field of '${(object as IdentExpr).name}': it was moved into a closure`;
+      }
+      if (this.capturedByActiveChain(local)) {
+        if (local.mutable) {
+          this.boxBinding(local);
+          this.recordInto(
+            this.captureRecorders.filter((r) => r.baseDepth > local.scopeIndex),
+            local,
+            this.captureOf(local, (object as IdentExpr).name),
+          );
+          return undefined;
+        }
+        return `cannot assign to a field through captured variable '${(object as IdentExpr).name}'; captures are immutable`;
+      }
+      if (local.boxed) return undefined;
+      if (!local.mutable) {
+        return `cannot assign to field of immutable variable '${(object as IdentExpr).name}'`;
+      }
+      return undefined;
+    }
+    return "cannot assign to a field of a temporary value";
+  }
+
+  private checkAssignStmt(stmt: AssignStmt): RhoType {
+    const err = this.placeMutabilityError(stmt.target);
+    if (err !== undefined) {
+      this.error(err, stmt.target.span);
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+
+    if (stmt.target.kind === "VarTarget") {
+      const local = this.lookupLocal(stmt.target.name)!;
+      if (stmt.op === "=") {
+        const valueType = this.checkExpr(stmt.value, local.type);
+        this.unify(valueType, local.type, stmt.value.span, `assigning to '${stmt.target.name}'`);
+        return this.ctx.unit;
+      }
+      // Compound assignment: the value type follows the binary operator's rule,
+      // so a shift count may legitimately differ from the place type.
+      const shift = stmt.op === "<<=" || stmt.op === ">>=";
+      const valueType = this.checkExpr(stmt.value, shift ? undefined : local.type);
+      this.checkCompoundAssign(stmt.op, local.type, valueType, stmt.value.span);
+      return this.ctx.unit;
+    }
+
+    // Field assignment
+    const fieldTarget = stmt.target;
+    const objectType = this.checkExpr(fieldTarget.object, undefined);
+    if (objectType.kind === "error") {
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+    if (objectType.kind !== "struct") {
+      this.error(
+        `cannot access field '${fieldTarget.field}' on non-struct type '${typeName(objectType)}'`,
+        fieldTarget.fieldSpan,
+      );
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+    const field = objectType.def.fields.find((f) => f.name === fieldTarget.field);
+    if (field === undefined) {
+      this.error(
+        `struct '${objectType.def.name}' has no field '${fieldTarget.field}'`,
+        fieldTarget.fieldSpan,
+      );
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+    if (stmt.op === "=") {
+      const valueType = this.checkExpr(stmt.value, field.type);
+      this.unify(valueType, field.type, stmt.value.span, `assigning to field '${fieldTarget.field}'`);
+      return this.ctx.unit;
+    }
+    // Compound assignment: same operand rule as the binary operator.
+    const shift = stmt.op === "<<=" || stmt.op === ">>=";
+    const valueType = this.checkExpr(stmt.value, shift ? undefined : field.type);
+    this.checkCompoundAssign(stmt.op, field.type, valueType, stmt.value.span);
+    return this.ctx.unit;
+  }
+
+  private checkWhileStmt(stmt: WhileStmt): RhoType {
+    const condType = this.checkExpr(stmt.cond, this.ctx.bool);
+    this.unify(condType, this.ctx.bool, stmt.cond.span, "while condition");
+    // The scope pushed next and the body block are re-entered every iteration,
+    // so bindings declared at this depth or deeper are re-initialized before
+    // any closure site in the body runs (see `loopScopes`).
+    this.loopScopes.push(this.scope.length);
+    this.pushScope();
+    if (this.fnCtx !== undefined) {
+      this.fnCtx.loopDepth++;
+      this.checkBlock(stmt.body, this.ctx.unit);
+      this.fnCtx.loopDepth--;
+    } else {
+      this.checkBlock(stmt.body, this.ctx.unit);
+    }
+    this.loopScopes.pop();
+    this.popScope();
+    return this.ctx.unit;
+  }
+
+  /**
+   * `for v in range_or_collection { body }`: the loop variable is immutable,
+   * its type is the range bound type (both bounds must be the same integer-like
+   * type), the array element type, the `Set[T]` element type, or `byte` for
+   * `Bytes`. The iterable is checked but the bounds and the collection
+   * expression are evaluated once, at loop entry (a property of the lowering,
+   * not of this check).
+   */
+  private checkForStmt(stmt: ForStmt): RhoType {
+    let varType: RhoType;
+    if (stmt.iterable.kind === "range") {
+      // The end bound adapts an unsuffixed integer literal to the start's type.
+      const startType = this.checkExpr(stmt.iterable.start, undefined);
+      const endType = this.checkExpr(stmt.iterable.end, startType);
+      if (startType.kind === "error" || endType.kind === "error") {
+        varType = { kind: "error" };
+      } else if (!isIntLike(startType) || !isIntLike(endType)) {
+        const badIsStart = !isIntLike(startType);
+        const badType = badIsStart ? startType : endType;
+        const badSpan = badIsStart ? stmt.iterable.start.span : stmt.iterable.end.span;
+        this.error(
+          `for range bounds must be integer types (i32, i64 or byte), found '${typeName(badType)}'`,
+          badSpan,
+        );
+        varType = { kind: "error" };
+      } else if (!typesEqual(startType, endType)) {
+        this.error(
+          `for range bounds must have the same type: '${typeName(startType)}' and '${typeName(endType)}'`,
+          stmt.iterable.end.span,
+        );
+        varType = { kind: "error" };
+      } else {
+        varType = startType;
+      }
+    } else {
+      const iterType = this.checkExpr(stmt.iterable.expr, undefined);
+      if (iterType.kind === "error") {
+        varType = { kind: "error" };
+      } else if (iterType.kind === "array") {
+        varType = iterType.elem;
+      } else if (iterType.kind === "set") {
+        // Lowering materializes a snapshot Array[T] of the live elements at
+        // loop entry, so the loop sees a stable view of the set.
+        varType = iterType.elem;
+      } else if (iterType.kind === "bytes") {
+        varType = this.ctx.byte;
+      } else if (iterType.kind === "prim" && iterType.name === "string") {
+        // Lowering materializes a snapshot Array[char] of the string's Unicode
+        // scalar values at loop entry; invalid UTF-8 bytes decode to U+FFFD.
+        varType = this.ctx.char;
+      } else {
+        this.error(
+          `cannot iterate a value of type '${typeName(iterType)}'; only Array[T] values, Set[T] values, Bytes values, string values and integer ranges can be iterated`,
+          stmt.iterable.expr.span,
+        );
+        varType = { kind: "error" };
+      }
+    }
+
+    this.forVarTypes.set(stmt, varType);
+    // The loop variable is re-bound every iteration, so it (and anything
+    // declared deeper) is freshly initialized before each closure site; a
+    // move-capture of a binding declared outside this depth is rejected.
+    this.loopScopes.push(this.scope.length);
+    this.pushScope();
+    this.declareLocal(stmt.name, varType, false, stmt.nameSpan);
+    if (this.fnCtx !== undefined) {
+      this.fnCtx.loopDepth++;
+      this.checkBlock(stmt.body, this.ctx.unit);
+      this.fnCtx.loopDepth--;
+    } else {
+      this.checkBlock(stmt.body, this.ctx.unit);
+    }
+    this.loopScopes.pop();
+    this.popScope();
+    return this.ctx.unit;
+  }
+
+  private checkReturnStmt(stmt: ReturnStmt): RhoType {
+    const retType = this.fnCtx !== undefined ? this.fnCtx.sig.returnType : this.ctx.unit;
+    if (stmt.value === undefined) {
+      if (!typesEqual(retType, this.ctx.unit)) {
+        this.error(
+          `return in function '${this.fnCtx?.sig.name ?? "?"}' must return a value of type '${typeName(retType)}'`,
+          stmt.span,
+        );
+      }
+      return this.ctx.unit;
+    }
+    const valueType = this.checkExpr(stmt.value, retType);
+    this.unify(valueType, retType, stmt.value.span, "return value");
+    return this.ctx.unit;
+  }
+
+  private checkBreakStmt(stmt: BreakStmt): RhoType {
+    if (this.fnCtx === undefined || this.fnCtx.loopDepth === 0) {
+      this.error("'break' outside of a loop", stmt.span);
+    }
+    return this.ctx.unit;
+  }
+
+  private checkContinueStmt(stmt: ContinueStmt): RhoType {
+    if (this.fnCtx === undefined || this.fnCtx.loopDepth === 0) {
+      this.error("'continue' outside of a loop", stmt.span);
+    }
+    return this.ctx.unit;
+  }
+
+  // ------------------------------------------------------------------
+  // Function bodies
+  // ------------------------------------------------------------------
+
+  checkFnBody(decl: FnDecl, sig: FnSignature): void {
+    const prevModule = this.currentModule;
+    this.currentModule = moduleOfName(sig.name);
+    this.fnCtx = { sig, loopDepth: 0 };
+    this.bareParamBoundsById = new Map();
+    this.pushScope();
+    for (const param of sig.params) {
+      this.declareLocal(param.name, param.type, false, param.nameSpan);
+      // Record which parameters stand for a bounded type parameter of the
+      // instance being checked, keyed by binding id so a shadowing `let` in
+      // the body does not inherit the bound rules.
+      const bounds = this.instanceParamBounds?.get(param.name);
+      if (bounds !== undefined) {
+        const local = this.scope[this.scope.length - 1]!.get(param.name);
+        if (local !== undefined) this.bareParamBoundsById.set(local.id, bounds);
+      }
+    }
+    const bodyType = this.checkBlock(decl.body, sig.returnType);
+
+    // A non-unit function must produce its result either via a tail expression
+    // or via at least one return statement.
+    if (
+      decl.body.tail === undefined &&
+      bodyType.kind !== "error" &&
+      !typesEqual(this.ctx.unit, sig.returnType) &&
+      !containsReturn(decl.body)
+    ) {
+      this.error(
+        `function '${sig.name}' must return a value of type '${typeName(sig.returnType)}'`,
+        decl.body.span,
+      );
+    }
+
+    this.popScope();
+    this.fnCtx = undefined;
+    this.currentModule = prevModule;
+  }
+}
+
+// ----------------------------------------------------------------------
+// Pattern coverage analysis (unreachable arms + exhaustiveness)
+// ----------------------------------------------------------------------
+
+/**
+ * Attach the legacy single-payload `binding` view to a variant pattern info
+ * (see `PatternInfo`); compiler code itself only reads `fields`.
+ */
+function withLegacyBinding(info: Extract<PatternInfo, { kind: "variant" }>): PatternInfo {
+  if (info.fields.length === 1) {
+    const field = info.fields[0]!;
+    const type = info.def.variants[info.variantIndex]!.payloads[0]!;
+    if (field.kind === "bind") {
+      info.binding = { name: field.name, type, isWildcard: false };
+    } else if (field.kind === "wildcard") {
+      info.binding = { name: "_", type, isWildcard: true };
+    }
+  }
+  return info;
+}
+
+/** Whether `info` is fully covered by any of the patterns in `earlier`. */
+function coveredByAny(info: PatternInfo, earlier: PatternInfo[], type: RhoType): boolean {
+  return earlier.some((prev) => patternCovers(prev, info, type));
+}
+
+/**
+ * Whether `coverer` matches every value that `target` can match, both taken
+ * against the same column type. `_` and bindings cover everything; a literal
+ * only re-covers the identical literal; a range only re-covers the identical
+ * range; variant patterns cover per variant with recursive slot comparison;
+ * struct patterns cover per struct with recursive field comparison; an
+ * or-pattern covers when its alternatives jointly cover; a guarded pattern
+ * never covers (its guard may be false).
+ */
+function patternCovers(coverer: PatternInfo, target: PatternInfo, type: RhoType): boolean {
+  if (coverer.kind === "guarded") return false;
+  // A wildcard/bind target matches every value of the column, so the question
+  // reduces to whether the coverer covers the whole type (an or-pattern may
+  // do so jointly even when no single alternative does).
+  if (target.kind === "wildcard" || target.kind === "bind") {
+    return fieldFullyCovers(coverer, type);
+  }
+  switch (coverer.kind) {
+    case "wildcard":
+    case "bind":
+      return true;
+    case "or":
+      return coverer.alts.some((alt) => patternCovers(alt, target, type));
+    case "lit":
+      return target.kind === "lit" && coverer.key === target.key;
+    case "range":
+      return target.kind === "range" && coverer.key === target.key;
+    case "variant": {
+      if (target.kind !== "variant") return false;
+      if (coverer.def !== target.def || coverer.variantIndex !== target.variantIndex) return false;
+      const payloads = coverer.def.variants[coverer.variantIndex]!.payloads;
+      for (let i = 0; i < payloads.length; i++) {
+        const c = coverer.fields[i] ?? { kind: "wildcard" as const };
+        const t = target.fields[i] ?? { kind: "wildcard" as const };
+        if (!patternCovers(c, t, payloads[i]!)) return false;
+      }
+      return true;
+    }
+    case "struct": {
+      if (target.kind !== "struct") return false;
+      if (coverer.def !== target.def) return false;
+      return coverer.def.fields.every((field, i) =>
+        patternCovers(
+          coverer.fields[i] ?? { kind: "wildcard" },
+          target.fields[i] ?? { kind: "wildcard" },
+          field.type,
+        ),
+      );
+    }
+  }
+}
+
+/**
+ * Whether a top-level arm pattern fully covers variant `index` of `def`
+ * (matches every possible value of that variant). The per-variant rule stays
+ * conservative: nested literals and ranges only partially cover a variant, so
+ * a plain pattern (or catch-all) for that variant is still required.
+ */
+function armCoversVariant(info: PatternInfo, index: number, def: EnumDef): boolean {
+  switch (info.kind) {
+    case "wildcard":
+    case "bind":
+      return true;
+    case "or":
+      return info.alts.some((alt) => armCoversVariant(alt, index, def));
+    case "variant":
+      if (info.def !== def || info.variantIndex !== index) return false;
+      return def.variants[index]!.payloads.every((payload, slot) =>
+        fieldFullyCovers(info.fields[slot] ?? { kind: "wildcard" }, payload),
+      );
+    default:
+      // Guarded arms, literals, ranges and struct patterns never cover an
+      // enum variant entirely.
+      return false;
+  }
+}
+
+/**
+ * Whether a (possibly nested) pattern fully covers every value of `type`:
+ * `_`/bindings do; literals, ranges and guarded patterns never; a variant
+ * pattern only when the enum has exactly one variant and every slot pattern
+ * fully covers its slot type; a struct pattern only when every field pattern
+ * fully covers its field type — a `..` rest fills the unlisted slots with
+ * wildcards, so the named fields alone decide. An or-pattern covers when its alternatives
+ * cover jointly: over an enum, the union of the variants its alternatives
+ * fully cover must be every variant; over bool, `true` and `false` must each
+ * be matched; elsewhere one alternative must cover alone.
+ */
+function fieldFullyCovers(info: PatternInfo, type: RhoType): boolean {
+  switch (info.kind) {
+    case "wildcard":
+    case "bind":
+      return true;
+    case "or":
+      if (type.kind === "enum") {
+        return type.def.variants.every((_variant, index) =>
+          info.alts.some((alt) => armCoversVariant(alt, index, type.def)),
+        );
+      }
+      if (type.kind === "prim" && type.name === "bool") {
+        return (
+          info.alts.some((alt) => matchesBoolValue(alt, true)) &&
+          info.alts.some((alt) => matchesBoolValue(alt, false))
+        );
+      }
+      return info.alts.some((alt) => fieldFullyCovers(alt, type));
+    case "variant":
+      return (
+        type.kind === "enum" &&
+        info.def === type.def &&
+        type.def.variants.length === 1 &&
+        info.variantIndex === 0 &&
+        type.def.variants[0]!.payloads.every((payload, slot) =>
+          fieldFullyCovers(info.fields[slot] ?? { kind: "wildcard" }, payload),
+        )
+      );
+    case "struct":
+      return (
+        type.kind === "struct" &&
+        info.def === type.def &&
+        info.def.fields.every((field, slot) =>
+          fieldFullyCovers(info.fields[slot] ?? { kind: "wildcard" }, field.type),
+        )
+      );
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether an arm pattern matches every value of `type`: the top-level
+ * coverage test for struct and primitive scrutinees, where coverage does not
+ * decompose into variants. Wildcards and bindings cover; struct patterns
+ * cover when every field they name does (a `..` rest imposes no constraint);
+ * or-patterns when one alternative covers; guards, literals and ranges never.
+ */
+function coversWholeType(info: PatternInfo, type: RhoType): boolean {
+  switch (info.kind) {
+    case "wildcard":
+    case "bind":
+      return true;
+    case "or":
+      return info.alts.some((alt) => coversWholeType(alt, type));
+    case "struct":
+      return fieldFullyCovers(info, type);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether a pattern definitely matches the bool value `v` — used for the
+ * bool exhaustiveness rule, where covering `true` and `false` separately is
+ * enough (and `true | false` in one or-pattern covers both).
+ */
+function matchesBoolValue(info: PatternInfo, v: boolean): boolean {
+  switch (info.kind) {
+    case "wildcard":
+    case "bind":
+      return true;
+    case "or":
+      return info.alts.some((alt) => matchesBoolValue(alt, v));
+    case "lit":
+      return info.lit.kind === "BoolLitExpr" && info.lit.value === v;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Collect the bindings of a resolved pattern: name -> type. Or-patterns are
+ * transparent (their alternatives' bindings belong to the enclosing or as
+ * well), which is sound because the checker enforces equal name sets and
+ * types across alternatives.
+ */
+function orBindings(info: PatternInfo): Map<string, RhoType> {
+  const out = new Map<string, RhoType>();
+  collectBindings(info, out);
+  return out;
+}
+
+function collectBindings(info: PatternInfo, out: Map<string, RhoType>): void {
+  switch (info.kind) {
+    case "bind":
+      out.set(info.name, info.type);
+      return;
+    case "variant":
+    case "struct":
+      for (const field of info.fields) collectBindings(field, out);
+      return;
+    case "or":
+      for (const alt of info.alts) collectBindings(alt, out);
+      return;
+    case "guarded":
+      collectBindings(info.inner, out);
+      return;
+    default:
+      return;
+  }
+}
+
+/** Check whether a block unconditionally diverges via return/break/continue. */
+/**
+ * Whether control can never fall out of `block`: it returns, breaks, or
+ * continues on every path. The checker types such blocks as the expected
+ * type (their fall-through value is unreachable); the lowerer uses the same
+ * predicate to know when a match arm's completed path is provably dead.
+ */
+export function blockDiverges(block: BlockExpr): boolean {
+  for (const stmt of block.stmts) {
+    if (
+      stmt.kind === "ReturnStmt" ||
+      stmt.kind === "BreakStmt" ||
+      stmt.kind === "ContinueStmt"
+    ) {
+      return true;
+    }
+    if (stmt.kind === "ExprStmt" && exprDiverges(stmt.expr)) {
+      return true;
+    }
+  }
+  return block.tail !== undefined && exprDiverges(block.tail);
+}
+
+function exprDiverges(expr: Expr): boolean {
+  if (expr.kind === "BlockExpr") return blockDiverges(expr);
+  if (expr.kind === "IfExpr" && expr.elseBranch !== undefined) {
+    const thenDiv = blockDiverges(expr.thenBranch);
+    const elseDiv =
+      expr.elseBranch.kind === "IfExpr"
+        ? exprDiverges(expr.elseBranch)
+        : blockDiverges(expr.elseBranch);
+    return thenDiv && elseDiv;
+  }
+  return false;
+}
+
+/**
+ * Approximate termination check: does the block contain any return statement?
+ */
+function containsReturn(block: BlockExpr): boolean {
+  for (const stmt of block.stmts) {
+    if (stmt.kind === "ReturnStmt") return true;
+    if (stmt.kind === "WhileStmt" && containsReturn(stmt.body)) return true;
+    if (stmt.kind === "ForStmt" && containsReturn(stmt.body)) return true;
+    if (stmt.kind === "ExprStmt" && exprContainsReturn(stmt.expr)) return true;
+  }
+  return false;
+}
+
+function exprContainsReturn(expr: Expr): boolean {
+  switch (expr.kind) {
+    case "BlockExpr":
+      return containsReturn(expr);
+    case "ClosureExpr":
+      // A return inside a closure returns from the closure, not from the
+      // function whose body is being analyzed here.
+      return false;
+    case "IfExpr":
+      return (
+        exprContainsReturn(expr.cond) ||
+        containsReturn(expr.thenBranch) ||
+        (expr.elseBranch !== undefined &&
+          (expr.elseBranch.kind === "IfExpr"
+            ? exprContainsReturn(expr.elseBranch)
+            : containsReturn(expr.elseBranch)))
+      );
+    case "MatchExpr": {
+      if (exprContainsReturn(expr.scrutinee)) return true;
+      return expr.arms.some((arm) => exprContainsReturn(arm.body));
+    }
+    case "BinaryExpr":
+      return exprContainsReturn(expr.left) || exprContainsReturn(expr.right);
+    case "UnaryExpr":
+      return exprContainsReturn(expr.operand);
+    case "CallExpr":
+      return expr.args.some((arg) => exprContainsReturn(arg));
+    case "FieldExpr":
+      return exprContainsReturn(expr.object);
+    case "StructLitExpr":
+      return expr.fields.some((field) => exprContainsReturn(field.value));
+    default:
+      return false;
+  }
+}
+
+// ----------------------------------------------------------------------
+// Generic monomorphization helpers
+// ----------------------------------------------------------------------
+
+/**
+ * Deep-clone a function declaration AST. Monomorphized bodies are checked one
+ * clone per instantiation: the checker's per-node type maps (`typeOf`,
+ * `localTypes`, ...) are keyed by node identity, so each instance needs its
+ * own nodes. AST nodes are plain data, so a structural copy is exact.
+ */
+function deepCloneAst<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map(deepCloneAst) as unknown as T;
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = deepCloneAst(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+/** Whether a type expression mentions any of the given type parameter names. */
+function typeExprMentionsAny(te: TypeExpr, names: readonly string[]): boolean {
+  if (te.kind === "FnTypeExpr") {
+    return te.params.some((p) => typeExprMentionsAny(p, names)) || typeExprMentionsAny(te.ret, names);
+  }
+  if (te.kind !== "NamedType") return false;
+  if (te.typeArgs.length === 0) return names.includes(te.name);
+  return te.typeArgs.some((arg) => typeExprMentionsAny(arg, names));
+}
+
+/**
+ * Visit every type annotation written inside an AST fragment: let-binding
+ * types, cast targets, and explicit struct-literal type arguments. Generic
+ * function bodies are only checked per instantiation (dead ones never run),
+ * so these annotations are validated at declaration time to report unknown
+ * names even when the function is never called.
+ */
+function walkBodyTypeExprs(node: unknown, visit: (te: TypeExpr) => void): void {
+  if (Array.isArray(node)) {
+    for (const item of node) walkBodyTypeExprs(item, visit);
+    return;
+  }
+  if (node === null || typeof node !== "object") return;
+  const obj = node as Record<string, unknown>;
+  if (obj.kind === "LetStmt" && obj.type !== undefined) {
+    visit(obj.type as TypeExpr);
+  }
+  if (obj.kind === "CastExpr") {
+    visit(obj.targetType as TypeExpr);
+  }
+  if (obj.kind === "StructLitExpr" && Array.isArray(obj.typeArgs)) {
+    for (const te of obj.typeArgs as TypeExpr[]) visit(te);
+  }
+  for (const value of Object.values(obj)) {
+    if (value !== null && typeof value === "object") walkBodyTypeExprs(value, visit);
+  }
+}
+
+/**
+ * Type check a parsed module. Never throws; collects diagnostics.
+ */
+export function checkModule(
+  module: Module,
+  parseDiagnostics: Diagnostic[] = [],
+): CheckResult {
+  const checker = new Checker();
+  checker.diagnostics.push(...parseDiagnostics);
+
+  checker.collectTypeNames(module);
+  checker.collectTypeBodies(module);
+  checker.collectFnSignatures(module);
+
+  // Top-level bodies. The list is snapshotted: checking a body may register
+  // monomorphized instances, whose bodies are checked afterwards from the
+  // queue (to a fixpoint) instead of re-entering the checker mid-body.
+  for (const name of [...checker.fnOrder]) {
+    const sig = checker.functions.get(name)!;
+    const decl = checker.fnDecls.get(name);
+    if (decl !== undefined) {
+      checker.checkFnBody(decl, sig);
+    }
+  }
+  checker.processPendingInstances();
+
+  if (
+    checker.truncated &&
+    !checker.diagnostics.some((d) => d.code === DIAGNOSTIC_LIMIT_CODE)
+  ) {
+    checker.diagnostics.push(diagnosticLimitNote());
+  }
+
+  return {
+    ok: !checker.diagnostics.some((d) => d.severity === "error"),
+    diagnostics: checker.diagnostics,
+    module,
+    ctx: checker.ctx,
+    functions: checker.functions,
+    fnOrder: checker.fnOrder,
+    fnDecls: checker.fnDecls,
+    typeOf: checker.typeOf,
+    localTypes: checker.localTypes,
+    forVarTypes: checker.forVarTypes,
+    enumCtors: checker.enumCtors,
+    patternInfo: checker.patternInfo,
+    methodCalls: checker.methodCalls,
+    builtinCalls: checker.builtinCalls,
+    tryInfos: checker.tryInfos,
+    genericCalls: checker.genericCalls,
+    closureSites: checker.closureSites,
+    fnValues: checker.fnValues,
+    fnCalls: checker.fnCalls,
+    methodValues: checker.methodValues,
+    boxedLocals: checker.boxedLocals,
+  };
+}

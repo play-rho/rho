@@ -1,0 +1,1521 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { check, compile, instantiateRho } from "../src/index.js";
+
+describe("type checker", () => {
+  it("type-checks all Wasm primitive types and local type inference", () => {
+    const src = `
+      fn primitives(a: i32, b: i64, c: f32, d: f64, e: bool, f: byte, g: char, s: string) -> unit {
+        let x = a + 1;
+        let y: i64 = b + 2;
+        let z: f32 = c + 1.5;
+        let w = d * 2.0;
+        let flag = e && !false;
+        let ch = g;
+        let u: unit = ();
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+
+  it("reports type mismatch errors with spans", () => {
+    const src = `
+      fn main() -> i32 {
+        let x: i32 = true;
+        let y: i64 = 10i32;
+        x
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, false);
+    assert.ok(res.diagnostics.length >= 2);
+    for (const d of res.diagnostics) {
+      assert.ok(d.end > d.start, "diagnostic should have a non-empty span");
+    }
+  });
+
+  it("enforces immutability by default", () => {
+    const src = `
+      fn main() -> i32 {
+        let x = 1;
+        x = 2;
+        x
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, false);
+    assert.ok(res.diagnostics.some((d) => d.message.includes("immutable")));
+  });
+
+  it("checks if/else branch compatibility", () => {
+    const src = `
+      fn main() -> i32 {
+        if true { 1 } else { false }
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, false);
+    assert.ok(res.diagnostics.some((d) => d.message.includes("incompatible 'if' branch")));
+  });
+
+  it("checks struct fields (missing, unknown, type mismatch)", () => {
+    const src = `
+      struct Pair { a: i32, b: i64 }
+      fn main() -> i32 {
+        let p = Pair { a: 1, c: 2 };
+        p.a
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, false);
+    assert.ok(res.diagnostics.some((d) => d.message.includes("no field 'c'")));
+    assert.ok(res.diagnostics.some((d) => d.message.includes("missing field 'b'")));
+  });
+
+  it("checks match exhaustiveness on enums", () => {
+    const nonExhaustive = `
+      enum Color { Red, Green, Blue }
+      fn code(c: Color) -> i32 {
+        match c {
+          Color::Red => 1,
+          Color::Green => 2,
+        }
+      }
+    `;
+    const res1 = check(nonExhaustive);
+    assert.equal(res1.ok, false);
+    assert.ok(res1.diagnostics.some((d) => d.message.includes("not exhaustive") && d.message.includes("Blue")));
+
+    const withWildcard = `
+      enum Color { Red, Green, Blue }
+      fn code(c: Color) -> i32 {
+        match c {
+          Color::Red => 1,
+          _ => 0,
+        }
+      }
+    `;
+    const res2 = check(withWildcard);
+    assert.equal(res2.ok, true, JSON.stringify(res2.diagnostics));
+  });
+
+  it("checks break/continue outside loops", () => {
+    const src = `
+      fn main() -> i32 {
+        break;
+        continue;
+        0
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, false);
+    assert.ok(res.diagnostics.some((d) => d.message.includes("break")));
+    assert.ok(res.diagnostics.some((d) => d.message.includes("continue")));
+  });
+
+  it("accepts bitwise operators on i32, i64, byte, and mixed shift counts", () => {
+    const src = `
+      fn main() -> i32 {
+        let a = 12 & 10 | 6 ^ 3;
+        let b = a << 2;
+        let c: i64 = 0xF0i64 & 0xFFi64 | 0x0Fi64 ^ 0x33i64;
+        let d: byte = 0xF0 & 0x0F | 0x11 ^ 0x22;
+        let n: i64 = 3;
+        let e = c << n;
+        let f = b >> n;
+        let g: i32 = 1 << 2i64;
+        a + f + g
+      }
+    `;
+    const res = check(src);
+    assert.equal(
+      res.ok,
+      true,
+      JSON.stringify(res.diagnostics.filter((x) => x.severity === "error")),
+    );
+  });
+
+  it("rejects bool operands for bitwise operators with a clear message", () => {
+    const res = check(`fn probe() -> bool { true & false }`);
+    assert.equal(res.ok, false);
+    const msg = res.diagnostics.find((d) => d.severity === "error")?.message ?? "";
+    assert.ok(msg.includes("'&'"), msg);
+    assert.ok(msg.includes("bool"), msg);
+    assert.ok(msg.includes("integer"), msg);
+  });
+
+  it("rejects float and string operands for bitwise operators", () => {
+    const floatRes = check(`fn probe() -> f64 { 1.5 << 2 }`);
+    assert.equal(floatRes.ok, false);
+    assert.ok(floatRes.diagnostics.some((d) => d.message.includes("<<") && d.message.includes("f64")));
+
+    const stringRes = check(`fn main() -> i32 { let s = "a" & "b"; 0 }`);
+    assert.equal(stringRes.ok, false);
+    assert.ok(stringRes.diagnostics.some((d) => d.message.includes("&") && d.message.includes("string")));
+
+    const orRes = check(`fn probe() -> bool { true | false }`);
+    assert.equal(orRes.ok, false);
+    assert.ok(orRes.diagnostics.some((d) => d.message.includes("'|'") && d.message.includes("bool")));
+  });
+
+  it("rejects mismatched bitwise operand types and shift counts", () => {
+    const res = check(`fn main() -> i32 { 1 & 2i64 }`);
+    assert.equal(res.ok, false);
+    assert.ok(res.diagnostics.some((d) => d.message.includes("mismatched operand types for '&'")));
+
+    const countRes = check(`fn main() -> i32 { 1 << 2.5 }`);
+    assert.equal(countRes.ok, false);
+    assert.ok(countRes.diagnostics.some((d) => d.message.includes("shift count")));
+  });
+
+  it("applies the binary operand rule to compound assignments", () => {
+    // A float value does not fit a byte place under '*='.
+    const mismatch = check(`fn main() -> i32 { let mut b: byte = 8; b *= 2.5; 0 }`);
+    assert.equal(mismatch.ok, false);
+    assert.ok(mismatch.diagnostics.some((d) => d.message.includes("'*'")));
+
+    // A bool value does not fit an i32 place under '|='.
+    const boolOr = check(`fn main() -> i32 { let mut x = 1; x |= true; 0 }`);
+    assert.equal(boolOr.ok, false);
+    assert.ok(boolOr.diagnostics.some((d) => d.message.includes("'|'") && d.message.includes("bool")));
+
+    // Shift-assign accepts a count of a different int type than the place.
+    const shiftCount = check(`fn main() -> i64 { let mut x: i64 = 1i64; x <<= 3; x }`);
+    assert.equal(
+      shiftCount.ok,
+      true,
+      JSON.stringify(shiftCount.diagnostics.filter((d) => d.severity === "error")),
+    );
+  });
+
+  it("rejects compound assignment to an immutable variable", () => {
+    const res = check(`fn main() -> i32 { let x = 1; x *= 2; x }`);
+    assert.equal(res.ok, false);
+    assert.ok(res.diagnostics.some((d) => d.message.includes("immutable")));
+  });
+
+  it("types for loops: the loop variable takes the bound or element type", () => {
+    const rangeI64 = `
+      fn main() -> i64 {
+        let mut last: i64 = 0i64;
+        for i in 1i64..=3i64 {
+          last = i;
+        }
+        last
+      }
+    `;
+    const resI64 = check(rangeI64);
+    assert.equal(resI64.ok, true, JSON.stringify(resI64.diagnostics));
+
+    const rangeByte = `
+      fn main() -> i32 {
+        let lo: byte = 0;
+        let hi: byte = 9;
+        let mut acc: byte = 0;
+        for b in lo..hi {
+          acc += b;
+        }
+        acc as i32
+      }
+    `;
+    const resByte = check(rangeByte);
+    assert.equal(resByte.ok, true, JSON.stringify(resByte.diagnostics));
+
+    const arrayStr = `
+      fn main() -> i32 {
+        let words: Array[string] = array_new();
+        let mut total = 0;
+        for w in words {
+          total += w.len();
+        }
+        total
+      }
+    `;
+    const resStr = check(arrayStr);
+    assert.equal(resStr.ok, true, JSON.stringify(resStr.diagnostics));
+
+    // The end bound of a range adapts an unsuffixed literal to the start type.
+    const adapted = `
+      fn main() -> i64 {
+        let mut n: i64 = 0i64;
+        for i in 0i64..10 {
+          n += 1i64;
+        }
+        n
+      }
+    `;
+    const resAdapted = check(adapted);
+    assert.equal(resAdapted.ok, true, JSON.stringify(resAdapted.diagnostics));
+  });
+
+  it("rejects float range bounds", () => {
+    const src = `
+      fn main() -> i32 {
+        for x in 0.0..10.0 {
+          print(x);
+        }
+        0
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("for range bounds must be integer types")),
+      JSON.stringify(res.diagnostics),
+    );
+  });
+
+  it("rejects mixed i32 and i64 range bounds", () => {
+    const src = `
+      fn main() -> i32 {
+        let n: i32 = 10;
+        for x in 0i64..n {
+          0;
+        }
+        0
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("for range bounds must have the same type")),
+      JSON.stringify(res.diagnostics),
+    );
+  });
+
+  it("rejects assignment to the for loop variable", () => {
+    const src = `
+      fn main() -> i32 {
+        for x in 0..5 {
+          x = 3;
+        }
+        0
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("cannot assign to immutable variable 'x'")),
+      JSON.stringify(res.diagnostics),
+    );
+  });
+
+  it("rejects iterating a value that is not an Array, Set, Bytes or integer range", () => {
+    const nonIterable = `
+      fn main() -> i32 {
+        for x in 42 {
+          0;
+        }
+        0
+      }
+    `;
+    const res = check(nonIterable);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("cannot iterate a value of type 'i32'")),
+      JSON.stringify(res.diagnostics),
+    );
+
+    const map = `
+      fn main() -> i32 {
+        let m: Map[string, i32] = map_new();
+        for x in m {
+          0;
+        }
+        0
+      }
+    `;
+    const resMap = check(map);
+    assert.equal(resMap.ok, false);
+    assert.ok(
+      resMap.diagnostics.some((d) =>
+        d.message.includes("cannot iterate a value of type 'Map[string, i32]'"),
+      ),
+      JSON.stringify(resMap.diagnostics),
+    );
+  });
+});
+
+describe("checker: modules", () => {
+  it("rejects an import in single-file mode instead of ignoring it, and reports each one", () => {
+    const result = check('import "std.rho";\nimport "other.rho";\n\nfn main() -> i32 {\n  0\n}\n');
+    assert.equal(result.ok, false);
+    const messages = result.diagnostics.filter((d) => d.severity === "error").map((d) => d.message);
+    assert.deepEqual(messages, [
+      "import declarations are not supported yet: a program is a single file",
+      "import declarations are not supported yet: a program is a single file",
+    ]);
+  });
+});
+
+describe("checker: integer literal wrap window", () => {
+  it("accepts the i32 wrap window [-2^31, 2^32-1] on suffixed and unsuffixed literals", () => {
+    // The window exists so the minimum can be spelled as a unary minus: the
+    // parser sees the positive literal 2147483648 and the checker must admit it.
+    for (const literal of [
+      "2147483647",
+      "2147483648",
+      "4294967295",
+      "-2147483648",
+      "2147483648i32",
+      "4294967295i32",
+    ]) {
+      const res = check(`fn main() -> i32 {\n  return ${literal};\n}\n`);
+      assert.equal(res.ok, true, `expected '${literal}' to fit the i32 window: ${JSON.stringify(res.diagnostics)}`);
+    }
+  });
+
+  it("rejects an i32 literal at 2^32 and beyond with 'out of range'", () => {
+    for (const literal of ["4294967296", "4294967297", "4294967296i32"]) {
+      const res = check(`fn main() -> i32 {\n  return ${literal};\n}\n`);
+      assert.equal(res.ok, false, `expected '${literal}' to be rejected`);
+      assert.ok(
+        res.diagnostics.some((d) => d.message.includes("out of range") && d.message.includes("i32")),
+        JSON.stringify(res.diagnostics),
+      );
+    }
+  });
+
+  it("accepts the i64 signed range but gives i64 no unsigned wrap window", () => {
+    const max = check("fn main() -> i64 {\n  return 9223372036854775807i64;\n}\n");
+    assert.equal(max.ok, true, JSON.stringify(max.diagnostics));
+
+    // Unlike i32, the top of the unsigned range is an error, not a wrap.
+    const unsignedTop = check("fn main() -> i64 {\n  return 18446744073709551615i64;\n}\n");
+    assert.equal(unsignedTop.ok, false);
+    assert.ok(unsignedTop.diagnostics.some((d) => d.message.includes("out of range")));
+
+    // 2^63 itself is out of range, which is why the minimum needs the
+    // `-9223372036854775807i64 - 1` workaround below.
+    const overflow = check("fn main() -> i64 {\n  return -9223372036854775808i64;\n}\n");
+    assert.equal(overflow.ok, false);
+    assert.ok(overflow.diagnostics.some((d) => d.message.includes("out of range")));
+  });
+
+  it("writes i64's minimum as the literal minus one: -9223372036854775807i64 - 1", () => {
+    const res = check(
+      "fn main() -> i64 {\n  let m = -9223372036854775807i64 - 1;\n  return m;\n}\n",
+    );
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+
+  it("accepts a negative shift count and self-assignment of value and heap types", () => {
+    // The count is masked modulo the width at run time, not checked here.
+    const negShift = check("fn main() -> i32 {\n  return 1 << -1;\n}\n");
+    assert.equal(negShift.ok, true, JSON.stringify(negShift.diagnostics));
+
+    const negShift64 = check("fn main() -> i64 {\n  return 1i64 << -1;\n}\n");
+    assert.equal(negShift64.ok, true, JSON.stringify(negShift64.diagnostics));
+
+    // `x = x` is a self-copy, not a move away: legal on value and heap types.
+    const valueSelf = check("fn main() -> i32 {\n  let mut x = 5;\n  x = x;\n  return x;\n}\n");
+    assert.equal(valueSelf.ok, true, JSON.stringify(valueSelf.diagnostics));
+
+    const heapSelf = check('fn main() -> i32 {\n  let mut s = "abc";\n  s = s;\n  return s.len();\n}\n');
+    assert.equal(heapSelf.ok, true, JSON.stringify(heapSelf.diagnostics));
+  });
+});
+
+describe("cast checking (`as`)", () => {
+  /** Expect exactly one error diagnostic, with exactly this message. */
+  function expectCastError(src: string, message: string): void {
+    const res = check(src);
+    assert.equal(res.ok, false, `expected a compile error for: ${message}`);
+    const errors = res.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(
+      errors.length,
+      1,
+      `expected exactly one error, got: ${errors.map((e) => e.message).join(" | ")}`,
+    );
+    assert.equal(errors[0]!.message, message);
+  }
+
+  it("rejects casting between a number and a string, in both directions", () => {
+    expectCastError(
+      "fn main() -> i32 { let s = 5 as string; 0 }",
+      "cannot cast 'i32' to 'string': casts are only defined between numeric types and char/byte",
+    );
+    expectCastError(
+      `fn main() -> i32 { let s = "x"; let n = s as i32; 0 }`,
+      "cannot cast 'string' to 'i32': casts are only defined between numeric types and char/byte",
+    );
+  });
+
+  it("rejects casting bool", () => {
+    expectCastError(
+      "fn main() -> i32 { let x = true as i32; 0 }",
+      "cannot cast 'bool' to 'i32': casts are only defined between numeric types and char/byte",
+    );
+    expectCastError(
+      "fn main() -> i32 { let x = 1 as bool; 0 }",
+      "cannot cast 'i32' to 'bool': casts are only defined between numeric types and char/byte",
+    );
+  });
+
+  it("rejects float to char and char to float", () => {
+    expectCastError(
+      "fn main() -> i32 { let c = 5.0 as char; 0 }",
+      "cannot cast 'f64' to 'char': only byte can be cast to char (Latin-1)",
+    );
+    expectCastError(
+      "fn main() -> i32 { let f = 'a' as f64; 0 }",
+      "cannot cast 'char' to 'f64': cast to i32 first",
+    );
+    expectCastError(
+      "fn main() -> i32 { let f = 'a' as f32; 0 }",
+      "cannot cast 'char' to 'f32': cast to i32 first",
+    );
+  });
+
+  it("rejects int to char so a char stays a valid Unicode scalar value", () => {
+    expectCastError(
+      "fn main() -> i32 { let c = 65i64 as char; 0 }",
+      "cannot cast 'i64' to 'char': a char must stay a valid Unicode scalar value; cast to byte first for the Latin-1 range",
+    );
+    expectCastError(
+      "fn main() -> i32 { let c = 65 as char; 0 }",
+      "cannot cast 'i32' to 'char': a char must stay a valid Unicode scalar value; cast to byte first for the Latin-1 range",
+    );
+  });
+
+  it("rejects struct to struct and other heap-type casts", () => {
+    expectCastError(
+      "struct P { x: i32 }  fn main() -> i32 { let p = P { x: 1 }; let q = p as P; 0 }",
+      "cannot cast 'P' to 'P': casts are only defined between numeric types and char/byte",
+    );
+    expectCastError(
+      "enum E { A }  fn main() -> i32 { let e = E::A; let n = e as i32; 0 }",
+      "cannot cast 'E' to 'i32': casts are only defined between numeric types and char/byte",
+    );
+    expectCastError(
+      "fn main() -> i32 { let o = Option::Some(1); let n = o as i32; 0 }",
+      "cannot cast 'Option[i32]' to 'i32': casts are only defined between numeric types and char/byte",
+    );
+    expectCastError(
+      `fn main() -> i32 { let s = "a"; let t = s as string; 0 }`,
+      "cannot cast 'string' to 'string': casts are only defined between numeric types and char/byte",
+    );
+    expectCastError(
+      "fn main() -> i32 { let u = () as i32; 0 }",
+      "cannot cast 'unit' to 'i32': casts are only defined between numeric types and char/byte",
+    );
+  });
+
+  it("rejects pairs outside the matrix, naming both types", () => {
+    expectCastError("fn main() -> i32 { let o = 5 as Option[i32]; 0 }", "cannot cast 'i32' to 'Option[i32]': casts are only defined between numeric types and char/byte");
+    expectCastError("fn main() -> i32 { let b: byte = 1; let f = b as f32; 0 }", "cannot cast 'byte' to 'f32'");
+    expectCastError("fn main() -> i32 { let c = 'a'; let b = c as i64; 0 }", "cannot cast 'char' to 'i64'");
+    expectCastError(
+      "fn main() -> i32 { let a: Array[i32] = array_new(); let n = a as i32; 0 }",
+      "cannot cast 'Array[i32]' to 'i32': casts are only defined between numeric types and char/byte",
+    );
+  });
+
+  it("accepts every allowed pair in the conversion matrix", () => {
+    const allowed = [
+      "let a = 1 as i64;",
+      "let a = 1i64 as i32;",
+      "let a = 1 as f32;",
+      "let a = 1 as f64;",
+      "let a = 1i64 as f32;",
+      "let a = 1i64 as f64;",
+      "let a = 1.5 as i32;",
+      "let a = 1.5 as i64;",
+      "let a = 1.5f32 as i32;",
+      "let a = 1.5f32 as i64;",
+      "let a = 1.5f32 as f64;",
+      "let a = 1.5 as f32;",
+      "let a = 1 as byte;",
+      "let a = 1i64 as byte;",
+      "let a = 1.5 as byte;",
+      "let a = 1.5f32 as byte;",
+      "let b: byte = 1; let a = b as i32;",
+      "let b: byte = 1; let a = b as i64;",
+      "let b: byte = 1; let a = b as char;",
+      "let c = 'a'; let a = c as i32;",
+      "let c = 'a'; let a = c as byte;",
+      "let a = 1 as i32;",
+      "let c = 'a'; let a = c as char;",
+      "let a = 1.5f32 as f32;",
+      "let a = 1i64 as i64;",
+    ];
+    for (const stmt of allowed) {
+      const src = `fn main() -> i32 {\n  ${stmt}\n  0\n}`;
+      const res = check(src);
+      assert.equal(res.ok, true, `expected '${stmt}' to be allowed: ${JSON.stringify(res.diagnostics)}`);
+    }
+  });
+});
+
+describe("program entry point (main)", () => {
+  it("accepts main with no parameters returning i32, i64 or unit", () => {
+    for (const src of [
+      "fn main() -> i32 { 0 }",
+      "fn main() { }",
+      "fn main() -> unit { }",
+      // The showcased benchmarks return their i64 totals from main.
+      "fn main() -> i64 { 1 }",
+    ]) {
+      const res = check(src);
+      assert.equal(res.ok, true, `expected '${src}' to check: ${JSON.stringify(res.diagnostics)}`);
+    }
+  });
+
+  it("rejects main with parameters, with one clear error", () => {
+    const res = check("fn main(argc: i32, argv: string) -> i32 { 0 }");
+    assert.equal(res.ok, false);
+    assert.equal(
+      res.diagnostics.filter((d) => d.severity === "error").length,
+      1,
+      JSON.stringify(res.diagnostics),
+    );
+    assert.match(
+      res.diagnostics[0]!.message,
+      /main must take no parameters and return i32, i64 or unit, found \(i32, string\) -> i32/,
+    );
+  });
+
+  it("rejects main with a return type that is not an integer status or unit", () => {
+    for (const [sig, found] of [
+      ["-> bool", "() -> bool"],
+      ["-> string", "() -> string"],
+      ["-> f64", "() -> f64"],
+    ] as const) {
+      const res = check(`fn main() ${sig} { 0 }`);
+      assert.equal(res.ok, false, sig);
+      assert.match(
+        res.diagnostics[0]!.message,
+        new RegExp(`main must take no parameters and return i32, i64 or unit, found ${found.replace(/[()]/g, "\\$&")}`),
+      );
+    }
+  });
+
+  it("allows a module without main, so rho check and rho build accept libraries", () => {
+    const res = check("fn helper(x: i32) -> i32 { x + 1 }");
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+});
+
+describe("read_line builtin", () => {
+  it("takes no arguments and returns a string", () => {
+    const res = check('fn main() -> i32 { let s = read_line(); if s == "" { 0 } else { 1 } }');
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+
+  it("rejects arguments to read_line", () => {
+    const res = check("fn main() -> i32 { read_line(1); 0 }");
+    assert.equal(res.ok, false);
+    assert.match(res.diagnostics[0]!.message, /read_line expects 0 arguments, found 1/);
+  });
+
+  it("lets a user-defined read_line take precedence", () => {
+    const res = check(
+      'fn read_line(x: i32) -> string { "custom" }  fn main() -> i32 { if read_line(1) == "custom" { 1 } else { 0 } }',
+    );
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+});
+
+describe("operator/type mismatch matrix", () => {
+  const probe = (expr: string) =>
+    check(`fn probe() -> i32 {\n  ${expr};\n  return 0;\n}\nfn main() -> i32 { 0 }`);
+
+  it("rejects arithmetic between differently typed values", () => {
+    // Bare integer literals adapt to a float context, so only pairs that hold
+    // a typed value are genuinely mixed.
+    for (const expr of ["let a: i32 = 1; a + 1.0", "let a: i32 = 1; a * 2.5"]) {
+      const res = probe(expr);
+      assert.equal(res.ok, false, expr);
+      assert.ok(
+        res.diagnostics.some((d) => d.message.includes("mismatched operand types")),
+        `${expr}: ${JSON.stringify(res.diagnostics)}`,
+      );
+    }
+    // `%` never takes floats (float `/` exists; remainder does not), even same-type.
+    for (const expr of ["let f: f64 = 1.0; f % 2"]) {
+      const res = probe(expr);
+      assert.equal(res.ok, false, expr);
+      assert.ok(
+        res.diagnostics.some((d) => d.message.includes("requires integer operands")),
+        `${expr}: ${JSON.stringify(res.diagnostics)}`,
+      );
+    }
+  });
+
+  it("rejects arithmetic on bool, char and string operands", () => {
+    for (const expr of ["true + true", "'a' + 'b'", 'let a: i32 = 1; a + "s"']) {
+      const res = probe(expr);
+      assert.equal(res.ok, false, expr);
+      assert.ok(
+        res.diagnostics.some((d) => d.message.includes("requires numeric operands")),
+        `${expr}: ${JSON.stringify(res.diagnostics)}`,
+      );
+    }
+  });
+
+  it("restricts `<` to same-type numerics and chars (strings order by == only)", () => {
+    for (const [expr, msg] of [
+      ['let a: i32 = 1; a < 1.0', "cannot compare values of type 'i32' and 'f64'"],
+      ['let s = "a"; s < 1', "cannot compare values of type 'string' and 'i32'"],
+      ["true < false", "cannot compare values of type 'bool' and 'bool'"],
+      ['"a" < "b"', "cannot compare values of type 'string' and 'string'"],
+      ["'a' < 'b'", null], // chars order fine
+    ] as const) {
+      const res = probe(expr);
+      if (msg === null) {
+        assert.equal(res.ok, true, expr);
+      } else {
+        assert.equal(res.ok, false, expr);
+        assert.ok(res.diagnostics.some((d) => d.message.includes(msg)), `${expr}: ${JSON.stringify(res.diagnostics)}`);
+      }
+    }
+  });
+
+  it("restricts `==` to the comparable primitive types", () => {
+    for (const [expr, msg] of [
+      ["let a: i32 = 1; a == 1.0", "cannot compare values of type 'i32' and 'f64'"],
+      ["() == ()", "cannot compare unit values"],
+      ["let f = fn(x: i32) -> i32 { x }; let g = f; f == g", "function values cannot be compared"],
+    ] as const) {
+      const res = probe(expr);
+      assert.equal(res.ok, false, expr);
+      assert.ok(res.diagnostics.some((d) => d.message.includes(msg)), `${expr}: ${JSON.stringify(res.diagnostics)}`);
+    }
+    // The comparable primitives all pass same-type.
+    for (const expr of ["true == true", '"a" == "a"', "'a' == 'a'", "let b: byte = 1; b == 1"]) {
+      const res = probe(expr);
+      assert.equal(res.ok, true, `${expr}: ${JSON.stringify(res.diagnostics)}`);
+    }
+  });
+
+  it("rejects aggregate equality for structs, arrays, maps and enums", () => {
+    const src = (expr: string) => `
+      struct S { x: i32 }
+      fn main() -> i32 {
+        ${expr};
+        return 0;
+      }
+    `;
+    for (const expr of [
+      "let s = S { x: 1 }; let t = S { x: 1 }; let _q = s == t",
+      "let a: Array[i32] = array_new(); let b: Array[i32] = array_new(); let _q = a == b",
+      "let m: Map[i32, i32] = map_new(); let n: Map[i32, i32] = map_new(); let _q = m == n",
+      "let o = Some(1); let _q = o == None",
+    ]) {
+      const res = check(src(expr));
+      assert.equal(res.ok, false, expr);
+      assert.ok(
+        res.diagnostics.some((d) => d.message.includes("cannot compare")),
+        `${expr}: ${JSON.stringify(res.diagnostics)}`,
+      );
+    }
+  });
+
+  it("requires bool operands for `!` and `&&` and a numeric for unary `-`", () => {
+    for (const [expr, msg] of [
+      ["!1", "operand of '!'"],
+      ['!"s"', "operand of '!'"],
+      ["true && 1", "right operand of '&&'"],
+      ["-true", "cannot negate value of type 'bool'"],
+      ['-"s"', "cannot negate value of type 'string'"],
+    ] as const) {
+      const res = probe(expr);
+      assert.equal(res.ok, false, expr);
+      assert.ok(res.diagnostics.some((d) => d.message.includes(msg)), `${expr}: ${JSON.stringify(res.diagnostics)}`);
+    }
+  });
+
+  it("restricts bitwise operators to integers and shift counts to any integer", () => {
+    for (const [expr, msg] of [
+      ["let a: i32 = 1; a & 1.0", "requires integer operands"],
+      ["true & true", "requires integer operands"],
+      ["let a: i32 = 1; a << 1.0", "shift count of '<<' must be an integer"],
+      ["true << 1", "left operand of '<<' must be an integer"],
+      ["let f: f64 = 1.0; f << 1", "left operand of '<<' must be an integer"],
+    ] as const) {
+      const res = probe(expr);
+      assert.equal(res.ok, false, expr);
+      assert.ok(res.diagnostics.some((d) => d.message.includes(msg)), `${expr}: ${JSON.stringify(res.diagnostics)}`);
+    }
+  });
+
+  it("rejects field access on non-struct types and calls on non-functions", () => {
+    for (const [expr, msg] of [
+      ['let s = "a"; s.x', "cannot access field 'x' on non-struct type 'string'"],
+      ["let o = Some(1); o.x", "cannot access field 'x' on non-struct type"],
+      ["let x = 5; x()", "value of type 'i32' is not callable"],
+      ['let s = "a"; s()', "value of type 'string' is not callable"],
+      ["let f = fn(x: i32) -> i32 { x }; f(1, 2)", "expects 1 argument(s), found 2"],
+    ] as const) {
+      const res = probe(expr);
+      assert.equal(res.ok, false, expr);
+      assert.ok(res.diagnostics.some((d) => d.message.includes(msg)), `${expr}: ${JSON.stringify(res.diagnostics)}`);
+    }
+  });
+});
+
+describe("mutability, shadowing and capture law", () => {
+  const mustFail = (src: string, msg: string) => {
+    const res = check(src);
+    assert.equal(res.ok, false, src);
+    assert.ok(res.diagnostics.some((d) => d.message.includes(msg)), `${src}: ${JSON.stringify(res.diagnostics)}`);
+  };
+  const mustPass = (src: string) => {
+    const res = check(src);
+    assert.equal(res.ok, true, `${src}: ${JSON.stringify(res.diagnostics)}`);
+  };
+
+  it("allows shadowing, including shadowing with a different type", () => {
+    mustPass("fn main() -> i32 {\n  let x = 1;\n  let x = 2;\n  return x;\n}");
+    mustPass('fn main() -> i32 {\n  let x = 1;\n  let x = "s";\n  return 0;\n}');
+  });
+
+  it("parameters are immutable and there is no `mut` parameter syntax", () => {
+    mustFail("fn f(x: i32) -> i32 { x = 3; return x; } fn main() -> i32 { f(1) }", "cannot assign to immutable variable 'x'");
+    const res = check("fn f(mut x: i32) -> i32 { return x; } fn main() -> i32 { f(1) }");
+    assert.equal(res.ok, false);
+    assert.ok(res.diagnostics.some((d) => d.message.includes("expected parameter name, found 'mut'")));
+  });
+
+  it("the for-loop variable is a fresh immutable binding", () => {
+    mustFail("fn main() -> i32 {\n  for x in 0..3 {\n    x = 5;\n  }\n  return 0;\n}", "cannot assign to immutable variable 'x'");
+  });
+
+  it("captures are immutable writes; a `let mut` capture goes through a shared cell", () => {
+    mustFail(
+      "fn main() -> i32 {\n  let x = 1;\n  let f = fn() -> i32 { x = 2; return x; };\n  return f();\n}",
+      "cannot assign to captured variable 'x'; captures are immutable",
+    );
+    // Shadowing the capture inside the closure re-arms immutability for the shadow.
+    mustFail(
+      "fn main() -> i32 {\n  let x = 1;\n  let f = fn() -> i32 { let x = 5; x = 6; return x; };\n  return f() + x;\n}",
+      "cannot assign to immutable variable 'x'",
+    );
+    mustPass(
+      "fn main() -> i32 {\n  let mut x = 1;\n  let f = fn() -> i32 { x = 2; return x; };\n  return f() + x;\n}",
+    );
+  });
+
+  it("fields are writable only through a `let mut` binding, nested included", () => {
+    mustFail(
+      "struct P { x: i32 } fn main() -> i32 {\n  let p = P { x: 1 };\n  p.x = 2;\n  return p.x;\n}",
+      "cannot assign to field of immutable variable 'p'",
+    );
+    mustPass(
+      "struct Q { p: P } struct P { x: i32 } fn main() -> i32 {\n  let mut q = Q { p: P { x: 1 } };\n  q.p.x = 2;\n  return q.p.x;\n}",
+    );
+  });
+});
+
+describe("fn main signature law", () => {
+  const ok = ["fn main() -> i32 { 0 }", "fn main() -> i64 { 0i64 }", "fn main() -> unit { () }", "fn main() { () }"];
+  const bad = [
+    "fn main() -> bool { true }",
+    'fn main() -> string { "s" }',
+    "fn main() -> f64 { 1.0 }",
+    "fn main() -> char { 'a' }",
+    "fn main() -> Array[i32] { array_new() }",
+    "fn main(x: i32) -> i32 { x }",
+  ];
+  for (const src of ok) {
+    it(`accepts ${src}`, () => {
+      const res = check(src);
+      assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    });
+  }
+  for (const src of bad) {
+    it(`rejects ${src}`, () => {
+      const res = check(src);
+      assert.equal(res.ok, false, src);
+      assert.ok(
+        res.diagnostics.some((d) => d.message.includes("main must take no parameters")),
+        src,
+      );
+    });
+  }
+});
+
+describe("return-type mismatch law", () => {
+  const mustFail = (src: string, msg: string) => {
+    const res = check(src);
+    assert.equal(res.ok, false, src);
+    assert.ok(res.diagnostics.some((d) => d.message.includes(msg)), `${src}: ${JSON.stringify(res.diagnostics)}`);
+  };
+  it("rejects wrong return literals, missing returns, and wrong tails", () => {
+    mustFail('fn f() -> i32 { return "s"; } fn main() -> i32 { f() }', "return value: expected 'i32', found 'string'");
+    mustFail("fn f() -> i32 { } fn main() -> i32 { f() }", "function 'f' must return a value of type 'i32'");
+    mustFail("fn f() -> i32 { 1.5 } fn main() -> i32 { f() }", "block value: expected 'i32', found 'f64'");
+    mustFail("fn f() -> unit { return 1; } fn main() -> i32 { f(); 0 }", "return value: expected 'unit', found 'i32'");
+    mustFail("fn f() -> i32 { () } fn main() -> i32 { f() }", "block value: expected 'i32', found 'unit'");
+  });
+
+  it("rejects an if without else used as a non-unit value", () => {
+    // An `if` without `else` always has unit type, so it can never
+    // initialize an i64 binding; the checker must require the `else`.
+    mustFail(
+      "fn f(c: bool) -> i64 { let x: i64 = if c { 1 }; x } fn main() -> i64 { f(true) }",
+      "initializing 'x': expected 'i64', found 'unit'",
+    );
+  });
+});
+
+describe("match exhaustiveness holes", () => {
+  const mustFail = (src: string, msg: string) => {
+    const res = check(src);
+    assert.equal(res.ok, false, src);
+    assert.ok(res.diagnostics.some((d) => d.message.includes(msg)), `${src}: ${JSON.stringify(res.diagnostics)}`);
+  };
+
+  it("every primitive-literal match without a catch-all is a hole", () => {
+    mustFail("fn f(x: i32) -> i32 { match x { 1 => 1, 2 => 2 } } fn main() -> i32 { f(0) }", "match on i32 needs a catch-all arm");
+    mustFail('fn f(s: string) -> i32 { match s { "a" => 1 } } fn main() -> i32 { 0 }', "match on string needs a catch-all arm");
+    mustFail("fn f(x: f64) -> i32 { match x { 1.0 => 1 } } fn main() -> i32 { 0 }", "match on f64 needs a catch-all arm");
+    mustFail("fn f(c: char) -> i32 { match c { 'a'..'z' => 1 } } fn main() -> i32 { 0 }", "match on char needs a catch-all arm");
+    mustFail("fn f(b: bool) -> i32 { match b { true => 1 } } fn main() -> i32 { 0 }", "cover both 'true' and 'false'");
+  });
+
+  it("guarded-only arms keep the match incomplete, with the dedicated message", () => {
+    mustFail(
+      "enum E { A, B } fn f(e: E) -> i32 { match e { E::A if true => 1, E::B if true => 2 } } fn main() -> i32 { 0 }",
+      "guarded arms do not count toward exhaustiveness",
+    );
+    // A catch-all satisfies the match even with guards present.
+    const res = check("enum E { A, B } fn f(e: E) -> i32 { match e { E::A if true => 1, _ => 2 } } fn main() -> i32 { 0 }");
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+});
+
+describe("unqualified None survives Option/Result field types (regression)", () => {
+  it("bare None still resolves when a struct field mentions Option[..]", () => {
+    // Regression: the built-in Option/Result enums registered by decl
+    // collection used to disable the unqualified-None fallback for the whole
+    // module, breaking `let o: Option[i32] = None;`.
+    const res = check(`
+      struct P { s: Option[i32] }
+      fn main() -> i32 {
+        let p = P { s: None };
+        let o: Option[i32] = None;
+        return match p.s { Some(v) => v, None => -1 } + match o { Some(v) => v, None => 0 };
+      }
+    `);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+
+  it("bare None still resolves when a struct field mentions Result[..]", () => {
+    const res = check(`
+      struct R { e: Result[i32, string] }
+      fn main() -> i32 {
+        let r = R { e: Err("x") };
+        let o: Option[i32] = None;
+        return match r.e { Ok(v) => v, Err(_) => 0 } + match o { Some(v) => v, None => 0 };
+      }
+    `);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+
+  it("a user enum with its own None variant still shadows the bare name", () => {
+    const res = check(`
+      enum Maybe { Some(i32), None }
+      fn main() -> i32 {
+        let m: Maybe = Maybe::None;
+        let bad: Maybe = None;
+        return 0;
+      }
+    `);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("undefined variable 'None'")),
+      JSON.stringify(res.diagnostics),
+    );
+    // Qualified construction and unqualified patterns keep working.
+    const ok = check(`
+      enum Maybe { Some(i32), None }
+      fn main() -> i32 {
+        let m: Maybe = Maybe::None;
+        return match m { None => 1, Some(_) => 2 };
+      }
+    `);
+    assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Diagnostic census pins: every checker diagnostic must be reachable and
+// pinned by its exact message so none can drift or become dead code silently.
+// ---------------------------------------------------------------------------
+
+/** Compile a program and assert it reports `message` exactly, with code E0200. */
+function expectCheckerError(source: string, message: string): void {
+  const result = check(source);
+  const hit = result.diagnostics.find((d) => d.message === message);
+  assert.ok(
+    hit !== undefined,
+    `expected '${message}' in: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
+  );
+  assert.equal(hit.code, "E0200", `unexpected code for '${message}'`);
+}
+
+describe("checker: builtin call signatures are pinned", () => {
+  // [builtin, argCount, expectedArgs, receiverTypeName, receiverSnippet]
+  const argCounts: [string, number, string][] = [
+    ["array_new", 0, "array_new(1);"],
+    ["array_push", 2, "array_push(a);"],
+    ["array_pop", 1, "array_pop();"],
+    ["array_get", 2, "array_get(a);"],
+    ["array_set", 3, "array_set(a, 0);"],
+    ["array_len", 1, "array_len();"],
+    ["bytes_new", 0, "bytes_new(1);"],
+    ["bytes_push", 2, "bytes_push(b);"],
+    ["bytes_get", 2, "bytes_get(b);"],
+    ["bytes_len", 1, "bytes_len();"],
+    ["map_new", 0, "map_new(1);"],
+    ["map_set", 3, "map_set(m, 1);"],
+    ["map_get", 2, "map_get(m);"],
+    ["map_has", 2, "map_has(m);"],
+    ["map_len", 1, "map_len();"],
+    ["map_remove", 2, "map_remove(m);"],
+    ["map_keys", 1, "map_keys();"],
+    ["map_values", 1, "map_values();"],
+    ["set_new", 0, "set_new(1);"],
+    ["set_add", 2, "set_add(s);"],
+    ["set_has", 2, "set_has(s);"],
+    ["set_len", 1, "set_len();"],
+    ["set_remove", 2, "set_remove(s);"],
+    ["str_len", 1, "str_len();"],
+    ["weak_new", 1, "weak_new();"],
+    ["weak_upgrade", 1, "weak_upgrade();"],
+    ["read_line", 0, "read_line(1);"],
+  ];
+  for (const [name, arity, snippet] of argCounts) {
+    const argWord = arity === 1 ? "argument" : "arguments";
+    const found = arity === 0 ? 1 : arity - 1;
+    const decl =
+      name.startsWith("array") ? "let a = array_new[i32]();"
+        : name.startsWith("bytes") ? "let b = bytes_new();"
+          : name.startsWith("map") ? "let m = map_new[i32, i32]();"
+            : name.startsWith("set") ? "let s = set_new[i32]();"
+              : "";
+    it(`${name} reports its signature when called with the wrong number of arguments`, () => {
+      expectCheckerError(
+        `fn main() {\n${decl}${snippet}\n}`,
+        `${name} expects ${arity} ${argWord}, found ${found}`,
+      );
+    });
+  }
+
+  const receivers: [string, string, string][] = [
+    ["array_push", "array_push(5, 1);", "Array[T]"],
+    ["array_pop", "array_pop(5);", "Array[T]"],
+    ["array_get", "array_get(5, 0);", "Array[T]"],
+    ["array_set", "array_set(5, 0, 1);", "Array[T]"],
+    ["array_len", "array_len(5);", "Array[T]"],
+    ["map_set", "map_set(5, 1, 2);", "Map[K, V]"],
+    ["map_get", "map_get(5, 1);", "Map[K, V]"],
+    ["map_has", "map_has(5, 1);", "Map[K, V]"],
+    ["map_len", "map_len(5);", "Map[K, V]"],
+    ["map_remove", "map_remove(5, 1);", "Map[K, V]"],
+    ["map_keys", "map_keys(5);", "Map[K, V]"],
+    ["map_values", "map_values(5);", "Map[K, V]"],
+    ["set_add", "set_add(5, 1);", "Set[T]"],
+    ["set_has", "set_has(5, 1);", "Set[T]"],
+    ["set_len", "set_len(5);", "Set[T]"],
+    ["set_remove", "set_remove(5, 1);", "Set[T]"],
+  ];
+  for (const [name, snippet, shape] of receivers) {
+    it(`${name} reports the receiver type it needs`, () => {
+      expectCheckerError(`fn main() {\n${snippet}\n}`, `${name} expects ${shape}, found 'i32'`);
+    });
+  }
+
+  it("print-family builtins take at most one argument", () => {
+    expectCheckerError("fn main() {\nprintln(1, 2);\n}", "println takes at most 1 argument, found 2");
+  });
+
+  it("weak_new and weak_upgrade require heap values and weak values", () => {
+    expectCheckerError("fn main() {\nlet w = weak_new(5);\n}", "weak_new requires a heap-allocated value, found 'i32'");
+    expectCheckerError("fn main() {\nlet w = weak_upgrade(5);\n}", "weak_upgrade requires a weak[T] value, found 'i32'");
+  });
+});
+
+describe("checker: type-constructor arity messages are pinned", () => {
+  it("the builtin generics name their exact arity", () => {
+    expectCheckerError(
+      "fn f(a: Option[i32, i32]) -> i32 { 0 } fn main() {}",
+      "Option expects 1 type argument, found 2",
+    );
+    expectCheckerError(
+      "fn f(a: Result[i32]) -> i32 { 0 } fn main() {}",
+      "Result expects 2 type arguments, found 1",
+    );
+    expectCheckerError(
+      "fn f(a: Array[i32, i32]) -> i32 { 0 } fn main() {}",
+      "Array expects 1 type argument, found 2",
+    );
+    expectCheckerError(
+      "fn f(a: Map[i32]) -> i32 { 0 } fn main() {}",
+      "Map expects 2 type arguments, found 1",
+    );
+    expectCheckerError(
+      "fn f(a: Set[i32, i32]) -> i32 { 0 } fn main() {}",
+      "Set expects 1 type argument, found 2",
+    );
+    expectCheckerError(
+      "fn f(a: weak[i32, i32]) -> i32 { 0 } fn main() {}",
+      "weak expects 1 type argument, found 2",
+    );
+    expectCheckerError(
+      "fn f(a: weak[i32]) -> i32 { 0 } fn main() {}",
+      "weak[T] requires a heap-allocated type, found 'i32'",
+    );
+  });
+
+  it("enum variant constructors check their payloads", () => {
+    expectCheckerError("fn main() {\nlet x = Option::Some(1, 2);\n}", "Option::Some expects 1 argument, found 2");
+    expectCheckerError("fn main() {\nlet x = Result::Ok();\n}", "Result::Ok expects 1 argument, found 0");
+  });
+
+  it("a user generic type names its parameter count", () => {
+    expectCheckerError(
+      "struct P[T] { x: T } fn f(p: P[i32, string]) -> i32 { 0 } fn main() {}",
+      "type 'P' expects 1 type argument(s), found 2",
+    );
+  });
+
+  it("an unknown generic type with arguments is named", () => {
+    expectCheckerError("fn f(x: Missing[i32]) -> i32 { 0 } fn main() {}", "unknown generic type 'Missing'");
+  });
+
+  it("an unknown type in a generic declaration's scope names where", () => {
+    expectCheckerError(
+      "fn f[T](x: Missing) -> i32 { 0 } fn main() {}",
+      "unknown type 'Missing' in parameter 'x' of function 'f'",
+    );
+  });
+});
+
+describe("checker: expression diagnostics are pinned", () => {
+  it("casts name the legal cast domain", () => {
+    expectCheckerError(
+      'fn main() {\nlet x = "s" as bool;\n}',
+      "cannot cast 'string' to 'bool': casts are only defined between numeric types and char/byte",
+    );
+  });
+
+  it("string concatenation with a non-string names the fix", () => {
+    expectCheckerError(
+      'fn main() {\nlet s = "a" + 1;\n}',
+      'cannot concatenate \'string\' and \'i32\' with \'+\'; embed the value in a string with "${...}"',
+    );
+    expectCheckerError(
+      "fn main() {\nlet mut s = \"a\";\ns += 1;\n}",
+      'cannot concatenate \'string\' and \'i32\' with \'+=\'; embed the value in a string with "${...}"',
+    );
+  });
+
+  it("duplicate definitions are named", () => {
+    expectCheckerError("fn f() {} fn f() {} fn main() {}", "function 'f' is already defined");
+    expectCheckerError("fn rho_main() {} fn main() {}", "function name 'rho_main' is reserved");
+    expectCheckerError("struct T {} enum T { A } fn main() {}", "type 'T' is already defined");
+    expectCheckerError("trait T {} trait T {} fn main() {}", "trait 'T' is already defined");
+    expectCheckerError("struct S { x: i32, x: i32 } fn main() {}", "duplicate field 'x' in struct 'S'");
+    expectCheckerError("enum E { A, A } fn main() {}", "duplicate variant 'A' in enum 'E'");
+    expectCheckerError(
+      "struct S { x: i32 } fn main() { let s = S { x: 1, x: 2 }; }",
+      "duplicate field 'x' in struct literal 'S'",
+    );
+  });
+
+  it("a bare reference to a generic function must be a call", () => {
+    expectCheckerError(
+      "fn id[T](x: T) -> T { x } fn main() { let f = id; }",
+      "function 'id' must be called; its type arguments are inferred at the call site",
+    );
+  });
+
+  it("the '?' operator demands a Result context", () => {
+    expectCheckerError(
+      "fn may() -> Result[i32, string] { Result::Ok(1) } fn main() -> i32 { let x = may()?; 0 }",
+      "operator '?' can only be used in a function returning Result[_, E]",
+    );
+    expectCheckerError("fn main() {\nlet x = 5?;\n}", "operator '?' requires a Result[T, E] value, found 'i32'");
+    expectCheckerError(
+      "fn f() -> Result[i32, string] { Result::Ok(1) } fn g() -> Result[i32, i32] { let v = f()?; Result::Ok(v) } fn main() {}",
+      "incompatible error type in '?': expected 'i32', found 'string'",
+    );
+  });
+
+  it("an i32-annotated integer literal out of range is reported", () => {
+    expectCheckerError(
+      "fn main() {\nlet x: i32 = 99999999999;\n}",
+      "integer literal 99999999999 is out of range for i32",
+    );
+  });
+
+  it("a function may not declare duplicate parameter names", () => {
+    expectCheckerError(
+      "fn f(a: i32, a: i32) -> i32 { a } fn main() {}",
+      "duplicate parameter name 'a'",
+    );
+  });
+
+  it("a closure may not declare duplicate parameter names", () => {
+    expectCheckerError(
+      "fn main() {\nlet f = fn(a: i32, a: i32) -> i32 { a };\n}",
+      "duplicate parameter name 'a' in closure",
+    );
+  });
+
+  it("match arms must agree on their type", () => {
+    expectCheckerError(
+      'fn main() {\nlet m = match 1 { 1 => 5, _ => "s" };\n}',
+      "match arm types disagree: expected 'i32', found 'string'",
+    );
+  });
+
+  it("a method on a bound parameter must come from one of its bounds", () => {
+    expectCheckerError(
+      "trait Draw { fn draw(self) -> i32; } struct S { n: i32 } impl Draw for S { fn draw(self) -> i32 { self.n } } impl S { fn get(self) -> i32 { self.n } } fn f[T: Draw](x: T) -> i32 { x.get() } fn main() { let s = S { n: 1 }; let r = f(s); }",
+      "type parameter 'T' has no bound providing 'get'; a method on a type parameter must come from one of its trait bounds",
+    );
+  });
+
+  it("a builtin generic inside a generic declaration names its arity", () => {
+    expectCheckerError(
+      "fn f[T](x: weak[i32, i32]) -> i32 { 0 } fn main() {}",
+      "weak expects 1 type argument(s), found 2",
+    );
+  });
+
+  it("a bare unqualified variant pattern names the enum it belongs to", () => {
+    expectCheckerError(
+      "enum E1 { W } enum E2 { V } fn main() { match E1::W { V => (), _ => () } }",
+      "variant 'V' belongs to enum 'E2', not 'E1'",
+    );
+  });
+
+  it("a default-typed integer literal too big for i32 names the fix", () => {
+    expectCheckerError(
+      "fn main() { let x = 99999999999; }",
+      "integer literal 99999999999 does not fit in i32; add an 'i64' suffix or annotate the type",
+    );
+  });
+
+  it("calls through deep module paths are rejected with the supported shapes", () => {
+    expectCheckerError(
+      "fn main() { let x = A::b::c(); }",
+      "only calls to named functions, methods, or function values are supported",
+    );
+  });
+
+  it("a bare unqualified variant of a generic enum is ambiguous", () => {
+    expectCheckerError(
+      "enum E[T] { One(T), Two } fn f(e: E[i32]) -> i32 { 0 } fn g(e: E[string]) -> i32 { 0 } fn main() { let x = One(5); }",
+      "variant 'One' is ambiguous between 'E[i32]', 'E[string]'; add a type annotation to pick the instantiation",
+    );
+  });
+
+  it("variant construction errors name the variant and the shape", () => {
+    expectCheckerError("enum E { Has(i32), U } fn main() { let x = E::Has; }", "variant 'E::Has' has a payload; call it like a function");
+    expectCheckerError("enum E { A, Has(i32) } fn main() { let x = E::A(5); }", "variant 'E::A' takes no payload");
+    expectCheckerError("enum E { A } fn main() { let x = E::B; }", "enum 'E' has no variant 'B'");
+    expectCheckerError("fn main() { let x = Missing::V; }", "unknown enum 'Missing'");
+    expectCheckerError("enum E {} fn main() {}", "enum 'E' has no variants");
+  });
+
+  it("struct construction and inference errors name the struct", () => {
+    expectCheckerError("fn main() { let s = Missing { x: 1 }; }", "unknown struct 'Missing'");
+    expectCheckerError("struct S { x: i32 } fn main() { let s = S[i32] { x: 1 }; }", "struct 'S' is not generic and takes no type arguments");
+    expectCheckerError(
+      "struct P[T] { x: i32 } fn main() { let p = P { x: 1 }; }",
+      "cannot infer the type arguments of generic struct 'P' from its fields; add a type annotation such as 'let p: P[T]' or write 'P[T] { ... }'",
+    );
+  });
+
+  it("return statements agree with the function's result type", () => {
+    expectCheckerError("fn f() -> i32 { return; } fn main() {}", "return in function 'f' must return a value of type 'i32'");
+  });
+
+  it("type parameters reject type arguments and unprovided methods", () => {
+    expectCheckerError("fn f[T](x: T[T]) -> i32 { 0 } fn main() {}", "type parameter 'T' cannot take type arguments");
+    expectCheckerError(
+      "trait Draw { fn draw(self) -> i32; } struct S { n: i32 } impl Draw for S { fn draw(self) -> i32 { self.n } } fn f[T](x: T) -> i32 { x.draw() } fn main() { let s = S { n: 1 }; let r = f(s); }",
+      "type parameter 'T' has no bound requiring 'draw'; add ': Draw'",
+    );
+  });
+
+  it("method calls name the receiver and the expected signature", () => {
+    expectCheckerError(
+      "struct S { n: i32 } impl S { fn set(self, v: i32) -> i32 { v } } fn main() { let s = S { n: 1 }; let x = s.set(1, 2); }",
+      "method 'S::set' expects 1 argument(s), found 2",
+    );
+    expectCheckerError(
+      "fn main() {\nlet a = array_new[i32]();\nlet f = a.len;\n}",
+      "method values are not supported for built-in methods: 'len' must be called, not referenced; wrap it in a closure if you need a function value",
+    );
+  });
+
+  it("generic inference failures carry the argument position", () => {
+    expectCheckerError(
+      "fn first[T](xs: Array[T]) -> T { array_get(xs, 0) } fn main() { let x = first(5); }",
+      "argument 1 of 'first': expected 'Array[...]', found 'i32'",
+    );
+    expectCheckerError(
+      "struct P[T] { x: T } struct Q { y: i32 } fn f[T](p: P[T]) -> T { p.x } fn main() { let q = Q { y: 1 }; let v = f(q); }",
+      "argument 1 of 'f': expected an instantiation of 'P', found 'Q'",
+    );
+  });
+
+  it("warnings: empty structs and discarded if-values", () => {
+    const empty = check("struct S {} fn main() {}");
+    const warn = empty.diagnostics.find((d) => d.severity === "warning");
+    assert.ok(warn !== undefined, "expected a warning for a field-less struct");
+    assert.equal(warn.message, "struct 'S' has no fields");
+    assert.equal(warn.code, "W0200");
+
+    const discarded = check("fn main() {\nlet x = if true { 1 };\n}");
+    const w2 = discarded.diagnostics.find((d) => d.message === "value of 'if' expression without 'else' is discarded");
+    assert.ok(w2 !== undefined, `expected the if-without-else warning, got ${JSON.stringify(discarded.diagnostics)}`);
+    assert.equal(w2.code, "W0200");
+  });
+});
+
+describe("checker: generic impl and runaway instantiation laws are pinned", () => {
+  it("generic impls and their methods follow the parameterization rules", () => {
+    expectCheckerError(
+      "trait Get { fn get(self) -> i32; } struct Box[T] { v: T } impl Box[T] { fn get[U](self) -> i32 { self.v } } fn main() { let b = Box[i32] { v: 1 }; let g = b.get(); }",
+      "methods of a generic impl cannot declare their own type parameters",
+    );
+    expectCheckerError(
+      "struct Box[T] { v: T } impl Box[i32] { fn get(self) -> i32 { self.v } } fn main() {}",
+      "impl blocks for generic type 'Box' must be parameterized by its type parameters; write 'impl Box[T]'",
+    );
+    expectCheckerError(
+      "struct Box[T] { v: T } impl Box[i32, string] { fn get(self) -> i32 { 1 } } fn main() {}",
+      "impl blocks for generic type 'Box' must be parameterized by its type parameters; write 'impl Box[T]'",
+    );
+    expectCheckerError(
+      "struct Box[T] { v: T } impl Box[T] { fn get(self) -> i32 { 1 } fn get(self) -> i32 { 2 } } fn main() {}",
+      "duplicate method 'get' in impl of 'Box'",
+    );
+    expectCheckerError(
+      "trait Draw { fn draw(self) -> i32; } struct S {} impl Missing for S {} fn main() {}",
+      "unknown trait 'Missing'",
+    );
+  });
+
+  it("trait-conformance mismatches are named at the impl", () => {
+    expectCheckerError(
+      "trait T { fn m(self, a: i32) -> i32; } struct S {} impl T for S { fn m(self) -> i32 { 1 } } fn main() {}",
+      "method 'm' has 1 parameter(s), but trait 'T' expects 2",
+    );
+    expectCheckerError(
+      "trait T { fn m(self) -> i32; } struct S {} impl T for S { fn m(self) -> string { return \"s\"; } } fn main() {}",
+      "method 'm' returns 'string', but trait 'T' expects 'i32'",
+    );
+  });
+
+  it("runaway generic instantiation is stopped by depth and name limits", () => {
+    expectCheckerError(
+      "struct P[T] { a: T, b: T } fn w[T](x: T) -> i32 { w(P { a: x, b: x }) } fn main() -> i32 { w(1) }",
+      `generic instantiation depth limit (64) exceeded while instantiating 'P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[i32]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]'; a generic type or function recurses without converging`,
+    );
+    expectCheckerError(
+      "struct P[A, B, C, D] { a: A, b: B, c: C, d: D } fn w[T](x: T) -> i32 { w(P { a: x, b: x, c: x, d: x }) } fn main() -> i32 { w(1) }",
+      "generic instantiation is runaway: the type name 'P[P[P[P[P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i...' exceeds 4096 characters, so a generic type or function recurses without converging",
+    );
+  });
+});
+
+describe("checker: multi-segment value paths are bounded", () => {
+  it("a value path longer than module::Type::Variant is rejected", () => {
+    expectCheckerError(
+      "enum E { A } fn main() { let v = E::A::B::C; }",
+      "path 'E::A::B::C' has too many segments; at most module::Type::Variant is supported",
+    );
+  });
+});
+
+describe("checker: literal spellings rejected at the checker are pinned", () => {
+  /** Assert one diagnostic of exactly this message, whatever its code. */
+  function expectLiteralError(source: string, message: string, code?: string): void {
+    const result = check(source);
+    const hit = result.diagnostics.find((d) => d.message === message);
+    assert.ok(
+      hit !== undefined,
+      `expected '${message}' in: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
+    );
+    if (code !== undefined) {
+      assert.equal(hit.code, code, `unexpected code for '${message}'`);
+    }
+  }
+
+  it("an octal spelling is rejected: rho has no 0o prefix", () => {
+    // The lexer reads `0` and then an identifier-ish suffix; the suffix rule
+    // is what the user sees.
+    expectLiteralError(
+      "fn main() -> i32 { let x = 0o17; return 0; }",
+      "unknown numeric literal suffix 'o17'",
+      "E0004",
+    );
+  });
+
+  it("a byte-suffixed literal above 255 is out of range", () => {
+    expectLiteralError(
+      "fn main() -> i32 { let x = 300byte; return 0; }",
+      "integer literal 300byte is out of range for byte (0..255)",
+      "E0200",
+    );
+  });
+
+  it("an untyped literal past the i32 window names the repair", () => {
+    // Without an i64 context to adapt to, the default is i32 and the message
+    // tells the user how to widen it.
+    expectLiteralError(
+      "fn main() -> i32 { let x = 4294967296; return 0; }",
+      "integer literal 4294967296 does not fit in i32; add an 'i64' suffix or annotate the type",
+      "E0200",
+    );
+    // With an i64 context the literal adapts; only past the i64 window is it
+    // rejected, with the range message.
+    expectLiteralError(
+      "fn main() -> i64 { return 18446744073709551616; }",
+      "integer literal 18446744073709551616 is out of range for i64",
+      "E0200",
+    );
+  });
+
+  it("an exponent made only of separators has no digits", () => {
+    expectLiteralError(
+      "fn main() -> i32 { let x = 1e-_; return 0; }",
+      "expected exponent digits in float literal",
+      "E0003",
+    );
+  });
+});
+
+describe("checker: duplicate and unknown declarations are named at their span", () => {
+  it("rejects duplicate struct fields and enum variants", () => {
+    expectCheckerError("struct S { x: i32, x: i32 } fn main() -> i32 { 0 }", "duplicate field 'x' in struct 'S'");
+    expectCheckerError("enum E { A, A } fn main() -> i32 { 0 }", "duplicate variant 'A' in enum 'E'");
+  });
+
+  it("rejects duplicate type, function and parameter declarations", () => {
+    expectCheckerError(
+      "struct S { x: i32 }\nstruct S { y: i32 }\nfn main() -> i32 { 0 }",
+      "type 'S' is already defined",
+    );
+    expectCheckerError(
+      "fn f() -> i32 { 1 }\nfn f() -> i32 { 2 }\nfn main() -> i32 { 0 }",
+      "function 'f' is already defined",
+    );
+    expectCheckerError(
+      "fn f(a: i32, a: i32) -> i32 { a } fn main() -> i32 { f(1, 2) }",
+      "duplicate parameter name 'a'",
+    );
+  });
+
+  it("a field-less struct warns, a variant-less enum errors", () => {
+    const res = check("struct S {} fn main() -> i32 { 0 }");
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    assert.deepEqual(
+      res.diagnostics.map((d) => [d.severity, d.code, d.message]),
+      [["warning", "W0200", "struct 'S' has no fields"]],
+    );
+    expectCheckerError("enum E {} fn main() -> i32 { 0 }", "enum 'E' has no variants");
+  });
+
+  it("impl blocks name the unknown trait and duplicate methods", () => {
+    expectCheckerError(
+      "struct S { x: i32 }\nimpl Nope for S { fn m(self) -> i32 { 1 } }\nfn main() -> i32 { 0 }",
+      "unknown trait 'Nope'",
+    );
+    expectCheckerError(
+      "trait T { fn m(self) -> i32; }\nstruct S { x: i32 }\nimpl T for S { fn m(self) -> i32 { 1 } }\nimpl T for S { fn m(self) -> i32 { 2 } }\nfn main() -> i32 { 0 }",
+      "method 'm' is already defined on 'S'",
+    );
+    expectCheckerError(
+      "trait T { fn m(self) -> i32; }\nstruct S {}\nimpl T for S { fn m(self, a: i32, a: i32) -> i32 { 1 } }\nfn main() -> i32 { 0 }",
+      "duplicate parameter name 'a'",
+    );
+  });
+
+  it("an unknown name inside a generic declaration is a 'generic type' error", () => {
+    expectCheckerError(
+      "struct P[T] { v: T }\nfn f[U](x: U) -> Nope[U] { return x; }\nfn main() -> i32 { 0 }",
+      "unknown generic type 'Nope'",
+    );
+  });
+});
+
+describe("checker: diagnostic cap", () => {
+  it("a program with more checker errors than the cap stops at MAX_DIAGNOSTICS + one E0008 note", () => {
+    let src = "fn main() -> i32 {\n";
+    for (let i = 0; i < 150; i++) src += `  let x${i}: bool = ${i};\n`;
+    src += "  return 0;\n}\n";
+    const res = check(src);
+    assert.equal(res.ok, false);
+    assert.equal(res.diagnostics.length, 101, "100 errors plus the truncation note");
+    const note = res.diagnostics[res.diagnostics.length - 1]!;
+    assert.equal(note.code, "E0008");
+    assert.equal(note.severity, "warning");
+    assert.equal(note.message, "too many diagnostics; stopped reporting after 100");
+    assert.deepEqual([note.start, note.end], [0, 0]);
+  });
+});
+
+describe("checker: generic argument inference from container shapes", () => {
+  /** Compile and run a generic-call inference program, asserting main's value. */
+  async function runInfer(source: string, expected: number | bigint): Promise<void> {
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice());
+    const main = instance.exports.main as () => number | bigint;
+    assert.equal(main(), expected);
+    const live = instance.exports.__rho_live_objects as () => number;
+    assert.equal(live(), 0);
+  }
+
+  it("binds T from Set, Map and weak arguments structurally", async () => {
+    await runInfer(
+      `
+      fn setLen[S](s: Set[S]) -> i32 { return set_len(s); }
+      fn mapLen[K, V](m: Map[K, V]) -> i32 { return map_len(m); }
+      fn peekLen[T](w: weak[T]) -> i32 {
+        let o = weak_upgrade(w);
+        return match o { Some(s) => s.len(), None => 0 };
+      }
+      fn main() -> i32 {
+        let st: Set[string] = set_new();
+        set_add(st, "a");
+        set_add(st, "b");
+        let m: Map[string, i32] = map_new();
+        map_set(m, "k", 5);
+        let s = "held";
+        let w = weak_new(s);
+        return setLen(st) + mapLen(m) + peekLen(w);
+      }
+      `,
+      2 + 1 + 4,
+    );
+  });
+
+  it("binds T through Option arguments and (T) -> i32 callback types", async () => {
+    await runInfer(
+      `
+      fn isNone[T](o: Option[T]) -> bool { return match o { None => true, Some(_) => false }; }
+      fn apply[T](f: (T) -> i32, v: T) -> i32 { return f(v); }
+      fn takeUnit[U](u: unit, v: U) -> U { return v; }
+      fn main() -> i32 {
+        let mut acc = 0;
+        if isNone(Some(7)) { acc += 1; }
+        if isNone(None) { acc += 10; }
+        acc += apply(fn(x: i32) -> i32 { return x * 3; }, 5);
+        acc += takeUnit((), 100);
+        return acc;
+      }
+      `,
+      10 + 15 + 100,
+    );
+  });
+});

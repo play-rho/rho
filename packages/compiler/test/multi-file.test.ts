@@ -1,0 +1,675 @@
+/**
+ * Multi-file programs: `import "vector.rho";` with qualified access
+ * (`vector::Item`, `vector::fn(...)`), compiled through the real pipeline
+ * with an in-memory resolver.
+ *
+ * The law under test:
+ * - imports resolve relative to the importing file; the module name is the
+ *   file's stem;
+ * - every imported item is used qualified — there is no flat re-export, and
+ *   transitive imports are not re-exported either;
+ * - cycles are compile errors naming the chain;
+ * - imported modules are checked too and their diagnostics name their file;
+ * - only the root file owns `main`; generics monomorphize across modules.
+ */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  check,
+  compile,
+  compileProject,
+  formatDiagnostic,
+  instantiateRho,
+  locateDiagnostic,
+  type ProjectOptions,
+} from "../src/index.js";
+
+/**
+ * An in-memory resolver over a map of file name -> source. Like a disk
+ * resolver, it normalizes spellings: the compiler hands the path as written,
+ * and `./x.rho` and `x.rho` name the same file.
+ */
+function files(map: Record<string, string>): NonNullable<ProjectOptions["resolve"]> {
+  return (path) => map[path.replace(/^\.\//, "")] ?? null;
+}
+
+/** Compile+run a project, asserting `main`'s result and a clean leak check. */
+async function runProject(
+  main: string,
+  map: Record<string, string>,
+): Promise<{ value: number | bigint; live: number }> {
+  const project = compileProject(main, { resolve: files(map) });
+  assert.equal(
+    project.result.ok,
+    true,
+    `compile failed: ${JSON.stringify(project.result.diagnostics, null, 2)}`,
+  );
+  assert.ok(project.result.wasm, "expected wasm output");
+  assert.ok(project.result.rcVerify?.ok, `RC verify failed`);
+  const instance = await instantiateRho(project.result.wasm.slice());
+  const mainFn = instance.exports.main as () => number | bigint;
+  const live = instance.exports.__rho_live_objects as () => number;
+  const value = mainFn();
+  return { value, live: live() };
+}
+
+/** Assert a project fails to compile with an error containing `needle`. */
+function expectProjectError(
+  main: string,
+  map: Record<string, string>,
+  needle: string,
+): void {
+  const project = compileProject(main, { resolve: files(map) });
+  assert.equal(project.result.ok, false, "expected a compile error, got ok");
+  assert.ok(
+    project.result.diagnostics.some(
+      (d) => d.severity === "error" && d.message.includes(needle),
+    ),
+    `expected an error containing '${needle}', got: ${JSON.stringify(
+      project.result.diagnostics.map((d) => `${d.file}: ${d.message}`),
+    )}`,
+  );
+}
+
+describe("multi-file: qualified access", () => {
+  it("uses a module's structs, functions and enum variants qualified", async () => {
+    const { value, live } = await runProject(
+      `
+      import "vector.rho";
+      fn main() -> i32 {
+        let p = vector::Point { x: 20, y: 22 };
+        let s = vector::Shape::Square(4);
+        let a = vector::area(s);
+        println("\${vector::sum(p)} \${a}");
+        return vector::sum(p) + a;
+      }
+      `,
+      {
+        "vector.rho": `
+        struct Point { x: i32, y: i32 }
+        enum Shape { Circle(i32), Square(i32) }
+        fn make(x: i32, y: i32) -> Point {
+          return Point { x: x, y: y };
+        }
+        fn sum(p: Point) -> i32 {
+          return p.x + p.y;
+        }
+        fn area(s: Shape) -> i32 {
+          match s {
+            Shape::Circle(r) => 3 * r * r,
+            Shape::Square(side) => side * side,
+          }
+        }
+        `,
+      },
+    );
+    assert.equal(value, 58);
+    assert.equal(live, 0);
+  });
+
+  it("passes module functions as first-class values", async () => {
+    const { value } = await runProject(
+      `
+      import "num.rho";
+      fn main() -> i32 {
+        let f = num::twice;
+        return f(21);
+      }
+      `,
+      {
+        "num.rho": `
+        fn twice(x: i32) -> i32 { return x + x; }
+        `,
+      },
+    );
+    assert.equal(value, 42);
+  });
+
+  it("uses imported structs in local type annotations and impls", async () => {
+    const { value } = await runProject(
+      `
+      import "geo.rho";
+      fn main() -> i32 {
+        let p: geo::Point = geo::make(3, 4);
+        return p.len();
+      }
+      impl geo::Point {
+        fn len(self) -> i32 {
+          return self.x + self.y;
+        }
+      }
+      `,
+      {
+        "geo.rho": `
+        struct Point { x: i32, y: i32 }
+        fn make(x: i32, y: i32) -> Point {
+          return Point { x: x, y: y };
+        }
+        `,
+      },
+    );
+    assert.equal(value, 7);
+  });
+});
+
+describe("multi-file: generics across modules", () => {
+  it("monomorphizes a module's generic per use site", async () => {
+    const { value } = await runProject(
+      `
+      import "boxes.rho";
+      fn main() -> i64 {
+        let a = boxes::pick(41, 0);
+        let b = boxes::pick(21i64, 0i64);
+        return a as i64 + b;
+      }
+      `,
+      {
+        "boxes.rho": `
+        struct Pair[T] { first: T, second: T }
+        fn pick[T](a: T, b: T) -> T {
+          return Pair[T] { first: a, second: b }.first;
+        }
+        `,
+      },
+    );
+    assert.equal(value, 62n);
+  });
+
+  it("instantiates a module generic from inside another module", async () => {
+    const { value } = await runProject(
+      `
+      import "outer.rho";
+      fn main() -> i32 {
+        return outer::wrap(42);
+      }
+      `,
+      {
+        "outer.rho": `
+        import "inner.rho";
+        fn wrap(x: i32) -> i32 {
+          return inner::id(x) + inner::id(1);
+        }
+        `,
+        "inner.rho": `
+        fn id[T](x: T) -> T { return x; }
+        `,
+      },
+    );
+    assert.equal(value, 43);
+  });
+});
+
+describe("multi-file: module scoping", () => {
+  it("keeps same-name helpers in two modules distinct", async () => {
+    const { value } = await runProject(
+      `
+      import "a.rho";
+      import "b.rho";
+      fn helper() -> i32 { return 100; }
+      fn main() -> i32 {
+        return a::helper() + b::helper() + helper();
+      }
+      `,
+      {
+        "a.rho": `
+        fn helper() -> i32 { return 10; }
+        enum Fruit { Apple, Pear }
+        fn which(f: Fruit) -> i32 {
+          match f {
+            Fruit::Apple => 1,
+            Fruit::Pear => 2,
+          }
+        }
+        `,
+        "b.rho": `
+        fn helper() -> i32 { return 5; }
+        `,
+      },
+    );
+    assert.equal(value, 115);
+  });
+
+  it("scopes an enum's variants to their own module", () => {
+    // Inside a.rho the variants are unqualified; from the root they must be
+    // written qualified — the bare form is not re-exported.
+    expectProjectError(
+      `
+      import "a.rho";
+      fn main() -> i32 {
+        match a::which2() {
+          Apple => 1,
+          Pear => 2,
+        }
+      }
+      `,
+      {
+        "a.rho": `
+        enum Fruit { Apple, Pear }
+        fn which2() -> Fruit { return Fruit::Apple; }
+        `,
+      },
+      "unknown variant 'Apple'",
+    );
+  });
+
+  it("matches an imported enum only through qualified patterns", async () => {
+    const { value } = await runProject(
+      `
+      import "a.rho";
+      fn main() -> i32 {
+        match a::which2() {
+          a::Fruit::Apple => 1,
+          a::Fruit::Pear => 2,
+        }
+      }
+      `,
+      {
+        "a.rho": `
+        enum Fruit { Apple, Pear }
+        fn which2() -> Fruit { return Fruit::Pear; }
+        `,
+      },
+    );
+    assert.equal(value, 2);
+  });
+
+  it("does not re-export transitive imports", () => {
+    expectProjectError(
+      `
+      import "vector.rho";
+      fn main() -> i32 {
+        return math::add(1, 2);
+      }
+      `,
+      {
+        "vector.rho": `
+        import "math.rho";
+        fn len() -> i32 { return math::add(0, 0); }
+        `,
+        "math.rho": `
+        fn add(a: i32, b: i32) -> i32 { return a + b; }
+        `,
+      },
+      "module 'math' is not imported here",
+    );
+  });
+
+  it("does not leak a module's items into the root namespace", () => {
+    expectProjectError(
+      `
+      import "lib.rho";
+      fn main() -> i32 {
+        return frob(3);
+      }
+      `,
+      {
+        "lib.rho": `
+        fn frob(x: i32) -> i32 { return x + 1; }
+        `,
+      },
+      "undefined function 'frob'",
+    );
+  });
+});
+
+describe("multi-file: resolution", () => {
+  it("normalizes one file imported twice via different spellings", async () => {
+    const { value } = await runProject(
+      `
+      import "vector.rho";
+      import "./vector.rho";
+      fn main() -> i32 {
+        return vector::value();
+      }
+      `,
+      {
+        "vector.rho": `
+        fn value() -> i32 { return 42; }
+        `,
+      },
+    );
+    assert.equal(value, 42);
+  });
+
+  it("diagnoses a missing import on the import line", () => {
+    const project = compileProject(
+      'import "vector.rho";\nfn main() -> i32 { return 0; }\n',
+      { resolve: files({}) },
+    );
+    assert.equal(project.result.ok, false);
+    const diag = project.result.diagnostics.find((d) =>
+      d.message.includes("cannot resolve import 'vector.rho'"),
+    );
+    assert.ok(diag, "expected the cannot-resolve diagnostic");
+    const { module, local } = locateDiagnostic(diag!, project.modules);
+    assert.equal(module.path, "<root>");
+    assert.equal(local.start, 0);
+    const text = formatDiagnostic(module.source, local, module.path);
+    assert.ok(text.includes("1:1"), `expected line 1 in: ${text}`);
+  });
+
+  it("reports a cycle naming the chain", () => {
+    expectProjectError(
+      'import "a.rho";\nfn main() -> i32 { return 0; }\n',
+      {
+        "a.rho": 'import "b.rho";\nfn af() -> i32 { return 1; }\n',
+        "b.rho": 'import "a.rho";\nfn bf() -> i32 { return 2; }\n',
+      },
+      "circular import: a -> b -> a",
+    );
+  });
+
+  it("walks a deep chain a -> b -> c", async () => {
+    const { value } = await runProject(
+      `
+      import "a.rho";
+      fn main() -> i32 {
+        return a::deep();
+      }
+      `,
+      {
+        "a.rho": `
+        import "b.rho";
+        fn deep() -> i32 { return b::deeper() + 1; }
+        `,
+        "b.rho": `
+        import "c.rho";
+        fn deeper() -> i32 { return c::deepest() + 10; }
+        `,
+        "c.rho": `
+        fn deepest() -> i32 { return 100; }
+        `,
+      },
+    );
+    assert.equal(value, 111);
+  });
+
+  it("diagnoses an invalid module name from the file stem", () => {
+    expectProjectError(
+      'import "my-lib.rho";\nfn main() -> i32 { return 0; }\n',
+      { "my-lib.rho": "fn f() -> i32 { return 0; }\n" },
+      "not a valid identifier",
+    );
+  });
+
+  it("diagnoses a non-.rho import path", () => {
+    expectProjectError(
+      'import "vector.txt";\nfn main() -> i32 { return 0; }\n',
+      { "vector.txt": "fn f() -> i32 { return 0; }\n" },
+      "must name a .rho file",
+    );
+  });
+
+  it("reports a module's diagnostics prefixed with its path", () => {
+    const project = compileProject(
+      'import "lib.rho";\nfn main() -> i32 { return lib::f(); }\n',
+      { resolve: files({ "lib.rho": "fn f() -> string { return 1; }\n" }) },
+    );
+    assert.equal(project.result.ok, false);
+    const diag = project.result.diagnostics.find((d) => d.file === "lib.rho");
+    assert.ok(diag, "expected a diagnostic attributed to lib.rho");
+    assert.ok(
+      diag.message.includes("type mismatch") || diag.message.length > 0,
+      diag.message,
+    );
+    // The composite source keeps each file's true line numbers.
+    const { module, local } = locateDiagnostic(diag, project.modules);
+    assert.equal(module.path, "lib.rho");
+    assert.equal(local.start, diag.start - module.base);
+  });
+});
+
+describe("multi-file: main ownership", () => {
+  it("errors on a module-defined main and keeps the module usable", () => {
+    const project = compileProject(
+      `
+      import "lib.rho";
+      fn main() -> i32 { return lib::f(); }
+      `,
+      {
+        resolve: files({
+          "lib.rho": `
+          fn f() -> i32 { return 1; }
+          fn main() -> i32 { return 2; }
+          `,
+        }),
+      },
+    );
+    assert.equal(project.result.ok, false);
+    // Exactly the ownership diagnostic: the module's other items still
+    // resolve, and the error is attributed to the module's file.
+    const errors = project.result.diagnostics.filter((d) => d.severity === "error");
+    assert.deepEqual(
+      errors.map((d) => `${d.file}: ${d.message}`),
+      ["lib.rho: main is only valid in the program's root file"],
+    );
+  });
+
+  it("honors the root-only main", async () => {
+    // The root's main is the entry point; modules contribute no main.
+    const { value } = await runProject(
+      `
+      import "pure.rho";
+      fn main() -> i32 { return pure::answer(); }
+      `,
+      {
+        "pure.rho": "fn answer() -> i32 { return 42; }\n",
+      },
+    );
+    assert.equal(value, 42);
+  });
+
+  it("accepts a library module without main", async () => {
+    const { value, live } = await runProject(
+      `
+      import "pure.rho";
+      fn main() -> i64 {
+        let s = pure::sum_to(10);
+        return s;
+      }
+      `,
+      {
+        "pure.rho": `
+        fn sum_to(n: i64) -> i64 {
+          let mut acc: i64 = 0;
+          for i in 1i64..=n {
+            acc += i;
+          }
+          return acc;
+        }
+        `,
+      },
+    );
+    assert.equal(value, 55n);
+    assert.equal(live, 0);
+  });
+});
+
+describe("multi-file: the resolver seam", () => {
+  it("calls resolve with the path as written and the importing file", () => {
+    const seen: Array<[string, string]> = [];
+    compileProject(
+      'import "sub/one.rho";\nfn main() -> i32 { return 0; }\n',
+      {
+        path: "prog/main.rho",
+        resolve: (path, importingFile) => {
+          seen.push([path, importingFile]);
+          return path.includes("one")
+            ? 'import "../two.rho";\nfn f() -> i32 { return 0; }\n'
+            : "fn g() -> i32 { return 0; }\n";
+        },
+        onPath: (importingFile, path) => {
+          seen.push([`onPath:${importingFile}`, path]);
+        },
+      },
+    );
+    assert.deepEqual(seen, [
+      ["onPath:prog/main.rho", "sub/one.rho"],
+      ["sub/one.rho", "prog/main.rho"],
+      ["onPath:prog/sub/one.rho", "../two.rho"],
+      ["../two.rho", "prog/sub/one.rho"],
+    ]);
+  });
+
+  it("keeps single-file compile(source) rejecting imports with today's message", () => {
+    const result = compile('import "vector.rho";\nfn main() -> i32 { return 0; }\n');
+    assert.equal(result.ok, false);
+    assert.deepEqual(
+      result.diagnostics.filter((d) => d.severity === "error").map((d) => d.message),
+      ["import declarations are not supported yet: a program is a single file"],
+    );
+    // check() behaves the same.
+    const checked = check('import "vector.rho";\nfn main() -> i32 { return 0; }\n');
+    assert.equal(checked.ok, false);
+    assert.ok(
+      checked.diagnostics.some((d) =>
+        d.message.includes("import declarations are not supported yet"),
+      ),
+    );
+  });
+
+  it("names a module file that fails to parse", () => {
+    expectProjectError(
+      'import "broken.rho";\nfn main() -> i32 { return 0; }\n',
+      { "broken.rho": "fn f( { return 0; }\n" },
+      "expected",
+    );
+  });
+});
+
+// Import-resolution diagnostics must all be reachable and pinned.
+describe("multi-file: import diagnostics are pinned", () => {
+  it("the import path laws each carry their own message", () => {
+    expectProjectError('import "";', {}, "import path is empty");
+    expectProjectError(
+      'import "/abs/vector.rho";',
+      {},
+      "import '/abs/vector.rho' must be a relative path (imports resolve against the importing file's directory)",
+    );
+    expectProjectError(
+      'import "vector.txt";',
+      {},
+      "import 'vector.txt' must name a .rho file",
+    );
+    expectProjectError(
+      'import "Option.rho";',
+      { "Option.rho": "fn f() -> i32 { 0 }" },
+      "import 'Option.rho': module name 'Option' is reserved; rename the file",
+    );
+    expectProjectError(
+      'import "a/vector.rho";\nimport "b/vector.rho";',
+      {
+        "a/vector.rho": "fn f() -> i32 { 0 }",
+        "b/vector.rho": "fn g() -> i32 { 0 }",
+      },
+      "module 'vector' is already imported from a different file; module names come from file stems and must be unique",
+    );
+  });
+
+  it("module paths are bounded at module::Type::Variant", () => {
+    expectProjectError(
+      'import "vector.rho";\nfn main() -> i32 { vector::one::two::three; }',
+      { "vector.rho": "pub fn one() -> i32 { 1 }" },
+      "path 'vector::one::two::three' has too many segments; at most module::Type::Variant is supported",
+    );
+  });
+});
+
+describe("multi-file: cross-module rewriting of every construct family", () => {
+  // The merge rewrites each module's AST into one mangled program; these tests
+  // walk rewriter paths that plain struct/function imports never reach.
+  it("a trait and its impls rewrite across modules (qualified and own-module impl)", async () => {
+    const { value } = await runProject(
+      `
+      import "shapes.rho";
+      struct Square { s: i32 }
+      impl shapes::Show for Square {
+        fn show(self) -> i32 { return self.s * 2; }
+      }
+      fn main() -> i32 {
+        let sq = Square { s: 10 };
+        return shapes::render(Square { s: 3 }) + sq.show();
+      }
+      `,
+      {
+        // The trait lives in the module and is impl'd there too, so the
+        // rewriter must prefix the impl's trait name inside its own module.
+        "shapes.rho": `
+        trait Show { fn show(self) -> i32; }
+        fn render[T: Show](shown: T) -> i32 { return shown.show(); }
+        struct Dot { r: i32 }
+        impl Show for Dot { fn show(self) -> i32 { return self.r; } }
+        `,
+      },
+    );
+    assert.equal(value, 3 * 2 + 10 * 2);
+  });
+
+  it("closures, while loops, if/else, unary and field reads rewrite inside a module", async () => {
+    const { value } = await runProject(
+      'import "lib.rho";\nfn main() -> i32 { return lib::run(5); }\n',
+      {
+        "lib.rho": `
+        fn run(n: i32) -> i32 {
+          let f = fn(x: i32) -> i32 { return x * 2; };
+          let mut acc = 0;
+          let mut i = 0;
+          while i < n {
+            if i % 2 == 0 {
+              acc = acc + f(i);
+            } else {
+              acc = acc - 1;
+            }
+            i += 1;
+          }
+          return -acc;
+        }
+        `,
+      },
+    );
+    // i=0,2,4 add f(i)=0,4,8; i=1,3 subtract 1 each -> 12 - 2 = 10, negated.
+    assert.equal(value, -10);
+  });
+
+  it("a function type annotation rewrites inside a module", async () => {
+    const { value } = await runProject(
+      'import "apply.rho";\nfn main() -> i32 { return apply::run(fn(x: i32) -> i32 { return x + 1; }, 5); }\n',
+      {
+        "apply.rho": `fn run(f: (i32) -> i32, v: i32) -> i32 { return f(v); }\n`,
+      },
+    );
+    assert.equal(value, 6);
+  });
+
+  it("a module-qualified variant pattern from a module this file did not import is an error", () => {
+    expectProjectError(
+      'import "mid.rho";\nimport "leaf.rho";\nfn main() -> i32 { return mid::go(); }\n',
+      {
+        // mid sees leaf loaded in the project but does not import it itself.
+        "mid.rho": `fn go() -> i32 { let e = leaf::E::A; return match e { leaf::E::A => 1 }; }\n`,
+        "leaf.rho": "enum E { A }\n",
+      },
+      'module \'leaf\' is not imported here; imports are not re-exported, add import "leaf.rho" to this file',
+    );
+  });
+
+  it("a nested ../ import joins into a display path and resolves against the parent dir", async () => {
+    // The resolver receives the path as written ("../lib.rho"), like a disk
+    // reader would; display paths are joined lexically for diagnostics.
+    const project = compileProject('import "sub/x.rho";\nfn main() -> i32 { return x::go(); }\n', {
+      resolve: (path) => {
+        if (path === "sub/x.rho") return 'import "../lib.rho";\nfn go() -> i32 { return lib::go() + 1; }\n';
+        if (path === "../lib.rho" || path === "lib.rho") return "fn go() -> i32 { return 2; }\n";
+        return null;
+      },
+    });
+    assert.equal(
+      project.result.ok,
+      true,
+      `compile failed: ${JSON.stringify(project.result.diagnostics, null, 2)}`,
+    );
+    const instance = await instantiateRho(project.result.wasm!.slice());
+    const mainFn = instance.exports.main as () => number | bigint;
+    assert.equal(mainFn(), 3);
+  });
+});

@@ -1,0 +1,1182 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { check, compile, format, formatResult, instantiateRho, parse } from "../src/index.js";
+
+async function runMain(source: string): Promise<{ value: number | bigint; live: number }> {
+  const result = compile(source);
+  assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+  assert.ok(result.wasm, "expected wasm output");
+  assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+  const instance = await instantiateRho(result.wasm!.slice());
+  const main = instance.exports["main"] as () => number | bigint;
+  const live = instance.exports["__rho_live_objects"] as () => number;
+  const value = main();
+  assert.equal(live(), 0, "every heap object must be released");
+  return { value, live: live() };
+}
+
+/** Compile failure with one diagnostic containing `text`. */
+function expectError(source: string, text: string, label = ""): void {
+  const result = check(source);
+  assert.equal(result.ok, false, `expected a compile error${label ? ` (${label})` : ""}`);
+  assert.ok(
+    result.diagnostics.some((d) => d.message.includes(text)),
+    `expected a diagnostic mentioning '${text}', got: ${result.diagnostics.map((d) => d.message).join(" | ")}`,
+  );
+}
+
+describe("closures: basics", () => {
+  it("calls a capture-free closure immediately and via a variable", async () => {
+    const { value } = await runMain(`
+      fn apply(f: (i32) -> i32, v: i32) -> i32 {
+        return f(v);
+      }
+
+      fn main() -> i32 {
+        let f = fn(x: i32) -> i32 { return x * 2; };
+        return apply(f, 21) + f(5);
+      }
+    `);
+    assert.equal(value, 52);
+  });
+
+  it("infers the closure type from an annotated let", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let f: (i32) -> i32 = fn(x: i32) -> i32 { return x + 7; };
+        f(35)
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("passes a top-level function as a value and calls it back", async () => {
+    const { value } = await runMain(`
+      fn twice(x: i32) -> i32 { return x * 2; }
+
+      fn apply(f: (i32) -> i32, v: i32) -> i32 {
+        return f(v);
+      }
+
+      fn main() -> i32 {
+        let f = twice;
+        apply(f, 10) + apply(twice, 3)
+      }
+    `);
+    assert.equal(value, 26);
+  });
+
+  it("reuses the same closure value for several calls", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let f = fn(x: i32) -> i32 { return x * x; };
+        f(3) + f(4)
+      }
+    `);
+    assert.equal(value, 25);
+  });
+
+  it("calls a function value stored in a let through several calls", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let mut g = fn() -> i32 { return 1; };
+        let a = g();
+        g = fn() -> i32 { return 2; };
+        a + g()
+      }
+    `);
+    assert.equal(value, 3);
+  });
+});
+
+describe("closures: captures", () => {
+  it("captures a value type at creation: each iteration sees its own copy", async () => {
+    // The loop variable is re-bound every iteration; a closure created in an
+    // iteration keeps the value from its creation, proving capture by value.
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let fns: Array[(i32) -> i32] = array_new();
+        for i in 0..3 {
+          array_push(fns, fn(x: i32) -> i32 { return x + i * 10; });
+        }
+        let mut sum = 0;
+        for i in 0..3 {
+          sum += array_get(fns, i)(1);
+        }
+        return sum;
+      }
+    `);
+    assert.equal(value, 33); // 1 + 11 + 21
+  });
+
+  it("captures a string by reference and the original stays usable (leak-free)", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let greeting = "hello";
+        let f = fn() -> i32 { return greeting.len(); };
+        let n = f();
+        println(greeting);
+        n + greeting.len()
+      }
+    `);
+    assert.equal(value, 10);
+  });
+
+  it("moves a struct capture: the value flows into the closure and back out", async () => {
+    const { value } = await runMain(`
+      struct Box { v: i32 }
+      fn make(b: Box) -> () -> i32 {
+        return fn() -> i32 { return b.v + 1; };
+      }
+      fn main() -> i32 {
+        make(Box { v: 41 })()
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("chains captures through nested closures (heap and values)", async () => {
+    const { value } = await runMain(`
+      fn make(base: i32) -> (i32) -> () -> i32 {
+        let tag = "tag";
+        return fn(x: i32) -> () -> i32 {
+          return fn() -> i32 { return base + x + tag.len(); };
+        };
+      }
+      fn main() -> i32 {
+        let f = make(10);
+        let g = f(20);
+        g()
+      }
+    `);
+    assert.equal(value, 33); // 10 + 20 + 3
+  });
+
+  it("captures the for-loop variable by value", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let mut total = 0;
+        for i in 0..4 {
+          let f = fn() -> i32 { return i; };
+          total += f();
+        }
+        return total;
+      }
+    `);
+    assert.equal(value, 6); // 0+1+2+3
+  });
+
+  it("keeps the env alive when a closure escapes its creating frame", async () => {
+    const { value } = await runMain(`
+      fn makeAdder(base: i32) -> (i32) -> i32 {
+        return fn(x: i32) -> i32 { return base + x; };
+      }
+      fn main() -> i32 {
+        let a = makeAdder(100);
+        let b = makeAdder(200);
+        a(1) + b(2)
+      }
+    `);
+    assert.equal(value, 303);
+  });
+
+  it("captures a heap string returned through the closure (leak-free)", async () => {
+    const { value } = await runMain(`
+      fn pick(s: string) -> () -> string {
+        return fn() -> string { return s; };
+      }
+      fn main() -> i32 {
+        let g = pick("gone");
+        g().len()
+      }
+    `);
+    assert.equal(value, 4);
+  });
+});
+
+describe("closures: method values", () => {
+  it("binds an inherent struct method and calls the value twice (leak-free)", async () => {
+    const { value } = await runMain(`
+      struct Counter { n: i32 }
+      impl Counter {
+        fn bump(self) -> i32 { return self.n + 1; }
+      }
+      fn main() -> i32 {
+        let c = Counter { n: 40 };
+        let f = c.bump;
+        f() + f()
+      }
+    `);
+    assert.equal(value, 82);
+  });
+
+  it("binds a method with arguments and keeps the receiver usable for value types", async () => {
+    const { value } = await runMain(`
+      impl i32 {
+        fn scaled(self, k: i32) -> i32 { return self * k; }
+      }
+      fn main() -> i32 {
+        let v = 6;
+        let f = v.scaled;
+        f(7) + v
+      }
+    `);
+    assert.equal(value, 48);
+  });
+
+  it("moves a string receiver into the method value (leak-free)", async () => {
+    const { value } = await runMain(`
+      impl string {
+        fn shout(self) -> string { return self + "!"; }
+      }
+      fn main() -> i32 {
+        let s = "hey";
+        let f = s.shout;
+        f().len()
+      }
+    `);
+    assert.equal(value, 4);
+  });
+
+  it("binds a trait impl method and an enum receiver method", async () => {
+    const { value } = await runMain(`
+      trait Greeter {
+        fn greet(self) -> string;
+      }
+      impl Greeter for i32 {
+        fn greet(self) -> string { return "hi"; }
+      }
+      enum Slot {
+        Held(i32),
+      }
+      impl Slot {
+        fn take(self) -> i32 {
+          match self {
+            Slot::Held(v) => v,
+          }
+        }
+      }
+      fn main() -> i32 {
+        let t = 3;
+        let g = t.greet;
+        let e = Slot::Held(39);
+        let k = e.take;
+        g().len() + k()
+      }
+    `);
+    assert.equal(value, 41);
+  });
+
+  it("stores a method value in a struct field and calls it through the receiver", async () => {
+    const { value } = await runMain(`
+      impl i32 {
+        fn scaled(self, k: i32) -> i32 { return self * k; }
+      }
+      struct Op { apply: (i32) -> i32 }
+      fn main() -> i32 {
+        let v = 7;
+        let o = Op { apply: v.scaled };
+        o.apply(6)
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("stores method values in an Array and calls them later (leak-free)", async () => {
+    const { value } = await runMain(`
+      impl i32 {
+        fn scaled(self, k: i32) -> i32 { return self * k; }
+      }
+      fn main() -> i32 {
+        let a: Array[(i32) -> i32] = array_new();
+        let x = 2;
+        let y = 3;
+        array_push(a, x.scaled);
+        array_push(a, y.scaled);
+        array_get(a, 0)(10) + array_get(a, 1)(10)
+      }
+    `);
+    assert.equal(value, 50);
+  });
+
+  it("rejects using a struct receiver after it moved into a method value", () => {
+    expectError(
+      `
+      struct Counter { n: i32 }
+      impl Counter {
+        fn bump(self) -> i32 { return self.n + 1; }
+      }
+      fn main() -> i32 {
+        let c = Counter { n: 1 };
+        let f = c.bump;
+        c.n
+      }
+      `,
+      "moved into a closure",
+    );
+  });
+
+  it("rejects using a string receiver after it moved into a method value", () => {
+    expectError(
+      `
+      impl string {
+        fn shout(self) -> string { return self + "!"; }
+      }
+      fn main() -> i32 {
+        let s = "a";
+        let f = s.shout;
+        s.len()
+      }
+      `,
+      "moved into a closure",
+    );
+  });
+
+  it("rejects moving a heap receiver out of a mutable capture into a method value", () => {
+    expectError(
+      `
+      impl string {
+        fn shout(self) -> string { return self + "!"; }
+      }
+      fn main() -> i32 {
+        let mut s = "a";
+        let r = fn() -> i32 { return s.len(); };
+        let f = s.shout;
+        r() + f().len()
+      }
+      `,
+      "mutable capture held in a shared cell",
+    );
+  });
+
+  it("rejects a method value moved twice out of the same receiver", () => {
+    expectError(
+      `
+      struct Counter { n: i32 }
+      impl Counter {
+        fn bump(self) -> i32 { return self.n + 1; }
+        fn drop1(self) -> i32 { return self.n - 1; }
+      }
+      fn main() -> i32 {
+        let c = Counter { n: 1 };
+        let f = c.bump;
+        let g = c.drop1;
+        f() + g()
+      }
+      `,
+      "moved into a closure",
+    );
+  });
+
+  it("rejects moving a long-lived variable into a method value inside a loop", () => {
+    expectError(
+      `
+      struct Counter { n: i32 }
+      impl Counter {
+        fn bump(self) -> i32 { return self.n + 1; }
+      }
+      fn main() -> i32 {
+        let c = Counter { n: 1 };
+        let mut total = 0;
+        for i in 0..3 {
+          let f = c.bump;
+          total += f();
+        }
+        return total;
+      }
+      `,
+      "cannot move 'c' into a method value inside a loop",
+    );
+  });
+});
+
+describe("closures: mutable captures", () => {
+  it("lets a closure increment a variable the enclosing function observes", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let mut x = 0;
+        let inc = fn() -> unit { x += 1; };
+        inc();
+        inc();
+        inc();
+        x
+      }
+    `);
+    assert.equal(value, 3);
+  });
+
+  it("shares one cell between two closures", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let mut x = 0;
+        let inc = fn() -> unit { x += 2; };
+        let get = fn() -> i32 { return x; };
+        inc();
+        inc();
+        let seen = get();
+        x = 41;
+        seen + get()
+      }
+    `);
+    assert.equal(value, 45); // seen = 4 after two increments; then get() = 41
+  });
+
+  it("lets the enclosing function write after the closure exists (both see it)", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let mut x = 0;
+        let get = fn() -> i32 { return x; };
+        x = 41;
+        get() + x
+      }
+    `);
+    assert.equal(value, 82);
+  });
+
+  it("allocates a fresh cell per loop iteration", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let fns: Array[() -> i32] = array_new();
+        for i in 0..3 {
+          let mut x = i * 10;
+          array_push(fns, fn() -> i32 { x += 1; return x; });
+        }
+        array_get(fns, 0)() + array_get(fns, 1)() + array_get(fns, 2)() + array_get(fns, 1)()
+      }
+    `);
+    assert.equal(value, 45); // 1 + 11 + 21 + 12: fresh cell per iteration, its own cell per closure
+  });
+
+  it("keeps the cell alive when the closure escapes and stays leak-free", async () => {
+    const { value } = await runMain(`
+      fn makeCounter() -> () -> i32 {
+        let mut n = 0;
+        return fn() -> i32 { n += 1; return n; };
+      }
+      fn main() -> i32 {
+        let fns: Array[() -> i32] = array_new();
+        array_push(fns, makeCounter());
+        array_push(fns, makeCounter());
+        let a = array_get(fns, 0)();
+        let b = array_get(fns, 0)();
+        let c = array_get(fns, 1)();
+        a * 100 + b * 10 + c
+      }
+    `);
+    assert.equal(value, 121);
+  });
+
+  it("appends through a string cell from both sides (leak-free)", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let mut msg = "a";
+        let app = fn() -> unit { msg += "b"; };
+        let read = fn() -> i32 { return msg.len(); };
+        app();
+        app();
+        msg += "c";
+        read() * 10 + msg.len()
+      }
+    `);
+    assert.equal(value, 44); // "abbc"
+  });
+
+  it("writes struct fields through a shared cell from closure and enclosing function", async () => {
+    const { value } = await runMain(`
+      struct P { x: i32, s: string }
+      fn main() -> i32 {
+        let mut p = P { x: 1, s: "one" };
+        let w = fn() -> unit { p.x += 10; p.s = "two"; };
+        let r = fn() -> i32 { return p.x + p.s.len(); };
+        w();
+        p.x += 100;
+        r()
+      }
+    `);
+    assert.equal(value, 114); // 111 + 3
+  });
+
+  it("shares a cell through nested closures", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let mut x = 0;
+        let outer = fn() -> unit {
+          let inner = fn() -> unit { x += 2; };
+          inner();
+        };
+        outer();
+        outer();
+        x
+      }
+    `);
+    assert.equal(value, 4);
+  });
+
+  it("supports compound assignment through the cell with the byte masking law", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let mut b: byte = 200;
+        let bump = fn() -> unit { b += 100; };
+        bump();
+        return b as i32;
+      }
+    `);
+    assert.equal(value, 44);
+  });
+
+  it("rejects writing a captured immutable variable", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let x = 1;
+        let f = fn() -> i32 { x = 2; return x; };
+        f()
+      }
+      `,
+      "cannot assign to captured variable",
+    );
+  });
+
+  it("rejects field writes through a captured immutable struct", () => {
+    expectError(
+      `
+      struct Point { x: i32, y: i32 }
+      fn main() -> i32 {
+        let p = Point { x: 1, y: 2 };
+        let f = fn() -> i32 { p.x = 5; return p.x; };
+        f()
+      }
+      `,
+      "captures are immutable",
+    );
+  });
+});
+
+describe("closures: function types in every type position", () => {
+  it("stores closures in struct fields and overwrites them (leak-free)", async () => {
+    const { value } = await runMain(`
+      struct Calc { f: (i32) -> i32, label: string }
+      fn main() -> i32 {
+        let mut c = Calc { f: fn(x: i32) -> i32 { return x * 2; }, label: "double" };
+        let a = c.f(10);
+        c = Calc { f: fn(x: i32) -> i32 { return x * 3; }, label: "triple" };
+        a + c.f(10)
+      }
+    `);
+    assert.equal(value, 50);
+  });
+
+  it("calls a fn-typed struct field through the receiver", async () => {
+    const { value } = await runMain(`
+      struct Handler { f: (i32) -> i32 }
+      fn main() -> i32 {
+        let h = Handler { f: fn(x: i32) -> i32 { return x - 1; } };
+        h.f(11)
+      }
+    `);
+    assert.equal(value, 10);
+  });
+
+  it("drops an Array[(i32) -> i32] holding two closures (leak-free)", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let fns: Array[(i32) -> i32] = array_new();
+        array_push(fns, fn(x: i32) -> i32 { return x + 1; });
+        array_push(fns, fn(x: i32) -> i32 { return x + 2; });
+        array_get(fns, 0)(0) + array_get(fns, 1)(0)
+      }
+    `);
+    assert.equal(value, 3);
+  });
+
+  it("holds closures in enum payloads and matches them out", async () => {
+    const { value } = await runMain(`
+      enum Op {
+        Map((i32) -> i32),
+        Id,
+      }
+      fn run(op: Op, v: i32) -> i32 {
+        match op {
+          Map(g) => g(v),
+          Id => v,
+        }
+      }
+      fn main() -> i32 {
+        run(Op::Map(fn(x: i32) -> i32 { return x * 10; }), 4)
+          + run(Op::Id, 7)
+      }
+    `);
+    assert.equal(value, 47);
+  });
+
+  it("holds closures as Map values (leak-free)", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let m: Map[i32, () -> i32] = map_new();
+        map_set(m, 1, fn() -> i32 { return 7; });
+        map_set(m, 2, fn() -> i32 { return 8; });
+        let mut s = 0;
+        match map_get(m, 1) {
+          Some(g) => { s += g(); }
+          None => { s += 1; }
+        }
+        match map_get(m, 2) {
+          Some(g) => { s += g(); }
+          None => { s += 2; }
+        }
+        return s;
+      }
+    `);
+    assert.equal(value, 15);
+  });
+
+  it("accepts function types with several parameters and nested returns", async () => {
+    const { value } = await runMain(`
+      fn combine(f: (i32, i32) -> i32, a: i32, b: i32) -> i32 {
+        f(a, b)
+      }
+      fn main() -> i32 {
+        combine(fn(a: i32, b: i32) -> i32 { return a * b; }, 6, 7)
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("rejects a Map keyed by a function type (not hashable)", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let m: Map[(i32) -> i32, i32] = map_new();
+        return 0;
+      }
+      `,
+      "cannot be hashed",
+      "map key",
+    );
+  });
+});
+
+describe("closures: checker diagnostics", () => {
+  it("rejects assignment to a captured name", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let x = 1;
+        let f = fn() -> i32 { x += 1; return x; };
+        f()
+      }
+      `,
+      "cannot assign to captured variable",
+    );
+  });
+
+  it("rejects field assignment through a captured struct", () => {
+    expectError(
+      `
+      struct Point { x: i32, y: i32 }
+      fn main() -> i32 {
+        let p = Point { x: 1, y: 2 };
+        let f = fn() -> i32 { p.x = 5; return p.x; };
+        f()
+      }
+      `,
+      "captures are immutable",
+    );
+  });
+
+  it("moves a struct capture and rejects later use of the original", () => {
+    expectError(
+      `
+      struct Point { x: i32, y: i32 }
+      fn main() -> i32 {
+        let p = Point { x: 1, y: 2 };
+        let f = fn() -> i32 { return p.x; };
+        p.y
+      }
+      `,
+      "moved into a closure",
+    );
+  });
+
+  it("rejects a second capture of a moved variable", () => {
+    expectError(
+      `
+      struct Point { x: i32 }
+      fn main() -> i32 {
+        let p = Point { x: 1 };
+        let f = fn() -> i32 { return p.x; };
+        let g = fn() -> i32 { return p.x; };
+        f() + g()
+      }
+      `,
+      "moved into a closure",
+    );
+  });
+
+  it("rejects moving a long-lived variable into a closure inside a loop", () => {
+    expectError(
+      `
+      struct Point { x: i32 }
+      fn main() -> i32 {
+        let p = Point { x: 1 };
+        let mut total = 0;
+        for i in 0..3 {
+          let f = fn() -> i32 { return p.x; };
+          total += f();
+        }
+        return total;
+      }
+      `,
+      "cannot move 'p' into a closure inside a loop",
+    );
+  });
+
+  it("allows moving a per-iteration variable into a closure inside a loop", async () => {
+    const { value } = await runMain(`
+      struct Point { x: i32 }
+      fn main() -> i32 {
+        let mut total = 0;
+        for i in 0..3 {
+          let p = Point { x: i };
+          let f = fn() -> i32 { return p.x; };
+          total += f();
+        }
+        return total;
+      }
+    `);
+    assert.equal(value, 3);
+  });
+
+  it("rejects comparing function values with ==", () => {
+    expectError(
+      `
+      fn twice(x: i32) -> i32 { return x * 2; }
+      fn main() -> i32 {
+        let f = twice;
+        let g = fn(x: i32) -> i32 { return x * 2; };
+        if f == g { return 1; }
+        return 0;
+      }
+      `,
+      "function values cannot be compared",
+    );
+  });
+
+  it("rejects calls with the wrong arity on a function value", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let f = fn(x: i32) -> i32 { return x; };
+        f(1, 2)
+      }
+      `,
+      "expects 1 argument(s), found 2",
+    );
+  });
+
+  it("rejects calls with the wrong parameter type on a function value", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let f = fn(x: i32) -> i32 { return x; };
+        f("s")
+      }
+      `,
+      "expected 'i32', found 'string'",
+    );
+  });
+
+  it("rejects calling a value of a non-function type", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let x = 3;
+        x(1)
+      }
+      `,
+      "is not callable",
+    );
+  });
+
+  it("rejects bare builtin method values", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let a = array_new();
+        let f = a.push;
+        return 0;
+      }
+      `,
+      "method values are not supported",
+    );
+  });
+
+  it("rejects printing a function value", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let f = fn() -> i32 { return 1; };
+        println(f);
+        return 0;
+      }
+      `,
+      "cannot write a value of type '() -> i32'",
+    );
+  });
+
+  it("rejects interpolating a function value", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let f = fn() -> i32 { return 1; };
+        let s = "f = \${f}";
+        return s.len();
+      }
+      `,
+      "cannot put a value of type",
+    );
+  });
+
+  it("rejects a match on a function value", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let f = fn(x: i32) -> i32 { return x; };
+        match f {
+          _ => { return 0; }
+        }
+      }
+      `,
+      "match scrutinee must be an enum, a struct or a matchable primitive",
+    );
+  });
+
+  it("rejects casting a function value with 'as'", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let f = fn(x: i32) -> i32 { return x; };
+        f as i32
+      }
+      `,
+      "function types cannot be cast with 'as'",
+    );
+  });
+
+  it("rejects a closure with a non-unit return type that can fall through", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let f = fn(x: i32) -> i32 { let y = x + 1; };
+        f(1)
+      }
+      `,
+      "closure must return a value of type 'i32'",
+    );
+  });
+
+  it("rejects duplicate closure parameter names", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let f = fn(x: i32, x: i32) -> i32 { return x; };
+        f(1, 2)
+      }
+      `,
+      "duplicate parameter name",
+    );
+  });
+
+  it("rejects a return value of the wrong type in a closure body", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let f = fn(x: i32) -> i32 { return "s"; };
+        f(1)
+      }
+      `,
+      "return value: expected 'i32', found 'string'",
+    );
+  });
+
+  it("rejects a closure whose declared return type does not match its tail", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let f = fn() -> i32 { true };
+        f()
+      }
+      `,
+      "block value: expected 'i32', found 'bool'",
+    );
+  });
+
+  it("shadows a capture with an inner let (inner binding wins)", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let x = 1;
+        let f = fn() -> i32 {
+          let x = 40;
+          return x + 2;
+        };
+        x + f()
+      }
+    `);
+    assert.equal(value, 43);
+  });
+});
+
+describe("closures: function types", () => {
+  it("equals structurally regardless of spelling", () => {
+    const result = check(`
+      fn apply(f: (i32) -> i32, v: i32) -> i32 { return f(v); }
+      fn main() -> i32 {
+        let f: (i32) -> i32 = fn(x: i32) -> i32 { return x; };
+        apply(f, 1)
+      }
+    `);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  });
+
+  it("reports mismatched function types by name", () => {
+    const result = check(`
+      fn apply(f: (i32) -> i32, v: i32) -> i32 { return f(v); }
+      fn main() -> i32 {
+        apply(fn(x: i64) -> i64 { return x; }, 1)
+      }
+    `);
+    assert.equal(result.ok, false);
+    assert.ok(
+      result.diagnostics.some((d) => d.message.includes("expected '(i32) -> i32', found '(i64) -> i64'")),
+      JSON.stringify(result.diagnostics.map((d) => d.message)),
+    );
+  });
+
+  it("keeps weak references to function types heap-typed", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let f = fn() -> i32 { return 9; };
+        let w = weak_new(f);
+        let mut got = 0;
+        match weak_upgrade(w) {
+          Some(g) => { got = g(); }
+          None => { got = -1; }
+        }
+        return got;
+      }
+    `);
+    assert.equal(value, 9);
+  });
+});
+
+describe("closures: formatter", () => {
+  const shapeOf = (source: string): string => {
+    const parsed = parse(source);
+    const strip = (node: unknown): unknown => {
+      if (Array.isArray(node)) return node.map(strip);
+      if (node === null || typeof node !== "object") return node;
+      const out: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+        if (key === "span" || key.endsWith("Span")) continue;
+        out[key] = strip(value);
+      }
+      return JSON.stringify(out, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
+    };
+    return String(strip(parsed.module));
+  };
+
+  it("normalizes closure formatting like a fn body and stays idempotent", () => {
+    const messy = `fn main() -> i32 {
+let f=fn( x : i32 )->i32{return x*2;};
+f(1)
+}
+`;
+    const expected = `fn main() -> i32 {
+  let f = fn(x: i32) -> i32 {
+    return x * 2;
+  };
+  f(1)
+}
+`;
+    const once = format(messy);
+    assert.equal(once, expected);
+    assert.equal(format(once), once, "formatting must be idempotent");
+    assert.equal(shapeOf(once), shapeOf(messy), "formatting must not change the AST");
+  });
+
+  it("formats function types with ', ' and ' -> ' separators", () => {
+    const result = formatResult(`
+      fn g(f: (i32,string)->bool, a: i32, s: string) -> bool { f(a, s) }
+      fn h() -> () -> i32 { fn() -> i32 { return 1; } }
+    `);
+    assert.equal(result.unplacedComments, 0);
+    assert.ok(result.text.includes("fn g(f: (i32, string) -> bool, a: i32, s: string) -> bool"), result.text);
+    assert.ok(result.text.includes("fn h() -> () -> i32"), result.text);
+    assert.equal(format(result.text), result.text);
+    assert.equal(shapeOf(result.text), shapeOf(`fn g(f: (i32,string)->bool, a: i32, s: string) -> bool { f(a, s) }\nfn h() -> () -> i32 { fn() -> i32 { return 1; } }\n`));
+  });
+
+  it("keeps comments inside closure bodies in place", () => {
+    const source = `fn main() -> i32 {
+  let f = fn(x: i32) -> i32 {
+    // double it
+    return x * 2; // times two
+  };
+  f(1)
+}
+`;
+    const result = formatResult(source);
+    assert.equal(result.unplacedComments, 0, "closure-body comments must be placeable");
+    assert.equal(result.text, source, "already-canonical source must not change");
+    assert.equal(format(result.text), result.text);
+    assert.equal(shapeOf(result.text), shapeOf(source));
+  });
+
+  it("leaves the source untouched when a comment cannot stay in place", () => {
+    const source = `fn main() -> i32 {
+  let f = fn(x: i32) -> i32 { return // header
+    x; };
+  f(1)
+}
+`;
+    const result = formatResult(source);
+    assert.equal(result.changed, false);
+    assert.ok(result.unplacedComments > 0);
+    assert.equal(result.text, source);
+  });
+});
+
+describe("closures: parser", () => {
+  it("parses fn types in parameter, return, let and array positions", () => {
+    const parsed = parse(`
+      fn a(f: (i32, string) -> bool) -> () -> i32 { fn() -> i32 { return 1; } }
+      fn b() -> Array[(i32) -> i32] { array_new() }
+      fn c() -> bool {
+        let f: (i32) -> (i32) -> i32 = fn(x: i32) -> (i32) -> i32 { fn(y: i32) -> i32 { return y; } };
+        f(1)(2) == 2
+      }
+    `);
+    assert.deepEqual(parsed.diagnostics, [], JSON.stringify(parsed.diagnostics));
+    const decls = parsed.module.items.filter((item) => item.kind === "FnDecl");
+    assert.equal(decls.length, 3);
+  });
+
+  it("reads () -> R as a function type but () as the unit type", () => {
+    const parsed = parse(`
+      fn a(f: () -> i32) -> i32 { f() }
+      fn b(u: ()) -> i32 { 0 }
+    `);
+    assert.deepEqual(parsed.diagnostics, [], JSON.stringify(parsed.diagnostics));
+    const decls = parsed.module.items.filter((item): item is Extract<typeof item, { kind: "FnDecl" }> => item.kind === "FnDecl");
+    assert.equal(decls.length, 2);
+    const fnParam = decls[0]!.params[0]!.type;
+    assert.equal(fnParam.kind, "FnTypeExpr");
+    if (fnParam.kind === "FnTypeExpr") {
+      assert.equal(fnParam.params.length, 0);
+      assert.equal(fnParam.ret.kind, "NamedType");
+    }
+    assert.equal(decls[1]!.params[0]!.type.kind, "UnitType");
+  });
+
+  it("requires a return type on a closure", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let f = fn(x: i32) { return x; };
+        f(1)
+      }
+      `,
+      "must declare a return type",
+    );
+  });
+
+  it("rejects a fn declaration inside an expression", () => {
+    const parsed = parse(`
+      fn main() -> i32 {
+        let x = fn twice(y: i32) -> i32 { return y; };
+        x
+      }
+    `);
+    assert.ok(parsed.diagnostics.length > 0, "expected a parse diagnostic");
+  });
+});
+
+describe("closures meet generics", () => {
+  it("stores a closure in a generic struct field whose type mentions T", async () => {
+    const { value } = await runMain(`
+      struct Op[T] {
+        label: string,
+        f: (T) -> T
+      }
+
+      fn main() -> i32 {
+        let o: Op[i32] = Op {
+          label: "inc",
+          f: fn(x: i32) -> i32 { return x + 1; },
+        };
+        return o.f(41) + o.label.len();
+      }
+    `);
+    assert.equal(value, 45);
+  });
+
+  it("passes a closure to a generic fn whose parameter type is (T) -> T", async () => {
+    const { value } = await runMain(`
+      fn apply2[T](f: (T) -> T, v: T) -> T {
+        return f(f(v));
+      }
+
+      fn main() -> i32 {
+        return apply2(fn(x: i32) -> i32 { return x * 3; }, 4);
+      }
+    `);
+    assert.equal(value, 36);
+  });
+
+  it("matches a closure out of a multi-payload enum variant and calls it", async () => {
+    const { value } = await runMain(`
+      enum Cmd {
+        Run((i32) -> i32, i32),
+        Skip
+      }
+
+      fn main() -> i32 {
+        let c = Cmd::Run(fn(x: i32) -> i32 { return x * 7; }, 6);
+        match c {
+          Cmd::Run(f, v) => { return f(v); }
+          Cmd::Skip => { return 0; }
+        }
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("stores fn values in a Map and calls them through Option", async () => {
+    const { value } = await runMain(`
+      fn double(x: i32) -> i32 { return x * 2; }
+
+      fn main() -> i32 {
+        let m: Map[string, (i32) -> i32] = map_new();
+        m.set("d", double);
+        match m.get("d") {
+          Option::Some(f) => { return f(21); }
+          Option::None => { return 0; }
+        }
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("binds T from a generic callback parameter via (T) -> i32", async () => {
+    const { value } = await runMain(`
+      fn twice[T](v: T, f: (T) -> T) -> T {
+        return f(f(v));
+      }
+
+      fn main() -> i32 {
+        return twice(2, fn(x: i32) -> i32 { return x * 10; });
+      }
+    `);
+    assert.equal(value, 200);
+  });
+});

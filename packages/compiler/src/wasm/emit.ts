@@ -1,0 +1,6272 @@
+/**
+ * WebAssembly binary emitter for post-RC rho IR.
+ *
+ * Emits a self-contained Wasm module with:
+ * - Linear memory (initial 1 page, grows geometrically on demand; failure is
+ *   reported to the host through the imported `rho.oom` as a clean
+ *   "out of memory" error)
+ * - Bump allocator + RC runtime helpers: `rho_alloc`, `rho_dup`, `rho_drop`,
+ *   plus `rho_alloc_string` and `__rho_live_objects`
+ * - Size-class free lists: blocks whose strong and weak counts reach zero are
+ *   recycled LIFO per power-of-two size class instead of being left to the
+ *   bump pointer, so churn-shaped programs reuse memory instead of growing it
+ * - Iterative type-tag-driven disposal walk inside `rho_drop`: dying children
+ *   queue on a heap-backed drop stack, so freeing depth is bounded by linear
+ *   memory, not by the Wasm call stack
+ * - Exported `main` function (when present) and `memory`
+ * - A WASI-command `_start` wrapper (when `main` is present) that calls `main`
+ *   and relays its result, truncated to 0..255, to the process exit status
+ *   through `proc_exit`
+ *
+ * Zero Node-only dependencies for browser compatibility.
+ */
+
+import { InterpPieceKind, IrBinOp, IrFunc, IrInstr, IrModule, STRING_POOL_BASE } from "../ir.js";
+import {
+  ARRAY_HEAP_TYPE_TAG,
+  ARRAY_TYPE_TAG,
+  BYTES_TYPE_TAG,
+  HEADER_SIZE,
+  MAP_KHEAP_TYPE_TAG,
+  MAP_KVHEAP_TYPE_TAG,
+  MAP_TYPE_TAG,
+  MAP_VHEAP_TYPE_TAG,
+  SET_HEAP_TYPE_TAG,
+  SET_TYPE_TAG,
+  STRING_TYPE_TAG,
+  TYPE_TAG_OFFSET,
+  WasmVal,
+  isWeak,
+} from "../types.js";
+import {
+  ByteWriter,
+  ExportKind,
+  SectionId,
+  ValType,
+  WASM_MAGIC,
+  WASM_VERSION,
+  valTypeByte,
+} from "./encoder.js";
+import { floatHelpers } from "./fmt_float.js";
+import { scanBodyCalls } from "./scan.js";
+
+// Wasm opcodes
+const OP_UNREACHABLE = 0x00;
+const OP_BLOCK = 0x02;
+const OP_LOOP = 0x03;
+const OP_IF = 0x04;
+const OP_ELSE = 0x05;
+const OP_END = 0x0b;
+const OP_BR = 0x0c;
+const OP_BR_IF = 0x0d;
+const OP_RETURN = 0x0f;
+const OP_CALL = 0x10;
+/** `call_indirect typeidx tableidx`: dispatch through the funcref table. */
+const OP_CALL_INDIRECT = 0x11;
+const OP_DROP = 0x1a;
+const OP_SELECT = 0x1b;
+
+/** Reference type byte for the funcref table. */
+const REFTYPE_FUNCREF = 0x70;
+
+/** Offset of a closure object's funcref-table slot (after header + type tag). */
+const CLOSURE_FN_SLOT_OFFSET = 12;
+
+const OP_LOCAL_GET = 0x20;
+const OP_LOCAL_SET = 0x21;
+const OP_LOCAL_TEE = 0x22;
+const OP_GLOBAL_GET = 0x23;
+const OP_GLOBAL_SET = 0x24;
+
+const OP_I32_LOAD = 0x28;
+const OP_I64_LOAD = 0x29;
+const OP_F32_LOAD = 0x2a;
+const OP_F64_LOAD = 0x2b;
+const OP_I32_LOAD8_U = 0x2d;
+
+const OP_I32_STORE = 0x36;
+const OP_I64_STORE = 0x37;
+const OP_F32_STORE = 0x38;
+const OP_F64_STORE = 0x39;
+const OP_I32_STORE8 = 0x3a;
+
+const OP_MEMORY_SIZE = 0x3f;
+const OP_MEMORY_GROW = 0x40;
+
+const OP_I32_CONST = 0x41;
+const OP_I64_CONST = 0x42;
+const OP_F32_CONST = 0x43;
+const OP_F64_CONST = 0x44;
+
+const OP_I32_EQZ = 0x45;
+const OP_I32_EQ = 0x46;
+const OP_I32_NE = 0x47;
+const OP_I32_LT_S = 0x48;
+const OP_I32_GT_S = 0x4a;
+const OP_I32_GT_U = 0x4b;
+const OP_I32_LE_S = 0x4c;
+const OP_I32_GE_S = 0x4e;
+
+const OP_I64_EQ = 0x51;
+const OP_I64_NE = 0x52;
+const OP_I64_LT_S = 0x53;
+const OP_I64_GT_S = 0x55;
+const OP_I64_LE_S = 0x57;
+const OP_I64_GE_S = 0x59;
+
+const OP_F32_EQ = 0x5b;
+const OP_F32_NE = 0x5c;
+const OP_F32_LT = 0x5d;
+const OP_F32_GT = 0x5e;
+const OP_F32_LE = 0x5f;
+const OP_F32_GE = 0x60;
+
+const OP_F64_EQ = 0x61;
+const OP_F64_NE = 0x62;
+const OP_F64_LT = 0x63;
+const OP_F64_GT = 0x64;
+const OP_F64_LE = 0x65;
+const OP_F64_GE = 0x66;
+
+const OP_I32_CLZ = 0x67;
+const OP_I32_ADD = 0x6a;
+const OP_I32_SUB = 0x6b;
+const OP_I32_MUL = 0x6c;
+const OP_I32_DIV_S = 0x6d;
+const OP_I32_REM_S = 0x6f;
+const OP_I32_AND = 0x71;
+const OP_I32_SHL = 0x74;
+const OP_I32_SHR_S = 0x75;
+
+const OP_I64_ADD = 0x7c;
+const OP_I64_SUB = 0x7d;
+const OP_I64_MUL = 0x7e;
+const OP_I64_DIV_S = 0x7f;
+const OP_I64_REM_S = 0x81;
+const OP_I64_SHR_S = 0x87;
+
+const OP_F32_NEG = 0x8c;
+const OP_F32_ADD = 0x92;
+const OP_F32_SUB = 0x93;
+const OP_F32_MUL = 0x94;
+const OP_F32_DIV = 0x95;
+
+const OP_F64_NEG = 0x9a;
+const OP_F64_ADD = 0xa0;
+const OP_F64_SUB = 0xa1;
+const OP_F64_MUL = 0xa2;
+const OP_F64_DIV = 0xa3;
+
+const OP_I32_LT_U = 0x49;
+const OP_I32_DIV_U = 0x6e;
+const OP_I32_REM_U = 0x70;
+const OP_I32_OR = 0x72;
+const OP_I32_XOR = 0x73;
+const OP_I32_SHR_U = 0x76;
+const OP_I32_ROTL = 0x77;
+const OP_I64_EQZ = 0x50;
+const OP_I64_DIV_U = 0x80;
+/** `i64.rem_u` — 0x81 is `rem_s`; the unsigned twin is 0x82. */
+const OP_I64_REM_U = 0x82;
+const OP_I64_AND = 0x83;
+const OP_I64_OR = 0x84;
+const OP_I64_XOR = 0x85;
+const OP_I64_SHL = 0x86;
+const OP_I64_SHR_U = 0x88;
+const OP_I32_WRAP_I64 = 0xa7;
+const OP_I64_EXTEND_I32_S = 0xac;
+const OP_I64_EXTEND_I32_U = 0xad;
+const OP_F32_CONVERT_I32_S = 0xb2;
+const OP_F32_CONVERT_I64_S = 0xb4;
+const OP_F32_DEMOTE_F64 = 0xb6;
+const OP_F64_CONVERT_I32_S = 0xb7;
+const OP_F64_CONVERT_I64_S = 0xb9;
+const OP_F64_PROMOTE_F32 = 0xbb;
+const OP_I64_REINTERPRET_F64 = 0xbd;
+
+// `0xFC`-prefixed opcodes: the saturating truncations of the non-trapping
+// float-to-int conversion proposal, plus the bulk-memory `memory.copy` and
+// `memory.fill`. The sub-opcode follows as a u32 immediate, then the memory
+// index byte(s).
+const OP_PREFIX_0FC = 0xfc;
+const SUB_I32_TRUNC_SAT_F32_S = 0x00;
+const SUB_I32_TRUNC_SAT_F64_S = 0x02;
+const SUB_I64_TRUNC_SAT_F32_S = 0x04;
+const SUB_I64_TRUNC_SAT_F64_S = 0x06;
+const SUB_MEMORY_COPY = 0x0a;
+const SUB_MEMORY_FILL = 0x0b;
+
+/**
+ * Bulk-memory crossover points, in bytes. V8 lowers `memory.fill`/`memory.copy`
+ * to builtin calls whose fixed cost exceeds a handful of inlined loop
+ * iterations, so runtime paths branch: tight loop for small sizes, one bulk
+ * instruction above the threshold. Measured on Node 24 / wasmtime 40, arm64.
+ */
+const RT_BULK_FILL_MIN = 256;
+const RT_BULK_COPY_MIN = 16;
+
+const BLOCK_VOID = 0x40;
+
+// Fixed global indices
+const GLOBAL_HEAP_PTR = 0;
+const GLOBAL_LIVE_OBJECTS = 1;
+
+/**
+ * Free-list head table: `FREE_LIST_CLASSES` words in the reserved runtime
+ * region below the string pool (right after the stdin queue buffer). Class `i`
+ * holds the LIFO list of free blocks whose capacity is `2^(i+4)` bytes — 16 B
+ * through 2 GiB. Both `rho_alloc` and `rho_raw_alloc` recycle through this one
+ * table: a freed block's first word becomes the list link, and allocation pops
+ * from the exact class of the (aligned) request, zeroing the payload before
+ * reuse. See the allocator comments below for the full reuse law.
+ */
+const FREE_HEADS = 3712;
+const FREE_LIST_CLASSES = 28;
+
+/**
+ * Drop-stack state cells in the reserved runtime region (right after the
+ * free-list head table): the stack's base address in the heap (0 = never
+ * reserved), the live entry count, and the reserved entry capacity. The
+ * entries themselves live in a bump-reserved heap region that grows by
+ * doubling — see `emitRhoDropPushBody` for the full law.
+ */
+const DROP_STACK_BASE = 3824;
+const DROP_STACK_TOP = 3828;
+const DROP_STACK_CAP = 3832;
+/** Entries of the first drop-stack reservation (later steps double it). */
+const DROP_STACK_INIT_CAP = 64;
+
+/**
+ * Base of the bump heap for the module currently being emitted (heapStart).
+ * Everything below it is runtime memory — the scratch cells and the static
+ * string pool with its immortal literals. The RC bookkeeping range-checks a
+ * pointer against this constant in one compare: a pointer below the base
+ * (including null) is not a counted heap object, so dup/drop are no-ops on
+ * immortals and g_live_objects never counts them. `emitWasm` sets it before
+ * emitting bodies; it runs to completion before another emit starts.
+ */
+let heapBase = 0;
+
+// Fixed runtime function indices
+const FN_RHO_ALLOC = 0;
+const FN_RHO_DUP = 1;
+const FN_RHO_DROP = 2;
+const FN_RHO_ALLOC_STRING = 3;
+const FN_RHO_LIVE_OBJECTS = 4;
+const FN_RHO_RAW_ALLOC = 5;
+const FN_RHO_WEAK_DUP = 6;
+const FN_RHO_WEAK_DROP = 7;
+const FN_RHO_WEAK_NEW = 8;
+const FN_RHO_WEAK_UPGRADE = 9;
+const FN_RHO_STR_EQ = 10;
+const FN_RHO_STR_EQ_BORROW = 11;
+const FN_RHO_STR_LEN = 12;
+const FN_RHO_ARRAY_NEW = 13;
+const FN_RHO_ARRAY_PUSH = 14;
+const FN_RHO_ARRAY_POP = 15;
+const FN_RHO_ARRAY_GET = 16;
+const FN_RHO_ARRAY_SET = 17;
+const FN_RHO_ARRAY_LEN = 18;
+const FN_RHO_BYTES_NEW = 19;
+const FN_RHO_BYTES_PUSH = 20;
+const FN_RHO_BYTES_GET = 21;
+const FN_RHO_BYTES_LEN = 22;
+const FN_RHO_MAP_NEW = 23;
+const FN_RHO_MAP_SET = 24;
+const FN_RHO_MAP_GET = 25;
+const FN_RHO_MAP_HAS = 26;
+const FN_RHO_MAP_LEN = 27;
+const FN_RHO_SET_NEW = 28;
+const FN_RHO_SET_ADD = 29;
+const FN_RHO_SET_HAS = 30;
+const FN_RHO_SET_LEN = 31;
+const FN_RHO_HASH = 32;
+const FN_RHO_MAP_REMOVE = 33;
+const FN_RHO_SET_REMOVE = 34;
+const FN_RHO_SET_ELEMS = 35;
+const FN_RHO_MAP_KEYS = 36;
+const FN_RHO_MAP_VALUES = 37;
+/** Disposal-walk helpers (see `emitRhoDropBody`): stack push and slot drop. */
+const FN_RHO_DROP_PUSH = 38;
+const FN_RHO_DROP_CHILD = 39;
+/**
+ * Bytes-key content equality for the hash tables: reads the buffer pointer
+ * each Bytes object carries at +20 (a Bytes data buffer is indirect, unlike a
+ * string's inline payload — see `emitRhoBytesEqBorrowBody`).
+ */
+const FN_RHO_BYTES_EQ_BORROW = 40;
+
+/**
+ * Imported functions come first in the function index space. Every module
+ * imports the compiler's own `rho.oom`, which its allocator calls when linear
+ * memory cannot grow further. A module additionally imports up to three WASI
+ * preview1 functions: `fd_write` when it writes output, `fd_read` when it
+ * reads input, and `proc_exit` when it has a `main` to wrap in `_start`, each
+ * optionally. `emitWasm` sets these before emitting anything; it runs to
+ * completion before another emit starts.
+ */
+let importedFuncs = 0;
+
+/** Absolute function index of the defined function number `ord`. */
+function fidx(ord: number): number {
+  return ord + importedFuncs;
+}
+
+/**
+ * Absolute Wasm function index of the fixed runtime helper with ordinal `ord`
+ * (the `FN_*` constants). Helpers are included on demand, so a helper's index
+ * is its rank among the INCLUDED helpers, not its ordinal: `rtMap` is rebuilt
+ * for every module before any final body is emitted. A negative entry means
+ * the helper was left out of this module; reading one is an internal error,
+ * and the emitter's validation pass (a scan of every included body) fails
+ * first when a body still references an excluded helper.
+ */
+let rtMap = new Int32Array(41).fill(-1); // one entry per `runtimeDefs` entry
+
+function rt(ord: number): number {
+  const idx = rtMap[ord];
+  if (idx === undefined || idx < 0) {
+    throw new Error(`internal: runtime helper ordinal ${ord} was excluded but is referenced`);
+  }
+  return idx;
+}
+
+/**
+ * Absolute indices of the imported functions; -1 when the module does not
+ * import that function. `rho.oom` comes first (every module imports it), then
+ * `fd_write`, then `fd_read`, then `proc_exit`, when several are imported.
+ */
+let fnRhoOom = -1;
+let fnFdWrite = -1;
+let fnFdRead = -1;
+let fnProcExit = -1;
+
+// String payload, after the header and the type tag: length, capacity, then the UTF-8 bytes.
+const STR_LEN = 12;
+const STR_CAP = 16;
+const STR_DATA = 20;
+
+// Static pool objects (string literals) carry the strong-rc sentinel
+// IMMORTAL_RC (0x7fffffff, see lower.ts) instead of a count: the RC
+// bookkeeping treats them as immortal by address range (see
+// emitNotHeapObject), so nothing ever frees one, in-place concat's
+// `strong_rc == 1` test can never pick one, and g_live_objects never
+// counts them.
+
+// Scratch cells in the reserved low memory (below STRING_POOL_BASE), only live
+// between a call into the module and the host call it makes.
+const SCRATCH_BASE = 32;
+/** An iovec: pointer, then length. Used by fd_write and by fd_read refills. */
+const SCRATCH_IOV = SCRATCH_BASE;
+/** Count fd_write reported writing, or fd_read reported reading. */
+const SCRATCH_NWRITTEN = SCRATCH_BASE + 8;
+const SCRATCH_BYTE = SCRATCH_BASE + 12;
+/**
+ * Eight bytes holding a raw (non-string) hash-table key while it is hashed.
+ * Above the float formatter's bignum scratch, below the string pool; used only
+ * inside a single hash-table runtime call, so it never clashes with printing.
+ */
+const SCRATCH_KEY = 2048;
+/**
+ * Where the direct print helpers (`rho_print_i32` and friends) lay out their
+ * bytes: up to 20 digits plus a sign for an i64, or 4 UTF-8 bytes for a char,
+ * then the optional newline — one contiguous run for one fd_write. Above the
+ * hash-table key staging, below the stdin queue state; used only between a
+ * call into the module and the host call it makes, like the stdio scratch.
+ */
+const SCRATCH_PRINT = 2056;
+
+/**
+ * The stdin queue: bytes fd_read delivered that read_line has not consumed
+ * yet. Unlike the scratch cells above it, the queue persists across calls so
+ * a chunk that spans several lines is buffered for later ones.
+ *
+ * It is a front-compacted buffer, not a ring: after every consumed line and
+ * before every refill the remaining bytes move to the front, so the live
+ * region is always [0, INPUT_LEN) and a scan is a plain forward walk. A line
+ * longer than the buffer is spilled into a heap string and the reading
+ * continues, so no line length is a hard limit. The full memory map lives in
+ * ir.ts, on STRING_POOL_BASE.
+ */
+const INPUT_LEN = 2560; /** u32: bytes in the buffer not consumed yet. */
+const INPUT_EOF = 2564; /** u32: 1 once fd_read reported end of input. */
+const INPUT_BUF = 2688; /** the buffered bytes themselves. */
+/** Bytes a single fd_read refill may take; larger lines are spilled. */
+const INPUT_BUF_CAP = 1024;
+
+// ---------------------------------------------------------------------------
+// Hash-table object and slot layout (Maps and Sets).
+//
+// The map/set object payload (after the 8-byte RC header and type tag):
+//   +12 len  u32 - live entries (tombstones excluded; what `len()` returns)
+//   +16 cap  u32 - slot count, a power of two
+//   +20 data u32 - pointer to the slot array
+//   +24 used u32 - slots occupied by live entries or tombstones
+//   +28 slot u32 - byte size of one slot: 16, or 24 for maps whose value is
+//                  an i64 or f64 (the runtime's drop walk reads this, since
+//                  the type tag only says which of key/value are heap, not the
+//                  width)
+//
+// Each slot is 16 bytes so the 64-bit key can be loaded with one i64.load:
+//   +0  ctrl u32 - 0 empty, 1 tombstone, otherwise the cached key hash (>= 2)
+//   +4  key  i64 - low half at +4, high half at +8 (pointers ride the low half)
+//   +12 val  u32 - map value; unused (0) for sets
+//
+// A map whose value is an i64 or f64 uses 24-byte slots with the value as a
+// full 8-byte scalar at the same +12 (contiguous after the key, 4 mod 8 — unaligned
+// like the key field, which every load already handles with align 3). Keeping
+// +12 as the value offset in both layouts means only the slot STRIDE differs;
+// every walker (probe, growth rehash, drop disposal, snapshots) selects the
+// stride and keeps the field offsets fixed. Wide values are always scalar, so
+// none of the value RC branches apply to them.
+// ---------------------------------------------------------------------------
+
+/** Object payload offsets shared by Map and Set objects. */
+const HT_LEN = 12;
+const HT_CAP = 16;
+const HT_DATA = 20;
+const HT_USED = 24;
+/** Byte size of one hash-table slot, stored in the object at HT_SLOT_SIZE_FIELD. */
+const HT_SLOT_SIZE_FIELD = 28;
+/** Byte size of a Map/Set object (header + type tag + five payload words). */
+const HT_OBJ_SIZE = 32;
+/** Initial slot count and its byte size (16 bytes per slot). */
+const HT_INIT_CAP = 8;
+/** Slot layout. */
+const HT_SLOT_SIZE = 16;
+const HT_SLOT_CTRL = 0;
+const HT_SLOT_KEY = 4;
+const HT_SLOT_VAL = 12;
+/** Slot size when the map value is an 8-byte scalar (i64 or f64). */
+const HT_SLOT_SIZE8 = 24;
+/** Control values below this are the empty/tombstone sentinels. */
+const HT_CTRL_LIVE = 2;
+/** Grow when (used + 1) * 4 > cap * HT_LOAD_NUM... i.e. used >= 0.75 * cap. */
+const HT_LOAD_FACTOR_NUM = 3;
+const HT_LOAD_FACTOR_DEN = 4;
+
+/** WASI file descriptor numbers. */
+const FD_STDOUT = 1;
+const FD_STDERR = 2;
+
+interface FuncTypeSig {
+  params: number[];
+  results: number[];
+}
+
+function loadOp(wasm: WasmVal): { op: number; align: number } {
+  switch (wasm) {
+    case "i32":
+      return { op: OP_I32_LOAD, align: 2 };
+    case "i64":
+      return { op: OP_I64_LOAD, align: 3 };
+    case "f32":
+      return { op: OP_F32_LOAD, align: 2 };
+    case "f64":
+      return { op: OP_F64_LOAD, align: 3 };
+  }
+}
+
+function storeOp(wasm: WasmVal): { op: number; align: number } {
+  switch (wasm) {
+    case "i32":
+      return { op: OP_I32_STORE, align: 2 };
+    case "i64":
+      return { op: OP_I64_STORE, align: 3 };
+    case "f32":
+      return { op: OP_F32_STORE, align: 2 };
+    case "f64":
+      return { op: OP_F64_STORE, align: 3 };
+  }
+}
+
+function binOpOpcode(op: IrBinOp, wasm: WasmVal): number {
+  if (wasm === "i32") {
+    switch (op) {
+      case "add": return OP_I32_ADD;
+      case "sub": return OP_I32_SUB;
+      case "mul": return OP_I32_MUL;
+      case "div": return OP_I32_DIV_S;
+      case "rem": return OP_I32_REM_S;
+      case "and": return OP_I32_AND;
+      case "or": return OP_I32_OR;
+      case "xor": return OP_I32_XOR;
+      case "shl": return OP_I32_SHL;
+      case "shr_s": return OP_I32_SHR_S;
+      case "shr_u": return OP_I32_SHR_U;
+      case "eq": return OP_I32_EQ;
+      case "ne": return OP_I32_NE;
+      case "lt": return OP_I32_LT_S;
+      case "le": return OP_I32_LE_S;
+      case "gt": return OP_I32_GT_S;
+      case "ge": return OP_I32_GE_S;
+    }
+  }
+  if (wasm === "i64") {
+    switch (op) {
+      case "add": return OP_I64_ADD;
+      case "sub": return OP_I64_SUB;
+      case "mul": return OP_I64_MUL;
+      case "div": return OP_I64_DIV_S;
+      case "rem": return OP_I64_REM_S;
+      case "and": return OP_I64_AND;
+      case "or": return OP_I64_OR;
+      case "xor": return OP_I64_XOR;
+      case "shl": return OP_I64_SHL;
+      case "shr_s": return OP_I64_SHR_S;
+      case "shr_u": return OP_I64_SHR_U;
+      case "eq": return OP_I64_EQ;
+      case "ne": return OP_I64_NE;
+      case "lt": return OP_I64_LT_S;
+      case "le": return OP_I64_LE_S;
+      case "gt": return OP_I64_GT_S;
+      case "ge": return OP_I64_GE_S;
+    }
+  }
+  if (wasm === "f32") {
+    switch (op) {
+      case "add": return OP_F32_ADD;
+      case "sub": return OP_F32_SUB;
+      case "mul": return OP_F32_MUL;
+      case "div": return OP_F32_DIV;
+      case "rem": return OP_F32_DIV; // unreachable (typechecked)
+      case "eq": return OP_F32_EQ;
+      case "ne": return OP_F32_NE;
+      case "lt": return OP_F32_LT;
+      case "le": return OP_F32_LE;
+      case "gt": return OP_F32_GT;
+      case "ge": return OP_F32_GE;
+      default: return OP_UNREACHABLE; // unreachable (typechecked): integer-only operators
+    }
+  }
+  switch (op) {
+    case "add": return OP_F64_ADD;
+    case "sub": return OP_F64_SUB;
+    case "mul": return OP_F64_MUL;
+    case "div": return OP_F64_DIV;
+    case "rem": return OP_F64_DIV; // unreachable (typechecked)
+    case "eq": return OP_F64_EQ;
+    case "ne": return OP_F64_NE;
+    case "lt": return OP_F64_LT;
+    case "le": return OP_F64_LE;
+    case "gt": return OP_F64_GT;
+    case "ge": return OP_F64_GE;
+    default: return OP_UNREACHABLE; // unreachable (typechecked): integer-only operators
+  }
+}
+
+class TypeTable {
+  readonly sigs: FuncTypeSig[] = [];
+  private readonly keyToIndex = new Map<string, number>();
+
+  intern(params: number[], results: number[]): number {
+    const key = `${params.join(",")}=>${results.join(",")}`;
+    const existing = this.keyToIndex.get(key);
+    if (existing !== undefined) return existing;
+    const idx = this.sigs.length;
+    this.sigs.push({ params, results });
+    this.keyToIndex.set(key, idx);
+    return idx;
+  }
+}
+
+function encodeLocals(localTypes: number[]): Uint8Array {
+  // Run-length encode local declarations as (count, valtype) groups.
+  const groups: { count: number; type: number }[] = [];
+  for (const t of localTypes) {
+    const last = groups[groups.length - 1];
+    if (last !== undefined && last.type === t) {
+      last.count++;
+    } else {
+      groups.push({ count: 1, type: t });
+    }
+  }
+  const w = new ByteWriter();
+  w.u32(groups.length);
+  for (const g of groups) {
+    w.u32(g.count).byte(g.type);
+  }
+  return w.bytes;
+}
+
+// ---------------------------------------------------------------------------
+// Size-class free lists.
+//
+// The reuse law: every block whose strong AND weak reference counts reach
+// zero is recycled instead of being left to the bump pointer. A block's class
+// is the smallest power of two >= max(aligned request size, 16) bytes, from
+// 16 B (class 0) to 2 GiB (class 27); the per-class lists are singly linked
+// through the block's own first word and served LIFO, so identical programs
+// reuse memory identically. Allocation pops the exact class only — a request
+// never takes a block from a larger class (larger blocks stay on their lists;
+// the retained-but-unmatched slack is the documented cost of no splitting).
+// A popped block's payload is zeroed before reuse, exactly like a fresh bump
+// allocation, so stale bytes are never observable.
+//
+// Capacity law: a BUMP allocation reserves its full class size (the bump
+// pointer advances classSize bytes), so every block's capacity equals its
+// class size and a pop from the request's class always fits the request.
+// Requests of 2 GiB and up are outside the table: they skip the pop, bump
+// their exact size, and — since the push side also refuses idx >= 28 — are
+// simply abandoned at drop, never misclassified.
+//
+// Raw buffers (`rho_raw_alloc`) share the same table. Their sizes ride the
+// call sites: the realloc sites (array/bytes push growth, hash-table growth)
+// push the old buffer with its exact byte size; the drop walk pushes array
+// and hash-table buffers from the object's cap field. Array buffers whose
+// slot width the drop walk cannot know (wide scalar arrays carry no width
+// tag) are pushed understated at cap*4 — safe, because a block is only ever
+// placed in a class at or below its true capacity, never above. The initial
+// 8-byte Bytes buffer stays below the 16-byte minimum class and is abandoned.
+//
+// `__rho_live_objects` stays the count of allocated-but-not-yet-recycled
+// blocks: `rho_alloc` increments it (bump or pop alike) and it is decremented
+// exactly when a block is pushed to a free list, in `rho_drop` or
+// `rho_weak_drop` — whichever of the last strong/weak reference dies second.
+// A block reachable through a `weak[T]` reference (strong 0, weak > 0) has
+// had its contents disposed but stays addressable, so it is not recycled
+// until its weak count drops too. Exit-time leak checks (`__rho_live_objects
+// === 0`) keep their meaning unchanged.
+// ---------------------------------------------------------------------------
+
+/**
+ * Compute the free-list class index of the 8-aligned byte size in `sizeLocal`
+ * into `idxLocal`: the smallest power of two >= max(size, 16) is `2^(idx+4)`.
+ * `floor(log2(size - 1)) + 1` is `32 - clz(size - 1)`; subtracting 4 gives the
+ * index, clamped at 0 so sub-16-byte requests ride the minimum class.
+ */
+function emitSizeClassIndex(w: ByteWriter, sizeLocal: number, idxLocal: number): void {
+  // 32 - clz(size - 1) = floor(log2(size - 1)) + 1 = k, where the class is 2^k;
+  // the constant is pushed first: i32.sub computes first - second.
+  w.byte(OP_I32_CONST).s32(32);
+  w.byte(OP_LOCAL_GET).u32(sizeLocal);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_CLZ);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_CONST).s32(4);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_SET).u32(idxLocal);
+  // idx = max(idx, 0)
+  w.byte(OP_LOCAL_GET).u32(idxLocal);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_LOCAL_GET).u32(idxLocal);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_SELECT);
+  w.byte(OP_LOCAL_SET).u32(idxLocal);
+}
+
+/** Address of the head word of the class `idxLocal` free list, into `headLocal`. */
+function emitFreeListHeadAddr(w: ByteWriter, idxLocal: number, headLocal: number): void {
+  w.byte(OP_I32_CONST).s32(FREE_HEADS);
+  w.byte(OP_LOCAL_GET).u32(idxLocal);
+  w.byte(OP_I32_CONST).s32(2);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(headLocal);
+}
+
+/**
+ * Push the block at `ptrLocal` onto its class free list, using `idxLocal` and
+ * `headLocal` as scratch. The size in `sizeLocal` must be the block's true
+ * byte capacity rounded up to at least 16 (call sites guarantee this), so the
+ * class never overstates what the block can hold. The block's first word
+ * becomes the list link; the caller must not need it afterwards. Requests
+ * above 2 GiB cannot be classified (and cannot have been allocated from a
+ * table-backed block anyway), so the push is skipped — the block is abandoned
+ * like a bump-only allocation.
+ */
+function emitFreeListPush(w: ByteWriter, ptrL: number, sizeL: number, idxL: number, headL: number): void {
+  emitSizeClassIndex(w, sizeL, idxL);
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitFreeListHeadAddr(w, idxL, headL);
+  // *(ptr) = head (the link to the previous top); head = ptr
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_LOCAL_GET).u32(headL);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(headL);
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_END);
+}
+
+/**
+ * Pop the class free list for the aligned size in `sizeLocal` into
+ * `ptrLocal` (0 when the class is empty or unclassifiable), using `idxLocal`
+ * and `headLocal` as scratch. The caller advances the head itself, after it
+ * has read the link out of the popped block.
+ */
+function emitFreeListPop(w: ByteWriter, sizeL: number, ptrL: number, idxL: number, headL: number): void {
+  emitSizeClassIndex(w, sizeL, idxL);
+  // ptr = idx < FREE_LIST_CLASSES ? head[idx] : 0
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(0x7f); // block type: i32 result
+  emitFreeListHeadAddr(w, idxL, headL);
+  w.byte(OP_LOCAL_GET).u32(headL);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_SET).u32(ptrL);
+}
+
+/**
+ * Emit the zeroing shared by the free-list hit and the bump path: zero
+ * [ptr, ptr + size), using `curL`/`endL` as scratch. Small sizes run through
+ * the word loop: on V8 a `memory.fill` builtin call costs more than the
+ * handful of iterations it would replace, while large fills (big buffers,
+ * table growth) win big.
+ */
+function emitZeroRange(w: ByteWriter, ptrL: number, sizeL: number, curL: number, endL: number): void {
+  w.byte(OP_LOCAL_GET).u32(sizeL);
+  w.byte(OP_I32_CONST).s32(RT_BULK_FILL_MIN);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(ptrL); // dst = ptr
+  w.byte(OP_I32_CONST).s32(0); // value
+  w.byte(OP_LOCAL_GET).u32(sizeL); // len
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_FILL).byte(0x00); // memory 0
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_LOCAL_SET).u32(curL);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(curL);
+  w.byte(OP_LOCAL_GET).u32(endL);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(curL);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(curL);
+  w.byte(OP_I32_CONST).s32(4);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(curL);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+}
+
+/**
+ * Emit the counted-allocation tail shared by the free-list hit and the bump
+ * path: write the RC header and type tag, increment `g_live_objects`, and
+ * leave the pointer on the stack.
+ */
+function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number): void {
+  // Header: strong_rc = 1 (+0), weak_rc = 0 (+4), type_tag = typeId (+8)
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(4);
+
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_LOCAL_GET).u32(typeIdL);
+  w.byte(OP_I32_STORE).u32(2).u32(TYPE_TAG_OFFSET);
+
+  // g_live_objects += 1
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
+
+  // return ptr
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+}
+
+/**
+ * Emit the bump-allocation middle of `rho_alloc`/`rho_raw_alloc`: advance the
+ * bump pointer from `ptrL` by `sizeL` bytes, growing linear memory
+ * geometrically when `newEnd` (in `endL`) exceeds it, and install the new bump
+ * pointer. The grow delta is the pages still short plus half the current size
+ * plus one, so repeated small allocations amortize into large, cheap grows
+ * instead of one page per call; a refused grow calls the imported `rho.oom`
+ * (the host throws RhoOOM) with a trap after the call keeping the module
+ * valid for engines whose import returns anyway.
+ */
+function emitBumpPath(w: ByteWriter, ptrL: number, sizeL: number, endL: number): void {
+  // newEnd = ptr + size
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_HEAP_PTR);
+  w.byte(OP_LOCAL_TEE).u32(ptrL);
+  w.byte(OP_LOCAL_GET).u32(sizeL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(endL);
+
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(endL);
+  w.byte(OP_MEMORY_SIZE).byte(0x00);
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(1); // break if enough memory
+  // delta = ((newEnd - (memory.size << 16)) + 65535) >> 16 — pages still short
+  w.byte(OP_LOCAL_GET).u32(endL);
+  w.byte(OP_MEMORY_SIZE).byte(0x00);
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_CONST).s32(65535);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_SHR_U);
+  // + memory.size / 2 + 1
+  w.byte(OP_MEMORY_SIZE).byte(0x00);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SHR_U);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_MEMORY_GROW).byte(0x00);
+  w.byte(OP_I32_CONST).s32(-1);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_CALL).u32(fnRhoOom);
+  w.byte(OP_UNREACHABLE);
+  w.byte(OP_END);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  // g_heap_ptr = newEnd
+  w.byte(OP_LOCAL_GET).u32(endL);
+  w.byte(OP_GLOBAL_SET).u32(GLOBAL_HEAP_PTR);
+}
+
+/**
+ * Emit `rho_alloc(size: i32, typeId: i32) -> i32`:
+ * Allocates `size` bytes (8-byte aligned) — popping a zeroed block from the
+ * size-class free list when one is free, bumping (and growing linear memory
+ * geometrically if needed) otherwise — initializes the 8-byte RC header
+ * (`strong_rc = 1`, `weak_rc = 0`) and `type_tag`, zeros the payload, and
+ * increments `g_live_objects`. The bump path reserves the FULL class size
+ * (see the free-list law), so every block's capacity is its class size and a
+ * pop from the request's class always fits.
+ */
+function emitRhoAllocBody(): Uint8Array {
+  // params: 0 = size, 1 = typeId
+  // locals: 2 = alignedSize, 3 = ptr, 4 = newEnd, 5 = cur, 6 = class idx,
+  //         7 = head addr, 8 = classSize
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+
+  // alignedSize = (size + 7) & ~7
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_CONST).s32(7);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(-8);
+  w.byte(OP_I32_AND);
+  w.byte(OP_LOCAL_SET).u32(2);
+
+  // classSize = the block's reserved capacity: idx < 28 ? 1 << (idx + 4)
+  // (the class size itself) : alignedSize (oversized requests skip the free
+  // list entirely, so they keep their exact size and bump exactly).
+  emitSizeClassIndex(w, 2, 6);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(0x7f); // block type: i32 result
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_I32_CONST).s32(4);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_SET).u32(8);
+
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  // Free-list fast path: ptr = head[class(alignedSize)]; when non-zero the
+  // head advances past it and the bump path is skipped.
+  emitFreeListPop(w, 2, 3, 6, 7);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // head[class] = *(ptr): unlink the popped block.
+  w.byte(OP_LOCAL_GET).u32(7);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_BR).u32(1); // leave the block with ptr set
+  w.byte(OP_END);
+
+  // Bump path: ptr = g_heap_ptr; grow as needed; g_heap_ptr = newEnd. The
+  // bump advances by classSize, so the fresh block also fits its class.
+  emitBumpPath(w, 3, 8, 4);
+  w.byte(OP_END); // end $block
+
+  // Zero + header + live count + return (shared by both paths; ptr in local 3,
+  // end bound in local 4 for the word loop).
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(4);
+  emitZeroRange(w, 3, 2, 5, 4);
+  emitRcHeaderTail(w, 3, 1);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+
+/**
+ * Emit `rho_dup(ptr: i32)`: null-safe increment of `strong_rc` at `ptr + 0`.
+ */
+/** The RC guard: true (on the stack) when `ptr` is not a counted heap object —
+ * null, runtime scratch, or a static immortal pool object. */
+function emitNotHeapObject(w: ByteWriter, ptr: number): void {
+  w.byte(OP_LOCAL_GET).u32(ptr);
+  w.byte(OP_I32_CONST).s32(heapBase);
+  w.byte(OP_I32_LT_U);
+}
+
+
+function emitRhoDupBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+
+  // Static immortals (and null) are shared without touching the count.
+  emitNotHeapObject(w, 0);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // *(ptr + 0) = *(ptr + 0) + 1
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Inside the `rho_drop` disposal walk (`ptrL` = collection pointer local;
+ * locals 4 = i, 5 = cap, 6 = dataPtr, 7 = slotAddr): emit a loop over every
+ * hash-table slot, dropping the key and/or value word of each live slot.
+ * Control words 0 and 1 mark empty slots and tombstones, which hold nothing
+ * to release. The slot stride is read from the object (+28): a map whose
+ * value is an i64 or f64 lays its slots out at 24 bytes, and the type tag
+ * does not carry that bit. Owned slots go through `__rho_drop_child`, so a
+ * dying child queues on the walk stack instead of recursing.
+ */
+function emitDropHashTableSlots(w: ByteWriter, ptrL: number, dropKey: boolean, dropValue: boolean): void {
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_I32_LOAD).u32(2).u32(HT_CAP).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_I32_LOAD).u32(2).u32(HT_DATA).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  // slotAddr = dataPtr + i * slotSize (16, or 24 for wide-value maps)
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(ptrL).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_SIZE_FIELD).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  // if *(slotAddr) > 1 (unsigned): drop key and/or value
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_I32_CONST).s32(HT_CTRL_LIVE - 1);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  if (dropKey) {
+    w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY).byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+  }
+  if (dropValue) {
+    w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_VAL).byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+  }
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+}
+
+/**
+ * Emit the free-list push of a dropped collection's raw buffer, reading cap,
+ * data pointer and (for hash tables) the slot stride off the dying object at
+ * `ptrL`. `mulL` receives the byte size; `idxL`/`headL` are push scratch. Used
+ * by the drop walk, so the buffer's block leaves the heap during disposal,
+ * before the object block itself is pushed (the object's own push happens
+ * last, at the end of the walk iteration, after its children are disposed).
+ */
+function emitDropBufferPush(w: ByteWriter, ptrL: number, stride: number | null, mulL: number, idxL: number, headL: number): void {
+  // cap = *(ptr + 16); data = *(ptr + 20)
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6);
+  if (stride === null) {
+    // Hash tables carry their slot size at +28 (16, or 24 for wide values).
+    w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_SIZE_FIELD).byte(OP_LOCAL_SET).u32(7);
+    w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(mulL);
+  } else {
+    w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(mulL);
+  }
+  emitFreeListPush(w, 6, mulL, idxL, headL);
+}
+
+/**
+ * Emit `__rho_drop_push(entry: i32)`: push one entry onto the disposal walk's
+ * stack. The entry packs the dying block's pointer with bit 0 = its
+ * "weakly reachable at death" flag (pointers are 8-aligned, so the bit is
+ * free). The stack's base / top / capacity cells sit in the reserved runtime
+ * region (DROP_STACK_BASE); the entries live in a bump-reserved heap region
+ * that grows by doubling. The reservation is a raw advance of the bump
+ * pointer — never `rho_alloc`, whose free-list pop could hand a pending
+ * walk's memory to an allocation. On exhaustion the region moves to a fresh
+ * bump block twice the size and the live entries are copied; a refused
+ * memory grow reports OOM through the imported `rho.oom`, like the
+ * allocator's bump path. The region is kept after the walk (the top cell
+ * returns to 0), so repeated deep drops reuse the same reservation.
+ */
+function emitRhoDropPushBody(): Uint8Array {
+  // param: 0 = entry
+  // locals: 1 = top, 2 = cap, 3 = newCap, 4 = newBase, 5 = newEnd, 6 = newBytes
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+
+  w.byte(OP_I32_CONST).s32(DROP_STACK_TOP).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_CAP).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(2);
+
+  // Fast path: top < cap — store at base + top*4 and bump the top.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_TOP);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // Grow: newCap = cap == 0 ? 64 : cap * 2; newBytes = newCap * 4.
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_SHL).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_INIT_CAP).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL).byte(OP_LOCAL_SET).u32(6);
+
+  // newBase = g_heap_ptr; grow memory as needed; g_heap_ptr = newBase + newBytes.
+  emitBumpPath(w, 4, 6, 5);
+
+  // Move the live entries (a first reservation has none).
+  w.byte(OP_I32_CONST).s32(DROP_STACK_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4); // dst = newBase
+  w.byte(OP_I32_CONST).s32(DROP_STACK_BASE).byte(OP_I32_LOAD).u32(2).u32(0); // src = old base
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL); // len = top * 4
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00);
+  w.byte(OP_END);
+
+  w.byte(OP_I32_CONST).s32(DROP_STACK_BASE).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_CAP).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(0);
+
+  // Store the entry at the new base and bump the top (as in the fast path).
+  w.byte(OP_I32_CONST).s32(DROP_STACK_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_TOP);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_drop_child(ptr: i32)`: dispose one owned reference from inside
+ * the disposal walk — the same null/immortal guard and strong-count
+ * decrement `rho_drop` performs, but when the count hits 0 the block is
+ * pushed onto the walk stack (with its weak-reachability flag) instead of
+ * recursing into disposal. Every owned slot of a dying object — array
+ * element, hash slot, struct/enum/closure field — drops through this helper,
+ * which is what keeps the walk at constant Wasm-call depth: neither this
+ * helper nor `__rho_drop_push` ever calls back into `rho_drop`.
+ */
+function emitRhoDropChildBody(): Uint8Array {
+  // param: 0 = ptr; local: 1 = rc
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+
+  emitNotHeapObject(w, 0);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // rc = *(ptr + 0) - 1; *(ptr + 0) = rc
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_TEE).u32(1);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // entry = ptr | (*(ptr + 4) != 0): the flag snapshots weak_rc at death,
+  // before any disposal — the same point where rho_drop records it.
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_NE);
+  w.byte(OP_I32_OR);
+  w.byte(OP_CALL).u32(rt(FN_RHO_DROP_PUSH));
+  w.byte(OP_END);
+
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_drop(ptr: i32)`: null-safe decrement of `strong_rc`. When the
+ * count hits 0, the block is pushed onto the disposal walk's stack and the
+ * walk runs: pop a dying block, dispatch on its `type_tag` to dispose every
+ * heap-typed slot (array elements, hash slots and struct/enum/closure fields
+ * go through `__rho_drop_child`; weak fields through `rho_weak_drop`), push
+ * a collection's raw buffer back to its size-class free list, then recycle
+ * the block itself — but only when it was NOT weakly reachable at death: the
+ * push-time `weak_rc` snapshot rides the entry's bit 0, and a flagged block
+ * stays addressable until some `rho_weak_drop` retires it.
+ *
+ * The snapshot law (why the flag is read at push, before any disposal): the
+ * walk may drop a weak reference the object holds to ITSELF (a self- or
+ * mutual weak cycle), and that nested `rho_weak_drop` retires the block the
+ * moment its weak count hits 0 — potentially while the block still sits on
+ * the stack or mid-disposal. The flag tells the walk whether a nested drop
+ * can own the retirement, so a recycled block is never recycled a second
+ * time and no pending block's memory is observed after its retirement (no
+ * allocation runs inside the walk, so retired blocks keep their bytes until
+ * the walk finishes).
+ *
+ * The walk is iterative: `__rho_drop_child` and `__rho_drop_push` never call
+ * back into `rho_drop`, so freeing depth is bounded by linear memory (the
+ * drop stack grows on demand), not by the Wasm call stack. Every block is
+ * disposed exactly once and its block/buffers are recycled exactly once.
+ */
+function emitRhoDropBody(module: IrModule): Uint8Array {
+  // param: 0 = ptr
+  // locals: 1 = rc, 2 = typeTag, 3 = variantTag, 4 = i / push / class idx,
+  //         5 = cap, 6 = dataPtr, 7 = slotAddr / slotSize, 8 = objSize,
+  //         9 = mayRetire flag, 10 = cur (block being disposed),
+  //         11 = walk top, 12 = walk entry
+  const w = new ByteWriter();
+  w.raw(encodeLocals([
+    ValType.I32, ValType.I32, ValType.I32, ValType.I32,
+    ValType.I32, ValType.I32, ValType.I32, ValType.I32,
+    ValType.I32, ValType.I32, ValType.I32, ValType.I32,
+  ]));
+
+  // Static immortals (and null) hold nothing to release.
+  emitNotHeapObject(w, 0);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // rc = *(ptr + 0) - 1; *(ptr + 0) = rc
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_TEE).u32(1);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+
+  // if rc == 0
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+
+  // Death: push (ptr | weak_rc != 0) and run the walk. The flag snapshots
+  // weak_rc here, before any disposal (see the snapshot law above).
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_NE);
+  w.byte(OP_I32_OR);
+  w.byte(OP_CALL).u32(rt(FN_RHO_DROP_PUSH));
+
+  // The disposal walk: until the stack drains, pop one entry, dispose it.
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  // break when the stack is empty
+  w.byte(OP_I32_CONST).s32(DROP_STACK_TOP).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(1);
+  // top -= 1 (persisted); entry = stack[top]
+  w.byte(OP_I32_CONST).s32(DROP_STACK_TOP);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_TOP).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_TEE).u32(11);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(11).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL).byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_SET).u32(12);
+  // cur = entry & -4 (pointers are 8-aligned; bit 0 carries the flag);
+  // mayRetire = entry & 1
+  w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_CONST).s32(-4).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(10);
+  w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_CONST).s32(1).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(9);
+
+  // Load typeTag = *(cur + TYPE_TAG_OFFSET)
+  w.byte(OP_LOCAL_GET).u32(10);
+  w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+  w.byte(OP_LOCAL_SET).u32(2);
+
+  // Recover the object block's byte size (its free-list class at recycle
+  // time) before disposal mutates anything. Strings are 20 + cap, 8-aligned:
+  // cap is fixed at allocation (in-place concat only grows len), so this is
+  // the original request exactly. Arrays and bytes objects are 24 bytes, maps
+  // and sets 32; struct/enum/closure tags get their layout size in their
+  // disposal branch below. Unknown tags leave 0, which suppresses the recycle
+  // push — the block is abandoned, never misclassified.
+  emitBuiltinObjSize(w, 10, 2, 8);
+
+  // Built-in collection element disposal:
+  // Array[heap]: loop i = 0..len-1, drop *(dataPtr + i*4)
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(ARRAY_HEAP_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(5); // len
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // dataPtr
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(4).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  // Recycle the element buffer (cap * 4 bytes; heap slots are always words).
+  emitDropBufferPush(w, 10, 4, 4, 1, 5);
+  w.byte(OP_END);
+
+  // Scalar arrays (1) carry no children, but their element buffer recycles
+  // too. Wide-slot arrays (i64/f64 elements) carry no width tag, so the size
+  // is understated at cap * 4 — safe: a block is only ever listed at or below
+  // its true capacity (see the free-list law).
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(ARRAY_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitDropBufferPush(w, 10, 4, 4, 1, 5);
+  w.byte(OP_END);
+
+  // Bytes (3): no children; recycle the byte buffer (cap bytes, a power of
+  // two). The initial 8-byte buffer is below the 16-byte minimum class and is
+  // abandoned — a block may never be listed at a class above its capacity.
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(BYTES_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(5); // cap
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // data
+  // cap >= 16: push; the tiny initial buffer is abandoned.
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_ELSE);
+  emitFreeListPush(w, 6, 5, 1, 4);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  // Set[heap]: the hash table stores its element in each live slot's key field;
+  // walk every slot (cap, not len: tombstones and empties sit between entries).
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(SET_HEAP_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitDropHashTableSlots(w, 10, /* dropKey */ true, /* dropValue */ false);
+  emitDropBufferPush(w, 10, null, 4, 1, 5);
+  w.byte(OP_END);
+
+  // Set (8) / Map (4) with scalar key and value: no children, buffer recycles.
+  for (const tag of [MAP_TYPE_TAG, SET_TYPE_TAG]) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(tag);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    emitDropBufferPush(w, 10, null, 4, 1, 5);
+    w.byte(OP_END);
+  }
+
+  // Map[K, V] with heap K and/or V
+  for (const [tag, dropK, dropV] of [
+    [MAP_KHEAP_TYPE_TAG, true, false],
+    [MAP_VHEAP_TYPE_TAG, false, true],
+    [MAP_KVHEAP_TYPE_TAG, true, true],
+  ] as const) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(tag);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    emitDropHashTableSlots(w, 10, dropK, dropV);
+    emitDropBufferPush(w, 10, null, 4, 1, 5);
+    w.byte(OP_END);
+  }
+
+  // Structs with heap fields — including the one-field cells that mutably
+  // captured variables live in (same layout shape, same drop law). Children
+  // are disposed before the block itself is pushed to its free list at the
+  // end of the walk iteration.
+  for (const s of [...module.structs, ...(module.cells ?? [])]) {
+    const heapFields = s.fields.filter((f) => f.heap);
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(s.typeId);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(s.size).byte(OP_LOCAL_SET).u32(8);
+    for (const f of heapFields) {
+      w.byte(OP_LOCAL_GET).u32(10);
+      w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
+      w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+    }
+    w.byte(OP_END);
+  }
+
+  // Enums with payload slots: every enum branch records its layout size for
+  // the recycle push (scalar-only enums like Option[i32] cells recycle too);
+  // only variants with heap slots walk children.
+  for (const e of module.enums) {
+    const heapVariants = e.variants
+      .map((v, idx) => ({ v, idx }))
+      .filter((item) => item.v.slots.some((s) => s.heap));
+
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(e.typeId);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(e.size).byte(OP_LOCAL_SET).u32(8);
+
+    // variantTag = *(cur + TYPE_TAG_OFFSET + 4)
+    w.byte(OP_LOCAL_GET).u32(10);
+    w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET + 4);
+    w.byte(OP_LOCAL_SET).u32(3);
+
+    for (const { v, idx } of heapVariants) {
+      w.byte(OP_LOCAL_GET).u32(3);
+      w.byte(OP_I32_CONST).s32(idx);
+      w.byte(OP_I32_EQ);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      for (const slot of v.slots) {
+        if (!slot.heap) continue;
+        w.byte(OP_LOCAL_GET).u32(10);
+        w.byte(OP_I32_LOAD).u32(2).u32(slot.offset);
+        w.byte(OP_CALL).u32(rt(slot.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+      }
+      w.byte(OP_END);
+    }
+
+    w.byte(OP_END);
+  }
+
+  // Closure objects with heap captures: their type tag is the capture
+  // layout's id (see ClosureDef), and the capture slots are packed like
+  // struct fields, so the same load-and-drop scheme applies.
+  for (const c of module.closures ?? []) {
+    const heapCaptures = c.captures.filter((f) => f.heap);
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(c.typeId);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(c.size).byte(OP_LOCAL_SET).u32(8);
+    for (const f of heapCaptures) {
+      w.byte(OP_LOCAL_GET).u32(10);
+      w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
+      w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+    }
+    w.byte(OP_END);
+  }
+
+  // Recycle the block only when it was NOT weakly reachable at death (flag
+  // 0): decrement g_live_objects and push it to its size-class free list.
+  // A flagged block keeps its memory addressable until some rho_weak_drop
+  // retires it — and if that retirement already happened during this walk
+  // (another dying block dropped the last weak reference), the nested
+  // weak_drop pushed the block to the free list itself, so the flag makes
+  // the walk skip a second recycle. objSize == 0 means an unknown tag —
+  // abandon, never misclassify.
+  w.byte(OP_LOCAL_GET).u32(9);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_LOCAL_GET).u32(8);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitFreeListPush(w, 10, 8, 1, 4);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  w.byte(OP_BR).u32(0); // next walk iteration
+  w.byte(OP_END).byte(OP_END); // end loop, end block
+  w.byte(OP_END); // end if rc == 0
+  w.byte(OP_END); // end fn
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_alloc_string(srcOffset: i32, len: i32) -> i32`:
+ * Allocates a heap string object (header 8 + type_tag 4 + len 4 + capacity 4
+ * + bytes) and copies `len` bytes from static linear memory starting at `srcOffset`.
+ */
+function emitRhoAllocStringBody(): Uint8Array {
+  // params: 0 = srcOffset, 1 = len
+  // locals: 2 = ptr, 3 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+
+  // ptr = rho_alloc(STR_DATA + len, STRING_TYPE_TAG)
+  w.byte(OP_I32_CONST).s32(STR_DATA);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+  w.byte(OP_LOCAL_SET).u32(2);
+
+  // *(ptr + STR_LEN) = len; *(ptr + STR_CAP) = len
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_CAP);
+
+  // Copy the bytes from the static pool into the heap string. Byte loop under
+  // RT_BULK_COPY_MIN (interpolation text pieces are 1-2 bytes and there can be
+  // dozens per fold), one bulk-memory copy above it.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(RT_BULK_COPY_MIN);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(2); // dst = ptr + STR_DATA
+  w.byte(OP_I32_CONST).s32(STR_DATA);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(0); // src = srcOffset
+  w.byte(OP_LOCAL_GET).u32(1); // len
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00); // memory 0 -> memory 0
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_LOCAL_SET).u32(3);
+
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_BR_IF).u32(1);
+
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_I32_STORE8).u32(0).u32(STR_DATA);
+
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Copy string content: for i in 0..len,
+ * `*(dst + STR_DATA + dstOff + i) = *(src + STR_DATA + srcOff + i)`.
+ * Every argument is a local holding a string pointer or a byte offset.
+ * Four bytes at a time while they fit, then the rest one by one. Copy sizes
+ * here are the pieces of a concatenation, tiny on average: the loop beats a
+ * `memory.copy` builtin call on both V8 and Cranelift, so this one stays a
+ * loop.
+ */
+function copyStringBytes(
+  w: ByteWriter,
+  dst: number,
+  dstOff: number,
+  src: number,
+  srcOff: number,
+  len: number,
+  i: number,
+): void {
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_LOCAL_SET).u32(i);
+
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  // break when fewer than four bytes remain
+  w.byte(OP_LOCAL_GET).u32(i);
+  w.byte(OP_I32_CONST).s32(4);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(len);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_BR_IF).u32(1);
+
+  w.byte(OP_LOCAL_GET).u32(dst);
+  w.byte(OP_LOCAL_GET).u32(dstOff);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(i);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(src);
+  w.byte(OP_LOCAL_GET).u32(srcOff);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(i);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(0).u32(STR_DATA);
+  w.byte(OP_I32_STORE).u32(0).u32(STR_DATA);
+
+  w.byte(OP_LOCAL_GET).u32(i);
+  w.byte(OP_I32_CONST).s32(4);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(i);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(i);
+  w.byte(OP_LOCAL_GET).u32(len);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_BR_IF).u32(1);
+
+  w.byte(OP_LOCAL_GET).u32(dst);
+  w.byte(OP_LOCAL_GET).u32(dstOff);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(i);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(src);
+  w.byte(OP_LOCAL_GET).u32(srcOff);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(i);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA);
+  w.byte(OP_I32_STORE8).u32(0).u32(STR_DATA);
+
+  w.byte(OP_LOCAL_GET).u32(i);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(i);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+}
+
+/**
+ * Allocate a string whose length and capacity are both the `len` local's
+ * value. `len` keeps its value; the pointer goes into the `ptr` local.
+ */
+function allocString(w: ByteWriter, len: number, ptr: number): void {
+  // ptr = rho_alloc(STR_DATA + len, STRING_TYPE_TAG)
+  w.byte(OP_I32_CONST).s32(STR_DATA);
+  w.byte(OP_LOCAL_GET).u32(len);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+  w.byte(OP_LOCAL_SET).u32(ptr);
+  w.byte(OP_LOCAL_GET).u32(ptr);
+  w.byte(OP_LOCAL_GET).u32(len);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  w.byte(OP_LOCAL_GET).u32(ptr);
+  w.byte(OP_LOCAL_GET).u32(len);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_CAP);
+}
+
+/**
+ * Emit `rho_str_concat(a: i32, b: i32) -> i32`: consumes both strings and
+ * returns one holding the bytes of `a` followed by those of `b`.
+ *
+ * When `a` is the only strong reference to its object and its capacity has
+ * room, `b` is copied into `a`'s buffer instead of allocating. This is what
+ * keeps `s += piece` in a loop from copying the whole string every time.
+ */
+function emitRhoStrConcatBody(): Uint8Array {
+  // params: 0 = a, 1 = b
+  // locals: 2 = lenA, 3 = lenB, 4 = total, 5 = capacity (then the offset 0), 6 = ptr, 7 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(3);
+
+  // An empty operand disappears: the other string is the result.
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_RETURN);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_RETURN);
+  w.byte(OP_END);
+
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(4);
+
+  // In place: *(a) == 1 && *(a + STR_CAP) >= total
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+  copyStringBytes(w, 0, 2, 1, 5, 3, 7);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // capacity = total, or twice the capacity of `a` when this call is its only
+  // owner, so that growing keeps doubling.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_GT_S);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_END);
+
+  // A new string: the allocation takes the capacity, the length is the total.
+  w.byte(OP_I32_CONST).s32(STR_DATA);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+  w.byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_CAP);
+
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+  copyStringBytes(w, 6, 5, 0, 5, 2, 7);
+  copyStringBytes(w, 6, 2, 1, 5, 3, 7);
+
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_str_concat_n<pieces>(p0: i32, ..., pN-1: i32) -> i32`: consumes
+ * every piece and returns one string holding them in order. One pass computes
+ * the total size, one allocation, one copy per piece (static immortal pieces
+ * are copied as plain bytes — their header makes rho_drop a no-op), then each
+ * piece is released. This replaces the left fold of `rho_str_concat` calls
+ * string interpolation used to lower to, which allocated once per fold step.
+ */
+function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
+  // params: 0..n-1 = pieces (a pointer for "str"/"char" — char still rides a
+  // word — an i32 for "i32"/"byte", an i64 for "i64")
+  // locals: n = len, n+1 = total, n+2 = ptr, n+3 = off, n+4 = zero,
+  //         n+5 = scratch / write cursor, n+6 = normalized code point,
+  //         n+7/n+8 = i32 magnitude/quotient, n+9/n+10 = i64 magnitude/quptient.
+  // Each digit width formats through its own scratch pair, so a narrow piece
+  // in an i64-carrying concat never mixes an i32 result into an i64 local.
+  const n = kinds.length;
+  const hasI64 = kinds.includes("i64");
+  const w = new ByteWriter();
+  w.raw(encodeLocals([
+    ValType.I32, ValType.I32, ValType.I32, ValType.I32,
+    ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32,
+    ValType.I64, ValType.I64,
+  ]));
+  const lenL = n;
+  const totalL = n + 1;
+  const ptrL = n + 2;
+  const offL = n + 3;
+  const zeroL = n + 4;
+  const scratchL = n + 5;
+  const cpL = n + 6;
+  const mag32L = n + 7;
+  const q32L = n + 8;
+  const mag64L = n + 9;
+  const q64L = n + 10;
+
+  const get = (local: number): void => {
+    w.byte(OP_LOCAL_GET).u32(local);
+  };
+  const set = (local: number): void => {
+    w.byte(OP_LOCAL_SET).u32(local);
+  };
+  const konst = (value: number): void => {
+    w.byte(OP_I32_CONST).s32(value);
+  };
+  const strLen = (piece: number, lenLocal: number): void => {
+    w.byte(OP_LOCAL_GET).u32(piece).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(lenLocal);
+  };
+  // digits(+sign) of the word in `src` (signed like rho_fmt_i32/rho_fmt_i64,
+  // unsigned like rho_fmt_byte), into `lenLocal`; magL/qL are scratch.
+  const digitCount = (src: number, lenLocal: number, wide: boolean, signed: boolean): void => {
+    const ltS = wide ? OP_I64_LT_S : OP_I32_LT_S;
+    const divU = wide ? OP_I64_DIV_U : OP_I32_DIV_U;
+    const eqz = wide ? OP_I64_EQZ : OP_I32_EQZ;
+    const magL = wide ? mag64L : mag32L;
+    const ten = (value: number): void => {
+      if (wide) w.byte(OP_I64_CONST).s64(BigInt(value));
+      else konst(value);
+    };
+    if (signed) {
+      get(src);
+      ten(0);
+      w.byte(ltS);
+      w.byte(OP_IF).byte(wide ? ValType.I64 : ValType.I32);
+      ten(0);
+      get(src);
+      w.byte(wide ? OP_I64_SUB : OP_I32_SUB);
+      w.byte(OP_ELSE);
+      get(src);
+      w.byte(OP_END);
+      set(magL);
+    } else {
+      get(src);
+      set(magL);
+    }
+    konst(1);
+    set(lenLocal);
+    // The first division happens before the loop, exactly like the formatter:
+    // len counts the remaining quotients, so 0..9 is one digit.
+    get(magL);
+    ten(10);
+    w.byte(divU);
+    set(magL);
+    w.byte(OP_BLOCK).byte(BLOCK_VOID);
+    w.byte(OP_LOOP).byte(BLOCK_VOID);
+    get(magL);
+    w.byte(eqz);
+    w.byte(OP_BR_IF).u32(1);
+    get(lenLocal);
+    konst(1);
+    w.byte(OP_I32_ADD);
+    set(lenLocal);
+    get(magL);
+    ten(10);
+    w.byte(divU);
+    set(magL);
+    w.byte(OP_BR).u32(0);
+    w.byte(OP_END);
+    w.byte(OP_END);
+    if (signed) {
+      get(lenLocal);
+      get(src);
+      ten(0);
+      w.byte(ltS);
+      w.byte(OP_I32_ADD);
+      set(lenLocal);
+    }
+  };
+  // Write the digits of `src` at ptr + STR_DATA + off, fill from the end.
+  // `lenLocal` is recomputed here (every piece's measure/write phases share
+  // it), the magnitude is re-derived fresh for the write loop, and `qL` walks
+  // the quotient with the cursor.
+  const digitWrite = (src: number, lenLocal: number, wide: boolean, signed: boolean): void => {
+    const ltS = wide ? OP_I64_LT_S : OP_I32_LT_S;
+    const divU = wide ? OP_I64_DIV_U : OP_I32_DIV_U;
+    const remU = wide ? OP_I64_REM_U : OP_I32_REM_U;
+    const magL = wide ? mag64L : mag32L;
+    const qL = wide ? q64L : q32L;
+    const ten = (value: number): void => {
+      if (wide) w.byte(OP_I64_CONST).s64(BigInt(value));
+      else konst(value);
+    };
+    // mag = |src| (or src), q = mag; lenLocal = digits(+sign)
+    if (signed) {
+      get(src);
+      ten(0);
+      w.byte(ltS);
+      w.byte(OP_IF).byte(wide ? ValType.I64 : ValType.I32);
+      ten(0);
+      get(src);
+      w.byte(wide ? OP_I64_SUB : OP_I32_SUB);
+      w.byte(OP_ELSE);
+      get(src);
+      w.byte(OP_END);
+      set(magL);
+    } else {
+      get(src);
+      set(magL);
+    }
+    get(magL);
+    set(qL);
+    digitCount(src, lenLocal, wide, signed);
+    // cursor = ptr + STR_DATA + off + len
+    get(ptrL);
+    konst(STR_DATA);
+    w.byte(OP_I32_ADD);
+    get(offL);
+    w.byte(OP_I32_ADD);
+    get(lenLocal);
+    w.byte(OP_I32_ADD);
+    set(scratchL);
+    w.byte(OP_BLOCK).byte(BLOCK_VOID);
+    w.byte(OP_LOOP).byte(BLOCK_VOID);
+    get(scratchL);
+    konst(1);
+    w.byte(OP_I32_SUB);
+    w.byte(OP_LOCAL_SET).u32(scratchL);
+    get(scratchL);
+    // '0' + q % 10
+    konst(48);
+    get(qL);
+    ten(10);
+    w.byte(remU);
+    if (wide) w.byte(OP_I32_WRAP_I64);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_STORE8).u32(0).u32(0);
+    get(qL);
+    ten(10);
+    w.byte(divU);
+    w.byte(OP_LOCAL_SET).u32(qL);
+    // keep looping while the quotient is nonzero (i64 needs a zero test to
+    // yield the i32 br_if condition; an i32 quotient is already one)
+    get(qL);
+    if (wide) {
+      w.byte(OP_I64_EQZ);
+      w.byte(OP_I32_EQZ);
+    }
+    w.byte(OP_BR_IF).u32(0);
+    w.byte(OP_END);
+    w.byte(OP_END);
+    if (signed) {
+      get(src);
+      ten(0);
+      w.byte(ltS);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      get(ptrL);
+      konst(STR_DATA);
+      w.byte(OP_I32_ADD);
+      get(offL);
+      w.byte(OP_I32_ADD);
+      konst(45); // '-'
+      w.byte(OP_I32_STORE8).u32(0).u32(0);
+      w.byte(OP_END);
+    }
+    get(offL);
+    get(lenLocal);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_LOCAL_SET).u32(offL);
+  };
+  // cp = normalized(src); the invalid-code-point law of rho_fmt_char.
+  const normalizeCp = (src: number, dstLocal: number): void => {
+    get(src);
+    konst(0x10ffff);
+    w.byte(OP_I32_GT_U);
+    get(src);
+    konst(0xd800);
+    w.byte(OP_I32_SUB);
+    konst(0x200);
+    w.byte(OP_I32_LT_U);
+    w.byte(OP_I32_OR);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    konst(0xfffd);
+    w.byte(OP_LOCAL_SET).u32(dstLocal);
+    w.byte(OP_ELSE);
+    get(src);
+    w.byte(OP_LOCAL_SET).u32(dstLocal);
+    w.byte(OP_END);
+  };
+  // Write the UTF-8 encoding of cpL at ptr + STR_DATA + off; off += length.
+  const charWrite = (cpLocal: number): void => {
+    // One byte per position: ((cp >> shift) & mask) | tag, stored at base + at.
+    // Continuation bytes are masked with 0x3f — exactly the law of
+    // `rho_fmt_char`, whose unmasked bytes once leaked bit 6 (and, in
+    // three-byte sequences, bit 12) of the scalar into every continuation.
+    const writeByte = (at: number, shift: number, mask: number, tag: number): void => {
+      get(ptrL);
+      get(offL);
+      w.byte(OP_I32_ADD);
+      konst(STR_DATA + at);
+      w.byte(OP_I32_ADD);
+      get(cpLocal);
+      if (shift > 0) {
+        konst(shift);
+        w.byte(OP_I32_SHR_U);
+      }
+      konst(mask);
+      w.byte(OP_I32_AND);
+      konst(tag);
+      w.byte(OP_I32_OR);
+      w.byte(OP_I32_STORE8).u32(0).u32(0);
+    };
+    const below = (limit: number): void => {
+      get(cpLocal);
+      konst(limit);
+      w.byte(OP_I32_LT_U);
+    };
+    below(0x80);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    writeByte(0, 0, 0xff, 0);
+    w.byte(OP_ELSE);
+    below(0x800);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    writeByte(0, 6, 0xff, 0xc0);
+    writeByte(1, 0, 0x3f, 0x80);
+    w.byte(OP_ELSE);
+    below(0x10000);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    writeByte(0, 12, 0xff, 0xe0);
+    writeByte(1, 6, 0x3f, 0x80);
+    writeByte(2, 0, 0x3f, 0x80);
+    w.byte(OP_ELSE);
+    writeByte(0, 18, 0xff, 0xf0);
+    writeByte(1, 12, 0x3f, 0x80);
+    writeByte(2, 6, 0x3f, 0x80);
+    writeByte(3, 0, 0x3f, 0x80);
+    w.byte(OP_END);
+    w.byte(OP_END);
+    w.byte(OP_END);
+    // off += 1, 2, 3 or 4 — the length law is the same one.
+    charLenInto(cpLocal);
+    get(offL);
+    get(lenL);
+    w.byte(OP_I32_ADD);
+    set(offL);
+  };
+  // lenLocal = the UTF-8 byte length of the (already normalized) code point.
+  const charLenInto = (cpLocal: number): void => {
+    const below = (limit: number): void => {
+      get(cpLocal);
+      konst(limit);
+      w.byte(OP_I32_LT_U);
+    };
+    konst(1);
+    set(lenL);
+    below(0x80);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_ELSE);
+    below(0x800);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    konst(2);
+    set(lenL);
+    w.byte(OP_ELSE);
+    below(0x10000);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    konst(3);
+    set(lenL);
+    w.byte(OP_ELSE);
+    konst(4);
+    set(lenL);
+    w.byte(OP_END);
+    w.byte(OP_END);
+    w.byte(OP_END);
+  };
+  const digitKind = (kind: InterpPieceKind): { wide: boolean; signed: boolean } => {
+    switch (kind) {
+      case "i32":
+        return { wide: false, signed: true };
+      case "byte":
+        return { wide: false, signed: false };
+      case "i64":
+        return { wide: true, signed: true };
+      default:
+        throw new Error("internal: non-digit concat piece kind");
+    }
+  };
+
+  // Pass 1: total byte length.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(totalL);
+  for (let k = 0; k < n; k++) {
+    switch (kinds[k]) {
+      case "str":
+        w.byte(OP_LOCAL_GET).u32(totalL);
+        w.byte(OP_LOCAL_GET).u32(k).byte(OP_I32_LOAD).u32(2).u32(STR_LEN);
+        w.byte(OP_I32_ADD);
+        w.byte(OP_LOCAL_SET).u32(totalL);
+        break;
+      case "char":
+        w.byte(OP_LOCAL_GET).u32(totalL);
+        normalizeCp(k, cpL);
+        charLenInto(cpL);
+        w.byte(OP_LOCAL_GET).u32(lenL);
+        w.byte(OP_I32_ADD);
+        w.byte(OP_LOCAL_SET).u32(totalL);
+        break;
+      case "i32":
+      case "byte":
+      case "i64": {
+        const { wide, signed } = digitKind(kinds[k]!);
+        w.byte(OP_LOCAL_GET).u32(totalL);
+        digitCount(k, lenL, wide, signed);
+        w.byte(OP_LOCAL_GET).u32(lenL);
+        w.byte(OP_I32_ADD);
+        w.byte(OP_LOCAL_SET).u32(totalL);
+        break;
+      }
+    }
+  }
+
+  // ptr = rho_alloc(STR_DATA + total, STRING_TYPE_TAG)
+  w.byte(OP_I32_CONST).s32(STR_DATA);
+  w.byte(OP_LOCAL_GET).u32(totalL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+  w.byte(OP_LOCAL_SET).u32(ptrL);
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_LOCAL_GET).u32(totalL).byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_LOCAL_GET).u32(totalL).byte(OP_I32_STORE).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(offL);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(zeroL);
+
+  // Pass 2: write every piece into the buffer.
+  for (let k = 0; k < n; k++) {
+    switch (kinds[k]) {
+      case "str":
+        strLen(k, lenL);
+        copyStringBytes(w, ptrL, offL, k, zeroL, lenL, scratchL);
+        w.byte(OP_LOCAL_GET).u32(offL);
+        w.byte(OP_LOCAL_GET).u32(lenL);
+        w.byte(OP_I32_ADD);
+        w.byte(OP_LOCAL_SET).u32(offL);
+        break;
+      case "char":
+        normalizeCp(k, cpL);
+        charWrite(cpL);
+        break;
+      case "i32":
+      case "byte":
+      case "i64": {
+        const { wide, signed } = digitKind(kinds[k]!);
+        digitWrite(k, lenL, wide, signed);
+        break;
+      }
+    }
+  }
+
+  // String pieces were consumed by the concat; scalar pieces are plain values.
+  for (let k = 0; k < n; k++) {
+    if (kinds[k] === "str") {
+      w.byte(OP_LOCAL_GET).u32(k).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+    }
+  }
+
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit the body of a function turning an integer into its decimal text:
+ * `rho_fmt_i32(v: i32)`, `rho_fmt_byte(v: i32)` and `rho_fmt_i64(v: i64) -> i32`.
+ * `byte` is written as an unsigned 32-bit number.
+ */
+function emitFmtIntBody(wide: boolean, signed: boolean): Uint8Array {
+  // params: 0 = v
+  // locals: 1 = magnitude (v's width), 2 = length, 3 = quotient (v's width), 4 = ptr, 5 = i
+  const w = new ByteWriter();
+  const word = wide ? ValType.I64 : ValType.I32;
+  w.raw(encodeLocals([word, ValType.I32, word, ValType.I32, ValType.I32]));
+  const ltS = wide ? OP_I64_LT_S : OP_I32_LT_S;
+  const sub = wide ? OP_I64_SUB : OP_I32_SUB;
+  const divU = wide ? OP_I64_DIV_U : OP_I32_DIV_U;
+  const remU = wide ? OP_I64_REM_U : OP_I32_REM_U;
+  const isZero = (): void => {
+    w.byte(wide ? OP_I64_EQZ : OP_I32_EQZ);
+  };
+
+  const get = (local: number): void => {
+    w.byte(OP_LOCAL_GET).u32(local);
+  };
+  const set = (local: number): void => {
+    w.byte(OP_LOCAL_SET).u32(local);
+  };
+  const konst = (value: number): void => {
+    w.byte(OP_I32_CONST).s32(value);
+  };
+  const wordConst = (value: number): void => {
+    if (wide) w.byte(OP_I64_CONST).s64(BigInt(value));
+    else konst(value);
+  };
+
+  // magnitude = signed && v < 0 ? -v : v. The negation wraps, so the most
+  // negative value comes out as its unsigned magnitude.
+  if (signed) {
+    get(0);
+    wordConst(0);
+    w.byte(ltS);
+    w.byte(OP_IF).byte(word);
+    wordConst(0);
+    get(0);
+    w.byte(sub);
+    w.byte(OP_ELSE);
+    get(0);
+    w.byte(OP_END);
+    set(1);
+  } else {
+    get(0);
+    set(1);
+  }
+
+  // length = number of digits of the magnitude (at least 1), plus the sign
+  konst(1);
+  set(2);
+  get(1);
+  wordConst(10);
+  w.byte(divU);
+  set(3);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  get(3);
+  isZero();
+  w.byte(OP_BR_IF).u32(1);
+  get(2);
+  konst(1);
+  w.byte(OP_I32_ADD);
+  set(2);
+  get(3);
+  wordConst(10);
+  w.byte(divU);
+  set(3);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  if (signed) {
+    get(2);
+    get(0);
+    wordConst(0);
+    w.byte(ltS);
+    w.byte(OP_I32_ADD);
+    set(2);
+  }
+
+  allocString(w, 2, 4);
+
+  // Fill from the end, one digit per step, while the magnitude is not zero.
+  get(2);
+  set(5);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  get(5);
+  konst(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_TEE).u32(5);
+  get(4);
+  w.byte(OP_I32_ADD);
+  konst(48);
+  get(1);
+  wordConst(10);
+  w.byte(remU);
+  if (wide) w.byte(OP_I32_WRAP_I64);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE8).u32(0).u32(STR_DATA);
+  get(1);
+  wordConst(10);
+  w.byte(divU);
+  set(1);
+  get(1);
+  isZero();
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  if (signed) {
+    get(0);
+    wordConst(0);
+    w.byte(ltS);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    get(4);
+    konst(45);
+    w.byte(OP_I32_STORE8).u32(0).u32(STR_DATA);
+    w.byte(OP_END);
+  }
+
+  get(4);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_fmt_char(cp: i32) -> i32`: a one-character string holding the
+ * UTF-8 encoding of the code point. An invalid code point becomes U+FFFD.
+ */
+function emitRhoFmtCharBody(): Uint8Array {
+  // params: 0 = cp; locals: 1 = length (then the pointer), 2 = pointer
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  const get = (local: number): void => {
+    w.byte(OP_LOCAL_GET).u32(local);
+  };
+  const set = (local: number): void => {
+    w.byte(OP_LOCAL_SET).u32(local);
+  };
+  const konst = (value: number): void => {
+    w.byte(OP_I32_CONST).s32(value);
+  };
+  // Leave "cp is below `limit`" on the stack.
+  const below = (limit: number): void => {
+    get(0);
+    konst(limit);
+    w.byte(OP_I32_LT_U);
+  };
+  // *(ptr + STR_DATA + at) = ((cp >> shift) & mask) | tag
+  const byte = (at: number, shift: number, mask: number, tag: number): void => {
+    get(2);
+    get(0);
+    if (shift > 0) {
+      konst(shift);
+      w.byte(OP_I32_SHR_U);
+    }
+    konst(mask);
+    w.byte(OP_I32_AND);
+    konst(tag);
+    w.byte(OP_I32_OR);
+    w.byte(OP_I32_STORE8).u32(0).u32(STR_DATA + at);
+  };
+
+  // An invalid code point (past the last one, or a surrogate) becomes U+FFFD.
+  get(0);
+  konst(0x10ffff);
+  w.byte(OP_I32_GT_U);
+  get(0);
+  konst(0xd800);
+  w.byte(OP_I32_SUB);
+  konst(0x200);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_I32_OR);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  konst(0xfffd);
+  set(0);
+  w.byte(OP_END);
+
+  // length = 1, 2, 3 or 4 bytes
+  below(0x80);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  konst(1);
+  set(1);
+  w.byte(OP_ELSE);
+  below(0x800);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  konst(2);
+  set(1);
+  w.byte(OP_ELSE);
+  below(0x10000);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  konst(3);
+  set(1);
+  w.byte(OP_ELSE);
+  konst(4);
+  set(1);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  allocString(w, 1, 2);
+
+  below(0x80);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  byte(0, 0, 0xff, 0);
+  w.byte(OP_ELSE);
+  below(0x800);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  byte(0, 6, 0xff, 0xc0);
+  byte(1, 0, 0x3f, 0x80);
+  w.byte(OP_ELSE);
+  below(0x10000);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  byte(0, 12, 0xff, 0xe0);
+  byte(1, 6, 0x3f, 0x80);
+  byte(2, 0, 0x3f, 0x80);
+  w.byte(OP_ELSE);
+  byte(0, 18, 0xff, 0xf0);
+  byte(1, 12, 0x3f, 0x80);
+  byte(2, 6, 0x3f, 0x80);
+  byte(3, 0, 0x3f, 0x80);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  get(2);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit one UTF-8 decode step over the string whose pointer, cursor and length
+ * live in `L.s` / `L.i` / `L.len` (all i32 locals). The step writes the decoded
+ * scalar into `L.cp` and the byte count it consumed into `L.step`; `L.b` and
+ * `L.ok` are scratch i32 locals owned by the caller.
+ *
+ * Decode law: a well-formed sequence yields its scalar. Every byte that cannot
+ * take part in one — a stray continuation byte, an overlong/surrogate/out-of
+ * -range lead, a sequence that would run past the end of the string — yields
+ * one U+FFFD and consumes exactly one byte (the lead). This mirrors the encode
+ * law of `rho_fmt_char`, which maps an invalid code point to U+FFFD.
+ */
+function emitUtf8DecodeStep(
+  w: ByteWriter,
+  L: {
+    s: number;
+    i: number;
+    len: number;
+    cp: number;
+    step: number;
+    b: number;
+    ok: number;
+  },
+): void {
+  const get = (local: number): void => {
+    w.byte(OP_LOCAL_GET).u32(local);
+  };
+  const set = (local: number): void => {
+    w.byte(OP_LOCAL_SET).u32(local);
+  };
+  const konst = (value: number): void => {
+    w.byte(OP_I32_CONST).s32(value);
+  };
+  // Push s[i + off]: fold pointer, cursor and the static STR_DATA payload
+  // offset into the one address the load consumes.
+  const byteAt = (off: number): void => {
+    get(L.s);
+    get(L.i);
+    if (off > 0) {
+      konst(off);
+      w.byte(OP_I32_ADD);
+    }
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA);
+  };
+  // Push `i + off < len`: the byte at `off` is inside the string.
+  const have = (off: number): void => {
+    get(L.i);
+    konst(off);
+    w.byte(OP_I32_ADD);
+    get(L.len);
+    w.byte(OP_I32_LT_S);
+  };
+  // Push "s[i + off] is a continuation byte" (top two bits 10).
+  const contAt = (off: number): void => {
+    byteAt(off);
+    konst(0xc0);
+    w.byte(OP_I32_AND);
+    konst(0x80);
+    w.byte(OP_I32_EQ);
+  };
+  // ok &= <condition pushed by cond>
+  const andOk = (cond: () => void): void => {
+    cond();
+    get(L.ok);
+    w.byte(OP_I32_AND);
+    set(L.ok);
+  };
+
+  // Defaults: one replacement scalar advancing one byte.
+  konst(1);
+  set(L.step);
+  konst(0xfffd);
+  set(L.cp);
+  byteAt(0);
+  set(L.b);
+
+  // Push one scalar contribution: the lead byte's payload (off < 0) or a
+  // continuation byte's low bits, masked and shifted into place.
+  const cpPart = (shift: number, mask: number, off: number): void => {
+    if (off < 0) {
+      get(L.b);
+    } else {
+      byteAt(off);
+    }
+    konst(mask);
+    w.byte(OP_I32_AND);
+    if (shift > 0) {
+      konst(shift);
+      w.byte(OP_I32_SHL);
+    }
+  };
+
+  get(L.b);
+  konst(0x80);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // ASCII: the byte is its own scalar.
+  get(L.b);
+  set(L.cp);
+  w.byte(OP_ELSE);
+  get(L.b);
+  konst(0xc2);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // 0x80..0xC1: a stray continuation byte or an overlong lead. Defaults stand.
+  w.byte(OP_ELSE);
+  get(L.b);
+  konst(0xe0);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // Two-byte lead C2..DF.
+  konst(1);
+  set(L.ok);
+  andOk(() => have(1));
+  andOk(() => contAt(1));
+  get(L.ok);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  cpPart(6, 0x1f, -1);
+  cpPart(0, 0x3f, 1);
+  w.byte(OP_I32_OR);
+  set(L.cp);
+  konst(2);
+  set(L.step);
+  w.byte(OP_END);
+  w.byte(OP_ELSE);
+  get(L.b);
+  konst(0xf0);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // Three-byte lead E0..EF. E0 excludes overlong (second byte >= 0xA0) and ED
+  // excludes surrogates (second byte <= 0x9F).
+  konst(1);
+  set(L.ok);
+  andOk(() => have(2));
+  andOk(() => contAt(1));
+  andOk(() => {
+    get(L.b);
+    konst(0xe0);
+    w.byte(OP_I32_GT_U);
+    byteAt(1);
+    konst(0x9f);
+    w.byte(OP_I32_GT_U);
+    w.byte(OP_I32_OR);
+  });
+  andOk(() => {
+    get(L.b);
+    konst(0xed);
+    w.byte(OP_I32_LT_U);
+    byteAt(1);
+    konst(0xa0);
+    w.byte(OP_I32_LT_U);
+    w.byte(OP_I32_OR);
+  });
+  andOk(() => contAt(2));
+  get(L.ok);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  cpPart(12, 0x0f, -1);
+  cpPart(6, 0x3f, 1);
+  cpPart(0, 0x3f, 2);
+  w.byte(OP_I32_OR);
+  w.byte(OP_I32_OR);
+  set(L.cp);
+  konst(3);
+  set(L.step);
+  w.byte(OP_END);
+  w.byte(OP_ELSE);
+  get(L.b);
+  konst(0xf5);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // Four-byte lead F0..F4 (F5..FF would encode past U+10FFFF). F0 excludes
+  // overlong (second byte >= 0x90) and F4 stops at U+10FFFF (second <= 0x8F).
+  konst(1);
+  set(L.ok);
+  andOk(() => have(3));
+  andOk(() => contAt(1));
+  andOk(() => {
+    get(L.b);
+    konst(0xf0);
+    w.byte(OP_I32_GT_U);
+    byteAt(1);
+    konst(0x8f);
+    w.byte(OP_I32_GT_U);
+    w.byte(OP_I32_OR);
+  });
+  andOk(() => {
+    get(L.b);
+    konst(0xf4);
+    w.byte(OP_I32_LT_U);
+    byteAt(1);
+    konst(0x90);
+    w.byte(OP_I32_LT_U);
+    w.byte(OP_I32_OR);
+  });
+  andOk(() => contAt(2));
+  andOk(() => contAt(3));
+  get(L.ok);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  cpPart(18, 0x07, -1);
+  cpPart(12, 0x3f, 1);
+  cpPart(6, 0x3f, 2);
+  cpPart(0, 0x3f, 3);
+  w.byte(OP_I32_OR);
+  w.byte(OP_I32_OR);
+  w.byte(OP_I32_OR);
+  set(L.cp);
+  konst(4);
+  set(L.step);
+  w.byte(OP_END); // the four-byte "ok" if
+  w.byte(OP_END); // the b < 0xF5 if
+  w.byte(OP_END); // the b < 0xF0 if
+  w.byte(OP_END); // the b < 0xE0 if
+  w.byte(OP_END); // the b < 0xC2 if
+  w.byte(OP_END); // the b < 0x80 if
+}
+
+/** Emit `rho_str_chars(s: i32, arrTag: i32) -> i32`: decodes the string's
+ * UTF-8 bytes into a fresh word-slot Array[char] and consumes `s`. Each byte
+ * that cannot join a well-formed sequence yields one U+FFFD (see the decode
+ * law on `emitUtf8DecodeStep`). */
+function emitRhoStrCharsBody(arrNew: number, arrPush: number): Uint8Array {
+  // params: 0 = s, 1 = arrTag
+  // locals: 2 = arr, 3 = len, 4 = i, 5 = cp, 6 = step, 7 = b, 8 = ok
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(arrNew).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  emitUtf8DecodeStep(w, { s: 0, i: 4, len: 3, cp: 5, step: 6, b: 7, ok: 8 });
+  // push takes ownership of the scalar and of a dup'd array reference
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_CALL).u32(arrPush);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_str_char_at(s: i32, idx: i32, optTypeId: i32, optSize: i32) ->
+ * i32`: walks CHARACTER indexes (the positions chars() yields) and builds the
+ * Option[char] the map-get path builds; a negative or past-the-end index stays
+ * None. Never traps. */
+function emitRhoStrCharAtBody(): Uint8Array {
+  // params: 0 = s, 1 = idx, 2 = optTypeId, 3 = optSize
+  // locals: 4 = opt, 5 = len, 6 = i, 7 = cp, 8 = step, 9 = b, 10 = ok
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
+  // The Option is allocated up front; variant tag 1 (None) is its default.
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  emitUtf8DecodeStep(w, { s: 0, i: 6, len: 5, cp: 7, step: 8, b: 9, ok: 10 });
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  // Some(cp): tag 0 at +12, the scalar payload at +16. The `br 2` leaves the
+  // char_at block: depth 0 would exit the if, depth 1 would jump to the loop
+  // head (a `continue`), only depth 2 ends the walk.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_BR).u32(2);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(8).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_str_chars_count(s: i32) -> i32`: counts the string's Unicode
+ * scalar values with the same decode law chars() applies, and consumes `s`.
+ * This, not `rho_str_len`'s byte count, is what a `for` over the string
+ * yields. */
+function emitRhoStrCharsCountBody(): Uint8Array {
+  // params: 0 = s
+  // locals: 1 = len, 2 = i, 3 = cp, 4 = step, 5 = count, 6 = b, 7 = ok
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  emitUtf8DecodeStep(w, { s: 0, i: 2, len: 1, cp: 3, step: 4, b: 6, ok: 7 });
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_print(fd: i32, s: i32, newline: i32)`: writes the bytes of `s` to
+ * the file descriptor through WASI `fd_write`, consumes `s`, and writes a
+ * newline when asked. A write that fails or stops makes the module trap.
+ */
+function emitRhoPrintBody(): Uint8Array {
+  // params: 0 = fd, 1 = s, 2 = newline
+  // locals: 3 = i, 4 = len, 5 = written
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
+
+  // Write the iovec in scratch memory (pointer at SCRATCH_IOV, length after it).
+  const write = (): void => {
+    w.byte(OP_LOCAL_GET).u32(0);
+    w.byte(OP_I32_CONST).s32(SCRATCH_IOV);
+    w.byte(OP_I32_CONST).s32(1);
+    w.byte(OP_I32_CONST).s32(SCRATCH_NWRITTEN);
+    w.byte(OP_CALL).u32(fnFdWrite);
+    // errno != 0
+    w.byte(OP_I32_EQZ);
+    w.byte(OP_I32_EQZ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_UNREACHABLE);
+    w.byte(OP_END);
+  };
+
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID).byte(OP_RETURN).byte(OP_END);
+
+  // for i = 0; i < len; i += written
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(STR_DATA).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE).u32(0).u32(0);
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_SUB);
+  w.byte(OP_I32_STORE).u32(0).u32(4);
+  write();
+
+  // A write that reports nothing would never end the loop.
+  w.byte(OP_I32_CONST).s32(SCRATCH_NWRITTEN).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(0).byte(OP_I32_LE_S).byte(OP_IF).byte(BLOCK_VOID).byte(OP_UNREACHABLE).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(SCRATCH_BYTE).byte(OP_I32_CONST).s32(10).byte(OP_I32_STORE8).u32(0).u32(0);
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV);
+  w.byte(OP_I32_CONST).s32(SCRATCH_BYTE);
+  w.byte(OP_I32_STORE).u32(0).u32(0);
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_STORE).u32(0).u32(4);
+  write();
+  w.byte(OP_END);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * The partial-write loop shared by the direct print helpers: the bytes staged
+ * at `SCRATCH_PRINT` (the caller has already stored `total` of them) go out
+ * through one iovec that advances over whatever the host reports writing, the
+ * same way rho_print walks a heap string. A failing or stalled write traps.
+ * `param0` is the fd; `total`/`cursor`/`written` are i32 locals.
+ */
+function emitPrintScratchFlush(w: ByteWriter, total: number, cursor: number, written: number): void {
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(cursor);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(cursor).byte(OP_LOCAL_GET).u32(total).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV);
+  w.byte(OP_I32_CONST).s32(SCRATCH_PRINT).byte(OP_LOCAL_GET).u32(cursor).byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE).u32(0).u32(0);
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV);
+  w.byte(OP_LOCAL_GET).u32(total).byte(OP_LOCAL_GET).u32(cursor).byte(OP_I32_SUB);
+  w.byte(OP_I32_STORE).u32(0).u32(4);
+  w.byte(OP_LOCAL_GET).u32(0); // fd
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_CONST).s32(SCRATCH_NWRITTEN);
+  w.byte(OP_CALL).u32(fnFdWrite);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_UNREACHABLE);
+  w.byte(OP_END);
+  w.byte(OP_I32_CONST).s32(SCRATCH_NWRITTEN).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(written);
+  w.byte(OP_LOCAL_GET).u32(written);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_LE_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_UNREACHABLE);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(cursor).byte(OP_LOCAL_GET).u32(written).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(cursor);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+}
+
+/**
+ * `rho_print_i32(fd, v, newline)`, `rho_print_byte(fd, v, newline)` and
+ * `rho_print_i64(fd, v: i64, newline)`: the decimal text of `v` (signed like
+ * rho_fmt_i32/rho_fmt_i64, unsigned like rho_fmt_byte — the negation wraps, so
+ * the most negative value comes out as its unsigned magnitude), then the
+ * optional newline, staged in the print scratch and flushed through one
+ * fd_write. Nothing is allocated and nothing is dropped; the digits match the
+ * formatter's because they run the same division loop.
+ */
+function emitRhoPrintIntBody(wide: boolean, signed: boolean): Uint8Array {
+  // params: 0 = fd, 1 = v (word), 2 = newline
+  // locals: 3 = magnitude (word), 4 = length (then the total), 5 = quotient
+  //         (word), 6 = digit cursor, 7 = written count
+  const w = new ByteWriter();
+  const word = wide ? ValType.I64 : ValType.I32;
+  w.raw(encodeLocals([word, ValType.I32, word, ValType.I32, ValType.I32]));
+  const ltS = wide ? OP_I64_LT_S : OP_I32_LT_S;
+  const sub = wide ? OP_I64_SUB : OP_I32_SUB;
+  const divU = wide ? OP_I64_DIV_U : OP_I32_DIV_U;
+  const remU = wide ? OP_I64_REM_U : OP_I32_REM_U;
+  const isZero = (): void => {
+    w.byte(wide ? OP_I64_EQZ : OP_I32_EQZ);
+  };
+  const get = (local: number): void => {
+    w.byte(OP_LOCAL_GET).u32(local);
+  };
+  const set = (local: number): void => {
+    w.byte(OP_LOCAL_SET).u32(local);
+  };
+  const konst = (value: number): void => {
+    w.byte(OP_I32_CONST).s32(value);
+  };
+  const wordConst = (value: number): void => {
+    if (wide) w.byte(OP_I64_CONST).s64(BigInt(value));
+    else konst(value);
+  };
+
+  // magnitude = signed && v < 0 ? -v : v
+  if (signed) {
+    get(1);
+    wordConst(0);
+    w.byte(ltS);
+    w.byte(OP_IF).byte(word);
+    wordConst(0);
+    get(1);
+    w.byte(sub);
+    w.byte(OP_ELSE);
+    get(1);
+    w.byte(OP_END);
+    set(3);
+  } else {
+    get(1);
+    set(3);
+  }
+
+  // length = number of digits of the magnitude (at least 1), plus the sign
+  konst(1);
+  set(4);
+  get(3);
+  wordConst(10);
+  w.byte(divU);
+  set(5);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  get(5);
+  isZero();
+  w.byte(OP_BR_IF).u32(1);
+  get(4);
+  konst(1);
+  w.byte(OP_I32_ADD);
+  set(4);
+  get(5);
+  wordConst(10);
+  w.byte(divU);
+  set(5);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  if (signed) {
+    get(4);
+    get(1);
+    wordConst(0);
+    w.byte(ltS);
+    w.byte(OP_I32_ADD);
+    set(4);
+  }
+
+  // Fill from the end, one digit per step, while the magnitude is not zero.
+  get(4);
+  set(6);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  get(6);
+  konst(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_TEE).u32(6);
+  konst(SCRATCH_PRINT);
+  w.byte(OP_I32_ADD);
+  konst(48);
+  get(3);
+  wordConst(10);
+  w.byte(remU);
+  if (wide) w.byte(OP_I32_WRAP_I64);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE8).u32(0).u32(0);
+  get(3);
+  wordConst(10);
+  w.byte(divU);
+  set(3);
+  get(3);
+  isZero();
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  if (signed) {
+    get(1);
+    wordConst(0);
+    w.byte(ltS);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    konst(SCRATCH_PRINT);
+    konst(45);
+    w.byte(OP_I32_STORE8).u32(0).u32(0);
+    w.byte(OP_END);
+  }
+
+  // The newline rides the same run of bytes, so one fd_write covers both.
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_IF).byte(BLOCK_VOID);
+  konst(SCRATCH_PRINT);
+  get(4);
+  w.byte(OP_I32_ADD);
+  konst(10);
+  w.byte(OP_I32_STORE8).u32(0).u32(0);
+  get(4);
+  konst(1);
+  w.byte(OP_I32_ADD);
+  set(4);
+  w.byte(OP_END);
+
+  emitPrintScratchFlush(w, 4, 6, 7);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * `rho_print_char(fd, cp, newline)`: the UTF-8 encoding of the code point (an
+ * invalid one becomes U+FFFD, exactly like rho_fmt_char), then the optional
+ * newline, staged in the print scratch and flushed through one fd_write.
+ * Nothing is allocated and nothing is dropped.
+ */
+function emitRhoPrintCharBody(): Uint8Array {
+  // params: 0 = fd, 1 = cp, 2 = newline; locals: 3 = length, 4 = cursor,
+  //         5 = written count
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
+  const get = (local: number): void => {
+    w.byte(OP_LOCAL_GET).u32(local);
+  };
+  const set = (local: number): void => {
+    w.byte(OP_LOCAL_SET).u32(local);
+  };
+  const konst = (value: number): void => {
+    w.byte(OP_I32_CONST).s32(value);
+  };
+  const below = (limit: number): void => {
+    get(1);
+    konst(limit);
+    w.byte(OP_I32_LT_U);
+  };
+  // *(SCRATCH_PRINT + at) = ((cp >> shift) & mask) | tag
+  const byte = (at: number, shift: number, mask: number, tag: number): void => {
+    konst(SCRATCH_PRINT + at);
+    get(1);
+    if (shift > 0) {
+      konst(shift);
+      w.byte(OP_I32_SHR_U);
+    }
+    konst(mask);
+    w.byte(OP_I32_AND);
+    konst(tag);
+    w.byte(OP_I32_OR);
+    w.byte(OP_I32_STORE8).u32(0).u32(0);
+  };
+
+  // An invalid code point (past the last one, or a surrogate) becomes U+FFFD.
+  get(1);
+  konst(0x10ffff);
+  w.byte(OP_I32_GT_U);
+  get(1);
+  konst(0xd800);
+  w.byte(OP_I32_SUB);
+  konst(0x200);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_I32_OR);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  konst(0xfffd);
+  set(1);
+  w.byte(OP_END);
+
+  // length = 1, 2, 3 or 4 bytes
+  below(0x80);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  konst(1);
+  set(3);
+  w.byte(OP_ELSE);
+  below(0x800);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  konst(2);
+  set(3);
+  w.byte(OP_ELSE);
+  below(0x10000);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  konst(3);
+  set(3);
+  w.byte(OP_ELSE);
+  konst(4);
+  set(3);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  below(0x80);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  byte(0, 0, 0xff, 0);
+  w.byte(OP_ELSE);
+  below(0x800);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  byte(0, 6, 0xff, 0xc0);
+  byte(1, 0, 0x3f, 0x80);
+  w.byte(OP_ELSE);
+  below(0x10000);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  byte(0, 12, 0xff, 0xe0);
+  byte(1, 6, 0x3f, 0x80);
+  byte(2, 0, 0x3f, 0x80);
+  w.byte(OP_ELSE);
+  byte(0, 18, 0xff, 0xf0);
+  byte(1, 12, 0x3f, 0x80);
+  byte(2, 6, 0x3f, 0x80);
+  byte(3, 0, 0x3f, 0x80);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  // The newline rides the same run of bytes, so one fd_write covers both.
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_IF).byte(BLOCK_VOID);
+  konst(SCRATCH_PRINT);
+  get(3);
+  w.byte(OP_I32_ADD);
+  konst(10);
+  w.byte(OP_I32_STORE8).u32(0).u32(0);
+  get(3);
+  konst(1);
+  w.byte(OP_I32_ADD);
+  set(3);
+  w.byte(OP_END);
+
+  emitPrintScratchFlush(w, 3, 4, 5);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_read_line() -> i32`: one line of standard input as a string, its
+ * trailing newline (and a `\r` of a CRLF pair) stripped; an empty string once
+ * the input is exhausted.
+ *
+ * The line is served from the stdin queue, which earlier calls and the host's
+ * `fd_read` refills have filled. Bytes are appended until a `\n` appears or
+ * the input ends; a line longer than the queue is spilled into a heap string
+ * and continued, so any length reads back whole. The result is built with
+ * `rho_alloc_string` (and `rho_str_concat` across spills) and is an ordinary
+ * owned string the caller releases.
+ */
+function emitRhoReadLineBody(concatIdx: number): Uint8Array {
+  // locals: 0 = result (string or 0), 1 = len, 2 = newline index (-1 none),
+  //         3 = piece, 4 = lineLen, 5 = scratch (index, space, count),
+  //         6/7 = shift source/destination while consuming a line
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+
+  // result = 0
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(0);
+
+  w.byte(OP_LOOP).byte(BLOCK_VOID); // $again
+  // len = *(INPUT_LEN)
+  w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(1);
+
+  // Scan the queue for a newline; local 2 keeps its index, or -1.
+  w.byte(OP_I32_CONST).s32(-1).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5); // i
+  w.byte(OP_BLOCK).byte(BLOCK_VOID); // $done
+  w.byte(OP_LOOP).byte(BLOCK_VOID); // $scan
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_I32_CONST).s32(10).byte(OP_I32_EQ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_SET).u32(2); // nl = i
+  w.byte(OP_BR).u32(2); // out through $done
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END); // end $scan
+  w.byte(OP_END); // end $done
+
+  // A newline is in the queue: serve the line and return.
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
+  // lineLen = nl; a '\r' directly before the newline goes too
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_I32_CONST).s32(13).byte(OP_I32_EQ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  // A newline that lands on the queue's first byte cuts a spilled line in two:
+  // drop the '\r' that the previous spill left at the end of `result`.
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_IF).byte(BLOCK_VOID);
+  // rl = *(result + STR_LEN)
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(STR_DATA).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_I32_CONST).s32(13).byte(OP_I32_EQ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  // result = alloc(INPUT_BUF, lineLen), or concat(result, that) across a spill
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(4).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(4).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(concatIdx).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_END);
+  // Consume the line and its newline: [nl+1, len) moves to the front.
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_I32_STORE8).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  // len -= nl + 1; *(INPUT_LEN) = len
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_RETURN);
+  w.byte(OP_END); // end if newline found
+
+  // No newline queued: at end of input the rest is the last line.
+  w.byte(OP_I32_CONST).s32(INPUT_EOF).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(concatIdx).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_END);
+  // No bytes at all: still a valid, empty string object.
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_I32_CONST).s32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_RETURN);
+  w.byte(OP_END); // end if EOF
+
+  // Refill: ask fd 0 for as much as the queue can take.
+  w.byte(OP_I32_CONST).s32(INPUT_BUF_CAP).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(5); // space
+  // A full queue without a newline: spill it into `result` and keep reading.
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(concatIdx).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_BR).u32(1); // back to $again
+  w.byte(OP_END);
+  // iovec { INPUT_BUF + len, space }, then fd_read(0, iov, 1, &count)
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV).byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_CONST).s32(SCRATCH_NWRITTEN);
+  w.byte(OP_CALL).u32(fnFdRead);
+  // A read that fails makes the module trap, like a write that fails.
+  w.byte(OP_I32_EQZ).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID).byte(OP_UNREACHABLE).byte(OP_END);
+  // n = count; nothing read is the end of the input.
+  w.byte(OP_I32_CONST).s32(SCRATCH_NWRITTEN).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(INPUT_EOF).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_END);
+  // Append: len += n; *(INPUT_LEN) = len
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_BR).u32(0); // back to $again
+  w.byte(OP_END); // end $again
+  // The loop never falls through; this keeps the Wasm stack valid.
+  w.byte(OP_UNREACHABLE);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_live_objects() -> i32`: returns current live heap object count.
+ */
+function emitRhoLiveObjectsBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit the body of `_start`, the WASI-command wrapper a module with a `main`
+ * carries: call `main`, then relay its result to the process exit status
+ * through `proc_exit`, truncated to the low byte — the status a POSIX process
+ * exposes, and the one `rho run` exits with as well. An i64 result wraps to
+ * i32 first; a unit main returns without calling `proc_exit`, which an engine
+ * reads as success. In real WASI `proc_exit` never returns; the host shim
+ * ends the program the same way, so the trailing `end` is only reached by a
+ * unit main.
+ */
+function emitStartBody(mainIdx: number, ret: WasmVal | "none"): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  w.byte(OP_CALL).u32(mainIdx);
+  if (ret === "i32" || ret === "i64") {
+    if (ret === "i64") {
+      w.byte(OP_I32_WRAP_I64);
+    }
+    w.byte(OP_I32_CONST).s32(255);
+    w.byte(OP_I32_AND);
+    w.byte(OP_CALL).u32(fnProcExit);
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_raw_alloc(size: i32) -> i32`:
+ * Allocates `size` bytes (8-byte aligned) for collection buffers — free-list
+ * pop when possible, geometric-grow bump (reserving the full class size, like
+ * `rho_alloc`) otherwise — zeroing the payload. Does NOT allocate an RC header
+ * or increment g_live_objects. The old buffer of a realloc is pushed to the
+ * free list by the grow sites, where its exact byte size is at hand (see
+ * emitRhoArrayPushBody / emitRhoBytesPushBody / emitHtGrow).
+ */
+function emitRhoRawAllocBody(): Uint8Array {
+  // param: 0 = size; locals: 1 = alignedSize, 2 = ptr, 3 = newEnd, 4 = cur,
+  //        5 = class idx, 6 = head addr, 7 = classSize
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(7).byte(OP_I32_ADD).byte(OP_I32_CONST).s32(-8).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(1);
+
+  // classSize = idx < 28 ? 1 << (idx + 4) : alignedSize (see rho_alloc).
+  emitSizeClassIndex(w, 1, 5);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(0x7f); // block type: i32 result
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_CONST).s32(4);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_SET).u32(7);
+
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  emitFreeListPop(w, 1, 2, 5, 6);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_BR).u32(1);
+  w.byte(OP_END);
+
+  emitBumpPath(w, 2, 7, 3);
+  w.byte(OP_END); // end $block
+
+  // Zero [ptr, ptr + alignedSize): word loop under RT_BULK_FILL_MIN bytes, one
+  // `memory.fill` above it (hash-table growth reallocates big tables).
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(3);
+  emitZeroRange(w, 2, 1, 4, 3);
+
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_weak_dup(ptr: i32)`: null-safe increment of weak_rc at ptr + 4. */
+function emitRhoWeakDupBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  emitNotHeapObject(w, 0);
+  w.byte(OP_IF).byte(BLOCK_VOID).byte(OP_RETURN).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit the builtin part of the dropped-object size recovery shared by
+ * `rho_drop` and `rho_weak_drop`: string = align8(20 + cap), arrays/bytes 24,
+ * maps/sets 32. The dying object's pointer lives in `ptrL`. Struct/enum/
+ * closure tags are handled by their own branches at the call sites. Unknown
+ * tags leave 0 (abandon, never misclassify).
+ */
+function emitBuiltinObjSize(w: ByteWriter, ptrL: number, tagL: number, sizeL: number): void {
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(sizeL);
+  // tag == 0: string — cap is fixed at allocation, so 20 + cap is exactly the
+  // original request.
+  w.byte(OP_LOCAL_GET).u32(tagL);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_DATA);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(7);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(-8);
+  w.byte(OP_I32_AND);
+  w.byte(OP_LOCAL_SET).u32(sizeL);
+  w.byte(OP_END);
+  // tag - 1 < 3 (unsigned): scalar array (1), heap array (2), bytes (3)
+  w.byte(OP_LOCAL_GET).u32(tagL).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB);
+  w.byte(OP_I32_CONST).s32(3).byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(sizeL);
+  w.byte(OP_END);
+  // tag - 4 < 6 (unsigned): maps (4..7) and sets (8..9)
+  w.byte(OP_LOCAL_GET).u32(tagL).byte(OP_I32_CONST).s32(4).byte(OP_I32_SUB);
+  w.byte(OP_I32_CONST).s32(6).byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(HT_OBJ_SIZE).byte(OP_LOCAL_SET).u32(sizeL);
+  w.byte(OP_END);
+}
+
+/**
+ * Emit `rho_weak_drop(ptr: i32)`: null-safe decrement of weak_rc at ptr + 4.
+ * If weak_rc == 0 and strong_rc == 0, the object is unreachable through both
+ * counts: decrements g_live_objects and pushes the block to its size-class
+ * free list (its contents were disposed when the strong count hit zero in
+ * `rho_drop`; the raw buffers went back then too).
+ */
+function emitRhoWeakDropBody(module: IrModule): Uint8Array {
+  // param: 0 = ptr; locals: 1 = wrc, 2 = typeTag, 3 = objSize
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
+  emitNotHeapObject(w, 0);
+  w.byte(OP_IF).byte(BLOCK_VOID).byte(OP_RETURN).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_TEE).u32(1).byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
+
+  // Recover the block size and recycle it (same law as rho_drop's push).
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET).byte(OP_LOCAL_SET).u32(2);
+  emitBuiltinObjSize(w, 0, 2, 3);
+  for (const s of [...module.structs, ...(module.cells ?? [])]) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(s.typeId);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(s.size).byte(OP_LOCAL_SET).u32(3);
+    w.byte(OP_END);
+  }
+  for (const e of module.enums) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(e.typeId);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(e.size).byte(OP_LOCAL_SET).u32(3);
+    w.byte(OP_END);
+  }
+  for (const c of module.closures ?? []) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(c.typeId);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(c.size).byte(OP_LOCAL_SET).u32(3);
+    w.byte(OP_END);
+  }
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitFreeListPush(w, 0, 3, 1, 2);
+  w.byte(OP_END);
+
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_weak_new(ptr: i32) -> i32`: bumps weak_rc, drops strong ref, returns ptr. */
+function emitRhoWeakNewBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_WEAK_DUP));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_weak_upgrade(ptr: i32, optTypeId: i32, optSize: i32) -> i32`:
+ * If ptr != 0 && strong_rc > 0: dup strong_rc, return Option::Some(ptr).
+ * Else: return Option::None.
+ * Always calls rho_weak_drop(ptr) to consume the argument.
+ */
+function emitRhoWeakUpgradeBody(): Uint8Array {
+  // params: 0 = ptr, 1 = optTypeId, 2 = optSize; local: 3 = optPtr
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(3);
+
+  // if ptr != 0 && *(ptr + 0) > 0
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(0).byte(OP_I32_NE);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // Some(ptr): tag = 0 at +12, payload = ptr at +16
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_ELSE);
+  // None: tag = 1 at +12
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_END);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_END);
+
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_WEAK_DROP));
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_str_eq_borrow(a: i32, b: i32) -> i32`: byte-by-byte string equality without dropping. */
+function emitRhoStrEqBorrowBody(): Uint8Array {
+  // params: 0 = a, 1 = b; locals: 2 = lenA, 3 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  // if a == b return 1
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_EQ).byte(OP_IF).byte(BLOCK_VOID).byte(OP_I32_CONST).s32(1).byte(OP_RETURN).byte(OP_END);
+  // lenA = *(a + 12); if lenA != *(b + 12) return 0
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_TEE).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_I32_NE).byte(OP_IF).byte(BLOCK_VOID).byte(OP_I32_CONST).s32(0).byte(OP_RETURN).byte(OP_END);
+  // loop i = 0..lenA-1
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA);
+  w.byte(OP_I32_NE).byte(OP_IF).byte(BLOCK_VOID).byte(OP_I32_CONST).s32(0).byte(OP_RETURN).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  w.byte(OP_I32_CONST).s32(1).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_str_eq(a: i32, b: i32) -> i32`: compares a and b, drops both, returns 1 or 0. */
+function emitRhoStrEqBody(): Uint8Array {
+  // params: 0 = a, 1 = b; local: 2 = res
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_STR_EQ_BORROW)).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_bytes_eq_borrow(a: i32, b: i32) -> i32`: content equality for two
+ * Bytes objects. Unlike a string, whose UTF-8 bytes sit inline at +20, a Bytes
+ * object keeps a pointer to its buffer at +20 — the comparisons go through
+ * that indirection (the table's slot key is the object pointer, so the table
+ * can drop it like any heap key).
+ */
+function emitRhoBytesEqBorrowBody(): Uint8Array {
+  // params: 0 = a, 1 = b; locals: 2 = lenA, 3 = dataA, 4 = dataB, 5 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  // if a == b return 1
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_EQ).byte(OP_IF).byte(BLOCK_VOID).byte(OP_I32_CONST).s32(1).byte(OP_RETURN).byte(OP_END);
+  // lenA = *(a + 12); if lenA != *(b + 12) return 0
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_TEE).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_I32_NE).byte(OP_IF).byte(BLOCK_VOID).byte(OP_I32_CONST).s32(0).byte(OP_RETURN).byte(OP_END);
+  // dataA = *(a + 20); dataB = *(b + 20)
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(4);
+  // loop i = 0..lenA-1
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_I32_NE).byte(OP_IF).byte(BLOCK_VOID).byte(OP_I32_CONST).s32(0).byte(OP_RETURN).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  w.byte(OP_I32_CONST).s32(1).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_str_len(s: i32) -> i32`: returns *(s + 12) and drops s. */
+function emitRhoStrLenBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Slot law for collection elements and map values: a slot holds one value at
+ * its static width. Elements whose Wasm representation is i64 or f64 use
+ * 8-byte slots (I64/F64_LOAD, I64/F64_STORE, align 3); everything else keeps
+ * the 4-byte word slots. The runtime is monomorphized per width: the `8`-
+ * suffixed helper variants carry i64 params/results and the `8f`-suffixed ones
+ * f64 params/results, and the lowerer picks the variant from the static
+ * element type at each call site. Helpers whose behavior depends only on the
+ * slot byte width (map_new / map_has / map_remove and the `_v8` table-stride
+ * marker) stay shared by both wide widths — their name keeps the plain `8`.
+ * Both wide widths are scalars — no RC interaction — so the heap dup/drop
+ * branches of the 4-byte bodies (dead for i64/f64 anyway, the lowerer passes
+ * isHeap = 0) are simply omitted in the wide ones.
+ */
+interface SlotWidth {
+  /** Byte width of one slot. */
+  size: 4 | 8;
+  /** The slot's Wasm value type ("i32" for word slots, "i64"/"f64" for wide ones). */
+  wasm: WasmVal;
+}
+
+const WORD_SLOT: SlotWidth = { size: 4, wasm: "i32" };
+const WIDE_SLOT: SlotWidth = { size: 8, wasm: "i64" };
+const F64_SLOT: SlotWidth = { size: 8, wasm: "f64" };
+
+/** Load one slot value; the slot address is already on the stack. */
+function emitSlotLoad(w: ByteWriter, slot: SlotWidth): void {
+  const ld = loadOp(slot.wasm);
+  w.byte(ld.op).u32(ld.align).u32(0);
+}
+
+/** Store one slot value; address and value are already on the stack. */
+function emitSlotStore(w: ByteWriter, slot: SlotWidth): void {
+  const st = storeOp(slot.wasm);
+  w.byte(st.op).u32(st.align).u32(0);
+}
+
+/** Emit `rho_array_new(typeTag: i32) -> i32`: 24-byte object, cap=4, len=0, data=raw_alloc(cap * slotSize). */
+function emitRhoArrayNewBody(slot: SlotWidth): Uint8Array {
+  // param: 0 = typeTag; local: 1 = ptr
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(4).byte(OP_I32_STORE).u32(2).u32(16); // cap = 4
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(4 * slot.size).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(20); // data
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_array_push(a: i32, v)`: appends v, growing cap*2 if needed, drops
+ * a. With `dropReceiver` false (the `_b` borrowed-receiver variants) the body
+ * is identical except it leaves the receiver's reference with the caller: the
+ * RC pass only picks a borrowed variant when the receiver local provably stays
+ * owned across the call, so no drop must happen here.
+ */
+function emitRhoArrayPushBody(slot: SlotWidth, dropReceiver = true): Uint8Array {
+  // params: 0 = a, 1 = v (i32 word slot / i64 wide slot)
+  // locals: 2 = len, 3 = cap, 4 = data, 5 = newCap, 6 = newData, 7 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(4);
+
+  // if len >= cap: grow. Small tables go through the word loop, larger ones
+  // through one bulk-memory copy (see RT_BULK_COPY_MIN).
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(2).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(RT_BULK_COPY_MIN / slot.size).byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(6); // dst = newData
+  w.byte(OP_LOCAL_GET).u32(4); // src = data
+  w.byte(OP_LOCAL_GET).u32(2); // len bytes = len * slotSize
+  w.byte(OP_I32_CONST).s32(slot.size);
+  w.byte(OP_I32_MUL);
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00); // memory 0 -> memory 0
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  emitSlotLoad(w, slot);
+  emitSlotStore(w, slot);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  w.byte(OP_END);
+  // The old buffer (cap * slotSize bytes) goes back to its free list.
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(7);
+  emitFreeListPush(w, 4, 7, 3, 7);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_END);
+
+  // data[len] = v; len += 1
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(1);
+  emitSlotStore(w, slot);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(12);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_array_pop(a: i32) -> slot`: decrements len, returns data[len], drops a. */
+function emitRhoArrayPopBody(slot: SlotWidth, dropReceiver = true): Uint8Array {
+  // param: 0 = a; locals: 1 = newLen (i32), 2 = val (slot width)
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, valTypeByte(slot.wasm)]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  emitSlotLoad(w, slot);
+  w.byte(OP_LOCAL_SET).u32(2);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_array_get(a: i32, i: i32, isHeap: i32) -> slot`. */
+function emitRhoArrayGetBody(slot: SlotWidth, dropReceiver = true): Uint8Array {
+  // params: 0 = a, 1 = i, 2 = isHeap; local: 3 = val (slot width)
+  const w = new ByteWriter();
+  w.raw(encodeLocals([valTypeByte(slot.wasm)]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  emitSlotLoad(w, slot);
+  w.byte(OP_LOCAL_SET).u32(3);
+  if (slot.size === 4) {
+    // Heap element: bump its refcount; the array keeps its own reference.
+    w.byte(OP_LOCAL_GET).u32(2).byte(OP_IF).byte(BLOCK_VOID).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(rt(FN_RHO_DUP)).byte(OP_END);
+  }
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_array_set(a: i32, i: i32, v, isHeap: i32)`. */
+function emitRhoArraySetBody(slot: SlotWidth, dropReceiver = true): Uint8Array {
+  // params: 0 = a, 1 = i, 2 = v (slot width), 3 = isHeap; local: 4 = slotAddr
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+  if (slot.size === 4) {
+    // Overwritten heap element dies; scalars (and every wide slot) need nothing.
+    w.byte(OP_LOCAL_GET).u32(3).byte(OP_IF).byte(BLOCK_VOID).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP)).byte(OP_END);
+  }
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(2);
+  emitSlotStore(w, slot);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_array_len(a: i32) -> i32` (also used for bytes_len, map_len, set_len). */
+function emitRhoCollectionLenBody(dropReceiver = true): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(1);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_bytes_new() -> i32`: 24-byte object, cap=8, len=0, data=raw_alloc(8). */
+function emitRhoBytesNewBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_I32_CONST).s32(24).byte(OP_I32_CONST).s32(BYTES_TYPE_TAG).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(8).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(8).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_bytes_push(b: i32, v: i32)`. */
+function emitRhoBytesPushBody(dropReceiver = true): Uint8Array {
+  // params: 0 = b, 1 = v; locals: 2 = len, 3 = cap, 4 = data, 5 = newCap, 6 = newData, 7 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(4);
+
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(2).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(RT_BULK_COPY_MIN).byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(6); // dst = newData
+  w.byte(OP_LOCAL_GET).u32(4); // src = data
+  w.byte(OP_LOCAL_GET).u32(2); // len bytes = len
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00); // memory 0 -> memory 0
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_I32_STORE8).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  w.byte(OP_END);
+  // The old buffer (cap bytes) goes back to its free list once it reaches the
+  // 16-byte minimum class; the 8-byte initial buffer is abandoned.
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_SET).u32(7);
+  emitFreeListPush(w, 4, 7, 3, 7);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_END);
+
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE8).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(12);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_bytes_get(b: i32, i: i32) -> i32`. */
+function emitRhoBytesGetBody(dropReceiver = true): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0).byte(OP_LOCAL_SET).u32(2);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
+  return w.bytes;
+}
+
+// ---------------------------------------------------------------------------
+// Hash-table runtime (Maps and Sets): open addressing with linear probing.
+//
+// `rho_hash(data, len)` is FNV-1a over `len` bytes at `data`. String keys hash
+// their bytes (`rho_hash(ptr + 20, *(ptr + 12))`); every other key is staged
+// as an 8-byte (lo, hi) pair in scratch memory and hashed there. The stored
+// control word is the cached hash, forced to >= 2 so 0 and 1 stay reserved as
+// the empty and tombstone sentinels. Lookups compare full keys, never just
+// hashes: string keys via `rho_str_eq_borrow`, others by both 32-bit halves.
+//
+// Calling convention: every key-taking runtime function receives the key as
+// two i32 params (lo, hi). Values narrower than 64 bits ride the low half with
+// the high half zero; i64 keys are split from their i64 local by the emitter
+// (see `IrArgConv`). Wide map values arrive as one wide param — i64 for the
+// `8` variants, f64 for the `8f` ones — and live in the value slot at +12.
+// ---------------------------------------------------------------------------
+
+/** Emit `rho_hash(data: i32, len: i32) -> i32`: word-at-a-time FNV-1a. */
+function emitRhoHashBody(): Uint8Array {
+  // params: 0 = data, 1 = len; locals: 2 = hash, 3 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  w.byte(OP_I32_CONST).s32(2166136261).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(3);
+  // 8-byte chunks: the low and high u32 lanes, each xored into the hash,
+  // multiplied by the FNV prime, and rotated so high bits feed back down.
+  // The loads use 1-byte alignment, so no address pairing is assumed.
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(8).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GT_U).byte(OP_BR_IF).u32(1);
+  hashLane(w, 0);
+  hashLane(w, 4);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(8).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  // 4-byte chunks.
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(4).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GT_U).byte(OP_BR_IF).u32(1);
+  hashLane(w, 0);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(4).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  // 1-3 tail bytes.
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  hashLane(w, -1);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  // murmur3's fmix32 finalizer: word lanes leave the key's low bits barely
+  // spread into the hash's low bits, and slot selection masks those, so the
+  // finalizer does the avalanche work that per-byte FNV did for free.
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_SHR_U);
+  w.byte(OP_I32_XOR);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(-2057256344); // 0x85ebca6b
+  w.byte(OP_I32_MUL);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(13);
+  w.byte(OP_I32_SHR_U);
+  w.byte(OP_I32_XOR);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(-1028477379); // 0xc2b2ae35
+  w.byte(OP_I32_MUL);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_SHR_U);
+  w.byte(OP_I32_XOR);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * One hash lane: `hash = rotl((hash ^ word(data + i + off)) * 16777619, 13)`,
+ * or the byte lane when `off` is negative. The lane value changes the hash
+ * compared to the historical byte-at-a-time FNV-1a — safe, because a table
+ * caches its hashes only within one module instance and every table in it
+ * hashes through this one function.
+ */
+function hashLane(w: ByteWriter, off: number): void {
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_ADD);
+  if (off > 0) {
+    w.byte(OP_I32_CONST).s32(off);
+    w.byte(OP_I32_ADD);
+  }
+  if (off < 0) {
+    w.byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  } else {
+    w.byte(OP_I32_LOAD).u32(0).u32(0);
+  }
+  w.byte(OP_I32_XOR);
+  w.byte(OP_I32_CONST).s32(16777619);
+  w.byte(OP_I32_MUL);
+  w.byte(OP_I32_CONST).s32(13);
+  w.byte(OP_I32_ROTL);
+  w.byte(OP_LOCAL_SET).u32(2);
+}
+
+/** Local slots the shared hash-table probe emitter reads and writes. */
+interface HtProbeLocals {
+  h: number;
+  cap: number;
+  data: number;
+  idx: number;
+  slot: number;
+  ctrl: number;
+  tomb: number;
+  found: number;
+  eq: number;
+}
+
+/** Local slots the shared insert path needs beyond the probe. */
+interface HtInsertLocals extends HtProbeLocals {
+  /** The map/set object pointer local. */
+  obj: number;
+  used: number;
+  newCap: number;
+  newData: number;
+  i: number;
+  live: number;
+  j: number;
+  rslot: number;
+  rctrl: number;
+  dslot: number;
+}
+
+/**
+ * Emit the FNV-1a hash of `key` into local `dst`. The key mode selects what
+ * the (lo, hi) pair carries: 1 = a string object (its bytes are inline at
+ * +20), 2 = a Bytes object (its data buffer rides a pointer at +20), and 0 =
+ * a raw 8-byte staging of (lo, hi). The result is forced to >= 2 so the
+ * empty/tombstone sentinels stay free.
+ */
+function emitComputeKeyHash(w: ByteWriter, keyLo: number, keyHi: number, isStr: number, dst: number): void {
+  w.byte(OP_LOCAL_GET).u32(isStr).byte(OP_I32_CONST).s32(1).byte(OP_I32_EQ).byte(OP_IF).byte(BLOCK_VOID);
+  // String key: hash(ptr + STR_DATA, *(ptr + STR_LEN)).
+  w.byte(OP_LOCAL_GET).u32(keyLo).byte(OP_I32_CONST).s32(20).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(keyLo).byte(OP_I32_LOAD).u32(2).u32(12);
+  w.byte(OP_CALL).u32(rt(FN_RHO_HASH));
+  w.byte(OP_LOCAL_SET).u32(dst);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(isStr).byte(OP_IF).byte(BLOCK_VOID);
+  // Bytes key: the data buffer is indirect — hash(*(ptr + 20), *(ptr + 12)).
+  w.byte(OP_LOCAL_GET).u32(keyLo).byte(OP_I32_LOAD).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(keyLo).byte(OP_I32_LOAD).u32(2).u32(12);
+  w.byte(OP_CALL).u32(rt(FN_RHO_HASH));
+  w.byte(OP_LOCAL_SET).u32(dst);
+  w.byte(OP_ELSE);
+  // Raw key: hash the 8 bytes staged at SCRATCH_KEY.
+  w.byte(OP_I32_CONST).s32(SCRATCH_KEY).byte(OP_LOCAL_GET).u32(keyLo).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(SCRATCH_KEY).byte(OP_LOCAL_GET).u32(keyHi).byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(SCRATCH_KEY).byte(OP_I32_CONST).s32(8);
+  w.byte(OP_CALL).u32(rt(FN_RHO_HASH));
+  w.byte(OP_LOCAL_SET).u32(dst);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(dst).byte(OP_I32_CONST).s32(2).byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(2).byte(OP_LOCAL_SET).u32(dst);
+  w.byte(OP_END);
+}
+
+/**
+ * Push 1 when the key held by `a` equals the incoming (kLo, kHi) key. Side `a`
+ * is either a slot address (its key lives at +4/+8) or two local indices. The
+ * key mode picks the comparison: 1 = string objects compared inline, 2 = Bytes
+ * objects compared through their indirect buffers, 0 = the raw (lo, hi) words.
+ */
+function emitKeyEq64(
+  w: ByteWriter,
+  a: { slot: number } | { lo: number; hi: number },
+  kLo: number,
+  kHi: number,
+  isStr: number,
+): void {
+  const pushALo = (): void => {
+    if ("slot" in a) {
+      w.byte(OP_LOCAL_GET).u32(a.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY);
+    } else {
+      w.byte(OP_LOCAL_GET).u32(a.lo);
+    }
+  };
+  const pushAHi = (): void => {
+    if ("slot" in a) {
+      w.byte(OP_LOCAL_GET).u32(a.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY + 4);
+    } else {
+      w.byte(OP_LOCAL_GET).u32(a.hi);
+    }
+  };
+  w.byte(OP_LOCAL_GET).u32(isStr).byte(OP_I32_CONST).s32(1).byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(ValType.I32);
+  pushALo();
+  w.byte(OP_LOCAL_GET).u32(kLo).byte(OP_CALL).u32(rt(FN_RHO_STR_EQ_BORROW));
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(isStr).byte(OP_IF).byte(ValType.I32);
+  pushALo();
+  w.byte(OP_LOCAL_GET).u32(kLo).byte(OP_CALL).u32(rt(FN_RHO_BYTES_EQ_BORROW));
+  w.byte(OP_ELSE);
+  pushALo();
+  w.byte(OP_LOCAL_GET).u32(kLo).byte(OP_I32_EQ);
+  pushAHi();
+  w.byte(OP_LOCAL_GET).u32(kHi).byte(OP_I32_EQ);
+  w.byte(OP_I32_AND);
+  w.byte(OP_END);
+  w.byte(OP_END);
+}
+
+/** Load cap, data and used from the collection object's payload. */
+function emitHtLoadHeader(w: ByteWriter, L: HtInsertLocals): void {
+  w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_I32_LOAD).u32(2).u32(HT_CAP).byte(OP_LOCAL_SET).u32(L.cap);
+  w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_I32_LOAD).u32(2).u32(HT_DATA).byte(OP_LOCAL_SET).u32(L.data);
+  w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_I32_LOAD).u32(2).u32(HT_USED).byte(OP_LOCAL_SET).u32(L.used);
+}
+
+/**
+ * Linear probe for the (kLo, kHi) key with cached hash `h`. Afterwards either
+ * `found` = 1 and `slot` addresses the matching slot, or `slot` addresses the
+ * empty slot where the scan stopped and `tomb` holds the first tombstone
+ * passed (-1 when none). An occupied slot is always followed by an empty one
+ * (used <= 0.75 * cap), so the scan terminates. `wideTable` selects the
+ * 24-byte wide-value slot stride (maps whose value is i64 or f64); the probe itself
+ * only reads ctrl and the key, whose offsets are the same in both layouts.
+ */
+function emitHtProbe(w: ByteWriter, L: HtProbeLocals, kLo: number, kHi: number, isStr: number, wideTable: boolean): void {
+  const slotSize = wideTable ? HT_SLOT_SIZE8 : HT_SLOT_SIZE;
+  w.byte(OP_LOCAL_GET).u32(L.h).byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.idx);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L.found);
+  w.byte(OP_I32_CONST).s32(-1).byte(OP_LOCAL_SET).u32(L.tomb);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L.data).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.slot);
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL).byte(OP_LOCAL_SET).u32(L.ctrl);
+  // Empty slot: the key is not in the table.
+  w.byte(OP_LOCAL_GET).u32(L.ctrl).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  // Cached hash match: compare the full keys before believing it.
+  w.byte(OP_LOCAL_GET).u32(L.ctrl).byte(OP_LOCAL_GET).u32(L.h).byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitKeyEq64(w, { slot: L.slot }, kLo, kHi, isStr);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(L.found);
+  w.byte(OP_BR).u32(3); // break: if(eq) < if(hash) < loop < block
+  w.byte(OP_END);
+  w.byte(OP_END);
+  // Remember the first tombstone on the way.
+  w.byte(OP_LOCAL_GET).u32(L.ctrl).byte(OP_I32_CONST).s32(1).byte(OP_I32_EQ);
+  w.byte(OP_LOCAL_GET).u32(L.tomb).byte(OP_I32_CONST).s32(0).byte(OP_I32_LT_S);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L.idx).byte(OP_LOCAL_SET).u32(L.tomb);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.idx);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+}
+
+/**
+ * The insert path's growth step, for a probe that found no tombstone: when
+ * (used + 1) would pass the 0.75 load factor, double the table, rehash every
+ * live slot (tombstones are dropped, `used` becomes the live count) and
+ * re-probe so `idx` addresses a free slot for `h`. `cap`/`data`/`used` and the
+ * object header are updated in place. `valueSlot` selects the 24-byte wide
+ * slot layout (8-byte value at +16, word or wide load/store by its Wasm type)
+ * over the 16-byte word-slot one.
+ */
+function emitHtGrow(w: ByteWriter, L: HtInsertLocals, valueSlot: SlotWidth): void {
+  const vWide = valueSlot.size === 8;
+  const slotSize = vWide ? HT_SLOT_SIZE8 : HT_SLOT_SIZE;
+  // if (used + 1) * 4 > cap * 3
+  w.byte(OP_LOCAL_GET).u32(L.used).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_CONST).s32(4).byte(OP_I32_MUL);
+  w.byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(HT_LOAD_FACTOR_NUM).byte(OP_I32_MUL);
+  w.byte(OP_I32_GT_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+
+  // newCap = cap * 2; newData = raw_alloc(newCap * slotSize) — zero-filled.
+  w.byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(2).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(L.newCap);
+  w.byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(L.newData);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L.live);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L.i);
+
+  // Rehash: copy each live old slot into its place in the new table.
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L.i).byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L.data).byte(OP_LOCAL_GET).u32(L.i).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.rslot);
+  w.byte(OP_LOCAL_GET).u32(L.rslot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL).byte(OP_LOCAL_SET).u32(L.rctrl);
+  // Live slot (ctrl > 1 unsigned; 0 and 1 are the sentinels)?
+  w.byte(OP_LOCAL_GET).u32(L.rctrl).byte(OP_I32_CONST).s32(HT_CTRL_LIVE - 1).byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // Find an empty slot in the new table from the cached hash.
+  w.byte(OP_LOCAL_GET).u32(L.rctrl).byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.j);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L.newData).byte(OP_LOCAL_GET).u32(L.j).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.dslot);
+  w.byte(OP_LOCAL_GET).u32(L.dslot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L.j).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.j);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  // Copy the slot: ctrl word, then the 8-byte key, then the value.
+  w.byte(OP_LOCAL_GET).u32(L.dslot).byte(OP_LOCAL_GET).u32(L.rctrl).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_LOCAL_GET).u32(L.dslot).byte(OP_LOCAL_GET).u32(L.rslot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_KEY);
+  w.byte(OP_LOCAL_GET).u32(L.dslot).byte(OP_LOCAL_GET).u32(L.rslot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY + 4).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_KEY + 4);
+  if (vWide) {
+    const ld = loadOp(valueSlot.wasm);
+    const st = storeOp(valueSlot.wasm);
+    w.byte(OP_LOCAL_GET).u32(L.dslot).byte(OP_LOCAL_GET).u32(L.rslot).byte(ld.op).u32(ld.align).u32(HT_SLOT_VAL).byte(st.op).u32(st.align).u32(HT_SLOT_VAL);
+  } else {
+    w.byte(OP_LOCAL_GET).u32(L.dslot).byte(OP_LOCAL_GET).u32(L.rslot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_VAL).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_VAL);
+  }
+  w.byte(OP_LOCAL_GET).u32(L.live).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.live);
+  w.byte(OP_END); // end if live slot
+  w.byte(OP_LOCAL_GET).u32(L.i).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.i);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+
+  // The old slot array (cap * slotSize bytes) goes back to its free list.
+  w.byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(L.i);
+  emitFreeListPush(w, L.data, L.i, L.j, L.cap);
+
+  // Install the new table; tombstones are gone, so used = live.
+  w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_I32_STORE).u32(2).u32(HT_CAP);
+  w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_LOCAL_GET).u32(L.newData).byte(OP_I32_STORE).u32(2).u32(HT_DATA);
+  w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_LOCAL_GET).u32(L.live).byte(OP_I32_STORE).u32(2).u32(HT_USED);
+  w.byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_LOCAL_SET).u32(L.cap);
+  w.byte(OP_LOCAL_GET).u32(L.newData).byte(OP_LOCAL_SET).u32(L.data);
+  w.byte(OP_LOCAL_GET).u32(L.live).byte(OP_LOCAL_SET).u32(L.used);
+
+  // Re-probe: the fresh table has no tombstones, so find the first empty slot.
+  w.byte(OP_LOCAL_GET).u32(L.h).byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.idx);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L.data).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.slot);
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.idx);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+
+  w.byte(OP_END); // end load-factor check
+}
+
+/**
+ * Write the new entry: at the first tombstone when one was passed (the slot
+ * count `used` is unchanged), else at the empty slot the probe stopped at
+ * (`used` + 1). `len` counts live entries and grows either way. A wide
+ * `valueSlot` stores the value at its full width (same +12 offset, 24-byte
+ * slot stride).
+ */
+function emitHtWriteEntry(w: ByteWriter, L: HtInsertLocals, kLo: number, kHi: number, val: number | null, valueSlot: SlotWidth): void {
+  const vWide = valueSlot.size === 8;
+  const valOffset = HT_SLOT_VAL;
+  w.byte(OP_LOCAL_GET).u32(L.tomb).byte(OP_I32_CONST).s32(0).byte(OP_I32_GE_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L.tomb).byte(OP_LOCAL_SET).u32(L.idx);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(L.data).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_CONST).s32(vWide ? HT_SLOT_SIZE8 : HT_SLOT_SIZE).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.slot);
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_LOCAL_GET).u32(L.h).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_LOCAL_GET).u32(kLo).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_KEY);
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_LOCAL_GET).u32(kHi).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_KEY + 4);
+  if (val !== null) {
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_LOCAL_GET).u32(val);
+    if (vWide) {
+      const st = storeOp(valueSlot.wasm);
+      w.byte(st.op).u32(st.align).u32(valOffset);
+    } else {
+      w.byte(OP_I32_STORE).u32(2).u32(valOffset);
+    }
+  } else {
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(valOffset);
+  }
+  // len += 1
+  w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_LOCAL_GET).u32(L.obj).byte(OP_I32_LOAD).u32(2).u32(HT_LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
+  // An empty-slot insert occupies one more slot; a tombstone reuse does not.
+  w.byte(OP_LOCAL_GET).u32(L.tomb).byte(OP_I32_CONST).s32(0).byte(OP_I32_LT_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L.used).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.used);
+  w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_LOCAL_GET).u32(L.used).byte(OP_I32_STORE).u32(2).u32(HT_USED);
+  w.byte(OP_END);
+}
+
+/**
+ * Emit the body shared by `rho_map_new(typeTag)`, `rho_map_new8(typeTag)` and
+ * `rho_set_new(typeTag)`: a 32-byte object { len, cap, data, used, slotSize }
+ * over an 8-slot zero-filled table. `wideTable` allocates the map's initial
+ * slots at the 24-byte wide-value size — every later write in that table uses
+ * the same stride, so the initial allocation must match or early inserts
+ * would run off the slot array.
+ */
+function emitHashTableNewBody(wideTable: boolean): Uint8Array {
+  // param: 0 = typeTag; local: 1 = ptr
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  const slotSize = wideTable ? HT_SLOT_SIZE8 : HT_SLOT_SIZE;
+  w.byte(OP_I32_CONST).s32(HT_OBJ_SIZE).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(HT_INIT_CAP).byte(OP_I32_STORE).u32(2).u32(HT_CAP);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(HT_INIT_CAP * slotSize).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(HT_DATA);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_USED);
+  // Record the slot size for every walker: the drop disposal reads it, since
+  // the type tag says which of key/value are heap but not the slot width.
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_SIZE_FIELD);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit the body shared by the snapshot helpers `rho_set_elems`,
+ * `rho_map_keys` and `rho_map_values`:
+ *
+ *   (obj: i32, elemHeap: i32, arrTag: i32) -> i32
+ *
+ * The result is a fresh array (built with `arrNew`) holding every live entry
+ * of the table in slot order — hash-table order, deliberately unspecified —
+ * pushed with `arrPush` (absolute function indices: the word-slot pair for
+ * 4-byte entries, or the wide pair matching the entry's Wasm type when the
+ * entries are 8-byte scalars).
+ * Two widths are independent here: `entry` is the Wasm width of the snapshot
+ * element (the map key / set element / map value being copied out), while
+ * `wideTable` says whether the table being walked uses the 24-byte wide-value
+ * slot layout (a map whose value is i64 or f64). Set elements and map keys ride the
+ * 8-byte key field of their slot in either layout; a wide map value lives at
+ * +16. Heap-typed entries are `rho_dup`'d into the array, so the snapshot
+ * holds its own strong references (wide entries are scalars — no dup); the
+ * receiver is dropped like in every other hash-table helper — unless
+ * `dropReceiver` is false (the `_b` borrowed variants, picked by the RC pass
+ * when the caller provably keeps ownership of the receiver). Empty slots
+ * (control 0) and tombstones (control 1) hold nothing and are skipped.
+ */
+function emitHashTableSnapshotBody(pickKey: boolean, entry: SlotWidth, wideTable: boolean, arrNew: number, arrPush: number, dropReceiver = true): Uint8Array {
+  // params: 0 = obj, 1 = elemHeap, 2 = arrTag
+  // locals: 3 = arr, 4 = cap, 5 = data, 6 = i, 7 = slot, 8 = entry (entry width)
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(entry.wasm)]));
+  const slotStride = wideTable ? HT_SLOT_SIZE8 : HT_SLOT_SIZE;
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(arrNew).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_CAP).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_DATA).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  // slot = data + i * slotStride
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_CONST).s32(slotStride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  // Advance the cursor BEFORE any skip branch below: both the empty/tombstone
+  // skip and the fall-through rejoin at the loop head, and a skip that
+  // bypassed the increment would spin forever on the first empty slot.
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(6);
+  // skip the slot unless its control word marks a live entry (> 1 unsigned)
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_I32_CONST).s32(HT_CTRL_LIVE - 1);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(0);
+  // entry = pickKey ? slot.key : slot.val; an 8-byte entry loads the full 8
+  // bytes (a set element or map key rides the key field; a wide map value
+  // lives at +16 in the wide layout).
+  if (entry.size === 8) {
+    const ld = loadOp(entry.wasm);
+    w.byte(OP_LOCAL_GET).u32(7).byte(ld.op).u32(ld.align).u32(pickKey ? HT_SLOT_KEY : HT_SLOT_VAL).byte(OP_LOCAL_SET).u32(8);
+  } else {
+    w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_LOAD).u32(2).u32(pickKey ? HT_SLOT_KEY : HT_SLOT_VAL).byte(OP_LOCAL_SET).u32(8);
+  }
+  if (entry.size === 4) {
+    // heap entry: bump its refcount so the array owns its own strong
+    // reference. rho_dup pops one copy and bumps the count; the leftover
+    // stack copy goes back into the local so the void if-block ends with an
+    // empty stack. (Wide entries only ever carry scalars: no dup needed.)
+    w.byte(OP_LOCAL_GET).u32(1).byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(8).byte(OP_LOCAL_GET).u32(8).byte(OP_CALL).u32(rt(FN_RHO_DUP)).byte(OP_LOCAL_SET).u32(8);
+    w.byte(OP_END);
+  }
+  // push takes ownership of the entry and of a dup'd array reference
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+  w.byte(OP_LOCAL_GET).u32(8).byte(OP_CALL).u32(arrPush);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  // The receiver was handed over: release it (borrowed variants keep it).
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_map_set(m, kLo, kHi, v, kStr, kHeap, vHeap)`; `v` rides `valueSlot`'s width. */
+function emitRhoMapSetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Array {
+  const vWide = valueSlot.size === 8;
+  // params: 0=m, 1=kLo, 2=kHi, 3=v (i32 | i64 | f64), 4=kStr, 5=kHeap, 6=vHeap
+  // locals: 7=h, 8=cap, 9=data, 10=idx, 11=slot, 12=ctrl, 13=tomb, 14=found, 15=eq,
+  //         16=newCap, 17=newData, 18=i, 19=used, 20=live, 21=j, 22=rslot, 23=rctrl, 24=dslot
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(18).fill(ValType.I32)));
+  const L: HtInsertLocals = {
+    obj: 0, h: 7, cap: 8, data: 9, idx: 10, slot: 11, ctrl: 12, tomb: 13, found: 14, eq: 15,
+    newCap: 16, newData: 17, i: 18, used: 19, live: 20, j: 21, rslot: 22, rctrl: 23, dslot: 24,
+  };
+
+  emitComputeKeyHash(w, 1, 2, 4, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, 2, 4, vWide);
+
+  // Found: overwrite the value; the old value dies (heap — an 8-byte value is
+  // always scalar, so the wide body omits this branch), then the incoming key
+  // (heap — the table keeps the key it already holds), then the receiver.
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  if (!vWide) {
+    w.byte(OP_LOCAL_GET).u32(6).byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_VAL).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+    w.byte(OP_END);
+  }
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_LOCAL_GET).u32(3);
+  if (vWide) {
+    const st = storeOp(valueSlot.wasm);
+    w.byte(st.op).u32(st.align).u32(HT_SLOT_VAL);
+  } else {
+    w.byte(OP_I32_STORE).u32(2).u32(HT_SLOT_VAL);
+  }
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // Not found: grow first if an empty-slot insert would pass the load factor.
+  w.byte(OP_LOCAL_GET).u32(L.tomb).byte(OP_I32_CONST).s32(0).byte(OP_I32_LT_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitHtGrow(w, L, valueSlot);
+  w.byte(OP_END);
+
+  emitHtWriteEntry(w, L, 1, 2, 3, valueSlot);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_map_get(m, kLo, kHi, kStr, kHeap, vHeap, optTypeId, optSize) ->
+ * optPtr`. A wide `valueSlot` loads the value through its Wasm type and lands
+ * it in the Option's 8-byte payload slot at +16 (I64/F64_STORE align 3); the
+ * narrow body stores a word. The Option layout is the same either way: the
+ * single-payload variant puts its first slot at +16.
+ */
+function emitRhoMapGetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Array {
+  const vWide = valueSlot.size === 8;
+  // params: 0=m, 1=kLo, 2=kHi, 3=kStr, 4=kHeap, 5=vHeap, 6=optTypeId, 7=optSize
+  // locals: 8=h, 9=cap, 10=data, 11=idx, 12=slot, 13=ctrl, 14=tomb, 15=found, 16=eq,
+  //         17=opt, 18=val (slot width), 19=used
+  const w = new ByteWriter();
+  // Locals 8..19: nine probe words (h..eq), opt, val (slot width), used.
+  w.raw(encodeLocals(
+    vWide
+      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32]
+      : new Array(12).fill(ValType.I32),
+  ));
+  const L: HtInsertLocals = {
+    obj: 0, h: 8, cap: 9, data: 10, idx: 11, slot: 12, ctrl: 13, tomb: 14, found: 15, eq: 16,
+    used: 19, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+  };
+
+  // The Option is allocated up front; variant tag 1 (None) is its default.
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(6).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(17);
+  w.byte(OP_LOCAL_GET).u32(17).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(12);
+
+  emitComputeKeyHash(w, 1, 2, 3, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, 2, 3, vWide);
+
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  if (vWide) {
+    const ld = loadOp(valueSlot.wasm);
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(ld.op).u32(ld.align).u32(HT_SLOT_VAL).byte(OP_LOCAL_SET).u32(18);
+  } else {
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_VAL).byte(OP_LOCAL_SET).u32(18);
+    // Heap value: bump its refcount; the table keeps its own. (An 8-byte value
+    // is always scalar, so the wide body omits this branch.)
+    w.byte(OP_LOCAL_GET).u32(5).byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(18).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    w.byte(OP_END);
+  }
+  w.byte(OP_LOCAL_GET).u32(17).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(12); // Some
+  w.byte(OP_LOCAL_GET).u32(17).byte(OP_LOCAL_GET).u32(18);
+  if (vWide) {
+    const st = storeOp(valueSlot.wasm);
+    w.byte(st.op).u32(st.align).u32(16);
+  } else {
+    w.byte(OP_I32_STORE).u32(2).u32(16);
+  }
+  w.byte(OP_END);
+
+  // The key argument was handed over on every path: always release it.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_LOCAL_GET).u32(17).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_map_has(m, kLo, kHi, kStr, kHeap) -> i32` (set_has shares it).
+ * `wideTable` only picks the slot stride: wide-value maps lay their slots out
+ * at 24 bytes, and the probe must walk the same grid the insert path wrote.
+ */
+function emitRhoMapHasBody(wideTable: boolean, dropReceiver = true): Uint8Array {
+  // params: 0=m, 1=kLo, 2=kHi, 3=kStr, 4=kHeap
+  // locals: 5=h, 6=cap, 7=data, 8=idx, 9=slot, 10=ctrl, 11=tomb, 12=found, 13=eq, 14=used
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(10).fill(ValType.I32)));
+  const L: HtInsertLocals = {
+    obj: 0, h: 5, cap: 6, data: 7, idx: 8, slot: 9, ctrl: 10, tomb: 11, found: 12, eq: 13,
+    used: 14, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+  };
+
+  emitComputeKeyHash(w, 1, 2, 3, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, 2, 3, wideTable);
+
+  // The key argument was handed over on every path: always release it.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_map_remove(m, kLo, kHi, kStr, kHeap, vHeap) -> i32` (bool). */
+function emitRhoMapRemoveBody(wideTable: boolean, dropReceiver = true): Uint8Array {
+  // params: 0=m, 1=kLo, 2=kHi, 3=kStr, 4=kHeap, 5=vHeap
+  // locals: 6=h, 7=cap, 8=data, 9=idx, 10=slot, 11=ctrl, 12=tomb, 13=found, 14=eq, 15=used
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(10).fill(ValType.I32)));
+  const L: HtInsertLocals = {
+    obj: 0, h: 6, cap: 7, data: 8, idx: 9, slot: 10, ctrl: 11, tomb: 12, found: 13, eq: 14,
+    used: 15, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+  };
+
+  emitComputeKeyHash(w, 1, 2, 3, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, 2, 3, wideTable);
+
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  // Release the entry's heap parts, tombstone the slot, count it out of len.
+  // (A wide value is always scalar: the vHeap drop only exists in the narrow
+  // body, where the value word sits at +12.)
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  if (!wideTable) {
+    w.byte(OP_LOCAL_GET).u32(5).byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_VAL).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+    w.byte(OP_END);
+  }
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
+  w.byte(OP_END);
+  // The incoming key was handed over on every path: always release it.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_set_add(s, eLo, eHi, eStr, eHeap)`. */
+function emitRhoSetAddBody(dropReceiver = true): Uint8Array {
+  // params: 0=s, 1=eLo, 2=eHi, 3=eStr, 4=eHeap
+  // locals: 5=h, 6=cap, 7=data, 8=idx, 9=slot, 10=ctrl, 11=tomb, 12=found, 13=eq,
+  //         14=newCap, 15=newData, 16=i, 17=used, 18=live, 19=j, 20=rslot, 21=rctrl, 22=dslot
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(18).fill(ValType.I32)));
+  const L: HtInsertLocals = {
+    obj: 0, h: 5, cap: 6, data: 7, idx: 8, slot: 9, ctrl: 10, tomb: 11, found: 12, eq: 13,
+    newCap: 14, newData: 15, i: 16, used: 17, live: 18, j: 19, rslot: 20, rctrl: 21, dslot: 22,
+  };
+
+  emitComputeKeyHash(w, 1, 2, 3, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, 2, 3, false);
+
+  // Already present: the incoming element dies, the receiver is consumed.
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  w.byte(OP_LOCAL_GET).u32(L.tomb).byte(OP_I32_CONST).s32(0).byte(OP_I32_LT_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitHtGrow(w, L, WORD_SLOT); // set elements ride the key field: always word slots
+  w.byte(OP_END);
+
+  emitHtWriteEntry(w, L, 1, 2, null, WORD_SLOT);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_set_has(s, eLo, eHi, eStr, eHeap) -> i32`: identical to map_has. */
+function emitRhoSetHasBody(dropReceiver = true): Uint8Array {
+  return emitRhoMapHasBody(false, dropReceiver); // set tables always use word slots
+}
+
+/** Emit `rho_set_remove(s, eLo, eHi, eStr, eHeap) -> i32` (bool). */
+function emitRhoSetRemoveBody(dropReceiver = true): Uint8Array {
+  // params: 0=s, 1=eLo, 2=eHi, 3=eStr, 4=eHeap
+  // locals: 5=h, 6=cap, 7=data, 8=idx, 9=slot, 10=ctrl, 11=tomb, 12=found, 13=eq, 14=used
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(10).fill(ValType.I32)));
+  const L: HtInsertLocals = {
+    obj: 0, h: 5, cap: 6, data: 7, idx: 8, slot: 9, ctrl: 10, tomb: 11, found: 12, eq: 13,
+    used: 14, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+  };
+
+  emitComputeKeyHash(w, 1, 2, 3, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, 2, 3, false);
+
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
+  w.byte(OP_END);
+  // The incoming element was handed over on every path: always release it.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Clamp the i32 sitting on the operand stack into 0..255, using `dst` as
+ * scratch storage. Used by the float-to-byte cast after a saturating
+ * truncation to i32.
+ */
+function clamp0To255(w: ByteWriter, dst: number): void {
+  w.byte(OP_LOCAL_SET).u32(dst);
+  // Low clamp: dst = dst < 0 ? 0 : dst  (select: cond != 0 picks the first value)
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_LOCAL_GET).u32(dst);
+  w.byte(OP_LOCAL_GET).u32(dst);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_LT_S);
+  w.byte(OP_SELECT);
+  w.byte(OP_LOCAL_SET).u32(dst);
+  // High clamp: dst = dst > 255 ? 255 : dst
+  w.byte(OP_I32_CONST).s32(255);
+  w.byte(OP_LOCAL_GET).u32(dst);
+  w.byte(OP_LOCAL_GET).u32(dst);
+  w.byte(OP_I32_CONST).s32(255);
+  w.byte(OP_I32_GT_S);
+  w.byte(OP_SELECT);
+  w.byte(OP_LOCAL_SET).u32(dst);
+}
+
+class FuncEmitter {
+  private readonly fn: IrFunc;
+  private readonly funcIndices: Map<string, number>;
+  /** Shared type table, for call_indirect signature indices. */
+  private readonly types: TypeTable;
+  private readonly wasmLocalOf = new Map<number, number>();
+  private readonly localTypes: number[] = [];
+  private readonly w = new ByteWriter();
+  /** Current control-block depth relative to the function body. */
+  private depth = 0;
+  /** Stack of enclosing while-loops recording block depths for break/continue. */
+  private readonly loops: { breakDepth: number; continueDepth: number }[] = [];
+
+  constructor(fn: IrFunc, funcIndices: Map<string, number>, types: TypeTable) {
+    this.fn = fn;
+    this.funcIndices = funcIndices;
+    this.types = types;
+
+    // Assign Wasm local indices: params first (skipping unit params), then non-param locals.
+    let nextIdx = 0;
+    for (const p of fn.params) {
+      if (p.wasm !== "none") {
+        this.wasmLocalOf.set(p.index, nextIdx++);
+      }
+    }
+    for (const l of fn.locals) {
+      if (l.isParam) continue;
+      if (l.wasm !== "none") {
+        this.wasmLocalOf.set(l.index, nextIdx++);
+        this.localTypes.push(valTypeByte(l.wasm));
+      }
+    }
+  }
+
+  private wIdx(irLocalIndex: number): number | undefined {
+    return this.wasmLocalOf.get(irLocalIndex);
+  }
+
+  private isHeap(irLocalIndex: number): boolean {
+    return this.fn.locals[irLocalIndex]?.heap === true;
+  }
+
+  private zeroIfHeap(irLocalIndex: number): void {
+    if (!this.isHeap(irLocalIndex)) return;
+    const idx = this.wIdx(irLocalIndex);
+    if (idx === undefined) return;
+    this.w.byte(OP_I32_CONST).s32(0);
+    this.w.byte(OP_LOCAL_SET).u32(idx);
+  }
+
+  emit(): Uint8Array {
+    this.w.raw(encodeLocals(this.localTypes));
+    this.emitList(this.fn.body);
+    this.w.byte(OP_END);
+    return this.w.bytes;
+  }
+
+  /**
+   * Emit `instrs` as wasm bytes. Driven by an explicit work stack: lowered
+   * match arms nest one `if` per arm, so a recursive walk would overflow the
+   * compiler stack on very large matches. `if`/`while` instructions push
+   * their branch lists plus the marker steps that emit the surrounding
+   * `else`/`end` bytes, producing exactly the byte sequence the recursive
+   * form produced — `depth` and `loops` are read at marker time, so relative
+   * branch offsets stay identical.
+   */
+  private emitList(instrs: IrInstr[]): void {
+    const stack: EmitStep[] = [{ kind: "list", instrs, i: 0 }];
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1]!;
+      if (top.kind === "list") {
+        if (top.i >= top.instrs.length) {
+          stack.pop();
+          continue;
+        }
+        const instr = top.instrs[top.i++]!;
+        switch (instr.k) {
+          case "if": {
+            const cond = this.wIdx(instr.cond);
+            if (cond === undefined) break;
+            this.w.byte(OP_LOCAL_GET).u32(cond);
+            this.w.byte(OP_IF).byte(BLOCK_VOID);
+            this.depth++;
+            // Top of stack runs first: then-list, else marker, else list, end.
+            stack.push({ kind: "endIf" });
+            if (instr.else.length > 0) {
+              stack.push({ kind: "list", instrs: instr.else, i: 0 });
+              stack.push({ kind: "elseMark" });
+            }
+            stack.push({ kind: "list", instrs: instr.then, i: 0 });
+            break;
+          }
+          case "while": {
+            const cond = this.wIdx(instr.cond);
+            if (cond === undefined) break;
+            this.w.byte(OP_BLOCK).byte(BLOCK_VOID);
+            this.depth++;
+            const breakDepth = this.depth;
+            this.w.byte(OP_LOOP).byte(BLOCK_VOID);
+            this.depth++;
+            const continueDepth = this.depth;
+            this.loops.push({ breakDepth, continueDepth });
+            // Execution order: condition list, condition test, body list,
+            // back-edge, loop/block ends.
+            stack.push({ kind: "endWhile" });
+            stack.push({ kind: "brCont" });
+            stack.push({ kind: "list", instrs: instr.body, i: 0 });
+            stack.push({ kind: "condTest", cond });
+            stack.push({ kind: "list", instrs: instr.condInstrs, i: 0 });
+            break;
+          }
+          default:
+            this.emitInstr(instr);
+        }
+        continue;
+      }
+      stack.pop();
+      switch (top.kind) {
+        case "elseMark":
+          this.w.byte(OP_ELSE);
+          break;
+        case "endIf":
+          this.depth--;
+          this.w.byte(OP_END);
+          break;
+        case "condTest":
+          this.w.byte(OP_LOCAL_GET).u32(top.cond);
+          this.w.byte(OP_I32_EQZ);
+          this.w.byte(OP_BR_IF).u32(1); // break out of outer block
+          break;
+        case "brCont":
+          this.w.byte(OP_BR).u32(0); // continue loop
+          break;
+        case "endWhile":
+          this.loops.pop();
+          this.depth--;
+          this.w.byte(OP_END); // end loop
+          this.depth--;
+          this.w.byte(OP_END); // end block
+          break;
+      }
+    }
+  }
+
+  private emitInstr(instr: IrInstr): void {
+    const w = this.w;
+    switch (instr.k) {
+      case "const": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        switch (instr.wasm) {
+          case "i32":
+            w.byte(OP_I32_CONST).s32(Number(instr.value));
+            break;
+          case "i64":
+            w.byte(OP_I64_CONST).s64(
+              typeof instr.value === "bigint" ? instr.value : BigInt(instr.value),
+            );
+            break;
+          case "f32":
+            w.byte(OP_F32_CONST).f32(Number(instr.value));
+            break;
+          case "f64":
+            w.byte(OP_F64_CONST).f64(Number(instr.value));
+            break;
+        }
+        w.byte(OP_LOCAL_SET).u32(dst);
+        return;
+      }
+
+      case "loadStaticString": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        // A plain pointer to the immortal pool object: no call, no allocation.
+        w.byte(OP_I32_CONST).s32(STRING_POOL_BASE + instr.dataOffset);
+        w.byte(OP_LOCAL_SET).u32(dst);
+        return;
+      }
+
+      case "concatN": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        for (const piece of instr.pieces) {
+          w.byte(OP_LOCAL_GET).u32(piece);
+        }
+        w.byte(OP_CALL).u32(this.concatNArity(instr));
+        w.byte(OP_LOCAL_SET).u32(dst);
+        return;
+      }
+
+      case "allocStruct": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        w.byte(OP_I32_CONST).s32(instr.size);
+        w.byte(OP_I32_CONST).s32(instr.typeId);
+        w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        w.byte(OP_LOCAL_SET).u32(dst);
+
+        for (const field of instr.fields) {
+          const src = this.wIdx(field.src);
+          if (src === undefined) continue;
+          const st = storeOp(field.wasm);
+          w.byte(OP_LOCAL_GET).u32(dst);
+          w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(st.op).u32(st.align).u32(field.offset);
+          this.zeroIfHeap(field.src);
+        }
+        return;
+      }
+
+      case "allocEnum": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        w.byte(OP_I32_CONST).s32(instr.size);
+        w.byte(OP_I32_CONST).s32(instr.typeId);
+        w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        w.byte(OP_LOCAL_SET).u32(dst);
+
+        // Store variant tag at TYPE_TAG_OFFSET + 4
+        w.byte(OP_LOCAL_GET).u32(dst);
+        w.byte(OP_I32_CONST).s32(instr.variantTag);
+        w.byte(OP_I32_STORE).u32(2).u32(TYPE_TAG_OFFSET + 4);
+
+        for (const payload of instr.payloads) {
+          const src = this.wIdx(payload.src);
+          if (src === undefined) continue;
+          const st = storeOp(payload.wasm);
+          w.byte(OP_LOCAL_GET).u32(dst);
+          w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(st.op).u32(st.align).u32(payload.offset);
+          this.zeroIfHeap(payload.src);
+        }
+        return;
+      }
+
+      case "loadLocal": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        w.byte(OP_LOCAL_GET).u32(src);
+        w.byte(OP_LOCAL_SET).u32(dst);
+        return;
+      }
+
+      case "dup": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        const weak = isWeak(this.fn.locals[instr.src]!.type);
+        w.byte(OP_LOCAL_GET).u32(src);
+        w.byte(OP_LOCAL_TEE).u32(dst);
+        w.byte(OP_CALL).u32(rt(weak ? FN_RHO_WEAK_DUP : FN_RHO_DUP));
+        return;
+      }
+
+      case "dupReg": {
+        const reg = this.wIdx(instr.reg);
+        if (reg === undefined) return;
+        const weak = isWeak(this.fn.locals[instr.reg]!.type);
+        w.byte(OP_LOCAL_GET).u32(reg);
+        w.byte(OP_CALL).u32(rt(weak ? FN_RHO_WEAK_DUP : FN_RHO_DUP));
+        return;
+      }
+
+      case "storeLocal": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        w.byte(OP_LOCAL_GET).u32(src);
+        w.byte(OP_LOCAL_SET).u32(dst);
+        if (instr.dst !== instr.src) {
+          this.zeroIfHeap(instr.src);
+        }
+        return;
+      }
+
+      case "declareLocal": {
+        const local = this.wIdx(instr.local);
+        if (local === undefined) return;
+        if (instr.init !== undefined) {
+          const init = this.wIdx(instr.init);
+          if (init !== undefined) {
+            w.byte(OP_LOCAL_GET).u32(init);
+            w.byte(OP_LOCAL_SET).u32(local);
+            if (instr.local !== instr.init) {
+              this.zeroIfHeap(instr.init);
+            }
+          }
+        } else if (this.isHeap(instr.local)) {
+          w.byte(OP_I32_CONST).s32(0);
+          w.byte(OP_LOCAL_SET).u32(local);
+        }
+        return;
+      }
+
+      case "binop": {
+        const dst = this.wIdx(instr.dst);
+        const lhs = this.wIdx(instr.lhs);
+        const rhs = this.wIdx(instr.rhs);
+        if (dst === undefined || lhs === undefined || rhs === undefined) return;
+        w.byte(OP_LOCAL_GET).u32(lhs);
+        w.byte(OP_LOCAL_GET).u32(rhs);
+        w.byte(binOpOpcode(instr.op, instr.wasm));
+        if (instr.mask) {
+          // Byte masking law: keep only the low 8 bits of a byte result.
+          w.byte(OP_I32_CONST).s32(255);
+          w.byte(OP_I32_AND);
+        }
+        w.byte(OP_LOCAL_SET).u32(dst);
+        return;
+      }
+
+      case "unop": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        if (instr.op === "not") {
+          w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(OP_I32_EQZ);
+          w.byte(OP_LOCAL_SET).u32(dst);
+        } else {
+          // numeric negation
+          switch (instr.wasm) {
+            case "i32":
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_LOCAL_GET).u32(src);
+              w.byte(OP_I32_SUB);
+              break;
+            case "i64":
+              w.byte(OP_I64_CONST).s64(0n);
+              w.byte(OP_LOCAL_GET).u32(src);
+              w.byte(OP_I64_SUB);
+              break;
+            case "f32":
+              w.byte(OP_LOCAL_GET).u32(src);
+              w.byte(OP_F32_NEG);
+              break;
+            case "f64":
+              w.byte(OP_LOCAL_GET).u32(src);
+              w.byte(OP_F64_NEG);
+              break;
+          }
+          if (instr.mask) {
+            // Byte masking law: keep only the low 8 bits of a byte result.
+            w.byte(OP_I32_CONST).s32(255);
+            w.byte(OP_I32_AND);
+          }
+          w.byte(OP_LOCAL_SET).u32(dst);
+        }
+        return;
+      }
+
+      case "convertInt": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        w.byte(OP_LOCAL_GET).u32(src);
+        // i32 count widened for an i64 shift, or i64 count wrapped for an
+        // i32/byte shift; both keep the low bits the shift count uses.
+        w.byte(instr.to === "i64" ? OP_I64_EXTEND_I32_U : OP_I32_WRAP_I64);
+        w.byte(OP_LOCAL_SET).u32(dst);
+        return;
+      }
+
+      case "convert": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        const from = instr.from.kind === "prim" ? instr.from.name : undefined;
+        const to = instr.to.kind === "prim" ? instr.to.name : undefined;
+        w.byte(OP_LOCAL_GET).u32(src);
+        // `saturated` paths write `dst` themselves (the float->byte clamp needs
+        // it as scratch); every other path falls through to the final store.
+        let saturated = false;
+        switch (from) {
+          case "i32":
+            if (to === "i64") {
+              w.byte(OP_I64_EXTEND_I32_S); // i64.extend_i32_s
+            } else if (to === "f32") {
+              w.byte(OP_F32_CONVERT_I32_S); // f32.convert_i32_s
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I32_S); // f64.convert_i32_s
+            } else if (to === "byte") {
+              w.byte(OP_I32_CONST).s32(255);
+              w.byte(OP_I32_AND); // mask to the low 8 bits
+            }
+            break;
+          case "i64":
+            if (to === "i32") {
+              w.byte(OP_I32_WRAP_I64); // i32.wrap_i64
+            } else if (to === "f32") {
+              w.byte(OP_F32_CONVERT_I64_S); // f32.convert_i64_s
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I64_S); // f64.convert_i64_s
+            } else if (to === "byte") {
+              // Wrap to i32 first, then mask: the value is an integer, so the
+              // low 8 bits of the wrapped value are exactly the byte value.
+              w.byte(OP_I32_WRAP_I64);
+              w.byte(OP_I32_CONST).s32(255);
+              w.byte(OP_I32_AND);
+            }
+            break;
+          case "f32":
+            if (to === "f64") {
+              w.byte(OP_F64_PROMOTE_F32); // f64.promote_f32
+            } else if (to === "i32") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_S);
+            } else if (to === "i64") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I64_TRUNC_SAT_F32_S);
+            } else if (to === "byte") {
+              // Saturate FIRST into 0..255: trunc_sat to i32 (NaN -> 0, values
+              // clamped at the i32 bounds), then clamp to 0..255. Masking after
+              // a plain wrap instead would alias the wrapped bits: 300.9 would
+              // become 44, not 255. The clamp must see the untruncated value.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_S);
+              clamp0To255(w, dst);
+              saturated = true;
+            }
+            break;
+          case "f64":
+            if (to === "f32") {
+              w.byte(OP_F32_DEMOTE_F64); // f32.demote_f64
+            } else if (to === "i32") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_S);
+            } else if (to === "i64") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I64_TRUNC_SAT_F64_S);
+            } else if (to === "byte") {
+              // Same saturation-first rule as f32 -> byte: wrap-then-mask would
+              // turn 300.9 into 44 instead of 255.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_S);
+              clamp0To255(w, dst);
+              saturated = true;
+            }
+            break;
+          case "byte":
+            if (to === "i64") {
+              // byte is unsigned 0..255, so zero-extend into i64.
+              w.byte(OP_I64_EXTEND_I32_U); // i64.extend_i32_u
+            }
+            // byte -> i32 and byte -> char need no opcode: the i32 already
+            // holds the zero-extended value / the Latin-1 code point.
+            break;
+          case "char":
+            if (to === "byte") {
+              w.byte(OP_I32_CONST).s32(255);
+              w.byte(OP_I32_AND); // low 8 bits of the scalar value
+            }
+            // char -> i32 is the identity: the i32 holds the scalar value.
+            break;
+        }
+        // Identity casts (i32 as i32, byte as i32, char as i32, ...) move the
+        // value unchanged; rejected pairs never reach the emitter.
+        if (!saturated) {
+          w.byte(OP_LOCAL_SET).u32(dst);
+        }
+        return;
+      }
+
+      case "enumTag": {
+        const dst = this.wIdx(instr.dst);
+        const loc = this.wIdx(instr.local);
+        if (dst === undefined || loc === undefined) return;
+        w.byte(OP_LOCAL_GET).u32(loc);
+        w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET + 4);
+        w.byte(OP_LOCAL_SET).u32(dst);
+        return;
+      }
+      case "loadField":
+      case "loadPayload": {
+        const dst = this.wIdx(instr.dst);
+        const loc = this.wIdx(instr.local);
+        if (dst === undefined || loc === undefined) return;
+        const ld = loadOp(instr.wasm);
+        w.byte(OP_LOCAL_GET).u32(loc);
+        w.byte(ld.op).u32(ld.align).u32(instr.offset);
+        w.byte(OP_LOCAL_SET).u32(dst);
+        return;
+      }
+
+      case "storeField": {
+        const loc = this.wIdx(instr.local);
+        const src = this.wIdx(instr.src);
+        if (loc === undefined || src === undefined) return;
+        const st = storeOp(instr.wasm);
+        w.byte(OP_LOCAL_GET).u32(loc);
+        w.byte(OP_LOCAL_GET).u32(src);
+        w.byte(st.op).u32(st.align).u32(instr.offset);
+        this.zeroIfHeap(instr.src);
+        return;
+      }
+
+      case "dropField": {
+        const loc = this.wIdx(instr.local);
+        if (loc === undefined) return;
+        w.byte(OP_LOCAL_GET).u32(loc);
+        w.byte(OP_I32_LOAD).u32(2).u32(instr.offset);
+        w.byte(OP_CALL).u32(rt(instr.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP));
+        return;
+      }
+
+      case "drop": {
+        const loc = this.wIdx(instr.local);
+        if (loc === undefined) return;
+        const weak = isWeak(this.fn.locals[instr.local]!.type);
+        w.byte(OP_LOCAL_GET).u32(loc);
+        w.byte(OP_CALL).u32(rt(weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP));
+        w.byte(OP_I32_CONST).s32(0);
+        w.byte(OP_LOCAL_SET).u32(loc);
+        return;
+      }
+
+      case "call": {
+        const calleeIdx = this.funcIndices.get(instr.func);
+        if (calleeIdx === undefined) return;
+        for (let i = 0; i < instr.args.length; i++) {
+          const idx = this.wIdx(instr.args[i]!);
+          if (idx === undefined) continue;
+          w.byte(OP_LOCAL_GET).u32(idx);
+          // Split or widen an i64 key local to match the callee parameter.
+          switch (instr.argConv?.[i]) {
+            case "lo32":
+              w.byte(OP_I32_WRAP_I64);
+              break;
+            case "hi32":
+              w.byte(OP_I64_CONST).s64(32n);
+              w.byte(OP_I64_SHR_U);
+              w.byte(OP_I32_WRAP_I64);
+              break;
+            case "ext64":
+              w.byte(OP_I64_EXTEND_I32_U);
+              break;
+          }
+        }
+        // Ownership of heap args transfers to callee: clear caller temp slots.
+        // A borrowed receiver stays with the caller — clearing it would sever
+        // the local's own reference, so it is skipped.
+        for (let i = instr.borrowRecv === true ? 1 : 0; i < instr.args.length; i++) {
+          this.zeroIfHeap(instr.args[i]!);
+        }
+        w.byte(OP_CALL).u32(calleeIdx);
+        if (instr.dst !== undefined) {
+          const dst = this.wIdx(instr.dst);
+          if (dst !== undefined) {
+            w.byte(OP_LOCAL_SET).u32(dst);
+          }
+        } else {
+          // If callee returned a value that caller ignored, drop it from stack.
+          const calleeFn = this.calleeHasResult(instr.func);
+          if (calleeFn) {
+            w.byte(OP_DROP);
+          }
+        }
+        return;
+      }
+
+      case "allocClosure": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        w.byte(OP_I32_CONST).s32(instr.size);
+        w.byte(OP_I32_CONST).s32(instr.typeId);
+        w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        w.byte(OP_LOCAL_SET).u32(dst);
+        // Funcref-table slot of the hoisted body at +12 (renumbered when the
+        // reachability pass compacted the table).
+        w.byte(OP_LOCAL_GET).u32(dst);
+        w.byte(OP_I32_CONST).s32(this.slotRemap?.get(instr.fnSlot) ?? instr.fnSlot);
+        w.byte(OP_I32_STORE).u32(2).u32(CLOSURE_FN_SLOT_OFFSET);
+        for (const capture of instr.captures) {
+          const src = this.wIdx(capture.src);
+          if (src === undefined) continue;
+          const st = storeOp(capture.wasm);
+          w.byte(OP_LOCAL_GET).u32(dst);
+          w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(st.op).u32(st.align).u32(capture.offset);
+          this.zeroIfHeap(capture.src);
+        }
+        return;
+      }
+
+      case "callIndirect": {
+        const callee = this.wIdx(instr.callee);
+        const slot = this.wIdx(instr.slot);
+        if (callee === undefined || slot === undefined) return;
+        // The static signature (env first) selects the type index; it was
+        // interned during the pre-pass before the type section was written.
+        const params = [ValType.I32, ...instr.paramWasm.map((t) => valTypeByte(t))];
+        const results = instr.retWasm === "none" ? [] : [valTypeByte(instr.retWasm)];
+        const typeIdx = this.types.intern(params, results);
+        // Stack shape: [env, args..., tableSlot]. call_indirect pops the
+        // element index on top, then the arguments, then the env parameter.
+        w.byte(OP_LOCAL_GET).u32(callee);
+        this.zeroIfHeap(instr.callee);
+        for (const arg of instr.args) {
+          const idx = this.wIdx(arg);
+          if (idx === undefined) continue;
+          w.byte(OP_LOCAL_GET).u32(idx);
+        }
+        for (const arg of instr.args) {
+          this.zeroIfHeap(arg);
+        }
+        w.byte(OP_LOCAL_GET).u32(slot);
+        w.byte(OP_CALL_INDIRECT).u32(typeIdx).byte(0x00); // table 0
+        if (instr.dst !== undefined) {
+          const dst = this.wIdx(instr.dst);
+          if (dst !== undefined) {
+            w.byte(OP_LOCAL_SET).u32(dst);
+          } else if (results.length > 0) {
+            w.byte(OP_DROP);
+          }
+        } else if (results.length > 0) {
+          w.byte(OP_DROP);
+        }
+        return;
+      }
+
+      // `if` and `while` are emitted by emitList's work stack (see there).
+
+      case "return": {
+        if (this.fn.wasmRet !== "none" && instr.src !== undefined) {
+          const src = this.wIdx(instr.src);
+          if (src !== undefined) {
+            w.byte(OP_LOCAL_GET).u32(src);
+            this.zeroIfHeap(instr.src);
+          }
+        }
+        w.byte(OP_RETURN);
+        return;
+      }
+
+      case "brk": {
+        const top = this.loops[this.loops.length - 1];
+        if (top !== undefined) {
+          w.byte(OP_BR).u32(this.depth - top.breakDepth);
+        }
+        return;
+      }
+
+      case "continue": {
+        const top = this.loops[this.loops.length - 1];
+        if (top !== undefined) {
+          w.byte(OP_BR).u32(this.depth - top.continueDepth);
+        }
+        return;
+      }
+
+      case "unreachable": {
+        w.byte(OP_UNREACHABLE);
+        return;
+      }
+    }
+  }
+
+  private calleeHasResult(name: string): boolean {
+    if (this.runtimeWithResult?.has(name)) return true;
+    const fn = this.allFuncs?.get(name);
+    return fn !== undefined && fn.wasmRet !== "none";
+  }
+
+  allFuncs: Map<string, IrFunc> | undefined;
+  runtimeWithResult: ReadonlySet<string> | undefined;
+  /** Shape key -> function index of the emitted rho_str_concat_n variants. */
+  concatNArities: Map<string, number> | undefined;
+  /**
+   * Old funcref-table slot -> compacted slot. Set when dead code took table
+   * slots with it; `allocClosure` constants rewrite through it so the surviving
+   * bodies name the same hoisted bodies at their new slots.
+   */
+  slotRemap: Map<number, number> | undefined;
+
+  private concatNArity(instr: Extract<IrInstr, { k: "concatN" }>): number {
+    const idx = this.concatNArities?.get(concatShapeKey(concatShapeKinds(instr)));
+    if (idx === undefined) {
+      throw new Error(`internal: no rho_str_concat_n body for ${instr.pieces.length} pieces`);
+    }
+    return idx;
+  }
+}
+
+/**
+ * Call graph of the fixed runtime helpers, keyed by the `FN_*` ordinal order
+ * of `runtimeDefs`: each entry lists the fixed helpers that helper's body
+ * calls. Demand-driven inclusion closes over this table, so a module carries
+ * only the helpers its program (or an included helper) can reach. The table
+ * is the only hand-maintained part of the scheme, and the emitter validates
+ * every included body against it before assembly (see the scan below), so a
+ * body that gains a call without the table gaining an edge fails loudly at
+ * compile time instead of producing a broken module.
+ */
+const RUNTIME_DEPS: number[][] = [
+  /* 0 rho_alloc */ [],
+  /* 1 rho_dup */ [],
+  /* 2 rho_drop */ [38, 39], // + rho_weak_drop (7) when the module has weak slots
+  /* 3 rho_alloc_string */ [0],
+  /* 4 __rho_live_objects */ [],
+  /* 5 rho_raw_alloc */ [],
+  /* 6 rho_weak_dup */ [],
+  /* 7 rho_weak_drop */ [],
+  /* 8 rho_weak_new */ [6, 2],
+  /* 9 rho_weak_upgrade */ [0, 1, 7],
+  /* 10 rho_str_eq */ [11, 2],
+  /* 11 rho_str_eq_borrow */ [],
+  /* 12 rho_str_len */ [2],
+  /* 13 rho_array_new */ [0, 5],
+  /* 14 rho_array_push */ [2, 5],
+  /* 15 rho_array_pop */ [2],
+  /* 16 rho_array_get */ [2, 1],
+  /* 17 rho_array_set */ [2],
+  /* 18 rho_array_len */ [2],
+  /* 19 rho_bytes_new */ [0, 5],
+  /* 20 rho_bytes_push */ [2, 5],
+  /* 21 rho_bytes_get */ [2],
+  /* 22 rho_bytes_len */ [2],
+  /* 23 rho_map_new */ [0, 5],
+  /* 24 rho_map_set */ [2, 32, 5, 11, 40],
+  /* 25 rho_map_get */ [0, 2, 1, 32, 11, 40],
+  /* 26 rho_map_has */ [2, 32, 11, 40],
+  /* 27 rho_map_len */ [2],
+  /* 28 rho_set_new */ [0, 5],
+  /* 29 rho_set_add */ [2, 32, 5, 11, 40],
+  /* 30 rho_set_has */ [2, 32, 11, 40],
+  /* 31 rho_set_len */ [2],
+  /* 32 rho_hash */ [],
+  /* 33 rho_map_remove */ [2, 32, 11, 40],
+  /* 34 rho_set_remove */ [2, 32, 11, 0, 40],
+  /* 35 rho_set_elems */ [13, 14, 2, 1],
+  /* 36 rho_map_keys */ [13, 14, 2, 1],
+  /* 37 rho_map_values */ [13, 14, 2, 1],
+  /* 38 __rho_drop_push */ [],
+  /* 39 __rho_drop_child */ [38],
+  /* 40 rho_bytes_eq_borrow */ [],
+];
+
+/** Does the module dispose weak-typed slots anywhere (struct fields, enum
+ * variant slots, closure captures, mutable-capture cells)? The disposal walk
+ * inside `rho_drop` references `rho_weak_drop` exactly then. */
+function moduleHasWeakSlots(module: IrModule): boolean {
+  const fieldWeak = (f: { weak?: boolean }): boolean => f.weak === true;
+  for (const s of module.structs) {
+    if (s.fields.some(fieldWeak)) return true;
+  }
+  for (const c of module.cells ?? []) {
+    if (c.fields.some(fieldWeak)) return true;
+  }
+  for (const e of module.enums) {
+    for (const v of e.variants) {
+      if (v.slots.some(fieldWeak)) return true;
+    }
+  }
+  for (const c of module.closures ?? []) {
+    if (c.captures.some(fieldWeak)) return true;
+  }
+  return false;
+}
+
+/**
+ * Emit a complete standard WebAssembly binary for `module`.
+ */
+
+/** One pending step of emitList's work stack. */
+type EmitStep =
+  /** Emit `instrs[i..]`, then pop. */
+  | { kind: "list"; instrs: IrInstr[]; i: number }
+  /** Emit the `else` opcode between an if's branches. */
+  | { kind: "elseMark" }
+  /** Close an `if` block. */
+  | { kind: "endIf" }
+  /** Emit an `if`-less while's condition test and conditional break. */
+  | { kind: "condTest"; cond: number }
+  /** Emit the while body's back-edge. */
+  | { kind: "brCont" }
+  /** Close a `while`'s loop and block. */
+  | { kind: "endWhile" };
+
+/** Every runtime helper a function calls, directly or from a nested block. */
+function collectCalled(instrs: IrInstr[], called: Set<string>): void {
+  // Explicit stack: lowered match arms nest one `if` per arm, so a recursive
+  // walk would overflow the compiler stack on very large matches.
+  const stack: IrInstr[][] = [instrs];
+  while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      if (instr.k === "call") {
+        called.add(instr.func);
+      } else if (instr.k === "if") {
+        stack.push(instr.else, instr.then);
+      } else if (instr.k === "while") {
+        stack.push(instr.body, instr.condInstrs);
+      }
+    }
+  }
+}
+
+/**
+ * Intern the wasm signature of every call_indirect in the function (env
+ * parameter first). Must run before the type section payload is serialized.
+ */
+function collectIndirectSigs(instrs: IrInstr[], types: TypeTable): void {
+  // Explicit stack, like collectCalled.
+  const stack: IrInstr[][] = [instrs];
+  while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      if (instr.k === "callIndirect") {
+        const params = [ValType.I32, ...instr.paramWasm.map((t) => valTypeByte(t))];
+        const results = instr.retWasm === "none" ? [] : [valTypeByte(instr.retWasm)];
+        types.intern(params, results);
+      } else if (instr.k === "if") {
+        stack.push(instr.else, instr.then);
+      } else if (instr.k === "while") {
+        stack.push(instr.body, instr.condInstrs);
+      }
+    }
+  }
+}
+
+/**
+ * The shape of one `concatN`: its piece count plus each piece's kind. A body
+ * exists per shape — a scalar piece rides a raw value into the concat and is
+ * formatted straight into the result buffer, so `2:str,i32` and `2:str,str`
+ * are different runtime functions.
+ */
+function concatShapeKey(kinds: InterpPieceKind[]): string {
+  return `${kinds.length}:${kinds.join(",")}`;
+}
+
+function concatShapeKinds(instr: Extract<IrInstr, { k: "concatN" }>): InterpPieceKind[] {
+  return instr.pieceKinds ?? instr.pieces.map(() => "str" as const);
+}
+
+/** Collect the shape key (and kinds) of every `concatN`, through nesting. */
+function collectConcatNShapes(instrs: IrInstr[], into: Map<string, InterpPieceKind[]>): void {
+  // Explicit stack, like collectCalled.
+  const stack: IrInstr[][] = [instrs];
+  while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      switch (instr.k) {
+        case "concatN": {
+          const kinds = concatShapeKinds(instr);
+          into.set(concatShapeKey(kinds), kinds);
+          break;
+        }
+        case "if":
+          stack.push(instr.else, instr.then);
+          break;
+        case "while":
+          stack.push(instr.body, instr.condInstrs);
+          break;
+      }
+    }
+  }
+}
+
+/**
+ * Emit a complete standard WebAssembly binary for `module`.
+ *
+ * A module needs no host beyond linear memory unless the program writes output
+ * or reads input, in which case it imports `wasi_snapshot_preview1.fd_write`
+ * and/or `fd_read`. Every module imports `rho.oom` so its allocator can report
+ * a failed memory grow as a clean host error instead of a trap, and a module
+ * with a `main` also imports `proc_exit` and exports a `_start` WASI-command
+ * wrapper that calls `main` and relays its result to the process exit status,
+ * so engines run it like a command.
+ */
+export function emitWasm(module: IrModule): Uint8Array {
+  const types = new TypeTable();
+  const funcTypeIndices: number[] = [];
+  const bodies: Uint8Array[] = [];
+  const funcIndices = new Map<string, number>();
+  const runtimeWithResult = new Set<string>();
+
+  const I = ValType.I32;
+  const J = ValType.I64;
+  const F32 = ValType.F32;
+  const F64 = ValType.F64;
+  /** Shorthand for the f64 wide-slot variants below (`8f` suffix). */
+  const F = ValType.F64;
+
+  // Fixed runtime function signatures (ordinals 0..39; the lazily included
+  // wide-slot and borrowed-receiver collection variants follow, then the text
+  // helpers)
+  const runtimeDefs: [string, number[], number[], boolean][] = [
+    ["rho_alloc", [I, I], [I], true],
+    ["rho_dup", [I], [], false],
+    ["rho_drop", [I], [], false],
+    ["rho_alloc_string", [I, I], [I], true],
+    ["__rho_live_objects", [], [I], true],
+    ["rho_raw_alloc", [I], [I], true],
+    ["rho_weak_dup", [I], [], false],
+    ["rho_weak_drop", [I], [], false],
+    ["rho_weak_new", [I], [I], true],
+    ["rho_weak_upgrade", [I, I, I], [I], true],
+    ["rho_str_eq", [I, I], [I], true],
+    ["rho_str_eq_borrow", [I, I], [I], true],
+    ["rho_str_len", [I], [I], true],
+    ["rho_array_new", [I], [I], true],
+    ["rho_array_push", [I, I], [], false],
+    ["rho_array_pop", [I], [I], true],
+    ["rho_array_get", [I, I, I], [I], true],
+    ["rho_array_set", [I, I, I, I], [], false],
+    ["rho_array_len", [I], [I], true],
+    ["rho_bytes_new", [], [I], true],
+    ["rho_bytes_push", [I, I], [], false],
+    ["rho_bytes_get", [I, I], [I], true],
+    ["rho_bytes_len", [I], [I], true],
+    ["rho_map_new", [I], [I], true],
+    // Keys ride as two i32 halves (lo, hi); see the hash-table layout notes.
+    ["rho_map_set", [I, I, I, I, I, I, I], [], false],
+    ["rho_map_get", [I, I, I, I, I, I, I, I], [I], true],
+    ["rho_map_has", [I, I, I, I, I], [I], true],
+    ["rho_map_len", [I], [I], true],
+    ["rho_set_new", [I], [I], true],
+    ["rho_set_add", [I, I, I, I, I], [], false],
+    ["rho_set_has", [I, I, I, I, I], [I], true],
+    ["rho_set_len", [I], [I], true],
+    ["rho_hash", [I, I], [I], true],
+    ["rho_map_remove", [I, I, I, I, I, I], [I], true],
+    ["rho_set_remove", [I, I, I, I, I], [I], true],
+    // Snapshot helpers: walk the live slots of a hash table in slot order
+    // (hash-table order, deliberately unspecified) into a fresh Array.
+    ["rho_set_elems", [I, I, I], [I], true],
+    ["rho_map_keys", [I, I, I], [I], true],
+    ["rho_map_values", [I, I, I], [I], true],
+    // Disposal-walk helpers: never call back into rho_drop, which is what
+    // keeps freeing depth off the Wasm call stack (see emitRhoDropBody).
+    ["__rho_drop_push", [I], [], false],
+    ["__rho_drop_child", [I], [], false],
+    // Bytes-key content equality for the hash tables (key mode 2): reads the
+    // indirect buffer pointer each Bytes object carries at +20.
+    ["rho_bytes_eq_borrow", [I, I], [I], true],
+  ];
+
+  // Helpers for text. Each is included only when the program calls it. They
+  // are registered in order, so a helper may call the ones before it. The
+  // `calls` arrays name the fixed runtime helpers each body calls (allocation,
+  // consumption) as well as their text-group siblings.
+  const textHelpers: {
+    name: string;
+    params: number[];
+    results: number[];
+    /** Runtime functions this one calls; they come into the module with it. */
+    calls: string[];
+    body: (indexOf: (name: string) => number) => Uint8Array;
+  }[] = [
+    { name: "rho_str_concat", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop"], body: () => emitRhoStrConcatBody() },
+    { name: "rho_fmt_i32", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, true) },
+    { name: "rho_fmt_byte", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, false) },
+    { name: "rho_fmt_i64", params: [J], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(true, true) },
+    { name: "rho_fmt_char", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitRhoFmtCharBody() },
+    ...floatHelpers().map((helper) => ({ ...helper, results: helper.results })),
+    { name: "rho_print", params: [I, I, I], results: [], calls: ["rho_drop"], body: () => emitRhoPrintBody() },
+    // The direct print twins: same fd/newline signature as rho_print, but the
+    // value rides a raw word and the bytes go straight to the host from the
+    // print scratch — no heap string, no allocation, no drop.
+    { name: "rho_print_i32", params: [I, I, I], results: [], calls: [], body: () => emitRhoPrintIntBody(false, true) },
+    { name: "rho_print_byte", params: [I, I, I], results: [], calls: [], body: () => emitRhoPrintIntBody(false, false) },
+    { name: "rho_print_i64", params: [I, J, I], results: [], calls: [], body: () => emitRhoPrintIntBody(true, true) },
+    { name: "rho_print_char", params: [I, I, I], results: [], calls: [], body: () => emitRhoPrintCharBody() },
+    {
+      name: "rho_read_line",
+      params: [],
+      results: [I],
+      calls: ["rho_str_concat", "rho_alloc_string"],
+      body: (indexOf) => emitRhoReadLineBody(indexOf("rho_str_concat")),
+    },
+    // String decoding: chars()/char_at()/chars_count() share one UTF-8 decode
+    // law — every byte that cannot join a well-formed sequence yields U+FFFD,
+    // the same replacement an invalid code point gets when a char formats.
+    {
+      name: "rho_str_chars",
+      params: [I, I],
+      results: [I],
+      calls: ["rho_array_new", "rho_array_push", "rho_dup", "rho_drop"],
+      body: (indexOf) => emitRhoStrCharsBody(indexOf("rho_array_new"), indexOf("rho_array_push")),
+    },
+    {
+      name: "rho_str_char_at",
+      params: [I, I, I, I],
+      results: [I],
+      calls: ["rho_alloc", "rho_drop"],
+      body: () => emitRhoStrCharAtBody(),
+    },
+    {
+      name: "rho_str_chars_count",
+      params: [I],
+      results: [I],
+      calls: ["rho_drop"],
+      body: () => emitRhoStrCharsCountBody(),
+    },
+  ];
+
+  /**
+   * Wide-slot variants of the collection runtime (see `SlotWidth`): 8-byte
+   * slots for i64 and f64 array elements and map values. Like the text
+   * helpers, each is included only when the program calls it (directly or
+   * through the snapshot variants below), so a program that never puts a wide
+   * scalar into a collection never carries their code. The lowerer picks these
+   * from the static element/value type at each call site.
+   *
+   * Suffix law: `8` = 8-byte i64 slot (i64 params/results), `8f` = 8-byte f64
+   * slot (f64 params/results). The bodies are shared — every emitter is
+   * parameterized over `SlotWidth`, and only the load/store opcodes and local
+   * types differ. Helpers whose behavior depends only on the slot byte width
+   * (`rho_map_new8` / `rho_map_has8` / `rho_map_remove8`, and the `_v8`
+   * table-stride marker) exist once and serve both wide value types.
+   */
+  const wideDefs: {
+    name: string;
+    params: number[];
+    results: number[];
+    /** Wide variants this one calls; they come into the module with it. */
+    calls: string[];
+    body: (indexOf: (name: string) => number) => Uint8Array;
+  }[] = [
+    { name: "rho_array_new8", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(WIDE_SLOT) },
+    { name: "rho_array_push8", params: [I, J], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(WIDE_SLOT) },
+    { name: "rho_array_pop8", params: [I], results: [J], calls: ["rho_drop"], body: () => emitRhoArrayPopBody(WIDE_SLOT) },
+    { name: "rho_array_get8", params: [I, I, I], results: [J], calls: ["rho_drop"], body: () => emitRhoArrayGetBody(WIDE_SLOT) },
+    { name: "rho_array_set8", params: [I, I, J, I], results: [], calls: ["rho_drop"], body: () => emitRhoArraySetBody(WIDE_SLOT) },
+    { name: "rho_array_new8f", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(F64_SLOT) },
+    { name: "rho_array_push8f", params: [I, F], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(F64_SLOT) },
+    { name: "rho_array_pop8f", params: [I], results: [F], calls: ["rho_drop"], body: () => emitRhoArrayPopBody(F64_SLOT) },
+    { name: "rho_array_get8f", params: [I, I, I], results: [F], calls: ["rho_drop"], body: () => emitRhoArrayGetBody(F64_SLOT) },
+    { name: "rho_array_set8f", params: [I, I, F, I], results: [], calls: ["rho_drop"], body: () => emitRhoArraySetBody(F64_SLOT) },
+    // Wide map values ride 24-byte slots with the value at the same +12
+    // offset (see the hash-table layout notes); every helper that walks the
+    // table must probe with the matching stride, and the map object records
+    // its slot size at +28 for the drop disposal. map_get8/8f store the value
+    // into the Option's 8-byte payload and still return the Option pointer.
+    { name: "rho_map_set8", params: [I, I, I, J, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(WIDE_SLOT) },
+    { name: "rho_map_get8", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_alloc", "rho_drop", "rho_hash", "rho_str_eq_borrow"], body: () => emitRhoMapGetBody(WIDE_SLOT) },
+    { name: "rho_map_set8f", params: [I, I, I, F, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(F64_SLOT) },
+    { name: "rho_map_get8f", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_alloc", "rho_drop", "rho_hash", "rho_str_eq_borrow"], body: () => emitRhoMapGetBody(F64_SLOT) },
+    // `has` / `remove` / `new` never touch the value's Wasm type — only the
+    // slot stride — so one `8` body serves i64- and f64-valued maps alike.
+    { name: "rho_map_has8", params: [I, I, I, I, I], results: [I], calls: ["rho_drop", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapHasBody(true) },
+    { name: "rho_map_remove8", params: [I, I, I, I, I, I], results: [I], calls: ["rho_drop", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapRemoveBody(true) },
+    // A wide-value map's initial slot array must match its 24-byte stride.
+    { name: "rho_map_new8", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitHashTableNewBody(true) },
+    // Snapshots of wide entries: the entry width picks the load/push width,
+    // the table width picks the slot stride. Set elements and map keys ride
+    // the 8-byte key field (16-byte slots); a wide map value lives at +16
+    // (24-byte slots). Name suffixes: `8` = i64 entry, `8f` = f64 entry,
+    // `_v8` = wide-value table.
+    {
+      name: "rho_set_elems8",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new8", "rho_array_push8", "rho_dup", "rho_drop"],
+      body: (indexOf) => emitHashTableSnapshotBody(true, WIDE_SLOT, false, indexOf("rho_array_new8"), indexOf("rho_array_push8")),
+    },
+    {
+      name: "rho_map_keys8",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new8", "rho_array_push8", "rho_dup", "rho_drop"],
+      body: (indexOf) => emitHashTableSnapshotBody(true, WIDE_SLOT, false, indexOf("rho_array_new8"), indexOf("rho_array_push8")),
+    },
+    {
+      name: "rho_map_keys_v8",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new", "rho_array_push", "rho_dup", "rho_drop"],
+      // Narrow keys, wide-value table (i64 or f64 values): the snapshot array
+      // is a word-slot Array[K], so the base array pair builds it.
+      body: () => emitHashTableSnapshotBody(true, WORD_SLOT, true, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH)),
+    },
+    {
+      name: "rho_map_keys8_v8",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new8", "rho_array_push8", "rho_dup", "rho_drop"],
+      body: (indexOf) => emitHashTableSnapshotBody(true, WIDE_SLOT, true, indexOf("rho_array_new8"), indexOf("rho_array_push8")),
+    },
+    {
+      name: "rho_map_values8",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new8", "rho_array_push8", "rho_dup", "rho_drop"],
+      body: (indexOf) => emitHashTableSnapshotBody(false, WIDE_SLOT, true, indexOf("rho_array_new8"), indexOf("rho_array_push8")),
+    },
+    {
+      name: "rho_map_values8f",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new8f", "rho_array_push8f", "rho_dup", "rho_drop"],
+      body: (indexOf) => emitHashTableSnapshotBody(false, F64_SLOT, true, indexOf("rho_array_new8f"), indexOf("rho_array_push8f")),
+    },
+
+    // Borrowed-receiver twins of the wide collection helpers (`_b` suffix,
+    // always last after every width suffix). Bodies are identical except they
+    // leave the receiver's reference with the caller: the RC pass emits a
+    // borrowed call only when the receiver local provably stays owned across
+    // the call, so the runtime must not drop it. Every one is included only
+    // when the program actually reaches a borrowed call site.
+    { name: "rho_array_push8_b", params: [I, J], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(WIDE_SLOT, false) },
+    { name: "rho_array_pop8_b", params: [I], results: [J], calls: [], body: () => emitRhoArrayPopBody(WIDE_SLOT, false) },
+    { name: "rho_array_get8_b", params: [I, I, I], results: [J], calls: [], body: () => emitRhoArrayGetBody(WIDE_SLOT, false) },
+    { name: "rho_array_set8_b", params: [I, I, J, I], results: [], calls: [], body: () => emitRhoArraySetBody(WIDE_SLOT, false) },
+    { name: "rho_array_push8f_b", params: [I, F], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(F64_SLOT, false) },
+    { name: "rho_array_pop8f_b", params: [I], results: [F], calls: [], body: () => emitRhoArrayPopBody(F64_SLOT, false) },
+    { name: "rho_array_get8f_b", params: [I, I, I], results: [F], calls: [], body: () => emitRhoArrayGetBody(F64_SLOT, false) },
+    { name: "rho_array_set8f_b", params: [I, I, F, I], results: [], calls: [], body: () => emitRhoArraySetBody(F64_SLOT, false) },
+    { name: "rho_map_set8_b", params: [I, I, I, J, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(WIDE_SLOT, false) },
+    { name: "rho_map_get8_b", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_alloc", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetBody(WIDE_SLOT, false) },
+    { name: "rho_map_set8f_b", params: [I, I, I, F, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(F64_SLOT, false) },
+    { name: "rho_map_get8f_b", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_alloc", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetBody(F64_SLOT, false) },
+    { name: "rho_map_has8_b", params: [I, I, I, I, I], results: [I], calls: ["rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapHasBody(true, false) },
+    { name: "rho_map_remove8_b", params: [I, I, I, I, I, I], results: [I], calls: ["rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapRemoveBody(true, false) },
+    {
+      name: "rho_set_elems8_b",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new8", "rho_array_push8", "rho_dup"],
+      body: (indexOf) => emitHashTableSnapshotBody(true, WIDE_SLOT, false, indexOf("rho_array_new8"), indexOf("rho_array_push8"), false),
+    },
+    {
+      name: "rho_map_keys8_b",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new8", "rho_array_push8", "rho_dup"],
+      body: (indexOf) => emitHashTableSnapshotBody(true, WIDE_SLOT, false, indexOf("rho_array_new8"), indexOf("rho_array_push8"), false),
+    },
+    {
+      name: "rho_map_keys_v8_b",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new", "rho_array_push", "rho_dup"],
+      body: () => emitHashTableSnapshotBody(true, WORD_SLOT, true, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH), false),
+    },
+    {
+      name: "rho_map_keys8_v8_b",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new8", "rho_array_push8", "rho_dup"],
+      body: (indexOf) => emitHashTableSnapshotBody(true, WIDE_SLOT, true, indexOf("rho_array_new8"), indexOf("rho_array_push8"), false),
+    },
+    {
+      name: "rho_map_values8_b",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new8", "rho_array_push8", "rho_dup"],
+      body: (indexOf) => emitHashTableSnapshotBody(false, WIDE_SLOT, true, indexOf("rho_array_new8"), indexOf("rho_array_push8"), false),
+    },
+    {
+      name: "rho_map_values8f_b",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new8f", "rho_array_push8f", "rho_dup"],
+      body: (indexOf) => emitHashTableSnapshotBody(false, F64_SLOT, true, indexOf("rho_array_new8f"), indexOf("rho_array_push8f"), false),
+    },
+  ];
+
+  /**
+   * Borrowed-receiver twins of the word-slot collection helpers (`_b` suffix).
+   * Like the wide variants, each is included only when the program calls it:
+   * a program whose every collection call keeps the receiver alive through a
+   * dup never carries any borrowed body. The RC pass (packages/compiler/src/rc.ts)
+   * decides per call site between `dup` + owned call and the borrowed call;
+   * see `BORROW_RECEIVER` there for the matching name set.
+   */
+  const borrowDefs: {
+    name: string;
+    params: number[];
+    results: number[];
+    calls: string[];
+    body: (indexOf: (name: string) => number) => Uint8Array;
+  }[] = [
+    { name: "rho_array_push_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(WORD_SLOT, false) },
+    { name: "rho_array_pop_b", params: [I], results: [I], calls: [], body: () => emitRhoArrayPopBody(WORD_SLOT, false) },
+    { name: "rho_array_get_b", params: [I, I, I], results: [I], calls: ["rho_dup"], body: () => emitRhoArrayGetBody(WORD_SLOT, false) },
+    { name: "rho_array_set_b", params: [I, I, I, I], results: [], calls: ["rho_drop"], body: () => emitRhoArraySetBody(WORD_SLOT, false) },
+    { name: "rho_array_len_b", params: [I], results: [I], calls: [], body: () => emitRhoCollectionLenBody(false) },
+    { name: "rho_bytes_push_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoBytesPushBody(false) },
+    { name: "rho_bytes_get_b", params: [I, I], results: [I], calls: [], body: () => emitRhoBytesGetBody(false) },
+    { name: "rho_bytes_len_b", params: [I], results: [I], calls: [], body: () => emitRhoCollectionLenBody(false) },
+    { name: "rho_map_set_b", params: [I, I, I, I, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(WORD_SLOT, false) },
+    { name: "rho_map_get_b", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_alloc", "rho_dup", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetBody(WORD_SLOT, false) },
+    { name: "rho_map_has_b", params: [I, I, I, I, I], results: [I], calls: ["rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapHasBody(false, false) },
+    { name: "rho_map_len_b", params: [I], results: [I], calls: [], body: () => emitRhoCollectionLenBody(false) },
+    { name: "rho_set_add_b", params: [I, I, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoSetAddBody(false) },
+    { name: "rho_set_has_b", params: [I, I, I, I, I], results: [I], calls: ["rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoSetHasBody(false) },
+    { name: "rho_set_len_b", params: [I], results: [I], calls: [], body: () => emitRhoCollectionLenBody(false) },
+    { name: "rho_map_remove_b", params: [I, I, I, I, I, I], results: [I], calls: ["rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapRemoveBody(false, false) },
+    { name: "rho_set_remove_b", params: [I, I, I, I, I], results: [I], calls: ["rho_alloc", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoSetRemoveBody(false) },
+    { name: "rho_set_elems_b", params: [I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_dup"], body: () => emitHashTableSnapshotBody(true, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH), false) },
+    { name: "rho_map_keys_b", params: [I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_dup"], body: () => emitHashTableSnapshotBody(true, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH), false) },
+    { name: "rho_map_values_b", params: [I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_dup"], body: () => emitHashTableSnapshotBody(false, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH), false) },
+  ];
+
+  // A helper is put in when the program calls it, or when a helper that is in
+  // calls it. The fixed runtime's inter-helper edges are discovered
+  // mechanically below (every candidate body is emitted once and scanned —
+  // see `scanBodyCalls`), so the inclusion sets can never drift from the
+  // bodies; the wide-slot, borrowed-receiver and text groups declare their
+  // edges in the `calls` arrays above. A validation pass before assembly
+  // re-scans every included body and fails loudly if an edge was missed.
+
+  // --- Reachability over the merged IR: drop user functions nothing can call. ---
+  // Roots: `main`, the only exported user function (the `_start` wrapper calls
+  // it). Edges: direct `call` targets by name, and the hoisted closure bodies
+  // and fn-reference thunks an `allocClosure` names through its funcref-table
+  // slot. A `call_indirect` needs a closure env object, and the only
+  // instruction that creates one is `allocClosure`, so a slot referenced only
+  // from dead code can never reach the table at runtime. The walk recurses
+  // through `if` and `while` exactly like collectCalled below.
+  const allFuncs = new Map<string, IrFunc>();
+  for (const fn of module.funcs) {
+    allFuncs.set(fn.name, fn);
+  }
+  const rawTable: string[] = module.table ?? [];
+  const reachable = new Set<string>();
+  const reachWorklist: IrFunc[] = [];
+  const mainRoot = allFuncs.get("main");
+  if (mainRoot !== undefined) {
+    reachable.add("main");
+    reachWorklist.push(mainRoot);
+  }
+  const scanReachability = (instrs: IrInstr[]): void => {
+    const stack: IrInstr[][] = [instrs];
+    while (stack.length > 0) {
+      for (const instr of stack.pop()!) {
+        if (instr.k === "call") {
+          const callee = allFuncs.get(instr.func);
+          if (callee !== undefined && !reachable.has(instr.func)) {
+            reachable.add(instr.func);
+            reachWorklist.push(callee);
+          }
+        } else if (instr.k === "allocClosure") {
+          const name = rawTable[instr.fnSlot];
+          const callee = name !== undefined ? allFuncs.get(name) : undefined;
+          if (name !== undefined && callee !== undefined && !reachable.has(name)) {
+            reachable.add(name);
+            reachWorklist.push(callee);
+          }
+        } else if (instr.k === "if") {
+          stack.push(instr.else, instr.then);
+        } else if (instr.k === "while") {
+          stack.push(instr.body, instr.condInstrs);
+        }
+      }
+    }
+  };
+  while (reachWorklist.length > 0) {
+    scanReachability(reachWorklist.pop()!.body);
+  }
+  const keptFuncs = module.funcs.filter((fn) => reachable.has(fn.name));
+
+  // Funcref-table slots the kept bodies still reference. Slots whose only
+  // creator died with the dead code leave too, and the rest renumber densely;
+  // `allocClosure` constants rewrite through `slotRemap` (an identity map when
+  // nothing moved, left undefined so bodies emit unchanged).
+  const referencedSlots = new Set<number>();
+  for (const fn of keptFuncs) {
+    const stack: IrInstr[][] = [fn.body];
+    while (stack.length > 0) {
+      for (const instr of stack.pop()!) {
+        if (instr.k === "allocClosure") {
+          referencedSlots.add(instr.fnSlot);
+        } else if (instr.k === "if") {
+          stack.push(instr.else, instr.then);
+        } else if (instr.k === "while") {
+          stack.push(instr.body, instr.condInstrs);
+        }
+      }
+    }
+  }
+  let keptTable: string[] | undefined;
+  let slotRemap: Map<number, number> | undefined;
+  if (rawTable.length > 0 && referencedSlots.size !== rawTable.length) {
+    keptTable = [];
+    slotRemap = new Map<number, number>();
+    for (let slot = 0; slot < rawTable.length; slot++) {
+      if (!referencedSlots.has(slot)) continue;
+      slotRemap.set(slot, keptTable.length);
+      keptTable.push(rawTable[slot]!);
+    }
+    // Every slot a kept body creates must name a function the reachability
+    // walk kept (the walk visits the same bodies), so the compacted table can
+    // never name a dropped function.
+    for (const name of keptTable) {
+      if (!reachable.has(name)) {
+        throw new Error(`internal: funcref table kept an entry for unreachable function '${name}'`);
+      }
+    }
+  }
+
+  // Validation net: a kept body naming a dropped function would emit a call
+  // into the runtime's index space — broken code — so it fails loudly here
+  // instead. (Runtime-helper calls resolve through `called` below and never
+  // hit this check; only user-function names are user-visible here.)
+  const keptDirectCalls = new Set<string>();
+  for (const fn of keptFuncs) {
+    collectCalled(fn.body, keptDirectCalls);
+  }
+  for (const name of keptDirectCalls) {
+    if (allFuncs.has(name) && !reachable.has(name)) {
+      throw new Error(`internal: reachable function calls dropped function '${name}'`);
+    }
+  }
+  // A kept `call_indirect` implies closure envs can exist at runtime, which
+  // implies a kept `allocClosure` — so the compacted table can never be empty
+  // while an indirect call survives.
+  if (keptTable !== undefined) {
+    let keptIndirect = 0;
+    for (const fn of keptFuncs) {
+      const stack: IrInstr[][] = [fn.body];
+      while (stack.length > 0) {
+        for (const instr of stack.pop()!) {
+          if (instr.k === "callIndirect") keptIndirect += 1;
+          else if (instr.k === "if") stack.push(instr.else, instr.then);
+          else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+        }
+      }
+    }
+    if (keptIndirect > 0 && keptTable.length === 0) {
+      throw new Error("internal: indirect calls survived but every funcref table slot was dropped");
+    }
+  }
+
+  const called = new Set<string>();
+  for (const fn of keptFuncs) {
+    collectCalled(fn.body, called);
+  }
+  // Several instruction kinds call runtime helpers directly from the
+  // instruction emitter instead of going through named `call` instructions, so
+  // the walk above cannot see them. Note the helpers each one needs: the
+  // allocation cells (`allocStruct` / `allocEnum` / `allocClosure`) call
+  // `rho_alloc`; the reference-count instructions (`dup`, `dupReg`, `drop`,
+  // `dropField`) call the strong or the weak twin depending on the local's
+  // static type.
+  const noteDirectHelperCalls = (fn: IrFunc): void => {
+    const stack: IrInstr[][] = [fn.body];
+    while (stack.length > 0) {
+      for (const instr of stack.pop()!) {
+        switch (instr.k) {
+          case "allocStruct":
+          case "allocEnum":
+          case "allocClosure":
+            called.add("rho_alloc");
+            break;
+          case "dup":
+            called.add(isWeak(fn.locals[instr.src!]!.type) ? "rho_weak_dup" : "rho_dup");
+            break;
+          case "dupReg":
+            called.add(isWeak(fn.locals[instr.reg!]!.type) ? "rho_weak_dup" : "rho_dup");
+            break;
+          case "dropField":
+            called.add(instr.weak ? "rho_weak_drop" : "rho_drop");
+            break;
+          case "drop":
+            called.add(isWeak(fn.locals[instr.local!]!.type) ? "rho_weak_drop" : "rho_drop");
+            break;
+          case "if":
+            stack.push(instr.else, instr.then);
+            break;
+          case "while":
+            stack.push(instr.body, instr.condInstrs);
+            break;
+        }
+      }
+    }
+  };
+  for (const fn of keptFuncs) {
+    noteDirectHelperCalls(fn);
+  }
+  // `__rho_live_objects` is exported from every module (the host's exit-time
+  // leak checks read it), so its helper is always in.
+  called.add("__rho_live_objects");
+  // The n-ary concat helpers allocate their result and consume their pieces,
+  // both through fixed runtime calls.
+  const concatArityWanted = new Map<string, InterpPieceKind[]>();
+  for (const fn of keptFuncs) {
+    collectConcatNShapes(fn.body, concatArityWanted);
+  }
+  if (concatArityWanted.size > 0) {
+    called.add("rho_alloc");
+    called.add("rho_drop");
+  }
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const helper of [...wideDefs, ...borrowDefs, ...textHelpers]) {
+      if (!called.has(helper.name)) continue;
+      for (const name of helper.calls) {
+        if (!called.has(name)) {
+          called.add(name);
+          grew = true;
+        }
+      }
+    }
+  }
+  const usedWide = wideDefs.filter((helper) => called.has(helper.name));
+  const usedBorrow = borrowDefs.filter((helper) => called.has(helper.name));
+  const usedHelpers = textHelpers.filter((helper) => called.has(helper.name));
+
+  // The imports a module can have: the compiler's own `rho.oom` (every module
+  // allocates), WASI `fd_write` for a program that writes output, `fd_read`
+  // for one that reads input, and `proc_exit` for the `_start` wrapper a
+  // module with a `main` carries. They come first in the function index
+  // space, in that order.
+  heapBase = module.heapStart;
+  // fd_write comes with the print helpers, direct twins included: a module
+  // that only prints integers never carries the string-printing twin but still
+  // needs the import.
+  const wantsWrite =
+    called.has("rho_print") ||
+    called.has("rho_print_i32") ||
+    called.has("rho_print_byte") ||
+    called.has("rho_print_i64") ||
+    called.has("rho_print_char");
+  const wantsRead = called.has("rho_read_line");
+  const mainFunc = module.funcs.find((fn) => fn.name === "main");
+  const wantsProcExit = mainFunc !== undefined;
+  importedFuncs = 1 + (wantsWrite ? 1 : 0) + (wantsRead ? 1 : 0) + (wantsProcExit ? 1 : 0);
+  const imports: { module: string; name: string; typeIndex: number }[] = [];
+  fnRhoOom = imports.length;
+  imports.push({ module: "rho", name: "oom", typeIndex: types.intern([], []) });
+  if (wantsWrite) {
+    fnFdWrite = imports.length;
+    imports.push({ module: "wasi_snapshot_preview1", name: "fd_write", typeIndex: types.intern([I, I, I, I], [I]) });
+  }
+  if (wantsRead) {
+    fnFdRead = imports.length;
+    imports.push({ module: "wasi_snapshot_preview1", name: "fd_read", typeIndex: types.intern([I, I, I, I], [I]) });
+  }
+  if (wantsProcExit) {
+    fnProcExit = imports.length;
+    imports.push({ module: "wasi_snapshot_preview1", name: "proc_exit", typeIndex: types.intern([I], []) });
+  }
+
+  // The fixed runtime's candidate bodies, keyed by the `FN_*` ordinal order of
+  // `runtimeDefs`. Emitted twice for the included subset: once under the
+  // provisional map below to discover the graph, once with the final indices.
+  const fixedBodyEmitters: (() => Uint8Array)[] = [
+    emitRhoAllocBody,
+    emitRhoDupBody,
+    () => emitRhoDropBody(module),
+    emitRhoAllocStringBody,
+    emitRhoLiveObjectsBody,
+    emitRhoRawAllocBody,
+    emitRhoWeakDupBody,
+    () => emitRhoWeakDropBody(module),
+    emitRhoWeakNewBody,
+    emitRhoWeakUpgradeBody,
+    emitRhoStrEqBody,
+    emitRhoStrEqBorrowBody,
+    emitRhoStrLenBody,
+    () => emitRhoArrayNewBody(WORD_SLOT),
+    () => emitRhoArrayPushBody(WORD_SLOT),
+    () => emitRhoArrayPopBody(WORD_SLOT),
+    () => emitRhoArrayGetBody(WORD_SLOT),
+    () => emitRhoArraySetBody(WORD_SLOT),
+    () => emitRhoCollectionLenBody(),
+    emitRhoBytesNewBody,
+    () => emitRhoBytesPushBody(),
+    () => emitRhoBytesGetBody(),
+    () => emitRhoCollectionLenBody(),
+    () => emitHashTableNewBody(false), // rho_map_new: { len, cap, data, used } + slot table
+    () => emitRhoMapSetBody(WORD_SLOT),
+    () => emitRhoMapGetBody(WORD_SLOT),
+    () => emitRhoMapHasBody(false),
+    () => emitRhoCollectionLenBody(),
+    () => emitHashTableNewBody(false), // rho_set_new: same object layout as a map
+    () => emitRhoSetAddBody(),
+    () => emitRhoSetHasBody(),
+    () => emitRhoCollectionLenBody(),
+    emitRhoHashBody,
+    () => emitRhoMapRemoveBody(false),
+    () => emitRhoSetRemoveBody(),
+    () => emitHashTableSnapshotBody(true, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH)), // rho_set_elems: the element rides the key field
+    () => emitHashTableSnapshotBody(true, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH)), // rho_map_keys
+    () => emitHashTableSnapshotBody(false, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH)), // rho_map_values
+    emitRhoDropPushBody,
+    emitRhoDropChildBody,
+    emitRhoBytesEqBorrowBody,
+  ];
+  if (fixedBodyEmitters.length !== runtimeDefs.length) {
+    throw new Error("internal: fixed runtime body list and signature list disagree");
+  }
+
+  // Close `called` over the fixed runtime's call graph. The weak-disposal
+  // edge out of `rho_drop` is the one module-dependent entry: the walk inside
+  // the drop body references `rho_weak_drop` only when some type in the module
+  // actually has a weak slot to dispose.
+  const fixedDeps = RUNTIME_DEPS.map((deps, ord) => {
+    if (ord === FN_RHO_DROP && moduleHasWeakSlots(module)) {
+      return [...deps, FN_RHO_WEAK_DROP];
+    }
+    return deps;
+  });
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (let ord = 0; ord < runtimeDefs.length; ord++) {
+      if (!called.has(runtimeDefs[ord]![0])) continue;
+      for (const dep of fixedDeps[ord]!) {
+        const name = runtimeDefs[dep]![0];
+        if (!called.has(name)) {
+          called.add(name);
+          grew = true;
+        }
+      }
+    }
+  }
+
+  // Fixed runtime helpers: the included ones, densely ranked so the module
+  // carries no dead entries. `rtMap` now holds the final indices; every final
+  // body resolves `rt(...)` through it.
+  const usedFixed: number[] = [];
+  runtimeDefs.forEach(([name], ord) => {
+    if (called.has(name)) usedFixed.push(ord);
+  });
+  rtMap.fill(-1);
+  usedFixed.forEach((ord, rank) => {
+    rtMap[ord] = fidx(rank);
+    const [name, params, results, hasRes] = runtimeDefs[ord]!;
+    funcTypeIndices.push(types.intern(params, results));
+    funcIndices.set(name, fidx(rank));
+    if (hasRes) runtimeWithResult.add(name);
+  });
+
+  // Wide-slot variants the program needs: signatures first, so the snapshot
+  // bodies below can resolve their sibling indices by name.
+  usedWide.forEach((helper, n) => {
+    funcTypeIndices.push(types.intern(helper.params, helper.results));
+    funcIndices.set(helper.name, fidx(usedFixed.length + n));
+    if (helper.results.length > 0) runtimeWithResult.add(helper.name);
+  });
+
+  // Borrowed-receiver variants the program needs, registered right after the
+  // wide ones (their bodies resolve only fixed-runtime and wide indices).
+  usedBorrow.forEach((helper, n) => {
+    funcTypeIndices.push(types.intern(helper.params, helper.results));
+    funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + n));
+    if (helper.results.length > 0) runtimeWithResult.add(helper.name);
+  });
+
+  // Fixed runtime helper bodies, in the included order, now that `rtMap`
+  // carries the final dense indices.
+  for (const ord of usedFixed) {
+    bodies.push(fixedBodyEmitters[ord]!());
+  }
+
+  // Wide-slot variant bodies, in registration order.
+  usedWide.forEach((helper) => {
+    bodies.push(helper.body((name) => funcIndices.get(name)!));
+  });
+
+  // Borrowed-receiver variant bodies, in registration order.
+  usedBorrow.forEach((helper) => {
+    bodies.push(helper.body((name) => funcIndices.get(name)!));
+  });
+
+  // Text helpers the program uses
+  usedHelpers.forEach((helper, n) => {
+    funcTypeIndices.push(types.intern(helper.params, helper.results));
+    funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + usedBorrow.length + n));
+    if (helper.results.length > 0) runtimeWithResult.add(helper.name);
+    bodies.push(helper.body((name) => funcIndices.get(name)!));
+  });
+
+  // N-ary concat: one body per piece count the module actually uses, each
+  // taking the pieces on the operand stack (see emitRhoStrConcatNBody). They
+  // come after the wide variants and the text helpers, in that order. The
+  // arities were collected before the inclusion fixpoint (their helpers pull
+  // fixed runtime calls into `called`).
+  const concatNArities = new Map<string, number>();
+  const sortedShapes = Array.from(concatArityWanted.keys()).sort();
+  const concatNBase = usedFixed.length + usedWide.length + usedBorrow.length + usedHelpers.length;
+  sortedShapes.forEach((key, n) => {
+    const kinds = concatArityWanted.get(key)!;
+    funcTypeIndices.push(
+      types.intern(kinds.map((kind) => (kind === "i64" ? J : I)), [I]),
+    );
+    funcIndices.set(`rho_str_concat_n/${key}`, fidx(concatNBase + n));
+    runtimeWithResult.add(`rho_str_concat_n/${key}`);
+    concatNArities.set(key, fidx(concatNBase + n));
+    bodies.push(emitRhoStrConcatNBody(kinds));
+  });
+
+  // Validation: every call in every included runtime body (fixed helpers,
+  // wide/borrowed/text variants, concat bodies — exactly the bodies pushed so
+  // far) must land inside the runtime's index span or on an import. A target
+  // past the span would name a user function, which the runtime never does —
+  // so it means an inclusion edge was missed and the module would be broken.
+  const runtimeCount = bodies.length;
+  const runtimeNames: string[] = [
+    ...usedFixed.map((ord) => runtimeDefs[ord]![0]),
+    ...usedWide.map((h) => h.name),
+    ...usedBorrow.map((h) => h.name),
+    ...usedHelpers.map((h) => h.name),
+    ...sortedShapes.map((key) => `rho_str_concat_n/${key}`),
+  ];
+  for (let i = 0; i < runtimeCount; i++) {
+    for (const target of scanBodyCalls(bodies[i]!)) {
+      const ord = target - importedFuncs;
+      if (ord >= runtimeCount) {
+        throw new Error(
+          `internal: runtime helper '${runtimeNames[i]}' calls '${ord >= 0 && ord < runtimeDefs.length ? runtimeDefs[ord]![0] : `#${target}`}', which is not included`,
+        );
+      }
+    }
+  }
+
+  // User function indices and signatures. Defined functions come after every
+  // lazily included runtime group: the included fixed helpers, the wide-slot
+  // variants, the borrowed-receiver variants, the text helpers, then the
+  // per-arity concat bodies. Only the reachable functions take indices; the
+  // dropped ones leave the index space to the functions that remain.
+  const userFnBase = runtimeCount;
+  keptFuncs.forEach((fn, idx) => {
+    funcIndices.set(fn.name, fidx(userFnBase + idx));
+    const params = fn.params
+      .filter((p) => p.wasm !== "none")
+      .map((p) => valTypeByte(p.wasm as WasmVal));
+    const results = fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)];
+    funcTypeIndices.push(types.intern(params, results));
+  });
+
+  // The `_start` WASI-command wrapper, the last defined function when the
+  // module has a main (the checker guarantees no parameters and an i32, i64
+  // or unit return).
+  const startOrd = userFnBase + keptFuncs.length;
+  if (mainFunc !== undefined) {
+    funcTypeIndices.push(types.intern([], []));
+  }
+
+  // Intern every call_indirect signature BEFORE the type section payload is
+  // serialized (interning is memoized, so the later lookups during body
+  // emission return the same indices).
+  for (const fn of keptFuncs) {
+    collectIndirectSigs(fn.body, types);
+  }
+
+  // Type section
+  const typePayload = new ByteWriter();
+  typePayload.u32(types.sigs.length);
+  for (const sig of types.sigs) {
+    typePayload.byte(0x60);
+    typePayload.u32(sig.params.length).raw(sig.params);
+    typePayload.u32(sig.results.length).raw(sig.results);
+  }
+
+  // Import section: module name, function name, kind 0 (function), type index
+  const importPayload = new ByteWriter();
+  importPayload.u32(imports.length);
+  for (const imp of imports) {
+    importPayload.name(imp.module).name(imp.name).byte(0x00).u32(imp.typeIndex);
+  }
+
+  // Function section: one type index per defined function (imports excluded)
+  const funcPayload = new ByteWriter();
+  funcPayload.u32(funcTypeIndices.length);
+  for (const ti of funcTypeIndices) {
+    funcPayload.u32(ti);
+  }
+
+  // Table section: the funcref table backing function values (one entry per
+  // hoisted closure body / fn-reference thunk), present only when needed.
+  // Compacted: slots whose creating code was dropped left with it.
+  const table: string[] = keptTable ?? rawTable;
+  let tablePayload: ByteWriter | undefined;
+  let elemPayload: ByteWriter | undefined;
+  if (table.length > 0) {
+    tablePayload = new ByteWriter();
+    tablePayload.u32(1); // one table
+    tablePayload.byte(REFTYPE_FUNCREF);
+    tablePayload.byte(0x00); // limits: minimum only
+    tablePayload.u32(table.length);
+
+    // Active element segment filling table 0 starting at slot 0. The MVP
+    // segment with flag 0x00 addresses table 0 with funcref items.
+    elemPayload = new ByteWriter();
+    elemPayload.u32(1); // one segment
+    elemPayload.byte(0x00); // active, table 0, funcref items
+    elemPayload.byte(OP_I32_CONST).s32(0).byte(OP_END);
+    elemPayload.u32(table.length);
+    for (const name of table) {
+      const idx = funcIndices.get(name);
+      if (idx === undefined) {
+        throw new Error(`internal: unresolved funcref table entry '${name}'`);
+      }
+      elemPayload.u32(idx);
+    }
+  }
+
+  // Memory section: 1 linear memory, initial 1 page (64 KiB), no upper limit
+  const memPayload = new ByteWriter();
+  memPayload.u32(1).byte(0x00).u32(1);
+
+  // Global section: g_heap_ptr (mut i32 = heapStart), g_live_objects (mut i32 = 0)
+  const globalPayload = new ByteWriter();
+  globalPayload.u32(2);
+  // Global 0: g_heap_ptr
+  globalPayload
+    .byte(ValType.I32)
+    .byte(0x01) // mutable
+    .byte(OP_I32_CONST)
+    .s32(module.heapStart)
+    .byte(OP_END);
+  // Global 1: g_live_objects
+  globalPayload
+    .byte(ValType.I32)
+    .byte(0x01) // mutable
+    .byte(OP_I32_CONST)
+    .s32(0)
+    .byte(OP_END);
+
+  // Export section: memory, __rho_live_objects (always included, see the
+  // seeding of `called`), and main plus its `_start` command wrapper (when
+  // main is defined)
+  const liveObjectsIdx = funcIndices.get("__rho_live_objects")!;
+  const exports: { name: string; kind: ExportKind; index: number }[] = [
+    { name: "memory", kind: ExportKind.Memory, index: 0 },
+    { name: "__rho_live_objects", kind: ExportKind.Func, index: liveObjectsIdx },
+  ];
+  const mainIdx = funcIndices.get("main");
+  if (mainIdx !== undefined) {
+    exports.push({ name: "main", kind: ExportKind.Func, index: mainIdx });
+    exports.push({ name: "_start", kind: ExportKind.Func, index: fidx(startOrd) });
+  }
+  const exportPayload = new ByteWriter();
+  exportPayload.u32(exports.length);
+  for (const exp of exports) {
+    exportPayload.name(exp.name).byte(exp.kind).u32(exp.index);
+  }
+
+  // Code section: runtime helpers + user functions (+ the `_start` wrapper)
+  for (const fn of keptFuncs) {
+    const emitter = new FuncEmitter(fn, funcIndices, types);
+    emitter.allFuncs = allFuncs;
+    emitter.runtimeWithResult = runtimeWithResult;
+    emitter.concatNArities = concatNArities;
+    emitter.slotRemap = slotRemap;
+    bodies.push(emitter.emit());
+  }
+  if (mainFunc !== undefined) {
+    bodies.push(emitStartBody(funcIndices.get("main")!, mainFunc.wasmRet));
+  }
+
+  const codePayload = new ByteWriter();
+  codePayload.u32(bodies.length);
+  for (const body of bodies) {
+    codePayload.u32(body.length).raw(body);
+  }
+
+  // Assemble module. Sections sit in the order the specification requires.
+  const out = new ByteWriter();
+  out.raw(WASM_MAGIC).raw(WASM_VERSION);
+  out.section(SectionId.Type, typePayload.bytes);
+  if (imports.length > 0) {
+    out.section(SectionId.Import, importPayload.bytes);
+  }
+  out.section(SectionId.Function, funcPayload.bytes);
+  if (tablePayload !== undefined && elemPayload !== undefined) {
+    out.section(SectionId.Table, tablePayload.bytes);
+  }
+  out.section(SectionId.Memory, memPayload.bytes);
+  out.section(SectionId.Global, globalPayload.bytes);
+  out.section(SectionId.Export, exportPayload.bytes);
+  if (elemPayload !== undefined) {
+    out.section(SectionId.Elem, elemPayload.bytes);
+  }
+  out.section(SectionId.Code, codePayload.bytes);
+
+  // Data section: string literal pool at STRING_POOL_BASE (only if non-empty)
+  if (module.stringPool.bytes.length > 0) {
+    const dataPayload = new ByteWriter();
+    dataPayload.u32(1); // 1 active segment
+    dataPayload.byte(0x00); // memory index 0, active
+    dataPayload.byte(OP_I32_CONST).s32(STRING_POOL_BASE).byte(OP_END);
+    dataPayload.u32(module.stringPool.bytes.length).raw(module.stringPool.bytes);
+    out.section(SectionId.Data, dataPayload.bytes);
+  }
+
+  // Compact copy: releases the writer's over-allocated backing buffer and
+  // hands the caller exactly the module's bytes.
+  return out.bytes.slice();
+}

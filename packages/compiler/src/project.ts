@@ -1,0 +1,868 @@
+/**
+ * Multi-file project driver for rho (`import "vector.rho";`).
+ *
+ * The law, as implemented here:
+ * - An import is `import "vector.rho";` at the top level of a file. The path
+ *   resolves relative to the importing file's directory; the module's NAME is
+ *   the file's stem and must be a usable identifier (not a keyword, not
+ *   `Option`/`Result`, which would hijack built-in `::` paths).
+ * - Every imported item is used QUALIFIED: `vector::Item` for types/enums/
+ *   traits/structs, `vector::fn_name(...)` for functions. There is no flat
+ *   re-export, and transitive imports are not re-exported either — each file
+ *   imports what it uses.
+ * - Cycles are a compile error naming the chain (`circular import: a -> b -> a`).
+ * - The same file imported twice via different spellings normalizes to one
+ *   module (same stem + same source text).
+ * - Modules are checked as one merged program; every diagnostic carries
+ *   composite-source spans plus the `file` it belongs to.
+ * - The ROOT file owns `main`; a module defining `main` is a diagnostic and
+ *   its `main` is dropped.
+ * - Generic instantiation works across module boundaries: a generic declared
+ *   in a module monomorphizes per use site exactly like a local one.
+ *
+ * Implementation shape: the modules are flattened into ONE `Module` AST.
+ * Every top-level item of module `m` is renamed to `m::Name`; references
+ * inside `m` to its own items are rewritten to the mangled form, and
+ * qualified references `m::Name` written in other files already carry that
+ * form once their `::` segments are joined. Because imported items exist only
+ * under mangled names, an unqualified reference can never reach another
+ * module's item: nothing is re-exported, implicitly or otherwise. The
+ * downstream stages (checker, lower, rc, emit) see a single flat module and
+ * stay unchanged apart from module-aware unqualified variant resolution.
+ *
+ * Pure TypeScript with zero Node-only dependencies for browser compatibility:
+ * path handling is lexical string work on display names; reading files from
+ * disk is the resolver callback's job (CLI / LSP provide it).
+ */
+
+import {
+  BlockExpr,
+  Expr,
+  FnDecl,
+  ImplDecl,
+  ImportDecl,
+  Item,
+  Module,
+  Pattern,
+  Stmt,
+  StructLitExpr,
+  TraitDecl,
+  TypeExpr,
+} from "./ast.js";
+import { checkModule, CheckResult } from "./checker.js";
+import { parse } from "./parser.js";
+import { Diagnostic, Span, makeError } from "./span.js";
+
+/** How a compile call resolves imports. Absent `resolve` keeps single-file behavior. */
+export interface ProjectOptions {
+  /**
+   * Display path of the root file (as the caller knows it, relative or
+   * absolute). Used for diagnostics naming and as the `importingFile` given
+   * for the root file's imports. Optional for in-memory compilation.
+   */
+  path?: string;
+  /**
+   * Resolve one import to the imported file's source text, or null when the
+   * file cannot be read. `path` is the import as written (`"vector.rho"`);
+   * `importingFile` is the display path of the file containing the import.
+   */
+  resolve?: (path: string, importingFile: string) => string | null;
+  /** Observe each import encountered: the importing file and the path as written. */
+  onPath?: (importingFile: string, path: string) => void;
+  /**
+   * Internal switch for the self-tail-recursion IR pass (default on). Test
+   * code passes false to compile the plain recursive form for comparison.
+   */
+  tailCallOpt?: boolean;
+}
+
+/** One import declaration as recorded while loading its file. */
+export interface ProjectImportInfo {
+  /** The import path exactly as written. */
+  path: string;
+  /** Span of the whole import declaration, in composite-source coordinates. */
+  span: Span;
+  /** The module name when the import resolved. */
+  module?: string;
+}
+
+/** One loaded file of the project, root first in load order. */
+export interface ProjectModuleInfo {
+  /**
+   * The file's stem. Imported modules use it as the qualifier for their
+   * items (`vector::Item`); the root file keeps it only for cycle detection
+   * — its own items stay unqualified.
+   */
+  name: string;
+  /** Display path: the root path as given, or the lexically joined import path. */
+  path: string;
+  /** Offset of this file's first character inside the composite source. */
+  base: number;
+  source: string;
+  imports: ProjectImportInfo[];
+  /**
+   * Span (root-file coordinates) of the root-level import that pulled in this
+   * module, directly or transitively; the root itself has none. Editors use
+   * it to surface a nested module's diagnostics on an import line.
+   */
+  rootImportSpan?: Span;
+  /** The parsed (span-shifted) AST of this file, as it enters the merge. */
+  ast: Module;
+}
+
+export interface ProjectCheck {
+  ok: boolean;
+  /** Diagnostics over the composite source; each carries `file` when known. */
+  diagnostics: Diagnostic[];
+  /** The merged, flattened module the checker ran on. */
+  module: Module;
+  /** The root file's own parsed module (unshifted spans). */
+  rootModule: Module;
+  /** Root source, then each imported file after a newline, in load order. */
+  composite: string;
+  /** Loaded modules in load order; index 0 is the root file. */
+  modules: ProjectModuleInfo[];
+  /** The underlying checker result over the merged module. */
+  check: CheckResult;
+}
+
+const MODULE_EXT = ".rho";
+
+/** Keywords: a module stem must not be one, or `stem::item` cannot parse. */
+const KEYWORD_MODULE_NAMES = new Set([
+  "fn", "let", "mut", "struct", "enum", "match", "if", "else", "while",
+  "return", "break", "continue", "true", "false", "pub", "import", "trait",
+  "impl", "for", "as", "self",
+]);
+
+/** Module names that would hijack built-in `::` paths. */
+const RESERVED_MODULE_NAMES = new Set([...KEYWORD_MODULE_NAMES, "Option", "Result"]);
+
+function isValidModuleName(name: string): boolean {
+  if (name.length === 0) return false;
+  const first = name[0]!;
+  const startOk =
+    (first >= "A" && first <= "Z") || (first >= "a" && first <= "z") || first === "_";
+  if (!startOk) return false;
+  for (const ch of name) {
+    if (
+      !((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z") || ch === "_" || (ch >= "0" && ch <= "9"))
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** The module name for an import path: the file's stem. */
+function stemOf(path: string): string {
+  const base = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+  return base.endsWith(MODULE_EXT) ? base.slice(0, -MODULE_EXT.length) : base;
+}
+
+/** Lexical dirname of a display path ("" when there is no directory part). */
+function dirOf(path: string): string {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return cut === -1 ? "" : path.slice(0, cut);
+}
+
+/** Lexically join a directory and an import path into a display path. */
+function joinDisplay(dir: string, path: string): string {
+  const raw = `${dir.length > 0 ? `${dir}/` : ""}${path}`;
+  const absolute = raw.startsWith("/");
+  const out: string[] = [];
+  for (const part of raw.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (out.length > 0 && out[out.length - 1] !== "..") {
+        out.pop();
+      } else if (!absolute) {
+        out.push("..");
+      }
+      continue;
+    }
+    out.push(part);
+  }
+  return (absolute ? "/" : "") + out.join("/");
+}
+
+/**
+ * Deep-clone a value, shifting every `{ start, end }` span by `base`.
+ * AST nodes are plain data, so a structural copy is exact.
+ */
+function shiftSpans<T>(value: T, base: number): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => shiftSpans(item, base)) as unknown as T;
+  }
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(source)) {
+      out[k] = shiftSpans(v, base);
+    }
+    if (typeof out.start === "number" && typeof out.end === "number") {
+      out.start = (out.start as number) + base;
+      out.end = (out.end as number) + base;
+    }
+    return out as unknown as T;
+  }
+  return value;
+}
+
+function shiftDiagnostic(diag: Diagnostic, base: number): Diagnostic {
+  return { ...diag, start: diag.start + base, end: diag.end + base };
+}
+
+function errorAt(diags: Diagnostic[], message: string, span: Span, code = "E0210"): void {
+  diags.push(makeError(message, span, code));
+}
+
+// ----------------------------------------------------------------------
+// Loading: resolve imports, detect cycles, shift spans
+// ----------------------------------------------------------------------
+
+interface LoaderState {
+  options: ProjectOptions;
+  order: ProjectModuleInfo[];
+  byName: Map<string, ProjectModuleInfo>;
+  /** Per-module name sets for the rewriter, parallel to `order`. */
+  scopes: Map<ProjectModuleInfo, ModuleScope>;
+  /** Modules whose load is still in progress (the DFS stack), for cycles. */
+  stack: string[];
+  diagnostics: Diagnostic[];
+}
+
+function loadModules(source: string, options: ProjectOptions): LoaderState {
+  const state: LoaderState = {
+    options,
+    order: [],
+    byName: new Map(),
+    scopes: new Map(),
+    stack: [],
+    diagnostics: [],
+  };
+
+  // The root file's name is its stem when the caller gave a path (so a file
+  // importing the root by its stem is a cycle), but the root's items are
+  // always unqualified: `prefix` below stays "" for the root.
+  const rootName = options.path !== undefined ? stemOf(options.path) : "";
+  loadOne(state, rootName, options.path ?? "<root>", source, undefined, 0, undefined, true);
+  return state;
+}
+
+function loadOne(
+  state: LoaderState,
+  name: string,
+  displayPath: string,
+  source: string,
+  /** The import declaration that pulled this file in (composite coordinates). */
+  viaImport: ImportDecl | undefined,
+  base: number,
+  rootImportSpan: Span | undefined,
+  isRoot = false,
+): void {
+  const existing = state.byName.get(name);
+  if (existing !== undefined) {
+    const span = viaImport?.span ?? { start: base, end: base + source.length };
+    const chainIndex = state.stack.indexOf(name);
+    if (chainIndex !== -1) {
+      // An ancestor of the same name: a cycle through the current chain.
+      const chain = [...state.stack.slice(chainIndex), name].join(" -> ");
+      errorAt(state.diagnostics, `circular import: ${chain}`, span);
+      return;
+    }
+    // Off the stack: a repeat import. Identical text normalizes to the one
+    // loaded module; a different file under the same stem is ambiguous.
+    if (existing.source !== source) {
+      errorAt(
+        state.diagnostics,
+        `module '${name}' is already imported from a different file; module names come from file stems and must be unique`,
+        span,
+      );
+    }
+    return;
+  }
+
+  const parsed = parse(source);
+  for (const diag of parsed.diagnostics) {
+    state.diagnostics.push(shiftDiagnostic(diag, base));
+  }
+
+  // Cloning shifts every span of this file into composite coordinates. The
+  // root (base 0) keeps its own nodes so the returned rootModule and the
+  // checker's per-node maps address the same objects for the root file.
+  const ast: Module = base === 0 ? parsed.module : shiftSpans(parsed.module, base);
+
+  const info: ProjectModuleInfo = { name, path: displayPath, base, source, imports: [], ast };
+  if (rootImportSpan !== undefined) info.rootImportSpan = rootImportSpan;
+  state.byName.set(name, info);
+  state.order.push(info);
+  state.stack.push(name);
+
+  const scope: ModuleScope = {
+    name,
+    prefix: isRoot || name === "" ? "" : `${name}::`,
+    imports: new Set(),
+    types: new Set(),
+    fns: new Set(),
+    traits: new Set(),
+    allModuleNames: new Set(), // filled once the whole project is loaded
+  };
+  state.scopes.set(info, scope);
+
+  // This file's own top-level names, for the reference rewriter.
+  for (const item of ast.items) {
+    if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(item.name);
+    else if (item.kind === "FnDecl") scope.fns.add(item.name);
+    else if (item.kind === "TraitDecl") scope.traits.add(item.name);
+  }
+
+  for (const item of ast.items) {
+    if (item.kind !== "ImportDecl") continue;
+    const decl = item;
+    const importInfo: ProjectImportInfo = { path: decl.path, span: decl.span };
+    info.imports.push(importInfo);
+
+    state.options.onPath?.(displayPath, decl.path);
+
+    const invalid = validateImportPath(decl.path);
+    if (invalid !== undefined) {
+      errorAt(state.diagnostics, invalid, decl.span);
+      continue;
+    }
+    const moduleName = stemOf(decl.path);
+    if (!isValidModuleName(moduleName)) {
+      errorAt(
+        state.diagnostics,
+        `import '${decl.path}': module names come from the file's stem, and '${moduleName}' is not a valid identifier`,
+        decl.span,
+      );
+      continue;
+    }
+    if (RESERVED_MODULE_NAMES.has(moduleName)) {
+      errorAt(
+        state.diagnostics,
+        `import '${decl.path}': module name '${moduleName}' is reserved; rename the file`,
+        decl.span,
+      );
+      continue;
+    }
+
+    const resolved =
+      state.options.resolve === undefined ? null : state.options.resolve(decl.path, displayPath);
+    if (resolved === null || resolved === undefined) {
+      errorAt(state.diagnostics, `cannot resolve import '${decl.path}'`, decl.span, "E0211");
+      continue;
+    }
+
+    const childDisplay = joinDisplay(dirOf(displayPath), decl.path);
+    loadOne(
+      state,
+      moduleName,
+      childDisplay,
+      resolved,
+      decl,
+      nextBase(state),
+      rootImportSpan ?? decl.span,
+    );
+    // loadOne may have rejected the child (cycle/uniqueness); record the
+    // import as resolved only when a module exists under the name.
+    if (state.byName.has(moduleName)) {
+      scope.imports.add(moduleName);
+      importInfo.module = moduleName;
+    }
+  }
+
+  state.stack.pop();
+}
+
+/** The composite offset where the next loaded file's source will start. */
+function nextBase(state: LoaderState): number {
+  const last = state.order[state.order.length - 1];
+  return last === undefined ? 0 : last.base + last.source.length + 1;
+}
+
+/**
+ * Import-path validation shared by the driver: non-empty, relative, `.rho`.
+ * Returns the diagnostic message, or undefined when the path is acceptable.
+ */
+function validateImportPath(path: string): string | undefined {
+  if (path.length === 0) return "import path is empty";
+  if (path.startsWith("/")) {
+    return `import '${path}' must be a relative path (imports resolve against the importing file's directory)`;
+  }
+  if (!path.endsWith(MODULE_EXT)) {
+    return `import '${path}' must name a .rho file`;
+  }
+  return undefined;
+}
+
+/** Per-file names the rewriter needs: what this module defines and imports. */
+interface ModuleScope {
+  /** The module's name; "" for the root file. */
+  name: string;
+  /** The rename prefix: "" for the root, otherwise `${name}::`. */
+  prefix: string;
+  imports: Set<string>;
+  /** Top-level struct/enum names declared in this file (generic included). */
+  types: Set<string>;
+  /** Top-level function names declared in this file (generic included). */
+  fns: Set<string>;
+  /** Top-level trait names declared in this file. */
+  traits: Set<string>;
+  /** Every module name loaded anywhere in the project. */
+  allModuleNames: Set<string>;
+}
+
+interface RewriteContext {
+  scope: ModuleScope;
+  /** Driver diagnostics collected while rewriting (composite coordinates). */
+  diagnostics: Diagnostic[];
+}
+
+// ----------------------------------------------------------------------
+// Rewriting: flatten module-qualified names into the merged AST
+// ----------------------------------------------------------------------
+
+/**
+ * Rewrite one module's items so the merged single `Module` resolves the way
+ * the per-file law requires:
+ * - this module's own top-level items become `name::item` (no-op for the root);
+ * - qualified references through imported modules join into that form;
+ * - unqualified references to another module's items are left alone, where
+ *   the flat table correctly reports them undefined — nothing is re-exported.
+ */
+function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnostic[]): Item[] {
+  const ctx: RewriteContext = { scope, diagnostics };
+  const out: Item[] = [];
+  for (const item of items) {
+    if (item.kind === "ImportDecl") continue; // consumed by the loader
+    if (item.kind === "FnDecl") {
+      // rewriteFnDecl applies the mangled name (and skips it for methods).
+      rewriteFnDecl(item, ctx, false);
+      out.push(item);
+    } else if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
+      if (scope.prefix !== "") item.name = scope.prefix + item.name;
+      if (item.kind === "StructDecl") {
+        for (const field of item.fields) rewriteTypeExpr(field.type, ctx);
+      } else {
+        for (const variant of item.variants) {
+          for (const payload of variant.payload ?? []) rewriteTypeExpr(payload, ctx);
+        }
+      }
+      out.push(item);
+    } else if (item.kind === "TraitDecl") {
+      if (scope.prefix !== "") item.name = scope.prefix + item.name;
+      rewriteTraitDecl(item, ctx);
+      out.push(item);
+    } else if (item.kind === "ImplDecl") {
+      rewriteImplDecl(item, ctx);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
+  for (const method of decl.methods) {
+    for (const param of method.params) rewriteTypeExpr(param.type, ctx);
+    if (method.returnType !== undefined) rewriteTypeExpr(method.returnType, ctx);
+  }
+}
+
+function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
+  rewriteTypeExpr(decl.targetType, ctx);
+  if (decl.traitName !== undefined) {
+    if (!decl.traitName.includes("::") && ctx.scope.traits.has(decl.traitName)) {
+      decl.traitName = ctx.scope.prefix + decl.traitName;
+    }
+  }
+  for (const method of decl.methods) rewriteFnDecl(method, ctx, true);
+}
+
+/** Rewrite a function's signature and body. Methods keep their names. */
+function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): void {
+  if (!isMethod && ctx.scope.prefix !== "") {
+    decl.name = ctx.scope.prefix + decl.name;
+  }
+  // A bound names this module's traits the same way an impl header does: the
+  // trait itself gains the module prefix during the merge, so an unqualified
+  // bound must be prefixed too or it dangles after the merge.
+  if (ctx.scope.prefix !== "" && decl.typeParamBounds !== undefined) {
+    for (const bound of decl.typeParamBounds) {
+      for (const trait of bound.traits) {
+        if (!trait.name.includes("::") && ctx.scope.traits.has(trait.name)) {
+          trait.name = ctx.scope.prefix + trait.name;
+        }
+      }
+    }
+  }
+  const shadowed = new Set<string>();
+  for (const param of decl.params) {
+    rewriteTypeExpr(param.type, ctx);
+    shadowed.add(param.name);
+  }
+  if (decl.returnType !== undefined) rewriteTypeExpr(decl.returnType, ctx);
+  rewriteBlock(decl.body, ctx, shadowed);
+}
+
+/** Rewrite a type expression's named types to this module's mangled form. */
+function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
+  if (te.kind === "NamedType") {
+    // A qualified name was written against another module (`vector::Item`)
+    // and already matches the registered (mangled) declaration; an
+    // unqualified name is this module's own item when declared here.
+    if (!te.name.includes("::") && ctx.scope.types.has(te.name) && ctx.scope.prefix !== "") {
+      te.name = ctx.scope.prefix + te.name;
+    }
+    for (const arg of te.typeArgs) rewriteTypeExpr(arg, ctx);
+    return;
+  }
+  if (te.kind === "FnTypeExpr") {
+    for (const param of te.params) rewriteTypeExpr(param, ctx);
+    rewriteTypeExpr(te.ret, ctx);
+  }
+}
+
+function rewriteBlock(block: BlockExpr, ctx: RewriteContext, shadowed: Set<string>): void {
+  for (const stmt of block.stmts) rewriteStmt(stmt, ctx, shadowed);
+  if (block.tail !== undefined) rewriteExpr(block.tail, ctx, shadowed);
+}
+
+function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): void {
+  switch (stmt.kind) {
+    case "LetStmt": {
+      // The initializer runs before the binding exists, so `let f = f(...)`
+      // inside a module calls the module-level `f`.
+      rewriteExpr(stmt.init, ctx, shadowed);
+      if (stmt.type !== undefined) rewriteTypeExpr(stmt.type, ctx);
+      shadowed.add(stmt.name);
+      return;
+    }
+    case "AssignStmt": {
+      if (stmt.target.kind === "FieldTarget") rewriteExpr(stmt.target.object, ctx, shadowed);
+      rewriteExpr(stmt.value, ctx, shadowed);
+      return;
+    }
+    case "WhileStmt":
+      rewriteExpr(stmt.cond, ctx, shadowed);
+      rewriteBlock(stmt.body, ctx, new Set(shadowed));
+      return;
+    case "ForStmt": {
+      if (stmt.iterable.kind === "range") {
+        rewriteExpr(stmt.iterable.start, ctx, shadowed);
+        rewriteExpr(stmt.iterable.end, ctx, shadowed);
+      } else {
+        rewriteExpr(stmt.iterable.expr, ctx, shadowed);
+      }
+      const inner = new Set(shadowed);
+      inner.add(stmt.name);
+      rewriteBlock(stmt.body, ctx, inner);
+      return;
+    }
+    case "ReturnStmt":
+      if (stmt.value !== undefined) rewriteExpr(stmt.value, ctx, shadowed);
+      return;
+    case "ExprStmt":
+      rewriteExpr(stmt.expr, ctx, shadowed);
+      return;
+    default:
+      return; // BreakStmt / ContinueStmt bind nothing
+  }
+}
+
+/** Names a pattern binds (ident patterns, recursively into variants). */
+function patternBinds(pattern: Pattern, into: Set<string>): void {
+  switch (pattern.kind) {
+    case "IdentPat":
+      into.add(pattern.name);
+      return;
+    case "VariantPat":
+      for (const field of pattern.fields) patternBinds(field, into);
+      return;
+    default:
+      return;
+  }
+}
+
+function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): void {
+  switch (expr.kind) {
+    case "IdentExpr":
+      // A reference to this module's own top-level function (as a callee or a
+      // first-class value) — rewritten to its mangled name unless a local
+      // binding shadows it.
+      if (ctx.scope.prefix !== "" && !shadowed.has(expr.name) && ctx.scope.fns.has(expr.name)) {
+        expr.name = ctx.scope.prefix + expr.name;
+      }
+      return;
+    case "PathExpr":
+      rewritePathExpr(expr, ctx);
+      return;
+    case "CallExpr":
+      rewriteExpr(expr.callee, ctx, shadowed);
+      for (const arg of expr.args) rewriteExpr(arg, ctx, shadowed);
+      return;
+    case "FieldExpr":
+      rewriteExpr(expr.object, ctx, shadowed);
+      return;
+    case "UnaryExpr":
+      rewriteExpr(expr.operand, ctx, shadowed);
+      return;
+    case "BinaryExpr":
+      rewriteExpr(expr.left, ctx, shadowed);
+      rewriteExpr(expr.right, ctx, shadowed);
+      return;
+    case "CastExpr":
+      rewriteExpr(expr.expr, ctx, shadowed);
+      rewriteTypeExpr(expr.targetType, ctx);
+      return;
+    case "TryExpr":
+      rewriteExpr(expr.expr, ctx, shadowed);
+      return;
+    case "StructLitExpr":
+      rewriteStructLit(expr, ctx);
+      return;
+    case "BlockExpr":
+      rewriteBlock(expr, ctx, new Set(shadowed));
+      return;
+    case "IfExpr":
+      rewriteExpr(expr.cond, ctx, shadowed);
+      rewriteBlock(expr.thenBranch, ctx, new Set(shadowed));
+      if (expr.elseBranch !== undefined) {
+        if (expr.elseBranch.kind === "IfExpr") rewriteExpr(expr.elseBranch, ctx, shadowed);
+        else rewriteBlock(expr.elseBranch, ctx, new Set(shadowed));
+      }
+      return;
+    case "MatchExpr": {
+      rewriteExpr(expr.scrutinee, ctx, shadowed);
+      for (const arm of expr.arms) {
+        rewritePattern(arm.pattern, ctx);
+        const inner = new Set(shadowed);
+        patternBinds(arm.pattern, inner);
+        rewriteExpr(arm.body, ctx, inner);
+      }
+      return;
+    }
+    case "ClosureExpr": {
+      const inner = new Set(shadowed);
+      for (const param of expr.params) {
+        rewriteTypeExpr(param.type, ctx);
+        inner.add(param.name);
+      }
+      rewriteTypeExpr(expr.returnType, ctx);
+      rewriteBlock(expr.body, ctx, inner);
+      return;
+    }
+    case "InterpStringExpr":
+      for (const part of expr.parts) {
+        if (part.kind === "expr") rewriteExpr(part.expr, ctx, shadowed);
+      }
+      return;
+    default:
+      return; // literals and ErrorExpr bind nothing
+  }
+}
+
+function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext): void {
+  if (!expr.name.includes("::") && ctx.scope.types.has(expr.name) && ctx.scope.prefix !== "") {
+    expr.name = ctx.scope.prefix + expr.name;
+  }
+  if (expr.typeArgs !== undefined) {
+    for (const te of expr.typeArgs) rewriteTypeExpr(te, ctx);
+  }
+  for (const field of expr.fields) rewriteExpr(field.value, ctx, new Set());
+}
+
+/** Rewrite a pattern's enum references (module-qualified or own-module). */
+function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
+  if (pattern.kind !== "VariantPat") return;
+  if (pattern.enumName !== undefined) {
+    if (pattern.enumName.includes("::")) {
+      const head = pattern.enumName.split("::")[0]!;
+      if (ctx.scope.allModuleNames.has(head) && !ctx.scope.imports.has(head)) {
+        errorAt(
+          ctx.diagnostics,
+          `module '${head}' is not imported here; imports are not re-exported, add import "${head}${MODULE_EXT}" to this file`,
+          pattern.span,
+        );
+        // Blank the pattern so the checker does not repeat the diagnosis.
+        Object.assign(pattern, { kind: "ErrorPat" });
+        return;
+      }
+    } else if (ctx.scope.types.has(pattern.enumName) && ctx.scope.prefix !== "") {
+      pattern.enumName = ctx.scope.prefix + pattern.enumName;
+    }
+  }
+  for (const field of pattern.fields) rewritePattern(field, ctx);
+}
+
+/**
+ * Rewrite a `::` path expression. The first segment decides:
+ * - an imported module name → join into the mangled item name
+ *   (`vector::helper` used as a value, `vector::Color::Red` as a variant);
+ * - this module's own enum name → prefix it (the ordinary `Color::Red`);
+ * - any other module name that exists in the project → "not imported" (the
+ *   no-re-export law); anything else is left for the checker to report, which
+ *   keeps the single-file "unknown enum 'X'" message for plain typos.
+ */
+function rewritePathExpr(expr: Extract<Expr, { kind: "PathExpr" }>, ctx: RewriteContext): void {
+  const segments = expr.segments;
+  const head = segments[0]!;
+  if (segments.length < 2) return;
+
+  if (ctx.scope.imports.has(head)) {
+    if (segments.length === 2) {
+      // `vector::helper` used as a value: an IdentExpr with the mangled name.
+      // Rewritten in place (the node's parents hold it by identity); the
+      // leftover `segments` field is emptied and dropped.
+      const record = expr as unknown as Record<string, unknown>;
+      record.kind = "IdentExpr";
+      record.name = segments.join("::");
+      delete record.segments;
+      return;
+    }
+    if (segments.length === 3) {
+      // `vector::Color::Red` — collapse the module into the enum name.
+      segments[0] = `${head}::${segments[1]}`;
+      segments.splice(1, 1);
+      return;
+    }
+    errorAt(
+      ctx.diagnostics,
+      `path '${segments.join("::")}' has too many segments; at most module::Type::Variant is supported`,
+      expr.span,
+    );
+    return;
+  }
+
+  if (ctx.scope.types.has(head)) {
+    if (segments.length === 2) {
+      if (ctx.scope.prefix !== "") segments[0] = ctx.scope.prefix + head;
+      return;
+    }
+    errorAt(
+      ctx.diagnostics,
+      `path '${segments.join("::")}' has too many segments; at most module::Type::Variant is supported`,
+      expr.span,
+    );
+    return;
+  }
+
+  if (ctx.scope.allModuleNames.has(head)) {
+    errorAt(
+      ctx.diagnostics,
+      `module '${head}' is not imported here; imports are not re-exported, add import "${head}${MODULE_EXT}" to this file`,
+      expr.span,
+    );
+    // The checker has nothing to add here; blank the reference so the
+    // "unknown enum" fallback does not repeat the diagnosis.
+    const record = expr as unknown as Record<string, unknown>;
+    record.kind = "ErrorExpr";
+    delete record.segments;
+  }
+}
+
+// ----------------------------------------------------------------------
+// Merging: one flat AST, the root owns main
+// ----------------------------------------------------------------------
+
+function mergeModules(state: LoaderState): { module: Module; rootModule: Module } {
+  const allModuleNames = new Set<string>();
+  for (const info of state.order) {
+    if (info.name !== "") allModuleNames.add(info.name);
+  }
+  for (const scope of state.scopes.values()) {
+    scope.allModuleNames = allModuleNames;
+  }
+
+  const rootInfo = state.order[0]!;
+  const mergedItems: Item[] = [];
+  for (const info of state.order) {
+    const scope = state.scopes.get(info)!;
+    const kept: Item[] = [];
+    for (const item of info.ast.items) {
+      // The root file owns the entry point; a module's main is a diagnostic
+      // and is dropped so the root's main stays the program's main.
+      if (info !== rootInfo && item.kind === "FnDecl" && item.name === "main") {
+        errorAt(state.diagnostics, "main is only valid in the program's root file", item.nameSpan);
+        continue;
+      }
+      kept.push(item);
+    }
+    mergedItems.push(...rewriteModule(kept, scope, state.diagnostics));
+  }
+
+  const rootAst = rootInfo.ast;
+  return {
+    module: { kind: "Module", items: mergedItems, span: rootAst.span },
+    rootModule: rootAst,
+  };
+}
+
+/** Which loaded module contains a composite offset (for diagnostic files). */
+export function moduleAtOffset(modules: ProjectModuleInfo[], offset: number): ProjectModuleInfo {
+  let found = modules[0]!;
+  for (const info of modules) {
+    if (offset >= info.base) found = info;
+    else break;
+  }
+  return found;
+}
+
+/**
+ * The module a diagnostic belongs to, and the diagnostic rewritten into that
+ * file's own coordinates (root-file diagnostics keep their offsets, since the
+ * root sits at composite offset 0). Callers format with
+ * `formatDiagnostic(module.source, local, module.path)` to get true per-file
+ * line/column numbers and snippets.
+ */
+export function locateDiagnostic(
+  diag: Diagnostic,
+  modules: ProjectModuleInfo[],
+): { module: ProjectModuleInfo; local: Diagnostic } {
+  const module = moduleAtOffset(modules, diag.start);
+  const local =
+    module.base === 0
+      ? diag
+      : { ...diag, start: diag.start - module.base, end: diag.end - module.base };
+  return { module, local };
+}
+
+// ----------------------------------------------------------------------
+// Entry point: load, merge, check
+// ----------------------------------------------------------------------
+
+/**
+ * Build a multi-file project: resolve every import, flatten the modules into
+ * one AST and run the checker over it. Diagnostics (parse, driver, and check)
+ * come back in composite-source coordinates with `file` set per module.
+ */
+export function buildProject(source: string, options: ProjectOptions = {}): ProjectCheck {
+  const state = loadModules(source, options);
+
+  // Composite source: the root file first (spans unshifted), then each
+  // imported file after a newline, so per-file line/column numbers stay the
+  // real ones.
+  let composite = "";
+  for (const info of state.order) {
+    composite += (composite.length > 0 ? "\n" : "") + info.source;
+  }
+
+  const { module, rootModule } = mergeModules(state);
+
+  const checked = checkModule(module, state.diagnostics);
+  const diagnostics = checked.diagnostics;
+  for (const diag of diagnostics) {
+    diag.file = moduleAtOffset(state.order, diag.start).path;
+  }
+
+  return {
+    ok: !diagnostics.some((d) => d.severity === "error"),
+    diagnostics,
+    module,
+    rootModule,
+    composite,
+    modules: state.order,
+    check: checked,
+  };
+}

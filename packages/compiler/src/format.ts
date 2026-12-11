@@ -1,0 +1,715 @@
+/**
+ * Deterministic source code formatter for rho.
+ * 2-space indentation, clean spacing around operators/braces/items, idempotent.
+ *
+ * Comments are never dropped. Own-line comments stay attached above the
+ * statement, item, field, variant or match arm that follows them; same-line
+ * comments stay on the line they annotate. A comment the formatter cannot
+ * place without moving it (for example inside an expression or a declaration
+ * header) makes the whole source come back unchanged, reported through
+ * `formatResult`.
+ *
+ * Zero Node-only dependencies for browser compatibility.
+ */
+
+import {
+  AssignTarget,
+  BinaryOp,
+  BlockExpr,
+  EnumDecl,
+  Expr,
+  FnDecl,
+  ForStmt,
+  IfExpr,
+  ImplDecl,
+  ImportDecl,
+  Item,
+  MatchExpr,
+  Module,
+  Param,
+  Pattern,
+  Stmt,
+  StructDecl,
+  StructPatField,
+  TraitDecl,
+  TypeExpr,
+  TypeParamBound,
+} from "./ast.js";
+import { scanComments, tokenize, type CommentToken, type Token } from "./lexer.js";
+import { parse } from "./parser.js";
+import { Diagnostic, Span } from "./span.js";
+
+/** Mirrors BINARY_PRECEDENCE in the parser; higher binds tighter. */
+const PRECEDENCE: Record<BinaryOp, number> = {
+  "||": 1,
+  "&&": 2,
+  "==": 3,
+  "!=": 3,
+  "<": 4,
+  "<=": 4,
+  ">": 4,
+  ">=": 4,
+  "|": 5,
+  "^": 6,
+  "&": 7,
+  "<<": 8,
+  ">>": 8,
+  "+": 9,
+  "-": 9,
+  "*": 10,
+  "/": 10,
+  "%": 10,
+};
+
+/** State threaded through the printer so comments land next to their code. */
+interface FormatContext {
+  source: string;
+  tokens: Token[];
+  comments: CommentToken[];
+  /** Index of the first comment that has not been printed yet. */
+  next: number;
+}
+
+/** Something the printer puts on its own line inside a container. */
+interface Printable {
+  span: Span;
+  print: (level: number) => string;
+}
+
+export interface FormatResult {
+  /** The formatted text. Equal to the input when nothing was reformatted. */
+  text: string;
+  /** True when `text` differs from the input. */
+  changed: boolean;
+  /** Parse errors. Non-empty means the input was left untouched. */
+  diagnostics: Diagnostic[];
+  /**
+   * Comments that cannot be printed without moving them. When non-zero the
+   * input is returned untouched so that no comment is ever lost.
+   */
+  unplacedComments: number;
+}
+
+function escapeString(s: string): string {
+  let out = '"';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    if (ch === 34) out += '\\"';
+    else if (ch === 92) out += "\\\\";
+    else if (ch === 10) out += "\\n";
+    else if (ch === 13) out += "\\r";
+    else if (ch === 9) out += "\\t";
+    else out += s[i]!;
+  }
+  out += '"';
+  return out;
+}
+
+function escapeChar(cp: number): string {
+  if (cp === 39) return "'\\''";
+  if (cp === 92) return "'\\\\'";
+  if (cp === 10) return "'\\n'";
+  if (cp === 13) return "'\\r'";
+  if (cp === 9) return "'\\t'";
+  return `'${String.fromCodePoint(cp)}'`;
+}
+
+function ind(level: number): string {
+  return "  ".repeat(level);
+}
+
+function makeContext(source: string): FormatContext {
+  const comments: CommentToken[] = [];
+  const { tokens } = tokenize(source, (comment) => {
+    comments.push(comment);
+  });
+  return { source, tokens, comments, next: 0 };
+}
+
+/**
+ * Offsets just after the `{` and at the `}` of the braces opened at or after
+ * `from` and closed before `to`. Without such a pair the range is empty.
+ */
+function braceRange(
+  ctx: FormatContext,
+  from: number,
+  to: number,
+): { open: number; close: number } {
+  // First token that ends after `from` (tokens are ordered by offset).
+  let lo = 0;
+  let hi = ctx.tokens.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ctx.tokens[mid]!.span.end <= from) lo = mid + 1;
+    else hi = mid;
+  }
+
+  let open = from;
+  let depth = 0;
+  for (let i = lo; i < ctx.tokens.length; i++) {
+    const token = ctx.tokens[i]!;
+    if (token.span.start >= to) break;
+    if (token.kind === "LBrace") {
+      if (depth === 0) open = token.span.end;
+      depth++;
+    } else if (token.kind === "RBrace") {
+      depth--;
+      if (depth === 0) return { open, close: token.span.start };
+    }
+  }
+  return { open, close: from };
+}
+
+/** True when nothing but whitespace precedes `offset` on its line. */
+function isOwnLine(ctx: FormatContext, offset: number): boolean {
+  for (let i = offset - 1; i >= 0; i--) {
+    const ch = ctx.source.charCodeAt(i);
+    if (ch === 10) return true;
+    if (ch !== 32 && ch !== 9 && ch !== 13) return false;
+  }
+  return true;
+}
+
+/** True when no line break separates `from` and `to`. */
+function sameLine(ctx: FormatContext, from: number, to: number): boolean {
+  for (let i = from; i < to; i++) {
+    if (ctx.source.charCodeAt(i) === 10) return false;
+  }
+  return true;
+}
+
+/** True when an empty line sits between `from` and `to`. */
+function hasBlankLine(ctx: FormatContext, from: number, to: number): boolean {
+  return /\n[ \t\r]*\n/.test(ctx.source.slice(from, to));
+}
+
+/**
+ * True when `comment` may be printed above the unit that starts at
+ * `unitStart`: it lies between `floor` and the unit and nothing but
+ * whitespace precedes it. Anything else is left in place so that the caller
+ * reports it as unplaced.
+ */
+function startsCommentGroup(
+  ctx: FormatContext,
+  comment: CommentToken,
+  floor: number,
+  unitStart: number,
+): boolean {
+  if (comment.start < floor || comment.start >= unitStart) return false;
+  return isOwnLine(ctx, comment.start) || sameLine(ctx, floor, comment.start);
+}
+
+/**
+ * Prints the comments that share the last line of a unit ending at `unitEnd`.
+ * A `//` comment ends its line, so nothing can follow it.
+ */
+function trailingComments(ctx: FormatContext, unitEnd: number): string {
+  let out = "";
+  for (;;) {
+    const comment = ctx.comments[ctx.next];
+    if (comment === undefined || comment.start < unitEnd) break;
+    if (!sameLine(ctx, unitEnd, comment.start)) break;
+    out += ` ${comment.text.trimEnd()}`;
+    ctx.next++;
+    if (comment.text.startsWith("//")) break;
+  }
+  return out;
+}
+
+/**
+ * Prints `units` one per line at `level + 1`, between the container offsets
+ * `open` and `close`, together with the comments around them.
+ * `gap` is `"blank"` when consecutive units are always separated by one empty
+ * line, `"preserve"` when the author's empty lines are kept (at most one).
+ */
+function printUnits(
+  ctx: FormatContext,
+  units: Printable[],
+  open: number,
+  close: number,
+  level: number,
+  gap: "preserve" | "blank",
+): string[] {
+  const lines: string[] = [];
+  let floor = open;
+
+  units.forEach((unit, index) => {
+    const first = ctx.comments[ctx.next];
+    const groupStart =
+      first !== undefined && startsCommentGroup(ctx, first, floor, unit.span.start)
+        ? first.start
+        : unit.span.start;
+    if (index > 0 && (gap === "blank" || hasBlankLine(ctx, floor, groupStart))) {
+      lines.push("");
+    }
+
+    // Leading comments, keeping the author's empty lines between them and
+    // before the unit they describe.
+    let leading = 0;
+    for (;;) {
+      const comment = ctx.comments[ctx.next];
+      if (comment === undefined || !startsCommentGroup(ctx, comment, floor, unit.span.start)) {
+        break;
+      }
+      if (leading > 0 && hasBlankLine(ctx, floor, comment.start)) lines.push("");
+      lines.push(`${ind(level + 1)}${comment.text.trimEnd()}`);
+      floor = comment.end;
+      ctx.next++;
+      leading++;
+    }
+    if (leading > 0 && hasBlankLine(ctx, floor, unit.span.start)) lines.push("");
+
+    lines.push(
+      `${ind(level + 1)}${unit.print(level + 1)}${trailingComments(ctx, unit.span.end)}`,
+    );
+    floor = unit.span.end;
+  });
+
+  // Comments left between the last unit and the closing brace.
+  for (;;) {
+    const comment = ctx.comments[ctx.next];
+    if (comment === undefined || comment.start < floor || comment.start >= close) break;
+    lines.push(`${ind(level + 1)}${comment.text.trimEnd()}`);
+    floor = comment.end;
+    ctx.next++;
+  }
+
+  return lines;
+}
+
+/** A `{ ... }` body printed inline when empty: `header{}` or `header{ ... }`. */
+function printBraced(
+  ctx: FormatContext,
+  header: string,
+  units: Printable[],
+  searchFrom: number,
+  searchTo: number,
+  level: number,
+  gap: "preserve" | "blank",
+): string {
+  const { open, close } = braceRange(ctx, searchFrom, searchTo);
+  const lines = printUnits(ctx, units, open, close, level, gap);
+  if (lines.length === 0) return `${header}{}`;
+  return [`${header}{`, ...lines, `${ind(level)}}`].join("\n");
+}
+
+function formatTypeExpr(t: TypeExpr): string {
+  switch (t.kind) {
+    case "UnitType":
+      return "()";
+    case "NamedType":
+      if (t.typeArgs.length > 0) {
+        return `${t.name}[${t.typeArgs.map(formatTypeExpr).join(", ")}]`;
+      }
+      return t.name;
+    case "FnTypeExpr":
+      // The parameter parentheses are part of the syntax: `(i32) -> i32`
+      // keeps them, an empty list prints `()`.
+      return `(${t.params.map(formatTypeExpr).join(", ")}) -> ${formatTypeExpr(t.ret)}`;
+    case "ErrorType":
+      return "_";
+  }
+}
+
+function formatParams(params: Param[]): string {
+  return params
+    .map((p) => (p.isSelf ? "self" : `${p.name}: ${formatTypeExpr(p.type)}`))
+    .join(", ");
+}
+
+/**
+ * Print the `[T, U: Draw + Hashable]` type parameter list of a declaration,
+ * keeping every written bound.
+ */
+function formatTypeParams(typeParams?: string[], bounds?: TypeParamBound[]): string {
+  if (!typeParams || typeParams.length === 0) return "";
+  const byParam = new Map<string, TypeParamBound>();
+  for (const b of bounds ?? []) byParam.set(b.param, b);
+  const printed = typeParams.map((p) => {
+    const bound = byParam.get(p);
+    if (bound === undefined) return p;
+    return `${p}: ${bound.traits.map((t) => t.name).join(" + ")}`;
+  });
+  return `[${printed.join(", ")}]`;
+}
+
+function formatPattern(ctx: FormatContext, pat: Pattern): string {
+  switch (pat.kind) {
+    case "WildcardPat":
+      return "_";
+    case "IdentPat":
+      return pat.name;
+    case "LitPat":
+      return formatExpr(ctx, pat.value, 0);
+    case "VariantPat": {
+      const prefix = pat.enumName !== undefined ? `${pat.enumName}::` : "";
+      if (pat.fields.length > 0) {
+        return `${prefix}${pat.variantName}(${pat.fields.map((p) => formatPattern(ctx, p)).join(", ")})`;
+      }
+      return `${prefix}${pat.variantName}`;
+    }
+    case "StructPat": {
+      // The `..` rest prints in its written position (leading, middle or
+      // trailing); dropping it would change what the pattern matches.
+      const parts: string[] = [];
+      const before = pat.rest?.before ?? pat.fields.length;
+      const printField = (f: StructPatField): string => {
+        const shorthand = f.pattern.kind === "IdentPat" && f.pattern.name === f.name;
+        return shorthand ? f.name : `${f.name}: ${formatPattern(ctx, f.pattern)}`;
+      };
+      for (let i = 0; i < pat.fields.length; i++) {
+        if (i === before && pat.rest !== undefined) parts.push("..");
+        parts.push(printField(pat.fields[i]!));
+      }
+      if (pat.rest !== undefined && before >= pat.fields.length) parts.push("..");
+      if (parts.length === 0) return `${pat.name} {}`;
+      return `${pat.name} { ${parts.join(", ")} }`;
+    }
+    case "RangePat": {
+      // Printed like the for-header ranges: no spaces around the operator.
+      const op = pat.inclusive ? "..=" : "..";
+      return `${formatExpr(ctx, pat.start, 0)}${op}${formatExpr(ctx, pat.end, 0)}`;
+    }
+    case "OrPat":
+      return pat.alts.map((alt) => formatPattern(ctx, alt)).join(" | ");
+    case "ErrorPat":
+      return "_";
+  }
+}
+
+function formatAssignTarget(ctx: FormatContext, target: AssignTarget, level: number): string {
+  if (target.kind === "VarTarget") return target.name;
+  return `${formatExpr(ctx, target.object, level)}.${target.field}`;
+}
+
+function formatBlock(ctx: FormatContext, block: BlockExpr, level: number): string {
+  const units: Printable[] = block.stmts.map((stmt) => ({
+    span: stmt.span,
+    print: (innerLevel: number) => formatStmt(ctx, stmt, innerLevel),
+  }));
+  if (block.tail !== undefined) {
+    units.push({
+      span: block.tail.span,
+      print: (innerLevel: number) => formatExpr(ctx, block.tail!, innerLevel),
+    });
+  }
+  return printBraced(ctx, "", units, block.span.start, block.span.end, level, "preserve");
+}
+
+function formatIf(ctx: FormatContext, expr: IfExpr, level: number): string {
+  let out = `if ${formatExpr(ctx, expr.cond, level)} ${formatBlock(ctx, expr.thenBranch, level)}`;
+  if (expr.elseBranch !== undefined) {
+    if (expr.elseBranch.kind === "IfExpr") {
+      out += ` else ${formatIf(ctx, expr.elseBranch, level)}`;
+    } else {
+      out += ` else ${formatBlock(ctx, expr.elseBranch, level)}`;
+    }
+  }
+  return out;
+}
+
+function formatMatch(ctx: FormatContext, expr: MatchExpr, level: number): string {
+  const header = `match ${formatExpr(ctx, expr.scrutinee, level)} `;
+  const arms: Printable[] = expr.arms.map((arm) => ({
+    span: arm.span,
+    print: (innerLevel: number) => {
+      const guard =
+        arm.guard !== undefined ? ` if ${formatExpr(ctx, arm.guard, innerLevel)}` : "";
+      return `${formatPattern(ctx, arm.pattern)}${guard} => ${formatExpr(ctx, arm.body, innerLevel)},`;
+    },
+  }));
+  return printBraced(ctx, header, arms, expr.scrutinee.span.end, expr.span.end, level, "preserve");
+}
+
+function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 0): string {
+  switch (expr.kind) {
+    case "IntLitExpr":
+      return expr.raw;
+    case "FloatLitExpr":
+      return expr.raw;
+    case "BoolLitExpr":
+      return expr.value ? "true" : "false";
+    case "CharLitExpr":
+      return escapeChar(expr.value);
+    case "StringLitExpr":
+      return escapeString(expr.value);
+    case "InterpStringExpr":
+      // Printed as written: its expressions and any comment in them live inside
+      // one string token, where the printer cannot see them.
+      return ctx.source.slice(expr.span.start, expr.span.end);
+    case "UnitLitExpr":
+      return "()";
+    case "IdentExpr":
+      return expr.name;
+    case "PathExpr":
+      return expr.segments.join("::");
+    case "UnaryExpr": {
+      const inner =
+        expr.operand.kind === "BinaryExpr"
+          ? `(${formatExpr(ctx, expr.operand, level)})`
+          : formatExpr(ctx, expr.operand, level);
+      return `${expr.op}${inner}`;
+    }
+    case "BinaryExpr": {
+      const prec = PRECEDENCE[expr.op];
+      const left = formatExpr(ctx, expr.left, level, prec);
+      const right = formatExpr(ctx, expr.right, level, prec + 1);
+      const str = `${left} ${expr.op} ${right}`;
+      return prec < parentPrec ? `(${str})` : str;
+    }
+    case "CallExpr": {
+      const callee = formatExpr(ctx, expr.callee, level);
+      const args = expr.args.map((a) => formatExpr(ctx, a, level)).join(", ");
+      return `${callee}(${args})`;
+    }
+    case "FieldExpr": {
+      const obj =
+        expr.object.kind === "BinaryExpr" || expr.object.kind === "UnaryExpr"
+          ? `(${formatExpr(ctx, expr.object, level)})`
+          : formatExpr(ctx, expr.object, level);
+      return `${obj}.${expr.field}`;
+    }
+    case "TryExpr": {
+      const inner =
+        expr.expr.kind === "BinaryExpr" || expr.expr.kind === "UnaryExpr"
+          ? `(${formatExpr(ctx, expr.expr, level)})`
+          : formatExpr(ctx, expr.expr, level);
+      return `${inner}?`;
+    }
+    case "CastExpr": {
+      // `as` is postfix and binds tighter than every binary and prefix
+      // operator, so only operands that re-parse differently without
+      // parentheses need them (`(-x) as i64`, `(a + b) as i64`).
+      const inner =
+        expr.expr.kind === "BinaryExpr" || expr.expr.kind === "UnaryExpr"
+          ? `(${formatExpr(ctx, expr.expr, level)})`
+          : formatExpr(ctx, expr.expr, level);
+      return `${inner} as ${formatTypeExpr(expr.targetType)}`;
+    }
+    case "StructLitExpr": {
+      const tyArgs =
+        expr.typeArgs !== undefined && expr.typeArgs.length > 0
+          ? `[${expr.typeArgs.map(formatTypeExpr).join(", ")}]`
+          : "";
+      if (expr.fields.length === 0) return `${expr.name}${tyArgs} {}`;
+      const fields = expr.fields
+        .map((f) => `${f.name}: ${formatExpr(ctx, f.value, level)}`)
+        .join(", ");
+      return `${expr.name}${tyArgs} { ${fields} }`;
+    }
+    case "BlockExpr":
+      return formatBlock(ctx, expr, level);
+    case "IfExpr":
+      return formatIf(ctx, expr, level);
+    case "MatchExpr":
+      return formatMatch(ctx, expr, level);
+    case "ClosureExpr":
+      // Formats like a fn declaration header over a block body; the block's
+      // statements (and their comments) print on their own lines.
+      return `fn(${formatParams(expr.params)}) -> ${formatTypeExpr(expr.returnType)} ${formatBlock(ctx, expr.body, level)}`;
+    case "ErrorExpr":
+      return "/* error */";
+  }
+}
+
+function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
+  switch (stmt.kind) {
+    case "LetStmt": {
+      const mut = stmt.isMut ? "mut " : "";
+      const ty = stmt.type !== undefined ? `: ${formatTypeExpr(stmt.type)}` : "";
+      return `let ${mut}${stmt.name}${ty} = ${formatExpr(ctx, stmt.init, level)};`;
+    }
+    case "AssignStmt":
+      return `${formatAssignTarget(ctx, stmt.target, level)} ${stmt.op} ${formatExpr(ctx, stmt.value, level)};`;
+    case "WhileStmt":
+      return `while ${formatExpr(ctx, stmt.cond, level)} ${formatBlock(ctx, stmt.body, level)}`;
+    case "ForStmt": {
+      const iterable = stmt.iterable;
+      const header =
+        iterable.kind === "range"
+          ? `for ${stmt.name} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
+          : `for ${stmt.name} in ${formatExpr(ctx, iterable.expr, level)}`;
+      return `${header} ${formatBlock(ctx, stmt.body, level)}`;
+    }
+    case "ReturnStmt":
+      return stmt.value !== undefined
+        ? `return ${formatExpr(ctx, stmt.value, level)};`
+        : "return;";
+    case "BreakStmt":
+      return "break;";
+    case "ContinueStmt":
+      return "continue;";
+    case "ExprStmt": {
+      const e = formatExpr(ctx, stmt.expr, level);
+      const isBlockLike =
+        stmt.expr.kind === "IfExpr" ||
+        stmt.expr.kind === "MatchExpr" ||
+        stmt.expr.kind === "BlockExpr" ||
+        stmt.expr.kind === "ClosureExpr";
+      return isBlockLike && !stmt.hasSemi ? e : `${e};`;
+    }
+  }
+}
+
+/** A function declaration without its indentation. */
+function fnText(ctx: FormatContext, fn: FnDecl, level: number): string {
+  const pub = fn.isPub ? "pub " : "";
+  const tp = formatTypeParams(fn.typeParams, fn.typeParamBounds);
+  const ret = fn.returnType !== undefined ? ` -> ${formatTypeExpr(fn.returnType)}` : "";
+  return `${pub}fn ${fn.name}${tp}(${formatParams(fn.params)})${ret} ${formatBlock(ctx, fn.body, level)}`;
+}
+
+function formatFnDecl(ctx: FormatContext, fn: FnDecl): string {
+  return fnText(ctx, fn, 0);
+}
+
+function formatStructDecl(ctx: FormatContext, s: StructDecl): string {
+  const pub = s.isPub ? "pub " : "";
+  const tp = formatTypeParams(s.typeParams, s.typeParamBounds);
+  const fields: Printable[] = s.fields.map((f) => ({
+    span: f.span,
+    print: () => `${f.name}: ${formatTypeExpr(f.type)},`,
+  }));
+  return printBraced(
+    ctx,
+    `${pub}struct ${s.name}${tp} `,
+    fields,
+    s.nameSpan.end,
+    s.span.end,
+    0,
+    "preserve",
+  );
+}
+
+function formatEnumDecl(ctx: FormatContext, e: EnumDecl): string {
+  const pub = e.isPub ? "pub " : "";
+  const tp = formatTypeParams(e.typeParams, e.typeParamBounds);
+  const variants: Printable[] = e.variants.map((v) => ({
+    span: v.span,
+    print: () =>
+      v.payload !== undefined && v.payload.length > 0
+        ? `${v.name}(${v.payload.map(formatTypeExpr).join(", ")}),`
+        : `${v.name},`,
+  }));
+  return printBraced(
+    ctx,
+    `${pub}enum ${e.name}${tp} `,
+    variants,
+    e.nameSpan.end,
+    e.span.end,
+    0,
+    "preserve",
+  );
+}
+
+function formatTraitDecl(ctx: FormatContext, t: TraitDecl): string {
+  const pub = t.isPub ? "pub " : "";
+  const methods: Printable[] = t.methods.map((m) => ({
+    span: m.span,
+    print: () => {
+      const ret = m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : "";
+      return `fn ${m.name}(${formatParams(m.params)})${ret};`;
+    },
+  }));
+  return printBraced(
+    ctx,
+    `${pub}trait ${t.name} `,
+    methods,
+    t.nameSpan.end,
+    t.span.end,
+    0,
+    "preserve",
+  );
+}
+
+function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
+  const target = formatTypeExpr(im.targetType);
+  const methods: Printable[] = im.methods.map((m) => ({
+    span: m.span,
+    print: (level: number) => fnText(ctx, m, level),
+  }));
+  return printBraced(
+    ctx,
+    im.traitName !== undefined ? `impl ${im.traitName} for ${target} ` : `impl ${target} `,
+    methods,
+    im.targetType.span.end,
+    im.span.end,
+    0,
+    "blank",
+  );
+}
+
+function formatImportDecl(imp: ImportDecl): string {
+  return `import "${imp.path}";`;
+}
+
+function formatItem(ctx: FormatContext, item: Item): string {
+  switch (item.kind) {
+    case "FnDecl":
+      return formatFnDecl(ctx, item);
+    case "StructDecl":
+      return formatStructDecl(ctx, item);
+    case "EnumDecl":
+      return formatEnumDecl(ctx, item);
+    case "TraitDecl":
+      return formatTraitDecl(ctx, item);
+    case "ImplDecl":
+      return formatImplDecl(ctx, item);
+    case "ImportDecl":
+      return formatImportDecl(item);
+  }
+}
+
+function formatModule(ctx: FormatContext, mod: Module): string {
+  const items: Printable[] = mod.items.map((item) => ({
+    span: item.span,
+    print: () => formatItem(ctx, item),
+  }));
+  const lines = printUnits(ctx, items, 0, ctx.source.length, -1, "blank");
+  return lines.length === 0 ? "" : `${lines.join("\n")}\n`;
+}
+
+/**
+ * Format rho source code, reporting why nothing was reformatted when that
+ * happens. The input is returned untouched when it has syntax errors or
+ * holds a comment the printer cannot place.
+ */
+export function formatResult(source: string): FormatResult {
+  const unchanged = (
+    diagnostics: Diagnostic[],
+    unplacedComments: number,
+  ): FormatResult => ({ text: source, changed: false, diagnostics, unplacedComments });
+
+  const parsed = parse(source);
+  if (parsed.diagnostics.length > 0) {
+    return unchanged(parsed.diagnostics, 0);
+  }
+
+  const ctx = makeContext(source);
+  const text = formatModule(ctx, parsed.module);
+  const unplacedComments = ctx.comments.length - ctx.next;
+  if (unplacedComments > 0) {
+    return unchanged([], unplacedComments);
+  }
+
+  // Safety net: the output must re-parse cleanly and keep every comment, in order.
+  const reparsed = parse(text);
+  const kept = scanComments(text);
+  const commentsKept =
+    kept.length === ctx.comments.length &&
+    kept.every((comment, i) => comment.text.trimEnd() === ctx.comments[i]!.text.trimEnd());
+  if (reparsed.diagnostics.length > 0 || !commentsKept) {
+    return unchanged([], ctx.comments.length);
+  }
+
+  return { text, changed: text !== source, diagnostics: [], unplacedComments: 0 };
+}
+
+/**
+ * Format valid rho source code deterministically.
+ * Returns the original source unchanged if it contains syntax errors or a
+ * comment the printer cannot place (see `formatResult`).
+ */
+export function format(source: string): string {
+  return formatResult(source).text;
+}
