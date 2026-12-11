@@ -72,37 +72,48 @@ export function escapeHtml(text: string): string {
   );
 }
 
-/**
- * Wrap every token and comment of `source` in a syntax-highlighting span.
- * The text itself is reproduced exactly (HTML-escaped), so stripping the
- * tags gives back the source. Uses the compiler's own lexer, so the coloring
- * can never disagree with the language.
- */
-export function highlightToHtml(api: CompilerApi, source: string): string {
-  interface Piece {
-    start: number;
-    end: number;
-    cls?: string;
-  }
+/** One colored range of the source: a half-open span with a token class. */
+export interface TokenSpan {
+  start: number;
+  end: number;
+  /** A `tok-*` class suffix ("k", "t", "s", …), or undefined for plain text. */
+  cls?: string;
+}
 
+/**
+ * The tokens and comments of `source` as sorted, non-overlapping spans, with
+ * the CSS class each one gets. Uses the compiler's own lexer, so the coloring
+ * can never disagree with the language. Both the HTML highlighter and the
+ * CodeMirror editor's decorations are built on this, so they always agree.
+ */
+export function tokenSpansOf(api: CompilerApi, source: string): TokenSpan[] {
   const tokens = api.tokenize(source).tokens;
-  const pieces: Piece[] = [];
+  const spans: TokenSpan[] = [];
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]!;
     // `Eof` and `Invalid` cover no source of their own: the gap text keeps them.
     if (token.kind === "Eof" || token.kind === "Invalid") continue;
     const cls = classOf(token.kind, token.text, tokens[i + 1]?.kind);
-    pieces.push(
+    spans.push(
       cls === undefined
         ? { start: token.span.start, end: token.span.end }
         : { start: token.span.start, end: token.span.end, cls },
     );
   }
   for (const comment of api.scanComments(source)) {
-    pieces.push({ start: comment.start, end: comment.end, cls: "m" });
+    spans.push({ start: comment.start, end: comment.end, cls: "m" });
   }
-  pieces.sort((a, b) => a.start - b.start);
+  spans.sort((a, b) => a.start - b.start);
+  return spans;
+}
 
+/**
+ * Wrap every token and comment of `source` in a syntax-highlighting span.
+ * The text itself is reproduced exactly (HTML-escaped), so stripping the
+ * tags gives back the source.
+ */
+export function highlightToHtml(api: CompilerApi, source: string): string {
+  const pieces = tokenSpansOf(api, source);
   let html = "";
   let cursor = 0;
   for (const piece of pieces) {
