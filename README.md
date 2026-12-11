@@ -160,6 +160,44 @@ fn main() -> i32 {
 ```
 <!-- result: 37 -->
 
+Tuples are fixed-size products with positional elements, and the predefined operator
+traits let `+` and `==` work on your own types — dispatched at compile time like any
+trait method. `for` over a `Map` hands you `(key, value)` pairs from one snapshot taken
+at loop entry:
+
+```rho
+struct Vec2 {
+  x: i32,
+  y: i32,
+}
+
+impl Add for Vec2 {
+  fn add(self, other: Vec2) -> Vec2 {
+    Vec2 {
+      x: self.x + other.x,
+      y: self.y + other.y,
+    }
+  }
+}
+
+fn main() -> i32 {
+  let point = (3, "wasm");
+  let (units, label) = point;
+
+  let prices: Map[string, i32] = map_new();
+  prices.set("rho", 4);
+  prices.set("wasm", 9);
+  let mut total = 0;
+  for (name, price) in prices {
+    total += price * name.len();
+  }
+
+  let moved = Vec2 { x: 1, y: 2 } + Vec2 { x: 10, y: 20 };
+  units * 100 + label.len() + total + moved.x + moved.y
+}
+```
+<!-- result: 385 -->
+
 A program can also write while it runs. `println` and its siblings go out over WASI
 `fd_write`, in `rho run` as well as in the playground:
 
@@ -238,8 +276,10 @@ Works today:
 - `if`, `else if`, `else` and block expressions
 - `while`, `break` and `continue`; `for x in a..b` over exclusive ranges, `a..=b` over
   inclusive ones (exact at `i64`'s bounds), `for x in array` over `Array[T]`, `for x in
-  set` over `Set[T]` (snapshotted at loop entry, unspecified hash-table order) and
-  `for b in bytes` over `Bytes`
+  set` over `Set[T]` (snapshotted at loop entry, unspecified hash-table order), `for b in
+  bytes` over `Bytes`, and `for (k, v) in map` (or `for kv in map`, reading `kv.0`/`kv.1`)
+  over `Map[K, V]` — one snapshot of the live entries is taken at loop entry, in the same
+  unspecified hash-table order `keys()` and `values()` have
 - `i32`, `i64`, `f32`, `f64`, `bool`, `char`, `string` and `unit`. Integer literals are
   range-checked with a wrap window: an `i32` literal may spell anything in
   `-2^31 .. 2^32-1` and the top half wraps (`2147483648` is `-2147483648`, `4294967295`
@@ -261,6 +301,20 @@ Works today:
 - `trait`, `impl Trait for Type` for concrete types and for generic types
   (`impl Draw for Wrap[T]`), inherent `impl` including generic `impl Pair[T] { ... }`, and
   method calls resolved at compile time
+- Operator overloading through the predefined traits `Add`, `Sub`, `Mul`, `Div`, `Rem`,
+  `Neg`, `BitAnd`, `BitOr`, `BitXor`, `Shl`, `Shr` and `Eq`:
+  `impl Add for Vec2 { fn add(self, other: Vec2) -> Vec2 { ... } }` makes `+` (and each
+  of the others, and unary `-` via `Neg`, and `==`/`!=` via `Eq`) work on your own
+  structs and enums, dispatched monomorphically at compile time exactly like a trait
+  method; primitives keep their built-in operators and cannot be overloaded, and there
+  are no ordering comparisons (`<`, `<=`, `>`, `>=`) on user types yet
+- Tuples `(a, b)` with `(T1, T2)` types in every type position — parameters, returns,
+  `let` annotations, struct fields, enum payloads, generic arguments — with positional
+  access `t.0`/`t.1` (nested chains included: `t.1.0`), destructuring `let (a, b) = t`
+  and `for (k, v) in ...` (nested patterns and `_` wildcards included), tuple patterns
+  in `match` (`(a, b) => ...`), and element-wise `==`/`!=` when every element type
+  supports it. Tuples are immutable and there are no single-element tuples: `(x)` is
+  just `x`
 - Trait bounds on generic functions and on generic struct/enum type parameters:
   `fn draw[T: Shape](x: T)` and `struct Box[T: Draw]` — every instantiation must pass a
   type with an `impl` of each bounded trait, and a method call on the parameter dispatches
@@ -297,9 +351,8 @@ Does not exist yet:
 
 - Dynamic dispatch: trait impls and bounds are resolved entirely at compile time, and
   methods never dispatch through vtables or trait objects
-- Tuples and operator overloading
-- `for` directly over a `Map` — iterate `m.keys()` or `m.values()` instead, which return
-  snapshot arrays of the live entries in unspecified hash-table order
+- Ordering comparisons (`<`, `<=`, `>`, `>=`) on user types, and compound assignment
+  (`+=` and friends) on overloaded operators — spell out `x = x + y` for now
 - Packages on npm and an extension on the VS Code Marketplace
 
 ## Get started
