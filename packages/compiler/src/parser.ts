@@ -11,6 +11,7 @@ import {
   BlockExpr,
   BreakStmt,
   ContinueStmt,
+  DestructureElem,
   DestructurePattern,
   EnumDecl,
   EnumVariant,
@@ -1112,21 +1113,25 @@ class Parser {
   }
 
   /**
-   * The `(a, b, _)` name list of a destructuring `let`/`for`. Every element is
-   * an identifier or the wildcard `_`; at least two are required, because
-   * `(x)` would be a parenthesized `x` and not a pattern.
+   * The `(a, b, (c, _))` element list of a destructuring `let`/`for`. Every
+   * element is an identifier, the wildcard `_`, or a nested parenthesized
+   * pattern; at least two are required, because `(x)` would be a parenthesized
+   * `x` and not a pattern.
    */
   private parseDestructureNames(): DestructurePattern {
     const start = this.expect("LParen", "'('")!.span;
-    const names: { name: string; nameSpan: Span; wildcard: boolean }[] = [];
+    const elems: DestructureElem[] = [];
     while (!this.at("RParen") && !this.atEof()) {
       const tok = this.peek();
       if (tok.kind === "Ident" && tok.text === "_") {
         this.advance();
-        names.push({ name: "_", nameSpan: tok.span, wildcard: true });
+        elems.push({ kind: "name", name: "_", nameSpan: tok.span, wildcard: true });
       } else if (tok.kind === "Ident") {
         this.advance();
-        names.push({ name: tok.text, nameSpan: tok.span, wildcard: false });
+        elems.push({ kind: "name", name: tok.text, nameSpan: tok.span, wildcard: false });
+      } else if (tok.kind === "LParen") {
+        const nested = this.parseDestructureNames();
+        elems.push({ kind: "nested", pattern: nested, span: nested.span });
       } else {
         this.error(`expected a binding name or '_' in destructuring pattern, found ${this.tokenDesc(tok)}`, tok.span);
         // Recover: skip to the next comma or the closing paren.
@@ -1136,15 +1141,15 @@ class Parser {
     }
     const rparen = this.expect("RParen", "')'");
     const span = mergeSpans(start, rparen?.span ?? this.prev().span);
-    if (names.length === 1) {
+    if (elems.length === 1) {
       this.error(
         "a one-element destructuring pattern is not supported; write 'let x = ...' without the parentheses",
         span,
       );
-    } else if (names.length === 0) {
+    } else if (elems.length === 0) {
       this.error("destructuring pattern must bind at least one name", span);
     }
-    return { kind: "DestructurePattern", names, span };
+    return { kind: "DestructurePattern", elems, span };
   }
 
   private parseWhileStmt(): WhileStmt {

@@ -193,13 +193,18 @@ export interface LetStmt {
 
 /**
  * The `(a, b, ..)` binding list of a destructuring `let` or `for`. Every
- * element is a plain name or the wildcard `_`; the bindings are immutable,
- * exactly like every other `let` / `for` binding. At least two elements are
- * required: `(x)` would be a parenthesized `x`, not a pattern.
+ * element is a plain name, the wildcard `_`, or a nested pattern in
+ * parentheses; the bindings are immutable, exactly like every other `let` /
+ * `for` binding. At least two elements are required: `(x)` would be a
+ * parenthesized `x`, not a pattern.
  */
+export type DestructureElem =
+  | { kind: "name"; name: string; nameSpan: Span; wildcard: boolean }
+  | { kind: "nested"; pattern: DestructurePattern; span: Span };
+
 export interface DestructurePattern {
   kind: "DestructurePattern";
-  names: { name: string; nameSpan: Span; wildcard: boolean }[];
+  elems: DestructureElem[];
   span: Span;
 }
 

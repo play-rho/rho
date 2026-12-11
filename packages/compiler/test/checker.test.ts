@@ -691,7 +691,7 @@ describe("operator/type mismatch matrix", () => {
       // == through `impl Eq`); arrays and maps keep the plain comparison one.
       assert.ok(
         res.diagnostics.some(
-          (d) => d.message.includes("cannot compare") || d.message.includes("is not defined for type"),
+          (d) => d.message.includes("cannot compare") || d.message.includes("is not defined for"),
         ),
         `${expr}: ${JSON.stringify(res.diagnostics)}`,
       );

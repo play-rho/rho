@@ -578,14 +578,14 @@ describe("parser: diagnostic messages are pinned", () => {
   it("a single-element tuple literal with a trailing comma is rejected", () => {
     expectMessage(
       "fn main() { let x = (1,); }",
-      "single-element tuples are not supported: '(x)' is just 'x'; drop the trailing comma",
+      "single-element tuples are not supported; '(x)' is just 'x'",
     );
   });
 
   it("a one-element destructuring pattern is rejected", () => {
     expectMessage(
       "fn main() { let (x) = 1; }",
-      "a one-element destructuring pattern is not supported: '(x)' is just 'x'; write 'let x = ...' without the parentheses",
+      "a one-element destructuring pattern is not supported; write 'let x = ...' without the parentheses",
     );
   });
 

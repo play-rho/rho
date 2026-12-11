@@ -16,6 +16,8 @@ import {
   AssignTarget,
   BinaryOp,
   BlockExpr,
+  DestructureElem,
+  DestructurePattern,
   EnumDecl,
   Expr,
   FnDecl,
@@ -518,16 +520,25 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
   }
 }
 
+/** Print a destructuring element: a name, a wildcard, or a nested pattern. */
+function formatDestructureElem(elem: DestructureElem): string {
+  if (elem.kind === "name") {
+    return elem.wildcard ? "_" : elem.name;
+  }
+  return formatDestructurePattern(elem.pattern);
+}
+
+function formatDestructurePattern(pat: DestructurePattern): string {
+  return `(${pat.elems.map(formatDestructureElem).join(", ")})`;
+}
+
 function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
   switch (stmt.kind) {
     case "LetStmt": {
       const mut = stmt.isMut ? "mut " : "";
       const ty = stmt.type !== undefined ? `: ${formatTypeExpr(stmt.type)}` : "";
       if (stmt.destructure !== undefined) {
-        const names = stmt.destructure.names
-          .map((n) => (n.wildcard ? "_" : n.name))
-          .join(", ");
-        return `let (${names})${ty} = ${formatExpr(ctx, stmt.init, level)};`;
+        return `let ${formatDestructurePattern(stmt.destructure)}${ty} = ${formatExpr(ctx, stmt.init, level)};`;
       }
       return `let ${mut}${stmt.name}${ty} = ${formatExpr(ctx, stmt.init, level)};`;
     }
@@ -539,7 +550,7 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
       const iterable = stmt.iterable;
       const varText =
         stmt.destructure !== undefined
-          ? `(${stmt.destructure.names.map((n) => (n.wildcard ? "_" : n.name)).join(", ")})`
+          ? formatDestructurePattern(stmt.destructure)
           : stmt.name;
       const header =
         iterable.kind === "range"

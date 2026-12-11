@@ -16,6 +16,7 @@ import {
   CallExpr,
   CastExpr,
   ClosureExpr,
+  DestructureElem,
   DestructurePattern,
   Expr,
   FieldExpr,
@@ -1109,31 +1110,52 @@ class Lowerer {
       this.evalExpr(init, undefined);
       return;
     }
-    const def = tupleType.def;
     const tuple = this.evalToTemp(init, "destructure");
     if (tuple === undefined) return;
-    pat.names.forEach((entry, i) => {
-      if (entry.wildcard) return;
+    this.emitDestructureReads(pat.elems, tuple, tupleType.def);
+  }
+
+  /**
+   * Emit the reads behind a (possibly nested) destructuring pattern: every
+   * bound name loads its tuple field into a fresh local; a nested pattern
+   * loads the sub-tuple first, then recurses into it. Heap fields load with
+   * `heap: true`, so the RC pass gives each binding its own strong reference.
+   */
+  private emitDestructureReads(elems: DestructureElem[], holder: IrLocal, def: StructDef): void {
+    elems.forEach((elem, i) => {
       const slot = def.fields[i];
       if (slot === undefined) return;
       const wasm = wasmOf(slot.type);
+      if (elem.kind === "nested") {
+        if (slot.type.kind !== "struct" || wasm === "none") return;
+        const sub = this.newTemp(slot.type, "destr.sub");
+        this.emit({
+          k: "loadField",
+          dst: sub.index,
+          local: holder.index,
+          offset: slot.offset,
+          wasm: wasm as WasmVal,
+          heap: slot.heap,
+        });
+        this.emitDestructureReads(elem.pattern.elems, sub, slot.type.def);
+        return;
+      }
+      if (elem.wildcard) return;
+      const local = this.makeLocal(slot.type, elem.name, false, false);
+      this.declareInScope(elem.name, local);
       if (wasm === "none") {
-        const local = this.makeLocal(slot.type, entry.name, false, false);
-        this.declareInScope(entry.name, local);
         this.emit({ k: "declareLocal", local: local.index });
         return;
       }
-      const local = this.makeLocal(slot.type, entry.name, false, false);
-      const value = this.newTemp(slot.type, `destr.${entry.name}`);
+      const value = this.newTemp(slot.type, `destr.${elem.name}`);
       this.emit({
         k: "loadField",
         dst: value.index,
-        local: tuple.index,
+        local: holder.index,
         offset: slot.offset,
         wasm: wasm as WasmVal,
         heap: slot.heap,
       });
-      this.declareInScope(entry.name, local);
       this.emit({ k: "declareLocal", local: local.index, init: value.index });
     });
   }
@@ -1830,29 +1852,7 @@ class Lowerer {
    */
   private declareDestructuredLoopVars(pat: DestructurePattern, pair: IrLocal): void {
     if (pair.type.kind !== "struct") return;
-    const def = pair.type.def;
-    pat.names.forEach((entry, i) => {
-      if (entry.wildcard) return;
-      const slot = def.fields[i];
-      if (slot === undefined) return;
-      const wasm = wasmOf(slot.type);
-      const local = this.makeLocal(slot.type, entry.name, false, false);
-      this.declareInScope(entry.name, local);
-      if (wasm === "none") {
-        this.emit({ k: "declareLocal", local: local.index });
-        return;
-      }
-      const value = this.newTemp(slot.type, `forDestr.${entry.name}`);
-      this.emit({
-        k: "loadField",
-        dst: value.index,
-        local: pair.index,
-        offset: slot.offset,
-        wasm: wasm as WasmVal,
-        heap: slot.heap,
-      });
-      this.emit({ k: "declareLocal", local: local.index, init: value.index });
-    });
+    this.emitDestructureReads(pat.elems, pair, pair.type.def);
   }
 
   /**
@@ -3934,6 +3934,14 @@ class Lowerer {
         this.evalExpr(arm.body, undefined);
         // Zero of the destination slot's own type (see lowerValueBlock).
         this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+      } else if (arm.body.kind === "BlockExpr" && blockDiverges(arm.body)) {
+        // The body always exits (return/break/continue), so it produces no
+        // value: run it for its effects and leave the carrier untouched. The
+        // zero-store the value path would emit sits after the body's `return`,
+        // where the RC verifier skips it as unreachable — a later arm's
+        // completed path or the code after the match would then read a
+        // carrier that is uninitialized on every merged live path (E0900).
+        this.evalExpr(arm.body, undefined);
       } else {
         const bodyTemp = this.evalToTemp(arm.body, "armBody");
         if (bodyTemp !== undefined) {

@@ -19,6 +19,7 @@ import {
   CharLitExpr,
   ClosureExpr,
   ContinueStmt,
+  DestructureElem,
   DestructurePattern,
   Expr,
   ExprStmt,
@@ -5224,32 +5225,51 @@ class Checker {
       tupleT = { kind: "error" };
     }
     const def = tupleT.kind === "struct" && tupleT.def.isTuple ? tupleT.def : undefined;
-    if (def !== undefined && pat.names.length !== def.fields.length) {
+    if (def !== undefined && pat.elems.length !== def.fields.length) {
       this.error(
-        `pattern binds ${pat.names.length} name(s), but '${typeName(tupleT)}' has ${def.fields.length} field(s)`,
+        `pattern binds ${pat.elems.length} name(s), but '${typeName(tupleT)}' has ${def.fields.length} field(s)`,
         pat.span,
       );
     }
     this.localTypes.set(stmt, tupleT);
-
-    const seen = new Set<string>();
-    for (let i = 0; i < pat.names.length; i++) {
-      const entry = pat.names[i]!;
-      if (!entry.wildcard) {
-        if (seen.has(entry.name)) {
-          this.error(`duplicate name '${entry.name}' in destructuring pattern`, entry.nameSpan);
-        }
-        seen.add(entry.name);
-      }
-      const elemType =
-        def !== undefined && i < def.fields.length ? def.fields[i]!.type : { kind: "error" as const };
-      if (!entry.wildcard) {
-        // Destructured bindings are never mutable, so they are never boxed;
-        // the letStmt link that drives boxing stays unset on purpose.
-        this.declareLocal(entry.name, elemType, false, entry.nameSpan);
-      }
+    if (def !== undefined) {
+      this.declareDestructureElems(pat.elems, def);
     }
     return this.ctx.unit;
+  }
+
+  /**
+   * Declare the (possibly nested) bindings of a destructuring pattern against
+   * the tuple def it matches. Destructured bindings are never mutable, so
+   * they are never boxed; the letStmt link that drives boxing stays unset.
+   */
+  private declareDestructureElems(elems: DestructureElem[], def: StructDef): void {
+    elems.forEach((elem, i) => {
+      const slotType =
+        i < def.fields.length ? def.fields[i]!.type : { kind: "error" as const };
+      if (elem.kind === "name") {
+        if (elem.wildcard) return;
+        this.declareLocal(elem.name, slotType, false, elem.nameSpan);
+        return;
+      }
+      if (slotType.kind === "struct" && slotType.def.isTuple) {
+        const sub = slotType.def;
+        if (elem.pattern.elems.length !== sub.fields.length) {
+          this.error(
+            `pattern binds ${elem.pattern.elems.length} name(s), but '${typeName(slotType)}' has ${sub.fields.length} field(s)`,
+            elem.span,
+          );
+        }
+        this.declareDestructureElems(elem.pattern.elems, sub);
+        return;
+      }
+      if (slotType.kind !== "error") {
+        this.error(
+          `cannot destructure '${typeName(slotType)}'; only tuples nest in a destructuring pattern`,
+          elem.span,
+        );
+      }
+    });
   }
 
   private placeMutabilityError(target: AssignTarget): string | undefined {
@@ -5495,26 +5515,14 @@ class Checker {
     }
     const pat = stmt.destructure;
     const def = varType.kind === "struct" && varType.def.isTuple ? varType.def : undefined;
-    if (def !== undefined && pat.names.length !== def.fields.length) {
+    if (def !== undefined && pat.elems.length !== def.fields.length) {
       this.error(
-        `pattern binds ${pat.names.length} name(s), but the loop variable '${typeName(varType)}' has ${def.fields.length} field(s)`,
+        `pattern binds ${pat.elems.length} name(s), but the loop variable '${typeName(varType)}' has ${def.fields.length} field(s)`,
         pat.span,
       );
     }
-    const seen = new Set<string>();
-    for (let i = 0; i < pat.names.length; i++) {
-      const entry = pat.names[i]!;
-      if (!entry.wildcard) {
-        if (seen.has(entry.name)) {
-          this.error(`duplicate name '${entry.name}' in destructuring pattern`, entry.nameSpan);
-        }
-        seen.add(entry.name);
-      }
-      const elemType =
-        def !== undefined && i < def.fields.length ? def.fields[i]!.type : { kind: "error" as const };
-      if (!entry.wildcard) {
-        this.declareLocal(entry.name, elemType, false, entry.nameSpan);
-      }
+    if (def !== undefined) {
+      this.declareDestructureElems(pat.elems, def);
     }
   }
 
@@ -5873,6 +5881,14 @@ function exprDiverges(expr: Expr): boolean {
         ? exprDiverges(expr.elseBranch)
         : blockDiverges(expr.elseBranch);
     return thenDiv && elseDiv;
+  }
+  if (expr.kind === "MatchExpr") {
+    // A match diverges only when every arm provably does: an unguarded arm
+    // whose body diverges. A guarded arm may fall through to the next arm,
+    // so its arm never counts, and an arm reached after a guarded arm is
+    // reachable only conditionally — conservative, like the arm-completed
+    // rule the lowerer uses.
+    return expr.arms.every((arm) => arm.guard === undefined && exprDiverges(arm.body));
   }
   return false;
 }
