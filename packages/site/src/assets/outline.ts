@@ -5,12 +5,13 @@
  * `documentSymbols` on the language service, so they are read off the same
  * analysis pass the page's keystroke check runs: no extra pass per keystroke.
  *
- * Clicking an entry selects the declaration's name in the editor (the
- * textarea's caret lands on its line), and the entry whose declaration
- * contains the caret is highlighted as the visitor moves through the code.
+ * Clicking an entry selects the declaration's name in the editor (the caret
+ * lands on its line), and the entry whose declaration contains the caret is
+ * highlighted as the visitor moves through the code.
  */
 
 import type { Editor, LanguageService, ServiceSymbol } from "@play-rho/playground";
+import { t } from "./i18n.js";
 
 export interface OutlineUi {
   /** Rebuild the outline from `source`, the editor's current text. */
@@ -42,9 +43,8 @@ interface Entry {
  */
 export function attachOutlineUi(
   body: HTMLElement,
-  textarea: HTMLTextAreaElement,
-  service: LanguageService,
   editor: Editor,
+  service: LanguageService,
 ): OutlineUi {
   /** The entries of the current outline, flat and in display order. */
   let entries: Entry[] = [];
@@ -53,8 +53,8 @@ export function attachOutlineUi(
 
   /** Highlight the innermost entry whose declaration contains the caret. */
   const syncCurrent = (): void => {
-    if (document.activeElement !== textarea) return;
-    const caret = textarea.selectionStart;
+    if (!editor.view.hasFocus) return;
+    const caret = editor.selection().start;
     let found: Entry | undefined;
     for (const entry of entries) {
       const { start, end } = entry.symbol;
@@ -81,9 +81,9 @@ export function attachOutlineUi(
     }
   };
 
-  // The caret's moves arrive as selectionchange events; everything else
-  // (typing, clicks) keeps the textarea as the active element anyway.
-  document.addEventListener("selectionchange", syncCurrent);
+  // Caret moves arrive from the editor facade; typing moves the caret too,
+  // so no extra wiring is needed for the highlight to follow edits.
+  editor.onCaretMove(syncCurrent);
 
   const buildEntry = (symbol: ServiceSymbol, list: Entry[]): HTMLLIElement => {
     const row = document.createElement("li");
@@ -123,7 +123,7 @@ export function attachOutlineUi(
     if (symbols.length === 0) {
       const empty = document.createElement("p");
       empty.className = "outline-empty";
-      empty.textContent = "No declarations.";
+      empty.textContent = t("pg.outline.empty");
       body.replaceChildren(empty);
       return;
     }

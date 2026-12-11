@@ -6,7 +6,7 @@
  * served to the module as one chunk followed by end of input.
  */
 
-import { executeProgram } from "@play-rho/playground";
+import { executeProgram } from "@play-rho/playground/core";
 
 interface RunRequest {
   id: number;

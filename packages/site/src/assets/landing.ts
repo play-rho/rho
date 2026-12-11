@@ -13,8 +13,9 @@ import {
   withExecution,
   type CompilerApi,
   type RunResult,
-} from "@play-rho/playground";
+} from "@play-rho/playground/core";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
+import { applyLang, initLangSwitch, initialLang, onLangChange, t, tf } from "./i18n.js";
 
 const programs = new Map<string, string>();
 for (const example of [...examples, ...benchmarks]) {
@@ -64,9 +65,20 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
 const problem = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/**
+ * Show dynamic content in a container that carries a `data-i18n` idle text:
+ * the attribute has to go, or the next language switch would overwrite the
+ * content with the idle string.
+ */
+function setDynamic(container: HTMLElement, text: string): void {
+  container.removeAttribute("data-i18n");
+  container.removeAttribute("data-i18n-html");
+  container.textContent = text;
+}
+
 /** Show one run in a code card's output strip. */
 function showRun(output: HTMLElement, result: RunResult): void {
-  output.replaceChildren();
+  setDynamic(output, "");
   if (result.ok) {
     output.dataset.state = "done";
     output.append(
@@ -74,21 +86,25 @@ function showRun(output: HTMLElement, result: RunResult): void {
       el(
         "span",
         "detail",
-        `${kb(result.wasmBytes ?? 0)} wasm · compiled in ${ms(result.compileMs)} · ran in ${ms(result.runMs ?? 0)}`,
+        tf("card.detail", {
+          wasm: kb(result.wasmBytes ?? 0),
+          compile: ms(result.compileMs),
+          run: ms(result.runMs ?? 0),
+        }),
       ),
     );
   } else if (result.noMain === true) {
     output.dataset.state = "error";
-    output.textContent = "This program does not define a main function.";
+    output.textContent = t("card.noMain");
   } else if (result.runtimeError !== undefined) {
     output.dataset.state = "error";
-    output.textContent = `Runtime error: ${result.runtimeError}`;
+    output.textContent = tf("card.runtimeError", { error: result.runtimeError });
   } else if (result.timedOut === true) {
     output.dataset.state = "error";
-    output.textContent = `Stopped: the program did not finish within ${DEFAULT_LIMIT_MS / 1000} seconds.`;
+    output.textContent = tf("card.stopped", { seconds: DEFAULT_LIMIT_MS / 1000 });
   } else {
     output.dataset.state = "error";
-    output.textContent = result.diagnostics.length === 0 ? "The program did not compile." : "";
+    output.textContent = result.diagnostics.length === 0 ? t("card.noCompile") : "";
   }
   if (result.diagnostics.length > 0) {
     const list = el("ul", "issue-list", "");
@@ -96,13 +112,20 @@ function showRun(output: HTMLElement, result: RunResult): void {
       const item = el("li", "", "");
       item.append(
         el("span", "where", `${diagnostic.line}:${diagnostic.col}`),
-        el("span", "", `${diagnostic.severity}: ${diagnostic.message}`),
+        el(
+          "span",
+          "",
+          `${diagnostic.severity === "warning" ? t("common.warning") : t("common.error")}: ${diagnostic.message}`,
+        ),
       );
       list.append(item);
     }
     output.append(list);
   }
 }
+
+/** The latest result of each card, so a language switch can re-render them. */
+const cardResults = new Map<HTMLElement, RunResult>();
 
 async function runCard(card: HTMLElement): Promise<void> {
   const file = card.dataset["example"];
@@ -112,13 +135,15 @@ async function runCard(card: HTMLElement): Promise<void> {
   if (output === null || button === null || program === undefined) return;
 
   button.disabled = true;
+  setDynamic(output, t("card.compiling"));
   output.dataset.state = "running";
-  output.textContent = "Compiling…";
   try {
-    showRun(output, await run(program));
+    const result = await run(program);
+    cardResults.set(card, result);
+    showRun(output, result);
   } catch (error) {
     output.dataset.state = "error";
-    output.textContent = `The compiler could not be loaded: ${problem(error)}`;
+    setDynamic(output, tf("card.compilerError", { error: problem(error) }));
   } finally {
     button.disabled = false;
   }
@@ -128,37 +153,54 @@ function benchmarkRows(): HTMLTableRowElement[] {
   return [...document.querySelectorAll<HTMLTableRowElement>("tr[data-benchmark]")];
 }
 
+/** The latest benchmark result per row, for re-rendering after a switch. */
+const benchResults = new Map<string, RunResult>();
+
+function setField(row: HTMLTableRowElement, field: string, text: string): void {
+  const cell = row.querySelector<HTMLElement>(`td[data-field="${field}"]`);
+  if (cell !== null) {
+    cell.textContent = text;
+    cell.classList.remove("pending");
+  }
+}
+
+function renderBenchmarkRow(row: HTMLTableRowElement): void {
+  const file = row.dataset["benchmark"];
+  if (file === undefined) return;
+  const result = benchResults.get(file);
+  if (result === undefined) return;
+  setField(row, "compile", ms(result.compileMs));
+  setField(row, "bytes", kb(result.wasmBytes ?? 0));
+  setField(row, "run", result.ok ? ms(result.runMs ?? 0) : "–");
+  setField(
+    row,
+    "value",
+    result.ok ? (result.value ?? "") : (result.runtimeError ?? tf("bench.missing")),
+  );
+  setField(row, "alive", result.ok ? String(result.liveObjects ?? "?") : "–");
+}
+
 async function runBenchmarks(): Promise<void> {
   const button = byId<HTMLButtonElement>("run-benchmarks");
   const note = byId("bench-note");
   button.disabled = true;
-  note.textContent = "Compiling and running…";
+  setDynamic(note, t("bench.working"));
   try {
     await compiler();
     for (const row of benchmarkRows()) {
       const file = row.dataset["benchmark"];
       const program = file === undefined ? undefined : programs.get(file);
-      const set = (field: string, text: string): void => {
-        const cell = row.querySelector<HTMLElement>(`td[data-field="${field}"]`);
-        if (cell !== null) {
-          cell.textContent = text;
-          cell.classList.remove("pending");
-        }
-      };
       if (program === undefined) {
-        set("value", "program missing");
+        setField(row, "value", t("bench.missing"));
         continue;
       }
       const result = await run(program);
-      set("compile", ms(result.compileMs));
-      set("bytes", kb(result.wasmBytes ?? 0));
-      set("run", result.ok ? ms(result.runMs ?? 0) : "–");
-      set("value", result.ok ? (result.value ?? "") : (result.runtimeError ?? "did not finish"));
-      set("alive", result.ok ? String(result.liveObjects ?? "?") : "–");
+      if (file !== undefined) benchResults.set(file, result);
+      renderBenchmarkRow(row);
     }
-    note.textContent = "Measured just now in this browser, on this device.";
+    setDynamic(note, t("bench.measured"));
   } catch (error) {
-    note.textContent = `The compiler could not be loaded: ${problem(error)}`;
+    setDynamic(note, tf("card.compilerError", { error: problem(error) }));
   } finally {
     button.disabled = false;
   }
@@ -168,6 +210,24 @@ for (const card of document.querySelectorAll<HTMLElement>("[data-example]")) {
   card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
 }
 byId("run-benchmarks").addEventListener("click", () => void runBenchmarks());
+applyLang(initialLang());
+document.title = t("landing.title");
+initLangSwitch();
+
+// A language switch re-renders the dynamic results; the idle strips and the
+// static copy swap through data-i18n on their own.
+onLangChange(() => {
+  document.title = t("landing.title");
+  for (const [card, result] of cardResults) {
+    const output = card.querySelector<HTMLElement>(".run-output");
+    if (output !== null) showRun(output, result);
+  }
+  for (const row of benchmarkRows()) renderBenchmarkRow(row);
+  const note = byId("bench-note");
+  if (note.dataset["i18n"] === undefined && benchResults.size > 0) {
+    setDynamic(note, t("bench.measured"));
+  }
+});
 
 // Fetch the compiler once the page itself is done, so the first Run is instant.
 const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;

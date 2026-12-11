@@ -1,55 +1,75 @@
-/* rho website — one stylesheet for the landing page and the playground. */
+/* rho website — one stylesheet for the landing page and the playground.
+   Design tokens at the top; everything below consumes them, so both pages
+   and both color schemes stay consistent by construction. */
 
 /* ---------- 1. Design tokens ---------- */
 
 :root {
   color-scheme: dark;
-  --bg: #0c1016;
-  --panel: #131a22;
-  --panel-soft: #1a222c;
-  --border: #27313d;
-  --text: #e7edf4;
-  --muted: #97a3b2;
-  --accent: #40d6c4;
-  --accent-ink: #062a26;
-  --accent-soft: rgba(64, 214, 196, 0.12);
-  --hl: rgba(64, 214, 196, 0.18);
-  --ok: #5ad69a;
-  --err: #ff8a80;
-  --code-bg: #0a0e14;
-  --code-text: #dbe4ee;
-  --shadow: 0 18px 50px rgba(0, 0, 0, 0.38);
+  --bg: #0b1017;
+  --bg-glow: rgba(63, 214, 194, 0.09);
+  --panel: #111823;
+  --panel-soft: #18212e;
+  --panel-hover: #1c2634;
+  --border: #232e3c;
+  --border-strong: #314052;
+  --text: #e9eef5;
+  --muted: #97a4b5;
+  --faint: #6d7b8d;
+  --accent: #3fd6c2;
+  --accent-ink: #052421;
+  --accent-soft: rgba(63, 214, 194, 0.12);
+  --accent-softer: rgba(63, 214, 194, 0.07);
+  --hl: rgba(63, 214, 194, 0.16);
+  --ok: #5bd69c;
+  --err: #ff8f84;
+  --warn: #e8b45c;
+  --code-bg: #080d13;
+  --code-text: #dde5ee;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 16px rgba(0, 0, 0, 0.22);
+  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 44px rgba(0, 0, 0, 0.38);
+  --glow: 0 0 0 1px rgba(63, 214, 194, 0.25), 0 8px 30px rgba(63, 214, 194, 0.16);
   --tk-kw: #ff8b82;
-  --tk-type: #84c4ff;
-  --tk-num: #84c4ff;
-  --tk-str: #b0dcff;
+  --tk-type: #7fc7ff;
+  --tk-num: #7fc7ff;
+  --tk-str: #aedcff;
   --tk-fn: #dcb8ff;
   --tk-com: #7d8a99;
   --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC",
-    "Microsoft YaHei", sans-serif;
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --wrap: 1120px;
   --radius: 12px;
+  --radius-sm: 8px;
+  --speed: 160ms;
 }
 
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --bg: #f7f8fa;
+    --bg: #f5f7fa;
+    --bg-glow: rgba(10, 130, 118, 0.08);
     --panel: #ffffff;
-    --panel-soft: #eef1f5;
-    --border: #d9dee6;
-    --text: #1b2129;
-    --muted: #5b6674;
-    --accent: #0a7f73;
+    --panel-soft: #edf1f6;
+    --panel-hover: #e5ebf3;
+    --border: #dbe2ea;
+    --border-strong: #c4cfdb;
+    --text: #17222e;
+    --muted: #5d6b7d;
+    --faint: #8593a5;
+    --accent: #0a8276;
     --accent-ink: #ffffff;
-    --accent-soft: rgba(10, 127, 115, 0.1);
-    --hl: rgba(10, 127, 115, 0.15);
+    --accent-soft: rgba(10, 130, 118, 0.11);
+    --accent-softer: rgba(10, 130, 118, 0.06);
+    --hl: rgba(10, 130, 118, 0.14);
     --ok: #0b7a4b;
-    --err: #c42b1c;
-    --code-bg: #fbfcfd;
-    --code-text: #24292f;
-    --shadow: 0 18px 44px rgba(27, 33, 41, 0.1);
+    --err: #c23528;
+    --warn: #9a6b12;
+    --code-bg: #fafcfe;
+    --code-text: #222b36;
+    --shadow-sm: 0 1px 2px rgba(23, 34, 46, 0.08), 0 6px 18px rgba(23, 34, 46, 0.07);
+    --shadow-md: 0 2px 6px rgba(23, 34, 46, 0.09), 0 18px 44px rgba(23, 34, 46, 0.11);
+    --glow: 0 0 0 1px rgba(10, 130, 118, 0.22), 0 8px 30px rgba(10, 130, 118, 0.12);
     --tk-kw: #cf222e;
     --tk-type: #0550ae;
     --tk-num: #0550ae;
@@ -88,11 +108,15 @@ body {
   margin: 0;
   font-family: var(--sans);
   font-size: 16px;
-  line-height: 1.65;
+  line-height: 1.7;
   color: var(--text);
-  background:
-    radial-gradient(900px 420px at 12% -8%, var(--accent-soft), transparent 62%),
-    var(--bg);
+  background: var(--bg);
+}
+
+h1,
+h2,
+h3 {
+  color: var(--text);
 }
 
 a {
@@ -114,13 +138,41 @@ kbd {
 p code,
 li code,
 h2 code,
-h3 code {
-  font-size: 0.9em;
-  padding: 0.1em 0.36em;
+h3 code,
+td code {
+  font-size: 0.88em;
+  padding: 0.12em 0.38em;
   border-radius: 5px;
   background: var(--panel-soft);
   border: 1px solid var(--border);
   white-space: nowrap;
+}
+
+kbd {
+  display: inline-block;
+  padding: 0.1em 0.45em;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--panel-soft);
+  color: var(--text);
+  font-size: 0.82em;
+  line-height: 1.5;
+  vertical-align: 1px;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
 .wrap {
@@ -130,26 +182,47 @@ h3 code {
 }
 
 .section {
-  padding: 72px 0;
+  padding: 88px 0;
   border-top: 1px solid var(--border);
 }
 
 .section-head {
-  max-width: 720px;
-  margin-bottom: 36px;
+  max-width: 760px;
+  margin-bottom: 40px;
 }
 
 .section-head h2 {
-  margin: 0 0 10px;
-  font-size: clamp(1.6rem, 3vw, 2.1rem);
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  margin: 0 0 12px;
+  font-size: clamp(1.65rem, 3vw, 2.15rem);
+  line-height: 1.18;
+  letter-spacing: -0.02em;
 }
 
 .section-head p {
   margin: 0;
   color: var(--muted);
   font-size: 1.05rem;
+}
+
+/* The small accent label above each section heading. */
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  color: var(--accent);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.eyebrow::before {
+  content: "";
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 
 .muted {
@@ -165,15 +238,15 @@ h3 code {
   white-space: nowrap;
 }
 
-/* ---------- 3. Buttons and top bar ---------- */
+/* ---------- 3. Buttons, switch, top bar ---------- */
 
 .btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 9px 16px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
   background: var(--panel);
   color: var(--text);
   font: inherit;
@@ -181,33 +254,31 @@ h3 code {
   font-size: 0.95rem;
   line-height: 1.3;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  transition: background-color var(--speed) ease, border-color var(--speed) ease,
+    transform var(--speed) ease, box-shadow var(--speed) ease;
 }
 
 .btn:hover {
   text-decoration: none;
   border-color: var(--accent);
+  background: var(--panel-hover);
 }
 
 .btn:active {
   transform: translateY(1px);
 }
 
-.btn:focus-visible,
-.select:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
+  box-shadow: var(--glow);
 }
 
 .btn-primary:hover {
-  filter: brightness(1.07);
+  background: var(--accent);
+  border-color: var(--accent);
+  filter: brightness(1.08);
 }
 
 .btn-small {
@@ -216,34 +287,68 @@ a:focus-visible {
 }
 
 .btn[disabled] {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: progress;
+}
+
+/* The EN / 中文 switch, shared by both pages' top bars. */
+.lang-switch {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+}
+
+.lang-btn {
+  padding: 3px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.83rem;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background-color var(--speed) ease, color var(--speed) ease;
+}
+
+.lang-btn:hover {
+  color: var(--text);
+}
+
+.lang-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 30;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg) 84%, transparent);
-  backdrop-filter: saturate(1.4) blur(10px);
-  -webkit-backdrop-filter: saturate(1.4) blur(10px);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: saturate(1.4) blur(12px);
+  -webkit-backdrop-filter: saturate(1.4) blur(12px);
 }
 
 .topbar .wrap {
   display: flex;
   align-items: center;
-  gap: 20px;
-  height: 58px;
+  gap: 18px;
+  height: 60px;
 }
 
 .brand {
   display: inline-flex;
   align-items: baseline;
   gap: 9px;
+  flex: none;
   color: var(--text);
   font-weight: 700;
-  font-size: 1.12rem;
+  font-size: 1.14rem;
   letter-spacing: -0.01em;
 }
 
@@ -253,13 +358,13 @@ a:focus-visible {
 
 .brand .glyph {
   font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.5rem;
+  font-size: 1.55rem;
   line-height: 1;
   color: var(--accent);
 }
 
 .brand .tag {
-  padding: 1px 7px;
+  padding: 1px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
   color: var(--muted);
@@ -271,7 +376,7 @@ a:focus-visible {
 
 .topbar nav {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   margin-left: auto;
   overflow-x: auto;
   scrollbar-width: none;
@@ -288,6 +393,7 @@ a:focus-visible {
   font-size: 0.94rem;
   font-weight: 500;
   white-space: nowrap;
+  transition: color var(--speed) ease, background-color var(--speed) ease;
 }
 
 .topbar nav a:hover {
@@ -296,24 +402,56 @@ a:focus-visible {
   text-decoration: none;
 }
 
+.topbar nav a[href="#"] {
+  color: var(--text);
+}
+
 /* ---------- 4. Hero ---------- */
 
 .hero {
-  padding: 76px 0 80px;
+  position: relative;
+  padding: 92px 0 96px;
+  overflow: hidden;
+}
+
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(1000px 480px at 14% -12%, var(--bg-glow), transparent 64%),
+    radial-gradient(760px 420px at 104% 6%, var(--accent-softer), transparent 62%);
+  pointer-events: none;
+}
+
+/* A faint drafting grid behind the hero copy. */
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(var(--accent-softer) 1px, transparent 1px),
+    linear-gradient(90deg, var(--accent-softer) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(720px 420px at 24% 8%, rgba(0, 0, 0, 0.75), transparent 72%);
+  -webkit-mask-image: radial-gradient(720px 420px at 24% 8%, rgba(0, 0, 0, 0.75), transparent 72%);
+  pointer-events: none;
 }
 
 .hero .wrap {
+  position: relative;
+  z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
   gap: 56px;
   align-items: center;
 }
 
 .hero h1 {
-  margin: 0 0 18px;
-  font-size: clamp(2.1rem, 4.6vw, 3.3rem);
-  line-height: 1.08;
-  letter-spacing: -0.025em;
+  margin: 0 0 20px;
+  font-size: clamp(2.15rem, 4.6vw, 3.3rem);
+  line-height: 1.09;
+  letter-spacing: -0.028em;
 }
 
 .hero h1 em {
@@ -322,8 +460,9 @@ a:focus-visible {
 }
 
 .hero .lede {
-  margin: 0 0 28px;
-  font-size: 1.12rem;
+  margin: 0 0 30px;
+  max-width: 34em;
+  font-size: 1.13rem;
   color: var(--muted);
 }
 
@@ -335,30 +474,39 @@ a:focus-visible {
 }
 
 .hero .actions .btn {
-  padding: 11px 20px;
+  padding: 12px 22px;
   font-size: 1rem;
 }
 
 .hero .facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 22px;
-  margin: 26px 0 0;
+  gap: 8px;
+  margin: 30px 0 0;
   padding: 0;
   list-style: none;
+}
+
+.hero .facts li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 13px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
   color: var(--muted);
-  font-size: 0.92rem;
+  font-size: 0.86rem;
+  line-height: 1.5;
 }
 
 .hero .facts li::before {
   content: "";
-  display: inline-block;
   width: 6px;
   height: 6px;
-  margin-right: 9px;
   border-radius: 50%;
   background: var(--accent);
-  vertical-align: 2px;
+  flex: none;
 }
 
 /* ---------- 5. Code cards (static code with a Run button) ---------- */
@@ -368,7 +516,7 @@ a:focus-visible {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-md);
   overflow: hidden;
 }
 
@@ -379,6 +527,20 @@ a:focus-visible {
   padding: 9px 12px 9px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-soft);
+}
+
+/* The three muted window dots; purely decorative. */
+.code-card-bar .dots {
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+}
+
+.code-card-bar .dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--border-strong);
 }
 
 .code-card-bar .name {
@@ -425,9 +587,10 @@ a:focus-visible {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 12px;
-  min-height: 46px;
-  padding: 10px 20px;
+  min-height: 48px;
+  padding: 11px 20px;
   border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
   font-family: var(--mono);
   font-size: 0.9rem;
   color: var(--muted);
@@ -498,23 +661,46 @@ a:focus-visible {
   font-style: italic;
 }
 
-/* ---------- 7. Features ---------- */
+/* ---------- 7. Feature grid (the language, the tooling) ---------- */
 
 .features {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  gap: 16px;
 }
 
 .feature {
-  padding: 22px 22px 20px;
+  position: relative;
+  padding: 24px 24px 22px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
+  overflow: hidden;
+  transition: border-color var(--speed) ease, transform var(--speed) ease;
+}
+
+.feature::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--accent), transparent 82%);
+  opacity: 0;
+  transition: opacity var(--speed) ease;
+}
+
+.feature:hover {
+  border-color: var(--border-strong);
+}
+
+.feature:hover::before {
+  opacity: 1;
 }
 
 .feature h3 {
-  margin: 0 0 8px;
+  margin: 0 0 9px;
   font-size: 1.08rem;
   letter-spacing: -0.01em;
 }
@@ -522,7 +708,13 @@ a:focus-visible {
 .feature p {
   margin: 0;
   color: var(--muted);
-  font-size: 0.96rem;
+  font-size: 0.95rem;
+}
+
+.spec-link {
+  display: inline-block;
+  margin-top: 16px;
+  font-weight: 600;
 }
 
 /* ---------- 8. Tour ---------- */
@@ -532,31 +724,35 @@ a:focus-visible {
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   gap: 40px;
   align-items: start;
-  padding: 30px 0;
+  padding: 34px 0;
 }
 
 .tour-stop > div:first-child {
-  padding-top: 14px;
+  padding-top: 12px;
 }
 
 .tour-stop + .tour-stop {
-  border-top: 1px dashed var(--border);
+  border-top: 1px solid var(--border);
 }
 
 .tour-stop .step {
-  margin: 0 0 6px;
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-soft);
   color: var(--accent);
   font-family: var(--mono);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 
 .tour-stop h3 {
   margin: 0 0 10px;
   font-size: 1.35rem;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .tour-stop p {
@@ -584,6 +780,7 @@ a:focus-visible {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
+  box-shadow: var(--shadow-sm);
 }
 
 table {
@@ -594,18 +791,26 @@ table {
 
 th,
 td {
-  padding: 11px 16px;
+  padding: 12px 16px;
   text-align: left;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 
 th {
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
+  color: var(--faint);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+tbody tr {
+  transition: background-color var(--speed) ease;
+}
+
+tbody tr:hover {
+  background: var(--accent-softer);
 }
 
 tbody tr:last-child td {
@@ -637,140 +842,33 @@ caption {
 .tooling {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  gap: 16px;
 }
 
 .tool {
-  padding: 22px;
+  padding: 24px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
 }
 
 .tool h3 {
-  margin: 0 0 8px;
+  margin: 0 0 9px;
   font-size: 1.08rem;
 }
 
 .tool p {
   margin: 0;
   color: var(--muted);
-  font-size: 0.96rem;
+  font-size: 0.95rem;
 }
 
-/* ---------- 11. Status and roadmap ---------- */
-
-.status {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+.tooling-note {
+  margin: 20px 0 0;
+  font-size: 0.92rem;
 }
 
-.status-col {
-  padding: 22px 22px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-
-.status-col h3 {
-  margin: 0 0 12px;
-  font-size: 1.08rem;
-}
-
-.status-col ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  color: var(--muted);
-  font-size: 0.96rem;
-}
-
-.status-col li {
-  position: relative;
-  padding: 5px 0 5px 26px;
-}
-
-.status-col li::before {
-  position: absolute;
-  left: 0;
-  font-weight: 700;
-}
-
-.status-col.done li::before {
-  content: "✓";
-  color: var(--ok);
-}
-
-.status-col.todo li::before {
-  content: "–";
-  color: var(--muted);
-}
-
-.status-col li code {
-  white-space: normal;
-}
-
-.roadmap {
-  margin: 22px 0 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: stop;
-}
-
-.roadmap li {
-  position: relative;
-  counter-increment: stop;
-  padding: 0 0 22px 44px;
-}
-
-.roadmap li::before {
-  content: counter(stop);
-  position: absolute;
-  left: 0;
-  top: 1px;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--panel);
-  color: var(--accent);
-  font-family: var(--mono);
-  font-size: 0.84rem;
-  font-weight: 700;
-  line-height: 26px;
-  text-align: center;
-}
-
-.roadmap li:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  left: 13.5px;
-  top: 31px;
-  bottom: -2px;
-  width: 1px;
-  background: var(--border);
-}
-
-.roadmap h3 {
-  margin: 0 0 4px;
-  font-size: 1.05rem;
-}
-
-.roadmap h3 .version {
-  margin-left: 8px;
-  color: var(--accent);
-  font-family: var(--mono);
-  font-size: 0.84rem;
-  font-weight: 600;
-}
-
-.roadmap p {
-  margin: 0;
-  color: var(--muted);
-}
-
-/* ---------- 12. Get started ---------- */
+/* ---------- 11. Install ---------- */
 
 .get-started {
   display: grid;
@@ -784,6 +882,20 @@ caption {
   color: var(--muted);
 }
 
+.get-started .eyebrow {
+  margin-bottom: 12px;
+}
+
+.get-started h2 {
+  margin: 0 0 14px;
+  font-size: clamp(1.65rem, 3vw, 2.15rem);
+  letter-spacing: -0.02em;
+}
+
+.install-alt {
+  font-size: 0.98rem;
+}
+
 .terminal {
   margin: 0;
   padding: 18px 20px;
@@ -791,8 +903,9 @@ caption {
   border-radius: var(--radius);
   background: var(--code-bg);
   color: var(--code-text);
+  box-shadow: var(--shadow-sm);
   font-size: 13.6px;
-  line-height: 1.75;
+  line-height: 1.78;
   overflow-x: auto;
 }
 
@@ -801,18 +914,14 @@ caption {
   user-select: none;
 }
 
-.terminal .comment {
-  color: var(--tk-com);
-}
-
 .terminal .out {
   color: var(--ok);
 }
 
-/* ---------- 13. Footer ---------- */
+/* ---------- 12. Footer ---------- */
 
 footer {
-  padding: 34px 0 44px;
+  padding: 36px 0 46px;
   border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 0.9rem;
@@ -828,7 +937,7 @@ footer .wrap {
 footer nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 18px;
+  gap: 4px 20px;
   margin-left: auto;
 }
 
@@ -840,7 +949,7 @@ footer a:hover {
   color: var(--text);
 }
 
-/* ---------- 14. Playground page ---------- */
+/* ---------- 13. Playground page: bar and layout ---------- */
 
 .pg-bar {
   display: flex;
@@ -858,8 +967,8 @@ footer a:hover {
 .select {
   max-width: min(100%, 340px);
   padding: 7px 32px 7px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   background: var(--panel);
   color: var(--text);
   font: inherit;
@@ -873,17 +982,19 @@ footer a:hover {
 
 .pg-status {
   flex-basis: 100%;
-  color: var(--muted);
+  margin: 0;
+  color: var(--faint);
   font-family: var(--mono);
   font-size: 0.82rem;
 }
 
 .pg-main {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
-  gap: 18px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
+  gap: 16px;
   align-items: stretch;
-  padding-bottom: 40px;
+  padding-top: 22px;
+  padding-bottom: 36px;
 }
 
 .pg-col {
@@ -893,236 +1004,309 @@ footer a:hover {
   min-width: 0;
 }
 
-.pg-col > .label {
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+.pg-col > .label,
+.panel > .label {
+  color: var(--faint);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
-/* The editor: a transparent textarea over a highlighted copy of its text. */
+.panel {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.panel > .label {
+  display: block;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-soft);
+}
+
+.panel-body {
+  margin: 0;
+  padding: 14px 16px;
+  max-height: 360px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.panel-body.is-empty {
+  color: var(--faint);
+  font-family: var(--sans);
+}
+
+.panel-body .value {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.panel-body .printed {
+  color: var(--text);
+}
+
+.panel-body .detail {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.panel-body.is-error {
+  color: var(--err);
+}
+
+/* ---------- 14. The CodeMirror editor ---------- */
 
 .editor {
   position: relative;
-  min-height: 520px;
+  /* A long line must scroll inside the editor, not widen the page: the
+     editor may shrink below its content's min width (CodeMirror's root
+     keeps `position: relative !important`, so clipping happens here). */
+  min-width: 0;
+  overflow: hidden;
+  min-height: 560px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--code-bg);
-  box-shadow: var(--shadow);
-  overflow: hidden;
+  box-shadow: var(--shadow-md);
   font-family: var(--mono);
   font-size: 14px;
   line-height: 1.65;
   tab-size: 2;
 }
 
-.editor pre,
-.editor textarea {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  padding: 16px 18px;
-  border: 0;
-  font: inherit;
-  line-height: inherit;
-  letter-spacing: inherit;
-  tab-size: inherit;
-  white-space: pre;
-  overflow-wrap: normal;
-  overflow: auto;
-}
-
-.editor pre {
-  color: var(--code-text);
-  pointer-events: none;
-  visibility: hidden;
-}
-
-.editor pre code {
-  font: inherit;
-}
-
-.editor textarea {
+.editor .cm-editor {
+  height: 100%;
+  border-radius: inherit;
   background: transparent;
-  color: var(--code-text);
-  caret-color: var(--accent);
-  resize: none;
+}
+
+.editor .cm-editor.cm-focused {
   outline: none;
 }
 
-.editor.is-highlighted pre {
-  visibility: visible;
+.editor .cm-scroller {
+  font-family: inherit;
+  line-height: inherit;
+  overflow: auto;
 }
 
-.editor.is-highlighted textarea {
-  color: transparent;
-  -webkit-text-fill-color: transparent;
+.editor .cm-content {
+  padding: 14px 0 40vh 0;
+  caret-color: var(--accent);
 }
 
-.editor textarea::selection {
-  background: var(--accent-soft);
+.editor .cm-line {
+  padding: 0 18px;
 }
 
-/* Language services on the editor: squiggly underlines, completion popup,
-   hover tooltip. The overlays scroll with the textarea via scrollTop/Left. */
-
-.editor-diag {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
+.editor .cm-cursor {
+  border-left-color: var(--accent);
+  border-left-width: 2px;
 }
 
-/* The squiggle is a wavy underline under the range's own text: the marker
-   holds that text, invisible, so it is exactly as wide as the offense. */
-.editor-diag span {
-  position: absolute;
-  white-space: pre;
-  color: transparent;
+.editor .cm-gutters {
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--faint);
+  font-size: 0.86em;
+  user-select: none;
+}
+
+.editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 44px;
+  padding: 0 12px 0 14px;
+}
+
+.editor .cm-activeLineGutter,
+.editor .cm-activeLine {
+  background: var(--accent-softer);
+}
+
+.editor .cm-selectionBackground,
+.editor .cm-content ::selection {
+  background: var(--hl) !important;
+}
+
+.editor .cm-focused .cm-selectionBackground {
+  background: var(--hl) !important;
+}
+
+/* Occurrence marks: the caret symbol's references, as a soft background. */
+.editor .rho-occ {
+  background: var(--hl);
+  border-radius: 3px;
+}
+
+/* Diagnostics: wavy underlines in the diagnostic's own color. */
+.editor .cm-lintRange-error {
   text-decoration: var(--err) wavy underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
 
-.editor-diag span.editor-diag-warn {
-  text-decoration-color: var(--ok);
+.editor .cm-lintRange-warning {
+  text-decoration: var(--ok) wavy underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 
-/* Occurrence highlight: the symbol under the caret, every occurrence at
-   once, as a soft background. The marker holds the occurrence's own text,
-   invisible, so the background is exactly as wide as the symbol. */
-.editor-hl {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
+/* Lint gutter markers: small circles in the diagnostic's color, on both
+   themes (the SVG is data-bound, so fixed colors chosen to read on both). */
+.editor .cm-lintGutter .cm-gutterElement {
+  padding: 0 4px 0 2px;
 }
 
-.editor-hl span {
-  position: absolute;
-  white-space: pre;
-  color: transparent;
-  background: var(--hl);
-  border-radius: 3px;
+.editor .cm-lint-marker-error {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='11' fill='%23e25548'/%3E%3C/svg%3E");
+  background-size: 9px 9px;
 }
 
-.completion {
-  position: absolute;
-  z-index: 6;
-  min-width: 210px;
-  max-width: min(380px, calc(100% - 16px));
-  max-height: 216px;
-  padding: 4px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--border);
+.editor .cm-lint-marker-warning {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='11' fill='%232e9e5b'/%3E%3C/svg%3E");
+  background-size: 9px 9px;
+}
+
+/* ---------- 15. Tooltips: hover, completion popup, rename, note ---------- */
+
+.editor .cm-tooltip {
+  border: 1px solid var(--border-strong);
   border-radius: 10px;
   background: var(--panel);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
 }
 
-.completion[hidden],
-.editor-hover[hidden] {
-  display: none;
-}
-
-.completion-item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--text);
+.editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  min-width: 220px;
+  max-width: min(420px, calc(100vw - 60px));
+  max-height: 240px;
+  padding: 4px;
+  margin: 0;
   font-family: var(--mono);
   font-size: 0.82rem;
-  line-height: 1.35;
-  text-align: left;
-  cursor: pointer;
+  line-height: 1.4;
 }
 
-.completion-item:hover {
-  background: var(--panel-soft);
+.editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  overflow: hidden;
 }
 
-.completion-item.is-selected,
-.completion-item.is-selected:hover {
+.editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
   background: var(--accent-soft);
+  color: var(--text);
 }
 
-.completion-kind {
-  flex: none;
-  min-width: 25px;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--panel-soft);
-  color: var(--muted);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-align: center;
-  text-transform: uppercase;
-}
-
-.completion-kind.is-keyword {
-  color: var(--tk-kw);
-}
-
-.completion-kind.is-function {
-  color: var(--tk-fn);
-}
-
-.completion-kind.is-type,
-.completion-kind.is-struct,
-.completion-kind.is-enum,
-.completion-kind.is-enumMember,
-.completion-kind.is-field {
-  color: var(--tk-type);
-}
-
-.completion-label {
+.editor .cm-completionLabel {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.completion-detail {
-  flex: 1;
+.editor .cm-completionDetail {
   margin-left: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
   font-size: 0.72rem;
-  text-align: right;
+  font-style: normal;
 }
 
-.editor-hover {
-  position: absolute;
-  z-index: 6;
-  max-width: min(460px, calc(100% - 16px));
+/* Kind chips in the completion popup: the same letter labels the outline
+   uses, colored from the token palette. */
+.editor .cm-completionIcon {
+  flex: none;
+  min-width: 26px;
+  opacity: 1;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.editor .cm-completionIcon::before {
+  content: "";
+  color: var(--muted);
+}
+
+.editor .cm-completionIcon-keyword::before {
+  content: "kw";
+  color: var(--tk-kw);
+}
+
+.editor .cm-completionIcon-function::before {
+  content: "fn";
+  color: var(--tk-fn);
+}
+
+.editor .cm-completionIcon-method::before {
+  content: "mth";
+  color: var(--tk-fn);
+}
+
+.editor .cm-completionIcon-variable::before {
+  content: "var";
+  color: var(--accent);
+}
+
+.editor .cm-completionIcon-property::before {
+  content: "fld";
+  color: var(--tk-type);
+}
+
+.editor .cm-completionIcon-class::before {
+  content: "str";
+  color: var(--tk-type);
+}
+
+.editor .cm-completionIcon-enum::before {
+  content: "enm";
+  color: var(--tk-type);
+}
+
+.editor .cm-completionIcon-constant::before {
+  content: "enu";
+  color: var(--tk-type);
+}
+
+.editor .cm-completionIcon-type::before {
+  content: "typ";
+  color: var(--tk-type);
+}
+
+/* The hover tooltip's content, built by rhoHoverTooltip. */
+.rho-hover {
+  max-width: min(460px, calc(100vw - 60px));
   padding: 8px 11px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-  box-shadow: var(--shadow);
   font-family: var(--mono);
   font-size: 0.8rem;
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
-  pointer-events: none;
 }
 
-.editor-hover-sig {
+.rho-hover-sig {
   font: inherit;
   color: var(--text);
 }
 
-.editor-hover-doc {
+.rho-hover-doc {
   display: block;
   margin-top: 4px;
   color: var(--muted);
@@ -1130,9 +1314,20 @@ footer a:hover {
   font-size: 0.76rem;
 }
 
+/* The lint tooltip CM6 renders itself. */
+.editor .cm-diagnostic {
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  font-family: var(--mono);
+}
+
+.editor .cm-lintGutter-tooltip {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
 /* The rename box (F2): a small input at the renamed symbol, with the reason
-   a proposed name was rejected right under it. Like the completion popup it
-   lives inside the editor box and closes on scroll, clicks and Escape. */
+   a proposed name was rejected right under it. */
 
 .rename {
   position: absolute;
@@ -1141,10 +1336,10 @@ footer a:hover {
   gap: 4px;
   min-width: min(260px, calc(100% - 16px));
   padding: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 10px;
   background: var(--panel);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-md);
 }
 
 .rename[hidden] {
@@ -1154,9 +1349,9 @@ footer a:hover {
 .rename-input {
   width: 100%;
   padding: 6px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 7px;
-  background: var(--bg);
+  background: var(--code-bg);
   color: var(--text);
   font-family: var(--mono);
   font-size: 0.85rem;
@@ -1186,10 +1381,10 @@ footer a:hover {
   z-index: 6;
   max-width: min(340px, calc(100% - 16px));
   padding: 6px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 9px;
   background: var(--panel);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-md);
   color: var(--muted);
   font-size: 0.78rem;
   line-height: 1.4;
@@ -1200,67 +1395,17 @@ footer a:hover {
   display: none;
 }
 
+/* ---------- 16. Playground panels: outline, diagnostics, share ---------- */
+
 .pg-side {
   display: grid;
   /* The result takes the room the outline, diagnostics and share link leave. */
   grid-template-rows: auto minmax(0, 1fr) auto auto;
-  gap: 18px;
+  gap: 16px;
   min-width: 0;
 }
 
-.panel {
-  margin: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  overflow: hidden;
-}
-
-.panel > .label {
-  display: block;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel-soft);
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.panel-body {
-  margin: 0;
-  padding: 14px 16px;
-  max-height: 360px;
-  overflow: auto;
-  font-family: var(--mono);
-  font-size: 0.9rem;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.panel-body.is-empty {
-  color: var(--muted);
-  font-family: var(--sans);
-}
-
-.panel-body .value {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.panel-body .detail {
-  color: var(--muted);
-  font-size: 0.84rem;
-}
-
-.panel-body.is-error,
-.panel-body.is-warn {
-  color: var(--err);
-}
-
-.issue-list {
+.panel-body .issue-list {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1333,7 +1478,7 @@ footer a:hover {
 .outline-empty {
   margin: 0;
   padding: 6px 8px;
-  color: var(--muted);
+  color: var(--faint);
   font-family: var(--sans);
 }
 
@@ -1369,16 +1514,44 @@ footer a:hover {
   white-space: nowrap;
 }
 
-/* The outline reuses the completion popup's kind chips; the declaration kinds
-   the popup never offers get colors of their own, from the same token palette. */
+/* Kind chips shared by the outline (and matched by the completion popup):
+   one letter-combo per declaration kind, colored from the token palette. */
 
-.completion-kind.is-trait,
-.completion-kind.is-impl {
-  color: var(--tk-type);
+.completion-kind {
+  flex: none;
+  min-width: 27px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--panel-soft);
+  color: var(--muted);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.completion-kind.is-keyword {
+  color: var(--tk-kw);
+}
+
+.completion-kind.is-function {
+  color: var(--tk-fn);
 }
 
 .completion-kind.is-method {
   color: var(--tk-fn);
+}
+
+.completion-kind.is-type,
+.completion-kind.is-struct,
+.completion-kind.is-enum,
+.completion-kind.is-enumMember,
+.completion-kind.is-field,
+.completion-kind.is-trait,
+.completion-kind.is-impl {
+  color: var(--tk-type);
 }
 
 .pg-share {
@@ -1393,19 +1566,23 @@ footer a:hover {
   padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: var(--bg);
+  background: var(--code-bg);
   color: var(--muted);
   font-family: var(--mono);
   font-size: 0.8rem;
 }
 
 .pg-hint {
-  margin: 14px 0 0;
+  margin: 0;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
   color: var(--muted);
   font-size: 0.9rem;
 }
 
-/* ---------- 15. Responsive ---------- */
+/* ---------- 17. Responsive ---------- */
 
 @media (max-width: 980px) {
   .hero .wrap,
@@ -1416,7 +1593,7 @@ footer a:hover {
   }
 
   .hero {
-    padding-top: 44px;
+    padding-top: 48px;
   }
 
   .hero .wrap {
@@ -1424,14 +1601,13 @@ footer a:hover {
   }
 
   .features,
-  .tooling,
-  .status {
+  .tooling {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .tour-stop {
     gap: 18px;
-    padding: 24px 0;
+    padding: 26px 0;
   }
 
   .tour-stop > div:first-child {
@@ -1439,7 +1615,7 @@ footer a:hover {
   }
 
   .editor {
-    min-height: 420px;
+    min-height: 440px;
   }
 
   .topbar nav a.optional {
@@ -1453,7 +1629,11 @@ footer a:hover {
   }
 
   .section {
-    padding: 52px 0;
+    padding: 56px 0;
+  }
+
+  .hero {
+    padding: 40px 0 56px;
   }
 
   th,
@@ -1464,5 +1644,27 @@ footer a:hover {
   .code,
   .terminal {
     font-size: 12.5px;
+  }
+
+  .lang-btn {
+    padding: 3px 9px;
+  }
+
+  .topbar .wrap {
+    gap: 10px;
+    height: 54px;
+  }
+
+  .topbar .wrap.pg-bar {
+    height: auto;
+    padding-bottom: 10px;
+  }
+
+  .pg-status {
+    order: 10;
+  }
+
+  .pg-main {
+    padding-top: 14px;
   }
 }

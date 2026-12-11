@@ -1,20 +1,28 @@
 /**
- * Page script of the playground. The compiler is loaded from `compiler.js`
- * next to this file: it highlights the editor and checks the program as the
+ * Page script of the playground. The editor is CodeMirror 6 (from
+ * @play-rho/playground), styled by the site stylesheet; the compiler is
+ * loaded from `compiler.js` next to this file and drives everything: it
+ * colors the editor through its own lexer and checks the program as the
  * visitor types. Programs themselves run in a worker (see `runner.ts`), so
  * one that never returns cannot freeze the page.
  */
 
 import examples from "examples:playground";
 import {
-  attachEditor,
+  attachCodeMirrorEditor,
+  autocompletion,
   compileProgram,
   compilerUrl,
   createLanguageService,
-  highlightToHtml,
+  keymap,
+  lintGutter,
   loadCompiler,
-  locateDiagnostics,
   programFromUrl,
+  rhoCompletionSource,
+  rhoHoverTooltip,
+  rhoOccurrences,
+  setDiagnostics,
+  tokenSpansOf,
   urlWithProgram,
   withExecution,
   type CompilerApi,
@@ -26,6 +34,7 @@ import {
 import { attachLanguageUi, type LanguageUi } from "./lang-ui.js";
 import { attachOutlineUi, type OutlineUi } from "./outline.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
+import { applyLang, exampleTitle, initLangSwitch, initialLang, onLangChange, t, tf } from "./i18n.js";
 
 /** How long after the last keystroke the program is checked. */
 const CHECK_DELAY_MS = 250;
@@ -53,9 +62,18 @@ const kb = (bytes: number): string =>
 const problem = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/**
+ * Show dynamic content in a container that carries a `data-i18n` idle text:
+ * the attribute has to go, or the next language switch would overwrite the
+ * content with the idle string.
+ */
+function setDynamic(container: HTMLElement, text: string): void {
+  container.removeAttribute("data-i18n");
+  container.removeAttribute("data-i18n-html");
+  container.textContent = text;
+}
+
 const editorBox = byId("editor");
-const code = byId<HTMLElement>("editor-code");
-const textarea = byId<HTMLTextAreaElement>("editor-input");
 const select = byId<HTMLSelectElement>("example");
 const fileName = byId("file-name");
 const runButton = byId<HTMLButtonElement>("run");
@@ -69,9 +87,7 @@ const shareLink = byId<HTMLInputElement>("share-link");
 const copyButton = byId<HTMLButtonElement>("copy");
 const status = byId("status");
 
-const backdrop = code.parentElement;
-if (backdrop === null) throw new Error("the editor needs a <pre> behind its <textarea>");
-const editor: Editor = attachEditor(textarea, backdrop);
+const editor: Editor = attachCodeMirrorEditor(editorBox, { ariaLabel: t("pg.file.source") });
 
 /**
  * Program input (stdin): the bytes a program's read_line() calls receive,
@@ -81,8 +97,8 @@ const editor: Editor = attachEditor(textarea, backdrop);
 const stdin = document.createElement("textarea");
 stdin.id = "stdin";
 stdin.rows = 1;
-stdin.placeholder = "program input (stdin)";
-stdin.setAttribute("aria-label", "Program input (stdin)");
+stdin.placeholder = t("pg.stdin");
+stdin.setAttribute("aria-label", t("pg.stdin"));
 stdin.spellcheck = false;
 stdin.autocapitalize = "off";
 stdin.autocomplete = "off";
@@ -103,8 +119,14 @@ stdin.style.cssText = [
   "outline: none",
 ].join("; ");
 runButton.parentElement?.insertBefore(stdin, runButton);
+onLangChange((lang) => {
+  const label = t("pg.stdin", lang);
+  stdin.placeholder = label;
+  stdin.setAttribute("aria-label", label);
+  editor.view.contentDOM.setAttribute("aria-label", t("pg.file.source", lang));
+});
 
-/** The textarea's bytes, or undefined when the visitor left it empty. */
+/** The stdin textarea's bytes, or undefined when the visitor left it empty. */
 function stdinBytes(): Uint8Array | undefined {
   if (stdin.value === "") return undefined;
   return new TextEncoder().encode(stdin.value);
@@ -113,7 +135,7 @@ function stdinBytes(): Uint8Array | undefined {
 const programs = new Map<string, string>();
 for (const example of examples) {
   programs.set(example.file, example.program);
-  const option = el("option", "", example.title);
+  const option = el("option", "", exampleTitle(example.file, example.title));
   option.value = example.file;
   select.append(option);
 }
@@ -127,10 +149,15 @@ let langUi: LanguageUi | undefined;
 let outlineUi: OutlineUi | undefined;
 /** The example whose unmodified program is in the editor, if there is one. */
 let currentFile: string | undefined;
+/** False until the first example (or shared program) has been shown. */
+let shown = false;
 /** Number of the latest run; the results of an older run are dropped. */
 let latestRun = 0;
 let checkTimer: number | undefined;
 let lastWasm: Uint8Array | undefined;
+/** The latest run result and diagnostics, for re-rendering after a language switch. */
+let lastResult: RunResult | undefined;
+let lastDiagnostics: LocatedDiagnostic[] = [];
 
 /** The compiler, loaded once. A failed load is retried on the next call. */
 function compiler(): Promise<CompilerApi> {
@@ -148,27 +175,71 @@ function isPristineExample(source: string): boolean {
   return currentFile !== undefined && programs.get(currentFile) === source;
 }
 
+/** The label above the editor, from the source the editor currently holds. */
+function fileNameLabel(): string {
+  if (currentFile !== undefined) return currentFile;
+  if (!shown) return t("pg.file.source");
+  return select.value === "shared" ? t("pg.file.shared") : t("pg.file.edited");
+}
+
+function renderFileName(): void {
+  fileName.textContent = fileNameLabel();
+}
+
 /** Put the program in the address bar, so the page URL is a share link. */
 function setShare(source: string | undefined): void {
   shareLink.value = urlWithProgram(window.location.href, source);
   window.history.replaceState(null, "", shareLink.value);
 }
 
-function showDiagnostics(diagnostics: LocatedDiagnostic[]): void {
-  langUi?.updateDiagnostics(editor.getText(), diagnostics);
-  diagnosticsList.replaceChildren();
+/** The editor's diagnostics, as CodeMirror lints over the current document. */
+function lintDiagnostics(
+  diagnostics: readonly LocatedDiagnostic[],
+  docLength: number,
+): Array<{ from: number; to: number; severity: "error" | "warning"; message: string }> {
+  if (docLength === 0) return [];
+  const lints: Array<{ from: number; to: number; severity: "error" | "warning"; message: string }> = [];
+  for (const diagnostic of diagnostics) {
+    let from = Math.max(0, Math.min(diagnostic.start, docLength));
+    let to = Math.max(from, Math.min(diagnostic.end, docLength));
+    // An empty range (e.g. at end of file) still underlines one character, so
+    // it stays visible; mark decorations must never be empty.
+    if (to <= from) {
+      to = Math.min(docLength, from + 1);
+      from = Math.max(0, to - 1);
+    }
+    if (to <= from) continue;
+    lints.push({
+      from,
+      to,
+      severity: diagnostic.severity === "warning" ? ("warning" as const) : ("error" as const),
+      message: diagnostic.message,
+    });
+  }
+  return lints;
+}
+
+function showDiagnostics(diagnostics: readonly LocatedDiagnostic[]): void {
+  lastDiagnostics = [...diagnostics];
+  editor.view.dispatch(setDiagnostics(editor.view.state, lintDiagnostics(diagnostics, editor.getText().length)));
+  setDynamic(diagnosticsList, "");
   diagnosticsList.classList.toggle("is-empty", diagnostics.length === 0);
   if (diagnostics.length === 0) {
-    diagnosticsList.textContent = "No diagnostics.";
+    diagnosticsList.textContent = t("pg.result.noDiagnostics");
+    diagnosticsList.setAttribute("data-i18n", "pg.result.noDiagnostics");
   } else {
     for (const diagnostic of diagnostics) {
       const item = el("li", "", "");
       const jump = el("button", diagnostic.severity === "warning" ? "is-warning" : "", "");
       jump.type = "button";
-      jump.title = "Show in the editor";
+      jump.title = t("pg.diag.title");
       jump.append(
         el("span", "where", `${diagnostic.line}:${diagnostic.col}`),
-        el("span", "", `${diagnostic.severity}: ${diagnostic.message}`),
+        el(
+          "span",
+          "",
+          `${diagnostic.severity === "warning" ? t("common.warning") : t("common.error")}: ${diagnostic.message}`,
+        ),
       );
       jump.addEventListener("click", () => editor.revealRange(diagnostic.start, diagnostic.end));
       item.append(jump);
@@ -181,21 +252,29 @@ function showDiagnostics(diagnostics: LocatedDiagnostic[]): void {
 }
 
 function setBusy(busy: boolean): void {
+  busyNow = busy;
   runButton.disabled = busy;
-  runButton.textContent = busy ? "Running…" : "Run";
+  runButton.textContent = busy ? t("pg.running") : t("pg.run");
 }
 
+/** Whether a run is in flight, kept for the language switch's re-render. */
+let busyNow = false;
+
 /** The ready message the status line returns to after a transient note. */
-let readyStatus = status.textContent ?? "";
+let readyStatus = t("pg.status.loading");
 let statusTimer: number | undefined;
 
 /** A short-lived note in the status line — never a browser alert. */
 function flashStatus(text: string): void {
-  status.textContent = text;
+  setDynamic(status, text);
   window.clearTimeout(statusTimer);
   statusTimer = window.setTimeout(() => {
     status.textContent = readyStatus;
   }, 3200);
+}
+
+function renderStatus(): void {
+  setDynamic(status, readyStatus);
 }
 
 /**
@@ -210,29 +289,25 @@ function formatProgram(): void {
   const source = editor.getText();
   const formatted = service.format(source);
   if (formatted === undefined) {
-    flashStatus(
-      "Left unchanged: the program does not parse, or a comment sits where the formatter would have to move it.",
-    );
+    flashStatus(t("pg.format.refused"));
     return;
   }
   if (formatted === source) {
-    flashStatus("Already formatted.");
-    textarea.focus();
+    flashStatus(t("pg.format.done"));
+    editor.focus();
     return;
   }
-  const start = textarea.selectionStart;
-  const end = textarea.selectionEnd;
+  const caret = editor.selection().start;
   editor.setText(formatted);
-  textarea.focus();
-  textarea.setSelectionRange(Math.min(start, formatted.length), Math.min(end, formatted.length));
-  // Feeding the change through the usual input path refreshes the
-  // diagnostics, the outline and the share link exactly like typing does.
-  textarea.dispatchEvent(new Event("input"));
+  editor.focus();
+  editor.setSelection(Math.min(caret, formatted.length), Math.min(caret, formatted.length));
+  // setText runs the usual change path, so the diagnostics, the outline and
+  // the share link refresh exactly like typing does.
 }
 
 function show(result: RunResult): void {
   output.classList.remove("is-empty", "is-error");
-  output.replaceChildren();
+  setDynamic(output, "");
   if (result.ok) {
     // What the program printed comes first, then what main() returned.
     if (result.printed !== undefined) {
@@ -243,24 +318,27 @@ function show(result: RunResult): void {
       el(
         "span",
         "detail",
-        `${kb(result.wasmBytes ?? 0)} wasm · compiled in ${ms(result.compileMs)} · ran in ${ms(result.runMs ?? 0)} · ${result.liveObjects ?? 0} objects alive`,
+        tf("pg.result.detail", {
+          wasm: kb(result.wasmBytes ?? 0),
+          compile: ms(result.compileMs),
+          run: ms(result.runMs ?? 0),
+          alive: tf("common.objectsAlive", { count: result.liveObjects ?? 0 }),
+        }),
       ),
     );
   } else if (result.noMain === true) {
     output.classList.add("is-empty");
-    output.textContent = "This program does not define a main function.";
+    output.textContent = t("pg.result.noMain");
   } else if (result.runtimeError !== undefined) {
     output.classList.add("is-error");
-    output.textContent = `Runtime error: ${result.runtimeError}`;
+    output.textContent = tf("pg.result.runtimeError", { error: result.runtimeError });
   } else if (result.timedOut === true) {
     output.classList.add("is-error");
-    output.textContent = `Stopped: the program did not finish within ${DEFAULT_LIMIT_MS / 1000} seconds.`;
+    output.textContent = tf("pg.result.stopped", { seconds: DEFAULT_LIMIT_MS / 1000 });
   } else {
     output.classList.add("is-error");
     output.textContent =
-      result.diagnostics.length === 0
-        ? "The program did not compile."
-        : "The program does not compile. See the diagnostics.";
+      result.diagnostics.length === 0 ? t("pg.result.noCompile") : t("pg.result.seeDiagnostics");
   }
   showDiagnostics(result.diagnostics);
 }
@@ -278,6 +356,7 @@ async function run(): Promise<void> {
     );
     if (id !== latestRun) return;
     lastWasm = result.wasm;
+    lastResult = result;
     downloadButton.disabled = lastWasm === undefined;
     show(result);
     // The address bar is the share link, so it must carry what was just run.
@@ -285,7 +364,7 @@ async function run(): Promise<void> {
   } catch (error) {
     if (id !== latestRun) return;
     output.classList.add("is-error");
-    output.textContent = `The compiler could not be loaded: ${problem(error)}`;
+    setDynamic(output, tf("pg.result.compilerError", { error: problem(error) }));
   } finally {
     if (id === latestRun) setBusy(false);
   }
@@ -295,9 +374,10 @@ async function run(): Promise<void> {
 function showExample(file: string): Promise<void> {
   const example = examples.find((candidate) => candidate.file === file);
   if (example === undefined) return Promise.resolve();
-  currentFile = example.file;
-  fileName.textContent = example.file;
   editor.setText(example.program);
+  currentFile = example.file;
+  shown = true;
+  renderFileName();
   setShare(undefined);
   return run();
 }
@@ -317,6 +397,14 @@ function checkSoon(): void {
   checkTimer = window.setTimeout(check, CHECK_DELAY_MS);
 }
 
+/** A keystroke (or any editor change) turns a pristine example into an edit. */
+function markEdited(): void {
+  if (currentFile !== undefined) {
+    currentFile = undefined;
+    renderFileName();
+  }
+}
+
 // ---- Wiring ----
 
 select.addEventListener("change", () => void showExample(select.value));
@@ -324,21 +412,18 @@ runButton.addEventListener("click", () => void run());
 formatButton.addEventListener("click", formatProgram);
 renameButton.addEventListener("click", () => langUi?.startRename());
 
-textarea.addEventListener("input", () => {
-  if (currentFile !== undefined) {
-    currentFile = undefined;
-    fileName.textContent = select.value === "shared" ? "shared program" : "edited program";
-  }
+editor.onDocChange(() => {
+  markEdited();
   checkSoon();
 });
 
-textarea.addEventListener("keydown", (event) => {
-  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-    event.preventDefault();
-    void run();
-  } else if (event.altKey && event.shiftKey && event.code === "KeyF") {
-    // Alt+Shift+F formats, the usual editor chord. The rename box keeps its
-    // own keys: it sits in the editor box's capture phase and closes first.
+// Alt+Shift+F formats. (Ctrl/Cmd+Enter is bound inside the editor's keymap,
+// with higher precedence than CodeMirror's own Mod-Enter, so a run never
+// leaves a stray blank line behind; this listener catches the chord when the
+// focus sits outside the editor, e.g. in the completion input's neighbors.)
+editorBox.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented) return;
+  if (event.altKey && event.shiftKey && event.code === "KeyF") {
     event.preventDefault();
     formatProgram();
   }
@@ -365,53 +450,129 @@ downloadButton.addEventListener("click", () => {
 
 copyButton.addEventListener("click", async () => {
   shareLink.select();
-  let label = "Select all, then copy";
+  let label = t("pg.share.manual");
   try {
     await navigator.clipboard.writeText(shareLink.value);
-    label = "Copied";
+    label = t("pg.share.copied");
   } catch {
     // Clipboard access needs a secure context; the selected text can still be copied by hand.
   }
   copyButton.textContent = label;
   window.setTimeout(() => {
-    copyButton.textContent = "Copy";
+    copyButton.textContent = t("pg.share.copy");
   }, 1500);
 });
 
+// The language switch: static copy swaps via data-i18n; the dynamic panels
+// re-render from the state they hold.
+onLangChange(() => {
+  document.title = t("pg.title");
+  for (const option of [...select.options]) {
+    const file = option.value;
+    const example = examples.find((candidate) => candidate.file === file);
+    if (example !== undefined) option.textContent = exampleTitle(file, example.title);
+  }
+  renderFileName();
+  renderStatus();
+  if (lastResult !== undefined) show(lastResult);
+  else showDiagnostics(lastDiagnostics);
+  if (busyNow) setBusy(true);
+});
+
 const loadStart = performance.now();
-status.textContent = "Loading the compiler…";
+applyLang(initialLang());
+document.title = t("pg.title");
+initLangSwitch();
+status.textContent = t("pg.status.loading");
 void compiler().then(
   (loaded) => {
     api = loaded;
     service = createLanguageService(loaded);
-    langUi = attachLanguageUi(editorBox, textarea, service);
-    outlineUi = attachOutlineUi(outlineBody, textarea, service, editor);
-    editor.setHighlighter((source) => highlightToHtml(loaded, source));
-    editorBox.classList.add("is-highlighted");
+    langUi = attachLanguageUi(editorBox, editor, service);
+    outlineUi = attachOutlineUi(outlineBody, editor, service);
+    editor.addExtensions([
+      autocompletion({
+        override: [rhoCompletionSource(service)],
+        activateOnTyping: true,
+        icons: true,
+      }),
+      keymap.of([
+        // The run chord, above CodeMirror's defaultKeymap (whose Mod-Enter
+        // would otherwise insert a blank line as well). `mac` maps the same
+        // chord to Cmd-Enter there, and plain Ctrl-Enter keeps working too.
+        {
+          key: "Mod-Enter",
+          run: () => {
+            void run();
+            return true;
+          },
+          mac: "Mod-Enter",
+        },
+        {
+          key: "Ctrl-Enter",
+          run: () => {
+            void run();
+            return true;
+          },
+        },
+      ]),
+      rhoHoverTooltip(service),
+      rhoOccurrences(service),
+      lintGutter(),
+    ]);
+    editor.setHighlighter((source) => tokenSpansOf(loaded, source));
     formatButton.disabled = false;
     renameButton.disabled = false;
-    readyStatus = `rho ${loaded.VERSION} · compiler ready ${ms(performance.now() - loadStart)} after page start`;
-    status.textContent = readyStatus;
+    readyStatus = tf("pg.status.ready", {
+      version: loaded.VERSION,
+      ms: ms(performance.now() - loadStart),
+    });
+    renderStatus();
     check();
   },
   (error: unknown) => {
-    status.textContent = `The compiler could not be loaded: ${problem(error)}`;
+    readyStatus = tf("pg.result.compilerError", { error: problem(error) });
+    renderStatus();
   },
 );
 
 const shared = programFromUrl(window.location.href);
 if (shared !== undefined) {
-  const option = el("option", "", "Shared program");
+  const option = el("option", "", t("pg.file.shared"));
   option.value = "shared";
   select.append(option);
   select.value = "shared";
-  fileName.textContent = "shared program";
   editor.setText(shared);
+  currentFile = undefined;
+  shown = true;
+  renderFileName();
   setShare(shared);
   void run();
 } else if (examples[0] !== undefined) {
   void showExample(examples[0].file);
 }
+
+/**
+ * A handle for the site's browser tests (and for the curious): the editor
+ * facade, so a test can drive the page the way a visitor's keyboard would —
+ * `type` inserts text as a real typing transaction, which is what triggers
+ * the completion popup on its own.
+ */
+const rhoPlayground = {
+  editor: {
+    setText: (source: string) => editor.setText(source),
+    getText: () => editor.getText(),
+    selection: () => editor.selection(),
+    setCaret: (pos: number) => editor.setSelection(pos, pos),
+    type: (text: string) => editor.type(text),
+    focus: () => editor.focus(),
+    openCompletions: () => editor.openCompletions(),
+    closeCompletions: () => editor.closeCompletions(),
+    /** Viewport point of a document offset, for driving the mouse in tests. */
+    coordsAt: (pos: number) => editor.coordsAtPos(pos),
+  },
+};
+(window as unknown as { rhoPlayground: typeof rhoPlayground }).rhoPlayground = rhoPlayground;
 
 /**
  * `?selftest` exercises the page the way a visitor would and leaves a report
@@ -433,7 +594,6 @@ async function selftest(): Promise<void> {
   // Type into the editor the way a keyboard does, then run.
   const typeAndRun = async (source: string): Promise<Record<string, string>> => {
     editor.setText(source);
-    textarea.dispatchEvent(new Event("input"));
     await run();
     return { output: output.textContent ?? "", diagnostics: diagnosticsList.textContent ?? "" };
   };
@@ -443,8 +603,9 @@ async function selftest(): Promise<void> {
     "fn main() -> i32 {\n  let mut keepGoing = true;\n  let mut n = 0;\n  while keepGoing {\n    n += 1;\n  }\n  n\n}\n",
   );
 
-  // Language services: squiggly underlines under the diagnostics, a
-  // Ctrl+Space completion popup with the locals of the position, and hover.
+  // Language services: squiggly underlines under the diagnostics, a popup
+  // that opens by typing alone (the VS Code behavior), a popup at the caret
+  // on request (Ctrl+Space), and hover.
   const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const waitFor = async (holds: () => boolean, timeoutMs = 3000): Promise<boolean> => {
     const deadline = Date.now() + timeoutMs;
@@ -454,31 +615,77 @@ async function selftest(): Promise<void> {
     }
     return false;
   };
+  const popupNode = (): HTMLElement | null => document.querySelector(".cm-tooltip-autocomplete");
   const errorProgram = 'fn main() -> i32 {\n  let x: i32 = "text";\n  x\n}\n';
   editor.setText(errorProgram);
-  textarea.dispatchEvent(new Event("input"));
   await run();
-  await waitFor(() => document.querySelectorAll(".editor-diag span").length > 0);
-  const squiggles = document.querySelectorAll(".editor-diag span").length;
-  const caret = errorProgram.indexOf("  x\n") + 3;
-  textarea.setSelectionRange(caret, caret);
-  textarea.dispatchEvent(
-    new KeyboardEvent("keydown", { key: " ", code: "Space", ctrlKey: true, bubbles: true, cancelable: true }),
-  );
-  const popupNode = document.querySelector(".completion");
-  const completion = {
-    open: popupNode !== null && !(popupNode as HTMLElement).hidden,
-    count: popupNode?.querySelectorAll(".completion-item").length ?? 0,
-    first: popupNode?.querySelector(".completion-label")?.textContent ?? "",
+  const squiggleSeen = await waitFor(() => document.querySelectorAll(".cm-lintRange-error").length > 0);
+  const squiggles = document.querySelectorAll(".cm-lintRange-error").length;
+
+  // Typing alone opens the popup: type the `.` after `p` and wait.
+  const memberProgram =
+    "struct Point {\n  x: i32,\n  y: i32,\n}\n\nfn main() -> i32 {\n  let p = Point { x: 1, y: 2 };\n  p\n}\n";
+  editor.setText(memberProgram);
+  const memberCaret = memberProgram.indexOf("  p\n") + 3; // right after the `p`
+  editor.setSelection(memberCaret, memberCaret);
+  editor.type(".");
+  const autoOpened = await waitFor(() => popupNode() !== null);
+  const autoComplete = {
+    open: autoOpened && popupNode() !== null,
+    count: popupNode()?.querySelectorAll(".cm-completionLabel").length ?? 0,
+    first: popupNode()?.querySelector(".cm-completionLabel")?.textContent ?? "",
   };
-  textarea.dispatchEvent(
+
+  // Ctrl+Space at the caret opens the popup too, Escape closes either.
+  editor.setText(errorProgram);
+  const caret = errorProgram.indexOf("  x\n") + 3;
+  editor.setSelection(caret, caret);
+  editor.openCompletions();
+  const manualOpened = await waitFor(() => popupNode() !== null);
+  const completion = {
+    open: manualOpened && popupNode() !== null,
+    count: popupNode()?.querySelectorAll(".cm-completionLabel").length ?? 0,
+    first: popupNode()?.querySelector(".cm-completionLabel")?.textContent ?? "",
+  };
+  const content = document.querySelector(".cm-content");
+  content?.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
   );
+  const escapeClosed = await waitFor(() => popupNode() === null);
+
+  // The hover tooltip, rendered: rest the mouse on `main` in the error
+  // program the way a visitor would (real client coordinates, one move, the
+  // configured hover delay) and wait for the tooltip to appear.
+  const mainPos = errorProgram.indexOf("main") + 2;
+  const coords = rhoPlayground.editor.coordsAt(mainPos);
+  let hoverRendered = false;
+  let hoverText = "";
+  if (coords !== undefined) {
+    document
+      .querySelector(".cm-content")
+      ?.dispatchEvent(
+        new MouseEvent("mousemove", {
+          clientX: coords.left + 2,
+          clientY: (coords.top + coords.bottom) / 2,
+          bubbles: true,
+        }),
+      );
+    hoverRendered = await waitFor(() => document.querySelector(".rho-hover") !== null, 2000);
+    hoverText = document.querySelector(".rho-hover")?.textContent ?? "";
+    document
+      .querySelector(".cm-content")
+      ?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+  }
+
   const language = {
     squiggles,
+    squiggleSeen,
+    autoComplete,
     completion,
-    closedAfterEscape: popupNode !== null && (popupNode as HTMLElement).hidden,
+    escapeClosed,
     hover: service?.hover(errorProgram, 1, 5)?.contents ?? "",
+    hoverRendered,
+    hoverText,
     localInScope: (service?.completions(errorProgram, 2, 7) ?? []).some((item) => item.label === "x"),
   };
 
@@ -488,8 +695,7 @@ async function selftest(): Promise<void> {
     trap,
     timeout,
     language,
-    highlighted:
-      editorBox.classList.contains("is-highlighted") && code.textContent === `${editor.getText()}\n`,
+    highlighted: editorBox.querySelectorAll(".cm-editor .tok-k").length > 0,
     shared: programFromUrl(shareLink.value) === editor.getText(),
     status: status.textContent,
   });
