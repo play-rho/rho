@@ -5,7 +5,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -56,7 +56,8 @@ describe("rho CLI", () => {
     for (const command of ["rho build", "rho check", "rho run", "rho test", "rho fmt"]) {
       assert.ok(help.stdout.includes(command), `usage should list '${command}'`);
     }
-  assert.match(help.stdout, /stdin is read in full before the program starts; pipe input or press Ctrl-D/);
+  assert.match(help.stdout, /rho run: stdin is streamed to the program as read_line\(\) pulls it/);
+  assert.match(help.stdout, /--diagnostics json \(rho build, rho check\): on failure the diagnostics come out on stdout as a JSON array/);
   assert.match(help.stdout, /rho test: with no paths, every \*\.test\.rho under the current directory runs/);
   assert.match(help.stdout, /rho fmt: with no paths, every \*\.rho under the current directory is formatted/);
 });
@@ -963,5 +964,261 @@ describe("rho CLI", () => {
       const modMain = rho("check", join(dir, "main.rho"));
       assert.equal(modMain.status, 1);
       assert.match(modMain.stderr, /main is only valid in the program's root file/);
+    }));
+
+  // ------------------------------------------------------------------
+  // Streaming stdin and byte-exact stdio: `rho run` serves input lazily
+  // and writes the module's fd_write bytes out without decoding them.
+  // ------------------------------------------------------------------
+
+  /**
+   * Build a minimal wasm module that imports WASI `fd_write` and, when its
+   * exported `main` runs, writes `payload` (one iovec) to fd 1 — bytes no rho
+   * source string can carry. This is exactly the call a future raw-output
+   * builtin would make, so it pins the CLI's byte plumbing end to end.
+   */
+  function lebu(n) {
+    const out = [];
+    do {
+      let b = n & 0x7f;
+      n >>>= 7;
+      if (n > 0) b |= 0x80;
+      out.push(b);
+    } while (n > 0);
+    return out;
+  }
+
+  function buildFdWriteModule(payload) {
+    const section = (id, contents) => [id, ...lebu(contents.length), ...contents];
+    const vec = (items) => [...lebu(items.length), ...items.flat()];
+    const name = (s) => {
+      const bytes = [...Buffer.from(s, "utf8")];
+      return [...lebu(bytes.length), ...bytes];
+    };
+    const types = vec([
+      [0x60, ...lebu(4), 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f], // (i32 x4) -> i32
+      [0x60, 0x00, 0x00], // () -> ()
+    ]);
+    const imports = vec([[...name("wasi_snapshot_preview1"), ...name("fd_write"), 0x00, 0x00]]);
+    const funcs = vec([[0x01]]); // one function of type 1
+    const memories = vec([[0x00, 0x01]]); // one memory, min 1 page
+    const exports = vec([
+      [...name("memory"), 0x02, 0x00],
+      // Defined functions come after the imports: main is function index 1.
+      [...name("main"), 0x00, 0x01],
+    ]);
+    // main: fd_write(1, iovs=0, iovs_len=1, nwritten=16); drop
+    const body = [0x00, 0x41, 0x01, 0x41, 0x00, 0x41, 0x01, 0x41, 0x10, 0x10, 0x00, 0x1a, 0x0b];
+    const code = vec([[...lebu(body.length), ...body]]);
+    // Data at 0: iovec {ptr=8, len}, the payload, and the nwritten scratch cell.
+    const data = vec([
+      [
+        0x00, 0x41, 0x00, 0x0b, // active segment, offset i32.const 0
+        ...lebu(8 + payload.length + 4),
+        ...lebu(8), 0x00, 0x00, 0x00,
+        ...lebu(payload.length), 0x00, 0x00, 0x00,
+        ...payload,
+        0x00, 0x00, 0x00, 0x00,
+      ],
+    ]);
+    return new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      ...section(1, types),
+      ...section(2, imports),
+      ...section(3, funcs),
+      ...section(5, memories),
+      ...section(7, exports),
+      ...section(10, code),
+      ...section(11, data),
+    ]);
+  }
+
+  /** Wait for `child` to exit, also when it already has (a run that read one
+   * line can finish before the test gets around to closing its stdin). */
+  function onceExit(child) {
+    return new Promise((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) resolve();
+      else child.on("exit", resolve);
+    });
+  }
+
+  it("run: serves stdin lazily — output arrives while the producer still holds the pipe open", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-cli-"));
+    try {
+      const file = join(dir, "echo.rho");
+      writeFileSync(
+        file,
+        'fn main() -> i32 {\n  let line = read_line();\n  print(line);\n  print("\\n");\n  str_len(line)\n}\n',
+      );
+      const child = spawn(process.execPath, [CLI, "run", file], {
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.on("data", (chunk) => (stderr += chunk));
+      const received = [];
+      child.stdout.on("data", (chunk) => received.push(chunk));
+      try {
+        // One line, and stdin stays open: a program that reads a line must be
+        // answered now, not after the whole stream ends. The program writes
+        // the line and then its newline as two separate fd_write calls, so
+        // the poll waits for both.
+        child.stdin.write("lazy line\n");
+        const t0 = Date.now();
+        const got = await new Promise((resolve) => {
+          const check = setInterval(() => {
+            const text = Buffer.concat(received).toString("utf8");
+            if (text.includes("lazy line\n")) {
+              clearInterval(check);
+              resolve(text);
+            } else if (Date.now() - t0 > 3000) {
+              clearInterval(check);
+              resolve(null);
+            }
+          }, 20);
+        });
+        assert.ok(got !== null, "no output within 3s while stdin was still open — stdin was pre-buffered");
+        assert.equal(got, "lazy line\n");
+      } finally {
+        child.stdin.end();
+        await onceExit(child);
+      }
+      // The line "lazy line" has 9 bytes; the program returns it as its status.
+      assert.equal(child.exitCode, 9);
+      assert.equal(stderr, "");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("run: the fd_write shim hands raw bytes over undecoded, invalid UTF-8 included", async () => {
+    // The CLI's own byte-mode shim, driven by a module that writes bytes no
+    // rho string can carry (0xFF 0xFE 0x00 'A'). This is the plumbing a
+    // raw-output builtin lands on; today's `print` only emits valid UTF-8.
+    const { wasiByteImports } = await import("../dist/wasi.js");
+    const chunks = [];
+    const host = wasiByteImports(
+      (bytes, fd) => chunks.push({ fd, bytes: Buffer.from(bytes) }),
+      () => null,
+    );
+    const { instance } = await WebAssembly.instantiate(buildFdWriteModule([0xff, 0xfe, 0x00, 0x41]), host.imports);
+    host.attach(instance);
+    instance.exports.main();
+    assert.equal(chunks.length, 1);
+    assert.equal(chunks[0].fd, 1);
+    assert.ok(
+      chunks[0].bytes.equals(Buffer.from([0xff, 0xfe, 0x00, 0x41])),
+      `bytes were mangled: ${chunks[0].bytes.toString("hex")}`,
+    );
+  });
+
+  it("run: a program's output crosses a pipe as exact UTF-8 bytes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-cli-"));
+    try {
+      const file = join(dir, "unicode.rho");
+      writeFileSync(file, 'fn main() -> i32 {\n  println("héllo 🎉");\n  0\n}\n');
+      const child = spawn(process.execPath, [CLI, "run", file], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const chunks = [];
+      let stderr = "";
+      child.stdout.on("data", (chunk) => chunks.push(chunk));
+      child.stderr.on("data", (chunk) => (stderr += chunk));
+      await onceExit(child);
+      assert.equal(child.exitCode, 0, stderr);
+      assert.equal(stderr, "");
+      assert.ok(
+        Buffer.concat(chunks).equals(Buffer.from("héllo 🎉\n", "utf8")),
+        `stdout was not byte-exact: ${Buffer.concat(chunks).toString("hex")}`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("run: a closed stdout pipe is dropped quietly and the program still finishes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-cli-"));
+    try {
+      // Far more output than fits a pipe buffer, so the destroy below lands
+      // while the program is still writing.
+      const file = join(dir, "spout.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  for i in 0..20000 {\n    println(\"line ${i}\");\n  }\n  0\n}\n");
+      const child = spawn(process.execPath, [CLI, "run", file], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.on("data", (chunk) => (stderr += chunk));
+      const firstChunk = new Promise((resolve) => child.stdout.once("data", resolve));
+      await firstChunk;
+      child.stdout.destroy();
+      await onceExit(child);
+      // The run ends with the program's own status, no EPIPE crash on stderr.
+      assert.equal(child.exitCode, 0, `stderr: ${stderr}`);
+      assert.equal(stderr, "");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ------------------------------------------------------------------
+  // --diagnostics json: machine-readable diagnostics for build and check.
+  // ------------------------------------------------------------------
+
+  it("check --diagnostics json: two known errors come out as one stable JSON array", () =>
+    inScratch((dir) => {
+      const file = join(dir, "broken.rho");
+      writeFileSync(file, 'fn main() -> i32 {\n  let x: i32 = "text";\n  let y: bool = 1;\n  x\n}\n');
+      const result = rho("check", file, "--diagnostics", "json");
+      assert.equal(result.status, 1);
+      const list = JSON.parse(result.stdout);
+      assert.deepEqual(list, [
+        {
+          file,
+          line: 2,
+          col: 16,
+          severity: "error",
+          code: "E0200",
+          message: "initializing 'x': expected 'i32', found 'string'",
+        },
+        {
+          file,
+          line: 3,
+          col: 17,
+          severity: "error",
+          code: "E0200",
+          message: "initializing 'y': expected 'bool', found 'i32'",
+        },
+      ]);
+      // The human diagnostics stay on stderr for the person running the command.
+      assert.match(result.stderr, /broken\.rho:2:16: error\[E0200\]/);
+
+      // On success the command's output is unchanged: no JSON, the usual line.
+      const good = join(dir, "good.rho");
+      writeFileSync(good, "fn main() -> i32 {\n  0\n}\n");
+      const ok = rho("check", good, "--diagnostics", "json");
+      assert.equal(ok.status, 0);
+      assert.equal(ok.stdout, `${good}: ok\n`);
+      assert.equal(ok.stderr, "");
+
+      // Only 'json' is accepted.
+      const bad = rho("check", good, "--diagnostics", "yaml");
+      assert.equal(bad.status, 1);
+      assert.match(bad.stderr, /error: unknown diagnostics format 'yaml' for 'rho check' \(accepted: json\)/);
+    }));
+
+  it("build --diagnostics json: the same array on failure, and no module is written", () =>
+    inScratch((dir) => {
+      const file = join(dir, "bad.rho");
+      writeFileSync(file, 'fn main() -> i32 {\n  let x: i32 = "text";\n  let y: bool = 1;\n  x\n}\n');
+      const out = join(dir, "out.wasm");
+      const result = rho("build", file, "-o", out, "--diagnostics", "json");
+      assert.equal(result.status, 1);
+      const list = JSON.parse(result.stdout);
+      assert.equal(list.length, 2);
+      assert.equal(list[0].file, file);
+      assert.equal(list[0].line, 2);
+      assert.equal(list[0].col, 16);
+      assert.equal(list[0].severity, "error");
+      assert.equal(list[0].code, "E0200");
+      assert.equal(existsSync(out), false, "no module should be written");
     }));
 });

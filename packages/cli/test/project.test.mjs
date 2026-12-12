@@ -340,6 +340,30 @@ describe("rho projects", () => {
       }
     }));
 
+  it("build --diagnostics json works in project mode too, naming files from the project", () =>
+    inScratch((dir) => {
+      const project = join(dir, "sick");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "sick"\nversion = "0.1.0"\n');
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        'fn main() -> i32 {\n  let x: i32 = "text";\n  let y: bool = 1;\n  x\n}\n',
+      );
+      const result = rhoIn(project, "build", "--diagnostics", "json");
+      assert.equal(result.status, 1);
+      const list = JSON.parse(result.stdout);
+      assert.equal(list.length, 2);
+      // The label is the file's path relative to the working directory — the
+      // same label the pretty-printed diagnostics use.
+      assert.equal(list[0].file, join("src", "main.rho"));
+      assert.equal(list[0].line, 2);
+      assert.equal(list[0].col, 16);
+      assert.equal(list[0].severity, "error");
+      assert.equal(list[0].code, "E0200");
+      assert.equal(list[1].line, 3);
+      assert.equal(existsSync(join(project, "target")), false, "nothing is built on failure");
+    }));
+
   it("the manifest may rely on the defaults: name, version and entry are optional", () =>
     inScratch((dir) => {
       const project = join(dir, "defaults");

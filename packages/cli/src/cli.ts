@@ -14,10 +14,12 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  readSync,
   realpathSync,
   rmSync,
   statSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -29,13 +31,16 @@ import {
   formatResult,
   instantiateRho,
   locateDiagnostic,
+  offsetToLineCol,
   RhoOOM,
   VERSION,
   Diagnostic,
   ProjectCompileResult,
   ProjectModuleInfo,
   ProjectOptions,
+  WasiRead,
 } from "@play-rho/compiler";
+import { wasiByteImports } from "./wasi.js";
 import {
   buildArtifactPath,
   entryPath,
@@ -53,8 +58,9 @@ function printHelp(): void {
   console.log(`rho ${VERSION} — WebAssembly-first programming language`);
   console.log("");
   console.log("Usage:");
-  console.log("  rho build [<file.rho>] [-o out.wasm]       Compile to WebAssembly binary");
-  console.log("  rho check <file.rho>                       Type-check without emitting Wasm");
+  console.log("  rho build [<file.rho>] [-o out.wasm] [--diagnostics json]");
+  console.log("                                             Compile to WebAssembly binary");
+  console.log("  rho check <file.rho> [--diagnostics json]  Type-check without emitting Wasm");
   console.log("  rho run [<file.rho>] [--wasmtime]          Compile and run main()");
   console.log("  rho test [paths...] [--list] [--wasmtime]  Run *.test.rho files");
   console.log("  rho fmt [paths...] [--check]               Format *.rho files in place");
@@ -64,7 +70,10 @@ function printHelp(): void {
   console.log("  rho --version                              Print version");
   console.log("");
   console.log(
-    "rho run: stdin is read in full before the program starts; pipe input or press Ctrl-D to end interactive input.",
+    "rho run: stdin is streamed to the program as read_line() pulls it, so a producer may keep the pipe open; from a terminal, press Ctrl-D to end interactive input.",
+  );
+  console.log(
+    "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed.",
   );
   console.log(
     "rho test: with no paths, every *.test.rho under the current directory runs; --list only names them.",
@@ -100,6 +109,51 @@ function printDiagnostics(source: string, diagnostics: Diagnostic[], filename: s
   for (const d of diagnostics) {
     console.error(formatDiagnostic(source, d, filename));
   }
+}
+
+/**
+ * The diagnostics of a compiled project as a JSON document for
+ * `--diagnostics json`: one object per diagnostic, in the compiler's order,
+ * carrying the same fields the pretty printer shows — the file label, the
+ * true per-file line and column (1-based), the severity, the code (null when
+ * the diagnostic has none) and the message. The schema is stable: tools may
+ * parse `rho build --diagnostics json` and `rho check --diagnostics json`
+ * output without re-checking the compiler version.
+ */
+function projectDiagnosticsJson(
+  diagnostics: Diagnostic[],
+  modules: ProjectModuleInfo[],
+  rootLabel: string,
+): string {
+  const list = [];
+  for (const d of diagnostics) {
+    const { module, local } = locateDiagnostic(d, modules);
+    const label = module.base === 0 ? rootLabel : module.path;
+    const loc = offsetToLineCol(module.source, local.start);
+    list.push({
+      file: label,
+      line: loc.line,
+      col: loc.col,
+      severity: d.severity,
+      code: d.code ?? null,
+      message: d.message,
+    });
+  }
+  return JSON.stringify(list, null, 2);
+}
+
+/**
+ * The diagnostics format a parsed `--diagnostics <format>` names: json, or
+ * undefined when the flag was not given. Anything else is a clean error.
+ */
+function diagnosticsMode(cmd: string, values: Map<string, string>): "json" | undefined {
+  const format = values.get("--diagnostics");
+  if (format === undefined) return undefined;
+  if (format !== "json") {
+    console.error(`error: unknown diagnostics format '${format}' for 'rho ${cmd}' (accepted: json)`);
+    process.exit(1);
+  }
+  return "json";
 }
 
 /**
@@ -169,9 +223,11 @@ function withManifestErrors<T>(body: () => T): T {
  * Compile a project's entry file with the disk resolver, print every
  * diagnostic, and return the loaded project (whose `result` carries the
  * wasm). Exits 1 when the program does not compile — the shared front half
- * of the manifest-mode `build`, `run` and `package` commands.
+ * of the manifest-mode `build`, `run` and `package` commands. With
+ * `json` set the failure additionally puts the diagnostics on stdout as a
+ * JSON array (see `projectDiagnosticsJson`).
  */
-function compileManifestEntry(manifest: Manifest): ProjectCompileResult {
+function compileManifestEntry(manifest: Manifest, json?: "json"): ProjectCompileResult {
   const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
   const source = readSource(entryDisplay);
   const project = compileProject(source, { path: entryDisplay, resolve: diskResolver() });
@@ -180,6 +236,9 @@ function compileManifestEntry(manifest: Manifest): ProjectCompileResult {
     printProjectDiagnostics(result.diagnostics, project.modules, entryDisplay);
   }
   if (!result.ok || !result.wasm) {
+    if (json === "json") {
+      console.log(projectDiagnosticsJson(result.diagnostics, project.modules, entryDisplay));
+    }
     process.exit(1);
   }
   return project;
@@ -252,28 +311,39 @@ function parseArgs(
   return { input: positional[0] ?? "", inputs: positional, flags, values };
 }
 
-/** How many stdin bytes each `fd_read` refill may hand the module. */
+/** How many stdin bytes each `fd_read` refill asks the kernel for. */
 const STDIN_CHUNK = 64 * 1024;
 
 /**
- * All of standard input, served to the module in pieces. Reading it up front
- * keeps `rho run` simple: a pipe or redirect ends on its own, and from a
- * terminal the visitor presses Ctrl-D (see --help). A stdin that cannot be
- * read at all behaves as empty.
+ * A pull-based reader over this process's standard input: each call blocks
+ * until the kernel has at least one byte or reports end-of-input, so the
+ * module's `fd_read` (and with it `read_line()`) draws input lazily — a
+ * producer that keeps the pipe open is never waited out in full, and from a
+ * terminal the visitor presses Ctrl-D when done (see --help). Chunks are
+ * views over one reused buffer: the consuming shim copies bytes into the
+ * module's memory and asks for more only once the previous chunk is fully
+ * consumed, so the reuse never clobbers unread data. Reading one chunk past
+ * end-of-input returns null; a stdin that cannot be read at all behaves as
+ * empty, exactly as before.
  */
 function stdinSource(): () => Uint8Array | null {
-  let bytes: Uint8Array;
-  try {
-    bytes = new Uint8Array(readFileSync(0));
-  } catch {
-    bytes = new Uint8Array(0);
-  }
-  let offset = 0;
+  const scratch = new Uint8Array(STDIN_CHUNK);
+  let exhausted = false;
   return () => {
-    if (offset >= bytes.length) return null;
-    const chunk = bytes.subarray(offset, Math.min(offset + STDIN_CHUNK, bytes.length));
-    offset += chunk.length;
-    return chunk;
+    if (exhausted) return null;
+    try {
+      // A null position reads (and advances) from the descriptor's current
+      // offset — sequential for redirects, natural for pipes and ttys.
+      const n = readSync(0, scratch, 0, STDIN_CHUNK, null);
+      if (n === 0) {
+        exhausted = true;
+        return null;
+      }
+      return scratch.subarray(0, n);
+    } catch {
+      exhausted = true;
+      return null;
+    }
   };
 }
 
@@ -283,28 +353,15 @@ type MainRun =
   | { ok: false; kind: "no-main" | "oom"; reason: string };
 
 /**
- * Instantiate a compiled module and call its `main()` in-process — the engine
- * both `rho run` and `rho test` share. Whatever the module writes goes to
- * `write` (fd 1 counts as program stdout), and its `read_line()` input comes
- * from `read`. A run that cannot happen — there is no `main` to call — or
- * cannot finish — the allocator hit the memory limit — comes back as
- * `ok: false`; anything else, a wasm trap above all, is thrown, and the two
- * callers differ on what that should do to the process.
+ * Call an instantiated module's `main()` and report what that did. A run that
+ * cannot happen — there is no `main` to call — or cannot finish — the
+ * allocator hit the memory limit — comes back as `ok: false`; anything else,
+ * a wasm trap above all, is thrown, and the callers differ on what that
+ * should do to the process. `printed` is read through a getter AFTER `main()`
+ * returns (it records whether the module wrote anything to fd 1 along the
+ * way, in which case its return value stays quiet).
  */
-async function runMainInNode(
-  wasm: Uint8Array<ArrayBuffer>,
-  write: (text: string, fd: number) => void,
-  read: () => Uint8Array | null,
-): Promise<MainRun> {
-  let printed = false;
-  const instance = await instantiateRho(
-    wasm,
-    (text, fd) => {
-      if (fd !== 2) printed = true;
-      write(text, fd);
-    },
-    read,
-  );
+function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean): MainRun {
   const main = instance.exports["main"];
   if (typeof main !== "function") {
     return { ok: false, kind: "no-main", reason: "does not define a 'main' function" };
@@ -320,7 +377,72 @@ async function runMainInNode(
     }
     throw err;
   }
-  return { ok: true, ret, printed };
+  return { ok: true, ret, printed: printed() };
+}
+
+/**
+ * Instantiate a compiled module with the compiler's text host and call its
+ * `main()` in-process — the engine `rho test` runs on: whatever the module
+ * writes is decoded UTF-8 handed to `write` (fd 1 counts as program stdout),
+ * which is what comparing captured output against `// expect-print:` lines
+ * wants. Its `read_line()` input comes from `read`.
+ */
+async function runMainText(
+  wasm: Uint8Array<ArrayBuffer>,
+  write: (text: string, fd: number) => void,
+  read: WasiRead,
+): Promise<MainRun> {
+  let printed = false;
+  const instance = await instantiateRho(
+    wasm,
+    (text, fd) => {
+      if (fd !== 2) printed = true;
+      write(text, fd);
+    },
+    read,
+  );
+  return callModuleMain(instance, () => printed);
+}
+
+/**
+ * Instantiate a compiled module with the CLI's byte host and call its
+ * `main()` in-process — the engine `rho run` runs on: whatever the module
+ * writes reaches `write` as the raw fd_write bytes, undecoded, so a program
+ * can emit bytes that are not text; its `read_line()` input comes from
+ * `read`, pulled lazily.
+ */
+async function runMainBytes(
+  wasm: Uint8Array<ArrayBuffer>,
+  write: (bytes: Uint8Array, fd: number) => void,
+  read: WasiRead,
+): Promise<MainRun> {
+  let printed = false;
+  const host = wasiByteImports(
+    (bytes, fd) => {
+      if (fd !== 2) printed = true;
+      write(bytes, fd);
+    },
+    read,
+  );
+  const { instance } = await WebAssembly.instantiate(wasm, host.imports);
+  host.attach(instance);
+  return callModuleMain(instance, () => printed);
+}
+
+/**
+ * Write every byte of `bytes` to the open descriptor `fd`: a partial write —
+ * possible on a pipe once its buffer fills — is continued until done, and a
+ * write that makes no progress is an error rather than a spin.
+ */
+function writeAll(fd: number, bytes: Uint8Array): void {
+  let offset = 0;
+  while (offset < bytes.length) {
+    const written = writeSync(fd, bytes, offset, bytes.length - offset);
+    if (written <= 0) {
+      throw new Error(`write to file descriptor ${fd} made no progress`);
+    }
+    offset += written;
+  }
 }
 
 /** What handing a compiled module to an external wasmtime did. */
@@ -555,7 +677,7 @@ async function runOneTest(file: string, wasmtime: boolean): Promise<TestOutcome>
   let stdout = "";
   let run: MainRun;
   try {
-    run = await runMainInNode(
+    run = await runMainText(
       result.wasm.slice(),
       (text, fd) => {
         if (fd !== 2) stdout += text;
@@ -600,13 +722,23 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "check") {
-    const { input } = parseArgs("check", args.slice(1), [], "rho check accepts no flags");
+    const { input, values } = parseArgs(
+      "check",
+      args.slice(1),
+      ["--diagnostics"],
+      "accepted flags: --diagnostics json",
+      ["--diagnostics"],
+    );
+    const json = diagnosticsMode("check", values);
     const source = readSource(input);
     const project = checkProject(source, { path: input, resolve: diskResolver() });
     if (project.diagnostics.length > 0) {
       printProjectDiagnostics(project.diagnostics, project.modules, input);
     }
     if (!project.ok) {
+      if (json === "json") {
+        console.log(projectDiagnosticsJson(project.diagnostics, project.modules, input));
+      }
       process.exit(1);
     }
     console.log(`${input}: ok`);
@@ -617,19 +749,20 @@ async function runCommand(): Promise<void> {
     const { input, values } = parseArgs(
       "build",
       args.slice(1),
-      ["-o"],
-      "accepted flags: -o <out.wasm>",
-      ["-o"],
+      ["-o", "--diagnostics"],
+      "accepted flags: -o <out.wasm>, --diagnostics json",
+      ["-o", "--diagnostics"],
       false,
       true,
     );
+    const json = diagnosticsMode("build", values);
     // Project mode: no file named — compile the manifest's entry into the
     // project's target directory. `-o` still names the output explicitly.
     let wasm: Uint8Array<ArrayBufferLike>;
     let output: string;
     if (input === "") {
       const manifest = enclosingManifest(cmd);
-      wasm = compileManifestEntry(manifest).result.wasm!;
+      wasm = compileManifestEntry(manifest, json).result.wasm!;
       output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
     } else {
       output = values.get("-o") ?? "out.wasm";
@@ -640,6 +773,9 @@ async function runCommand(): Promise<void> {
         printProjectDiagnostics(result.diagnostics, project.modules, input);
       }
       if (!result.ok || !result.wasm) {
+        if (json === "json") {
+          console.log(projectDiagnosticsJson(result.diagnostics, project.modules, input));
+        }
         process.exit(1);
       }
       wasm = result.wasm;
@@ -708,19 +844,29 @@ async function runCommand(): Promise<void> {
       process.exit(run.status);
     }
 
-    // fd 1 is the program's output, fd 2 its errors. A program that printed
-    // has said what it has to say, so its return value stays quiet.
-    const run = await runMainInNode(
-      wasm.slice(),
-      (text, fd) => {
+    // fd 1 is the program's output, fd 2 its errors, both written raw: the
+    // module's fd_write bytes go to the descriptors undecoded, so output is
+    // byte-exact even when it is not text. A program that printed has said
+    // what it has to say, so its return value stays quiet.
+    let stdoutOpen = true;
+    let stderrOpen = true;
+    const writeRaw = (bytes: Uint8Array, fd: number): void => {
+      if ((fd === 2 ? stderrOpen : stdoutOpen) === false) return;
+      try {
+        writeAll(fd, bytes);
+      } catch (err) {
+        // A reader that walked away (`rho run x.rho | head`) closes the pipe
+        // under the program: its output is dropped from then on and the run
+        // itself finishes with its own status, instead of crashing on EPIPE.
+        if ((err as NodeJS.ErrnoException | null)?.code !== "EPIPE") throw err;
         if (fd === 2) {
-          process.stderr.write(text);
+          stderrOpen = false;
         } else {
-          process.stdout.write(text);
+          stdoutOpen = false;
         }
-      },
-      stdinSource(),
-    );
+      }
+    };
+    const run = await runMainBytes(wasm.slice(), writeRaw, stdinSource());
     if (!run.ok) {
       if (run.kind === "oom") {
         console.error(run.reason);
