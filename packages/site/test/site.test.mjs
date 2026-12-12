@@ -191,7 +191,12 @@ describe("built website", () => {
     // (mention accounting, the `cond` frame kind, the weak-observability
     // gate). Emitted modules shrink in exchange (a string build loop drops
     // from 3 user RC sites to 0).
-    assert.ok(gzipKb("compiler.js") < 96, "compiler.js grew past its budget");
+    // 96 -> 97: the bounds walk's explicit-stack form (the pipeline's last
+    // recursive traversal; the measured arm ceiling moves ~6,500 -> ~830,000)
+    // and static-data auto-fit for the initial memory (a >64 KiB literal pool
+    // instantiates at the default build; an explicit too-small initial-pages
+    // gets the required page count in its diagnostic).
+    assert.ok(gzipKb("compiler.js") < 97, "compiler.js grew past its budget");
   });
 });
 
