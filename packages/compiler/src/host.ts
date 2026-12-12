@@ -19,7 +19,17 @@
  * a callback and the input bytes come from one.
  */
 
-import { RHO_ABI_VERSION } from "./wasm/emit.js";
+/**
+ * The `rho_abi` custom section's format version — the constant an ABI
+ * consumer checks first, so a mismatched glue and module fail loudly instead
+ * of corrupting memory. Bump when the section's layout or the export
+ * signature alphabet changes. This lives in the host module on purpose: the
+ * version is the host-side contract, and keeping the host free of the
+ * emitter lets a page import the barrel without dragging the compiler's
+ * runtime names in.
+ */
+export const RHO_ABI_VERSION = 1;
+
 
 /**
  * Thrown by the `proc_exit` shim when a module's `_start` wrapper ends the

@@ -230,10 +230,14 @@ export { inlineFunctions } from "./inline.js";
 export type { InlineResult } from "./inline.js";
 export { insertRc, verifyRcBalance } from "./rc.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
-export { emitWasm, RHO_ABI_VERSION } from "./wasm/emit.js";
+export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions } from "./wasm/emit.js";
-export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, readRhoAbiVersion } from "./host.js";
+export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, readRhoAbiVersion, RHO_ABI_VERSION } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports } from "./host.js";
+export { readRhoAbi, RHO_SCALAR_TS_TYPES } from "./abi.js";
+export type { RhoAbi, RhoAbiExport } from "./abi.js";
+export { generateDeclarations } from "./dts.js";
+export type { DeclarationResult, DeclarationOptions } from "./dts.js";
 export {
   emitMinimalModule,
   encodeU32,
