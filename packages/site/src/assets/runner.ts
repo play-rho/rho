@@ -15,10 +15,11 @@ export function runInWorker(
   wasm: Uint8Array,
   limitMs: number = DEFAULT_LIMIT_MS,
   input?: Uint8Array,
+  source?: string,
 ): Promise<ExecutionResult> {
   // Without workers (or on a protocol that refuses them) run in place.
   if (typeof Worker === "undefined") {
-    return executeProgram(wasm, input);
+    return executeProgram(wasm, input, source);
   }
 
   return new Promise((resolve) => {
@@ -26,7 +27,7 @@ export function runInWorker(
     try {
       worker = new Worker(new URL(workerFile, import.meta.url), { type: "module" });
     } catch {
-      resolve(executeProgram(wasm, input));
+      resolve(executeProgram(wasm, input, source));
       return;
     }
 
@@ -46,8 +47,8 @@ export function runInWorker(
     worker.onerror = (event) => {
       // The worker script itself failed to load: the page can still run here.
       event.preventDefault();
-      void executeProgram(wasm, input).then(finish);
+      void executeProgram(wasm, input, source).then(finish);
     };
-    worker.postMessage({ id: 0, wasm, input });
+    worker.postMessage({ id: 0, wasm, input, source });
   });
 }

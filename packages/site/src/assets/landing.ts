@@ -38,7 +38,7 @@ function compiler(): Promise<CompilerApi> {
 /** Compile here, execute in a worker: a program that never returns cannot freeze the page. */
 async function run(source: string): Promise<RunResult> {
   const compiled = compileProgram(await compiler(), source);
-  return withExecution(compiled, compiled.ok ? await runInWorker(compiled.wasm) : undefined);
+  return withExecution(compiled, compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, source) : undefined);
 }
 
 const ms = (value: number): string => `${value.toFixed(2)} ms`;

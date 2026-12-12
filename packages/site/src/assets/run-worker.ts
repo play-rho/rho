@@ -12,6 +12,9 @@ interface RunRequest {
   id: number;
   wasm: Uint8Array;
   input?: Uint8Array;
+  /** The program text the wasm was compiled from: a trap's record offset
+   * resolves against it so the reported failure names its line:col. */
+  source?: string;
 }
 
 // Typed by hand: this file is bundled for a worker, while the project's
@@ -22,6 +25,6 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = (event) => {
-  const { id, wasm, input } = event.data;
-  void executeProgram(wasm, input).then((result) => scope.postMessage({ id, result }));
+  const { id, wasm, input, source } = event.data;
+  void executeProgram(wasm, input, source).then((result) => scope.postMessage({ id, result }));
 };

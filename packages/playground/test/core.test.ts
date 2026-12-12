@@ -33,7 +33,9 @@ describe("runProgram", () => {
   it("reports a WebAssembly trap as a runtime error", async () => {
     const result = await runProgram(api, "fn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n");
     assert.equal(result.ok, false);
-    assert.match(result.runtimeError ?? "", /divide by zero/);
+    // The trap record decodes to the CLI's words, and the record's offset
+    // resolves against the source this run compiled.
+    assert.match(result.runtimeError ?? "", /integer division fault \(divisor 0\) at 3:3/);
     assert.equal(result.noMain, undefined);
   });
 

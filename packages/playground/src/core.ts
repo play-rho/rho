@@ -1,5 +1,15 @@
 import type { CompilerApi } from "./api.js";
-import { instantiateRho } from "@play-rho/compiler";
+import {
+  instantiateRho,
+  offsetToLineCol,
+  TRAP_RECORD_ADDR,
+  TRAP_KIND_NONE,
+  TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_OOM,
+  TRAP_KIND_DIV_FAULT,
+  TRAP_KIND_DEPTH,
+  TRAP_KIND_ASSERT,
+} from "@play-rho/compiler";
 import type { Diagnostic } from "@play-rho/compiler";
 
 /** A diagnostic with a 1-based line and column for display. */
@@ -92,14 +102,76 @@ export function compileProgram(api: CompilerApi, source: string): CompileOutcome
 }
 
 /**
+ * Text of a runtime failure, the words `rho run` prints. A trap from a
+ * checked site fills the fixed record in the module's exported memory just
+ * before trapping, so the kinds decode from there: out-of-bounds with the
+ * failing site's source offset, out of memory with the refused size,
+ * division faults with the divisor, call-depth overflow with the limit,
+ * assertions with their message living in the string pool. An engine trap
+ * the compiler did not instrument — a stack overflow with the depth check
+ * off, say — leaves the kind word zero, and the engine's own message is the
+ * honest text then. `source`, when given, resolves record offsets to
+ * `line:col`.
+ */
+function describeTrap(
+  instance: WebAssembly.Instance,
+  fallback: string,
+  source?: string,
+): string {
+  const memory = instance.exports["memory"] as WebAssembly.Memory | undefined;
+  if (memory === undefined) return fallback;
+  const view = new DataView(memory.buffer);
+  const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+  if (kind === TRAP_KIND_NONE) return fallback;
+  const index = view.getInt32(TRAP_RECORD_ADDR + 4, true);
+  const length = view.getUint32(TRAP_RECORD_ADDR + 8, true);
+  const offset = view.getUint32(TRAP_RECORD_ADDR + 12, true);
+  let what: string;
+  switch (kind) {
+    case TRAP_KIND_INDEX_OOB:
+      what = `index ${index} out of bounds (length ${length})`;
+      break;
+    case TRAP_KIND_OOM:
+      what = `out of memory (${index} bytes)`;
+      break;
+    case TRAP_KIND_DIV_FAULT:
+      what = `integer division fault (divisor ${index})`;
+      break;
+    case TRAP_KIND_DEPTH:
+      what = `call depth overflow (limit ${index}, depth ${length})`;
+      break;
+    case TRAP_KIND_ASSERT: {
+      const msgPtr = view.getUint32(TRAP_RECORD_ADDR + 16, true);
+      const msgLen = view.getUint32(TRAP_RECORD_ADDR + 20, true);
+      const message = new TextDecoder().decode(new Uint8Array(memory.buffer, msgPtr, msgLen));
+      what = `assertion failed: ${message}`;
+      break;
+    }
+    default:
+      return fallback;
+  }
+  if (offset !== 0 && source !== undefined) {
+    const at = offsetToLineCol(source, offset);
+    return `${what} at ${at.line}:${at.col}`;
+  }
+  return what;
+}
+
+/**
  * Instantiate a compiled module and call its `main` once, on the calling
  * thread. Whatever the program prints is collected and reported. `input`, when
  * given, is the whole of the program's stdin, served as one chunk followed by
- * end of input — `read_line()` hands it out line by line. A program that never
- * returns blocks the caller; pages that run untrusted edits should execute in
- * a worker instead.
+ * end of input — `read_line()` hands it out line by line. `source`, when
+ * given, is the program text the wasm was compiled from; a trap's record
+ * offset resolves against it so the failure names its `line:col`. A program
+ * that never returns blocks the caller; pages that run untrusted edits should
+ * execute in a worker instead.
  */
-export async function executeProgram(wasm: Uint8Array, input?: Uint8Array): Promise<ExecutionResult> {
+export async function executeProgram(
+  wasm: Uint8Array,
+  input?: Uint8Array,
+  source?: string,
+): Promise<ExecutionResult> {
   const runStart = performance.now();
   let printed = "";
   let fed = false;
@@ -108,9 +180,10 @@ export async function executeProgram(wasm: Uint8Array, input?: Uint8Array): Prom
     fed = true;
     return input;
   };
+  let instance: WebAssembly.Instance | undefined;
   try {
     // A fresh copy is typed `Uint8Array<ArrayBuffer>`, the shape `instantiate` accepts.
-    const instance = await instantiateRho(new Uint8Array(wasm), (text) => {
+    instance = await instantiateRho(new Uint8Array(wasm), (text) => {
       printed += text;
     }, read);
     const main = instance.exports["main"];
@@ -127,7 +200,9 @@ export async function executeProgram(wasm: Uint8Array, input?: Uint8Array): Prom
       ...(typeof live === "function" ? { liveObjects: live() } : {}),
     };
   } catch (error) {
-    return { ok: false, runtimeError: error instanceof Error ? error.message : String(error) };
+    const fallback = error instanceof Error ? error.message : String(error);
+    const what = instance === undefined ? fallback : describeTrap(instance, fallback, source);
+    return { ok: false, runtimeError: what };
   }
 }
 
@@ -154,6 +229,6 @@ export async function runProgram(api: CompilerApi, source: string, input?: Uint8
   const compiled = compileProgram(api, source);
   return withExecution(
     compiled,
-    compiled.ok ? await executeProgram(compiled.wasm, input) : undefined,
+    compiled.ok ? await executeProgram(compiled.wasm, input, source) : undefined,
   );
 }

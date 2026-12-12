@@ -352,7 +352,7 @@ async function run(): Promise<void> {
     const compiled = compileProgram(await compiler(), source);
     const result = withExecution(
       compiled,
-      compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, stdinBytes()) : undefined,
+      compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, stdinBytes(), source) : undefined,
     );
     if (id !== latestRun) return;
     lastWasm = result.wasm;

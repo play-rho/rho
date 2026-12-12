@@ -256,7 +256,7 @@ describe("website in a real browser", () => {
       }
       assert.match(report.typed.output, /does not compile/);
       assert.match(report.typed.diagnostics, /2:\d+\s*error:.*expected 'i32', found 'string'/);
-      assert.match(report.trap.output, /Runtime error: divide by zero/);
+      assert.match(report.trap.output, /Runtime error: integer division fault \(divisor 0\) at 2:3/);
       // The editor's language services: the error is underlined in the
       // editor, typing alone opens the completion popup (the auto-trigger),
       // Ctrl+Space opens it at the caret, Escape closes it, and hover answers
