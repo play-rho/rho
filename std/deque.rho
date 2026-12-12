@@ -1,0 +1,253 @@
+// deque — double-ended queue as a ring buffer over an Array, written in rho.
+//
+// LAYOUT. One backing array `buf` of `Option[T]` slots; `head` is the index
+// of the front element and `len` the element count. The back lives at
+// `(head + len) mod cap` where `cap = buf.len()`; both ends walk the array
+// circularly, so pushing and popping at either end is O(1) whenever no
+// growth happens. Slots are `Option[T]` because a ring keeps unused holes:
+// rho arrays start empty and generic `T` has no default value to pre-fill
+// with, so `None` marks an unused slot. A popped slot is reset to `None`,
+// which releases the element's slot reference.
+//
+// GROWTH. When the last free slot fills, capacity doubles (the first
+// allocation is 4 slots) and the elements are re-laid-out with the front at
+// index 0 — pushing is therefore AMORTIZED O(1): n pushes from an empty
+// deque copy elements O(n) times in total across all doublings. Capacity
+// never shrinks; pops just free slots.
+//
+// WRAPAROUND. The interesting behavior is at the power-of-two boundaries:
+// pushBack past the end of `buf` wraps to index 0 when `len < cap`, and
+// every crossing of `cap` (4, 8, 16, ...) re-lays-out. The test suite runs
+// a seeded operation grid across those crossings against a JS reference.
+//
+// VALUE LAWS.
+// - `popFront`/`popBack` return a `Pop[T]` value: the updated deque plus the
+//   popped element (None at the empty ends). rho struct fields are
+//   immutable, so the deque is returned alongside the result (the idiomatic
+//   shape for a state-carrying value type in rho 0.1; the backing array
+//   itself is shared and mutated in place). A tuple would read the same,
+//   but rho 0.1's import flattener does not rewrite a module-generic type
+//   inside a tuple type, so the pair travels as a named struct.
+// - `front`/`back`/`pop*` on an empty deque return `Option::None`; no
+//   function ever traps. Negative indices do not exist in the API.
+// - Assigning the result is how the state advances:
+//     let d = deque::pushBack(d, 5);
+//     let (d, v) = deque::popFront(d);
+//   A value copied before a push (`let e = d;`) shares the SAME backing
+//   array — one storage, two cursors — which is exactly rho's collection
+//   aliasing; do not treat a copied deque value as a snapshot.
+//
+// Deterministic behavior: every operation is exact and deterministic;
+// iteration order is defined by `toFrontArray` below (front to back).
+
+// The deque value: see the module header for the layout laws.
+pub struct Deque[T] {
+  buf: Array[Option[T]],
+  head: i32,
+  len: i32,
+}
+
+// The result of a pop: the deque with the element removed, plus the element
+// itself (`v` is `Option::None` exactly when the deque was empty).
+pub struct Pop[T] {
+  d: Deque[T],
+  v: Option[T],
+}
+
+// An empty deque with room for four elements before the first doubling.
+// `sample` is the element-type witness and is never stored: rho 0.1 rejects
+// a type parameter that appears in no parameter type, and there are no type
+// arguments at call sites, so the element type rides in on a value —
+// `deque::new(0)` is a `Deque[i32]`, `deque::new("")` a `Deque[string]`.
+pub fn new[T](sample: T) -> Deque[T] {
+  let buf: Array[Option[T]] = array_new();
+  let none: Option[T] = Option::None;
+  let mut i = 0;
+  while i < 4 {
+    buf.push(none);
+    i += 1;
+  }
+  Deque { buf: buf, head: 0, len: 0 }
+}
+
+// A deque holding the elements of `items`, front to back (items[0] ends up
+// at the front). The input array is copied, never aliased.
+pub fn from[T](items: Array[T]) -> Deque[T] {
+  let n = items.len();
+  let cap = if n > 4 {
+    n
+  } else {
+    4
+  };
+  let buf: Array[Option[T]] = array_new();
+  let none: Option[T] = Option::None;
+  let mut i = 0;
+  while i < cap {
+    buf.push(none);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < n {
+    let v: Option[T] = Option::Some(items.get(j));
+    buf.set(j, v);
+    j += 1;
+  }
+  Deque { buf: buf, head: 0, len: n }
+}
+
+// Number of elements.
+pub fn len[T](d: Deque[T]) -> i32 {
+  d.len
+}
+
+// True when there are no elements (front/back/pop would yield None).
+pub fn isEmpty[T](d: Deque[T]) -> bool {
+  d.len == 0
+}
+
+// Current slot capacity (powers of two from 4). Exposed for tests and for
+// callers measuring amortization; not part of the abstract value.
+pub fn capacity[T](d: Deque[T]) -> i32 {
+  d.buf.len()
+}
+
+// The elements, front to back, as a NEW array.
+pub fn toFrontArray[T](d: Deque[T]) -> Array[T] {
+  let out: Array[T] = array_new();
+  let mut i = 0;
+  while i < d.len {
+    match d.buf.get((d.head + i) % d.buf.len()) {
+      Option::Some(v) => {
+        out.push(v);
+      },
+      Option::None => {},
+    }
+    i += 1;
+  }
+  out
+}
+
+// Push `v` on the FRONT (the front walks backwards through the ring;
+// crossing below index 0 wraps to the top slot). Amortized O(1).
+pub fn pushFront[T](d: Deque[T], v: T) -> Deque[T] {
+  let grown = growIfFull(d);
+  let cap = grown.buf.len();
+  let head = (grown.head + cap - 1) % cap;
+  grown.buf.set(head, Option::Some(v));
+  Deque { buf: grown.buf, head: head, len: grown.len + 1 }
+}
+
+// Push `v` on the BACK. Amortized O(1).
+pub fn pushBack[T](d: Deque[T], v: T) -> Deque[T] {
+  let grown = growIfFull(d);
+  let cap = grown.buf.len();
+  let slot = (grown.head + grown.len) % cap;
+  grown.buf.set(slot, Option::Some(v));
+  Deque { buf: grown.buf, head: grown.head, len: grown.len + 1 }
+}
+
+// Remove and return the front element: `pop.d` is the deque without it and
+// `pop.v` is the element (`Option::None` when the deque was empty, in which
+// case `pop.d` is the same deque back).
+pub fn popFront[T](d: Deque[T]) -> Pop[T] {
+  if d.len == 0 {
+    let none: Option[T] = Option::None;
+    let out = Pop { d: d, v: none };
+    return out;
+  }
+  let cap = d.buf.len();
+  let slot = d.head % cap;
+  match d.buf.get(slot) {
+    Option::Some(v) => {
+      d.buf.set(slot, Option::None);
+      let nd = Deque { buf: d.buf, head: (slot + 1) % cap, len: d.len - 1 };
+      let out = Pop { d: nd, v: Option::Some(v) };
+      out
+    },
+    Option::None => {
+      // Unreachable for a deque whose `len` is truthful; kept so the match
+      // is total and the law "no input traps" holds unconditionally.
+      let none: Option[T] = Option::None;
+      let out = Pop { d: d, v: none };
+      out
+    },
+  }
+}
+
+// Remove and return the back element, same shape as popFront.
+pub fn popBack[T](d: Deque[T]) -> Pop[T] {
+  if d.len == 0 {
+    let none: Option[T] = Option::None;
+    let out = Pop { d: d, v: none };
+    return out;
+  }
+  let cap = d.buf.len();
+  let slot = (d.head + d.len - 1) % cap;
+  match d.buf.get(slot) {
+    Option::Some(v) => {
+      d.buf.set(slot, Option::None);
+      let nd = Deque { buf: d.buf, head: d.head, len: d.len - 1 };
+      let out = Pop { d: nd, v: Option::Some(v) };
+      out
+    },
+    Option::None => {
+      let none: Option[T] = Option::None;
+      let out = Pop { d: d, v: none };
+      out
+    },
+  }
+}
+
+// The front element without popping; None when empty.
+pub fn front[T](d: Deque[T]) -> Option[T] {
+  let none: Option[T] = Option::None;
+  if d.len == 0 {
+    return none;
+  }
+  let slot = d.head % d.buf.len();
+  match d.buf.get(slot) {
+    Option::Some(v) => Option::Some(v),
+    Option::None => none,
+  }
+}
+
+// The back element without popping; None when empty.
+pub fn back[T](d: Deque[T]) -> Option[T] {
+  let none: Option[T] = Option::None;
+  if d.len == 0 {
+    return none;
+  }
+  let slot = (d.head + d.len - 1) % d.buf.len();
+  match d.buf.get(slot) {
+    Option::Some(v) => Option::Some(v),
+    Option::None => none,
+  }
+}
+
+// Double the slot array and re-lay-out with the front at index 0, when
+// `len` has filled `cap`. Returns the deque unchanged when there is room.
+fn growIfFull[T](d: Deque[T]) -> Deque[T] {
+  let cap = d.buf.len();
+  if d.len < cap {
+    return d;
+  }
+  let mut buf: Array[Option[T]] = array_new();
+  let none: Option[T] = Option::None;
+  let mut i = 0;
+  while i < 2 * cap {
+    buf.push(none);
+    i += 1;
+  }
+  let mut i2 = 0;
+  while i2 < d.len {
+    match d.buf.get((d.head + i2) % cap) {
+      Option::Some(v) => {
+        let sv: Option[T] = Option::Some(v);
+        buf.set(i2, sv);
+      },
+      Option::None => {},
+    }
+    i2 += 1;
+  }
+  Deque { buf: buf, head: 0, len: d.len }
+}

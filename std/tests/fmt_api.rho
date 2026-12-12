@@ -1,0 +1,126 @@
+// std/fmt test driver: the Spec laws — integer radix/padding/signs, the
+// f64 tie and sign laws pinned against Node's toFixed spellings, string
+// truncation/alignment, nan/inf handling, and the 1e21 divergence. JS
+// asserts every line; the seeded grids in the harness carry the exactness
+// sweeps.
+import "../fmt.rho";
+
+fn main() -> i32 {
+  let mut s = fmt::spec();
+
+  // Integers: radix, signs, width, zero padding, left alignment.
+  println(fmt::i32(42, s));
+  println(fmt::i32(0, s));
+  println(fmt::i32(0 - 42, s));
+  println(fmt::i64(9223372036854775807i64, s));
+  println(fmt::i64(-9223372036854775807i64 - 1, s));
+  s.radix = 16;
+  println(fmt::i32(0 - 255, s));
+  println(fmt::i32(3735928559, s));
+  s.upper = true;
+  println(fmt::i32(48879, s));
+  s.radix = 2;
+  println(fmt::i32(5, s));
+  println(fmt::i32(0 - 5, s));
+  s.radix = 8;
+  println(fmt::i32(8, s));
+  s.radix = 7;
+  println(fmt::i32(8, s));
+  s.radix = 10;
+  s.plus = true;
+  println(fmt::i32(7, s));
+  println(fmt::i32(0 - 7, s));
+  s.plus = false;
+  s.width = 6;
+  println("[${fmt::i32(42, s)}]");
+  println("[${fmt::i32(0 - 42, s)}]");
+  println("[${fmt::i32(1234567, s)}]");
+  s.zero = true;
+  println("[${fmt::i32(42, s)}]");
+  println("[${fmt::i32(0 - 42, s)}]");
+  s.left = true;
+  println("[${fmt::i32(42, s)}]");
+  println("[${fmt::i32(0 - 42, s)}]");
+  s.left = false;
+  s.zero = false;
+  s.width = 0;
+
+  // f64 fixed: the rounding and tie law (Node spellings).
+  let mut f = fmt::spec();
+  println(fmt::f64(3.141592653589793, f));
+  f.prec = 2;
+  println(fmt::f64(3.141592653589793, f));
+  println(fmt::f64(2.5, f));
+  println(fmt::f64(0 - 2.5, f));
+  println(fmt::f64(0.5, f));
+  println(fmt::f64(0.125, f));
+  println(fmt::f64(0 - 0.125, f));
+  println(fmt::f64(0.1875, f));
+  println(fmt::f64(0 - 0.1875, f));
+  println(fmt::f64(2.675, f));
+  println(fmt::f64(1.005, f));
+  println(fmt::f64(0 - 1.005, f));
+  println(fmt::f64(1e21, f));
+  println(fmt::f64(1e21, fmt::spec()));
+  println(fmt::f64(5e-324, f));
+  println(fmt::f64(0 - 1e-7, f));
+  println(fmt::f64(0 - 0.0, f));
+  f.prec = 0;
+  println(fmt::f64(8.5, f));
+  println(fmt::f64(0 - 8.5, f));
+  println(fmt::f64(123456789.123, f));
+  f.prec = 27;
+  println(fmt::f64(123456789.123, f));
+  println(fmt::f64(0.1, f));
+  f.prec = 40;
+  println(fmt::f64(0.5, f));
+  f.prec = 0 - 3;
+  println(fmt::f64(2.75, f));
+
+  // Width and the zero/left interplay for floats; plus flag with f64.
+  let mut fw = fmt::spec();
+  fw.prec = 2;
+  fw.width = 12;
+  println("[${fmt::f64(3.5, fw)}]");
+  fw.zero = true;
+  println("[${fmt::f64(3.5, fw)}]");
+  println("[${fmt::f64(0 - 3.5, fw)}]");
+  fw.plus = true;
+  println("[${fmt::f64(3.5, fw)}]");
+  fw.left = true;
+  println("[${fmt::f64(3.5, fw)}]");
+  fw.left = false;
+  fw.zero = false;
+  fw.plus = false;
+
+  // nan / inf spellings and their padding.
+  println(fmt::f64(0.0 / 0.0, fw));
+  println(fmt::f64(1.0 / 0.0, fw));
+  println(fmt::f64(-1.0 / 0.0, fw));
+  fw.width = 8;
+  println("[${fmt::f64(1.0 / 0.0, fw)}]");
+  fw.zero = true;
+  println("[${fmt::f64(1.0 / 0.0, fw)}]");
+  fw.width = 0;
+  fw.zero = false;
+  fw.plus = true;
+  println(fmt::f64(1.0 / 0.0, fw));
+
+  // Strings: alignment, width, truncation (multibyte safe).
+  let mut t = fmt::spec();
+  println("[${fmt::str("abc", t)}]");
+  t.width = 6;
+  println("[${fmt::str("abc", t)}]");
+  t.left = true;
+  println("[${fmt::str("abc", t)}]");
+  t.left = false;
+  t.prec = 2;
+  println("[${fmt::str("abcdef", t)}]");
+  println("[${fmt::str("héllo 😀", t)}]");
+  println("[${fmt::str("héllo", t)}]");
+  t.prec = 10;
+  println("[${fmt::str("hi", t)}]");
+  t.zero = true;
+  println("[${fmt::str("ab", t)}]");
+  0
+}

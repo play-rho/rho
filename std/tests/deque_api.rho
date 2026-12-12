@@ -1,0 +1,102 @@
+// std/deque test driver: every public function plus the wraparound law at
+// the power-of-two capacity boundaries. JS asserts the exact lines and
+// mirrors the operation grid.
+import "../deque.rho";
+
+fn optI(v: Option[i32]) -> string {
+  match v {
+    Option::Some(n) => {
+      let out = "Some(${n})";
+      out
+    },
+    Option::None => {
+      let out = "None";
+      out
+    },
+  }
+}
+
+fn optStr(v: Option[string]) -> string {
+  match v {
+    Option::Some(s) => {
+      let out = "Some(${s})";
+      out
+    },
+    Option::None => {
+      let out = "None";
+      out
+    },
+  }
+}
+
+fn main() -> i32 {
+  // Empty laws: len 0, capacity 4, pops and peeks yield None and no change.
+  let e = deque::new("x");
+  println("empty len=${deque::len(e)} cap=${deque::capacity(e)} isEmpty=${deque::isEmpty(e)}");
+  let pe = deque::popFront(e);
+  println("popEmpty front=${optStr(pe.v)} len=${deque::len(pe.d)}");
+  let pb = deque::popBack(e);
+  println("popEmptyBack=${optStr(pb.v)}");
+  println("frontEmpty=${optStr(deque::front(e))} backEmpty=${optStr(deque::back(e))}");
+
+  // Single element at both ends.
+  let o = deque::new(0);
+  let o1 = deque::pushBack(o, 1);
+  println("single len=${deque::len(o1)} isEmpty=${deque::isEmpty(o1)} front=${optI(deque::front(o1))} back=${optI(deque::back(o1))}");
+  let o2 = deque::pushFront(o, 2);
+  println("singleF front=${optI(deque::front(o2))} back=${optI(deque::back(o2))}");
+  let po = deque::popFront(o1);
+  println("popSingle=${deque::len(po.d)} isEmpty=${deque::isEmpty(po.d)}");
+  let pob = deque::popBack(o1);
+  println("popBackSingle isEmpty=${deque::isEmpty(pob.d)}");
+
+  // Wraparound at the first capacity boundary (cap 4): fill, pop from one
+  // end, push at the other, and cross the array edge in both directions.
+  let d0 = deque::new(0);
+  let d1 = deque::pushBack(deque::pushBack(deque::pushBack(deque::pushBack(d0, 1), 2), 3), 4);
+  println("cap4 len=${deque::len(d1)} cap=${deque::capacity(d1)} front=${optI(deque::front(d1))} back=${optI(deque::back(d1))}");
+  let p1 = deque::popFront(d1);
+  let p2 = deque::popFront(p1.d);
+  println("after2 len=${deque::len(p2.d)} front=${optI(deque::front(p2.d))}");
+  // The back now wraps past the old front slot.
+  let d5 = deque::pushBack(deque::pushBack(p2.d, 5), 6);
+  println("wrapBack len=${deque::len(d5)} front=${optI(deque::front(d5))} back=${optI(deque::back(d5))} cap=${deque::capacity(d5)}");
+  let sb = deque::toFrontArray(d5);
+  println("seq=${sb.get(0)}${sb.get(1)}${sb.get(2)}${sb.get(3)}");
+  // The front wraps below index 0.
+  let q1 = deque::popBack(deque::popBack(d5).d);
+  let q2 = deque::pushFront(deque::pushFront(q1.d, 7), 8);
+  println("wrapFront len=${deque::len(q2)} front=${optI(deque::front(q2))} back=${optI(deque::back(q2))}");
+  let sq = deque::toFrontArray(q2);
+  println("seq2=${sq.get(0)}${sq.get(1)}${sq.get(2)}${sq.get(3)}");
+
+  // Growth doubling: the 5th push grows cap 4 -> 8 and re-lays-out.
+  let g = deque::new(0);
+  let g5 = deque::pushBack(deque::pushBack(deque::pushBack(deque::pushBack(deque::pushBack(g, 10), 20), 30), 40), 50);
+  println("grown cap=${deque::capacity(g5)} len=${deque::len(g5)} front=${optI(deque::front(g5))} back=${optI(deque::back(g5))}");
+  let sg = deque::toFrontArray(g5);
+  println("grown seq=${sg.get(0)},${sg.get(1)},${sg.get(2)},${sg.get(3)},${sg.get(4)}");
+
+  // from(): order, independence from the input array, popping to empty.
+  let mut items: Array[i32] = array_new();
+  items.push(7);
+  items.push(8);
+  items.push(9);
+  let f = deque::from(items);
+  items.push(99);
+  let pf = deque::popFront(f);
+  println("from front=${optI(pf.v)} len=${deque::len(pf.d)}");
+  let pfo = deque::popFront(pf.d);
+  let pfo2 = deque::popFront(pfo.d);
+  println("from drained isEmpty=${deque::isEmpty(pfo2.d)} len=${deque::len(pfo2.d)}");
+  let pfo3 = deque::popBack(pfo2.d);
+  println("drained pop=${optI(pfo3.v)}");
+
+  // Aliasing law: a copied deque value shares the backing array.
+  let alias = deque::new(0);
+  let a1 = deque::pushBack(alias, 1);
+  let view = a1;
+  let a2 = deque::pushBack(a1, 2);
+  println("alias viewLen=${deque::len(view)} a2Len=${deque::len(a2)} viewBack=${optI(deque::back(view))}");
+  0
+}

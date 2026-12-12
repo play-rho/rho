@@ -1,0 +1,142 @@
+// hex — hexadecimal encoding and decoding for `Bytes`, written in rho.
+//
+// ENCODING. Two digits per byte, most significant nibble first, no
+// separator, no prefix: bytes 0x00 0xFF encode as "00ff" (lower case, the
+// default) or "00FF" (upper, via the `upper` flag). `encodeStr` is the
+// string flavor: it hexes the string's UTF-8 bytes, so the same text
+// encodes identically through either entry point, like std/hash's digest
+// pair.
+//
+// DECODING IS STRICT — a failed decode is an expected outcome and comes
+// back as `Result::Err(HexErr { msg, pos })`, following std/parse's
+// `ParseErr` shape; `pos` is the CHARACTER index into the input string
+// where the failure sits:
+// - odd length: "odd length", at `pos = chars_count(s)` — the index one
+//   past the last character, where the missing digit would have to be;
+// - a character outside 0-9 a-f A-F: "invalid hex digit", at its index.
+// Both digits of a pair accept either case, mixed freely ("Ff" is 0xFF);
+// only the ENCODER's case is selectable. The whole string must be the
+// literal: no "0x" prefix, no separators, no whitespace — trim first if
+// the caller wants leniency.
+//
+// Deterministic behavior: pure functions of the input; no function traps;
+// the empty input round-trips to the empty output both ways.
+
+// ------------------------------------------------------------- errors --
+
+pub struct HexErr {
+  msg: string,
+  pos: i32,
+}
+
+// One hex digit (0..15) as its ASCII character, lower or upper case.
+fn digitChar(d: i32, upper: bool) -> char {
+  if d < 10 {
+    (d + 0x30) as byte as char
+  } else {
+    if upper {
+      (d + 0x37) as byte as char
+    } else {
+      (d + 0x57) as byte as char
+    }
+  }
+}
+
+// The value of one hex character, or -1 when `c` is not a hex digit.
+fn digitVal(c: char) -> i32 {
+  let v = c as i32;
+  if v >= 0x30 && v <= 0x39 {
+    return v - 0x30;
+  }
+  if v >= 0x41 && v <= 0x46 {
+    return v - 0x41 + 10;
+  }
+  if v >= 0x61 && v <= 0x66 {
+    return v - 0x61 + 10;
+  }
+  0 - 1
+}
+
+// UTF-8 encode one character into `out` — the exact bytes `s` carries for
+// that code point (the same law as std/hash's private encoder; modules
+// cannot re-export, so this standard helper repeats per unit).
+fn utf8Push(out: Bytes, cp: i32) {
+  if cp < 0x80 {
+    out.push(cp);
+  } else {
+    if cp < 0x800 {
+      out.push(0xC0 | cp >> 6);
+      out.push(0x80 | cp & 0x3F);
+    } else {
+      if cp < 0x10000 {
+        out.push(0xE0 | cp >> 12);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      } else {
+        out.push(0xF0 | cp >> 18);
+        out.push(0x80 | cp >> 12 & 0x3F);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------- encode --
+
+// `b` as lower-case ("00ff") or upper-case ("00FF") hex, two digits per
+// byte, most significant nibble first.
+pub fn encode(b: Bytes, upper: bool) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    let byte = b.get(i);
+    out += "${digitChar(byte >> 4 & 0xF, upper)}";
+    out += "${digitChar(byte & 0xF, upper)}";
+    i += 1;
+  }
+  out
+}
+
+// The hex of the UTF-8 bytes of `s` — the string flavor of encode.
+pub fn encodeStr(s: string, upper: bool) -> string {
+  let b: Bytes = bytes_new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    utf8Push(b, cs.get(i) as i32);
+    i += 1;
+  }
+  encode(b, upper)
+}
+
+// ------------------------------------------------------------- decode --
+
+// Strictly decode `s` into a NEW `Bytes` (the rejection law is in the
+// module header). Accepts mixed case, rejects odd length and any
+// non-hex character, at the documented positions.
+pub fn decode(s: string) -> Result[Bytes, HexErr] {
+  let cs = s.chars();
+  let n = cs.len();
+  if n % 2 == 1 {
+    let err = HexErr { msg: "odd length", pos: n };
+    return Result::Err(err);
+  }
+  let out: Bytes = bytes_new();
+  let mut i = 0;
+  while i < n {
+    let hi = digitVal(cs.get(i));
+    if hi < 0 {
+      let err = HexErr { msg: "invalid hex digit", pos: i };
+      return Result::Err(err);
+    }
+    let lo = digitVal(cs.get(i + 1));
+    if lo < 0 {
+      let err = HexErr { msg: "invalid hex digit", pos: i + 1 };
+      return Result::Err(err);
+    }
+    out.push(hi << 4 | lo);
+    i += 2;
+  }
+  Result::Ok(out)
+}

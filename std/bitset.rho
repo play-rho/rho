@@ -1,0 +1,311 @@
+// bitset — a set of non-negative i32 bit indices over i64 words, written in
+// rho.
+//
+// LAYOUT. One Array[i64], little word 0 first; bit i lives in word i / 64
+// at bit position i % 64. The words array is kept TRIMMED: it never ends in
+// an all-zero word, so two bitsets are equal exactly when their arrays are
+// element-wise equal, and `isEmpty` is one length test. Indices are 0..
+// 2^31-1 in principle and 0..(allocated words * 64) in practice; a set bit
+// above the current span grows the array by whole zero words.
+//
+// THE UNIVERSE LAW for `complement`: it flips every bit in the ALLOCATED
+// span [0, words * 64) and trims — so complement(empty) is empty, and
+// complement of a set whose top bit is i flips exactly the 0..i+1 window
+// (plus any whole words already allocated). It is NOT an infinite-set
+// complement; callers needing one against a fixed universe N should
+// setRange a scratch set to N first or compute `difference(universe, s)`.
+//
+// NEGATIVE INDICES never trap: set/clear/flip of a negative index return
+// the bitset unchanged, test of a negative index is false, and ranges are
+// clamped (a negative `lo` starts at 0; an inverted or empty range does
+// nothing) — the same no-trap law as the rest of std.
+//
+// RANGE LAW: `setRange(s, lo, hi)` grows to cover `hi - 1` when `hi > lo`,
+// allocating one word per 64 indices — callers bound their ranges the way
+// they bound any allocation (the bit-at-a-time loop costs O(hi - lo)).
+// `clearRange` clamps `hi` to the allocated span (clearing nothing beyond
+// it) and trims.
+//
+// SET OPERATIONS return NEW bitsets (fresh words arrays; neither argument
+// is modified and the results share no storage with the inputs):
+// union = a | b, intersection = a & b, difference = a & ~b, complement =
+// the universe law above. Equality is structural on the trimmed arrays
+// (an `impl Eq`, so `==` works on two Bitset values; `!=` comes with it).
+//
+// ITERATION. `bits(s)` returns the set indices ASCENDING in a new array —
+// rho 0.1 has no iterator protocol, so a snapshot array is the iteration
+// story, and it is exactly what a `for x in bitset::bits(s)` loop wants.
+//
+// Deterministic behavior: every function is exact; no function traps.
+
+// The set: trimmed i64 words, little word first (see the module header).
+pub struct Bitset {
+  words: Array[i64],
+}
+
+impl Eq for Bitset {
+  fn eq(self, other: Bitset) -> bool {
+    if self.words.len() != other.words.len() {
+      return false;
+    }
+    let mut i = 0;
+    while i < self.words.len() {
+      if self.words.get(i) != other.words.get(i) {
+        return false;
+      }
+      i += 1;
+    }
+    true
+  }
+}
+
+// The empty set.
+pub fn new() -> Bitset {
+  let words: Array[i64] = array_new();
+  Bitset { words: words }
+}
+
+// Number of words currently allocated (0 for the empty set); one word per
+// 64 indices.
+pub fn allocatedWords(s: Bitset) -> i32 {
+  s.words.len()
+}
+
+// Number of set bits (population count), SWAR per word — the classic
+// count-bits-in-2-and-4-fields transformation, exact for every i64 word.
+// O(words).
+pub fn count(s: Bitset) -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < s.words.len() {
+    total += popcount(s.words.get(i));
+    i += 1;
+  }
+  total
+}
+
+// True when the set holds no bits. O(1).
+pub fn isEmpty(s: Bitset) -> bool {
+  s.words.len() == 0
+}
+
+// Is bit `i` set? False for a negative index or one beyond the span.
+pub fn test(s: Bitset, i: i32) -> bool {
+  if i < 0 {
+    return false;
+  }
+  let w = i / 64;
+  if w >= s.words.len() {
+    return false;
+  }
+  s.words.get(w) & 1i64 << i % 64 != 0
+}
+
+// Set bit `i`; grows the span to cover it when needed. A negative `i` is
+// ignored.
+pub fn set(s: Bitset, i: i32) -> Bitset {
+  if i < 0 {
+    return s;
+  }
+  let w = i / 64;
+  growTo(s, w);
+  s.words.set(w, s.words.get(w) | 1i64 << i % 64);
+  s
+}
+
+// Clear bit `i` (no-op when negative or beyond the span) and trim.
+pub fn clear(s: Bitset, i: i32) -> Bitset {
+  if i < 0 {
+    return s;
+  }
+  let w = i / 64;
+  if w >= s.words.len() {
+    return s;
+  }
+  let bit = 1i64 << i % 64;
+  s.words.set(w, s.words.get(w) & (bit ^ -1i64));
+  trim(s);
+  s
+}
+
+// Flip bit `i` (a negative `i` is ignored; flipping past the span sets it,
+// since absent bits are zero).
+pub fn flip(s: Bitset, i: i32) -> Bitset {
+  if i < 0 {
+    return s;
+  }
+  let w = i / 64;
+  growTo(s, w);
+  s.words.set(w, s.words.get(w) ^ 1i64 << i % 64);
+  s
+}
+
+// Set every bit in [lo, hi) (range ends exclusive, like sort::fill). An
+// empty or inverted range does nothing; a negative `lo` starts at 0; `hi`
+// above the span grows the set to cover it.
+pub fn setRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
+  let mut a = if lo < 0 {
+    0
+  } else {
+    lo
+  };
+  if hi <= a {
+    return s;
+  }
+  growTo(s, (hi - 1) / 64);
+  while a < hi {
+    s.words.set(a / 64, s.words.get(a / 64) | 1i64 << a % 64);
+    a += 1;
+  }
+  s
+}
+
+// Clear every bit in [lo, hi) within the allocated span (the range is
+// clamped to it; bits beyond the span are already clear) and trim.
+pub fn clearRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
+  let mut a = if lo < 0 {
+    0
+  } else {
+    lo
+  };
+  let top = s.words.len() * 64;
+  let mut b = if hi > top {
+    top
+  } else {
+    hi
+  };
+  while a < b {
+    let bit = 1i64 << a % 64;
+    s.words.set(a / 64, s.words.get(a / 64) & (bit ^ -1i64));
+    a += 1;
+  }
+  trim(s);
+  s
+}
+
+// a | b as a NEW set.
+pub fn union(a: Bitset, b: Bitset) -> Bitset {
+  let n = if a.words.len() > b.words.len() {
+    a.words.len()
+  } else {
+    b.words.len()
+  };
+  let mut words: Array[i64] = array_new();
+  let mut i = 0;
+  while i < n {
+    let av: i64 = if i < a.words.len() {
+      a.words.get(i)
+    } else {
+      0
+    };
+    let bv: i64 = if i < b.words.len() {
+      b.words.get(i)
+    } else {
+      0
+    };
+    words.push(av | bv);
+    i += 1;
+  }
+  let out = Bitset { words: words };
+  trim(out);
+  out
+}
+
+// a & b as a NEW set (the shorter span bounds it).
+pub fn intersection(a: Bitset, b: Bitset) -> Bitset {
+  let n = if a.words.len() < b.words.len() {
+    a.words.len()
+  } else {
+    b.words.len()
+  };
+  let mut words: Array[i64] = array_new();
+  let mut i = 0;
+  while i < n {
+    words.push(a.words.get(i) & b.words.get(i));
+    i += 1;
+  }
+  let out = Bitset { words: words };
+  trim(out);
+  out
+}
+
+// a & ~b as a NEW set: bits in `a` that are not in `b`.
+pub fn difference(a: Bitset, b: Bitset) -> Bitset {
+  let mut words: Array[i64] = array_new();
+  let mut i = 0;
+  while i < a.words.len() {
+    let bv: i64 = if i < b.words.len() {
+      b.words.get(i)
+    } else {
+      0
+    };
+    words.push(a.words.get(i) & (bv ^ -1i64));
+    i += 1;
+  }
+  let out = Bitset { words: words };
+  trim(out);
+  out
+}
+
+// ~a over the allocated span [0, words * 64), trimmed — the universe law
+// in the module header.
+pub fn complement(a: Bitset) -> Bitset {
+  let mut words: Array[i64] = array_new();
+  let mut i = 0;
+  while i < a.words.len() {
+    words.push(a.words.get(i) ^ -1i64);
+    i += 1;
+  }
+  let out = Bitset { words: words };
+  trim(out);
+  out
+}
+
+// The set indices in ASCENDING order, as a NEW array — the iteration story
+// of this module.
+pub fn bits(s: Bitset) -> Array[i32] {
+  let out: Array[i32] = array_new();
+  let mut w = 0;
+  while w < s.words.len() {
+    let word = s.words.get(w);
+    if word != 0 {
+      let mut bit = 0;
+      while bit < 64 {
+        if word & 1i64 << bit != 0 {
+          out.push(w * 64 + bit);
+        }
+        bit += 1;
+      }
+    }
+    w += 1;
+  }
+  out
+}
+
+// ------------------------------------------------------------- helpers --
+
+// Make word `w` allocated, growing with zero words as needed.
+fn growTo(s: Bitset, w: i32) {
+  while s.words.len() <= w {
+    s.words.push(0);
+  }
+}
+
+// Drop trailing all-zero words (keeps the equality law true).
+fn trim(s: Bitset) {
+  while s.words.len() > 0 && s.words.get(s.words.len() - 1) == 0 {
+    s.words.pop();
+  }
+}
+
+// Population count of one word (see count).
+fn popcount(w: i64) -> i32 {
+  let m1 = 0x5555555555555555i64;
+  let m2 = 0x3333333333333333i64;
+  let m4 = 0x0F0F0F0F0F0F0F0Fi64;
+  let h01 = 0x0101010101010101i64;
+  let mut x = w - (w >> 1 & m1);
+  x = (x & m2) + (x >> 2 & m2);
+  x = x + (x >> 4) & m4;
+  (x * h01 >> 56 & 0x7F) as i32
+}

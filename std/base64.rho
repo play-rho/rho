@@ -1,0 +1,277 @@
+// base64 — RFC 4648 base64 encoding and decoding, written in rho.
+//
+// ENCODING. The standard alphabet (A-Z a-z 0-9 + /) WITH padding: the
+// byte count modulo 3 selects the trailing "==" (1 byte) or "=" (2 bytes)
+// of every 4-character group, and an empty input encodes as the empty
+// string. `encodeStr` is the string flavor: it encodes the string's UTF-8
+// bytes, so the same text encodes identically through either entry point,
+// like std/hash's digest pair.
+//
+// DECODING IS STRICT — a failed decode is an expected outcome and comes
+// back as `Result::Err(Base64Err { msg, pos })`, following std/parse's
+// `ParseErr` shape; `pos` is the CHARACTER index into the input where the
+// failure sits. Each rejection:
+// - length not a multiple of 4: "invalid base64 length", at pos = the
+//   character count (a whole group is missing at the end) — this one law
+//   covers unpadded remainders like "Zm9", which no legal encoding
+//   produces;
+// - '=' anywhere but the final one or two positions of the final group:
+//   "invalid character", at the '=' itself ("Z=99" reports the '=' at
+//   index 1, "AB=Z" reports the 'Z');
+// - any character outside the alphabet (control chars, whitespace, and
+//   RFC 4648's URL-safe -_ included: use the standard alphabet):
+//   "invalid character", at its index;
+// - the last group's unused bits not zero ("AB==" whose second character
+//   carries nonzero low bits): "non-canonical trailing bits", at the
+//   position of the LAST DATA CHARACTER of the group (the one carrying
+//   the unused bits). This is the canonical-form law of RFC 4648 §3.5:
+//   the same bytes may spell several base64 strings, and only one of them
+//   decodes.
+// Decoding accepts only padded input and only the standard alphabet.
+//
+// STRINGS. `decodeToStr` decodes and then reads the bytes as text — which
+// rho 0.1 can only express for ASCII (byte -> char is Latin-1 and there
+// is no code-point cast), so `decodeToStr` REJECTS any decoded byte
+// >= 0x80 with "non-ascii content" at that byte's index; `decode` remains
+// the general entry point and the caller owns the UTF-8 bytes.
+//
+// Deterministic behavior: pure functions of the input; no function traps;
+// the empty input round-trips to the empty output both ways.
+
+// ------------------------------------------------------------- errors --
+
+pub struct Base64Err {
+  msg: string,
+  pos: i32,
+}
+
+// The RFC 4648 standard alphabet, one char per value 0..63.
+fn alphabet(c: i32) -> char {
+  if c < 26 {
+    (c + 65) as byte as char
+  } else {
+    if c < 52 {
+      (c + 71) as byte as char
+    } else {
+      if c < 62 {
+        (c - 4) as byte as char
+      } else {
+        if c == 62 {
+          '+'
+        } else {
+          '/'
+        }
+      }
+    }
+  }
+}
+
+// The value of one standard-alphabet character, or -1 when `c` is not a
+// data character ('=' handled by the callers).
+fn dataVal(c: char) -> i32 {
+  let v = c as i32;
+  if v >= 65 && v <= 90 {
+    return v - 65;
+  }
+  if v >= 97 && v <= 122 {
+    return v - 71;
+  }
+  if v >= 48 && v <= 57 {
+    return v + 4;
+  }
+  if v == 43 {
+    return 62;
+  }
+  if v == 47 {
+    return 63;
+  }
+  0 - 1
+}
+
+// UTF-8 encode one character into `out` (the shared std helper law; see
+// std/hex for the comment).
+fn utf8Push(out: Bytes, cp: i32) {
+  if cp < 0x80 {
+    out.push(cp);
+  } else {
+    if cp < 0x800 {
+      out.push(0xC0 | cp >> 6);
+      out.push(0x80 | cp & 0x3F);
+    } else {
+      if cp < 0x10000 {
+        out.push(0xE0 | cp >> 12);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      } else {
+        out.push(0xF0 | cp >> 18);
+        out.push(0x80 | cp >> 12 & 0x3F);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------- encode --
+
+// `b` in RFC 4648 base64, standard alphabet, with padding.
+pub fn encode(b: Bytes) -> string {
+  let mut out = "";
+  let n = b.len();
+  let mut i = 0;
+  while i + 3 <= n {
+    let v = b.get(i) << 16 | b.get(i + 1) << 8 | b.get(i + 2);
+    out += "${alphabet(v >> 18 & 0x3F)}";
+    out += "${alphabet(v >> 12 & 0x3F)}";
+    out += "${alphabet(v >> 6 & 0x3F)}";
+    out += "${alphabet(v & 0x3F)}";
+    i += 3;
+  }
+  let rest = n - i;
+  if rest == 1 {
+    let v = b.get(i) << 16;
+    out += "${alphabet(v >> 18 & 0x3F)}";
+    out += "${alphabet(v >> 12 & 0x3F)}";
+    out += "==";
+  } else {
+    if rest == 2 {
+      let v = b.get(i) << 16 | b.get(i + 1) << 8;
+      out += "${alphabet(v >> 18 & 0x3F)}";
+      out += "${alphabet(v >> 12 & 0x3F)}";
+      out += "${alphabet(v >> 6 & 0x3F)}";
+      out += "=";
+    }
+  }
+  out
+}
+
+// The base64 of the UTF-8 bytes of `s` — the string flavor of encode.
+pub fn encodeStr(s: string) -> string {
+  let b: Bytes = bytes_new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    utf8Push(b, cs.get(i) as i32);
+    i += 1;
+  }
+  encode(b)
+}
+
+// ------------------------------------------------------------- decode --
+
+// Strictly decode `s` into a NEW `Bytes` (every rejection is in the
+// module header).
+pub fn decode(s: string) -> Result[Bytes, Base64Err] {
+  let cs = s.chars();
+  let n = cs.len();
+  if n % 4 != 0 {
+    let err = Base64Err { msg: "invalid base64 length", pos: n };
+    return Result::Err(err);
+  }
+  let out: Bytes = bytes_new();
+  let groups = n / 4;
+  let mut g = 0;
+  while g < groups {
+    let base = g * 4;
+    let last = g == groups - 1;
+    // Data characters up to the padding of the final group.
+    let mut vals: Array[i32] = array_new();
+    let mut padAt = 4;
+    let mut k = 0;
+    while k < 4 {
+      let c = cs.get(base + k);
+      if c == '=' {
+        padAt = k;
+        break;
+      }
+      let d = dataVal(c);
+      if d < 0 {
+        let err = Base64Err { msg: "invalid character", pos: base + k };
+        return Result::Err(err);
+      }
+      vals.push(d);
+      k += 1;
+    }
+    if !last && padAt < 4 {
+      // Padding is only legal in the final group.
+      let err = Base64Err { msg: "invalid character", pos: base + padAt };
+      return Result::Err(err);
+    }
+    let nData = vals.len();
+    if last && padAt < 4 {
+      // '=' may only sit at position 2 or 3 of the final group ("X==="
+      // cannot make a group), and every character from the first '=' on
+      // must BE '=' — "AB=Z" is not padded, it is malformed.
+      if padAt < 2 {
+        let err = Base64Err { msg: "invalid character", pos: base + padAt };
+        return Result::Err(err);
+      }
+      let mut k2 = padAt;
+      while k2 < 4 {
+        if cs.get(base + k2) != '=' {
+          let err = Base64Err { msg: "invalid character", pos: base + k2 };
+          return Result::Err(err);
+        }
+        k2 += 1;
+      }
+    }
+    // Reassemble bytes from however many data characters survived.
+    if nData == 4 {
+      let v = vals.get(0) << 18 | vals.get(1) << 12 | vals.get(2) << 6 | vals.get(3);
+      out.push(v >> 16 & 0xFF);
+      out.push(v >> 8 & 0xFF);
+      out.push(v & 0xFF);
+    } else {
+      if nData == 3 {
+        let v = vals.get(0) << 18 | vals.get(1) << 12 | vals.get(2) << 6;
+        // The low 2 bits of the last data character are unused and must
+        // be zero (the canonical-form law).
+        if v & 0x03 != 0 {
+          let err = Base64Err { msg: "non-canonical trailing bits", pos: base + 2 };
+          return Result::Err(err);
+        }
+        out.push(v >> 16 & 0xFF);
+        out.push(v >> 8 & 0xFF);
+      } else {
+        if nData == 2 {
+          let v = vals.get(0) << 18 | vals.get(1) << 12;
+          // The low 4 bits of the last data character are unused.
+          if v & 0x0F != 0 {
+            let err = Base64Err { msg: "non-canonical trailing bits", pos: base + 1 };
+            return Result::Err(err);
+          }
+          out.push(v >> 16 & 0xFF);
+        } else {
+          // Unreachable under the padding law above (kept for totality).
+          let err = Base64Err { msg: "invalid base64 length", pos: n };
+          return Result::Err(err);
+        }
+      }
+    }
+    g += 1;
+  }
+  Result::Ok(out)
+}
+
+// Decode `s` and read the bytes as ASCII text — see the module header for
+// the non-ASCII rejection law.
+pub fn decodeToStr(s: string) -> Result[string, Base64Err] {
+  let r = decode(s);
+  match r {
+    Result::Ok(b) => {
+      let mut out = "";
+      let mut i = 0;
+      while i < b.len() {
+        let byte = b.get(i);
+        if byte >= 0x80 {
+          let err = Base64Err { msg: "non-ascii content", pos: i };
+          return Result::Err(err);
+        }
+        out += "${byte as byte as char}";
+        i += 1;
+      }
+      Result::Ok(out)
+    },
+    Result::Err(e) => Result::Err(e),
+  }
+}

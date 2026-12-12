@@ -1,0 +1,153 @@
+// pqueue — a binary min-heap priority queue over an Array, written in rho.
+//
+// ORDER. The comparison is the caller's predicate closure `less(a, b)`
+// (true exactly when `a` orders strictly before `b`), std/sort's closure
+// style; it is stored in the heap value at construction, so every later
+// push/pop uses the same ordering. `less` must be a strict weak ordering —
+// anything else makes the heap property meaningless but never traps.
+//
+// SHAPE. The classic implicit binary tree in one dense array: the minimum
+// is element 0; the children of slot i are 2i+1 and 2i+2; every child is
+// NOT-less-than its parent. push appends and sifts up; pop removes the
+// root, moves the last element there and sifts down. Both are O(log n);
+// peek/len/isEmpty are O(1). There is no decrease-key and no arbitrary
+// remove — pop and push are the whole story, as in the classic heap.
+//
+// STABILITY IS NOT GUARANTEED, and this is the documented determinism rule
+// of the module: when several elements compare equal, their relative order
+// at pop time is UNSPECIFIED — sift-up/down swap freely across equal keys,
+// so pops of equal keys may come out in any order (a seeded grid with
+// duplicate keys in the test suite asserts multiset equality, not order).
+// Callers who need ties broken must encode the tie-breaker into `less` (and
+// into the element, as sort does).
+//
+// VALUE LAWS. rho struct fields are immutable, so a state-changing
+// operation returns the updated heap value alongside any result:
+// `push` returns the new Heap[T]; `pop` returns a `Popped[T]` holding the
+// smaller heap and the popped element (`Option::None` when empty). The
+// backing array is shared between the old and new values — one storage,
+// two views — exactly like rho's collections. pop on an empty heap returns
+// the heap unchanged with `v = None`; no function ever traps.
+//
+// STYLE NOTE (as in std/bytesio and std/deque): bare `Option::None` in a
+// target-typed position defaults its parameter to i32, and tuple types are
+// not rewritten through imports, so every None is bound through an
+// annotated local and results travel in named structs.
+
+// The heap value: dense array plus the caller's ordering predicate.
+pub struct Heap[T] {
+  a: Array[T],
+  less: (T, T) -> bool,
+}
+
+// The result of pop: the heap without the minimum, plus that minimum
+// (`v` is None exactly when the heap was empty).
+pub struct Popped[T] {
+  h: Heap[T],
+  v: Option[T],
+}
+
+// An empty heap ordered by `less`.
+pub fn new[T](less: (T, T) -> bool) -> Heap[T] {
+  let a: Array[T] = array_new();
+  Heap { a: a, less: less }
+}
+
+// Number of elements.
+pub fn len[T](h: Heap[T]) -> i32 {
+  h.a.len()
+}
+
+// True when there are no elements (pop would yield None).
+pub fn isEmpty[T](h: Heap[T]) -> bool {
+  h.a.len() == 0
+}
+
+// The minimum element without removing it; None when empty.
+pub fn peek[T](h: Heap[T]) -> Option[T] {
+  let none: Option[T] = Option::None;
+  if h.a.len() == 0 {
+    return none;
+  }
+  let some: Option[T] = Option::Some(h.a.get(0));
+  some
+}
+
+// Add `v`, restoring the heap property by sifting it up. O(log n).
+pub fn push[T](h: Heap[T], v: T) -> Heap[T] {
+  h.a.push(v);
+  let i = h.a.len() - 1;
+  siftUp(h, i);
+  Heap { a: h.a, less: h.less }
+}
+
+// Remove and return the minimum: `popped.h` is the heap without it and
+// `popped.v` is the element. O(log n). Equal keys pop in an unspecified
+// order (see the module header).
+pub fn pop[T](h: Heap[T]) -> Popped[T] {
+  let none: Option[T] = Option::None;
+  let n = h.a.len();
+  if n == 0 {
+    let out = Popped { h: h, v: none };
+    return out;
+  }
+  let top = h.a.get(0);
+  let last = h.a.get(n - 1);
+  h.a.set(0, last);
+  h.a.pop();
+  siftDown(h, 0);
+  let some: Option[T] = Option::Some(top);
+  let out = Popped { h: Heap { a: h.a, less: h.less }, v: some };
+  out
+}
+
+// Swap slot i with its parent while it orders strictly before the parent.
+// Parent index (i-1)/2 is >= 0 for every i >= 1, and i starts at the last
+// slot, so every get/set here is in range.
+fn siftUp[T](h: Heap[T], i: i32) {
+  let mut cur = i;
+  while cur > 0 {
+    let parent = (cur - 1) / 2;
+    if h.less(h.a.get(cur), h.a.get(parent)) {
+      let a = h.a.get(cur);
+      let b = h.a.get(parent);
+      h.a.set(cur, b);
+      h.a.set(parent, a);
+      cur = parent;
+    } else {
+      return;
+    }
+  }
+}
+
+// Move the (possibly too large) element at slot i down into place: swap
+// with the smaller child while that child orders strictly before it.
+// Children 2i+1 and 2i+2 are tested against n before every access.
+fn siftDown[T](h: Heap[T], i: i32) {
+  let n = h.a.len();
+  let mut cur = i;
+  while true {
+    let left = 2 * cur + 1;
+    if left >= n {
+      return;
+    }
+    // Pick the smaller child (the right child only when it exists and
+    // strictly orders before the left one).
+    let mut small = left;
+    let right = left + 1;
+    if right < n {
+      if h.less(h.a.get(right), h.a.get(left)) {
+        small = right;
+      }
+    }
+    if h.less(h.a.get(small), h.a.get(cur)) {
+      let a = h.a.get(cur);
+      let b = h.a.get(small);
+      h.a.set(cur, b);
+      h.a.set(small, a);
+      cur = small;
+    } else {
+      return;
+    }
+  }
+}
