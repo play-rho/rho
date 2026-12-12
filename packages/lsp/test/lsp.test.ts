@@ -468,6 +468,46 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
     assert.equal(positionToOffset(src, { line: 1, character: 6 }), abcOffset);
   });
 
+  it("counts positions in UTF-16 code units across an astral character", () => {
+    // LSP positions are UTF-16 code-unit offsets: an astral character (a
+    // surrogate pair, two JS string indices) must advance `character` by 2
+    // and round-trip through positionToOffset. A code-point-counting
+    // regression would shift every position after the emoji by one.
+    const src = 'fn f() -> i32 {\n  let s = "\u{1F642}";\n  let abc = 1;\n  abc\n}';
+    const abcOffset = src.indexOf("abc");
+    const range = spanToRange(src, { start: abcOffset, end: abcOffset + 3 });
+    assert.deepEqual(range, {
+      start: { line: 2, character: 6 },
+      end: { line: 2, character: 9 },
+    });
+    assert.equal(positionToOffset(src, { line: 2, character: 6 }), abcOffset);
+    // The emoji line itself: the closing quote after the emoji sits at
+    // code-unit column 13, which a code-point count would call 12.
+    const quoteOffset = src.indexOf('"', src.indexOf("\u{1F642}"));
+    assert.deepEqual(spanToRange(src, { start: quoteOffset, end: quoteOffset + 1 }), {
+      start: { line: 1, character: 13 },
+      end: { line: 1, character: 14 },
+    });
+  });
+
+  it("reports a diagnostic at the right range after an astral character", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/astral.rho";
+    const source = 'fn f() -> i32 {\n  let s = "\u{1F642}";\n  let x: i32 = true;\n  x\n}';
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+    const published = h.lastDiagnostics(uri);
+    assert.ok(published !== undefined);
+    const hit = published.diagnostics.find((d) => d.message.includes("expected 'i32', found 'bool'"));
+    assert.ok(hit !== undefined, JSON.stringify(published.diagnostics.map((d) => d.message)));
+    // Line 2 is `  let x: i32 = true;` — the value `true` spans UTF-16
+    // columns 15..19, unaffected by the earlier line's surrogate pair.
+    assert.equal(hit.range.start.line, 2);
+    assert.equal(hit.range.start.character, 15);
+    assert.equal(hit.range.end.character, 19);
+  });
+
   it("publishes no diagnostics for a BOM'd or CRLF file", () => {
     // Editors hand the server the bytes they read: a UTF-8 BOM and CRLF line
     // endings must behave exactly like a plain LF file.

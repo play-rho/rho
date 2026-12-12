@@ -766,7 +766,10 @@ interface WasmtimeRun {
  * and a trap, and nothing in the `rho` namespace exists to link — so a plain
  * `wasmtime run` is the contract this path verifies on every run. With
  * `capture`, what the module writes to stdout is collected instead of passed
- * through.
+ * through. A runtime failure under this engine shows wasmtime's own crash
+ * report (function names from the name section, no rho source position —
+ * the trap record lives in memory wasmtime does not expose afterwards); the
+ * located `error:` lines are the in-process engine's.
  */
 function runWithWasmtime(wasm: Uint8Array<ArrayBuffer>, capture: boolean): WasmtimeRun {
   const dir = mkdtempSync(join(tmpdir(), "rho-run-"));
@@ -1159,6 +1162,13 @@ async function runCommand(): Promise<void> {
     }
 
     if (useWasmtime) {
+      // The external engine reports a runtime failure itself — its own crash
+      // text on this stderr, naming the wasm functions (the name section) but
+      // not the rho source position. The kind-2..5 record sits in the
+      // module's linear memory, which `wasmtime run` does not expose after a
+      // trap, so no located `error:` line is printed here: that precision is
+      // the in-process engine's, and this limitation is deliberate until an
+      // engine hands the memory back.
       const run = runWithWasmtime(wasm.slice(), false);
       if (run.spawnError !== null) {
         console.error(`error: failed to run wasmtime: ${run.spawnError}`);

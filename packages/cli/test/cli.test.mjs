@@ -468,6 +468,22 @@ describe("rho CLI", () => {
     assert.deepEqual(scratchDirs(), before, "the temporary module must be removed on every exit path");
   });
 
+  it("run --wasmtime: a trap shows the engine's own report, with no located rho error line", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+    inScratch((dir) => {
+      // The deliberate limitation, pinned so a change is a decision: the
+      // trap record sits in the module's linear memory, which `wasmtime
+      // run` does not expose after a trap, so rho cannot print its
+      // file:line:column `error:` here — the crash report is the engine's,
+      // naming the wasm functions through the name section.
+      const file = join(dir, "trap.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  a.get(5)\n}\n");
+      const result = rho("run", file, "--wasmtime");
+      assert.notEqual(result.status, 0, "the trap must end the run with a failure status");
+      assert.match(result.stderr, /wasm trap/, "wasmtime's own crash report reaches the user");
+      assert.match(result.stderr, /__rho_trap/, "the name section names the trapping runtime function");
+      assert.doesNotMatch(result.stderr, /error: .*at .*:\d+:\d+/, "no located rho error line under wasmtime");
+    }));
+
   it("fmt: reformats in place and keeps every comment", () =>
     inScratch((dir) => {
       const file = join(dir, "messy.rho");

@@ -19,6 +19,8 @@
  * a callback and the input bytes come from one.
  */
 
+import { RHO_ABI_VERSION } from "./wasm/emit.js";
+
 /**
  * Thrown by the `proc_exit` shim when a module's `_start` wrapper ends the
  * program — real WASI never returns from that call, and neither do we. `code`
@@ -212,6 +214,70 @@ export function wasiImports(
 }
 
 /**
+ * Thrown by `instantiateRho` when the module's `rho_abi` custom section
+ * names a format version other than the one this host implements. The
+ * version guards the whole binary contract — trap-record layout, heap
+ * header shape, export signatures — so a mismatched pair must refuse to
+ * load instead of reading a future module's memory wrong.
+ */
+export class RhoAbiMismatch extends Error {
+  /** The version the module was built with. */
+  readonly moduleVersion: number;
+  /** The version this host implements. */
+  readonly hostVersion: number;
+
+  constructor(moduleVersion: number, hostVersion: number) {
+    super(
+      `module needs rho ABI version ${moduleVersion}, this host implements ${hostVersion} — recompile the module`,
+    );
+    this.name = "RhoAbiMismatch";
+    this.moduleVersion = moduleVersion;
+    this.hostVersion = hostVersion;
+  }
+}
+
+/**
+ * The `rho_abi` format version a compiled module carries, or undefined when
+ * the bytes hold no such section (a module from another producer, or a
+ * hand-trimmed one): the version check applies only when the section is
+ * present. Walks the section headers (id 0 custom sections, LEB128 sizes)
+ * without any dependency on the emitter.
+ */
+export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
+  let p = 8; // the fixed magic + version header
+  const u32 = (): number => {
+    let result = 0;
+    let shift = 0;
+    for (;;) {
+      const byte = wasm[p++]!;
+      result |= (byte & 0x7f) << shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) return result;
+    }
+  };
+  const name = (len: number): string => {
+    let text = "";
+    for (let i = 0; i < len; i++) text += String.fromCharCode(wasm[p++]!);
+    return text;
+  };
+  while (p < wasm.length) {
+    const id = wasm[p++]!;
+    const size = u32();
+    const bodyEnd = p + size;
+    if (id === 0) {
+      const nameLen = u32();
+      const nameStart = p;
+      if (name(nameLen) === "rho_abi") {
+        return u32();
+      }
+      p = nameStart + nameLen;
+    }
+    p = bodyEnd;
+  }
+  return undefined;
+}
+
+/**
  * Instantiate a compiled rho module. Whatever it writes goes to `write`; the
  * bytes it reads with `read_line()` come from `read`, whose default is an
  * end-of-input source, so a program that reads stdin sees it as empty unless
@@ -222,7 +288,10 @@ export function wasiImports(
  * a module built with `oom: "hook"`, whose allocation failure throws
  * `RhoOOM` instead. `imports` supplies the extern imports (see HostImports):
  * a module whose externs the object does not cover fails to instantiate with
- * the engine's own missing-import error naming the pair.
+ * the engine's own missing-import error naming the pair. A module whose
+ * `rho_abi` section names a format version this host does not understand is
+ * refused up front with `RhoAbiMismatch` — a module and a host that disagree
+ * about the ABI must fail loudly, never corrupt memory.
  */
 export async function instantiateRho(
   wasm: BufferSource,
@@ -230,6 +299,13 @@ export async function instantiateRho(
   read: WasiRead = () => null,
   opts?: { oomHook?: boolean } & HostImports,
 ): Promise<WebAssembly.Instance> {
+  const bytes = ArrayBuffer.isView(wasm)
+    ? new Uint8Array(wasm.buffer, wasm.byteOffset, wasm.byteLength)
+    : new Uint8Array(wasm);
+  const abi = readRhoAbiVersion(bytes);
+  if (abi !== undefined && abi !== RHO_ABI_VERSION) {
+    throw new RhoAbiMismatch(abi, RHO_ABI_VERSION);
+  }
   const host = wasiImports(write, read, opts);
   const { instance } = await WebAssembly.instantiate(wasm, host.imports);
   host.attach(instance);

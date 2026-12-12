@@ -55,6 +55,7 @@ import {
   compileProject,
   instantiateRho,
   RHO_ABI_VERSION,
+  readRhoAbiVersion,
   TRAP_KIND_INDEX_OOB,
   TRAP_RECORD_ADDR,
 } from "../packages/compiler/dist/src/index.js";
@@ -1102,5 +1103,111 @@ describe("reliability: exported-call failures and sync instantiation", () => {
     assert.equal(typeof add, "function", "add is a host-callable export");
     assert.equal(add(2, 3), 5, "the synchronously instantiated export computes");
     assert.equal(instance.exports["__rho_live_objects"](), 0, "clean leak check after the call");
+  });
+});
+
+// ===========================================================================
+// 9. The ABI version contract has a consumer
+//
+// The rho_abi section pins the format version; until now nothing read it.
+// todo.md §2.4: generated glue, declarations and module carry the same ABI
+// version and refuse to work together when it differs — instantiateRho is
+// the first consumer, refusing a module whose section names a version this
+// host does not implement.
+// ===========================================================================
+
+describe("reliability: ABI version mismatch fails loudly", () => {
+  /** Byte-patch the rho_abi section's format version (its first payload byte). */
+  const patchAbiVersion = (wasm, version) => {
+    const b = Buffer.from(wasm);
+    let off = 8; // past the magic + version header
+    while (off < b.length) {
+      const id = b[off++];
+      let size = 0;
+      let shift = 0;
+      for (;;) {
+        const byte = b[off++];
+        size |= (byte & 0x7f) << shift;
+        shift += 7;
+        if ((byte & 0x80) === 0) break;
+      }
+      const bodyEnd = off + size; // off now sits at the section body's first byte
+      if (id === 0) {
+        const nameLen = b[off++];
+        const name = b.toString("ascii", off, off + nameLen);
+        const payload = off + nameLen;
+        if (name === "rho_abi") {
+          // version must encode in one byte for the patch below to stay
+          // length-stable; 0..127 covers every test value.
+          assert.ok(version < 128, "test versions must fit one LEB byte");
+          b[payload] = version;
+          return new Uint8Array(b);
+        }
+      }
+      off = bodyEnd;
+    }
+    assert.fail("no rho_abi section found");
+  };
+
+  /** Strip the rho_abi custom section entirely. */
+  const stripAbiSection = (wasm) => {
+    const b = Buffer.from(wasm);
+    let off = 8;
+    while (off < b.length) {
+      const sectionStart = off; // the id byte, where a removal would cut from
+      const id = b[off++];
+      let size = 0;
+      let shift = 0;
+      for (;;) {
+        const byte = b[off++];
+        size |= (byte & 0x7f) << shift;
+        shift += 7;
+        if ((byte & 0x80) === 0) break;
+      }
+      const bodyEnd = off + size;
+      if (id === 0) {
+        const nameLen = b[off++];
+        const name = b.toString("ascii", off, off + nameLen);
+        if (name === "rho_abi") {
+          return new Uint8Array(
+            Buffer.concat([b.subarray(0, sectionStart), b.subarray(bodyEnd)]),
+          );
+        }
+      }
+      off = bodyEnd;
+    }
+    assert.fail("no rho_abi section found");
+  };
+
+  const wasm = compileOk("fn main() -> i32 {\n  0\n}\n");
+
+  it("instantiateRho refuses a module whose rho_abi version differs, naming both", async () => {
+    const patched = patchAbiVersion(wasm, RHO_ABI_VERSION === 1 ? 2 : 1);
+    await assert.rejects(
+      () => instantiateRho(patched),
+      (err) => {
+        assert.equal(err.name, "RhoAbiMismatch");
+        assert.ok(err instanceof Error);
+        assert.match(err.message, new RegExp(`version ${RHO_ABI_VERSION === 1 ? 2 : 1}`));
+        assert.match(err.message, new RegExp(`implements ${RHO_ABI_VERSION}`));
+        assert.equal(err.moduleVersion, RHO_ABI_VERSION === 1 ? 2 : 1);
+        assert.equal(err.hostVersion, RHO_ABI_VERSION);
+        return true;
+      },
+      "a mismatched module must be refused before instantiation",
+    );
+  });
+
+  it("a module without a rho_abi section still loads (the check applies when present)", async () => {
+    const stripped = stripAbiSection(wasm);
+    const instance = await instantiateRho(stripped);
+    assert.equal(typeof instance.exports["main"], "function");
+    assert.equal(instance.exports["__rho_live_objects"](), 0);
+  });
+
+  it("an unmodified module loads and readRhoAbiVersion reads the version back", async () => {
+    assert.equal(readRhoAbiVersion(wasm), RHO_ABI_VERSION);
+    const instance = await instantiateRho(wasm.slice());
+    assert.equal(instance.exports["__rho_live_objects"](), 0);
   });
 });
