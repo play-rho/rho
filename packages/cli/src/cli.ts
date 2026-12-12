@@ -236,7 +236,7 @@ function withManifestErrors<T>(body: () => T): T {
 }
 
 /** The `[build]` defaults, for commands running outside any manifest. */
-const DEFAULT_BUILD: BuildConfig = { oom: "trap", initialPages: 1, fixedMemory: false };
+const DEFAULT_BUILD: BuildConfig = { oom: "trap", fixedMemory: false };
 
 /** The no-value build-option flags every module-building command accepts. */
 const BUILD_FLAG_FLAGS = ["--fixed-memory", "--oom-hook"];
@@ -328,14 +328,14 @@ function resolveBuildOptions(
   let maxPages = overrides.maxPages ?? base.maxPages;
   if (fixedMemory) {
     maxPages = undefined;
-  } else if (maxPages !== undefined && maxPages < initialPages) {
+  } else if (maxPages !== undefined && initialPages !== undefined && maxPages < initialPages) {
     console.error(`error: --max-pages (${maxPages}) must be at least --initial-pages (${initialPages})`);
     process.exit(1);
   }
   const rawDepthLimit = overrides.depthLimit ?? base.depthLimit;
   return {
     oom: overrides.oomHook === true ? "hook" : base.oom,
-    initialPages,
+    ...(initialPages !== undefined ? { initialPages } : {}),
     ...(fixedMemory ? { fixedMemory: true } : {}),
     ...(maxPages !== undefined ? { maxPages } : {}),
     ...(rawDepthLimit !== undefined ? { depthLimit: rawDepthLimit === 0 ? false : rawDepthLimit } : {}),

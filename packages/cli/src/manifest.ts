@@ -24,8 +24,12 @@ import { parseToml, TomlValue } from "./toml.js";
 export interface BuildConfig {
   /** How a failed memory grow reports: the trap record (`"trap"`) or the imported `rho.oom` (`"hook"`). */
   oom: "trap" | "hook";
-  /** Initial linear memory in 64 KiB pages (default 1). */
-  initialPages: number;
+  /**
+   * Initial linear memory in 64 KiB pages; absent: the compiler auto-fits the
+   * initial size to the module's static data (a literal-heavy module no longer
+   * needs the page count spelled out).
+   */
+  initialPages?: number;
   /** Maximum linear memory in 64 KiB pages; absent: memory grows unbounded. */
   maxPages?: number;
   /** Fixed-size mode: the maximum is pinned at the initial size, growth takes the OOM path. */
@@ -131,7 +135,7 @@ export function loadManifest(filePath: string): Manifest {
   let name = basename(dir);
   let version = "0.1.0";
   let entry = "src/main.rho";
-  let build: BuildConfig = { oom: "trap", initialPages: 1, fixedMemory: false };
+  let build: BuildConfig = { oom: "trap", fixedMemory: false };
   for (const key of Object.keys(pkg)) {
     const value = pkg[key];
     if (key === "name" || key === "version" || key === "entry") {
@@ -209,7 +213,7 @@ function parsePagesValue(filePath: string, key: string, value: TomlValue | undef
  * so the compiler never sees a combination it would reject.
  */
 function parseBuildSection(filePath: string, table: Record<string, TomlValue | undefined>): BuildConfig {
-  const build: BuildConfig = { oom: "trap", initialPages: 1, fixedMemory: false };
+  const build: BuildConfig = { oom: "trap", fixedMemory: false };
   let maxPages: number | undefined;
   for (const key of Object.keys(table)) {
     const value = table[key];
@@ -267,12 +271,20 @@ function parseBuildSection(filePath: string, table: Record<string, TomlValue | u
       );
     }
   }
-  if (maxPages !== undefined && maxPages < build.initialPages) {
+  // With no explicit initial-pages the compiler auto-fits and validates the
+  // maximum against the effective initial itself; these cross-key laws only
+  // constrain what the manifest spelled out.
+  if (build.initialPages !== undefined && maxPages !== undefined && maxPages < build.initialPages) {
     throw new ManifestError(
       `${filePath}: invalid max-pages '${maxPages}' — must be at least initial-pages (${build.initialPages})`,
     );
   }
-  if (build.fixedMemory && maxPages !== undefined && maxPages !== build.initialPages) {
+  if (
+    build.fixedMemory &&
+    maxPages !== undefined &&
+    build.initialPages !== undefined &&
+    maxPages !== build.initialPages
+  ) {
     throw new ManifestError(
       `${filePath}: invalid fixed-memory — it pins the memory maximum at initial-pages (${build.initialPages}), but 'max-pages' is ${maxPages} — drop 'max-pages' or set it to ${build.initialPages}`,
     );
