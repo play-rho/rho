@@ -44,10 +44,20 @@ intrinsic (a wasm `i32.reinterpret_f32`), one instruction per output. The
 2026-12-12 baseline predates that intrinsic: `fir.rho` then rebuilt the
 IEEE-754 pattern arithmetically (scale into [1, 2) with exact powers of two,
 saturating cast for the 24-bit significand, subnormals and the sign handled
-separately), and that reconstruction was part of rho's FIR time. The next
-baseline re-measure records the win.
+separately), and that reconstruction was part of rho's FIR time.
 
-## Method (2026-12-12)
+The 2026-12-13 re-measure shows that win more than offset by a cost the old
+baseline never paid: it predates bounds-checked element access entirely
+(`array.get` checked nothing then). Today every access compares against the
+length, and the exclusion pass only elides checks its analysis can prove —
+`for`-over-array and snapshot-length loops — which the FIR and luma kernels'
+`xs.get(idx - k2)`-shaped index arithmetic is not (todo §4's range analysis is
+what proves those). Net: fir 104 -> 135 ms, luma 276 -> 338 ms against a
+Rust reference whose LLVM proves the same ranges, and modules that shrank
+(fir 6366 -> 4583 bytes, the `f32_bits` reconstruction gone). The reclaim
+path is the range analysis, not fewer checks.
+
+## Method (2026-12-13, same method as 2026-12-12)
 
 - Machine: Apple M4 Pro, darwin arm64 25.2.0. Node v24.1.0 (V8
   13.6.233.10-node.16) for rho-on-V8 and JavaScript; rustc/cargo 1.92.0 for
