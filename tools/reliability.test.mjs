@@ -947,13 +947,12 @@ describe("reliability: module metadata", () => {
     for (const required of ["main", "scale", "ping", "mark", "__rho_live_objects"]) {
       assert.ok(names.includes(required), `function names must include ${required}`);
     }
-    // Observed gap, pinned as the current contract: the `_start` wrapper is
-    // exported and ABI-recorded but never registered in the emitter's
-    // function-name index, so it has no name-section entry (a profiler sees
-    // `wasm-function[N]` for that one frame).
+    // The `_start` wrapper is exported and ABI-recorded, and the emitter now
+    // registers it in the function-name index like every other function, so
+    // a profiler sees `_start` instead of `wasm-function[N]` for that frame.
     assert.ok(
-      !names.includes("_start"),
-      "the _start wrapper currently carries no name-section entry",
+      names.includes("_start"),
+      "the _start wrapper must carry a name-section entry",
     );
     const indices = [...parsed.functionNames.keys()];
     assert.equal(
