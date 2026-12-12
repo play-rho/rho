@@ -4,6 +4,505 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Bounds-checked element access with source locations. Every `array.get`,
+  `array.set`, `bytes.get` and `array.pop` compares the index against the length
+  unsigned (negative indices wrap and trap; `idx == len` traps) and branches to a
+  cold trap path — pop-on-empty, which read the header word below the data
+  pointer, is checked too. The cold path writes a trap record into a reserved
+  region of linear memory — kind, index, length, source byte offset, source name
+  — then traps; no imports are involved, so the record survives on every engine,
+  and the pending flag is the kind word, written last and reset in `main`'s
+  prologue, so a stale record is never reported. `rho run` catches the resulting
+  RuntimeError, reads the record through the exported memory, resolves the
+  offset, and prints `error: index 12 out of bounds (length 3) at demo.rho:6:10`;
+  imported files report their own positions. `getUnchecked`/`setUnchecked` opt
+  out explicitly, out of range there is undefined within the sandbox and
+  documented as such, and a new exclusion pass (bounds.ts, before RC insertion)
+  renames
+  provably-in-bounds sites to the unchecked helpers — `for` over the array,
+  `for i in 0..a.len()`, `while` over a snapshotted length — but only when the
+  body can provably neither capture the receiver nor call anything that might
+  mutate it; anything unprovable keeps its check. With checks forced the lab
+  kernels pay the compare (+37..55% on fir, +24..30% on luma, measured
+  2026-12-12); the elided fnv loop is within noise. The compiler bundle pays
+  ~2 KB so every module is memory-safe at its own access sites, and
+  `examples/26-bounds-and-unchecked.rho` shows both spellings.
+- Every runtime failure carries a rho location. Three trap kinds complete the
+  record: kind 3, integer division fault — every raw i32/i64 div/rem checks
+  divisor 0 and, for division only, the MIN / -1 overflow, trapping with the
+  operands' low words and the division site's offset (the constant-divisor
+  reduction sites stay check-free — they are provably safe — and masked byte
+  division skips the overflow check its operands cannot reach); the CLI prints
+  `integer division fault (divisor N) at file:line:col`. Kind 4, call-depth
+  overflow — a frame counter counts calls in the prologue and decrements on
+  every return path, default limit 5000 (`depth-limit = 0` in rho.toml turns
+  the check off), reset on entry by `main` and every export so a trapped run
+  cannot poison re-entry; it bounds call depth, not stack bytes, and the docs
+  say so; the CLI prints `call depth overflow (limit N, depth M)`. Kind 5,
+  assertion failure — `assert(cond, msg)`, `debug_assert(cond, msg)` (compiled
+  in only under EmitOptions.debug, off by default, the condition not even
+  evaluated) and `unreachable(msg)` fill the record's message words from the
+  immortal string pool; non-literal messages are rejected because a computed
+  message has nowhere to live on the trap path; the CLI prints
+  `assertion failed: <msg>` from exported memory. The `_start` wrapper joins
+  the name section, so profilers name that frame too. Under
+  `rho run --wasmtime` a trapping program prints wasmtime's own crash report —
+  wasm function names, no rho positions, because the failure record sits in
+  linear memory `wasmtime run` does not expose after a trap; the located
+  `error:` lines are the in-process engine's, and the difference is documented
+  and pinned as a decision.
+- Floats are first-class at the instruction level. f64 and f32 values gain the
+  thirteen single-wasm-instruction methods — `sqrt`, `abs`, `floor`, `ceil`,
+  `trunc`, `nearest` (ties-to-even, not `Math.round`), `min`, `max`, `copysign`
+  — with the wasm laws pinned by bit-exact tests: `sqrt` correctly rounded with
+  the canonical NaN on negative inputs, `min`/`max` propagating NaN (the left
+  payload's wins) and ordering zeros by sign, `abs` clearing only the sign bit.
+  Bit reinterps cross the float/integer boundary with no bits touched:
+  `x.toBits()` and the `f64_from_bits`/`f32_from_bits` builtins round-trip i64's
+  minimum and maximum and every NaN payload. Integer division and remainder by
+  a constant lower to multiply-high + shift (Granlund-Montgomery magic search;
+  remainder reconstructed as `a - q*d`); divisor 0 keeps the trapping div, ±1
+  stay plain, and the i32 MIN / -1 trap is preserved; compound `/=` and `%=` on
+  locals, fields and captured cells take the reduced form. Differential tests
+  run 45 divisors over 200 seeded and boundary operands against BigInt
+  truncating division on both paths in the same program.
+- Match exhaustiveness is joint across arms' nested patterns. Two arms of
+  `Outer::W` with complementary `Inner` payloads beside `Outer::Z` reported
+  "match is not exhaustive: missing variant(s) 'W'" although every value finds
+  an arm, because the per-arm test asked whether ONE pattern covers the whole
+  type. The check is now the column-wise question: a variant is covered when
+  some unguarded arm targets it (or-patterns contributing each targeting
+  alternative) and every payload column is jointly covered; a column is jointly
+  covered when one pattern is total, every variant of an enum column is
+  covered, both bool values are matched, or every field column of a struct is.
+  Struct-scrutinee matches use the same machinery, so complementary
+  `S { e: Inner::A, .. }` / `S { e: Inner::B, .. }` arms are exhaustive
+  together. The law on what may complete a column is unchanged — guards,
+  ranges and float literals never contribute — and a recursion budget answers
+  "not proven" on adversarial shapes, exactly the old behavior, so the check
+  only ever accepts provably-total matches.
+- Host-callable modules. A root-module `pub fn` compiles to a wasm export under
+  its own name, its signature checked at compile time: parameters
+  i32/i64/f32/f64/byte/bool, results those types plus unit, no generics, no
+  collisions with the module's own export names, and exported functions root
+  the dead-code walk next to `main`. Build-time EmitOptions shape the module:
+  out-of-memory reporting through the kind-2 trap record by default (no import;
+  any host reads the record from the exported memory after the trap) or through
+  the opt-in `rho.oom` hook (`RhoOOM`, a catchable error), and initial/maximum
+  pages and a fixed-size mode ride the memory limits. The unconditional
+  `rho.oom` import is retired: a module that neither prints nor reads imports
+  nothing and instantiates with an empty import object —
+  `rho run --wasmtime` passes plain `wasmtime run` with no linker flags. Every
+  module carries the standard `name` custom section (module and function names
+  for profilers) and rho's `rho_abi` section (ABI version, compiler version,
+  export signatures).
+- Extern declarations: host functions a module imports. A root-module
+  `extern "env" fn now() -> f64;` declares one; the checker registers it as a
+  module-scope signature carrying the (module, field, ordinal) binding and
+  validates it against the same boundary scalar set the exports use — strings,
+  arrays and structs are rejected on both surfaces with the offending parameter
+  named; `pub extern` is a pointed error (an extern is an import, never an
+  export), and a generic extern is rejected — a generic has no host function to
+  monomorphize to. The emitter appends one import entry per reachable extern in
+  declaration order: an uncalled extern contributes no import, so a module
+  whose only extern is dead still loads with an empty import object, and output
+  stays byte-identical for identical input. `instantiateRho`/`wasiImports`
+  accept a HostImports object merged ahead of the built-in shims (colliding
+  namespaces keep the built-ins); the multi-file flattener renames an imported
+  module's externs to `name::extern` and rewrites their call sites instead of
+  dropping them; the LSP surfaces externs in hover, completion, symbols, rename
+  and go to definition; `rho run`/`rho test` on an extern program fail with a
+  clean message naming the missing (module, field) pair instead of an engine
+  error.
+- The ABI version gets its consumer. `instantiateRho` reads the `rho_abi`
+  section (a small standalone walker) and refuses a different version with
+  `RhoAbiMismatch` naming both versions, before instantiation — a mismatched
+  module and host could otherwise silently corrupt memory; a module without the
+  section still loads, and `readRhoAbiVersion` is exported for the glue a host
+  grows into. Tests patch the version byte and strip the section against the
+  real binary. `RHO_ABI_VERSION` lives in the host module — the ABI version is
+  the host-side contract — so a page importing the compiler for the constant
+  does not carry the emitter's runtime strings; the landing page's bundle came
+  back from 21.07 to 20.8 KB gzip (measured 2026-12-13) with the export surface
+  unchanged.
+- Build options through rho.toml and flags. rho.toml gains an optional
+  `[build]` table — `oom` (trap | hook), `initial-pages`, `max-pages`,
+  `fixed-memory`, `module-name` — validated with keyed errors and scaffolded
+  commented-out by `rho init`/`rho new`; the same options exist as flags on
+  build/run/test/package (`--initial-pages`/`--max-pages`/`--fixed-memory`/
+  `--oom-hook`), each overriding the manifest, and an effective maximum below
+  the initial size is rejected up front. Out of memory reports uniformly
+  through the run path: a kind-2 trap record maps to
+  `error: out of memory (N bytes)`, and hook mode binds the `rho.oom` import
+  (`RhoOOM`) printing `error: out of memory`; an oom-hook module refuses to run
+  under `--wasmtime` before compiling — wasmtime has no hook to provide. The
+  dead unresolvable-offset fallback in trap messages is gone; bounds errors
+  keep file:line:col.
+- `rho run` reads stdin lazily and writes stdout byte-exact. A pull-based
+  reader over the real stdin handle serves fd_read chunks on demand, so a
+  producer that keeps the pipe open no longer blocks a program that reads one
+  line and exits (first output arrives at ~63 ms with stdin held open, measured
+  2026-12-12; before, nothing arrived until the pipe closed). A byte-mode WASI
+  shim sends fd_write bytes to the real descriptors raw via `writeSync`, so
+  invalid UTF-8 and binary output are no longer corrupted into U+FFFD, and a
+  closed pipe reader turns EPIPE into a quiet finish with the program's own
+  status (`rho test` keeps its in-process text capture). `rho build` and
+  `rho check` accept `--diagnostics json`: human diagnostics stay on stderr
+  while stdout carries a stable JSON array (file, line, col, severity, code,
+  message) in compiler order, exit status preserved.
+- The standard library begins: five importable units written in rho, fifty
+  public functions, zero compiler changes. `sort` (stable merge sort over a
+  comparison closure, lower/upper bound, dedup, reverse, fill, copy), `text`
+  (split/join/trim/replace/search, padding, ASCII case mapping, code points),
+  `hash` (FNV-1a 32/64, CRC-32 at the canonical vectors, bit-exact), `parse`
+  (i32/i64 radix 10/16 with exact error positions and overflow bounds; f64
+  parsing bit-exact against the host on 46 hard cases and a 300-point seeded
+  grid), `math` (sqrt/exp/ln/log/pow/trig with range reduction; exp/ln/log2 and
+  the inverse trig family bit-exact against the host on seeded grids, the rest
+  within 1 ulp, pow within 3). Every unit is exercised by checked-in driver
+  programs through the real compiler, leak-checked, with the suite enforcing
+  formatter-clean sources; importing a unit without calling it adds under 200
+  bytes to the module (one call pulls in its table). Four std bugs the new
+  suite caught during development: a hard-coded radix of 10 in the shared
+  accumulator, a missing negative overflow bound, a missed fold in atan2's
+  extreme branch, and two escapes the lexer rejects.
+- Eight more std units, 73 public functions: `bytesio` (typed little- and
+  big-endian reads/writes over `Bytes` with a caller-carried cursor and
+  exhaustion-to-Result before every multi-byte read), `bits` (MSB- and
+  LSB-first bit readers/writers, cross-checked against a BigInt-exact JS mirror
+  on 520 seeded cases per order), `deque` (ring buffer, amortized O(1),
+  wraparound explicitly tested at the capacity boundary), `pqueue` (binary
+  min-heap over a comparison closure; the order of equal keys documented as
+  unspecified), `bitset` (i64 words, SWAR popcount, set operations, ascending
+  iteration), `fmt` (width, precision, alignment, sign, radix — f64 fixed
+  output bit-for-bit against Node `toFixed` on a ~230-case grid including exact
+  dyadic ties in both signs, via exact bignum digit extraction from the true
+  mantissa-exponent decomposition), and `base64`/`hex` (RFC 4648 vectors,
+  strict decoding that pins the position of every rejection, non-canonical
+  trailing-bit detection, a 1 MiB seeded round-trip). Struct methods cannot
+  mutate `self` in rho 0.1, so cursor-like APIs carry the position explicitly
+  and popping APIs return a paired struct — the pattern is documented in the
+  unit headers. Per-unit dead-code sizes are pinned: importing without calling
+  adds at most ~250 bytes (retained string literals from dropped functions);
+  one call pulls in the unit's tables.
+- `json`, `csv` and `ini` become standard-library units. The three demo engines
+  move to `std/json.rho`, `std/csv.rho` and `std/ini.rho` with API drivers
+  calling every public function through the real compiler; the demo programs
+  shrink to CLI shells over the units (`demo/shared/jsonout.rho` is the one
+  JSON-output helper they share). The suite covers the units end to end: fixed
+  drivers with exact stdout lines, JS-recomputed expectations (`parse_f64`
+  bit-for-bit against `parseFloat`), seeded grids with ulp bounds, std/json's
+  number law fuzzed over 235 cases bit-exactly against Node, and per-unit
+  dead-code checks (an unused unit adds no bytes; a calling one pays only for
+  what it reaches). The two API drivers that had been orphans — compiled as
+  part of no suite, the units' own law asserted nowhere — now run with their
+  exact stdout pinned: the JSON block covers canonical serialization,
+  surrogate-pair and control-character rejections with char offsets, the
+  exact-number law (denormals at 5e-324 spelled out, i64 boundaries, 1e999
+  overflow markers, leading-zero rejections), access/depth helpers, and a
+  10,000-deep document proving the explicit-stack law — parse, serialize
+  byte-exact, re-parse, structural equality, at a depth a call-stack walker
+  could not survive; the CSV block covers the strict reader's row/quote error
+  shapes with row:col positions and the writer's round-trip fixed point.
+- std grows text comparison and validation, two hashes, random numbers, and
+  bigint. `text` gains `compare` (code-point order — correctly ranks
+  astral-plane points above U+E000 that UTF-16 comparison mis-orders),
+  code-point reverse, and `isValidUtf8` (RFC 3629 complete: overlongs,
+  surrogates, > U+10FFFF, the special E0/ED/F0/F4 bounds; every case
+  cross-checked against the WHATWG fatal decoder). `hash` gains Adler-32
+  (NMAX=5552 deferred-modulo batching) and canonical XXH64 (4-lane stripes over
+  32-byte blocks, seed variants, string entry), both validated against
+  independently written BigInt references over every buffer length class, the
+  published anchor digests computed in the test, not trusted. `random` is a new
+  unit: xoshiro256** seeded by splitmix64, an exact 53-bit [0,1) float, and
+  Lemire's unbiased bounded integer — streams matched bit-for-bit against a JS
+  reference for 20,000 values, the all-zero state absorbed. `bigint` is
+  extracted from std/fmt's private 30-bit-limb engine (fmt imports it now):
+  fromI64/toI64, decimal strings, add/sub/mul/compare/divmodSmall/shifts, with
+  seeded 5..200-digit grids mirrored against BigInt. Every std unit ends its
+  header with a `// version:` line, enforced by a test.
+- Incremental UTF-8, CRC-64, SipHash-2-4, and an ordered map. `text` gains the
+  `Utf8Feed` state machine for stream-shaped inputs: pushes accumulate complete
+  code points, the first RFC 3629 violation is an error positioned at the
+  offending sequence's first byte with the rest of the push unfed, `finish`
+  reports a truncated tail, and a 4-byte character split across three pushes
+  decodes identically to the whole-buffer form (BOM is data; decoded scalars
+  arrive as `Array[i32]` because rho 0.1 cannot construct chars above U+00FF —
+  the header documents the shape and the law); a ~300-case generated grid
+  checks every chunking against an independent JS mirror with TextDecoder
+  cross-validation. `hash` gains CRC-64 (ECMA-182, MSB-first, init and xorout
+  ~0 — the published bare check value belongs to a different conditioning, and
+  the test pins both from one table) and plain SipHash-2-4, pinned against the
+  official reference vectors for the key 00..0f. `omap` is a new unit: an
+  ordered map over two parallel arrays with std/sort's `lowerBound` — O(log n)
+  lookups, honest O(n) copies on structural change, upsert-replaces-in-place
+  with the old value seeing it, snapshots on insert-of-new and remove,
+  min/max/bounds, ordered by a strict-weak-ordering closure the map stores at
+  construction — closed by a 2000-operation seeded replay against a JS Map.
+- std gains compression, audio, time and property testing. `inflate` (~1,050
+  lines): full DEFLATE decompression — stored, fixed and dynamic Huffman
+  blocks, LZ77 back-references — with strict zlib (RFC 1950, big-endian
+  Adler-32) and gzip (RFC 1952, header fields incl. FEXTRA/FNAME/FCOMMENT/FHCRC,
+  CRC-32 + ISIZE) wrappers, one member per call, trailing data refused;
+  stored-block compressors give the round trips, documented as
+  size-competitive-only. Fourteen real fixtures (verified against Node's zlib
+  first) and 26 crafted-corrupt streams, each rejected with the exact pinned
+  error. `wav`: strict PCM read and canonical write, 8/16/24/32-bit, 1..8
+  channels, i32-normalized samples exact both ways (bit-exact on 16-bit against
+  a JS RIFF reference). `time`: `Duration` with checked (Option) and saturating
+  arithmetic, floor `divModBy`, civil date/time conversion exact for all i64
+  days (leap rules incl. 1900/2100/2000/2400), strict RFC 3339 both directions
+  — an 8000-case dense round trip, calendar-validated, leap seconds refused.
+  `props`: seeded generators with shrinking (integers toward 0, arrays shorter,
+  strings toward 'a') and a check runner that reports the first failing case
+  shrunk to a minimal one; the suite itself uses it to pin inflate and time
+  properties. `text` (v1.0.0 -> v1.1.0) gains UTF-16 code units out and strict
+  UTF-16 back (lone surrogates rejected at their unit index), and Latin-1 both
+  ways with out-of-range code points an error at their char index — never
+  silent corruption. CRC-32 was already in `hash`; inflate verifies against it
+  (and Adler-32 for zlib), and the determinism rules are in each unit's header.
+  The README's std table counts 23 units, ~12,800 lines.
+- Reliability and contract tests for the callable-module surface. Nineteen
+  tests over the real pipeline pin the production contracts: a module that
+  needs no host imports nothing and instantiates with an empty import object
+  (unit mains and library builds); a status `main` needs exactly one import;
+  plain `wasmtime run` works with no linker flags (skipped cleanly without the
+  engine); two instances of one module keep per-instance heaps and globals;
+  ~250 scalar export calls match JS mirrors bit-for-bit with a zero live-object
+  count after each, and six out-of-bounds calls throw exactly a RuntimeError
+  with a kind-1 record the test reads back; a 200k-iteration heap-churn soak
+  keeps memory at one page (free lists reuse perfectly); three builds compile
+  byte-identically twice; and a hand-rolled section parser pins the `name` and
+  `rho_abi` custom sections' contents, including the full export-signature
+  list. Documented as observed contracts: a wasm trap abandons exactly the
+  aborted call's allocations, and division by zero traps without filling the
+  trap record.
+- The module-surface contract runs in Chrome. A browser-contract suite drives
+  headless Chrome over the repo's DevTools protocol with modules compiled
+  through the real pipeline in Node: 60 boundary export calls across every
+  boundary scalar return the exact JS-mirror value (floats cross the JSON
+  bridge as IEEE-754 bit patterns so NaN, -0.0 and subnormals stay exact; i64
+  as decimal strings), each call followed by a zero live-object check; an
+  out-of-bounds export call throws exactly a WebAssembly.RuntimeError whose
+  kind-1 trap record deep-equals the record the Node engine writes for the same
+  bytes and calls, clean calls still computing afterwards; two instances in one
+  page keep independent heaps, leak counters and trap records; a
+  status-returning `main` rejects the empty import object and both Chrome and
+  Node throw the same TypeError naming the missing pair — a cross-engine fact
+  the test pins. Firefox and Safari are out of scope of this harness and the
+  file says so. The shared browser driver had been leaving losing guard timers
+  behind (a 20 s load guard per page open, two 5 s race timers per close);
+  clearing them on the settled path takes the new suite from ~21 s of lingering
+  to 1.6 s and speeds the site suite the same way, unchanged on the hang paths.
+- Contracts the coverage audit found unpinned are pinned. All five
+  export-restriction diagnostics (reserved-name collisions with
+  memory/_start/__rho_live_objects, non-scalar parameter, non-scalar result,
+  generic export, `pub` on a struct/enum/trait) hold message, code and span,
+  plus both closure-move assign errors (a struct a closure moved cannot be
+  assigned or field-assigned; a reference-captured string stays assignable) and
+  the check-order law: the moved error wins over the immutable error. Two
+  OOM-adjacent reliability contracts: an OOM abort inside a NON-main exported
+  call leaves a kind-2 record readable after the trap with location words zero
+  (an allocation has no source position), and synchronous instantiation through
+  `new Module` + `new Instance` with an empty import object — the AudioWorklet
+  path — works. Checker diagnostic spans, previously pinned by message only,
+  are held to the offending token/expression by seven representative pins
+  (type-mismatch initializer, undefined variable, duplicate function, missing
+  method, non-exhaustive match, rejected cast, misplaced `?`). LSP positions
+  are UTF-16 code-unit offsets: a surrogate pair is driven through
+  spanToRange and positionToOffset both ways and a diagnostic's range asserted
+  after an astral character, where a code-point-counting regression would shift
+  every position by one and underline the wrong token.
+- A performance lab with a locked baseline. Four kernels — mandel, fir, luma,
+  fnv — implemented three times with the same algorithm (rho, Rust to
+  wasm32-unknown-unknown, JavaScript) with exact checksums agreeing bit for bit
+  across all three at default and small parameters. `lab/run.mjs` measures
+  best-of-5 after warm-up on V8 and wasmtime and records
+  compile/instantiate/first-call startup, module bytes and memory growth into
+  `lab/results/baseline.json` with the machine line and method;
+  `tools/lab.test.mjs` re-compiles and re-runs the small kernels, asserts the
+  goldens, and guards module sizes at baseline x 1.25. Baseline (Apple M4 Pro,
+  Node 24.1.0, wasmtime 40, 2026-12-12): mandel rho 0.92x of Rust, fir 4.84x,
+  luma 3.53x, fnv 1.15x. The fir kernel's checksum now reads each f32 output's
+  IEEE-754 pattern through `f32::toBits()` instead of the 103 lines of
+  arithmetic reconstruction the pre-bitcast compiler forced — golden checksums
+  bit-identical, the reconstruction cost leaves rho's FIR time.
+- The fuzz harness generates the whole language, and the formatter oracle runs
+  the program. The grammar generator now covers the surfaces it never produced:
+  match on payload enums with wildcard, binding, guard, or-pattern and range
+  arms; generic functions and generic structs with multiple instantiations;
+  weak_new/weak_upgrade with the None path; Bytes loops with the wrap and shift
+  laws; closures capturing heap values (string/array RC captures, struct
+  move-captures, boxed mut cells, nested factories); string build-up loops with
+  + and +=; the cast laws; `?` chains over Result; and extern declarations with
+  deterministic pure-JS host implementations, 15% of them dead so import
+  tree-shaking is exercised — every focused generator compiles at 100% against
+  the real checker, measured over 3000 seeds. The formatter oracle goes beyond
+  reparse-span-comment: when the program runs, the formatted text is compiled
+  and run and must match the original's stdout, return value and live-object
+  count — 751 real compares per 2000-seed gate, skips counted by reason in the
+  summary. Soaks: 20k mixed, 20k mutation-only, 60k mutation hunt, all green.
+- The claimcheck probe suite grows with the surfaces it guards — a TRAP
+  expectation mode, an out-of-bounds sentinel, inlining probes, and an
+  EXTERN-RUN mode running programs against real JS host imports — and counts
+  230 probes, all green, in the 2026-12-13 run of `node .probe/claimcheck.mjs`.
+- The editors present floats and decode runtime failures. After-dot completion
+  on f64/f32 receivers lists the thirteen methods and `toBits` with
+  width-correct signatures and the wasm laws in their docs; the two
+  `from_bits` builtins join identifier completion with the round-trip law
+  stated; hovering a float method call or a `from_bits` call shows the exact
+  signature — one shared table in the lsp analysis package feeds both the
+  server and the playground, the spellings verified against the checker's
+  FloatMathOp set before writing the data. The playground and site decode the
+  trap record instead of printing the engine's raw `unreachable`: the
+  out-of-bounds index and length with the failing site resolved to line:col
+  against the source the page compiled, the refused allocation size, the
+  division fault's divisor, the depth limit and reached depth, and assertion
+  failures with their message read back from the string pool — the same words
+  `rho run` prints; an engine trap the compiler did not instrument keeps the
+  engine's own message, and the source rides the worker message so the worker
+  path resolves offsets too.
+- `examples/25-word-frequency.rho` joins the showcase: a real program that
+  walks a text, counts words into a `Map` through `Option` matching, iterates
+  the snapshot pairs, and insertion-sorts a struct array through a `Cmp` impl —
+  the 0.1 features exercised together, with `expect-print:` headers pinning the
+  exact output in both runners. The site's Chinese copy gets three fluency
+  fixes from a native read.
+- `todo.md`, the production roadmap: the staged plan the repository polishes
+  against — sections ordered by dependency (host-callable modules, typed
+  interop, tree-shaking, codegen, language features, std library,
+  real-time/threads/SIMD, reliability, platform libraries, toolchain,
+  developer experience, release gates), each with automated exit criteria, the
+  measured 2026-12-12 baseline, and the owner's decision list.
+
+### Changed
+
+- Element access is emitted in place. Array/Bytes get/set and the collection
+  len bodies expand at each call site instead of calling a runtime helper; a
+  per-call-site plan decides the expansion and feeds the same decision to the
+  demand-driven inclusion set, so a module whose element access is fully
+  inlined carries no helper bodies. A temp written once and read once folds its
+  set/get pair, and never-read heap-flag constants of inlined sites drop.
+  Emitted modules shrink (fir 3793 -> 3477 bytes, luma 3476 -> 3221, mandel
+  751 -> 539) and hot loops run faster on the Liftoff tier (steady-state V8 was
+  already inlining the tiny helpers). Semantics are preserved bit for bit:
+  kernel checksums identical before/after, the out-of-bounds behavior is the
+  same wasm load the helper executed, and the RC dup/drop operations of every
+  helper variant are reproduced in the helper's order — the balance checker
+  stays green.
+- User-function inlining under budgets. A new pass between tail-recursion
+  elimination and the bounds analysis inlines direct calls to small,
+  non-recursive functions: singleton-SCC eligibility recomputed per iteration
+  (Tarjan, module order — the pass is order-stable and double-compiles are
+  byte-identical), a 30-instruction body budget, a per-caller doubling cap, a
+  25k-instruction global budget, and a stray-control rule that keeps tailrec's
+  wrapper loops out. Every site becomes a region (the IR gains
+  blockScope/leaveBlock) and rc-insert gains a scope frame, so the inlined
+  callee's locals die at exactly the lifetime the standalone call's frame had —
+  the property a red weak_upgrade probe forced, after splicing without regions
+  extended object lifetimes past the source program's scope exits. Early
+  returns store into a carrier declared before the region (heap carriers get a
+  phantom null init so the RC state machine stays defined on static
+  fall-through paths); plain callees move their parameters, the same ownership
+  law the call instruction followed. Multi-site callers trade bytes for frames
+  (bench-json's module gains bytes but drops 74 -> 54 bodies); single-site
+  callers and dead helpers shrink.
+- Three reference-count elisions close the gap between string-heavy loops and
+  the borrowed-receiver machinery only the collection methods had:
+  `string.len()` gets a borrowed twin (the same body shape as the array len);
+  `==` over heap operands borrows both sides — a backward-scan rewrite turns
+  `dup a; dup b; call rho_str_eq` into one `rho_str_eq_borrow` call,
+  all-or-nothing across the argument list so an operand the owned call consumes
+  exactly once keeps the owned path, with the verifier holding the new call
+  marker to ownership; and a heap local with zero remaining mentions after a
+  consuming call is passed directly instead of dup'd-then-dropped — gated off
+  in modules that name the weak functions (an object dying inside the callee
+  becomes observable through weak_upgrade) and keeping its copies in
+  while-conditions and loop-carried slots. Emitted call sites in a
+  10k-iteration build+read loop drop from 12 to 8 module-wide (6 to 3 in user
+  code); build+compare from 15 to 9. Runtime leak checks and the claimcheck
+  probes stay green.
+- Match unreachability analysis is linear in arms for the common
+  literal-dispatch case: patterns fold into per-shape state (literal and range
+  key sets, wildcard/total flags, variant and struct buckets keyed by type
+  identity), replacing the per-arm pairwise scan over every earlier arm.
+  Warnings, wording, spans and edge-case outcomes are unchanged — verified by a
+  differential harness over 800 generated match programs (1708 warnings, zero
+  differences) — and a 2000-arm match compiles ~2.3x faster (2026-12-12), the
+  scaling guard passing deterministically.
+- The playground editor is CodeMirror 6, and the site speaks two languages.
+  The textarea-over-backdrop editor is replaced by a CM6 adapter: line numbers,
+  active line, history, bracket matching and auto-indent, with the analysis
+  service behind extensions — completion auto-triggered while typing, hover
+  tooltips, lint squiggles in the editor beside the diagnostics panel,
+  occurrence marks for the caret symbol, the F2 rename box and the outline
+  panel rewired onto the editor facade; highlighting flows from one lexer token
+  source shared with the HTML highlighter, and a `./core` subpath keeps the
+  landing page and the run worker editor-free. All chrome and page copy lives
+  in one dictionary in English and Simplified Chinese — `data-i18n` attributes
+  name each translatable piece, the choice persists in localStorage, an inline
+  head script applies it before first paint, and both languages share one URL
+  (relative URLs keep working under the GitHub Pages /rho/ path); the example
+  dropdown renders titles per language with the examples' own `// title:`
+  headers as fallback. The landing page's "Honest status" section becomes a
+  timeless "language" section of six feature groups, get-started becomes a
+  neutral "Install" section, and the visual redesign covers both color schemes
+  down to 390px. Ctrl/Cmd+Enter moves into the editor's keymap above
+  CodeMirror's default (running no longer inserts a stray blank line),
+  closeBrackets joins the base extensions, and the browser tests drive the
+  editor through a `window.rhoPlayground` handle — completion popup, in-editor
+  squiggles, the language toggle both ways with persistence, and a static test
+  checking every i18n key in both languages.
+- The README tracks the new surfaces. The Status section documents the full
+  trap-record surface — out of bounds, out of memory, division faults,
+  call-depth overflow, assertions with pool-read messages — alongside the
+  bounds-elision and unchecked escape hatch, and the float instruction surface
+  (the thirteen methods with their NaN and signed-zero laws, the exact bit
+  reinterps in both directions, division by a constant); the Written-in-rho
+  section now leads with the standard library — the per-unit table and the
+  zero-bytes-if-unused law — and the demo table follows as the tools layer it
+  became, with demo/README.md rewritten around the current layout and the tool
+  READMEs pointing at the std units instead of their deleted local copies.
+
+### Fixed
+
+- Four complexity and stack-safety fixes from the performance survey, each with
+  a test that is red on the pre-fix compiler. Struct-literal field matching was
+  O(F^2) — every written field ran a linear find over the definition; a
+  name->index memo on StructDef (first occurrence wins, so duplicate-field
+  diagnostics are unchanged) serves the checker's literal path, the
+  generic-inference path, the struct-pattern unknown-field scan, and the
+  lowerer through a provided-by map with evaluation order preserved: a
+  16,000-field literal checked in 752 ms before, 68 ms after (2026-12-13), and
+  a cadence test pins the wide-struct shape. The monomorphization queue drained
+  with Array.prototype.shift — O(I^2) in distinct instances; a head cursor
+  processes pushes during the drain with identical semantics. The inliner's
+  transformList recursed over nesting the way rc.ts did before its
+  explicit-stack rewrite — a deep lowered match overflowed the JS stack; it now
+  carries the same WalkFrame pattern (site order, budget accounting and output
+  structure preserved), and a stack-safety test drives 60,000-deep IR through
+  the inliner, which threw a RangeError before. The string pool's immortal
+  literals were copied with a spread push, which throws past V8's argument
+  limit; the copy is chunked at 4096 bytes, and a ~200 KB literal compiles and
+  runs (with the initial-pages bump its static data needs — static data must
+  fit one page, a documented emitter limit).
+- The multi-file flattener now rewrites tuple types and tuple-literal elements
+  like any other position, lifting the bind-to-a-local-first workaround from
+  std/bytesio.
+- Four fuzz-harness bugs that had been silently masking coverage: the mutation
+  worker never ran at all (its runner resolved a relative import from the
+  parent directory, which has no dist); worker IPC flattened wasm bytes to
+  plain JSON, so every mutated-binary run failed at the engine (advanced
+  serialization now); mutated programs that trip one of rho's defined trap
+  records raced the kill timer and were reported as failures instead of
+  abandoned runs (the worker reads the record and counts them per kind); and
+  the multi-file generator used an unimported name, so every multi seed was
+  rejected uncounted.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added
