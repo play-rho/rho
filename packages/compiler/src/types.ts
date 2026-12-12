@@ -53,6 +53,14 @@ export interface StructDef {
    * type is interned under.
    */
   isTuple?: boolean;
+  /**
+   * Lazy name -> field-index memo over `fields`, built on first lookup by
+   * `structFieldIndex`. Struct literals used to rescan the field list per
+   * written field, O(F^2) per literal; the memo keeps the common small struct
+   * allocation-free until something actually looks a field up by name. The
+   * field list never changes after layout, so the memo never goes stale.
+   */
+  byName?: Map<string, number>;
 }
 
 /** Storage of one payload slot inside an enum variant. */
@@ -420,6 +428,27 @@ export function layoutStructFields(
     size,
     typeId,
   };
+}
+
+/**
+ * Index of the first field named `name` in `def.fields`, or -1 when absent —
+ * the same first-occurrence semantics as scanning the array with `find`, kept
+ * even on the duplicate-field error path where a declaration carries two
+ * fields of one name. Backed by the def's lazy `byName` memo: O(F) once, O(1)
+ * afterwards, so a literal with F fields costs O(F) overall instead of O(F^2).
+ */
+export function structFieldIndex(def: StructDef, name: string): number {
+  let byName = def.byName;
+  if (byName === undefined) {
+    byName = new Map<string, number>();
+    for (let i = 0; i < def.fields.length; i++) {
+      const fieldName = def.fields[i]!.name;
+      if (!byName.has(fieldName)) byName.set(fieldName, i);
+    }
+    def.byName = byName;
+  }
+  const index = byName.get(name);
+  return index === undefined ? -1 : index;
 }
 
 /**

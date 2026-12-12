@@ -99,6 +99,14 @@ import {
  */
 const STATIC_STRING_DATA_OFFSET = 20;
 
+/**
+ * Largest run of pool bytes copied per `push` call. Function-call spreads have
+ * an engine argument-count limit (~64K in V8), so one literal's bytes must
+ * never go through a single spread; chunks of this size keep every call far
+ * under it.
+ */
+const POOL_PUSH_CHUNK = 4096;
+
 const BINARY_IR_OP: Record<BinaryOp, IrBinOp> = {
   "+": "add",
   "-": "sub",
@@ -584,7 +592,12 @@ class Lowerer {
       ...encoded,
     ];
     while (immortal.length % 4 !== 0) immortal.push(0);
-    this.poolBytes.push(...immortal);
+    // Copy in bounded chunks: spreading `immortal` into push() passes every
+    // byte as a call argument, and a large literal (~100KB and up) overflows
+    // the engine's argument-count limit with a RangeError.
+    for (let i = 0; i < immortal.length; i += POOL_PUSH_CHUNK) {
+      this.poolBytes.push(...immortal.slice(i, i + POOL_PUSH_CHUNK));
+    }
     const entry = { offset, len: encoded.length };
     this.poolEntries.set(value, entry);
     return entry;
@@ -4020,9 +4033,16 @@ class Lowerer {
       return;
     }
     const fields: IrFieldInit[] = [];
+    // Provided fields by name, first occurrence winning (a duplicate is
+    // already a checker error): one scan here instead of a rescan of the
+    // written list per layout field, which made wide literals O(F^2).
+    const providedBy = new Map<string, (typeof expr.fields)[number]>();
+    for (const field of expr.fields) {
+      if (!providedBy.has(field.name)) providedBy.set(field.name, field);
+    }
     for (const defField of type.def.fields) {
       if (defField.size === 0) continue;
-      const provided = expr.fields.find((f) => f.name === defField.name);
+      const provided = providedBy.get(defField.name);
       if (provided === undefined) continue;
       const temp = this.evalToTemp(provided.value, `field.${defField.name}`);
       if (temp === undefined) continue;

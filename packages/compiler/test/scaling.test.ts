@@ -111,6 +111,42 @@ function stringHeavy(nLines: number): string {
   return parts.join("\n\n");
 }
 
+/** A struct with n fields and one literal naming every field (plus 3 reads). */
+function wideStruct(nFields: number): string {
+  const decl = `struct S { ${Array.from({ length: nFields }, (_, i) => `f${i}: i32`).join(", ")} }`;
+  const lit = `  let s = S { ${Array.from({ length: nFields }, (_, i) => `f${i}: ${i}`).join(", ")} };`;
+  return `${decl}
+fn main() -> i32 {
+${lit}
+  let mut acc = 0;
+  acc += s.f0;
+  acc += s.f1;
+  acc += s.f${nFields - 1};
+  acc
+}`;
+}
+
+/**
+ * One monomorphized instance per distinct nominal struct: each `use_i` calls
+ * the generic `wrap`, which calls the generic `id`, so checking enqueues ~3
+ * bodies per function and the monomorphization queue drains tens of
+ * thousands of instances.
+ */
+function manyInstances(nFns: number): string {
+  const parts: string[] = [];
+  for (let i = 0; i < nFns; i++) parts.push(`struct S${i} { v: i32 }`);
+  parts.push(`fn id[T](x: T) -> T { return x; }`);
+  for (let i = 0; i < nFns; i++) parts.push(`fn use${i}(s: S${i}) -> i32 { return wrap(s).v; }`);
+  parts.push(`fn wrap[T](x: T) -> T { return id(x); }`);
+  const calls = Array.from({ length: nFns }, (_, i) => `  total += use${i}(S${i} { v: ${i} });`).join("\n");
+  parts.push(`fn main() -> i32 {
+  let mut total = 0;
+${calls}
+  total
+}`);
+  return parts.join("\n\n");
+}
+
 /** Median full-compile wall time of `source` over `rounds` runs. */
 function medianCompileMs(source: string, rounds = ROUNDS): number {
   const times: number[] = [];
@@ -173,5 +209,50 @@ describe("compile scaling cadence", () => {
 
   it("string-heavy scales without a quadratic blowup", () => {
     assertScalingCadence("string-heavy", stringHeavy, 400);
+  });
+
+  it("wide-struct literals scale without a quadratic blowup", () => {
+    // The checker and the lowerer used to rescan the field list per written
+    // field (O(F^2) per literal); both now use a name->index memo on the
+    // struct def. Median at the 16000-field point for calibration: 77ms with
+    // the memo, 938ms with the per-field scans (2026-12-13, best-of-5).
+    assertScalingCadence("wide-struct", wideStruct, 1000);
+  });
+
+  it("a 16000-field struct literal compiles well under a sixth of a second", () => {
+    // Flat pin for the memo fix, tighter than the ratio alarm above: the
+    // pre-fix build measured 938ms at this size (2026-12-13, best-of-5,
+    // per-field `fields.find` scans); the memo build measures 77ms, so the
+    // bound keeps ~7x headroom over current behavior while failing loudly if
+    // the scans ever come back.
+    const start = performance.now();
+    const result = compile(wideStruct(16000));
+    const ms = performance.now() - start;
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(
+      ms < 600,
+      `16000-field struct literal took ${ms.toFixed(0)}ms; the pre-memo build measured ~938ms here`,
+    );
+  });
+
+  it("tens of thousands of monomorphized instances stay under the ceiling", () => {
+    // Safety pin for the instance queue: the checker drains pending
+    // instances once per module, and `shift()` made that O(I^2). At ~96k
+    // instances the drain cost ~2.9s; the head-cursor FIFO removed it
+    // (7518ms -> 4589ms at 32000 use-functions, 2026-12-13). This shape at
+    // 8000 use-functions (~24k instances) checks the queue machinery at a
+    // size where a re-introduced quadratic would still be visible.
+    const start = performance.now();
+    const result = compile(manyInstances(8000));
+    const ms = performance.now() - start;
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(
+      ms < ABSOLUTE_CEILING_MS,
+      `24000-instance compile took ${ms.toFixed(0)}ms, over the ${ABSOLUTE_CEILING_MS}ms ceiling`,
+    );
+  });
+
+  it("instance-heavy compiles scale without a quadratic blowup", () => {
+    assertScalingCadence("instance-heavy", manyInstances, 2000);
   });
 });

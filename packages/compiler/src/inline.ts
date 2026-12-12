@@ -531,9 +531,116 @@ interface RewriteCtx {
   sites: { count: number };
 }
 
+/**
+ * One instruction list whose transformed instructions are being produced.
+ * `transformList` drives a stack of these instead of recursing: lowered match
+ * arms nest one `if` per arm, so the tree's depth grows with the arm count
+ * and the recursive form overflowed the compiler stack on matches past ~5000
+ * arms (the same failure `RcInserter.walk` and the emitter's `emitList` were
+ * rewritten for; see rc.ts's WalkFrame). A child frame carries the `job` its
+ * parent resumes with once the child's list is exhausted.
+ */
+interface TransformFrame {
+  /** The instruction list this frame is walking. */
+  instrs: IrInstr[];
+  /** Index of the next instruction to process. */
+  i: number;
+  /** Transformed instructions produced so far. */
+  out: IrInstr[];
+  /** The frame that spawned this one; undefined for the root frame. */
+  parent: TransformFrame | undefined;
+  /** How the parent consumes this frame's result. */
+  onDone: TransformJob | undefined;
+}
+
+/** What a parent frame does when a spawned child list finishes. */
+type TransformJob =
+  | { kind: "ifThen"; instr: Extract<IrInstr, { k: "if" }> }
+  | {
+      kind: "ifElse";
+      instr: Extract<IrInstr, { k: "if" }>;
+      /** The transformed then branch, kept from the finished then-child. */
+      thenBranch: IrInstr[];
+    }
+  | { kind: "whileCond"; instr: Extract<IrInstr, { k: "while" }> }
+  | {
+      kind: "whileBody";
+      instr: Extract<IrInstr, { k: "while" }>;
+      /** The transformed condition instructions, kept from the finished child. */
+      condInstrs: IrInstr[];
+    }
+  | { kind: "scopeBody" };
+
 function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInstr[] {
-  const out: IrInstr[] = [];
-  for (const instr of list) {
+  // Explicit-stack traversal: each `if`/`while`/`blockScope` spawns child
+  // frames that run to completion before the parent resumes after them, so
+  // the JS stack depth stays independent of the instruction tree's depth.
+  // Children of one instruction are spawned in the recursive form's order
+  // (then before else, condition before body) and each assembled instruction
+  // lands in the parent's `out` at the `if`/`while`'s position, so site
+  // order, budget accounting, and output bytes match the recursive form.
+  const stack: TransformFrame[] = [
+    { instrs: list, i: 0, out: [], parent: undefined, onDone: undefined },
+  ];
+  let result: IrInstr[] | undefined;
+
+  drive: while (stack.length > 0) {
+    const fr = stack[stack.length - 1]!;
+
+    // Frame exhausted: fold its result into the parent, or return it.
+    if (fr.i >= fr.instrs.length) {
+      const out = fr.out;
+      stack.pop();
+      if (fr.parent === undefined) {
+        result = out;
+        break;
+      }
+      const parent = fr.parent!;
+      const job = fr.onDone!;
+      switch (job.kind) {
+        case "ifThen":
+          // Then list done: run the else list next; the assembly waits for it.
+          stack.push({
+            instrs: job.instr.else,
+            i: 0,
+            out: [],
+            parent,
+            onDone: { kind: "ifElse", instr: job.instr, thenBranch: out },
+          });
+          continue drive;
+        case "ifElse":
+          parent.out.push({ k: "if", cond: job.instr.cond, then: job.thenBranch, else: out });
+          break;
+        case "whileCond":
+          stack.push({
+            instrs: job.instr.body,
+            i: 0,
+            out: [],
+            parent,
+            onDone: { kind: "whileBody", instr: job.instr, condInstrs: out },
+          });
+          continue drive;
+        case "whileBody":
+          parent.out.push({
+            k: "while",
+            condInstrs: job.condInstrs,
+            cond: job.instr.cond,
+            body: out,
+          });
+          break;
+        case "scopeBody":
+          parent.out.push({ k: "blockScope", body: out });
+          break;
+      }
+      continue;
+    }
+
+    const instrs = fr.instrs;
+    const i = fr.i;
+    fr.i++;
+    const instr = instrs[i]!;
+    const out = fr.out;
+
     if (instr.k === "call") {
       const callee = ctx.eligible.get(instr.func);
       if (callee !== undefined && siteEligible(instr, callee)) {
@@ -556,33 +663,39 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
       continue;
     }
     if (instr.k === "if") {
-      out.push({
-        k: "if",
-        cond: instr.cond,
-        then: transformList(instr.then, caller, ctx),
-        else: transformList(instr.else, caller, ctx),
+      stack.push({
+        instrs: instr.then,
+        i: 0,
+        out: [],
+        parent: fr,
+        onDone: { kind: "ifThen", instr },
       });
-      continue;
+      continue drive;
     }
     if (instr.k === "while") {
-      out.push({
-        k: "while",
-        condInstrs: transformList(instr.condInstrs, caller, ctx),
-        cond: instr.cond,
-        body: transformList(instr.body, caller, ctx),
+      stack.push({
+        instrs: instr.condInstrs,
+        i: 0,
+        out: [],
+        parent: fr,
+        onDone: { kind: "whileCond", instr },
       });
-      continue;
+      continue drive;
     }
     if (instr.k === "blockScope") {
-      out.push({
-        k: "blockScope",
-        body: transformList(instr.body, caller, ctx),
+      stack.push({
+        instrs: instr.body,
+        i: 0,
+        out: [],
+        parent: fr,
+        onDone: { kind: "scopeBody" },
       });
-      continue;
+      continue drive;
     }
     out.push(instr);
   }
-  return out;
+
+  return result!;
 }
 
 /**
