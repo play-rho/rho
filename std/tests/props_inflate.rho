@@ -1,0 +1,140 @@
+// std/props test driver 1: the inflate stored-compressor round trip, run
+// through the real property checker — seeded draws of byte buffers through
+// the raw, zlib and gzip wrappers must all give back the input, and the
+// shrinking machinery must reach a minimal failing case when a property
+// deliberately fails.
+import "../props.rho";
+
+import "../inflate.rho";
+
+import "../text.rho";
+
+fn bytesEq(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a.get(i) != b.get(i) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+fn rawProp(v: Bytes) -> bool {
+  match inflate::inflateRaw(inflate::deflateStoreRaw(v)) {
+    Result::Ok(back) => bytesEq(back, v),
+    Result::Err(_) => false,
+  }
+}
+
+fn zlibProp(v: Bytes) -> bool {
+  match inflate::inflateZlib(inflate::zlibCompressStored(v)) {
+    Result::Ok(back) => bytesEq(back, v),
+    Result::Err(_) => false,
+  }
+}
+
+fn gzipProp(v: Bytes) -> bool {
+  match inflate::inflateGzip(inflate::gzipCompressStored(v)) {
+    Result::Ok(back) => bytesEq(back, v),
+    Result::Err(_) => false,
+  }
+}
+
+fn main() -> i32 {
+  // The round-trip property over seeded buffers: pass, with every planned
+  // draw actually taken.
+  let r1 = props::check(fn(v: Bytes) -> bool {
+    rawProp(v)
+  }, props::genBytes(), 200, 1);
+  println("raw pass=${r1.pass} n=${r1.attempts}");
+  let r2 = props::check(fn(v: Bytes) -> bool {
+    zlibProp(v)
+  }, props::genBytes(), 200, 2);
+  println("zlib pass=${r2.pass} n=${r2.attempts}");
+  let r3 = props::check(fn(v: Bytes) -> bool {
+    gzipProp(v)
+  }, props::genBytes(), 200, 3);
+  println("gzip pass=${r3.pass} n=${r3.attempts}");
+  // The failure path: a deliberately false property ("fewer than 4 bytes")
+  // must fail, and the shrinker must land on a 4-byte buffer.
+  let r4 = props::check(fn(v: Bytes) -> bool {
+    v.len() < 4
+  }, props::genBytes(), 50, 7);
+  match r4.shrunk {
+    Option::Some(b) => {
+      println("shrink pass=${r4.pass} min=${b.len()} first=${b.get(0)}");
+    },
+    Option::None => {
+      println("shrink none");
+    },
+  }
+  // Integer shrinking: the property "v >= 0" fails on a negative draw and
+  // shrinks stepwise to -1 (the nearest negative to zero).
+  let r5 = props::check(fn(v: i32) -> bool {
+    v >= 0
+  }, props::genI32(), 50, 11);
+  match r5.shrunk {
+    Option::Some(v) => {
+      println("intShrink pass=${r5.pass} min=${v}");
+    },
+    Option::None => {
+      println("intShrink none");
+    },
+  }
+  // Bool and f64 generators: total functions stay total under seeded
+  // draws, and every draw is finite (the bounded generator's law).
+  let r6 = props::check(fn(v: bool) -> bool {
+    v || !v
+  }, props::genBool(), 100, 13);
+  println("bool pass=${r6.pass} n=${r6.attempts}");
+  let r7 = props::check(fn(v: f64) -> bool {
+    v >= -1000000.0 && v <= 1000000.0 && v == v && v * 0.0 == 0.0
+  }, props::genF64(), 200, 17);
+  println("f64 pass=${r7.pass} n=${r7.attempts}");
+  // String laws: UTF-16 round trip through the code-point decoder.
+  let r8 = props::check(fn(v: string) -> bool {
+    match text::utf16ToCodePoints(text::utf16Units(v)) {
+      Result::Ok(cps) => {
+        let cs = v.chars();
+        if cps.len() != cs.len() {
+          false
+        } else {
+          let mut same = true;
+          let mut i = 0;
+          while i < cps.len() {
+            if cps.get(i) != cs.get(i) as i32 {
+              same = false;
+            }
+            i += 1;
+          }
+          same
+        }
+      },
+      Result::Err(_) => false,
+    }
+  }, props::genString(), 200, 19);
+  println("str pass=${r8.pass} n=${r8.attempts}");
+  // Array generator law: no draw exceeds the size cap (100), and the i64
+  // sum of 100 i32 values cannot overflow (checked exactly).
+  let gi = props::genI32();
+  let r9 = props::check(fn(v: Array[i32]) -> bool {
+    let mut acc: i64 = 0;
+    let mut i = 0;
+    while i < v.len() {
+      acc += v.get(i) as i64;
+      i += 1;
+    }
+    v.len() <= 100 && acc <= 214748364700i64
+  }, props::genArray(gi.draw), 150, 23);
+  println("arr pass=${r9.pass} n=${r9.attempts}");
+  // Pairs: the swap-invariant law (a pair equals its identity copy).
+  let r10 = props::check(fn(v: (i32, i32)) -> bool {
+    v.0 <= v.0 && v.1 >= v.1
+  }, props::genPair(props::genI32().draw, props::genI32().shrink, props::genI32().draw, props::genI32().shrink), 100, 29);
+  println("pair pass=${r10.pass} n=${r10.attempts}");
+  0
+}

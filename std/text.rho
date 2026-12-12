@@ -88,7 +88,7 @@
 // - No function ever traps. Empty inputs, empty separators and out-of-range
 //   indices each have a documented result below.
 // - Every function returns a NEW string; strings are immutable in rho.
-// version: 1.0.0
+// version: 1.1.0
 
 // The six ASCII whitespace characters, as a character test.
 fn isAsciiWs(c: char) -> bool {
@@ -761,4 +761,125 @@ pub fn utf8FeedFinish(feed: Utf8Feed) -> Utf8Fed {
     let none: Option[Utf8Err] = Option::None;
     Utf8Fed { feed: feed, cps: cps, err: none }
   }
+}
+
+// ------------------------------------------------------ UTF-16 and Latin-1 --
+//
+// Width conversions beside the UTF-8 work above. The UTF-16 direction is
+// EXACT and lossless in both directions — as `Array[i32]`, because of the
+// string limit documented in the module header: rho 0.1 strings can only
+// be built from characters a program already has (`byte as char`, the
+// Latin-1 range), so a decoder that may produce code points above U+00FF
+// hands them back as code points, exactly like `utf8FeedPush` does. The
+// Latin-1 direction is the one place a `string` can be built from raw
+// numbers, because every Latin-1 code point fits the `byte as char` rule.
+//
+// Determinism: both conversions are pure functions of their input; every
+// failure is a Result, never a trap; the same input always gives the same
+// units, code points, bytes or error.
+
+pub struct Utf16Err {
+  msg: string,
+  pos: i32,
+}
+
+pub struct Latin1Err {
+  msg: string,
+  pos: i32,
+}
+
+// The UTF-16 code units of `s`: one unit per BMP code point (U+0000..U+FFFF),
+// a high/low surrogate pair per astral code point (U+10000..U+10FFFF). The
+// units are in the code-point order of the string; `utf16Units(s).len()`
+// is exactly the number of UTF-16 code units the string occupies.
+pub fn utf16Units(s: string) -> Array[i32] {
+  let out: Array[i32] = array_new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    let v = cs.get(i) as i32;
+    if v < 0x10000 {
+      out.push(v);
+    } else {
+      let off = v - 0x10000;
+      out.push(0xD800 + (off >> 10));
+      out.push(0xDC00 + (off & 0x3FF));
+    }
+    i += 1;
+  }
+  out
+}
+
+// Strict UTF-16 decode: units combine into code points; every high
+// surrogate must be followed by a low surrogate and every low surrogate
+// must follow a high one — anything else is the error "lone surrogate" at
+// the offending unit's index (strict, never silently corrupted). The code
+// points come back as `Array[i32]` (the string limit: values above U+00FF
+// cannot become a rho string here); a caller whose text is Latin-1 can
+// rebuild a string with `"${cp as byte as char}"`, as `latin1Decode` does.
+pub fn utf16ToCodePoints(units: Array[i32]) -> Result[Array[i32], Utf16Err] {
+  let out: Array[i32] = array_new();
+  let mut i = 0;
+  while i < units.len() {
+    let u = units.get(i);
+    if u >= 0xDC00 && u <= 0xDFFF {
+      return Result::Err(Utf16Err { msg: "lone surrogate", pos: i });
+    }
+    if u >= 0xD800 && u <= 0xDBFF {
+      if i + 1 >= units.len() {
+        return Result::Err(Utf16Err { msg: "lone surrogate", pos: i });
+      }
+      let lo = units.get(i + 1);
+      if lo < 0xDC00 || lo > 0xDFFF {
+        return Result::Err(Utf16Err { msg: "lone surrogate", pos: i });
+      }
+      out.push(0x10000 + (u - 0xD800 << 10) + (lo - 0xDC00));
+      i += 2;
+    } else {
+      out.push(u);
+      i += 1;
+    }
+  }
+  Result::Ok(out)
+}
+
+// Convenience: the code points `s` decodes from its own UTF-16 form —
+// `utf16ToCodePoints(utf16Units(s))` — which is `s` itself for every
+// well-formed string (the round-trip law). Rarely needed directly; the
+// pair above is the real interface.
+pub fn utf16Self(s: string) -> Result[Array[i32], Utf16Err] {
+  utf16ToCodePoints(utf16Units(s))
+}
+
+// Encode `s` as Latin-1 (ISO-8859-1): one byte per code point. A code
+// point above U+00FF is the error "code point above U+00FF" at its
+// CHARACTER index — the stated rule is rejection, never silent corruption
+// (there is no Windows-1252 fallback and no replacement byte).
+pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
+  let out = bytes_new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    let v = cs.get(i) as i32;
+    if v > 0xFF {
+      return Result::Err(Latin1Err { msg: "code point above U+00FF", pos: i });
+    }
+    out.push(v);
+    i += 1;
+  }
+  Result::Ok(out)
+}
+
+// Decode Latin-1 bytes: every byte 0x00..0xFF is a valid Latin-1 code
+// point, so this is total — the string with character k equal to byte k.
+// The exact inverse of `latin1Encode` on accepted input.
+pub fn latin1Decode(b: Bytes) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    let c = b.get(i) as byte as char;
+    out = "${out}${c}";
+    i += 1;
+  }
+  out
 }

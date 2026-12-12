@@ -1,0 +1,175 @@
+// std/time test driver: the calendar laws (leap rule incl. 1900/2100/2000/
+// 2400), the day-count conversions in both directions over extreme years,
+// Duration checked arithmetic (carry, borrow, overflow, the mul bound),
+// the RFC 3339 format vectors, the strict parse rejections at their exact
+// offsets, and the format->parse round-trip over a dense sample.
+import "../time.rho";
+
+fn showT(r: Result[(i64, i32), time::TimeErr]) -> string {
+  match r {
+    Result::Ok((sec, ms)) => {
+      let out = "ok ${sec} ${ms}";
+      out
+    },
+    Result::Err(e) => {
+      let out = "err ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+fn showDur(d: time::Duration) -> string {
+  "${d.seconds}.${d.nanos}"
+}
+
+fn showAdd(r: Option[time::Duration]) -> string {
+  match r {
+    Option::Some(d) => {
+      let out = "some ${showDur(d)}";
+      out
+    },
+    Option::None => {
+      "none"
+    },
+  }
+}
+
+fn civilOf(seconds: i64) -> string {
+  let c = time::civilUtc(seconds);
+  "(${c.year},${c.month},${c.day} ${c.hour}:${c.minute}:${c.second})"
+}
+
+fn main() -> i32 {
+  // The leap rule, with the century cases the module header names.
+  println("leap=${time::isLeapYear(1900)}${time::isLeapYear(2000)}${time::isLeapYear(2100)}${time::isLeapYear(2400)}${time::isLeapYear(2024)}${time::isLeapYear(2023)}");
+  // Month lengths.
+  println("mo=${time::daysInMonth(2024, 2)},${time::daysInMonth(2023, 2)},${time::daysInMonth(2000, 2)},${time::daysInMonth(1900, 2)},${time::daysInMonth(2400, 2)},${time::daysInMonth(2026, 4)},${time::daysInMonth(2026, 12)},${time::daysInMonth(2026, 13)},${time::daysInMonth(2026, 0)}");
+  // Day 0 and the neighbors.
+  println("d0=${civilOf(0)} ${civilOf(-1)} ${civilOf(86399)} ${civilOf(86400)}");
+  // Extreme years through the day conversions, both directions.
+  println("y0=${civilOf(time::daysFromCivil(0, 3, 1) * 86400)}");
+  println("y1900=${civilOf(time::daysFromCivil(1900, 1, 1) * 86400)}");
+  println("y2000=${civilOf(time::daysFromCivil(2000, 2, 29) * 86400)}");
+  println("y2100=${civilOf(time::daysFromCivil(2100, 3, 1) * 86400)}");
+  println("y2400=${civilOf(time::daysFromCivil(2400, 2, 29) * 86400)}");
+  println("y9999=${civilOf(time::daysFromCivil(9999, 12, 31) * 86400)}");
+  // The round-trip law over a wide day range.
+  let mut bad = 0;
+  let mut d: i64 = -1000000;
+  while d <= 4000000 {
+    let ymd = time::civilFromDays(d);
+    if time::daysFromCivil(ymd.0, ymd.1, ymd.2) != d {
+      bad += 1;
+    }
+    d += 97;
+  }
+  println("dayRt bad=${bad}");
+  // Duration constructors: canonical nanos, floor splits.
+  println("ms=${showDur(time::ofMillis(1500))}");
+  println("msNeg=${showDur(time::ofMillis(-1))}");
+  println("sec=${showDur(time::ofSeconds(42))}");
+  println("day=${showDur(time::ofDays(2))}");
+  // Floor div/mod with a negative duration.
+  let dm = time::divModBy(time::ofSeconds(-90), 60);
+  println("dm=${dm.0} ${showDur(dm.1)}");
+  let dm0 = time::divModBy(time::ofSeconds(5), 0);
+  println("dm0=${dm0.0} ${showDur(dm0.1)}");
+  // Checked addition: the nanos carry, then overflow.
+  let a = time::Duration { seconds: 2, nanos: 500000000 };
+  let b = time::Duration { seconds: 2, nanos: 600000000 };
+  println("add=${showAdd(time::addChecked(a, b))}");
+  println("addMax=${showAdd(time::addChecked(time::ofSeconds(9223372036854775807), time::ofSeconds(1)))}");
+  println("addMin=${showAdd(time::addChecked(time::ofSeconds(-9223372036854775807 - 1), time::ofSeconds(-1)))}");
+  // Checked subtraction: the borrow, then overflow.
+  let c = time::Duration { seconds: 5, nanos: 100000000 };
+  let d = time::Duration { seconds: 2, nanos: 600000000 };
+  println("sub=${showAdd(time::subChecked(c, d))}");
+  println("subMax=${showAdd(time::subChecked(time::ofSeconds(-9223372036854775807 - 1), time::ofSeconds(1)))}");
+  // Saturating addition at both ends.
+  println("satPos=${showDur(time::addSat(time::ofSeconds(9223372036854775807), time::ofSeconds(10)))}");
+  println("satNeg=${showDur(time::addSat(time::ofSeconds(-9223372036854775807 - 1), time::ofSeconds(-10)))}");
+  // Checked multiplication: exact, sub-second carry, the bound.
+  println("mul=${showAdd(time::mulChecked(time::ofSeconds(2), 3))}");
+  println("mulFrac=${showAdd(time::mulChecked(time::Duration { seconds: 0, nanos: 500000000 }, 4))}");
+  println("mulNeg=${showAdd(time::mulChecked(time::ofSeconds(2), -3))}");
+  println("mulBound=${showAdd(time::mulChecked(time::ofSeconds(5), 1000000001))}");
+  println("neg=${time::isNegative(time::ofSeconds(-1))}${time::isNegative(time::Duration { seconds: 0, nanos: 1 })}${time::isNegative(time::zero())}");
+  // RFC 3339 format vectors.
+  println(time::formatRfc3339(0, 0));
+  println(time::formatRfc3339(-1, 0));
+  println(time::formatRfc3339(1765625472, 0)); // 2025-12-13T11:31:12Z
+  println(time::formatRfc3339(1765625472, 500));
+  println(time::formatRfc3339(1765625472, 1));
+  println(time::formatRfc3339(951782400, 0));
+  println(time::formatRfc3339(4107542400, 0));
+  println(time::formatRfc3339Offset(1765625472, 0, 7200));
+  println(time::formatRfc3339Offset(1765625472, 250, -19800));
+  println("offBad=${time::formatRfc3339Offset(0, 0, 90)}${time::formatRfc3339Offset(0, 0, 86400)}");
+  // Strict parse: accepts with the offset folded in.
+  println(showT(time::parseRfc3339("1970-01-01T00:00:00Z")));
+  println(showT(time::parseRfc3339("1969-12-31T23:59:59Z")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12Z")));
+  println(showT(time::parseRfc3339("2026-12-13t10:11:12z")));
+  println(showT(time::parseRfc3339("2026-12-13T12:11:12+02:00")));
+  println(showT(time::parseRfc3339("2026-12-13T04:41:12-05:30")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12.5Z")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12.05Z")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12.500Z")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12.1234567Z")));
+  println(showT(time::parseRfc3339("2024-02-29T00:00:00Z")));
+  // Strict rejections at the exact offsets.
+  println(showT(time::parseRfc3339("")));
+  println(showT(time::parseRfc3339("2026")));
+  println(showT(time::parseRfc3339("2026-13-01T00:00:00Z")));
+  println(showT(time::parseRfc3339("2026-00-01T00:00:00Z")));
+  println(showT(time::parseRfc3339("2026-02-30T00:00:00Z")));
+  println(showT(time::parseRfc3339("2023-02-29T00:00:00Z")));
+  println(showT(time::parseRfc3339("2026-12-13 10:11:12Z")));
+  println(showT(time::parseRfc3339("2026-12-13T24:00:00Z")));
+  println(showT(time::parseRfc3339("2026-12-13T10:60:00Z")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:60Z")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12.Z")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12Zx")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12+02")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12+02:60")));
+  // The round-trip law over a dense sample, UTC and with an offset.
+  let mut rtBad = 0;
+  let mut rtN = 0;
+  let mut t: i64 = -4000000000;
+  while t <= 4000000000 {
+    let ms = (t % 1000 + 1000) % 1000;
+    let text = time::formatRfc3339(t, ms as i32);
+    match time::parseRfc3339(text) {
+      Result::Ok((back, backMs)) => {
+        if back != t || backMs != ms as i32 {
+          rtBad += 1;
+        }
+      },
+      Result::Err(_) => {
+        rtBad += 1;
+      },
+    }
+    rtN += 1;
+    t += 1000001;
+  }
+  println("rt n=${rtN} bad=${rtBad}");
+  let mut offBad = 0;
+  let mut o: i32 = -86340;
+  while o <= 86340 {
+    let text = time::formatRfc3339Offset(1765625472, 0, o);
+    match time::parseRfc3339(text) {
+      Result::Ok((back, _)) => {
+        if back != 1765625472 {
+          offBad += 1;
+        }
+      },
+      Result::Err(_) => {
+        offBad += 1;
+      },
+    }
+    o += 600;
+  }
+  println("offRt bad=${offBad}");
+  0
+}

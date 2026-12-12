@@ -1,0 +1,284 @@
+// std/wav test driver: a real canonical fixture (stereo, 16-bit, 8000 Hz,
+// 150 frames, generated once by a scratch script), the format facts and
+// sample values it must decode to, write->read->write bit-exactness at
+// every width, the odd-size pad, and the strict malformed-header errors.
+// One line per case.
+import "../wav.rho";
+
+import "../base64.rho";
+
+fn showW(r: Result[wav::WavData, wav::WavErr]) -> string {
+  match r {
+    Result::Ok(d) => {
+      let out = "ok ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${wav::frameCount(d)}";
+      out
+    },
+    Result::Err(e) => {
+      let out = "err ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+fn dec64(s: string) -> Bytes {
+  match base64::decode(s) {
+    Result::Ok(b) => b,
+    Result::Err(_) => {
+      bytes_new()
+    },
+  }
+}
+
+fn bytesEq(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a.get(i) != b.get(i) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+fn samplesEq(a: Array[i32], b: Array[i32]) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a.get(i) != b.get(i) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+// Copy of `data` with byte `at` replaced (for the corrupt-header cases).
+fn withByte(data: Bytes, at: i32, v: i32) -> Bytes {
+  let out = bytes_new();
+  let mut i = 0;
+  while i < data.len() {
+    if i == at {
+      out.push(v & 0xFF);
+    } else {
+      out.push(data.get(i));
+    }
+    i += 1;
+  }
+  out
+}
+
+// Copy of `data` without its first `n` bytes.
+fn skipN(data: Bytes, n: i32) -> Bytes {
+  let out = bytes_new();
+  let mut i = n;
+  while i < data.len() {
+    out.push(data.get(i));
+    i += 1;
+  }
+  out
+}
+
+fn ascii(s: string) -> Bytes {
+  let out = bytes_new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    out.push(cs.get(i) as i32);
+    i += 1;
+  }
+  out
+}
+
+fn pushLe32(out: Bytes, v: i32) {
+  out.push(v & 0xFF);
+  out.push(v >> 8 & 0xFF);
+  out.push(v >> 16 & 0xFF);
+  out.push(v >> 24 & 0xFF);
+}
+
+fn concat(a: Bytes, b: Bytes) -> Bytes {
+  let out = bytes_new();
+  let mut i = 0;
+  while i < a.len() {
+    out.push(a.get(i));
+    i += 1;
+  }
+  let mut j = 0;
+  while j < b.len() {
+    out.push(b.get(j));
+    j += 1;
+  }
+  out
+}
+
+// A 16-byte PCM fmt chunk body: code 1, 2 channels, 8000 Hz, 32000 B/s,
+// block align 4, 16 bits.
+fn fmtBody() -> Bytes {
+  let out = bytes_new();
+  pushLe32(out, 16);
+  out.push(1);
+  out.push(0);
+  out.push(2);
+  out.push(0);
+  pushLe32(out, 8000);
+  pushLe32(out, 32000);
+  out.push(4);
+  out.push(0);
+  out.push(16);
+  out.push(0);
+  out
+}
+
+// A deterministic normalized-sample array: values exactly representable at
+// every width 8/16/24 (multiples of 2^24).
+fn lcgSamples(n: i32) -> Array[i32] {
+  let out: Array[i32] = array_new();
+  let mut seed = 987654321;
+  let mut i = 0;
+  while i < n {
+    seed = seed * 1103515245 + 12345;
+    let unit = (seed >> 16 & 0xFF) - 128;
+    out.push(unit << 24);
+    i += 1;
+  }
+  out
+}
+
+fn main() -> i32 {
+  // The real fixture: canonical RIFF/WAVE/fmt/data, stereo 16-bit 8 kHz.
+  let fx = dec64("UklGRnwCAABXQVZFZm10IBAAAAABAAIAQB8AAAB9AAAEABAAZGF0YVgCAAAAgACA/3//fwAAAAD/////TDSpJLHEIgJLiZoWHyK4c90dphGZrTBMiR2Qn1K9Asr/Uvb4ufJ5YOPRK3kdl+aUXHHUcx0Xp3NbY0HI0cjbWKz0kU656OKIvkGE+ml5l9QxbB5Q8nFNRSSdAYYQZ4qMPOCIcRWbhrN1o6MYmCBhRqhndYXceyj34O2vNwLvhnRd7apP71xK8GQeR0/7bpyRzCWHDF9p/85JrekxW9oGbHe0h2gqENaWpubvB6YBX2FogcLnuxVZktsXD6+N9QCKtz5tvWlVkLYW7dqJbWCA1AceVhP2Mn720f4/v8yPLREHtmvBD7yhhlCPB+rhLZbt8xcyddF5dBAleFk4CqsD4BIVUElA8u7VrUc1+1ZX+QI4tAXNz9kCxZKO+6X7K7ngRNete930HntKXeQ930S/LqEQPqQ1qa84lPGFOREKRXnHqM7Aiz+axACUUtBOCcC+udMMPgTVwz9mpRa6f39g+4YWxLKs/IfobNx9XjiSkqTK3F2H/xBDzgKzjHQ5OYAULT5dDWM1zXTnAyYS79eN5eHz4garB/hnJNiHK/GG2z0mfiielAETv45ky4KFDccKx3kIzUmKaZBGN2YHG4tqLJwldTTgt8BUO5Wrpc/QGJEIGP9j3cDbOqQHR4bpauNAeiRSkawd+mqIGcW9XloWWe5wtr8pWlc6OUUKbE9+vPdsu49XGpepTtIR2EuHrRkXhs/cLbG7o7G+YE2y/38uWdwruvsNV3PUM+tk/lvIN8OZ1+BFuDFGg7HvcHhsvS5p9WcitCiPwcg=");
+  match wav::read(fx) {
+    Result::Ok(d) => {
+      println(showW(Result::Ok(d)));
+      // The first 12 samples, pinned against the fixture's own values.
+      let mut head = "";
+      let mut i = 0;
+      while i < 12 {
+        if i > 0 {
+          head += ",";
+        }
+        head += "${d.samples.get(i)}";
+        i += 1;
+      }
+      println(head);
+      // The i64 sum of every sample.
+      let mut sum: i64 = 0;
+      let mut j = 0;
+      while j < d.samples.len() {
+        sum += d.samples.get(j) as i64;
+        j += 1;
+      }
+      println("sum=${sum}");
+      // write -> read -> write: byte-exact both hops at 16 bits.
+      let back = wav::write(d.sampleRate, d.channels, d.bits, d.samples);
+      println("wtw=${bytesEq(back, fx)}");
+      match wav::read(back) {
+        Result::Ok(d2) => {
+          println("samples=${samplesEq(d2.samples, d.samples)}");
+          println("wtw2=${bytesEq(wav::write(d2.sampleRate, d2.channels, d2.bits, d2.samples), back)}");
+        },
+        Result::Err(e) => {
+          println("re-read err ${e.msg}");
+        },
+      }
+    },
+    Result::Err(e) => {
+      println("err ${e.msg}@${e.pos}");
+    },
+  }
+  // Synthetic round-trips at every width: 8, 24, 32, plus the 16-bit
+  // exactness law, all write -> read -> write bit-exact.
+  let s100 = lcgSamples(100);
+  let w8 = wav::write(44100, 1, 8, s100);
+  match wav::read(w8) {
+    Result::Ok(d) => {
+      println("rt8=${samplesEq(d.samples, s100)} bytes=${bytesEq(wav::write(d.sampleRate, d.channels, d.bits, d.samples), w8)}");
+    },
+    Result::Err(e) => {
+      println("rt8=err ${e.msg}@${e.pos}");
+    },
+  }
+  let w24 = wav::write(22050, 2, 24, s100);
+  match wav::read(w24) {
+    Result::Ok(d) => {
+      println("rt24=${samplesEq(d.samples, s100)} bytes=${bytesEq(wav::write(d.sampleRate, d.channels, d.bits, d.samples), w24)}");
+    },
+    Result::Err(e) => {
+      println("rt24=err ${e.msg}@${e.pos}");
+    },
+  }
+  let mut s32: Array[i32] = array_new();
+  let mut seed = 24681357;
+  let mut i = 0;
+  while i < 90 {
+    seed = seed * 1103515245 + 12345;
+    s32.push(seed);
+    i += 1;
+  }
+  let w32 = wav::write(48000, 1, 32, s32);
+  match wav::read(w32) {
+    Result::Ok(d) => {
+      println("rt32=${samplesEq(d.samples, s32)} bytes=${bytesEq(wav::write(d.sampleRate, d.channels, d.bits, d.samples), w32)}");
+    },
+    Result::Err(e) => {
+      println("rt32=err ${e.msg}@${e.pos}");
+    },
+  }
+  // The odd-size pad: 99 mono 8-bit samples pad the data chunk to even.
+  let s99 = lcgSamples(99);
+  let w99 = wav::write(8000, 1, 8, s99);
+  match wav::read(w99) {
+    Result::Ok(d) => {
+      println("rt99=${samplesEq(d.samples, s99)} bytes=${bytesEq(wav::write(d.sampleRate, d.channels, d.bits, d.samples), w99)}");
+    },
+    Result::Err(e) => {
+      println("rt99=err ${e.msg}@${e.pos}");
+    },
+  }
+  // The strict malformed-header law, one clean error each.
+  // wrong RIFF magic
+  println(showW(wav::read(withByte(fx, 1, 0x58))));
+  // wrong WAVE form type
+  println(showW(wav::read(withByte(fx, 8, 0x41))));
+  // RIFF size overruns the file
+  let bigRiff = concat(concat(ascii("RIFF"), le32(2147483647)), skipN(fx, 8));
+  println(showW(wav::read(bigRiff)));
+  // data before fmt
+  let badOrder = concat(concat(ascii("RIFF"), le32(40)), concat(ascii("WAVE"), concat(concat(ascii("data"), le32(4)), concat(le32(0), concat(ascii("fmt "), fmtBody())))));
+  println(showW(wav::read(badOrder)));
+  // missing fmt
+  let noFmt = concat(concat(ascii("RIFF"), le32(16)), concat(ascii("WAVE"), concat(concat(ascii("data"), le32(4)), le32(0))));
+  println(showW(wav::read(noFmt)));
+  // missing data
+  let fmtOnly = concat(concat(ascii("RIFF"), le32(28)), concat(ascii("WAVE"), concat(ascii("fmt "), fmtBody())));
+  println(showW(wav::read(fmtOnly)));
+  // bad block align: 1 instead of 4
+  println(showW(wav::read(withByte(fx, 32, 1))));
+  // bad byte rate: 0x3F stored over the top byte of 32000
+  println(showW(wav::read(withByte(fx, 31, 0x3F))));
+  // unsupported bit width: 12
+  println(showW(wav::read(withByte(fx, 34, 12))));
+  // unsupported format code: 3 (float)
+  println(showW(wav::read(withByte(fx, 20, 3))));
+  // bad channel count: 0
+  println(showW(wav::read(withByte(fx, 22, 0))));
+  // truncated sample data: 517 bytes is not whole frames
+  println(showW(wav::read(withByte(fx, 40, 5))));
+  // chunk overruns the file: fmt size 0xFF10
+  println(showW(wav::read(withByte(fx, 17, 255))));
+  // bytes after the RIFF container
+  let trailing = concat(fx, le32(0));
+  println(showW(wav::read(trailing)));
+  0
+}
+
+fn le32(v: i32) -> Bytes {
+  let out = bytes_new();
+  pushLe32(out, v);
+  out
+}

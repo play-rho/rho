@@ -506,7 +506,10 @@ exits with the status `main()` returned, truncated to 0..255 like any POSIX proc
 module there as a WASI command instead: the module carries a generated `_start` wrapper
 that calls `main()` and hands its result to `proc_exit`, so both paths exit alike. Wasmtime
 itself refuses to relay statuses of 126..255, treating them as shell-reserved; such runs end
-in its error rather than a status.
+in its error rather than a status. A runtime failure under wasmtime shows the engine's own
+crash report — wasm function names, no `file:line:column` — because the failure record sits
+in the module's memory, which wasmtime does not expose after a trap; the located `error:`
+messages are the Node.js engine's.
 
 Or skip the terminal: the [playground](https://play-rho.github.io/rho/playground/) runs the
 same compiler in your browser. Its editor has the language server's analysis behind it:
@@ -630,22 +633,22 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ### The standard library
 
-`std/` is 19 units of production rho — ~10,300 lines, every public
+`std/` is 23 units of production rho — ~12,800 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
 floats, the WHATWG decoder for UTF-8, BigInt reimplementations for the
-hash and random laws). Each unit ends its header with a `// version:`
-line and a determinism statement.
+hash and random laws, Node's zlib for the inflate fixtures). Each unit
+ends its header with a `// version:` line and a determinism statement.
 
 | Unit | Lines | What it is |
 | --- | --- | --- |
-| `json` | ~2,000 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
+| `inflate` | ~1,050 | DEFLATE decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers, strict positioned errors; stored-block compressors for round trips || `json` | ~2,000 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
 | `math` | ~1,100 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
 | `parse` | ~970 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
 | `ini` | ~850 | INI parser and writers, last-value-wins, round-trip fixed point |
 | `csv` | ~590 | RFC 4180-shaped parser over byte ranges, strict positioned errors |
-| `text` | ~570 | substring/split/join/trim/replace/search, case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, and an incremental UTF-8 feed for stream-shaped inputs |
+| `text` | ~880 | substring/split/join/trim/replace/search, case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, and UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption) |
 | `bigint` | ~440 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
 | `hash` | ~560 | FNV-1a 32/64, CRC-32, CRC-64 (ECMA-182), Adler-32, XXH64, SipHash-2-4 — canonical digests on published vectors |
 | `fmt` | ~400 | width/precision/alignment/sign/radix formatting; fixed-point f64 bit-identical to `toFixed` |
@@ -659,6 +662,9 @@ line and a determinism statement.
 | `pqueue` | ~150 | binary heap over a caller ordering |
 | `omap` | ~230 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |
 | `hex` | ~140 | hex encode/decode |
+| `time` | ~560 | `Duration` with checked and saturating arithmetic, civil date/time conversion exact across leap years, strict RFC 3339 formatting and parsing |
+| `props` | ~420 | seeded property-based testing: generators with shrinking (integers toward 0, arrays shorter), a `check` runner reporting the shrunk minimal case |
+| `wav` | ~340 | strict PCM WAVE read and canonical write, 8/16/24/32-bit, 1..8 channels, exact both ways |
 
 An unused unit contributes nothing: dead-code elimination runs per
 function from the program's roots, and the std suite pins it (a

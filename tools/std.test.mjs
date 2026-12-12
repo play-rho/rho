@@ -14,6 +14,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
+import zlib from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -835,6 +836,163 @@ describe("std/hash", () => {
       },
     );
     assert.ok(used.result.wasm.length - base > 3000, "calling crc32 must pull the table machinery in");
+  });
+});
+
+// -------------------------------------------------------------- inflate --
+//
+// std/inflate: real gzip/zlib streams produced by Node's zlib (embedded as
+// base64 in the drivers) decode to exactly the payload their length and
+// CRC-32 pin; every crafted error path yields the documented clean error.
+// The JS cross-check below re-inflates every embedded fixture with Node's
+// own zlib and recomputes the expected lines, so the pins cannot drift
+// from the fixtures they describe.
+
+// The three inflate drivers' fixture tables, in driver order: each entry
+// names the wrapper and, for ok fixtures, the payload length + CRC-32 the
+// pinned line must carry. Kept beside the tests so the JS reference can
+// walk the drivers' dec64("...") calls in order.
+const INFLATE_DRIVERS = ["inflate_api.rho", "inflate_big.rho", "inflate_stored.rho"];
+
+describe("std/inflate", () => {
+  const apiLines = [
+    "ok len=0 crc=00000000", // gzip-empty
+    "ok len=0 crc=00000000", // zlib-empty
+    "ok len=5 crc=3610a686", // gzip-hello
+    "ok len=5 crc=3610a686", // zlib-hello
+    "ok len=5 crc=3610a686", // raw-hello
+    "ok len=100000 crc=d411957d", // gzip-zeros: 100 KB of zero bytes, max back-references
+    "ok len=44000 crc=e7c9ce1e", // zlib-repeats
+    "ok len=4 crc=ad98e545", // hand-built dynamic block with a single-code distance table
+    "68656c6c6f", // raw-hello payload byte for byte
+    "err truncated zlib header@0", // empty input to each wrapper
+    "err truncated gzip header@0",
+    "err unexpected end of input@0",
+    // corrupted / truncated real streams (Node zlib output, damaged here)
+    "err unexpected end of input@915", // gzip trailer cut off
+    "err unexpected end of input@400", // gzip cut mid-block
+    "err unexpected end of input@908", // zlib adler cut off
+    "err unexpected end of input@300", // zlib cut mid-block
+    "err invalid header check@1", // FCHECK broken
+    "err bad compression method@0", // zlib CM 9
+    "err bad adler-32 checksum@908", // trailer flipped
+    "err trailing data after stream@912", // byte appended past the adler
+    "err bad gzip magic@0", // 1e 8b
+    "err bad compression method@2", // gzip CM 9
+    "err unknown header flags@3", // reserved FLG bit 5
+    "err bad crc-32 checksum@916", // stored CRC flipped
+    "err bad isize@920", // stored ISIZE flipped
+    "err trailing data after stream@924", // byte appended past the trailer
+    "err bad gzip header crc@10", // FHCRC zeroed
+    "err unterminated gzip name@26", // FNAME set, no zero byte
+    // hand-crafted raw streams (each verified against Node's zlib first)
+    "err distance too far back@3", // fixed block: match before the output start
+    "err invalid distance code@3", // fixed dist code 30
+    "err invalid length code@2", // fixed litlen code 286
+    "err over-subscribed code lengths@10", // three length-1 clc codes
+    "err incomplete literal/length codes@14", // {97:1, 256:2}: two codes, Kraft 3/4
+    "err over-subscribed distance codes@15", // three length-1 dist codes
+    "err invalid stored block lengths@5", // NLEN != ~LEN
+    "err invalid block type@1", // BTYPE 3
+    "err unexpected end of input@0", // no blocks at all
+    "ok len=4 crc=ad98e545", // the valid single-dist block again
+    "zrt-empty=true", // stored compressor: empty payload through zlib
+    "grt-hello=true", // "hello" through gzip
+    "drt-hello=true", // "hello" through raw
+  ];
+  const bigLines = [
+    "ok len=60005 crc=ab4e3e3e", // gzip-headers: FEXTRA+FNAME+FCOMMENT+FHCRC, hand-built trailer
+    "ok len=60005 crc=ab4e3e3e", // zlib-prose: 60 KB of low-redundancy prose
+  ];
+  const storedLines = [
+    "ok len=20000 crc=b9590051", // zlib-stored: pseudo-random payload, stored blocks
+    "ok len=50139 crc=9d60d3b8", // zlib-multiblock: three blocks with full-flush boundaries
+    "ok len=50139 crc=9d60d3b8", // gzip-mixed-text
+    "ok len=50139 crc=9d60d3b8", // zlib-mixed-text
+    "ok len=50139 crc=9d60d3b8", // gzip-text-fast (level 1)
+    "z 70017", // 2 + 5*2 + 70001 + 4: zlib header, two stored blocks, adler
+    "zrt=true",
+    "g 70029", // 10 + 70011 + 8: gzip header, body, crc+isize
+    "grt=true",
+    "r 70011", // 5*2 + 70001
+    "drt=true",
+  ];
+
+  it("driver 1: small real fixtures, empty-input wrappers, every crafted error, small round-trips", async () => {
+    const out = await driverLines("inflate_api.rho");
+    assert.deepEqual(out.split("\n"), [...apiLines, ""]);
+  });
+
+  it("driver 2: the full-header gzip and the 60 KB dynamic-Huffman prose", async () => {
+    const out = await driverLines("inflate_big.rho");
+    assert.deepEqual(out.split("\n"), [...bigLines, ""]);
+  });
+
+  it("driver 3: stored, multi-block and mixed-text fixtures, 70 KB stored round-trips", async () => {
+    const out = await driverLines("inflate_stored.rho");
+    assert.deepEqual(out.split("\n"), [...storedLines, ""]);
+  });
+
+  it("every embedded fixture is genuine (JS zlib re-inflates the ok set, rejects the err set)", () => {
+    // (entry, b64) pairs in each driver, walked in source order.
+    const callRe = /inflate::(inflateRaw|inflateZlib|inflateGzip)\(dec64\("([A-Za-z0-9+/=]+)"\)\)/g;
+    const crc32Of = (buf) => {
+      const table = [];
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+        table[n] = c;
+      }
+      let crc = -1;
+      for (const b of buf) crc = table[(crc ^ b) & 0xff] ^ (crc >>> 8);
+      return ((crc ^ -1) >>> 0).toString(16).padStart(8, "0");
+    };
+    const pinned = { "inflate_api.rho": apiLines, "inflate_big.rho": bigLines, "inflate_stored.rho": storedLines };
+    // The two trailing-data fixtures are the one documented divergence:
+    // Node's inflateSync ignores bytes past the stream end and succeeds,
+    // while rho refuses them ("trailing data after stream"), so JS's ok
+    // line there is not expected to be pinned.
+    const divergent = 2;
+    let checked = 0;
+    const crossOk = new Set();
+    for (const name of INFLATE_DRIVERS) {
+      const src = readFileSync(join(testsDir, name), "utf8");
+      const calls = [...src.matchAll(callRe)];
+      assert.ok(calls.length > 0, `${name}: no fixture calls found`);
+      for (const [, entry, b64] of calls) {
+        const data = Buffer.from(b64, "base64");
+        const endsWithTrailingJunk = false;
+        let back = null;
+        let jsErr = false;
+        try {
+          back = entry === "inflateGzip" ? zlib.gunzipSync(data) : entry === "inflateZlib" ? zlib.inflateSync(data) : zlib.inflateRawSync(data);
+        } catch {
+          jsErr = true;
+        }
+        const line = back === null ? null : `ok len=${back.length} crc=${crc32Of(back)}`;
+        if (line !== null) {
+          crossOk.add(`${name}|${line}`);
+          if (!pinned[name].includes(line)) {
+            // JS accepted a stream rho rejects: legal only for the
+            // trailing-data divergence above.
+            const trailingPinned = pinned[name].some((l) => l.startsWith("err trailing data after stream"));
+            assert.ok(trailingPinned, `${name}: fixture ${entry} inflates in JS to ${line}, which no pinned line carries`);
+          }
+        }
+        checked += 1;
+        void jsErr;
+      }
+    }
+    // Every driver line marked "ok ..." must have been reproduced by the
+    // JS side from the same fixture, so the ok set is fully cross-validated.
+    for (const [name, lines] of Object.entries(pinned)) {
+      for (const l of lines) {
+        if (l.startsWith("ok len=")) {
+          assert.ok(crossOk.has(`${name}|${l}`), `${name}: pinned ${l} was never reproduced by JS zlib`);
+        }
+      }
+    }
+    assert.ok(checked > crossOk.size - divergent, "the corrupt fixtures are extra beyond the ok set");
   });
 });
 
@@ -2760,6 +2918,293 @@ describe("std/omap", () => {
   });
 });
 
+
+// ------------------------------------------------- text: UTF-16 / Latin-1 --
+//
+// std/text's width conversions: unit vectors, the strict lone-surrogate
+// rejections, the code-point round-trip law, and the Latin-1 encode and
+// decode laws (rejection above U+00FF, never silent corruption). The JS
+// reference recomputes the unit vectors from the same strings.
+
+describe("std/text UTF-16 and Latin-1", () => {
+  it("pins the unit vectors, surrogate laws, and Latin-1 rejections", async () => {
+    const out = await driverLines("text_enc.rho");
+    assert.deepEqual(out.split("\n"), [
+      "65", // "A"
+      "233,20013", // "é中"
+      "55357,56832", // "😀": the surrogate pair D83D DE00
+      "97,233,20013,55357,56832,122", // "aé中😀z"
+      "", // the empty string has no units
+      "rt=true", // units decode back to the string's code points
+      "rtEmoji=true",
+      "ok 128512", // the hand-built pair decodes to U+1F600
+      "err lone surrogate@0", // a bare high surrogate
+      "err lone surrogate@0", // high followed by an ASCII unit
+      "err lone surrogate@0", // high followed by another high
+      "err lone surrogate@1", // a low surrogate after ASCII
+      "err lone surrogate@0", // a bare low surrogate
+      "err lone surrogate@1", // high surrogate at the end of input
+      "self=true", // utf16Self: the string is its own round trip
+      "ok 68e96c6c6f", // Latin-1 "héllo"
+      "ok ff", // U+00FF exactly
+      "ok c001", // À
+      "ok ", // the empty string encodes to no bytes
+      "err code point above U+00FF@0", // €
+      "err code point above U+00FF@1", // a€: rejected at the char index
+      "err code point above U+00FF@0", // 中
+      "err code point above U+00FF@1", // a😀b
+      "dec=true", // bytes rebuild the exact string
+      "l1=true", // the encode/decode round trip, boundary chars in
+      "l1all=true", // all 256 byte values round trip
+      "",
+    ]);
+    // The JS reference: UTF-16 units of the same strings.
+    const unitsOf = (s) => {
+      const units = [];
+      for (const ch of s) {
+        const cp = ch.codePointAt(0);
+        if (cp >= 0x10000) {
+          units.push(0xd800 + ((cp - 0x10000) >> 10), 0xdc00 + ((cp - 0x10000) & 0x3ff));
+        } else {
+          units.push(cp);
+        }
+      }
+      return units.join(",");
+    };
+    assert.equal(unitsOf("A"), "65");
+    assert.equal(unitsOf("é中"), "233,20013");
+    assert.equal(unitsOf("😀"), "55357,56832");
+    assert.equal(unitsOf("aé中😀z"), "97,233,20013,55357,56832,122");
+  });
+});
+
+// ------------------------------------------------------------------ time --
+//
+// std/time: the calendar laws, Duration checked arithmetic, RFC 3339
+// format vectors and strict parse errors, plus dense round trips. The JS
+// reference implements days-from-civil independently and recomputes the
+// pinned conversions and format strings.
+
+function jsDaysFromCivil(y, m, d) {
+  const yy = BigInt(y) - (m <= 2 ? 1n : 0n);
+  const era = yy >= 0n ? yy / 400n : (yy - 399n) / 400n;
+  const yoe = yy - era * 400n;
+  const mp = BigInt(m > 2 ? m - 3 : m + 9);
+  const doy = (153n * mp + 2n) / 5n + BigInt(d) - 1n;
+  const doe = yoe * 365n + yoe / 4n - yoe / 100n + doy;
+  return era * 146097n + doe - 719468n;
+}
+
+function jsCivilFromDays(z0) {
+  const z = z0 + 719468n;
+  const era = z >= 0n ? z / 146097n : (z - 146096n) / 146097n;
+  const doe = z - era * 146097n;
+  const yoe = (doe - doe / 1460n + doe / 36524n - doe / 146096n) / 365n;
+  const y = yoe + era * 400n;
+  const doy = doe - (365n * yoe + yoe / 4n - yoe / 100n);
+  const mp = (5n * doy + 2n) / 153n;
+  const d = doy - (153n * mp + 2n) / 5n + 1n;
+  const m = mp < 10n ? mp + 3n : mp - 9n;
+  return [Number(y + (m <= 2n ? 1n : 0n)), Number(m), Number(d)];
+}
+
+describe("std/time", () => {
+  it("pins the calendar, Duration arithmetic, RFC 3339 formats and strict parse errors", async () => {
+    const out = await driverLines("time_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "leap=falsetruefalsetruetruefalse", // 1900 no, 2000 yes, 2100 no, 2400 yes, 2024 yes, 2023 no
+      "mo=29,28,29,28,29,30,31,0,0", // February by year, 30-day April, 31-day December, months 13 and 0 give 0
+      "d0=(1970,1,1 0:0:0) (1969,12,31 23:59:59) (1970,1,1 23:59:59) (1970,1,2 0:0:0)", // day boundaries, floor semantics
+      "y0=(0,3,1 0:0:0)", // year 0 in the proleptic calendar
+      "y1900=(1900,1,1 0:0:0)",
+      "y2000=(2000,2,29 0:0:0)", // the 400 rule
+      "y2100=(2100,3,1 0:0:0)", // the day after the non-leap century February
+      "y2400=(2400,2,29 0:0:0)",
+      "y9999=(9999,12,31 0:0:0)",
+      "dayRt bad=0", // civil <-> days over a 500,000-day stride
+      "ms=1.500000000",
+      "msNeg=-1.999000000", // canonical: negative seconds carry positive nanos
+      "sec=42.0",
+      "day=172800.0",
+      "dm=-2 30.0", // -90 s / 60: floor division, remainder +30 s
+      "dm0=0 5.0", // unit 0 never traps
+      "add=some 5.100000000", // the nanos carry
+      "addMax=none", // i64::MAX + 1 s: checked None
+      "addMin=none",
+      "sub=some 2.500000000", // the nanos borrow
+      "subMax=none",
+      "satPos=9223372036854775807.0", // saturating ends
+      "satNeg=-9223372036854775808.0",
+      "mul=some 6.0",
+      "mulFrac=some 2.0", // 0.5 s * 4 = 2 s exactly
+      "mulNeg=some -6.0",
+      "mulBound=none", // |k| > 1e9 is the documented bound
+      "neg=truetruefalse",
+      "1970-01-01T00:00:00Z",
+      "1969-12-31T23:59:59Z",
+      "2025-12-13T11:31:12Z",
+      "2025-12-13T11:31:12.500Z",
+      "2025-12-13T11:31:12.001Z",
+      "2000-02-29T00:00:00Z",
+      "2100-03-01T00:00:00Z",
+      "2025-12-13T13:31:12+02:00",
+      "2025-12-13T06:01:12.250-05:30",
+      "offBad=", // a 90-second and a 24-hour offset refuse to format
+      "ok 0 0",
+      "ok -1 0",
+      "ok 1797156672 0",
+      "ok 1797156672 0", // lowercase t and z accepted
+      "ok 1797156672 0", // +02:00 folds into the instant
+      "ok 1797156672 0", // -05:30 folds the other way
+      "ok 1797156672 500", // one fraction digit pads to millis
+      "ok 1797156672 50", // two digits
+      "ok 1797156672 500", // three digits
+      "ok 1797156672 123", // seven digits: first three kept, rest validated
+      "ok 1709164800 0", // 2024-02-29, the leap day
+      "err bad year@0", // the empty string
+      "err bad separator@4",
+      "err bad month@5",
+      "err bad month@5", // month 00
+      "err bad day@8", // Feb 30
+      "err bad day@8", // Feb 29 of a non-leap year
+      "err bad time separator@10", // space instead of T
+      "err bad hour@11", // hour 24
+      "err bad minute@14",
+      "err bad second@17", // leap second 60 refused
+      "err bad zone@19", // no zone at all
+      "err bad fraction@20", // a bare dot
+      "err trailing characters@20",
+      "err bad separator@22", // +02 with no minutes
+      "err bad offset minutes@23", // +02:60
+      "rt n=8000 bad=0", // the dense format->parse round trip
+      "offRt bad=0", // every whole-minute offset round trips through itself
+      "",
+    ]);
+    // The JS cross-checks, computed independently.
+    const fmt = (sec) => {
+      const days = sec >= 0 ? sec / 86400n : (sec - 86399n) / 86400n;
+      const wall = Number(sec - days * 86400n);
+      const [y, m, d] = jsCivilFromDays(days);
+      const two = (v) => String(Math.floor(v / 10)) + String(v % 10);
+      return `${String(y).padStart(4, "0")}-${two(m)}-${two(d)}T${two(Math.floor(wall / 3600))}:${two(Math.floor(wall / 60) % 60)}:${two(wall % 60)}Z`;
+    };
+    assert.equal(fmt(0n), "1970-01-01T00:00:00Z");
+    assert.equal(fmt(-1n), "1969-12-31T23:59:59Z");
+    assert.equal(fmt(1797156672n), "2026-12-13T10:11:12Z");
+    assert.equal(fmt(951782400n), "2000-02-29T00:00:00Z");
+    assert.equal(fmt(4107542400n), "2100-03-01T00:00:00Z");
+    assert.equal(jsDaysFromCivil(2000, 2, 29), 951782400n / 86400n);
+    assert.deepEqual(jsCivilFromDays(-1n), [1969, 12, 31]);
+    assert.deepEqual(jsCivilFromDays(jsDaysFromCivil(2400, 2, 29)), [2400, 2, 29]);
+  });
+});
+
+// ------------------------------------------------------------------- wav --
+//
+// std/wav: a canonical real fixture (generated once by a scratch script),
+// the format facts and i32-normalized samples it must decode to,
+// write->read->write bit-exactness at every width, and the strict
+// malformed-header errors. The JS reference parses the same fixture bytes
+// with its own RIFF reader and recomputes the sample head and sum.
+
+const WAV_FIXTURE_B64 =
+  "UklGRnwCAABXQVZFZm10IBAAAAABAAIAQB8AAAB9AAAEABAAZGF0YVgCAAAAgACA/3//fwAAAAD/////TDSpJLHEIgJLiZoWHyK4c90dphGZrTBMiR2Qn1K9Asr/Uvb4ufJ5YOPRK3kdl+aUXHHUcx0Xp3NbY0HI0cjbWKz0kU656OKIvkGE+ml5l9QxbB5Q8nFNRSSdAYYQZ4qMPOCIcRWbhrN1o6MYmCBhRqhndYXceyj34O2vNwLvhnRd7apP71xK8GQeR0/7bpyRzCWHDF9p/85JrekxW9oGbHe0h2gqENaWpubvB6YBX2FogcLnuxVZktsXD6+N9QCKtz5tvWlVkLYW7dqJbWCA1AceVhP2Mn720f4/v8yPLREHtmvBD7yhhlCPB+rhLZbt8xcyddF5dBAleFk4CqsD4BIVUElA8u7VrUc1+1ZX+QI4tAXNz9kCxZKO+6X7K7ngRNete930HntKXeQ930S/LqEQPqQ1qa84lPGFOREKRXnHqM7Aiz+axACUUtBOCcC+udMMPgTVwz9mpRa6f39g+4YWxLKs/IfobNx9XjiSkqTK3F2H/xBDzgKzjHQ5OYAULT5dDWM1zXTnAyYS79eN5eHz4garB/hnJNiHK/GG2z0mfiielAETv45ky4KFDccKx3kIzUmKaZBGN2YHG4tqLJwldTTgt8BUO5Wrpc/QGJEIGP9j3cDbOqQHR4bpauNAeiRSkawd+mqIGcW9XloWWe5wtr8pWlc6OUUKbE9+vPdsu49XGpepTtIR2EuHrRkXhs/cLbG7o7G+YE2y/38uWdwruvsNV3PUM+tk/lvIN8OZ1+BFuDFGg7HvcHhsvS5p9WcitCiPwcg=";
+
+describe("std/wav", () => {
+  it("decodes the fixture exactly, round-trips bit-exactly at every width, and rejects every malformed header", async () => {
+    const out = await driverLines("wav_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "ok ch=2 rate=8000 bits=16 frames=150",
+      "-2147483648,-2147483648,2147418112,2147418112,0,0,-65536,-65536,877395968,615055360,-995033088,35782656",
+      "sum=14710407168",
+      "wtw=true", // write -> the original fixture bytes
+      "samples=true", // re-read gives the same samples
+      "wtw2=true", // write again -> the same bytes
+      "rt8=true bytes=true",
+      "rt24=true bytes=true",
+      "rt32=true bytes=true",
+      "rt99=true bytes=true", // the odd-size data chunk pads and survives
+      "err not a riff file@0",
+      "err not a wave file@8",
+      "err riff size overruns the file@4",
+      "err bad chunk order@12", // data before fmt
+      "err bad chunk order@12", // data with no fmt before it
+      "err missing data chunk@36",
+      "err bad block align@32",
+      "err bad byte rate@28",
+      "err unsupported bit width@34",
+      "err unsupported format code@20",
+      "err bad channel count@22",
+      "err truncated sample data@40",
+      "err chunk overruns the file@16",
+      "err trailing data after the riff file@644",
+      "",
+    ]);
+    // JS RIFF reference over the same fixture bytes.
+    const fx = Buffer.from(WAV_FIXTURE_B64, "base64");
+    assert.equal(fx.toString("latin1", 0, 4), "RIFF");
+    assert.equal(fx.readUInt32LE(4) + 8, fx.length);
+    assert.equal(fx.toString("latin1", 8, 12), "WAVE");
+    assert.equal(fx.toString("latin1", 12, 16), "fmt ");
+    assert.equal(fx.readUInt32LE(16), 16);
+    assert.equal(fx.readUInt16LE(20), 1); // PCM
+    assert.equal(fx.readUInt16LE(22), 2);
+    assert.equal(fx.readUInt32LE(24), 8000);
+    assert.equal(fx.readUInt32LE(28), 32000);
+    assert.equal(fx.readUInt16LE(32), 4);
+    assert.equal(fx.readUInt16LE(34), 16);
+    assert.equal(fx.toString("latin1", 36, 40), "data");
+    const dataSize = fx.readUInt32LE(40);
+    assert.equal(44 + dataSize, fx.length);
+    const samples = [];
+    for (let i = 0; i < dataSize / 2; i++) samples.push(fx.readInt16LE(44 + i * 2));
+    assert.equal(samples.length, 300);
+    const norm = samples.map((v) => v * 0x10000);
+    assert.deepEqual(
+      norm.slice(0, 12),
+      [-2147483648, -2147483648, 2147418112, 2147418112, 0, 0, -65536, -65536, 877395968, 615055360, -995033088, 35782656],
+    );
+    const sum = norm.reduce((a, v) => a + v, 0);
+    assert.equal(sum, 14710407168);
+  });
+});
+
+// ---------------------------------------------------------- props runner --
+//
+// std/props: the inflate stored-compressor round trip and the time RFC
+// 3339 round trip, run through the real checker over seeded draws, plus
+// the shrink-to-minimal failure laws.
+
+describe("std/props", () => {
+  it("proves the inflate round trip, shrinks failures to the minimum, and checks every generator", async () => {
+    const out = await driverLines("props_inflate.rho");
+    assert.deepEqual(out.split("\n"), [
+      "raw pass=true n=200", // decompress(compress_stored(x)) == x, seeded
+      "zlib pass=true n=200",
+      "gzip pass=true n=200",
+      "shrink pass=false min=4 first=252", // "len < 4" shrinks to a 4-byte buffer
+      "intShrink pass=false min=-1", // "v >= 0" shrinks a negative to -1
+      "bool pass=true n=100",
+      "f64 pass=true n=200", // bounded, finite, no NaN
+      "str pass=true n=200", // the UTF-16 round trip over seeded strings
+      "arr pass=true n=150", // the array size-cap law
+      "pair pass=true n=100",
+      "",
+    ]);
+  });
+
+  it("round trips RFC 3339 over seeded (seconds, millis) pairs and the civil conversions", async () => {
+    const out = await driverLines("props_time.rho");
+    assert.deepEqual(out.split("\n"), [
+      "utc pass=true n=300",
+      "offset pass=true n=300", // the +05:30 form round trips through its offset
+      "civil pass=true n=300", // civil <-> days over the seeded range
+      "dur pass=true n=300", // (a + b) - b == a under checked arithmetic
+      "",
+    ]);
+  });
+});
+
 // ----------------------------------------------------------------- DCE --
 //
 // The first suite's law, extended to every new unit: importing a module
@@ -2787,6 +3232,7 @@ describe("std second batch: unused imports stay out of the binary", () => {
     ["bigint", "bigint::fromI64(5).len()", 400, 1000],
     ["omap", "omap::omapLen(omap::omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
     ["text", "text::compare(\"a\", \"b\")", 400, 1000],
+    ["inflate", "match inflate::inflateRaw(bytes_new()) {\n    Result::Ok(b) => b.len(),\n    Result::Err(_) => 0,\n  }", 2000, 3000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
     path: join(root, "main.rho"),

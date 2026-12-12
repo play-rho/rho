@@ -1,0 +1,417 @@
+// props — property-based testing support, written in rho on top of the
+// seeded generators of std/random.
+//
+// THE SHAPE. A `Gen[T]` pairs a draw function with a shrink function. Draw
+// consumes RNG state (an `Xo` from std/random, threaded through every
+// call — the same value-threading style the random module itself uses)
+// plus a size hint (0..~100: how large the values of this draw may be)
+// and returns the advanced state with the value. Shrink proposes simpler
+// values toward the generator's origin — integers toward 0, arrays and
+// bytes toward empty, strings toward "a", floats toward 0.0 — never
+// modifying its argument.
+//
+// THE RUNNER. `check(prop, gen, iterations, seed)` draws `iterations`
+// values from one seeded stream and applies `prop` to each. On the first
+// failure it SHRINKS: repeatedly take the first failing candidate of
+// `shrink` until no candidate fails or a 200-step cap runs out, so the
+// report carries a minimal (not minimal-unique) counterexample. The
+// `Report` carries pass/fail, the number of values actually drawn, and
+// the failing and shrunk cases when there was a failure. Same seed, same
+// values, same verdict — a property failure is exactly reproducible, and
+// both the property tests shipped here and any caller's suite depend on
+// that.
+//
+// SIZE. The size hint grows with the iteration index (1, then ~1/10th of
+// the iteration count, capped at 100), so short runs mostly see small
+// values and long runs see the full ranges.
+//
+// THE STRING/CHAR LIMIT (rho 0.1). `genChar` draws from the CONSTRUCTIBLE
+// character range U+0020..U+00FF: rho cannot synthesize a character above
+// U+00FF (`byte as char` is the only cast into char), the same law
+// std/text documents. Strings are therefore Latin-1 printable text; the
+// generator laws (length, shrinks, round trips) hold over that range and
+// the suite pins them there.
+//
+// Deterministic behavior: every function is a pure function of its
+// inputs; the same seed and arguments always produce the same values,
+// verdicts and shrunk cases; no function traps.
+// version: 1.0.0
+
+import "random.rho";
+
+// A generator for T: draw = (state, size) -> (state, value); shrink
+// proposes simpler candidates toward the origin (never mutates its
+// argument, never proposes the argument itself).
+pub struct Gen[T] {
+  draw: (random::Xo, i32) -> (random::Xo, T),
+  shrink: (T) -> Array[T],
+}
+
+// The outcome of a check run: pass, how many values were drawn, and — on
+// a failure — the original failing case and the shrunk minimal one.
+pub struct Report[T] {
+  pass: bool,
+  attempts: i32,
+  failure: Option[T],
+  shrunk: Option[T],
+}
+
+// ---------------------------------------------------------------- scalars --
+
+// Uniform over every u32 bit pattern (0..2^32-1, held as i32).
+pub fn genU32() -> Gen[i32] {
+  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, i32) {
+    let p = random::nextXo(state);
+    (p.0, p.1 as i32)
+  }, shrink: fn(v: i32) -> Array[i32] {
+    let out: Array[i32] = array_new();
+    if v != 0 {
+      out.push(0);
+      out.push(v / 2);
+      out.push(v - 1);
+    }
+    out
+  } }
+}
+
+// Uniform over the full i32 range; shrinks toward 0.
+pub fn genI32() -> Gen[i32] {
+  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, i32) {
+    let p = random::nextXo(state);
+    (p.0, p.1 as i32)
+  }, shrink: fn(v: i32) -> Array[i32] {
+    let out: Array[i32] = array_new();
+    if v < 0 {
+      out.push(-v);
+      out.push(v / 2);
+      out.push(v + 1);
+    } else {
+      if v > 0 {
+        out.push(0);
+        out.push(-v);
+        out.push(v / 2);
+        out.push(v - 1);
+      }
+    }
+    out
+  } }
+}
+
+// Uniform over the full i64 range; shrinks toward 0.
+pub fn genI64() -> Gen[i64] {
+  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, i64) {
+    random::nextXo(state)
+  }, shrink: fn(v: i64) -> Array[i64] {
+    let out: Array[i64] = array_new();
+    if v < 0 {
+      out.push(-v);
+      out.push(v / 2);
+      out.push(v + 1);
+    } else {
+      if v > 0 {
+        out.push(0);
+        out.push(-v);
+        out.push(v / 2);
+        out.push(v - 1);
+      }
+    }
+    out
+  } }
+}
+
+// A bounded, always-finite f64 in [-1e6, 1e6]: 53 random bits scaled, so
+// no NaN and no infinity unless the caller asks (it cannot come up here).
+pub fn genF64() -> Gen[f64] {
+  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, f64) {
+    let p = random::nextF64(state);
+    let scaled = (p.1 - 0.5) * 2000000.0;
+    (p.0, scaled)
+  }, shrink: fn(v: f64) -> Array[f64] {
+    let out: Array[f64] = array_new();
+    if v != 0.0 {
+      out.push(0.0);
+      out.push(v / 2.0);
+      out.push(v - 1.0);
+    }
+    out
+  } }
+}
+
+// True and false, one bit each; shrinks to false.
+pub fn genBool() -> Gen[bool] {
+  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, bool) {
+    let p = random::nextXo(state);
+    (p.0, p.1 % 2 == 0)
+  }, shrink: fn(v: bool) -> Array[bool] {
+    let out: Array[bool] = array_new();
+    if v {
+      out.push(false);
+    }
+    out
+  } }
+}
+
+// A printable, CONSTRUCTIBLE character (U+0020..U+00FF — the string-limit
+// law in the module header); shrinks toward 'a', then space.
+pub fn genChar() -> Gen[char] {
+  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, char) {
+    let p = random::nextIntIn(state, 32i64, 255i64);
+    (p.0, p.1 as i32 as byte as char)
+  }, shrink: fn(v: char) -> Array[char] {
+    let out: Array[char] = array_new();
+    let code = v as i32;
+    if code != 97 {
+      out.push('a');
+    }
+    if code != 32 {
+      out.push(' ');
+    }
+    out
+  } }
+}
+
+// ---------------------------------------------------------------- strings --
+
+// A string of 0..size printable characters; shrinks toward "a", then "",
+// then the first half.
+pub fn genString() -> Gen[string] {
+  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, string) {
+    let cap = if size < 1 {
+      1
+    } else {
+      size
+    };
+    let p = random::nextIntIn(state, 0i64, cap as i64);
+    let mut st = p.0;
+    let n = p.1 as i32;
+    let mut out = "";
+    let mut i = 0;
+    while i < n {
+      let c = random::nextIntIn(st, 32i64, 255i64);
+      st = c.0;
+      out = "${out}${c.1 as i32 as byte as char}";
+      i += 1;
+    }
+    (st, out)
+  }, shrink: fn(v: string) -> Array[string] {
+    let out: Array[string] = array_new();
+    let n = v.chars().len();
+    if n > 1 {
+      out.push("a");
+    }
+    if n > 0 {
+      out.push("");
+      if n > 1 {
+        out.push(text_sub(v, n / 2));
+      }
+    }
+    out
+  } }
+}
+
+// The prefix of `s` of length `k` (std/text's substring law; both bounds
+// clamped, so this is total).
+fn text_sub(s: string, k: i32) -> string {
+  let cs = s.chars();
+  let mut out = "";
+  let mut i = 0;
+  while i < k && i < cs.len() {
+    out = "${out}${cs.get(i)}";
+    i += 1;
+  }
+  out
+}
+
+// ----------------------------------------------------------------- arrays --
+
+// An array of 0..size elements drawn with `elemDraw`; shrinks toward
+// empty, then the first half. Element shrinks are NOT applied recursively
+// (the whole-array shrinks keep the run bounded). The combinator takes the
+// element's draw closure directly: a closure capture is a reference-count
+// bump, so any number of closures share it (the capture discipline the
+// compiler documents).
+pub fn genArray[T](elemDraw: (random::Xo, i32) -> (random::Xo, T)) -> Gen[Array[T]] {
+  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, Array[T]) {
+    let cap = if size < 1 {
+      1
+    } else {
+      size
+    };
+    let p = random::nextIntIn(state, 0i64, cap as i64);
+    let mut st = p.0;
+    let n = p.1 as i32;
+    let out: Array[T] = array_new();
+    let mut i = 0;
+    while i < n {
+      let one = elemDraw(st, size);
+      st = one.0;
+      out.push(one.1);
+      i += 1;
+    }
+    (st, out)
+  }, shrink: fn(v: Array[T]) -> Array[Array[T]] {
+    let out: Array[Array[T]] = array_new();
+    if v.len() > 0 {
+      let e: Array[T] = array_new();
+      out.push(e);
+      let mut e2: Array[T] = array_new();
+      let mut i = 0;
+      while i < v.len() / 2 {
+        e2.push(v.get(i));
+        i += 1;
+      }
+      out.push(e2);
+    }
+    out
+  } }
+}
+
+// ------------------------------------------------------------------ bytes --
+
+// A Bytes buffer of 0..size bytes (0..255 each); shrinks toward empty,
+// then the first half, then one byte shorter — the shape the inflate
+// round-trip property needs to reach minimal failing buffers.
+pub fn genBytes() -> Gen[Bytes] {
+  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, Bytes) {
+    let cap = if size < 1 {
+      1
+    } else {
+      size
+    };
+    let p = random::nextIntIn(state, 0i64, cap as i64);
+    let mut st = p.0;
+    let n = p.1 as i32;
+    let out = bytes_new();
+    let mut i = 0;
+    while i < n {
+      let b = random::nextIntIn(st, 0i64, 255i64);
+      st = b.0;
+      out.push(b.1 as i32);
+      i += 1;
+    }
+    (st, out)
+  }, shrink: fn(v: Bytes) -> Array[Bytes] {
+    let out: Array[Bytes] = array_new();
+    let n = v.len();
+    if n > 0 {
+      out.push(bytes_new());
+      if n > 1 {
+        let mut half = bytes_new();
+        let mut i = 0;
+        while i < n / 2 {
+          half.push(v.get(i));
+          i += 1;
+        }
+        out.push(half);
+        let mut shorter = bytes_new();
+        let mut j = 0;
+        while j < n - 1 {
+          shorter.push(v.get(j));
+          j += 1;
+        }
+        out.push(shorter);
+      }
+    }
+    out
+  } }
+}
+
+// ----------------------------------------------------------------- tuples --
+
+// A fixed-length pair: both sides drawn with the sides' draw closures;
+// shrinks apply the sides' shrink closures to each component. Closure
+// captures, so any number of closures can share them.
+pub fn genPair[A, B](drawA: (random::Xo, i32) -> (random::Xo, A), shrinkA: (A) -> Array[A], drawB: (random::Xo, i32) -> (random::Xo, B), shrinkB: (B) -> Array[B]) -> Gen[(A, B)] {
+  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, (A, B)) {
+    let pa = drawA(state, size);
+    let pb = drawB(pa.0, size);
+    (pb.0, (pa.1, pb.1))
+  }, shrink: fn(v: (A, B)) -> Array[(A, B)] {
+    let out: Array[(A, B)] = array_new();
+    let sa = shrinkA(v.0);
+    let sb = shrinkB(v.1);
+    let mut i = 0;
+    while i < sa.len() {
+      out.push((sa.get(i), v.1));
+      i += 1;
+    }
+    let mut j = 0;
+    while j < sb.len() {
+      out.push((v.0, sb.get(j)));
+      j += 1;
+    }
+    out
+  } }
+}
+
+// ---------------------------------------------------------------- checker --
+
+// The size hint for draw `i` of `iterations`: grows with the run.
+fn sizeAt(i: i32, iterations: i32) -> i32 {
+  if iterations <= 1 {
+    1
+  } else {
+    let tenth = iterations / 10;
+    let grow = if tenth < 1 {
+      1
+    } else {
+      tenth
+    };
+    let s = i / grow + 1;
+    if s > 100 {
+      100
+    } else {
+      s
+    }
+  }
+}
+
+// Shrink `v` to a minimal failing case: take the first failing candidate
+// repeatedly, bounded by 200 steps so a pathological shrink cannot run
+// away.
+fn shrinkTo[T](prop: (T) -> bool, g: Gen[T], v: T) -> T {
+  let mut cur = v;
+  let mut steps = 0;
+  let mut moving = true;
+  while moving && steps < 200 {
+    moving = false;
+    let cands = g.shrink(cur);
+    let mut i = 0;
+    while i < cands.len() && !moving {
+      let c = cands.get(i);
+      if !prop(c) {
+        cur = c;
+        moving = true;
+        steps += 1;
+      }
+      i += 1;
+    }
+  }
+  cur
+}
+
+// Run the property: `iterations` seeded draws, each checked; on the first
+// failure, shrink. Same seed, same run, same report — exactly
+// reproducible.
+pub fn check[T](prop: (T) -> bool, g: Gen[T], iterations: i32, seed: i64) -> Report[T] {
+  let mut st = random::xoshiro256new(seed);
+  let mut i = 0;
+  let noneV: Option[T] = Option::None;
+  let mut report = Report { pass: true, attempts: 0, failure: noneV, shrunk: noneV };
+  while i < iterations {
+    let size = sizeAt(i, iterations);
+    let drawn = g.draw(st, size);
+    st = drawn.0;
+    let v = drawn.1;
+    report = Report { pass: report.pass, attempts: report.attempts + 1, failure: report.failure, shrunk: report.shrunk };
+    if !prop(v) {
+      let minimal = shrinkTo(prop, g, v);
+      let someF: Option[T] = Option::Some(v);
+      let someS: Option[T] = Option::Some(minimal);
+      let failed = Report { pass: false, attempts: report.attempts, failure: someF, shrunk: someS };
+      return failed;
+    }
+    i += 1;
+  }
+  report
+}
