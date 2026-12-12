@@ -290,6 +290,12 @@ export interface IrFunc {
   wasmRet: WasmVal | "none";
   body: IrInstr[];
   /**
+   * True for a root-module `pub fn`: the emitter exports the function under
+   * its own name and roots the dead-code walk at it, next to `main`. Closure
+   * bodies, thunks, methods and monomorphized instances never carry it.
+   */
+  exported?: boolean;
+  /**
    * Source span of the declaration's name, when this function was lowered
    * from a checked module (closure thunks have none). Lets RC-balance
    * diagnostics point at the offending function instead of the file start.
@@ -387,10 +393,11 @@ export const STRING_POOL_BASE = 4096;
  * word order below is written index/length/offset-first and kind last, so a
  * host that reads kind != 0 sees a complete record.
  *
- *   +0  kind:   0 = none pending, 1 = index out of bounds
+ *   +0  kind:   0 = none pending, 1 = index out of bounds, 2 = out of memory
  *               (future kinds share the shape: one kind word, three operands)
  *   +4  index:  i32 — the offending index as the bits the program computed
- *               (a negative index reads back negative through Int32)
+ *               (a negative index reads back negative through Int32); for
+ *               kind 2, the allocation size that did not fit, in bytes
  *   +8  length: u32 — the collection length the check compared against
  *  +12  offset: u32 — 0-based byte offset of the failing access in the source
  *               the compiler was given (the composite source for multi-file
@@ -410,6 +417,13 @@ export const TRAP_RECORD_SIZE = 24;
 /** Trap kinds. Zero is "nothing pending"; the writer stores the kind last. */
 export const TRAP_KIND_NONE = 0;
 export const TRAP_KIND_INDEX_OOB = 1;
+/**
+ * Out of memory: the allocator's grow path filled the record just before
+ * trapping. The record's `index` field carries the allocation size that did
+ * not fit, in bytes; `length` and `offset` stay 0 (an allocation has no
+ * source position today — the trap sites live in shared runtime helpers).
+ */
+export const TRAP_KIND_OOM = 2;
 /**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry

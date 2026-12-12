@@ -587,6 +587,83 @@ function notATypeName(traits: Map<string, TraitDecl>, name: string, place: strin
   return `'${name}' is a trait, not a type${place}: ${object}${bound}`;
 }
 
+/**
+ * The scalar types an exported function may pass and return this milestone:
+ * the wasm-native values a host can hand over the boundary with no mapping
+ * layer. Unit is allowed as a result (an export may return nothing), not as a
+ * parameter. Strings, arrays, structs and the rest arrive with the interop
+ * layer; until then the checker rejects an export whose signature leaves
+ * this set, naming the offending type.
+ */
+const EXPORTABLE_PARAM_NAMES: ReadonlySet<string> = new Set(["i32", "i64", "f32", "f64", "byte", "bool"]);
+const EXPORTABLE_RESULT_NAMES: ReadonlySet<string> = new Set([
+  "i32",
+  "i64",
+  "f32",
+  "f64",
+  "byte",
+  "bool",
+  "unit",
+]);
+
+/** Names the compiled module itself exports; a user function cannot shadow them. */
+const RESERVED_EXPORT_NAMES: ReadonlySet<string> = new Set(["memory", "__rho_live_objects", "_start"]);
+
+/** The prefix of every "this export shape is not supported yet" diagnostic. */
+function exportRestriction(name: string, what: string): string {
+  return `exported function '${name}' ${what}`;
+}
+
+/**
+ * The checks every root-module `pub fn` must pass before it becomes a wasm
+ * export: the signature stays inside the exportable scalar set and the name
+ * does not collide with the module's own exports. Only the type errors and
+ * the name collision are reported here; the caller has already rejected the
+ * generic form.
+ */
+function exportSignatureDiagnostics(
+  checker: Checker,
+  name: string,
+  nameSpan: Span,
+  params: { type: RhoType; nameSpan: Span }[],
+  returnType: RhoType,
+): void {
+  if (RESERVED_EXPORT_NAMES.has(name)) {
+    checker.error(
+      exportRestriction(name, "collides with a name the compiled module exports; pick another"),
+      nameSpan,
+      "E0201",
+    );
+  }
+  for (const param of params) {
+    if (param.type.kind === "error") continue;
+    const ok = param.type.kind === "prim" && EXPORTABLE_PARAM_NAMES.has(param.type.name);
+    if (!ok) {
+      checker.error(
+        exportRestriction(
+          name,
+          `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte and bool so far`,
+        ),
+        param.nameSpan,
+        "E0201",
+      );
+    }
+  }
+  if (returnType.kind !== "error") {
+    const ok = returnType.kind === "prim" && EXPORTABLE_RESULT_NAMES.has(returnType.name);
+    if (!ok) {
+      checker.error(
+        exportRestriction(
+          name,
+          `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool and unit so far`,
+        ),
+        nameSpan,
+        "E0201",
+      );
+    }
+  }
+}
+
 /** Builtin method names, for the "method values are not supported" diagnostic. */
 const BUILTIN_METHOD_NAMES = new Set([
   "push",
@@ -2151,6 +2228,9 @@ class Checker {
       // Generic function template: not callable directly; monomorphized per
       // call site with inferred type arguments.
       if (this.isGenericDecl(decl.typeParams)) {
+        if (decl.isPub && !decl.name.includes("::")) {
+          this.error(exportRestriction(decl.name, "must not be generic — monomorphization happens per call site, and an export has none"), decl.nameSpan, "E0201");
+        }
         if (this.functions.has(decl.name) || this.genericFns.has(decl.name)) {
           this.error(`function '${decl.name}' is already defined`, decl.nameSpan);
           continue;
@@ -2250,6 +2330,15 @@ class Checker {
         returnType,
         declSpan: decl.span,
       };
+      // `pub fn` marks a module export — but only in the root module. An
+      // imported module's items carry the `module::` prefix from the
+      // flattener; its `pub` stays inert (the importing program decides what
+      // is reachable), which is what lets library sources like std mark their
+      // public surface freely.
+      if (decl.isPub && !decl.name.includes("::")) {
+        exportSignatureDiagnostics(this, decl.name, decl.nameSpan, params, returnType);
+        sig.isExport = true;
+      }
       this.functions.set(decl.name, sig);
       this.fnDecls.set(decl.name, decl);
       this.fnOrder.push(decl.name);
@@ -5075,18 +5164,45 @@ class Checker {
     // Unreachable arms: any unguarded arm whose values are all taken by the
     // unguarded arms before it. A guarded arm is never reported unreachable
     // (its guard may be false) and never makes a later arm unreachable.
+    //
+    // One linear pass carries incremental state instead of re-running
+    // `patternCovers` over a sliced copy of every earlier arm (the pairwise
+    // form is O(n^2) in arm count and dominated large integer-dispatch
+    // matches). The state keeps the exact split of questions the pairwise
+    // form could ask: a top-level `_`/binding arm sets `sawTopTotal` (the
+    // dedicated wording, checked first, exactly as before); an or-pattern
+    // with a `_`/binding alternative sets `sawAltTotal` (such a coverer takes
+    // every value of any column); an arm that `fieldFullyCovers` the
+    // scrutinee sets `sawColumnTotal` (only `_`/binding targets consult
+    // whole-column coverage); literal and range keys go into sets; variant
+    // and struct coverers land in per-shape buckets. A variant/struct target
+    // still compares pairwise within its bucket — structural cover checks
+    // are inherently pairwise within one shape and distinct-variant matches
+    // are the rare case; the hot literal-dispatch shape is O(1) per arm and
+    // never enters them.
+    const st: UnreachableState = {
+      sawTopTotal: false,
+      sawAltTotal: false,
+      sawColumnTotal: false,
+      seenLit: new Set(),
+      seenRange: new Set(),
+      variantBuckets: new Map(),
+      structBuckets: new Map(),
+    };
     for (let i = 0; i < expr.arms.length; i++) {
       const info = infos[i]!;
       if (info.kind === "guarded") continue;
-      const earlier = infos.slice(0, i).filter((e) => e.kind !== "guarded");
-      if (earlier.some((e) => e.kind === "wildcard" || e.kind === "bind")) {
+      if (st.sawTopTotal) {
         this.warning(
           "unreachable match arm: a previous arm already matches everything",
           expr.arms[i]!.pattern.span,
         );
-      } else if (coveredByAny(info, earlier, scrutineeType)) {
+      } else if (unreachableByEarlier(info, scrutineeType, st)) {
         this.warning("unreachable match arm", expr.arms[i]!.pattern.span);
       }
+      // A warned arm still folds into the state: the pairwise form kept it
+      // in the earlier set for the arms after it.
+      foldCoverer(info, scrutineeType, st, true);
     }
 
     // Exhaustiveness. Guards, range patterns and float literals never
@@ -6131,9 +6247,157 @@ function withLegacyBinding(info: Extract<PatternInfo, { kind: "variant" }>): Pat
   return info;
 }
 
-/** Whether `info` is fully covered by any of the patterns in `earlier`. */
-function coveredByAny(info: PatternInfo, earlier: PatternInfo[], type: RhoType): boolean {
-  return earlier.some((prev) => patternCovers(prev, info, type));
+/**
+ * Incremental state for the one-pass unreachable-arm warning in
+ * `checkMatchExpr`. Each field mirrors a question the pairwise
+ * `patternCovers`/`coveredByAny` form could ask about the earlier arms, so a
+ * single forward pass answers every check the pairwise form could without
+ * re-walking the arm prefix per arm:
+ *
+ *  - `sawTopTotal`: an earlier top-level `_`/binding arm exists. Every later
+ *    unguarded arm gets the dedicated "already matches everything" wording;
+ *    it outranks the plain unreachable check, exactly as before. Only
+ *    top-level arms count — an or-pattern arm has kind `or` even when an
+ *    alternative is a `_`.
+ *  - `sawAltTotal`: an earlier or-pattern arm has a `_`/binding alternative
+ *    (through nested ors). Such a coverer reaches its wildcard alternative
+ *    for every target shape, so it takes every value of any column and every
+ *    later unguarded arm is unreachable.
+ *  - `sawColumnTotal`: an earlier top-level arm satisfies `fieldFullyCovers`
+ *    against the scrutinee type — a jointly-total or-pattern (`Some(_) |
+ *    None`, `true | false`), a full single-variant enum pattern, a full
+ *    struct pattern. Only `_`/binding targets consult whole-column coverage,
+ *    which is exactly where `patternCovers` calls `fieldFullyCovers`.
+ *  - `seenLit` / `seenRange`: keys of earlier literal/range arms and of
+ *    or-alternatives (recursively); a literal target is covered iff its key
+ *    was seen, ranges likewise, since `patternCovers` answers plain key
+ *    equality for those shapes. Keys are identity strings (`"i32:5"`), so
+ *    Set membership is the same `===` comparison the pairwise form used.
+ *  - `variantBuckets` / `structBuckets`: earlier coverer patterns of the same
+ *    top-level shape, keyed by def identity — the same identity comparison
+ *    `patternCovers` performs — with or-alternatives decomposed into them. A
+ *    variant/struct target falls back to pairwise `patternCovers` inside its
+ *    bucket: structural cover checks are inherently pairwise within one
+ *    shape and distinct-variant arms are the rare case, while the hot
+ *    literal-dispatch shape never enters them. An or-target needs no bucket:
+ *    every non-wildcard coverer shape answers false against an or target, so
+ *    only the total flags above can cover it, as in the pairwise form.
+ */
+interface UnreachableState {
+  sawTopTotal: boolean;
+  sawAltTotal: boolean;
+  sawColumnTotal: boolean;
+  seenLit: Set<string>;
+  seenRange: Set<string>;
+  variantBuckets: Map<EnumDef, PatternInfo[][]>;
+  structBuckets: Map<StructDef, PatternInfo[]>;
+}
+
+/** The bucket of earlier variant coverers for `def`'s `variantIndex` slot. */
+function variantBucket(st: UnreachableState, def: EnumDef, variantIndex: number): PatternInfo[] {
+  let perVariant = st.variantBuckets.get(def);
+  if (perVariant === undefined) {
+    perVariant = def.variants.map(() => []);
+    st.variantBuckets.set(def, perVariant);
+  }
+  return perVariant[variantIndex]!;
+}
+
+/**
+ * Fold one unguarded coverer pattern into `st` so later arms can ask whether
+ * it takes them. `type` is the column type the pattern matches against (the
+ * scrutinee type at top level; payload/field types never reach a top-level
+ * fold) — only the `fieldFullyCovers` probe reads it. Or-alternatives
+ * decompose recursively: `patternCovers` answers an or coverer by scanning
+ * its alternatives, so recording each alternative where its own shape belongs
+ * reproduces those answers exactly. An arm that was already warned still
+ * folds, because the pairwise form kept it in the earlier set.
+ */
+function foldCoverer(info: PatternInfo, type: RhoType, st: UnreachableState, topLevel: boolean): void {
+  switch (info.kind) {
+    case "wildcard":
+    case "bind":
+      // A top-level `_`/binding triggers the dedicated wording for every
+      // later arm; the same shape nested in an or merely covers everything.
+      if (topLevel) st.sawTopTotal = true;
+      else st.sawAltTotal = true;
+      return;
+    case "lit":
+      st.seenLit.add(info.key);
+      return;
+    case "range":
+      st.seenRange.add(info.key);
+      return;
+    case "variant":
+      variantBucket(st, info.def, info.variantIndex).push(info);
+      // `sawColumnTotal` only mirrors `fieldFullyCovers` calls on top-level
+      // arms — the only shapes the pairwise form ever passed to it as
+      // coverers (nested alternatives act through `patternCovers` recursion
+      // instead, i.e. through the buckets).
+      if (topLevel && fieldFullyCovers(info, type)) st.sawColumnTotal = true;
+      return;
+    case "struct": {
+      let bucket = st.structBuckets.get(info.def);
+      if (bucket === undefined) {
+        bucket = [];
+        st.structBuckets.set(info.def, bucket);
+      }
+      bucket.push(info);
+      if (topLevel && fieldFullyCovers(info, type)) st.sawColumnTotal = true;
+      return;
+    }
+    case "or":
+      if (topLevel && fieldFullyCovers(info, type)) st.sawColumnTotal = true;
+      for (const alt of info.alts) foldCoverer(alt, type, st, false);
+      return;
+    case "guarded":
+      // Guarded arms never fold: they are skipped before this call, and no
+      // nested pattern is ever guarded.
+      return;
+  }
+}
+
+/**
+ * Whether the unguarded arm `info` is entirely taken by the earlier unguarded
+ * arms recorded in `st` — the one-pass equivalent of the pairwise
+ * `coveredByAny(info, earlier)` for a non-top-total earlier set (the
+ * "previous arm matches everything" case is `sawTopTotal`, checked by the
+ * caller first). Literal/range targets answer from the key sets, `_`/binding
+ * targets from `sawColumnTotal`, or-targets from the total flags alone, and
+ * variant/struct targets from pairwise `patternCovers` within their bucket —
+ * every check the pairwise form could answer true is still performed, and
+ * the checks skipped are exactly those `patternCovers` answers false on by
+ * shape mismatch.
+ */
+function unreachableByEarlier(info: PatternInfo, type: RhoType, st: UnreachableState): boolean {
+  // An earlier or-pattern with a `_`/binding alternative takes every value of
+  // any column, whatever shape this target has (for `_`/binding targets that
+  // is `fieldFullyCovers` answering true, for every other shape it is the
+  // wildcard alternative answering true in `patternCovers`).
+  if (st.sawAltTotal) return true;
+  switch (info.kind) {
+    case "wildcard":
+    case "bind":
+      return st.sawColumnTotal;
+    case "lit":
+      return st.seenLit.has(info.key);
+    case "range":
+      return st.seenRange.has(info.key);
+    case "variant": {
+      const bucket = st.variantBuckets.get(info.def)?.[info.variantIndex];
+      return bucket !== undefined && bucket.some((c) => patternCovers(c, info, type));
+    }
+    case "struct": {
+      const bucket = st.structBuckets.get(info.def);
+      return bucket !== undefined && bucket.some((c) => patternCovers(c, info, type));
+    }
+    case "or":
+      // Only a wildcard coverer can take an or-target, and wildcards are
+      // exactly `sawTopTotal`/`sawAltTotal`, checked before this point.
+      return false;
+    case "guarded":
+      return false; // unreachable: guarded arms are skipped as targets
+  }
 }
 
 /**
@@ -6504,6 +6768,23 @@ export function checkModule(
 ): CheckResult {
   const checker = new Checker();
   checker.diagnostics.push(...parseDiagnostics);
+
+  // `pub` currently marks one thing: an exported top-level function. On any
+  // other root-module item it is a clear "not supported yet" — a diagnostic,
+  // not a parse error, so the rest of the module still checks. Imported
+  // modules (their names carry the `module::` prefix) keep `pub` inert: it is
+  // their public-surface notation and says nothing about this program's
+  // exports.
+  for (const item of module.items) {
+    if (item.kind === "FnDecl" || item.kind === "ImportDecl") continue;
+    if (!("isPub" in item) || !item.isPub) continue;
+    if (item.name.includes("::")) continue;
+    checker.error(
+      `'pub' on a ${item.kind === "StructDecl" ? "struct" : item.kind === "EnumDecl" ? "enum" : "trait"} is not supported yet — 'pub' currently marks exported top-level functions only`,
+      item.nameSpan,
+      "E0201",
+    );
+  }
 
   checker.collectTypeNames(module);
   checker.collectTypeBodies(module);

@@ -547,18 +547,19 @@ interface WasmtimeRun {
  * `rho run` and `rho test` share. The module exports a `_start` WASI-command
  * wrapper that calls main and relays its result through proc_exit, so
  * `wasmtime run` makes the process exit status main()'s return, the way the
- * in-process path relays it too. `-W unknown-imports-trap` links the
- * allocator's `rho.oom` import — wasmtime has no host hooks to bind it to,
- * and a run that ends normally never calls it; if it does fire, the trap is
- * wasmtime's way of reporting the failed allocation. With `capture`, what the
- * module writes to stdout is collected instead of passed through.
+ * in-process path relays it too. No linker flags: the modules the CLI builds
+ * import only standard WASI — out of memory reports through the trap record
+ * and a trap, and nothing in the `rho` namespace exists to link — so a plain
+ * `wasmtime run` is the contract this path verifies on every run. With
+ * `capture`, what the module writes to stdout is collected instead of passed
+ * through.
  */
 function runWithWasmtime(wasm: Uint8Array<ArrayBuffer>, capture: boolean): WasmtimeRun {
   const dir = mkdtempSync(join(tmpdir(), "rho-run-"));
   const wasmPath = join(dir, "module.wasm");
   try {
     writeFileSync(wasmPath, wasm);
-    const proc = spawnSync("wasmtime", ["run", "-W", "unknown-imports-trap", wasmPath], {
+    const proc = spawnSync("wasmtime", ["run", wasmPath], {
       stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
       encoding: "utf8",
     });

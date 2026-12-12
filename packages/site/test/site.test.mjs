@@ -151,7 +151,12 @@ describe("built website", () => {
     // and the conservativeness-exclusion pass that elides checks for
     // provably-in-bounds loops. The compiler pays ~2 KB so every module is
     // memory-safe at its own access sites.
-    assert.ok(gzipKb("compiler.js") < 86, "compiler.js grew past its budget");
+    // 86 -> 88: a host can call the module — `pub fn` exports with checked
+    // signatures, the build-time EmitOptions (OOM trap record or hook,
+    // initial/maximum/fixed memory), the standard `name` section and rho's
+    // `rho_abi` section, and the unconditional `rho.oom` import retired (a
+    // default-built module now loads with an empty import object).
+    assert.ok(gzipKb("compiler.js") < 88, "compiler.js grew past its budget");
   });
 });
 

@@ -786,6 +786,15 @@ export interface FnSignature {
   returnType: RhoType;
   declSpan: Span;
   /**
+   * True for a `pub fn` declared at the top level of the root module: the
+   * function is exported from the compiled module and roots the dead-code
+   * walk (see emitWasm). Set only by the top-level signature collection —
+   * impl methods and monomorphized instances are never exports, and `pub`
+   * inside an imported module stays inert (its items are only reachable
+   * through the importing program).
+   */
+  isExport?: boolean;
+  /**
    * When the function is a method that comes from a `trait` impl block, the
    * declaring trait's name; undefined for inherent methods and plain
    * functions. The checker uses this to require a matching bound when a trait

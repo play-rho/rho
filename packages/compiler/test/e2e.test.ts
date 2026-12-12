@@ -8,6 +8,8 @@ import {
   instantiateRho,
   RhoExit,
   RhoOOM,
+  TRAP_RECORD_ADDR,
+  TRAP_KIND_OOM,
 } from "../src/index.js";
 
 // A compiled module with a `main` imports `proc_exit` for its generated
@@ -1354,26 +1356,50 @@ describe("read_line (stdin)", () => {
     assert.equal(value, 0);
   });
 
-  it("imports rho.oom, then fd_write before fd_read, and proc_exit for a main's _start", async () => {
+  it("imports only WASI, ordered fd_write before fd_read then proc_exit, and rho.oom never by default", async () => {
+    // rho.oom left the default build: OOM reports through the trap record, so
+    // a quiet program (no print, no read, no allocation) imports nothing at
+    // all, and everything here is standard WASI a plain engine provides.
     const quiet = compile("fn main() -> i32 { 0 }");
     const printing = compile(`fn main() -> i32 { print("x"); 0 }`);
     const reading = compile("fn main() -> i32 { read_line(); 0 }");
     const both = compile(`fn main() -> i32 { let line = read_line(); print(line); str_len(line) }`);
     assert.deepEqual(
       WebAssembly.Module.imports(new WebAssembly.Module(quiet.wasm!.slice())).map((i) => i.name),
-      ["oom", "proc_exit"],
+      ["proc_exit"],
     );
     assert.deepEqual(
       WebAssembly.Module.imports(new WebAssembly.Module(printing.wasm!.slice())).map((i) => i.name),
-      ["oom", "fd_write", "proc_exit"],
+      ["fd_write", "proc_exit"],
     );
     assert.deepEqual(
       WebAssembly.Module.imports(new WebAssembly.Module(reading.wasm!.slice())).map((i) => i.name),
-      ["oom", "fd_read", "proc_exit"],
+      ["fd_read", "proc_exit"],
     );
     assert.deepEqual(
       WebAssembly.Module.imports(new WebAssembly.Module(both.wasm!.slice())).map((i) => i.name),
-      ["oom", "fd_write", "fd_read", "proc_exit"],
+      ["fd_write", "fd_read", "proc_exit"],
+    );
+    // Hook mode is the opt-in path that brings rho.oom back, ahead of WASI.
+    const hook = compile("fn main() -> i32 { 0 }", {
+      build: { oom: "hook", initialPages: 2 },
+    });
+    assert.deepEqual(
+      WebAssembly.Module.imports(new WebAssembly.Module(hook.wasm!.slice())).map(
+        (i) => `${i.module}.${i.name}`,
+      ),
+      // Nothing allocates, so even hook mode leaves rho.oom out.
+      ["wasi_snapshot_preview1.proc_exit"],
+    );
+    const hookAlloc = compile(
+      "fn main() -> i32 { let a: Array[i32] = array_new(); a.push(1); a.len() }",
+      { build: { oom: "hook" } },
+    );
+    assert.deepEqual(
+      WebAssembly.Module.imports(new WebAssembly.Module(hookAlloc.wasm!.slice())).map(
+        (i) => `${i.module}.${i.name}`,
+      ),
+      ["rho.oom", "wasi_snapshot_preview1.proc_exit"],
     );
 
     // And the both module runs: the line is printed and its length returned.
@@ -1441,9 +1467,9 @@ describe("print of a primitive writes digits straight to the host", () => {
     const names = WebAssembly.Module.imports(new WebAssembly.Module(result.wasm!.slice())).map(
       (i) => i.name,
     );
-    // fd_write comes with the direct helper; the string-printing twin and the
-    // allocator stay out (no heap string is ever built).
-    assert.deepEqual(names, ["oom", "fd_write", "proc_exit"]);
+    // fd_write comes with the direct helper; the string-printing twin stays
+    // out (no heap string is ever built), and no rho.oom exists to import.
+    assert.deepEqual(names, ["fd_write", "proc_exit"]);
   });
 
   it("i64's minimum formats as -9223372036854775808 through interpolation too", async () => {
@@ -1595,7 +1621,16 @@ describe("the `_start` WASI-command wrapper", () => {
     );
     assert.deepEqual(
       WebAssembly.Module.imports(mod).map((i) => `${i.module}.${i.name}`),
-      ["rho.oom", "wasi_snapshot_preview1.proc_exit"],
+      ["wasi_snapshot_preview1.proc_exit"],
+    );
+    // A unit main's `_start` wrapper never calls proc_exit, so a quiet
+    // unit-main program is the zero-import program build.
+    const unit = compile("fn main() { 0; }");
+    assert.deepEqual(
+      WebAssembly.Module.imports(new WebAssembly.Module(unit.wasm!.slice())).map(
+        (i) => `${i.module}.${i.name}`,
+      ),
+      [],
     );
   });
 });
@@ -2177,8 +2212,9 @@ describe("out-of-memory handling", () => {
     assert.fail("no memory section found");
   };
 
-  const growPastOnePage = () =>
-    compile(`
+  const growPastOnePage = (build?: { oom: "hook" }) =>
+    compile(
+      `
       fn main() -> i32 {
         let a: Array[i32] = array_new();
         let mut i = 0;
@@ -2188,20 +2224,39 @@ describe("out-of-memory handling", () => {
         }
         a.len()
       }
-    `);
-
-  it("imports rho.oom in every module, ahead of the WASI imports", () => {
-    const quiet = compile("fn main() -> i32 { 0 }");
-    const imports = WebAssembly.Module.imports(new WebAssembly.Module(quiet.wasm!.slice())).map(
-      (i) => `${i.module}.${i.name}`,
+    `,
+      build ? { build } : undefined,
     );
-    assert.deepEqual(imports, ["rho.oom", "wasi_snapshot_preview1.proc_exit"]);
-  });
 
-  it("surfaces a failed memory grow as RhoOOM('out of memory') from main()", async () => {
+  it("surfaces a failed memory grow as a trap carrying the kind-2 record in the default build", async () => {
+    // Default build: no rho.oom import exists, so the allocator fills the
+    // fixed trap record (kind 2, the refused allocation size) and traps.
+    // Any host reads the record from the exported memory after the trap.
     const result = growPastOnePage();
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const instance = await instantiateRho(capMemoryAtOnePage(result.wasm!).slice());
+    assert.throws(
+      () => (instance.exports["main"] as () => number)(),
+      /unreachable/,
+      "a failed memory grow must trap in the default build",
+    );
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const record = new DataView(memory.buffer).getInt32(TRAP_RECORD_ADDR, true);
+    const size = new DataView(memory.buffer).getInt32(TRAP_RECORD_ADDR + 4, true);
+    assert.equal(record, TRAP_KIND_OOM, "the trap record names out of memory");
+    assert.ok(size > 0, "the record carries the allocation size that did not fit");
+    // The allocation that refused is one element slot, not a whole page.
+    assert.ok(size <= 65536, `the recorded size is an allocation size, got ${size}`);
+  });
+
+  it("surfaces a failed memory grow as RhoOOM('out of memory') from main() in hook mode", async () => {
+    // Opt-in `oom: "hook"` restores the catchable error: the allocator calls
+    // the imported rho.oom and the host shim throws RhoOOM.
+    const result = growPastOnePage({ oom: "hook" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(capMemoryAtOnePage(result.wasm!).slice(), () => {}, () => null, {
+      oomHook: true,
+    });
     assert.throws(
       () => (instance.exports["main"] as () => number)(),
       (err: unknown) => err instanceof RhoOOM && err.message === "out of memory",
@@ -2209,21 +2264,35 @@ describe("out-of-memory handling", () => {
     );
   });
 
-  it("leaves the aborted instance unusable: calling main again throws again instead of resuming", async () => {
-    // The host throw unwinds through the wasm frame, so the aborted run has
-    // no state to resume from; the contract is that the instance is dead and
+  it("leaves the aborted instance unusable: calling main again aborts again instead of resuming", async () => {
+    // The abort unwinds through the wasm frame, so the aborted run has no
+    // state to resume from; the contract is that the instance is dead and
     // the embedder compiles/instantiates afresh. Pin the observable half of
     // that: re-entry does not limp on — the very next allocation refuses the
     // same way (the bump pointer sits at the cap with the working set still
-    // on the heap), so a second call ends in RhoOOM again, never in a
-    // partial result.
+    // on the heap), so a second call aborts again, never returns a partial
+    // result. Pinned in both reporting modes.
     const result = growPastOnePage();
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    const instance = await instantiateRho(capMemoryAtOnePage(result.wasm!).slice());
-    const main = instance.exports["main"] as () => number;
-    assert.throws(() => main(), RhoOOM, "the first run must abort with RhoOOM");
+
+    const trapped = await instantiateRho(capMemoryAtOnePage(result.wasm!).slice());
+    const mainTrap = trapped.exports["main"] as () => number;
+    assert.throws(() => mainTrap(), /unreachable/, "the first run must abort");
     assert.throws(
-      () => main(),
+      () => mainTrap(),
+      /unreachable/,
+      "a second call on the aborted instance must abort again, not resume",
+    );
+
+    const hookResult = growPastOnePage({ oom: "hook" });
+    assert.equal(hookResult.ok, true, JSON.stringify(hookResult.diagnostics));
+    const hooked = await instantiateRho(capMemoryAtOnePage(hookResult.wasm!).slice(), () => {}, () => null, {
+      oomHook: true,
+    });
+    const mainHook = hooked.exports["main"] as () => number;
+    assert.throws(() => mainHook(), RhoOOM, "the first run must abort with RhoOOM");
+    assert.throws(
+      () => mainHook(),
       RhoOOM,
       "a second call on the aborted instance must throw again, not resume",
     );

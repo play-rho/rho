@@ -14,6 +14,8 @@ export const enum ValType {
 }
 
 export const enum SectionId {
+  /** Custom sections (the `name` section, rho's `rho_abi`) — id 0. */
+  Custom = 0,
   Type = 1,
   Import = 2,
   Function = 3,

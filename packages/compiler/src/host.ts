@@ -1,16 +1,20 @@
 /**
  * Host side of the calls a rho module can import: the WASI preview1
  * `fd_write`, which a program uses when it writes output; `fd_read`, which a
- * program uses when it reads input with `read_line()`; `proc_exit`, which the
- * module's generated `_start` wrapper uses to relay `main()`'s return value as
- * the process exit status; and the compiler's own `rho.oom`, which the module's
- * allocator calls when linear memory cannot grow further.
+ * program uses when it reads input with `read_line()`; and `proc_exit`, which
+ * the module's generated `_start` wrapper uses to relay `main()`'s return
+ * value as the process exit status. The compiler's own `rho.oom` — which a
+ * module built with `oom: "hook"` imports so its allocator can raise a
+ * catchable `RhoOOM` instead of trapping — is opt-in here, because modules do
+ * not require it: the default build reports out of memory through the trap
+ * record and needs no import at all.
  *
- * Every module imports `rho.oom` — allocating is not optional — and a module
- * with a `main` also imports `proc_exit`. A module that neither prints nor
- * reads imports nothing else, and a library module imports only `rho.oom`. The
- * compiler package stays free of Node-only APIs, so the text is handed to a
- * callback and the input bytes come from one.
+ * A module with a `main` imports `proc_exit`, `fd_write` when it prints,
+ * `fd_read` when it reads. A module that neither prints nor reads imports
+ * nothing else, and a default-built module that cannot allocate imports
+ * nothing at all — it loads with an empty import object. The compiler package
+ * stays free of Node-only APIs, so the text is handed to a callback and the
+ * input bytes come from one.
  */
 
 /**
@@ -64,11 +68,14 @@ const EBADF = 8;
  * optional: without it the module gets no `fd_read` import to bind, so a
  * module that reads input cannot instantiate — pass a source (an
  * end-of-input source is `() => null`) whenever the program may call
- * `read_line()`.
+ * `read_line()`. `oomHook` is false by default, so a default-built module —
+ * which imports no `rho.oom` — instantiates with no `rho` namespace at all;
+ * pass true only for a module built with `oom: "hook"`.
  */
 export function wasiImports(
   write: WasiWrite,
   read?: WasiRead,
+  opts?: { oomHook?: boolean },
 ): {
   imports: WebAssembly.Imports;
   attach: (instance: WebAssembly.Instance) => void;
@@ -167,13 +174,20 @@ export function wasiImports(
     },
     imports: {
       wasi_snapshot_preview1: wasi,
-      rho: {
-        // The allocator hits this when memory.grow refuses; the throw ends the
-        // run the way proc_exit ends it — never returning to the module.
-        oom(): never {
-          throw new RhoOOM();
-        },
-      },
+      // `rho.oom` only when asked: default-built modules import nothing in
+      // the `rho` namespace, so an empty import object works everywhere.
+      ...(opts?.oomHook === true
+        ? {
+            rho: {
+              // The allocator hits this when memory.grow refuses; the throw
+              // ends the run the way proc_exit ends it — never returning to
+              // the module.
+              oom(): never {
+                throw new RhoOOM();
+              },
+            },
+          }
+        : {}),
     },
   };
 }
@@ -183,15 +197,19 @@ export function wasiImports(
  * bytes it reads with `read_line()` come from `read`, whose default is an
  * end-of-input source, so a program that reads stdin sees it as empty unless
  * a source is given. Calling the module's `_start` export ends the run by
- * throwing `RhoExit`, carrying the status `main()` returned, and a program
- * that allocates past the memory limit ends it by throwing `RhoOOM`.
+ * throwing `RhoExit`, carrying the status `main()` returned. A default-built
+ * program that allocates past its memory limit ends the call by trapping
+ * (with the kind-2 record in its exported memory); pass `oomHook: true` for
+ * a module built with `oom: "hook"`, whose allocation failure throws
+ * `RhoOOM` instead.
  */
 export async function instantiateRho(
   wasm: BufferSource,
   write: WasiWrite = () => {},
   read: WasiRead = () => null,
+  opts?: { oomHook?: boolean },
 ): Promise<WebAssembly.Instance> {
-  const host = wasiImports(write, read);
+  const host = wasiImports(write, read, opts);
   const { instance } = await WebAssembly.instantiate(wasm, host.imports);
   host.attach(instance);
   return instance;

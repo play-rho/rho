@@ -423,6 +423,131 @@ describe("match: literal scrutinees", () => {
   });
 });
 
+describe("match: unreachable arm analysis", () => {
+  /** The { message, start, end } view of the warning diagnostics of `source`. */
+  function warningsWithSpans(source: string): { message: string; start: number; end: number }[] {
+    const res = check(source);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    return res.diagnostics
+      .filter((d) => d.severity === "warning")
+      .map((d) => ({ message: d.message, start: d.start, end: d.end }));
+  }
+
+  it("warns on the second of two identical literal arms only, on its pattern span", () => {
+    const source = [
+      "fn f(n: i32) -> i32 {",
+      "  match n {",
+      "    3 => 1,",
+      "    3 => 2,",
+      "    _ => 0,",
+      "  }",
+      "}",
+      "fn main() -> i32 { f(3) }",
+    ].join("\n");
+    const warns = warningsWithSpans(source);
+    assert.equal(warns.length, 1, JSON.stringify(warns));
+    assert.equal(warns[0]!.message, "unreachable match arm");
+    const start = source.indexOf("3 => 2");
+    // The span is the duplicated `3` pattern of the second arm.
+    assert.deepEqual(warns[0], { message: "unreachable match arm", start, end: start + 1 });
+  });
+
+  it("uses the previous-arm wording for every arm after a catch-all", () => {
+    const source = [
+      "fn f(n: i32) -> i32 {",
+      "  match n {",
+      "    _ => 1,",
+      "    2 => 3,",
+      "    4 => 5,",
+      "  }",
+      "}",
+      "fn main() -> i32 { f(2) }",
+    ].join("\n");
+    const warns = warningsWithSpans(source);
+    assert.equal(warns.length, 2, JSON.stringify(warns));
+    const wording = "unreachable match arm: a previous arm already matches everything";
+    const at = (text: string) => {
+      const start = source.indexOf(text);
+      return { message: wording, start, end: start + 1 };
+    };
+    assert.deepEqual(warns, [at("2 => 3"), at("4 => 5")]);
+  });
+
+  it("keeps the plain wording after an or-pattern with a wildcard alternative", () => {
+    // No top-level catch-all exists, so the later arm must get the plain
+    // "unreachable match arm", not the previous-arm wording.
+    const { warnings, errors, ok } = warningsOf(`
+      enum Opt { Some(i32), None }
+      fn f(o: Opt) -> i32 {
+        match o {
+          Opt::Some(_) | None => 1,
+          Opt::Some(3) => 2,
+        }
+      }
+      fn main() -> i32 { f(Opt::Some(3)) }
+    `);
+    assert.equal(ok, true, JSON.stringify(errors));
+    assert.deepEqual(warnings, ["unreachable match arm"]);
+  });
+
+  it("reports every later arm after an integer or-pattern with a wildcard alternative", () => {
+    const { warnings, errors } = warningsOf(`
+      fn f(n: i32) -> i32 {
+        match n {
+          1 | _ => 1,
+          2 => 2,
+          3 => 4,
+        }
+      }
+      fn main() -> i32 { f(2) }
+    `);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(warnings, ["unreachable match arm", "unreachable match arm"]);
+  });
+
+  it("reports a catch-all after a jointly-total or-pattern with the plain wording", () => {
+    // `Some(_) | None` covers the whole enum without any wildcard
+    // alternative, and the catch-all still counts as unreachable.
+    const { warnings, errors, ok } = warningsOf(`
+      enum Opt { Some(i32), None }
+      fn f(o: Opt) -> i32 {
+        match o {
+          Opt::Some(_) | None => 1,
+          _ => 2,
+        }
+      }
+      fn main() -> i32 { f(Opt::None) }
+    `);
+    assert.equal(ok, true, JSON.stringify(errors));
+    assert.deepEqual(warnings, ["unreachable match arm"]);
+  });
+
+  it("warns on duplicate variant arms with identical payloads but not on different ones", () => {
+    const source = `
+      enum E { A(i32), B }
+      fn f(e: E) -> i32 {
+        match e {
+          E::A(5) => 50,
+          E::A(5) => 55,
+          E::A(6) => 60,
+          E::B => 2,
+          E::A(_) => 0,
+        }
+      }
+      fn main() -> i32 { f(E::A(5)) }
+    `;
+    const warns = warningsWithSpans(source);
+    assert.equal(warns.length, 1, JSON.stringify(warns));
+    assert.equal(warns[0]!.message, "unreachable match arm");
+    // The warning sits on the second `E::A(5)` pattern, not the first.
+    const armStart = source.indexOf("E::A(5) => 55");
+    assert.ok(
+      warns[0]!.start >= armStart && warns[0]!.end <= armStart + "E::A(5) => 55".length,
+      `warning span ${warns[0]!.start}..${warns[0]!.end} is not on the second E::A(5) arm`,
+    );
+  });
+});
+
 describe("match: nested patterns", () => {
   it("matches three-deep nested variants with heap payloads", async () => {
     const { value, liveObjects } = await runMain(`

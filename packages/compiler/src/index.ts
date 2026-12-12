@@ -9,7 +9,7 @@ import { lowerModule } from "./lower.js";
 import { eliminateTailRecursion } from "./tailrec.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
-import { emitWasm } from "./wasm/emit.js";
+import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { Diagnostic, makeError, makeSpan } from "./span.js";
 import { IrModule } from "./ir.js";
 import {
@@ -102,7 +102,7 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
  */
 function compileChecked(
   checked: CheckResult,
-  opts: { tailCallOpt?: boolean; path?: string; modulePath?: string } | undefined,
+  opts: { tailCallOpt?: boolean; path?: string; modulePath?: string; build?: EmitOptions } | undefined,
   forcedRcVerify?: RcVerifyResult, // test-only
 ): CompileResult {
   const ir = lowerModule(checked);
@@ -125,7 +125,7 @@ function compileChecked(
     };
   }
 
-  const wasm = emitWasm(ir, opts?.modulePath ?? opts?.path);
+  const wasm = emitWasm(ir, opts?.modulePath ?? opts?.path, opts?.build);
   return {
     ok: true,
     wasm,
@@ -217,7 +217,8 @@ export { eliminateTailRecursion } from "./tailrec.js";
 export type { TailRecResult } from "./tailrec.js";
 export { insertRc, verifyRcBalance } from "./rc.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
-export { emitWasm } from "./wasm/emit.js";
+export { emitWasm, RHO_ABI_VERSION } from "./wasm/emit.js";
+export type { EmitOptions } from "./wasm/emit.js";
 export { instantiateRho, wasiImports, RhoExit, RhoOOM } from "./host.js";
 export type { WasiWrite, WasiRead } from "./host.js";
 export {
@@ -268,6 +269,7 @@ export {
   TRAP_RECORD_SIZE,
   TRAP_KIND_NONE,
   TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_OOM,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
 } from "./ir.js";

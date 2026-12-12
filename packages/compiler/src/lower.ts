@@ -578,7 +578,7 @@ class Lowerer {
       this.emit({ k: "unreachable" });
     }
 
-    return {
+    const fn: IrFunc = {
       name: sig.name,
       params,
       locals: this.locals,
@@ -587,6 +587,10 @@ class Lowerer {
       body: this.emitList,
       declSpan: decl.nameSpan,
     };
+    // `pub fn` on a root-module top-level function: the emitter exports it
+    // and roots the dead-code walk at it. The checker validated the shape.
+    if (sig.isExport === true) fn.exported = true;
+    return fn;
   }
 
   // ------------------------------------------------------------------

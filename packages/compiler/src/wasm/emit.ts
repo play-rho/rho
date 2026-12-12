@@ -2,9 +2,11 @@
  * WebAssembly binary emitter for post-RC rho IR.
  *
  * Emits a self-contained Wasm module with:
- * - Linear memory (initial 1 page, grows geometrically on demand; failure is
- *   reported to the host through the imported `rho.oom` as a clean
- *   "out of memory" error)
+ * - Linear memory (initial 1 page by default, grows geometrically on demand;
+ *   build options set the initial size, a maximum, or a fixed-size mode; see
+ *   EmitOptions) whose failure to grow is reported through the trap record
+ *   (kind 2, out of memory) and a trap — or, in `oom: "hook"` mode, through
+ *   the imported `rho.oom` as a clean host throw
  * - Bump allocator + RC runtime helpers: `rho_alloc`, `rho_dup`, `rho_drop`,
  *   plus `rho_alloc_string` and `__rho_live_objects`
  * - Size-class free lists: blocks whose strong and weak counts reach zero are
@@ -19,13 +21,69 @@
  *   source offset — see ir.ts) before `unreachable`, so any engine without
  *   imports leaves a host-readable failure record. The `*_unchecked` twins and
  *   the range-analysis-elided sites skip the check.
- * - Exported `main` function (when present) and `memory`
- * - A WASI-command `_start` wrapper (when `main` is present) that calls `main`
- *   and relays its result, truncated to 0..255, to the process exit status
- *   through `proc_exit`
+ * - Exported functions: `main` (when present) with its WASI-command `_start`
+ *   wrapper, every root-module `pub fn` under its own name, `memory` and the
+ *   leak-check helper. Imports exist only for what the module reaches: WASI
+ *   `fd_write`/`fd_read` when it prints or reads, `proc_exit` when it has a
+ *   `main`, and `rho.oom` only in hook mode with allocation reachable. A
+ *   module without I/O and without the hook loads with an empty import
+ *   object.
+ * - Custom sections: the standard `name` section (module and function names
+ *   for profilers) and rho's `rho_abi` section (ABI version, compiler
+ *   version, export signatures)
  *
  * Zero Node-only dependencies for browser compatibility.
  */
+
+/**
+ * Build-time emit options, set by the host (or the CLI from rho.toml and
+ * flags) to shape the module's memory and out-of-memory reporting.
+ */
+export interface EmitOptions {
+  /**
+   * How a failed memory grow reports. `"trap"` (the default) fills the trap
+   * record with kind 2 and traps: no import exists, so the module runs on any
+   * engine, and a host reads the record from the exported memory after the
+   * trap. `"hook"` emits the compiler's own `rho.oom` import and calls it;
+   * the host shim throws `RhoOOM`, a catchable error instead of a trap. A
+   * module that cannot allocate imports nothing in either mode.
+   */
+  oom?: "trap" | "hook";
+  /** Initial linear memory in 64 KiB pages (default 1). */
+  initialPages?: number;
+  /**
+   * Maximum linear memory in 64 KiB pages; the memory section carries the
+   * cap, so `memory.grow` refuses past it and the OOM path fires. Must be at
+   * least `initialPages`.
+   */
+  maxPages?: number;
+  /**
+   * Fixed-size mode: the memory section pins the maximum at the initial
+   * size and every growth attempt takes the OOM path directly —
+   * `memory.grow` never runs. An allocating program built this way OOMs as
+   * soon as its heap outgrows the fixed reservation.
+   */
+  fixedMemory?: boolean;
+  /**
+   * The module's name, written into the standard `name` custom section's
+   * module-name subsection (profilers show it). Absent: no module-name
+   * subsection.
+   */
+  moduleName?: string;
+  /**
+   * The compiler's version, written into the `rho_abi` custom section next
+   * to the ABI version and the export signatures.
+   */
+  compilerVersion?: string;
+}
+
+/**
+ * The `rho_abi` custom section's format version — the constant an ABI
+ * consumer checks first, so a mismatched glue and module fail loudly instead
+ * of corrupting memory. Bump when the section's layout or the export
+ * signature alphabet changes.
+ */
+export const RHO_ABI_VERSION = 1;
 
 import {
   InterpPieceKind,
@@ -36,6 +94,7 @@ import {
   STRING_POOL_BASE,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_NONE,
+  TRAP_KIND_OOM,
   TRAP_RECORD_ADDR,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
@@ -55,6 +114,7 @@ import {
   TYPE_TAG_OFFSET,
   WasmVal,
   isWeak,
+  typeName,
 } from "../types.js";
 import {
   ByteWriter,
@@ -370,13 +430,45 @@ function rt(ord: number): number {
 
 /**
  * Absolute indices of the imported functions; -1 when the module does not
- * import that function. `rho.oom` comes first (every module imports it), then
- * `fd_write`, then `fd_read`, then `proc_exit`, when several are imported.
+ * import that function. `rho.oom` (hook mode with allocation reachable only)
+ * comes first, then `fd_write`, then `fd_read`, then `proc_exit`, when
+ * several are imported.
  */
 let fnRhoOom = -1;
 let fnFdWrite = -1;
 let fnFdRead = -1;
 let fnProcExit = -1;
+
+/**
+ * The OOM reporting mode and the fixed-memory switch of the module currently
+ * being emitted, read by the allocator body emitters (the grow path is
+ * shared by `rho_alloc` and `rho_raw_alloc`). `emitWasm` sets both before
+ * emitting anything; it runs to completion before another emit starts.
+ */
+let oomEmit: "trap" | "hook" = "trap";
+let fixedMemoryEmit = false;
+
+/**
+ * The OOM abort the allocator's grow path takes when linear memory cannot
+ * satisfy an allocation. Hook mode calls the imported `rho.oom` (the host
+ * throws `RhoOOM`); the trailing `unreachable` keeps the module valid for
+ * engines whose import returns anyway. Trap mode — the default — calls
+ * `__rho_trap` with kind 2 and the requested size, which fills the fixed
+ * trap record and traps: no import needed, and any host can read the record
+ * from the exported memory after the trap.
+ */
+function emitOomAbort(w: ByteWriter, sizeL: number): void {
+  if (oomEmit === "hook") {
+    w.byte(OP_CALL).u32(fnRhoOom);
+    w.byte(OP_UNREACHABLE);
+  } else {
+    w.byte(OP_I32_CONST).s32(TRAP_KIND_OOM);
+    w.byte(OP_LOCAL_GET).u32(sizeL);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  }
+}
 
 // String payload, after the header and the type tag: length, capacity, then the UTF-8 bytes.
 const STR_LEN = 12;
@@ -827,9 +919,11 @@ function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number): void {
  * geometrically when `newEnd` (in `endL`) exceeds it, and install the new bump
  * pointer. The grow delta is the pages still short plus half the current size
  * plus one, so repeated small allocations amortize into large, cheap grows
- * instead of one page per call; a refused grow calls the imported `rho.oom`
- * (the host throws RhoOOM) with a trap after the call keeping the module
- * valid for engines whose import returns anyway.
+ * instead of one page per call; a refused grow takes the OOM abort (see
+ * `emitOomAbort` — the trap record in trap mode, the `rho.oom` import in hook
+ * mode). In fixed-size mode no grow runs at all: the memory section pins the
+ * maximum at the initial size, so a `newEnd` past it is the OOM abort
+ * directly.
  */
 function emitBumpPath(w: ByteWriter, ptrL: number, sizeL: number, endL: number): void {
   // newEnd = ptr + size
@@ -839,42 +933,53 @@ function emitBumpPath(w: ByteWriter, ptrL: number, sizeL: number, endL: number):
   w.byte(OP_I32_ADD);
   w.byte(OP_LOCAL_SET).u32(endL);
 
-  w.byte(OP_BLOCK).byte(BLOCK_VOID);
-  w.byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(endL);
-  w.byte(OP_MEMORY_SIZE).byte(0x00);
-  w.byte(OP_I32_CONST).s32(16);
-  w.byte(OP_I32_SHL);
-  w.byte(OP_I32_GT_U);
-  w.byte(OP_I32_EQZ);
-  w.byte(OP_BR_IF).u32(1); // break if enough memory
-  // delta = ((newEnd - (memory.size << 16)) + 65535) >> 16 — pages still short
-  w.byte(OP_LOCAL_GET).u32(endL);
-  w.byte(OP_MEMORY_SIZE).byte(0x00);
-  w.byte(OP_I32_CONST).s32(16);
-  w.byte(OP_I32_SHL);
-  w.byte(OP_I32_SUB);
-  w.byte(OP_I32_CONST).s32(65535);
-  w.byte(OP_I32_ADD);
-  w.byte(OP_I32_CONST).s32(16);
-  w.byte(OP_I32_SHR_U);
-  // + memory.size / 2 + 1
-  w.byte(OP_MEMORY_SIZE).byte(0x00);
-  w.byte(OP_I32_CONST).s32(1);
-  w.byte(OP_I32_SHR_U);
-  w.byte(OP_I32_ADD);
-  w.byte(OP_I32_CONST).s32(1);
-  w.byte(OP_I32_ADD);
-  w.byte(OP_MEMORY_GROW).byte(0x00);
-  w.byte(OP_I32_CONST).s32(-1);
-  w.byte(OP_I32_EQ);
-  w.byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_CALL).u32(fnRhoOom);
-  w.byte(OP_UNREACHABLE);
-  w.byte(OP_END);
-  w.byte(OP_BR).u32(0);
-  w.byte(OP_END);
-  w.byte(OP_END);
+  if (fixedMemoryEmit) {
+    // newEnd past the fixed reservation is the abort; memory.grow never runs.
+    w.byte(OP_LOCAL_GET).u32(endL);
+    w.byte(OP_MEMORY_SIZE).byte(0x00);
+    w.byte(OP_I32_CONST).s32(16);
+    w.byte(OP_I32_SHL);
+    w.byte(OP_I32_GT_U);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    emitOomAbort(w, sizeL);
+    w.byte(OP_END);
+  } else {
+    w.byte(OP_BLOCK).byte(BLOCK_VOID);
+    w.byte(OP_LOOP).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(endL);
+    w.byte(OP_MEMORY_SIZE).byte(0x00);
+    w.byte(OP_I32_CONST).s32(16);
+    w.byte(OP_I32_SHL);
+    w.byte(OP_I32_GT_U);
+    w.byte(OP_I32_EQZ);
+    w.byte(OP_BR_IF).u32(1); // break if enough memory
+    // delta = ((newEnd - (memory.size << 16)) + 65535) >> 16 — pages still short
+    w.byte(OP_LOCAL_GET).u32(endL);
+    w.byte(OP_MEMORY_SIZE).byte(0x00);
+    w.byte(OP_I32_CONST).s32(16);
+    w.byte(OP_I32_SHL);
+    w.byte(OP_I32_SUB);
+    w.byte(OP_I32_CONST).s32(65535);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_CONST).s32(16);
+    w.byte(OP_I32_SHR_U);
+    // + memory.size / 2 + 1
+    w.byte(OP_MEMORY_SIZE).byte(0x00);
+    w.byte(OP_I32_CONST).s32(1);
+    w.byte(OP_I32_SHR_U);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_CONST).s32(1);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_MEMORY_GROW).byte(0x00);
+    w.byte(OP_I32_CONST).s32(-1);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    emitOomAbort(w, sizeL);
+    w.byte(OP_END);
+    w.byte(OP_BR).u32(0);
+    w.byte(OP_END);
+    w.byte(OP_END);
+  }
 
   // g_heap_ptr = newEnd
   w.byte(OP_LOCAL_GET).u32(endL);
@@ -6330,7 +6435,35 @@ function collectConcatNShapes(instrs: IrInstr[], into: Map<string, InterpPieceKi
  * wrapper that calls `main` and relays its result to the process exit status,
  * so engines run it like a command.
  */
-export function emitWasm(module: IrModule, sourcePath?: string): Uint8Array {
+export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptions): Uint8Array {
+  // Resolve the build options once, validating caller input here so a bad
+  // option fails loudly at compile time instead of producing a module the
+  // engine refuses.
+  const oom = opts?.oom ?? "trap";
+  if (oom !== "trap" && oom !== "hook") {
+    throw new Error(`emitWasm: oom must be "trap" or "hook", found ${String(opts?.oom)}`);
+  }
+  const initialPages = opts?.initialPages ?? 1;
+  if (!Number.isInteger(initialPages) || initialPages < 1 || initialPages > 65536) {
+    throw new Error(`emitWasm: initialPages must be an integer in 1..65536, found ${String(opts?.initialPages)}`);
+  }
+  let maxPages = opts?.maxPages;
+  if (opts?.fixedMemory === true) {
+    // Fixed mode pins the maximum at the initial size; a different explicit
+    // maximum contradicts the mode and is rejected.
+    if (maxPages !== undefined && maxPages !== initialPages) {
+      throw new Error("emitWasm: fixedMemory pins the memory maximum to initialPages; pass maxPages = initialPages or drop it");
+    }
+    maxPages = initialPages;
+  } else if (
+    maxPages !== undefined &&
+    (!Number.isInteger(maxPages) || maxPages < initialPages || maxPages > 65536)
+  ) {
+    throw new Error(`emitWasm: maxPages must be an integer of at least initialPages (${initialPages}), found ${String(opts?.maxPages)}`);
+  }
+  oomEmit = oom;
+  fixedMemoryEmit = opts?.fixedMemory === true;
+
   const types = new TypeTable();
   const funcTypeIndices: number[] = [];
   const bodies: Uint8Array[] = [];
@@ -6710,9 +6843,11 @@ export function emitWasm(module: IrModule, sourcePath?: string): Uint8Array {
   // re-scans every included body and fails loudly if an edge was missed.
 
   // --- Reachability over the merged IR: drop user functions nothing can call. ---
-  // Roots: `main`, the only exported user function (the `_start` wrapper calls
-  // it). Edges: direct `call` targets by name, and the hoisted closure bodies
-  // and fn-reference thunks an `allocClosure` names through its funcref-table
+  // Roots: `main` (the `_start` wrapper calls it) and every `pub fn` export —
+  // exported functions are module entry points the host may call at any time,
+  // so the demand-driven runtime must include what they reach too. Edges:
+  // direct `call` targets by name, and the hoisted closure bodies and
+  // fn-reference thunks an `allocClosure` names through its funcref-table
   // slot. A `call_indirect` needs a closure env object, and the only
   // instruction that creates one is `allocClosure`, so a slot referenced only
   // from dead code can never reach the table at runtime. The walk recurses
@@ -6728,6 +6863,12 @@ export function emitWasm(module: IrModule, sourcePath?: string): Uint8Array {
   if (mainRoot !== undefined) {
     reachable.add("main");
     reachWorklist.push(mainRoot);
+  }
+  for (const fn of module.funcs) {
+    if (fn.exported === true && !reachable.has(fn.name)) {
+      reachable.add(fn.name);
+      reachWorklist.push(fn);
+    }
   }
   const scanReachability = (instrs: IrInstr[]): void => {
     const stack: IrInstr[][] = [instrs];
@@ -6930,41 +7071,6 @@ export function emitWasm(module: IrModule, sourcePath?: string): Uint8Array {
   const usedBorrow = borrowDefs.filter((helper) => called.has(helper.name));
   const usedHelpers = textHelpers.filter((helper) => called.has(helper.name));
 
-  // The imports a module can have: the compiler's own `rho.oom` (every module
-  // allocates), WASI `fd_write` for a program that writes output, `fd_read`
-  // for one that reads input, and `proc_exit` for the `_start` wrapper a
-  // module with a `main` carries. They come first in the function index
-  // space, in that order.
-  heapBase = module.heapStart;
-  // fd_write comes with the print helpers, direct twins included: a module
-  // that only prints integers never carries the string-printing twin but still
-  // needs the import.
-  const wantsWrite =
-    called.has("rho_print") ||
-    called.has("rho_print_i32") ||
-    called.has("rho_print_byte") ||
-    called.has("rho_print_i64") ||
-    called.has("rho_print_char");
-  const wantsRead = called.has("rho_read_line");
-  const mainFunc = module.funcs.find((fn) => fn.name === "main");
-  const wantsProcExit = mainFunc !== undefined;
-  importedFuncs = 1 + (wantsWrite ? 1 : 0) + (wantsRead ? 1 : 0) + (wantsProcExit ? 1 : 0);
-  const imports: { module: string; name: string; typeIndex: number }[] = [];
-  fnRhoOom = imports.length;
-  imports.push({ module: "rho", name: "oom", typeIndex: types.intern([], []) });
-  if (wantsWrite) {
-    fnFdWrite = imports.length;
-    imports.push({ module: "wasi_snapshot_preview1", name: "fd_write", typeIndex: types.intern([I, I, I, I], [I]) });
-  }
-  if (wantsRead) {
-    fnFdRead = imports.length;
-    imports.push({ module: "wasi_snapshot_preview1", name: "fd_read", typeIndex: types.intern([I, I, I, I], [I]) });
-  }
-  if (wantsProcExit) {
-    fnProcExit = imports.length;
-    imports.push({ module: "wasi_snapshot_preview1", name: "proc_exit", typeIndex: types.intern([I], []) });
-  }
-
   // The fixed runtime's candidate bodies, keyed by the `FN_*` ordinal order of
   // `runtimeDefs`. Emitted twice for the included subset: once under the
   // provisional map below to discover the graph, once with the final indices.
@@ -7022,12 +7128,20 @@ export function emitWasm(module: IrModule, sourcePath?: string): Uint8Array {
   // Close `called` over the fixed runtime's call graph. The weak-disposal
   // edge out of `rho_drop` is the one module-dependent entry: the walk inside
   // the drop body references `rho_weak_drop` only when some type in the module
-  // actually has a weak slot to dispose.
+  // actually has a weak slot to dispose. In trap OOM mode the two allocators'
+  // grow paths report through `__rho_trap`, which is then part of their
+  // bodies' edge sets.
   const fixedDeps = RUNTIME_DEPS.map((deps, ord) => {
-    if (ord === FN_RHO_DROP && moduleHasWeakSlots(module)) {
-      return [...deps, FN_RHO_WEAK_DROP];
+    const out = ord === FN_RHO_DROP && moduleHasWeakSlots(module) ? [...deps, FN_RHO_WEAK_DROP] : [...deps];
+    // In trap OOM mode every body with a bump path (the two allocators and
+    // the drop-stack reservation) reports through `__rho_trap`.
+    if (
+      oomEmit === "trap" &&
+      (ord === FN_RHO_ALLOC || ord === FN_RHO_RAW_ALLOC || ord === FN_RHO_DROP_PUSH)
+    ) {
+      out.push(FN_RHO_TRAP);
     }
-    return deps;
+    return out;
   });
   for (let grew = true; grew; ) {
     grew = false;
@@ -7041,6 +7155,60 @@ export function emitWasm(module: IrModule, sourcePath?: string): Uint8Array {
         }
       }
     }
+  }
+
+  // The imports a module can have, decided only now that `called` has closed
+  // over every inclusion edge: WASI `fd_write` for a program that writes
+  // output, `fd_read` for one that reads input, `proc_exit` for the `_start`
+  // wrapper a module with a `main` carries, and — hook OOM mode only — the
+  // compiler's own `rho.oom` when allocation is reachable (trap mode, the
+  // default, reports through the trap record and needs no import; a module
+  // that cannot allocate imports nothing in either mode). They come first in
+  // the function index space, in that order.
+  heapBase = module.heapStart;
+  // fd_write comes with the print helpers, direct twins included: a module
+  // that only prints integers never carries the string-printing twin but still
+  // needs the import.
+  const wantsWrite =
+    called.has("rho_print") ||
+    called.has("rho_print_i32") ||
+    called.has("rho_print_byte") ||
+    called.has("rho_print_i64") ||
+    called.has("rho_print_char");
+  const wantsRead = called.has("rho_read_line");
+  const mainFunc = module.funcs.find((fn) => fn.name === "main");
+  // proc_exit is only called by the `_start` wrapper of a status-returning
+  // main (i32 or i64); a unit main's wrapper returns to the engine, so a
+  // quiet unit-main program imports nothing at all.
+  const wantsProcExit =
+    mainFunc !== undefined && (mainFunc.wasmRet === "i32" || mainFunc.wasmRet === "i64");
+  const wantsOom = oomEmit === "hook" && (called.has("rho_alloc") || called.has("rho_raw_alloc"));
+  importedFuncs =
+    (wantsOom ? 1 : 0) + (wantsWrite ? 1 : 0) + (wantsRead ? 1 : 0) + (wantsProcExit ? 1 : 0);
+  const imports: { module: string; name: string; typeIndex: number }[] = [];
+  if (wantsOom) {
+    fnRhoOom = imports.length;
+    imports.push({ module: "rho", name: "oom", typeIndex: types.intern([], []) });
+  } else {
+    fnRhoOom = -1;
+  }
+  if (wantsWrite) {
+    fnFdWrite = imports.length;
+    imports.push({ module: "wasi_snapshot_preview1", name: "fd_write", typeIndex: types.intern([I, I, I, I], [I]) });
+  } else {
+    fnFdWrite = -1;
+  }
+  if (wantsRead) {
+    fnFdRead = imports.length;
+    imports.push({ module: "wasi_snapshot_preview1", name: "fd_read", typeIndex: types.intern([I, I, I, I], [I]) });
+  } else {
+    fnFdRead = -1;
+  }
+  if (wantsProcExit) {
+    fnProcExit = imports.length;
+    imports.push({ module: "wasi_snapshot_preview1", name: "proc_exit", typeIndex: types.intern([I], []) });
+  } else {
+    fnProcExit = -1;
   }
 
   // Fixed runtime helpers: the included ones, densely ranked so the module
@@ -7224,9 +7392,17 @@ export function emitWasm(module: IrModule, sourcePath?: string): Uint8Array {
     }
   }
 
-  // Memory section: 1 linear memory, initial 1 page (64 KiB), no upper limit
+  // Memory section: 1 linear memory, initial pages from the build options
+  // (default 1 page = 64 KiB). A maximum — given explicitly, or pinned by
+  // fixed-size mode — rides the limits flags, so `memory.grow` refuses past
+  // it and the allocator's OOM path fires.
   const memPayload = new ByteWriter();
-  memPayload.u32(1).byte(0x00).u32(1);
+  memPayload.u32(1);
+  if (maxPages !== undefined) {
+    memPayload.byte(0x01).u32(initialPages).u32(maxPages);
+  } else {
+    memPayload.byte(0x00).u32(initialPages);
+  }
 
   // Global section: g_heap_ptr (mut i32 = heapStart), g_live_objects (mut i32 = 0),
   // g_trap_offset (mut i32 = 0, the staged source offset a checked access
@@ -7256,17 +7432,40 @@ export function emitWasm(module: IrModule, sourcePath?: string): Uint8Array {
     .byte(OP_END);
 
   // Export section: memory, __rho_live_objects (always included, see the
-  // seeding of `called`), and main plus its `_start` command wrapper (when
-  // main is defined)
+  // seeding of `called`), main plus its `_start` command wrapper (when main
+  // is defined), and every `pub fn` export under its own name. Each entry
+  // carries the signature the `rho_abi` section records; a library build —
+  // no main — exports only its `pub fns` here, with no `_start` and no WASI
+  // imports anywhere in the module.
   const liveObjectsIdx = funcIndices.get("__rho_live_objects")!;
-  const exports: { name: string; kind: ExportKind; index: number }[] = [
+  /** An export's scalar signature, recorded in the `rho_abi` section. */
+  type ExportSig = { params: string[]; result?: string };
+  const exports: { name: string; kind: ExportKind; index: number; sig?: ExportSig }[] = [
     { name: "memory", kind: ExportKind.Memory, index: 0 },
-    { name: "__rho_live_objects", kind: ExportKind.Func, index: liveObjectsIdx },
+    { name: "__rho_live_objects", kind: ExportKind.Func, index: liveObjectsIdx, sig: { params: [], result: "i32" } },
   ];
   const mainIdx = funcIndices.get("main");
   if (mainIdx !== undefined) {
-    exports.push({ name: "main", kind: ExportKind.Func, index: mainIdx });
-    exports.push({ name: "_start", kind: ExportKind.Func, index: fidx(startOrd) });
+    const mainIr = allFuncs.get("main")!;
+    exports.push({
+      name: "main",
+      kind: ExportKind.Func,
+      index: mainIdx,
+      sig: { params: [], result: typeName(mainIr.retType) },
+    });
+    exports.push({ name: "_start", kind: ExportKind.Func, index: fidx(startOrd), sig: { params: [] } });
+  }
+  for (const fn of keptFuncs) {
+    if (fn.exported !== true || fn.name === "main") continue;
+    const idx = funcIndices.get(fn.name);
+    if (idx === undefined) {
+      throw new Error(`internal: exported function '${fn.name}' was dropped by the reachability walk`);
+    }
+    // The ABI records the rho types as written (a `byte` or `bool` value
+    // rides a wasm i32 but reads back by its own name).
+    const sig: ExportSig = { params: fn.params.map((p) => typeName(p.type)) };
+    if (fn.wasmRet !== "none") sig.result = typeName(fn.retType);
+    exports.push({ name: fn.name, kind: ExportKind.Func, index: idx, sig });
   }
   const exportPayload = new ByteWriter();
   exportPayload.u32(exports.length);
@@ -7349,6 +7548,57 @@ export function emitWasm(module: IrModule, sourcePath?: string): Uint8Array {
     }
     out.section(SectionId.Data, dataPayload.bytes);
   }
+
+  // Custom section `name` — the standard name section's profiler subset:
+  // the module name (when the caller gave one) and every function's name,
+  // imports included, so a profile stack reads `rho_fmt_i32` instead of
+  // `wasm-function[42]`. Subsections: id byte, u32 size, contents.
+  const namePayload = new ByteWriter();
+  {
+    if (opts?.moduleName !== undefined) {
+      const sub = new ByteWriter();
+      sub.name(opts.moduleName);
+      namePayload.byte(0x00).u32(sub.bytes.length).raw(sub.bytes);
+    }
+    // Imports first (indices 0..importedFuncs-1, named as imported), then
+    // every defined function sorted by index.
+    const names: { index: number; name: string }[] = imports.map((imp, i) => ({
+      index: i,
+      name: imp.name,
+    }));
+    for (const [name, index] of funcIndices) {
+      names.push({ index, name });
+    }
+    names.sort((a, b) => a.index - b.index);
+    const sub = new ByteWriter();
+    sub.u32(names.length);
+    for (const entry of names) {
+      sub.u32(entry.index).name(entry.name);
+    }
+    namePayload.byte(0x01).u32(sub.bytes.length).raw(sub.bytes);
+  }
+  const nameSection = new ByteWriter();
+  nameSection.name("name").raw(namePayload.bytes);
+  out.section(SectionId.Custom, nameSection.bytes);
+
+  // Custom section `rho_abi` — rho's own metadata block, the glue's first
+  // read after instantiation: format version (RHO_ABI_VERSION), compiler
+  // version, then every export with its scalar signature. A mismatched glue
+  // and module fail loudly here instead of corrupting memory.
+  const abiPayload = new ByteWriter();
+  abiPayload.u32(RHO_ABI_VERSION);
+  abiPayload.name(opts?.compilerVersion ?? "");
+  abiPayload.u32(exports.length);
+  for (const exp of exports) {
+    abiPayload.name(exp.name).byte(exp.kind);
+    abiPayload.u32(exp.sig?.params.length ?? 0);
+    for (const p of exp.sig?.params ?? []) abiPayload.name(p);
+    abiPayload.byte(exp.sig?.result !== undefined ? 1 : 0);
+    if (exp.sig?.result !== undefined) abiPayload.name(exp.sig.result);
+  }
+  const abiSection = new ByteWriter();
+  abiSection.name("rho_abi").raw(abiPayload.bytes);
+  out.section(SectionId.Custom, abiSection.bytes);
 
   // Compact copy: releases the writer's over-allocated backing buffer and
   // hands the caller exactly the module's bytes.

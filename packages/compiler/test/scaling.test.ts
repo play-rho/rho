@@ -64,6 +64,18 @@ ${arms}
 fn main() -> i32 { return classify(7); }`;
 }
 
+/** A dispatch whose arms all duplicate one literal, so every arm after the first warns. */
+function duplicateMatch(nArms: number): string {
+  const arms = Array.from({ length: nArms }, () => `    5 => { return 5; }`).join("\n");
+  return `fn classify(x: i32) -> i32 {
+  match x {
+${arms}
+    _ => { return -1; }
+  }
+}
+fn main() -> i32 { return classify(5); }`;
+}
+
 function genericHeavy(nInstances: number): string {
   const parts = [`struct Box[T] { v: T }`, `impl Box[T] { fn get(self) -> T { return self.v; } }`];
   const calls: string[] = [];
@@ -140,6 +152,19 @@ describe("compile scaling cadence", () => {
 
   it("big-match scales without a quadratic blowup", () => {
     assertScalingCadence("big-match", bigMatch, 500);
+  });
+
+  it("a duplicated-arm match stays far under the ceiling", () => {
+    // Every arm after the first fires the unreachable warning, so this fails
+    // loudly if the warning pass degrades into per-arm prefix rescans.
+    const start = performance.now();
+    const result = compile(duplicateMatch(2000));
+    const ms = performance.now() - start;
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(
+      ms < ABSOLUTE_CEILING_MS,
+      `duplicated-arm match took ${ms.toFixed(0)}ms, over the ${ABSOLUTE_CEILING_MS}ms ceiling`,
+    );
   });
 
   it("generic-heavy scales without a quadratic blowup", () => {

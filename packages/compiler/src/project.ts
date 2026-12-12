@@ -51,6 +51,7 @@ import {
 } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { parse } from "./parser.js";
+import type { EmitOptions } from "./wasm/emit.js";
 import { Diagnostic, Span, makeError } from "./span.js";
 
 /** How a compile call resolves imports. Absent `resolve` keeps single-file behavior. */
@@ -83,6 +84,14 @@ export interface ProjectOptions {
    * code passes false to compile the plain recursive form for comparison.
    */
   tailCallOpt?: boolean;
+  /**
+   * Build-time emit options (see EmitOptions): the OOM reporting mode and
+   * the linear-memory shape (initial pages, maximum, fixed-size mode), plus
+   * the module name and compiler version the custom sections record. Absent
+   * means the defaults: OOM through the trap record, 1 initial page, no
+   * maximum.
+   */
+  build?: EmitOptions;
 }
 
 /** One import declaration as recorded while loading its file. */
@@ -539,6 +548,13 @@ function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
     for (const param of te.params) rewriteTypeExpr(param, ctx);
     rewriteTypeExpr(te.ret, ctx);
   }
+  if (te.kind === "TupleTypeExpr") {
+    // A tuple's element types rewrite like any other type position: a
+    // module-generic (`Pair[T]`) inside a tuple type must gain the module
+    // prefix, or the checker resolves it against nothing ("unknown generic
+    // type").
+    for (const element of te.elems) rewriteTypeExpr(element, ctx);
+  }
 }
 
 function rewriteBlock(block: BlockExpr, ctx: RewriteContext, shadowed: Set<string>): void {
@@ -674,6 +690,13 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       for (const part of expr.parts) {
         if (part.kind === "expr") rewriteExpr(part.expr, ctx, shadowed);
       }
+      return;
+    case "TupleExpr":
+      // A tuple literal's elements are ordinary expressions: a reference to
+      // this module's own top-level function inside one must gain the mangled
+      // name like any other call or value position, or the checker reports
+      // "undefined function" for the flattened module.
+      for (const element of expr.elems) rewriteExpr(element, ctx, shadowed);
       return;
     default:
       return; // literals and ErrorExpr bind nothing

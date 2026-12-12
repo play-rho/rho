@@ -13,9 +13,11 @@
  * the boundary raw in both directions, and a read source is only consulted
  * when the module asks for input (so a producer may keep the pipe open).
  *
- * Like the compiler shim, every module imports `rho.oom` and every module
- * with a `main` imports `proc_exit`; the errors those shims raise are the
- * compiler's own `RhoExit` and `RhoOOM`, so callers handle one error shape.
+ * Like the compiler shim, a module with a `main` imports `proc_exit`; the
+ * errors those shims raise are the compiler's own `RhoExit` and `RhoOOM`, so
+ * callers handle one error shape. `rho.oom` is opt-in (`oomHook`), matching
+ * the compiler shim: default-built modules report out of memory through the
+ * trap record and import nothing in the `rho` namespace.
  */
 
 import { RhoExit, RhoOOM } from "@play-rho/compiler";
@@ -45,6 +47,7 @@ const EBADF = 8;
 export function wasiByteImports(
   writeBytes: ByteWrite,
   read?: WasiRead,
+  opts?: { oomHook?: boolean },
 ): {
   imports: WebAssembly.Imports;
   attach: (instance: WebAssembly.Instance) => void;
@@ -159,13 +162,20 @@ export function wasiByteImports(
     },
     imports: {
       wasi_snapshot_preview1: wasi,
-      rho: {
-        // The allocator hits this when memory.grow refuses; the throw ends the
-        // run the way proc_exit ends it — never returning to the module.
-        oom(): never {
-          throw new RhoOOM();
-        },
-      },
+      // `rho.oom` only for a module built with `oom: "hook"`: default builds
+      // import nothing in the `rho` namespace.
+      ...(opts?.oomHook === true
+        ? {
+            rho: {
+              // The allocator hits this when memory.grow refuses; the throw
+              // ends the run the way proc_exit ends it — never returning to
+              // the module.
+              oom(): never {
+                throw new RhoOOM();
+              },
+            },
+          }
+        : {}),
     },
   };
 }
