@@ -71,15 +71,27 @@ const SAFE_CALLS: ReadonlySet<string> = new Set([
   "rho_bytes_len",
 ]);
 
-/** One instruction list's writers, by position. */
+/**
+ * One list's visibility node in the chain of enclosing instruction lists: its
+ * writers by position, and the position limit past which its producers are
+ * invisible from deeper lists. Nodes link to the enclosing list's node, so a
+ * chain is created once per spawned list and never mutated afterwards — deep
+ * match nests (one `if` per arm) cost one O(1) node each instead of the
+ * recursive form's O(depth) array copy per nesting level, and `trace` walks
+ * the parent links innermost-first exactly as it walked the old array from
+ * its end.
+ */
 interface Frame {
   map: Map<number, { pos: number; instr: IrInstr }>;
   /** Producers at positions >= this limit are invisible from deeper frames. */
   limit: number;
+  /** The enclosing list's node; undefined at the function body's root. */
+  parent: Frame | undefined;
 }
 
 interface TraceCtx {
-  frames: Frame[];
+  /** Innermost node of the chain to trace through (undefined = no chain). */
+  top: Frame | undefined;
   /** Function-wide write counts (a local written twice is never traced through). */
   counts: number[];
   /** The loop counter: exempt from the count rule on the init walk only. */
@@ -134,24 +146,24 @@ function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr) => void): void {
  * locals written exactly once in the whole function — a rebound local must
  * never carry a proof). Stops when the node is `until`, when the node's own
  * producer is an i32 constant equal to `constOf`, or when the chain ends;
- * returns the stopping node with its producer and frame. The counter is
- * exempt from the write-count rule: its step writes are part of the shape.
+ * returns the stopping node with its producer and the frame that held it.
+ * The counter is exempt from the write-count rule: its step writes are part
+ * of the shape.
  */
 function trace(
   local: number,
   ctx: TraceCtx,
   until: number | undefined,
   constOf: number | undefined,
-): { node: number; producer: { pos: number; instr: IrInstr; frame: number } | undefined } {
+): { node: number; producer: { pos: number; instr: IrInstr; frame: Frame } | undefined } {
   let node = local;
   for (let steps = 0; steps <= ctx.counts.length; steps++) {
     if (node === until) return { node, producer: undefined };
-    let producer: { pos: number; instr: IrInstr; frame: number } | undefined;
-    for (let f = ctx.frames.length - 1; f >= 0; f--) {
-      const frame = ctx.frames[f]!;
-      const hit = frame.map.get(node);
+    let producer: { pos: number; instr: IrInstr; frame: Frame } | undefined;
+    for (let f = ctx.top; f !== undefined; f = f.parent) {
+      const hit = f.map.get(node);
       if (hit === undefined) continue;
-      if (hit.pos >= frame.limit) return { node, producer: undefined };
+      if (hit.pos >= f.limit) return { node, producer: undefined };
       producer = { pos: hit.pos, instr: hit.instr, frame: f };
       break;
     }
@@ -215,47 +227,82 @@ export function elideBoundsChecks(module: IrModule): void {
     });
 
     /**
-     * Walk one list. Producers in the lists enclosing this one stay visible up
-     * to the position of the block that was entered, so a producer after a
-     * nested block never flows into it.
+     * One instruction list the walk is scanning. The walk drives a stack of
+     * these instead of recursing (the rc.ts WalkFrame / inline.ts
+     * TransformFrame pattern): lowered match arms nest one `if` per arm, the
+     * tree's depth grows with the arm count, and the recursive form threw
+     * RangeError past ~6500 arms (bisected on the pre-fix build: 6500 arms
+     * compiled, 6600 threw). There is no per-frame output to assemble —
+     * the pass renames `call` instructions in place — so a frame carries only
+     * control state and the visibility chain, and a finished frame just pops.
      */
-    const visit = (instrs: IrInstr[], parentFrames: Frame[]): void => {
-      const map = buildMap(instrs);
-      for (let pos = 0; pos < instrs.length; pos++) {
-        const instr = instrs[pos]!;
-        if (instr.k === "while") {
-          analyzeLoop(instr, instrs, pos, [...parentFrames, { map, limit: pos }], counts, userFns);
-          const entryFrames: Frame[] = [...parentFrames, { map, limit: pos }];
-          visit(instr.condInstrs, entryFrames);
-          visit(instr.body, entryFrames);
-        } else if (instr.k === "if") {
-          const innerFrames: Frame[] = [...parentFrames, { map, limit: pos }];
-          visit(instr.then, innerFrames);
-          visit(instr.else, innerFrames);
-        } else if (instr.k === "blockScope") {
-          // The inliner's region: straight-line for producer visibility (one
-          // entry, both exits merge inside), so the body sees this list's
-          // producers up to the region like an `if` branch does.
-          const innerFrames: Frame[] = [...parentFrames, { map, limit: pos }];
-          visit(instr.body, innerFrames);
-        }
+    interface WalkFrame {
+      /** The instruction list this frame is walking. */
+      instrs: IrInstr[];
+      /** Index of the next instruction to process. */
+      i: number;
+      /** This list's writers by position (its own producer visibility). */
+      map: Frame["map"];
+      /** The visibility chain enclosing this list; undefined at the body. */
+      chain: Frame | undefined;
+    }
+
+    /**
+     * Walk the function body. Children spawn in the recursive form's order
+     * (condition before body, then before else — pushed reversed, since the
+     * stack is LIFO), each with one fresh chain node holding this list's map
+     * limited to the spawn position, so producers after a nested block never
+     * flow into it. `analyzeLoop` runs at the `while` itself, before the
+     * loop's children descend, exactly as the recursive form did.
+     */
+    const stack: WalkFrame[] = [
+      { instrs: fn.body, i: 0, map: buildMap(fn.body), chain: undefined },
+    ];
+    while (stack.length > 0) {
+      const fr = stack[stack.length - 1]!;
+      if (fr.i >= fr.instrs.length) {
+        stack.pop();
+        continue;
       }
-    };
-    visit(fn.body, []);
+      const pos = fr.i;
+      fr.i++;
+      const instr = fr.instrs[pos]!;
+      if (instr.k === "while") {
+        const inner: Frame = { map: fr.map, limit: pos, parent: fr.chain };
+        analyzeLoop(instr, fr.instrs, pos, inner, counts, userFns);
+        stack.push(
+          { instrs: instr.body, i: 0, map: buildMap(instr.body), chain: inner },
+          { instrs: instr.condInstrs, i: 0, map: buildMap(instr.condInstrs), chain: inner },
+        );
+      } else if (instr.k === "if") {
+        const inner: Frame = { map: fr.map, limit: pos, parent: fr.chain };
+        stack.push(
+          { instrs: instr.else, i: 0, map: buildMap(instr.else), chain: inner },
+          { instrs: instr.then, i: 0, map: buildMap(instr.then), chain: inner },
+        );
+      } else if (instr.k === "blockScope") {
+        // The inliner's region: straight-line for producer visibility (one
+        // entry, both exits merge inside), so the body sees this list's
+        // producers up to the region like an `if` branch does.
+        const inner: Frame = { map: fr.map, limit: pos, parent: fr.chain };
+        stack.push({ instrs: instr.body, i: 0, map: buildMap(instr.body), chain: inner });
+      }
+    }
   }
 }
 
 /**
  * Match one `while` against the proven shape and, when everything holds,
  * rename its in-range element accesses to the `_unchecked` helpers.
- * `entryFrames` ends with the frame of the list containing the loop, limited
- * to positions before it.
+ * `entryTop` is the visibility node of the list containing the loop: its map
+ * is that list's writers, its limit the loop's position, its parent chain the
+ * enclosing lists.
  */
 function analyzeLoop(
   loop: Extract<IrInstr, { k: "while" }>,
   entryList: IrInstr[],
   whilePos: number,
-  entryFrames: Frame[],
+  entryTop: Frame,
   counts: number[],
   userFns: Set<string>,
 ): void {
@@ -275,27 +322,29 @@ function analyzeLoop(
   }
   const counter = cond[0]!.src;
   const endLocal = cond[1]!.src;
-  const loopCtx: TraceCtx = { counts, frames: entryFrames, counterExempt: counter };
+  const loopCtx: TraceCtx = { top: entryTop, counts, counterExempt: counter };
 
   // -- the counter starts at a non-negative i32 constant. --------------------
   const init = trace(counter, loopCtx, undefined, undefined).producer?.instr;
   if (init?.k !== "const" || init.wasm !== "i32" || Number(init.value) < 0) return;
 
   // -- the bound is a length call in the loop's own list, before the loop. ---
-  const endTrace = trace(endLocal, { counts, frames: entryFrames }, undefined, undefined);
+  const endTrace = trace(endLocal, { counts, top: entryTop }, undefined, undefined);
   const endProd = endTrace.producer;
   const lenCall = endProd?.instr;
   if (
     lenCall?.k !== "call" ||
     (lenCall.func !== "rho_array_len" && lenCall.func !== "rho_bytes_len") ||
     lenCall.args.length !== 1 ||
-    endProd!.frame !== entryFrames.length - 1
+    // The producer's frame must be the innermost node itself: a length call
+    // in an enclosing list has a foreign gap this pass does not scan.
+    endProd!.frame !== entryTop
   ) {
     return;
   }
-  const x = trace(lenCall.args[0]!, { counts, frames: entryFrames }, undefined, undefined).node;
+  const x = trace(lenCall.args[0]!, { counts, top: entryTop }, undefined, undefined).node;
   let unsafe = false;
-  const sites: { instr: Extract<IrInstr, { k: "call" }>; frames: Frame[] }[] = [];
+  const sites: { instr: Extract<IrInstr, { k: "call" }>; top: Frame }[] = [];
 
   /**
    * The exclusiveness scan, shared by the gap and the body: no rebinding of X,
@@ -303,21 +352,51 @@ function analyzeLoop(
    * (push/pop mutate the length; a user function, a dispatched closure, an
    * allocation or a field store could reach X's object through an alias this
    * pass does not track), any indirect call. A safe read is one whose receiver
-   * traces to X itself; anything else rejects the whole loop.
+   * traces to X itself; anything else rejects the whole loop. Driven by an
+   * explicit stack like the function-wide walk: qualifying loop bodies nest
+   * too, and the early `unsafe` exit just abandons the stack.
    */
-  const scan = (instrs: IrInstr[], baseFrames: Frame[], inBody: boolean): void => {
-    const map = buildMap(instrs);
-    const ctx: TraceCtx = { counts, frames: [...baseFrames, { map, limit: Infinity }] };
-    for (let pos = 0; pos < instrs.length && !unsafe; pos++) {
-      const instr = instrs[pos]!;
+  const scan = (rootInstrs: IrInstr[], rootBase: Frame | undefined, rootInBody: boolean): void => {
+    interface ScanFrame {
+      /** The instruction list this frame is scanning. */
+      instrs: IrInstr[];
+      /** Index of the next instruction to process. */
+      i: number;
+      /** This list's writers by position. */
+      map: Frame["map"];
+      /** The chain below this list's synthetic all-visible node. */
+      base: Frame | undefined;
+      /** This list's trace context head: its map, everything visible. */
+      top: Frame;
+    }
+    const rootMap = buildMap(rootInstrs);
+    const stack: ScanFrame[] = [
+      {
+        instrs: rootInstrs,
+        i: 0,
+        map: rootMap,
+        base: rootBase,
+        top: { map: rootMap, limit: Infinity, parent: rootBase },
+      },
+    ];
+    drive: while (stack.length > 0 && !unsafe) {
+      const fr = stack[stack.length - 1]!;
+      if (fr.i >= fr.instrs.length) {
+        stack.pop();
+        continue;
+      }
+      const pos = fr.i;
+      fr.i++;
+      const instr = fr.instrs[pos]!;
+      const ctx: TraceCtx = { counts, top: fr.top };
       if (instr.k === "storeLocal" && instr.dst === x) unsafe = true;
       else if (instr.k === "declareLocal" && instr.local === x) unsafe = true;
       else if (instr.k === "call") {
         // A safe read only when its receiver traces to X itself; such a call
         // is also a candidate site when it is an element access.
-        if (inBody && SAFE_CALLS.has(instr.func) && tracesTo(instr.args[0]!, x, ctx)) {
+        if (rootInBody && SAFE_CALLS.has(instr.func) && tracesTo(instr.args[0]!, x, ctx)) {
           if (ELIDABLE.has(instr.func) && instr.args.length >= 2) {
-            sites.push({ instr, frames: [...baseFrames, { map, limit: Infinity }] });
+            sites.push({ instr, top: fr.top });
           }
         } else {
           unsafe = true;
@@ -335,7 +414,7 @@ function analyzeLoop(
       } else if (instr.k === "storeLocal" && instr.dst === counter) {
         // Every write to the counter is the +1 step (the `continue` paths
         // duplicate it, so any position inside the body is fine).
-        const bin = map.get(instr.src)?.instr;
+        const bin = fr.map.get(instr.src)?.instr;
         if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32") {
           unsafe = true;
         } else if (
@@ -348,30 +427,70 @@ function analyzeLoop(
         }
       }
       if (instr.k === "if") {
-        const inner: Frame[] = [...baseFrames, { map, limit: pos }];
-        scan(instr.then, inner, inBody);
-        scan(instr.else, inner, inBody);
+        const base: Frame = { map: fr.map, limit: pos, parent: fr.base };
+        const thenMap = buildMap(instr.then);
+        const elseMap = buildMap(instr.else);
+        stack.push(
+          {
+            instrs: instr.else,
+            i: 0,
+            map: elseMap,
+            base,
+            top: { map: elseMap, limit: Infinity, parent: base },
+          },
+          {
+            instrs: instr.then,
+            i: 0,
+            map: thenMap,
+            base,
+            top: { map: thenMap, limit: Infinity, parent: base },
+          },
+        );
       } else if (instr.k === "while") {
-        const inner: Frame[] = [...baseFrames, { map, limit: pos }];
-        scan(instr.condInstrs, inner, inBody);
-        scan(instr.body, inner, inBody);
+        const base: Frame = { map: fr.map, limit: pos, parent: fr.base };
+        const condMap = buildMap(instr.condInstrs);
+        const bodyMap = buildMap(instr.body);
+        stack.push(
+          {
+            instrs: instr.body,
+            i: 0,
+            map: bodyMap,
+            base,
+            top: { map: bodyMap, limit: Infinity, parent: base },
+          },
+          {
+            instrs: instr.condInstrs,
+            i: 0,
+            map: condMap,
+            base,
+            top: { map: condMap, limit: Infinity, parent: base },
+          },
+        );
       } else if (instr.k === "blockScope") {
-        const inner: Frame[] = [...baseFrames, { map, limit: pos }];
-        scan(instr.body, inner, inBody);
+        const base: Frame = { map: fr.map, limit: pos, parent: fr.base };
+        const bodyMap = buildMap(instr.body);
+        stack.push({
+          instrs: instr.body,
+          i: 0,
+          map: bodyMap,
+          base,
+          top: { map: bodyMap, limit: Infinity, parent: base },
+        });
       }
+      continue drive;
     }
   };
 
   // -- the gap: nothing between the length call and the loop may touch X. ----
-  scan(entryList.slice(endProd!.pos + 1, whilePos), [], false);
+  scan(entryList.slice(endProd!.pos + 1, whilePos), undefined, false);
   if (unsafe) return;
 
   // -- the body: pure computation, safe reads, +1 counter steps. -------------
-  scan(loop.body, entryFrames, true);
+  scan(loop.body, entryTop, true);
   if (unsafe) return;
 
-  for (const { instr, frames } of sites) {
-    const ctx: TraceCtx = { counts, frames };
+  for (const { instr, top } of sites) {
+    const ctx: TraceCtx = { counts, top };
     if (!tracesTo(instr.args[0]!, x, ctx)) continue;
     if (!tracesTo(instr.args[1]!, counter, ctx)) continue;
     if (userFns.has(`${instr.func}_unchecked`)) continue;

@@ -49,14 +49,12 @@ describe("type checker", () => {
   });
 
   it("checks if/else branch compatibility", () => {
-    const src = `
-      fn main() -> i32 {
+    expectCheckerError(
+      `fn main() -> i32 {
         if true { 1 } else { false }
-      }
-    `;
-    const res = check(src);
-    assert.equal(res.ok, false);
-    assert.ok(res.diagnostics.some((d) => d.message.includes("incompatible 'if' branch")));
+      }`,
+      "incompatible 'if' branch types: 'i32' and 'bool'",
+    );
   });
 
   it("checks struct fields (missing, unknown, type mismatch)", () => {
@@ -85,7 +83,9 @@ describe("type checker", () => {
     `;
     const res1 = check(nonExhaustive);
     assert.equal(res1.ok, false);
-    assert.ok(res1.diagnostics.some((d) => d.message.includes("not exhaustive") && d.message.includes("Blue")));
+    const hit = res1.diagnostics.find((d) => d.message === "match is not exhaustive: missing variant(s) 'Blue'");
+    assert.ok(hit !== undefined, `exact non-exhaustive message: ${JSON.stringify(res1.diagnostics)}`);
+    assert.equal(hit.code, "E0200", "unexpected code for the non-exhaustive message");
 
     const withWildcard = `
       enum Color { Red, Green, Blue }
@@ -108,10 +108,8 @@ describe("type checker", () => {
         0
       }
     `;
-    const res = check(src);
-    assert.equal(res.ok, false);
-    assert.ok(res.diagnostics.some((d) => d.message.includes("break")));
-    assert.ok(res.diagnostics.some((d) => d.message.includes("continue")));
+    expectCheckerError(src, "'break' outside of a loop");
+    expectCheckerError(src, "'continue' outside of a loop");
   });
 
   it("accepts bitwise operators on i32, i64, byte, and mixed shift counts", () => {
@@ -260,10 +258,11 @@ describe("type checker", () => {
     `;
     const res = check(src);
     assert.equal(res.ok, false);
-    assert.ok(
-      res.diagnostics.some((d) => d.message.includes("for range bounds must be integer types")),
-      JSON.stringify(res.diagnostics),
+    const hit = res.diagnostics.find(
+      (d) => d.message === "for range bounds must be integer types (i32, i64 or byte), found 'f64'",
     );
+    assert.ok(hit !== undefined, `exact float-bounds message: ${JSON.stringify(res.diagnostics)}`);
+    assert.equal(hit.code, "E0200", "unexpected code for the float-bounds message");
   });
 
   it("rejects mixed i32 and i64 range bounds", () => {
@@ -276,12 +275,7 @@ describe("type checker", () => {
         0
       }
     `;
-    const res = check(src);
-    assert.equal(res.ok, false);
-    assert.ok(
-      res.diagnostics.some((d) => d.message.includes("for range bounds must have the same type")),
-      JSON.stringify(res.diagnostics),
-    );
+    expectCheckerError(src, "for range bounds must have the same type: 'i64' and 'i32'");
   });
 
   it("rejects assignment to the for loop variable", () => {

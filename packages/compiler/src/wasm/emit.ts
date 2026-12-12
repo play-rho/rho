@@ -2,11 +2,12 @@
  * WebAssembly binary emitter for post-RC rho IR.
  *
  * Emits a self-contained Wasm module with:
- * - Linear memory (initial 1 page by default, grows geometrically on demand;
- *   build options set the initial size, a maximum, or a fixed-size mode; see
- *   EmitOptions) whose failure to grow is reported through the trap record
- *   (kind 2, out of memory) and a trap — or, in `oom: "hook"` mode, through
- *   the imported `rho.oom` as a clean host throw
+ * - Linear memory (initial 1 page by default — auto-fitted up to hold the
+ *   static data when a pool-heavy module needs it; grows geometrically on
+ *   demand; build options set the initial size, a maximum, or a fixed-size
+ *   mode; see EmitOptions) whose failure to grow is reported through the trap
+ *   record (kind 2, out of memory) and a trap — or, in `oom: "hook"` mode,
+ *   through the imported `rho.oom` as a clean host throw
  * - Bump allocator + RC runtime helpers: `rho_alloc`, `rho_dup`, `rho_drop`,
  *   plus `rho_alloc_string` and `__rho_live_objects`
  * - Size-class free lists: blocks whose strong and weak counts reach zero are
@@ -66,12 +67,26 @@ export interface EmitOptions {
    * module that cannot allocate imports nothing in either mode.
    */
   oom?: "trap" | "hook";
-  /** Initial linear memory in 64 KiB pages (default 1). */
+  /**
+   * Initial linear memory in 64 KiB pages. Default: auto-fit — the larger of
+   * 1 page and the smallest page count that holds the module's static data
+   * (the runtime's low-memory areas, the string literal pool, and the source
+   * name region; the pool's end is `heapStart`, where the bump allocator
+   * starts). A static data segment must fit the initial memory for the engine
+   * to instantiate the module at all, so a pool-heavy default build grows the
+   * reservation instead of emitting a module no engine accepts. An explicit
+   * value is a contract instead: a module whose static data needs more pages
+   * is rejected at compile time with the required page count in the message,
+   * never silently auto-fit past a number the build asked for. The bump
+   * allocator always starts at `heapStart` and grows on demand either way —
+   * the initial reservation only has to hold the static data, not the heap.
+   */
   initialPages?: number;
   /**
    * Maximum linear memory in 64 KiB pages; the memory section carries the
    * cap, so `memory.grow` refuses past it and the OOM path fires. Must be at
-   * least `initialPages`.
+   * least the effective initial size (after auto-fit when `initialPages` is
+   * omitted).
    */
   maxPages?: number;
   /**
@@ -6783,14 +6798,39 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   if (oom !== "trap" && oom !== "hook") {
     throw new Error(`emitWasm: oom must be "trap" or "hook", found ${String(opts?.oom)}`);
   }
-  const initialPages = opts?.initialPages ?? 1;
-  if (!Number.isInteger(initialPages) || initialPages < 1 || initialPages > 65536) {
+  const requestedPages = opts?.initialPages;
+  if (
+    requestedPages !== undefined &&
+    (!Number.isInteger(requestedPages) || requestedPages < 1 || requestedPages > 65536)
+  ) {
     throw new Error(`emitWasm: initialPages must be an integer in 1..65536, found ${String(opts?.initialPages)}`);
+  }
+  // The static data (runtime low-memory areas below the string pool, the pool
+  // itself, and — below those — the source name region) ends at `heapStart`,
+  // where the bump allocator starts; a data segment reaching past the initial
+  // memory makes instantiation fail before any code runs. Auto-fit default
+  // builds up to the data's page count; an explicit initialPages that cannot
+  // hold the data is a compile-time error naming the required count.
+  const dataPages = Math.ceil(module.heapStart / 65536);
+  let initialPages: number;
+  if (requestedPages === undefined) {
+    initialPages = Math.max(1, dataPages);
+    if (initialPages > 65536) {
+      throw new Error(
+        `emitWasm: the module's static data ends at byte ${module.heapStart}, needing ${dataPages} pages — past the 65536-page wasm limit`,
+      );
+    }
+  } else if (requestedPages < dataPages) {
+    throw new Error(
+      `emitWasm: initialPages ${requestedPages} cannot hold this module's static data, which ends at byte ${module.heapStart} and needs ${dataPages} pages (64 KiB each); pass at least ${dataPages}, or drop initialPages to auto-fit`,
+    );
+  } else {
+    initialPages = requestedPages;
   }
   let maxPages = opts?.maxPages;
   if (opts?.fixedMemory === true) {
-    // Fixed mode pins the maximum at the initial size; a different explicit
-    // maximum contradicts the mode and is rejected.
+    // Fixed mode pins the maximum at the (effective) initial size; a
+    // different explicit maximum contradicts the mode and is rejected.
     if (maxPages !== undefined && maxPages !== initialPages) {
       throw new Error("emitWasm: fixedMemory pins the memory maximum to initialPages; pass maxPages = initialPages or drop it");
     }
@@ -7786,10 +7826,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
   }
 
-  // Memory section: 1 linear memory, initial pages from the build options
-  // (default 1 page = 64 KiB). A maximum — given explicitly, or pinned by
-  // fixed-size mode — rides the limits flags, so `memory.grow` refuses past
-  // it and the allocator's OOM path fires.
+  // Memory section: 1 linear memory, initial pages from the build options —
+  // the requested count, or the auto-fitted count when the option was omitted
+  // (see the resolution at the top of emitWasm). A maximum — given
+  // explicitly, or pinned by fixed-size mode — rides the limits flags, so
+  // `memory.grow` refuses past it and the allocator's OOM path fires.
   const memPayload = new ByteWriter();
   memPayload.u32(1);
   if (maxPages !== undefined) {

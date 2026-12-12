@@ -25,6 +25,21 @@ function expectError(source: string, text: string, label = ""): void {
   );
 }
 
+/**
+ * Compile failure reporting `message` exactly, with the checker's E0200 code
+ * (the same pin shape as checker.test.ts's expectCheckerError). Used by the
+ * use-after-move family, whose wording the census pins.
+ */
+function expectExactError(source: string, message: string): void {
+  const result = check(source);
+  const hit = result.diagnostics.find((d) => d.message === message);
+  assert.ok(
+    hit !== undefined,
+    `expected '${message}' in: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
+  );
+  assert.equal(hit.code, "E0200", `unexpected code for '${message}'`);
+}
+
 describe("closures: basics", () => {
   it("calls a capture-free closure immediately and via a variable", async () => {
     const { value } = await runMain(`
@@ -300,7 +315,7 @@ describe("closures: method values", () => {
   });
 
   it("rejects using a struct receiver after it moved into a method value", () => {
-    expectError(
+    expectExactError(
       `
       struct Counter { n: i32 }
       impl Counter {
@@ -312,12 +327,12 @@ describe("closures: method values", () => {
         c.n
       }
       `,
-      "moved into a closure",
+      "cannot use 'c': it was moved into a closure and is no longer usable here",
     );
   });
 
   it("rejects using a string receiver after it moved into a method value", () => {
-    expectError(
+    expectExactError(
       `
       impl string {
         fn shout(self) -> string { return self + "!"; }
@@ -328,7 +343,7 @@ describe("closures: method values", () => {
         s.len()
       }
       `,
-      "moved into a closure",
+      "cannot use 's': it was moved into a closure and is no longer usable here",
     );
   });
 
@@ -350,7 +365,7 @@ describe("closures: method values", () => {
   });
 
   it("rejects a method value moved twice out of the same receiver", () => {
-    expectError(
+    expectExactError(
       `
       struct Counter { n: i32 }
       impl Counter {
@@ -364,7 +379,7 @@ describe("closures: method values", () => {
         f() + g()
       }
       `,
-      "moved into a closure",
+      "cannot use 'c': it was moved into a closure and is no longer usable here",
     );
   });
 
@@ -685,7 +700,7 @@ describe("closures: checker diagnostics", () => {
   });
 
   it("moves a struct capture and rejects later use of the original", () => {
-    expectError(
+    expectExactError(
       `
       struct Point { x: i32, y: i32 }
       fn main() -> i32 {
@@ -694,12 +709,12 @@ describe("closures: checker diagnostics", () => {
         p.y
       }
       `,
-      "moved into a closure",
+      "cannot use 'p': it was moved into a closure and is no longer usable here",
     );
   });
 
   it("rejects a second capture of a moved variable", () => {
-    expectError(
+    expectExactError(
       `
       struct Point { x: i32 }
       fn main() -> i32 {
@@ -709,7 +724,7 @@ describe("closures: checker diagnostics", () => {
         f() + g()
       }
       `,
-      "moved into a closure",
+      "cannot use 'p': it was moved into a closure and is no longer usable here",
     );
   });
 

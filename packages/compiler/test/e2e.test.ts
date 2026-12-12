@@ -2352,6 +2352,92 @@ describe("out-of-memory handling", () => {
   });
 });
 
+describe("memory section: static-data auto-fit", () => {
+  // The static data (runtime low-memory areas, the string pool, the source
+  // name region) ends at `heapStart`, and a data segment reaching past the
+  // initial memory makes instantiation fail before any code runs. Default
+  // builds auto-fit the initial pages up to the data; an explicit
+  // initialPages is a contract that fails compilation when too small (see
+  // EmitOptions.initialPages). These pins read the memory section's payload
+  // bytes: [count, limits flags, min] without a maximum, [count, flags, min,
+  // max] with one.
+
+  /** The memory section's payload bytes, or undefined when there is none. */
+  function memorySectionOf(wasm: Uint8Array): number[] | undefined {
+    const b = Buffer.from(wasm);
+    let off = 8;
+    while (off < b.length) {
+      const id = b[off++]!;
+      let size = 0;
+      let shift = 0;
+      for (;;) {
+        const byte = b[off++]!;
+        size |= (byte & 0x7f) << shift;
+        shift += 7;
+        if ((byte & 0x80) === 0) break;
+      }
+      if (id === 5) return [...b.subarray(off, off + size)];
+      off += size;
+    }
+    return undefined;
+  }
+
+  /** A module whose string pool alone pushes heapStart to byte 204096. */
+  const poolHeavy = (build?: Record<string, unknown>) =>
+    compile(
+      `fn main() -> i32 {
+        let s = "${"x".repeat(200_000)}";
+        s.len()
+      }
+    `,
+      build === undefined ? undefined : { build: build as never },
+    );
+
+  it("auto-fits a pool-heavy default build to 4 pages and the module instantiates", async () => {
+    const result = poolHeavy();
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    // The pool rides the literal's static header (32 bytes): heapStart =
+    // align16(4096 + 32 + 200000) = 204128; ceil(204128 / 65536) = 4.
+    assert.deepEqual(memorySectionOf(result.wasm!), [1, 0, 4], "min 4 pages, no maximum");
+    const instance = await instantiateRho(result.wasm!.slice());
+    assert.equal((instance.exports["main"] as () => number)(), 200_000);
+    assert.equal((instance.exports["memory"] as WebAssembly.Memory).buffer.byteLength, 4 * 65536);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("an explicit initialPages that fits emits exactly that count", () => {
+    const result = poolHeavy({ initialPages: 4 });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.deepEqual(memorySectionOf(result.wasm!), [1, 0, 4], "the explicit count, byte-identical to the auto-fit");
+    // A maximum rides along unchanged.
+    const capped = poolHeavy({ initialPages: 4, maxPages: 8 });
+    assert.equal(capped.ok, true, JSON.stringify(capped.diagnostics));
+    assert.deepEqual(memorySectionOf(capped.wasm!), [1, 1, 4, 8]);
+  });
+
+  it("an explicit initialPages too small for the data is a compile-time error naming the pages", () => {
+    assert.throws(
+      () => poolHeavy({ initialPages: 2 }),
+      /initialPages 2 cannot hold this module's static data, which ends at byte 204128 and needs 4 pages \(64 KiB each\); pass at least 4, or drop initialPages to auto-fit/,
+      "the error must carry the required page count",
+    );
+  });
+
+  it("fixedMemory pins the maximum at the auto-fitted initial size", () => {
+    const result = poolHeavy({ fixedMemory: true });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.deepEqual(memorySectionOf(result.wasm!), [1, 1, 4, 4], "min = max = the auto-fitted count");
+  });
+
+  it("a small-pool default build keeps the byte-identical 1-page section", () => {
+    // The law that keeps every existing module byte-identical: static data
+    // within one page never changes the section.
+    const quiet = compile("fn main() -> i32 { 0 }");
+    assert.equal(quiet.ok, true, JSON.stringify(quiet.diagnostics));
+    assert.deepEqual(memorySectionOf(quiet.wasm!), [1, 0, 1]);
+  });
+});
+
 describe("string interpolation folds into one allocation", () => {
   it("joins many pieces to the same value and leaves nothing on the heap", async () => {
     const { value, liveObjects } = await runMain(`

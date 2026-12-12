@@ -131,11 +131,12 @@ describe("lowerer: string pool", () => {
     // threw the same way; 2026-12-13). The chunked copy keeps every push
     // call's argument count bounded regardless of literal size.
     const len = 200_000;
-    // The default build starts linear memory at one 64KiB page, and a static
-    // data segment must fit the INITIAL memory to load — a pre-existing
-    // emitter limitation independent of this fix (a pool this size could
-    // never be reached before, because the spread push crashed first). Give
-    // the module enough initial pages to hold the pool.
+    // The static pool rides the data segment, which must fit the INITIAL
+    // linear memory to load. Default builds auto-fit the initial pages to the
+    // pool (see EmitOptions.initialPages), so no explicit reservation is
+    // needed here any more — this run doubles as the auto-fit pin: the static
+    // data ends at byte 204128, which needs 4 pages the default 1-page build
+    // does not have, and the module still instantiates and runs.
     const { value, liveObjects } = await runMain(
       `
       fn main() -> i32 {
@@ -143,9 +144,101 @@ describe("lowerer: string pool", () => {
         s.len()
       }
       `,
-      { initialPages: 16 },
     );
     assert.equal(value, len);
+    assert.equal(liveObjects, 0);
+  });
+});
+
+describe("bounds elision: deep match trees", () => {
+  // Lowered match arms nest one `if` per arm, so the elision walk's input
+  // depth grows with the arm count. Its recursive visit overflowed the
+  // compiler stack past ~6500 arms (measured by bisection on the pre-fix
+  // build, this machine, node v24: 6500 arms compiled, 6600 threw
+  // `RangeError: Maximum call stack size exceeded` with visit frames; for a
+  // qualifying loop the nested `scan` overflowed first; 2026-12-13). The
+  // explicit-stack walk below (the rc.ts WalkFrame pattern, with the
+  // visibility chain as linked nodes instead of copied arrays) compiles
+  // 20000 arms — 3x the old ceiling — and keeps going until a different,
+  // non-recursive limit: rc.ts's per-function writer Map passes 800000 arms
+  // and hits V8's Map capacity near 860000. The tests pin 20000, deep enough
+  // to prove the recursion is gone, small enough to keep the feedback loop
+  // short.
+
+  /** A match with `arms` literal arms, every 100th reading the loop counter. */
+  function loopMatchSource(arms: number): string {
+    let src = `fn main() -> i32 {
+  let a: Array[i32] = array_new();
+  a.push(7);
+  let mut t = 0;
+  let x = 0;
+  let mut i = 0;
+  let n = a.len();
+  while i < n {
+    t += match x {
+`;
+    for (let k = 0; k < arms; k++) {
+      src += `      ${k} => ${k % 100 === 0 ? "a.get(i)" : "t"},\n`;
+    }
+    src += `      _ => 0,
+    };
+    i += 1;
+  }
+  t
+}
+`;
+    return src;
+  }
+
+  it("elides the bounds checks of a 20000-arm match inside a counting loop", () => {
+    const source = loopMatchSource(20000);
+    const result = compile(source);
+    assert.equal(
+      result.ok,
+      true,
+      `compile failed:\n${result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+    );
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const main = result.ir!.funcs.find((f) => f.name === "main")!;
+    // The lowered chain really is one `if` per arm: the tree compile() just
+    // survived is at least 20000 lists deep.
+    assert.ok(nestingDepth(main.body) >= 20000, "the match must lower to a 20000-deep chain");
+    // The loop qualifies (snapshotted length, counter-indexed reads, nothing
+    // else touching the array), so the pass must have walked the whole deep
+    // body and renamed every access it found there — 200 arms carry one.
+    assert.equal(countCalls(main.body, "rho_array_get_unchecked_b"), 200, "every deep get elided");
+    assert.equal(countCalls(main.body, "rho_array_get"), 0, "no checked get left");
+    assert.equal(countCalls(main.body, "rho_array_get_b"), 0, "no borrowed checked get left");
+  });
+
+  it("a module whose 20000-arm match is dead code compiles, runs and leaks nothing", async () => {
+    // A live 20k-arm function carries ~180k locals (9 per arm) — past every
+    // engine's 50k per-function validation cap, so no amount of compiler-side
+    // stack safety can make main itself instantiate at this depth. The run
+    // therefore puts the deep match in a helper main never calls: every pass
+    // (lower, inline, the bounds walk, RC) still walks it — the pre-fix build
+    // threw RangeError here too — and the emitter's reachability drops it, so
+    // the emitted module is main-sized and instantiates cleanly. That the
+    // module instantiates at all is the proof the deep function left the code
+    // section.
+    let deep = `fn deep(a: Array[i32], i: i32) -> i32 {
+  match i {
+`;
+    for (let k = 0; k < 20000; k++) deep += `    ${k} => a.get(i),\n`;
+    deep += `    _ => 0,
+  }
+}
+`;
+    const { value, liveObjects } = await runMain(
+      `${deep}
+      fn main() -> i32 {
+        let a: Array[i32] = array_new();
+        a.push(7);
+        a.get(0)
+      }
+      `,
+    );
+    assert.equal(value, 7);
     assert.equal(liveObjects, 0);
   });
 });
