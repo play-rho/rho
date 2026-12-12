@@ -156,7 +156,14 @@ describe("built website", () => {
     // initial/maximum/fixed memory), the standard `name` section and rho's
     // `rho_abi` section, and the unconditional `rho.oom` import retired (a
     // default-built module now loads with an empty import object).
-    assert.ok(gzipKb("compiler.js") < 88, "compiler.js grew past its budget");
+    // 88 -> 90: floats become first-class — the thirteen single-instruction
+    // surface methods (sqrt/abs/floor/ceil/trunc/nearest/min/max/copysign
+    // over f64 and f32), the bit reinterpretation pair (toBits/from_bits),
+    // and division/modulo by a constant reduced to multiply-high + shift at
+    // compile time. Kernel modules shrink in exchange; the compiler pays for
+    // the checking, the Granlund-Montgomery magic search and the reinterpre-
+    // tation plumbing.
+    assert.ok(gzipKb("compiler.js") < 90, "compiler.js grew past its budget");
   });
 });
 

@@ -225,17 +225,35 @@ const OP_I64_DIV_S = 0x7f;
 const OP_I64_REM_S = 0x81;
 const OP_I64_SHR_S = 0x87;
 
+const OP_F32_ABS = 0x8b;
 const OP_F32_NEG = 0x8c;
+const OP_F32_CEIL = 0x8d;
+const OP_F32_FLOOR = 0x8e;
+const OP_F32_TRUNC = 0x8f;
+const OP_F32_NEAREST = 0x90;
+const OP_F32_SQRT = 0x91;
 const OP_F32_ADD = 0x92;
 const OP_F32_SUB = 0x93;
 const OP_F32_MUL = 0x94;
 const OP_F32_DIV = 0x95;
+const OP_F32_MIN = 0x96;
+const OP_F32_MAX = 0x97;
+const OP_F32_COPYSIGN = 0x98;
 
+const OP_F64_ABS = 0x99;
 const OP_F64_NEG = 0x9a;
+const OP_F64_CEIL = 0x9b;
+const OP_F64_FLOOR = 0x9c;
+const OP_F64_TRUNC = 0x9d;
+const OP_F64_NEAREST = 0x9e;
+const OP_F64_SQRT = 0x9f;
 const OP_F64_ADD = 0xa0;
 const OP_F64_SUB = 0xa1;
 const OP_F64_MUL = 0xa2;
 const OP_F64_DIV = 0xa3;
+const OP_F64_MIN = 0xa4;
+const OP_F64_MAX = 0xa5;
+const OP_F64_COPYSIGN = 0xa6;
 
 const OP_I32_LT_U = 0x49;
 const OP_I32_DIV_U = 0x6e;
@@ -265,6 +283,7 @@ const OP_F64_PROMOTE_F32 = 0xbb;
 const OP_I64_REINTERPRET_F64 = 0xbd;
 const OP_I32_REINTERPRET_F32 = 0xbc;
 const OP_F32_REINTERPRET_I32 = 0xbe;
+const OP_F64_REINTERPRET_I64 = 0xbf;
 
 // `0xFC`-prefixed opcodes: the saturating truncations of the non-trapping
 // float-to-int conversion proposal, plus the bulk-memory `memory.copy` and
@@ -629,6 +648,7 @@ function binOpOpcode(op: IrBinOp, wasm: WasmVal): number {
       case "le": return OP_I32_LE_S;
       case "gt": return OP_I32_GT_S;
       case "ge": return OP_I32_GE_S;
+      default: return OP_UNREACHABLE; // unreachable (typechecked): float-only operators
     }
   }
   if (wasm === "i64") {
@@ -650,6 +670,7 @@ function binOpOpcode(op: IrBinOp, wasm: WasmVal): number {
       case "le": return OP_I64_LE_S;
       case "gt": return OP_I64_GT_S;
       case "ge": return OP_I64_GE_S;
+      default: return OP_UNREACHABLE; // unreachable (typechecked): float-only operators
     }
   }
   if (wasm === "f32") {
@@ -659,6 +680,9 @@ function binOpOpcode(op: IrBinOp, wasm: WasmVal): number {
       case "mul": return OP_F32_MUL;
       case "div": return OP_F32_DIV;
       case "rem": return OP_F32_DIV; // unreachable (typechecked)
+      case "fmin": return OP_F32_MIN;
+      case "fmax": return OP_F32_MAX;
+      case "copysign": return OP_F32_COPYSIGN;
       case "eq": return OP_F32_EQ;
       case "ne": return OP_F32_NE;
       case "lt": return OP_F32_LT;
@@ -674,6 +698,9 @@ function binOpOpcode(op: IrBinOp, wasm: WasmVal): number {
     case "mul": return OP_F64_MUL;
     case "div": return OP_F64_DIV;
     case "rem": return OP_F64_DIV; // unreachable (typechecked)
+    case "fmin": return OP_F64_MIN;
+    case "fmax": return OP_F64_MAX;
+    case "copysign": return OP_F64_COPYSIGN;
     case "eq": return OP_F64_EQ;
     case "ne": return OP_F64_NE;
     case "lt": return OP_F64_LT;
@@ -4948,6 +4975,7 @@ function producerDst(instr: IrInstr): number | undefined {
     case "binop":
     case "unop":
     case "convert":
+    case "reinterpret":
     case "convertInt":
     case "enumTag":
     case "loadField":
@@ -4986,6 +5014,7 @@ function consumerFirstRead(instr: IrInstr, elementInline: Map<IrInstr, InlineAcc
     case "storeLocal":
     case "loadLocal":
     case "convert":
+    case "reinterpret":
     case "convertInt":
       return instr.src;
     case "declareLocal":
@@ -5066,6 +5095,7 @@ function planFunc(fn: IrFunc): FnPlan {
       case "storeLocal":
       case "unop":
       case "convert":
+      case "reinterpret":
       case "convertInt":
         noteRead(instr.src);
         noteWrite(instr.dst, undefined);
@@ -5226,6 +5256,7 @@ function planFunc(fn: IrFunc): FnPlan {
           case "loadLocal":
           case "unop":
           case "convert":
+          case "reinterpret":
           case "convertInt":
             return wasmOf.has(producer.src);
           case "binop":
@@ -5274,6 +5305,7 @@ function planFunc(fn: IrFunc): FnPlan {
           case "storeLocal":
           case "loadLocal":
           case "convert":
+          case "reinterpret":
           case "convertInt":
             return wasmOf.has(consumer.dst) && wasmOf.has(consumer.src);
           case "declareLocal":
@@ -5712,7 +5744,7 @@ class FuncEmitter {
           if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
           w.byte(OP_I32_EQZ);
           this.endDst(instr, dst);
-        } else {
+        } else if (instr.op === "neg") {
           // numeric negation
           switch (instr.wasm) {
             case "i32":
@@ -5739,6 +5771,19 @@ class FuncEmitter {
             w.byte(OP_I32_CONST).s32(255);
             w.byte(OP_I32_AND);
           }
+          this.endDst(instr, dst);
+        } else {
+          // Float intrinsic (sqrt/abs/floor/ceil/trunc/nearest): exactly one
+          // wasm instruction, pinned to the wasm spec's semantics — f64.sqrt
+          // is correctly rounded; abs flips only the sign bit (abs(-0) = +0);
+          // floor/ceil/trunc keep signed zeros; nearest is round-half-to-even
+          // (2.5 -> 2, -0.5 -> -0), never JavaScript's Math.round.
+          const op: Record<string, number> =
+            instr.wasm === "f32"
+              ? { sqrt: OP_F32_SQRT, abs: OP_F32_ABS, floor: OP_F32_FLOOR, ceil: OP_F32_CEIL, trunc: OP_F32_TRUNC, nearest: OP_F32_NEAREST }
+              : { sqrt: OP_F64_SQRT, abs: OP_F64_ABS, floor: OP_F64_FLOOR, ceil: OP_F64_CEIL, trunc: OP_F64_TRUNC, nearest: OP_F64_NEAREST };
+          if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(op[instr.op] ?? OP_UNREACHABLE);
           this.endDst(instr, dst);
         }
         return;
@@ -5847,6 +5892,31 @@ class FuncEmitter {
         if (!saturated) {
           this.endDst(instr, dst);
         }
+        return;
+      }
+
+      case "reinterpret": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        // `instr.wasm` is the SOURCE type; the result is its reinterpretation
+        // twin: f64 <-> i64 and f32 <-> i32, no bits touched.
+        switch (instr.wasm) {
+          case "f64":
+            w.byte(OP_I64_REINTERPRET_F64); // i64.reinterpret_f64
+            break;
+          case "i64":
+            w.byte(OP_F64_REINTERPRET_I64); // f64.reinterpret_i64
+            break;
+          case "f32":
+            w.byte(OP_I32_REINTERPRET_F32); // i32.reinterpret_f32
+            break;
+          case "i32":
+            w.byte(OP_F32_REINTERPRET_I32); // f32.reinterpret_i32
+            break;
+        }
+        this.endDst(instr, dst);
         return;
       }
 

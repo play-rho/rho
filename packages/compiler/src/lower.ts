@@ -33,6 +33,7 @@ import {
   TryExpr,
   TupleExpr,
   UnaryExpr,
+  IntLitExpr,
   WhileStmt,
   LetStmt,
   ReturnStmt,
@@ -148,6 +149,47 @@ function irOpForCompoundAssign(op: AssignOp, targetType: RhoType): IrBinOp | und
   }
 }
 
+/**
+ * The magic number for SIGNED truncating division by the positive constant
+ * `ad` (|divisor|, 2 <= ad < 2^w) on a `w`-bit width: Granlund & Montgomery
+ * ("Division by Invariant Integers using Multiplication", 1994) / Hacker's
+ * Delight 10-9.
+ *
+ * With p = w + s and m = ceil(2^p / ad), the smallest s whose condition
+ *
+ *     2^p > 2^(w-1) * (ad - 1 - (2^p mod ad))
+ *
+ * holds gives floor(m*a / 2^p) = trunc(a/ad) - (a < 0 ? 1 : 0) for every
+ * signed w-bit a. At the minimal s, m always fits in w bits; when m's top
+ * bit is set (`add`), the signed multiplier is m - 2^w and the w-bit add of
+ * the multiplier's product-high with `a` itself cannot overflow (the exact
+ * value floor(m*a/2^w) lies in [-2^(w-1), 2^(w-1)-1]).
+ */
+interface DivMagic {
+  /** The magic multiplier (may need 2^w subtracted; see `add`). */
+  m: bigint;
+  /** The shift applied to the multiplier's product-high. */
+  s: number;
+  /** True when m >= 2^(w-1): the signed multiplier is m - 2^w plus `a`. */
+  add: boolean;
+}
+
+function signedDivMagic(ad: bigint, w: number): DivMagic | undefined {
+  const twoPowW = 1n << BigInt(w);
+  const twoPowWMinus1 = twoPowW >> 1n;
+  for (let s = 0; s <= 2 * w; s++) {
+    const p = twoPowW << BigInt(s);
+    const e = p % ad;
+    if (p > twoPowWMinus1 * (ad - 1n - e)) {
+      const m = (p + ad - 1n) / ad; // ceil(2^(w+s)/ad)
+      return { m, s, add: m > twoPowWMinus1 };
+    }
+  }
+  // Unreachable for every 2 <= ad < 2^w (the search provably terminates by
+  // s <= w); a bail-out here keeps the plain div, which is always sound.
+  return undefined;
+}
+
 /** True for the operators whose result on a `byte` left operand must be masked to 8 bits. */
 function masksByteResult(op: BinaryOp): boolean {
   switch (op) {
@@ -218,8 +260,10 @@ function mapPairsHelperName(key: RhoType, val: RhoType): string {
 
 const BOOL_TYPE: RhoType = { kind: "prim", name: "bool", wasm: "i32", heap: false };
 const I32_TYPE: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
+const I64_TYPE: RhoType = { kind: "prim", name: "i64", wasm: "i64", heap: false };
 const BYTE_TYPE: RhoType = { kind: "prim", name: "byte", wasm: "i32", heap: false };
 const CHAR_TYPE: RhoType = { kind: "prim", name: "char", wasm: "i32", heap: false };
+const F64_TYPE: RhoType = { kind: "prim", name: "f64", wasm: "f64", heap: false };
 const STRING_TYPE: RhoType = { kind: "prim", name: "string", wasm: "i32", heap: true };
 
 /** Closure object offset of the hoisted body's funcref-table slot. */
@@ -1450,6 +1494,15 @@ class Lowerer {
       const irOp = irOpForCompoundAssign(stmt.op, local.type);
       if (irOp === undefined) return;
       const cur = this.readLocal(local, ".cur");
+      // x /= const and x %= const take the same reduction as the binary form.
+      if (cur !== undefined && (irOp === "div" || irOp === "rem")) {
+        const d = this.constDivisorValue(stmt.value, local.type);
+        if (d !== undefined) {
+          const result = this.emitDivRemByConst(cur, d, irOp === "rem", local.type);
+          this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: local.wasm });
+          return;
+        }
+      }
       const rhs = this.evalToTemp(stmt.value, "rhs");
       if (cur !== undefined && rhs !== undefined) {
         let rhsOperand = rhs;
@@ -1521,6 +1574,15 @@ class Lowerer {
       wasm: fieldWasm,
       heap: field.heap,
     });
+    // f /= const and f %= const take the same reduction as the binary form.
+    if (irOp === "div" || irOp === "rem") {
+      const d = this.constDivisorValue(stmt.value, field.type);
+      if (d !== undefined) {
+        const result = this.emitDivRemByConst(cur, d, irOp === "rem", field.type);
+        this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: result.index });
+        return;
+      }
+    }
     const rhs = this.evalToTemp(stmt.value, "rhs");
     if (rhs === undefined) return;
     let rhsOperand = rhs;
@@ -1645,6 +1707,16 @@ class Lowerer {
       wasm: fieldWasm,
       heap: isHeap(valueType),
     });
+    // x /= const and x %= const on a captured variable take the same
+    // reduction as the binary form.
+    if (irOp === "div" || irOp === "rem") {
+      const d = this.constDivisorValue(stmt.value, valueType);
+      if (d !== undefined) {
+        const result = this.emitDivRemByConst(cur, d, irOp === "rem", valueType);
+        this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: result.index });
+        return;
+      }
+    }
     const rhs = this.evalToTemp(stmt.value, "rhs");
     if (rhs === undefined) return;
     let rhsOperand = rhs;
@@ -2685,6 +2757,24 @@ class Lowerer {
       return;
     }
 
+    // Division / remainder by a constant divisor: the multiply-high + shift
+    // strength reduction (Hacker's Delight 10-9). Only i32/i64 left operands;
+    // divisor 0 keeps the trapping runtime div and ±1 stay plain, so the
+    // trap law (i32::MIN / -1 still traps) is preserved exactly.
+    if ((expr.op === "/" || expr.op === "%") && dst !== undefined) {
+      const lt = this.typeOf(expr.left);
+      if (lt.kind === "prim" && (lt.name === "i32" || lt.name === "i64")) {
+        const d = this.constDivisorValue(expr.right, lt);
+        if (d !== undefined) {
+          const lhsTemp = this.evalToTemp(expr.left, "lhs");
+          if (lhsTemp !== undefined) {
+            this.emitDivRemByConst(lhsTemp, d, expr.op === "%", lt, dst);
+          }
+          return;
+        }
+      }
+    }
+
     const lhsTemp = this.evalToTemp(expr.left, "lhs");
     const rhsTemp = this.evalToTemp(expr.right, "rhs");
     if (lhsTemp === undefined || rhsTemp === undefined) return;
@@ -2901,6 +2991,148 @@ class Lowerer {
     const t = this.newTemp(I32_TYPE, label);
     this.emit({ k: "const", dst: t.index, wasm: "i32", value });
     return t;
+  }
+
+  private emitConstI64(value: bigint, label: string): IrLocal {
+    const t = this.newTemp(I64_TYPE, label);
+    this.emit({ k: "const", dst: t.index, wasm: "i64", value });
+    return t;
+  }
+
+  /**
+   * The effective signed divisor of an integer literal (optionally written
+   * behind a unary `-`), when division by it may be strength-reduced: the
+   * left operand's type must be i32 or i64, the literal must be suffix-free
+   * or carry the left type's own suffix, and its magnitude must stay
+   * Number-exact (< 2^53). The value mirrors exactly what a plain `const`
+   * lowering would produce — the literal wraps in the divisor's width, the
+   * same window `i32.const`/`i64.const` apply. Divisor 0 keeps the runtime
+   * div (it traps) and ±1 keep plain div (conservative), so every trap law —
+   * including i32::MIN / -1 — is preserved unchanged.
+   */
+  private constDivisorValue(e: Expr, lhsType: RhoType): bigint | undefined {
+    if (lhsType.kind !== "prim" || (lhsType.name !== "i32" && lhsType.name !== "i64")) {
+      return undefined;
+    }
+    let lit: IntLitExpr | undefined;
+    let negative = false;
+    if (e.kind === "IntLitExpr") {
+      lit = e;
+    } else if (e.kind === "UnaryExpr" && e.op === "-" && e.operand.kind === "IntLitExpr") {
+      lit = e.operand;
+      negative = true;
+    }
+    if (lit === undefined) return undefined;
+    if (lit.suffix !== undefined && lit.suffix !== lhsType.name) return undefined;
+    if (lit.value >= 1n << 53n) return undefined;
+    const width = lhsType.name === "i64" ? 64 : 32;
+    const d = BigInt.asIntN(width, negative ? -lit.value : lit.value);
+    if (d === 0n || d === 1n || d === -1n) return undefined;
+    return d;
+  }
+
+  /**
+   * Emit `lhs / d` or `lhs % d` for a constant signed divisor d (0, ±1
+   * excluded by constDivisorValue): the multiply-high + shift reduction of
+   * Hacker's Delight 10-9 / Granlund-Montgomery. Every emitted instruction is
+   * a plain scalar IR op, so the RC and operand-stack folding passes see
+   * nothing new. Signed division truncates toward zero, and the reduction is
+   * bit-identical to the runtime div/rem on every operand (differential tests
+   * pin this) including the trap corner: no divisor handled here can trap.
+   *
+   * The remainder identity is `a % d = a - trunc(a/d) * d`; because the
+   * truncated remainder carries the dividend's sign, `|trunc(a/d) * d| <=
+   * |a|`, so neither the multiply nor the subtract can overflow.
+   */
+  private emitDivRemByConst(lhs: IrLocal, d: bigint, rem: boolean, type: RhoType, dst?: IrLocal): IrLocal {
+    const is64 = type.kind === "prim" && type.name === "i64";
+    const w = is64 ? 64 : 32;
+    const wasm: WasmVal = is64 ? "i64" : "i32";
+    const out = dst !== undefined && dst.wasm !== "none" ? dst : this.newTemp(type, "divQ");
+    const binop = (op: IrBinOp, l: IrLocal, r: IrLocal, into?: IrLocal, label = "divT"): IrLocal => {
+      const t = into ?? this.newTemp(type, label);
+      this.emit({ k: "binop", dst: t.index, op, wasm, lhs: l.index, rhs: r.index });
+      return t;
+    };
+    const konst = (v: bigint | number, label: string): IrLocal =>
+      is64 ? this.emitConstI64(BigInt(v), label) : this.emitConstI32(Number(v), label);
+    const negate = (v: IrLocal): IrLocal => binop("add", binop("xor", v, konst(-1n, "divNeg1")), konst(1n, "divOne"));
+    const ad = d < 0n ? -d : d;
+    let q: IrLocal;
+    if ((ad & (ad - 1n)) === 0n) {
+      // Power of two: trunc(a / 2^k) is the arithmetic shift with a sign-fill
+      // rounding bias — floor semantics alone would round -2^k * |x| away
+      // from zero. Adding (2^k - 1) exactly when a is negative gives
+      // ceil(a / 2^k) = trunc(a / 2^k) for negative a, floor otherwise; no
+      // addition can overflow (|bias| <= 2^(w-1) - 1 and a >= -2^(w-1) only
+      // when k = w-1, where a + bias <= -1). A negative divisor negates the
+      // truncated quotient (safe: |trunc(a/2^k)| <= 2^(w-2)).
+      const k = ad.toString(2).length - 1;
+      const signFill = binop("shr_s", lhs, konst(w - 1, "divSF"));
+      const bias = binop("and", signFill, konst(is64 ? (1n << BigInt(k)) - 1n : (1 << k) - 1, "divBias"));
+      const biased = binop("add", lhs, bias);
+      const t = binop("shr_s", biased, konst(k, "divK"));
+      q = d > 0n ? t : negate(t);
+    } else {
+      const magic = signedDivMagic(ad, w)!;
+      const mSigned = magic.add ? magic.m - (1n << BigInt(w)) : magic.m;
+      // i64-typed ops shared by the two mulhs constructions below.
+      const b64 = (op: IrBinOp, l: IrLocal, r: IrLocal): IrLocal => {
+        const t = this.newTemp(I64_TYPE, "divH");
+        this.emit({ k: "binop", dst: t.index, op, wasm: "i64", lhs: l.index, rhs: r.index });
+        return t;
+      };
+      let q1: IrLocal;
+      if (!is64) {
+        // i32: the full signed product fits an i64 (|a| <= 2^31, |m| < 2^31),
+        // so mulhs is one i64 multiply and a 32-bit arithmetic shift.
+        const a64 = this.newTemp(I64_TYPE, "divA64");
+        this.emit({ k: "convert", dst: a64.index, src: lhs.index, from: I32_TYPE, to: I64_TYPE });
+        const hi64 = b64("shr_s", b64("mul", a64, this.emitConstI64(mSigned, "divM")), this.emitConstI64(32n, "divH32"));
+        const hi = this.newTemp(I32_TYPE, "divHi");
+        this.emit({ k: "convert", dst: hi.index, src: hi64.index, from: I64_TYPE, to: I32_TYPE });
+        // The add-indicator case: the signed multiplier is m - 2^w, and the
+        // exact value floor(m*a / 2^w) lies in [-2^(w-1), 2^(w-1)-1], so the
+        // w-bit add cannot overflow (Hacker's Delight 10-9).
+        q1 = magic.add ? binop("add", hi, lhs) : hi;
+      } else {
+        // i64: no 128-bit multiply exists, so mulhs is built from 32-bit
+        // halves (Hacker's Delight 8-2). With a = x1*2^32 + x0 and m =
+        // y1*2^32 + y0 (x1/y1 arithmetic halves, x0/y0 unsigned), every
+        // intermediate below fits a signed i64:
+        //   |x1*y0| < 2^63, |x0*y1| < 2^63, |x1*y1| < 2^62,
+        //   and the high-word sums stay strictly inside the range.
+        const mask = this.emitConstI64(0xffffffffn, "divMsk");
+        const half = this.emitConstI64(32n, "divH32");
+        const x0 = b64("and", lhs, mask);
+        const x1 = b64("shr_s", lhs, half);
+        const y0 = this.emitConstI64(mSigned & 0xffffffffn, "divY0");
+        const y1 = this.emitConstI64(mSigned >> 32n, "divY1");
+        const t = b64("add", b64("mul", x1, y0), b64("shr_u", b64("mul", x0, y0), half));
+        const m2 = b64("shr_s", t, half);
+        const u = b64("add", b64("and", t, mask), b64("mul", x0, y1));
+        const high = b64("add", b64("mul", x1, y1), m2);
+        const highSum = b64("add", high, b64("shr_s", u, half));
+        q1 = magic.add ? binop("add", highSum, lhs) : highSum;
+      }
+      // floor(m*a / 2^(w+s)); the arithmetic shift composes with the floor
+      // of the multiply-high. For a < 0 the Granlund-Montgomery estimate
+      // sits exactly one below the truncated quotient (the divisor's
+      // remainder in 2^(w+s) is nonzero — d is not a power of two here), so
+      // adding the sign indicator restores truncation exactly.
+      let qq = binop("shr_s", q1, konst(magic.s, "divS"));
+      qq = binop("add", qq, binop("shr_u", lhs, konst(w - 1, "divInd")));
+      q = d > 0n ? qq : negate(qq);
+    }
+    if (!rem) {
+      if (q !== out) {
+        this.emit({ k: "loadLocal", dst: out.index, src: q.index, wasm });
+      }
+      return out;
+    }
+    // a % d = a - trunc(a/d) * d (safe: the remainder carries a's sign).
+    binop("sub", lhs, binop("mul", q, konst(d, "divD")), out);
+    return out;
   }
 
   /**
@@ -3451,6 +3683,55 @@ class Lowerer {
       case "set_len": {
         const args = evalArgs();
         emitCall("rho_set_len", args.map((a) => a.index));
+        return;
+      }
+      // The f32/f64 math intrinsics: each lowers to exactly one IR
+      // unop/binop, which emits exactly one wasm instruction. The IR ops are
+      // float-only (`fmin`/`fmax`/`copysign` and the rounding group), so the
+      // wasm semantics carry over unchanged — see FloatMathOp in checker.ts
+      // for the NaN/zero law each name pins.
+      case "float_math": {
+        const mathOp = info.floatOp!;
+        if (dst === undefined || dst.wasm === "none") {
+          evalArgs();
+          return;
+        }
+        const args = evalArgs();
+        if (mathOp === "min" || mathOp === "max" || mathOp === "copysign") {
+          this.emit({
+            k: "binop",
+            dst: dst.index,
+            op: mathOp === "min" ? "fmin" : mathOp === "max" ? "fmax" : "copysign",
+            wasm: wasmOf(info.argType ?? F64_TYPE) as WasmVal,
+            lhs: args[0]!.index,
+            rhs: args[1]!.index,
+          });
+        } else {
+          this.emit({
+            k: "unop",
+            dst: dst.index,
+            op: mathOp,
+            wasm: wasmOf(info.argType ?? F64_TYPE) as WasmVal,
+            src: args[0]!.index,
+          });
+        }
+        return;
+      }
+      // Bit reinterpretation: the value's bits ride unchanged between the
+      // float and the integer of the same width. `wasm` is the SOURCE
+      // operand's type: the receiver float for toBits, the argument integer
+      // for from_bits.
+      case "float_to_bits":
+      case "float_from_bits": {
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        const srcType = info.kind === "float_to_bits" ? info.argType ?? F64_TYPE : args[0]!.type;
+        this.emit({
+          k: "reinterpret",
+          dst: dst.index,
+          src: args[0]!.index,
+          wasm: wasmOf(srcType) as WasmVal,
+        });
         return;
       }
     }

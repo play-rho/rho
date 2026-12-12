@@ -729,6 +729,40 @@ fn main() -> i32 {
   // Amortized string += (base64/hex/fmt output building): 1 MiB assembled
   // from 262144 four-char appends stays fast, exact in length, leak-free.
   ["std2/string-append-1mib", 'fn main() -> i32 {\n  let mut out = "";\n  let mut i = 0;\n  while i < 262144 {\n    out += "ABCD";\n    i += 1;\n  }\n  out.len() % 2000000\n}\n', "", 1048576],
+
+  // ---- float intrinsics & bit casts: the wasm instruction laws ----
+  // sqrt is correctly rounded (sqrt(2.25) = 1.5, bits 0x3FF8...); sqrt of a
+  // negative is the CANONICAL NaN (payload bits 0x7FF8_0000_0000_0000, read
+  // back through toBits); the bits round-trip never touches a bit.
+  ["fmath/sqrt-and-canonical-nan", 'fn main() -> i64 {\n  let a = 2.25.sqrt().toBits();\n  let nan = (-1.0).sqrt().toBits();\n  if a != 4609434218613702656i64 {\n    return 1i64;\n  }\n  if nan != 9221120237041090560i64 {\n    return 2i64;\n  }\n  if f64_from_bits(9223372036854775807i64).toBits() != 9223372036854775807i64 {\n    return 3i64;\n  }\n  0i64\n}\n', "", 0n],
+  // min/max NaN propagation (either side) and the wasm zero law:
+  // min(+0,-0) = -0 (bits 0x8000... = i64 MIN), max(+0,-0) = +0.
+  ["fmath/min-max-zero-nan-law", 'fn main() -> i32 {\n  let pz = 0.0;\n  let nz = -0.0;\n  if pz.min(nz).toBits() != -9223372036854775807i64 - 1 {\n    return 1;\n  }\n  if pz.max(nz).toBits() != 0i64 {\n    return 2;\n  }\n  let nan = 0.0 / 0.0;\n  let m = nan.min(2.5);\n  let mx = 2.5.max(nan);\n  if m == m || mx == mx {\n    return 3;\n  }\n  0\n}\n', "", 0],
+  // nearest is round-half-to-even (2.5 -> 2, 3.5 -> 4, -2.5 -> -2 — NOT
+  // Math.round), -0.5 -> -0 with the sign kept; abs clears only the sign bit
+  // (abs(-0) = +0); floor rounds toward -inf.
+  ["fmath/nearest-ties-even", 'fn main() -> i32 {\n  let a = 2.5.nearest() as i32;\n  let b = 3.5.nearest() as i32;\n  let c = -2.5.nearest() as i32;\n  if a * 1000 + b * 100 + c * 10 != 2380 {\n    return 1;\n  }\n  if (-0.5).nearest().toBits() != -9223372036854775807i64 - 1 {\n    return 2;\n  }\n  if (-0.0).abs().toBits() != 0i64 {\n    return 3;\n  }\n  if (-1.5).floor() != -2.0 {\n    return 4;\n  }\n  0\n}\n', "", 0],
+  // The f32 narrower path: subnormals and the full i32 range survive the bits
+  // round-trip exactly, and f32 min carries the same zero law.
+  ["fmath/f32-subnormal-bits", 'fn main() -> i32 {\n  let sub = f32_from_bits(1i32);\n  if sub.toBits() != 1 {\n    return 1;\n  }\n  if f32_from_bits(2147483647i32).toBits() != 2147483647 {\n    return 2;\n  }\n  if 7.5f32.min(2.5f32).toBits() != 1075838976 {\n    return 3;\n  }\n  0\n}\n', "", 0],
+
+  // ---- division/remainder by a constant: bit-identical to the runtime div ----
+  // 500 seeded operands drive BOTH forms in the same program: the reduced
+  // multiply-high+shift (literal divisor 7, the classic add-indicator magic)
+  // and the runtime div (array-element divisor). Any divergence returns early.
+  ["div/const-i32-magic7-differential", 'fn main() -> i32 {\n  let d = 7;\n  let arr: Array[i32] = array_new();\n  arr.push(d);\n  let mut s = 12345;\n  let mut i = 0;\n  while i < 500 {\n    let a = s;\n    if a / d != a / arr.get(0) {\n      return 1;\n    }\n    if a % d != a % arr.get(0) {\n      return 2;\n    }\n    s = s * 1103515245 + 12345;\n    i += 1;\n  }\n  0\n}\n', "", 0],
+  // i64: the 32-bit-pair mulhs path (no 128-bit multiply) against the runtime
+  // div, plus the i64 MIN boundary and the power-of-two shift path (divisor
+  // 2 and -2 with negative dividends).
+  ["div/const-i64-pairs-differential", 'fn main() -> i64 {\n  let d = 1000003i64;\n  let arr: Array[i64] = array_new();\n  arr.push(d);\n  let mut s: i64 = 88172645463325252i64;\n  let mut i = 0;\n  while i < 500 {\n    let a = s;\n    if a / d != a / arr.get(0) {\n      return 1i64;\n    }\n    if a % d != a % arr.get(0) {\n      return 2i64;\n    }\n    s = s * 6364136223846793005i64 + 1442695040888963407i64;\n    i += 1;\n  }\n  let mn = -9223372036854775807i64 - 1;\n  if mn / 1000003i64 != mn / arr.get(0) {\n    return 3i64;\n  }\n  let two: Array[i64] = array_new();\n  two.push(-2i64);\n  if mn / -2i64 != mn / two.get(0) {\n    return 4i64;\n  }\n  if mn % -2i64 != mn % two.get(0) {\n    return 5i64;\n  }\n  0i64\n}\n', "", 0n],
+  // Compound assignment forms reduce like the binary operators (local, i64).
+  ["div/const-compound-forms", 'fn main() -> i32 {\n  let mut x = 1000000;\n  x /= 7;\n  let a = x;\n  x %= 7;\n  if a != 142857 || x != 1 {\n    return 1;\n  }\n  let mut y: i64 = 4294967297i64;\n  y /= 10i64;\n  y %= 1000i64;\n  if y != 729i64 {\n    return 2;\n  }\n  0\n}\n', "", 0],
+  // The trap laws are preserved: constant divisor 0 keeps the trapping
+  // runtime div, and i32::MIN / -1 stays plain (the reduced form is used only
+  // where it cannot change a trap).
+  ["div/const-zero-traps", 'fn main() -> i32 {\n  let a = 5;\n  return a / 0;\n}\n', "TRAP", 0],
+  ["div/min-minus-one-traps", 'fn main() -> i32 {\n  let m = -2147483647 - 1;\n  return m / -1;\n}\n', "TRAP", 0],
+  ["div/i64-zero-traps", 'fn main() -> i64 {\n  let a: i64 = 5;\n  return a / 0i64;\n}\n', "TRAP", 0],
 ];
 
 function typeEq(a, b) {
@@ -780,6 +814,25 @@ for (const [name, src, wantOut, wantRet] of P) {
   if (wantOut === "COMPILE-REJECT") {
     if (!c.ok) { green++; console.log("OK  " + name + " (rejected: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 60) : "?") + ")"); }
     else { red++; reds.push(name); console.log("RED " + name + " — expected rejection, compiled fine"); }
+    continue;
+  }
+  // TRAP: the probe must compile and then trap when main is called (an
+  // integer division by zero or overflow today).
+  if (wantOut === "TRAP") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    try {
+      const instance = await instantiateRho(c.wasm.slice(), () => {});
+      instance.exports.main();
+      red++; reds.push(name);
+      console.log("RED " + name + " — expected a trap, ran clean");
+    } catch (e) {
+      green++;
+      console.log("OK  " + name + " — trapped as expected (" + String(e).slice(0, 60) + ")");
+    }
     continue;
   }
   if (!c.ok) {

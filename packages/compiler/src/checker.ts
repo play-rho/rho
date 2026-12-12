@@ -143,6 +143,9 @@ export interface BuiltinCallInfo {
     | "str_chars"
     | "str_char_at"
     | "str_chars_count"
+    | "float_math"
+    | "float_to_bits"
+    | "float_from_bits"
     | "print"
     | "read_line";
   /** True when invoked as `receiver.method(args...)` rather than `fn(receiver, args...)`. */
@@ -151,8 +154,14 @@ export interface BuiltinCallInfo {
   typeArgs?: RhoType[];
   /** For weak_upgrade / map_get: the Option[T] EnumType returned. */
   optionType?: EnumType;
-  /** For print, println, eprint and eprintln: the type of the value written. */
+  /**
+   * For print, println, eprint and eprintln: the type of the value written.
+   * For float_math / float_to_bits: the receiver's f32/f64 type. For
+   * float_from_bits: the RESULT f32/f64 type (the argument is its bits).
+   */
   argType?: RhoType;
+  /** For float_math: which intrinsic the call names (see FloatMathOp). */
+  floatOp?: FloatMathOp;
 }
 
 /** One value captured by a closure expression, in capture order. */
@@ -674,7 +683,51 @@ const BUILTIN_METHOD_NAMES = new Set([
   "has",
   "remove",
   "add",
+  // The f32/f64 math intrinsics: each compiles to exactly one wasm
+  // instruction on the receiver, so there is no closure object to capture.
+  "sqrt",
+  "abs",
+  "floor",
+  "ceil",
+  "trunc",
+  "nearest",
+  "min",
+  "max",
+  "copysign",
+  "toBits",
 ]);
+
+/**
+ * The math intrinsic named by a `float_math` builtin call. Every one compiles
+ * to exactly one wasm instruction, so the semantics are the wasm spec's:
+ * `sqrt` is correctly rounded IEEE; `nearest` is round-half-to-even (2.5 to
+ * 2, -0.5 to -0); `min`/`max` follow the wasm zero law (min(+0,-0) = -0,
+ * max(+0,-0) = +0) and propagate NaN whenever either operand is NaN; `abs`
+ * flips only the sign bit; `copysign(y)` takes |self|'s magnitude with y's
+ * sign bit.
+ */
+export type FloatMathOp =
+  | "sqrt"
+  | "abs"
+  | "floor"
+  | "ceil"
+  | "trunc"
+  | "nearest"
+  | "min"
+  | "max"
+  | "copysign";
+
+const FLOAT_MATH_OPS: ReadonlySet<string> = new Set([
+  "sqrt",
+  "abs",
+  "floor",
+  "ceil",
+  "trunc",
+  "nearest",
+  "min",
+  "max",
+  "copysign",
+] as const);
 
 /**
  * The module qualifier of a merged-project name: `vector::Item` belongs to
@@ -3985,6 +4038,39 @@ class Checker {
         return this.ctx.i32;
       }
     }
+    // The f32/f64 math intrinsics and bit casts. Each `float_math` method is
+    // exactly one wasm instruction, so the checked semantics ARE the wasm
+    // spec's: `sqrt` is correctly rounded IEEE square root; `abs` clears the
+    // sign bit; `floor`/`ceil`/`trunc` round toward -inf/+inf/0 keeping
+    // signed zeros; `nearest` rounds half-to-even (2.5 to 2, -0.5 to -0);
+    // `min`/`max` propagate NaN when either side is NaN and order the zeros
+    // by sign (min(+0,-0) = -0, max(+0,-0) = +0); `copysign(y)` is
+    // |self|'s magnitude carrying y's sign bit. `toBits` reinterprets the
+    // receiver's bits without conversion (f64 -> i64, f32 -> i32).
+    if (recvType.kind === "prim" && (recvType.name === "f64" || recvType.name === "f32")) {
+      if (FLOAT_MATH_OPS.has(methodName)) {
+        const mathOp = methodName as FloatMathOp;
+        const binary = mathOp === "min" || mathOp === "max" || mathOp === "copysign";
+        if (expr.args.length !== (binary ? 1 : 0)) {
+          this.error(
+            `float method '${methodName}' expects ${binary ? 1 : 0} argument(s), found ${expr.args.length}`,
+            expr.span,
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        if (binary) {
+          const argType = this.checkExpr(expr.args[0]!, recvType);
+          this.unify(argType, recvType, expr.args[0]!.span, `float method '${methodName}' argument`);
+        }
+        this.builtinCalls.set(expr, { kind: "float_math", isMethod: true, floatOp: mathOp, argType: recvType });
+        return recvType;
+      }
+      if (methodName === "toBits" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "float_to_bits", isMethod: true, argType: recvType });
+        return recvType.name === "f64" ? this.ctx.i64 : this.ctx.i32;
+      }
+    }
 
     // A `dyn Trait` receiver: dispatch through the trait's method set. The
     // method must be declared by the trait itself; the static signature is
@@ -4520,6 +4606,26 @@ class Checker {
         this.unify(st, this.ctx.string, expr.args[0]!.span, "str_chars_count argument");
         this.builtinCalls.set(expr, { kind: "str_chars_count", isMethod: false });
         return this.ctx.i32;
+      }
+      // Bit reinterpretation constructors for the f32/f64 toBits() methods:
+      // the i64/i32 argument's bits come back as the float of the same width,
+      // unchanged (f64_from_bits(f64::MAX.toBits()) == f64::MAX, and every
+      // NaN payload survives the round trip). A function of the same name in
+      // the program takes precedence.
+      case "f64_from_bits":
+      case "f32_from_bits": {
+        if (this.functions.has(name)) return undefined;
+        const toF64 = name === "f64_from_bits";
+        const intType = toF64 ? this.ctx.i64 : this.ctx.i32;
+        const floatType = toF64 ? this.ctx.f64 : this.ctx.f32;
+        if (expr.args.length !== 1) {
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, intType);
+        this.unify(bt, intType, expr.args[0]!.span, `${name} bits`);
+        this.builtinCalls.set(expr, { kind: "float_from_bits", isMethod: false, argType: floatType });
+        return floatType;
       }
       case "print":
       case "println":

@@ -97,6 +97,7 @@ function writerOf(instr: IrInstr): number | undefined {
     case "binop":
     case "unop":
     case "convert":
+    case "reinterpret":
     case "convertInt":
     case "enumTag":
     case "loadField":

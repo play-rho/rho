@@ -43,6 +43,14 @@ export interface IrLocal {
  * `shr_u` is the logical (zero-filling) shift used by `byte`, whose values are
  * unsigned 8-bit. `shl` wraps like wasm: the shift count is taken modulo the
  * width of the left operand (32 or 64 bits).
+ *
+ * `fmin` / `fmax` / `copysign` are the float-only operations of the f32/f64
+ * method surface (never produced by rho's `+ - * / %` operator lowering): they
+ * carry the wasm NaN law — if either operand is NaN, the result is NaN (the
+ * left operand's payload wins, quieted when the input was signaling); and the
+ * wasm zero law — `fmin(+0, -0) = -0`, `fmax(+0, -0) = +0`. They are not in
+ * `isCommutativeBinop`: swapping the operands can permute which NaN payload
+ * propagates, so the emitter keeps the written order.
  */
 export type IrBinOp =
   | "add"
@@ -56,6 +64,9 @@ export type IrBinOp =
   | "shl"
   | "shr_s"
   | "shr_u"
+  | "fmin"
+  | "fmax"
+  | "copysign"
   | "eq"
   | "ne"
   | "lt"
@@ -63,7 +74,26 @@ export type IrBinOp =
   | "gt"
   | "ge";
 
-export type IrUnOp = "neg" | "not";
+/**
+ * `not` is boolean complement (i32). `neg` is numeric negation. The remaining
+ * six are the float rounding/math intrinsics of the f32/f64 method surface,
+ * each exactly one wasm instruction:
+ * - `sqrt`: correctly rounded IEEE square root (NaN in -> canonical NaN out,
+ *   negative operand -> NaN),
+ * - `abs`: clears the sign bit (abs(-0.0) = +0.0, abs(NaN) = |payload| NaN),
+ * - `floor` / `ceil` / `trunc`: toward -inf / +inf / 0, preserving +-0,
+ * - `nearest`: round-half-to-even (the wasm instruction — 2.5 to 2, 3.5 to 4,
+ *   -0.5 to -0; NOT JavaScript's Math.round).
+ */
+export type IrUnOp =
+  | "neg"
+  | "not"
+  | "sqrt"
+  | "abs"
+  | "floor"
+  | "ceil"
+  | "trunc"
+  | "nearest";
 
 /**
  * Per-argument Wasm type conversion for `call`, used when an argument local's
@@ -215,12 +245,20 @@ export type IrInstr =
    * bits, which the wrap preserves).
    */
   | { k: "convertInt"; dst: number; src: number; to: "i32" | "i64" }
+/**
+ * Numeric/char conversion of an `expr as T` cast. `from` and `to` are the
+ * source/target rho types; both are non-heap scalars (the checker rejects
+ * every cast touching a heap type), so no RC interaction is possible.
+ */
+| { k: "convert"; dst: number; src: number; from: RhoType; to: RhoType }
   /**
-   * Numeric/char conversion of an `expr as T` cast. `from` and `to` are the
-   * source/target rho types; both are non-heap scalars (the checker rejects
-   * every cast touching a heap type), so no RC interaction is possible.
+   * Bit reinterpretation of the f32/f64 bit-cast methods (`x.toBits()`,
+   * `f64_from_bits(b)`): flip the wasm type without touching a bit. `wasm` is
+   * the SOURCE operand's type; the result is its reinterpretation twin
+   * (f64 -> i64, i64 -> f64, f32 -> i32, i32 -> f32). Both sides are non-heap
+   * scalars, so no RC interaction is possible.
    */
-  | { k: "convert"; dst: number; src: number; from: RhoType; to: RhoType }
+  | { k: "reinterpret"; dst: number; src: number; wasm: IrWasmType }
   /** Read the variant tag of a borrowed enum local. */
   | { k: "enumTag"; dst: number; local: number }
   /** Load a struct field from a borrowed local. */
@@ -446,6 +484,7 @@ export function instrConsumes(instr: IrInstr, operand: number): boolean {
     case "unop":
       return operand === instr.src;
     case "convert":
+    case "reinterpret":
       return operand === instr.src;
     case "call":
       // A borrowed receiver is only read, never taken over.

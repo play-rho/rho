@@ -275,6 +275,7 @@ function instrMentions(instr: IrInstr, local: number): boolean {
       return instr.dst === local || instr.lhs === local || instr.rhs === local;
     case "unop":
     case "convert":
+    case "reinterpret":
       return instr.dst === local || instr.src === local;
     case "enumTag":
       return instr.dst === local || instr.local === local;
@@ -380,6 +381,7 @@ function instrLocalMentions(instr: IrInstr): number[] {
       return [instr.dst];
     case "convertInt":
     case "convert":
+    case "reinterpret":
     case "unop":
       return [instr.dst, instr.src];
     case "concatN":
@@ -779,6 +781,14 @@ class RcInserter {
 
         case "convertInt": {
           // Plain integer width change: no heap involvement.
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "reinterpret": {
+          // Bit reinterpretation (f64<->i64, f32<->i32): non-heap operands
+          // only, so the ownership bookkeeping is a no-op.
           this.initSlot(instr.dst, out, state, "owned");
           out.push(instr);
           break;
@@ -1285,6 +1295,13 @@ class RcVerifier {
 
         case "convert":
           // Non-heap operands only: the consume/write bookkeeping is a no-op.
+          this.consumeSlot(instr.src);
+          this.writeSlot(instr.dst);
+          break;
+
+        case "reinterpret":
+          // Bit reinterpretation (f64<->i64, f32<->i32): non-heap operands
+          // only, same no-op bookkeeping as `convert`.
           this.consumeSlot(instr.src);
           this.writeSlot(instr.dst);
           break;

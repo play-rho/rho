@@ -128,6 +128,35 @@ describe("emit: demand-driven runtime", () => {
     );
     assert.ok(bodyCount(wasm) > 8, "weak module carries the weak pair");
   });
+
+  it("float intrinsics are instructions, not runtime helpers: no body cost", () => {
+    // sqrt/min/copysign/toBits each compile to exactly one wasm instruction
+    // on the receiver — the module that uses them carries the same function
+    // bodies as the one that does not, and no float-only runtime helper
+    // exists to be pulled in.
+    const bare = compileOk(`fn main() -> i64 { let x = 2.25; return x.toBits(); }`);
+    const withFloat = compileOk(
+      `fn main() -> i64 {` +
+        ` let x = 2.25;` +
+        ` let y = x.sqrt().abs().floor().ceil().trunc().nearest();` +
+        ` let z = y.min(3.0).max(1.0).copysign(-1.0);` +
+        ` return z.toBits(); }`,
+    );
+    assert.equal(bodyCount(withFloat), bodyCount(bare));
+  });
+
+  it("division by a constant is inlined arithmetic, not a helper call", () => {
+    // The multiply-high + shift reduction emits plain scalar IR ops; the
+    // reduced modules carry exactly the same function bodies as the
+    // plain-division one (leak counter, main, _start).
+    const plain = compileOk(`fn main() -> i32 { let a = 1000000; return a / 7 + a % 7; }`);
+    const reduced = compileOk(`fn main() -> i32 { let a = 1000000; return a / 1000 + a % 1000; }`);
+    assert.equal(bodyCount(reduced), bodyCount(plain));
+    const i64 = compileOk(
+      `fn main() -> i64 { let a: i64 = 5000000000i64; return a / 1000003i64 + a % 1000003i64; }`,
+    );
+    assert.equal(bodyCount(i64), bodyCount(plain));
+  });
 });
 
 describe("emit: unreachable user functions are left out", () => {
