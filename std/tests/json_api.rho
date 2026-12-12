@@ -315,5 +315,41 @@ fn main() -> i32 {
     },
     Result::Err(_) => {},
   }
+
+  // --- depth is memory-bound, not stack-bound: a 10,000-deep document ---
+  // The unit documents that parsing, serialization, equality and depth walk
+  // explicit stacks; this pins the law at a depth a call-stack walker could
+  // not survive. Built as Bytes, parsed, depth-read, serialized back to the
+  // exact input bytes, re-parsed and structurally equated.
+  let deep = bytes_new();
+  let mut i = 0;
+  while i < 10000 {
+    deep.push(0x5b);
+    i += 1;
+  }
+  deep.push(0x30);
+  i = 0;
+  while i < 10000 {
+    deep.push(0x5d);
+    i += 1;
+  }
+  match json::parse(deep) {
+    Result::Ok(v) => {
+      println("deep1=${json::depth(v)}");
+      let out = json::serialize(v);
+      println("deep2=${json::bytesEqual(out, deep)}");
+      match json::parse(deep) {
+        Result::Ok(v2) => {
+          println("deep3=${json::equal(v, v2)}");
+        },
+        Result::Err(_) => {
+          println("deep3=err");
+        },
+      }
+    },
+    Result::Err(e) => {
+      println("deep1=ERR ${json::errMsg(e)}@${json::errPos(e)}");
+    },
+  }
   0
 }
