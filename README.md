@@ -582,21 +582,57 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ## Written in rho
 
-`demo/` holds verified command-line tools written in rho, each a real stdin→stdout tool with
-positioned diagnostics instead of traps, its own fixture file run by `rho test`, and a test
-harness in `tools/*.test.mjs` — part of every `pnpm test` — that compiles each program through
-the real toolchain, leak-checks it, runs both engines, and checks outputs against independent
-parsers on generated inputs. They are tested stdin→stdout tools, not yet the production
-story the roadmap targets (host-callable modules, typed interop, a standard library):
-self-hosting (the compiler in rho) is 0.2.x and out of scope. Each tool's README records the
-language findings the program ran into.
+### The standard library
 
-| Tool | Lines of rho | What it proves | How it is tested |
-| --- | --- | --- | --- |
-| [json](demo/README.md) | ~2,100 | Recursive parsing over an explicit container stack, exact decimal-to-double conversion (a small bignum on 30-bit limbs), a canonical serializer, structural equality | Fixture suite plus a ~250-case number fuzz against the host's JSON parser (`tools/demo.test.mjs`) |
-| [rholex](demo/rholex/README.md) | ~1,400 | A tokenizer for rho itself: the compiler's keyword table, numeric literal rules and maximal-munch operators, string interpolation with nested strings and comments, compiler-style recovery to a complete token stream | Every `.rho` file in the repo tokenizes cleanly; lexemes checked against the file's own bytes; a whitespace-normalized reconstruction re-lexes identically; malformed inputs of every diagnostic shape (`tools/rholex.test.mjs`) |
-| [csvjson](demo/csvjson/README.md) | ~390 | RFC 4180 CSV: quoted fields with embedded commas, newlines and escaped quotes; strict positioned errors; a complete-document-or-nothing error contract | 120 generated documents against an independent parser, byte-exact round trips, every error shape (`tools/csvjson.test.mjs`) |
-| [initool](demo/initool/README.md) | ~820 | INI sections, quoted and escaped values, duplicate keys with last-value-first-position, reopened sections merging, and a normalized-INI writer that is a round-trip fixed point | 120 generated documents against an independent parser, byte-exact `main(write(x)) == main(x)` and writer fixed point, every error shape (`tools/initool.test.mjs`) |
+`std/` is 18 units of production rho — ~9,600 lines, every public
+function tested through the real compiler by a driver in `std/tests/`
+whose exact stdout `tools/std.test.mjs` asserts, against values
+recomputed independently in JavaScript (BigInt for i64, bit views for
+floats, the WHATWG decoder for UTF-8, BigInt reimplementations for the
+hash and random laws). Each unit ends its header with a `// version:`
+line and a determinism statement.
+
+| Unit | Lines | What it is |
+| --- | --- | --- |
+| `json` | ~2,000 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
+| `math` | ~1,100 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
+| `parse` | ~970 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
+| `ini` | ~850 | INI parser and writers, last-value-wins, round-trip fixed point |
+| `csv` | ~590 | RFC 4180-shaped parser over byte ranges, strict positioned errors |
+| `text` | ~500 | substring/split/join/trim/replace/search, case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation |
+| `bigint` | ~440 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
+| `hash` | ~430 | FNV-1a 32/64, CRC-32, Adler-32, XXH64 — canonical digests on published vectors |
+| `fmt` | ~400 | width/precision/alignment/sign/radix formatting; fixed-point f64 bit-identical to `toFixed` |
+| `bits` | ~400 | MSB/LSB bit-level readers and writers over `Bytes` |
+| `bytesio` | ~390 | endian-aware readers and writers for every width |
+| `bitset` | ~310 | word-packed sets with range and set operations |
+| `base64` | ~280 | RFC 4648 encode/decode with strict errors |
+| `deque` | ~250 | ring-buffer double-ended queue |
+| `random` | ~240 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers |
+| `sort` | ~210 | stable bottom-up merge sort, binary search bounds, dedup |
+| `pqueue` | ~150 | binary heap over a caller ordering |
+| `hex` | ~140 | hex encode/decode |
+
+An unused unit contributes nothing: dead-code elimination runs per
+function from the program's roots, and the std suite pins it (a
+fmt-only program pays zero bytes for bigint's unreached functions).
+
+### The demo tools
+
+`demo/` holds the verified command-line tools: thin roots that import
+the std units, wire them to stdin/stdout and carry the fixtures run by
+`rho test`. They are the units' oldest tests — the JSON, CSV and INI
+engines were promoted from `demo/` into `std/` with their laws
+unchanged, and the tools were rebuilt on top. See
+[demo/README.md](demo/README.md) for the table of tools and run
+commands.
+
+| Tool | What it proves | How it is tested |
+| --- | --- | --- |
+| [rholex](demo/rholex/README.md) | ~1,300 lines: a tokenizer for rho itself — the compiler's keyword table, numeric literal rules and maximal-munch operators, string interpolation with nested strings and comments, compiler-style recovery to a complete token stream | Every `.rho` file in the repo tokenizes cleanly; lexemes checked against the file's own bytes; a whitespace-normalized reconstruction re-lexes identically; malformed inputs of every diagnostic shape (`tools/rholex.test.mjs`) |
+| [csvjson](demo/csvjson/README.md) | CSV→JSON over std/csv + std/json | 120 generated documents against an independent parser, byte-exact round trips, every error shape (`tools/csvjson.test.mjs`) |
+| [initool](demo/initool/README.md) | INI↔JSON over std/ini + std/json | 120 generated documents against an independent parser, byte-exact round-trip fixed point, every error shape (`tools/initool.test.mjs`) |
+| [main](demo/README.md) | the JSON showcase over std/json | Fixture suite plus a 235-case number fuzz bit-exact against Node's JSON (`tools/demo.test.mjs`) |
 
 ## Packages
 

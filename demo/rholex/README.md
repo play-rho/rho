@@ -127,7 +127,7 @@ $ echo $?
   `Bytes` for the byte-wise scanner and once as the `string`s
   `read_line` produced, for printing. The JSON escaping therefore runs
   on the character stream through `demo/shared/jsonout.rho`, whose law
-  is the serializer's law from `demo/json.rho`; the tests hold the two
+  is the serializer's law from std/json.rho; the tests hold the two
   to the same law by reparsing real output with real JSON parsers.
 - **`str_char_at(i)` walks the string from byte 0 on every call** (and
   allocates an `Option` per call), so per-character printing over a

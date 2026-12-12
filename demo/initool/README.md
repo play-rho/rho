@@ -56,7 +56,7 @@ $ echo $?
   first position.
 - **Keys and duplicates.** Text to the first `=`, trimmed, non-empty.
   A duplicate key keeps its first position and takes the last value —
-  the same canonical law demo/json.rho applies to object members.
+  the same canonical law std/json.rho applies to object members.
 - **Values.** After leading-space trim: `"..."` where `\n`, `\t`,
   `\r`, `\"` and `\\` unescape and any other backslash sequence is
   literal data (so quoted Windows-style paths survive); `'...'` with

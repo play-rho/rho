@@ -84,7 +84,7 @@ $ echo $?
 ## Why the code looks the way it does (dogfooding notes)
 
 - **No strings are built.** rho cannot turn `Bytes` into a `string`
-  (see demo/json.rho's notes), and per-field string building would be
+  (see std/csv.rho's header), and per-field string building would be
   quadratic anyway. The parse instead produces a *plan*: the byte
   ranges of every field, with quoted fields stored as segments plus
   literal-quote markers so `""` unescapes without materializing
