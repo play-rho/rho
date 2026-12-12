@@ -759,10 +759,59 @@ fn main() -> i32 {
   ["div/const-compound-forms", 'fn main() -> i32 {\n  let mut x = 1000000;\n  x /= 7;\n  let a = x;\n  x %= 7;\n  if a != 142857 || x != 1 {\n    return 1;\n  }\n  let mut y: i64 = 4294967297i64;\n  y /= 10i64;\n  y %= 1000i64;\n  if y != 729i64 {\n    return 2;\n  }\n  0\n}\n', "", 0],
   // The trap laws are preserved: constant divisor 0 keeps the trapping
   // runtime div, and i32::MIN / -1 stays plain (the reduced form is used only
-  // where it cannot change a trap).
+  // where it cannot change a trap). The plain div now carries the check, so
+  // each fills the trap record (kind 3) before the engine could see the raw
+  // instruction.
   ["div/const-zero-traps", 'fn main() -> i32 {\n  let a = 5;\n  return a / 0;\n}\n', "TRAP", 0],
   ["div/min-minus-one-traps", 'fn main() -> i32 {\n  let m = -2147483647 - 1;\n  return m / -1;\n}\n', "TRAP", 0],
   ["div/i64-zero-traps", 'fn main() -> i64 {\n  let a: i64 = 5;\n  return a / 0i64;\n}\n', "TRAP", 0],
+
+  // ---- trap records for the checked runtime failures (kinds 3, 4, 5) ----
+  // The TRAP-KIND sentinel compiles the probe (with its optional build
+  // options), runs main expecting a trap, and checks the fixed trap record:
+  // kind, optionally index/length/msg, and the site offset being a real
+  // position in the source. `reentry` calls main a second time on the same
+  // instance and checks the SECOND record — the globals-persist contract
+  // says a trapped call must not poison re-entry. `zeroRecord` (with
+  // depthLimit: false) pins the engine-only path: the module traps without
+  // writing any record.
+  // A variable zero divisor: the record names divisor 0, dividend 7, and the
+  // division site.
+  ["trap/div-by-zero-record", 'fn main() -> i32 {\n  let zero = 0;\n  let a = 7;\n  a / zero\n}\n',
+    "TRAP-KIND", { kind: 3, index: 0, length: 7 }],
+  // The wasm overflow corner MIN / -1: divisor -1, dividend MIN's bits.
+  ["trap/min-minus-one-record", 'fn main() -> i32 {\n  let m = -2147483647 - 1;\n  let d = 0 - 1;\n  m / d\n}\n',
+    "TRAP-KIND", { kind: 3, index: -1 }],
+  // i64 division rides the same kind with its low words.
+  ["trap/i64-div-zero-record", 'fn main() -> i64 {\n  let z: i64 = 0;\n  let a: i64 = -12;\n  a / z\n}\n',
+    "TRAP-KIND", { kind: 3, index: 0 }],
+  // assert success runs clean; assert failure traps kind 5 carrying the
+  // message's pool address and length (the runner decodes the bytes).
+  ["trap/assert-passes", 'fn main() -> i32 {\n  assert(2 + 2 == 4, "math holds");\n  7\n}\n', "", 7],
+  ["trap/assert-fails-with-message", 'fn main() -> i32 {\n  let x = 5;\n  assert(x > 10, "x must be greater than 10");\n  0\n}\n',
+    "TRAP-KIND", { kind: 5, msg: "x must be greater than 10" }],
+  // debug_assert is silent by default — and its condition is NOT evaluated
+  // (boom() would itself trap out-of-bounds if it ran).
+  ["trap/debug-assert-off", 'fn boom() -> bool {\n  let a: Array[i32] = array_new();\n  a.get(9) == 0\n}\nfn main() -> i32 {\n  debug_assert(boom(), "never checked");\n  7\n}\n',
+    "", 7],
+  // With debug: true the same call checks and traps with its message.
+  ["trap/debug-assert-on", 'fn main() -> i32 {\n  debug_assert(1 == 2, "debug only");\n  0\n}\n',
+    "TRAP-KIND", { kind: 5, msg: "debug only", build: { debug: true } }],
+  // unreachable marks impossibility and reports like an assertion.
+  ["trap/unreachable-record", 'fn must(n: i32) -> i32 {\n  if n == 1 { 10 } else { unreachable("n is always 1 here") }\n}\nfn main() -> i32 {\n  must(2)\n}\n',
+    "TRAP-KIND", { kind: 5, msg: "n is always 1 here" }],
+  // Runaway recursion: the default limit 5000 fires at depth 5001, and the
+  // record's offset names the recursive function's declaration.
+  ["trap/depth-overflow-record", 'fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n',
+    "TRAP-KIND", { kind: 4, index: 5000, length: 5001 }],
+  // Re-entry on the same instance after a depth trap: the second main call
+  // starts its count from 0 again and traps with the identical record.
+  ["trap/depth-reentry-fresh", 'fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n',
+    "TRAP-KIND", { kind: 4, index: 5000, length: 5001, reentry: true }],
+  // depthLimit: false removes the check entirely: the runaway recursion is
+  // the engine's own stack overflow, and no record was written (kind 0).
+  ["trap/depth-off-engine-trap", 'fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n',
+    "TRAP-KIND", { kind: 0, zeroRecord: true, build: { depthLimit: false } }],
 
   // ---- user-function inlining ----
   // The INLINE sentinel compiles TWO sources (a helper-call variant and a
@@ -842,7 +891,97 @@ let green = 0, red = 0, skip = 0;
 const reds = [];
 for (const [name, src, wantOut, wantRet] of P) {
   if (process.argv[2] && !name.includes(process.argv[2])) { skip++; continue; }
-  const c = compile(src);
+  // TRAP-KIND probes carry their own build options (depth off, debug on).
+  const c = compile(src, wantOut === "TRAP-KIND" && wantRet.build !== undefined ? { build: wantRet.build } : undefined);
+  // TRAP-KIND: the probe must trap with the given kind in the fixed trap
+  // record, carrying the given index/length (when given), a resolvable site
+  // offset, and — for kind 5 — the message bytes at the record's msgPtr.
+  // `reentry` checks the SECOND main call's record (fresh depth), and
+  // `zeroRecord` pins a trap that leaves the record untouched (kind 0).
+  if (wantOut === "TRAP-KIND") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    const callAndRead = async (times) => {
+      const instance = await instantiateRho(c.wasm.slice(), () => {});
+      let record = undefined;
+      let trapped = 0;
+      for (let i = 0; i < times; i++) {
+        try {
+          instance.exports.main();
+        } catch {
+          trapped += 1;
+          record = instance;
+        }
+      }
+      return { instance, trapped, record };
+    };
+    const calls = wantRet.reentry === true ? 2 : 1;
+    try {
+      const { instance, trapped, record } = await callAndRead(calls);
+      if (wantRet.zeroRecord === true) {
+        if (trapped === 0) {
+          red++; reds.push(name);
+          console.log("RED " + name + " — expected an engine trap (check off), ran clean");
+        } else {
+          const view = new DataView(record.exports.memory.buffer);
+          const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+          if (kind !== wantRet.kind) {
+            red++; reds.push(name);
+            console.log("RED " + name + " — record kind " + kind + ", want " + wantRet.kind + " (no checked path may write)");
+          } else {
+            green++;
+            console.log("OK  " + name + " — engine trap, record untouched");
+          }
+        }
+        continue;
+      }
+      if (trapped !== calls) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — expected " + calls + " trap(s), saw " + trapped);
+        continue;
+      }
+      const view = new DataView(record.exports.memory.buffer);
+      const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+      const index = view.getInt32(TRAP_RECORD_ADDR + 4, true);
+      const length = view.getUint32(TRAP_RECORD_ADDR + 8, true);
+      const offset = view.getUint32(TRAP_RECORD_ADDR + 12, true);
+      const msgPtr = view.getUint32(TRAP_RECORD_ADDR + 16, true);
+      const msgLen = view.getUint32(TRAP_RECORD_ADDR + 20, true);
+      const why = [];
+      if (kind !== wantRet.kind) why.push("kind " + kind + ", want " + wantRet.kind);
+      if (wantRet.index !== undefined && index !== wantRet.index) why.push("index " + index + ", want " + wantRet.index);
+      if (wantRet.length !== undefined && length !== wantRet.length) why.push("length " + length + ", want " + wantRet.length);
+      if (wantRet.kind !== 0 && offset === 0) why.push("no site offset");
+      if (wantRet.msg !== undefined) {
+        const bytes = new Uint8Array(record.exports.memory.buffer, msgPtr, msgLen);
+        const text = new TextDecoder().decode(bytes);
+        if (msgLen !== wantRet.msg.length || text !== wantRet.msg) {
+          why.push("msg " + JSON.stringify(text) + ", want " + JSON.stringify(wantRet.msg));
+        }
+      } else if (wantRet.kind !== 0 && wantRet.zeroRecord !== true && (wantRet.msg === undefined && msgLen !== 0 && kind !== 5)) {
+        why.push("unexpected message words");
+      }
+      if (why.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — record { kind: " + kind + ", index: " + index + ", length: " + length +
+          ", offset: " + offset + ", msgLen: " + msgLen + " }: " + why.join("; ") +
+          (wantRet.reentry === true ? " (second call's record)" : ""));
+      } else {
+        green++;
+        console.log("OK  " + name + " — record { kind: " + kind + ", index: " + index + ", length: " + length +
+          ", offset: " + offset + (wantRet.msg !== undefined ? ", msg: " + JSON.stringify(wantRet.msg) : "") + " }" +
+          (wantRet.reentry === true ? " (fresh after re-entry)" : ""));
+      }
+      continue;
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+      continue;
+    }
+  }
   // TRAP-OOB: the probe must trap with kind 1 (index out of bounds) in the
   // fixed trap record, carrying the expected index and length (wantRet).
   if (wantOut === "TRAP-OOB") {

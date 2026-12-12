@@ -33,6 +33,9 @@ import {
   locateDiagnostic,
   offsetToLineCol,
   RhoOOM,
+  TRAP_KIND_ASSERT,
+  TRAP_KIND_DIV_FAULT,
+  TRAP_KIND_DEPTH,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_NONE,
   TRAP_KIND_OOM,
@@ -88,7 +91,7 @@ function printHelp(): void {
     "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; a directory argument is searched the way rho test searches one.",
   );
   console.log(
-    'Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory and --oom-hook override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, module-name), which shapes the module\'s linear memory and how out of memory reports. An oom = "hook" module runs only in-process: --wasmtime cannot provide the hook.',
+    'Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --depth-limit N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name), which shapes the module\'s linear memory, how out of memory reports, and the call-depth check (default 5000; 0 disables it). An oom = "hook" module runs only in-process: --wasmtime cannot provide the hook.',
   );
   console.log("");
   console.log(
@@ -234,7 +237,7 @@ const DEFAULT_BUILD: BuildConfig = { oom: "trap", initialPages: 1, fixedMemory: 
 /** The no-value build-option flags every module-building command accepts. */
 const BUILD_FLAG_FLAGS = ["--fixed-memory", "--oom-hook"];
 /** The build-option flags that take one value, same commands. */
-const BUILD_VALUE_FLAGS = ["--initial-pages", "--max-pages"];
+const BUILD_VALUE_FLAGS = ["--initial-pages", "--max-pages", "--depth-limit"];
 
 /**
  * The value of a `--initial-pages` / `--max-pages` flag: a decimal integer
@@ -256,6 +259,26 @@ function pagesFlagValue(flag: string, values: Map<string, string>): number | und
   return pages;
 }
 
+/**
+ * The value of a `--depth-limit` flag: a decimal integer from 0 to 2^31-1,
+ * where 0 disables the call-depth check, or a clean exit-1 error naming the
+ * flag and the constraint. Undefined when the flag was not given.
+ */
+function depthLimitFlagValue(flag: string, values: Map<string, string>): number | undefined {
+  const raw = values.get(flag);
+  if (raw === undefined) return undefined;
+  if (!/^[0-9]+$/.test(raw)) {
+    console.error(`error: ${flag} must be an integer, found '${raw}'`);
+    process.exit(1);
+  }
+  const limit = parseInt(raw, 10);
+  if (limit > 0x7fffffff) {
+    console.error(`error: ${flag} must be at most 2147483647, found ${raw}`);
+    process.exit(1);
+  }
+  return limit;
+}
+
 /** What the command's own flags name of the build options, before merging. */
 interface BuildFlagOverrides {
   /** `--oom-hook`: build with `oom: "hook"` regardless of the manifest. */
@@ -263,6 +286,8 @@ interface BuildFlagOverrides {
   initialPages?: number;
   maxPages?: number;
   fixedMemory?: boolean;
+  /** `--depth-limit N` (0 disables the check), overriding the manifest key. */
+  depthLimit?: number;
 }
 
 /** Read the command's build-option flags out of a parsed argument set. */
@@ -274,6 +299,8 @@ function buildFlagOverrides(flags: Set<string>, values: Map<string, string>): Bu
   if (maxPages !== undefined) overrides.maxPages = maxPages;
   if (flags.has("--fixed-memory")) overrides.fixedMemory = true;
   if (flags.has("--oom-hook")) overrides.oomHook = true;
+  const depthLimit = depthLimitFlagValue("--depth-limit", values);
+  if (depthLimit !== undefined) overrides.depthLimit = depthLimit;
   return overrides;
 }
 
@@ -283,7 +310,9 @@ function buildFlagOverrides(flags: Set<string>, values: Map<string, string>): Bu
  * into the compiler's `EmitOptions`. `--fixed-memory` pins the memory
  * maximum at the initial size, so it overrides any maximum too; a flag-named
  * maximum below the effective initial size is a clean error. The manifest's
- * own cross-key laws are checked when it loads.
+ * own cross-key laws are checked when it loads. The depth limit spells 0 as
+ * "disabled" (TOML and flags cannot write the compiler's `false`), which
+ * maps to `depthLimit: false`; an unset key keeps the compiler's default.
  */
 function resolveBuildOptions(
   manifestBuild: BuildConfig | undefined,
@@ -299,11 +328,13 @@ function resolveBuildOptions(
     console.error(`error: --max-pages (${maxPages}) must be at least --initial-pages (${initialPages})`);
     process.exit(1);
   }
+  const rawDepthLimit = overrides.depthLimit ?? base.depthLimit;
   return {
     oom: overrides.oomHook === true ? "hook" : base.oom,
     initialPages,
     ...(fixedMemory ? { fixedMemory: true } : {}),
     ...(maxPages !== undefined ? { maxPages } : {}),
+    ...(rawDepthLimit !== undefined ? { depthLimit: rawDepthLimit === 0 ? false : rawDepthLimit } : {}),
     ...(base.moduleName !== undefined ? { moduleName: base.moduleName } : {}),
   };
 }
@@ -473,15 +504,20 @@ type MainRun =
 
 /**
  * The trap record a module fills just before a checked runtime failure traps
- * (kind, index, length, and the source offset of the failing access — see the
- * layout at TRAP_RECORD_ADDR in @play-rho/compiler). Read from the module's
- * exported memory after the wasm trap unwound; the memory survives the trap.
+ * (kind, index, length, the source offset of the failing access, and — for a
+ * failed assertion — the message's address and byte length; see the layout at
+ * TRAP_RECORD_ADDR in @play-rho/compiler). Read from the module's exported
+ * memory after the wasm trap unwound; the memory survives the trap. An
+ * assertion message's bytes point into the module's static string pool, which
+ * is immortal, so `msg` decodes right here and stays valid.
  */
 interface TrapRecord {
   kind: number;
   index: number;
   length: number;
   offset: number;
+  /** The failed assertion's message, decoded from the pool (kind 5 only). */
+  msg?: string;
 }
 
 /** Read the module's trap record, or undefined when there is no memory export. */
@@ -489,12 +525,50 @@ function readTrapRecord(instance: WebAssembly.Instance): TrapRecord | undefined 
   const memory = instance.exports["memory"];
   if (!(memory instanceof WebAssembly.Memory)) return undefined;
   const view = new DataView(memory.buffer);
+  const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+  const msgPtr = view.getUint32(TRAP_RECORD_ADDR + 16, true);
+  const msgLen = view.getUint32(TRAP_RECORD_ADDR + 20, true);
+  let msg: string | undefined;
+  if (kind === TRAP_KIND_ASSERT && msgLen > 0 && msgPtr + msgLen <= memory.buffer.byteLength) {
+    const bytes = new Uint8Array(memory.buffer, msgPtr, msgLen);
+    try {
+      msg = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+    } catch {
+      msg = undefined;
+    }
+  }
   return {
-    kind: view.getUint32(TRAP_RECORD_ADDR, true),
+    kind,
     index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
     length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
     offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+    ...(msg !== undefined ? { msg } : {}),
   };
+}
+
+/**
+ * The record's own text, shared by the one-line `rho run` failure and the
+ * per-test failure report: the failure the kind names, with its operands —
+ * the offending index and length, the allocation size, the divisor, the
+ * depth limit and reached depth, or the assertion message.
+ */
+function trapWhat(trap: TrapRecord): string {
+  switch (trap.kind) {
+    case TRAP_KIND_INDEX_OOB:
+      return `index ${trap.index} out of bounds (length ${trap.length})`;
+    case TRAP_KIND_OOM:
+      return `out of memory (${trap.index} bytes)`;
+    case TRAP_KIND_DIV_FAULT:
+      // The divisor's low 32 bits as the program computed them: 0 for a
+      // zero divisor, -1 for the MIN/-1 overflow pair.
+      return `integer division fault (divisor ${trap.index})`;
+    case TRAP_KIND_DEPTH:
+      return `call depth overflow (limit ${trap.index}, depth ${trap.length})`;
+    case TRAP_KIND_ASSERT:
+      return `assertion failed: ${trap.msg ?? "<unreadable message>"}`;
+    default:
+      return `runtime failure (kind ${trap.kind})`;
+  }
 }
 
 /**
@@ -505,12 +579,7 @@ function readTrapRecord(instance: WebAssembly.Instance): TrapRecord | undefined 
  * since an allocation has no source site — reports no position at all.
  */
 function trapMessage(trap: TrapRecord, project: ProjectCompileResult | undefined, label: string): string {
-  const what =
-    trap.kind === TRAP_KIND_INDEX_OOB
-      ? `index ${trap.index} out of bounds (length ${trap.length})`
-      : trap.kind === TRAP_KIND_OOM
-        ? `out of memory (${trap.index} bytes)`
-        : `runtime failure (kind ${trap.kind})`;
+  const what = trapWhat(trap);
   if (
     project === undefined ||
     trap.offset <= 0 ||
@@ -558,13 +627,7 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean):
       // nonzero kind always describes the trap that just ended this call.
       const trap = readTrapRecord(instance);
       if (trap !== undefined && trap.kind !== TRAP_KIND_NONE) {
-        const reason =
-          trap.kind === TRAP_KIND_INDEX_OOB
-            ? `index ${trap.index} out of bounds (length ${trap.length})`
-            : trap.kind === TRAP_KIND_OOM
-              ? `out of memory (${trap.index} bytes)`
-              : `runtime failure (kind ${trap.kind})`;
-        return { ok: false, kind: "trap", reason, trap };
+        return { ok: false, kind: "trap", reason: trapWhat(trap), trap };
       }
     }
     throw err;

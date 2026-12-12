@@ -65,6 +65,7 @@ import {
   InterpPieceKind,
   IrModule,
   STRING_POOL_BASE,
+  TRAP_KIND_ASSERT,
 } from "./ir.js";
 import {
   ARRAY_HEAP_TYPE_TAG,
@@ -88,6 +89,15 @@ import {
   typeName,
   wasmOf,
 } from "./types.js";
+
+/**
+ * Byte offset of a static pool string's UTF-8 data inside its object: the
+ * same layout a heap string carries (strong_rc, weak_rc, type tag, len, cap —
+ * five words; see Lowerer.addString and the heap layout in ir.ts). The
+ * assertion builtins put the DATA address in the trap record, so a host
+ * reads the message bytes without walking the object header.
+ */
+const STATIC_STRING_DATA_OFFSET = 20;
 
 const BINARY_IR_OP: Record<BinaryOp, IrBinOp> = {
   "+": "add",
@@ -396,6 +406,14 @@ function printDirectHelper(type: RhoType): string | undefined {
 
 class Lowerer {
   private readonly check: CheckResult;
+  /**
+   * Whether the build emits `debug_assert` checks (EmitOptions.debug). With
+   * debug off — the default — a debug_assert call lowers to NOTHING: its
+   * condition was type-checked but is deliberately not evaluated, so a
+   * debug_assert condition must be side-effect-free to stay meaningful in a
+   * release build.
+   */
+  private readonly debugEnabled: boolean;
   readonly poolBytes: number[] = [];
   readonly poolEntries = new Map<string, { offset: number; len: number }>();
 
@@ -458,8 +476,9 @@ class Lowerer {
    */
   private dynUpcastDepth = 0;
 
-  constructor(check: CheckResult) {
+  constructor(check: CheckResult, debugEnabled = false) {
     this.check = check;
+    this.debugEnabled = debugEnabled;
   }
 
   // ------------------------------------------------------------------
@@ -1519,6 +1538,8 @@ class Lowerer {
           rhs: rhsOperand.index,
           // Byte masking law: a compound assignment on a byte target masks.
           ...(isByteType(local.type) ? { mask: true } : {}),
+          // A plain division keeps its site's span (trap record kind 3).
+          ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
         });
         this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: local.wasm });
       }
@@ -1604,6 +1625,8 @@ class Lowerer {
         rhs: rhsOperand.index,
         // Byte masking law: a compound assignment on a byte field masks.
         ...(isByteType(field.type) ? { mask: true } : {}),
+        // A plain division keeps its site's span (trap record kind 3).
+        ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
       });
     }
     this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: result.index });
@@ -1733,6 +1756,8 @@ class Lowerer {
       rhs: rhsOperand.index,
       // Byte masking law: a compound assignment on a byte target masks.
       ...(isByteType(valueType) ? { mask: true } : {}),
+      // A plain division keeps its site's span (trap record kind 3).
+      ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
     });
     this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: result.index });
   }
@@ -2813,6 +2838,10 @@ class Lowerer {
       lhs: lhsTemp.index,
       rhs: rhsOperand.index,
       ...(mask ? { mask: true } : {}),
+      // A plain division keeps its site's span: the emitter puts it in the
+      // trap record when the div would fault (kind 3), so a host can report
+      // file:line:col. Reduced sites (constant divisor) never reach here.
+      ...((expr.op === "/" || expr.op === "%") ? { span: expr.span } : {}),
     });
   }
 
@@ -3369,6 +3398,54 @@ class Lowerer {
         // The runtime helper returns a fresh string; at statement position the
         // emitter drops the value the callee left behind.
         emitCall("rho_read_line", []);
+        return;
+      }
+      case "assert":
+      case "debug_assert":
+      case "unreachable": {
+        // debug_assert compiles to nothing in a build without EmitOptions
+        // debug: the condition was type-checked but is deliberately not
+        // evaluated (it must be side-effect-free — see the checker's message
+        // law). assert and unreachable check in every build.
+        if (info.kind === "debug_assert" && !this.debugEnabled) return;
+        // The message's bytes live in the static string pool forever
+        // (immortal literals), so the trap record can carry the data
+        // address and byte length for the host to read after the trap —
+        // no allocation, nothing to free, nothing to evaluate at trap time.
+        const entry = this.addString(info.msg!);
+        const cond =
+          info.kind === "unreachable" ? undefined : this.evalToTemp(expr.args[0]!, "assert.cond");
+        if (info.kind !== "unreachable" && cond === undefined) return;
+        const trap = (): Extract<IrInstr, { k: "call" }> => {
+          const kind = this.emitConstI32(TRAP_KIND_ASSERT, "assert.kind");
+          const zeroIndex = this.emitConstI32(0, "assert.zeroIndex");
+          const zeroLength = this.emitConstI32(0, "assert.zeroLength");
+          const offset = this.emitConstI32(expr.span.start, "assert.offset");
+          const msgPtr = this.emitConstI32(
+            STRING_POOL_BASE + entry.offset + STATIC_STRING_DATA_OFFSET,
+            "assert.msgPtr",
+          );
+          const msgLen = this.emitConstI32(entry.len, "assert.msgLen");
+          return {
+            k: "call",
+            func: "__rho_trap",
+            args: [kind.index, zeroIndex.index, zeroLength.index, offset.index, msgPtr.index, msgLen.index],
+          };
+        };
+        if (cond === undefined) {
+          // unreachable(msg): the trap is unconditional. The call never
+          // returns, but the code after it must still be well-formed — fill
+          // the expected value slot with a dead zero (a heap local's null is
+          // the same zero, and a unit slot needs nothing).
+          this.emit(trap());
+          if (dst !== undefined && dst.wasm !== "none") {
+            this.emit({ k: "const", dst: dst.index, wasm: dst.wasm as WasmVal, value: 0 });
+          }
+          return;
+        }
+        // assert(cond, msg): cond false takes the trap path. The condition's
+        // temp is consumed by the branch exactly like any `if`.
+        this.emit({ k: "if", cond: cond.index, then: [], else: [trap()] });
         return;
       }
       case "weak_new": {
@@ -4655,8 +4732,8 @@ interface MatchValue {
 /**
  * Lower a checked module into IR.
  */
-export function lowerModule(check: CheckResult): IrModule {
-  const lowerer = new Lowerer(check);
+export function lowerModule(check: CheckResult, opts?: { debug?: boolean }): IrModule {
+  const lowerer = new Lowerer(check, opts?.debug === true);
   const module = check.module;
   const funcs: IrFunc[] = [];
 

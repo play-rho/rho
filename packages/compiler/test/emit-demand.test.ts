@@ -45,19 +45,24 @@ function compileOk(source: string): Uint8Array {
 }
 
 describe("emit: demand-driven runtime", () => {
-  it("a pure-arithmetic module carries only the leak counter, main and _start", () => {
+  it("a pure-arithmetic module carries the leak counter, the trap writer, main and _start", () => {
     const wasm = compileOk(`fn main() -> i32 { let mut s = 0; for i in 0..100 { s += i; } return s; }`);
-    // __rho_live_objects (always exported) + main + the _start wrapper. No
-    // allocator: nothing in the program allocates.
-    assert.equal(bodyCount(wasm), 3);
+    // __rho_live_objects (always exported) + __rho_trap (the depth check is
+    // on by default and every prologue's overflow path calls the one shared
+    // writer) + main + the _start wrapper. No allocator: nothing in the
+    // program allocates.
+    assert.equal(bodyCount(wasm), 4);
   });
 
-  it("fib compiles to four functions: leak counter, fib, main, _start", () => {
+  it("fib compiles to five functions: leak counter, trap writer, fib, main, _start", () => {
     const wasm = compileOk(
       `fn fib(n: i64) -> i64 { if n < 2 { return n; } return fib(n-1) + fib(n-2); }` +
         ` fn main() -> i32 { return fib(20) as i32; }`,
     );
-    assert.equal(bodyCount(wasm), 4);
+    // The depth check adds no function of its own — the prologues live inside
+    // fib and main — but its overflow path keeps the shared __rho_trap writer
+    // in every module built with the default depthLimit.
+    assert.equal(bodyCount(wasm), 5);
   });
 
   it("printing pulls the text path, not collections", () => {

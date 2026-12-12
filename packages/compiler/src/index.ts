@@ -111,7 +111,9 @@ function compileChecked(
   opts: { tailCallOpt?: boolean; path?: string; modulePath?: string; build?: EmitOptions } | undefined,
   forcedRcVerify?: RcVerifyResult, // test-only
 ): CompileResult {
-  const ir = lowerModule(checked);
+  // The build's debug flag decides whether debug_assert checks lower at all
+  // (off: the call compiles to nothing, its condition never evaluated).
+  const ir = lowerModule(checked, opts?.build?.debug === true ? { debug: true } : undefined);
   if (opts?.tailCallOpt !== false) {
     eliminateTailRecursion(ir);
   }
@@ -281,7 +283,11 @@ export {
   TRAP_KIND_NONE,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_OOM,
+  TRAP_KIND_DIV_FAULT,
+  TRAP_KIND_DEPTH,
+  TRAP_KIND_ASSERT,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
 } from "./ir.js";
+export { DEFAULT_DEPTH_LIMIT } from "./wasm/emit.js";
 export type { IrModule, IrFunc, IrInstr, IrLocal } from "./ir.js";

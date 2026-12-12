@@ -227,6 +227,15 @@ export type IrInstr =
    * masking law requires every arithmetic result on byte operands to be
    * reduced to its low 8 bits at the point the result is produced, so the
    * emitter follows the operation with `i32.const 255; i32.and`.
+   *
+   * `span` carries the expression's source span when the lowering had one.
+   * Today only the integer division/remainder sites (`/`, `%` and their
+   * compound spellings on i32/i64/byte operands that the constant-divisor
+   * strength reduction did NOT reduce away) set it: the emitter writes the
+   * span's start into the trap record's offset when the plain div/rem
+   * instruction would fault (divisor zero, or MIN / -1 overflow), so a host
+   * can report the failing division as file:line:col. Every other binop
+   * emits without it.
    */
   | {
       k: "binop";
@@ -236,6 +245,7 @@ export type IrInstr =
       lhs: number;
       rhs: number;
       mask?: boolean;
+      span?: Span;
     }
   | { k: "unop"; dst: number; op: IrUnOp; wasm: IrWasmType; src: number; mask?: boolean }
   /**
@@ -421,7 +431,8 @@ export interface IrModule {
  *               (0 = never reserved), live entry count and entry capacity
  *               (see wasm/emit.ts)
  *    3840..3864 trap record: written only when a checked runtime failure
- *               (out-of-bounds element access today) is about to trap —
+ *               (out-of-bounds access, integer division fault, call-depth
+ *               overflow, failed assertion) is about to trap —
  *               layout below (see TRAP_RECORD_ADDR)
  *    3864..3904 reserved for future trap-record fields
  *    3904..4096 source name: a u32 byte count, then the UTF-8 bytes of the
@@ -445,16 +456,29 @@ export const STRING_POOL_BASE = 4096;
  * word order below is written index/length/offset-first and kind last, so a
  * host that reads kind != 0 sees a complete record.
  *
- *   +0  kind:   0 = none pending, 1 = index out of bounds, 2 = out of memory
- *               (future kinds share the shape: one kind word, three operands)
+ *   +0  kind:   0 = none pending, 1 = index out of bounds, 2 = out of memory,
+ *               3 = integer division fault, 4 = call-depth overflow,
+ *               5 = assertion failure (future kinds share the shape: one kind
+ *               word, three operands, and the message pointer/length pair)
  *   +4  index:  i32 — the offending index as the bits the program computed
  *               (a negative index reads back negative through Int32); for
- *               kind 2, the allocation size that did not fit, in bytes
- *   +8  length: u32 — the collection length the check compared against
+ *               kind 2, the allocation size that did not fit, in bytes; for
+ *               kind 3, the DIVISOR's low 32 bits (i64 divisors ride their
+ *               low word — a 0 divisor still reads 0); for kind 4, the depth
+ *               limit the check compared against
+ *   +8  length: u32 — the collection length the check compared against; for
+ *               kind 3, the DIVIDEND's low 32 bits; for kind 4, the depth
+ *               the counter reached when the check fired (limit + 1)
  *  +12  offset: u32 — 0-based byte offset of the failing access in the source
  *               the compiler was given (the composite source for multi-file
  *               programs); 0 = the compiler did not know the site's span
- *  +16/+20     reserved, never written today
+ *               (kind 2 always reads that way — allocation sites live in
+ *               shared runtime helpers)
+ *  +16  msgPtr: u32 — for kind 5, the absolute linear-memory address of the
+ *               failed assertion's message bytes (inside the static string
+ *               pool, so they stay valid after the trap); 0 for every other
+ *               kind
+ *  +20  msgLen: u32 — for kind 5, the message's byte length; 0 otherwise
  *
  * The record is write-on-trap: nothing resets it during a run. `main`'s
  * prologue stores kind 0 at entry, so a host that calls main again never sees
@@ -464,7 +488,7 @@ export const STRING_POOL_BASE = 4096;
  * time, so line/col are the host's job — `offsetToLineCol` in span.ts).
  */
 export const TRAP_RECORD_ADDR = 3840;
-/** Record size in bytes (six u32 words: kind, index, length, offset, 2 reserved). */
+/** Record size in bytes (six u32 words: kind, index, length, offset, msgPtr, msgLen). */
 export const TRAP_RECORD_SIZE = 24;
 /** Trap kinds. Zero is "nothing pending"; the writer stores the kind last. */
 export const TRAP_KIND_NONE = 0;
@@ -476,6 +500,34 @@ export const TRAP_KIND_INDEX_OOB = 1;
  * source position today — the trap sites live in shared runtime helpers).
  */
 export const TRAP_KIND_OOM = 2;
+/**
+ * Integer division fault: a plain `/` or `%` on i32/i64 (byte division
+ * included, lowered as i32) was about to execute `div_s`/`rem_s` with a
+ * divisor that makes the instruction trap — zero, or (for `/` only) the
+ * signed-overflow pair MIN / -1. The check lives at every site the constant-
+ * divisor strength reduction did not reduce away (reduced sites are provably
+ * trap-free and carry no check). The record's `index` carries the divisor's
+ * low 32 bits (`0` for a zero divisor, `-1` for the overflow pair), `length`
+ * the dividend's low 32 bits, `offset` the division site's source offset.
+ */
+export const TRAP_KIND_DIV_FAULT = 3;
+/**
+ * Call-depth overflow: a function prologue bumped g_frame_depth past the
+ * build's depth limit just before trapping. `index` carries the limit,
+ * `length` the depth the counter reached (limit + 1), and `offset` the source
+ * offset of the ENTRY function's declaration — the function whose prologue
+ * discovered the overflow, which for runaway recursion is the recursive
+ * function itself. `msgPtr`/`msgLen` stay 0.
+ */
+export const TRAP_KIND_DEPTH = 4;
+/**
+ * Assertion failure: `assert`/`debug_assert` saw a false condition (or
+ * `unreachable` was reached). `index` and `length` stay 0, `offset` names the
+ * builtin call site, and `msgPtr`/`msgLen` carry the absolute address and
+ * byte length of the message inside the static string pool — the pool is
+ * immortal, so a host may read the bytes any time after the trap.
+ */
+export const TRAP_KIND_ASSERT = 5;
 /**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry

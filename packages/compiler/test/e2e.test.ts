@@ -6,11 +6,35 @@ import {
   verifyRcBalance,
   IrModule,
   instantiateRho,
+  offsetToLineCol,
   RhoExit,
   RhoOOM,
   TRAP_RECORD_ADDR,
   TRAP_KIND_OOM,
+  TRAP_KIND_DIV_FAULT,
 } from "../src/index.js";
+
+/**
+ * Compile `source`, run its main, and read the trap record the module left
+ * after the (expected) trap — the runMain contract, one record read built in.
+ */
+async function recordOf(source: string): Promise<{ kind: number; index: number; length: number; offset: number }> {
+  const result = compile(source);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  const instance = await instantiateRho(result.wasm!.slice(), () => {});
+  try {
+    (instance.exports["main"] as () => unknown)();
+  } catch {
+    // The trap is the point.
+  }
+  const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+  return {
+    kind: view.getUint32(TRAP_RECORD_ADDR, true),
+    index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+    length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+    offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+  };
+}
 
 // A compiled module with a `main` imports `proc_exit` for its generated
 // `_start` wrapper; these tests call `main` directly, so the shim never runs.
@@ -1649,16 +1673,32 @@ describe("runtime traps", () => {
     assert.fail("expected main() to trap");
   }
 
-  it("traps 7 / 0 with the 'divide by zero' runtime error class", async () => {
-    const err = await trapOf("fn main() -> i32 {\n  let zero = 0;\n  return 7 / zero;\n}\n");
+  it("traps 7 / 0 through the division check: record kind 3, engine never sees the fault", async () => {
+    // The emitted check intercepts the fault BEFORE the raw div: the record
+    // carries kind 3 with divisor, dividend and the site's offset, and the
+    // wasm trap itself is the check's `unreachable` — the engine's own
+    // "divide by zero" class is no longer reachable for checked programs.
+    const source = "fn main() -> i32 {\n  let zero = 0;\n  return 7 / zero;\n}\n";
+    const err = await trapOf(source);
     assert.ok(err instanceof WebAssembly.RuntimeError, `expected a WebAssembly.RuntimeError, got ${String(err)}`);
-    assert.equal(err.message, "divide by zero");
+    const rec = await recordOf(source);
+    assert.equal(rec.kind, TRAP_KIND_DIV_FAULT);
+    assert.equal(rec.index, 0, "divisor");
+    assert.equal(rec.length, 7, "dividend");
+    assert.ok(rec.offset > 0, "the division site's offset is recorded");
+    const loc = offsetToLineCol(source, rec.offset);
+    assert.equal(loc.line, 3);
+    assert.equal(source.slice(rec.offset, rec.offset + 8), "7 / zero");
   });
 
-  it("traps 7 % 0 with the 'remainder by zero' runtime error class", async () => {
-    const err = await trapOf("fn main() -> i32 {\n  let zero = 0;\n  return 7 % zero;\n}\n");
+  it("traps 7 % 0 through the division check: record kind 3, engine never sees the fault", async () => {
+    const source = "fn main() -> i32 {\n  let zero = 0;\n  return 7 % zero;\n}\n";
+    const err = await trapOf(source);
     assert.ok(err instanceof WebAssembly.RuntimeError, `expected a WebAssembly.RuntimeError, got ${String(err)}`);
-    assert.equal(err.message, "remainder by zero");
+    const rec = await recordOf(source);
+    assert.equal(rec.kind, TRAP_KIND_DIV_FAULT);
+    assert.equal(rec.index, 0, "divisor");
+    assert.equal(rec.length, 7, "dividend");
   });
 });
 

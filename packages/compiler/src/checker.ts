@@ -147,7 +147,10 @@ export interface BuiltinCallInfo {
     | "float_to_bits"
     | "float_from_bits"
     | "print"
-    | "read_line";
+    | "read_line"
+    | "assert"
+    | "debug_assert"
+    | "unreachable";
   /** True when invoked as `receiver.method(args...)` rather than `fn(receiver, args...)`. */
   isMethod: boolean;
   /** Type arguments / metadata needed by lowering. */
@@ -162,6 +165,14 @@ export interface BuiltinCallInfo {
   argType?: RhoType;
   /** For float_math: which intrinsic the call names (see FloatMathOp). */
   floatOp?: FloatMathOp;
+  /**
+   * For assert / debug_assert / unreachable: the message text. The message
+   * must be a compile-time string literal (checked here): the lowering puts
+   * it in the static string pool and the trap record carries the pool
+   * address and byte length, so the host reads the message after the trap
+   * without any allocation on the trap path.
+   */
+  msg?: string;
 }
 
 /** One value captured by a closure expression, in capture order. */
@@ -4666,6 +4677,55 @@ class Checker {
         this.builtinCalls.set(expr, { kind: "read_line", isMethod: false });
         return this.ctx.string;
       }
+      // The assertion builtins. `assert(cond, msg)` and `unreachable(msg)`
+      // check unconditionally; `debug_assert` lowers to nothing unless the
+      // build sets EmitOptions.debug — but its arguments are type-checked
+      // here regardless, so a debug-only condition stays honest about its
+      // types in every build. The message law: the message must be a
+      // compile-time string literal, because the lowering puts its bytes in
+      // the static string pool and the trap record carries the pool address
+      // and byte length — the host reads the message after the trap with no
+      // allocation on the trap path. A function of the same name in the
+      // program takes precedence.
+      case "assert":
+      case "debug_assert":
+      case "unreachable": {
+        if (this.functions.has(name)) return undefined;
+        const isUnreachable = name === "unreachable";
+        const wantArgs = isUnreachable ? 1 : 2;
+        if (expr.args.length !== wantArgs) {
+          this.error(`${name} expects ${wantArgs} argument${wantArgs === 1 ? "" : "s"}, found ${expr.args.length}`, expr.span);
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        if (!isUnreachable) {
+          // The condition is bool in every build (evaluated or not).
+          const condArg = expr.args[0]!;
+          const condType = this.checkExpr(condArg, this.ctx.bool);
+          this.unify(condType, this.ctx.bool, condArg.span, `${name} condition`);
+        }
+        const msgArg = expr.args[isUnreachable ? 0 : 1]!;
+        const msgType = this.checkExpr(msgArg, this.ctx.string);
+        this.unify(msgType, this.ctx.string, msgArg.span, `${name} message`);
+        const literal = staticStringLiteral(msgArg);
+        if (literal === undefined) {
+          this.error(
+            `${name} messages must be string literals — the host reads them from the module's string pool after the trap, so a computed message has nowhere to live on the trap path`,
+            msgArg.span,
+          );
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, {
+          kind: isUnreachable ? "unreachable" : (name as "assert" | "debug_assert"),
+          isMethod: false,
+          msg: literal,
+        });
+        // `unreachable` marks impossibility in any position: it takes the
+        // expected type when one is known (a match arm of i32, an initialized
+        // let), unit otherwise. The call never returns, so the lowering fills
+        // the value slot with a dead zero; no other value can be observed.
+        return isUnreachable ? (expected ?? this.ctx.unit) : this.ctx.unit;
+      }
       default:
         return undefined;
     }
@@ -6749,6 +6809,17 @@ function exprDiverges(expr: Expr): boolean {
     return expr.arms.every((arm) => arm.guard === undefined && exprDiverges(arm.body));
   }
   return false;
+}
+
+/**
+ * The string literal an assertion message must be, as its text: a plain
+ * string literal. (An interpolation always carries at least one embedded
+ * expression by construction, so it never counts — the message has to be a
+ * compile-time constant the lowering can place in the static string pool;
+ * see the assertion-builtin cases of tryCheckBuiltinFn.)
+ */
+function staticStringLiteral(expr: Expr): string | undefined {
+  return expr.kind === "StringLitExpr" ? expr.value : undefined;
 }
 
 /**

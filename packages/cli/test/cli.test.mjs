@@ -332,7 +332,74 @@ describe("rho CLI", () => {
       writeFileSync(file, "fn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n");
       const result = rho("run", file);
       assert.notEqual(result.status, 0);
-      assert.match(result.stderr, /divide by zero/);
+      // The division check fills the record before the engine's own
+      // "divide by zero" trap can fire, so the message names the divisor and
+      // the failing division's file:line:col.
+      assert.equal(result.stderr, `error: integer division fault (divisor 0) at ${file}:3:3\n`);
+    }));
+
+  it("run: a MIN / -1 overflow reports the divisor -1 at the division site", () =>
+    inScratch((dir) => {
+      const file = join(dir, "min1.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  let m = -2147483647 - 1;\n  let d = 0 - 1;\n  m / d\n}\n");
+      const result = rho("run", file);
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr, `error: integer division fault (divisor -1) at ${file}:4:3\n`);
+    }));
+
+  it("run: a failed assertion reports the message from the string pool", () =>
+    inScratch((dir) => {
+      const file = join(dir, "assert.rho");
+      writeFileSync(file, 'fn main() -> i32 {\n  let x = 5;\n  assert(x > 10, "x must be greater than 10");\n  0\n}\n');
+      const result = rho("run", file);
+      assert.equal(result.status, 1);
+      assert.equal(
+        result.stderr,
+        `error: assertion failed: x must be greater than 10 at ${file}:3:3\n`,
+      );
+    }));
+
+  it("run: unreachable reports its message like an assertion", () =>
+    inScratch((dir) => {
+      const file = join(dir, "una.rho");
+      writeFileSync(file, 'fn must(n: i32) -> i32 {\n  if n == 1 { 10 } else { unreachable("n is always 1") }\n}\nfn main() -> i32 {\n  must(2)\n}\n');
+      const result = rho("run", file);
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr, `error: assertion failed: n is always 1 at ${file}:2:27\n`);
+    }));
+
+  it("run: runaway recursion traps at the call-depth limit with the function's location", () =>
+    inScratch((dir) => {
+      const file = join(dir, "deep.rho");
+      writeFileSync(file, "fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n");
+      const result = rho("run", file);
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr, `error: call depth overflow (limit 5000, depth 5001) at ${file}:1:4\n`);
+    }));
+
+  it("run: --depth-limit overrides the default, and 0 disables the check", () =>
+    inScratch((dir) => {
+      const file = join(dir, "deep.rho");
+      writeFileSync(file, "fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n");
+      const limited = rho("run", file, "--depth-limit", "50");
+      assert.equal(limited.status, 1);
+      assert.equal(limited.stderr, `error: call depth overflow (limit 50, depth 51) at ${file}:1:4\n`);
+      // A bad value is a clean error.
+      const bad = rho("run", file, "--depth-limit", "x");
+      assert.equal(bad.status, 1);
+      assert.match(bad.stderr, /--depth-limit must be an integer/);
+    }));
+
+  it("test: a trapping division is a failed test carrying the record's message", () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "div.test.rho"),
+        "// expect: 0\nfn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n",
+      );
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1);
+      assert.match(result.stdout, /✘ div\.test\.rho — integer division fault \(divisor 0\) at div\.test\.rho:4:3\n/);
+      assert.match(result.stdout, /0 passed, 1 failed\n$/);
     }));
 
   it("run: an out-of-bounds access reports index, length and file:line:col", () =>
@@ -808,7 +875,9 @@ describe("rho CLI", () => {
       writeFileSync(join(dir, "library.test.rho"), "fn helper() -> i32 {\n  3\n}\n");
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);
-      assert.match(result.stdout, /✘ zero\.test\.rho — divide by zero\n/);
+      // The division check's record message replaces the engine's raw
+      // "divide by zero" trap text.
+      assert.match(result.stdout, /✘ zero\.test\.rho — integer division fault \(divisor 0\) at zero\.test\.rho:3:3\n/);
       assert.match(result.stdout, /✘ library\.test\.rho — does not define a 'main' function\n/);
       assert.match(result.stdout, /0 passed, 2 failed\n$/);
     }));

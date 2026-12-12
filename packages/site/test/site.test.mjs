@@ -170,7 +170,15 @@ describe("built website", () => {
     // carriers, and the pass's wiring between tail recursion and the bounds
     // analysis. Multi-site callers trade bytes for frames; single-site
     // callers and their dead helpers shrink.
-    assert.ok(gzipKb("compiler.js") < 92, "compiler.js grew past its budget");
+    // 92 -> 93: every runtime failure carries a rho location — kind 3
+    // (checked division and remainder: divisor 0 and the MIN / -1 overflow
+    // trap with the operands and the site's offset), kind 4 (the call-depth
+    // check, depthLimit option, g_frame_depth plumbing with export-entry
+    // resets), kind 5 (assert/debug_assert/unreachable with literal messages
+    // stored in the record's message pointer/length words), the 6-parameter
+    // trap writer, the CLI's kind messages, and the `_start` name-section
+    // entry.
+    assert.ok(gzipKb("compiler.js") < 93, "compiler.js grew past its budget");
   });
 });
 

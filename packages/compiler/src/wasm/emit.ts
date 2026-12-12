@@ -21,6 +21,21 @@
  *   source offset — see ir.ts) before `unreachable`, so any engine without
  *   imports leaves a host-readable failure record. The `*_unchecked` twins and
  *   the range-analysis-elided sites skip the check.
+ * - Integer division checks: every plain i32/i64 `/` or `%` the constant-
+ *   divisor strength reduction did not reduce away compares the divisor
+ *   against zero (and, for `/`, the dividend/divisor pair against MIN/-1)
+ *   and traps through `__rho_trap` with kind 3 before the faulting
+ *   instruction could execute.
+ * - Call-depth check (on by default; `depthLimit: false` restores the
+ *   check-free shape): one mutable global counts the frames every function
+ *   prologue pushes and every return path pops; past the limit the prologue
+ *   traps with kind 4, naming the entering function's declaration. `main`
+ *   and the `pub fn` exports reset the count, so a trapped call cannot
+ *   poison re-entry.
+ * - Assertion builtins: `assert`/`debug_assert`/`unreachable` lower to a
+ *   compare (or nothing) plus `__rho_trap` with kind 5, carrying the
+ *   message's string-pool address and byte length in the record's
+ *   msgPtr/msgLen words for the host to read after the trap.
  * - Exported functions: `main` (when present) with its WASI-command `_start`
  *   wrapper, every root-module `pub fn` under its own name, `memory` and the
  *   leak-check helper. Imports exist only for what the module reaches: WASI
@@ -75,6 +90,39 @@ export interface EmitOptions {
    * to the ABI version and the export signatures.
    */
   compilerVersion?: string;
+  /**
+   * The call-depth limit the emitted check enforces, or `false` to emit no
+   * check at all. Default 5000.
+   *
+   * With a limit, the module carries one extra mutable global (g_frame_depth,
+   * starting 0). Every function prologue increments it and traps with trap
+   * kind 4 (call depth overflow; the record names the limit, the depth
+   * reached, and the entering function's declaration offset) when the count
+   * passes the limit; every return path decrements it. `main` and every
+   * root-module `pub fn` export reset the count to 0 in their prologues —
+   * globals persist across calls on the instance contract, so a prior trap
+   * (which unwinds without running the decrements) must not poison re-entry.
+   * The reset is unconditional because a prologue cannot tell a host entry
+   * from an internal call, which means a call chain that passes through an
+   * exported function restarts the count — the check bounds the depth of a
+   * chain that stays inside ordinary functions.
+   *
+   * The check bounds CALL DEPTH, not stack bytes: a frame-heavy program can
+   * still exhaust the ENGINE's own stack first (Node's wasm stack fits
+   * roughly 1,900 ten-local frames), at which point the engine traps on its
+   * own before the rho check fires. `depthLimit: false` restores the
+   * check-free behavior exactly — no global, no prologue work, and runaway
+   * recursion is the engine's stack overflow alone.
+   */
+  depthLimit?: number | false;
+  /**
+   * Emit the `debug_assert` checks (default false). With debug off a
+   * `debug_assert` call compiles to nothing: its condition was type-checked
+   * but is not evaluated, so a debug_assert condition must be side-effect-
+   * free to stay meaningful in release builds. Plain `assert` and
+   * `unreachable` are unaffected by this option.
+   */
+  debug?: boolean;
 }
 
 /**
@@ -92,6 +140,9 @@ import {
   IrInstr,
   IrModule,
   STRING_POOL_BASE,
+  TRAP_KIND_ASSERT,
+  TRAP_KIND_DEPTH,
+  TRAP_KIND_DIV_FAULT,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_NONE,
   TRAP_KIND_OOM,
@@ -321,6 +372,25 @@ const GLOBAL_LIVE_OBJECTS = 1;
  * only on the trap path.
  */
 const GLOBAL_TRAP_OFFSET = 2;
+/**
+ * The call-depth counter (present only when the depth check is on — see
+ * `EmitOptions.depthLimit`): every function prologue increments it, every
+ * return path decrements it, and the prologue's compare traps with kind 4
+ * when the count passes the limit. `main` and every `pub fn` export reset it
+ * to 0 at entry, so a trapped (unwound, never-decremented) call cannot
+ * poison the next host entry. Global index 3, after g_trap_offset.
+ */
+const GLOBAL_FRAME_DEPTH = 3;
+
+/** The default call-depth limit (`EmitOptions.depthLimit`'s default). */
+export const DEFAULT_DEPTH_LIMIT = 5000;
+
+/**
+ * The depth-check configuration of the module currently being emitted, read
+ * by FuncEmitter's prologue/return lowering. `emitWasm` sets it before
+ * emitting anything; it runs to completion before another emit starts.
+ */
+let depthEmit: { on: boolean; limit: number } = { on: false, limit: DEFAULT_DEPTH_LIMIT };
 
 /**
  * Free-list head table: `FREE_LIST_CLASSES` words in the reserved runtime
@@ -406,7 +476,7 @@ const FN_RHO_DROP_CHILD = 39;
  * string's inline payload — see `emitRhoBytesEqBorrowBody`).
  */
 const FN_RHO_BYTES_EQ_BORROW = 40;
-/** `__rho_trap(kind, index, length, offset)`: fill the trap record, then trap. */
+/** `__rho_trap(kind, index, length, offset, msgPtr, msgLen)`: fill the trap record, then trap. */
 const FN_RHO_TRAP = 41;
 const FN_RHO_ARRAY_GET_UNCHECKED = 42;
 const FN_RHO_ARRAY_SET_UNCHECKED = 43;
@@ -474,7 +544,8 @@ let fixedMemoryEmit = false;
  * engines whose import returns anyway. Trap mode — the default — calls
  * `__rho_trap` with kind 2 and the requested size, which fills the fixed
  * trap record and traps: no import needed, and any host can read the record
- * from the exported memory after the trap.
+ * from the exported memory after the trap. An allocation has no message,
+ * so the record's msgPtr/msgLen words stay 0.
  */
 function emitOomAbort(w: ByteWriter, sizeL: number): void {
   if (oomEmit === "hook") {
@@ -483,6 +554,8 @@ function emitOomAbort(w: ByteWriter, sizeL: number): void {
   } else {
     w.byte(OP_I32_CONST).s32(TRAP_KIND_OOM);
     w.byte(OP_LOCAL_GET).u32(sizeL);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_CONST).s32(0);
     w.byte(OP_I32_CONST).s32(0);
     w.byte(OP_I32_CONST).s32(0);
     w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
@@ -3752,12 +3825,13 @@ function emitRhoArrayPushBody(slot: SlotWidth, dropReceiver = true): Uint8Array 
 }
 
 /**
- * Emit `__rho_trap(kind: i32, index: i32, length: i32, offset: i32)`: fill the
- * fixed trap record (ir.ts) with the failing access's operands and source
- * position, then trap. The kind word goes last, so a host that reads kind != 0
- * after the trap sees a complete record. One writer serves every trap kind —
- * the next runtime failure (division by zero, failed cast) reports through the
- * same record shape and this same helper.
+ * Emit `__rho_trap(kind: i32, index: i32, length: i32, offset: i32, msgPtr:
+ * i32, msgLen: i32)`: fill the fixed trap record (ir.ts) with the failing
+ * operation's operands, source position and — for the assertion kinds — the
+ * message's pool address and byte length, then trap. The kind word goes last,
+ * so a host that reads kind != 0 after the trap sees a complete record. One
+ * writer serves every trap kind — out-of-bounds, OOM, division fault, depth
+ * overflow and failed assertion all report through this same helper.
  */
 function emitRhoTrapBody(): Uint8Array {
   const w = new ByteWriter();
@@ -3765,6 +3839,8 @@ function emitRhoTrapBody(): Uint8Array {
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 4).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 8).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 12).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 16).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 20).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_UNREACHABLE);
   w.byte(OP_END);
@@ -3798,7 +3874,86 @@ function emitBoundsCheck(w: ByteWriter, idxL: number, recvL: number, offset: num
   } else {
     w.byte(OP_I32_CONST).s32(offset);
   }
+  // An element access has no assertion message: the record's msgPtr/msgLen
+  // words stay 0.
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_CONST).s32(0);
   w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  w.byte(OP_END);
+}
+
+/**
+ * Whether the instruction is a plain integer division or remainder — the one
+ * binop shape whose wasm instruction can trap. Byte division lowers as i32
+ * (with the result mask) and qualifies; float `/` never traps and does not.
+ */
+function isPlainIntegerDivision(instr: IrInstr): boolean {
+  return (
+    instr.k === "binop" &&
+    (instr.op === "div" || instr.op === "rem") &&
+    (instr.wasm === "i32" || instr.wasm === "i64")
+  );
+}
+
+/**
+ * The division checks every plain i32/i64 `/` or `%` performs BEFORE the raw
+ * wasm instruction: a zero divisor makes `div_s`/`rem_s` trap on every
+ * engine, and the signed `/` has a second trap corner — `MIN / -1`, whose
+ * quotient MIN does not fit the width (the remainder never overflows:
+ * `MIN % -1` is 0, so `rem` sites take only the zero check). A masked (byte)
+ * division skips the overflow check outright: both operands are proven
+ * 0..255 by the byte masking law, so the overflow pair is unreachable there.
+ *
+ * Each cold path calls `__rho_trap` with kind 3, the divisor's low 32 bits
+ * (an i64 divisor rides its low word — a zero divisor still reads 0), the
+ * dividend's low 32 bits, the division site's source offset, and no message.
+ * The hot path stays two loads and a compare (one more for the overflow
+ * corner) ahead of the division.
+ */
+function emitDivChecks(
+  w: ByteWriter,
+  lhsL: number,
+  rhsL: number,
+  is64: boolean,
+  overflowPossible: boolean,
+  offset: number,
+): void {
+  const trapCall = (): void => {
+    w.byte(OP_I32_CONST).s32(TRAP_KIND_DIV_FAULT);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    if (is64) w.byte(OP_I32_WRAP_I64);
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    if (is64) w.byte(OP_I32_WRAP_I64);
+    w.byte(OP_I32_CONST).s32(offset);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  };
+  // divisor == 0
+  w.byte(OP_LOCAL_GET).u32(rhsL);
+  w.byte(is64 ? OP_I64_EQZ : OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  trapCall();
+  w.byte(OP_END);
+  if (!overflowPossible) return;
+  // dividend == MIN && divisor == -1
+  w.byte(OP_LOCAL_GET).u32(lhsL);
+  if (is64) {
+    w.byte(OP_I64_CONST).s64(-(1n << 63n));
+    w.byte(OP_I64_EQ);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I64_CONST).s64(-1n);
+    w.byte(OP_I64_EQ);
+  } else {
+    w.byte(OP_I32_CONST).s32(-2147483648);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I32_CONST).s32(-1);
+    w.byte(OP_I32_EQ);
+  }
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  trapCall();
   w.byte(OP_END);
 }
 
@@ -5296,6 +5451,10 @@ function planFunc(fn: IrFunc): FnPlan {
       // sites never take folded operands; unchecked ones fold exactly as
       // before.
       if (plan.elementInline.get(consumer)?.checked === true) continue;
+      // A plain division's fault checks read both operand locals the same
+      // way, ahead of the pushes: a folded operand would leave its local
+      // unset under the check. Div/rem binops never take folded operands.
+      if (isPlainIntegerDivision(consumer)) continue;
       // The consumer's case must run and touch only locals with wasm slots,
       // or the skipped push would leave the value unconsumed.
       const consumerEmits = (foldArg: number): boolean => {
@@ -5396,6 +5555,15 @@ class FuncEmitter {
   private readonly plan: FnPlan;
   /** True for `main`: its prologue clears any pending trap record. */
   private readonly resetTrapRecord: boolean;
+  /**
+   * True when the depth check is on and this function's prologue RESETS
+   * g_frame_depth to 0 before counting its own entry: `main` and every
+   * root-module `pub fn` export (instance entries — globals persist across
+   * calls, so a prior trapped call's never-decremented frames must not
+   * poison re-entry). The reset is unconditional because a prologue cannot
+   * tell a host entry from an internal call; see `EmitOptions.depthLimit`.
+   */
+  private readonly resetFrameDepth: boolean;
 
   constructor(fn: IrFunc, funcIndices: Map<string, number>, types: TypeTable, plan: FnPlan, resetTrapRecord = false) {
     this.fn = fn;
@@ -5403,6 +5571,7 @@ class FuncEmitter {
     this.types = types;
     this.plan = plan;
     this.resetTrapRecord = resetTrapRecord;
+    this.resetFrameDepth = depthEmit.on && (fn.name === "main" || fn.exported === true);
 
     // Assign Wasm local indices: params first (skipping unit params), then non-param locals.
     let nextIdx = 0;
@@ -5475,9 +5644,50 @@ class FuncEmitter {
       // (or runs it after an earlier trapped call) never reports a stale one.
       this.w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_I32_CONST).s32(TRAP_KIND_NONE).byte(OP_I32_STORE).u32(2).u32(0);
     }
+    if (depthEmit.on) {
+      if (this.resetFrameDepth) {
+        // The instance-entry reset (see resetFrameDepth): a trap unwinds the
+        // whole wasm stack without running any return path, so the counter
+        // would stay wherever the trap found it.
+        this.w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(GLOBAL_FRAME_DEPTH);
+      }
+      // Prologue: push this frame, then trap (kind 4) when the count passes
+      // the limit. The record names the limit, the depth reached, and this
+      // function's declaration — the entry whose prologue discovered the
+      // overflow, which for runaway recursion is the recursive function.
+      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_FRAME_DEPTH);
+      this.w.byte(OP_I32_CONST).s32(1);
+      this.w.byte(OP_I32_ADD);
+      this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_FRAME_DEPTH);
+      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_FRAME_DEPTH);
+      this.w.byte(OP_I32_CONST).s32(depthEmit.limit);
+      this.w.byte(OP_I32_GT_U);
+      this.w.byte(OP_IF).byte(BLOCK_VOID);
+      this.w.byte(OP_I32_CONST).s32(TRAP_KIND_DEPTH);
+      this.w.byte(OP_I32_CONST).s32(depthEmit.limit);
+      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_FRAME_DEPTH);
+      this.w.byte(OP_I32_CONST).s32(this.fn.declSpan?.start ?? 0);
+      this.w.byte(OP_I32_CONST).s32(0);
+      this.w.byte(OP_I32_CONST).s32(0);
+      this.w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+      this.w.byte(OP_END);
+    }
     this.emitList(this.fn.body);
+    if (depthEmit.on) {
+      // The implicit return path (a unit body with no tail falls off the
+      // end): pop this frame. Explicit `return`s pop in their own lowering.
+      this.popFrameDepth();
+    }
     this.w.byte(OP_END);
     return this.w.bytes;
+  }
+
+  /** Pop one frame off the depth counter (every return path emits this). */
+  private popFrameDepth(): void {
+    this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_FRAME_DEPTH);
+    this.w.byte(OP_I32_CONST).s32(1);
+    this.w.byte(OP_I32_SUB);
+    this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_FRAME_DEPTH);
   }
 
   /**
@@ -5741,6 +5951,14 @@ class FuncEmitter {
         const lhs = this.wIdx(instr.lhs);
         const rhs = this.wIdx(instr.rhs);
         if (dst === undefined || lhs === undefined || rhs === undefined) return;
+        if (isPlainIntegerDivision(instr)) {
+          // The plain div/rem instruction would trap on a zero divisor (and,
+          // for `/`, on the MIN/-1 overflow — never for a masked byte
+          // division, whose operands are proven 0..255). Check first; the
+          // record names the operands and the division site. The planner
+          // never folds operands into these binops, so both locals are set.
+          emitDivChecks(w, lhs, rhs, instr.wasm === "i64", instr.op === "div" && instr.mask !== true, instr.span?.start ?? 0);
+        }
         const fold = this.folds(instr);
         if (fold.first !== lhs) w.byte(OP_LOCAL_GET).u32(lhs);
         if (fold.second !== rhs) w.byte(OP_LOCAL_GET).u32(rhs);
@@ -6161,6 +6379,13 @@ class FuncEmitter {
             this.zeroIfHeap(instr.src);
           }
         }
+        if (depthEmit.on) {
+          // Every return path pops the frame its prologue pushed. (The
+          // inliner's rewritten early returns — storeLocal + leaveBlock —
+          // never reach here: an inlined body runs inside the caller's one
+          // frame, which is exactly the depth the counter tracks.)
+          this.popFrameDepth();
+        }
         w.byte(OP_RETURN);
         return;
       }
@@ -6571,6 +6796,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
   oomEmit = oom;
   fixedMemoryEmit = opts?.fixedMemory === true;
+  // The depth check defaults on; `false` (or the CLI's `depth-limit = 0`)
+  // removes it entirely — no g_frame_depth global, no prologue work.
+  const depthLimit = opts?.depthLimit === undefined ? DEFAULT_DEPTH_LIMIT : opts.depthLimit;
+  if (depthLimit !== false && (!Number.isInteger(depthLimit) || depthLimit < 1 || depthLimit > 0x7fffffff)) {
+    throw new Error(`emitWasm: depthLimit must be a positive integer or false, found ${String(opts?.depthLimit)}`);
+  }
+  depthEmit = depthLimit === false ? { on: false, limit: DEFAULT_DEPTH_LIMIT } : { on: true, limit: depthLimit };
 
   const types = new TypeTable();
   const funcTypeIndices: number[] = [];
@@ -6638,9 +6870,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // indirect buffer pointer each Bytes object carries at +20.
     ["rho_bytes_eq_borrow", [I, I], [I], true],
     // Trap reporting: fills the fixed trap record (ir.ts) with the failing
-    // access's kind, index, length and source offset, then traps. Included
-    // whenever a checked access site (inlined or helper) is in the module.
-    ["__rho_trap", [I, I, I, I], [], false],
+    // operation's kind, index, length, source offset and message
+    // pointer/length, then traps. Included whenever any checked site that can
+    // report — a bounds-checked access (inlined or helper), a plain division,
+    // a depth-checked prologue or an assert builtin — is in the module.
+    ["__rho_trap", [I, I, I, I, I, I], [], false],
     // Unchecked element access (`getUnchecked`/`setUnchecked` builtins and the
     // range-analysis-elided sites): the exact bodies the checked helpers had
     // before bounds checks landed — no compare, no trap path.
@@ -7161,6 +7395,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // `__rho_live_objects` is exported from every module (the host's exit-time
   // leak checks read it), so its helper is always in.
   called.add("__rho_live_objects");
+  // With the depth check on, every function prologue's overflow path calls
+  // `__rho_trap` directly (the emitter writes those calls, not the IR).
+  if (depthEmit.on) {
+    called.add("__rho_trap");
+  }
   // The n-ary concat helpers allocate their result and consume their pieces,
   // both through fixed runtime calls.
   const concatArityWanted = new Map<string, InterpPieceKind[]>();
@@ -7443,10 +7682,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   // The `_start` WASI-command wrapper, the last defined function when the
   // module has a main (the checker guarantees no parameters and an i32, i64
-  // or unit return).
+  // or unit return). It is never called from IR, so registering it in
+  // `funcIndices` only names it in the `name` section (and keeps a profile
+  // stack from showing `wasm-function[N]` for that frame).
   const startOrd = userFnBase + keptFuncs.length;
   if (mainFunc !== undefined) {
     funcTypeIndices.push(types.intern([], []));
+    funcIndices.set("_start", fidx(startOrd));
   }
 
   // Intern every call_indirect signature BEFORE the type section payload is
@@ -7522,9 +7764,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   // Global section: g_heap_ptr (mut i32 = heapStart), g_live_objects (mut i32 = 0),
   // g_trap_offset (mut i32 = 0, the staged source offset a checked access
-  // helper's trap path reads)
+  // helper's trap path reads), and — with the depth check on — g_frame_depth
+  // (mut i32 = 0, the call counter the prologues push and the return paths pop)
   const globalPayload = new ByteWriter();
-  globalPayload.u32(3);
+  globalPayload.u32(depthEmit.on ? 4 : 3);
   // Global 0: g_heap_ptr
   globalPayload
     .byte(ValType.I32)
@@ -7546,6 +7789,15 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     .byte(OP_I32_CONST)
     .s32(0)
     .byte(OP_END);
+  // Global 3: g_frame_depth (depth check on only; see EmitOptions.depthLimit)
+  if (depthEmit.on) {
+    globalPayload
+      .byte(ValType.I32)
+      .byte(0x01) // mutable
+      .byte(OP_I32_CONST)
+      .s32(0)
+      .byte(OP_END);
+  }
 
   // Export section: memory, __rho_live_objects (always included, see the
   // seeding of `called`), main plus its `_start` command wrapper (when main

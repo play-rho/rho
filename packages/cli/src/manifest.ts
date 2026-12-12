@@ -30,6 +30,14 @@ export interface BuildConfig {
   maxPages?: number;
   /** Fixed-size mode: the maximum is pinned at the initial size, growth takes the OOM path. */
   fixedMemory: boolean;
+  /**
+   * The call-depth limit, spelled as the `depth-limit` key: a positive
+   * integer (the compiler's default is 5000), or 0 to disable the check
+   * entirely — TOML has no spelling for the compiler API's `false`, so 0 is
+   * the one documented way to turn the check off. Absent: the compiler's
+   * default applies.
+   */
+  depthLimit?: number;
   /** The module's name, written into the wasm `name` section; absent: none written. */
   moduleName?: string;
 }
@@ -225,9 +233,24 @@ function parseBuildSection(filePath: string, table: Record<string, TomlValue | u
         );
       }
       build.moduleName = value;
+    } else if (key === "depth-limit") {
+      if (typeof value !== "number") {
+        throw new ManifestError(
+          `${filePath}: 'depth-limit' must be an integer, found ${typeName(value)}`,
+        );
+      }
+      // 0 disables the call-depth check (TOML has no spelling for the
+      // compiler API's `false`); anything above i32::MAX could never be a
+      // limit the prologue's compare carries.
+      if (!Number.isInteger(value) || value < 0 || value > 0x7fffffff) {
+        throw new ManifestError(
+          `${filePath}: invalid depth-limit '${value}' — must be an integer from 0 to 2147483647 (0 disables the check)`,
+        );
+      }
+      build.depthLimit = value;
     } else {
       throw new ManifestError(
-        `${filePath}: unknown '[build]' key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, module-name`,
+        `${filePath}: unknown '[build]' key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name`,
       );
     }
   }
@@ -304,6 +327,9 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# max-pages = 16",
       "# true pins the maximum at initial-pages: memory never grows.",
       "# fixed-memory = false",
+      "# The call-depth check's limit (default 5000): a function prologue traps",
+      "# when the call depth passes it. 0 disables the check entirely.",
+      "# depth-limit = 5000",
       "# The module's name, written into the wasm name section for profilers.",
       '# module-name = "hello"',
       "",
