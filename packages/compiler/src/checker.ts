@@ -85,6 +85,7 @@ import {
   isNumeric,
   layoutEnumVariants,
   layoutStructFields,
+  structFieldIndex,
   typeName,
   typesEqual,
 } from "./types.js";
@@ -2116,8 +2117,13 @@ class Checker {
    */
   /** Check every queued monomorphized body (called by `checkModule`). */
   processPendingInstances(): void {
-    while (this.pendingInstances.length > 0) {
-      const instance = this.pendingInstances.shift()!;
+    // Head-cursor FIFO instead of `shift()`: every shift renumbers the whole
+    // tail, which made draining I queued instances O(I^2). Checking a body
+    // appends new instances to this same array, so the cursor simply keeps
+    // reading until it reaches the live length; semantics are unchanged.
+    let head = 0;
+    while (head < this.pendingInstances.length) {
+      const instance = this.pendingInstances[head++]!;
       if (instance.depth > Checker.MAX_INSTANTIATION_DEPTH) {
         this.error(
           `generic instantiation depth limit (${Checker.MAX_INSTANTIATION_DEPTH}) exceeded while instantiating '${instance.mangled}'; a generic type or function recurses without converging`,
@@ -2141,6 +2147,7 @@ class Checker {
         this.instanceParamBounds = prevParamBounds;
       }
     }
+    this.pendingInstances = []; // fully drained; release the consumed entries
   }
 
   /**
@@ -5197,9 +5204,16 @@ class Checker {
           const bindings = new Map<string, RhoType | undefined>(
             decl.typeParams!.map((p) => [p, undefined]),
           );
+          // Declared fields by name, first occurrence winning (the duplicate
+          // declaration is already a reported error): one scan instead of a
+          // rescan per written field, which made wide literals O(F^2).
+          const declFieldsByName = new Map<string, (typeof decl.fields)[number]>();
+          for (const declField of decl.fields) {
+            if (!declFieldsByName.has(declField.name)) declFieldsByName.set(declField.name, declField);
+          }
           preChecked = new Set<Expr>();
           for (const field of expr.fields) {
-            const declField = decl.fields.find((f) => f.name === field.name);
+            const declField = declFieldsByName.get(field.name);
             if (declField === undefined) {
               this.checkExpr(field.value, undefined); // unknown-field error below
               continue;
@@ -5251,14 +5265,15 @@ class Checker {
         );
       }
       provided.set(field.name, 1);
-      const defField = structType.def.fields.find((f) => f.name === field.name);
-      if (defField === undefined) {
+      const defFieldIndex = structFieldIndex(structType.def, field.name);
+      if (defFieldIndex < 0) {
         this.error(
           `struct '${expr.name}' has no field '${field.name}'`,
           field.nameSpan,
         );
         this.checkExpr(field.value, undefined);
       } else {
+        const defField = structType.def.fields[defFieldIndex]!;
         const valueType =
           preChecked !== undefined && preChecked.has(field.value)
             ? this.typeOf.get(field.value) ?? { kind: "error" as const }
@@ -5531,8 +5546,9 @@ class Checker {
     if (scrutineeType.kind === "enum") {
       const def = scrutineeType.def;
       const missing: string[] = [];
+      const budget: ExhaustBudget = { left: 20000 };
       def.variants.forEach((variant, index) => {
-        const fullyCovered = infos.some((info) => armCoversVariant(info, index, def));
+        const fullyCovered = variantJointlyCovered(infos, index, def, budget);
         if (!fullyCovered) missing.push(variant.name);
       });
       if (missing.length > 0) {
@@ -5546,7 +5562,8 @@ class Checker {
         sawError = true;
       }
     } else if (scrutineeType.kind === "struct") {
-      if (!infos.some((info) => coversWholeType(info, scrutineeType))) {
+      const budget: ExhaustBudget = { left: 20000 };
+      if (!columnsCover(infos, scrutineeType, budget)) {
         this.error(
           this.exhaustiveMessage(
             `match on ${typeName(scrutineeType)} is not exhaustive; add a total struct pattern or a catch-all '_ =>'`,
@@ -5731,7 +5748,7 @@ class Checker {
     }
     const unknown: string[] = [];
     for (const field of pattern.fields) {
-      if (!def.fields.some((f) => f.name === field.name) && !unknown.includes(field.name)) {
+      if (structFieldIndex(def, field.name) < 0 && !unknown.includes(field.name)) {
         unknown.push(field.name);
       }
     }
@@ -6867,6 +6884,133 @@ function coversWholeType(info: PatternInfo, type: RhoType): boolean {
     default:
       return false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Joint (column-wise) exhaustiveness.
+//
+// The single-arm tests above answer "does ONE pattern cover the whole type";
+// they cannot see that two arms of one variant jointly cover its payload
+// column (`Outer::W(Inner::A)` + `Outer::W(Inner::B)` alongside
+// `Outer::Z`). Exhaustiveness is the joint question, decided per column the
+// way a decision tree does: a variant is covered when some arm targets it
+// and every payload column is jointly covered; a column is jointly covered
+// when one pattern in it is total, or — over an enum — every variant is
+// jointly covered, or — over bool — both values are matched, or — over a
+// struct — every field column is. Literals, ranges and guards never
+// contribute a full column (the same law the single-arm tests apply), so
+// this only ever PROVES more coverage than the per-arm form, never less,
+// and it can only accept a match whose every value provably finds an arm.
+//
+// `budget` bounds the recursion on adversarial shapes (deep nesting over
+// wide enums); exhausting it answers "not proven", which is exactly the
+// pre-joint behavior for the shapes it protects against.
+// ---------------------------------------------------------------------------
+
+interface ExhaustBudget {
+  left: number;
+}
+
+function columnsCover(
+  patterns: (PatternInfo | undefined)[],
+  type: RhoType,
+  budget: ExhaustBudget,
+): boolean {
+  if (patterns.some((p) => p !== undefined && (p.kind === "wildcard" || p.kind === "bind"))) {
+    return true;
+  }
+  const present = patterns.filter((p) => p !== undefined) as PatternInfo[];
+  if (budget.left <= 0) return false;
+  budget.left -= 1;
+  if (type.kind === "enum") {
+    return type.def.variants.every((_variant, index) =>
+      variantJointlyCovered(present, index, type.def, budget),
+    );
+  }
+  if (type.kind === "prim" && type.name === "bool") {
+    return (
+      present.some((p) => matchesBoolValue(p, true)) &&
+      present.some((p) => matchesBoolValue(p, false))
+    );
+  }
+  if (type.kind === "struct") {
+    return type.def.fields.every((field, slot) =>
+      columnsCover(
+        present.map((p) => structSlotPattern(p, slot)),
+        field.type,
+        budget,
+      ),
+    );
+  }
+  return false;
+}
+
+/**
+ * Whether the enum variant `index` is covered by the column `patterns`
+ * jointly: some unguarded pattern targets it (a wildcard covers every
+ * variant), or-patterns contribute each alternative that targets it, and
+ * every payload column of those targeting patterns must be jointly covered.
+ */
+function variantJointlyCovered(
+  patterns: PatternInfo[],
+  index: number,
+  def: EnumDef,
+  budget: ExhaustBudget,
+): boolean {
+  if (patterns.some((p) => p.kind === "wildcard" || p.kind === "bind")) return true;
+  // The slot patterns of every unguarded pattern that targets this variant;
+  // an or-pattern contributes each targeting alternative separately, since
+  // `Outer::W(Inner::A) | Outer::Z` constrains W's payload exactly like the
+  // standalone arm does.
+  const targeting: PatternInfo[][] = [];
+  const collect = (info: PatternInfo): void => {
+    switch (info.kind) {
+      case "wildcard":
+      case "bind":
+        targeting.push([]); // total: no payload constraints
+        return;
+      case "or":
+        info.alts.forEach(collect);
+        return;
+      case "variant":
+        if (info.def === def && info.variantIndex === index) targeting.push(info.fields);
+        return;
+      default:
+        return; // guarded, literal, range, struct: no contribution
+    }
+  };
+  patterns.forEach(collect);
+  if (targeting.length === 0) return false;
+  return def.variants[index]!.payloads.every((payload, slot) =>
+    columnsCover(
+      targeting.map((fields) => fields[slot] ?? { kind: "wildcard" }),
+      payload,
+      budget,
+    ),
+  );
+}
+
+/**
+ * The pattern a struct-pattern arm imposes on field `slot`, or undefined when
+ * the arm constrains this column in no usable way: a total arm (`_`/binding,
+ * any struct slot) imposes nothing, a struct-pattern arm carries its field
+ * pattern (a `..` rest already filled the unlisted slots with wildcards), an
+ * or-pattern imposes the alternatives that target the struct — and an arm of
+ * another shape (a variant or literal over a struct) matches no struct value
+ * at all, so it constrains nothing here and the column stays uncovered
+ * unless something else covers it.
+ */
+function structSlotPattern(info: PatternInfo, slot: number): PatternInfo | undefined {
+  if (info.kind === "wildcard" || info.kind === "bind") return { kind: "wildcard" };
+  if (info.kind === "struct") return info.fields[slot] ?? { kind: "wildcard" };
+  if (info.kind === "or") {
+    const alts = info.alts
+      .map((alt) => structSlotPattern(alt, slot))
+      .filter((alt) => alt !== undefined);
+    if (alts.length === 1) return alts[0]!;
+    if (alts.length > 1) return { kind: "or", alts: alts as PatternInfo[] };
+  }
+  return undefined;
 }
 
 /**

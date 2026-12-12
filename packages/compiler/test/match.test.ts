@@ -2452,3 +2452,101 @@ describe("match: statement match with diverging arms in a non-i32 fn", () => {
     assert.equal(liveObjects, 0);
   });
 });
+
+describe("match: joint (column-wise) exhaustiveness", () => {
+  // Nested constructor patterns cover a variant jointly: two arms of
+  // `Outer::W` with complementary `Inner` payloads cover W's payload column
+  // exactly like `Outer::W(_)` would, and struct patterns cover their field
+  // columns jointly too. The single-arm form reported these as missing
+  // variants; the joint form proves the coverage. Everything that may fall
+  // through — guards, ranges, float literals — still counts for nothing.
+
+  it("accepts complementary nested variants as exhaustive, running each arm", async () => {
+    const source = `
+      enum Inner { A, B }
+      enum Outer { W(Inner), Z }
+      fn pick(o: Outer) -> i32 {
+        match o {
+          Outer::W(Inner::A) => 10,
+          Outer::W(Inner::B) => 20,
+          Outer::Z => 30,
+        }
+      }
+      fn main() -> i32 {
+        pick(Outer::W(Inner::A)) + pick(Outer::W(Inner::B)) + pick(Outer::Z)
+      }
+    `;
+    const { value } = await runMain(source);
+    assert.equal(value, 60);
+  });
+
+  it("accepts an or-pattern whose alternatives jointly cover a payload column", async () => {
+    const source = `
+      enum Inner { A, B }
+      enum Outer { W(Inner), Z }
+      fn main() -> i32 {
+        let o = Outer::W(Inner::B);
+        match o {
+          Outer::W(Inner::A) | Outer::W(Inner::B) => 1,
+          Outer::Z => 2,
+        }
+      }
+    `;
+    const { value } = await runMain(source);
+    assert.equal(value, 1);
+  });
+
+  it("accepts jointly covered struct field columns", async () => {
+    const source = `
+      enum Inner { A, B }
+      struct S { e: Inner, n: i32 }
+      fn main() -> i32 {
+        let s = S { e: Inner::B, n: 5 };
+        match s {
+          S { e: Inner::A, .. } => 1,
+          S { e: Inner::B, .. } => s.n,
+        }
+      }
+    `;
+    const { value } = await runMain(source);
+    assert.equal(value, 5);
+  });
+
+  it("still reports the missing variant when a payload arm is absent", () => {
+    const result = check(`
+      enum Inner { A, B }
+      enum Outer { W(Inner), Z }
+      fn main() -> i32 {
+        let o = Outer::W(Inner::A);
+        match o {
+          Outer::W(Inner::A) => 1,
+          Outer::Z => 3,
+        }
+      }
+    `);
+    const hit = result.diagnostics.find((d) => d.message.includes("match is not exhaustive"));
+    assert.ok(hit !== undefined, "a jointly uncovered variant must still be reported");
+    assert.match(hit.message, /missing variant\(s\) 'W'/);
+  });
+
+  it("guards still contribute nothing, with the dedicated wording", () => {
+    const result = check(`
+      enum Inner { A, B, C }
+      enum Outer { W(Inner), Z }
+      fn eq(a: Inner, b: Inner) -> bool {
+        match a { Inner::A => match b { Inner::A => true, _ => false }, _ => false }
+      }
+      fn main() -> i32 {
+        let o = Outer::W(Inner::A);
+        match o {
+          Outer::W(Inner::A) => 1,
+          Outer::W(x) if eq(x, Inner::B) => 2,
+          Outer::Z => 3,
+        }
+      }
+    `);
+    const hit = result.diagnostics.find((d) => d.message.includes("match is not exhaustive"));
+    assert.ok(hit !== undefined, "a guard cannot complete the coverage");
+    assert.match(hit.message, /guarded arms do not count toward exhaustiveness/);
+  });
+});
