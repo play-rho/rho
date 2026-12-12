@@ -35,9 +35,11 @@ import {
   RhoOOM,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_NONE,
+  TRAP_KIND_OOM,
   TRAP_RECORD_ADDR,
   VERSION,
   Diagnostic,
+  EmitOptions,
   ProjectCompileResult,
   ProjectModuleInfo,
   ProjectOptions,
@@ -53,6 +55,7 @@ import {
   packageArchivePath,
   scaffoldFiles,
   scaffoldName,
+  BuildConfig,
   Manifest,
 } from "./manifest.js";
 import { createZip } from "./zip.js";
@@ -83,6 +86,9 @@ function printHelp(): void {
   );
   console.log(
     "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; a directory argument is searched the way rho test searches one.",
+  );
+  console.log(
+    'Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory and --oom-hook override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, module-name), which shapes the module\'s linear memory and how out of memory reports. An oom = "hook" module runs only in-process: --wasmtime cannot provide the hook.',
   );
   console.log("");
   console.log(
@@ -222,15 +228,109 @@ function withManifestErrors<T>(body: () => T): T {
   }
 }
 
+/** The `[build]` defaults, for commands running outside any manifest. */
+const DEFAULT_BUILD: BuildConfig = { oom: "trap", initialPages: 1, fixedMemory: false };
+
+/** The no-value build-option flags every module-building command accepts. */
+const BUILD_FLAG_FLAGS = ["--fixed-memory", "--oom-hook"];
+/** The build-option flags that take one value, same commands. */
+const BUILD_VALUE_FLAGS = ["--initial-pages", "--max-pages"];
+
+/**
+ * The value of a `--initial-pages` / `--max-pages` flag: a decimal integer
+ * in the wasm memory-limit range 1..65536, or a clean exit-1 error naming
+ * the flag and the constraint. Undefined when the flag was not given.
+ */
+function pagesFlagValue(flag: string, values: Map<string, string>): number | undefined {
+  const raw = values.get(flag);
+  if (raw === undefined) return undefined;
+  if (!/^[0-9]+$/.test(raw)) {
+    console.error(`error: ${flag} must be an integer, found '${raw}'`);
+    process.exit(1);
+  }
+  const pages = parseInt(raw, 10);
+  if (pages < 1 || pages > 65536) {
+    console.error(`error: ${flag} must be between 1 and 65536, found ${raw}`);
+    process.exit(1);
+  }
+  return pages;
+}
+
+/** What the command's own flags name of the build options, before merging. */
+interface BuildFlagOverrides {
+  /** `--oom-hook`: build with `oom: "hook"` regardless of the manifest. */
+  oomHook?: boolean;
+  initialPages?: number;
+  maxPages?: number;
+  fixedMemory?: boolean;
+}
+
+/** Read the command's build-option flags out of a parsed argument set. */
+function buildFlagOverrides(flags: Set<string>, values: Map<string, string>): BuildFlagOverrides {
+  const overrides: BuildFlagOverrides = {};
+  const initialPages = pagesFlagValue("--initial-pages", values);
+  if (initialPages !== undefined) overrides.initialPages = initialPages;
+  const maxPages = pagesFlagValue("--max-pages", values);
+  if (maxPages !== undefined) overrides.maxPages = maxPages;
+  if (flags.has("--fixed-memory")) overrides.fixedMemory = true;
+  if (flags.has("--oom-hook")) overrides.oomHook = true;
+  return overrides;
+}
+
+/**
+ * Merge the manifest's `[build]` section (or the defaults, for a single-file
+ * command) with the command's flags — each flag overriding its manifest key —
+ * into the compiler's `EmitOptions`. `--fixed-memory` pins the memory
+ * maximum at the initial size, so it overrides any maximum too; a flag-named
+ * maximum below the effective initial size is a clean error. The manifest's
+ * own cross-key laws are checked when it loads.
+ */
+function resolveBuildOptions(
+  manifestBuild: BuildConfig | undefined,
+  overrides: BuildFlagOverrides,
+): EmitOptions {
+  const base = manifestBuild ?? DEFAULT_BUILD;
+  const initialPages = overrides.initialPages ?? base.initialPages;
+  const fixedMemory = overrides.fixedMemory === true || base.fixedMemory;
+  let maxPages = overrides.maxPages ?? base.maxPages;
+  if (fixedMemory) {
+    maxPages = undefined;
+  } else if (maxPages !== undefined && maxPages < initialPages) {
+    console.error(`error: --max-pages (${maxPages}) must be at least --initial-pages (${initialPages})`);
+    process.exit(1);
+  }
+  return {
+    oom: overrides.oomHook === true ? "hook" : base.oom,
+    initialPages,
+    ...(fixedMemory ? { fixedMemory: true } : {}),
+    ...(maxPages !== undefined ? { maxPages } : {}),
+    ...(base.moduleName !== undefined ? { moduleName: base.moduleName } : {}),
+  };
+}
+
+/**
+ * A clean exit-1 refusal for `--wasmtime` with an `oom = "hook"` module:
+ * wasmtime is a plain WASI engine and cannot provide the `rho.oom` import,
+ * so the module needs the in-process engine.
+ */
+function refuseWasmtimeOomHook(): never {
+  console.error(
+    'error: module built with oom = "hook" needs the in-process engine; wasmtime cannot provide the hook',
+  );
+  process.exit(1);
+}
+
 /**
  * Compile a project's entry file with the disk resolver, print every
  * diagnostic, and return the loaded project (whose `result` carries the
- * wasm). Exits 1 when the program does not compile — the shared front half
- * of the manifest-mode `build`, `run` and `package` commands. With
- * `json` set the failure additionally puts the diagnostics on stdout as a
- * JSON array (see `projectDiagnosticsJson`).
+ * wasm). `build` carries the resolved build options (the manifest's
+ * `[build]` section merged with the command's flags). Exits 1 when the
+ * program does not compile — the shared front half of the manifest-mode
+ * `build`, `run` and `package` commands. With `json` set the failure
+ * additionally puts the diagnostics on stdout as a JSON array (see
+ * `projectDiagnosticsJson`).
  */
-function compileManifestEntry(manifest: Manifest, json?: "json"): ProjectCompileResult {
+function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "json"): ProjectCompileResult {
   const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
   const source = readSource(entryDisplay);
   // The display path varies with the working directory (diagnostics print it
@@ -241,6 +341,7 @@ function compileManifestEntry(manifest: Manifest, json?: "json"): ProjectCompile
     path: entryDisplay,
     modulePath: manifest.entry,
     resolve: diskResolver(),
+    build,
   });
   const result = project.result;
   if (result.diagnostics.length > 0) {
@@ -399,22 +500,24 @@ function readTrapRecord(instance: WebAssembly.Instance): TrapRecord | undefined 
 /**
  * The message a checked runtime failure reports: the record's own text, plus
  * the file:line:col the compiler stamped into the record, resolved against the
- * project's composite source the same way compile diagnostics are. An offset
- * of 0 (the compiler did not know the site's span, or the host compiled from
- * source without a path) reports no position.
+ * project's composite source the same way compile diagnostics are. A record
+ * with no resolvable offset — an out-of-memory record always reads that way,
+ * since an allocation has no source site — reports no position at all.
  */
 function trapMessage(trap: TrapRecord, project: ProjectCompileResult | undefined, label: string): string {
   const what =
     trap.kind === TRAP_KIND_INDEX_OOB
       ? `index ${trap.index} out of bounds (length ${trap.length})`
-      : `runtime failure (kind ${trap.kind})`;
+      : trap.kind === TRAP_KIND_OOM
+        ? `out of memory (${trap.index} bytes)`
+        : `runtime failure (kind ${trap.kind})`;
   if (
     project === undefined ||
     trap.offset <= 0 ||
     trap.offset >= project.composite.length ||
     project.composite[trap.offset] === undefined
   ) {
-    return label === "" ? what : `${what} at ${label}`;
+    return what;
   }
   const { module, local } = locateDiagnostic(
     { severity: "error", message: "", start: trap.offset, end: trap.offset },
@@ -458,7 +561,9 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean):
         const reason =
           trap.kind === TRAP_KIND_INDEX_OOB
             ? `index ${trap.index} out of bounds (length ${trap.length})`
-            : `runtime failure (kind ${trap.kind})`;
+            : trap.kind === TRAP_KIND_OOM
+              ? `out of memory (${trap.index} bytes)`
+              : `runtime failure (kind ${trap.kind})`;
         return { ok: false, kind: "trap", reason, trap };
       }
     }
@@ -472,12 +577,14 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean):
  * `main()` in-process — the engine `rho test` runs on: whatever the module
  * writes is decoded UTF-8 handed to `write` (fd 1 counts as program stdout),
  * which is what comparing captured output against `// expect-print:` lines
- * wants. Its `read_line()` input comes from `read`.
+ * wants. Its `read_line()` input comes from `read`. `oomHook` binds the
+ * `rho.oom` import for a module built with `oom: "hook"`.
  */
 async function runMainText(
   wasm: Uint8Array<ArrayBuffer>,
   write: (text: string, fd: number) => void,
   read: WasiRead,
+  oomHook: boolean,
 ): Promise<MainRun> {
   let printed = false;
   const instance = await instantiateRho(
@@ -487,6 +594,7 @@ async function runMainText(
       write(text, fd);
     },
     read,
+    oomHook ? { oomHook: true } : undefined,
   );
   return callModuleMain(instance, () => printed);
 }
@@ -496,12 +604,14 @@ async function runMainText(
  * `main()` in-process — the engine `rho run` runs on: whatever the module
  * writes reaches `write` as the raw fd_write bytes, undecoded, so a program
  * can emit bytes that are not text; its `read_line()` input comes from
- * `read`, pulled lazily.
+ * `read`, pulled lazily. `oomHook` binds the `rho.oom` import for a module
+ * built with `oom: "hook"`, so an allocation failure surfaces as `RhoOOM`.
  */
 async function runMainBytes(
   wasm: Uint8Array<ArrayBuffer>,
   write: (bytes: Uint8Array, fd: number) => void,
   read: WasiRead,
+  oomHook: boolean,
 ): Promise<MainRun> {
   let printed = false;
   const host = wasiByteImports(
@@ -510,6 +620,7 @@ async function runMainBytes(
       write(bytes, fd);
     },
     read,
+    oomHook ? { oomHook: true } : undefined,
   );
   const { instance } = await WebAssembly.instantiate(wasm, host.imports);
   host.attach(instance);
@@ -679,11 +790,13 @@ interface TestOutcome {
  * Compile and run one test file, checking the headers it declares — the laws
  * the showcased examples are held to: `// expect:` states what `main()` must
  * return, the `// expect-print:` lines state its whole stdout, and a file
- * with no headers at all still must compile and run without trapping. The
- * same engines `rho run` uses do the running; a compile error, a trap or any
- * failed check is a failed test, never a crashed `rho test`.
+ * with no headers at all still must compile and run without trapping. `build`
+ * carries the resolved build options (flags, and the manifest's `[build]`
+ * when the run is rooted at a project). The same engines `rho run` uses do
+ * the running; a compile error, a trap or any failed check is a failed test,
+ * never a crashed `rho test`.
  */
-async function runOneTest(file: string, wasmtime: boolean): Promise<TestOutcome> {
+async function runOneTest(file: string, wasmtime: boolean, build: EmitOptions): Promise<TestOutcome> {
   const path = relative(process.cwd(), file);
   let source: string;
   try {
@@ -696,7 +809,7 @@ async function runOneTest(file: string, wasmtime: boolean): Promise<TestOutcome>
   const name = header.title ?? path;
   const expectedLines = header.expectPrint;
 
-  const project = compileProject(source, { path: file, resolve: diskResolver() });
+  const project = compileProject(source, { path: file, resolve: diskResolver(), build });
   const result = project.result;
   if (!result.ok || !result.wasm) {
     // A file that does not compile is a failed test carrying the first
@@ -771,6 +884,7 @@ async function runOneTest(file: string, wasmtime: boolean): Promise<TestOutcome>
         if (fd !== 2) stdout += text;
       },
       () => null,
+      build.oom === "hook",
     );
   } catch (err) {
     // A trapped run is a failed test carrying the trap's message.
@@ -839,28 +953,30 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "build") {
-    const { input, values } = parseArgs(
+    const { input, flags, values } = parseArgs(
       "build",
       args.slice(1),
-      ["-o", "--diagnostics"],
-      "accepted flags: -o <out.wasm>, --diagnostics json",
-      ["-o", "--diagnostics"],
+      ["-o", "--diagnostics", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: -o <out.wasm>, --diagnostics json, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      ["-o", "--diagnostics", ...BUILD_VALUE_FLAGS],
       false,
       true,
     );
     const json = diagnosticsMode("build", values);
+    const overrides = buildFlagOverrides(flags, values);
     // Project mode: no file named — compile the manifest's entry into the
     // project's target directory. `-o` still names the output explicitly.
     let wasm: Uint8Array<ArrayBufferLike>;
     let output: string;
     if (input === "") {
       const manifest = enclosingManifest(cmd);
-      wasm = compileManifestEntry(manifest, json).result.wasm!;
+      wasm = compileManifestEntry(manifest, resolveBuildOptions(manifest.build, overrides), json).result.wasm!;
       output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
     } else {
       output = values.get("-o") ?? "out.wasm";
       const source = readSource(input);
-      const project = compileProject(source, { path: input, resolve: diskResolver() });
+      const build = resolveBuildOptions(undefined, overrides);
+      const project = compileProject(source, { path: input, resolve: diskResolver(), build });
       const result = project.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, project.modules, input);
@@ -886,16 +1002,17 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "run") {
-    const { input, flags } = parseArgs(
+    const { input, flags, values } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime"],
-      "accepted flags: --wasmtime",
-      [],
+      ["--wasmtime", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      [...BUILD_VALUE_FLAGS],
       false,
       true,
     );
     const useWasmtime = flags.has("--wasmtime");
+    const overrides = buildFlagOverrides(flags, values);
     // Single-file mode compiles the named file; project mode builds the
     // manifest's entry into target/<name>/<name>.wasm and runs that module.
     let wasm: Uint8Array<ArrayBufferLike>;
@@ -903,9 +1020,14 @@ async function runCommand(): Promise<void> {
     // The project the module was compiled from: the trap record's source
     // offset resolves against its composite source for file:line:col reports.
     let project: ProjectCompileResult;
+    // The resolved build options: hook-mode modules need the oom hook bound
+    // below, and --wasmtime cannot provide it at all.
+    let buildOpts: EmitOptions;
     if (input === "") {
       const manifest = enclosingManifest(cmd);
-      project = compileManifestEntry(manifest);
+      buildOpts = resolveBuildOptions(manifest.build, overrides);
+      if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
+      project = compileManifestEntry(manifest, buildOpts);
       wasm = project.result.wasm!;
       label = displayPath(withManifestErrors(() => entryPath(manifest)));
       const out = buildArtifactPath(manifest);
@@ -918,8 +1040,10 @@ async function runCommand(): Promise<void> {
         process.exit(1);
       }
     } else {
+      buildOpts = resolveBuildOptions(undefined, overrides);
+      if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
       const source = readSource(input);
-      project = compileProject(source, { path: input, resolve: diskResolver() });
+      project = compileProject(source, { path: input, resolve: diskResolver(), build: buildOpts });
       const result = project.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, project.modules, input);
@@ -962,12 +1086,17 @@ async function runCommand(): Promise<void> {
         }
       }
     };
-    const run = await runMainBytes(wasm.slice(), writeRaw, stdinSource());
+    const run = await runMainBytes(wasm.slice(), writeRaw, stdinSource(), buildOpts.oom === "hook");
     if (!run.ok) {
       if (run.kind === "trap" && run.trap !== undefined) {
+        // A checked runtime failure — an out-of-bounds access, or an out of
+        // memory the trap record reports (hook-less trap mode) — names its
+        // kind and, when the record carries an offset, the source position.
         console.error(`error: ${trapMessage(run.trap, project, label)}`);
       } else if (run.kind === "oom") {
-        console.error(run.reason);
+        // The hook path: the module's allocator called rho.oom and the shim
+        // threw RhoOOM — no record, no size, just the failure.
+        console.error(`error: ${run.reason}`);
       } else {
         console.error(`error: module '${label}' ${run.reason}`);
       }
@@ -989,28 +1118,36 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "test") {
-    const { inputs, flags } = parseArgs(
+    const { inputs, flags, values } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list"],
-      "accepted flags: --wasmtime, --list",
-      [],
+      ["--wasmtime", "--list", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      [...BUILD_VALUE_FLAGS],
       true,
     );
     const listOnly = flags.has("--list");
     const useWasmtime = flags.has("--wasmtime");
+    const overrides = buildFlagOverrides(flags, values);
 
     // With no paths, what to search: the enclosing project (the manifest is
     // found by walking up from the working directory) when there is one, the
     // working directory otherwise. Each path given is one file to run as it
-    // stands, or a directory searched with the same rules.
+    // stands, or a directory searched with the same rules. A project-rooted
+    // run compiles every test file with the manifest's `[build]` options;
+    // explicit paths stay single-file, flags only.
     let defaultRoot = process.cwd();
+    let manifestBuild: BuildConfig | undefined;
     if (inputs.length === 0) {
       const found = findManifest(process.cwd());
       if (found !== null) {
-        defaultRoot = withManifestErrors(() => loadManifest(found)).dir;
+        const manifest = withManifestErrors(() => loadManifest(found));
+        defaultRoot = manifest.dir;
+        manifestBuild = manifest.build;
       }
     }
+    const buildOpts = resolveBuildOptions(manifestBuild, overrides);
+    if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
     const files = new Set<string>();
     for (const root of inputs.length > 0 ? inputs : [defaultRoot]) {
       let stats;
@@ -1058,7 +1195,7 @@ async function runCommand(): Promise<void> {
     let passed = 0;
     let failed = 0;
     for (const file of ordered) {
-      const outcome = await runOneTest(file, useWasmtime);
+      const outcome = await runOneTest(file, useWasmtime, buildOpts);
       if (outcome.passed) {
         passed += 1;
         console.log(`✔ ${outcome.name}`);
@@ -1297,9 +1434,20 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "package") {
-    parseArgs("package", args.slice(1), [], "rho package accepts no flags", [], false, true);
+    const { flags, values } = parseArgs(
+      "package",
+      args.slice(1),
+      [...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      [...BUILD_VALUE_FLAGS],
+      false,
+      true,
+    );
     const manifest = enclosingManifest(cmd);
-    const project = compileManifestEntry(manifest);
+    const project = compileManifestEntry(
+      manifest,
+      resolveBuildOptions(manifest.build, buildFlagOverrides(flags, values)),
+    );
     const wasm = project.result.wasm!;
 
     // The archive: the compiled module, the manifest, and exactly the sources

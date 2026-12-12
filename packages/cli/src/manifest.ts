@@ -6,13 +6,33 @@
  * exactly as before. When a command wants a project, the manifest is found by
  * walking up from the working directory, the way cargo does. Defaults are
  * forgiving — `name` defaults to the project directory's name, `version` to
- * `0.1.0`, `entry` to `src/main.rho` — while a key that is misspelled or
- * badly typed is a hard, positioned error, never a silent fallback.
+ * `0.1.0`, `entry` to `src/main.rho`, and the optional `[build]` section to
+ * trap-mode OOM reporting with one initial memory page and no cap — while a
+ * key that is misspelled or badly typed is a hard, positioned error, never a
+ * silent fallback.
  */
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { parseToml } from "./toml.js";
+import { parseToml, TomlValue } from "./toml.js";
+
+/**
+ * The `[build]` section of rho.toml, resolved: the build-time emit options
+ * (see `EmitOptions` in @play-rho/compiler) with defaults filled in. The
+ * command-line flags (`--initial-pages` and friends) override its keys.
+ */
+export interface BuildConfig {
+  /** How a failed memory grow reports: the trap record (`"trap"`) or the imported `rho.oom` (`"hook"`). */
+  oom: "trap" | "hook";
+  /** Initial linear memory in 64 KiB pages (default 1). */
+  initialPages: number;
+  /** Maximum linear memory in 64 KiB pages; absent: memory grows unbounded. */
+  maxPages?: number;
+  /** Fixed-size mode: the maximum is pinned at the initial size, growth takes the OOM path. */
+  fixedMemory: boolean;
+  /** The module's name, written into the wasm `name` section; absent: none written. */
+  moduleName?: string;
+}
 
 /** The parsed rho.toml, with defaults filled in and paths made absolute. */
 export interface Manifest {
@@ -26,6 +46,8 @@ export interface Manifest {
   version: string;
   /** The entry file, relative to the manifest directory (`src/main.rho`). */
   entry: string;
+  /** The resolved `[build]` section: memory shape and OOM reporting. */
+  build: BuildConfig;
 }
 
 /** Load failed: the message is the full `error: …` line to print. */
@@ -33,6 +55,9 @@ export class ManifestError extends Error {}
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
+
+/** The wasm memory-limit range: pages are 64 KiB, the limit field is 16-bit. */
+const MAX_PAGES = 65536;
 
 /** Look for rho.toml in `from` and each parent, up to the filesystem root. */
 export function findManifest(from: string): string | null {
@@ -73,9 +98,9 @@ export function loadManifest(filePath: string): Manifest {
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
-    if (key !== "package") {
+    if (key !== "package" && key !== "build") {
       throw new ManifestError(
-        `${filePath}: unknown table '[${key}]' — rho.toml only has a '[package]' table`,
+        `${filePath}: unknown table '[${key}]' — rho.toml only has '[package]' and '[build]' tables`,
       );
     }
   }
@@ -92,15 +117,12 @@ export function loadManifest(filePath: string): Manifest {
   let name = basename(dir);
   let version = "0.1.0";
   let entry = "src/main.rho";
+  let build: BuildConfig = { oom: "trap", initialPages: 1, fixedMemory: false };
   for (const key of Object.keys(pkg)) {
     const value = pkg[key];
     if (key === "name" || key === "version" || key === "entry") {
       if (typeof value !== "string") {
-        throw new ManifestError(
-          `${filePath}: '${key}' must be a quoted string, found ${
-            typeof value === "boolean" ? "boolean" : typeof value === "number" ? "integer" : typeof value
-          }`,
-        );
+        throw new ManifestError(`${filePath}: '${key}' must be a quoted string, found ${typeName(value)}`);
       }
       if (key === "name") name = value;
       else if (key === "version") version = value;
@@ -110,6 +132,14 @@ export function loadManifest(filePath: string): Manifest {
         `${filePath}: unknown '[package]' key '${key}' — known keys: name, version, entry`,
       );
     }
+  }
+
+  const rawBuild = root["build"];
+  if (rawBuild !== undefined) {
+    if (typeof rawBuild !== "object" || rawBuild === null || Array.isArray(rawBuild)) {
+      throw new ManifestError(`${filePath}: '[build]' must be a table`);
+    }
+    build = parseBuildSection(filePath, rawBuild);
   }
 
   if (!NAME_PATTERN.test(name)) {
@@ -128,7 +158,92 @@ export function loadManifest(filePath: string): Manifest {
     );
   }
 
-  return { dir, filePath, name, version, entry };
+  return { dir, filePath, name, version, entry, build };
+}
+
+/** The name of a parsed TOML value's type, as the manifest's type errors print it. */
+function typeName(value: TomlValue | undefined): string {
+  if (typeof value === "boolean") return "boolean";
+  if (typeof value === "number") return "integer";
+  if (typeof value === "object") return "table";
+  return typeof value;
+}
+
+/**
+ * One page-count key of `[build]` (`initial-pages`, `max-pages`): an integer
+ * in the wasm memory-limit range 1..65536, or a positioned `ManifestError`
+ * naming the key and the constraint.
+ */
+function parsePagesValue(filePath: string, key: string, value: TomlValue | undefined): number {
+  if (typeof value !== "number") {
+    throw new ManifestError(`${filePath}: '${key}' must be an integer, found ${typeName(value)}`);
+  }
+  if (!Number.isInteger(value) || value < 1 || value > MAX_PAGES) {
+    throw new ManifestError(
+      `${filePath}: invalid ${key} '${value}' — must be an integer from 1 to ${MAX_PAGES}`,
+    );
+  }
+  return value;
+}
+
+/**
+ * The `[build]` table: build-time emit options the compiler shapes the
+ * module's linear memory and OOM reporting with (see `EmitOptions` in
+ * @play-rho/compiler). Every key is optional; unknown or badly typed keys are
+ * hard errors naming the key, and the cross-key laws (a maximum at least the
+ * initial size; `fixed-memory` only with no other maximum) are checked here,
+ * so the compiler never sees a combination it would reject.
+ */
+function parseBuildSection(filePath: string, table: Record<string, TomlValue | undefined>): BuildConfig {
+  const build: BuildConfig = { oom: "trap", initialPages: 1, fixedMemory: false };
+  let maxPages: number | undefined;
+  for (const key of Object.keys(table)) {
+    const value = table[key];
+    if (key === "oom") {
+      if (typeof value !== "string") {
+        throw new ManifestError(`${filePath}: 'oom' must be a quoted string, found ${typeName(value)}`);
+      }
+      if (value !== "trap" && value !== "hook") {
+        throw new ManifestError(`${filePath}: invalid oom '${value}' — use "trap" or "hook"`);
+      }
+      build.oom = value;
+    } else if (key === "initial-pages") {
+      build.initialPages = parsePagesValue(filePath, "initial-pages", value);
+    } else if (key === "max-pages") {
+      maxPages = parsePagesValue(filePath, "max-pages", value);
+    } else if (key === "fixed-memory") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${filePath}: 'fixed-memory' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.fixedMemory = value;
+    } else if (key === "module-name") {
+      if (typeof value !== "string") {
+        throw new ManifestError(
+          `${filePath}: 'module-name' must be a quoted string, found ${typeName(value)}`,
+        );
+      }
+      build.moduleName = value;
+    } else {
+      throw new ManifestError(
+        `${filePath}: unknown '[build]' key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, module-name`,
+      );
+    }
+  }
+  if (maxPages !== undefined && maxPages < build.initialPages) {
+    throw new ManifestError(
+      `${filePath}: invalid max-pages '${maxPages}' — must be at least initial-pages (${build.initialPages})`,
+    );
+  }
+  if (build.fixedMemory && maxPages !== undefined && maxPages !== build.initialPages) {
+    throw new ManifestError(
+      `${filePath}: invalid fixed-memory — it pins the memory maximum at initial-pages (${build.initialPages}), but 'max-pages' is ${maxPages} — drop 'max-pages' or set it to ${build.initialPages}`,
+    );
+  }
+  // Fixed mode pins the maximum at the initial size, so no maximum is carried.
+  if (!build.fixedMemory && maxPages !== undefined) build.maxPages = maxPages;
+  return build;
 }
 
 /**
@@ -176,6 +291,21 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "",
       "# The program's entry file; the default is src/main.rho.",
       '# entry = "src/main.rho"',
+      "",
+      "# Build-time memory and out-of-memory reporting; every key is optional.",
+      "# [build]",
+      '# How a failed memory grow reports: "trap" (the default) fills the trap',
+      '# record and traps; "hook" imports rho.oom and throws RhoOOM instead.',
+      '# oom = "trap"',
+      "# Linear memory in 64 KiB pages: the initial size (1..65536, default 1).",
+      "# initial-pages = 1",
+      "# The maximum in pages, at least initial-pages; absent, memory grows",
+      "# unbounded.",
+      "# max-pages = 16",
+      "# true pins the maximum at initial-pages: memory never grows.",
+      "# fixed-memory = false",
+      "# The module's name, written into the wasm name section for profilers.",
+      '# module-name = "hello"',
       "",
     ].join("\n"),
     [join("src", "main.rho")]: [

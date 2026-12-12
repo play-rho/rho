@@ -50,6 +50,33 @@ rho test              # runs every *.test.rho under the project
 rho package           # writes target/package/hello-0.1.0.zip (wasm + sources + manifest)
 ```
 
+### Build options
+
+The optional `[build]` section of `rho.toml` shapes the compiled module's
+linear memory and how out of memory is reported:
+
+```toml
+[build]
+# How a failed memory grow reports: "trap" (the default) fills the trap
+# record in the module's memory and traps; "hook" imports rho.oom and
+# throws a catchable error instead.
+oom = "trap"
+# Linear memory in 64 KiB pages: the initial size (1..65536, default 1),
+# an optional maximum, or fixed-memory = true to pin the maximum at the
+# initial size (memory never grows).
+initial-pages = 1
+# max-pages = 16
+# fixed-memory = false
+# The module's name, written into the wasm name section for profilers.
+# module-name = "hello"
+```
+
+`rho build`, `rho run`, `rho test` and `rho package` accept
+`--initial-pages N`, `--max-pages N`, `--fixed-memory` and `--oom-hook`;
+each flag overrides its manifest key. An `oom = "hook"` module needs the
+in-process engine — `rho run --wasmtime` refuses it, because wasmtime cannot
+provide the hook.
+
 ## License
 
 [MIT](./LICENSE)
