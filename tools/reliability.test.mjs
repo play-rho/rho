@@ -1,0 +1,1007 @@
+/**
+ * Production-reliability contracts for compiled rho modules.
+ *
+ * Every test goes through the REAL compiler (`compile` / `compileProject`)
+ * and every run happens in a real wasm engine: `WebAssembly.instantiate`
+ * in Node, plus an external `wasmtime` for the CLI-shape contract when one
+ * is on PATH. Nothing is mocked. The contracts, in order:
+ *
+ * 1. Empty-host loading: a module that neither prints nor reads needs no
+ *    WASI surface — a quiet unit-main program, an allocating-but-quiet
+ *    program (trap-mode OOM needs no import), and a library build (no
+ *    main at all) all instantiate with the *empty import object* and have
+ *    an empty `WebAssembly.Module.imports()`. The one caveat is pinned
+ *    too: a *status-returning* main (`-> i32`) does import `proc_exit`
+ *    for its `_start` wrapper, so `{}` must be rejected there while a
+ *    minimal one-function host suffices.
+ * 2. Plain wasmtime: `wasmtime run <file>` with no extra flags must run a
+ *    compiled module and exit with main()'s return & 0xFF (skipped with a
+ *    clear message when wasmtime is not on PATH).
+ * 3. Independent instances: two instances of one module own separate
+ *    heaps and globals — one grows memory, the other stays tiny yet
+ *    computes identical results before, between and after the neighbor's
+ *    growth.
+ * 4. Boundary fuzz over scalar `pub fn` exports: a fixed input table of
+ *    integer/float boundary values; every call either returns the value a
+ *    JS mirror of wasm semantics predicts or throws exactly a
+ *    WebAssembly.RuntimeError — no other error type ever escapes. Trapping
+ *    calls leave a filled trap record in exported memory (nonzero kind
+ *    word); clean calls balance RC to zero live objects; clean calls made
+ *    *after* traps still compute bit-identical results.
+ * 5. Heap-churn soak: 200k build/compare/drop string iterations inside the
+ *    compiled program (one instantiate), checksum-checked against a JS
+ *    mirror, zero live objects afterwards, and memory growth bounded by
+ *    32x a 1000-iteration warmup on a second instance of the same module
+ *    (free lists must reuse; a leak grows unboundedly and fails the bound).
+ * 6. Reproducible builds: three programs (single file, a multi-file
+ *    project through an inline resolver, one with generics + closures +
+ *    match) compile byte-identically twice.
+ * 7. Module metadata: the wasm binary's custom sections are parsed by hand
+ *    (section id 0, LEB128 u32 sizes): a standard `name` section carrying
+ *    the module and function names, and rho's `rho_abi` section carrying
+ *    RHO_ABI_VERSION, the compiler version and every export's scalar
+ *    signature — with the whole binary still byte-identical across runs.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  compile,
+  compileProject,
+  instantiateRho,
+  RHO_ABI_VERSION,
+  TRAP_KIND_INDEX_OOB,
+  TRAP_RECORD_ADDR,
+} from "../packages/compiler/dist/src/index.js";
+
+const rootDir = fileURLToPath(new URL("../", import.meta.url));
+
+/** Compile through the real pipeline and hand back the exact wasm bytes. */
+function compileOk(source, opts) {
+  const result = compile(source, opts);
+  assert.equal(
+    result.ok,
+    true,
+    `compile failed:\n${result.diagnostics.map((d) => d.message).join("\n")}`,
+  );
+  assert.equal(result.rcVerify?.ok, true, "RC balance verification failed");
+  return result.wasm;
+}
+
+/** Same for a multi-file project with an inline resolver. */
+function compileProjectOk(source, opts) {
+  const project = compileProject(source, opts);
+  assert.equal(
+    project.result.ok,
+    true,
+    `project compile failed:\n${project.result.diagnostics
+      .map((d) => d.message)
+      .join("\n")}`,
+  );
+  assert.equal(
+    project.result.rcVerify?.ok,
+    true,
+    "RC balance verification failed",
+  );
+  return project.result.wasm;
+}
+
+/** Float equality with the JS-API special cases kept intact. */
+const numEq = (a, b) => Object.is(a, b) || (Number.isNaN(a) && Number.isNaN(b));
+
+/** The fixed trap record laid over the module's exported memory. */
+function trapRecord(instance) {
+  // A fresh DataView each time: a grow swaps the buffer behind `memory`.
+  const view = new DataView(instance.exports.memory.buffer);
+  return {
+    kind: view.getUint32(TRAP_RECORD_ADDR, true),
+    index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+    length: view.getInt32(TRAP_RECORD_ADDR + 8, true),
+    offset: view.getInt32(TRAP_RECORD_ADDR + 12, true),
+  };
+}
+
+function hasWasmtime() {
+  const probe = spawnSync("wasmtime", ["-V"], { encoding: "utf8" });
+  return !probe.error && probe.status === 0;
+}
+
+// ===========================================================================
+// 1. Empty-host loading
+// ===========================================================================
+
+describe("reliability: modules load with no host", () => {
+  it("a quiet unit-main program instantiates with an empty import object", async () => {
+    // No print, no read, no allocation: the module has literally nothing to
+    // ask of its host. `main` returns unit, so its `_start` wrapper never
+    // needs proc_exit — the import list is empty and `{}` is a valid host.
+    const wasm = compileOk("fn main() {\n}\n");
+    const module = new WebAssembly.Module(wasm);
+    assert.deepEqual(
+      WebAssembly.Module.imports(module),
+      [],
+      "a quiet unit-main module must declare no imports",
+    );
+    // The literal empty-object load the contract asks for.
+    const { instance } = await WebAssembly.instantiate(wasm, {});
+    assert.ok(instance.exports.memory instanceof WebAssembly.Memory);
+    assert.equal(typeof instance.exports.main, "function");
+    assert.equal(typeof instance.exports.__rho_live_objects, "function");
+    assert.equal(instance.exports.main(), undefined, "unit main");
+    assert.equal(instance.exports.__rho_live_objects(), 0);
+    // The full export surface of a main-less-of-pubs program: memory, the
+    // live-object counter, main, and the `_start` command wrapper.
+    assert.deepEqual(
+      WebAssembly.Module.exports(module).map((e) => `${e.kind}:${e.name}`),
+      [
+        "memory:memory",
+        "function:__rho_live_objects",
+        "function:main",
+        "function:_start",
+      ],
+    );
+  });
+
+  it("an allocating-but-quiet program still imports nothing (trap mode)", async () => {
+    // Allocation is served by the module's own heap over its own linear
+    // memory; out-of-memory reports through the in-memory trap record, not
+    // through an import, so even heap-churning code loads with `{}`.
+    const wasm = compileOk(
+      "fn main() {\n  let a: Array[i32] = array_new();\n  a.push(5);\n  a.push(6);\n}\n",
+    );
+    const module = new WebAssembly.Module(wasm);
+    assert.deepEqual(WebAssembly.Module.imports(module), []);
+    const { instance } = await WebAssembly.instantiate(wasm, {});
+    instance.exports.main();
+    assert.equal(
+      instance.exports.__rho_live_objects(),
+      0,
+      "the arrays main built are dropped by the time main returns",
+    );
+  });
+
+  it("a library build (no main) imports nothing and exports only its pub fns", async () => {
+    // No main: no `_start` wrapper, no proc_exit — the module is a plain
+    // library any host can instantiate without a WASI shim at all.
+    const wasm = compileOk(
+      "pub fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n\npub fn logIt(x: i32) {\n}\n",
+    );
+    const module = new WebAssembly.Module(wasm);
+    assert.deepEqual(WebAssembly.Module.imports(module), []);
+    const names = WebAssembly.Module.exports(module).map(
+      (e) => `${e.kind}:${e.name}`,
+    );
+    assert.deepEqual(names, [
+      "memory:memory",
+      "function:__rho_live_objects",
+      "function:add",
+      "function:logIt",
+    ]);
+    const { instance } = await WebAssembly.instantiate(wasm, {});
+    assert.equal(instance.exports.add(2, 3), 5);
+    assert.equal(instance.exports.logIt(1), undefined, "unit result");
+    assert.equal(instance.exports.__rho_live_objects(), 0);
+  });
+
+  it("a status-returning main needs exactly one import: proc_exit", async () => {
+    // `fn main() -> i32` carries a `_start` WASI-command wrapper that
+    // relays the status through proc_exit, so the module declares exactly
+    // that one import — and `{}` must be rejected, while a host supplying
+    // only proc_exit suffices.
+    const wasm = compileOk("fn main() -> i32 {\n  7\n}\n");
+    const module = new WebAssembly.Module(wasm);
+    assert.deepEqual(WebAssembly.Module.imports(module), [
+      { module: "wasi_snapshot_preview1", name: "proc_exit", kind: "function" },
+    ]);
+    await assert.rejects(
+      WebAssembly.instantiate(wasm, {}),
+      undefined,
+      "the one required import must not silently vanish",
+    );
+    // The minimal host: a proc_exit shim and nothing else.
+    const { instance } = await WebAssembly.instantiate(wasm, {
+      wasi_snapshot_preview1: {
+        proc_exit: () => {
+          throw new Error("proc_exit should not run for a plain main() call");
+        },
+      },
+    });
+    assert.equal(instance.exports.main(), 7);
+    assert.equal(instance.exports.__rho_live_objects(), 0);
+  });
+});
+
+// ===========================================================================
+// 2. Plain wasmtime
+// ===========================================================================
+
+describe("reliability: plain wasmtime", () => {
+  const supported = hasWasmtime();
+
+  function runWithWasmtime(name, wasm) {
+    // A throwaway temp dir per run; removed by the caller's finally.
+    const dir = mkdtempSync(join(tmpdir(), "rho-reliability-"));
+    const file = join(dir, name);
+    writeFileSync(file, wasm);
+    try {
+      // No extra flags: the module is a WASI command with a `_start`.
+      return spawnSync("wasmtime", ["run", file], { encoding: "utf8" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("runs a pure status main and exits with its return & 0xFF", (t) => {
+    if (!supported) return t.skip("wasmtime is not on PATH");
+    const run = runWithWasmtime("pure.wasm", compileOk("fn main() -> i32 {\n  7\n}\n"));
+    assert.equal(run.status, 7, `stderr: ${run.stderr}`);
+  });
+
+  it("prints through WASI fd_write and exits with the low byte of main()", (t) => {
+    if (!supported) return t.skip("wasmtime is not on PATH");
+    // wasmtime only relays exit statuses in [0..126) (anything higher is
+    // reported as an invalid status), so the printed program's return stays
+    // inside that window; the truncation law itself is pinned by the
+    // low-byte test below.
+    const wasm = compileOk(
+      'fn main() -> i32 {\n  println("printed from wasm");\n  111\n}\n',
+    );
+    const run = runWithWasmtime("printing.wasm", wasm);
+    assert.equal(run.status, 111, `stderr: ${run.stderr}`);
+    assert.equal(run.stdout, "printed from wasm\n", "stdout text");
+  });
+
+  it("truncates the exit status to the low byte (300 & 0xFF = 44)", (t) => {
+    if (!supported) return t.skip("wasmtime is not on PATH");
+    const run = runWithWasmtime("wide.wasm", compileOk("fn main() -> i32 {\n  300\n}\n"));
+    assert.equal(
+      run.status,
+      300 & 0xff,
+      "a POSIX process can only exit with 0..255",
+    );
+  });
+});
+
+// ===========================================================================
+// 3. Independent instances
+// ===========================================================================
+
+// `sumTo` allocates an n-element array on the instance's own heap before
+// summing it, so its memory footprint is proportional to the input; `inc`
+// is pure arithmetic. rho has no module-level state, so per-instance
+// behavior is fully observable through heap size + results.
+const INSTANCES_SOURCE = `pub fn sumTo(n: i32) -> i64 {
+  let arr: Array[i64] = array_new();
+  let mut k: i64 = 1;
+  while k <= n as i64 {
+    arr.push(k);
+    k += 1;
+  }
+  let mut sum: i64 = 0;
+  let mut i = 0;
+  while i < arr.len() {
+    sum += arr.get(i);
+    i += 1;
+  }
+  sum
+}
+
+pub fn inc(delta: i32) -> i32 {
+  delta + 1
+}
+
+fn main() -> i32 {
+  0
+}
+`;
+const PAGE = 65536; // one 64 KiB wasm page
+
+describe("reliability: instances keep their own state", () => {
+  const wasm = compileOk(INSTANCES_SOURCE);
+
+  it("two instances grow their heaps independently and compute identically", async () => {
+    const a = await instantiateRho(wasm.slice());
+    const b = await instantiateRho(wasm.slice());
+    assert.equal(a.exports.memory.buffer.byteLength, PAGE, "a starts at 1 page");
+    assert.equal(b.exports.memory.buffer.byteLength, PAGE, "b starts at 1 page");
+
+    // Instance A churns its heap far past the first page (200000 x i64
+    // elements); instance B has not run anything and must stay tiny.
+    const growMsMarker = a.exports.sumTo(200000);
+    assert.equal(growMsMarker, 20000100000n, "checksum of 1..200000");
+    const aBytes = a.exports.memory.buffer.byteLength;
+    assert.ok(
+      aBytes > PAGE,
+      `A's heap should have grown past one page, got ${aBytes}`,
+    );
+    assert.equal(
+      b.exports.memory.buffer.byteLength,
+      PAGE,
+      "B's heap must not move while A grows",
+    );
+
+    // B computes correct results next to a grown neighbor: the heap pointer
+    // and every global are per-instance, so B's tiny run is unaffected by
+    // A's memory layout.
+    assert.equal(b.exports.sumTo(3), 6n);
+    assert.equal(a.exports.inc(41), 42);
+    assert.equal(b.exports.inc(41), 42, "same input, same result, own heap");
+
+    // B then grows on demand too, and A's footprint stays exactly what it
+    // was — nothing is shared between the two instances.
+    const aBytesBefore = a.exports.memory.buffer.byteLength;
+    assert.equal(b.exports.sumTo(200000), 20000100000n, "B reaches the same checksum on its own heap");
+    assert.ok(
+      b.exports.memory.buffer.byteLength > PAGE,
+      "B grows its own memory when it needs to",
+    );
+    assert.equal(
+      a.exports.memory.buffer.byteLength,
+      aBytesBefore,
+      "A's heap is untouched by B's calls",
+    );
+  });
+});
+
+// ===========================================================================
+// 4. Boundary fuzz over scalar exports
+// ===========================================================================
+
+// One pub fn per scalar shape, plus two array-backed functions:
+// `elem` masks its index with & 3 against a four-element array, so it can
+// NEVER trap no matter what i32 arrives; `raw` indexes a two-element array
+// with the raw input and traps for everything outside {0, 1}.
+const FUZZ_SOURCE = `pub fn add32(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+pub fn add64(a: i64, b: i64) -> i64 {
+  a + b
+}
+
+pub fn cmp32(a: i32, b: i32) -> i32 {
+  if a < b {
+    -1
+  } else {
+    if a > b {
+      1
+    } else {
+      0
+    }
+  }
+}
+
+pub fn elem(a: i32) -> i32 {
+  let arr: Array[i32] = array_new();
+  arr.push(10);
+  arr.push(20);
+  arr.push(30);
+  arr.push(40);
+  arr.get(a & 3)
+}
+
+pub fn raw(i: i32) -> i32 {
+  let arr: Array[i32] = array_new();
+  arr.push(1);
+  arr.push(2);
+  arr.get(i)
+}
+
+pub fn byteAdd(a: byte, b: byte) -> byte {
+  a + b
+}
+
+pub fn notb(v: bool) -> bool {
+  !v
+}
+
+pub fn fabs(v: f64) -> f64 {
+  if v < 0.0 {
+    -v
+  } else {
+    v
+  }
+}
+
+pub fn zeroSign(v: f64) -> i32 {
+  if v == 0.0 {
+    if 1.0 / v < 0.0 {
+      -1
+    } else {
+      1
+    }
+  } else {
+    0
+  }
+}
+
+pub fn f32half(v: f32) -> f32 {
+  v * 0.5
+}
+
+pub fn wideId(v: i64) -> i64 {
+  v
+}
+
+fn main() -> i32 {
+  0
+}
+`;
+
+// The boundary input tables. i32 entries may exceed the range on the JS
+// side: the wasm JS API converts them with ToInt32, and the mirrors below
+// normalize the same way (`| 0`) so both sides always see identical bits.
+const I32_VALUES = [0, 1, -1, 2147483647, -(2 ** 31), 2 ** 31, 123456789];
+const I64_VALUES = [
+  0n,
+  1n,
+  -1n,
+  (1n << 63n) - 1n, // i64::MAX
+  -(1n << 63n), // i64::MIN
+  1n << 32n,
+  1234567890123456789n,
+];
+const F64_VALUES = [NaN, Infinity, -Infinity, 0.0, -0.0, 5e-324, -5e-324, 1.5, -2.25];
+const F32_VALUES = [0.5, 1.5, -0.0, Infinity, -Infinity, NaN];
+const BYTE_VALUES = [0, 1, 255, 128, 200];
+const BOOL_VALUES = [0, 1];
+
+/** JS mirror of each clean function under wasm semantics. */
+const CLEAN_ROWS = [];
+for (const a of I32_VALUES) {
+  for (const b of I32_VALUES) {
+    const x = a | 0; // ToInt32, the exact conversion the JS API applies
+    const y = b | 0;
+    CLEAN_ROWS.push({ fn: "add32", args: [a, b], expect: (x + y) | 0 });
+    CLEAN_ROWS.push({ fn: "cmp32", args: [a, b], expect: x < y ? -1 : x > y ? 1 : 0 });
+  }
+}
+for (const v of I32_VALUES) {
+  // The mask runs on the i32 the module actually receives (ToInt32), so
+  // the index is ((v | 0) & 3) and stays inside the four-element array.
+  CLEAN_ROWS.push({ fn: "elem", args: [v], expect: [10, 20, 30, 40][(v | 0) & 3] });
+}
+// raw is clean exactly for in-range indices of its two-element array.
+CLEAN_ROWS.push({ fn: "raw", args: [0], expect: 1 });
+CLEAN_ROWS.push({ fn: "raw", args: [1], expect: 2 });
+for (const a of BYTE_VALUES) {
+  for (const b of BYTE_VALUES) {
+    CLEAN_ROWS.push({ fn: "byteAdd", args: [a, b], expect: (a + b) & 0xff });
+  }
+}
+for (const v of BOOL_VALUES) {
+  CLEAN_ROWS.push({ fn: "notb", args: [v], expect: v ? 0 : 1 });
+}
+for (const v of F64_VALUES) {
+  // The rho body is `if v < 0.0 { -v } else { v }`: sign-flipping only on
+  // the strictly-negative side, so -0.0 and NaN flow through untouched.
+  const mirror = v < 0 ? -v : v;
+  CLEAN_ROWS.push({ fn: "fabs", args: [v], expect: mirror, float: true });
+  // zeroSign classifies signed zero through `1.0 / v` (division by a zero
+  // float is not a wasm trap for floats — it gives ±Infinity).
+  const sign = v === 0 ? (1 / v < 0 ? -1 : 1) : 0;
+  CLEAN_ROWS.push({ fn: "zeroSign", args: [v], expect: sign });
+}
+for (const v of F32_VALUES) {
+  // f32 arithmetic rounds to nearest float32; Math.fround is its mirror.
+  CLEAN_ROWS.push({
+    fn: "f32half",
+    args: [v],
+    expect: Math.fround(Math.fround(v) * 0.5),
+    float: true,
+  });
+}
+for (const v of I64_VALUES) {
+  CLEAN_ROWS.push({ fn: "wideId", args: [v], expect: v });
+}
+for (const a of I64_VALUES) {
+  for (const b of I64_VALUES) {
+    CLEAN_ROWS.push({
+      fn: "add64",
+      args: [a, b],
+      expect: BigInt.asIntN(64, a + b),
+    });
+  }
+}
+
+// Every `raw` input outside {0, 1} must trap through the bounds check.
+const TRAP_ARGS = [2, 3, 99, -1, 2147483647, -(2 ** 31)];
+
+describe("reliability: scalar export boundary fuzz", () => {
+  const wasm = compileOk(FUZZ_SOURCE);
+
+  function callExact(instance, row) {
+    const f = instance.exports[row.fn];
+    assert.equal(typeof f, "function", `${row.fn} must be exported`);
+    return f(...row.args);
+  }
+
+  it("clean boundary calls return mirrored values and balance to zero live objects", async () => {
+    const instance = await instantiateRho(wasm.slice());
+    for (const row of CLEAN_ROWS) {
+      let got;
+      try {
+        got = callExact(instance, row);
+      } catch (e) {
+        throw new Error(
+          `clean call ${row.fn}(${row.args.join(", ")}) threw ${e.constructor.name}: ${e.message}`,
+        );
+      }
+      if (row.float) {
+        assert.ok(
+          numEq(got, row.expect),
+          `${row.fn}(${row.args.join(", ")}) = ${got}, want ${row.expect}`,
+        );
+      } else {
+        assert.strictEqual(got, row.expect, `${row.fn}(${row.args.join(", ")})`);
+      }
+      assert.equal(
+        instance.exports.__rho_live_objects(),
+        0,
+        `after clean call ${row.fn}(${row.args.join(", ")})`,
+      );
+    }
+  });
+
+  it("out-of-range calls trap with a filled record and leak exactly one array each", async () => {
+    const instance = await instantiateRho(wasm.slice());
+    let leakPerTrap = 0;
+    for (let k = 0; k < TRAP_ARGS.length; k++) {
+      const arg = TRAP_ARGS[k];
+      let trapped = false;
+      try {
+        instance.exports.raw(arg);
+      } catch (e) {
+        trapped = true;
+        // The contract: a trapping call escapes as exactly a
+        // WebAssembly.RuntimeError — never a TypeError, RangeError, or a
+        // host-side error of any other shape.
+        assert.ok(
+          e instanceof WebAssembly.RuntimeError,
+          `raw(${arg}) threw ${e.constructor.name}: ${e.message}`,
+        );
+      }
+      assert.ok(trapped, `raw(${arg}) must trap`);
+      const record = trapRecord(instance);
+      assert.equal(
+        record.kind,
+        TRAP_KIND_INDEX_OOB,
+        `trap record kind after raw(${arg})`,
+      );
+      assert.equal(record.index, arg | 0, `trap record index after raw(${arg})`);
+      assert.equal(record.length, 2, `trap record length after raw(${arg})`);
+      assert.ok(record.offset > 0, "the record carries the access's source offset");
+      // A trapped call cannot run its epilogue drops, so the array it built
+      // leaks — predictably one allocation per trap, and never more.
+      const live = instance.exports.__rho_live_objects();
+      if (k === 0) {
+        leakPerTrap = live;
+        assert.ok(leakPerTrap > 0, "the aborted call's array must be counted");
+      } else {
+        assert.equal(live, leakPerTrap * (k + 1), `live objects after trap ${k}`);
+      }
+    }
+  });
+
+  it("clean calls after trapped calls compute identical results (no corruption)", async () => {
+    const instance = await instantiateRho(wasm.slice());
+    for (const arg of TRAP_ARGS) {
+      try {
+        instance.exports.raw(arg);
+        assert.fail(`raw(${arg}) should have trapped`);
+      } catch (e) {
+        assert.ok(e instanceof WebAssembly.RuntimeError);
+      }
+    }
+    const liveAfterTraps = instance.exports.__rho_live_objects();
+    // Every clean row again, on the same instance the traps ran on: the
+    // results must be bit-identical to the pre-trap run, and each clean
+    // call must leave the live-object count exactly where it was (the
+    // count includes the unreclaimable arrays the traps stranded, so it is
+    // stable rather than zero — what matters is that clean calls neither
+    // grow it nor shift results).
+    for (const row of CLEAN_ROWS) {
+      const got = callExact(instance, row);
+      if (row.float) {
+        assert.ok(numEq(got, row.expect), `${row.fn} after traps`);
+      } else {
+        assert.strictEqual(got, row.expect, `${row.fn}(${row.args.join(", ")}) after traps`);
+      }
+      assert.equal(
+        instance.exports.__rho_live_objects(),
+        liveAfterTraps,
+        `clean call ${row.fn} after traps must not move the live count`,
+      );
+    }
+  });
+});
+
+// ===========================================================================
+// 5. Heap churn soak
+// ===========================================================================
+
+// The whole soak lives inside the compiled program: `main` runs 200k
+// iterations of build-two-strings-compare-drop, so the harness pays one
+// instantiate. `soak` is exported so a second instance of the SAME module
+// can run a 1000-iteration warmup as the memory baseline.
+const SOAK_SOURCE = `fn build(n: i32) -> string {
+  let mut s = "";
+  let mut k = 0;
+  while k < n {
+    s = "\${s}\${(97 + k % 26) as byte as char}";
+    k += 1;
+  }
+  s
+}
+
+pub fn soak(iters: i32) -> i64 {
+  let mut sum: i64 = 0;
+  let mut i = 0;
+  while i < iters {
+    let n = i % 97;
+    let s = build(n);
+    let t = build(n);
+    if s != t {
+      return -1;
+    }
+    if s.len() != n {
+      return -2;
+    }
+    for c in s {
+      sum += c as i32 as i64;
+    }
+    i += 1;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  soak(200000) as i32
+}
+`;
+
+/** JS mirror of soak's checksum: sum of char codes over every built string. */
+function soakChecksum(iters) {
+  let sum = 0n;
+  for (let i = 0; i < iters; i++) {
+    const n = i % 97;
+    for (let k = 0; k < n; k++) sum += BigInt(97 + (k % 26));
+  }
+  return sum;
+}
+
+describe("reliability: heap churn soak", () => {
+  const wasm = compileOk(SOAK_SOURCE);
+
+  it("200k build/compare/drop iterations keep the checksum exact and memory bounded", async () => {
+    const expected = soakChecksum(200000);
+    // The checksum is ~1.07e9: inside i32, so main's `as i32` is exact.
+    assert.ok(expected < 2147483648n, "checksum must fit i32 for main() to carry it");
+
+    const churner = await instantiateRho(wasm.slice());
+    const value = churner.exports.main();
+    assert.equal(
+      BigInt(value),
+      expected,
+      "main() must return the soak checksum (sentinels -1/-2 mean compare/len corruption)",
+    );
+    assert.equal(
+      churner.exports.__rho_live_objects(),
+      0,
+      "every string built in 200k iterations must be reclaimed",
+    );
+    const churnBytes = churner.exports.memory.buffer.byteLength;
+
+    // The 1000-iteration warmup on a SECOND instance of the same module
+    // gives the steady-state heap size. A leaking allocator makes the
+    // 200k-run grow ~200x past it (well beyond the 32x bound); free lists
+    // that reuse keep the two within a whisker of each other, because both
+    // instances touch the same worst-case string length (96 chars).
+    const warmup = await instantiateRho(wasm.slice());
+    assert.equal(
+      warmup.exports.soak(1000),
+      soakChecksum(1000),
+      "warmup checksum on the second instance",
+    );
+    const warmBytes = warmup.exports.memory.buffer.byteLength;
+    assert.ok(
+      churnBytes < 32 * warmBytes,
+      `memory must stay bounded: after 200k iters ${churnBytes} bytes, ` +
+        `after 1000-iter warmup ${warmBytes} bytes (ratio ` +
+        `${(churnBytes / warmBytes).toFixed(2)}x, bound 32x)`,
+    );
+  });
+});
+
+// ===========================================================================
+// 6. Reproducible builds
+// ===========================================================================
+
+describe("reliability: reproducible builds", () => {
+  function assertSameWasm(label, wasmA, wasmB) {
+    assert.ok(wasmA.length > 0, `${label}: first build is non-empty`);
+    assert.ok(
+      Buffer.from(wasmA).equals(Buffer.from(wasmB)),
+      `${label}: two compilations of the same source must be byte-identical ` +
+        `(${wasmA.length} vs ${wasmB.length} bytes)`,
+    );
+  }
+
+  it("a single-file program compiles byte-identically twice", () => {
+    assertSameWasm("single file", compileOk(FUZZ_SOURCE), compileOk(FUZZ_SOURCE));
+  });
+
+  it("a multi-file project compiles byte-identically twice", () => {
+    const build = () =>
+      compileProjectOk('import "util.rho";\n\nfn main() -> i32 {\n  util::twice(21) + util::half(util::ten())\n}\n', {
+        path: "/virtual/main.rho",
+        resolve: (p) =>
+          p === "util.rho"
+            ? 'import "depth.rho";\n\npub fn twice(x: i32) -> i32 {\n  x * 2\n}\n\npub fn half(x: i32) -> i32 {\n  depth::halve(x)\n}\n\npub fn ten() -> i32 {\n  10\n}\n'
+            : p === "depth.rho"
+              ? "pub fn halve(x: i32) -> i32 {\n  x / 2\n}\n"
+              : null,
+      });
+    assertSameWasm("multi-file project", build(), build());
+  });
+
+  it("a generics + closures + match program compiles byte-identically twice", () => {
+    const source = `enum Shape[T] {
+  Tip(T),
+  Node(Shape[T], Shape[T]),
+}
+
+fn fold[T, R](s: Shape[T], f: (T) -> R, g: (R, R) -> R) -> R {
+  match s {
+    Shape::Tip(v) => f(v),
+    Shape::Node(l, r) => g(fold(l, f, g), fold(r, f, g)),
+  }
+}
+
+fn main() -> i32 {
+  let t: Shape[i32] = Shape::Node(Shape::Tip(3), Shape::Node(Shape::Tip(4), Shape::Tip(5)));
+  let add = fn(a: i32, b: i32) -> i32 {
+    a + b
+  };
+  let total = fold(t, fn(v: i32) -> i32 {
+    v * 2
+  }, add);
+  match total % 7 {
+    0 => 100,
+    x => x,
+  }
+}
+`;
+    const wasm = compileOk(source);
+    assertSameWasm("generics + closures + match", wasm, compileOk(source));
+    // And the binary is a working program, not just stable bytes.
+    return instantiateRho(wasm.slice()).then((instance) => {
+      // fold sums 2*(3+4+5) = 24; 24 % 7 falls to the bind arm as 3.
+      assert.equal(instance.exports.main(), 3);
+      assert.equal(instance.exports.__rho_live_objects(), 0);
+    });
+  });
+});
+
+// ===========================================================================
+// 7. Module metadata
+// ===========================================================================
+
+// A hand-rolled wasm section reader: after the 8-byte header, each section
+// is one id byte followed by a LEB128 u32 payload size. Custom sections
+// (id 0) start with a LEB-length UTF-8 name before their payload.
+function parseCustomSections(wasm) {
+  const b = wasm;
+  const decoder = new TextDecoder();
+  const cur = { p: 8 }; // past the "\0asm" magic and the version bytes
+  const u32 = () => {
+    let result = 0;
+    let shift = 1;
+    for (;;) {
+      const byte = b[cur.p++];
+      result += (byte & 0x7f) * shift;
+      if ((byte & 0x80) === 0) return result;
+      shift *= 128;
+    }
+  };
+  const sections = [];
+  while (cur.p < b.length) {
+    const id = b[cur.p++];
+    const size = u32();
+    const end = cur.p + size;
+    if (id === 0) {
+      const nameLen = u32();
+      // After the length byte the cursor sits on the name bytes; the
+      // payload follows them.
+      const name = decoder.decode(b.subarray(cur.p, cur.p + nameLen));
+      sections.push({ name, payload: b.subarray(cur.p + nameLen, end) });
+    }
+    cur.p = end;
+  }
+  return sections;
+}
+
+/** The standard `name` section's profiler subset: module + function names. */
+function parseNameSection(payload) {
+  const b = payload;
+  const decoder = new TextDecoder();
+  const cur = { p: 0 };
+  const u32 = () => {
+    let result = 0;
+    let shift = 1;
+    for (;;) {
+      const byte = b[cur.p++];
+      result += (byte & 0x7f) * shift;
+      if ((byte & 0x80) === 0) return result;
+      shift *= 128;
+    }
+  };
+  const str = () => {
+    const len = u32();
+    const s = decoder.decode(b.subarray(cur.p, cur.p + len));
+    cur.p += len;
+    return s;
+  };
+  const sub = { functionNames: new Map() };
+  while (cur.p < b.length) {
+    const id = b[cur.p++];
+    const size = u32();
+    const end = cur.p + size;
+    if (id === 0) {
+      sub.moduleName = str();
+    } else if (id === 1) {
+      const count = u32();
+      for (let k = 0; k < count; k++) {
+        const index = u32();
+        sub.functionNames.set(index, str());
+      }
+    }
+    cur.p = end;
+  }
+  return sub;
+}
+
+// The `rho_abi` payload: u32 format version, compiler version string,
+// then per export: name, kind byte, params (u32 count + names), a
+// has-result byte and the result name when present. Type names are rho's
+// own spellings (a byte param reads back as "byte", not the wasm i32).
+function parseRhoAbi(payload) {
+  const b = payload;
+  const decoder = new TextDecoder();
+  const cur = { p: 0 };
+  const u32 = () => {
+    let result = 0;
+    let shift = 1;
+    for (;;) {
+      const byte = b[cur.p++];
+      result += (byte & 0x7f) * shift;
+      if ((byte & 0x80) === 0) return result;
+      shift *= 128;
+    }
+  };
+  const str = () => {
+    const len = u32();
+    const s = decoder.decode(b.subarray(cur.p, cur.p + len));
+    cur.p += len;
+    return s;
+  };
+  const abi = { version: u32(), compilerVersion: str(), exports: [] };
+  const count = u32();
+  for (let k = 0; k < count; k++) {
+    const name = str();
+    const kind = b[cur.p++];
+    const params = [];
+    const paramCount = u32();
+    for (let p = 0; p < paramCount; p++) params.push(str());
+    const hasResult = b[cur.p++];
+    abi.exports.push({ name, kind, params, result: hasResult ? str() : undefined });
+  }
+  return abi;
+}
+
+describe("reliability: module metadata", () => {
+  // moduleName + compilerVersion exercise both optional metadata fields;
+  // `mark` pins the unit-result ABI shape (no result recorded at all).
+  const wasm = compileOk(
+    "pub fn scale(x: i32, by: i32) -> i32 {\n  x * by\n}\n\npub fn ping(v: i64) -> i64 {\n  v\n}\n\npub fn mark() {\n}\n\nfn main() -> i32 {\n  0\n}\n",
+    { build: { moduleName: "reliability_meta", compilerVersion: "9.9.9-test" } },
+  );
+  const module = new WebAssembly.Module(wasm);
+  const customs = parseCustomSections(wasm);
+  const nameSection = customs.find((s) => s.name === "name");
+  const abiSection = customs.find((s) => s.name === "rho_abi");
+
+  it("emits exactly one name and one rho_abi custom section", () => {
+    const named = customs.filter((s) => s.name === "name");
+    const abis = customs.filter((s) => s.name === "rho_abi");
+    assert.equal(named.length, 1, "one name section");
+    assert.equal(abis.length, 1, "one rho_abi section");
+    // rho_abi is the final section, so its payload must end exactly at the
+    // module's last byte — the walk above stayed byte-aligned all the way.
+    const abiEnd = abiSection.payload.byteOffset + abiSection.payload.length;
+    assert.equal(abiEnd, wasm.byteOffset + wasm.length, "rho_abi closes the binary");
+    // Both sections are recognized as custom by the engine too. (This V8
+    // exposes them without content bytes, so only the presence is checked
+    // here; the payload assertions below do the byte-level work.)
+    assert.equal(
+      WebAssembly.Module.customSections(module, "name").length,
+      1,
+      "the engine sees the name section",
+    );
+    assert.equal(
+      WebAssembly.Module.customSections(module, "rho_abi").length,
+      1,
+      "the engine sees the rho_abi section",
+    );
+  });
+
+  it("the name section maps main and every pub fn (plus the module name)", () => {
+    const parsed = parseNameSection(nameSection.payload);
+    assert.equal(parsed.moduleName, "reliability_meta", "module-name subsection");
+    const names = [...parsed.functionNames.values()];
+    for (const required of ["main", "scale", "ping", "mark", "__rho_live_objects"]) {
+      assert.ok(names.includes(required), `function names must include ${required}`);
+    }
+    // Observed gap, pinned as the current contract: the `_start` wrapper is
+    // exported and ABI-recorded but never registered in the emitter's
+    // function-name index, so it has no name-section entry (a profiler sees
+    // `wasm-function[N]` for that one frame).
+    assert.ok(
+      !names.includes("_start"),
+      "the _start wrapper currently carries no name-section entry",
+    );
+    const indices = [...parsed.functionNames.keys()];
+    assert.equal(
+      new Set(indices).size,
+      indices.length,
+      "function-name indices must be unique",
+    );
+  });
+
+  it("the rho_abi section pins the ABI version, compiler version and export signatures", () => {
+    const abi = parseRhoAbi(abiSection.payload);
+    assert.equal(abi.version, RHO_ABI_VERSION, "format version");
+    assert.equal(abi.compilerVersion, "9.9.9-test", "compiler version string");
+    const byName = new Map(abi.exports.map((e) => [e.name, e]));
+    // Every compiled module exports its memory and the live-object counter.
+    assert.equal(byName.get("memory").kind, 0x02, "memory export kind");
+    assert.deepEqual(byName.get("memory").params, []);
+    assert.equal(byName.get("memory").result, undefined);
+    assert.deepEqual(byName.get("__rho_live_objects").params, []);
+    assert.equal(byName.get("__rho_live_objects").result, "i32");
+    // main and _start.
+    assert.deepEqual(byName.get("main").params, []);
+    assert.equal(byName.get("main").result, "i32");
+    assert.deepEqual(byName.get("_start").params, []);
+    assert.equal(byName.get("_start").result, undefined, "_start has no result");
+    // The pub fns, with rho's own type spellings and the unit case.
+    assert.deepEqual(byName.get("scale").params, ["i32", "i32"]);
+    assert.equal(byName.get("scale").result, "i32");
+    assert.deepEqual(byName.get("ping").params, ["i64"]);
+    assert.equal(byName.get("ping").result, "i64");
+    assert.deepEqual(byName.get("mark").params, []);
+    assert.equal(byName.get("mark").result, undefined, "unit result is absent");
+    // The recorded list names exactly the module's export surface.
+    assert.deepEqual(
+      abi.exports.map((e) => e.name).sort(),
+      [...WebAssembly.Module.exports(module).map((e) => e.name)].sort(),
+    );
+  });
+
+  it("metadata included, the binary compiles byte-identically twice", () => {
+    const source =
+      "pub fn scale(x: i32, by: i32) -> i32 {\n  x * by\n}\n\nfn main() -> i32 {\n  0\n}\n";
+    const opts = { build: { moduleName: "reliability_meta", compilerVersion: "9.9.9-test" } };
+    const first = compileOk(source, opts);
+    const second = compileOk(source, opts);
+    assert.ok(
+      Buffer.from(first).equals(Buffer.from(second)),
+      "two compilations with metadata must be byte-identical",
+    );
+  });
+});
