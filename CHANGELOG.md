@@ -381,6 +381,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- TypeScript declarations generate from the module's `rho_abi` section. The
+  section has recorded every export's scalar signature since the callable
+  module surface landed; a decoder (`readRhoAbi`) and a generator
+  (`generateDeclarations`) now read it, and `rho build --dts` (or
+  `[build] dts = true` in rho.toml) writes the declarations next to the module
+  — one `export declare function` per export in ABI order under the scalar
+  mapping (i32/f32/f64/byte to `number`, i64 to `bigint`, bool to `boolean`,
+  unit results to `void`), parameters positional because the ABI records
+  types, the internal surface (`memory`, `__rho_live_objects`, `main`,
+  `_start`) never declared, and a reserved-word, duplicate or out-of-table
+  name skipped and reported. The output is deterministic and the suite runs
+  `tsc --noEmit --strict` over it for real; `rho package` ships the `.d.ts`
+  when enabled. Records, enums, Option/Result and generics at the boundary
+  are future work per the roadmap. The compiler bundle pays 0.91 KB gzip
+  (measured by A/B bundling, 2026-12-13).
 - Element access is emitted in place. Array/Bytes get/set and the collection
   len bodies expand at each call site instead of calling a runtime helper; a
   per-call-site plan decides the expansion and feeds the same decision to the
@@ -488,8 +503,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the inliner, which threw a RangeError before. The string pool's immortal
   literals were copied with a spread push, which throws past V8's argument
   limit; the copy is chunked at 4096 bytes, and a ~200 KB literal compiles and
-  runs (with the initial-pages bump its static data needs — static data must
-  fit one page, a documented emitter limit).
+  runs.
+- The bounds-check-elision pass walked recursively — the last recursive
+  traversal after the rc and inline rewrites — and its loop analysis threw past
+  ~6,500 match arms. It carries the WalkFrame pattern now (visibility chains
+  are linked nodes, which also drops a per-level array copy), and the pipeline
+  compiles twenty-thousand-arm matches in about a second; the measured ceiling
+  is ~830,000 arms, where the next limit is the RC inserter's map capacity, not
+  any recursion (bisection, 2026-12-13). Tests drive a live 20,000-arm match
+  and the same match as dead code; both are red on the pre-fix compiler.
+- A module's static data segment had to fit the initial pages, so a literal
+  pool past 64 KiB could not instantiate at the default build. The default now
+  auto-fits — initial pages are max(1, ceil(heapStart/64 KiB)) — while an
+  explicit initial-pages stays a contract: too small fails at compile time with
+  the required page count named, and maxPages/fixedMemory validate against the
+  effective initial. The manifest's `initial-pages` key and the
+  `--initial-pages` flag are optional end to end, so a 70 KB-literal module
+  builds and runs with no configuration; the kernel modules are byte-identical
+  (measured against a stash build, 2026-12-13).
+- Eleven checker and closure assertions upgraded from substring matches to
+  exact message + code pins (branch-type mismatch, break/continue placement,
+  non-exhaustive match wording, float and mixed-precision for-range bounds,
+  five use-after-move texts), each confirmed by running the diagnostic first.
 - The multi-file flattener now rewrites tuple types and tuple-literal elements
   like any other position, lifting the bind-to-a-local-first workaround from
   std/bytesio.
