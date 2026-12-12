@@ -1,0 +1,122 @@
+// std/sort test driver: every public function, exact orderings asserted
+// from JS, including the stability proof (equal keys keep input order).
+import "../sort.rho";
+
+struct Rec {
+  key: i32,
+  tag: i32,
+}
+
+fn lessKey(a: Rec, b: Rec) -> bool {
+  a.key < b.key
+}
+
+fn lessDesc(a: i32, b: i32) -> bool {
+  a > b
+}
+
+fn tagsOf(a: Array[Rec]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < a.len() {
+    out += "${a.get(i).tag}";
+    i += 1;
+  }
+  out
+}
+
+fn line(label: string, v: string) {
+  println(label + "=" + v);
+}
+
+fn main() -> i32 {
+  // Stability: four records, keys 2 1 2 1, tags 0 1 2 3 -> order 1 3 0 2.
+  let mut xs: Array[Rec] = array_new();
+  xs.push(Rec { key: 2, tag: 0 });
+  xs.push(Rec { key: 1, tag: 1 });
+  xs.push(Rec { key: 2, tag: 2 });
+  xs.push(Rec { key: 1, tag: 3 });
+  line("stable", tagsOf(sort::sortBy(xs, lessKey)));
+
+  // Empty and single.
+  let empty: Array[Rec] = array_new();
+  line("empty", tagsOf(sort::sortBy(empty, lessKey)));
+  let mut single: Array[Rec] = array_new();
+  single.push(Rec { key: 5, tag: 9 });
+  line("single", tagsOf(sort::sortBy(single, lessKey)));
+  line("sorted-len", "${sort::sortBy(xs, lessKey).len()}");
+
+  // Descending integers: exact ordering, empty and single included.
+  let mut ns: Array[i32] = array_new();
+  ns.push(3);
+  ns.push(1);
+  ns.push(2);
+  let d = sort::sortBy(ns, lessDesc);
+  println("desc=${d.get(0)}${d.get(1)}${d.get(2)}");
+  let de = sort::sortBy(array_new(), lessDesc);
+  println("desc-empty=${de.len()}");
+  let mut one: Array[i32] = array_new();
+  one.push(7);
+  let d1 = sort::sortBy(one, lessDesc);
+  println("desc-single=${d1.get(0)}");
+
+  // lowerBound / upperBound on a sorted array 10 20 20 30.
+  let mut sorted: Array[i32] = array_new();
+  sorted.push(10);
+  sorted.push(20);
+  sorted.push(20);
+  sorted.push(30);
+  let lt = fn(a: i32, b: i32) -> bool {
+    a < b
+  };
+  println("lb20=${sort::lowerBound(sorted, 20, lt)} ub20=${sort::upperBound(sorted, 20, lt)}");
+  println("lb25=${sort::lowerBound(sorted, 25, lt)} ub20miss=${sort::upperBound(sorted, 25, lt)}");
+  println("lb5=${sort::lowerBound(sorted, 5, lt)} ub35=${sort::upperBound(sorted, 35, lt)}");
+  println("lb-empty=${sort::lowerBound(array_new(), 1, lt)} ub-empty=${sort::upperBound(array_new(), 1, lt)}");
+  let mut ones: Array[i32] = array_new();
+  ones.push(5);
+  ones.push(5);
+  ones.push(5);
+  println("ones=${sort::lowerBound(ones, 5, lt)}..${sort::upperBound(ones, 5, lt)}");
+
+  // dedupAdjacent with an equality closure; empty, single, all-equal.
+  let eq = fn(a: i32, b: i32) -> bool {
+    a == b
+  };
+  let mut dups: Array[i32] = array_new();
+  dups.push(1);
+  dups.push(1);
+  dups.push(2);
+  dups.push(2);
+  dups.push(2);
+  dups.push(3);
+  let dd = sort::dedupAdjacent(dups, eq);
+  println("dedup=${dd.get(0)}${dd.get(1)}${dd.get(2)} len=${dd.len()}");
+  println("dedup-empty=${sort::dedupAdjacent(array_new(), eq).len()}");
+  println("dedup-single=${sort::dedupAdjacent(one, eq).get(0)}");
+  let ddd = sort::dedupAdjacent(ones, eq);
+  println("dedup-all=${ddd.get(0)} len=${ddd.len()}");
+
+  // reverse: even, odd, empty, single.
+  let r = sort::reverse(ns);
+  println("rev=${r.get(0)}${r.get(1)}${r.get(2)}");
+  let r1 = sort::reverse(one);
+  println("rev-single=${r1.get(0)}");
+  println("rev-empty=${sort::reverse(array_new()).len()}");
+
+  // fill: full, partial, clamped, inverted -> 0 writes.
+  let mut f: Array[i32] = array_new();
+  f.push(0);
+  f.push(0);
+  f.push(0);
+  println("fill-all=${sort::fill(f, 9, 0, 3)} v=${f.get(0)}${f.get(1)}${f.get(2)}");
+  println("fill-part=${sort::fill(f, 5, 1, 2)} v=${f.get(0)}${f.get(1)}${f.get(2)}");
+  println("fill-clamp=${sort::fill(f, 7, -3, 99)} v=${f.get(0)}${f.get(1)}${f.get(2)}");
+  println("fill-inverted=${sort::fill(f, 1, 2, 1)} v=${f.get(0)}${f.get(1)}${f.get(2)}");
+
+  // copyOf: the copy is independent.
+  let c = sort::copyOf(f);
+  sort::fill(c, 0, 0, 3);
+  println("copy=${f.get(0)}${f.get(1)}${f.get(2)} copylen=${c.len()}");
+  0
+}

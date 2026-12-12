@@ -1,0 +1,342 @@
+// text — string helpers, written in rho on top of the language's built-in
+// string access (`len`, `chars`, `char_at`, `chars_count`).
+//
+// Units of measurement: every index this module takes or returns is a
+// CHARACTER index (the positions `chars()` yields), not a byte offset —
+// rho strings are UTF-8 and `.len()` counts bytes. Multi-byte content
+// passes through every function untouched, because the work happens on
+// Unicode scalar values: a well-formed string comes back well-formed, and a
+// byte that was already ill-formed UTF-8 reaches this code as the language's
+// one U+FFFD-per-bad-byte decoding, the same law everywhere else.
+//
+// Whitespace rule: ASCII whitespace ONLY — space (0x20) and the five
+// control characters \t (0x09), \n (0x0A), \v (0x0B), \f (0x0C), \r (0x0D).
+// Unicode spaces (U+00A0, U+2028, ...) are ordinary characters here and are
+// never trimmed.
+//
+// Case rule: ASCII ONLY. Letters a-z (U+0061..U+007A) map to A-Z
+// (U+0041..U+005A) and back; every other character is returned as-is.
+// Full Unicode case mapping is out of scope for this module.
+//
+// Deterministic behavior (stated once, holds for every function):
+// - No function ever traps. Empty inputs, empty separators and out-of-range
+//   indices each have a documented result below.
+// - Every function returns a NEW string; strings are immutable in rho.
+
+// The six ASCII whitespace characters, as a character test.
+fn isAsciiWs(c: char) -> bool {
+  let v = c as i32;
+  v == 0x20 || v >= 0x09 && v <= 0x0D
+}
+
+// Does the char array `hay` contain the char array `pat` starting exactly at
+// index `at`? The caller supplies `pat`'s length; a pattern extending past
+// the haystack never matches. Pure array comparison, no decoding per call:
+// each function below takes ONE `chars()` snapshot per input string.
+fn matchesAt(hay: Array[char], at: i32, pat: Array[char], pn: i32) -> bool {
+  if at + pn > hay.len() {
+    return false;
+  }
+  let mut j = 0;
+  while j < pn {
+    if hay.get(at + j) != pat.get(j) {
+      return false;
+    }
+    j += 1;
+  }
+  true
+}
+
+// Characters of `s` from char index `start` (inclusive) to `end` (exclusive),
+// as a NEW string. Both bounds are clamped into 0..chars_count(s); a start
+// at or past the end yields the empty string.
+pub fn substring(s: string, start: i32, end: i32) -> string {
+  let cs = s.chars();
+  let n = cs.len();
+  let lo = if start < 0 {
+    0
+  } else {
+    start
+  };
+  let hi = if end > n {
+    n
+  } else {
+    end
+  };
+  let mut out = "";
+  let mut i = if lo > n {
+    n
+  } else {
+    lo
+  };
+  while i < hi {
+    out += "${cs.get(i)}";
+    i += 1;
+  }
+  out
+}
+
+// Split `s` on every occurrence of `sep`. The pieces between separators are
+// returned in order, INCLUDING empty pieces: "a,,b".split(",") is
+// ["a", "", "b"], a trailing separator yields a trailing empty piece, and
+// splitting the empty string yields one piece: the empty string. An EMPTY
+// separator returns a one-piece array holding `s` unchanged (this module
+// refuses to guess a per-character split for the caller). Never traps.
+pub fn split(s: string, sep: string) -> Array[string] {
+  let out: Array[string] = array_new();
+  let cs = s.chars();
+  let cp = sep.chars();
+  let pn = cp.len();
+  if pn == 0 {
+    out.push(s);
+    return out;
+  }
+  let mut piece = "";
+  let mut i = 0;
+  let n = cs.len();
+  while i < n {
+    if matchesAt(cs, i, cp, pn) {
+      out.push(piece);
+      piece = "";
+      i += pn;
+    } else {
+      piece += "${cs.get(i)}";
+      i += 1;
+    }
+  }
+  out.push(piece);
+  out
+}
+
+// Concatenate `parts`, inserting `sep` between consecutive elements. The
+// separator is never inserted for fewer than two parts, so joining an empty
+// array gives "" and joining a one-element array gives that element back.
+pub fn join(parts: Array[string], sep: string) -> string {
+  let mut out = "";
+  let n = parts.len();
+  let mut i = 0;
+  while i < n {
+    if i > 0 {
+      out += sep;
+    }
+    out += parts.get(i);
+    i += 1;
+  }
+  out
+}
+
+// `s` without its leading ASCII whitespace characters (see the module's
+// whitespace rule).
+pub fn trimStart(s: string) -> string {
+  let cs = s.chars();
+  let n = cs.len();
+  let mut i = 0;
+  while i < n && isAsciiWs(cs.get(i)) {
+    i += 1;
+  }
+  substring(s, i, n)
+}
+
+// `s` without its trailing ASCII whitespace characters.
+pub fn trimEnd(s: string) -> string {
+  let cs = s.chars();
+  let mut end = cs.len();
+  while end > 0 && isAsciiWs(cs.get(end - 1)) {
+    end -= 1;
+  }
+  substring(s, 0, end)
+}
+
+// `s` with leading and trailing ASCII whitespace removed.
+pub fn trim(s: string) -> string {
+  trimEnd(trimStart(s))
+}
+
+// Every occurrence of `from` in `s` replaced with `to`, scanning left to
+// right without re-examining replaced text (a `to` containing `from` never
+// recurses). An EMPTY `from` returns `s` unchanged. Exact, deterministic.
+pub fn replaceAll(s: string, from: string, to: string) -> string {
+  let cs = s.chars();
+  let cf = from.chars();
+  let fn_ = cf.len();
+  if fn_ == 0 {
+    return s;
+  }
+  let mut out = "";
+  let mut i = 0;
+  let n = cs.len();
+  while i < n {
+    if matchesAt(cs, i, cf, fn_) {
+      out += to;
+      i += fn_;
+    } else {
+      out += "${cs.get(i)}";
+      i += 1;
+    }
+  }
+  out
+}
+
+// Does `s` begin with `prefix`? An empty prefix is a prefix of everything.
+// Character-wise exact comparison.
+pub fn startsWith(s: string, prefix: string) -> bool {
+  let cs = s.chars();
+  let cp = prefix.chars();
+  let pn = cp.len();
+  let mut j = 0;
+  while j < pn {
+    if j >= cs.len() || cs.get(j) != cp.get(j) {
+      return false;
+    }
+    j += 1;
+  }
+  true
+}
+
+// Does `s` end with `suffix`? An empty suffix is a suffix of everything.
+pub fn endsWith(s: string, suffix: string) -> bool {
+  let cs = s.chars();
+  let cf = suffix.chars();
+  let sn = cs.len();
+  let qn = cf.len();
+  if qn > sn {
+    return false;
+  }
+  let mut j = 0;
+  while j < qn {
+    if cs.get(sn - qn + j) != cf.get(j) {
+      return false;
+    }
+    j += 1;
+  }
+  true
+}
+
+// First position where `needle` occurs in `s`, as a character index, or
+// None when it does not occur. Naive O(n*m) scan — plenty for the text
+// sizes rho programs handle; no skip tables, no failure function. An empty
+// needle occurs at position 0 of every string (including the empty one).
+pub fn indexOf(s: string, needle: string) -> Option[i32] {
+  let cs = s.chars();
+  let cn = needle.chars();
+  let qn = cn.len();
+  if qn == 0 {
+    return Some(0);
+  }
+  let n = cs.len();
+  let mut start = 0;
+  while start + qn <= n {
+    if matchesAt(cs, start, cn, qn) {
+      return Some(start);
+    }
+    start += 1;
+  }
+  None
+}
+
+// Does `s` contain `needle` anywhere? Same naive scan as `indexOf`.
+pub fn contains(s: string, needle: string) -> bool {
+  match indexOf(s, needle) {
+    Some(_) => true,
+    None => false,
+  }
+}
+
+// `s` concatenated with itself `count` times. A count of zero or less gives
+// the empty string. O(count * len) bytes, exact.
+pub fn repeat(s: string, count: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < count {
+    out += s;
+    i += 1;
+  }
+  out
+}
+
+// `s` padded on the LEFT with `pad` until it is `width` characters long.
+// A string already at least `width` characters long is returned unchanged;
+// `width` of zero or less never pads. The result length in characters is
+// max(width, chars_count(s)).
+pub fn padStart(s: string, width: i32, pad: char) -> string {
+  let n = s.chars_count();
+  let mut out = "";
+  let mut need = if width > n {
+    width - n
+  } else {
+    0
+  };
+  while need > 0 {
+    out += "${pad}";
+    need -= 1;
+  }
+  out += s;
+  out
+}
+
+// `s` padded on the RIGHT with `pad`; same law as `padStart` mirrored.
+pub fn padEnd(s: string, width: i32, pad: char) -> string {
+  let n = s.chars_count();
+  let mut out = s;
+  let mut need = if width > n {
+    width - n
+  } else {
+    0
+  };
+  while need > 0 {
+    out += "${pad}";
+    need -= 1;
+  }
+  out
+}
+
+// The Unicode scalar value of the character at char index `i`, or None when
+// `i` is out of range. This is the code-point view of the language's
+// `char_at` (which already returns Option[char]).
+pub fn codePointAt(s: string, i: i32) -> Option[i32] {
+  match s.char_at(i) {
+    Some(c) => Some(c as i32),
+    None => None,
+  }
+}
+
+// ASCII-only upper case: a-z map to their upper case letters, every other
+// character (accented letters, CJK, emoji, the whole non-ASCII range) is
+// returned untouched. Full Unicode case mapping is out of scope.
+pub fn toUpper(s: string) -> string {
+  let cs = s.chars();
+  let mut out = "";
+  let mut i = 0;
+  let n = cs.len();
+  while i < n {
+    let c = cs.get(i);
+    let v = c as i32;
+    if v >= 0x61 && v <= 0x7A {
+      out += "${(v - 32) as byte as char}";
+    } else {
+      out += "${c}";
+    }
+    i += 1;
+  }
+  out
+}
+
+// ASCII-only lower case: A-Z map to their lower case letters, everything
+// else passes through untouched.
+pub fn toLower(s: string) -> string {
+  let cs = s.chars();
+  let mut out = "";
+  let mut i = 0;
+  let n = cs.len();
+  while i < n {
+    let c = cs.get(i);
+    let v = c as i32;
+    if v >= 0x41 && v <= 0x5A {
+      out += "${(v + 32) as byte as char}";
+    } else {
+      out += "${c}";
+    }
+    i += 1;
+  }
+  out
+}

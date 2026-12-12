@@ -1,0 +1,205 @@
+// sort — stable merge sort and ordered-array helpers, written in rho.
+//
+// Everything here is an EXACT algorithm: no probabilistic shortcuts, and the
+// test suite asserts exact output orderings, including stability proofs
+// (records sharing a sort key must come out in their input order).
+//
+// The comparison is always caller-supplied as a predicate closure
+// `less(a, b)` returning true exactly when `a` orders strictly before `b`
+// ("a < b" in the caller's ordering). One predicate expresses ascending,
+// descending, key-based and multi-key orderings, so there is no separate
+// key-extraction form.
+//
+// Deterministic behavior (stated once, holds for every function):
+// - Every function that returns an array returns a NEW array; the input is
+//   never mutated. `fill` is the one exception and is documented in place.
+// - `less` must be a strict weak ordering; passing something else makes the
+//   ordering guarantees meaningless but never traps.
+// - Empty inputs and out-of-range indices never trap: empty in, empty out;
+//   binary searches on empty input return 0; `fill` and `copyOf` clamp.
+
+// Sort `a` into a NEW array, ordered by `less`, with the classic stable
+// bottom-up merge sort. Stability law: on ties (`!less(right, left)`) the
+// left half's element goes first, so elements that compare equal keep their
+// relative input order. Runs of length 1 are sorted by definition; each pass
+// merges adjacent runs of the current width, doubling the width until one run
+// covers the array.
+pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
+  let n = a.len();
+  let out: Array[T] = array_new();
+  let mut i = 0;
+  while i < n {
+    out.push(a.get(i));
+    i += 1;
+  }
+  if n < 2 {
+    return out;
+  }
+  let mut width = 1;
+  while width < n {
+    // Snapshot the current picture into `src`, then merge each adjacent run
+    // pair from `src` back into `out`. Every merge reads its input only, so
+    // the pass is stable.
+    let src: Array[T] = array_new();
+    let mut k = 0;
+    while k < n {
+      src.push(out.get(k));
+      k += 1;
+    }
+    let mut lo = 0;
+    while lo < n {
+      let mid = if lo + width < n {
+        lo + width
+      } else {
+        n
+      };
+      let hi = if lo + 2 * width < n {
+        lo + 2 * width
+      } else {
+        n
+      };
+      let mut l = lo;
+      let mut r = mid;
+      let mut w = lo;
+      while l < mid && r < hi {
+        // Strictly-less test on the RIGHT element: on ties the LEFT run's
+        // element wins, which is the whole stability law.
+        if less(src.get(r), src.get(l)) {
+          out.set(w, src.get(r));
+          r += 1;
+        } else {
+          out.set(w, src.get(l));
+          l += 1;
+        }
+        w += 1;
+      }
+      while l < mid {
+        out.set(w, src.get(l));
+        l += 1;
+        w += 1;
+      }
+      while r < hi {
+        out.set(w, src.get(r));
+        r += 1;
+        w += 1;
+      }
+      lo += 2 * width;
+    }
+    width *= 2;
+  }
+  out
+}
+
+// First index `i` in the SORTED array `a` (sorted by `less`) with
+// `!less(a.get(i), v)` — the position where `v` could be inserted keeping
+// the array sorted, before any equal elements. Binary search over
+// [lo, hi); returns 0 for an empty array. O(log n) comparisons, exact.
+pub fn lowerBound[T](a: Array[T], v: T, less: (T, T) -> bool) -> i32 {
+  let n = a.len();
+  let mut lo = 0;
+  let mut hi = n;
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2;
+    if less(a.get(mid), v) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  lo
+}
+
+// First index `i` in the SORTED array `a` (sorted by `less`) with
+// `less(v, a.get(i))` — the position after all elements equal to `v`.
+// lowerBound and upperBound together give the [start, end) range of the
+// runs of equal elements. O(log n) comparisons, exact.
+pub fn upperBound[T](a: Array[T], v: T, less: (T, T) -> bool) -> i32 {
+  let n = a.len();
+  let mut lo = 0;
+  let mut hi = n;
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2;
+    if less(v, a.get(mid)) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  lo
+}
+
+// Remove CONSECUTIVE duplicates into a NEW array: an element is kept exactly
+// when it is the first of its run. Equality is the caller-supplied closure
+// `eq(a, b)` because rho has no user-defined global equality for arbitrary
+// `T` at this point — an `Eq` bound would need the operator trait to be
+// expressible over generic parameters, which the language does allow, but a
+// closure keeps the module free of trait plumbing and lets callers define
+// equality per call site (case-insensitive text, keys-only record equality).
+// Order of the kept elements is the input order. O(n).
+pub fn dedupAdjacent[T](a: Array[T], eq: (T, T) -> bool) -> Array[T] {
+  let out: Array[T] = array_new();
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    let v = a.get(i);
+    let mut dup = false;
+    if out.len() > 0 {
+      dup = eq(out.get(out.len() - 1), v);
+    }
+    if !dup {
+      out.push(v);
+    }
+    i += 1;
+  }
+  out
+}
+
+// Elements of `a` in reverse order, as a NEW array. Exact.
+pub fn reverse[T](a: Array[T]) -> Array[T] {
+  let out: Array[T] = array_new();
+  let mut i = a.len();
+  while i > 0 {
+    i -= 1;
+    out.push(a.get(i));
+  }
+  out
+}
+
+// Overwrite every slot of `a` with `v`, in place (the one mutating function
+// in this module; documented as such). Returns the number of slots written
+// so the call doubles as a length check. Indices outside 0..len(a) in the
+// range [start, end) are clamped; an empty or inverted range writes nothing.
+pub fn fill[T](a: Array[T], v: T, start: i32, end: i32) -> i32 {
+  let n = a.len();
+  let mut lo = if start < 0 {
+    0
+  } else {
+    start
+  };
+  let mut hi = if end > n {
+    n
+  } else {
+    end
+  };
+  let mut written = 0;
+  while lo < hi {
+    a.set(lo, v);
+    written += 1;
+    lo += 1;
+  }
+  written
+}
+
+// Shallow copy of `a` into a NEW array with the same elements in the same
+// order. For element types with reference semantics (string, Array, struct
+// values) the new array holds its own references to the same values, like
+// any rho value copy. Exact.
+pub fn copyOf[T](a: Array[T]) -> Array[T] {
+  let out: Array[T] = array_new();
+  let mut i = 0;
+  while i < a.len() {
+    out.push(a.get(i));
+    i += 1;
+  }
+  out
+}

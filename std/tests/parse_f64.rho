@@ -1,0 +1,88 @@
+// std/parse float test driver: the hand-picked hard cases the seeded grid
+// does not cover deterministically - signed zeros, fast/slow path
+// boundaries, subnormals, overflow to inf, long mantissas, and the
+// error cases with their positions. JS compares each parsed value
+// bit-for-bit against parseFloat.
+import "../parse.rho";
+
+fn showF(r: Result[f64, parse::ParseErr]) -> string {
+  match r {
+    Result::Ok(v) => {
+      let out = "${v}";
+      out
+    },
+    Result::Err(e) => {
+      let out = "err ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+fn p(s: string) {
+  println(showF(parse::parseF64(s)));
+}
+
+fn main() -> i32 {
+  // Signed zeros.
+  p("0");
+  p("-0");
+  p("0.0");
+  p("-0.0");
+  // Fast path (|e10| <= 22, mantissa < 2^53).
+  p("0.1");
+  p("1e-3");
+  p("0.5");
+  p("0.49999999999999994");
+  p("123.456");
+  p("-3.141592653589793");
+  // Fast/slow boundary: 2^53 and past it.
+  p("9007199254740992");
+  p("9007199254740993");
+  p("1e23");
+  p("9.999999999999999e22");
+  p("1e22");
+  p("1e-22");
+  p("1e-23");
+  // Slow path, positive decimal exponent (integer value).
+  p("1e308");
+  p("1.7976931348623157e308");
+  p("1.7976931348623159e308");
+  p("1e309");
+  p("-1e309");
+  p("1e999");
+  // Slow path, negative decimal exponent.
+  p("1e-308");
+  p("2.2250738585072014e-308");
+  p("2.2250738585072011e-308");
+  p("5e-324");
+  p("4.9406564584124654e-324");
+  p("1e-325");
+  p("2.4703282292062327e-324");
+  p("-5e-324");
+  // Exact-tie and round-to-even classics.
+  p("1.0000000000000002");
+  p("0.30000000000000004");
+  p("6.7e-308");
+  p("6.6e-308");
+  // Bare-dot forms the grammar accepts, and signs.
+  p(".25");
+  p("5.");
+  p("+3.5");
+  p("-.5");
+  // Errors: no digits, bare exponent, double dot, whitespace, junk.
+  p("e3");
+  p("1e");
+  p("1e+");
+  p("1.2.3");
+  p(" 1");
+  p("1 ");
+  p("abc");
+  p("1x");
+  p("");
+  p("-");
+  // Long mantissas (slow path with capped digits and the sticky tail).
+  p("123456789012345678901234567890.1234567890123456789e-50");
+  p("3.141592653589793238462643383279502884197169399375105820974944592307816406286");
+  p("100000e5");
+  0
+}

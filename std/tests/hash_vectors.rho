@@ -1,0 +1,58 @@
+// std/hash test driver: the canonical specification vectors, bit-exact.
+// CRC-32 of "123456789" is 0xCBF43926; FNV-1a-64 of "a" is
+// 0xaf63dc4c8601ec8c; the full published FNV strings are pinned too.
+// Every digest goes through both entry points (string and Bytes) with the
+// multibyte string built byte by byte, proving the two paths agree.
+import "../hash.rho";
+
+fn main() -> i32 {
+  // CRC-32 published vectors.
+  println(hash::u32Hex(hash::crc32("123456789")));
+  println(hash::u32Hex(hash::crc32("")));
+  println(hash::u32Hex(hash::crc32("a")));
+  println(hash::u32Hex(hash::crc32("The quick brown fox jumps over the lazy dog")));
+  println(hash::u32Hex(hash::crc32("hello")));
+
+  // FNV-1a 32 published vectors.
+  println(hash::u32Hex(hash::fnv1a32("")));
+  println(hash::u32Hex(hash::fnv1a32("a")));
+  println(hash::u32Hex(hash::fnv1a32("foobar")));
+  println(hash::u32Hex(hash::fnv1a32("hello")));
+
+  // FNV-1a 64 published vectors.
+  println(hash::u64Hex(hash::fnv1a64("")));
+  println(hash::u64Hex(hash::fnv1a64("a")));
+  println(hash::u64Hex(hash::fnv1a64("foobar")));
+  println(hash::u64Hex(hash::fnv1a64("hello")));
+
+  // Bytes entry points agree with the string entry points on the same
+  // bytes: "héllo 😀" is h, c3 a9, l, l, o, space, then f0 9f 98 80 for
+  // the emoji. Build those bytes by hand.
+  let mut raw: Bytes = bytes_new();
+  raw.push(0x68);
+  raw.push(0xC3);
+  raw.push(0xA9);
+  raw.push(0x6C);
+  raw.push(0x6C);
+  raw.push(0x6F);
+  raw.push(0x20);
+  raw.push(0xF0);
+  raw.push(0x9F);
+  raw.push(0x98);
+  raw.push(0x80);
+  println(hash::u32Hex(hash::crc32Bytes(raw)));
+  println(hash::u64Hex(hash::fnv1a64Bytes(raw)));
+  println(hash::u32Hex(hash::crc32("héllo 😀")));
+  println(hash::u64Hex(hash::fnv1a64("héllo 😀")));
+  println(hash::u32Hex(hash::fnv1a32Bytes(raw)));
+
+  // Empty Bytes input: FNV stays at the offset basis, CRC folds to 0.
+  println(hash::u64Hex(hash::fnv1a64Bytes(bytes_new())));
+  println(hash::u32Hex(hash::crc32Bytes(bytes_new())));
+
+  // Hex helpers: unsigned spelling of the largest values.
+  println(hash::u32Hex(-1));
+  println(hash::u64Hex(-1));
+  println(hash::u32Hex(1));
+  0
+}

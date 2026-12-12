@@ -680,6 +680,23 @@ fn main() -> i32 {
   ["formap/nested-destructure", 'fn main() -> i32 {\n  let m: Map[i32, (i32, i32)] = map_new();\n  m.set(1, (10, 2));\n  m.set(2, (20, 3));\n  let mut acc = 0;\n  for (k, (a, _)) in m {\n    acc += k * a;\n  }\n  return acc;\n}\n', "", 50],
   ["formap/10k-no-leak", 'fn main() -> i64 {\n  let m: Map[i32, i32] = map_new();\n  for i in 0..10000 {\n    m.set(i, 1);\n  }\n  let mut count: i64 = 0;\n  for (k, v) in m {\n    count += v as i64;\n  }\n  return count;\n}\n', "", 10000n],
   ["formap/map-type-reject", 'fn main() -> i32 {\n  let m: Map[i32, i32] = map_new();\n  for (k, v, extra) in m {\n    0;\n  }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+
+  // ---- std library load-bearing laws ----
+  // std/hash and std/math's whole bit layer rebuilds logical shifts from
+  // the arithmetic `>>` with an explicit mask, and i64 halves feed i32
+  // fields (`(n >> 32) & 0xFFFFF`). If the mask law breaks, every digest
+  // and every IEEE bit reconstruction in std breaks with it.
+  ["std-law/shift-mask-logical", 'fn main() -> i32 {\n  let v: i32 = -16777216;\n  return v >> 8 & 0xFFFFFF;\n}\n', "", 16711680],
+  // The parse/math test methodology reads floats back through rho's
+  // printer: signed zeros, infinities and NaN have exact spellings, and
+  // 0.1 must round-trip through the shortest form.
+  ["std-law/float-print-shapes", 'fn main() -> i32 {\n  println(-0.0);\n  println(1.0 / 0.0);\n  println(-1.0 / 0.0);\n  println(0.0 / 0.0);\n  println(0.1);\n  return 0;\n}\n', "-0\ninf\n-inf\nnan\n0.1\n", 0],
+  // std/parse's grid compares `"${v}"` strings, so interpolation must
+  // produce the identical shortest round-trip spelling as println.
+  ["std-law/interp-f64-roundtrip", 'fn main() -> i32 {\n  let v = 0.1 + 0.2;\n  if "${v}" == "0.30000000000000004" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  // std/text's ASCII case mapping and whitespace law run on `c as i32`
+  // code-point arithmetic and the `(v - 32) as byte as char` chain.
+  ["std-law/byte-char-cast-chain", 'fn main() -> i32 {\n  let c = \'d\';\n  let n = c as i32;\n  let up = (n - 32) as byte as char;\n  if up == \'D\' && (\' \' as i32) == 32 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
 ];
 
 function typeEq(a, b) {

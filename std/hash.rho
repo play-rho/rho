@@ -1,0 +1,234 @@
+// hash — FNV-1a (32/64 bit) and CRC-32, written in rho.
+//
+// All three digests are the canonical specifications, implemented to the
+// bit: the test suite pins the standard published vectors ("123456789" for
+// CRC-32, the FNV string suite for FNV-1a) and they must match exactly.
+//
+// Byte sources: rho strings are opaque byte-wise, so a string digest first
+// encodes its characters as UTF-8 (the exact byte sequence the string holds
+// in memory, one code point at a time) and digests those bytes; `Bytes`
+// inputs digest their raw bytes. Digesting the same text through either
+// entry point gives the same value.
+//
+// Representation: the 32-bit digests use rho's i32, whose arithmetic wraps
+// modulo 2^32 — exactly the unsigned machine semantics the specifications
+// describe. The same holds for FNV-1a 64 over i64. Logical (zero-filling)
+// right shifts, which the CRC needs, are spelled `(x >> k) & mask`: the
+// mask clears exactly the bits arithmetic shift would have sign-extended.
+// Hex output (`u32Hex`, `u64Hex`) prints the unsigned value, since rho's
+// decimal printing is signed.
+//
+// Deterministic behavior: digests are pure functions of the byte sequence.
+// Empty input gives the FNV offset basis (no bytes absorbed) and 0x00000000
+// for CRC-32 (init fully XOR-folded back out over zero bytes).
+
+// ------------------------------------------------------------- helpers --
+
+// One hex digit (0..15) as its ASCII character.
+fn hexDigit(d: i32) -> char {
+  if d < 10 {
+    (d + 0x30) as byte as char
+  } else {
+    (d + 0x57) as byte as char
+  }
+}
+
+// `v` as unsigned 32-bit hexadecimal, 8 lower-case digits, most significant
+// first (e.g. u32Hex(0xE40C292C) is "e40c292c"). The canonical spelling of
+// a digest value; rho's decimal printing is signed and would not do.
+pub fn u32Hex(v: i32) -> string {
+  let mut out = "";
+  let mut k = 28;
+  while k >= 0 {
+    out += "${hexDigit((v >> k) & 0xF)}";
+    k -= 4;
+  }
+  out
+}
+
+// `v` as unsigned 64-bit hexadecimal, 16 lower-case digits, most
+// significant first.
+pub fn u64Hex(v: i64) -> string {
+  let mut out = "";
+  let mut k = 60;
+  while k >= 0 {
+    out += "${hexDigit((v >> k & 0xF) as i32)}";
+    k -= 4;
+  }
+  out
+}
+
+// UTF-8 encode one character into `out` — the exact bytes `s` carries for
+// that code point. Four shapes: 1 byte up to U+007F, 2 up to U+07FF,
+// 3 up to U+FFFF, 4 beyond.
+fn utf8Push(out: Bytes, cp: i32) {
+  if cp < 0x80 {
+    out.push(cp);
+  } else {
+    if cp < 0x800 {
+      out.push(0xC0 | cp >> 6);
+      out.push(0x80 | cp & 0x3F);
+    } else {
+      if cp < 0x10000 {
+        out.push(0xE0 | cp >> 12);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      } else {
+        out.push(0xF0 | cp >> 18);
+        out.push(0x80 | cp >> 12 & 0x3F);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      }
+    }
+  }
+}
+
+// The bytes of `s`: its UTF-8 encoding, character by character.
+fn stringBytes(s: string) -> Bytes {
+  let out: Bytes = bytes_new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    utf8Push(out, cs.get(i) as i32);
+    i += 1;
+  }
+  out
+}
+
+// ------------------------------------------------------------- FNV-1a --
+
+// The FNV-1a 32-bit offset basis: 2166136261 (0x811C9DC5).
+fn fnv32Basis() -> i32 {
+  2166136261
+}
+
+// The FNV-1a 32-bit prime: 16777619 (0x01000193).
+fn fnv32Prime() -> i32 {
+  16777619
+}
+
+// FNV-1a 32 over the UTF-8 bytes of `s`. The wrap-around multiplier is
+// i32 multiplication, which wasm defines as wrapping modulo 2^32.
+pub fn fnv1a32(s: string) -> i32 {
+  let b = stringBytes(s);
+  let mut hash = fnv32Basis();
+  let mut i = 0;
+  while i < b.len() {
+    hash = (hash ^ b.get(i)) * fnv32Prime();
+    i += 1;
+  }
+  hash
+}
+
+// FNV-1a 32 over the raw bytes of `b`.
+pub fn fnv1a32Bytes(b: Bytes) -> i32 {
+  let mut hash = fnv32Basis();
+  let mut i = 0;
+  while i < b.len() {
+    hash = (hash ^ b.get(i)) * fnv32Prime();
+    i += 1;
+  }
+  hash
+}
+
+// The FNV-1a 64-bit offset basis, 0xCBF29CE484222325, written in rho's
+// signed i64 literal range (the unsigned constant exceeds 2^63 - 1, so the
+// literal is the value minus 2^64).
+fn fnv64Basis() -> i64 {
+  -3750763034362895579i64
+}
+
+// The FNV-1a 64-bit prime: 1099511628211 (0x100000001B3).
+fn fnv64Prime() -> i64 {
+  1099511628211i64
+}
+
+// FNV-1a 64 over the UTF-8 bytes of `s`; i64 multiplication wraps modulo
+// 2^64, the unsigned semantics of the specification.
+pub fn fnv1a64(s: string) -> i64 {
+  let b = stringBytes(s);
+  let mut hash = fnv64Basis();
+  let mut i = 0;
+  while i < b.len() {
+    hash = (hash ^ b.get(i) as i64) * fnv64Prime();
+    i += 1;
+  }
+  hash
+}
+
+// FNV-1a 64 over the raw bytes of `b`.
+pub fn fnv1a64Bytes(b: Bytes) -> i64 {
+  let mut hash = fnv64Basis();
+  let mut i = 0;
+  while i < b.len() {
+    hash = (hash ^ b.get(i) as i64) * fnv64Prime();
+    i += 1;
+  }
+  hash
+}
+
+// ------------------------------------------------------------- CRC-32 --
+
+// The CRC-32 lookup table, 256 entries of the reflected polynomial
+// 0xEDB88320 (the bit-reversed form of IEEE 802.3's 0x04C11DB7). Built by
+// arithmetic on every call — rho 0.1 has no module-level constants, and
+// building 256 entries costs a few thousand cheap integer ops. Because the
+// table is COMPUTED, never a literal blob: a program that does not call any
+// CRC function has no reference to this code, and the emitter's
+// dead-code walk drops it whole — no table data, not even the builder, is
+// in that program's wasm. (The baseline observation about string literals
+// of dropped functions does not apply: there are no literals here to keep
+// alive.) Verify with the wasm sizes in tools/std.test.mjs.
+fn crcTable() -> Array[i32] {
+  let table: Array[i32] = array_new();
+  let mut n = 0;
+  while n < 256 {
+    let mut c = n;
+    let mut k = 0;
+    while k < 8 {
+      if c & 1 == 1 {
+        // Logical shift right by 1, spelled as arithmetic shift plus a mask
+        // that clears the sign-extended top bit (see module header); the
+        // mask is needed in BOTH branches because `c` goes negative as soon
+        // as the polynomial's top bit enters, and the shift's sign bit
+        // would otherwise pollute the XOR result.
+        c = c >> 1 & 0x7FFFFFFF ^ 0xEDB88320;
+      } else {
+        c = c >> 1 & 0x7FFFFFFF;
+      }
+      k += 1;
+    }
+    table.push(c);
+    n += 1;
+  }
+  table
+}
+
+// CRC-32 (IEEE, reflected, init 0xFFFFFFFF, final XOR 0xFFFFFFFF) over the
+// UTF-8 bytes of `s`. The canonical check value: CRC-32 of "123456789" is
+// 0xCBF43926.
+pub fn crc32(s: string) -> i32 {
+  let table = crcTable();
+  let b = stringBytes(s);
+  let mut crc = 0xFFFFFFFF;
+  let mut i = 0;
+  while i < b.len() {
+    // (crc >> 8) & 0x00FFFFFF is the logical shift right by 8 (mask clears
+    // the sign-extended top byte).
+    crc = table.get((crc ^ b.get(i)) & 0xFF) ^ crc >> 8 & 0x00FFFFFF;
+    i += 1;
+  }
+  crc ^ 0xFFFFFFFF
+}
+
+// CRC-32 over the raw bytes of `b`.
+pub fn crc32Bytes(b: Bytes) -> i32 {
+  let table = crcTable();
+  let mut crc = 0xFFFFFFFF;
+  let mut i = 0;
+  while i < b.len() {
+    crc = table.get((crc ^ b.get(i)) & 0xFF) ^ crc >> 8 & 0x00FFFFFF;
+    i += 1;
+  }
+  crc ^ 0xFFFFFFFF
+}
