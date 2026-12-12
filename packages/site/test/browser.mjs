@@ -148,10 +148,25 @@ export async function launchBrowser(executable = findBrowser()) {
     open: (options) => openPage(connection, options),
     async close() {
       const exited = new Promise((resolve) => child.once("exit", resolve));
+      // The races guard a hung browser; when the child exits promptly the
+      // losing timers must not keep the process alive for another 10s.
+      const raceExit = async (ms) => {
+        let timer;
+        try {
+          await Promise.race([
+            exited,
+            new Promise((resolve) => {
+              timer = setTimeout(resolve, ms);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      };
       await connection.send("Browser.close").catch(() => undefined);
-      await Promise.race([exited, delay(5000)]);
+      await raceExit(5000);
       if (child.exitCode === null) child.kill("SIGKILL");
-      await Promise.race([exited, delay(5000)]);
+      await raceExit(5000);
       rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
@@ -197,12 +212,20 @@ async function openPage(
     });
   });
   await send("Page.navigate", { url });
-  await Promise.race([
-    loaded,
-    delay(20000).then(() => {
-      throw new Error(`timed out loading ${url}`);
-    }),
-  ]);
+  // The 20s guard is only for a hung navigation: when the page loads (or
+  // fails fast) its losing timer must not keep the process alive for
+  // another 20 seconds.
+  let loadGuard;
+  try {
+    await Promise.race([
+      loaded,
+      new Promise((_, reject) => {
+        loadGuard = setTimeout(() => reject(new Error(`timed out loading ${url}`)), 20000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(loadGuard);
+  }
 
   return {
     /** Uncaught exceptions, console errors and failed resource loads, in order. */
