@@ -647,6 +647,10 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
   const eligible = new Map<string, IrFunc>();
   const earlyBy = new Map<string, boolean>();
   for (const fn of module.funcs) {
+    // An extern has no body to splice in: treating its empty body as
+    // inlinable would DELETE the call site, so the host function would never
+    // run and the import would vanish from the module.
+    if (fn.extern !== undefined) continue;
     if (cyclic.has(fn.name) || instrCount(fn.body) > INLINE_BODY_BUDGET) continue;
     const shape = analyzeCalleeShape(fn.body);
     if (shape.strayControl) continue;

@@ -178,7 +178,13 @@ describe("built website", () => {
     // stored in the record's message pointer/length words), the 6-parameter
     // trap writer, the CLI's kind messages, and the `_start` name-section
     // entry.
-    assert.ok(gzipKb("compiler.js") < 93, "compiler.js grew past its budget");
+    // 93 -> 94: host functions declared in rho — the `extern "module" fn`
+    // surface (parse, checker registration with boundary-scalar signature
+    // checks shared with the exports, import stubs in IR, and emission of one
+    // import per REACHABLE extern — an uncalled extern contributes nothing, so
+    // tree-shaking keeps the import section honest). The host side pays too:
+    // instantiateRho accepts the extern import object.
+    assert.ok(gzipKb("compiler.js") < 94, "compiler.js grew past its budget");
   });
 });
 

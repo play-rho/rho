@@ -4730,6 +4730,37 @@ interface MatchValue {
 }
 
 /**
+ * The IR stub for an extern declaration: the declared signature with no body,
+ * carrying the wasm import pair. The emitter turns reachable stubs into
+ * import entries and binds their call sites by name; the IR passes see an
+ * empty body over scalar params (the checker restricted the signature) and
+ * have nothing to transform.
+ */
+function externStub(sig: FnSignature): IrFunc {
+  const params: IrLocal[] = sig.params.map((param, index) => ({
+    index,
+    name: param.name,
+    type: param.type,
+    wasm: wasmOf(param.type),
+    // Boundary scalars only: an extern never passes a heap value (the
+    // checker's signature restriction is what keeps this honest).
+    heap: false,
+    isParam: true,
+    isTemp: false,
+  }));
+  return {
+    name: sig.name,
+    params,
+    locals: params,
+    retType: sig.returnType,
+    wasmRet: wasmOf(sig.returnType),
+    body: [],
+    declSpan: sig.nameSpan,
+    extern: { module: sig.extern!.module, name: sig.extern!.name },
+  };
+}
+
+/**
  * Lower a checked module into IR.
  */
 export function lowerModule(check: CheckResult, opts?: { debug?: boolean }): IrModule {
@@ -4740,7 +4771,11 @@ export function lowerModule(check: CheckResult, opts?: { debug?: boolean }): IrM
   for (const name of check.fnOrder) {
     const sig = check.functions.get(name)!;
     const decl = check.fnDecls.get(name);
-    if (decl === undefined) continue;
+    if (decl === undefined) {
+      // An extern: no rho body to lower — the import stub takes its place.
+      if (sig.extern !== undefined) funcs.push(externStub(sig));
+      continue;
+    }
     funcs.push(lowerer.lowerFunction(decl, sig));
   }
 

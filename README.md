@@ -310,6 +310,36 @@ The law:
   input file. The playground and the website stay single-file: they compile one source
   string, and an `import` there is a diagnostic.
 
+A module can also reach past the language and import what its host provides. An
+`extern` declaration names a host function with a typed signature; the declaration has
+no body, and every call of it compiles to a wasm import:
+
+```rho
+extern "env" fn now_ms() -> f64;
+extern "wasi_snapshot_preview1" fn random_get(buf: i32, len: i32) -> i32;
+```
+
+The declarations alone compile — and, as the block above shows, the import section only
+carries what a call reaches, so this module instantiates with an empty import object.
+The law:
+
+- The signature stays inside the boundary scalar set the exported functions use —
+  `i32`, `i64`, `f32`, `f64`, `byte` and `bool` as parameters, those plus `unit` as a
+  result — because the values cross the boundary as raw wasm numbers, with no mapping
+  layer and no reference counting. The checker rejects anything richer (a `string`, a
+  struct, `Result`), naming the offending parameter. Type parameters are rejected too:
+  calls monomorphize per call site, and a host import has no per-instantiation function.
+- The host supplies each function at instantiation under the declared names — the
+  compiler's `instantiateRho` takes them through its `imports` option (`env.now_ms` and
+  `env.random_get` for the block above); `rho run` provides no extern imports yet, so a
+  program that needs them is instantiated by an embedder. Inside an imported file an
+  extern is used qualified like any function, and its import field carries the module
+  prefix (`math::scale`), so two files can declare the same extern without colliding.
+- An extern is an import, never an export: `pub extern` is a parse error. One import
+  entry is emitted per extern the code can actually reach, in declaration order; an
+  extern nothing calls contributes none, which keeps the import section to what the
+  module's behavior justifies.
+
 ## Status
 
 Works today:
@@ -441,6 +471,13 @@ Works today:
 - Multi-file programs: `import "vector.rho";` with qualified access (`vector::Item`,
   `vector::fn(...)`), resolved relative to the importing file by the CLI and the
   language server
+- Host functions declared in rho: `extern "env" fn now_ms() -> f64;` imports a function
+  the host supplies at instantiation, and its calls compile like any call — through
+  generics, as function values, inside `pub fn` exports and around `?`. Signatures stay
+  inside the boundary scalar set the exports use (see the law above), the emitted module
+  carries one import per reachable extern (declaration order; an uncalled one emits
+  none), and the language server's hover, completions and outline list externs like the
+  functions they are
 
 Does not exist yet:
 

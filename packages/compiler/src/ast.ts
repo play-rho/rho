@@ -11,7 +11,7 @@ export interface Module {
   span: Span;
 }
 
-export type Item = FnDecl | StructDecl | EnumDecl | ImportDecl | TraitDecl | ImplDecl;
+export type Item = FnDecl | StructDecl | EnumDecl | ImportDecl | TraitDecl | ImplDecl | ExternDecl;
 
 export interface Param {
   name: string;
@@ -112,10 +112,40 @@ export interface ImportDecl {
   kind: "ImportDecl";
   /**
    * The module path exactly as written between the quotes (`"vector.rho"`).
-   * It resolves relative to the importing file's directory; the module's name
-   * is the file's stem and qualifies its items (`vector::Item`).
+   * It resolves relative to the importing file's directory; the module's
+   * name is the file's stem and qualifies its items (`vector::Item`).
    */
   path: string;
+  span: Span;
+}
+
+/**
+ * A host function the compiled module imports: `extern "env" fn now() -> f64;`.
+ * The declaration has no body — the host provides one at instantiation — and
+ * its signature may only use the exportable scalar set, so a call crosses the
+ * boundary without any reference-counting or mapping layer. `module` is the
+ * wasm import's module name, exactly as written between the quotes (dots and
+ * any other content allowed); the wasm field name is the function's name.
+ * Declared `pub` is accepted nowhere (like `pub import`): an extern is an
+ * import, never an export, and an imported module's externs are used
+ * qualified like its functions.
+ */
+export interface ExternDecl {
+  kind: "ExternDecl";
+  /** The wasm import module, as written between the quotes. */
+  module: string;
+  name: string;
+  nameSpan: Span;
+  /**
+   * Type parameters, when the declaration wrongly carries them. They are
+   * parsed only so `[T, U]` recovers cleanly; the checker rejects them (a
+   * monomorphized call site has no host function to instantiate), so no
+   * valid extern ever carries this field.
+   */
+  typeParams?: string[];
+  typeParamBounds?: TypeParamBound[];
+  params: Param[];
+  returnType?: TypeExpr;
   span: Span;
 }
 

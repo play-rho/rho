@@ -358,6 +358,17 @@ export interface IrFunc {
    */
   exported?: boolean;
   /**
+   * Present for an `extern` declaration: the wasm import the call sites bind.
+   * The function has NO body — the emitter places it in the import section
+   * when the reachability walk keeps it (an uncalled extern contributes no
+   * import) and never emits code for it, so every IR pass over `module.funcs`
+   * sees an empty body with scalar-only params (the checker restricted the
+   * signature), which none of them can misbehave on. The field name is the
+   * extern's (module-qualified) name, so two declarations never share one
+   * import pair.
+   */
+  extern?: { module: string; name: string };
+  /**
    * Source span of the declaration's name, when this function was lowered
    * from a checked module (closure thunks have none). Lets RC-balance
    * diagnostics point at the offending function instead of the file start.

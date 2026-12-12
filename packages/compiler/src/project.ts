@@ -332,6 +332,7 @@ function loadOne(
   for (const item of ast.items) {
     if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(item.name);
     else if (item.kind === "FnDecl") scope.fns.add(item.name);
+    else if (item.kind === "ExternDecl") scope.fns.add(item.name);
     else if (item.kind === "TraitDecl") scope.traits.add(item.name);
   }
 
@@ -424,7 +425,7 @@ interface ModuleScope {
   imports: Set<string>;
   /** Top-level struct/enum names declared in this file (generic included). */
   types: Set<string>;
-  /** Top-level function names declared in this file (generic included). */
+  /** Top-level function names declared in this file (generic included; externs too — they are module-scope functions). */
   fns: Set<string>;
   /** Top-level trait names declared in this file. */
   traits: Set<string>;
@@ -458,6 +459,16 @@ function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnosti
     if (item.kind === "FnDecl") {
       // rewriteFnDecl applies the mangled name (and skips it for methods).
       rewriteFnDecl(item, ctx, false);
+      out.push(item);
+    } else if (item.kind === "ExternDecl") {
+      // An extern is a module-scope function: it gains the mangled name like
+      // any fn (its calls were rewritten through scope.fns above), and the
+      // wasm import's field name becomes the qualified name — two modules
+      // declaring `extern "env" fn add` then bind two distinct imports
+      // instead of colliding on one.
+      if (scope.prefix !== "") item.name = scope.prefix + item.name;
+      for (const param of item.params) rewriteTypeExpr(param.type, ctx);
+      if (item.returnType !== undefined) rewriteTypeExpr(item.returnType, ctx);
       out.push(item);
     } else if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
       if (scope.prefix !== "") item.name = scope.prefix + item.name;

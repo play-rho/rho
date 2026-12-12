@@ -16,6 +16,7 @@ import {
   EnumDecl,
   EnumVariant,
   Expr,
+  ExternDecl,
   FnDecl,
   ForIterable,
   ForStmt,
@@ -117,6 +118,7 @@ const ITEM_START_TOKENS: ReadonlySet<TokenKind> = new Set([
   "Import",
   "Trait",
   "Impl",
+  "Extern",
 ]);
 
 const STMT_START_TOKENS: ReadonlySet<TokenKind> = new Set([
@@ -433,10 +435,22 @@ class Parser {
     if (kind === "Import" && !isPub) {
       return this.parseImportDecl();
     }
+    if (kind === "Extern") {
+      // An extern is an import, never an export: `pub` has no meaning on it
+      // (an import's externs are used qualified, like its functions). The
+      // declaration still parses, so the one error stands without a cascade.
+      if (isPub) {
+        this.error(
+          "an extern cannot be 'pub' — an extern imports a host function; 'pub' exports this module's own functions",
+          this.prev().span,
+        );
+      }
+      return this.parseExternDecl();
+    }
 
     const got = this.peek();
     this.error(
-      `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', or 'import'), found ${this.tokenDesc(got)}`,
+      `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', or 'extern'), found ${this.tokenDesc(got)}`,
       got.span,
     );
     this.synchronizeItem();
@@ -468,6 +482,70 @@ class Parser {
     const semi = this.expect("Semi", "';'");
     const end = semi ? semi.span : this.prev().span;
     return { kind: "ImportDecl", path, span: mergeSpans(start, end) };
+  }
+
+  /**
+   * `extern "env" fn now() -> f64;` — a host function the compiled module
+   * imports. The module name is a string literal (dots and any content are
+   * allowed); the rest mirrors a function declaration's header, but there is
+   * no body: the declaration ends at `;`. A `{` where the `;` belongs is the
+   * natural grammar outcome (an extern cannot have a body) and its recovery
+   * is bounded: everything up to the next top-level `;` or item keyword is
+   * skipped, so the misspelling reports once.
+   */
+  private parseExternDecl(): ExternDecl {
+    const start = this.advance().span;
+
+    let module = "";
+    const modTok = this.peek();
+    if (modTok.kind === "StringLit") {
+      this.advance();
+      module = unescapeStringLiteral(modTok.text);
+    } else {
+      this.error(
+        `expected the extern's module name as a string literal (for example "env"), found ${this.tokenDesc(modTok)}`,
+        modTok.span,
+      );
+    }
+
+    this.expect("Fn", "'fn' after the extern's module name");
+    const nameTok = this.expect("Ident", "function name");
+    const name = nameTok?.text ?? "<error>";
+    const nameSpan = nameTok?.span ?? this.peek().span;
+    // Type parameters are parsed for a clean `]` recovery but always rejected
+    // by the checker: monomorphization has no host function to instantiate.
+    const typeParams = this.parseTypeParams();
+    const params = this.parseParamList();
+
+    let returnType: TypeExpr | undefined;
+    if (this.eat("Arrow")) {
+      returnType = this.parseTypeExpr();
+    }
+
+    const semi = this.expect("Semi", "';' after extern declaration (no body)");
+    if (semi === undefined) {
+      // Skip a miswritten body up to the statement boundary or the next item,
+      // so the one error stands instead of a cascade from the stray braces.
+      while (!this.atEof() && !this.at("Semi") && !ITEM_START_TOKENS.has(this.peek().kind)) {
+        this.advance();
+      }
+      this.eat("Semi");
+    }
+    const end = semi ? semi.span : this.prev().span;
+    const decl: ExternDecl = {
+      kind: "ExternDecl",
+      module,
+      name,
+      nameSpan,
+      params,
+      span: mergeSpans(start, end),
+    };
+    if (typeParams !== undefined) {
+      decl.typeParams = typeParams.names;
+      if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
+    }
+    if (returnType !== undefined) decl.returnType = returnType;
+    return decl;
   }
 
   /**

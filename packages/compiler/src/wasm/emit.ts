@@ -40,9 +40,11 @@
  *   wrapper, every root-module `pub fn` under its own name, `memory` and the
  *   leak-check helper. Imports exist only for what the module reaches: WASI
  *   `fd_write`/`fd_read` when it prints or reads, `proc_exit` when it has a
- *   `main`, and `rho.oom` only in hook mode with allocation reachable. A
- *   module without I/O and without the hook loads with an empty import
- *   object.
+ *   `main`, `rho.oom` only in hook mode with allocation reachable, and one
+ *   entry per reachable `extern` declaration (an uncalled extern contributes
+ *   no import, so tree-shaking keeps the import section to what the code
+ *   actually calls). A module without I/O, without the hook and without a
+ *   called extern loads with an empty import object.
  * - Custom sections: the standard `name` section (module and function names
  *   for profilers) and rho's `rho_abi` section (ABI version, compiler
  *   version, export signatures)
@@ -483,12 +485,11 @@ const FN_RHO_ARRAY_SET_UNCHECKED = 43;
 const FN_RHO_BYTES_GET_UNCHECKED = 44;
 
 /**
- * Imported functions come first in the function index space. Every module
- * imports the compiler's own `rho.oom`, which its allocator calls when linear
- * memory cannot grow further. A module additionally imports up to three WASI
- * preview1 functions: `fd_write` when it writes output, `fd_read` when it
- * reads input, and `proc_exit` when it has a `main` to wrap in `_start`, each
- * optionally. `emitWasm` sets these before emitting anything; it runs to
+ * Imported functions come first in the function index space: up to the four
+ * compiler-provided shims (`rho.oom` in hook mode, WASI preview1 `fd_write`
+ * when it writes output, `fd_read` when it reads input, `proc_exit` when it
+ * has a `main` to wrap in `_start`), then one entry per reachable `extern`
+ * declaration. `emitWasm` sets this before emitting anything; it runs to
  * completion before another emit starts.
  */
 let importedFuncs = 0;
@@ -7252,7 +7253,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   while (reachWorklist.length > 0) {
     scanReachability(reachWorklist.pop()!.body);
   }
-  const keptFuncs = module.funcs.filter((fn) => reachable.has(fn.name));
+  // Extern declarations are import entries, not defined functions: a
+  // reachable one joins the import section (in declaration order), an
+  // uncalled one contributes nothing — tree-shaking keeps the import section
+  // to what the code actually calls, so a module whose only extern is dead
+  // still loads with an empty import object.
+  const keptExterns = module.funcs.filter((fn) => fn.extern !== undefined && reachable.has(fn.name));
+  const keptFuncs = module.funcs.filter((fn) => fn.extern === undefined && reachable.has(fn.name));
 
   // Per-function emission plans: which element-access call sites expand in
   // place (the rest keep the runtime call, included by name below), and which
@@ -7518,8 +7525,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // wrapper a module with a `main` carries, and — hook OOM mode only — the
   // compiler's own `rho.oom` when allocation is reachable (trap mode, the
   // default, reports through the trap record and needs no import; a module
-  // that cannot allocate imports nothing in either mode). They come first in
-  // the function index space, in that order.
+  // that cannot allocate imports nothing in either mode). After them, one
+  // entry per REACHABLE extern declaration, in declaration order. Duplicates
+  // never arise: the wasm field name is the extern's (module-qualified) name
+  // and names are unique per program, so there is nothing to dedupe — two
+  // externs of one host module are two imports under distinct field names.
+  // All imports come first in the function index space, in this order.
   heapBase = module.heapStart;
   // fd_write comes with the print helpers, direct twins included: a module
   // that only prints integers never carries the string-printing twin but still
@@ -7538,8 +7549,6 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const wantsProcExit =
     mainFunc !== undefined && (mainFunc.wasmRet === "i32" || mainFunc.wasmRet === "i64");
   const wantsOom = oomEmit === "hook" && (called.has("rho_alloc") || called.has("rho_raw_alloc"));
-  importedFuncs =
-    (wantsOom ? 1 : 0) + (wantsWrite ? 1 : 0) + (wantsRead ? 1 : 0) + (wantsProcExit ? 1 : 0);
   const imports: { module: string; name: string; typeIndex: number }[] = [];
   if (wantsOom) {
     fnRhoOom = imports.length;
@@ -7565,6 +7574,23 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   } else {
     fnProcExit = -1;
   }
+  // Extern imports: signature from the stub (boundary scalars — the same
+  // encoding the defined functions use), field name as declared. Their
+  // absolute indices land between the fixed imports and the runtime helpers,
+  // so call sites resolve them through the same `funcIndices` table.
+  for (const fn of keptExterns) {
+    const ext = fn.extern!;
+    imports.push({
+      module: ext.module,
+      name: ext.name,
+      typeIndex: types.intern(
+        fn.params.filter((p) => p.wasm !== "none").map((p) => valTypeByte(p.wasm as WasmVal)),
+        fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)],
+      ),
+    });
+    funcIndices.set(fn.name, imports.length - 1);
+  }
+  importedFuncs = imports.length;
 
   // Fixed runtime helpers: the included ones, densely ranked so the module
   // carries no dead entries. `rtMap` now holds the final indices; every final
@@ -7928,13 +7954,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       sub.name(opts.moduleName);
       namePayload.byte(0x00).u32(sub.bytes.length).raw(sub.bytes);
     }
-    // Imports first (indices 0..importedFuncs-1, named as imported), then
-    // every defined function sorted by index.
+    // Imports first (indices 0..importedFuncs-1, named as imported — the
+    // compiler's WASI/oom shims and the reachable externs' field names), then
+    // every defined function sorted by index. The map's entries below
+    // importedFuncs are the externs themselves; their names came from the
+    // import list already.
     const names: { index: number; name: string }[] = imports.map((imp, i) => ({
       index: i,
       name: imp.name,
     }));
     for (const [name, index] of funcIndices) {
+      if (index < importedFuncs) continue;
       names.push({ index, name });
     }
     names.sort((a, b) => a.index - b.index);

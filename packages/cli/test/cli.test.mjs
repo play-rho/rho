@@ -1332,3 +1332,26 @@ describe("rho CLI", () => {
       assert.equal(existsSync(out), false, "no module should be written");
     }));
 });
+
+describe("rho run: extern declarations", () => {
+  it("fails cleanly naming the host imports a program declares and rho run cannot supply", () =>
+    inScratch((dir) => {
+      const file = join(dir, "extern.rho");
+      writeFileSync(file, 'extern "env" fn add(a: i32, b: i32) -> i32;\nfn main() -> i32 { add(1, 2) }\n');
+      const result = rho("run", file);
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /needs host imports \(env\.add\) — 'rho run' provides none; instantiate the module with an import object that supplies them/,
+      );
+      assert.equal(result.stdout, "");
+    }));
+
+  it("an uncalled extern compiles and runs: no import entry, no host needed", () =>
+    inScratch((dir) => {
+      const file = join(dir, "quiet.rho");
+      writeFileSync(file, 'extern "env" fn ghost() -> i32;\nfn main() {\n  7;\n}\n');
+      const result = rho("run", file);
+      assert.equal(result.status, 0, result.stderr);
+    }));
+});

@@ -3567,3 +3567,73 @@ describe("LSP completion by position", () => {
     typePosition(labelsAt("fn main() {\n  let v: vector::Pay| = 0;\n  0\n}"));
   });
 });
+
+describe("LSP extern declarations", () => {
+  const EXTERN_SOURCE = [
+    'extern "env" fn now_ms() -> f64;',
+    "",
+    "fn main() -> f64 {",
+    "  now_ms()",
+    "}",
+  ].join("\n");
+
+  it("hover shows the extern signature on the declaration and at call sites", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text: EXTERN_SOURCE },
+    });
+
+    // On the declaration's name.
+    const declHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: positionOf(EXTERN_SOURCE, "now_ms"),
+    }).result as Hover | null;
+    assert.ok(declHover !== null, "the extern declaration must hover");
+    assert.match(declHover.contents.value, /extern "env" fn now_ms\(\) -> f64/);
+
+    // On the call.
+    const callHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: positionOf(EXTERN_SOURCE, "now_ms", "now_ms"),
+    }).result as Hover | null;
+    assert.ok(callHover !== null, "an extern call site must hover");
+    assert.match(callHover.contents.value, /extern "env" fn now_ms\(\) -> f64/);
+  });
+
+  it("completion offers the extern like a function, with its import module", () => {
+    const h = createHarness();
+    const text = EXTERN_SOURCE + "\nfn other() -> f64 { now| }";
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text },
+    });
+    const before = text.slice(0, text.indexOf("|"));
+    const lines = before.split("\n");
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as CompletionItem[];
+    const hit = items.find((item) => item.label === "now_ms");
+    assert.ok(hit !== undefined, "the extern must be offered");
+    assert.equal(hit.kind, CompletionItemKind.Function);
+    assert.match(hit.detail ?? "", /extern "env" fn now_ms\(\) -> f64/);
+  });
+
+  it("publishes the checker's boundary diagnostics for a non-scalar extern parameter", () => {
+    const h = createHarness();
+    const bad = 'extern "env" fn f(s: string);\nfn main() { f("x"); }';
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text: bad },
+    });
+    const published = h.lastDiagnostics(SAMPLE_URI);
+    assert.ok(published !== undefined);
+    const hit = published.diagnostics.find((d) =>
+      d.message.startsWith("extern 'f' takes a 'string' parameter ('s')"),
+    );
+    assert.ok(hit !== undefined, JSON.stringify(published.diagnostics.map((d) => d.message)));
+    assert.equal(hit.severity, DiagnosticSeverity.Error);
+    // The diagnostic spans the offending parameter name `s`.
+    assert.equal(hit.range.start.line, 0);
+    assert.equal(hit.range.start.character, 18);
+    assert.equal(hit.range.end.character, 19);
+  });
+});

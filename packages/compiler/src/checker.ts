@@ -24,6 +24,7 @@ import {
   DestructurePattern,
   Expr,
   ExprStmt,
+  ExternDecl,
   FieldExpr,
   FnDecl,
   EnumDecl,
@@ -608,15 +609,16 @@ function notATypeName(traits: Map<string, TraitDecl>, name: string, place: strin
 }
 
 /**
- * The scalar types an exported function may pass and return this milestone:
- * the wasm-native values a host can hand over the boundary with no mapping
- * layer. Unit is allowed as a result (an export may return nothing), not as a
- * parameter. Strings, arrays, structs and the rest arrive with the interop
- * layer; until then the checker rejects an export whose signature leaves
- * this set, naming the offending type.
+ * The scalar types a signature may carry across the wasm boundary this
+ * milestone: the wasm-native values a host can hand over the boundary with no
+ * mapping layer. Unit is allowed as a result (an export or a call may return
+ * nothing), not as a parameter. Strings, arrays, structs and the rest arrive
+ * with the interop layer; until then the checker rejects a `pub fn` export or
+ * an `extern` declaration whose signature leaves this set, naming the
+ * offending type. Both surfaces validate against these same sets.
  */
-const EXPORTABLE_PARAM_NAMES: ReadonlySet<string> = new Set(["i32", "i64", "f32", "f64", "byte", "bool"]);
-const EXPORTABLE_RESULT_NAMES: ReadonlySet<string> = new Set([
+const BOUNDARY_PARAM_NAMES: ReadonlySet<string> = new Set(["i32", "i64", "f32", "f64", "byte", "bool"]);
+const BOUNDARY_RESULT_NAMES: ReadonlySet<string> = new Set([
   "i32",
   "i64",
   "f32",
@@ -629,14 +631,28 @@ const EXPORTABLE_RESULT_NAMES: ReadonlySet<string> = new Set([
 /** Names the compiled module itself exports; a user function cannot shadow them. */
 const RESERVED_EXPORT_NAMES: ReadonlySet<string> = new Set(["memory", "__rho_live_objects", "_start"]);
 
+/**
+ * Names the compiled module itself defines or exports: `main` and the
+ * `_start` wrapper are its entry points and `__rho_live_objects` its leak
+ * helper, and the emitter keys its function-index table by name — an extern
+ * sharing one of these names would hijack the wrong index. A `rho_` prefix is
+ * reserved separately (the runtime helpers' namespace).
+ */
+const RESERVED_FUNCTION_NAMES: ReadonlySet<string> = new Set([...RESERVED_EXPORT_NAMES, "main"]);
+
 /** The prefix of every "this export shape is not supported yet" diagnostic. */
 function exportRestriction(name: string, what: string): string {
   return `exported function '${name}' ${what}`;
 }
 
+/** The prefix of every "this extern shape is not supported yet" diagnostic. */
+function externRestriction(name: string, what: string): string {
+  return `extern '${name}' ${what}`;
+}
+
 /**
  * The checks every root-module `pub fn` must pass before it becomes a wasm
- * export: the signature stays inside the exportable scalar set and the name
+ * export: the signature stays inside the boundary scalar set and the name
  * does not collide with the module's own exports. Only the type errors and
  * the name collision are reported here; the caller has already rejected the
  * generic form.
@@ -657,7 +673,7 @@ function exportSignatureDiagnostics(
   }
   for (const param of params) {
     if (param.type.kind === "error") continue;
-    const ok = param.type.kind === "prim" && EXPORTABLE_PARAM_NAMES.has(param.type.name);
+    const ok = param.type.kind === "prim" && BOUNDARY_PARAM_NAMES.has(param.type.name);
     if (!ok) {
       checker.error(
         exportRestriction(
@@ -670,7 +686,7 @@ function exportSignatureDiagnostics(
     }
   }
   if (returnType.kind !== "error") {
-    const ok = returnType.kind === "prim" && EXPORTABLE_RESULT_NAMES.has(returnType.name);
+    const ok = returnType.kind === "prim" && BOUNDARY_RESULT_NAMES.has(returnType.name);
     if (!ok) {
       checker.error(
         exportRestriction(
@@ -679,6 +695,51 @@ function exportSignatureDiagnostics(
         ),
         nameSpan,
         "E0201",
+      );
+    }
+  }
+}
+
+/**
+ * The checks every extern declaration must pass before its call sites compile
+ * to a wasm import: the signature stays inside the same boundary scalar set
+ * the exports use — a call crosses the boundary as raw wasm numbers, so a
+ * string or a struct has no mapping to travel by. Each diagnostic names the
+ * offending parameter (unlike the export wording, which names only the type):
+ * an extern's params come from a signature the author wrote, and the fix is
+ * per parameter.
+ */
+function externSignatureDiagnostics(
+  checker: Checker,
+  name: string,
+  params: { name: string; type: RhoType; nameSpan: Span }[],
+  returnType: RhoType,
+  returnSpan: Span,
+): void {
+  for (const param of params) {
+    if (param.type.kind === "error") continue;
+    const ok = param.type.kind === "prim" && BOUNDARY_PARAM_NAMES.has(param.type.name);
+    if (!ok) {
+      checker.error(
+        externRestriction(
+          name,
+          `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte and bool`,
+        ),
+        param.nameSpan,
+        "E0202",
+      );
+    }
+  }
+  if (returnType.kind !== "error") {
+    const ok = returnType.kind === "prim" && BOUNDARY_RESULT_NAMES.has(returnType.name);
+    if (!ok) {
+      checker.error(
+        externRestriction(
+          name,
+          `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool and unit`,
+        ),
+        returnSpan,
+        "E0202",
       );
     }
   }
@@ -2284,8 +2345,113 @@ class Checker {
     this.unify(actual, this.resolveTypeExpr(te), span, what);
   }
 
+  /**
+   * The concrete parameter list a fn or extern signature carries: duplicate
+   * names rejected, every type resolved. Shared by both declaration paths.
+   */
+  private collectParamSignatures(params: Param[]): FnSignature["params"] {
+    const seen = new Set<string>();
+    const out: FnSignature["params"] = [];
+    for (const param of params) {
+      if (seen.has(param.name)) {
+        this.error(`duplicate parameter name '${param.name}'`, param.nameSpan);
+        continue;
+      }
+      seen.add(param.name);
+      out.push({
+        name: param.name,
+        type: this.resolveTypeExpr(param.type),
+        nameSpan: param.nameSpan,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Register one `extern` declaration as a module-scope function whose
+   * signature carries the wasm import pair (`sig.extern`). Nothing is put in
+   * `fnDecls`: the declaration has no body to check or lower, so a name that
+   * resolves here never enters the body-checking or function-lowering loops —
+   * its calls lower to the import by name.
+   *
+   * The name lives in the same table the plain functions use, so collisions
+   * (extern vs extern, extern vs fn) report the same "already defined" the
+   * fn-vs-fn case does, and shadowing behaves like any top-level function:
+   * locals shadow it, imported modules see only their own qualified names.
+   */
+  private collectExternSignature(decl: ExternDecl, ordinal: number): void {
+    if (this.functions.has(decl.name) || this.genericFns.has(decl.name)) {
+      this.error(`function '${decl.name}' is already defined`, decl.nameSpan);
+      return;
+    }
+    if (decl.name.startsWith("rho_")) {
+      this.error(`function name '${decl.name}' is reserved`, decl.nameSpan);
+      return;
+    }
+    if (RESERVED_FUNCTION_NAMES.has(decl.name)) {
+      this.error(
+        externRestriction(
+          decl.name,
+          "collides with a name the module itself defines (main, _start, __rho_live_objects); pick another",
+        ),
+        decl.nameSpan,
+        "E0202",
+      );
+      return;
+    }
+    // Type parameters are parsed for recovery, never accepted: the calls
+    // monomorphize per call site, and a host import has no per-instantiation
+    // function to call. Nothing is registered, so each call site's plain
+    // "undefined function" follows the one pointed error.
+    if (this.isGenericDecl(decl.typeParams)) {
+      this.error(
+        externRestriction(
+          decl.name,
+          "must not take type parameters — a generic extern has no host function to monomorphize to",
+        ),
+        decl.nameSpan,
+        "E0202",
+      );
+      return;
+    }
+
+    const params = this.collectParamSignatures(decl.params);
+
+    const returnType = decl.returnType
+      ? this.resolveTypeExpr(decl.returnType)
+      : this.ctx.unit;
+
+    externSignatureDiagnostics(
+      this,
+      decl.name,
+      params,
+      returnType,
+      decl.returnType?.span ?? decl.nameSpan,
+    );
+
+    const sig: FnSignature = {
+      name: decl.name,
+      nameSpan: decl.nameSpan,
+      params,
+      returnType,
+      declSpan: decl.span,
+      extern: { module: decl.module, name: decl.name, ordinal },
+    };
+    this.functions.set(decl.name, sig);
+    this.fnOrder.push(decl.name);
+  }
+
   collectFnSignatures(module: Module): void {
+    // Externs take their declaration-order ordinal here: the index among the
+    // module's externs, recorded in the signature so the IR import stubs stay
+    // individually addressable and the emitted imports keep a deterministic
+    // order.
+    let externOrdinal = 0;
     for (const item of module.items) {
+      if (item.kind === "ExternDecl") {
+        this.collectExternSignature(item, externOrdinal++);
+        continue;
+      }
       if (item.kind !== "FnDecl") continue;
       const decl = item as FnDecl;
 
@@ -2347,20 +2513,7 @@ class Checker {
         continue;
       }
 
-      const paramNames = new Set<string>();
-      const params: FnSignature["params"] = [];
-      for (const param of decl.params) {
-        if (paramNames.has(param.name)) {
-          this.error(`duplicate parameter name '${param.name}'`, param.nameSpan);
-          continue;
-        }
-        paramNames.add(param.name);
-        params.push({
-          name: param.name,
-          type: this.resolveTypeExpr(param.type),
-          nameSpan: param.nameSpan,
-        });
-      }
+      const params = this.collectParamSignatures(decl.params);
 
       const returnType = decl.returnType
         ? this.resolveTypeExpr(decl.returnType)

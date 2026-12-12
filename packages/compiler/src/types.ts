@@ -801,4 +801,13 @@ export interface FnSignature {
    * method is called on a type parameter.
    */
   traitName?: string;
+  /**
+   * Present for an `extern` declaration: the wasm import the compiled module
+   * binds (module and field name as declared), plus the extern's declaration
+   * ordinal — the extern's index among the module's externs, which makes the
+   * IR call key unique even when two declarations name the same import pair
+   * with different signatures. The function has no body: the host provides
+   * one at instantiation, and call sites compile to the wasm import.
+   */
+  extern?: { module: string; name: string; ordinal: number };
 }

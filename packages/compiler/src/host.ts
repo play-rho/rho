@@ -7,14 +7,16 @@
  * module built with `oom: "hook"` imports so its allocator can raise a
  * catchable `RhoOOM` instead of trapping — is opt-in here, because modules do
  * not require it: the default build reports out of memory through the trap
- * record and needs no import at all.
+ * record and needs no import at all. Anything else a module imports is a
+ * rho-level `extern` declaration; the host supplies those through the
+ * `imports` option, keyed as the import section names them.
  *
  * A module with a `main` imports `proc_exit`, `fd_write` when it prints,
  * `fd_read` when it reads. A module that neither prints nor reads imports
- * nothing else, and a default-built module that cannot allocate imports
- * nothing at all — it loads with an empty import object. The compiler package
- * stays free of Node-only APIs, so the text is handed to a callback and the
- * input bytes come from one.
+ * nothing else, and a default-built module that cannot allocate — and calls
+ * no extern — imports nothing at all: it loads with an empty import object.
+ * The compiler package stays free of Node-only APIs, so the text is handed to
+ * a callback and the input bytes come from one.
  */
 
 /**
@@ -63,6 +65,19 @@ const STDIO = new Set([1, 2]);
 const EBADF = 8;
 
 /**
+ * Extra host-side imports a module binds beyond the compiler's own shims:
+ * one entry per `extern` declaration the module was built with, keyed by
+ * (module, field) exactly as the import section names them — an `extern
+ * "env" fn add(a: i32, b: i32) -> i32;` needs `imports.env.add`. Entries that
+ * collide with a namespace the compiler provides (`wasi_snapshot_preview1`,
+ * `rho`) keep the built-in shims: the module binds each (module, field) pair
+ * once, and a rho-level `extern` re-declaring a WASI name shares the shim.
+ */
+export interface HostImports {
+  imports?: WebAssembly.Imports;
+}
+
+/**
  * The import object for a rho module, plus the hook that tells it where the
  * module's memory is. Most callers want `instantiateRho` instead. `read` is
  * optional: without it the module gets no `fd_read` import to bind, so a
@@ -70,12 +85,13 @@ const EBADF = 8;
  * end-of-input source is `() => null`) whenever the program may call
  * `read_line()`. `oomHook` is false by default, so a default-built module —
  * which imports no `rho.oom` — instantiates with no `rho` namespace at all;
- * pass true only for a module built with `oom: "hook"`.
+ * pass true only for a module built with `oom: "hook"`. `imports` carries the
+ * extern imports (see HostImports).
  */
 export function wasiImports(
   write: WasiWrite,
   read?: WasiRead,
-  opts?: { oomHook?: boolean },
+  opts?: { oomHook?: boolean } & HostImports,
 ): {
   imports: WebAssembly.Imports;
   attach: (instance: WebAssembly.Instance) => void;
@@ -173,6 +189,9 @@ export function wasiImports(
       memory = exported instanceof WebAssembly.Memory ? exported : undefined;
     },
     imports: {
+      // Extern imports first, so a name the compiler also provides keeps the
+      // built-in shim below (see HostImports).
+      ...opts?.imports,
       wasi_snapshot_preview1: wasi,
       // `rho.oom` only when asked: default-built modules import nothing in
       // the `rho` namespace, so an empty import object works everywhere.
@@ -201,13 +220,15 @@ export function wasiImports(
  * program that allocates past its memory limit ends the call by trapping
  * (with the kind-2 record in its exported memory); pass `oomHook: true` for
  * a module built with `oom: "hook"`, whose allocation failure throws
- * `RhoOOM` instead.
+ * `RhoOOM` instead. `imports` supplies the extern imports (see HostImports):
+ * a module whose externs the object does not cover fails to instantiate with
+ * the engine's own missing-import error naming the pair.
  */
 export async function instantiateRho(
   wasm: BufferSource,
   write: WasiWrite = () => {},
   read: WasiRead = () => null,
-  opts?: { oomHook?: boolean },
+  opts?: { oomHook?: boolean } & HostImports,
 ): Promise<WebAssembly.Instance> {
   const host = wasiImports(write, read, opts);
   const { instance } = await WebAssembly.instantiate(wasm, host.imports);

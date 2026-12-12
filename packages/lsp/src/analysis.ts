@@ -26,6 +26,7 @@ type EnumDecl = Compiler.EnumDecl;
 type EnumDef = Compiler.EnumDef;
 type EnumVariant = Compiler.EnumVariant;
 type Expr = Compiler.Expr;
+type ExternDecl = Compiler.ExternDecl;
 type FnDecl = Compiler.FnDecl;
 type FnSignature = Compiler.FnSignature;
 type LetStmt = Compiler.LetStmt;
@@ -802,6 +803,25 @@ export function formatFnDetail(fn: FnDecl, sig?: FnSignature): string {
   return `(${params}) -> ${ret}`;
 }
 
+/**
+ * One-line extern signature for hover/completions/symbols, mirroring
+ * `formatFnSignature`: `extern "env" fn now_ms() -> f64`. The checker's
+ * signature carries the resolved types when the declaration checked.
+ */
+export function formatExternSignature(ex: ExternDecl, sig?: FnSignature): string {
+  const params =
+    sig !== undefined
+      ? sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")
+      : ex.params.map((p) => `${p.name}: ${formatTypeExpr(p.type)}`).join(", ");
+  const ret =
+    sig !== undefined
+      ? formatRhoType(sig.returnType)
+      : ex.returnType !== undefined
+        ? formatTypeExpr(ex.returnType)
+        : "unit";
+  return `extern "${ex.module}" fn ${ex.name}(${params}) -> ${ret}`;
+}
+
 export function formatStructDecl(decl: StructDecl, def?: StructDef): string {
   const pubPrefix = decl.isPub ? "pub " : "";
   if (def !== undefined && def.fields.length > 0) {
@@ -911,6 +931,15 @@ export function findIdentBeforeOffset(tokens: Token[], offset: number): Token | 
 export function findFnDecl(module: Module, name: string): FnDecl | undefined {
   for (const item of module.items) {
     if (item.kind === "FnDecl" && item.name === name) {
+      return item;
+    }
+  }
+  return undefined;
+}
+
+export function findExternDecl(module: Module, name: string): ExternDecl | undefined {
+  for (const item of module.items) {
+    if (item.kind === "ExternDecl" && item.name === name) {
       return item;
     }
   }
@@ -1708,6 +1737,14 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
     return { contents: rhoMarkdown(formatFnSignature(fnDecl, sig)), range };
   }
 
+  // An extern declaration hovers like the function it is: the signature plus
+  // the import module it names.
+  const externDecl = findExternDecl(doc.module, word);
+  if (externDecl !== undefined) {
+    const sig = doc.analysis?.functions.get(externDecl.name);
+    return { contents: rhoMarkdown(formatExternSignature(externDecl, sig)), range };
+  }
+
   // Built-in functions: declared names always win (the checker lets a user
   // function of the same name shadow them).
   const builtinFn = builtinFunctionOf(word);
@@ -2207,8 +2244,8 @@ function generalCompletions(doc: AnalysisDoc, offset: number): CompletionItem[] 
       break;
   }
 
-  // 1. In-file declared top-level symbols (fns, structs, enums). A trait
-  // has no use as a bare name outside a bound, an impl header or after
+  // 1. In-file declared top-level symbols (fns, externs, structs, enums). A
+  // trait has no use as a bare name outside a bound, an impl header or after
   // `dyn`, so it is not offered here.
   for (const item of doc.module.items) {
     switch (item.kind) {
@@ -2219,6 +2256,16 @@ function generalCompletions(doc: AnalysisDoc, offset: number): CompletionItem[] 
           label: item.name,
           kind: CompletionItemKind.Function,
           detail: formatFnSignature(item, sig),
+        });
+        break;
+      }
+      case "ExternDecl": {
+        if (item.name === "<error>") break;
+        const sig = doc.analysis?.functions.get(item.name);
+        add({
+          label: item.name,
+          kind: CompletionItemKind.Function,
+          detail: formatExternSignature(item, sig),
         });
         break;
       }
@@ -3216,6 +3263,22 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
         });
         break;
       }
+      case "ExternDecl": {
+        if (item.name === "<error>") break;
+        const range = spanToRange(doc.text, item.span);
+        const selectionRange = ensureSelectionInsideRange(
+          spanToRange(doc.text, item.nameSpan),
+          range,
+        );
+        symbols.push({
+          name: item.name,
+          detail: formatExternSignature(item, doc.analysis?.functions.get(item.name)),
+          kind: SymbolKind.Function,
+          range,
+          selectionRange,
+        });
+        break;
+      }
       case "StructDecl": {
         if (item.name === "<error>") break;
         const range = spanToRange(doc.text, item.span);
@@ -3566,6 +3629,12 @@ function resolveIdent(doc: AnalysisDoc, offset: number, word: string): RenameTar
   const fnDecl = findFnDecl(doc.module, word);
   if (fnDecl !== undefined) {
     return { kind: "fn", name: fnDecl.name, nameSpan: fnDecl.nameSpan };
+  }
+  // An extern renames and resolves like the function it is: occurrences are
+  // plain identifier uses of the module-scope name.
+  const externDecl = findExternDecl(doc.module, word);
+  if (externDecl !== undefined) {
+    return { kind: "fn", name: externDecl.name, nameSpan: externDecl.nameSpan };
   }
   const structDecl = findStructDecl(doc.module, word);
   if (structDecl !== undefined) {

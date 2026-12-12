@@ -233,7 +233,7 @@ export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm, RHO_ABI_VERSION } from "./wasm/emit.js";
 export type { EmitOptions } from "./wasm/emit.js";
 export { instantiateRho, wasiImports, RhoExit, RhoOOM } from "./host.js";
-export type { WasiWrite, WasiRead } from "./host.js";
+export type { WasiWrite, WasiRead, HostImports } from "./host.js";
 export {
   emitMinimalModule,
   encodeU32,

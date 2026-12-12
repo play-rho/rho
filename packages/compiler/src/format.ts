@@ -19,6 +19,7 @@ import {
   DestructureElem,
   DestructurePattern,
   EnumDecl,
+  ExternDecl,
   Expr,
   FnDecl,
   ForStmt,
@@ -672,6 +673,15 @@ function formatImportDecl(imp: ImportDecl): string {
   return `import "${imp.path}";`;
 }
 
+function formatExternDecl(ex: ExternDecl): string {
+  // Type parameters print when present: only a checker-rejected extern can
+  // carry them, and formatting never rewrites a declaration's tokens.
+  const tp = formatTypeParams(ex.typeParams, ex.typeParamBounds);
+  const params = ex.params.map((p) => `${p.name}: ${formatTypeExpr(p.type)}`).join(", ");
+  const ret = ex.returnType !== undefined ? ` -> ${formatTypeExpr(ex.returnType)}` : "";
+  return `extern "${ex.module}" fn ${ex.name}${tp}(${params})${ret};`;
+}
+
 function formatItem(ctx: FormatContext, item: Item): string {
   switch (item.kind) {
     case "FnDecl":
@@ -686,6 +696,8 @@ function formatItem(ctx: FormatContext, item: Item): string {
       return formatImplDecl(ctx, item);
     case "ImportDecl":
       return formatImportDecl(item);
+    case "ExternDecl":
+      return formatExternDecl(item);
   }
 }
 

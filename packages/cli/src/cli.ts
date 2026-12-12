@@ -493,7 +493,7 @@ function stdinSource(): () => Uint8Array | null {
 /** What calling a compiled module's `main()` in-process did. */
 type MainRun =
   | { ok: true; ret: unknown; printed: boolean }
-  | { ok: false; kind: "no-main" | "oom"; reason: string }
+  | { ok: false; kind: "no-main" | "oom" | "imports"; reason: string }
   | {
       ok: false;
       kind: "trap";
@@ -650,15 +650,22 @@ async function runMainText(
   oomHook: boolean,
 ): Promise<MainRun> {
   let printed = false;
-  const instance = await instantiateRho(
-    wasm,
-    (text, fd) => {
-      if (fd !== 2) printed = true;
-      write(text, fd);
-    },
-    read,
-    oomHook ? { oomHook: true } : undefined,
-  );
+  let instance: WebAssembly.Instance;
+  try {
+    instance = await instantiateRho(
+      wasm,
+      (text, fd) => {
+        if (fd !== 2) printed = true;
+        write(text, fd);
+      },
+      read,
+      oomHook ? { oomHook: true } : undefined,
+    );
+  } catch (err) {
+    const needs = missingExternImports(err, wasm);
+    if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
+    throw err;
+  }
   return callModuleMain(instance, () => printed);
 }
 
@@ -685,9 +692,42 @@ async function runMainBytes(
     read,
     oomHook ? { oomHook: true } : undefined,
   );
-  const { instance } = await WebAssembly.instantiate(wasm, host.imports);
+  let instance: WebAssembly.Instance;
+  try {
+    const bound = await WebAssembly.instantiate(wasm, host.imports);
+    instance = bound.instance;
+  } catch (err) {
+    const needs = missingExternImports(err, wasm);
+    if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
+    throw err;
+  }
   host.attach(instance);
   return callModuleMain(instance, () => printed);
+}
+
+/**
+ * The message for an instantiation failure that is a missing import — the
+ * shape an `extern`-declaring module produces under `rho run`, which provides
+ * no host functions — or undefined when `err` is something else. The names
+ * come from the module's own import section, minus the namespaces the CLI's
+ * host supplies (`wasi_snapshot_preview1`, and `rho` when the hook is bound),
+ * so the message names exactly what an embedder's import object must carry.
+ */
+function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): string | undefined {
+  const text = err instanceof Error ? err.message : String(err);
+  if (!/Import #\d+/.test(text)) return undefined;
+  let mod: WebAssembly.Module;
+  try {
+    mod = new WebAssembly.Module(wasm);
+  } catch {
+    return undefined;
+  }
+  const provided = new Set(["wasi_snapshot_preview1", "rho"]);
+  const needs = WebAssembly.Module.imports(mod)
+    .filter((imp) => imp.kind === "function" && !provided.has(imp.module))
+    .map((imp) => `${imp.module}.${imp.name}`);
+  if (needs.length === 0) return undefined;
+  return `needs host imports (${needs.join(", ")}) — 'rho run' provides none; instantiate the module with an import object that supplies them`;
 }
 
 /**

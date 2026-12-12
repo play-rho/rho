@@ -813,6 +813,26 @@ fn main() -> i32 {
   ["trap/depth-off-engine-trap", 'fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n',
     "TRAP-KIND", { kind: 0, zeroRecord: true, build: { depthLimit: false } }],
 
+  // ---- extern: host functions declared in rho ----
+  // A host function declared with `extern` compiles to a wasm import: the
+  // probe provides the JS side through instantiateRho's `imports` option,
+  // the call result crosses back, and the leak check confirms the boundary
+  // moves plain scalars only.
+  ["extern/roundtrip-scalars", 'extern "env" fn add(a: i32, b: i32) -> i32;\nextern "env" fn widen(x: i64) -> i64;\nextern "env" fn scale(f: f64) -> f64;\nfn main() -> i64 {\n  widen(add(20, 2) as i64) + (scale(1.5) as i64)\n}\n',
+    "EXTERN-RUN", { env: { add: (a, b) => a + b, widen: (x) => x * 2n, scale: (f) => f * 2 }, want: 47n }],
+  // Tree-shaking: an extern nothing calls contributes NO import — the module
+  // instantiates with an empty import object (expectImports: []).
+  ["extern/unused-import-section-empty", 'extern "env" fn ghost() -> i32;\nfn main() {\n  7;\n}\n',
+    "EXTERN-RUN", { env: {}, expectImports: [], want: undefined }],
+  // Only the reachable extern appears: the import section names the called
+  // one, the dead one is absent, and a JS `other.host` module never materializes.
+  ["extern/only-reachable-imports", 'extern "env" fn used() -> i32;\nextern "other.host" fn dead() -> i32;\nfn main() {\n  used();\n}\n',
+    "EXTERN-RUN", { env: { used: () => 42 }, expectImports: ["env.used"], want: undefined }],
+  // Negative: a signature outside the boundary scalar set is rejected with
+  // the E0202 diagnostic — strings cross with the interop layer, not here.
+  ["extern/string-param-reject", 'extern "env" fn shout(s: string);\nfn main() {\n  0;\n}\n',
+    "COMPILE-REJECT", 0],
+
   // ---- user-function inlining ----
   // The INLINE sentinel compiles TWO sources (a helper-call variant and a
   // hand-written twin), runs both, and asserts: identical main() results,
@@ -891,8 +911,57 @@ let green = 0, red = 0, skip = 0;
 const reds = [];
 for (const [name, src, wantOut, wantRet] of P) {
   if (process.argv[2] && !name.includes(process.argv[2])) { skip++; continue; }
-  // TRAP-KIND probes carry their own build options (depth off, debug on).
-  const c = compile(src, wantOut === "TRAP-KIND" && wantRet.build !== undefined ? { build: wantRet.build } : undefined);
+  // TRAP-KIND and EXTERN-RUN probes carry their own build options.
+  const c = compile(src, (wantOut === "TRAP-KIND" || wantOut === "EXTERN-RUN") && wantRet.build !== undefined ? { build: wantRet.build } : undefined);
+  // EXTERN-RUN: the module declares host functions with `extern`; the probe
+  // supplies them through instantiateRho's `imports` option (under the
+  // `env` module the declarations name), then checks main()'s result, the
+  // stdout and the leak count, and — when `wantRet.expectImports` is an
+  // array — pins the import section to exactly those (module, field) pairs.
+  // An EMPTY array instantiates with an empty import object, which is the
+  // tree-shaking law: an extern nothing calls contributes no import.
+  if (wantOut === "EXTERN-RUN") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    try {
+      let out = "";
+      const emptyImports = Array.isArray(wantRet.expectImports) && wantRet.expectImports.length === 0;
+      const instance = await instantiateRho(
+        c.wasm.slice(),
+        (t) => { out += t; },
+        () => null,
+        emptyImports ? {} : { imports: { env: wantRet.env } },
+      );
+      const ret = instance.exports.main();
+      const live = instance.exports.__rho_live_objects();
+      const pairs = WebAssembly.Module.imports(await WebAssembly.compile(c.wasm))
+        .filter((imp) => imp.kind === "function")
+        .map((imp) => imp.module + "." + imp.name)
+        .sort();
+      const why = [];
+      if (!typeEq(ret, wantRet.want)) why.push("main()=" + ret + ", want " + wantRet.want);
+      if (out !== (wantRet.out ?? "")) why.push("stdout=" + JSON.stringify(out) + ", want " + JSON.stringify(wantRet.out ?? ""));
+      if (live !== 0) why.push("leaked " + live + " objects");
+      if (Array.isArray(wantRet.expectImports) &&
+          JSON.stringify(pairs) !== JSON.stringify([...wantRet.expectImports].sort())) {
+        why.push("imports " + JSON.stringify(pairs) + ", want " + JSON.stringify([...wantRet.expectImports].sort()));
+      }
+      if (why.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — " + why.join("; "));
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + ret + (pairs.length > 0 ? ", imports " + pairs.join(", ") : ", no imports"));
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
   // TRAP-KIND: the probe must trap with the given kind in the fixed trap
   // record, carrying the given index/length (when given), a resolvable site
   // offset, and — for kind 5 — the message bytes at the record's msgPtr.
