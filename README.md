@@ -404,16 +404,25 @@ Works today:
   `Map.values()` return snapshot arrays; `Bytes`
 - Bounds-checked element access: every `a.get(i)` / `a.set(i, v)` / `b.get(i)` and `pop`
   compares the index against the collection's length, and an index past the end — or a
-  negative one — fills a fixed trap record (kind, index, length, and the failing site's
-  source offset; the layout lives at `TRAP_RECORD_ADDR` in `packages/compiler/src/ir.ts`)
-  before trapping. `rho run` and `rho test` read the record after a wasm trap and print
-  `error: index 12 out of bounds (length 3) at demo.rho:6:10`; any other engine reads the
-  same record from the exported memory (fixed address, the kind word doubles as the
-  pending flag, `main`'s entry clears it) and resolves the offset against the source it
-  compiled. `pop` on an empty array is out of bounds the same way
-- Where a loop provably reads in range — the canonical `for i in 0..a.len() { ... a.get(i)
-  ... a.set(i, v) ... }` shape, a `while` over a snapshotted length, and `for x in a`
-  bodies that cannot reach the sequence — the compiler drops the checks itself
+  negative one — fills a fixed trap record (kind, operands, and the failing site's source
+  offset; the layout lives at `TRAP_RECORD_ADDR` in `packages/compiler/src/ir.ts`) before
+  trapping. `rho run` and `rho test` read the record after a wasm trap and print
+  `error: index 12 out of bounds (length 3) at demo.rho:6:10`; the playground and any other
+  host read the same record from the exported memory (fixed address, the kind word doubles
+  as the pending flag, `main`'s entry clears it) and resolve the offset against the source
+  it compiled. `pop` on an empty array is out of bounds the same way
+- Every runtime failure carries a rho location through the same record: integer `/` and `%`
+  with divisor zero — or `i32`'s MIN / -1 overflow — trap as `integer division fault
+  (divisor N)` naming the division site (constant divisors never reach the check: they
+  compile to multiply-and-shift); runaway recursion traps as `call depth overflow (limit
+  5000, depth 5001)` at the function whose entry overflowed — the depth check counts calls,
+  not stack bytes, and `depth-limit = 0` in rho.toml (or `depthLimit: false`) turns it off;
+  and the assertion builtins `assert(cond, msg)`, `debug_assert(cond, msg)` (emitted only
+  in debug builds) and `unreachable(msg)` trap as `assertion failed: <msg>` — the message
+  must be a string literal, because the host reads it from the module's string pool after
+  the trap. Where a loop provably reads in range — the canonical `for i in 0..a.len() {
+  ... a.get(i) ... a.set(i, v) ... }` shape, a `while` over a snapshotted length, and
+  `for x in a` bodies that cannot reach the sequence — the compiler drops the checks itself
 - `getUnchecked`/`setUnchecked` on `Array[T]` (`getUnchecked` on `Bytes`) are the explicit
   escape hatch for hot loops the analysis cannot prove: same shapes as `get`/`set`, no
   check emitted, and out-of-range is undefined within the sandbox — it may read garbage,
@@ -584,7 +593,7 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ### The standard library
 
-`std/` is 18 units of production rho — ~9,600 lines, every public
+`std/` is 19 units of production rho — ~10,300 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
@@ -599,9 +608,9 @@ line and a determinism statement.
 | `parse` | ~970 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
 | `ini` | ~850 | INI parser and writers, last-value-wins, round-trip fixed point |
 | `csv` | ~590 | RFC 4180-shaped parser over byte ranges, strict positioned errors |
-| `text` | ~500 | substring/split/join/trim/replace/search, case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation |
+| `text` | ~570 | substring/split/join/trim/replace/search, case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, and an incremental UTF-8 feed for stream-shaped inputs |
 | `bigint` | ~440 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
-| `hash` | ~430 | FNV-1a 32/64, CRC-32, Adler-32, XXH64 — canonical digests on published vectors |
+| `hash` | ~560 | FNV-1a 32/64, CRC-32, CRC-64 (ECMA-182), Adler-32, XXH64, SipHash-2-4 — canonical digests on published vectors |
 | `fmt` | ~400 | width/precision/alignment/sign/radix formatting; fixed-point f64 bit-identical to `toFixed` |
 | `bits` | ~400 | MSB/LSB bit-level readers and writers over `Bytes` |
 | `bytesio` | ~390 | endian-aware readers and writers for every width |
@@ -611,6 +620,7 @@ line and a determinism statement.
 | `random` | ~240 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers |
 | `sort` | ~210 | stable bottom-up merge sort, binary search bounds, dedup |
 | `pqueue` | ~150 | binary heap over a caller ordering |
+| `omap` | ~230 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |
 | `hex` | ~140 | hex encode/decode |
 
 An unused unit contributes nothing: dead-code elimination runs per
