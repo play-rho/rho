@@ -335,6 +335,18 @@ Works today:
 - `byte`, unsigned 8-bit: every arithmetic result is masked to the low 8 bits, `>>` shifts
   in zeros, and `byte` literals carry a `byte` suffix (`200byte`)
 - Bitwise `&`, `|`, `^`, `<<` and `>>`, with a documented precedence order
+- Float methods, one WebAssembly instruction each, on `f64` and `f32` values: `sqrt()`
+  (correctly rounded; a negative input gives NaN), `abs()`, `floor()`, `ceil()`, `trunc()`,
+  `nearest()` (rounds ties to even — not `Math.round`), and the two-argument `min(y)`,
+  `max(y)` and `copysign(y)`. `min` and `max` follow the wasm law: if either side is NaN
+  the result is NaN (the left side's payload wins), and zeros order by sign
+  (`0.0.min(-0.0)` is `-0.0`, `0.0.max(-0.0)` is `0.0`). Bit reinterps move values between
+  the float and integer worlds without touching a bit: `x.toBits()` returns `i64` (from
+  `f64`) or `i32` (from `f32`), and `f64_from_bits(b)` / `f32_from_bits(b)` build a float
+  from those bits — `i64`'s minimum and every NaN payload round-trip exactly
+- Integer `/` and `%` by a constant lower to a multiply-high-and-shift sequence at compile
+  time (the divisor-0 and `i32` MIN / -1 traps are preserved), and division by a power of
+  two becomes a sign-correcting shift — a hot loop pays no hardware divide
 - `expr as Type` casts between the numeric types and `char`/`byte`: widening, wrapping
   narrowing, float-to-int that truncates toward zero and saturates (never wraps), and
   float-to-byte that clamps to 0..255
