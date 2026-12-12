@@ -406,6 +406,39 @@ describe("std/hash", () => {
       "9df0df77af1db728", // same bytes through the string path
       "6e01c0317d5c53d0", // empty input, seed 0x1234
       "2ed0f59d6b43ac8b", // "abc", seed = the splitmix64 gamma
+      // CRC-64/ECMA-182: MSB-first (non-reflected), init ~0, final XOR ~0 —
+      // the conditioning caveat is proven below, where the JS reference
+      // computes both conditionings and reproduces the published bare
+      // check value from the same table.
+      "62ec59e3f1a4f00a", // crc64("123456789") under the ~0/~0 conditioning
+      "0000000000000000", // crc64("")
+      "ce73f427acc0a99a", // crc64("a")
+      "ec5388479a7c913f", // crc64("hello")
+      "916bdc3a57fe5a3b", // crc64 bytes of "héllo 😀"
+      "916bdc3a57fe5a3b", // same bytes through the string path
+      // SipHash-2-4: the official reference vectors (key 00 01 .. 0f,
+      // inputs of n bytes holding 00..n-1); the first two are the published
+      // anchors quoted with the algorithm. The JS reference below
+      // recomputes every one of them.
+      "726fdb47dd0e0e31", // n = 0
+      "74f839c593dc67fd", // n = 1
+      "0d6c8009d9a94f5a", // n = 2
+      "85676696d7fb7e2d", // n = 3
+      "cf2794e0277187b7", // n = 4
+      "18765564cd99a68d", // n = 5
+      "cbc9466e58fee3ce", // n = 6
+      "ab0200f58b01d137", // n = 7
+      "93f5f5799a932462", // n = 8 (one full lane, no tail)
+      "9e0082df0ba9e4b0", // n = 9
+      "7a5dbbc594ddb9f3", // n = 10
+      "f4b32f46226bada7", // n = 11
+      "751e8fbc860ee5fb", // n = 12
+      "14ea5627c0843d90", // n = 13
+      "f723ca908e7af2ee", // n = 14
+      "726fdb47dd0e0e31", // empty string twin
+      "83d993311d957098", // siphash24 bytes of "héllo 😀"
+      "83d993311d957098", // same bytes through the string path
+      "290a1607eb437896", // "hello" under the key (1, 2)
       "",
     ]);
     // And the JS reference implementations must agree bit-for-bit.
@@ -536,9 +569,94 @@ describe("std/hash", () => {
     assert.equal(hex64(xxh64(enc("héllo 😀"))), "9df0df77af1db728");
     assert.equal(hex64(xxh64(enc(""), 0x1234n)), "6e01c0317d5c53d0");
     assert.equal(hex64(xxh64(enc("abc"), 0x9e3779b97f4a7c15n)), "2ed0f59d6b43ac8b");
+    // CRC-64: the JS reference builds the same MSB-first table from the
+    // ECMA-182 polynomial and computes BOTH init/xorout conditionings from
+    // it, which pins the module's ~0/~0 law AND shows the published check
+    // value 0x6C40DF5F0B497347 ("CRC-64/ECMA-182" of "123456789") is the
+    // BARE conditioning init=0/xorout=0 of the very same table — the
+    // module documents the split and pins its own conditioning's value.
+    const M = 0xffffffffffffffffn;
+    function crc64v(buf, init, xorout) {
+      const POLY = 0x42F0E1EBA9EA3693n;
+      const table = [];
+      for (let n = 0; n < 256; n++) {
+        let c = BigInt(n) << 56n;
+        for (let k = 0; k < 8; k++) c = c & (1n << 63n) ? ((c << 1n) ^ POLY) & M : (c << 1n) & M;
+        table[n] = c;
+      }
+      let crc = init;
+      for (const b of buf) crc = (table[Number((crc >> 56n) & 0xFFn) ^ b] ^ ((crc << 8n) & M)) & M;
+      return crc ^ xorout;
+    }
+    assert.equal(hex64(crc64v(enc("123456789"), M, M)), "62ec59e3f1a4f00a");
+    assert.equal(hex64(crc64v(enc("123456789"), 0n, 0n)), "6c40df5f0b497347", "the published bare-conditioning check value");
+    assert.equal(hex64(crc64v(enc(""), M, M)), "0000000000000000");
+    assert.equal(hex64(crc64v(enc("a"), M, M)), "ce73f427acc0a99a");
+    assert.equal(hex64(crc64v(enc("hello"), M, M)), "ec5388479a7c913f");
+    assert.equal(hex64(crc64v(enc("héllo 😀"), M, M)), "916bdc3a57fe5a3b");
+    // SipHash-2-4: an independent BigInt reference straight from the paper's
+    // pseudocode, first pinned to the published anchors (empty and one-byte
+    // inputs under key 00 01 .. 0f) and then to the full official vector
+    // set of the reference implementation (veorq/SipHash vectors.h, each
+    // printed little-endian).
+    const rotlS = (x, b) => ((x << BigInt(b)) | (x >> BigInt(64 - b))) & M;
+    function sip24Ref(buf, k0, k1) {
+      const v = [k0 ^ 0x736f6d6570736575n, k1 ^ 0x646f72616e646f6dn, k0 ^ 0x6c7967656e657261n, k1 ^ 0x7465646279746573n];
+      const round = () => {
+        v[0] = (v[0] + v[1]) & M; v[1] = rotlS(v[1], 13); v[1] ^= v[0]; v[0] = rotlS(v[0], 32);
+        v[2] = (v[2] + v[3]) & M; v[3] = rotlS(v[3], 16); v[3] ^= v[2];
+        v[0] = (v[0] + v[3]) & M; v[3] = rotlS(v[3], 21); v[3] ^= v[0];
+        v[2] = (v[2] + v[1]) & M; v[1] = rotlS(v[1], 17); v[1] ^= v[2]; v[2] = rotlS(v[2], 32);
+      };
+      const len = buf.length;
+      let i = 0;
+      const lane = (q) => {
+        let x = 0n;
+        for (let k = 7; k >= 0; k--) x = (x << 8n) | BigInt(buf[q + k]);
+        return x;
+      };
+      while (i + 8 <= len) {
+        v[3] ^= lane(i);
+        round();
+        round();
+        v[0] ^= lane(i);
+        i += 8;
+      }
+      let last = BigInt(len & 0xff) << 56n;
+      let shift = 0n;
+      while (i < len) {
+        last |= BigInt(buf[i]) << shift;
+        shift += 8n;
+        i += 1;
+      }
+      v[3] ^= last;
+      round();
+      round();
+      v[0] ^= last;
+      v[2] ^= 0xffn;
+      round();
+      round();
+      round();
+      round();
+      return (v[0] ^ v[1] ^ v[2] ^ v[3]) & M;
+    }
+    const sk0 = 0x0706050403020100n;
+    const sk1 = 0x0f0e0d0c0b0a0908n;
+    const sipOfficial = [
+      "726fdb47dd0e0e31", "74f839c593dc67fd", "0d6c8009d9a94f5a", "85676696d7fb7e2d",
+      "cf2794e0277187b7", "18765564cd99a68d", "cbc9466e58fee3ce", "ab0200f58b01d137",
+      "93f5f5799a932462", "9e0082df0ba9e4b0", "7a5dbbc594ddb9f3", "f4b32f46226bada7",
+      "751e8fbc860ee5fb", "14ea5627c0843d90", "f723ca908e7af2ee",
+    ];
+    for (let n = 0; n <= 14; n++) {
+      const buf = Array.from({ length: n }, (_, i) => i);
+      assert.equal(hex64(sip24Ref(buf, sk0, sk1)), sipOfficial[n], `official SipHash vector n=${n}`);
+    }
+    assert.equal(hex64(sip24Ref(enc("héllo 😀"), sk0, sk1)), "83d993311d957098");
+    assert.equal(hex64(sip24Ref(enc("hello"), 1n, 2n)), "290a1607eb437896");
   });
 
-  it("xxh64 and adler32 match the JS references over seeded buffers of every length class", async () => {
+  it("xxh64, adler32, crc64 and siphash24 match the JS references over seeded buffers of every length class", async () => {
     const rnd = makeRandom(20261221);
     const buffers = [];
     for (let n = 0; n <= 40; n++) buffers.push(Array.from({ length: n }, () => Math.floor(rnd() * 256)));
@@ -608,6 +726,61 @@ describe("std/hash", () => {
       }
       return (b << 16n | a) & 0xffffffffn;
     }
+    function crc64Ref(buf) {
+      const M = 0xffffffffffffffffn;
+      const POLY = 0x42F0E1EBA9EA3693n;
+      const table = [];
+      for (let n = 0; n < 256; n++) {
+        let c = BigInt(n) << 56n;
+        for (let k = 0; k < 8; k++) c = c & (1n << 63n) ? ((c << 1n) ^ POLY) & M : (c << 1n) & M;
+        table[n] = c;
+      }
+      let crc = M;
+      for (const b of buf) crc = (table[Number((crc >> 56n) & 0xFFn) ^ b] ^ ((crc << 8n) & M)) & M;
+      return crc ^ M;
+    }
+    const rotlS = (x, b) => ((x << BigInt(b)) | (x >> BigInt(64 - b))) & 0xffffffffffffffffn;
+    function sip24Ref(buf, k0, k1) {
+      const M = 0xffffffffffffffffn;
+      const v = [k0 ^ 0x736f6d6570736575n, k1 ^ 0x646f72616e646f6dn, k0 ^ 0x6c7967656e657261n, k1 ^ 0x7465646279746573n];
+      const round = () => {
+        v[0] = (v[0] + v[1]) & M; v[1] = rotlS(v[1], 13); v[1] ^= v[0]; v[0] = rotlS(v[0], 32);
+        v[2] = (v[2] + v[3]) & M; v[3] = rotlS(v[3], 16); v[3] ^= v[2];
+        v[0] = (v[0] + v[3]) & M; v[3] = rotlS(v[3], 21); v[3] ^= v[0];
+        v[2] = (v[2] + v[1]) & M; v[1] = rotlS(v[1], 17); v[1] ^= v[2]; v[2] = rotlS(v[2], 32);
+      };
+      const len = buf.length;
+      let i = 0;
+      const lane = (q) => {
+        let x = 0n;
+        for (let k = 7; k >= 0; k--) x = (x << 8n) | BigInt(buf[q + k]);
+        return x;
+      };
+      while (i + 8 <= len) {
+        v[3] ^= lane(i);
+        round();
+        round();
+        v[0] ^= lane(i);
+        i += 8;
+      }
+      let last = BigInt(len & 0xff) << 56n;
+      let shift = 0n;
+      while (i < len) {
+        last |= BigInt(buf[i]) << shift;
+        shift += 8n;
+        i += 1;
+      }
+      v[3] ^= last;
+      round();
+      round();
+      v[0] ^= last;
+      v[2] ^= 0xffn;
+      round();
+      round();
+      round();
+      round();
+      return (v[0] ^ v[1] ^ v[2] ^ v[3]) & M;
+    }
     let src = 'import "../hash.rho";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const buf of buffers) {
@@ -616,18 +789,22 @@ describe("std/hash", () => {
       src += "  println(hash::u64Hex(hash::xxh64(b)));\n";
       src += "  println(hash::u64Hex(hash::xxh64Seed(b, -7046029288634856825)));\n";
       src += "  println(hash::u32Hex(hash::adler32(b)));\n";
+      src += "  println(hash::u64Hex(hash::crc64(b)));\n";
+      src += "  println(hash::u64Hex(hash::siphash24(b, -7046029254386353131, 3)));\n";
       expected.push(
         xxh64Ref(buf).toString(16).padStart(16, "0"),
         xxh64Ref(buf, 0x9e3779b185ebca87n).toString(16).padStart(16, "0"),
         adler32Ref(buf).toString(16).padStart(8, "0"),
+        crc64Ref(buf).toString(16).padStart(16, "0"),
+        sip24Ref(buf, 0x9e3779b97f4a7c15n, 3n).toString(16).padStart(16, "0"),
       );
     }
     src += "  0\n}";
     const out = await runDriver(src, join(testsDir, "hash_grid_gen.rho"));
     const lines = out.split("\n").filter((s) => s !== "");
-    assert.equal(lines.length, expected.length, "three lines per buffer");
+    assert.equal(lines.length, expected.length, "five lines per buffer");
     for (let i = 0; i < expected.length; i++) {
-      assert.equal(lines[i], expected[i], `buffer case ${Math.floor(i / 3)} line ${i % 3} (len ${buffers[Math.floor(i / 3)].length})`);
+      assert.equal(lines[i], expected[i], `buffer case ${Math.floor(i / 5)} line ${i % 5} (len ${buffers[Math.floor(i / 5)].length})`);
     }
   });
 
@@ -2222,6 +2399,367 @@ describe("std/base64 and std/hex", () => {
   });
 });
 
+// ------------------------------------------------- text: Utf8Feed --
+//
+// The incremental UTF-8 decoder: a fixed driver pins the documented laws
+// (the split law over every composition of every sequence width, BOM is
+// data, the finish laws, every error tag with its stream position,
+// first-error-wins, the stop law), and a generated grid replays whole and
+// split buffers against an independent JS RFC 3629 state machine — the
+// mirror is the position law — while every VALID buffer is additionally
+// cross-checked against the WHATWG fatal decoder running with ignoreBOM:
+// true, the BOM-is-data law.
+
+// The mirror state machine: feed `chunks` in order, stop at the first
+// violation (the fatal law the drivers use), then finish the stream.
+// Returns { acc, err }: the completed code points and the one error of the
+// run — a push violation or the truncated finish — with its stream
+// position, or null when everything decoded.
+function utf8FeedMirror(chunks) {
+  const seqLen = (b) => (b < 0x80 ? 1 : b >= 0xc2 && b <= 0xdf ? 2 : b >= 0xe0 && b <= 0xef ? 3 : b >= 0xf0 && b <= 0xf4 ? 4 : 0);
+  const contLo = (lead, at) => (at !== 1 ? 0x80 : lead === 0xe0 ? 0xa0 : lead === 0xf0 ? 0x90 : 0x80);
+  const contHi = (lead, at) => (at !== 1 ? 0xbf : lead === 0xed ? 0x9f : lead === 0xf4 ? 0x8f : 0xbf);
+  const boundTag = (lead) => (lead === 0xe0 || lead === 0xf0 ? "overlong encoding" : lead === 0xed ? "surrogate encoding" : "above U+10FFFF");
+  const assemble = (p) =>
+    p.length === 2
+      ? ((p[0] & 0x1f) << 6) | (p[1] & 0x3f)
+      : p.length === 3
+        ? ((p[0] & 0x0f) << 12) | ((p[1] & 0x3f) << 6) | (p[2] & 0x3f)
+        : ((p[0] & 0x07) << 18) | ((p[1] & 0x3f) << 12) | ((p[2] & 0x3f) << 6) | (p[3] & 0x3f);
+  let pend = [];
+  let start = 0;
+  let pos = 0;
+  const acc = [];
+  let err = null;
+  outer: for (const chunk of chunks) {
+    for (const x of chunk) {
+      if (pend.length === 0) {
+        if (x < 0x80) {
+          acc.push(x);
+          pos += 1;
+          continue;
+        }
+        if (seqLen(x) === 0) {
+          err = { msg: x >= 0x80 && x <= 0xbf ? "bare continuation" : "invalid lead byte", pos };
+          break outer;
+        }
+        start = pos;
+        pend.push(x);
+        pos += 1;
+      } else {
+        const lead = pend[0];
+        const at = pend.length;
+        if (x >= contLo(lead, at) && x <= contHi(lead, at)) {
+          pend.push(x);
+          pos += 1;
+          if (pend.length === seqLen(lead)) {
+            acc.push(assemble(pend));
+            pend = [];
+          }
+        } else {
+          err = { msg: x >= 0x80 && x <= 0xbf ? boundTag(lead) : "truncated sequence", pos: start };
+          pend = [];
+          break outer;
+        }
+      }
+    }
+  }
+  if (err === null && pend.length > 0) {
+    err = { msg: "truncated sequence", pos: start };
+  }
+  return { acc, err };
+}
+
+const utf8FeedLine = (m) => (m.err === null ? `O ${m.acc.join(".")}` : `E ${m.err.msg}@${m.err.pos}`);
+
+// The shared rho helper of the generated grid: feed every chunk, stop at
+// the first push error, finish the stream, print the mirror's line format.
+const UTF8FEED_CASE_LINE = `fn caseLine(chunks: Array[Bytes]) -> string {
+  let mut f = text::utf8FeedNew();
+  let mut acc: Array[i32] = array_new();
+  let mut err = "";
+  let mut c = 0;
+  while c < chunks.len() {
+    let fed = text::utf8FeedPush(f, chunks.get(c));
+    f = fed.feed;
+    let mut i = 0;
+    while i < fed.cps.len() {
+      acc.push(fed.cps.get(i));
+      i += 1;
+    }
+    match fed.err {
+      Option::Some(e) => {
+        err = "E \${e.msg}@\${e.pos}";
+        c = chunks.len();
+      },
+      Option::None => {},
+    }
+    c += 1;
+  }
+  if err != "" {
+    return err;
+  }
+  let done = text::utf8FeedFinish(f);
+  match done.err {
+    Option::Some(e) => {
+      let o = "E \${e.msg}@\${e.pos}";
+      o
+    },
+    Option::None => {
+      let mut out = "O ";
+      let mut j = 0;
+      while j < acc.len() {
+        if j > 0 {
+          out += ".";
+        }
+        out += "\${acc.get(j)}";
+        j += 1;
+      }
+      out
+    },
+  }
+}`;
+
+describe("std/text Utf8Feed", () => {
+  it("pins the split, BOM, finish, error-tag, first-error and stop laws", async () => {
+    const out = await driverLines("utf8feed_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "acc=[104.233.20013.128512] fin=OK pos=10", // h é 中 😀 in one push; the offset counts all 10 bytes
+      "same=1", // é split 1/1
+      "same=1", // 中 split 1/2
+      "same=1", // 中 split 2/1
+      "same=1", // 😀 split 1/3
+      "same=1", // 😀 split 2/2
+      "same=1", // 😀 split 3/1
+      "same=1", // 😀 split 1/1/2 — the three-push law of the module header
+      "same=1", // 😀 split 1/2/1
+      "same=1", // 😀 split 2/1/1
+      "same=1", // 😀 byte at a time
+      "same=1", // "héllo 中" byte at a time, ASCII content mixed in
+      "acc=[65279] fin=OK pos=3", // BOM IS DATA: EF BB BF decodes to U+FEFF
+      "acc=[97.65279.98] fin=OK pos=5", // a mid-stream BOM is content too
+      "fresh=OK", // finishing a feed that never saw a byte
+      "acc=[] fin=ERR truncated sequence@0", // C2 alone: stream ends with bytes pending
+      "same=1", // E0 A0 split 1/1: both sides truncate identically
+      "acc=[] fin=ERR truncated sequence@0", // E0 A0 across two pushes, then finished
+      "acc=[] push=ERR bare continuation@0", // 80 with no pending sequence
+      "acc=[] push=ERR invalid lead byte@0", // C0 AF: C0 cannot lead
+      "acc=[] push=ERR overlong encoding@0", // E0 80 AF: 80 under E0's A0 bound
+      "acc=[] push=ERR surrogate encoding@0", // ED A0 80
+      "acc=[] push=ERR above U+10FFFF@0", // F4 90 80 80
+      "acc=[] push=ERR invalid lead byte@0", // FF
+      "acc=[97] push=ERR bare continuation@1", // a 80 C2: the FIRST error wins
+      "stop=ERR overlong encoding@0 then=OK 65 fin=OK pos=3", // stop law: the offending 80 is consumed (offset 2), AF 41 unfed; re-feeding 41 on the returned feed decodes 'A'
+      "acc=[] push=ERR truncated sequence@0", // C2 41: ASCII interrupts the sequence
+      "latin=1", // decoded Latin-1 code points rebuild the exact string
+      "",
+    ]);
+  });
+
+  it("decodes every split of valid and invalid buffers exactly like the JS mirror and the WHATWG decoder", async () => {
+    const enc = new TextEncoder();
+    const rnd = makeRandom(20261224);
+    const allCompositions = (n) => {
+      const out = [];
+      for (let mask = 0; mask < 1 << (n - 1); mask++) {
+        const pat = [];
+        let run = 1;
+        for (let k = 0; k < n - 1; k++) {
+          if ((mask >> k) & 1) {
+            run += 1;
+          } else {
+            pat.push(run);
+            run = 1;
+          }
+        }
+        pat.push(run);
+        out.push(pat);
+      }
+      return out;
+    };
+    const splitBy = (bytes, pat) => {
+      const out = [];
+      let at = 0;
+      for (const take0 of pat) {
+        if (at >= bytes.length) break;
+        const take = Math.min(take0, bytes.length - at);
+        out.push(bytes.slice(at, at + take));
+        at += take;
+      }
+      if (at < bytes.length) out.push(bytes.slice(at));
+      return out;
+    };
+    const cases = [];
+    const validStrings = ["", "a", "é", "中", "😀", "aé", "é😀", "aé😀b", "\uFEFF", "a\uFEFFb", "\uFFFD"];
+    for (const s of validStrings) {
+      const bytes = [...enc.encode(s)];
+      if (bytes.length <= 1) {
+        cases.push([bytes, undefined]);
+        continue;
+      }
+      for (const pat of allCompositions(bytes.length)) {
+        cases.push([bytes, pat]);
+      }
+    }
+    for (const s of ["héllo 😀", "漢字テスト"]) {
+      const bytes = [...enc.encode(s)];
+      cases.push([bytes, undefined]);
+      for (let t = 0; t < 24; t++) {
+        const pat = [];
+        let left = bytes.length;
+        while (left > 0) {
+          const take = 1 + Math.floor(rnd() * left);
+          pat.push(take);
+          left -= take;
+        }
+        cases.push([bytes, pat]);
+      }
+    }
+    const invalidBuffers = [
+      [0x80], [0xbf], [0xc0, 0xaf], [0xc1, 0xbf], [0xe0, 0x80, 0xaf], [0xe0, 0x9f, 0x80],
+      [0xed, 0xa0, 0x80], [0xed, 0xbf, 0xbf], [0xf0, 0x80, 0x80, 0xaf], [0xf0, 0x8f, 0xbf, 0xbf],
+      [0xf4, 0x90, 0x80, 0x80], [0xf5, 0x80, 0x80, 0x80], [0xfe], [0xff], [0xc2],
+      [0xe0, 0xa0], [0xf0, 0x90, 0x80], [0x61, 0x80],
+      [0x61, 0x80, 0xc2], // first error wins: the bare continuation at 1
+      [0xc2, 0x41], // interrupted by ASCII content
+      [0xe0, 0x41], // interrupted before the second byte could land
+      [0xc2, 0xc3, 0xa9], // a new lead interrupts the pending sequence
+      [0xf0, 0x41, 0x80, 0x80], // interruption of a 4-byte lead
+      [0xe0, 0x80, 0x41], // bound violation, then ASCII
+      [0x80, 0x80], // stop law: the second 80 is never fed
+    ];
+    for (const bytes of invalidBuffers) {
+      cases.push([bytes, undefined]);
+      const at = Math.max(1, Math.floor(rnd() * bytes.length));
+      cases.push([bytes, [at]]);
+    }
+    // The WHATWG cross-check: every valid buffer decodes (ignoreBOM: true,
+    // the BOM-is-data law) to exactly the mirror's code points; every
+    // invalid buffer throws and the mirror reports an error.
+    const fatal = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    for (const [bytes] of cases) {
+      const m = utf8FeedMirror([bytes]);
+      try {
+        const text = fatal.decode(new Uint8Array(bytes));
+        assert.deepEqual([...text].map((c) => c.codePointAt(0)), m.acc, `WHATWG disagrees with the mirror on ${bytes}`);
+        assert.equal(m.err, null, `mirror rejects a valid buffer: ${bytes}`);
+      } catch {
+        assert.notEqual(m.err, null, `mirror accepts an invalid buffer: ${bytes}`);
+      }
+    }
+    let src = 'import "../text.rho";\n\n' + UTF8FEED_CASE_LINE + "\n\nfn main() -> i32 {\n";
+    const expected = [];
+    let n = 0;
+    for (const [bytes, pat] of cases) {
+      const chunks = pat === undefined ? [bytes] : splitBy(bytes, pat);
+      src += `  let mut cs${n}: Array[Bytes] = array_new();\n`;
+      let k = 0;
+      for (const chunk of chunks) {
+        src += `  let mut b${n}_${k} = bytes_new();\n`;
+        for (const b of chunk) src += `  b${n}_${k}.push(${b});\n`;
+        src += `  cs${n}.push(b${n}_${k});\n`;
+        k += 1;
+      }
+      src += `  println(caseLine(cs${n}));\n`;
+      expected.push(utf8FeedLine(utf8FeedMirror(chunks)));
+      n += 1;
+    }
+    src += "  0\n}";
+    const out = await runDriver(src, join(testsDir, "utf8feed_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "one line per case");
+    let bad = 0;
+    for (let i = 0; i < expected.length; i++) {
+      if (lines[i] !== expected[i]) {
+        if (bad < 5) console.log(`  utf8feed grid: case ${i} rho=${lines[i]} js=${expected[i]}`);
+        bad += 1;
+      }
+    }
+    assert.equal(bad, 0, `${bad} of ${expected.length} feed grid lines disagree with the JS mirror`);
+  });
+});
+
+// ------------------------------------------------------------ omap --
+//
+// std/omap: the fixed driver pins the documented laws; the generated grid
+// replays a seeded 2000-operation insert/remove/get sequence against a JS
+// Map with sorted keys, BigInt-exact over i64, with full sorted-key
+// snapshots every 250 operations and a complete pairs dump at the end.
+
+describe("std/omap", () => {
+  it("covers the empty laws, both insert directions, the duplicate and storage laws, bounds and removals", async () => {
+    const out = await driverLines("omap_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "empty len=0 get=None min=None max=None lb=0 ub=0 keys= values=",
+      "asc keys=1,2,3 values=one,two,three min=Some(1=one) max=Some(3=three)",
+      "desc keys=1,2,3 values=one,two,three", // every insert landed at the front
+      "dup keys=1,2,3 values=one,TWO,three len=3 get=Some(TWO)", // replace keeps the position
+      "snap old keys=1,2,3 old get=Some(TWO)", // the storage law: an in-place replace is visible through the old map value
+      "get1=Some(one) get3=Some(three) get2=Some(TWO) get0=None get25=None get9=None",
+      "bounds lb1=0 ub1=1 lb2=1 ub2=2 lb0=0 ub0=0 lb25=3 ub25=3 lb9=3 ub9=3",
+      "rm keys=2,3/1,3/1,2", // head / middle / tail removals keep the rest sorted
+      "rmAbs len=3/3 keys=1,2,3", // removing an absent key is the documented no-op
+      "rmEmpty len=0",
+      "single min=Some(42=a) max=Some(42=a)",
+      "afterRm min=Some(1=one) max=Some(3=three)",
+      "str Apple:0 apple:1 banana:2 pear:3", // string keys in code-point order (std/text compare)
+      "i64 -9223372036854775808=20,-1=10,0=40,9223372036854775807=30 min=Some(-9223372036854775808=20)",
+      "",
+    ]);
+  });
+
+  it("mirrors a seeded 2000-operation insert/remove/get grid against a JS Map with sorted keys", async () => {
+    const rnd = makeRandom(20261225);
+    const mirror = new Map();
+    const expected = [];
+    let src =
+      'import "../omap.rho";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option::Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option::None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap::Omap[i64, i64]) -> string {\n  let ks = omap::omapKeys(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap::Omap[i64, i64]) -> string {\n  let ps = omap::omapPairs(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let m = omap::omapNew(0i64, less);\n';
+    const sortedKeys = () => [...mirror.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    let vcounter = 0;
+    for (let op = 0; op < 2000; op++) {
+      const key = BigInt(Math.floor(rnd() * 3000) - 1500);
+      const roll = rnd();
+      if (roll < 0.45) {
+        // insert (upsert): the value is new on a fresh key, replaced on an
+        // equivalent one — either way a get right after must see it.
+        vcounter += 1;
+        const value = BigInt(vcounter * 7 + 1);
+        mirror.set(key, value);
+        src += `  let m = omap::omapInsert(m, ${key}i64, ${value}i64);\n  println("s=\${showOpt(omap::omapGet(m, ${key}i64))}");\n`;
+        expected.push(`s=${mirror.get(key)}`);
+      } else if (roll < 0.7) {
+        // remove: a hit shortens the map by one; an absent key leaves the
+        // length untouched (the no-op law — a get-after-remove would print
+        // "-" for both cases, so the observable is the length).
+        mirror.delete(key);
+        src += `  let m = omap::omapRemove(m, ${key}i64);\n  println("r=\${omap::omapLen(m)}");\n`;
+        expected.push(`r=${mirror.size}`);
+      } else {
+        const had = mirror.get(key);
+        src += `  println("g=\${showOpt(omap::omapGet(m, ${key}i64))}");\n`;
+        expected.push(`g=${had === undefined ? "-" : had}`);
+      }
+      if (op % 250 === 249) {
+        src += `  println("c=\${showKeys(m)}");\n`;
+        expected.push(`c=${sortedKeys().join(",")}`);
+      }
+    }
+    src += '  println("p=${showPairs(m)}");\n  0\n}\n';
+    expected.push(`p=${sortedKeys().map((k) => `${k}=${mirror.get(k)}`).join(",")}`);
+    const out = await runDriver(src, join(testsDir, "omap_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "one line per op plus the checkpoints and pairs");
+    let bad = 0;
+    for (let i = 0; i < expected.length; i++) {
+      if (lines[i] !== expected[i]) {
+        if (bad < 5) console.log(`  omap grid: line ${i} rho=${lines[i].slice(0, 60)} js=${expected[i].slice(0, 60)}`);
+        bad += 1;
+      }
+    }
+    assert.equal(bad, 0, `${bad} of ${expected.length} omap grid lines disagree with the JS mirror`);
+  });
+});
+
 // ----------------------------------------------------------------- DCE --
 //
 // The first suite's law, extended to every new unit: importing a module
@@ -2247,6 +2785,8 @@ describe("std second batch: unused imports stay out of the binary", () => {
     ["hex", "hex::encodeStr(\"\", false).len()", 400, 1000],
     ["random", "let p = random::nextIntIn(random::xoshiro256new(7), 0, 100);\n  if p.1 >= 0 {\n    1\n  } else {\n    0\n  }", 400, 1000],
     ["bigint", "bigint::fromI64(5).len()", 400, 1000],
+    ["omap", "omap::omapLen(omap::omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
+    ["text", "text::compare(\"a\", \"b\")", 400, 1000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
     path: join(root, "main.rho"),

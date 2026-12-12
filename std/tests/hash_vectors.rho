@@ -110,5 +110,37 @@ fn main() -> i32 {
   println(hash::u64Hex(hash::xxh64Str("héllo 😀")));
   println(hash::u64Hex(hash::xxh64Seed(bytesOf(""), 0x1234)));
   println(hash::u64Hex(hash::xxh64Seed(bytesOf("abc"), -7046029254386353131i64)));
+
+  // CRC-64/ECMA-182 (MSB-first, init ~0, final XOR ~0 - the module header
+  // documents the conditioning and the check-value caveat): the canonical
+  // input under THIS module's conditioning, the empty input folding back to
+  // 0, and the Bytes / string twins on the same bytes.
+  println(hash::u64Hex(hash::crc64Str("123456789")));
+  println(hash::u64Hex(hash::crc64Str("")));
+  println(hash::u64Hex(hash::crc64Str("a")));
+  println(hash::u64Hex(hash::crc64Str("hello")));
+  println(hash::u64Hex(hash::crc64(raw)));
+  println(hash::u64Hex(hash::crc64Str("héllo 😀")));
+
+  // SipHash-2-4: the published reference vectors (key 00 01 .. 0f, inputs
+  // of 0..14 bytes holding 00..0e), then the Bytes / string twins on the
+  // same bytes and one different key.
+  let sk0 = 0x0706050403020100i64;
+  let sk1 = 0x0f0e0d0c0b0a0908i64;
+  let mut sn = 0;
+  while sn <= 14 {
+    let mut sb = bytes_new();
+    let mut si = 0;
+    while si < sn {
+      sb.push(si);
+      si += 1;
+    }
+    println(hash::u64Hex(hash::siphash24(sb, sk0, sk1)));
+    sn += 1;
+  }
+  println(hash::u64Hex(hash::siphash24Str("", sk0, sk1)));
+  println(hash::u64Hex(hash::siphash24Str("héllo 😀", sk0, sk1)));
+  println(hash::u64Hex(hash::siphash24(raw, sk0, sk1)));
+  println(hash::u64Hex(hash::siphash24Str("hello", 1i64, 2i64)));
   0
 }

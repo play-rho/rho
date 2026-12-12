@@ -1,0 +1,449 @@
+// std/text Utf8Feed test driver: the incremental UTF-8 decoder's laws, one
+// printed line per case - whole-buffer and split decodes (the split
+// law: any chunking of a valid buffer decodes exactly like the whole
+// buffer), BOM-is-data, finish on clean and truncated streams, every error
+// tag with its stream position, first-error-wins, the stop-at-violation
+// law (bytes after the offending byte of the same push are not fed, the
+// offending byte itself is), and the Latin-1 string view a caller builds
+// from decoded code points. tools/std.test.mjs asserts these lines and
+// additionally replays a generated grid of every split of every sequence
+// width against an independent JS state machine and the WHATWG fatal
+// decoder.
+import "../text.rho";
+
+// The outcome of one push: "OK cp,cp" (completed code points in order) or
+// "ERR tag@pos" (an errored push carries no code points - the Result::Err
+// law).
+fn showFed(f: text::Utf8Fed) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < f.cps.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${f.cps.get(i)}";
+    i += 1;
+  }
+  match f.err {
+    Option::Some(e) => {
+      let o = "ERR ${e.msg}@${e.pos}";
+      o
+    },
+    Option::None => {
+      let o = "OK ${out}";
+      o
+    },
+  }
+}
+
+// Feed `chunks` in order from a fresh feed, stopping at the first error
+// (the fatal law) and finishing the stream: one line
+// "acc=<cps> fin=<result>". `acc` is every code point completed across the
+// pushes, `fin` the end-of-stream outcome (OK on a clean stop, the
+// "truncated sequence" position when bytes were pending).
+fn decodeChunks(chunks: Array[Bytes]) -> string {
+  let mut f = text::utf8FeedNew();
+  let mut acc: Array[i32] = array_new();
+  let mut out = "";
+  let mut err = "";
+  let mut c = 0;
+  while c < chunks.len() {
+    let fed = text::utf8FeedPush(f, chunks.get(c));
+    f = fed.feed;
+    let mut i = 0;
+    while i < fed.cps.len() {
+      acc.push(fed.cps.get(i));
+      i += 1;
+    }
+    match fed.err {
+      Option::Some(e) => {
+        err = "ERR ${e.msg}@${e.pos}";
+        c = chunks.len();
+      },
+      Option::None => {},
+    }
+    c += 1;
+  }
+  let mut j = 0;
+  while j < acc.len() {
+    if j > 0 {
+      out += ".";
+    }
+    out += "${acc.get(j)}";
+    j += 1;
+  }
+  if err != "" {
+    return "acc=[${out}] push=${err}";
+  }
+  let done = text::utf8FeedFinish(f);
+  match done.err {
+    Option::Some(e) => {
+      let o = "acc=[${out}] fin=ERR ${e.msg}@${e.pos}";
+      o
+    },
+    Option::None => {
+      let o = "acc=[${out}] fin=OK pos=${done.feed.pos}";
+      o
+    },
+  }
+}
+
+// `bytes` split into chunks of the given sizes (a 0-terminating pattern is
+// unnecessary: the pattern covers the whole buffer).
+fn splitInto(b: Bytes, pattern: Array[i32]) -> Array[Bytes] {
+  let out: Array[Bytes] = array_new();
+  let mut at = 0;
+  let mut p = 0;
+  while p < pattern.len() && at < b.len() {
+    let mut chunk = bytes_new();
+    let mut k = 0;
+    while k < pattern.get(p) && at < b.len() {
+      chunk.push(b.get(at));
+      at += 1;
+      k += 1;
+    }
+    out.push(chunk);
+    p += 1;
+  }
+  if at < b.len() {
+    let mut rest = bytes_new();
+    while at < b.len() {
+      rest.push(b.get(at));
+      at += 1;
+    }
+    out.push(rest);
+  }
+  out
+}
+
+fn of(args: Array[i32]) -> Bytes {
+  let b = bytes_new();
+  let mut i = 0;
+  while i < args.len() {
+    b.push(args.get(i));
+    i += 1;
+  }
+  b
+}
+
+fn one(args: Array[i32]) -> Array[Bytes] {
+  let a: Array[Bytes] = array_new();
+  a.push(of(args));
+  a
+}
+
+fn oneB(b: Bytes) -> Array[Bytes] {
+  let a: Array[Bytes] = array_new();
+  a.push(b);
+  a
+}
+
+// The split law for one buffer and one chunk pattern: the chunked decode
+// must equal the whole-buffer decode. Prints "pat=<n,n> same=1 <chunks>".
+fn splitLaw(args: Array[i32], pattern: Array[i32]) -> string {
+  let whole = of(args);
+  let ref0 = decodeChunks(one(args));
+  let got = decodeChunks(splitInto(whole, pattern));
+  if got == ref0 {
+    "same=1"
+  } else {
+    "same=0 ref=${ref0} got=${got}"
+  }
+}
+
+fn main() -> i32 {
+  // The whole-buffer decode of h, é, 中, 😀: one push, four code points,
+  // finish clean, the offset advanced by the exact byte count.
+  println(decodeChunks(oneB(of(mk10()))));
+
+  // THE SPLIT LAW: every composition of every multi-byte width decodes
+  // exactly like the whole buffer. 2-byte é (C3 A9); 3-byte 中 (E4 B8 AD);
+  // 4-byte 😀 (F0 9F 98 80) in two and three pushes - the three-push split
+  // is the law called out in the module header.
+  let mut pat: Array[i32] = array_new();
+  pat.push(1);
+  pat.push(1);
+  println(splitLaw(mk2(), pat));
+  let mut patA: Array[i32] = array_new();
+  patA.push(1);
+  patA.push(2);
+  println(splitLaw(mk3(), patA));
+  let mut patB: Array[i32] = array_new();
+  patB.push(2);
+  patB.push(1);
+  println(splitLaw(mk3(), patB));
+  let mut patC: Array[i32] = array_new();
+  patC.push(1);
+  patC.push(3);
+  println(splitLaw(mk4(), patC));
+  let mut patD: Array[i32] = array_new();
+  patD.push(2);
+  patD.push(2);
+  println(splitLaw(mk4(), patD));
+  let mut patE: Array[i32] = array_new();
+  patE.push(3);
+  patE.push(1);
+  println(splitLaw(mk4(), patE));
+  let mut patF: Array[i32] = array_new();
+  patF.push(1);
+  patF.push(1);
+  patF.push(2);
+  println(splitLaw(mk4(), patF));
+  let mut patG: Array[i32] = array_new();
+  patG.push(1);
+  patG.push(2);
+  patG.push(1);
+  println(splitLaw(mk4(), patG));
+  let mut patH: Array[i32] = array_new();
+  patH.push(2);
+  patH.push(1);
+  patH.push(1);
+  println(splitLaw(mk4(), patH));
+  let mut patI: Array[i32] = array_new();
+  patI.push(1);
+  patI.push(1);
+  patI.push(1);
+  patI.push(1);
+  println(splitLaw(mk4(), patI));
+
+  // Byte-at-a-time over mixed ASCII and multi-byte content ("héllo 😀"
+  // split per byte) still decodes whole.
+  println(splitLaw(mkMix(), mkOnes(10)));
+
+  // BOM IS DATA: a leading EF BB BF decodes to U+FEFF (65279) like any
+  // 3-byte sequence, and a mid-stream BOM is content too.
+  let mut bom: Array[i32] = array_new();
+  bom.push(0xEF);
+  bom.push(0xBB);
+  bom.push(0xBF);
+  println(decodeChunks(oneB(of(bom))));
+  let mut bomMid: Array[i32] = array_new();
+  bomMid.push(0x61);
+  bomMid.push(0xEF);
+  bomMid.push(0xBB);
+  bomMid.push(0xBF);
+  bomMid.push(0x62);
+  println(decodeChunks(oneB(of(bomMid))));
+
+  // Finish laws: a fresh feed finishes clean; a feed that never got a push
+  // finishes clean; pending bytes at end of stream are the one finish
+  // error, positioned at the pending sequence's first byte.
+  match text::utf8FeedFinish(text::utf8FeedNew()).err {
+    Option::Some(e) => {
+      println("fresh=ERR ${e.msg}@${e.pos}");
+    },
+    Option::None => {
+      println("fresh=OK");
+    },
+  }
+  let mut t2: Array[i32] = array_new();
+  t2.push(0xC2);
+  println(decodeChunks(oneB(of(t2))));
+  let mut t3: Array[i32] = array_new();
+  t3.push(0xE0);
+  t3.push(0xA0);
+  let mut t3p: Array[i32] = array_new();
+  t3p.push(1);
+  t3p.push(1);
+  println(splitLaw(t3, t3p));
+  println(decodeChunks(splitInto(of(t3), t3p)));
+
+  // Every rejected byte class of the RFC 3629 table, whole-buffer, with
+  // its tag and the offending sequence's first byte:
+  println(decodeChunks(oneB(of(mkBare()))));
+  println(decodeChunks(oneB(of(mkOverlong2()))));
+  println(decodeChunks(oneB(of(mkOverlong3()))));
+  println(decodeChunks(oneB(of(mkSurrogate()))));
+  println(decodeChunks(oneB(of(mkAbove()))));
+  println(decodeChunks(oneB(of(mkBadLead()))));
+
+  // First error wins: ASCII, then a bare continuation, then a truncated
+  // C2 - the reported error is the bare continuation at byte offset 1.
+  let mut multi: Array[i32] = array_new();
+  multi.push(0x61);
+  multi.push(0x80);
+  multi.push(0xC2);
+  println(decodeChunks(oneB(of(multi))));
+
+  // The stop law, explicit: ONE push of E0 80 AF 41 errors at 0 — the
+  // offending byte 80 counts as consumed (the feed's offset is 2 after the
+  // push) and the bytes after it, AF 41, are NOT fed. Continuing on the
+  // SAME feed value with 41 therefore decodes 'A' (65) and lands the
+  // offset at 3, finishing clean.
+  let f0 = text::utf8FeedNew();
+  let p1 = text::utf8FeedPush(f0, of(mkStop()));
+  let p2 = text::utf8FeedPush(p1.feed, of(mkA()));
+  let finStop = text::utf8FeedFinish(p2.feed);
+  match finStop.err {
+    Option::Some(e) => {
+      println("stop=${showFed(p1)} then=${showFed(p2)} fin=ERR ${e.msg}@${e.pos}");
+    },
+    Option::None => {
+      println("stop=${showFed(p1)} then=${showFed(p2)} fin=OK pos=${finStop.feed.pos}");
+    },
+  }
+
+  // Interruption: a valid lead cut off by ASCII content reports the
+  // truncated SEQUENCE (at its first byte), not the interrupting byte.
+  let mut cut: Array[i32] = array_new();
+  cut.push(0xC2);
+  cut.push(0x41);
+  println(decodeChunks(oneB(of(cut))));
+
+  // The Latin-1 string view: decoded code points below U+0100 build the
+  // string back exactly ("héllo" - é is U+00E9, within the byte-to-char
+  // cast's Latin-1 range).
+  println(mkLatin());
+  0
+}
+
+// ---- fixed byte fixtures (helpers keep every case's bytes explicit) ----
+
+fn mk10() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0x68);
+  a.push(0xC3);
+  a.push(0xA9);
+  a.push(0xE4);
+  a.push(0xB8);
+  a.push(0xAD);
+  a.push(0xF0);
+  a.push(0x9F);
+  a.push(0x98);
+  a.push(0x80);
+  a
+}
+
+fn mk2() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0xC3);
+  a.push(0xA9);
+  a
+}
+
+fn mk3() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0xE4);
+  a.push(0xB8);
+  a.push(0xAD);
+  a
+}
+
+fn mk4() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0xF0);
+  a.push(0x9F);
+  a.push(0x98);
+  a.push(0x80);
+  a
+}
+
+fn mkMix() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0x68);
+  a.push(0xC3);
+  a.push(0xA9);
+  a.push(0x6C);
+  a.push(0x6C);
+  a.push(0x6F);
+  a.push(0x20);
+  a.push(0xE4);
+  a.push(0xB8);
+  a.push(0xAD);
+  a
+}
+
+fn mkOnes(n: i32) -> Array[i32] {
+  let a: Array[i32] = array_new();
+  let mut i = 0;
+  while i < n {
+    a.push(1);
+    i += 1;
+  }
+  a
+}
+
+fn mkBare() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0x80);
+  a
+}
+
+fn mkOverlong2() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0xC0);
+  a.push(0xAF);
+  a
+}
+
+fn mkOverlong3() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0xE0);
+  a.push(0x80);
+  a.push(0xAF);
+  a
+}
+
+fn mkSurrogate() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0xED);
+  a.push(0xA0);
+  a.push(0x80);
+  a
+}
+
+fn mkAbove() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0xF4);
+  a.push(0x90);
+  a.push(0x80);
+  a.push(0x80);
+  a
+}
+
+fn mkBadLead() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0xFF);
+  a
+}
+
+fn mkStop() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0xE0);
+  a.push(0x80);
+  a.push(0xAF);
+  a.push(0x41);
+  a
+}
+
+fn mkA() -> Array[i32] {
+  let a: Array[i32] = array_new();
+  a.push(0x41);
+  a
+}
+
+// The Latin-1 string law: decode the UTF-8 of "héllo" through the feed,
+// rebuild the string from the code points with the byte-to-char cast (the
+// only char construction rho 0.1 offers), and compare against the literal.
+fn mkLatin() -> string {
+  let f = text::utf8FeedNew();
+  let mut b = bytes_new();
+  b.push(0x68);
+  b.push(0xC3);
+  b.push(0xA9);
+  b.push(0x6C);
+  b.push(0x6C);
+  b.push(0x6F);
+  let fed = text::utf8FeedPush(f, b);
+  let mut out = "";
+  let mut i = 0;
+  while i < fed.cps.len() {
+    out += "${fed.cps.get(i) as byte as char}";
+    i += 1;
+  }
+  if out == "héllo" {
+    "latin=1"
+  } else {
+    "latin=0 [${out}]"
+  }
+}

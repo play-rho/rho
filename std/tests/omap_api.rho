@@ -1,0 +1,188 @@
+// std/omap test driver: the ordered map's laws, one printed line per case -
+// empty laws, insertion in every direction, the duplicate-insert law
+// (replace the value, keep the position), lookups and bounds on present and
+// absent keys, min/max, removals at every position and of absent keys, the
+// snapshot/aliasing storage law, string keys ordered by std/text's
+// code-point compare, and negative i64 keys. tools/std.test.mjs asserts
+// these lines and additionally replays a generated 2000-operation grid
+// against a JS Map with sorted keys.
+import "../omap.rho";
+
+import "../text.rho";
+
+fn lessI32(a: i32, b: i32) -> bool {
+  a < b
+}
+
+fn lessI64(a: i64, b: i64) -> bool {
+  a < b
+}
+
+// String keys order by CODE POINT (std/text's compare is byte order for
+// well-formed UTF-8), the same ordering string literals sort by in JS.
+fn lessStr(a: string, b: string) -> bool {
+  text::compare(a, b) < 0
+}
+
+fn showKeys(m: omap::Omap[i32, string]) -> string {
+  let ks = omap::omapKeys(m);
+  let mut out = "";
+  let mut i = 0;
+  while i < ks.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${ks.get(i)}";
+    i += 1;
+  }
+  out
+}
+
+fn showValues(m: omap::Omap[i32, string]) -> string {
+  let vs = omap::omapValues(m);
+  let mut out = "";
+  let mut i = 0;
+  while i < vs.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += vs.get(i);
+    i += 1;
+  }
+  out
+}
+
+fn showGet(v: Option[string]) -> string {
+  match v {
+    Option::Some(s) => {
+      let out = "Some(${s})";
+      out
+    },
+    Option::None => {
+      let out = "None";
+      out
+    },
+  }
+}
+
+fn showPair(v: Option[(i32, string)]) -> string {
+  match v {
+    Option::Some(p) => {
+      let out = "Some(${p.0}=${p.1})";
+      out
+    },
+    Option::None => {
+      let out = "None";
+      out
+    },
+  }
+}
+
+fn main() -> i32 {
+  // The empty laws: no lookups find anything, both bounds are 0, every
+  // snapshot is empty, and no function traps.
+  let m0 = omap::omapNew("", lessI32);
+  println("empty len=${omap::omapLen(m0)} get=${showGet(omap::omapGet(m0, 7))} min=${showPair(omap::omapMin(m0))} max=${showPair(omap::omapMax(m0))} lb=${omap::omapLowerBound(m0, 7)} ub=${omap::omapUpperBound(m0, 7)} keys=${showKeys(m0)} values=${showValues(m0)}");
+
+  // Insert ascending: each fresh key appends at the top of the sorted
+  // arrays; iteration is always key order.
+  let a1 = omap::omapInsert(m0, 1, "one");
+  let a2 = omap::omapInsert(a1, 2, "two");
+  let a3 = omap::omapInsert(a2, 3, "three");
+  println("asc keys=${showKeys(a3)} values=${showValues(a3)} min=${showPair(omap::omapMin(a3))} max=${showPair(omap::omapMax(a3))}");
+
+  // Insert descending: every insert lands at the FRONT (lowerBound 0), the
+  // result is still key order.
+  let d1 = omap::omapInsert(m0, 3, "three");
+  let d2 = omap::omapInsert(d1, 2, "two");
+  let d3 = omap::omapInsert(d2, 1, "one");
+  println("desc keys=${showKeys(d3)} values=${showValues(d3)}");
+
+  // THE DUPLICATE LAW: re-inserting an equivalent key replaces the value
+  // and keeps the position - same key order, same length, new value.
+  let r3 = omap::omapInsert(a3, 2, "TWO");
+  println("dup keys=${showKeys(r3)} values=${showValues(r3)} len=${omap::omapLen(r3)} get=${showGet(omap::omapGet(r3, 2))}");
+
+  // THE STORAGE LAW: a fresh-key insert copies the arrays, so the OLD map
+  // value keeps its old content; a duplicate insert replaces IN PLACE in
+  // the shared array, so the old value sees the replacement (module
+  // header's one-storage-two-views law).
+  println("snap old keys=${showKeys(a3)} old get=${showGet(omap::omapGet(a3, 2))}");
+
+  // Lookups: hits at both ends and the middle; misses below, between, above.
+  println("get1=${showGet(omap::omapGet(a3, 1))} get3=${showGet(omap::omapGet(a3, 3))} get2=${showGet(omap::omapGet(a3, 2))} get0=${showGet(omap::omapGet(a3, 0))} get25=${showGet(omap::omapGet(a3, 25))} get9=${showGet(omap::omapGet(a3, 9))}");
+
+  // Bounds on every class of key: present (both agree at the key's slot),
+  // absent (both agree at the insertion slot).
+  println("bounds lb1=${omap::omapLowerBound(a3, 1)} ub1=${omap::omapUpperBound(a3, 1)} lb2=${omap::omapLowerBound(a3, 2)} ub2=${omap::omapUpperBound(a3, 2)} lb0=${omap::omapLowerBound(a3, 0)} ub0=${omap::omapUpperBound(a3, 0)} lb25=${omap::omapLowerBound(a3, 25)} ub25=${omap::omapUpperBound(a3, 25)} lb9=${omap::omapLowerBound(a3, 9)} ub9=${omap::omapUpperBound(a3, 9)}");
+
+  // Removals: head, middle, tail keep the rest in key order; an absent key
+  // (below, between, above, and on the empty map) is the documented no-op.
+  let h = omap::omapRemove(a3, 1);
+  let mid = omap::omapRemove(a3, 2);
+  let t = omap::omapRemove(a3, 3);
+  println("rm keys=${showKeys(h)}/${showKeys(mid)}/${showKeys(t)}");
+  let n1 = omap::omapRemove(a3, 0);
+  let n2 = omap::omapRemove(a3, 25);
+  println("rmAbs len=${omap::omapLen(n1)}/${omap::omapLen(n2)} keys=${showKeys(n1)}");
+  let n3 = omap::omapRemove(m0, 5);
+  println("rmEmpty len=${omap::omapLen(n3)}");
+
+  // Min/max track every change; the single-entry map's min is its max.
+  let s1 = omap::omapInsert(m0, 42, "a");
+  println("single min=${showPair(omap::omapMin(s1))} max=${showPair(omap::omapMax(s1))}");
+  println("afterRm min=${showPair(omap::omapMin(mid))} max=${showPair(omap::omapMax(mid))}");
+
+  // String keys ordered by std/text's code-point compare (the module law:
+  // byte order for well-formed UTF-8), values keep their alignment.
+  let t1 = omap::omapNew("", lessStr);
+  let t2 = omap::omapInsert(t1, "pear", "3");
+  let t3 = omap::omapInsert(t2, "apple", "1");
+  let t4 = omap::omapInsert(t3, "banana", "2");
+  let t5 = omap::omapInsert(t4, "Apple", "0");
+  let pairs = omap::omapPairs(t5);
+  let mut acc = "";
+  let mut i = 0;
+  while i < pairs.len() {
+    if i > 0 {
+      acc += " ";
+    }
+    acc += "${pairs.get(i).0}:${pairs.get(i).1}";
+    i += 1;
+  }
+  println("str ${acc}");
+
+  // Negative and boundary i64 keys sort numerically, not lexically.
+  let b1 = omap::omapNew(0i64, lessI64);
+  let b2 = omap::omapInsert(b1, -1i64, 10i64);
+  // i64::MIN has no direct literal (9223372036854775808 overflows), so the
+  // boundary key is spelled as its arithmetic form.
+  let b3 = omap::omapInsert(b2, -9223372036854775807i64 - 1i64, 20i64);
+  let b4 = omap::omapInsert(b3, 9223372036854775807i64, 30i64);
+  let b5 = omap::omapInsert(b4, 0i64, 40i64);
+  let bp = omap::omapPairs(b5);
+  let mut acc2 = "";
+  let mut j = 0;
+  while j < bp.len() {
+    if j > 0 {
+      acc2 += ",";
+    }
+    acc2 += "${bp.get(j).0}=${bp.get(j).1}";
+    j += 1;
+  }
+  println("i64 ${acc2} min=${showI64Pair(omap::omapMin(b5))}");
+  0
+}
+
+fn showI64Pair(v: Option[(i64, i64)]) -> string {
+  match v {
+    Option::Some(p) => {
+      let out = "Some(${p.0}=${p.1})";
+      out
+    },
+    Option::None => {
+      let out = "None";
+      out
+    },
+  }
+}

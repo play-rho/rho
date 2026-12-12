@@ -44,6 +44,34 @@
 // at a time (rotate 27), a 32-bit lane finishes 4-byte tails (rotate 23)
 // and single bytes (rotate 11), followed by the avalanche
 // (shift 33, prime2, shift 29, prime3, shift 32).
+//
+// CRC-64 law: the ECMA-182 polynomial 0x42F0E1EBA9EA3693 in the MSB-first,
+// NON-reflected form (bytes enter at the top through the table index, the
+// register shifts up), with the all-ones initial value and the all-ones
+// final XOR — the FCS conditioning the ECMA table itself is defined for.
+// THE PUBLISHED-CHECK-VALUE CAVEAT, verified by computation: the check
+// value usually quoted for "CRC-64/ECMA-182", 0x6C40DF5F0B497347 for
+// "123456789", belongs to the BARE conditioning (init 0, xorout 0); under
+// THIS module's ~0/~0 conditioning the same table and polynomial give
+// 0x62EC59E3F1A4F00A, which is the value the suite pins, and the JS
+// reference in tools/std.test.mjs computes both conditionings from the
+// same table to prove the constant split is exactly the init/xorout. The
+// table is 256 entries rebuilt per call, the exact trade crc32 makes
+// (rho 0.1 has no module-level constants; the table is computed, never a
+// literal blob, so DCE drops it whole for programs that never call).
+//
+// SipHash-2-4 law: the endianness-safe keyed hash of Aumasson & Bernstein
+// (2012), plain SipHash-2-4 with no c-domain rounding. The 256-bit state
+// starts from the two key words XORed with the four ASCII constants
+// ("somepseu", "dorandom", "lygenera", "tedbytes" — the spec's
+// "somepseudorandomlygeneratedbytes"); every 8-byte little-endian lane is
+// absorbed with 2 compression rounds (lane XORed into v3, 2 rounds, lane
+// XORed into v0); the last lane carries the BYTE COUNT in its top byte
+// above any 0..7 remaining bytes packed little-endian below it; the
+// finalization XORs 0xFF into v2, runs 4 more rounds and returns
+// v0 ^ v1 ^ v2 ^ v3. The published reference vectors (key 00 01 .. 0f,
+// inputs 00..n-1 for n = 0..63) are pinned: 0x726FDB47DD0E0E31 for the
+// empty input, 0x74F839C593DC67FD for the one-byte input.
 // version: 1.0.0
 
 // ------------------------------------------------------------- helpers --
@@ -428,4 +456,150 @@ pub fn xxh64(b: Bytes) -> i64 {
 // that mirrors fnv1a64/crc32.
 pub fn xxh64Str(s: string) -> i64 {
   xxh64Seed(stringBytes(s), 0)
+}
+
+// ------------------------------------------------------------- CRC-64 --
+
+// The CRC-64 polynomial: ECMA-182's 0x42F0E1EBA9EA3693, MSB-first (no
+// reflection anywhere; the complement is in the init/xorout, not the
+// polynomial).
+fn crc64Poly() -> i64 {
+  0x42F0E1EBA9EA3693i64
+}
+
+// The CRC-64 lookup table, 256 entries of the MSB-first ECMA polynomial.
+// Built by arithmetic on every call — the same trade crc32's table makes
+// (module header): rho 0.1 has no module-level constants, and because the
+// table is COMPUTED, never a literal blob, a program that calls no CRC-64
+// function carries no table data, not even the builder. Entry n starts as
+// n in the top byte and runs 8 steps of `c = c << 1` XORed with the
+// polynomial whenever the bit shifted out of the top was 1. The top-bit
+// test is `c >> 63` — an ARITHMETIC shift, so a negative `c` yields all
+// ones and `-1 & poly` is exactly `poly`, which folds the branch away
+// without a logical-shift mask.
+fn crc64Table() -> Array[i64] {
+  let table: Array[i64] = array_new();
+  let mut n = 0;
+  while n < 256 {
+    let mut c = n as i64 << 56;
+    let mut k = 0;
+    while k < 8 {
+      c = c << 1 ^ c >> 63 & crc64Poly();
+      k += 1;
+    }
+    table.push(c);
+    n += 1;
+  }
+  table
+}
+
+// CRC-64/ECMA-182, MSB-first, init ~0, final XOR ~0 (module header has the
+// conditioning law and the check-value caveat) over the raw bytes of `b`.
+// Each byte indexes the table by the register's top byte XORed with the
+// byte, and the register shifts up one byte. "123456789" gives
+// 0x62EC59E3F1A4F00A.
+pub fn crc64(b: Bytes) -> i64 {
+  let table = crc64Table();
+  let mut crc = -1i64;
+  let mut i = 0;
+  while i < b.len() {
+    let idx = crc >> 56 & 0xFF ^ b.get(i) as i64;
+    crc = table.get(idx as i32) ^ crc << 8;
+    i += 1;
+  }
+  crc ^ -1
+}
+
+// CRC-64 over the UTF-8 bytes of `s`, the string entry point.
+pub fn crc64Str(s: string) -> i64 {
+  crc64(stringBytes(s))
+}
+
+// ---------------------------------------------------------- SipHash-2-4 --
+
+// The four SipHash initialization constants: the ASCII chunks of
+// "somepseudorandomlygeneratedbytes", all below 2^63 so they spell as
+// positive i64 literals.
+fn sipC0() -> i64 {
+  0x736f6d6570736575i64
+}
+
+fn sipC1() -> i64 {
+  0x646f72616e646f6di64
+}
+
+fn sipC2() -> i64 {
+  0x6c7967656e657261i64
+}
+
+fn sipC3() -> i64 {
+  0x7465646279746573i64
+}
+
+// One SipRound over the state words held in `v` (v0..v3, mutated in place —
+// the shared-array aliasing law every collection in this module follows):
+//   v0 += v1; v1 = rotl(v1, 13) ^ v0; v0 = rotl(v0, 32);
+//   v2 += v3; v3 = rotl(v3, 16) ^ v2;
+//   v0 += v3; v3 = rotl(v3, 21) ^ v0;
+//   v2 += v1; v1 = rotl(v1, 17) ^ v2; v2 = rotl(v2, 32);
+// Every store happens only after all its right-hand reads, in spec order.
+fn sipRound(v: Array[i64]) {
+  v.set(0, v.get(0) + v.get(1));
+  v.set(1, xxhRotl(v.get(1), 13) ^ v.get(0));
+  v.set(0, xxhRotl(v.get(0), 32));
+  v.set(2, v.get(2) + v.get(3));
+  v.set(3, xxhRotl(v.get(3), 16) ^ v.get(2));
+  v.set(0, v.get(0) + v.get(3));
+  v.set(3, xxhRotl(v.get(3), 21) ^ v.get(0));
+  v.set(2, v.get(2) + v.get(1));
+  v.set(1, xxhRotl(v.get(1), 17) ^ v.get(2));
+  v.set(2, xxhRotl(v.get(2), 32));
+}
+
+// Plain SipHash-2-4 of the raw bytes of `b` under the 128-bit key split
+// (k0, k1) — the two 8-byte LITTLE-ENDIAN words of the key, the split the
+// published vectors use (key bytes 00 01 .. 0f give k0 = 0x0001020304050607
+// read LE as 0x0706050403020100, k1 = 0x0F0E0D0C0B0A0908). Absorbs
+// little-endian lanes with xxhLane64's reader, 2 rounds per lane; the last
+// lane packs the byte count into its top byte above any remaining 0..7
+// bytes; 0xFF goes into v2 before the 4 finalization rounds. Empty input
+// under that key is 0x726FDB47DD0E0E31, the published vector.
+pub fn siphash24(b: Bytes, k0: i64, k1: i64) -> i64 {
+  let v: Array[i64] = array_new();
+  v.push(k0 ^ sipC0());
+  v.push(k1 ^ sipC1());
+  v.push(k0 ^ sipC2());
+  v.push(k1 ^ sipC3());
+  let len = b.len();
+  let mut i = 0;
+  while i + 8 <= len {
+    let m = xxhLane64(b, i);
+    v.set(3, v.get(3) ^ m);
+    sipRound(v);
+    sipRound(v);
+    v.set(0, v.get(0) ^ m);
+    i += 8;
+  }
+  let mut last = (len & 0xFF) as i64 << 56;
+  let mut shift = 0;
+  while i < len {
+    last = last | b.get(i) as i64 << shift;
+    shift += 8;
+    i += 1;
+  }
+  v.set(3, v.get(3) ^ last);
+  sipRound(v);
+  sipRound(v);
+  v.set(0, v.get(0) ^ last);
+  v.set(2, v.get(2) ^ 0xFF);
+  sipRound(v);
+  sipRound(v);
+  sipRound(v);
+  sipRound(v);
+  v.get(0) ^ v.get(1) ^ v.get(2) ^ v.get(3)
+}
+
+// SipHash-2-4 over the UTF-8 bytes of `s`, the string entry point.
+pub fn siphash24Str(s: string, k0: i64, k1: i64) -> i64 {
+  siphash24(stringBytes(s), k0, k1)
 }
