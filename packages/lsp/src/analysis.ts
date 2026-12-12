@@ -368,7 +368,8 @@ export interface BuiltinFunctionInfo {
 /**
  * Every built-in function of the current language, kept in step with the
  * checker's builtin list: `print` family, string/array/bytes/map/set/weak
- * helpers, and the stdin reader.
+ * helpers, the stdin reader, and the f32/f64 bit-reinterpretation
+ * constructors.
  */
 export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
   {
@@ -546,6 +547,21 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     name: "weak_upgrade",
     detail: "fn weak_upgrade(w: weak[T]) -> Option[T]",
     documentation: "Return `Some(value)` when the weak reference is still alive, `None` otherwise.",
+  },
+  // The bit-reinterpretation constructors of the f32/f64 `toBits()` methods:
+  // no numeric conversion happens, so `f64_from_bits(x.toBits())` is
+  // bit-for-bit `x` and every NaN payload survives the round trip.
+  {
+    name: "f64_from_bits",
+    detail: "fn f64_from_bits(b: i64) -> f64",
+    documentation:
+      "Reinterpret the bits of an i64 as an f64 without any numeric conversion: `f64_from_bits(x.toBits())` is bit-for-bit `x`, NaN payloads included.",
+  },
+  {
+    name: "f32_from_bits",
+    detail: "fn f32_from_bits(b: i32) -> f32",
+    documentation:
+      "Reinterpret the bits of an i32 as an f32 without any numeric conversion: `f32_from_bits(x.toBits())` is bit-for-bit `x`, NaN payloads included.",
   },
 ];
 
@@ -1827,6 +1843,8 @@ function hoverFromContext(
           };
         }
       }
+      const floatHover = hoverForFloatMethod(objType, ctx.field, range);
+      if (floatHover !== null) return floatHover;
       return null;
     }
     case "structLitName": {
@@ -2250,7 +2268,8 @@ function generalCompletions(doc: AnalysisDoc, offset: number): CompletionItem[] 
     });
   }
 
-  // 4. Built-in functions (print family, collections, stdin, weak refs).
+  // 4. Built-in functions (print family, collections, stdin, weak refs,
+  //    f32/f64 bit casts).
   for (const builtin of RHO_BUILTIN_FUNCTIONS) {
     add({
       label: builtin.name,
@@ -2559,8 +2578,9 @@ function filterByPrefix(items: CompletionItem[], prefix: string): CompletionItem
 
 /**
  * The type the expression before a `.` resolves to, as far as completions
- * need it: a user type by name, or a builtin collection shape with its
- * concrete type arguments where the checker resolved them.
+ * need it: a user type by name, a builtin collection shape with its concrete
+ * type arguments where the checker resolved them, or one of the primitive
+ * receivers that carry builtin methods (string, f64, f32).
  */
 type ReceiverInfo =
   | { kind: "struct"; name: string }
@@ -2569,6 +2589,8 @@ type ReceiverInfo =
   /** Mid-edit fallback: a tuple literal whose element count is visible but whose types are not (the program does not typecheck yet). */
   | { kind: "tupleShape"; count: number }
   | { kind: "string" }
+  | { kind: "f64" }
+  | { kind: "f32" }
   | { kind: "bytes" }
   | { kind: "array"; typeArgs?: RhoType[] }
   | { kind: "set"; typeArgs?: RhoType[] }
@@ -2577,7 +2599,10 @@ type ReceiverInfo =
 function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
   switch (type.kind) {
     case "prim":
-      return type.name === "string" ? { kind: "string" } : undefined;
+      if (type.name === "string") return { kind: "string" };
+      if (type.name === "f64") return { kind: "f64" };
+      if (type.name === "f32") return { kind: "f32" };
+      return undefined;
     case "struct":
       if (type.def.isTuple) return { kind: "tuple", type };
       return { kind: "struct", name: type.def.name };
@@ -2634,6 +2659,8 @@ function receiverFromLocal(doc: AnalysisDoc, dotOffset: number): ReceiverInfo | 
   if (text.startsWith("Set[")) return { kind: "set" };
   if (text === "Bytes") return { kind: "bytes" };
   if (text === "string") return { kind: "string" };
+  if (text === "f64") return { kind: "f64" };
+  if (text === "f32") return { kind: "f32" };
   if (findStructDecl(doc.module, text) !== undefined) return { kind: "struct", name: text };
   if (findEnumDecl(doc.module, text) !== undefined) return { kind: "enum", name: text };
   // A tuple binding mid-edit: the shape comes straight off the initializer's
@@ -2675,13 +2702,20 @@ function tupleInitShape(fn: FnDecl, name: string, before: number): number | unde
   return visitBlock(fn.body);
 }
 
-/** One builtin method: its signature (receiver omitted) and its documentation's builtin. */
+/**
+ * One builtin method: its signature (receiver omitted) and where its
+ * documentation comes from — a `RHO_BUILTIN_FUNCTIONS` entry describing the
+ * same operation, or the method's own string when no free builtin of it
+ * exists (the float methods).
+ */
 interface BuiltinMethodSpec {
   name: string;
   /** Signature over the receiver type's own parameter names (`T`, `K`, `V`). */
   signature: string;
   /** The `RHO_BUILTIN_FUNCTIONS` entry whose documentation describes the method. */
-  builtin: string;
+  builtin?: string;
+  /** The method's own documentation, when there is no `builtin` entry for it. */
+  documentation?: string;
 }
 
 const STRING_METHODS: readonly BuiltinMethodSpec[] = [
@@ -2722,6 +2756,128 @@ const SET_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "len", signature: "fn len() -> i32", builtin: "set_len" },
 ];
 
+/**
+ * The f64 math intrinsics and bit cast, spelled exactly as the checker's
+ * `FloatMathOp` set and `toBits` accept them. Each `float_math` method is
+ * one wasm instruction, so the documented semantics ARE the wasm spec's;
+ * the f32 table below is the same surface with `f32` in every signature
+ * position the receiver's own type occupies.
+ */
+const F64_METHODS: readonly BuiltinMethodSpec[] = [
+  {
+    name: "sqrt",
+    signature: "fn sqrt() -> f64",
+    documentation: "The square root, correctly rounded per IEEE 754; `NaN` in, `NaN` out.",
+  },
+  {
+    name: "abs",
+    signature: "fn abs() -> f64",
+    documentation: "The absolute value: flips the sign bit only, so `abs(-0.0)` is `+0.0`.",
+  },
+  {
+    name: "floor",
+    signature: "fn floor() -> f64",
+    documentation: "Rounds toward negative infinity, keeping signed zeros (`floor(-0.5)` is `-0.0`).",
+  },
+  {
+    name: "ceil",
+    signature: "fn ceil() -> f64",
+    documentation: "Rounds toward positive infinity, keeping signed zeros.",
+  },
+  {
+    name: "trunc",
+    signature: "fn trunc() -> f64",
+    documentation: "Rounds toward zero, keeping signed zeros.",
+  },
+  {
+    name: "nearest",
+    signature: "fn nearest() -> f64",
+    documentation:
+      "Rounds to the nearest representable value; exact halves go to the one with an even last digit (ties-to-even: 2.5 to 2, -0.5 to -0).",
+  },
+  {
+    name: "min",
+    signature: "fn min(y: f64) -> f64",
+    documentation:
+      "The smaller of `self` and `y`; propagates `NaN` when either side is `NaN`, and `min(+0, -0)` is `-0`.",
+  },
+  {
+    name: "max",
+    signature: "fn max(y: f64) -> f64",
+    documentation:
+      "The larger of `self` and `y`; propagates `NaN` when either side is `NaN`, and `max(+0, -0)` is `+0`.",
+  },
+  {
+    name: "copysign",
+    signature: "fn copysign(y: f64) -> f64",
+    documentation: "The magnitude of `self` carrying the sign bit of `y`.",
+  },
+  {
+    name: "toBits",
+    signature: "fn toBits() -> i64",
+    documentation:
+      "Reinterprets the receiver's bits as an i64 without conversion: `f64_from_bits(x.toBits())` is bit-for-bit `x`.",
+  },
+];
+
+/** The same float surface as `F64_METHODS`, on an f32 receiver. */
+const F32_METHODS: readonly BuiltinMethodSpec[] = [
+  {
+    name: "sqrt",
+    signature: "fn sqrt() -> f32",
+    documentation: "The square root, correctly rounded per IEEE 754; `NaN` in, `NaN` out.",
+  },
+  {
+    name: "abs",
+    signature: "fn abs() -> f32",
+    documentation: "The absolute value: flips the sign bit only, so `abs(-0.0)` is `+0.0`.",
+  },
+  {
+    name: "floor",
+    signature: "fn floor() -> f32",
+    documentation: "Rounds toward negative infinity, keeping signed zeros (`floor(-0.5)` is `-0.0`).",
+  },
+  {
+    name: "ceil",
+    signature: "fn ceil() -> f32",
+    documentation: "Rounds toward positive infinity, keeping signed zeros.",
+  },
+  {
+    name: "trunc",
+    signature: "fn trunc() -> f32",
+    documentation: "Rounds toward zero, keeping signed zeros.",
+  },
+  {
+    name: "nearest",
+    signature: "fn nearest() -> f32",
+    documentation:
+      "Rounds to the nearest representable value; exact halves go to the one with an even last digit (ties-to-even: 2.5 to 2, -0.5 to -0).",
+  },
+  {
+    name: "min",
+    signature: "fn min(y: f32) -> f32",
+    documentation:
+      "The smaller of `self` and `y`; propagates `NaN` when either side is `NaN`, and `min(+0, -0)` is `-0`.",
+  },
+  {
+    name: "max",
+    signature: "fn max(y: f32) -> f32",
+    documentation:
+      "The larger of `self` and `y`; propagates `NaN` when either side is `NaN`, and `max(+0, -0)` is `+0`.",
+  },
+  {
+    name: "copysign",
+    signature: "fn copysign(y: f32) -> f32",
+    documentation: "The magnitude of `self` carrying the sign bit of `y`.",
+  },
+  {
+    name: "toBits",
+    signature: "fn toBits() -> i32",
+    documentation:
+      "Reinterprets the receiver's bits as an i32 without conversion: `f32_from_bits(x.toBits())` is bit-for-bit `x`.",
+  },
+];
+
 /** Replace the receiver type's parameter names with their concrete types. */
 function substituteTypeNames(
   signature: string,
@@ -2736,7 +2892,26 @@ function substituteTypeNames(
   return result;
 }
 
-/** The builtin methods of a string/Array/Bytes/Map/Set receiver. */
+/**
+ * The hover of a builtin float method (`x.sqrt()`): the signature spelled
+ * with the receiver's own type, the same text the after-dot completions
+ * show. Null when the receiver is not an f64/f32 or the name is not one of
+ * the checker's float methods.
+ */
+function hoverForFloatMethod(
+  objType: RhoType | undefined,
+  methodName: string,
+  range: LspRange,
+): Hover | null {
+  if (objType?.kind !== "prim") return null;
+  const methods = objType.name === "f64" ? F64_METHODS : objType.name === "f32" ? F32_METHODS : undefined;
+  if (methods === undefined) return null;
+  const spec = methods.find((candidate) => candidate.name === methodName);
+  if (spec === undefined) return null;
+  return { contents: rhoMarkdown(spec.signature, spec.documentation), range };
+}
+
+/** The builtin methods of a string/Array/Bytes/Map/Set/f32/f64 receiver. */
 function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
   let methods: readonly BuiltinMethodSpec[];
   let typeParamNames: readonly string[] = [];
@@ -2763,6 +2938,12 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
       typeParamNames = ["T"];
       typeArgs = receiver.typeArgs;
       break;
+    case "f64":
+      methods = F64_METHODS;
+      break;
+    case "f32":
+      methods = F32_METHODS;
+      break;
     default:
       return [];
   }
@@ -2772,9 +2953,11 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
       kind: CompletionItemKind.Method,
       detail: substituteTypeNames(spec.signature, typeParamNames, typeArgs),
     };
-    const builtin = builtinFunctionOf(spec.builtin);
-    if (builtin !== undefined) {
-      item.documentation = builtin.documentation;
+    const documentation =
+      spec.documentation ??
+      (spec.builtin !== undefined ? builtinFunctionOf(spec.builtin)?.documentation : undefined);
+    if (documentation !== undefined) {
+      item.documentation = documentation;
     }
     return item;
   });
@@ -2906,8 +3089,9 @@ function fieldCompletionsOf(doc: AnalysisDoc, structName: string): CompletionIte
  * the receiver type's fields and methods, or undefined when the receiver's
  * type is unknown (the caller then offers the general completions). A struct
  * receiver lists its fields and then its impl blocks' methods; an enum
- * receiver lists its impl blocks' methods; builtin collections list their
- * methods with concrete type arguments where the checker resolved them.
+ * receiver lists its impl blocks' methods; builtin collections and the
+ * f64/f32 primitives list their methods with concrete type arguments where
+ * the checker resolved them.
  */
 function dotCompletions(
   doc: AnalysisDoc,

@@ -181,6 +181,35 @@ describe("createLanguageService completions", () => {
     assert.equal(items[2]?.detail, "fn swap() -> Pair[i32]");
   });
 
+  it("offers the f32/f64 math methods after a dot on a float receiver", () => {
+    // The f64 receiver shows the f64 signatures, the f32 receiver the f32
+    // ones — including each width's toBits target (i64 vs i32).
+    const source = [
+      "fn main() -> i32 {",
+      "  let x: f64 = 2.0;",
+      "  let r = x.sqrt();",
+      "  let y: f32 = 1.5;",
+      "  let s = y.abs();",
+      "  0",
+      "}",
+    ].join("\n");
+    const f64Items = service.completions(source, 3, 13); // caret after the `x.` of `x.sqrt`
+    assert.deepEqual(
+      f64Items.map((item) => item.label),
+      ["sqrt", "abs", "floor", "ceil", "trunc", "nearest", "min", "max", "copysign", "toBits"],
+    );
+    assert.ok(f64Items.every((item) => item.kind === "method"));
+    assert.equal(f64Items[0]?.detail, "fn sqrt() -> f64");
+    assert.equal(f64Items[6]?.detail, "fn min(y: f64) -> f64");
+    assert.equal(f64Items[8]?.detail, "fn copysign(y: f64) -> f64");
+    assert.equal(f64Items[9]?.detail, "fn toBits() -> i64");
+
+    const f32Items = service.completions(source, 5, 13); // caret after the `y.` of `y.abs`
+    assert.equal(f32Items[1]?.detail, "fn abs() -> f32");
+    assert.equal(f32Items[6]?.detail, "fn min(y: f32) -> f32");
+    assert.equal(f32Items[9]?.detail, "fn toBits() -> i32");
+  });
+
   it("completes on an empty source and past the end of a line", () => {
     const empty = service.completions("", 1, 1);
     assert.ok(empty.length > RHO_KEYWORDS.length);
@@ -233,6 +262,30 @@ describe("createLanguageService hover", () => {
     assert.ok(hover !== undefined);
     assert.equal(hover.contents.split("\n")[0], "fn println(value) -> unit");
     assert.match(hover.contents, /stdout followed by a newline/);
+  });
+
+  it("shows a float method and a from_bits builtin with their signatures", () => {
+    const source = [
+      "fn main() -> i32 {",
+      "  let x: f64 = 2.0;",
+      "  let r = x.sqrt();",
+      "  let b = f64_from_bits(x.toBits());",
+      "  0",
+      "}",
+    ].join("\n");
+    // The `sqrt` of `x.sqrt()` — the tooltip leads with the receiver-typed
+    // signature, the same text the after-dot completions show.
+    const method = service.hover(source, 3, 13);
+    assert.ok(method !== undefined);
+    assert.equal(method.contents.split("\n")[0], "fn sqrt() -> f64");
+    assert.match(method.contents, /correctly rounded/);
+    assert.equal(source.slice(method.range!.start, method.range!.end), "sqrt");
+
+    // The free builtin hovers like every builtin function.
+    const builtin = service.hover(source, 4, 12);
+    assert.ok(builtin !== undefined);
+    assert.equal(builtin.contents.split("\n")[0], "fn f64_from_bits(b: i64) -> f64");
+    assert.match(builtin.contents, /bit-for-bit/);
   });
 
   it("shows primitive and builtin types", () => {

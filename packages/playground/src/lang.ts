@@ -136,11 +136,11 @@ export interface LanguageService {
    * identifiers in scope there, builtin types, builtin functions and the
    * language's keywords. After a `.` it offers the receiver type's fields and
    * methods — a struct's fields with its impl blocks' methods, an enum's impl
-   * methods, and the builtin methods of string/Array/Bytes/Map/Set — after
-   * `::` the variants of the enum. Where a type is written only types are
-   * offered, a trait among them as the `dyn Trait` item that inserts both
-   * words; a trait's bare name is offered only after `dyn`, in a bound and
-   * after `impl`.
+   * methods, and the builtin methods of string/Array/Bytes/Map/Set and the
+   * f32/f64 math intrinsics — after `::` the variants of the enum. Where a
+   * type is written only types are offered, a trait among them as the
+   * `dyn Trait` item that inserts both words; a trait's bare name is offered
+   * only after `dyn`, in a bound and after `impl`.
    */
   completions(source: string, line: number, col: number): ServiceCompletion[];
   /** The type or signature of the symbol at a 1-based line and column. */

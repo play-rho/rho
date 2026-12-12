@@ -3016,6 +3016,250 @@ describe("LSP completion: receiver methods", () => {
   });
 });
 
+describe("LSP float surface: completions and hover", () => {
+  const FLOAT_URI = "file:///workspace/floats.rho";
+  const FLOAT_SOURCE = [
+    "fn main() -> i32 {",
+    "  let x: f64 = 2.0;",
+    "  let r = x.sqrt();",
+    "  let m = x.min(1.0);",
+    "  let bits = x.toBits();",
+    "  let back = f64_from_bits(bits);",
+    "  let y: f32 = 1.5;",
+    "  let s = y.abs();",
+    "  let b32 = y.toBits();",
+    "  let back32 = f32_from_bits(b32);",
+    "  0",
+    "}",
+  ].join("\n");
+
+  const openFloats = (h: TestHarness): void => {
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: FLOAT_URI,
+        languageId: "rho",
+        version: 1,
+        text: FLOAT_SOURCE,
+      },
+    });
+    // The discipline the other completion tests use: the checker has run and
+    // published clean `rho` diagnostics before any query asks its question.
+    const published = h.lastDiagnostics(FLOAT_URI);
+    assert.ok(published !== undefined);
+    assert.deepEqual(published.diagnostics, []);
+  };
+
+  const completionsAt = (h: TestHarness, position: LspPosition): CompletionItem[] =>
+    h.request("textDocument/completion", {
+      textDocument: { uri: FLOAT_URI },
+      position,
+    }).result as CompletionItem[];
+
+  /** The documentation text of a completion item, whatever shape it arrived in. */
+  const docText = (item: CompletionItem): string => {
+    const doc = item.documentation;
+    if (doc === undefined) return "";
+    return typeof doc === "string" ? doc : doc.value;
+  };
+
+  /** The signature line inside a hover's ```rho fence, without the fence. */
+  const hoverSignature = (hover: Hover): string => {
+    const fence = /```rho\r?\n([^]*?)\r?\n```/.exec(hover.contents.value);
+    assert.ok(fence !== null, `hover has no rho fence: ${hover.contents.value}`);
+    return fence[1]!;
+  };
+
+  it("publishes no diagnostics for the float method and from_bits surface", () => {
+    const h = createHarness();
+    openFloats(h);
+  });
+
+  it("lists every float method on an f64 receiver with f64 signatures", () => {
+    const h = createHarness();
+    openFloats(h);
+
+    // Caret right after the dot of `x.sqrt()`: the checker's FloatMathOp set
+    // plus toBits, in the checker's own order.
+    const items = completionsAt(h, positionOf(FLOAT_SOURCE, "sqrt()", "let r = x."));
+    assert.deepEqual(items.map((item) => item.label), [
+      "sqrt",
+      "abs",
+      "floor",
+      "ceil",
+      "trunc",
+      "nearest",
+      "min",
+      "max",
+      "copysign",
+      "toBits",
+    ]);
+    assert.ok(items.every((item) => item.kind === CompletionItemKind.Method));
+    assert.equal(items[0]!.detail, "fn sqrt() -> f64");
+    assert.equal(items[6]!.detail, "fn min(y: f64) -> f64");
+    assert.equal(items[8]!.detail, "fn copysign(y: f64) -> f64");
+    assert.equal(items[9]!.detail, "fn toBits() -> i64");
+
+    // The documentation states the wasm laws the checker's comment pins.
+    assert.match(docText(items[0]!), /correctly rounded/);
+    assert.match(docText(items[6]!), /NaN/);
+    assert.match(docText(items[5]!), /ties-to-even/);
+    assert.match(docText(items[9]!), /bit-for-bit/);
+
+    // A partially typed member filters by prefix.
+    const filtered = completionsAt(h, positionOf(FLOAT_SOURCE, "(1.0)", "let m = x.min"));
+    assert.deepEqual(filtered.map((item) => item.label), ["min"]);
+  });
+
+  it("lists the f32 signatures on an f32 receiver", () => {
+    const h = createHarness();
+    openFloats(h);
+
+    const items = completionsAt(h, positionOf(FLOAT_SOURCE, "abs()", "let s = y."));
+    assert.deepEqual(items.map((item) => item.label), [
+      "sqrt",
+      "abs",
+      "floor",
+      "ceil",
+      "trunc",
+      "nearest",
+      "min",
+      "max",
+      "copysign",
+      "toBits",
+    ]);
+    assert.ok(items.every((item) => item.kind === CompletionItemKind.Method));
+    assert.equal(items[1]!.detail, "fn abs() -> f32");
+    assert.equal(items[6]!.detail, "fn min(y: f32) -> f32");
+    assert.equal(items[8]!.detail, "fn copysign(y: f32) -> f32");
+    // The f32 toBits reinterprets into an i32, not an i64.
+    assert.equal(items[9]!.detail, "fn toBits() -> i32");
+  });
+
+  it("completes both from_bits builtins with signatures and documentation", () => {
+    const h = createHarness();
+    openFloats(h);
+
+    const items = completionsAt(h, positionOf(FLOAT_SOURCE, "f64_from_bits"));
+    const f64bits = items.find((item) => item.label === "f64_from_bits");
+    const f32bits = items.find((item) => item.label === "f32_from_bits");
+    assert.ok(f64bits !== undefined, "missing f64_from_bits completion");
+    assert.ok(f32bits !== undefined, "missing f32_from_bits completion");
+    assert.equal(f64bits.kind, CompletionItemKind.Function);
+    assert.equal(f64bits.detail, "fn f64_from_bits(b: i64) -> f64");
+    assert.equal(f32bits.detail, "fn f32_from_bits(b: i32) -> f32");
+    assert.match(docText(f64bits), /without any numeric conversion/);
+    assert.match(docText(f32bits), /bit-for-bit/);
+  });
+
+  it("reads a float receiver's declared type text when the checker has not run", () => {
+    const h = createHarness();
+    // `let r = x.` does not parse, so the checker never runs; the declared
+    // `f64` / `f32` type text still names the receiver and its methods.
+    const brokenUri = "file:///workspace/broken-float-receiver.rho";
+    const brokenSource = [
+      "fn main() -> i32 {",
+      "  let x: f64 = 0.0;",
+      "  let r = x.",
+      "  let y: f32 = 0.0;",
+      "  let s = y.",
+      "  0",
+      "}",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: brokenUri,
+        languageId: "rho",
+        version: 1,
+        text: brokenSource,
+      },
+    });
+
+    // The caret sits right after the dot of the unfinished member access.
+    const dotOf = (lineText: string): LspPosition => {
+      const idx = brokenSource.split("\n").indexOf(lineText);
+      assert.ok(idx >= 0, `fixture must contain line '${lineText}'`);
+      return { line: idx, character: lineText.length };
+    };
+
+    const f64Items = h.request("textDocument/completion", {
+      textDocument: { uri: brokenUri },
+      position: dotOf("  let r = x."),
+    }).result as CompletionItem[];
+    assert.deepEqual(f64Items.map((item) => item.label), [
+      "sqrt",
+      "abs",
+      "floor",
+      "ceil",
+      "trunc",
+      "nearest",
+      "min",
+      "max",
+      "copysign",
+      "toBits",
+    ]);
+    assert.ok(f64Items.every((item) => item.kind === CompletionItemKind.Method));
+    assert.equal(f64Items[0]!.detail, "fn sqrt() -> f64");
+    assert.equal(f64Items[9]!.detail, "fn toBits() -> i64");
+
+    const f32Items = h.request("textDocument/completion", {
+      textDocument: { uri: brokenUri },
+      position: dotOf("  let s = y."),
+    }).result as CompletionItem[];
+    assert.equal(f32Items[1]!.detail, "fn abs() -> f32");
+    assert.equal(f32Items[9]!.detail, "fn toBits() -> i32");
+  });
+
+  it("hovers a float method with its receiver-typed signature", () => {
+    const h = createHarness();
+    openFloats(h);
+
+    // `sqrt` of `x.sqrt()` — the fence pins the f64 spelling exactly.
+    const sqrtHover = h.request("textDocument/hover", {
+      textDocument: { uri: FLOAT_URI },
+      position: positionOf(FLOAT_SOURCE, "sqrt()", "let r = x."),
+    }).result as Hover | null;
+    assert.ok(sqrtHover !== null, "expected a hover on x.sqrt");
+    assert.equal(hoverSignature(sqrtHover), "fn sqrt() -> f64");
+    assert.match(sqrtHover.contents.value, /correctly rounded/);
+
+    // `min` of `x.min(1.0)` — the argument keeps the receiver's type.
+    const minHover = h.request("textDocument/hover", {
+      textDocument: { uri: FLOAT_URI },
+      position: positionOf(FLOAT_SOURCE, "min(1.0)", "let m = x."),
+    }).result as Hover | null;
+    assert.ok(minHover !== null, "expected a hover on x.min");
+    assert.equal(hoverSignature(minHover), "fn min(y: f64) -> f64");
+
+    // An f32 receiver shows the f32 signature.
+    const absHover = h.request("textDocument/hover", {
+      textDocument: { uri: FLOAT_URI },
+      position: positionOf(FLOAT_SOURCE, "abs()", "let s = y."),
+    }).result as Hover | null;
+    assert.ok(absHover !== null, "expected a hover on y.abs");
+    assert.equal(hoverSignature(absHover), "fn abs() -> f32");
+  });
+
+  it("hovers the from_bits builtins like every builtin function", () => {
+    const h = createHarness();
+    openFloats(h);
+
+    const f64Hover = h.request("textDocument/hover", {
+      textDocument: { uri: FLOAT_URI },
+      position: positionOf(FLOAT_SOURCE, "f64_from_bits"),
+    }).result as Hover | null;
+    assert.ok(f64Hover !== null, "expected a hover on f64_from_bits");
+    assert.equal(hoverSignature(f64Hover), "fn f64_from_bits(b: i64) -> f64");
+    assert.match(f64Hover.contents.value, /bit-for-bit/);
+
+    const f32Hover = h.request("textDocument/hover", {
+      textDocument: { uri: FLOAT_URI },
+      position: positionOf(FLOAT_SOURCE, "f32_from_bits"),
+    }).result as Hover | null;
+    assert.ok(f32Hover !== null, "expected a hover on f32_from_bits");
+    assert.equal(hoverSignature(f32Hover), "fn f32_from_bits(b: i32) -> f32");
+  });
+});
+
 describe("LSP dyn trait objects", () => {
   it("hovers the trait inside dyn types and shows dyn types in signatures", () => {
     const h = createHarness();
