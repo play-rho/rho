@@ -1,0 +1,181 @@
+// Lab kernel: 32-tap FIR filter, f32.
+//
+// Samples and coefficients are exact f32 values from the shared 32-bit LCG
+// (small integers times a power of two), so the filtered outputs depend only
+// on the op order: acc = acc + coeff * sample, one f32 multiply and one f32
+// add per tap, innermost tap index ascending. Rust and JavaScript (via
+// Math.fround) run the identical sequence, so the outputs are bit-identical.
+//
+// The checksum sums the raw f32 bit patterns of the outputs, read as u32.
+// rho has no float-to-int bitcast yet, so f32_bits() rebuilds the IEEE-754
+// pattern arithmetically: scale the magnitude into [1, 2) with exact powers
+// of two, read the 24-bit significand with a saturating cast, handle the
+// subnormals and the sign separately. That cost is part of this kernel's
+// time on rho today; the checksum assumes finite inputs (true here: every
+// |value| <= 1, so |acc| <= 32).
+//
+// `lab/run.mjs` times the DEFAULT size below; `tools/lab.test.mjs` rewrites
+// it to the small size and checks the golden checksum — keep the exact
+// three-line shape of the size function.
+
+fn samples() -> i32 {
+  2097152
+}
+
+// The i32 holding the bit pattern of a finite f32 (the u32 reading).
+// Zero, subnormals, the sign, and normals are handled separately; the
+// powers of two below are exact f32 values, so every scaling step is exact.
+fn f32_bits(x: f32) -> i32 {
+  let one: f32 = 1.0;
+  if x == 0.0 {
+    // 1/x is -inf for negative zero and +inf for positive zero.
+    if one / x < 0.0 {
+      return 1 << 31;
+    }
+    return 0;
+  }
+  let neg = x < 0.0;
+  let sign_word: i32 = if neg {
+    1 << 31
+  } else {
+    0
+  };
+  let mut a: f32 = x;
+  if neg {
+    a = -a;
+  }
+  let p2_64: f32 = 18446744073709551616.0;
+  let p2_62: f32 = 4611686018427387904.0;
+  let p2_32: f32 = 4294967296.0;
+  let p2_16: f32 = 65536.0;
+  let p2_11: f32 = 2048.0;
+  let p2_10: f32 = 1024.0;
+  let p2_8: f32 = 256.0;
+  let p2_4: f32 = 16.0;
+  let p2_2: f32 = 4.0;
+  let p2_1: f32 = 2.0;
+  // Subnormal magnitude (below the smallest normal 2^-126): the bit pattern
+  // is the mantissa m = a * 2^149, exact because a is m * 2^-149, m < 2^23.
+  // The scaling runs in two factors because 2^149 itself has no f32 encoding
+  // (it overflows to an infinity); each factor stays far below the f32 max.
+  if a < one / p2_64 / p2_62 {
+    let half: f32 = a * p2_64 * p2_11;
+    let m: f32 = half * p2_64 * p2_10;
+    return m as i32 | sign_word;
+  }
+  // Normal: drive scale to 2^floor(lg a) with a greedy binary pass, then
+  // scaled = a / scale is in [1, 2). Step k doubles when a has grown past
+  // scale * 2^k, and halves when a * 2^k sits below scale * 2 — the half
+  // guard is what keeps scale above a/2 at every step, so the pass lands on
+  // exactly one power of two and every step stays exact (a failed check may
+  // overflow its threshold to an infinity, which simply compares false).
+  let mut scale: f32 = 1.0;
+  let mut e = 0;
+  if a >= scale * p2_64 {
+    scale *= p2_64;
+    e += 64;
+  } else if a * p2_64 < scale * p2_1 {
+    scale /= p2_64;
+    e -= 64;
+  }
+  if a >= scale * p2_32 {
+    scale *= p2_32;
+    e += 32;
+  } else if a * p2_32 < scale * p2_1 {
+    scale /= p2_32;
+    e -= 32;
+  }
+  if a >= scale * p2_16 {
+    scale *= p2_16;
+    e += 16;
+  } else if a * p2_16 < scale * p2_1 {
+    scale /= p2_16;
+    e -= 16;
+  }
+  if a >= scale * p2_8 {
+    scale *= p2_8;
+    e += 8;
+  } else if a * p2_8 < scale * p2_1 {
+    scale /= p2_8;
+    e -= 8;
+  }
+  if a >= scale * p2_4 {
+    scale *= p2_4;
+    e += 4;
+  } else if a * p2_4 < scale * p2_1 {
+    scale /= p2_4;
+    e -= 4;
+  }
+  if a >= scale * p2_2 {
+    scale *= p2_2;
+    e += 2;
+  } else if a * p2_2 < scale * p2_1 {
+    scale /= p2_2;
+    e -= 2;
+  }
+  if a >= scale * p2_1 {
+    scale *= p2_1;
+    e += 1;
+  } else if a * p2_1 < scale * p2_1 {
+    scale /= p2_1;
+    e -= 1;
+  }
+  let scaled: f32 = a / scale;
+  // 24-bit significand including the implicit leading one; the product is
+  // an integer in [2^23, 2^24), exactly representable, so the saturating
+  // cast truncates nothing.
+  let m: f32 = scaled * 8388608.0;
+  let mant = m as i32 - 8388608;
+  let mut bits = e + 127 << 23 | mant;
+  bits = bits | sign_word;
+  return bits;
+}
+
+fn fir_checksum(n_samples: i32) -> i64 {
+  let taps = 32;
+  let total = n_samples + taps - 1;
+  let one: f32 = 1.0;
+  let sample_scale: f32 = one / 8388608.0;
+  let coeff_scale: f32 = one / 524288.0;
+  let mut xs: Array[f32] = array_new();
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < total {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs.push(u as f32 * sample_scale - one);
+    i += 1;
+  }
+  let mut cs: Array[f32] = array_new();
+  let mut cstate: i32 = 987654321;
+  let mut k = 0;
+  while k < taps {
+    cstate = cstate * 1664525 + 1013904223;
+    let n = cstate >> 12 & 1048575;
+    cs.push((n - 524288) as f32 * coeff_scale);
+    k += 1;
+  }
+  let mut sum: i64 = 0;
+  let mut idx = taps - 1;
+  while idx < total {
+    let mut acc: f32 = 0.0;
+    let mut k2 = 0;
+    while k2 < taps {
+      acc = acc + cs.get(k2) * xs.get(idx - k2);
+      k2 += 1;
+    }
+    let bits = f32_bits(acc);
+    let mut b64: i64 = bits as i64;
+    if bits < 0 {
+      b64 += 4294967296;
+    }
+    sum += b64;
+    idx += 1;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  println("checksum ${fir_checksum(samples())}");
+  0
+}

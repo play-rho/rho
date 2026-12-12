@@ -1,0 +1,58 @@
+// Lab kernel: Mandelbrot escape counts, f64.
+//
+// One escape iteration per pixel over a width x height grid, up to 255
+// iterations. The checksum is the integer sum of the escape iteration
+// counts, so rho, Rust and JavaScript must agree bit for bit — the op
+// order in the iteration loop must stay identical across the three
+// implementations.
+//
+// `lab/run.mjs` times the DEFAULT sizes below. `tools/lab.test.mjs`
+// rewrites the size functions to the small parameter set and checks the
+// golden checksum; keep the exact three-line shape of each size function.
+
+fn width() -> i32 {
+  1600
+}
+
+fn height() -> i32 {
+  1000
+}
+
+fn max_iter() -> i32 {
+  255
+}
+
+fn mandel_checksum(width: i32, height: i32, max_iter: i32) -> i64 {
+  let mut sum: i64 = 0;
+  let dx: f64 = 3.0 / width as f64;
+  let dy: f64 = 2.25 / height as f64;
+  let mut py = 0;
+  while py < height {
+    let cy: f64 = -1.125 + py as f64 * dy;
+    let mut px = 0;
+    while px < width {
+      let cx: f64 = -2.0 + px as f64 * dx;
+      let mut x: f64 = 0.0;
+      let mut y: f64 = 0.0;
+      let mut x2: f64 = 0.0;
+      let mut y2: f64 = 0.0;
+      let mut iter = 0;
+      while iter < max_iter && x2 + y2 <= 4.0 {
+        y = 2.0 * x * y + cy;
+        x = x2 - y2 + cx;
+        x2 = x * x;
+        y2 = y * y;
+        iter += 1;
+      }
+      sum += iter as i64;
+      px += 1;
+    }
+    py += 1;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  println("checksum ${mandel_checksum(width(), height(), max_iter())}");
+  0
+}

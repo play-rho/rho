@@ -1,0 +1,120 @@
+# Performance lab
+
+The kernel suite the rho roadmap measures itself against (todo.md stage 0 and
+section 11): four numeric kernels, each written three times over the same
+algorithm, the same deterministic input generation, and the same exact
+checksum definition. Every later optimization lane measures itself against
+the committed numbers in `results/baseline.json`.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `kernels/<name>.rho` | Self-contained rho programs that print one line `checksum <integer>` |
+| `kernels/<name>.mjs` | Plain JavaScript functions returning the checksum |
+| `rust/` | One cargo workspace (std only, zero crates, builds `--offline`) exporting a `*_checksum` function per kernel |
+| `common.mjs` | The kernel registry: DEFAULT and SMALL parameter sets, the rho size rewriting, shared helpers |
+| `run.mjs` | The measurement runner; writes `results/baseline.json` and prints the table |
+| `results/baseline.json` | The committed baseline: date, machine line, method, per-kernel timings, startup, module bytes, goldens |
+| `rust/prebuilt/lab-kernels.wasm` | The built Rust module, refreshed by `run.mjs`; the regression test rebuilds from source when cargo is available and falls back to this copy when it is not |
+
+The four kernels:
+
+| Kernel | Work | Checksum (exact everywhere) |
+| --- | --- | --- |
+| `mandel` | Mandelbrot escape counts, f64, 1600×1000, up to 255 iterations | sum of escape iteration counts |
+| `fir` | 32-tap FIR filter over 2^21 f32 samples, fixed coefficients | sum of the raw f32 bit patterns of the outputs (bit-exact) |
+| `luma` | luma reduce (BT.601 weights, integer) over an RGBA8 buffer 1920×1080, 20 frames | sum of luma bytes |
+| `fnv` | FNV-1a 64 over a fixed 1 MiB pseudo-random byte buffer | the digest (seed fixed once so it stays below 2^63; rho prints the signed i64 reading, which is the same digits) |
+
+Inputs come from a shared 32-bit LCG (`state = state * 1664525 + 1013904223`,
+wrapping; bytes `(state >> 16) & 0xFF`, samples a power-of-two scaling of the
+same word) so all three implementations see identical data. All arithmetic in
+the checksum paths is integer or exact, so any divergence between the three
+implementations is a real semantic difference and fails the test.
+
+Sizes are configurable. Every kernel has DEFAULT parameters (what `run.mjs`
+records) and SMALL parameters (what `tools/lab.test.mjs` runs, with their own
+golden checksums recorded in the same baseline). The rho sources keep their
+sizes in small `fn width() -> i32 { ... }` functions; `applySmallSizes` in
+`common.mjs` rewrites them for the test and fails loudly if the shape drifts.
+
+One deliberate rho-side cost: rho has no float-to-int bitcast yet, so
+`fir.rho` rebuilds the IEEE-754 bit pattern arithmetically (scale into
+[1, 2) with exact powers of two, saturating cast for the 24-bit significand,
+subnormals and the sign handled separately; validated against bit-exact
+references on ~2,900 crafted and random values). That reconstruction is part
+of rho's FIR time; a future `to_bits` should show up as a direct win here.
+
+## Method (2026-12-12)
+
+- Machine: Apple M4 Pro, darwin arm64 25.2.0. Node v24.1.0 (V8
+  13.6.233.10-node.16) for rho-on-V8 and JavaScript; rustc/cargo 1.92.0 for
+  the Rust reference (`cargo build --release --offline --target
+  wasm32-unknown-unknown`); wasmtime 40.0.0 for the rho CLI column.
+- Timing: 3 warm-up calls, then the best of 5 wall-clock times
+  (`performance.now`) per implementation. The timed unit is identical
+  everywhere: deterministic input generation + kernel + checksum (rho prints
+  the checksum line inside the timed `main()`; the JS and Rust checksums
+  return to the host).
+- rho on V8 is compiled in-process and instantiated through rho's WASI host
+  shim (`instantiateRho`). Startup is recorded separately: compile,
+  instantiate, and first call, each measured once on a warmed process.
+- The wasmtime column spawns the CLI (`wasmtime -W unknown-imports-trap
+  --invoke main`), one warm-up and best of 3, and includes process start and
+  engine compilation — not comparable to the in-process columns.
+- The Rust module is instantiated with an empty import object on V8.
+- JavaScript f32 code rounds through `Math.fround` on every float operation
+  (the price of f32 semantics on f64 numbers), and the FNV-1a 64 kernel uses
+  exact 32-bit-half arithmetic instead of BigInt — that emulation cost is
+  why its fnv number is far above rho's.
+- `memory_growth_pages` is the linear-memory growth (64 KiB pages) observed
+  over one default rho run.
+
+## Re-running
+
+```
+pnpm build && node lab/run.mjs     # re-measure everything, rewrite baseline.json
+node --test tools/lab.test.mjs     # regression: small goldens + size budgets
+```
+
+`run.mjs` rebuilds the Rust crate offline, re-measures all four kernels in
+all implementations, asserts the three checksums agree before recording
+anything, rewrites `results/baseline.json` and `rust/prebuilt/`, and prints
+the table. Time is recorded, never asserted; the only assertions in the
+regression test are the checksum goldens and the module size budgets
+(committed bytes × 1.25, rounded up).
+
+## Baseline (2026-12-12, Apple M4 Pro)
+
+Best of 5 after 3 warm-ups; the timed unit includes input generation and the
+checksum. rho ÷ X is rho's time divided by the other implementation's.
+
+| Kernel | DEFAULT params | rho (V8) | Rust→wasm (V8) | JavaScript | rho ÷ Rust | rho ÷ JS | rho bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| mandel | 1600×1000, ≤255 iterations | 246.3 ms | 267.7 ms | 266.4 ms | 0.92 | 0.92 | 3,605 |
+| fir | 2^21 samples, 32 taps | 104.4 ms | 21.6 ms | 130.2 ms | 4.84 | 0.80 | 6,366 |
+| luma | 1920×1080, 20 frames | 276.1 ms | 78.2 ms | 287.3 ms | 3.53 | 0.96 | 4,192 |
+| fnv | 1 MiB | 2.5 ms | 2.2 ms | 39.3 ms | 1.15 | 0.06 | 3,843 |
+
+rho through the wasmtime CLI (process start included): mandel 222.9 ms, fir
+100.4 ms, luma 258.9 ms, fnv 19.9 ms. Startup on V8 (compile / instantiate /
+first call): mandel 5.5 / 3.2 / 279.5 ms, fir 6.9 / 0.3 / 119.0 ms, luma
+3.1 / 0.3 / 353.3 ms, fnv 1.5 / 3.8 / 3.0 ms. Memory growth over one run:
+mandel 0 pages, fir 685, luma 1368, fnv 45.
+
+Checksums (default / small), identical in rho, Rust and JavaScript:
+
+| Kernel | Default | Small |
+| --- | --- | --- |
+| mandel | 99989452 | 1562711 |
+| fir | 4483884111405158 | 140155835816922 |
+| luma | 5266964821 | 32895964 |
+| fnv | 4282374358021653509 | 4579857950290183545 |
+
+Reading the numbers honestly: these kernels generate their own inputs
+inside the timed unit, and the JavaScript FIR and luma carry per-operation
+`fround` plus checksum costs, so they are not directly comparable to the
+earlier scratch measurements quoted in `todo.md`. The FIR and luma numbers
+still show the element-access gap the roadmap targets: rho's per-element
+runtime calls are what keeps it 2.4× behind Rust on luma today.

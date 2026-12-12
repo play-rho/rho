@@ -1,0 +1,63 @@
+// Lab kernel: luma reduce over an RGBA8 buffer, integer BT.601 weights.
+//
+// One Array[byte] buffer of width * height * 4 bytes is allocated once and
+// pre-filled with zeros; each frame is then rewritten in place from the
+// shared 32-bit LCG (byte = (state >> 16) & 255, equal to the logical shift
+// under the mask) and reduced: luma = (r*299 + g*587 + b*114) / 1000 with
+// truncating integer division. Every intermediate is non-negative and fits
+// in 32 bits, so rho, Rust and JavaScript agree exactly.
+//
+// Checksum: the sum of the luma bytes over all frames (exact integer).
+// `lab/run.mjs` times the DEFAULT sizes below; `tools/lab.test.mjs`
+// rewrites them to the small set and checks the golden checksum — keep the
+// exact three-line shape of each size function.
+
+fn width() -> i32 {
+  1920
+}
+
+fn height() -> i32 {
+  1080
+}
+
+fn frames() -> i32 {
+  20
+}
+
+fn luma_checksum(width: i32, height: i32, frames: i32) -> i64 {
+  let pixels = width * height;
+  let len = pixels * 4;
+  let mut buf: Array[byte] = array_new();
+  let mut i = 0;
+  while i < len {
+    buf.push(0);
+    i += 1;
+  }
+  let mut sum: i64 = 0;
+  let mut f = 0;
+  while f < frames {
+    let mut state: i32 = 123456789 + f * 40503;
+    let mut i2 = 0;
+    while i2 < len {
+      state = state * 1664525 + 1013904223;
+      buf.set(i2, (state >> 16 & 255) as byte);
+      i2 += 1;
+    }
+    let mut p = 0;
+    while p < pixels {
+      let base = p * 4;
+      let r = buf.get(base) as i32;
+      let g = buf.get(base + 1) as i32;
+      let b = buf.get(base + 2) as i32;
+      sum += ((r * 299 + g * 587 + b * 114) / 1000) as i64;
+      p += 1;
+    }
+    f += 1;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  println("checksum ${luma_checksum(width(), height(), frames())}");
+  0
+}

@@ -1,0 +1,12 @@
+[package]
+name = "lab_kernels"
+version = "0.1.0"
+edition = "2021"
+
+# The Rust reference implementations of the lab kernels. Standard library
+# only — no crates.io dependencies, so `cargo build --offline` always works.
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3

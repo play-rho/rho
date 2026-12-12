@@ -1,0 +1,40 @@
+// Lab kernel: FNV-1a 64 over a pseudo-random byte buffer.
+//
+// The buffer comes from the shared 32-bit LCG (state * 1664525 + 1013904223,
+// wrapping; byte = (state >> 16) & 255, which equals the logical shift
+// because the mask hides the sign copies). The hash wraps modulo 2^64, which
+// rho's i64 arithmetic does natively. rho prints the signed i64 reading of
+// the digest; the seed 123456790 was fixed once at baseline time so the
+// digest stays below 2^63 at both the default and the small size and the
+// digits match an unsigned u64 print everywhere.
+//
+// Checksum: the digest itself (exact integer). `lab/run.mjs` times the
+// DEFAULT size below; `tools/lab.test.mjs` rewrites it to the small size and
+// checks the golden checksum — keep the exact three-line shape.
+
+fn bytes() -> i32 {
+  1048576
+}
+
+fn fnv_checksum(n_bytes: i32) -> i64 {
+  let mut buf: Bytes = bytes_new();
+  let mut state: i32 = 123456790;
+  let mut i = 0;
+  while i < n_bytes {
+    state = state * 1664525 + 1013904223;
+    buf.push(state >> 16 & 255);
+    i += 1;
+  }
+  // 0xcbf29ce484222325 mod 2^64, written as the i64 it rho prints.
+  let mut hash: i64 = -3750763034362895579;
+  let prime: i64 = 1099511628211;
+  for b in buf {
+    hash = (hash ^ b as i64) * prime;
+  }
+  hash
+}
+
+fn main() -> i32 {
+  println("checksum ${fnv_checksum(bytes())}");
+  0
+}

@@ -1,0 +1,4 @@
+# The cargo build directory is a local artifact; the prebuilt module is the
+# committed copy the regression test falls back to when cargo is unavailable.
+/target/
+!prebuilt/lab-kernels.wasm
