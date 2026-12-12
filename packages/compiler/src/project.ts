@@ -62,6 +62,15 @@ export interface ProjectOptions {
    */
   path?: string;
   /**
+   * The path recorded in the module's trap source-name region (see
+   * TRAP_SOURCE_NAME in ir.ts), when it should differ from the display path:
+   * a caller whose display path varies with the working directory (manifest
+   * commands printing paths relative to the caller) passes a stable identity
+   * here so the emitted module stays byte-identical across invocations.
+   * Defaults to `path`.
+   */
+  modulePath?: string;
+  /**
    * Resolve one import to the imported file's source text, or null when the
    * file cannot be read. `path` is the import as written (`"vector.rho"`);
    * `importingFile` is the display path of the file containing the import.

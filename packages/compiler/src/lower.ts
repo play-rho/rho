@@ -51,6 +51,7 @@ import {
   MethodValueInfo,
   PatternInfo,
 } from "./checker.js";
+import type { Span } from "./span.js";
 import {
   IrArgConv,
   IrBinOp,
@@ -1882,6 +1883,10 @@ class Lowerer {
       return;
     }
 
+    // Element accesses the loop itself performs (the implicit `seq[idx]` get)
+    // carry the iterable's span, so a failing bounds check reports the loop.
+    const elemAccessSpan = iterable.kind === "expr" ? iterable.expr.span : stmt.span;
+
     // ---- for v in array / set / string / bytes ----
     //
     // Every source lowers to the same index loop shape, so the RC pass and the
@@ -2044,9 +2049,9 @@ class Lowerer {
         if (elem.wasm === "none") {
           if (getNeedsHeapFlag) {
             const heapFlag = this.emitConstI32(isHeap(elemType) ? 1 : 0, "forElemHeap");
-            this.emit({ k: "call", func: getFunc, args: [recv.index, idxArg.index, heapFlag.index] });
+            this.emit({ k: "call", func: getFunc, args: [recv.index, idxArg.index, heapFlag.index], span: elemAccessSpan });
           } else {
-            this.emit({ k: "call", func: getFunc, args: [recv.index, idxArg.index] });
+            this.emit({ k: "call", func: getFunc, args: [recv.index, idxArg.index], span: elemAccessSpan });
           }
         } else if (getNeedsHeapFlag) {
           const heapFlag = this.emitConstI32(isHeap(elemType) ? 1 : 0, "forElemHeap");
@@ -2056,6 +2061,7 @@ class Lowerer {
             func: getFunc,
             args: [recv.index, idxArg.index, heapFlag.index],
             resultConv: this.f32ResultConv(elemType),
+            span: elemAccessSpan,
           });
         } else {
           this.emit({
@@ -2064,6 +2070,7 @@ class Lowerer {
             func: getFunc,
             args: [recv.index, idxArg.index],
             resultConv: this.f32ResultConv(elemType),
+            span: elemAccessSpan,
           });
         }
         this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
@@ -3029,6 +3036,7 @@ class Lowerer {
       args: number[],
       argConv?: (IrArgConv | undefined)[],
       resultConv?: IrArgConv,
+      span?: Span,
     ): void => {
       const call: IrInstr =
         dst !== undefined && dst.wasm !== "none"
@@ -3040,6 +3048,12 @@ class Lowerer {
       }
       if (resultConv !== undefined) {
         (call as Extract<IrInstr, { k: "call" }>).resultConv = resultConv;
+      }
+      // Element-access calls carry their expression span: the emitter puts it
+      // in the trap record when the site's bounds check fails, so a host can
+      // report file:line:col.
+      if (span !== undefined) {
+        (call as Extract<IrInstr, { k: "call" }>).span = span;
       }
       this.emit(call);
     };
@@ -3186,6 +3200,7 @@ class Lowerer {
           args.map((a) => a.index),
           undefined,
           this.f32ResultConv(info.typeArgs?.[0]),
+          expr.span,
         );
         return;
       }
@@ -3198,6 +3213,24 @@ class Lowerer {
           [...args.map((a) => a.index), heapFlag.index],
           undefined,
           this.f32ResultConv(elem),
+          expr.span,
+        );
+        return;
+      }
+      case "array_get_unchecked": {
+        // Explicit escape hatch: identical lowering to `get`, but the emitted
+        // access performs no bounds check — out-of-range is undefined. The
+        // width suffix keeps its usual place before `_unchecked` (and before
+        // the `_b` rc-insert adds).
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        emitCall(
+          `rho_array_get${slotSuffix(elem)}_unchecked`,
+          [...args.map((a) => a.index), heapFlag.index],
+          undefined,
+          this.f32ResultConv(elem),
+          expr.span,
         );
         return;
       }
@@ -3209,6 +3242,21 @@ class Lowerer {
           `rho_array_set${slotSuffix(elem)}`,
           [...args.map((a) => a.index), heapFlag.index],
           [undefined, undefined, this.f32ArgConv(elem)],
+          undefined,
+          expr.span,
+        );
+        return;
+      }
+      case "array_set_unchecked": {
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        emitCall(
+          `rho_array_set${slotSuffix(elem)}_unchecked`,
+          [...args.map((a) => a.index), heapFlag.index],
+          [undefined, undefined, this.f32ArgConv(elem)],
+          undefined,
+          expr.span,
         );
         return;
       }
@@ -3228,7 +3276,12 @@ class Lowerer {
       }
       case "bytes_get": {
         const args = evalArgs();
-        emitCall("rho_bytes_get", args.map((a) => a.index));
+        emitCall("rho_bytes_get", args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
+      case "bytes_get_unchecked": {
+        const args = evalArgs();
+        emitCall("rho_bytes_get_unchecked", args.map((a) => a.index), undefined, undefined, expr.span);
         return;
       }
       case "bytes_len": {

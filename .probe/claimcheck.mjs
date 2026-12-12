@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { compile, instantiateRho } from "../packages/compiler/dist/src/index.js";
+import { compile, instantiateRho, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
 
 // 2000-arm literal match on a loop-computed scrutinee: the arm chain lowers
 // iteratively, so deep matches compile and run (and stay leak-free).
@@ -697,6 +697,38 @@ fn main() -> i32 {
   // std/text's ASCII case mapping and whitespace law run on `c as i32`
   // code-point arithmetic and the `(v - 32) as byte as char` chain.
   ["std-law/byte-char-cast-chain", 'fn main() -> i32 {\n  let c = \'d\';\n  let n = c as i32;\n  let up = (n - 32) as byte as char;\n  if up == \'D\' && (\' \' as i32) == 32 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+
+  // ---- bounds-checked element access ----
+  // Out-of-bounds is a checked runtime failure: the access fills the fixed
+  // trap record (kind, index, length, source offset — see ir.ts) and traps.
+  // The TRAP-OOB sentinel below expects the trap and reads the record; its
+  // wantRet carries the expected [index, length]. The record's offset is the
+  // failing access's byte offset in the source, which the CLI turns into
+  // file:line:col — covered by the CLI tests, not duplicated here.
+  // index == length is out of bounds too.
+  ["bounds/oob-get-record", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  a.get(12)\n}\n', "TRAP-OOB", [12, 3]],
+  // A negative index wraps to a huge unsigned value under the i32.ge_u check
+  // and reports the negative value the program computed.
+  ["bounds/negative-index-record", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  let i = 0 - 2;\n  a.get(i)\n}\n', "TRAP-OOB", [-2, 1]],
+  // Popping an empty array is out of bounds (len - 1 wraps), with the record
+  // naming index -1 against length 0.
+  ["bounds/pop-empty-record", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.pop();\n  return 0;\n}\n', "TRAP-OOB", [-1, 0]],
+  // The canonical loop elides its checks (range analysis) and still reads and
+  // writes every element correctly, leak-free.
+  ["bounds/elided-loop-sum", 'fn main() -> i32 {\n  let mut a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < 10 {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  for j in 0..a.len() {\n    s += a.get(j);\n    a.set(j, s);\n  }\n  let mut t = 0;\n  for j in 0..a.len() {\n    t += a.get(j);\n  }\n  return t;\n}\n', "", 165],
+
+  // ---- std second batch: laws the new units are built on ----
+  // The return-struct mutation pattern (deque/pqueue/bitset): a struct
+  // field of Array aliases one backing array, so a helper that mutates via
+  // `set` and returns a fresh struct value advances one shared storage.
+  ["std2/aliasing-return-struct", 'struct D {\n  a: Array[i32],\n  n: i32,\n}\nfn pushB(d: D, v: i32) -> D {\n  d.a.set(d.n, v);\n  let out = D { a: d.a, n: d.n + 1 };\n  out\n}\nfn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(0);\n  a.push(0);\n  let d0 = D { a: a, n: 0 };\n  let d1 = pushB(d0, 42);\n  let d2 = pushB(d1, 7);\n  d2.a.get(0) + d2.a.get(1) + d2.n\n}\n', "", 51],
+  // Byte reassembly into an i64 by shift-and-or (bytesio/bits reads): the
+  // big-endian assembly of 08 07 06 05 04 03 02 01 splits exactly into the
+  // two expected 32-bit halves.
+  ["std2/i64-byte-reassembly", 'fn main() -> i32 {\n  let mut b = bytes_new();\n  b.push(8);\n  b.push(7);\n  b.push(6);\n  b.push(5);\n  b.push(4);\n  b.push(3);\n  b.push(2);\n  b.push(1);\n  let mut v: i64 = 0;\n  let mut i = 0;\n  while i < 8 {\n    v = v << 8 | b.get(i) as i64;\n    i += 1;\n  }\n  let hi = v >> 32 & 0xFFFFFFFFi64;\n  let lo = v & 0xFFFFFFFFi64;\n  if hi != 134678021 {\n    return 0;\n  }\n  if lo != 67305985 {\n    return 0;\n  }\n  1\n}\n', "", 1],
+  // Amortized string += (base64/hex/fmt output building): 1 MiB assembled
+  // from 262144 four-char appends stays fast, exact in length, leak-free.
+  ["std2/string-append-1mib", 'fn main() -> i32 {\n  let mut out = "";\n  let mut i = 0;\n  while i < 262144 {\n    out += "ABCD";\n    i += 1;\n  }\n  out.len() % 2000000\n}\n', "", 1048576],
 ];
 
 function typeEq(a, b) {
@@ -709,6 +741,42 @@ const reds = [];
 for (const [name, src, wantOut, wantRet] of P) {
   if (process.argv[2] && !name.includes(process.argv[2])) { skip++; continue; }
   const c = compile(src);
+  // TRAP-OOB: the probe must trap with kind 1 (index out of bounds) in the
+  // fixed trap record, carrying the expected index and length (wantRet).
+  if (wantOut === "TRAP-OOB") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    let instance;
+    try {
+      instance = await instantiateRho(c.wasm.slice(), () => {});
+      instance.exports.main();
+      red++; reds.push(name);
+      console.log("RED " + name + " — expected a trap, ran clean");
+      continue;
+    } catch (e) {
+      if (instance === undefined || !String(e).includes("unreachable")) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — wrong trap: " + String(e).slice(0, 100));
+        continue;
+      }
+      const view = new DataView(instance.exports.memory.buffer);
+      const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+      const index = view.getInt32(TRAP_RECORD_ADDR + 4, true);
+      const length = view.getUint32(TRAP_RECORD_ADDR + 8, true);
+      const offset = view.getUint32(TRAP_RECORD_ADDR + 12, true);
+      if (kind !== 1 || index !== wantRet[0] || length !== wantRet[1] || offset === 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — record { kind: " + kind + ", index: " + index + ", length: " + length + ", offset: " + offset + " }, want kind 1, index " + wantRet[0] + ", length " + wantRet[1]);
+      } else {
+        green++;
+        console.log("OK  " + name + " — record { index: " + index + ", length: " + length + ", offset: " + offset + " }");
+      }
+      continue;
+    }
+  }
   if (wantOut === "COMPILE-REJECT") {
     if (!c.ok) { green++; console.log("OK  " + name + " (rejected: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 60) : "?") + ")"); }
     else { red++; reds.push(name); console.log("RED " + name + " — expected rejection, compiled fine"); }

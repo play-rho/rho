@@ -1,18 +1,18 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, instantiateRho } from "../src/index.js";
+import { compile, instantiateRho, TRAP_KIND_INDEX_OOB, TRAP_RECORD_ADDR } from "../src/index.js";
 
 /**
  * Inlined element access. Every `arr.get(i)` / `arr.set(i, v)` / `a.len()` /
  * `bytes.get(i)` call site expands in place into the bounds-checked load or
  * store its runtime helper performs — no call per element. The expansion must
  * reproduce the helper exactly: same address arithmetic and load width, same
- * out-of-bounds behavior (the wasm engine traps when the address leaves linear
- * memory, which is the mechanism the helpers rely on), and the same reference
- * counting — the heap-element dup of a word-slot get, the overwritten-element
- * drop of a heap-element set, and the receiver drop of every owned variant,
- * in the helper's order. These tests pin the behavior through real runs (the
- * RC balance verifier and the leak checks guard the RC side) and pin the
+ * bounds check (`i32.ge_u` against the length, the cold path filling the trap
+ * record before `unreachable`), and the same reference counting — the
+ * heap-element dup of a word-slot get, the overwritten-element drop of a
+ * heap-element set, and the receiver drop of every owned variant, in the
+ * helper's order. These tests pin the behavior through real runs (the RC
+ * balance verifier and the leak checks guard the RC side) and pin the
  * demand-driven inclusion through the body count, so a module whose element
  * access is all inlined carries no element-access helper bodies.
  */
@@ -185,7 +185,7 @@ describe("inline element access: values", () => {
     );
   });
 
-  it("far out-of-bounds get traps exactly like the runtime helper's load", async () => {
+  it("far out-of-bounds get traps through the bounds check with a filled trap record", async () => {
     const result = compile(
       `fn main() -> i32 {
         let a: Array[i32] = array_new();
@@ -195,10 +195,17 @@ describe("inline element access: values", () => {
     );
     assert.equal(result.ok, true);
     const instance = await instantiateRho(result.wasm!.slice(), () => {});
-    assert.throws(() => (instance.exports["main"] as () => number)(), /memory access out of bounds/);
+    assert.throws(() => (instance.exports["main"] as () => number)(), /unreachable/);
+    // The record (ir.ts) names the kind, the index, the length and the site's
+    // source offset — everything a host needs for `file:line:col` reporting.
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_INDEX_OOB);
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 100000000);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 8, true), 1);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 12, true) > 0, true);
   });
 
-  it("far out-of-bounds set traps too", async () => {
+  it("far out-of-bounds set traps too, with the record filled", async () => {
     const result = compile(
       `fn main() -> i32 {
         let a: Array[i32] = array_new();
@@ -209,7 +216,11 @@ describe("inline element access: values", () => {
     );
     assert.equal(result.ok, true);
     const instance = await instantiateRho(result.wasm!.slice(), () => {});
-    assert.throws(() => (instance.exports["main"] as () => number)(), /memory access out of bounds/);
+    assert.throws(() => (instance.exports["main"] as () => number)(), /unreachable/);
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_INDEX_OOB);
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 100000000);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 8, true), 1);
   });
 });
 

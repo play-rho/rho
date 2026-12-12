@@ -335,6 +335,47 @@ describe("rho CLI", () => {
       assert.match(result.stderr, /divide by zero/);
     }));
 
+  it("run: an out-of-bounds access reports index, length and file:line:col", () =>
+    inScratch((dir) => {
+      const file = join(dir, "oob.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  return a.get(12);\n}\n");
+      const result = rho("run", file);
+      assert.equal(result.status, 1);
+      // The record's offset resolves against the compiled source: line 6,
+      // column 10, the failing `a.get(12)` expression itself.
+      assert.equal(result.stderr, `error: index 12 out of bounds (length 3) at ${file}:6:10\n`);
+      // A negative index reports the negative value the program computed.
+      const neg = join(dir, "neg.rho");
+      writeFileSync(neg, "fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  let i = 0 - 1;\n  return a.get(i);\n}\n");
+      const negResult = rho("run", neg);
+      assert.equal(negResult.status, 1);
+      assert.equal(negResult.stderr, `error: index -1 out of bounds (length 1) at ${neg}:5:10\n`);
+    }));
+
+  it("run: an out-of-bounds access inside an imported file is reported against that file", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "lib.rho"), "pub fn boom() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  a.get(9)\n}\n");
+      const main = join(dir, "main.rho");
+      writeFileSync(main, 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::boom()\n}\n');
+      const result = rho("run", main);
+      assert.equal(result.status, 1);
+      // The imported file's label is its resolved path, the same way compile
+      // diagnostics in imports are addressed.
+      assert.equal(result.stderr, `error: index 9 out of bounds (length 1) at ${join(dir, "lib.rho")}:4:3\n`);
+    }));
+
+  it("test: a trapping access is a failed test carrying the record's message", () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "oob.test.rho"),
+        '// expect: 0\nfn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  a.get(2)\n}\n',
+      );
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1);
+      assert.match(result.stdout, /✘ oob\.test\.rho — index 2 out of bounds \(length 1\) at oob\.test\.rho:5:3\n/);
+      assert.match(result.stdout, /0 passed, 1 failed\n$/);
+    }));
+
   it("run --wasmtime: exits with main()'s status like the Node.js path, with no experimental warning", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
     inScratch((dir) => {
       const large = join(dir, "large.rho");

@@ -78,6 +78,18 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
   "rho_map_set8f",
   "rho_map_get8f",
   "rho_map_values8f",
+  // Unchecked element access (`getUnchecked`/`setUnchecked` builtins and the
+  // range-analysis-elided sites, renamed before rc-insert runs): the same
+  // receiver law as the checked twins, so they borrow the same way. The blind
+  // `_b` suffix produces `rho_array_get_unchecked_b` and friends, which are the
+  // names the emitter's borrowed-variant table carries.
+  "rho_array_get_unchecked",
+  "rho_array_set_unchecked",
+  "rho_bytes_get_unchecked",
+  "rho_array_get8_unchecked",
+  "rho_array_set8_unchecked",
+  "rho_array_get8f_unchecked",
+  "rho_array_set8f_unchecked",
 ]);
 
 /**

@@ -117,11 +117,14 @@ export interface BuiltinCallInfo {
     | "array_push"
     | "array_pop"
     | "array_get"
+    | "array_get_unchecked"
     | "array_set"
+    | "array_set_unchecked"
     | "array_len"
     | "bytes_new"
     | "bytes_push"
     | "bytes_get"
+    | "bytes_get_unchecked"
     | "bytes_len"
     | "map_new"
     | "map_set"
@@ -3738,12 +3741,29 @@ class Checker {
         this.builtinCalls.set(expr, { kind: "array_get", isMethod: true, typeArgs: [recvType.elem] });
         return recvType.elem;
       }
+      if (methodName === "getUnchecked" && expr.args.length === 1) {
+        // The explicit escape hatch from bounds checking: same shape as get,
+        // but out-of-range access is undefined within the sandbox (the
+        // documentation holds the contract; the checker only pins the shape).
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.getUnchecked index");
+        this.builtinCalls.set(expr, { kind: "array_get_unchecked", isMethod: true, typeArgs: [recvType.elem] });
+        return recvType.elem;
+      }
       if (methodName === "set" && expr.args.length === 2) {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.set index");
         const vt = this.checkExpr(expr.args[1]!, recvType.elem);
         this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.set value");
         this.builtinCalls.set(expr, { kind: "array_set", isMethod: true, typeArgs: [recvType.elem] });
+        return this.ctx.unit;
+      }
+      if (methodName === "setUnchecked" && expr.args.length === 2) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.setUnchecked index");
+        const vt = this.checkExpr(expr.args[1]!, recvType.elem);
+        this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.setUnchecked value");
+        this.builtinCalls.set(expr, { kind: "array_set_unchecked", isMethod: true, typeArgs: [recvType.elem] });
         return this.ctx.unit;
       }
       if (methodName === "len" && expr.args.length === 0) {
@@ -3764,6 +3784,12 @@ class Checker {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.get index");
         this.builtinCalls.set(expr, { kind: "bytes_get", isMethod: true });
+        return this.ctx.i32;
+      }
+      if (methodName === "getUnchecked" && expr.args.length === 1) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.getUnchecked index");
+        this.builtinCalls.set(expr, { kind: "bytes_get_unchecked", isMethod: true });
         return this.ctx.i32;
       }
       if (methodName === "len" && expr.args.length === 0) {

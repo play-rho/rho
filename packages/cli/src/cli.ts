@@ -33,6 +33,9 @@ import {
   locateDiagnostic,
   offsetToLineCol,
   RhoOOM,
+  TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_NONE,
+  TRAP_RECORD_ADDR,
   VERSION,
   Diagnostic,
   ProjectCompileResult,
@@ -230,7 +233,15 @@ function withManifestErrors<T>(body: () => T): T {
 function compileManifestEntry(manifest: Manifest, json?: "json"): ProjectCompileResult {
   const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
   const source = readSource(entryDisplay);
-  const project = compileProject(source, { path: entryDisplay, resolve: diskResolver() });
+  // The display path varies with the working directory (diagnostics print it
+  // relative to the caller); the module's own identity path stays the
+  // manifest-relative entry, so the emitted bytes — the trap record's source
+  // name included — are identical from any directory.
+  const project = compileProject(source, {
+    path: entryDisplay,
+    modulePath: manifest.entry,
+    resolve: diskResolver(),
+  });
   const result = project.result;
   if (result.diagnostics.length > 0) {
     printProjectDiagnostics(result.diagnostics, project.modules, entryDisplay);
@@ -350,16 +361,80 @@ function stdinSource(): () => Uint8Array | null {
 /** What calling a compiled module's `main()` in-process did. */
 type MainRun =
   | { ok: true; ret: unknown; printed: boolean }
-  | { ok: false; kind: "no-main" | "oom"; reason: string };
+  | { ok: false; kind: "no-main" | "oom"; reason: string }
+  | {
+      ok: false;
+      kind: "trap";
+      reason: string;
+      /** The record the module left, when the trap was a checked failure. */
+      trap?: TrapRecord;
+    };
+
+/**
+ * The trap record a module fills just before a checked runtime failure traps
+ * (kind, index, length, and the source offset of the failing access — see the
+ * layout at TRAP_RECORD_ADDR in @play-rho/compiler). Read from the module's
+ * exported memory after the wasm trap unwound; the memory survives the trap.
+ */
+interface TrapRecord {
+  kind: number;
+  index: number;
+  length: number;
+  offset: number;
+}
+
+/** Read the module's trap record, or undefined when there is no memory export. */
+function readTrapRecord(instance: WebAssembly.Instance): TrapRecord | undefined {
+  const memory = instance.exports["memory"];
+  if (!(memory instanceof WebAssembly.Memory)) return undefined;
+  const view = new DataView(memory.buffer);
+  return {
+    kind: view.getUint32(TRAP_RECORD_ADDR, true),
+    index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+    length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+    offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+  };
+}
+
+/**
+ * The message a checked runtime failure reports: the record's own text, plus
+ * the file:line:col the compiler stamped into the record, resolved against the
+ * project's composite source the same way compile diagnostics are. An offset
+ * of 0 (the compiler did not know the site's span, or the host compiled from
+ * source without a path) reports no position.
+ */
+function trapMessage(trap: TrapRecord, project: ProjectCompileResult | undefined, label: string): string {
+  const what =
+    trap.kind === TRAP_KIND_INDEX_OOB
+      ? `index ${trap.index} out of bounds (length ${trap.length})`
+      : `runtime failure (kind ${trap.kind})`;
+  if (
+    project === undefined ||
+    trap.offset <= 0 ||
+    trap.offset >= project.composite.length ||
+    project.composite[trap.offset] === undefined
+  ) {
+    return label === "" ? what : `${what} at ${label}`;
+  }
+  const { module, local } = locateDiagnostic(
+    { severity: "error", message: "", start: trap.offset, end: trap.offset },
+    project.modules,
+  );
+  const fileLabel = module.base === 0 ? label : module.path;
+  const loc = offsetToLineCol(module.source, local.start);
+  return `${what} at ${fileLabel}:${loc.line}:${loc.col}`;
+}
 
 /**
  * Call an instantiated module's `main()` and report what that did. A run that
  * cannot happen — there is no `main` to call — or cannot finish — the
- * allocator hit the memory limit — comes back as `ok: false`; anything else,
- * a wasm trap above all, is thrown, and the callers differ on what that
- * should do to the process. `printed` is read through a getter AFTER `main()`
- * returns (it records whether the module wrote anything to fd 1 along the
- * way, in which case its return value stays quiet).
+ * allocator hit the memory limit, or a checked runtime failure (an
+ * out-of-bounds access) filled the trap record and trapped — comes back as
+ * `ok: false`; anything else, a wasm trap above all, is thrown, and the
+ * callers differ on what that should do to the process. `printed` is read
+ * through a getter AFTER `main()` returns (it records whether the module
+ * wrote anything to fd 1 along the way, in which case its return value stays
+ * quiet).
  */
 function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean): MainRun {
   const main = instance.exports["main"];
@@ -374,6 +449,18 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean):
       // The program allocated beyond the memory limit; a clean runtime
       // error instead of a bare trap.
       return { ok: false, kind: "oom", reason: "out of memory" };
+    }
+    if (err instanceof WebAssembly.RuntimeError) {
+      // The record is write-on-trap and main's entry cleared it, so a
+      // nonzero kind always describes the trap that just ended this call.
+      const trap = readTrapRecord(instance);
+      if (trap !== undefined && trap.kind !== TRAP_KIND_NONE) {
+        const reason =
+          trap.kind === TRAP_KIND_INDEX_OOB
+            ? `index ${trap.index} out of bounds (length ${trap.length})`
+            : `runtime failure (kind ${trap.kind})`;
+        return { ok: false, kind: "trap", reason, trap };
+      }
     }
     throw err;
   }
@@ -689,6 +776,11 @@ async function runOneTest(file: string, wasmtime: boolean): Promise<TestOutcome>
     return { name, passed: false, reason: err instanceof Error ? err.message : String(err) };
   }
   if (!run.ok) {
+    // A checked runtime failure reports the record's message with the same
+    // file:line:col resolution the compile diagnostics use.
+    if (run.kind === "trap" && run.trap !== undefined) {
+      return { name, passed: false, reason: trapMessage(run.trap, project, path) };
+    }
     return { name, passed: false, reason: run.reason };
   }
   if (header.expect !== undefined && String(run.ret) !== header.expect) {
@@ -807,9 +899,12 @@ async function runCommand(): Promise<void> {
     // manifest's entry into target/<name>/<name>.wasm and runs that module.
     let wasm: Uint8Array<ArrayBufferLike>;
     let label: string;
+    // The project the module was compiled from: the trap record's source
+    // offset resolves against its composite source for file:line:col reports.
+    let project: ProjectCompileResult;
     if (input === "") {
       const manifest = enclosingManifest(cmd);
-      const project = compileManifestEntry(manifest);
+      project = compileManifestEntry(manifest);
       wasm = project.result.wasm!;
       label = displayPath(withManifestErrors(() => entryPath(manifest)));
       const out = buildArtifactPath(manifest);
@@ -823,7 +918,7 @@ async function runCommand(): Promise<void> {
       }
     } else {
       const source = readSource(input);
-      const project = compileProject(source, { path: input, resolve: diskResolver() });
+      project = compileProject(source, { path: input, resolve: diskResolver() });
       const result = project.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, project.modules, input);
@@ -868,7 +963,9 @@ async function runCommand(): Promise<void> {
     };
     const run = await runMainBytes(wasm.slice(), writeRaw, stdinSource());
     if (!run.ok) {
-      if (run.kind === "oom") {
+      if (run.kind === "trap" && run.trap !== undefined) {
+        console.error(`error: ${trapMessage(run.trap, project, label)}`);
+      } else if (run.kind === "oom") {
         console.error(run.reason);
       } else {
         console.error(`error: module '${label}' ${run.reason}`);

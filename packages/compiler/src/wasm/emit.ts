@@ -13,6 +13,12 @@
  * - Iterative type-tag-driven disposal walk inside `rho_drop`: dying children
  *   queue on a heap-backed drop stack, so freeing depth is bounded by linear
  *   memory, not by the Wasm call stack
+ * - Bounds-checked element access: every array/bytes get, set and pop compares
+ *   the index against the collection length unsigned and traps through
+ *   `__rho_trap`, which fills the fixed trap record (kind, index, length,
+ *   source offset — see ir.ts) before `unreachable`, so any engine without
+ *   imports leaves a host-readable failure record. The `*_unchecked` twins and
+ *   the range-analysis-elided sites skip the check.
  * - Exported `main` function (when present) and `memory`
  * - A WASI-command `_start` wrapper (when `main` is present) that calls `main`
  *   and relays its result, truncated to 0..255, to the process exit status
@@ -21,7 +27,19 @@
  * Zero Node-only dependencies for browser compatibility.
  */
 
-import { InterpPieceKind, IrBinOp, IrFunc, IrInstr, IrModule, STRING_POOL_BASE } from "../ir.js";
+import {
+  InterpPieceKind,
+  IrBinOp,
+  IrFunc,
+  IrInstr,
+  IrModule,
+  STRING_POOL_BASE,
+  TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_NONE,
+  TRAP_RECORD_ADDR,
+  TRAP_SOURCE_NAME,
+  TRAP_SOURCE_NAME_CAPACITY,
+} from "../ir.js";
 import {
   ARRAY_HEAP_TYPE_TAG,
   ARRAY_TYPE_TAG,
@@ -107,6 +125,7 @@ const OP_I32_GT_S = 0x4a;
 const OP_I32_GT_U = 0x4b;
 const OP_I32_LE_S = 0x4c;
 const OP_I32_GE_S = 0x4e;
+const OP_I32_GE_U = 0x4f;
 
 const OP_I64_EQ = 0x51;
 const OP_I64_NE = 0x52;
@@ -213,6 +232,16 @@ const BLOCK_VOID = 0x40;
 // Fixed global indices
 const GLOBAL_HEAP_PTR = 0;
 const GLOBAL_LIVE_OBJECTS = 1;
+/**
+ * Source offset of the access helper call currently in flight, staged by the
+ * caller (`i32.const offset; global.set`) before any direct call to a checked
+ * element-access helper — the helpers' own bodies cannot know the call site,
+ * so the cold trap path reads the global to fill the record's offset field.
+ * Inlined access sites pass their offset as a `__rho_trap` argument instead
+ * and never touch this global. Write-on-every-checked-helper-call, read
+ * only on the trap path.
+ */
+const GLOBAL_TRAP_OFFSET = 2;
 
 /**
  * Free-list head table: `FREE_LIST_CLASSES` words in the reserved runtime
@@ -298,6 +327,11 @@ const FN_RHO_DROP_CHILD = 39;
  * string's inline payload — see `emitRhoBytesEqBorrowBody`).
  */
 const FN_RHO_BYTES_EQ_BORROW = 40;
+/** `__rho_trap(kind, index, length, offset)`: fill the trap record, then trap. */
+const FN_RHO_TRAP = 41;
+const FN_RHO_ARRAY_GET_UNCHECKED = 42;
+const FN_RHO_ARRAY_SET_UNCHECKED = 43;
+const FN_RHO_BYTES_GET_UNCHECKED = 44;
 
 /**
  * Imported functions come first in the function index space. Every module
@@ -324,7 +358,7 @@ function fidx(ord: number): number {
  * and the emitter's validation pass (a scan of every included body) fails
  * first when a body still references an excluded helper.
  */
-let rtMap = new Int32Array(41).fill(-1); // one entry per `runtimeDefs` entry
+let rtMap = new Int32Array(45).fill(-1); // one entry per `runtimeDefs` entry
 
 function rt(ord: number): number {
   const idx = rtMap[ord];
@@ -3585,12 +3619,73 @@ function emitRhoArrayPushBody(slot: SlotWidth, dropReceiver = true): Uint8Array 
   return w.bytes;
 }
 
-/** Emit `rho_array_pop(a: i32) -> slot`: decrements len, returns data[len], drops a. */
-function emitRhoArrayPopBody(slot: SlotWidth, dropReceiver = true): Uint8Array {
+/**
+ * Emit `__rho_trap(kind: i32, index: i32, length: i32, offset: i32)`: fill the
+ * fixed trap record (ir.ts) with the failing access's operands and source
+ * position, then trap. The kind word goes last, so a host that reads kind != 0
+ * after the trap sees a complete record. One writer serves every trap kind —
+ * the next runtime failure (division by zero, failed cast) reports through the
+ * same record shape and this same helper.
+ */
+function emitRhoTrapBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 4).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 8).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 12).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_UNREACHABLE);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * The bounds check every checked element access performs: load the collection
+ * length (+12, the same slot every collection carries), compare the index
+ * against it with `i32.ge_u` — unsigned, so a negative index wraps to a huge
+ * value and traps too, and index == length is out of bounds as well — and
+ * branch to the cold trap path when the index is past the end. The hot path
+ * stays load-compare-branch-not-taken; the cold path calls `__rho_trap` with
+ * the out-of-bounds kind, the index, the length, and the source offset, which
+ * is either the call site's span start passed as a constant (`offset`) or the
+ * value the caller staged in the g_trap_offset global (`"staged"` — the
+ * shared runtime helpers cannot know their call site).
+ */
+function emitBoundsCheck(w: ByteWriter, idxL: number, recvL: number, offset: number | "staged"): void {
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  w.byte(OP_LOCAL_GET).u32(recvL);
+  w.byte(OP_I32_LOAD).u32(2).u32(12);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(TRAP_KIND_INDEX_OOB);
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  w.byte(OP_LOCAL_GET).u32(recvL);
+  w.byte(OP_I32_LOAD).u32(2).u32(12);
+  if (offset === "staged") {
+    w.byte(OP_GLOBAL_GET).u32(GLOBAL_TRAP_OFFSET);
+  } else {
+    w.byte(OP_I32_CONST).s32(offset);
+  }
+  w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  w.byte(OP_END);
+}
+
+/**
+ * Emit `rho_array_pop(a: i32) -> slot`: decrements len, returns data[len],
+ * drops a. Popping an empty array is out of bounds too (len - 1 wraps), so
+ * the checked body compares the new length against the old one before the
+ * store — the record then reads "index -1 out of bounds (length 0)".
+ */
+function emitRhoArrayPopBody(slot: SlotWidth, dropReceiver = true, checked = true): Uint8Array {
   // param: 0 = a; locals: 1 = newLen (i32), 2 = val (slot width)
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32, valTypeByte(slot.wasm)]));
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(1);
+  if (checked) {
+    // The old length is still in memory (the store below has not run), so the
+    // trap's length operand reads the pre-pop count.
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(12);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD);
   emitSlotLoad(w, slot);
@@ -3602,11 +3697,19 @@ function emitRhoArrayPopBody(slot: SlotWidth, dropReceiver = true): Uint8Array {
   return w.bytes;
 }
 
-/** Emit `rho_array_get(a: i32, i: i32, isHeap: i32) -> slot`. */
-function emitRhoArrayGetBody(slot: SlotWidth, dropReceiver = true): Uint8Array {
+/**
+ * Emit `rho_array_get(a: i32, i: i32, isHeap: i32) -> slot`. The checked body
+ * (the default, shared by the fixed runtime and the `_b` twins) compares the
+ * index against the length before touching memory; the `*_unchecked` bodies
+ * pass `checked = false` and go straight to the load.
+ */
+function emitRhoArrayGetBody(slot: SlotWidth, dropReceiver = true, checked = true): Uint8Array {
   // params: 0 = a, 1 = i, 2 = isHeap; local: 3 = val (slot width)
   const w = new ByteWriter();
   w.raw(encodeLocals([valTypeByte(slot.wasm)]));
+  if (checked) {
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD);
   emitSlotLoad(w, slot);
   w.byte(OP_LOCAL_SET).u32(3);
@@ -3622,10 +3725,13 @@ function emitRhoArrayGetBody(slot: SlotWidth, dropReceiver = true): Uint8Array {
 }
 
 /** Emit `rho_array_set(a: i32, i: i32, v, isHeap: i32)`. */
-function emitRhoArraySetBody(slot: SlotWidth, dropReceiver = true): Uint8Array {
+function emitRhoArraySetBody(slot: SlotWidth, dropReceiver = true, checked = true): Uint8Array {
   // params: 0 = a, 1 = i, 2 = v (slot width), 3 = isHeap; local: 4 = slotAddr
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
+  if (checked) {
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
   if (slot.size === 4) {
     // Overwritten heap element dies; scalars (and every wide slot) need nothing.
@@ -3716,9 +3822,12 @@ function emitRhoBytesPushBody(dropReceiver = true): Uint8Array {
 }
 
 /** Emit `rho_bytes_get(b: i32, i: i32) -> i32`. */
-function emitRhoBytesGetBody(dropReceiver = true): Uint8Array {
+function emitRhoBytesGetBody(dropReceiver = true, checked = true): Uint8Array {
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
+  if (checked) {
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0).byte(OP_LOCAL_SET).u32(2);
   if (dropReceiver) {
     w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
@@ -4609,16 +4718,21 @@ function clamp0To255(w: ByteWriter, dst: number): void {
 // a call into a tiny runtime helper becomes, at emission, an in-place
 // bounds-checked load or store: no call per element. The expansion reproduces
 // the helper body exactly — same address arithmetic and load width, same
-// out-of-bounds behavior (the wasm engine traps when the address leaves linear
-// memory, which is the mechanism the helpers rely on), and precisely the RC
-// operations of the helper it replaces, in the helper's order: the heap-element
-// `rho_dup` of a word-slot get, the overwritten-element drop of a word-slot
-// set, and the receiver drop of every owned variant. The demand-driven
-// inclusion (`collectCalled`) treats an inlined site as calling those helpers
-// directly, so a module whose element access is all inlined carries no helper
-// bodies at all. A site whose IR shape the expander does not recognize keeps
-// the runtime call: `planFunc` decides per call site, and both the inclusion
-// set and the emitter read that one decision, so they can never disagree.
+// bounds check (`i32.ge_u` against the length at +12, branching to the cold
+// `__rho_trap` path with the site's source offset when it fails), and
+// precisely the RC operations of the helper it replaces, in the helper's
+// order: the heap-element `rho_dup` of a word-slot get, the
+// overwritten-element drop of a word-slot set, and the receiver drop of every
+// owned variant. The demand-driven inclusion (`collectCalled`) treats an
+// inlined site as calling those helpers directly, so a module whose element
+// access is all inlined carries no helper bodies at all. A site whose IR shape
+// the expander does not recognize keeps the runtime call: `planFunc` decides
+// per call site, and both the inclusion set and the emitter read that one
+// decision, so they can never disagree.
+//
+// The `*_unchecked` twins (`getUnchecked`/`setUnchecked` builtins, and the
+// sites the range-analysis elision renamed — see bounds.ts) expand the same
+// way minus the check: out-of-range is undefined within the sandbox.
 // ---------------------------------------------------------------------------
 
 /** Which slot layout the accessed collection uses (see the slot law above). */
@@ -4633,7 +4747,9 @@ type ElementAccessShape =
 const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
   ((): [string, ElementAccessShape][] => {
     // (base name, slot) pairs; `_b` borrowed twins share the shape. One body
-    // serves every collection's len (the count sits at +12 on each).
+    // serves every collection's len (the count sits at +12 on each). The
+    // `_unchecked` twins of the get/set/bytes-get bases share the shape too —
+    // `InlineAccess.checked` separates them at the expansion.
     const entries: [string, ElementAccessShape][] = [];
     for (const [base, slot] of [
       ["rho_array_get", "word"],
@@ -4641,6 +4757,7 @@ const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
       ["rho_array_get8f", "f64"],
     ] as [string, AccessSlot][]) {
       entries.push([base, { kind: "get", slot }], [`${base}_b`, { kind: "get", slot }]);
+      entries.push([`${base}_unchecked`, { kind: "get", slot }], [`${base}_unchecked_b`, { kind: "get", slot }]);
     }
     for (const [base, slot] of [
       ["rho_array_set", "word"],
@@ -4648,10 +4765,14 @@ const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
       ["rho_array_set8f", "f64"],
     ] as [string, AccessSlot][]) {
       entries.push([base, { kind: "set", slot }], [`${base}_b`, { kind: "set", slot }]);
+      entries.push([`${base}_unchecked`, { kind: "set", slot }], [`${base}_unchecked_b`, { kind: "set", slot }]);
     }
     for (const base of ["rho_bytes_get", "rho_bytes_len", "rho_array_len", "rho_map_len", "rho_set_len"]) {
       const shape: ElementAccessShape = base.endsWith("get") ? { kind: "getBytes" } : { kind: "len" };
       entries.push([base, shape], [`${base}_b`, shape]);
+      if (base.endsWith("get")) {
+        entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
+      }
     }
     return entries;
   })(),
@@ -4666,10 +4787,38 @@ interface InlineAccess {
   dup: boolean;
   /** The expansion drops the receiver (owned) or an overwritten heap element. */
   drop: boolean;
+  /**
+   * False for the `*_unchecked` helpers: the expansion performs no bounds
+   * check (out-of-range access is undefined within the sandbox). True for
+   * every checked site, whose expansion carries the compare-and-trap prologue.
+   */
+  checked: boolean;
 }
 
 /** Slot width per access-slot name; getBytes and len read no slot width. */
 const SLOT_OF: Record<AccessSlot, SlotWidth> = { word: WORD_SLOT, i64: WIDE_SLOT, f64: F64_SLOT };
+
+/**
+ * Checked access helpers whose bodies can trap without knowing their call
+ * site: before a direct (non-inlined) call to one of these, the emitter stages
+ * the site's source offset in the g_trap_offset global, which the helper's
+ * cold trap path reads to fill the record. The `_b` twins trap the same way.
+ * Unchecked names stage nothing (they cannot trap from the check).
+ */
+const TRAP_STAGE_FUNCS: ReadonlySet<string> = new Set(
+  [
+    "rho_array_get",
+    "rho_array_get8",
+    "rho_array_get8f",
+    "rho_array_set",
+    "rho_array_set8",
+    "rho_array_set8f",
+    "rho_bytes_get",
+    "rho_array_pop",
+    "rho_array_pop8",
+    "rho_array_pop8f",
+  ].flatMap((base) => [base, `${base}_b`]),
+);
 
 /**
  * Per-function emission plan: the element-access call sites that expand in
@@ -4889,6 +5038,7 @@ function planFunc(fn: IrFunc): FnPlan {
   const accessOf = (instr: Extract<IrInstr, { k: "call" }>): InlineAccess | undefined => {
     const shape = ELEMENT_ACCESS.get(instr.func);
     if (shape === undefined) return undefined;
+    const checked = !instr.func.includes("_unchecked");
     const clean = (n: number, convAt = -1, allowed: string[] = []): boolean => {
       if (instr.args.length !== n) return false;
       if (instr.resultConv !== undefined && !(shape.kind === "get" && shape.slot === "word" && instr.resultConv === "bitsf32")) {
@@ -4906,12 +5056,13 @@ function planFunc(fn: IrFunc): FnPlan {
     const owned = instr.borrowRecv !== true;
     switch (shape.kind) {
       case "len":
-        return clean(1) ? { shape, flag: undefined, dup: false, drop: owned } : undefined;
+        // Lengths never fail: no bounds check to elide, so `checked` is false.
+        return clean(1) ? { shape, flag: undefined, dup: false, drop: owned, checked: false } : undefined;
       case "getBytes":
-        return clean(2) ? { shape, flag: undefined, dup: false, drop: owned } : undefined;
+        return clean(2) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
       case "get": {
         if (shape.slot !== "word") {
-          return clean(3) ? { shape, flag: undefined, dup: false, drop: owned } : undefined;
+          return clean(3) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
         }
         if (!clean(3)) return undefined;
         const flag = flagOf(instr.args[2]!);
@@ -4919,16 +5070,16 @@ function planFunc(fn: IrFunc): FnPlan {
         // A dup re-reads the loaded value from its result slot: a site with no
         // result slot stays on the runtime call.
         if (flag === 1 && instr.dst === undefined) return undefined;
-        return { shape, flag, dup: flag === 1, drop: owned };
+        return { shape, flag, dup: flag === 1, drop: owned, checked };
       }
       case "set": {
         if (shape.slot !== "word") {
-          return clean(4) ? { shape, flag: undefined, dup: false, drop: owned } : undefined;
+          return clean(4) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
         }
         if (!clean(4, 2, ["f32bits"])) return undefined;
         const flag = flagOf(instr.args[3]!);
         if (flag !== 0 && flag !== 1) return undefined;
-        return { shape, flag, dup: false, drop: owned || flag === 1 };
+        return { shape, flag, dup: false, drop: owned || flag === 1, checked };
       }
     }
   };
@@ -5001,6 +5152,13 @@ function planFunc(fn: IrFunc): FnPlan {
       }
       if (j >= instrs.length) continue;
       const consumer = instrs[j]!;
+      // A checked element access reads its index and receiver through the
+      // bounds check first, via local.get; a folded operand would sit on the
+      // operand stack below the check while its local was never set, so the
+      // check (and the address math) would read an unset slot. Checked access
+      // sites never take folded operands; unchecked ones fold exactly as
+      // before.
+      if (plan.elementInline.get(consumer)?.checked === true) continue;
       // The consumer's case must run and touch only locals with wasm slots,
       // or the skipped push would leave the value unconsumed.
       const consumerEmits = (foldArg: number): boolean => {
@@ -5096,12 +5254,15 @@ class FuncEmitter {
   private readonly loops: { breakDepth: number; continueDepth: number }[] = [];
   /** The function's inline-access decisions and cleanup pairs. */
   private readonly plan: FnPlan;
+  /** True for `main`: its prologue clears any pending trap record. */
+  private readonly resetTrapRecord: boolean;
 
-  constructor(fn: IrFunc, funcIndices: Map<string, number>, types: TypeTable, plan: FnPlan) {
+  constructor(fn: IrFunc, funcIndices: Map<string, number>, types: TypeTable, plan: FnPlan, resetTrapRecord = false) {
     this.fn = fn;
     this.funcIndices = funcIndices;
     this.types = types;
     this.plan = plan;
+    this.resetTrapRecord = resetTrapRecord;
 
     // Assign Wasm local indices: params first (skipping unit params), then non-param locals.
     let nextIdx = 0;
@@ -5168,6 +5329,12 @@ class FuncEmitter {
 
   emit(): Uint8Array {
     this.w.raw(encodeLocals(this.localTypes));
+    if (this.resetTrapRecord) {
+      // Entry into the program clears any trap record a previous call left
+      // pending: the record is write-on-trap, so a host that re-runs main
+      // (or runs it after an earlier trapped call) never reports a stale one.
+      this.w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_I32_CONST).s32(TRAP_KIND_NONE).byte(OP_I32_STORE).u32(2).u32(0);
+    }
     this.emitList(this.fn.body);
     this.w.byte(OP_END);
     return this.w.bytes;
@@ -5638,7 +5805,20 @@ class FuncEmitter {
           return;
         }
         const calleeIdx = this.funcIndices.get(instr.func);
-        if (calleeIdx === undefined) return;
+        if (calleeIdx === undefined) {
+          // Every user function the reachability walk kept and every runtime
+          // helper `collectCalled` saw has an index; a call that names neither
+          // is an internal bug (a misnamed helper would emit nothing here and
+          // corrupt the operand stack silently).
+          throw new Error(`internal: call to '${instr.func}' has no function index`);
+        }
+        // A checked access helper stages its call site's source offset for the
+        // cold trap path inside the helper (which cannot know the site). Zero
+        // when the lowerer carried no span, so a location is never stale.
+        if (TRAP_STAGE_FUNCS.has(instr.func)) {
+          w.byte(OP_I32_CONST).s32(instr.span?.start ?? 0);
+          w.byte(OP_GLOBAL_SET).u32(GLOBAL_TRAP_OFFSET);
+        }
         const foldArg = this.folds(instr).first;
         for (let i = 0; i < instr.args.length; i++) {
           const idx = this.wIdx(instr.args[i]!);
@@ -5838,6 +6018,13 @@ class FuncEmitter {
     };
     const recv = this.wIdx(instr.args[0]!) ?? fail("receiver");
     const idx = shape.kind === "len" ? 0 : this.wIdx(instr.args[1]!) ?? fail("index");
+    if (inline.checked) {
+      // The bounds check runs before anything else the site does: the cold
+      // path reports the index, the length, and this site's source offset
+      // (span start in the source the compiler was given; 0 when the lowerer
+      // had no span) through __rho_trap, then traps.
+      emitBoundsCheck(w, idx, recv, instr.span?.start ?? 0);
+    }
     const dst = instr.dst === undefined ? undefined : this.wIdx(instr.dst) ?? fail("result");
     const owned = instr.borrowRecv !== true;
     const defer = instr.dst !== undefined && this.plan.deferSet.has(instr);
@@ -5968,13 +6155,13 @@ const RUNTIME_DEPS: number[][] = [
   /* 12 rho_str_len */ [2],
   /* 13 rho_array_new */ [0, 5],
   /* 14 rho_array_push */ [2, 5],
-  /* 15 rho_array_pop */ [2],
-  /* 16 rho_array_get */ [2, 1],
-  /* 17 rho_array_set */ [2],
+  /* 15 rho_array_pop */ [2, 41], // + __rho_trap (the empty-pop bounds check)
+  /* 16 rho_array_get */ [2, 1, 41], // + __rho_trap (the bounds check)
+  /* 17 rho_array_set */ [2, 41],
   /* 18 rho_array_len */ [2],
   /* 19 rho_bytes_new */ [0, 5],
   /* 20 rho_bytes_push */ [2, 5],
-  /* 21 rho_bytes_get */ [2],
+  /* 21 rho_bytes_get */ [2, 41],
   /* 22 rho_bytes_len */ [2],
   /* 23 rho_map_new */ [0, 5],
   /* 24 rho_map_set */ [2, 32, 5, 11, 40],
@@ -5994,6 +6181,10 @@ const RUNTIME_DEPS: number[][] = [
   /* 38 __rho_drop_push */ [],
   /* 39 __rho_drop_child */ [38],
   /* 40 rho_bytes_eq_borrow */ [],
+  /* 41 __rho_trap */ [],
+  /* 42 rho_array_get_unchecked */ [2, 1],
+  /* 43 rho_array_set_unchecked */ [2],
+  /* 44 rho_bytes_get_unchecked */ [2],
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -6055,6 +6246,8 @@ function collectCalled(instrs: IrInstr[], called: Set<string>, elementInline?: M
         if (inline !== undefined) {
           if (inline.dup) called.add("rho_dup");
           if (inline.drop) called.add("rho_drop");
+          // A checked inlined site carries its own compare-and-trap path.
+          if (inline.checked) called.add("__rho_trap");
         } else {
           called.add(instr.func);
         }
@@ -6137,7 +6330,7 @@ function collectConcatNShapes(instrs: IrInstr[], into: Map<string, InterpPieceKi
  * wrapper that calls `main` and relays its result to the process exit status,
  * so engines run it like a command.
  */
-export function emitWasm(module: IrModule): Uint8Array {
+export function emitWasm(module: IrModule, sourcePath?: string): Uint8Array {
   const types = new TypeTable();
   const funcTypeIndices: number[] = [];
   const bodies: Uint8Array[] = [];
@@ -6203,6 +6396,16 @@ export function emitWasm(module: IrModule): Uint8Array {
     // Bytes-key content equality for the hash tables (key mode 2): reads the
     // indirect buffer pointer each Bytes object carries at +20.
     ["rho_bytes_eq_borrow", [I, I], [I], true],
+    // Trap reporting: fills the fixed trap record (ir.ts) with the failing
+    // access's kind, index, length and source offset, then traps. Included
+    // whenever a checked access site (inlined or helper) is in the module.
+    ["__rho_trap", [I, I, I, I], [], false],
+    // Unchecked element access (`getUnchecked`/`setUnchecked` builtins and the
+    // range-analysis-elided sites): the exact bodies the checked helpers had
+    // before bounds checks landed — no compare, no trap path.
+    ["rho_array_get_unchecked", [I, I, I], [I], true],
+    ["rho_array_set_unchecked", [I, I, I, I], [], false],
+    ["rho_bytes_get_unchecked", [I, I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -6289,14 +6492,19 @@ export function emitWasm(module: IrModule): Uint8Array {
   }[] = [
     { name: "rho_array_new8", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(WIDE_SLOT) },
     { name: "rho_array_push8", params: [I, J], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(WIDE_SLOT) },
-    { name: "rho_array_pop8", params: [I], results: [J], calls: ["rho_drop"], body: () => emitRhoArrayPopBody(WIDE_SLOT) },
-    { name: "rho_array_get8", params: [I, I, I], results: [J], calls: ["rho_drop"], body: () => emitRhoArrayGetBody(WIDE_SLOT) },
-    { name: "rho_array_set8", params: [I, I, J, I], results: [], calls: ["rho_drop"], body: () => emitRhoArraySetBody(WIDE_SLOT) },
+    { name: "rho_array_pop8", params: [I], results: [J], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(WIDE_SLOT) },
+    { name: "rho_array_get8", params: [I, I, I], results: [J], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayGetBody(WIDE_SLOT) },
+    { name: "rho_array_set8", params: [I, I, J, I], results: [], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArraySetBody(WIDE_SLOT) },
     { name: "rho_array_new8f", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(F64_SLOT) },
     { name: "rho_array_push8f", params: [I, F], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(F64_SLOT) },
-    { name: "rho_array_pop8f", params: [I], results: [F], calls: ["rho_drop"], body: () => emitRhoArrayPopBody(F64_SLOT) },
-    { name: "rho_array_get8f", params: [I, I, I], results: [F], calls: ["rho_drop"], body: () => emitRhoArrayGetBody(F64_SLOT) },
-    { name: "rho_array_set8f", params: [I, I, F, I], results: [], calls: ["rho_drop"], body: () => emitRhoArraySetBody(F64_SLOT) },
+    { name: "rho_array_pop8f", params: [I], results: [F], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(F64_SLOT) },
+    { name: "rho_array_get8f", params: [I, I, I], results: [F], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayGetBody(F64_SLOT) },
+    { name: "rho_array_set8f", params: [I, I, F, I], results: [], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArraySetBody(F64_SLOT) },
+    // Unchecked wide twins: no check, no trap path.
+    { name: "rho_array_get8_unchecked", params: [I, I, I], results: [J], calls: ["rho_drop"], body: () => emitRhoArrayGetBody(WIDE_SLOT, true, false) },
+    { name: "rho_array_set8_unchecked", params: [I, I, J, I], results: [], calls: ["rho_drop"], body: () => emitRhoArraySetBody(WIDE_SLOT, true, false) },
+    { name: "rho_array_get8f_unchecked", params: [I, I, I], results: [F], calls: ["rho_drop"], body: () => emitRhoArrayGetBody(F64_SLOT, true, false) },
+    { name: "rho_array_set8f_unchecked", params: [I, I, F, I], results: [], calls: ["rho_drop"], body: () => emitRhoArraySetBody(F64_SLOT, true, false) },
     // Wide map values ride 24-byte slots with the value at the same +12
     // offset (see the hash-table layout notes); every helper that walks the
     // table must probe with the matching stride, and the map object records
@@ -6390,13 +6598,18 @@ export function emitWasm(module: IrModule): Uint8Array {
     // the call, so the runtime must not drop it. Every one is included only
     // when the program actually reaches a borrowed call site.
     { name: "rho_array_push8_b", params: [I, J], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(WIDE_SLOT, false) },
-    { name: "rho_array_pop8_b", params: [I], results: [J], calls: [], body: () => emitRhoArrayPopBody(WIDE_SLOT, false) },
-    { name: "rho_array_get8_b", params: [I, I, I], results: [J], calls: [], body: () => emitRhoArrayGetBody(WIDE_SLOT, false) },
-    { name: "rho_array_set8_b", params: [I, I, J, I], results: [], calls: [], body: () => emitRhoArraySetBody(WIDE_SLOT, false) },
+    { name: "rho_array_pop8_b", params: [I], results: [J], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(WIDE_SLOT, false) },
+    { name: "rho_array_get8_b", params: [I, I, I], results: [J], calls: ["__rho_trap"], body: () => emitRhoArrayGetBody(WIDE_SLOT, false) },
+    { name: "rho_array_set8_b", params: [I, I, J, I], results: [], calls: ["__rho_trap"], body: () => emitRhoArraySetBody(WIDE_SLOT, false) },
     { name: "rho_array_push8f_b", params: [I, F], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(F64_SLOT, false) },
-    { name: "rho_array_pop8f_b", params: [I], results: [F], calls: [], body: () => emitRhoArrayPopBody(F64_SLOT, false) },
-    { name: "rho_array_get8f_b", params: [I, I, I], results: [F], calls: [], body: () => emitRhoArrayGetBody(F64_SLOT, false) },
-    { name: "rho_array_set8f_b", params: [I, I, F, I], results: [], calls: [], body: () => emitRhoArraySetBody(F64_SLOT, false) },
+    { name: "rho_array_pop8f_b", params: [I], results: [F], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(F64_SLOT, false) },
+    { name: "rho_array_get8f_b", params: [I, I, I], results: [F], calls: ["__rho_trap"], body: () => emitRhoArrayGetBody(F64_SLOT, false) },
+    { name: "rho_array_set8f_b", params: [I, I, F, I], results: [], calls: ["__rho_trap"], body: () => emitRhoArraySetBody(F64_SLOT, false) },
+    // Unchecked borrowed twins: no check, no trap path.
+    { name: "rho_array_get8_unchecked_b", params: [I, I, I], results: [J], calls: [], body: () => emitRhoArrayGetBody(WIDE_SLOT, false, false) },
+    { name: "rho_array_set8_unchecked_b", params: [I, I, J, I], results: [], calls: [], body: () => emitRhoArraySetBody(WIDE_SLOT, false, false) },
+    { name: "rho_array_get8f_unchecked_b", params: [I, I, I], results: [F], calls: [], body: () => emitRhoArrayGetBody(F64_SLOT, false, false) },
+    { name: "rho_array_set8f_unchecked_b", params: [I, I, F, I], results: [], calls: [], body: () => emitRhoArraySetBody(F64_SLOT, false, false) },
     { name: "rho_map_set8_b", params: [I, I, I, J, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(WIDE_SLOT, false) },
     { name: "rho_map_get8_b", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_alloc", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetBody(WIDE_SLOT, false) },
     { name: "rho_map_set8f_b", params: [I, I, I, F, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(F64_SLOT, false) },
@@ -6463,12 +6676,16 @@ export function emitWasm(module: IrModule): Uint8Array {
     body: (indexOf: (name: string) => number) => Uint8Array;
   }[] = [
     { name: "rho_array_push_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(WORD_SLOT, false) },
-    { name: "rho_array_pop_b", params: [I], results: [I], calls: [], body: () => emitRhoArrayPopBody(WORD_SLOT, false) },
-    { name: "rho_array_get_b", params: [I, I, I], results: [I], calls: ["rho_dup"], body: () => emitRhoArrayGetBody(WORD_SLOT, false) },
-    { name: "rho_array_set_b", params: [I, I, I, I], results: [], calls: ["rho_drop"], body: () => emitRhoArraySetBody(WORD_SLOT, false) },
+    { name: "rho_array_pop_b", params: [I], results: [I], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(WORD_SLOT, false) },
+    { name: "rho_array_get_b", params: [I, I, I], results: [I], calls: ["rho_dup", "__rho_trap"], body: () => emitRhoArrayGetBody(WORD_SLOT, false) },
+    { name: "rho_array_set_b", params: [I, I, I, I], results: [], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArraySetBody(WORD_SLOT, false) },
     { name: "rho_array_len_b", params: [I], results: [I], calls: [], body: () => emitRhoCollectionLenBody(false) },
     { name: "rho_bytes_push_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoBytesPushBody(false) },
-    { name: "rho_bytes_get_b", params: [I, I], results: [I], calls: [], body: () => emitRhoBytesGetBody(false) },
+    { name: "rho_bytes_get_b", params: [I, I], results: [I], calls: ["__rho_trap"], body: () => emitRhoBytesGetBody(false) },
+    // Unchecked borrowed twins: no check, no trap path.
+    { name: "rho_array_get_unchecked_b", params: [I, I, I], results: [I], calls: ["rho_dup"], body: () => emitRhoArrayGetBody(WORD_SLOT, false, false) },
+    { name: "rho_array_set_unchecked_b", params: [I, I, I, I], results: [], calls: [], body: () => emitRhoArraySetBody(WORD_SLOT, false, false) },
+    { name: "rho_bytes_get_unchecked_b", params: [I, I], results: [I], calls: [], body: () => emitRhoBytesGetBody(false, false) },
     { name: "rho_bytes_len_b", params: [I], results: [I], calls: [], body: () => emitRhoCollectionLenBody(false) },
     { name: "rho_map_set_b", params: [I, I, I, I, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(WORD_SLOT, false) },
     { name: "rho_map_get_b", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_alloc", "rho_dup", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetBody(WORD_SLOT, false) },
@@ -6793,6 +7010,10 @@ export function emitWasm(module: IrModule): Uint8Array {
     emitRhoDropPushBody,
     emitRhoDropChildBody,
     emitRhoBytesEqBorrowBody,
+    emitRhoTrapBody,
+    () => emitRhoArrayGetBody(WORD_SLOT, true, false),
+    () => emitRhoArraySetBody(WORD_SLOT, true, false),
+    () => emitRhoBytesGetBody(true, false),
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");
@@ -7007,9 +7228,11 @@ export function emitWasm(module: IrModule): Uint8Array {
   const memPayload = new ByteWriter();
   memPayload.u32(1).byte(0x00).u32(1);
 
-  // Global section: g_heap_ptr (mut i32 = heapStart), g_live_objects (mut i32 = 0)
+  // Global section: g_heap_ptr (mut i32 = heapStart), g_live_objects (mut i32 = 0),
+  // g_trap_offset (mut i32 = 0, the staged source offset a checked access
+  // helper's trap path reads)
   const globalPayload = new ByteWriter();
-  globalPayload.u32(2);
+  globalPayload.u32(3);
   // Global 0: g_heap_ptr
   globalPayload
     .byte(ValType.I32)
@@ -7018,6 +7241,13 @@ export function emitWasm(module: IrModule): Uint8Array {
     .s32(module.heapStart)
     .byte(OP_END);
   // Global 1: g_live_objects
+  globalPayload
+    .byte(ValType.I32)
+    .byte(0x01) // mutable
+    .byte(OP_I32_CONST)
+    .s32(0)
+    .byte(OP_END);
+  // Global 2: g_trap_offset
   globalPayload
     .byte(ValType.I32)
     .byte(0x01) // mutable
@@ -7044,9 +7274,11 @@ export function emitWasm(module: IrModule): Uint8Array {
     exportPayload.name(exp.name).byte(exp.kind).u32(exp.index);
   }
 
-  // Code section: runtime helpers + user functions (+ the `_start` wrapper)
+  // Code section: runtime helpers + user functions (+ the `_start` wrapper).
+  // main's prologue clears the trap record, so every entry into the program —
+  // direct `main` export or the `_start` wrapper — starts with nothing pending.
   for (const fn of keptFuncs) {
-    const emitter = new FuncEmitter(fn, funcIndices, types, plans.get(fn)!);
+    const emitter = new FuncEmitter(fn, funcIndices, types, plans.get(fn)!, fn.name === "main");
     emitter.allFuncs = allFuncs;
     emitter.runtimeWithResult = runtimeWithResult;
     emitter.concatNArities = concatNArities;
@@ -7082,13 +7314,39 @@ export function emitWasm(module: IrModule): Uint8Array {
   }
   out.section(SectionId.Code, codePayload.bytes);
 
-  // Data section: string literal pool at STRING_POOL_BASE (only if non-empty)
+  // Data section: the string literal pool at STRING_POOL_BASE (only if
+  // non-empty), then the entry source path at TRAP_SOURCE_NAME (see ir.ts) —
+  // a u32 byte count, then the UTF-8 bytes, so a host reading the trap record
+  // can label the location even without the source. A path longer than the
+  // region's capacity, or no path at all, emits no segment: the memory
+  // zero-initializes, which reads as count 0 (unknown).
+  const dataSegments: { addr: number; bytes: number[] }[] = [];
   if (module.stringPool.bytes.length > 0) {
+    dataSegments.push({ addr: STRING_POOL_BASE, bytes: module.stringPool.bytes });
+  }
+  if (sourcePath !== undefined) {
+    const encoded = new TextEncoder().encode(sourcePath);
+    if (encoded.length <= TRAP_SOURCE_NAME_CAPACITY) {
+      // Fixed-width little-endian byte count first (a host reads one
+      // getUint32), then the UTF-8 bytes, no trailing NUL.
+      const nameBytes = [
+        encoded.length & 0xff,
+        (encoded.length >>> 8) & 0xff,
+        (encoded.length >>> 16) & 0xff,
+        (encoded.length >>> 24) & 0xff,
+        ...encoded,
+      ];
+      dataSegments.push({ addr: TRAP_SOURCE_NAME, bytes: nameBytes });
+    }
+  }
+  if (dataSegments.length > 0) {
     const dataPayload = new ByteWriter();
-    dataPayload.u32(1); // 1 active segment
-    dataPayload.byte(0x00); // memory index 0, active
-    dataPayload.byte(OP_I32_CONST).s32(STRING_POOL_BASE).byte(OP_END);
-    dataPayload.u32(module.stringPool.bytes.length).raw(module.stringPool.bytes);
+    dataPayload.u32(dataSegments.length); // active segments
+    for (const seg of dataSegments) {
+      dataPayload.byte(0x00); // memory index 0, active
+      dataPayload.byte(OP_I32_CONST).s32(seg.addr).byte(OP_END);
+      dataPayload.u32(seg.bytes.length).raw(seg.bytes);
+    }
     out.section(SectionId.Data, dataPayload.bytes);
   }
 

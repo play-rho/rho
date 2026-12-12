@@ -7,6 +7,7 @@ import { parse, ParseResult } from "./parser.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
 import { eliminateTailRecursion } from "./tailrec.js";
+import { elideBoundsChecks } from "./bounds.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm } from "./wasm/emit.js";
 import { Diagnostic, makeError, makeSpan } from "./span.js";
@@ -94,19 +95,24 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
 
 /**
  * The post-check tail shared by `compile` and `compileProject`: lower to IR,
- * tail-call optimize, insert RC, verify the balance, emit Wasm. The verifier
- * must stay silent on anything that just went through `insertRc` — its failure
- * branch is the internal-bug tripwire that maps to E0900 diagnostics.
+ * tail-call optimize, elide the bounds checks the range analysis can prove,
+ * insert RC, verify the balance, emit Wasm. The verifier must stay silent on
+ * anything that just went through `insertRc` — its failure branch is the
+ * internal-bug tripwire that maps to E0900 diagnostics.
  */
 function compileChecked(
   checked: CheckResult,
-  opts: { tailCallOpt?: boolean } | undefined,
+  opts: { tailCallOpt?: boolean; path?: string; modulePath?: string } | undefined,
   forcedRcVerify?: RcVerifyResult, // test-only
 ): CompileResult {
   const ir = lowerModule(checked);
   if (opts?.tailCallOpt !== false) {
     eliminateTailRecursion(ir);
   }
+  // Elision runs before rc-insert: the shapes it matches are the lowerer's,
+  // and rc-insert treats the renamed `*_unchecked` calls like any other
+  // element access when picking borrowed variants.
+  elideBoundsChecks(ir);
   insertRc(ir);
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
@@ -119,7 +125,7 @@ function compileChecked(
     };
   }
 
-  const wasm = emitWasm(ir);
+  const wasm = emitWasm(ir, opts?.modulePath ?? opts?.path);
   return {
     ok: true,
     wasm,
@@ -255,4 +261,14 @@ export type {
   FnCallInfo,
   MethodValueInfo,
 } from "./checker.js";
+export { elideBoundsChecks } from "./bounds.js";
+export {
+  STRING_POOL_BASE,
+  TRAP_RECORD_ADDR,
+  TRAP_RECORD_SIZE,
+  TRAP_KIND_NONE,
+  TRAP_KIND_INDEX_OOB,
+  TRAP_SOURCE_NAME,
+  TRAP_SOURCE_NAME_CAPACITY,
+} from "./ir.js";
 export type { IrModule, IrFunc, IrInstr, IrLocal } from "./ir.js";

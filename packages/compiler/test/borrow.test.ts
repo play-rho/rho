@@ -215,6 +215,14 @@ describe("borrow: IR shape of the selection", () => {
         for v in a {
           s += v;
         }
+        // A body that pushes keeps the sequence read checked (the range
+        // analysis cannot prove the length stable), and the checked get still
+        // borrows its receiver.
+        let mut w = 0;
+        for v in a {
+          a.push(v);
+          w += v;
+        }
         let m: Map[i32, i32] = map_new();
         m.set(3, 4);
         for k in m.keys() {
@@ -232,6 +240,10 @@ describe("borrow: IR shape of the selection", () => {
         b.push(6);
         for r in b {
           s += r as i32;
+        }
+        for r in b {
+          b.push(r);
+          w += r as i32;
         }
         return s;
       }

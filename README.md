@@ -390,6 +390,22 @@ Works today:
   elements are restricted to `string`, `i32`, `i64`, `byte`, `char`, `bool` and `Bytes` — Array
   elements and Map values hold any type, including `i64` and `f64`; `Map.keys()` and
   `Map.values()` return snapshot arrays; `Bytes`
+- Bounds-checked element access: every `a.get(i)` / `a.set(i, v)` / `b.get(i)` and `pop`
+  compares the index against the collection's length, and an index past the end — or a
+  negative one — fills a fixed trap record (kind, index, length, and the failing site's
+  source offset; the layout lives at `TRAP_RECORD_ADDR` in `packages/compiler/src/ir.ts`)
+  before trapping. `rho run` and `rho test` read the record after a wasm trap and print
+  `error: index 12 out of bounds (length 3) at demo.rho:6:10`; any other engine reads the
+  same record from the exported memory (fixed address, the kind word doubles as the
+  pending flag, `main`'s entry clears it) and resolves the offset against the source it
+  compiled. `pop` on an empty array is out of bounds the same way
+- Where a loop provably reads in range — the canonical `for i in 0..a.len() { ... a.get(i)
+  ... a.set(i, v) ... }` shape, a `while` over a snapshotted length, and `for x in a`
+  bodies that cannot reach the sequence — the compiler drops the checks itself
+- `getUnchecked`/`setUnchecked` on `Array[T]` (`getUnchecked` on `Bytes`) are the explicit
+  escape hatch for hot loops the analysis cannot prove: same shapes as `get`/`set`, no
+  check emitted, and out-of-range is undefined within the sandbox — it may read garbage,
+  corrupt the heap, or trap, so the record carries nothing reliable for such a trap
 - `weak[T]` with `weak_new` and `weak_upgrade`
 - String concatenation with `+`, interpolation `"${expr}"` for the primitive types,
   string equality and `.len()`. In literals `\xNN` spells the Latin-1 scalar re-encoded

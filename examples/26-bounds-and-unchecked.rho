@@ -1,0 +1,30 @@
+// title: Bounds checks and the unchecked hatch
+// expect: 56
+
+// Every a.get(i) / a.set(i, v) / b.get(i) is bounds-checked: an index past
+// the end, or negative, traps with a rho file, line and column (rho run
+// prints it from the trap record). Loops the compiler proves in range run
+// without the check. getUnchecked/setUnchecked are the explicit escape
+// hatch for hot loops it cannot prove — like the one below, whose length
+// is re-read on every iteration: out of range they read garbage, corrupt
+// the heap, or trap, undefined inside the sandbox.
+fn main() -> i32 {
+  let mut a: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 8 {
+    a.push(i);
+    i += 1;
+  }
+  // This loop's index is the bare counter over 0..a.len(), so the
+  // compiler drops the checks itself.
+  for j in 0..a.len() {
+    a.set(j, a.get(j) * 2);
+  }
+  let mut s = 0;
+  let mut j = 0;
+  while j < a.len() {
+    s += a.getUnchecked(j);
+    j += 1;
+  }
+  s
+}

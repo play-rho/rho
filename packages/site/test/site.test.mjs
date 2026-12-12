@@ -116,7 +116,7 @@ describe("built website", () => {
     // data (the tour cards' sources and the playground dropdown), so these
     // budgets track the example set, not the compiler.
     const gzipKb = (file) => gzipSync(readFileSync(join(DIST, "assets", file))).length / 1024;
-    assert.ok(gzipKb("landing.js") < 20, "landing.js grew past its budget");
+    assert.ok(gzipKb("landing.js") < 21, "landing.js grew past its budget");
     // 160: the playground carries CodeMirror 6 (state, view, commands,
     // language, autocomplete, lint — the editor is the product on this page),
     // the language services shared with the LSP (the pure analysis of
@@ -145,7 +145,13 @@ describe("built website", () => {
     // plan that also drives the demand-driven inclusion set, plus the
     // single-consumer local.set/local.get fold; emitted modules shrink in
     // exchange (fir 3793 -> 3477 bytes, luma 3476 -> 3221, mandel 751 -> 539).
-    assert.ok(gzipKb("compiler.js") < 84, "compiler.js grew past its budget");
+    // 84 -> 86, landing 20 -> 21: bounds-checked element access — the
+    // compare-and-trap at every array/bytes/pop access, the trap-record
+    // writer and the source-name region, the unchecked builtins' plumbing,
+    // and the conservativeness-exclusion pass that elides checks for
+    // provably-in-bounds loops. The compiler pays ~2 KB so every module is
+    // memory-safe at its own access sites.
+    assert.ok(gzipKb("compiler.js") < 86, "compiler.js grew past its budget");
   });
 });
 

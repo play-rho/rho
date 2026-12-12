@@ -242,7 +242,17 @@ export type IrInstr =
    * callee neither takes nor drops the reference, and the caller keeps the
    * receiver local's ownership unchanged.
    */
-  | { k: "call"; dst?: number; func: string; args: number[]; argConv?: (IrArgConv | undefined)[]; resultConv?: IrArgConv | undefined; borrowRecv?: boolean }
+  | { k: "call"; dst?: number; func: string; args: number[]; argConv?: (IrArgConv | undefined)[]; resultConv?: IrArgConv | undefined; borrowRecv?: boolean;
+      /**
+       * Source span of the call expression, when the lowering carried one.
+       * Set today on the element-access calls (`rho_array_get`/`rho_array_set`/
+       * `rho_bytes_get` and the unchecked twins): the emitter writes the span's
+       * start offset into the trap record's path when a bounds check fails, so
+       * a host can report the failing access as file:line:col. Absent on calls
+       * the lowerer built without an expression (snapshot loops' internals,
+       * RC-inserted rewrites carry it through untouched).
+       */
+      span?: Span }
   /**
    * Call a function value: `callee` is a local holding a closure object; the
    * table slot is read from env+12 into `slot` by the lowerer and pushed as
@@ -320,6 +330,13 @@ export interface IrModule {
   };
   /** Absolute linear-memory offset where the bump allocator starts. */
   heapStart: number;
+  /**
+   * Display path of the entry source, when the caller gave one (`rho run
+   * file.rho`, `rho build`). Emitted into the fixed source-name region
+   * (TRAP_SOURCE_NAME) so a host reading the trap record can label the
+   * location; hosts that compiled from a string without a path see count 0.
+   */
+  sourcePath?: string;
 }
 
 /**
@@ -345,6 +362,15 @@ export interface IrModule {
  *    3824..3836 drop-stack state: the disposal walk's stack base address
  *               (0 = never reserved), live entry count and entry capacity
  *               (see wasm/emit.ts)
+ *    3840..3864 trap record: written only when a checked runtime failure
+ *               (out-of-bounds element access today) is about to trap —
+ *               layout below (see TRAP_RECORD_ADDR)
+ *    3864..3904 reserved for future trap-record fields
+ *    3904..4096 source name: a u32 byte count, then the UTF-8 bytes of the
+ *               entry source path the compiler was given (no trailing NUL).
+ *               A path longer than the 188-byte capacity, or no path at all,
+ *               leaves the count 0 (the memory zero-initializes, so a module
+ *               that emits no segment reads the same). See TRAP_SOURCE_NAME.
  *
  * The stdio scratch and the formatter area live between a call into the module
  * and the host call it makes; the stdin queue is the one runtime area that
@@ -352,6 +378,46 @@ export interface IrModule {
  * line by line, so bytes arriving in one chunk stay available to later calls.
  */
 export const STRING_POOL_BASE = 4096;
+
+/**
+ * Base address of the trap record, a small fixed region every host can read
+ * after a wasm trap to learn what failed and where. The pending flag is the
+ * kind word itself: 0 means nothing is pending, a nonzero kind means the
+ * record was fully written just before the `unreachable` that trapped. The
+ * word order below is written index/length/offset-first and kind last, so a
+ * host that reads kind != 0 sees a complete record.
+ *
+ *   +0  kind:   0 = none pending, 1 = index out of bounds
+ *               (future kinds share the shape: one kind word, three operands)
+ *   +4  index:  i32 — the offending index as the bits the program computed
+ *               (a negative index reads back negative through Int32)
+ *   +8  length: u32 — the collection length the check compared against
+ *  +12  offset: u32 — 0-based byte offset of the failing access in the source
+ *               the compiler was given (the composite source for multi-file
+ *               programs); 0 = the compiler did not know the site's span
+ *  +16/+20     reserved, never written today
+ *
+ * The record is write-on-trap: nothing resets it during a run. `main`'s
+ * prologue stores kind 0 at entry, so a host that calls main again never sees
+ * a stale record, and a host that inspects the record after a trap sees the
+ * trap that ended that call. A host resolves the offset to a file:line:col
+ * against the source it compiled (the compiler has no source text at emit
+ * time, so line/col are the host's job — `offsetToLineCol` in span.ts).
+ */
+export const TRAP_RECORD_ADDR = 3840;
+/** Record size in bytes (six u32 words: kind, index, length, offset, 2 reserved). */
+export const TRAP_RECORD_SIZE = 24;
+/** Trap kinds. Zero is "nothing pending"; the writer stores the kind last. */
+export const TRAP_KIND_NONE = 0;
+export const TRAP_KIND_INDEX_OOB = 1;
+/**
+ * Base address of the source-name region (see the layout table above): a u32
+ * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry
+ * source path. Capacity is TRAP_SOURCE_NAME_CAPACITY bytes; longer paths are
+ * reported as count 0 (unknown), and so is a compile that got no path.
+ */
+export const TRAP_SOURCE_NAME = 3904;
+export const TRAP_SOURCE_NAME_CAPACITY = 188;
 
 
 export function isHeapLocal(local: IrLocal): boolean {
