@@ -1,14 +1,18 @@
 /**
  * Integration tests for the JSON demo under `demo/`.
  *
+ * The engine lives in std/json.rho since the std promotion; the demo
+ * programs are its CLI shells.
+ *
  * Covers, in order:
  * 1. `demo/main.rho` and `demo/json.test.rho` compile as multi-file
- *    projects, honor their `// expect:` / `// expect-print:` headers and
- *    leave no heap objects behind.
- * 2. Every `.rho` file under `demo/` is formatter-clean.
+ *    projects (over std/json.rho), honor their `// expect:` /
+ *    `// expect-print:` headers and leave no heap objects behind.
+ * 2. Every touched `.rho` source (std/json.rho included) is
+ *    formatter-clean.
  * 3. The same programs run under `rho run --wasmtime` (the CLI on PATH).
  * 4. A seeded number fuzz: ~250 generated and hand-picked numeric inputs
- *    are parsed by the rho library and re-serialized; each printed form is
+ *    are parsed by the std library and re-serialized; each printed form is
  *    checked bit-for-bit against what Node's own JSON.parse/Number give,
  *    and reparsed by JSON.parse to confirm the printed form is valid
  *    round-tripping JSON.
@@ -24,7 +28,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import {
-  compile,
   compileProject,
   format,
   instantiateRho,
@@ -32,9 +35,10 @@ import {
 
 const demoDir = fileURLToPath(new URL("../demo/", import.meta.url));
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
+const stdDir = join(rootDir, "std");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 
-const jsonSource = () => readFileSync(join(demoDir, "json.rho"), "utf8");
+const jsonSource = () => readFileSync(join(stdDir, "json.rho"), "utf8");
 
 /** A compileProject resolver reading imports from disk, like the CLI. */
 function diskResolver() {
@@ -115,15 +119,15 @@ describe("json demo programs", () => {
     });
   }
 
-  it("demo/*.rho are formatter-clean", () => {
+  it("the demo programs and std/json.rho are formatter-clean", () => {
     for (const file of [
-      "json.rho",
-      "main.rho",
-      "json.test.rho",
-      "bench-json.rho",
-      "bench-build.rho",
+      join(stdDir, "json.rho"),
+      join(demoDir, "main.rho"),
+      join(demoDir, "json.test.rho"),
+      join(demoDir, "bench-json.rho"),
+      join(demoDir, "bench-build.rho"),
     ]) {
-      const source = readFileSync(join(demoDir, file), "utf8");
+      const source = readFileSync(file, "utf8");
       assert.equal(format(source), source, `${file} is not formatter-clean`);
     }
   });
@@ -182,10 +186,10 @@ function pushCaseLines(cases) {
       .map((ch) => (ch === " " ? "' '" : `'${ch}'`))
       .join(", ");
     lines.push(`  c28(f, ${args});`);
-    lines.push("  let r = parse(f);");
+    lines.push("  let r = json::parse(f);");
     lines.push("  match r {");
     lines.push("    Result::Ok(v) => {");
-    lines.push("      let text = serialize(v);");
+    lines.push("      let text = json::serialize(v);");
     lines.push("      printAscii(text);");
     lines.push('      println("");');
     lines.push("    },");
@@ -284,21 +288,23 @@ describe("json number fuzz vs Node", () => {
   const cases = fuzzCases();
 
   it(`parses and re-serializes ${cases.length} cases bit-exactly`, async () => {
-    // The library without its demo section, plus the generated driver.
-    const lib = jsonSource();
-    const cut = lib.indexOf("// ----------------------------------------------------------------- demo --");
-    assert.ok(cut > 0, "demo section marker not found in json.rho");
-    const source = lib.slice(0, cut) + "\n" + pushCaseLines(cases) + "\n";
-    const compiled = compile(source);
+    // The generated driver is the root program and imports std/json.rho;
+    // the library's `pub` stays inert there (public-surface notation), the
+    // way every consumer of the unit compiles it.
+    const driver = 'import "./json.rho";\n\n' + pushCaseLines(cases) + "\n";
+    const project = compileProject(driver, {
+      path: join(stdDir, "fuzz_driver.rho"),
+      resolve: diskResolver(),
+    });
     assert.equal(
-      compiled.ok,
+      project.result.ok,
       true,
-      `fuzz program failed to compile:\n${compiled.diagnostics
+      `fuzz program failed to compile:\n${project.result.diagnostics
         .map((d) => d.message)
         .join("\n")}`,
     );
     const stdout = { text: "" };
-    const instance = await instantiateRho(compiled.wasm.slice(), (chunk, fd) => {
+    const instance = await instantiateRho(project.result.wasm.slice(), (chunk, fd) => {
       if (fd === 1) stdout.text += chunk;
     });
     assert.equal(instance.exports.main(), 0);
@@ -349,12 +355,88 @@ describe("json demo measurements (reported, not asserted hard)", () => {
   it("compile time, wasm size, and the ~55 KB parse microbench", async () => {
     const report = [];
 
+    // The unit's full public surface, compiled as a program importing it:
+    // the touch-all driver keeps every public function reachable, so the
+    // size is the whole-API number with nothing tree-shaken away.
+    const apiDriver = `import "./json.rho";
+
+fn docOf(s: string) -> Bytes {
+  let b = bytes_new();
+  for c in s {
+    b.push(c as i32);
+  }
+  b
+}
+
+fn main() -> i32 {
+  let doc = docOf("[1, -2.5e3, null, false, {\\"k\\": \\"v\\", \\"n\\": 9223372036854775807}]");
+  let mut n = 0;
+  match json::parse(doc) {
+    Result::Ok(v) => {
+      n += json::depth(v);
+      n += json::arrLen(v);
+      n += json::memberCount(v);
+      if json::isNull(v) { n += 1; }
+      match json::at(v, 0) {
+        Option::Some(x) => { n += json::depth(x); }
+        Option::None => {}
+      }
+      match json::memberAt(v, 1) {
+        Option::Some(m) => { n += m.key.len(); n += json::depth(m.val); }
+        Option::None => {}
+      }
+      match json::findMember(v, docOf("n")) {
+        Option::Some(x) => { n += json::depth(x); }
+        Option::None => {}
+      }
+      match json::asBool(v) {
+        Option::Some(b) => { if b { n += 1; } }
+        Option::None => {}
+      }
+      match json::asInt(v) {
+        Option::Some(i) => { n += i as i32; }
+        Option::None => {}
+      }
+      match json::asFloat(v) {
+        Option::Some(f) => { if f != 0.0 { n += 1; } }
+        Option::None => {}
+      }
+      match json::asStr(v) {
+        Option::Some(s) => { n += s.len(); }
+        Option::None => {}
+      }
+      if json::equal(v, v) { n += 1; }
+      n += json::serialize(v).len();
+    }
+    Result::Err(e) => {
+      n += json::errMsg(e).len();
+      n += json::errPos(e);
+    }
+  }
+  n += json::bytesCompare(doc, doc);
+  if json::bytesEqual(doc, doc) { n += 1; }
+  n
+}
+`;
     const t0 = performance.now();
-    const single = compile(jsonSource());
+    const api = compileProject(apiDriver, {
+      path: join(stdDir, "api_driver.rho"),
+      resolve: diskResolver(),
+    });
     const compileMs = performance.now() - t0;
-    assert.equal(single.ok, true);
-    report.push(`compile demo/json.rho: ${compileMs.toFixed(1)} ms`);
-    report.push(`wasm size (library): ${single.wasm.length.toLocaleString("en-US")} bytes`);
+    assert.equal(
+      api.result.ok,
+      true,
+      `api driver failed to compile:\n${api.result.diagnostics
+        .map((d) => d.message)
+        .join("\n")}`,
+    );
+    report.push(
+      `compile std/json.rho (touch-all driver): ${compileMs.toFixed(1)} ms`,
+    );
+    report.push(
+      `wasm size (full public API): ${api.result.wasm.length.toLocaleString("en-US")} bytes`,
+    );
 
     const tB0 = performance.now();
     const bench = compileProject(readFileSync(join(demoDir, "bench-json.rho"), "utf8"), {

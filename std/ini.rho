@@ -1,61 +1,66 @@
-// initool — an INI parser and a normalized-INI writer, written in rho.
+// ini — an INI parser and writers (JSON document, normalized INI),
+// written in rho. The engine demo/initool pinned, promoted unchanged.
 //
-// Two programs share this library:
+// GRAMMAR. Line-based. A record is one line; callers that read text
+// lines normalize CRLF, and the parser also accepts a `\r` before the
+// line end for callers that hand it raw bytes. Blank lines separate
+// nothing and are skipped. Comments are whole-line only: a line whose
+// first non-space byte is `;` or `#`. A `;` or `#` inside a key or value
+// is data, which is why values that START with `;`, `#` or `[` must be
+// quoted on output to survive the round trip.
 //
-//   rho run demo/initool/main.rho  < file.ini   # INI  -> JSON
-//   rho run demo/initool/wmain.rho < file.ini   # INI  -> normalized INI
+// SECTIONS. `[name]` alone on its line; the name is trimmed and must be
+// non-empty; nothing may follow the `]`. Reopening a section merges into
+// it, keeping its first position.
 //
-// The JSON document maps section name to an object of key to value;
-// keys before any section header land under the name "" (always first,
-// since they can only precede other sections). Values are strings,
-// never coerced. On malformed input the parsers return a message with
-// the 1-based line and byte column of the offending byte; mains turn
-// that into one stderr line and exit status 1, with stdout empty.
+// KEYS. Text up to the first `=`, trimmed, non-empty. A line with no `=`
+// is an error. Duplicate keys within a section: the LAST value wins and
+// the FIRST position is kept — the same canonical law std/json applies
+// to object members.
 //
-// LAWS
-// - Line-based. A record is one line; `read_line` already normalized
-//   CRLF, and the parser also accepts a `\r` before the line end for
-//   callers that hand it raw bytes. Blank lines separate nothing and
-//   are skipped; trailing blank lines never reach the parser (the
-//   shared reader drops them — see jsonout::readAllLines).
-// - Comments are whole-line only: a line whose first non-space byte is
-//   `;` or `#`. A `;` or `#` inside a key or value is data, which is
-//   why values that START with `;`, `#` or `[` must be quoted on
-//   output to survive the round trip.
-// - Sections: `[name]` alone on its line; the name is trimmed and must
-//   be non-empty; nothing may follow the `]`. Reopening a section
-//   merges into it, keeping its first position.
-// - Keys: text up to the first `=`, trimmed, non-empty. A line with no
-//   `=` is an error. Duplicate keys within a section: the LAST value
-//   wins and the FIRST position is kept — the same canonical law
-//   demo/json.rho applies to object members.
-// - Values, after trimming leading spaces: a `"..."` form where the
-//   escapes \n, \t, \r, \" and \\ unescape and any OTHER backslash
-//   sequence is literal data (so Windows-style paths in quotes
-//   survive), a `'...'` form with no escape processing at all, or raw
-//   text to the end of the line with trailing spaces trimmed (leading
-//   spaces were already consumed). `key=` is the empty value. Nothing
-//   after a closing quote but spaces is an error.
-// - The writer emits the normalized form: keys and section names raw
-//   (they were trimmed at parse), one blank-free `key = value` per
-//   line, sections in first-seen order. A value is written raw when
-//   provably safe — printable, no `"`, `\`, `;`, `#`, `[`, no
-//   leading/trailing space — and quoted otherwise, with `"` and `\`
-//   escaped and the escaped characters written as their escapes. The
-//   round trip parseIni(writeIni(parseIni(x))) yields the same
-//   document, byte for byte through main's JSON output.
+// VALUES, after trimming leading spaces: a `"..."` form where the
+// escapes \n, \t, \r, \" and \\ unescape and any OTHER backslash
+// sequence is literal data (so Windows-style paths in quotes survive), a
+// `'...'` form with no escape processing at all, or raw text to the end
+// of the line with trailing spaces trimmed (leading spaces were already
+// consumed). `key=` is the empty value. Nothing after a closing quote
+// but spaces is an error. Keys before any section header land under the
+// section name "" (always first, since they can only precede other
+// sections).
 //
-// SHAPE (why it looks like this)
-// The parse builds a plan of byte ranges, the same way csvjson does:
-// keys are (start, end) ranges; values are segment lists in which an
-// escape becomes a marker, so unescaping materializes nothing. Items
-// hang off their sections as index lists, which is what lets a
-// reopened section append and a duplicate key update in place. rho
-// cannot turn Bytes into strings (see demo/json.rho's notes), and
-// printing walks the plan with the shared cursor printers, so both
-// passes stay linear in the input size.
-
-import "../shared/jsonout.rho";
+// ERRORS. Malformed input never traps: `parse` returns
+// `Result[IniPlan, IniErr]`, where `IniErr` carries the message and the
+// 1-based line and byte column of the offending byte. A caller that
+// prints only on `Ok` writes a complete document or nothing.
+//
+// THE PLAN. Byte ranges into the source, not copies: rho strings are
+// opaque (no constructor from bytes), so materializing a key or value is
+// an explicit `keyBytes` / `valueBytes` call. Keys are (start, end)
+// ranges; values are segs entry lists — (start, end) ranges of
+// contiguous source text, or the marker pair (-2, cp) meaning one
+// character with scalar value cp (the unescaping of \n, \t, \r, \", \\).
+// Items are parallel arrays; sections carry their items as index lists,
+// which is what lets a reopened section append and a duplicate key
+// update its value in place (the replaced value's old segments stay in
+// segs, unreferenced). Every range boundary is an ASCII byte (space,
+// tab, `=`, quote, line end), so byte ranges never cut a multi-byte
+// UTF-8 character.
+//
+// WRITERS. `writeJson` emits the document the initool tool prints:
+// section name to object of key to value, sections in first-seen order,
+// "" first, one line ending in a newline, with std/json's escaping law.
+// `writeIni` emits the normalized INI form: keys and section names raw
+// (they were trimmed at parse), one blank-free `key = value` per line,
+// sections in first-seen order. A value is written raw when provably
+// safe — printable, no `"`, `\`, `;`, `#`, `[`, no leading/trailing
+// space — and quoted otherwise, with `"` and `\` escaped and the five
+// escaped characters written as their escapes. The writer is a ROUND-
+// TRIP FIXED POINT: parse(writeIni(src, p)) yields the same document,
+// and writeIni of that parse is byte-identical.
+//
+// Deterministic behavior: every function is a pure function of its
+// input; the same bytes always yield the same Result or output; no
+// input traps, and every run is leak-free.
 
 // One parse failure: message plus the 1-based line and byte column of
 // the byte that caused it.
@@ -65,12 +70,7 @@ pub struct IniErr {
   col: i32,
 }
 
-// The parse result. Keys are byte ranges; values are segs entry lists
-// — (start, end) ranges of contiguous source text, or the marker pair
-// (-2, cp) meaning one character with scalar value cp (the unescaping
-// of \n, \t, \r, \", \\). Items are parallel arrays; sections carry
-// their items as index lists so a reopened section can append and a
-// duplicate key can update its value in place.
+// The parse result. See the module header for the segment layout.
 pub struct IniPlan {
   segs: Array[i32],
   valStart: Array[i32],
@@ -86,10 +86,25 @@ fn fail(msg: string, line: i32, col: i32) -> Result[IniPlan, IniErr] {
   Result::Err(IniErr { msg: msg, line: line, col: col })
 }
 
-// ------------------------------------------------------------ helpers --
+// ------------------------------------------------------------- helpers --
 
 fn isSpaceOrTab(c: i32) -> bool {
   c == 0x20 || c == 0x09
+}
+
+// The encoding mark a BOM'd input starts with, and the length to skip.
+// Same law as std/csv: a real EF BB BF prefix is skipped, and so is any
+// run of complete U+FFFD encodings at the head (what read_line produces
+// from the mark). See std/csv's bomSkip comment for the full story.
+fn bomSkip(src: Bytes) -> i32 {
+  let mut pos = 0;
+  if src.len() >= 3 && src.get(0) == 0xEF && src.get(1) == 0xBB && src.get(2) == 0xBF {
+    pos = 3;
+  }
+  while pos + 3 <= src.len() && src.get(pos) == 0xEF && src.get(pos + 1) == 0xBF && src.get(pos + 2) == 0xBD {
+    pos += 3;
+  }
+  pos
 }
 
 // Trim spaces and tabs off both ends of the range [a, b).
@@ -150,12 +165,12 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
   -1
 }
 
-// ------------------------------------------------------------ parsing --
+// ------------------------------------------------------------- parsing --
 
-pub fn parseIni(src: Bytes) -> Result[IniPlan, IniErr] {
+pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
   let mut plan = IniPlan { segs: array_new(), valStart: array_new(), valEnd: array_new(), keyStart: array_new(), keyEnd: array_new(), secNameStart: array_new(), secNameEnd: array_new(), secItems: array_new() };
 
-  let mut pos = jsonout::bomSkip(src);
+  let mut pos = bomSkip(src);
   let mut line = 1;
   // The section items file into: -1 while only "" exists and no
   // top-level key has opened it, else the section's index.
@@ -445,172 +460,258 @@ pub fn parseIni(src: Bytes) -> Result[IniPlan, IniErr] {
   Result::Ok(plan)
 }
 
-// ----------------------------------------------------------- printing --
+// -------------------------------------------------------------- access --
 
-// The "" section always sorts first because it can only precede other
-// sections; the printer relies on that.
-pub fn printJson(t: jsonout::SrcText, p: IniPlan) {
+// The number of sections, the "" section included. Zero for an empty
+// document.
+pub fn sectionCount(p: IniPlan) -> i32 {
+  p.secNameStart.len()
+}
+
+// The number of keys of section `s`, 0 when s is out of range.
+pub fn keyCount(p: IniPlan, s: i32) -> i32 {
+  if s < 0 || s >= p.secItems.len() {
+    return 0;
+  }
+  p.secItems.get(s).len()
+}
+
+// Copy the source bytes [a, b) into `out`.
+fn pushRange(src: Bytes, a: i32, b: i32, out: Bytes) {
+  let mut i = a;
+  while i < b {
+    out.push(src.get(i));
+    i += 1;
+  }
+}
+
+// The bytes [a, b) of a segs entry list, unescaped: a marker (-2, cp)
+// becomes the UTF-8 encoding of cp (all five markers are ASCII), a range
+// copies raw. Shared by valueBytes and the writers.
+fn pushSegs(src: Bytes, p: IniPlan, from: i32, to: i32, out: Bytes) {
+  let mut j = from;
+  while j < to {
+    let a = p.segs.get(j);
+    let b = p.segs.get(j + 1);
+    if a == -2 {
+      out.push(b);
+    } else {
+      pushRange(src, a, b, out);
+    }
+    j += 2;
+  }
+}
+
+// The name of section `s`, empty when the section is the top-level ""
+// one or s is out of range.
+pub fn sectionNameBytes(src: Bytes, p: IniPlan, s: i32) -> Bytes {
+  let out = bytes_new();
+  if s < 0 || s >= p.secNameStart.len() {
+    return out;
+  }
+  pushRange(src, p.secNameStart.get(s), p.secNameEnd.get(s), out);
+  out
+}
+
+// The key bytes of the k-th item of section `s`, in document order
+// (first position for a duplicated key). Empty when out of range.
+pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
+  let out = bytes_new();
+  if s < 0 || s >= p.secItems.len() {
+    return out;
+  }
+  let items = p.secItems.get(s);
+  if k < 0 || k >= items.len() {
+    return out;
+  }
+  let i = items.get(k);
+  pushRange(src, p.keyStart.get(i), p.keyEnd.get(i), out);
+  out
+}
+
+// The value bytes of the k-th item of section `s`, unescaped. Empty when
+// out of range.
+pub fn valueBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
+  let out = bytes_new();
+  if s < 0 || s >= p.secItems.len() {
+    return out;
+  }
+  let items = p.secItems.get(s);
+  if k < 0 || k >= items.len() {
+    return out;
+  }
+  let i = items.get(k);
+  pushSegs(src, p, p.valStart.get(i), p.valEnd.get(i), out);
+  out
+}
+
+// ------------------------------------------------------------- writers --
+
+// Append the ASCII bytes of `s` (literals only) to `out`.
+fn pushStr(out: Bytes, s: string) {
+  for c in s {
+    out.push(c as i32);
+  }
+}
+
+// One lowercase hex digit for a value 0..15, as a byte.
+fn hexDigit(v: i32) -> i32 {
+  if v < 10 {
+    0x30 + v
+  } else {
+    0x61 + v - 10
+  }
+}
+
+// Escape one source byte the way std/json's serializer escapes a
+// character (same law as std/csv's pushEscapedByte).
+fn pushEscapedByte(out: Bytes, c: i32) {
+  if c == 0x22 {
+    pushStr(out, "\\\"");
+  } else {
+    if c == 0x5C {
+      pushStr(out, "\\\\");
+    } else {
+      if c == 0x0A {
+        pushStr(out, "\\n");
+      } else {
+        if c == 0x09 {
+          pushStr(out, "\\t");
+        } else {
+          if c == 0x0D {
+            pushStr(out, "\\r");
+          } else {
+            if c == 0x08 {
+              pushStr(out, "\\b");
+            } else {
+              if c == 0x0C {
+                pushStr(out, "\\f");
+              } else {
+                if c < 0x20 {
+                  pushStr(out, "\\u00");
+                  out.push(hexDigit(c >> 4 & 0xF));
+                  out.push(hexDigit(c & 0xF));
+                } else {
+                  out.push(c);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// The bytes [a, b) of the source, each escaped for a JSON string.
+fn pushEscapedRange(src: Bytes, a: i32, b: i32, out: Bytes) {
+  let mut i = a;
+  while i < b {
+    pushEscapedByte(out, src.get(i));
+    i += 1;
+  }
+}
+
+// One value as JSON string content: ranges escape raw; an escape marker
+// prints the two-character escape itself, which is the JSON escape of
+// the character it yielded.
+fn pushValueJson(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
+  let from = p.valStart.get(i);
+  let to = p.valEnd.get(i);
+  let mut j = from;
+  while j < to {
+    let a = p.segs.get(j);
+    let b = p.segs.get(j + 1);
+    if a == -2 {
+      if b == 10 {
+        pushStr(out, "\\n");
+      } else {
+        if b == 9 {
+          pushStr(out, "\\t");
+        } else {
+          if b == 13 {
+            pushStr(out, "\\r");
+          } else {
+            if b == 34 {
+              pushStr(out, "\\\"");
+            } else {
+              pushStr(out, "\\\\");
+            }
+          }
+        }
+      }
+    } else {
+      pushEscapedRange(src, a, b, out);
+    }
+    j += 2;
+  }
+}
+
+// The JSON document the initool tool prints: section name to object of
+// key to value, sections in first-seen order, "" first (it can only
+// precede other sections), one line ending in a newline. An empty
+// document is {}\n. The output reparses with std/json::parse to the same
+// sections.
+pub fn writeJson(src: Bytes, p: IniPlan) -> Bytes {
+  let out = bytes_new();
   let sections = p.secNameStart.len();
   if sections == 0 {
-    print("{}\n");
-    return;
+    pushStr(out, "{}\n");
+    return out;
   }
-  let mut ps = jsonout::PrintState { line: 0, charIdx: 0, byteOff: 0 };
-  print("{");
+  out.push(0x7B);
   let mut s = 0;
   while s < sections {
     if s > 0 {
-      print(",");
+      out.push(0x2C);
     }
-    print("\"");
-    ps = jsonout::printEscapedRange(t, p.secNameStart.get(s), p.secNameEnd.get(s), ps);
-    print("\":{");
+    out.push(0x22);
+    pushEscapedRange(src, p.secNameStart.get(s), p.secNameEnd.get(s), out);
+    pushStr(out, "\":{");
     let items = p.secItems.get(s);
     let mut k = 0;
     while k < items.len() {
       if k > 0 {
-        print(",");
+        out.push(0x2C);
       }
       let i = items.get(k);
-      print("\"");
-      ps = jsonout::printEscapedRange(t, p.keyStart.get(i), p.keyEnd.get(i), ps);
-      print("\":\"");
-      ps = printValueJson(t, p, i, ps);
-      print("\"");
+      out.push(0x22);
+      pushEscapedRange(src, p.keyStart.get(i), p.keyEnd.get(i), out);
+      pushStr(out, "\":\"");
+      pushValueJson(src, p, i, out);
+      out.push(0x22);
       k += 1;
     }
-    print("}");
+    out.push(0x7D);
     s += 1;
   }
-  print("}\n");
-}
-
-// One value as JSON text: ranges print escaped; an escape marker
-// prints the two-character escape itself, which is the JSON escape of
-// the character it yielded.
-fn printValueJson(t: jsonout::SrcText, p: IniPlan, i: i32, ps: jsonout::PrintState) -> jsonout::PrintState {
-  let mut st = ps;
-  let from = p.valStart.get(i);
-  let to = p.valEnd.get(i);
-  let mut j = from;
-  while j < to {
-    let a = p.segs.get(j);
-    let b = p.segs.get(j + 1);
-    if a == -2 {
-      if b == 10 {
-        print("\\n");
-      } else {
-        if b == 9 {
-          print("\\t");
-        } else {
-          if b == 13 {
-            print("\\r");
-          } else {
-            if b == 34 {
-              print("\\\"");
-            } else {
-              print("\\\\");
-            }
-          }
-        }
-      }
-    } else {
-      st = jsonout::printEscapedRange(t, a, b, st);
-    }
-    j += 2;
-  }
-  st
-}
-
-// The normalized INI form: "" items first, then every section header
-// and its items. Values print raw when provably safe, quoted
-// otherwise; the round trip through parseIni yields the same plan.
-pub fn printIni(t: jsonout::SrcText, p: IniPlan) {
-  let sections = p.secNameStart.len();
-  if sections == 0 {
-    return;
-  }
-  let mut ps = jsonout::PrintState { line: 0, charIdx: 0, byteOff: 0 };
-  // "" sorts first because its keys can only precede other sections.
-  let mut s = 0;
-  while s < sections {
-    if p.secNameEnd.get(s) > p.secNameStart.get(s) {
-      print("[");
-      ps = jsonout::printRawRange(t, p.secNameStart.get(s), p.secNameEnd.get(s), ps);
-      print("]\n");
-    }
-    let items = p.secItems.get(s);
-    let mut k = 0;
-    while k < items.len() {
-      let i = items.get(k);
-      ps = jsonout::printRawRange(t, p.keyStart.get(i), p.keyEnd.get(i), ps);
-      print(" = ");
-      ps = printValueIni(t, p, i, ps);
-      print("\n");
-      k += 1;
-    }
-    s += 1;
-  }
-}
-
-// One value in normalized INI form: raw when the segments hold only
-// safe bytes and no markers, quoted with INI escaping otherwise.
-fn printValueIni(t: jsonout::SrcText, p: IniPlan, i: i32, ps: jsonout::PrintState) -> jsonout::PrintState {
-  let mut st = ps;
-  let from = p.valStart.get(i);
-  let to = p.valEnd.get(i);
-  if valueIsSafe(t, p, i) {
-    let mut j = from;
-    while j < to {
-      let a = p.segs.get(j);
-      let b = p.segs.get(j + 1);
-      if a >= 0 {
-        st = jsonout::printRawRange(t, a, b, st);
-      }
-      j += 2;
-    }
-    return st;
-  }
-  print("\"");
-  let mut j = from;
-  while j < to {
-    let a = p.segs.get(j);
-    let b = p.segs.get(j + 1);
-    if a == -2 {
-      if b == 10 {
-        print("\\n");
-      } else {
-        if b == 9 {
-          print("\\t");
-        } else {
-          if b == 13 {
-            print("\\r");
-          } else {
-            if b == 34 {
-              print("\\\"");
-            } else {
-              print("\\\\");
-            }
-          }
-        }
-      }
-    } else {
-      // Raw text; `"` and `\` cannot appear inside a parsed quoted
-      // value but can in a raw one, and both must be escaped here.
-      st = printIniEscaped(t, a, b, st);
-    }
-    j += 2;
-  }
-  print("\"");
-  st
+  out.push(0x7D);
+  out.push(0x0A);
+  out
 }
 
 // Can the value print raw? Raw means: no escape markers, every range
 // byte printable (ASCII visible, or any non-ASCII byte — UTF-8 passes
 // through the parser untouched), and none of the bytes that would be
 // misread on the way back: quote, backslash, `;`, `#`, `[`, or a
-// space/tab at either end of the value.
-fn valueIsSafe(t: jsonout::SrcText, p: IniPlan, i: i32) -> bool {
+// space/tab at either end of the value. Spaces are single-byte ASCII in
+// UTF-8, so the byte-level first/last check sees exactly what a
+// character-level check would see.
+fn rangeHasUnsafe(src: Bytes, a: i32, b: i32) -> bool {
+  let mut i = a;
+  while i < b {
+    let c = src.get(i);
+    if c == 0x22 || c == 0x5C || c == 0x3B || c == 0x23 || c == 0x5B {
+      return true;
+    }
+    i += 1;
+  }
+  let f = src.get(a);
+  let l = src.get(b - 1);
+  f == 0x20 || f == 0x09 || l == 0x20 || l == 0x09
+}
+
+fn valueIsSafe(src: Bytes, p: IniPlan, i: i32) -> bool {
   let from = p.valStart.get(i);
   let to = p.valEnd.get(i);
   if to > from {
@@ -619,7 +720,7 @@ fn valueIsSafe(t: jsonout::SrcText, p: IniPlan, i: i32) -> bool {
       return false;
     }
     let b1 = p.segs.get(to - 1);
-    if valueHasUnsafe(t, a0, b1) {
+    if rangeHasUnsafe(src, a0, b1) {
       return false;
     }
   }
@@ -628,7 +729,7 @@ fn valueIsSafe(t: jsonout::SrcText, p: IniPlan, i: i32) -> bool {
     if p.segs.get(j) == -2 {
       return false;
     }
-    if p.segs.get(j) >= 0 && valueHasUnsafe(t, p.segs.get(j), p.segs.get(j + 1)) {
+    if p.segs.get(j) >= 0 && rangeHasUnsafe(src, p.segs.get(j), p.segs.get(j + 1)) {
       return false;
     }
     j += 2;
@@ -636,116 +737,108 @@ fn valueIsSafe(t: jsonout::SrcText, p: IniPlan, i: i32) -> bool {
   true
 }
 
-// Walk [a, b) through the line characters for the bytes the writer
-// cannot emit raw.
-fn valueHasUnsafe(t: jsonout::SrcText, a: i32, b: i32) -> bool {
-  let li = lineOf(t, a);
-  if li < 0 {
-    return true;
-  }
-  let chars = t.lineChars.get(li);
-  let ls = t.lineStarts.get(li);
-  let mut off = ls;
-  let mut ci = 0;
-  while ci < chars.len() && off < b {
-    let c = chars.get(ci);
-    let w = jsonout::utf8Len(c);
-    if off + w > a {
-      let cp = c as i32;
-      if cp == 0x22 || cp == 0x5C || cp == 0x3B || cp == 0x23 || cp == 0x5B {
-        return true;
+// One value in normalized INI form: raw when the segments hold only
+// safe bytes and no markers, quoted with INI escaping otherwise.
+fn pushValueIni(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
+  let from = p.valStart.get(i);
+  let to = p.valEnd.get(i);
+  if valueIsSafe(src, p, i) {
+    let mut j = from;
+    while j < to {
+      let a = p.segs.get(j);
+      let b = p.segs.get(j + 1);
+      if a >= 0 {
+        pushRange(src, a, b, out);
       }
+      j += 2;
     }
-    off += w;
-    ci += 1;
+    return;
   }
-  // Leading or trailing space/tab is unsafe.
-  let firstCp = scalarAt(t, a);
-  let lastCp = scalarAt(t, b - 1);
-  if firstCp == 0x20 || firstCp == 0x09 || lastCp == 0x20 || lastCp == 0x09 {
-    return true;
-  }
-  false
-}
-
-// The scalar starting at byte offset `at`, or -1.
-fn scalarAt(t: jsonout::SrcText, at: i32) -> i32 {
-  let li = lineOf(t, at);
-  if li < 0 {
-    return -1;
-  }
-  let chars = t.lineChars.get(li);
-  let ls = t.lineStarts.get(li);
-  let mut off = ls;
-  let mut ci = 0;
-  while ci < chars.len() {
-    let c = chars.get(ci);
-    let w = jsonout::utf8Len(c);
-    if off + w > at {
-      return c as i32;
-    }
-    off += w;
-    ci += 1;
-  }
-  -1
-}
-
-// The index of the line containing byte offset `at`, or -1.
-fn lineOf(t: jsonout::SrcText, at: i32) -> i32 {
-  let mut li = 0;
-  while li < t.lines.len() {
-    if at < t.lineStarts.get(li) + t.lineBytes.get(li) + 1 {
-      return li;
-    }
-    li += 1;
-  }
-  -1
-}
-
-// Print [a, b) as text with INI escaping: `"` and `\` (and the control
-// characters a normalized file must carry escaped) go out as escapes,
-// everything else raw. Cursor-based like the JSON printer.
-fn printIniEscaped(t: jsonout::SrcText, a: i32, b: i32, ps: jsonout::PrintState) -> jsonout::PrintState {
-  let mut st = ps;
-  let mut chunk = "";
-  let li = lineOf(t, a);
-  if li < 0 {
-    return st;
-  }
-  let chars = t.lineChars.get(li);
-  let ls = t.lineStarts.get(li);
-  let mut off = ls;
-  let mut ci = 0;
-  while ci < chars.len() && off < b {
-    let c = chars.get(ci);
-    let w = jsonout::utf8Len(c);
-    if off + w > a {
-      let cp = c as i32;
-      if cp == 0x22 {
-        chunk = chunk + "\\\"";
+  out.push(0x22);
+  let mut j = from;
+  while j < to {
+    let a = p.segs.get(j);
+    let b = p.segs.get(j + 1);
+    if a == -2 {
+      if b == 10 {
+        pushStr(out, "\\n");
       } else {
-        if cp == 0x5C {
-          chunk = chunk + "\\\\";
+        if b == 9 {
+          pushStr(out, "\\t");
         } else {
-          if cp == 0x0A {
-            chunk = chunk + "\\n";
+          if b == 13 {
+            pushStr(out, "\\r");
           } else {
-            if cp == 0x0D {
-              chunk = chunk + "\\r";
+            if b == 34 {
+              pushStr(out, "\\\"");
             } else {
-              if cp == 0x09 {
-                chunk = chunk + "\\t";
-              } else {
-                chunk = chunk + "${c}";
-              }
+              pushStr(out, "\\\\");
             }
           }
         }
       }
+    } else {
+      // Raw text; `"` and `\` cannot appear inside a parsed quoted
+      // value but can in a raw one, and both must be escaped here.
+      let mut b2 = a;
+      while b2 < b {
+        let c = src.get(b2);
+        if c == 0x22 {
+          pushStr(out, "\\\"");
+        } else {
+          if c == 0x5C {
+            pushStr(out, "\\\\");
+          } else {
+            if c == 0x0A {
+              pushStr(out, "\\n");
+            } else {
+              if c == 0x0D {
+                pushStr(out, "\\r");
+              } else {
+                if c == 0x09 {
+                  pushStr(out, "\\t");
+                } else {
+                  out.push(c);
+                }
+              }
+            }
+          }
+        }
+        b2 += 1;
+      }
     }
-    off += w;
-    ci += 1;
+    j += 2;
   }
-  print(chunk);
-  st
+  out.push(0x22);
+}
+
+// The normalized INI form: "" items first (no header for the empty
+// name), then every section header and its items, sections in
+// first-seen order. Values print raw when provably safe, quoted
+// otherwise; each line ends with LF, and an empty document writes zero
+// bytes. The writer is a round-trip fixed point: parsing its output
+// yields the same document, and writing that parse is byte-identical.
+pub fn writeIni(src: Bytes, p: IniPlan) -> Bytes {
+  let out = bytes_new();
+  let sections = p.secNameStart.len();
+  let mut s = 0;
+  while s < sections {
+    if p.secNameEnd.get(s) > p.secNameStart.get(s) {
+      out.push(0x5B);
+      pushRange(src, p.secNameStart.get(s), p.secNameEnd.get(s), out);
+      pushStr(out, "]\n");
+    }
+    let items = p.secItems.get(s);
+    let mut k = 0;
+    while k < items.len() {
+      let i = items.get(k);
+      pushRange(src, p.keyStart.get(i), p.keyEnd.get(i), out);
+      pushStr(out, " = ");
+      pushValueIni(src, p, i, out);
+      out.push(0x0A);
+      k += 1;
+    }
+    s += 1;
+  }
+  out
 }

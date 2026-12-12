@@ -1,0 +1,319 @@
+// std/json test driver: every public function of std/json is called
+// through the real compiler — parse and the canonical serializer over
+// scalars, containers, duplicate keys, whitespace, escapes and
+// surrogate pairs; the number law (exact doubles, Int edges, overflow
+// to Float, infinities); the positioned errors; structural equality;
+// depth; and the whole access API. JS asserts the exact lines.
+import "../json.rho";
+
+// Render Bytes on one line: printable ASCII as-is, the two usual
+// whitespace bytes as their escapes, everything else as \xXX (so no
+// case ever hides behind an unprintable byte).
+fn show(b: Bytes) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    let c = b.get(i);
+    if c >= 0x20 && c < 0x7F {
+      out = out + "${c as byte as char}";
+    } else {
+      if c == 0x0A {
+        out = out + "\\n";
+      } else {
+        if c == 0x09 {
+          out = out + "\\t";
+        } else {
+          let hi = c >> 4 & 0xF;
+          let lo = c & 0xF;
+          out = out + "\\x${hexDigit(hi)}${hexDigit(lo)}";
+        }
+      }
+    }
+    i += 1;
+  }
+  out
+}
+
+fn hexDigit(v: i32) -> string {
+  if v < 10 {
+    "${(0x30 + v) as byte as char}"
+  } else {
+    "${(0x61 + v - 10) as byte as char}"
+  }
+}
+
+// Build document bytes from a source string (each char pushed as its
+// scalar value; the fixtures are ASCII or arrive via \u escapes).
+fn doc(s: string) -> Bytes {
+  let b = bytes_new();
+  for c in s {
+    b.push(c as i32);
+  }
+  b
+}
+
+// parse, serialize canonically; "ERR msg@pos" on failure.
+fn canon(s: string) -> string {
+  let r = json::parse(doc(s));
+  match r {
+    Result::Ok(v) => {
+      let out = show(json::serialize(v));
+      out
+    },
+    Result::Err(e) => {
+      let out = "ERR ${json::errMsg(e)}@${json::errPos(e)}";
+      out
+    },
+  }
+}
+
+// "some"/"none" for an Option whose payload cannot be printed.
+fn hasSome[T](o: Option[T]) -> string {
+  match o {
+    Option::Some(_) => "some",
+    Option::None => "none",
+  }
+}
+
+// parse, then report depth.
+fn depthOf(s: string) -> string {
+  let r = json::parse(doc(s));
+  match r {
+    Result::Ok(v) => {
+      let out = "${json::depth(v)}";
+      out
+    },
+    Result::Err(e) => {
+      let out = "ERR ${json::errMsg(e)}@${json::errPos(e)}";
+      out
+    },
+  }
+}
+
+fn main() -> i32 {
+  // --- values: scalars, containers, canonical key sorting ---
+  println("v1=${canon("[null,true,false,1,-2,0.5,\"s\"]")}");
+  println("v2=${canon("{\"b\":1,\"a\":[true,null],\"c\":{\"z\":1,\"m\":2}}")}");
+  // Duplicate keys: first position, last value.
+  println("v3=${canon("{\"a\":1,\"b\":2,\"a\":3}")}");
+  // Whitespace between every pair of tokens.
+  println("v4=${canon("{ \"a\" : [ 1 , 2 ] , \"b\" : { \"c\" : null } }")}");
+  // Empty containers.
+  println("v5=${canon("[]")}");
+  println("v6=${canon("{}")}");
+  // Escapes: quote, backslash, the short forms, \u, a BMP scalar, a
+  // surrogate pair (astral, four UTF-8 bytes).
+  println("v7=${canon("\"q\\\"b\\\\c\\n\\t\\r\\b\\f\\u0041\\u00e9\\ud83d\\ude00\"")}");
+  // Raw control byte in a string is rejected, with its offset.
+  println("v8=${canon("\"a\nb\"")}");
+  // Lone and mispaired surrogates are rejected.
+  println("v9=${canon("\"\\ud83d\"")}");
+  println("v10=${canon("\"\\ud83d\\u0041\"")}");
+  println("v11=${canon("\"\\ude00\"")}");
+  // Invalid escapes and unterminated strings.
+  println("v12=${canon("\"\\q\"")}");
+  println("v13=${canon("\"open")}");
+
+  // --- numbers: the exactness law ---
+  println("n1=${canon("0")}");
+  println("n2=${canon("-0")}");
+  println("n3=${canon("0.5")}");
+  println("n4=${canon("0.1")}");
+  println("n5=${canon("1e-323")}");
+  println("n6=${canon("5e-324")}");
+  println("n7=${canon("1e308")}");
+  println("n8=${canon("1e309")}");
+  println("n9=${canon("-1e999")}");
+  println("n10=${canon("9007199254740992")}");
+  println("n11=${canon("9007199254740993")}");
+  println("n12=${canon("9223372036854775807")}");
+  println("n13=${canon("-9223372036854775808")}");
+  println("n14=${canon("9223372036854775808")}");
+  println("n15=${canon("-9223372036854775809")}");
+  println("n16=${canon("123456789012345678901234567890.5")}");
+  // Number grammar errors.
+  println("n17=${canon("01")}");
+  println("n18=${canon("1.")}");
+  println("n19=${canon("1e")}");
+  println("n20=${canon("-")}");
+  println("n21=${canon(".5")}");
+  println("n22=${canon("1e+")}");
+
+  // --- errors: structure and positions ---
+  println("e1=${canon("[1,2")}");
+  println("e2=${canon("[1,2]x")}");
+  println("e3=${canon("tru")}");
+  println("e4=${canon("nul")}");
+  println("e5=${canon("fals")}");
+  println("e6=${canon("{\"a\" 1}")}");
+  println("e7=${canon("[1 2]")}");
+  println("e8=${canon("[1")}");
+  println("e9=${canon("{\"a\":1")}");
+  println("e10=${canon("[}")}");
+  println("e11=${canon("{]")}");
+  println("e12=${canon("")}");
+  println("e13=${canon("  ")}");
+
+  // --- equality ---
+  let mut a = bytes_new();
+  a.push(0x61);
+  match json::parse(doc("[1,0.5,\"x\"]")) {
+    Result::Ok(v) => {
+      match json::parse(doc("[1.0,5e-1,\"x\"]")) {
+        Result::Ok(w) => {
+          // Int/Float compare numerically; equal here.
+          println("q1=${json::equal(v, w)}");
+        },
+        Result::Err(_) => {},
+      }
+      match json::parse(doc("[1,0.5,\"y\"]")) {
+        Result::Ok(w2) => {
+          println("q2=${json::equal(v, w2)}");
+        },
+        Result::Err(_) => {},
+      }
+      match json::parse(doc("[1,0.5]")) {
+        Result::Ok(w3) => {
+          println("q3=${json::equal(v, w3)}");
+        },
+        Result::Err(_) => {},
+      }
+      match json::parse(doc("{\"a\":1,\"b\":[true,null],\"c\":{\"z\":1,\"m\":2}}")) {
+        Result::Ok(obj) => {
+          // Objects compare positionally over the key-sorted members.
+          match json::parse(doc("{\"c\":{\"m\":2,\"z\":1},\"b\":[true,null],\"a\":1}")) {
+            Result::Ok(obj2) => {
+              println("q4=${json::equal(obj, obj2)}");
+            },
+            Result::Err(_) => {},
+          }
+          // self equal
+          println("q5=${json::equal(obj, obj)}");
+        },
+        Result::Err(_) => {},
+      }
+    },
+    Result::Err(_) => {},
+  }
+
+  // --- depth ---
+  println("d1=${depthOf("[[[[1]]]]")}");
+  println("d2=${depthOf("{\"a\":{\"b\":{\"c\":[{\"d\":null}]}}}")}");
+  println("d3=${depthOf("7")}");
+
+  // --- access API ---
+  match json::parse(doc("{\"a\":[10,20,30],\"s\":\"str\",\"t\":true,\"i\":-7,\"f\":2.5,\"n\":null}")) {
+    Result::Ok(v) => {
+      println("a1=${json::memberCount(v)}");
+      match json::findMember(v, a) {
+        Option::Some(inner) => {
+          println("a2=${json::arrLen(inner)}");
+          match json::at(inner, 1) {
+            Option::Some(x) => {
+              match json::asInt(x) {
+                Option::Some(n) => {
+                  println("a3=${n}");
+                },
+                Option::None => {
+                  println("a3=none");
+                },
+              }
+            },
+            Option::None => {
+              println("a3=missing");
+            },
+          }
+          println("a4=${hasSome(json::at(inner, 3))}");
+        },
+        Option::None => {
+          println("a2=no key");
+        },
+      }
+      // as* on every variant, and the None laws.
+      match json::findMember(v, a) {
+        Option::Some(arr) => {
+          match json::asStr(arr) {
+            Option::Some(_) => {
+              println("a5=some");
+            },
+            Option::None => {
+              println("a5=none");
+            },
+          }
+        },
+        Option::None => {},
+      }
+      match json::memberAt(v, 0) {
+        Option::Some(m) => {
+          println("a6=${show(m.key)}");
+          match json::asBool(m.val) {
+            Option::Some(x) => {
+              println("a7=${x}");
+            },
+            Option::None => {
+              println("a7=none");
+            },
+          }
+        },
+        Option::None => {},
+      }
+      match json::memberAt(v, 1) {
+        Option::Some(m) => {
+          match json::asFloat(m.val) {
+            Option::Some(x) => {
+              println("a8=${x}");
+            },
+            Option::None => {
+              println("a8=none");
+            },
+          }
+        },
+        Option::None => {},
+      }
+      match json::memberAt(v, 5) {
+        Option::Some(m) => {
+          println("a9=${show(m.key)} isNull=${json::isNull(m.val)}");
+        },
+        Option::None => {},
+      }
+      println("a10=${hasSome(json::memberAt(v, 6))} at-1=${hasSome(json::at(v, -1))}");
+      match json::asStr(v) {
+        Option::Some(_) => {
+          println("a11=some");
+        },
+        Option::None => {
+          println("a11=none");
+        },
+      }
+      println("a12=${json::arrLen(v)} depth=${json::depth(v)}");
+    },
+    Result::Err(_) => {},
+  }
+
+  // --- serialize constructed values; bytesCompare on keys ---
+  println("s1=${show(json::serialize(json::Json::Null))}");
+  println("s2=${show(json::serialize(json::Json::Bool(false)))}");
+  println("s3=${show(json::serialize(json::Json::Int(-9223372036854775807i64 - 1)))}");
+  println("s4=${show(json::serialize(json::Json::Float(-0.0)))}");
+  let mut kb = bytes_new();
+  kb.push(0x62);
+  match json::parse(doc("{\"b\":1,\"a\":2}")) {
+    Result::Ok(v) => {
+      match json::memberAt(v, 0) {
+        Option::Some(m) => {
+          // "a" sorts before "b": -1.
+          println("s5=${json::bytesCompare(m.key, kb)}");
+        },
+        Option::None => {},
+      }
+      match json::memberAt(v, 1) {
+        Option::Some(m) => {
+          println("s6=${json::bytesCompare(m.key, kb)}");
+        },
+        Option::None => {},
+      }
+    },
+    Result::Err(_) => {},
+  }
+  0
+}

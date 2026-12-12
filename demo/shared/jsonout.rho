@@ -17,6 +17,19 @@
 // a megabyte of output would be quadratic; the escaped text is
 // accumulated in short chunks (32 characters) and flushed with `print`,
 // which keeps the copying linear in the output size.
+//
+// Since the serialization engines moved into std (std/json, std/csv,
+// std/ini), this module is the tools' OUTPUT side: it also carries the
+// document printers for csvjson and initool, which walk the line
+// strings the input arrived as (the only way rho 0.1 can emit non-ASCII
+// text). The std units' own writers (csv::writeJson, csv::writeCsv,
+// ini::writeJson, ini::writeIni) produce the same bytes for callers
+// that consume Bytes directly; byte-exactness of both paths is pinned
+// by the Node harnesses against shared JS references.
+
+import "../../std/csv.rho";
+
+import "../../std/ini.rho";
 
 // How many characters of escaped text to accumulate before flushing.
 fn chunkChars() -> i32 {
@@ -446,4 +459,370 @@ fn lineOf(t: SrcText, at: i32) -> i32 {
     li += 1;
   }
   -1
+}
+
+// ------------------------------------------------- csvjson printing --
+//
+// The csvjson tool's document printer, over the byte ranges csv::parse
+// produced. Fields print in order through the cursor printer, so the
+// walk over the source text stays linear.
+
+// Print the JSON document for a parsed plan: the header record as
+// "header", every following record as a row of "rows".
+pub fn printCsv(t: SrcText, p: csv::CsvPlan) {
+  let records = p.rowField.len() - 1;
+  if records == 0 {
+    print("{\"header\":[],\"rows\":[]}\n");
+    return;
+  }
+  let mut ps = PrintState { line: 0, charIdx: 0, byteOff: 0 };
+  print("{\"header\":");
+  csvPrintRecord(t, p, 0, ps);
+  print(",\"rows\":[");
+  let mut r = 1;
+  while r < records {
+    if r > 1 {
+      print(",");
+    }
+    csvPrintRecord(t, p, r, ps);
+    r += 1;
+  }
+  print("]}\n");
+}
+
+// One record: [f0,f1,...] with each field printed as a JSON string.
+fn csvPrintRecord(t: SrcText, p: csv::CsvPlan, r: i32, ps: PrintState) {
+  let mut st = ps;
+  print("[");
+  let first = p.rowField.get(r);
+  let last = p.rowField.get(r + 1);
+  let mut f = first;
+  while f < last {
+    if f > first {
+      print(",");
+    }
+    print("\"");
+    st = csvPrintField(t, p, f, st);
+    print("\"");
+    f += 1;
+  }
+  print("]");
+}
+
+// One field's unescaped value: walk its entry list in segs — byte
+// ranges print through the cursor printer, (-1, -1) prints one literal
+// quote (escaped, since we are inside a JSON string).
+fn csvPrintField(t: SrcText, p: csv::CsvPlan, f: i32, ps: PrintState) -> PrintState {
+  let mut st = ps;
+  let from = p.fieldOff.get(f);
+  let to = p.fieldOff.get(f + 1);
+  let mut i = from;
+  while i < to {
+    let s = p.segs.get(i);
+    let e = p.segs.get(i + 1);
+    if s < 0 {
+      print("\\\"");
+    } else {
+      st = printEscapedRange(t, s, e, st);
+    }
+    i += 2;
+  }
+  st
+}
+
+// -------------------------------------------------- initool printing --
+//
+// The initool tool's two document printers, over the byte ranges
+// ini::parse produced: the JSON document and the normalized INI form.
+
+// The JSON document: section name to object of key to value. The ""
+// section always sorts first because it can only precede other
+// sections; the printer relies on that.
+pub fn printIniJson(t: SrcText, p: ini::IniPlan) {
+  let sections = p.secNameStart.len();
+  if sections == 0 {
+    print("{}\n");
+    return;
+  }
+  let mut ps = PrintState { line: 0, charIdx: 0, byteOff: 0 };
+  print("{");
+  let mut s = 0;
+  while s < sections {
+    if s > 0 {
+      print(",");
+    }
+    print("\"");
+    ps = printEscapedRange(t, p.secNameStart.get(s), p.secNameEnd.get(s), ps);
+    print("\":{");
+    let items = p.secItems.get(s);
+    let mut k = 0;
+    while k < items.len() {
+      if k > 0 {
+        print(",");
+      }
+      let i = items.get(k);
+      print("\"");
+      ps = printEscapedRange(t, p.keyStart.get(i), p.keyEnd.get(i), ps);
+      print("\":\"");
+      ps = iniPrintValueJson(t, p, i, ps);
+      print("\"");
+      k += 1;
+    }
+    print("}");
+    s += 1;
+  }
+  print("}\n");
+}
+
+// One value as JSON text: ranges print escaped; an escape marker
+// prints the two-character escape itself, which is the JSON escape of
+// the character it yielded.
+fn iniPrintValueJson(t: SrcText, p: ini::IniPlan, i: i32, ps: PrintState) -> PrintState {
+  let mut st = ps;
+  let from = p.valStart.get(i);
+  let to = p.valEnd.get(i);
+  let mut j = from;
+  while j < to {
+    let a = p.segs.get(j);
+    let b = p.segs.get(j + 1);
+    if a == -2 {
+      if b == 10 {
+        print("\\n");
+      } else {
+        if b == 9 {
+          print("\\t");
+        } else {
+          if b == 13 {
+            print("\\r");
+          } else {
+            if b == 34 {
+              print("\\\"");
+            } else {
+              print("\\\\");
+            }
+          }
+        }
+      }
+    } else {
+      st = printEscapedRange(t, a, b, st);
+    }
+    j += 2;
+  }
+  st
+}
+
+// The normalized INI form: "" items first, then every section header
+// and its items. Values print raw when provably safe, quoted
+// otherwise; the round trip through ini::parse yields the same plan.
+pub fn printIniNorm(t: SrcText, p: ini::IniPlan) {
+  let sections = p.secNameStart.len();
+  if sections == 0 {
+    return;
+  }
+  let mut ps = PrintState { line: 0, charIdx: 0, byteOff: 0 };
+  // "" sorts first because its keys can only precede other sections.
+  let mut s = 0;
+  while s < sections {
+    if p.secNameEnd.get(s) > p.secNameStart.get(s) {
+      print("[");
+      ps = printRawRange(t, p.secNameStart.get(s), p.secNameEnd.get(s), ps);
+      print("]\n");
+    }
+    let items = p.secItems.get(s);
+    let mut k = 0;
+    while k < items.len() {
+      let i = items.get(k);
+      ps = printRawRange(t, p.keyStart.get(i), p.keyEnd.get(i), ps);
+      print(" = ");
+      ps = iniPrintValueIni(t, p, i, ps);
+      print("\n");
+      k += 1;
+    }
+    s += 1;
+  }
+}
+
+// One value in normalized INI form: raw when the segments hold only
+// safe bytes and no markers, quoted with INI escaping otherwise.
+fn iniPrintValueIni(t: SrcText, p: ini::IniPlan, i: i32, ps: PrintState) -> PrintState {
+  let mut st = ps;
+  let from = p.valStart.get(i);
+  let to = p.valEnd.get(i);
+  if iniValueIsSafe(t, p, i) {
+    let mut j = from;
+    while j < to {
+      let a = p.segs.get(j);
+      let b = p.segs.get(j + 1);
+      if a >= 0 {
+        st = printRawRange(t, a, b, st);
+      }
+      j += 2;
+    }
+    return st;
+  }
+  print("\"");
+  let mut j = from;
+  while j < to {
+    let a = p.segs.get(j);
+    let b = p.segs.get(j + 1);
+    if a == -2 {
+      if b == 10 {
+        print("\\n");
+      } else {
+        if b == 9 {
+          print("\\t");
+        } else {
+          if b == 13 {
+            print("\\r");
+          } else {
+            if b == 34 {
+              print("\\\"");
+            } else {
+              print("\\\\");
+            }
+          }
+        }
+      }
+    } else {
+      // Raw text; `"` and `\` cannot appear inside a parsed quoted
+      // value but can in a raw one, and both must be escaped here.
+      st = iniPrintEscaped(t, a, b, st);
+    }
+    j += 2;
+  }
+  print("\"");
+  st
+}
+
+// Can the value print raw? Raw means: no escape markers, every range
+// byte printable (ASCII visible, or any non-ASCII byte — UTF-8 passes
+// through the parser untouched), and none of the bytes that would be
+// misread on the way back: quote, backslash, `;`, `#`, `[`, or a
+// space/tab at either end of the value.
+fn iniValueIsSafe(t: SrcText, p: ini::IniPlan, i: i32) -> bool {
+  let from = p.valStart.get(i);
+  let to = p.valEnd.get(i);
+  if to > from {
+    let a0 = p.segs.get(from);
+    if a0 < 0 {
+      return false;
+    }
+    let b1 = p.segs.get(to - 1);
+    if iniValueHasUnsafe(t, a0, b1) {
+      return false;
+    }
+  }
+  let mut j = from;
+  while j < to {
+    if p.segs.get(j) == -2 {
+      return false;
+    }
+    if p.segs.get(j) >= 0 && iniValueHasUnsafe(t, p.segs.get(j), p.segs.get(j + 1)) {
+      return false;
+    }
+    j += 2;
+  }
+  true
+}
+
+// Walk [a, b) through the line characters for the bytes the writer
+// cannot emit raw.
+fn iniValueHasUnsafe(t: SrcText, a: i32, b: i32) -> bool {
+  let li = lineOf(t, a);
+  if li < 0 {
+    return true;
+  }
+  let chars = t.lineChars.get(li);
+  let ls = t.lineStarts.get(li);
+  let mut off = ls;
+  let mut ci = 0;
+  while ci < chars.len() && off < b {
+    let c = chars.get(ci);
+    let w = utf8Len(c);
+    if off + w > a {
+      let cp = c as i32;
+      if cp == 0x22 || cp == 0x5C || cp == 0x3B || cp == 0x23 || cp == 0x5B {
+        return true;
+      }
+    }
+    off += w;
+    ci += 1;
+  }
+  // Leading or trailing space/tab is unsafe.
+  let firstCp = iniScalarAt(t, a);
+  let lastCp = iniScalarAt(t, b - 1);
+  if firstCp == 0x20 || firstCp == 0x09 || lastCp == 0x20 || lastCp == 0x09 {
+    return true;
+  }
+  false
+}
+
+// The scalar starting at byte offset `at`, or -1.
+fn iniScalarAt(t: SrcText, at: i32) -> i32 {
+  let li = lineOf(t, at);
+  if li < 0 {
+    return -1;
+  }
+  let chars = t.lineChars.get(li);
+  let ls = t.lineStarts.get(li);
+  let mut off = ls;
+  let mut ci = 0;
+  while ci < chars.len() {
+    let c = chars.get(ci);
+    let w = utf8Len(c);
+    if off + w > at {
+      return c as i32;
+    }
+    off += w;
+    ci += 1;
+  }
+  -1
+}
+
+// Print [a, b) as text with INI escaping: `"` and `\` (and the control
+// characters a normalized file must carry escaped) go out as escapes,
+// everything else raw. Cursor-based like the JSON printer.
+fn iniPrintEscaped(t: SrcText, a: i32, b: i32, ps: PrintState) -> PrintState {
+  let mut st = ps;
+  let mut chunk = "";
+  let li = lineOf(t, a);
+  if li < 0 {
+    return st;
+  }
+  let chars = t.lineChars.get(li);
+  let ls = t.lineStarts.get(li);
+  let mut off = ls;
+  let mut ci = 0;
+  while ci < chars.len() && off < b {
+    let c = chars.get(ci);
+    let w = utf8Len(c);
+    if off + w > a {
+      let cp = c as i32;
+      if cp == 0x22 {
+        chunk = chunk + "\\\"";
+      } else {
+        if cp == 0x5C {
+          chunk = chunk + "\\\\";
+        } else {
+          if cp == 0x0A {
+            chunk = chunk + "\\n";
+          } else {
+            if cp == 0x0D {
+              chunk = chunk + "\\r";
+            } else {
+              if cp == 0x09 {
+                chunk = chunk + "\\t";
+              } else {
+                chunk = chunk + "${c}";
+              }
+            }
+          }
+        }
+      }
+    }
+    off += w;
+    ci += 1;
+  }
+  print(chunk);
+  st
 }

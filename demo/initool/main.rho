@@ -9,18 +9,18 @@
 // `initool: LINE:COL: message` line goes to stderr, and the exit
 // status is 1.
 
-import "ini.rho";
+import "../../std/ini.rho";
 
 import "../shared/jsonout.rho";
 
 fn main() -> i32 {
   let lines = jsonout::readAllLines();
   let t = jsonout::buildSrc(lines);
-  let r = ini::parseIni(t.src);
+  let r = ini::parse(t.src);
   let mut exit = 0;
   match r {
     Result::Ok(plan) => {
-      ini::printJson(t, plan);
+      jsonout::printIniJson(t, plan);
     },
     Result::Err(e) => {
       eprintln("initool: ${e.line}:${e.col}: ${e.msg}");

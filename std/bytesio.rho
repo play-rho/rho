@@ -38,11 +38,10 @@
 // back-patching by writing pieces in order (or read back with the reader).
 // `writeBytes` copies the source bytes in; the source is not aliased.
 //
-// STYLE NOTE for this module: a tuple literal must not contain a direct
-// call to a module-level function (`Result::Ok((loadLE(...), pos))` fails
-// to resolve in an imported module — the import flattener does not rewrite
-// tuple elements), so every such value is bound to a local first. Purely a
-// spelling rule; the generated code is identical.
+// STYLE NOTE for this module: tuple literals may contain direct calls to
+// module-level functions (`Result::Ok((loadLE(...), pos))` resolves fine —
+// the import flattener rewrites tuple elements like any other expression).
+// The older spelling rule that bound such values to locals first is gone.
 //
 // Deterministic behavior: every function is a pure function of its input
 // (the writer functions' purity excludes the documented in-place mutation of
@@ -160,8 +159,7 @@ pub fn readU16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
   if !fits(b, pos, 2) {
     return Result::Err(fail("exhausted", pos));
   }
-  let v = loadLE(b, pos, 2) as i32;
-  Result::Ok((v, pos + 2))
+  Result::Ok((loadLE(b, pos, 2) as i32, pos + 2))
 }
 
 // Two bytes big-endian, 0..65535.

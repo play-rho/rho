@@ -1,0 +1,232 @@
+// std/csv test driver: every public function of std/csv is called
+// through the real compiler — parse over plain, quoted, escaped and
+// multi-line fields, the record-shape laws (blank lines, trailing
+// commas, no trailing newline, BOM skip), the strict positioned errors,
+// recordCount/fieldCount/fieldBytes access, and both writers with
+// in-driver round trips. JS asserts the exact lines.
+import "../csv.rho";
+
+import "../hex.rho";
+
+import "../json.rho";
+
+// Build document bytes from a source string (scalars pushed as values;
+// fixtures are ASCII except where a case needs UTF-8).
+fn doc(s: string) -> Bytes {
+  let b = bytes_new();
+  for c in s {
+    b.push(c as i32);
+  }
+  b
+}
+
+// Build document bytes from a source string, UTF-8 encoding every
+// scalar, so multi-byte fixtures reach the parser the way bytes do.
+fn docUtf8(s: string) -> Bytes {
+  let b = bytes_new();
+  for c in s {
+    let cp = c as i32;
+    if cp < 0x80 {
+      b.push(cp);
+    } else {
+      if cp < 0x800 {
+        b.push(0xC0 | cp >> 6);
+        b.push(0x80 | cp & 0x3F);
+      } else {
+        if cp < 0x10000 {
+          b.push(0xE0 | cp >> 12);
+          b.push(0x80 | cp >> 6 & 0x3F);
+          b.push(0x80 | cp & 0x3F);
+        } else {
+          b.push(0xF0 | cp >> 18);
+          b.push(0x80 | cp >> 12 & 0x3F);
+          b.push(0x80 | cp >> 6 & 0x3F);
+          b.push(0x80 | cp & 0x3F);
+        }
+      }
+    }
+  }
+  b
+}
+
+// Render Bytes on one line: printable ASCII as-is, whitespace bytes as
+// their escapes, everything else as \xXX (including UTF-8 lead and
+// continuation bytes, so non-ASCII cases stay exact on one line).
+fn show(b: Bytes) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    let c = b.get(i);
+    if c >= 0x20 && c < 0x7F {
+      out = out + "${c as byte as char}";
+    } else {
+      if c == 0x0A {
+        out = out + "\\n";
+      } else {
+        if c == 0x09 {
+          out = out + "\\t";
+        } else {
+          if c == 0x0D {
+            out = out + "\\r";
+          } else {
+            out = out + "\\x${hexDigit(c >> 4 & 0xF)}${hexDigit(c & 0xF)}";
+          }
+        }
+      }
+    }
+    i += 1;
+  }
+  out
+}
+
+fn hexDigit(v: i32) -> string {
+  if v < 10 {
+    "${(0x30 + v) as byte as char}"
+  } else {
+    "${(0x61 + v - 10) as byte as char}"
+  }
+}
+
+// The "ok"/"err LINE:COL: msg" verdict for one parse.
+fn verdict(src: Bytes) -> string {
+  let r = csv::parse(src);
+  match r {
+    Result::Ok(_) => {
+      let out = "ok";
+      out
+    },
+    Result::Err(e) => {
+      let out = "err ${e.line}:${e.col}: ${e.msg}";
+      out
+    },
+  }
+}
+
+// writeJson of the parse (or ERR like verdict).
+fn jsonOf(src: Bytes) -> string {
+  let r = csv::parse(src);
+  match r {
+    Result::Ok(p) => {
+      let out = show(csv::writeJson(src, p));
+      out
+    },
+    Result::Err(e) => {
+      let out = "ERR ${e.msg}";
+      out
+    },
+  }
+}
+
+// writeCsv of the parse (or ERR like verdict).
+fn csvOf(src: Bytes) -> string {
+  let r = csv::parse(src);
+  match r {
+    Result::Ok(p) => {
+      let out = show(csv::writeCsv(src, p));
+      out
+    },
+    Result::Err(e) => {
+      let out = "ERR ${e.msg}";
+      out
+    },
+  }
+}
+
+fn main() -> i32 {
+  // --- parse: the record and field shapes ---
+  println("p1=${verdict(doc("id,name\n1,ada\n2,grace\n"))}");
+  println("p2=${verdict(doc("a,\"b,c\",d\n"))}"); // quoted comma
+  println("p3=${verdict(doc("a,\"q\"\"x\",b\n"))}"); // "" escape
+  println("p4=${verdict(doc("a,\"multi\nline\",b\n"))}"); // newline inside quotes
+  println("p5=${verdict(doc(""))}"); // empty input: zero records
+  println("p6=${verdict(doc("a,b"))}"); // no trailing newline
+  println("p7=${verdict(doc("a,b\n1,\n"))}"); // trailing comma: empty final field
+  println("p8=${verdict(doc("a\n\n1\n"))}"); // blank line: one empty field
+  println("p9=${verdict(doc("  spaced  ,x\n"))}"); // whitespace is data
+  println("p10=${verdict(doc("a;\"semi;colon\"\n"))}"); // semicolons are data
+  // BOM: the raw mark and the mangled mark read_line produces.
+  let mut rawBom = bytes_new();
+  rawBom.push(0xEF);
+  rawBom.push(0xBB);
+  rawBom.push(0xBF);
+  let ab = doc("a,b\n1,2\n");
+  let mut i = 0;
+  while i < ab.len() {
+    rawBom.push(ab.get(i));
+    i += 1;
+  }
+  println("p11=${verdict(rawBom)}");
+  let mut mBom = bytes_new();
+  let mut k = 0;
+  while k < 3 {
+    mBom.push(0xEF);
+    mBom.push(0xBF);
+    mBom.push(0xBD);
+    k += 1;
+  }
+  let ab2 = doc("a,b\n1,2\n");
+  let mut j = 0;
+  while j < ab2.len() {
+    mBom.push(ab2.get(j));
+    j += 1;
+  }
+  println("p12=${verdict(mBom)}");
+
+  // --- strict errors, each with its position ---
+  println("x1=${verdict(doc("a,b\n1\n"))}"); // ragged short
+  println("x2=${verdict(doc("a,b\n1,2,3\n"))}"); // ragged long
+  println("x3=${verdict(doc("a,b\n\"open,9\n"))}"); // unterminated quote
+  println("x4=${verdict(doc("a,b\n\"x\"y\n"))}"); // text after closing quote
+  println("x5=${verdict(doc("a,b\nx\"y\n"))}"); // quote in unquoted field
+  println("x6=${verdict(doc("a,\"broken\nx\"y\n1,2\n"))}"); // stray byte on line 2
+
+  // --- access: counts and field bytes ---
+  let srcA = doc("id,note,extra\n1,\"has, comma\",\n2,\"q\"\"x\ny\",z\n");
+  match csv::parse(srcA) {
+    Result::Ok(p) => {
+      println("c1=${csv::recordCount(p)}");
+      println("c2=${csv::fieldCount(p, 0)} f1=${csv::fieldCount(p, 1)} f2=${csv::fieldCount(p, 2)}");
+      println("c3=${show(csv::fieldBytes(srcA, p, 0, 0))}");
+      println("c4=${show(csv::fieldBytes(srcA, p, 1, 1))}");
+      println("c5=${show(csv::fieldBytes(srcA, p, 2, 1))}");
+      println("c6=${show(csv::fieldBytes(srcA, p, 1, 2))}");
+      println("c7=${show(csv::fieldBytes(srcA, p, 9, 0))} f9=${csv::fieldCount(p, 9)}");
+    },
+    Result::Err(e) => {
+      println("access ERR ${e.msg}");
+    },
+  }
+
+  // --- writeJson: the csvjson document ---
+  println("j1=${jsonOf(doc(""))}");
+  println("j2=${jsonOf(doc("a,b\n1,2\n"))}");
+  println("j3=${jsonOf(doc("a,\"x\ny\",\"q\"\"z\"\n,\"\",s t\n"))}");
+  println("j4=${jsonOf(docUtf8("é\n\"é,x\"\n"))}");
+
+  // --- writeCsv: the RFC 4180 writer, and the round-trip law ---
+  println("w1=${csvOf(doc(""))}");
+  println("w2=${csvOf(doc("plain,has space,\"q\"\"x\",\"c,m\"\nmulti,\"a\nb\",z,1\n"))}");
+  // writeCsv output reparses to a plan whose writeJson is identical,
+  // and writing that plan again is a fixed point.
+  let srcW = doc("h1,h2\n1,\"a\nb\"\n2,\"q\"\"x\"\n");
+  match csv::parse(srcW) {
+    Result::Ok(p) => {
+      let once = csv::writeCsv(srcW, p);
+      match csv::parse(once) {
+        Result::Ok(p2) => {
+          println("w3=${json::bytesEqual(csv::writeJson(once, p2), csv::writeJson(srcW, p))}");
+          println("w4=${json::bytesEqual(csv::writeCsv(once, p2), once)}");
+        },
+        Result::Err(e) => {
+          println("w3=ERR ${e.msg}");
+          println("w4=ERR");
+        },
+      }
+    },
+    Result::Err(e) => {
+      println("w3=ERR ${e.msg}");
+      println("w4=ERR");
+    },
+  }
+  0
+}

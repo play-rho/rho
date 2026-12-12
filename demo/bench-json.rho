@@ -6,7 +6,7 @@
 // which lands near 55 KB of realistic JSON text. Parsing runs 10 times
 // inside main so callers can time the whole main() and divide.
 
-import "json.rho";
+import "../std/json.rho";
 
 fn digits(b: Bytes, n: i32) {
   // n is 0..999

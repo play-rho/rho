@@ -269,7 +269,8 @@ describe("csvjson programs", () => {
   }
 
   it("csvjson sources are formatter-clean", () => {
-    for (const file of ["csv.rho", "main.rho", "csvjson.test.rho"]) {
+    // csv.rho moved to std/csv.rho; the std suite formatter-checks it.
+    for (const file of ["main.rho", "csvjson.test.rho"]) {
       const source = readFileSync(join(demoDir, "csvjson", file), "utf8");
       assert.equal(format(source), source, `${file} is not formatter-clean`);
     }

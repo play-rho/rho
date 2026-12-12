@@ -31,7 +31,7 @@
 // checked both ways; number fixtures additionally compare the parsed
 // double against rho's own correctly-rounded float literals.
 
-import "json.rho";
+import "../std/json.rho";
 
 // ---- tiny byte writers (rho strings are opaque, fixtures are chars) ----
 

@@ -378,7 +378,8 @@ describe("initool programs", () => {
   }
 
   it("initool sources are formatter-clean", () => {
-    for (const file of ["ini.rho", "main.rho", "wmain.rho", "initool.test.rho"]) {
+    // ini.rho moved to std/ini.rho; the std suite formatter-checks it.
+    for (const file of ["main.rho", "wmain.rho", "initool.test.rho"]) {
       const source = readFileSync(join(demoDir, "initool", file), "utf8");
       assert.equal(format(source), source, `${file} is not formatter-clean`);
     }

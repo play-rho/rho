@@ -25,15 +25,15 @@
 // section-merge laws. The round-trip law itself (parse o write o parse
 // == parse) is checked end to end in tools/initool.test.mjs.
 
-import "ini.rho";
+import "../../std/ini.rho";
 
-import "../json.rho";
+import "../../std/json.rho";
 
 import "../shared/jsonout.rho";
 
 // Parse one INI source and print the JSON document, errors and all.
 fn jsonCase(label: string, src: Bytes) {
-  let r = ini::parseIni(src);
+  let r = ini::parse(src);
   let mut out = "";
   match r {
     Result::Ok(plan) => {
@@ -48,7 +48,7 @@ fn jsonCase(label: string, src: Bytes) {
 
 // Parse and print the normalized INI form.
 fn iniCase(label: string, src: Bytes) {
-  let r = ini::parseIni(src);
+  let r = ini::parse(src);
   let mut out = "";
   match r {
     Result::Ok(plan) => {
@@ -68,7 +68,7 @@ fn main() -> i32 {
   let linesA: Array[string] = array_new();
   linesA.push("# config\nname = rho\nport = 8080\n\n[server]\nhost = example.com\npaths = \"C:\\\\Program Files\\rho;C:\\bin\"\nmulti = \"line1\\nline2\"\nplain = 'no \\n escapes'\n");
   let tA = jsonout::buildSrc(linesA);
-  let ra = ini::parseIni(tA.src);
+  let ra = ini::parse(tA.src);
   let mut planA = ini::IniPlan { segs: array_new(), valStart: array_new(), valEnd: array_new(), keyStart: array_new(), keyEnd: array_new(), secNameStart: array_new(), secNameEnd: array_new(), secItems: array_new() };
   let mut gotA = false;
   match ra {
@@ -82,7 +82,7 @@ fn main() -> i32 {
   }
   println("A parses: ${gotA}");
   if gotA {
-    ini::printJson(tA, planA);
+    jsonout::printIniJson(tA, planA);
   }
 
   // B. Errors, each with its position.
@@ -98,7 +98,7 @@ fn main() -> i32 {
   let linesC: Array[string] = array_new();
   linesC.push("k = one\n[a]\nx = 1\n[b]\ny = 2\n[a]\nk = two\nx = 3\n");
   let tC = jsonout::buildSrc(linesC);
-  let rc = ini::parseIni(tC.src);
+  let rc = ini::parse(tC.src);
   let mut planC = ini::IniPlan { segs: array_new(), valStart: array_new(), valEnd: array_new(), keyStart: array_new(), keyEnd: array_new(), secNameStart: array_new(), secNameEnd: array_new(), secItems: array_new() };
   let mut gotC = false;
   match rc {
@@ -112,8 +112,8 @@ fn main() -> i32 {
   }
   println("C parses: ${gotC}");
   if gotC {
-    ini::printJson(tC, planC);
-    ini::printIni(tC, planC);
+    jsonout::printIniJson(tC, planC);
+    jsonout::printIniNorm(tC, planC);
   }
 
   // D. The output format, checked against the real JSON library: the

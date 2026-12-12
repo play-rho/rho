@@ -186,8 +186,8 @@ describe("rholex programs", () => {
   }
 
   it("demo/*.rho and demo/**/*.rho are formatter-clean", () => {
+    // json.rho moved to std/json.rho; the std suite formatter-checks it.
     for (const file of [
-      "json.rho",
       "main.rho",
       "json.test.rho",
       "bench-json.rho",

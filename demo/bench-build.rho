@@ -2,7 +2,7 @@
 // but parse nothing, so a caller can subtract build cost from the full
 // run. Run with: rho run demo/bench-build.rho
 
-import "json.rho";
+import "../std/json.rho";
 
 fn digits(b: Bytes, n: i32) {
   // n is 0..999

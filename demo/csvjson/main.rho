@@ -9,18 +9,18 @@
 // `csvjson: LINE:COL: message` line on stderr, exit status 1, and
 // stdout stays empty.
 
-import "csv.rho";
+import "../../std/csv.rho";
 
 import "../shared/jsonout.rho";
 
 fn main() -> i32 {
   let lines = jsonout::readAllLines();
   let t = jsonout::buildSrc(lines);
-  let r = csv::parseCsv(t.src);
+  let r = csv::parse(t.src);
   let mut exit = 0;
   match r {
     Result::Ok(plan) => {
-      csv::printCsv(t, plan);
+      jsonout::printCsv(t, plan);
     },
     Result::Err(e) => {
       eprintln("csvjson: ${e.line}:${e.col}: ${e.msg}");

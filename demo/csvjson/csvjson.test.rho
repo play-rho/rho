@@ -20,15 +20,15 @@
 // header pins the bytes. The BOM case exercises the mangled-BOM mark
 // the runtime decoder produces over read_line (see csv.rho's bomSkip).
 
-import "csv.rho";
+import "../../std/csv.rho";
 
-import "../json.rho";
+import "../../std/json.rho";
 
 import "../shared/jsonout.rho";
 
 // Run one CSV source and print the result, errors and all.
 fn runCase(label: string, src: Bytes) {
-  let r = csv::parseCsv(src);
+  let r = csv::parse(src);
   let mut out = "";
   match r {
     Result::Ok(plan) => {
@@ -50,7 +50,7 @@ fn main() -> i32 {
   // adds the final newline itself, so the literal does not end in one.
   linesA.push("id,note,extra\n1,\"has, comma\",\n2,\"has \"\"quotes\"\" and\nnewline\",x");
   let tA = jsonout::buildSrc(linesA);
-  let ra = csv::parseCsv(tA.src);
+  let ra = csv::parse(tA.src);
   let mut planA = csv::CsvPlan { segs: array_new(), fieldOff: array_new(), rowField: array_new() };
   let mut gotA = false;
   match ra {
@@ -64,7 +64,7 @@ fn main() -> i32 {
   }
   println("A parses: ${gotA}");
   if gotA {
-    csv::printCsv(tA, planA);
+    jsonout::printCsv(tA, planA);
   }
 
   // B. Error shapes, each with its position.

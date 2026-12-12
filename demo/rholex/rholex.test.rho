@@ -60,7 +60,7 @@
 // the real JSON library and round-trips byte-exactly.
 
 import "rholex.rho";
-import "../json.rho";
+import "../../std/json.rho";
 import "../shared/jsonout.rho";
 
 // One compact token line for the fixture output: KIND@line:col[lexeme]

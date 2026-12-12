@@ -1,41 +1,54 @@
-// JSON — a parser, serializer and structural equality over Bytes.
+// json — a JSON parser, serializer and structural equality, written in rho.
 //
-// demo/json.rho is the library. `demo/main.rho` runs the showcase; the
-// fixtures and laws live in demo/json.test.rho (`rho test demo/`).
+// VALUES. A document parses into `Json`: Null, Bool, Int, Float, Str,
+// Arr or Obj. Object keys are raw UTF-8 held as `Bytes`; members are kept
+// sorted by key bytes, so serialization is canonical, and a duplicate key
+// keeps the first position with the last value.
 //
-// LAWS
-// - Values: `Json` below. Object keys are raw UTF-8 held as `Bytes`; members
-//   are kept sorted by key bytes, so serialization is canonical, and a
-//   duplicate key keeps the first position with the last value.
-// - Numbers without '.' or 'e' that fit i64 parse exactly as `Json::Int`;
-//   every other number parses as `Json::Float`, the nearest f64, computed by
-//   an exact decimal-to-binary conversion (a small bignum on 30-bit limbs),
-//   so 0.1, 1e300 and 1e-323 all parse bit-exactly. Integers beyond i64
-//   become floats, and exponents beyond f64's range round the way IEEE
-//   rounding would: 1e400 parses to infinity, 1e-400 to zero.
-// - Serialization is compact. Floats are printed as the shortest decimal
-//   (no exponent notation) that parses back to the identical double; the
-//   form is a fixed point: serialize(parse(text)) reparses to an equal
-//   value, and serialize(parse(serialize(v))) == serialize(v). Non-finite
-//   floats serialize as 1e999 / -1e999 so they too round-trip.
-// - `equal` is structural. `Json::Int(n)` and `Json::Float(x)` compare
-//   numerically (x == n as f64), which is what the round-trip law needs
-//   when an integral float serializes without a decimal point.
-// - Whitespace is allowed between every pair of tokens, exactly where
-//   RFC 8259 allows it: `{ "a" : [ 1 , 2 ] , "b" : { "c" : null } }`
-//   parses like its compact spelling.
-// - Malformed input never traps: `parse` returns `Result[Json, JErr]` with
-//   a message and the byte offset of the offending byte.
+// NUMBER LAW. Numbers without '.' or 'e' that fit i64 parse exactly as
+// `Json::Int`; every other number parses as `Json::Float`, the nearest f64,
+// computed by an exact decimal-to-binary conversion (a small bignum on
+// 30-bit limbs), so 0.1, 1e300 and 1e-323 all parse bit-exactly — the same
+// correctly-rounded result JavaScript's JSON.parse produces. Integers
+// beyond i64 become floats, and exponents beyond f64's range round the way
+// IEEE rounding would: 1e400 parses to infinity, 1e-400 to zero.
 //
-// LANGUAGE-DRIVEN CHOICES (dogfooding notes, expanded in demo/README.md):
-// - rho strings are opaque (no char access), so documents and string values
-//   are `Bytes`, not `string`. Bytes cannot be Map keys and strings cannot
-//   be ordered, so objects are a key-sorted `Array[Member]` rather than a
-//   `Map[string, Json]`.
-// - Errors propagate with `?`: `let p = parseString(b, i)?;` everywhere in
-//   the parser. (The first compiler build rejected aggregate Ok payloads
-//   through `?` with an internal RC-balance error; these sites held manual
-//   match statements until that fix landed upstream.)
+// SERIALIZATION LAW. The output is compact canonical JSON. Floats are
+// printed as the shortest decimal (no exponent notation) that parses back
+// to the identical double; the form is a fixed point:
+// serialize(parse(text)) reparses to an equal value, and
+// serialize(parse(serialize(v))) == serialize(v). Non-finite floats
+// serialize as 1e999 / -1e999 so they too round-trip.
+//
+// EQUALITY. `equal` is structural. `Json::Int(n)` and `Json::Float(x)`
+// compare numerically (x == n as f64), which is what the round-trip law
+// needs when an integral float serializes without a decimal point.
+//
+// GRAMMAR. Whitespace is allowed between every pair of tokens, exactly
+// where RFC 8259 allows it: `{ "a" : [ 1 , 2 ] , "b" : { "c" : null } }`
+// parses like its compact spelling. String escapes decode \uXXXX surrogate
+// pairs to one astral scalar (UTF-8, four bytes); lone surrogates are
+// rejected; raw bytes >= 0x20 pass through unvalidated (the document is
+// expected to be valid UTF-8 already).
+//
+// ERRORS. Malformed input never traps: `parse` returns
+// `Result[Json, JsonErr]` with a message and the byte offset of the
+// offending byte.
+//
+// DEPTH. Parsing, serialization, equality and depth walk explicit stacks,
+// so document depth is bounded by memory, not by the wasm call stack
+// (a recursive shape overflowed near 400 levels; these parse 600-deep
+// documents).
+//
+// LANGUAGE-DRIVEN CHOICES. rho strings are opaque (no char access, no
+// constructor from bytes), so documents and string values are `Bytes`, not
+// `string`; Bytes cannot be Map keys and strings cannot be ordered, so
+// objects are a key-sorted `Array[Member]` rather than a `Map[string, Json]`.
+//
+// Deterministic behavior: every function is a pure function of its input;
+// the same bytes always yield the same value, error, or output; no input
+// traps, and every run is leak-free (the test drivers end at zero live
+// objects).
 
 // ---------------------------------------------------------------- values --
 
@@ -144,7 +157,7 @@ fn utf8Encode(out: Bytes, cp: i32) {
 }
 
 // Byte-wise lexicographic compare; -1, 0 or 1.
-fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
+pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
   let n = if a.len() < b.len() {
     a.len()
   } else {
@@ -1861,221 +1874,118 @@ pub fn depth(v: Json) -> i32 {
   best
 }
 
-// ----------------------------------------------------------------- demo --
+// ------------------------------------------------------------ access --
+//
+// Value access without pattern matching at the call site. Every getter is
+// total: a question the value cannot answer gets `None` (or 0 for the
+// count forms), never a trap. Objects are key-sorted, so `memberAt`
+// yields members in key order and `findMember` could binary-search; it
+// scans linearly, which the duplicate-key law (last value, first
+// position) makes equivalent.
 
-// The showcase: parse, canonicalize and re-parse a document, then check
-// deep nesting and error reporting. `demo/main.rho` calls this from its
-// `main`, because a file that others import cannot define `main` itself.
-pub fn runDemo() -> i32 {
-  let doc = bytes_new();
-  docJson(doc);
-  let parsed = parse(doc);
-  let mut v: Json = Json::Null;
-  match parsed {
-    Result::Ok(x) => {
-      v = x;
-    },
-    Result::Err(e) => {
-      println("parse failed: ${errMsg(e)} at ${errPos(e)}");
-      return 1;
-    },
+// Element count of `Json::Arr`, 0 for every other shape.
+pub fn arrLen(v: Json) -> i32 {
+  match v {
+    Json::Arr(items) => items.len(),
+    _ => 0,
   }
-  let canon = serialize(v);
-  print("canonical: ");
-  printAscii(canon);
-  println("");
-  let again = parse(canon);
-  let mut v2: Json = Json::Null;
-  match again {
-    Result::Ok(x) => {
-      v2 = x;
-    },
-    Result::Err(_) => {
-      println("roundtrip: reparse failed");
-      return 1;
-    },
-  }
-  if equal(v, v2) && bytesEqual(serialize(v2), canon) {
-    println("roundtrip: ok");
-  } else {
-    println("roundtrip: FAILED");
-    return 1;
-  }
-  // 600-deep nesting survives parsing, serialization and re-parsing.
-  let deep = bytes_new();
-  let mut i = 0;
-  while i < 600 {
-    pushChar(deep, '[');
-    i += 1;
-  }
-  i = 0;
-  while i < 600 {
-    pushChar(deep, ']');
-    i += 1;
-  }
-  let mut dv: Json = Json::Null;
-  let d1 = parse(deep);
-  match d1 {
-    Result::Ok(x) => {
-      dv = x;
-    },
-    Result::Err(_) => {
-      println("depth: parse failed");
-      return 1;
-    },
-  }
-  let mut dv2: Json = Json::Null;
-  let d2 = parse(serialize(dv));
-  match d2 {
-    Result::Ok(x) => {
-      dv2 = x;
-    },
-    Result::Err(_) => {
-      println("depth: reparse failed");
-      return 1;
-    },
-  }
-  if depth(dv) == 600 && equal(dv, dv2) {
-    println("depth 600: ok");
-  } else {
-    println("depth: FAILED");
-    return 1;
-  }
-  // Malformed input reports a position instead of trapping.
-  let bad = bytes_new();
-  pushChar(bad, '{');
-  pushChar(bad, '"');
-  pushChar(bad, 'a');
-  pushChar(bad, '"');
-  let badRes = parse(bad);
-  match badRes {
-    Result::Err(e) => {
-      println("error demo at byte ${errPos(e)}: ${errMsg(e)}");
-    },
-    Result::Ok(_) => {
-      println("error demo: FAILED (parsed incomplete input)");
-      return 1;
-    },
-  }
-  0
 }
 
-// The demo document, one readable char push per byte (rho strings cannot
-// be read back, so fixtures are written through char pushes).
-fn docJson(doc: Bytes) {
-  put(doc, '{');
-  put(doc, '"');
-  put(doc, 'n');
-  put(doc, 'a');
-  put(doc, 'm');
-  put(doc, 'e');
-  put(doc, '"');
-  put(doc, ':');
-  put(doc, '"');
-  put(doc, 'r');
-  put(doc, 'h');
-  put(doc, 'o');
-  put(doc, ' ');
-  put(doc, 'J');
-  put(doc, 'S');
-  put(doc, 'O');
-  put(doc, 'N');
-  put(doc, ' ');
-  put(doc, 'd');
-  put(doc, 'e');
-  put(doc, 'm');
-  put(doc, 'o');
-  put(doc, '"');
-  put(doc, ',');
-  put(doc, '"');
-  put(doc, 'n');
-  put(doc, 'u');
-  put(doc, 'm');
-  put(doc, 's');
-  put(doc, '"');
-  put(doc, ':');
-  put(doc, '[');
-  put(doc, '0');
-  put(doc, ',');
-  put(doc, '0');
-  put(doc, '.');
-  put(doc, '5');
-  put(doc, ',');
-  put(doc, '-');
-  put(doc, '0');
-  put(doc, '.');
-  put(doc, '0');
-  put(doc, ',');
-  put(doc, '1');
-  put(doc, 'e');
-  put(doc, '9');
-  put(doc, '9');
-  put(doc, '9');
-  put(doc, ',');
-  put(doc, '1');
-  put(doc, 'e');
-  put(doc, '2');
-  put(doc, '0');
-  put(doc, ']');
-  put(doc, ',');
-  put(doc, '"');
-  put(doc, 'o');
-  put(doc, 'k');
-  put(doc, '"');
-  put(doc, ':');
-  put(doc, 't');
-  put(doc, 'r');
-  put(doc, 'u');
-  put(doc, 'e');
-  put(doc, ',');
-  put(doc, '"');
-  put(doc, 't');
-  put(doc, 'a');
-  put(doc, 'g');
-  put(doc, 's');
-  put(doc, '"');
-  put(doc, ':');
-  put(doc, '[');
-  put(doc, '"');
-  put(doc, 'j');
-  put(doc, 's');
-  put(doc, 'o');
-  put(doc, 'n');
-  put(doc, '"');
-  put(doc, ',');
-  put(doc, '"');
-  put(doc, 'w');
-  put(doc, 'a');
-  put(doc, 's');
-  put(doc, 'm');
-  put(doc, '"');
-  put(doc, ']');
-  put(doc, '}');
+// Member count of `Json::Obj`, 0 for every other shape.
+pub fn memberCount(v: Json) -> i32 {
+  match v {
+    Json::Obj(members) => members.len(),
+    _ => 0,
+  }
 }
 
-fn put(b: Bytes, c: char) {
-  b.push(c as i32);
-}
-
-// Print Bytes as text. Only ASCII documents render correctly: rho chars
-// beyond Latin-1 cannot be built at run time (byte -> char is Latin-1).
-fn printAscii(b: Bytes) {
-  let mut i = 0;
-  while i < b.len() {
-    let c = b.get(i);
-    if c >= 0x20 && c < 0x7F {
-      print("${c as byte as char}");
-    } else {
-      if c == 0x09 {
-        print("\t");
+// The element of `Json::Arr` at `i`, None when v is not an array or i is
+// out of range.
+pub fn at(v: Json, i: i32) -> Option[Json] {
+  match v {
+    Json::Arr(items) => {
+      if i >= 0 && i < items.len() {
+        Option::Some(items.get(i))
       } else {
-        if c == 0x0A {
-          print("\n");
-        } else {
-          print("?");
-        }
+        Option::None
       }
-    }
-    i += 1;
+    },
+    _ => Option::None,
+  }
+}
+
+// The member of `Json::Obj` at position `i` (key order), None when v is
+// not an object or i is out of range.
+pub fn memberAt(v: Json, i: i32) -> Option[Member] {
+  match v {
+    Json::Obj(members) => {
+      if i >= 0 && i < members.len() {
+        Option::Some(members.get(i))
+      } else {
+        Option::None
+      }
+    },
+    _ => Option::None,
+  }
+}
+
+// The value stored under `key` in `Json::Obj`, None when v is not an
+// object or the key is absent. Duplicate keys cannot be observed: parsing
+// collapsed them to one member.
+pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
+  match v {
+    Json::Obj(members) => {
+      let mut i = 0;
+      while i < members.len() {
+        let m = members.get(i);
+        if bytesEqual(m.key, key) {
+          return Option::Some(m.val);
+        }
+        i += 1;
+      }
+      Option::None
+    },
+    _ => Option::None,
+  }
+}
+
+// Is v the Null variant? (String interpolation cannot embed an enum,
+// so the driver tests ask this instead of printing the value.)
+pub fn isNull(v: Json) -> bool {
+  match v {
+    Json::Null => true,
+    _ => false,
+  }
+}
+
+// The payload of `Json::Bool`, None for every other variant.
+pub fn asBool(v: Json) -> Option[bool] {
+  match v {
+    Json::Bool(x) => Option::Some(x),
+    _ => Option::None,
+  }
+}
+
+// The payload of `Json::Int`, None for every other variant.
+pub fn asInt(v: Json) -> Option[i64] {
+  match v {
+    Json::Int(n) => Option::Some(n),
+    _ => Option::None,
+  }
+}
+
+// The payload of `Json::Float`, None for every other variant.
+pub fn asFloat(v: Json) -> Option[f64] {
+  match v {
+    Json::Float(x) => Option::Some(x),
+    _ => Option::None,
+  }
+}
+
+// The bytes of `Json::Str`, None for every other variant.
+pub fn asStr(v: Json) -> Option[Bytes] {
+  match v {
+    Json::Str(s) => Option::Some(s),
+    _ => Option::None,
   }
 }
