@@ -494,7 +494,7 @@ missing scaffold files. Inside a project:
   entries are sorted, stored uncompressed with a fixed timestamp, so two runs of the same
   sources produce byte-identical zips.
 
-Beyond the showcased examples, `demo/` carries production programs written in rho —
+Beyond the showcased examples, `demo/` carries verified command-line tools written in rho —
 the JSON tool, a rho tokenizer, a CSV-to-JSON converter and an INI parser — covered in
 "Written in rho" below.
 
@@ -554,13 +554,14 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ## Written in rho
 
-`demo/` holds production programs written in rho, each a real stdin→stdout tool with
+`demo/` holds verified command-line tools written in rho, each a real stdin→stdout tool with
 positioned diagnostics instead of traps, its own fixture file run by `rho test`, and a test
 harness in `tools/*.test.mjs` — part of every `pnpm test` — that compiles each program through
 the real toolchain, leak-checks it, runs both engines, and checks outputs against independent
-parsers on generated inputs. This is the production proof today: self-hosting (the compiler in
-rho) is 0.2.x and out of scope. Each tool's README records the language findings the program
-ran into.
+parsers on generated inputs. They are tested stdin→stdout tools, not yet the production
+story the roadmap targets (host-callable modules, typed interop, a standard library):
+self-hosting (the compiler in rho) is 0.2.x and out of scope. Each tool's README records the
+language findings the program ran into.
 
 | Tool | Lines of rho | What it proves | How it is tested |
 | --- | --- | --- | --- |
