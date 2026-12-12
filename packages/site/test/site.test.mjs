@@ -184,7 +184,14 @@ describe("built website", () => {
     // import per REACHABLE extern — an uncalled extern contributes nothing, so
     // tree-shaking keeps the import section honest). The host side pays too:
     // instantiateRho accepts the extern import object.
-    assert.ok(gzipKb("compiler.js") < 94, "compiler.js grew past its budget");
+    // 94 -> 96: the remaining RC traffic reductions — borrowed `rho_str_len`
+    // (the `_b` twin plus its receiver-set entry), the two-operand borrow for
+    // `rho_str_eq` (the BORROW_ARGS rewrite scan, the `borrowArgs` IR flag and
+    // its verifier rule), and the gated last-use move into a consuming call
+    // (mention accounting, the `cond` frame kind, the weak-observability
+    // gate). Emitted modules shrink in exchange (a string build loop drops
+    // from 3 user RC sites to 0).
+    assert.ok(gzipKb("compiler.js") < 96, "compiler.js grew past its budget");
   });
 });
 

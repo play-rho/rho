@@ -23,10 +23,10 @@ import { EnumDef, StructType, typeName } from "./types.js";
 import { Span } from "./span.js";
 
 /**
- * Collection runtime calls whose receiver is only read, never stored anywhere.
- * When rc-insert can prove the receiver local keeps its own reference across
- * the call, it replaces the `dup receiver; call` pair with a single call to
- * the `<name>_b` borrowed variant — the body is identical except it skips the
+ * Runtime calls whose receiver is only read, never stored anywhere. When
+ * rc-insert can prove the receiver local keeps its own reference across the
+ * call, it replaces the `dup receiver; call` pair with a single call to the
+ * `<name>_b` borrowed variant — the body is identical except it skips the
  * final receiver drop, cutting two RC operations and the drop's header branch
  * per call. The names must match the `_b` entries in
  * packages/compiler/src/wasm/emit.ts (`borrowDefs` and the borrowed wide
@@ -40,6 +40,10 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
   "rho_array_get",
   "rho_array_set",
   "rho_array_len",
+  // String length: the same receiver law as the collection lens (the callee
+  // reads the count at +12 and drops its argument), so a read loop's
+  // `s.len()` borrows exactly like `a.len()`.
+  "rho_str_len",
   "rho_bytes_push",
   "rho_bytes_get",
   "rho_bytes_len",
@@ -100,10 +104,35 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
  */
 const BORROW_SCAN_LIMIT = 64;
 
+/**
+ * Two-heap-operand runtime calls that only READ both operands, mapped to their
+ * borrowed twins. `a == b` on strings lowers to two operand temps (dups of the
+ * source locals) feeding `rho_str_eq`, whose body drops both copies — four RC
+ * operations per comparison. When rc-insert can prove both operand temps were
+ * dup'd off locals that keep their own references across the call, it drops
+ * the dup pair and calls the borrowed twin the hash tables already use, which
+ * reads the operands without dropping them. The owned names must keep their
+ * fixed-runtime entries and the borrowed twins must exist in
+ * packages/compiler/src/wasm/emit.ts (`runtimeDefs`); unlike the single-arg
+ * set these borrowed names are not `_b`-suffixed, so the mapping is explicit.
+ */
+const BORROW_ARGS: ReadonlyMap<string, string> = new Map([
+  // `rho_str_eq_borrow` is the hash-table key comparator: byte-wise string
+  // equality, no drops. The owned twin's body is exactly this plus two drops.
+  ["rho_str_eq", "rho_str_eq_borrow"],
+]);
+
 type SlotState = "uninit" | "owned" | "consumed" | "maybe";
 
 interface Frame {
-  kind: "func" | "block" | "loop" | "scope";
+  /**
+   * `cond` marks a while condition's implicit block: like a `loop` frame it
+   * re-runs every iteration, which the last-use move guard must see (its
+   * slots die at the condition's frame end each time, but a slot homed
+   * OUTSIDE it would be consumed on the first iteration and read-as-null on
+   * the second). Control never targets it, so only the inserter reads it.
+   */
+  kind: "func" | "block" | "loop" | "scope" | "cond";
   /** Heap slots whose home is this frame, in initialization order. */
   slots: number[];
 }
@@ -372,6 +401,26 @@ function collectInstrs(list: IrInstr[]): IrInstr[] {
 }
 
 /**
+ * Whether any instruction in the tree (branches included) mentions either
+ * local in any role. Used by the last-use move scan to vet an inlined
+ * region between a heap read and its consuming call: the region's fresh
+ * locals can never alias the tracked pair, but its argument stores may name
+ * the source.
+ */
+function treeMentions(list: IrInstr[], a: number, b: number): boolean {
+  const stack: IrInstr[][] = [list];
+  while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      if (instrMentions(instr, a) || instrMentions(instr, b)) return true;
+      if (instr.k === "if") stack.push(instr.then, instr.else);
+      else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+      else if (instr.k === "blockScope") stack.push(instr.body);
+    }
+  }
+  return false;
+}
+
+/**
  * Local indices an instruction mentions in any role (read, write, consume),
  * per explicit kind so plain constants never alias a local index. Nested
  * branch bodies are NOT included — the walk visits their instructions itself
@@ -445,6 +494,18 @@ class RcInserter {
   private fn: IrFunc;
   private frames: Frame[] = [];
   /**
+   * Whether any code in the module can observe reference-count timing: a
+   * `weak_new`/`weak_upgrade` call anywhere (weak slots are created through
+   * `weak_new`, so the call scan covers them). The last-use move must stay
+   * off in such modules: suppressing a local's copy lets the object die
+   * inside the callee, and `weak_upgrade` answers `None` once the last
+   * strong reference is gone — a program that upgrades during the call
+   * would observe the difference. Without the weak capability, refcount
+   * timing has no other observer (drops are pure; nothing reads addresses),
+   * so the move is safe.
+   */
+  private readonly rcTimingObservable: boolean;
+  /**
    * Mentions of each local index still unprocessed by the walk. When it hits
    * zero right after an instruction that reads a heap temp, that temp is
    * provably dead (temps have unique indices, minted fresh per expression),
@@ -452,9 +513,10 @@ class RcInserter {
    */
   private remainingMentions = new Map<number, number>();
 
-  constructor(module: IrModule, fn: IrFunc) {
+  constructor(module: IrModule, fn: IrFunc, rcTimingObservable: boolean) {
     this.module = module;
     this.fn = fn;
+    this.rcTimingObservable = rcTimingObservable;
     for (const instr of collectInstrs(fn.body)) {
       for (const m of instrLocalMentions(instr)) {
         this.remainingMentions.set(m, (this.remainingMentions.get(m) ?? 0) + 1);
@@ -467,6 +529,18 @@ class RcInserter {
     for (const m of instrLocalMentions(instr)) {
       this.remainingMentions.set(m, (this.remainingMentions.get(m) ?? 1) - 1);
     }
+  }
+
+  /**
+   * Budget one extra future mention of `local`: a rewrite that injects the
+   * local into a call ahead (borrowed receiver, borrowed arguments, last-use
+   * move) makes the walk's `retireMentions` see the local once more than the
+   * lowering wrote. Charging the rewrite here keeps the count exact — an
+   * unbudgeted injection would retire a mention the source program still
+   * owns and could drive the count to zero one instruction too early.
+   */
+  private budgetMention(local: number): void {
+    this.remainingMentions.set(local, (this.remainingMentions.get(local) ?? 0) + 1);
   }
 
   /**
@@ -672,6 +746,209 @@ class RcInserter {
     return hit >= 0 ? hit : -1;
   }
 
+  /**
+   * Last-use move: when the heap local `src` just read into the fresh temp
+   * `tmp` has no remaining mention anywhere after this point, the read can
+   * become a MOVE into the consuming call ahead — the call's argument names
+   * `src` directly, the dup never happens, and the slot (consumed by the
+   * call) skips its frame-end drop. Two RC operations per transfer become
+   * zero, which is what keeps a build loop's per-element traffic at nil.
+   *
+   * Guards, in order:
+   *  - the slot must be solidly owned: a maybe-merged slot can hold null on
+   *    one path, which the null-safe dup hid but a consuming call would
+   *    hand straight to the callee;
+   *  - the mention count must have hit zero (nothing — not even a frame-end
+   *    drop target — reads the slot after the call);
+   *  - the code between here and the call must not repeat: moves inside a
+   *    while condition are vetoed outright (its frame is marked `cond`),
+   *    and inside a loop body only when the slot's home frame sits at or
+   *    inside the innermost enclosing loop frame — the loop then
+   *    re-initializes the slot every iteration, so consuming it early is
+   *    per-iteration balanced. A slot homed outside the loop is
+   *    loop-carried: the second iteration would read a moved-out slot;
+   *  - the scan ahead must find exactly one consuming argument position for
+   *    the temp within the window, with nothing else touching either local;
+   *  - calls the two-operand borrow owns (`BORROW_ARGS`) are left to it: the
+   *    borrowed twin reads without consuming and never needs the move.
+   *
+   * On success the call ahead is rewritten in place (it has not been walked
+   * yet — the same contract as the borrowed-receiver rewrite), the slot is
+   * consumed now, and the caller skips the dup entirely. The verifier sees a
+   * plain consuming call with a heap local argument — the standard shape —
+   * and needs no new rule; the emitter zeroes the moved slot after the call
+   * like any consumed argument, so a later null-safe drop (a branch merge's
+   * "maybe") stays silent.
+   */
+  private tryMoveLastUse(
+    instrs: IrInstr[],
+    from: number,
+    tmp: number,
+    src: number,
+    state: Map<number, SlotState>,
+  ): boolean {
+    if (this.rcTimingObservable) return false; // weak code observes the copy
+    if (state.get(src) !== "owned") return false;
+    if ((this.remainingMentions.get(src) ?? 0) !== 0) return false;
+    if (this.frames.some((f) => f.kind === "cond")) return false;
+    let innermostLoop = -1;
+    for (let fi = this.frames.length - 1; fi >= 0; fi--) {
+      if (this.frames[fi]!.kind === "loop") {
+        innermostLoop = fi;
+        break;
+      }
+    }
+    if (innermostLoop !== -1) {
+      const home = this.homeFrameOf(src);
+      if (home === -1 || home < innermostLoop) return false;
+    }
+    const limit = Math.min(instrs.length, from + 1 + BORROW_SCAN_LIMIT);
+    for (let i = from + 1; i < limit; i++) {
+      const instr = instrs[i]!;
+      if (instr.k === "call") {
+        let occurrences = 0;
+        let pos = -1;
+        for (let a = 0; a < instr.args.length; a++) {
+          if (instr.args[a] === tmp) {
+            occurrences += 1;
+            pos = a;
+          }
+        }
+        if (occurrences === 0) {
+          // Argument evaluation between the read and the call: harmless as
+          // long as it neither writes the temp nor touches the source.
+          if (instr.dst === tmp || instrMentions(instr, src)) return false;
+          continue;
+        }
+        if (occurrences > 1) return false; // `f(t, t)` would double-consume
+        if (instr.borrowRecv === true && pos === 0) return false; // read-only receiver
+        if (BORROW_ARGS.has(instr.func)) return false; // the two-operand borrow owns it
+        if (instr.argConv?.[pos] !== undefined) return false; // operand-encoding rewrite
+        instrs[i] = { ...instr, args: instr.args.map((arg, idx) => (idx === pos ? src : arg)) };
+        // The rewritten call mentions the source local from here on; charge
+        // that mention so `retireMentions` stays balanced.
+        this.budgetMention(src);
+        this.consumeSlot(src, state);
+        return true;
+      }
+      if (instr.k === "callIndirect") {
+        if (instrMentions(instr, tmp) || instrMentions(instr, src)) return false;
+        continue;
+      }
+      if (
+        instr.k === "if" ||
+        instr.k === "while" ||
+        instr.k === "return" ||
+        instr.k === "brk" ||
+        instr.k === "continue" ||
+        instr.k === "leaveBlock"
+      ) {
+        return false; // control flow between the read and the call
+      }
+      if (instr.k === "blockScope") {
+        // The inlined region's fresh locals can never alias either local,
+        // but its stores may mention the source; descend and check.
+        if (treeMentions(instr.body, tmp, src)) return false;
+        continue;
+      }
+      if (instrMentions(instr, tmp) || instrMentions(instr, src)) return false;
+    }
+    return false;
+  }
+
+  /** The frame whose slot list holds `index`, or -1 when none does yet. */
+  private homeFrameOf(index: number): number {
+    for (let fi = this.frames.length - 1; fi >= 0; fi--) {
+      if (this.frames[fi]!.slots.includes(index)) return fi;
+    }
+    return -1;
+  }
+
+  /**
+   * Try to turn `dup aT, a; dup bT, b; call <owned> [aT, bT]` into one
+   * `call <borrowed> [a, b]` that drops the dup pair: four RC operations per
+   * comparison become zero. Fires only when EVERY heap-typed argument names a
+   * temp the walk just dup'd off a local that keeps its own reference across
+   * the call (owned or maybe-merged source; never a dying expression temp,
+   * whose slot the dead-temp rule releases right after its last read), and
+   * nothing between each dup and the call reads its temp or consumes or
+   * writes its source. An operand that is a call result or static-string temp
+   * has no dup at all — the owned call already consumes it exactly once, so
+   * the rewrite stays all-or-nothing across the argument list. Conservatism
+   * only leaves a dup+drop pair behind; it can never mis-borrow.
+   *
+   * The scan runs over `out`, the transformed instructions emitted so far in
+   * this list: the operand dups and the call share one straight stretch of
+   * one list (expression evaluation lowers contiguously), so the positions
+   * are exact and the scan needs no lookahead into not-yet-walked code.
+   */
+  private tryBorrowArgs(
+    instr: Extract<IrInstr, { k: "call" }>,
+    out: IrInstr[],
+    state: Map<number, SlotState>,
+  ): Extract<IrInstr, { k: "call" }> | undefined {
+    const borrowedName = BORROW_ARGS.get(instr.func)!;
+    if (instr.argConv?.some((conv) => conv !== undefined) || instr.resultConv !== undefined) {
+      return undefined; // operand encoding rewrites would not survive the swap
+    }
+    let cut = out.length;
+    const dups: { index: number; temp: number; src: number }[] = [];
+    // Per heap argument, last to first, so each validation window is the
+    // stretch between this operand's dup and the previously found one.
+    for (let a = instr.args.length - 1; a >= 0; a--) {
+      const temp = instr.args[a]!;
+      if (!this.isHeapSlot(temp)) continue; // scalars ride along unmarked
+      let found = -1;
+      for (let j = cut - 1; j >= 0; j--) {
+        const cand = out[j]!;
+        if (cand.k === "dup" && cand.dst === temp) {
+          found = j;
+          break;
+        }
+        if (cand.k === "if" || cand.k === "while" || cand.k === "blockScope") {
+          return undefined; // a branch-merged carrier or foreign control flow
+        }
+        if (instrMentions(cand, temp)) return undefined;
+      }
+      if (found === -1) return undefined;
+      const dup = out[found] as Extract<IrInstr, { k: "dup" }>;
+      const src = dup.src;
+      if (this.fn.locals[src]?.isTemp === true) return undefined;
+      const srcState = state.get(src) ?? "uninit";
+      if (srcState !== "owned" && srcState !== "maybe") return undefined;
+      // Between the dup and the call the source may only be borrowed-read
+      // (the other operand's `loadLocal` copy, a dup riding to elsewhere).
+      for (let j = found + 1; j < cut; j++) {
+        const cand = out[j]!;
+        if (cand.k === "if" || cand.k === "while" || cand.k === "blockScope") return undefined;
+        if (instrMentions(cand, src) && !instrBorrowsOnly(cand, src) && !(cand.k === "dup" && cand.src === src)) {
+          return undefined;
+        }
+      }
+      dups.push({ index: found, temp, src });
+      cut = found;
+    }
+    if (dups.length === 0) return undefined;
+    // Rewrite: swap every heap operand for its source, remove the dup pair,
+    // and retire each removed dup's temp from the slot bookkeeping (it no
+    // longer exists in the emitted list, so its frame-end drop must vanish).
+    const dupIndices = new Set(dups.map((d) => d.index));
+    const srcByTemp = new Map(dups.map((d) => [d.temp, d.src] as const));
+    const newArgs = instr.args.map((arg) => srcByTemp.get(arg) ?? arg);
+    for (const d of dups) {
+      state.set(d.temp, "consumed");
+    }
+    for (let j = out.length - 1; j >= 0; j--) {
+      if (dupIndices.has(j)) out.splice(j, 1);
+    }
+    // The swapped-in source locals ride the call's mention retirement from
+    // here on; charge each one so the counts stay exact.
+    for (const d of dups) {
+      this.budgetMention(d.src);
+    }
+    return { ...instr, func: borrowedName, args: newArgs, borrowArgs: true };
+  }
+
   processFn(): IrInstr[] {
     this.frames = [{ kind: "func", slots: [] }];
     this.homed = new Set();
@@ -871,11 +1148,20 @@ class RcInserter {
                   args: [instr.src, ...callInstr.args.slice(1)],
                   borrowRecv: true,
                 };
+                // The rewrite makes the call ahead mention the source local;
+                // charge that mention now so `retireMentions` stays balanced.
+                this.budgetMention(instr.src);
                 // The argument instructions between this load and the rewritten
                 // call are processed by the ordinary loop iterations that
                 // follow; the call case below handles the borrowed receiver.
                 break;
               }
+            }
+            // Last-use move: when this read is the slot's final mention, the
+            // consuming call ahead can take the slot itself — no dup, no
+            // frame-end drop (see `tryMoveLastUse`).
+            if (this.tryMoveLastUse(instrs, i, instr.dst, instr.src, state)) {
+              break;
             }
             this.initSlot(instr.dst, out, state, "owned");
             out.push({ k: "dup", dst: instr.dst, src: instr.src });
@@ -959,15 +1245,26 @@ class RcInserter {
         }
 
         case "call": {
-          // A borrowed receiver is only read: the slot's ownership state is
-          // left exactly as it was (the callee neither takes nor drops it).
-          for (let a = instr.borrowRecv === true ? 1 : 0; a < instr.args.length; a++) {
-            this.consumeSlot(instr.args[a]!, state);
+          // Two-operand borrow: `dup a; dup b; call rho_str_eq` becomes one
+          // `rho_str_eq_borrow` on the source locals when both operand temps
+          // were dup'd off locals that keep their own references across the
+          // call (see `tryBorrowArgs`).
+          let callInstr = instr;
+          if (callInstr.borrowRecv !== true && BORROW_ARGS.has(callInstr.func)) {
+            callInstr = this.tryBorrowArgs(callInstr, out, state) ?? callInstr;
           }
-          if (instr.dst !== undefined) {
-            this.initSlot(instr.dst, out, state, "owned");
+          // A borrowed receiver (or fully borrowed arguments) is only read:
+          // the slots' ownership states are left exactly as they were (the
+          // callee neither takes nor drops them).
+          if (callInstr.borrowArgs !== true) {
+            for (let a = callInstr.borrowRecv === true ? 1 : 0; a < callInstr.args.length; a++) {
+              this.consumeSlot(callInstr.args[a]!, state);
+            }
           }
-          out.push(instr);
+          if (callInstr.dst !== undefined) {
+            this.initSlot(callInstr.dst, out, state, "owned");
+          }
+          out.push(callInstr);
           break;
         }
 
@@ -1006,9 +1303,11 @@ class RcInserter {
         }
 
         case "while": {
-          // Condition temporaries live in an implicit block frame. The
-          // condition and body phases share this list's state map.
-          this.frames.push({ kind: "block", slots: [] });
+          // Condition temporaries live in an implicit block frame, marked
+          // `cond` so the last-use move guard knows the code ahead repeats
+          // every iteration. The condition and body phases share this list's
+          // state map.
+          this.frames.push({ kind: "cond", slots: [] });
           stack.push({
             instrs: instr.condInstrs,
             i: 0,
@@ -1502,13 +1801,23 @@ class RcVerifier {
         }
 
         case "call": {
-          // A borrowed receiver must currently hold a reference (the callee
-          // reads it), but the read does not consume the slot.
-          if (instr.borrowRecv === true && instr.args.length > 0) {
-            this.requireOwned(instr.args[0]!, "borrowed");
-          }
-          for (let a = instr.borrowRecv === true ? 1 : 0; a < instr.args.length; a++) {
-            this.consumeSlot(instr.args[a]!);
+          if (instr.borrowArgs === true) {
+            // A fully borrowed call only reads its heap arguments: each must
+            // currently hold a reference, and none is consumed.
+            for (const arg of instr.args) {
+              if (this.isHeapSlot(arg)) {
+                this.requireOwned(arg, "borrowed");
+              }
+            }
+          } else {
+            // A borrowed receiver must currently hold a reference (the callee
+            // reads it), but the read does not consume the slot.
+            if (instr.borrowRecv === true && instr.args.length > 0) {
+              this.requireOwned(instr.args[0]!, "borrowed");
+            }
+            for (let a = instr.borrowRecv === true ? 1 : 0; a < instr.args.length; a++) {
+              this.consumeSlot(instr.args[a]!);
+            }
           }
           if (instr.dst !== undefined) {
             this.writeSlot(instr.dst);
@@ -1730,12 +2039,32 @@ class RcVerifier {
 }
 
 /**
+ * Whether any call in the module can observe reference-count timing: the
+ * weak-handle builtins. `weak_upgrade` answers `None` once its target's last
+ * strong reference is gone, so a module that names either builtin must keep
+ * every local copy (the last-use move stays off); everywhere else the timing
+ * of a drop has no observer and the move is safe. Weak-typed slots are
+ * created through `weak_new`, so scanning the calls covers them too.
+ */
+function moduleObservesRcTiming(module: IrModule): boolean {
+  for (const fn of module.funcs) {
+    for (const instr of collectInstrs(fn.body)) {
+      if (instr.k === "call" && (instr.func === "rho_weak_new" || instr.func === "rho_weak_upgrade")) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * Insert explicit RC management instructions into every function of the module.
  * Mutates function bodies in place (replaces each `body` with the transformed list).
  */
 export function insertRc(module: IrModule): IrModule {
+  const rcTimingObservable = moduleObservesRcTiming(module);
   for (const fn of module.funcs) {
-    fn.body = new RcInserter(module, fn).processFn();
+    fn.body = new RcInserter(module, fn, rcTimingObservable).processFn();
   }
   return module;
 }

@@ -27,6 +27,21 @@ const P = [
   ["print/byte-value", 'fn main() -> i32 {\n  let b: byte = 200;\n  let c: byte = 100;\n  println(b + c);\n  return 0;\n}\n', "44\n", 0],
   ["string/eq-and-concat", 'fn main() -> i32 {\n  let s = "a" + "b" + "c";\n  if s == "abc" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   ["string/len", 'fn main() -> i32 {\n  let s = "héllo";\n  return s.len();\n}\n', "", 6],
+  // The borrowed `rho_str_len_b` path: a 10k build+read loop over string
+  // elements must end with zero live objects (every borrowed len leaves the
+  // element's ownership exactly as it found it).
+  ["rc/string-len-loop-clean", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "item " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 60000],
+  // The borrowed `rho_str_eq_borrow` path: a 10k compare loop against an
+  // owned local must end with zero live objects (the borrowed comparison
+  // reads both operands without touching their ownership).
+  ["rc/str-eq-loop-clean", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "line " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut hits = 0;\n  let want = "line x";\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    if t == want {\n      hits += 1;\n    }\n    j += 1;\n  }\n  return hits;\n}\n', "", 10000],
+  // The last-use move: a build loop whose element local is consumed by each
+  // push runs with zero per-iteration RC ops, and the loop-carried twin (the
+  // string declared OUTSIDE the loop, pushed inside) must keep its copies —
+  // a broken veto would push nulls from the second iteration on and trap in
+  // the read loop below.
+  ["rc/build-loop-move-clean", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "line " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 60000],
+  ["rc/loop-carried-push-clean", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let s = "carried";\n  let mut i = 0;\n  while i < 3 {\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 21],
 
   // ---- for loops & ranges ----
   ["for/range-exclusive", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 0..5 {\n    s += x;\n  }\n  return s;\n}\n', "", 10],

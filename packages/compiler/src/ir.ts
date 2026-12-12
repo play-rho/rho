@@ -288,9 +288,14 @@ export type IrInstr =
    * `borrowRecv` is set, which marks a borrowed-receiver runtime call (the
    * `_b` collection variants picked by rc-insert): args[0] is only read, the
    * callee neither takes nor drops the reference, and the caller keeps the
-   * receiver local's ownership unchanged.
+   * receiver local's ownership unchanged. `borrowArgs` extends the same law
+   * to every heap-typed argument at once (rc-insert's two-operand rewrite for
+   * `rho_str_eq` -> `rho_str_eq_borrow`): the callee only reads those
+   * arguments, so the caller's operand locals keep their own references and
+   * no slot is zeroed after the call. Scalar arguments need no marking (their
+   * slots are untracked). The two flags never combine.
    */
-  | { k: "call"; dst?: number; func: string; args: number[]; argConv?: (IrArgConv | undefined)[]; resultConv?: IrArgConv | undefined; borrowRecv?: boolean;
+  | { k: "call"; dst?: number; func: string; args: number[]; argConv?: (IrArgConv | undefined)[]; resultConv?: IrArgConv | undefined; borrowRecv?: boolean; borrowArgs?: boolean;
       /**
        * Source span of the call expression, when the lowering carried one.
        * Set today on the element-access calls (`rho_array_get`/`rho_array_set`/
@@ -566,6 +571,8 @@ export function instrConsumes(instr: IrInstr, operand: number): boolean {
     case "call":
       // A borrowed receiver is only read, never taken over.
       if (instr.borrowRecv === true && operand === instr.args[0]) return false;
+      // Same for a fully-borrowed call: the callee reads every heap argument.
+      if (instr.borrowArgs === true) return false;
       return instr.args.includes(operand);
     case "storeLocal":
       return operand === instr.src;

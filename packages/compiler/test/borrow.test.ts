@@ -285,6 +285,395 @@ describe("borrow: IR shape of the selection", () => {
   });
 });
 
+describe("borrow: string length", () => {
+  // The receiver law of `s.len()` matches the collection lens (the callee
+  // reads the byte count at +12 and drops its argument), so a reused string
+  // local borrows exactly like `a.len()` does.
+  it("s.len() on a reused local picks the borrowed variant and never dups", async () => {
+    const source = `fn main() -> i32 {
+      let s = "hello";
+      let mut n = 0;
+      let mut i = 0;
+      while i < 5 {
+        n += s.len();
+        i += 1;
+      }
+      return n;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const lens = callsOf(result.ir!).filter((c) => c.func.startsWith("rho_str_len"));
+    assert.equal(lens.length, 1, "one string-len call site");
+    assert.equal(lens[0]!.func, "rho_str_len_b", "the reused-local len must borrow");
+    assert.equal(lens[0]!.borrowRecv, true, "borrowed len must carry the borrowRecv flag");
+    assert.equal(dupCount(result.ir!), 0, "borrowed len must not dup the receiver");
+    await runMain(source, 25);
+  });
+
+  it("a consumed temp receiver keeps the owned rho_str_len", async () => {
+    const source = `fn mkStr() -> string {
+      return "abc" + "d";
+    }
+    fn main() -> i32 {
+      let mut n = mkStr().len();
+      let t = "xy";
+      n += t.len();
+      return n;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const lens = callsOf(result.ir!, "main").filter((c) => c.func.startsWith("rho_str_len"));
+    const owned = lens.filter((c) => c.func === "rho_str_len");
+    const borrowed = lens.filter((c) => c.func === "rho_str_len_b");
+    // `mkStr()` hands a fresh owned temp straight to the call (no loadLocal
+    // feeds it, so no borrowed proof is available); the reused local `t`
+    // borrows. Inside mkStr the concat result also rides a fresh temp, so its
+    // return path stays owned too.
+    assert.equal(owned.length, 1, "consumed temp keeps the owned variant");
+    assert.equal(owned[0]!.borrowRecv, undefined);
+    assert.equal(borrowed.length, 1, "the reused local borrows");
+    await runMain(source, 6);
+  });
+
+  it("a mutable-capture cell receiver keeps the owned path", async () => {
+    const source = `fn main() -> i32 {
+      let mut s = "cell";
+      let read = fn() -> i32 {
+        return s.len();
+      };
+      let a = read();
+      s = "cell2";
+      let b = read();
+      return a * 10 + b;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    // The closure body reads the receiver through the shared cell; rc-insert
+    // has no proof for a field read, so the dup + owned call stay there.
+    for (const fn of result.ir!.funcs) {
+      if (!fn.body.some((i) => i.k === "call")) continue;
+      for (const call of callsOf(result.ir!, fn.name)) {
+        if (call.func.startsWith("rho_str_len")) {
+          assert.equal(call.func, "rho_str_len", "cell receiver keeps the owned variant");
+          assert.equal(call.borrowRecv, undefined);
+        }
+      }
+    }
+    await runMain(source, 45);
+  });
+
+  it("a 10k-iteration string-length loop runs clean with zero leaks", async () => {
+    const source = `fn main() -> i32 {
+      let a: Array[string] = array_new();
+      let mut i = 0;
+      while i < 10000 {
+        let s = "item " + "x";
+        a.push(s);
+        i += 1;
+      }
+      let mut total = 0;
+      let mut j = 0;
+      while j < a.len() {
+        let t = a.get(j);
+        total += t.len();
+        j += 1;
+      }
+      return total;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const names = callsOf(result.ir!).map((c) => c.func);
+    assert.ok(names.includes("rho_str_len_b"), "the read loop's len borrows");
+    assert.ok(!names.includes("rho_str_len"), "no owned len call remains");
+    await runMain(source, 60000);
+  });
+});
+
+describe("borrow: string equality (two-operand borrow)", () => {
+  /** Count the drop instructions of one function's flattened body. */
+  function dropCount(ir: IrModule, fnName = "main"): number {
+    let n = 0;
+    const scan = (instrs: IrInstr[]): void => {
+      for (const instr of instrs) {
+        if (instr.k === "drop") n += 1;
+        else if (instr.k === "if") {
+          scan(instr.then);
+          scan(instr.else);
+        } else if (instr.k === "while") {
+          scan(instr.condInstrs);
+          scan(instr.body);
+        } else if (instr.k === "blockScope") {
+          scan(instr.body);
+        }
+      }
+    };
+    const fn = ir.funcs.find((f) => f.name === fnName);
+    assert.ok(fn, `function '${fnName}' not found in IR`);
+    scan(fn.body);
+    return n;
+  }
+
+  it("comparing two owned locals picks rho_str_eq_borrow and drops the dup pair", async () => {
+    const source = `fn main() -> i32 {
+      let s = "hello";
+      let want = "hell" + "o";
+      let mut hits = 0;
+      let mut i = 0;
+      while i < 5 {
+        if s == want {
+          hits += 1;
+        }
+        if s != want {
+          hits += 100;
+        }
+        i += 1;
+      }
+      return hits;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const eqs = callsOf(result.ir!).filter((c) => c.func.startsWith("rho_str_eq"));
+    assert.equal(eqs.length, 2, "one == and one != comparison site");
+    for (const eq of eqs) {
+      assert.equal(eq.func, "rho_str_eq_borrow", "owned-local comparisons must borrow");
+      assert.equal(eq.borrowArgs, true, "borrowed comparisons must carry the borrowArgs flag");
+      assert.equal(eq.borrowRecv, undefined);
+    }
+    // The dup pair is gone and each source local keeps exactly its own
+    // function-end drop (ownership untouched by the borrowed reads).
+    assert.equal(dupCount(result.ir!), 0, "borrowed operands must not dup");
+    assert.equal(dropCount(result.ir!), 2, "both sources still drop at function end");
+    await runMain(source, 5);
+  });
+
+  it("an operand temp the call would consume keeps the owned rho_str_eq", async () => {
+    // Both compares mix a consumed expression temp (the concat/call result,
+    // dead after the compare and consumed by the owned call) with another
+    // operand. The rewrite is all-or-nothing across the argument list, so the
+    // owned pair stays — exactly the keep-out the dead-temp rule demands.
+    const source = `fn mk() -> string {
+      return "ab" + "c";
+    }
+    fn main() -> i32 {
+      let mut n = 0;
+      if mk() == "abc" {
+        n += 1;
+      }
+      let t = "abc";
+      if mk() == t {
+        n += 10;
+      }
+      return n;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const eqs = callsOf(result.ir!, "main").filter((c) => c.func.startsWith("rho_str_eq"));
+    assert.equal(eqs.length, 2, "both comparisons stay in main");
+    for (const eq of eqs) {
+      assert.equal(eq.func, "rho_str_eq", "a consumed operand temp keeps the owned variant");
+      assert.equal(eq.borrowArgs, undefined);
+    }
+    await runMain(source, 11);
+  });
+
+  it("a branch-merged operand keeps the owned rho_str_eq", async () => {
+    // The right operand is an if-expression's carrier local: no dup feeds it,
+    // so there is no borrowed proof for that side.
+    const source = `fn main() -> i32 {
+      let s = "abc";
+      let c = 1;
+      let mut n = 0;
+      if s == (if c > 0 { "abc" } else { "zz" }) {
+        n += 1;
+      }
+      return n;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const eqs = callsOf(result.ir!).filter((c) => c.func.startsWith("rho_str_eq"));
+    assert.equal(eqs.length, 1);
+    assert.equal(eqs[0]!.func, "rho_str_eq", "branch-merged operand keeps the owned variant");
+    assert.equal(eqs[0]!.borrowArgs, undefined);
+    await runMain(source, 1);
+  });
+
+  it("a compare inside a call argument borrows too", async () => {
+    // `hits(n, s == want)` evaluates the comparison straight into the outer
+    // call's argument slot; the borrowed read of the two locals stays sound
+    // there exactly as in a bare `if`, so the rewrite is not suppressed.
+    const source = `fn hits(n: i32, eq: bool) -> i32 {
+      if eq {
+        return n + 1;
+      }
+      return n;
+    }
+    fn main() -> i32 {
+      let s = "hello";
+      let want = "hell" + "o";
+      let mut n = 0;
+      let mut i = 0;
+      while i < 5 {
+        n = hits(n, s == want);
+        i += 1;
+      }
+      return n;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const eqs = callsOf(result.ir!, "main").filter((c) => c.func.startsWith("rho_str_eq"));
+    assert.equal(eqs.length, 1);
+    assert.equal(eqs[0]!.func, "rho_str_eq_borrow", "compare in argument position borrows");
+    assert.equal(eqs[0]!.borrowArgs, true);
+    assert.equal(dupCount(result.ir!, "main"), 0);
+    await runMain(source, 5);
+  });
+
+  it("a 10k-iteration compare loop runs clean with zero leaks", async () => {
+    const source = `fn main() -> i32 {
+      let a: Array[string] = array_new();
+      let mut i = 0;
+      while i < 10000 {
+        let s = "line " + "x";
+        a.push(s);
+        i += 1;
+      }
+      let mut hits = 0;
+      let want = "line x";
+      let mut j = 0;
+      while j < a.len() {
+        let t = a.get(j);
+        if t == want {
+          hits += 1;
+        }
+        j += 1;
+      }
+      return hits;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const names = callsOf(result.ir!).map((c) => c.func);
+    assert.ok(names.includes("rho_str_eq_borrow"), "the compare loop borrows");
+    assert.ok(!names.includes("rho_str_eq"), "no owned str_eq remains");
+    await runMain(source, 10000);
+  });
+});
+
+describe("borrow: last-use move into a consuming call", () => {
+  it("a build loop's per-iteration local moves into push with no dup and no frame-end drop", async () => {
+    const source = `fn main() -> i32 {
+      let a: Array[string] = array_new();
+      let mut i = 0;
+      while i < 10000 {
+        let s = "line " + "x";
+        a.push(s);
+        i += 1;
+      }
+      let mut total = 0;
+      let mut j = 0;
+      while j < a.len() {
+        let t = a.get(j);
+        total += t.len();
+        j += 1;
+      }
+      return total;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    // The element argument names the loop-local string directly (the push is
+    // a plain consuming position), the dup pair is gone, and only the two
+    // unavoidable drops remain: the read loop's element (its last read is a
+    // borrowed len, so it still dies at frame end) and the array itself.
+    const push = callsOf(result.ir!).filter((c) => c.func === "rho_array_push_b");
+    assert.equal(push.length, 1);
+    assert.equal(push[0]!.borrowRecv, true);
+    assert.equal(dupCount(result.ir!), 0, "the moved element must not dup");
+    await runMain(source, 60000);
+  });
+
+  it("a loop-carried local keeps its dup even when the loop is its last use", async () => {
+    // The string is declared outside the loop and never mentioned after it:
+    // the mention count hits zero, but the loop re-runs the push, so a move
+    // would hand null to the second iteration. The loop-carried veto (the
+    // slot's home frame sits outside the loop frame) must keep the dup.
+    const source = `fn main() -> i32 {
+      let a: Array[string] = array_new();
+      let s = "carried";
+      let mut i = 0;
+      while i < 3 {
+        a.push(s);
+        i += 1;
+      }
+      return a.len();
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(dupCount(result.ir!) >= 1, "a loop-carried source must stay dup'd");
+    await runMain(source, 3);
+  });
+
+  it("a last use inside a while condition keeps the dup", async () => {
+    // The condition re-runs every iteration; its frame is marked `cond` and
+    // the move guard vetoes the rewrite there outright.
+    const source = `fn main() -> i32 {
+      let m: Map[string, i32] = map_new();
+      m.set("k", 1);
+      let k = "k";
+      let mut runs = 0;
+      while m.has(k) {
+        runs += 1;
+        if runs == 2 {
+          break;
+        }
+      }
+      return runs;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(dupCount(result.ir!) >= 1, "a condition last-use must stay dup'd");
+    await runMain(source, 2);
+  });
+
+  it("a module that can observe RC timing keeps every local copy", async () => {
+    // `weak_upgrade` answers None once the last strong reference is gone, so
+    // any module naming the weak builtins disables the move outright: `f`'s
+    // copy must survive its `weak_new` until scope end, and `s` keeps its
+    // push-site dup like any other local.
+    const source = `fn main() -> i32 {
+      let a: Array[string] = array_new();
+      let s = "moved?";
+      let f = fn() -> i32 { return 9; };
+      let w = weak_new(f);
+      a.push(s);
+      match weak_upgrade(w) {
+        Some(g) => { return a.len() * 10 + g(); }
+        None => { return -1; }
+      }
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    // Both f and s must keep their copies (the weak handle and the closure
+    // value g add more dups of their own, so only a floor is pinned); the
+    // returned value is the load-bearing half — without the gate the move
+    // lets f die inside weak_new, weak_upgrade answers None, and main
+    // returns -1 instead of 19.
+    assert.ok(dupCount(result.ir!) >= 2, "both f and s keep their copies");
+    await runMain(source, 19);
+  });
+});
+
 describe("borrow: runtime behavior per call shape", () => {
   // (a) Every collection builtin on a local reused after each call.
   it("reused local receiver: values correct, no leaks, RC balanced", async () => {

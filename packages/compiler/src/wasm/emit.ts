@@ -127,13 +127,13 @@ export interface EmitOptions {
   debug?: boolean;
 }
 
-/**
- * The `rho_abi` custom section's format version — the constant an ABI
- * consumer checks first, so a mismatched glue and module fail loudly instead
- * of corrupting memory. Bump when the section's layout or the export
- * signature alphabet changes.
- */
-export const RHO_ABI_VERSION = 1;
+// RHO_ABI_VERSION lives in host.ts: it is the host-side contract
+// (instantiateRho refuses a module whose section names a different version),
+// and host.ts must stay free of the emitter — the landing page's barrel
+// import tree-shakes down to the modules it actually uses, and an emitter
+// edge out of host.ts drags runtime names into every page that only wanted
+// the host shims.
+import { RHO_ABI_VERSION } from "../host.js";
 
 import {
   InterpPieceKind,
@@ -3707,11 +3707,13 @@ function emitRhoBytesEqBorrowBody(): Uint8Array {
 }
 
 /** Emit `rho_str_len(s: i32) -> i32`: returns *(s + 12) and drops s. */
-function emitRhoStrLenBody(): Uint8Array {
+function emitRhoStrLenBody(dropReceiver = true): Uint8Array {
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(1);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
   return w.bytes;
 }
@@ -6259,9 +6261,13 @@ class FuncEmitter {
         }
         // Ownership of heap args transfers to callee: clear caller temp slots.
         // A borrowed receiver stays with the caller — clearing it would sever
-        // the local's own reference, so it is skipped.
-        for (let i = instr.borrowRecv === true ? 1 : 0; i < instr.args.length; i++) {
-          this.zeroIfHeap(instr.args[i]!);
+        // the local's own reference, so it is skipped. A fully borrowed call
+        // (`borrowArgs`) reads every operand without taking any, so none of
+        // its slots clears either.
+        if (instr.borrowArgs !== true) {
+          for (let i = instr.borrowRecv === true ? 1 : 0; i < instr.args.length; i++) {
+            this.zeroIfHeap(instr.args[i]!);
+          }
         }
         w.byte(OP_CALL).u32(calleeIdx);
         if (instr.dst !== undefined) {
@@ -7137,7 +7143,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   ];
 
   /**
-   * Borrowed-receiver twins of the word-slot collection helpers (`_b` suffix).
+   * Borrowed-receiver twins of the word-slot collection helpers (`_b` suffix),
+   * plus `rho_str_len_b` (same receiver law, string flavor).
    * Like the wide variants, each is included only when the program calls it:
    * a program whose every collection call keeps the receiver alive through a
    * dup never carries any borrowed body. The RC pass (packages/compiler/src/rc.ts)
@@ -7156,6 +7163,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_array_get_b", params: [I, I, I], results: [I], calls: ["rho_dup", "__rho_trap"], body: () => emitRhoArrayGetBody(WORD_SLOT, false) },
     { name: "rho_array_set_b", params: [I, I, I, I], results: [], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArraySetBody(WORD_SLOT, false) },
     { name: "rho_array_len_b", params: [I], results: [I], calls: [], body: () => emitRhoCollectionLenBody(false) },
+    // String length's borrowed twin: the owned body loads the byte count at
+    // +12 and drops the receiver, exactly the collection-len law.
+    { name: "rho_str_len_b", params: [I], results: [I], calls: [], body: () => emitRhoStrLenBody(false) },
     { name: "rho_bytes_push_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoBytesPushBody(false) },
     { name: "rho_bytes_get_b", params: [I, I], results: [I], calls: ["__rho_trap"], body: () => emitRhoBytesGetBody(false) },
     // Unchecked borrowed twins: no check, no trap path.
