@@ -1629,3 +1629,68 @@ describe("checker: every trait and impl method takes self", () => {
     assert.ok(result.diagnostics.length > 0);
   });
 });
+
+describe("checker: diagnostic spans are pinned", () => {
+  // The census pins messages and codes; these pins hold the SPANS to the
+  // offending token or expression, because editors underline these ranges
+  // directly. A regression that widens a span to the enclosing statement
+  // would otherwise pass every message pin.
+  const expectSpan = (source: string, message: string, start: number, end: number): void => {
+    const result = check(source);
+    const hit = result.diagnostics.find((d) => d.message === message);
+    assert.ok(
+      hit !== undefined,
+      `expected '${message}' in: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
+    );
+    assert.equal(hit.start, start, `span start for '${message}'`);
+    assert.equal(hit.end, end, `span end for '${message}'`);
+    // The pinned text really is what the message is about.
+    assert.ok(
+      source.slice(start, end).length > 0,
+      "pinned span must be non-empty",
+    );
+  };
+
+  it("a type mismatch spans the initializer expression", () => {
+    expectSpan(`fn main() { let x: i32 = "s"; }`, `initializing 'x': expected 'i32', found 'string'`, 25, 28);
+  });
+
+  it("an undefined variable spans its identifier", () => {
+    expectSpan(`fn main() -> i32 { y }`, "undefined variable 'y'", 19, 20);
+  });
+
+  it("a duplicate function spans the second name", () => {
+    expectSpan(`fn f() -> i32 { 1 }\nfn f() -> i32 { 2 }`, "function 'f' is already defined", 23, 24);
+  });
+
+  it("a missing method spans the method name", () => {
+    expectSpan(`fn main() -> i32 { 1.foo() }`, "type 'i32' has no method 'foo'", 21, 24);
+  });
+
+  it("a non-exhaustive match spans the match expression", () => {
+    expectSpan(
+      `enum E { A, B }\nfn main() -> i32 {\n  let e = E::A;\n  match e {\n    E::A => 1,\n  }\n}`,
+      "match is not exhaustive: missing variant(s) 'B'",
+      53,
+      81,
+    );
+  });
+
+  it("a rejected cast spans the whole cast expression", () => {
+    expectSpan(
+      `fn main() -> i32 { "s" as i32 }`,
+      "cannot cast 'string' to 'i32': casts are only defined between numeric types and char/byte",
+      19,
+      29,
+    );
+  });
+
+  it("a misplaced '?' spans the value it is applied to", () => {
+    expectSpan(
+      `fn main() -> i32 { let x = 1?; x }`,
+      "operator '?' requires a Result[T, E] value, found 'i32'",
+      27,
+      29,
+    );
+  });
+});

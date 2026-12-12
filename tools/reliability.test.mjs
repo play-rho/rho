@@ -1004,3 +1004,103 @@ describe("reliability: module metadata", () => {
     );
   });
 });
+
+// ===========================================================================
+// 8. Exported-call failures and synchronous instantiation
+//
+// todo.md §1's contract: an OOM abort inside any exported call — not just
+// main — leaves the kind-2 record readable and carries no location (an
+// allocation has no source position); and the glue must be able to
+// instantiate an already-fetched module synchronously, the path
+// AudioWorklets and workers need.
+// ===========================================================================
+
+describe("reliability: exported-call failures and sync instantiation", () => {
+  /** Byte-patch the memory section to a fixed one-page memory (min 1, max 1). */
+  const capMemoryAtOnePage = (wasm) => {
+    const b = Buffer.from(wasm);
+    let off = 8;
+    while (off < b.length) {
+      const id = b[off++];
+      let size = 0;
+      let shift = 0;
+      const sizeStart = off;
+      for (;;) {
+        const byte = b[off++];
+        size |= (byte & 0x7f) << shift;
+        shift += 7;
+        if ((byte & 0x80) === 0) break;
+      }
+      if (id === 5) {
+        assert.deepEqual(
+          [...b.subarray(off, off + size)],
+          [1, 0, 1],
+          "expected the memory section (1 page, no maximum)",
+        );
+        return new Uint8Array(
+          Buffer.concat([b.subarray(0, sizeStart), Buffer.from([0x04, 0x01, 0x01, 0x01, 0x01]), b.subarray(off + size)]),
+        );
+      }
+      off += size;
+    }
+    assert.fail("no memory section found");
+  };
+
+  it("an OOM abort inside a non-main exported call traps with the kind-2 record and no location", async () => {
+    const wasm = compileOk(
+      `
+      pub fn churn(n: i32) -> i32 {
+        let a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        a.len()
+      }
+
+      fn main() -> i32 {
+        0
+      }
+    `,
+    );
+    const instance = await instantiateRho(capMemoryAtOnePage(wasm).slice());
+    const churn = instance.exports["churn"];
+    assert.equal(typeof churn, "function", "churn is a host-callable export");
+    assert.throws(
+      () => churn(100000),
+      /unreachable/,
+      "the failed grow inside the exported call must trap",
+    );
+    const record = trapRecord(instance);
+    assert.equal(record.kind, 2, "the record names out of memory");
+    assert.ok(record.index > 0, "the record carries the refused allocation size");
+    assert.ok(record.index <= 65536, `the recorded size is an allocation size, got ${record.index}`);
+    // An allocation has no source position: the location words stay zero.
+    assert.equal(record.length, 0, "the record names no length");
+    assert.equal(record.offset, 0, "the record names no location");
+    const after = instance.exports["__rho_live_objects"]();
+    assert.equal(after, 1, "the growing array stays reachable in the trapped instance");
+  });
+
+  it("instantiates synchronously through new Module + new Instance with no imports", async () => {
+    // AudioWorklets and some workers cannot await: the compiled bytes must
+    // work through the synchronous constructor pair, no streaming step.
+    const wasm = compileOk(
+      `
+      pub fn add(a: i32, b: i32) -> i32 {
+        a + b
+      }
+
+      fn main() {
+      }
+    `,
+    );
+    const module = new WebAssembly.Module(wasm.slice().buffer);
+    const instance = new WebAssembly.Instance(module, {});
+    const add = instance.exports["add"];
+    assert.equal(typeof add, "function", "add is a host-callable export");
+    assert.equal(add(2, 3), 5, "the synchronously instantiated export computes");
+    assert.equal(instance.exports["__rho_live_objects"](), 0, "clean leak check after the call");
+  });
+});
