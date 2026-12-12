@@ -54,6 +54,7 @@ import { scanBodyCalls } from "./scan.js";
 const OP_UNREACHABLE = 0x00;
 const OP_BLOCK = 0x02;
 const OP_LOOP = 0x03;
+const OP_NOP = 0x01;
 const OP_IF = 0x04;
 const OP_ELSE = 0x05;
 const OP_END = 0x0b;
@@ -4601,6 +4602,486 @@ function clamp0To255(w: ByteWriter, dst: number): void {
   w.byte(OP_LOCAL_SET).u32(dst);
 }
 
+// ---------------------------------------------------------------------------
+// Inlined element access.
+//
+// Every `arr.get(i)` / `arr.set(i, v)` / `a.len()` / `bytes.get(i)` lowered to
+// a call into a tiny runtime helper becomes, at emission, an in-place
+// bounds-checked load or store: no call per element. The expansion reproduces
+// the helper body exactly — same address arithmetic and load width, same
+// out-of-bounds behavior (the wasm engine traps when the address leaves linear
+// memory, which is the mechanism the helpers rely on), and precisely the RC
+// operations of the helper it replaces, in the helper's order: the heap-element
+// `rho_dup` of a word-slot get, the overwritten-element drop of a word-slot
+// set, and the receiver drop of every owned variant. The demand-driven
+// inclusion (`collectCalled`) treats an inlined site as calling those helpers
+// directly, so a module whose element access is all inlined carries no helper
+// bodies at all. A site whose IR shape the expander does not recognize keeps
+// the runtime call: `planFunc` decides per call site, and both the inclusion
+// set and the emitter read that one decision, so they can never disagree.
+// ---------------------------------------------------------------------------
+
+/** Which slot layout the accessed collection uses (see the slot law above). */
+type AccessSlot = "word" | "i64" | "f64";
+
+type ElementAccessShape =
+  | { kind: "get"; slot: AccessSlot }
+  | { kind: "getBytes" }
+  | { kind: "set"; slot: AccessSlot }
+  | { kind: "len" };
+
+const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
+  ((): [string, ElementAccessShape][] => {
+    // (base name, slot) pairs; `_b` borrowed twins share the shape. One body
+    // serves every collection's len (the count sits at +12 on each).
+    const entries: [string, ElementAccessShape][] = [];
+    for (const [base, slot] of [
+      ["rho_array_get", "word"],
+      ["rho_array_get8", "i64"],
+      ["rho_array_get8f", "f64"],
+    ] as [string, AccessSlot][]) {
+      entries.push([base, { kind: "get", slot }], [`${base}_b`, { kind: "get", slot }]);
+    }
+    for (const [base, slot] of [
+      ["rho_array_set", "word"],
+      ["rho_array_set8", "i64"],
+      ["rho_array_set8f", "f64"],
+    ] as [string, AccessSlot][]) {
+      entries.push([base, { kind: "set", slot }], [`${base}_b`, { kind: "set", slot }]);
+    }
+    for (const base of ["rho_bytes_get", "rho_bytes_len", "rho_array_len", "rho_map_len", "rho_set_len"]) {
+      const shape: ElementAccessShape = base.endsWith("get") ? { kind: "getBytes" } : { kind: "len" };
+      entries.push([base, shape], [`${base}_b`, shape]);
+    }
+    return entries;
+  })(),
+);
+
+/** What one inlined call site needs from the fixed runtime. */
+interface InlineAccess {
+  shape: ElementAccessShape;
+  /** Statically known heap-element flag (0 or 1); undefined when it is not a plain constant. */
+  flag: number | undefined;
+  /** The expansion bumps an element's reference count (`rho_dup`). */
+  dup: boolean;
+  /** The expansion drops the receiver (owned) or an overwritten heap element. */
+  drop: boolean;
+}
+
+/** Slot width per access-slot name; getBytes and len read no slot width. */
+const SLOT_OF: Record<AccessSlot, SlotWidth> = { word: WORD_SLOT, i64: WIDE_SLOT, f64: F64_SLOT };
+
+/**
+ * Per-function emission plan: the element-access call sites that expand in
+ * place, and the local-cleanup pairs — a temporary written once and read once
+ * stays on the wasm operand stack instead of round-tripping through a local.
+ */
+interface FnPlan {
+  elementInline: Map<IrInstr, InlineAccess>;
+  /** Never-read heap-flag constants of inlined sites: not emitted at all. */
+  skipInstr: Set<IrInstr>;
+  /** Consumer instruction -> the folded pairs it consumes (at most two). */
+  skipGet: Map<IrInstr, { producer: IrInstr; local: number; second: boolean }[]>;
+  /** Producer instructions whose trailing `local.set` is folded away. */
+  deferSet: Set<IrInstr>;
+}
+
+/** IR instructions that produce a value into `dst` and end with `local.set dst`. */
+function producerDst(instr: IrInstr): number | undefined {
+  switch (instr.k) {
+    case "const":
+    case "loadLocal":
+    case "binop":
+    case "unop":
+    case "convert":
+    case "convertInt":
+    case "enumTag":
+    case "loadField":
+    case "loadPayload":
+    case "concatN":
+    case "call":
+      return instr.dst;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The one local a consumer instruction reads first, when folding a deferred
+ * producer value into it is order-exact: the deferred value sits at the bottom
+ * of the consumer's operand frame, so it must be the consumer's first operand
+ * (the wasm op pops it as the left-hand side). `unop` signs: `0 - x` emits its
+ * constant first, so a folded operand there would flip the subtraction —
+ * i32/i64 negation is excluded. An inlined element-access get/set reads its
+ * index argument first (the expansion computes the offset before the data
+ * load), so its index folds like a first operand.
+ */
+function consumerFirstRead(instr: IrInstr, elementInline: Map<IrInstr, InlineAccess>): number | undefined {
+  switch (instr.k) {
+    case "binop":
+      return instr.lhs;
+    case "unop":
+      return instr.op === "not" || instr.wasm === "f32" || instr.wasm === "f64" ? instr.src : undefined;
+    case "call": {
+      const inline = elementInline.get(instr);
+      if (inline !== undefined && (inline.shape.kind === "get" || inline.shape.kind === "set") && instr.args.length >= 2) {
+        return instr.args[1];
+      }
+      return instr.args.length > 0 ? instr.args[0] : undefined;
+    }
+    case "storeLocal":
+    case "loadLocal":
+    case "convert":
+    case "convertInt":
+      return instr.src;
+    case "declareLocal":
+      return instr.init;
+    case "return":
+      return instr.src;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Binops whose result is bit-identical when the operands swap: exact for the
+ * integer ops; for f32/f64 `add`/`mul` the swap can permute NaN payloads,
+ * which the wasm spec leaves unspecified anyway. `sub`/`div`/`rem`/shifts and
+ * every comparison except `eq`/`ne` are order-sensitive and stay strict.
+ */
+function isCommutativeBinop(op: IrBinOp): boolean {
+  return op === "add" || op === "mul" || op === "and" || op === "or" || op === "xor" || op === "eq" || op === "ne";
+}
+
+/** The float-to-byte casts: their clamp uses `dst` as scratch, no trailing set. */
+function isSaturatedByteCast(instr: IrInstr): boolean {
+  return (
+    instr.k === "convert" &&
+    instr.to.kind === "prim" &&
+    instr.to.name === "byte" &&
+    instr.from.kind === "prim" &&
+    (instr.from.name === "f32" || instr.from.name === "f64")
+  );
+}
+
+/**
+ * Compute a function's plan. The read/write/constant scan feeds both halves:
+ * the element-access decisions (a constant heap flag picks the expander's
+ * dup-free path) and the cleanup pairs (a temporary must be written once and
+ * read exactly once, by the very next instruction, to fold).
+ */
+function planFunc(fn: IrFunc): FnPlan {
+  const plan: FnPlan = { elementInline: new Map(), skipInstr: new Set(), skipGet: new Map(), deferSet: new Set() };
+  const reads = new Map<number, number>();
+  // IR local -> wasm slot (the same assignment FuncEmitter makes); a pair is
+  // only sound when the consumer's emission really runs, which needs every
+  // local it touches to have a wasm slot.
+  const wasmOf = new Map<number, number>();
+  let nextWasm = 0;
+  for (const l of fn.locals) {
+    if (l.wasm === "none") continue;
+    wasmOf.set(l.index, nextWasm++);
+  }
+  const writes = new Map<number, number>();
+  // Wasm values of i32 `const` temps (fresh, single-write locals); feeds the
+  // heap-flag resolution of the element-access decisions.
+  const constValues = new Map<number, number>();
+  const lists: IrInstr[][] = [];
+
+  const noteRead = (i: number): void => {
+    reads.set(i, (reads.get(i) ?? 0) + 1);
+  };
+  const noteWrite = (i: number, value: number | undefined): void => {
+    writes.set(i, (writes.get(i) ?? 0) + 1);
+    if (value === undefined) constValues.delete(i);
+    else constValues.set(i, value);
+  };
+  const note = (instr: IrInstr): void => {
+    switch (instr.k) {
+      case "const":
+        noteWrite(instr.dst, instr.wasm === "i32" && fn.locals[instr.dst]?.isTemp ? Number(instr.value) : undefined);
+        break;
+      case "loadStaticString":
+      case "allocStruct":
+      case "allocEnum":
+      case "allocClosure":
+        noteWrite(instr.dst, undefined);
+        break;
+      case "loadLocal":
+      case "dup":
+      case "storeLocal":
+      case "unop":
+      case "convert":
+      case "convertInt":
+        noteRead(instr.src);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "enumTag":
+      case "loadField":
+      case "loadPayload":
+        noteRead(instr.local);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "declareLocal":
+        if (instr.init !== undefined) noteRead(instr.init);
+        noteWrite(instr.local, undefined);
+        break;
+      case "binop":
+        noteRead(instr.lhs);
+        noteRead(instr.rhs);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "storeField":
+        noteRead(instr.local);
+        noteRead(instr.src);
+        break;
+      case "dropField":
+      case "drop":
+        noteRead(instr.local);
+        break;
+      case "dupReg":
+        noteRead(instr.reg);
+        break;
+      case "call":
+        for (const arg of instr.args) noteRead(arg);
+        if (instr.dst !== undefined) noteWrite(instr.dst, undefined);
+        break;
+      case "callIndirect":
+        noteRead(instr.callee);
+        noteRead(instr.slot);
+        for (const arg of instr.args) noteRead(arg);
+        break;
+      case "if":
+      case "while":
+        noteRead(instr.cond);
+        break;
+      case "return":
+        if (instr.src !== undefined) noteRead(instr.src);
+        break;
+      case "concatN":
+        for (const piece of instr.pieces) noteRead(piece);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "allocDyn":
+        noteRead(instr.payload);
+        noteWrite(instr.dst, undefined);
+        break;
+      default:
+        break;
+    }
+  };
+
+  const work: IrInstr[][] = [fn.body];
+  while (work.length > 0) {
+    const instrs = work.pop()!;
+    lists.push(instrs);
+    for (const instr of instrs) {
+      note(instr);
+      if (instr.k === "if") work.push(instr.then, instr.else);
+      else if (instr.k === "while") work.push(instr.condInstrs, instr.body);
+    }
+  }
+
+  // Element-access decisions. The heap-flag arguments are always fresh
+  // constants from the lowerer, so the flag value reads off the const scan;
+  // anything else keeps the runtime call.
+  const flagOf = (irLocal: number): number | undefined => constValues.get(irLocal);
+  const accessOf = (instr: Extract<IrInstr, { k: "call" }>): InlineAccess | undefined => {
+    const shape = ELEMENT_ACCESS.get(instr.func);
+    if (shape === undefined) return undefined;
+    const clean = (n: number, convAt = -1, allowed: string[] = []): boolean => {
+      if (instr.args.length !== n) return false;
+      if (instr.resultConv !== undefined && !(shape.kind === "get" && shape.slot === "word" && instr.resultConv === "bitsf32")) {
+        return false;
+      }
+      if (instr.argConv !== undefined) {
+        for (let i = 0; i < instr.argConv.length; i++) {
+          const conv = instr.argConv[i];
+          if (conv === undefined) continue;
+          if (i !== convAt || !allowed.includes(conv)) return false;
+        }
+      }
+      return true;
+    };
+    const owned = instr.borrowRecv !== true;
+    switch (shape.kind) {
+      case "len":
+        return clean(1) ? { shape, flag: undefined, dup: false, drop: owned } : undefined;
+      case "getBytes":
+        return clean(2) ? { shape, flag: undefined, dup: false, drop: owned } : undefined;
+      case "get": {
+        if (shape.slot !== "word") {
+          return clean(3) ? { shape, flag: undefined, dup: false, drop: owned } : undefined;
+        }
+        if (!clean(3)) return undefined;
+        const flag = flagOf(instr.args[2]!);
+        if (flag !== 0 && flag !== 1) return undefined;
+        // A dup re-reads the loaded value from its result slot: a site with no
+        // result slot stays on the runtime call.
+        if (flag === 1 && instr.dst === undefined) return undefined;
+        return { shape, flag, dup: flag === 1, drop: owned };
+      }
+      case "set": {
+        if (shape.slot !== "word") {
+          return clean(4) ? { shape, flag: undefined, dup: false, drop: owned } : undefined;
+        }
+        if (!clean(4, 2, ["f32bits"])) return undefined;
+        const flag = flagOf(instr.args[3]!);
+        if (flag !== 0 && flag !== 1) return undefined;
+        return { shape, flag, dup: false, drop: owned || flag === 1 };
+      }
+    }
+  };
+
+  for (const instrs of lists) {
+    for (const instr of instrs) {
+      if (instr.k !== "call") continue;
+      const inline = accessOf(instr);
+      if (inline !== undefined) plan.elementInline.set(instr, inline);
+    }
+  }
+
+  // Local-cleanup pairs: a once-written temporary producer, its only reader
+  // as the consumer, in one list, with only pure stack-neutral instructions
+  // (constants and local copies) in between. The skipped `local.set` leaves
+  // the value on the operand stack; every intervening instruction is
+  // stack-neutral, so the value still sits in the consumer's operand frame
+  // when the consumer runs. A first-operand fold keeps the operand order
+  // exact for every op. A second-operand fold is allowed when the consumer
+  // binop is commutative: the deferred value pops as the left-hand side, and
+  // the swap is bit-identical (for floats it can permute NaN payloads, which
+  // the spec leaves unspecified). Several deferred values accumulate in the
+  // frame in production order and map onto the consumer's skipped gets by pop
+  // order, which is exactly the operand order for a commutative op.
+  const deferredLocals = new Set<number>();
+  for (const instrs of lists) {
+    for (let i = 0; i < instrs.length; i++) {
+      const producer = instrs[i]!;
+      const dst = producerDst(producer);
+      if (dst === undefined) continue;
+      const local = fn.locals[dst]!;
+      if (local.heap || !local.isTemp || local.wasm === "none") continue;
+      if ((reads.get(dst) ?? 0) !== 1 || (writes.get(dst) ?? 0) !== 1) continue;
+      if (isSaturatedByteCast(producer)) continue;
+      // The producer's case must run, or nothing lands on the stack for the
+      // consumer to read.
+      const producerEmits = (): boolean => {
+        switch (producer.k) {
+          case "loadLocal":
+          case "unop":
+          case "convert":
+          case "convertInt":
+            return wasmOf.has(producer.src);
+          case "binop":
+            return wasmOf.has(producer.lhs) && wasmOf.has(producer.rhs);
+          case "enumTag":
+          case "loadField":
+          case "loadPayload":
+            return wasmOf.has(producer.local);
+          case "concatN":
+            return producer.pieces.every((p) => wasmOf.has(p));
+          default:
+            return true;
+        }
+      };
+      if (!producerEmits()) continue;
+      // A word-slot get whose dup branch re-reads dst keeps its set.
+      const inline = plan.elementInline.get(producer);
+      if (inline !== undefined && inline.shape.kind === "get" && inline.dup) continue;
+      // Walk forward over pure stack-neutral instructions to the reader.
+      let j = i + 1;
+      for (; j < instrs.length && j <= i + 3; j++) {
+        const mid = instrs[j]!;
+        if (mid.k === "const" || mid.k === "loadLocal") {
+          if (producerDst(mid) === dst) break;
+          if (mid.k === "loadLocal" && (mid.src === dst || deferredLocals.has(mid.src))) break;
+          continue;
+        }
+        break;
+      }
+      if (j >= instrs.length) continue;
+      const consumer = instrs[j]!;
+      // The consumer's case must run and touch only locals with wasm slots,
+      // or the skipped push would leave the value unconsumed.
+      const consumerEmits = (foldArg: number): boolean => {
+        switch (consumer.k) {
+          case "binop":
+            return wasmOf.has(consumer.dst) && wasmOf.has(consumer.lhs) && wasmOf.has(consumer.rhs);
+          case "unop":
+          case "storeLocal":
+          case "loadLocal":
+          case "convert":
+          case "convertInt":
+            return wasmOf.has(consumer.dst) && wasmOf.has(consumer.src);
+          case "declareLocal":
+            return wasmOf.has(consumer.local) && wasmOf.has(consumer.init ?? -1);
+          case "return":
+            return wasmOf.has(consumer.src ?? -1);
+          case "call": {
+            if (wasmOf.get(foldArg) === undefined) return false;
+            const inline = plan.elementInline.get(consumer);
+            if (inline !== undefined && inline.shape.kind === "set" && inline.flag === 1) {
+              // The expansion computes the address twice; the second read
+              // needs the local set.
+              return false;
+            }
+            return true;
+          }
+          default:
+            return false;
+        }
+      };
+      const addPair = (second: boolean): void => {
+        plan.deferSet.add(producer);
+        deferredLocals.add(dst);
+        let pairs = plan.skipGet.get(consumer);
+        if (pairs === undefined) {
+          pairs = [];
+          plan.skipGet.set(consumer, pairs);
+        }
+        pairs.push({ producer, local: dst, second });
+      };
+      const first = consumerFirstRead(consumer, plan.elementInline);
+      if (first === dst && consumerEmits(consumer.k === "call" ? consumer.args[0]! : dst)) {
+        addPair(false);
+        continue;
+      }
+      // Second operand of a commutative binop: the swap is bit-identical.
+      if (
+        consumer.k === "binop" &&
+        isCommutativeBinop(consumer.op) &&
+        consumer.rhs === dst &&
+        consumerEmits(consumer.rhs)
+      ) {
+        addPair(true);
+      }
+    }
+  }
+
+  // The heap-flag arguments of inlined sites are constants the expansion
+  // never reads: drop the dead `const`/`local.set` pair entirely.
+  for (const instrs of lists) {
+    for (const instr of instrs) {
+      if (instr.k !== "call") continue;
+      const inline = plan.elementInline.get(instr);
+      if (inline === undefined) continue;
+      const flagAt = inline.shape.kind === "get" ? 2 : inline.shape.kind === "set" ? 3 : -1;
+      if (flagAt < 0) continue;
+      const flagLocal = instr.args[flagAt];
+      // The flag temp is fresh per call site, so its only read is the call
+      // being replaced.
+      if (flagLocal === undefined || (reads.get(flagLocal) ?? 0) !== 1) continue;
+      for (const mid of instrs) {
+        if (mid.k === "const" && mid.dst === flagLocal) {
+          plan.skipInstr.add(mid);
+          break;
+        }
+      }
+    }
+  }
+  return plan;
+}
+
 class FuncEmitter {
   private readonly fn: IrFunc;
   private readonly funcIndices: Map<string, number>;
@@ -4613,11 +5094,14 @@ class FuncEmitter {
   private depth = 0;
   /** Stack of enclosing while-loops recording block depths for break/continue. */
   private readonly loops: { breakDepth: number; continueDepth: number }[] = [];
+  /** The function's inline-access decisions and cleanup pairs. */
+  private readonly plan: FnPlan;
 
-  constructor(fn: IrFunc, funcIndices: Map<string, number>, types: TypeTable) {
+  constructor(fn: IrFunc, funcIndices: Map<string, number>, types: TypeTable, plan: FnPlan) {
     this.fn = fn;
     this.funcIndices = funcIndices;
     this.types = types;
+    this.plan = plan;
 
     // Assign Wasm local indices: params first (skipping unit params), then non-param locals.
     let nextIdx = 0;
@@ -4641,6 +5125,37 @@ class FuncEmitter {
 
   private isHeap(irLocalIndex: number): boolean {
     return this.fn.locals[irLocalIndex]?.heap === true;
+  }
+
+  /**
+   * The instruction's result store, skipped when the cleanup plan defers it:
+   * the value stays on the operand stack for the paired consumer instead of
+   * round-tripping through the local.
+   */
+  private endDst(instr: IrInstr, dst: number | undefined): void {
+    if (dst !== undefined && !this.plan.deferSet.has(instr)) {
+      this.w.byte(OP_LOCAL_SET).u32(dst);
+    }
+  }
+
+  /**
+   * The wasm locals whose pushes this instruction skips: a folded operand's
+   * value already sits on the operand stack (its producer skipped the
+   * `local.set`). The planner only pairs operands whose slots exist and whose
+   * cases always emit, so a skipped push is always exactly compensated by the
+   * producer's un-set.
+   */
+  private folds(instr: IrInstr): { first: number; second: number } {
+    const out = { first: -1, second: -1 };
+    const entries = this.plan.skipGet.get(instr);
+    if (entries !== undefined) {
+      for (const entry of entries) {
+        const idx = this.wIdx(entry.local) ?? -1;
+        if (entry.second) out.second = idx;
+        else out.first = idx;
+      }
+    }
+    return out;
   }
 
   private zeroIfHeap(irLocalIndex: number): void {
@@ -4713,7 +5228,9 @@ class FuncEmitter {
             break;
           }
           default:
-            this.emitInstr(instr);
+            if (!this.plan.skipInstr.has(instr)) {
+              this.emitInstr(instr);
+            }
         }
         continue;
       }
@@ -4767,7 +5284,7 @@ class FuncEmitter {
             w.byte(OP_F64_CONST).f64(Number(instr.value));
             break;
         }
-        w.byte(OP_LOCAL_SET).u32(dst);
+        this.endDst(instr, dst);
         return;
       }
 
@@ -4776,7 +5293,7 @@ class FuncEmitter {
         if (dst === undefined) return;
         // A plain pointer to the immortal pool object: no call, no allocation.
         w.byte(OP_I32_CONST).s32(STRING_POOL_BASE + instr.dataOffset);
-        w.byte(OP_LOCAL_SET).u32(dst);
+        this.endDst(instr, dst);
         return;
       }
 
@@ -4787,7 +5304,7 @@ class FuncEmitter {
           w.byte(OP_LOCAL_GET).u32(piece);
         }
         w.byte(OP_CALL).u32(this.concatNArity(instr));
-        w.byte(OP_LOCAL_SET).u32(dst);
+        this.endDst(instr, dst);
         return;
       }
 
@@ -4840,8 +5357,8 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
-        w.byte(OP_LOCAL_GET).u32(src);
-        w.byte(OP_LOCAL_SET).u32(dst);
+        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        this.endDst(instr, dst);
         return;
       }
 
@@ -4869,7 +5386,7 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
-        w.byte(OP_LOCAL_GET).u32(src);
+        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
         w.byte(OP_LOCAL_SET).u32(dst);
         if (instr.dst !== instr.src) {
           this.zeroIfHeap(instr.src);
@@ -4883,7 +5400,7 @@ class FuncEmitter {
         if (instr.init !== undefined) {
           const init = this.wIdx(instr.init);
           if (init !== undefined) {
-            w.byte(OP_LOCAL_GET).u32(init);
+            if (this.folds(instr).first !== init) w.byte(OP_LOCAL_GET).u32(init);
             w.byte(OP_LOCAL_SET).u32(local);
             if (instr.local !== instr.init) {
               this.zeroIfHeap(instr.init);
@@ -4901,15 +5418,16 @@ class FuncEmitter {
         const lhs = this.wIdx(instr.lhs);
         const rhs = this.wIdx(instr.rhs);
         if (dst === undefined || lhs === undefined || rhs === undefined) return;
-        w.byte(OP_LOCAL_GET).u32(lhs);
-        w.byte(OP_LOCAL_GET).u32(rhs);
+        const fold = this.folds(instr);
+        if (fold.first !== lhs) w.byte(OP_LOCAL_GET).u32(lhs);
+        if (fold.second !== rhs) w.byte(OP_LOCAL_GET).u32(rhs);
         w.byte(binOpOpcode(instr.op, instr.wasm));
         if (instr.mask) {
           // Byte masking law: keep only the low 8 bits of a byte result.
           w.byte(OP_I32_CONST).s32(255);
           w.byte(OP_I32_AND);
         }
-        w.byte(OP_LOCAL_SET).u32(dst);
+        this.endDst(instr, dst);
         return;
       }
 
@@ -4917,10 +5435,11 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
+        const skipSrc = this.folds(instr).first === src;
         if (instr.op === "not") {
-          w.byte(OP_LOCAL_GET).u32(src);
+          if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
           w.byte(OP_I32_EQZ);
-          w.byte(OP_LOCAL_SET).u32(dst);
+          this.endDst(instr, dst);
         } else {
           // numeric negation
           switch (instr.wasm) {
@@ -4935,11 +5454,11 @@ class FuncEmitter {
               w.byte(OP_I64_SUB);
               break;
             case "f32":
-              w.byte(OP_LOCAL_GET).u32(src);
+              if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
               w.byte(OP_F32_NEG);
               break;
             case "f64":
-              w.byte(OP_LOCAL_GET).u32(src);
+              if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
               w.byte(OP_F64_NEG);
               break;
           }
@@ -4948,7 +5467,7 @@ class FuncEmitter {
             w.byte(OP_I32_CONST).s32(255);
             w.byte(OP_I32_AND);
           }
-          w.byte(OP_LOCAL_SET).u32(dst);
+          this.endDst(instr, dst);
         }
         return;
       }
@@ -4957,11 +5476,11 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
-        w.byte(OP_LOCAL_GET).u32(src);
+        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
         // i32 count widened for an i64 shift, or i64 count wrapped for an
         // i32/byte shift; both keep the low bits the shift count uses.
         w.byte(instr.to === "i64" ? OP_I64_EXTEND_I32_U : OP_I32_WRAP_I64);
-        w.byte(OP_LOCAL_SET).u32(dst);
+        this.endDst(instr, dst);
         return;
       }
 
@@ -4971,7 +5490,7 @@ class FuncEmitter {
         if (dst === undefined || src === undefined) return;
         const from = instr.from.kind === "prim" ? instr.from.name : undefined;
         const to = instr.to.kind === "prim" ? instr.to.name : undefined;
-        w.byte(OP_LOCAL_GET).u32(src);
+        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
         // `saturated` paths write `dst` themselves (the float->byte clamp needs
         // it as scratch); every other path falls through to the final store.
         let saturated = false;
@@ -5054,7 +5573,7 @@ class FuncEmitter {
         // Identity casts (i32 as i32, byte as i32, char as i32, ...) move the
         // value unchanged; rejected pairs never reach the emitter.
         if (!saturated) {
-          w.byte(OP_LOCAL_SET).u32(dst);
+          this.endDst(instr, dst);
         }
         return;
       }
@@ -5065,7 +5584,7 @@ class FuncEmitter {
         if (dst === undefined || loc === undefined) return;
         w.byte(OP_LOCAL_GET).u32(loc);
         w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET + 4);
-        w.byte(OP_LOCAL_SET).u32(dst);
+        this.endDst(instr, dst);
         return;
       }
       case "loadField":
@@ -5076,7 +5595,7 @@ class FuncEmitter {
         const ld = loadOp(instr.wasm);
         w.byte(OP_LOCAL_GET).u32(loc);
         w.byte(ld.op).u32(ld.align).u32(instr.offset);
-        w.byte(OP_LOCAL_SET).u32(dst);
+        this.endDst(instr, dst);
         return;
       }
 
@@ -5113,11 +5632,17 @@ class FuncEmitter {
       }
 
       case "call": {
+        const inline = this.plan.elementInline.get(instr);
+        if (inline !== undefined) {
+          this.emitElementAccess(instr, inline);
+          return;
+        }
         const calleeIdx = this.funcIndices.get(instr.func);
         if (calleeIdx === undefined) return;
+        const foldArg = this.folds(instr).first;
         for (let i = 0; i < instr.args.length; i++) {
           const idx = this.wIdx(instr.args[i]!);
-          if (idx === undefined) continue;
+          if (idx === undefined || idx === foldArg) continue;
           w.byte(OP_LOCAL_GET).u32(idx);
           // Split or widen an i64 key local to match the callee parameter.
           switch (instr.argConv?.[i]) {
@@ -5154,7 +5679,7 @@ class FuncEmitter {
               // reinterprets to f32 before it lands in the f32-typed temp.
               w.byte(OP_F32_REINTERPRET_I32);
             }
-            w.byte(OP_LOCAL_SET).u32(dst);
+            this.endDst(instr, dst);
           }
         } else {
           // If callee returned a value that caller ignored, drop it from stack.
@@ -5258,7 +5783,7 @@ class FuncEmitter {
         if (this.fn.wasmRet !== "none" && instr.src !== undefined) {
           const src = this.wIdx(instr.src);
           if (src !== undefined) {
-            w.byte(OP_LOCAL_GET).u32(src);
+            if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
             this.zeroIfHeap(instr.src);
           }
         }
@@ -5284,6 +5809,108 @@ class FuncEmitter {
 
       case "unreachable": {
         w.byte(OP_UNREACHABLE);
+        return;
+      }
+    }
+  }
+
+  /** `local.get` — every inline sequence leans on it. */
+  private g(i: number): void {
+    this.w.byte(OP_LOCAL_GET).u32(i);
+  }
+
+  /**
+   * Emit an element-access call site in place. Every path mirrors the runtime
+   * body it replaces instruction for instruction (address arithmetic, load or
+   * store width, dup and drop order); only the function call disappears. The
+   * deferred-set form leaves the loaded value on the operand stack for the
+   * next instruction, per the cleanup plan. The index is read first, so a
+   * deferred index local lands at the bottom of the sequence's operand frame,
+   * where `i32.mul` / `i32.add` pop it as their left side — both commutative,
+   * so the order stays bit-exact.
+   */
+  private emitElementAccess(instr: Extract<IrInstr, { k: "call" }>, inline: InlineAccess): void {
+    const w = this.w;
+    const shape = inline.shape;
+    const slot = shape.kind === "get" || shape.kind === "set" ? SLOT_OF[shape.slot] : undefined;
+    const fail = (what: string): never => {
+      throw new Error(`internal: element-access call '${instr.func}' has no wasm ${what} local`);
+    };
+    const recv = this.wIdx(instr.args[0]!) ?? fail("receiver");
+    const idx = shape.kind === "len" ? 0 : this.wIdx(instr.args[1]!) ?? fail("index");
+    const dst = instr.dst === undefined ? undefined : this.wIdx(instr.dst) ?? fail("result");
+    const owned = instr.borrowRecv !== true;
+    const defer = instr.dst !== undefined && this.plan.deferSet.has(instr);
+    const skipIdx = this.folds(instr).first === idx;
+    const tail = (): void => {
+      if (owned) {
+        this.g(recv);
+        w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+        this.zeroIfHeap(instr.args[0]!);
+      }
+    };
+    const deferOrSet = (): void => {
+      if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
+    };
+    const addr = (): void => {
+      if (!skipIdx) this.g(idx);
+      if (slot !== undefined) {
+        w.byte(OP_I32_CONST).s32(slot.size);
+        w.byte(OP_I32_MUL);
+      }
+      this.g(recv);
+      w.byte(OP_I32_LOAD).u32(2).u32(20);
+      w.byte(OP_I32_ADD);
+    };
+    switch (shape.kind) {
+      case "len":
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(12);
+        deferOrSet();
+        tail();
+        return;
+      case "getBytes":
+        addr();
+        w.byte(OP_I32_LOAD8_U).u32(0).u32(0);
+        deferOrSet();
+        tail();
+        return;
+      case "get": {
+        addr();
+        const ld = loadOp(slot!.wasm);
+        w.byte(ld.op).u32(ld.align).u32(0);
+        if (instr.resultConv === "bitsf32") {
+          w.byte(OP_F32_REINTERPRET_I32);
+        }
+        if (inline.dup) {
+          // Heap element: bump its refcount; the array keeps its own reference.
+          w.byte(OP_LOCAL_SET).u32(dst!);
+          this.g(dst!);
+          w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+        } else {
+          deferOrSet();
+        }
+        tail();
+        return;
+      }
+      case "set": {
+        const value = this.wIdx(instr.args[2]!) ?? fail("value");
+        if (inline.flag === 1) {
+          // The overwritten heap element dies before the new one lands.
+          addr();
+          w.byte(OP_I32_LOAD).u32(2).u32(0);
+          w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+        }
+        addr();
+        this.g(value);
+        if (instr.argConv?.[2] === "f32bits") {
+          // An f32 value riding a word slot: the same 4 bits, as i32.
+          w.byte(OP_I32_REINTERPRET_F32);
+        }
+        const st = storeOp(slot!.wasm);
+        w.byte(st.op).u32(st.align).u32(0);
+        this.zeroIfHeap(instr.args[2]!);
+        tail();
         return;
       }
     }
@@ -5410,15 +6037,27 @@ type EmitStep =
   /** Close a `while`'s loop and block. */
   | { kind: "endWhile" };
 
-/** Every runtime helper a function calls, directly or from a nested block. */
-function collectCalled(instrs: IrInstr[], called: Set<string>): void {
+/**
+ * Every runtime helper a function calls, directly or from a nested block. A
+ * call site whose plan expands in place contributes the helpers its inline
+ * sequence reaches (heap-element dup, receiver or overwritten-element drop)
+ * instead of the element-access helper itself — the helper then stays out of
+ * the module unless some other site still calls it.
+ */
+function collectCalled(instrs: IrInstr[], called: Set<string>, elementInline?: Map<IrInstr, InlineAccess>): void {
   // Explicit stack: lowered match arms nest one `if` per arm, so a recursive
   // walk would overflow the compiler stack on very large matches.
   const stack: IrInstr[][] = [instrs];
   while (stack.length > 0) {
     for (const instr of stack.pop()!) {
       if (instr.k === "call") {
-        called.add(instr.func);
+        const inline = elementInline?.get(instr);
+        if (inline !== undefined) {
+          if (inline.dup) called.add("rho_dup");
+          if (inline.drop) called.add("rho_drop");
+        } else {
+          called.add(instr.func);
+        }
       } else if (instr.k === "if") {
         stack.push(instr.else, instr.then);
       } else if (instr.k === "while") {
@@ -5913,6 +6552,15 @@ export function emitWasm(module: IrModule): Uint8Array {
   }
   const keptFuncs = module.funcs.filter((fn) => reachable.has(fn.name));
 
+  // Per-function emission plans: which element-access call sites expand in
+  // place (the rest keep the runtime call, included by name below), and which
+  // temporary round trips fold away. One decision drives both the inclusion
+  // set and the emitter.
+  const plans = new Map<IrFunc, FnPlan>();
+  for (const fn of keptFuncs) {
+    plans.set(fn, planFunc(fn));
+  }
+
   // Funcref-table slots the kept bodies still reference. Slots whose only
   // creator died with the dead code leave too, and the rest renumber densely;
   // `allocClosure` constants rewrite through `slotRemap` (an identity map when
@@ -5962,7 +6610,7 @@ export function emitWasm(module: IrModule): Uint8Array {
   // hit this check; only user-function names are user-visible here.)
   const keptDirectCalls = new Set<string>();
   for (const fn of keptFuncs) {
-    collectCalled(fn.body, keptDirectCalls);
+    collectCalled(fn.body, keptDirectCalls, plans.get(fn)?.elementInline);
   }
   for (const name of keptDirectCalls) {
     if (allFuncs.has(name) && !reachable.has(name)) {
@@ -5991,7 +6639,7 @@ export function emitWasm(module: IrModule): Uint8Array {
 
   const called = new Set<string>();
   for (const fn of keptFuncs) {
-    collectCalled(fn.body, called);
+    collectCalled(fn.body, called, plans.get(fn)?.elementInline);
   }
   // Several instruction kinds call runtime helpers directly from the
   // instruction emitter instead of going through named `call` instructions, so
@@ -6398,7 +7046,7 @@ export function emitWasm(module: IrModule): Uint8Array {
 
   // Code section: runtime helpers + user functions (+ the `_start` wrapper)
   for (const fn of keptFuncs) {
-    const emitter = new FuncEmitter(fn, funcIndices, types);
+    const emitter = new FuncEmitter(fn, funcIndices, types, plans.get(fn)!);
     emitter.allFuncs = allFuncs;
     emitter.runtimeWithResult = runtimeWithResult;
     emitter.concatNArities = concatNArities;

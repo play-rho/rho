@@ -140,7 +140,12 @@ describe("built website", () => {
     // the checker's pointed diagnostic for a trait's name written where a
     // type is expected, with the `Self` test that keeps it from suggesting a
     // `dyn` the language does not have (the bundle had 127 bytes of room).
-    assert.ok(gzipKb("compiler.js") < 82, "compiler.js grew past its budget");
+    // 82 -> 84: element access is emitted in place at each call site instead
+    // of going through runtime helper bodies (todo §4), with a per-call-site
+    // plan that also drives the demand-driven inclusion set, plus the
+    // single-consumer local.set/local.get fold; emitted modules shrink in
+    // exchange (fir 3793 -> 3477 bytes, luma 3476 -> 3221, mandel 751 -> 539).
+    assert.ok(gzipKb("compiler.js") < 84, "compiler.js grew past its budget");
   });
 });
 
