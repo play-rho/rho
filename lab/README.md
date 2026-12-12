@@ -39,12 +39,13 @@ golden checksums recorded in the same baseline). The rho sources keep their
 sizes in small `fn width() -> i32 { ... }` functions; `applySmallSizes` in
 `common.mjs` rewrites them for the test and fails loudly if the shape drifts.
 
-One deliberate rho-side cost: rho has no float-to-int bitcast yet, so
-`fir.rho` rebuilds the IEEE-754 bit pattern arithmetically (scale into
-[1, 2) with exact powers of two, saturating cast for the 24-bit significand,
-subnormals and the sign handled separately; validated against bit-exact
-references on ~2,900 crafted and random values). That reconstruction is part
-of rho's FIR time; a future `to_bits` should show up as a direct win here.
+The FIR checksum reads each output's bit pattern through the `f32::toBits()`
+intrinsic (a wasm `i32.reinterpret_f32`), one instruction per output. The
+2026-12-12 baseline predates that intrinsic: `fir.rho` then rebuilt the
+IEEE-754 pattern arithmetically (scale into [1, 2) with exact powers of two,
+saturating cast for the 24-bit significand, subnormals and the sign handled
+separately), and that reconstruction was part of rho's FIR time. The next
+baseline re-measure records the win.
 
 ## Method (2026-12-12)
 
