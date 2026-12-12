@@ -43,6 +43,7 @@
 //
 // Deterministic behavior: every function is a pure function of its input;
 // the same string always yields the same Result, and no input traps.
+// version: 1.0.0
 
 // ------------------------------------------------------------- errors --
 

@@ -1,0 +1,243 @@
+// random — seeded pseudo-random number generators, written in rho.
+//
+// FAMILY. xoshiro256** (Blackman & Vigna 2018), the all-purpose 64-bit
+// generator, seeded through splitmix64 (Steele, Lea & Flood 2014) — the
+// standard seeding pair. This is NOT cryptographic: the state is fully
+// readable from a few outputs, and nothing here resists a determined
+// adversary. It is for simulations, sampling, shuffling, jitter and test
+// fixtures.
+//
+// THE LAW (bit-exactness). Every function is exact integer arithmetic over
+// rho's wrapping i64 — addition, multiplication and XOR run modulo 2^64,
+// which is exactly the unsigned machine semantics the papers describe, so
+// THE STREAM IS FIXED: the same seed yields the same value sequence in
+// every rho program, on every host, forever (a property floating-point or
+// host-random implementations cannot offer). Logical right shifts are
+// spelled `(x >> k) & mask` (the mask clears what arithmetic shift would
+// sign-extend); a left rotation is spelled
+// `x << k | x >> (64 - k) & ((1 << k) - 1)`. No global state exists (rho
+// has none): the state travels as a value.
+//
+// STATE PASSING. `Xo` is the four-word state, an ordinary value. Every
+// function takes the state IN and returns the NEW state alongside its
+// result, the idiomatic rho shape:
+//     let p = random::nextXo(x);
+//     let x = p.0;      // the advanced state
+//     let v = p.1;      // the output
+// A saved copy of an `Xo` value replays the same continuation (the four
+// words are the entire state; nothing else exists).
+//
+// SEEDING. `xoshiro256new(seed)` draws the four state words from the
+// splitmix64 sequence of consecutive counters starting at `seed`: word i
+// is `splitmix64(seed + i * 0x9E3779B97F4A7C15)`, the golden gamma
+// increment per draw. Any i64 seed (including 0) yields a full-quality
+// state — that is exactly what seeding through splitmix64 buys.
+//
+// THE ALL-ZERO LAW. The one state xoshiro256 cannot leave (its transition
+// maps zero to zero, producing only zeros) never escapes this module: a
+// state whose four words all equal 0 is replaced, before any step, by the
+// fixed non-zero state drawn from the splitmix64 chain of counter 0. The
+// constructors apply the law defensively and so does `nextXo`, so even a
+// hand-built zeroed `Xo` streams normally.
+//
+// OUTPUTS.
+// - `nextXo` yields the raw uniform i64 (every 64-bit pattern equally
+//   likely over the generator's period of 2^256 - 1).
+// - `nextF64` yields 53-bit uniform doubles in [0, 1): the top 53 bits of
+//   the raw output, scaled by 2^-53 — the construction is exact (a
+//   power-of-two scale of an integer below 2^53), so every value it can
+//   produce, it produces EXACTLY.
+// - `nextIntIn` yields a uniform value in [lo, hi] by Lemire's
+//   multiply-shift method with rejection: one 64x64 multiply, take the
+//   high half; the (exponentially unlikely) biased draws are rejected and
+//   redrawn, so the result is UNBIASED — no modulo bias anywhere. The
+//   range law: `lo <= hi` gives lo <= v <= hi; a range where `lo > hi`
+//   (empty or inverted) is documented to return `lo` with the state
+//   unchanged — never a trap. A span wider than i64 (hi - lo + 1
+//   overflowing) wraps negative and takes the same `lo` exit.
+//
+// Deterministic behavior: pure functions of (state, arguments); no
+// function traps; a fixed seed reproduces the identical stream forever.
+// version: 1.0.0
+
+// The generator state: four 64-bit words, the complete xoshiro256** state.
+// Build one with `xoshiro256new`; treat the fields as private otherwise.
+pub struct Xo {
+  s0: i64,
+  s1: i64,
+  s2: i64,
+  s3: i64,
+}
+
+// --------------------------------------------------------- splitmix64 --
+
+// The splitmix64 gamma: 0x9E3779B97F4A7C15, the golden-ratio increment,
+// written in rho's signed i64 literal range (the unsigned constant exceeds
+// 2^63 - 1, so the literal is the value minus 2^64).
+fn xoGamma() -> i64 {
+  -7046029254386353131i64
+}
+
+// splitmix64's first mixer: 0xBF58476D1CE4E5B9.
+fn xoM1() -> i64 {
+  -4658895280553007687i64
+}
+
+// splitmix64's second mixer: 0x94D049BB133111EB.
+fn xoM2() -> i64 {
+  -7723592293110705685i64
+}
+
+// The splitmix64 OUTPUT for the counter value `state`: z = state + gamma,
+// then two xor-multiply passes and a final xor-shift. Stepping the
+// sequence means advancing the counter by the gamma (see the seeding law
+// in the module header); this function is the value at one counter. The
+// right shifts are the logical kind (masked), per the module header.
+pub fn splitmix64(state: i64) -> i64 {
+  let mut z = state + xoGamma();
+  z = z ^ z >> 30 & (1i64 << 34) - 1i64;
+  z = z * xoM1();
+  z = z ^ z >> 27 & (1i64 << 37) - 1i64;
+  z = z * xoM2();
+  z = z ^ z >> 31 & (1i64 << 33) - 1i64;
+  z
+}
+
+// ------------------------------------------------------- the generator --
+
+// `x` rotated left by `k` (0 <= k < 64): the high bits come back around by
+// way of a logical right shift whose mask clears the sign extension.
+fn xoRotl(x: i64, k: i32) -> i64 {
+  x << k | x >> 64 - k & (1i64 << k) - 1i64
+}
+
+// The four words of the splitmix64 chain whose counters start at `c0`:
+// word i is splitmix64 evaluated at c0 + i * gamma.
+fn xoChain(c0: i64) -> Xo {
+  let c1 = c0 + xoGamma();
+  let c2 = c1 + xoGamma();
+  let c3 = c2 + xoGamma();
+  let c4 = c3 + xoGamma();
+  Xo { s0: splitmix64(c0), s1: splitmix64(c1), s2: splitmix64(c2), s3: splitmix64(c3) }
+}
+
+// The fixed state that replaces the all-zero state (the module header's
+// all-zero law): the chain of counter 0, which is a known non-zero state.
+fn xoZeroState() -> Xo {
+  xoChain(0)
+}
+
+// Replace the all-zero state with the fixed non-zero one; every state else
+// passes through unchanged.
+fn xoAbsorb(s: Xo) -> Xo {
+  if s.s0 | s.s1 | s.s2 | s.s3 == 0 {
+    xoZeroState()
+  } else {
+    s
+  }
+}
+
+// A fresh generator seeded from `seed` through the splitmix64 chain (the
+// seeding law in the module header). Every seed — 0 included — is a
+// usable full-quality state.
+pub fn xoshiro256new(seed: i64) -> Xo {
+  xoAbsorb(xoChain(seed))
+}
+
+// One xoshiro256** step: the advanced state plus the output
+// `rotl(s1 * 5, 7) * 9`. An all-zero input is absorbed first (the
+// all-zero law), so the generator can never lock.
+pub fn nextXo(state: Xo) -> (Xo, i64) {
+  let cur = xoAbsorb(state);
+  let out = cur.s1 * 5;
+  let result = xoRotl(out, 7) * 9;
+  let t = cur.s1 << 17;
+  let s2 = cur.s2 ^ cur.s0;
+  let s3 = cur.s3 ^ cur.s1;
+  let s1 = cur.s1 ^ s2;
+  let s0 = cur.s0 ^ s3;
+  let s2f = s2 ^ t;
+  let pair = (Xo { s0: s0, s1: s1, s2: s2f, s3: xoRotl(s3, 45) }, result);
+  pair
+}
+
+// A uniform double in [0, 1): the top 53 bits of the raw output times
+// 2^-53. Both steps are exact (an integer below 2^53 scaled by a power of
+// two), so the value is EXACTLY the documented construction — a JS or Rust
+// reference computing (bits >> 11) * 2^-53 reproduces it bit-for-bit.
+pub fn nextF64(state: Xo) -> (Xo, f64) {
+  let p = nextXo(state);
+  let bits = p.1 >> 11 & 0x1FFFFFFFFFFFFF;
+  let pair = (p.0, bits as f64 * (1.0 / 9007199254740992.0));
+  pair
+}
+
+// --------------------------------------------------- bounded integers --
+
+// The high 64 bits of the UNSIGNED 64x64 product a * b, assembled from
+// 32-bit halves (rho has no 128-bit type): every piece below is exact in
+// wrapping i64, and the sum is the exact high word modulo 2^64.
+fn xoMulHi(a: i64, b: i64) -> i64 {
+  let a0 = a & 0xFFFFFFFF;
+  let a1 = a >> 32 & 0xFFFFFFFF;
+  let b0 = b & 0xFFFFFFFF;
+  let b1 = b >> 32 & 0xFFFFFFFF;
+  let lh = a0 * b1;
+  let hl = a1 * b0;
+  let hh = a1 * b1;
+  // The parts of the low 64 that carry past bit 63 ride in `mid >> 32`
+  // (mid is at most 2 * (2^32 - 1), so the carry is a single bit).
+  let mid = (hl & 0xFFFFFFFF) + (lh & 0xFFFFFFFF);
+  hh + (hl >> 32 & 0xFFFFFFFF) + (lh >> 32 & 0xFFFFFFFF) + (mid >> 32)
+}
+
+// 2^64 mod r for 1 <= r <= 2^63: i64::MIN % r is -(2^63 mod r) (the
+// remainder takes the dividend's sign), so the unsigned quantity falls out
+// of a signed modulo. Doubled and reduced once more, that is 2^64 mod r —
+// Lemire's rejection threshold.
+fn xoThreshold(r: i64) -> i64 {
+  let mn = 0i64 - 9223372036854775807i64 - 1i64;
+  let q = 0i64 - mn % r;
+  let t = q * 2;
+  if t >= r {
+    t - r
+  } else {
+    t
+  }
+}
+
+// A uniform value in [lo, hi] (both bounds included), UNBIASED, by
+// Lemire's method: one 64x64 multiply per draw, keep the high half, and
+// reject the exponentially rare draws whose low half would bias the
+// high half (the rejection test needs only the low word against the
+// precomputed threshold 2^64 mod r — a draw is accepted when its low
+// word is huge (negative as signed) or at least the threshold). Empty or
+// inverted ranges (lo > hi) return `lo` with the state unchanged — the
+// documented exit, never a trap.
+pub fn nextIntIn(state: Xo, lo: i64, hi: i64) -> (Xo, i64) {
+  if lo > hi {
+    let out = (state, lo);
+    return out;
+  }
+  let r = hi - lo + 1i64;
+  let t = xoThreshold(r);
+  let mut cur = state;
+  let mut picked = lo;
+  while true {
+    let p = nextXo(cur);
+    cur = p.0;
+    let low = p.1 * r;
+    // `low < 0` means the unsigned low word has bit 63 set — far above
+    // the threshold (which stays below 2^63), so accept without comparing.
+    if low < 0 {
+      picked = lo + xoMulHi(p.1, r);
+      break;
+    }
+    if low >= t {
+      picked = lo + xoMulHi(p.1, r);
+      break;
+    }
+  }
+  let out = (cur, picked);
+  out
+}

@@ -39,7 +39,7 @@
 // JavaScript's Number.prototype.toFixed BIT FOR BIT, including rounding:
 //   - The exact binary value is rounded ONCE, at the final decimal digit,
 //     computed over the true m * 2^e expansion of the double with exact
-//     big-integer arithmetic (30-bit limbs, in this file). No scaling by
+//     big-integer arithmetic (30-bit limbs, in std/bigint). No scaling by
 //     floating 10^prec — there is no double rounding anywhere.
 //   - TIES (an exact half at the cut, which only dyadic values produce,
 //     e.g. 0.125 at 2 digits) round AWAY FROM ZERO, both signs: Node
@@ -68,6 +68,13 @@
 //
 // Deterministic behavior: every function is a pure function of (value,
 // spec); no function traps; the same input always yields the same string.
+// version: 1.0.0
+
+// The exact 30-bit-limb bignum engine lives in std/bigint (a general
+// unit: other callers can use it without paying for the formatter).
+// Only the fixed-point float path below reaches it, so an integer-only
+// formatting program pulls none of it in.
+import "bigint.rho";
 
 // ------------------------------------------------------------- spec --
 
@@ -251,22 +258,22 @@ fn fixedDigits(ax: f64, p: i32) -> string {
     e2 = -1074;
   }
   // N = m * 5^p * 2^(e2+p), rounded to an integer, ties away from zero.
-  let n = bigFromSmall(m);
-  mulPow5(n, p);
+  let n = bigint::fromI64(m);
+  bigint::mulPow5(n, p);
   let t = e2 + p;
   if t >= 0 {
-    let shifted = bigShl(n, t);
-    return bigToDecimal(shifted);
+    let shifted = bigint::shl(n, t);
+    return bigint::toDecimalString(shifted);
   }
   let k = -t;
-  let qr = bigShrRem(n, k);
+  let qr = bigint::shrRem(n, k);
   let q = qr.0;
   let r = qr.1;
-  let half = bigPow2(k - 1);
-  if bigCmp(r, half) >= 0 {
-    bigAddOne(q);
+  let half = bigint::pow2(k - 1);
+  if bigint::compare(r, half) >= 0 {
+    bigint::addOne(q);
   }
-  bigToDecimal(q)
+  bigint::toDecimalString(q)
 }
 
 // An exact power of two, -1074 <= k <= 1024: every factor below is a
@@ -389,216 +396,5 @@ fn pad(body: string, s: Spec, allowZero: bool) -> string {
     left -= 1;
   }
   out += body;
-  out
-}
-
-// ---------------------------------------------------------- bignum --
-//
-// Non-negative integers as little-endian arrays of 30-bit i64 limbs (the
-// value zero is the empty array), exactly the shape std/parse uses. Every
-// product below stays under 2^62: limb * 5 (+ carry).
-
-fn bigFromSmall(v: i64) -> Array[i64] {
-  let a: Array[i64] = array_new();
-  let mut rest = v;
-  while rest > 0 {
-    a.push(rest & 0x3FFFFFFF);
-    rest = rest >> 30;
-  }
-  a
-}
-
-// a *= 5^p in place (p >= 0): p multiplications by the tiny constant 5,
-// each exact.
-fn mulPow5(a: Array[i64], p: i32) {
-  let mut left = p;
-  while left > 0 {
-    let mut carry: i64 = 0;
-    let mut i = 0;
-    while i < a.len() {
-      let cur = a.get(i) * 5 + carry;
-      a.set(i, cur & 0x3FFFFFFF);
-      carry = cur >> 30;
-      i += 1;
-    }
-    while carry > 0 {
-      a.push(carry & 0x3FFFFFFF);
-      carry = carry >> 30;
-    }
-    left -= 1;
-  }
-}
-
-// a << k as a NEW bignum (k >= 0).
-fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
-  let limbShift = k / 30;
-  let bitShift = k - limbShift * 30;
-  let out: Array[i64] = array_new();
-  let mut i = 0;
-  while i < limbShift {
-    out.push(0);
-    i += 1;
-  }
-  let mut carry: i64 = 0;
-  let mut j = 0;
-  while j < a.len() {
-    let cur = a.get(j) << bitShift | carry;
-    out.push(cur & 0x3FFFFFFF);
-    carry = cur >> 30;
-    j += 1;
-  }
-  if carry > 0 {
-    out.push(carry);
-  }
-  bigTrim(out);
-  out
-}
-
-// (a >> k, the shifted-out remainder) as two NEW bignums, k >= 0.
-fn bigShrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
-  let limbShift = k / 30;
-  let bitShift = k - limbShift * 30;
-  let rem: Array[i64] = array_new();
-  let mut i = 0;
-  while i < limbShift && i < a.len() {
-    rem.push(a.get(i));
-    i += 1;
-  }
-  if bitShift > 0 && limbShift < a.len() {
-    rem.push(a.get(limbShift) & (1i64 << bitShift) - 1i64);
-  }
-  bigTrim(rem);
-  let out: Array[i64] = array_new();
-  if limbShift >= a.len() {
-    let outPair = (out, rem);
-    return outPair;
-  }
-  let mut j = limbShift;
-  while j < a.len() {
-    let mut cur = a.get(j) >> bitShift;
-    if j + 1 < a.len() && bitShift > 0 {
-      cur = cur | a.get(j + 1) << 30 - bitShift;
-    }
-    out.push(cur & 0x3FFFFFFF);
-    j += 1;
-  }
-  bigTrim(out);
-  let outPair = (out, rem);
-  outPair
-}
-
-// 2^k as a NEW bignum (k >= 0): `left` whole zero limbs then the top limb
-// 2^(left mod 30), the top limb always present.
-fn bigPow2(k: i32) -> Array[i64] {
-  let a: Array[i64] = array_new();
-  let mut left = k;
-  while left >= 30 {
-    a.push(0);
-    left -= 30;
-  }
-  a.push(1i64 << left);
-  a
-}
-
-// Three-way compare: -1 when a < b, 0 when equal, 1 when a > b.
-fn bigCmp(a: Array[i64], b: Array[i64]) -> i32 {
-  if a.len() != b.len() {
-    if a.len() < b.len() {
-      return 0 - 1;
-    }
-    return 1;
-  }
-  let mut i = a.len();
-  while i > 0 {
-    i -= 1;
-    let x = a.get(i);
-    let y = b.get(i);
-    if x < y {
-      return 0 - 1;
-    }
-    if x > y {
-      return 1;
-    }
-  }
-  0
-}
-
-// q += 1 in place (small carry).
-fn bigAddOne(q: Array[i64]) {
-  let mut i = 0;
-  let mut carry: i64 = 1;
-  while i < q.len() && carry > 0 {
-    let cur = q.get(i) + carry;
-    q.set(i, cur & 0x3FFFFFFF);
-    carry = cur >> 30;
-    i += 1;
-  }
-  if carry > 0 {
-    q.push(carry);
-  }
-}
-
-// Drop trailing zero limbs.
-fn bigTrim(a: Array[i64]) {
-  while a.len() > 0 && a.get(a.len() - 1) == 0 {
-    a.pop();
-  }
-}
-
-// The decimal digits of `a`, most significant first, no leading zeros
-// ("0" for zero): repeated division by 10^9, one limb-pass per chunk.
-fn bigToDecimal(a: Array[i64]) -> string {
-  if a.len() == 0 {
-    return "0";
-  }
-  let mut work = bigShl(a, 0);
-  let mut chunks: Array[i32] = array_new();
-  while work.len() > 0 {
-    let dm = bigDivmodSmall(work, 1000000000);
-    work = dm.0;
-    chunks.push(dm.1 as i32);
-  }
-  let mut out = "";
-  let mut i = chunks.len();
-  while i > 0 {
-    i -= 1;
-    if i == chunks.len() - 1 {
-      out += "${chunks.get(i)}";
-    } else {
-      out += pad9(chunks.get(i));
-    }
-  }
-  out
-}
-
-// One chunk of a in-place division by the small divisor d (< 2^30):
-// returns (quotient, remainder). The running value rem * 2^30 + limb
-// stays under 2^60 because rem < d <= 10^9 < 2^30.
-fn bigDivmodSmall(a: Array[i64], d: i32) -> (Array[i64], i64) {
-  let ds = d as i64;
-  let mut rem: i64 = 0;
-  let mut i = a.len();
-  // Overwrite `a` in place from the top down; the quotient has at most
-  // the input's limb count.
-  while i > 0 {
-    i -= 1;
-    let cur = rem << 30 | a.get(i);
-    let q = cur / ds;
-    rem = cur % ds;
-    a.set(i, q);
-  }
-  bigTrim(a);
-  let outPair = (a, rem);
-  outPair
-}
-
-// A chunk 0..10^9 as exactly 9 digits.
-fn pad9(c: i32) -> string {
-  let mut out = "";
-  let mut div = 100000000;
-  while div > 0 {
-    out += digitStr(c / div % 10, false);
-    div = div / 10;
-  }
   out
 }

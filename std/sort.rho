@@ -17,6 +17,7 @@
 //   ordering guarantees meaningless but never traps.
 // - Empty inputs and out-of-range indices never trap: empty in, empty out;
 //   binary searches on empty input return 0; `fill` and `copyOf` clamp.
+// version: 1.0.0
 
 // Sort `a` into a NEW array, ordered by `less`, with the classic stable
 // bottom-up merge sort. Stability law: on ties (`!less(right, left)`) the

@@ -61,6 +61,7 @@
 // Deterministic behavior: every function is a pure function of its
 // input; the same bytes always yield the same Result or output; no
 // input traps, and every run is leak-free.
+// version: 1.0.0
 
 // One parse failure: message plus the 1-based line and byte column of
 // the byte that caused it.

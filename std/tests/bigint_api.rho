@@ -1,0 +1,132 @@
+// std/bigint test driver: the pinned laws through the REAL compiler —
+// decimal round-trips and rejections, fromI64/toI64 with the exact
+// out-of-range law, compare/add/sub/mul across the 2^64 and 2^128
+// boundaries, the fmt 5^27 chain, the divmodSmall domain law, and the
+// shift round-trip. Every line is mirrored and recomputed with JS BigInt
+// in tools/std.test.mjs; a seeded grid of magnitudes past 2^64 runs there
+// too.
+import "../bigint.rho";
+
+// Unwrap a valid decimal literal (the drivers only feed digits).
+fn bigOf(s: string) -> Array[i64] {
+  match bigint::fromDecimalString(s) {
+    Some(a) => a,
+    None => bigint::fromI64(0),
+  }
+}
+
+fn optBig(o: Option[Array[i64]]) -> string {
+  match o {
+    Some(a) => bigint::toDecimalString(a),
+    None => "none",
+  }
+}
+
+fn optI64(o: Option[i64]) -> string {
+  match o {
+    Some(v) => "i64 ${v}",
+    None => "none",
+  }
+}
+
+fn showDM(dm: (Array[i64], i64)) -> string {
+  "${bigint::toDecimalString(dm.0)}:${dm.1}"
+}
+
+fn showSR(sr: (Array[i64], Array[i64])) -> string {
+  "${bigint::toDecimalString(sr.0)}:${bigint::toDecimalString(sr.1)}"
+}
+
+fn main() -> i32 {
+  // Decimal round-trips: zero, small, the 2^64 boundary, 2^128 - 1, a
+  // long value, leading zeros.
+  println(bigint::toDecimalString(bigOf("0")));
+  println(bigint::toDecimalString(bigOf("5")));
+  println(bigint::toDecimalString(bigOf("18446744073709551615")));
+  println(bigint::toDecimalString(bigOf("18446744073709551616")));
+  println(bigint::toDecimalString(bigOf("340282366920938463463374607431768211455")));
+  println(bigint::toDecimalString(bigOf("1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789")));
+  println(optBig(bigint::fromDecimalString("007")));
+
+  // fromDecimalString rejections: empty, junk, signs, spaces, dot.
+  println(optBig(bigint::fromDecimalString("")));
+  println(optBig(bigint::fromDecimalString("12x")));
+  println(optBig(bigint::fromDecimalString("+5")));
+  println(optBig(bigint::fromDecimalString("-5")));
+  println(optBig(bigint::fromDecimalString(" 1")));
+  println(optBig(bigint::fromDecimalString("1.5")));
+
+  // fromI64: zero, i64::MAX, and the negative law (zero magnitude).
+  println(bigint::toDecimalString(bigint::fromI64(0)));
+  println(bigint::toDecimalString(bigint::fromI64(9223372036854775807)));
+  println(bigint::toDecimalString(bigint::fromI64(-5)));
+
+  // toI64: the exact boundary — 2^63 - 1 fits, 2^63 does not.
+  println(optI64(bigint::toI64(bigint::fromI64(9223372036854775807))));
+  println(optI64(bigint::toI64(bigint::fromI64(123456789))));
+  println(optI64(bigint::toI64(bigOf("9223372036854775807"))));
+  println(optI64(bigint::toI64(bigOf("9223372036854775808"))));
+  println(optI64(bigint::toI64(bigOf("18446744073709551616"))));
+  println(optI64(bigint::toI64(bigOf("0"))));
+  println(optI64(bigint::toI64(bigOf("4294967296"))));
+
+  // compare across the 2^64 and 2^127 boundaries and at zero.
+  println(bigint::compare(bigOf("5"), bigOf("5")));
+  println(bigint::compare(bigOf("5"), bigOf("6")));
+  println(bigint::compare(bigOf("6"), bigOf("5")));
+  println(bigint::compare(bigOf("18446744073709551616"), bigOf("18446744073709551615")));
+  println(bigint::compare(bigOf("0"), bigOf("0")));
+  println(bigint::compare(bigOf("0"), bigOf("1")));
+  println(bigint::compare(bigOf("170141183460469231731687303715884105728"), bigOf("170141183460469231731687303715884105727")));
+
+  // add: carry past 2^64, the all-nines carry, doubling 2^128 - 1.
+  println(bigint::toDecimalString(bigint::add(bigOf("18446744073709551615"), bigOf("1"))));
+  println(bigint::toDecimalString(bigint::add(bigOf("0"), bigOf("0"))));
+  println(bigint::toDecimalString(bigint::add(bigOf("99999999999999999999"), bigOf("1"))));
+  println(bigint::toDecimalString(bigint::add(bigOf("340282366920938463463374607431768211455"), bigOf("340282366920938463463374607431768211455"))));
+
+  // sub: exact across the boundary, to zero, the below-zero law, and a
+  // long one-digit-apart pair.
+  println(bigint::toDecimalString(bigint::sub(bigOf("18446744073709551616"), bigOf("1"))));
+  println(bigint::toDecimalString(bigint::sub(bigOf("5"), bigOf("5"))));
+  println(bigint::toDecimalString(bigint::sub(bigOf("5"), bigOf("6"))));
+  println(bigint::toDecimalString(bigint::sub(bigOf("100000000000000000000000000"), bigOf("99999999999999999999999999"))));
+
+  // mul: powers of two, the zero law, and the fmt 5^27 chain (built with
+  // mulPow5, read back through toI64 since 5^27 fits i64).
+  println(bigint::toDecimalString(bigint::mul(bigOf("4294967296"), bigOf("4294967296"))));
+  println(bigint::toDecimalString(bigint::mul(bigOf("65536"), bigOf("65536"))));
+  println(bigint::toDecimalString(bigint::mul(bigOf("0"), bigOf("18446744073709551616"))));
+  let mut p = bigint::fromI64(1);
+  bigint::mulPow5(p, 27);
+  println(bigint::toDecimalString(p));
+  println(optI64(bigint::toI64(p)));
+  let mut one = bigint::fromI64(0);
+  bigint::addOne(one);
+  println(bigint::toDecimalString(one));
+
+  // divmodSmall: the remainder law, d = 1, the 2^33 boundary divisor and
+  // one past it, and the out-of-domain law (zero quotient, zero
+  // remainder).
+  println(showDM(bigint::divmodSmall(bigOf("18446744073709551621"), 10)));
+  println(showDM(bigint::divmodSmall(bigOf("18446744073709551615"), 1)));
+  println(showDM(bigint::divmodSmall(bigOf("100000000000000000000000000000000000"), 8589934592)));
+  println(showDM(bigint::divmodSmall(bigOf("100000000000000000000000000000000000"), 8589934593)));
+  println(showDM(bigint::divmodSmall(bigOf("18446744073709551616"), 0)));
+  println(showDM(bigint::divmodSmall(bigOf("18446744073709551616"), -3)));
+
+  // Shifts: pow2 across the limb boundary, shl, shrRem (including past
+  // the end), and the shrRem/shl round-trip.
+  println(bigint::toDecimalString(bigint::pow2(63)));
+  println(bigint::toDecimalString(bigint::pow2(100)));
+  println(bigint::toDecimalString(bigint::shl(bigOf("1"), 30)));
+  println(bigint::toDecimalString(bigint::shl(bigOf("18446744073709551616"), 3)));
+  println(showSR(bigint::shrRem(bigOf("18446744073709551619"), 32)));
+  println(showSR(bigint::shrRem(bigOf("18446744073709551616"), 64)));
+  println(showSR(bigint::shrRem(bigOf("1"), 200)));
+  let up = bigint::add(bigint::pow2(100), bigOf("7"));
+  let sr = bigint::shrRem(up, 100);
+  println(showSR(sr));
+  println(bigint::toDecimalString(bigint::add(bigint::shl(sr.0, 100), sr.1)));
+  0
+}

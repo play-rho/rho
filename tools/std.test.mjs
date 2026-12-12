@@ -112,6 +112,30 @@ describe("std sources are formatter-clean", () => {
   });
 });
 
+describe("std unit version headers", () => {
+  it("every std unit ends its header comment block with a version line", () => {
+    const files = [];
+    for (const f of readdirSync(stdDir)) {
+      if (f.endsWith(".rho")) files.push(join(stdDir, f));
+    }
+    assert.ok(files.length >= 18, "expected the full std unit set");
+    const versionLine = /^\/\/ version: \d+\.\d+\.\d+$/;
+    for (const f of files) {
+      const lines = readFileSync(f, "utf8").split("\n");
+      const at = lines.findIndex((l) => versionLine.test(l));
+      assert.ok(at >= 0, `${f} carries no version line`);
+      // The version line sits inside the LEADING comment block (nothing
+      // but comments before it) and is its last line: the next line is
+      // blank or the first code line.
+      for (let i = 0; i < at; i++) {
+        assert.ok(lines[i].startsWith("//"), `${f} has code before the version line`);
+      }
+      const next = lines[at + 1] ?? "";
+      assert.ok(next.trim() === "" || !next.startsWith("//"), `${f} does not end its header block with the version line`);
+    }
+  });
+});
+
 // ----------------------------------------------------------------- sort --
 
 describe("std/sort", () => {
@@ -182,7 +206,8 @@ describe("std/sort", () => {
 describe("std/text", () => {
   it("covers every function's documented behavior and edge cases", async () => {
     const out = await driverLines("text_api.rho");
-    assert.deepEqual(out.split("\n"), [
+    const lines = out.split("\n");
+    assert.deepEqual(lines, [
       "[a,,b]", // interior empty piece
       "[a,]", // trailing separator keeps a trailing empty piece
       "[,a]", // leading empty piece
@@ -225,9 +250,114 @@ describe("std/text", () => {
       "HéLLO 123 XYZ", // ASCII a-z raised; é untouched
       "hÉllo 123 xyz", // ASCII A-Z lowered; É untouched
       "ä ö ü ß", // non-ASCII: untouched by the ASCII rule
-      "",
+      "", // toLower("") is ""
+      // compare: sign per case; the U+FFFD/U+1F600 pair is the documented
+      // divergence from JS `<` (UTF-16 order vs code-point order).
+      "0", // "" vs ""
+      "0", // equal strings
+      "-1", // first differing code point decides
+      "-1", // a prefix sorts before its extension
+      "1", // mirrored
+      "-1", // empty prefix of everything
+      "-1", // z (0x7A) before é (0xE9): byte order agrees with JS here
+      "-1", // U+FFFD before U+1F600 by CODE POINT (JS `<` says the opposite)
+      "1", // mirrored
+      "-1", // banana/bandana
+      "-1", // a (0x61) before É (0xC9): one byte beats a 2-byte lead
+      // reverse: code points, never bytes — every width class stays whole
+      "[]",
+      "[a]",
+      "[cba]",
+      "[olléh]",
+      "[トステ字漢]",
+      "[c😀ba]",
+      "[🙂😀]",
+      "[x\uFFFD]",
+      // isValidUtf8: "1"/"0" per crafted buffer, cross-checked below
+      // against the WHATWG fatal UTF-8 decoder.
+      "1", // empty buffer
+      "1", // 7F: top 1-byte
+      "1", // C2 80: U+0080
+      "1", // DF BF: U+07FF
+      "1", // E0 A0 80: U+0800
+      "1", // EF BF BF: U+FFFF
+      "1", // ED 9F BF: U+D7FF
+      "1", // F0 90 80 80: U+10000
+      "1", // F4 8F BF BF: U+10FFFF
+      "1", // E1 80 80
+      "1", // EE 80 80
+      "1", // interior multibyte
+      "0", // 80: bare continuation
+      "0", // BF: bare continuation
+      "0", // C0 AF: overlong '/'
+      "0", // C1 BF: C1 always overlong
+      "0", // E0 80 AF: overlong 3-byte
+      "0", // E0 9F 80: E0 needs A0..
+      "0", // ED A0 80: surrogate D800
+      "0", // ED BF BF: surrogate DFFF
+      "0", // F0 80 80 AF: overlong 4-byte
+      "0", // F0 8F BF BF: F0 needs 90..
+      "0", // F4 90 80 80: above U+10FFFF
+      "0", // F5 80 80 80: F5.. invalid leads
+      "0", // FE
+      "0", // FF
+      "0", // C2 alone: truncated
+      "0", // E0 A0: truncated
+      "0", // F0 90 80: truncated
+      "0", // 61 80: continuation after ASCII
       "",
     ]);
+    // The WHATWG fatal UTF-8 decoder is the platform reference: every
+    // expected flag above must agree with it on the same bytes.
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    const utf8Cases = [
+      [[], true],
+      [[0x7f], true],
+      [[0xc2, 0x80], true],
+      [[0xdf, 0xbf], true],
+      [[0xe0, 0xa0, 0x80], true],
+      [[0xef, 0xbf, 0xbf], true],
+      [[0xed, 0x9f, 0xbf], true],
+      [[0xf0, 0x90, 0x80, 0x80], true],
+      [[0xf4, 0x8f, 0xbf, 0xbf], true],
+      [[0xe1, 0x80, 0x80], true],
+      [[0xee, 0x80, 0x80], true],
+      [[0x61, 0xc2, 0x80, 0x62], true],
+      [[0x80], false],
+      [[0xbf], false],
+      [[0xc0, 0xaf], false],
+      [[0xc1, 0xbf], false],
+      [[0xe0, 0x80, 0xaf], false],
+      [[0xe0, 0x9f, 0x80], false],
+      [[0xed, 0xa0, 0x80], false],
+      [[0xed, 0xbf, 0xbf], false],
+      [[0xf0, 0x80, 0x80, 0xaf], false],
+      [[0xf0, 0x8f, 0xbf, 0xbf], false],
+      [[0xf4, 0x90, 0x80, 0x80], false],
+      [[0xf5, 0x80, 0x80, 0x80], false],
+      [[0xfe], false],
+      [[0xff], false],
+      [[0xc2], false],
+      [[0xe0, 0xa0], false],
+      [[0xf0, 0x90, 0x80], false],
+      [[0x61, 0x80], false],
+    ];
+    // The validation block is the last 30 printed lines (before the
+    // trailing ""); the deepEqual above already pinned the whole layout.
+    const flags = lines.slice(lines.length - 1 - utf8Cases.length, lines.length - 1);
+    assert.equal(flags.length, utf8Cases.length, "one flag per validation case");
+    for (let i = 0; i < utf8Cases.length; i++) {
+      const [bytes, valid] = utf8Cases[i];
+      let jsValid;
+      try {
+        decoder.decode(new Uint8Array(bytes));
+        jsValid = true;
+      } catch {
+        jsValid = false;
+      }
+      assert.equal(jsValid, valid, `case ${i} (${Buffer.from(bytes).toString("hex")}) disagrees with the WHATWG decoder`);
+      assert.equal(flags[i], valid ? "1" : "0", `case ${i} (${Buffer.from(bytes).toString("hex")})`);
+    }
   });
 });
 
@@ -260,6 +390,22 @@ describe("std/hash", () => {
       "ffffffff", // u32Hex(-1): unsigned spelling
       "ffffffffffffffff", // u64Hex(-1)
       "00000001",
+      // Adler-32 (zlib): the canonical check value and small vectors.
+      "091e01de", // adler32("123456789") - the zlib check value
+      "00000001", // adler32(""): A stays 1, B stays 0
+      "00620062", // adler32("a")
+      "11e60398", // adler32("Wikipedia") - the textbook example
+      "22ed05e3", // adler32 bytes of "héllo 😀"
+      // XXH64 (canonical, seed 0 unless stated).
+      "ef46db3751d8e999", // xxh64("") - the published vector
+      "ef46db3751d8e999", // same through the string path
+      "d24ec4f1a98c6e5b", // xxh64("a")
+      "44bc2cf5ad770999", // xxh64("abc") - the value the xxHash docs cite
+      "26c7827d889f6da3", // xxh64("hello")
+      "9df0df77af1db728", // xxh64 bytes of "héllo 😀"
+      "9df0df77af1db728", // same bytes through the string path
+      "6e01c0317d5c53d0", // empty input, seed 0x1234
+      "2ed0f59d6b43ac8b", // "abc", seed = the splitmix64 gamma
       "",
     ]);
     // And the JS reference implementations must agree bit-for-bit.
@@ -290,6 +436,79 @@ describe("std/hash", () => {
       }
       return h;
     }
+    // Adler-32 straight from the zlib spec's stated law, one pass, no
+    // batching: A = 1 + sum(bytes), B = sum of A after each byte, both
+    // mod 65521, result B << 16 | A. Comparing THIS against rho's
+    // NMAX-batched implementation is what proves the batching changes
+    // nothing (the 5552/6000-length grid cases cross the batch boundary).
+    function adler32(buf) {
+      let a = 1n;
+      let b = 0n;
+      for (const x of buf) {
+        a = (a + BigInt(x)) % 65521n;
+        b = (b + a) % 65521n;
+      }
+      return (b << 16n | a) & 0xffffffffn;
+    }
+    // Canonical XXH64 over BigInt, straight from the xxHash spec's
+    // pseudocode (independent of the rho implementation's structure).
+    function xxh64(buf, seed = 0n) {
+      const M = 0xffffffffffffffffn;
+      const P1 = 0x9e3779b185ebca87n, P2 = 0xc2b2ae3d27d4eb4fn, P3 = 0x165667b19e3779f9n, P4 = 0x85ebca77c2b2ae63n, P5 = 0x27d4eb2f165667c5n;
+      const uns = (v) => BigInt.asUintN(64, v);
+      const rotl = (x, k) => (uns(x) << BigInt(k) | uns(x) >> BigInt(64 - k)) & M;
+      const lane64 = (i) => {
+        let v = 0n;
+        for (let k = 7; k >= 0; k--) v = (v << 8n) | BigInt(buf[i + k]);
+        return v;
+      };
+      const lane32 = (i) => {
+        let v = 0n;
+        for (let k = 3; k >= 0; k--) v = (v << 8n) | BigInt(buf[i + k]);
+        return v;
+      };
+      const round = (acc, input) => rotl(acc + uns(input) * P2, 31) * P1;
+      const merge = (acc, val) => (acc ^ round(0n, val)) * P1 + P4;
+      const len = buf.length;
+      let h;
+      let i = 0;
+      if (len >= 32) {
+        let v1 = (seed + P1 + P2) & M, v2 = (seed + P2) & M, v3 = seed & M, v4 = (seed - P1) & M;
+        while (i + 32 <= len) {
+          v1 = round(v1, lane64(i)); i += 8;
+          v2 = round(v2, lane64(i)); i += 8;
+          v3 = round(v3, lane64(i)); i += 8;
+          v4 = round(v4, lane64(i)); i += 8;
+        }
+        h = (rotl(v1, 1) + rotl(v2, 7) + rotl(v3, 12) + rotl(v4, 18)) & M;
+        h = merge(h, v1); h = merge(h, v2); h = merge(h, v3); h = merge(h, v4);
+      } else {
+        h = (seed + P5) & M;
+      }
+      h = (h + BigInt(len)) & M;
+      // The spec rotates FIRST in every lane step, then multiplies/adds.
+      while (i + 8 <= len) {
+        h = h ^ round(0n, lane64(i));
+        h = (rotl(h, 27) * P1 + P4) & M;
+        i += 8;
+      }
+      if (i + 4 <= len) {
+        h = h ^ (lane32(i) * P1 & M);
+        h = (rotl(h, 23) * P2 + P3) & M;
+        i += 4;
+      }
+      while (i < len) {
+        h = h ^ (BigInt(buf[i]) * P5 & M);
+        h = (rotl(h, 11) * P1) & M;
+        i += 1;
+      }
+      h = (h ^ h >> 33n) & M;
+      h = h * P2 & M;
+      h = (h ^ h >> 29n) & M;
+      h = h * P3 & M;
+      h = (h ^ h >> 32n) & M;
+      return h & M;
+    }
     const enc = (s) => Buffer.from(s, "utf8");
     const hex32 = (v) => v.toString(16).padStart(8, "0");
     const hex64 = (v) => v.toString(16).padStart(16, "0");
@@ -302,6 +521,114 @@ describe("std/hash", () => {
     assert.equal(hex32(crc32(enc("héllo 😀"))), "8d272c32");
     assert.equal(hex64(fnv1a64(enc("héllo 😀"))), "7f7121cbd1d0a6ad");
     assert.equal(hex32(fnv1a32(enc("héllo 😀"))), "01ce772d");
+    // Adler-32 pinned from the spec's law (computed here, not trusted):
+    assert.equal(hex32(adler32(enc("123456789"))), "091e01de");
+    assert.equal(hex32(adler32(enc(""))), "00000001");
+    assert.equal(hex32(adler32(enc("a"))), "00620062");
+    assert.equal(hex32(adler32(enc("Wikipedia"))), "11e60398");
+    assert.equal(hex32(adler32(enc("héllo 😀"))), "22ed05e3");
+    // XXH64 pinned from the reference (the empty-input value is the
+    // published vector):
+    assert.equal(hex64(xxh64(enc(""))), "ef46db3751d8e999");
+    assert.equal(hex64(xxh64(enc("a"))), "d24ec4f1a98c6e5b");
+    assert.equal(hex64(xxh64(enc("abc"))), "44bc2cf5ad770999");
+    assert.equal(hex64(xxh64(enc("hello"))), "26c7827d889f6da3");
+    assert.equal(hex64(xxh64(enc("héllo 😀"))), "9df0df77af1db728");
+    assert.equal(hex64(xxh64(enc(""), 0x1234n)), "6e01c0317d5c53d0");
+    assert.equal(hex64(xxh64(enc("abc"), 0x9e3779b97f4a7c15n)), "2ed0f59d6b43ac8b");
+  });
+
+  it("xxh64 and adler32 match the JS references over seeded buffers of every length class", async () => {
+    const rnd = makeRandom(20261221);
+    const buffers = [];
+    for (let n = 0; n <= 40; n++) buffers.push(Array.from({ length: n }, () => Math.floor(rnd() * 256)));
+    for (const n of [100, 1000, 4096]) buffers.push(Array.from({ length: n }, () => Math.floor(rnd() * 256)));
+    // Two lengths that straddle the Adler-32 NMAX = 5552 batch boundary:
+    // the batching law must not change the digest.
+    buffers.push(Array.from({ length: 5552 }, () => Math.floor(rnd() * 256)));
+    buffers.push(Array.from({ length: 6000 }, () => Math.floor(rnd() * 256)));
+    function xxh64Ref(buf, seed = 0n) {
+      const M = 0xffffffffffffffffn;
+      const P1 = 0x9e3779b185ebca87n, P2 = 0xc2b2ae3d27d4eb4fn, P3 = 0x165667b19e3779f9n, P4 = 0x85ebca77c2b2ae63n, P5 = 0x27d4eb2f165667c5n;
+      const uns = (v) => BigInt.asUintN(64, v);
+      const rotl = (x, k) => (uns(x) << BigInt(k) | uns(x) >> BigInt(64 - k)) & M;
+      const round = (acc, input) => rotl(acc + uns(input) * P2, 31) * P1;
+      const lane64 = (i) => {
+        let v = 0n;
+        for (let k = 7; k >= 0; k--) v = (v << 8n) | BigInt(buf[i + k]);
+        return v;
+      };
+      const len = buf.length;
+      let h;
+      let i = 0;
+      if (len >= 32) {
+        let v1 = (seed + P1 + P2) & M, v2 = (seed + P2) & M, v3 = seed & M, v4 = (seed - P1) & M;
+        while (i + 32 <= len) {
+          v1 = round(v1, lane64(i)); i += 8;
+          v2 = round(v2, lane64(i)); i += 8;
+          v3 = round(v3, lane64(i)); i += 8;
+          v4 = round(v4, lane64(i)); i += 8;
+        }
+        h = (rotl(v1, 1) + rotl(v2, 7) + rotl(v3, 12) + rotl(v4, 18)) & M;
+        for (const v of [v1, v2, v3, v4]) h = ((h ^ round(0n, v)) * P1 + P4) & M;
+      } else {
+        h = (seed + P5) & M;
+      }
+      h = (h + BigInt(len)) & M;
+      while (i + 8 <= len) {
+        h = h ^ round(0n, lane64(i));
+        h = (rotl(h, 27) * P1 + P4) & M;
+        i += 8;
+      }
+      if (i + 4 <= len) {
+        let lane = 0n;
+        for (let k = 3; k >= 0; k--) lane = (lane << 8n) | BigInt(buf[i + k]);
+        h = h ^ (lane * P1 & M);
+        h = (rotl(h, 23) * P2 + P3) & M;
+        i += 4;
+      }
+      while (i < len) {
+        h = h ^ (BigInt(buf[i]) * P5 & M);
+        h = (rotl(h, 11) * P1) & M;
+        i += 1;
+      }
+      h = (h ^ h >> 33n) & M;
+      h = h * P2 & M;
+      h = (h ^ h >> 29n) & M;
+      h = h * P3 & M;
+      h = (h ^ h >> 32n) & M;
+      return h & M;
+    }
+    function adler32Ref(buf) {
+      let a = 1n;
+      let b = 0n;
+      for (const x of buf) {
+        a = (a + BigInt(x)) % 65521n;
+        b = (b + a) % 65521n;
+      }
+      return (b << 16n | a) & 0xffffffffn;
+    }
+    let src = 'import "../hash.rho";\n\nfn main() -> i32 {\n';
+    const expected = [];
+    for (const buf of buffers) {
+      src += "  let mut b = bytes_new();\n";
+      for (const byte of buf) src += `  b.push(${byte});\n`;
+      src += "  println(hash::u64Hex(hash::xxh64(b)));\n";
+      src += "  println(hash::u64Hex(hash::xxh64Seed(b, -7046029288634856825)));\n";
+      src += "  println(hash::u32Hex(hash::adler32(b)));\n";
+      expected.push(
+        xxh64Ref(buf).toString(16).padStart(16, "0"),
+        xxh64Ref(buf, 0x9e3779b185ebca87n).toString(16).padStart(16, "0"),
+        adler32Ref(buf).toString(16).padStart(8, "0"),
+      );
+    }
+    src += "  0\n}";
+    const out = await runDriver(src, join(testsDir, "hash_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "three lines per buffer");
+    for (let i = 0; i < expected.length; i++) {
+      assert.equal(lines[i], expected[i], `buffer case ${Math.floor(i / 3)} line ${i % 3} (len ${buffers[Math.floor(i / 3)].length})`);
+    }
   });
 
   it("a program that imports hash but never calls it carries no hash code", async () => {
@@ -331,6 +658,366 @@ describe("std/hash", () => {
       },
     );
     assert.ok(used.result.wasm.length - base > 3000, "calling crc32 must pull the table machinery in");
+  });
+});
+
+// --------------------------------------------------------------- random --
+//
+// Independent BigInt references for std/random: splitmix64 and
+// xoshiro256**, the exact algorithms of the module. rho's wrapping i64
+// arithmetic IS unsigned 64-bit machine arithmetic, so these references
+// (masks and all) are the spec the streams must match bit-for-bit.
+
+const XO_M = 0xffffffffffffffffn;
+const XO_GAMMA = 0x9e3779b97f4a7c15n;
+function smMix(z) {
+  z = (z ^ z >> 30n) * 0xbf58476d1ce4e5b9n & XO_M;
+  z = (z ^ z >> 27n) * 0x94d049bb133111ebn & XO_M;
+  return (z ^ z >> 31n) & XO_M;
+}
+function splitmix64Ref(state) {
+  return smMix((BigInt.asUintN(64, state) + XO_GAMMA) & XO_M);
+}
+function xoWordsRef(seed) {
+  const w = [];
+  for (let i = 0; i < 4; i++) w.push(splitmix64Ref((BigInt.asUintN(64, seed) + BigInt(i) * XO_GAMMA) & XO_M));
+  return w;
+}
+function xoRotlRef(x, k) {
+  return (BigInt.asUintN(64, x) << BigInt(k) | BigInt.asUintN(64, x) >> BigInt(64 - k)) & XO_M;
+}
+function xoNextRef(s) {
+  const out = s[1] * 5n & XO_M;
+  const result = xoRotlRef(out, 7) * 9n & XO_M;
+  const t = s[1] << 17n & XO_M;
+  const s2 = s[2] ^ s[0];
+  const s3 = s[3] ^ s[1];
+  const s1 = s[1] ^ s2;
+  const s0 = s[0] ^ s3;
+  return [[s0, s1, s2 ^ t, xoRotlRef(s3, 45)], result];
+}
+function xoZeroRef() {
+  return xoWordsRef(0n);
+}
+function xoAbsorbRef(s) {
+  return s[0] === 0n && s[1] === 0n && s[2] === 0n && s[3] === 0n ? xoZeroRef() : s;
+}
+function xoMulHiRef(a, b) {
+  return BigInt.asUintN(64, a) * BigInt.asUintN(64, b) >> 64n;
+}
+function nextIntInRef(state, lo, hi) {
+  if (lo > hi) return [state, lo];
+  const r = hi - lo + 1n;
+  const q = 2n ** 63n % r;
+  let t = q * 2n;
+  if (t >= r) t -= r;
+  let cur = state;
+  for (;;) {
+    const p = xoNextRef(xoAbsorbRef(cur));
+    cur = p[0];
+    const low = BigInt.asUintN(64, p[1] * r);
+    if (low >= 2n ** 63n || low >= t) return [cur, lo + xoMulHiRef(p[1], r)];
+  }
+}
+
+describe("std/random", () => {
+  it("pins the fixed-seed laws: splitmix64 vectors, streams, replay, absorb, ranges, exact doubles", async () => {
+    const out = await driverLines("random_api.rho");
+    const lines = out.split("\n");
+    const SEED = 1234567890123456789n;
+    const hex64 = (v) => BigInt.asUintN(64, v).toString(16).padStart(16, "0");
+    const expected = [];
+    // splitmix64 pinned vectors (0xE220A8397B1DCDAF for counter 0 is the
+    // published vector; the reference computes it from the mixing law)
+    // plus the 8-step chain from the fixed seed.
+    expected.push(hex64(splitmix64Ref(0n)), hex64(splitmix64Ref(1n)), hex64(splitmix64Ref(42n)));
+    let c = SEED;
+    for (let i = 0; i < 8; i++) {
+      expected.push(hex64(splitmix64Ref(c)));
+      c = (BigInt.asUintN(64, c) + XO_GAMMA) & XO_M;
+    }
+    // The first 8 raw outputs (decimal, rho's signed spelling).
+    let s = xoAbsorbRef(xoWordsRef(SEED));
+    const stream = [];
+    for (let i = 0; i < 9; i++) {
+      const p = xoNextRef(s);
+      s = p[0];
+      stream.push(p[1]);
+    }
+    for (let i = 0; i < 8; i++) expected.push(BigInt.asIntN(64, stream[i]).toString());
+    // Replay: output 9 twice, from the state and from its saved copy.
+    expected.push(BigInt.asIntN(64, stream[8]).toString(), BigInt.asIntN(64, stream[8]).toString());
+    // The ten [0, 1) doubles: recomputed here as (bits >> 11) * 2^-53.
+    // Placeholder entries keep the indices aligned; the comparison below
+    // checks them numerically (rho prints the shortest round-trip form).
+    const f64Expected = [];
+    let fs = xoAbsorbRef(xoWordsRef(SEED));
+    for (let i = 0; i < 10; i++) {
+      const p = xoNextRef(fs);
+      fs = p[0];
+      f64Expected.push(Number(p[1] >> 11n & (1n << 53n) - 1n) * 2 ** -53);
+      expected.push("@f64@");
+    }
+    // The all-zero absorb: two steps from the same zeroed value.
+    const absorbed = xoNextRef(xoZeroRef());
+    expected.push(hex64(absorbed[1]), hex64(absorbed[1]));
+    // The range laws.
+    expected.push("7", "4", "-1", "-9223372036854775801");
+    // The tally: 2000 draws over [0, 5] from seed 7.
+    let st = xoWordsRef(7n);
+    const counts = [0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < 2000; i++) {
+      const p = nextIntInRef(st, 0n, 5n);
+      st = p[0];
+      counts[Number(p[1])]++;
+    }
+    expected.push(counts.join(","));
+    assert.equal(lines.length, expected.length + 1, "one line per pinned value plus the trailing artifact");
+    for (let i = 0; i < expected.length; i++) {
+      const got = lines[i];
+      if (i >= 21 && i <= 30) {
+        // The exactness law: every double equals (bits >> 11) * 2^-53.
+        const v = toNum(got);
+        assert.ok(
+          Object.is(v, f64Expected[i - 21]),
+          `nextF64 ${i - 21}: rho=${got} (${v}), js=${f64Expected[i - 21]}`,
+        );
+        continue;
+      }
+      assert.equal(got, expected[i], `random line ${i}`);
+    }
+    // Frequency sanity on top of the exact-match tally.
+    for (let k = 0; k < 6; k++) {
+      assert.ok(Math.abs(counts[k] - 2000 / 6) < 130, `bin ${k} too far from uniform: ${counts[k]}`);
+    }
+  });
+
+  it("streams 20,000 values bit-for-bit against the independent JS references", async () => {
+    const out = await driverLines("random_stream.rho");
+    const lines = out.split("\n");
+    lines.pop();
+    assert.equal(lines.length, 20000, "10,000 xoshiro256** values then 10,000 splitmix64 values");
+    const SEED = 1234567890123456789n;
+    let s = xoAbsorbRef(xoWordsRef(SEED));
+    for (let i = 0; i < 10000; i++) {
+      const p = xoNextRef(s);
+      s = p[0];
+      assert.equal(lines[i], BigInt.asIntN(64, p[1]).toString(), `xoshiro stream ${i}`);
+    }
+    let c = SEED;
+    for (let i = 0; i < 10000; i++) {
+      assert.equal(lines[10000 + i], BigInt.asIntN(64, splitmix64Ref(c)).toString(), `splitmix stream ${i}`);
+      c = (BigInt.asUintN(64, c) + XO_GAMMA) & XO_M;
+    }
+  });
+
+  it("nextIntIn matches the JS Lemire reference over a seeded grid of ranges", async () => {
+    const rnd = makeRandom(20261222);
+    const ranges = [];
+    for (let i = 0; i < 60; i++) {
+      const lo = Math.floor(rnd() * 101) - 50;
+      ranges.push([BigInt(lo), BigInt(lo + 1 + Math.floor(rnd() * 10))]);
+    }
+    for (let i = 0; i < 60; i++) {
+      const lo = Math.floor(rnd() * 2000001) - 1000000;
+      ranges.push([BigInt(lo), BigInt(lo + Math.floor(rnd() * 1000))]);
+    }
+    for (let i = 0; i < 40; i++) {
+      const lo = -9223372036854775805n + BigInt(Math.floor(rnd() * 100));
+      ranges.push([lo, lo + BigInt(Math.floor(rnd() * 100))]);
+    }
+    for (let i = 0; i < 20; i++) {
+      const lo = 9223372036854775000n + BigInt(Math.floor(rnd() * 800));
+      ranges.push([lo, lo + BigInt(Math.floor(rnd() * 3))]);
+    }
+    for (let i = 0; i < 20; i++) {
+      const v = BigInt(Math.floor(rnd() * 4000) - 2000);
+      ranges.push([v, v]);
+    }
+    let src = 'import "../random.rho";\n\nfn main() -> i32 {\n  let mut cur = random::xoshiro256new(20261222);\n';
+    const expected = [];
+    let cur = xoWordsRef(20261222n);
+    let n = 0;
+    for (const [lo, hi] of ranges) {
+      for (let d = 0; d < 3; d++) {
+        src += `  let p${n} = random::nextIntIn(cur, ${lo}, ${hi});\n  println(p${n}.1);\n  cur = p${n}.0;\n`;
+        const p = nextIntInRef(cur, lo, hi);
+        cur = p[0];
+        expected.push(p[1].toString());
+        n++;
+      }
+    }
+    src += "  0\n}";
+    const out = await runDriver(src, join(testsDir, "random_intin_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "one line per draw");
+    for (let i = 0; i < expected.length; i++) {
+      assert.equal(lines[i], expected[i], `draw ${i} (range ${ranges[Math.floor(i / 3)]})`);
+    }
+  });
+});
+
+// -------------------------------------------------------------- bigint --
+//
+// std/bigint is the 30-bit-limb engine std/fmt's float rounding runs on.
+// The mirror here is JS BigInt over the same decimal values — exact at
+// any size — plus a seeded grid of magnitudes past 2^64.
+
+function bigCmpStr(a, b) {
+  return a < b ? "-1" : a > b ? "1" : "0";
+}
+
+const toBig = (s) => BigInt(s);
+
+describe("std/bigint", () => {
+  it("covers the pinned decimal, conversion, algebra, division and shift laws", async () => {
+    const out = await driverLines("bigint_api.rho");
+    const lines = out.split("\n");
+    const big = toBig;
+    const expected = [];
+    // Decimal round-trips (the driver prints toDecimalString directly).
+    for (const s of [
+      "0",
+      "5",
+      "18446744073709551615",
+      "18446744073709551616",
+      "340282366920938463463374607431768211455",
+      "1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
+      "7", // "007" normalizes
+    ]) {
+      expected.push(big(s).toString());
+    }
+    // fromDecimalString rejections.
+    for (const s of ["", "12x", "+5", "-5", " 1", "1.5"]) {
+      expected.push(/^\d+$/.test(s) && s.length > 0 ? big(s).toString() : "none");
+    }
+    // fromI64: zero, i64::MAX, negative law (zero magnitude).
+    expected.push("0", "9223372036854775807", "0");
+    // toI64: the exact boundary.
+    expected.push("i64 9223372036854775807", "i64 123456789", "i64 9223372036854775807");
+    expected.push("none", "none"); // 2^63, 2^64: out of range
+    expected.push("i64 0", "i64 4294967296");
+    // compare.
+    expected.push(
+      "0",
+      "-1",
+      "1",
+      "1", // 2^64 vs 2^64 - 1
+      "0",
+      "-1",
+      "1", // 2^127 vs 2^127 - 1
+    );
+    // add.
+    expected.push(
+      (big("18446744073709551615") + 1n).toString(),
+      "0",
+      (big("99999999999999999999") + 1n).toString(),
+      (big("340282366920938463463374607431768211455") * 2n).toString(),
+    );
+    // sub (a < b clamps to zero, the documented law).
+    const subLaw = (a, b) => (a >= b ? a - b : 0n).toString();
+    expected.push(
+      subLaw(big("18446744073709551616"), 1n),
+      "0",
+      "0",
+      subLaw(big("100000000000000000000000000"), big("99999999999999999999999999")),
+    );
+    // mul.
+    expected.push(
+      (2n ** 32n * 2n ** 32n).toString(),
+      (2n ** 16n * 2n ** 16n).toString(),
+      "0",
+      // 5^27: the exact chain fmt's float rounding runs.
+      (5n ** 27n).toString(),
+      // 5^27 fits i64, so toI64 reads it back.
+      `i64 ${5n ** 27n}`,
+      // addOne from zero.
+      "1",
+    );
+    // divmodSmall (q:r per case; out of domain is 0:0 — the last three
+    // cases are one past the 2^33 divisor bound, then d = 0, d < 0).
+    const dm = (a, d) => `${a / d}:${a % d}`;
+    expected.push(
+      dm(big("18446744073709551621"), 10n),
+      dm(big("18446744073709551615"), 1n),
+      dm(big("100000000000000000000000000000000000"), 8589934592n),
+      "0:0",
+      "0:0",
+      "0:0",
+    );
+    // Shifts.
+    expected.push(
+      (2n ** 63n).toString(),
+      (2n ** 100n).toString(),
+      (2n ** 30n).toString(),
+      (2n ** 67n).toString(),
+      `${big("18446744073709551619") >> 32n}:${big("18446744073709551619") & ((1n << 32n) - 1n)}`,
+      `1:0`,
+      `0:1`,
+      `1:7`, // (2^100 + 7) >> 100 = 1, rem 7
+      (2n ** 100n + 7n).toString(), // the round-trip back
+    );
+    assert.equal(lines.length, expected.length + 1, "one line per pinned value plus the trailing artifact");
+    for (let i = 0; i < expected.length; i++) {
+      assert.equal(lines[i], expected[i], `bigint line ${i}`);
+    }
+  });
+
+  it("matches JS BigInt on a seeded grid of magnitudes past 2^64", async () => {
+    const rnd = makeRandom(20261223);
+    // A random decimal of `digits` digits (no leading zero).
+    const dec = (digits) => {
+      let s = String(1 + Math.floor(rnd() * 9));
+      for (let i = 1; i < digits; i++) s += String(Math.floor(rnd() * 10));
+      return s;
+    };
+    const cases = [];
+    for (let i = 0; i < 40; i++) {
+      const lenA = 5 + Math.floor(rnd() * 196);
+      const lenB = 5 + Math.floor(rnd() * 196);
+      cases.push([dec(lenA), dec(lenB), 1n + BigInt(Math.floor(rnd() * 8589934592)), Math.floor(rnd() * 91)]);
+    }
+    // Boundary magnitudes: 2^64 and 2^64 - 1 exactly, and a 2^128 pair.
+    cases.push(["18446744073709551616", "18446744073709551615", 65536n, 30]);
+    cases.push(["340282366920938463463374607431768211455", "123456789", 8589934592n, 64]);
+    const big = toBig;
+    let src = 'import "../bigint.rho";\n\nfn bigOf(s: string) -> Array[i64] {\n  match bigint::fromDecimalString(s) {\n    Some(a) => a,\n    None => bigint::fromI64(0),\n  }\n}\n\nfn showDM(dm: (Array[i64], i64)) -> string {\n  "${bigint::toDecimalString(dm.0)}:${dm.1}"\n}\n\nfn showSR(sr: (Array[i64], Array[i64])) -> string {\n  "${bigint::toDecimalString(sr.0)}:${bigint::toDecimalString(sr.1)}"\n}\n\nfn main() -> i32 {\n';
+    const expected = [];
+    let n = 0;
+    for (const [sa, sb, d, k] of cases) {
+      const a = big(sa);
+      const b = big(sb);
+      src += `  let a${n} = bigOf("${sa}");\n  let b${n} = bigOf("${sb}");\n`;
+      src += `  println(bigint::toDecimalString(bigint::add(a${n}, b${n})));\n`;
+      expected.push((a + b).toString());
+      src += `  println(bigint::toDecimalString(bigint::sub(a${n}, b${n})));\n`;
+      expected.push(a >= b ? (a - b).toString() : "0");
+      src += `  println(bigint::toDecimalString(bigint::sub(b${n}, a${n})));\n`;
+      expected.push(b >= a ? (b - a).toString() : "0");
+      src += `  println(bigint::toDecimalString(bigint::mul(a${n}, b${n})));\n`;
+      expected.push((a * b).toString());
+      src += `  println(bigint::compare(a${n}, b${n}));\n`;
+      expected.push(bigCmpStr(a, b));
+      src += `  println(showDM(bigint::divmodSmall(a${n}, ${d})));\n`;
+      expected.push(`${a / d}:${a % d}`);
+      src += `  println(showSR(bigint::shrRem(b${n}, ${k})));\n`;
+      expected.push(`${b >> BigInt(k)}:${b & ((1n << BigInt(k)) - 1n)}`);
+      src += `  println(bigint::toDecimalString(bigint::shl(b${n}, ${k})));\n`;
+      expected.push((b << BigInt(k)).toString());
+      n++;
+    }
+    src += "  0\n}";
+    const out = await runDriver(src, join(testsDir, "bigint_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "nine lines per case");
+    let bad = 0;
+    for (let i = 0; i < expected.length; i++) {
+      if (lines[i] !== expected[i]) {
+        if (bad < 5) console.log(`  bigint grid: line ${i} (case ${Math.floor(i / 9)} op ${i % 9}) rho=${lines[i].slice(0, 50)} js=${expected[i].slice(0, 50)}`);
+        bad++;
+      }
+    }
+    assert.equal(bad, 0, `${bad} of ${expected.length} grid lines disagree with JS BigInt`);
   });
 });
 
@@ -1558,6 +2245,8 @@ describe("std second batch: unused imports stay out of the binary", () => {
     ["fmt", "fmt::i32(7, fmt::spec()).len()", 400, 1000],
     ["base64", "base64::encodeStr(\"\").len()", 400, 1000],
     ["hex", "hex::encodeStr(\"\", false).len()", 400, 1000],
+    ["random", "let p = random::nextIntIn(random::xoshiro256new(7), 0, 100);\n  if p.1 >= 0 {\n    1\n  } else {\n    0\n  }", 400, 1000],
+    ["bigint", "bigint::fromI64(5).len()", 400, 1000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
     path: join(root, "main.rho"),

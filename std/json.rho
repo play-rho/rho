@@ -49,6 +49,7 @@
 // the same bytes always yield the same value, error, or output; no input
 // traps, and every run is leak-free (the test drivers end at zero live
 // objects).
+// version: 1.0.0
 
 // ---------------------------------------------------------------- values --
 

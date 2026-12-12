@@ -39,6 +39,7 @@
 //
 // Deterministic behavior: every operation is exact and deterministic;
 // iteration order is defined by `toFrontArray` below (front to back).
+// version: 1.0.0
 
 // The deque value: see the module header for the layout laws.
 pub struct Deque[T] {

@@ -1,9 +1,44 @@
 // std/hash test driver: the canonical specification vectors, bit-exact.
 // CRC-32 of "123456789" is 0xCBF43926; FNV-1a-64 of "a" is
 // 0xaf63dc4c8601ec8c; the full published FNV strings are pinned too.
-// Every digest goes through both entry points (string and Bytes) with the
-// multibyte string built byte by byte, proving the two paths agree.
+// Adler-32 of "123456789" is 0x091E01DE (the zlib check value, computed
+// from the A/B law in the JS reference); XXH64 of "" is
+// 0xEF46DB3751D8E999. Every digest goes through both entry points (string
+// and Bytes) with the multibyte string built byte by byte, proving the
+// two paths agree.
 import "../hash.rho";
+
+// The UTF-8 bytes of `s`, one code point at a time (the same encoding the
+// string entry points run internally).
+fn bytesOf(s: string) -> Bytes {
+  let out: Bytes = bytes_new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    let c = cs.get(i) as i32;
+    if c < 0x80 {
+      out.push(c);
+    } else {
+      if c < 0x800 {
+        out.push(0xC0 | c >> 6);
+        out.push(0x80 | c & 0x3F);
+      } else {
+        if c < 0x10000 {
+          out.push(0xE0 | c >> 12);
+          out.push(0x80 | c >> 6 & 0x3F);
+          out.push(0x80 | c & 0x3F);
+        } else {
+          out.push(0xF0 | c >> 18);
+          out.push(0x80 | c >> 12 & 0x3F);
+          out.push(0x80 | c >> 6 & 0x3F);
+          out.push(0x80 | c & 0x3F);
+        }
+      }
+    }
+    i += 1;
+  }
+  out
+}
 
 fn main() -> i32 {
   // CRC-32 published vectors.
@@ -54,5 +89,26 @@ fn main() -> i32 {
   println(hash::u32Hex(-1));
   println(hash::u64Hex(-1));
   println(hash::u32Hex(1));
+
+  // Adler-32: the zlib check value and the canonical small vectors, over
+  // the same bytes through the single Bytes entry point.
+  println(hash::u32Hex(hash::adler32(bytesOf("123456789"))));
+  println(hash::u32Hex(hash::adler32(bytes_new())));
+  println(hash::u32Hex(hash::adler32(bytesOf("a"))));
+  println(hash::u32Hex(hash::adler32(bytesOf("Wikipedia"))));
+  println(hash::u32Hex(hash::adler32(raw)));
+
+  // XXH64: the published empty-input vector, the string and Bytes paths on
+  // the same bytes, and two seeded runs (a small positive seed and the
+  // splitmix64 gamma as a negative-spelled i64).
+  println(hash::u64Hex(hash::xxh64(bytesOf(""))));
+  println(hash::u64Hex(hash::xxh64Str("")));
+  println(hash::u64Hex(hash::xxh64Str("a")));
+  println(hash::u64Hex(hash::xxh64Str("abc")));
+  println(hash::u64Hex(hash::xxh64Str("hello")));
+  println(hash::u64Hex(hash::xxh64(raw)));
+  println(hash::u64Hex(hash::xxh64Str("héllo 😀")));
+  println(hash::u64Hex(hash::xxh64Seed(bytesOf(""), 0x1234)));
+  println(hash::u64Hex(hash::xxh64Seed(bytesOf("abc"), -7046029254386353131i64)));
   0
 }

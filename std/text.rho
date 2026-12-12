@@ -18,10 +18,37 @@
 // (U+0041..U+005A) and back; every other character is returned as-is.
 // Full Unicode case mapping is out of scope for this module.
 //
+// Ordering rule (compare): strings compare by UNICODE SCALAR VALUE, code
+// point by code point, shorter-prefix first. For well-formed UTF-8 that is
+// exactly BYTE-WISE lexicographic order — UTF-8's leading-byte structure
+// preserves code-point order in the byte sequence, so `compare` is the
+// byte order of the encoded text. (It is NOT always JavaScript's `<`,
+// which compares UTF-16 code units: an astral character such as U+1F600
+// sorts BELOW U+FFFD by UTF-16 surrogates but ABOVE it by code point.)
+// Ill-formed bytes reach this module already decoded (one U+FFFD per bad
+// byte, see above), so the comparison is over the decoded scalars.
+//
+// Reversal rule (reverse): reverses CODE POINTS, never bytes — the
+// characters come back in last-to-first order and the result is again
+// well-formed text (a byte-level reversal would shred every multibyte
+// character). Grapheme clusters are out of scope: a combining sequence
+// ("e" + U+0301) does NOT survive reversal as a unit; the marks end up
+// attached to the following character, same as code-point reversal
+// everywhere else (JS `[...s].reverse().join("")`).
+//
+// Validation rule (isValidUtf8): the full RFC 3629 grammar over a `Bytes`
+// buffer — lead-byte table (00..7F, C2..DF, E0..EF, F0..F4), the right
+// continuation masks (80..BF everywhere), and the special second-byte
+// bounds that exclude overlong forms (E0 needs A0.., C0/C1 are invalid
+// leads entirely), surrogates (ED needs ..9F) and anything above U+10FFFF
+// (F4 needs ..8F, F5..FF are invalid leads). Truncated sequences at the
+// end of the buffer are rejected. The empty buffer is valid.
+//
 // Deterministic behavior (stated once, holds for every function):
 // - No function ever traps. Empty inputs, empty separators and out-of-range
 //   indices each have a documented result below.
 // - Every function returns a NEW string; strings are immutable in rho.
+// version: 1.0.0
 
 // The six ASCII whitespace characters, as a character test.
 fn isAsciiWs(c: char) -> bool {
@@ -339,4 +366,136 @@ pub fn toLower(s: string) -> string {
     i += 1;
   }
   out
+}
+
+// Three-way comparison of `a` and `b`: -1 when a sorts before b, 0 when the
+// strings are equal, 1 when a sorts after b (the `Cmp` sign discipline).
+// The order is code-point order — byte order for well-formed UTF-8; the
+// module header's ordering rule has the full law and the JS `<` caveat.
+pub fn compare(a: string, b: string) -> i32 {
+  let ca = a.chars();
+  let cb = b.chars();
+  let na = ca.len();
+  let nb = cb.len();
+  let mut i = 0;
+  while i < na && i < nb {
+    let x = ca.get(i) as i32;
+    let y = cb.get(i) as i32;
+    if x < y {
+      return -1;
+    }
+    if x > y {
+      return 1;
+    }
+    i += 1;
+  }
+  // One string is a prefix of the other (or they are equal): the shorter
+  // sorts first.
+  if na < nb {
+    return -1;
+  }
+  if na > nb {
+    return 1;
+  }
+  0
+}
+
+// `s` with its characters in last-to-first order. CODE POINTS are
+// reversed, never bytes, so multibyte characters survive whole and the
+// result is well-formed text again (see the module header's reversal
+// rule; combining sequences are out of scope). reverse("") is "".
+pub fn reverse(s: string) -> string {
+  let cs = s.chars();
+  let n = cs.len();
+  let mut out = "";
+  let mut i = n;
+  while i > 0 {
+    i -= 1;
+    out += "${cs.get(i)}";
+  }
+  out
+}
+
+// The total length of the UTF-8 sequence whose lead byte is `first`:
+// 1 for 00..7F, 2 for C2..DF, 3 for E0..EF, 4 for F0..F4 — and 0 for every
+// byte that may NOT lead a sequence (80..BF bare continuations, the
+// overlong forms' C0/C1, and F5..FF, which all encode nothing valid).
+// Private decoder helper for isValidUtf8.
+fn utf8SeqLen(first: i32) -> i32 {
+  if first < 0x80 {
+    return 1;
+  }
+  if first >= 0xC2 && first <= 0xDF {
+    return 2;
+  }
+  if first >= 0xE0 && first <= 0xEF {
+    return 3;
+  }
+  if first >= 0xF0 && first <= 0xF4 {
+    return 4;
+  }
+  0
+}
+
+// Is `b` exactly one well-formed UTF-8 byte sequence? The full RFC 3629
+// grammar (module header's validation rule): overlong encodings, UTF-16
+// surrogate spellings (U+D800..U+DFFF), values above U+10FFFF, bare
+// continuation bytes and truncated tails all return false; the empty
+// buffer is valid. Pure byte inspection, no decoding — this is the test
+// the language's own decoder runs implicitly, exposed for callers that
+// handle bytes from the outside world.
+pub fn isValidUtf8(b: Bytes) -> bool {
+  let n = b.len();
+  let mut i = 0;
+  while i < n {
+    let first = b.get(i);
+    let len = utf8SeqLen(first);
+    if len == 0 {
+      return false;
+    }
+    // The whole sequence must be inside the buffer: a sequence that would
+    // run past the end is truncated.
+    if i + len > n {
+      return false;
+    }
+    if len >= 2 {
+      let c1 = b.get(i + 1);
+      if c1 < 0x80 || c1 > 0xBF {
+        return false;
+      }
+      // The special 2-byte law is the lead table itself (C0/C1 cannot
+      // lead, so every accepted 2-byte sequence is above U+007F).
+      if len >= 3 {
+        let c2 = b.get(i + 2);
+        if c2 < 0x80 || c2 > 0xBF {
+          return false;
+        }
+        // The special 3-byte second-byte bounds: E0 demands A0.. (anything
+        // lower is an overlong spelling), ED demands ..9F (anything higher
+        // spells a UTF-16 surrogate).
+        if first == 0xE0 && c1 < 0xA0 {
+          return false;
+        }
+        if first == 0xED && c1 > 0x9F {
+          return false;
+        }
+      }
+      if len >= 4 {
+        let c3 = b.get(i + 3);
+        if c3 < 0x80 || c3 > 0xBF {
+          return false;
+        }
+        // The special 4-byte second-byte bounds: F0 demands 90.. (overlong
+        // below), F4 demands ..8F (above U+10FFFF beyond).
+        if first == 0xF0 && c1 < 0x90 {
+          return false;
+        }
+        if first == 0xF4 && c1 > 0x8F {
+          return false;
+        }
+      }
+    }
+    i += len;
+  }
+  true
 }

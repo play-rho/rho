@@ -23,6 +23,47 @@ fn showOpt(v: Option[i32]) -> string {
   }
 }
 
+// "1"/"0" spelling of isValidUtf8, so the whole validation table prints one
+// compact line per crafted buffer. One helper per sequence width keeps every
+// case's bytes explicit; tools/std.test.mjs holds the mirrored byte list.
+fn utf8Flag(b: Bytes) -> string {
+  if text::isValidUtf8(b) {
+    "1"
+  } else {
+    "0"
+  }
+}
+
+fn f1(a: i32) -> string {
+  let b = bytes_new();
+  b.push(a);
+  utf8Flag(b)
+}
+
+fn f2(a: i32, c: i32) -> string {
+  let b = bytes_new();
+  b.push(a);
+  b.push(c);
+  utf8Flag(b)
+}
+
+fn f3(a: i32, c: i32, d: i32) -> string {
+  let b = bytes_new();
+  b.push(a);
+  b.push(c);
+  b.push(d);
+  utf8Flag(b)
+}
+
+fn f4(a: i32, c: i32, d: i32, e: i32) -> string {
+  let b = bytes_new();
+  b.push(a);
+  b.push(c);
+  b.push(d);
+  b.push(e);
+  utf8Flag(b)
+}
+
 fn main() -> i32 {
   // split: interior empty pieces, trailing empty, leading empty, empty
   // string, empty separator, multibyte separator.
@@ -95,5 +136,71 @@ fn main() -> i32 {
   println(text::toLower("HÉLLO 123 XYZ"));
   println(text::toUpper("ä ö ü ß"));
   println(text::toLower(""));
+
+  // compare: equal, prefix, multibyte (byte order), and the astral-plane
+  // case where code-point order diverges from JavaScript's `<` (U+FFFD vs
+  // U+1F600: JS compares UTF-16 surrogates, this module code points).
+  println(text::compare("", ""));
+  println(text::compare("abc", "abc"));
+  println(text::compare("abc", "abd"));
+  println(text::compare("abc", "abcd"));
+  println(text::compare("abcd", "abc"));
+  println(text::compare("", "a"));
+  println(text::compare("z", "é"));
+  println(text::compare("�", "😀"));
+  println(text::compare("😀", "�"));
+  println(text::compare("banana", "bandana"));
+  println(text::compare("a", "É"));
+
+  // reverse: every UTF-8 width class (1-byte ASCII, 2-byte é, 3-byte CJK
+  // and U+FFFD) plus the astral plane, whole code points never bytes.
+  println("[${text::reverse("")}]");
+  println("[${text::reverse("a")}]");
+  println("[${text::reverse("abc")}]");
+  println("[${text::reverse("héllo")}]");
+  println("[${text::reverse("漢字テスト")}]");
+  println("[${text::reverse("ab😀c")}]");
+  println("[${text::reverse("😀🙂")}]");
+  println("[${text::reverse("�x")}]");
+
+  // isValidUtf8: the RFC 3629 boundary table — every valid boundary
+  // encoding, every overlong form, both surrogate spellings, above
+  // U+10FFFF, invalid leads, truncated tails, bare continuations, and
+  // multibyte content in the interior. tools/std.test.mjs cross-checks
+  // every line against the WHATWG fatal UTF-8 decoder.
+
+  // The valid boundary cases.
+  println(utf8Flag(bytes_new())); // empty buffer
+  println(f1(0x7F)); // the top 1-byte code point
+  println(f2(0xC2, 0x80)); // U+0080: first 2-byte encoding
+  println(f2(0xDF, 0xBF)); // U+07FF: last 2-byte encoding
+  println(f3(0xE0, 0xA0, 0x80)); // U+0800: first 3-byte encoding
+  println(f3(0xEF, 0xBF, 0xBF)); // U+FFFF: last non-surrogate-ish 3-byte
+  println(f3(0xED, 0x9F, 0xBF)); // U+D7FF: last 3-byte below surrogates
+  println(f4(0xF0, 0x90, 0x80, 0x80)); // U+10000: first 4-byte encoding
+  println(f4(0xF4, 0x8F, 0xBF, 0xBF)); // U+10FFFF: the last code point
+  println(f3(0xE1, 0x80, 0x80)); // plain E1-row sequence
+  println(f3(0xEE, 0x80, 0x80)); // EE row: no special second-byte bound
+  println(f4(0x61, 0xC2, 0x80, 0x62)); // multibyte content in the interior
+
+  // The rejected cases.
+  println(f1(0x80)); // bare continuation byte
+  println(f1(0xBF)); // bare continuation byte, top form
+  println(f2(0xC0, 0xAF)); // the classic overlong '/'
+  println(f2(0xC1, 0xBF)); // C1: every C1 sequence is overlong
+  println(f3(0xE0, 0x80, 0xAF)); // overlong 3-byte '/'
+  println(f3(0xE0, 0x9F, 0x80)); // E0 needs A0..: one below the bound
+  println(f3(0xED, 0xA0, 0x80)); // surrogate U+D800
+  println(f3(0xED, 0xBF, 0xBF)); // surrogate U+DFFF
+  println(f4(0xF0, 0x80, 0x80, 0xAF)); // overlong 4-byte '/'
+  println(f4(0xF0, 0x8F, 0xBF, 0xBF)); // F0 needs 90..: one below the bound
+  println(f4(0xF4, 0x90, 0x80, 0x80)); // above U+10FFFF
+  println(f4(0xF5, 0x80, 0x80, 0x80)); // F5..: no code points up here
+  println(f1(0xFE)); // never valid in any position
+  println(f1(0xFF)); // never valid in any position
+  println(f1(0xC2)); // truncated 2-byte sequence at the end
+  println(f2(0xE0, 0xA0)); // truncated 3-byte sequence
+  println(f3(0xF0, 0x90, 0x80)); // truncated 4-byte sequence
+  println(f2(0x61, 0x80)); // continuation byte after ASCII content
   0
 }

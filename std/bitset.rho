@@ -37,6 +37,7 @@
 // story, and it is exactly what a `for x in bitset::bits(s)` loop wants.
 //
 // Deterministic behavior: every function is exact; no function traps.
+// version: 1.0.0
 
 // The set: trimmed i64 words, little word first (see the module header).
 pub struct Bitset {

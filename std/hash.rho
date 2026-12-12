@@ -1,8 +1,10 @@
-// hash — FNV-1a (32/64 bit) and CRC-32, written in rho.
+// hash — FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.
 //
-// All three digests are the canonical specifications, implemented to the
-// bit: the test suite pins the standard published vectors ("123456789" for
-// CRC-32, the FNV string suite for FNV-1a) and they must match exactly.
+// Every digest is the canonical specification, implemented to the bit: the
+// test suite pins the standard published vectors ("123456789" for CRC-32
+// and Adler-32, the FNV string suite, XXH64 of the empty input) and
+// cross-checks seeded grids against independent JS reference
+// implementations, and they must match exactly.
 //
 // Byte sources: rho strings are opaque byte-wise, so a string digest first
 // encodes its characters as UTF-8 (the exact byte sequence the string holds
@@ -12,15 +14,37 @@
 //
 // Representation: the 32-bit digests use rho's i32, whose arithmetic wraps
 // modulo 2^32 — exactly the unsigned machine semantics the specifications
-// describe. The same holds for FNV-1a 64 over i64. Logical (zero-filling)
-// right shifts, which the CRC needs, are spelled `(x >> k) & mask`: the
-// mask clears exactly the bits arithmetic shift would have sign-extended.
-// Hex output (`u32Hex`, `u64Hex`) prints the unsigned value, since rho's
-// decimal printing is signed.
+// describe. The same holds for FNV-1a 64 and XXH64 over i64, so no
+// unsigned type is needed anywhere. Logical (zero-filling) right shifts,
+// which the CRC and the avalanche steps need, are spelled
+// `(x >> k) & mask`: the mask clears exactly the bits arithmetic shift
+// would have sign-extended. A left rotation is spelled the same way,
+// `x << k | x >> (64 - k) & ((1 << k) - 1)`. Hex output (`u32Hex`,
+// `u64Hex`) prints the unsigned value, since rho's decimal printing is
+// signed.
 //
 // Deterministic behavior: digests are pure functions of the byte sequence.
-// Empty input gives the FNV offset basis (no bytes absorbed) and 0x00000000
-// for CRC-32 (init fully XOR-folded back out over zero bytes).
+// Empty input gives the FNV offset basis (no bytes absorbed), 0x00000000
+// for CRC-32 (init fully XOR-folded back out over zero bytes), 1 for
+// Adler-32 (A stays at its initial 1, B stays 0) and 0xEF46DB3751D8E999
+// for XXH64 with seed 0 (seed + prime645, no bytes absorbed, avalanche).
+//
+// Adler-32 law: A = 1 + sum(bytes) mod 65521, B = sum of A AFTER EACH byte
+// mod 65521, result B << 16 | A. The modulo reduction is deferred in
+// NMAX = 5552-byte batches — the zlib spec's batching constant, chosen so
+// the deferred computation stays inside 32 bits; this module keeps the
+// batching law but runs i64 accumulators, so the 32-bit bound is honored
+// by construction rather than load-bearing.
+//
+// XXH64 law: the canonical xxHash64 (the xxHash spec's pseudocode, seed 0
+// unless given). Inputs of 32+ bytes run four accumulators in 32-byte
+// stripes (rotate 31, multiply prime2, per round; the accumulators fold
+// with rotate 1/7/12/18 and merge rounds); shorter inputs start directly
+// at seed + prime645, then a single 64-bit lane consumes the input 8 bytes
+// at a time (rotate 27), a 32-bit lane finishes 4-byte tails (rotate 23)
+// and single bytes (rotate 11), followed by the avalanche
+// (shift 33, prime2, shift 29, prime3, shift 32).
+// version: 1.0.0
 
 // ------------------------------------------------------------- helpers --
 
@@ -231,4 +255,177 @@ pub fn crc32Bytes(b: Bytes) -> i32 {
     i += 1;
   }
   crc ^ 0xFFFFFFFF
+}
+
+// ------------------------------------------------------------- Adler-32 --
+
+// Adler-32 (the zlib checksum) over the raw bytes of `b`: A = 1 plus the
+// byte sum, B the running total of A after each byte, both modulo 65521,
+// packed B << 16 | A. The reduction is deferred per the spec's NMAX = 5552
+// batching (module header); the accumulators are i64, so no intermediate
+// can overflow before its scheduled reduction. The canonical vector:
+// adler32 of ASCII "123456789" is 0x091E01DE. The result is the unsigned
+// 32-bit value in an i32, the same spelling crc32 returns.
+pub fn adler32(b: Bytes) -> i32 {
+  let mut a: i64 = 1;
+  let mut bSum: i64 = 0;
+  let n = b.len();
+  let mut i = 0;
+  while i < n {
+    // At most NMAX bytes per batch, then reduce both accumulators.
+    let mut batch = n - i;
+    if batch > 5552 {
+      batch = 5552;
+    }
+    let end = i + batch;
+    while i < end {
+      a = a + b.get(i) as i64;
+      bSum = bSum + a;
+      i += 1;
+    }
+    a = a % 65521;
+    bSum = bSum % 65521;
+  }
+  (bSum << 16 | a) as i32
+}
+
+// --------------------------------------------------------------- XXH64 --
+
+// The XXH64 primes, in rho's signed i64 literal range where the unsigned
+// constant exceeds 2^63 - 1 (the literal is the value minus 2^64), the
+// same spelling fnv64Basis uses.
+fn xxhP1() -> i64 {
+  -7046029288634856825i64
+}
+
+fn xxhP2() -> i64 {
+  -4417276706812531889i64
+}
+
+fn xxhP3() -> i64 {
+  1609587929392839161i64
+}
+
+fn xxhP4() -> i64 {
+  -8796714831421723037i64
+}
+
+fn xxhP5() -> i64 {
+  2870177450012600261i64
+}
+
+// `x` rotated left by `k` (0 <= k < 64): the high bits come back around by
+// way of a logical right shift whose mask clears the sign extension.
+fn xxhRotl(x: i64, k: i32) -> i64 {
+  x << k | x >> 64 - k & (1i64 << k) - 1i64
+}
+
+// One XXH64 round: acc' = rotl(acc + lane * P2, 31) * P1.
+fn xxhRound(acc: i64, lane: i64) -> i64 {
+  xxhRotl(acc + lane * xxhP2(), 31) * xxhP1()
+}
+
+// Fold one accumulator into the converged state:
+// acc' = (acc XOR round(0, lane)) * P1 + P4.
+fn xxhMerge(acc: i64, lane: i64) -> i64 {
+  (acc ^ xxhRound(0i64, lane)) * xxhP1() + xxhP4()
+}
+
+// The 8 bytes at `i` as a 64-bit little-endian lane (byte i is least
+// significant): reading from the LAST byte down to the first, each shift
+// slides the earlier bytes toward the more significant end.
+fn xxhLane64(b: Bytes, i: i32) -> i64 {
+  let mut v: i64 = 0;
+  let mut k = 8;
+  while k > 0 {
+    k -= 1;
+    v = v << 8 | b.get(i + k) as i64;
+  }
+  v
+}
+
+// The 4 bytes at `i` as a 32-bit little-endian lane.
+fn xxhLane32(b: Bytes, i: i32) -> i64 {
+  let mut v: i64 = 0;
+  let mut k = 4;
+  while k > 0 {
+    k -= 1;
+    v = v << 8 | b.get(i + k) as i64;
+  }
+  v
+}
+
+// The canonical XXH64 of the raw bytes of `b` with `seed`, to the bit
+// (module header has the stripe law). Empty input with seed 0 is
+// 0xEF46DB3751D8E999, the published vector.
+pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
+  let len = b.len();
+  let mut h: i64 = 0;
+  let mut i = 0;
+  if len >= 32 {
+    // Four accumulators over the 32-byte stripes, then the fold.
+    let mut v1 = seed + xxhP1() + xxhP2();
+    let mut v2 = seed + xxhP2();
+    let mut v3 = seed;
+    let mut v4 = seed - xxhP1();
+    while i + 32 <= len {
+      v1 = xxhRound(v1, xxhLane64(b, i));
+      i += 8;
+      v2 = xxhRound(v2, xxhLane64(b, i));
+      i += 8;
+      v3 = xxhRound(v3, xxhLane64(b, i));
+      i += 8;
+      v4 = xxhRound(v4, xxhLane64(b, i));
+      i += 8;
+    }
+    h = xxhRotl(v1, 1) + xxhRotl(v2, 7) + xxhRotl(v3, 12) + xxhRotl(v4, 18);
+    h = xxhMerge(h, v1);
+    h = xxhMerge(h, v2);
+    h = xxhMerge(h, v3);
+    h = xxhMerge(h, v4);
+  } else {
+    h = seed + xxhP5();
+  }
+  // Absorb the length, then drain the remainder lane by lane. Each step
+  // rotates FIRST, then multiplies/adds — the spec's exact order:
+  //   8-byte: h' = rotl(h ^ round(0, lane), 27) * P1 + P4
+  //   4-byte: h' = rotl(h ^ lane32 * P1, 23) * P2 + P3
+  //   byte:   h' = rotl(h ^ byte * P5, 11) * P1
+  h = h + len as i64;
+  while i + 8 <= len {
+    h = h ^ xxhRound(0i64, xxhLane64(b, i));
+    h = xxhRotl(h, 27) * xxhP1() + xxhP4();
+    i += 8;
+  }
+  if i + 4 <= len {
+    h = h ^ xxhLane32(b, i) * xxhP1();
+    h = xxhRotl(h, 23) * xxhP2() + xxhP3();
+    i += 4;
+  }
+  while i < len {
+    h = h ^ b.get(i) as i64 * xxhP5();
+    h = xxhRotl(h, 11) * xxhP1();
+    i += 1;
+  }
+  // Avalanche: shift, multiply, shift, multiply, shift. Each right shift
+  // is the logical kind, spelled with the sign-clearing mask (module
+  // header): 64-33 = 31 significant bits after the first, 35 after the
+  // second, 32 after the third.
+  h ^= h >> 33 & (1i64 << 31) - 1i64;
+  h *= xxhP2();
+  h ^= h >> 29 & (1i64 << 35) - 1i64;
+  h *= xxhP3();
+  h ^= h >> 32 & 0xFFFFFFFF;
+  h
+}
+
+// XXH64 with the canonical seed 0.
+pub fn xxh64(b: Bytes) -> i64 {
+  xxh64Seed(b, 0)
+}
+
+// XXH64 with seed 0 over the UTF-8 bytes of `s`, the string entry point
+// that mirrors fnv1a64/crc32.
+pub fn xxh64Str(s: string) -> i64 {
+  xxh64Seed(stringBytes(s), 0)
 }

@@ -33,6 +33,7 @@
 // target-typed position defaults its parameter to i32, and tuple types are
 // not rewritten through imports, so every None is bound through an
 // annotated local and results travel in named structs.
+// version: 1.0.0
 
 // The heap value: dense array plus the caller's ordering predicate.
 pub struct Heap[T] {

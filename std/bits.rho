@@ -40,6 +40,7 @@
 // must not contain direct calls to module-level functions — the import
 // flattener does not rewrite tuple elements — so such values are bound to
 // locals first.
+// version: 1.0.0
 
 import "bytesio.rho";
 

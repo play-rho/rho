@@ -1,0 +1,105 @@
+// std/random test driver: fixed-seed laws through the REAL compiler.
+// splitmix64 pinned vectors (the published zero-output vector plus a
+// chained run), the first xoshiro256** outputs from a fixed seed, state
+// replay, the all-zero absorb, the range laws of nextIntIn, ten exact
+// [0, 1) doubles, and a small-range tally. tools/std.test.mjs recomputes
+// every line from independent BigInt references and checks the 10,000-value
+// streams bit-for-bit in tools' generated driver.
+import "../random.rho";
+
+import "../hash.rho";
+
+fn main() -> i32 {
+  // splitmix64: the published vector for counter 0 and two more, then the
+  // chained run from a fixed seed (stepping = counter += gamma).
+  println(hash::u64Hex(random::splitmix64(0)));
+  println(hash::u64Hex(random::splitmix64(1)));
+  println(hash::u64Hex(random::splitmix64(42)));
+  let mut c = 1234567890123456789i64;
+  let mut i = 0;
+  while i < 8 {
+    println(hash::u64Hex(random::splitmix64(c)));
+    c = c + -7046029254386353131i64;
+    i += 1;
+  }
+
+  // xoshiro256**: the first outputs from a fixed seed, decimal spelling
+  // (signed, rho's spelling; the JS reference maps to the same two's
+  // complement).
+  let x = random::xoshiro256new(1234567890123456789i64);
+  let mut cur = x;
+  let mut k = 0;
+  while k < 8 {
+    let p = random::nextXo(cur);
+    println(p.1);
+    cur = p.0;
+    k += 1;
+  }
+
+  // State replay: a saved copy of the state continues identically.
+  let saved = cur;
+  let p9 = random::nextXo(cur);
+  println(p9.1);
+  let p10 = random::nextXo(saved);
+  println(p10.1);
+
+  // nextF64: ten exact [0, 1) doubles from the same seed.
+  let mut fcur = random::xoshiro256new(1234567890123456789i64);
+  let mut j = 0;
+  while j < 10 {
+    let p = random::nextF64(fcur);
+    println(p.1);
+    fcur = p.0;
+    j += 1;
+  }
+
+  // The all-zero state is absorbed, never locks (all-zero law): two steps
+  // from the same zeroed value give the same non-zero output.
+  let zero = random::Xo { s0: 0, s1: 0, s2: 0, s3: 0 };
+  let zp = random::nextXo(zero);
+  println(hash::u64Hex(zp.1));
+  let zp2 = random::nextXo(zero);
+  println(hash::u64Hex(zp2.1));
+
+  // nextIntIn range laws: inverted range returns lo unchanged; a
+  // single-value range is constant; a negative range works; a range at
+  // the very bottom of i64 works (span 10).
+  let x2 = random::xoshiro256new(7i64);
+  let inv = random::nextIntIn(x2, 7i64, 3i64);
+  println(inv.1);
+  let single = random::nextIntIn(x2, 4i64, 4i64);
+  println(single.1);
+  let neg = random::nextIntIn(x2, -3i64, -1i64);
+  println(neg.1);
+  let wide = random::nextIntIn(x2, 0i64 - 9223372036854775807i64 - 1i64, -9223372036854775799i64);
+  println(wide.1);
+
+  // Frequency tally over [0, 5], 2000 draws from a fixed seed: the JS
+  // side asserts the exact counts (determinism) and checks they are
+  // within tolerance of uniform.
+  let mut tally: Array[i32] = array_new();
+  let mut t6 = 0;
+  while t6 < 6 {
+    tally.push(0);
+    t6 += 1;
+  }
+  let mut cur2 = x2;
+  let mut d = 0;
+  while d < 2000 {
+    let p = random::nextIntIn(cur2, 0i64, 5i64);
+    cur2 = p.0;
+    tally.set(p.1 as i32, tally.get(p.1 as i32) + 1);
+    d += 1;
+  }
+  let mut acc = "";
+  let mut t = 0;
+  while t < 6 {
+    acc += "${tally.get(t)}";
+    if t < 5 {
+      acc += ",";
+    }
+    t += 1;
+  }
+  println(acc);
+  0
+}

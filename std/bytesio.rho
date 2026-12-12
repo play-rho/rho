@@ -47,6 +47,7 @@
 // (the writer functions' purity excludes the documented in-place mutation of
 // `buf` itself), the same input always yields the same Result, and no input
 // traps.
+// version: 1.0.0
 
 // ------------------------------------------------------------- errors --
 
