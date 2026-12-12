@@ -317,7 +317,21 @@ export type IrInstr =
   | { k: "return"; src?: number }
   | { k: "brk" }
   | { k: "continue" }
-  | { k: "unreachable" };
+  | { k: "unreachable" }
+  /**
+   * A void Wasm block around `body`, which `leaveBlock` instructions inside it
+   * branch out of. The inliner wraps every inlined callee whose body contains
+   * an early `return` in one: the callee's `return src` becomes
+   * `storeLocal <carrier> <- src` followed by `leaveBlock`, so control lands
+   * after the block — the call site — instead of returning from the CALLER.
+   * The carrier local is declared (and, on shapes whose fall-through is dead,
+   * zero-initialized) by the inliner BEFORE the block, so rc-insert homes it
+   * in the caller's own frame and never releases it at block exit. Only the
+   * inliner creates these; the emitter lowers them to `block` / `br`.
+   */
+  | { k: "blockScope"; body: IrInstr[] }
+  /** Branch to the end of the nearest enclosing `blockScope` (Wasm `br`). */
+  | { k: "leaveBlock" };
 
 export interface IrFunc {
   name: string;

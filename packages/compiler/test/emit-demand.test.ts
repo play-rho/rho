@@ -174,21 +174,43 @@ describe("emit: unreachable user functions are left out", () => {
     assert.equal(compileOk(withDead).length, plain.length);
   });
 
-  it("a dead call chain dies with its root, a live chain stays", () => {
+  it("a dead call chain dies with its root, a live chain inlines away", () => {
     // `helper` is called only from `alsoDead`, which nothing calls: both go.
     const deadChain = compileOk(
       `${MAIN} fn helper(n: i32) -> i32 { return n + 1; }` +
         ` fn alsoDead(a: i32) -> i32 { return helper(a) + helper(a); }`,
     );
     assert.equal(bodyCount(deadChain), bodyCount(compileOk(MAIN)));
-    // The same helper reached through a real call stays, while the second-order
-    // dead caller still goes; the module runs and returns the wired-up value.
+    // The same helper reached through a real call is small enough to inline:
+    // its body joins main and the standalone function leaves the module, and
+    // the second-order dead caller still goes. (Before user-function inlining
+    // landed this module carried one extra body — the live helper.)
     const liveChain = compileOk(
       `fn main() -> i32 { let mut s = 0; for i in 0..10 { s += i; } return s + helper(1); }` +
         ` fn helper(n: i32) -> i32 { return n + 1; }` +
         ` fn alsoDead(a: i32) -> i32 { return helper(a) + helper(a); }`,
     );
-    assert.equal(bodyCount(liveChain), bodyCount(compileOk(MAIN)) + 1);
+    assert.equal(bodyCount(liveChain), bodyCount(compileOk(MAIN)));
+  });
+
+  it("a small helper whose only call site was inlined leaves the module entirely", () => {
+    // The function-count assertion for the inliner: `helper` is below the
+    // body budget, its one caller absorbs the mapped body, and no call to it
+    // remains — so the module carries exactly the bare main's bodies (leak
+    // counter, main, _start). A body-count regression here means the mapped
+    // call turned back into a real function.
+    const withHelper = compileOk(
+      `fn helper(a: i32, b: i32) -> i32 { return a * 3 + b - 1; }` +
+        ` fn main() -> i32 { let mut s = 0; for i in 0..10 { s += helper(i, 2); } return s; }`,
+    );
+    assert.equal(bodyCount(withHelper), bodyCount(compileOk(MAIN)));
+    // And the program still computes through the inlined arithmetic.
+    const result = compile(
+      `fn helper(a: i32, b: i32) -> i32 { return a * 3 + b - 1; }` +
+        ` fn main() -> i32 { let mut s = 0; for i in 0..10 { s += helper(i, 2); } return s; }`,
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.rcVerify?.ok, true);
   });
 
   it("a closure body stays when its creator is reachable and goes when it is not", async () => {

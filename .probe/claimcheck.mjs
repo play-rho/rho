@@ -763,11 +763,79 @@ fn main() -> i32 {
   ["div/const-zero-traps", 'fn main() -> i32 {\n  let a = 5;\n  return a / 0;\n}\n', "TRAP", 0],
   ["div/min-minus-one-traps", 'fn main() -> i32 {\n  let m = -2147483647 - 1;\n  return m / -1;\n}\n', "TRAP", 0],
   ["div/i64-zero-traps", 'fn main() -> i64 {\n  let a: i64 = 5;\n  return a / 0i64;\n}\n', "TRAP", 0],
+
+  // ---- user-function inlining ----
+  // The INLINE sentinel compiles TWO sources (a helper-call variant and a
+  // hand-written twin), runs both, and asserts: identical main() results,
+  // zero leaks on both sides, and the function-count law — `helper` is below
+  // the body budget, so the with-helper module carries exactly the twin's
+  // bodies (the mapped call left no standalone function behind). Set
+  // wantRet.expectHelperBody for the negative probe: an over-budget helper
+  // must stay a real call, so the with-helper module carries exactly ONE more
+  // body than the twin. A red here means the inliner either dropped the
+  // arithmetic (checksum mismatch), leaked across the inlined boundary, or
+  // wrongly kept/dropped the helper body.
+  //
+  // A small helper called in a loop: the mapped body joins the loop body and
+  // the helper leaves the module entirely.
+  ["inline/arithmetic-checksum-loop",
+    'fn mix(a: i32, b: i32) -> i32 {\n  let t = a * 31 + b;\n  let u = t & 0x7FFF;\n  return u + 12345;\n}\nfn main() -> i32 {\n  let mut total = 7;\n  for i in 0..20 {\n    total = mix(total + i, i + 3);\n  }\n  return total & 0xFFFF;\n}\n',
+    "INLINE",
+    { helper: "mix",
+      withoutHelper:
+        'fn main() -> i32 {\n  let mut total = 7;\n  for i in 0..20 {\n    let t = (total + i) * 31 + (i + 3);\n    let u = t & 0x7FFF;\n    total = u + 12345;\n  }\n  return total & 0xFFFF;\n}\n' }],
+  // Early returns: the callee's dispatch ifs wrap in one region and its
+  // returns become block exits carrying the call's value; every branch of the
+  // checksum (negative, mid, over, boundary) takes a different path.
+  ["inline/early-return-checksum",
+    'fn clamp(x: i32) -> i32 {\n  if x < 0 {\n    return 0;\n  }\n  if x > 100 {\n    return 100;\n  }\n  x\n}\nfn main() -> i32 {\n  let mut s = 0;\n  s += clamp(0 - 5);\n  s += clamp(42);\n  s += clamp(1000);\n  s += clamp(100);\n  s += clamp(0);\n  return s;\n}\n',
+    "INLINE",
+    { helper: "clamp",
+      withoutHelper:
+        'fn clamp2(x: i32) -> i32 {\n  if x < 0 {\n    return 0;\n  }\n  if x > 100 {\n    return 100;\n  }\n  x\n}\nfn main() -> i32 {\n  let mut s = 0;\n  s += clamp2(0 - 5) * 3;\n  s += clamp2(42) * 3;\n  s += clamp2(1000) * 3;\n  s += clamp2(100) * 3;\n  s += clamp2(0) * 3;\n  return s / 3;\n}\n' }],
+  // A closure-creating callee inlined into a loop: the closure object
+  // allocates (and dies) once per iteration through the inlined region, and
+  // its hoisted body is reached through the funcref table exactly as before.
+  // Standard probe format — the runner's leak check does the verifying.
+  ["inline/closure-callee-in-loop",
+    'fn scale(base: i32, times: i32) -> i32 {\n  let f = fn(x: i32) -> i32 {\n    return x * base;\n  };\n  return f(times);\n}\nfn main() -> i32 {\n  let mut s = 0;\n  for i in 0..4 {\n    s += scale(i + 1, 10);\n  }\n  return s;\n}\n',
+    "", 100],
+  // Negative: a callee above the body budget keeps its call sites.
+  ["inline/over-budget-stays-call",
+    'fn bigmix(a: i32, b: i32) -> i32 {\n  let t = a * 31 + b;\n  let u = t ^ (t >> 4);\n  let v = u + 12345;\n  let w = v - (v / 97) * 97;\n  let z = w & 0x7FFF;\n  let q = z | (t << 3);\n  let r = q - (q / 251) * 251;\n  let s2 = r & 0xFFFF;\n  let p = s2 + (t / 7);\n  let m = p ^ (p >> 9);\n  let n = m + 424242;\n  return n;\n}\nfn main() -> i32 {\n  let mut total = 7;\n  for i in 0..6 {\n    total = bigmix(total + i, i + 3);\n  }\n  return total & 0xFFFF;\n}\n',
+    "INLINE",
+    { helper: "bigmix", expectHelperBody: true,
+      withoutHelper:
+        'fn main() -> i32 {\n  let mut total = 7;\n  for i in 0..6 {\n    let t = (total + i) * 31 + (i + 3);\n    let u = t ^ (t >> 4);\n    let v = u + 12345;\n    let w = v - (v / 97) * 97;\n    let z = w & 0x7FFF;\n    let q = z | (t << 3);\n    let r = q - (q / 251) * 251;\n    let s2 = r & 0xFFFF;\n    let p = s2 + (t / 7);\n    let m = p ^ (p >> 9);\n    let n = m + 424242;\n    total = n;\n  }\n  return total & 0xFFFF;\n}\n' }],
 ];
 
 function typeEq(a, b) {
   if (typeof a === "bigint" || typeof b === "bigint") return BigInt(a) === BigInt(b);
   return a === b;
+}
+
+/** Parse a module's code section and count its function bodies. */
+function bodyCount(wasm) {
+  const readU32 = (b, p) => {
+    let r = 0, s = 0;
+    for (;;) {
+      const x = b[p++];
+      r |= (x & 0x7f) << s;
+      if ((x & 0x80) === 0) break;
+      s += 7;
+    }
+    return [r >>> 0, p];
+  };
+  let p = 8;
+  let codePayload = -1;
+  while (p < wasm.length) {
+    const id = wasm[p++];
+    const [size, after] = readU32(wasm, p);
+    p = after;
+    if (id === 10) codePayload = p;
+    p += size;
+  }
+  return readU32(wasm, codePayload)[0];
 }
 
 let green = 0, red = 0, skip = 0;
@@ -832,6 +900,51 @@ for (const [name, src, wantOut, wantRet] of P) {
     } catch (e) {
       green++;
       console.log("OK  " + name + " — trapped as expected (" + String(e).slice(0, 60) + ")");
+    }
+    continue;
+  }
+  // INLINE: run the helper-call variant against its hand-written twin, then
+  // pin the function-count law (see the probe comments above).
+  if (wantOut === "INLINE") {
+    const twin = compile(wantRet.withoutHelper);
+    if (!c.ok || !twin.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile failed: " +
+        (!c.ok ? c.diagnostics[0]?.message : twin.diagnostics[0]?.message));
+      continue;
+    }
+    let ok = true;
+    const why = [];
+    const results = [];
+    for (const [label, cc] of [["helper", c], ["twin", twin]]) {
+      let out = "";
+      const instance = await instantiateRho(cc.wasm.slice(), (t) => { out += t; });
+      const ret = instance.exports.main();
+      const live = instance.exports.__rho_live_objects();
+      if (live !== 0) { ok = false; why.push(label + " leaked " + live); }
+      if (out !== "") { ok = false; why.push(label + " printed " + JSON.stringify(out)); }
+      results.push(ret);
+    }
+    if (!typeEq(results[0], results[1])) {
+      ok = false;
+      why.push("checksum mismatch: helper main()=" + results[0] + ", twin main()=" + results[1]);
+    }
+    const wantBodies = bodyCount(twin.wasm) + (wantRet.expectHelperBody === true ? 1 : 0);
+    const gotBodies = bodyCount(c.wasm);
+    if (gotBodies !== wantBodies) {
+      ok = false;
+      why.push("body count " + gotBodies + ", want " + wantBodies +
+        (wantRet.expectHelperBody === true
+          ? " (the over-budget helper must stay a real call)"
+          : " (the inlined helper must leave the module)"));
+    }
+    if (ok) {
+      green++;
+      console.log("OK  " + name + " -> " + results[0] + ", bodies " + gotBodies +
+        (wantRet.expectHelperBody === true ? " (call kept)" : " (helper gone)"));
+    } else {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + why.join("; "));
     }
     continue;
   }

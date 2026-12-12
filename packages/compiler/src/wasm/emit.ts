@@ -5163,6 +5163,7 @@ function planFunc(fn: IrFunc): FnPlan {
       note(instr);
       if (instr.k === "if") work.push(instr.then, instr.else);
       else if (instr.k === "while") work.push(instr.condInstrs, instr.body);
+      else if (instr.k === "blockScope") work.push(instr.body);
     }
   }
 
@@ -5389,6 +5390,8 @@ class FuncEmitter {
   private depth = 0;
   /** Stack of enclosing while-loops recording block depths for break/continue. */
   private readonly loops: { breakDepth: number; continueDepth: number }[] = [];
+  /** Enclosing `blockScope` regions, as block depths, for `leaveBlock`. */
+  private readonly scopes: number[] = [];
   /** The function's inline-access decisions and cleanup pairs. */
   private readonly plan: FnPlan;
   /** True for `main`: its prologue clears any pending trap record. */
@@ -5531,6 +5534,17 @@ class FuncEmitter {
             stack.push({ kind: "list", instrs: instr.condInstrs, i: 0 });
             break;
           }
+          case "blockScope": {
+            // The inliner's early-return region: a plain void block that the
+            // rewritten `leaveBlock`s branch out of (see ir.ts). The call's
+            // value rides a local, so the block type is void.
+            this.w.byte(OP_BLOCK).byte(BLOCK_VOID);
+            this.depth++;
+            this.scopes.push(this.depth);
+            stack.push({ kind: "endScope" });
+            stack.push({ kind: "list", instrs: instr.body, i: 0 });
+            break;
+          }
           default:
             if (!this.plan.skipInstr.has(instr)) {
               this.emitInstr(instr);
@@ -5559,6 +5573,11 @@ class FuncEmitter {
           this.loops.pop();
           this.depth--;
           this.w.byte(OP_END); // end loop
+          this.depth--;
+          this.w.byte(OP_END); // end block
+          break;
+        case "endScope":
+          this.scopes.pop();
           this.depth--;
           this.w.byte(OP_END); // end block
           break;
@@ -6162,6 +6181,16 @@ class FuncEmitter {
         return;
       }
 
+      case "leaveBlock": {
+        // The inlined callee's early return: branch to the nearest enclosing
+        // `blockScope` region (always present — only the inliner pairs these).
+        const top = this.scopes[this.scopes.length - 1];
+        if (top !== undefined) {
+          w.byte(OP_BR).u32(this.depth - top);
+        }
+        return;
+      }
+
       case "unreachable": {
         w.byte(OP_UNREACHABLE);
         return;
@@ -6401,7 +6430,9 @@ type EmitStep =
   /** Emit the while body's back-edge. */
   | { kind: "brCont" }
   /** Close a `while`'s loop and block. */
-  | { kind: "endWhile" };
+  | { kind: "endWhile" }
+  /** Close the inliner's `blockScope` region. */
+  | { kind: "endScope" };
 
 /**
  * Every runtime helper a function calls, directly or from a nested block. A
@@ -6430,6 +6461,8 @@ function collectCalled(instrs: IrInstr[], called: Set<string>, elementInline?: M
         stack.push(instr.else, instr.then);
       } else if (instr.k === "while") {
         stack.push(instr.body, instr.condInstrs);
+      } else if (instr.k === "blockScope") {
+        stack.push(instr.body);
       }
     }
   }
@@ -6452,6 +6485,8 @@ function collectIndirectSigs(instrs: IrInstr[], types: TypeTable): void {
         stack.push(instr.else, instr.then);
       } else if (instr.k === "while") {
         stack.push(instr.body, instr.condInstrs);
+      } else if (instr.k === "blockScope") {
+        stack.push(instr.body);
       }
     }
   }
@@ -6488,6 +6523,9 @@ function collectConcatNShapes(instrs: IrInstr[], into: Map<string, InterpPieceKi
           break;
         case "while":
           stack.push(instr.body, instr.condInstrs);
+          break;
+        case "blockScope":
+          stack.push(instr.body);
           break;
       }
     }
@@ -6971,6 +7009,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           stack.push(instr.else, instr.then);
         } else if (instr.k === "while") {
           stack.push(instr.body, instr.condInstrs);
+        } else if (instr.k === "blockScope") {
+          stack.push(instr.body);
         }
       }
     }
@@ -7008,6 +7048,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           stack.push(instr.else, instr.then);
         } else if (instr.k === "while") {
           stack.push(instr.body, instr.condInstrs);
+        } else if (instr.k === "blockScope") {
+          stack.push(instr.body);
         }
       }
     }
@@ -7057,6 +7099,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           if (instr.k === "callIndirect") keptIndirect += 1;
           else if (instr.k === "if") stack.push(instr.else, instr.then);
           else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+          else if (instr.k === "blockScope") stack.push(instr.body);
         }
       }
     }
@@ -7104,6 +7147,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
             break;
           case "while":
             stack.push(instr.body, instr.condInstrs);
+            break;
+          case "blockScope":
+            stack.push(instr.body);
             break;
         }
       }

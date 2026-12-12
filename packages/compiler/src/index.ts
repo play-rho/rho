@@ -7,6 +7,7 @@ import { parse, ParseResult } from "./parser.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
 import { eliminateTailRecursion } from "./tailrec.js";
+import { inlineFunctions } from "./inline.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
@@ -95,10 +96,15 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
 
 /**
  * The post-check tail shared by `compile` and `compileProject`: lower to IR,
- * tail-call optimize, elide the bounds checks the range analysis can prove,
- * insert RC, verify the balance, emit Wasm. The verifier must stay silent on
- * anything that just went through `insertRc` — its failure branch is the
- * internal-bug tripwire that maps to E0900 diagnostics.
+ * tail-call optimize, inline the small user functions the budgets admit,
+ * elide the bounds checks the range analysis can prove, insert RC, verify the
+ * balance, emit Wasm. The verifier must stay silent on anything that just
+ * went through `insertRc` — its failure branch is the internal-bug tripwire
+ * that maps to E0900 diagnostics. Inlining sits after tailrec (rewritten
+ * tail-recursion loops are never re-inlined through; see inline.ts) and
+ * before elision (inlined loop bodies feed the range analysis) and rc-insert
+ * (the merged body receives its RC operations like hand-written code, and the
+ * verifier checks it like any other function).
  */
 function compileChecked(
   checked: CheckResult,
@@ -109,6 +115,9 @@ function compileChecked(
   if (opts?.tailCallOpt !== false) {
     eliminateTailRecursion(ir);
   }
+  // User-function inlining: see inline.ts for the pipeline-position argument
+  // and the eligibility/budget laws.
+  inlineFunctions(ir);
   // Elision runs before rc-insert: the shapes it matches are the lowerer's,
   // and rc-insert treats the renamed `*_unchecked` calls like any other
   // element access when picking borrowed variants.
@@ -215,6 +224,8 @@ export type { CheckResult, EnumCtorInfo, PatternInfo } from "./checker.js";
 export { lowerModule } from "./lower.js";
 export { eliminateTailRecursion } from "./tailrec.js";
 export type { TailRecResult } from "./tailrec.js";
+export { inlineFunctions } from "./inline.js";
+export type { InlineResult } from "./inline.js";
 export { insertRc, verifyRcBalance } from "./rc.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm, RHO_ABI_VERSION } from "./wasm/emit.js";

@@ -103,7 +103,7 @@ const BORROW_SCAN_LIMIT = 64;
 type SlotState = "uninit" | "owned" | "consumed" | "maybe";
 
 interface Frame {
-  kind: "func" | "block" | "loop";
+  kind: "func" | "block" | "loop" | "scope";
   /** Heap slots whose home is this frame, in initialization order. */
   slots: number[];
 }
@@ -164,7 +164,8 @@ type WalkJob =
       entryState: Map<number, SlotState>;
       /** The walked condition instructions plus their frame-end drops. */
       condInstrs: IrInstr[];
-    };
+    }
+  | { kind: "scopeBody"; instr: Extract<IrInstr, { k: "blockScope" }> };
 
 /**
  * One instruction list being verified. `RcVerifier.walk` drives a stack of
@@ -206,7 +207,8 @@ type VerifyJob =
       kind: "whileBody";
       instr: Extract<IrInstr, { k: "while" }>;
       entryState: Map<number, SlotState>;
-    };
+    }
+  | { kind: "scopeBody" };
 
 function cloneState(state: Map<number, SlotState>): Map<number, SlotState> {
   return new Map(state);
@@ -314,6 +316,8 @@ function instrMentions(instr: IrInstr, local: number): boolean {
     case "brk":
     case "continue":
     case "unreachable":
+    case "blockScope":
+    case "leaveBlock":
       return false;
   }
 }
@@ -359,6 +363,8 @@ function collectInstrs(list: IrInstr[]): IrInstr[] {
         stack.push(instr.else, instr.then);
       } else if (instr.k === "while") {
         stack.push(instr.body, instr.condInstrs);
+      } else if (instr.k === "blockScope") {
+        stack.push(instr.body);
       }
     }
   }
@@ -428,6 +434,8 @@ function instrLocalMentions(instr: IrInstr): number[] {
     case "brk":
     case "continue":
     case "unreachable":
+    case "blockScope":
+    case "leaveBlock":
       return [];
   }
 }
@@ -557,17 +565,23 @@ class RcInserter {
     }
   }
 
-  /** Drop frames inside the nearest enclosing loop (used by break/continue). */
-  private dropFramesUpToLoop(out: IrInstr[], state: Map<number, SlotState>): number {
-    let loopIndex = -1;
+  /**
+   * Drop every frame up to and including the nearest frame of `kind`: the
+   * loop frame for break/continue, the inliner's region frame for
+   * `leaveBlock`. Control exits all of them, so every slot homed inside dies
+   * here. The call's carrier local is homed OUTSIDE the scope (the inliner
+   * declares it before the block), so it survives a region exit.
+   */
+  private dropFramesUpTo(kind: "loop" | "scope", out: IrInstr[], state: Map<number, SlotState>): number {
+    let at = -1;
     for (let fi = this.frames.length - 1; fi >= 0; fi--) {
-      if (this.frames[fi]!.kind === "loop") {
-        loopIndex = fi;
+      if (this.frames[fi]!.kind === kind) {
+        at = fi;
         break;
       }
     }
-    if (loopIndex === -1) return -1;
-    for (let fi = this.frames.length - 1; fi >= loopIndex; fi--) {
+    if (at === -1) return -1;
+    for (let fi = this.frames.length - 1; fi >= at; fi--) {
       const frame = this.frames[fi]!;
       for (let i = frame.slots.length - 1; i >= 0; i--) {
         const slot = frame.slots[i]!;
@@ -578,7 +592,7 @@ class RcInserter {
         }
       }
     }
-    return loopIndex;
+    return at;
   }
 
   /**
@@ -594,43 +608,68 @@ class RcInserter {
    * mention of the temp, any consuming/writing mention of the source, control
    * flow, and any other call. Conservatism only costs a dup+drop on rare call
    * shapes; it can never mis-borrow.
+   *
+   * An inlined region (`blockScope`) is descended into, not crossed blind:
+   * its binding stores may consume the receiver source (an inlined call's
+   * argument), which the same mention rules must see. Its fresh locals can
+   * never alias either tracked local, so every inner instruction obeys the
+   * identical acceptance rules; a nested `call` can never be the target (its
+   * arguments are region locals), so only the enclosing list's positions are
+   * returned.
    */
   private findBorrowTarget(instrs: IrInstr[], from: number, recvTmp: number, recvSrc: number): number {
     const limit = Math.min(instrs.length, from + 1 + BORROW_SCAN_LIMIT);
-    for (let i = from + 1; i < limit; i++) {
-      const instr = instrs[i]!;
-      if (instr.k === "call") {
+    // -2: window exhausted harmlessly; -1: bail; >= 0: target position (in
+    // the outer list only).
+    const scan = (list: IrInstr[], start: number, end: number): number => {
+      for (let i = start; i < end; i++) {
+        const instr = list[i]!;
+        if (instr.k === "call") {
+          if (
+            instr.args[0] === recvTmp &&
+            instr.borrowRecv !== true &&
+            instr.argConv?.[0] === undefined &&
+            BORROW_RECEIVER.has(instr.func)
+          ) {
+            return i;
+          }
+          // An argument-evaluation call is harmless when it leaves both locals
+          // untouched (an interpolated-string key evaluates calls between the
+          // receiver read and the set). Writing the receiver local, consuming
+          // it, or touching the temp means the rewrite is no longer valid.
+          if (instrMentions(instr, recvTmp)) return -1;
+          if (instr.dst === recvSrc) return -1;
+          if (instr.args.some((arg, idx) => !(instr.borrowRecv === true && idx === 0) && arg === recvSrc)) {
+            return -1;
+          }
+          continue;
+        }
+        if (instr.k === "callIndirect") {
+          if (instrMentions(instr, recvTmp)) return -1;
+          if (instr.callee === recvSrc || instr.args.includes(recvSrc) || instr.dst === recvSrc) return -1;
+          continue;
+        }
         if (
-          instr.args[0] === recvTmp &&
-          instr.borrowRecv !== true &&
-          instr.argConv?.[0] === undefined &&
-          BORROW_RECEIVER.has(instr.func)
+          instr.k === "if" ||
+          instr.k === "while" ||
+          instr.k === "return" ||
+          instr.k === "brk" ||
+          instr.k === "continue" ||
+          instr.k === "leaveBlock"
         ) {
-          return i;
+          return -1; // control flow between the read and the call: keep the dup
         }
-        // An argument-evaluation call is harmless when it leaves both locals
-        // untouched (an interpolated-string key evaluates calls between the
-        // receiver read and the set). Writing the receiver local, consuming
-        // it, or touching the temp means the rewrite is no longer valid.
-        if (instrMentions(instr, recvTmp)) return -1;
-        if (instr.dst === recvSrc) return -1;
-        if (instr.args.some((arg, idx) => !(instr.borrowRecv === true && idx === 0) && arg === recvSrc)) {
-          return -1;
+        if (instr.k === "blockScope") {
+          if (scan(instr.body, 0, instr.body.length) === -1) return -1;
+          continue;
         }
-        continue;
-      }
-      if (instr.k === "callIndirect") {
         if (instrMentions(instr, recvTmp)) return -1;
-        if (instr.callee === recvSrc || instr.args.includes(recvSrc) || instr.dst === recvSrc) return -1;
-        continue;
+        if (!instrBorrowsOnly(instr, recvSrc) && instrMentions(instr, recvSrc)) return -1;
       }
-      if (instr.k === "if" || instr.k === "while" || instr.k === "return" || instr.k === "brk" || instr.k === "continue") {
-        return -1; // control flow between the read and the call: keep the dup
-      }
-      if (instrMentions(instr, recvTmp)) return -1;
-      if (!instrBorrowsOnly(instr, recvSrc) && instrMentions(instr, recvSrc)) return -1;
-    }
-    return -1;
+      return -2;
+    };
+    const hit = scan(instrs, from + 1, limit);
+    return hit >= 0 ? hit : -1;
   }
 
   processFn(): IrInstr[] {
@@ -982,6 +1021,27 @@ class RcInserter {
           continue drive;
         }
 
+        case "blockScope": {
+          // The inliner's early-return region: a single-entry, single-exit
+          // stretch of caller code. Its frame collects the slots homed inside
+          // (the mapped callee's locals and parameter copies), so they die at
+          // region exit — on the fall-through via the frame-end drops the
+          // resume appends, on a `leaveBlock` via dropFramesUpTo("scope"). The
+          // state map is shared with the parent: there is one entry and both
+          // exits merge inside (drops materialize before the block ends).
+          this.frames.push({ kind: "scope", slots: [] });
+          stack.push({
+            instrs: instr.body,
+            i: 0,
+            out: [],
+            terminated: false,
+            state,
+            parent: fr,
+            onDone: { kind: "scopeBody", instr },
+          });
+          continue drive;
+        }
+
         case "return": {
           if (instr.src !== undefined) {
             this.consumeSlot(instr.src, state);
@@ -994,7 +1054,18 @@ class RcInserter {
 
         case "brk":
         case "continue": {
-          this.dropFramesUpToLoop(out, state);
+          this.dropFramesUpTo("loop", out, state);
+          out.push(instr);
+          fr.terminated = true;
+          break;
+        }
+
+        case "leaveBlock": {
+          // The inlined callee's rewritten early return: release everything
+          // the region held, then branch past the block. The carrier local
+          // was homed outside the scope, so the value just stored into it
+          // survives for the caller's continuation.
+          this.dropFramesUpTo("scope", out, state);
           out.push(instr);
           fr.terminated = true;
           break;
@@ -1109,6 +1180,17 @@ class RcInserter {
           cond: job.instr.cond,
           body: [...res.instrs, ...bodyDrops],
         });
+        return;
+      }
+
+      case "scopeBody": {
+        // The region's frame-end drops land INSIDE the block (the Wasm `end`
+        // is the boundary); `leaveBlock` paths already released their slots on
+        // the way out. Control always reaches the parent list: the Wasm branch
+        // lands after the block, so the enclosing frame never terminates here.
+        const scopeDrops = this.collectFrameEndDrops(child.state);
+        this.frames.pop();
+        parent.out.push({ k: "blockScope", body: [...res.instrs, ...scopeDrops] });
         return;
       }
     }
@@ -1474,6 +1556,21 @@ class RcVerifier {
           continue drive;
         }
 
+        case "blockScope": {
+          // Single-entry region: the body is walked against this.state (both
+          // of its exits merge inside — the inserter materializes the region's
+          // drops before the block ends), and control always continues in the
+          // parent list afterwards (the Wasm branch lands after the block).
+          stack.push({
+            instrs: instr.body,
+            i: 0,
+            terminated: false,
+            parent: fr,
+            onDone: { kind: "scopeBody" },
+          });
+          continue drive;
+        }
+
         case "return":
           if (instr.src !== undefined) {
             this.consumeSlot(instr.src);
@@ -1483,6 +1580,7 @@ class RcVerifier {
 
         case "brk":
         case "continue":
+        case "leaveBlock":
           fr.terminated = true;
           break;
 
@@ -1587,6 +1685,13 @@ class RcVerifier {
           for (const [k, v] of job.entryState) this.state.set(k, v);
           parent.terminated = true;
         }
+        return;
+      }
+
+      case "scopeBody": {
+        // Nothing to fold: the state map is shared with the parent (both of
+        // the region's exits merged inside it) and control continues after
+        // the block even when every body path left via `leaveBlock`.
         return;
       }
     }

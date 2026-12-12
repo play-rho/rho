@@ -124,6 +124,7 @@ function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr) => void): void {
       visit(instr);
       if (instr.k === "if") stack.push(instr.then, instr.else);
       else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
+      else if (instr.k === "blockScope") stack.push(instr.body);
     }
   }
 }
@@ -231,6 +232,12 @@ export function elideBoundsChecks(module: IrModule): void {
           const innerFrames: Frame[] = [...parentFrames, { map, limit: pos }];
           visit(instr.then, innerFrames);
           visit(instr.else, innerFrames);
+        } else if (instr.k === "blockScope") {
+          // The inliner's region: straight-line for producer visibility (one
+          // entry, both exits merge inside), so the body sees this list's
+          // producers up to the region like an `if` branch does.
+          const innerFrames: Frame[] = [...parentFrames, { map, limit: pos }];
+          visit(instr.body, innerFrames);
         }
       }
     };
@@ -347,6 +354,9 @@ function analyzeLoop(
       } else if (instr.k === "while") {
         const inner: Frame[] = [...baseFrames, { map, limit: pos }];
         scan(instr.condInstrs, inner, inBody);
+        scan(instr.body, inner, inBody);
+      } else if (instr.k === "blockScope") {
+        const inner: Frame[] = [...baseFrames, { map, limit: pos }];
         scan(instr.body, inner, inBody);
       }
     }

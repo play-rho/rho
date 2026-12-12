@@ -35,6 +35,8 @@ function callsOf(fn: { body: unknown[] }): string[] {
       } else if (instr.k === "while") {
         walk(instr.condInstrs);
         walk(instr.body);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body);
       }
     }
   };

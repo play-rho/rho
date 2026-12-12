@@ -163,7 +163,14 @@ describe("built website", () => {
     // compile time. Kernel modules shrink in exchange; the compiler pays for
     // the checking, the Granlund-Montgomery magic search and the reinterpre-
     // tation plumbing.
-    assert.ok(gzipKb("compiler.js") < 90, "compiler.js grew past its budget");
+    // 90 -> 92: the user-function inliner — singleton-SCC eligibility, body
+    // and growth budgets, per-call-site regions (blockScope/leaveBlock) whose
+    // scope frames make inlined callees die at exactly the lifetime the
+    // standalone call had (rc-insert's new "scope" frame kind), early-return
+    // carriers, and the pass's wiring between tail recursion and the bounds
+    // analysis. Multi-site callers trade bytes for frames; single-site
+    // callers and their dead helpers shrink.
+    assert.ok(gzipKb("compiler.js") < 92, "compiler.js grew past its budget");
   });
 });
 

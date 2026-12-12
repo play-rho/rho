@@ -18,7 +18,7 @@ import type { IrInstr, IrModule } from "../src/index.js";
  *    with correct values, zero leaked objects, and statically balanced RC.
  */
 
-/** Flatten every call of a function body (through if/while) in order. */
+/** Flatten every call of a function body (through if/while/blockScope) in order. */
 function callsOf(ir: IrModule, fnName = "main"): Extract<IrInstr, { k: "call" }>[] {
   const out: Extract<IrInstr, { k: "call" }>[] = [];
   const scan = (instrs: IrInstr[]): void => {
@@ -29,6 +29,8 @@ function callsOf(ir: IrModule, fnName = "main"): Extract<IrInstr, { k: "call" }>
         scan(instr.else);
       } else if (instr.k === "while") {
         scan(instr.condInstrs);
+        scan(instr.body);
+      } else if (instr.k === "blockScope") {
         scan(instr.body);
       }
     }
@@ -49,6 +51,8 @@ function dupCount(ir: IrModule, fnName = "main"): number {
         scan(instr.else);
       } else if (instr.k === "while") {
         scan(instr.condInstrs);
+        scan(instr.body);
+      } else if (instr.k === "blockScope") {
         scan(instr.body);
       }
     }
@@ -112,9 +116,8 @@ describe("borrow: IR shape of the selection", () => {
     assert.equal(dupCount(result.ir!), 0, "borrowed receivers must not dup");
   });
 
-  it("a receiver temp consumed by the call keeps the owned path", () => {
-    const result = compile(
-      `fn make() -> Array[i32] {
+  it("a receiver temp consumed by the call keeps the owned path", async () => {
+    const source = `fn make() -> Array[i32] {
         let a: Array[i32] = array_new();
         a.push(7);
         return a;
@@ -124,18 +127,32 @@ describe("borrow: IR shape of the selection", () => {
         let a = make();
         return a.get(0) + a.len();
       }
-    `,
-    );
+    `;
+    const result = compile(source);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const mainCalls = callsOf(result.ir!, "main");
-    // `make().push(5)`: the receiver is a fresh owned temp handed to the call,
-    // so the callee must drop it — the owned variant stays.
-    const push = mainCalls.find((c) => c.func.startsWith("rho_array_push"));
-    assert.ok(push, "expected a push call in main");
-    assert.equal(push.func, "rho_array_push", "consumed temp keeps the owned variant");
-    assert.equal(push.borrowRecv, undefined);
-    // `a.get(0)` on the reused local still borrows.
+    // `make()` is small enough to inline, so each push call site lands in
+    // main twice: the inlined region's own `a.push(7)` on a reused local
+    // (borrows, exactly as it did inside make's body), and the statement's
+    // `make().push(5)` on the region's carrier — still a fresh owned temp
+    // handed straight to the call (no loadLocal feeds it, so no borrowed
+    // proof is available), so the callee drops it and the owned variant
+    // stays. Before inlining landed, the same source produced the same owned
+    // call from the un-inlined call result.
+    const pushes = mainCalls.filter((c) => c.func.startsWith("rho_array_push"));
+    // make() is called at two sites, so its region — and its borrowed
+    // `a.push(7)` — appears twice; the statement's `make().push(5)` is the
+    // one owned call.
+    const borrowed = pushes.filter((c) => c.func === "rho_array_push_b");
+    const owned = pushes.filter((c) => c.func === "rho_array_push");
+    assert.equal(borrowed.length, 2, "each inlined region's reused local borrows");
+    assert.equal(owned.length, 1, "consumed temp keeps the owned variant");
+    assert.equal(owned[0]!.borrowRecv, undefined);
+    // The reads of the second make()'s result local still borrow.
     assert.ok(mainCalls.some((c) => c.func === "rho_array_get_b"));
+    // The array pushed on (7, then 5) dies with the call; the second
+    // make()'s array reads back 7 of length 1 — 8, nothing left live.
+    await runMain(source, 8);
   });
 
   it("a mutable-capture cell receiver keeps the owned path", async () => {
