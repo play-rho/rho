@@ -10,7 +10,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,6 +61,36 @@ function makeProject(dir, name, extra = "") {
   writeFileSync(join(project, "rho.toml"), `[package]\nname = "${name}"\n${extra}`);
   writeFileSync(join(project, "src", "main.rho"), SMALL);
   return project;
+}
+
+/**
+ * The entries of one of `rho package`'s STORE zips, from the central
+ * directory: `{ name, data }` with the file data decoded as UTF-8 text.
+ */
+function zipEntries(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= 0; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  assert.ok(eocd >= 0, "zip: end of central directory found");
+  const count = view.getUint16(eocd + 10, true);
+  let at = view.getUint32(eocd + 16, true);
+  const entries = [];
+  for (let n = 0; n < count; n++) {
+    const size = view.getUint32(at + 24, true);
+    const nameLen = view.getUint16(at + 28, true);
+    const localOffset = view.getUint32(at + 42, true);
+    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLen));
+    const localNameLen = view.getUint16(localOffset + 26, true);
+    const dataStart = localOffset + 30 + localNameLen;
+    entries.push({ name, data: new TextDecoder().decode(bytes.subarray(dataStart, dataStart + size)) });
+    at += 46 + nameLen;
+  }
+  return entries;
 }
 
 /**
@@ -142,6 +172,7 @@ describe("rho build options", () => {
       "--fixed-memory",
       "--oom-hook",
       "--depth-limit N",
+      "--dts",
       "[build]",
       'oom = "hook"',
     ]) {
@@ -172,6 +203,13 @@ describe("rho build options", () => {
         min: 1,
         max: undefined,
       });
+    }));
+
+  it("init scaffolds a commented-out dts key in the [build] block", () =>
+    inScratch((dir) => {
+      assert.equal(rhoIn(dir, "init", "hello").status, 0);
+      const manifest = readFileSync(join(dir, "hello", "rho.toml"), "utf8");
+      assert.ok(manifest.includes("# dts = false\n"), "scaffold should document 'dts = false'");
     }));
 
   it("the default build stays at one initial page, no maximum, no module name", () =>
@@ -314,13 +352,15 @@ describe("rho build options", () => {
         // TOML itself rejects floats before the manifest sees them; the range
         // check is exercised with an integer past the i32 cap instead.
         ["[build]\ndepth-limit = 99999999999\n", `invalid depth-limit '99999999999' — must be an integer from 0 to 2147483647 (0 disables the check)`],
+        ["[build]\ndts = 1\n", `'dts' must be true or false, found integer`],
+        ['[build]\ndts = "yes"\n', `'dts' must be true or false, found string`],
         [
           "[build]\ninitial-pages = 4\nmax-pages = 8\nfixed-memory = true\n",
           `invalid fixed-memory — it pins the memory maximum at initial-pages (4), but 'max-pages' is 8 — drop 'max-pages' or set it to 4`,
         ],
         [
           "[build]\nbogus = 1\n",
-          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name`,
+          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts`,
         ],
         [
           "[builds]\n",
@@ -475,5 +515,102 @@ describe("rho build options", () => {
       const fromFlag = rhoIn(project, "package", "--initial-pages", "3");
       assert.equal(fromFlag.status, 0, fromFlag.stderr);
       assert.match(fromFlag.stdout, /wrote target\/package\/boxed-0\.1\.0\.zip/);
+    }));
+
+  // ------------------------------------------------------------------
+  // --dts: TypeScript declarations beside the module.
+  // ------------------------------------------------------------------
+
+  it("--dts writes <output>.d.ts with one declaration per pub fn, single-file and -o paths", () =>
+    inScratch((dir) => {
+      const file = join(dir, "lib.rho");
+      writeFileSync(file, "pub fn scale(x: i32, by: i32) -> i32 {\n  x * by\n}\n\nfn main() -> i32 {\n  0\n}\n");
+      const out = join(dir, "out.wasm");
+      const result = rho("build", file, "-o", out, "--dts");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      // The path rule: the output's extension replaced by .d.ts.
+      assert.match(result.stdout, /wrote .*out\.wasm \(.* bytes\)\nwrote .*out\.d\.ts \(1 declaration\)\n$/);
+      const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
+      assert.ok(
+        dts.includes("export declare function scale(arg0: number, arg1: number): number;"),
+        `declarations should name scale: ${dts}`,
+      );
+      assert.ok(!dts.includes("main"), "the module's own main is never declared");
+
+      // Without the flag nothing is written and the build is quiet about it.
+      const plain = join(dir, "plain.wasm");
+      const quiet = rho("build", file, "-o", plain);
+      assert.equal(quiet.status, 0, quiet.stderr);
+      assert.ok(!quiet.stdout.includes(".d.ts"), "no declaration line without --dts");
+      assert.ok(!existsSync(join(dir, "plain.d.ts")), "no declarations without --dts");
+
+      // A path with no extension gains one.
+      const bare = join(dir, "bare");
+      const gained = rho("build", file, "-o", bare, "--dts");
+      assert.equal(gained.status, 0, gained.stderr);
+      assert.ok(existsSync(join(dir, "bare.d.ts")), "a path with no extension gains .d.ts");
+    }));
+
+  it("[build] dts = true drives project builds; the flag forces it on against dts = false", () =>
+    inScratch((dir) => {
+      const project = makeProject(
+        dir,
+        "typed",
+        '[build]\ndts = true\nmodule-name = "typed"\n',
+      );
+      writeFileSync(join(project, "src", "main.rho"), "pub fn half(d: f64) -> f64 {\n  d / 2.0\n}\n\nfn main() -> i32 {\n  0\n}\n");
+      const built = rhoIn(project, "build");
+      assert.equal(built.status, 0, built.stderr);
+      const dts = readFileSync(join(project, "target", "typed", "typed.d.ts"), "utf8");
+      assert.ok(dts.includes("export declare function half(arg0: number): number;"), dts);
+      assert.ok(dts.includes("// Module: typed."), "the manifest's module-name names the header");
+
+      // The flag alone does it too, against dts = false.
+      const off = makeProject(dir, "offered", '[build]\ndts = false\n');
+      writeFileSync(join(off, "src", "main.rho"), "pub fn id(x: i32) -> i32 {\n  x\n}\n\nfn main() -> i32 {\n  0\n}\n");
+      const plain = rhoIn(off, "build");
+      assert.equal(plain.status, 0, plain.stderr);
+      assert.ok(!existsSync(join(off, "target", "offered", "offered.d.ts")), "dts = false writes none");
+      const forced = rhoIn(off, "build", "--dts");
+      assert.equal(forced.status, 0, forced.stderr);
+      assert.ok(
+        readFileSync(join(off, "target", "offered", "offered.d.ts"), "utf8")
+          .includes("export declare function id(arg0: number): number;"),
+        "the flag overrides dts = false",
+      );
+    }));
+
+  it("a module with nothing to declare says so, writes nothing, and package ships the d.ts when dts = true", () =>
+    inScratch((dir) => {
+      // main-only: every export the ABI records is the module's own surface.
+      const file = join(dir, "quiet.rho");
+      writeFileSync(file, SMALL);
+      const out = join(dir, "quiet.wasm");
+      const result = rho("build", file, "-o", out, "--dts");
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /note: .*quiet\.d\.ts not written — the module exports no functions to declare\n$/);
+      assert.ok(!existsSync(join(dir, "quiet.d.ts")), "nothing written");
+
+      // rho package: dts = true ships <name>.d.ts in the archive, generated
+      // fresh from the compiled module.
+      const project = makeProject(dir, "shipped", '[build]\ndts = true\n');
+      writeFileSync(join(project, "src", "main.rho"), "pub fn answer() -> i32 {\n  42\n}\n\nfn main() -> i32 {\n  0\n}\n");
+      const packaged = rhoIn(project, "package");
+      assert.equal(packaged.status, 0, packaged.stderr);
+      const archive = readFileSync(join(project, "target", "package", "shipped-0.1.0.zip"));
+      const entries = zipEntries(archive);
+      const shipped = entries.find((e) => e.name === "shipped.d.ts");
+      assert.ok(shipped !== undefined, `the archive should carry shipped.d.ts: ${entries.map((e) => e.name).join(", ")}`);
+      assert.ok(
+        shipped.data.includes("export declare function answer(): number;"),
+        "the shipped declarations name answer",
+      );
+
+      // And without dts = true the archive has none.
+      const plain = makeProject(dir, "unshipped");
+      writeFileSync(join(plain, "src", "main.rho"), "pub fn answer() -> i32 {\n  42\n}\n\nfn main() -> i32 {\n  0\n}\n");
+      assert.equal(rhoIn(plain, "package").status, 0);
+      const bare = zipEntries(readFileSync(join(plain, "target", "package", "unshipped-0.1.0.zip")));
+      assert.ok(!bare.some((e) => e.name.endsWith(".d.ts")), "no declarations without dts = true");
     }));
 });

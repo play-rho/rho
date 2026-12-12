@@ -23,12 +23,13 @@ import {
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import {
   checkProject,
   compileProject,
   formatDiagnostic,
   formatResult,
+  generateDeclarations,
   instantiateRho,
   locateDiagnostic,
   offsetToLineCol,
@@ -67,7 +68,7 @@ function printHelp(): void {
   console.log(`rho ${VERSION} — WebAssembly-first programming language`);
   console.log("");
   console.log("Usage:");
-  console.log("  rho build [<file.rho>] [-o out.wasm] [--diagnostics json]");
+  console.log("  rho build [<file.rho>] [-o out.wasm] [--dts] [--diagnostics json]");
   console.log("                                             Compile to WebAssembly binary");
   console.log("  rho check <file.rho> [--diagnostics json]  Type-check without emitting Wasm");
   console.log("  rho run [<file.rho>] [--wasmtime]          Compile and run main()");
@@ -91,7 +92,10 @@ function printHelp(): void {
     "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; a directory argument is searched the way rho test searches one.",
   );
   console.log(
-    'Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --depth-limit N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name), which shapes the module\'s linear memory, how out of memory reports, and the call-depth check (default 5000; 0 disables it). An oom = "hook" module runs only in-process: --wasmtime cannot provide the hook.',
+    "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --depth-limit N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts), which shapes the module\'s linear memory, how out of memory reports, and the call-depth check (default 5000; 0 disables it). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.",
+  );
+  console.log(
+    "Declarations: rho build --dts (or dts = true in [build]) writes TypeScript declarations beside the module, at the output path with its extension replaced by .d.ts, one typed export declare function per exported pub fn; rho package ships them when dts = true.",
   );
   console.log("");
   console.log(
@@ -337,6 +341,56 @@ function resolveBuildOptions(
     ...(rawDepthLimit !== undefined ? { depthLimit: rawDepthLimit === 0 ? false : rawDepthLimit } : {}),
     ...(base.moduleName !== undefined ? { moduleName: base.moduleName } : {}),
   };
+}
+
+/**
+ * The declarations path for a built module: the module's output path with
+ * its extension replaced by `.d.ts` (`out.wasm` becomes `out.d.ts`); a path
+ * with no extension gains one.
+ */
+function declarationsPath(output: string): string {
+  const ext = extname(output);
+  return ext !== "" ? output.slice(0, output.length - ext.length) + ".d.ts" : output + ".d.ts";
+}
+
+/**
+ * The `--dts` tail of `rho build`: generate the module's TypeScript
+ * declarations from its `rho_abi` section and write them next to it (see
+ * `declarationsPath`). A module without a readable section, or without a
+ * single function to declare, writes nothing and says so — a note, not an
+ * error: the module itself built fine. `moduleName` (the manifest's
+ * `module-name`) only names the generated header.
+ */
+function writeBuildDeclarations(wasm: Uint8Array, output: string, moduleName?: string): void {
+  const dtsPath = declarationsPath(output);
+  const generated = generateDeclarations(
+    wasm,
+    moduleName !== undefined ? { moduleName } : undefined,
+  );
+  if (generated === undefined) {
+    console.log(
+      `note: ${displayPath(dtsPath)} not written — the module carries no rho_abi section (or one this compiler cannot read)`,
+    );
+    return;
+  }
+  if (generated.exports === 0) {
+    console.log(
+      `note: ${displayPath(dtsPath)} not written — the module exports no functions to declare`,
+    );
+    return;
+  }
+  try {
+    writeFileSync(dtsPath, generated.text, "utf8");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: failed to write '${displayPath(dtsPath)}': ${msg}`);
+    process.exit(1);
+  }
+  const plural = generated.exports === 1 ? "" : "s";
+  console.log(`wrote ${displayPath(dtsPath)} (${generated.exports} declaration${plural})`);
+  if (generated.skipped.length > 0) {
+    console.log(`note: skipped ${generated.skipped.join(", ")}`);
+  }
 }
 
 /**
@@ -1062,8 +1116,8 @@ async function runCommand(): Promise<void> {
     const { input, flags, values } = parseArgs(
       "build",
       args.slice(1),
-      ["-o", "--diagnostics", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: -o <out.wasm>, --diagnostics json, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      ["-o", "--diagnostics", "--dts", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: -o <out.wasm>, --diagnostics json, --dts, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
       ["-o", "--diagnostics", ...BUILD_VALUE_FLAGS],
       false,
       true,
@@ -1074,15 +1128,23 @@ async function runCommand(): Promise<void> {
     // project's target directory. `-o` still names the output explicitly.
     let wasm: Uint8Array<ArrayBufferLike>;
     let output: string;
+    // The resolved build options, kept for the module name the generated
+    // declarations' header may carry.
+    let buildOpts: EmitOptions;
+    // Declarations are wanted when the flag says so or the manifest's
+    // [build] section opted in — either one is enough; there is no --no-dts.
+    let wantDts: boolean;
     if (input === "") {
       const manifest = enclosingManifest(cmd);
-      wasm = compileManifestEntry(manifest, resolveBuildOptions(manifest.build, overrides), json).result.wasm!;
+      buildOpts = resolveBuildOptions(manifest.build, overrides);
+      wasm = compileManifestEntry(manifest, buildOpts, json).result.wasm!;
       output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
+      wantDts = flags.has("--dts") || manifest.build.dts === true;
     } else {
       output = values.get("-o") ?? "out.wasm";
       const source = readSource(input);
-      const build = resolveBuildOptions(undefined, overrides);
-      const project = compileProject(source, { path: input, resolve: diskResolver(), build });
+      buildOpts = resolveBuildOptions(undefined, overrides);
+      const project = compileProject(source, { path: input, resolve: diskResolver(), build: buildOpts });
       const result = project.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, project.modules, input);
@@ -1094,6 +1156,7 @@ async function runCommand(): Promise<void> {
         process.exit(1);
       }
       wasm = result.wasm;
+      wantDts = flags.has("--dts");
     }
     try {
       mkdirSync(dirname(output), { recursive: true });
@@ -1104,6 +1167,7 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     console.log(`wrote ${displayPath(output)} (${wasm.length} bytes)`);
+    if (wantDts) writeBuildDeclarations(wasm, output, buildOpts.moduleName);
     process.exit(0);
   }
 
@@ -1557,10 +1621,8 @@ async function runCommand(): Promise<void> {
       true,
     );
     const manifest = enclosingManifest(cmd);
-    const project = compileManifestEntry(
-      manifest,
-      resolveBuildOptions(manifest.build, buildFlagOverrides(flags, values)),
-    );
+    const buildOpts = resolveBuildOptions(manifest.build, buildFlagOverrides(flags, values));
+    const project = compileManifestEntry(manifest, buildOpts);
     const wasm = project.result.wasm!;
 
     // The archive: the compiled module, the manifest, and exactly the sources
@@ -1569,6 +1631,21 @@ async function runCommand(): Promise<void> {
       { name: `${manifest.name}.wasm`, data: wasm },
       { name: "rho.toml", data: new Uint8Array(readFileSync(manifest.filePath)) },
     ];
+    // dts = true: the declarations travel with the module, generated fresh
+    // from the module just compiled — never a stale file from target/.
+    // A module with nothing to declare contributes no entry.
+    if (manifest.build.dts === true) {
+      const generated = generateDeclarations(
+        wasm,
+        buildOpts.moduleName !== undefined ? { moduleName: buildOpts.moduleName } : undefined,
+      );
+      if (generated !== undefined && generated.exports > 0) {
+        entries.push({
+          name: `${manifest.name}.d.ts`,
+          data: new Uint8Array(Buffer.from(generated.text, "utf8")),
+        });
+      }
+    }
     const seen = new Set<string>(["rho.toml", `${manifest.name}.wasm`]);
     for (const module of project.modules) {
       const absolute = resolve(process.cwd(), module.path);

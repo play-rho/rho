@@ -40,6 +40,12 @@ export interface BuildConfig {
   depthLimit?: number;
   /** The module's name, written into the wasm `name` section; absent: none written. */
   moduleName?: string;
+  /**
+   * Generate TypeScript declarations next to the module: `rho build` writes
+   * `<output>.d.ts` from the module's `rho_abi` section, and `rho package`
+   * ships the declarations in the archive. Absent or false: none.
+   */
+  dts?: boolean;
 }
 
 /** The parsed rho.toml, with defaults filled in and paths made absolute. */
@@ -248,9 +254,16 @@ function parseBuildSection(filePath: string, table: Record<string, TomlValue | u
         );
       }
       build.depthLimit = value;
+    } else if (key === "dts") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${filePath}: 'dts' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.dts = value;
     } else {
       throw new ManifestError(
-        `${filePath}: unknown '[build]' key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name`,
+        `${filePath}: unknown '[build]' key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts`,
       );
     }
   }
@@ -332,6 +345,9 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# depth-limit = 5000",
       "# The module's name, written into the wasm name section for profilers.",
       '# module-name = "hello"',
+      "# Write TypeScript declarations for the module's exported functions next",
+      "# to it (<name>.d.ts); rho package ships them in the archive.",
+      "# dts = false",
       "",
     ].join("\n"),
     [join("src", "main.rho")]: [

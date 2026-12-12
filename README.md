@@ -340,6 +340,19 @@ The law:
   extern nothing calls contributes none, which keeps the import section to what the
   module's behavior justifies.
 
+The module's export surface travels in the binary too: every module carries a `rho_abi`
+custom section with the ABI version, the compiler version, and each export's scalar
+signature in rho's own spellings. `rho build --dts` (or `dts = true` in the manifest's
+`[build]`) turns that section into TypeScript declarations beside the module — the output
+path with its extension replaced by `.d.ts` — one `export declare function` per exported
+`pub fn`, each exactly typed by the boundary mapping: `i32`, `f32`, `f64` and `byte` are
+`number`, `i64` is `bigint`, `bool` is `boolean`, and a unit result is `void`. The output
+compiles under `strict` and contains no `any`. Nothing else is declared yet, deliberately:
+`memory`, the leak counter, `main` and the `_start` wrapper are the module's own plumbing,
+not its library API, and richer signatures — strings, structs, collections — wait for the
+interop layer (the checker rejects them at the boundary today). `rho package` ships the
+declarations in the archive when `dts = true`.
+
 ## Status
 
 Works today:
@@ -530,7 +543,7 @@ it moves.
 
 | Command | Does |
 | --- | --- |
-| `rho build [<file.rho>] [-o <out.wasm>]` | Compile to a WebAssembly binary |
+| `rho build [<file.rho>] [-o <out.wasm>] [--dts]` | Compile to a WebAssembly binary; `--dts` also writes TypeScript declarations beside it |
 | `rho check <file.rho>` | Type-check without emitting a module |
 | `rho run [<file.rho>] [--wasmtime]` | Compile and run `main()` |
 | `rho test [paths...] [--list] [--wasmtime]` | Run `*.test.rho` files and check their headers |
@@ -562,14 +575,15 @@ scaffolds a hello-world project — `rho.toml`, `src/main.rho`, a `.gitignore` f
 refusing a non-empty directory without `--force`, and even `--force` only ever adds the
 missing scaffold files. Inside a project:
 
-- `rho build` writes the module to `target/<name>/<name>.wasm` (`-o` overrides the path).
+- `rho build` writes the module to `target/<name>/<name>.wasm` (`-o` overrides the path), and
+  with `--dts` (or `dts = true` in `[build]`) a `<name>.d.ts` beside it.
 - `rho run` builds the entry and runs the built module; the manifest is found by walking up,
   so any subdirectory of the project works.
 - `rho test` searches the whole project for `*.test.rho` files, rooted at the manifest.
 - `rho package` writes `target/package/<name>-<version>.zip` holding the compiled module,
-  the manifest, and exactly the sources that produced it. The archive is deterministic:
-  entries are sorted, stored uncompressed with a fixed timestamp, so two runs of the same
-  sources produce byte-identical zips.
+  the manifest, and exactly the sources that produced it — plus the declarations when
+  `dts = true`. The archive is deterministic: entries are sorted, stored uncompressed with
+  a fixed timestamp, so two runs of the same sources produce byte-identical zips.
 
 Beyond the showcased examples, `demo/` carries verified command-line tools written in rho —
 the JSON tool, a rho tokenizer, a CSV-to-JSON converter and an INI parser — covered in
