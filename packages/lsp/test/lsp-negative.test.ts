@@ -1,0 +1,473 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { PassThrough } from "node:stream";
+import {
+  CompletionItemKind,
+  LspServer,
+  applyContentChanges,
+  defaultStaticCompletions,
+  positionToOffset,
+  spanToRange,
+  type CompletionItem,
+  type Hover,
+  type LspLocation,
+  type LspPosition,
+  type PublishDiagnosticsParams,
+} from "../src/handlers.js";
+import {
+  ContentLengthParser,
+  JSON_RPC_ERROR_CODES,
+  StdioTransport,
+  encodeMessage,
+  type JsonRpcMessage,
+  type JsonRpcResponse,
+} from "../src/transport.js";
+
+/**
+ * LSP edge positions and refusal paths the main suite never exercises:
+ * offsets at the end of a CRLF line and in empty documents, incremental
+ * range edits (UTF-16 semantics pinned at every boundary), didSave, missing
+ * params, the never-hovered declaration kinds, transport error events, and
+ * the writer's error framing. Positions are UTF-16 code units, pinned at
+ * multi-byte characters.
+ */
+
+function createServer(): LspServer {
+  return new LspServer({
+    sendNotification: () => {},
+    onExit: () => {},
+  });
+}
+
+function request(server: LspServer, method: string, params?: unknown): JsonRpcResponse | undefined {
+  const msg: JsonRpcMessage =
+    params !== undefined
+      ? { jsonrpc: "2.0" as const, id: 7, method, params }
+      : { jsonrpc: "2.0" as const, id: 7, method };
+  return server.handleMessage(msg);
+}
+
+function notify(server: LspServer, method: string, params: unknown): void {
+  server.handleMessage({ jsonrpc: "2.0" as const, method, params });
+}
+
+const FIXTURE_URI = "file:///workspace/edge.rho";
+const FIXTURE = [
+  "struct Point {",
+  "  x: i32,",
+  "  y: i32,",
+  "}",
+  "",
+  "enum Color {",
+  "  Red,",
+  "  Green(i32),",
+  "}",
+  "",
+  "trait Shape {",
+  "  fn area(self) -> i32",
+  "}",
+  "",
+  "fn area_at(p: Point) -> i32 {",
+  "  p.x + p.y",
+  "}",
+].join("\n");
+
+interface HarnessLike {
+  server: LspServer;
+  notifications: Array<{ method: string; params: unknown }>;
+  lastDiagnostics: (uri: string) => PublishDiagnosticsParams | undefined;
+}
+
+function harness(): HarnessLike {
+  const notifications: Array<{ method: string; params: unknown }> = [];
+  const server = new LspServer({
+    sendNotification: (method, params) => {
+      notifications.push({ method, params });
+    },
+    onExit: () => {},
+  });
+  notify(server, "initialize", { capabilities: {} });
+  return {
+    server,
+    notifications,
+    lastDiagnostics(uri: string): PublishDiagnosticsParams | undefined {
+      for (let i = notifications.length - 1; i >= 0; i--) {
+        const n = notifications[i]!;
+        if (n.method === "textDocument/publishDiagnostics") {
+          const p = n.params as PublishDiagnosticsParams;
+          if (p.uri === uri) return p;
+        }
+      }
+      return undefined;
+    },
+  };
+}
+
+function open(server: LspServer, uri: string, text: string): void {
+  notify(server, "textDocument/didOpen", {
+    textDocument: { uri, languageId: "rho", version: 1, text },
+  });
+}
+
+/** The 0-based position of `needle`'s first occurrence at or after `from`. */
+function posOf(source: string, needle: string, from = 0): LspPosition {
+  const offset = source.indexOf(needle, from);
+  assert.ok(offset >= 0, `fixture must contain '${needle}'`);
+  const lines = source.slice(0, offset).split("\n");
+  return { line: lines.length - 1, character: lines[lines.length - 1]!.length };
+}
+
+describe("position mapping edge cases (UTF-16 semantics)", () => {
+  it("clamps a position past the end of a CRLF line, ignoring the \\r", () => {
+    const src = "fn f() -> i32 {\r\n  42\r\n}\r\n";
+    // Line 1 is "  42" followed by \r\n: the \r must not count as line
+    // content, so a huge character clamps to the offset of the \r.
+    const offset = positionToOffset(src, { line: 1, character: 500 });
+    // The clamp lands on the \r: line content is "  42" and the CR is not
+    // addressable content, so the offset is exactly where "42" ends.
+    assert.equal(src.slice(offset - 2, offset), "42");
+    assert.equal(src[offset], "\r");
+    // Exactly at the line end (character 4 = after "42") also lands before \r.
+    assert.equal(positionToOffset(src, { line: 1, character: 4 }), src.indexOf("42") + 2);
+  });
+
+  it("maps positions in an empty document", () => {
+    assert.equal(positionToOffset("", { line: 0, character: 0 }), 0);
+    // Any position past the end clamps to 0.
+    assert.equal(positionToOffset("", { line: 0, character: 9 }), 0);
+    assert.equal(positionToOffset("", { line: 12, character: 0 }), 0);
+  });
+
+  it("clamps positions past the last line and past the document end", () => {
+    const src = "fn f() -> i32 {\n  0\n}";
+    assert.equal(positionToOffset(src, { line: 99, character: 0 }), src.length);
+    assert.equal(positionToOffset(src, { line: 2, character: 99 }), src.length);
+  });
+
+  it("round-trips a position at each boundary around an astral character", () => {
+    // "🙂" is 4 UTF-8 bytes / 2 UTF-16 code units. Both halves of the
+    // surrogate pair must resolve to the same source offset: LSP clients
+    // address either the lead or the trail unit when clicking the glyph.
+    const src = 'fn f() -> i32 {\n  let s = "a🙂b";\n  0\n}';
+    const aOffset = src.indexOf("a");
+    // JS string indices ARE UTF-16 code units: the emoji occupies two of
+    // them (12 and 13), 'b' sits at unit 14.
+    const smileOffset = aOffset + 1;
+    const bOffset = smileOffset + 2;
+    // UTF-16 columns: '"' is 10, 'a' is 11, the emoji occupies 11..12
+    // end-exclusive, 'b' is 13.
+    assert.equal(positionToOffset(src, { line: 1, character: 11 }), aOffset);
+    assert.equal(positionToOffset(src, { line: 1, character: 12 }), smileOffset);
+    assert.equal(positionToOffset(src, { line: 1, character: 13 }), smileOffset + 1, "the trail surrogate unit addresses its own string index");
+    assert.equal(positionToOffset(src, { line: 1, character: 14 }), bOffset);
+    assert.equal(src[bOffset], "b");
+    assert.deepEqual(spanToRange(src, { start: smileOffset, end: bOffset }), {
+      start: { line: 1, character: 12 },
+      end: { line: 1, character: 14 },
+    });
+  });
+});
+
+describe("incremental didChange (range edits)", () => {
+  it("applies a range edit at the document start", () => {
+    const src = "fn f() -> i32 {\n  0\n}";
+    const updated = applyContentChanges(src, [
+      { range: { start: { line: 0, character: 3 }, end: { line: 0, character: 4 } }, text: "g" },
+    ]);
+    assert.equal(updated, "fn g() -> i32 {\n  0\n}");
+    const atZero = applyContentChanges("abc", [
+      { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, text: "!" },
+    ]);
+    assert.equal(atZero, "!bc");
+  });
+
+  it("applies a range edit at the document end and a full-line delete", () => {
+    const src = "fn f() -> i32 {\n  0\n}";
+    const endEdit = applyContentChanges(src, [
+      { range: { start: { line: 2, character: 1 }, end: { line: 2, character: 1 } }, text: "// tail" },
+    ]);
+    assert.equal(endEdit, "fn f() -> i32 {\n  0\n}// tail");
+    const lineDelete = applyContentChanges(src, [
+      { range: { start: { line: 1, character: 0 }, end: { line: 2, character: 0 } }, text: "" },
+    ]);
+    assert.equal(lineDelete, "fn f() -> i32 {\n}");
+  });
+
+  it("keeps UTF-16 semantics when an edit range crosses an astral character", () => {
+    const src = 'fn f() -> i32 {\n  let s = "🙂";\n  0\n}';
+    // Delete the emoji by addressing its two UTF-16 units (columns 10..12).
+    const updated = applyContentChanges(src, [
+      { range: { start: { line: 1, character: 11 }, end: { line: 1, character: 13 } }, text: "" },
+    ]);
+    assert.equal(updated, 'fn f() -> i32 {\n  let s = "";\n  0\n}');
+    // Replace it with plain ASCII: the byte count changes, the columns do not.
+    const replaced = applyContentChanges(src, [
+      { range: { start: { line: 1, character: 11 }, end: { line: 1, character: 13 } }, text: "XY" },
+    ]);
+    assert.equal(replaced, 'fn f() -> i32 {\n  let s = "XY";\n  0\n}');
+  });
+
+  it("republishes diagnostics after an incremental range edit fixes a type error", () => {
+    const h = harness();
+    const uri = FIXTURE_URI;
+    open(h.server, uri, "fn f() -> i32 {\n  let x: i32 = true;\n  x\n}");
+    assert.ok((h.lastDiagnostics(uri)?.diagnostics.length ?? 0) > 0);
+    notify(h.server, "textDocument/didChange", {
+      textDocument: { uri, version: 2 },
+      contentChanges: [
+        { range: { start: { line: 1, character: 15 }, end: { line: 1, character: 19 } }, text: "false" },
+      ],
+    });
+    const after = h.lastDiagnostics(uri)?.diagnostics ?? [];
+    assert.equal(after.length, 1, "still a type error, now against bool");
+    notify(h.server, "textDocument/didChange", {
+      textDocument: { uri, version: 3 },
+      contentChanges: [
+        { range: { start: { line: 1, character: 15 }, end: { line: 1, character: 20 } }, text: "42" },
+      ],
+    });
+    assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics, []);
+  });
+
+  it("didSave with text re-analyzes the saved contents", () => {
+    const h = harness();
+    const uri = FIXTURE_URI;
+    open(h.server, uri, "fn f() -> i32 {\n  0\n}");
+    notify(h.server, "textDocument/didSave", {
+      textDocument: { uri, version: 2 },
+      text: "fn f() -> i32 {\n  let x: i32 = true;\n  x\n}",
+    });
+    const published = h.lastDiagnostics(uri);
+    assert.ok(published !== undefined);
+    assert.equal(published.diagnostics.length, 1);
+    assert.match(published.diagnostics[0]!.message, /expected 'i32', found 'bool'/);
+    // didSave without params or without text is a no-op, not a crash.
+    notify(h.server, "textDocument/didSave", {});
+    notify(h.server, "textDocument/didSave", { textDocument: { uri } });
+  });
+});
+
+describe("hover and definition on never-covered declaration kinds", () => {
+  it("hovers a struct field declaration with its resolved layout type", () => {
+    const h = harness();
+    open(h.server, FIXTURE_URI, FIXTURE);
+    const resp = request(h.server, "textDocument/hover", {
+      textDocument: { uri: FIXTURE_URI },
+      position: posOf(FIXTURE, "x: i32"),
+    });
+    assert.ok(resp !== undefined && resp.result !== null, "hover on 'x' must resolve");
+    const hover = resp.result as Hover;
+    assert.match(hover.contents.value, /\(field\) Point\.x: i32/);
+  });
+
+  it("hovers a second field declaration and an enum variant declaration", () => {
+    const h = harness();
+    open(h.server, FIXTURE_URI, FIXTURE);
+    assert.deepEqual(h.lastDiagnostics(FIXTURE_URI)?.diagnostics, [], "fixture must parse clean");
+    const mutField = request(h.server, "textDocument/hover", {
+      textDocument: { uri: FIXTURE_URI },
+      position: posOf(FIXTURE, "y: i32"),
+    })!.result as Hover;
+    assert.match(mutField.contents.value, /\(field\) Point\.y: i32/);
+
+    const variant = request(h.server, "textDocument/hover", {
+      textDocument: { uri: FIXTURE_URI },
+      position: posOf(FIXTURE, "Red"),
+    })!.result as Hover;
+    assert.match(variant.contents.value, /Color::Red/);
+  });
+
+  it("hovers a fn declaration's own name", () => {
+    const h = harness();
+    open(h.server, FIXTURE_URI, FIXTURE);
+    const resp = request(h.server, "textDocument/hover", {
+      textDocument: { uri: FIXTURE_URI },
+      position: posOf(FIXTURE, "area_at"),
+    });
+    assert.ok(resp !== undefined && resp.result !== null);
+    const hover = resp.result as Hover;
+    assert.match(hover.contents.value, /fn area_at\(p: Point\) -> i32/);
+  });
+
+  it("returns null for requests with missing params or an unknown document", () => {
+    const h = harness();
+    open(h.server, FIXTURE_URI, FIXTURE);
+    const noParams = request(h.server, "textDocument/hover", undefined);
+    assert.ok(noParams !== undefined && noParams.result === null);
+    const noPosition = request(h.server, "textDocument/definition", {
+      textDocument: { uri: FIXTURE_URI },
+    });
+    assert.ok(noPosition !== undefined && noPosition.result === null);
+    const unknownDoc = request(h.server, "textDocument/hover", {
+      textDocument: { uri: "file:///workspace/gone.rho" },
+      position: { line: 0, character: 0 },
+    });
+    assert.ok(unknownDoc !== undefined && unknownDoc.result === null);
+  });
+
+  it("goes to definition for a struct name, an enum variant, and a struct-literal field", () => {
+    const h = harness();
+    open(h.server, FIXTURE_URI, FIXTURE);
+    const useStruct =
+      FIXTURE + "\n" + "fn use_it() -> i32 {\n  let p = Point { x: 1, y: 2 };\n  let c = Color::Green(3);\n  p.x + p.y + match c { Green(v) => v, Red => 0 }\n}\n";
+    const uri2 = "file:///workspace/uses.rho";
+    open(h.server, uri2, useStruct);
+    // "Point" in the struct literal (its first use after the declaration).
+    const defStruct = request(h.server, "textDocument/definition", {
+      textDocument: { uri: uri2 },
+      position: posOf(useStruct, "Point {", FIXTURE.length),
+    });
+    assert.ok(defStruct !== undefined && defStruct.result !== null);
+    const loc = defStruct.result as LspLocation;
+    assert.equal(loc.uri, uri2);
+    assert.deepEqual(loc.range.start, { line: 0, character: 7 });
+
+    // "Green" in Color::Green(...) usage.
+    const defVariant = request(h.server, "textDocument/definition", {
+      textDocument: { uri: uri2 },
+      position: posOf(useStruct, "Green(3)"),
+    });
+    assert.ok(defVariant !== undefined && defVariant.result !== null);
+    assert.deepEqual((defVariant.result as LspLocation).range.start, { line: 7, character: 2 });
+
+    // The literal's field name "y".
+    const defField = request(h.server, "textDocument/definition", {
+      textDocument: { uri: uri2 },
+      position: posOf(useStruct, "y: 2"),
+    });
+    assert.ok(defField !== undefined && defField.result !== null);
+    assert.deepEqual((defField.result as LspLocation).range.start, { line: 2, character: 2 });
+  });
+
+  it("exposes a stored document via getDocument", () => {
+    const h = harness();
+    open(h.server, FIXTURE_URI, FIXTURE);
+    const doc = (h.server as unknown as { getDocument: (uri: string) => { text: string } | undefined }).getDocument(
+      FIXTURE_URI,
+    );
+    assert.ok(doc !== undefined);
+    assert.equal(doc.text, FIXTURE);
+    assert.equal(
+      (h.server as unknown as { getDocument: (uri: string) => unknown }).getDocument("file:///gone.rho"),
+      undefined,
+    );
+  });
+});
+
+describe("completion corners", () => {
+  it("defaultStaticCompletions offers every built-in type and function", () => {
+    const items: CompletionItem[] = defaultStaticCompletions();
+    assert.ok(items.length >= 20);
+    const labels = new Set(items.map((i) => i.label));
+    for (const expected of ["Array", "Map", "Set", "bytes_new", "str_chars"]) {
+      assert.ok(labels.has(expected), `default completions should offer '${expected}'`);
+    }
+    for (const item of items) {
+      assert.ok(
+        item.kind === CompletionItemKind.Class ||
+          item.kind === CompletionItemKind.Function ||
+          item.kind === CompletionItemKind.Keyword,
+        `unexpected completion kind ${item.kind} for '${item.label}'`,
+      );
+    }
+  });
+
+  it("completes a tuple receiver's positional fields mid-edit, types unknown", () => {
+    const h = harness();
+    // Mid-edit: the binding was just written as a tuple literal, so the
+    // labels exist and the element types are not resolved yet.
+    const uri = "file:///workspace/tuple.rho";
+    open(h.server, uri, "fn f() -> i32 {\n  let t = (1, \"a\", true);\n  t.\n}");
+    const resp = request(h.server, "textDocument/completion", {
+      textDocument: { uri },
+      position: { line: 2, character: 4 },
+    });
+    assert.ok(resp !== undefined && resp.result !== null);
+    const items = (Array.isArray(resp.result) ? resp.result : (resp.result as { items: CompletionItem[] }).items) as CompletionItem[];
+    const labels = items.map((i) => i.label);
+    assert.ok(labels.includes("0") && labels.includes("1") && labels.includes("2"), JSON.stringify(labels));
+    const one = items.find((i) => i.label === "1")!;
+    assert.match(one.detail ?? "", /\.1/);
+  });
+});
+
+describe("transport error events and writer framing", () => {
+  it("reports a valid-JSON but non-JSON-RPC message object as INVALID_REQUEST", () => {
+    const parser = new ContentLengthParser();
+    const body = Buffer.from("[1,2,3]", "utf8");
+    const events = parser.push(
+      Buffer.concat([Buffer.from(`Content-Length: ${body.byteLength}\r\n\r\n`, "ascii"), body]),
+    );
+    assert.equal(events.length, 1);
+    assert.equal(events[0]!.kind, "error");
+    if (events[0]!.kind === "error") {
+      assert.equal(events[0]!.code, JSON_RPC_ERROR_CODES.INVALID_REQUEST);
+      assert.match(events[0]!.message, /Invalid JSON-RPC 2.0 message object/);
+    }
+    // A bare string body is the same refusal.
+    const strBody = Buffer.from('"hello"', "utf8");
+    const events2 = parser.push(
+      Buffer.concat([Buffer.from(`Content-Length: ${strBody.byteLength}\r\n\r\n`, "ascii"), strBody]),
+    );
+    assert.equal(events2[0]!.kind, "error");
+  });
+
+  it("parser.reset() drops a half-buffered message", () => {
+    const parser = new ContentLengthParser();
+    const msg: JsonRpcMessage = { jsonrpc: "2.0", id: 1, method: "shutdown" };
+    const frame = encodeMessage(msg);
+    assert.equal(parser.push(frame.subarray(0, 5)).length, 0);
+    assert.ok(parser.pendingBytes() > 0);
+    parser.reset();
+    assert.equal(parser.pendingBytes(), 0);
+    // After the reset the earlier bytes are gone; the same frame parses whole.
+    const events = parser.push(frame);
+    assert.equal(events.length, 1, "the reset dropped the partial header");
+  });
+
+  it("a parse error without a callback goes out as an error response with null id; with one, the callback wins", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const chunks: Buffer[] = [];
+    output.on("data", (c: Buffer) => chunks.push(c));
+    const transport = new StdioTransport(input, output);
+    const parseErrors: Array<{ code: number; message: string }> = [];
+    transport.listen({
+      onMessage: () => {},
+      onParseError: (code, message) => {
+        parseErrors.push({ code, message });
+      },
+    });
+    const bad = Buffer.from("{not-json", "utf8");
+    input.write(Buffer.concat([Buffer.from(`Content-Length: ${bad.byteLength}\r\n\r\n`, "ascii"), bad]));
+    input.end();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(parseErrors.length, 1);
+    assert.equal(parseErrors[0]!.code, JSON_RPC_ERROR_CODES.PARSE_ERROR);
+    assert.equal(chunks.length, 0, "the callback suppresses the default error frame");
+    transport.close();
+  });
+});
+
+describe("server parse-error plumbing", () => {
+  it("an unparseable frame through the whole server comes back as a JSON-RPC error with null id", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const chunks: Buffer[] = [];
+    output.on("data", (c: Buffer) => chunks.push(c));
+    const server = new LspServer({
+      sendNotification: () => {},
+      onExit: () => {},
+    });
+    const transport = new StdioTransport(input, output);
+    transport.listen({ onMessage: (m) => server.handleMessage(m) });
+    const bad = Buffer.from("{oops", "utf8");
+    input.write(Buffer.concat([Buffer.from(`Content-Length: ${bad.byteLength}\r\n\r\n`, "ascii"), bad]));
+    input.end();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const text = Buffer.concat(chunks).toString("utf8");
+    assert.match(text, /"id":null/);
+    assert.match(text, new RegExp(`"code":${JSON_RPC_ERROR_CODES.PARSE_ERROR}`));
+    transport.close();
+  });
+});

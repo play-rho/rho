@@ -1,0 +1,272 @@
+// std malformed-input driver: json, csv, ini and wav fed truncated, BOM'd,
+// CRLF, duplicate-key, huge and hand-corrupted inputs. Every unit must
+// report a positioned error (or its documented normalization) instead of
+// trapping; JS asserts the exact stdout lines. Complements the happy-path
+// drivers (json_api, csv_api, ini_api, wav_api) with the failure modes.
+import "../json.rho";
+
+import "../csv.rho";
+
+import "../ini.rho";
+
+import "../wav.rho";
+
+// Render Bytes on one line: printable ASCII as-is, \n and \t as escapes,
+// everything else as \xXX (so no failure mode hides behind an unprintable
+// byte).
+fn show(b: Bytes) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    let c = b.get(i);
+    if c >= 0x20 && c < 0x7F {
+      out = out + "${c as byte as char}";
+    } else {
+      if c == 0x0A {
+        out = out + "\\n";
+      } else {
+        if c == 0x09 {
+          out = out + "\\t";
+        } else {
+          let hi = c >> 4 & 0xF;
+          let lo = c & 0xF;
+          out = out + "\\x${hexDigit(hi)}${hexDigit(lo)}";
+        }
+      }
+    }
+    i += 1;
+  }
+  out
+}
+
+fn hexDigit(v: i32) -> string {
+  if v < 10 {
+    "${(0x30 + v) as byte as char}"
+  } else {
+    "${(0x61 + v - 10) as byte as char}"
+  }
+}
+
+// Build document bytes from a source string (ASCII fixtures plus \xNN
+// spellings cover everything the driver needs).
+fn doc(s: string) -> Bytes {
+  let b = bytes_new();
+  for c in s {
+    b.push(c as i32);
+  }
+  b
+}
+
+fn hxv(c: i32) -> i32 {
+  if c >= 0x61 {
+    c - 0x57
+  } else {
+    if c >= 0x41 {
+      c - 0x37
+    } else {
+      c - 0x30
+    }
+  }
+}
+
+// Binary fixture from a hex string (used for the hand-built WAV files).
+fn hx(s: string) -> Bytes {
+  let b = bytes_new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i + 1 < s.len() {
+    b.push(hxv(cs.get(i) as i32) << 4 | hxv(cs.get(i + 1) as i32));
+    i += 2;
+  }
+  b
+}
+
+fn cat(a: Bytes, b: Bytes) -> Bytes {
+  let out = bytes_new();
+  let mut i = 0;
+  while i < a.len() {
+    out.push(a.get(i));
+    i += 1;
+  }
+  i = 0;
+  while i < b.len() {
+    out.push(b.get(i));
+    i += 1;
+  }
+  out
+}
+
+fn repeat(text: string, n: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < n {
+    out = out + text;
+    i += 1;
+  }
+  out
+}
+
+fn nest(n: i32) -> string {
+  repeat("[", n) + "1" + repeat("]", n)
+}
+
+// --- json ----------------------------------------------------------------
+
+fn jrep(b: Bytes) -> string {
+  match json::parse(b) {
+    Result::Ok(v) => "ok ${show(json::serialize(v))}",
+    Result::Err(e) => "ERR ${json::errMsg(e)}@${json::errPos(e)}",
+  }
+}
+
+// --- csv -----------------------------------------------------------------
+
+fn crep(src: Bytes) -> string {
+  match csv::parse(src) {
+    Result::Ok(p) => {
+      let mut out = "ok r=${csv::recordCount(p)}";
+      let mut r = 0;
+      while r < csv::recordCount(p) {
+        out = out + " [";
+        let mut f = 0;
+        while f < csv::fieldCount(p, r) {
+          if f > 0 {
+            out = out + ",";
+          }
+          out = out + show(csv::fieldBytes(src, p, r, f));
+          f += 1;
+        }
+        out = out + "]";
+        r += 1;
+      }
+      out
+    },
+    Result::Err(e) => "ERR ${e.line}:${e.col}: ${e.msg}",
+  }
+}
+
+// --- ini -----------------------------------------------------------------
+
+fn irep(src: Bytes) -> string {
+  match ini::parse(src) {
+    Result::Ok(p) => "ok ${show(ini::writeJson(src, p))}",
+    Result::Err(e) => "ERR ${e.line}:${e.col}: ${e.msg}",
+  }
+}
+
+// --- wav -----------------------------------------------------------------
+
+fn wrep(b: Bytes) -> string {
+  match wav::read(b) {
+    Result::Ok(d) => "ok ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${wav::frameCount(d)}",
+    Result::Err(e) => "ERR ${e.msg}@${e.pos}",
+  }
+}
+
+// Copy of `b` with byte `i` replaced by `v` (one corruption at a time).
+fn patch(b: Bytes, i: i32, v: i32) -> Bytes {
+  let out = bytes_new();
+  let mut k = 0;
+  while k < b.len() {
+    if k == i {
+      out.push(v);
+    } else {
+      out.push(b.get(k));
+    }
+    k += 1;
+  }
+  out
+}
+
+// Copy of `b` with the little-endian u32 at `i` replaced by `v`.
+fn patch4(b: Bytes, i: i32, v: i32) -> Bytes {
+  patch(patch(patch(patch(b, i, v & 0xFF), i + 1, v >> 8 & 0xFF), i + 2, v >> 16 & 0xFF), i + 3, v >> 24 & 0x7F)
+}
+
+// Copy of `b` with the little-endian u16 at `i` replaced by `v`.
+fn patch2(b: Bytes, i: i32, v: i32) -> Bytes {
+  patch(patch(b, i, v & 0xFF), i + 1, v >> 8 & 0xFF)
+}
+
+// The bytes of `b` past index `n` (a truncated file).
+fn cutFrom(b: Bytes, n: i32) -> Bytes {
+  let out = bytes_new();
+  let mut k = 0;
+  while k < n {
+    out.push(b.get(k));
+    k += 1;
+  }
+  out
+}
+
+// A canonical 8-bit mono file: RIFF/fmt(16)/data(2 bytes: 2 samples).
+fn baseWav() -> Bytes {
+  let samples = array_new();
+  samples.push(100);
+  samples.push(-100);
+  wav::write(8000, 1, 8, samples)
+}
+
+fn main() -> i32 {
+  // --- json: truncation, trailing comma, duplicate keys, BOM, escapes ---
+  println("j1=${jrep(doc("{\"a\":}"))}");
+  println("j2=${jrep(doc("[1,2"))}");
+  println("j3=${jrep(doc("[1,]"))}");
+  println("j4=${jrep(doc("{\"b\":1,\"a\":2,\"a\":3}"))}");
+  println("j5=${jrep(cat(hx("efbbbf"), doc("1")))}");
+  println("j6=${jrep(doc("\"ab"))}");
+  println("j7=${jrep(doc("\"\\q\""))}");
+  println("j8=${jrep(doc("\"\\ud800\""))}");
+  println("j9=${jrep(doc("1e400"))}");
+  println("j10=${jrep(doc("nul"))}");
+  println("j11=${jrep(doc(nest(600)))}");
+  println("j12=${jrep(bytes_new())}");
+
+  // --- csv: BOM, raw CRLF (a lone \r is data), strictness, counts -------
+  println("c1=${crep(cat(hx("efbbbf"), doc("a,b\n1,2\n")))}");
+  println("c2=${crep(doc("a,b\r\n1,2\r\n"))}");
+  println("c3=${crep(doc("a\"b\n"))}");
+  println("c4=${crep(doc("a,b\n1\n"))}");
+  println("c5=${crep(doc("a,\"b\n"))}");
+  println("c6=${crep(bytes_new())}");
+  println("c7=${crep(doc("a,\n"))}");
+  println("c8=${crep(doc("a\n\n1\n"))}");
+  println("c9=${crep(doc("x," + repeat("y", 3000) + "\n"))}");
+
+  // --- ini: CRLF, duplicate keys, missing '=', quote discipline, BOM ----
+  println("i1=${irep(doc("[s]\r\nk=v\r\n"))}");
+  println("i2=${irep(doc("[s]\nk=1\nk=2\n"))}");
+  println("i3=${irep(doc("[s]\nk\n"))}");
+  println("i4=${irep(doc("k=\"v\" x\n"))}");
+  println("i5=${irep(doc("k=v\n[s]\na=b\n"))}");
+  println("i6=${irep(cat(hx("efbbbf"), doc("[s]\nk=v\n")))}");
+  println("i7=${irep(doc("[s]\nk=1\n[t]\nx=1\n[s]\nk=3\n"))}");
+  println("i8=${irep(doc("[s]\nk=" + repeat("v", 3000) + "\n"))}");
+
+  // --- wav: every documented refusal, on a canonical file ---------------
+  let w = baseWav();
+  println("wlen=${w.len()}");
+  println("w1=${wrep(w)}");
+  println("w2=${wrep(bytes_new())}");
+  println("w3=${wrep(cutFrom(w, 8))}");
+  println("w4=${wrep(patch(w, 0, 0x58))}");
+  println("w5=${wrep(patch(w, 8, 0x58))}");
+  println("w6=${wrep(patch4(w, 4, 0x7FFFFFFF))}");
+  println("w7=${wrep(patch4(w, 4, 0))}");
+  println("w8=${wrep(patch4(w, 40, 0x7FFFFFFF))}");
+  println("w9=${wrep(patch4(w, 16, 8))}");
+  println("w10=${wrep(patch2(w, 20, 3))}");
+  println("w11=${wrep(patch2(w, 22, 0))}");
+  println("w12=${wrep(patch2(w, 22, 9))}");
+  println("w13=${wrep(patch4(w, 24, 0))}");
+  println("w14=${wrep(patch2(w, 32, 99))}");
+  println("w15=${wrep(patch4(w, 28, 0))}");
+  println("w16=${wrep(patch2(w, 34, 7))}");
+  println("w17=${wrep(cat(w, doc("x")))}");
+  // Hand-built: stereo 8-bit whose declared data size (3) is not a whole
+  // number of frames (2 channels, 1 byte each) — truncated sample data.
+  println("w18=${wrep(hx("524946462700000057415645666d74201000000001000200" + "401f0000803e0000020008006461746103000000010280"))}");
+  // Hand-built: a well-formed header with no data chunk at all.
+  println("w19=${wrep(hx("524946461c00000057415645666d74201000000001000100" + "401f0000401f000001000800"))}");
+  0
+}
