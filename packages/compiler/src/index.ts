@@ -9,7 +9,9 @@ import { lowerModule } from "./lower.js";
 import { eliminateTailRecursion } from "./tailrec.js";
 import { inlineFunctions } from "./inline.js";
 import { elideBoundsChecks } from "./bounds.js";
+import { rewriteBulkFills } from "./bulkfill.js";
 import { hoistInvariantAccess } from "./hoist.js";
+import { reduceInductionAddresses } from "./strength.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { Diagnostic, makeError, makeSpan } from "./span.js";
@@ -127,13 +129,19 @@ function compileChecked(
   inlineFunctions(ir);
   // Elision runs before rc-insert: the shapes it matches are the lowerer's,
   // and rc-insert treats the renamed `*_unchecked` calls like any other
-  // element access when picking borrowed variants.
+  // element access when picking borrowed variants. The bulk-fill rewrite
+  // also matches lowerer shapes and produces an ordinary heap-producing call
+  // for rc-insert to see, so it sits between the two for the same reason.
   elideBoundsChecks(ir);
+  rewriteBulkFills(ir);
   insertRc(ir);
   // The loop hoist reads `borrowRecv`, so it sits after rc-insert and before
   // the balance verifier, which re-checks the module including the hoists'
-  // two plain non-heap field loads per receiver.
+  // two plain non-heap field loads per receiver. Strength reduction reads the
+  // hoist's annotations as its loop qualification and adds only plain non-heap
+  // i32 computation, so the same verifier re-check covers it.
   hoistInvariantAccess(ir);
+  reduceInductionAddresses(ir);
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
   if (!rcVerify.ok) {

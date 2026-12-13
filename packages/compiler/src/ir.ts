@@ -320,6 +320,21 @@ export type IrInstr =
       hoistedLen?: number;
       hoistedPtr?: number;
       /**
+       * Strength-reduced address register (set by `reduceInductionAddresses`):
+       * an i32 local holding the site's element address, `dataPtr + index *
+       * slotStride` maintained by the pass as a loop-carried value stepped at
+       * the governing induction's step write. The pass only annotates loops
+       * whose body provably executes no header-mutating instruction (the
+       * sites carry `hoistedPtr` from the same scan) and whose index resolves
+       * to `m * i + R` over the loop's induction `i` with R loop-invariant,
+       * so the register equals what the per-access arithmetic computes on
+       * every iteration. The emitter reads it instead of the index/pointer
+       * arithmetic; a CHECKED site still reads the index operand for its
+       * bounds check and trap record. Only the emitter consumes this; a site
+       * without an inlinable shape ignores it.
+       */
+      addrLocal?: number;
+      /**
        * The site's bounds check was proven unnecessary and the call was
        * renamed to its `*_unchecked` twin by the elision pass (bounds.ts).
        * Unlike a user-written `setUnchecked` — the same runtime name with an

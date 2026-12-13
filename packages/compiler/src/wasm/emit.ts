@@ -512,6 +512,16 @@ const FN_RHO_BYTES_GET_UNCHECKED = 39;
  * its boundary name — no separate body).
  */
 const FN_RHO_ABI_ALLOC = 40;
+/**
+ * Bulk-fill twins of the array/bytes allocations (bulkfill.ts): allocate the
+ * object like `rho_array_new`/`rho_bytes_new`, then paint data[0..len*stride)
+ * with ONE memory.fill of the value's low byte. Included only when a
+ * recognized const-value fill loop was rewritten to one.
+ */
+const FN_RHO_ARRAY_FILL_NEW = 41;
+const FN_RHO_ARRAY_FILL_NEW8 = 42;
+const FN_RHO_ARRAY_FILL_NEW1 = 43;
+const FN_RHO_BYTES_FILL_NEW = 44;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -537,7 +547,7 @@ function fidx(ord: number): number {
  * and the emitter's validation pass (a scan of every included body) fails
  * first when a body still references an excluded helper.
  */
-let rtMap = new Int32Array(46).fill(-1); // one entry per `runtimeDefs` entry
+let rtMap = new Int32Array(50).fill(-1); // one entry per `runtimeDefs` entry
 
 function rt(ord: number): number {
   const idx = rtMap[ord];
@@ -4477,6 +4487,55 @@ function emitRhoArrayNewBody(slot: SlotWidth): Uint8Array {
 }
 
 /**
+ * Emit `__rho_*_fill_new(tag?, byte: i32, n: i32) -> i32`: the bulk-fill twin
+ * of `rho_array_new` / `rho_bytes_new` (bulkfill.ts). Allocates the object
+ * exactly like the ordinary allocation (rho_alloc(24, tag), data =
+ * rho_raw_alloc(cap * stride), cap starting at the same initial capacity) and
+ * paints data[0 .. len*stride) with one `memory.fill` of the value byte.
+ * len = max(0, n) — the counting loop the recognition replaced ran exactly
+ * max(0, n) pushes; cap = max(len, initCap) keeps the disposal walk's
+ * "free cap * stride bytes" law true for the real allocation size, so later
+ * pushes behave identically (only their growth timing differs — allocation
+ * timing is not observable).
+ */
+function emitRhoFillNewBody(stride: number, withTag: boolean, initCap: number): Uint8Array {
+  // params: [tag] byte n; locals: ptr, len, cap, data
+  const byteL = withTag ? 1 : 0;
+  const nL = byteL + 1;
+  const ptrL = nL + 1;
+  const lenL = nL + 2;
+  const capL = nL + 3;
+  const dataL = nL + 4;
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  // len = n > 0 ? n : 0
+  w.byte(OP_LOCAL_GET).u32(nL).byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_GET).u32(nL).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(lenL);
+  // cap = len < initCap ? initCap : len
+  w.byte(OP_I32_CONST).s32(initCap).byte(OP_LOCAL_GET).u32(lenL).byte(OP_LOCAL_GET).u32(lenL).byte(OP_I32_CONST).s32(initCap).byte(OP_I32_LT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(capL);
+  // ptr = rho_alloc(24, tag)
+  w.byte(OP_I32_CONST).s32(24);
+  if (withTag) {
+    w.byte(OP_LOCAL_GET).u32(0);
+  } else {
+    w.byte(OP_I32_CONST).s32(BYTES_TYPE_TAG);
+  }
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(ptrL);
+  // data = rho_raw_alloc(cap * stride)
+  w.byte(OP_LOCAL_GET).u32(capL).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(dataL);
+  // memory.fill(data, byte, len * stride); a zero length fills nothing
+  // (memory.fill takes ONE memory-index immediate — unlike memory.copy's two).
+  w.byte(OP_LOCAL_GET).u32(dataL).byte(OP_LOCAL_GET).u32(byteL).byte(OP_LOCAL_GET).u32(lenL).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL);
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_FILL).byte(0x00);
+  // len / cap / data, then the object.
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_LOCAL_GET).u32(lenL).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_LOCAL_GET).u32(capL).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_LOCAL_GET).u32(dataL).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
  * Emit `rho_array_push(a: i32, v)`: appends v, growing cap*2 if needed, drops
  * a. With `dropReceiver` false (the `_b` borrowed-receiver variants) the body
  * is identical except it leaves the receiver's reference with the caller: the
@@ -5785,6 +5844,14 @@ interface InlineAccess {
    */
   hoistedLen?: number;
   hoistedPtr?: number;
+  /**
+   * Strength-reduced address register (strength.ts): an i32 local holding the
+   * site's element address for the whole loop iteration, stepped at the
+   * governing induction's step. When set, the expansion's address is this one
+   * `local.get`; a checked site still reads the index operand for its bounds
+   * check first.
+   */
+  addrLocal?: number;
 }
 
 /** Slot width per access-slot name; getBytes and len read no slot width. */
@@ -6108,6 +6175,7 @@ function planFunc(fn: IrFunc): FnPlan {
       if (inline !== undefined) {
         if (instr.hoistedLen !== undefined) inline.hoistedLen = instr.hoistedLen;
         if (instr.hoistedPtr !== undefined) inline.hoistedPtr = instr.hoistedPtr;
+        if (instr.addrLocal !== undefined) inline.addrLocal = instr.addrLocal;
         plan.elementInline.set(instr, inline);
       }
     }
@@ -6284,6 +6352,16 @@ function planFunc(fn: IrFunc): FnPlan {
       // sites never take folded operands; unchecked ones fold exactly as
       // before.
       if (plan.elementInline.get(consumer)?.checked === true) continue;
+      // A strength-reduced unchecked site reads no index operand at all (its
+      // address register replaced the arithmetic): a folded index producer's
+      // value would sit unconsumed on the operand stack. Its index never folds.
+      if (
+        consumer.k === "call" &&
+        plan.elementInline.get(consumer)?.addrLocal !== undefined &&
+        dst === consumer.args[1]
+      ) {
+        continue;
+      }
       // A plain division's fault checks read both operand locals the same
       // way, ahead of the pushes: a folded operand would leave its local
       // unset under the check. Div/rem binops never take folded operands.
@@ -7328,17 +7406,20 @@ class FuncEmitter {
     // the receiver-header reads is semantically identical, only slower.
     const lenL = inline.hoistedLen !== undefined ? this.wIdx(inline.hoistedLen) : undefined;
     const ptrL = inline.hoistedPtr !== undefined ? this.wIdx(inline.hoistedPtr) : undefined;
+    const addrL = inline.addrLocal !== undefined ? this.wIdx(inline.addrLocal) : undefined;
     if (inline.checked) {
       // The bounds check runs before anything else the site does: the cold
       // path reports the index, the length, and this site's source offset
       // (span start in the source the compiler was given; 0 when the lowerer
-      // had no span) through __rho_trap, then traps.
+      // had no span) through __rho_trap, then traps. A strength-reduced site
+      // keeps this check (and its index operand) unchanged — only the address
+      // arithmetic below is replaced by the register.
       emitBoundsCheck(w, idx, recv, instr.span?.start ?? 0, lenL);
     }
     const dst = instr.dst === undefined ? undefined : this.wIdx(instr.dst) ?? fail("result");
     const owned = instr.borrowRecv !== true;
     const defer = instr.dst !== undefined && this.plan.deferSet.has(instr);
-    const skipIdx = this.folds(instr).first === idx;
+    const skipIdx = addrL !== undefined && !inline.checked ? false : this.folds(instr).first === idx;
     const tail = (): void => {
       if (owned) {
         this.g(recv);
@@ -7350,6 +7431,11 @@ class FuncEmitter {
       if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
     };
     const addr = (): void => {
+      // The strength-reduced register: one read replaces the whole chain.
+      if (addrL !== undefined) {
+        this.g(addrL);
+        return;
+      }
       if (!skipIdx) this.g(idx);
       // Byte slots are one byte wide: the index IS the offset, no scaling.
       if (slot !== undefined && slot.size !== 1) {
@@ -7515,6 +7601,10 @@ const RUNTIME_DEPS: number[][] = [
   /* 38 __rho_trap */ [],
   /* 39 rho_bytes_get_unchecked */ [2],
   /* 40 rho_abi_alloc */ [0, 5], // the ordinary allocator + the raw buffers
+  /* 41-44 fill_new */ [0, 5],
+  [0, 5],
+  [0, 5],
+  [0, 5],
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -7815,6 +7905,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // a string or a byte buffer. The matching `rho_abi_free` export is the
     // included `rho_drop` itself, under its boundary name — no second body.
     ["rho_abi_alloc", [I, I], [I], true],
+    // Bulk-fill allocations (bulkfill.ts): rho_array_new's object law with
+    // one memory.fill for the data. The value rides as an i32 whose low byte
+    // memory.fill paints across every slot (the recognition only fires on
+    // uniform byte patterns, so this reproduces the pushed values exactly).
+    ["__rho_array_fill_new", [I, I, I], [I], true],
+    ["__rho_array_fill_new8", [I, I, I], [I], true],
+    ["__rho_array_fill_new1", [I, I, I], [I], true],
+    ["__rho_bytes_fill_new", [I, I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -8516,6 +8614,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     emitRhoTrapBody,
     () => emitRhoBytesGetBody(true, false),
     () => emitRhoAbiAllocBody((name) => funcIndices.get(name)!),
+    () => emitRhoFillNewBody(4, true, 4), // __rho_array_fill_new (word slots)
+    () => emitRhoFillNewBody(8, true, 4), // __rho_array_fill_new8 (i64/f64 slots)
+    () => emitRhoFillNewBody(1, true, 4), // __rho_array_fill_new1 (byte slots)
+    () => emitRhoFillNewBody(1, false, 8), // __rho_bytes_fill_new (Bytes: cap starts 8)
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");
