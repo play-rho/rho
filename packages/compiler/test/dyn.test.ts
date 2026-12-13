@@ -391,11 +391,11 @@ describe("dyn trait objects: errors", () => {
       `
       struct A { x: i32 }
       trait Sup { fn s(self) -> i32; }
-      trait Sub { fn t(self) -> i32; }
+      trait Narrower { fn t(self) -> i32; }
       impl Sup for A { fn s(self) -> i32 { return self.x; } }
-      impl Sub for A { fn t(self) -> i32 { return self.x; } }
+      impl Narrower for A { fn t(self) -> i32 { return self.x; } }
       fn main() -> i32 {
-        let d: dyn Sub = A { x: 1 };
+        let d: dyn Narrower = A { x: 1 };
         let e = d as dyn Sup;
         return 0;
       }
@@ -409,16 +409,16 @@ describe("dyn trait objects: errors", () => {
       `
       struct A { x: i32 }
       trait Sup { fn s(self) -> i32; }
-      trait Sub { fn t(self) -> i32; }
+      trait Narrower { fn t(self) -> i32; }
       impl Sup for A { fn s(self) -> i32 { return self.x; } }
-      impl Sub for A { fn t(self) -> i32 { return self.x; } }
+      impl Narrower for A { fn t(self) -> i32 { return self.x; } }
       fn main() -> i32 {
-        let d: dyn Sub = A { x: 1 };
+        let d: dyn Narrower = A { x: 1 };
         let e: dyn Sup = d;
         return 0;
       }
       `,
-      "expected 'dyn Sup', found 'dyn Sub'",
+      "expected 'dyn Sup', found 'dyn Narrower'",
     );
   });
 
@@ -579,7 +579,7 @@ describe("a trait's bare name is not a type", () => {
       "'Add' is a trait, not a type: bound a type parameter with '[T: Add]'",
     );
     const join = `
-      struct Money { cents: i64 }
+      struct Money { cents: i32 }
       trait Join {
         fn join(self, other: Self) -> Self;
       }
@@ -592,6 +592,61 @@ describe("a trait's bare name is not a type", () => {
 
   it("leaves a name that is nothing at all an unknown type", () => {
     expectError(`fn main() -> i32 { let x: Nope = 1; return x; }`, "unknown type 'Nope'");
+  });
+
+  it("refuses dyn over a Self-naming trait at the dyn site, not the declaration", () => {
+    // Without resolveDynType's guard this leaked the misleading
+    // `unknown type 'Self'` at the trait's declaration span: the signature's
+    // Self resolved outside any impl. The diagnostic belongs where dyn is
+    // written, naming the bound that does work.
+    const join = `
+      struct Money { cents: i32 }
+      trait Join {
+        fn join(self, other: Self) -> Self;
+      }
+    `;
+    expectError(
+      `${join} fn main() -> i32 { let m = Money { cents: 1 } as dyn Join; return 0; }`,
+      "'dyn Join' has no trait-object form: a method signature names 'Self'; bound a type parameter with '[T: Join]' instead",
+    );
+    expectError(
+      `${join} fn take(j: dyn Join) -> i32 { return 0; }`,
+      "'dyn Join' has no trait-object form: a method signature names 'Self'; bound a type parameter with '[T: Join]' instead",
+    );
+    expectError(
+      `${join} fn main() -> i32 { let x: dyn Join = unreachable("x"); return 0; }`,
+      "'dyn Join' has no trait-object form: a method signature names 'Self'; bound a type parameter with '[T: Join]' instead",
+    );
+  });
+
+  it("refuses dyn over the operator traits the same way", () => {
+    expectError(
+      `fn main() -> i32 { let x = 1 as dyn Add; return x.add(2); }`,
+      "'dyn Add' has no trait-object form: a method signature names 'Self'; bound a type parameter with '[T: Add]' instead",
+    );
+  });
+
+  it("a Self-naming trait still works as a bound next to the refused dyn", async () => {
+    // The suggested form compiles and dispatches statically.
+    const { value, live } = await runMain(`
+      struct Money { cents: i32 }
+      trait Join {
+        fn join(self, other: Self) -> Self;
+      }
+      impl Join for Money {
+        fn join(self, other: Self) -> Self {
+          return Money { cents: self.cents + other.cents };
+        }
+      }
+      fn both[T: Join](a: T, b: T) -> T {
+        return a.join(b);
+      }
+      fn main() -> i32 {
+        return both(Money { cents: 20 }, Money { cents: 22 }).cents;
+      }
+    `);
+    assert.equal(value, 42);
+    assert.equal(live, 0);
   });
 
   it("keeps every spelling it suggests working", async () => {

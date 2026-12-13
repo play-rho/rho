@@ -1582,14 +1582,24 @@ class Checker {
 
   /**
    * Resolve a written `dyn Trait` type. The name must be a declared trait
-   * (module qualification was already rewritten into the registered name).
-   * Signatures that stay concrete need no object-safety rule; ones naming
-   * `Self` have no trait-object form in this release (`canBeTraitObject`).
-   * Returns the interned `DynType`.
+   * (module qualification was already rewritten into the registered name),
+   * and the trait must have a trait-object form: signatures naming `Self`
+   * (`canBeTraitObject`) cannot fill a flat vtable, and without this guard
+   * the Self in such a signature later resolves outside any impl — the
+   * misleading `unknown type 'Self'` at the declaration. Returns the
+   * interned `DynType`.
    */
   private resolveDynType(typeExpr: DynTypeExpr): RhoType {
-    if (!this.traits.has(typeExpr.name)) {
+    const traitDecl = this.traits.get(typeExpr.name);
+    if (traitDecl === undefined) {
       this.error(`unknown trait '${typeExpr.name}' in 'dyn ${typeExpr.name}'`, typeExpr.span);
+      return { kind: "error" };
+    }
+    if (!canBeTraitObject(traitDecl)) {
+      this.error(
+        `'dyn ${typeExpr.name}' has no trait-object form: a method signature names 'Self'; bound a type parameter with '[T: ${typeExpr.name}]' instead`,
+        typeExpr.span,
+      );
       return { kind: "error" };
     }
     return this.ctx.internDyn(typeExpr.name);
@@ -4338,11 +4348,12 @@ class Checker {
   /**
    * A method call on a `dyn Trait` receiver. The method must be part of the
    * trait's declared method set; arguments are checked against the trait's
-   * requirement signature. No object-safety rule applies beyond that: a trait
-   * whose signatures stay concrete is dyn-safe by construction (declarations
-   * cannot declare type parameters), and one naming `Self` has no
-   * trait-object form in this release (`canBeTraitObject`). The receiver is
-   * consumed by the call exactly like a monomorphized method call's receiver.
+   * requirement signature. Every `dyn Trait` type passed `resolveDynType`'s
+   * object-safety guard (`canBeTraitObject`), so the signatures here are
+   * concrete by construction — declarations cannot declare type parameters,
+   * and a signature naming `Self` can never intern a DynType. The receiver
+   * is consumed by the call exactly like a monomorphized method call's
+   * receiver.
    */
   private checkDynMethodCall(expr: CallExpr, callee: FieldExpr, recvType: DynType): RhoType {
     const traitDecl = this.traits.get(recvType.traitName);
