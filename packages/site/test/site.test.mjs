@@ -303,6 +303,13 @@ describe("built website", () => {
     // copy layers. Measured 26.5 KB gzip; the example payload is the bulk, and
     // it is the same data the playground's dropdown has always carried. The
     // three reference pages share one asset on purpose, like site.css.
+    // Later measured 27.45 KB: the example payload grew by three programs
+    // (indexing sugar, loop labels, for-with-index). 27.45 -> 27.99: the guide
+    // teaches the new spellings — a collections paragraph for the index sugar
+    // (bounds-checked identity to .get/.set, arrays-only writes, no mut
+    // needed) and a control-flow paragraph for loop labels and for-with-index
+    // — plus the embedded 28-loop-labels.rho card, which costs nothing here
+    // (every example already rides as data).
     assert.ok(gzipKb("docs.js") < 28, "docs.js grew past its budget");
     // The interop page's script: i18n machinery, the demo's compile step and
     // its boundary table rows (validation word-for-word with the generated
@@ -344,7 +351,10 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/guide/?selftest=1` });
     try {
       const report = await page.selftest(120000);
-      assert.equal(report.cards.length, 25, "every guide card runs");
+      // 25 -> 26: the flow section embeds 28-loop-labels.rho, the runnable
+      // label demo its new body3 paragraph teaches (the card costs no bundle
+      // weight: every example already rides in docs.js as data).
+      assert.equal(report.cards.length, 26, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);
