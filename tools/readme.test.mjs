@@ -89,7 +89,11 @@ describe("README", () => {
     assert.equal(first.code + "\n", fibonacci.program);
   });
 
-  it("shows a 'Get started' session whose two commands are covered by the CLI tests", () => {
+  it("opens 'Get started' with the install-and-scaffold session the project tests cover", () => {
+    assert.match(markdown, /npm install -g @play-rho\/cli\n```\n\n.*?\n\n```sh\nrho init hello\ncd hello\nrho run\n# hello, world\n```/s);
+  });
+
+  it("shows a checkout session whose two commands are covered by the CLI tests", () => {
     assert.match(
       markdown,
       /node packages\/cli\/dist\/cli\.js run examples\/01-fibonacci\.rho\n# 55\nnode packages\/cli\/dist\/cli\.js check examples\/03-result\.rho\n# examples\/03-result\.rho: ok\n/,

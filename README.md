@@ -483,7 +483,13 @@ Works today:
   set` over `Set[T]` (snapshotted at loop entry, unspecified hash-table order), `for b in
   bytes` over `Bytes`, and `for (k, v) in map` (or `for kv in map`, reading `kv.0`/`kv.1`)
   over `Map[K, V]` — one snapshot of the live entries is taken at loop entry, in the same
-  unspecified hash-table order `keys()` and `values()` have
+  unspecified hash-table order `keys()` and `values()` have. `for i, v in items` binds the
+  element's 0-based position as a fresh immutable `i32` alongside the element (collection
+  iterables only; on a range the counter already is the loop variable), composing with
+  pair destructuring (`for i, (k, v) in m`)
+- Loop labels: a name and a colon before a loop (`outer: while ...`, `outer: for ...`),
+  and `break outer;` / `continue outer;` target that loop from any depth inside — labels
+  must be unique among the loops enclosing them and never cross a closure boundary
 - `i32`, `i64`, `f32`, `f64`, `bool`, `char`, `string` and `unit`. Integer literals are
   range-checked with a wrap window: an `i32` literal may spell anything in
   `-2^31 .. 2^32-1` and the top half wraps (`2147483648` is `-2147483648`, `4294967295`
@@ -561,8 +567,8 @@ Works today:
   elements are restricted to `string`, `i32`, `i64`, `byte`, `char`, `bool` and `Bytes` — Array
   elements and Map values hold any type, including `i64` and `f64`; `Map.keys()` and
   `Map.values()` return snapshot arrays; `Bytes`
-- Bounds-checked element access: every `a.get(i)` / `a.set(i, v)` / `b.get(i)` and `pop`
-  compares the index against the collection's length, and an index past the end — or a
+- Bounds-checked element access: every `a.get(i)` / `a.set(i, v)` / `a[i]` / `a[i] = v` /
+  `b.get(i)` and `pop` compares the index against the collection's length, and an index past the end — or a
   negative one — fills a fixed trap record (kind, operands, and the failing site's source
   offset; the layout lives at `TRAP_RECORD_ADDR` in `packages/compiler/src/ir.ts`) before
   trapping. `rho run` and `rho test` read the record after a wasm trap and print
@@ -606,7 +612,13 @@ Works today:
 - A command line, a formatter, a language server and a browser playground
 - Multi-file programs: `import "vector.rho";` with qualified access (`vector::Item`,
   `vector::fn(...)`), resolved relative to the importing file by the CLI and the
-  language server
+  language server. Path dependencies in a project: a `[dependencies]` table in
+  `rho.toml` maps a name to a directory inside the project, `import "geom/vec.rho";`
+  routes on that first segment (the importing file's directory answers first, the
+  dependency second, and an import both could answer is an error naming both), a
+  dependency may carry its own `rho.toml` with its own table (transitive, acyclic by
+  construction), and `rho package` ships the used dependency sources so the archive
+  rebuilds
 - Host functions declared in rho: `extern "env" fn now_ms() -> f64;` imports a function
   the host supplies at instantiation, and its calls compile like any call — through
   generics, as function values, inside `pub fn` exports and around `?`. Signatures take
@@ -639,7 +651,7 @@ Works today:
 
 Does not exist yet:
 
-- Packages on npm and an extension on the VS Code Marketplace
+- The extension on the VS Code Marketplace
 
 ### Safety, stated precisely
 
@@ -702,19 +714,20 @@ What is not guaranteed — the honest edges:
 
 ## Get started
 
-The packages are not on npm yet, so start from a checkout. You need Node.js 24 and
-pnpm 10.
+Install the `rho` command from npm — Node.js 24 or later is the only requirement:
 
-```bash
-git clone https://github.com/play-rho/rho.git
-cd rho
-pnpm install
-pnpm build
+```sh
+npm install -g @play-rho/cli
+```
 
-node packages/cli/dist/cli.js run examples/01-fibonacci.rho
-# 55
-node packages/cli/dist/cli.js check examples/03-result.rho
-# examples/03-result.rho: ok
+`rho init` scaffolds a project — `rho.toml`, `src/main.rho`, a `.gitignore` for
+`/target` — and `rho run` inside it compiles the project and runs the built module:
+
+```sh
+rho init hello
+cd hello
+rho run
+# hello, world
 ```
 
 `rho run` executes the compiled module with the WebAssembly engine built into Node.js and
@@ -727,6 +740,15 @@ in its error rather than a status. A runtime failure under wasmtime shows the en
 crash report — wasm function names, no `file:line:column` — because the failure record sits
 in the module's memory, which wasmtime does not expose after a trap; the located `error:`
 messages are the Node.js engine's.
+
+The rest of the tool serves the same loop: `rho build` writes the module, `rho check`
+type-checks without emitting one, `rho fmt` formats in place (`--check` verifies and
+writes nothing; the formatter never drops a comment — a comment it cannot place leaves
+the file untouched), `rho test` runs every `*.test.rho` under the project or the paths
+you name, checking each file's `// expect:` and `// expect-print:` headers, and
+`rho package` zips a project for distribution. All of them are project-aware when a
+`rho.toml` is present (see [Projects](#projects)), and the showcased programs in this
+repository run the same way: `rho run examples/01-fibonacci.rho` prints `55`.
 
 Or skip the terminal: the [playground](https://play-rho.github.io/rho/playground/) runs the
 same compiler in your browser. Its editor has the language server's analysis behind it:
@@ -742,6 +764,23 @@ have to move. An outline panel beside the editor lists the program's
 functions, structs, enums, traits and impl blocks with their members: clicking an entry
 places the caret at the declaration, and the entry holding the caret stays highlighted as
 it moves.
+
+### From a checkout
+
+The packages are built from this repository. To run the CLI from the sources — or to
+work on rho itself — you need Node.js 24 and pnpm 10:
+
+```bash
+git clone https://github.com/play-rho/rho.git
+cd rho
+pnpm install
+pnpm build
+
+node packages/cli/dist/cli.js run examples/01-fibonacci.rho
+# 55
+node packages/cli/dist/cli.js check examples/03-result.rho
+# examples/03-result.rho: ok
+```
 
 ## Tools
 
@@ -760,7 +799,8 @@ a comment inside an expression, it leaves the file untouched and says so.
 
 ### Projects
 
-`rho build`, `rho run` and `rho test` also work on a whole project: when the working
+`rho build`, `rho run` and `rho test` also work on a whole project (`rho check` too when
+no file argument names one, and `rho package` always): when the working
 directory (or any directory above it) holds a `rho.toml` manifest, they act on the project
 the manifest describes, and with an explicit file argument they stay single-file commands.
 The manifest is TOML with one `[package]` table; `name`, `version` and `entry` all have
@@ -941,7 +981,7 @@ your `PATH` it also times each module there.
 ## Repository layout
 
 ```
-examples/          Showcased rho programs; examples/bench/ holds the benchmarks
+examples/          Showcased rho programs; examples/bench/ holds the benchmarks, examples/geometry/ a whole multi-file project (manifest, modules, path dependency)
 demo/              Production tools written in rho (see "Written in rho")
 packages/compiler  The compiler
 packages/cli       The rho command

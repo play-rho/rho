@@ -10,12 +10,17 @@ program here through the real toolchain (`tools/demo.test.mjs`,
 `// expect-print:` headers, fuzzes std/json's number law bit-for-bit
 against Node over 235 cases, and times the parse microbench.
 
+Every command below needs only the `rho` command on your `PATH` —
+`npm install -g @play-rho/cli` installs it (or prefix any command with
+`npx`, e.g. `npx rho run demo/main.rho`) — run from this repository's
+root.
+
 | Tool | Does | Engine |
 | --- | --- | --- |
 | `demo/main.rho` | the JSON showcase: canonical round-trip, depth, positioned errors | `std/json.rho` |
-| `demo/csvjson/main.rho` | CSV on stdin → one JSON document on stdout | `std/csv.rho` + `std/json.rho` + `demo/shared/jsonout.rho` |
-| `demo/initool/main.rho` | INI on stdin → JSON; `wmain.rho` is the JSON→INI writer | `std/ini.rho` + `std/json.rho` |
-| `demo/rholex/main.rho` | rho source on stdin → one token per line | `demo/rholex/rholex.rho` |
+| `demo/csvjson/main.rho` | CSV on stdin → one JSON document on stdout | `std/csv.rho` (parser + writer) |
+| `demo/initool/main.rho` | INI on stdin → JSON; `wmain.rho` is the INI→INI writer | `std/ini.rho` (parser + both writers) |
+| `demo/rholex/main.rho` | rho source on stdin → one token per line | `demo/rholex/rholex.rho`, token lines serialized by `std/json.rho` |
 | `demo/bench-json.rho` | measurement: builds a ~55 KB document, parses + serializes + depths it 10× | `std/json.rho` |
 | `demo/bench-build.rho` | build-only baseline for subtracting from the bench | `std/json.rho` |
 
@@ -28,16 +33,19 @@ rho run demo/bench-json.rho  # prints its timing report
 
 ## Where the laws live
 
-The parsing and serialization laws are documented where the code is:
+The parsing, writing and serialization laws are documented where the
+code is:
 
 - `std/json.rho` — the JSON value tree, the number law (exact i64,
   nearest-f64 otherwise, infinities and negative zero), the canonical
   serializer, structural equality, positioned errors, and the access
   API (`at`, `memberAt`, `findMember`, `asInt`, `asFloat`, ...).
 - `std/csv.rho` — the RFC 4180-shaped grammar, its strictness past the
-  RFC's silences, and the byte-range plan that keeps fields zero-copy.
+  RFC's silences, the byte-range plan that keeps fields zero-copy, and
+  the JSON writer `csvjson` prints through.
 - `std/ini.rho` — the line grammar, quoting forms, merge-on-reopen and
-  the last-value-wins key law.
+  the last-value-wins key law, plus the JSON and normalized-INI
+  writers `initool` prints through.
 - `std/bigint.rho` — the 30-bit-limb exact decimal engine that
   std/json's number parsing and std/fmt's fixed-point formatting
   share.
@@ -47,9 +55,20 @@ The parsing and serialization laws are documented where the code is:
 - A file that is imported cannot define `main` (E0210), so each tool's
   entry point is a root that imports its engine — the same shape any
   consumer of the units takes.
-- rho strings cannot be read back byte by byte, so tools hand `Bytes`
-  around and render them through small local helpers
-  (`demo/shared/jsonout.rho` is the one shared JSON-output helper).
+- Reading goes through the one shared helper, `demo/shared/srcin.rho`:
+  `readAllLines()` pulls stdin to end of input with blank lines
+  preserved (disambiguating `read_line`'s blank-line-vs-EOF protocol by
+  look-ahead), and `buildSrc` rebuilds a single byte image from those
+  lines — the byte-level form the std parsers scan — alongside the
+  per-line strings and `chars()` snapshots the token printer slices
+  lexemes out of. rho strings cannot be read back byte by byte, which
+  is why the byte image is rebuilt character by character.
+- Writing goes through the std units' own serializers
+  (`json::serialize`, `csv::writeJson`, `ini::writeJson`,
+  `ini::writeIni`); the roots convert the serializers' `Bytes` to a
+  `string` with `string::from_bytes` and print. No tool carries an
+  escaping or writing rule of its own — what the fixtures pin is the
+  std units' bytes.
 - Tree walks stay worklist-based: rho frames live on the wasm stack and
   a deep recursion traps; document depth is bounded by memory instead.
 

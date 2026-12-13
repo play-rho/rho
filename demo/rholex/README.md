@@ -23,6 +23,9 @@ rho run demo/rholex/main.rho < file.rho
 rho test demo/            # the fixtures in demo/rholex/rholex.test.rho
 ```
 
+Both need only the `rho` command on your `PATH`
+(`npm install -g @play-rho/cli`), run from this repository's root.
+
 The exit status is 0 when the source lexed clean and 1 when any
 diagnostic was raised; diagnostics also go to stderr as
 `rholex: LINE:COL: message`, and the token stream always runs to `Eof`.
@@ -83,12 +86,13 @@ $ echo $?
   plus a `too many diagnostics; stopped reporting` note.
 - **Blank lines.** rho 0.1's `read_line` returns `""` for a blank line
   AND for end of input, so the two are indistinguishable at the call.
-  The reader (`jsonout::readAllLines`, shared by the demo tools)
-  disambiguates by look-ahead: empty results count up while a non-empty
-  line proves they were blank lines; at true end of input the empties
-  never stop, so the count is bounded at 64 and the read ends. Trailing
-  blank lines are dropped (they carry no tokens); a mid-file blank run
-  longer than 63 lines would truncate there — no real source does that.
+  The reader (`srcin::readAllLines` in `demo/shared/srcin.rho`, shared
+  by the demo tools) disambiguates by look-ahead: empty results count
+  up while a non-empty line proves they were blank lines; at true end
+  of input the empties never stop, so the count is bounded at 64 and
+  the read ends. Trailing blank lines are dropped (they carry no
+  tokens); a mid-file blank run longer than 63 lines would truncate
+  there — no real source does that.
 
 ## How it is tested
 
@@ -99,8 +103,8 @@ $ echo $?
   (`json::parse`), and the output format round-trips byte-exactly
   through `serialize(parse(...))`.
 - `tools/rholex.test.mjs` — the corpus law: every `.rho` file in the
-  repo (examples, demo sources, fixtures — 29 files, ~25,000 tokens)
-  tokenizes with zero diagnostics; every line is valid JSON with the
+  repo (the examples tree and the demo tree, recursively) tokenizes
+  with zero diagnostics; every line is valid JSON with the
   exact four-key schema; spans are monotonic and non-overlapping; every
   lexeme equals the file's own UTF-8 bytes at its span (Node's decoder,
   an independent cross-check); and a whitespace-normalized
@@ -122,21 +126,21 @@ $ echo $?
 
 ## Why the code looks the way it does (dogfooding notes)
 
-- **`rho` cannot turn `Bytes` into a `string`.** Strings are opaque
-  (no constructor from bytes), so the input is carried twice: once as
-  `Bytes` for the byte-wise scanner and once as the `string`s
-  `read_line` produced, for printing. The JSON escaping therefore runs
-  on the character stream through `demo/shared/jsonout.rho`, whose law
-  is the serializer's law from std/json.rho; the tests hold the two
-  to the same law by reparsing real output with real JSON parsers.
+- **The input is carried twice: as bytes and as lines.** rho strings
+  cannot be read back byte by byte, so the shared reader
+  (`demo/shared/srcin.rho`) keeps the `string`s `read_line` produced
+  and rebuilds one byte image for the byte-wise scanner, plus per-line
+  `chars()` snapshots for slicing lexemes back out. Token lines are
+  printed through `json::serialize` — the escape law IS the std
+  serializer's, lexeme bytes included — and the tests hold the output
+  to that law by reparsing it with real JSON parsers.
 - **`str_char_at(i)` walks the string from byte 0 on every call** (and
-  allocates an `Option` per call), so per-character printing over a
-  long line is quadratic if built on it. The first draft of this lexer
-  was; the fix is `chars()` snapshots taken once per line
-  (`jsonout::SrcText.lineChars`) indexed at O(1), and a printer cursor
-  that visits every line's characters exactly once per run
-  (`jsonout::printEscapedRange`). A 400,000-character line went from
-  minutes to milliseconds.
+  allocates an `Option` per call), so per-character work over a long
+  line is quadratic if built on it. The first draft of this lexer was;
+  the fix is `chars()` snapshots taken once per line
+  (`srcin::SrcText.lineChars`) indexed at O(1) — the fix lives in
+  srcin, so every demo tool gets it. A 400,000-character line went
+  from minutes to milliseconds.
 - **`read_line`'s EOF protocol** (blank line vs end of input) is the
   sharpest edge in the platform for stdin tools; see the law above and
   the shared reader's documentation.

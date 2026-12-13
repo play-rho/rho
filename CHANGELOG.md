@@ -8,6 +8,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Indexing sugar: `a[i]` reads and `a[i] = v` writes over `Array` and
+  `Bytes` — compound assignments included — lowering to exactly what
+  `.get`/`.set` carry, with the whole index expression as the trap-record
+  site. A label before a loop (`outer: while ...`) lets `break outer;` /
+  `continue outer;` target it from any depth inside; labels are
+  function-scoped, must be unique among the enclosing loops, never cross a
+  closure boundary, and lower entirely in the frontend (flag locals and
+  region guards, re-entry safe). `for i, v in items` binds the element's
+  0-based position as a fresh immutable `i32` alongside the element
+  (collection iterables only; it composes with pair destructuring,
+  `for i, (k, v) in m`).
+- The std completions: wrapping and saturating add/sub/mul for both integer
+  widths, a binary search over sorted arrays, `indexOfFrom` and `count` over
+  text, the hyperbolic family with ulp-bounded `expm1`, and an exact `fmod`
+  built on integer significands.
+- Path dependencies in a project manifest: `[dependencies]` names a vendored
+  project by bare relative path and an import's first segment routes through
+  it — `import "geom/vec.rho"` resolves under the dependency root after the
+  importing file's own directory, under an exactly-one law that names both
+  candidates on ambiguity and never reaches into a dependency bare-named.
+  Each project's table routes only its own files, dependencies nest with
+  their own manifests, the graph is acyclic by construction, and
+  `rho package` mirrors the used dependency sources at project-relative
+  paths with each reached dependency's manifest. The language server gains a
+  strict manifest scanner with a drift test pinning its agreement with the
+  CLI loader; definition, hover and diagnostics cross the dependency
+  boundary.
 - `extern` declarations now take the rich boundary set the exports take:
   `string`, `Bytes` and `Array[byte]` cross an import as ONE wasm i32 — the
   heap object's pointer, its length in the object header at +12. A rich

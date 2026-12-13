@@ -31,6 +31,9 @@ rho run demo/initool/wmain.rho < file.ini   # INI -> normalized INI
 rho test demo/                             # demo/initool/initool.test.rho
 ```
 
+The commands need only the `rho` binary on your `PATH`
+(`npm install -g @play-rho/cli`), run from this repository's root.
+
 On malformed input stdout stays empty, one
 `initool: LINE:COL: message` line goes to stderr, and the exit status
 is 1:
@@ -95,17 +98,19 @@ $ echo $?
 - **Plans, not strings.** Like csvjson, the parse produces byte ranges
   — keys as ranges, values as segment lists where an escape becomes a
   marker — so unescaping and printing materialize nothing and both
-  passes stay linear. The printer is the shared cursor from
-  `demo/shared/jsonout.rho`.
+  passes stay linear. Printing is std/ini's own writers
+  (`ini::writeJson` for main.rho, `ini::writeIni` for wmain.rho)
+  walked over the plan; the root renders their `Bytes` with
+  `string::from_bytes`.
 - **Items hang off sections as index lists**, which is what lets a
   reopened section append and a duplicate key update its value in
   place without moving anything.
-- **The cursor printer rewinds on backward jumps.** The
-  last-value-wins law moves an updated duplicate's value bytes to the
-  end of the image while the key keeps its early position — a forward-
-  only printer printed that value as empty (the first draft did,
-  caught by the fixtures). The shared printers now detect the backward
-  jump and restart from the line containing the range.
+- **The last-value-wins law moves bytes.** An updated duplicate's
+  value lands at the end of the image while the key keeps its early
+  position — the writer must not assume a document order walk prints
+  everything in place. The first draft of the tool's own printer
+  printed such a value as empty (caught by the fixtures); the writer
+  that handles the case now lives in `std/ini.rho`.
 - **Strict and lenient where it pays.** Missing `=`, empty keys and
   section names, trailing text, and unterminated quotes are errors at
   exact positions; unknown escapes inside quoted values are literal

@@ -1,10 +1,10 @@
 # csvjson — CSV to JSON, written in rho
 
-`demo/csvjson` is an RFC 4180-ish CSV converter implemented in rho. It
-reads CSV on stdin and writes one JSON document on stdout: the first
-record becomes `"header"`, every following record a row of `"rows"`,
-every value a string (data is never coerced to numbers, so nothing in
-the file is reinterpreted):
+`demo/csvjson` is an RFC 4180-ish CSV converter implemented in rho on
+top of `std/csv.rho`. It reads CSV on stdin and writes one JSON
+document on stdout: the first record becomes `"header"`, every
+following record a row of `"rows"`, every value a string (data is
+never coerced to numbers, so nothing in the file is reinterpreted).
 
 ```
 {"header":["id","name","notes"],"rows":[["1","ada","first programmer"],["2","grace","said \"hi\" to me"]]}
@@ -16,6 +16,9 @@ the file is reinterpreted):
 rho run demo/csvjson/main.rho < file.csv
 rho test demo/            # the fixtures in demo/csvjson/csvjson.test.rho
 ```
+
+Both need only the `rho` command on your `PATH`
+(`npm install -g @play-rho/cli`), run from this repository's root.
 
 On malformed input stdout stays empty, one
 `csvjson: LINE:COL: message` line goes to stderr, and the exit status
@@ -46,14 +49,14 @@ $ echo $?
   empty final field; empty input parses to `{"header":[],"rows":[]}`.
   Trailing blank lines are dropped by the shared reader (they carry no
   data the format distinguishes from end of input — see
-  `jsonout::readAllLines`).
+  `srcin::readAllLines` in `demo/shared/srcin.rho`).
 - **BOM.** A UTF-8 BOM at the very start is an encoding mark and is
   skipped. Over `read_line` the runtime's UTF-8 decoder renders the
   mark as replacement characters (a known decoder gap — see the
   skipped repro in `tools/csvjson.test.mjs`), so the parser skips the
   mark in any of the forms the pipeline can produce. The BOM bytes
   count toward line 1's columns.
-- **Errors never trap.** `parseCsv` returns a message plus the 1-based
+- **Errors never trap.** `csv::parse` returns a message plus the 1-based
   line and byte column of the offending byte (of the opening quote,
   for a field that never closed); `main` turns it into stderr text and
   exit status 1.
@@ -83,24 +86,23 @@ $ echo $?
 
 ## Why the code looks the way it does (dogfooding notes)
 
-- **No strings are built.** rho cannot turn `Bytes` into a `string`
-  (see std/csv.rho's header), and per-field string building would be
-  quadratic anyway. The parse instead produces a *plan*: the byte
-  ranges of every field, with quoted fields stored as segments plus
+- **The parse builds no strings.** Per-field string building would be
+  quadratic. The parse instead produces a *plan*: the byte ranges of
+  every field, with quoted fields stored as segments plus
   literal-quote markers so `""` unescapes without materializing
-  anything. Printing walks the plan through the shared cursor printer
-  (`jsonout::printEscapedRange`), which visits every line's characters
-  exactly once — the same machinery rholex prints its tokens with, so
+  anything. Printing is `csv::writeJson` — the std writer walks the
+  plan over the byte image — and the root renders the writer's `Bytes`
+  with `string::from_bytes`, so the escape law is the serializer's and
   the cost stays linear on multi-megabyte inputs on both passes.
 - **Two phases: parse, then print.** The plan is built fully before
   the first output byte, which is what buys the "complete document or
   nothing" error contract.
-- **`str_char_at(i)` decodes from byte 0 per call** (and allocates an
-  `Option` per call) — the reason the shared printer is cursor-based
-  and takes its characters from `chars()` snapshots instead. The same
-  trap bit rholex first; the fix lives in jsonout so every tool gets
-  it.
+- **`read_line` yields strings; the parser wants bytes.** rho strings
+  cannot be read back byte by byte, so the shared reader
+  (`demo/shared/srcin.rho`) rebuilds one byte image from the input
+  lines, walking each line's `chars()` snapshot exactly once — the
+  same discipline rholex slices its lexemes with.
 - **Match arms are expressions and captures are by value**, so the
-  parser's error state is five pre-declared `mut` locals the branches
+  parser's error state is pre-declared `mut` locals the branches
   assign, and record closes are spelled at each site rather than
   hidden in a closure.

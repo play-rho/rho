@@ -120,6 +120,19 @@ conversions are explicit with `as` (see the cast table in section 3).
   `remove` and `len`. A `for` loop iterates its live elements.
 - `Bytes`: a growable byte buffer (`push`, `get`, `len`). A `for` loop yields its bytes.
 
+### Indexing sugar
+
+Element access has an indexing spelling: `a[i]` reads and `a[i] = v` writes, compound
+forms included (`a[i] += 1` reads, computes and writes back). Each spelling lowers to
+the exact builtin the equivalent `.get(i)` / `.set(i, v)` call carries, bounds-checked
+the same way, with the whole `a[i]` expression — not the call — as the reported trap
+site. Reads work on `Array[T]` (yielding the element) and on `Bytes` (yielding an `i32`
+in 0..255); writes only on `Array[T]` — and like `set`, an index write needs no `mut` on
+the binding holding the array: the array object itself is what mutates. Maps, sets and
+strings take no index: the diagnostics name their
+accessors instead (`m.get(k)` / `m.set(k, v)`, `s.has(v)`, and for strings `for..in` or
+`s.char_at(i)`), and indexing any other type is rejected outright.
+
 Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
 order is unspecified and may change between releases.
 
@@ -132,7 +145,8 @@ order is unspecified and may change between releases.
   let x = x + 1;` binds `2`, and a closure written in the initializer captures the
   shadowed binding.
 - Control flow: `if`, `else if`, `else`; `while`, `break`, `continue`; `return`;
-  and `for`:
+  and `for` — with optional loop labels naming a `while` or a `for` so `break` and
+  `continue` can target an outer loop (below):
   - `for x in a..b` iterates the exclusive range, `for x in a..=b` the inclusive one.
     Range bounds here are integer-typed (`i32`, `i64`, `byte`) — the `char`
     ranges of §match exist only in patterns. Both bounds are evaluated exactly once
@@ -157,7 +171,26 @@ order is unspecified and may change between releases.
     unspecified — the same order `keys()` and `values()` have. Without destructuring,
     `for kv in map` binds the whole pair, and `kv.0` / `kv.1` read the key and value.
     The pattern may nest and use `_`: `for (k, (a, _)) in m`.
+  - `for i, v in items` binds the element's position alongside the element: `i` is a
+    fresh immutable `i32`, counting iterations from 0 — the snapshot
+    positions for a `Map` or a `Set`, character positions for a `string`, byte positions
+    for `Bytes` (a `continue` moves to the next position with the index). The index form
+    works over collection iterables only; on a range it is
+    an error, because the range's counter already is the loop variable. The index and
+    the element may be `_`, and the index composes with pair destructuring:
+    `for i, (k, v) in m`, or `for _, (k, v) in m` when only the pair is wanted.
   - The loop variable is a fresh immutable binding per iteration.
+- Loop labels: a plain identifier and a colon before `while` or `for`
+  (`outer: while ...`, `outer: for x in ...`) names the loop, and `break outer;` /
+  `continue outer;` then target it instead of the innermost one — `continue` restarts
+  the labeled loop, `break` leaves it, both from any depth of loops nested inside.
+  Labels have no sigil (rho has no lifetime quotes), an identifier before `:` that is
+  not followed by `while` or `for` is a syntax error naming the rule, a label must
+  resolve to a loop currently enclosing the `break`/`continue` (the diagnostic shows
+  the `label: while ...` spelling), and a label must be unique among the loops
+  enclosing it — two sibling loops may share a name, a same-named loop nested inside
+  another is rejected. Labels never reach across a closure boundary: a closure body
+  starts with an empty label stack. There is no `break value` form.
 - Destructuring: `let (a, b) = t;` binds the elements of a tuple value positionally.
   Patterns nest (`let (a, (b, c)) = t;`), every element is a name or `_`, all bindings
   are immutable (`let mut (a, b) = ...` is rejected), the arity must match the tuple's
@@ -492,6 +525,49 @@ The law:
   playground compiles a single source string, so multi-file programs are a CLI and LSP
   feature.
 
+### Path dependencies
+
+Inside a project — a directory with a `rho.toml` manifest, found by walking up the way
+cargo does — a `[dependencies]` table maps a dependency NAME to a directory inside the
+project:
+
+```toml
+[dependencies]
+geom = "vendor/geom"
+```
+
+The value is a bare relative path, resolved against the manifest's directory; a `path:`
+or `file:` prefix is rejected by name rather than silently read as a directory name.
+Every dependency must stay strictly inside its declaring project — no absolute paths, no
+`..`, not the project directory itself — which points every dependency edge strictly
+down the directory tree and makes the dependency graph acyclic by construction.
+
+The law:
+
+- An import names the dependency explicitly as its **first path segment**:
+  `import "geom/vec.rho";` resolves `vec.rho` under the dependency's root, and the
+  file's stem (`vec`) is the module name as always. A bare `import "vec.rho";` never
+  reaches into a dependency.
+- The importing file's directory answers **first**; the named dependency's root answers
+  second. An import **both** could answer is a compile error naming both candidates —
+  an import must resolve to exactly one file.
+- Each project's table routes only **its own files**: a file's owner is the deepest
+  scope whose directory prefixes its path, so a dependency that carries its own
+  `rho.toml` (transitive path dependencies) resolves its own imports against its own
+  table. A dependency without a manifest is a plain source directory.
+- Module names stay file stems in the **one project-wide namespace**, so a dependency's
+  `vec.rho` is reached as `vec::` everywhere — and two dependencies cannot both ship a
+  `vec.rho`.
+- Import cycles across project bounds stay compile errors (`circular import: …` names
+  the chain).
+- `rho check` (with no file argument), `rho build`, `rho run`, `rho test` and
+  `rho package` honor the table. `rho package` ships the used dependency sources at
+  their project-relative paths, each reached dependency's `rho.toml` beside them, so
+  the archive unpacks into a project that rebuilds; unused dependency files are left
+  out — reachability decides.
+- This is **path dependencies only**: there is no registry, no git resolution and no
+  lockfile, and no version keys to pin.
+
 Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
 and unbounded recursion overflows the embedder's stack. Allocating past the linear
 memory limit is not a bare trap: every module imports a `rho.oom` host function, the
@@ -532,7 +608,7 @@ runner, and the exit status is 0 only when every test passed.
 Source (.rho)  — one file, or a project: the root plus every imported file
   -> Lexer (tokens + spans, comments kept for the formatter)
   -> Parser (AST with error recovery)
-  -> Project driver (resolve imports, detect cycles, flatten modules into one AST)
+  -> Project driver (resolve imports, route dependency imports, detect cycles, flatten modules into one AST)
   -> Type Checker & Exhaustiveness Checker
   -> Lowering to Mid-level IR
   -> Tail-Recursion Pass (self tail calls -> loops)
@@ -619,6 +695,7 @@ each phase speaks with one voice, and a message is pinned by at least one test:
 | `E0200` | type checker | type mismatches, undefined names, move/capture violations, pattern and exhaustiveness errors, generic-instantiation runaway, duplicate definitions |
 | `E0210` | project driver | import path and module-name errors (empty, absolute, non-`.rho`, reserved or duplicate module names, imports in non-root files) |
 | `E0211` | project driver | cannot resolve an import to a file |
+| `E0212` | project driver | an import is ambiguous: it resolves to both a local file and a dependency's file |
 | `E0900` | emit | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings: field-less structs, discarded `if` values, unreachable match arms |
 
@@ -633,6 +710,8 @@ the fix is not obvious from the span.
 - **0.1: close the gaps.** Output, strings, generic types, closures, `for` loops,
   multi-file programs, tuples, the predefined operator traits, `for` directly over a
   `Map`, and `dyn Trait` trait objects have landed, each with its tests; the CLI grew
-  manifest-based projects (`rho init`, `rho package`) and the packages publish to npm.
+  manifest-based projects (`rho init`, `rho package`) with path dependencies, the
+  language grew indexing sugar, loop labels and `for` with an index, and the packages
+  publish to npm.
 - **0.2: compile rho with rho.** Once the language stops moving, the compiler is rewritten
   in rho and compiles itself to WebAssembly.
