@@ -323,12 +323,16 @@ The declarations alone compile — and, as the block above shows, the import sec
 carries what a call reaches, so this module instantiates with an empty import object.
 The law:
 
-- The signature stays inside the boundary scalar set the exported functions use —
-  `i32`, `i64`, `f32`, `f64`, `byte` and `bool` as parameters, those plus `unit` as a
-  result — because the values cross the boundary as raw wasm numbers, with no mapping
-  layer and no reference counting. The checker rejects anything richer (a `string`, a
-  struct, `Result`), naming the offending parameter. Type parameters are rejected too:
-  calls monomorphize per call site, and a host import has no per-instantiation function.
+- The signature stays inside the boundary scalar set — `i32`, `i64`, `f32`, `f64`,
+  `byte` and `bool` as parameters, those plus `unit` as a result — because an extern's
+  values cross the boundary as raw wasm numbers, with no mapping layer and no reference
+  counting. Exported functions may additionally take `string`, `Bytes` and
+  `Array[byte]`, whose objects cross under the alloc/free ownership contract above;
+  an extern cannot, because a host-supplied function would have to produce and release
+  module-owned objects on every call — its own ownership surface, not landed yet. Both
+  surfaces reject anything richer (a struct, `Result`), naming the offending parameter.
+  Type parameters are rejected too: calls monomorphize per call site, and a host
+  import has no per-instantiation function.
 - The host supplies each function at instantiation under the declared names — the
   compiler's `instantiateRho` takes them through its `imports` option (`env.now_ms` and
   `env.random_get` for the block above); `rho run` provides no extern imports yet, so a
@@ -341,17 +345,31 @@ The law:
   module's behavior justifies.
 
 The module's export surface travels in the binary too: every module carries a `rho_abi`
-custom section with the ABI version, the compiler version, and each export's scalar
-signature in rho's own spellings. `rho build --dts` (or `dts = true` in the manifest's
-`[build]`) turns that section into TypeScript declarations beside the module — the output
-path with its extension replaced by `.d.ts` — one `export declare function` per exported
-`pub fn`, each exactly typed by the boundary mapping: `i32`, `f32`, `f64` and `byte` are
-`number`, `i64` is `bigint`, `bool` is `boolean`, and a unit result is `void`. The output
-compiles under `strict` and contains no `any`. Nothing else is declared yet, deliberately:
-`memory`, the leak counter, `main` and the `_start` wrapper are the module's own plumbing,
-not its library API, and richer signatures — strings, structs, collections — wait for the
-interop layer (the checker rejects them at the boundary today). `rho package` ships the
-declarations in the archive when `dts = true`.
+custom section with the ABI version, the compiler version, and each export's boundary
+signature — one kind byte per value, so a host reads the true surface even without the
+sources. `rho build --dts` (or `dts = true` in the manifest's `[build]`) turns that
+section into TypeScript declarations beside the module — the output path with its
+extension replaced by `.d.ts` — one `export declare function` per exported `pub fn`,
+each exactly typed by the boundary mapping: `i32`, `f32`, `f64` and `byte` are
+`number`, `i64` is `bigint`, `bool` is `boolean`, a unit result is `void`, `string` is
+`string`, and `Bytes`/`Array[byte]` are `Uint8Array`. The output compiles under
+`strict` and contains no `any`. Nothing else is declared yet, deliberately: `memory`,
+the leak counter, the boundary's alloc/free helpers, `main` and the `_start` wrapper
+are the module's own plumbing, not its library API, and signatures beyond these —
+structs, collections of non-bytes, `Option`/`Result` — are rejected at the boundary.
+`rho package` ships the declarations in the archive when `dts = true`.
+
+Exported functions accept the rich kinds where externs stay scalar: a `string`,
+`Bytes` or `Array[byte]` parameter enters the call module-owned (the host allocates it
+through the module's exported `rho_abi_alloc`, writes the bytes, and the module's own
+reference counting frees it), and as a result it leaves host-owned (the export returns
+the object's pointer; the host copies what it needs and releases it through the
+exported `rho_abi_free` — never freeing is a leak the leak counter shows). A module
+carries the two helpers only when an export needs them. `rho build --web` generates the
+rest of the interop path beside the module: an ES-module glue whose `load()` returns
+one typed method per export, validating every argument before anything crosses — a
+wrong call raises a `TypeError` naming the parameter, never a module trap — with
+strings decoded per the stated non-fatal law and buffers copied out before release.
 
 ## Status
 
@@ -496,10 +514,20 @@ Works today:
 - Host functions declared in rho: `extern "env" fn now_ms() -> f64;` imports a function
   the host supplies at instantiation, and its calls compile like any call — through
   generics, as function values, inside `pub fn` exports and around `?`. Signatures stay
-  inside the boundary scalar set the exports use (see the law above), the emitted module
+  inside the boundary scalar set (see the law above — exported functions go beyond it
+  with the heap-backed kinds; externs cannot, their ownership surface is not landed),
+  the emitted module
   carries one import per reachable extern (declaration order; an uncalled one emits
   none), and the language server's hover, completions and outline list externs like the
   functions they are
+- A library surface a host can call: `pub fn` exports take the boundary scalars plus
+  `string`, `Bytes` and `Array[byte]` (owned across the call via the module's exported
+  `rho_abi_alloc`/`rho_abi_free`; scalar-only modules carry neither helper), each
+  module carries the `rho_abi` custom section describing its surface, and
+  `rho build --web` generates an ES-module glue beside the module — one validated,
+  exactly-typed method per export (a wrong argument raises a `TypeError` naming the
+  parameter, never a trap), TypeScript declarations included. Round-trip tests pin
+  every mapping cell; two instances of one module keep independent heaps
 
 Does not exist yet:
 
@@ -552,7 +580,7 @@ it moves.
 
 | Command | Does |
 | --- | --- |
-| `rho build [<file.rho>] [-o <out.wasm>] [--dts]` | Compile to a WebAssembly binary; `--dts` also writes TypeScript declarations beside it |
+| `rho build [<file.rho>] [-o <out.wasm>] [--dts] [--web]` | Compile to a WebAssembly binary; `--dts` also writes TypeScript declarations beside it; `--web` writes those plus an ES-module glue that validates every call |
 | `rho check <file.rho>` | Type-check without emitting a module |
 | `rho run [<file.rho>] [--wasmtime]` | Compile and run `main()` |
 | `rho test [paths...] [--list] [--wasmtime]` | Run `*.test.rho` files and check their headers |
