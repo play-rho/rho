@@ -81,19 +81,22 @@ export interface RhoAbi {
 /**
  * The boundary scalar row of the value-mapping table (todo.md §2.1): a rho
  * boundary scalar name → the TypeScript type a generated declaration spells
- * it with. `i32`, `f32`, `f64` and `byte` are numbers, `i64` is exact as
- * `bigint`, `bool` is `boolean`, and the unit type — which never appears as
- * a recorded result, the section simply omits it — maps to `void` where a
- * declaration needs a return type. The rich kinds (`string`, `bytes`,
- * `array-byte`) have their own row in `RHO_RICH_TS_TYPES`; anything else (a
- * struct, a wider array, a map, ...) is outside the boundary set and has no
- * row.
+ * it with. `i32`, `f32`, `f64`, `byte` and `char` are numbers — a `char` is
+ * its Unicode scalar value by default, with a per-export configuration
+ * mapping it to a one-character string where the glue flavor applies it —
+ * `i64` is exact as `bigint`, `bool` is `boolean`, and the unit type — which
+ * never appears as a recorded result, the section simply omits it — maps to
+ * `void` where a declaration needs a return type. The rich kinds (`string`,
+ * `bytes`, `array-byte`) have their own row in `RHO_RICH_TS_TYPES`; anything
+ * else (a struct, a wider array, a map, ...) is outside the boundary set and
+ * has no row.
  */
 export const RHO_SCALAR_TS_TYPES: Readonly<Record<string, string>> = {
   i32: "number",
   f32: "number",
   f64: "number",
   byte: "number",
+  char: "number",
   i64: "bigint",
   bool: "boolean",
   unit: "void",
@@ -120,11 +123,16 @@ export function rhoValueTsType(value: RhoAbiValueType): string | undefined {
 
 /**
  * The boundary value a rho type maps to when it may cross the wasm boundary
- * of this milestone, or undefined when it may not. Scalars and `string` cross
- * as parameters and results; `Bytes` and `Array[byte]` (whose object layout
- * matches `Bytes`: 24-byte object, len at +12, cap at +16, indirect data
- * pointer at +20 — see ir.ts) cross the same way. Structs, wider arrays, maps
- * and sets stay outside: no mapping layer exists for them yet.
+ * of this milestone, or undefined when it may not. Scalars — `char` included,
+ * riding the wasm i32 its code point occupies and read back by its own name,
+ * the same way `byte` and `bool` are — and `string` cross as parameters and
+ * results; `Bytes` and `Array[byte]` (whose object layout matches `Bytes`:
+ * 24-byte object, len at +12, cap at +16, indirect data pointer at +20 — see
+ * ir.ts) cross the same way. Structs, wider arrays, maps and sets stay
+ * outside: no mapping layer exists for them yet. A `char` needs no section
+ * format change — it rides the existing scalar encoding (kind byte plus prim
+ * name), so the version stays 2 and a reader that predates `char` skips such
+ * an export rather than misreading it.
  */
 export function boundaryAbiValue(type: RhoType): RhoAbiValueType | undefined {
   if (type.kind === "prim") {

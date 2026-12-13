@@ -52,6 +52,30 @@ export interface BuildConfig {
   dts?: boolean;
 }
 
+/**
+ * The `[web]` section of rho.toml: per-export boundary configuration the
+ * generated web glue applies, keyed by the export's wasm name (the rho
+ * function's name). Absent: every buffer value crosses by copy and every
+ * `char` maps to its code point number — the boundary's defaults.
+ */
+export interface WebConfig {
+  /**
+   * The `[web.views]` table: which exports cross buffer values as zero-copy
+   * views over module memory. `true` puts every `Bytes`/`Array[byte]`
+   * parameter and the result of that export in view mode; a table lists the
+   * values that take it, keyed `arg0`, `arg1`, ... (parameter positions —
+   * the ABI section records types, not names) and `result`. The glue
+   * generator validates the keys against the module's own signature.
+   */
+  views?: Record<string, true | Record<string, boolean>>;
+  /**
+   * The `[web.chars]` table: exports whose `char` values map to
+   * one-character strings instead of the default code point number. The
+   * only value is `"string"`.
+   */
+  chars?: Record<string, string>;
+}
+
 /** The parsed rho.toml, with defaults filled in and paths made absolute. */
 export interface Manifest {
   /** Absolute directory containing rho.toml; every layout path hangs off it. */
@@ -66,6 +90,8 @@ export interface Manifest {
   entry: string;
   /** The resolved `[build]` section: memory shape and OOM reporting. */
   build: BuildConfig;
+  /** The resolved `[web]` section: per-export glue configuration; absent keys keep the defaults. */
+  web: WebConfig;
 }
 
 /** Load failed: the message is the full `error: …` line to print. */
@@ -116,9 +142,9 @@ export function loadManifest(filePath: string): Manifest {
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
-    if (key !== "package" && key !== "build") {
+    if (key !== "package" && key !== "build" && key !== "web") {
       throw new ManifestError(
-        `${filePath}: unknown table '[${key}]' — rho.toml only has '[package]' and '[build]' tables`,
+        `${filePath}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]' and '[web]' tables`,
       );
     }
   }
@@ -160,6 +186,15 @@ export function loadManifest(filePath: string): Manifest {
     build = parseBuildSection(filePath, rawBuild);
   }
 
+  let web: WebConfig = {};
+  const rawWeb = root["web"];
+  if (rawWeb !== undefined) {
+    if (typeof rawWeb !== "object" || rawWeb === null || Array.isArray(rawWeb)) {
+      throw new ManifestError(`${filePath}: '[web]' must be a table`);
+    }
+    web = parseWebSection(filePath, rawWeb);
+  }
+
   if (!NAME_PATTERN.test(name)) {
     throw new ManifestError(
       `${filePath}: invalid package name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
@@ -176,7 +211,7 @@ export function loadManifest(filePath: string): Manifest {
     );
   }
 
-  return { dir, filePath, name, version, entry, build };
+  return { dir, filePath, name, version, entry, build, web };
 }
 
 /** The name of a parsed TOML value's type, as the manifest's type errors print it. */
@@ -295,6 +330,76 @@ function parseBuildSection(filePath: string, table: Record<string, TomlValue | u
 }
 
 /**
+ * The `[web]` table: per-export boundary configuration the generated web
+ * glue applies (`rho build --web`). Two sub-tables, `views` and `chars`,
+ * keyed by export name; every key is optional and the whole section may be
+ * absent. The export names and their value keys are checked against the
+ * module's own signature at glue-generation time (the manifest parser does
+ * not read rho sources); this parser checks shapes and value types, so a
+ * typo fails here where it sits.
+ */
+function parseWebSection(filePath: string, table: Record<string, TomlValue | undefined>): WebConfig {
+  const web: WebConfig = {};
+  for (const key of Object.keys(table)) {
+    const value = table[key];
+    if (key === "views") {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new ManifestError(`${filePath}: 'web.views' must be a table keyed by export name`);
+      }
+      const views: Record<string, true | Record<string, boolean>> = {};
+      for (const [name, spec] of Object.entries(value)) {
+        if (spec === true) {
+          views[name] = true;
+        } else if (typeof spec === "object" && spec !== null && !Array.isArray(spec)) {
+          const selectors: Record<string, boolean> = {};
+          for (const [valueKey, valueFlag] of Object.entries(spec)) {
+            if (valueFlag !== true) {
+              throw new ManifestError(
+                `${filePath}: 'web.views.${name}.${valueKey}' must be true — list only the values that cross as views, found ${typeName(valueFlag)}`,
+              );
+            }
+            if (valueKey !== "result" && !/^arg\d+$/.test(valueKey)) {
+              throw new ManifestError(
+                `${filePath}: invalid 'web.views.${name}.${valueKey}' — name a parameter as arg0, arg1, ... or the result`,
+              );
+            }
+            selectors[valueKey] = valueFlag;
+          }
+          views[name] = selectors;
+        } else {
+          throw new ManifestError(
+            `${filePath}: 'web.views.${name}' must be true or a table keyed arg0.../result, found ${typeName(spec)}`,
+          );
+        }
+      }
+      web.views = views;
+    } else if (key === "chars") {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new ManifestError(`${filePath}: 'web.chars' must be a table keyed by export name`);
+      }
+      const chars: Record<string, string> = {};
+      for (const [name, mapping] of Object.entries(value)) {
+        if (typeof mapping !== "string") {
+          throw new ManifestError(
+            `${filePath}: 'web.chars.${name}' must be the quoted string "string", found ${typeName(mapping)}`,
+          );
+        }
+        if (mapping !== "string") {
+          throw new ManifestError(`${filePath}: invalid 'web.chars.${name}' '${mapping}' — use "string"`);
+        }
+        chars[name] = mapping;
+      }
+      web.chars = chars;
+    } else {
+      throw new ManifestError(
+        `${filePath}: unknown '[web]' key '${key}' — known keys: views, chars`,
+      );
+    }
+  }
+  return web;
+}
+
+/**
  * The entry file's absolute path, checked to exist — the check the commands
  * that compile the entry (`rho build`, `rho run`, `rho package`) need;
  * manifest-only commands (`rho test`) deliberately do not.
@@ -360,6 +465,20 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# Write TypeScript declarations for the module's exported functions next",
       "# to it (<name>.d.ts); rho package ships them in the archive.",
       "# dts = false",
+      "",
+      "# Per-export boundary configuration for `rho build --web`'s glue; every",
+      "# key is optional. [web.views] puts an export's Bytes/Array[byte] values",
+      "# in zero-copy view mode: `true` takes every buffer value of the export,",
+      "# a table lists the values (arg0, arg1, ... for parameter positions,",
+      "# `result` for the result). [web.chars] maps an export's char values to",
+      "# one-character strings instead of code point numbers.",
+      "# [web.views]",
+      "# kernel = true",
+      "# [web.views.mix]",
+      "# arg0 = true",
+      "# result = true",
+      "# [web.chars]",
+      '# ord = "string"',
       "",
     ].join("\n"),
     [join("src", "main.rho")]: [

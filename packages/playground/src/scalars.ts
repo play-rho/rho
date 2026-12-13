@@ -79,7 +79,7 @@ export function exportRows(abi: RhoAbi | undefined): ExportRow[] {
 }
 
 /** How a parameter type asks to be edited, and what the wasm side expects. */
-export type ScalarInputKind = "integer" | "float" | "byte" | "boolean" | "unsupported";
+export type ScalarInputKind = "integer" | "float" | "byte" | "char" | "boolean" | "unsupported";
 
 /** Classify one boundary type name for input rendering and validation. */
 export function scalarInputKind(type: string): ScalarInputKind {
@@ -92,6 +92,8 @@ export function scalarInputKind(type: string): ScalarInputKind {
       return "float";
     case "byte":
       return "byte";
+    case "char":
+      return "char";
     case "bool":
       return "boolean";
     default:
@@ -146,6 +148,16 @@ export function parseScalarArgument(type: string, text: string): ParsedArgument 
       const value = Number(input);
       if (value < 0 || value > 255) {
         return { ok: false, message: "out of byte range (0 to 255)" };
+      }
+      return { ok: true, value };
+    }
+    case "char": {
+      // A char is a Unicode scalar value: its code point, outside the
+      // surrogate range (the same law the boundary glue validates with).
+      if (!INTEGER_TEXT.test(input)) return { ok: false, message: "not an integer" };
+      const value = Number(input);
+      if (!Number.isSafeInteger(value) || value < 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) {
+        return { ok: false, message: "out of char range (a Unicode scalar value: 0 to 1114111 outside the surrogate range)" };
       }
       return { ok: true, value };
     }

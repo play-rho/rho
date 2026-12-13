@@ -1,7 +1,7 @@
 /**
  * The playground's exports panel: one row per exported `pub fn` of the
  * compiled module, with its exact signature from the `rho_abi` section, an
- * input per scalar parameter (text for i32/i64/f32/f64/byte, a checkbox for
+ * input per scalar parameter (text for i32/i64/f32/f64/byte/char, a checkbox for
  * bool), and a Run button that calls the export. Results render in
  * JavaScript terms — the value a WebAssembly embedding hands back, `bigint`
  * for i64 and `boolean` for bool included — and a trap renders the same

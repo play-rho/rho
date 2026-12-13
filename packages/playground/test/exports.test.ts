@@ -147,8 +147,25 @@ describe("scalarInputKind", () => {
     assert.equal(scalarInputKind("f32"), "float");
     assert.equal(scalarInputKind("f64"), "float");
     assert.equal(scalarInputKind("byte"), "byte");
+    assert.equal(scalarInputKind("char"), "char");
     assert.equal(scalarInputKind("bool"), "boolean");
     assert.equal(scalarInputKind("string"), "unsupported");
+  });
+});
+
+describe("char arguments", () => {
+  it("reads code points inside the Unicode scalar range, astral included", () => {
+    assert.deepEqual(parseScalarArgument("char", "65"), { ok: true, value: 65 });
+    assert.deepEqual(parseScalarArgument("char", "128512"), { ok: true, value: 128512 });
+    assert.deepEqual(parseScalarArgument("char", "1114111"), { ok: true, value: 1114111 });
+  });
+
+  it("rejects surrogates and out-of-range values with the scalar law", () => {
+    for (const text of ["-1", "1114112", "55296", "57343", "1.5", "x"]) {
+      const parsed = parseScalarArgument("char", text);
+      assert.equal(parsed.ok, false, `'${text}' must not parse as a char`);
+      if (!parsed.ok) assert.match(parsed.message, /out of char range|not an integer/);
+    }
   });
 });
 

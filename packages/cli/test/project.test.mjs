@@ -315,7 +315,7 @@ describe("rho projects", () => {
       const cases = [
         ['[package]\nname "x"\n', /rho\.toml:2:6: expected '=' after key 'name'/],
         ["[package]\nnmae = \"typo\"\n", /unknown '\[package\]' key 'nmae' — known keys: name, version, entry/],
-        ["[packages]\n", /unknown table '\[packages\]' — rho\.toml only has '\[package\]' and '\[build\]' tables/],
+        ["[packages]\n", /unknown table '\[packages\]' — rho\.toml only has '\[package\]', '\[build\]' and '\[web\]' tables/],
         ["[package]\nname = \"x\"\nversion = 1\n", /'version' must be a quoted string, found integer/],
         ["[package]\nname = \"x\"\nversion = \"1\"\n", /invalid version '1' — use three numbers like '0\.1\.0'/],
         ["[package]\nname = \"bad name!\"\n", /invalid package name 'bad name!'/],

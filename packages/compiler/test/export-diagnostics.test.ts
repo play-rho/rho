@@ -55,13 +55,17 @@ describe("export restrictions (E0201)", () => {
     // The rich kinds cross as (ptr, len) pairs over the rho_abi_alloc/
     // rho_abi_free contract; the accepting behavior replaces the old
     // rejections (a string export used to be E0201) and is exercised
-    // end-to-end by the interop suite (interop.test.ts).
+    // end-to-end by the interop suite (interop.test.ts). `char` rides the
+    // scalar row: a wasm i32 carrying its Unicode scalar value, read back by
+    // its own name like `byte` and `bool`.
     const result = compile(
       [
         'pub fn echo(s: string) -> string { s }',
         "pub fn take(b: Bytes) -> i32 { b.len() }",
         "pub fn give() -> Bytes { bytes_new() }",
         "pub fn count(a: Array[byte]) -> i32 { a.len() }",
+        "pub fn code(c: char) -> i32 { c as i32 }",
+        "pub fn mark(c: char) {}",
         "fn main() -> i32 { 0 }",
         "",
       ].join("\n"),
@@ -70,29 +74,23 @@ describe("export restrictions (E0201)", () => {
   });
 
   it("rejects a parameter outside the boundary value set, spanning the parameter name", () => {
-    // `string` is IN the set now; the struct, the wider array and the map
-    // are not (no mapping layer exists for them).
+    // `string` and `char` are IN the set now; the struct, the wider array
+    // and the map are not (no mapping layer exists for them).
     expectExportError(
       "pub fn g(xs: Array[i32]) -> i32 { 0 }",
-      "exported function 'g' takes a 'Array[i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, string, Bytes and Array[byte] so far",
+      "exported function 'g' takes a 'Array[i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
       9,
       11,
     );
     expectExportError(
       "struct S { x: i32 }\npub fn h(s: S) -> i32 { 0 }",
-      "exported function 'h' takes a 'S' parameter — exported parameters support i32, i64, f32, f64, byte, bool, string, Bytes and Array[byte] so far",
+      "exported function 'h' takes a 'S' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
       29,
       30,
     );
     expectExportError(
       "pub fn m(m0: Map[string, i32]) -> i32 { 0 }",
-      "exported function 'm' takes a 'Map[string, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, string, Bytes and Array[byte] so far",
-      9,
-      11,
-    );
-    expectExportError(
-      "pub fn c(c0: char) -> i32 { 0 }",
-      "exported function 'c' takes a 'char' parameter — exported parameters support i32, i64, f32, f64, byte, bool, string, Bytes and Array[byte] so far",
+      "exported function 'm' takes a 'Map[string, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
       9,
       11,
     );
@@ -101,13 +99,13 @@ describe("export restrictions (E0201)", () => {
   it("rejects a result outside the boundary value set, spanning the function name", () => {
     expectExportError(
       "pub fn g() -> Array[i32] { array_new() }",
-      "exported function 'g' returns 'Array[i32]' — exported results support i32, i64, f32, f64, byte, bool, unit, string, Bytes and Array[byte] so far",
+      "exported function 'g' returns 'Array[i32]' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far",
       7,
       8,
     );
     expectExportError(
       "struct S { x: i32 }\npub fn h() -> S { S { x: 0 } }",
-      "exported function 'h' returns 'S' — exported results support i32, i64, f32, f64, byte, bool, unit, string, Bytes and Array[byte] so far",
+      "exported function 'h' returns 'S' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far",
       27,
       28,
     );

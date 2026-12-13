@@ -364,7 +364,7 @@ describe("rho build options", () => {
         ],
         [
           "[builds]\n",
-          `unknown table '[builds]' — rho.toml only has '[package]' and '[build]' tables`,
+          `unknown table '[builds]' — rho.toml only has '[package]', '[build]' and '[web]' tables`,
         ],
       ];
       for (const [extra, message] of cases) {

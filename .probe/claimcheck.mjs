@@ -990,6 +990,58 @@ fn main() -> i32 {
       },
       want: 1048576, endLive: 0 }],
 
+  // `char` rides the boundary's scalar row: a wasm i32 carrying its Unicode
+  // scalar value, read back by its own name in the rho_abi section — the
+  // glue maps it to the code point number by default and to a
+  // one-character string by configuration, but the wasm-level law is the
+  // raw scalar both ways. An astral scalar value (U+1F600) crosses as the
+  // same number the section spells.
+  ["boundary/char-scalar-roundtrip",
+    'pub fn code(c: char) -> i32 { c as i32 }\npub fn smile() -> char { \'😀\' }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, expect, live }) => {
+        expect(ex.code(0x1f600), 0x1f600, "an astral char parameter rides the i32");
+        expect(ex.code(0), 0, "U+0000 crosses");
+        expect(ex.smile(), 0x1f600, "an astral char result comes back as its scalar value");
+        expect(live(), 0, "scalars cross with nothing to release");
+        return ex.code(0x1f600);
+      },
+      want: 0x1f600, endLive: 0 }],
+
+  // Array[byte] parameters and results follow the generic array law: 4-byte
+  // element slots, element i at data + 4*i, len/cap in ELEMENTS. A host
+  // fills a parameter by scattering its bytes into the slots (the allocator
+  // zeroed them), and reads a result by gathering every slot's low byte —
+  // a byte-packed fill would have the module read garbage and walk past a
+  // buffer sized for `len` bytes.
+  ["boundary/arraybyte-elements",
+    'pub fn invert(a: Array[byte]) -> Array[byte] {\n  let n = a.len();\n  let mut i = 0;\n  while i < n {\n    a.set(i, 255 - a.get(i));\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ pass, ex, gatherBuffer, expect, live }) => {
+        const r = ex.invert(pass(new Uint8Array([0, 1, 250, 255, 127]), 3));
+        expect([...gatherBuffer(r)], [255, 254, 5, 0, 128], "element slots cross and return transformed");
+        expect(live(), 1, "the result object is the host's until freed");
+        return [...gatherBuffer(r)];
+      },
+      want: [255, 254, 5, 0, 128], endLive: 1 }],
+
+  // The zero-copy view protocol a glue implements for a buffer result: the
+  // payload region is read where it lies (len at +12, the data pointer at
+  // +20) and the object is released exactly once after — no copy, no leak.
+  ["boundary/bytes-view-release",
+    'pub fn ramp(n: i32) -> Bytes {\n  let b = bytes_new();\n  let mut i = 0;\n  while i < n {\n    b.push(i as byte);\n    i += 1;\n  }\n  b\n}\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, viewBuffer, expect, free, live }) => {
+        const r = ex.ramp(6);
+        const view = viewBuffer(r);
+        expect([...view.bytes], [0, 1, 2, 3, 4, 5], "the region read where it lies");
+        expect(live(), 1, "the view's object is live before its release");
+        free(r);
+        expect(live(), 0, "one release, exactly once");
+        return [...view.bytes];
+      },
+      want: [0, 1, 2, 3, 4, 5], endLive: 0 }],
+
   // ---- user-function inlining ----
   // The INLINE sentinel compiles TWO sources (a helper-call variant and a
   // hand-written twin), runs both, and asserts: identical main() results,
@@ -1190,18 +1242,26 @@ for (const [name, src, wantOut, wantRet] of P) {
         // A rich value is the object pointer; the length sits in the object
         // header at +12 (rho_abi_alloc(len, kind) wrote it, the callee reads
         // it). kind is the section's own code: 1 string, 2 Bytes, 3
-        // Array[byte]. A string's payload is inline at ptr+20; a buffer
-        // kind's payload lives behind the data pointer at obj+20.
+        // Array[byte]. A string's payload is inline at ptr+20; a Bytes
+        // payload lives behind the data pointer at obj+20, byte-packed; an
+        // Array[byte] payload sits behind the same pointer at the generic
+        // array law's 4-byte element slots, so the fill scatters one byte
+        // per slot (the allocator zeroed them).
         pass: (bytes, kind) => {
           const ptr = ex.rho_abi_alloc(bytes.length, kind);
+          const u8 = new Uint8Array(ex.memory.buffer);
           const at = kind === 1 ? ptr + 20 : new DataView(ex.memory.buffer).getUint32(ptr + 20, true);
-          new Uint8Array(ex.memory.buffer).set(bytes, at);
+          if (kind === 3) {
+            for (let i = 0; i < bytes.length; i++) u8[at + (i << 2)] = bytes[i];
+          } else {
+            u8.set(bytes, at);
+          }
           return ptr;
         },
         passText: (text) => h.pass(encoder.encode(text), 1),
         // A rich result is the object's pointer; the length sits in the
-        // object header at +12 (a string's bytes inline at +20, a Bytes
-        // object's data pointer at +20).
+        // object header at +12 (a string's bytes inline at +20, a buffer
+        // kind's data pointer at +20).
         readText: (ptr) => {
           const dv = new DataView(ex.memory.buffer);
           const len = dv.getUint32(ptr + 12, true);
@@ -1214,6 +1274,27 @@ for (const [name, src, wantOut, wantRet] of P) {
           const len = dv.getUint32(ptr + 12, true);
           const data = dv.getUint32(ptr + 20, true);
           return { bytes: new Uint8Array(ex.memory.buffer).slice(data, data + len), len, free: () => ex.rho_abi_free(ptr) };
+        },
+        // An Array[byte] result's payload: element i sits at data + 4*i, so
+        // the gather takes every slot's low byte — the reverse of `pass`'s
+        // scatter.
+        gatherBuffer: (ptr) => {
+          const dv = new DataView(ex.memory.buffer);
+          const u8 = new Uint8Array(ex.memory.buffer);
+          const len = dv.getUint32(ptr + 12, true);
+          const data = dv.getUint32(ptr + 20, true);
+          const out = new Uint8Array(len);
+          for (let i = 0; i < len; i++) out[i] = u8[data + (i << 2)];
+          return out;
+        },
+        // The zero-copy view of a buffer result: the payload region read
+        // where it lies, nothing copied. The caller releases the object
+        // with `free` when done — the object stays host-owned until then.
+        viewBuffer: (ptr) => {
+          const dv = new DataView(ex.memory.buffer);
+          const len = dv.getUint32(ptr + 12, true);
+          const data = dv.getUint32(ptr + 20, true);
+          return { bytes: new Uint8Array(ex.memory.buffer).subarray(data, data + len), len, free: () => ex.rho_abi_free(ptr) };
         },
         free: (ptr) => ex.rho_abi_free(ptr),
         live: () => ex.__rho_live_objects(),

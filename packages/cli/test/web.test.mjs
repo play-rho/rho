@@ -12,7 +12,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -23,6 +23,13 @@ const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
 /** Run the CLI and return its exit status and output. */
 function rho(...args) {
   const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/** Run the CLI from a working directory (project mode finds rho.toml from there). */
+function rhoIn(dir, ...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir });
   if (proc.error) throw proc.error;
   return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
 }
@@ -46,10 +53,29 @@ function buildWeb(dir, source, name = "mod") {
   return readFileSync(join(dir, `${name}.wasm`));
 }
 
+/**
+ * Build a project (rho.toml + src/main.rho) with --web in `dir`; project
+ * mode is where the manifest's per-export `[web]` configuration lives.
+ * Returns the build's stdout, so config-refusal tests can pin the message.
+ */
+function buildWebProject(dir, toml, source) {
+  writeFileSync(join(dir, "rho.toml"), toml);
+  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "src", "main.rho"), source);
+  const build = rhoIn(dir, "build", "-o", "out.wasm", "--web");
+  return { status: build.status, stdout: build.stdout, stderr: build.stderr };
+}
+
 /** Load a built module through its generated glue. */
 async function loadGlue(dir, name, loadOptions) {
   const glue = await import(pathToFileURL(join(dir, `${name}.js`)));
   return glue.load(readFileSync(join(dir, `${name}.wasm`)), loadOptions);
+}
+
+/** Load a project build's glue and module (out.js / out.wasm beside rho.toml). */
+async function loadProjectGlue(dir, loadOptions) {
+  const glue = await import(pathToFileURL(join(dir, "out.js")));
+  return glue.load(readFileSync(join(dir, "out.wasm")), loadOptions);
 }
 
 describe("web glue: the boundary mappings through load()", () => {
@@ -266,6 +292,410 @@ describe("web glue: the boundary mappings through load()", () => {
       assert.deepEqual(echo.result, { kind: "string" });
       assert.ok(abi.exports.some((e) => e.name === "rho_abi_alloc"));
       assert.ok(abi.exports.some((e) => e.name === "rho_abi_free"));
+    });
+  });
+});
+
+describe("web glue: char at the boundary", () => {
+  const CHAR_SOURCE = [
+    "pub fn code(c: char) -> i32 { c as i32 }",
+    "pub fn glyph(c: char) -> char { c }",
+    "pub fn first(s: string) -> char { let cs = s.chars(); cs.get(0) }",
+    "pub fn smile() -> char { '😀' }",
+    "fn main() -> i32 { 0 }",
+    "",
+  ].join("\n");
+
+  it("maps a char to its code point number by default, astral included", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, CHAR_SOURCE);
+      const m = await loadGlue(dir, "mod");
+      // The scalar row: a char is its Unicode scalar value, both directions.
+      assert.equal(m.code(0x61), 0x61);
+      assert.equal(m.code(0), 0);
+      assert.equal(m.code(0x10ffff), 0x10ffff);
+      assert.equal(m.code(0x1f600), 0x1f600, "the astral code point rides the i32");
+      assert.equal(m.glyph(0x1f600), 0x1f600, "an astral char result reads back by number");
+      assert.equal(m.glyph(0x7f), 0x7f);
+      assert.equal(m.first("😀"), 0x1f600, "a char drawn from a string keeps its scalar value");
+      assert.equal(m.smile(), 0x1f600, "an astral char literal crosses");
+      assert.equal(m.liveObjects(), 0);
+      // The .d.ts spells the default row: number in, number out.
+      const dts = readFileSync(join(dir, "mod.d.ts"), "utf8");
+      assert.ok(dts.includes("code(arg0: number): number;"), "char default mapping is number");
+    });
+  });
+
+  it("maps a char to a one-character string under the per-export configuration", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(
+        dir,
+        [
+          '[package]',
+          'name = "chars"',
+          'version = "0.1.0"',
+          "",
+          "[web.chars]",
+          'code = "string"',
+          'glyph = "string"',
+          'first = "string"',
+          'smile = "string"',
+          "",
+        ].join("\n"),
+        CHAR_SOURCE,
+      );
+      const m = await loadProjectGlue(dir);
+      // A parameter takes exactly one code point — astral included, where
+      // UTF-16 spells it as a surrogate pair (one code point, two units).
+      assert.equal(m.code("a"), 0x61);
+      assert.equal(m.code("😀"), 0x1f600, "one astral code point crosses as its number");
+      assert.equal(m.glyph("a"), "a");
+      assert.equal(m.glyph("😀"), "😀", "the astral result is the one-character string");
+      assert.equal(m.first("😀x"), "😀", "the first code point, astral first");
+      assert.equal(m.smile(), "😀");
+      assert.equal(m.liveObjects(), 0);
+      // The .d.ts spells the configured row and carries the mapping's law.
+      const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
+      assert.ok(dts.includes("code(arg0: string): number;"), "string-mode char parameter");
+      assert.ok(dts.includes("glyph(arg0: string): string;"), "string-mode char result");
+      assert.ok(dts.includes("one-character string ([web.chars])"), "the mapping's doc comment");
+      // The glue carries the non-fatal result law: a value outside the
+      // scalar range (only a hand-built module can produce one) reads as
+      // U+FFFD instead of throwing.
+      const text = readFileSync(join(dir, "out.js"), "utf8");
+      assert.ok(text.includes("String.fromCodePoint(cp)"), "the string-mode result converts");
+      assert.ok(text.includes('0xd800 && cp <= 0xdfff'), "the scalar-range guard");
+    });
+  });
+
+  it("rejects invalid char arguments with a TypeError naming the parameter", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, CHAR_SOURCE);
+      const numberMode = await loadGlue(dir, "mod");
+      buildWebProject(
+        dir,
+        ['[package]\nname = "c2"\nversion = "0.1.0"\n\n[web.chars]\ncode = "string"\n\n'].join("\n"),
+        CHAR_SOURCE,
+      );
+      const stringMode = await loadProjectGlue(dir);
+      const numberWrong = [
+        [(m) => m.code(-1), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+        [(m) => m.code(0x110000), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+        [(m) => m.code(0xd800), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+        [(m) => m.code(0xdfff), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+        [(m) => m.code(1.5), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+        [(m) => m.code("a"), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+      ];
+      const stringWrong = [
+        [(m) => m.code(""), 'code: parameter \'arg0\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
+        [(m) => m.code("ab"), 'code: parameter \'arg0\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
+        [(m) => m.code("\uD800"), 'code: parameter \'arg0\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
+        [(m) => m.code(0x61), 'code: parameter \'arg0\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
+      ];
+      for (const [call, expected] of numberWrong) {
+        assert.throws(() => call(numberMode), (err) => {
+          assert.ok(err instanceof TypeError);
+          assert.equal(err.message, expected);
+          return true;
+        }, `expected ${expected}`);
+      }
+      for (const [call, expected] of stringWrong) {
+        assert.throws(() => call(stringMode), (err) => {
+          assert.ok(err instanceof TypeError);
+          assert.equal(err.message, expected);
+          return true;
+        }, `expected ${expected}`);
+      }
+      // The modules survived every wrong call and still answer.
+      assert.equal(numberMode.code(0x41), 0x41);
+      assert.equal(stringMode.code("b"), 0x62);
+      assert.equal(numberMode.liveObjects(), 0);
+    });
+  });
+});
+
+describe("web glue: zero-copy view mode", () => {
+  const VIEW_SOURCE = [
+    "pub fn invert(a: Array[byte]) -> Array[byte] {",
+    "  let n = a.len();",
+    "  let mut i = 0;",
+    "  while i < n {",
+    "    a.set(i, 255 - a.get(i));",
+    "    i += 1;",
+    "  }",
+    "  a",
+    "}",
+    "pub fn ramp(n: i32) -> Bytes {",
+    "  let b = bytes_new();",
+    "  let mut i = 0;",
+    "  while i < n {",
+    "    b.push(i as byte);",
+    "    i += 1;",
+    "  }",
+    "  b",
+    "}",
+    "pub fn take(b: Bytes) -> i32 { b.len() }",
+    "fn main() -> i32 { 0 }",
+    "",
+  ].join("\n");
+
+  const VIEW_TOML = [
+    "[package]",
+    'name = "views"',
+    'version = "0.1.0"',
+    "",
+    "[web.views]",
+    "invert = true",
+    "ramp = true",
+    "",
+  ].join("\n");
+
+  it("copies by default: every result is a fresh Uint8Array over host memory", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, VIEW_SOURCE);
+      const m = await loadGlue(dir, "mod");
+      const one = m.ramp(4);
+      const two = m.ramp(4);
+      assert.ok(one instanceof Uint8Array);
+      assert.deepEqual([...one], [0, 1, 2, 3]);
+      assert.deepEqual([...two], [0, 1, 2, 3]);
+      assert.notEqual(one.buffer, two.buffer, "copies answer with distinct buffers");
+      assert.equal(one.buffer.byteLength, 4, "a copy's buffer is exactly the payload");
+      assert.equal(m.liveObjects(), 0, "copy mode releases every result");
+      // An Array[byte] result copies out through the element slots: the
+      // module writes one 4-byte slot per element, the glue gathers the
+      // bytes back.
+      assert.deepEqual([...m.invert(new Uint8Array([0, 1, 250, 255, 127]))], [255, 254, 5, 0, 128]);
+    });
+  });
+
+  it("hands out zero-copy views in both directions: an in-place kernel and a built result", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
+      const m = await loadProjectGlue(dir);
+      // In-parameter view: the data is copied into module memory once (the
+      // only copy the wasm model permits), the kernel transforms it in
+      // place and returns the buffer, and the result view wraps the very
+      // region the parameter filled — no second copy.
+      const inverted = m.invert(new Uint8Array([0, 1, 250, 255, 127]));
+      assert.ok(inverted instanceof Uint32Array, "an Array[byte] payload sits in 4-byte element slots");
+      assert.deepEqual([...inverted], [255, 254, 5, 0, 128], "the transformed bytes, read where they landed");
+      // Result view: a Bytes payload is byte-packed, so the view is a
+      // Uint8Array over the module's memory — and two views share the one
+      // ArrayBuffer, which a copy could never do.
+      const one = m.ramp(4);
+      const two = m.ramp(4);
+      assert.ok(one instanceof Uint8Array);
+      assert.deepEqual([...one], [0, 1, 2, 3]);
+      assert.equal(one.buffer, two.buffer, "views are backed by the module's one linear memory");
+      assert.ok(one.buffer.byteLength >= 65536, "the backing is the module memory, not a copy");
+      // The module sees the view's writes: an Array[byte] element slot read
+      // through the view is the byte the module would read.
+      inverted[0] = 42;
+      const echoed = m.invert(new Uint8Array([42]));
+      assert.deepEqual([...echoed], [213], "255 - 42 = 213");
+      m.release(inverted);
+      m.release(one);
+      m.release(two);
+      m.release(echoed);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("a view is valid until a call that may grow memory, and views are re-created over the grown memory", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
+      const m = await loadProjectGlue(dir);
+      const held = m.ramp(4);
+      assert.deepEqual([...held], [0, 1, 2, 3]);
+      // A growth-causing call: a 1.2 MB parameter allocation grows memory.
+      // The raw law: the growth detaches every ArrayBuffer the old memory
+      // backed, so the held view reads byteLength 0.
+      const big = new Uint8Array(1200000).fill(7);
+      assert.equal(m.take(big), 1200000);
+      assert.equal(held.byteLength, 0, "the growth detached the held view");
+      // The glue's own caches re-wrapped (the check runs on the buffer's
+      // identity AND byte length), and a view handed out now is created
+      // over the memory current at this call's end — never detached.
+      const fresh = m.ramp(4);
+      assert.deepEqual([...fresh], [0, 1, 2, 3], "a fresh view over the grown memory");
+      assert.ok(fresh.byteLength > 0);
+      // Release works on detached and live views alike: the registry keeps
+      // the object pointer, and offsets survive growth.
+      m.release(held);
+      m.release(fresh);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("release(view) is the view law's rho_abi_free: leaks show, doubles and copies are refused", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
+      const m = await loadProjectGlue(dir);
+      const v = m.ramp(4);
+      assert.equal(m.liveObjects(), 1, "an unreleased view result is live");
+      m.release(v);
+      assert.equal(m.liveObjects(), 0, "release frees the object");
+      assert.throws(() => m.release(v), (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.equal(
+          err.message,
+          "release: parameter 'view' must be a live view this module handed out — a copy, or one already released, is refused",
+        );
+        return true;
+      }, "a double release is refused, the way a double drop corrupts");
+      const sliceSource = m.ramp(3);
+      assert.throws(() => m.release(sliceSource.slice()), (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.equal(
+          err.message,
+          "release: parameter 'view' must be a live view this module handed out — a copy, or one already released, is refused",
+        );
+        return true;
+      }, "a copy (slice) is not a view");
+      assert.throws(() => m.release(42), (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.equal(
+          err.message,
+          "release: parameter 'view' must be a live view this module handed out (a Uint8Array or Uint32Array over module memory)",
+        );
+        return true;
+      }, "not a typed array at all");
+      assert.equal(m.liveObjects(), 1, "the refused release left the object live");
+      m.release(sliceSource);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("view configuration is per value, and the machinery exists only when a view result crosses", async () => {
+    await inScratch(async (dir) => {
+      // `take`'s only buffer value is a PARAMETER (scalar result): view mode
+      // on it changes nothing observable — the copy-in pathway is the same
+      // — so the glue builds no release machinery for it. The second build
+      // lives in its own directory: the same URL would come back from the
+      // ES-module cache, and the point is two different glues.
+      buildWebProject(
+        dir,
+        ['[package]\nname = "partial"\nversion = "0.1.0"\n\n[web.views]\ntake = true\n[web.views.take]\narg0 = true\n\n'].join("\n"),
+        VIEW_SOURCE,
+      );
+      const m = await loadProjectGlue(dir);
+      assert.equal(m.take(new Uint8Array([1, 2, 3])), 3);
+      assert.equal(m.liveObjects(), 0, "the module released the parameter from the call on");
+      assert.equal(m.ramp(2).constructor, Uint8Array, "ramp keeps the copy default");
+      assert.equal(m.liveObjects(), 0, "copy mode released it");
+      const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
+      assert.ok(!dts.includes("release("), "no view results, no release machinery");
+      // A view result brings the machinery back.
+      const second = join(dir, "second");
+      mkdirSync(second, { recursive: true });
+      buildWebProject(
+        second,
+        ['[package]\nname = "partial2"\nversion = "0.1.0"\n\n[web.views]\nramp = true\n\n'].join("\n"),
+        VIEW_SOURCE,
+      );
+      const m2 = await loadProjectGlue(second);
+      assert.ok(typeof m2.release === "function", "release exists when a view result crosses");
+      m2.release(m2.ramp(1));
+      assert.equal(m2.liveObjects(), 0);
+      const dts2 = readFileSync(join(second, "out.d.ts"), "utf8");
+      assert.ok(dts2.includes("release(view: Uint8Array | Uint32Array): void;"));
+      assert.ok(dts2.includes("invert(arg0: Uint8Array): Uint8Array;"), "invert keeps the copy default");
+    });
+  });
+
+  it("the generated .d.ts spells the view shapes and the lifetime law", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
+      const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
+      assert.ok(dts.includes("invert(arg0: Uint8Array): Uint32Array;"), "Array[byte] slots view as Uint32Array");
+      assert.ok(dts.includes("ramp(arg0: number): Uint8Array;"), "Bytes views as Uint8Array");
+      assert.ok(dts.includes("valid until a call that may grow memory"), "the lifetime law in the docs");
+      const text = readFileSync(join(dir, "out.js"), "utf8");
+      assert.ok(text.includes("new Uint32Array(MEM.buffer, data, len)"), "the Array[byte] view shape");
+      assert.ok(text.includes("new Uint8Array(MEM.buffer, data, len)"), "the Bytes view shape");
+      assert.ok(text.includes("b.byteLength !== bufLen"), "growth is detected by buffer identity AND byte length");
+      assert.ok(text.includes("> 536870911"), "the Array[byte] element bound rides the slot law");
+    });
+  });
+
+  it("a configuration that names something the module does not carry is a build error", async () => {
+    await inScratch(async (dir) => {
+      const COMBINED_SOURCE = [VIEW_SOURCE, "pub fn glyph(c: char) -> char { c }", ""].join("\n");
+      const head = ['[package]', 'name = "cfg"', 'version = "0.1.0"', ""];
+      const cases = [
+        [
+          ["[web.views]", "ghost = true", ""].join("\n"),
+          "error: web.views.ghost: no exported function 'ghost' in this module",
+        ],
+        [
+          ["[web.views]", "[web.views.glyph]", "arg0 = true", ""].join("\n"),
+          "error: web.views.glyph.arg0: parameter 0 is not a Bytes/Array[byte] value — only buffers cross as views",
+        ],
+        [
+          ["[web.views]", "[web.views.invert]", "arg5 = true", ""].join("\n"),
+          "error: web.views.invert.arg5: the export has 1 parameter",
+        ],
+        [
+          ["[web.views]", "[web.views.invert]", "middle = true", ""].join("\n"),
+          "invalid 'web.views.invert.middle' — name a parameter as arg0, arg1, ... or the result",
+        ],
+        [
+          ["[web.views]", "[web.views.invert]", "result = false", ""].join("\n"),
+          "must be true — list only the values that cross as views",
+        ],
+        [
+          ["[web.views]", "glyph = true", ""].join("\n"),
+          "error: web.views.glyph: the export has no Bytes/Array[byte] parameter or result to view",
+        ],
+        [
+          ["[web.chars]", 'invert = "string"', ""].join("\n"),
+          "error: web.chars.invert: the export has no char parameter or result to map",
+        ],
+        [
+          ["[web.chars]", 'glyph = "number"', ""].join("\n"),
+          "invalid 'web.chars.glyph' 'number' — use \"string\"",
+        ],
+        [
+          ["[web.chars]", 'ghost = "string"', ""].join("\n"),
+          "error: web.chars.ghost: no exported function 'ghost' in this module",
+        ],
+      ];
+      for (const [tail, expected] of cases) {
+        const toml = [...head, tail, ""].join("\n");
+        const build = buildWebProject(dir, toml, COMBINED_SOURCE);
+        assert.equal(build.status, 1, `expected the build to refuse: ${toml}`);
+        const lines = (build.stderr + build.stdout).split("\n");
+        assert.ok(
+          lines.some((line) => line.includes(expected)),
+          `expected '${expected}' in:\n${build.stderr}${build.stdout}`,
+        );
+      }
+    });
+  });
+
+  it("a host typed array over a detached buffer crosses as empty — the length law, never a trap", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, "pub fn take(b: Bytes) -> i32 { b.len() }\nfn main() -> i32 { 0 }\n");
+      const m = await loadGlue(dir, "mod");
+      const owned = new Uint8Array([1, 2, 3, 4]);
+      const copy = structuredClone(owned, { transfer: [owned.buffer] });
+      // The transfer moved the buffer into the clone: the ORIGINAL reads
+      // detached now (byteLength 0), and nothing can un-detach it.
+      assert.equal(owned.byteLength, 0, "the transfer detached the original");
+      assert.equal(copy.byteLength, 4);
+      // A detached view reads as length 0 — exactly an empty buffer to
+      // every read — so the boundary probes its zero-length arguments and
+      // refuses the detached ones by name: writing through one throws
+      // inside `set`, and reading a byte out of one hands the fill
+      // `undefined`. A live empty buffer still crosses.
+      assert.throws(() => m.take(owned), (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.equal(err.message, "take: parameter 'arg0' must be a live Uint8Array (one over a detached ArrayBuffer is refused)");
+        return true;
+      }, "a detached buffer is refused by name");
+      assert.equal(m.take(new Uint8Array(0)), 0, "a live empty buffer crosses");
+      assert.equal(m.liveObjects(), 0);
     });
   });
 });

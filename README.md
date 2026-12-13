@@ -350,8 +350,9 @@ signature — one kind byte per value, so a host reads the true surface even wit
 sources. `rho build --dts` (or `dts = true` in the manifest's `[build]`) turns that
 section into TypeScript declarations beside the module — the output path with its
 extension replaced by `.d.ts` — one `export declare function` per exported `pub fn`,
-each exactly typed by the boundary mapping: `i32`, `f32`, `f64` and `byte` are
-`number`, `i64` is `bigint`, `bool` is `boolean`, a unit result is `void`, `string` is
+each exactly typed by the boundary mapping: `i32`, `f32`, `f64`, `byte` and `char`
+are `number` (a `char` is its code point), `i64` is `bigint`, `bool` is `boolean`, a
+unit result is `void`, `string` is
 `string`, and `Bytes`/`Array[byte]` are `Uint8Array`. The output compiles under
 `strict` and contains no `any`. Nothing else is declared yet, deliberately: `memory`,
 the leak counter, the boundary's alloc/free helpers, `main` and the `_start` wrapper
@@ -359,17 +360,40 @@ are the module's own plumbing, not its library API, and signatures beyond these 
 structs, collections of non-bytes, `Option`/`Result` — are rejected at the boundary.
 `rho package` ships the declarations in the archive when `dts = true`.
 
-Exported functions accept the rich kinds where externs stay scalar: a `string`,
-`Bytes` or `Array[byte]` parameter enters the call module-owned (the host allocates it
-through the module's exported `rho_abi_alloc`, writes the bytes, and the module's own
+Exported functions accept `char` and the rich kinds where externs stay scalar: a
+`char` rides the wasm i32 its code point occupies and maps to that number by default,
+with a per-export configuration mapping it to a one-character string instead (a
+parameter must hold exactly one code point, astral included; a result outside the
+Unicode scalar range reads as U+FFFD, the same non-fatal law the string decode has).
+A `string`, `Bytes` or `Array[byte]` parameter enters the call module-owned (the host
+allocates it through the module's exported `rho_abi_alloc`, writes the bytes — into
+the array law's 4-byte element slots for an `Array[byte]` — and the module's own
 reference counting frees it), and as a result it leaves host-owned (the export returns
 the object's pointer; the host copies what it needs and releases it through the
 exported `rho_abi_free` — never freeing is a leak the leak counter shows). A module
-carries the two helpers only when an export needs them. `rho build --web` generates the
-rest of the interop path beside the module: an ES-module glue whose `load()` returns
-one typed method per export, validating every argument before anything crosses — a
-wrong call raises a `TypeError` naming the parameter, never a module trap — with
-strings decoded per the stated non-fatal law and buffers copied out before release.
+carries the two helpers only when an export needs them.
+
+`rho build --web` generates the rest of the interop path beside the module: an
+ES-module glue whose `load()` returns one typed method per export, validating every
+argument before anything crosses — a wrong call raises a `TypeError` naming the
+parameter, never a module trap, and that includes the boundary's stated rules for
+each kind (integer ranges, the `char` scalar-value law, buffer lengths, and a
+`Uint8Array` over a detached buffer, which reads as empty and is refused by name) —
+with strings decoded per the stated non-fatal law and buffers copied out before
+release. Buffers can also cross in a zero-copy view mode, per export and per value,
+configured in the manifest's `[web.views]` table: a view-mode buffer result is not
+copied out and not freed — it comes back as a real typed array over the result
+object's payload region in module memory (`Uint8Array` for a `Bytes` payload,
+`Uint32Array` for an `Array[byte]` payload, whose element slots hold one word per
+byte), and the host releases the object with the glue's `release(view)` — never
+calling it leaks, and the leak shows in `liveObjects()`. A view is valid until a call
+that may grow memory: growing linear memory detaches every `ArrayBuffer` the old
+memory backed (its `byteLength` then reads 0), so any typed array over module memory
+dies with it; the glue detects a grow by checking `memory.buffer`'s byte length
+before re-wrapping its own views, and every view it hands out is created over the
+memory current at that call's end, never over a detached buffer. `[web.chars]`
+carries the per-export `char` mapping. Both tables are project settings: a
+single-file build keeps the defaults (copy, code point numbers).
 
 ## Status
 
@@ -520,8 +544,9 @@ Works today:
   carries one import per reachable extern (declaration order; an uncalled one emits
   none), and the language server's hover, completions and outline list externs like the
   functions they are
-- A library surface a host can call: `pub fn` exports take the boundary scalars plus
-  `string`, `Bytes` and `Array[byte]` (owned across the call via the module's exported
+- A library surface a host can call: `pub fn` exports take the boundary scalars
+  (`char` included, as its code point) plus `string`, `Bytes` and `Array[byte]` (owned
+  across the call via the module's exported
   `rho_abi_alloc`/`rho_abi_free`; scalar-only modules carry neither helper), each
   module carries the `rho_abi` custom section describing its surface, and
   `rho build --web` generates an ES-module glue beside the module — one validated,

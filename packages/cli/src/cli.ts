@@ -50,7 +50,7 @@ import {
   WasiRead,
 } from "@play-rho/compiler";
 import { wasiByteImports } from "./wasi.js";
-import { generateGlue, type ModuleImport } from "./glue.js";
+import { generateGlue, GlueConfigError, type ModuleImport } from "./glue.js";
 import {
   buildArtifactPath,
   entryPath,
@@ -62,6 +62,7 @@ import {
   scaffoldName,
   BuildConfig,
   Manifest,
+  WebConfig,
 } from "./manifest.js";
 import { createZip } from "./zip.js";
 
@@ -99,7 +100,7 @@ function printHelp(): void {
     "Declarations: rho build --dts (or dts = true in [build]) writes TypeScript declarations beside the module, at the output path with its extension replaced by .d.ts, one typed export declare function per exported pub fn; rho package ships them when dts = true.",
   );
   console.log(
-    "Web glue: rho build --web writes, beside the module, an ES-module JS glue (out.js) and its declarations (out.d.ts): an async load(source, options?) returning one validated method per export — strings as JS strings, Bytes and Array[byte] as Uint8Array, wrong calls raising TypeError before anything crosses. A module with no imports instantiates from an empty import object; a program gets WASI shims. --web supersedes --dts for the .d.ts path.",
+    "Web glue: rho build --web writes, beside the module, an ES-module JS glue (out.js) and its declarations (out.d.ts): an async load(source, options?) returning one validated method per export — strings as JS strings, Bytes and Array[byte] as Uint8Array (by copy, or as zero-copy views over module memory under [web.views], released with the glue's release(view); a view is valid until a call that may grow memory), char values as code point numbers (or one-character strings under [web.chars]), wrong calls raising TypeError before anything crosses. A module with no imports instantiates from an empty import object; a program gets WASI shims. The [web] section is a project setting: single-file builds keep the defaults. --web supersedes --dts for the .d.ts path.",
   );
   console.log("");
   console.log(
@@ -375,9 +376,13 @@ function gluePath(output: string): string {
  * shims for a program — and exposes one validated method per export, so a
  * wrong call raises TypeError instead of trapping. A module without a
  * readable `rho_abi` section writes nothing and says so. `moduleName` (the
- * manifest's `module-name`) only names the generated headers.
+ * manifest's `module-name`) only names the generated headers; `web` (the
+ * manifest's `[web]` section) carries the per-export view-mode and char
+ * configuration, which the glue generator validates against the module's own
+ * signatures — a key naming something the module does not carry is a hard
+ * error, never a silent fall-back to copy.
  */
-function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string): void {
+function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string, web?: WebConfig): void {
   let declaredImports: ModuleImport[];
   try {
     // A copy, so the bytes back a plain ArrayBuffer (the DOM BufferSource
@@ -389,7 +394,20 @@ function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string): vo
     console.error(`error: failed to inspect the module's imports: ${msg}`);
     process.exit(1);
   }
-  const generated = generateGlue(wasm, declaredImports, moduleName !== undefined ? { moduleName } : undefined);
+  let generated: ReturnType<typeof generateGlue>;
+  try {
+    generated = generateGlue(wasm, declaredImports, {
+      ...(moduleName !== undefined ? { moduleName } : {}),
+      ...(web?.views !== undefined ? { views: web.views } : {}),
+      ...(web?.chars !== undefined ? { chars: web.chars } : {}),
+    });
+  } catch (err) {
+    if (err instanceof GlueConfigError) {
+      console.error(`error: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
+  }
   if (generated === undefined) {
     console.log(
       `note: ${displayPath(gluePath(output))} not written — the module carries no rho_abi section (or one this compiler cannot read)`,
@@ -1195,12 +1213,17 @@ async function runCommand(): Promise<void> {
     // Declarations are wanted when the flag says so or the manifest's
     // [build] section opted in — either one is enough; there is no --no-dts.
     let wantDts: boolean;
+    // The manifest's [web] section, a project setting: the per-export view
+    // and char configuration the --web glue applies. A single-file build has
+    // no manifest to read it from and keeps the boundary's defaults.
+    let webConfig: WebConfig | undefined;
     if (input === "") {
       const manifest = enclosingManifest(cmd);
       buildOpts = resolveBuildOptions(manifest.build, overrides);
       wasm = compileManifestEntry(manifest, buildOpts, json).result.wasm!;
       output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
       wantDts = flags.has("--dts") || manifest.build.dts === true;
+      webConfig = manifest.web;
     } else {
       output = values.get("-o") ?? "out.wasm";
       const source = readSource(input);
@@ -1232,7 +1255,7 @@ async function runCommand(): Promise<void> {
       // The web glue's declarations describe the glue's own load() surface;
       // the raw module declarations would not match the .js file beside it,
       // so --web supersedes --dts for the .d.ts path.
-      writeWebGlue(wasm, output, buildOpts.moduleName);
+      writeWebGlue(wasm, output, buildOpts.moduleName, webConfig);
     } else if (wantDts) {
       writeBuildDeclarations(wasm, output, buildOpts.moduleName);
     }

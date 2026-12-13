@@ -47,6 +47,61 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and failed spuriously under overlap. The soak module's single iteration is
   itself exported (`soakStep`), with `soak` looping over it — `main`'s
   checksum is unchanged.
+- `char` crosses the export boundary, and buffers can cross as zero-copy
+  views. A `char` parameter or result rides the wasm i32 its Unicode scalar
+  value occupies and reads back by its own name in the `rho_abi` section —
+  the same shape `byte` and `bool` use, so the section's format stays
+  version 2 — and maps to its code point number by default, with a
+  per-export configuration mapping it to a one-character string instead: a
+  string parameter must hold exactly one code point (astral included, one
+  surrogate pair counting as the one code point it is), and a result outside
+  the scalar range reads as U+FFFD, the same non-fatal law the string decode
+  has. The playground's export panel takes a `char` parameter as a code
+  point with the same law.
+- The web glue's buffers gain a per-value view mode, configured per export
+  in the manifest's new `[web]` section (`[web.views]`, with `true` taking
+  every buffer value of the export or a table naming `arg0`, `arg1`, ... and
+  `result`; `[web.chars]` spelling `export = "string"`). A view-mode buffer
+  result is not copied out and not freed: it comes back as a real typed
+  array over the result object's payload region in module memory —
+  `Uint8Array` for a `Bytes` payload, `Uint32Array` for an `Array[byte]`
+  payload, whose generic-array law keeps element i in a 4-byte slot at
+  `data + 4*i` — and the host releases the object with the glue's new
+  `release(view)`, the view law's `rho_abi_free`: never calling it leaks
+  (the leak shows in `liveObjects()`), a copy or a double release is a
+  `TypeError` naming `view`. A view is valid until a call that may grow
+  memory — a growth detaches every `ArrayBuffer` the old memory backed —
+  and until its release; the glue detects growth by checking
+  `memory.buffer`'s byte length before re-wrapping its caches, and every
+  view it hands out is created over the memory current at that call's end,
+  never over a detached buffer. A view-mode buffer parameter allocates in
+  module memory exactly once (one copy in — the only copy the wasm model
+  permits) and the module owns it from the call on, view or not; a kernel
+  that transforms it in place and returns it hands the same region back
+  through the result view. Configuration that names something the module's
+  own signature does not carry is a build error, never a silent copy.
+- The boundary's validation table widens to the full stated rule set: a
+  `char` argument must be a Unicode scalar value (integer in
+  [0, 1114111] outside the surrogate range, or a string of exactly one code
+  point under the string mapping), an `Array[byte]` argument is bounded in
+  elements (the slot law keeps `4 * len` inside the i32 allocation the
+  kinds share), and a `Uint8Array` over a detached `ArrayBuffer` — which
+  reads as length 0 to every read but throws inside `set` — is refused up
+  front with a `TypeError` naming the parameter, a live empty buffer still
+  crossing.
+- Fixed a shipped rich-boundary bug the view work surfaced:
+  `rho_abi_alloc(len, 3)` sized an `Array[byte]` parameter's indirect data
+  buffer at `max(len, 8)` BYTES, but the module's own array law reads and
+  writes elements at the 4-byte slot stride — every element access past the
+  second element walked past the buffer, and the glue's byte-packed fills
+  and copies crossed garbage (the landed tests only covered identity flows,
+  where the module never touches the payload). The allocator now follows the
+  kind's own shape (`max(len, 8)` bytes byte-packed for `Bytes`,
+  `4 * max(len, 4)` bytes in element slots for `Array[byte]`, len/cap in
+  elements), and the glue scatters a parameter's bytes into the slots and
+  gathers a result's bytes out of them, so an `Array[byte]` kernel crosses
+  real bytes both ways; the claimcheck suite pins the law with an
+  element-level round trip.
 - The playground calls exports. After a successful compile, the site's
   playground lists every exported `pub fn` from the module's `rho_abi` section
   — exact signature, one input per scalar parameter (text for i32/i64/f32/

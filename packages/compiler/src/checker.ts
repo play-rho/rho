@@ -693,7 +693,7 @@ function exportSignatureDiagnostics(
       checker.error(
         exportRestriction(
           name,
-          `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, string, Bytes and Array[byte] so far`,
+          `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far`,
         ),
         param.nameSpan,
         "E0201",
@@ -711,7 +711,7 @@ function exportSignatureDiagnostics(
       checker.error(
         exportRestriction(
           name,
-          `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, unit, string, Bytes and Array[byte] so far`,
+          `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far`,
         ),
         nameSpan,
         "E0201",
