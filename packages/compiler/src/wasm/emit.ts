@@ -470,42 +470,37 @@ const FN_RHO_STR_LEN = 12;
 const FN_RHO_ARRAY_NEW = 13;
 const FN_RHO_ARRAY_PUSH = 14;
 const FN_RHO_ARRAY_POP = 15;
-const FN_RHO_ARRAY_GET = 16;
-const FN_RHO_ARRAY_SET = 17;
-const FN_RHO_ARRAY_LEN = 18;
-const FN_RHO_BYTES_NEW = 19;
-const FN_RHO_BYTES_PUSH = 20;
-const FN_RHO_BYTES_GET = 21;
-const FN_RHO_BYTES_LEN = 22;
-const FN_RHO_MAP_NEW = 23;
-const FN_RHO_MAP_SET = 24;
-const FN_RHO_MAP_GET = 25;
-const FN_RHO_MAP_HAS = 26;
-const FN_RHO_MAP_LEN = 27;
-const FN_RHO_SET_NEW = 28;
-const FN_RHO_SET_ADD = 29;
-const FN_RHO_SET_HAS = 30;
-const FN_RHO_SET_LEN = 31;
-const FN_RHO_HASH = 32;
-const FN_RHO_MAP_REMOVE = 33;
-const FN_RHO_SET_REMOVE = 34;
-const FN_RHO_SET_ELEMS = 35;
-const FN_RHO_MAP_KEYS = 36;
-const FN_RHO_MAP_VALUES = 37;
+const FN_RHO_BYTES_NEW = 16;
+const FN_RHO_BYTES_PUSH = 17;
+const FN_RHO_BYTES_GET = 18;
+const FN_RHO_BYTES_LEN = 19;
+const FN_RHO_MAP_NEW = 20;
+const FN_RHO_MAP_SET = 21;
+const FN_RHO_MAP_GET = 22;
+const FN_RHO_MAP_HAS = 23;
+const FN_RHO_MAP_LEN = 24;
+const FN_RHO_SET_NEW = 25;
+const FN_RHO_SET_ADD = 26;
+const FN_RHO_SET_HAS = 27;
+const FN_RHO_SET_LEN = 28;
+const FN_RHO_HASH = 29;
+const FN_RHO_MAP_REMOVE = 30;
+const FN_RHO_SET_REMOVE = 31;
+const FN_RHO_SET_ELEMS = 32;
+const FN_RHO_MAP_KEYS = 33;
+const FN_RHO_MAP_VALUES = 34;
 /** Disposal-walk helpers (see `emitRhoDropBody`): stack push and slot drop. */
-const FN_RHO_DROP_PUSH = 38;
-const FN_RHO_DROP_CHILD = 39;
+const FN_RHO_DROP_PUSH = 35;
+const FN_RHO_DROP_CHILD = 36;
 /**
  * Bytes-key content equality for the hash tables: reads the buffer pointer
  * each Bytes object carries at +20 (a Bytes data buffer is indirect, unlike a
  * string's inline payload — see `emitRhoBytesEqBorrowBody`).
  */
-const FN_RHO_BYTES_EQ_BORROW = 40;
+const FN_RHO_BYTES_EQ_BORROW = 37;
 /** `__rho_trap(kind, index, length, offset, msgPtr, msgLen)`: fill the trap record, then trap. */
-const FN_RHO_TRAP = 41;
-const FN_RHO_ARRAY_GET_UNCHECKED = 42;
-const FN_RHO_ARRAY_SET_UNCHECKED = 43;
-const FN_RHO_BYTES_GET_UNCHECKED = 44;
+const FN_RHO_TRAP = 38;
+const FN_RHO_BYTES_GET_UNCHECKED = 39;
 /**
  * The rich boundary's host-side allocator (see abiwrappers.ts): it hands the
  * host a string-shaped buffer for a parameter. Included only when an export
@@ -513,7 +508,7 @@ const FN_RHO_BYTES_GET_UNCHECKED = 44;
  * nor a `rho_abi_free` export (which is the runtime's own `rho_drop` under
  * its boundary name — no separate body).
  */
-const FN_RHO_ABI_ALLOC = 45;
+const FN_RHO_ABI_ALLOC = 40;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -594,10 +589,24 @@ function emitOomAbort(w: ByteWriter, sizeL: number): void {
   }
 }
 
-// String payload, after the header and the type tag: length, capacity, then the UTF-8 bytes.
+// String payload, after the header and the type tag: length, capacity, then
+// the UTF-8 bytes. The capacity word doubles as the carrier of the ASCII
+// flag: bit 31 (STR_ASCII_FLAG) reads 1 exactly when the string's bytes are
+// all below 0x80, which makes the character index equal the byte index and
+// char_at / chars_count / chars skip the UTF-8 decode walk. The flag is part
+// of the stored word, so every read of a string's capacity masks it
+// (STR_CAP_MASK) and every construction site maintains it — an all-ASCII
+// site stores it set, anything else leaves it clear (false is always sound;
+// see each constructor below). A capacity of 2^31 or more cannot be
+// allocated (the `STR_DATA + cap` request itself overflows the i32 size), so
+// bit 31 of the word is always the flag, never capacity data.
 const STR_LEN = 12;
 const STR_CAP = 16;
 const STR_DATA = 20;
+/** Bit 31 of the capacity word: the string's bytes are all ASCII. */
+const STR_ASCII_FLAG = -0x80000000;
+/** The capacity bits under the flag: what `STR_CAP` stores as a size. */
+const STR_CAP_MASK = 0x7fffffff;
 
 // Static pool objects (string literals) carry the strong-rc sentinel
 // IMMORTAL_RC (0x7fffffff, see lower.ts) instead of a count: the RC
@@ -1704,9 +1713,9 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
  */
 function emitRhoAllocStringBody(): Uint8Array {
   // params: 0 = srcOffset, 1 = len
-  // locals: 2 = ptr, 3 = i
+  // locals: 2 = ptr, 3 = i (copy loop), 4 = ascii, 5 = i (scan loop)
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
 
   // ptr = rho_alloc(STR_DATA + len, STRING_TYPE_TAG)
   w.byte(OP_I32_CONST).s32(STR_DATA);
@@ -1716,13 +1725,10 @@ function emitRhoAllocStringBody(): Uint8Array {
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
   w.byte(OP_LOCAL_SET).u32(2);
 
-  // *(ptr + STR_LEN) = len; *(ptr + STR_CAP) = len
+  // *(ptr + STR_LEN) = len (the capacity word lands after the scan below)
   w.byte(OP_LOCAL_GET).u32(2);
   w.byte(OP_LOCAL_GET).u32(1);
   w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_LOCAL_GET).u32(1);
-  w.byte(OP_I32_STORE).u32(2).u32(STR_CAP);
 
   // Copy the bytes from the static pool into the heap string. Byte loop under
   // RT_BULK_COPY_MIN (interpolation text pieces are 1-2 bytes and there can be
@@ -1765,6 +1771,47 @@ function emitRhoAllocStringBody(): Uint8Array {
   w.byte(OP_END);
   w.byte(OP_END);
   w.byte(OP_END);
+
+  // The ASCII flag: the source is whatever the caller points at (read_line's
+  // input queue today), so the copied bytes are scanned once and the result
+  // rides bit 31 of the capacity word (see the layout note on STR_CAP).
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA);
+  w.byte(OP_I32_CONST).s32(0x80);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_AND);
+  w.byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  // *(ptr + STR_CAP) = len | (ascii ? STR_ASCII_FLAG : 0)
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_IF).byte(ValType.I32);
+  w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_END);
+  w.byte(OP_I32_OR);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_CAP);
 
   w.byte(OP_LOCAL_GET).u32(2);
   w.byte(OP_END);
@@ -1854,9 +1901,13 @@ function copyStringBytes(
 
 /**
  * Allocate a string whose length and capacity are both the `len` local's
- * value. `len` keeps its value; the pointer goes into the `ptr` local.
+ * value. `len` keeps its value; the pointer goes into the `ptr` local. The
+ * `ascii` argument is the flag law for this construction site: `"always"`
+ * when the content is ASCII by construction (digit strings), or an i32 local
+ * holding 1/0 when it is computed — the flag rides bit 31 of the capacity
+ * word (see the layout note on STR_CAP).
  */
-function allocString(w: ByteWriter, len: number, ptr: number): void {
+function allocString(w: ByteWriter, len: number, ptr: number, ascii: { always: true } | { local: number }): void {
   // ptr = rho_alloc(STR_DATA + len, STRING_TYPE_TAG)
   w.byte(OP_I32_CONST).s32(STR_DATA);
   w.byte(OP_LOCAL_GET).u32(len);
@@ -1869,6 +1920,18 @@ function allocString(w: ByteWriter, len: number, ptr: number): void {
   w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
   w.byte(OP_LOCAL_GET).u32(ptr);
   w.byte(OP_LOCAL_GET).u32(len);
+  if ("always" in ascii) {
+    w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+    w.byte(OP_I32_OR);
+  } else {
+    w.byte(OP_LOCAL_GET).u32(ascii.local);
+    w.byte(OP_IF).byte(ValType.I32);
+    w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+    w.byte(OP_ELSE);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_END);
+    w.byte(OP_I32_OR);
+  }
   w.byte(OP_I32_STORE).u32(2).u32(STR_CAP);
 }
 
@@ -1882,12 +1945,24 @@ function allocString(w: ByteWriter, len: number, ptr: number): void {
  */
 function emitRhoStrConcatBody(): Uint8Array {
   // params: 0 = a, 1 = b
-  // locals: 2 = lenA, 3 = lenB, 4 = total, 5 = capacity (then the offset 0), 6 = ptr, 7 = i
+  // locals: 2 = lenA, 3 = lenB, 4 = total, 5 = capacity (then the offset 0), 6 = ptr, 7 = i, 8 = ascii flag
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
 
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(3);
+  // ASCII flag of the result: both operands carry it (bit 31 of the capacity
+  // word; masked out of every capacity read below).
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+  w.byte(OP_I32_AND);
+  w.byte(OP_LOCAL_SET).u32(8);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+  w.byte(OP_I32_AND);
+  w.byte(OP_LOCAL_GET).u32(8);
+  w.byte(OP_I32_AND);
+  w.byte(OP_LOCAL_SET).u32(8);
 
   // An empty operand disappears: the other string is the result.
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
@@ -1904,11 +1979,13 @@ function emitRhoStrConcatBody(): Uint8Array {
   w.byte(OP_I32_ADD);
   w.byte(OP_LOCAL_SET).u32(4);
 
-  // In place: *(a) == 1 && *(a + STR_CAP) >= total
+  // In place: *(a) == 1 && (*(a + STR_CAP) & STR_CAP_MASK) >= total
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(1);
   w.byte(OP_I32_EQ);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_CAP_MASK);
+  w.byte(OP_I32_AND);
   w.byte(OP_LOCAL_GET).u32(4);
   w.byte(OP_I32_GE_S);
   w.byte(OP_I32_AND);
@@ -1918,6 +1995,17 @@ function emitRhoStrConcatBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(0);
   w.byte(OP_LOCAL_GET).u32(4);
   w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  // The appended bytes changed the ASCII fact: rewrite the flag over `a`'s
+  // unchanged capacity bits (local 8 holds both operands' flag bits ANDed).
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_CAP_MASK);
+  w.byte(OP_I32_AND);
+  w.byte(OP_LOCAL_GET).u32(8);
+  w.byte(OP_I32_OR);
+  w.byte(OP_LOCAL_SET).u32(8);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(8);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_CAP);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_RETURN);
   w.byte(OP_END);
@@ -1929,6 +2017,8 @@ function emitRhoStrConcatBody(): Uint8Array {
   w.byte(OP_I32_CONST).s32(1);
   w.byte(OP_I32_EQ);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_CAP_MASK);
+  w.byte(OP_I32_AND);
   w.byte(OP_I32_CONST).s32(1);
   w.byte(OP_I32_SHL);
   w.byte(OP_LOCAL_GET).u32(4);
@@ -1936,6 +2026,8 @@ function emitRhoStrConcatBody(): Uint8Array {
   w.byte(OP_I32_AND);
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_CAP_MASK);
+  w.byte(OP_I32_AND);
   w.byte(OP_I32_CONST).s32(1);
   w.byte(OP_I32_SHL);
   w.byte(OP_LOCAL_SET).u32(5);
@@ -1953,6 +2045,8 @@ function emitRhoStrConcatBody(): Uint8Array {
   w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
   w.byte(OP_LOCAL_GET).u32(6);
   w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(8);
+  w.byte(OP_I32_OR);
   w.byte(OP_I32_STORE).u32(2).u32(STR_CAP);
 
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
@@ -1979,7 +2073,8 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
   // word — an i32 for "i32"/"byte", an i64 for "i64")
   // locals: n = len, n+1 = total, n+2 = ptr, n+3 = off, n+4 = zero,
   //         n+5 = scratch / write cursor, n+6 = normalized code point,
-  //         n+7/n+8 = i32 magnitude/quotient, n+9/n+10 = i64 magnitude/quptient.
+  //         n+7/n+8 = i32 magnitude/quotient, n+9/n+10 = i64 magnitude/quptient,
+  //         n+11 = ASCII flag (bit 31 of the stored capacity word).
   // Each digit width formats through its own scratch pair, so a narrow piece
   // in an i64-carrying concat never mixes an i32 result into an i64 local.
   const n = kinds.length;
@@ -1988,7 +2083,7 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
   w.raw(encodeLocals([
     ValType.I32, ValType.I32, ValType.I32, ValType.I32,
     ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32,
-    ValType.I64, ValType.I64,
+    ValType.I64, ValType.I64, ValType.I32,
   ]));
   const lenL = n;
   const totalL = n + 1;
@@ -2001,6 +2096,7 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
   const q32L = n + 8;
   const mag64L = n + 9;
   const q64L = n + 10;
+  const asciiL = n + 11;
 
   const get = (local: number): void => {
     w.byte(OP_LOCAL_GET).u32(local);
@@ -2282,8 +2378,11 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
     }
   };
 
-  // Pass 1: total byte length.
-  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(totalL);
+  // Pass 1: total byte length, plus the ASCII flag — string pieces AND their
+  // capacity word's flag bit in, one-char pieces carry it when the code point
+  // is below 0x80, digit pieces are ASCII by construction (decimal digits
+  // and the sign).
+  w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(asciiL);
   for (let k = 0; k < n; k++) {
     switch (kinds[k]) {
       case "str":
@@ -2291,6 +2390,12 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
         w.byte(OP_LOCAL_GET).u32(k).byte(OP_I32_LOAD).u32(2).u32(STR_LEN);
         w.byte(OP_I32_ADD);
         w.byte(OP_LOCAL_SET).u32(totalL);
+        w.byte(OP_LOCAL_GET).u32(k).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+        w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+        w.byte(OP_I32_AND);
+        w.byte(OP_LOCAL_GET).u32(asciiL);
+        w.byte(OP_I32_AND);
+        w.byte(OP_LOCAL_SET).u32(asciiL);
         break;
       case "char":
         w.byte(OP_LOCAL_GET).u32(totalL);
@@ -2299,6 +2404,12 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
         w.byte(OP_LOCAL_GET).u32(lenL);
         w.byte(OP_I32_ADD);
         w.byte(OP_LOCAL_SET).u32(totalL);
+        w.byte(OP_LOCAL_GET).u32(cpL);
+        w.byte(OP_I32_CONST).s32(0x80);
+        w.byte(OP_I32_LT_U);
+        w.byte(OP_LOCAL_GET).u32(asciiL);
+        w.byte(OP_I32_AND);
+        w.byte(OP_LOCAL_SET).u32(asciiL);
         break;
       case "i32":
       case "byte":
@@ -2322,7 +2433,7 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
   w.byte(OP_LOCAL_SET).u32(ptrL);
   w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_LOCAL_GET).u32(totalL).byte(OP_I32_STORE).u32(2).u32(STR_LEN);
-  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_LOCAL_GET).u32(totalL).byte(OP_I32_STORE).u32(2).u32(STR_CAP);
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_LOCAL_GET).u32(totalL).byte(OP_LOCAL_GET).u32(asciiL).byte(OP_I32_OR).byte(OP_I32_STORE).u32(2).u32(STR_CAP);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(offL);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(zeroL);
 
@@ -2447,7 +2558,8 @@ function emitFmtIntBody(wide: boolean, signed: boolean): Uint8Array {
     set(2);
   }
 
-  allocString(w, 2, 4);
+  // Decimal digits (and the minus sign) are ASCII by construction.
+  allocString(w, 2, 4, { always: true });
 
   // Fill from the end, one digit per step, while the magnitude is not zero.
   get(2);
@@ -2499,9 +2611,9 @@ function emitFmtIntBody(wide: boolean, signed: boolean): Uint8Array {
  * UTF-8 encoding of the code point. An invalid code point becomes U+FFFD.
  */
 function emitRhoFmtCharBody(): Uint8Array {
-  // params: 0 = cp; locals: 1 = length (then the pointer), 2 = pointer
+  // params: 0 = cp; locals: 1 = length (then the pointer), 2 = pointer, 3 = ascii
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
   const get = (local: number): void => {
     w.byte(OP_LOCAL_GET).u32(local);
   };
@@ -2568,7 +2680,13 @@ function emitRhoFmtCharBody(): Uint8Array {
   w.byte(OP_END);
   w.byte(OP_END);
   w.byte(OP_END);
-  allocString(w, 1, 2);
+  // The one-byte length IS the ASCII fact here: cp < 0x80 encodes as one
+  // byte, anything else (including the U+FFFD normalization) does not.
+  get(1);
+  konst(1);
+  w.byte(OP_I32_EQ);
+  set(3);
+  allocString(w, 1, 2, { local: 3 });
 
   below(0x80);
   w.byte(OP_IF).byte(BLOCK_VOID);
@@ -2826,7 +2944,9 @@ function emitUtf8DecodeStep(
 /** Emit `rho_str_chars(s: i32, arrTag: i32) -> i32`: decodes the string's
  * UTF-8 bytes into a fresh word-slot Array[char] and consumes `s`. Each byte
  * that cannot join a well-formed sequence yields one U+FFFD (see the decode
- * law on `emitUtf8DecodeStep`). */
+ * law on `emitUtf8DecodeStep`). An ASCII-flagged string (see STR_CAP) runs a
+ * byte-per-iteration loop instead of the decoder: for bytes below 0x80 the
+ * decode is the identity, so the array is the same either way. */
 function emitRhoStrCharsBody(arrNew: number, arrPush: number): Uint8Array {
   // params: 0 = s, 1 = arrTag
   // locals: 2 = arr, 3 = len, 4 = i, 5 = cp, 6 = step, 7 = b, 8 = ok
@@ -2834,6 +2954,33 @@ function emitRhoStrCharsBody(arrNew: number, arrPush: number): Uint8Array {
   w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(arrNew).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(3);
+  // The push sequence is shared: dup the array in place and hand the fresh
+  // reference to the owned push (rho_dup pops one stack copy; the leftover
+  // copy is the receiver the push consumes).
+  const push = (): void => {
+    w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    w.byte(OP_LOCAL_GET).u32(5).byte(OP_CALL).u32(arrPush);
+  };
+  // ASCII loop: one byte is one character.
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA);
+  w.byte(OP_LOCAL_SET).u32(5);
+  push();
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_RETURN);
+  w.byte(OP_END);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
   w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
@@ -2852,7 +2999,9 @@ function emitRhoStrCharsBody(arrNew: number, arrPush: number): Uint8Array {
 /** Emit `rho_str_char_at(s: i32, idx: i32, optTypeId: i32, optSize: i32) ->
  * i32`: walks CHARACTER indexes (the positions chars() yields) and builds the
  * Option[char] the map-get path builds; a negative or past-the-end index stays
- * None. Never traps. */
+ * None. Never traps. An ASCII-flagged string (bit 31 of the capacity word,
+ * see STR_CAP) skips the walk: the character index is the byte index, one
+ * load answers the call. */
 function emitRhoStrCharAtBody(): Uint8Array {
   // params: 0 = s, 1 = idx, 2 = optTypeId, 3 = optSize
   // locals: 4 = opt, 5 = len, 6 = i, 7 = cp, 8 = step, 9 = b, 10 = ok
@@ -2862,6 +3011,29 @@ function emitRhoStrCharAtBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(4);
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(12);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(5);
+  // ASCII fast path: idx in [0, len) (unsigned compare — a negative idx is a
+  // huge unsigned and stays None, exactly what the walk yields), the byte at
+  // STR_DATA + idx is the character. The decode walk reaches the same value:
+  // every byte below 0x80 is a well-formed one-byte sequence for itself.
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA);
+  w.byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_RETURN);
+  w.byte(OP_END);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(6);
   w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
   w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
@@ -2886,13 +3058,21 @@ function emitRhoStrCharAtBody(): Uint8Array {
 /** Emit `rho_str_chars_count(s: i32) -> i32`: counts the string's Unicode
  * scalar values with the same decode law chars() applies, and consumes `s`.
  * This, not `rho_str_len`'s byte count, is what a `for` over the string
- * yields. */
+ * yields. An ASCII-flagged string (see STR_CAP) answers with the byte count:
+ * for bytes below 0x80 the two counts are the same number. */
 function emitRhoStrCharsCountBody(): Uint8Array {
   // params: 0 = s
   // locals: 1 = len, 2 = i, 3 = cp, 4 = step, 5 = count, 6 = b, 7 = ok
   const w = new ByteWriter();
   w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_RETURN);
+  w.byte(OP_END);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
   w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
@@ -2931,9 +3111,9 @@ function emitRhoStrFromBytesBody(): Uint8Array {
   // i32 locals: 4 = out, 5 = len, 6 = data, 7 = i, 8 = need, 9 = cp,
   //             10 = lo, 11 = hi, 12 = bad, 13 = byte, 14 = dup, 15 = scratch,
   //             16 = k (emitScalar's continuation counter — a local of its
-  //             own because local 7 is the live decode index)
+  //             own because local 7 is the live decode index), 17 = ascii
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(13).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(14).fill(ValType.I32)));
   const get = (l: number): void => {
     w.byte(OP_LOCAL_GET).u32(l);
   };
@@ -3060,6 +3240,11 @@ function emitRhoStrFromBytesBody(): Uint8Array {
   set(11);
   con(0);
   set(12);
+  // The ASCII flag tracks the max byte: every byte at or above 0x80 clears
+  // it, replacements included (the U+FFFD bytes are three such bytes), so
+  // "no byte >= 0x80" implies "no replacement" and the two laws coincide.
+  con(1);
+  set(17);
   w.byte(OP_CALL).u32(rt(FN_RHO_BYTES_NEW));
   set(4);
   w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
@@ -3072,6 +3257,12 @@ function emitRhoStrFromBytesBody(): Uint8Array {
   w.byte(OP_I32_ADD);
   w.byte(OP_I32_LOAD8_U).u32(0).u32(0);
   set(13);
+  get(13);
+  con(0x80);
+  w.byte(OP_I32_LT_U);
+  get(17);
+  w.byte(OP_I32_AND);
+  set(17);
   get(8);
   w.byte(OP_I32_EQZ);
   w.byte(OP_IF).byte(BLOCK_VOID);
@@ -3265,8 +3456,17 @@ function emitRhoStrFromBytesBody(): Uint8Array {
   get(14);
   get(5);
   w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  // The capacity word carries the ASCII flag (bit 31, see STR_CAP): the
+  // decoder's max-byte tracking is exactly the flag.
   get(14);
   get(5);
+  get(17);
+  w.byte(OP_IF).byte(ValType.I32);
+  w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_END);
+  w.byte(OP_I32_OR);
   w.byte(OP_I32_STORE).u32(2).u32(16);
   get(5);
   w.byte(OP_IF).byte(BLOCK_VOID);
@@ -3977,11 +4177,14 @@ function emitRhoWeakDupBody(): Uint8Array {
 function emitBuiltinObjSize(w: ByteWriter, ptrL: number, tagL: number, sizeL: number): void {
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(sizeL);
   // tag == 0: string — cap is fixed at allocation, so 20 + cap is exactly the
-  // original request.
+  // original request. The capacity word carries the ASCII flag in bit 31
+  // (see STR_CAP); masking it off recovers the size the allocator saw.
   w.byte(OP_LOCAL_GET).u32(tagL);
   w.byte(OP_I32_EQZ);
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_CAP_MASK);
+  w.byte(OP_I32_AND);
   w.byte(OP_I32_CONST).s32(STR_DATA);
   w.byte(OP_I32_ADD);
   w.byte(OP_I32_CONST).s32(7);
@@ -4467,55 +4670,18 @@ function emitRhoArrayPopBody(slot: SlotWidth, dropReceiver = true, checked = tru
 }
 
 /**
- * Emit `rho_array_get(a: i32, i: i32, isHeap: i32) -> slot`. The checked body
- * (the default, shared by the fixed runtime and the `_b` twins) compares the
- * index against the length before touching memory; the `*_unchecked` bodies
- * pass `checked = false` and go straight to the load.
+ * Element access and Array length have no runtime bodies: every call site
+ * expands in place (the section below). The bodies the expansions must
+ * reproduce — address arithmetic, the staged bounds check, the receiver
+ * drop, the heap element's dup or the overwritten element's drop — are
+ * pinned by the inline-access tests, and the demand-driven inclusion treats
+ * an inlined site as calling `rho_dup` / `rho_drop` / `__rho_trap` directly.
+ * The pop and Bytes-get helpers below stay runtime calls (pop has no
+ * in-place expansion), and the bytes/map/set length trio keeps its one
+ * shared body.
  */
-function emitRhoArrayGetBody(slot: SlotWidth, dropReceiver = true, checked = true): Uint8Array {
-  // params: 0 = a, 1 = i, 2 = isHeap; local: 3 = val (slot width)
-  const w = new ByteWriter();
-  w.raw(encodeLocals([valTypeByte(slot.wasm)]));
-  if (checked) {
-    emitBoundsCheck(w, 1, 0, "staged");
-  }
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD);
-  emitSlotLoad(w, slot);
-  w.byte(OP_LOCAL_SET).u32(3);
-  if (slot.size === 4) {
-    // Heap element: bump its refcount; the array keeps its own reference.
-    w.byte(OP_LOCAL_GET).u32(2).byte(OP_IF).byte(BLOCK_VOID).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(rt(FN_RHO_DUP)).byte(OP_END);
-  }
-  if (dropReceiver) {
-    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
-  }
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_END);
-  return w.bytes;
-}
 
-/** Emit `rho_array_set(a: i32, i: i32, v, isHeap: i32)`. */
-function emitRhoArraySetBody(slot: SlotWidth, dropReceiver = true, checked = true): Uint8Array {
-  // params: 0 = a, 1 = i, 2 = v (slot width), 3 = isHeap; local: 4 = slotAddr
-  const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32]));
-  if (checked) {
-    emitBoundsCheck(w, 1, 0, "staged");
-  }
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
-  if (slot.size === 4) {
-    // Overwritten heap element dies; scalars (and every wide slot) need nothing.
-    w.byte(OP_LOCAL_GET).u32(3).byte(OP_IF).byte(BLOCK_VOID).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP)).byte(OP_END);
-  }
-  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(2);
-  emitSlotStore(w, slot);
-  if (dropReceiver) {
-    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
-  }
-  w.byte(OP_END);
-  return w.bytes;
-}
-
-/** Emit `rho_array_len(a: i32) -> i32` (also used for bytes_len, map_len, set_len). */
+/** Emit the shared collection-length body (`rho_bytes_len` / `rho_map_len` / `rho_set_len`). */
 function emitRhoCollectionLenBody(dropReceiver = true): Uint8Array {
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
@@ -5485,7 +5651,7 @@ function clamp0To255(w: ByteWriter, dst: number): void {
 // Inlined element access.
 //
 // Every `arr.get(i)` / `arr.set(i, v)` / `a.len()` / `bytes.get(i)` lowered to
-// a call into a tiny runtime helper becomes, at emission, an in-place
+// a call into a runtime helper becomes, at emission, an in-place
 // bounds-checked load or store: no call per element. The expansion reproduces
 // the helper body exactly — same address arithmetic and load width, same
 // bounds check (`i32.ge_u` against the length at +12, branching to the cold
@@ -5494,11 +5660,13 @@ function clamp0To255(w: ByteWriter, dst: number): void {
 // order: the heap-element `rho_dup` of a word-slot get, the
 // overwritten-element drop of a word-slot set, and the receiver drop of every
 // owned variant. The demand-driven inclusion (`collectCalled`) treats an
-// inlined site as calling those helpers directly, so a module whose element
-// access is all inlined carries no helper bodies at all. A site whose IR shape
-// the expander does not recognize keeps the runtime call: `planFunc` decides
-// per call site, and both the inclusion set and the emitter read that one
-// decision, so they can never disagree.
+// inlined site as calling those helpers directly, so no module carries
+// element-access helper bodies at all — the get/set/len runtime defs are
+// gone from the runtime tables, and a lowered shape the expander ever failed
+// to recognize would fail loudly at emission (`call to '...' has no function
+// index`), not silently fall back to a body that no longer exists.
+// `planFunc` still decides per call site, and both the inclusion set and the
+// emitter read that one decision, so they can never disagree.
 //
 // The `*_unchecked` twins (`getUnchecked`/`setUnchecked` builtins, and the
 // sites the range-analysis elision renamed — see bounds.ts) expand the same
@@ -5583,21 +5751,12 @@ const SLOT_OF: Record<AccessSlot, SlotWidth> = { word: WORD_SLOT, i64: WIDE_SLOT
  * site: before a direct (non-inlined) call to one of these, the emitter stages
  * the site's source offset in the g_trap_offset global, which the helper's
  * cold trap path reads to fill the record. The `_b` twins trap the same way.
- * Unchecked names stage nothing (they cannot trap from the check).
+ * Unchecked names stage nothing (they cannot trap from the check). Element
+ * get/set appears nowhere here: those calls expand in place, so a direct
+ * runtime call to one cannot reach the emitter.
  */
 const TRAP_STAGE_FUNCS: ReadonlySet<string> = new Set(
-  [
-    "rho_array_get",
-    "rho_array_get8",
-    "rho_array_get8f",
-    "rho_array_set",
-    "rho_array_set8",
-    "rho_array_set8f",
-    "rho_bytes_get",
-    "rho_array_pop",
-    "rho_array_pop8",
-    "rho_array_pop8f",
-  ].flatMap((base) => [base, `${base}_b`]),
+  ["rho_bytes_get", "rho_array_pop", "rho_array_pop8", "rho_array_pop8f"].flatMap((base) => [base, `${base}_b`]),
 );
 
 /**
@@ -7140,7 +7299,7 @@ class FuncEmitter {
 const RUNTIME_DEPS: number[][] = [
   /* 0 rho_alloc */ [],
   /* 1 rho_dup */ [],
-  /* 2 rho_drop */ [38, 39], // + rho_weak_drop (7) when the module has weak slots
+  /* 2 rho_drop */ [35, 36], // + rho_weak_drop (7) when the module has weak slots
   /* 3 rho_alloc_string */ [0],
   /* 4 __rho_live_objects */ [],
   /* 5 rho_raw_alloc */ [],
@@ -7153,37 +7312,32 @@ const RUNTIME_DEPS: number[][] = [
   /* 12 rho_str_len */ [2],
   /* 13 rho_array_new */ [0, 5],
   /* 14 rho_array_push */ [2, 5],
-  /* 15 rho_array_pop */ [2, 41], // + __rho_trap (the empty-pop bounds check)
-  /* 16 rho_array_get */ [2, 1, 41], // + __rho_trap (the bounds check)
-  /* 17 rho_array_set */ [2, 41],
-  /* 18 rho_array_len */ [2],
-  /* 19 rho_bytes_new */ [0, 5],
-  /* 20 rho_bytes_push */ [2, 5],
-  /* 21 rho_bytes_get */ [2, 41],
-  /* 22 rho_bytes_len */ [2],
-  /* 23 rho_map_new */ [0, 5],
-  /* 24 rho_map_set */ [2, 32, 5, 11, 40],
-  /* 25 rho_map_get */ [0, 2, 1, 32, 11, 40],
-  /* 26 rho_map_has */ [2, 32, 11, 40],
-  /* 27 rho_map_len */ [2],
-  /* 28 rho_set_new */ [0, 5],
-  /* 29 rho_set_add */ [2, 32, 5, 11, 40],
-  /* 30 rho_set_has */ [2, 32, 11, 40],
-  /* 31 rho_set_len */ [2],
-  /* 32 rho_hash */ [],
-  /* 33 rho_map_remove */ [2, 32, 11, 40],
-  /* 34 rho_set_remove */ [2, 32, 11, 0, 40],
-  /* 35 rho_set_elems */ [13, 14, 2, 1],
-  /* 36 rho_map_keys */ [13, 14, 2, 1],
-  /* 37 rho_map_values */ [13, 14, 2, 1],
-  /* 38 __rho_drop_push */ [],
-  /* 39 __rho_drop_child */ [38],
-  /* 40 rho_bytes_eq_borrow */ [],
-  /* 41 __rho_trap */ [],
-  /* 42 rho_array_get_unchecked */ [2, 1],
-  /* 43 rho_array_set_unchecked */ [2],
-  /* 44 rho_bytes_get_unchecked */ [2],
-  /* 45 rho_abi_alloc */ [0, 5], // the ordinary allocator + the raw buffers
+  /* 15 rho_array_pop */ [2, 38], // + __rho_trap (the empty-pop bounds check)
+  /* 16 rho_bytes_new */ [0, 5],
+  /* 17 rho_bytes_push */ [2, 5],
+  /* 18 rho_bytes_get */ [2, 38],
+  /* 19 rho_bytes_len */ [2],
+  /* 20 rho_map_new */ [0, 5],
+  /* 21 rho_map_set */ [2, 29, 5, 11, 37],
+  /* 22 rho_map_get */ [0, 2, 1, 29, 11, 37],
+  /* 23 rho_map_has */ [2, 29, 11, 37],
+  /* 24 rho_map_len */ [2],
+  /* 25 rho_set_new */ [0, 5],
+  /* 26 rho_set_add */ [2, 29, 5, 11, 37],
+  /* 27 rho_set_has */ [2, 29, 11, 37],
+  /* 28 rho_set_len */ [2],
+  /* 29 rho_hash */ [],
+  /* 30 rho_map_remove */ [2, 29, 11, 37],
+  /* 31 rho_set_remove */ [2, 29, 11, 0, 37],
+  /* 32 rho_set_elems */ [13, 14, 2, 1],
+  /* 33 rho_map_keys */ [13, 14, 2, 1],
+  /* 34 rho_map_values */ [13, 14, 2, 1],
+  /* 35 __rho_drop_push */ [],
+  /* 36 __rho_drop_child */ [35],
+  /* 37 rho_bytes_eq_borrow */ [],
+  /* 38 __rho_trap */ [],
+  /* 39 rho_bytes_get_unchecked */ [2],
+  /* 40 rho_abi_alloc */ [0, 5], // the ordinary allocator + the raw buffers
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -7432,9 +7586,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     ["rho_array_new", [I], [I], true],
     ["rho_array_push", [I, I], [], false],
     ["rho_array_pop", [I], [I], true],
-    ["rho_array_get", [I, I, I], [I], true],
-    ["rho_array_set", [I, I, I, I], [], false],
-    ["rho_array_len", [I], [I], true],
+    // Note there are no `rho_array_get` / `rho_array_set` / `rho_array_len`
+    // defs here: element access and length are expanded in place at every
+    // call site (the demand-driven inclusion treats an inlined site as
+    // calling `rho_dup` / `rho_drop` / `__rho_trap` directly), and the
+    // lowerer produces no shape the expander refuses, so no module ever
+    // demanded those bodies. A call that reaches the emitter without a
+    // function index fails loudly (`call to '...' has no function index`).
     ["rho_bytes_new", [], [I], true],
     ["rho_bytes_push", [I, I], [], false],
     ["rho_bytes_get", [I, I], [I], true],
@@ -7470,11 +7628,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // report — a bounds-checked access (inlined or helper), a plain division,
     // a depth-checked prologue or an assert builtin — is in the module.
     ["__rho_trap", [I, I, I, I, I, I], [], false],
-    // Unchecked element access (`getUnchecked`/`setUnchecked` builtins and the
-    // range-analysis-elided sites): the exact bodies the checked helpers had
-    // before bounds checks landed — no compare, no trap path.
-    ["rho_array_get_unchecked", [I, I, I], [I], true],
-    ["rho_array_set_unchecked", [I, I, I, I], [], false],
+    // Unchecked Bytes element access (`getUnchecked`/`setUnchecked` builtins
+    // and the range-analysis-elided sites): the exact body the checked helper
+    // had before bounds checks landed — no compare, no trap path. (Array
+    // access has no unchecked runtime twin: it always expands in place.)
     ["rho_bytes_get_unchecked", [I, I], [I], true],
     // The rich boundary's host-side allocator (see wasm/abiwrappers.ts):
     // (len, kind) -> ptr, included only when an export's signature carries
@@ -7588,18 +7745,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_array_new8", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(WIDE_SLOT) },
     { name: "rho_array_push8", params: [I, J], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(WIDE_SLOT) },
     { name: "rho_array_pop8", params: [I], results: [J], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(WIDE_SLOT) },
-    { name: "rho_array_get8", params: [I, I, I], results: [J], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayGetBody(WIDE_SLOT) },
-    { name: "rho_array_set8", params: [I, I, J, I], results: [], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArraySetBody(WIDE_SLOT) },
     { name: "rho_array_new8f", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(F64_SLOT) },
     { name: "rho_array_push8f", params: [I, F], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(F64_SLOT) },
     { name: "rho_array_pop8f", params: [I], results: [F], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(F64_SLOT) },
-    { name: "rho_array_get8f", params: [I, I, I], results: [F], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayGetBody(F64_SLOT) },
-    { name: "rho_array_set8f", params: [I, I, F, I], results: [], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArraySetBody(F64_SLOT) },
-    // Unchecked wide twins: no check, no trap path.
-    { name: "rho_array_get8_unchecked", params: [I, I, I], results: [J], calls: ["rho_drop"], body: () => emitRhoArrayGetBody(WIDE_SLOT, true, false) },
-    { name: "rho_array_set8_unchecked", params: [I, I, J, I], results: [], calls: ["rho_drop"], body: () => emitRhoArraySetBody(WIDE_SLOT, true, false) },
-    { name: "rho_array_get8f_unchecked", params: [I, I, I], results: [F], calls: ["rho_drop"], body: () => emitRhoArrayGetBody(F64_SLOT, true, false) },
-    { name: "rho_array_set8f_unchecked", params: [I, I, F, I], results: [], calls: ["rho_drop"], body: () => emitRhoArraySetBody(F64_SLOT, true, false) },
+    // Like the word-slot access, every wide get/set expands in place (the
+    // ELEMENT_ACCESS table routes the call to the expander), so no wide
+    // get/set runtime body exists to include.
     // Wide map values ride 24-byte slots with the value at the same +12
     // offset (see the hash-table layout notes); every helper that walks the
     // table must probe with the matching stride, and the map object records
@@ -7694,17 +7845,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // when the program actually reaches a borrowed call site.
     { name: "rho_array_push8_b", params: [I, J], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(WIDE_SLOT, false) },
     { name: "rho_array_pop8_b", params: [I], results: [J], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(WIDE_SLOT, false) },
-    { name: "rho_array_get8_b", params: [I, I, I], results: [J], calls: ["__rho_trap"], body: () => emitRhoArrayGetBody(WIDE_SLOT, false) },
-    { name: "rho_array_set8_b", params: [I, I, J, I], results: [], calls: ["__rho_trap"], body: () => emitRhoArraySetBody(WIDE_SLOT, false) },
     { name: "rho_array_push8f_b", params: [I, F], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(F64_SLOT, false) },
     { name: "rho_array_pop8f_b", params: [I], results: [F], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(F64_SLOT, false) },
-    { name: "rho_array_get8f_b", params: [I, I, I], results: [F], calls: ["__rho_trap"], body: () => emitRhoArrayGetBody(F64_SLOT, false) },
-    { name: "rho_array_set8f_b", params: [I, I, F, I], results: [], calls: ["__rho_trap"], body: () => emitRhoArraySetBody(F64_SLOT, false) },
-    // Unchecked borrowed twins: no check, no trap path.
-    { name: "rho_array_get8_unchecked_b", params: [I, I, I], results: [J], calls: [], body: () => emitRhoArrayGetBody(WIDE_SLOT, false, false) },
-    { name: "rho_array_set8_unchecked_b", params: [I, I, J, I], results: [], calls: [], body: () => emitRhoArraySetBody(WIDE_SLOT, false, false) },
-    { name: "rho_array_get8f_unchecked_b", params: [I, I, I], results: [F], calls: [], body: () => emitRhoArrayGetBody(F64_SLOT, false, false) },
-    { name: "rho_array_set8f_unchecked_b", params: [I, I, F, I], results: [], calls: [], body: () => emitRhoArraySetBody(F64_SLOT, false, false) },
+    // (No borrowed get/set twins: element access always expands in place.)
     { name: "rho_map_set8_b", params: [I, I, I, J, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(WIDE_SLOT, false) },
     { name: "rho_map_get8_b", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_alloc", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetBody(WIDE_SLOT, false) },
     { name: "rho_map_set8f_b", params: [I, I, I, F, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(F64_SLOT, false) },
@@ -7773,17 +7916,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }[] = [
     { name: "rho_array_push_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(WORD_SLOT, false) },
     { name: "rho_array_pop_b", params: [I], results: [I], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(WORD_SLOT, false) },
-    { name: "rho_array_get_b", params: [I, I, I], results: [I], calls: ["rho_dup", "__rho_trap"], body: () => emitRhoArrayGetBody(WORD_SLOT, false) },
-    { name: "rho_array_set_b", params: [I, I, I, I], results: [], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArraySetBody(WORD_SLOT, false) },
-    { name: "rho_array_len_b", params: [I], results: [I], calls: [], body: () => emitRhoCollectionLenBody(false) },
+    // (No borrowed get/set/len twins: element access and length always
+    // expand in place, whatever the receiver's ownership.)
     // String length's borrowed twin: the owned body loads the byte count at
     // +12 and drops the receiver, exactly the collection-len law.
     { name: "rho_str_len_b", params: [I], results: [I], calls: [], body: () => emitRhoStrLenBody(false) },
     { name: "rho_bytes_push_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoBytesPushBody(false) },
     { name: "rho_bytes_get_b", params: [I, I], results: [I], calls: ["__rho_trap"], body: () => emitRhoBytesGetBody(false) },
     // Unchecked borrowed twins: no check, no trap path.
-    { name: "rho_array_get_unchecked_b", params: [I, I, I], results: [I], calls: ["rho_dup"], body: () => emitRhoArrayGetBody(WORD_SLOT, false, false) },
-    { name: "rho_array_set_unchecked_b", params: [I, I, I, I], results: [], calls: [], body: () => emitRhoArraySetBody(WORD_SLOT, false, false) },
     { name: "rho_bytes_get_unchecked_b", params: [I, I], results: [I], calls: [], body: () => emitRhoBytesGetBody(false, false) },
     { name: "rho_bytes_len_b", params: [I], results: [I], calls: [], body: () => emitRhoCollectionLenBody(false) },
     { name: "rho_map_set_b", params: [I, I, I, I, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(WORD_SLOT, false) },
@@ -8110,9 +8250,6 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     () => emitRhoArrayNewBody(WORD_SLOT),
     () => emitRhoArrayPushBody(WORD_SLOT),
     () => emitRhoArrayPopBody(WORD_SLOT),
-    () => emitRhoArrayGetBody(WORD_SLOT),
-    () => emitRhoArraySetBody(WORD_SLOT),
-    () => emitRhoCollectionLenBody(),
     emitRhoBytesNewBody,
     () => emitRhoBytesPushBody(),
     () => emitRhoBytesGetBody(),
@@ -8136,13 +8273,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     emitRhoDropChildBody,
     emitRhoBytesEqBorrowBody,
     emitRhoTrapBody,
-    () => emitRhoArrayGetBody(WORD_SLOT, true, false),
-    () => emitRhoArraySetBody(WORD_SLOT, true, false),
     () => emitRhoBytesGetBody(true, false),
     () => emitRhoAbiAllocBody((name) => funcIndices.get(name)!),
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");
+  }
+  if (RUNTIME_DEPS.length !== runtimeDefs.length) {
+    throw new Error("internal: fixed runtime dependency list and signature list disagree");
   }
 
   // Close `called` over the fixed runtime's call graph. The weak-disposal
@@ -8618,6 +8756,26 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // zero-initializes, which reads as count 0 (unknown).
   const dataSegments: { addr: number; bytes: number[] }[] = [];
   if (module.stringPool.bytes.length > 0) {
+    // The ASCII flag is a compile-time fact for every literal: scan each
+    // pool object's bytes and set bit 31 of its capacity word (byte 3 of the
+    // little-endian word) exactly when all of them are below 0x80. The
+    // rewrite is idempotent, so a second emission of the same module
+    // produces the same bytes. Heap copies of literals re-scan in
+    // `rho_alloc_string`; the immortals themselves are what interpolation
+    // pieces and direct references see.
+    for (const entry of module.stringPool.entries.values()) {
+      let ascii = true;
+      const data = entry.offset + STR_DATA;
+      for (let i = 0; i < entry.len; i++) {
+        if (module.stringPool.bytes[data + i]! >= 0x80) {
+          ascii = false;
+          break;
+        }
+      }
+      if (ascii) {
+        module.stringPool.bytes[entry.offset + STR_CAP + 3]! |= 0x80;
+      }
+    }
     dataSegments.push({ addr: STRING_POOL_BASE, bytes: module.stringPool.bytes });
   }
   if (sourcePath !== undefined) {

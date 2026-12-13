@@ -105,6 +105,173 @@ const P = [
   ["string/char-at-out-of-range", 'fn main() -> i32 {\n  let s = "hé";\n  match s.char_at(2) {\n    Some(_) => {\n      return 1;\n    }\n    None => {\n      return 2;\n    }\n  }\n}\n', "", 2],
   ["string/chars-count-vs-len", 'fn main() -> i32 {\n  let s = "😀😀";\n  return s.chars_count() * 100 + s.len();\n}\n', "", 208],
   ["string/chars-snapshot", 'fn main() -> i32 {\n  let cs = "aé😀".chars();\n  return cs.len() * 10 + cs.get(1) as i32 / 100;\n}\n', "", 32],
+  // The string header's ASCII flag (bit 31 of the capacity word) must tell
+  // the truth at every construction site: char_at(i) answers the same
+  // character the chars() snapshot yields at i for every index, chars_count
+  // answers the enumeration count, and out-of-range or negative indexes stay
+  // None. A flag wrongly set on non-ASCII bytes breaks char_at's index math
+  // and turns these arms red; a flag left clear only costs the walk.
+  // Sites: literals (ASCII, mixed script, astral, combining marks), the
+  // concat fold, the in-place += growth in both flag directions,
+  // interpolation pieces, and the empty string.
+  ["string/ascii-law-sites", `fn probe(s: string) -> i32 {
+  let copy = s;
+  let cs = copy.chars();
+  let n = cs.len();
+  let mut i = 0;
+  while i < n {
+    match s.char_at(i) {
+      Some(c) => {
+        if c != cs.get(i) {
+          return -1;
+        }
+      }
+      None => {
+        return -1;
+      }
+    }
+    i += 1;
+  }
+  match s.char_at(n) {
+    Some(_) => {
+      return -1;
+    }
+    None => {}
+  }
+  match s.char_at(-1) {
+    Some(_) => {
+      return -1;
+    }
+    None => {}
+  }
+  return n;
+}
+fn main() -> i32 {
+  if probe("plain ascii text") != 16 { return 1; }
+  if probe("héllo wörld") != 11 { return 2; }
+  if probe("😀😀 x") != 4 { return 3; }
+  if probe("e\\u0301d") != 3 { return 4; }
+  if probe("aé😀b mix") != 8 { return 5; }
+  if probe("plain" + "héllo") != 10 { return 6; }
+  if probe("héllo" + "😀" + "ok") != 8 { return 7; }
+  let mut s = "s";
+  s += "é";
+  s += "t";
+  s += "😀";
+  s += "!";
+  if probe(s) != 5 { return 8; }
+  let mut t = "q";
+  t += "w";
+  t += "e";
+  if probe(t) != 3 { return 9; }
+  // In-place growth with a flag FLIP: the doubling fresh-alloc of "abcdef"
+  // (6 bytes in a capacity-8 object) leaves spare capacity, so the last
+  // append lands IN PLACE on a heap string whose flag is set — the flag
+  // rewrite under the copy is what clears it. A stale flag would make
+  // char_at read é's bytes (0xc3 0xa9) instead of the character here.
+  let mut v = "ab";
+  v += "cd";
+  v += "ef";
+  v += "é";
+  if probe(v) != 7 { return 13; }
+  if probe("\${'x'}=\${3}\${'😀'}") != 4 { return 10; }
+  let lit = "héllo";
+  if probe("\${lit} n=\${12} c=\${'É'}") != 14 { return 11; }
+  if probe("") != 0 { return 12; }
+  return 0;
+}
+`, "", 0],
+  // The from_bytes decoder's flag: strict answers Some only on clean input
+  // (ASCII bytes set the flag, any byte >= 0x80 leaves it clear), and lossy
+  // builds the replaced string with the flag clear — one U+FFFD per maximal
+  // ill-formed subsequence counts as two characters here.
+  ["string/ascii-law-from-bytes", `fn probe(s: string) -> i32 {
+  let copy = s;
+  let cs = copy.chars();
+  let n = cs.len();
+  let mut i = 0;
+  while i < n {
+    match s.char_at(i) {
+      Some(c) => {
+        if c != cs.get(i) {
+          return -1;
+        }
+      }
+      None => {
+        return -1;
+      }
+    }
+    i += 1;
+  }
+  return n;
+}
+fn main() -> i32 {
+  let mut g = bytes_new();
+  g.push(104);
+  g.push(105);
+  g.push(33);
+  let a = match string::from_bytes(g) {
+    Some(s) => probe(s),
+    None => -2,
+  };
+  if a != 3 {
+    return 1;
+  }
+  let mut e = bytes_new();
+  e.push(0xc3);
+  e.push(0xa9);
+  let b = match string::from_bytes(e) {
+    Some(s) => probe(s),
+    None => -2,
+  };
+  if b != 1 {
+    return 2;
+  }
+  let mut bad = bytes_new();
+  bad.push(0xc0);
+  bad.push(0x80);
+  let c = probe(string::from_bytes_lossy(bad));
+  if c != 2 {
+    return 3;
+  }
+  return 0;
+}
+`, "", 0],
+  // read_line builds its lines through rho_alloc_string (and rho_str_concat
+  // across a queue spill), so every line it serves must satisfy the same
+  // flag law — short mixed script, a long ASCII line that forces the spill,
+  // and a long non-ASCII line whose spill must leave the flag clear.
+  // (STDIN marker: the runner feeds the bytes below through fd_read.)
+  ["string/ascii-law-read-line", `fn probe(s: string) -> i32 {
+  let copy = s;
+  let cs = copy.chars();
+  let n = cs.len();
+  let mut i = 0;
+  while i < n {
+    match s.char_at(i) {
+      Some(c) => {
+        if c != cs.get(i) {
+          return -1;
+        }
+      }
+      None => {
+        return -1;
+      }
+    }
+    i += 1;
+  }
+  return n;
+}
+fn main() -> i32 {
+  let a = read_line();
+  let n1 = probe(a);
+  let b = read_line();
+  let n2 = probe(b);
+  let c = read_line();
+  let n3 = probe(c);
+  return n1 * 1000000 + n2 * 100 + n3;
+}
+`, "STDIN", { feed: "héllo ☃\n" + "a".repeat(1100) + "\n" + "é".repeat(600) + "\n", want: 7110600 }],
   // Unicode escapes: \uXXXX (exactly four hex digits) and \u{...} (one to six)
   // decode to the same scalars as the written characters; the brace form
   // reaches astral code points, and char literals take both forms.
@@ -1517,6 +1684,49 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     continue;
   }
+  // STDIN probes: `wantRet` is { feed, want }. The `read` callback yields the
+  // feed's UTF-8 bytes and then null (EOF), so read_line's queue laws — the
+  // newline cut, the spill through rho_alloc_string + rho_str_concat — run on
+  // real content.
+  if (wantOut === "STDIN") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    const feed = new TextEncoder().encode(wantRet.feed);
+    let fed = false;
+    try {
+      let out = "";
+      // The read contract hands back chunks (Uint8Array) until null; the host
+      // keeps a chunk's unread remainder for the next fd_read, so one
+      // whole-feed chunk serves the run.
+      const instance = await instantiateRho(c.wasm.slice(), (t) => { out += t; }, () => {
+        if (fed) return null;
+        fed = true;
+        return feed;
+      });
+      const ret = instance.exports.main();
+      const live = instance.exports.__rho_live_objects();
+      if (!typeEq(ret, wantRet.want)) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + ret + ", want " + wantRet.want);
+      } else if (out !== "") {
+        red++; reds.push(name);
+        console.log("RED " + name + " — printed " + JSON.stringify(out));
+      } else if (live !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — leaked " + live + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + ret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
   if (!c.ok) {
     red++; reds.push(name);
     console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
@@ -1545,5 +1755,89 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
   }
 }
+
+// ---------------------------------------------------------------------------
+// ASCII flag: the immortal literals' capacity words carry the compile-time
+// flag. White-box check over the emitted data segment: every pool object's
+// bit 31 of the word at +16 must equal "all bytes below 0x80" — set on an
+// ASCII literal, clear on any byte at or above 0x80. The heap constructors
+// (concat, concatN, from_bytes, rho_alloc_string) are pinned behaviorally by
+// the string/ascii-law-* probes above; this pins the literals themselves.
+// ---------------------------------------------------------------------------
+{
+  const src = 'fn main() -> i32 {\n  let a = "plain";\n  let b = "héllo";\n  let c = "";\n  let d = "\\u{1F600}";\n  return a.len() + b.len() + c.len() + d.len();\n}\n';
+  const cc = compile(src);
+  const STRING_POOL_BASE = 4096; // the pool's fixed low-memory address
+  const IMMORTAL_RC = 0x7fffffff; // the literal strong-rc sentinel (lower.ts)
+  const poolOk = (() => {
+    if (!cc.ok) return "compile failed";
+    const u8 = cc.wasm;
+    const readU32 = (b, p) => {
+      let r = 0, s = 0;
+      for (;;) {
+        const x = b[p++];
+        r |= (x & 0x7f) << s;
+        if ((x & 0x80) === 0) break;
+        s += 7;
+      }
+      return [r >>> 0, p];
+    };
+    let p = 8;
+    while (p < u8.length) {
+      const id = u8[p++];
+      const [size, after] = readU32(u8, p);
+      p = after;
+      if (id === 11) {
+        // Data section: one count, then per segment flags(u32) offset-expr
+        // (i32.const addr end) size(u32) bytes.
+        const [count, q0] = readU32(u8, p);
+        let q = q0;
+        for (let s = 0; s < count; s++) {
+          const [flags, q1] = readU32(u8, q);
+          const [addr, q2] = readU32(u8, q1 + 1); // skip 0x41, const byte follows
+          const [segSize, q3] = readU32(u8, q2 + 1); // skip 0x0b
+          const bytesAt = q3; // the segment's bytes start here
+          q = q3 + segSize;
+          if (flags !== 0 || addr !== STRING_POOL_BASE) continue;
+          const dv = new DataView(u8.buffer, u8.byteOffset + bytesAt, segSize);
+          let ptr = 0;
+          let checked = 0;
+          for (;;) {
+            if (ptr + 20 > segSize) break; // past the pool bytes
+            const rc = dv.getUint32(ptr, true);
+            if (rc !== IMMORTAL_RC) break; // past the pool
+            const len = dv.getUint32(ptr + 12, true);
+            const capWord = dv.getUint32(ptr + 16, true);
+            let ascii = true;
+            for (let i = 0; i < len; i++) {
+              if (dv.getUint8(ptr + 20 + i) >= 0x80) {
+                ascii = false;
+                break;
+              }
+            }
+            const flag = (capWord & 0x80000000) !== 0;
+            if (flag !== ascii) {
+              return `literal #${checked} (len ${len}): flag ${flag ? "set" : "clear"}, bytes ${ascii ? "all ASCII" : "not ASCII"}`;
+            }
+            checked++;
+            ptr += 20 + len;
+            while (ptr % 4 !== 0) ptr += 1;
+          }
+          return checked === 4 ? null : `expected 4 literals, checked ${checked}`;
+        }
+      }
+      p += size;
+    }
+    return "no pool segment found";
+  })();
+  if (poolOk === null) {
+    green++;
+    console.log("OK  string/ascii-law-pool-segment -> 4 literals, flag = bytes (white-box)");
+  } else {
+    red++; reds.push("string/ascii-law-pool-segment");
+    console.log("RED string/ascii-law-pool-segment — " + poolOk);
+  }
+}
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));
