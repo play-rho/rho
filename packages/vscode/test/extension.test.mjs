@@ -91,6 +91,11 @@ function fakeVscode() {
       Object.assign(this, kind === undefined ? { range } : { range, kind });
     }
   }
+  class DocumentSymbol {
+    constructor(name, detail, kind, range, selectionRange) {
+      Object.assign(this, { name, detail, kind, range, selectionRange, children: [] });
+    }
+  }
   class WorkspaceEdit {
     constructor() {
       this.replacements = [];
@@ -126,12 +131,31 @@ function fakeVscode() {
     definition: [],
     documentHighlight: [],
     rename: [],
+    references: [],
+    documentSymbols: [],
     formatting: [],
     completionTriggers: [],
   };
   const commands = new Map();
-  const events = { open: emitter(), change: emitter(), save: emitter(), close: emitter() };
-  const config = { enabled: true, path: "rho-lsp", args: [] };
+  const taskProviders = [];
+  const statusBarItems = [];
+  const statusChoices = [];
+  const events = {
+    open: emitter(),
+    change: emitter(),
+    save: emitter(),
+    close: emitter(),
+    willsave: emitter(),
+    configChange: emitter(),
+  };
+  const config = {
+    "lsp.enabled": true,
+    "lsp.path": "rho-lsp",
+    "lsp.args": [],
+    "cli.path": "rho-missing-on-purpose",
+    "format.onSave": true,
+    "statusBar.enabled": true,
+  };
 
   const vscode = {
     Position,
@@ -145,21 +169,61 @@ function fakeVscode() {
     WorkspaceEdit,
     TextEdit,
     DocumentHighlight,
+    DocumentSymbol,
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
     DocumentHighlightKind: { Text: 0, Read: 1, Write: 2 },
+    SymbolKind: Object.fromEntries(
+      "File Module Namespace Package Class Method Property Field Constructor Enum Interface Function Variable Constant String Number Boolean Array Object Key Null EnumMember Struct Event Operator TypeParameter".split(" ").map((name, index) => [name, index]),
+    ),
     CompletionItemKind: Object.fromEntries(
       "Text Method Function Constructor Field Variable Class Interface Module Property Unit Value Enum Keyword Snippet Color File Reference Folder EnumMember Constant Struct Event Operator TypeParameter".split(" ").map((name, index) => [name, index]),
     ),
+    StatusBarAlignment: { Left: 1, Right: 2 },
     window: {
       createOutputChannel: () => ({
         appendLine: (line) => output.lines.push(line),
         append: () => undefined,
         dispose() {},
       }),
+      createStatusBarItem: (_alignment, _priority) => {
+        const item = {
+          text: undefined,
+          tooltip: undefined,
+          command: undefined,
+          name: undefined,
+          shown: false,
+          show() {
+            this.shown = true;
+          },
+          hide() {},
+          dispose() {},
+        };
+        statusBarItems.push(item);
+        return item;
+      },
+      showErrorMessage: async (...args) => {
+        output.lines.push(`[error] ${args.join(" | ")}`);
+        return statusChoices.shift();
+      },
+      showInformationMessage: async (message) => {
+        output.lines.push(`[info] ${message}`);
+        return undefined;
+      },
+      activeTextEditor: undefined,
+    },
+    env: {
+      clipboard: {
+        written: [],
+        writeText: (text) => {
+          vscode.env.clipboard.written.push(text);
+          return Promise.resolve();
+        },
+      },
     },
     workspace: {
       textDocuments: [],
       workspaceFolders: undefined,
+      asRelativePath: (uri) => uri.fsPath,
       getConfiguration: () => ({
         get: (key, fallback) => (key in config ? config[key] : fallback),
       }),
@@ -167,6 +231,8 @@ function fakeVscode() {
       onDidChangeTextDocument: (listener) => events.change.on(listener),
       onDidSaveTextDocument: (listener) => events.save.on(listener),
       onDidCloseTextDocument: (listener) => events.close.on(listener),
+      onWillSaveTextDocument: (listener) => events.willsave.on(listener),
+      onDidChangeConfiguration: (listener) => events.configChange.on(listener),
     },
     languages: {
       createDiagnosticCollection: () => ({
@@ -196,19 +262,39 @@ function fakeVscode() {
         providers.rename.push(provider);
         return disposable();
       },
+      registerReferenceProvider: (_selector, provider) => {
+        providers.references.push(provider);
+        return disposable();
+      },
+      registerDocumentSymbolProvider: (_selector, provider) => {
+        providers.documentSymbols.push(provider);
+        return disposable();
+      },
       registerDocumentFormattingEditProvider: (_selector, provider) => {
         providers.formatting.push(provider);
         return disposable();
       },
+    },
+    tasks: {
+      registerTaskProvider: (_type, provider) => {
+        taskProviders.push(provider);
+        return disposable();
+      },
+      fetchTasks: async () => [],
+      executeTask: async () => undefined,
     },
     commands: {
       registerCommand: (id, callback) => {
         commands.set(id, callback);
         return disposable();
       },
+      executeCommand: async (id, ...args) => {
+        const callback = commands.get(id);
+        return callback !== undefined ? callback(...args) : undefined;
+      },
     },
   };
-  return { vscode, diagnostics, output, providers, commands, events, config };
+  return { vscode, diagnostics, output, providers, commands, events, config, statusBarItems, taskProviders, statusChoices };
 }
 
 /** A text document the way the editor hands them to the extension. */
@@ -246,21 +332,40 @@ describe("VS Code extension against the real language server", () => {
   after(async () => {
     if (extension !== undefined && context.subscriptions.length > 0) {
       await extension.deactivate();
+      // The editor host disposes the activation's subscriptions at shutdown;
+      // the headless host does the same so every handle closes.
+      for (const subscription of context.subscriptions) {
+        subscription.dispose?.();
+      }
     }
     assert.ok(fake.output.lines.some((line) => line.startsWith("rho-lsp exited")), "the server should be stopped");
   });
 
   it("starts the built language server from the checkout and completes the handshake", async () => {
-    extension.activate(context);
+    const api = extension.activate(context);
     await waitFor(() => initialized() === 1, "the initialize handshake");
     assert.equal(fake.providers.hover.length, 1);
     assert.equal(fake.providers.definition.length, 1);
     assert.equal(fake.providers.completion.length, 1);
     assert.equal(fake.providers.documentHighlight.length, 1);
     assert.equal(fake.providers.rename.length, 1);
+    assert.equal(fake.providers.references.length, 1);
+    assert.equal(fake.providers.documentSymbols.length, 1);
     assert.equal(fake.providers.formatting.length, 1);
     assert.deepEqual(fake.providers.completionTriggers, [".", ":"]);
     assert.ok(fake.commands.has("rho.restartServer"));
+    assert.ok(fake.commands.has("rho.build"));
+    assert.ok(fake.commands.has("rho.test"));
+    assert.equal(fake.taskProviders.length, 1, "the rho task provider is registered");
+    assert.equal(fake.statusBarItems.length, 1, "the status bar item is created");
+    // The probe runs against a command that cannot exist in this fake: the
+    // failure state is the deterministic outcome here.
+    await api.refreshToolchain();
+    assert.equal(fake.statusBarItems[0].text, "$(warning) rho not found");
+    assert.ok(
+      fake.output.lines.some((line) => line.startsWith("rho CLI probe failed:")),
+      "the failed CLI probe is logged for the user",
+    );
   });
 
   it("publishes the server's diagnostics for an opened document", async () => {
@@ -335,12 +440,136 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(none, undefined);
   });
 
-  it("advertises rename preparation, highlights and formatting in the client capabilities", () => {
+  it("advertises rename preparation, highlights, symbols and formatting in the client capabilities", () => {
     const capabilities = extension.clientCapabilities();
     assert.equal(capabilities.textDocument.rename.prepareSupport, true);
     assert.ok("formatting" in capabilities.textDocument, "formatting must be declared");
     assert.ok("references" in capabilities.textDocument, "references must be declared");
     assert.ok("documentHighlight" in capabilities.textDocument, "documentHighlight must be declared");
+    assert.ok("documentSymbol" in capabilities.textDocument, "documentSymbol must be declared");
+  });
+
+  it("answers references with the declaration and every use", async () => {
+    const fixed = source.replace('"text"', "4");
+    const refs = await fake.providers.references[0].provideReferences(
+      document(uri, fixed),
+      new fake.vscode.Position(2, 2),
+      { includeDeclaration: true },
+    );
+    assert.ok(Array.isArray(refs), "references answer as an array of locations");
+    assert.equal(refs.length, 2, "the declaration and the tail use");
+    assert.deepEqual(
+      [refs[0].range.start.line, refs[0].range.start.character],
+      [1, 6],
+      "the first reference is the let binding",
+    );
+
+    // A keyword resolves to nothing: undefined keeps Find References quiet.
+    const none = await fake.providers.references[0].provideReferences(
+      document(uri, fixed),
+      new fake.vscode.Position(0, 1),
+      { includeDeclaration: true },
+    );
+    assert.equal(none, undefined);
+  });
+
+  it("answers document symbols with the outline and nested members", async () => {
+    const outlineUri = "file:///workspace/examples/outline.rho";
+    const outline = [
+      "struct Order {",
+      "  id: i32,",
+      "  cents: i32,",
+      "}",
+      "",
+      "fn total(order: Order) -> i32 {",
+      "  order.cents",
+      "}",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(outlineUri, outline));
+    await waitFor(() => fake.diagnostics.has(outlineUri), "the outline document's diagnostics");
+
+    const symbols = await fake.providers.documentSymbols[0].provideDocumentSymbols(
+      document(outlineUri, outline),
+      {},
+    );
+    assert.ok(Array.isArray(symbols));
+    const names = symbols.map((symbol) => symbol.name);
+    assert.deepEqual(names, ["Order", "total"], "the struct and the function, in source order");
+    assert.equal(symbols[0].kind, fake.vscode.SymbolKind.Struct);
+    assert.equal(symbols[1].kind, fake.vscode.SymbolKind.Function);
+    assert.equal(symbols[1].detail, "(order: Order) -> i32");
+    assert.equal(symbols[0].children.length, 2, "struct fields nest under the struct");
+    assert.deepEqual(
+      symbols[0].children.map((child) => child.name),
+      ["id", "cents"],
+    );
+
+    // A document the server has not seen: undefined, not an empty outline.
+    const unseen = await fake.providers.documentSymbols[0].provideDocumentSymbols(
+      document("file:///workspace/unseen.rho", outline),
+      {},
+    );
+    assert.equal(unseen, undefined);
+  });
+
+  it("formats a rho document on save through the save hook", async () => {
+    const messySaveUri = "file:///workspace/examples/save-messy.rho";
+    const messy = "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n";
+    fake.events.open.emit(document(messySaveUri, messy));
+    await waitFor(() => fake.diagnostics.has(messySaveUri), "the save document's diagnostics");
+
+    let editsPromise;
+    fake.events.willsave.emit({
+      document: document(messySaveUri, messy),
+      reason: 1,
+      waitUntil: (promise) => {
+        editsPromise = promise;
+      },
+    });
+    assert.ok(editsPromise !== undefined, "the save hook must register its edits");
+    const edits = await editsPromise;
+    assert.ok(Array.isArray(edits));
+    assert.equal(edits.length, 1);
+    assert.match(edits[0].newText, /let total = 1;/);
+    assert.match(edits[0].newText, /total \+ 0/);
+  });
+
+  it("leaves saves untouched when format-on-save is off or would move a comment", async () => {
+    fake.config["format.onSave"] = false;
+    let hookRan = false;
+    fake.events.willsave.emit({
+      document: document(uri, source),
+      reason: 1,
+      waitUntil: () => {
+        hookRan = true;
+      },
+    });
+    assert.equal(hookRan, false, "a disabled hook must not register edits");
+    fake.config["format.onSave"] = true;
+
+    // A comment the formatter cannot place: the hook registers nothing, so
+    // the save proceeds without a format (and the comment survives).
+    const unplaceableUri = "file:///workspace/examples/save-comment.rho";
+    const unplaceable = "fn main() -> i32 {\n  let x /* mid */ = 1;\n  x\n}\n";
+    fake.events.open.emit(document(unplaceableUri, unplaceable));
+    await waitFor(() => (fake.diagnostics.get(unplaceableUri) ?? []).length === 0, "the comment document's diagnostics");
+
+    let refusedPromise = "unset";
+    fake.events.willsave.emit({
+      document: document(unplaceableUri, unplaceable),
+      reason: 1,
+      waitUntil: (promise) => {
+        refusedPromise = promise;
+      },
+    });
+    assert.ok(refusedPromise !== "unset");
+    const refused = await refusedPromise;
+    assert.equal(
+      refused,
+      undefined,
+      "a comment that would have to move must not be formatted away",
+    );
   });
 
   it("prepares a rename at a symbol and refuses a non-symbol", async () => {

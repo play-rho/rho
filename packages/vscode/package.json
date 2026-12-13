@@ -1,7 +1,7 @@
 {
   "name": "rho",
   "displayName": "rho",
-  "description": "Language support (syntax highlighting, language configuration, and LSP client) for the rho programming language.",
+  "description": "rho language support: syntax highlighting, snippets, completions, hover, go-to-definition, rename, formatting, and build/test tasks for the rho programming language.",
   "version": "0.1.0",
   "publisher": "play-rho",
   "license": "MIT",
@@ -28,11 +28,13 @@
     "lsp"
   ],
   "activationEvents": [
-    "onLanguage:rho"
+    "onLanguage:rho",
+    "onTaskType:rho"
   ],
   "main": "./dist/extension.js",
   "files": [
     "dist",
+    "snippets",
     "syntaxes",
     "language-configuration.json"
   ],
@@ -57,10 +59,101 @@
         "path": "./syntaxes/rho.tmLanguage.json"
       }
     ],
+    "snippets": [
+      {
+        "language": "rho",
+        "path": "./snippets/rho.json"
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "rho",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "build",
+              "check",
+              "test",
+              "fmt",
+              "run"
+            ],
+            "description": "The rho subcommand the task runs."
+          },
+          "file": {
+            "type": "string",
+            "description": "An explicit .rho file argument; without one the command runs project-wide (a rho.toml manifest is found by walking up from the workspace folder)."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extra command-line arguments appended after the subcommand (e.g. [\"--wasmtime\"])."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "rho",
+        "label": "rho: compiler diagnostics",
+        "owner": "rho",
+        "source": "rho",
+        "fileLocation": [
+          "autodetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+):\\s+(error|warning)(?:\\[([^\\]]+)\\])?:\\s*(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      },
+      {
+        "name": "rho-test",
+        "label": "rho: failing test locations",
+        "owner": "rho",
+        "source": "rho",
+        "fileLocation": [
+          "autodetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^✘\\s+.+\\s+—\\s+(.*)\\s+at\\s+(.+?):(\\d+):(\\d+)\\s*$",
+          "message": 1,
+          "file": 2,
+          "line": 3,
+          "column": 4
+        }
+      }
+    ],
     "commands": [
       {
         "command": "rho.restartServer",
         "title": "rho: Restart Language Server"
+      },
+      {
+        "command": "rho.build",
+        "title": "rho: Build Project",
+        "category": "rho"
+      },
+      {
+        "command": "rho.test",
+        "title": "rho: Run Tests",
+        "category": "rho"
+      },
+      {
+        "command": "rho.showToolchainMenu",
+        "title": "rho: Show Toolchain Menu",
+        "category": "rho"
       }
     ],
     "configuration": {
@@ -83,7 +176,27 @@
           },
           "default": [],
           "description": "Additional command-line arguments passed to rho-lsp."
+        },
+        "rho.cli.path": {
+          "type": "string",
+          "default": "rho",
+          "description": "Path or command name for the rho CLI executable, used by the build/test tasks and the status bar."
+        },
+        "rho.format.onSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Format rho documents with the language server every time they are saved (the formatter refuses to drop comments)."
+        },
+        "rho.statusBar.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the rho toolchain version in the status bar."
         }
+      }
+    },
+    "configurationDefaults": {
+      "[rho]": {
+        "editor.defaultFormatter": "play-rho.rho"
       }
     }
   },

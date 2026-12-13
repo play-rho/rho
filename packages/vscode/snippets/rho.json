@@ -1,0 +1,90 @@
+{
+  "function": {
+    "prefix": "fn",
+    "body": ["fn ${1:name}(${2:x}: ${3:i32}) -> ${4:i32} {", "\t${5:0}", "}"],
+    "description": "A function with a parameter, a return type and a body"
+  },
+  "public function": {
+    "prefix": "pubfn",
+    "body": ["pub fn ${1:name}(${2:x}: ${3:i32}) -> ${4:i32} {", "\t${5:0}", "}"],
+    "description": "A pub function, exported from the module"
+  },
+  "main function": {
+    "prefix": "main",
+    "body": ["fn main() -> i32 {", "\t${1:println(\"hello\");}", "\t0", "}"],
+    "description": "The program entry point (main returns the exit status)"
+  },
+  "struct": {
+    "prefix": "struct",
+    "body": ["struct ${1:Name} {", "\t${2:field}: ${3:i32},", "}"],
+    "description": "A struct declaration"
+  },
+  "enum": {
+    "prefix": "enum",
+    "body": ["enum ${1:Name} {", "\t${2:Variant},", "}"],
+    "description": "An enum declaration"
+  },
+  "trait": {
+    "prefix": "trait",
+    "body": ["trait ${1:Name} {", "\tfn ${2:method}(self) -> ${3:i32};", "}"],
+    "description": "A trait declaration"
+  },
+  "impl trait for type": {
+    "prefix": "implfor",
+    "body": [
+      "impl ${1:Trait} for ${2:Type} {",
+      "\tfn ${3:method}(self) -> ${4:i32} {",
+      "\t\t${5:0}",
+      "\t}",
+      "}"
+    ],
+    "description": "Implement a trait for a type"
+  },
+  "inherent impl": {
+    "prefix": "impl",
+    "body": [
+      "impl ${1:Type} {",
+      "\tfn ${2:method}(self) -> ${3:i32} {",
+      "\t\t${4:self.field}",
+      "\t}",
+      "}"
+    ],
+    "description": "An inherent impl with a method taking self"
+  },
+  "match": {
+    "prefix": "match",
+    "body": ["match ${1:value} {", "\t${2:0} => ${3:0},", "\t_ => ${4:0},", "}"],
+    "description": "A match expression with a catch-all arm"
+  },
+  "for loop": {
+    "prefix": "for",
+    "body": ["for ${1:i} in ${2:0}..${3:10} {", "\t${4:println(i);}", "}"],
+    "description": "A for loop over a half-open range"
+  },
+  "test main": {
+    "prefix": "test",
+    "body": [
+      "fn main() -> i32 {",
+      "\tassert(${1:1 == 1}, \"${2:holds}\");",
+      "\t0",
+      "}"
+    ],
+    "description": "A main() for a *.test.rho file, asserting with the builtin assert"
+  },
+  "test suite": {
+    "prefix": "suite",
+    "body": [
+      "import \"${1:../std/test.rho}\";",
+      "",
+      "fn main() -> i32 {",
+      "\tlet s = test::suiteNew();",
+      "\tlet s = test::eqI32(s, \"${2:label}\", ${3:4}, ${4:2 + 2});",
+      "\tif test::failed(s) {",
+      "\t\tprintln(test::report(s));",
+      "\t}",
+      "\ttest::exitCode(s)",
+      "}"
+    ],
+    "description": "A recording test suite over std/test.rho (every failure counted, exit status from the suite)"
+  }
+}

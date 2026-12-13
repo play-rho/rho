@@ -1,0 +1,400 @@
+/**
+ * The rho task type: the pure definition/argument helpers against real
+ * workspace layouts (a project with a rho.toml manifest, a bare folder of
+ * .rho files, an empty folder), the provider class against a fake VS Code
+ * API, and the contributed `$rho` problem matcher against the REAL rho CLI
+ * — a failing `rho build` and a failing `rho test` produce the exact lines
+ * the matcher must map to Problems-panel entries, and a passing build must
+ * produce none.
+ *
+ * Run `pnpm build` first: the extension modules and the CLI are loaded from
+ * their build output.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import Module, { createRequire } from "node:module";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = fileURLToPath(new URL("../", import.meta.url));
+const CLI = join(HERE, "..", "cli", "dist", "cli.js");
+const require = createRequire(import.meta.url);
+
+/**
+ * The task modules import "vscode" at load; a minimal stand-in (the same
+ * trick `extension.test.mjs` uses) satisfies it and records what the
+ * provider creates.
+ */
+const fakeVscode = {
+  StatusBarAlignment: { Left: 1, Right: 2 },
+  TaskGroup: { Build: { kind: "build" }, Test: { kind: "test" } },
+  TaskScope: { Global: 1, Workspace: 2 },
+  ShellExecution: class ShellExecution {
+    constructor(command, args, options) {
+      Object.assign(this, { command, args, options });
+    }
+  },
+  Task: class Task {
+    constructor(definition, scope, name, source, execution, problemMatchers) {
+      Object.assign(this, { definition, scope, name, source, execution, problemMatchers });
+    }
+  },
+  window: {
+    activeTextEditor: undefined,
+    showErrorMessage: async (message) => {
+      fakeVscode.window.lastErrorMessage = message;
+      return undefined;
+    },
+    lastErrorMessage: undefined,
+  },
+  workspace: {
+    workspaceFolders: undefined,
+    asRelativePath: (uri) => uri.fsPath,
+    getConfiguration: () => ({ get: (key, fallback) => (key === "cli.path" ? fakeVscode.cliPath ?? fallback : fallback) }),
+  },
+  tasks: {
+    fetchTasks: async () => [],
+    executeTask: async (task) => {
+      fakeVscode.tasks.executed.push(task);
+    },
+    executed: [],
+  },
+  cliPath: undefined,
+};
+const originalLoad = Module._load;
+Module._load = function patched(request, ...rest) {
+  return request === "vscode" ? fakeVscode : originalLoad.call(this, request, ...rest);
+};
+
+// Loaded with the patch in place (this file runs in its own node --test process).
+const {
+  asRhoDefinition,
+  discoverTasksIn,
+  taskArgs,
+  taskName,
+  TASK_TYPE,
+  PROBLEM_MATCHER,
+  PROBLEM_MATCHER_TEST,
+} = require("../dist/tasks.js");
+const { RhoTaskProvider, makeTask, runRhoTask } = require("../dist/taskProvider.js");
+const manifest = JSON.parse(readFileSync(join(HERE, "package.json"), "utf8"));
+
+describe("rho task definitions", () => {
+  it("builds names and CLI arguments from a definition", () => {
+    assert.equal(taskName({ type: TASK_TYPE, command: "build" }), "rho build");
+    assert.equal(taskName({ type: TASK_TYPE, command: "build", file: "main.rho" }), "rho build main.rho");
+    assert.equal(taskName({ type: TASK_TYPE, command: "test" }), "rho test");
+    assert.deepEqual(taskArgs({ type: TASK_TYPE, command: "build" }), ["build"]);
+    assert.deepEqual(taskArgs({ type: TASK_TYPE, command: "build", file: "m.rho" }), ["build", "m.rho"]);
+    assert.deepEqual(taskArgs({ type: TASK_TYPE, command: "test", args: ["--wasmtime"] }), ["test", "--wasmtime"]);
+    assert.deepEqual(taskArgs({ type: TASK_TYPE, command: "run", file: "a.rho", args: ["--dts"] }), ["run", "a.rho", "--dts"]);
+  });
+
+  it("accepts only well-formed definitions of its own type", () => {
+    assert.equal(asRhoDefinition({ type: "rho", command: "build" })?.command, "build");
+    assert.equal(asRhoDefinition({ type: "shell", command: "build" }), undefined, "a foreign type is not ours");
+    assert.equal(asRhoDefinition({ type: "rho", command: "rm -rf" }), undefined, "an unknown subcommand is not ours");
+    assert.equal(asRhoDefinition({ type: "rho" }), undefined, "a missing command is not ours");
+    assert.equal(asRhoDefinition(null), undefined);
+    assert.equal(asRhoDefinition({ type: "rho", command: "build", file: "x.rho" })?.file, "x.rho");
+    assert.equal(asRhoDefinition({ type: "rho", command: "build", file: "" })?.file, undefined, "an empty file is dropped");
+    assert.deepEqual(asRhoDefinition({ type: "rho", command: "test", args: ["--list"] })?.args, ["--list"]);
+    assert.equal(asRhoDefinition({ type: "rho", command: "test", args: [42] })?.args, undefined, "non-string args are dropped");
+  });
+
+  it("groups build and test tasks but not check or fmt", () => {
+    const { taskGroup } = require("../dist/tasks.js");
+    assert.equal(taskGroup("build"), "build");
+    assert.equal(taskGroup("run"), "build");
+    assert.equal(taskGroup("test"), "test");
+    assert.equal(taskGroup("check"), undefined);
+    assert.equal(taskGroup("fmt"), undefined);
+  });
+});
+
+describe("task discovery over real workspace layouts", () => {
+  it("offers project build and test where a rho.toml manifest exists", () => {
+    const folder = mkdtempSync(join(tmpdir(), "rho-vscode-taskproj-"));
+    try {
+      writeFileSync(join(folder, "rho.toml"), '[package]\nname = "probe"\nversion = "0.1.0"\n');
+      writeFileSync(join(folder, "main.rho"), "fn main() -> i32 {\n  0\n}\n");
+      assert.deepEqual(discoverTasksIn(folder), [
+        { type: TASK_TYPE, command: "build" },
+        { type: TASK_TYPE, command: "test" },
+      ]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("offers one single-file build per top-level .rho file without a manifest", () => {
+    const folder = mkdtempSync(join(tmpdir(), "rho-vscode-taskfiles-"));
+    try {
+      writeFileSync(join(folder, "b.rho"), "fn main() -> i32 {\n  2\n}\n");
+      writeFileSync(join(folder, "a.rho"), "fn main() -> i32 {\n  1\n}\n");
+      writeFileSync(join(folder, "notes.md"), "not rho\n");
+      const nested = join(folder, "nested");
+      const { mkdirSync } = require("node:fs");
+      mkdirSync(nested);
+      writeFileSync(join(nested, "c.rho"), "fn main() -> i32 {\n  3\n}\n");
+      assert.deepEqual(discoverTasksIn(folder), [
+        { type: TASK_TYPE, command: "build", file: "a.rho" },
+        { type: TASK_TYPE, command: "build", file: "b.rho" },
+      ], "sorted by name, top-level only, non-.rho ignored");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("offers nothing in an empty or missing folder", () => {
+    const folder = mkdtempSync(join(tmpdir(), "rho-vscode-taskepty-"));
+    try {
+      assert.deepEqual(discoverTasksIn(folder), []);
+      assert.deepEqual(discoverTasksIn(join(folder, "does-not-exist")), []);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the task provider against the fake VS Code", () => {
+  it("provides folder tasks with the problem matcher and a shell execution", () => {
+    const folderPath = mkdtempSync(join(tmpdir(), "rho-vscode-providertasks-"));
+    try {
+      writeFileSync(join(folderPath, "rho.toml"), '[package]\nname = "probe"\nversion = "0.1.0"\n');
+      fakeVscode.workspace.workspaceFolders = [{ uri: { fsPath: folderPath }, name: "probe", index: 0 }];
+      fakeVscode.cliPath = "rho-from-config";
+
+      const provider = new RhoTaskProvider();
+      const tasks = provider.provideTasks();
+      assert.equal(tasks.length, 2);
+      const build = tasks.find((task) => task.name === "rho build");
+      const test = tasks.find((task) => task.name === "rho test");
+      assert.ok(build && test);
+      assert.deepEqual(build.problemMatchers, [PROBLEM_MATCHER, PROBLEM_MATCHER_TEST]);
+      assert.equal(build.execution.command, "rho-from-config", "the CLI path comes from rho.cli.path");
+      assert.deepEqual(build.execution.args, ["build"]);
+      assert.equal(build.execution.options.cwd, folderPath, "the task runs inside the workspace folder");
+      assert.equal(build.group, fakeVscode.TaskGroup.Build);
+      assert.equal(test.group, fakeVscode.TaskGroup.Test);
+    } finally {
+      fakeVscode.workspace.workspaceFolders = undefined;
+      fakeVscode.cliPath = undefined;
+      rmSync(folderPath, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves a tasks.json definition and rejects a foreign one", () => {
+    const folderPath = mkdtempSync(join(tmpdir(), "rho-vscode-resolvetask-"));
+    try {
+      fakeVscode.workspace.workspaceFolders = [{ uri: { fsPath: folderPath }, name: "probe", index: 0 }];
+      fakeVscode.cliPath = "/opt/rho/bin/rho";
+      const provider = new RhoTaskProvider();
+
+      const resolved = provider.resolveTask({
+        definition: { type: "rho", command: "test", args: ["--list"] },
+        scope: fakeVscode.workspace.workspaceFolders[0],
+        name: "rho test",
+      });
+      assert.ok(resolved !== undefined, "our own definition resolves");
+      assert.deepEqual(resolved.execution.args, ["test", "--list"]);
+      assert.equal(resolved.execution.command, "/opt/rho/bin/rho");
+      assert.equal(resolved.execution.options.cwd, folderPath);
+
+      assert.equal(
+        provider.resolveTask({ definition: { type: "shell", command: "echo" }, scope: fakeVscode.workspace.workspaceFolders[0] }),
+        undefined,
+        "a foreign task type is left to its own provider",
+      );
+    } finally {
+      fakeVscode.workspace.workspaceFolders = undefined;
+      fakeVscode.cliPath = undefined;
+      rmSync(folderPath, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the rho build/test commands", () => {
+  it("execute the matching provided task when a workspace folder exists", async () => {
+    const folderPath = mkdtempSync(join(tmpdir(), "rho-vscode-runcmd-"));
+    try {
+      writeFileSync(join(folderPath, "rho.toml"), '[package]\nname = "probe"\nversion = "0.1.0"\n');
+      fakeVscode.workspace.workspaceFolders = [{ uri: { fsPath: folderPath }, name: "probe", index: 0 }];
+      fakeVscode.tasks.executed.length = 0;
+
+      assert.equal(await runRhoTask("build"), true);
+      assert.equal(fakeVscode.tasks.executed.length, 1);
+      assert.deepEqual(fakeVscode.tasks.executed[0].definition, { type: TASK_TYPE, command: "build" });
+
+      fakeVscode.tasks.executed.length = 0;
+      assert.equal(await runRhoTask("test"), true);
+      assert.deepEqual(fakeVscode.tasks.executed[0].definition, { type: TASK_TYPE, command: "test" });
+    } finally {
+      fakeVscode.workspace.workspaceFolders = undefined;
+      fakeVscode.tasks.executed.length = 0;
+      rmSync(folderPath, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to run with neither a folder nor a rho file in the editor", async () => {
+    fakeVscode.workspace.workspaceFolders = undefined;
+    fakeVscode.window.activeTextEditor = undefined;
+    fakeVscode.window.lastErrorMessage = undefined;
+    assert.equal(await runRhoTask("build"), false);
+    assert.match(fakeVscode.window.lastErrorMessage, /nothing to build/);
+    assert.equal(await runRhoTask("test"), false);
+    assert.match(fakeVscode.window.lastErrorMessage, /no tests to run/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The $rho problem matcher against the real CLI
+// ---------------------------------------------------------------------------
+
+const matcherContribution = manifest.contributes.problemMatchers.find((matcher) => matcher.name === "rho");
+const testMatcherContribution = manifest.contributes.problemMatchers.find((matcher) => matcher.name === "rho-test");
+const compilePattern = matcherContribution.pattern;
+const testFailurePattern = testMatcherContribution.pattern;
+
+/** Run the real CLI in a directory, capturing both streams. */
+function runCli(args, cwd) {
+  const result = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8" });
+  return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+}
+
+/** The first problem the matcher's compiled patterns find in a line. */
+function matchLine(line) {
+  for (const [pattern, groups] of [
+    [compilePattern, { file: 1, line: 2, column: 3, severity: 4, code: 5, message: 6 }],
+    [testFailurePattern, { message: 1, file: 2, line: 3, column: 4 }],
+  ]) {
+    const found = new RegExp(pattern.regexp).exec(line);
+    if (found === null) continue;
+    const problem = {};
+    for (const [field, index] of Object.entries(groups)) {
+      if (found[index] !== undefined) problem[field] = found[index];
+    }
+    return problem;
+  }
+  return null;
+}
+
+describe("the $rho problem matcher against real CLI output", () => {
+  const workspace = mkdtempSync(join(tmpdir(), "rho-vscode-matcher-"));
+  const BROKEN = 'fn main() -> i32 {\n  let x: i32 = "text";\n  x\n}\n';
+
+  it("is contributed with a compiler pattern and a test-failure pattern", () => {
+    assert.ok(matcherContribution, "the manifest must contribute a matcher named rho");
+    assert.ok(testMatcherContribution, "the manifest must contribute a matcher named rho-test");
+    assert.equal(matcherContribution.source, "rho", "problems carry the same source the LSP diagnostics use");
+    assert.ok(existsSync(CLI), "the CLI must be built: run `pnpm build` first");
+    assert.match(compilePattern.regexp, /error\|warning/);
+  });
+
+  it("maps a failing rho build's stderr to file, line, column, severity, code and message", () => {
+    writeFileSync(join(workspace, "broken.rho"), BROKEN);
+    const { status, stderr } = runCli(["build", "broken.rho"], workspace);
+    assert.equal(status, 1, "the build must actually fail for this test to mean anything");
+
+    const line = stderr.split("\n").find((entry) => matchLine(entry) !== null);
+    assert.ok(line !== undefined, `no stderr line matched: ${JSON.stringify(stderr)}`);
+    const problem = matchLine(line);
+    assert.equal(problem.file, "broken.rho");
+    assert.equal(problem.line, "2");
+    assert.equal(problem.column, "16");
+    assert.equal(problem.severity, "error");
+    assert.equal(problem.code, "E0200");
+    assert.equal(problem.message, "initializing 'x': expected 'i32', found 'string'");
+  });
+
+  it("maps a parse error without a code the same way", () => {
+    writeFileSync(join(workspace, "parseerr.rho"), "fn main() -> i32 {\n  let = 3;\n  x\n}\n");
+    const { status, stderr } = runCli(["check", "parseerr.rho"], workspace);
+    assert.equal(status, 1);
+    const problem = stderr
+      .split("\n")
+      .map(matchLine)
+      .find((entry) => entry !== null);
+    assert.equal(problem.file, "parseerr.rho");
+    assert.equal(problem.line, "2");
+    assert.equal(problem.column, "7");
+    assert.equal(problem.code, "E0100");
+  });
+
+  it("maps a runtime test failure's `at file:line:col` to a problem", () => {
+    writeFileSync(join(workspace, "lib.rho"), "fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n");
+    writeFileSync(
+      join(workspace, "lib.test.rho"),
+      'import "lib.rho";\n\nfn main() -> i32 {\n  assert(lib::add(1, 2) == 4, "add broken");\n  0\n}\n',
+    );
+    const { status, stdout } = runCli(["test", "lib.test.rho"], workspace);
+    assert.equal(status, 1, "the test must actually fail for this test to mean anything");
+
+    const line = stdout.split("\n").find((entry) => matchLine(entry) !== null);
+    assert.ok(line !== undefined, `no stdout line matched: ${JSON.stringify(stdout)}`);
+    const problem = matchLine(line);
+    assert.equal(problem.message, "assertion failed: add broken");
+    assert.equal(problem.file, "lib.test.rho");
+    assert.equal(problem.line, "4");
+    assert.equal(problem.column, "3");
+  });
+
+  it("maps a test file that fails to compile through the compiler pattern", () => {
+    writeFileSync(join(workspace, "compile.test.rho"), 'fn main() -> i32 {\n  assert(1 == "", "x");\n  0\n}\n');
+    const { status, stdout, stderr } = runCli(["test", "compile.test.rho"], workspace);
+    assert.equal(status, 1);
+    // rho test's summary lines go to stdout, its compiler diagnostics to
+    // stderr; the terminal's problem matcher sees the two interleaved.
+    const problem = (stdout + "\n" + stderr)
+      .split("\n")
+      .map(matchLine)
+      .find((entry) => entry !== null);
+    assert.ok(problem, "the compiler diagnostic inside the test run must match");
+    assert.equal(problem.file, "compile.test.rho");
+    assert.equal(problem.line, "2");
+    assert.equal(problem.severity, "error");
+    assert.match(problem.message, /compare|expected/);
+  });
+
+  it("matches nothing on a passing build or a passing test", () => {
+    writeFileSync(join(workspace, "main.rho"), "fn main() -> i32 {\n  0\n}\n");
+    writeFileSync(join(workspace, "quiet.rho"), "fn twice(n: i32) -> i32 {\n  n * 2\n}\n");
+    writeFileSync(
+      join(workspace, "quiet.test.rho"),
+      'import "quiet.rho";\n\nfn main() -> i32 {\n  assert(quiet::twice(3) == 6, "twice");\n  0\n}\n',
+    );
+    const build = runCli(["build", "main.rho"], workspace);
+    assert.equal(build.status, 0, `the build must pass: ${build.stderr}`);
+    const test = runCli(["test", "quiet.test.rho"], workspace);
+    assert.equal(test.status, 0, `the test must pass: ${test.stdout}`);
+
+    for (const text of [build.stdout, build.stderr, test.stdout, test.stderr]) {
+      const matched = text
+        .split("\n")
+        .map(matchLine)
+        .find((entry) => entry !== null);
+      assert.equal(matched, undefined, `a passing run must produce no problems: ${JSON.stringify(text)}`);
+    }
+  });
+
+  it("matches absolute file paths too (single-file build from elsewhere)", () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "rho-vscode-matcher-abs-"));
+    try {
+      const file = join(elsewhere, "absolute.rho");
+      writeFileSync(file, BROKEN);
+      const { status, stderr } = runCli(["check", file], workspace);
+      assert.equal(status, 1);
+      const problem = stderr
+        .split("\n")
+        .map(matchLine)
+        .find((entry) => entry !== null);
+      assert.equal(problem.file, file, "autoDetect fileLocation accepts the absolute path");
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+});

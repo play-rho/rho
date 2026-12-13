@@ -1,0 +1,319 @@
+/**
+ * The toolchain probe behind the status bar, exercised against real
+ * processes: a real `rho --version` through a wrapper script (the same shape
+ * an npm-global install takes), a command that exits nonzero, one that
+ * prints garbage, one that hangs past its timeout, and one that is missing
+ * from disk. The status bar presentation and the click behaviors are pinned
+ * against a fake VS Code API.
+ *
+ * Run `pnpm build` first: the extension is loaded from its build output.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Module, { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const HERE = fileURLToPath(new URL("../", import.meta.url));
+const require = createRequire(import.meta.url);
+
+/**
+ * The toolchain, status bar and task modules are built CommonJS alongside
+ * the extension and ask for "vscode" at load. A small stand-in (the same
+ * trick `extension.test.mjs` uses) satisfies the imports; the functions
+ * under test here take their VS Code API as a parameter or need none.
+ */
+const fakeVscode = {
+  MarkdownString: class MarkdownString {
+    constructor(value) {
+      this.value = value;
+    }
+  },
+  StatusBarAlignment: { Left: 1, Right: 2 },
+  TaskGroup: { Build: { kind: "build" }, Test: { kind: "test" } },
+  TaskScope: { Global: 1, Workspace: 2 },
+  ShellExecution: class ShellExecution {
+    constructor(command, args, options) {
+      Object.assign(this, { command, args, options });
+    }
+  },
+  Task: class Task {
+    constructor(definition, scope, name, source, execution, problemMatchers) {
+      Object.assign(this, { definition, scope, name, source, execution, problemMatchers });
+    }
+  },
+  window: {
+    createOutputChannel: () => ({ appendLine: () => undefined, dispose() {} }),
+    createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
+    showErrorMessage: async () => undefined,
+    showInformationMessage: async () => undefined,
+    showQuickPick: async () => undefined,
+    activeTextEditor: undefined,
+  },
+  workspace: {
+    workspaceFolders: undefined,
+    getConfiguration: () => ({ get: (_key, fallback) => fallback }),
+    onDidChangeConfiguration: () => ({ dispose() {} }),
+  },
+  commands: {
+    registerCommand: () => ({ dispose() {} }),
+    executeCommand: async () => undefined,
+  },
+  tasks: {
+    registerTaskProvider: () => ({ dispose() {} }),
+    fetchTasks: async () => [],
+    executeTask: async () => undefined,
+  },
+  env: {
+    clipboard: { writeText: () => Promise.resolve() },
+  },
+};
+
+const originalLoad = Module._load;
+Module._load = function patched(request, ...rest) {
+  return request === "vscode" ? fakeVscode : originalLoad.call(this, request, ...rest);
+};
+
+const { parseVersionOutput, probeVersion, versionSpawn } = require("../dist/toolchain.js");
+const { statusBarPresentation, showInstallHelp, startStatusBar } = require("../dist/statusBar.js");
+// The file's tests keep the vscode patch for their lifetime: node --test
+// runs this file in its own process, so nothing leaks elsewhere.
+
+/** A tiny POSIX wrapper standing in for an installed rho CLI. */
+function makeCliScript(dir, script) {
+  const path = join(dir, `rho-${Math.random().toString(36).slice(2)}`);
+  writeFileSync(path, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  chmodSync(path, 0o755);
+  return path;
+}
+
+describe("version parsing", () => {
+  it("reads the version out of rho's --version output", () => {
+    assert.equal(parseVersionOutput("rho 0.1.0\n"), "0.1.0");
+    assert.equal(parseVersionOutput("rho 0.1.0 — WebAssembly-first programming language\n"), "0.1.0");
+    assert.equal(parseVersionOutput("rho 9.30.0-beta.1\r\nmore lines"), "9.30.0-beta.1");
+  });
+
+  it("rejects output that is not a rho version banner", () => {
+    assert.equal(parseVersionOutput(""), null);
+    assert.equal(parseVersionOutput("not rho at all\n"), null);
+    assert.equal(parseVersionOutput("npm error missing script\n"), null);
+  });
+
+  it("spawns the configured CLI with --version", () => {
+    assert.deepEqual(versionSpawn("rho"), { command: "rho", args: ["--version"] });
+    assert.deepEqual(versionSpawn("/opt/tools/bin/rho"), { command: "/opt/tools/bin/rho", args: ["--version"] });
+  });
+});
+
+describe("the version probe against real processes", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "rho-vscode-toolchain-"));
+
+  it("answers a healthy CLI with its version", async () => {
+    const cli = makeCliScript(scratch, 'echo "rho 7.7.7 — probe build"');
+    const state = await probeVersion(cli);
+    assert.deepEqual(state, { version: "7.7.7", detail: "rho 7.7.7 — probe build", error: null });
+  });
+
+  it("answers a missing CLI with an actionable error, never a throw", async () => {
+    const state = await probeVersion("/no/such/rho-toolchain-binary");
+    assert.equal(state.version, null);
+    assert.match(state.error, /ENOENT|not found/);
+    assert.equal(state.detail, null);
+  });
+
+  it("answers a failing CLI with its exit code and stderr head", async () => {
+    const cli = makeCliScript(scratch, 'echo "boom" >&2; exit 3');
+    const state = await probeVersion(cli);
+    assert.equal(state.version, null);
+    assert.match(state.error, /exited with code 3/);
+    assert.match(state.error, /boom/);
+  });
+
+  it("answers a healthy exit with unparseable output as a failure", async () => {
+    const cli = makeCliScript(scratch, "echo nonsense-only");
+    const state = await probeVersion(cli);
+    assert.equal(state.version, null);
+    assert.match(state.error, /no recognizable version/);
+  });
+
+  it("gives up on a hanging CLI at its timeout", async () => {
+    const cli = makeCliScript(scratch, "sleep 2; echo rho 1.0.0");
+    const started = Date.now();
+    const state = await probeVersion(cli, 200);
+    const elapsed = Date.now() - started;
+    assert.equal(state.version, null);
+    assert.match(state.error, /timed out after 200 ms/);
+    assert.ok(elapsed < 1500, `the timeout must cut the wait short (took ${elapsed} ms)`);
+  });
+});
+
+describe("status bar presentation and click behavior", () => {
+  it("shows the version and the toolchain menu when the CLI answers", () => {
+    const presentation = statusBarPresentation({ version: "0.1.0", detail: "rho 0.1.0", error: null });
+    assert.equal(presentation.text, "rho 0.1.0");
+    assert.match(presentation.tooltip, /0\.1\.0/);
+    assert.equal(presentation.command, "rho.showToolchainMenu");
+  });
+
+  it("shows the warning state with the reason and install help when it does not", () => {
+    const presentation = statusBarPresentation({
+      version: null,
+      detail: null,
+      error: "ENOENT: 'rho' was not found",
+    });
+    assert.equal(presentation.text, "$(warning) rho not found");
+    assert.match(presentation.tooltip, /ENOENT/);
+    assert.equal(presentation.command, "rho.showInstallHelp");
+  });
+
+  it("the install help offers the install command and the settings page", async () => {
+    const choices = [];
+    let openedSettings = null;
+    const localVscode = {
+      window: {
+        showErrorMessage: async (...options) => {
+          choices.push(...options.slice(1));
+          return options[1];
+        },
+        showInformationMessage: async () => undefined,
+      },
+      env: {
+        clipboard: {
+          written: [],
+          writeText(text) {
+            this.written.push(text);
+          },
+        },
+      },
+      commands: {
+        executeCommand: async (id, arg) => {
+          openedSettings = [id, arg];
+        },
+      },
+    };
+    await showInstallHelp(localVscode, "ENOENT: 'rho' was not found");
+    assert.ok(localVscode.env.clipboard.written[0].includes("npm install -g @play-rho/cli"));
+    assert.equal(openedSettings, null, "the install choice does not open settings");
+
+    // Choosing the settings entry instead opens rho.cli.path.
+    assert.ok(
+      choices.slice(0, 2).includes("Copy install command") &&
+        choices.slice(0, 2).includes("Open rho.cli.path setting"),
+      "the first message offered both fixes",
+    );
+    localVscode.window.showErrorMessage = async (...options) => options[2];
+    await showInstallHelp(localVscode, "ENOENT: 'rho' was not found");
+    assert.deepEqual(openedSettings, ["workbench.action.openSettings", "rho.cli.path"]);
+
+    // The message names the reason and both escape hatches.
+    choices.length = 0;
+    let message = null;
+    localVscode.window.showErrorMessage = async (text) => {
+      message = text;
+      return undefined; // dismissed without a choice: nothing happens
+    };
+    await showInstallHelp(localVscode, "timed out after 5000 ms");
+    assert.match(message, /timed out after 5000 ms/);
+    assert.match(message, /npm install -g @play-rho\/cli/);
+    assert.match(message, /"rho\.cli\.path"/);
+    assert.deepEqual(
+      openedSettings,
+      ["workbench.action.openSettings", "rho.cli.path"],
+      "a dismissal changes nothing",
+    );
+  });
+});
+
+describe("the live status bar against a fake VS Code", () => {
+  it("re-renders from a real probe and updates after a config change", async () => {
+    const scratch = mkdtempSync(join(tmpdir(), "rho-vscode-status-"));
+    const cli = makeCliScript(scratch, 'echo "rho 4.5.6"');
+    try {
+      const configValues = { "cli.path": cli };
+      const output = { lines: [] };
+      const items = [];
+      const configListeners = [];
+      const subscriptions = [];
+      const localVscode = {
+        MarkdownString: class MarkdownString {
+          constructor(value) {
+            this.value = value;
+          }
+        },
+        StatusBarAlignment: { Left: 1, Right: 2 },
+        window: {
+          createStatusBarItem: () => {
+            const item = {
+              text: undefined,
+              tooltip: undefined,
+              command: undefined,
+              shown: false,
+              show() {
+                this.shown = true;
+              },
+              dispose() {},
+            };
+            items.push(item);
+            return item;
+          },
+        },
+        commands: {
+          registered: new Map(),
+          registerCommand(id, callback) {
+            this.registered.set(id, callback);
+            return { dispose() {} };
+          },
+          executeCommand: async () => undefined,
+        },
+        workspace: {
+          getConfiguration: () => ({
+            get: (key, fallback) => (key in configValues ? configValues[key] : fallback),
+          }),
+          onDidChangeConfiguration: (listener) => {
+            configListeners.push(listener);
+            return { dispose() {} };
+          },
+        },
+      };
+
+      const statusBar = startStatusBar(localVscode, { subscriptions }, { appendLine: (l) => output.lines.push(l) });
+      await statusBar.refresh();
+
+      assert.equal(items[0].text, "rho 4.5.6");
+      assert.equal(items[0].command, "rho.showToolchainMenu");
+      assert.equal(statusBar.state().text, "rho 4.5.6");
+      assert.ok(output.lines.some((line) => line.includes("rho CLI: rho 4.5.6")));
+      assert.ok(localVscode.commands.registered.has("rho.showToolchainMenu"));
+      assert.ok(localVscode.commands.registered.has("rho.showInstallHelp"));
+
+      // Pointing rho.cli.path at a missing binary flips the item to the
+      // warning state, with the failure logged for the user.
+      configValues["cli.path"] = "/no/such/rho-binary";
+      configListeners.forEach((listener) => listener({ affectsConfiguration: (key) => key === "cli.path" }));
+      await statusBar.refresh();
+      assert.equal(items[0].text, "$(warning) rho not found");
+      assert.equal(items[0].command, "rho.showInstallHelp");
+      assert.match(statusBar.state().tooltip, /ENOENT|not found/);
+      assert.ok(output.lines.some((line) => line.startsWith("rho CLI probe failed:")));
+
+      statusBar.dispose();
+
+      // With the setting off, nothing is created or probed.
+      configValues["statusBar.enabled"] = false;
+      const before = output.lines.length;
+      const off = startStatusBar(localVscode, { subscriptions: [] }, {
+        appendLine: (l) => output.lines.push(l),
+      });
+      await off.refresh();
+      assert.equal(off.state().text, undefined);
+      assert.equal(output.lines.length, before, "a disabled status bar probes nothing");
+      off.dispose();
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+});
