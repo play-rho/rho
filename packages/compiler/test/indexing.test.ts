@@ -203,6 +203,99 @@ describe("indexing: writes", () => {
       a[1]
     }
   `, 6);
+
+  expectMain(`
+    fn main() -> i32 {
+      // Bytes write back through the same sugar: the store keeps the value's
+      // low eight bits, so the 0 and 255 edges read back exactly.
+      let mut b = bytes_new();
+      b.push(0);
+      b.push(0);
+      b[0] = 255;
+      b[1] = 0;
+      b[0] + b[1]
+    }
+  `, 255);
+
+  expectMain(`
+    fn main() -> i32 {
+      // A byte value rides the write as the already-masked word.
+      let mut b = bytes_new();
+      b.push(0);
+      let v: byte = 200;
+      b[0] = v;
+      b[0]
+    }
+  `, 200);
+
+  expectMain(`
+    fn main() -> i32 {
+      // b.set(i, v) is the write the sugar lowers to; bytes_set(b, i, v) is
+      // its free-function spelling.
+      let mut b = bytes_new();
+      b.push(1);
+      b.push(2);
+      b.set(0, 10);
+      bytes_set(b, 1, 20);
+      b[0] + b[1]
+    }
+  `, 30);
+
+  expectMain(`
+    fn main() -> i32 {
+      // Compound writes read the byte's i32 value, apply the operator and
+      // store the low eight bits back: 250 + 5 stores 255, then 255 + 5
+      // stores 260's low byte, 4 — the same answer masking gives.
+      let mut b = bytes_new();
+      b.push(250);
+      b[0] += 5;
+      let at0 = b[0];
+      b[0] += 5;
+      at0 * 100 + b[0]
+    }
+  `, 25504);
+
+  expectMain(`
+    fn main() -> i32 {
+      // The other compound spellings follow the plain i32 operator rule
+      // before the store truncates: 15 - 7 = 8, 8 << 1 = 16, 16 ^ 3 = 19.
+      let mut b = bytes_new();
+      b.push(15);
+      b[0] -= 7;
+      b[0] <<= 1;
+      b[0] ^= 3;
+      b[0]
+    }
+  `, 19);
+
+  expectMain(`
+    fn main() -> i32 {
+      // The index write needs no mut on the binding either (the Bytes object
+      // itself is what mutates), and an alias sees the write.
+      let b = bytes_new();
+      b.push(9);
+      let alias = b;
+      b[0] = 40;
+      alias[0]
+    }
+  `, 40);
+
+  expectMain(`
+    fn main() -> i32 {
+      // The compound form in a loop — the shape the hoist fix guards: the
+      // receiver temp is re-duped per iteration, the read borrows it, the
+      // write-back consumes it, and the answer stays exact.
+      let mut b = bytes_new();
+      b.push(100);
+      b.push(200);
+      let mut k = 0;
+      while k < 2 {
+        b[k] += 3;
+        k += 1;
+      }
+      b[0] + b[1]
+    }
+  `, 306);
 });
 
 describe("indexing: bounds traps and locations", () => {
@@ -270,6 +363,62 @@ describe("indexing: bounds traps and locations", () => {
     assert.equal(rec.index, 0);
     assert.equal(rec.length, 0);
   });
+
+  it("b[i] = v past the end traps on the write", async () => {
+    const rec = await trapRecord(`
+      fn main() -> i32 {
+        let mut b = bytes_new();
+        b.push(1);
+        b[1] = 2;
+        b[0]
+      }
+    `);
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 1);
+    assert.equal(rec.length, 1);
+  });
+
+  it("a negative Bytes write index wraps unsigned and traps", async () => {
+    const rec = await trapRecord(`
+      fn main() -> i32 {
+        let mut b = bytes_new();
+        b.push(1);
+        let i = 0 - 3;
+        b[i] = 9;
+        b[0]
+      }
+    `);
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, -3);
+    assert.equal(rec.length, 1);
+  });
+
+  it("the Bytes write trap record's offset names the whole b[i] site", async () => {
+    const source = `fn main() -> i32 {
+  let mut b = bytes_new();
+  b.push(1);
+  b[4] = 2;
+  b[0]
+}`;
+    const rec = await trapRecord(source);
+    const loc = offsetToLineCol(source, rec.offset);
+    assert.equal(loc.line, 4);
+    assert.equal(source.slice(rec.offset, rec.offset + 8).startsWith("b[4] = 2"), true);
+  });
+
+  it("a Bytes compound form past the end traps on the read", async () => {
+    const rec = await trapRecord(`
+      fn main() -> i32 {
+        let mut b = bytes_new();
+        b.push(1);
+        b[1] += 2;
+        b[0]
+      }
+    `);
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 1);
+    assert.equal(rec.length, 1);
+  });
 });
 
 describe("indexing: rejected shapes", () => {
@@ -299,14 +448,29 @@ describe("indexing: rejected shapes", () => {
     );
   });
 
-  it("index assignment on a non-array names the write to use", () => {
+  it("index assignment on a non-array, non-bytes value names the write to use", () => {
     mustFail(
       "fn main() { let mut m = map_new(); m[0] = 1; }",
       "use m.set(k, v) to write a map entry",
     );
     mustFail(
-      "fn main() { let mut b = bytes_new(); b[0] = 1; }",
-      "Bytes has no element write; rebuild the buffer with push",
+      "fn main() { let mut s = set_new(); s[0] = 1; }",
+      "only Array[T] and Bytes values support index assignment",
+    );
+  });
+
+  it("a Bytes write accepts i32 and byte values, nothing else", () => {
+    mustFail(
+      'fn main() { let mut b = bytes_new(); b[0] = "x"; }',
+      "assigning to a Bytes element: expected 'i32', found 'string'",
+    );
+    mustFail(
+      "fn main() { let mut b = bytes_new(); b[0] = 1.5; }",
+      "assigning to a Bytes element: expected 'i32', found 'f64'",
+    );
+    mustFail(
+      "fn main() { let mut b = bytes_new(); b[0] = true; }",
+      "assigning to a Bytes element: expected 'i32', found 'bool'",
     );
   });
 
@@ -322,6 +486,10 @@ describe("indexing: rejected shapes", () => {
       "fn main() -> i32 { let a: Array[i32] = array_new(); a[0] = 1; return a[0]; }",
     );
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const bytesResult = check(
+      "fn main() -> i32 { let b = bytes_new(); b.push(0); b[0] = 1; return b[0]; }",
+    );
+    assert.equal(bytesResult.ok, true, bytesResult.diagnostics.map((d) => d.message).join("; "));
   });
 
   it("an explicit type-argument spelling is still rejected with the rewrite hint", () => {
@@ -374,6 +542,23 @@ describe("indexing: formatter", () => {
   a[0] += 2;
   a[a[0] - 3] = 7;
   a[0]
+}
+`;
+    assert.equal(format(src), src);
+    const result = formatResult(src);
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.unplacedComments, 0);
+    assert.equal(result.changed, false);
+  });
+
+  it("the Bytes write sugar prints as written and round-trip", () => {
+    const src = `fn main() -> i32 {
+  let mut b = bytes_new();
+  b.push(1);
+  b[0] += 2;
+  b[1] = b[0] + 3;
+  b.set(0, 9);
+  b[0]
 }
 `;
     assert.equal(format(src), src);

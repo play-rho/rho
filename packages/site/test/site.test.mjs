@@ -296,7 +296,13 @@ describe("built website", () => {
     // pages, fir 2.49 -> 2.44x, mandel/fnv parity held with bit-exact
     // goldens. The weight is the two recognizers plus four fill_new helper
     // bodies.
-    assert.ok(gzipKb("compiler.js") < 115, "compiler.js grew past its budget");
+    // 115 -> 116: the Bytes element write — `b[i] = v` and the compound
+    // forms over Bytes land end to end (checker kind, lowering with the
+    // compound borrow law, two runtime bodies at fixed ordinals 45/46, and
+    // the elision/borrow/hoist/strength table wiring). Measured 115.10 KB
+    // with the feature; the inline-only variant measured 115.06, so the
+    // cost is the acceptance logic itself, not the helpers.
+    assert.ok(gzipKb("compiler.js") < 116, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
     // them all and the guide embeds a selection) and the three pages' bilingual

@@ -566,9 +566,10 @@ Works today:
 - `Array[T]`; `Map[K, V]` and `Set[T]` as hash tables with `remove`, whose keys and Set
   elements are restricted to `string`, `i32`, `i64`, `byte`, `char`, `bool` and `Bytes` — Array
   elements and Map values hold any type, including `i64` and `f64`; `Map.keys()` and
-  `Map.values()` return snapshot arrays; `Bytes`
+  `Map.values()` return snapshot arrays; `Bytes` (`push`, `get`, `set`, `len` — a set
+  on an existing key updates that entry in place, keeping the table's iteration order)
 - Bounds-checked element access: every `a.get(i)` / `a.set(i, v)` / `a[i]` / `a[i] = v` /
-  `b.get(i)` and `pop` compares the index against the collection's length, and an index past the end — or a
+  `b.get(i)` / `b.set(i, v)` and `pop` compares the index against the collection's length, and an index past the end — or a
   negative one — fills a fixed trap record (kind, operands, and the failing site's source
   offset; the layout lives at `TRAP_RECORD_ADDR` in `packages/compiler/src/ir.ts`) before
   trapping. `rho run` and `rho test` read the record after a wasm trap and print
@@ -661,7 +662,7 @@ Does not exist yet:
 What is guaranteed — each claim pinned by tests that fail if it stops holding:
 
 - **Bounds checks at every access site.** Every `array.get`/`array.set`/`array.pop`
-  and `bytes.get` compares the index against the length before touching memory. A
+  and `bytes.get`/`bytes.set` compares the index against the length before touching memory. A
   site the compiler provably renames to unchecked (the counting and interval
   proofs, or an explicit `getUnchecked`) stays inside the wasm sandbox: an
   out-of-range access there reads garbage or corrupts the module's own heap, but

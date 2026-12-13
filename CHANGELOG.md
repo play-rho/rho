@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Bytes element write: `b.set(i, v)` and the free `bytes_set(b, i, v)`
+  (with the `b[i] = v` sugar and its compound forms) overwrite one byte of a
+  buffer in place — bounds-checked like every access, with the whole `b[i]`
+  expression as the trap-record site, storing the value's low eight bits the
+  same store `push` writes with (a compound form wraps at the byte edge). The
+  write rides the exact element-access machinery the read had: inlined at
+  every call site, hoistable, strength-reducible, and renamed to its
+  `_unchecked` twin where the range proofs hold. Map `set` on a key the table
+  already holds is now a documented law, not an accident: the entry updates
+  in place — the slot keeps its key and its position in the iteration order,
+  the replaced value is released exactly once, and a pair taken out before
+  the update keeps the old value readable.
 - The std dedup set — helpers the demo tools and std units had been
   hand-rolling privately become the published API, each with its twins
   deleted and its pins extended: `text::utf8Width` (the query half of

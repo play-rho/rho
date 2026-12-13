@@ -342,6 +342,28 @@ describe("bounds: range-analysis elision", () => {
     assert.ok(!allCalls(result.ir!).includes("rho_bytes_get_b"));
   });
 
+  it("a Bytes element write in a counting loop renames to its unchecked twin", () => {
+    // The write never changes the buffer's length, so the canonical
+    // for-range shape covers `b[j] = v` exactly like the reads: the site
+    // renames to `rho_bytes_set_unchecked`, and the store keeps its low-byte
+    // law.
+    const result = compile(
+      `fn main() -> i32 {
+        let mut b = bytes_new();
+        b.push(0);
+        b.push(0);
+        let mut t = 0;
+        for j in 0..b.len() {
+          b[j] = j + 7;
+          t += b[j];
+        }
+        return t;
+      }`,
+    );
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    assert.ok(allCalls(result.ir!).includes("rho_bytes_set_unchecked_b"));
+  });
+
   it("elided loops still compute the right values, f32 slots included", async () => {
     // The f32 get rides a word slot with a call-boundary reinterpret; the
     // renamed unchecked site must keep exactly that conversion.

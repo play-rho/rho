@@ -73,6 +73,7 @@ const STRIDE_OF: ReadonlyMap<string, number> = new Map([
   ["rho_array_get1", 1],
   ["rho_array_set1", 1],
   ["rho_bytes_get", 1],
+  ["rho_bytes_set", 1],
 ]);
 
 /** The slot stride of an element-access call, or undefined for other calls. */

@@ -4104,6 +4104,11 @@ class Lowerer {
         emitCall("rho_bytes_get_unchecked", args.map((a) => a.index), undefined, undefined, expr.span);
         return;
       }
+      case "bytes_set": {
+        const args = evalArgs();
+        emitCall("rho_bytes_set", args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
       case "bytes_len": {
         const args = evalArgs();
         emitCall("rho_bytes_len", args.map((a) => a.index));
@@ -4608,18 +4613,22 @@ class Lowerer {
   }
 
   /**
-   * `a[i] = v` / `a[i] op= v`: the element-write sugar over `Array.set`. For
-   * `=`, exactly `a.set(i, v)` — receiver, index, value and the element's heap
-   * flag in one call, with the target's span riding the call as the trap site
-   * (the bounds check reports the whole place, as `a.set(i, v)` reports its
-   * own call span). A compound form reads the current element (a
-   * bounds-checked get with the same trap span), applies the operator —
-   * string `+=` through the concat helper, an operator-trait impl through its
-   * method, `/` and `%` by a constant through the shared reduction — and
-   * writes the result back with one more `set`.
+   * `a[i] = v` / `a[i] op= v`: the element-write sugar over `Array.set` and
+   * over `Bytes.set`. For `=`, exactly the `set` builtin — receiver, index,
+   * value (and the element's heap flag on an Array) in one call, with the
+   * target's span riding the call as the trap site (the bounds check reports
+   * the whole place, as `a.set(i, v)` reports its own call span). A compound
+   * form reads the current element (a bounds-checked get with the same trap
+   * span), applies the operator — string `+=` through the concat helper, an
+   * operator-trait impl through its method, `/` and `%` by a constant through
+   * the shared reduction — and writes the result back with one more `set`.
    */
   private lowerIndexAssign(stmt: AssignStmt, target: IndexTarget): void {
     const objType = this.typeOf(target.object);
+    if (objType.kind === "bytes") {
+      this.lowerBytesIndexAssign(stmt, target);
+      return;
+    }
     if (objType.kind !== "array") {
       // Checker rejected; evaluate for effect.
       this.evalExpr(target.object, undefined);
@@ -4730,6 +4739,89 @@ class Lowerer {
       func: `rho_array_set${slotSuffix(elem)}`,
       args: [obj.index, idx.index, result.index, heapFlag.index],
       argConv: [undefined, undefined, this.f32ArgConv(elem)],
+      span: trapSpan,
+    });
+  }
+
+  /**
+   * The Bytes flavor of the index-write sugar: `b[i] = v` is exactly
+   * `b.set(i, v)` — the bounds-checked store of the value's low eight bits,
+   * with the whole `b[i]` expression as the trap-record site — and a compound
+   * form reads the byte as its i32 value, applies the plain i32 operator
+   * rule, and writes the result back; the store keeps the low eight bits,
+   * which is the answer masking would give. No heap flag and no overwritten
+   * reference to release: a Bytes element is a bare byte, not a pointer.
+   */
+  private lowerBytesIndexAssign(stmt: AssignStmt, target: IndexTarget): void {
+    const obj = this.evalToTemp(target.object, "idxRecv");
+    const idx = this.evalToTemp(target.index, "idxArg");
+    if (obj === undefined || idx === undefined) return;
+    const trapSpan = target.span;
+
+    if (stmt.op === "=") {
+      const value = this.evalToTemp(stmt.value, "idxVal");
+      if (value === undefined) return;
+      this.emit({
+        k: "call",
+        func: "rho_bytes_set",
+        args: [obj.index, idx.index, value.index],
+        span: trapSpan,
+      });
+      return;
+    }
+
+    // Compound assignment: cur = b[i] (bounds-checked read), then compute.
+    const cur = this.newTemp(I32_TYPE, "idxCur");
+    this.emit({
+      k: "call",
+      dst: cur.index,
+      func: "rho_bytes_get",
+      args: [obj.index, idx.index],
+      // The read borrows the receiver instead of consuming it: the same
+      // receiver temp is consumed afterwards by the write-back call below,
+      // so the read must not take (and the RC pass must not elide) ownership
+      // of the one reference both calls share.
+      borrowRecv: true,
+      span: trapSpan,
+    });
+
+    const irOp = irOpForCompoundAssign(stmt.op, I32_TYPE);
+    if (irOp === undefined) {
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
+    if (irOp === "div" || irOp === "rem") {
+      const d = this.constDivisorValue(stmt.value, I32_TYPE);
+      if (d !== undefined) {
+        const result = this.emitDivRemByConst(cur, d, irOp === "rem", I32_TYPE);
+        this.emit({
+          k: "call",
+          func: "rho_bytes_set",
+          args: [obj.index, idx.index, result.index],
+          span: trapSpan,
+        });
+        return;
+      }
+    }
+    const rhs = this.evalToTemp(stmt.value, "rhs");
+    if (rhs === undefined) return;
+    let rhsOperand = rhs;
+    if (stmt.op === "<<=" || stmt.op === ">>=") {
+      rhsOperand = this.convertShiftCount(rhs, I32_TYPE);
+    }
+    const result = this.newTemp(I32_TYPE, "assignOp");
+    this.emit({
+      k: "binop",
+      dst: result.index,
+      op: irOp,
+      wasm: "i32",
+      lhs: cur.index,
+      rhs: rhsOperand.index,
+    });
+    this.emit({
+      k: "call",
+      func: "rho_bytes_set",
+      args: [obj.index, idx.index, result.index],
       span: trapSpan,
     });
   }
