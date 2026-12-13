@@ -96,6 +96,32 @@ function fakeVscode() {
       Object.assign(this, { name, detail, kind, range, selectionRange, children: [] });
     }
   }
+  class SemanticTokensLegend {
+    constructor(tokenTypes, tokenModifiers) {
+      Object.assign(this, { tokenTypes, tokenModifiers });
+    }
+  }
+  class SemanticTokens {
+    constructor(data) {
+      this.data = data;
+    }
+  }
+  class CodeAction {
+    constructor(title, kind) {
+      this.title = title;
+      this.kind = kind;
+    }
+  }
+  class SelectionRange {
+    constructor(range, parent) {
+      Object.assign(this, { range, parent });
+    }
+  }
+  class SymbolInformation {
+    constructor(name, kind, containerName, location) {
+      Object.assign(this, { name, kind, containerName, location });
+    }
+  }
   class WorkspaceEdit {
     constructor() {
       this.replacements = [];
@@ -134,12 +160,19 @@ function fakeVscode() {
     references: [],
     documentSymbols: [],
     formatting: [],
+    rangeFormatting: [],
+    semanticTokens: [],
+    codeActions: [],
+    selectionRanges: [],
+    workspaceSymbols: [],
     completionTriggers: [],
   };
+  const semanticLegends = [];
   const commands = new Map();
   const taskProviders = [];
   const statusBarItems = [];
   const statusChoices = [];
+  const watchers = [];
   const events = {
     open: emitter(),
     change: emitter(),
@@ -147,6 +180,9 @@ function fakeVscode() {
     close: emitter(),
     willsave: emitter(),
     configChange: emitter(),
+    watcherChange: emitter(),
+    watcherCreate: emitter(),
+    watcherDelete: emitter(),
   };
   const config = {
     "lsp.enabled": true,
@@ -170,6 +206,12 @@ function fakeVscode() {
     TextEdit,
     DocumentHighlight,
     DocumentSymbol,
+    SemanticTokensLegend,
+    SemanticTokens,
+    CodeAction,
+    CodeActionKind: { QuickFix: "quickfix" },
+    SelectionRange,
+    SymbolInformation,
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
     DocumentHighlightKind: { Text: 0, Read: 1, Write: 2 },
     SymbolKind: Object.fromEntries(
@@ -233,6 +275,16 @@ function fakeVscode() {
       onDidCloseTextDocument: (listener) => events.close.on(listener),
       onWillSaveTextDocument: (listener) => events.willsave.on(listener),
       onDidChangeConfiguration: (listener) => events.configChange.on(listener),
+      createFileSystemWatcher: () => {
+        const watcher = {
+          onDidChange: events.watcherChange.on,
+          onDidCreate: events.watcherCreate.on,
+          onDidDelete: events.watcherDelete.on,
+          dispose() {},
+        };
+        watchers.push(watcher);
+        return watcher;
+      },
     },
     languages: {
       createDiagnosticCollection: () => ({
@@ -274,6 +326,27 @@ function fakeVscode() {
         providers.formatting.push(provider);
         return disposable();
       },
+      registerDocumentRangeFormattingEditProvider: (_selector, provider) => {
+        providers.rangeFormatting.push(provider);
+        return disposable();
+      },
+      registerDocumentSemanticTokensProvider: (_selector, provider, legend) => {
+        providers.semanticTokens.push(provider);
+        semanticLegends.push(legend);
+        return disposable();
+      },
+      registerCodeActionsProvider: (_selector, provider) => {
+        providers.codeActions.push(provider);
+        return disposable();
+      },
+      registerSelectionRangeProvider: (_selector, provider) => {
+        providers.selectionRanges.push(provider);
+        return disposable();
+      },
+      registerWorkspaceSymbolProvider: (provider) => {
+        providers.workspaceSymbols.push(provider);
+        return disposable();
+      },
     },
     tasks: {
       registerTaskProvider: (_type, provider) => {
@@ -294,7 +367,7 @@ function fakeVscode() {
       },
     },
   };
-  return { vscode, diagnostics, output, providers, commands, events, config, statusBarItems, taskProviders, statusChoices };
+  return { vscode, diagnostics, output, providers, semanticLegends, commands, events, config, statusBarItems, taskProviders, statusChoices, watchers };
 }
 
 /** A text document the way the editor hands them to the extension. */
@@ -352,6 +425,12 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fake.providers.references.length, 1);
     assert.equal(fake.providers.documentSymbols.length, 1);
     assert.equal(fake.providers.formatting.length, 1);
+    assert.equal(fake.providers.rangeFormatting.length, 1);
+    assert.equal(fake.providers.semanticTokens.length, 1);
+    assert.equal(fake.providers.codeActions.length, 1);
+    assert.equal(fake.providers.selectionRanges.length, 1);
+    assert.equal(fake.providers.workspaceSymbols.length, 1);
+    assert.equal(fake.watchers.length, 1, "the .rho file watcher is created");
     assert.deepEqual(fake.providers.completionTriggers, [".", ":"]);
     assert.ok(fake.commands.has("rho.restartServer"));
     assert.ok(fake.commands.has("rho.build"));
@@ -444,9 +523,58 @@ describe("VS Code extension against the real language server", () => {
     const capabilities = extension.clientCapabilities();
     assert.equal(capabilities.textDocument.rename.prepareSupport, true);
     assert.ok("formatting" in capabilities.textDocument, "formatting must be declared");
+    assert.ok("rangeFormatting" in capabilities.textDocument, "rangeFormatting must be declared");
     assert.ok("references" in capabilities.textDocument, "references must be declared");
     assert.ok("documentHighlight" in capabilities.textDocument, "documentHighlight must be declared");
     assert.ok("documentSymbol" in capabilities.textDocument, "documentSymbol must be declared");
+    assert.ok("selectionRange" in capabilities.textDocument, "selectionRange must be declared");
+    assert.ok(
+      capabilities.textDocument.semanticTokens?.requests?.full === true,
+      "full semantic tokens must be declared",
+    );
+    assert.ok(
+      Array.isArray(capabilities.textDocument.codeAction?.codeActionLiteralSupport?.codeActionKind?.valueSet),
+      "code action literals must be declared",
+    );
+    assert.ok(capabilities.workspace?.symbol, "workspace symbols must be declared");
+    assert.ok(
+      "didChangeWatchedFiles" in capabilities.workspace,
+      "watched-file notifications must be declared",
+    );
+  });
+
+  it("registers the semantic tokens legend the server numbers its data by", async () => {
+    await waitFor(() => fake.semanticLegends.length === 1, "the semantic tokens provider");
+    const legend = fake.semanticLegends[0];
+    assert.deepEqual(legend.tokenTypes, [
+      "namespace", "type", "struct", "enum", "interface", "enumMember",
+      "function", "method", "property", "variable", "parameter",
+      "typeParameter", "keyword", "comment", "string", "number", "operator",
+    ]);
+    assert.deepEqual(legend.tokenModifiers, ["declaration", "modification"]);
+    // The server's initialize legend must agree exactly, or every color would
+    // land on the wrong token type.
+    const lsp = await import(
+      fileURLToPath(new URL("../../lsp/dist/src/handlers.js", import.meta.url))
+    );
+    const server = new lsp.LspServer({ sendNotification: () => undefined });
+    const init = server.handleMessage({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { capabilities: {} },
+    });
+    const serverLegend = init.result.capabilities.semanticTokensProvider.legend;
+    assert.deepEqual(
+      [...legend.tokenTypes],
+      [...serverLegend.tokenTypes],
+      "client and server token types must be identical",
+    );
+    assert.deepEqual(
+      [...legend.tokenModifiers],
+      [...serverLegend.tokenModifiers],
+      "client and server token modifiers must be identical",
+    );
   });
 
   it("answers references with the declaration and every use", async () => {
@@ -732,5 +860,416 @@ describe("VS Code extension against the real language server", () => {
     const before = initialized();
     await fake.commands.get("rho.restartServer")();
     await waitFor(() => initialized() === before + 1, "the server to start again");
+  });
+
+  // -------------------------------------------------------------------------
+  // The editing capabilities: semantic tokens, quick fixes, range formatting,
+  // selection ranges, workspace symbols, watched-file republishing.
+  // -------------------------------------------------------------------------
+
+  /** One semantic token decoded from the delta-encoded wire data. */
+  function decodeSemanticTokens(data) {
+    const tokens = [];
+    let line = 0;
+    let character = 0;
+    for (let i = 0; i + 4 < data.length; i += 5) {
+      if (data[i] !== 0) character = 0;
+      line += data[i];
+      character += data[i + 1];
+      tokens.push({
+        line,
+        character,
+        length: data[i + 2],
+        type: fake.semanticLegends[0].tokenTypes[data[i + 3]],
+        modifiers: fake.semanticLegends[0].tokenModifiers.filter(
+          (_, bit) => (data[i + 4] & (1 << bit)) !== 0,
+        ),
+      });
+    }
+    return tokens;
+  }
+
+  const semanticUri = "file:///workspace/examples/semantics.rho";
+  const semanticSource = "fn main() -> i32 {\n  let mut n = 0;\n  n += 1;\n  n\n}\n";
+
+  it("paints the real token stream: keywords, numbers, operators, mutable variables", async () => {
+    fake.events.open.emit(document(semanticUri, semanticSource));
+    await waitFor(() => fake.diagnostics.has(semanticUri), "the semantic document's diagnostics");
+
+    const result = await fake.providers.semanticTokens[0].provideDocumentSemanticTokens(
+      document(semanticUri, semanticSource),
+      {},
+    );
+    assert.ok(result instanceof fake.vscode.SemanticTokens, "the data lands in a SemanticTokens");
+    const tokens = decodeSemanticTokens([...result.data]);
+    assert.ok(tokens.length > 0, "the document yields tokens");
+
+    const at = (line, character) =>
+      tokens.find((t) => t.line === line && t.character === character);
+    assert.equal(at(0, 0)?.type, "keyword", "`fn` is a keyword");
+    assert.equal(at(0, 0)?.length, 2);
+    assert.equal(at(0, 3)?.type, "function", "the declared `main` is a function");
+    assert.deepEqual(at(0, 3)?.modifiers, ["declaration"]);
+    assert.equal(at(1, 2)?.type, "keyword", "`let` is a keyword");
+    assert.equal(at(1, 6)?.type, "keyword", "`mut` is a keyword");
+    assert.equal(at(1, 10)?.type, "variable", "the `n` binding is a variable");
+    assert.deepEqual(
+      at(1, 10)?.modifiers.sort(),
+      ["declaration", "modification"],
+      "a `let mut` binding declares and is mutable",
+    );
+    assert.equal(at(1, 14)?.type, "number");
+    assert.equal(at(2, 2)?.type, "variable", "the use of `n` is a variable");
+    assert.deepEqual(
+      at(2, 2)?.modifiers,
+      ["modification"],
+      "every occurrence of a `let mut` binding reads as mutable",
+    );
+    assert.equal(at(2, 4)?.type, "operator", "`+=` is an operator");
+    assert.equal(at(2, 7)?.type, "number");
+
+    // Tokens arrive in order and never overlap.
+    for (let i = 1; i < tokens.length; i++) {
+      const prev = tokens[i - 1];
+      const current = tokens[i];
+      const before = prev.line < current.line || prev.character + prev.length <= current.character;
+      assert.ok(before, `token ${i} overlaps its predecessor`);
+    }
+  });
+
+  const fixUri = "file:///workspace/examples/fix.rho";
+  const fixSource = [
+    "fn id[T](x: T) -> T {",
+    "  x",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  id[i32](5)",
+    "}",
+    "",
+  ].join("\n");
+
+  /** The code actions the editor would see for `needle`'s line. */
+  async function actionsFor(uri, source, needle, publishedOnly = true) {
+    const line = source.split("\n").findIndex((text) => text.includes(needle));
+    assert.ok(line >= 0, `fixture must contain '${needle}'`);
+    const contextDiagnostics = publishedOnly
+      ? (fake.diagnostics.get(uri) ?? []).filter((d) => d.range.start.line === line)
+      : [];
+    return fake.providers.codeActions[0].provideCodeActions(
+      document(uri, source),
+      new fake.vscode.Range(line, 0, line, source.split("\n")[line].length),
+      { diagnostics: contextDiagnostics },
+      {},
+    );
+  }
+
+  /** One TextEdit applied over the source. */
+  function applyEdits(source, edits) {
+    let result = source;
+    for (const edit of edits) {
+      const at = (position) => {
+        let offset = 0;
+        for (let l = 0; l < position.line; l++) offset = source.indexOf("\n", offset) + 1;
+        return offset + position.character;
+      };
+      const start = at(edit.range.start);
+      const end = at(edit.range.end);
+      result = result.slice(0, start) + edit.newText + result.slice(end);
+    }
+    return result;
+  }
+
+  it("offers the turbofish quick fix and its edit deletes the bracket group", async () => {
+    fake.events.open.emit(document(fixUri, fixSource));
+    await waitFor(() => (fake.diagnostics.get(fixUri) ?? []).length > 0, "the turbofish diagnostics");
+
+    const actions = await actionsFor(fixUri, fixSource, "id[i32]");
+    const fix = actions.find((action) => action.title.includes("Remove explicit type arguments"));
+    assert.ok(fix !== undefined, `expected the turbofish fix, got ${actions.map((a) => a.title)}`);
+    assert.equal(fix.kind, fake.vscode.CodeActionKind.QuickFix);
+    const edits = [];
+    for (const [uri, list] of collectChanges(fix.edit)) {
+      assert.equal(uri.toString(), fixUri, "the edit targets the same document");
+      edits.push(...list);
+    }
+    const fixed = applyEdits(fixSource, edits);
+    assert.ok(fixed.includes("id(5)"), `the bracket group must go: ${JSON.stringify(fixed)}`);
+    assert.ok(!fixed.includes("[i32]"), `the whole group must go: ${JSON.stringify(fixed)}`);
+  });
+
+  /** Every edits list of a WorkspaceEdit, paired with its target uri. */
+  function collectChanges(edit) {
+    const byUri = new Map();
+    for (const replacement of edit.replacements) {
+      const list = byUri.get(replacement.uri) ?? [];
+      list.push({ range: replacement.range, newText: replacement.newText });
+      byUri.set(replacement.uri, list);
+    }
+    return byUri;
+  }
+
+  it("renames an unknown name to its single close candidate and refuses ties", async () => {
+    const typoUri = "file:///workspace/examples/typo.rho";
+    const typoSource = [
+      "fn main() -> i32 {",
+      "  let valu = 1;",
+      "  value",
+      "}",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(typoUri, typoSource));
+    await waitFor(() => (fake.diagnostics.get(typoUri) ?? []).length > 0, "the typo diagnostics");
+
+    const actions = await actionsFor(typoUri, typoSource, "value");
+    const fix = actions.find((action) => action.title === "Did you mean 'valu'?");
+    assert.ok(fix !== undefined, `expected the rename fix, got ${actions.map((a) => a.title)}`);
+    const edits = [];
+    for (const list of collectChanges(fix.edit).values()) edits.push(...list);
+    const fixed = applyEdits(typoSource, edits);
+    assert.ok(fixed.includes("  valu\n}"), `the use must be renamed: ${JSON.stringify(fixed)}`);
+
+    // Two equally close candidates: no rename action at all.
+    const tieUri = "file:///workspace/examples/tie.rho";
+    const tieSource = ["fn abcd() -> i32 { 1 }", "fn abce() -> i32 { 2 }", "fn main() -> i32 {", "  abcf", "}", ""].join("\n");
+    fake.events.open.emit(document(tieUri, tieSource));
+    await waitFor(() => (fake.diagnostics.get(tieUri) ?? []).length > 0, "the tie diagnostics");
+    const tieActions = await actionsFor(tieUri, tieSource, "abcf");
+    assert.deepEqual(
+      tieActions.filter((action) => action.title.startsWith("Did you mean")),
+      [],
+      "two equally close candidates must produce no rename fix",
+    );
+  });
+
+  it("offers an import for a name exactly one sibling file pub-exports", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { pathToFileURL } = await import("node:url");
+    const dir = mkdtempSync(join(tmpdir(), "rho-vscode-import-"));
+    try {
+      const vecPath = join(dir, "vec.rho");
+      writeFileSync(vecPath, "pub fn make(x: i32, y: i32) -> i32 {\n  x + y\n}\n");
+      const otherPath = join(dir, "other.rho");
+      writeFileSync(otherPath, "pub fn make() -> i32 { 0 }\n");
+      const mainPath = join(dir, "main.rho");
+      const mainSource = "fn main() -> i32 {\n  make(1, 2)\n}\n";
+      writeFileSync(mainPath, mainSource);
+      const uri = pathToFileURL(mainPath).href;
+
+      fake.events.open.emit(document(uri, mainSource));
+      await waitFor(() => (fake.diagnostics.get(uri) ?? []).length > 0, "the undefined diagnostics");
+
+      // Two unimported siblings export `make`: the offer would be a guess,
+      // so there is none.
+      const ambiguous = await actionsFor(uri, mainSource, "make");
+      assert.deepEqual(
+        ambiguous.filter((action) => action.title.startsWith("Import")),
+        [],
+        "an ambiguous import must not be offered",
+      );
+
+      // One exporter left: the insertion appears, after any existing imports
+      // once one exists.
+      rmSync(otherPath);
+      const withImport = 'import "side.rho";\n\nfn main() -> i32 {\n  make(1, 2)\n}\n';
+      writeFileSync(join(dir, "side.rho"), "fn side() -> i32 { 0 }\n");
+      fake.events.change.emit({ document: document(uri, withImport, "rho", 2) });
+      await waitFor(() => (fake.diagnostics.get(uri) ?? []).length > 0, "the diagnostics after the change");
+      const actions = await actionsFor(uri, withImport, "make");
+      const fix = actions.find((action) => action.title === 'Import "vec.rho"');
+      assert.ok(fix !== undefined, `expected the import fix, got ${actions.map((a) => a.title)}`);
+      const edits = [];
+      for (const list of collectChanges(fix.edit).values()) edits.push(...list);
+      const fixed = applyEdits(withImport, edits);
+      assert.match(
+        fixed,
+        /^import "side\.rho";\nimport "vec\.rho";/,
+        "the new import lands after the existing ones",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("formats only the enclosing declaration and proves the splice exact", async () => {
+    const rangeUri = "file:///workspace/examples/range-format.rho";
+    const source = [
+      "fn ok() -> i32 {",
+      "  1",
+      "}",
+      "",
+      "fn messy() -> i32 {",
+      "  let total=1;",
+      "    total+0",
+      "}",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(rangeUri, source));
+    await waitFor(() => fake.diagnostics.has(rangeUri), "the range-format document's diagnostics");
+
+    const messyLine = source.split("\n").findIndex((text) => text.includes("total=1"));
+    const edits = await fake.providers.rangeFormatting[0].provideDocumentRangeFormattingEdits(
+      document(rangeUri, source),
+      new fake.vscode.Range(messyLine, 0, messyLine, source.split("\n")[messyLine].length),
+      {},
+    );
+    assert.ok(Array.isArray(edits));
+    assert.equal(edits.length, 1);
+    const start = edits[0].range.start;
+    assert.equal(start.line, 4, "the edit starts at the messy declaration");
+    const spliced = applyEdits(source, [
+      { range: edits[0].range, newText: edits[0].newText },
+    ]);
+    assert.ok(spliced.includes("fn ok() -> i32 {\n  1\n}"), "the formatted neighbor stays byte-identical");
+    assert.ok(spliced.includes("let total = 1;"), "the messy declaration is formatted");
+    assert.ok(spliced.includes("total + 0"), "the messy expression is formatted");
+
+    // A range over top-level whitespace (between the declarations) refuses.
+    const between = await fake.providers.rangeFormatting[0].provideDocumentRangeFormattingEdits(
+      document(rangeUri, source),
+      new fake.vscode.Range(3, 0, 3, 1),
+      {},
+    );
+    assert.equal(between, undefined, "no declaration, no range format");
+  });
+
+  it("grows a selection from the token outward along the AST", async () => {
+    const selectionUri = "file:///workspace/examples/selection.rho";
+    const source = "fn main() -> i32 {\n  let a = 1 + 2;\n  a\n}\n";
+    fake.events.open.emit(document(selectionUri, source));
+    await waitFor(() => fake.diagnostics.has(selectionUri), "the selection document's diagnostics");
+
+    const ranges = await fake.providers.selectionRanges[0].provideSelectionRanges(
+      document(selectionUri, source),
+      [new fake.vscode.Position(1, 11)], // the `1`
+      {},
+    );
+    assert.equal(ranges.length, 1);
+    let chainLength = 0;
+    let entry = ranges[0];
+    let previous = undefined;
+    while (entry !== undefined) {
+      assert.ok(entry.range.start !== undefined && entry.range.end !== undefined, "a VS Code range");
+      if (previous !== undefined) {
+        assert.ok(
+          entry.range.start.line < previous.range.start.line ||
+            (entry.range.start.line === previous.range.start.line &&
+              entry.range.start.character <= previous.range.start.character),
+          "each parent starts at or before its child",
+        );
+        assert.ok(
+          entry.range.end.line > previous.range.end.line ||
+            (entry.range.end.line === previous.range.end.line &&
+              entry.range.end.character >= previous.range.end.character),
+          "each parent ends at or after its child",
+        );
+      }
+      previous = entry;
+      entry = entry.parent;
+      chainLength++;
+    }
+    assert.ok(chainLength >= 3, `the chain reaches the whole document: ${chainLength} links`);
+    assert.equal(previous.range.start.line, 0, "the outermost range starts at the file");
+  });
+
+  it("finds workspace symbols across the open project's files", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { pathToFileURL } = await import("node:url");
+    const dir = mkdtempSync(join(tmpdir(), "rho-vscode-symbols-"));
+    try {
+      const vecPath = join(dir, "vec.rho");
+      writeFileSync(vecPath, "pub fn make(x: i32, y: i32) -> i32 {\n  x + y\n}\n");
+      const mainPath = join(dir, "main.rho");
+      const mainSource = [
+        'import "vec.rho";',
+        "",
+        "struct Order {",
+        "  id: i32,",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  let n = vec::make(1, 2);",
+        "  n",
+        "}",
+        "",
+      ].join("\n");
+      writeFileSync(mainPath, mainSource);
+      const uri = pathToFileURL(mainPath).href;
+      const vecUri = pathToFileURL(vecPath).href;
+
+      fake.events.open.emit(document(uri, mainSource));
+      await waitFor(() => fake.diagnostics.has(uri), "the symbols document's diagnostics");
+
+      const symbols = await fake.providers.workspaceSymbols[0].provideWorkspaceSymbols("", {});
+      assert.ok(Array.isArray(symbols));
+      const byName = new Map(symbols.map((symbol) => [`${symbol.containerName ?? ""}.${symbol.name}`, symbol]));
+      assert.equal(byName.get(".main").location.uri.toString(), uri);
+      assert.equal(byName.get(".main").kind, fake.vscode.SymbolKind.Function);
+      assert.equal(byName.get("Order.id").kind, fake.vscode.SymbolKind.Field);
+      // The imported module's declaration lands in its own file.
+      const make = byName.get("vec.make");
+      assert.ok(make !== undefined, `expected vec.make in ${[...byName.keys()]}`);
+      assert.equal(make.location.uri.toString(), vecUri);
+
+      // Fuzzy subsequence query.
+      const fuzzy = await fake.providers.workspaceSymbols[0].provideWorkspaceSymbols("mk", {});
+      assert.deepEqual(fuzzy.map((symbol) => symbol.name), ["make"]);
+      const none = await fake.providers.workspaceSymbols[0].provideWorkspaceSymbols("zzzz", {});
+      assert.deepEqual(none, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("republishes an importer's diagnostics when its dependency changes on disk", async () => {
+    const { mkdtempSync, writeFileSync, rmSync, readFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { pathToFileURL } = await import("node:url");
+    const dir = mkdtempSync(join(tmpdir(), "rho-vscode-watch-"));
+    try {
+      const vecPath = join(dir, "vec.rho");
+      const healthyVec = "pub fn make(x: i32, y: i32) -> i32 {\n  x + y\n}\n";
+      writeFileSync(vecPath, healthyVec);
+      const mainPath = join(dir, "main.rho");
+      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec::make(1, 2)\n}\n';
+      writeFileSync(mainPath, mainSource);
+      const uri = pathToFileURL(mainPath).href;
+
+      fake.events.open.emit(document(uri, mainSource));
+      await waitFor(() => fake.diagnostics.has(uri), "the watcher project's diagnostics");
+      assert.equal((fake.diagnostics.get(uri) ?? []).length, 0, "the healthy project is clean");
+
+      // The dependency breaks on disk (closed in the editor): the importer
+      // must republish with the error on its import line.
+      writeFileSync(vecPath, "fn broken() -> i32 {\n  return ghost;\n}\n");
+      fake.events.watcherChange.emit({ toString: () => pathToFileURL(vecPath).href });
+      await waitFor(
+        () => (fake.diagnostics.get(uri) ?? []).some((d) => d.message.includes("ghost")),
+        "the republished import diagnostics",
+      );
+
+      // The dependency heals on disk: the importer clears again.
+      writeFileSync(vecPath, healthyVec);
+      fake.events.watcherChange.emit({ toString: () => pathToFileURL(vecPath).href });
+      await waitFor(() => (fake.diagnostics.get(uri) ?? []).length === 0, "the cleared diagnostics");
+
+      // An unrelated .rho file changing does not touch the importer.
+      const unrelatedPath = join(dir, "unrelated.rho");
+      writeFileSync(unrelatedPath, "fn stray() -> i32 { return nope; }\n");
+      fake.events.watcherChange.emit({ toString: () => pathToFileURL(unrelatedPath).href });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(
+        (fake.diagnostics.get(uri) ?? []).length,
+        0,
+        "an unrelated change must not republish",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -22,6 +22,7 @@ import type * as Compiler from "@play-rho/compiler";
 // this file references the compiler at run time (see the file header).
 type BlockExpr = Compiler.BlockExpr;
 type CheckResult = Compiler.CheckResult;
+type CommentToken = Compiler.CommentToken;
 type Diagnostic = Compiler.Diagnostic;
 type EnumDecl = Compiler.EnumDecl;
 type EnumDef = Compiler.EnumDef;
@@ -51,7 +52,7 @@ type VariantPat = Compiler.VariantPat;
  * The compiler functions the analysis needs at run time. Everything else in
  * this module works on the materialized AST and check tables only.
  */
-export type AnalysisCompiler = Pick<typeof Compiler, "tokenize" | "check" | "parse">;
+export type AnalysisCompiler = Pick<typeof Compiler, "tokenize" | "check" | "parse" | "scanComments">;
 
 /** Multi-file tables the server attaches when the document's imports resolved from disk. */
 export interface ProjectTables {
@@ -68,6 +69,8 @@ export interface ProjectTables {
 export interface AnalysisDoc {
   text: string;
   tokens: Token[];
+  /** The comments the lexer skipped, in source order (semantic tokens need them). */
+  comments: CommentToken[];
   module: Module;
   analysis?: CheckResult;
   diagnostics: Diagnostic[];
@@ -83,11 +86,13 @@ export interface AnalysisDoc {
  */
 export function createAnalysisDoc(compiler: AnalysisCompiler, text: string): AnalysisDoc {
   const tokens = compiler.tokenize(text).tokens;
+  const comments = compiler.scanComments(text);
   try {
     const analysis = compiler.check(text);
     return {
       text,
       tokens,
+      comments,
       module: analysis.module,
       analysis,
       diagnostics: analysis.diagnostics,
@@ -97,6 +102,7 @@ export function createAnalysisDoc(compiler: AnalysisCompiler, text: string): Ana
     return {
       text,
       tokens,
+      comments,
       module: parsed.module,
       diagnostics: parsed.diagnostics,
     };
@@ -4508,4 +4514,855 @@ export function documentHighlightsAt(doc: AnalysisDoc, position: LspPosition): D
     if (kind !== undefined) highlight.kind = kind;
     return highlight;
   });
+}
+
+// ---------------------------------------------------------------------------
+// Semantic Tokens
+// ---------------------------------------------------------------------------
+
+/**
+ * The semantic token types the server classifies. Kept small on purpose:
+ * every entry must be something the token stream plus the analysis tables can
+ * name correctly — nothing that would need a guess.
+ */
+export const SEMANTIC_TOKEN_TYPES: readonly string[] = [
+  "namespace",
+  "type",
+  "struct",
+  "enum",
+  "interface",
+  "enumMember",
+  "function",
+  "method",
+  "property",
+  "variable",
+  "parameter",
+  "typeParameter",
+  "keyword",
+  "comment",
+  "string",
+  "number",
+  "operator",
+];
+
+/**
+ * `declaration` marks the defining occurrence of a symbol; `modification`
+ * marks `let mut` bindings (uses included), so a theme can tell a mutable
+ * local from an immutable one.
+ */
+export const SEMANTIC_TOKEN_MODIFIERS: readonly string[] = ["declaration", "modification"];
+
+/** The lexer keyword kinds, colored as keywords. */
+const KEYWORD_TOKEN_KINDS: ReadonlySet<string> = new Set([
+  "Fn", "Let", "Mut", "Struct", "Enum", "Match", "If", "Else", "While",
+  "Return", "Break", "Continue", "True", "False", "Pub", "Import", "Trait",
+  "Impl", "For", "As", "Dyn", "Extern",
+]);
+
+/** The operator kinds the legend colors; pure punctuation stays untouched. */
+const OPERATOR_TOKEN_KINDS: ReadonlySet<string> = new Set([
+  "Plus", "Minus", "Star", "StarEq", "Slash", "SlashEq", "Percent", "PercentEq",
+  "EqEq", "BangEq", "Lt", "LtEq", "Gt", "GtEq", "AmpAmp", "PipePipe", "Amp",
+  "Pipe", "Caret", "Shl", "Shr", "AmpEq", "PipeEq", "CaretEq", "ShlEq",
+  "ShrEq", "Bang", "Eq", "PlusEq", "MinusEq", "Arrow", "FatArrow", "Question",
+  "DotDot", "DotDotEq",
+]);
+
+/** One classified token: absolute offsets and legend indices. */
+interface RawSemanticToken {
+  start: number;
+  end: number;
+  typeIndex: number;
+  modifierBits: number;
+}
+
+type SemanticClassification = { type: string; mods: Set<string> };
+
+function typeIndex(type: string): number {
+  const at = SEMANTIC_TOKEN_TYPES.indexOf(type);
+  return at === -1 ? 0 : at;
+}
+
+function modifierBits(mods: Set<string>): number {
+  let bits = 0;
+  for (const mod of mods) {
+    const at = SEMANTIC_TOKEN_MODIFIERS.indexOf(mod);
+    if (at >= 0) bits |= 1 << at;
+  }
+  return bits;
+}
+
+/**
+ * The identifier token at `idx` classified, or null to leave it untouched.
+ * The decision order runs from the cheapest exact facts outward: declaration
+ * keywords, the bracket the name sits in (parameters, fields, variants,
+ * destructurings, type parameters), qualified path segments, `.` members, the
+ * completion machinery's type/trait position reader, call position, and last
+ * the same resolution go-to-definition uses (locals with their binding kind,
+ * then top-level declarations). A name none of these can name stays
+ * unclassified — honest blank over a wrong color.
+ */
+function classifyIdentToken(doc: AnalysisDoc, idx: number): SemanticClassification | null {
+  const tokens = doc.tokens;
+  const tok = tokens[idx]!;
+  const prev = idx > 0 ? tokens[idx - 1] : undefined;
+  const next = idx + 1 < tokens.length ? tokens[idx + 1] : undefined;
+  const word = tok.text;
+  const declMods = new Set<string>(["declaration"]);
+
+  // Declaration names introduced by their keyword.
+  if (prev !== undefined) {
+    switch (prev.kind) {
+      case "Fn":
+        return { type: "function", mods: declMods };
+      case "Struct":
+        return { type: "struct", mods: declMods };
+      case "Enum":
+        return { type: "enum", mods: declMods };
+      case "Trait":
+        return { type: "interface", mods: declMods };
+      case "Let":
+        return { type: "variable", mods: declMods };
+      case "For":
+        // A loop variable (`for i in ...`); `impl Trait for Type` is not one.
+        if (next !== undefined && next.kind === "Ident" && next.text === "in") {
+          return { type: "variable", mods: declMods };
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  const open = openBrackets(tokens, idx);
+  const inner = open[open.length - 1];
+  const innerKind = inner !== undefined ? tokens[inner]!.kind : undefined;
+
+  // A type parameter (`fn id[T](...)`); its bounds fall through to the trait
+  // context below.
+  if (innerKind === "LBracket" && isTypeParamList(tokens, inner!)) {
+    if (prev === undefined || (prev.kind !== "Colon" && prev.kind !== "Plus")) {
+      return { type: "typeParameter", mods: declMods };
+    }
+  }
+
+  // Parameters of a fn declaration, trait method or closure. A name that
+  // follows its `:` is the parameter's TYPE, not a parameter — that one falls
+  // through to the type context below.
+  if (innerKind === "LParen" && isParamList(tokens, inner!)) {
+    if (prev === undefined || prev.kind !== "Colon") {
+      return { type: "parameter", mods: declMods };
+    }
+  }
+
+  // Destructured bindings: `let (a, b) = t;` and `for (k, v) in m {`.
+  if (innerKind === "LParen" && inner! > 0) {
+    const beforeOpener = tokens[inner! - 1]!.kind;
+    if (beforeOpener === "Let" || beforeOpener === "For") {
+      return { type: "variable", mods: declMods };
+    }
+  }
+
+  // Inside a declaration body's braces: struct fields before their `:`, enum
+  // variants anywhere (a payload type sits inside its own parentheses and so
+  // reaches the type context below instead).
+  if (innerKind === "LBrace") {
+    if (opensDeclBody(tokens, inner!, "Struct") && next !== undefined && next.kind === "Colon") {
+      return { type: "property", mods: declMods };
+    }
+    if (opensDeclBody(tokens, inner!, "Enum")) {
+      return { type: "enumMember", mods: declMods };
+    }
+    // A struct literal's fields: the brace follows the struct's name — plain,
+    // generic (`Pair[i32] { ... }`) or module-qualified (`vec::Cell { ... }`).
+    if (next !== undefined && next.kind === "Colon" && isStructLiteralBrace(doc, tokens, inner!)) {
+      return { type: "property", mods: new Set<string>() };
+    }
+  }
+
+  // Qualified segments: `mod::item` and `Enum::Variant` (the module segment
+  // in front of a `::`).
+  if (next !== undefined && next.kind === "ColonColon") {
+    if (importedModule(doc, word) !== undefined || isProjectModuleName(doc, word)) {
+      return { type: "namespace", mods: new Set<string>() };
+    }
+    if (findEnumDecl(doc.module, word) !== undefined) {
+      return { type: "enum", mods: new Set<string>() };
+    }
+  }
+  if (prev !== undefined && prev.kind === "ColonColon") {
+    const classified = classifyQualifiedSegment(doc, tokens, idx);
+    if (classified !== null) return classified;
+  }
+
+  // A member after a dot: the call form is a method, the plain form a field.
+  if (prev !== undefined && prev.kind === "Dot") {
+    if (next !== undefined && next.kind === "LParen") {
+      return { type: "method", mods: new Set<string>() };
+    }
+    return { type: "property", mods: new Set<string>() };
+  }
+
+  // A call by position: the name directly before its argument list. `f[T](...)`
+  // (the turbofish shape) has a bracket in between and falls through.
+  if (next !== undefined && next.kind === "LParen") {
+    return { type: "function", mods: new Set<string>() };
+  }
+
+  // Type, trait and cast positions, read the way completions read them.
+  const context = nameContextAt(doc, tok.span.start);
+  switch (context) {
+    case "cast":
+      return builtinTypeOf(word) !== undefined ? { type: "type", mods: new Set<string>() } : null;
+    case "trait": {
+      if (findTraitDecl(doc.module, word) !== undefined) {
+        return { type: "interface", mods: new Set<string>() };
+      }
+      return null;
+    }
+    case "type":
+    case "implTarget":
+    case "typeOrTrait": {
+      const named = classifyTypeName(doc, word);
+      if (named !== null) return { type: named, mods: new Set<string>() };
+      if (context === "type" && typeParamsInScope(doc, tok.span.start).includes(word)) {
+        return { type: "typeParameter", mods: new Set<string>() };
+      }
+      return null;
+    }
+    default:
+      break;
+  }
+
+  return resolveUseClassification(doc, tok.span.start, word);
+}
+
+/**
+ * The identifier before an opener, skipping one balanced `[...]` group
+ * (`Pair[i32] {`): the name a struct literal's brace follows, when there is
+ * one.
+ */
+function identBeforeBracketGroup(tokens: Token[], openIdx: number): Token | undefined {
+  let at = openIdx - 1;
+  if (at >= 0 && tokens[at]!.kind === "RBracket") {
+    const open = openerBefore(tokens, at);
+    if (open === -1) return undefined;
+    at = open - 1;
+  }
+  return at >= 0 && tokens[at]!.kind === "Ident" ? tokens[at] : undefined;
+}
+
+/**
+ * Whether the brace at `braceIdx` opens a struct literal: the name before it
+ * (type arguments skipped) is a declared struct of this file, or a qualified
+ * `mod::Struct` the project tables resolve.
+ */
+function isStructLiteralBrace(doc: AnalysisDoc, tokens: Token[], braceIdx: number): boolean {
+  const name = identBeforeBracketGroup(tokens, braceIdx);
+  if (name === undefined) return false;
+  const before = braceIdx - 1 >= 0 ? tokens[braceIdx - 1] : undefined;
+  if (
+    before !== undefined &&
+    before.kind === "Ident" &&
+    braceIdx - 2 >= 0 &&
+    tokens[braceIdx - 2]!.kind === "ColonColon" &&
+    braceIdx - 3 >= 0 &&
+    tokens[braceIdx - 3]!.kind === "Ident"
+  ) {
+    // `vec::Cell { ... }`: resolve through the imported module.
+    const qualifier = tokens[braceIdx - 3]!.text;
+    const module = importedModule(doc, qualifier);
+    const project = doc.project;
+    if (module === undefined || project === undefined) return false;
+    return project.ctx.lookup(`${qualifier}::${name.text}`)?.kind === "struct";
+  }
+  return declaredTypeOf(doc, name.text) !== undefined;
+}
+
+/** The token type of a declared or builtin type name, or null. */
+function classifyTypeName(doc: AnalysisDoc, name: string): string | null {
+  if (builtinTypeOf(name) !== undefined) return "type";
+  if (findStructDecl(doc.module, name) !== undefined) return "struct";
+  if (findEnumDecl(doc.module, name) !== undefined) return "enum";
+  if (findTraitDecl(doc.module, name) !== undefined) return "interface";
+  return null;
+}
+
+/**
+ * One segment of a qualified path after a `::`: the item of an imported
+ * module (`vec::make`, `vec::Vec3`, `vec::Color::Red`) or the variant of a
+ * local enum (`Color::Red`). Names the tables cannot resolve stay null.
+ */
+function classifyQualifiedSegment(
+  doc: AnalysisDoc,
+  tokens: Token[],
+  idx: number,
+): SemanticClassification | null {
+  const word = tokens[idx]!.text;
+  const segs: string[] = [];
+  let at = idx;
+  while (at >= 2 && tokens[at - 1]!.kind === "ColonColon" && tokens[at - 2]!.kind === "Ident") {
+    segs.unshift(tokens[at - 2]!.text);
+    at -= 2;
+  }
+  if (segs.length === 0) return null;
+  const qualifier = segs[0]!;
+
+  if (segs.length === 1 && findEnumDecl(doc.module, qualifier) !== undefined) {
+    // `Color::Red`: the variant of a same-file enum.
+    return { type: "enumMember", mods: new Set<string>() };
+  }
+
+  const module = importedModule(doc, qualifier);
+  if (module === undefined) return null;
+  const project = doc.project;
+  if (project === undefined) return null;
+  if (segs.length === 1) {
+    const qualified = `${qualifier}::${word}`;
+    if (project.functions.get(qualified) !== undefined) {
+      return { type: "function", mods: new Set<string>() };
+    }
+    const type = project.ctx.lookup(qualified);
+    if (type?.kind === "struct") return { type: "struct", mods: new Set<string>() };
+    if (type?.kind === "enum") return { type: "enum", mods: new Set<string>() };
+    if (findTraitDecl(module.ast, qualified) !== undefined) {
+      return { type: "interface", mods: new Set<string>() };
+    }
+    return null;
+  }
+  if (segs.length === 2) {
+    // `vec::Color::Red`: the variant of the imported enum.
+    const type = project.ctx.lookup(`${qualifier}::${segs[1]!}`);
+    if (type?.kind === "enum" && type.def.variants.some((v) => v.name === word)) {
+      return { type: "enumMember", mods: new Set<string>() };
+    }
+  }
+  return null;
+}
+
+/**
+ * The classification of a plain name use: the same resolution go-to-definition
+ * runs (AST context, then the lexical scope, then top-level declarations), but
+ * a local keeps its binding kind — a parameter is a `parameter`, a mutable
+ * `let` a `variable` carrying the `modification` modifier.
+ */
+function resolveUseClassification(
+  doc: AnalysisDoc,
+  offset: number,
+  word: string,
+): SemanticClassification | null {
+  const ctx = findAstContext(doc.module, offset);
+  if (ctx !== undefined) {
+    const target = targetFromContext(doc, ctx, word);
+    if (target !== null && target !== undefined) {
+      const type =
+        target.kind === "fn"
+          ? "function"
+          : target.kind === "struct"
+            ? "struct"
+            : target.kind === "enum"
+              ? "enum"
+              : target.kind === "variant"
+                ? "enumMember"
+                : "interface";
+      return { type, mods: new Set<string>() };
+    }
+    // undefined: a plain name use — scope and declarations decide below.
+  }
+
+  const enclosingFn = findEnclosingFn(doc.module, offset);
+  if (enclosingFn !== undefined) {
+    const local = collectVisibleLocals(enclosingFn, offset, doc.analysis).get(word);
+    if (local !== undefined) {
+      const mods = new Set<string>();
+      if (local.nameSpan.start === offset) mods.add("declaration");
+      if (local.isMut) mods.add("modification");
+      return { type: local.kind === "param" ? "parameter" : "variable", mods };
+    }
+  }
+
+  if (findFnDecl(doc.module, word) !== undefined || findExternDecl(doc.module, word) !== undefined) {
+    return { type: "function", mods: new Set<string>() };
+  }
+  if (findStructDecl(doc.module, word) !== undefined) return { type: "struct", mods: new Set<string>() };
+  if (findEnumDecl(doc.module, word) !== undefined) return { type: "enum", mods: new Set<string>() };
+  for (const item of doc.module.items) {
+    if (item.kind === "EnumDecl" && item.variants.some((v) => v.name === word)) {
+      return { type: "enumMember", mods: new Set<string>() };
+    }
+  }
+  if (findTraitDecl(doc.module, word) !== undefined) {
+    return { type: "interface", mods: new Set<string>() };
+  }
+  return null;
+}
+
+/**
+ * Every semantic token of the document, source order, absolute 0-based
+ * lines and UTF-16 columns: keywords, literals, operators and comments from
+ * the exact lexer spans; identifiers classified against the analysis tables;
+ * the requested document only. The server encodes the deltas per LSP.
+ */
+export interface SemanticTokenSpan {
+  /** 0-based line. */
+  line: number;
+  /** 0-based UTF-16 column. */
+  character: number;
+  /** Length in UTF-16 code units. */
+  length: number;
+  /** Index into `SEMANTIC_TOKEN_TYPES`. */
+  typeIndex: number;
+  /** Bit set of indices into `SEMANTIC_TOKEN_MODIFIERS`. */
+  modifierBits: number;
+}
+
+export function semanticTokensOf(doc: AnalysisDoc): SemanticTokenSpan[] {
+  const raw: RawSemanticToken[] = [];
+  for (let i = 0; i < doc.tokens.length; i++) {
+    const tok = doc.tokens[i]!;
+    if (tok.kind === "Eof") continue;
+    let type: string | null = null;
+    let mods: Set<string> = new Set<string>();
+    if (KEYWORD_TOKEN_KINDS.has(tok.kind)) type = "keyword";
+    else if (tok.kind === "IntLit" || tok.kind === "FloatLit") type = "number";
+    else if (tok.kind === "StringLit" || tok.kind === "CharLit") type = "string";
+    else if (OPERATOR_TOKEN_KINDS.has(tok.kind)) type = "operator";
+    else if (tok.kind === "Ident") {
+      const classified = classifyIdentToken(doc, i);
+      if (classified !== null) {
+        type = classified.type;
+        mods = classified.mods;
+      }
+    }
+    if (type === null) continue;
+    raw.push({ start: tok.span.start, end: tok.span.end, typeIndex: typeIndex(type), modifierBits: modifierBits(mods) });
+  }
+  for (const comment of doc.comments) {
+    raw.push({ start: comment.start, end: comment.end, typeIndex: typeIndex("comment"), modifierBits: 0 });
+  }
+  raw.sort((a, b) => a.start - b.start || a.end - b.end);
+
+  // Line starts, for the absolute line/column of each offset.
+  const lineStarts: number[] = [0];
+  for (let i = 0; i < doc.text.length; i++) {
+    if (doc.text.charCodeAt(i) === 10) lineStarts.push(i + 1);
+  }
+  const lineOf = (offset: number): { line: number; character: number } => {
+    let lo = 0;
+    let hi = lineStarts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (lineStarts[mid]! <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return { line: lo, character: offset - lineStarts[lo]! };
+  };
+
+  return raw.map((token) => {
+    const start = lineOf(token.start);
+    return {
+      line: start.line,
+      character: start.character,
+      length: token.end - token.start,
+      typeIndex: token.typeIndex,
+      modifierBits: token.modifierBits,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Selection Ranges
+// ---------------------------------------------------------------------------
+
+/** LSP `SelectionRange`: the range plus the range it sits in. */
+export interface SelectionRangeEntry {
+  range: LspRange;
+  parent?: SelectionRangeEntry;
+}
+
+/**
+ * Every AST node's span, collected by a structural walk (declarations,
+ * statements, expressions, patterns, type expressions — every node carrying
+ * `kind` and a `span`). The selection spine is built from these.
+ */
+function collectNodeSpans(items: unknown, out: Span[]): void {
+  if (Array.isArray(items)) {
+    for (const item of items) collectNodeSpans(item, out);
+    return;
+  }
+  if (items === null || typeof items !== "object") return;
+  const node = items as Record<string, unknown>;
+  if (
+    typeof node.kind === "string" &&
+    typeof node.span === "object" &&
+    node.span !== null &&
+    typeof (node.span as Span).start === "number" &&
+    typeof (node.span as Span).end === "number"
+  ) {
+    out.push(node.span as Span);
+  }
+  for (const child of Object.values(node)) collectNodeSpans(child, out);
+}
+
+/**
+ * One selection range chain per position: the token under it, then every AST
+ * node containing it (each strictly containing the last), up to the whole
+ * document. Positions answer in order.
+ */
+export function selectionRangesAt(doc: AnalysisDoc, positions: LspPosition[]): SelectionRangeEntry[] {
+  const spans: Span[] = [];
+  collectNodeSpans(doc.module.items, spans);
+  spans.push({ start: 0, end: doc.text.length });
+
+  return positions.map((position) => {
+    const offset = positionToOffset(doc.text, position);
+    // Innermost first: the token under the caret, then enclosing nodes.
+    const chain: Span[] = [];
+    const token = findTokenAtOffset(doc.tokens, doc.text, offset);
+    if (token !== undefined && token.kind !== "Eof") chain.push(token.span);
+    const containing = spans
+      .filter((span) => span.start <= offset && offset <= span.end)
+      .sort((a, b) => a.start - b.start || b.end - a.end);
+    for (let i = containing.length; i-- > 0; ) {
+      const span = containing[i]!;
+      const last = chain[chain.length - 1];
+      if (
+        last === undefined ||
+        (span.start <= last.start && span.end >= last.end && (span.start < last.start || span.end > last.end))
+      ) {
+        chain.push(span);
+      }
+    }
+    // Link outward: walk outermost-inward so the innermost entry the caller
+    // receives carries a parent chain to every enclosing range.
+    let entry: SelectionRangeEntry | undefined;
+    for (let i = chain.length; i-- > 0; ) {
+      const span = chain[i]!;
+      entry = { range: spanToRange(doc.text, span), ...(entry !== undefined ? { parent: entry } : {}) };
+    }
+    return entry ?? { range: { start: position, end: position } };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Workspace Symbols
+// ---------------------------------------------------------------------------
+
+/** One `workspace/symbol` result, in its file's own coordinates. */
+export interface WorkspaceSymbolEntry {
+  name: string;
+  kind: number;
+  containerName?: string;
+  /** 0 is the analyzed document; otherwise the index into `project.modules`. */
+  moduleIndex: number;
+  /** The symbol's range in that file's own text. */
+  span: Span;
+}
+
+/** Case-insensitive fuzzy subsequence match: every query character in order. */
+export function symbolQueryMatches(query: string, name: string): boolean {
+  if (query.length === 0) return true;
+  const lowerQuery = query.toLowerCase();
+  const lowerName = name.toLowerCase();
+  let at = 0;
+  for (let i = 0; i < lowerQuery.length; i++) {
+    const found = lowerName.indexOf(lowerQuery[i]!, at);
+    if (found === -1) return false;
+    at = found + 1;
+  }
+  return true;
+}
+
+/**
+ * Every declaration of the document and — when the project tables are
+ * attached — of the imported modules' files, flat with container names
+ * (fields, variants and impl methods carry their container). Query matches by
+ * fuzzy subsequence; the empty query matches everything. Deduplication is the
+ * handler's: two open documents of one project would list a module twice.
+ */
+export function workspaceSymbolsOf(doc: AnalysisDoc, query: string): WorkspaceSymbolEntry[] {
+  const out: WorkspaceSymbolEntry[] = [];
+  const add = (
+    moduleIndex: number,
+    name: string,
+    kind: number,
+    span: Span,
+    containerName?: string,
+  ): void => {
+    if (name === "<error>" || !symbolQueryMatches(query, name)) return;
+    out.push({ name, kind, span, ...(containerName !== undefined ? { containerName } : {}) , moduleIndex });
+  };
+
+  for (const item of doc.module.items) {
+    switch (item.kind) {
+      case "FnDecl":
+        add(0, item.name, SymbolKind.Function, item.nameSpan);
+        break;
+      case "ExternDecl":
+        add(0, item.name, SymbolKind.Function, item.nameSpan);
+        break;
+      case "StructDecl":
+        add(0, item.name, SymbolKind.Struct, item.nameSpan);
+        for (const field of item.fields) add(0, field.name, SymbolKind.Field, field.nameSpan, item.name);
+        break;
+      case "EnumDecl":
+        add(0, item.name, SymbolKind.Enum, item.nameSpan);
+        for (const variant of item.variants) {
+          add(0, variant.name, SymbolKind.EnumMember, variant.nameSpan, item.name);
+        }
+        break;
+      case "TraitDecl":
+        add(0, item.name, SymbolKind.Interface, item.nameSpan);
+        for (const method of item.methods) add(0, method.name, SymbolKind.Method, method.nameSpan, item.name);
+        break;
+      case "ImplDecl": {
+        const target = formatTypeExpr(item.targetType);
+        if (target === "<error>") break;
+        const container = item.traitName !== undefined ? `${item.traitName} for ${target}` : target;
+        for (const method of item.methods) add(0, method.name, SymbolKind.Method, method.nameSpan, container);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  const project = doc.project;
+  if (project !== undefined) {
+    for (let moduleIndex = 1; moduleIndex < project.modules.length; moduleIndex++) {
+      const module = project.modules[moduleIndex]!;
+      const toLocal = (span: Span): Span => ({
+        start: span.start - module.base,
+        end: span.end - module.base,
+      });
+      // The project rewrite mangles each module's top-level names into
+      // `module::item`; the display name strips the qualifier.
+      const display = (name: string): string => {
+        const prefix = `${module.name}::`;
+        return name.startsWith(prefix) ? name.slice(prefix.length) : name;
+      };
+      for (const item of module.ast.items) {
+        switch (item.kind) {
+          case "FnDecl":
+          case "ExternDecl":
+            add(moduleIndex, display(item.name), SymbolKind.Function, toLocal(item.nameSpan), module.name);
+            break;
+          case "StructDecl": {
+            const structName = display(item.name);
+            add(moduleIndex, structName, SymbolKind.Struct, toLocal(item.nameSpan), module.name);
+            for (const field of item.fields) {
+              add(moduleIndex, field.name, SymbolKind.Field, toLocal(field.nameSpan), structName);
+            }
+            break;
+          }
+          case "EnumDecl": {
+            const enumName = display(item.name);
+            add(moduleIndex, enumName, SymbolKind.Enum, toLocal(item.nameSpan), module.name);
+            for (const variant of item.variants) {
+              add(moduleIndex, variant.name, SymbolKind.EnumMember, toLocal(variant.nameSpan), enumName);
+            }
+            break;
+          }
+          case "TraitDecl": {
+            const traitName = display(item.name);
+            add(moduleIndex, traitName, SymbolKind.Interface, toLocal(item.nameSpan), module.name);
+            for (const method of item.methods) {
+              add(moduleIndex, method.name, SymbolKind.Method, toLocal(method.nameSpan), traitName);
+            }
+            break;
+          }
+          case "ImplDecl": {
+            const target = formatTypeExpr(item.targetType);
+            if (target === "<error>") break;
+            const container = item.traitName !== undefined ? `${item.traitName} for ${target}` : target;
+            for (const method of item.methods) {
+              add(moduleIndex, method.name, SymbolKind.Method, toLocal(method.nameSpan), container);
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Quick Fixes (code actions)
+// ---------------------------------------------------------------------------
+
+/** One mechanical fix: an edit over an exact span plus its diagnostic. */
+export interface QuickFix {
+  title: string;
+  kind: "quickfix";
+  diagnostic: LspDiagnostic;
+  edit: LspTextEdit;
+}
+
+/** The marker the checker's targeted type-arguments hint carries. */
+const TURBOFISH_MESSAGE_MARKER = "explicit type argument";
+/** The unknown-name diagnostics a rename suggestion can repair. */
+const UNKNOWN_NAME_MESSAGE = /^(?:undefined variable|undefined function|unknown type) '([^']+)'$/;
+
+/**
+ * The mechanical fixes for a batch of diagnostics: the turbofish shape
+ * (`f[T](x)` — rho infers type arguments, so the bracket group can go),
+ * unknown names with exactly one close candidate (a rename to it), and the
+ * handler adds missing-import suggestions on top (they need the file system).
+ * Every fix carries a real edit over an exact span; diagnostics that match no
+ * known shape get no fix.
+ */
+export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): QuickFix[] {
+  const fixes: QuickFix[] = [];
+  for (const diagnostic of diagnostics) {
+    const turbofish = turbofishFix(doc, diagnostic);
+    if (turbofish !== null) {
+      fixes.push(turbofish);
+      continue;
+    }
+    const rename = renameSuggestionFix(doc, diagnostic);
+    if (rename !== null) fixes.push(rename);
+  }
+  return fixes;
+}
+
+/**
+ * The fix for the checker's `if 'i32' is meant as an explicit type argument`
+ * hint: delete the whole `[...]` group that follows the callee. The edit only
+ * happens when the tokens really spell `name[...](` — a stale diagnostic or
+ * an ordinary index (`arr[i]`) refuses.
+ */
+function turbofishFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  if (!diagnostic.message.includes(TURBOFISH_MESSAGE_MARKER)) return null;
+  const start = positionToOffset(doc.text, diagnostic.range.start);
+  const token = findTokenAtOffset(doc.tokens, doc.text, start);
+  if (token === undefined || token.kind !== "Ident") return null;
+  const idx = doc.tokens.findIndex((t) => t.span.start === token.span.start && t.kind === "Ident");
+  if (idx <= 0) return null;
+  const lbracket = doc.tokens[idx - 1]!;
+  if (lbracket.kind !== "LBracket") return null;
+  const rbracketIdx = closeAfter(doc.tokens, idx - 1);
+  if (rbracketIdx === -1) return null;
+  const rbracket = doc.tokens[rbracketIdx]!;
+  const after = doc.tokens[rbracketIdx + 1];
+  const callee = doc.tokens[idx - 2];
+  if (after === undefined || after.kind !== "LParen") return null;
+  if (callee === undefined || callee.kind !== "Ident") return null;
+  const span: Span = { start: lbracket.span.start, end: rbracket.span.end };
+  return {
+    title: "Remove explicit type arguments — rho infers them from the call arguments",
+    kind: "quickfix",
+    diagnostic,
+    edit: { range: spanToRange(doc.text, span), newText: "" },
+  };
+}
+
+/** The closest name above the similarity bar, or undefined. */
+export function closestCandidate(name: string, candidates: Iterable<string>): string | undefined {
+  let best: string | undefined;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  let ties = 0;
+  const SIMILARITY_BAR = 2;
+  for (const candidate of candidates) {
+    if (candidate === name) continue;
+    const distance = levenshtein(name, candidate);
+    if (distance > SIMILARITY_BAR) continue;
+    if (distance < bestDistance) {
+      best = candidate;
+      bestDistance = distance;
+      ties = 1;
+    } else if (distance === bestDistance) {
+      ties++;
+    }
+  }
+  return ties === 1 ? best : undefined;
+}
+
+/** Plain edit-distance DP over the two names. */
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (a.length === 0) return b.length;
+  if (b.length === 0) return a.length;
+  let previous: number[] = [];
+  for (let j = 0; j <= b.length; j++) previous.push(j);
+  for (let i = 1; i <= a.length; i++) {
+    const current: number[] = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+      current.push(Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + cost));
+    }
+    previous = current;
+  }
+  return previous[b.length]!;
+}
+
+/** Every name a rename suggestion may propose, locals and declarations included. */
+function candidateNamesAt(doc: AnalysisDoc, offset: number): string[] {
+  const names = new Set<string>();
+  const enclosingFn = findEnclosingFn(doc.module, offset);
+  if (enclosingFn !== undefined) {
+    for (const name of collectVisibleLocals(enclosingFn, offset, doc.analysis).keys()) names.add(name);
+  }
+  for (const item of doc.module.items) {
+    switch (item.kind) {
+      case "FnDecl":
+      case "ExternDecl":
+      case "StructDecl":
+      case "EnumDecl":
+      case "TraitDecl":
+        names.add(item.name);
+        break;
+      default:
+        break;
+    }
+    if (item.kind === "EnumDecl") {
+      for (const variant of item.variants) names.add(variant.name);
+    }
+  }
+  for (const builtin of RHO_BUILTIN_TYPES) names.add(builtin.name);
+  for (const builtin of RHO_BUILTIN_FUNCTIONS) names.add(builtin.name);
+  return [...names];
+}
+
+/**
+ * The fix for an unknown name with exactly one closest candidate: replace the
+ * misspelled identifier with it. Two equally close candidates, or none within
+ * the similarity bar, produce no fix — a wrong guess is worse than silence.
+ */
+function renameSuggestionFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  const match = UNKNOWN_NAME_MESSAGE.exec(diagnostic.message);
+  if (match === null) return null;
+  const name = match[1]!;
+  const start = positionToOffset(doc.text, diagnostic.range.start);
+  const token = findTokenAtOffset(doc.tokens, doc.text, start);
+  if (token === undefined || token.kind !== "Ident" || token.text !== name) return null;
+  const candidate = closestCandidate(name, candidateNamesAt(doc, token.span.start));
+  if (candidate === undefined) return null;
+  return {
+    title: `Did you mean '${candidate}'?`,
+    kind: "quickfix",
+    diagnostic,
+    edit: { range: spanToRange(doc.text, token.span), newText: candidate },
+  };
+}
+
+/**
+ * The edit that adds `import "path";` to the document: after the last
+ * existing import declaration (on its own line), or at the very top when
+ * there is none. Pure — the handler decides the path from disk.
+ */
+export function importInsertionEdit(doc: AnalysisDoc, path: string): LspTextEdit {
+  let insertOffset = 0;
+  for (const item of doc.module.items) {
+    if (item.kind === "ImportDecl") insertOffset = Math.max(insertOffset, item.span.end);
+  }
+  if (insertOffset > 0) {
+    const newline = doc.text.indexOf("\n", insertOffset);
+    insertOffset = newline === -1 ? doc.text.length : newline + 1;
+  }
+  const range = spanToRange(doc.text, { start: insertOffset, end: insertOffset });
+  return { range, newText: `import "${path}";\n` };
 }
