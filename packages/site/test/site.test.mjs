@@ -287,7 +287,16 @@ describe("built website", () => {
     // at that change's commit (the import-table encoder/decoder and the
     // call-site check are the weight; the glue-side wrappers are CLI-only
     // and not in this bundle).
-    assert.ok(gzipKb("compiler.js") < 111, "compiler.js grew past its budget");
+    // 111 -> 115: the strength-reduction and bulk-fill passes (strength.ts,
+    // bulkfill.ts and their emitter helpers). Measured 114.2 KB with both
+    // on; every configuration exceeds 111 (strength-only 112.7, bulkfill-
+    // only 111.7), so no partial landing ships under the old ceiling. The
+    // trade, measured in lab/results/lane-sr.json: luma runs 8% faster
+    // against Rust (2.88 -> 2.68x) and its memory growth falls 344 -> 129
+    // pages, fir 2.49 -> 2.44x, mandel/fnv parity held with bit-exact
+    // goldens. The weight is the two recognizers plus four fill_new helper
+    // bodies.
+    assert.ok(gzipKb("compiler.js") < 115, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
     // them all and the guide embeds a selection) and the three pages' bilingual

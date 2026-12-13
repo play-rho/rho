@@ -90,6 +90,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Two optimizer passes join the backend. Induction-address strength
+  reduction (strength.ts): in a counting loop whose element-access sites the
+  hoist pass claimed, a site's index must resolve to the affine form
+  `m * i + R` over the induction; the pass then keeps ONE i32 address
+  register per site, initialized before the loop and stepped at the
+  induction's step, and the emitter emits a single `local.get` where the
+  full address chain used to go. The start value must dominate the loop —
+  any control flow between the init write and the loop refuses the loop —
+  and checked sites keep their index operand for the bounds check and trap
+  record. Bulk-fill (bulkfill.ts): the prefill idiom — a fresh array or
+  Bytes allocation followed by a straight-line counting push loop storing
+  ONE uniform-byte constant — rewrites to one call of a new `__rho_*_fill_new`
+  helper that allocates exactly like the ordinary allocation and paints the
+  data with a single `memory.fill` (the counter must be dead after the
+  loop; a computed or non-uniform value leaves the loop untouched).
+  Measured in lab/results/lane-sr.json, goldens bit-exact throughout:
+  luma runs 2.88 -> 2.68x against Rust and its memory growth falls
+  344 -> 129 pages (the module is 167 bytes smaller — one raw_alloc at
+  final capacity instead of growth churn), fir 2.49 -> 2.44x, mandel and
+  fnv hold parity.
 - `Array[byte]` is byte-packed: element i lives at data + i, one byte per
   element — the same layout `Bytes` always had — instead of one byte riding a
   4-byte word slot. Element access expands to `i32.load8_u`/`i32.store8` with
